@@ -756,10 +756,97 @@ whole-arm design, means over seeds 0 to 4 unless stated:
   checked against brute force with the sizes held fixed). Strata of 30 to 40
   markets keep each exact solve to seconds or minutes.
 
-The build: balanced k-means strata of 30 to 40 markets, the exact path within
-each, gated union moves on the blank window `frac_E`, then `fast_partition`
-deleted. Acceptance: on the 4b panels, held-out cost within 10% of the whole-arm
-design where one exists, and no fallback warning past `MAX_COLUMNS`.
+The specification (agreed 2026-11-28). Strata come from two sources, and they
+are different objects.
+
+Imposed strata. The user names one column, or several ordered from broad to
+fine (regions, states within them). No supergeo crosses the finest level. The
+arm's problem separates over the cells, so the cells' proved optima add up to
+the proved optimum of the constrained design, provided `min_pairs` does not
+bind across cells (it cannot when it is at most the sum over cells of the
+fewest pairs each can hold). Every cell holds whole pairs, so every cell is in
+both treatment and control. A finer label under two broader ones is refused.
+
+Automatic strata. A device for a cell, or a whole arm, that the exact path
+cannot design: past `MAX_COLUMNS`, or past a target size the user sets. They
+are a starting design, repaired by the re-solves measured above, and are not
+reported as market segments.
+
+One criterion for both and for the hierarchy. The rows are the ones the cost
+uses: each market's path on the estimation window with its level removed,
+covariate columns stacked in with the objective's weights (the stacked rows
+reproduce the group costs to a relative 2.5e-15, "Later" below). Under the
+default cost a pair of markets costs the squared distance between their rows.
+The squared distances over the pairs of a stratum of n markets sum to n W, W
+its within-stratum sum of squares, so a perfect matching drawn at random costs
+n W / (n - 1) on average and the stratum's optimal design costs no more: the
+k-means objective on these rows is an upper bound on the stratified design's
+cost, with a factor of 1.034 at n = 30. `strata_bound.py` enumerates every
+matching at n = 8 and 10: the mean equals n W / (n - 1), and the optimum is
+0.37 and 0.47 of it. The bound fixes the distance, not the strata.
+
+Three operations on the user's tree, all by that criterion. A cell of workable
+size is a stratum. A cell too large is split by balanced k-means inside the
+cell (Malinen and Franti's slot assignment, above; even sizes at Q = 1, where
+an odd stratum leaves a market out). A cell too small to design is merged with
+the sibling under the same parent that raises W least (Ward's increase), going
+up a level when a whole parent is too small, and the result names the merged
+cells. Vichi, Cavicchia and Groenen build a hierarchy around a partition given
+in advance the same way, Ward's method upward and bisecting k-means downward
+under the k-means criterion (J. Classif. 39 (2022), p. 555, and Algorithm 2, p.
+566); Peterson, Ghosh and Maitra run k-means first and merge its groups
+hierarchically (Stat 7(1) (2018), section 2.2). Their merge distance, built to
+recover clusters of general shape, is not taken: a chain-shaped stratum has a
+large W.
+
+What the strata must satisfy for PANGEO. They are built on the estimation
+window alone, so the blank window's residuals stay out of sample. They are
+deterministic (a fixed seed, several restarts, the lowest objective kept:
+Holder, Lines and Bagnall recommend restarts and one distance through
+initialisation, assignment, averaging and stopping, arXiv 2410.14269v1, section
+4), since an analysis run rebuilds the design. Every stratum has at least two
+markets and fits the exact path. And they are a function of pre-period data
+alone, which leaves the pair coins and the randomisation inference as they are.
+
+What is not claimed. Recovery of true blocks needs separation and enough
+periods. Marti, Andler, Nielsen and Donnat give the separability conditions
+and a rate of sqrt(log N / T), and in their simulation of 265 series Ward's
+method had converged after 250 observations (they recommend it with Spearman
+correlations on a window of 250) while single and average linkage had not
+after 500 (IJCAI 2016, sections 3.2, 4 and 5). Design
+windows of 40 to 100 weeks with 100 to 200 markets are below that, and the
+balanced sizes are PANGEO's constraint, not the data's. The result therefore
+reports the objective, the bound and a stability figure (the agreement of the
+strata fitted on the two halves of the estimation window), and the strata are
+judged by held-out design cost, as Mattera, Scepi and Kaur judge clusterings by
+out-of-sample portfolio results (Soft Comput. 29 (2025), abstract; their
+k-means prototype, eq. (12), p. 4224, is the equal-weight average of its
+cluster, here a supergeo).
+
+The twin test. Zhang, Panagiotelis and Li keep a hierarchy's structure and
+permute its series at random, 100 times, and find that most such twins do not
+do significantly worse than the clustered hierarchy in forecast reconciliation,
+with predefined clusters in simulation too (arXiv 2404.06064v2, sections 4 and
+5, pp. 16 to 23). Their setting is not design, so the finding does not carry
+over; the test does. Random strata of the same sizes, inside the same imposed
+cells, designed and repaired the same way, are the placebo: the clustering step
+stays only if it beats its twins on held-out cost, or reaches the same cost in
+less time. The same comparison tells a user what an imposed split costs.
+
+Ruled out as the distance: autocorrelation-based discrepancies (Caiado and
+Crato, Int. J. Data Sci. Anal. 22:166 (2026), section 3, p. 5), which compare
+each series' own dependence structure, so two independent markets with the
+same autocorrelations are at distance zero and pair badly; and correlation
+distance, which ignores amplitude where the cost does not (our reading of the
+cost, not a claim of those papers).
+
+The build, in order: (1) imposed strata, one column or nested columns, the
+exact path within each cell; (2) automatic strata inside the cells that need
+them, with the gated re-solves, replacing `fast_partition`; (3) the whole-arm
+certificate at 211 markets (avenue 1 after 4c). Acceptance: on the 4b panels,
+held-out cost within 10% of the whole-arm design where one exists; no fallback
+warning past `MAX_COLUMNS`; and the twin test's result reported, the clustering
+step kept only if it passes.
 
 #### 4c: streamed scoring, the exact path past the column limit (measured, not built)
 

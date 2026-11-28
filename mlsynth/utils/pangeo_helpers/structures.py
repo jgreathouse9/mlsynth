@@ -69,6 +69,10 @@ class SupergeoPair:
         lowest index in the panel) is the treated half. Drawn with probability
         one half, independently across pairs, from the design's
         ``assignment_seed`` (Chen et al. 2023, arXiv:2301.12044, section 3).
+    stratum : Any
+        The stratum the pair's markets share, when the design was given
+        ``strata``: the label of the one column, or the tuple of labels from
+        broad to fine of several. ``None`` for an unstratified design.
     """
 
     treatment: List[Any]
@@ -81,6 +85,7 @@ class SupergeoPair:
     gap_level: float = 0.0
     holdout_resid: np.ndarray = field(default_factory=lambda: np.empty(0))
     first_half_treated: bool = True
+    stratum: Any = None
 
 
 @dataclass(frozen=True)
@@ -106,7 +111,11 @@ class ArmDesign:
     excluded_units : list
         Units left out of the design: with pairs on the exact path, the one
         market an odd arm leaves out so that the rest pair at the least cost
-        (``pairs.solve_pairs``). Empty otherwise.
+        (``pairs.solve_pairs``). Empty otherwise. With ``strata``, every
+        stratum's, in stratum order.
+    stratum_sizes : dict
+        ``{stratum_label: number of the arm's geos in it}`` when the design
+        was given ``strata``; empty otherwise. No pair crosses a stratum.
     """
 
     arm: Any
@@ -117,6 +126,7 @@ class ArmDesign:
     treatment_units: List[Any]
     control_units: List[Any]
     excluded_units: List[Any] = field(default_factory=list)
+    stratum_sizes: Dict[Any, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -267,7 +277,13 @@ class PangeoResults(DesignResult):
     mip_reports : dict
         ``{arm_label: MipSolveReport}`` for every arm designed by the
         exact-cover MIP; empty when no arm was (the fast path, the pairs
-        path).
+        path). An arm designed stratum by stratum has no entry here.
+    stratum_reports : dict
+        ``{arm_label: {stratum_label: MipSolveReport}}`` for the strata of a
+        stratified arm designed by the exact-cover MIP. Every stratum proved
+        makes the arm's design the optimum among the designs whose pairs stay
+        inside the strata, since the cost is a sum over pairs and the strata
+        share no market.
     """
 
     arm_designs: Dict[Any, ArmDesign] = Field(default_factory=dict)
@@ -277,6 +293,7 @@ class PangeoResults(DesignResult):
     assignment_seed: Optional[int] = None
     excluded_units: List[Any] = Field(default_factory=list)
     mip_reports: Dict[Any, MipSolveReport] = Field(default_factory=dict)
+    stratum_reports: Dict[Any, Dict[Any, MipSolveReport]] = Field(default_factory=dict)
 
     class Config:
         arbitrary_types_allowed = True
