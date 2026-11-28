@@ -288,3 +288,42 @@ read.
   GFEAS, PRSTATUS, POBJ, DOBJ, MU, TIME (section 13.3.4).
 - Checks: none second-hand.
 
+
+## fischetti2010benders
+- Reference: Fischetti, M., Salvagnin, D., & Zanette, A. (2010). "A note on the
+  selection of Benders' cuts." Mathematical Programming, Series B, 124,
+  175-182.
+- Read: sections 1 and 2 (pp. 175-178), from the PDF's extracted text, page
+  numbers from the running heads.
+- Used for: Benders separation restated as a feasibility problem, a violated
+  cut existing exactly when the extended slave (4) is infeasible, the cuts
+  being the rays of the dual slave (5) (pp. 176-177); the cut-generating LP
+  with the violation as objective and a normalisation sum w_i pi_i + w_0 pi_0
+  = 1 (eq. (7), p. 177); every weight 1 as the choice that looks for an
+  infeasible subsystem of small cardinality, and weight 0 for the rows that do
+  not depend on x (p. 177 and eq. (8), p. 178). In `rlt_ipm/benders_pairs.py`
+  every row of the pair system depends on x, so every weight is 1.
+- Checks: the characterisation of minimal infeasible subsystems by the vertices
+  of the alternative polyhedron is credited to Gleeson and Ryan [11], not read.
+
+## bonami2005rank1
+- Reference: Bonami, P., & Minoux, M. (2005). "Using rank-1 lift-and-project
+  closures to generate cuts for 0-1 MIPs, a computational investigation."
+  Discrete Optimization, 2, 288-307.
+- Read: section 2.5 (pp. 293-295), from the PDF's extracted text, page numbers
+  from the running heads.
+- Used for: optimising over a rank-1 lift-and-project closure by Benders
+  decomposition, the master in the original variables and one cone LP per
+  disjunction finding an extreme ray that gives a violated cut (pp. 294-295);
+  only the cuts binding when the loop ends are kept, at most n of them under
+  non-degeneracy (p. 295, items (1) and (2)).
+- Checks: none second-hand.
+
+## sherali2013benders
+- Reference: Sherali, H. D., & Lunday, B. J. (2013). "On generating maximal
+  nondominated Benders cuts." Annals of Operations Research, 210, 57-72.
+- Read: the abstract (p. 57) only, from the PDF's extracted text.
+- Used for: one sentence in `rlt_ipm/benders_pairs.py`: maximal nondominated
+  cuts through a small perturbation of the subproblem's right-hand side, a
+  cut selection not tried here.
+- Checks: the body was not read; nothing beyond the abstract is cited.

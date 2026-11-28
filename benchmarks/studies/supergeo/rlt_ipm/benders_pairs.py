@@ -28,9 +28,9 @@ x_sep = lam * x_out + (1 - lam) * x_in in place of the master's point x_out, wit
 (the optimal design to start: an integer design costing at most z, with its products, is feasible for the pair
 relaxation); when x_sep has no violated cut it becomes x_in. c'x_in is then an upper bound on the pair relaxation's
 value and the master's a lower bound, and the loop ends when they meet. (The in-out scheme as commonly described;
-its source is not among the study's readings. Sherali and Lunday (Ann. Oper. Res. 210 (2013)) reach deeper cuts the
-same way, by moving the separated point toward a core point.) CHECK=1 solves the pair LP once and asserts every cut on
-its solution (a test of the derivation, not part of the method).
+its source is not among the study's readings. Sherali and Lunday, Ann. Oper. Res. 210 (2013) 57-72, abstract, select
+cuts another way, by a small perturbation of the subproblem's right-hand side; not tried here.) CHECK=1 solves the
+pair LP once and asserts every cut on its solution (a test of the derivation, not part of the method).
 Log (<log_path>, one line per round): RND; BOUND the master's value; CLOSED its share of the gap between the group
 LP and the optimum; OF_REF its share of the pair relaxation's gain; POS groups positive at the master's point; PAIRS
 the fitting pairs among them; VIOL the cut-generating LP's value; NNZ the cut's nonzeros; T_SEP, T_MAS, TIME.

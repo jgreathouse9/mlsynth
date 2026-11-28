@@ -578,6 +578,9 @@ column LP 4.165353, 14.80% below):
   of the gap, but one root LP at 40 markets takes 2.3 hours and the pair count
   grows with the square of the pool, so as a node bound past 100 markets it is
   out of reach. It is the target a cheaper bound would have to approximate.
+  Taken up in "Measured: solving the pair relaxation" below: its cuts in the
+  group variables reach a third of the gap in a minute at 40 markets, and no
+  use of them shortens the proof.
 
 Grouped panels prove. When the markets fall into latent groups that share
 their time paths or loadings, the column LP is close and the proof finishes,
@@ -826,7 +829,10 @@ Avenues, in order:
    the gap and run out; RLT-2 was already built on the groups that fit in the
    gap (phase 3b: 63.3% at 40 markets in 8,392 s), so restricting it to the
    survivors is not a new saving. What remains is a cheaper approximation of
-   RLT-2.
+   RLT-2. Measured since (the section on solving the pair relaxation): its
+   cuts in the group variables, from one LP over the support's pairs. Not
+   built: the root gain does not carry into the proof, and at 120 markets a
+   hundred cuts close 7.3% of the gap.
 4. Speed. The passes are 86% of the time and score groups independently, so
    they split across threads; seeding the LP with a good design's groups should
    remove the climbing rounds; and the projected pricing filter (the Tucker item
@@ -903,7 +909,8 @@ that no exact cover reaches, and a cut helps only if it separates that vertex.
 Triples are one weak family of such cuts. RLT-2 closes 63.3% at 40 markets
 with valid inequalities of the same polytope (projected from pair space), so
 stronger cover-space inequalities exist; the open question is a family that is
-cheap to separate.
+cheap to separate. The next section separates the projected inequalities
+themselves, one LP a cut.
 
 The incumbent decides the pool. At 120 markets, elimination at the best design
 known (9.041550) keeps 107,747 groups; at the default budgets' design
@@ -1013,7 +1020,8 @@ no removal before convergence, the face solves in 59 iterations (bound
 4.3440265019 through the certificate, 1.0e-6 below the reference), against 80
 for A4 on the unreduced LP, with 5,351 rows to factor instead of 8,867.
 
-Open, in the order they matter for a build: whether this configuration holds on
+Open when the RCA ended, in the order they mattered for a build (the
+subsections below take them up): whether this configuration holds on
 other arms and seeds; the solve accuracy at convergence (the primal residual of
 the solve reaches 1e-4 by iteration 48 on the face); a homogeneous-model step in
 place of the guard; the entry threshold (pairs priced between -1e-3 and 0 wait
@@ -1022,6 +1030,196 @@ scaling; and the support size as pairs grow with the rows fixed, which no run
 so far tests (24 markets has 1.9 pairs per row). The cost of finding the face
 is part of the scaling question: the exposing-vector LP is as large as the
 relaxation.
+
+#### After the RCA: other arms and seeds
+
+The configuration that solved the 24-market LP (the per-entry shift, the guard,
+no removal before convergence) on eight arms, with the certified face as a
+second arm of each test (`rlt_ipm/run_general.sh`). The Mediterranean arm is the
+26 never-treated units with `mediterranean == 1` of the hotel panel
+(`data/RawData/hotelex.csv` of github.com/jgreathouse9/GSUmetricspolicy at
+commit 2702b63), periods 188 to 239, outcome `indexed_price`: group LP bound
+2838.850304, optimum 2992.016428, a 5.12% gap.
+
+| arm | relaxation closes | face (columns / rows) | on the face | unreduced LP |
+|---|---|---|---|---|
+| 20 markets, seed 0 | 100% | 32 / 45 | optimal, 143 iterations | optimal, 38 |
+| 24, seed 0 | 86.8% | 13,112 / 5,351 | optimal, 59 | optimal, 80 |
+| 24, seed 1 | 100% | 32 / 31 | optimal, 25 | optimal, 35 |
+| 24, seed 2 | 100% | 32 / 31 | fails: the restricted start is infeasible | optimal, 50 |
+| 30, seed 0 | 100% | 9,472 / 5,034, after two reductions | optimal, 111; bound not recovered | optimal, 74 |
+| 30, seed 1 | 100% | 8,991 / 4,880 | optimal, 45 | optimal, 77 |
+| 30, seed 2 | 100% | 310 / 294 | optimal, 51 | optimal, 71 |
+| Mediterranean, 26 | 100% | 153 / 145 | optimal, 27 | optimal, 49 |
+
+The three fixes on the unreduced LP hold on every arm. Facial reduction adds two
+failure modes of its own. On a face of 32 columns the starting support (half the
+rows' count of pairs) leaves the restricted LP infeasible, a fifth cause of
+failure beside C1 to C4. And at 30 markets, seed 0, the first exposing-vector LP
+ended unconverged; its certificate is inexact, the bound mapped back through it
+came out at -83, and the crossover that would repair it stalled in phase 1. The
+reduction is an optional presolve, not part of the method.
+
+#### After the RCA: the support as pairs grow
+
+Criterion 3 for a build was that the support stays a small multiple of the rows
+as the pairs grow. At 24 markets, seed 0, `GROUP_GAP_FACTOR` and
+`PAIR_GAP_FACTOR` keep the groups and pairs fitting in a multiple of the gap
+(valid, weaker relaxations with more pairs per row); the interior point runs
+with the fixes and no removal, so its peak support is every pair priced in
+(`rlt_ipm/run_scaling.sh`).
+
+| groups | rows | pairs | peak support | positive pairs at HiGHS's vertex |
+|---|---|---|---|---|
+| 419 | 8,867 | 16,832 | 13,449 | 3,072 |
+| 419 | 8,867 | 33,331 | 21,618 | 3,553 |
+| 419 | 8,867 | 39,830 | 23,101 | 3,600 |
+| 548 | 11,595 | 28,463 | 21,251 | 3,371 |
+| 668 | 14,127 | 43,635 | 30,009 | 3,551 |
+| 792 | 16,746 | 62,199 | 39,722 at iteration 92, then out of memory | 3,608 |
+
+The solution stays the same size (3,072 to 3,608 positive pairs) while the
+support grows with the pool: pricing after every interior-point step fills the
+support with pairs that end at zero. Changing the support only between solves
+(`rlt_ipm/pair_cg.py`: the restricted LP solved to a tolerance that follows the
+gap, then every pair priced) reaches the optimum at 24 markets in 18 rounds and
+485 s with a peak of 12,621 pairs, 1.42 a row, when no pair leaves; with pairs
+leaving after two rounds at zero it takes 40 rounds and 898 s, the peak is
+12,871 and 15,105 pairs enter at some round. A pair at zero is a constraint of
+the dual, and removing it lets the duals move to where it prices out again. The
+support any pricing method must hold is 1.4 to 2.6 pairs a row, set by the rows.
+Criterion 3 is not met: pricing saves the pairs beyond that multiple and leaves
+an LP of the rows' size, 52,025 rows at 40 markets.
+
+#### The bound by cuts in the group variables
+
+For a fixed x the rows in w are a feasibility system, so the relaxation projects
+onto the group variables as cuts sum_H alpha_H x_H <= 0, one for each Farkas
+certificate of that system (Benders decomposition with the pair variables as
+the subproblem; Bonami and Minoux optimise over the rank-1 lift-and-project
+closure the same way, section 2.5, pp. 294 to 295). A pair touching a group at
+zero is zero, so the cut-generating LP holds only the pairs among the groups
+positive at x (at most 144 groups and 9,119 pairs at 120 markets), and the
+multipliers of every other group follow in closed form
+(`rlt_ipm/benders_pairs.py`, whose docstring has the derivation). No pair
+variable and no pair row is in the LP solved for the bound, and no pair is
+listed, so the loop runs where the relaxation cannot be built. The
+normalisation bounds the multipliers' absolute sum by 1 (Fischetti, Salvagnin
+and Zanette 2010, section 2, with every weight 1, since every row of the
+subproblem moves with x).
+
+At 20 markets the loop ends at the relaxation's value, 5.0738116454, after 270
+cuts, every cut satisfied by the pair LP's own solution. At the larger arms it
+tails off (share of the gap between the group LP bound and the optimum):
+
+| cuts | 24 markets (relaxation: 86.8%) | 40 markets (relaxation: 63.3%) |
+|---|---|---|
+| 25 | 17.5% | 18.0% |
+| 50 | 23.8% | 23.0% |
+| 100 | 31.5% | 28.4% |
+| 200 | 38.2% | 33.2% |
+| 300 | 42.2% | |
+| 500 | 47.9% | |
+| 685 | 51.2% (836 s) | |
+
+A box on each multiplier in place of the sum gives the same curve (39.2% at 200
+cuts, 24 markets). Separating a point between the master's and the optimal
+design (in-out, weight 0.5) saves 37 of 279 cuts at 20 markets and nothing at 40
+(32.9% at 200 cuts). Solving the cut-generating LP by interior point without
+crossover, with the pair inequality restored exactly afterwards, gives the same
+curve in a fifth of the time (40 markets, 200 cuts: 55 s against 492 s), since
+dual simplex spends up to 8 s a round on that LP. Each doubling of the cuts adds
+6 to 7 points: about a third of the gap in a minute, and the relaxation's own
+value out of reach.
+
+#### What the bound does for the proof
+
+The measurement the build was waiting on: does a higher root bound shorten the
+proof? Four uses of the cuts, on the proofs from the optimum at 24 and 40
+markets (`rlt_ipm/cut_tree.py`, `rlt_ipm/lp_tree.py`; every search also run from
+just above the optimum, where it returns the optimum, so no cut or elimination
+loses it).
+
+1. Cuts as shifted costs. With multipliers lam >= 0 from the master, a design
+   costs at least its cost under c + lam' alpha, so both searches can bound with
+   the shifted costs and price leaves at the true ones, the multipliers fixed
+   at the root's values.
+2. Elimination alone. The groups whose reduced cost under the shifted costs
+   passes the gap are dropped, and the searches run as shipped on the rest.
+3. Elimination at the pair LP's own duals, the relaxation solved in full.
+4. Cuts as rows of every node's LP, in a tree bounded by HiGHS, so the
+   multipliers are re-optimised at each node and a node's bound is never below
+   the plain LP's.
+
+| 40 markets | root gap closed | groups kept | gated search, nodes | volume tree, nodes |
+|---|---|---|---|---|
+| as shipped | 0% | 1,403 | 2,721,209 | 5,126 |
+| 25 cuts, shifted costs | 18.0% | 1,230 | 6,679,258 | 68,160 |
+| 100 cuts, shifted costs | 28.4% | 1,157 | 12,394,619 | 321,775 |
+| 125 cuts, shifted costs | 30.0% | 1,139 | 12,688,221 | 366,452 |
+| 125 cuts, elimination alone | 30.0% | 1,139 | 2,081,534 | 5,198 |
+
+| 24 markets | root gap closed | groups kept | gated search, nodes | volume tree, nodes |
+|---|---|---|---|---|
+| as shipped | 0% | 419 | 10,677 | 612 |
+| 300 cuts, shifted costs | 42.2% | 358 | 36,345 | 12,934 |
+| 300 cuts, elimination alone | 42.2% | 358 | 8,568 | 594 |
+| pair LP's duals, elimination alone | 86.8% | 409 | 10,268 | 598 |
+
+| LP-bounded tree, cuts as rows | 24 markets, nodes | 40 markets, nodes |
+|---|---|---|
+| no cut | 404 | 2,307 |
+| 25 cuts | 332 | 2,307 |
+| 100 cuts | 352 | 2,198 |
+| 200 cuts | | 2,153 |
+| 300 cuts | 367 | |
+
+Shifted costs make both trees larger, by 4.7 times (gated) and 71 times (volume)
+at 40 markets, as the root clique cuts did: a multiplier fixed at the root
+charges every design for a cut that is slack below most nodes, and the slack is
+not credited. Elimination alone removes a fifth of the groups and leaves the
+volume tree where it was. The pair LP's own duals, an interior-point solution,
+eliminate 10 of 419 groups: each group has its own block of rows, whose duals
+absorb its reduced cost. With the cuts as rows of every node's LP the tree
+loses 7% of its nodes at 40 markets for a third of the root gap closed.
+
+The root gain does not reach the nodes at these sizes. Both proofs are decided
+below the first levels, where the LP over the groups left is already near the
+optimum and the root's cuts are slack. A relaxation shortens such a proof only
+if it is solved again at the nodes, and the pair relaxation costs half a minute
+at 24 markets and 11 minutes at 40, against 23 microseconds a node for the
+volume bound at 40 markets (5,126 nodes in 0.12 s).
+
+What is left is the root bound itself, which is the certified gap where no
+proof finishes. The relaxation's value is at least the bound of one level of
+branching on any unit i, each child's LP taken over the groups that pair with
+the chosen one: c'x = sum_{H ni i} (c_H x_H + sum_G c_G w_GH), the vector
+w_.H / x_H is feasible for H's child LP, and the x_H over H ni i sum to 1. At
+120 markets, against the best design known (9.041550, entered as the bound
+9.0415505; 107,747 groups kept, no pair listed), the loop gives:
+
+| cuts | bound | share of the gap closed | seconds |
+|---|---|---|---|
+| 0 | 8.306326 | 0% | 2.5 |
+| 25 | 8.339364 | 4.5% | 52 |
+| 50 | 8.347894 | 5.7% | 200 |
+| 75 | 8.355389 | 6.7% | 339 |
+| 100 | 8.360251 | 7.3% | 584 |
+
+The cut-generating LP holds 167 groups and 12,213 pairs at the hundredth cut.
+The capped proof's dual bound on this arm, 8.643596 (phase 3b), closes 45.9% of
+the same gap, six times the loop's hundred cuts, and the loop's curve is flatter
+here than at 40 markets (23.0% at 50 cuts there).
+
+Decision: the pair relaxation is not built into PANGEO. Where the proof
+finishes, the bound costs more than the proof and does not shorten it; where it
+does not finish, the tree's own certificate is far ahead of the cuts. The items
+left open by the RCA (a homogeneous-model step, the entry threshold, the
+starting point, scaling, a cheaper way to the face) are closed with it. Not
+measured: the relaxation's exact value at 120 markets (the loop's 7.3% is a
+lower bound on its share), and cut rows inside a tree at 120 markets, where the
+node bound closes 0.7 points a level and root cuts may stay active deeper than
+at 40.
 
 ### Phase 5: power analysis
 

@@ -31,6 +31,10 @@ reduced costs fit together. All single-threaded (OMP, OpenBLAS, MKL and numba at
 | `rca_facial2.py <wt> <n> <out.npz>` | dual-side facial reduction with exposing-vector certificates (`HIGHS_LOG=<file>` for the solver's log) |
 | `run_general.sh <wt> <python> <out> <n> <seed>` | step 1 after the RCA, for one arm: the HiGHS reference, the certified facial reduction, and the working configuration on the face and on the unreduced LP; one summary line per step in `<out>/summary.log` |
 | `run_scaling.sh <wt> <python> <out> <g> <p> [...]` | step 2, criterion 3: for each pair of factors, the reference and the fixed configuration on the unreduced LP, one line per LP in `<out>/scaling.log` |
+| `pair_cg.py <wt> <n> <ref> <log> [init] [enter] [age] [M] [rounds]` | pair generation between solves: the restricted LP by HiGHS's interior point to a tolerance that follows the gap, every pair priced after each solve, pairs leaving after `age` rounds at zero |
+| `benders_pairs.py <wt> <n> <ref> <log> [rounds] [seconds]` | the relaxation's bound by cuts in the group variables (Benders decomposition, the pair variables as the subproblem); lists no pair, so it runs where the LP cannot be built. `NORM=l1\|box`, `SEP_SOLVER=simplex\|ipm`, `INOUT=<lam>`, `CHECK=1` (every cut tested on the pair LP's solution), `SAVE_CUTS=<npz>`, `Z_UPPER=<cost>` for an arm with no proved optimum |
+| `cut_tree.py <wt> <n> <cuts.npz> <log> [node_limit]` | the saved cuts carried into the gated search and the volume tree as shifted costs, and elimination alone; `SURVIVORS=<npz>` adds elimination at the pair LP's duals (written by `rlt_scale.py` under `SAVE_SURVIVORS=<npz>`) |
+| `lp_tree.py <wt> <n> <cuts.npz> <log> [node_limit]` | a proof tree bounded by HiGHS at every node, with the saved cuts as rows of each node's LP |
 
 
 `GROUP_GAP_FACTOR=<g>` and `PAIR_GAP_FACTOR=<p>` (default 1) keep the groups, and the pairs, whose reduced costs fit in that multiple of the gap: weaker but valid relaxations with more pairs per row.
@@ -58,3 +62,38 @@ FR=fr2_24.npz                                          python -u sparse_ipm_rca.
 FR=fr2_24.npz SHIFT=diagrel GUARD=1 LEAVE_CAP=0.02     ... face_fixed.log ...
 FR=fr2_24.npz SHIFT=diagrel GUARD=1 LEAVE=off          ... face_fixed_noleave.log ...
 ```
+
+
+The runs after the RCA (the roadmap's subsections "After the RCA" to "What the
+bound does for the proof"):
+
+```
+# other arms and seeds (one line per step in <out>/summary.log)
+bash run_general.sh <wt> <python> <out> <n> <seed>          # n, seed: 20 0; 24 0 1 2; 30 0 1 2
+# the support as pairs grow (24 markets): group and pair factors 1 1, 1 1.5, 1 2, 1.25 1.25, 1.5 1.5, 1.75 1.75
+bash run_scaling.sh <wt> <python> <out> 1 1 1 1.5 1 2 1.25 1.25 1.5 1.5 1.75 1.75
+python -u pair_cg.py <wt> 24 4.344031 cg24_keep.log 0.5 0.1 1000000     # no pair leaves
+python -u pair_cg.py <wt> 24 4.344031 cg24_age2.log 0.5 0.1 2           # leaves after 2 rounds at zero
+# the cut loop
+CHECK=1 python -u benders_pairs.py <wt> 20 5.0738116454 b20.log 2000 300
+CHECK=1 python -u benders_pairs.py <wt> 24 4.344031 b24.log 2000 3600
+python -u benders_pairs.py <wt> 40 4.623153 b40.log 2000 5400
+NORM=box python -u benders_pairs.py <wt> 24 4.344031 b24_box.log 300 3600
+INOUT=0.5 python -u benders_pairs.py <wt> 40 4.623153 b40_io.log 2000 5400
+SEP_SOLVER=ipm python -u benders_pairs.py <wt> 40 4.623153 b40_ipm.log 400 1500
+Z_UPPER=9.0415505 SEP_SOLVER=ipm python -u benders_pairs.py <wt> 120 nan b120.log 600 6000
+# what the cuts do to the proof
+SAVE_CUTS=cuts24.npz python -u benders_pairs.py <wt> 24 4.344031 b24.log 300 3000
+SAVE_CUTS=cuts40.npz python -u benders_pairs.py <wt> 40 4.623153 b40.log 200 3000
+SAVE_SURVIVORS=surv24.npz python -u rlt_scale.py <wt> 24 ipm 800
+CUTS=0,25,50,100,200,300 SURVIVORS=surv24.npz python -u cut_tree.py <wt> 24 cuts24.npz t24.log
+CUTS=0,25,50,100,125 python -u cut_tree.py <wt> 40 cuts40.npz t40.log
+CUTS=0,25,100,300 python -u lp_tree.py <wt> 24 cuts24.npz lp24.log
+CUTS=0,25,50,100,200 python -u lp_tree.py <wt> 40 cuts40.npz lp40.log
+```
+
+The Mediterranean arm of the first table is not built by these scripts: it is
+`rlt_scale.py` with the panel replaced by the 26 never-treated units with
+`mediterranean == 1` of `data/RawData/hotelex.csv`
+(github.com/jgreathouse9/GSUmetricspolicy, commit 2702b63), periods 188 to 239,
+outcome `indexed_price`, unit `id`, every period in the design window.
