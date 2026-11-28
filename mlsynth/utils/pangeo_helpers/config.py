@@ -75,6 +75,7 @@ class PANGEOConfig(BaseModel):
 
     class Config:
         arbitrary_types_allowed = True
+        extra = "forbid"   # an option the config does not define is refused, not ignored (CLAUDE.md invariant 1)
 
     df: pd.DataFrame = Field(..., description="Historical pre-treatment panel.")
     outcome: str = Field(..., description="Historical outcome column (e.g. sales).")
