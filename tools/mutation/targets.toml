@@ -25336,6 +25336,18 @@ timeout = 600.0
   models = "an empty column name passing the config and failing later as a data error"
 
 [[target]]
+name = "pangeo-config-unknown-keys"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_config_unknown_keys.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "an-undefined-option-accepted-and-ignored"
+  find = "        extra = \"forbid\"   # an option the config does not define is refused, not ignored (CLAUDE.md invariant 1)\n"
+  replace = "        extra = \"ignore\"\n"
+  models = "a misspelt option (stratum, min_pair, seed) dropped without a word, so the design runs on the defaults"
+
+[[target]]
 name = "pangeo-strata-estimator"
 module-path = "mlsynth/estimators/pangeo.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_strata.py -q -p no:cacheprovider -x"
