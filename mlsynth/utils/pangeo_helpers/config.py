@@ -112,6 +112,17 @@ class PANGEOConfig(BaseModel):
                     "stratum of an arm needs at least 2 geos, and min_pairs "
                     "must not exceed the fewest pairs the strata hold between "
                     "them. Stored as a list of columns.")
+    small_strata: Literal["raise", "merge"] = Field(
+        default="raise",
+        description="What to do with a stratum of an arm too small to hold "
+                    "a pair (one geo). 'raise' refuses it. 'merge' joins it to "
+                    "the stratum under the same parent whose within-stratum "
+                    "sum of squares it raises least, on the rows the design's "
+                    "cost uses (each geo's estimation-window path with its "
+                    "level removed, covariates stacked in with their weights), "
+                    "going up a level only when it is alone under its parent; "
+                    "the result names the merged strata (merged_strata). Needs "
+                    "strata.")
     q_selection: Literal["mde_min", "pareto_1se"] = Field(
         default="mde_min",
         description="Rule for automatic Q (only when max_supergeo_size is "
@@ -305,6 +316,13 @@ class PANGEOConfig(BaseModel):
         if not cols or any(not c for c in cols) or len(set(cols)) != len(cols):
             raise ValueError(f"strata must name one column or several distinct ones, not {v!r}")
         return cols
+
+    @model_validator(mode="after")
+    def _small_strata_needs_strata(self) -> "PANGEOConfig":
+        """Merging small strata is a choice about strata, so it needs them."""
+        if self.small_strata != "raise" and self.strata is None:
+            raise ValueError("small_strata='merge' needs strata: name the strata column(s).")
+        return self
 
     @model_validator(mode="after")
     def _fast_deprecated(self) -> "PANGEOConfig":

@@ -61,6 +61,14 @@ class PangeoInputs:
         arm's units cut at the finest strata column, a partition of
         ``arm_units[arm]`` (empty without strata). No supergeo pair crosses a
         cell.
+    merged_strata : dict
+        ``{arm_label: {merged_label: [stratum_label, ...]}}``: the strata of an
+        arm too small to hold a pair and the strata they were merged into, the
+        merged label being the tuple of the labels it took in (empty until
+        ``run_pangeo`` merges them under ``small_strata="merge"``).
+    small_strata : str
+        ``"raise"`` or ``"merge"``: whether a cell of one unit was refused at
+        setup or is left for ``run_pangeo`` to merge.
     """
 
     Y: np.ndarray
@@ -76,14 +84,17 @@ class PangeoInputs:
     strata_names: List[str] = field(default_factory=list)
     stratum_of: Dict[Any, Any] = field(default_factory=dict)
     cells: Dict[Any, Dict[Any, np.ndarray]] = field(default_factory=dict)
+    merged_strata: Dict[Any, Dict[Any, List[Any]]] = field(default_factory=dict)
+    small_strata: str = "raise"
 
 
-def _cut_into_cells(df, unitid, strata, unit_names, arm_units, min_units):
+def _cut_into_cells(df, unitid, strata, unit_names, arm_units, min_units, refuse_small=True):
     """Each unit's stratum label and each arm's cells, from the strata columns ``strata`` (broad to fine).
 
     A label is the value of the one column, or the tuple of the columns' values. Refused: a label missing, a label
     changing within a unit, a finer label under two broader ones (the columns must nest, so that "inside a state" is
-    also "inside its region"), and a cell of an arm with fewer than ``min_units`` units, which cannot hold a pair."""
+    also "inside its region"), and, with ``refuse_small``, a cell of an arm with fewer than ``min_units`` units, which
+    cannot hold a pair."""
     if df[strata].isna().any().any():
         raise MlsynthDataError(f"Strata column(s) {strata} hold missing labels.")
     per_unit = df.groupby(unitid, observed=True)[strata]
@@ -107,9 +118,10 @@ def _cut_into_cells(df, unitid, strata, unit_names, arm_units, min_units):
             rows.setdefault(stratum_of[unit_names[int(i)]], []).append(int(i))
         cells[arm] = {label: np.array(r, dtype=int) for label, r in rows.items()}
     small = [(arm, label) for arm, c in cells.items() for label, r in c.items() if r.size < min_units]
-    if small:
+    if small and refuse_small:
         raise MlsynthConfigError(
-            f"Strata {small} (arm, stratum) have fewer than {min_units} units; cannot form a supergeo pair.")
+            f"Strata {small} (arm, stratum) have fewer than {min_units} units; cannot form a supergeo pair. Pass "
+            f"small_strata='merge' to merge each into the stratum under the same parent it costs least to join.")
     return stratum_of, cells
 
 
@@ -124,6 +136,7 @@ def prepare_pangeo_inputs(
     standardize_covariates: bool = True,
     weight_col: Optional[str] = None,
     strata: Optional[Sequence[str]] = None,
+    small_strata: str = "raise",
 ) -> PangeoInputs:
     """Pivot a historical panel into :class:`PangeoInputs`.
 
@@ -156,8 +169,15 @@ def prepare_pangeo_inputs(
         regions then states within them), constant within a unit. Each arm is
         cut at the finest column into cells, and no supergeo pair crosses a
         cell. The columns must nest, and every cell needs
-        ``min_units_per_arm`` units.
+        ``min_units_per_arm`` units unless ``small_strata`` is ``"merge"``.
+    small_strata : {"raise", "merge"}
+        ``"raise"`` (default) refuses a cell of fewer than
+        ``min_units_per_arm`` units; ``"merge"`` keeps it for ``run_pangeo``,
+        which merges it into a sibling on the estimation window
+        (:func:`.strata.merge_small_cells`).
     """
+    if small_strata not in ("raise", "merge"):
+        raise ValueError(f"small_strata must be 'raise' or 'merge', not {small_strata!r}.")
     for col in (outcome, arm, unitid, time):
         if col not in df.columns:
             raise MlsynthDataError(f"Required column {col!r} missing.")
@@ -201,7 +221,8 @@ def prepare_pangeo_inputs(
     stratum_of: Dict[Any, Any] = {}
     cells: Dict[Any, Dict[Any, np.ndarray]] = {}
     if strata:
-        stratum_of, cells = _cut_into_cells(df, unitid, strata, unit_names, arm_units, min_units_per_arm)
+        stratum_of, cells = _cut_into_cells(df, unitid, strata, unit_names, arm_units, min_units_per_arm,
+                                            refuse_small=small_strata == "raise")
 
     cov = None
     cov_names: List[str] = []
@@ -233,6 +254,7 @@ def prepare_pangeo_inputs(
         covariates=cov, covariate_names=cov_names, covariate_scales=cov_scales,
         weights=weights, weight_name=weight_col,
         strata_names=strata, stratum_of=stratum_of, cells=cells,
+        small_strata=small_strata,
     )
 
 

@@ -284,6 +284,13 @@ class PangeoResults(DesignResult):
         makes the arm's design the optimum among the designs whose pairs stay
         inside the strata, since the cost is a sum over pairs and the strata
         share no market.
+    merged_strata : dict
+        ``{arm_label: {merged_label: [stratum_label, ...]}}`` under
+        ``small_strata="merge"``: each stratum made by merging a stratum too
+        small to hold a pair into its least costly relative, labelled by the
+        tuple of the strata it took in. The arm is designed on the merged
+        strata, so ``ArmDesign.stratum_sizes`` and each pair's ``stratum``
+        carry the merged labels.
     """
 
     arm_designs: Dict[Any, ArmDesign] = Field(default_factory=dict)
@@ -294,6 +301,7 @@ class PangeoResults(DesignResult):
     excluded_units: List[Any] = Field(default_factory=list)
     mip_reports: Dict[Any, MipSolveReport] = Field(default_factory=dict)
     stratum_reports: Dict[Any, Dict[Any, MipSolveReport]] = Field(default_factory=dict)
+    merged_strata: Dict[Any, Dict[Any, List[Any]]] = Field(default_factory=dict)
 
     class Config:
         arbitrary_types_allowed = True
