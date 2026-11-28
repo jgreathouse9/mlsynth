@@ -218,6 +218,9 @@ info(f"Primal.  obj: {float(cf[J] @ vj):.10e}   nrm: {float(np.max(np.abs(vj))):
 info(f"Dual.    obj: {float(b @ y):.10e}   nrm: {float(np.max(np.abs(y))):.0e}")
 info(f"Bound B(y)  : {B:.10e} (best over the run {best:.10e}); reference {REF:.10e}; best is "
      f"{(REF - best) / REF:.2e} below it")
+_vp = v[C:C + P][supp[C:C + P]]
+info(f"Positive    : of the support's pairs at the end, {int((_vp > 1e-9).sum()):,} above 1e-9, "
+     f"{int((_vp > 1e-6).sum()):,} above 1e-6, {int((_vp > 1e-3).sum()):,} above 1e-3 (largest {float(_vp.max()) if _vp.size else 0:.2e})")
 info(f"Support     : {int(supp[C:C + P].sum()):,} pairs at the end, peak {peak:,} of {P:,} ({peak / P:.1%}); rows {m:,}")
 info(f"Time        : {time.perf_counter() - t0:.1f} s, {it} iterations; SHIFT={os.environ.get('SHIFT', 'maxdiag')} GUARD={os.environ.get('GUARD', '0')}")
 print(open(LOGP).read().splitlines()[-7:] and "\n".join(open(LOGP).read().splitlines()[-7:]))

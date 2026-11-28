@@ -147,6 +147,10 @@ one = np.isinf(rhs)
 y = np.where(one, np.maximum(y, 0.0), y)
 r = cost - A.T @ y
 B = float(np.sum(np.where(y > 0, y * lhs, y * np.where(one, 0.0, rhs))) + np.sum(np.minimum(r * lo, r * up)))
+xv = np.asarray(sol.col_value, float)
+say(f"{SOLVER}: positive at the solution (> 1e-9): groups {int((xv[:C] > 1e-9).sum()):,}, pairs "
+    f"{int((xv[C:] > 1e-9).sum()):,} of {P:,} (a vertex has at most {A.shape[0]:,} nonzeros); basis valid "
+    f"{sol.value_valid and h.getBasis().valid}")
 say(f"{SOLVER} {dict(extra)}: {status} in {s:.1f} s, objective {info.objective_function_value:.6f}, dual valid "
     f"{sol.dual_valid}; bound {B:.6f} ({1 - B / z:.2%} below the optimum), closes {(B - L) / (z - L):.1%} of the "
     f"group LP's gap; iterations pdlp {info.pdlp_iteration_count} ipm {info.ipm_iteration_count}")
