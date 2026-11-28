@@ -1219,7 +1219,10 @@ starting point, scaling, a cheaper way to the face) are closed with it. Not
 measured: the relaxation's exact value at 120 markets (the loop's 7.3% is a
 lower bound on its share), and cut rows inside a tree at 120 markets, where the
 node bound closes 0.7 points a level and root cuts may stay active deeper than
-at 40.
+at 40. The hundred cuts raise the root bound by 0.60% of the design's cost
+(8.306326 to 8.360251 against 9.041550), less than one level of branching
+there, so the most they could save is under one level of a tree whose nodes
+close near depth 11 to 12.
 
 ### Phase 5: power analysis
 
