@@ -3,13 +3,14 @@
 Pivots a historical (pre-treatment) long panel into a wide
 ``units x time`` outcome matrix and records each unit's treatment-arm
 eligibility from a single categorical ``arm`` column (values ``A``, ``B``,
-... ). The design is run independently within each arm.
+... ). The design is run independently within each arm, and, when ``strata``
+are named, within each stratum of each arm.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -49,6 +50,17 @@ class PangeoInputs:
         supergeo mean trajectory in the design and the downstream ATT.
     weight_name : str or None
         Name of the weight column (``None`` if equal weights).
+    strata_names : list
+        The strata columns, from broad to fine (empty without strata).
+    stratum_of : dict
+        ``{unit_name: stratum_label}``: the label of the one strata column, or
+        the tuple of labels from broad to fine of several (empty without
+        strata).
+    cells : dict
+        ``{arm_label: {stratum_label: np.ndarray of row indices}}``: each
+        arm's units cut at the finest strata column, a partition of
+        ``arm_units[arm]`` (empty without strata). No supergeo pair crosses a
+        cell.
     """
 
     Y: np.ndarray
@@ -61,6 +73,44 @@ class PangeoInputs:
     covariate_scales: Optional[np.ndarray] = None
     weights: Optional[np.ndarray] = None
     weight_name: Optional[str] = None
+    strata_names: List[str] = field(default_factory=list)
+    stratum_of: Dict[Any, Any] = field(default_factory=dict)
+    cells: Dict[Any, Dict[Any, np.ndarray]] = field(default_factory=dict)
+
+
+def _cut_into_cells(df, unitid, strata, unit_names, arm_units, min_units):
+    """Each unit's stratum label and each arm's cells, from the strata columns ``strata`` (broad to fine).
+
+    A label is the value of the one column, or the tuple of the columns' values. Refused: a label missing, a label
+    changing within a unit, a finer label under two broader ones (the columns must nest, so that "inside a state" is
+    also "inside its region"), and a cell of an arm with fewer than ``min_units`` units, which cannot hold a pair."""
+    if df[strata].isna().any().any():
+        raise MlsynthDataError(f"Strata column(s) {strata} hold missing labels.")
+    per_unit = df.groupby(unitid, observed=True)[strata]
+    if (per_unit.nunique() > 1).any().any():
+        raise MlsynthDataError("A strata column varies within a unit over time.")
+    first = per_unit.first()
+    paths = {u: tuple(first.loc[u]) for u in unit_names}
+    for depth in range(1, len(strata)):
+        above: Dict[Any, tuple] = {}
+        for path in paths.values():
+            if above.setdefault(path[depth], path[:depth]) != path[:depth]:
+                raise MlsynthDataError(
+                    f"Label {path[depth]!r} of strata column {strata[depth]!r} sits under more than one label of "
+                    f"{strata[depth - 1]!r}; the strata columns must nest (qualify the label if two places share "
+                    f"a name).")
+    stratum_of = {u: (path[0] if len(strata) == 1 else path) for u, path in paths.items()}
+    cells: Dict[Any, Dict[Any, np.ndarray]] = {}
+    for arm, idx in arm_units.items():
+        rows: Dict[Any, list] = {}
+        for i in idx:
+            rows.setdefault(stratum_of[unit_names[int(i)]], []).append(int(i))
+        cells[arm] = {label: np.array(r, dtype=int) for label, r in rows.items()}
+    small = [(arm, label) for arm, c in cells.items() for label, r in c.items() if r.size < min_units]
+    if small:
+        raise MlsynthConfigError(
+            f"Strata {small} (arm, stratum) have fewer than {min_units} units; cannot form a supergeo pair.")
+    return stratum_of, cells
 
 
 def prepare_pangeo_inputs(
@@ -73,6 +123,7 @@ def prepare_pangeo_inputs(
     covariates: Optional[List[str]] = None,
     standardize_covariates: bool = True,
     weight_col: Optional[str] = None,
+    strata: Optional[Sequence[str]] = None,
 ) -> PangeoInputs:
     """Pivot a historical panel into :class:`PangeoInputs`.
 
@@ -100,6 +151,12 @@ def prepare_pangeo_inputs(
         Per-unit aggregation weight column (e.g. population), constant within
         a unit. Makes the supergeo aggregate a weighted average; ``None``
         (default) gives equal weights.
+    strata : sequence of str, optional
+        Columns naming each unit's stratum, from broad to fine (one column, or
+        regions then states within them), constant within a unit. Each arm is
+        cut at the finest column into cells, and no supergeo pair crosses a
+        cell. The columns must nest, and every cell needs
+        ``min_units_per_arm`` units.
     """
     for col in (outcome, arm, unitid, time):
         if col not in df.columns:
@@ -109,6 +166,10 @@ def prepare_pangeo_inputs(
     for col in covariates or []:
         if col not in df.columns:
             raise MlsynthDataError(f"Covariate column {col!r} missing.")
+    strata = list(strata) if strata is not None else []
+    for col in strata:
+        if col not in df.columns:
+            raise MlsynthDataError(f"Strata column {col!r} missing.")
 
     # geoex_dataprep refuses a duplicate or absent unit-period and a missing or
     # non-finite outcome, and returns the (T, N) outcome matrix.
@@ -136,6 +197,11 @@ def prepare_pangeo_inputs(
             f"Arm(s) {small} have fewer than {min_units_per_arm} units; "
             "cannot form a supergeo pair."
         )
+
+    stratum_of: Dict[Any, Any] = {}
+    cells: Dict[Any, Dict[Any, np.ndarray]] = {}
+    if strata:
+        stratum_of, cells = _cut_into_cells(df, unitid, strata, unit_names, arm_units, min_units_per_arm)
 
     cov = None
     cov_names: List[str] = []
@@ -166,6 +232,7 @@ def prepare_pangeo_inputs(
         arm_of=arm_of, arm_units=arm_units,
         covariates=cov, covariate_names=cov_names, covariate_scales=cov_scales,
         weights=weights, weight_name=weight_col,
+        strata_names=strata, stratum_of=stratum_of, cells=cells,
     )
 
 

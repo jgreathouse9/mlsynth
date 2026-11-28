@@ -25172,3 +25172,177 @@ timeout = 900.0
   find = "                search_node_limit=self.config.search_node_limit,\n"
   replace = "                search_node_limit=None,\n"
   models = "PANGEOConfig.search_node_limit accepted and never reaching the design"
+
+[[target]]
+name = "pangeo-strata-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-strata-ignored-and-the-arm-designed-whole"
+  find = "    stratified = bool(inputs.cells)\n"
+  replace = "    stratified = False\n"
+  models = "an arm with strata designed as one arm, its pairs free to cross strata"
+
+  [[target.mutant]]
+  id = "min-pairs-across-strata-not-checked"
+  find = "            if min_pairs > fewest:\n"
+  replace = "            if False:\n"
+  models = "a min_pairs the strata cannot guarantee between them accepted and then not enforced"
+
+  [[target.mutant]]
+  id = "the-arm-min-pairs-forced-on-every-stratum"
+  find = "    cell_min_pairs = 1 if stratified else min_pairs\n"
+  replace = "    cell_min_pairs = min_pairs\n"
+  models = "every stratum made to hold the arm's min_pairs on its own"
+
+  [[target.mutant]]
+  id = "an-odd-stratum-of-pairs-counted-as-holding-one-pair-more"
+  find = "    return n // 2 if pairs_path else _columns.min_groups(n, max_supergeo_size, 1)\n"
+  replace = "    return _columns.min_groups(n, max_supergeo_size, 1)\n"
+  models = "the pairs an odd stratum holds over-counted (ceil(n / 2) for floor), so a min_pairs it cannot meet passes"
+
+  [[target.mutant]]
+  id = "every-pair-labelled-with-the-first-stratum"
+  find = "                chosen += [{**c, \"stratum\": label} for c in part]\n"
+  replace = "                chosen += [{**c, \"stratum\": next(iter(cells))} for c in part]\n"
+  models = "a pair reporting a stratum its markets are not in"
+
+  [[target.mutant]]
+  id = "the-stratum-not-carried-onto-the-pair"
+  find = "        stratum=pair.get(\"stratum\"),\n"
+  replace = "        stratum=None,\n"
+  models = "a stratified design whose pairs do not say which stratum they are in"
+
+  [[target.mutant]]
+  id = "only-the-last-stratum-reports-its-left-out-market"
+  find = "                left_out += list(by_stratum[label].get(\"excluded_units\", []))\n"
+  replace = "                left_out = list(by_stratum[label].get(\"excluded_units\", []))\n"
+  models = "markets left out of earlier strata dropped from the arm's excluded units"
+
+  [[target.mutant]]
+  id = "the-strata-solves-not-reported"
+  find = "            if reports:\n                stratum_reports[arm] = reports\n"
+  replace = "            if False:\n                stratum_reports[arm] = reports\n"
+  models = "a stratified arm with no record of its strata's solves or proofs"
+
+  [[target.mutant]]
+  id = "a-heuristic-stratum-not-recorded"
+  find = "                if heuristic:\n                    heuristic_strata.append((arm, label))\n"
+  replace = "                if False:\n                    heuristic_strata.append((arm, label))\n"
+  models = "a stratum designed by the uncertified heuristic and not named in the metadata"
+
+  [[target.mutant]]
+  id = "an-unstratified-heuristic-arm-not-recorded"
+  find = "            if heuristic:\n                fell_back.append(arm)\n"
+  replace = "            if False:\n                fell_back.append(arm)\n"
+  models = "an arm designed by the uncertified heuristic and not named in the metadata"
+
+  [[target.mutant]]
+  id = "the-strata-sizes-not-reported"
+  find = "            stratum_sizes=({label: int(rows.size) for label, rows in inputs.cells[arm].items()}\n                           if stratified else {}),\n"
+  replace = "            stratum_sizes={},\n"
+  models = "a stratified arm that does not report its strata's sizes"
+
+  [[target.mutant]]
+  id = "the-strata-columns-not-in-the-metadata"
+  find = "        \"strata\": list(inputs.strata_names) if stratified else None,\n"
+  replace = "        \"strata\": None,\n"
+  models = "a stratified design whose metadata says it had no strata"
+
+  [[target.mutant]]
+  id = "automatic-q-bounded-by-the-arm-not-its-smallest-stratum"
+  find = "    sizes = ([int(rows.size) for cells in inputs.cells.values() for rows in cells.values()] if inputs.cells\n             else [int(idx.size) for idx in inputs.arm_units.values()])\n"
+  replace = "    sizes = [int(idx.size) for idx in inputs.arm_units.values()]\n"
+  models = "the Q sweep trying sizes a small stratum cannot hold"
+
+[[target]]
+name = "pangeo-strata-setup"
+module-path = "mlsynth/utils/pangeo_helpers/setup.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "nested-strata-cut-at-the-broadest-column"
+  find = "    stratum_of = {u: (path[0] if len(strata) == 1 else path) for u, path in paths.items()}\n"
+  replace = "    stratum_of = {u: path[0] for u, path in paths.items()}\n"
+  models = "several strata columns cut at the broadest one, pairs crossing the finer strata"
+
+  [[target.mutant]]
+  id = "the-nesting-of-strata-columns-not-checked"
+  find = "            if above.setdefault(path[depth], path[:depth]) != path[:depth]:\n"
+  replace = "            if False:\n"
+  models = "a finer label under two broader ones accepted as two strata of the same name"
+
+  [[target.mutant]]
+  id = "a-missing-stratum-label-not-refused"
+  find = "    if df[strata].isna().any().any():\n"
+  replace = "    if False:\n"
+  models = "a market with no stratum label reaching the design"
+
+  [[target.mutant]]
+  id = "a-stratum-label-changing-within-a-market-not-refused"
+  find = "    if (per_unit.nunique() > 1).any().any():\n"
+  replace = "    if False:\n"
+  models = "a market whose stratum changes over time placed by its first period's label"
+
+  [[target.mutant]]
+  id = "a-stratum-of-one-market-not-refused"
+  find = "    small = [(arm, label) for arm, c in cells.items() for label, r in c.items() if r.size < min_units]\n"
+  replace = "    small = []\n"
+  models = "a stratum too small to hold a pair reaching the solver"
+
+  [[target.mutant]]
+  id = "every-market-put-in-the-first-market-s-stratum"
+  find = "            rows.setdefault(stratum_of[unit_names[int(i)]], []).append(int(i))\n"
+  replace = "            rows.setdefault(stratum_of[unit_names[int(idx[0])]], []).append(int(i))\n"
+  models = "an arm's cells built from one market's label, the strata ignored"
+
+  [[target.mutant]]
+  id = "a-missing-strata-column-not-refused-by-name"
+  find = "    for col in strata:\n        if col not in df.columns:\n            raise MlsynthDataError(f\"Strata column {col!r} missing.\")\n"
+  replace = "    for col in strata:\n        pass\n"
+  models = "a strata column that is not in the panel failing somewhere downstream as a different error"
+
+  [[target.mutant]]
+  id = "the-cells-not-handed-to-the-design"
+  find = "        strata_names=strata, stratum_of=stratum_of, cells=cells,\n"
+  replace = "        strata_names=strata, stratum_of=stratum_of, cells={},\n"
+  models = "strata validated and then dropped before the design"
+
+[[target]]
+name = "pangeo-strata-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-strata-column-named-twice-accepted"
+  find = "        if not cols or any(not c for c in cols) or len(set(cols)) != len(cols):\n"
+  replace = "        if not cols or any(not c for c in cols):\n"
+  models = "the same column given as two levels of the strata"
+
+  [[target.mutant]]
+  id = "an-empty-list-of-strata-accepted"
+  find = "        if not cols or any(not c for c in cols) or len(set(cols)) != len(cols):\n"
+  replace = "        if any(not c for c in cols) or len(set(cols)) != len(cols):\n"
+  models = "strata=[] read as no strata instead of refused"
+
+  [[target.mutant]]
+  id = "an-empty-strata-column-name-accepted"
+  find = "        if not cols or any(not c for c in cols) or len(set(cols)) != len(cols):\n"
+  replace = "        if not cols or len(set(cols)) != len(cols):\n"
+  models = "an empty column name passing the config and failing later as a data error"
+
+[[target]]
+name = "pangeo-strata-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-estimator-drops-the-strata"
+  find = "                strata=self.config.strata,\n"
+  replace = "                strata=None,\n"
+  models = "PANGEOConfig.strata accepted and never reaching the design"

@@ -37,7 +37,7 @@ class PANGEOConfig(BaseModel):
     pre-period, via a cvxpy/HiGHS set-partitioning MIP. A prospective
     *design* method -- it returns supergeo pairs + a treatment/control
     assignment, not a treatment effect -- so it takes a single categorical
-    ``arm`` column rather than a binary ``treat`` indicator.
+    ``arm`` column, not a binary ``treat`` indicator.
 
     Parameters
     ----------
@@ -66,6 +66,11 @@ class PANGEOConfig(BaseModel):
         to recover classic matched pairs.
     min_pairs : int
         Minimum number of supergeo pairs per arm.
+    strata : str or list of str, optional
+        Column, or columns ordered from broad to fine, naming each geo's
+        stratum (a region; regions then states). No supergeo pair crosses the
+        finest level, and each stratum of each arm is designed as the arm
+        would be.
     """
 
     class Config:
@@ -94,6 +99,18 @@ class PANGEOConfig(BaseModel):
     min_pairs: int = Field(
         default=1, ge=1,
         description="Minimum number of supergeo pairs per arm.")
+    strata: Optional[Union[str, List[str]]] = Field(
+        default=None,
+        description="Column, or columns ordered from broad to fine (regions, "
+                    "then states within them), naming each geo's stratum, "
+                    "constant within a geo. Each arm is cut at the finest "
+                    "column and each stratum is designed as the arm would be, "
+                    "so no supergeo pair crosses a stratum; the result is the "
+                    "optimum among such designs when every stratum's proof "
+                    "finishes (stratum_reports). The columns must nest, every "
+                    "stratum of an arm needs at least 2 geos, and min_pairs "
+                    "must not exceed the fewest pairs the strata hold between "
+                    "them. Stored as a list of columns.")
     q_selection: Literal["mde_min", "pareto_1se"] = Field(
         default="mde_min",
         description="Rule for automatic Q (only when max_supergeo_size is "
@@ -276,6 +293,17 @@ class PANGEOConfig(BaseModel):
         if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or not 0 <= int(v) < 2 ** 63:
             raise ValueError(f"assignment_seed must be an integer from 0 to 2^63 - 1, not {v!r}")
         return int(v)
+
+    @field_validator("strata", mode="after")
+    @classmethod
+    def _strata_are_distinct_columns(cls, v):
+        """One column name or several distinct ones, stored as a list."""
+        if v is None:
+            return None
+        cols = [v] if isinstance(v, str) else list(v)
+        if not cols or any(not c for c in cols) or len(set(cols)) != len(cols):
+            raise ValueError(f"strata must name one column or several distinct ones, not {v!r}")
+        return cols
 
     @model_validator(mode="after")
     def _fast_deprecated(self) -> "PANGEOConfig":
