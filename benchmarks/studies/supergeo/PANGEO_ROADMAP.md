@@ -833,6 +833,47 @@ cells, designed and repaired the same way, are the placebo: the clustering step
 stays only if it beats its twins on held-out cost, or reaches the same cost in
 less time. The same comparison tells a user what an imposed split costs.
 
+The twin test, measured (`strata_twins.py`: the grouped factor panels above, 64
+markets, 4 strata of 16, Q = 2, seeds 0 to 4, three twins a panel). Costs are
+over the exact whole-arm design's, in sample / held out. Seconds cover a
+start's solves and its passes of re-solves; the four masking levels ran at
+once, one single-threaded process each on four cores.
+
+| masking | start | before the re-solves | after | seconds: mean (median; most) |
+|---|---|---|---|---|
+| 0.0 | clustered | 1.25 / 1.10 | 1.06 / 1.03 | 6.1 (2.5; 17) |
+| 0.0 | twins | 2.03 / 1.53 | 1.07 / 1.06 | 423 (169; 1,739) |
+| 0.0 | true communities | 1.25 / 1.11 | 1.05 / 1.02 | 5.1 (3.0; 9) |
+| 0.5 | clustered | 1.28 / 1.14 | 1.08 / 1.04 | 3.6 (2.7; 8) |
+| 0.5 | twins | 2.11 / 1.70 | 1.10 / 1.05 | 223 (25; 1,122) |
+| 0.5 | true communities | 1.28 / 1.10 | 1.09 / 1.00 | 2.9 (2.1; 7) |
+| 1.0 | clustered | 1.35 / 1.18 | 1.10 / 1.03 | 2.5 (1.7; 6) |
+| 1.0 | twins | 2.28 / 1.86 | 1.10 / 1.04 | 45 (28; 219) |
+| 1.0 | true communities | 1.33 / 1.14 | 1.09 / 1.04 | 3.7 (3.0; 7) |
+| 2.0 | clustered | 1.69 / 1.47 | 1.16 / 1.13 | 7.7 (7.7; 12) |
+| 2.0 | twins | 2.69 / 2.37 | 1.19 / 1.15 | 16 (13; 62) |
+| 2.0 | true communities | 1.44 / 1.32 | 1.14 / 1.06 | 2.8 (3.2; 4) |
+
+- After the re-solves the twins end within 1 to 3 points of the clustered start
+  in sample and 1 to 2 held out. The clustered start is the lower on average at
+  every masking level, by less than the spread across seeds: a twin was worse
+  held out in 33 of 60 cases and worse in sample in 43.
+- The difference is time. Over the 20 panels the clustered start took 5.0 s on
+  average and a twin 177 s (medians 2.9 and 21.5; a twin was the slower in 49
+  of 60 cases, and the slowest took 1,739 s). Re-solving the union of two
+  random strata is the expensive problem when the communities are clear; at
+  masking 2.0 it is 7.7 s against 16.
+- The clustered start and the true communities are alike before and after
+  (1.39 / 1.22 to 1.10 / 1.06 against 1.33 / 1.17 to 1.09 / 1.03 over the four
+  levels).
+- Decision: the clustering step stays, for the time it saves. The design the
+  re-solves reach owes little to how the strata were drawn, which is the
+  reading behind reporting automatic strata as a device.
+- For imposed strata no re-solve crosses a stratum, so the column before the
+  re-solves is the price of the constraint: 1.25 to 1.44 in sample (1.10 to
+  1.32 held out) when the strata are the true communities, and 2.03 to 2.69
+  (1.53 to 2.37) when they are arbitrary.
+
 Ruled out as the distance: autocorrelation-based discrepancies (Caiado and
 Crato, Int. J. Data Sci. Anal. 22:166 (2026), section 3, p. 5), which compare
 each series' own dependence structure, so two independent markets with the
