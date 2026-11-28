@@ -18843,8 +18843,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-backend-not-passed-to-the-mip"
-  find = "                unit_weights=uw, min_pairs=min_pairs, backend=mip_backend,"
-  replace = "                unit_weights=uw, min_pairs=min_pairs, backend=\"auto\","
+  find = "            unit_weights=uw, min_pairs=cell_min_pairs, backend=mip_backend,"
+  replace = "            unit_weights=uw, min_pairs=cell_min_pairs, backend=\"auto\","
   models = "the design's MIP solved on the automatic backend whatever was configured"
 
   [[target.mutant]]
@@ -19449,14 +19449,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "min-pairs-not-given-to-the-closed-form"
-  find = "                None, idx, totals=totals, min_pairs=min_pairs)"
-  replace = "                None, idx, totals=totals)"
+  find = "            return (*solve_pairs(None, idx, totals=totals, min_pairs=cell_min_pairs), None, False)"
+  replace = "            return (*solve_pairs(None, idx, totals=totals), None, False)"
   models = "min_pairs ignored on the closed-form path"
 
   [[target.mutant]]
   id = "min-pairs-not-given-to-the-matcher"
-  find = "                candidates, idx, min_pairs=min_pairs)"
-  replace = "                candidates, idx)"
+  find = "            return (*solve_pairs(candidates, idx, min_pairs=cell_min_pairs), None, False)"
+  replace = "            return (*solve_pairs(candidates, idx), None, False)"
   models = "min_pairs ignored on the matcher path"
 
   [[target.mutant]]
@@ -20457,8 +20457,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-gaps-not-passed-to-the-mip"
-  find = "                mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,\n                solve=solve_partition, certify_node_limit=certify_node_limit,\n                popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)\n"
-  replace = "                solve=solve_partition, certify_node_limit=certify_node_limit,\n                popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)\n"
+  find = "            mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,\n            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)\n"
+  replace = "            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)\n"
   models = "the config's gaps stopping at the pipeline"
 
   [[target.mutant]]
@@ -20691,8 +20691,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "pipeline-solve-not-passed"
-  find = "                solve=solve_partition, certify_node_limit=certify_node_limit,\n                popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)\n"
-  replace = "                solve=None, certify_node_limit=certify_node_limit,\n                popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)\n"
+  find = "            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)\n"
+  replace = "            solve=None, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)\n"
   models = "the restricted MIPs solved past pipeline.solve_partition, so a backend patch there does not reach them"
 
 
@@ -25065,32 +25065,32 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "every-group-arm-takes-the-heuristic"
-  find = "        elif _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS:\n"
-  replace = "        elif True:\n"
+  find = "        if _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS:\n"
+  replace = "        if True:\n"
   models = "the default reverting to the clustering heuristic, so no arm with groups is designed by the exact path"
 
   [[target.mutant]]
   id = "an-arm-at-the-limit-falls-back"
-  find = "        elif _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS:\n"
-  replace = "        elif _columns.count_columns(int(idx.size), max_supergeo_size) >= _columns.MAX_COLUMNS:\n"
+  find = "        if _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS:\n"
+  replace = "        if _columns.count_columns(int(idx.size), max_supergeo_size) >= _columns.MAX_COLUMNS:\n"
   models = "an arm with exactly MAX_COLUMNS groups, which the exact path can score, sent to the heuristic"
 
   [[target.mutant]]
   id = "the-fallback-says-nothing"
-  find = "            warnings.warn(\n                f\"PANGEO: arm {arm!r} has"
-  replace = "            (lambda *a, **k: None)(\n                f\"PANGEO: arm {arm!r} has"
+  find = "            warnings.warn(\n                f\"PANGEO: {where} has"
+  replace = "            (lambda *a, **k: None)(\n                f\"PANGEO: {where} has"
   models = "an uncertified heuristic design returned without the PangeoHeuristicFallbackWarning"
 
   [[target.mutant]]
   id = "the-fallback-arm-goes-unrecorded"
-  find = "            fell_back.append(arm)\n"
-  replace = "            pass\n"
+  find = "            if heuristic:\n                fell_back.append(arm)\n"
+  replace = "            if heuristic:\n                pass\n"
   models = "results.metadata naming no heuristic arm and the exact solver after a fallback"
 
   [[target.mutant]]
   id = "the-search-budget-is-not-passed"
-  find = "                popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)\n"
-  replace = "                popmusic_node_limit=popmusic_node_limit)\n"
+  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)\n"
+  replace = "            popmusic_node_limit=popmusic_node_limit)\n"
   models = "search_node_limit accepted and recorded while the exact path runs its own module default"
 
   [[target.mutant]]
@@ -25234,10 +25234,10 @@ timeout = 600.0
   models = "a stratum designed by the uncertified heuristic and not named in the metadata"
 
   [[target.mutant]]
-  id = "an-unstratified-heuristic-arm-not-recorded"
-  find = "            if heuristic:\n                fell_back.append(arm)\n"
+  id = "an-arm-with-a-heuristic-stratum-not-listed"
+  find = "            if any(a == arm for a, _ in heuristic_strata):\n                fell_back.append(arm)\n"
   replace = "            if False:\n                fell_back.append(arm)\n"
-  models = "an arm designed by the uncertified heuristic and not named in the metadata"
+  models = "an arm with a stratum designed by the uncertified heuristic missing from the heuristic arms"
 
   [[target.mutant]]
   id = "the-strata-sizes-not-reported"
