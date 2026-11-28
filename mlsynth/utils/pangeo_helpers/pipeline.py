@@ -144,6 +144,7 @@ def _build_pair(
         gap_level=gap_level,
         holdout_resid=holdout_resid,
         first_half_treated=bool(first_half_treated),
+        stratum=pair.get("stratum"),
     )
 
 
@@ -189,7 +190,10 @@ def run_pangeo(
         :func:`_auto_select_q`). The sweep is recorded in
         ``results.metadata["q_sweep"]``.
     min_pairs : int
-        Minimum number of supergeo pairs per arm.
+        Minimum number of supergeo pairs per arm. With strata
+        (``inputs.cells``) each stratum of an arm is designed on its own, and
+        a ``min_pairs`` above the fewest pairs the strata are sure to hold
+        between them is refused.
     objective : {"ss_res", "r2", "weighted", "supergeo_total"}
         Per-pair cost minimised by the MIP (see
         :func:`mlsynth.utils.pangeo_helpers.parallelism.split_cost`, and
@@ -313,57 +317,92 @@ def run_pangeo(
     pairs_path = max_supergeo_size == 1 and mip_backend == "auto"
     closed_form = pairs_path and objective == "supergeo_total" and cov is None
 
-    arm_designs = {}
-    assignment = {}
-    solver_diagnostics = {}
-    mip_reports = {}
-    chosen_by_arm = {}
-    fell_back = []
-    for arm, idx in inputs.arm_units.items():
+    def design_units(idx, where):
+        """One arm's units, or one stratum's: ``(chosen, diagnostics, report or None, heuristic)``."""
         if closed_form:
             Ypre = Y[:, e_idx]
             totals = np.array([float(Ypre[[u]].sum()) for u in idx])
-            chosen, solver_diagnostics[arm] = solve_pairs(
-                None, idx, totals=totals, min_pairs=min_pairs)
-        elif pairs_path:
+            return (*solve_pairs(None, idx, totals=totals, min_pairs=cell_min_pairs), None, False)
+        if pairs_path:
             candidates = score_columns(
                 idx, Y[:, e_idx], max_supergeo_size,
                 objective=objective, weights=weights,
                 cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
                 unit_weights=uw,
             ).candidates()
-            chosen, solver_diagnostics[arm] = solve_pairs(
-                candidates, idx, min_pairs=min_pairs)
-        elif _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS:
+            return (*solve_pairs(candidates, idx, min_pairs=cell_min_pairs), None, False)
+        if _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS:
             # More groups than the exact path scores: the clustering heuristic, uncertified, until phase 4b's
             # strata replace it (benchmarks/studies/supergeo/PANGEO_ROADMAP.md, phase 4).
             warnings.warn(
-                f"PANGEO: arm {arm!r} has {int(idx.size)} markets, which at max_supergeo_size="
+                f"PANGEO: {where} has {int(idx.size)} markets, which at max_supergeo_size="
                 f"{max_supergeo_size} make {_columns.count_columns(int(idx.size), max_supergeo_size):,} candidate "
                 f"groups, more than the {_columns.MAX_COLUMNS:,} (MAX_COLUMNS) the exact path scores; its design "
                 f"comes from the clustering heuristic and carries no certified gap.",
-                PangeoHeuristicFallbackWarning, stacklevel=2)
-            fell_back.append(arm)
-            chosen, solver_diagnostics[arm] = fast_partition(
+                PangeoHeuristicFallbackWarning, stacklevel=3)
+            return (*fast_partition(
                 idx, Y[:, e_idx], max_supergeo_size,
                 objective=objective, weights=weights,
                 cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
                 unit_weights=uw, n_candidates=fast_candidates,
-                min_pairs=min_pairs, seed=0, return_diagnostics=True,
-            )
+                min_pairs=cell_min_pairs, seed=0, return_diagnostics=True,
+            ), None, True)
+        # Every group scored in compiled code; the MIP sees only the
+        # groups the root LP's Lagrangian bound cannot exclude (columns.py).
+        chosen, diag = solve_exact(
+            idx, Y[:, e_idx], max_supergeo_size,
+            objective=objective, weights=weights,
+            cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
+            unit_weights=uw, min_pairs=cell_min_pairs, backend=mip_backend,
+            mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
+            solve=solve_partition, certify_node_limit=certify_node_limit,
+            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)
+        return chosen, diag, MipSolveReport.from_diagnostics(diag), False
+
+    arm_designs = {}
+    assignment = {}
+    solver_diagnostics = {}
+    mip_reports = {}
+    stratum_reports = {}
+    chosen_by_arm = {}
+    fell_back = []
+    heuristic_strata = []
+    stratified = bool(inputs.cells)
+    cell_min_pairs = 1 if stratified else min_pairs
+    for arm, idx in inputs.arm_units.items():
+        if not stratified:
+            chosen, solver_diagnostics[arm], report, heuristic = design_units(idx, f"arm {arm!r}")
+            if report is not None:
+                mip_reports[arm] = report
+            if heuristic:
+                fell_back.append(arm)
         else:
-            # Every group scored in compiled code; the MIP sees only the
-            # groups the root LP's Lagrangian bound cannot exclude (columns.py).
-            chosen, solver_diagnostics[arm] = solve_exact(
-                idx, Y[:, e_idx], max_supergeo_size,
-                objective=objective, weights=weights,
-                cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
-                unit_weights=uw, min_pairs=min_pairs, backend=mip_backend,
-                mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
-                solve=solve_partition, certify_node_limit=certify_node_limit,
-                popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)
-            mip_reports[arm] = MipSolveReport.from_diagnostics(
-                solver_diagnostics[arm])
+            # The cost is a sum over pairs and the strata share no market, so the arm's design among those whose
+            # pairs stay inside the strata is each stratum's own design, as long as the arm's row sum(x) >=
+            # min_pairs cannot bind: it holds for every such design when min_pairs is at most the fewest pairs the
+            # strata hold between them (roadmap, phase 4b).
+            cells = inputs.cells[arm]
+            fewest = sum(_fewest_pairs(int(rows.size), max_supergeo_size, pairs_path) for rows in cells.values())
+            if min_pairs > fewest:
+                from ...exceptions import MlsynthConfigError
+                raise MlsynthConfigError(
+                    f"min_pairs={min_pairs} exceeds the {fewest} pairs the strata of arm {arm!r} are sure to hold "
+                    f"between them at max_supergeo_size={max_supergeo_size}; with strata, min_pairs can be met only "
+                    f"stratum by stratum. Lower min_pairs or drop the strata.")
+            chosen, by_stratum, reports, left_out = [], {}, {}, []
+            for label, rows in cells.items():
+                part, by_stratum[label], report, heuristic = design_units(rows, f"stratum {label!r} of arm {arm!r}")
+                chosen += [{**c, "stratum": label} for c in part]
+                left_out += list(by_stratum[label].get("excluded_units", []))
+                if report is not None:
+                    reports[label] = report
+                if heuristic:
+                    heuristic_strata.append((arm, label))
+            solver_diagnostics[arm] = {"strata": by_stratum, "excluded_units": left_out}
+            if reports:
+                stratum_reports[arm] = reports
+            if any(a == arm for a, _ in heuristic_strata):
+                fell_back.append(arm)
         # Pairs in a canonical order (by first unit) so the k-th coin goes to
         # the same pair whatever order the solver returned them in.
         chosen_by_arm[arm] = sorted(chosen, key=lambda c: int(np.min(c["members"])))
@@ -402,6 +441,8 @@ def run_pangeo(
             treatment_units=treatment_units,
             control_units=control_units,
             excluded_units=excluded,
+            stratum_sizes=({label: int(rows.size) for label, rows in inputs.cells[arm].items()}
+                           if stratified else {}),
         )
 
     metadata = {
@@ -415,6 +456,8 @@ def run_pangeo(
                    else "cvxpy/HiGHS set-partitioning MIP"),
         "fast_candidates": fast_candidates if fell_back else None,
         "heuristic_arms": list(fell_back),
+        "strata": list(inputs.strata_names) if stratified else None,
+        "heuristic_strata": list(heuristic_strata),
         "solver_diagnostics": solver_diagnostics,
         "objective": objective,
         "mip_backend": mip_backend,
@@ -467,6 +510,7 @@ def run_pangeo(
         assignment_seed=assignment_seed,
         excluded_units=[u for d in arm_designs.values() for u in d.excluded_units],
         mip_reports=mip_reports,
+        stratum_reports=stratum_reports,
     )
 
 
@@ -529,15 +573,23 @@ def _select_q(sweep, *, method: str = "mde_min", q_min_pairs: int = 1):
     return max(eligible, key=lambda r: r["n_program_pairs"])["q"]
 
 
+def _fewest_pairs(n: int, max_supergeo_size: int, pairs_path: bool) -> int:
+    """A number of pairs every design of ``n`` markets holds: all of them on the pairs path (one market left out of
+    an odd count), and at least ceil(n / 2Q) otherwise, since no pair holds more than 2Q markets."""
+    return n // 2 if pairs_path else _columns.min_groups(n, max_supergeo_size, 1)
+
+
 def _q_upper(inputs: PangeoInputs) -> int:
     """Upper bound on Q for the sweep: the range over which Q meaningfully
-    trades matching granularity against pair count for the smallest arm,
+    trades matching granularity against pair count for the smallest arm (the
+    smallest stratum, when the design has strata),
     stopped at the largest Q at which the largest arm's candidate groups fit
     within ``columns.MAX_COLUMNS``, so that every Q the sweep designs is
     designed by the exact path (a larger Q would fall back to the clustering
     heuristic, whose designs measured 6.4 to 26.8 times the exact path's cost and
     would be compared with exact designs). Q = 1 is always kept."""
-    sizes = [int(idx.size) for idx in inputs.arm_units.values()]
+    sizes = ([int(rows.size) for cells in inputs.cells.values() for rows in cells.values()] if inputs.cells
+             else [int(idx.size) for idx in inputs.arm_units.values()])
     q = max(1, min((min(sizes) + 1) // 2, _AUTO_Q_CAP))
     biggest = max(sizes)
     while q > 1 and _columns.count_columns(biggest, q) > _columns.MAX_COLUMNS:

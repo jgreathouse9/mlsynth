@@ -345,6 +345,52 @@ keeps a larger arm on the exact search.
 within each pair, not the grouping, makes the treated and control halves
 comparable in expectation. A worse design costs power only.
 
+Strata
+^^^^^^
+
+A stratum is a set of geos the design must keep together: a region, a state, a
+sales territory. With ``strata`` naming a column, no supergeo pair holds geos
+of two strata, so every stratum contributes whole pairs and has geos in both
+treatment and control. Several columns ordered from broad to fine
+(``["region", "state"]``) cut each arm at the finest one; the columns must
+nest, each finer label under one broader label.
+
+Each stratum of each arm is designed as the arm would be. Write
+:math:`\mathcal N_1,\dots,\mathcal N_S` for the strata of an arm. The cost
+:eq:`score` is summed over pairs and the strata share no geo, so a design whose
+pairs stay inside the strata is one design of each stratum, and
+
+.. math::
+
+   \min_{\text{designs inside the strata}} \;\sum_{p} c(p)
+   \;=\; \sum_{s=1}^{S}\; \min_{\text{designs of } \mathcal N_s} \;\sum_{p} c(p).
+
+When every stratum's search proves its optimum
+(``results.stratum_reports``), the arm's design is the optimum among the
+designs that respect the strata. Its cost is at least the unstratified
+optimum's, since the same problem is solved with fewer admissible pairs; the
+difference is what the constraint costs in pre-period fit.
+
+Three conditions are checked before any design is computed. A stratum of an
+arm needs at least two geos. A stratum label must not change within a geo.
+And ``min_pairs``, which counts an arm's pairs (the minimum-pairs row of
+:eq:`mip`), must not exceed the pairs the strata are sure to hold between them:
+:math:`\lfloor n_s/2\rfloor` per stratum of :math:`n_s` geos for pairs
+(:math:`Q=1`) and :math:`\lceil n_s/2Q\rceil` otherwise. A larger value would
+tie the strata's designs together, and the fit raises instead. With
+:math:`Q=1` each stratum holding an odd number of geos leaves one geo out of
+the design, so strata of even size keep every geo in it.
+
+Automatic selection of :math:`Q` ranges over the values the smallest stratum
+supports. Each pair reports its stratum (``pair.stratum``) and each arm its
+strata's sizes (``arm_design.stratum_sizes``).
+
+*Remark.* Strata are a constraint the experimenter imposes, for instance so
+that every region is represented in both treatment and control, or because
+geos of different regions differ in ways the outcome paths do not show. They
+are not needed for validity: the coin within each pair makes the halves
+comparable in expectation with or without them.
+
 The exact set-partitioning search
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -1105,7 +1151,8 @@ PANGEO chooses an assignment *before* any intervention. The chosen treated
 markets are on ``results.selected_units`` and the full map on
 ``results.assignment``; the supergeo pairs, achieved parallelism, power/MDE and
 solver diagnostics are on ``results.arm_designs``, ``results.power`` and
-``results.metadata``. When the panel carries a ``post_col``, the design
+``results.metadata``. A design with ``strata`` reports each stratum's solve on
+``results.stratum_reports`` and each pair's stratum on the pair. When the panel carries a ``post_col``, the design
 *resolves* to an effect report: ``results.report`` is a standard
 :class:`~mlsynth.config_models.EffectResult` exposing the program ATT through
 the same flat surface as any estimation-stage method
