@@ -327,3 +327,109 @@ read.
   cuts through a small perturbation of the subproblem's right-hand side, a
   cut selection not tried here.
 - Checks: the body was not read; nothing beyond the abstract is cited.
+
+## marti2016howlong
+- Reference: Marti, G., Andler, S., Nielsen, F., & Donnat, P. (2016).
+  "Clustering Financial Time Series: How Long is Enough?" Proceedings of
+  IJCAI 2016. arXiv:1603.04017v2.
+- Read: the TeX source of the arXiv version (`ijcai16.tex`), sections 2.3, 3.2,
+  4, 5 and 6. The source carries no page numbers, so claims are cited by
+  section.
+- Used for: the hierarchical correlation block model and the distance
+  (1 - rho) / 2 (section 2.3); the separability condition for space-conserving
+  linkage algorithms, the largest distance within a cluster below the smallest
+  between clusters (condition (S1)), the stronger condition for Ward's method,
+  which grows with the largest cluster's size, and the sufficiency of (S1) for
+  k-means with a farthest-point start (section 3.2); the concentration bound of
+  order sqrt(log N / T) and their remark that it is uninformative at realistic
+  N and T (sections 4 and 5); the simulation of N = 265 series, T from 10 to
+  500, in which Ward's method had converged after 250 observations and single
+  and average linkage had not after 500 (sections 5.2 and 5.3); the critical T
+  growing without bound as the within-block correlation falls to 0.08
+  (section 6).
+- Checks: the k-means statement rests on Ryabko (2010), Theorem 1, and the
+  concentration bound on Liu et al. (2012); neither was read.
+
+## holder2024kmeans
+- Reference: Holder, C., Bagnall, A., & Lines, J. (2024). "On time series
+  clustering with k-means." arXiv:2410.14269v1.
+- Read: the TeX source (`main.tex`), sections 2, 4 and 6.
+- Used for: Lloyd's algorithm with one distance through initialisation,
+  assignment, averaging and stopping (section 4.4 and the conclusions); random
+  starts with 10 restarts, the lowest objective kept, give far less variable
+  results than a single start (section 4.1); an empty cluster takes the series
+  farthest from its centroid (section 4.3); dynamic time warping with
+  arithmetic-mean centroids does worse than Euclidean distance (section 6).
+- Checks: none second-hand.
+
+## mattera2025portfolio
+- Reference: Mattera, R., Scepi, G., & Kaur, P. (2025). "Time series
+  clustering for high-dimensional portfolio selection: a comparative study."
+  Soft Computing, 29, 4219-4231.
+- Read: the abstract, section 2 in part, section 3 to eq. (12) and the
+  conclusions, from the PDF's extracted text, page numbers from the running
+  heads.
+- Used for: clusterings compared by the out-of-sample performance of the
+  portfolios built on them (abstract, p. 4219); the k-means prototype as the
+  equally weighted portfolio of its cluster (eq. (12), p. 4224); hierarchical
+  methods cannot adjust after a merge (section 3, p. 4223, credited there to
+  Liu et al. 2021).
+- Checks: the empirical tables were not read; the paper's ranking of methods is
+  not used.
+
+## caiado2026fragmented
+- Reference: Caiado, J., & Crato, N. (2026). "Classification and clustering of
+  time series with data-driven fragmented statistics." International Journal
+  of Data Science and Analytics, 22:166.
+- Read: the abstract, sections 2.1 and 3, and the conclusions, from the PDF's
+  extracted text, page numbers from the "Page x of 21" heads.
+- Used for: the two discrepancies as Euclidean distances between the
+  thresholded autocorrelations, and partial autocorrelations, of two series
+  (section 3, p. 5); k-means reaching higher accuracy than complete linkage
+  with them (conclusions, p. 19). The roadmap's statement that such a distance
+  is the wrong one for strata is our inference from its definition.
+- Checks: the simulation and application sections were not read.
+
+## vichi2022hmc
+- Reference: Vichi, M., Cavicchia, C., & Groenen, P. J. F. (2022).
+  "Hierarchical Means Clustering." Journal of Classification, 39, 553-577.
+- Read: pp. 553-561 and section 4.2 (p. 566), from the PDF's extracted
+  text, page numbers from the running heads.
+- Used for: nested partitions fitted by least squares, the loss the sum over
+  the hierarchy of the within-cluster deviances (model (4) with constraints
+  (5)-(7), p. 560; loss (8), p. 561); a hierarchy launched from a partition
+  given in advance, among them one "provided by a categorical variable
+  belonging to the dataset", built upward and downward around it (p. 555); the
+  method reducing to Ward's at K = n, to bisecting k-means at K = 1 and to
+  k-means for one partition (p. 555); the constrained algorithm, k-means, then
+  Ward's method upward and bisecting k-means downward (Algorithm 2, p. 566);
+  the problem NP-hard, hence several starts (p. 555).
+- Checks: the examples of section 5 were not read.
+
+## peterson2018kmh
+- Reference: Peterson, A. D., Ghosh, A. P., & Maitra, R. (2018). "Merging
+  K-means with hierarchical clustering for identifying general-shaped groups."
+  Stat, 7(1), e172. Read as the HHS author manuscript (PMC, 17 January 2019).
+- Read: the abstract and sections 2 to 2.2.2 (manuscript pp. 3-5), from the
+  PDF's extracted text.
+- Used for: k-means with several starts, the smallest within-group sum of
+  squares kept (section 2.1.1, p. 4); the two phases, k-means into K0
+  homogeneous groups and then hierarchical merging of those groups (section
+  2.2, pp. 4-5). Its merge distance (section 2.2.2) is not used.
+- Checks: the evaluations of section 3 were not read.
+
+## zhang2024hierarchies
+- Reference: Zhang, B., Panagiotelis, A., & Li, H. (2024). "Constructing
+  hierarchical time series through clustering: Is there an optimal way for
+  forecasting?" arXiv:2404.06064v2 (8 September 2024).
+- Read: the abstract, section 2.2, sections 4 to 5.2 and section 7, from the
+  PDF's extracted text, page numbers from the footers.
+- Used for: twin hierarchies, the structure kept and the bottom series
+  permuted at random, 100 of them (section 4.1, pp. 16-17); the natural and
+  the best clustered hierarchies not significantly better than many of their
+  twins on the tourism and mortality data (sections 4.2 and 4.3, pp. 17-19);
+  the same with predefined clusters in simulation, and the conclusion that the
+  gain comes from the hierarchy's structure, not the grouping (section 5 and
+  section 7, pp. 25-26). The setting is forecast reconciliation; the roadmap
+  takes the test, not the finding.
+- Checks: section 6 (forecast combination) was not read.
