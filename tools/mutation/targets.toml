@@ -25346,3 +25346,171 @@ timeout = 600.0
   find = "                strata=self.config.strata,\n"
   replace = "                strata=None,\n"
   models = "PANGEOConfig.strata accepted and never reaching the design"
+
+[[target]]
+name = "pangeo-strata-merge"
+module-path = "mlsynth/utils/pangeo_helpers/strata.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_merge.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-nearest-centroid-instead-of-wards-increase"
+  find = "    return float(a.size * b.size / (a.size + b.size) * np.dot(d, d))\n"
+  replace = "    return float(np.dot(d, d))\n"
+  models = "the partner chosen by centroid distance, without the n_a n_b / (n_a + n_b) weight that makes it the rise in W"
+
+  [[target.mutant]]
+  id = "the-partner-that-raises-W-most"
+  find = "        j = min((k for k, s in reach.items() if s == top), key=lambda k: (ward_increase(X, rows[k], rows[i]), k))\n"
+  replace = "        j = max((k for k, s in reach.items() if s == top), key=lambda k: (ward_increase(X, rows[k], rows[i]), k))\n"
+  models = "the merge picking the most costly stratum to join"
+
+  [[target.mutant]]
+  id = "a-lonely-market-leaves-its-parent"
+  find = "        top = max(reach.values())\n"
+  replace = "        top = 0\n"
+  models = "the parent ignored: a market joins any stratum of the arm while it has a sibling"
+
+  [[target.mutant]]
+  id = "the-merged-cell-keeps-a-members-full-path"
+  find = "        paths[keep] = paths[keep][:top]\n"
+  replace = "        pass\n"
+  models = "a merged stratum spanning two parents still counted as a sibling under one of them"
+
+  [[target.mutant]]
+  id = "the-merged-cell-stands-where-the-later-stood"
+  find = "        keep, drop = min(i, j), max(i, j)\n"
+  replace = "        keep, drop = max(i, j), min(i, j)\n"
+  models = "the merged stratum moved out of the strata's order"
+
+  [[target.mutant]]
+  id = "the-merged-label-out-of-order"
+  find = "        groups[keep] = sorted(groups[keep] + groups[drop], key=order.__getitem__)\n"
+  replace = "        groups[keep] = groups[keep] + groups[drop]\n"
+  models = "a merged label listing its strata in the order they merged, not the strata's order"
+
+  [[target.mutant]]
+  id = "the-lonely-markets-row-dropped"
+  find = "        rows[keep] = np.sort(np.concatenate([rows[keep], rows[drop]]))\n"
+  replace = "        rows[keep] = rows[keep]\n"
+  models = "the merged stratum losing the rows it took in"
+
+  [[target.mutant]]
+  id = "the-level-left-in-the-rows"
+  find = "        blocks = [Y - Y.mean(axis=1, keepdims=True)]\n"
+  replace = "        blocks = [Y]\n"
+  models = "rows with each market's level, so two parallel markets at different levels look far apart"
+
+  [[target.mutant]]
+  id = "the-recency-weights-dropped"
+  find = "        blocks = [(Y - mu[:, None]) * np.sqrt(w)[None, :]]\n"
+  replace = "        blocks = [Y - mu[:, None]]\n"
+  models = "objective='weighted' rows without the period weights the cost applies"
+
+  [[target.mutant]]
+  id = "the-covariate-scale-dropped"
+  find = "        blocks.append((C - C.mean(axis=0)) * (np.sqrt(om) / np.asarray(cov_scales, dtype=float))[None, :])\n"
+  replace = "        blocks.append((C - C.mean(axis=0)) * np.sqrt(om)[None, :])\n"
+  models = "covariates in their raw units, not over the scale the cost divides by"
+
+  [[target.mutant]]
+  id = "the-covariate-weight-dropped"
+  find = "        blocks.append((C - C.mean(axis=0)) * (np.sqrt(om) / np.asarray(cov_scales, dtype=float))[None, :])\n"
+  replace = "        blocks.append((C - C.mean(axis=0)) * (1.0 / np.asarray(cov_scales, dtype=float))[None, :])\n"
+  models = "every covariate weighted 1 whatever covariate_weights says"
+
+  [[target.mutant]]
+  id = "supergeo-total-rows-are-paths"
+  find = "        blocks = [Y.sum(axis=1, keepdims=True)]\n"
+  replace = "        blocks = [Y - Y.mean(axis=1, keepdims=True)]\n"
+  models = "objective='supergeo_total' rows as level-removed paths, not totals"
+
+[[target]]
+name = "pangeo-strata-merge-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_merge.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-merge-never-runs"
+  find = "    inputs = _merge_small_strata(inputs, objective=objective, frac_E=frac_E, recency_decay=recency_decay,\n"
+  replace = "    _ = _merge_small_strata(inputs, objective=objective, frac_E=frac_E, recency_decay=recency_decay,\n"
+  models = "small_strata='merge' accepted and the one-market stratum designed as it is"
+
+  [[target.mutant]]
+  id = "the-merge-reads-the-blank-window"
+  find = "        inputs.Y[:, e_idx], objective, weights=_period_weights(objective, e_idx.size, recency_decay),\n"
+  replace = "        inputs.Y, objective, weights=_period_weights(inputs.Y.shape[1], inputs.Y.shape[1], recency_decay),\n"
+  models = "the merge fitted on every period, so the blank window's residuals are no longer out of sample"
+
+  [[target.mutant]]
+  id = "the-merge-ignores-covariate-weights"
+  find = "        cov_weights=_covariate_weights(inputs, covariate_weights))\n"
+  replace = "        cov_weights=None)\n"
+  models = "the merge weighting every covariate 1 while the design uses covariate_weights"
+
+  [[target.mutant]]
+  id = "the-merge-record-dropped"
+  find = "        if record:\n            merged[arm] = record\n"
+  replace = "        if record:\n            pass\n"
+  models = "strata merged without the result saying which"
+
+  [[target.mutant]]
+  id = "the-metadata-omits-the-merges"
+  find = "        \"merged_strata\": {arm: dict(record) for arm, record in inputs.merged_strata.items()},\n"
+  replace = "        \"merged_strata\": {},\n"
+  models = "metadata['merged_strata'] empty after a merge"
+
+  [[target.mutant]]
+  id = "the-result-omits-the-merges"
+  find = "        merged_strata={arm: dict(record) for arm, record in inputs.merged_strata.items()},\n"
+  replace = "        merged_strata={},\n"
+  models = "results.merged_strata empty after a merge"
+
+[[target]]
+name = "pangeo-strata-merge-setup"
+module-path = "mlsynth/utils/pangeo_helpers/setup.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_merge.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-lonely-stratum-refused-under-merge"
+  find = "                                            refuse_small=small_strata == \"raise\")\n"
+  replace = "                                            refuse_small=True)\n"
+  models = "small_strata='merge' refused at setup before the merge can run"
+
+  [[target.mutant]]
+  id = "an-unknown-small-strata-value-accepted"
+  find = "    if small_strata not in (\"raise\", \"merge\"):\n"
+  replace = "    if False:\n"
+  models = "a misspelt small_strata read as 'merge' by run_pangeo"
+
+  [[target.mutant]]
+  id = "the-refusal-offers-no-way-out"
+  find = "            f\"small_strata='merge' to merge each into the stratum under the same parent it costs least to join.\")\n"
+  replace = "            f\"\")\n"
+  models = "the refusal of a one-market stratum not naming small_strata='merge'"
+
+[[target]]
+name = "pangeo-strata-merge-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_merge.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "merge-without-strata-accepted"
+  find = "        if self.small_strata != \"raise\" and self.strata is None:\n"
+  replace = "        if False:\n"
+  models = "small_strata='merge' accepted with no strata to merge"
+
+[[target]]
+name = "pangeo-strata-merge-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_merge.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-estimator-drops-small-strata"
+  find = "                small_strata=self.config.small_strata,\n"
+  replace = "                # small_strata not passed\n"
+  models = "PANGEO(small_strata='merge') ignored between the config and setup"

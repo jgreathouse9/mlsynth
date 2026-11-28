@@ -9,6 +9,7 @@ halves.
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from typing import Dict, Optional, Sequence
 
@@ -26,6 +27,7 @@ from .parallelism import (
 )
 from .power import compute_pangeo_power
 from .setup import PangeoInputs
+from . import strata as _strata
 from .structures import (ArmDesign, MipSolveReport, PangeoExcludedUnitWarning, PangeoHeuristicFallbackWarning,
                          PangeoResults,
                          SupergeoPair)
@@ -33,6 +35,52 @@ from .structures import (ArmDesign, MipSolveReport, PangeoExcludedUnitWarning, P
 # Upper bound on Q for automatic selection (bounds the candidate-pair
 # enumeration when no Q is supplied; pass Q explicitly for large arms).
 _AUTO_Q_CAP = 6
+
+
+def _windows(T0: int, frac_E: float):
+    """The estimation window E (where the split is optimised) and the held-out blank window B: ``(e_idx, b_idx,
+    holdout)``. A panel too short to hold out uses every period for both."""
+    n_E = int(round(frac_E * T0))
+    if n_E < 2 or (T0 - n_E) < 2:
+        return np.arange(T0), np.arange(T0), False
+    return np.arange(n_E), np.arange(n_E, T0), True
+
+
+def _period_weights(objective: str, n_E: int, recency_decay: float):
+    """The recency weights of ``objective="weighted"`` over the estimation window, normalised to sum to its length;
+    ``None`` for every other objective."""
+    if objective != "weighted":
+        return None
+    raw = recency_decay ** (n_E - 1 - np.arange(n_E))
+    return raw / raw.sum() * n_E
+
+
+def _covariate_weights(inputs: PangeoInputs, covariate_weights):
+    """Each covariate's weight in the cost, 1 unless named; ``None`` without covariates."""
+    if inputs.covariates is None:
+        return None
+    cw = covariate_weights or {}
+    return np.array([float(cw.get(name, 1.0)) for name in inputs.covariate_names])
+
+
+def _merge_small_strata(inputs: PangeoInputs, *, objective: str, frac_E: float, recency_decay: float,
+                        covariate_weights) -> PangeoInputs:
+    """The inputs with every cell too small to hold a pair merged into its least costly relative, on the rows the
+    cost uses over the estimation window (:mod:`.strata`), and the merges recorded in ``merged_strata``. The inputs
+    themselves when no cell is too small. ``stratum_of`` keeps the labels the strata columns give."""
+    if not any(rows.size < 2 for cells in inputs.cells.values() for rows in cells.values()):
+        return inputs
+    e_idx, _, _ = _windows(inputs.Y.shape[1], frac_E)
+    X = _strata.cost_rows(
+        inputs.Y[:, e_idx], objective, weights=_period_weights(objective, e_idx.size, recency_decay),
+        cov=inputs.covariates, cov_scales=inputs.covariate_scales,
+        cov_weights=_covariate_weights(inputs, covariate_weights))
+    cells, merged = {}, {}
+    for arm, arm_cells in inputs.cells.items():
+        cells[arm], record = _strata.merge_small_cells(arm_cells, X, depth=len(inputs.strata_names))
+        if record:
+            merged[arm] = record
+    return dataclasses.replace(inputs, cells=cells, merged_strata=merged)
 
 
 def _holdout_resid(yT, yC, e_idx, b_idx, augment, trend):
@@ -262,6 +310,10 @@ def run_pangeo(
         from ...exceptions import MlsynthConfigError
         raise MlsynthConfigError(
             "objective='supergeo_total' supports pairs (max_supergeo_size=1) only.")
+    # A stratum too small to hold a pair is merged here, where the estimation window is known and before the Q
+    # sweep reads the strata's sizes (setup let it through only under small_strata="merge").
+    inputs = _merge_small_strata(inputs, objective=objective, frac_E=frac_E, recency_decay=recency_decay,
+                                 covariate_weights=covariate_weights)
     if max_supergeo_size is None:
         return _auto_select_q(
             inputs, min_pairs=min_pairs, fast=fast,
@@ -286,29 +338,14 @@ def run_pangeo(
     T0 = Y.shape[1]                     # all observed periods are pre-period
     unit_names = inputs.unit_names
 
-    # Estimation window E (optimise the split) vs held-out blank window B.
-    n_E = int(round(frac_E * T0))
-    if n_E < 2 or (T0 - n_E) < 2:       # too short to hold out: use full pre
-        e_idx, b_idx = np.arange(T0), np.arange(T0)
-        holdout = False
-    else:
-        e_idx, b_idx = np.arange(n_E), np.arange(n_E, T0)
-        holdout = True
-
-    weights = None
-    if objective == "weighted":
-        nE = e_idx.size
-        raw = recency_decay ** (nE - 1 - np.arange(nE))
-        weights = raw / raw.sum() * nE  # normalise to ~uniform scale
+    e_idx, b_idx, holdout = _windows(T0, frac_E)
+    weights = _period_weights(objective, e_idx.size, recency_decay)
 
     cov = inputs.covariates
     cov_scales = inputs.covariate_scales
     cov_names = inputs.covariate_names
     uw = inputs.weights
-    cov_w = None
-    if cov is not None:
-        cw = covariate_weights or {}
-        cov_w = np.array([float(cw.get(name, 1.0)) for name in cov_names])
+    cov_w = _covariate_weights(inputs, covariate_weights)
 
     # Pairs on the exact path are a minimum-weight perfect matching: solved in
     # closed form (sorted totals) for the paper's objective without covariates,
@@ -458,6 +495,7 @@ def run_pangeo(
         "heuristic_arms": list(fell_back),
         "strata": list(inputs.strata_names) if stratified else None,
         "heuristic_strata": list(heuristic_strata),
+        "merged_strata": {arm: dict(record) for arm, record in inputs.merged_strata.items()},
         "solver_diagnostics": solver_diagnostics,
         "objective": objective,
         "mip_backend": mip_backend,
@@ -511,6 +549,7 @@ def run_pangeo(
         excluded_units=[u for d in arm_designs.values() for u in d.excluded_units],
         mip_reports=mip_reports,
         stratum_reports=stratum_reports,
+        merged_strata={arm: dict(record) for arm, record in inputs.merged_strata.items()},
     )
 
 

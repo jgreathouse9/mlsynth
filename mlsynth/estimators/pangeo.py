@@ -126,6 +126,7 @@ class PANGEO:
                 standardize_covariates=self.standardize_covariates,
                 weight_col=self.weight_col,
                 strata=self.config.strata,
+                small_strata=self.config.small_strata,
             )
             results = run_pangeo(
                 inputs=inputs,

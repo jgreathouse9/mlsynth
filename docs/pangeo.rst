@@ -372,7 +372,8 @@ optimum's, since the same problem is solved with fewer admissible pairs; the
 difference is what the constraint costs in pre-period fit.
 
 Three conditions are checked before any design is computed. A stratum of an
-arm needs at least two geos. A stratum label must not change within a geo.
+arm needs at least two geos, unless small strata are merged (below). A stratum
+label must not change within a geo.
 And ``min_pairs``, which counts an arm's pairs (the minimum-pairs row of
 :eq:`mip`), must not exceed the pairs the strata are sure to hold between them:
 :math:`\lfloor n_s/2\rfloor` per stratum of :math:`n_s` geos for pairs
@@ -381,9 +382,43 @@ tie the strata's designs together, and the fit raises instead. With
 :math:`Q=1` each stratum holding an odd number of geos leaves one geo out of
 the design, so strata of even size keep every geo in it.
 
+A stratum of one geo cannot hold a pair, and by default the fit raises and
+names it. With ``small_strata="merge"`` it is merged into another stratum
+instead. Each geo :math:`i` gets the row the cost uses on the estimation window,
+
+.. math::
+
+   \mathbf x_i = \Big(\sqrt{w_t}\,(y_{it}-\bar y_i)\Big)_{t\in\mathcal E},
+
+with the covariates appended, each centred, divided by its scale and multiplied
+by the square root of its weight (:math:`w_t=1` except under
+``objective="weighted"``; under ``objective="supergeo_total"`` the path is
+replaced by the geo's total). A pair of geos :math:`i,j` then costs
+:math:`\lVert\mathbf x_i-\mathbf x_j\rVert^2`. Write :math:`W(\mathcal N)` for
+the sum of squared distances of a stratum's rows from their mean. Merging
+strata :math:`a` and :math:`b` raises it by
+
+.. math::
+
+   W(\mathcal N_a\cup\mathcal N_b) - W(\mathcal N_a) - W(\mathcal N_b)
+   \;=\; \frac{n_a n_b}{n_a+n_b}\,\lVert\bar{\mathbf x}_a-\bar{\mathbf x}_b\rVert^2,
+
+Ward's increase. The geo joins the stratum under the same parent (the same
+region, with ``["region", "state"]``) whose :math:`W` it raises least. Only
+when it is the one stratum under its parent does it join a stratum under the
+next broader level. :math:`W` bounds the stratum's design cost: the squared
+distances over the pairs of :math:`n` geos sum to :math:`nW`, so a random
+pairing of an even number of geos into pairs of single geos costs
+:math:`nW/(n-1)` on average (under every objective but ``r2``), and the
+optimal design costs no more. The merged stratum is then designed like any
+other, so the design equals the one obtained by naming the merged strata
+directly. Its label is the tuple of the strata it took in, and
+``results.merged_strata`` lists every merge. The merge reads only the
+estimation window, so the blank window's residuals stay out of sample.
+
 Automatic selection of :math:`Q` ranges over the values the smallest stratum
-supports. Each pair reports its stratum (``pair.stratum``) and each arm its
-strata's sizes (``arm_design.stratum_sizes``).
+supports, after any merge. Each pair reports its stratum (``pair.stratum``) and
+each arm its strata's sizes (``arm_design.stratum_sizes``).
 
 *Remark.* Strata are a constraint the experimenter imposes, for instance so
 that every region is represented in both treatment and control, or because
