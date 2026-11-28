@@ -24,10 +24,14 @@ import highspy
 from mlsynth.utils.pangeo_helpers import columns, make_seasonal_sales_panel, prepare_pangeo_inputs
 OPT = {20: 5.0738116454316975, 24: 4.533603317537888, 30: 4.383420575945047, 40: 4.889056469467156, 60: 5.7595746451645775, 80: 6.260567565706034}
 Q = 2
-if int(os.environ.get("PANEL_SEED", "0")) == 0 and n in OPT:
-    z = OPT[n]
+# Z_UPPER=<cost>: an upper bound on a known design's cost, for arms with no proved optimum (the relaxation is then
+# valid for the designs costing at most that, and min(its value, Z_UPPER) bounds the optimum).
+if os.environ.get("Z_UPPER"):
+    z = float(os.environ["Z_UPPER"]); Z_SOURCE = "Z_UPPER, a known design's bound"
+elif int(os.environ.get("PANEL_SEED", "0")) == 0 and n in OPT:
+    z = OPT[n]; Z_SOURCE = "the optimum"
 else:   # other seeds: the optimum from solve_exact (prepared below, before the LP is built)
-    z = None
+    z = None; Z_SOURCE = "the optimum, from solve_exact"
 T0 = time.perf_counter()
 def say(m):
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6
@@ -148,6 +152,18 @@ y = np.where(one, np.maximum(y, 0.0), y)
 r = cost - A.T @ y
 B = float(np.sum(np.where(y > 0, y * lhs, y * np.where(one, 0.0, rhs))) + np.sum(np.minimum(r * lo, r * up)))
 xv = np.asarray(sol.col_value, float)
+# elimination at these duals: a design holding group H costs at least B + max(r_H, 0) (its term in the bound is r_H
+# in place of min(r_H, 0)), so H is out when that passes the optimum. SAVE_SURVIVORS=<npz> writes the survivors
+# (positions among the kept groups), for cut_tree.py.
+_live = np.flatnonzero(B + np.maximum(r[:C], 0.0) <= z * (1 + 1e-9))
+say(f"{SOLVER}: groups surviving elimination at these duals: {_live.size:,} of {C:,}")
+if os.environ.get("SAVE_SURVIVORS"):
+    np.savez(os.environ["SAVE_SURVIVORS"], live=_live, keep=keep, B=B)
+# the groups a restricted pair LP would have to hold: those priced negative by the cover and cardinality duals
+# alone (their pair rows carry the difference), against the groups positive at the solution
+_yy = np.asarray(sol.row_dual, float); _rcg = c - inc.astype(float) @ _yy[:n] - _yy[n]
+say(f"{SOLVER}: groups with c - pi(H) - sigma < 0 at the pair LP's duals: {int((_rcg < -1e-9).sum()):,} of {C:,} "
+    f"({int(((_rcg < -1e-9) & (xv[:C] > 1e-9)).sum()):,} of them positive); smallest {float(_rcg.min()):.4f}")
 say(f"{SOLVER}: positive at the solution (> 1e-9): groups {int((xv[:C] > 1e-9).sum()):,}, pairs "
     f"{int((xv[C:] > 1e-9).sum()):,} of {P:,} (a vertex has at most {A.shape[0]:,} nonzeros); basis valid "
     f"{sol.value_valid and h.getBasis().valid}")
