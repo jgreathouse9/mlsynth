@@ -322,7 +322,9 @@ class PANGEOConfig(BaseModel):
         """None, or an integer (not a bool) of at least 2."""
         if v is None:
             return None
-        if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or int(v) < 2:
+        if isinstance(v, bool):
+            raise ValueError(f"max_stratum_size must be an integer, not a bool ({v!r})")
+        if not isinstance(v, (int, np.integer)) or int(v) < 2:
             raise ValueError(f"max_stratum_size must be an integer of at least 2 (a pair), not {v!r}")
         return int(v)
 

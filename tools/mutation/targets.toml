@@ -25692,15 +25692,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-stratum-of-one-accepted"
-  find = "        if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or int(v) < 2:\n            raise ValueError(f\"max_stratum_size"
-  replace = "        if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or int(v) < 1:\n            raise ValueError(f\"max_stratum_size"
+  find = "        if not isinstance(v, (int, np.integer)) or int(v) < 2:\n            raise ValueError(f\"max_stratum_size"
+  replace = "        if not isinstance(v, (int, np.integer)) or int(v) < 1:\n            raise ValueError(f\"max_stratum_size"
   models = "max_stratum_size=1 accepted, a stratum that cannot hold a pair"
 
   [[target.mutant]]
   id = "a-bool-read-as-a-size"
-  find = "        if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or int(v) < 2:\n            raise ValueError(f\"max_stratum_size"
-  replace = "        if not isinstance(v, (int, np.integer)) or int(v) < 2:\n            raise ValueError(f\"max_stratum_size"
-  models = "max_stratum_size=True read as the size 1, not refused as a bool"
+  find = "        if isinstance(v, bool):\n            raise ValueError(f\"max_stratum_size must be an integer, not a bool"
+  replace = "        if False:\n            raise ValueError(f\"max_stratum_size must be an integer, not a bool"
+  models = "max_stratum_size=True read as the size 1 and refused only for its size, False likewise"
 
 [[target]]
 name = "pangeo-strata-split-estimator"

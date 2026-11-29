@@ -128,6 +128,13 @@ def test_more_restarts_never_raise_the_objective():
     assert W20 <= W1 + 1e-12
 
 
+def test_the_best_restart_is_kept_not_the_first():
+    X = np.random.default_rng(0).normal(size=(24, 2))       # the first start ends at W = 13.03, a later one 12.86
+    W1 = pstrata.balanced_kmeans(X, [8, 8, 8], seed=0, restarts=1)[1]
+    W20 = pstrata.balanced_kmeans(X, [8, 8, 8], seed=0, restarts=20)[1]
+    assert W20 < W1 * (1 - 1e-6), "the restarts after the first were drawn and thrown away"
+
+
 def test_one_stratum_is_the_whole_cell():
     X = np.random.default_rng(1).normal(size=(5, 2))
     lab, W = pstrata.balanced_kmeans(X, [5], seed=0)
@@ -380,9 +387,15 @@ def test_min_pairs_the_strata_cannot_hold_is_refused(monkeypatch):
         _fit(_panel(16), min_pairs=9)        # strata of 4 at Q = 2 hold at least 1 pair each: 4 in all
 
 
-@pytest.mark.parametrize("bad", [0, 1, -3, 2.5, True])
+@pytest.mark.parametrize("bad", [0, 1, -3, 2.5])
 def test_max_stratum_size_must_hold_a_pair(bad):
-    with pytest.raises(MlsynthConfigError):
+    with pytest.raises(MlsynthConfigError, match="max_stratum_size"):
+        _fit(_panel(8), max_stratum_size=bad)
+
+
+@pytest.mark.parametrize("bad", [True, False])
+def test_a_bool_is_not_a_stratum_size(bad):
+    with pytest.raises(MlsynthConfigError, match="not a bool"):
         _fit(_panel(8), max_stratum_size=bad)
 
 
