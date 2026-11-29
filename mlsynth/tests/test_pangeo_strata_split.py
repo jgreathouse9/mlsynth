@@ -692,7 +692,11 @@ def test_the_neighbourhood_limit_is_the_smaller_of_its_constant_and_two_strata(m
     monkeypatch.setattr(pstrata, "resolve_neighbourhoods", spy)
     monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
     _fit(_panel(16))
-    assert seen == [min(ppipe.NEIGHBOURHOOD, 8)]
+    assert seen == [min(ppipe.NEIGHBOURHOOD, 8)]                 # two strata of 4 are the smaller
+    seen.clear()
+    monkeypatch.setattr(ppipe, "NEIGHBOURHOOD", 5)
+    _fit(_panel(16))
+    assert seen == [5], "the neighbourhood was not held to NEIGHBOURHOOD below two strata"
 
 
 def _twin(seed, n, mask, TD=52):
