@@ -1,0 +1,13 @@
+     0.0s tick open 0 least open 0 work 0/100000
+    58.0s BND    1 cold in 0 out 0 free 120 certified 122.611  8601 evals   58.0 s
+    58.0s INC 144.965 [56, 58, 83, 102, 105]
+    77.4s INC 142.886 [55, 58, 83, 103, 105]
+    79.0s tick open 0 least open 122.611 work 90/100000
+    93.2s BND    2 warm in 0 out 1 free 119 certified 128.694  2031 evals   14.2 s
+   127.1s BND    3 warm in 0 out 2 free 118 certified 134.929  2023 evals   14.2 s
+   144.9s tick open 0 least open 134.929 work 269/100000
+   158.9s BND    4 warm in 0 out 3 free 117 certified 138.387  2020 evals   14.0 s
+   190.0s BND    5 warm in 0 out 4 free 116 certified 141.823  2017 evals   13.8 s
+   208.4s tick open 0 least open 141.823 work 447/100000
+   222.2s BND    6 warm in 0 out 5 free 115 certified 144.783  2019 evals   13.8 s
+# done in 222.2 s: design [55, 58, 83, 103, 105] value 142.886, certified [142.886, 142.886], closed True, open 0, bounds 6 (128 s), sets priced 37101876, modelled work 529
