@@ -1154,6 +1154,29 @@ def _incumbent(pool: ColumnPool, designs) -> Tuple[Optional[Fraction], Optional[
     return best_z, best_rows
 
 
+def _start_rows(start: Sequence[dict], idx: np.ndarray, max_size: int, k: int) -> np.ndarray:
+    """The pool rows of a start design, or raise: every group of 2 to ``2 * max_size`` markets of the arm ``idx``,
+    every market in exactly one group, at least ``k`` groups."""
+    pos = {int(u): p for p, u in enumerate(idx)}
+    n = idx.size
+    rows, seen = [], []
+    for g in start:
+        members = [int(u) for u in np.asarray(g["members"]).ravel()]
+        unknown = sorted(set(members) - set(pos))
+        if unknown:
+            raise MlsynthConfigError(f"The start design names market(s) {unknown} that are not in the arm.")
+        if not 2 <= len(members) <= 2 * max_size:
+            raise MlsynthConfigError(
+                f"A start group of {len(members)} markets is not a pair of halves of at most {max_size} each.")
+        seen += members
+        rows.append(column_index(tuple(sorted(pos[u] for u in members)), n))
+    if sorted(seen) != sorted(pos):
+        raise MlsynthConfigError("The start design does not cover every market of the arm exactly once.")
+    if len(rows) < k:
+        raise MlsynthConfigError(f"The start design has {len(rows)} pairs, fewer than the {k} min_pairs asks for.")
+    return np.asarray(rows, dtype=np.int64)
+
+
 def _search_window(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up: float, node_limit: int,
                    progress=None) -> "cover.CoverSearch":
     """The best design over the first window, the groups ``keep`` that the first MIP would hold (the groups of least
@@ -1246,6 +1269,7 @@ def solve_exact(
     mip_rel_gap: float = 0.0, mip_abs_gap: float = 0.0, solve: Optional[Callable] = None,
     search_node_limit: Optional[int] = None, progress: Optional[np.ndarray] = None,
     certify_node_limit: Optional[int] = None, popmusic_node_limit: Optional[int] = None,
+    start: Optional[Sequence[dict]] = None,
 ):
     """The exact-cover design of one arm: every group scored (:func:`score_columns`), the root bound
     (:func:`root_lp`), and the MIP (``solve``, :func:`.mip.solve_partition` by default) over the groups the bound
@@ -1285,6 +1309,12 @@ def solve_exact(
     run out. ``popmusic_start`` (the upper bound it started from), ``popmusic_passes``, ``popmusic_subproblems``,
     ``popmusic_improved`` and ``popmusic_nodes`` report it, and its nodes count in ``search_nodes``.
 
+    ``start`` is a design to start from (groups as ``candidates`` returns them, covering every market of the arm once,
+    each of at most ``2 * max_size`` markets, at least the pairs ``min_pairs`` asks for): it joins the quick search's
+    and the first window's designs as a candidate incumbent, and the proof runs from the best of them, the start on
+    a tie (``search_start`` is ``"start_design"`` when that is the start). ``start_upper`` reports its rigorous upper bound.
+    A MIP backend named explicitly, or a search switched off, does not use it.
+
     ``progress`` (:func:`.cover.new_progress`) receives every search's counts while it runs; its total ends equal to
     ``search_nodes``. Nothing is printed: a caller that wants to watch reads the array from another thread."""
     if search_node_limit is None:
@@ -1323,6 +1353,9 @@ def solve_exact(
                  lp_value=None, lp_rounds=0, mip_solves=1, lp_seconds=0.0)
         return chosen, d  # pragma: no cover
     k = min_groups(n, max_size, min_pairs)
+    start_rows = np.zeros(0, dtype=np.int64)
+    if start is not None:
+        start_rows = _start_rows(start, idx, max_size, k)
     t1 = time.perf_counter()
     root = root_lp(pool, k)
     lp_seconds = time.perf_counter() - t1
@@ -1332,6 +1365,8 @@ def solve_exact(
     delta = float(np.partition(rc, count - 1)[count - 1])
     pos = {int(u): p for p, u in enumerate(idx)}
     info = dict(search="off", search_nodes=0, search_start=None)
+    if start_rows.size:
+        info["start_upper"] = _up(sum((Fraction(float(pool.cost_up[j])) for j in start_rows), Fraction(0)))
     quick_rows = np.zeros(0, dtype=np.int64)          # the quick search's best design, when it found one
 
     def proved(found: dict, solves: int, mip_secs: float):
@@ -1405,13 +1440,14 @@ def solve_exact(
                                      min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)), progress=progress)
             info.update(search_nodes=info["search_nodes"] + found_w.nodes, window_search=found_w.status)
             window_rows = np.asarray(found_w.rows, dtype=np.int64)
-        z_from, rows_from = _incumbent(pool, [window_rows, quick_rows])
+        z_from, rows_from = _incumbent(pool, [start_rows, window_rows, quick_rows])   # a tie keeps the start
         if rows_from is not None:
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
                                  progress=progress)
             info["search_nodes"] += found["nodes"]
             info["second_search"] = found["stage"]
-            start = "first_window" if rows_from is window_rows else "quick_design"
+            start = ("first_window" if rows_from is window_rows else "quick_design" if rows_from is quick_rows
+                     else "start_design")
             if found["search"] == "proved":
                 info.update(search="proved", search_start=start)
                 return proved(found, 0, 0.0)

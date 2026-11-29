@@ -98,22 +98,18 @@ class TestExactMIPDiagnostics:
 
 
 class TestPipelineSurfacesDiagnostics:
-    def test_heuristic_fallback_metadata(self, monkeypatch):
+    def test_automatic_strata_metadata(self, monkeypatch):
         from mlsynth.utils.pangeo_helpers import columns
-        from mlsynth.utils.pangeo_helpers.structures import PangeoHeuristicFallbackWarning
         df = _panel(12, 24, seed=3)
-        monkeypatch.setattr(columns, "MAX_COLUMNS", 10)          # the arm has more groups: the heuristic runs
-        with pytest.warns(PangeoHeuristicFallbackWarning):
-            res = PANGEO(PANGEOConfig(
-                df=df, outcome="sales", arm="arm", unitid="unit", time="time",
-                max_supergeo_size=2, fast_candidates=4,
-                compute_power=False, display_graphs=False)).fit()
-        assert "solver_diagnostics" in res.metadata
-        assert res.metadata["fast_candidates"] == 4
+        monkeypatch.setattr(columns, "MAX_COLUMNS", 10)          # the arm has more groups: automatic strata
+        res = PANGEO(PANGEOConfig(
+            df=df, outcome="sales", arm="arm", unitid="unit", time="time",
+            max_supergeo_size=2, compute_power=False, display_graphs=False)).fit()
+        assert res.metadata["fast_candidates"] is None
         d = res.metadata["solver_diagnostics"]["A"]
-        assert d["path"] == "fast"
-        assert d["n_candidates_requested"] == 4
-        assert 0 <= d["winning_candidate"] < 4
+        assert d["path"] == "automatic_strata"
+        assert d["strata_sizes"] == [3, 3, 3, 3]                  # no union of two strata of 2 fits in 10 groups
+        assert d["skipped_unions"] == 6 and res.automatic_strata["A"].moves == 0
 
     def test_exact_path_metadata(self):
         df = _panel(8, 20, seed=4)

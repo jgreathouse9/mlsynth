@@ -213,15 +213,17 @@ def test_odd_strata_each_leave_one_market_out_of_the_pairs():
     assert res.excluded_units == out
 
 
-def test_a_stratum_past_the_column_limit_falls_back_alone_and_is_named(monkeypatch):
+def test_a_stratum_past_the_column_limit_is_split_alone_and_is_named(monkeypatch):
     from mlsynth.utils.pangeo_helpers import columns
     from mlsynth.utils.pangeo_helpers.structures import PangeoHeuristicFallbackWarning
     regions = {f"A{i}": "big" if i < 8 else "small" for i in range(12)}
     df = _label(_panel(12), "region", regions)
     monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(8, 2) - 1)   # 8 markets are too many, 4 are not
-    with pytest.warns(PangeoHeuristicFallbackWarning, match="stratum 'big' of arm 'A'"):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", PangeoHeuristicFallbackWarning)
         res = _fit(df, strata="region")
     assert res.metadata["heuristic_strata"] == [("A", "big")] and res.metadata["heuristic_arms"] == ["A"]
+    assert set(res.automatic_strata) == {("A", "big")}
     assert set(res.stratum_reports["A"]) == {"small"}, "only the stratum the exact path designed has a report"
     for p in res.arm_designs["A"].pairs:
         assert {regions[u] for u in p.treatment + p.control} == {p.stratum}
@@ -232,12 +234,11 @@ def test_a_stratum_past_the_column_limit_falls_back_alone_and_is_named(monkeypat
     assert small == {frozenset((frozenset(p.treatment), frozenset(p.control))) for p in exact.arm_designs["small"].pairs}
 
 
-def test_an_unstratified_fallback_names_the_arm(monkeypatch):
+def test_an_unstratified_split_names_the_arm(monkeypatch):
     from mlsynth.utils.pangeo_helpers import columns
-    from mlsynth.utils.pangeo_helpers.structures import PangeoHeuristicFallbackWarning
     monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(8, 2) - 1)
-    with pytest.warns(PangeoHeuristicFallbackWarning, match="arm 'A' has 8 markets"):
-        res = _fit(_panel(8))
+    res = _fit(_panel(8))
+    assert set(res.automatic_strata) == {"A"}
     assert res.metadata["heuristic_arms"] == ["A"] and res.metadata["heuristic_strata"] == []
     assert res.stratum_reports == {} and res.mip_reports == {}
 

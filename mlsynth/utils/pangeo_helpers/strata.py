@@ -126,3 +126,189 @@ def merge_small_cells(
             out[tuple(labs)] = r
             merged[tuple(labs)] = list(labs)
     return out, merged
+
+
+# --------------------------------------------------------------------------- automatic strata
+
+def split_sizes(n: int, cap: int) -> List[int]:
+    """The sizes of the fewest strata of at most ``cap`` markets that cover ``n``, as equal as they can be, largest
+    first."""
+    if n < 2 or cap < 2:
+        raise ValueError(f"A cell of {n} markets cannot be split into strata of at most {cap}: each needs a pair.")
+    k = -(-n // cap)
+    q, r = divmod(n, k)
+    return [q + 1] * r + [q] * (k - r)
+
+
+def within(X: np.ndarray, labels: Sequence[int]) -> float:
+    """The within-stratum sum of squares of the rows ``X`` under ``labels``."""
+    labels = np.asarray(labels)
+    return float(sum(((X[labels == j] - X[labels == j].mean(axis=0)) ** 2).sum() for j in np.unique(labels)))
+
+
+def _assign(X: np.ndarray, C: np.ndarray, sizes: Sequence[int]) -> np.ndarray:
+    """Every row to a centre, centre j taking exactly ``sizes[j]`` rows, at the least total squared distance: an
+    assignment problem over size slots, the assignment step of balanced k-means (Malinen and Franti, S+SSPR 2014,
+    LNCS 8621, section 2, p. 35)."""
+    from scipy.optimize import linear_sum_assignment
+
+    D = ((X[:, None, :] - C[None, :, :]) ** 2).sum(axis=2)
+    owner = np.repeat(np.arange(len(sizes)), sizes)
+    cols = linear_sum_assignment(D[:, owner])[1]
+    return owner[cols]
+
+
+def balanced_kmeans(X: np.ndarray, sizes: Sequence[int], *, seed: int = 0, restarts: int = 20,
+                    max_iter: int = 200) -> Tuple[np.ndarray, float]:
+    """Strata of the given ``sizes`` with a low within-stratum sum of squares W: ``(labels, W)``, label j held by
+    ``sizes[j]`` rows.
+
+    Lloyd's steps with the assignment to size slots (:func:`_assign`) and the centroids as the means, from ``restarts``
+    starts of distinct rows drawn from one generator seeded by ``seed``; the lowest W is kept (the first among equals),
+    so the result depends on the data and the seed alone. Each step lowers W or leaves it, and a start stops when the
+    labels repeat or after ``max_iter`` steps."""
+    X = np.asarray(X, dtype=float)
+    sizes = [int(s) for s in sizes]
+    if sum(sizes) != X.shape[0] or min(sizes) < 1:
+        raise ValueError(f"The sizes {sizes} do not add up to the {X.shape[0]} rows.")
+    k = len(sizes)
+    if k == 1:
+        lab = np.zeros(X.shape[0], dtype=int)
+        return lab, within(X, lab)
+    rng = np.random.default_rng(seed)
+    best = None
+    for _ in range(restarts):
+        C = X[rng.choice(X.shape[0], k, replace=False)]
+        lab = None
+        for _ in range(max_iter):
+            new = _assign(X, C, sizes)
+            if lab is not None and np.array_equal(new, lab):
+                break
+            lab = new
+            C = np.stack([X[lab == j].mean(axis=0) for j in range(k)])
+        W = within(X, lab)
+        if best is None or W < best[1]:
+            best = (lab.copy(), W)
+    return best
+
+
+def rand_agreement(a: Sequence[int], b: Sequence[int]) -> float:
+    """The share of pairs of markets on which two partitions agree, both placing the pair together or both apart."""
+    a, b = np.asarray(a), np.asarray(b)
+    n = a.size
+    if n < 2:
+        return 1.0
+    same_a = a[:, None] == a[None, :]
+    same_b = b[:, None] == b[None, :]
+    iu = np.triu_indices(n, 1)
+    return float(np.mean(same_a[iu] == same_b[iu]))
+
+
+def split_back(groups: Sequence[dict], A: Sequence[int], B: Sequence[int], slack: int = 2):
+    """The groups of a union's design back into two strata near the old ones' sizes: ``(groups_a, groups_b)``.
+
+    A group goes to the stratum that held most of its markets (the smaller on a tie); then the smallest groups move
+    from the larger side while the sizes differ by more than ``slack`` and a move narrows the difference."""
+    sa, sb = set(int(u) for u in A), set(int(u) for u in B)
+    ga, gb = [], []
+    for g in groups:
+        ia = sum(int(u) in sa for u in g["members"])
+        ib = len(g["members"]) - ia
+        (ga if (ia > ib or (ia == ib and len(sa) <= len(sb))) else gb).append(g)
+
+    def size(gs):
+        return sum(len(g["members"]) for g in gs)
+
+    while abs(size(ga) - size(gb)) > slack:
+        big, small = (ga, gb) if size(ga) > size(gb) else (gb, ga)
+        mv = min(big, key=lambda g: len(g["members"]))
+        if abs((size(big) - len(mv["members"])) - (size(small) + len(mv["members"]))) >= size(big) - size(small):
+            break
+        del big[next(i for i, g in enumerate(big) if g is mv)]   # by identity: a group holds arrays
+        small.append(mv)
+    return ga, gb
+
+
+def _total(designs) -> float:
+    import math
+    return math.fsum(float(g["score"]) for d in designs for g in d)
+
+
+def resolve_pairs(blocks, designs, solve, fits, *, passes: int = 6, slack: int = 2, tol: float = 1e-3,
+                  min_groups: int = 0):
+    """Passes of exact re-solves over pairs of strata: ``(blocks, designs, record)``.
+
+    Each pass takes every pair of strata in order. When their union ``fits`` (a test on its size), ``solve`` designs
+    it, and the union's design replaces the two when it costs less and the arm keeps at least ``min_groups`` groups;
+    its groups are then split back into two strata (:func:`split_back`). Passes stop when one lowers the total by less
+    than ``tol`` of it, or after ``passes``. The record holds ``cost_start``, ``cost``, ``passes``, ``moves`` (unions
+    kept) and ``skipped`` (unions too large to solve)."""
+    blocks = [list(b) for b in blocks]
+    designs = [list(d) for d in designs]
+    start = _total(designs)
+    total, moves, skipped, done = start, 0, 0, 0
+    for p in range(1, passes + 1):
+        before = total
+        for i, j in [(i, j) for i in range(len(blocks)) for j in range(i + 1, len(blocks))]:
+            if not fits(len(blocks[i]) + len(blocks[j])):
+                skipped += 1
+                continue
+            old = _total([designs[i], designs[j]])
+            union = solve(blocks[i] + blocks[j])
+            groups = sum(len(d) for d in designs) - len(designs[i]) - len(designs[j]) + len(union)
+            if _total([union]) < old - 1e-12 * max(1.0, abs(old)) and groups >= min_groups:
+                ga, gb = split_back(union, blocks[i], blocks[j], slack)
+                blocks[i] = [int(u) for g in ga for u in g["members"]]
+                blocks[j] = [int(u) for g in gb for u in g["members"]]
+                designs[i], designs[j] = ga, gb
+                moves += 1
+        total, done = _total(designs), p
+        if before - total < tol * abs(before):
+            break
+    keep = [k for k in range(len(blocks)) if blocks[k]]
+    return ([blocks[k] for k in keep], [designs[k] for k in keep],
+            {"cost_start": start, "cost": total, "passes": done, "moves": moves, "skipped": skipped})
+
+
+def resolve_neighbourhoods(groups, X, solve, limit: int, *, min_groups: int = 0, max_sweeps: int = 10):
+    """Exact re-solves of neighbourhoods across the strata: ``(groups, record)``.
+
+    A sweep takes every group in turn and gathers the groups whose centroids on the rows ``X`` lie nearest its own
+    (itself first, ties in the groups' order) while their markets number at most ``limit``; ``solve`` designs those
+    markets exactly, and the neighbourhood's new design replaces its groups when it costs less and the design keeps
+    at least ``min_groups`` groups. The replacement's groups go to the end of the list. Unlike the passes over pairs
+    of strata (:func:`resolve_pairs`), a neighbourhood can join markets the strata placed apart, as POPMUSIC
+    re-optimises the subproblems of a solution (``popmusic.py``). Sweeps stop after one that replaces nothing, or
+    after ``max_sweeps``. The record holds ``cost_start``, ``cost``, ``sweeps`` and ``moves``."""
+    groups = list(groups)
+    X = np.asarray(X, dtype=float)
+    start = _total([groups])
+    sweeps = moves = 0
+    while sweeps < max_sweeps:
+        sweeps += 1
+        moved = False
+        i = 0
+        while i < len(groups):
+            C = np.stack([X[np.asarray(g["members"], dtype=int)].mean(axis=0) for g in groups])
+            order = np.argsort(((C - C[i]) ** 2).sum(axis=1), kind="stable")
+            take, size = [], 0
+            for j in order:
+                k = len(groups[j]["members"])
+                if size + k > limit:
+                    break
+                take.append(int(j))
+                size += k
+            if len(take) > 1:
+                units = [int(u) for j in take for u in groups[j]["members"]]
+                old = _total([[groups[j] for j in take]])
+                new = solve(units)
+                kept = len(groups) - len(take) + len(new)
+                if _total([new]) < old - 1e-12 * max(1.0, abs(old)) and kept >= min_groups:
+                    drop = set(take)
+                    groups = [g for j, g in enumerate(groups) if j not in drop] + list(new)
+                    moves += 1
+                    moved = True
+            i += 1
+        if not moved:
+            break
+    return groups, {"cost_start": start, "cost": _total([groups]), "sweeps": sweeps, "moves": moves}
