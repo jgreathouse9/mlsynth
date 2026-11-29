@@ -1140,7 +1140,8 @@ which the exact backend refused before, takes 35.5 seconds with
 The search counts its work in the same cost model that decides where it
 spends time: a microsecond per set priced and :math:`1 + 3 (k / 40)^3` seconds
 per bound with :math:`k` markets on the larger side (on the treated side when
-the bound has one block, below). It stops at 600 such
+the bound has one block, below), or the dual's cost on the nodes it bounds
+(below). It stops at 600 such
 seconds, and does not start a pricing or a bound that would take it past them.
 Every search in the table above closes well inside the limit (Walmart with eight
 treated does about 150 of them). A search stopped there returns the best design
@@ -1181,6 +1182,70 @@ tests are in ``mlsynth/tests/test_marex_branch.py``, and the study that chose
 the bound, with the papers behind each piece, is in
 `benchmarks/studies/marex_bnb
 <https://github.com/jgreathouse9/mlsynth/tree/main/benchmarks/studies/marex_bnb>`_.
+
+Large nodes: the bound by its dual
+""""""""""""""""""""""""""""""""""
+
+An interior-point solver such as Clarabel moves by Newton steps, and each step
+factors a dense system whose size grows with the square of each semidefinite
+block, so one bound over :math:`k` markets costs about :math:`k^5`. On one core,
+one root bound of a panel of 30 cities with 3 to 5 stores each, over 180 weeks,
+took 3.7 seconds at 40 markets, 27 at 60 and 103 at 80, and did not finish in
+16 minutes at 120.
+
+Above 56 markets on a node's larger side, the search computes the same bound
+from its dual instead. Every multiplier of the constraints above gives a valid
+bound through the certificate of the previous paragraphs, so the bound is the
+best such certificate, a maximization over the multipliers. Krislock, Malick and
+Roupin (2014, Proposition 2) make that maximization smooth by adding
+:math:`(\rho/2)\lVert \mathbf{M} \rVert_F^2` to the relaxation: the minimum
+over the semidefinite matrices then has a closed form,
+:math:`-\lVert \mathbf{S}_- \rVert_F^2 / (2\rho)` with :math:`\mathbf{S}_-`
+the negative part of the Lagrangian's matrix, which costs one eigendecomposition
+per side. A quasi-Newton method (L-BFGS-B) maximizes it while :math:`\rho`
+falls from 0.1 to :math:`10^{-4}`. The bound the node receives is the exact
+certificate of the multipliers it reached, the same certificate Clarabel's
+multipliers go through, so the smoothing never enters a bound. The dual works
+in units of a design's objective; in the Gram matrix's own units the optimum can
+sit 15,000 times below the matrix's entries, where the method stalls. A child
+starts from its parent's multipliers and needs about a quarter of the work.
+
+Its bound is 1 to 3 percent below Clarabel's on the same node, and its cost
+grows about as :math:`k^2`:
+
+.. list-table:: One root bound on the 30-city panel, five treated
+   :header-rows: 1
+
+   * - Markets
+     - Clarabel
+     - The dual
+   * - 40
+     - 3.7 s
+     - 11.9 s
+   * - 54
+     - 11.9 s
+     - 17.6 s
+   * - 60
+     - 27.2 s
+     - 19.7 s
+   * - 80
+     - 103.4 s
+     - 30.4 s
+   * - 120
+     - did not finish in 16 min
+     - 58.8 s
+
+With it, the search on all 120 stores closed in 222 seconds on one core,
+certified optimal, after six bounds and 37 million sets priced. The study,
+including the root-cause analysis of why Clarabel is faster at 40 markets, is
+in `benchmarks/studies/marex_bnb
+<https://github.com/jgreathouse9/mlsynth/tree/main/benchmarks/studies/marex_bnb>`_
+(``biqcrunch.py``, ``biqcrunch_node.py`` and ``results/rca_biqcrunch.md``). The
+dual needs memory only for one matrix per side, so the memory limit of the
+previous paragraphs applies to the nodes Clarabel bounds, at most 56 markets a
+side. With ``verbose=True`` the search logs each bound, and the dual each of its
+stages, through the ``logging`` module. The tests are in
+``mlsynth/tests/test_marex_dualbound.py``.
 
 Inference
 ^^^^^^^^^

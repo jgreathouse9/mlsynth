@@ -446,7 +446,7 @@ from mlsynth.tests.test_marex_branch import _cfg, _panel as _marex_panel  # noqa
     dict(design="penalized", lambda1=0.5, lambda2=0.5),
     dict(design="unit_penalized", xi=0.3),
 ])
-def test_marex_with_the_dual_returns_the_enumeration_s_design(monkeypatch, over):
+def test_e2e_marex_with_the_dual_returns_the_enumeration_s_design(monkeypatch, over):
     df, T0 = _marex_panel(J=9)
     want = MAREX(MAREXConfig(**_cfg(df, T0, "exact", m_eq=3, **over))).fit()
     monkeypatch.setattr(exact_mod, "CANDIDATE_LIMIT", 10)
@@ -456,7 +456,7 @@ def test_marex_with_the_dual_returns_the_enumeration_s_design(monkeypatch, over)
     assert got.globres.objective == pytest.approx(want.globres.objective, rel=1e-9)
 
 
-def test_marex_exact_backend_logs_its_bounds_with_verbose_on(monkeypatch, caplog):
+def test_e2e_marex_exact_backend_logs_its_bounds_with_verbose_on(monkeypatch, caplog):
     df, T0 = _marex_panel(J=9)
     monkeypatch.setattr(exact_mod, "CANDIDATE_LIMIT", 10)
     monkeypatch.setattr(branch_mod, "DUAL_ABOVE", 0)
@@ -467,7 +467,7 @@ def test_marex_exact_backend_logs_its_bounds_with_verbose_on(monkeypatch, caplog
     assert branch_mod.__name__ in names and db.__name__ in names
 
 
-def test_marex_exact_backend_is_silent_by_default(monkeypatch, caplog, capsys):
+def test_e2e_marex_exact_backend_is_silent_by_default(monkeypatch, caplog, capsys):
     df, T0 = _marex_panel(J=9)
     monkeypatch.setattr(exact_mod, "CANDIDATE_LIMIT", 10)
     monkeypatch.setattr(branch_mod, "DUAL_ABOVE", 0)

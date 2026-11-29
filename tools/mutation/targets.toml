@@ -25987,7 +25987,7 @@ timeout = 900.0
 [[target]]
 name = "marex-dualbound"
 module-path = "mlsynth/utils/marex_helpers/dualbound.py"
-test-command = "python -m pytest mlsynth/tests/test_marex_dualbound.py -q -p no:cacheprovider -x -k 'not marex_'"
+test-command = "python -m pytest mlsynth/tests/test_marex_dualbound.py -q -p no:cacheprovider -x -k 'not e2e'"
 timeout = 1500.0
 
   [[target.mutant]]
@@ -26059,7 +26059,7 @@ timeout = 1500.0
 [[target]]
 name = "marex-branch-dual"
 module-path = "mlsynth/utils/marex_helpers/branch.py"
-test-command = "python -m pytest mlsynth/tests/test_marex_dualbound.py -q -p no:cacheprovider -x -k 'not marex_'"
+test-command = "python -m pytest mlsynth/tests/test_marex_dualbound.py -q -p no:cacheprovider -x -k 'not e2e'"
 timeout = 1500.0
 
   [[target.mutant]]
