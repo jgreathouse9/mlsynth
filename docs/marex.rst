@@ -1235,8 +1235,10 @@ grows about as :math:`k^2`:
      - did not finish in 16 min
      - 58.8 s
 
-With it, the search on all 120 stores closed in 222 seconds on one core,
-certified optimal, after six bounds and 37 million sets priced. The study,
+With it, ``MAREX(backend="exact", certify=True)`` on all 120 stores returned
+its design in 212 seconds on one core, certified optimal (the certificate's two
+bounds equal at 142.886), after six bounds, the last five warm-started from
+their parents. The study,
 including the root-cause analysis of why Clarabel is faster at 40 markets, is
 in `benchmarks/studies/marex_bnb
 <https://github.com/jgreathouse9/mlsynth/tree/main/benchmarks/studies/marex_bnb>`_
