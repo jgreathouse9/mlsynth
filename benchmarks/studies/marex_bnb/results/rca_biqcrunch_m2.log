@@ -1,0 +1,19 @@
+V0_schedule rho   1e+01 iters   5000 evals   6059     8.3 s bound/opt -40.2657 active H bounds 0.69 STOP: TOTAL NO. OF ITERA
+V0_schedule rho   1e+00 iters   5000 evals  12053    16.1 s bound/opt -3.2385 active H bounds 0.66 STOP: TOTAL NO. OF ITERA
+V0_schedule rho   1e-01 iters   5000 evals  17727    24.1 s bound/opt 0.5433 active H bounds 0.60 STOP: TOTAL NO. OF ITERA
+V0_schedule rho   1e-02 iters   5000 evals  23362    31.6 s bound/opt 0.9328 active H bounds 0.55 STOP: TOTAL NO. OF ITERA
+V0_schedule rho   1e-03 iters   5000 evals  28891    38.9 s bound/opt 0.9742 active H bounds 0.54 STOP: TOTAL NO. OF ITERA
+V0_schedule rho   1e-04 iters   5000 evals  34490    46.6 s bound/opt 0.9787 active H bounds 0.53 STOP: TOTAL NO. OF ITERA
+V0_schedule first reached: 0.900 at 17830 evals / 24.3 s, 0.950 at 23424 evals / 31.7 s, 0.970 at 23949 evals / 32.3 s, 0.975 at 28958 evals / 39.0 s, 0.978 at 29277 evals / 39.6 s
+V3_handoff_1e-4 rho   1e-04 iters   2849 evals   3353     4.2 s bound/opt 0.9845 active H bounds 0.54 CONVERGENCE: RELATIVE RE
+V3_handoff_1e-4 first reached: 0.900 at 0 evals / 0.0 s, 0.950 at 0 evals / 0.0 s, 0.970 at 0 evals / 0.0 s, 0.975 at 0 evals / 0.0 s, 0.978 at 0 evals / 0.0 s, 0.980 at 0 evals / 0.0 s, 0.984 at 0 evals / 0.0 s
+V1_cold_1e-3 rho   1e-03 iters  14314 evals  15002    20.4 s bound/opt 0.9697 active H bounds 0.55 STOP: TOTAL NO. OF F,G E
+V1_cold_1e-3 first reached: 0.900 at 3196 evals / 4.3 s, 0.950 at 5116 evals / 6.9 s
+V4_short_schedule rho   1e-01 iters   2000 evals   2185     2.9 s bound/opt 0.5505 active H bounds 0.62 STOP: TOTAL NO. OF ITERA
+V4_short_schedule rho   1e-02 iters   2000 evals   4374     5.8 s bound/opt 0.9311 active H bounds 0.57 STOP: TOTAL NO. OF ITERA
+V4_short_schedule rho   1e-03 iters   2000 evals   6507     8.8 s bound/opt 0.9721 active H bounds 0.55 STOP: TOTAL NO. OF ITERA
+V4_short_schedule rho   1e-04 iters   2000 evals   8624    11.6 s bound/opt 0.9765 active H bounds 0.55 STOP: TOTAL NO. OF ITERA
+V4_short_schedule first reached: 0.900 at 2311 evals / 3.0 s, 0.950 at 4444 evals / 5.9 s, 0.970 at 5222 evals / 7.0 s, 0.975 at 6573 evals / 8.9 s
+V2_cold_1e-4 rho   1e-04 iters  13964 evals  15001    21.5 s bound/opt 0.9342 active H bounds 0.55 STOP: TOTAL NO. OF F,G E
+V2_cold_1e-4 first reached: 0.900 at 12297 evals / 17.6 s
+M2DONE

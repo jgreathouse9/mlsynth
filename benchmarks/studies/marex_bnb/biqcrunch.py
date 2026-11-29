@@ -276,7 +276,7 @@ def incumbent(B, A, m):
     return S, side_fit(B, A, S)[0] + side_fit(B, A, rest)[0]
 
 
-def solve(B, A, m, *, rho0=10.0, rho_min=1e-4, shrink=0.1, maxiter=5000, log=print, certify_every=True,
+def solve(B, A, m, *, rho0=0.1, rho_min=1e-4, shrink=0.1, maxiter=2000, log=print, certify_every=True,
           log_every=500):
     """Run the continuation; return rows (rho, iterations, evaluations, seconds, float bound, exact bound).
 
@@ -286,6 +286,12 @@ def solve(B, A, m, *, rho0=10.0, rho_min=1e-4, shrink=0.1, maxiter=5000, log=pri
     times below the entries of the matrix, and L-BFGS-B's line search failed at a
     bound of -0.06 in those units; scaled to the optimum, the same multipliers
     reached 0.980 of it.
+
+    The schedule (rho 0.1 to 1e-4, 2,000 iterations a stage) is the one the
+    root-cause analysis in ``results/rca_biqcrunch.md`` measured: on GeoLift
+    with four treated it reaches 0.9765 of the optimum in 11.5 s, where rho
+    from 10 with 5,000 iterations a stage took 46.6 s to reach 0.9787. The
+    stages at rho 10 and 1 ended below zero and gave the next stage nothing.
     """
     data = ExactData(B, A)
     n = data.n

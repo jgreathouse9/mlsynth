@@ -1,0 +1,12 @@
+base maxcor20 rho   1e-01 evals   2185    3.0 s bound/opt 0.5505 STOP: TOTAL NO. OF I
+base maxcor20 rho   1e-02 evals   4374    6.0 s bound/opt 0.9311 STOP: TOTAL NO. OF I
+base maxcor20 rho   1e-03 evals   6507    8.7 s bound/opt 0.9721 STOP: TOTAL NO. OF I
+base maxcor20 rho   1e-04 evals   8624   11.5 s bound/opt 0.9765 STOP: TOTAL NO. OF I
+maxcor50 rho   1e-01 evals   2197    4.1 s bound/opt 0.5498 STOP: TOTAL NO. OF I
+maxcor50 rho   1e-02 evals   4367    8.1 s bound/opt 0.9317 STOP: TOTAL NO. OF I
+maxcor50 rho   1e-03 evals   6505   12.2 s bound/opt 0.9729 STOP: TOTAL NO. OF I
+maxcor50 rho   1e-04 evals   8699   16.6 s bound/opt 0.9773 STOP: TOTAL NO. OF I
+oracle-scaled rho   1e-01 evals   3927    4.9 s bound/opt -1.8416 STOP: TOTAL NO. OF I
+oracle-scaled rho   1e-02 evals   4751    6.0 s bound/opt -1.8254 ABNORMAL: 
+oracle-scaled rho   1e-03 evals   4907    6.1 s bound/opt -1.9711 ABNORMAL: 
+oracle-scaled rho   1e-04 evals   5087    6.3 s bound/opt -2.6173 ABNORMAL: 
