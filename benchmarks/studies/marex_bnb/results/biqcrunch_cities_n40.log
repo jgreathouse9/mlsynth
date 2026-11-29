@@ -1,0 +1,24 @@
+# cities, 40 markets, 180 periods, m = 5
+optimum 227.266 (0.3 s)
+clarabel certified 214.516 (3.7 s)
+  incumbent 424.223 (greedy [25, 26, 30, 35, 37]), dual scale 2^9
+    rho  1.0e-01  iter   500       0.8 s  float bound 78.3271
+    rho  1.0e-01  iter  1000       1.5 s  float bound 91.5818
+    rho  1.0e-01  iter  1500       2.1 s  float bound 93.4335
+    rho  1.0e-01  iter  2000       2.9 s  float bound 94.2952
+  rho  1.0e-01  iters  2000  evals   2214       3.0 s  float bound 94.2952  certified 94.2952
+    rho  1.0e-02  iter   500       3.7 s  float bound 197.95
+    rho  1.0e-02  iter  1000       4.4 s  float bound 199.113
+    rho  1.0e-02  iter  1500       5.2 s  float bound 199.467
+    rho  1.0e-02  iter  2000       6.0 s  float bound 199.632
+  rho  1.0e-02  iters  2000  evals   4419       6.1 s  float bound 199.632  certified 199.632
+    rho  1.0e-03  iter   500       6.9 s  float bound 210.767
+    rho  1.0e-03  iter  1000       7.5 s  float bound 211.108
+    rho  1.0e-03  iter  1500       8.2 s  float bound 211.235
+    rho  1.0e-03  iter  2000       8.9 s  float bound 211.365
+  rho  1.0e-03  iters  2000  evals   6537       8.9 s  float bound 211.365  certified 211.365
+    rho  1.0e-04  iter   500       9.6 s  float bound 212.535
+    rho  1.0e-04  iter  1000      10.4 s  float bound 212.572
+    rho  1.0e-04  iter  1500      11.1 s  float bound 212.593
+    rho  1.0e-04  iter  2000      11.8 s  float bound 212.619
+  rho  1.0e-04  iters  2000  evals   8658      11.9 s  float bound 212.619  certified 212.619
