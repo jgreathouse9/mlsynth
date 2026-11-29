@@ -117,10 +117,9 @@ def solve_marex(
         # The total-cost budget goes to both backends when it is set.
         solve_kw.update(market_costs=market_costs, max_total_cost=max_total_cost)
     if backend == "exact":
-        # The search takes the restrictions and none of branch-and-bound's
-        # knobs; the config refuses those with this backend.
-        for knob in ("solver", "verbose"):
-            solve_kw.pop(knob)
+        # The search takes the restrictions and none of SCIP's knobs (the config
+        # refuses those with this backend); verbose logs its branch and bound.
+        solve_kw.pop("solver")
         solve_kw["restrictions"] = restrictions
         solve_kw["certify"] = certify
         raw = solve_design_exact(**solve_kw)

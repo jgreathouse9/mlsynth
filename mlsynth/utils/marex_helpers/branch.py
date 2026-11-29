@@ -128,8 +128,11 @@ the limit that design is still refused.
 from __future__ import annotations
 
 import dataclasses
+import logging
 import math
 import os
+import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -140,6 +143,7 @@ from ...exceptions import MlsynthConfigError, MlsynthEstimationError
 from ..search_skeleton import (Bound, Deferred, Ledger, NodeQueue, Price,
                                cheaper_to_price, check_work_limit, run)
 from ..syndes_helpers.exact import SubsetFilter
+from . import dualbound
 from .certify import ClusterCertificate, Dyadic, ExactData, round_down, round_up
 from .exact import (ClusterDesign, SearchNotClosed, _TopK, _chunks,
                     count_candidates, side_fit)
@@ -159,6 +163,40 @@ WORK_LIMIT = 600.0
 
 #: The solver of the persp+N relaxation.
 SOLVER = "CLARABEL"
+
+logger = logging.getLogger(__name__)
+
+#: Above this many markets on a node's larger side, the node's persp+N bound is
+#: found by its regularized dual (:mod:`~mlsynth.utils.marex_helpers.dualbound`)
+#: instead of Clarabel. One root bound on the 30-city panel of
+#: ``benchmarks/studies/marex_bnb`` took Clarabel 11.9 s at 54 markets and
+#: 27.2 s at 60, and the dual 17.6 s and 19.7 s; past 60 Clarabel's cost grows
+#: about as ``k^5`` (103 s at 80, more than 16 minutes at 120) and the dual's
+#: about as ``k^2`` (30 s at 80, 59 s at 120). A child the dual bounds starts
+#: from its parent's multipliers at about a quarter of that.
+DUAL_ABOVE = 56
+
+#: The parents' multipliers kept for their children's warm starts: twice this
+#: many entries, one per child, the oldest dropped first. A child whose parent's
+#: were dropped starts cold.
+STARTS_KEPT = 64
+
+
+def larger_side(I: Sequence[int], O: Sequence[int], F: Sequence[int]) -> int:
+    """The markets on a node's larger side, ``n - min(|I|, |O|)``: what decides
+    between Clarabel and the dual."""
+    return max(len(I) + len(F), len(O) + len(F))
+
+
+def dual_seconds(k: int, warm: bool) -> float:
+    """Seconds for one bound by the regularized dual over ``k`` markets.
+
+    Fitted to the root bounds of the 30-city panel at 40 to 120 markets (11.9,
+    14.3, 17.6, 19.7, 30.4 and 58.8 s at 40, 48, 54, 60, 80 and 120), within 6%
+    of each; a warm start costs a quarter (14.2 s against 58.7 s at 120).
+    """
+    cold = 6.0 + (k / 16.5) ** 2
+    return cold / 4.0 if warm else cold
 
 
 def lift_seconds(k: int) -> float:
@@ -547,6 +585,73 @@ def node_bound(
                      z={j: float(zv[pos[j]]) for j in F})
 
 
+def dual_node_bound(
+    data: ExactData,
+    m: int,
+    I: Sequence[int],
+    O: Sequence[int],
+    F: Sequence[int],
+    linear_treated: Optional[np.ndarray] = None,
+    linear_control: Optional[np.ndarray] = None,
+    *,
+    scale: Fraction,
+    start: Optional[tuple] = None,
+    verbose: bool = False,
+) -> Tuple[NodeBound, Optional[tuple]]:
+    """The certified persp+N bound of a node by the regularized dual.
+
+    Returns the bound and ``(multipliers, sides)``, the start a child inherits;
+    ``start`` is a parent's. The multipliers go through :func:`_certificate`
+    exactly as a Clarabel solve's do, so the bound is exact for the stored data
+    whatever the dual reached. ``scale`` is the dual's unit
+    (:func:`~mlsynth.utils.marex_helpers.dualbound.scale_near`).
+    """
+    I, O, F = list(I), list(O), list(F)
+    if not O + F:
+        return _UNBOUNDED, None
+    sides = dualbound.sides_of(I, O, F)
+    sf = float(scale)
+    lins = tuple(None if lin is None else np.asarray(lin, float) / sf
+                 for lin in (linear_treated, linear_control))
+    th0 = None if start is None else dualbound.inherit(start[0], start[1], sides)
+    r = m - len(I)
+    th, z = dualbound.solve(data.Gf / sf, sides, lins, len(F), r, start=th0, scale=sf,
+                            verbose=verbose)
+    if not np.all(np.isfinite(th)):
+        return _UNBOUNDED, None
+    duals = [_SideDuals(U=list(s.U), free=list(s.free), control=s.control, lin=lin,
+                        y0=y0, alpha=al, beta=beta, H=H, mu=mu, Lam=Lam)
+             for s, lin, (y0, al, beta, H, mu, Lam)
+             in zip(sides, (linear_treated, linear_control), dualbound.multipliers(th, sides))]
+    lower = _certificate(data.gram, scale, r, len(F), duals)
+    if lower is None:
+        return _UNBOUNDED, None
+    return (NodeBound(lower=lower, relaxation=float(lower),
+                      z={j: float(z[f]) for f, j in enumerate(F)}), (th, sides))
+
+
+class _Starts:
+    """Children's warm starts, by node, at most ``2 * STARTS_KEPT``."""
+
+    def __init__(self):
+        self._kept: "OrderedDict[tuple, tuple]" = OrderedDict()
+
+    def __len__(self) -> int:
+        return len(self._kept)
+
+    def put(self, key: tuple, value: tuple) -> None:
+        self._kept[key] = value
+        self._kept.move_to_end(key)
+        while len(self._kept) > 2 * STARTS_KEPT:
+            self._kept.popitem(last=False)
+
+    def get(self, key: tuple) -> Optional[tuple]:
+        return self._kept.get(key)
+
+    def pop(self, key: tuple) -> None:
+        self._kept.pop(key, None)
+
+
 def certified_control_floor(data: ExactData, cols: Sequence[int],
                             linear: Optional[np.ndarray] = None) -> Fraction:
     """A certified lower bound on every control fit inside ``cols``: the fit over
@@ -601,6 +706,7 @@ def branch_and_bound(
     price_seconds: float = PRICE_SECONDS,
     lift_seconds: Callable[[int], float] = lift_seconds,
     work_limit: float = WORK_LIMIT,
+    verbose: bool = False,
 ) -> BranchResult:
     """The ``top_k`` best designs of one cluster by a certified branch and bound.
 
@@ -636,8 +742,12 @@ def branch_and_bound(
     brackets: Dict[Tuple[int, ...], Tuple[Fraction, Fraction]] = {}
     floors: Dict[Tuple[int, ...], Fraction] = {}
     refused: set = set()
-    state = {"lifts": 0, "priced": 0, "admissible": False}
+    state = {"lifts": 0, "priced": 0, "admissible": False, "scale": None}
     memory = available_memory()
+    starts = _Starts()
+    clock = time.perf_counter()
+    if verbose:
+        dualbound.ensure_handler(logger)
 
     def form(I, O, F) -> Tuple[bool, int]:
         """Whether the node's bound keeps the control block, and the markets on
@@ -718,6 +828,28 @@ def branch_and_bound(
                     break
                 fit(tuple(int(j) for j in block[i]), h_floor)
 
+    def dual_scale(m: int) -> Fraction:
+        """The dual's unit, fixed at the first node it bounds so children's
+        multipliers stay in their parent's units: a power of two near the best
+        design's objective, or near a greedy design's before there is one."""
+        if state["scale"] is None:
+            cut = threshold()
+            level = float(cut) if cut is not None else 0.0
+            if not level > 0:
+                S: List[int] = []
+                for _ in range(m):
+                    S.append(min((j for j in range(n) if j not in S),
+                                 key=lambda j: side_fit(B, A, S + [j], None if lin_t is None
+                                                        else lin_t[S + [j]])[0]))
+                rest = pool(S)
+                level = side_fit(B, A, S, None if lin_t is None else lin_t[S])[0]
+                if rest:
+                    level += side_fit(B, A, rest, None if lin_c is None else lin_c[rest])[0]
+            if not level > 0:
+                level = float(np.trace(data.Gf)) / n or 1.0
+            state["scale"] = dualbound.scale_near(level)
+        return state["scale"]
+
     def conflicted(I: Sequence[int]) -> bool:
         chosen = set(I)
         return any(partners.get(j, set()) & chosen for j in chosen)
@@ -728,15 +860,34 @@ def branch_and_bound(
         bound = max(bound, g_floor + h_floor)
         if clears(bound):
             return None
-        charge = lift_seconds(k)
+        node = (m, I, O, F)
+        big = larger_side(I, O, F)
+        use_dual = big > DUAL_ABOVE
+        start = starts.get(node) if use_dual else None
+        charge = dual_seconds(big, warm=start is not None) if use_dual else lift_seconds(k)
         if ledger.passes(charge):
             return Deferred(bound)
-        both, _ = form(I, O, F)
-        if not both:
-            check_memory(lift_bytes(len(I) + len(F)), n, available=memory)
-        ledger.charge(charge)
-        nb = node_bound(data, m, I, O, F, lin_t, lin_c, control_block=both)
+        t0 = time.perf_counter()
+        here = None
+        if use_dual:
+            starts.pop(node)
+            ledger.charge(charge)
+            nb, here = dual_node_bound(data, m, I, O, F, lin_t, lin_c, scale=dual_scale(m),
+                                       start=start, verbose=verbose)
+        else:
+            both, _ = form(I, O, F)
+            if not both:
+                check_memory(lift_bytes(len(I) + len(F)), n, available=memory)
+            ledger.charge(charge)
+            nb = node_bound(data, m, I, O, F, lin_t, lin_c, control_block=both)
         state["lifts"] += 1
+        if verbose:
+            logger.info(
+                "bound %d (%s%s): in %d, out %d, free %d, lower %s, %.1f s; %.1f s elapsed",
+                state["lifts"], "dual" if use_dual else "clarabel",
+                ", warm" if start is not None else "", len(I), len(O), len(F),
+                "none" if nb.lower is None else f"{float(nb.lower):.6g}",
+                time.perf_counter() - t0, time.perf_counter() - clock)
         if nb.lower is not None:
             bound = max(bound, nb.lower)
         U = sorted(I + F)
@@ -749,10 +900,14 @@ def branch_and_bound(
             return None
         j = max(F, key=lambda k: (score[k], -k))
         out = partners.get(j, set())
-        return [(bound, (m, tuple(sorted(I + (j,))),
-                         tuple(sorted(O + tuple(k for k in F if k in out))),
-                         tuple(k for k in F if k != j and k not in out))),
-                (bound, (m, I, tuple(sorted(O + (j,))), tuple(k for k in F if k != j)))]
+        children = [(m, tuple(sorted(I + (j,))),
+                     tuple(sorted(O + tuple(k for k in F if k in out))),
+                     tuple(k for k in F if k != j and k not in out)),
+                    (m, I, tuple(sorted(O + (j,))), tuple(k for k in F if k != j))]
+        if here is not None:
+            for child in children:
+                starts.put(child, here)
+        return [(bound, child) for child in children]
 
     def over_budget(I, F, r) -> bool:
         """Whether even the ``r`` cheapest free markets put the node's forced
@@ -781,7 +936,10 @@ def branch_and_bound(
         if len(O) + len(F) - r < 1:              # every set treats every market
             return None
         _, k = form(I, O, F)
-        if count < 2 or cheaper_to_price(count, price_seconds, lift_seconds(k)):
+        big = larger_side(I, O, F)
+        seconds = (dual_seconds(big, warm=starts.get((m, I, O, F)) is not None)
+                   if big > DUAL_ABOVE else lift_seconds(k))
+        if count < 2 or cheaper_to_price(count, price_seconds, seconds):
             return Price(cost=count * price_seconds, deferrable=True,
                          run=lambda: price(m, sub, O, F))
         return Bound(run=lambda ledger: bound_node(bound, m, I, O, F, sub, k))
