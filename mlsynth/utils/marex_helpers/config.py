@@ -177,7 +177,13 @@ class MAREXConfig(BaseMAREXConfig):
         ),
     )
     solver: Any = Field(default=None)
-    verbose: bool = Field(default=False)
+    verbose: bool = Field(
+        default=False,
+        description="Log the solve while it runs: SCIP's log with backend='mip'; "
+        "with backend='exact', one line per node bound of the branch and bound "
+        "that searches a cluster above the candidate limit (and one per stage of "
+        "the regularized dual on nodes above branch.DUAL_ABOVE markets), through "
+        "the logging module. Off, nothing is written.")
     warm_start: Optional[List] = Field(
         default=None,
         description="Treated unit labels to seed the exact MIQP as a SCIP "

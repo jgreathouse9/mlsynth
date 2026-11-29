@@ -1682,7 +1682,7 @@ def _designs(
     xi=0.0, lambda1_unit=0.0, lambda2_unit=0.0, costs=None, budget=None,
     covariates=None, covariate_weight=1.0, standardize=False,
     restrictions=None, top_k=1, control_penalty=0.0, certify=False,
-    market_costs=None, max_total_cost=None,
+    market_costs=None, max_total_cost=None, verbose=False,
 ) -> List[Dict[str, Any]]:
     if design not in EXACT_DESIGNS:
         raise MlsynthConfigError(
@@ -1783,7 +1783,7 @@ def _designs(
                 found = branch_and_bound(
                     s["B"], s["A"], sizes, filt=filt, linear_treated=s["a"],
                     linear_control=s["b"], donor_exclusion=s["donors"],
-                    top_k=length)
+                    top_k=length, verbose=verbose)
                 designs, cert = found.designs, found.certificate
                 report.timing["branch_and_bound"] = time.perf_counter() - clock
                 report.counts.update(candidates=n_cand, bnb_bounds=found.lifts,
@@ -1913,8 +1913,10 @@ def _designs(
 def solve_design_exact(Y_full, T0, clusters, **kwargs) -> Dict[str, Any]:
     """MAREX's design by bounded search; the same dict as ``solve_design``.
 
-    Takes ``solve_design``'s arguments less the branch-and-bound knobs
-    (``solver``, ``verbose``, ``warm_start``, ``time_limit``, ``forbidden``).
+    Takes ``solve_design``'s arguments less SCIP's knobs (``solver``,
+    ``warm_start``, ``time_limit``, ``forbidden``). ``verbose`` logs the branch
+    and bound that searches a cluster above ``CANDIDATE_LIMIT`` sets: one line
+    per node bound, and with the regularized dual one per stage of each.
     With ``certify=True`` the dict also holds ``"certificate"``, one
     :class:`~mlsynth.utils.marex_helpers.certify.ClusterCertificate` per
     cluster label, its unresolved sets in global unit indices.

@@ -140,3 +140,23 @@ python -m benchmarks.studies.marex_dual.dual geolift
 `results/compare.jsonl` holds one row per node. The GeoLift run reads the leaf
 cache of `benchmarks/studies/marex_bnb` (`results/leaves_geolift_m4.npz`, built
 on first use).
+
+## Later: above 56 markets
+
+`benchmarks/studies/marex_bnb/biqcrunch.py` ran the same procedure with three
+changes and measured it where Clarabel's cost grows fastest:
+
+- the dual in units of a design's objective (a power of two near it), not of
+  the Gram matrix's largest entry, so the optimum is about 1 and a smoothing of
+  1e-4 gives a bound within 1 to 3% of Clarabel's;
+- the perspective multiplier eliminated in its corner, `a = b^2 / c`, which keeps
+  the dual concave;
+- `rho` 0.1, 1e-2, 1e-3, 1e-4 with 2,000 iterations a stage, which reached the
+  same bound four times faster than a schedule from 10
+  (`marex_bnb/results/rca_biqcrunch.md`).
+
+At 40 markets Clarabel stays faster (3.7 s against 11.9 s on the 30-city
+panel), as here. Past about 57 the dual is: 19.7 s against 27.2 s at 60, 30.4 s
+against 103 s at 80, 59 s at 120 where Clarabel's root bound did not finish in
+16 minutes. The library uses it on nodes above `branch.DUAL_ABOVE = 56`
+markets, through `mlsynth/utils/marex_helpers/dualbound.py`.

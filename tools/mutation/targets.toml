@@ -6093,8 +6093,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "cost-rule-inverted"
-  find = "        if count < 2 or cheaper_to_price(count, price_seconds, lift_seconds(k)):"
-  replace = "        if count < 2 or not cheaper_to_price(count, price_seconds, lift_seconds(k)):"
+  find = "        if count < 2 or cheaper_to_price(count, price_seconds, seconds):"
+  replace = "        if count < 2 or not cheaper_to_price(count, price_seconds, seconds):"
   models = "bounding the subtrees that are cheap to price and pricing the ones that are expensive"
 # MAREX's node bound by a regularised dual (#833): the study's dual and the
 # smooth bound it maximises, certified by the library's certificate.
@@ -8848,13 +8848,13 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-bound-is-not-charged"
-  find = "        ledger.charge(charge)\n        nb = node_bound("
-  replace = "        nb = node_bound("
+  find = "            ledger.charge(charge)\n            nb = node_bound("
+  replace = "            nb = node_bound("
   models = "the persp+N bounds left off the work, the charge that dominates MAREX's searches, so the limit binds only on pricing"
   [[target.mutant]]
   id = "a-bound-may-pass-the-limit"
-  find = "        charge = lift_seconds(k)\n        if ledger.passes(charge):"
-  replace = "        charge = lift_seconds(k)\n        if ledger.spent > ledger.limit:"
+  find = "        charge = dual_seconds(big, warm=start is not None) if use_dual else lift_seconds(k)\n        if ledger.passes(charge):"
+  replace = "        charge = dual_seconds(big, warm=start is not None) if use_dual else lift_seconds(k)\n        if ledger.spent > ledger.limit:"
   models = "the limit checked after the fact, so the search starts a bound that takes its work past the limit, by minutes at eighty markets"
   [[target.mutant]]
   id = "the-open-nodes-are-left-out-of-the-bound"
@@ -25983,3 +25983,129 @@ timeout = 900.0
   find = "        cost_after_pairs=float(rec[\"cost\"]), neighbourhood_sweeps=int(hood[\"sweeps\"]),\n"
   replace = "        cost_after_pairs=float(hood[\"cost\"]), neighbourhood_sweeps=int(hood[\"sweeps\"]),\n"
   models = "the cost after the pair passes reported as the final cost"
+
+[[target]]
+name = "marex-dualbound"
+module-path = "mlsynth/utils/marex_helpers/dualbound.py"
+test-command = "python -m pytest mlsynth/tests/test_marex_dualbound.py -q -p no:cacheprovider -x -k 'not e2e'"
+timeout = 1500.0
+
+  [[target.mutant]]
+  id = "projection-shift-reversed"
+  find = "    tau = a if ta == tb else a + (ta - r) * (b - a) / (ta - tb)"
+  replace = "    tau = a if ta == tb else a - (ta - r) * (b - a) / (ta - tb)"
+  models = "the indicator step off the capped simplex: the shift interpolated the wrong way, so z does not sum to r"
+
+  [[target.mutant]]
+  id = "projection-uncapped"
+  find = "    return np.clip(v - tau, 0.0, 1.0)"
+  replace = "    return np.maximum(v - tau, 0.0)"
+  models = "the indicator step projected onto the simplex without the cap z <= 1"
+
+  [[target.mutant]]
+  id = "perspective-multiplier-not-eliminated"
+  find = "    a = b * b / c\n    fi"
+  replace = "    a = 0 * b\n    fi"
+  models = "the perspective multiplier's corner set to zero, which no longer matches the gradient of a = b^2 / c and leaves the 2x2 block indefinite"
+
+  [[target.mutant]]
+  id = "perspective-gradient-sign"
+  find = "        g[p + 2 * nf:p + 3 * nf] = -np.diag(Db)[fi] - dz * b * b / (c * c)"
+  replace = "        g[p + 2 * nf:p + 3 * nf] = -np.diag(Db)[fi] + dz * b * b / (c * c)"
+  models = "the derivative of -b^2 / c in c with the wrong sign, so L-BFGS-B climbs a different function from the one it evaluates"
+
+  [[target.mutant]]
+  id = "control-indicator-taken-as-treated"
+  find = "        cz[ff] += mu + a\n    else:"
+  replace = "        cz[ff] -= mu + a\n    else:"
+  models = "the control side's indicator taken as z instead of 1 - z in the dual's value"
+
+  [[target.mutant]]
+  id = "penalties-dropped-from-the-dual"
+  find = "        xc = xc + lin[U]"
+  replace = "        xc = xc"
+  models = "the penalized designs' linear terms left out of the dual, so its multipliers maximize the unpenalized bound and the certificate on them is loose"
+
+  [[target.mutant]]
+  id = "inherited-H-not-reindexed"
+  find = "        Hc = _sym(h, ps.k)[np.ix_(keep, keep)]"
+  replace = "        Hc = _sym(h, ps.k)[:cs.k, :cs.k]"
+  models = "a child's nonnegativity multipliers taken by position, not by market, after a market leaves one side"
+
+  [[target.mutant]]
+  id = "warm-start-ignored"
+  find = "    th = start_of(sides) if start is None else np.asarray(start, dtype=float).copy()"
+  replace = "    th = start_of(sides)"
+  models = "the parent's multipliers built and thrown away, so a child starts cold on the short warm schedule"
+
+  [[target.mutant]]
+  id = "warm-schedule-never-used"
+  find = "    schedule = SCHEDULE_COLD if start is None else SCHEDULE_WARM"
+  replace = "    schedule = SCHEDULE_COLD"
+  models = "a warm-started child run on the cold schedule, four times its cost"
+
+  [[target.mutant]]
+  id = "scale-of-any-level"
+  find = "    if not (math.isfinite(level) and level > 0):"
+  replace = "    if False:"
+  models = "a zero, negative or non-finite level taken as the dual's unit"
+
+  [[target.mutant]]
+  id = "handler-added-beside-the-caller-s"
+  find = "    if log.handlers or logging.getLogger().handlers:"
+  replace = "    if log.handlers:"
+  models = "verbose writing to stderr even when the caller has configured logging, so every line appears twice"
+
+[[target]]
+name = "marex-branch-dual"
+module-path = "mlsynth/utils/marex_helpers/branch.py"
+test-command = "python -m pytest mlsynth/tests/test_marex_dualbound.py -q -p no:cacheprovider -x -k 'not e2e'"
+timeout = 1500.0
+
+  [[target.mutant]]
+  id = "switch-at-or-above"
+  find = "        use_dual = big > DUAL_ABOVE"
+  replace = "        use_dual = big >= DUAL_ABOVE"
+  models = "a node of exactly DUAL_ABOVE markets sent to the dual"
+
+  [[target.mutant]]
+  id = "switch-on-the-smaller-side"
+  find = "    return max(len(I) + len(F), len(O) + len(F))"
+  replace = "    return min(len(I) + len(F), len(O) + len(F))"
+  models = "the switch read off the node's smaller side, which sends large blocks to Clarabel"
+
+  [[target.mutant]]
+  id = "children-get-no-start"
+  find = "                starts.put(child, here)"
+  replace = "                pass"
+  models = "the parent's multipliers dropped, so every child starts cold"
+
+  [[target.mutant]]
+  id = "warm-node-charged-cold"
+  find = "        charge = dual_seconds(big, warm=start is not None) if use_dual else lift_seconds(k)"
+  replace = "        charge = dual_seconds(big, warm=False) if use_dual else lift_seconds(k)"
+  models = "a warm-started bound charged as a cold one, so the work limit stops searches four times too early"
+
+  [[target.mutant]]
+  id = "starts-uncapped"
+  find = "        while len(self._kept) > 2 * STARTS_KEPT:"
+  replace = "        while len(self._kept) > 4 * STARTS_KEPT:"
+  models = "more parents' multipliers kept than STARTS_KEPT allows, each k^2 floats"
+
+  [[target.mutant]]
+  id = "scale-recomputed-per-node"
+  find = "        if state[\"scale\"] is None:"
+  replace = "        if True:"
+  models = "the dual's unit recomputed at every node, so a child inherits multipliers in its parent's units and reads them in its own"
+
+  [[target.mutant]]
+  id = "certificate-without-penalties"
+  find = "             in zip(sides, (linear_treated, linear_control), dualbound.multipliers(th, sides))]"
+  replace = "             in zip(sides, (None, None), dualbound.multipliers(th, sides))]"
+  models = "the certificate on a penalized design's node left without its penalties, a bound on the unpenalized objective"
+
+  [[target.mutant]]
+  id = "large-node-priced-by-clarabel-s-cost"
+  find = "                   if big > DUAL_ABOVE else lift_seconds(k))"
+  replace = "                   if False else lift_seconds(k))"
+  models = "the price-or-bound choice at a node the dual bounds made with Clarabel's cost, which at 120 markets overstates a bound fivefold and prices sets the search should bound"
