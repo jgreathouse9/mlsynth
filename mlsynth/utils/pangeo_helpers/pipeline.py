@@ -36,6 +36,13 @@ from .structures import (ArmDesign, AutomaticStrataReport, MipSolveReport, Pange
 # from 1.160 to 1.113 times the exact whole-arm design, at about 1.3 times the time (roadmap, phase 4b).
 NEIGHBOURHOOD = 32
 
+# The most markets an automatic stratum holds unless max_stratum_size says otherwise. At the union limit (74 markets
+# at Q = 2) a 160-market arm did not finish in 7,000 s, every re-solve of two strata near the limit of the exact
+# path; with strata of 16 it took 77 s, and 212 markets 195 s, the neighbourhood re-solves lowering the in-sample
+# cost by 2.9% and 5.3% (roadmap, phase 4b). On the twin test's panels strata of 16 also gave the lowest mean
+# held-out cost (1.049 times the exact whole-arm design at masking 2.0, against 1.055 with strata of 22).
+STRATUM = 16
+
 # Upper bound on Q for automatic selection (bounds the candidate-pair
 # enumeration when no Q is supplied; pass Q explicitly for large arms).
 _AUTO_Q_CAP = 6
@@ -88,9 +95,10 @@ def _merge_small_strata(inputs: PangeoInputs, *, objective: str, frac_E: float, 
 
 
 def _stratum_cap(max_supergeo_size: int, max_stratum_size: Optional[int]) -> int:
-    """The most markets an automatic stratum holds: the largest size whose union with another of the same size the
-    exact path scores (so every pair of strata can be re-solved), or, when no union of two strata of two markets
-    fits, the largest size that fits alone; never past ``max_stratum_size``, never below 2."""
+    """The most markets an automatic stratum holds: ``max_stratum_size``, or ``STRATUM`` when it is None, held to the
+    largest size whose union with another of the same size the exact path scores (so every pair of strata can be
+    re-solved), or, when no union of two strata of two markets fits, to the largest size that fits alone; never
+    below 2."""
     def fits(n):
         return _columns.count_columns(n, max_supergeo_size) <= _columns.MAX_COLUMNS
 
@@ -101,7 +109,7 @@ def _stratum_cap(max_supergeo_size: int, max_stratum_size: Optional[int]) -> int
     else:
         while fits(cap + 1):
             cap += 1
-    return max(2, min(cap, max_stratum_size)) if max_stratum_size is not None else cap
+    return max(2, min(cap, STRATUM if max_stratum_size is None else max_stratum_size))
 
 
 def _design_on_automatic_strata(idx, exact, X, halves, max_supergeo_size: int, max_stratum_size: Optional[int],

@@ -325,8 +325,9 @@ admissible pairs than it can hold (``columns.MAX_COLUMNS``, 20 million: past
 148 geos at :math:`Q=2`, 50 at :math:`Q=3` and 33 at :math:`Q=4`) cannot be
 designed this way. Such an arm, or an arm with more geos than
 ``max_stratum_size``, is designed on automatic strata. Its geos are split into
-the fewest strata of near-equal size that the search can design, small enough
-that the union of any two of them can be designed too, by balanced k-means on
+the fewest strata of near-equal size, at most 16 geos each (``max_stratum_size``
+sets another size), and never so large that the union of two cannot be
+designed by the search, by balanced k-means on
 the rows the cost uses (each geo's estimation-window path with its level
 removed): Lloyd's steps, with the assignment of geos to size slots solved as an
 assignment problem (Malinen and Franti, S+SSPR 2014, section 2), from 20 starts

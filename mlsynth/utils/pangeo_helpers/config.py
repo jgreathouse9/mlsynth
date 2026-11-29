@@ -120,9 +120,11 @@ class PANGEOConfig(BaseModel):
                     "is split into automatic strata of near-equal size by "
                     "balanced k-means on the rows the cost uses, each designed "
                     "exactly, then repaired by exact re-solves of pairs of "
-                    "strata (results.automatic_strata). None (default) splits "
-                    "only past MAX_COLUMNS. At least 2. Pairs "
-                    "(max_supergeo_size=1) are never split.")
+                    "strata (results.automatic_strata). It is also the size of "
+                    "the automatic strata, which hold at most 16 geos when it "
+                    "is None (default), and an arm is then split only past "
+                    "MAX_COLUMNS. At least 2. Pairs (max_supergeo_size=1) are "
+                    "never split.")
     seed_exact_search: bool = Field(
         default=True,
         description="When max_stratum_size splits an arm or stratum the exact "

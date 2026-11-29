@@ -25614,9 +25614,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-cap-ignores-max-stratum-size"
-  find = "    return max(2, min(cap, max_stratum_size)) if max_stratum_size is not None else cap\n"
-  replace = "    return cap\n"
-  models = "strata larger than max_stratum_size"
+  find = "    return max(2, min(cap, STRATUM if max_stratum_size is None else max_stratum_size))\n"
+  replace = "    return max(2, min(cap, STRATUM))\n"
+  models = "strata held to STRATUM whatever max_stratum_size asks"
+
+  [[target.mutant]]
+  id = "the-default-cap-is-the-union-limit"
+  find = "    return max(2, min(cap, STRATUM if max_stratum_size is None else max_stratum_size))\n"
+  replace = "    return max(2, min(cap, cap if max_stratum_size is None else max_stratum_size))\n"
+  models = "strata of up to 74 markets at Q = 2 by default, every re-solve of two near the exact path's limit"
 
   [[target.mutant]]
   id = "max-stratum-size-never-splits"

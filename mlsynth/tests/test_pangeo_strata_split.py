@@ -752,3 +752,16 @@ def test_a_neighbourhood_never_holds_more_groups_than_the_exact_path_scores(monk
     monkeypatch.setattr(columns, "MAX_COLUMNS", 10)          # strata of 3, and no union of two fits
     _fit(_panel(12))
     assert seen and columns.count_columns(seen[0], 2) <= 10
+
+
+def test_by_default_an_automatic_stratum_holds_at_most_stratum_markets():
+    assert ppipe.STRATUM == 16
+    assert ppipe._stratum_cap(2, None) == 16, "the default cap is the union limit (74 at Q = 2), hours past 148"
+    assert ppipe._stratum_cap(3, None) == 16
+    assert ppipe._stratum_cap(4, None) == 16                    # two strata of 16 make 32, what Q = 4 scores
+
+
+def test_max_stratum_size_raises_the_cap_past_the_default_within_the_union_limit():
+    assert ppipe._stratum_cap(2, 30) == 30
+    assert ppipe._stratum_cap(2, 200) == 74
+    assert ppipe._stratum_cap(2, 8) == 8
