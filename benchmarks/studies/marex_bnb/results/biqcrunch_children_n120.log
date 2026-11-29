@@ -1,0 +1,13 @@
+# children: cities, 120 stores, m 5, greedy design 389.008
+root cold: certified 122.611, 8601 evaluations, 58.7 s
+branching market 105 (z = 0.806)
+  child in: cold certified 127.346, 8698 evaluations, 59.1 s
+    inherited multipliers before any step: certified 83.9518
+    warm 1e-4 x2000: certified 123.428, 2114 evaluations, 15.3 s
+    warm 1e-3,1e-4 x1000: certified 123.629, 2125 evaluations, 14.9 s
+    warm 1e-4 x500: certified 122.596, 534 evaluations, 4.7 s
+  child out: cold certified 134.809, 8522 evaluations, 56.9 s
+    inherited multipliers before any step: certified 122.618
+    warm 1e-4 x2000: certified 126.983, 2030 evaluations, 15.0 s
+    warm 1e-3,1e-4 x1000: certified 128.694, 2031 evaluations, 14.9 s
+    warm 1e-4 x500: certified 124.102, 511 evaluations, 4.4 s
