@@ -254,9 +254,15 @@ class AutomaticStrataReport:
         Unions whose exact design replaced the two strata's.
     cost_start : float
         The design's in-sample cost with each stratum designed exactly.
+    cost_after_pairs : float
+        Its cost after the re-solves of pairs of strata.
+    neighbourhood_sweeps, neighbourhood_moves : int
+        Sweeps of exact re-solves over neighbourhoods across the strata, and
+        the neighbourhoods whose new design was kept.
     cost : float
-        The design's in-sample cost after the re-solves, never above
-        ``cost_start``. The design carries no certificate.
+        The design's in-sample cost after every re-solve, never above
+        ``cost_after_pairs`` or ``cost_start``. The design carries no
+        certificate.
     """
 
     sizes: List[int]
@@ -266,6 +272,9 @@ class AutomaticStrataReport:
     moves: int
     cost_start: float
     cost: float
+    cost_after_pairs: float = float("nan")
+    neighbourhood_sweeps: int = 0
+    neighbourhood_moves: int = 0
 
 
 @dataclass(frozen=True)

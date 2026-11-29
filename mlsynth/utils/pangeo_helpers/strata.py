@@ -268,3 +268,47 @@ def resolve_pairs(blocks, designs, solve, fits, *, passes: int = 6, slack: int =
     keep = [k for k in range(len(blocks)) if blocks[k]]
     return ([blocks[k] for k in keep], [designs[k] for k in keep],
             {"cost_start": start, "cost": total, "passes": done, "moves": moves, "skipped": skipped})
+
+
+def resolve_neighbourhoods(groups, X, solve, limit: int, *, min_groups: int = 0, max_sweeps: int = 10):
+    """Exact re-solves of neighbourhoods across the strata: ``(groups, record)``.
+
+    A sweep takes every group in turn and gathers the groups whose centroids on the rows ``X`` lie nearest its own
+    (itself first, ties in the groups' order) while their markets number at most ``limit``; ``solve`` designs those
+    markets exactly, and the neighbourhood's new design replaces its groups when it costs less and the design keeps
+    at least ``min_groups`` groups. The replacement's groups go to the end of the list. Unlike the passes over pairs
+    of strata (:func:`resolve_pairs`), a neighbourhood can join markets the strata placed apart, as POPMUSIC
+    re-optimises the subproblems of a solution (``popmusic.py``). Sweeps stop after one that replaces nothing, or
+    after ``max_sweeps``. The record holds ``cost_start``, ``cost``, ``sweeps`` and ``moves``."""
+    groups = list(groups)
+    X = np.asarray(X, dtype=float)
+    start = _total([groups])
+    sweeps = moves = 0
+    while sweeps < max_sweeps:
+        sweeps += 1
+        moved = False
+        i = 0
+        while i < len(groups):
+            C = np.stack([X[np.asarray(g["members"], dtype=int)].mean(axis=0) for g in groups])
+            order = np.argsort(((C - C[i]) ** 2).sum(axis=1), kind="stable")
+            take, size = [], 0
+            for j in order:
+                k = len(groups[j]["members"])
+                if size + k > limit:
+                    break
+                take.append(int(j))
+                size += k
+            if len(take) > 1:
+                units = [int(u) for j in take for u in groups[j]["members"]]
+                old = _total([[groups[j] for j in take]])
+                new = solve(units)
+                kept = len(groups) - len(take) + len(new)
+                if _total([new]) < old - 1e-12 * max(1.0, abs(old)) and kept >= min_groups:
+                    drop = set(take)
+                    groups = [g for j, g in enumerate(groups) if j not in drop] + list(new)
+                    moves += 1
+                    moved = True
+            i += 1
+        if not moved:
+            break
+    return groups, {"cost_start": start, "cost": _total([groups]), "sweeps": sweeps, "moves": moves}

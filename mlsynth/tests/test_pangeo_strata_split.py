@@ -595,3 +595,156 @@ def test_max_stratum_size_inside_imposed_strata_splits_each_stratum_alone():
     assert set(res.automatic_strata) == {("A", "north"), ("A", "south")}
     for p in res.arm_designs["A"].pairs:
         assert {regions[u] for u in p.treatment + p.control} == {p.stratum}
+
+
+# --------------------------------------------------------------------------- neighbourhood re-solves across the strata
+
+def _pairs_of(order, values):
+    return [{"members": np.array(order[i:i + 2]), "score": float((values[order[i]] - values[order[i + 1]]) ** 2)}
+            for i in range(0, len(order), 2)]
+
+
+def test_a_neighbourhood_reaches_a_partner_in_another_stratum():
+    # three strata of four; every good partner sits in a different stratum from its market
+    values = [0.0, 10.0, 20.0, 30.0, 0.1, 10.1, 20.1, 30.1, 40.0, 50.0, 40.1, 50.1]
+    groups = _pairs_of([0, 1, 2, 3], values) + _pairs_of([4, 5, 6, 7], values) + _pairs_of([8, 9, 10, 11], values)
+    X = np.asarray(values)[:, None]
+    out, rec = pstrata.resolve_neighbourhoods(groups, X, _line(values), limit=6)
+    opt = sum(g["score"] for g in _line(values)(list(range(12))))
+    assert sum(g["score"] for g in out) == pytest.approx(opt, abs=1e-9)
+    assert rec["moves"] >= 1 and rec["cost"] == pytest.approx(opt, abs=1e-9)
+    assert rec["cost_start"] == pytest.approx(sum(g["score"] for g in groups))
+
+
+def test_no_neighbourhood_is_larger_than_the_limit():
+    values = list(np.random.default_rng(0).normal(size=24) * 10)
+    seen = []
+    base = _line(values)
+
+    def solve(units):
+        seen.append(len(units))
+        return base(units)
+
+    groups = _pairs_of(list(np.random.default_rng(1).permutation(24)), values)
+    pstrata.resolve_neighbourhoods(groups, np.asarray(values)[:, None], solve, limit=8)
+    assert seen and max(seen) <= 8
+
+
+def test_a_neighbourhood_move_below_min_pairs_is_refused():
+    values = [0.0, 0.1, 5.0, 5.1]
+    groups = _pairs_of([0, 2, 1, 3], values)
+    solve = lambda units: [{"members": np.array(sorted(units)), "score": 0.0}]
+    out, rec = pstrata.resolve_neighbourhoods(groups, np.asarray(values)[:, None], solve, limit=4, min_groups=2)
+    assert len(out) == 2 and rec["moves"] == 0
+
+
+def test_the_sweeps_stop_when_one_finds_nothing_and_at_the_cap():
+    values = list(np.arange(8.0))
+    groups = _pairs_of(list(range(8)), values)
+    _, rec = pstrata.resolve_neighbourhoods(groups, np.asarray(values)[:, None], _line(values), limit=4)
+    assert rec["sweeps"] == 1 and rec["moves"] == 0
+    values = list(np.random.default_rng(3).normal(size=20) * 10)
+    groups = _pairs_of(list(np.random.default_rng(4).permutation(20)), values)
+    _, rec = pstrata.resolve_neighbourhoods(groups, np.asarray(values)[:, None], _line(values), limit=6,
+                                            max_sweeps=1)
+    assert rec["sweeps"] == 1
+
+
+def test_the_neighbourhoods_are_deterministic():
+    values = list(np.random.default_rng(5).normal(size=16) * 10)
+    groups = _pairs_of(list(np.random.default_rng(6).permutation(16)), values)
+    X = np.asarray(values)[:, None]
+    a, _ = pstrata.resolve_neighbourhoods(groups, X, _line(values), limit=6)
+    b, _ = pstrata.resolve_neighbourhoods(groups, X, _line(values), limit=6)
+    assert [g["members"].tolist() for g in a] == [g["members"].tolist() for g in b]
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(values=st.lists(st.floats(-100, 100, allow_nan=False, width=32), min_size=6, max_size=20),
+       seed=st.integers(0, 9), limit=st.integers(4, 10))
+def test_property_the_neighbourhoods_partition_the_units_and_never_raise_the_cost(values, seed, limit):
+    n = len(values) - len(values) % 2
+    values = values[:n]
+    groups = _pairs_of(list(np.random.default_rng(seed).permutation(n)), values)
+    out, rec = pstrata.resolve_neighbourhoods(groups, np.asarray(values)[:, None], _line(values), limit=limit)
+    assert sorted(int(u) for g in out for u in g["members"]) == list(range(n))
+    assert sum(g["score"] for g in out) <= sum(g["score"] for g in groups) + 1e-9
+    assert rec["cost"] <= rec["cost_start"] + 1e-9
+
+
+def test_the_split_runs_the_neighbourhoods_and_reports_them(monkeypatch):
+    monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
+    res = _fit(_panel(16, seed=1))
+    rep = res.automatic_strata["A"]
+    assert rep.neighbourhood_sweeps >= 1
+    assert rep.cost <= rep.cost_after_pairs + 1e-9 <= rep.cost_start + 2e-9
+    assert rep.cost == pytest.approx(_cost(res), rel=1e-9)
+
+
+def test_the_neighbourhood_limit_is_the_smaller_of_its_constant_and_two_strata(monkeypatch):
+    seen = []
+    real = pstrata.resolve_neighbourhoods
+
+    def spy(groups, X, solve, limit, **kw):
+        seen.append(limit)
+        return real(groups, X, solve, limit, **kw)
+
+    monkeypatch.setattr(pstrata, "resolve_neighbourhoods", spy)
+    monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
+    _fit(_panel(16))
+    assert seen == [min(ppipe.NEIGHBOURHOOD, 8)]
+
+
+def _twin(seed, n, mask, TD=52):
+    """The twin test's grouped factor panel (benchmarks/studies/supergeo/strata_twins.py), one window long."""
+    import math
+    rng = np.random.default_rng(seed)
+    r, M, K = 4, 2, 4
+    e = rng.standard_normal((r + M, TD + 200))
+    F = np.zeros_like(e)
+    for t in range(1, F.shape[1]):
+        F[:, t] = 0.5 * F[:, t - 1] + e[:, t]
+    F = F[:, 200:]
+    z = np.repeat(np.arange(K), n // K)
+    lam = rng.normal(0, math.sqrt(9 / r), (K, r))[z] + rng.normal(0, 0.375, (n, r))
+    Y = lam @ F[:r] + rng.normal(0, mask * 1.5, (n, M)) @ F[r:] + rng.standard_normal((n, TD)) + 100
+    return pd.DataFrame([(f"m{i}", t, float(Y[i, t]), "A") for i in range(n) for t in range(TD)],
+                        columns=["unit", "time", "sales", "arm"])
+
+
+def test_the_neighbourhoods_lower_what_the_pair_passes_left():
+    # seed 3: the pair passes end at 427.05, two neighbourhood moves take the design to 396.30
+    res = _fit(_twin(3, 32, 2.0), max_stratum_size=8, seed_exact_search=False)
+    rep = res.automatic_strata["A"]
+    assert rep.neighbourhood_moves >= 1
+    assert rep.cost < rep.cost_after_pairs * (1 - 1e-3), "the neighbourhoods moved nothing"
+    assert rep.cost_after_pairs <= rep.cost_start
+    assert rep.cost == pytest.approx(_cost(res), rel=1e-9)
+
+
+def test_the_neighbourhoods_keep_min_pairs(monkeypatch):
+    seen = []
+    real = pstrata.resolve_neighbourhoods
+
+    def spy(groups, X, solve, limit, **kw):
+        seen.append(kw.get("min_groups"))
+        return real(groups, X, solve, limit, **kw)
+
+    monkeypatch.setattr(pstrata, "resolve_neighbourhoods", spy)
+    monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
+    _fit(_panel(16), min_pairs=4)
+    assert seen == [4]
+
+
+def test_a_neighbourhood_never_holds_more_groups_than_the_exact_path_scores(monkeypatch):
+    seen = []
+    real = pstrata.resolve_neighbourhoods
+
+    def spy(groups, X, solve, limit, **kw):
+        seen.append(limit)
+        return real(groups, X, solve, limit, **kw)
+
+    monkeypatch.setattr(pstrata, "resolve_neighbourhoods", spy)
+    monkeypatch.setattr(columns, "MAX_COLUMNS", 10)          # strata of 3, and no union of two fits
+    _fit(_panel(12))
+    assert seen and columns.count_columns(seen[0], 2) <= 10

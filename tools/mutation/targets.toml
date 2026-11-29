@@ -25899,3 +25899,81 @@ timeout = 900.0
   find = "                seed_exact_search=self.config.seed_exact_search,\n"
   replace = "                # seed_exact_search not passed\n"
   models = "PANGEO(seed_exact_search=False) ignored between the config and run_pangeo"
+
+[[target]]
+name = "pangeo-strata-hood"
+module-path = "mlsynth/utils/pangeo_helpers/strata.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_split.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "a-neighbourhood-past-its-limit"
+  find = "                if size + k > limit:\n                    break\n"
+  replace = "                if False:\n                    break\n"
+  models = "a neighbourhood that takes every group, past the size the exact path was given"
+
+  [[target.mutant]]
+  id = "min-pairs-ignored-by-the-neighbourhoods"
+  find = "                if _total([new]) < old - 1e-12 * max(1.0, abs(old)) and kept >= min_groups:\n"
+  replace = "                if _total([new]) < old - 1e-12 * max(1.0, abs(old)):\n"
+  models = "a neighbourhood kept although the arm falls below min_pairs"
+
+  [[target.mutant]]
+  id = "a-neighbourhood-kept-at-equal-cost"
+  find = "                if _total([new]) < old - 1e-12 * max(1.0, abs(old)) and kept >= min_groups:\n"
+  replace = "                if _total([new]) <= old + 1e-12 * max(1.0, abs(old)) and kept >= min_groups:\n"
+  models = "neighbourhoods kept when they lower nothing, so the sweeps churn"
+
+  [[target.mutant]]
+  id = "the-sweeps-never-stop-early"
+  find = "        if not moved:\n            break\n"
+  replace = "        if False:\n            break\n"
+  models = "every sweep run even after one that changes nothing"
+
+  [[target.mutant]]
+  id = "the-farthest-groups-gathered"
+  find = "            order = np.argsort(((C - C[i]) ** 2).sum(axis=1), kind=\"stable\")\n"
+  replace = "            order = np.argsort(-((C - C[i]) ** 2).sum(axis=1), kind=\"stable\")\n"
+  models = "a neighbourhood of the farthest groups, not the nearest"
+
+  [[target.mutant]]
+  id = "the-neighbourhood-design-not-kept"
+  find = "                    groups = [g for j, g in enumerate(groups) if j not in drop] + list(new)\n"
+  replace = "                    groups = list(groups)\n"
+  models = "a cheaper neighbourhood design counted as a move and thrown away"
+
+[[target]]
+name = "pangeo-strata-hood-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_split.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-neighbourhoods-never-run"
+  find = "    chosen, hood = _strata.resolve_neighbourhoods(\n        [g for d in designs for g in d], X, exact, limit, min_groups=min_pairs)\n"
+  replace = "    chosen, hood = [g for d in designs for g in d], {\"sweeps\": 0, \"moves\": 0, \"cost\": rec[\"cost\"]}\n"
+  models = "the split stopping at the pair passes"
+
+  [[target.mutant]]
+  id = "the-neighbourhood-limit-is-two-strata"
+  find = "    limit = min(NEIGHBOURHOOD, 2 * cap)\n"
+  replace = "    limit = 2 * cap\n"
+  models = "neighbourhoods as large as two strata, whatever NEIGHBOURHOOD says"
+
+  [[target.mutant]]
+  id = "the-neighbourhoods-ignore-min-pairs"
+  find = "        [g for d in designs for g in d], X, exact, limit, min_groups=min_pairs)\n"
+  replace = "        [g for d in designs for g in d], X, exact, limit, min_groups=0)\n"
+  models = "min_pairs not handed to the neighbourhoods"
+
+  [[target.mutant]]
+  id = "a-neighbourhood-past-the-column-limit"
+  find = "    while limit > cap and _columns.count_columns(limit, max_supergeo_size) > _columns.MAX_COLUMNS:\n"
+  replace = "    while False:\n"
+  models = "a neighbourhood of more groups than the exact path scores, so the split raises"
+
+  [[target.mutant]]
+  id = "the-report-hides-the-pair-passes"
+  find = "        cost_after_pairs=float(rec[\"cost\"]), neighbourhood_sweeps=int(hood[\"sweeps\"]),\n"
+  replace = "        cost_after_pairs=float(hood[\"cost\"]), neighbourhood_sweeps=int(hood[\"sweeps\"]),\n"
+  models = "the cost after the pair passes reported as the final cost"

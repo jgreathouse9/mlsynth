@@ -334,7 +334,13 @@ drawn from a fixed seed, keeping the lowest within-stratum sum of squares. Each
 stratum is designed by the search. Passes then take every pair of strata,
 design their union exactly, and keep the union's design when it costs less in
 sample, splitting its supergeo pairs back into two strata of near-equal size;
-the passes stop when one gains less than 0.1%, or after six. The design
+the passes stop when one gains less than 0.1%, or after six. Sweeps of
+neighbourhood re-solves follow. Each takes every supergeo pair in turn,
+gathers the pairs whose centroids lie nearest it, up to 32 geos (and never
+more than two strata), designs them exactly, and keeps the new design when it
+costs less. A neighbourhood can join geos the strata placed apart, as POPMUSIC
+does within an arm the search can score; the sweeps stop after one that
+changes nothing, or after ten. The design
 carries no certified gap, and ``results.automatic_strata`` reports, for the arm
 (or the imposed stratum), the strata's sizes, their within-stratum sum of
 squares, the agreement of the strata fitted on the two halves of the

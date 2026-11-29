@@ -31,6 +31,11 @@ from . import strata as _strata
 from .structures import (ArmDesign, AutomaticStrataReport, MipSolveReport, PangeoExcludedUnitWarning,
                          PangeoResults, StrataPriceReport, SupergeoPair)
 
+# The most markets one neighbourhood re-solve of the automatic strata holds (never more than two strata): 32, the
+# size at which re-solving neighbourhoods across the strata of 16 cut the twin test's in-sample cost at masking 2.0
+# from 1.160 to 1.113 times the exact whole-arm design, at about 1.3 times the time (roadmap, phase 4b).
+NEIGHBOURHOOD = 32
+
 # Upper bound on Q for automatic selection (bounds the candidate-pair
 # enumeration when no Q is supplied; pass Q explicitly for large arms).
 _AUTO_Q_CAP = 6
@@ -109,7 +114,9 @@ def _design_on_automatic_strata(idx, exact, X, halves, max_supergeo_size: int, m
     strata keep a union's design when it costs less in sample (:func:`.strata.resolve_pairs`) and the design keeps
     ``min_pairs`` pairs. ``halves`` are the rows on the two halves of the estimation window: the strata fitted on each
     give the report's stability. The design carries no certificate (PANGEO_ROADMAP.md, phase 4b, "The twin test,
-    measured": after the re-solves, random strata of the same sizes end within 1 to 3 points of these)."""
+    measured": after the re-solves, random strata of the same sizes end within 1 to 3 points of these). Sweeps of
+    exact re-solves over neighbourhoods of at most ``NEIGHBOURHOOD`` markets then let pairs cross the strata
+    (:func:`.strata.resolve_neighbourhoods`)."""
     from ...exceptions import MlsynthConfigError
 
     cap = _stratum_cap(max_supergeo_size, max_stratum_size)
@@ -128,11 +135,16 @@ def _design_on_automatic_strata(idx, exact, X, halves, max_supergeo_size: int, m
         blocks, designs, exact,
         fits=lambda m: _columns.count_columns(m, max_supergeo_size) <= _columns.MAX_COLUMNS,
         min_groups=min_pairs)
+    limit = min(NEIGHBOURHOOD, 2 * cap)
+    while limit > cap and _columns.count_columns(limit, max_supergeo_size) > _columns.MAX_COLUMNS:
+        limit -= 1                                  # no larger neighbourhood than the exact path scores
+    chosen, hood = _strata.resolve_neighbourhoods(
+        [g for d in designs for g in d], X, exact, limit, min_groups=min_pairs)
     report = AutomaticStrataReport(
         sizes=list(sizes), within_ss=float(W), stability=_strata.rand_agreement(first, second),
         passes=int(rec["passes"]), moves=int(rec["moves"]), cost_start=float(rec["cost_start"]),
-        cost=float(rec["cost"]))
-    chosen = [g for d in designs for g in d]
+        cost_after_pairs=float(rec["cost"]), neighbourhood_sweeps=int(hood["sweeps"]),
+        neighbourhood_moves=int(hood["moves"]), cost=float(hood["cost"]))
     diagnostics = {"path": "automatic_strata", "strata_sizes": [len(b) for b in blocks],
                    "skipped_unions": int(rec["skipped"]), "excluded_units": []}
     return chosen, diagnostics, report
