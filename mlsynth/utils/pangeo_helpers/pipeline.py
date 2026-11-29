@@ -15,7 +15,6 @@ from typing import Dict, Optional, Sequence
 
 import numpy as np
 
-from .fast_partition import fast_partition
 from . import columns as _columns
 from .columns import score_columns, solve_exact
 from .mip import solve_partition
@@ -28,9 +27,8 @@ from .parallelism import (
 from .power import compute_pangeo_power
 from .setup import PangeoInputs
 from . import strata as _strata
-from .structures import (ArmDesign, MipSolveReport, PangeoExcludedUnitWarning, PangeoHeuristicFallbackWarning,
-                         PangeoResults,
-                         SupergeoPair)
+from .structures import (ArmDesign, AutomaticStrataReport, MipSolveReport, PangeoExcludedUnitWarning,
+                         PangeoResults, SupergeoPair)
 
 # Upper bound on Q for automatic selection (bounds the candidate-pair
 # enumeration when no Q is supplied; pass Q explicitly for large arms).
@@ -81,6 +79,62 @@ def _merge_small_strata(inputs: PangeoInputs, *, objective: str, frac_E: float, 
         if record:
             merged[arm] = record
     return dataclasses.replace(inputs, cells=cells, merged_strata=merged)
+
+
+def _stratum_cap(max_supergeo_size: int, max_stratum_size: Optional[int]) -> int:
+    """The most markets an automatic stratum holds: the largest size whose union with another of the same size the
+    exact path scores (so every pair of strata can be re-solved), or, when no union of two strata of two markets
+    fits, the largest size that fits alone; never past ``max_stratum_size``, never below 2."""
+    def fits(n):
+        return _columns.count_columns(n, max_supergeo_size) <= _columns.MAX_COLUMNS
+
+    cap = 2
+    if fits(4):
+        while fits(2 * (cap + 1)):
+            cap += 1
+    else:
+        while fits(cap + 1):
+            cap += 1
+    return max(2, min(cap, max_stratum_size)) if max_stratum_size is not None else cap
+
+
+def _design_on_automatic_strata(idx, exact, X, halves, max_supergeo_size: int, max_stratum_size: Optional[int],
+                                min_pairs: int, where: str):
+    """One arm's or stratum's design on automatic strata: ``(chosen, diagnostics, report)``.
+
+    The markets ``idx`` are split into the fewest strata of at most :func:`_stratum_cap` markets, as equal as they
+    can be, by balanced k-means on their rows of ``X`` (the rows the cost uses on the estimation window,
+    :func:`.strata.cost_rows`); each stratum is designed by ``exact``, and passes of exact re-solves of pairs of
+    strata keep a union's design when it costs less in sample (:func:`.strata.resolve_pairs`) and the design keeps
+    ``min_pairs`` pairs. ``halves`` are the rows on the two halves of the estimation window: the strata fitted on each
+    give the report's stability. The design carries no certificate (PANGEO_ROADMAP.md, phase 4b, "The twin test,
+    measured": after the re-solves, random strata of the same sizes end within 1 to 3 points of these)."""
+    from ...exceptions import MlsynthConfigError
+
+    cap = _stratum_cap(max_supergeo_size, max_stratum_size)
+    sizes = _strata.split_sizes(int(idx.size), cap)
+    fewest = sum(_columns.min_groups(s, max_supergeo_size, 1) for s in sizes)
+    if min_pairs > fewest:
+        raise MlsynthConfigError(
+            f"min_pairs={min_pairs} exceeds the {fewest} pairs the automatic strata of {where} ({sizes} markets, "
+            f"at max_supergeo_size={max_supergeo_size}) are sure to hold; lower min_pairs or raise max_stratum_size.")
+    lab, W = _strata.balanced_kmeans(X[idx], sizes, seed=0)
+    first = _strata.balanced_kmeans(halves[0][idx], sizes, seed=0)[0]
+    second = _strata.balanced_kmeans(halves[1][idx], sizes, seed=0)[0]
+    blocks = [[int(u) for u in idx[lab == j]] for j in range(len(sizes))]
+    designs = [exact(b) for b in blocks]
+    blocks, designs, rec = _strata.resolve_pairs(
+        blocks, designs, exact,
+        fits=lambda m: _columns.count_columns(m, max_supergeo_size) <= _columns.MAX_COLUMNS,
+        min_groups=min_pairs)
+    report = AutomaticStrataReport(
+        sizes=list(sizes), within_ss=float(W), stability=_strata.rand_agreement(first, second),
+        passes=int(rec["passes"]), moves=int(rec["moves"]), cost_start=float(rec["cost_start"]),
+        cost=float(rec["cost"]))
+    chosen = [g for d in designs for g in d]
+    diagnostics = {"path": "automatic_strata", "strata_sizes": [len(b) for b in blocks],
+                   "skipped_unions": int(rec["skipped"]), "excluded_units": []}
+    return chosen, diagnostics, report
 
 
 def _holdout_resid(yT, yC, e_idx, b_idx, augment, trend):
@@ -223,6 +277,7 @@ def run_pangeo(
     certify_node_limit: Optional[int] = None,
     popmusic_node_limit: Optional[int] = None,
     search_node_limit: Optional[int] = None,
+    max_stratum_size: Optional[int] = None,
 ) -> PangeoResults:
     """Design parallel supergeo pairs within each arm.
 
@@ -266,12 +321,18 @@ def run_pangeo(
     search_node_limit : int, optional
         Nodes the exact path's capped search may place (quick search, first
         window and proof); ``cover.SEARCH_NODE_LIMIT`` when None.
+    max_stratum_size : int, optional
+        The most markets the exact path designs as one arm or stratum (None:
+        no limit but ``columns.MAX_COLUMNS``). A larger one is designed on
+        automatic strata (:func:`_design_on_automatic_strata`). Pairs are
+        never split.
     fast : bool, optional
         Deprecated: passing it raises a DeprecationWarning and changes
-        nothing. Every arm is designed by the exact path, except an arm with
-        more candidate groups than ``columns.MAX_COLUMNS``, which falls back
-        to the clustering heuristic with a ``PangeoHeuristicFallbackWarning``
-        and is listed in ``metadata["heuristic_arms"]``.
+        nothing. Every arm is designed by the exact path, except an arm or
+        stratum past ``max_stratum_size`` or with more candidate groups than
+        ``columns.MAX_COLUMNS``, which is designed on automatic strata, has no
+        certificate, is reported in ``results.automatic_strata`` and is listed
+        in ``metadata["heuristic_arms"]``.
     assignment_seed : int
         Seed of the fair coin drawn in each pair, after the pairs are chosen,
         to decide which half is treated (:func:`_coin_flips`). The pairs do
@@ -329,6 +390,7 @@ def run_pangeo(
             certify_node_limit=certify_node_limit,
             popmusic_node_limit=popmusic_node_limit,
             search_node_limit=search_node_limit,
+            max_stratum_size=max_stratum_size,
         )
     if max_supergeo_size < 1:
         from ...exceptions import MlsynthConfigError
@@ -354,6 +416,19 @@ def run_pangeo(
     pairs_path = max_supergeo_size == 1 and mip_backend == "auto"
     closed_form = pairs_path and objective == "supergeo_total" and cov is None
 
+    rows_cache = []
+
+    def cost_rows():
+        """The rows the cost uses on the estimation window and on its two halves, built on first use."""
+        if not rows_cache:
+            def rows(window):
+                return _strata.cost_rows(
+                    Y[:, window], objective, weights=_period_weights(objective, window.size, recency_decay),
+                    cov=cov, cov_scales=cov_scales, cov_weights=cov_w)
+            h = e_idx.size // 2
+            rows_cache.append((rows(e_idx), (rows(e_idx[:h]), rows(e_idx[h:]))))
+        return rows_cache[0]
+
     def design_units(idx, where):
         """One arm's units, or one stratum's: ``(chosen, diagnostics, report or None, heuristic)``."""
         if closed_form:
@@ -368,22 +443,24 @@ def run_pangeo(
                 unit_weights=uw,
             ).candidates()
             return (*solve_pairs(candidates, idx, min_pairs=cell_min_pairs), None, False)
-        if _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS:
-            # More groups than the exact path scores: the clustering heuristic, uncertified, until phase 4b's
-            # strata replace it (benchmarks/studies/supergeo/PANGEO_ROADMAP.md, phase 4).
-            warnings.warn(
-                f"PANGEO: {where} has {int(idx.size)} markets, which at max_supergeo_size="
-                f"{max_supergeo_size} make {_columns.count_columns(int(idx.size), max_supergeo_size):,} candidate "
-                f"groups, more than the {_columns.MAX_COLUMNS:,} (MAX_COLUMNS) the exact path scores; its design "
-                f"comes from the clustering heuristic and carries no certified gap.",
-                PangeoHeuristicFallbackWarning, stacklevel=3)
-            return (*fast_partition(
-                idx, Y[:, e_idx], max_supergeo_size,
-                objective=objective, weights=weights,
-                cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
-                unit_weights=uw, n_candidates=fast_candidates,
-                min_pairs=cell_min_pairs, seed=0, return_diagnostics=True,
-            ), None, True)
+        if (_columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS
+                or (max_stratum_size is not None and idx.size > max_stratum_size)):
+            # More groups than the exact path scores, or more markets than the caller allows: automatic strata,
+            # each designed exactly, repaired by exact re-solves (roadmap, phase 4b). No certificate.
+            def exact(units):
+                return solve_exact(
+                    np.asarray(sorted(units), dtype=int), Y[:, e_idx], max_supergeo_size,
+                    objective=objective, weights=weights,
+                    cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
+                    unit_weights=uw, min_pairs=1, backend=mip_backend,
+                    mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
+                    solve=solve_partition, certify_node_limit=certify_node_limit,
+                    popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)[0]
+
+            X, halves = cost_rows()
+            chosen, diag, report = _design_on_automatic_strata(
+                idx, exact, X, halves, max_supergeo_size, max_stratum_size, cell_min_pairs, where)
+            return chosen, diag, report, True
         # Every group scored in compiled code; the MIP sees only the
         # groups the root LP's Lagrangian bound cannot exclude (columns.py).
         chosen, diag = solve_exact(
@@ -404,12 +481,15 @@ def run_pangeo(
     chosen_by_arm = {}
     fell_back = []
     heuristic_strata = []
+    automatic = {}
     stratified = bool(inputs.cells)
     cell_min_pairs = 1 if stratified else min_pairs
     for arm, idx in inputs.arm_units.items():
         if not stratified:
             chosen, solver_diagnostics[arm], report, heuristic = design_units(idx, f"arm {arm!r}")
-            if report is not None:
+            if isinstance(report, AutomaticStrataReport):
+                automatic[arm] = report
+            elif report is not None:
                 mip_reports[arm] = report
             if heuristic:
                 fell_back.append(arm)
@@ -431,7 +511,9 @@ def run_pangeo(
                 part, by_stratum[label], report, heuristic = design_units(rows, f"stratum {label!r} of arm {arm!r}")
                 chosen += [{**c, "stratum": label} for c in part]
                 left_out += list(by_stratum[label].get("excluded_units", []))
-                if report is not None:
+                if isinstance(report, AutomaticStrataReport):
+                    automatic[(arm, label)] = report
+                elif report is not None:
                     reports[label] = report
                 if heuristic:
                     heuristic_strata.append((arm, label))
@@ -487,11 +569,13 @@ def run_pangeo(
         "arm_sizes": {a: int(idx.size) for a, idx in inputs.arm_units.items()},
         "max_supergeo_size": max_supergeo_size,
         "T_pre": T0,
-        "solver": ("clustering heuristic (more candidate groups than MAX_COLUMNS)"
+        "solver": ("automatic strata, each designed exactly (more candidate groups than MAX_COLUMNS or more "
+                   "markets than max_stratum_size)"
                    if fell_back else "sorted pairing (closed form)" if closed_form
                    else "Edmonds blossom matching" if pairs_path
                    else "cvxpy/HiGHS set-partitioning MIP"),
-        "fast_candidates": fast_candidates if fell_back else None,
+        "fast_candidates": None,
+        "automatic_strata": {key: dataclasses.asdict(rep) for key, rep in automatic.items()},
         "heuristic_arms": list(fell_back),
         "strata": list(inputs.strata_names) if stratified else None,
         "heuristic_strata": list(heuristic_strata),
@@ -550,6 +634,7 @@ def run_pangeo(
         mip_reports=mip_reports,
         stratum_reports=stratum_reports,
         merged_strata={arm: dict(record) for arm, record in inputs.merged_strata.items()},
+        automatic_strata=dict(automatic),
     )
 
 
@@ -624,9 +709,9 @@ def _q_upper(inputs: PangeoInputs) -> int:
     smallest stratum, when the design has strata),
     stopped at the largest Q at which the largest arm's candidate groups fit
     within ``columns.MAX_COLUMNS``, so that every Q the sweep designs is
-    designed by the exact path (a larger Q would fall back to the clustering
-    heuristic, whose designs measured 6.4 to 26.8 times the exact path's cost and
-    would be compared with exact designs). Q = 1 is always kept."""
+    designed by the exact path (a larger Q would be designed on automatic
+    strata, with no certificate, and would be compared with exact designs).
+    Q = 1 is always kept."""
     sizes = ([int(rows.size) for cells in inputs.cells.values() for rows in cells.values()] if inputs.cells
              else [int(idx.size) for idx in inputs.arm_units.values()])
     q = max(1, min((min(sizes) + 1) // 2, _AUTO_Q_CAP))
@@ -705,6 +790,7 @@ def _auto_select_q(
     certify_node_limit: Optional[int] = None,
     popmusic_node_limit: Optional[int] = None,
     search_node_limit: Optional[int] = None,
+    max_stratum_size: Optional[int] = None,
 ) -> PangeoResults:
     """Choose Q automatically from a sweep over feasible sizes.
 
@@ -730,6 +816,7 @@ def _auto_select_q(
         certify_node_limit=certify_node_limit,
         popmusic_node_limit=popmusic_node_limit,
         search_node_limit=search_node_limit,
+        max_stratum_size=max_stratum_size,
     )
     sweep, results = _sweep_designs(
         inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs)

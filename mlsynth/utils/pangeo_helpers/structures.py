@@ -25,8 +25,9 @@ class PangeoExcludedUnitWarning(UserWarning):
 
 
 class PangeoHeuristicFallbackWarning(UserWarning):
-    """An arm with more candidate groups than the exact path scores (``columns.MAX_COLUMNS``), designed by the
-    clustering heuristic instead: its design carries no certified gap."""
+    """No longer raised: an arm with more candidate groups than the exact path scores (``columns.MAX_COLUMNS``) is
+    designed on automatic strata and reported in ``PangeoResults.automatic_strata``. Kept so that filters naming it
+    still import."""
 
 
 class PangeoCertifiedGapWarning(UserWarning):
@@ -233,6 +234,40 @@ class MipSolveReport:
         )
 
 
+@dataclass(frozen=True)
+class AutomaticStrataReport:
+    """How an arm, or an imposed stratum, too large for the exact path was designed on automatic strata.
+
+    Attributes
+    ----------
+    sizes : list of int
+        The strata's sizes from balanced k-means, before the re-solves.
+    within_ss : float
+        Their within-stratum sum of squares W on the rows the cost uses.
+    stability : float
+        The share of pairs of markets on which the strata fitted on the first
+        and second halves of the estimation window agree (both together or
+        both apart): 1 when the two halves give the same strata.
+    passes : int
+        Passes of exact re-solves over pairs of strata.
+    moves : int
+        Unions whose exact design replaced the two strata's.
+    cost_start : float
+        The design's in-sample cost with each stratum designed exactly.
+    cost : float
+        The design's in-sample cost after the re-solves, never above
+        ``cost_start``. The design carries no certificate.
+    """
+
+    sizes: List[int]
+    within_ss: float
+    stability: float
+    passes: int
+    moves: int
+    cost_start: float
+    cost: float
+
+
 class PangeoResults(DesignResult):
     """Top-level container returned by :meth:`mlsynth.PANGEO.fit`.
 
@@ -291,6 +326,11 @@ class PangeoResults(DesignResult):
         tuple of the strata it took in. The arm is designed on the merged
         strata, so ``ArmDesign.stratum_sizes`` and each pair's ``stratum``
         carry the merged labels.
+    automatic_strata : dict
+        ``{arm_label or (arm_label, stratum_label): AutomaticStrataReport}``
+        for every arm or imposed stratum designed on automatic strata (past
+        ``columns.MAX_COLUMNS`` or ``max_stratum_size``). Their designs carry
+        no certificate; the pairs keep the imposed stratum's label, or none.
     """
 
     arm_designs: Dict[Any, ArmDesign] = Field(default_factory=dict)
@@ -302,6 +342,7 @@ class PangeoResults(DesignResult):
     mip_reports: Dict[Any, MipSolveReport] = Field(default_factory=dict)
     stratum_reports: Dict[Any, Dict[Any, MipSolveReport]] = Field(default_factory=dict)
     merged_strata: Dict[Any, Dict[Any, List[Any]]] = Field(default_factory=dict)
+    automatic_strata: Dict[Any, AutomaticStrataReport] = Field(default_factory=dict)
 
     class Config:
         arbitrary_types_allowed = True

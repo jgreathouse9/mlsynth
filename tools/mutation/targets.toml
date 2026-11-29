@@ -18849,8 +18849,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-q-sweep-on-the-automatic-backend"
-  find = "        mip_backend=mip_backend, mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n    )\n    sweep, results"
-  replace = "        mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n    )\n    sweep, results"
+  find = "        mip_backend=mip_backend, mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n    )\n    sweep, results"
+  replace = "        mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n    )\n    sweep, results"
   models = "automatic Q selection designing every Q on the automatic backend whatever was configured"
 
   [[target.mutant]]
@@ -19545,8 +19545,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-seed-not-given-to-the-automatic-sweep"
-  find = "        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n    )\n    sweep, results = _sweep_designs("
-  replace = "        mip_abs_gap=mip_abs_gap,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n    )\n    sweep, results = _sweep_designs("
+  find = "        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n    )\n    sweep, results = _sweep_designs("
+  replace = "        mip_abs_gap=mip_abs_gap,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n    )\n    sweep, results = _sweep_designs("
   models = "automatic Q's candidate designs drawn with seed 0, so the returned design's labels ignore the seed"
 
   [[target.mutant]]
@@ -25065,21 +25065,16 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "every-group-arm-takes-the-heuristic"
-  find = "        if _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS:\n"
-  replace = "        if True:\n"
-  models = "the default reverting to the clustering heuristic, so no arm with groups is designed by the exact path"
+  find = "        if (_columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS\n"
+  replace = "        if (True\n"
+  models = "every arm with groups split into automatic strata, so none is designed by the exact path"
 
   [[target.mutant]]
   id = "an-arm-at-the-limit-falls-back"
-  find = "        if _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS:\n"
-  replace = "        if _columns.count_columns(int(idx.size), max_supergeo_size) >= _columns.MAX_COLUMNS:\n"
-  models = "an arm with exactly MAX_COLUMNS groups, which the exact path can score, sent to the heuristic"
+  find = "        if (_columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS\n"
+  replace = "        if (_columns.count_columns(int(idx.size), max_supergeo_size) >= _columns.MAX_COLUMNS\n"
+  models = "an arm with exactly MAX_COLUMNS groups, which the exact path can score, split into automatic strata"
 
-  [[target.mutant]]
-  id = "the-fallback-says-nothing"
-  find = "            warnings.warn(\n                f\"PANGEO: {where} has"
-  replace = "            (lambda *a, **k: None)(\n                f\"PANGEO: {where} has"
-  models = "an uncertified heuristic design returned without the PangeoHeuristicFallbackWarning"
 
   [[target.mutant]]
   id = "the-fallback-arm-goes-unrecorded"
@@ -25101,8 +25096,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-auto-q-sweep-drops-the-search-budget"
-  find = "        search_node_limit=search_node_limit,\n    )\n    sweep, results"
-  replace = "    )\n    sweep, results"
+  find = "        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n    )\n    sweep, results"
+  replace = "        max_stratum_size=max_stratum_size,\n    )\n    sweep, results"
   models = "the automatic Q selection designing each Q with the module default budget"
 
   [[target.mutant]]
@@ -25526,3 +25521,195 @@ timeout = 600.0
   find = "                small_strata=self.config.small_strata,\n"
   replace = "                # small_strata not passed\n"
   models = "PANGEO(small_strata='merge') ignored between the config and setup"
+
+[[target]]
+name = "pangeo-strata-split"
+module-path = "mlsynth/utils/pangeo_helpers/strata.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_split.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "too-few-strata-for-the-cap"
+  find = "    k = -(-n // cap)\n"
+  replace = "    k = max(1, n // cap)\n"
+  models = "the strata counted by floor division, so one holds more markets than the cap"
+
+  [[target.mutant]]
+  id = "the-remainder-dropped"
+  find = "    return [q + 1] * r + [q] * (k - r)\n"
+  replace = "    return [q] * k\n"
+  models = "strata sizes that do not add up to the cell"
+
+  [[target.mutant]]
+  id = "no-size-slots"
+  find = "    cols = linear_sum_assignment(D[:, owner])[1]\n    return owner[cols]\n"
+  replace = "    return D.argmin(axis=1)\n"
+  models = "plain k-means assignment, so the strata lose the sizes asked"
+
+  [[target.mutant]]
+  id = "the-centroids-never-move"
+  find = "            C = np.stack([X[lab == j].mean(axis=0) for j in range(k)])\n"
+  replace = "            pass\n"
+  models = "the starting rows kept as centres: one assignment, no Lloyd steps"
+
+  [[target.mutant]]
+  id = "the-first-restart-kept"
+  find = "        if best is None or W < best[1]:\n"
+  replace = "        if best is None:\n"
+  models = "restarts drawn and thrown away, the first start's strata kept"
+
+  [[target.mutant]]
+  id = "agreement-counts-only-pairs-together"
+  find = "    return float(np.mean(same_a[iu] == same_b[iu]))\n"
+  replace = "    return float(np.mean(same_a[iu] & same_b[iu]))\n"
+  models = "the stability counting pairs placed together by both, not pairs on which the two agree"
+
+  [[target.mutant]]
+  id = "the-split-back-never-evens-the-sizes"
+  find = "    while abs(size(ga) - size(gb)) > slack:\n"
+  replace = "    while False:\n"
+  models = "a re-solved union split back by majority alone, so one stratum can grow past the cap"
+
+  [[target.mutant]]
+  id = "a-union-solved-whatever-its-size"
+  find = "            if not fits(len(blocks[i]) + len(blocks[j])):\n"
+  replace = "            if False:\n"
+  models = "a union too large for the exact path sent to it"
+
+  [[target.mutant]]
+  id = "a-union-kept-at-equal-cost"
+  find = "            if _total([union]) < old - 1e-12 * max(1.0, abs(old)) and groups >= min_groups:\n"
+  replace = "            if _total([union]) <= old + 1e-12 * max(1.0, abs(old)) and groups >= min_groups:\n"
+  models = "unions kept when they lower nothing, so the passes churn"
+
+  [[target.mutant]]
+  id = "min-pairs-ignored-by-the-passes"
+  find = "            if _total([union]) < old - 1e-12 * max(1.0, abs(old)) and groups >= min_groups:\n"
+  replace = "            if _total([union]) < old - 1e-12 * max(1.0, abs(old)):\n"
+  models = "a union kept although the arm falls below min_pairs"
+
+  [[target.mutant]]
+  id = "the-passes-never-stop-early"
+  find = "        if before - total < tol * abs(before):\n            break\n"
+  replace = "        if False:\n            break\n"
+  models = "every pass run even after one that gains nothing"
+
+  [[target.mutant]]
+  id = "the-strata-not-updated-after-a-move"
+  find = "                blocks[i] = [int(u) for g in ga for u in g[\"members\"]]\n"
+  replace = "                blocks[i] = blocks[i]\n"
+  models = "a stratum's markets left as before while its design is the union's"
+
+[[target]]
+name = "pangeo-strata-split-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_split.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-cap-leaves-no-room-for-unions"
+  find = "        while fits(2 * (cap + 1)):\n"
+  replace = "        while fits(cap + 1):\n"
+  models = "strata as large as fit alone, so no pair of them can be re-solved"
+
+  [[target.mutant]]
+  id = "the-cap-ignores-max-stratum-size"
+  find = "    return max(2, min(cap, max_stratum_size)) if max_stratum_size is not None else cap\n"
+  replace = "    return cap\n"
+  models = "strata larger than max_stratum_size"
+
+  [[target.mutant]]
+  id = "max-stratum-size-never-splits"
+  find = "                or (max_stratum_size is not None and idx.size > max_stratum_size)):\n"
+  replace = "                or False):\n"
+  models = "max_stratum_size accepted and an arm under MAX_COLUMNS designed whole"
+
+  [[target.mutant]]
+  id = "min-pairs-the-strata-cannot-hold-accepted"
+  find = "    if min_pairs > fewest:\n        raise MlsynthConfigError(\n            f\"min_pairs={min_pairs} exceeds the {fewest} pairs the automatic"
+  replace = "    if False:\n        raise MlsynthConfigError(\n            f\"min_pairs={min_pairs} exceeds the {fewest} pairs the automatic"
+  models = "min_pairs past what the automatic strata hold, designed with fewer pairs"
+
+  [[target.mutant]]
+  id = "the-stability-reads-the-whole-window"
+  find = "            rows_cache.append((rows(e_idx), (rows(e_idx[:h]), rows(e_idx[h:]))))\n"
+  replace = "            rows_cache.append((rows(e_idx), (rows(e_idx), rows(e_idx))))\n"
+  models = "the stability figure fitted twice on the same window, so it is always 1"
+
+  [[target.mutant]]
+  id = "the-split-reads-the-blank-window"
+  find = "            rows_cache.append((rows(e_idx), (rows(e_idx[:h]), rows(e_idx[h:]))))\n"
+  replace = "            rows_cache.append((rows(np.arange(Y.shape[1])), (rows(e_idx[:h]), rows(e_idx[h:]))))\n"
+  models = "the strata fitted on the held-out window too, so its residuals are no longer out of sample"
+
+  [[target.mutant]]
+  id = "the-stability-reported-as-one"
+  find = "        sizes=list(sizes), within_ss=float(W), stability=_strata.rand_agreement(first, second),\n"
+  replace = "        sizes=list(sizes), within_ss=float(W), stability=1.0,\n"
+  models = "the stability figure not measured"
+
+  [[target.mutant]]
+  id = "an-arms-report-dropped"
+  find = "            if isinstance(report, AutomaticStrataReport):\n                automatic[arm] = report\n"
+  replace = "            if isinstance(report, AutomaticStrataReport):\n                pass\n"
+  models = "an unstratified arm on automatic strata with no report"
+
+  [[target.mutant]]
+  id = "a-strata-report-dropped"
+  find = "                if isinstance(report, AutomaticStrataReport):\n                    automatic[(arm, label)] = report\n"
+  replace = "                if isinstance(report, AutomaticStrataReport):\n                    pass\n"
+  models = "an imposed stratum on automatic strata with no report"
+
+  [[target.mutant]]
+  id = "the-metadata-omits-automatic-strata"
+  find = "        \"automatic_strata\": {key: dataclasses.asdict(rep) for key, rep in automatic.items()},\n"
+  replace = "        \"automatic_strata\": {},\n"
+  models = "metadata['automatic_strata'] empty after a split"
+
+  [[target.mutant]]
+  id = "the-result-omits-automatic-strata"
+  find = "        automatic_strata=dict(automatic),\n"
+  replace = "        automatic_strata={},\n"
+  models = "results.automatic_strata empty after a split"
+
+  [[target.mutant]]
+  id = "automatic-q-drops-max-stratum-size"
+  find = "        max_stratum_size=max_stratum_size,\n    )\n    sweep, results = _sweep_designs(\n"
+  replace = "    )\n    sweep, results = _sweep_designs(\n"
+  models = "max_stratum_size lost on the way into the Q sweep's designs"
+
+  [[target.mutant]]
+  id = "run-pangeo-drops-max-stratum-size-for-the-sweep"
+  find = "            search_node_limit=search_node_limit,\n            max_stratum_size=max_stratum_size,\n        )\n    if max_supergeo_size < 1:\n"
+  replace = "            search_node_limit=search_node_limit,\n        )\n    if max_supergeo_size < 1:\n"
+  models = "max_stratum_size lost on the way into automatic Q selection"
+
+[[target]]
+name = "pangeo-strata-split-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_split.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "a-stratum-of-one-accepted"
+  find = "        if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or int(v) < 2:\n            raise ValueError(f\"max_stratum_size"
+  replace = "        if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or int(v) < 1:\n            raise ValueError(f\"max_stratum_size"
+  models = "max_stratum_size=1 accepted, a stratum that cannot hold a pair"
+
+  [[target.mutant]]
+  id = "a-bool-read-as-a-size"
+  find = "        if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or int(v) < 2:\n            raise ValueError(f\"max_stratum_size"
+  replace = "        if not isinstance(v, (int, np.integer)) or int(v) < 2:\n            raise ValueError(f\"max_stratum_size"
+  models = "max_stratum_size=True read as the size 1, not refused as a bool"
+
+[[target]]
+name = "pangeo-strata-split-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_split.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-estimator-drops-max-stratum-size"
+  find = "                max_stratum_size=self.config.max_stratum_size,\n"
+  replace = "                # max_stratum_size not passed\n"
+  models = "PANGEO(max_stratum_size=...) ignored between the config and run_pangeo"

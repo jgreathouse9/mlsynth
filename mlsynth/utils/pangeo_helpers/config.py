@@ -112,6 +112,17 @@ class PANGEOConfig(BaseModel):
                     "stratum of an arm needs at least 2 geos, and min_pairs "
                     "must not exceed the fewest pairs the strata hold between "
                     "them. Stored as a list of columns.")
+    max_stratum_size: Optional[int] = Field(
+        default=None,
+        description="Largest number of geos the exact path designs as one "
+                    "arm or stratum. A larger one, or one with more candidate "
+                    "groups than the exact path scores (columns.MAX_COLUMNS), "
+                    "is split into automatic strata of near-equal size by "
+                    "balanced k-means on the rows the cost uses, each designed "
+                    "exactly, then repaired by exact re-solves of pairs of "
+                    "strata (results.automatic_strata). None (default) splits "
+                    "only past MAX_COLUMNS. At least 2. Pairs "
+                    "(max_supergeo_size=1) are never split.")
     small_strata: Literal["raise", "merge"] = Field(
         default="raise",
         description="What to do with a stratum of an arm too small to hold "
@@ -164,16 +175,15 @@ class PANGEOConfig(BaseModel):
                     "returns a proved optimum or a certified gap. The "
                     "clustering heuristic it used to select measured 6.4 to "
                     "26.8 times the optimum's cost on seasonal arms of 20 to 80 "
-                    "markets; it now runs only for an arm with more candidate "
-                    "groups than the exact path scores, with "
-                    "PangeoHeuristicFallbackWarning. Passing True or False "
+                    "markets and no longer runs: an arm with more candidate "
+                    "groups than the exact path scores is designed on automatic "
+                    "strata (max_stratum_size). Passing True or False "
                     "raises a DeprecationWarning.")
     fast_candidates: int = Field(
         default=5, ge=1,
-        description="Number of candidate groupings the clustering heuristic "
-                    "tries (varying linkage / a small embedding perturbation); "
-                    "the lowest-total-cost grouping is kept. Used only for an "
-                    "arm too large for the exact path.")
+        description="Accepted and unused: the clustering heuristic it tuned "
+                    "no longer runs (an arm too large for the exact path is "
+                    "designed on automatic strata, max_stratum_size).")
     objective: Literal["ss_res", "r2", "weighted", "supergeo_total"] = Field(
         default="ss_res",
         description="Per-pair parallelism cost: 'ss_res' (absolute DiD "
@@ -304,6 +314,16 @@ class PANGEOConfig(BaseModel):
         """The coins' seed: an integer (not a bool) from 0 to 2^63 - 1."""
         if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or not 0 <= int(v) < 2 ** 63:
             raise ValueError(f"assignment_seed must be an integer from 0 to 2^63 - 1, not {v!r}")
+        return int(v)
+
+    @field_validator("max_stratum_size", mode="before")
+    @classmethod
+    def _stratum_size_holds_a_pair(cls, v):
+        """None, or an integer (not a bool) of at least 2."""
+        if v is None:
+            return None
+        if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or int(v) < 2:
+            raise ValueError(f"max_stratum_size must be an integer of at least 2 (a pair), not {v!r}")
         return int(v)
 
     @field_validator("strata", mode="after")

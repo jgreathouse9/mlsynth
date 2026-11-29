@@ -153,6 +153,7 @@ class PANGEO:
                 certify_node_limit=self.config.certify_node_limit,
                 popmusic_node_limit=self.config.popmusic_node_limit,
                 search_node_limit=self.config.search_node_limit,
+                max_stratum_size=self.config.max_stratum_size,
             )
 
             if post_df is not None and not post_df.empty:

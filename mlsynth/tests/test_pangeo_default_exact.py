@@ -42,10 +42,10 @@ def _groups(res, arm="A"):
 
 @pytest.fixture
 def no_heuristic(monkeypatch):
-    """The heuristic must not run on the exact path."""
+    """Automatic strata must not be built on the exact path."""
     def boom(*a, **kw):
-        raise AssertionError("fast_partition was called on the exact path")
-    monkeypatch.setattr(pipeline, "fast_partition", boom)
+        raise AssertionError("an arm the exact path designs was split into automatic strata")
+    monkeypatch.setattr(pipeline, "_design_on_automatic_strata", boom)
 
 
 # --- smoke ---------------------------------------------------------------------------------------------------------
@@ -152,13 +152,15 @@ def test_the_audit_sweep_beside_a_fixed_q_passes_the_search_budget(monkeypatch):
 
 # --- edge: the fallback past MAX_COLUMNS ----------------------------------------------------------------------------
 
-def test_past_max_columns_the_heuristic_runs_with_a_warning(monkeypatch):
+def test_past_max_columns_the_arm_is_designed_on_automatic_strata_without_a_warning(monkeypatch):
     n, Q = 10, 2
     monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(n, Q) - 1)
-    with pytest.warns(PangeoHeuristicFallbackWarning, match="MAX_COLUMNS|groups"):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", PangeoHeuristicFallbackWarning)
         res = _fit(_df(n=n), max_supergeo_size=Q)
-    assert "heuristic" in res.metadata["solver"]
-    assert res.metadata["solver_diagnostics"]["A"]["path"] == "fast"
+    assert "automatic strata" in res.metadata["solver"]
+    assert res.metadata["solver_diagnostics"]["A"]["path"] == "automatic_strata"
+    assert res.metadata["heuristic_arms"] == ["A"] and set(res.automatic_strata) == {"A"}
 
 
 def test_at_exactly_max_columns_the_exact_path_runs(monkeypatch, no_heuristic):
@@ -167,7 +169,7 @@ def test_at_exactly_max_columns_the_exact_path_runs(monkeypatch, no_heuristic):
     with warnings.catch_warnings():
         warnings.simplefilter("error", PangeoHeuristicFallbackWarning)
         res = _fit(_df(n=n), max_supergeo_size=Q)
-    assert "heuristic" not in res.metadata["solver"]
+    assert "automatic strata" not in res.metadata["solver"] and res.automatic_strata == {}
 
 
 def test_pairs_are_never_routed_to_the_heuristic(monkeypatch, no_heuristic):

@@ -40,8 +40,9 @@ PANGEO is two stages:
    is found by an exact set-partitioning search that returns a proved
    optimum, or, when its node budget runs out, the best design found with a
    certified gap to the optimum. An arm too large for the search (more
-   candidate groups than it scores) is designed by a clustering heuristic
-   instead, with a warning. A power analysis reports the minimum detectable effect (MDE)
+   candidate groups than it scores) is split into automatic strata, each
+   designed by the search, and the strata are then repaired by exact
+   re-solves. A power analysis reports the minimum detectable effect (MDE)
    implied by the chosen supergeo size :math:`Q`.
 
 #. Evaluation (after the experiment). The *same* design is scored
@@ -243,9 +244,9 @@ The concrete failure / stall modes:
   the default budgets); raising ``search_node_limit``,
   ``popmusic_node_limit`` and ``certify_node_limit`` narrows it. Past 148
   geos at :math:`Q=2` (50 at :math:`Q=3`, 33 at :math:`Q=4`) the search
-  cannot score every candidate group and
-  the arm falls back to a clustering heuristic, which carries no certified
-  gap. A smaller :math:`Q` keeps a larger arm on the exact search.
+  cannot score every candidate group, and the arm is designed on
+  automatic strata, which carry no certified gap. A smaller :math:`Q` keeps a
+  larger arm on the exact search.
 - Too few geos / arms. A pool that cannot form a balanced pair (e.g.
   two wildly different markets) has no good design to find.
 
@@ -322,24 +323,28 @@ budgets narrow the gap at a cost in time: 200,000,000, 12,000,000 and
 The search scores every admissible pair before it starts, so an arm with more
 admissible pairs than it can hold (``columns.MAX_COLUMNS``, 20 million: past
 148 geos at :math:`Q=2`, 50 at :math:`Q=3` and 33 at :math:`Q=4`) cannot be
-designed this way. Such an arm
-falls back to a clustering heuristic, with a ``PangeoHeuristicFallbackWarning``
-and the arm named in ``results.metadata["heuristic_arms"]``. The heuristic
-removes each geo's level, projects the shapes on their leading principal
-components, orders the geos by hierarchical (Ward) linkage, cuts the ordering
-into contiguous groups of :math:`2,\dots,2Q` geos and splits each group at its
-best split by :eq:`score`; it keeps the best of ``fast_candidates`` such
-groupings. It optimises the same objective and runs in well under a second,
-but it carries no certified gap and is far from the optimum on the panels it
-was measured on: 6.4 to 26.8 times the optimal cost on simulated seasonal
-panels of 20 to 80 geos at :math:`Q=2`, 8.4 to 17.5 times at :math:`Q=3`,
-11.3 times the best design found at 120 geos (102.08 against 9.04), and 1.66
-to 2.13 times the optimum on panels with grouped factor structure. The cost
-is the pre-period noise the effect estimate must overcome, and the minimum
-detectable effect grows with about its square root: a design at 4 times the
-optimal cost has about twice the optimal minimum detectable effect. A smaller
-:math:`Q`
-keeps a larger arm on the exact search.
+designed this way. Such an arm, or an arm with more geos than
+``max_stratum_size``, is designed on automatic strata. Its geos are split into
+the fewest strata of near-equal size that the search can design, small enough
+that the union of any two of them can be designed too, by balanced k-means on
+the rows the cost uses (each geo's estimation-window path with its level
+removed): Lloyd's steps, with the assignment of geos to size slots solved as an
+assignment problem (Malinen and Franti, S+SSPR 2014, section 2), from 20 starts
+drawn from a fixed seed, keeping the lowest within-stratum sum of squares. Each
+stratum is designed by the search. Passes then take every pair of strata,
+design their union exactly, and keep the union's design when it costs less in
+sample, splitting its supergeo pairs back into two strata of near-equal size;
+the passes stop when one gains less than 0.1%, or after six. The design
+carries no certified gap, and ``results.automatic_strata`` reports, for the arm
+(or the imposed stratum), the strata's sizes, their within-stratum sum of
+squares, the agreement of the strata fitted on the two halves of the
+estimation window, the passes, the unions kept, and the cost before and after
+the re-solves. On 64-geo panels with four grouped communities, strata of 16 and
+:math:`Q=2`, the repaired design cost 1.06 to 1.16 times the exact whole-arm
+design in sample and 1.03 to 1.13 times on the held-out window; random strata of
+the same sizes, repaired the same way, ended within 1 to 3 points of it, at
+about 35 times the time (benchmarks/studies/supergeo/PANGEO_ROADMAP.md, phase
+4b). A smaller :math:`Q` keeps a larger arm on the exact search.
 
 *Remark.* A design's cost never biases the effect estimate: the coin flip
 within each pair, not the grouping, makes the treated and control halves
@@ -904,10 +909,9 @@ optional ``q_min_pairs`` sets a hard inference floor. Setting
 so a chosen :math:`Q` can be audited against the alternatives.
 
 Solver diagnostics. Every design records how the partition solver ran in
-``results.metadata["solver_diagnostics"]`` (per arm). An arm on the
-clustering fallback reports the candidate groupings tried and feasible, the
-winning candidate and its linkage, and each candidate's total score; an arm
-on the exact search reports the number of candidate
+``results.metadata["solver_diagnostics"]`` (per arm). An arm on automatic
+strata reports the strata's final sizes and the unions too large to re-solve;
+an arm on the exact search reports the number of candidate
 supergeo pairs :math:`|\mathcal F|`, the MIP objective, optimality gap and
 dual bound, node/iteration counts, and the solve time. The same path puts one
 typed record per arm on ``results.mip_reports``
