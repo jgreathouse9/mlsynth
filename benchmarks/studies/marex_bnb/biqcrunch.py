@@ -263,13 +263,35 @@ def exact_bound(th_all, data: ExactData, scale: Fraction, lay: Layout, r: int) -
     return branch._certificate(data.gram, scale, r, k, sides)
 
 
-def solve(B, A, m, *, rho0=1e-2, rho_min=1e-9, shrink=0.1, maxiter=3000, log=print, certify_every=True, log_every=100):
-    """Run the continuation; return rows (rho, iterations, evaluations, seconds, float bound, exact bound)."""
+def incumbent(B, A, m):
+    """A design by greedy selection on the treated fit, and its objective: the
+    scale the dual is solved in. Any positive scale keeps the bound valid."""
+    from mlsynth.utils.marex_helpers.exact import side_fit
+    n = B.shape[1]
+    S: List[int] = []
+    for _ in range(m):
+        S.append(min((j for j in range(n) if j not in S),
+                      key=lambda j: side_fit(B, A, S + [j])[0]))
+    rest = [j for j in range(n) if j not in S]
+    return S, side_fit(B, A, S)[0] + side_fit(B, A, rest)[0]
+
+
+def solve(B, A, m, *, rho0=10.0, rho_min=1e-4, shrink=0.1, maxiter=5000, log=print, certify_every=True,
+          log_every=500):
+    """Run the continuation; return rows (rho, iterations, evaluations, seconds, float bound, exact bound).
+
+    The Gram matrix is divided by a power of two near a design's objective, so
+    the optimum is about 1 in the dual's units. The library's own scale (the
+    largest diagonal entry) put GeoLift's optimum at 6.5e-5 of it, about 15,000
+    times below the entries of the matrix, and L-BFGS-B's line search failed at a
+    bound of -0.06 in those units; scaled to the optimum, the same multipliers
+    reached 0.980 of it.
+    """
     data = ExactData(B, A)
     n = data.n
-    G = data.gram
-    gmax = max(G.frac(i, i) for i in range(n))
-    scale = Fraction(2) ** round(math.log2(gmax))
+    S0, u = incumbent(B, A, m)
+    scale = Fraction(2) ** round(math.log2(u))
+    log(f"  incumbent {u:.6g} (greedy {sorted(S0)}), dual scale 2^{round(math.log2(u))}")
     Gs = data.Gf / float(scale)
     lay = Layout(n)
     th = np.zeros(2 * lay.per_side)
