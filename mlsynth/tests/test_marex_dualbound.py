@@ -194,6 +194,21 @@ def test_a_node_with_no_free_market_is_bounded():
     assert nb.lower is not None and float(nb.lower) <= truth * (1 + 1e-12)
 
 
+def test_a_node_that_leaves_no_control_market_is_unbounded():
+    B, A = _panel(2, n=4)
+    nb, start = _bound(B, A, 4, [0, 1, 2, 3], [], [])
+    assert nb.lower is None and start is None
+
+
+def test_a_panel_every_design_fits_exactly_gets_a_unit_and_the_optimum_zero(monkeypatch_dual_everywhere):
+    """Every market is the target, so the greedy design's objective is zero and the
+    dual's unit falls back past it; the search still returns the optimum, zero."""
+    A = np.linspace(1.0, 2.0, 10)
+    B = np.tile(A[:, None], (1, 6))
+    res = _search(B, A, [2], **ALWAYS_BOUND)
+    assert res.closed and res.designs[0].value == pytest.approx(0.0, abs=1e-12)
+
+
 def test_collinear_markets_get_a_valid_bound():
     B, A = _panel(4, n=6)
     B = np.column_stack([B, B[:, 1], 2 * B[:, 2]])
