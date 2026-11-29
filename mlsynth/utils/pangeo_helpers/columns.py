@@ -1311,8 +1311,8 @@ def solve_exact(
 
     ``start`` is a design to start from (groups as ``candidates`` returns them, covering every market of the arm once,
     each of at most ``2 * max_size`` markets, at least the pairs ``min_pairs`` asks for): it joins the quick search's
-    and the first window's designs as a candidate incumbent, and the proof runs from the best of them
-    (``search_start`` is ``"start_design"`` when that is the start). ``start_upper`` reports its rigorous upper bound.
+    and the first window's designs as a candidate incumbent, and the proof runs from the best of them, the start on
+    a tie (``search_start`` is ``"start_design"`` when that is the start). ``start_upper`` reports its rigorous upper bound.
     A MIP backend named explicitly, or a search switched off, does not use it.
 
     ``progress`` (:func:`.cover.new_progress`) receives every search's counts while it runs; its total ends equal to
@@ -1440,7 +1440,7 @@ def solve_exact(
                                      min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)), progress=progress)
             info.update(search_nodes=info["search_nodes"] + found_w.nodes, window_search=found_w.status)
             window_rows = np.asarray(found_w.rows, dtype=np.int64)
-        z_from, rows_from = _incumbent(pool, [window_rows, quick_rows, start_rows])
+        z_from, rows_from = _incumbent(pool, [start_rows, window_rows, quick_rows])   # a tie keeps the start
         if rows_from is not None:
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
                                  progress=progress)

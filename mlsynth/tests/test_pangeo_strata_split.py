@@ -485,8 +485,9 @@ def test_the_proof_starts_from_the_start_design_when_it_is_the_best_held():
     Y = _Y(14, seed=3)
     idx = np.arange(14)
     best, _ = columns.solve_exact(idx, Y, 2)
-    _, d = columns.solve_exact(idx, Y, 2, start=best, search_node_limit=50)
-    assert d["search_start"] in ("start_design", "staged"), d["search_start"]
+    # one node: the quick search and the first window hold no design, so the start is the only incumbent
+    _, d = columns.solve_exact(idx, Y, 2, start=best, search_node_limit=1)
+    assert d["search_start"] == "start_design", d["search_start"]
 
 
 @pytest.mark.parametrize("bad,match", [
@@ -554,6 +555,23 @@ def test_the_split_is_handed_to_the_exact_search(monkeypatch):
     monkeypatch.setattr(ppipe, "solve_exact", spy)
     _fit(_panel(16), max_stratum_size=4)
     assert seen[-1] is True, "the whole-arm search ran without the split as its start"
+
+
+def test_automatic_q_passes_seed_exact_search_to_every_design():
+    res = _fit(_panel(12), max_supergeo_size=None, max_stratum_size=4, seed_exact_search=False)
+    if res.metadata["q_selected"] > 1:
+        assert res.mip_reports == {}, "the Q sweep's designs ran the exact search despite seed_exact_search=False"
+    seen = []
+    real = ppipe.solve_exact
+
+    def spy(units, *a, start=None, **kw):
+        seen.append(start is not None)
+        return real(units, *a, start=start, **kw)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ppipe, "solve_exact", spy)
+        _fit(_panel(12), max_supergeo_size=None, max_stratum_size=4, seed_exact_search=False)
+    assert not any(seen), "a design in the sweep handed its split to the exact search"
 
 
 def test_seed_exact_search_false_returns_the_split_alone():

@@ -111,5 +111,5 @@ def test_by_default_nothing_is_priced():
 
 
 def test_compare_unstratified_needs_strata():
-    with pytest.raises(MlsynthConfigError, match="compare_unstratified"):
-        _fit(_panel(), compare_unstratified=True)
+    with pytest.raises(MlsynthConfigError, match="name the strata column"):
+        _fit(_panel(), compare_unstratified=True)       # refused by the config, before any design is made

@@ -24544,8 +24544,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-window-design-is-ignored"
-  find = "        z_from, rows_from = _incumbent(pool, [window_rows, quick_rows, start_rows])"
-  replace = "        z_from, rows_from = _incumbent(pool, [quick_rows, start_rows])"
+  find = "        z_from, rows_from = _incumbent(pool, [start_rows, window_rows, quick_rows])"
+  replace = "        z_from, rows_from = _incumbent(pool, [start_rows, quick_rows])"
   models = "the proof started from the quick search's design whatever the window held: a 50-geo Q = 2 arm whose quick design is 8.7% above the optimum took 335 s against 34 s"
 
   [[target.mutant]]
@@ -25722,7 +25722,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-start-design-is-ignored"
-  find = "        z_from, rows_from = _incumbent(pool, [window_rows, quick_rows, start_rows])\n"
+  find = "        z_from, rows_from = _incumbent(pool, [start_rows, window_rows, quick_rows])   # a tie keeps the start\n"
   replace = "        z_from, rows_from = _incumbent(pool, [window_rows, quick_rows])\n"
   models = "a start design accepted and never offered to the proof"
 
