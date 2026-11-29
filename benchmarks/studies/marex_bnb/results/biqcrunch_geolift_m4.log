@@ -1,0 +1,70 @@
+# geolift, 40 markets, 90 periods, m = 4
+optimum 554320 (0.1 s)
+clarabel certified 545900 (4.0 s)
+  incumbent 1.42292e+06 (greedy [0, 2, 8, 16]), dual scale 2^20
+    rho  1.0e+01  iter   500       0.8 s  float bound -2.17157e+07
+    rho  1.0e+01  iter  1000       1.5 s  float bound -2.20057e+07
+    rho  1.0e+01  iter  1500       2.2 s  float bound -2.21264e+07
+    rho  1.0e+01  iter  2000       3.0 s  float bound -2.21781e+07
+    rho  1.0e+01  iter  2500       3.7 s  float bound -2.22362e+07
+    rho  1.0e+01  iter  3000       4.5 s  float bound -2.22624e+07
+    rho  1.0e+01  iter  3500       5.2 s  float bound -2.2288e+07
+    rho  1.0e+01  iter  4000       6.1 s  float bound -2.23083e+07
+    rho  1.0e+01  iter  4500       6.9 s  float bound -2.23184e+07
+    rho  1.0e+01  iter  5000       7.8 s  float bound -2.23201e+07
+  rho  1.0e+01  iters  5000  evals   6059       7.8 s  float bound -2.23201e+07  certified -2.23201e+07
+    rho  1.0e+00  iter   500       8.6 s  float bound -1.95828e+06
+    rho  1.0e+00  iter  1000       9.4 s  float bound -1.91039e+06
+    rho  1.0e+00  iter  1500      10.1 s  float bound -1.86745e+06
+    rho  1.0e+00  iter  2000      11.1 s  float bound -1.85788e+06
+    rho  1.0e+00  iter  2500      11.9 s  float bound -1.83777e+06
+    rho  1.0e+00  iter  3000      12.7 s  float bound -1.82333e+06
+    rho  1.0e+00  iter  3500      13.6 s  float bound -1.81311e+06
+    rho  1.0e+00  iter  4000      14.3 s  float bound -1.80409e+06
+    rho  1.0e+00  iter  4500      15.0 s  float bound -1.79801e+06
+    rho  1.0e+00  iter  5000      15.9 s  float bound -1.79515e+06
+  rho  1.0e+00  iters  5000  evals  12053      15.9 s  float bound -1.79515e+06  certified -1.79515e+06
+    rho  1.0e-01  iter   500      16.7 s  float bound 222270
+    rho  1.0e-01  iter  1000      17.5 s  float bound 242676
+    rho  1.0e-01  iter  1500      18.3 s  float bound 268293
+    rho  1.0e-01  iter  2000      19.0 s  float bound 283679
+    rho  1.0e-01  iter  2500      19.7 s  float bound 289690
+    rho  1.0e-01  iter  3000      20.5 s  float bound 295657
+    rho  1.0e-01  iter  3500      21.3 s  float bound 299072
+    rho  1.0e-01  iter  4000      22.1 s  float bound 300399
+    rho  1.0e-01  iter  4500      22.8 s  float bound 301171
+    rho  1.0e-01  iter  5000      23.6 s  float bound 301137
+  rho  1.0e-01  iters  5000  evals  17727      23.7 s  float bound 301137  certified 301137
+    rho  1.0e-02  iter   500      24.4 s  float bound 508568
+    rho  1.0e-02  iter  1000      25.1 s  float bound 511968
+    rho  1.0e-02  iter  1500      25.8 s  float bound 513733
+    rho  1.0e-02  iter  2000      26.6 s  float bound 514481
+    rho  1.0e-02  iter  2500      27.4 s  float bound 514764
+    rho  1.0e-02  iter  3000      28.1 s  float bound 515505
+    rho  1.0e-02  iter  3500      28.8 s  float bound 515923
+    rho  1.0e-02  iter  4000      29.5 s  float bound 516326
+    rho  1.0e-02  iter  4500      30.2 s  float bound 516591
+    rho  1.0e-02  iter  5000      30.9 s  float bound 516806
+  rho  1.0e-02  iters  5000  evals  23308      31.0 s  float bound 516806  certified 516806
+    rho  1.0e-03  iter   500      31.7 s  float bound 537268
+    rho  1.0e-03  iter  1000      32.4 s  float bound 538411
+    rho  1.0e-03  iter  1500      33.1 s  float bound 538828
+    rho  1.0e-03  iter  2000      33.9 s  float bound 539117
+    rho  1.0e-03  iter  2500      34.5 s  float bound 539310
+    rho  1.0e-03  iter  3000      35.3 s  float bound 539461
+    rho  1.0e-03  iter  3500      36.2 s  float bound 539658
+    rho  1.0e-03  iter  4000      36.8 s  float bound 539794
+    rho  1.0e-03  iter  4500      37.5 s  float bound 539882
+    rho  1.0e-03  iter  5000      38.2 s  float bound 539943
+  rho  1.0e-03  iters  5000  evals  28754      38.3 s  float bound 539943  certified 539943
+    rho  1.0e-04  iter   500      39.0 s  float bound 542058
+    rho  1.0e-04  iter  1000      39.8 s  float bound 542181
+    rho  1.0e-04  iter  1500      40.5 s  float bound 542256
+    rho  1.0e-04  iter  2000      41.2 s  float bound 542294
+    rho  1.0e-04  iter  2500      42.0 s  float bound 542308
+    rho  1.0e-04  iter  3000      42.8 s  float bound 542323
+    rho  1.0e-04  iter  3500      43.6 s  float bound 542341
+    rho  1.0e-04  iter  4000      44.3 s  float bound 542357
+    rho  1.0e-04  iter  4500      44.9 s  float bound 542383
+    rho  1.0e-04  iter  5000      45.6 s  float bound 542403
+  rho  1.0e-04  iters  5000  evals  34260      45.7 s  float bound 542403  certified 542403
