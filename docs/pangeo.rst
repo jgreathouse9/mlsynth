@@ -346,6 +346,14 @@ the same sizes, repaired the same way, ended within 1 to 3 points of it, at
 about 35 times the time (benchmarks/studies/supergeo/PANGEO_ROADMAP.md, phase
 4b). A smaller :math:`Q` keeps a larger arm on the exact search.
 
+An arm the search can design whole may be split as well, with
+``max_stratum_size``. Its automatic design then starts the exact search, which
+returns it or a cheaper design, with the search's proof or certified gap, so
+splitting an arm that fits never costs more in sample than the search alone
+(``seed_exact_search=True``, the default). ``seed_exact_search=False`` returns
+the automatic design alone, with no certificate, for speed. Past the column
+limit the automatic design is the design whichever is set.
+
 *Remark.* A design's cost never biases the effect estimate: the coin flip
 within each pair, not the grouping, makes the treated and control halves
 comparable in expectation. A worse design costs power only.
@@ -424,6 +432,19 @@ estimation window, so the blank window's residuals stay out of sample.
 Automatic selection of :math:`Q` ranges over the values the smallest stratum
 supports, after any merge. Each pair reports its stratum (``pair.stratum``) and
 each arm its strata's sizes (``arm_design.stratum_sizes``).
+
+The choice between a design inside the strata and one across all the geos is
+the experimenter's, and ``compare_unstratified=True`` prices it in one fit:
+each arm is also designed across all its geos, at the same :math:`Q` and with
+every other setting the same, and ``results.strata_price`` reports both
+designs' cost on the estimation window and on the held-out window, their pair
+counts, their mean program minimum detectable effects when power is computed,
+and the gap the unstratified design's search certified. The design returned
+is the stratified one. When both searches prove their optima, the
+unstratified design never costs more in sample, since it solves the same
+problem with more admissible pairs; a search stopped at a certified gap can
+return more. On the held-out window either design can be the lower, and the
+held-out comparison is the one that speaks to the experiment.
 
 *Remark.* Strata are a constraint the experimenter imposes, for instance so
 that every region is represented in both treatment and control, or because

@@ -123,6 +123,21 @@ class PANGEOConfig(BaseModel):
                     "strata (results.automatic_strata). None (default) splits "
                     "only past MAX_COLUMNS. At least 2. Pairs "
                     "(max_supergeo_size=1) are never split.")
+    seed_exact_search: bool = Field(
+        default=True,
+        description="When max_stratum_size splits an arm or stratum the exact "
+                    "path can design whole, start the exact search from the "
+                    "split's design and return the better of the two, with "
+                    "the search's certificate (True); False returns the "
+                    "split's design alone, uncertified. Past MAX_COLUMNS the "
+                    "split's design is returned either way.")
+    compare_unstratified: bool = Field(
+        default=False,
+        description="With strata, also design every arm across all its geos "
+                    "(same Q and settings) and report both designs' in-sample "
+                    "and held-out costs, pair counts and MDEs in "
+                    "results.strata_price. The design returned is the "
+                    "stratified one. Costs a second design per arm.")
     small_strata: Literal["raise", "merge"] = Field(
         default="raise",
         description="What to do with a stratum of an arm too small to hold "
@@ -338,6 +353,13 @@ class PANGEOConfig(BaseModel):
         if not cols or any(not c for c in cols) or len(set(cols)) != len(cols):
             raise ValueError(f"strata must name one column or several distinct ones, not {v!r}")
         return cols
+
+    @model_validator(mode="after")
+    def _comparison_needs_strata(self) -> "PANGEOConfig":
+        """The price of strata is a comparison with them, so it needs them."""
+        if self.compare_unstratified and self.strata is None:
+            raise ValueError("compare_unstratified=True needs strata: name the strata column(s).")
+        return self
 
     @model_validator(mode="after")
     def _small_strata_needs_strata(self) -> "PANGEOConfig":

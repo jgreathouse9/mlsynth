@@ -154,6 +154,8 @@ class PANGEO:
                 popmusic_node_limit=self.config.popmusic_node_limit,
                 search_node_limit=self.config.search_node_limit,
                 max_stratum_size=self.config.max_stratum_size,
+                seed_exact_search=self.config.seed_exact_search,
+                compare_unstratified=self.config.compare_unstratified,
             )
 
             if post_df is not None and not post_df.empty:

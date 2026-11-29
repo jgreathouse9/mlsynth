@@ -268,6 +268,44 @@ class AutomaticStrataReport:
     cost: float
 
 
+@dataclass(frozen=True)
+class StrataPriceReport:
+    """One arm's stratified design beside its design across all markets, from ``compare_unstratified=True``.
+
+    Costs are the total gap variance of the design's pairs (the sum over pairs of the level-removed squared gap
+    between the halves' mean paths) on the estimation window (``*_cost``) and on the held-out window
+    (``*_holdout_cost``; the whole pre-period when the panel is too short to hold out).
+
+    Attributes
+    ----------
+    q : int
+        The supergeo size both designs used.
+    stratified_cost, unstratified_cost : float
+        In-sample cost of the design with strata and of the one without.
+    stratified_holdout_cost, unstratified_holdout_cost : float
+        The same on the held-out window.
+    stratified_pairs, unstratified_pairs : int
+        The designs' pair counts.
+    stratified_mde_pct, unstratified_mde_pct : float or None
+        Mean program minimum detectable effect (% of baseline) of each design
+        when power is computed, None otherwise.
+    unstratified_gap : float or None
+        The gap the unstratified design's exact search certified (0 when it
+        proved its optimum), None when it has no certificate.
+    """
+
+    q: int
+    stratified_cost: float
+    unstratified_cost: float
+    stratified_holdout_cost: float
+    unstratified_holdout_cost: float
+    stratified_pairs: int
+    unstratified_pairs: int
+    stratified_mde_pct: Optional[float]
+    unstratified_mde_pct: Optional[float]
+    unstratified_gap: Optional[float]
+
+
 class PangeoResults(DesignResult):
     """Top-level container returned by :meth:`mlsynth.PANGEO.fit`.
 
@@ -331,6 +369,13 @@ class PangeoResults(DesignResult):
         for every arm or imposed stratum designed on automatic strata (past
         ``columns.MAX_COLUMNS`` or ``max_stratum_size``). Their designs carry
         no certificate; the pairs keep the imposed stratum's label, or none.
+        An arm the exact path could design whole, split by
+        ``max_stratum_size``, has a report here and its exact search's in
+        ``mip_reports``: the split started the search.
+    strata_price : dict
+        ``{arm_label: StrataPriceReport}`` under ``compare_unstratified=True``:
+        the stratified design beside the same arm designed across all its
+        markets.
     """
 
     arm_designs: Dict[Any, ArmDesign] = Field(default_factory=dict)
@@ -343,6 +388,7 @@ class PangeoResults(DesignResult):
     stratum_reports: Dict[Any, Dict[Any, MipSolveReport]] = Field(default_factory=dict)
     merged_strata: Dict[Any, Dict[Any, List[Any]]] = Field(default_factory=dict)
     automatic_strata: Dict[Any, AutomaticStrataReport] = Field(default_factory=dict)
+    strata_price: Dict[Any, StrataPriceReport] = Field(default_factory=dict)
 
     class Config:
         arbitrary_types_allowed = True

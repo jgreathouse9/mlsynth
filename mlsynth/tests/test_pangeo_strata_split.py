@@ -414,7 +414,8 @@ def test_property_automatic_strata_cover_the_arm_and_cost_no_more_than_their_sta
     rep = res.automatic_strata["A"]
     assert sum(rep.sizes) == n and max(rep.sizes) <= cap
     assert rep.cost <= rep.cost_start + 1e-9
-    assert rep.cost == pytest.approx(_cost(res), rel=1e-9)
+    assert _cost(res) <= rep.cost * (1 + 1e-9) + 1e-9, "the seeded search returned more than the split found"
+    assert "A" in res.mip_reports, "an arm the exact path fits was not searched"
     assert set(res.assignment) == {f"A{i}" for i in range(n)}
 
 
@@ -459,3 +460,120 @@ def test_the_stability_is_the_agreement_of_the_strata_fitted_on_the_two_halves(m
     labs = [pstrata.balanced_kmeans(r[idx], sizes, seed=0)[0] for r in rows]
     assert res.automatic_strata["A"].stability == pytest.approx(pstrata.rand_agreement(*labs))
     assert res.automatic_strata["A"].stability < 1.0, "a noisy panel's halves should not agree everywhere"
+
+
+# --------------------------------------------------------------------------- the split seeds the exact search
+
+def _Y(n=12, T=24, seed=0):
+    from mlsynth.utils.pangeo_helpers import prepare_pangeo_inputs
+    inp = prepare_pangeo_inputs(_panel(n, T=T, seed=seed), "sales", "arm", "unit", "time")
+    return inp.Y[:, :int(round(0.7 * T))]
+
+
+def test_a_start_design_is_never_lost_by_the_exact_search():
+    Y = _Y()
+    idx = np.arange(12)
+    best, _ = columns.solve_exact(idx, Y, 2)
+    opt = sum(g["score"] for g in best)
+    chosen, d = columns.solve_exact(idx, Y, 2, start=best, search_node_limit=1, certify_node_limit=0,
+                                    popmusic_node_limit=0)
+    assert sum(g["score"] for g in chosen) <= opt * (1 + 1e-12) + 1e-12
+    assert d["start_upper"] >= opt - 1e-9
+
+
+def test_the_proof_starts_from_the_start_design_when_it_is_the_best_held():
+    Y = _Y(14, seed=3)
+    idx = np.arange(14)
+    best, _ = columns.solve_exact(idx, Y, 2)
+    _, d = columns.solve_exact(idx, Y, 2, start=best, search_node_limit=50)
+    assert d["search_start"] in ("start_design", "staged"), d["search_start"]
+
+
+@pytest.mark.parametrize("bad,match", [
+    (lambda g: g[:-1], "every market"),                                            # a market left out
+    (lambda g: g + [g[0]], "every market"),                                        # a market twice
+    (lambda g: [{**g[0], "members": np.array([0, 1, 2, 3, 4])}] + g[1:], "group"),   # too large for Q = 2
+    (lambda g: [{**g[0], "members": np.array([0, 99])}] + g[1:], "market"),        # not in the arm
+])
+def test_a_malformed_start_design_is_refused(bad, match):
+    Y = _Y()
+    best, _ = columns.solve_exact(np.arange(12), Y, 2)
+    with pytest.raises(MlsynthConfigError, match=match):
+        columns.solve_exact(np.arange(12), Y, 2, start=bad(list(best)))
+
+
+def test_a_start_design_with_fewer_pairs_than_min_pairs_is_refused():
+    Y = _Y(8)
+    one = [{"members": np.arange(4), "side_a": np.array([0, 1]), "side_b": np.array([2, 3]), "score": 0.0},
+           {"members": np.arange(4, 8), "side_a": np.array([4, 5]), "side_b": np.array([6, 7]), "score": 0.0}]
+    with pytest.raises(MlsynthConfigError, match="min_pairs"):
+        columns.solve_exact(np.arange(8), Y, 2, start=one, min_pairs=3)
+
+
+def test_a_split_of_an_arm_that_fits_seeds_the_exact_search_and_is_certified():
+    res = _fit(_panel(16), max_stratum_size=4)
+    rep = res.automatic_strata["A"]
+    assert "A" in res.mip_reports, "the exact search did not run"
+    assert res.metadata["heuristic_arms"] == []
+    assert _cost(res) <= rep.cost * (1 + 1e-12) + 1e-12, "the seeded search returned more than its start"
+    alone = _fit(_panel(16))
+    assert _cost(res) <= _cost(alone) * (1 + 1e-9) + 1e-9 or res.mip_reports["A"].status == "certified_gap"
+
+
+def test_the_split_design_is_kept_when_the_exact_search_returns_more(monkeypatch):
+    real = ppipe.solve_exact
+
+    def worse(units, *a, start=None, **kw):
+        if start is None:
+            return real(units, *a, **kw)
+        chosen, d = real(units, *a, **kw)
+        # a deliberately poor design: the seed partition's groups of consecutive markets
+        return [{"members": np.asarray(units[i:i + 2]), "side_a": np.asarray(units[i:i + 1]),
+                 "side_b": np.asarray(units[i + 1:i + 2]), "score": 1e9} for i in range(0, len(units), 2)], d
+
+    monkeypatch.setattr(ppipe, "solve_exact", worse)
+    res = _fit(_panel(16), max_stratum_size=4)
+    rep = res.automatic_strata["A"]
+    assert _cost(res) == pytest.approx(rep.cost, rel=1e-9)
+    d = res.metadata["solver_diagnostics"]["A"]
+    assert d["start_kept"] is True and d["objective_value"] == pytest.approx(rep.cost, rel=1e-12)
+    mip = res.mip_reports["A"]
+    if mip.dual_bound is not None:
+        assert mip.proven_gap == pytest.approx((rep.cost - mip.dual_bound) / rep.cost, rel=1e-9, abs=1e-12), \
+            "the certified gap was not recomputed for the design kept"
+
+
+def test_the_split_is_handed_to_the_exact_search(monkeypatch):
+    seen = []
+    real = ppipe.solve_exact
+
+    def spy(units, *a, start=None, **kw):
+        seen.append(start is not None)
+        return real(units, *a, start=start, **kw)
+
+    monkeypatch.setattr(ppipe, "solve_exact", spy)
+    _fit(_panel(16), max_stratum_size=4)
+    assert seen[-1] is True, "the whole-arm search ran without the split as its start"
+
+
+def test_seed_exact_search_false_returns_the_split_alone():
+    res = _fit(_panel(16), max_stratum_size=4, seed_exact_search=False)
+    assert res.mip_reports == {} and res.metadata["heuristic_arms"] == ["A"]
+    assert _cost(res) == pytest.approx(res.automatic_strata["A"].cost, rel=1e-9)
+
+
+def test_past_the_limit_the_split_is_the_design_whatever_seed_exact_search_says(monkeypatch):
+    monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
+    for flag in (True, False):
+        res = _fit(_panel(16), seed_exact_search=flag)
+        assert res.mip_reports == {} and res.metadata["heuristic_arms"] == ["A"]
+
+
+def test_max_stratum_size_inside_imposed_strata_splits_each_stratum_alone():
+    regions = {f"A{i}": "north" if i < 8 else "south" for i in range(16)}
+    df = _panel(16)
+    df["region"] = df["unit"].map(regions)
+    res = _fit(df, strata="region", max_stratum_size=4, seed_exact_search=False)
+    assert set(res.automatic_strata) == {("A", "north"), ("A", "south")}
+    for p in res.arm_designs["A"].pairs:
+        assert {regions[u] for u in p.treatment + p.control} == {p.stratum}

@@ -10,6 +10,7 @@ halves.
 from __future__ import annotations
 
 import dataclasses
+import math
 import warnings
 from typing import Dict, Optional, Sequence
 
@@ -28,7 +29,7 @@ from .power import compute_pangeo_power
 from .setup import PangeoInputs
 from . import strata as _strata
 from .structures import (ArmDesign, AutomaticStrataReport, MipSolveReport, PangeoExcludedUnitWarning,
-                         PangeoResults, SupergeoPair)
+                         PangeoResults, StrataPriceReport, SupergeoPair)
 
 # Upper bound on Q for automatic selection (bounds the candidate-pair
 # enumeration when no Q is supplied; pass Q explicitly for large arms).
@@ -135,6 +136,43 @@ def _design_on_automatic_strata(idx, exact, X, halves, max_supergeo_size: int, m
     diagnostics = {"path": "automatic_strata", "strata_sizes": [len(b) for b in blocks],
                    "skipped_unions": int(rec["skipped"]), "excluded_units": []}
     return chosen, diagnostics, report
+
+
+def _with_strata_price(call: dict) -> PangeoResults:
+    """The design :func:`run_pangeo` was asked for, with ``strata_price``: each arm designed again across all its
+    markets, at the Q the stratified design used and every other setting the same, and both designs' costs."""
+    from ...exceptions import MlsynthConfigError
+
+    inputs = call.pop("inputs")
+    if not inputs.cells:
+        raise MlsynthConfigError("compare_unstratified compares a stratified design with one across all markets; "
+                                 "it needs strata.")
+    call = {**call, "compare_unstratified": False}
+    res = run_pangeo(inputs, **call)
+    across = dataclasses.replace(inputs, cells={}, merged_strata={}, strata_names=[], stratum_of={})
+    plain = run_pangeo(across, **{**call, "max_supergeo_size": res.max_supergeo_size, "compute_q_sweep": False})
+    n_E, n_B = int(res.metadata["n_estimation"]), int(res.metadata["n_holdout"])
+    T = int(res.metadata["T_pre"])
+    e = np.arange(n_E)
+    b = np.arange(n_E, n_E + n_B) if n_B else np.arange(T)
+
+    def cost(design, window):
+        return math.fsum(gap_variance(p.treatment_mean[window], p.control_mean[window]) for p in design.pairs)
+
+    price = {}
+    for arm, design in res.arm_designs.items():
+        other = plain.arm_designs[arm]
+        rep = plain.mip_reports.get(arm)
+        price[arm] = StrataPriceReport(
+            q=int(res.max_supergeo_size),
+            stratified_cost=cost(design, e), unstratified_cost=cost(other, e),
+            stratified_holdout_cost=cost(design, b), unstratified_holdout_cost=cost(other, b),
+            stratified_pairs=len(design.pairs), unstratified_pairs=len(other.pairs),
+            stratified_mde_pct=_mean_program_mde(res) if res.power is not None else None,
+            unstratified_mde_pct=_mean_program_mde(plain) if plain.power is not None else None,
+            unstratified_gap=None if rep is None or rep.proven_gap is None else float(rep.proven_gap))
+    metadata = {**res.metadata, "strata_price": {arm: dataclasses.asdict(r) for arm, r in price.items()}}
+    return res.model_copy(update={"strata_price": price, "metadata": metadata})
 
 
 def _holdout_resid(yT, yC, e_idx, b_idx, augment, trend):
@@ -278,6 +316,8 @@ def run_pangeo(
     popmusic_node_limit: Optional[int] = None,
     search_node_limit: Optional[int] = None,
     max_stratum_size: Optional[int] = None,
+    seed_exact_search: bool = True,
+    compare_unstratified: bool = False,
 ) -> PangeoResults:
     """Design parallel supergeo pairs within each arm.
 
@@ -326,6 +366,18 @@ def run_pangeo(
         no limit but ``columns.MAX_COLUMNS``). A larger one is designed on
         automatic strata (:func:`_design_on_automatic_strata`). Pairs are
         never split.
+    seed_exact_search : bool
+        When ``max_stratum_size`` splits an arm or stratum the exact path can
+        design whole, the split's design starts the exact search, and the
+        better of the two is returned with the search's certificate (True,
+        default); False returns the split's design alone, with none. Past
+        ``columns.MAX_COLUMNS`` the split's design is returned either way.
+    compare_unstratified : bool
+        With strata, also design every arm across all its markets, at the Q
+        the stratified design used and every other setting the same, and
+        report both designs in ``results.strata_price``
+        (:class:`.structures.StrataPriceReport`). The design returned is the
+        stratified one. False (default) skips the second design.
     fast : bool, optional
         Deprecated: passing it raises a DeprecationWarning and changes
         nothing. Every arm is designed by the exact path, except an arm or
@@ -362,7 +414,10 @@ def run_pangeo(
     power_post_periods : sequence of int, optional
         Post-period horizons to evaluate (default ``range(2, 13)`` = 2..12).
     """
+    call = dict(locals())
     assignment_seed = _check_seed(assignment_seed)
+    if compare_unstratified:
+        return _with_strata_price(call)
     if fast is not None:
         from .config import _FAST_DEPRECATED
         warnings.warn(_FAST_DEPRECATED, DeprecationWarning, stacklevel=2)
@@ -391,6 +446,7 @@ def run_pangeo(
             popmusic_node_limit=popmusic_node_limit,
             search_node_limit=search_node_limit,
             max_stratum_size=max_stratum_size,
+            seed_exact_search=seed_exact_search,
         )
     if max_supergeo_size < 1:
         from ...exceptions import MlsynthConfigError
@@ -430,11 +486,12 @@ def run_pangeo(
         return rows_cache[0]
 
     def design_units(idx, where):
-        """One arm's units, or one stratum's: ``(chosen, diagnostics, report or None, heuristic)``."""
+        """One arm's units, or one stratum's: ``(chosen, diagnostics, MIP report or None, automatic-strata report or
+        None, heuristic)``, heuristic when the design carries no certificate."""
         if closed_form:
             Ypre = Y[:, e_idx]
             totals = np.array([float(Ypre[[u]].sum()) for u in idx])
-            return (*solve_pairs(None, idx, totals=totals, min_pairs=cell_min_pairs), None, False)
+            return (*solve_pairs(None, idx, totals=totals, min_pairs=cell_min_pairs), None, None, False)
         if pairs_path:
             candidates = score_columns(
                 idx, Y[:, e_idx], max_supergeo_size,
@@ -442,11 +499,14 @@ def run_pangeo(
                 cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
                 unit_weights=uw,
             ).candidates()
-            return (*solve_pairs(candidates, idx, min_pairs=cell_min_pairs), None, False)
-        if (_columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS
+            return (*solve_pairs(candidates, idx, min_pairs=cell_min_pairs), None, None, False)
+        too_many = _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS
+        start, auto = None, None
+        if (too_many
                 or (max_stratum_size is not None and idx.size > max_stratum_size)):
             # More groups than the exact path scores, or more markets than the caller allows: automatic strata,
-            # each designed exactly, repaired by exact re-solves (roadmap, phase 4b). No certificate.
+            # each designed exactly, repaired by exact re-solves (roadmap, phase 4b). Past the limit it is the
+            # design, with no certificate; within it, it seeds the exact search below.
             def exact(units):
                 return solve_exact(
                     np.asarray(sorted(units), dtype=int), Y[:, e_idx], max_supergeo_size,
@@ -458,9 +518,10 @@ def run_pangeo(
                     popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)[0]
 
             X, halves = cost_rows()
-            chosen, diag, report = _design_on_automatic_strata(
+            start, diag, auto = _design_on_automatic_strata(
                 idx, exact, X, halves, max_supergeo_size, max_stratum_size, cell_min_pairs, where)
-            return chosen, diag, report, True
+            if too_many or not seed_exact_search:
+                return start, diag, None, auto, True
         # Every group scored in compiled code; the MIP sees only the
         # groups the root LP's Lagrangian bound cannot exclude (columns.py).
         chosen, diag = solve_exact(
@@ -470,8 +531,18 @@ def run_pangeo(
             unit_weights=uw, min_pairs=cell_min_pairs, backend=mip_backend,
             mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
             solve=solve_partition, certify_node_limit=certify_node_limit,
-            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)
-        return chosen, diag, MipSolveReport.from_diagnostics(diag), False
+            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start)
+        if start is not None:
+            # The search can only improve on its start; a path that does not use it (a MIP backend named, the
+            # search switched off) is held to it here, so the split never returns more than it found.
+            z, z_start = math.fsum(float(g["score"]) for g in chosen), float(auto.cost)
+            diag = dict(diag, start_kept=bool(z_start < z - 1e-12 * max(1.0, abs(z))))
+            if diag["start_kept"]:
+                chosen = start
+                diag["objective_value"] = z_start
+                if diag.get("dual_bound") is not None:
+                    diag["mip_gap"] = (z_start - float(diag["dual_bound"])) / abs(z_start) if z_start else 0.0
+        return chosen, diag, MipSolveReport.from_diagnostics(diag), auto, False
 
     arm_designs = {}
     assignment = {}
@@ -486,10 +557,10 @@ def run_pangeo(
     cell_min_pairs = 1 if stratified else min_pairs
     for arm, idx in inputs.arm_units.items():
         if not stratified:
-            chosen, solver_diagnostics[arm], report, heuristic = design_units(idx, f"arm {arm!r}")
-            if isinstance(report, AutomaticStrataReport):
-                automatic[arm] = report
-            elif report is not None:
+            chosen, solver_diagnostics[arm], report, auto, heuristic = design_units(idx, f"arm {arm!r}")
+            if auto is not None:
+                automatic[arm] = auto
+            if report is not None:
                 mip_reports[arm] = report
             if heuristic:
                 fell_back.append(arm)
@@ -508,12 +579,13 @@ def run_pangeo(
                     f"stratum by stratum. Lower min_pairs or drop the strata.")
             chosen, by_stratum, reports, left_out = [], {}, {}, []
             for label, rows in cells.items():
-                part, by_stratum[label], report, heuristic = design_units(rows, f"stratum {label!r} of arm {arm!r}")
+                part, by_stratum[label], report, auto, heuristic = design_units(
+                    rows, f"stratum {label!r} of arm {arm!r}")
                 chosen += [{**c, "stratum": label} for c in part]
                 left_out += list(by_stratum[label].get("excluded_units", []))
-                if isinstance(report, AutomaticStrataReport):
-                    automatic[(arm, label)] = report
-                elif report is not None:
+                if auto is not None:
+                    automatic[(arm, label)] = auto
+                if report is not None:
                     reports[label] = report
                 if heuristic:
                     heuristic_strata.append((arm, label))
@@ -791,6 +863,7 @@ def _auto_select_q(
     popmusic_node_limit: Optional[int] = None,
     search_node_limit: Optional[int] = None,
     max_stratum_size: Optional[int] = None,
+    seed_exact_search: bool = True,
 ) -> PangeoResults:
     """Choose Q automatically from a sweep over feasible sizes.
 
@@ -817,6 +890,7 @@ def _auto_select_q(
         popmusic_node_limit=popmusic_node_limit,
         search_node_limit=search_node_limit,
         max_stratum_size=max_stratum_size,
+        seed_exact_search=seed_exact_search,
     )
     sweep, results = _sweep_designs(
         inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs)
