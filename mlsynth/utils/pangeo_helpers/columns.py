@@ -178,6 +178,9 @@ class ColumnPool:
     cost_lo, cost_up : np.ndarray
         Rigorous bounds on each group's exact cost (the cost in exact arithmetic on the panel's doubles): the least
         lower bound over its splits, and the upper bound of the split chosen.
+    full_rows : np.ndarray, optional
+        For a pool of some of the arm's groups (:func:`.streamed.survivors`), each group's row of the complete pool
+        (:func:`column_index`), ascending; None for a pool of every group, whose rows are those.
     """
 
     unit_indices: np.ndarray
@@ -187,6 +190,7 @@ class ColumnPool:
     complete: bool
     cost_lo: np.ndarray
     cost_up: np.ndarray
+    full_rows: Optional[np.ndarray] = None
 
     def __len__(self) -> int:
         return int(self.cost.size)

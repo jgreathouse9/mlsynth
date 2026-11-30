@@ -1,0 +1,259 @@
+"""PANGEO past the column limit (:mod:`.streamed`): the root LP by streamed column generation, elimination at a
+cutoff, and the exact path's search, POPMUSIC and certificate on the groups that survive.
+
+A design that costs at most the cutoff uses only groups whose rigorous reduced cost is at most cutoff - L, so a
+certificate over the survivors bounds every such design, and every other design costs more than the cutoff: the
+arm's lower bound is the smaller of the two. The oracle is the stored path (:func:`.columns.score_columns`,
+:func:`.columns.root_lp`, the plain cover search to its proof) on arms small enough to score whole.
+"""
+from __future__ import annotations
+
+import logging
+import warnings
+from fractions import Fraction
+
+import numpy as np
+import pytest
+from hypothesis import HealthCheck, given, settings, strategies as st
+
+from mlsynth.exceptions import MlsynthConfigError
+from mlsynth.utils.pangeo_helpers import columns, cover, popmusic, streamed
+from mlsynth.utils.pangeo_helpers.structures import PangeoCertifiedGapWarning
+
+Q = 2
+
+
+def _panel(seed, n, T=12, levels=5.0):
+    rng = np.random.default_rng(seed)
+    return rng.normal(size=(n, T)).cumsum(axis=1) + rng.normal(size=(n, 1)) * levels
+
+
+def _stored(Y, n, k):
+    pool = columns.score_columns(np.arange(n), Y, Q)
+    return pool, columns.root_lp(pool, k)
+
+
+def _optimum(pool, root, k):
+    res = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10 ** 9)
+    assert res.status == "proved"
+    return sum((Fraction(float(pool.cost_up[j])) for j in res.rows), Fraction(0)), \
+        sum((Fraction(float(pool.cost_lo[j])) for j in res.rows), Fraction(0))
+
+
+def _seed_start(Y, n):
+    pool = columns.score_columns(np.arange(n), Y, Q)
+    rows = [columns.column_index(g, n) for g in columns.seed_partition(n)]
+    return pool.candidates(rows)
+
+
+def _cost(groups):
+    return sum(float(g["score"]) for g in groups)
+
+
+# ---------------------------------------------------------------- the streamed root LP
+
+@settings(max_examples=12, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(4, 12))
+def test_streamed_root_matches_the_stored_root(seed, n):
+    Y = _panel(seed, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, root = _stored(Y, n, k)
+    sc = streamed.Scorer(np.arange(n), Y, Q)
+    sr = streamed.stream_root(sc, k)
+    assert sc.groups == len(pool) == columns.count_columns(n, Q)
+    assert sr.lp_value == pytest.approx(root.lp_value, rel=1e-7, abs=1e-9)
+    # the bound is the stored formula at the streamed duals, to the last bit
+    L_same_duals, _ = columns.lagrangian_bound(pool, sr.pi, sr.sigma, k)
+    assert sr.bound == pytest.approx(L_same_duals, rel=1e-12, abs=1e-12)   # summed in another order
+    assert Fraction(sr.bound) <= _optimum(pool, root, k)[1]
+
+
+def test_streamed_root_reports_rounds_and_its_last_lp():
+    Y = _panel(3, 10)
+    sr = streamed.stream_root(streamed.Scorer(np.arange(10), Y, Q), columns.min_groups(10, Q, 1))
+    assert sr.rounds >= 1 and sr.pool_size >= 5
+    assert sr.reduced_costs.size == 0          # nothing stored: the reduced costs are streamed
+
+
+# ---------------------------------------------------------------- survivors
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(4, 12), frac=st.floats(0.0, 1.5))
+def test_survivors_are_the_stored_pool_below_the_threshold(seed, n, frac):
+    Y = _panel(seed, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, _ = _stored(Y, n, k)
+    sc = streamed.Scorer(np.arange(n), Y, Q)
+    sr = streamed.stream_root(sc, k)
+    rc_all = columns._rc_lower(pool, sr.pi, sr.sigma)
+    thr = float(np.quantile(rc_all, min(frac, 1.0))) if frac <= 1.0 else float(rc_all.max()) + 1.0
+    keep = np.flatnonzero(rc_all <= thr)
+    assert streamed.count_at(sc, sr, thr) == keep.size
+    sp, sroot = streamed.survivors(sc, sr, thr)
+    assert len(sp) == keep.size and sp.complete is False
+    np.testing.assert_array_equal(sp.full_rows, keep)
+    np.testing.assert_array_equal(sp.members, pool.members[keep])
+    for name in ("cost", "cost_lo", "cost_up", "side_a"):
+        np.testing.assert_array_equal(getattr(sp, name), getattr(pool, name)[keep])
+    np.testing.assert_array_equal(sroot.reduced_costs, rc_all[keep])
+    assert sroot.bound == sr.bound
+    for j in range(min(len(sp), 25)):
+        g = tuple(int(u) for u in sp.members[j] if u >= 0)
+        assert sp.full_rows[j] == columns.column_index(g, n)
+
+
+def test_survivors_at_minus_infinity_are_empty():
+    Y = _panel(1, 8)
+    sc = streamed.Scorer(np.arange(8), Y, Q)
+    sr = streamed.stream_root(sc, columns.min_groups(8, Q, 1))
+    sp, sroot = streamed.survivors(sc, sr, -np.inf)
+    assert len(sp) == 0 and sroot.reduced_costs.size == 0
+
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(6, 12), cap=st.integers(1, 600))
+def test_cutoff_keeps_the_survivors_under_the_cap(seed, n, cap):
+    Y = _panel(seed, n)
+    k = columns.min_groups(n, Q, 1)
+    sc = streamed.Scorer(np.arange(n), Y, Q)
+    sr = streamed.stream_root(sc, k)
+    z = Fraction(sr.bound) + 5
+    cut, count = streamed.cutoff_for(sc, sr, z, cap)
+    assert count <= cap
+    assert Fraction(sr.bound) <= cut <= z
+    assert count == 0 or count == streamed.count_at(sc, sr, streamed.threshold(sr, cut))
+    if streamed.count_at(sc, sr, streamed.threshold(sr, z)) <= cap:
+        assert cut == z                                       # no guess when the incumbent's cutoff fits
+
+
+def test_cutoff_refuses_a_cap_below_one():
+    Y = _panel(2, 8)
+    sc = streamed.Scorer(np.arange(8), Y, Q)
+    sr = streamed.stream_root(sc, columns.min_groups(8, Q, 1))
+    with pytest.raises(MlsynthConfigError, match="max_columns"):
+        streamed.cutoff_for(sc, sr, Fraction(sr.bound) + 1, 0)
+
+
+# ---------------------------------------------------------------- POPMUSIC on a survivor pool
+
+def test_popmusic_subproblem_keeps_only_survivors():
+    n = 10
+    Y = _panel(4, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, _ = _stored(Y, n, k)
+    sc = streamed.Scorer(np.arange(n), Y, Q)
+    sr = streamed.stream_root(sc, k)
+    rc_all = columns._rc_lower(pool, sr.pi, sr.sigma)
+    thr = float(np.median(rc_all))
+    sp, _ = streamed.survivors(sc, sr, thr)
+    units = np.array([0, 2, 3, 5, 7, 8])
+    sub, rows = popmusic.subproblem(sp, units, Q)
+    full_sub, full_rows = popmusic.subproblem(pool, units, Q)
+    inside = np.isin(full_rows, sp.full_rows)
+    np.testing.assert_array_equal(sp.full_rows[rows], full_rows[inside])
+    np.testing.assert_array_equal(sub.members, full_sub.members[inside])
+    np.testing.assert_array_equal(sub.cost, full_sub.cost[inside])
+
+
+# ---------------------------------------------------------------- the solve
+
+def _check_design(chosen, n, k):
+    members = sorted(int(u) for g in chosen for u in g["members"])
+    assert members == list(range(n))
+    assert len(chosen) >= k
+
+
+@settings(max_examples=10, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(6, 12), cap=st.integers(30, 800))
+def test_streamed_bounds_hold_the_optimum(seed, n, cap):
+    Y = _panel(seed, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, root = _stored(Y, n, k)
+    opt_up, opt_lo = _optimum(pool, root, k)
+    start = _seed_start(Y, n)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, max_columns=cap)
+    _check_design(chosen, n, k)
+    assert d["path"] == "streamed"
+    assert Fraction(d["dual_bound"]) <= opt_lo                  # a lower bound on the arm, not on the survivors
+    assert opt_lo <= Fraction(d["objective_upper"])
+    assert d["objective_value"] <= _cost(start) + 1e-9 * max(1.0, abs(_cost(start)))
+    assert d["columns_kept"] <= cap and d["columns_scored"] == columns.count_columns(n, Q)
+    assert Fraction(d["dual_bound"]) <= Fraction(d["cutoff"])
+    assert d["status"] in ("optimal", "certified_gap")
+
+
+def test_streamed_proves_the_optimum_when_every_group_survives():
+    n = 10
+    Y = _panel(7, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, root = _stored(Y, n, k)
+    opt_up, _ = _optimum(pool, root, k)
+    chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), max_columns=10 ** 6)
+    assert d["status"] == "optimal" and d["search"] == "proved"
+    assert d["objective_upper"] <= columns._up(opt_up)          # both rounded up to a double
+    _check_design(chosen, n, k)
+
+
+def test_streamed_warns_with_the_gap_when_the_certificate_runs_out():
+    n = 12
+    Y = _panel(11, n)
+    with pytest.warns(PangeoCertifiedGapWarning, match="certified gap"):
+        _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), max_columns=10 ** 6,
+                                       search_node_limit=1, popmusic_node_limit=0, certify_node_limit=1)
+    assert d["status"] == "certified_gap" and d["mip_gap"] > 0
+
+
+def test_streamed_keeps_the_start_when_no_survivor_design_exists():
+    n = 10
+    Y = _panel(5, n)
+    start = _seed_start(Y, n)
+    chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, max_columns=1)
+    assert sorted(map(tuple, (sorted(map(int, g["members"])) for g in chosen))) == \
+        sorted(map(tuple, (sorted(map(int, g["members"])) for g in start)))
+    assert d["search"] == "no_survivor_design"
+    assert d["dual_bound"] == pytest.approx(d["lagrangian_bound"])
+
+
+@pytest.mark.parametrize("bad, match", [
+    (lambda s: s[:-1], "cover every market"),
+    (lambda s: s + [{"members": np.array([99, 98]), "score": 0.0, "side_a": np.array([99]),
+                     "side_b": np.array([98])}], "not in the arm"),
+])
+def test_streamed_refuses_a_bad_start(bad, match):
+    n = 8
+    Y = _panel(6, n)
+    with pytest.raises(MlsynthConfigError, match=match):
+        streamed.solve_streamed(np.arange(n), Y, Q, start=bad(_seed_start(Y, n)))
+
+
+@pytest.mark.parametrize("kw, match", [
+    (dict(max_columns=0), "max_columns"),
+    (dict(certify_node_limit=-1), "certify_node_limit"),
+    (dict(search_node_limit=True), "search_node_limit"),
+])
+def test_streamed_refuses_bad_limits(kw, match):
+    n = 8
+    Y = _panel(6, n)
+    with pytest.raises(MlsynthConfigError, match=match):
+        streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), **kw)
+
+
+# ---------------------------------------------------------------- logging (CLAUDE.md invariant 10)
+
+def test_streamed_is_silent_by_default(caplog):
+    n = 8
+    Y = _panel(2, n)
+    with caplog.at_level(logging.DEBUG, logger=streamed.__name__):
+        streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n))
+    assert not [r for r in caplog.records if r.name == streamed.__name__]
+
+
+def test_streamed_logs_each_round_and_stage_when_verbose(caplog):
+    n = 8
+    Y = _panel(2, n)
+    with caplog.at_level(logging.INFO, logger=streamed.__name__):
+        streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), verbose=True)
+    text = "\n".join(r.getMessage() for r in caplog.records if r.name == streamed.__name__)
+    assert "round 1" in text and "bound L" in text and "survivors" in text and "result" in text
