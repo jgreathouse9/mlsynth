@@ -257,3 +257,82 @@ def test_streamed_logs_each_round_and_stage_when_verbose(caplog):
         streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), verbose=True)
     text = "\n".join(r.getMessage() for r in caplog.records if r.name == streamed.__name__)
     assert "round 1" in text and "bound L" in text and "survivors" in text and "result" in text
+
+
+# ---------------------------------------------------------------- the pipeline past the column limit
+
+from mlsynth import PANGEO                                                       # noqa: E402
+from mlsynth.utils.pangeo_helpers import make_seasonal_sales_panel, pipeline     # noqa: E402
+from mlsynth.utils.pangeo_helpers.config import PANGEOConfig                      # noqa: E402
+
+BASE = dict(outcome="sales", arm="arm", unitid="unit", time="time")
+
+
+def _fit(n, **kw):
+    df = make_seasonal_sales_panel(units_per_arm=n, arms=("A",), T=24, seed=0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+        return PANGEO(dict(df=df, **BASE, max_supergeo_size=Q, compute_power=False, **kw)).fit()
+
+
+def test_config_certifies_past_the_limit_by_default():
+    df = make_seasonal_sales_panel(units_per_arm=8, arms=("A",), T=24, seed=0)
+    cfg = PANGEOConfig(df=df, **BASE)
+    assert cfg.certify_past_column_limit is True and cfg.verbose is False
+
+
+def test_past_the_limit_the_arm_is_certified_from_its_strata_design(monkeypatch):
+    n = 12
+    monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(n, Q) - 1)
+    res = _fit(n)
+    d = res.metadata["solver_diagnostics"]["A"]
+    assert d["path"] == "streamed"
+    assert res.metadata["heuristic_arms"] == [] and res.metadata["streamed"] == ["arm 'A'"]
+    assert "exact-cover search" in res.metadata["solver"]
+    assert set(res.automatic_strata) == {"A"}                     # the start design is still reported
+    assert d["objective_value"] <= res.automatic_strata["A"].cost + 1e-9
+    assert d["dual_bound"] <= d["objective_upper"]
+    assert d["columns_kept"] <= columns.MAX_COLUMNS
+    rep = res.mip_reports["A"]
+    assert rep.dual_bound == d["dual_bound"] and rep.search == d["search"]
+
+
+def test_past_the_limit_the_bound_holds_the_exact_optimum(monkeypatch):
+    n = 12
+    _, d_exact = columns.solve_exact(np.arange(n), *_arm_window(n), Q)
+    monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(n, Q) - 1)
+    d = _fit(n).metadata["solver_diagnostics"]["A"]
+    assert d["dual_bound"] <= d_exact["objective_upper"] + 1e-9
+    assert d["objective_value"] >= d_exact["dual_bound"] - 1e-9
+
+
+def _arm_window(n):
+    from mlsynth.utils.pangeo_helpers import prepare_pangeo_inputs
+    df = make_seasonal_sales_panel(units_per_arm=n, arms=("A",), T=24, seed=0)
+    inp = prepare_pangeo_inputs(df=df, **BASE)
+    e = pipeline._windows(inp.Y.shape[1], 0.7)[0]
+    return (inp.Y[:, e][np.asarray(inp.arm_units["A"])],)
+
+
+def test_switched_off_past_the_limit_the_strata_design_is_returned(monkeypatch):
+    n = 12
+    monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(n, Q) - 1)
+    res = _fit(n, certify_past_column_limit=False)
+    assert res.metadata["solver_diagnostics"]["A"]["path"] == "automatic_strata"
+    assert res.metadata["heuristic_arms"] == ["A"]
+
+
+def test_within_the_limit_nothing_streams(monkeypatch):
+    def boom(*a, **kw):
+        raise AssertionError("an arm the exact path scores was streamed")
+    monkeypatch.setattr(streamed, "solve_streamed", boom)
+    res = _fit(8)
+    assert res.metadata["solver_diagnostics"]["A"].get("path") != "streamed"
+
+
+def test_verbose_reaches_the_streamed_solver(monkeypatch, caplog):
+    n = 12
+    monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(n, Q) - 1)
+    with caplog.at_level(logging.INFO, logger=streamed.__name__):
+        _fit(n, verbose=True)
+    assert any("result" in r.getMessage() for r in caplog.records if r.name == streamed.__name__)
