@@ -381,10 +381,12 @@ def test_min_pairs_holds_through_the_passes(monkeypatch):
     assert len(res.arm_designs["A"].pairs) >= 4
 
 
-def test_min_pairs_the_strata_cannot_hold_is_refused(monkeypatch):
+@pytest.mark.parametrize("certify", [True, False])
+def test_min_pairs_the_strata_cannot_hold_is_refused(monkeypatch, certify):
     monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
-    with pytest.raises(MlsynthConfigError, match="min_pairs"):
-        _fit(_panel(16), min_pairs=9)        # strata of 4 at Q = 2 hold at least 1 pair each: 4 in all
+    with pytest.raises(MlsynthConfigError, match="min_pairs=9 exceeds the 4 pairs the automatic strata"):
+        _fit(_panel(16), min_pairs=9,        # strata of 4 at Q = 2 hold at least 1 pair each: 4 in all
+             certify_past_column_limit=certify)
 
 
 @pytest.mark.parametrize("bad", [0, 1, -3, 2.5])
