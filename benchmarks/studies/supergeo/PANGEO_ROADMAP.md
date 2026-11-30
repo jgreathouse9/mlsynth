@@ -972,6 +972,84 @@ Cost over the exact whole-arm design's, in sample / held out:
   by chance on this model. `compare_unstratified=True` reports this price from
   one fit.
 
+Strata on a planted design (`strata_planted.py`, logs in
+`strata_planted_results/`; tables by `strata_planted_summary.py`). The studies
+above compare costs. These two ask whether the clustering keeps a known good
+design's groups together (A), and what each design does to the effect estimate
+(C). 64 markets in 16 planted groups of four, Q = 2, strata of 16 (forced: the
+library designs 64 markets whole), r = 4 AR(1) factors, design window 52
+periods, held out 52, ten seeds a cell, single-threaded, at main 2eb31544. A
+group's markets load c + s d and c - s d on one side and c + s d' and c - s d'
+on the other, so both sides average c'F_t in every period and the planted
+design costs zero without noise. The dial s spreads a group's markets around
+its centre; SIM is their mean squared distance over the mean over all pairs (0:
+partners are neighbours; 1: as far apart as random markets). Noise sd sigma
+per market and period. clu0 / rnd0 are balanced k-means / random strata of the
+same sizes, each designed exactly; clu / rnd the same after the library's
+re-solves (pairs of strata, then neighbourhoods; clu asserted equal to
+`_design_on_automatic_strata`). C draws 400 fair coins per design (one per
+group), adds delta to the treated side in each of 13 post periods, and scores
+the library's design-based contrast (`effects._randomization_inference`:
+within-group difference in differences, matched-pair standard error, sign-flip
+p-value).
+
+A at sigma 0.5: KEPT, the share of planted groups inside one stratum; cost over
+the exact whole-arm design's, in sample / held out.
+
+| s | SIM | KEPT clustered | KEPT random | clu0 | rnd0 | clu | rnd | planted |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 0.05 | 0.97 | 0.01 | 1.15 / 0.97 | 3.16 / 2.40 | 1.01 / 0.99 | 1.02 / 1.00 | 1.64 / 0.96 |
+| 0.25 | 0.13 | 0.76 | 0.01 | 1.31 / 1.05 | 2.29 / 1.80 | 1.05 / 0.98 | 1.09 / 0.98 | 1.21 / 0.78 |
+| 0.5 | 0.31 | 0.44 | 0.01 | 1.53 / 1.31 | 2.42 / 2.16 | 1.12 / 1.07 | 1.12 / 1.10 | 1.12 / 0.81 |
+| 1 | 0.69 | 0.14 | 0.01 | 2.12 / 2.26 | 3.01 / 2.87 | 1.22 / 1.27 | 1.20 / 1.25 | 1.02 / 0.85 |
+| 2 | 1.06 | 0.01 | 0.01 | 4.03 / 4.82 | 5.90 / 6.81 | 1.75 / 2.21 | 1.84 / 2.27 | 1.00 / 1.00 |
+
+C at sigma 0.5, the sign-flip contrast: RMSE over the planted design's, and
+power at delta = 0.2 (the planted design's RMSE is 0.08 to 0.09).
+
+| s | exact | clu0 | rnd0 | clu | rnd |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 0.97, 1.00 | 1.08, 1.00 | 2.00, 0.65 | 1.02, 0.99 | 1.01, 1.00 |
+| 0.25 | 1.38, 0.93 | 1.37, 0.89 | 2.06, 0.65 | 1.45, 0.89 | 1.31, 0.93 |
+| 0.5 | 1.22, 0.96 | 1.72, 0.77 | 2.43, 0.54 | 1.25, 0.96 | 1.44, 0.90 |
+| 1 | 1.24, 0.98 | 2.15, 0.65 | 2.53, 0.54 | 1.45, 0.88 | 1.64, 0.83 |
+| 2 | 0.97, 1.00 | 2.91, 0.42 | 4.00, 0.24 | 2.02, 0.69 | 2.06, 0.68 |
+
+- The clustering keeps a design's groups together in proportion to how alike
+  their markets are: 97% of planted groups when partners are neighbours, 1% (the
+  random rate, (15/63)(14/62)(13/61)) when they lie as far apart as random
+  markets. At sigma 2.0, where noise dominates the distances (SIM 0.47 at
+  s = 0), 81% falling to 1%.
+- Before the re-solves the clustered strata beat random ones in every cell, on
+  cost (1.15 to 4.03 against 2.29 to 5.90 at sigma 0.5) and on the estimate
+  (RMSE 1.08 to 2.91 against 2.00 to 4.00 of the planted design's).
+- After the re-solves clustered and random strata end level: in-sample costs
+  within 0 to 0.09 of each other, RMSE within 0.01 to 0.19 (the clustered
+  strata lower in 5 of the 10 cells), power within 0.06. This repeats the twin test with the estimate as the measure:
+  what the clustering buys is the start, not the end. It is not faster here
+  except at s = 0 and sigma 0.5 (5.6 s against 136 s).
+- When a good design's groups join dissimilar markets (s = 1 to 2, SIM 0.7 to
+  1.1), the strata path misses it: 1.22 to 1.75 the exact design's cost in
+  sample, 1.27 to 2.21 held out, RMSE 1.45 to 2.02 the planted design's against
+  0.97 to 1.24 for the exact design, and power 0.69 to 0.88 at delta = 0.2
+  against 0.98 to 1.00.
+  Neither strata nor neighbourhoods built on distance can join markets that
+  are far apart. The roadmap's own panels sit at this end: their good groups'
+  markets lie 0.88 to 0.95 of the mean distance apart (phase 4c, "The cause is
+  the cost"). A search over every group (4c, avenue 1) has no such limit.
+- At sigma 2.0 every design is within 3 to 10% of the exact design's cost after
+  the re-solves, and RMSE 1.07 to 1.33 of the planted design's; the noise hides
+  the structure the dial sets.
+- The exact design overfits the design window: the planted design costs 1.00
+  to 1.80 times as much in sample and 0.78 to 1.00 as much held out, and the exact
+  design's RMSE is up to 1.38 times the planted design's. The lowest in-sample
+  cost is not the best estimate.
+- The sign-flip test holds its level for every design (size 0.05 to 0.06,
+  coverage 0.94 to 0.96), as randomisation inference does by construction. The
+  program Augmented DiD intervals do not: size 0.07 to 0.16 and coverage 0.84
+  to 0.93, the planted design included (0.08 to 0.09). That is an estimator finding,
+  independent of the strata, and not resolved here.
+
 #### 4c: streamed scoring, the exact path past the column limit (measured, not built)
 
 `MAX_COLUMNS` is a memory limit, not a time limit: the exact path scores every
