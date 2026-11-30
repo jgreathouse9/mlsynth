@@ -146,7 +146,9 @@ class PANGEOConfig(BaseModel):
                     "a 160-market Q = 2 seasonal arm took about 31 minutes on "
                     "one thread at the default budgets, against about 2.5 for "
                     "the strata, and found a design 22% cheaper with a "
-                    "certified gap of 14.4%. False returns the strata's design "
+                    "certified gap of 14.4%; a 211-market arm took 97 minutes "
+                    "and found one 28% cheaper, within 17.1%. False returns "
+                    "the strata's design "
                     "uncertified. Needs numba.")
     verbose: bool = Field(
         default=False,

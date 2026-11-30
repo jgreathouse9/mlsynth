@@ -247,7 +247,8 @@ The concrete failure / stall modes:
   geos at :math:`Q=2` (50 at :math:`Q=3`, 33 at :math:`Q=4`) the search
   cannot hold every candidate group: the arm starts from automatic strata
   and the search runs over the groups a cheaper design could use, with a
-  certified gap that is wider than within the limit (14.4% at 160 geos).
+  certified gap that is wider than within the limit (14.4% at 160 geos,
+  17.1% at 211).
   A smaller :math:`Q` keeps a larger arm on the full exact search.
 - Too few geos / arms. A pool that cannot form a balanced pair (e.g.
   two wildly different markets) has no good design to find.
@@ -373,7 +374,11 @@ limit holds, :math:`U` is lowered until they fit and the bound reads the lower
 than the automatic one. On a 160-geo :math:`Q=2` seasonal arm the automatic
 design cost 15.23; 4.16 million of the 27.0 million groups survived it, and the
 search found a design costing 11.86 with a certified gap of 14.4%, in about 31
-minutes on one thread against about 2.5 for the automatic design alone. The
+minutes on one thread against about 2.5 for the automatic design alone. On a
+211-geo arm (81.8 million groups) the automatic design cost 20.75; more groups
+survived it than the limit holds, so the cutoff fell to 20.32, keeping 20.0
+million, and the search found a design costing 14.89 with a certified gap of
+17.1%, in 97 minutes. The
 time is the price of the certificate: ``certify_past_column_limit=False``
 returns the automatic design alone, with no certificate, and ``verbose=True``
 logs each column-generation round and each stage of the search.
