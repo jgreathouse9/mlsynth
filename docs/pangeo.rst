@@ -39,10 +39,11 @@ PANGEO is two stages:
    trimmed --- so that pre-period parallelism is maximised. The partition
    is found by an exact set-partitioning search that returns a proved
    optimum, or, when its node budget runs out, the best design found with a
-   certified gap to the optimum. An arm too large for the search (more
-   candidate groups than it scores) is split into automatic strata, each
-   designed by the search, and the strata are then repaired by exact
-   re-solves. A power analysis reports the minimum detectable effect (MDE)
+   certified gap to the optimum. An arm too large for the search to score
+   whole (more candidate groups than it holds) is split into automatic
+   strata, each designed by the search and repaired by exact re-solves, and
+   that design then starts a search over every group that could belong to a
+   cheaper one, with a certified gap. A power analysis reports the minimum detectable effect (MDE)
    implied by the chosen supergeo size :math:`Q`.
 
 #. Evaluation (after the experiment). The *same* design is scored
@@ -244,9 +245,10 @@ The concrete failure / stall modes:
   the default budgets); raising ``search_node_limit``,
   ``popmusic_node_limit`` and ``certify_node_limit`` narrows it. Past 148
   geos at :math:`Q=2` (50 at :math:`Q=3`, 33 at :math:`Q=4`) the search
-  cannot score every candidate group, and the arm is designed on
-  automatic strata, which carry no certified gap. A smaller :math:`Q` keeps a
-  larger arm on the exact search.
+  cannot hold every candidate group: the arm starts from automatic strata
+  and the search runs over the groups a cheaper design could use, with a
+  certified gap that is wider than within the limit (14.4% at 160 geos).
+  A smaller :math:`Q` keeps a larger arm on the full exact search.
 - Too few geos / arms. A pool that cannot form a balanced pair (e.g.
   two wildly different markets) has no good design to find.
 
@@ -353,13 +355,36 @@ the same sizes, repaired the same way, ended within 1 to 3 points of it, at
 about 35 times the time (benchmarks/studies/supergeo/PANGEO_ROADMAP.md, phase
 4b). A smaller :math:`Q` keeps a larger arm on the exact search.
 
+Past the column limit the automatic design is a start, not the answer
+(``certify_past_column_limit=True``, the default). The root LP is solved by
+column generation with every pricing round one pass over the groups, scored as
+they are enumerated and never stored. Its Lagrangian bound :math:`L` and
+reduced costs :math:`\bar c_g` decide which groups can matter: a design with
+at least :math:`k` pairs costs at least :math:`L + \bar c_g` for each of its
+groups :math:`g` with :math:`\bar c_g > 0`, so every design that costs at most
+:math:`U`, the automatic design's cost, uses only groups with
+:math:`\bar c_g \le U - L`. One more pass keeps those groups, and the search,
+POPMUSIC and the certify rounds run on them as on an arm within the limit. A
+lower bound :math:`B` they prove holds for every design that costs at most
+:math:`U`, and every other design costs more than :math:`U`, so the arm's
+bound is :math:`\max(L, \min(B, U))`. When more groups survive than the
+limit holds, :math:`U` is lowered until they fit and the bound reads the lower
+:math:`U` where the search cannot reach. The design returned is never worse
+than the automatic one. On a 160-geo :math:`Q=2` seasonal arm the automatic
+design cost 15.23; 4.16 million of the 27.0 million groups survived it, and the
+search found a design costing 11.86 with a certified gap of 14.4%, in about 31
+minutes on one thread against about 2.5 for the automatic design alone. The
+time is the price of the certificate: ``certify_past_column_limit=False``
+returns the automatic design alone, with no certificate, and ``verbose=True``
+logs each column-generation round and each stage of the search.
+
 An arm the search can design whole may be split as well, with
 ``max_stratum_size``. Its automatic design then starts the exact search, which
 returns it or a cheaper design, with the search's proof or certified gap, so
 splitting an arm that fits never costs more in sample than the search alone
 (``seed_exact_search=True``, the default). ``seed_exact_search=False`` returns
 the automatic design alone, with no certificate, for speed. Past the column
-limit the automatic design is the design whichever is set.
+limit ``certify_past_column_limit`` decides, whichever is set.
 
 *Remark.* A design's cost never biases the effect estimate: the coin flip
 within each pair, not the grouping, makes the treated and control halves
