@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-29T16:58:19Z",
+ "generated": "2026-11-30T21:28:21Z",
  "cases": 218,
  "files": [
   "basedata/Data.csv",
@@ -1746,6 +1746,12 @@
   "benchmarks/studies/supergeo/strata_cities.py",
   "benchmarks/studies/supergeo/strata_gap.py",
   "benchmarks/studies/supergeo/strata_large.py",
+  "benchmarks/studies/supergeo/strata_planted.py",
+  "benchmarks/studies/supergeo/strata_planted_results/run_0.5_a.log",
+  "benchmarks/studies/supergeo/strata_planted_results/run_0.5_b.log",
+  "benchmarks/studies/supergeo/strata_planted_results/run_2.0_a.log",
+  "benchmarks/studies/supergeo/strata_planted_results/run_2.0_b.log",
+  "benchmarks/studies/supergeo/strata_planted_summary.py",
   "benchmarks/studies/supergeo/strata_twins.py",
   "benchmarks/studies/supergeo/tune_cuts.py",
   "benchmarks/studies/supergeo/verify_nb.py",
@@ -2524,6 +2530,7 @@
   "mlsynth/utils/pangeo_helpers/setup.py",
   "mlsynth/utils/pangeo_helpers/simulation.py",
   "mlsynth/utils/pangeo_helpers/strata.py",
+  "mlsynth/utils/pangeo_helpers/streamed.py",
   "mlsynth/utils/pangeo_helpers/structures.py",
   "mlsynth/utils/pangeo_helpers/vtree.py",
   "mlsynth/utils/pcr/__init__.py",
