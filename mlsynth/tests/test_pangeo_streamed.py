@@ -62,6 +62,7 @@ def test_streamed_root_matches_the_stored_root(seed, n):
     sr = streamed.stream_root(sc, k)
     assert sc.groups == len(pool) == columns.count_columns(n, Q)
     assert sr.lp_value == pytest.approx(root.lp_value, rel=1e-7, abs=1e-9)
+    assert sr.rounds == root.rounds          # the same seeds and batches: column generation takes the same rounds
     # the bound is the stored formula at the streamed duals, to the last bit
     L_same_duals, _ = columns.lagrangian_bound(pool, sr.pi, sr.sigma, k)
     assert sr.bound == pytest.approx(L_same_duals, rel=1e-12, abs=1e-12)   # summed in another order
