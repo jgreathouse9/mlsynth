@@ -18849,8 +18849,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-q-sweep-on-the-automatic-backend"
-  find = "        mip_backend=mip_backend, mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n    )\n    sweep, results"
-  replace = "        mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n    )\n    sweep, results"
+  find = "        mip_backend=mip_backend, mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose,\n    )\n    sweep, results"
+  replace = "        mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose,\n    )\n    sweep, results"
   models = "automatic Q selection designing every Q on the automatic backend whatever was configured"
 
   [[target.mutant]]
@@ -19461,8 +19461,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-solver-label-not-updated"
-  find = "                   if fell_back else \"sorted pairing (closed form)\" if closed_form"
-  replace = "                   if fell_back else \"cvxpy/HiGHS set-partitioning MIP\" if closed_form"
+  find = "                   if streamed_where else \"sorted pairing (closed form)\" if closed_form"
+  replace = "                   if streamed_where else \"cvxpy/HiGHS set-partitioning MIP\" if closed_form"
   models = "metadata naming the MIP for a design the closed form made"
 
 [[target]]
@@ -19545,14 +19545,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-seed-not-given-to-the-automatic-sweep"
-  find = "        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n    )\n    sweep, results = _sweep_designs("
-  replace = "        mip_abs_gap=mip_abs_gap,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n    )\n    sweep, results = _sweep_designs("
+  find = "        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose,\n    )\n    sweep, results = _sweep_designs("
+  replace = "        mip_abs_gap=mip_abs_gap,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose,\n    )\n    sweep, results = _sweep_designs("
   models = "automatic Q's candidate designs drawn with seed 0, so the returned design's labels ignore the seed"
 
   [[target.mutant]]
   id = "the-seed-not-given-to-the-diagnostic-sweep"
-  find = "            mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n        )\n        metadata[\"q_sweep\"]"
-  replace = "            mip_abs_gap=mip_abs_gap,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n        )\n        metadata[\"q_sweep\"]"
+  find = "            mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose,\n        )\n        metadata[\"q_sweep\"]"
+  replace = "            mip_abs_gap=mip_abs_gap,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose,\n        )\n        metadata[\"q_sweep\"]"
   models = "the fixed-Q fit's diagnostic sweep designed with seed 0, so its row for the fitted Q disagrees with the fit"
 
 [[target]]
@@ -25090,14 +25090,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-fixed-q-sweep-drops-the-search-budget"
-  find = "            search_node_limit=search_node_limit,\n        )\n        metadata[\"q_sweep\"]"
+  find = "            search_node_limit=search_node_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose,\n        )\n        metadata[\"q_sweep\"]"
   replace = "        )\n        metadata[\"q_sweep\"]"
   models = "the audit sweep beside a fixed Q designing each Q with the module default budget"
 
   [[target.mutant]]
   id = "the-auto-q-sweep-drops-the-search-budget"
-  find = "        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n    )\n    sweep, results"
-  replace = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n    )\n    sweep, results"
+  find = "        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose,\n    )\n    sweep, results"
+  replace = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose,\n    )\n    sweep, results"
   models = "the automatic Q selection designing each Q with the module default budget"
 
   [[target.mutant]]
@@ -25680,13 +25680,13 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "automatic-q-drops-max-stratum-size"
-  find = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n    )\n    sweep, results = _sweep_designs(\n"
+  find = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose,\n    )\n    sweep, results = _sweep_designs(\n"
   replace = "    )\n    sweep, results = _sweep_designs(\n"
   models = "max_stratum_size lost on the way into the Q sweep's designs"
 
   [[target.mutant]]
   id = "run-pangeo-drops-max-stratum-size-for-the-sweep"
-  find = "            search_node_limit=search_node_limit,\n            max_stratum_size=max_stratum_size,\n            seed_exact_search=seed_exact_search,\n        )\n    if max_supergeo_size < 1:\n"
+  find = "            search_node_limit=search_node_limit,\n            max_stratum_size=max_stratum_size,\n            seed_exact_search=seed_exact_search,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose,\n        )\n    if max_supergeo_size < 1:\n"
   replace = "            search_node_limit=search_node_limit,\n        )\n    if max_supergeo_size < 1:\n"
   models = "max_stratum_size lost on the way into automatic Q selection"
 
@@ -25812,7 +25812,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "auto-q-drops-seed-exact-search"
-  find = "        seed_exact_search=seed_exact_search,\n    )\n    sweep, results = _sweep_designs(\n"
+  find = "        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose,\n    )\n    sweep, results = _sweep_designs(\n"
   replace = "    )\n    sweep, results = _sweep_designs(\n"
   models = "seed_exact_search lost on the way into the Q sweep"
 
