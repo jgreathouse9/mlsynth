@@ -38,9 +38,11 @@ coverage of the 95% intervals, rejection rate at delta = 0 (size) and at each de
 
 python -u strata_planted.py <worktree> <log> <n> <seed0> <seeds> <sigma> <s> [<s> ...]"""
 import os, sys, time, math, logging, warnings
-for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
-    os.environ[v] = "1"
 if __name__ == "__main__":
+    # single-threaded runs; set only when run as a script, since a test that imports this module shares the
+    # process with numba code that sets its own thread count
+    for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
+        os.environ[v] = "1"
     wt = sys.argv[1]
     sys.path.insert(0, wt)
 warnings.filterwarnings("ignore")
