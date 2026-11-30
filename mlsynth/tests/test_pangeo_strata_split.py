@@ -302,7 +302,7 @@ def test_with_no_room_for_unions_the_cap_is_what_fits_alone(monkeypatch):
 
 def test_an_arm_past_the_limit_is_designed_on_automatic_strata_without_a_warning(monkeypatch):
     monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
-    res = _fit(_panel(16))
+    res = _fit(_panel(16), certify_past_column_limit=False)
     assert isinstance(res, PangeoResults)
     rep = res.automatic_strata["A"]
     assert isinstance(rep, AutomaticStrataReport)
@@ -332,7 +332,7 @@ def test_an_imposed_stratum_past_the_limit_is_split_inside_it(monkeypatch):
     df = make_seasonal_sales_panel(units_per_arm=16, arms=("A",), T=24, seed=1)
     df["region"] = df["unit"].map(regions)
     monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
-    res = _fit(df, strata="region")
+    res = _fit(df, strata="region", certify_past_column_limit=False)
     assert set(res.automatic_strata) == {("A", "big")}
     assert res.metadata["heuristic_strata"] == [("A", "big")]
     assert set(res.stratum_reports["A"]) == {"small"}
@@ -583,7 +583,7 @@ def test_seed_exact_search_false_returns_the_split_alone():
 def test_past_the_limit_the_split_is_the_design_whatever_seed_exact_search_says(monkeypatch):
     monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
     for flag in (True, False):
-        res = _fit(_panel(16), seed_exact_search=flag)
+        res = _fit(_panel(16), seed_exact_search=flag, certify_past_column_limit=False)
         assert res.mip_reports == {} and res.metadata["heuristic_arms"] == ["A"]
 
 

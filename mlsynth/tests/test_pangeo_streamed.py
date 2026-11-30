@@ -124,6 +124,10 @@ def test_cutoff_keeps_the_survivors_under_the_cap(seed, n, cap):
     assert count == 0 or count == streamed.count_at(sc, sr, streamed.threshold(sr, cut))
     if streamed.count_at(sc, sr, streamed.threshold(sr, z)) <= cap:
         assert cut == z                                       # no guess when the incumbent's cutoff fits
+    else:                                                     # the largest step that fits: one more does not
+        step = (z - Fraction(sr.bound)) / streamed.CUTOFF_STEPS
+        if count:
+            assert streamed.count_at(sc, sr, streamed.threshold(sr, cut + step)) > cap
 
 
 def test_cutoff_refuses_a_cap_below_one():
@@ -336,3 +340,118 @@ def test_verbose_reaches_the_streamed_solver(monkeypatch, caplog):
     with caplog.at_level(logging.INFO, logger=streamed.__name__):
         _fit(n, verbose=True)
     assert any("result" in r.getMessage() for r in caplog.records if r.name == streamed.__name__)
+
+
+def test_an_imposed_stratum_past_the_limit_is_certified_inside_it(monkeypatch):
+    regions = {f"A{i}": "big" if i < 12 else "small" for i in range(16)}
+    df = make_seasonal_sales_panel(units_per_arm=16, arms=("A",), T=24, seed=1)
+    df["region"] = df["unit"].map(regions)
+    monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(12, Q) - 1)   # 12 too many, 4 not
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+        res = PANGEO(dict(df=df, **BASE, max_supergeo_size=Q, compute_power=False, strata="region")).fit()
+    assert res.metadata["heuristic_strata"] == [] and res.metadata["heuristic_arms"] == []
+    assert len(res.metadata["streamed"]) == 1 and "big" in res.metadata["streamed"][0]
+    assert set(res.stratum_reports["A"]) == {"big", "small"}
+    assert res.stratum_reports["A"]["big"].search in ("proved", "certified", "node_limit", "no_survivor_design")
+    for p in res.arm_designs["A"].pairs:
+        assert {regions[u] for u in p.treatment + p.control} == {p.stratum}
+
+
+# ---------------------------------------------------------------- every stage, and the edges of the inputs
+
+def test_scorer_refuses_an_unknown_objective_and_weighted_without_weights():
+    Y = _panel(1, 6)
+    with pytest.raises(ValueError, match="Unknown objective"):
+        streamed.Scorer(np.arange(6), Y, Q, objective="nope")
+    with pytest.raises(ValueError, match="requires weights"):
+        streamed.Scorer(np.arange(6), Y, Q, objective="weighted")
+
+
+def test_threshold_of_minus_infinity_keeps_nothing():
+    Y = _panel(1, 6)
+    sr = streamed.stream_root(streamed.Scorer(np.arange(6), Y, Q), columns.min_groups(6, Q, 1))
+    assert streamed.threshold(sr, -np.inf) == -np.inf
+
+
+def test_streamed_refuses_more_pairs_than_a_design_can_hold():
+    n = 8
+    Y = _panel(6, n)
+    with pytest.raises(MlsynthConfigError, match="min_pairs"):
+        streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), min_pairs=n)
+
+
+def test_the_proof_finishes_after_a_capped_quick_search(monkeypatch, caplog):
+    n = 10
+    Y = _panel(7, n)
+    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
+    with caplog.at_level(logging.INFO, logger=streamed.__name__):
+        _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), verbose=True)
+    assert d["search"] == "proved" and d["status"] == "optimal" and d["search_start"] in ("start_design",
+                                                                                         "quick_design")
+    assert any("proof search" in r.getMessage() for r in caplog.records)
+
+
+def test_popmusic_and_the_certificate_run_after_a_capped_proof(caplog):
+    n = 12
+    Y = _panel(11, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, root = _stored(Y, n, k)
+    _, opt_lo = _optimum(pool, root, k)
+    with caplog.at_level(logging.INFO, logger=streamed.__name__), warnings.catch_warnings():
+        warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+        _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), search_node_limit=2,
+                                       popmusic_node_limit=10 ** 5, certify_node_limit=10 ** 6, verbose=True)
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "POPMUSIC" in text and "certificate" in text
+    assert d["popmusic_nodes"] >= 0 and d["certify_rounds"] >= 1
+    assert Fraction(d["dual_bound"]) <= opt_lo
+
+
+def test_the_start_is_kept_when_the_search_returns_a_dearer_design(monkeypatch):
+    """The guard behind "never worse than the start": a search that hands back a design dearer than the start (here
+    the seed partition, from a search replaced to return it) leaves the start as the design."""
+    n = 12
+    Y = _panel(0, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, root = _stored(Y, n, k)
+    best = pool.candidates(cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10 ** 9).rows)
+    seed_rows = np.array([columns.column_index(g, n) for g in columns.seed_partition(n)], dtype=np.int64)
+
+    def dear(sp, sroot, *a, **kw):                     # every group survives, so full rows are pool rows
+        return dict(search="proved", rows=np.searchsorted(sp.full_rows, seed_rows), lower=sroot.bound, nodes=1,
+                    kept=len(sp), seconds=0.0)
+    monkeypatch.setattr(columns, "_search", dear)
+    chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=best, max_columns=10 ** 6)
+    assert d["objective_value"] == pytest.approx(_cost(best), rel=1e-12)
+    assert sorted(sorted(map(int, g["members"])) for g in chosen) == \
+        sorted(sorted(map(int, g["members"])) for g in best)
+
+
+def test_verbose_sets_the_logger_to_info_when_it_has_no_level():
+    old = streamed.logger.level
+    try:
+        streamed.logger.setLevel(logging.NOTSET)
+        n = 8
+        Y = _panel(2, n)
+        streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), verbose=True)
+        assert streamed.logger.level == logging.INFO
+    finally:
+        streamed.logger.setLevel(old)
+        for h in list(streamed.logger.handlers):
+            streamed.logger.removeHandler(h)
+
+
+def test_a_proof_over_the_survivors_above_the_cutoff_is_not_an_optimum():
+    """With the cutoff below every design (the optimum's own bound, cut by a small cap), the survivors' optimum
+    lies above it: the arm's bound is the cutoff and the design is reported with a gap, not as optimal."""
+    n = 12
+    Y = _panel(0, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, root = _stored(Y, n, k)
+    best = pool.candidates(cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10 ** 9).rows)
+    with pytest.warns(PangeoCertifiedGapWarning):
+        _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=best, max_columns=60)
+    assert d["cutoff"] < d["start_upper"]
+    assert d["status"] == "certified_gap"
+    assert d["dual_bound"] == pytest.approx(d["cutoff"], rel=1e-12)

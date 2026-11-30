@@ -221,7 +221,7 @@ def test_a_stratum_past_the_column_limit_is_split_alone_and_is_named(monkeypatch
     monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(8, 2) - 1)   # 8 markets are too many, 4 are not
     with warnings.catch_warnings():
         warnings.simplefilter("error", PangeoHeuristicFallbackWarning)
-        res = _fit(df, strata="region")
+        res = _fit(df, strata="region", certify_past_column_limit=False)
     assert res.metadata["heuristic_strata"] == [("A", "big")] and res.metadata["heuristic_arms"] == ["A"]
     assert set(res.automatic_strata) == {("A", "big")}
     assert set(res.stratum_reports["A"]) == {"small"}, "only the stratum the exact path designed has a report"
@@ -237,7 +237,7 @@ def test_a_stratum_past_the_column_limit_is_split_alone_and_is_named(monkeypatch
 def test_an_unstratified_split_names_the_arm(monkeypatch):
     from mlsynth.utils.pangeo_helpers import columns
     monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(8, 2) - 1)
-    res = _fit(_panel(8))
+    res = _fit(_panel(8), certify_past_column_limit=False)
     assert set(res.automatic_strata) == {"A"}
     assert res.metadata["heuristic_arms"] == ["A"] and res.metadata["heuristic_strata"] == []
     assert res.stratum_reports == {} and res.mip_reports == {}

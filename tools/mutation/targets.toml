@@ -26109,3 +26109,111 @@ timeout = 1500.0
   find = "                   if big > DUAL_ABOVE else lift_seconds(k))"
   replace = "                   if False else lift_seconds(k))"
   models = "the price-or-bound choice at a node the dual bounds made with Clarabel's cost, which at 120 markets overstates a bound fivefold and prices sets the search should bound"
+
+[[target]]
+name = "pangeo-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_streamed.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-survivors-bound-the-arm"
+  find = "lower = max(L, min(lower_surv, cut)) if lower_surv is not None else L"
+  replace = "lower = max(L, lower_surv) if lower_surv is not None else L"
+  models = "a certificate over the survivors reported as the arm's bound, though a design above the cutoff may be cheaper than anything the survivors hold"
+
+  [[target.mutant]]
+  id = "a-survivor-is-kept-on-its-rounded-reduced-cost"
+  find = "            rc = rc - 2.0 * gwidth * (mag + abs(rc))\n            if rc <= thr"
+  replace = "            if rc <= thr"
+  models = "the survivors chosen on the floating reduced cost, without the rounding bound, so the pool differs from the stored path's and a group of a cheaper design can be dropped"
+
+  [[target.mutant]]
+  id = "the-full-row-is-the-survivor-index"
+  find = "full[out] = total"
+  replace = "full[out] = out"
+  models = "a survivor's row of the complete pool lost, so the start design and POPMUSIC's subproblems map to the wrong groups"
+
+  [[target.mutant]]
+  id = "pricing-forgets-sigma"
+  find = "scorer.run(1, pi, max(sigma, 0.0),"
+  replace = "scorer.run(1, pi, 0.0,"
+  models = "the pricing pass ignoring the dual of sum(x) >= k, so column generation stops before the LP optimum"
+
+  [[target.mutant]]
+  id = "the-bound-drops-the-group-floor"
+  find = "+ Fraction(sigma) * k + Fraction(s2)"
+  replace = "+ Fraction(s2)"
+  models = "the Lagrangian bound without the sigma * k term, a bound that no longer matches columns.lagrangian_bound at the same duals"
+
+  [[target.mutant]]
+  id = "the-cutoff-ignores-the-cap"
+  find = "    if count <= cap:\n        return z, count"
+  replace = "    if True:\n        return z, count"
+  models = "max_columns not binding: every group that survives the start design's cutoff is kept, past the memory limit"
+
+  [[target.mutant]]
+  id = "the-cutoff-is-the-lowest-that-fits"
+  find = "j = int(fit[-1])"
+  replace = "j = int(fit[0])"
+  models = "the guessed cutoff taken at L when a larger one fits, keeping almost nothing and leaving the bound at L"
+
+  [[target.mutant]]
+  id = "a-dearer-design-replaces-the-start"
+  find = "if upper > z_start:"
+  replace = "if False:"
+  models = "the design returned worse than the strata's design it started from"
+
+  [[target.mutant]]
+  id = "a-proof-above-the-cutoff-is-called-optimal"
+  find = "optimal = proved and lower_surv is not None and lower_surv <= cut"
+  replace = "optimal = proved and lower_surv is not None"
+  models = "a design proved best among the survivors reported optimal although a design above the cutoff was never searched"
+
+  [[target.mutant]]
+  id = "the-gap-is-not-warned"
+  find = "if not optimal:\n        warnings.warn("
+  replace = "if False:\n        warnings.warn("
+  models = "a certified gap returned with no PangeoCertifiedGapWarning"
+
+  [[target.mutant]]
+  id = "one-column-a-round"
+  find = "keep=columns.BATCH_PER_UNIT * n"
+  replace = "keep=1"
+  models = "pricing that adds one group a round, the root LP converging only after many more passes"
+
+  [[target.mutant]]
+  id = "column-generation-stops-after-one-round"
+  find = "if not new:"
+  replace = "if True:"
+  models = "the root LP over the seed groups only, its duals far from optimal and its bound weak"
+
+[[target]]
+name = "pangeo-streamed-wiring"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_streamed.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "past-the-limit-the-strata-are-the-design"
+  find = "if too_many and certify_past_column_limit and _cover._NUMBA:"
+  replace = "if False:"
+  models = "certify_past_column_limit accepted and documented but the streamed search never run"
+
+  [[target.mutant]]
+  id = "the-switch-is-ignored"
+  find = "if too_many and certify_past_column_limit and _cover._NUMBA:"
+  replace = "if too_many and _cover._NUMBA:"
+  models = "certify_past_column_limit=False still running the streamed search"
+
+[[target]]
+name = "pangeo-popmusic-survivors"
+module-path = "mlsynth/utils/pangeo_helpers/popmusic.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_streamed.py -q -p no:cacheprovider -x -W ignore -k popmusic"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-subproblem-reads-full-rows-as-survivor-rows"
+  find = "rows, mem = at[hit], mem[hit]"
+  replace = "rows, mem = rows[hit], mem[hit]"
+  models = "a survivor pool's subproblem reading costs at the complete pool's rows, which index other groups or none"
