@@ -18,10 +18,10 @@ workstream (phase 7).
   budgets `search_node_limit`, `popmusic_node_limit` and `certify_node_limit`
   (5M, 1M and 0.5M by default). `fast` is deprecated and changes nothing. An
   arm with more admissible groups than `columns.MAX_COLUMNS` (past 148 markets
-  at Q = 2, 50 at Q = 3, 33 at Q = 4) falls back to the clustering heuristic
-  (level-removed trajectories, PCA, hierarchical clustering into size-bounded
-  groups, best split per group) with a warning, and no gap. Phase 4b replaces
-  that fallback.
+  at Q = 2, 50 at Q = 3, 33 at Q = 4) starts from automatic strata (phase 4b)
+  and is searched from there over the groups the root bound keeps, scored as
+  they are enumerated (`streamed.py`, `certify_past_column_limit`, default
+  True): a design never worse than the strata's, with a certified gap.
 - Power: closed-form MDE from the pairs' held-out residual variance with an
   AR(1) inflation. Each pair enters with the weight the effects give it, its
   treated half's total `weight_col` value or its treated count
@@ -889,7 +889,8 @@ mean held-out cost within 10% of the whole-arm design where one exists (the
 criterion was held-out cost within 10% on every panel until 2026-11-29; see
 "Closing the twin test's gap" for why it changed); no fallback warning past
 `MAX_COLUMNS`; and the twin test's result reported, the clustering step kept
-only if it passes. Steps (1) and (2) are built (#1200, #1203, #1204).
+only if it passes. Steps (1) and (2) are built (#1200, #1203, #1204); step (3)
+is built on `claude/pangeo-streamed-survivors` ("Step 3, built" below).
 
 Closing the twin test's gap (`strata_gap.py`: the twin test's 64-market panels,
 Q = 2, strata of 16, five seeds at masking 0.0 and 2.0, every variant on the
@@ -1050,7 +1051,36 @@ power at delta = 0.2 (the planted design's RMSE is 0.08 to 0.09).
   to 0.93, the planted design included (0.08 to 0.09). That is an estimator finding,
   independent of the strata, and not resolved here.
 
-#### 4c: streamed scoring, the exact path past the column limit (measured, not built)
+#### Step 3, built: the certified search past the column limit
+
+`streamed.py` (`claude/pangeo-streamed-survivors`): the root LP by column
+generation with streamed pricing, the Lagrangian bound L in one more pass,
+elimination at the automatic strata's cost U into a pool of the survivors
+(each with its row of the complete pool), and the exact path's quick search,
+proof, POPMUSIC and certify rounds on them. The arm's bound is
+max(L, min(B, U)) for the survivors' bound B; when more than `MAX_COLUMNS`
+groups survive U, U is lowered in one pass to the largest of 1,024 steps
+between L and U that fits. PANGEO runs it by default past `MAX_COLUMNS`
+(`certify_past_column_limit=False` returns the strata's design alone). Measured
+end to end through `PANGEO(...).fit()`, every default, one thread
+(`make_seasonal_sales_panel`, seed 0, T = 60, frac_E 0.7, Q = 2):
+
+| Markets | Groups | Strata design | Cutoff U | Survivors | Design | Bound | Certified gap | Time |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 160 | 26,977,000 | 15.226 | 15.226 | 4,163,897 | 11.862 | 10.157 | 14.4% | 31 min |
+| 211 | 81,825,800 | 20.752 | 20.316 | 19,986,544 | 14.894 | 12.345 | 17.1% | 97 min |
+
+(160 from the scratch prototype of the same chain, `p4s3/proto.py`; 211 from the
+library.) At 211 the time splits into the strata (about 2.5 min), the root LP
+(21 rounds, 28 min), the survivor pass (2.5 min), the quick search (42 min, at
+its cap), the proof (13 min, at its cap), POPMUSIC (3 min, no change) and one
+certify round (4 min, at its cap). The design is 22% (160) and 28% (211)
+cheaper than the strata's. The gap is the bound's: the certify round raised
+nothing at 211, so the gap is the design over L, and closing it is the bound
+work of item #117, not this path. Acceptance met: a certified gap and no
+fallback at 211 markets.
+
+#### 4c: streamed scoring, the exact path past the column limit (measured; built as step 3 above)
 
 `MAX_COLUMNS` is a memory limit, not a time limit: the exact path scores every
 group once and keeps all of them (members, cost, both bounds, split; about 64

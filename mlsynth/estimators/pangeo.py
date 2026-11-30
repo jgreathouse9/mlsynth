@@ -156,6 +156,8 @@ class PANGEO:
                 max_stratum_size=self.config.max_stratum_size,
                 seed_exact_search=self.config.seed_exact_search,
                 compare_unstratified=self.config.compare_unstratified,
+                certify_past_column_limit=self.config.certify_past_column_limit,
+                verbose=self.config.verbose,
             )
 
             if post_df is not None and not post_df.empty:

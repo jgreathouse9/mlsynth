@@ -120,10 +120,15 @@ def rows_within(units, n: int, Q: int):
 
 
 def subproblem(pool, units, Q: int):
-    """The groups of ``pool`` (complete) inside the ascending positions ``units``, as a pool over positions into
-    ``units`` with the arm pool's costs, bounds and splits: ``(sub, rows)``, ``rows`` their rows of ``pool``."""
+    """The groups of ``pool`` inside the ascending positions ``units``, as a pool over positions into ``units`` with
+    the arm pool's costs, bounds and splits: ``(sub, rows)``, ``rows`` their rows of ``pool``. A pool of some of the
+    arm's groups (``pool.full_rows`` set, :func:`.streamed.survivors`) gives the groups inside ``units`` it holds."""
     U = np.asarray(units, dtype=np.int64)
     rows, mem = rows_within(U, int(pool.unit_indices.size), Q)
+    if pool.full_rows is not None:
+        at = np.minimum(np.searchsorted(pool.full_rows, rows), max(len(pool) - 1, 0))
+        hit = pool.full_rows[at] == rows if len(pool) else np.zeros(rows.size, dtype=bool)
+        rows, mem = at[hit], mem[hit]
     sub = columns.ColumnPool(np.arange(U.size), mem, pool.cost[rows], pool.side_a[rows], True,
                              pool.cost_lo[rows], pool.cost_up[rows])
     return sub, rows

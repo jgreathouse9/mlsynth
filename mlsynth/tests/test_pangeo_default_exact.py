@@ -157,7 +157,7 @@ def test_past_max_columns_the_arm_is_designed_on_automatic_strata_without_a_warn
     monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(n, Q) - 1)
     with warnings.catch_warnings():
         warnings.simplefilter("error", PangeoHeuristicFallbackWarning)
-        res = _fit(_df(n=n), max_supergeo_size=Q)
+        res = _fit(_df(n=n), max_supergeo_size=Q, certify_past_column_limit=False)
     assert "automatic strata" in res.metadata["solver"]
     assert res.metadata["solver_diagnostics"]["A"]["path"] == "automatic_strata"
     assert res.metadata["heuristic_arms"] == ["A"] and set(res.automatic_strata) == {"A"}

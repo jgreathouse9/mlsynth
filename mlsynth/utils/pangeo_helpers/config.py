@@ -131,8 +131,31 @@ class PANGEOConfig(BaseModel):
                     "path can design whole, start the exact search from the "
                     "split's design and return the better of the two, with "
                     "the search's certificate (True); False returns the "
-                    "split's design alone, uncertified. Past MAX_COLUMNS the "
-                    "split's design is returned either way.")
+                    "split's design alone, uncertified. Past MAX_COLUMNS see "
+                    "certify_past_column_limit.")
+    certify_past_column_limit: bool = Field(
+        default=True,
+        description="Past MAX_COLUMNS, start from the automatic strata's "
+                    "design and search every group the root LP's bound cannot "
+                    "exclude at that design's cost, without storing the rest "
+                    "(the root LP by streamed column generation, then the "
+                    "exact path's search, POPMUSIC and certify rounds on the "
+                    "survivors): the design returned is never worse than the "
+                    "strata's and carries a certified gap (mip_reports, path "
+                    "'streamed'). It takes much longer than the strata alone: "
+                    "a 160-market Q = 2 seasonal arm took about 31 minutes on "
+                    "one thread at the default budgets, against about 2.5 for "
+                    "the strata, and found a design 22% cheaper with a "
+                    "certified gap of 14.4%; a 211-market arm took 97 minutes "
+                    "and found one 28% cheaper, within 17.1%. False returns "
+                    "the strata's design "
+                    "uncertified. Needs numba.")
+    verbose: bool = Field(
+        default=False,
+        description="Log the progress of the streamed solver past MAX_COLUMNS "
+                    "(each column-generation round, the survivors, each search "
+                    "stage and the result) through the logging module, to "
+                    "stderr when no handler is configured. Silent when False.")
     compare_unstratified: bool = Field(
         default=False,
         description="With strata, also design every arm across all its geos "

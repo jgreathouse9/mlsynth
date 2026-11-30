@@ -26,8 +26,8 @@ class PangeoExcludedUnitWarning(UserWarning):
 
 class PangeoHeuristicFallbackWarning(UserWarning):
     """No longer raised: an arm with more candidate groups than the exact path scores (``columns.MAX_COLUMNS``) is
-    designed on automatic strata and reported in ``PangeoResults.automatic_strata``. Kept so that filters naming it
-    still import."""
+    started from automatic strata (``PangeoResults.automatic_strata``) and searched from there
+    (:mod:`.streamed`). Kept so that filters naming it still import."""
 
 
 class PangeoCertifiedGapWarning(UserWarning):
@@ -377,7 +377,10 @@ class PangeoResults(DesignResult):
         ``{arm_label or (arm_label, stratum_label): AutomaticStrataReport}``
         for every arm or imposed stratum designed on automatic strata (past
         ``columns.MAX_COLUMNS`` or ``max_stratum_size``). Their designs carry
-        no certificate; the pairs keep the imposed stratum's label, or none.
+        no certificate unless a search started from them: past
+        ``MAX_COLUMNS`` the streamed search (``certify_past_column_limit``),
+        whose report is in ``mip_reports``. The pairs keep the imposed
+        stratum's label, or none.
         An arm the exact path could design whole, split by
         ``max_stratum_size``, has a report here and its exact search's in
         ``mip_reports``: the split started the search.

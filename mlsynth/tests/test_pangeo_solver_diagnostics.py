@@ -104,7 +104,8 @@ class TestPipelineSurfacesDiagnostics:
         monkeypatch.setattr(columns, "MAX_COLUMNS", 10)          # the arm has more groups: automatic strata
         res = PANGEO(PANGEOConfig(
             df=df, outcome="sales", arm="arm", unitid="unit", time="time",
-            max_supergeo_size=2, compute_power=False, display_graphs=False)).fit()
+            max_supergeo_size=2, compute_power=False, display_graphs=False,
+            certify_past_column_limit=False)).fit()
         assert res.metadata["fast_candidates"] is None
         d = res.metadata["solver_diagnostics"]["A"]
         assert d["path"] == "automatic_strata"

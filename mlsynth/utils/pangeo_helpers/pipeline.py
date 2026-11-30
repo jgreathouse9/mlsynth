@@ -27,7 +27,9 @@ from .parallelism import (
 )
 from .power import compute_pangeo_power
 from .setup import PangeoInputs
+from . import cover as _cover
 from . import strata as _strata
+from . import streamed as _streamed
 from .structures import (ArmDesign, AutomaticStrataReport, MipSolveReport, PangeoExcludedUnitWarning,
                          PangeoResults, StrataPriceReport, SupergeoPair)
 
@@ -338,6 +340,8 @@ def run_pangeo(
     max_stratum_size: Optional[int] = None,
     seed_exact_search: bool = True,
     compare_unstratified: bool = False,
+    certify_past_column_limit: bool = True,
+    verbose: bool = False,
 ) -> PangeoResults:
     """Design parallel supergeo pairs within each arm.
 
@@ -391,7 +395,15 @@ def run_pangeo(
         design whole, the split's design starts the exact search, and the
         better of the two is returned with the search's certificate (True,
         default); False returns the split's design alone, with none. Past
-        ``columns.MAX_COLUMNS`` the split's design is returned either way.
+        ``columns.MAX_COLUMNS`` see ``certify_past_column_limit``.
+    certify_past_column_limit : bool
+        Past ``columns.MAX_COLUMNS``, start from the automatic strata's
+        design and search the groups the root bound cannot exclude at its
+        cost without storing the rest (:func:`.streamed.solve_streamed`):
+        a design never worse than the strata's, with a certified gap (True,
+        default, with numba); False returns the strata's design uncertified.
+    verbose : bool
+        Log the streamed solver's progress (:mod:`.streamed`).
     compare_unstratified : bool
         With strata, also design every arm across all its markets, at the Q
         the stratified design used and every other setting the same, and
@@ -402,9 +414,11 @@ def run_pangeo(
         Deprecated: passing it raises a DeprecationWarning and changes
         nothing. Every arm is designed by the exact path, except an arm or
         stratum past ``max_stratum_size`` or with more candidate groups than
-        ``columns.MAX_COLUMNS``, which is designed on automatic strata, has no
-        certificate, is reported in ``results.automatic_strata`` and is listed
-        in ``metadata["heuristic_arms"]``.
+        ``columns.MAX_COLUMNS``, which is designed on automatic strata
+        (reported in ``results.automatic_strata``). Past ``MAX_COLUMNS`` that
+        design starts the streamed search (``certify_past_column_limit``);
+        an arm left with the strata's design alone has no certificate and is
+        listed in ``metadata["heuristic_arms"]``.
     assignment_seed : int
         Seed of the fair coin drawn in each pair, after the pairs are chosen,
         to decide which half is treated (:func:`_coin_flips`). The pairs do
@@ -467,6 +481,8 @@ def run_pangeo(
             search_node_limit=search_node_limit,
             max_stratum_size=max_stratum_size,
             seed_exact_search=seed_exact_search,
+            certify_past_column_limit=certify_past_column_limit,
+            verbose=verbose,
         )
     if max_supergeo_size < 1:
         from ...exceptions import MlsynthConfigError
@@ -540,6 +556,20 @@ def run_pangeo(
             X, halves = cost_rows()
             start, diag, auto = _design_on_automatic_strata(
                 idx, exact, X, halves, max_supergeo_size, max_stratum_size, cell_min_pairs, where)
+            if too_many and certify_past_column_limit and _cover._NUMBA:
+                # The strata's design starts a search over every group the root bound cannot exclude at its cost,
+                # scored as it is enumerated and kept only when it survives (streamed.py): never worse than the
+                # strata's design, and certified.
+                chosen, sdiag = _streamed.solve_streamed(
+                    idx, Y[:, e_idx], max_supergeo_size, start=start, min_pairs=cell_min_pairs,
+                    objective=objective, weights=weights, cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
+                    unit_weights=uw, search_node_limit=search_node_limit,
+                    popmusic_node_limit=popmusic_node_limit, certify_node_limit=certify_node_limit,
+                    verbose=verbose)
+                sdiag = dict(sdiag, strata_sizes=diag["strata_sizes"], skipped_unions=diag["skipped_unions"],
+                             excluded_units=[])
+                streamed_where.append(where)
+                return chosen, sdiag, MipSolveReport.from_diagnostics(sdiag), auto, False
             if too_many or not seed_exact_search:
                 return start, diag, None, auto, True
         # Every group scored in compiled code; the MIP sees only the
@@ -572,6 +602,7 @@ def run_pangeo(
     chosen_by_arm = {}
     fell_back = []
     heuristic_strata = []
+    streamed_where = []
     automatic = {}
     stratified = bool(inputs.cells)
     cell_min_pairs = 1 if stratified else min_pairs
@@ -663,12 +694,16 @@ def run_pangeo(
         "T_pre": T0,
         "solver": ("automatic strata, each designed exactly (more candidate groups than MAX_COLUMNS or more "
                    "markets than max_stratum_size)"
-                   if fell_back else "sorted pairing (closed form)" if closed_form
+                   if fell_back else
+                   "automatic strata, then the exact-cover search over the groups the root bound keeps, scored as "
+                   "they are enumerated (more candidate groups than MAX_COLUMNS)"
+                   if streamed_where else "sorted pairing (closed form)" if closed_form
                    else "Edmonds blossom matching" if pairs_path
                    else "cvxpy/HiGHS set-partitioning MIP"),
         "fast_candidates": None,
         "automatic_strata": {key: dataclasses.asdict(rep) for key, rep in automatic.items()},
         "heuristic_arms": list(fell_back),
+        "streamed": list(streamed_where),
         "strata": list(inputs.strata_names) if stratified else None,
         "heuristic_strata": list(heuristic_strata),
         "merged_strata": {arm: dict(record) for arm, record in inputs.merged_strata.items()},
@@ -708,6 +743,8 @@ def run_pangeo(
             certify_node_limit=certify_node_limit,
             popmusic_node_limit=popmusic_node_limit,
             search_node_limit=search_node_limit,
+            certify_past_column_limit=certify_past_column_limit,
+            verbose=verbose,
         )
         metadata["q_sweep"], _ = _sweep_designs(
             inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs)
@@ -884,6 +921,8 @@ def _auto_select_q(
     search_node_limit: Optional[int] = None,
     max_stratum_size: Optional[int] = None,
     seed_exact_search: bool = True,
+    certify_past_column_limit: bool = True,
+    verbose: bool = False,
 ) -> PangeoResults:
     """Choose Q automatically from a sweep over feasible sizes.
 
@@ -911,6 +950,8 @@ def _auto_select_q(
         search_node_limit=search_node_limit,
         max_stratum_size=max_stratum_size,
         seed_exact_search=seed_exact_search,
+        certify_past_column_limit=certify_past_column_limit,
+        verbose=verbose,
     )
     sweep, results = _sweep_designs(
         inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs)
