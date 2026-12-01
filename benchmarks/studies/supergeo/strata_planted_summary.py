@@ -27,9 +27,9 @@ for path in sys.argv[1:]:
             rej = [float(x) for x in f[16:]]
             C[(sigma, s, k, est)].append((float(f[8]), rel, bias, cover, *rej))
         elif f[0] == "T":
-            TT[(sigma, float(f[2]))].append(tuple(float(f[i]) for i in (6, 9, 12, 15) if f[i - 1] != "total"))
+            TT[(sigma, float(f[2]))].append(tuple(float(f[i]) for i in (6, 9, 12, 15, 18) if f[i - 1] != "total"))
 
-K = tuple(k for k in ("exact", "planted", "clu0", "clu", "rnd0", "rnd", "anti0", "anti")
+K = tuple(k for k in ("exact", "planted", "clu0", "clu", "rnd0", "rnd", "anti0", "anti", "lp0", "lp")
           if any(key[2] == k for key in A))
 for sigma in sorted({k[0] for k in SIM}):
     print(f"\n== sigma {sigma}: A (means over seeds; kept = share of planted groups inside one stratum; found = share "
@@ -52,6 +52,6 @@ for sigma in sorted({k[0] for k in SIM}):
                 pw = "/".join(f"{v:.2f}" for v in x[:, 5:].mean(axis=0))
                 cells.append(f"{x[:, 1].mean():.2f} c{x[:, 3].mean():.2f} {x[:, 4].mean():.2f} {pw}".rjust(24))
             print(f"{s:5.2f} | " + " | ".join(cells))
-    print(f"\n-- sigma {sigma}: seconds, mean (exact / clu / rnd / anti)")
+    print(f"\n-- sigma {sigma}: seconds, mean (exact / clu / rnd / anti / lp)")
     for s in sorted({k[1] for k in TT if k[0] == sigma}):
         x = np.array(TT[(sigma, s)]); print(f"{s:5.2f}  " + " / ".join(f"{v:.1f}" for v in x.mean(axis=0)))
