@@ -1198,6 +1198,44 @@ all use, and the re-solves decide the rest. The partition step is settled;
 Träff's direct k-way moves and a better partition search are not taken up.
 Next: strata of unequal sizes, then the LP strata past the column limit.
 
+Unequal strata sizes (negative). `kl_partition` and `lp_strata` take bounds
+[lo, hi]: passes of single moves alternate with the swap passes, so a stratum
+can grow or shrink instead of splitting a group to fill its size. At 64 markets
+under a cap of 16, four strata are full, so slack needs a fifth: the arms are
+the shipped four of 16 (eq4), five equal strata of 12 or 13 (eq5, which
+separates the fifth stratum from the slack), and five with sizes free in
+[8, 16] (sl5). Scratch, 90 panels (the 80 above plus sigma 0.5 at s = 2),
+through `strata_planted.strata_designs`. Cost over the exact design's after
+the re-solves:
+
+| sigma | s | Kept: eq4 / eq5 / sl5 | Strata alone | After re-solves | sl5 better / worse than eq4 |
+| --- | --- | --- | --- | --- | --- |
+| 0.5 | 0 | 0.872 / 0.839 / 0.866 | 1.35 / 3.07 / 1.64 | 1.004 / 1.007 / 1.042 | 1 / 4 |
+| 0.5 | 0.25 | 0.699 / 0.671 / 0.687 | 1.78 / 2.76 / 2.34 | 1.073 / 1.054 / 1.056 | 6 / 3 |
+| 0.5 | 0.5 | 0.680 / 0.645 / 0.661 | 1.97 / 3.58 / 2.56 | 1.098 / 1.118 / 1.106 | 6 / 4 |
+| 0.5 | 1 | 0.708 / 0.672 / 0.690 | 2.08 / 4.84 / 2.97 | 1.125 / 1.226 / 1.229 | 2 / 7 |
+| 0.5 | 2 | 1.000 / 0.938 / 1.000 | 1.00 / 9.40 / 1.00 | 1.000 / 1.681 / 1.000 | 0 / 0 |
+| 2.0 | 0 | 0.711 / 0.679 / 0.702 | 1.16 / 1.97 / 1.45 | 1.025 / 1.043 / 1.029 | 5 / 4 |
+| 2.0 | 0.5 | 0.720 / 0.682 / 0.703 | 1.15 / 2.09 / 1.56 | 1.027 / 1.038 / 1.053 | 5 / 5 |
+| 2.0 | 1 | 0.720 / 0.678 / 0.688 | 1.19 / 2.20 / 1.65 | 1.022 / 1.053 / 1.062 | 0 / 10 |
+| 2.0 | 2 | 0.689 / 0.652 / 0.678 | 1.40 / 2.60 / 1.90 | 1.054 / 1.060 / 1.138 | 2 / 8 |
+
+- Over the 90 panels the free sizes raise the final cost by 0.032 (standard
+  error 0.009), better on 27 and worse on 45. Five equal strata raise it by
+  0.095 (0.024), by 0.68 at sigma 0.5, s = 2, where the size 13 splits planted
+  groups of four.
+- The slack recovers the affinity a fifth stratum loses (0.866 against 0.839
+  at s = 0) and the planted groups at s = 2, but not the cost: strata of 8 to
+  12 hold fewer candidate groups for the exact solve and for the re-solves
+  than strata of 16, and that loss is larger than what the slack keeps.
+- Kept and design cost move apart again, as with the restarts above: the
+  affinity is not the quantity the design pays for past the first strata.
+
+So the strata stay as they are: the fewest that fit the cap, equal in size.
+The bounds stay in the study code (the tests pin them), not in the library.
+The partition side of the LP strata is settled; next is building them past the
+column limit.
+
 LP affinity inside the exact range (queued, not started). The LP-guided strata
 (`strata_lp.py`) group markets by the root LP's affinity A_ij, the LP weight of
 the groups holding both i and j, where every earlier step grouped them by the
