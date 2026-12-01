@@ -1084,6 +1084,37 @@ RMSE over the planted design's, after the re-solves:
   built from the cost itself, from which markets form cheap groups: the root
   LP's groups and the groups its bound keeps (next).
 
+LP affinity inside the exact range (queued, not started). The LP-guided strata
+(`strata_lp.py`) group markets by the root LP's affinity A_ij, the LP weight of
+the groups holding both i and j, where every earlier step grouped them by the
+distance between their paths. Two steps of the exact path still use path
+distance, and one more test could use the affinity:
+
+1. POPMUSIC's clusters (`popmusic.clusters`) and the strata path's neighbourhood
+   re-solves (`strata.resolve_neighbourhoods`) gather a design's groups by the
+   distance between their centroids. The planted-design studies show the cheap
+   regroupings join markets far apart, and at 120 markets POPMUSIC improved
+   nothing from its start (phase 3, POPMUSIC). The test: clusters of the groups
+   whose markets share the most affinity, against the centroid clusters, at the
+   same node budget on the 120-market arms; measured by the final design and its
+   certified gap.
+2. An exact split. Every design that costs at most z uses only groups with
+   reduced cost at most z - L, so when those groups, read as links between their
+   markets, fall into several connected pieces, the arm is several independent
+   arms and each is solved alone with its proof. The root LP is fractional in
+   one piece (phase 4c), so the expectation is one piece; the check takes
+   minutes, and a near-split would point at branching on the few groups that
+   join the pieces.
+3. Ryan-Foster branching (#117) branches on whether two markets share a group;
+   the LP's mass on that event is A_ij, so the affinity is already the quantity
+   that branching rule reads.
+
+Not on this list: partition-based bounds (overlapping blocks plateau near 11%,
+#121) and multilevel coarsening, which fixes strongly paired markets
+heuristically where the exact search does not need it. Taken up after the
+LP-guided strata are built past the column limit, unless they show a large gain
+first.
+
 #### Step 3, built: the certified search past the column limit
 
 `streamed.py` (`claude/pangeo-streamed-survivors`): the root LP by column
