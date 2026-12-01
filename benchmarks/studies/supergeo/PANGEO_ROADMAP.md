@@ -1051,6 +1051,39 @@ power at delta = 0.2 (the planted design's RMSE is 0.08 to 0.09).
   to 0.93, the planted design included (0.08 to 0.09). That is an estimator finding,
   independent of the strata, and not resolved here.
 
+Anticlustered strata on the planted design (negative). The clustered strata put
+similar markets together, and the planted design's good groups join dissimilar
+ones, so the opposite criterion was tried: anticlustering, which maximises the
+within-stratum sum of squares on the cost's rows so that every stratum spreads
+over the arm (`strata_anti.py`, an exchange method from seeded random starts;
+the anticlustering problem of Papenberg and Klau, cited at phase 4c). Same
+harness and grid as "Strata on a planted design" (`strata_planted.py`, arms
+anti0 and anti), at main 649d5f01. A container restart stopped the grid after
+64 of its 100 panels (logs in `strata_anti_results/`): sigma 0.5 at s = 0
+(7 seeds), 1 and 2 (19 panels between them); sigma 2.0 at every s but 0.5 (9
+seeds at s = 0.5 and 2). The panels missing fall where every arm already
+agreed. Cost over the exact design's in sample, and the sign-flip contrast's
+RMSE over the planted design's, after the re-solves:
+
+| sigma | s | Strata alone: clustered / random / anti | After re-solves: clustered / random / anti | RMSE: clustered / random / anti |
+| --- | --- | --- | --- | --- |
+| 0.5 | 0 | 1.15 / 3.09 / 3.25 | 1.01 / 1.03 / 1.01 | 1.02 / 0.95 / 0.98 |
+| 0.5 | 1 | 2.12 / 3.01 / 3.19 | 1.22 / 1.20 / 1.23 | 1.45 / 1.64 / 1.54 |
+| 0.5 | 2 | 4.06 / 6.09 / 6.75 | 1.75 / 1.86 / 1.81 | 2.03 / 2.14 / 1.97 |
+| 2.0 | 2 | 1.42 / 1.68 / 1.71 | 1.10 / 1.09 / 1.08 | 1.35 / 1.32 / 1.25 |
+
+- As a start, anticlustered strata are the dearest at every spread, a little
+  above random ones: they keep 0 to 3% of planted groups inside one stratum,
+  the random rate.
+- After the re-solves the three end level, as clustered and random did before.
+  The anticlustered RMSE is a little lower than the clustered at s = 2 and a
+  little higher at s = 1, inside the spread across seeds.
+- Why: spreading each stratum over the arm does not put a market with its own
+  complementary partners. A group of four lands inside one stratum of 16 about
+  as often as by chance. Strata that keep the cheap groups whole have to be
+  built from the cost itself, from which markets form cheap groups: the root
+  LP's groups and the groups its bound keeps (next).
+
 #### Step 3, built: the certified search past the column limit
 
 `streamed.py` (`claude/pangeo-streamed-survivors`): the root LP by column

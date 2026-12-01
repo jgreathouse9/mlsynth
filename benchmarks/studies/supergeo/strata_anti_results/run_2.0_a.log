@@ -1,0 +1,476 @@
+# n 64, Q 2, r 4, TD 52, TH 52, TP 13, strata of at most 16, sigma 2.0, reps 400, deltas (0.1, 0.2, 0.4)
+A s 0.00 seed  0 sim 0.482   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.00 seed  0 sim 0.482 planted kept   -   found 1.000 in  1.837 out  0.861 groups  16
+A s 0.00 seed  0 sim 0.482    clu0 kept 0.812 found 0.000 in  1.229 out  0.986 groups  16
+A s 0.00 seed  0 sim 0.482     clu kept 0.812 found 0.000 in  1.055 out  1.007 groups  16
+A s 0.00 seed  0 sim 0.482    rnd0 kept 0.000 found 0.000 in  1.402 out  1.087 groups  16
+A s 0.00 seed  0 sim 0.482     rnd kept 0.000 found 0.000 in  1.023 out  1.061 groups  16
+A s 0.00 seed  0 sim 0.482   anti0 kept 0.000 found 0.000 in  1.479 out  1.134 groups  16
+A s 0.00 seed  0 sim 0.482    anti kept 0.000 found 0.000 in  1.020 out  1.031 groups  16
+C s 0.00 seed  0   exact   ri rmse  0.1829 rel  1.063 bias +0.0032 cover 0.938 rej 0.062 0.102 0.207 0.585
+C s 0.00 seed  0   exact adid rmse  0.2404 rel  1.263 bias +0.0644 cover 0.802 rej 0.198 0.287 0.448 0.708
+C s 0.00 seed  0 planted   ri rmse  0.1720 rel  1.000 bias +0.0065 cover 0.927 rej 0.072 0.110 0.228 0.618
+C s 0.00 seed  0 planted adid rmse  0.1904 rel  1.000 bias +0.1206 cover 0.950 rej 0.050 0.152 0.330 0.730
+C s 0.00 seed  0    clu0   ri rmse  0.1789 rel  1.040 bias +0.0111 cover 0.970 rej 0.043 0.102 0.233 0.535
+C s 0.00 seed  0    clu0 adid rmse  0.2284 rel  1.200 bias +0.0955 cover 0.825 rej 0.175 0.295 0.460 0.767
+C s 0.00 seed  0     clu   ri rmse  0.1587 rel  0.923 bias -0.0058 cover 0.938 rej 0.058 0.083 0.182 0.640
+C s 0.00 seed  0     clu adid rmse  0.2168 rel  1.139 bias +0.0604 cover 0.828 rej 0.172 0.270 0.453 0.743
+C s 0.00 seed  0    rnd0   ri rmse  0.1633 rel  0.949 bias +0.0030 cover 0.943 rej 0.058 0.092 0.182 0.603
+C s 0.00 seed  0    rnd0 adid rmse  0.2407 rel  1.264 bias +0.0866 cover 0.890 rej 0.110 0.180 0.335 0.685
+C s 0.00 seed  0     rnd   ri rmse  0.1402 rel  0.815 bias -0.0118 cover 0.950 rej 0.055 0.062 0.210 0.713
+C s 0.00 seed  0     rnd adid rmse  0.2089 rel  1.097 bias +0.0624 cover 0.870 rej 0.130 0.240 0.367 0.757
+C s 0.00 seed  0   anti0   ri rmse  0.1484 rel  0.862 bias +0.0108 cover 0.968 rej 0.040 0.080 0.210 0.670
+C s 0.00 seed  0   anti0 adid rmse  0.2492 rel  1.309 bias +0.0993 cover 0.850 rej 0.150 0.265 0.420 0.682
+C s 0.00 seed  0    anti   ri rmse  0.2053 rel  1.193 bias +0.0224 cover 0.970 rej 0.030 0.055 0.125 0.430
+C s 0.00 seed  0    anti adid rmse  0.2374 rel  1.247 bias +0.0797 cover 0.775 rej 0.225 0.318 0.440 0.745
+T s 0.00 seed  0 exact 39.9 s clu 5.7 s rnd 21.8 s anti 20.5 s total 122.2 s
+A s 0.00 seed  1 sim 0.496   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.00 seed  1 sim 0.496 planted kept   -   found 1.000 in  1.870 out  0.809 groups  16
+A s 0.00 seed  1 sim 0.496    clu0 kept 0.875 found 0.000 in  1.234 out  0.851 groups  16
+A s 0.00 seed  1 sim 0.496     clu kept 0.875 found 0.000 in  1.040 out  0.940 groups  16
+A s 0.00 seed  1 sim 0.496    rnd0 kept 0.000 found 0.000 in  1.471 out  1.192 groups  16
+A s 0.00 seed  1 sim 0.496     rnd kept 0.000 found 0.000 in  1.028 out  0.911 groups  16
+A s 0.00 seed  1 sim 0.496   anti0 kept 0.000 found 0.000 in  1.480 out  1.091 groups  16
+A s 0.00 seed  1 sim 0.496    anti kept 0.000 found 0.000 in  1.075 out  1.013 groups  16
+C s 0.00 seed  1   exact   ri rmse  0.1991 rel  1.427 bias +0.0001 cover 0.953 rej 0.048 0.068 0.122 0.407
+C s 0.00 seed  1   exact adid rmse  0.2208 rel  1.075 bias +0.0652 cover 0.820 rej 0.180 0.297 0.465 0.772
+C s 0.00 seed  1 planted   ri rmse  0.1395 rel  1.000 bias -0.0098 cover 0.948 rej 0.052 0.100 0.207 0.738
+C s 0.00 seed  1 planted adid rmse  0.2055 rel  1.000 bias +0.1133 cover 0.943 rej 0.058 0.135 0.345 0.703
+C s 0.00 seed  1    clu0   ri rmse  0.2098 rel  1.504 bias +0.0068 cover 0.945 rej 0.050 0.070 0.142 0.403
+C s 0.00 seed  1    clu0 adid rmse  0.2055 rel  1.000 bias +0.0887 cover 0.875 rej 0.125 0.237 0.415 0.797
+C s 0.00 seed  1     clu   ri rmse  0.1669 rel  1.197 bias +0.0063 cover 0.960 rej 0.040 0.075 0.152 0.547
+C s 0.00 seed  1     clu adid rmse  0.2360 rel  1.149 bias +0.0746 cover 0.818 rej 0.182 0.295 0.427 0.770
+C s 0.00 seed  1    rnd0   ri rmse  0.2364 rel  1.695 bias -0.0213 cover 0.948 rej 0.050 0.052 0.098 0.307
+C s 0.00 seed  1    rnd0 adid rmse  0.2373 rel  1.155 bias +0.0844 cover 0.868 rej 0.133 0.223 0.370 0.657
+C s 0.00 seed  1     rnd   ri rmse  0.1882 rel  1.349 bias +0.0010 cover 0.963 rej 0.028 0.072 0.115 0.372
+C s 0.00 seed  1     rnd adid rmse  0.2214 rel  1.077 bias +0.0678 cover 0.820 rej 0.180 0.278 0.420 0.738
+C s 0.00 seed  1   anti0   ri rmse  0.2159 rel  1.548 bias +0.0163 cover 0.955 rej 0.043 0.060 0.128 0.338
+C s 0.00 seed  1   anti0 adid rmse  0.2583 rel  1.257 bias +0.1014 cover 0.845 rej 0.155 0.240 0.393 0.708
+C s 0.00 seed  1    anti   ri rmse  0.1573 rel  1.128 bias +0.0095 cover 0.920 rej 0.080 0.115 0.235 0.695
+C s 0.00 seed  1    anti adid rmse  0.2034 rel  0.990 bias +0.0712 cover 0.877 rej 0.122 0.235 0.415 0.782
+T s 0.00 seed  1 exact 23.0 s clu 5.8 s rnd 29.8 s anti 8.7 s total 102.6 s
+A s 0.00 seed  2 sim 0.449   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.00 seed  2 sim 0.449 planted kept   -   found 1.000 in  1.641 out  0.879 groups  16
+A s 0.00 seed  2 sim 0.449    clu0 kept 0.688 found 0.000 in  1.247 out  1.049 groups  16
+A s 0.00 seed  2 sim 0.449     clu kept 0.688 found 0.000 in  1.021 out  0.915 groups  16
+A s 0.00 seed  2 sim 0.449    rnd0 kept 0.000 found 0.000 in  1.410 out  0.979 groups  16
+A s 0.00 seed  2 sim 0.449     rnd kept 0.000 found 0.000 in  1.041 out  1.058 groups  16
+A s 0.00 seed  2 sim 0.449   anti0 kept 0.000 found 0.000 in  1.553 out  1.018 groups  16
+A s 0.00 seed  2 sim 0.449    anti kept 0.000 found 0.000 in  1.037 out  0.981 groups  16
+C s 0.00 seed  2   exact   ri rmse  0.1661 rel  0.847 bias +0.0053 cover 0.968 rej 0.033 0.087 0.230 0.610
+C s 0.00 seed  2   exact adid rmse  0.1907 rel  0.940 bias +0.0437 cover 0.840 rej 0.160 0.263 0.443 0.812
+C s 0.00 seed  2 planted   ri rmse  0.1960 rel  1.000 bias +0.0076 cover 0.955 rej 0.048 0.080 0.172 0.435
+C s 0.00 seed  2 planted adid rmse  0.2029 rel  1.000 bias +0.0457 cover 0.907 rej 0.092 0.147 0.330 0.693
+C s 0.00 seed  2    clu0   ri rmse  0.2433 rel  1.241 bias -0.0126 cover 0.945 rej 0.055 0.043 0.077 0.247
+C s 0.00 seed  2    clu0 adid rmse  0.2084 rel  1.027 bias +0.0325 cover 0.853 rej 0.147 0.190 0.352 0.690
+C s 0.00 seed  2     clu   ri rmse  0.2033 rel  1.037 bias +0.0009 cover 0.945 rej 0.070 0.110 0.205 0.472
+C s 0.00 seed  2     clu adid rmse  0.1760 rel  0.868 bias +0.0381 cover 0.863 rej 0.138 0.225 0.400 0.818
+C s 0.00 seed  2    rnd0   ri rmse  0.2074 rel  1.058 bias +0.0084 cover 0.917 rej 0.080 0.125 0.220 0.507
+C s 0.00 seed  2    rnd0 adid rmse  0.2111 rel  1.040 bias +0.0515 cover 0.880 rej 0.120 0.207 0.340 0.675
+C s 0.00 seed  2     rnd   ri rmse  0.2168 rel  1.106 bias -0.0209 cover 0.953 rej 0.045 0.065 0.077 0.268
+C s 0.00 seed  2     rnd adid rmse  0.1886 rel  0.930 bias +0.0244 cover 0.882 rej 0.117 0.198 0.335 0.745
+C s 0.00 seed  2   anti0   ri rmse  0.2062 rel  1.052 bias -0.0101 cover 0.945 rej 0.055 0.075 0.142 0.385
+C s 0.00 seed  2   anti0 adid rmse  0.2295 rel  1.131 bias +0.0507 cover 0.873 rej 0.128 0.205 0.310 0.685
+C s 0.00 seed  2    anti   ri rmse  0.1428 rel  0.728 bias -0.0129 cover 0.970 rej 0.030 0.080 0.175 0.672
+C s 0.00 seed  2    anti adid rmse  0.1808 rel  0.891 bias +0.0263 cover 0.887 rej 0.113 0.207 0.388 0.752
+T s 0.00 seed  2 exact 16.5 s clu 4.4 s rnd 7.8 s anti 6.0 s total 68.9 s
+A s 0.00 seed  3 sim 0.480   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.00 seed  3 sim 0.480 planted kept   -   found 1.000 in  1.778 out  0.973 groups  16
+A s 0.00 seed  3 sim 0.480    clu0 kept 0.750 found 0.000 in  1.186 out  1.042 groups  16
+A s 0.00 seed  3 sim 0.480     clu kept 0.750 found 0.000 in  1.048 out  1.038 groups  16
+A s 0.00 seed  3 sim 0.480    rnd0 kept 0.000 found 0.000 in  1.414 out  1.108 groups  16
+A s 0.00 seed  3 sim 0.480     rnd kept 0.000 found 0.000 in  1.018 out  1.010 groups  16
+A s 0.00 seed  3 sim 0.480   anti0 kept 0.000 found 0.000 in  1.457 out  1.068 groups  16
+A s 0.00 seed  3 sim 0.480    anti kept 0.000 found 0.000 in  1.027 out  1.022 groups  16
+C s 0.00 seed  3   exact   ri rmse  0.2131 rel  1.009 bias -0.0048 cover 0.930 rej 0.070 0.087 0.152 0.435
+C s 0.00 seed  3   exact adid rmse  0.2175 rel  0.886 bias +0.1165 cover 0.787 rej 0.212 0.403 0.593 0.868
+C s 0.00 seed  3 planted   ri rmse  0.2113 rel  1.000 bias +0.0145 cover 0.943 rej 0.065 0.092 0.180 0.460
+C s 0.00 seed  3 planted adid rmse  0.2456 rel  1.000 bias +0.1885 cover 0.760 rej 0.240 0.438 0.637 0.935
+C s 0.00 seed  3    clu0   ri rmse  0.1925 rel  0.911 bias +0.0046 cover 0.960 rej 0.040 0.072 0.140 0.443
+C s 0.00 seed  3    clu0 adid rmse  0.2043 rel  0.832 bias +0.1501 cover 0.815 rej 0.185 0.415 0.693 0.963
+C s 0.00 seed  3     clu   ri rmse  0.2120 rel  1.003 bias -0.0100 cover 0.925 rej 0.075 0.075 0.147 0.405
+C s 0.00 seed  3     clu adid rmse  0.2214 rel  0.901 bias +0.1230 cover 0.743 rej 0.258 0.405 0.600 0.905
+C s 0.00 seed  3    rnd0   ri rmse  0.2169 rel  1.026 bias +0.0121 cover 0.925 rej 0.077 0.090 0.152 0.432
+C s 0.00 seed  3    rnd0 adid rmse  0.2353 rel  0.958 bias +0.1710 cover 0.750 rej 0.250 0.438 0.642 0.920
+C s 0.00 seed  3     rnd   ri rmse  0.1529 rel  0.723 bias -0.0145 cover 0.963 rej 0.037 0.068 0.172 0.640
+C s 0.00 seed  3     rnd adid rmse  0.1797 rel  0.732 bias +0.1122 cover 0.850 rej 0.150 0.347 0.613 0.932
+C s 0.00 seed  3   anti0   ri rmse  0.2000 rel  0.946 bias +0.0190 cover 0.953 rej 0.045 0.080 0.163 0.448
+C s 0.00 seed  3   anti0 adid rmse  0.2268 rel  0.923 bias +0.1686 cover 0.797 rej 0.203 0.403 0.660 0.940
+C s 0.00 seed  3    anti   ri rmse  0.1636 rel  0.774 bias +0.0058 cover 0.945 rej 0.052 0.122 0.220 0.618
+C s 0.00 seed  3    anti adid rmse  0.1976 rel  0.804 bias +0.1281 cover 0.800 rej 0.200 0.420 0.637 0.948
+T s 0.00 seed  3 exact 18.7 s clu 3.8 s rnd 22.9 s anti 11.9 s total 89.8 s
+A s 0.00 seed  4 sim 0.430   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.00 seed  4 sim 0.430 planted kept   -   found 1.000 in  1.784 out  0.928 groups  16
+A s 0.00 seed  4 sim 0.430    clu0 kept 0.875 found 0.000 in  1.273 out  1.073 groups  16
+A s 0.00 seed  4 sim 0.430     clu kept 0.875 found 0.000 in  1.037 out  1.032 groups  16
+A s 0.00 seed  4 sim 0.430    rnd0 kept 0.000 found 0.000 in  1.437 out  1.125 groups  16
+A s 0.00 seed  4 sim 0.430     rnd kept 0.000 found 0.000 in  1.052 out  1.005 groups  16
+A s 0.00 seed  4 sim 0.430   anti0 kept 0.000 found 0.000 in  1.523 out  1.167 groups  16
+A s 0.00 seed  4 sim 0.430    anti kept 0.000 found 0.000 in  1.032 out  1.035 groups  16
+C s 0.00 seed  4   exact   ri rmse  0.2051 rel  1.653 bias -0.0075 cover 0.945 rej 0.055 0.075 0.155 0.405
+C s 0.00 seed  4   exact adid rmse  0.2148 rel  0.786 bias +0.0943 cover 0.853 rej 0.147 0.263 0.453 0.820
+C s 0.00 seed  4 planted   ri rmse  0.1241 rel  1.000 bias +0.0094 cover 0.943 rej 0.058 0.110 0.310 0.882
+C s 0.00 seed  4 planted adid rmse  0.2733 rel  1.000 bias +0.1952 cover 0.873 rej 0.128 0.250 0.405 0.762
+C s 0.00 seed  4    clu0   ri rmse  0.1604 rel  1.293 bias -0.0009 cover 0.958 rej 0.040 0.087 0.170 0.585
+C s 0.00 seed  4    clu0 adid rmse  0.2420 rel  0.886 bias +0.1377 cover 0.840 rej 0.160 0.302 0.490 0.775
+C s 0.00 seed  4     clu   ri rmse  0.2118 rel  1.707 bias -0.0029 cover 0.938 rej 0.062 0.085 0.125 0.422
+C s 0.00 seed  4     clu adid rmse  0.2076 rel  0.760 bias +0.1126 cover 0.873 rej 0.128 0.302 0.500 0.853
+C s 0.00 seed  4    rnd0   ri rmse  0.2017 rel  1.625 bias +0.0066 cover 0.968 rej 0.033 0.058 0.130 0.403
+C s 0.00 seed  4    rnd0 adid rmse  0.2322 rel  0.850 bias +0.1332 cover 0.887 rej 0.113 0.230 0.393 0.752
+C s 0.00 seed  4     rnd   ri rmse  0.1678 rel  1.352 bias -0.0090 cover 0.943 rej 0.055 0.090 0.160 0.542
+C s 0.00 seed  4     rnd adid rmse  0.2155 rel  0.789 bias +0.0961 cover 0.865 rej 0.135 0.273 0.445 0.777
+C s 0.00 seed  4   anti0   ri rmse  0.2191 rel  1.766 bias -0.0140 cover 0.953 rej 0.045 0.048 0.100 0.330
+C s 0.00 seed  4   anti0 adid rmse  0.3121 rel  1.142 bias +0.1374 cover 0.762 rej 0.237 0.315 0.417 0.667
+C s 0.00 seed  4    anti   ri rmse  0.2405 rel  1.938 bias +0.0105 cover 0.945 rej 0.052 0.083 0.152 0.360
+C s 0.00 seed  4    anti adid rmse  0.2348 rel  0.859 bias +0.1074 cover 0.802 rej 0.198 0.315 0.495 0.812
+T s 0.00 seed  4 exact 17.1 s clu 18.0 s rnd 3.5 s anti 39.3 s total 126.7 s
+A s 0.00 seed  5 sim 0.606   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.00 seed  5 sim 0.606 planted kept   -   found 1.000 in  1.904 out  0.934 groups  16
+A s 0.00 seed  5 sim 0.606    clu0 kept 0.875 found 0.062 in  1.261 out  1.158 groups  16
+A s 0.00 seed  5 sim 0.606     clu kept 0.875 found 0.000 in  1.040 out  1.083 groups  16
+A s 0.00 seed  5 sim 0.606    rnd0 kept 0.000 found 0.000 in  1.412 out  1.064 groups  16
+A s 0.00 seed  5 sim 0.606     rnd kept 0.000 found 0.000 in  1.014 out  1.059 groups  16
+A s 0.00 seed  5 sim 0.606   anti0 kept 0.000 found 0.000 in  1.497 out  1.134 groups  16
+A s 0.00 seed  5 sim 0.606    anti kept 0.000 found 0.000 in  1.036 out  1.070 groups  16
+C s 0.00 seed  5   exact   ri rmse  0.1609 rel  1.195 bias +0.0015 cover 0.930 rej 0.068 0.105 0.203 0.688
+C s 0.00 seed  5   exact adid rmse  0.1605 rel  0.809 bias +0.0629 cover 0.935 rej 0.065 0.177 0.407 0.815
+C s 0.00 seed  5 planted   ri rmse  0.1347 rel  1.000 bias -0.0014 cover 0.917 rej 0.075 0.120 0.278 0.835
+C s 0.00 seed  5 planted adid rmse  0.1983 rel  1.000 bias +0.1216 cover 0.968 rej 0.033 0.125 0.302 0.738
+C s 0.00 seed  5    clu0   ri rmse  0.1497 rel  1.112 bias +0.0167 cover 0.948 rej 0.048 0.085 0.220 0.705
+C s 0.00 seed  5    clu0 adid rmse  0.1964 rel  0.990 bias +0.1071 cover 0.900 rej 0.100 0.237 0.420 0.868
+C s 0.00 seed  5     clu   ri rmse  0.1504 rel  1.117 bias +0.0041 cover 0.927 rej 0.072 0.150 0.290 0.762
+C s 0.00 seed  5     clu adid rmse  0.1862 rel  0.939 bias +0.0731 cover 0.882 rej 0.117 0.225 0.412 0.823
+C s 0.00 seed  5    rnd0   ri rmse  0.1799 rel  1.336 bias -0.0075 cover 0.983 rej 0.043 0.133 0.295 0.527
+C s 0.00 seed  5    rnd0 adid rmse  0.1763 rel  0.889 bias +0.0742 cover 0.958 rej 0.043 0.140 0.320 0.755
+C s 0.00 seed  5     rnd   ri rmse  0.1324 rel  0.983 bias -0.0053 cover 0.950 rej 0.052 0.125 0.268 0.812
+C s 0.00 seed  5     rnd adid rmse  0.1573 rel  0.793 bias +0.0609 cover 0.930 rej 0.070 0.198 0.440 0.870
+C s 0.00 seed  5   anti0   ri rmse  0.1439 rel  1.069 bias +0.0014 cover 0.965 rej 0.048 0.122 0.305 0.703
+C s 0.00 seed  5   anti0 adid rmse  0.1478 rel  0.745 bias +0.1047 cover 0.995 rej 0.005 0.070 0.275 0.892
+C s 0.00 seed  5    anti   ri rmse  0.1308 rel  0.971 bias -0.0013 cover 0.958 rej 0.040 0.092 0.275 0.797
+C s 0.00 seed  5    anti adid rmse  0.1619 rel  0.816 bias +0.0757 cover 0.897 rej 0.102 0.233 0.480 0.890
+T s 0.00 seed  5 exact 31.6 s clu 5.8 s rnd 8.9 s anti 10.7 s total 91.8 s
+A s 0.00 seed  6 sim 0.420   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.00 seed  6 sim 0.420 planted kept   -   found 1.000 in  1.770 out  0.939 groups  16
+A s 0.00 seed  6 sim 0.420    clu0 kept 0.875 found 0.000 in  1.152 out  1.014 groups  16
+A s 0.00 seed  6 sim 0.420     clu kept 0.875 found 0.000 in  1.031 out  1.005 groups  16
+A s 0.00 seed  6 sim 0.420    rnd0 kept 0.000 found 0.000 in  1.464 out  1.232 groups  16
+A s 0.00 seed  6 sim 0.420     rnd kept 0.000 found 0.000 in  1.012 out  1.075 groups  16
+A s 0.00 seed  6 sim 0.420   anti0 kept 0.000 found 0.000 in  1.452 out  1.109 groups  16
+A s 0.00 seed  6 sim 0.420    anti kept 0.000 found 0.000 in  1.068 out  1.062 groups  16
+C s 0.00 seed  6   exact   ri rmse  0.1668 rel  0.872 bias -0.0045 cover 0.943 rej 0.060 0.083 0.175 0.570
+C s 0.00 seed  6   exact adid rmse  0.1896 rel  0.855 bias +0.0112 cover 0.863 rej 0.138 0.175 0.340 0.728
+C s 0.00 seed  6 planted   ri rmse  0.1914 rel  1.000 bias +0.0009 cover 0.943 rej 0.060 0.085 0.158 0.492
+C s 0.00 seed  6 planted adid rmse  0.2217 rel  1.000 bias +0.0354 cover 0.870 rej 0.130 0.193 0.340 0.677
+C s 0.00 seed  6    clu0   ri rmse  0.2117 rel  1.106 bias +0.0118 cover 0.948 rej 0.058 0.098 0.182 0.465
+C s 0.00 seed  6    clu0 adid rmse  0.1430 rel  0.645 bias +0.0217 cover 0.970 rej 0.030 0.122 0.318 0.750
+C s 0.00 seed  6     clu   ri rmse  0.1547 rel  0.809 bias +0.0083 cover 0.945 rej 0.055 0.107 0.212 0.662
+C s 0.00 seed  6     clu adid rmse  0.1619 rel  0.730 bias +0.0189 cover 0.940 rej 0.060 0.170 0.347 0.762
+C s 0.00 seed  6    rnd0   ri rmse  0.1694 rel  0.885 bias -0.0048 cover 0.973 rej 0.030 0.062 0.212 0.555
+C s 0.00 seed  6    rnd0 adid rmse  0.1686 rel  0.760 bias +0.0277 cover 0.955 rej 0.045 0.090 0.258 0.700
+C s 0.00 seed  6     rnd   ri rmse  0.1814 rel  0.948 bias -0.0131 cover 0.960 rej 0.050 0.090 0.182 0.492
+C s 0.00 seed  6     rnd adid rmse  0.1732 rel  0.781 bias +0.0058 cover 0.900 rej 0.100 0.205 0.315 0.725
+C s 0.00 seed  6   anti0   ri rmse  0.2162 rel  1.130 bias +0.0113 cover 0.932 rej 0.068 0.072 0.147 0.412
+C s 0.00 seed  6   anti0 adid rmse  0.2230 rel  1.006 bias +0.0330 cover 0.865 rej 0.135 0.160 0.290 0.657
+C s 0.00 seed  6    anti   ri rmse  0.2001 rel  1.046 bias -0.0003 cover 0.945 rej 0.058 0.083 0.145 0.455
+C s 0.00 seed  6    anti adid rmse  0.2337 rel  1.054 bias +0.0129 cover 0.792 rej 0.207 0.263 0.375 0.700
+T s 0.00 seed  6 exact 12.9 s clu 33.5 s rnd 7.1 s anti 14.6 s total 132.0 s
+A s 0.00 seed  7 sim 0.421   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.00 seed  7 sim 0.421 planted kept   -   found 1.000 in  1.876 out  0.875 groups  16
+A s 0.00 seed  7 sim 0.421    clu0 kept 0.750 found 0.000 in  1.180 out  0.901 groups  16
+A s 0.00 seed  7 sim 0.421     clu kept 0.750 found 0.000 in  1.021 out  0.944 groups  16
+A s 0.00 seed  7 sim 0.421    rnd0 kept 0.000 found 0.000 in  1.554 out  1.104 groups  16
+A s 0.00 seed  7 sim 0.421     rnd kept 0.000 found 0.000 in  1.034 out  0.940 groups  16
+A s 0.00 seed  7 sim 0.421   anti0 kept 0.000 found 0.000 in  1.554 out  1.029 groups  16
+A s 0.00 seed  7 sim 0.421    anti kept 0.000 found 0.000 in  1.041 out  0.946 groups  16
+C s 0.00 seed  7   exact   ri rmse  0.1805 rel  0.933 bias +0.0070 cover 0.945 rej 0.055 0.098 0.200 0.530
+C s 0.00 seed  7   exact adid rmse  0.1857 rel  1.156 bias +0.0027 cover 0.873 rej 0.128 0.147 0.305 0.733
+C s 0.00 seed  7 planted   ri rmse  0.1934 rel  1.000 bias -0.0021 cover 0.940 rej 0.060 0.080 0.147 0.432
+C s 0.00 seed  7 planted adid rmse  0.1606 rel  1.000 bias -0.0057 cover 0.985 rej 0.015 0.020 0.117 0.495
+C s 0.00 seed  7    clu0   ri rmse  0.2358 rel  1.219 bias +0.0023 cover 0.950 rej 0.050 0.062 0.110 0.335
+C s 0.00 seed  7    clu0 adid rmse  0.2488 rel  1.549 bias -0.0076 cover 0.785 rej 0.215 0.275 0.372 0.585
+C s 0.00 seed  7     clu   ri rmse  0.2060 rel  1.065 bias +0.0048 cover 0.950 rej 0.050 0.072 0.140 0.425
+C s 0.00 seed  7     clu adid rmse  0.2236 rel  1.392 bias -0.0013 cover 0.802 rej 0.198 0.240 0.360 0.675
+C s 0.00 seed  7    rnd0   ri rmse  0.2180 rel  1.127 bias +0.0048 cover 0.955 rej 0.045 0.068 0.120 0.352
+C s 0.00 seed  7    rnd0 adid rmse  0.2340 rel  1.457 bias -0.0049 cover 0.858 rej 0.142 0.150 0.250 0.588
+C s 0.00 seed  7     rnd   ri rmse  0.2075 rel  1.073 bias -0.0018 cover 0.927 rej 0.070 0.080 0.150 0.412
+C s 0.00 seed  7     rnd adid rmse  0.2284 rel  1.422 bias -0.0090 cover 0.767 rej 0.233 0.263 0.345 0.655
+C s 0.00 seed  7   anti0   ri rmse  0.2747 rel  1.420 bias -0.0019 cover 0.948 rej 0.052 0.058 0.080 0.195
+C s 0.00 seed  7   anti0 adid rmse  0.3061 rel  1.906 bias -0.0043 cover 0.725 rej 0.275 0.287 0.325 0.565
+C s 0.00 seed  7    anti   ri rmse  0.1874 rel  0.969 bias +0.0023 cover 0.965 rej 0.033 0.060 0.145 0.475
+C s 0.00 seed  7    anti adid rmse  0.1670 rel  1.040 bias -0.0009 cover 0.910 rej 0.090 0.135 0.290 0.728
+T s 0.00 seed  7 exact 14.2 s clu 29.0 s rnd 18.6 s anti 8.3 s total 128.7 s
+A s 0.00 seed  8 sim 0.461   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.00 seed  8 sim 0.461 planted kept   -   found 1.000 in  1.721 out  0.855 groups  16
+A s 0.00 seed  8 sim 0.461    clu0 kept 0.812 found 0.000 in  1.194 out  0.890 groups  16
+A s 0.00 seed  8 sim 0.461     clu kept 0.812 found 0.000 in  1.031 out  0.868 groups  16
+A s 0.00 seed  8 sim 0.461    rnd0 kept 0.000 found 0.000 in  1.423 out  1.036 groups  16
+A s 0.00 seed  8 sim 0.461     rnd kept 0.000 found 0.000 in  1.018 out  0.874 groups  16
+A s 0.00 seed  8 sim 0.461   anti0 kept 0.000 found 0.000 in  1.536 out  0.959 groups  16
+A s 0.00 seed  8 sim 0.461    anti kept 0.000 found 0.062 in  1.020 out  0.890 groups  16
+C s 0.00 seed  8   exact   ri rmse  0.1551 rel  1.382 bias -0.0008 cover 0.955 rej 0.055 0.120 0.255 0.677
+C s 0.00 seed  8   exact adid rmse  0.1721 rel  0.821 bias +0.0892 cover 0.868 rej 0.133 0.282 0.540 0.920
+C s 0.00 seed  8 planted   ri rmse  0.1122 rel  1.000 bias -0.0024 cover 0.963 rej 0.043 0.105 0.323 0.900
+C s 0.00 seed  8 planted adid rmse  0.2096 rel  1.000 bias +0.1290 cover 0.887 rej 0.113 0.275 0.470 0.850
+C s 0.00 seed  8    clu0   ri rmse  0.1495 rel  1.333 bias -0.0075 cover 0.963 rej 0.040 0.070 0.198 0.642
+C s 0.00 seed  8    clu0 adid rmse  0.1422 rel  0.679 bias +0.0929 cover 0.970 rej 0.030 0.188 0.490 0.965
+C s 0.00 seed  8     clu   ri rmse  0.1308 rel  1.166 bias -0.0029 cover 0.965 rej 0.040 0.105 0.287 0.780
+C s 0.00 seed  8     clu adid rmse  0.1746 rel  0.833 bias +0.0933 cover 0.868 rej 0.133 0.307 0.550 0.887
+C s 0.00 seed  8    rnd0   ri rmse  0.1974 rel  1.760 bias -0.0029 cover 0.948 rej 0.052 0.052 0.130 0.427
+C s 0.00 seed  8    rnd0 adid rmse  0.2015 rel  0.961 bias +0.1188 cover 0.907 rej 0.092 0.228 0.500 0.892
+C s 0.00 seed  8     rnd   ri rmse  0.1411 rel  1.258 bias -0.0066 cover 0.963 rej 0.035 0.040 0.142 0.642
+C s 0.00 seed  8     rnd adid rmse  0.1758 rel  0.839 bias +0.0814 cover 0.895 rej 0.105 0.233 0.480 0.882
+C s 0.00 seed  8   anti0   ri rmse  0.1797 rel  1.602 bias -0.0097 cover 0.943 rej 0.058 0.077 0.177 0.520
+C s 0.00 seed  8   anti0 adid rmse  0.1759 rel  0.839 bias +0.1151 cover 0.950 rej 0.050 0.215 0.440 0.907
+C s 0.00 seed  8    anti   ri rmse  0.1391 rel  1.240 bias -0.0111 cover 0.948 rej 0.052 0.098 0.240 0.752
+C s 0.00 seed  8    anti adid rmse  0.1428 rel  0.681 bias +0.0920 cover 0.955 rej 0.045 0.172 0.507 0.980
+T s 0.00 seed  8 exact 36.6 s clu 10.8 s rnd 14.0 s anti 13.1 s total 115.4 s
+A s 0.00 seed  9 sim 0.445   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.00 seed  9 sim 0.445 planted kept   -   found 1.000 in  1.773 out  0.814 groups  16
+A s 0.00 seed  9 sim 0.445    clu0 kept 0.750 found 0.000 in  1.252 out  0.888 groups  16
+A s 0.00 seed  9 sim 0.445     clu kept 0.750 found 0.000 in  1.058 out  0.862 groups  16
+A s 0.00 seed  9 sim 0.445    rnd0 kept 0.125 found 0.000 in  1.450 out  1.056 groups  16
+A s 0.00 seed  9 sim 0.445     rnd kept 0.125 found 0.000 in  1.010 out  1.010 groups  16
+A s 0.00 seed  9 sim 0.445   anti0 kept 0.000 found 0.000 in  1.547 out  0.977 groups  16
+A s 0.00 seed  9 sim 0.445    anti kept 0.000 found 0.000 in  1.055 out  0.893 groups  16
+C s 0.00 seed  9   exact   ri rmse  0.1259 rel  1.054 bias -0.0013 cover 0.950 rej 0.050 0.115 0.310 0.850
+C s 0.00 seed  9   exact adid rmse  0.1419 rel  0.851 bias -0.0537 cover 0.955 rej 0.045 0.020 0.128 0.632
+C s 0.00 seed  9 planted   ri rmse  0.1194 rel  1.000 bias -0.0024 cover 0.938 rej 0.060 0.100 0.292 0.882
+C s 0.00 seed  9 planted adid rmse  0.1667 rel  1.000 bias -0.0812 cover 0.988 rej 0.013 0.020 0.048 0.318
+C s 0.00 seed  9    clu0   ri rmse  0.1204 rel  1.008 bias +0.0045 cover 0.943 rej 0.058 0.125 0.315 0.900
+C s 0.00 seed  9    clu0 adid rmse  0.1388 rel  0.832 bias -0.0737 cover 0.985 rej 0.015 0.007 0.045 0.460
+C s 0.00 seed  9     clu   ri rmse  0.1139 rel  0.953 bias +0.0020 cover 0.943 rej 0.055 0.110 0.343 0.935
+C s 0.00 seed  9     clu adid rmse  0.1346 rel  0.807 bias -0.0617 cover 0.978 rej 0.022 0.010 0.072 0.565
+C s 0.00 seed  9    rnd0   ri rmse  0.1627 rel  1.363 bias +0.0135 cover 0.950 rej 0.050 0.100 0.207 0.635
+C s 0.00 seed  9    rnd0 adid rmse  0.1635 rel  0.981 bias -0.0755 cover 0.958 rej 0.043 0.013 0.058 0.460
+C s 0.00 seed  9     rnd   ri rmse  0.1247 rel  1.044 bias +0.0059 cover 0.965 rej 0.043 0.152 0.372 0.853
+C s 0.00 seed  9     rnd adid rmse  0.1718 rel  1.031 bias -0.0522 cover 0.905 rej 0.095 0.095 0.205 0.575
+C s 0.00 seed  9   anti0   ri rmse  0.1081 rel  0.906 bias +0.0013 cover 0.958 rej 0.043 0.152 0.372 0.963
+C s 0.00 seed  9   anti0 adid rmse  0.1561 rel  0.937 bias -0.0781 cover 0.985 rej 0.015 0.010 0.052 0.345
+C s 0.00 seed  9    anti   ri rmse  0.1286 rel  1.077 bias -0.0032 cover 0.963 rej 0.035 0.077 0.253 0.777
+C s 0.00 seed  9    anti adid rmse  0.1469 rel  0.881 bias -0.0684 cover 0.960 rej 0.040 0.015 0.107 0.550
+T s 0.00 seed  9 exact 17.4 s clu 5.2 s rnd 8.0 s anti 13.6 s total 77.0 s
+A s 0.25 seed  0 sim 0.515   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.25 seed  0 sim 0.515 planted kept   -   found 1.000 in  1.826 out  0.837 groups  16
+A s 0.25 seed  0 sim 0.515    clu0 kept 0.750 found 0.000 in  1.298 out  0.943 groups  16
+A s 0.25 seed  0 sim 0.515     clu kept 0.750 found 0.000 in  1.051 out  1.086 groups  16
+A s 0.25 seed  0 sim 0.515    rnd0 kept 0.000 found 0.000 in  1.412 out  1.177 groups  16
+A s 0.25 seed  0 sim 0.515     rnd kept 0.000 found 0.000 in  1.076 out  0.986 groups  16
+A s 0.25 seed  0 sim 0.515   anti0 kept 0.000 found 0.000 in  1.484 out  1.163 groups  16
+A s 0.25 seed  0 sim 0.515    anti kept 0.000 found 0.000 in  1.059 out  1.058 groups  16
+C s 0.25 seed  0   exact   ri rmse  0.1428 rel  0.830 bias +0.0031 cover 0.930 rej 0.068 0.083 0.230 0.757
+C s 0.25 seed  0   exact adid rmse  0.1722 rel  0.905 bias +0.0690 cover 0.912 rej 0.087 0.165 0.395 0.850
+C s 0.25 seed  0 planted   ri rmse  0.1720 rel  1.000 bias +0.0065 cover 0.927 rej 0.072 0.110 0.228 0.618
+C s 0.25 seed  0 planted adid rmse  0.1904 rel  1.000 bias +0.1206 cover 0.950 rej 0.050 0.152 0.330 0.730
+C s 0.25 seed  0    clu0   ri rmse  0.1425 rel  0.828 bias +0.0096 cover 0.953 rej 0.048 0.120 0.292 0.767
+C s 0.25 seed  0    clu0 adid rmse  0.1976 rel  1.038 bias +0.0912 cover 0.915 rej 0.085 0.233 0.395 0.730
+C s 0.25 seed  0     clu   ri rmse  0.2052 rel  1.193 bias +0.0025 cover 0.955 rej 0.040 0.070 0.113 0.365
+C s 0.25 seed  0     clu adid rmse  0.2254 rel  1.184 bias +0.0714 cover 0.830 rej 0.170 0.270 0.438 0.750
+C s 0.25 seed  0    rnd0   ri rmse  0.2594 rel  1.508 bias +0.0005 cover 0.945 rej 0.055 0.062 0.110 0.297
+C s 0.25 seed  0    rnd0 adid rmse  0.2987 rel  1.569 bias +0.1021 cover 0.777 rej 0.223 0.318 0.420 0.667
+C s 0.25 seed  0     rnd   ri rmse  0.2140 rel  1.244 bias +0.0071 cover 0.963 rej 0.060 0.090 0.195 0.460
+C s 0.25 seed  0     rnd adid rmse  0.2152 rel  1.130 bias +0.0656 cover 0.858 rej 0.142 0.285 0.422 0.720
+C s 0.25 seed  0   anti0   ri rmse  0.2109 rel  1.226 bias +0.0084 cover 0.935 rej 0.062 0.090 0.133 0.395
+C s 0.25 seed  0   anti0 adid rmse  0.2424 rel  1.273 bias +0.0960 cover 0.892 rej 0.107 0.200 0.357 0.680
+C s 0.25 seed  0    anti   ri rmse  0.1648 rel  0.958 bias -0.0157 cover 0.955 rej 0.045 0.065 0.160 0.517
+C s 0.25 seed  0    anti adid rmse  0.1691 rel  0.888 bias +0.0539 cover 0.938 rej 0.062 0.182 0.347 0.775
+T s 0.25 seed  0 exact 56.3 s clu 7.3 s rnd 9.0 s anti 12.8 s total 120.8 s
+A s 0.25 seed  1 sim 0.523   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.25 seed  1 sim 0.523 planted kept   -   found 1.000 in  1.865 out  0.809 groups  16
+A s 0.25 seed  1 sim 0.523    clu0 kept 0.688 found 0.000 in  1.314 out  1.027 groups  16
+A s 0.25 seed  1 sim 0.523     clu kept 0.688 found 0.000 in  1.043 out  1.074 groups  16
+A s 0.25 seed  1 sim 0.523    rnd0 kept 0.000 found 0.000 in  1.504 out  1.187 groups  16
+A s 0.25 seed  1 sim 0.523     rnd kept 0.000 found 0.000 in  1.058 out  1.086 groups  16
+A s 0.25 seed  1 sim 0.523   anti0 kept 0.000 found 0.000 in  1.475 out  1.157 groups  16
+A s 0.25 seed  1 sim 0.523    anti kept 0.000 found 0.000 in  1.049 out  1.004 groups  16
+C s 0.25 seed  1   exact   ri rmse  0.1880 rel  1.348 bias +0.0011 cover 0.958 rej 0.040 0.058 0.133 0.448
+C s 0.25 seed  1   exact adid rmse  0.2054 rel  0.999 bias +0.0655 cover 0.845 rej 0.155 0.282 0.432 0.782
+C s 0.25 seed  1 planted   ri rmse  0.1395 rel  1.000 bias -0.0098 cover 0.948 rej 0.052 0.100 0.207 0.738
+C s 0.25 seed  1 planted adid rmse  0.2055 rel  1.000 bias +0.1133 cover 0.943 rej 0.058 0.135 0.345 0.703
+C s 0.25 seed  1    clu0   ri rmse  0.2052 rel  1.471 bias +0.0076 cover 0.968 rej 0.037 0.070 0.142 0.417
+C s 0.25 seed  1    clu0 adid rmse  0.2318 rel  1.128 bias +0.0921 cover 0.870 rej 0.130 0.240 0.390 0.725
+C s 0.25 seed  1     clu   ri rmse  0.1984 rel  1.422 bias +0.0279 cover 0.932 rej 0.068 0.102 0.172 0.500
+C s 0.25 seed  1     clu adid rmse  0.2187 rel  1.064 bias +0.0898 cover 0.850 rej 0.150 0.268 0.445 0.767
+C s 0.25 seed  1    rnd0   ri rmse  0.2338 rel  1.676 bias +0.0136 cover 0.955 rej 0.045 0.068 0.128 0.347
+C s 0.25 seed  1    rnd0 adid rmse  0.2829 rel  1.377 bias +0.1204 cover 0.830 rej 0.170 0.275 0.415 0.700
+C s 0.25 seed  1     rnd   ri rmse  0.2479 rel  1.777 bias +0.0249 cover 0.945 rej 0.055 0.070 0.155 0.398
+C s 0.25 seed  1     rnd adid rmse  0.2697 rel  1.312 bias +0.0968 cover 0.705 rej 0.295 0.352 0.475 0.750
+C s 0.25 seed  1   anti0   ri rmse  0.2359 rel  1.691 bias -0.0041 cover 0.973 rej 0.028 0.045 0.095 0.270
+C s 0.25 seed  1   anti0 adid rmse  0.1907 rel  0.928 bias +0.0826 cover 0.938 rej 0.062 0.152 0.323 0.765
+C s 0.25 seed  1    anti   ri rmse  0.2199 rel  1.576 bias +0.0008 cover 0.953 rej 0.050 0.068 0.100 0.362
+C s 0.25 seed  1    anti adid rmse  0.2510 rel  1.221 bias +0.0660 cover 0.780 rej 0.220 0.345 0.468 0.752
+T s 0.25 seed  1 exact 12.5 s clu 4.3 s rnd 10.3 s anti 5.1 s total 67.0 s
+A s 0.25 seed  2 sim 0.481   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.25 seed  2 sim 0.481 planted kept   -   found 1.000 in  1.602 out  0.888 groups  16
+A s 0.25 seed  2 sim 0.481    clu0 kept 0.688 found 0.000 in  1.245 out  0.962 groups  16
+A s 0.25 seed  2 sim 0.481     clu kept 0.688 found 0.000 in  1.026 out  1.047 groups  16
+A s 0.25 seed  2 sim 0.481    rnd0 kept 0.000 found 0.000 in  1.420 out  0.962 groups  16
+A s 0.25 seed  2 sim 0.481     rnd kept 0.000 found 0.000 in  1.068 out  0.959 groups  16
+A s 0.25 seed  2 sim 0.481   anti0 kept 0.000 found 0.000 in  1.502 out  1.143 groups  16
+A s 0.25 seed  2 sim 0.481    anti kept 0.000 found 0.000 in  1.065 out  1.050 groups  16
+C s 0.25 seed  2   exact   ri rmse  0.1694 rel  0.864 bias -0.0041 cover 0.953 rej 0.048 0.068 0.180 0.562
+C s 0.25 seed  2   exact adid rmse  0.2204 rel  1.087 bias +0.0214 cover 0.840 rej 0.160 0.247 0.388 0.682
+C s 0.25 seed  2 planted   ri rmse  0.1960 rel  1.000 bias +0.0076 cover 0.955 rej 0.048 0.080 0.172 0.435
+C s 0.25 seed  2 planted adid rmse  0.2029 rel  1.000 bias +0.0457 cover 0.907 rej 0.092 0.147 0.330 0.693
+C s 0.25 seed  2    clu0   ri rmse  0.1906 rel  0.972 bias +0.0171 cover 0.958 rej 0.043 0.072 0.152 0.480
+C s 0.25 seed  2    clu0 adid rmse  0.1613 rel  0.795 bias +0.0429 cover 0.948 rej 0.052 0.128 0.333 0.750
+C s 0.25 seed  2     clu   ri rmse  0.1332 rel  0.679 bias -0.0016 cover 0.943 rej 0.055 0.070 0.210 0.760
+C s 0.25 seed  2     clu adid rmse  0.1747 rel  0.861 bias +0.0362 cover 0.922 rej 0.077 0.190 0.378 0.765
+C s 0.25 seed  2    rnd0   ri rmse  0.1854 rel  0.946 bias +0.0095 cover 0.963 rej 0.060 0.092 0.198 0.515
+C s 0.25 seed  2    rnd0 adid rmse  0.1855 rel  0.914 bias +0.0490 cover 0.927 rej 0.072 0.155 0.287 0.672
+C s 0.25 seed  2     rnd   ri rmse  0.1478 rel  0.754 bias -0.0113 cover 0.965 rej 0.035 0.070 0.170 0.610
+C s 0.25 seed  2     rnd adid rmse  0.1571 rel  0.775 bias +0.0213 cover 0.932 rej 0.068 0.145 0.333 0.777
+C s 0.25 seed  2   anti0   ri rmse  0.1576 rel  0.804 bias -0.0057 cover 0.948 rej 0.052 0.100 0.205 0.642
+C s 0.25 seed  2   anti0 adid rmse  0.1651 rel  0.814 bias +0.0476 cover 0.950 rej 0.050 0.130 0.270 0.695
+C s 0.25 seed  2    anti   ri rmse  0.2390 rel  1.219 bias -0.0132 cover 0.940 rej 0.060 0.068 0.125 0.312
+C s 0.25 seed  2    anti adid rmse  0.1904 rel  0.939 bias +0.0336 cover 0.870 rej 0.130 0.200 0.320 0.715
+T s 0.25 seed  2 exact 36.7 s clu 19.4 s rnd 10.4 s anti 6.0 s total 120.9 s
+A s 0.25 seed  3 sim 0.499   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.25 seed  3 sim 0.499 planted kept   -   found 1.000 in  1.749 out  0.910 groups  16
+A s 0.25 seed  3 sim 0.499    clu0 kept 0.688 found 0.000 in  1.238 out  1.098 groups  16
+A s 0.25 seed  3 sim 0.499     clu kept 0.688 found 0.000 in  1.044 out  1.097 groups  16
+A s 0.25 seed  3 sim 0.499    rnd0 kept 0.000 found 0.000 in  1.477 out  1.070 groups  16
+A s 0.25 seed  3 sim 0.499     rnd kept 0.000 found 0.000 in  1.054 out  1.005 groups  16
+A s 0.25 seed  3 sim 0.499   anti0 kept 0.000 found 0.000 in  1.501 out  1.074 groups  16
+A s 0.25 seed  3 sim 0.499    anti kept 0.000 found 0.000 in  1.031 out  0.987 groups  16
+C s 0.25 seed  3   exact   ri rmse  0.2079 rel  0.984 bias +0.0058 cover 0.953 rej 0.048 0.062 0.142 0.407
+C s 0.25 seed  3   exact adid rmse  0.2097 rel  0.854 bias +0.1245 cover 0.772 rej 0.228 0.422 0.615 0.940
+C s 0.25 seed  3 planted   ri rmse  0.2113 rel  1.000 bias +0.0145 cover 0.943 rej 0.065 0.092 0.180 0.460
+C s 0.25 seed  3 planted adid rmse  0.2456 rel  1.000 bias +0.1885 cover 0.760 rej 0.240 0.438 0.637 0.935
+C s 0.25 seed  3    clu0   ri rmse  0.1952 rel  0.924 bias -0.0026 cover 0.950 rej 0.050 0.058 0.140 0.427
+C s 0.25 seed  3    clu0 adid rmse  0.1984 rel  0.808 bias +0.1369 cover 0.828 rej 0.172 0.365 0.627 0.963
+C s 0.25 seed  3     clu   ri rmse  0.1636 rel  0.774 bias -0.0097 cover 0.970 rej 0.040 0.105 0.223 0.575
+C s 0.25 seed  3     clu adid rmse  0.1979 rel  0.806 bias +0.1136 cover 0.800 rej 0.200 0.403 0.608 0.922
+C s 0.25 seed  3    rnd0   ri rmse  0.2010 rel  0.951 bias +0.0069 cover 0.955 rej 0.045 0.058 0.117 0.432
+C s 0.25 seed  3    rnd0 adid rmse  0.2571 rel  1.047 bias +0.1741 cover 0.752 rej 0.247 0.448 0.645 0.900
+C s 0.25 seed  3     rnd   ri rmse  0.1897 rel  0.897 bias -0.0140 cover 0.938 rej 0.062 0.058 0.135 0.455
+C s 0.25 seed  3     rnd adid rmse  0.1726 rel  0.703 bias +0.1158 cover 0.863 rej 0.138 0.343 0.605 0.930
+C s 0.25 seed  3   anti0   ri rmse  0.2733 rel  1.293 bias -0.0090 cover 0.943 rej 0.058 0.062 0.100 0.245
+C s 0.25 seed  3   anti0 adid rmse  0.2430 rel  0.990 bias +0.1564 cover 0.780 rej 0.220 0.420 0.603 0.865
+C s 0.25 seed  3    anti   ri rmse  0.1130 rel  0.535 bias -0.0029 cover 0.968 rej 0.033 0.107 0.310 0.902
+C s 0.25 seed  3    anti adid rmse  0.1651 rel  0.672 bias +0.1234 cover 0.897 rej 0.102 0.318 0.677 0.988
+T s 0.25 seed  3 exact 33.7 s clu 13.9 s rnd 13.4 s anti 14.8 s total 119.5 s
+A s 0.25 seed  4 sim 0.457   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.25 seed  4 sim 0.457 planted kept   -   found 1.000 in  1.757 out  0.875 groups  16
+A s 0.25 seed  4 sim 0.457    clu0 kept 0.688 found 0.062 in  1.265 out  1.032 groups  16
+A s 0.25 seed  4 sim 0.457     clu kept 0.688 found 0.000 in  1.044 out  1.012 groups  16
+A s 0.25 seed  4 sim 0.457    rnd0 kept 0.000 found 0.000 in  1.450 out  1.176 groups  16
+A s 0.25 seed  4 sim 0.457     rnd kept 0.000 found 0.000 in  1.051 out  1.057 groups  16
+A s 0.25 seed  4 sim 0.457   anti0 kept 0.000 found 0.000 in  1.548 out  1.100 groups  16
+A s 0.25 seed  4 sim 0.457    anti kept 0.000 found 0.000 in  1.029 out  0.990 groups  16
+C s 0.25 seed  4   exact   ri rmse  0.2215 rel  1.785 bias +0.0032 cover 0.938 rej 0.058 0.092 0.147 0.412
+C s 0.25 seed  4   exact adid rmse  0.2756 rel  1.008 bias +0.1101 cover 0.725 rej 0.275 0.398 0.517 0.752
+C s 0.25 seed  4 planted   ri rmse  0.1241 rel  1.000 bias +0.0094 cover 0.943 rej 0.058 0.110 0.310 0.882
+C s 0.25 seed  4 planted adid rmse  0.2733 rel  1.000 bias +0.1952 cover 0.873 rej 0.128 0.250 0.405 0.762
+C s 0.25 seed  4    clu0   ri rmse  0.2353 rel  1.896 bias -0.0108 cover 0.953 rej 0.045 0.050 0.087 0.280
+C s 0.25 seed  4    clu0 adid rmse  0.2908 rel  1.064 bias +0.1100 cover 0.782 rej 0.217 0.297 0.420 0.685
+C s 0.25 seed  4     clu   ri rmse  0.1706 rel  1.375 bias +0.0087 cover 0.945 rej 0.055 0.098 0.190 0.562
+C s 0.25 seed  4     clu adid rmse  0.2048 rel  0.750 bias +0.1139 cover 0.865 rej 0.135 0.278 0.427 0.848
+C s 0.25 seed  4    rnd0   ri rmse  0.1926 rel  1.552 bias +0.0115 cover 0.935 rej 0.062 0.090 0.175 0.482
+C s 0.25 seed  4    rnd0 adid rmse  0.2564 rel  0.938 bias +0.1432 cover 0.848 rej 0.152 0.265 0.398 0.738
+C s 0.25 seed  4     rnd   ri rmse  0.1957 rel  1.577 bias +0.0039 cover 0.955 rej 0.045 0.080 0.160 0.458
+C s 0.25 seed  4     rnd adid rmse  0.2402 rel  0.879 bias +0.1117 cover 0.825 rej 0.175 0.282 0.445 0.755
+C s 0.25 seed  4   anti0   ri rmse  0.2014 rel  1.623 bias +0.0099 cover 0.943 rej 0.058 0.087 0.168 0.477
+C s 0.25 seed  4   anti0 adid rmse  0.2851 rel  1.043 bias +0.1671 cover 0.805 rej 0.195 0.310 0.445 0.720
+C s 0.25 seed  4    anti   ri rmse  0.1839 rel  1.482 bias +0.0102 cover 0.953 rej 0.048 0.077 0.145 0.505
+C s 0.25 seed  4    anti adid rmse  0.2425 rel  0.887 bias +0.1250 cover 0.810 rej 0.190 0.320 0.487 0.825
+T s 0.25 seed  4 exact 24.3 s clu 10.5 s rnd 15.9 s anti 8.8 s total 97.9 s
+A s 0.25 seed  5 sim 0.637   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.25 seed  5 sim 0.637 planted kept   -   found 1.000 in  1.845 out  0.858 groups  16
+A s 0.25 seed  5 sim 0.637    clu0 kept 0.625 found 0.000 in  1.286 out  0.980 groups  16
+A s 0.25 seed  5 sim 0.637     clu kept 0.625 found 0.000 in  1.061 out  1.041 groups  16
+A s 0.25 seed  5 sim 0.637    rnd0 kept 0.000 found 0.000 in  1.389 out  1.019 groups  16
+A s 0.25 seed  5 sim 0.637     rnd kept 0.000 found 0.000 in  1.062 out  0.980 groups  16
+A s 0.25 seed  5 sim 0.637   anti0 kept 0.000 found 0.000 in  1.496 out  1.013 groups  16
+A s 0.25 seed  5 sim 0.637    anti kept 0.000 found 0.000 in  1.043 out  1.022 groups  16
+C s 0.25 seed  5   exact   ri rmse  0.1317 rel  0.978 bias -0.0084 cover 0.950 rej 0.050 0.058 0.200 0.745
+C s 0.25 seed  5   exact adid rmse  0.1649 rel  0.831 bias +0.0644 cover 0.935 rej 0.065 0.180 0.385 0.848
+C s 0.25 seed  5 planted   ri rmse  0.1347 rel  1.000 bias -0.0014 cover 0.917 rej 0.075 0.120 0.278 0.835
+C s 0.25 seed  5 planted adid rmse  0.1983 rel  1.000 bias +0.1216 cover 0.968 rej 0.033 0.125 0.302 0.738
+C s 0.25 seed  5    clu0   ri rmse  0.1319 rel  0.979 bias +0.0077 cover 0.965 rej 0.035 0.107 0.285 0.797
+C s 0.25 seed  5    clu0 adid rmse  0.2030 rel  1.024 bias +0.0949 cover 0.905 rej 0.095 0.240 0.407 0.767
+C s 0.25 seed  5     clu   ri rmse  0.1638 rel  1.216 bias +0.0057 cover 0.938 rej 0.058 0.085 0.198 0.625
+C s 0.25 seed  5     clu adid rmse  0.1747 rel  0.881 bias +0.0859 cover 0.912 rej 0.087 0.235 0.425 0.830
+C s 0.25 seed  5    rnd0   ri rmse  0.1805 rel  1.340 bias +0.0081 cover 0.953 rej 0.050 0.102 0.205 0.497
+C s 0.25 seed  5    rnd0 adid rmse  0.1675 rel  0.844 bias +0.1022 cover 0.970 rej 0.030 0.128 0.325 0.815
+C s 0.25 seed  5     rnd   ri rmse  0.1474 rel  1.094 bias -0.0009 cover 0.970 rej 0.030 0.080 0.235 0.647
+C s 0.25 seed  5     rnd adid rmse  0.1778 rel  0.896 bias +0.0787 cover 0.885 rej 0.115 0.242 0.417 0.848
+C s 0.25 seed  5   anti0   ri rmse  0.1536 rel  1.140 bias -0.0066 cover 0.945 rej 0.058 0.100 0.247 0.657
+C s 0.25 seed  5   anti0 adid rmse  0.1946 rel  0.981 bias +0.1015 cover 0.948 rej 0.052 0.160 0.347 0.760
+C s 0.25 seed  5    anti   ri rmse  0.1308 rel  0.971 bias -0.0085 cover 0.925 rej 0.075 0.113 0.285 0.848
+C s 0.25 seed  5    anti adid rmse  0.1805 rel  0.910 bias +0.0653 cover 0.912 rej 0.087 0.185 0.390 0.790
+T s 0.25 seed  5 exact 19.9 s clu 7.4 s rnd 9.0 s anti 8.7 s total 83.2 s
+A s 0.25 seed  6 sim 0.451   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.25 seed  6 sim 0.451 planted kept   -   found 1.000 in  1.745 out  0.842 groups  16
+A s 0.25 seed  6 sim 0.451    clu0 kept 0.750 found 0.062 in  1.209 out  0.989 groups  16
+A s 0.25 seed  6 sim 0.451     clu kept 0.750 found 0.000 in  1.091 out  0.963 groups  16
+A s 0.25 seed  6 sim 0.451    rnd0 kept 0.000 found 0.000 in  1.464 out  1.009 groups  16
+A s 0.25 seed  6 sim 0.451     rnd kept 0.000 found 0.000 in  1.044 out  1.004 groups  16
+A s 0.25 seed  6 sim 0.451   anti0 kept 0.000 found 0.000 in  1.518 out  1.047 groups  16
+A s 0.25 seed  6 sim 0.451    anti kept 0.000 found 0.000 in  1.056 out  0.960 groups  16
+C s 0.25 seed  6   exact   ri rmse  0.1804 rel  0.943 bias +0.0030 cover 0.955 rej 0.045 0.072 0.150 0.507
+C s 0.25 seed  6   exact adid rmse  0.2027 rel  0.914 bias +0.0189 cover 0.833 rej 0.168 0.233 0.398 0.748
+C s 0.25 seed  6 planted   ri rmse  0.1914 rel  1.000 bias +0.0009 cover 0.943 rej 0.060 0.085 0.158 0.492
+C s 0.25 seed  6 planted adid rmse  0.2217 rel  1.000 bias +0.0354 cover 0.870 rej 0.130 0.193 0.340 0.677
+C s 0.25 seed  6    clu0   ri rmse  0.1986 rel  1.038 bias +0.0089 cover 0.965 rej 0.035 0.065 0.140 0.445
+C s 0.25 seed  6    clu0 adid rmse  0.1538 rel  0.693 bias +0.0262 cover 0.940 rej 0.060 0.150 0.282 0.730
+C s 0.25 seed  6     clu   ri rmse  0.1895 rel  0.990 bias -0.0076 cover 0.950 rej 0.050 0.075 0.142 0.485
+C s 0.25 seed  6     clu adid rmse  0.1822 rel  0.822 bias +0.0077 cover 0.890 rej 0.110 0.170 0.310 0.725
+C s 0.25 seed  6    rnd0   ri rmse  0.1906 rel  0.996 bias +0.0036 cover 0.940 rej 0.062 0.085 0.180 0.497
+C s 0.25 seed  6    rnd0 adid rmse  0.1773 rel  0.800 bias +0.0290 cover 0.943 rej 0.058 0.100 0.245 0.637
+C s 0.25 seed  6     rnd   ri rmse  0.1964 rel  1.026 bias -0.0012 cover 0.953 rej 0.048 0.075 0.128 0.440
+C s 0.25 seed  6     rnd adid rmse  0.1700 rel  0.767 bias +0.0118 cover 0.907 rej 0.092 0.160 0.323 0.748
+C s 0.25 seed  6   anti0   ri rmse  0.1498 rel  0.783 bias -0.0057 cover 0.943 rej 0.058 0.083 0.195 0.703
+C s 0.25 seed  6   anti0 adid rmse  0.1675 rel  0.756 bias +0.0170 cover 0.978 rej 0.022 0.092 0.237 0.610
+C s 0.25 seed  6    anti   ri rmse  0.1843 rel  0.963 bias -0.0009 cover 0.973 rej 0.028 0.058 0.138 0.440
+C s 0.25 seed  6    anti adid rmse  0.1776 rel  0.801 bias +0.0074 cover 0.882 rej 0.117 0.145 0.328 0.725
+T s 0.25 seed  6 exact 25.0 s clu 7.8 s rnd 5.3 s anti 8.8 s total 83.4 s
+A s 0.25 seed  7 sim 0.456   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.25 seed  7 sim 0.456 planted kept   -   found 1.000 in  1.832 out  0.896 groups  16
+A s 0.25 seed  7 sim 0.456    clu0 kept 0.500 found 0.000 in  1.227 out  0.963 groups  16
+A s 0.25 seed  7 sim 0.456     clu kept 0.500 found 0.000 in  1.029 out  0.977 groups  16
+A s 0.25 seed  7 sim 0.456    rnd0 kept 0.000 found 0.000 in  1.546 out  1.091 groups  16
+A s 0.25 seed  7 sim 0.456     rnd kept 0.000 found 0.000 in  1.058 out  1.077 groups  16
+A s 0.25 seed  7 sim 0.456   anti0 kept 0.000 found 0.000 in  1.486 out  0.981 groups  16
+A s 0.25 seed  7 sim 0.456    anti kept 0.000 found 0.000 in  1.034 out  1.038 groups  16
+C s 0.25 seed  7   exact   ri rmse  0.2234 rel  1.155 bias +0.0056 cover 0.940 rej 0.060 0.075 0.122 0.355
+C s 0.25 seed  7   exact adid rmse  0.2605 rel  1.622 bias +0.0087 cover 0.728 rej 0.273 0.295 0.383 0.677
+C s 0.25 seed  7 planted   ri rmse  0.1934 rel  1.000 bias -0.0021 cover 0.940 rej 0.060 0.080 0.147 0.432
+C s 0.25 seed  7 planted adid rmse  0.1606 rel  1.000 bias -0.0057 cover 0.985 rej 0.015 0.020 0.117 0.495
+C s 0.25 seed  7    clu0   ri rmse  0.2055 rel  1.063 bias +0.0029 cover 0.943 rej 0.055 0.077 0.145 0.438
+C s 0.25 seed  7    clu0 adid rmse  0.2457 rel  1.530 bias -0.0047 cover 0.807 rej 0.193 0.233 0.362 0.635
+C s 0.25 seed  7     clu   ri rmse  0.1869 rel  0.966 bias -0.0075 cover 0.960 rej 0.040 0.055 0.128 0.450
+C s 0.25 seed  7     clu adid rmse  0.2043 rel  1.272 bias -0.0118 cover 0.863 rej 0.138 0.195 0.328 0.662
+C s 0.25 seed  7    rnd0   ri rmse  0.1654 rel  0.855 bias +0.0030 cover 0.953 rej 0.043 0.075 0.170 0.562
+C s 0.25 seed  7    rnd0 adid rmse  0.2266 rel  1.411 bias -0.0113 cover 0.870 rej 0.130 0.175 0.253 0.555
+C s 0.25 seed  7     rnd   ri rmse  0.2266 rel  1.172 bias -0.0006 cover 0.950 rej 0.050 0.068 0.110 0.280
+C s 0.25 seed  7     rnd adid rmse  0.2326 rel  1.448 bias +0.0020 cover 0.802 rej 0.198 0.240 0.362 0.670
+C s 0.25 seed  7   anti0   ri rmse  0.1944 rel  1.005 bias -0.0046 cover 0.955 rej 0.045 0.065 0.145 0.425
+C s 0.25 seed  7   anti0 adid rmse  0.2485 rel  1.547 bias -0.0187 cover 0.830 rej 0.170 0.185 0.278 0.537
+C s 0.25 seed  7    anti   ri rmse  0.2037 rel  1.053 bias -0.0008 cover 0.963 rej 0.037 0.048 0.107 0.370
+C s 0.25 seed  7    anti adid rmse  0.2220 rel  1.383 bias -0.0107 cover 0.815 rej 0.185 0.200 0.320 0.672
+T s 0.25 seed  7 exact 19.1 s clu 19.3 s rnd 17.9 s anti 51.5 s total 158.3 s
+A s 0.25 seed  8 sim 0.492   exact kept   -   found 0.000 in  1.000 out  1.000 groups  16
+A s 0.25 seed  8 sim 0.492 planted kept   -   found 1.000 in  1.682 out  0.908 groups  16
+A s 0.25 seed  8 sim 0.492    clu0 kept 0.688 found 0.000 in  1.205 out  0.906 groups  16
+A s 0.25 seed  8 sim 0.492     clu kept 0.688 found 0.000 in  1.037 out  0.909 groups  16
+A s 0.25 seed  8 sim 0.492    rnd0 kept 0.000 found 0.000 in  1.346 out  1.093 groups  16
+A s 0.25 seed  8 sim 0.492     rnd kept 0.000 found 0.000 in  1.046 out  0.922 groups  16
+A s 0.25 seed  8 sim 0.492   anti0 kept 0.000 found 0.000 in  1.540 out  0.943 groups  16
+A s 0.25 seed  8 sim 0.492    anti kept 0.000 found 0.000 in  1.061 out  1.000 groups  16
+C s 0.25 seed  8   exact   ri rmse  0.2064 rel  1.840 bias +0.0124 cover 0.943 rej 0.058 0.080 0.168 0.502
+C s 0.25 seed  8   exact adid rmse  0.1822 rel  0.869 bias +0.0981 cover 0.873 rej 0.128 0.280 0.545 0.900
+C s 0.25 seed  8 planted   ri rmse  0.1122 rel  1.000 bias -0.0024 cover 0.963 rej 0.043 0.105 0.323 0.900
+C s 0.25 seed  8 planted adid rmse  0.2096 rel  1.000 bias +0.1290 cover 0.887 rej 0.113 0.275 0.470 0.850
+C s 0.25 seed  8    clu0   ri rmse  0.1069 rel  0.953 bias +0.0026 cover 0.965 rej 0.043 0.113 0.345 0.938
+C s 0.25 seed  8    clu0 adid rmse  0.1507 rel  0.719 bias +0.1075 cover 0.970 rej 0.030 0.193 0.490 0.958
+C s 0.25 seed  8     clu   ri rmse  0.1625 rel  1.449 bias -0.0077 cover 0.945 rej 0.052 0.085 0.203 0.603
+C s 0.25 seed  8     clu adid rmse  0.1735 rel  0.828 bias +0.0963 cover 0.902 rej 0.098 0.280 0.507 0.917
+C s 0.25 seed  8    rnd0   ri rmse  0.1738 rel  1.550 bias -0.0086 cover 0.958 rej 0.043 0.050 0.152 0.495
+C s 0.25 seed  8    rnd0 adid rmse  0.1790 rel  0.854 bias +0.1054 cover 0.940 rej 0.060 0.255 0.438 0.897
+C s 0.25 seed  8     rnd   ri rmse  0.1732 rel  1.544 bias +0.0048 cover 0.943 rej 0.062 0.105 0.217 0.590
+C s 0.25 seed  8     rnd adid rmse  0.1836 rel  0.876 bias +0.0973 cover 0.858 rej 0.142 0.325 0.537 0.865
+C s 0.25 seed  8   anti0   ri rmse  0.2021 rel  1.802 bias -0.0053 cover 0.963 rej 0.037 0.077 0.140 0.405
+C s 0.25 seed  8   anti0 adid rmse  0.2160 rel  1.031 bias +0.1236 cover 0.897 rej 0.102 0.270 0.458 0.863
+C s 0.25 seed  8    anti   ri rmse  0.1547 rel  1.379 bias +0.0035 cover 0.970 rej 0.045 0.120 0.278 0.690
+C s 0.25 seed  8    anti adid rmse  0.1711 rel  0.816 bias +0.0974 cover 0.880 rej 0.120 0.280 0.537 0.895
+T s 0.25 seed  8 exact 26.4 s clu 31.4 s rnd 14.9 s anti 10.6 s total 145.5 s
