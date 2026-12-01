@@ -20,7 +20,9 @@ Designs, Q = 2 (groups of 2 to 4 markets), all on the design window of TD period
             designed exactly, no re-solves;
   clu       clu0 after the library's re-solves over pairs of strata and over neighbourhoods; asserted equal to
             pipeline._design_on_automatic_strata on the same panel;
-  rnd0/rnd  the same with the strata drawn at random in the same sizes (one seeded draw per panel): the placebo.
+  rnd0/rnd  the same with the strata drawn at random in the same sizes (one seeded draw per panel): the placebo;
+  anti0/anti the same with anticlustered strata (strata_anti.anticluster: the within-stratum sum of squares on the
+            cost's rows maximised, each stratum a miniature of the arm).
 
 A, per panel and design (log lines "A"): KEPT, the share of planted groups whose four markets share a stratum (strata
 designs only); FOUND, the share of planted groups that are groups of the design; IN and OUT, the design's cost on the
@@ -182,8 +184,12 @@ def main():
             lib = pipeline._design_on_automatic_strata(np.arange(n), exact, X, halves, Q, None, 1, "A")[0]
             assert abs(cost(YD, lib) - cost(YD, c1)) <= 1e-9 * max(1.0, cost(YD, c1)), "drifted from the library"
             t = time.perf_counter(); r0, r1 = strata_designs(YD, lab_r, exact); t_r = time.perf_counter() - t
+            from benchmarks.studies.supergeo.strata_anti import anticluster
+            t = time.perf_counter(); lab_a = anticluster(X, sizes, seed=0)[0]
+            a0, a1 = strata_designs(YD, lab_a, exact); t_a = time.perf_counter() - t
             designs = {"exact": (ex, None), "planted": (as_groups(planted), None), "clu0": (c0, lab_c),
-                       "clu": (c1, lab_c), "rnd0": (r0, lab_r), "rnd": (r1, lab_r)}
+                       "clu": (c1, lab_c), "rnd0": (r0, lab_r), "rnd": (r1, lab_r), "anti0": (a0, lab_a),
+                       "anti": (a1, lab_a)}
             bi, bo = cost(YD, ex), cost(YH, ex)
             sim = similarity(YD, planted)
             ev = {k: evaluate(YD, YP, g, 1000 + seed) for k, (g, _) in designs.items()}
@@ -198,7 +204,7 @@ def main():
                     rj = " ".join(f"{e['rej'][dl]:.3f}" for dl in (0.0,) + DELTAS)
                     info(f"C s {s:4.2f} seed {seed:2d} {k:>7} {est:>4} rmse {e['rmse']:7.4f} rel {e['rmse'] / base[est]['rmse']:6.3f} "
                          f"bias {e['bias']:+7.4f} cover {e['cover']:.3f} rej {rj}")
-            info(f"T s {s:4.2f} seed {seed:2d} exact {t_ex:.1f} s clu {t_c:.1f} s rnd {t_r:.1f} s "
+            info(f"T s {s:4.2f} seed {seed:2d} exact {t_ex:.1f} s clu {t_c:.1f} s rnd {t_r:.1f} s anti {t_a:.1f} s "
                  f"total {time.perf_counter() - t0:.1f} s")
     info("# done")
 
