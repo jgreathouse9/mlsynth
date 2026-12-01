@@ -1147,6 +1147,30 @@ exact partition of the affinity at 64 markets (whether Kernighan-Lin leaves
 affinity behind); strata of unequal sizes, so a group of four is not split by a
 size bound; and Träff's direct k-way moves (Träff, Oper. Res. Lett. 34 (2006) 621-629, p. 626) only if the exact check finds a gap.
 
+The exact check, first part (scratch, 64 markets, strata of 16). The kept
+affinity is at most the LP's total affinity, sum over groups of x_g times the
+group's pairs. Where the root LP is integral (16 groups) Kernighan-Lin from the
+clustered start reaches that total, so it is optimal; on 12 panels across the
+grid this held on every integral one. Where the LP is fractional (about 64
+groups) it keeps 65 to 77% of the total, and 20 random restarts add 0.3 to 3.4
+points. An exact partition (HiGHS on the linearised model, market 0 fixed to
+stratum 0, 600 s limit) on four fractional panels:
+
+| sigma | s | seed | Kernighan-Lin | Exact, best found | Exact, bound | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.5 | 0 | 2 | 0.875 | 0.917 | 0.917 | optimal, 71 s |
+| 0.5 | 0.5 | 0 | 0.649 | 0.655 | 0.921 | time limit |
+| 2.0 | 0 | 0 | 0.697 | 0.715 | 0.896 | time limit |
+| 2.0 | 2 | 2 | 0.686 | 0.657 | 0.926 | time limit |
+
+Kernighan-Lin leaves 1 to 4 points of the total behind where an answer is
+known (4.2 on the solved panel; the restarts reach 0.906 there). The rest of
+the shortfall is open: the exact bound stays near 0.9 after 600 s, so the
+model cannot say whether strata of 16 can hold it. Whether the 1 to 4 points
+move the design is the next measure, cheaper than any partition method:
+the restarts' strata through the same re-solves on the cells where the LP is
+fractional.
+
 LP affinity inside the exact range (queued, not started). The LP-guided strata
 (`strata_lp.py`) group markets by the root LP's affinity A_ij, the LP weight of
 the groups holding both i and j, where every earlier step grouped them by the
