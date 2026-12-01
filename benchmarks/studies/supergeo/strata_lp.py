@@ -16,7 +16,7 @@ on the groups a cheap design is made of. Two markets that share LP weight belong
    group split two and two (measured: 75% of planted groups kept whole on a 64-market panel at s = 2)."""
 from __future__ import annotations
 
-from typing import Sequence, Tuple
+from typing import Optional, Sequence, Tuple
 
 import numpy as np
 import scipy.sparse as sps
@@ -70,6 +70,33 @@ def swap_gain(A, lab, i, j) -> float:
     return float((A[i, in_b].sum() - A[i, j]) - A[i, in_a].sum() + (A[j, in_a].sum() - A[i, j]) - A[j, in_b].sum())
 
 
+def move_gain(A, lab, i, b) -> float:
+    """The change in kept affinity from moving market i into stratum b: A_i(b) - A_i(a), a its own stratum (A_ii = 0)."""
+    a = lab[i]
+    return float(A[i, lab == b].sum() - A[i, lab == a].sum())
+
+
+def _move_pass(A, lab, k, lo, hi, tol) -> bool:
+    """Each market in turn moves to the stratum that gains most, when one gains and the sizes stay in [lo, hi]."""
+    cnt = np.bincount(lab, minlength=k)
+    moved = False
+    for i in range(lab.size):
+        a = lab[i]
+        if cnt[a] <= lo:
+            continue
+        best, best_b = tol, -1
+        for b in range(k):
+            if b != a and cnt[b] < hi:
+                g = move_gain(A, lab, i, b)
+                if g > best:
+                    best, best_b = g, b
+        if best_b >= 0:
+            lab[i] = best_b
+            cnt[a] -= 1; cnt[best_b] += 1
+            moved = True
+    return moved
+
+
 def _kl_pass(A, lab, a, b, tol) -> bool:
     """One Kernighan-Lin pass between strata a and b: swap the best unlocked pair in turn, allowing losses, and keep
     the prefix of swaps with the largest total gain when it is positive. True when it kept any."""
@@ -105,25 +132,39 @@ def _kl_pass(A, lab, a, b, tol) -> bool:
     return best_len > 0
 
 
-def kl_partition(A, start, sizes: Sequence[int]) -> np.ndarray:
+def kl_partition(A, start, sizes: Sequence[int], *, lo: Optional[int] = None, hi: Optional[int] = None) -> np.ndarray:
     """Strata keeping the most affinity A, from the labels ``start`` (of the given sizes), by Kernighan-Lin passes
     over every pair of strata until none gains (Kernighan and Lin's bisection heuristic applied pairwise). A pass
     can take swaps that lose affinity on the way to a larger gain, so it moves a group split two and two across a
-    pair of strata, which no single swap does."""
+    pair of strata, which no single swap does.
+
+    With ``lo`` and ``hi`` the sizes may change within [lo, hi]: passes of single moves (`move_gain`) alternate with
+    the swap passes, so the result is a local optimum over moves within the bounds and over swaps. Without them, or
+    with lo = hi = the sizes, every stratum keeps its size."""
     lab = np.asarray(start).copy()
     k = len(sizes)
     tol = 1e-12 * (1.0 + float(np.abs(A).sum()))
+    if lo is not None or hi is not None:
+        cnt = np.bincount(lab, minlength=k)
+        lo = int(cnt.min()) if lo is None else int(lo)
+        hi = int(cnt.max()) if hi is None else int(hi)
+        if lo < 1 or lo > hi or cnt.min() < lo or cnt.max() > hi:
+            raise ValueError(f"The size bounds [{lo}, {hi}] must be positive and hold the start's sizes {cnt.tolist()}.")
     while True:
         moved = False
         for a in range(k):
             for b in range(a + 1, k):
                 moved |= _kl_pass(A, lab, a, b, tol)
+        if lo is not None and lo < hi:
+            moved |= _move_pass(A, lab, k, lo, hi, tol)
         if not moved:
             return lab
 
 
-def lp_strata(pool, root, k: int, X, sizes: Sequence[int], *, seed: int = 0) -> np.ndarray:
-    """Strata of the given sizes that keep the root LP's groups together, from the balanced k-means strata on X."""
+def lp_strata(pool, root, k: int, X, sizes: Sequence[int], *, seed: int = 0, lo: Optional[int] = None,
+              hi: Optional[int] = None) -> np.ndarray:
+    """Strata that keep the root LP's groups together, from the balanced k-means strata on X in the given sizes;
+    with ``lo`` and ``hi`` the sizes may change within [lo, hi] (`kl_partition`)."""
     n = int(pool.unit_indices.size)
     sizes = [int(s) for s in sizes]
     if sum(sizes) != n or min(sizes) < 1:
@@ -131,4 +172,4 @@ def lp_strata(pool, root, k: int, X, sizes: Sequence[int], *, seed: int = 0) -> 
     x, rows = lp_weights(pool, root, k)
     A = affinity(pool, x, rows, n)
     start = np.asarray(strata.balanced_kmeans(X, sizes, seed=seed)[0])
-    return kl_partition(A, start, sizes)
+    return kl_partition(A, start, sizes, lo=lo, hi=hi)

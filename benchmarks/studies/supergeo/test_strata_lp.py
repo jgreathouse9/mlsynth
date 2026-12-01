@@ -167,3 +167,82 @@ def test_kl_keeps_cliques_whole_in_four_strata(seed, G):
     start = np.random.default_rng(seed).permutation(np.repeat(np.arange(4), n // 4))
     lab = sl.kl_partition(A, start, [n // 4] * 4)
     assert sum(len(set(lab[block == g].tolist())) == 1 for g in range(G)) >= G - 1   # at most one left split
+
+
+# ---------------------------------------------------------------- unequal sizes: moves within [lo, hi]
+
+def _rand_A(seed, n):
+    rng = np.random.default_rng(seed)
+    A = rng.uniform(0, 1, (n, n)); A = np.triu(A, 1)
+    return A + A.T
+
+
+@settings(max_examples=30, deadline=None)
+@given(seed=st.integers(0, 10_000), n=st.integers(6, 30), k=st.integers(2, 5))
+def test_the_move_gain_is_the_change_in_kept_affinity(seed, n, k):
+    k = min(k, n // 2)
+    A = _rand_A(seed, n)
+    lab = np.random.default_rng(seed).permutation(np.repeat(np.arange(k), _sizes(n, k)))
+    i = int(np.random.default_rng(seed + 1).integers(n))
+    b = (int(lab[i]) + 1) % k
+    after = lab.copy(); after[i] = b
+    assert sl.move_gain(A, lab, i, b) == pytest.approx(sl.kept(A, after) - sl.kept(A, lab), abs=1e-9)
+
+
+@settings(max_examples=30, deadline=None)
+@given(seed=st.integers(0, 10_000), n=st.integers(8, 32), k=st.sampled_from([2, 3, 4]), slack=st.integers(0, 4))
+def test_kl_with_moves_keeps_the_size_bounds_and_ends_at_a_local_optimum(seed, n, k, slack):
+    A = _rand_A(seed, n)
+    sizes = _sizes(n, k)
+    lo, hi = max(1, min(sizes) - slack), max(sizes) + slack
+    start = np.random.default_rng(seed).permutation(np.repeat(np.arange(k), sizes))
+    lab = sl.kl_partition(A, start, sizes, lo=lo, hi=hi)
+    cnt = np.bincount(lab, minlength=k)
+    assert cnt.sum() == n and cnt.min() >= lo and cnt.max() <= hi
+    assert sl.kept(A, lab) >= sl.kept(A, start) - 1e-9
+    for i in range(n):                                    # no single move within the bounds keeps more
+        for b in range(k):
+            if b != lab[i] and cnt[lab[i]] > lo and cnt[b] < hi:
+                assert sl.move_gain(A, lab, i, b) <= 1e-9
+    for i in range(n):                                    # nor any single swap
+        for j in range(i + 1, n):
+            if lab[i] != lab[j]:
+                assert sl.swap_gain(A, lab, i, j) <= 1e-9
+
+
+def test_moves_regroup_cliques_that_equal_sizes_must_split():
+    """Cliques of 5, 5 and 2 in two strata: equal sizes (6, 6) must split one; bounds [4, 8] hold 5+2 | 5 whole."""
+    blocks = [np.arange(0, 5), np.arange(5, 10), np.arange(10, 12)]
+    n = 12
+    A = np.full((n, n), 0.01)
+    for b in blocks:
+        A[np.ix_(b, b)] = 1.0
+    np.fill_diagonal(A, 0.0)
+    start = np.array([0, 1] * 6)
+    equal = sl.kl_partition(A, start, [6, 6])
+    assert any(len(set(equal[b].tolist())) > 1 for b in blocks)
+    lab = sl.kl_partition(A, start, [6, 6], lo=4, hi=8)
+    for b in blocks:
+        assert len(set(lab[b].tolist())) == 1
+
+
+def test_bounds_equal_to_the_sizes_are_the_equal_size_partition():
+    A = _rand_A(5, 20)
+    start = np.random.default_rng(5).permutation(np.repeat(np.arange(4), 5))
+    assert np.array_equal(sl.kl_partition(A, start, [5] * 4), sl.kl_partition(A, start, [5] * 4, lo=5, hi=5))
+
+
+@pytest.mark.parametrize("lo,hi", [(6, 5), (0, 8), (3, 4)])
+def test_bounds_must_admit_the_start(lo, hi):
+    A = _rand_A(1, 20)
+    start = np.repeat(np.arange(4), 5)
+    with pytest.raises(ValueError, match="bounds"):
+        sl.kl_partition(A, start, [5] * 4, lo=lo, hi=hi)
+
+
+def test_lp_strata_pass_the_bounds_through():
+    n = 24
+    YD, _, pool, k, root = _arm(2, n, s=1.0)
+    lab = sl.lp_strata(pool, root, k, strata.cost_rows(YD, "ss_res"), [8, 8, 8], lo=4, hi=12)
+    cnt = np.bincount(lab, minlength=3)
+    assert cnt.sum() == n and cnt.min() >= 4 and cnt.max() <= 12
