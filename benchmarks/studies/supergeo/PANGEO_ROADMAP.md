@@ -1150,7 +1150,7 @@ size bound; and Träff's direct k-way moves (Träff, Oper. Res. Lett. 34 (2006) 
 The exact check, first part (scratch, 64 markets, strata of 16). The kept
 affinity is at most the LP's total affinity, sum over groups of x_g times the
 group's pairs. Where the root LP is integral (16 groups) Kernighan-Lin from the
-clustered start reaches that total, so it is optimal; on 12 panels across the
+clustered start reaches that total, so it is optimal; on 24 panels across the
 grid this held on every integral one. Where the LP is fractional (about 64
 groups) it keeps 65 to 77% of the total, and 20 random restarts add 0.3 to 3.4
 points. An exact partition (HiGHS on the linearised model, market 0 fixed to
