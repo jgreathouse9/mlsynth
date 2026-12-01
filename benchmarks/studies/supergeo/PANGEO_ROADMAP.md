@@ -1171,6 +1171,33 @@ move the design is the next measure, cheaper than any partition method:
 the restarts' strata through the same re-solves on the cells where the LP is
 fractional.
 
+Measured (scratch, 80 panels: sigma 0.5 at s = 0, 0.25, 0.5, 1 and sigma 2.0
+at s = 0, 0.5, 1, 2, seeds 0 to 9). The shipped strata (Kernighan-Lin from the
+clustered start) against the best of those and 20 random-start runs, both
+through `strata_planted.strata_designs`. On 7 panels the restarts found nothing
+better; on the other 73 they kept 0.7 to 2.5 points more of the total
+affinity. Design cost over the exact design's after the re-solves, shipped /
+restarts:
+
+| sigma | s | Panels | Kept | After re-solves | Restarts better / worse |
+| --- | --- | --- | --- | --- | --- |
+| 0.5 | 0 | 6 | 0.871 / 0.896 | 1.005 / 1.003 | 1 / 1 |
+| 0.5 | 0.25 | 10 | 0.699 / 0.722 | 1.073 / 1.065 | 5 / 5 |
+| 0.5 | 0.5 | 10 | 0.680 / 0.694 | 1.098 / 1.082 | 7 / 3 |
+| 0.5 | 1 | 9 | 0.675 / 0.694 | 1.139 / 1.186 | 2 / 7 |
+| 2.0 | 0 | 10 | 0.711 / 0.732 | 1.025 / 1.018 | 5 / 5 |
+| 2.0 | 0.5 | 10 | 0.720 / 0.737 | 1.027 / 1.026 | 7 / 3 |
+| 2.0 | 1 | 8 | 0.721 / 0.728 | 1.021 / 1.034 | 1 / 7 |
+| 2.0 | 2 | 10 | 0.689 / 0.706 | 1.054 / 1.054 | 5 / 5 |
+
+Over the 73 panels the restarts change the final cost by +0.003 (standard
+error 0.005), better on 33 and worse on 36, by up to 0.22 on one panel. More
+affinity kept does not give a cheaper design: past what Kernighan-Lin keeps,
+the affinity is spread over overlapping fractional groups the design cannot
+all use, and the re-solves decide the rest. The partition step is settled;
+Träff's direct k-way moves and a better partition search are not taken up.
+Next: strata of unequal sizes, then the LP strata past the column limit.
+
 LP affinity inside the exact range (queued, not started). The LP-guided strata
 (`strata_lp.py`) group markets by the root LP's affinity A_ij, the LP weight of
 the groups holding both i and j, where every earlier step grouped them by the
