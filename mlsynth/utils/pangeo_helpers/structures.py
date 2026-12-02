@@ -24,6 +24,11 @@ class PangeoExcludedUnitWarning(UserWarning):
     """A market left out of the design (an odd arm's pairs on the exact path)."""
 
 
+class PangeoFewPairsWarning(UserWarning):
+    """Few effective pairs (``RandomizationInference.n_effective`` below ``effects.FEW_EFFECTIVE_PAIRS``): the
+    leave-one-out t interval under-covered there in simulation; the inverted sign-flip interval did not."""
+
+
 class PangeoHeuristicFallbackWarning(UserWarning):
     """No longer raised: an arm with more candidate groups than the exact path scores (``columns.MAX_COLUMNS``) is
     started from automatic strata (``PangeoResults.automatic_strata``) and searched from there
