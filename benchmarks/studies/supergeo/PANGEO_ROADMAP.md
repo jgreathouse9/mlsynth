@@ -2008,6 +2008,25 @@ The plan, in order (each its own branch, test-first, with mutants):
    effect, approximately right with the studentized statistic. Candidates for
    the studentizer: the leave-one-out standard error, and a per-group
    pre-period residual scale. Size and coverage measured as below.
+   Measured (`inference_signflip.py`, log in `inference_signflip_results/
+   coverage.log`; the design and grid of `inference_se.py`, K = 10, 20, 40,
+   equal and Gamma(1.0) and Gamma(0.5) weights, 20 panels a cell, 2,000 coin
+   draws a panel, every flip at K = 10, the identity and 999 drawn flips
+   above). The interval's coverage is the share of draws whose test does not
+   reject the weighted average effect. With a constant effect the inverted
+   interval covers 0.947 to 0.952 in every cell, at every weight spread, for
+   all three statistics (the unstudentized mean, and the mean over the
+   matched-pair or the leave-one-out standard error recomputed at every flip).
+   With varying effects it covers 0.960 to 0.970, conservative, again the same
+   for all three. On the same draws the t intervals fall to 0.853 (matched
+   pair) and 0.929 (leave-one-out) with unequal weights. The inverted interval
+   is 0.95 to 1.07 times the width of the leave-one-out t interval. So the
+   studentizer makes no measured difference here: the conservativeness under
+   varying effects that studentizing removes asymptotically (Ritzwoller et
+   al., section 5.2) did not shrink at K = 40. The build inverts PANGEO's
+   existing statistic, |sum w d|, and studentizing is not taken up; it stays a
+   candidate if a design with more groups or another effect pattern shows a
+   gap.
 3. The leave-one-out standard error in place of the matched-pair one, reported
    beside the effective number of groups, with a warning when that number is
    small (the threshold set by the measurement above).

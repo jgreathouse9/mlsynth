@@ -1,0 +1,20 @@
+# panels 20 per cell, coins 2000 per panel, flips all (K = 10) or the identity and 999 drawn, nominal 0.95, seed 20261202; cell: median coverage [Q1, Q3] over panels per arm; width: median over panels of the median width of the inverted t_loo interval over the t_loo t interval (20 draws a panel)
+K 10 weights equal het 0 | flip_mean 0.949 [0.947, 0.955] | flip_t_paired 0.949 [0.947, 0.955] | flip_t_loo 0.949 [0.947, 0.955] | t_paired 0.948 [0.941, 0.953] | t_loo 0.958 [0.951, 0.966] | width 0.967 | 13 s
+K 10 weights equal het 1 | flip_mean 0.964 [0.959, 0.972] | flip_t_paired 0.964 [0.959, 0.972] | flip_t_loo 0.964 [0.959, 0.972] | t_paired 0.964 [0.958, 0.969] | t_loo 0.971 [0.967, 0.979] | width 0.964 | 15 s
+K 10 weights   1.0 het 0 | flip_mean 0.951 [0.949, 0.954] | flip_t_paired 0.951 [0.949, 0.955] | flip_t_loo 0.952 [0.948, 0.954] | t_paired 0.907 [0.869, 0.939] | t_loo 0.937 [0.911, 0.974] | width 0.947 | 15 s
+K 10 weights   1.0 het 1 | flip_mean 0.967 [0.955, 0.985] | flip_t_paired 0.968 [0.956, 0.985] | flip_t_loo 0.966 [0.958, 0.982] | t_paired 0.921 [0.892, 0.977] | t_loo 0.964 [0.938, 0.989] | width 0.988 | 14 s
+K 10 weights   0.5 het 0 | flip_mean 0.951 [0.947, 0.954] | flip_t_paired 0.950 [0.948, 0.954] | flip_t_loo 0.950 [0.947, 0.954] | t_paired 0.853 [0.793, 0.903] | t_loo 0.931 [0.855, 0.964] | width 0.947 | 14 s
+K 10 weights   0.5 het 1 | flip_mean 0.960 [0.946, 0.992] | flip_t_paired 0.961 [0.945, 0.986] | flip_t_loo 0.964 [0.948, 0.989] | t_paired 0.904 [0.827, 0.957] | t_loo 0.953 [0.924, 0.981] | width 0.984 | 14 s
+K 20 weights equal het 0 | flip_mean 0.948 [0.946, 0.951] | flip_t_paired 0.948 [0.946, 0.951] | flip_t_loo 0.948 [0.946, 0.951] | t_paired 0.949 [0.947, 0.949] | t_loo 0.954 [0.952, 0.955] | width 0.977 | 21 s
+K 20 weights equal het 1 | flip_mean 0.968 [0.963, 0.974] | flip_t_paired 0.968 [0.963, 0.974] | flip_t_loo 0.968 [0.963, 0.974] | t_paired 0.967 [0.964, 0.972] | t_loo 0.972 [0.968, 0.977] | width 0.972 | 21 s
+K 20 weights   1.0 het 0 | flip_mean 0.947 [0.944, 0.953] | flip_t_paired 0.948 [0.944, 0.953] | flip_t_loo 0.948 [0.944, 0.953] | t_paired 0.913 [0.899, 0.920] | t_loo 0.930 [0.927, 0.948] | width 1.035 | 23 s
+K 20 weights   1.0 het 1 | flip_mean 0.960 [0.952, 0.968] | flip_t_paired 0.961 [0.951, 0.969] | flip_t_loo 0.961 [0.950, 0.970] | t_paired 0.934 [0.924, 0.949] | t_loo 0.951 [0.942, 0.966] | width 1.036 | 24 s
+K 20 weights   0.5 het 0 | flip_mean 0.951 [0.948, 0.954] | flip_t_paired 0.949 [0.947, 0.954] | flip_t_loo 0.950 [0.946, 0.954] | t_paired 0.910 [0.869, 0.940] | t_loo 0.929 [0.916, 0.950] | width 1.069 | 20 s
+K 20 weights   0.5 het 1 | flip_mean 0.968 [0.960, 0.987] | flip_t_paired 0.970 [0.959, 0.987] | flip_t_loo 0.969 [0.959, 0.986] | t_paired 0.942 [0.919, 0.963] | t_loo 0.956 [0.946, 0.973] | width 1.052 | 22 s
+K 40 weights equal het 0 | flip_mean 0.949 [0.947, 0.952] | flip_t_paired 0.949 [0.947, 0.952] | flip_t_loo 0.949 [0.947, 0.952] | t_paired 0.949 [0.947, 0.952] | t_loo 0.951 [0.950, 0.955] | width 0.988 | 43 s
+K 40 weights equal het 1 | flip_mean 0.968 [0.965, 0.973] | flip_t_paired 0.968 [0.965, 0.973] | flip_t_loo 0.968 [0.965, 0.973] | t_paired 0.968 [0.965, 0.973] | t_loo 0.970 [0.968, 0.975] | width 0.987 | 41 s
+K 40 weights   1.0 het 0 | flip_mean 0.951 [0.948, 0.954] | flip_t_paired 0.951 [0.947, 0.954] | flip_t_loo 0.951 [0.947, 0.954] | t_paired 0.934 [0.921, 0.940] | t_loo 0.943 [0.934, 0.950] | width 1.030 | 36 s
+K 40 weights   1.0 het 1 | flip_mean 0.968 [0.957, 0.970] | flip_t_paired 0.967 [0.957, 0.970] | flip_t_loo 0.967 [0.957, 0.971] | t_paired 0.955 [0.940, 0.962] | t_loo 0.965 [0.948, 0.969] | width 1.032 | 40 s
+K 40 weights   0.5 het 0 | flip_mean 0.947 [0.944, 0.951] | flip_t_paired 0.948 [0.944, 0.951] | flip_t_loo 0.948 [0.944, 0.951] | t_paired 0.923 [0.910, 0.929] | t_loo 0.936 [0.929, 0.949] | width 1.048 | 38 s
+K 40 weights   0.5 het 1 | flip_mean 0.967 [0.960, 0.973] | flip_t_paired 0.966 [0.960, 0.971] | flip_t_loo 0.966 [0.960, 0.971] | t_paired 0.946 [0.930, 0.961] | t_loo 0.958 [0.949, 0.975] | width 1.046 | 38 s
+# done
