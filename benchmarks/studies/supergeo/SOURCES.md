@@ -624,6 +624,26 @@ are not used.
   baseline and more-shocks synthetic datasets.
 - Checks: none second-hand.
 
+## li2022adid
+- Reference: Li, K. T., & Van den Bulte, C. (2022). "Augmented
+  Difference-in-Differences." Marketing Science, Articles in Advance, pp.
+  1-22, published online 13 October 2022. doi:10.1287/mksc.2022.1406.
+- Read: pp. 1-22 of the article (page images); the e-companion (Web
+  Appendices C and E) was not read.
+- Used for: Proposition 3.1 (p. 6), the normal limit of
+  sqrt(T2)(estimate - ATT) / sqrt(Sigma) under Assumption C1, and the interval
+  (3.4); the advice that "When T1 and T2 are small, we suggest using the
+  t_{T1-2} distribution", with T1 - 2 the pre-period count minus the two
+  parameters (p. 7); Appendix A.1 (p. 21), Sigma = Sigma1 + Sigma2 with
+  Sigma1-hat = (T2/T1) B V-hat B, V-hat a Bartlett-type sum of e_s e_t x_s x_t'
+  over |s - t| <= l1 = O(T1^(1/4)), and Sigma2-hat the residuals' long-run
+  variance over |s - t| <= l2; the coverage plots of section 4.3 (Figure 3, p.
+  12: T1 = 80, T2 = 20, 100,000 runs, units not chosen on the data).
+- Checks: Assumption C1 and the small-sample simulations of Web Appendix E.4
+  are cited by the article and were not read. Nothing in the article covers a
+  treated and control series chosen on the same pre-period the regression is
+  fitted on; that case is measured in adid_rca.py.
+
 ## tiwari2026network and lin2024dpci (read, not used)
 - Tiwari, S., & Basu, P. "Randomization tests for model specification in
   causal inference under network interference." arXiv:2608.22890v1. A test of

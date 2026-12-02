@@ -1,0 +1,6 @@
+n 32 sigma 0.5 s 0.25 exactD   draws 1200 size_z 0.111 size_lag0_t 0.082 size_flip 0.051 var_ratio 1.405 sigma2_ratio 1.600 sigma1_ratio 1.275 v_pre 0.028 v_post 0.035 ac1 0.037
+n 32 sigma 0.5 s 0.25 exactH   draws 1200 size_z 0.092 size_lag0_t 0.081 size_flip 0.049 var_ratio 1.260 sigma2_ratio 1.318 sigma1_ratio 1.318 v_pre 0.036 v_post 0.036 ac1 0.057
+n 32 sigma 0.5 s 0.25 planted  draws 1200 size_z 0.074 size_lag0_t 0.055 size_flip 0.040 var_ratio 1.101 sigma2_ratio 1.042 sigma1_ratio 1.120 v_pre 0.031 v_post 0.031 ac1 -0.002
+n 32 sigma 2.0 s 1.0 exactD   draws 1200 size_z 0.128 size_lag0_t 0.117 size_flip 0.056 var_ratio 1.585 sigma2_ratio 2.250 sigma1_ratio 1.367 v_pre 0.338 v_post 0.491 ac1 0.097
+n 32 sigma 2.0 s 1.0 exactH   draws 1200 size_z 0.091 size_lag0_t 0.101 size_flip 0.053 var_ratio 1.332 sigma2_ratio 1.442 sigma1_ratio 1.276 v_pre 0.492 v_post 0.503 ac1 0.112
+n 32 sigma 2.0 s 1.0 planted  draws 1200 size_z 0.078 size_lag0_t 0.062 size_flip 0.043 var_ratio 1.170 sigma2_ratio 1.156 sigma1_ratio 1.192 v_pre 0.413 v_post 0.420 ac1 0.044
