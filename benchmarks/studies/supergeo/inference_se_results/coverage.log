@@ -1,0 +1,34 @@
+# panels 20 per cell, coins 20000 per panel, nominal 0.95, t(K-1), seed 20261202; cell: median coverage [Q1, Q3] over panels, then the median effective number of groups
+K 10 weights equal het 0 | paired 0.949 [0.945, 0.953] | loo 0.959 [0.956, 0.964] | pairs 0.930 [0.917, 0.952] | k_eff  10.0 | 0.1 s
+K 10 weights equal het 1 | paired 0.967 [0.960, 0.982] | loo 0.974 [0.966, 0.986] | pairs 0.945 [0.914, 0.953] | k_eff  10.0 | 0.1 s
+K 10 weights   5.0 het 0 | paired 0.936 [0.920, 0.949] | loo 0.949 [0.932, 0.957] | pairs 0.933 [0.907, 0.961] | k_eff   8.8 | 0.1 s
+K 10 weights   5.0 het 1 | paired 0.953 [0.939, 0.963] | loo 0.966 [0.949, 0.976] | pairs 0.944 [0.923, 0.960] | k_eff   8.8 | 0.1 s
+K 10 weights   1.0 het 0 | paired 0.921 [0.878, 0.938] | loo 0.957 [0.892, 1.000] | pairs 0.901 [0.847, 0.984] | k_eff   5.9 | 0.1 s
+K 10 weights   1.0 het 1 | paired 0.942 [0.902, 0.972] | loo 0.965 [0.941, 0.995] | pairs 0.912 [0.877, 0.967] | k_eff   5.9 | 0.1 s
+K 10 weights   0.5 het 0 | paired 0.889 [0.751, 0.983] | loo 0.986 [0.901, 1.000] | pairs 0.941 [0.866, 1.000] | k_eff   3.5 | 0.1 s
+K 10 weights   0.5 het 1 | paired 0.899 [0.736, 0.988] | loo 0.966 [0.862, 1.000] | pairs 0.908 [0.752, 1.000] | k_eff   3.5 | 0.1 s
+K 20 weights equal het 0 | paired 0.951 [0.950, 0.952] | loo 0.956 [0.955, 0.957] | pairs 0.945 [0.935, 0.950] | k_eff  20.0 | 0.2 s
+K 20 weights equal het 1 | paired 0.969 [0.965, 0.976] | loo 0.972 [0.970, 0.980] | pairs 0.964 [0.957, 0.970] | k_eff  20.0 | 0.2 s
+K 20 weights   5.0 het 0 | paired 0.942 [0.938, 0.948] | loo 0.951 [0.946, 0.956] | pairs 0.933 [0.924, 0.949] | k_eff  16.7 | 0.2 s
+K 20 weights   5.0 het 1 | paired 0.962 [0.954, 0.977] | loo 0.969 [0.960, 0.982] | pairs 0.952 [0.944, 0.961] | k_eff  16.7 | 0.2 s
+K 20 weights   1.0 het 0 | paired 0.916 [0.903, 0.927] | loo 0.936 [0.927, 0.953] | pairs 0.932 [0.902, 0.953] | k_eff  10.2 | 0.2 s
+K 20 weights   1.0 het 1 | paired 0.934 [0.919, 0.969] | loo 0.953 [0.941, 0.981] | pairs 0.950 [0.919, 0.975] | k_eff  10.2 | 0.2 s
+K 20 weights   0.5 het 0 | paired 0.888 [0.851, 0.917] | loo 0.914 [0.896, 0.937] | pairs 0.860 [0.773, 0.924] | k_eff   7.9 | 0.2 s
+K 20 weights   0.5 het 1 | paired 0.921 [0.873, 0.957] | loo 0.945 [0.921, 0.984] | pairs 0.889 [0.843, 0.952] | k_eff   7.9 | 0.2 s
+K 40 weights equal het 0 | paired 0.950 [0.950, 0.951] | loo 0.953 [0.952, 0.954] | pairs 0.946 [0.942, 0.948] | k_eff  40.0 | 0.4 s
+K 40 weights equal het 1 | paired 0.968 [0.967, 0.972] | loo 0.970 [0.969, 0.974] | pairs 0.965 [0.961, 0.971] | k_eff  40.0 | 0.4 s
+K 40 weights   5.0 het 0 | paired 0.945 [0.942, 0.948] | loo 0.950 [0.948, 0.951] | pairs 0.938 [0.920, 0.942] | k_eff  33.4 | 0.4 s
+K 40 weights   5.0 het 1 | paired 0.965 [0.961, 0.970] | loo 0.968 [0.965, 0.973] | pairs 0.958 [0.950, 0.964] | k_eff  33.4 | 0.4 s
+K 40 weights   1.0 het 0 | paired 0.932 [0.917, 0.940] | loo 0.943 [0.931, 0.948] | pairs 0.924 [0.896, 0.951] | k_eff  20.8 | 0.3 s
+K 40 weights   1.0 het 1 | paired 0.955 [0.947, 0.975] | loo 0.965 [0.955, 0.978] | pairs 0.958 [0.923, 0.982] | k_eff  20.8 | 0.4 s
+K 40 weights   0.5 het 0 | paired 0.925 [0.912, 0.928] | loo 0.939 [0.929, 0.942] | pairs 0.935 [0.895, 0.945] | k_eff  15.7 | 0.4 s
+K 40 weights   0.5 het 1 | paired 0.953 [0.928, 0.963] | loo 0.964 [0.943, 0.974] | pairs 0.949 [0.918, 0.963] | k_eff  15.7 | 0.3 s
+K 60 weights equal het 0 | paired 0.950 [0.950, 0.952] | loo 0.953 [0.952, 0.953] | pairs 0.948 [0.946, 0.949] | k_eff  60.0 | 0.5 s
+K 60 weights equal het 1 | paired 0.972 [0.969, 0.974] | loo 0.974 [0.970, 0.975] | pairs 0.970 [0.966, 0.972] | k_eff  60.0 | 0.5 s
+K 60 weights   5.0 het 0 | paired 0.946 [0.944, 0.947] | loo 0.949 [0.947, 0.950] | pairs 0.939 [0.930, 0.942] | k_eff  49.8 | 0.5 s
+K 60 weights   5.0 het 1 | paired 0.964 [0.961, 0.969] | loo 0.967 [0.963, 0.972] | pairs 0.956 [0.951, 0.965] | k_eff  49.8 | 0.5 s
+K 60 weights   1.0 het 0 | paired 0.937 [0.934, 0.941] | loo 0.945 [0.942, 0.952] | pairs 0.937 [0.918, 0.948] | k_eff  31.5 | 0.5 s
+K 60 weights   1.0 het 1 | paired 0.962 [0.951, 0.970] | loo 0.968 [0.958, 0.974] | pairs 0.957 [0.944, 0.972] | k_eff  31.5 | 0.5 s
+K 60 weights   0.5 het 0 | paired 0.926 [0.917, 0.934] | loo 0.942 [0.930, 0.945] | pairs 0.920 [0.868, 0.941] | k_eff  22.2 | 0.6 s
+K 60 weights   0.5 het 1 | paired 0.947 [0.938, 0.961] | loo 0.956 [0.948, 0.968] | pairs 0.934 [0.916, 0.956] | k_eff  22.2 | 0.5 s
+# done
