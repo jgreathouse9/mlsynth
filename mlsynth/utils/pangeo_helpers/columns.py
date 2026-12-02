@@ -151,6 +151,8 @@ CLIQUE_PER_ROUND = 60
 _VIOLATION = 1e-6
 #: Reduced costs within this share of the largest cost count as zero.
 _RTOL = 1e-9
+#: An LP weight at or below this is HiGHS's zero; the root keeps only the groups above it (RootLP.primal_x).
+PRIMAL_TOL = 1e-12
 _EPS = 1e-12
 _U = 2.0 ** -53                      # the unit roundoff of IEEE double precision
 #: The underflow unit of IEEE double precision, the smallest positive subnormal (Rump 2010, eq. 2.3).
@@ -229,6 +231,10 @@ class RootLP:
         LPs solved.
     pool_size : int
         Groups in the last LP.
+    primal_members, primal_x : np.ndarray or None
+        The last LP's optimum: the members of the groups it gives positive weight (one row each, padded with -1, in
+        the arm's positions) and their weights. Column generation stops when no group has negative reduced cost, so
+        this is an optimum of the LP over every group. The LP-guided strata read it (:func:`.strata.affinity`).
     """
 
     pi: np.ndarray
@@ -238,6 +244,8 @@ class RootLP:
     lp_value: float
     rounds: int
     pool_size: int
+    primal_members: Optional[np.ndarray] = None
+    primal_x: Optional[np.ndarray] = None
 
 
 def count_columns(n: int, max_size: int) -> int:
@@ -669,7 +677,14 @@ def _master(pool: ColumnPool, cols: np.ndarray, cost: np.ndarray, n: int, k: int
                   bounds=(0, 1), method="highs")
     if res.status != 0:  # pragma: no cover - the seed design is in every master, so it is feasible and bounded
         raise MlsynthEstimationError(f"PANGEO: the root LP did not solve ({res.message}).")
-    return np.asarray(res.eqlin.marginals, dtype=float), -float(res.ineqlin.marginals[0]), float(res.fun)
+    return (np.asarray(res.eqlin.marginals, dtype=float), -float(res.ineqlin.marginals[0]), float(res.fun),
+            np.asarray(res.x, dtype=float))
+
+
+def _support(members: np.ndarray, x: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """The groups an LP optimum gives positive weight, and their weights."""
+    keep = x > PRIMAL_TOL
+    return np.asarray(members[keep]), np.asarray(x[keep], dtype=float)
 
 
 def root_lp(pool: ColumnPool, k: int) -> RootLP:
@@ -688,7 +703,7 @@ def root_lp(pool: ColumnPool, k: int) -> RootLP:
     rounds = 0
     while True:
         cols = np.flatnonzero(in_pool)
-        pi, sigma, value = _master(pool, cols, cost, n, k)
+        pi, sigma, value, x = _master(pool, cols, cost, n, k)
         rounds += 1
         rc = _reduced_costs(pool.members, cost, pi, max(sigma, 0.0))
         out = np.where(in_pool, np.inf, rc)
@@ -699,7 +714,8 @@ def root_lp(pool: ColumnPool, k: int) -> RootLP:
         in_pool[entering[np.argsort(out[entering], kind="stable")[:take]]] = True
     pi, sigma = pi / scale, sigma / scale
     bound, rc = lagrangian_bound(pool, pi, sigma, k)
-    return RootLP(pi, max(sigma, 0.0), rc, bound, value / scale, rounds, int(cols.size))
+    pm, px = _support(pool.members[cols], x)
+    return RootLP(pi, max(sigma, 0.0), rc, bound, value / scale, rounds, int(cols.size), pm, px)
 
 
 def _search(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int, progress=None) -> dict:

@@ -312,3 +312,96 @@ def resolve_neighbourhoods(groups, X, solve, limit: int, *, min_groups: int = 0,
         if not moved:
             break
     return groups, {"cost_start": start, "cost": _total([groups]), "sweeps": sweeps, "moves": moves}
+
+
+# ---------------------------------------------------------------- LP-guided strata
+
+def affinity(members: np.ndarray, x: np.ndarray, n: int) -> np.ndarray:
+    """The LP affinity of ``n`` markets: A_ij, the weight ``x`` of the groups (rows of ``members``, positions padded
+    with -1) holding both i and j, zero on the diagonal. It spreads each group's LP weight over every pair of its
+    markets (the clique expansion of the LP's hypergraph), so A sums over pairs to sum_g x_g m_g (m_g - 1) / 2."""
+    members = np.asarray(members)
+    x = np.asarray(x, dtype=float)
+    if members.ndim != 2 or members.shape[0] != x.size:
+        raise ValueError(f"The affinity needs one weight per group: {members.shape[0] if members.ndim == 2 else '?'} "
+                         f"groups and {x.size} weights.")
+    if np.any(x < 0):
+        raise ValueError("The affinity needs non-negative LP weights.")
+    if members.size and (members.max() >= n or members[members >= 0].min(initial=0) < 0):
+        raise ValueError(f"The groups must hold markets 0 to {n - 1}.")
+    A = np.zeros((n, n))
+    for w, row in zip(x, members):
+        m = row[row >= 0]
+        A[np.ix_(m, m)] += w
+    np.fill_diagonal(A, 0.0)
+    return A
+
+
+def kept(A: np.ndarray, labels: Sequence[int]) -> float:
+    """The affinity kept inside the strata ``labels``: the sum over pairs in one stratum of A_ij."""
+    lab = np.asarray(labels)
+    return float(A[lab[:, None] == lab[None, :]].sum()) / 2.0
+
+
+def swap_gain(A: np.ndarray, labels: np.ndarray, i: int, j: int) -> float:
+    """The change in kept affinity from swapping markets i and j of different strata: with A_i(c) the affinity
+    between i and the markets of stratum c (A_ii = 0), (A_i(b) - A_ij) - A_i(a) + (A_j(a) - A_ij) - A_j(b) for i in
+    a and j in b."""
+    a, b = labels[i], labels[j]
+    in_a, in_b = labels == a, labels == b
+    return float((A[i, in_b].sum() - A[i, j]) - A[i, in_a].sum() + (A[j, in_a].sum() - A[i, j]) - A[j, in_b].sum())
+
+
+def _kl_pass(A: np.ndarray, lab: np.ndarray, a: int, b: int, tol: float) -> bool:
+    """One Kernighan-Lin pass between strata a and b: swap the best unlocked pair in turn, losses allowed, and keep
+    the prefix of swaps with the largest total gain when it is positive. True when it kept any."""
+    P = [int(v) for v in np.flatnonzero(lab == a)]
+    R = [int(v) for v in np.flatnonzero(lab == b)]
+    in_a, in_b = lab == a, lab == b
+    D = {v: float(A[v, in_b].sum() - A[v, in_a].sum()) for v in P}
+    D.update({v: float(A[v, in_a].sum() - A[v, in_b].sum()) for v in R})
+    freeP, freeR = set(P), set(R)
+    swaps, total, best_total, best_len = [], 0.0, 0.0, 0
+    while freeP and freeR:
+        g_best, pr = -np.inf, None
+        for p in sorted(freeP):
+            for r in sorted(freeR):
+                g = D[p] + D[r] - 2.0 * A[p, r]
+                if g > g_best:
+                    g_best, pr = g, (p, r)
+        p, r = pr
+        freeP.discard(p)
+        freeR.discard(r)
+        for v in freeP:
+            D[v] += 2.0 * A[v, p] - 2.0 * A[v, r]
+        for v in freeR:
+            D[v] += 2.0 * A[v, r] - 2.0 * A[v, p]
+        swaps.append(pr)
+        total += g_best
+        if total > best_total + tol:
+            best_total, best_len = total, len(swaps)
+    for p, r in swaps[:best_len]:
+        lab[p], lab[r] = b, a
+    return best_len > 0
+
+
+def kl_partition(A: np.ndarray, start: Sequence[int], sizes: Sequence[int]) -> np.ndarray:
+    """Strata keeping the most affinity ``A``, from the labels ``start`` (stratum j holding ``sizes[j]`` markets), by
+    Kernighan-Lin passes over every pair of strata until none gains: the exchange passes of Kernighan and Lin's graph
+    bisection heuristic, applied to each pair of strata in turn. A pass can take swaps that
+    lose affinity on the way to a larger gain, so it moves a group split two and two between strata, which no single
+    swap does. Each stratum keeps its size, the result keeps at least the start's affinity, and no single swap gains
+    at the end."""
+    lab = np.asarray(start).copy()
+    k = len(sizes)
+    if lab.size != sum(int(s) for s in sizes) or not np.array_equal(np.bincount(lab, minlength=k)[:k],
+                                                                     np.asarray(sizes, dtype=int)) or lab.max() >= k:
+        raise ValueError(f"The start must hold the sizes {list(sizes)}.")
+    tol = 1e-12 * (1.0 + float(np.abs(A).sum()))
+    while True:
+        moved = False
+        for a in range(k):
+            for b in range(a + 1, k):
+                moved |= _kl_pass(A, lab, a, b, tol)
+        if not moved:
+            return lab
