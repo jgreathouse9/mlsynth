@@ -20619,8 +20619,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "cut-dual-sign"
-  find = "    return np.asarray(res.eqlin.marginals, dtype=float), -float(res.ineqlin.marginals[0]), float(res.fun)\n"
-  replace = "    return np.asarray(res.eqlin.marginals, dtype=float), float(res.ineqlin.marginals[0]), float(res.fun)\n"
+  find = "    return (np.asarray(res.eqlin.marginals, dtype=float), -float(res.ineqlin.marginals[0]), float(res.fun),\n"
+  replace = "    return (np.asarray(res.eqlin.marginals, dtype=float), float(res.ineqlin.marginals[0]), float(res.fun),\n"
   models = "scipy's marginal of the <= row taken as the dual of the >= row without its sign"
 
 [[target]]
@@ -25650,8 +25650,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stability-reported-as-one"
-  find = "        sizes=list(sizes), within_ss=float(W), stability=_strata.rand_agreement(first, second),\n"
-  replace = "        sizes=list(sizes), within_ss=float(W), stability=1.0,\n"
+  find = "        method, stability, share = \"kmeans\", _strata.rand_agreement(first, second), None\n"
+  replace = "        method, stability, share = \"kmeans\", 1.0, None\n"
   models = "the stability figure not measured"
 
   [[target.mutant]]
@@ -26196,14 +26196,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "past-the-limit-the-strata-are-the-design"
-  find = "if too_many and certify_past_column_limit and _cover._NUMBA:"
-  replace = "if False:"
+  find = "streaming = too_many and certify_past_column_limit and _cover._NUMBA"
+  replace = "streaming = False"
   models = "certify_past_column_limit accepted and documented but the streamed search never run"
 
   [[target.mutant]]
   id = "the-switch-is-ignored"
-  find = "if too_many and certify_past_column_limit and _cover._NUMBA:"
-  replace = "if too_many and _cover._NUMBA:"
+  find = "streaming = too_many and certify_past_column_limit and _cover._NUMBA"
+  replace = "streaming = too_many and _cover._NUMBA"
   models = "certify_past_column_limit=False still running the streamed search"
 
 [[target]]
@@ -26217,6 +26217,162 @@ timeout = 600.0
   find = "rows, mem = at[hit], mem[hit]"
   replace = "rows, mem = rows[hit], mem[hit]"
   models = "a survivor pool's subproblem reading costs at the complete pool's rows, which index other groups or none"
+
+[[target]]
+name = "pangeo-lp-strata"
+module-path = "mlsynth/utils/pangeo_helpers/strata.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_lp_strata.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-affinity-keeps-the-diagonal"
+  find = "    np.fill_diagonal(A, 0.0)\n    return A\n"
+  replace = "    return A\n"
+  models = "a market's affinity with itself counted, so every stratum looks better kept than it is"
+
+  [[target.mutant]]
+  id = "negative-lp-weights-accepted"
+  find = "    if np.any(x < 0):"
+  replace = "    if False:"
+  models = "an affinity built from weights that are not an LP optimum"
+
+  [[target.mutant]]
+  id = "out-of-range-markets-accepted"
+  find = "    if members.size and (members.max() >= n or"
+  replace = "    if False and (members.max() >= n or"
+  models = "groups naming markets past the arm read into the wrong rows"
+
+  [[target.mutant]]
+  id = "the-swap-gain-counts-the-pair-twice"
+  find = "    return float((A[i, in_b].sum() - A[i, j]) - A[i, in_a].sum() + (A[j, in_a].sum() - A[i, j]) - A[j, in_b].sum())"
+  replace = "    return float(A[i, in_b].sum() - A[i, in_a].sum() + A[j, in_a].sum() - A[j, in_b].sum())"
+  models = "the swap gain forgetting that i and j stay apart after the swap"
+
+  [[target.mutant]]
+  id = "the-gains-are-not-updated"
+  find = "            D[v] += 2.0 * A[v, p] - 2.0 * A[v, r]"
+  replace = "            D[v] += 0.0"
+  models = "a pass choosing later swaps from gains that ignore the swaps already made"
+
+  [[target.mutant]]
+  id = "the-whole-pass-is-kept"
+  find = "    for p, r in swaps[:best_len]:"
+  replace = "    for p, r in swaps:"
+  models = "every swap of a pass applied, the losing tail included, instead of its best prefix"
+
+  [[target.mutant]]
+  id = "no-prefix-is-ever-kept"
+  find = "        if total > best_total + tol:"
+  replace = "        if False:"
+  models = "the passes run and nothing moves: the strata are the k-means strata"
+
+  [[target.mutant]]
+  id = "one-sweep-only"
+  find = "                moved |= _kl_pass(A, lab, a, b, tol) > 0.0"
+  replace = "                _kl_pass(A, lab, a, b, tol) > 0.0"
+  models = "one sweep over the pairs of strata, stopping before no pass gains"
+
+  [[target.mutant]]
+  id = "a-start-of-other-sizes-accepted"
+  find = "    if not held:\n        raise ValueError(f\"The start must hold"
+  replace = "    if False:\n        raise ValueError(f\"The start must hold"
+  models = "strata of sizes the caller did not ask for passed through"
+
+[[target]]
+name = "pangeo-lp-strata-root"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_lp_strata.py -q -p no:cacheprovider -x -W ignore -k primal"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "zero-weights-kept"
+  find = "    keep = x > PRIMAL_TOL"
+  replace = "    keep = x >= 0"
+  models = "the root's primal holding groups the LP gives no weight"
+
+  [[target.mutant]]
+  id = "the-stored-primal-misaligned"
+  find = "    pm, px = _support(pool.members[cols], x)"
+  replace = "    pm, px = _support(pool.members[cols][::-1], x)"
+  models = "the stored root's weights attached to other groups"
+
+[[target]]
+name = "pangeo-lp-strata-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_lp_strata.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-streamed-primal-misaligned"
+  find = "    pm, px = columns._support(R, x)"
+  replace = "    pm, px = columns._support(R[::-1], x)"
+  models = "the streamed root's weights attached to other groups, so the affinity joins the wrong markets"
+
+  [[target.mutant]]
+  id = "a-prepared-root-for-other-markets-accepted"
+  find = "    elif (not isinstance(prepared, Prepared)"
+  replace = "    elif False and (not isinstance(prepared, Prepared)"
+  models = "a root LP of another arm reused, its bound and survivors applied to these markets"
+
+  [[target.mutant]]
+  id = "the-prepared-seconds-dropped"
+  find = "    scorer, root, k, lp_seconds = prepared.scorer, prepared.root, prepared.k, prepared.seconds"
+  replace = "    scorer, root, k, lp_seconds = prepared.scorer, prepared.root, prepared.k, 0.0"
+  models = "lp_seconds reporting zero when the root was solved before the search"
+
+[[target]]
+name = "pangeo-lp-strata-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_lp_strata.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-affinity-is-never-built"
+  find = "                A = _strata.affinity(prepared.root.primal_members, prepared.root.primal_x, int(idx.size))"
+  replace = "                A = None"
+  models = "the streamed path solving the root first and still using k-means strata"
+
+  [[target.mutant]]
+  id = "the-root-is-solved-twice"
+  find = "                    verbose=verbose, prepared=prepared)"
+  replace = "                    verbose=verbose, prepared=None)"
+  models = "the search solving the root LP again after the strata used it"
+
+  [[target.mutant]]
+  id = "the-affinity-is-ignored"
+  find = "        lab = _strata.kl_partition(affinity, lab, sizes)"
+  replace = "        lab = lab"
+  models = "the report saying lp_affinity while the strata are k-means"
+
+  [[target.mutant]]
+  id = "the-within-ss-of-the-kmeans-strata"
+  find = "        W = _strata.within(X[idx], lab)"
+  replace = "        W = W"
+  models = "within_ss describing the k-means strata after Kernighan-Lin moved markets"
+
+  [[target.mutant]]
+  id = "lp-strata-report-a-stability"
+  find = "        method, stability = \"lp_affinity\", None"
+  replace = "        method, stability = \"lp_affinity\", 1.0"
+  models = "a stability reported for LP strata that was never measured"
+
+  [[target.mutant]]
+  id = "an-affinity-of-the-wrong-size-accepted"
+  find = "    if affinity is not None and np.shape(affinity) != (idx.size, idx.size):"
+  replace = "    if False:"
+  models = "an affinity of other markets read as this arm's"
+
+  [[target.mutant]]
+  id = "the-strata-method-not-reported"
+  find = "excluded_units=[], strata_method=diag[\"strata_method\"])"
+  replace = "excluded_units=[], strata_method=\"kmeans\")"
+  models = "the streamed diagnostics naming the wrong strata"
+
+  [[target.mutant]]
+  id = "min-pairs-checked-after-the-root"
+  find = "                _automatic_sizes(idx, max_supergeo_size, max_stratum_size, cell_min_pairs, where)\n"
+  replace = "\n"
+  models = "the strata's min_pairs refusal replaced by the root LP's message, after the root's cost"
 
 [[target]]
 name = "pangeo-fixed-weights-power"

@@ -319,7 +319,7 @@ def test_an_arm_past_the_limit_is_designed_on_automatic_strata_without_a_warning
 def test_automatic_strata_recover_communities_and_cost_no_more_than_designing_them(monkeypatch):
     df = _communities(4, 4)
     monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
-    res = _fit(df)
+    res = _fit(df, certify_past_column_limit=False)        # the k-means strata (the streamed path uses LP strata)
     monkeypatch.undo()
     truth = df.assign(region=df["unit"].str.slice(0, 2))
     ref = _fit(truth, strata="region")
@@ -451,7 +451,7 @@ def test_automatic_q_passes_max_stratum_size_to_every_design():
 def test_the_stability_is_the_agreement_of_the_strata_fitted_on_the_two_halves(monkeypatch):
     monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
     df = _panel(16, T=30, seed=5)
-    res = _fit(df, frac_E=0.6)
+    res = _fit(df, frac_E=0.6, certify_past_column_limit=False)   # k-means strata carry the stability
     from mlsynth.utils.pangeo_helpers import prepare_pangeo_inputs
     inp = prepare_pangeo_inputs(df, "sales", "arm", "unit", "time")
     e = np.arange(18)
@@ -676,7 +676,7 @@ def test_property_the_neighbourhoods_partition_the_units_and_never_raise_the_cos
 
 def test_the_split_runs_the_neighbourhoods_and_reports_them(monkeypatch):
     monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
-    res = _fit(_panel(16, seed=1))
+    res = _fit(_panel(16, seed=1), certify_past_column_limit=False)   # the strata's design is the answer
     rep = res.automatic_strata["A"]
     assert rep.neighbourhood_sweeps >= 1
     assert rep.cost <= rep.cost_after_pairs + 1e-9 <= rep.cost_start + 2e-9
