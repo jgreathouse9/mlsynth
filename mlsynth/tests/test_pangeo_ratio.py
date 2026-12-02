@@ -190,9 +190,9 @@ def test_many_pairs_draw_the_patterns_with_the_observed_assignment_among_them():
 
 # --- end to end -----------------------------------------------------------------------------------------------------
 
-def _panel_with_spend(seed=0, lift=3.0, roas=2.0):
+def _panel_with_spend(seed=0, units_per_arm=6):
     from mlsynth.utils.pangeo_helpers.simulation import make_seasonal_sales_panel
-    d = make_seasonal_sales_panel(units_per_arm=6, arms=("A", "B"), T=104, seed=seed, n_post=8)
+    d = make_seasonal_sales_panel(units_per_arm=units_per_arm, arms=("A", "B"), T=104, seed=seed, n_post=8)
     rng = np.random.default_rng(seed)
     d["spend"] = 10.0 + rng.normal(size=len(d))
     return d
@@ -254,15 +254,15 @@ def test_non_finite_spend_is_refused():
 def test_the_program_level_pairs_each_spend_contrast_with_its_own_response_contrast():
     """Spend increments differ by market, so a program level that stacked the arms' spend contrasts in another order
     than their response contrasts would test the wrong pairs. Rebuilt pair by pair from the frame."""
-    d = _panel_with_spend(seed=1)
-    des = _fit(d.copy())
+    d = _panel_with_spend(seed=1, units_per_arm=16)
+    des = _fit(d.copy(), max_supergeo_size=2)
     rng = np.random.default_rng(5)
     bump = {u: float(rng.uniform(1.0, 9.0)) for u in d.unit.unique()}
     treated = [u for u, a in des.assignment.items() if a == "treatment"]
     post_t = (d.post_col == 1) & d.unit.isin(treated)
     d.loc[post_t, "spend"] += d.loc[post_t, "unit"].map(bump)
     d.loc[post_t, "sales"] += 1.5 * d.loc[post_t, "unit"].map(bump)
-    res = _fit(d, spend_col="spend")
+    res = _fit(d, spend_col="spend", max_supergeo_size=2)
     pre, post = d[d.post_col == 0], d[d.post_col == 1]
 
     def did(col, t, c):
@@ -278,6 +278,7 @@ def test_the_program_level_pairs_each_spend_contrast_with_its_own_response_contr
     signs, _ = effects._sign_patterns(len(w), rng=np.random.default_rng(0))
     want = effects._ratio_inference("program", np.asarray(dY), np.asarray(dS), w, signs, res.effects.alpha)
     got = res.effects.ratio["program"]
+    assert len(w) >= 8 and want.bounded                  # enough pairs that the set depends on the pairing
     assert got.iroas == pytest.approx(want.iroas, rel=1e-9)
     assert (got.ci_lower, got.ci_upper, got.p_value) == pytest.approx((want.ci_lower, want.ci_upper, want.p_value),
                                                                        rel=1e-8)
