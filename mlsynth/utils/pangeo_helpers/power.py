@@ -6,7 +6,7 @@ parallelism the design achieved*. Each pair's noise below is the gap
 residual the design minimises, measured on the held-out window. The two
 are the same quantity only up to the pair weights: the design sums the
 pairs' costs unweighted, while the program variance weights each pair by
-the square of its treated share.
+the square of its share of the level's weight.
 
 For a supergeo pair the no-effect gap
 :math:`g_t = \\bar Y^T_t - \\bar Y^C_t` sits on its parallel-trends line
@@ -35,8 +35,8 @@ i.i.d. power calculation falls into. :math:`\\rho` is estimated from the
 pooled pre-period gap residuals of the chosen pairs.
 
 The **program** ATT is the weighted average of the pair ATTs, each pair
-weighted by its treated half's total ``weight_col`` value (its treated unit
-count without one), as in the effects; its MDE is the headline number a
+weighted by the total ``weight_col`` value of all its markets, both halves (its
+market count without one), as in the effects; its MDE is the headline number a
 program owner reports. Per-arm curves are
 also returned. Pairs are treated as independent across the program, so the
 arm count multiplies the effective sample size -- which is *why* pooling to
@@ -229,18 +229,19 @@ def _build_curve(
     return PowerCurve(level, baseline, n_treated, len(pairs), points)
 
 
-def _treated_weight(treated: Sequence[Any], unit_weights: Optional[Mapping[Any, float]]) -> float:
-    """A pair's weight in its level: its treated half's total weight, or its treated count."""
+def _pair_weight(units: Sequence[Any], unit_weights: Optional[Mapping[Any, float]]) -> float:
+    """A pair's weight in its level: the total weight of its markets, both halves, or their count. Fixed before
+    the pair's coin, as in the effects (``effects._pair_records``)."""
     if unit_weights is None:
-        return float(len(treated))
+        return float(len(units))
     total = 0.0
-    for u in treated:
+    for u in units:
         if u not in unit_weights:
-            raise MlsynthDataError(f"PANGEO power: treated unit {u!r} has no aggregation weight.")
+            raise MlsynthDataError(f"PANGEO power: unit {u!r} has no aggregation weight.")
         v = float(unit_weights[u])
         if not (np.isfinite(v) and v > 0.0):
             raise MlsynthDataError(
-                f"PANGEO power: treated unit {u!r} has aggregation weight {v!r}; weights must be finite and positive.")
+                f"PANGEO power: unit {u!r} has aggregation weight {v!r}; weights must be finite and positive.")
         total += v
     return total
 
@@ -257,7 +258,7 @@ def compute_pangeo_power(
 
     Each pair enters a level's variance with the weight the effects give it
     (``effects._pair_records``): the total ``unit_weights`` value of its
-    treated half, or its treated unit count when ``unit_weights`` is
+    markets, both halves, or their count when ``unit_weights`` is
     ``None``. The MDE is then the MDE of the reported ATT, including the
     population-weighted one under ``weight_col``.
 
@@ -304,7 +305,7 @@ def compute_pangeo_power(
                 "arm": arm,
                 "sigma2": sigma2,
                 "n_t": len(p.treatment),
-                "weight": _treated_weight(p.treatment, unit_weights),
+                "weight": _pair_weight(list(p.treatment) + list(p.control), unit_weights),
                 "baseline": float(np.asarray(p.treatment_mean).mean()),
                 "T0": T0,
             })
@@ -327,7 +328,7 @@ def compute_pangeo_power(
         metadata={
             "multiplier": mult,
             "variance_model": "AR(1) serial-correlation-corrected DiD; "
-                              "treated-size-weighted program pooling; "
+                              "program pooling with each pair weighted by its markets' total weight; "
                               "pairs independent across program.",
         },
     )

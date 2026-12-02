@@ -1084,10 +1084,13 @@ autocorrelated, so :math:`X` post weeks are worth far fewer than :math:`X`
 independent observations and adding post periods yields sharply diminishing
 returns --- the trap a naive i.i.d. power calculation falls into.
 
-The program-level effect is the treated-size-weighted average of the pair
-effects, with weights
-:math:`w_p = (\sum_{i\in A_p}\omega_i)/\sum_{q}\sum_{i\in A_q}\omega_i`, and
-(treating pairs as independent across the program)
+The program-level effect is the weighted average of the pair effects, each
+pair weighted by the total weight of all its geos, both halves:
+:math:`w_p = (\sum_{i\in G_p}\omega_i)/\sum_{q}\sum_{i\in G_q}\omega_i`, with
+:math:`G_p` the geos of pair :math:`p` and :math:`\omega_i = 1` without
+``weight_col``. The weight is fixed before the pair's coin decides which half is
+treated, so it does not move with the assignment. Treating pairs as
+independent across the program,
 
 .. math::
 
@@ -1140,7 +1143,7 @@ ignored.
 
 Fix a level (an arm, or the program) and write :math:`y^{T}_t` for its
 treated supergeo aggregate and :math:`y^{C}_t` for its control supergeo
-aggregate, both treated-size-weighted across the level's pairs. The
+aggregate, both weighted across the level's pairs by :math:`w_p` above. The
 counterfactual is the pre-period least-squares projection
 
 .. math::

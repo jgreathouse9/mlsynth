@@ -1,10 +1,9 @@
 """PANGEO's power analysis weights pairs as the ATT does.
 
 The program and arm effects (``effects._pair_records``) weight each supergeo pair by the total ``weight_col`` value
-of its treated half, or by its treated unit count without one (docs/pangeo.rst, "Power and the minimum detectable
-effect": ``w_p = sum_{i in A_p} omega_i / sum_q sum_{i in A_q} omega_i``). The power analysis has to weight the same
-way, or its MDE is the MDE of a different estimator from the one reported. Before this fix it always weighted by the
-treated unit count.
+of its markets, both halves, or by its market count without one (docs/pangeo.rst, "Power and the minimum detectable
+effect": ``w_p = sum_{i in G_p} omega_i / sum_q sum_{i in G_q} omega_i``), a weight fixed before the pair's coin.
+The power analysis has to weight the same way, or its MDE is the MDE of a different estimator from the one reported.
 """
 from __future__ import annotations
 
@@ -39,8 +38,9 @@ def _pairs(res):
 
 
 def _expected_se(pairs, pop, rho, X):
-    """The documented program variance, sum_p w_p^2 sigma_p^2 [f(X, rho) + f(T0, rho)], with population w_p."""
-    w = np.array([sum(pop[u] for u in p.treatment) for p in pairs], dtype=float)
+    """The documented program variance, sum_p w_p^2 sigma_p^2 [f(X, rho) + f(T0, rho)], with population w_p over
+    each pair's markets."""
+    w = np.array([sum(pop[u] for u in p.treatment + p.control) for p in pairs], dtype=float)
     w = w / w.sum()
     var = 0.0
     for wp, p in zip(w, pairs):
@@ -93,7 +93,7 @@ def test_the_pipeline_passes_the_weight_column():
         assert a.se == pytest.approx(b.se, rel=1e-12)
 
 
-def test_without_a_weight_column_pairs_are_weighted_by_treated_count():
+def test_without_a_weight_column_pairs_are_weighted_by_their_market_count():
     res, _ = _fit(weighted=False)
     counts = {u: 1.0 for p in _pairs(res) for u in p.treatment + p.control}
     rho = res.power.serial_correlation
@@ -110,7 +110,7 @@ def test_a_dominant_pair_carries_the_program_se():
     res, pop = _fit()
     pairs = _pairs(res)
     big = pairs[0]
-    heavy = {u: (v * 1e12 if u in big.treatment else v) for u, v in pop.items()}
+    heavy = {u: (v * 1e12 if u in big.treatment + big.control else v) for u, v in pop.items()}
     out = compute_pangeo_power(res.arm_designs, unit_weights=heavy)
     rho = out.serial_correlation
     for pt in out.program.points:
@@ -173,18 +173,20 @@ def test_an_arm_of_one_pair_has_that_pairs_se():
 
 # --- failure ---------------------------------------------------------------------------------------------------------
 
-def test_a_treated_unit_without_a_weight_is_refused_by_name():
+@pytest.mark.parametrize("half", ["treatment", "control"])
+def test_a_unit_without_a_weight_is_refused_by_name(half):
     res, pop = _fit()
-    missing = _pairs(res)[0].treatment[0]
+    missing = getattr(_pairs(res)[0], half)[0]
     w = {u: v for u, v in pop.items() if u != missing}
     with pytest.raises(MlsynthDataError, match=str(missing)):
         compute_pangeo_power(res.arm_designs, unit_weights=w)
 
 
+@pytest.mark.parametrize("half", ["treatment", "control"])
 @pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), float("inf")])
-def test_a_non_positive_or_non_finite_weight_is_refused(bad):
+def test_a_non_positive_or_non_finite_weight_is_refused(bad, half):
     res, pop = _fit()
-    u0 = _pairs(res)[0].treatment[0]
+    u0 = getattr(_pairs(res)[0], half)[0]
     w = dict(pop)
     w[u0] = bad
     with pytest.raises(MlsynthDataError, match="weight"):

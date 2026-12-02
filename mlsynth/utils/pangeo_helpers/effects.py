@@ -57,8 +57,8 @@ when the post-period control drifts outside its pre-period range, pricing
 the extrapolation uncertainty. The validity condition is that the
 **residual** :math:`e_t` be (weakly dependent) stationary -- which the
 augmentation + trend deliver. The arm and **program** ATTs apply this
-single-treated-unit estimator to the treated-size-weighted supergeo
-aggregate at each level; the program number is the headline.
+single-treated-unit estimator to the supergeo aggregate at each level, each
+pair weighted by its markets' total weight (a weight fixed before its coin); the program number is the headline.
 """
 
 from __future__ import annotations
@@ -139,7 +139,8 @@ class RandomizationInference:
     level : str
         ``"program"`` or an arm label.
     att : float
-        Design-based point estimate: the treated-size-weighted mean of the
+        Design-based point estimate: the pair-weighted mean (weights fixed
+        before the coins: each pair's markets' total weight) of the
         within-pair DiD contrasts ``d_k = (\\bar y^T_{post}-\\bar y^T_{pre}) -
         (\\bar y^C_{post}-\\bar y^C_{pre})`` (model-free; flips sign exactly
         when a pair's treatment assignment flips).
@@ -348,7 +349,13 @@ def _adid(
 
 
 def _pair_records(arm_design, pos, Y_post, weights):
-    """Per-pair full-pre treated/control aggregates, post values and weight."""
+    """Per-pair full-pre treated/control aggregates, post values and weight.
+
+    A pair's weight is the total ``weights`` value of all its markets, both
+    halves (its market count when ``weights`` is None). It is fixed before the
+    pair's coin decides which half is treated, so neither the weights nor the
+    estimand move with the coins; the design-based variance results of
+    PANGEO_ROADMAP.md, phase 5f, all assume weights fixed this way."""
     recs = []
     for p in arm_design.pairs:
         t_idx = [pos[u] for u in p.treatment]
@@ -358,8 +365,8 @@ def _pair_records(arm_design, pos, Y_post, weights):
             "YC_pre": np.asarray(p.control_mean, dtype=float),
             "YT_post": _wavg(Y_post, t_idx, weights),
             "YC_post": _wavg(Y_post, c_idx, weights),
-            "weight": (float(weights[t_idx].sum()) if weights is not None
-                       else len(t_idx)),
+            "weight": (float(weights[t_idx + c_idx].sum()) if weights is not None
+                       else float(len(t_idx) + len(c_idx))),
         })
     return recs
 
@@ -479,7 +486,7 @@ def _aggregate(level, recs, alpha, augment, trend) -> AttEstimate:
     w, MT, MC = _stack(recs)
     n_pre = recs[0]["YT_pre"].size
     n_post = recs[0]["YT_post"].size
-    YT = w @ MT                              # treated-size-weighted aggregates
+    YT = w @ MT                              # pair-weighted aggregates (weights fixed before the coins)
     YC = w @ MC
 
     r = _adid(YT, YC, n_pre, n_post, augment, trend, alpha)
@@ -588,7 +595,8 @@ def compute_pangeo_effects(
         weighted=weights is not None, alpha=alpha,
         metadata={
             "estimator": "Augmented DiD (Li & Van den Bulte 2022); "
-                         "treated-size-weighted supergeo aggregate per level",
+                         "supergeo aggregate per level, each pair weighted by its markets' "
+                         "total weight (fixed before the coins)",
             "inference": "model-based prediction-variance SE (C.13) with "
                          "Newey-West long-run residual variance; plus "
                          "design-based within-pair permutation p-value and "
