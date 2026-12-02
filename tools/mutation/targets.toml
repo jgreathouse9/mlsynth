@@ -26421,3 +26421,39 @@ timeout = 300.0
   find = "            w = np.array([len(p.treatment) + len(p.control) for p in d.pairs], dtype=float)"
   replace = "            w = np.array([len(p.treatment) for p in d.pairs], dtype=float)"
   models = "the design-only plot aggregating pairs by treated count while the effects use the pair's market count"
+
+[[target]]
+name = "pangeo-inverted-interval"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_inverted_interval.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-linear-coefficient-loses-its-sign"
+  find = "    qb = -2.0 * (A * B - att)"
+  replace = "    qb = 2.0 * (A * B - att)"
+  models = "the quadratic of a pattern's count built with the wrong sign, so the interval sits at the wrong roots"
+
+  [[target.mutant]]
+  id = "a-tie-at-alpha-is-accepted"
+  find = "    seg_ok = count(mids) > need             # open pieces: (-inf, p0), (p0, p1), ..., (p_last, inf)"
+  replace = "    seg_ok = count(mids) >= need            # open pieces: (-inf, p0), (p0, p1), ..., (p_last, inf)"
+  models = "thetas whose p-value equals alpha kept in the interval, which the test rejects"
+
+  [[target.mutant]]
+  id = "a-falling-line-counts-the-wrong-side"
+  find = "    lo[down], hi[down] = -np.inf, cut[down]"
+  replace = "    lo[down], hi[down] = cut[down], np.inf"
+  models = "a pattern with |B_s| = 1 counted on the wrong side of its cut"
+
+  [[target.mutant]]
+  id = "every-accepted-set-is-called-an-interval"
+  find = "    return float(merged[0][0]), float(merged[-1][1]), len(merged) == 1"
+  replace = "    return float(merged[0][0]), float(merged[-1][1]), True"
+  models = "a disconnected accepted set reported as one interval"
+
+  [[target.mutant]]
+  id = "the-interval-at-half-the-level"
+  find = "    inv_lo, inv_hi, inv_one = _inverted_interval(d, wn, signs, alpha)"
+  replace = "    inv_lo, inv_hi, inv_one = _inverted_interval(d, wn, signs, alpha / 2)"
+  models = "the interval inverted at alpha / 2, so it disagrees with the p-value it sits beside"

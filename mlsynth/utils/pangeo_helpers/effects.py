@@ -162,6 +162,20 @@ class RandomizationInference:
         null distribution was Monte-Carlo sampled (large K).
     n_perm : int
         Number of sign patterns evaluated.
+    ci_lower_inverted, ci_upper_inverted : float
+        The interval from inverting the sign-flip test: the effects theta for
+        which the test of "every pair's effect is theta" is not rejected at
+        ``alpha``, computed exactly from the same sign patterns as
+        ``p_permutation`` (:func:`_inverted_interval`). Infinite on a side the
+        test cannot reject at this level (with 5 pairs or fewer at 5%,
+        the whole line). It covers the effect at its nominal level when the
+        effect is the same in every pair, at any weights and any number of
+        pairs, and erred on the conservative side when effects varied
+        (PANGEO_ROADMAP.md, phase 5f). ``0 in [ci_lower_inverted,
+        ci_upper_inverted]`` exactly when ``p_permutation > alpha``.
+    inverted_is_interval : bool
+        Whether the accepted set is one interval. When it is not, the two
+        bounds are its outermost points.
     """
 
     level: str
@@ -174,6 +188,9 @@ class RandomizationInference:
     df: int
     exact: bool
     n_perm: int
+    ci_lower_inverted: float = float("nan")
+    ci_upper_inverted: float = float("nan")
+    inverted_is_interval: bool = True
 
 
 @dataclass(frozen=True)
@@ -224,6 +241,8 @@ class PangeoEffects:
             rows.append({
                 "level": r.level, "att": r.att, "se_pair": r.se_pair,
                 "ci_lower": r.ci_lower, "ci_upper": r.ci_upper,
+                "ci_lower_inverted": r.ci_lower_inverted,
+                "ci_upper_inverted": r.ci_upper_inverted,
                 "p_permutation": r.p_permutation, "n_pairs": r.n_pairs,
                 "exact": r.exact,
             })
@@ -436,21 +455,96 @@ def _pair_did_contrasts(recs):
     return np.asarray(d), np.asarray(w)
 
 
-def _null_abs_stats(coef: np.ndarray, *, rng, exact_max_k: int = 14,
-                    n_mc: int = 20000):
-    """``|sum_k s_k coef_k|`` over sign flips ``s in {+-1}^K``.
+def _sign_patterns(k: int, *, rng, exact_max_k: int = 14, n_mc: int = 20000):
+    """The sign patterns ``s in {+-1}^K`` of the randomization test: ``(signs, exact)``.
 
     Enumerated exactly for ``K <= exact_max_k`` (``2**K`` patterns), else
     Monte-Carlo sampled with the supplied (seeded) ``rng``.
     """
-    k = coef.size
     if k <= exact_max_k:
-        signs = np.array(list(itertools.product((-1.0, 1.0), repeat=k)))
-        exact = True
-    else:
-        signs = rng.choice((-1.0, 1.0), size=(n_mc, k))
-        exact = False
-    return np.abs(signs @ coef), exact
+        return np.array(list(itertools.product((-1.0, 1.0), repeat=k))), True
+    return rng.choice((-1.0, 1.0), size=(n_mc, k)), False
+
+
+def _inverted_interval(d: np.ndarray, wn: np.ndarray, signs: np.ndarray, alpha: float):
+    """The thetas the sign-flip test does not reject: ``(lo, hi, is_interval)``.
+
+    The test of "every pair's effect is theta" counts a pattern s when
+    ``|sum_k wn_k s_k (d_k - theta)| >= |sum_k wn_k (d_k - theta)|`` and
+    rejects when the share counted is at most ``alpha``. With
+    ``A_s = sum_k wn_k s_k d_k``, ``B_s = sum_k wn_k s_k`` and
+    ``att = sum_k wn_k d_k``, squaring both sides gives the quadratic
+    inequality ``(B_s^2 - 1) theta^2 - 2 (A_s B_s - att) theta + A_s^2 - att^2
+    >= 0``, so each pattern counts on a set bounded by at most two roots, and
+    the count is a step function of theta. Sorting the roots gives it exactly
+    (CLAUDE.md invariant 8): no grid, no bisection. ``|B_s| <= 1`` because the
+    weights are non-negative and sum to one, so each set is an interval
+    (bounded unless ``|B_s| = 1``). The bounds are the outermost accepted
+    points; ``is_interval`` says whether the accepted set is connected.
+    """
+    d = np.asarray(d, dtype=float)
+    wn = np.asarray(wn, dtype=float)
+    A = signs @ (wn * d)
+    B = signs @ wn
+    att = float(wn @ d)
+    n = A.size
+    qa = B * B - 1.0
+    qb = -2.0 * (A * B - att)
+    qc = A * A - att * att
+    scale = 1.0 + float(np.max(np.abs(d))) if d.size else 1.0
+    lo = np.full(n, np.inf)                 # each pattern counts on [lo, hi]; lo > hi means never
+    hi = np.full(n, -np.inf)
+    lin = np.abs(qa) <= 1e-12
+    quad = ~lin
+    disc = qb * qb - 4.0 * qa * qc
+    real = quad & (disc >= 0.0)
+    root = np.sqrt(np.where(real, disc, 0.0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        r1 = (-qb - root) / (2.0 * qa)
+        r2 = (-qb + root) / (2.0 * qa)
+    lo[real] = np.minimum(r1, r2)[real]       # qa < 0: the quadratic is >= 0 between its roots
+    hi[real] = np.maximum(r1, r2)[real]
+    flat = lin & (np.abs(qb) <= 1e-12 * scale)
+    always = flat & (qc >= -1e-12 * scale * scale)
+    lo[always], hi[always] = -np.inf, np.inf
+    slope = lin & ~flat
+    with np.errstate(divide="ignore", invalid="ignore"):
+        cut = -qc / qb
+    up = slope & (qb > 0)
+    lo[up], hi[up] = cut[up], np.inf
+    down = slope & (qb < 0)
+    lo[down], hi[down] = -np.inf, cut[down]
+    live = lo <= hi
+    los, his = np.sort(lo[live]), np.sort(hi[live])
+    pts = np.unique(np.concatenate([los[np.isfinite(los)], his[np.isfinite(his)]]))
+
+    def count(x):
+        return np.searchsorted(los, x, side="right") - np.searchsorted(his, x, side="left")
+
+    need = alpha * n
+    if pts.size == 0:
+        ok_all = bool(count(np.array([0.0]))[0] > need)
+        return (-np.inf, np.inf, True) if ok_all else (att, att, True)
+    mids = np.concatenate([[pts[0] - 1.0], 0.5 * (pts[1:] + pts[:-1]), [pts[-1] + 1.0]])
+    seg_ok = count(mids) > need             # open pieces: (-inf, p0), (p0, p1), ..., (p_last, inf)
+    pt_ok = count(pts) > need
+    acc = []                                # accepted pieces in order, as (lo, hi)
+    for i in range(pts.size + 1):
+        a = -np.inf if i == 0 else pts[i - 1]
+        b = np.inf if i == pts.size else pts[i]
+        if seg_ok[i]:
+            acc.append([a, b])
+        if i < pts.size and pt_ok[i]:
+            acc.append([pts[i], pts[i]])
+    merged = []
+    for a, b in acc:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    if not merged:                          # pragma: no cover - the estimate always counts every pattern
+        return att, att, True
+    return float(merged[0][0]), float(merged[-1][1]), len(merged) == 1
 
 
 def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInference:
@@ -463,9 +557,11 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
 
     coef = wn * d
     obs = abs(float(coef.sum()))
-    null_abs, exact = _null_abs_stats(coef, rng=rng)
+    signs, exact = _sign_patterns(k, rng=rng)
+    null_abs = np.abs(signs @ coef)
     n_perm = int(null_abs.size)
     p_perm = float((null_abs >= obs - 1e-12).sum() / n_perm)
+    inv_lo, inv_hi, inv_one = _inverted_interval(d, wn, signs, alpha)
 
     if k > 1:
         se = float(np.sqrt(np.sum(wn ** 2 * (d - att) ** 2) * k / (k - 1)))
@@ -478,7 +574,8 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
     return RandomizationInference(
         level=str(level), att=att, se_pair=se, ci_lower=ci_lower,
         ci_upper=ci_upper, p_permutation=p_perm, n_pairs=int(k), df=int(df),
-        exact=bool(exact), n_perm=n_perm,
+        exact=bool(exact), n_perm=n_perm, ci_lower_inverted=inv_lo,
+        ci_upper_inverted=inv_hi, inverted_is_interval=bool(inv_one),
     )
 
 
