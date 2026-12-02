@@ -1084,6 +1084,189 @@ RMSE over the planted design's, after the re-solves:
   built from the cost itself, from which markets form cheap groups: the root
   LP's groups and the groups its bound keeps (next).
 
+LP-guided strata on the planted design. Strata built from the cost: the root
+LP's primal over its near-zero reduced costs gives each pair of markets an
+affinity A_ij, the LP weight of the groups holding both, and strata of the given
+sizes keep the most affinity inside them, by Kernighan-Lin passes over pairs of
+strata from the clustered strata (`strata_lp.py`; Kernighan and Lin's bisection
+heuristic applied pairwise). Single swaps alone stalled at 75% of the planted
+groups kept on one panel at s = 2, because a group split two and two between
+strata gains nothing from any one swap. Same harness and grid as above
+(`strata_planted.py`, arms lp0 and lp), at aee31bf1, all 100 panels (logs in
+`strata_lp_results/`; sigma 0.5 at s = 0.25 and 0.5 ran in four pieces,
+`run_0.5_a1` to `a4`, after the first process was stopped for speed). Kept is
+the share of planted groups inside one stratum; cost over the exact design's in
+sample; RMSE of the sign-flip contrast over the planted design's; power at
+delta 0.1. Clustered / random / anti / LP:
+
+| sigma | s | Kept: clu / LP | Strata alone | After re-solves | RMSE | Power: clu / LP |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.5 | 0 | 0.97 / 0.35 | 1.15 / 3.16 / 3.26 / 1.31 | 1.01 / 1.02 / 1.01 / 1.00 | 1.02 / 1.01 / 0.98 / 0.96 | 0.63 / 0.68 |
+| 0.5 | 0.25 | 0.76 / 0.19 | 1.31 / 2.29 / 2.57 / 1.78 | 1.05 / 1.09 / 1.09 / 1.07 | 1.45 / 1.31 / 1.36 / 1.37 | 0.41 / 0.44 |
+| 0.5 | 0.5 | 0.44 / 0.20 | 1.53 / 2.42 / 2.38 / 1.97 | 1.12 / 1.12 / 1.13 / 1.10 | 1.25 / 1.44 / 1.48 / 1.32 | 0.49 / 0.44 |
+| 0.5 | 1 | 0.14 / 0.32 | 2.12 / 3.01 / 3.19 / 2.08 | 1.22 / 1.20 / 1.23 / 1.13 | 1.45 / 1.64 / 1.54 / 1.37 | 0.39 / 0.41 |
+| 0.5 | 2 | 0.01 / 1.00 | 4.03 / 5.90 / 6.69 / 1.00 | 1.75 / 1.84 / 1.76 / 1.00 | 2.02 / 2.06 / 1.90 / 0.97 | 0.24 / 0.67 |
+| 2.0 | 0 | 0.81 / 0.06 | 1.22 / 1.44 / 1.51 / 1.16 | 1.04 / 1.03 / 1.04 / 1.03 | 1.10 / 1.07 / 1.11 / 1.24 | 0.10 / 0.07 |
+| 2.0 | 0.25 | 0.68 / 0.04 | 1.25 / 1.44 / 1.51 / 1.15 | 1.05 / 1.06 / 1.05 / 1.02 | 1.11 / 1.23 / 1.10 / 1.18 | 0.09 / 0.08 |
+| 2.0 | 0.5 | 0.46 / 0.01 | 1.29 / 1.45 / 1.50 / 1.14 | 1.06 / 1.05 / 1.06 / 1.03 | 1.22 / 1.19 / 1.28 / 1.15 | 0.07 / 0.08 |
+| 2.0 | 1 | 0.11 / 0.01 | 1.34 / 1.51 / 1.55 / 1.19 | 1.07 / 1.06 / 1.06 / 1.02 | 1.26 / 1.24 / 1.12 / 1.24 | 0.07 / 0.07 |
+| 2.0 | 2 | 0.01 / 0.03 | 1.42 / 1.66 / 1.71 / 1.40 | 1.10 / 1.09 / 1.08 / 1.05 | 1.31 / 1.33 / 1.25 / 1.17 | 0.08 / 0.09 |
+
+- Where the planted groups are the cheap design (sigma 0.5, s = 2: the exact
+  design finds all of them), the LP strata keep every one, and the strata's
+  design is the exact design before any re-solve: cost 1.00 against 1.75 to
+  1.84 after the re-solves for the other three, RMSE 0.97 against 1.90 to 2.06,
+  power 0.67 against 0.24.
+- At sigma 0.5, s = 1 the LP strata give the lowest cost after the re-solves
+  (1.13 against 1.20 to 1.23) and the lowest RMSE (1.37 against 1.45 to 1.64).
+- After the re-solves the LP strata are the cheapest arm or within 0.02 of it in
+  every cell. Alone, they are the cheapest start at sigma 2.0 and at sigma 0.5
+  for s of 1 or more; at sigma 0.5 for s of 0.5 or less the clustered strata
+  start lower (1.15 against 1.31 at s = 0), and the re-solves close the
+  difference.
+- Kept is not the measure where the planted groups are not the cheap design.
+  For s below 1 at sigma 0.5, and at every s at sigma 2.0, the exact design
+  holds 0 to 51% of the planted groups, so strata that keep them (the clustered
+  ones at s = 0) keep groups the optimum does not use. The LP strata keep the
+  groups the LP uses instead.
+- One cell runs against the LP strata: sigma 2.0, s = 0, RMSE 1.24 against
+  1.07 to 1.11 with the same cost (1.03 against 1.03 to 1.04). The paired
+  difference from the clustered strata over the 10 seeds is 0.14 with standard
+  error 0.07, two standard errors; per seed the LP ratio runs 0.99 to 1.72 and
+  the clustered 0.81 to 1.71. At equal in-sample cost the designs differ only in
+  which of many near-equal groupings each picks, which the in-sample cost
+  cannot rank (the overfitting finding above).
+- Time: the LP and Kernighan-Lin passes cost 2 to 47 s a panel at 64 markets,
+  in line with the other arms' strata and re-solves.
+
+So the LP strata help where the cost has structure the strata could break
+(about 2x the precision at low noise and large spread) and match the other
+arms elsewhere, with one cell at two standard errors against them. Before they
+are built past the column limit, three checks: the partition step against an
+exact partition of the affinity at 64 markets (whether Kernighan-Lin leaves
+affinity behind); strata of unequal sizes, so a group of four is not split by a
+size bound; and Träff's direct k-way moves (Träff, Oper. Res. Lett. 34 (2006) 621-629, p. 626) only if the exact check finds a gap.
+
+The exact check, first part (scratch, 64 markets, strata of 16). The kept
+affinity is at most the LP's total affinity, sum over groups of x_g times the
+group's pairs. Where the root LP is integral (16 groups) Kernighan-Lin from the
+clustered start reaches that total, so it is optimal; on 24 panels across the
+grid this held on every integral one. Where the LP is fractional (about 64
+groups) it keeps 65 to 77% of the total, and 20 random restarts add 0.3 to 3.4
+points. An exact partition (HiGHS on the linearised model, market 0 fixed to
+stratum 0, 600 s limit) on four fractional panels:
+
+| sigma | s | seed | Kernighan-Lin | Exact, best found | Exact, bound | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.5 | 0 | 2 | 0.875 | 0.917 | 0.917 | optimal, 71 s |
+| 0.5 | 0.5 | 0 | 0.649 | 0.655 | 0.921 | time limit |
+| 2.0 | 0 | 0 | 0.697 | 0.715 | 0.896 | time limit |
+| 2.0 | 2 | 2 | 0.686 | 0.657 | 0.926 | time limit |
+
+Kernighan-Lin leaves 1 to 4 points of the total behind where an answer is
+known (4.2 on the solved panel; the restarts reach 0.906 there). The rest of
+the shortfall is open: the exact bound stays near 0.9 after 600 s, so the
+model cannot say whether strata of 16 can hold it. Whether the 1 to 4 points
+move the design is the next measure, cheaper than any partition method:
+the restarts' strata through the same re-solves on the cells where the LP is
+fractional.
+
+Measured (scratch, 80 panels: sigma 0.5 at s = 0, 0.25, 0.5, 1 and sigma 2.0
+at s = 0, 0.5, 1, 2, seeds 0 to 9). The shipped strata (Kernighan-Lin from the
+clustered start) against the best of those and 20 random-start runs, both
+through `strata_planted.strata_designs`. On 7 panels the restarts found nothing
+better; on the other 73 they kept 0.7 to 2.5 points more of the total
+affinity. Design cost over the exact design's after the re-solves, shipped /
+restarts:
+
+| sigma | s | Panels | Kept | After re-solves | Restarts better / worse |
+| --- | --- | --- | --- | --- | --- |
+| 0.5 | 0 | 6 | 0.871 / 0.896 | 1.005 / 1.003 | 1 / 1 |
+| 0.5 | 0.25 | 10 | 0.699 / 0.722 | 1.073 / 1.065 | 5 / 5 |
+| 0.5 | 0.5 | 10 | 0.680 / 0.694 | 1.098 / 1.082 | 7 / 3 |
+| 0.5 | 1 | 9 | 0.675 / 0.694 | 1.139 / 1.186 | 2 / 7 |
+| 2.0 | 0 | 10 | 0.711 / 0.732 | 1.025 / 1.018 | 5 / 5 |
+| 2.0 | 0.5 | 10 | 0.720 / 0.737 | 1.027 / 1.026 | 7 / 3 |
+| 2.0 | 1 | 8 | 0.721 / 0.728 | 1.021 / 1.034 | 1 / 7 |
+| 2.0 | 2 | 10 | 0.689 / 0.706 | 1.054 / 1.054 | 5 / 5 |
+
+Over the 73 panels the restarts change the final cost by +0.003 (standard
+error 0.005), better on 33 and worse on 36, by up to 0.22 on one panel. More
+affinity kept does not give a cheaper design: past what Kernighan-Lin keeps,
+the affinity is spread over overlapping fractional groups the design cannot
+all use, and the re-solves decide the rest. The partition step is settled;
+Träff's direct k-way moves and a better partition search are not taken up.
+Next: strata of unequal sizes, then the LP strata past the column limit.
+
+Unequal strata sizes (negative). `kl_partition` and `lp_strata` take bounds
+[lo, hi]: passes of single moves alternate with the swap passes, so a stratum
+can grow or shrink instead of splitting a group to fill its size. At 64 markets
+under a cap of 16, four strata are full, so slack needs a fifth: the arms are
+the shipped four of 16 (eq4), five equal strata of 12 or 13 (eq5, which
+separates the fifth stratum from the slack), and five with sizes free in
+[8, 16] (sl5). Scratch, 90 panels (the 80 above plus sigma 0.5 at s = 2),
+through `strata_planted.strata_designs`. Cost over the exact design's after
+the re-solves:
+
+| sigma | s | Kept: eq4 / eq5 / sl5 | Strata alone | After re-solves | sl5 better / worse than eq4 |
+| --- | --- | --- | --- | --- | --- |
+| 0.5 | 0 | 0.872 / 0.839 / 0.866 | 1.35 / 3.07 / 1.64 | 1.004 / 1.007 / 1.042 | 1 / 4 |
+| 0.5 | 0.25 | 0.699 / 0.671 / 0.687 | 1.78 / 2.76 / 2.34 | 1.073 / 1.054 / 1.056 | 6 / 3 |
+| 0.5 | 0.5 | 0.680 / 0.645 / 0.661 | 1.97 / 3.58 / 2.56 | 1.098 / 1.118 / 1.106 | 6 / 4 |
+| 0.5 | 1 | 0.708 / 0.672 / 0.690 | 2.08 / 4.84 / 2.97 | 1.125 / 1.226 / 1.229 | 2 / 7 |
+| 0.5 | 2 | 1.000 / 0.938 / 1.000 | 1.00 / 9.40 / 1.00 | 1.000 / 1.681 / 1.000 | 0 / 0 |
+| 2.0 | 0 | 0.711 / 0.679 / 0.702 | 1.16 / 1.97 / 1.45 | 1.025 / 1.043 / 1.029 | 5 / 4 |
+| 2.0 | 0.5 | 0.720 / 0.682 / 0.703 | 1.15 / 2.09 / 1.56 | 1.027 / 1.038 / 1.053 | 5 / 5 |
+| 2.0 | 1 | 0.720 / 0.678 / 0.688 | 1.19 / 2.20 / 1.65 | 1.022 / 1.053 / 1.062 | 0 / 10 |
+| 2.0 | 2 | 0.689 / 0.652 / 0.678 | 1.40 / 2.60 / 1.90 | 1.054 / 1.060 / 1.138 | 2 / 8 |
+
+- Over the 90 panels the free sizes raise the final cost by 0.032 (standard
+  error 0.009), better on 27 and worse on 45. Five equal strata raise it by
+  0.095 (0.024), by 0.68 at sigma 0.5, s = 2, where the size 13 splits planted
+  groups of four.
+- The slack recovers the affinity a fifth stratum loses (0.866 against 0.839
+  at s = 0) and the planted groups at s = 2, but not the cost: strata of 8 to
+  12 hold fewer candidate groups for the exact solve and for the re-solves
+  than strata of 16, and that loss is larger than what the slack keeps.
+- Kept and design cost move apart again, as with the restarts above: the
+  affinity is not the quantity the design pays for past the first strata.
+
+So the strata stay as they are: the fewest that fit the cap, equal in size.
+The bounds stay in the study code (the tests pin them), not in the library.
+The partition side of the LP strata is settled; next is building them past the
+column limit.
+
+LP affinity inside the exact range (queued, not started). The LP-guided strata
+(`strata_lp.py`) group markets by the root LP's affinity A_ij, the LP weight of
+the groups holding both i and j, where every earlier step grouped them by the
+distance between their paths. Two steps of the exact path still use path
+distance, and one more test could use the affinity:
+
+1. POPMUSIC's clusters (`popmusic.clusters`) and the strata path's neighbourhood
+   re-solves (`strata.resolve_neighbourhoods`) gather a design's groups by the
+   distance between their centroids. The planted-design studies show the cheap
+   regroupings join markets far apart, and at 120 markets POPMUSIC improved
+   nothing from its start (phase 3, POPMUSIC). The test: clusters of the groups
+   whose markets share the most affinity, against the centroid clusters, at the
+   same node budget on the 120-market arms; measured by the final design and its
+   certified gap.
+2. An exact split. Every design that costs at most z uses only groups with
+   reduced cost at most z - L, so when those groups, read as links between their
+   markets, fall into several connected pieces, the arm is several independent
+   arms and each is solved alone with its proof. The root LP is fractional in
+   one piece (phase 4c), so the expectation is one piece; the check takes
+   minutes, and a near-split would point at branching on the few groups that
+   join the pieces.
+3. Ryan-Foster branching (#117) branches on whether two markets share a group;
+   the LP's mass on that event is A_ij, so the affinity is already the quantity
+   that branching rule reads.
+
+Not on this list: partition-based bounds (overlapping blocks plateau near 11%,
+#121) and multilevel coarsening, which fixes strongly paired markets
+heuristically where the exact search does not need it. Taken up after the
+LP-guided strata are built past the column limit, unless they show a large gain
+first.
+
 #### Step 3, built: the certified search past the column limit
 
 `streamed.py` (`claude/pangeo-streamed-survivors`): the root LP by column
