@@ -1049,7 +1049,7 @@ power at delta = 0.2 (the planted design's RMSE is 0.08 to 0.09).
   coverage 0.94 to 0.96), as randomisation inference does by construction. The
   program Augmented DiD intervals do not: size 0.07 to 0.16 and coverage 0.84
   to 0.93, the planted design included (0.08 to 0.09). That is an estimator finding,
-  independent of the strata, and not resolved here.
+  independent of the strata; its RCA is phase 5f, item 4.
 
 Anticlustered strata on the planted design (negative). The clustered strata put
 similar markets together, and the planted design's good groups join dissimilar
@@ -2216,6 +2216,52 @@ The plan, in order (each its own branch, test-first, with mutants):
 4. An `/rca` of the augmented DiD intervals' size of 0.07 to 0.16: replace the
    time-series variance with one over the coins and see whether coverage
    returns to nominal.
+   Measured (`adid_rca.py`, logs in `adid_rca_results/`, summary in
+   `adid_rca_results/summary.log`; 32 markets, sigma 2.0 at s = 1 and sigma
+   0.5 at s = 0.25, 400 panels a cell, 3 coin draws a panel and design, no
+   effect). Three designs on each panel: the planted groups, the exact design
+   on the design window the regression is then fitted on (exactD, PANGEO's
+   case), and the exact design on 39 held-out periods (exactH). A
+   20,000-period oracle of the population projection splits each estimate
+   exactly into the post-period mean of the true error and the coefficient
+   error. Size of the shipped test, then lag-0 residual variance with a
+   t(TD - 3) critical value, then the sign-flip test on the ADID estimate
+   (refitted under every coin outcome):
+
+   | sigma, s | design | shipped | lag 0, t | flip | E[att^2] / E[se^2] | true error variance, pre / post | lag-1 autocorrelation |
+   | --- | --- | --- | --- | --- | --- | --- | --- |
+   | 2.0, 1 | planted | 0.078 | 0.062 | 0.043 | 1.17 | 0.413 / 0.420 | 0.04 |
+   | 2.0, 1 | exactH | 0.091 | 0.101 | 0.053 | 1.33 | 0.492 / 0.503 | 0.11 |
+   | 2.0, 1 | exactD | 0.128 | 0.117 | 0.056 | 1.59 | 0.338 / 0.491 | 0.10 |
+   | 0.5, 0.25 | planted | 0.074 | 0.055 | 0.040 | 1.10 | 0.031 / 0.031 | 0.00 |
+   | 0.5, 0.25 | exactH | 0.092 | 0.081 | 0.049 | 1.26 | 0.036 / 0.036 | 0.06 |
+   | 0.5, 0.25 | exactD | 0.111 | 0.082 | 0.051 | 1.41 | 0.028 / 0.035 | 0.04 |
+
+   Three causes, their factors multiplying to the variance shortfall (sigma
+   2.0: 1.17 x 1.14 x 1.19 = 1.59):
+   - Small-sample calibration (the planted rows): the normal critical value
+     where the paper prescribes t(T1 - 2) for short series (Li and Van den
+     Bulte, p. 7; SOURCES.md), and the HAC's bias on regression residuals of a
+     white error, whose lag-1 autocorrelation leans negative. Lag 0 with t
+     brings the planted design to 0.055 to 0.062.
+   - Serial correlation left by imperfect loading matches (exactH against
+     planted): the optimised groups' halves do not share their loadings, so a
+     factor term stays in the error (lag-1 autocorrelation 0.06 to 0.11),
+     which a year of residuals cannot estimate. A longer HAC lag is worse: with
+     an intercept the residuals sum to zero, so their full-bandwidth long-run
+     variance is zero (lag 8 gave size 0.14 on the planted design).
+   - Selection on the fitting window (exactD against exactH): the design
+     minimises the halves' differences on the same periods the regression
+     fits, so the true error is 20 to 31% smaller there than after.
+   The paper's sandwich form of Sigma1 (Appendix A.1) was tried and made size
+   worse (0.087 to 0.102 on the planted design), and is not the cause. The
+   hypothesis above is only partly right: on the planted design the
+   time-series variance is nearly right once calibrated; the excess on designed
+   panels comes from selection and serial correlation the pre-period cannot
+   show. The coins carry that information, and the sign-flip test on the ADID
+   estimate holds 0.040 to 0.056 on every design. Built: PANGEO's ADID p-value
+   and interval now come from that test (the interval in closed form), with
+   the time-series SE kept as `se`.
 5. Ratio outcomes (incremental return on ad spend): invert the test on the
    outcome minus theta times spend. None of the sources covers ratios; the
    inverted set can be unbounded, and the report has to say so when it is.
