@@ -166,6 +166,29 @@ def test_kl_rejoins_cliques_split_two_and_two():
     assert strata.kept(A, lab) == pytest.approx(12.0)   # both cliques whole: 6 + 6
 
 
+@settings(max_examples=40, deadline=None)
+@given(seed=st.integers(0, 10_000), n=st.integers(4, 24), k=st.sampled_from([2, 3, 4]))
+def test_a_pass_gains_what_it_claims(seed, n, k):
+    """The gain a Kernighan-Lin pass reports is the change in kept affinity it makes, never negative."""
+    k = min(k, n // 2)
+    A = _rand_A(seed, n)
+    lab = np.random.default_rng(seed).permutation(np.repeat(np.arange(k), _sizes(n, k)))
+    before = strata.kept(A, lab)
+    gain = strata._kl_pass(A, lab, 0, 1, 0.0)
+    assert gain >= 0.0
+    assert strata.kept(A, lab) - before == pytest.approx(gain, abs=1e-9)
+
+
+@pytest.mark.parametrize("start,sizes", [
+    (np.array([0, 0, 0, 0, 1, 1]), [3, 3]),       # wrong sizes
+    (np.array([0, 0, 0, 1, 1, 2]), [3, 3]),       # a label past the strata
+    (np.array([0, 0, 1, 1]), [3, 3]),             # too few markets
+])
+def test_kl_refuses_a_start_out_of_its_sizes_each_way(start, sizes):
+    with pytest.raises(ValueError, match="sizes"):
+        strata.kl_partition(_rand_A(0, start.size), start, sizes)
+
+
 def test_kl_refuses_a_start_out_of_its_sizes():
     with pytest.raises(ValueError, match="sizes"):
         strata.kl_partition(_rand_A(0, 6), np.array([0, 0, 0, 0, 1, 1]), [3, 3])
@@ -283,3 +306,13 @@ def test_a_prepared_root_for_other_markets_is_refused():
     start = pool.candidates([columns.column_index(g, 10) for g in columns.seed_partition(10)])
     with pytest.raises(MlsynthConfigError, match="prepared"):
         streamed.solve_streamed(np.arange(10), Y, Q, start=start, prepared=prepared)
+
+
+def test_min_pairs_the_strata_cannot_hold_is_refused_before_the_root(monkeypatch):
+    def boom(*a, **kw):
+        raise AssertionError("the root LP was solved before the strata's min_pairs check")
+
+    monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(8, Q))     # strata of 4
+    monkeypatch.setattr(streamed, "stream_root", boom)
+    with pytest.raises(MlsynthConfigError, match="min_pairs=9 exceeds the 4 pairs the automatic strata"):
+        _fit(16, min_pairs=9)

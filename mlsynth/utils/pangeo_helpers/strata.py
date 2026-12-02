@@ -352,9 +352,11 @@ def swap_gain(A: np.ndarray, labels: np.ndarray, i: int, j: int) -> float:
     return float((A[i, in_b].sum() - A[i, j]) - A[i, in_a].sum() + (A[j, in_a].sum() - A[i, j]) - A[j, in_b].sum())
 
 
-def _kl_pass(A: np.ndarray, lab: np.ndarray, a: int, b: int, tol: float) -> bool:
+def _kl_pass(A: np.ndarray, lab: np.ndarray, a: int, b: int, tol: float) -> float:
     """One Kernighan-Lin pass between strata a and b: swap the best unlocked pair in turn, losses allowed, and keep
-    the prefix of swaps with the largest total gain when it is positive. True when it kept any."""
+    the prefix of swaps with the largest total gain when it is positive. Returns that gain (0 when no prefix is
+    kept), which is the change in kept affinity: the gains D are updated after each swap, so each step's gain is
+    exact."""
     P = [int(v) for v in np.flatnonzero(lab == a)]
     R = [int(v) for v in np.flatnonzero(lab == b)]
     in_a, in_b = lab == a, lab == b
@@ -382,7 +384,7 @@ def _kl_pass(A: np.ndarray, lab: np.ndarray, a: int, b: int, tol: float) -> bool
             best_total, best_len = total, len(swaps)
     for p, r in swaps[:best_len]:
         lab[p], lab[r] = b, a
-    return best_len > 0
+    return best_total
 
 
 def kl_partition(A: np.ndarray, start: Sequence[int], sizes: Sequence[int]) -> np.ndarray:
@@ -394,14 +396,15 @@ def kl_partition(A: np.ndarray, start: Sequence[int], sizes: Sequence[int]) -> n
     at the end."""
     lab = np.asarray(start).copy()
     k = len(sizes)
-    if lab.size != sum(int(s) for s in sizes) or not np.array_equal(np.bincount(lab, minlength=k)[:k],
-                                                                     np.asarray(sizes, dtype=int)) or lab.max() >= k:
+    held = (lab.size == sum(int(s) for s in sizes) and lab.size > 0 and int(lab.max()) < k
+            and np.array_equal(np.bincount(lab, minlength=k), np.asarray(sizes, dtype=int)))
+    if not held:
         raise ValueError(f"The start must hold the sizes {list(sizes)}.")
     tol = 1e-12 * (1.0 + float(np.abs(A).sum()))
     while True:
         moved = False
         for a in range(k):
             for b in range(a + 1, k):
-                moved |= _kl_pass(A, lab, a, b, tol)
+                moved |= _kl_pass(A, lab, a, b, tol) > 0.0
         if not moved:
             return lab
