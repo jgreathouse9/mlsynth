@@ -26550,18 +26550,78 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-disconnected-set-called-an-interval"
-  find = "    return AdidFlip(att, p_value, float(merged[0][0]), float(merged[-1][1]), len(merged) == 1, pts)"
-  replace = "    return AdidFlip(att, p_value, float(merged[0][0]), float(merged[-1][1]), True, pts)"
+  find = "    return float(merged[0][0]), float(merged[-1][1]), len(merged) == 1, pts"
+  replace = "    return float(merged[0][0]), float(merged[-1][1]), True, pts"
   models = "an accepted set with a hole reported as one interval"
 
   [[target.mutant]]
   id = "drawn-patterns-without-the-identity"
   find = "        signs[0] = 1.0"
   replace = "        pass"
-  models = "the drawn reference set missing the observed assignment, which the Monte Carlo test needs to keep its level"
+  models = "the drawn reference set missing the observed assignment, which the Monte Carlo test needs to keep its level (ADID and ratio share the helper)"
 
   [[target.mutant]]
   id = "the-observed-estimate-counted-against-a-wider-tie"
   find = "    p_value = float(np.mean(np.abs(a) >= abs(att) - 1e-9 * (1.0 + abs(att))))"
   replace = "    p_value = float(np.mean(np.abs(a) >= abs(att) - 1e-3 * (1.0 + abs(att))))"
   models = "a tie tolerance loose enough to count flips that are strictly closer to zero"
+
+[[target]]
+name = "pangeo-ratio"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_ratio.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-linear-coefficient-loses-its-sign"
+  find = "    qa, qb, qc = Cs * Cs - C * C, -2.0 * (As * Cs - A * C), As * As - A * A"
+  replace = "    qa, qb, qc = Cs * Cs - C * C, 2.0 * (As * Cs - A * C), As * As - A * A"
+  models = "the quadratic of a pattern built with the wrong sign, so the set sits at the wrong roots"
+
+  [[target.mutant]]
+  id = "spend-over-response"
+  find = '    iroas = A / C if abs(C) > 1e-12 * max(scale_c, 1e-300) else float("nan")'
+  replace = '    iroas = C / A if abs(C) > 1e-12 * max(scale_c, 1e-300) else float("nan")'
+  models = "the ratio inverted, incremental spend over incremental response"
+
+  [[target.mutant]]
+  id = "an-unbounded-set-reported-bounded"
+  find = "                          ci_lower=lo, ci_upper=hi, bounded=bool(np.isfinite(lo) and np.isfinite(hi)),"
+  replace = "                          ci_lower=lo, ci_upper=hi, bounded=True,"
+  models = "a set that reaches infinity reported as bounded, the case the roadmap says the report must name"
+
+  [[target.mutant]]
+  id = "the-p-value-tests-spend"
+  find = "    p_value = float(np.mean(np.abs(As) >= abs(A) - 1e-9 * (1.0 + float(np.abs(wn * dY).sum()))))"
+  replace = "    p_value = float(np.mean(np.abs(Cs) >= abs(C) - 1e-9 * (1.0 + float(np.abs(wn * dY).sum()))))"
+  models = "the p-value of a zero ratio computed on the spend contrasts instead of the response"
+
+  [[target.mutant]]
+  id = "zero-coefficients-judged-in-absolute-units"
+  find = "    lin = np.abs(qa) <= 1e-12 * sa"
+  replace = "    lin = np.abs(qa) <= 1e-12"
+  models = "a near-zero leading coefficient judged against an absolute tolerance, so the set depends on the units of spend"
+
+  [[target.mutant]]
+  id = "spend-contrast-control-minus-treated"
+  find = "        out.append(dt - dc)"
+  replace = "        out.append(dc - dt)"
+  models = "the spend contrast taken control minus treated, so the ratio's sign flips"
+
+  [[target.mutant]]
+  id = "program-spend-misaligned-with-its-pairs"
+  find = '        levels = [("program", all_recs, np.concatenate([dS_by[a] for a in by_arm]))] + \'
+  replace = '        levels = [("program", all_recs, np.concatenate([dS_by[a] for a in reversed(list(by_arm))]))] + \'
+  models = "the program level's spend contrasts stacked in another arm order than its response contrasts"
+
+[[target]]
+name = "pangeo-ratio-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_ratio.py -q -p no:cacheprovider -x -W ignore -k fit_reports"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "pre-and-post-spend-swapped"
+  find = "                        for frame in (pre_df, post_df))"
+  replace = "                        for frame in (post_df, pre_df))"
+  models = "the spend panels read in the wrong order, so incremental spend changes sign"

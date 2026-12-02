@@ -161,6 +161,56 @@ class AdidFlip:
 
 
 @dataclass(frozen=True)
+class RatioInference:
+    """Incremental return on ad spend at one level, with its confidence set from the sign-flip test.
+
+    Pair k's response contrast ``dY_k`` and spend contrast ``dS_k`` are within-pair difference-in-differences of the
+    outcome and of spend, weighted by ``wn_k`` (fixed before the coins). Under the hypothesis that every pair's
+    incremental response is theta times its incremental spend, ``dY_k - theta dS_k`` carries no effect, and the
+    sign-flip test on it is exact over the coins (Ritzwoller, Romano and Shaikh, arXiv 2406.09521v2, Theorem 2.1).
+    The confidence set is the thetas it does not reject (:func:`_ratio_inference`).
+
+    Attributes
+    ----------
+    level : str
+        ``"program"`` or an arm label.
+    iroas : float
+        ``incremental_response / incremental_spend``; ``nan`` when the spend contrast is zero.
+    incremental_response, incremental_spend : float
+        ``sum_k wn_k dY_k`` and ``sum_k wn_k dS_k``.
+    ci_lower, ci_upper : float
+        The outermost ratios the test does not reject at ``alpha``; infinite on a side the set reaches.
+    bounded : bool
+        Whether both ends are finite. The set reaches infinity when more than ``alpha`` of the coin patterns move
+        spend at least as much as the observed assignment, so a test whose spend contrast is weak against its own
+        flips cannot bound the ratio.
+    is_interval : bool
+        Whether the set is one interval. When it is not, the bounds are its outermost points.
+    p_value : float
+        Sign-flip p-value of a ratio of zero, which is the test of no effect on the response.
+    n_perm : int
+        Number of sign patterns.
+    exact : bool
+        Whether every pattern was enumerated.
+    breakpoints : np.ndarray
+        The roots where the count of patterns changes.
+    """
+
+    level: str
+    iroas: float
+    incremental_response: float
+    incremental_spend: float
+    ci_lower: float
+    ci_upper: float
+    bounded: bool
+    is_interval: bool
+    p_value: float
+    n_perm: int
+    exact: bool
+    breakpoints: np.ndarray = field(default_factory=lambda: np.empty(0))
+
+
+@dataclass(frozen=True)
 class RandomizationInference:
     """Design-based (randomization) inference for one level's realized ATT.
 
@@ -258,6 +308,9 @@ class PangeoEffects:
         Whether a population weight was used in the aggregation.
     alpha : float
         Significance level for the intervals.
+    ratio : dict
+        ``{"program"|arm_label: RatioInference}``, the incremental return on
+        ad spend; empty unless the fit was given ``spend_col``.
     randomization : dict
         ``{"program"|arm_label: RandomizationInference}`` -- the design-based
         (permutation + matched-pair) companion to the model-based ADID SE.
@@ -271,12 +324,22 @@ class PangeoEffects:
     alpha: float
     metadata: Dict[str, Any] = field(default_factory=dict)
     randomization: Dict[str, RandomizationInference] = field(default_factory=dict)
+    ratio: Dict[str, RatioInference] = field(default_factory=dict)
 
     def summary(self) -> pd.DataFrame:
         """Tidy table of the program and per-arm ATT estimates."""
         rows = [_att_row(self.program)]
         rows += [_att_row(c) for c in self.arms.values()]
         return pd.DataFrame(rows).set_index("level")
+
+    def ratio_summary(self) -> pd.DataFrame:
+        """Tidy table of the incremental return on ad spend per level (empty without ``spend_col``)."""
+        rows = [{"level": r.level, "iroas": r.iroas, "incremental_response": r.incremental_response,
+                 "incremental_spend": r.incremental_spend, "ci_lower": r.ci_lower, "ci_upper": r.ci_upper,
+                 "bounded": r.bounded, "is_interval": r.is_interval, "p_value": r.p_value, "n_perm": r.n_perm}
+                for key in ["program"] + [str(a) for a in self.arms]
+                if (r := self.ratio.get(key)) is not None]
+        return pd.DataFrame(rows).set_index("level") if rows else pd.DataFrame()
 
     def randomization_summary(self) -> pd.DataFrame:
         """Tidy table of the design-based (permutation) inference per level."""
@@ -447,6 +510,16 @@ def _stack(recs):
     YC = np.hstack([np.vstack([r["YC_pre"] for r in recs]),
                     np.vstack([r["YC_post"] for r in recs])])
     return w, YT, YC
+
+
+def _patterns_with_identity(k: int, *, rng):
+    """:func:`_sign_patterns` with the observed assignment (all +1) as the first drawn pattern past
+    ``exact_max_k`` pairs: the Monte Carlo sign-flip test keeps its level only with the identity among the draws
+    (Ritzwoller, Romano and Shaikh, Remark 2.1). Enumerated patterns already hold it."""
+    signs, exact = _sign_patterns(k, rng=rng)
+    if not exact:
+        signs[0] = 1.0
+    return signs, exact
 
 
 def _design_matrix(YC: np.ndarray, n_total: int, augment: bool, trend: bool):
@@ -667,12 +740,29 @@ def _adid_flip_inference(MT: np.ndarray, MC: np.ndarray, wn: np.ndarray, signs: 
     p_value = float(np.mean(np.abs(a) >= abs(att) - 1e-9 * (1.0 + abs(att))))
 
     qa, qb, qc = b * b - 1.0, 2.0 * (a * b + att), a * a - att * att
-    scale = 1.0 + abs(att) + float(np.max(np.abs(a))) if n else 1.0
-    tol = 1e-12 * scale * scale
+    lo, hi, is_interval, pts = _accepted_set(qa, qb, qc, alpha, b * b + 1.0, 2.0 * (np.abs(a * b) + abs(att)),
+                                             a * a + att * att)
+    return AdidFlip(att, p_value, lo, hi, is_interval, pts)
+
+
+def _accepted_set(qa: np.ndarray, qb: np.ndarray, qc: np.ndarray, alpha: float, sa: np.ndarray, sb: np.ndarray,
+                  sc: np.ndarray):
+    """The thetas where more than ``alpha`` of the patterns count, pattern s counting where
+    ``qa_s theta^2 + qb_s theta + qc_s >= 0``: ``(lo, hi, is_interval, breakpoints)``.
+
+    Each pattern counts between its roots (``qa < 0``), outside them (``qa > 0``: two rays, or the whole line when
+    there are none), on a ray (``qa = 0``), or everywhere or nowhere (``qa = qb = 0``). The count is a step function
+    whose steps sit at the roots, so it is read off the sorted roots exactly: on each open piece between consecutive
+    roots and at each root (CLAUDE.md invariant 8). ``lo`` and ``hi`` are the outermost accepted points, infinite
+    where the set reaches infinity, and nan when no theta is accepted; ``is_interval`` says whether the accepted set
+    is one interval. ``sa``, ``sb`` and ``sc`` are the sizes of the terms each coefficient is the difference of: a
+    coefficient within 1e-12 of its terms is zero, so the classification does not depend on the data's units.
+    """
+    n = qa.size
     los, his = [], []
-    lin = np.abs(qa) <= 1e-12
-    flat = lin & (np.abs(qb) <= 1e-12 * scale)
-    always = flat & (qc >= -tol)
+    lin = np.abs(qa) <= 1e-12 * sa
+    flat = lin & (np.abs(qb) <= 1e-12 * sb)
+    always = flat & (qc >= -1e-12 * sc)
     up, down = lin & ~flat & (qb > 0), lin & ~flat & (qb < 0)
     with np.errstate(divide="ignore", invalid="ignore"):
         cut = -qc / qb
@@ -680,7 +770,7 @@ def _adid_flip_inference(MT: np.ndarray, MC: np.ndarray, wn: np.ndarray, signs: 
         r1, r2 = (-qb - root) / (2.0 * qa), (-qb + root) / (2.0 * qa)
     lo_r, hi_r = np.minimum(r1, r2), np.maximum(r1, r2)
     disc = qb * qb - 4.0 * qa * qc
-    concave = ~lin & (qa < 0)
+    concave = ~lin & (qa < 0) & (disc >= 0)
     convex = ~lin & (qa > 0)
     whole = always | (convex & (disc < 0))
     los += [np.full(int(whole.sum()), -np.inf), cut[up], np.full(int(down.sum()), -np.inf), lo_r[concave]]
@@ -695,10 +785,10 @@ def _adid_flip_inference(MT: np.ndarray, MC: np.ndarray, wn: np.ndarray, signs: 
         return np.searchsorted(los, x, side="right") - np.searchsorted(his, x, side="left")
 
     need = alpha * n
-    if pts.size == 0:
-        if count(np.array([att]))[0] > need:
-            return AdidFlip(att, p_value, -np.inf, np.inf, True, pts)
-        return AdidFlip(att, p_value, att, att, True, pts)                   # pragma: no cover - every pattern counts at att
+    if pts.size == 0:                        # no roots: the count is the same everywhere
+        if count(np.array([0.0]))[0] > need:
+            return -np.inf, np.inf, True, pts
+        return float("nan"), float("nan"), True, pts
     mids = np.concatenate([[pts[0] - 1.0], 0.5 * (pts[1:] + pts[:-1]), [pts[-1] + 1.0]])
     seg_ok, pt_ok = count(mids) > need, count(pts) > need
     pieces = []
@@ -715,7 +805,54 @@ def _adid_flip_inference(MT: np.ndarray, MC: np.ndarray, wn: np.ndarray, signs: 
             merged[-1][1] = max(merged[-1][1], hi_i)
         else:
             merged.append([lo_i, hi_i])
-    return AdidFlip(att, p_value, float(merged[0][0]), float(merged[-1][1]), len(merged) == 1, pts)
+    if not merged:                           # pragma: no cover - the callers' estimate counts in every pattern
+        return float("nan"), float("nan"), True, pts
+    return float(merged[0][0]), float(merged[-1][1]), len(merged) == 1, pts
+
+
+def _ratio_inference(level, dY: np.ndarray, dS: np.ndarray, wn: np.ndarray, signs: np.ndarray, alpha: float,
+                     *, exact: bool = True) -> RatioInference:
+    """The incremental return on ad spend and the ratios the sign-flip test does not reject.
+
+    With ``A = sum wn dY``, ``C = sum wn dS`` and, under pattern s, ``A_s = sum wn s dY`` and ``C_s = sum wn s dS``,
+    the test of theta counts pattern s when ``|A_s - theta C_s| >= |A - theta C|``, that is when
+    ``(C_s^2 - C^2) theta^2 - 2 (A_s C_s - A C) theta + A_s^2 - A^2 >= 0``. Sorting the roots gives the accepted set
+    in closed form (:func:`_accepted_set`; CLAUDE.md invariant 8). At ``theta = A / C`` every pattern counts, so the
+    estimate is always inside. Far from it the theta^2 terms decide, so the set reaches infinity when more than
+    ``alpha`` of the patterns have ``|C_s| >= |C|``; and a pattern with ``|C_s| > |C|`` counts on two rays, so the
+    set can have a hole. No source covers the ratio (PANGEO_ROADMAP.md, phase 5f, item 5); the test is the exact
+    sign-flip test applied to the adjusted contrasts, which needs only that the coins are fair and the weights
+    fixed before them.
+    """
+    dY = np.asarray(dY, dtype=float)
+    dS = np.asarray(dS, dtype=float)
+    wn = np.asarray(wn, dtype=float)
+    signs = np.asarray(signs, dtype=float)
+    A, C = float(wn @ dY), float(wn @ dS)
+    As, Cs = signs @ (wn * dY), signs @ (wn * dS)
+    scale_c = float(np.abs(wn * dS).sum())
+    iroas = A / C if abs(C) > 1e-12 * max(scale_c, 1e-300) else float("nan")
+    p_value = float(np.mean(np.abs(As) >= abs(A) - 1e-9 * (1.0 + float(np.abs(wn * dY).sum()))))
+    qa, qb, qc = Cs * Cs - C * C, -2.0 * (As * Cs - A * C), As * As - A * A
+    lo, hi, is_interval, pts = _accepted_set(qa, qb, qc, alpha, Cs * Cs + C * C, 2.0 * (np.abs(As * Cs) + abs(A * C)),
+                                             As * As + A * A)
+    return RatioInference(level=str(level), iroas=float(iroas), incremental_response=A, incremental_spend=C,
+                          ci_lower=lo, ci_upper=hi, bounded=bool(np.isfinite(lo) and np.isfinite(hi)),
+                          is_interval=bool(is_interval), p_value=p_value, n_perm=int(signs.shape[0]),
+                          exact=bool(exact), breakpoints=pts)
+
+
+def _spend_contrasts(arm_design, pos, S_pre, S_post, weights):
+    """Per pair: the within-pair difference-in-differences of spend, treated half minus control half, post mean
+    minus pre mean, each half aggregated as the outcome is (``_pair_records``)."""
+    out = []
+    for p in arm_design.pairs:
+        t_idx = [pos[u] for u in p.treatment]
+        c_idx = [pos[u] for u in p.control]
+        dt = float(_wavg(S_post, t_idx, weights).mean() - _wavg(S_pre, t_idx, weights).mean())
+        dc = float(_wavg(S_post, c_idx, weights).mean() - _wavg(S_pre, c_idx, weights).mean())
+        out.append(dt - dc)
+    return np.asarray(out)
 
 
 def _aggregate(level, recs, alpha, augment, trend, *, rng) -> AttEstimate:
@@ -726,9 +863,7 @@ def _aggregate(level, recs, alpha, augment, trend, *, rng) -> AttEstimate:
     YC = w @ MC
 
     r = _adid(YT, YC, n_pre, n_post, augment, trend, alpha)
-    signs, exact = _sign_patterns(w.size, rng=rng)
-    if not exact:                            # drawn patterns: the identity among them (Remark 2.1)
-        signs[0] = 1.0
+    signs, exact = _patterns_with_identity(w.size, rng=rng)
     flip = _adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha)
     baseline = r["baseline"]                 # mean post-period counterfactual
     pct = (lambda x: x / baseline * 100.0) if abs(baseline) > 1e-12 \
@@ -783,6 +918,7 @@ def build_effect_report(effects: "PangeoEffects"):
 def compute_pangeo_effects(
     results, inputs, Y_post: np.ndarray, *, alpha: float = 0.05,
     augment: bool = True, trend: bool = True,
+    spend: Optional["tuple[np.ndarray, np.ndarray]"] = None,
 ) -> PangeoEffects:
     """Augmented-DiD ATT (Li & Van den Bulte 2022) for a design scored on
     post outcomes, at the program and arm levels.
@@ -803,6 +939,10 @@ def compute_pangeo_effects(
         (the *augmented* DiD). ``False`` forces ``delta_2 = 1`` (plain DiD).
     trend : bool
         Include a linear time-trend regressor.
+    spend : (np.ndarray, np.ndarray), optional
+        Pre- and post-period spend, shapes ``(N, T_pre)`` and ``(N, T_post)``,
+        rows aligned with ``inputs.unit_names``. When given, the incremental
+        return on ad spend is reported per level (``PangeoEffects.ratio``).
     """
     pos = {u: i for i, u in enumerate(inputs.unit_names)}
     weights = inputs.weights
@@ -832,7 +972,21 @@ def compute_pangeo_effects(
         randomization[str(arm)] = _randomization_inference(
             str(arm), recs, alpha, rng=rng)
 
+    ratio: Dict[str, RatioInference] = {}
+    if spend is not None:
+        S_pre, S_post = (np.asarray(x, dtype=float) for x in spend)
+        dS_by = {arm: _spend_contrasts(d, pos, S_pre, S_post, weights) for arm, d in results.arm_designs.items()}
+        levels = [("program", all_recs, np.concatenate([dS_by[a] for a in by_arm]))] + \
+            [(str(arm), recs, dS_by[arm]) for arm, recs in by_arm.items()]
+        ratio_rng = np.random.default_rng(2)  # the ratio's drawn patterns past 14 pairs (seeded)
+        for level, recs, dS in levels:
+            dY, w = _pair_did_contrasts(recs)
+            wn = w / w.sum() if w.sum() > 0 else np.full(w.size, 1.0 / w.size)
+            signs, exact = _patterns_with_identity(w.size, rng=ratio_rng)
+            ratio[level] = _ratio_inference(level, dY, dS, wn, signs, alpha, exact=exact)
+
     return PangeoEffects(
+        ratio=ratio,
         program=program, arms=arms, pair_att=pair_att, n_post=n_post,
         weighted=weights is not None, alpha=alpha,
         metadata={

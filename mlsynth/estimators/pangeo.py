@@ -163,9 +163,14 @@ class PANGEO:
             if post_df is not None and not post_df.empty:
                 Y_post, _ = build_post_matrix(
                     post_df, inputs, self.outcome, self.unitid, self.time)
+                spend = None
+                if self.config.spend_col is not None:
+                    spend = tuple(build_post_matrix(
+                        frame, inputs, self.config.spend_col, self.unitid, self.time)[0]
+                        for frame in (pre_df, post_df))
                 effects = compute_pangeo_effects(
                     results, inputs, Y_post, alpha=self.power_alpha,
-                    augment=self.att_augment, trend=self.att_trend)
+                    augment=self.att_augment, trend=self.att_trend, spend=spend)
                 results = results.model_copy(update={
                     "effects": effects,
                     "report": build_effect_report(effects),
