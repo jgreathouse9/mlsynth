@@ -1,0 +1,3 @@
+geolift  studies 100 median pairs 8 | flip 0.050 [0.030, 0.060] mean 0.047 | loo_t 0.020 [0.000, 0.040] mean 0.024 | pair_t 0.040 [0.000, 0.050] mean 0.032 | adid_flip 0.040 [0.030, 0.060] mean 0.045 | adid_ts 0.230 [0.110, 0.413] mean 0.313
+sim      studies 100 median pairs 8 | flip 0.045 [0.030, 0.060] mean 0.047 | loo_t 0.035 [0.020, 0.050] mean 0.037 | pair_t 0.050 [0.030, 0.060] mean 0.048 | adid_flip 0.040 [0.028, 0.050] mean 0.041 | adid_ts 0.115 [0.040, 0.190] mean 0.129
+walmart  studies 100 median pairs 8 | flip 0.040 [0.030, 0.060] mean 0.045 | loo_t 0.030 [0.010, 0.050] mean 0.030 | pair_t 0.040 [0.020, 0.070] mean 0.040 | adid_flip 0.045 [0.030, 0.060] mean 0.047 | adid_ts 0.355 [0.217, 0.480] mean 0.363
