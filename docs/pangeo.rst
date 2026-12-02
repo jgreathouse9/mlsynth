@@ -1318,6 +1318,27 @@ phase 5f). The interval contains zero exactly when the permutation p-value
 exceeds :math:`\alpha`, and with five pairs or fewer at 5% it is the whole
 line, the interval form of the p-value floor above.
 
+Return on ad spend. With ``spend_col`` naming each market's spend per period,
+PANGEO also reports the incremental return on ad spend at each level,
+``results.effects.ratio`` (``ratio_summary()`` for the table). Pair :math:`k`'s
+spend contrast :math:`d^{S}_k` is built the way its outcome contrast
+:math:`d_k` is, and the ratio is
+:math:`\widehat\theta=\sum_k w_k d_k \big/ \sum_k w_k d^{S}_k`. Under the
+hypothesis that every pair's incremental outcome is :math:`\theta` times its
+incremental spend, the adjusted contrasts :math:`d_k-\theta d^{S}_k` carry no
+effect, so the sign-flip test on them is exact, and the confidence set is the
+ratios it does not reject, found from the roots of one quadratic inequality per
+sign pattern. Every pattern counts at :math:`\widehat\theta`, so the estimate is
+always inside. The set reaches infinity when more than :math:`\alpha` of the
+sign patterns move spend at least as much as the observed assignment: a test
+whose spend contrast is weak against its own flips cannot bound the ratio, and
+``bounded`` says so. A pattern that moves spend more than the observed
+assignment counts on two rays, so the set can also have a hole
+(``is_interval``). The p-value at a ratio of zero is the test of no effect on
+the outcome. None of the inference sources covers ratios
+(PANGEO_ROADMAP.md, phase 5f, item 5); the test needs only fair coins and
+weights fixed before them.
+
 Why this estimator suits the supergeo gap
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

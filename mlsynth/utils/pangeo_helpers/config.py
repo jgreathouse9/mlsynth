@@ -87,6 +87,12 @@ class PANGEOConfig(BaseModel):
         description="0/1 indicator of post-treatment periods. If given, the "
                     "design uses pre rows only and a realized DiD ATT is "
                     "computed on the post rows (results.effects).")
+    spend_col: Optional[str] = Field(
+        default=None,
+        description="Per-unit, per-period ad spend column. With post_col, the "
+                    "incremental return on ad spend (incremental outcome over "
+                    "incremental spend) is reported per level with its "
+                    "sign-flip confidence set (results.effects.ratio).")
     weight_col: Optional[str] = Field(
         default=None,
         description="Per-unit aggregation weight column (e.g. population); "
@@ -378,6 +384,17 @@ class PANGEOConfig(BaseModel):
         if not cols or any(not c for c in cols) or len(set(cols)) != len(cols):
             raise ValueError(f"strata must name one column or several distinct ones, not {v!r}")
         return cols
+
+    @model_validator(mode="after")
+    def _spend_is_a_separate_post_period_input(self) -> "PANGEOConfig":
+        """Spend is read beside the outcome, and only a post period gives it an increment."""
+        if self.spend_col is not None:
+            if self.spend_col == self.outcome:
+                raise ValueError("spend_col must name a column other than the outcome.")
+            if self.post_col is None:
+                raise ValueError("spend_col needs post_col: the return on spend is measured after the "
+                                         "intervention.")
+        return self
 
     @model_validator(mode="after")
     def _comparison_needs_strata(self) -> "PANGEOConfig":
