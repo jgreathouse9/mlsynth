@@ -548,10 +548,9 @@ def _loo_variance(d: np.ndarray, wn: np.ndarray) -> float:
     W = np.where(np.eye(d.size, dtype=bool), 0.0, wn[None, :])     # row k: the other pairs' weights
     rest = W.sum(axis=1)
     live = wn > 0
-    if np.any(rest[live] <= 0):
-        return float("nan")
     m = np.zeros(d.size)
-    m[live] = (W[live] @ x) / rest[live]
+    with np.errstate(divide="ignore", invalid="ignore"):          # no weight left: 0 / 0, nan
+        m[live] = (W[live] @ x) / rest[live]
     return float(np.sum(wn[live] ** 2 * (x[live] - m[live]) ** 2))
 
 
