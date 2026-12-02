@@ -356,6 +356,26 @@ the same sizes, repaired the same way, ended within 1 to 3 points of it, at
 about 35 times the time (benchmarks/studies/supergeo/PANGEO_ROADMAP.md, phase
 4b). A smaller :math:`Q` keeps a larger arm on the exact search.
 
+When the search past the column limit runs (below), the strata follow the root
+LP instead of the paths alone. The root LP is the relaxation of the design in
+which each candidate group may be taken fractionally, and its optimum puts
+weight on the groups a cheap design is made of. Two geos that share LP weight,
+the affinity :math:`A_{ij} = \sum_{g \ni i, j} x_g`, belong in one stratum, and
+a cheap group often joins geos whose paths differ, so the k-means strata split
+it. Starting from the k-means strata, passes of Kernighan and Lin's exchange
+heuristic move geos between each pair of strata, in the same sizes, to keep the
+most affinity inside them; a pass can swap a pair at a loss on the way to a
+larger gain, which moves a group split two and two between strata. The root LP
+is the one the search below solves anyway, so the strata cost no extra LP.
+``results.automatic_strata`` then reports ``method="lp_affinity"`` and the
+share of the affinity kept inside the strata (``affinity_kept``), and no
+half-window stability, which would need a root LP for each half. On 64-geo
+panels with planted cheap groups of dissimilar geos, these strata gave the
+exact design before any re-solve where k-means strata kept almost none of the
+planted groups, and across the other panels their design after the re-solves
+was the cheapest or within 0.02 of the cheapest of k-means, random and
+anticlustered strata (benchmarks/studies/supergeo/PANGEO_ROADMAP.md, phase 4b).
+
 Past the column limit the automatic design is a start, not the answer
 (``certify_past_column_limit=True``, the default). The root LP is solved by
 column generation with every pricing round one pass over the groups, scored as

@@ -241,13 +241,15 @@ class AutomaticStrataReport:
     Attributes
     ----------
     sizes : list of int
-        The strata's sizes from balanced k-means, before the re-solves.
+        The strata's sizes, before the re-solves.
     within_ss : float
         Their within-stratum sum of squares W on the rows the cost uses.
-    stability : float
-        The share of pairs of markets on which the strata fitted on the first
-        and second halves of the estimation window agree (both together or
-        both apart): 1 when the two halves give the same strata.
+    stability : float or None
+        For k-means strata, the share of pairs of markets on which the strata
+        fitted on the first and second halves of the estimation window agree
+        (both together or both apart): 1 when the two halves give the same
+        strata. None for LP-guided strata, whose halves would each need a root
+        LP of their own.
     passes : int
         Passes of exact re-solves over pairs of strata.
     moves : int
@@ -263,11 +265,19 @@ class AutomaticStrataReport:
         The design's in-sample cost after every re-solve, never above
         ``cost_after_pairs`` or ``cost_start``. The design carries no
         certificate.
+    method : str
+        ``"kmeans"``: balanced k-means on the rows the cost uses.
+        ``"lp_affinity"``: the strata keep together the markets the root LP
+        groups together (Kernighan-Lin passes on the LP affinity from the
+        k-means strata), past the column limit when the streamed search runs.
+    affinity_kept : float or None
+        For LP-guided strata, the share of the LP affinity inside the strata,
+        in [0, 1]; None for k-means strata.
     """
 
     sizes: List[int]
     within_ss: float
-    stability: float
+    stability: Optional[float]
     passes: int
     moves: int
     cost_start: float
@@ -275,6 +285,8 @@ class AutomaticStrataReport:
     cost_after_pairs: float = float("nan")
     neighbourhood_sweeps: int = 0
     neighbourhood_moves: int = 0
+    method: str = "kmeans"
+    affinity_kept: Optional[float] = None
 
 
 @dataclass(frozen=True)
