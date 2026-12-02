@@ -225,3 +225,12 @@ def test_the_drawn_patterns_are_seeded():
     a = effects._aggregate("program", _recs(A, B, w), 0.05, True, True, rng=np.random.default_rng(4))
     b = effects._aggregate("program", _recs(A, B, w), 0.05, True, True, rng=np.random.default_rng(4))
     assert (a.p_value, a.ci_lower, a.ci_upper) == (b.p_value, b.ci_lower, b.ci_upper)
+
+
+def test_drawn_patterns_hold_the_observed_assignment_so_p_never_falls_below_one_over_their_count():
+    """Remark 2.1: the Monte Carlo test keeps its level when the identity is among the patterns, which floors the
+    p-value at 1 / n_perm. A large effect puts the observed estimate beyond every drawn flip."""
+    A, B, w = _pairs(3, 18)
+    A = A.copy(); A[:, N_PRE:] += 1e3
+    est = effects._aggregate("program", _recs(A, B, w), 0.05, True, True, rng=np.random.default_rng(0))
+    assert not est.exact and est.p_value == pytest.approx(1.0 / est.n_perm)
