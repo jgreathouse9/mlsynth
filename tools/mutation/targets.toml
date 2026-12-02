@@ -26436,24 +26436,24 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "a-tie-at-alpha-is-accepted"
-  find = "    seg_ok = count(mids) > need             # open pieces: (-inf, p0), (p0, p1), ..., (p_last, inf)"
-  replace = "    seg_ok = count(mids) >= need            # open pieces: (-inf, p0), (p0, p1), ..., (p_last, inf)"
+  find = "    m = int(np.floor(alpha * n)) + 1          # count > alpha n  <=>  count >= m"
+  replace = "    m = int(np.ceil(alpha * n))               # count > alpha n  <=>  count >= m"
   models = "thetas whose p-value equals alpha kept in the interval, which the test rejects"
 
   [[target.mutant]]
-  id = "a-falling-line-counts-the-wrong-side"
-  find = "    lo[down], hi[down] = -np.inf, cut[down]"
-  replace = "    lo[down], hi[down] = cut[down], np.inf"
-  models = "a pattern with |B_s| = 1 counted on the wrong side of its cut"
+  id = "a-constant-pattern-solved-as-a-quadratic"
+  find = "    whole = np.abs(qa) <= 1e-12               # |B_s| = 1: f_s is zero, the pattern always counts"
+  replace = "    whole = np.abs(qa) < 0.0                  # |B_s| = 1: f_s is zero, the pattern always counts"
+  models = "the patterns with |B_s| = 1 (the identity and its negation) put through the quadratic formula at a zero leading coefficient instead of counted on the whole line"
 
   [[target.mutant]]
-  id = "every-accepted-set-is-called-an-interval"
-  find = "    return float(merged[0][0]), float(merged[-1][1]), len(merged) == 1"
-  replace = "    return float(merged[0][0]), float(merged[-1][1]), True"
-  models = "a disconnected accepted set reported as one interval"
+  id = "the-lower-end-at-the-wrong-order-statistic"
+  find = "    return float(np.sort(lo)[m - 1]), float(np.sort(hi)[n - m])"
+  replace = "    return float(np.sort(lo)[m]), float(np.sort(hi)[n - m])"
+  models = "the lower end taken one root inside the accepted set, so a theta the test accepts is left out"
 
   [[target.mutant]]
   id = "the-interval-at-half-the-level"
-  find = "    inv_lo, inv_hi, inv_one = _inverted_interval(d, wn, signs, alpha)"
-  replace = "    inv_lo, inv_hi, inv_one = _inverted_interval(d, wn, signs, alpha / 2)"
+  find = "    inv_lo, inv_hi = _inverted_interval(d, wn, signs, alpha)"
+  replace = "    inv_lo, inv_hi = _inverted_interval(d, wn, signs, alpha / 2)"
   models = "the interval inverted at alpha / 2, so it disagrees with the p-value it sits beside"

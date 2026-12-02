@@ -1244,8 +1244,12 @@ test shifts each contrast to :math:`d_k-\theta` and compares
 
    (B_s^2-1)\,\theta^2 - 2\,(A_s B_s-\widehat\tau)\,\theta + A_s^2-\widehat\tau^2 \;\ge\; 0,
 
-a quadratic inequality in :math:`\theta`, so the interval's ends are among the
-roots and are found exactly, without a grid. When the effect is the same in
+a quadratic inequality in :math:`\theta`. Since :math:`|B_s|\le 1`, each
+pattern counts on an interval between the two roots, and every such interval
+holds the estimate :math:`\widehat\tau`, where the left side equals
+:math:`(A_s-\widehat\tau B_s)^2\ge 0`. The accepted set is therefore one
+interval, and its ends are order statistics of the roots, found exactly without
+a grid. When the effect is the same in
 every pair, the interval covers it at its nominal level for any weights and
 any number of pairs, because each shifted contrast is then symmetric about
 zero. When effects differ across pairs it targets their weighted average and
