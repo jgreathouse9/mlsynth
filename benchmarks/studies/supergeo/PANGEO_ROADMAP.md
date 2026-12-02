@@ -1879,6 +1879,158 @@ whichever half each coin treats.
     correlated, against its first-order value, under go-dark and partial
     go-dark.
 
+### Phase 5f: inference for the design's estimate (added 2026-12-02)
+
+What PANGEO reports after the experiment, and what holds. Sources are in
+`SOURCES.md` under "Sources of the inference phase"; measurements are ours and
+say so.
+
+The design, for inference. K groups. Group k's contrast d_k is the treated
+half's mean minus the control half's, post minus pre (`effects._pair_did_contrasts`).
+One fair coin per group decides which half is treated, after the design is
+fixed from pre-period data alone. Write d_k = tau_k + s_k h_k: tau_k the group's
+effect, h_k the half-difference of the two halves' untreated contrasts, s_k the
+coin's sign. The estimate is att = sum_k w_k d_k with normalised weights w_k:
+the treated half's count, or its total of `weight_col`.
+
+What PANGEO computes now (`effects._randomization_inference`, `effects._adid`):
+
+1. A sign-flip test of the sharp null of no effect in any market, on |sum_k
+   w_k d_k|, exact for K <= 14 and Monte Carlo above.
+2. A matched-pair standard error, sqrt(K / (K - 1) sum_k w_k^2 (d_k - att)^2),
+   with a t(K - 1) interval.
+3. Augmented DiD intervals, whose variance comes from the pre-period residuals
+   of the aggregated treated series regressed on the aggregated control series,
+   a time-series variance.
+
+What holds, by source:
+
+- The sign-flip test is exact. Flipping each group's coin reproduces the
+  assignment, so under the sharp null the test has its nominal size for any
+  statistic and any number of groups (Athey and Imbens, section 4.1; Zhu, Yang
+  and Wang, Theorem 2.3; Ritzwoller, Romano and Shaikh, Theorem 2.1 and
+  section 5.1). The design is fixed before the coins, so choosing it by
+  optimisation on pre-period data does not touch this. It assumes no spillover
+  between markets (Ritzwoller et al., Remark 5.1). For the weak null of zero
+  average effect, an unstudentized statistic gives a conservative test and a
+  studentized one an asymptotically exact test, in their superpopulation,
+  many-pair setting (section 5.2); in the design-based setting these tests are
+  generally asymptotically conservative, not exact (Remark 5.4). Inverting the
+  test on Y - theta D gives confidence sets (Remark 5.3), and with a clustered
+  t-statistic those sets are intervals (Remark 9.1).
+- The matched-pair standard error is conservative at equal weights. Athey and
+  Imbens (section 6.2, eq. (var1)) show it for equal pair weights. Nothing in
+  the sources covers it with unequal weights, and the algebra shows it fails
+  there. Its expectation over the coins is
+
+      K / (K - 1) [sum_k w_k^2 (tau_k - tau_w)^2 + sum_k w_k^2 h_k^2 (1 - 2 w_k)
+                   + (sum_k w_k^2)(sum_j w_j^2 h_j^2)],
+
+  against a true variance sum_k w_k^2 h_k^2. With weights 0.7 / 0.1 / 0.1 /
+  0.1, tau = 0 and h = 1 that is 0.131 against 0.52. Interval validity needs
+  the variance estimate upward-biased (Bai, Huang, Romano, Shaikh and
+  Tabord-Meehan, Theorem 3.1), so this one is a defect in shipped code.
+- The augmented DiD intervals do not measure the experiment's randomness. Their
+  variance treats time periods as the source of uncertainty and never
+  considers which half each coin treated. Standard errors should be clustered
+  at the level of assignment (Abadie, Athey, Imbens and Wooldridge, p. 32), and
+  in their simulations with partially clustered assignment, robust standard
+  errors covered 0.208 to 0.467 (Table 3, p. 28). Time-series intervals for geo
+  experiments are "too short throughout" under baseline growth (Kerman, Wang and
+  Vaver, p. 21, time-based regression); a t-test showed over 10 times its
+  nominal false-positive rate on A/A runs (Ye, Sinn, Li and Jiao, p. 12); a
+  cluster-robust t-test rejected a true null 8.2% of the time at 2 weeks on
+  switchback designs (Ferrari-Ortiz et al., Table 1). The planted-design study
+  above measured PANGEO's augmented DiD intervals at size 0.07 to 0.16. That
+  the cause is the missing assignment variance is a hypothesis until the RCA in
+  item 4 below measures it.
+- Conservative variances for few, unequal groups. Mukerjee, Dasgupta and Rubin
+  (Theorem 2, p. 873) give the general recipe for a conservative design-based
+  variance, and show that for cluster assignment "no such Q can be found" (p.
+  875) and with unequal sizes a suitable matrix "can be impossible to find"
+  (p. 874). Bai, Huang et al. (Theorem 3.2(a)) give an estimator, pairing the
+  strata, whose bias is exactly a non-negative term, under strata of a fixed
+  size with equal weights; Bai, Liu, Shaikh and Tabord-Meehan (Theorem 3.2,
+  p. 15) give its consistent large-sample counterpart. Neither covers weights
+  that differ across groups or depend on the coin.
+
+Measured (`inference_se.py`, log in `inference_se_results/coverage.log`, run
+on this branch; the study needs no library code). Weights fixed before the coins, drawn Gamma(shape) and normalised
+(equal, 5, 1, 0.5: smaller is more unequal); effects 1 + het N(0, 1); half
+imbalances N(0, 4); 20 panels a cell, 20,000 coin draws a panel, nominal 0.95,
+t(K - 1). Three variance estimators: the matched-pair one above; leave-one-out,
+each d_k centred on the weighted mean of the other groups, whose expectation is
+the variance plus non-negative terms for any weights (our derivation, tested by
+exact enumeration in `test_inference_se.py`); and pairs of groups in order of
+weight, sum over pairs (w_a d_a - w_b d_b)^2, the weighted form of Bai, Huang
+et al.'s estimator (also ours). Median coverage over panels, with the median
+effective number of groups 1 / sum w^2:
+
+| K | weights | paired | leave-one-out | pairs | effective groups |
+| --- | --- | --- | --- | --- | --- |
+| 10 | equal | 0.949 | 0.959 | 0.930 | 10.0 |
+| 10 | 1.0 | 0.921 | 0.957 | 0.901 | 5.9 |
+| 10 | 0.5 | 0.889 | 0.986 | 0.941 | 3.5 |
+| 20 | 0.5 | 0.888 | 0.914 | 0.860 | 7.9 |
+| 40 | 0.5 | 0.925 | 0.939 | 0.935 | 15.7 |
+| 60 | 0.5 | 0.926 | 0.942 | 0.920 | 22.2 |
+
+(het 0. With het 1 the medians move by -0.02 to +0.03, mostly up, from the
+effect spread the estimators cannot separate from noise; every row is in the
+log.) The panel-to-panel spread is wide where the
+effective number of groups is small: at K = 10, weights 0.5, the paired
+estimator's quartiles are 0.751 to 0.983. Three findings:
+
+- The current standard error is right at equal weights (0.949 to 0.951 at
+  every K) and under-covers wherever weights are unequal, by up to 0.06 in the
+  median and far more on some panels.
+- Leave-one-out is the best variance of the three, but it still falls to 0.914
+  at an effective 7.9 groups. An estimate whose expectation is the variance or
+  more does not give a valid t interval when a few groups carry the estimate,
+  because the estimate is then far from normal and the variance estimate swings
+  with it.
+- Pairs of groups ordered by weight help in some cells and hurt in others
+  (0.860 at K = 20, weights 0.5), so ordering by weight alone does not pair
+  similar groups.
+
+So no variance-based t interval is the answer for PANGEO's few, unequal
+groups. The sign-flip test is.
+
+The plan, in order (each its own branch, test-first, with mutants):
+
+1. Weights fixed before the coins. Every source with a variance result assumes
+   them; today the weight is the treated half's, so it depends on the coin.
+   Use the group's total, or the mean of its two halves', known at design time.
+2. The studentized sign-flip test as PANGEO's main inference, and intervals by
+   inverting it: shift each treated half by theta, re-run the test over a grid
+   of theta, keep the thetas not rejected (Ritzwoller et al., Remarks 5.3 and
+   9.1). Exact for the sharp null at any weights and any K; for the average
+   effect, approximately right with the studentized statistic. Candidates for
+   the studentizer: the leave-one-out standard error, and a per-group
+   pre-period residual scale. Size and coverage measured as below.
+3. The leave-one-out standard error in place of the matched-pair one, reported
+   beside the effective number of groups, with a warning when that number is
+   small (the threshold set by the measurement above).
+4. An `/rca` of the augmented DiD intervals' size of 0.07 to 0.16: replace the
+   time-series variance with one over the coins and see whether coverage
+   returns to nominal.
+5. Ratio outcomes (incremental return on ad spend): invert the test on the
+   outcome minus theta times spend. None of the sources covers ratios; the
+   inverted set can be unbounded, and the report has to say so when it is.
+6. Validation, for every step: A/A runs on many panels, reporting each study's
+   false-positive rate (median and quartiles across studies), not only the
+   pooled size. This protocol is Meridian GeoX's (section 5.2); the claim that
+   their method meets it is not used, because it was not found in the text.
+
+Not taken up: the variance corrections of Abadie et al. (CCV and TSCB, section
+4) need many treated and control units inside each cluster, and a PANGEO group
+gives one contrast; the stratified design Athey and Imbens recommend in place of
+pairing (at least two treated and two control units a stratum) would replace
+the one coin per group that PANGEO's design rests on; switchback designs
+(Ferrari-Ortiz et al.) assume no carryover, which ad effects violate. Read and
+off-topic: Tiwari and Basu (network interference), Lin et al. (differentially
+private survey proportions).
+
 ### Phase 6: Trimmed Match as an analysis estimator
 
 A separate estimator, own branch: the trimmed ratio estimator of Chen and Au
@@ -2129,7 +2281,8 @@ Trimmed Match simulations follow phase 6, and phase 6b follows phase 6. The Trim
 lands with phase 6. Phases 5b, 5c and 5d follow phase 5's held-out MDE, which
 is their measurement, and 5d uses 5c's test on its clusters. Phase 5e follows phase 5's
 closed form and backtest, needs a spend column, and adds its row to the exact paths of phases 2 and 3 as they land. 5b's inference change and its citation of the pairs path can
-land any time. The rest of phase 7 after each phase lands. Phase 8 is open:
+land any time. Phase 5f's items go in their listed order; item 4 (the RCA)
+can run beside 1 to 3, and phase 6's interval is compared against item 2's. The rest of phase 7 after each phase lands. Phase 8 is open:
 its measurement can run any time after phase 0b, and any design work waits on
 phase 5's variance.
 
