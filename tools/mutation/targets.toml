@@ -26457,3 +26457,57 @@ timeout = 600.0
   find = "    inv_lo, inv_hi = _inverted_interval(d, wn, signs, alpha)"
   replace = "    inv_lo, inv_hi = _inverted_interval(d, wn, signs, alpha / 2)"
   models = "the interval inverted at alpha / 2, so it disagrees with the p-value it sits beside"
+
+[[target]]
+name = "pangeo-loo-se"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_loo_se.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-pair-centred-on-every-pair"
+  find = "    W = np.where(np.eye(d.size, dtype=bool), 0.0, wn[None, :])     # row k: the other pairs' weights"
+  replace = "    W = np.broadcast_to(wn[None, :], (d.size, d.size))             # row k: the other pairs' weights"
+  models = "each contrast centred on the weighted mean of all pairs, its own included, which is the matched-pair form without the K/(K-1) and is below the variance in expectation"
+
+  [[target.mutant]]
+  id = "the-others-mean-unnormalised"
+  find = "    m[live] = (W[live] @ x) / rest[live]"
+  replace = "    m[live] = W[live] @ x"
+  models = "the other pairs' weighted sum used as their mean, without dividing by their weight"
+
+  [[target.mutant]]
+  id = "no-shift-before-the-sums"
+  find = "    x = d - d[np.argsort(d)[d.size // 2]]"
+  replace = "    x = d"
+  models = "the contrasts left at their level, so the other pairs' mean is formed at 1e8 and the differences lose their digits"
+
+  [[target.mutant]]
+  id = "a-lone-weighted-pair-gets-a-number"
+  find = "    if np.any(rest[live] <= 0):"
+  replace = "    if False:"
+  models = "a pair carrying all the weight centred on a mean of nothing instead of reported as nan"
+
+  [[target.mutant]]
+  id = "the-interval-keeps-the-matched-pair-se"
+  find = "        ci_lower, ci_upper = att - tcrit * se_loo, att + tcrit * se_loo"
+  replace = "        ci_lower, ci_upper = att - tcrit * se, att + tcrit * se"
+  models = "the t interval still built on the matched-pair standard error, which under-covers with unequal weights"
+
+  [[target.mutant]]
+  id = "the-count-not-the-effective-count"
+  find = "    n_eff = float(1.0 / np.sum(wn ** 2))"
+  replace = "    n_eff = float(k)"
+  models = "the warning and the report on the number of pairs, which misses a design where one pair carries the estimate"
+
+  [[target.mutant]]
+  id = "the-warning-never-fires"
+  find = "    if n_eff < FEW_EFFECTIVE_PAIRS * (1.0 - 1e-9):      # 1 / sum wn^2 rounds below K at K equal weights"
+  replace = "    if n_eff < 0:"
+  models = "a design with few effective pairs reported without the warning"
+
+  [[target.mutant]]
+  id = "the-threshold-without-the-rounding-guard"
+  find = "    if n_eff < FEW_EFFECTIVE_PAIRS * (1.0 - 1e-9):      # 1 / sum wn^2 rounds below K at K equal weights"
+  replace = "    if n_eff < FEW_EFFECTIVE_PAIRS:"
+  models = "the warning raised at exactly the threshold's number of equal pairs because 1 / sum wn^2 rounds below it"

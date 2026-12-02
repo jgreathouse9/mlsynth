@@ -67,11 +67,14 @@ from dataclasses import dataclass, field
 import itertools
 from typing import Any, Dict, List, Optional
 
+import warnings
+
 import numpy as np
 import pandas as pd
 from scipy.stats import norm, t as _t
 
 from .parallelism import _wavg
+from .structures import PangeoFewPairsWarning
 
 
 @dataclass(frozen=True)
@@ -146,10 +149,24 @@ class RandomizationInference:
         when a pair's treatment assignment flips).
     se_pair : float
         Matched-pair (pair-clustered) standard error
-        ``sqrt(sum wn_k^2 (d_k-att)^2) * K/(K-1)``; reduces to
+        ``sqrt(sum wn_k^2 (d_k-att)^2 * K/(K-1))``; reduces to
         ``sd(d_k)/sqrt(K)`` under equal weights. ``nan`` for a single pair.
+        Below the standard error in expectation when the weights are unequal
+        (PANGEO_ROADMAP.md, phase 5f), so the interval uses ``se_loo``.
+    se_loo : float
+        Leave-one-out standard error, ``sqrt(sum_k wn_k^2 (d_k - m_k)^2)``
+        with ``m_k`` the weighted mean of the other pairs' contrasts
+        (:func:`_loo_variance`). Its square is at least the variance of
+        ``att`` in expectation over the coins, for any weights fixed before
+        them. ``nan`` for a single pair, or when one pair carries all the
+        weight.
+    n_effective : float
+        Effective number of pairs, ``1 / sum_k wn_k^2``: ``K`` at equal
+        weights, fewer as the weights spread. Below
+        :data:`FEW_EFFECTIVE_PAIRS` the fit raises a
+        ``PangeoFewPairsWarning``.
     ci_lower, ci_upper : float
-        ``att +/- t_{K-1} * se_pair`` interval.
+        ``att +/- t_{K-1} * se_loo`` interval.
     p_permutation : float
         Two-sided randomization p-value: fraction of within-pair sign flips
         whose ``|statistic| >= |observed|``.
@@ -187,6 +204,8 @@ class RandomizationInference:
     n_perm: int
     ci_lower_inverted: float = float("nan")
     ci_upper_inverted: float = float("nan")
+    se_loo: float = float("nan")
+    n_effective: float = float("nan")
 
 
 @dataclass(frozen=True)
@@ -236,6 +255,7 @@ class PangeoEffects:
                 continue
             rows.append({
                 "level": r.level, "att": r.att, "se_pair": r.se_pair,
+                "se_loo": r.se_loo, "n_effective": r.n_effective,
                 "ci_lower": r.ci_lower, "ci_upper": r.ci_upper,
                 "ci_lower_inverted": r.ci_lower_inverted,
                 "ci_upper_inverted": r.ci_upper_inverted,
@@ -504,6 +524,37 @@ def _inverted_interval(d: np.ndarray, wn: np.ndarray, signs: np.ndarray, alpha: 
     return float(np.sort(lo)[m - 1]), float(np.sort(hi)[n - m])
 
 
+FEW_EFFECTIVE_PAIRS = 20
+"""Effective pairs below which the fit warns. In simulation (benchmarks/studies/supergeo/inference_se.py, log in
+inference_se_results/coverage.log) the leave-one-out t interval's median coverage at a nominal 0.95 was 0.914 at 7.9
+effective pairs, 0.936 at 10.2 and 0.939 at 15.7, and 0.942 or more from 20.8 up; below about 6 its lower quartile
+fell under 0.90."""
+
+
+def _loo_variance(d: np.ndarray, wn: np.ndarray) -> float:
+    """The leave-one-out variance ``sum_k wn_k^2 (d_k - m_k)^2``, ``m_k`` the weighted mean of the other contrasts.
+
+    In expectation over the coins it is the variance of ``att = sum_k wn_k d_k`` plus non-negative terms, for any
+    weights fixed before the coins (PANGEO_ROADMAP.md, phase 5f; derivation and exact-enumeration test in
+    benchmarks/studies/supergeo/inference_se.py). It does not depend on a common shift of the contrasts, so they
+    are taken about their middle element first, which leaves differences of nearby floats exact (Sterbenz), and
+    each ``m_k`` is summed over the other pairs directly: ``(att - wn_k d_k) / (1 - wn_k)`` cancels when one pair
+    carries nearly all the weight (CLAUDE.md invariant 9). O(K^2), against the O(2^K) sign patterns beside it.
+    ``nan`` when a pair with weight has no weight left to be centred on.
+    """
+    d = np.asarray(d, dtype=float)
+    wn = np.asarray(wn, dtype=float)
+    x = d - d[np.argsort(d)[d.size // 2]]
+    W = np.where(np.eye(d.size, dtype=bool), 0.0, wn[None, :])     # row k: the other pairs' weights
+    rest = W.sum(axis=1)
+    live = wn > 0
+    if np.any(rest[live] <= 0):
+        return float("nan")
+    m = np.zeros(d.size)
+    m[live] = (W[live] @ x) / rest[live]
+    return float(np.sum(wn[live] ** 2 * (x[live] - m[live]) ** 2))
+
+
 def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInference:
     """Permutation p-value + matched-pair (pair-clustered) SE for one level."""
     d, w = _pair_did_contrasts(recs)
@@ -520,19 +571,28 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
     p_perm = float((null_abs >= obs - 1e-12).sum() / n_perm)
     inv_lo, inv_hi = _inverted_interval(d, wn, signs, alpha)
 
+    n_eff = float(1.0 / np.sum(wn ** 2))
     if k > 1:
         se = float(np.sqrt(np.sum(wn ** 2 * (d - att) ** 2) * k / (k - 1)))
+        se_loo = float(np.sqrt(_loo_variance(d, wn)))
         df = k - 1
         tcrit = float(_t.ppf(1.0 - alpha / 2.0, df))
-        ci_lower, ci_upper = att - tcrit * se, att + tcrit * se
+        ci_lower, ci_upper = att - tcrit * se_loo, att + tcrit * se_loo
     else:
-        se, df, ci_lower, ci_upper = float("nan"), 0, float("nan"), float("nan")
+        se, se_loo, df = float("nan"), float("nan"), 0
+        ci_lower, ci_upper = float("nan"), float("nan")
+    if n_eff < FEW_EFFECTIVE_PAIRS * (1.0 - 1e-9):      # 1 / sum wn^2 rounds below K at K equal weights
+        warnings.warn(
+            f"PANGEO: {str(level)!r} has {n_eff:.1f} effective pairs (1 / sum of squared weights), fewer than "
+            f"{FEW_EFFECTIVE_PAIRS}; the t interval (ci_lower, ci_upper) may under-cover there. The interval from "
+            "inverting the sign-flip test (ci_lower_inverted, ci_upper_inverted) covered at its level in "
+            "simulation at any number of pairs.", PangeoFewPairsWarning, stacklevel=3)
 
     return RandomizationInference(
         level=str(level), att=att, se_pair=se, ci_lower=ci_lower,
         ci_upper=ci_upper, p_permutation=p_perm, n_pairs=int(k), df=int(df),
         exact=bool(exact), n_perm=n_perm, ci_lower_inverted=inv_lo,
-        ci_upper_inverted=inv_hi,
+        ci_upper_inverted=inv_hi, se_loo=se_loo, n_effective=n_eff,
     )
 
 
