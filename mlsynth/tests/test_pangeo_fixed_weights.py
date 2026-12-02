@@ -138,3 +138,23 @@ def test_a_fit_with_effects_reports_finite_estimates():
     eff = effects.compute_pangeo_effects(res, inp, inp.Y[:, -6:])
     assert np.isfinite(eff.program.att) and np.isfinite(eff.randomization["program"].att)
     assert np.isfinite(eff.randomization["program"].se_pair)
+
+
+def test_the_design_only_plot_weights_pairs_by_their_market_count(monkeypatch):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from mlsynth.utils.pangeo_helpers.plotter import plot_pangeo
+    monkeypatch.setattr(plt, "show", lambda *a, **k: None)
+    res, _ = _fit(False)
+    res = res.model_copy(update={"effects": None})
+    plt.close("all")
+    plot_pangeo(res, save=False)
+    line = plt.gcf().axes[0].lines[0].get_ydata()
+    pairs = res.arm_designs["A"].pairs
+    w = np.array([len(p.treatment) + len(p.control) for p in pairs], dtype=float)
+    expect = (w / w.sum()) @ np.vstack([p.treatment_mean for p in pairs])
+    by_treated = np.array([len(p.treatment) for p in pairs], dtype=float)
+    assert np.allclose(line, expect, rtol=1e-12)
+    assert not np.allclose(expect, (by_treated / by_treated.sum()) @ np.vstack([p.treatment_mean for p in pairs]))
+    plt.close("all")

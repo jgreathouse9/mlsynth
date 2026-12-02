@@ -26253,3 +26253,15 @@ timeout = 600.0
   find = "                       else float(len(t_idx) + len(c_idx))),"
   replace = "                       else float(len(t_idx))),"
   models = "without weight_col, each pair weighted by its treated count, which the coin decides"
+
+[[target]]
+name = "pangeo-fixed-weights-plotter"
+module-path = "mlsynth/utils/pangeo_helpers/plotter.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_fixed_weights.py -q -p no:cacheprovider -x -W ignore -k plot"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-design-plot-weights-by-the-treated-half"
+  find = "            w = np.array([len(p.treatment) + len(p.control) for p in d.pairs], dtype=float)"
+  replace = "            w = np.array([len(p.treatment) for p in d.pairs], dtype=float)"
+  models = "the design-only plot aggregating pairs by treated count while the effects use the pair's market count"
