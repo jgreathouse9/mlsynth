@@ -407,7 +407,11 @@ class TestEffects:
                     "max_supergeo_size": 3, "compute_power": False,
                     "display_graphs": False}).fit().effects
         assert abs(e.program.att - TAU) < 1.5          # recovered (noisy)
-        assert e.program.p_value < 0.05                # detected
+        # Detected as far as the coins allow: the sign-flip test on the ADID estimate has 2^P patterns, so with
+        # P pairs its p-value cannot fall below 1 / 2^P; the effect puts the observed estimate furthest out.
+        P = e.program.n_perm
+        assert e.program.exact and e.program.p_value == pytest.approx(1.0 / P)
+        assert 1.0 / P > 0.05 and e.program.ci_lower == -np.inf and e.program.ci_upper == np.inf  # cannot reject
 
     def test_population_weighted(self):
         d = self._panel(covariates=True)

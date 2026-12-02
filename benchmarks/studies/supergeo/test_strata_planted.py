@@ -55,7 +55,7 @@ def test_additive_effect_shifts_both_estimates_exactly(seed, delta):
     coins = np.random.default_rng(seed).integers(0, 2, size=len(groups)).astype(bool)
     r0 = sp.records(YD, YH[:, :sp.TP], groups, coins, 0.0)
     r1 = sp.records(YD, YH[:, :sp.TP], groups, coins, delta)
-    a0 = effects._aggregate("p", r0, 0.05, True, True); a1 = effects._aggregate("p", r1, 0.05, True, True)
+    a0 = effects._aggregate("p", r0, 0.05, True, True, rng=np.random.default_rng(1)); a1 = effects._aggregate("p", r1, 0.05, True, True, rng=np.random.default_rng(1))
     i0 = effects._randomization_inference("p", r0, 0.05, rng=np.random.default_rng(0))
     i1 = effects._randomization_inference("p", r1, 0.05, rng=np.random.default_rng(0))
     assert a1.att == pytest.approx(a0.att + delta, abs=1e-8)

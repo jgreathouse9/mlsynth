@@ -131,7 +131,7 @@ def evaluate(YD, YP, groups, seed):
         for dl in (0.0,) + DELTAS:
             recs = records(YD, YP, groups, coins, dl)
             ri = effects._randomization_inference("program", recs, ALPHA, rng=np.random.default_rng(0))
-            ad = effects._aggregate("program", recs, ALPHA, True, True)
+            ad = effects._aggregate("program", recs, ALPHA, True, True, rng=np.random.default_rng(1))
             rej[("ri", dl)].append(ri.p_permutation <= ALPHA)
             rej[("adid", dl)].append(ad.p_value <= ALPHA)
             if dl == 0.0:

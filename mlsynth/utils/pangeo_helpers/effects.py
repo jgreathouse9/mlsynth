@@ -93,13 +93,23 @@ class AttEstimate:
         Mean post-period counterfactual outcome used for ``att_pct``
         (the predicted treated series absent treatment).
     se : float
-        Prediction-variance standard error (Li & Van den Bulte C.13).
+        Time-series prediction-variance standard error (Li & Van den Bulte,
+        Appendix A.1), reported for reference. It sets neither the interval
+        nor the p-value: on a designed panel it under-states the estimate's
+        variability, since the design is chosen on the window the regression
+        is fitted on and the error keeps serial correlation the pre-period
+        cannot measure (PANGEO_ROADMAP.md, phase 5f, item 4).
     ci_lower, ci_upper : float
-        Confidence interval for the absolute ATT.
+        The effects theta not rejected at ``alpha`` by the sign-flip test
+        whose statistic is the ADID estimate (:func:`_adid_flip_inference`):
+        exact over the coins, whatever the design. Infinite on a side the
+        test cannot reject.
     ci_lower_pct, ci_upper_pct : float
         The same interval as a percentage of baseline.
     p_value : float
-        Two-sided normal p-value for the null of no effect.
+        Sign-flip p-value of no effect in any pair: the share of coin flips,
+        the ADID refitted under each, whose estimate is at least as far from
+        zero as the observed one.
     n_post : int
         Number of post-treatment periods averaged.
     scale : float
@@ -110,6 +120,13 @@ class AttEstimate:
     counterfactual : np.ndarray
         Augmented-DiD counterfactual prediction of the treated aggregate over
         the same periods; the gap in the post window is the per-period effect.
+    n_perm : int
+        Number of sign patterns the test used.
+    exact : bool
+        Whether every one of the ``2**K`` patterns was enumerated (``K <= 14``).
+    ci_is_interval : bool
+        Whether the accepted set is one interval. When it is not, the bounds
+        are its outermost points.
     """
 
     level: str
@@ -126,6 +143,21 @@ class AttEstimate:
     scale: float
     observed: np.ndarray = field(default_factory=lambda: np.empty(0))
     counterfactual: np.ndarray = field(default_factory=lambda: np.empty(0))
+    n_perm: int = 0
+    exact: bool = True
+    ci_is_interval: bool = True
+
+
+@dataclass(frozen=True)
+class AdidFlip:
+    """The sign-flip test on the ADID estimate (:func:`_adid_flip_inference`)."""
+
+    att: float
+    p_value: float
+    ci_lower: float
+    ci_upper: float
+    is_interval: bool
+    breakpoints: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -595,7 +627,98 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
     )
 
 
-def _aggregate(level, recs, alpha, augment, trend) -> AttEstimate:
+def _adid_flip_inference(MT: np.ndarray, MC: np.ndarray, wn: np.ndarray, signs: np.ndarray, n_pre: int,
+                         augment: bool, trend: bool, alpha: float) -> AdidFlip:
+    """The sign-flip test whose statistic is the ADID estimate, and the interval from inverting it.
+
+    ``MT`` and ``MC`` are the pairs' treated and control half paths ``(K, T)``, ``wn`` their weights, fixed before
+    the coins, and ``signs`` the patterns ``(B, K)``: ``+1`` keeps a pair's assignment, ``-1`` swaps its halves.
+    Under the hypothesis that every pair's effect is theta, theta sits on the treated halves' post-period values,
+    and every coin outcome is equally likely; the test refits the ADID under each pattern and compares the estimates'
+    distances from theta, so it has its nominal size for any design fixed before the coins (Ritzwoller, Romano and
+    Shaikh, arXiv 2406.09521v2, Theorem 2.1; with drawn patterns, Remark 2.1, the identity among them).
+
+    Closed form (CLAUDE.md invariant 8). The pre-period does not depend on theta, so neither does pattern s's fit,
+    and its estimate is linear: ``att_s(theta) = a_s + b_s theta`` with ``b_s = -u_s + (1 - u_s) c_s``, where
+    ``u_s`` is the weight share of pairs kept and ``c_s`` the fit's control coefficient (1 for plain DiD). The
+    pattern counts when ``(a_s + b_s theta)^2 >= (att - theta)^2``, a quadratic in theta whose roots bound where it
+    counts: between them when ``|b_s| < 1``, outside them when ``|b_s| > 1``. At ``theta = att`` the inequality
+    reads ``(a_s + b_s att)^2 >= 0``, so the estimate is always accepted; the accepted set ``{count > alpha B}``
+    comes from sorting the roots, and need not be one interval when some ``|b_s| > 1``.
+    """
+    MT = np.asarray(MT, dtype=float)
+    MC = np.asarray(MC, dtype=float)
+    wn = np.asarray(wn, dtype=float)
+    signs = np.asarray(signs, dtype=float)
+    T = MT.shape[1]
+    keep = np.vstack([np.ones(signs.shape[1], dtype=bool), signs > 0])        # row 0: the observed assignment
+    WT, WC = keep * wn, (~keep) * wn
+    YT, YC = WT @ MT + WC @ MC, WT @ MC + WC @ MT                            # (B + 1, T)
+    X = _design_matrix(YC, T, augment, trend)
+    y = YT if augment else YT - YC
+    Q, R = np.linalg.qr(X[:, :n_pre, :])
+    beta = np.linalg.solve(R, np.einsum("ptk,pt->pk", Q, y[:, :n_pre])[..., None])[..., 0]
+    a_all = (y[:, n_pre:] - np.einsum("ptk,pk->pt", X[:, n_pre:, :], beta)).mean(axis=1)
+    att, a = float(a_all[0]), a_all[1:]
+    c = beta[1:, 1] if augment else np.ones(a.size)
+    u = WT[1:].sum(axis=1)
+    b = -u + (1.0 - u) * c
+    n = a.size
+    p_value = float(np.mean(np.abs(a) >= abs(att) - 1e-9 * (1.0 + abs(att))))
+
+    qa, qb, qc = b * b - 1.0, 2.0 * (a * b + att), a * a - att * att
+    scale = 1.0 + abs(att) + float(np.max(np.abs(a))) if n else 1.0
+    tol = 1e-12 * scale * scale
+    los, his = [], []
+    lin = np.abs(qa) <= 1e-12
+    flat = lin & (np.abs(qb) <= 1e-12 * scale)
+    always = flat & (qc >= -tol)
+    up, down = lin & ~flat & (qb > 0), lin & ~flat & (qb < 0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        cut = -qc / qb
+        root = np.sqrt(np.maximum(qb * qb - 4.0 * qa * qc, 0.0))
+        r1, r2 = (-qb - root) / (2.0 * qa), (-qb + root) / (2.0 * qa)
+    lo_r, hi_r = np.minimum(r1, r2), np.maximum(r1, r2)
+    disc = qb * qb - 4.0 * qa * qc
+    concave = ~lin & (qa < 0)
+    convex = ~lin & (qa > 0)
+    whole = always | (convex & (disc < 0))
+    los += [np.full(int(whole.sum()), -np.inf), cut[up], np.full(int(down.sum()), -np.inf), lo_r[concave]]
+    his += [np.full(int(whole.sum()), np.inf), np.full(int(up.sum()), np.inf), cut[down], hi_r[concave]]
+    split = convex & (disc >= 0)                                             # two rays
+    los += [np.full(int(split.sum()), -np.inf), hi_r[split]]
+    his += [lo_r[split], np.full(int(split.sum()), np.inf)]
+    los, his = np.sort(np.concatenate(los)), np.sort(np.concatenate(his))
+    pts = np.unique(np.concatenate([los[np.isfinite(los)], his[np.isfinite(his)]]))
+
+    def count(x):
+        return np.searchsorted(los, x, side="right") - np.searchsorted(his, x, side="left")
+
+    need = alpha * n
+    if pts.size == 0:
+        if count(np.array([att]))[0] > need:
+            return AdidFlip(att, p_value, -np.inf, np.inf, True, pts)
+        return AdidFlip(att, p_value, att, att, True, pts)                   # pragma: no cover - every pattern counts at att
+    mids = np.concatenate([[pts[0] - 1.0], 0.5 * (pts[1:] + pts[:-1]), [pts[-1] + 1.0]])
+    seg_ok, pt_ok = count(mids) > need, count(pts) > need
+    pieces = []
+    for i in range(pts.size + 1):
+        lo_i = -np.inf if i == 0 else pts[i - 1]
+        hi_i = np.inf if i == pts.size else pts[i]
+        if seg_ok[i]:
+            pieces.append([lo_i, hi_i])
+        if i < pts.size and pt_ok[i]:
+            pieces.append([pts[i], pts[i]])
+    merged = []
+    for lo_i, hi_i in pieces:
+        if merged and lo_i <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], hi_i)
+        else:
+            merged.append([lo_i, hi_i])
+    return AdidFlip(att, p_value, float(merged[0][0]), float(merged[-1][1]), len(merged) == 1, pts)
+
+
+def _aggregate(level, recs, alpha, augment, trend, *, rng) -> AttEstimate:
     w, MT, MC = _stack(recs)
     n_pre = recs[0]["YT_pre"].size
     n_post = recs[0]["YT_post"].size
@@ -603,15 +726,20 @@ def _aggregate(level, recs, alpha, augment, trend) -> AttEstimate:
     YC = w @ MC
 
     r = _adid(YT, YC, n_pre, n_post, augment, trend, alpha)
+    signs, exact = _sign_patterns(w.size, rng=rng)
+    if not exact:                            # drawn patterns: the identity among them (Remark 2.1)
+        signs[0] = 1.0
+    flip = _adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha)
     baseline = r["baseline"]                 # mean post-period counterfactual
     pct = (lambda x: x / baseline * 100.0) if abs(baseline) > 1e-12 \
         else (lambda x: float("nan"))
     return AttEstimate(
         level=level, att=r["att"], att_pct=pct(r["att"]), baseline=baseline,
-        se=r["se"], ci_lower=r["ci_lower"], ci_upper=r["ci_upper"],
-        ci_lower_pct=pct(r["ci_lower"]), ci_upper_pct=pct(r["ci_upper"]),
-        p_value=r["p_value"], n_post=int(n_post), scale=r["scale"],
+        se=r["se"], ci_lower=flip.ci_lower, ci_upper=flip.ci_upper,
+        ci_lower_pct=pct(flip.ci_lower), ci_upper_pct=pct(flip.ci_upper),
+        p_value=flip.p_value, n_post=int(n_post), scale=r["scale"],
         observed=YT, counterfactual=r["counterfactual"],
+        n_perm=int(signs.shape[0]), exact=bool(exact), ci_is_interval=bool(flip.is_interval),
     )
 
 
@@ -690,8 +818,9 @@ def compute_pangeo_effects(
         pair_att[arm] = _adid_att_batch(
             MT, MC, recs[0]["YT_pre"].size, augment, trend).tolist()
 
-    program = _aggregate("program", all_recs, alpha, augment, trend)
-    arms = {arm: _aggregate(str(arm), recs, alpha, augment, trend)
+    flips = np.random.default_rng(1)        # the ADID test's drawn patterns past 14 pairs (seeded)
+    program = _aggregate("program", all_recs, alpha, augment, trend, rng=flips)
+    arms = {arm: _aggregate(str(arm), recs, alpha, augment, trend, rng=flips)
             for arm, recs in by_arm.items()}
 
     # Design-based (randomization) companion inference. Deterministic: exact
@@ -710,10 +839,11 @@ def compute_pangeo_effects(
             "estimator": "Augmented DiD (Li & Van den Bulte 2022); "
                          "supergeo aggregate per level, each pair weighted by its markets' "
                          "total weight (fixed before the coins)",
-            "inference": "model-based prediction-variance SE (C.13) with "
-                         "Newey-West long-run residual variance; plus "
-                         "design-based within-pair permutation p-value and "
-                         "matched-pair (pair-clustered) SE (see .randomization)",
+            "inference": "sign-flip test on the ADID estimate (refitted per "
+                         "coin flip) for the p-value and interval; the time-series "
+                         "prediction-variance SE reported beside it; plus the "
+                         "within-pair contrasts' sign-flip p-value, inverted "
+                         "interval and leave-one-out SE (see .randomization)",
             "augment": augment, "trend": trend,
         },
         randomization=randomization,

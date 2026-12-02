@@ -1206,13 +1206,49 @@ Newey--West/Bartlett long-run variance with truncation lag
 :math:`\lfloor T_0^{1/4}\rfloor` (Li & Van den Bulte's
 :math:`O(T^{1/4})` rule); lag :math:`0` is the i.i.d. case
 :math:`\widehat\omega^2=\widehat e^{\top}\widehat e/(T_0-k)` for :math:`k` regressors.
-The confidence interval is
-:math:`\widehat\tau \pm z_{1-\alpha/2}\sqrt{\widehat{\operatorname{Var}}(\widehat\tau)}`
-and the p-value is the two-sided normal test of :math:`\tau=0`.
+PANGEO reports its square root as ``se``, but neither the interval nor the
+p-value uses it. On simulated designed panels
+(``benchmarks/studies/supergeo/adid_rca.py``; PANGEO_ROADMAP.md, phase 5f,
+item 4) the normal interval built on it rejected
+a true null of no effect 7 to 16% of the time at a nominal 5%, for three
+reasons. The critical value was normal where the authors recommend
+:math:`t_{T_0-2}` for short series (p. 7). The design is chosen on the same
+pre-period the regression is fitted on, so the pre-period residuals were 19 to
+31% smaller than the post-period errors they stand in for. And the groups'
+treated and control halves do not share their loadings exactly, which leaves
+serial correlation in the error that a year of pre-period residuals cannot
+estimate.
+The last two are not repaired by a better variance formula: the pre-period
+does not carry the information.
 
-Design-based inference. The Augmented-DiD interval above is *model-based*:
-it is valid when the regression residual is weakly-dependent stationary.
-Because treatment is randomised *within* each supergeo pair, PANGEO also
+The coins do. The design is fixed before them, so the p-value and the interval
+come from a sign-flip test whose statistic is the augmented DiD estimate
+itself: under each sign pattern :math:`s` (pair :math:`k` keeps its assignment
+when :math:`s_k=+1` and swaps its halves when :math:`s_k=-1`) the regression is
+refitted and the ATT recomputed, and the p-value of no effect is the share of
+patterns whose estimate is at least as far from zero as the observed one. Under
+the hypothesis that every pair's effect is :math:`\theta`, every coin outcome is
+equally likely, so the test has its nominal size for any design fixed before the
+coins (Ritzwoller, Romano and Shaikh, Theorem 2.1, for any statistic). The
+patterns are all :math:`2^P` up to 14 pairs, else the observed assignment and
+19,999 drawn ones. On the simulated designs the test rejected a true null 3.7
+to 5.6% of the time at 5%, against 7.5 to 12.7% for the normal interval on the
+same draws.
+
+The interval is the set of effects :math:`\theta` the test does not reject. The
+pre-period fit does not depend on :math:`\theta`, so the estimate under pattern
+:math:`s` is linear in it, :math:`a_s+b_s\theta` with
+:math:`b_s=-u_s+(1-u_s)\widehat\delta_{2,s}`, where :math:`u_s` is the weight
+share of pairs kept and :math:`\widehat\delta_{2,s}` that fit's control
+coefficient (1 for plain DiD). Pattern :math:`s` counts when
+:math:`(a_s+b_s\theta)^2\ge(\widehat\tau-\theta)^2`, a quadratic inequality,
+and the accepted set comes from sorting the roots, without a grid. Every pattern
+counts at :math:`\theta=\widehat\tau`, so the estimate is always inside. When
+some :math:`|b_s|>1` that pattern counts on two rays and the accepted set can
+have a hole; ``ci_is_interval`` says so, and the bounds are then its outermost
+points.
+
+Design-based inference. Because treatment is randomised *within* each supergeo pair, PANGEO also
 reports an assumption-light *design-based* companion at
 ``results.effects.randomization`` (per arm and for the program). Let
 :math:`d_k` be the antisymmetric within-pair difference-in-differences
