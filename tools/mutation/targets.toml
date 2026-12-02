@@ -26505,3 +26505,63 @@ timeout = 600.0
   find = "    if n_eff < FEW_EFFECTIVE_PAIRS * (1.0 - 1e-9):      # 1 / sum wn^2 rounds below K at K equal weights"
   replace = "    if n_eff < FEW_EFFECTIVE_PAIRS:"
   models = "the warning raised at exactly the threshold's number of equal pairs because 1 / sum wn^2 rounds below it"
+
+[[target]]
+name = "pangeo-adid-flip"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_adid_flip.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-time-series-interval-reported"
+  find = "        se=r[\"se\"], ci_lower=flip.ci_lower, ci_upper=flip.ci_upper,"
+  replace = "        se=r[\"se\"], ci_lower=r[\"ci_lower\"], ci_upper=r[\"ci_upper\"],"
+  models = "the incident: the time-series interval, which rejected a true null 7 to 16% of the time at 5% on designed panels, reported as the ADID interval"
+
+  [[target.mutant]]
+  id = "the-time-series-p-value-reported"
+  find = "        p_value=flip.p_value, n_post=int(n_post), scale=r[\"scale\"],"
+  replace = "        p_value=r[\"p_value\"], n_post=int(n_post), scale=r[\"scale\"],"
+  models = "the normal p-value of the time-series SE reported, the over-rejecting test of the incident"
+
+  [[target.mutant]]
+  id = "flips-keep-the-fit-of-the-observed-assignment"
+  find = "    YT, YC = WT @ MT + WC @ MC, WT @ MC + WC @ MT                            # (B + 1, T)"
+  replace = "    YT, YC = WT @ MT + WC @ MC, np.broadcast_to(wn @ MC, (keep.shape[0], MC.shape[1]))  # (B + 1, T)"
+  models = "the flipped estimates computed against the observed control series, as if the coins did not move the regressor"
+
+  [[target.mutant]]
+  id = "the-slope-of-a-flip-ignores-the-control-coefficient"
+  find = "    b = -u + (1.0 - u) * c"
+  replace = "    b = -u + (1.0 - u)"
+  models = "a flipped estimate's dependence on theta taken as plain DiD's, though theta enters the control series that the fitted coefficient multiplies"
+
+  [[target.mutant]]
+  id = "a-tie-at-alpha-is-accepted"
+  find = "    seg_ok, pt_ok = count(mids) > need, count(pts) > need"
+  replace = "    seg_ok, pt_ok = count(mids) >= need, count(pts) >= need"
+  models = "effects whose p-value equals alpha kept in the interval, which the test rejects"
+
+  [[target.mutant]]
+  id = "two-rays-taken-as-the-segment-between-them"
+  find = "    split = convex & (disc >= 0)                                             # two rays"
+  replace = "    split = convex & (disc < -1.0)                                           # two rays"
+  models = "a pattern with |b_s| > 1 dropped from the count instead of counted on the two rays outside its roots"
+
+  [[target.mutant]]
+  id = "a-disconnected-set-called-an-interval"
+  find = "    return AdidFlip(att, p_value, float(merged[0][0]), float(merged[-1][1]), len(merged) == 1, pts)"
+  replace = "    return AdidFlip(att, p_value, float(merged[0][0]), float(merged[-1][1]), True, pts)"
+  models = "an accepted set with a hole reported as one interval"
+
+  [[target.mutant]]
+  id = "drawn-patterns-without-the-identity"
+  find = "        signs[0] = 1.0"
+  replace = "        pass"
+  models = "the drawn reference set missing the observed assignment, which the Monte Carlo test needs to keep its level"
+
+  [[target.mutant]]
+  id = "the-observed-estimate-counted-against-a-wider-tie"
+  find = "    p_value = float(np.mean(np.abs(a) >= abs(att) - 1e-9 * (1.0 + abs(att))))"
+  replace = "    p_value = float(np.mean(np.abs(a) >= abs(att) - 1e-3 * (1.0 + abs(att))))"
+  models = "a tie tolerance loose enough to count flips that are strictly closer to zero"
