@@ -25015,9 +25015,9 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-weights-are-ignored"
-  find = "    if unit_weights is None:\n        return float(len(treated))\n"
-  replace = "    if True:\n        return float(len(treated))\n"
-  models = "unit_weights accepted and dropped, every pair weighted by its treated count"
+  find = "    if unit_weights is None:\n        return float(len(units))\n"
+  replace = "    if True:\n        return float(len(units))\n"
+  models = "unit_weights accepted and dropped, every pair weighted by its market count"
 
   [[target.mutant]]
   id = "a-missing-weight-is-taken-as-zero"
@@ -26217,3 +26217,39 @@ timeout = 600.0
   find = "rows, mem = at[hit], mem[hit]"
   replace = "rows, mem = rows[hit], mem[hit]"
   models = "a survivor pool's subproblem reading costs at the complete pool's rows, which index other groups or none"
+
+[[target]]
+name = "pangeo-fixed-weights-power"
+module-path = "mlsynth/utils/pangeo_helpers/power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_fixed_weights.py mlsynth/tests/test_pangeo_power_weights.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "power-weights-by-the-treated-half"
+  find = "                \"weight\": _pair_weight(list(p.treatment) + list(p.control), unit_weights),"
+  replace = "                \"weight\": _pair_weight(list(p.treatment), unit_weights),"
+  models = "the power analysis weighting each pair by its treated half again, so the MDE moves with the coins"
+
+  [[target.mutant]]
+  id = "power-weights-by-the-control-half"
+  find = "                \"weight\": _pair_weight(list(p.treatment) + list(p.control), unit_weights),"
+  replace = "                \"weight\": _pair_weight(list(p.control), unit_weights),"
+  models = "a pair weighted by one half only, whichever it is"
+
+[[target]]
+name = "pangeo-fixed-weights-effects"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_fixed_weights.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "effects-weight-by-the-treated-half"
+  find = "            \"weight\": (float(weights[t_idx + c_idx].sum()) if weights is not None"
+  replace = "            \"weight\": (float(weights[t_idx].sum()) if weights is not None"
+  models = "the effects weighting each pair by its treated half's weight_col total, so the estimand moves with the coins"
+
+  [[target.mutant]]
+  id = "effects-count-the-treated-half"
+  find = "                       else float(len(t_idx) + len(c_idx))),"
+  replace = "                       else float(len(t_idx))),"
+  models = "without weight_col, each pair weighted by its treated count, which the coin decides"

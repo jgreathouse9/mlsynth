@@ -47,8 +47,9 @@ def plot_pangeo(
             n_pre = observed.size - est.n_post
             title = f"Arm {arm}  (ATT={est.att_pct:.1f}%, p={est.p_value:.3f})"
         else:
-            # Design only: treated-size-weighted pre aggregates + in-sample fit.
-            w = np.array([len(p.treatment) for p in d.pairs], dtype=float)
+            # Design only: pre aggregates weighted by each pair's market count, as
+            # the effects weight pairs without weight_col, + in-sample fit.
+            w = np.array([len(p.treatment) + len(p.control) for p in d.pairs], dtype=float)
             w = w / w.sum()
             observed = w @ np.vstack([p.treatment_mean for p in d.pairs])
             control = w @ np.vstack([p.control_mean for p in d.pairs])
