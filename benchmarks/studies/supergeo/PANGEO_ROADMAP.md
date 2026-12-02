@@ -2265,10 +2265,46 @@ The plan, in order (each its own branch, test-first, with mutants):
 5. Ratio outcomes (incremental return on ad spend): invert the test on the
    outcome minus theta times spend. None of the sources covers ratios; the
    inverted set can be unbounded, and the report has to say so when it is.
+   Built (`spend_col`; `effects.ratio`, `ratio_summary()`): the ratio
+   sum w dY / sum w dS of the within-pair contrasts and the ratios the
+   sign-flip test on dY - theta dS does not reject, from the roots of one
+   quadratic per sign pattern. The set reaches infinity when more than alpha
+   of the patterns move spend at least as much as the observed assignment
+   (`bounded`), and can have a hole when a pattern moves spend more
+   (`is_interval`).
 6. Validation, for every step: A/A runs on many panels, reporting each study's
    false-positive rate (median and quartiles across studies), not only the
    pooled size. This protocol is Meridian GeoX's (section 5.2); the claim that
    their method meets it is not used, because it was not found in the text.
+   Measured (`aa_study.py`, logs and `summary.log` in `aa_study_results/`).
+   Three sources, 100 studies each: simulated panels (`strata_planted.panel`,
+   s = 1, sigma 2.0), the GeoLift example market data (40 markets, 90 days;
+   the data of `benchmarks/cases/geox_augsynth_geolift.py`) and Walmart's
+   weekly store sales (45 stores, 143 weeks; the data of
+   `benchmarks/cases/lexscm_walmart.py`). A study is 32 markets and a window
+   (drawn at random from a data panel), PANGEO's exact design on the design
+   window, then 100 coin draws with no effect; its rate is the share of draws
+   each test rejects at 5%. Every design had 8 pairs. Median false-positive
+   rate across studies [quartiles], then the mean:
+
+   | source | sign-flip | leave-one-out t | matched-pair t | ADID flip | ADID time-series |
+   | --- | --- | --- | --- | --- | --- |
+   | simulated | 0.045 [0.030, 0.060] 0.047 | 0.035 [0.020, 0.050] 0.037 | 0.050 [0.030, 0.060] 0.048 | 0.040 [0.028, 0.050] 0.041 | 0.115 [0.040, 0.190] 0.129 |
+   | GeoLift | 0.050 [0.030, 0.060] 0.047 | 0.020 [0.000, 0.040] 0.024 | 0.040 [0.000, 0.050] 0.032 | 0.040 [0.030, 0.060] 0.045 | 0.230 [0.110, 0.413] 0.313 |
+   | Walmart | 0.040 [0.030, 0.060] 0.045 | 0.030 [0.010, 0.050] 0.030 | 0.040 [0.020, 0.070] 0.040 | 0.045 [0.030, 0.060] 0.047 | 0.355 [0.217, 0.480] 0.363 |
+
+   - The two sign-flip tests PANGEO reports hold their level study by study on
+     every source, real data included: means 0.041 to 0.047, the exact test's
+     ceiling at 8 pairs being 12 / 256 = 0.047. The quartiles' spread is the
+     binomial noise of 100 draws a study (standard deviation about 0.02).
+   - The time-series interval PANGEO reported before item 4 fails worst on the
+     real panels: a quarter of the Walmart studies reject a true null more
+     than 48% of the time, and the GeoLift median is 0.23. Item 4's fix is
+     confirmed off the simulations it was found on.
+   - The leave-one-out and matched-pair t intervals hold here, conservatively
+     for leave-one-out. These designs weigh their pairs nearly equally (groups
+     of 2 to 4 markets), where item 3 found both close to nominal; the
+     unequal-weight failure of the matched-pair interval is not exercised.
 
 Not taken up: the variance corrections of Abadie et al. (CCV and TSCB, section
 4) need many treated and control units inside each cluster, and a PANGEO group
