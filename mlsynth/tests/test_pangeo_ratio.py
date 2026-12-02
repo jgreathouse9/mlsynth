@@ -249,3 +249,35 @@ def test_non_finite_spend_is_refused():
     d.loc[d.index[5], "spend"] = np.nan
     with pytest.raises(MlsynthDataError):
         _fit(d, spend_col="spend")
+
+
+def test_the_program_level_pairs_each_spend_contrast_with_its_own_response_contrast():
+    """Spend increments differ by market, so a program level that stacked the arms' spend contrasts in another order
+    than their response contrasts would test the wrong pairs. Rebuilt pair by pair from the frame."""
+    d = _panel_with_spend(seed=1)
+    des = _fit(d.copy())
+    rng = np.random.default_rng(5)
+    bump = {u: float(rng.uniform(1.0, 9.0)) for u in d.unit.unique()}
+    treated = [u for u, a in des.assignment.items() if a == "treatment"]
+    post_t = (d.post_col == 1) & d.unit.isin(treated)
+    d.loc[post_t, "spend"] += d.loc[post_t, "unit"].map(bump)
+    d.loc[post_t, "sales"] += 1.5 * d.loc[post_t, "unit"].map(bump)
+    res = _fit(d, spend_col="spend")
+    pre, post = d[d.post_col == 0], d[d.post_col == 1]
+
+    def did(col, t, c):
+        m = lambda frame, units: frame[frame.unit.isin(units)].groupby("time")[col].mean().mean()
+        return (m(post, t) - m(pre, t)) - (m(post, c) - m(pre, c))
+
+    dY, dS, w = [], [], []
+    for arm in res.arm_designs:
+        for p in res.arm_designs[arm].pairs:
+            t, c = list(p.treatment), list(p.control)
+            dY.append(did("sales", t, c)); dS.append(did("spend", t, c)); w.append(len(t) + len(c))
+    w = np.asarray(w, float) / sum(w)
+    signs, _ = effects._sign_patterns(len(w), rng=np.random.default_rng(0))
+    want = effects._ratio_inference("program", np.asarray(dY), np.asarray(dS), w, signs, res.effects.alpha)
+    got = res.effects.ratio["program"]
+    assert got.iroas == pytest.approx(want.iroas, rel=1e-9)
+    assert (got.ci_lower, got.ci_upper, got.p_value) == pytest.approx((want.ci_lower, want.ci_upper, want.p_value),
+                                                                       rel=1e-8)
