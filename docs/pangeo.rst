@@ -1232,6 +1232,36 @@ weak design-based evidence even when the model-based SE is tight --- the same
 :math:`P`-versus-power tension the ``q_sweep`` p-value floor surfaces at the
 planning stage.
 
+Inverting the same test gives an interval,
+``ci_lower_inverted`` and ``ci_upper_inverted``: the effects :math:`\theta` for
+which the test of "every pair's effect is :math:`\theta`" is not rejected. The
+test shifts each contrast to :math:`d_k-\theta` and compares
+:math:`|\sum_k w_k (d_k-\theta)|` with its sign-flipped values. Writing
+:math:`A_s=\sum_k w_k s_k d_k` and :math:`B_s=\sum_k w_k s_k`, a sign pattern
+:math:`s` counts toward the p-value when
+
+.. math::
+
+   (B_s^2-1)\,\theta^2 - 2\,(A_s B_s-\widehat\tau)\,\theta + A_s^2-\widehat\tau^2 \;\ge\; 0,
+
+a quadratic inequality in :math:`\theta`. Since :math:`|B_s|\le 1`, each
+pattern counts on an interval between the two roots, and every such interval
+holds the estimate :math:`\widehat\tau`, where the left side equals
+:math:`(A_s-\widehat\tau B_s)^2\ge 0`. The accepted set is therefore one
+interval, and its ends are order statistics of the roots, found exactly without
+a grid. When the effect is the same in
+every pair, the interval covers it at its nominal level for any weights and
+any number of pairs, because each shifted contrast is then symmetric about
+zero. When effects differ across pairs it targets their weighted average and
+errs on the side of covering it. On simulated designs with 10 to 40 pairs and
+weights from equal to very unequal, it covered 0.947 to 0.952 at a nominal
+0.95 with a constant effect and 0.960 to 0.970 with varying effects, while the
+matched-pair :math:`t` interval fell to 0.853 when the weights were unequal
+(``benchmarks/studies/supergeo/inference_signflip.py``; PANGEO_ROADMAP.md,
+phase 5f). The interval contains zero exactly when the permutation p-value
+exceeds :math:`\alpha`, and with five pairs or fewer at 5% it is the whole
+line, the interval form of the p-value floor above.
+
 Why this estimator suits the supergeo gap
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

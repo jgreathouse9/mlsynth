@@ -26421,3 +26421,39 @@ timeout = 300.0
   find = "            w = np.array([len(p.treatment) + len(p.control) for p in d.pairs], dtype=float)"
   replace = "            w = np.array([len(p.treatment) for p in d.pairs], dtype=float)"
   models = "the design-only plot aggregating pairs by treated count while the effects use the pair's market count"
+
+[[target]]
+name = "pangeo-inverted-interval"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_inverted_interval.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-linear-coefficient-loses-its-sign"
+  find = "    qb = -2.0 * (A * B - att)"
+  replace = "    qb = 2.0 * (A * B - att)"
+  models = "the quadratic of a pattern's count built with the wrong sign, so the interval sits at the wrong roots"
+
+  [[target.mutant]]
+  id = "a-tie-at-alpha-is-accepted"
+  find = "    m = int(np.floor(alpha * n)) + 1          # count > alpha n  <=>  count >= m"
+  replace = "    m = int(np.ceil(alpha * n))               # count > alpha n  <=>  count >= m"
+  models = "thetas whose p-value equals alpha kept in the interval, which the test rejects"
+
+  [[target.mutant]]
+  id = "a-constant-pattern-solved-as-a-quadratic"
+  find = "    whole = np.abs(qa) <= 1e-12               # |B_s| = 1: f_s is zero, the pattern always counts"
+  replace = "    whole = np.abs(qa) < 0.0                  # |B_s| = 1: f_s is zero, the pattern always counts"
+  models = "the patterns with |B_s| = 1 (the identity and its negation) put through the quadratic formula at a zero leading coefficient instead of counted on the whole line"
+
+  [[target.mutant]]
+  id = "the-lower-end-at-the-wrong-order-statistic"
+  find = "    return float(np.sort(lo)[m - 1]), float(np.sort(hi)[n - m])"
+  replace = "    return float(np.sort(lo)[m]), float(np.sort(hi)[n - m])"
+  models = "the lower end taken one root inside the accepted set, so a theta the test accepts is left out"
+
+  [[target.mutant]]
+  id = "the-interval-at-half-the-level"
+  find = "    inv_lo, inv_hi = _inverted_interval(d, wn, signs, alpha)"
+  replace = "    inv_lo, inv_hi = _inverted_interval(d, wn, signs, alpha / 2)"
+  models = "the interval inverted at alpha / 2, so it disagrees with the p-value it sits beside"

@@ -162,6 +162,17 @@ class RandomizationInference:
         null distribution was Monte-Carlo sampled (large K).
     n_perm : int
         Number of sign patterns evaluated.
+    ci_lower_inverted, ci_upper_inverted : float
+        The interval from inverting the sign-flip test: the effects theta for
+        which the test of "every pair's effect is theta" is not rejected at
+        ``alpha``, computed exactly from the same sign patterns as
+        ``p_permutation`` (:func:`_inverted_interval`). Infinite on a side the
+        test cannot reject at this level (with 5 pairs or fewer at 5%,
+        the whole line). It covers the effect at its nominal level when the
+        effect is the same in every pair, at any weights and any number of
+        pairs, and erred on the conservative side when effects varied
+        (PANGEO_ROADMAP.md, phase 5f). ``0 in [ci_lower_inverted,
+        ci_upper_inverted]`` exactly when ``p_permutation > alpha``.
     """
 
     level: str
@@ -174,6 +185,8 @@ class RandomizationInference:
     df: int
     exact: bool
     n_perm: int
+    ci_lower_inverted: float = float("nan")
+    ci_upper_inverted: float = float("nan")
 
 
 @dataclass(frozen=True)
@@ -224,6 +237,8 @@ class PangeoEffects:
             rows.append({
                 "level": r.level, "att": r.att, "se_pair": r.se_pair,
                 "ci_lower": r.ci_lower, "ci_upper": r.ci_upper,
+                "ci_lower_inverted": r.ci_lower_inverted,
+                "ci_upper_inverted": r.ci_upper_inverted,
                 "p_permutation": r.p_permutation, "n_pairs": r.n_pairs,
                 "exact": r.exact,
             })
@@ -436,21 +451,57 @@ def _pair_did_contrasts(recs):
     return np.asarray(d), np.asarray(w)
 
 
-def _null_abs_stats(coef: np.ndarray, *, rng, exact_max_k: int = 14,
-                    n_mc: int = 20000):
-    """``|sum_k s_k coef_k|`` over sign flips ``s in {+-1}^K``.
+def _sign_patterns(k: int, *, rng, exact_max_k: int = 14, n_mc: int = 20000):
+    """The sign patterns ``s in {+-1}^K`` of the randomization test: ``(signs, exact)``.
 
     Enumerated exactly for ``K <= exact_max_k`` (``2**K`` patterns), else
     Monte-Carlo sampled with the supplied (seeded) ``rng``.
     """
-    k = coef.size
     if k <= exact_max_k:
-        signs = np.array(list(itertools.product((-1.0, 1.0), repeat=k)))
-        exact = True
-    else:
-        signs = rng.choice((-1.0, 1.0), size=(n_mc, k))
-        exact = False
-    return np.abs(signs @ coef), exact
+        return np.array(list(itertools.product((-1.0, 1.0), repeat=k))), True
+    return rng.choice((-1.0, 1.0), size=(n_mc, k)), False
+
+
+def _inverted_interval(d: np.ndarray, wn: np.ndarray, signs: np.ndarray, alpha: float):
+    """The thetas the sign-flip test does not reject at ``alpha``: ``(lo, hi)``.
+
+    The test of "every pair's effect is theta" counts a pattern s when
+    ``|sum_k wn_k s_k (d_k - theta)| >= |sum_k wn_k (d_k - theta)|`` and
+    rejects when the share counted is at most ``alpha``. With
+    ``A_s = sum_k wn_k s_k d_k``, ``B_s = sum_k wn_k s_k`` and
+    ``att = sum_k wn_k d_k``, squaring both sides gives
+    ``f_s(theta) = (B_s^2 - 1) theta^2 - 2 (A_s B_s - att) theta + A_s^2 - att^2
+    >= 0``. The weights are non-negative and sum to one, so ``|B_s| <= 1`` and
+    ``f_s`` is concave: each pattern counts on an interval between its two
+    roots, or on the whole line when ``|B_s| = 1`` (then ``s`` is constant on
+    the weighted pairs, ``A_s = B_s att`` and ``f_s`` is zero). At the estimate
+    ``f_s(att) = (A_s - att B_s)^2 >= 0``, so every pattern's interval holds
+    ``att``. The count is therefore nondecreasing up to ``att`` and
+    nonincreasing after it, and the accepted set ``{count > alpha n}`` is one
+    interval whose ends are order statistics of the roots: with
+    ``m = floor(alpha n) + 1``, ``lo`` is the m-th smallest left root and
+    ``hi`` the m-th largest right root (CLAUDE.md invariant 8: no grid, no
+    bisection, no search). Both ends are accepted.
+    """
+    d = np.asarray(d, dtype=float)
+    wn = np.asarray(wn, dtype=float)
+    A = signs @ (wn * d)
+    B = signs @ wn
+    att = float(wn @ d)
+    n = A.size
+    qa = B * B - 1.0
+    qb = -2.0 * (A * B - att)
+    qc = A * A - att * att
+    whole = np.abs(qa) <= 1e-12               # |B_s| = 1: f_s is zero, the pattern always counts
+    root = np.sqrt(np.maximum(qb * qb - 4.0 * qa * qc, 0.0))
+    den = np.where(whole, -1.0, 2.0 * qa)
+    r1, r2 = (-qb - root) / den, (-qb + root) / den
+    lo = np.where(whole, -np.inf, np.minimum(np.minimum(r1, r2), att))   # att is inside in exact arithmetic
+    hi = np.where(whole, np.inf, np.maximum(np.maximum(r1, r2), att))
+    m = int(np.floor(alpha * n)) + 1          # count > alpha n  <=>  count >= m
+    if m > n:
+        return att, att
+    return float(np.sort(lo)[m - 1]), float(np.sort(hi)[n - m])
 
 
 def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInference:
@@ -463,9 +514,11 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
 
     coef = wn * d
     obs = abs(float(coef.sum()))
-    null_abs, exact = _null_abs_stats(coef, rng=rng)
+    signs, exact = _sign_patterns(k, rng=rng)
+    null_abs = np.abs(signs @ coef)
     n_perm = int(null_abs.size)
     p_perm = float((null_abs >= obs - 1e-12).sum() / n_perm)
+    inv_lo, inv_hi = _inverted_interval(d, wn, signs, alpha)
 
     if k > 1:
         se = float(np.sqrt(np.sum(wn ** 2 * (d - att) ** 2) * k / (k - 1)))
@@ -478,7 +531,8 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
     return RandomizationInference(
         level=str(level), att=att, se_pair=se, ci_lower=ci_lower,
         ci_upper=ci_upper, p_permutation=p_perm, n_pairs=int(k), df=int(df),
-        exact=bool(exact), n_perm=n_perm,
+        exact=bool(exact), n_perm=n_perm, ci_lower_inverted=inv_lo,
+        ci_upper_inverted=inv_hi,
     )
 
 
