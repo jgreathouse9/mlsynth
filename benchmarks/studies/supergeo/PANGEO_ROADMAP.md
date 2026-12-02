@@ -2265,6 +2265,13 @@ The plan, in order (each its own branch, test-first, with mutants):
 5. Ratio outcomes (incremental return on ad spend): invert the test on the
    outcome minus theta times spend. None of the sources covers ratios; the
    inverted set can be unbounded, and the report has to say so when it is.
+   Built (`spend_col`; `effects.ratio`, `ratio_summary()`): the ratio
+   sum w dY / sum w dS of the within-pair contrasts and the ratios the
+   sign-flip test on dY - theta dS does not reject, from the roots of one
+   quadratic per sign pattern. The set reaches infinity when more than alpha
+   of the patterns move spend at least as much as the observed assignment
+   (`bounded`), and can have a hole when a pattern moves spend more
+   (`is_interval`).
 6. Validation, for every step: A/A runs on many panels, reporting each study's
    false-positive rate (median and quartiles across studies), not only the
    pooled size. This protocol is Meridian GeoX's (section 5.2); the claim that
