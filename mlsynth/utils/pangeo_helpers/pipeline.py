@@ -12,7 +12,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import warnings
-from typing import Dict, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
@@ -114,8 +114,23 @@ def _stratum_cap(max_supergeo_size: int, max_stratum_size: Optional[int]) -> int
     return max(2, min(cap, STRATUM if max_stratum_size is None else max_stratum_size))
 
 
+def _automatic_sizes(idx, max_supergeo_size: int, max_stratum_size: Optional[int], min_pairs: int,
+                     where: str) -> List[int]:
+    """The automatic strata's sizes for the markets ``idx``: the fewest of at most :func:`_stratum_cap` markets, as
+    equal as they can be. Raises when they cannot hold ``min_pairs`` pairs."""
+    from ...exceptions import MlsynthConfigError
+
+    sizes = _strata.split_sizes(int(idx.size), _stratum_cap(max_supergeo_size, max_stratum_size))
+    fewest = sum(_columns.min_groups(s, max_supergeo_size, 1) for s in sizes)
+    if min_pairs > fewest:
+        raise MlsynthConfigError(
+            f"min_pairs={min_pairs} exceeds the {fewest} pairs the automatic strata of {where} ({sizes} markets, "
+            f"at max_supergeo_size={max_supergeo_size}) are sure to hold; lower min_pairs or raise max_stratum_size.")
+    return sizes
+
+
 def _design_on_automatic_strata(idx, exact, X, halves, max_supergeo_size: int, max_stratum_size: Optional[int],
-                                min_pairs: int, where: str):
+                                min_pairs: int, where: str, affinity: Optional[np.ndarray] = None):
     """One arm's or stratum's design on automatic strata: ``(chosen, diagnostics, report)``.
 
     The markets ``idx`` are split into the fewest strata of at most :func:`_stratum_cap` markets, as equal as they
@@ -126,19 +141,31 @@ def _design_on_automatic_strata(idx, exact, X, halves, max_supergeo_size: int, m
     give the report's stability. The design carries no certificate (PANGEO_ROADMAP.md, phase 4b, "The twin test,
     measured": after the re-solves, random strata of the same sizes end within 1 to 3 points of these). Sweeps of
     exact re-solves over neighbourhoods of at most ``NEIGHBOURHOOD`` markets then let pairs cross the strata
-    (:func:`.strata.resolve_neighbourhoods`)."""
+    (:func:`.strata.resolve_neighbourhoods`).
+
+    With ``affinity`` (the root LP's affinity of the markets ``idx``, :func:`.strata.affinity`), the k-means strata
+    are a start: Kernighan-Lin passes move markets between them, in the same sizes, to keep the most affinity inside
+    them (:func:`.strata.kl_partition`), so the markets the LP groups together share a stratum. On 64-market planted
+    designs these strata gave the exact design before any re-solve where the cheap groups join dissimilar markets,
+    and after the re-solves the cheapest or within 0.02 of the cheapest of four kinds of strata elsewhere
+    (PANGEO_ROADMAP.md, phase 4b, "LP-guided strata on the planted design"). The report's ``stability`` is then None."""
     from ...exceptions import MlsynthConfigError
 
-    cap = _stratum_cap(max_supergeo_size, max_stratum_size)
-    sizes = _strata.split_sizes(int(idx.size), cap)
-    fewest = sum(_columns.min_groups(s, max_supergeo_size, 1) for s in sizes)
-    if min_pairs > fewest:
+    if affinity is not None and np.shape(affinity) != (idx.size, idx.size):
         raise MlsynthConfigError(
-            f"min_pairs={min_pairs} exceeds the {fewest} pairs the automatic strata of {where} ({sizes} markets, "
-            f"at max_supergeo_size={max_supergeo_size}) are sure to hold; lower min_pairs or raise max_stratum_size.")
+            f"The affinity of {where} must be {idx.size} by {idx.size}, one row per market; got {np.shape(affinity)}.")
+    cap = _stratum_cap(max_supergeo_size, max_stratum_size)
+    sizes = _automatic_sizes(idx, max_supergeo_size, max_stratum_size, min_pairs, where)
     lab, W = _strata.balanced_kmeans(X[idx], sizes, seed=0)
-    first = _strata.balanced_kmeans(halves[0][idx], sizes, seed=0)[0]
-    second = _strata.balanced_kmeans(halves[1][idx], sizes, seed=0)[0]
+    if affinity is None:
+        first = _strata.balanced_kmeans(halves[0][idx], sizes, seed=0)[0]
+        second = _strata.balanced_kmeans(halves[1][idx], sizes, seed=0)[0]
+        method, stability, share = "kmeans", _strata.rand_agreement(first, second), None
+    else:
+        lab = _strata.kl_partition(affinity, lab, sizes)
+        W = _strata.within(X[idx], lab)
+        method, stability = "lp_affinity", None
+        share = _strata.kept(affinity, lab) / (float(affinity.sum()) / 2.0)   # > 0: every LP group joins 2+ markets
     blocks = [[int(u) for u in idx[lab == j]] for j in range(len(sizes))]
     designs = [exact(b) for b in blocks]
     blocks, designs, rec = _strata.resolve_pairs(
@@ -151,12 +178,12 @@ def _design_on_automatic_strata(idx, exact, X, halves, max_supergeo_size: int, m
     chosen, hood = _strata.resolve_neighbourhoods(
         [g for d in designs for g in d], X, exact, limit, min_groups=min_pairs)
     report = AutomaticStrataReport(
-        sizes=list(sizes), within_ss=float(W), stability=_strata.rand_agreement(first, second),
+        sizes=list(sizes), within_ss=float(W), stability=stability, method=method, affinity_kept=share,
         passes=int(rec["passes"]), moves=int(rec["moves"]), cost_start=float(rec["cost_start"]),
         cost_after_pairs=float(rec["cost"]), neighbourhood_sweeps=int(hood["sweeps"]),
         neighbourhood_moves=int(hood["moves"]), cost=float(hood["cost"]))
     diagnostics = {"path": "automatic_strata", "strata_sizes": [len(b) for b in blocks],
-                   "skipped_unions": int(rec["skipped"]), "excluded_units": []}
+                   "skipped_unions": int(rec["skipped"]), "excluded_units": [], "strata_method": method}
     return chosen, diagnostics, report
 
 
@@ -554,9 +581,20 @@ def run_pangeo(
                     popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)[0]
 
             X, halves = cost_rows()
+            streaming = too_many and certify_past_column_limit and _cover._NUMBA
+            prepared, A = None, None
+            if streaming:
+                _automatic_sizes(idx, max_supergeo_size, max_stratum_size, cell_min_pairs, where)
+                # The root LP first: its optimum groups the markets the strata keep together, and the search
+                # below reuses it.
+                prepared = _streamed.prepare(
+                    idx, Y[:, e_idx], max_supergeo_size, min_pairs=cell_min_pairs, objective=objective,
+                    weights=weights, cov=cov, cov_scales=cov_scales, cov_weights=cov_w, unit_weights=uw,
+                    verbose=verbose)
+                A = _strata.affinity(prepared.root.primal_members, prepared.root.primal_x, int(idx.size))
             start, diag, auto = _design_on_automatic_strata(
-                idx, exact, X, halves, max_supergeo_size, max_stratum_size, cell_min_pairs, where)
-            if too_many and certify_past_column_limit and _cover._NUMBA:
+                idx, exact, X, halves, max_supergeo_size, max_stratum_size, cell_min_pairs, where, affinity=A)
+            if streaming:
                 # The strata's design starts a search over every group the root bound cannot exclude at its cost,
                 # scored as it is enumerated and kept only when it survives (streamed.py): never worse than the
                 # strata's design, and certified.
@@ -565,9 +603,9 @@ def run_pangeo(
                     objective=objective, weights=weights, cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
                     unit_weights=uw, search_node_limit=search_node_limit,
                     popmusic_node_limit=popmusic_node_limit, certify_node_limit=certify_node_limit,
-                    verbose=verbose)
+                    verbose=verbose, prepared=prepared)
                 sdiag = dict(sdiag, strata_sizes=diag["strata_sizes"], skipped_unions=diag["skipped_unions"],
-                             excluded_units=[])
+                             excluded_units=[], strata_method=diag["strata_method"])
                 streamed_where.append(where)
                 return chosen, sdiag, MipSolveReport.from_diagnostics(sdiag), auto, False
             if too_many or not seed_exact_search:

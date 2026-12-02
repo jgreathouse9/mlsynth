@@ -356,6 +356,26 @@ the same sizes, repaired the same way, ended within 1 to 3 points of it, at
 about 35 times the time (benchmarks/studies/supergeo/PANGEO_ROADMAP.md, phase
 4b). A smaller :math:`Q` keeps a larger arm on the exact search.
 
+When the search past the column limit runs (below), the strata follow the root
+LP instead of the paths alone. The root LP is the relaxation of the design in
+which each candidate group may be taken fractionally, and its optimum puts
+weight on the groups a cheap design is made of. Two geos that share LP weight,
+the affinity :math:`A_{ij} = \sum_{g \ni i, j} x_g`, belong in one stratum, and
+a cheap group often joins geos whose paths differ, so the k-means strata split
+it. Starting from the k-means strata, passes of Kernighan and Lin's exchange
+heuristic move geos between each pair of strata, in the same sizes, to keep the
+most affinity inside them; a pass can swap a pair at a loss on the way to a
+larger gain, which moves a group split two and two between strata. The root LP
+is the one the search below solves anyway, so the strata cost no extra LP.
+``results.automatic_strata`` then reports ``method="lp_affinity"`` and the
+share of the affinity kept inside the strata (``affinity_kept``), and no
+half-window stability, which would need a root LP for each half. On 64-geo
+panels with planted cheap groups of dissimilar geos, these strata gave the
+exact design before any re-solve where k-means strata kept almost none of the
+planted groups, and across the other panels their design after the re-solves
+was the cheapest or within 0.02 of the cheapest of k-means, random and
+anticlustered strata (benchmarks/studies/supergeo/PANGEO_ROADMAP.md, phase 4b).
+
 Past the column limit the automatic design is a start, not the answer
 (``certify_past_column_limit=True``, the default). The root LP is solved by
 column generation with every pricing round one pass over the groups, scored as
@@ -1064,10 +1084,13 @@ autocorrelated, so :math:`X` post weeks are worth far fewer than :math:`X`
 independent observations and adding post periods yields sharply diminishing
 returns --- the trap a naive i.i.d. power calculation falls into.
 
-The program-level effect is the treated-size-weighted average of the pair
-effects, with weights
-:math:`w_p = (\sum_{i\in A_p}\omega_i)/\sum_{q}\sum_{i\in A_q}\omega_i`, and
-(treating pairs as independent across the program)
+The program-level effect is the weighted average of the pair effects, each
+pair weighted by the total weight of all its geos, both halves:
+:math:`w_p = (\sum_{i\in G_p}\omega_i)/\sum_{q}\sum_{i\in G_q}\omega_i`, with
+:math:`G_p` the geos of pair :math:`p` and :math:`\omega_i = 1` without
+``weight_col``. The weight is fixed before the pair's coin decides which half is
+treated, so it does not move with the assignment. Treating pairs as
+independent across the program,
 
 .. math::
 
@@ -1120,7 +1143,7 @@ ignored.
 
 Fix a level (an arm, or the program) and write :math:`y^{T}_t` for its
 treated supergeo aggregate and :math:`y^{C}_t` for its control supergeo
-aggregate, both treated-size-weighted across the level's pairs. The
+aggregate, both weighted across the level's pairs by :math:`w_p` above. The
 counterfactual is the pre-period least-squares projection
 
 .. math::
@@ -1208,6 +1231,36 @@ cannot fall below :math:`2/2^{P}`, so a design with few pairs honestly reports
 weak design-based evidence even when the model-based SE is tight --- the same
 :math:`P`-versus-power tension the ``q_sweep`` p-value floor surfaces at the
 planning stage.
+
+Inverting the same test gives an interval,
+``ci_lower_inverted`` and ``ci_upper_inverted``: the effects :math:`\theta` for
+which the test of "every pair's effect is :math:`\theta`" is not rejected. The
+test shifts each contrast to :math:`d_k-\theta` and compares
+:math:`|\sum_k w_k (d_k-\theta)|` with its sign-flipped values. Writing
+:math:`A_s=\sum_k w_k s_k d_k` and :math:`B_s=\sum_k w_k s_k`, a sign pattern
+:math:`s` counts toward the p-value when
+
+.. math::
+
+   (B_s^2-1)\,\theta^2 - 2\,(A_s B_s-\widehat\tau)\,\theta + A_s^2-\widehat\tau^2 \;\ge\; 0,
+
+a quadratic inequality in :math:`\theta`. Since :math:`|B_s|\le 1`, each
+pattern counts on an interval between the two roots, and every such interval
+holds the estimate :math:`\widehat\tau`, where the left side equals
+:math:`(A_s-\widehat\tau B_s)^2\ge 0`. The accepted set is therefore one
+interval, and its ends are order statistics of the roots, found exactly without
+a grid. When the effect is the same in
+every pair, the interval covers it at its nominal level for any weights and
+any number of pairs, because each shifted contrast is then symmetric about
+zero. When effects differ across pairs it targets their weighted average and
+errs on the side of covering it. On simulated designs with 10 to 40 pairs and
+weights from equal to very unequal, it covered 0.947 to 0.952 at a nominal
+0.95 with a constant effect and 0.960 to 0.970 with varying effects, while the
+matched-pair :math:`t` interval fell to 0.853 when the weights were unequal
+(``benchmarks/studies/supergeo/inference_signflip.py``; PANGEO_ROADMAP.md,
+phase 5f). The interval contains zero exactly when the permutation p-value
+exceeds :math:`\alpha`, and with five pairs or fewer at 5% it is the whole
+line, the interval form of the p-value floor above.
 
 Why this estimator suits the supergeo gap
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

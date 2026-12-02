@@ -57,8 +57,8 @@ when the post-period control drifts outside its pre-period range, pricing
 the extrapolation uncertainty. The validity condition is that the
 **residual** :math:`e_t` be (weakly dependent) stationary -- which the
 augmentation + trend deliver. The arm and **program** ATTs apply this
-single-treated-unit estimator to the treated-size-weighted supergeo
-aggregate at each level; the program number is the headline.
+single-treated-unit estimator to the supergeo aggregate at each level, each
+pair weighted by its markets' total weight (a weight fixed before its coin); the program number is the headline.
 """
 
 from __future__ import annotations
@@ -139,7 +139,8 @@ class RandomizationInference:
     level : str
         ``"program"`` or an arm label.
     att : float
-        Design-based point estimate: the treated-size-weighted mean of the
+        Design-based point estimate: the pair-weighted mean (weights fixed
+        before the coins: each pair's markets' total weight) of the
         within-pair DiD contrasts ``d_k = (\\bar y^T_{post}-\\bar y^T_{pre}) -
         (\\bar y^C_{post}-\\bar y^C_{pre})`` (model-free; flips sign exactly
         when a pair's treatment assignment flips).
@@ -161,6 +162,17 @@ class RandomizationInference:
         null distribution was Monte-Carlo sampled (large K).
     n_perm : int
         Number of sign patterns evaluated.
+    ci_lower_inverted, ci_upper_inverted : float
+        The interval from inverting the sign-flip test: the effects theta for
+        which the test of "every pair's effect is theta" is not rejected at
+        ``alpha``, computed exactly from the same sign patterns as
+        ``p_permutation`` (:func:`_inverted_interval`). Infinite on a side the
+        test cannot reject at this level (with 5 pairs or fewer at 5%,
+        the whole line). It covers the effect at its nominal level when the
+        effect is the same in every pair, at any weights and any number of
+        pairs, and erred on the conservative side when effects varied
+        (PANGEO_ROADMAP.md, phase 5f). ``0 in [ci_lower_inverted,
+        ci_upper_inverted]`` exactly when ``p_permutation > alpha``.
     """
 
     level: str
@@ -173,6 +185,8 @@ class RandomizationInference:
     df: int
     exact: bool
     n_perm: int
+    ci_lower_inverted: float = float("nan")
+    ci_upper_inverted: float = float("nan")
 
 
 @dataclass(frozen=True)
@@ -223,6 +237,8 @@ class PangeoEffects:
             rows.append({
                 "level": r.level, "att": r.att, "se_pair": r.se_pair,
                 "ci_lower": r.ci_lower, "ci_upper": r.ci_upper,
+                "ci_lower_inverted": r.ci_lower_inverted,
+                "ci_upper_inverted": r.ci_upper_inverted,
                 "p_permutation": r.p_permutation, "n_pairs": r.n_pairs,
                 "exact": r.exact,
             })
@@ -348,7 +364,13 @@ def _adid(
 
 
 def _pair_records(arm_design, pos, Y_post, weights):
-    """Per-pair full-pre treated/control aggregates, post values and weight."""
+    """Per-pair full-pre treated/control aggregates, post values and weight.
+
+    A pair's weight is the total ``weights`` value of all its markets, both
+    halves (its market count when ``weights`` is None). It is fixed before the
+    pair's coin decides which half is treated, so neither the weights nor the
+    estimand move with the coins; the design-based variance results of
+    PANGEO_ROADMAP.md, phase 5f, all assume weights fixed this way."""
     recs = []
     for p in arm_design.pairs:
         t_idx = [pos[u] for u in p.treatment]
@@ -358,8 +380,8 @@ def _pair_records(arm_design, pos, Y_post, weights):
             "YC_pre": np.asarray(p.control_mean, dtype=float),
             "YT_post": _wavg(Y_post, t_idx, weights),
             "YC_post": _wavg(Y_post, c_idx, weights),
-            "weight": (float(weights[t_idx].sum()) if weights is not None
-                       else len(t_idx)),
+            "weight": (float(weights[t_idx + c_idx].sum()) if weights is not None
+                       else float(len(t_idx) + len(c_idx))),
         })
     return recs
 
@@ -429,21 +451,57 @@ def _pair_did_contrasts(recs):
     return np.asarray(d), np.asarray(w)
 
 
-def _null_abs_stats(coef: np.ndarray, *, rng, exact_max_k: int = 14,
-                    n_mc: int = 20000):
-    """``|sum_k s_k coef_k|`` over sign flips ``s in {+-1}^K``.
+def _sign_patterns(k: int, *, rng, exact_max_k: int = 14, n_mc: int = 20000):
+    """The sign patterns ``s in {+-1}^K`` of the randomization test: ``(signs, exact)``.
 
     Enumerated exactly for ``K <= exact_max_k`` (``2**K`` patterns), else
     Monte-Carlo sampled with the supplied (seeded) ``rng``.
     """
-    k = coef.size
     if k <= exact_max_k:
-        signs = np.array(list(itertools.product((-1.0, 1.0), repeat=k)))
-        exact = True
-    else:
-        signs = rng.choice((-1.0, 1.0), size=(n_mc, k))
-        exact = False
-    return np.abs(signs @ coef), exact
+        return np.array(list(itertools.product((-1.0, 1.0), repeat=k))), True
+    return rng.choice((-1.0, 1.0), size=(n_mc, k)), False
+
+
+def _inverted_interval(d: np.ndarray, wn: np.ndarray, signs: np.ndarray, alpha: float):
+    """The thetas the sign-flip test does not reject at ``alpha``: ``(lo, hi)``.
+
+    The test of "every pair's effect is theta" counts a pattern s when
+    ``|sum_k wn_k s_k (d_k - theta)| >= |sum_k wn_k (d_k - theta)|`` and
+    rejects when the share counted is at most ``alpha``. With
+    ``A_s = sum_k wn_k s_k d_k``, ``B_s = sum_k wn_k s_k`` and
+    ``att = sum_k wn_k d_k``, squaring both sides gives
+    ``f_s(theta) = (B_s^2 - 1) theta^2 - 2 (A_s B_s - att) theta + A_s^2 - att^2
+    >= 0``. The weights are non-negative and sum to one, so ``|B_s| <= 1`` and
+    ``f_s`` is concave: each pattern counts on an interval between its two
+    roots, or on the whole line when ``|B_s| = 1`` (then ``s`` is constant on
+    the weighted pairs, ``A_s = B_s att`` and ``f_s`` is zero). At the estimate
+    ``f_s(att) = (A_s - att B_s)^2 >= 0``, so every pattern's interval holds
+    ``att``. The count is therefore nondecreasing up to ``att`` and
+    nonincreasing after it, and the accepted set ``{count > alpha n}`` is one
+    interval whose ends are order statistics of the roots: with
+    ``m = floor(alpha n) + 1``, ``lo`` is the m-th smallest left root and
+    ``hi`` the m-th largest right root (CLAUDE.md invariant 8: no grid, no
+    bisection, no search). Both ends are accepted.
+    """
+    d = np.asarray(d, dtype=float)
+    wn = np.asarray(wn, dtype=float)
+    A = signs @ (wn * d)
+    B = signs @ wn
+    att = float(wn @ d)
+    n = A.size
+    qa = B * B - 1.0
+    qb = -2.0 * (A * B - att)
+    qc = A * A - att * att
+    whole = np.abs(qa) <= 1e-12               # |B_s| = 1: f_s is zero, the pattern always counts
+    root = np.sqrt(np.maximum(qb * qb - 4.0 * qa * qc, 0.0))
+    den = np.where(whole, -1.0, 2.0 * qa)
+    r1, r2 = (-qb - root) / den, (-qb + root) / den
+    lo = np.where(whole, -np.inf, np.minimum(np.minimum(r1, r2), att))   # att is inside in exact arithmetic
+    hi = np.where(whole, np.inf, np.maximum(np.maximum(r1, r2), att))
+    m = int(np.floor(alpha * n)) + 1          # count > alpha n  <=>  count >= m
+    if m > n:
+        return att, att
+    return float(np.sort(lo)[m - 1]), float(np.sort(hi)[n - m])
 
 
 def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInference:
@@ -456,9 +514,11 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
 
     coef = wn * d
     obs = abs(float(coef.sum()))
-    null_abs, exact = _null_abs_stats(coef, rng=rng)
+    signs, exact = _sign_patterns(k, rng=rng)
+    null_abs = np.abs(signs @ coef)
     n_perm = int(null_abs.size)
     p_perm = float((null_abs >= obs - 1e-12).sum() / n_perm)
+    inv_lo, inv_hi = _inverted_interval(d, wn, signs, alpha)
 
     if k > 1:
         se = float(np.sqrt(np.sum(wn ** 2 * (d - att) ** 2) * k / (k - 1)))
@@ -471,7 +531,8 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
     return RandomizationInference(
         level=str(level), att=att, se_pair=se, ci_lower=ci_lower,
         ci_upper=ci_upper, p_permutation=p_perm, n_pairs=int(k), df=int(df),
-        exact=bool(exact), n_perm=n_perm,
+        exact=bool(exact), n_perm=n_perm, ci_lower_inverted=inv_lo,
+        ci_upper_inverted=inv_hi,
     )
 
 
@@ -479,7 +540,7 @@ def _aggregate(level, recs, alpha, augment, trend) -> AttEstimate:
     w, MT, MC = _stack(recs)
     n_pre = recs[0]["YT_pre"].size
     n_post = recs[0]["YT_post"].size
-    YT = w @ MT                              # treated-size-weighted aggregates
+    YT = w @ MT                              # pair-weighted aggregates (weights fixed before the coins)
     YC = w @ MC
 
     r = _adid(YT, YC, n_pre, n_post, augment, trend, alpha)
@@ -588,7 +649,8 @@ def compute_pangeo_effects(
         weighted=weights is not None, alpha=alpha,
         metadata={
             "estimator": "Augmented DiD (Li & Van den Bulte 2022); "
-                         "treated-size-weighted supergeo aggregate per level",
+                         "supergeo aggregate per level, each pair weighted by its markets' "
+                         "total weight (fixed before the coins)",
             "inference": "model-based prediction-variance SE (C.13) with "
                          "Newey-West long-run residual variance; plus "
                          "design-based within-pair permutation p-value and "

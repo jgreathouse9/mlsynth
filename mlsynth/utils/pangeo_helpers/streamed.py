@@ -28,6 +28,7 @@ import logging
 import math
 import time
 import warnings
+from dataclasses import dataclass
 from fractions import Fraction
 from typing import Optional, Sequence, Tuple
 
@@ -294,7 +295,8 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
     runs it (the seed design and the ``SEED_PER_UNIT * n`` cheapest groups, then at most ``BATCH_PER_UNIT * n`` groups
     of most negative reduced cost a round until none enters, costs scaled by :func:`.mip._cost_scale`), with every
     pricing round one streamed pass. The bound is :func:`.columns.lagrangian_bound`'s formula at the final duals,
-    summed in enumeration order. ``reduced_costs`` is empty: nothing is stored."""
+    summed in enumeration order. ``reduced_costs`` is empty: nothing is stored. The last LP's optimum is kept
+    (``primal_members``, ``primal_x``): no group enters it, so it is an optimum over every group."""
     n = scorer.n
     t0 = time.perf_counter()
     zero = np.zeros(n)
@@ -311,7 +313,7 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
         for i, gr in enumerate(listed):
             R[i, :len(gr)] = gr
         master = ColumnPool(scorer.unit_indices, R, cost, np.zeros(len(listed), np.int32), True, lo, up)
-        pi, sigma, value = columns._master(master, np.arange(len(listed)), cost * scale, n, k)
+        pi, sigma, value, x = columns._master(master, np.arange(len(listed)), cost * scale, n, k)
         rounds += 1
         ent_v, ent_m, *_ = scorer.run(1, pi, max(sigma, 0.0), scale=scale, keep=columns.BATCH_PER_UNIT * n, tol=tol)
         new = {tuple(int(x) for x in rr if x >= 0) for rr in ent_m} - rows
@@ -330,7 +332,8 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
     if verbose:
         logger.info("streamed root: bound L %.10g over %d groups, LP value %.10g, %d rounds, %.1f s", L, total,
                     value / scale, rounds, time.perf_counter() - t0)
-    return RootLP(pi, sigma, np.zeros(0), L, value / scale, rounds, len(rows))
+    pm, px = columns._support(R, x)
+    return RootLP(pi, sigma, np.zeros(0), L, value / scale, rounds, len(rows), pm, px)
 
 
 def threshold(root: RootLP, cut) -> float:
@@ -377,6 +380,36 @@ def survivors(scorer: Scorer, root: RootLP, thr: float) -> Tuple[ColumnPool, Roo
     return pool, RootLP(root.pi, root.sigma, rcs, root.bound, root.lp_value, root.rounds, root.pool_size)
 
 
+@dataclass(frozen=True)
+class Prepared:
+    """An arm's scorer and streamed root LP, solved once and shared by the LP-guided strata and the search
+    (:func:`prepare`). ``k`` is the fewest groups a design holds and ``seconds`` the root LP's time."""
+
+    scorer: "Scorer"
+    root: RootLP
+    k: int
+    seconds: float
+
+
+def prepare(unit_indices, Ypre: np.ndarray, max_size: int, *, min_pairs: int = 1, objective: str = "ss_res",
+            weights: Optional[np.ndarray] = None, cov: Optional[np.ndarray] = None,
+            cov_scales: Optional[np.ndarray] = None, cov_weights: Optional[np.ndarray] = None,
+            unit_weights: Optional[np.ndarray] = None, verbose: bool = False) -> Prepared:
+    """The scorer of an arm and its root LP (:func:`stream_root`), for :func:`solve_streamed`'s ``prepared``."""
+    if verbose:
+        _ensure_handler()
+    scorer = Scorer(unit_indices, Ypre, max_size, objective=objective, weights=weights, cov=cov,
+                    cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights)
+    n, Q = scorer.n, scorer.max_size
+    if not columns.feasible(n, Q, min_pairs):
+        raise MlsynthConfigError(
+            f"No design of {n} markets has {min_pairs} groups of at most {2 * Q} markets; lower min_pairs.")
+    k = columns.min_groups(n, Q, min_pairs)
+    t = time.perf_counter()
+    root = stream_root(scorer, k, verbose=verbose)
+    return Prepared(scorer, root, k, time.perf_counter() - t)
+
+
 def _check_limit(name: str, value, default: int) -> int:
     if value is None:
         return int(default)
@@ -392,6 +425,7 @@ def solve_streamed(
     unit_weights: Optional[np.ndarray] = None, search_node_limit: Optional[int] = None,
     popmusic_node_limit: Optional[int] = None, certify_node_limit: Optional[int] = None,
     max_columns: Optional[int] = None, verbose: bool = False, progress: Optional[np.ndarray] = None,
+    prepared: Optional[Prepared] = None,
 ):
     """The design of one arm too large to score whole, from the design ``start`` (groups as
     :meth:`.columns.ColumnPool.candidates` returns them, covering every market once), with a certified lower bound:
@@ -406,7 +440,8 @@ def solve_streamed(
     ``"optimal"`` when the survivors' proof finished at or below U, else ``"certified_gap"`` with a
     :class:`.structures.PangeoCertifiedGapWarning`. When the survivors hold no design, ``start`` is returned with the
     bound L (``search`` is ``"no_survivor_design"``). ``verbose`` logs each column-generation round and each stage
-    through this module's logger."""
+    through this module's logger. ``prepared`` (:func:`prepare`, on the same markets and settings) supplies the
+    scorer and root LP instead of solving them again; its seconds are reported as ``lp_seconds``."""
     search_node_limit = _check_limit("search_node_limit", search_node_limit, cover.SEARCH_NODE_LIMIT)
     popmusic_node_limit = _check_limit("popmusic_node_limit", popmusic_node_limit, cover.POPMUSIC_NODE_LIMIT)
     certify_node_limit = _check_limit("certify_node_limit", certify_node_limit, cover.CERTIFY_NODE_LIMIT)
@@ -417,21 +452,22 @@ def solve_streamed(
     if verbose:
         _ensure_handler()
     t0 = time.perf_counter()
-    scorer = Scorer(unit_indices, Ypre, max_size, objective=objective, weights=weights, cov=cov,
-                    cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights)
+    if prepared is None:
+        prepared = prepare(unit_indices, Ypre, max_size, min_pairs=min_pairs, objective=objective, weights=weights,
+                           cov=cov, cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights,
+                           verbose=verbose)
+    elif (not isinstance(prepared, Prepared)
+          or not np.array_equal(prepared.scorer.unit_indices, np.asarray(unit_indices, dtype=int))
+          or prepared.scorer.max_size != max_size
+          or prepared.k != columns.min_groups(prepared.scorer.n, prepared.scorer.max_size, min_pairs)):
+        raise MlsynthConfigError("The prepared root LP is for other markets, another max_size or another min_pairs.")
+    scorer, root, k, lp_seconds = prepared.scorer, prepared.root, prepared.k, prepared.seconds
     idx, n, Q = scorer.unit_indices, scorer.n, scorer.max_size
-    if not columns.feasible(n, Q, min_pairs):
-        raise MlsynthConfigError(
-            f"No design of {n} markets has {min_pairs} groups of at most {2 * Q} markets; lower min_pairs.")
-    k = columns.min_groups(n, Q, min_pairs)
     start_full = columns._start_rows(start, idx, Q, k)
     pos = {int(u): p for p, u in enumerate(idx)}
     start_groups = [tuple(sorted(pos[int(u)] for u in np.asarray(g["members"]).ravel())) for g in start]
     _, _, start_up = scorer.score(start_groups)
     z_start = sum((Fraction(float(x)) for x in start_up), Fraction(0))
-    t1 = time.perf_counter()
-    root = stream_root(scorer, k, verbose=verbose)
-    lp_seconds = time.perf_counter() - t1
     L = Fraction(root.bound)
     cut, count = cutoff_for(scorer, root, z_start, int(cap))
     t2 = time.perf_counter()
