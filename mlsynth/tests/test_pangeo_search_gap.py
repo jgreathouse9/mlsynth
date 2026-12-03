@@ -288,10 +288,10 @@ def test_the_rounds_below_the_target_search_exactly():
 # (From an incumbent above the optimum the two differ, since the gap search accepts a design between T and its
 # incumbent and moves its target.) A stage that drops the gap prunes at z instead and places more nodes.
 
-def _below_target():
-    """An arm with a 14.5% root gap, its optimum's upper bound z as the incumbent B, and a 5% gap, whose target
-    lies between the root bound and the optimum."""
-    _, _, pool, k, root = _arm(1, 12, 2)
+def _below_target(seed=1, n=12):
+    """An arm (by default one with a 14.5% root gap), its optimum's upper bound z as the incumbent B, and a 5% gap,
+    whose target lies between the root bound and the optimum."""
+    _, _, pool, k, root = _arm(seed, n, 2)
     B, _ = _optimum(pool, root, k, 2)
     rel = 0.05
     T = cover.gap_target(B, rel, 0.0)
@@ -315,8 +315,12 @@ def test_a_gap_search_with_nothing_below_its_target_is_the_exact_search_from_the
 
 
 def test_the_reoptimised_branches_are_the_exact_branches_from_the_target():
-    pool, k, root, B, rel, T = _below_target()
+    """On this arm branches survive the branch bound and are searched (1,255 nodes); searched without the gap from
+    B, they place 2,060."""
+    pool, k, root, B, rel, T = _below_target(4, 16)
     keep = np.arange(len(pool))
+    res = columns._search_reopt(pool, root, keep, k, 2, B, 10**8, gap=(rel, 0.0))
+    assert res.nodes > 0
     _same(columns._search_reopt(pool, root, keep, k, 2, B, 10**8, gap=(rel, 0.0)),
           columns._search_reopt(pool, root, keep, k, 2, T, 10**8))
 
@@ -339,8 +343,8 @@ def test_the_proof_from_a_design_is_the_exact_proof_from_the_target():
 def test_the_quick_search_proves_under_the_gap_over_its_kept_groups():
     """The quick search is the start design, then the cover search under the gap from its upper bound over the
     groups below the target: its nodes and bound are those two searches' own."""
-    _, _, pool, k, root = _arm(5, 14, 2)
-    gap = (0.1, 0.0)
+    _, _, pool, k, root = _arm(2, 14, 2)  # the proof places 2,379 nodes under the gap, 2,412 without it
+    gap = (0.05, 0.0)
     start = cover.start_design(pool, root, k, 2)
     z_up = sum((Fraction(float(pool.cost_up[j])) for j in start.rows), Fraction(0))
     keep = np.flatnonzero(root.reduced_costs <= columns._up(columns._cutoff(z_up, gap) - Fraction(root.bound)))
