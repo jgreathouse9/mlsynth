@@ -280,3 +280,80 @@ def test_the_rounds_below_the_target_search_exactly():
     loose = columns._certify(pool, root, k, 2, z_up, rows, budget, gap=(1e-3, 0.0))
     assert exact["search"] == "node_limit" and exact["rounds"] > 1
     assert (loose["cutoff"], loose["lower"], loose["rounds"]) == (exact["cutoff"], exact["lower"], exact["rounds"])
+
+
+# --- a gap search is the exact search from its target ------------------------------------------------------------
+# From the optimum's own upper bound z, no design beats the incumbent, so the search under the gap prunes, fixes and
+# steps against its target T throughout, exactly as the search without a gap from T does: same nodes, same bound.
+# (From an incumbent above the optimum the two differ, since the gap search accepts a design between T and its
+# incumbent and moves its target.) A stage that drops the gap prunes at z instead and places more nodes.
+
+def _below_target():
+    """An arm with a 14.5% root gap, its optimum's upper bound z as the incumbent B, and a 5% gap, whose target
+    lies between the root bound and the optimum."""
+    _, _, pool, k, root = _arm(1, 12, 2)
+    B, _ = _optimum(pool, root, k, 2)
+    rel = 0.05
+    T = cover.gap_target(B, rel, 0.0)
+    assert root.bound < T < B
+    return pool, k, root, B, rel, T
+
+
+def _same(a, b):
+    assert (a.status, a.nodes, a.lower) == (b.status, b.nodes, b.lower)
+    assert a.rows.size == 0 and b.rows.size == 0
+
+
+@pytest.mark.parametrize("which", ["cover", "vtree"])
+def test_a_gap_search_with_nothing_below_its_target_is_the_exact_search_from_the_target(which):
+    pool, k, root, B, rel, T = _below_target()
+    keep = np.arange(len(pool))
+    if which == "cover":
+        _same(cover.search(pool, root, keep, k, 2, B, 10**8, rel_gap=rel), cover.search(pool, root, keep, k, 2, T, 10**8))
+    else:
+        _same(vtree.search(pool, root, keep, k, B, 10**8, rel_gap=rel), vtree.search(pool, root, keep, k, T, 10**8))
+
+
+def test_the_reoptimised_branches_are_the_exact_branches_from_the_target():
+    pool, k, root, B, rel, T = _below_target()
+    keep = np.arange(len(pool))
+    _same(columns._search_reopt(pool, root, keep, k, 2, B, 10**8, gap=(rel, 0.0)),
+          columns._search_reopt(pool, root, keep, k, 2, T, 10**8))
+
+
+def test_the_gated_search_is_the_exact_gated_search_from_the_target():
+    pool, k, root, B, rel, T = _below_target()
+    keep = np.arange(len(pool))
+    _same(columns._search_gated(pool, root, keep, k, 2, B, 10**8, gap=(rel, 0.0)),
+          columns._search_gated(pool, root, keep, k, 2, T, 10**8))
+
+
+def test_the_proof_from_a_design_is_the_exact_proof_from_the_target():
+    pool, k, root, B, rel, T = _below_target()
+    rows = np.zeros(0, np.int64)
+    a = columns._search_from(pool, root, k, 2, 10**8, Fraction(B), rows, gap=(rel, 0.0))
+    b = columns._search_from(pool, root, k, 2, 10**8, Fraction(T), rows)
+    assert (a["search"], a["nodes"], a["lower"], a["kept"]) == (b["search"], b["nodes"], b["lower"], b["kept"])
+
+
+def test_the_quick_search_proves_under_the_gap_over_its_kept_groups():
+    """The quick search is the start design, then the cover search under the gap from its upper bound over the
+    groups below the target: its nodes and bound are those two searches' own."""
+    _, _, pool, k, root = _arm(5, 14, 2)
+    gap = (0.1, 0.0)
+    start = cover.start_design(pool, root, k, 2)
+    z_up = sum((Fraction(float(pool.cost_up[j])) for j in start.rows), Fraction(0))
+    keep = np.flatnonzero(root.reduced_costs <= columns._up(columns._cutoff(z_up, gap) - Fraction(root.bound)))
+    proof = cover.search(pool, root, keep, k, 2, columns._up(z_up), 10**8, rel_gap=gap[0])
+    got = columns._search(pool, root, k, 2, 10**8, gap=gap)
+    assert (got["nodes"], got["lower"], got["kept"]) == (start.nodes + proof.nodes, proof.lower, keep.size)
+
+
+def test_the_volume_tree_moves_its_target_with_each_new_incumbent():
+    """From no incumbent, the tree under a gap places fewer nodes than the exact tree: each design it finds lowers
+    the target it prunes against."""
+    _, _, pool, k, root = _arm(5, 14, 2)
+    keep = np.arange(len(pool))
+    exact = vtree.search(pool, root, keep, k, np.inf, 10**9)
+    loose = vtree.search(pool, root, keep, k, np.inf, 10**9, rel_gap=0.2)
+    assert loose.nodes < exact.nodes
