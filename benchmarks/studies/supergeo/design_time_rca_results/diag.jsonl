@@ -1,0 +1,10 @@
+{"study": 28, "arm": "raw", "seconds": 268.24, "search_nodes": 18711978, "root_gap": 12.04, "groups_left": 11101, "status": "certified_gap", "certify_nodes": 12000000, "lp_seconds": 0.082, "score_seconds": 0.034}
+{"study": 15, "arm": "raw", "seconds": 107.94, "search_nodes": 7917898, "root_gap": 8.18, "groups_left": 6928, "status": "optimal", "certify_nodes": 1186759, "lp_seconds": 0.048, "score_seconds": 0.033}
+{"study": 5, "arm": "raw", "seconds": 79.32, "search_nodes": 7014313, "root_gap": 7.29, "groups_left": 5897, "status": "optimal", "certify_nodes": 279844, "lp_seconds": 0.047, "score_seconds": 0.033}
+{"study": 4, "arm": "raw", "seconds": 29.51, "search_nodes": 3570268, "root_gap": 5.78, "groups_left": 9683, "status": "optimal", "certify_nodes": null, "lp_seconds": 0.054, "score_seconds": 0.032}
+{"study": 6, "arm": "raw", "seconds": 13.41, "search_nodes": 1942420, "root_gap": 7.05, "groups_left": 6831, "status": "optimal", "certify_nodes": null, "lp_seconds": 0.048, "score_seconds": 0.037}
+{"study": 1, "arm": "raw", "seconds": 9.33, "search_nodes": 1704668, "root_gap": 2.15, "groups_left": 455, "status": "optimal", "certify_nodes": null, "lp_seconds": 0.048, "score_seconds": 0.034}
+{"study": 0, "arm": "raw", "seconds": 0.2, "search_nodes": 43640, "root_gap": 2.23, "groups_left": 522, "status": "optimal", "certify_nodes": null, "lp_seconds": 0.049, "score_seconds": 0.032}
+{"study": 2, "arm": "raw", "seconds": 0.11, "search_nodes": 6634, "root_gap": 1.55, "groups_left": 205, "status": "optimal", "certify_nodes": null, "lp_seconds": 0.046, "score_seconds": 0.035}
+{"study": 3, "arm": "raw", "seconds": 0.11, "search_nodes": 6245, "root_gap": 0.57, "groups_left": 97, "status": "optimal", "certify_nodes": null, "lp_seconds": 0.057, "score_seconds": 0.033}
+{"study": 7, "arm": "raw", "seconds": 0.11, "search_nodes": 17401, "root_gap": 1.79, "groups_left": 573, "status": "optimal", "certify_nodes": null, "lp_seconds": 0.047, "score_seconds": 0.033}
