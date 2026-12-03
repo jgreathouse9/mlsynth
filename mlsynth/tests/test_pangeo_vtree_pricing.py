@@ -311,7 +311,7 @@ def test_the_search_hands_kappa_to_the_kernel(monkeypatch):
     real = vtree._tree
 
     def spy(*args):
-        seen.append(args[-1])
+        seen.append(args[14])                    # kappa, before the two gap arguments
         return real(*args)
 
     monkeypatch.setattr(vtree, "_tree", spy)
