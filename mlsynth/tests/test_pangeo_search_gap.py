@@ -1,0 +1,282 @@
+"""PANGEO's exact search stopped at a requested gap (``mip_rel_gap`` / ``mip_abs_gap`` on the search path).
+
+Every search prunes a node when its lower bound reaches the target :math:`T(z) = z - \\max(r |z|, a)` of the
+incumbent's upper bound z, in place of z itself (r the relative gap, a the absolute). A search that ends under its
+cap has then seen every design below T(z), so the least of T(z) and its lowest leaf bound is a rigorous lower bound
+on the optimum, and the design returned is within the requested gap of it. With r = a = 0 the target is z and the
+search is the exact one. The oracle is the plain cover search over every group, run to its proof.
+"""
+from __future__ import annotations
+
+import math
+import warnings
+from fractions import Fraction
+
+import numpy as np
+import pytest
+from hypothesis import HealthCheck, given, settings, strategies as st
+
+from mlsynth.exceptions import MlsynthConfigError
+from mlsynth.utils.pangeo_helpers import columns, cover, vtree
+
+
+def _panel(seed, n, T=12, levels=5.0):
+    rng = np.random.default_rng(seed)
+    return rng.normal(size=(n, T)).cumsum(axis=1) + rng.normal(size=(n, 1)) * levels
+
+
+def _arm(seed, n, Q):
+    Y, idx = _panel(seed, n), np.arange(n)
+    pool = columns.score_columns(idx, Y, Q)
+    k = columns.min_groups(n, Q, 1)
+    root = columns.root_lp(pool, k)
+    return Y, idx, pool, k, root
+
+
+def _optimum(pool, root, k, Q):
+    res = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10**9)
+    assert res.status == "proved"
+    return res.upper, float(pool.cost[res.rows].sum())
+
+
+def _within(upper, lower, rel, ab):
+    """The gap the search promises between a design's upper bound and the bound it proved, with rounding room."""
+    return upper - lower <= max(rel * abs(upper), ab) * (1 + 1e-9) + 1e-9 * abs(upper)
+
+
+# --- the target ---------------------------------------------------------------------------------------------------
+
+@settings(max_examples=200, deadline=None)
+@given(z=st.floats(-1e12, 1e12, allow_nan=False), rel=st.floats(0, 0.99), ab=st.floats(0, 1e6))
+def test_the_target_is_at_most_the_incumbent_and_below_it_by_the_gap(z, rel, ab):
+    t = cover.gap_target(z, rel, ab)
+    assert t <= z
+    assert math.isclose(z - t, max(rel * abs(z), ab), rel_tol=1e-9, abs_tol=1e-9 * max(abs(z), 1.0))
+
+
+@settings(max_examples=200, deadline=None)
+@given(z=st.floats(-1e12, 1e12, allow_nan=False) | st.just(np.inf) | st.just(-0.0))
+def test_no_gap_leaves_the_incumbent_unchanged(z):
+    assert cover.gap_target(z, 0.0, 0.0) == z
+
+
+@pytest.mark.parametrize("rel, ab", [(0.0, 0.0), (0.5, 0.0), (0.0, 3.0), (0.2, 1.0)])
+def test_an_infinite_incumbent_keeps_an_infinite_target(rel, ab):
+    assert cover.gap_target(np.inf, rel, ab) == np.inf
+
+
+@settings(max_examples=200, deadline=None)
+@given(a=st.floats(-1e9, 1e9, allow_nan=False), b=st.floats(-1e9, 1e9, allow_nan=False),
+       rel=st.floats(0, 0.99), ab=st.floats(0, 1e3))
+def test_the_target_never_rises_as_the_incumbent_falls(a, b, rel, ab):
+    """Pruned earlier at a higher incumbent, a node was pruned at a target at least the final one, so the final
+    target bounds every pruned node."""
+    lo, hi = min(a, b), max(a, b)
+    assert cover.gap_target(lo, rel, ab) <= cover.gap_target(hi, rel, ab)
+
+
+@pytest.mark.parametrize("rel, ab", [(-0.1, 0.0), (1.0, 0.0), (1.5, 0.0), (np.nan, 0.0), (0.0, -1.0),
+                                     (0.0, np.nan), (0.0, np.inf), (np.inf, 0.0), ("0.1", 0.0), (True, 0.0)])
+def test_a_gap_out_of_range_is_refused_by_both_searches(rel, ab):
+    _, _, pool, k, root = _arm(0, 8, 2)
+    keep = np.arange(len(pool))
+    with pytest.raises(MlsynthConfigError, match="gap"):
+        cover.search(pool, root, keep, k, 2, np.inf, 100, rel_gap=rel, abs_gap=ab)
+    with pytest.raises(MlsynthConfigError, match="gap"):
+        vtree.search(pool, root, keep, k, np.inf, 100, rel_gap=rel, abs_gap=ab)
+
+
+# --- the searches ------------------------------------------------------------------------------------------------
+
+@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.sampled_from([8, 10, 12]), rel=st.floats(0, 0.5),
+       ab=st.floats(0, 5.0), which=st.sampled_from(["cover", "vtree"]))
+def test_a_search_under_a_gap_returns_a_design_within_it_and_a_rigorous_bound(seed, n, rel, ab, which):
+    """From no incumbent, the search finds a design, proves, and reports a lower bound at most the optimum and
+    within the gap of the design's upper bound."""
+    _, _, pool, k, root = _arm(seed, n, 2)
+    z_up, _ = _optimum(pool, root, k, 2)
+    keep = np.arange(len(pool))
+    if which == "cover":
+        res = cover.search(pool, root, keep, k, 2, np.inf, 10**8, rel_gap=rel, abs_gap=ab)
+    else:
+        res = vtree.search(pool, root, keep, k, np.inf, 10**8, rel_gap=rel, abs_gap=ab)
+    assert res.status == "proved" and res.rows.size
+    assert res.upper == pytest.approx(float(pool.cost_up[res.rows].sum()), rel=1e-9)
+    assert res.lower <= z_up
+    assert _within(res.upper, res.lower, rel, ab)
+
+
+@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.sampled_from([8, 10, 12]), which=st.sampled_from(["cover", "vtree"]))
+def test_a_zero_gap_is_the_exact_search(seed, n, which):
+    _, _, pool, k, root = _arm(seed, n, 2)
+    keep = np.arange(len(pool))
+    if which == "cover":
+        a = cover.search(pool, root, keep, k, 2, np.inf, 10**8)
+        b = cover.search(pool, root, keep, k, 2, np.inf, 10**8, rel_gap=0.0, abs_gap=0.0)
+    else:
+        a = vtree.search(pool, root, keep, k, np.inf, 10**8)
+        b = vtree.search(pool, root, keep, k, np.inf, 10**8, rel_gap=0.0, abs_gap=0.0)
+    assert np.array_equal(a.rows, b.rows) and (a.upper, a.lower, a.nodes) == (b.upper, b.lower, b.nodes)
+
+
+def _from_above(which, rel=0.0, ab=0.0):
+    """The search from an incumbent bound 5% above the optimum's, and the optimum's upper bound."""
+    _, _, pool, k, root = _arm(3, 12, 2)
+    z_up, _ = _optimum(pool, root, k, 2)
+    keep = np.arange(len(pool))
+    if which == "cover":
+        return cover.search(pool, root, keep, k, 2, z_up * 1.05, 10**8, rel_gap=rel, abs_gap=ab), z_up
+    return vtree.search(pool, root, keep, k, z_up * 1.05, 10**8, rel_gap=rel, abs_gap=ab), z_up
+
+
+@pytest.mark.parametrize("which", ["cover", "vtree"])
+def test_without_a_gap_the_search_from_above_finds_the_optimum(which):
+    res, z_up = _from_above(which)
+    assert res.rows.size and res.upper == pytest.approx(z_up, rel=1e-12)
+
+
+@pytest.mark.parametrize("which", ["cover", "vtree"])
+@pytest.mark.parametrize("rel, ab", [(0.10, 0.0), (0.0, "z")])
+def test_a_gap_wider_than_the_incumbents_excess_proves_it_in_fewer_nodes(which, rel, ab):
+    """The incumbent 5% above the optimum is within a 10% gap (relative, or absolute at a tenth of the optimum):
+    the search proves a design within the gap, its bound at most the optimum, in fewer nodes than the exact search
+    from the same incumbent."""
+    exact, z_up = _from_above(which)
+    res, _ = _from_above(which, rel, z_up * 0.10 if ab == "z" else ab)
+    ab = z_up * 0.10 if ab == "z" else ab
+    assert res.status == "proved" and res.lower <= z_up
+    assert _within(res.upper, res.lower, rel, ab)
+    assert res.nodes < exact.nodes
+
+
+def test_a_gap_cuts_the_nodes_a_proof_takes():
+    _, _, pool, k, root = _arm(5, 14, 2)
+    keep = np.arange(len(pool))
+    exact = cover.search(pool, root, keep, k, 2, np.inf, 10**9)
+    loose = cover.search(pool, root, keep, k, 2, np.inf, 10**9, rel_gap=0.2)
+    assert loose.nodes < exact.nodes
+
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), rel=st.floats(0, 0.5), ab=st.floats(0, 5.0))
+def test_the_reoptimised_search_honours_the_gap(seed, rel, ab):
+    _, _, pool, k, root = _arm(seed, 10, 2)
+    z_up, _ = _optimum(pool, root, k, 2)
+    keep = np.arange(len(pool))
+    res = columns._search_reopt(pool, root, keep, k, 2, z_up * 1.3, 10**8, gap=(rel, ab))
+    assert res.status == "proved" and res.lower <= z_up
+    assert _within(res.upper, res.lower, rel, ab)
+    if res.upper >= z_up * 1.3:                       # nothing found: the incumbent itself is within the gap
+        assert res.rows.size == 0
+
+
+# --- solve_exact -------------------------------------------------------------------------------------------------
+
+@settings(max_examples=12, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.sampled_from([10, 12, 14]), rel=st.floats(0, 0.3),
+       ab=st.floats(0, 3.0), limit=st.sampled_from([1, 50, None]))
+def test_solve_exact_reports_a_design_within_the_gap_and_a_rigorous_dual_bound(seed, n, rel, ab, limit):
+    """Every search path (proved at once, the window and the proof from a design, the certify rounds after a
+    capped proof) returns a design within the gap and a dual bound at most the optimum."""
+    Y, idx, pool, k, root = _arm(seed, n, 2)
+    z_up, _ = _optimum(pool, root, k, 2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _, d = columns.solve_exact(idx, Y, 2, mip_rel_gap=rel, mip_abs_gap=ab, search_node_limit=limit)
+    assert d["backend"] == "search" and d["gap_enforced"]
+    assert d["dual_bound"] <= z_up
+    assert _within(d["objective_upper"], d["dual_bound"], rel, ab)
+
+
+@pytest.mark.parametrize("limit", [1, None])
+def test_solve_exact_with_a_zero_gap_is_unchanged(limit):
+    Y, idx, _, _, _ = _arm(7, 12, 2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        a, da = columns.solve_exact(idx, Y, 2, search_node_limit=limit)
+        b, db = columns.solve_exact(idx, Y, 2, mip_rel_gap=0.0, mip_abs_gap=0.0, search_node_limit=limit)
+    assert [list(map(int, g["members"])) for g in a] == [list(map(int, g["members"])) for g in b]
+    for key in ("objective_value", "objective_upper", "dual_bound", "search_nodes", "search"):
+        assert da[key] == db[key]
+
+
+def test_solve_exact_under_a_wide_gap_places_fewer_nodes():
+    Y, idx, _, _, _ = _arm(5, 14, 2)
+    _, exact = columns.solve_exact(idx, Y, 2)
+    _, loose = columns.solve_exact(idx, Y, 2, mip_rel_gap=0.25)
+    assert loose["search_nodes"] < exact["search_nodes"]
+    assert loose["mip_gap"] <= 0.25 * (1 + 1e-9)
+
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), rel=st.floats(0.0, 0.3), ab=st.floats(0, 3.0))
+def test_the_certify_rounds_honour_the_gap(seed, rel, ab):
+    """From the seed design, the rounds prove a design within the gap and a bound at most the optimum."""
+    n = 12
+    _, _, pool, k, root = _arm(seed, n, 2)
+    z_opt, _ = _optimum(pool, root, k, 2)
+    rows = np.array([columns.column_index(g, n) for g in columns.seed_partition(n)], dtype=np.int64)
+    z_up = sum((Fraction(float(pool.cost_up[j])) for j in rows), Fraction(0))
+    res = columns._certify(pool, root, k, 2, z_up, rows, 10**8, gap=(rel, ab))
+    upper = float(pool.cost_up[res["rows"]].sum())
+    assert res["search"] == "proved" and res["lower"] <= z_opt
+    assert _within(upper, res["lower"], rel, ab)
+
+
+def test_the_certify_rounds_stop_once_the_cutoff_reaches_the_target():
+    """From the optimum, the exact rounds climb to its upper bound; a gap of half the root gap ends them at the
+    first cutoff that reaches the target, in fewer rounds, with the optimum returned."""
+    n = 14
+    _, _, pool, k, root = _arm(11, n, 2)
+    full = cover.search(pool, root, np.arange(len(pool)), k, 2, np.inf, 10**9)
+    z_up = sum((Fraction(float(pool.cost_up[j])) for j in full.rows), Fraction(0))
+    rel = float((z_up - Fraction(root.bound)) / z_up) / 2
+    assert rel > 0.02
+    exact = columns._certify(pool, root, k, 2, z_up, full.rows, 10**8)
+    loose = columns._certify(pool, root, k, 2, z_up, full.rows, 10**8, gap=(rel, 0.0))
+    assert loose["rounds"] < exact["rounds"]
+    assert loose["search"] == "proved" and np.array_equal(np.sort(loose["rows"]), np.sort(full.rows))
+    assert _within(float(z_up), loose["lower"], rel, 0.0)
+
+
+def test_the_reoptimised_search_prunes_every_branch_below_a_target_under_the_root_bound():
+    """A gap so wide that the target falls below the root bound prunes every branch: no node is placed, and the
+    bound is the target."""
+    _, _, pool, k, root = _arm(3, 12, 2)
+    z_up, _ = _optimum(pool, root, k, 2)
+    best = z_up * 1.05
+    assert cover.gap_target(best, 0.9, 0.0) < root.bound
+    res = columns._search_reopt(pool, root, np.arange(len(pool)), k, 2, best, 10**8, gap=(0.9, 0.0))
+    assert res.status == "proved" and res.nodes == 0 and res.rows.size == 0
+    assert res.lower == pytest.approx(cover.gap_target(best, 0.9, 0.0), rel=1e-12)
+
+
+def test_the_proof_keeps_only_the_groups_below_the_target():
+    """Reduced-cost fixing against the target: the quick search and the proof from a design keep fewer groups
+    under a gap than without one, and find a design within it."""
+    _, _, pool, k, root = _arm(5, 14, 2)
+    exact = columns._search(pool, root, k, 2, 10**8)
+    loose = columns._search(pool, root, k, 2, 10**8, gap=(0.1, 0.0))
+    assert loose["kept"] < exact["kept"]
+    z_up = sum((Fraction(float(pool.cost_up[j])) for j in exact["rows"]), Fraction(0)) * Fraction(11, 10)
+    f_exact = columns._search_from(pool, root, k, 2, 10**8, z_up, exact["rows"])
+    f_loose = columns._search_from(pool, root, k, 2, 10**8, z_up, exact["rows"], gap=(0.1, 0.0))
+    assert f_loose["kept"] < f_exact["kept"]
+    assert f_loose["search"] == "proved" and f_loose["lower"] <= float(pool.cost_up[exact["rows"]].sum())
+
+
+def test_the_rounds_below_the_target_search_exactly():
+    """A round below the target is not an incumbent's search: it proves its whole cutoff. Stopped by the budget
+    in a later round, the rounds under a small gap certify the same cutoff as the exact rounds."""
+    n = 14
+    _, _, pool, k, root = _arm(11, n, 2)
+    rows = np.array([columns.column_index(g, n) for g in columns.seed_partition(n)], dtype=np.int64)
+    z_up = sum((Fraction(float(pool.cost_up[j])) for j in rows), Fraction(0))
+    full = columns._certify(pool, root, k, 2, z_up, rows, 10**8)
+    budget = full["nodes"] - 1
+    exact = columns._certify(pool, root, k, 2, z_up, rows, budget)
+    loose = columns._certify(pool, root, k, 2, z_up, rows, budget, gap=(1e-3, 0.0))
+    assert exact["search"] == "node_limit" and exact["rounds"] > 1
+    assert (loose["cutoff"], loose["lower"], loose["rounds"]) == (exact["cutoff"], exact["lower"], exact["rounds"])

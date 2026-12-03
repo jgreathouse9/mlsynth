@@ -397,8 +397,10 @@ def run_pangeo(
         Backend of the exact-cover MIP (see
         :func:`mlsynth.utils.pangeo_helpers.mip.solve_partition`).
     mip_rel_gap, mip_abs_gap : float
-        Relative and absolute gaps the exact-cover MIP must close, 0 by
-        default; each arm's solve is reported in ``results.mip_reports``.
+        Relative and absolute gaps the exact path must close, 0 by default:
+        the exact-cover search stops once its design is within them of the
+        bound it proved, and the MIP solves to them; each arm's solve is
+        reported in ``results.mip_reports``.
     certify_node_limit : int, optional
         Nodes the exact path may place after a proof stopped by its cap, in
         the iterative cutoff (:func:`mlsynth.utils.pangeo_helpers.columns.solve_exact`);

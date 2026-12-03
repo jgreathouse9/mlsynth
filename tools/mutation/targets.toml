@@ -26625,3 +26625,183 @@ timeout = 900.0
   find = "                        for frame in (pre_df, post_df))"
   replace = "                        for frame in (post_df, pre_df))"
   models = "the spend panels read in the wrong order, so incremental spend changes sign"
+
+[[target]]
+name = "pangeo-search-gap-cover"
+module-path = "mlsynth/utils/pangeo_helpers/cover.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_search_gap.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-gap-is-ignored"
+  find = "    if not (rel > 0.0 or ab > 0.0) or not np.isfinite(z):\n        return z"
+  replace = "    if True:\n        return z"
+  models = "a gap accepted and reported while every search still prunes at the incumbent, the exact search's cost under a requested tolerance"
+
+  [[target.mutant]]
+  id = "the-absolute-gap-is-dropped"
+  find = "    if ab > g:\n        g = ab"
+  replace = "    if False:\n        g = ab"
+  models = "mip_abs_gap read by the search and never applied"
+
+  [[target.mutant]]
+  id = "an-infinite-incumbent-gets-a-nan-target"
+  find = "or not np.isfinite(z):\n        return z"
+  replace = ":\n        return z"
+  models = "inf - rel * inf = nan as the first target, so no node is ever pruned (nan >= x is false) and nothing proved"
+
+  [[target.mutant]]
+  id = "the-first-threshold-ignores-the-gap"
+  find = "    thr = _threshold(gap_target(best_up, rel, ab), muS)\n    lowest = np.inf"
+  replace = "    thr = _threshold(best_up, muS)\n    lowest = np.inf"
+  models = "the incumbent passed in pruned at its own bound, the gap applied only after the search finds a design"
+
+  [[target.mutant]]
+  id = "a-new-incumbent-drops-the-gap"
+  find = "                thr = _threshold(gap_target(best_up, rel, ab), muS)"
+  replace = "                thr = _threshold(best_up, muS)"
+  models = "the gap applied to the incumbent passed in and lost at the first design the search finds"
+
+  [[target.mutant]]
+  id = "the-bound-is-the-incumbent-not-its-target"
+  find = "                       float(min(gap_target(float(upper), rel, ab), lowest)), int(nodes))"
+  replace = "                       float(min(upper, lowest)), int(nodes))"
+  models = "a dual bound above designs the search pruned against the target, a certificate for a gap it did not prove"
+
+  [[target.mutant]]
+  id = "the-gap-is-not-checked"
+  find = "    check_gap(rel_gap, abs_gap)\n    prog = new_progress()"
+  replace = "    prog = new_progress()"
+  models = "a negative or non-finite gap accepted by the cover search"
+
+  [[target.mutant]]
+  id = "a-relative-gap-of-one-is-accepted"
+  find = "    if float(rel_gap) >= 1.0:"
+  replace = "    if float(rel_gap) > 1.0:"
+  models = "rel_gap 1 accepted, a target of zero and a proof that proves nothing"
+
+[[target]]
+name = "pangeo-search-gap-vtree"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_search_gap.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-tree-starts-at-the-incumbent"
+  find = "    tgt = _gap_target(best, rel, ab)\n    lowest = np.inf"
+  replace = "    tgt = best\n    lowest = np.inf"
+  models = "the volume tree pruning at the incumbent passed in, the gap applied only after it finds a design"
+
+  [[target.mutant]]
+  id = "the-tree-drops-the-gap-at-a-new-incumbent"
+  find = "                        tgt = _gap_target(best, rel, ab)\n"
+  replace = ""
+  models = "the volume tree's target left at the old incumbent's after a cheaper design, pruning less than asked"
+
+  [[target.mutant]]
+  id = "the-tree-prunes-at-the-incumbent"
+  find = "        if tot >= tgt:"
+  replace = "        if tot >= best:"
+  models = "the node prune ignoring the gap, the exact tree's nodes under a requested tolerance"
+
+  [[target.mutant]]
+  id = "fixing-ignores-the-gap"
+  find = "                    if tj >= tgt:"
+  replace = "                    if tj >= best:"
+  models = "reduced-cost fixing at a node against the incumbent, keeping groups the target rules out"
+
+  [[target.mutant]]
+  id = "the-tree-is-not-given-the-gap"
+  find = "kap, float(rel_gap), float(abs_gap))"
+  replace = "kap, 0.0, 0.0)"
+  models = "vtree.search accepting a gap and running the exact tree"
+
+  [[target.mutant]]
+  id = "the-tree-bound-is-the-incumbent"
+  find = "                          float(min(cover.gap_target(float(upper), float(rel_gap), float(abs_gap)), lowest)),"
+  replace = "                          float(min(upper, lowest)),"
+  models = "the volume tree's dual bound above designs it pruned against the target"
+
+  [[target.mutant]]
+  id = "the-tree-gap-is-not-checked"
+  find = "    cover.check_gap(rel_gap, abs_gap)\n"
+  replace = ""
+  models = "a negative or non-finite gap accepted by the volume tree"
+
+[[target]]
+name = "pangeo-search-gap-columns"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_search_gap.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-cutoff-ignores-the-gap"
+  find = "    if not (gap[0] > 0.0 or gap[1] > 0.0):\n        return Fraction(z_up)"
+  replace = "    if True:\n        return Fraction(z_up)"
+  models = "reduced-cost fixing and the certify rounds' last cutoff at the incumbent, not its target"
+
+  [[target.mutant]]
+  id = "the-quick-search-keeps-groups-above-the-target"
+  find = "        keep = np.flatnonzero(root.reduced_costs <= _up(_cutoff(z_up, gap) - Fraction(root.bound)))\n    else:"
+  replace = "        keep = np.flatnonzero(root.reduced_costs <= _up(z_up - Fraction(root.bound)))\n    else:"
+  models = "the quick search keeping groups the target rules out"
+
+  [[target.mutant]]
+  id = "the-quick-search-is-exact"
+  find = "progress=progress, rel_gap=gap[0], abs_gap=gap[1])\n    rows = res.rows"
+  replace = "progress=progress)\n    rows = res.rows"
+  models = "the quick search ignoring the gap it is given"
+
+  [[target.mutant]]
+  id = "a-branch-is-pruned-at-the-incumbent"
+  find = "        if bound >= cover.gap_target(best, rel, ab):"
+  replace = "        if bound >= best:"
+  models = "the re-optimised search searching a branch whose residual bound reaches the target"
+
+  [[target.mutant]]
+  id = "the-branch-search-is-exact"
+  find = "fixed=(j,), progress=progress,\n                           rel_gap=rel, abs_gap=ab)"
+  replace = "fixed=(j,), progress=progress)"
+  models = "each branch of the re-optimised search run without the gap"
+
+  [[target.mutant]]
+  id = "the-reopt-bound-is-the-incumbent"
+  find = "float(min(cover.gap_target(best, rel, ab), lowest))"
+  replace = "float(min(best, lowest))"
+  models = "the re-optimised search's dual bound above the branches it pruned against the target"
+
+  [[target.mutant]]
+  id = "the-gated-plain-stage-is-exact"
+  find = "budget, progress=progress, rel_gap=gap[0], abs_gap=gap[1])"
+  replace = "budget, progress=progress)"
+  models = "the gated search's plain stage ignoring the gap"
+
+  [[target.mutant]]
+  id = "the-proof-keeps-groups-above-the-target"
+  find = "    keep = np.flatnonzero(root.reduced_costs <= _up(_cutoff(z_up, gap) - Fraction(root.bound)))\n    res = vtree"
+  replace = "    keep = np.flatnonzero(root.reduced_costs <= _up(z_up - Fraction(root.bound)))\n    res = vtree"
+  models = "the proof from a design keeping groups the target rules out"
+
+  [[target.mutant]]
+  id = "the-proof-is-exact"
+  find = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1])"
+  replace = "                       progress=progress)"
+  models = "the proof from a design ignoring the gap"
+
+  [[target.mutant]]
+  id = "the-last-round-is-at-the-incumbent"
+  find = "        last = U >= T\n"
+  replace = "        last = U >= best_up\n"
+  models = "the certify rounds climbing to the incumbent past a target that already ends them"
+
+  [[target.mutant]]
+  id = "every-round-takes-the-gap"
+  find = "        rg = gap if last else (0.0, 0.0)"
+  replace = "        rg = gap"
+  models = "a round below the target pruned at its cutoff's target, certifying less than its cutoff"
+
+  [[target.mutant]]
+  id = "the-solve-drops-the-gap"
+  find = "    gap = (mip_rel_gap, mip_abs_gap)                  # the searches' gap"
+  replace = "    gap = (0.0, 0.0)                  # the searches' gap"
+  models = "solve_exact passing mip_rel_gap to the MIP only, the search proving to zero gap"

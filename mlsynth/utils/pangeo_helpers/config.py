@@ -251,17 +251,20 @@ class PANGEOConfig(BaseModel):
                     "Both state the same program.")
     mip_rel_gap: float = Field(
         default=0.0, ge=0.0, lt=1.0, allow_inf_nan=False,
-        description="Relative gap the exact-cover MIP must close ("
-                    "groups larger than pairs). 0, the default, solves to the "
-                    "optimum; HiGHS's own default of 1e-4 returned a design "
+        description="Relative gap the exact path must close (groups "
+                    "larger than pairs): the exact-cover search stops once "
+                    "its design is within it of the bound it proved, and the "
+                    "MIP, where one runs, solves to it. 0, the default, solves "
+                    "to the optimum; HiGHS's own default of 1e-4 returned a design "
                     "0.002% dearer than the optimum on a 20-market panel with "
                     "one outlying market and reported it optimal. The gap "
                     "asked for and the gap proven are on the result "
                     "(mip_reports).")
     mip_abs_gap: float = Field(
         default=0.0, ge=0.0, allow_inf_nan=False,
-        description="Absolute gap the exact-cover MIP must close, in the "
-                    "objective's units; 0 by default.")
+        description="Absolute gap the exact path must close, in the "
+                    "objective's units, for the search and the MIP alike; 0 by "
+                    "default.")
     search_node_limit: int = Field(
         default=DESIGN_SEARCH_NODE_LIMIT, ge=0, strict=True,
         description="Nodes the exact path's capped search (groups larger "

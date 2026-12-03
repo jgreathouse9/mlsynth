@@ -154,6 +154,30 @@ def _check_progress(progress) -> None:
             + (f" of dtype {progress.dtype}, shape {progress.shape}" if isinstance(progress, np.ndarray) else ""))
 
 
+def check_gap(rel_gap, abs_gap) -> None:
+    """Refuse a gap the searches cannot honour: the relative gap a real number in [0, 1), the absolute gap a
+    finite non-negative real."""
+    for name, v in (("rel_gap", rel_gap), ("abs_gap", abs_gap)):
+        if isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, float, np.integer, np.floating)) \
+                or not math.isfinite(float(v)) or float(v) < 0.0:
+            raise MlsynthConfigError(f"{name} must be a finite non-negative number; got {v!r}.")
+    if float(rel_gap) >= 1.0:
+        raise MlsynthConfigError(f"rel_gap must be below 1; got {rel_gap!r}.")
+
+
+@njit(cache=_CACHE)
+def gap_target(z, rel, ab):  # pragma: no cover - compiled; checked directly and through search
+    """The target a search prunes against for an incumbent of upper bound z, a relative gap ``rel`` and an absolute
+    gap ``ab``: z - max(rel |z|, ab), and z itself with no gap or when z is not finite. It never rises as z falls,
+    so the target of the last incumbent is at most every target a node was pruned against."""
+    if not (rel > 0.0 or ab > 0.0) or not np.isfinite(z):
+        return z
+    g = rel * abs(z)
+    if ab > g:
+        g = ab
+    return z - g
+
+
 def _gamma(k: int) -> float:
     """gamma_k = k u / (1 - k u), inflated past its own rounding."""
     return k * _U / (1.0 - k * _U) * (1.0 + 4.0 * _U)
@@ -223,7 +247,7 @@ def _report(prog, nodes, base, best_up, depth, root_done, root_total):  # pragma
 @njit(cache=_CACHE, nogil=True)
 def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, Q, best_up, g2,
            node_limit, unc, P0, R0, T0, kptr, kmem, mu, gkptr, gk, muS, gK, shifted,
-           prog):  # pragma: no cover - compiled
+           prog, rel, ab):  # pragma: no cover - compiled
     """Depth-first search over exact covers. Returns (status, nodes, best_up, lowest, best_path).
 
     ``lo`` are the (shifted) cost lower bounds the node bound sums, ``tlo`` the true ones the leaves' lower bounds
@@ -231,7 +255,7 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
     ``P0`` is ``T0``, so the running sum at a leaf is the true-cost sum, the same numbers added in the same order,
     and the leaf reads it; summing the path again at every leaf cost 22% of the search's time on a 32-geo arm. Cliques ``kptr``/``kmem`` (local rows) with duals ``mu`` are
     credited at a node with no chosen member (``gkptr``/``gk`` list each row's cliques) and no member that fits;
-    nodes are pruned at the incumbent plus ``muS``. ``prog`` receives the counts every PROGRESS_EVERY nodes
+    nodes are pruned at the incumbent's gap target (:func:`gap_target` with ``rel`` and ``ab``) plus ``muS``. ``prog`` receives the counts every PROGRESS_EVERY nodes
     (:func:`new_progress`)."""
     maxd = n // 2 + 1
     base = prog[P_TOTAL]
@@ -256,7 +280,7 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
     Nd[0] = n0
     Pd[0] = P0
     Rd[0] = R0
-    thr = _threshold(best_up, muS)
+    thr = _threshold(gap_target(best_up, rel, ab), muS)
     lowest = np.inf
     nodes = 0
     status = 0
@@ -320,7 +344,7 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
             r_up = R1 + g2 * R1
             if r_up < best_up:
                 best_up = r_up
-                thr = _threshold(best_up, muS)
+                thr = _threshold(gap_target(best_up, rel, ab), muS)
                 for t in range(c1):
                     best_path[t] = path[t]
                 for t in range(c1, maxd + 1):
@@ -421,7 +445,7 @@ def _clique_arrays(keep, fixed, cliques, mu):
 
 
 def search(pool, root, keep, k: int, Q: int, best_up: float, node_limit: int, fixed=(),
-           progress: Optional[np.ndarray] = None) -> CoverSearch:
+           progress: Optional[np.ndarray] = None, rel_gap: float = 0.0, abs_gap: float = 0.0) -> CoverSearch:
     """Search the exact covers of the arm by the pool rows ``keep`` for one whose upper bound is below ``best_up``,
     with at least ``k`` groups, placing at most ``node_limit`` groups. ``root`` holds the duals: ``pi``, ``sigma``
     and rigorous lower bounds on every pool row's ``reduced_costs`` (:func:`.columns.root_lp`'s, or a residual
@@ -435,9 +459,16 @@ def search(pool, root, keep, k: int, Q: int, best_up: float, node_limit: int, fi
     that still fits adds its dual, since its slack is 1 in every completion. Leaves' lower bounds and the incumbent
     use the true cost bounds.
 
+    ``rel_gap`` and ``abs_gap`` (:func:`check_gap`) prune a node when its bound reaches the incumbent's target
+    :func:`gap_target` in place of the incumbent: a design below the target is still found, and a proved search's
+    ``lower`` is the least of the last incumbent's target and the lowest leaf bound, so the design returned (or the
+    incumbent passed in) is within the gap of every design over ``keep``. With both 0, the default, the target is the
+    incumbent and the search is exact.
+
     ``progress`` (:func:`new_progress`) receives the search's counts while it runs and when it ends, and adds its
     nodes to the array's total; the result does not depend on it."""
     _check_progress(progress)
+    check_gap(rel_gap, abs_gap)
     prog = new_progress() if progress is None else progress
     base = float(prog[P_TOTAL])
     prog[P_SEARCHES] += 1.0
@@ -446,7 +477,7 @@ def search(pool, root, keep, k: int, Q: int, best_up: float, node_limit: int, fi
     prog[P_INCUMBENT] = float(best_up)
     prog[P_LOWEST] = np.inf
     prog[P_DEPTH] = prog[P_ROOT_DONE] = prog[P_ROOT_TOTAL] = 0.0
-    res = _search(pool, root, keep, k, Q, best_up, node_limit, fixed, prog)
+    res = _search(pool, root, keep, k, Q, best_up, node_limit, fixed, prog, float(rel_gap), float(abs_gap))
     prog[P_NODES] = float(res.nodes)
     prog[P_TOTAL] = base + float(res.nodes)
     prog[P_INCUMBENT] = res.upper
@@ -455,7 +486,7 @@ def search(pool, root, keep, k: int, Q: int, best_up: float, node_limit: int, fi
     return res
 
 
-def _search(pool, root, keep, k, Q, best_up, node_limit, fixed, prog) -> CoverSearch:
+def _search(pool, root, keep, k, Q, best_up, node_limit, fixed, prog, rel=0.0, ab=0.0) -> CoverSearch:
     """:func:`search`'s work, with ``prog`` the array the kernel writes."""
     keep = np.asarray(keep, dtype=np.int64)
     fixed = np.asarray(fixed, dtype=np.int64)
@@ -508,12 +539,12 @@ def _search(pool, root, keep, k, Q, best_up, node_limit, fixed, prog) -> CoverSe
     W = -(-n // 64)
     status, nodes, upper, lowest, path = _cover(
         n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k_rem, int(Q), float(best_up), g2,
-        int(node_limit), unc, P0, R0, T0, kptr, kmem, mu, gkptr, gk, float(muS), gK, has_shift, prog)
+        int(node_limit), unc, P0, R0, T0, kptr, kmem, mu, gkptr, gk, float(muS), gK, has_shift, prog, rel, ab)
     found = keep[path[path >= 0]]
     if found.size and fixed.size:
         found = np.concatenate([fixed, found])
     return CoverSearch("node_limit" if status else "proved", found, float(upper),
-                       float(min(upper, lowest)), int(nodes))
+                       float(min(gap_target(float(upper), rel, ab), lowest)), int(nodes))
 
 
 def start_design(pool, root, k: int, Q: int, progress: Optional[np.ndarray] = None) -> CoverSearch:

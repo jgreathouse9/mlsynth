@@ -290,6 +290,15 @@ def _up(F: Fraction) -> float:
     return f if Fraction(f) >= F else math.nextafter(f, math.inf)
 
 
+def _cutoff(z_up: Fraction, gap=(0.0, 0.0)) -> Fraction:
+    """The cutoff below which a search must still look, for an incumbent of rigorous upper bound ``z_up``: z_up with
+    no gap, else the gap target (:func:`.cover.gap_target`) of its double upper bound, the double the searches
+    prune against."""
+    if not (gap[0] > 0.0 or gap[1] > 0.0):
+        return Fraction(z_up)
+    return Fraction(float(cover.gap_target(_up(Fraction(z_up)), float(gap[0]), float(gap[1]))))
+
+
 def _down(F: Fraction) -> float:
     """The greatest double at or below the rational F."""
     f = float(F)
@@ -718,19 +727,20 @@ def root_lp(pool: ColumnPool, k: int) -> RootLP:
     return RootLP(pi, max(sigma, 0.0), rc, bound, value / scale, rounds, int(cols.size), pm, px)
 
 
-def _search(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int, progress=None) -> dict:
+def _search(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int, progress=None,
+            gap=(0.0, 0.0)) -> dict:
     """The start design, then the proof search over the groups its upper bound z cannot exclude (reduced cost at
-    most z - L). Returns the status, the best design's rows, the lower bound when proved, the nodes, the groups
+    most z - L, or T - L for the gap target T of ``gap``, the relative and absolute gaps the search may stop at). Returns the status, the best design's rows, the lower bound when proved, the nodes, the groups
     searched and the seconds. Both searches report to ``progress`` (:func:`.cover.new_progress`)."""
     t = time.perf_counter()
     start = cover.start_design(pool, root, k, Q, progress=progress)
     if start.rows.size:
         z_up = sum((Fraction(float(pool.cost_up[j])) for j in start.rows), Fraction(0))
         best = _up(z_up)
-        keep = np.flatnonzero(root.reduced_costs <= _up(z_up - Fraction(root.bound)))
+        keep = np.flatnonzero(root.reduced_costs <= _up(_cutoff(z_up, gap) - Fraction(root.bound)))
     else:
         best, keep = np.inf, np.arange(len(pool))
-    res = cover.search(pool, root, keep, k, Q, best, node_limit, progress=progress)
+    res = cover.search(pool, root, keep, k, Q, best, node_limit, progress=progress, rel_gap=gap[0], abs_gap=gap[1])
     rows = res.rows if res.rows.size else start.rows
     return dict(search=res.status, rows=rows, lower=res.lower, nodes=start.nodes + res.nodes, kept=keep.size,
                 seconds=time.perf_counter() - t)
@@ -1093,14 +1103,16 @@ def _branch_bounds(pool: ColumnPool, root: RootLP, keep: np.ndarray, k: int, Q: 
 
 
 def _search_reopt(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up: float,
-                  node_limit: int, progress=None) -> "cover.CoverSearch":
+                  node_limit: int, progress=None, gap=(0.0, 0.0)) -> "cover.CoverSearch":
     """The proof search with duals re-optimised one level down: a branch whose residual bound reaches the
     incumbent is pruned, and each other branch is searched with its residual LP's duals (:func:`_branches`), the
     incumbent and the node budget carried from branch to branch. Measured from the optimum at Q = 2, it placed
     0.88 million nodes against 2.89 million at 40 geos and 6.15 million against 10.35 million at 50; a second level
     halved the nodes again but cost 1,900 LPs and lost. Returns a :class:`.cover.CoverSearch`: when proved, its
     lower bound holds for every design over ``keep``. Each branch's search reports to ``progress``, whose total
-    also counts each branch's fixed group, as the node count does."""
+    also counts each branch's fixed group, as the node count does. With a ``gap`` (relative, absolute), branches
+    and nodes are pruned against the incumbent's gap target (:func:`.cover.gap_target`), and the lower bound is the
+    least of the last incumbent's target and the branches' bounds."""
     keep = np.asarray(keep, dtype=np.int64)
     if keep.size == 0:
         return cover.CoverSearch("proved", keep, float(best_up), float(best_up), 0)
@@ -1112,13 +1124,15 @@ def _search_reopt(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up:
         return cover.CoverSearch("proved", np.zeros(0, np.int64), float(best_up), float(best_up), 0)
     best, rows_best, lowest, nodes, status = float(best_up), np.zeros(0, np.int64), np.inf, 0, "proved"
     cliques = _separate_cliques(pool, keep, k)
-    for j, bound, left, duals in _iter_branches(pool, root, keep, k, cliques, best_up=best):
-        if bound >= best:
+    rel, ab = float(gap[0]), float(gap[1])
+    for j, bound, left, duals in _iter_branches(pool, root, keep, k, cliques, best_up=cover.gap_target(best, rel, ab)):
+        if bound >= cover.gap_target(best, rel, ab):
             continue
         if nodes + 1 > node_limit:                    # the fixed group is a node of its own
             status = "node_limit"
             break
-        res = cover.search(pool, duals, left, k, Q, best, node_limit - nodes - 1, fixed=(j,), progress=progress)
+        res = cover.search(pool, duals, left, k, Q, best, node_limit - nodes - 1, fixed=(j,), progress=progress,
+                           rel_gap=rel, abs_gap=ab)
         nodes += res.nodes + 1
         if progress is not None:
             progress[cover.P_TOTAL] += 1.0
@@ -1128,11 +1142,11 @@ def _search_reopt(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up:
         if res.status == "node_limit":
             status = "node_limit"
             break
-    return cover.CoverSearch(status, rows_best, best, float(min(best, lowest)), int(nodes))
+    return cover.CoverSearch(status, rows_best, best, float(min(cover.gap_target(best, rel, ab), lowest)), int(nodes))
 
 
 def _search_gated(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up: float,
-                  node_limit: int, progress=None) -> "cover.CoverSearch":
+                  node_limit: int, progress=None, gap=(0.0, 0.0)) -> "cover.CoverSearch":
     """The second proof search: the plain search (:func:`.cover.search` with the root's duals) for at most
     :func:`_reopt_budget` nodes and at most ``cover.PLAIN_STAGE_LIMIT``, then, if that does not prove, the re-optimised search (:func:`_search_reopt`) with
     the rest of the node limit and the better incumbent. Re-optimisation solves one LP per branch, so it pays when
@@ -1143,18 +1157,19 @@ def _search_gated(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up:
     search proved in 2.8, 3.4 and 1.6 s, where the plain search alone took 2.9, 3.8 and 2.1 s. The children's
     columns grow with the arm: 16.6 million on a 40-geo Q = 3 arm, where the plain stage spent 273 s and
     proved nothing, so the plain stage stops at ``cover.PLAIN_STAGE_LIMIT``. Returns a
-    :class:`.cover.CoverSearch` whose ``stage`` says which stage ended it. Both stages report to ``progress``."""
+    :class:`.cover.CoverSearch` whose ``stage`` says which stage ended it. Both stages report to ``progress`` and
+    prune against the ``gap`` target."""
     keep = np.asarray(keep, dtype=np.int64)
     budget = min(_reopt_budget(pool, keep, cap=int(node_limit)), int(node_limit), int(cover.PLAIN_STAGE_LIMIT))
     best, rows, nodes = float(best_up), np.zeros(0, np.int64), 0
     if budget > 0:
-        first = cover.search(pool, root, keep, k, Q, best, budget, progress=progress)
+        first = cover.search(pool, root, keep, k, Q, best, budget, progress=progress, rel_gap=gap[0], abs_gap=gap[1])
         if first.status == "proved" or budget >= node_limit:
             return replace(first, stage="plain")
         nodes = first.nodes
         if first.rows.size and first.upper < best:
             best, rows = first.upper, first.rows
-    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress)
+    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress, gap=gap)
     if rest.rows.size:
         rows = rest.rows
     return cover.CoverSearch(rest.status, rows, rest.upper, rest.lower, nodes + rest.nodes, stage="reoptimised")
@@ -1198,18 +1213,18 @@ def _start_rows(start: Sequence[dict], idx: np.ndarray, max_size: int, k: int) -
 
 
 def _search_window(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up: float, node_limit: int,
-                   progress=None) -> "cover.CoverSearch":
+                   progress=None, gap=(0.0, 0.0)) -> "cover.CoverSearch":
     """The best design over the first window, the groups ``keep`` that the first MIP would hold (the groups of least
     reduced cost and the seed partition), by the gated search (:func:`_search_gated`), cheaper than ``best_up``: its
     rows when it finds one, none when it proves the window holds nothing cheaper. Measured against HiGHS on the same
     window, single-threaded, it found the same designs: 3.4 s against 11.6 s on a 50-geo Q = 2 seasonal arm, 0.43 s
     against 5.8 s at 40 geos, and under 0.01 s against 4.1 and 7.1 s on 36- and 40-geo Q = 3 arms, where it proved
     from the quick search's design that the window held nothing cheaper."""
-    return _search_gated(pool, root, keep, k, Q, best_up, node_limit, progress=progress)
+    return _search_gated(pool, root, keep, k, Q, best_up, node_limit, progress=progress, gap=gap)
 
 
 def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int, z_up: Fraction,
-                 rows: Sequence[int], progress=None) -> dict:
+                 rows: Sequence[int], progress=None, gap=(0.0, 0.0)) -> dict:
     """The proof over the groups a design's upper bound z_up cannot exclude, with that design as the incumbent: the
     volume-bound tree (:func:`.vtree.search`, at most ``node_limit`` and ``cover.VOLUME_NODE_LIMIT`` nodes), which
     bounds every node by its own problem where the gated search (:func:`_search_gated`) bounds every node by the
@@ -1218,16 +1233,16 @@ def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int
     against 573 s at 40 geos and Q = 3, 0.71 s against 12.6 s at 50 geos and Q = 2, 0.25 s against 2.9 s at 36 geos
     and Q = 3."""
     t = time.perf_counter()
-    keep = np.flatnonzero(root.reduced_costs <= _up(z_up - Fraction(root.bound)))
+    keep = np.flatnonzero(root.reduced_costs <= _up(_cutoff(z_up, gap) - Fraction(root.bound)))
     res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),
-                       progress=progress)
+                       progress=progress, rel_gap=gap[0], abs_gap=gap[1])
     found = res.rows if res.rows.size else np.asarray(rows, dtype=np.int64)
     return dict(search=res.status, rows=found, lower=res.lower, nodes=res.nodes, kept=keep.size, stage=res.stage,
                 seconds=time.perf_counter() - t)
 
 
 def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, rows: Sequence[int], node_limit: int,
-             progress=None) -> dict:
+             progress=None, gap=(0.0, 0.0)) -> dict:
     """The iterative cutoff after a proof stopped by its cap: round i runs the volume-bound tree
     (:func:`.vtree.search`) below the cutoff :math:`U_i = L (1 + s)^i` (L the root bound, s ``cover.CERTIFY_STEP``),
     the last cutoff capped at the incumbent's upper bound ``z_up``, over the groups :math:`U_i` cannot exclude
@@ -1243,6 +1258,10 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     geos and Q = 2 a 1% step took 12 to 14 times the nodes), so the bound proved rises fast while far below the
     optimum and stalls near it.
 
+    With a ``gap`` (relative, absolute), the last round is the one whose cutoff reaches the incumbent's gap target
+    T (:func:`_cutoff`): it searches below T with the gap (:func:`.vtree.search`), so a design within the gap
+    ends the rounds; the rounds below it search exactly.
+
     Returns ``search`` (``"proved"`` or ``"node_limit"``), the best design's ``rows``, ``lower`` (a rigorous lower
     bound on every design, rounded down; the root bound when no round finished), ``cutoff`` (the highest cutoff a
     finished round proved, or the root bound), ``rounds``, ``nodes``, ``kept`` (the last round's groups),
@@ -1256,11 +1275,13 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     status = "node_limit"
     while left > 0:
         U = L * (1 + Fraction(cover.CERTIFY_STEP)) ** i
-        last = U >= best_up
+        T = _cutoff(best_up, gap)
+        last = U >= T
         if last:
             U = best_up
-        keep = np.flatnonzero(root.reduced_costs <= _up(U - L))
-        res = vtree.search(pool, root, keep, k, _up(U), left, progress=progress)
+        keep = np.flatnonzero(root.reduced_costs <= _up(min(U, T) - L))
+        rg = gap if last else (0.0, 0.0)
+        res = vtree.search(pool, root, keep, k, _up(U), left, progress=progress, rel_gap=rg[0], abs_gap=rg[1])
         rounds += 1
         nodes += int(res.nodes)
         left -= int(res.nodes)
@@ -1335,6 +1356,12 @@ def solve_exact(
     a tie (``search_start`` is ``"start_design"`` when that is the start). ``start_upper`` reports its rigorous upper bound.
     A MIP backend named explicitly, or a search switched off, does not use it.
 
+    ``mip_rel_gap`` and ``mip_abs_gap`` bind the search as they bind the MIP: every search stage prunes against
+    the incumbent's gap target :math:`z - \\max(r |z|, a)` (:func:`.cover.gap_target`) and keeps only the groups whose
+    reduced cost is below it, so a proof ends once no design below the target remains, with ``dual_bound`` the
+    least of the target and the lowest leaf bound and ``mip_gap`` at most the gap asked for. Both 0, the default,
+    is the exact search. POPMUSIC is a local improvement and searches exactly.
+
     ``progress`` (:func:`.cover.new_progress`) receives every search's counts while it runs; its total ends equal to
     ``search_nodes``. Nothing is printed: a caller that wants to watch reads the array from another thread."""
     if search_node_limit is None:
@@ -1388,6 +1415,7 @@ def solve_exact(
     if start_rows.size:
         info["start_upper"] = _up(sum((Fraction(float(pool.cost_up[j])) for j in start_rows), Fraction(0)))
     quick_rows = np.zeros(0, dtype=np.int64)          # the quick search's best design, when it found one
+    gap = (mip_rel_gap, mip_abs_gap)                  # the searches' gap, checked before the first search
 
     def proved(found: dict, solves: int, mip_secs: float):
         """The design a finished search proved, reported as the MIP path reports one (its gap relative to the
@@ -1421,7 +1449,7 @@ def solve_exact(
                         popmusic_subproblems=pm["subproblems"], popmusic_improved=pm["improved"],
                         popmusic_nodes=pm["nodes"])
             z_c, rows_c = pm["upper"], np.asarray(pm["rows"], dtype=np.int64)
-        cert = _certify(pool, root, k, max_size, z_c, rows_c, int(certify_node_limit), progress=progress)
+        cert = _certify(pool, root, k, max_size, z_c, rows_c, int(certify_node_limit), progress=progress, gap=gap)
         info["search_nodes"] += cert["nodes"]
         info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"])
         if cert["search"] == "proved":
@@ -1441,8 +1469,9 @@ def solve_exact(
     elif search_node_limit > 0 and not cover._NUMBA:
         info["search"] = "unavailable"   # pragma: no cover - the suite runs with numba installed
     elif search_node_limit > 0:
+        cover.check_gap(mip_rel_gap, mip_abs_gap)
         quick = min(int(cover.SEARCH_QUICK_LIMIT), int(search_node_limit))
-        found = _search(pool, root, k, max_size, quick, progress=progress)
+        found = _search(pool, root, k, max_size, quick, progress=progress, gap=gap)
         info.update(search=found["search"], search_nodes=found["nodes"])
         quick_rows = np.asarray(found["rows"], dtype=np.int64)
         if found["search"] == "proved":
@@ -1457,13 +1486,14 @@ def solve_exact(
             window = np.union1d(np.flatnonzero(rc <= delta), seed)
             z_q, _ = _incumbent(pool, [quick_rows])
             found_w = _search_window(pool, root, window, k, max_size, _up(z_q) if z_q is not None else np.inf,
-                                     min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)), progress=progress)
+                                     min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)), progress=progress,
+                                     gap=gap)
             info.update(search_nodes=info["search_nodes"] + found_w.nodes, window_search=found_w.status)
             window_rows = np.asarray(found_w.rows, dtype=np.int64)
         z_from, rows_from = _incumbent(pool, [start_rows, window_rows, quick_rows])   # a tie keeps the start
         if rows_from is not None:
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
-                                 progress=progress)
+                                 progress=progress, gap=gap)
             info["search_nodes"] += found["nodes"]
             info["second_search"] = found["stage"]
             start = ("first_window" if rows_from is window_rows else "quick_design" if rows_from is quick_rows
@@ -1498,7 +1528,7 @@ def solve_exact(
                                    for c in best[0]], dtype=np.int64)
             z_from, rows_from = _incumbent(pool, [mip_rows])
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
-                                 progress=progress)
+                                 progress=progress, gap=gap)
             info["search_nodes"] += found["nodes"]
             info["second_search"] = found["stage"]
             if found["search"] == "proved":
