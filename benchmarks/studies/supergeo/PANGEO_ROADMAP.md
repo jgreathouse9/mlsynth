@@ -2306,6 +2306,74 @@ The plan, in order (each its own branch, test-first, with mutants):
      of 2 to 4 markets), where item 3 found both close to nominal; the
      unequal-weight failure of the matched-pair interval is not exercised.
 
+Design time of the A/A studies (RCA). Timing the item-6 studies for a larger
+run found a heavy tail on GeoLift, and the question was why (`design_time_rca.py`,
+logs in `design_time_rca_results/`; every run single-threaded, numba compiled
+before the first timing, one process on an idle machine).
+
+- The incident (`times.jsonl`, studies 0 to 39 of each source). Design solve
+  (`columns.solve_exact`, 32 markets, Q = 2) in seconds, median / mean / 90th
+  percentile / maximum: GeoLift 0.12 / 12.7 / 14.9 / 254; Walmart 0.21 / 0.23 /
+  0.37 / 0.53; simulated 0.28 / 0.30 / 0.46 / 1.4. Five GeoLift studies (28, 15,
+  5, 4, 6: 254, 107, 81, 30 and 13 s) hold 485 of its 508 s. Enumerating every
+  coin outcome of a design and ranking the ADID estimates (the exact A/A
+  computation) takes about 2 ms on every source, so the design is the whole cost.
+- Rung 1, seconds against search nodes (`diag.jsonl`). The time is the exact
+  search's node count, at 7 to 14 microseconds a node on the slow studies: 6,000 to 44,000 nodes on
+  the fast studies, 1.7 to 18.7 million on the slow ones. Scoring (0.03 s) and the
+  root LP (0.05 s) cost the same on every study and are cleared. Study 28 does
+  not finish its proof: it spends the 12-million-node certify budget and returns
+  a design with a certified gap of 1.9%.
+- Rung 2, nodes against the root bound. The slow studies' root LP sits 5.8 to
+  12.0% below the design they reach, with 5,900 to 11,100 groups the bound cannot
+  exclude; the fast ones 0.6 to 2.2%, with 97 to 573. Study 1 is the exception:
+  a gap of 2.2% and 455 groups left, but 1.7 million nodes, so the gap is not the
+  whole of it.
+- Rung 3, what weakens the bound. Eliminated: a few very large markets (the fast
+  and slow studies hold the same largest markets, the largest 3.1 to 3.9 times
+  the median in all ten); the window's start (the same start among fast and slow
+  studies); market scale (each market divided by its mean makes study 28 faster
+  and studies 2 and 3 slower, `knobs.jsonl`). Necessary: the shared day-of-week
+  cycle. With each market's day-of-week profile removed, every one of the ten
+  studies solves in 0.11 to 0.40 s with a root gap of 0.1 to 2.5% (study 28:
+  8.7 million nodes and an unfinished proof to 5,431 nodes and 0.12 s).
+- Rung 4, why a weekly cycle does it (`toy.jsonl`). A panel built to a known
+  structure, each market its own amplitude times shared weekly shapes plus noise,
+  five seeds a cell. With one shared shape that dominates the variance (86% or
+  more), one seed of five takes 9 to 11 million nodes and hits the cap, the same
+  seed at every noise level; with a weak shape (31%) none does. With three shared
+  shapes no seed passes 280,000 nodes, even at a root gap of 17%. So a dominant
+  one-dimensional weekly pattern produces the tail, and a large root gap without
+  it does not. The reading: the design becomes a choice of groups whose halves
+  balance one amplitude, a partitioning problem whose relaxation is weak, and
+  whether 32 given amplitudes balance cleanly is the luck of the draw.
+- What the window's structure shows (`shape.jsonl`, studies 0 to 9). GeoLift:
+  the first singular component holds 0.90 of the centred variance and the
+  day-of-week profiles 0.90, the same cycle. Walmart: the first component holds
+  0.88, but the day-of-week profiles only 0.07, since its weeks carry no
+  within-week cycle; its dominant pattern spans 52 distinct periods, not 7.
+  Simulated: 0.33 and 0.11. Which of these differences keeps Walmart's 40
+  studies under 0.6 s is not established: a pattern that repeats every 7
+  periods versus one spread over 52 is the leading candidate and was not dialled
+  in the toy. The spacing of the markets' amplitudes against their residual was
+  measured and does not separate the sources (GeoLift 0.064, Walmart 0.131,
+  simulated 0.049, the last never slow).
+
+Causes: (1) the source, a daily panel about 90% one shared weekly cycle, without
+which none of the ten studies is slow; (2) the draw, which 32 markets a study
+holds: given that structure, about one study in eight cannot balance the cycle's
+amplitudes cleanly and the proof runs long. Neither is a defect: every slow
+design was proved optimal or returned with a certified gap inside its budget.
+Any PANGEO user designing on daily data with a strong weekly cycle can see the
+same minutes-long solves.
+
+Options, not taken up here: for the A/A study, a node budget on the design
+solve, since a design fixed before the coins keeps the tests exact whether or
+not it is optimal (each study then records whether its design was proved); for
+PANGEO, a design on each market's series with its day-of-week profile removed,
+or on weekly totals, which changes the design's objective and is a modelling
+choice.
+
 Not taken up: the variance corrections of Abadie et al. (CCV and TSCB, section
 4) need many treated and control units inside each cluster, and a PANGEO group
 gives one contrast; the stratified design Athey and Imbens recommend in place of
