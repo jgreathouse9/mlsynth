@@ -2383,6 +2383,87 @@ the one coin per group that PANGEO's design rests on; switchback designs
 off-topic: Tiwari and Basu (network interference), Lin et al. (differentially
 private survey proportions).
 
+### Phase 5g: stopping the design search at the data's resolution (added 2026-12-03)
+
+The design-time RCA above found the slow A/A solves spend their nodes proving
+an optimum the data cannot tell apart from its neighbours. This phase stops the
+search there, and lists the search leads found on the way.
+
+Measured, on the five slow GeoLift studies (scratch runs, single-threaded; the
+gap was emulated by passing the search a pruning bound of best / (1 + eps), so
+the incumbent passed in was shrunk but each design found inside a search was
+not; the built gap, item 1, re-times them):
+
+- Near-duplicate markets: none on GeoLift, Walmart or the simulated panels. The
+  slowness is the weak root bound (rung 2 above), not near-ties among markets,
+  and a presolve that drops a market has nothing to drop. What a tolerance drops
+  is candidate combinations (designs within the tolerance of the best found),
+  never markets.
+- The resolution of the design cost. The level of the optimal cost moves 10 to
+  13% across resamples of the design window's weeks. The difference between two
+  designs, paired on the same weeks, has a standard error near 2.5% of the cost;
+  the closest tenth of the optimum's neighbours are 4.5 to 6.5% dearer, at z of
+  1.8 to 2.5. Two paired standard errors, about 5%, is the smallest difference
+  the window resolves.
+- Tolerance against time. A tolerance of 1% or less changes the nodes by at most
+  8%. Seconds (design cost above the exact optimum's):
+
+  | study | exact | 2% | 5% | 10% |
+  | --- | --- | --- | --- | --- |
+  | 6 | 13.6 | 10.2 (+1.4%) | 9.0 (+1.4%) | 10.7 (+9.5%) |
+  | 4 | 33.0 | 17.9 (0) | 5.9 (0) | 1.2 (+5.8%) |
+  | 5 | 83.5 | 95.4 (0) | 18.9 (0) | 4.8 (+6.6%) |
+  | 15 | 114 | 126 (0) | 35.8 (0) | 5.9 (+5.9%) |
+  | 28 | 298 (certified gap) | 275 (0) | 91.8 (0, proved within 5%) | 35.1 (+6.0%) |
+  | total | 542 | 525 | 161 | 58 |
+
+  At 5% the five take 3.4 times less time and four of the five designs are the
+  exact optimum. At 10% the designs are 6 to 9.5% dearer.
+
+Items:
+
+1. The exact search honours `mip_rel_gap` / `mip_abs_gap` (building,
+   `claude/pangeo-search-gap`). Today the two gaps reach only the MIP. Every
+   search stage prunes against the incumbent's target z - max(r |z|, a) and
+   keeps only the groups below it; the dual bound stays rigorous (the least of
+   the last target and the lowest leaf bound) and gap 0 is the exact search.
+   Then re-time the five studies above with it.
+2. The noise estimate and an opt-in stop at it (own branch, after 1). A
+   leave-one-week-out paired standard error of design differences, from
+   per-week totals the scorer computes centred, in two passes (invariant 9);
+   the search stops at two of them, and the result reports the noise and the
+   gap chosen.
+3. The same rule in SYNDES and MAREX, after measuring which problem each has
+   (a weak bound, as here, or near-ties), and the rule written into the agents
+   docs.
+4. The A/A run at 1,000 studies, with the stop of item 2 or a node budget on
+   the design solve (a design fixed before the coins keeps the test exact
+   whether or not it is optimal).
+5. Merging partial designs that cover the same markets. Two partial designs
+   over the same covered markets have the same completions, so only the cheaper
+   needs searching. The cover search and the volume tree do not use this: the
+   partial designs {A,B}{C,D} and {A,C}{B,D} each get a subtree. The idea is the
+   state of the polyomino-fence dynamic program of Langlois-Remillard, Muessig,
+   Podhaisky, Roldan, Rote et al., "Optimal Polyomino Fences" (arXiv:2611.16883v1,
+   TeX source read, section 3.3: the state records which pieces are used, not
+   their order, because the objective so far is a sum the order does not
+   change). It holds here because a design's cost is a sum over its groups. The
+   state must also carry the number of groups placed while `min_pairs` can
+   bind, since the completions allowed depend on it. Measure first: log the
+   covered set at every node the search places on studies 4, 5, 15 and 28, and
+   count the nodes whose covered set was already reached at no greater cost.
+   Build a table keyed on the covered set (the cheapest cost reached) only if
+   that share is large. It prunes repeated subtrees and leaves the bound as it
+   is.
+6. A stronger lower bound, the lever the RCA points at (rung 2): open. The same
+   paper was checked for one. Its pruning against a target (section 4.1.3, best
+   known area plus 0.999) is the iterative cutoff PANGEO already runs
+   (`columns._certify`) and item 1; its footnote to section 4.2.3, removing a
+   choice for good when fixing it alone misses the target, is the reduced-cost
+   fixing PANGEO already does; its Minkowski-average bound (section 4.2.2) rests
+   on the eight symmetries of the grid and has no counterpart in the design
+   cost.
+
 ### Phase 6: Trimmed Match as an analysis estimator
 
 A separate estimator, own branch: the trimmed ratio estimator of Chen and Au
@@ -2634,7 +2715,7 @@ lands with phase 6. Phases 5b, 5c and 5d follow phase 5's held-out MDE, which
 is their measurement, and 5d uses 5c's test on its clusters. Phase 5e follows phase 5's
 closed form and backtest, needs a spend column, and adds its row to the exact paths of phases 2 and 3 as they land. 5b's inference change and its citation of the pairs path can
 land any time. Phase 5f's items go in their listed order; item 4 (the RCA)
-can run beside 1 to 3, and phase 6's interval is compared against item 2's. The rest of phase 7 after each phase lands. Phase 8 is open:
+can run beside 1 to 3, and phase 6's interval is compared against item 2's. Phase 5g's items 1 and 2 go in order, item 3 after 2, item 4 after 2 or with a node budget any time; items 5 and 6 are independent of the rest. The rest of phase 7 after each phase lands. Phase 8 is open:
 its measurement can run any time after phase 0b, and any design work waits on
 phase 5's variance.
 
