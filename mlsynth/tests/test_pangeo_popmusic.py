@@ -305,9 +305,11 @@ def _capped(monkeypatch):
 
 
 def _proof_returns(monkeypatch, pool, rows):
-    """The proof stops at its cap holding ``rows``: a design other than the one it started from."""
-    monkeypatch.setattr(vtree, "search", lambda *a, **kw: cover.CoverSearch(
-        "node_limit", np.asarray(rows, np.int64), float(_upper(pool, rows)), -np.inf, 1, stage="volume"))
+    """The proof stops at its cap holding ``rows``: a design other than the one it started from. Only the proof is
+    replaced: POPMUSIC's own trees run as they do."""
+    monkeypatch.setattr(columns, "_search_from", lambda *a, **kw: dict(
+        search="node_limit", rows=np.asarray(rows, np.int64), lower=0.0, nodes=0, kept=0, stage="volume",
+        seconds=0.0))
 
 
 def test_a_capped_proof_runs_popmusic_and_certifies_from_its_design(monkeypatch):
@@ -346,13 +348,14 @@ def test_a_capped_proof_runs_popmusic_and_certifies_from_its_design(monkeypatch)
 def test_popmusics_trees_count_in_the_search_nodes_and_the_progress_total(monkeypatch):
     """POPMUSIC's nodes are part of ``search_nodes``, which ends equal to the progress array's total."""
     n, Q = 14, 3
-    Y, idx, *_ = _arm(2, n, Q)
+    Y, idx, pool, *_ = _arm(2, n, Q)
     _capped(monkeypatch)
     monkeypatch.setattr(popmusic, "ALPHA", 4)
     monkeypatch.setattr(popmusic, "DELTA", 2)
+    _proof_returns(monkeypatch, pool, _seed_design(pool, n))
     prog = cover.new_progress()
     _, d = columns.solve_exact(idx, Y, Q, progress=prog)
-    assert d["start_popmusic_nodes"] + d.get("popmusic_nodes", 0) > 0
+    assert d["start_popmusic_nodes"] > 0 and d["popmusic_nodes"] > 0
     assert d["search_nodes"] == int(prog[cover.P_TOTAL])
 
 
@@ -379,6 +382,8 @@ def test_the_rounds_start_from_popmusics_design_not_the_proofs(monkeypatch):
     Y, idx, pool, k, root = _arm(2, n, Q)
     _capped(monkeypatch)
     seed_rows = _seed_design(pool, n)
+    opt = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10**9).rows
+    _proof_returns(monkeypatch, pool, opt)
     starts, real_cert = [], columns._certify
     monkeypatch.setattr(popmusic, "improve", lambda pl, rt, kk, q, rows, paths, limit, **kw: starts.append(
         np.array(rows)) or dict(rows=seed_rows, upper=_upper(pool, seed_rows), start_upper=_upper(pool, rows),
@@ -389,7 +394,7 @@ def test_the_rounds_start_from_popmusics_design_not_the_proofs(monkeypatch):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
         columns.solve_exact(idx, Y, Q, certify_node_limit=1)
-    assert starts and sorted(starts[0].tolist()) != sorted(seed_rows.tolist())
+    assert len(starts) == 2 and sorted(starts[1].tolist()) == sorted(np.asarray(opt).tolist())
     assert certs == [(_upper(pool, seed_rows), sorted(seed_rows.tolist()))]
 
 
@@ -498,6 +503,7 @@ def test_popmusic_on_the_start_lowers_a_poor_incumbent_before_the_proof(monkeypa
     _, d = columns.solve_exact(idx, Y, Q, start=start)
     assert proofs[0][0] < _upper(pool, seed_rows)
     assert d["start_popmusic_start"] == float(_upper(pool, seed_rows))
+    assert d["start_popmusic_upper"] == float(proofs[0][0]) < d["start_popmusic_start"]
     assert d["start_popmusic_improved"] >= 1
 
 
