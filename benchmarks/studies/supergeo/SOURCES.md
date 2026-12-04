@@ -666,3 +666,33 @@ are not used.
   1455-1494. doi:10.1214/24-EJS2234. Survey proportions with differential
   privacy; strata with many units and fixed weights.
 - Both were read for the inference phase and found off-topic for it.
+
+## yang2025deluxing
+- Reference: Yang, Y. (2025). "DeLuxing: Deep Lagrangian Underestimate Fixing
+  for Column-Generation-Based Exact Methods." Operations Research 73(3),
+  1184-1207. doi:10.1287/opre.2023.0398.
+- Read: sections 3.2 to 4.2 (pp. 1189-1192) and the abstract, from the PDF's
+  extracted text; page numbers from the printed headers.
+- Used for: Lemma 1 (p. 1191, Proposition 4 of Yang 2023), that
+  sum_{r: reduced cost > gap/k} x_r <= k - 1 is valid for the enumerated
+  set-partitioning formulation; Proposition 1 (p. 1191), that a dual vector
+  feasible over the columns with reduced cost at most gap/2 bounds every
+  column above gap/2 through c_j + <b - a_j, y>; Proposition 2 (pp.
+  1191-1192), the same for a column below gap/2 with the correction over the
+  compatible columns above it; the share of columns at most gap/2, "mostly
+  less than 15%" (p. 1190). Measured for PANGEO's node bound in phase 5g,
+  item 6 (`rlt_ipm/node_lp.py`).
+- Checks: Lemma 1 is cited from Yang (2023), Proposition 4, which was not
+  read. The proof of
+  Proposition 1 on p. 1191 rests on Lemma 1 and LP weak duality and was
+  checked as written.
+
+## yamagishi2026dualpath (read, not used)
+- Yamagishi, P. M. F., Fampa, M., & Lee, J. "The dual-path fixing strategy and
+  its application to the set-covering problem." arXiv:2601.20977v2. Theorem 1
+  (pp. 2-3): any dual-feasible point, not only the optimal one, fixes
+  variables against an incumbent, so every iterate of a dual simplex can be
+  used (section 2.3, p. 3); on set covering it fixed at most 1.4% more
+  variables than reduced-cost fixing (p. 7). It would set when a node's dual
+  simplex can stop; with the node LP measured not to help (phase 5g, item 6),
+  it was not used.

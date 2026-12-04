@@ -2502,12 +2502,63 @@ Items:
    section's decision stands: the root bound does not shorten the proofs
    measured, which are decided below the first levels.
 
-   What the measurements point at is the bound at the nodes. The LP over the
-   groups left closes most of the gap within one or two levels (24 markets,
-   Q = 4: 22% at the root, 0.75% at depth 1), while the node bound the trees
-   use keeps the root's duals. Next: on studies 28 and 5 and the 40-market,
-   Q = 3 arm, count the nodes a re-optimised dual bound at depths 2 and 3
-   would prune and what it costs a node, before building it.
+   The bound at the nodes, measured (`rlt_ipm/node_lp.py`,
+   `rlt_ipm/node_lp_vtree.py`): not the lever either. The LP over the groups
+   left closes most of the gap within one or two levels (24 markets, Q = 4:
+   22% at the root, 0.75% at depth 1), so the question was whether solving it
+   at the nodes would shorten the proofs. It would not, because the volume
+   tree already gets most of it. Its node bound is not the root's duals: each
+   node takes up to 50 volume steps from its parent's multipliers, and drops
+   groups by reduced cost (`vtree.py`).
+
+   The measurement runs a proof tree outside the library on seasonal arms of
+   16 and 20 markets, Q = 2 and 3, seeds 0 to 9, 42 estimation periods, one
+   thread. It finds the optimum by its own depth-first search, then counts
+   the nodes a proof from that optimum places under each bound. The tree
+   branches on the lowest uncovered market; the volume tree branches on the
+   market with the fewest groups left, so node counts across the two are
+   close comparisons, not exact ones. Totals over the ten seeds:
+
+   | arm | root duals | LP at every node (s) | LP at depth 1, inherited (LPs) | volume, no fixing | volume tree |
+   | --- | --- | --- | --- | --- | --- |
+   | 16, Q = 2 | 1,993 | 496 (0.5) | 901 (168) | 393 | 236 |
+   | 16, Q = 3 | 2,350 | 757 (0.7) | 758 (661) | 779 | 565 |
+   | 20, Q = 2 | 9,131 | 1,489 (1.5) | 4,428 (270) | 702 | 422 |
+   | 20, Q = 3 | 28,261 | 6,663 (6.4) | 9,363 (1,983) | 7,669 | 2,860 |
+
+   The LPs are HiGHS's dual simplex through scipy, solved from scratch; the
+   volume tree took 42 ms for its 2,860 nodes at 20 markets, Q = 3. At 12
+   markets (Q = 2 and 3, seeds 0 to 4) every bound reached a design of cost z
+   when pruning only above it, which checks their validity.
+
+   - Exact node LPs at every node are no stronger in practice than the
+     volume tree without fixing, and with fixing the volume tree places half
+     their nodes or fewer. An exact LP can at most reach that strength, so a
+     warm-started dual simplex in the tree cannot buy a better bound per
+     second. The remaining slack is the step count, and `vtree.ITERATIONS`
+     records that trade: 165, 97 and 70 thousand nodes at 20, 50 and 150
+     steps on the 40-market, Q = 3 arm, in 15.7, 17.5 and 21.6 s. More steps
+     approach the LP and cost more than they save.
+   - Solving the LP once at depth 1 and inheriting its duals matches the LP
+     at every node when trees are shallow (Q = 3), and keeps three times its
+     nodes at 20 markets, Q = 2. Solving at depth 2 only is the worst arm: it
+     solves at nearly every depth-2 node and each saves a small subtree.
+   - DeLuxing (Yang, Operations Research 73 (2025), Lemma 1, p. 1191): with
+     slack s at a node, a completion holds at most j - 1 groups whose root
+     reduced cost exceeds s/j. Its restricted LP, over the groups with
+     reduced cost at most s/2 (Proposition 1, p. 1191), had no solution at
+     551 of the 568 nodes it was tried at 12 markets, since root gaps of 18%
+     to 54% force a group above s/2 into every completion. The LP with the
+     lemma's rows for j = 2, 3, 4 added placed 0% to 8% fewer nodes than the
+     plain LP (6,468 against 6,663 at 20 markets, Q = 3).
+
+   The LP over the groups left at a node is the ceiling of any re-optimising
+   of these duals, and the volume tree is near it. A stronger bound needs a
+   stronger relaxation at the nodes (cuts, or the pair relaxation), and the
+   attempts so far are above: clique cuts lengthened the 40-market, Q = 2
+   proof, the overlapping-block bound stops near 11%, and the dual ascent on
+   the pair relaxation stalls at the column LP. Item 6 stays open with no
+   lead.
 
 ### Phase 6: Trimmed Match as an analysis estimator
 
