@@ -698,7 +698,13 @@ therefore reaches the optimum of :eq:`mip` in three steps
    first design is returned at once, with the target as its bound. The
    certify rounds below the target search exactly and only the last round
    takes the gap. POPMUSIC searches exactly. With both gaps 0 (the default)
-   the path is the exact search, node for node.
+   the path is the exact search, node for node. On the five slowest panels
+   of the GeoLift A/A study (designs drawn where no treatment is applied; 32
+   markets, :math:`Q=2`, 60 periods, one thread) the five solves took 414 s
+   with no gap, 293 s at a 2% relative gap, 79 s at 5% and 58 s at 10%.
+   Every design lay within its gap, and the slowest panel,
+   which reached the node cap without a gap and returned a design certified
+   within 1.87%, proved a design 0.50% cheaper at 2%.
 
 The LP bound is weak on this problem: on the seasonal panels below it lies 14
 to 33% under the optimum. At 20 geos and :math:`Q=3`, without the cut on
