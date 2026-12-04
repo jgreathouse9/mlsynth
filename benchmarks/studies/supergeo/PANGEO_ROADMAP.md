@@ -2422,12 +2422,29 @@ not; the built gap, item 1, re-times them):
 
 Items:
 
-1. The exact search honours `mip_rel_gap` / `mip_abs_gap` (building,
-   `claude/pangeo-search-gap`). Today the two gaps reach only the MIP. Every
-   search stage prunes against the incumbent's target z - max(r |z|, a) and
-   keeps only the groups below it; the dual bound stays rigorous (the least of
-   the last target and the lowest leaf bound) and gap 0 is the exact search.
-   Then re-time the five studies above with it.
+1. The exact search honours `mip_rel_gap` / `mip_abs_gap`: built (#1223).
+   Every search stage prunes against the incumbent's target z - max(r |z|, a)
+   and keeps only the groups below it; the dual bound stays rigorous (the least
+   of the last target and the lowest leaf bound) and gap 0 is the exact search.
+   A search with no group under its target reports the target as its bound;
+   before the fix it reported the incumbent, which lay above the optimum on
+   study 6 at 10% (30,072,723 against 29,657,487). The five studies re-timed
+   with the built gap (seconds, design cost above the gap-0 design's):
+
+   | study | gap 0 | 2% | 5% | 10% |
+   | --- | --- | --- | --- | --- |
+   | 6 | 11.7 | 8.0 (+1.4%) | 6.2 (+1.4%) | 5.6 (+1.4%) |
+   | 4 | 26.4 | 14.5 (0) | 3.9 (+4.7%) | 0.9 (+5.8%) |
+   | 5 | 70.2 | 51.0 (+1.5%) | 14.3 (+0.7%) | 1.2 (+6.6%) |
+   | 15 | 90.8 | 42.9 (+0.1%) | 16.2 (+5.2%) | 1.4 (+5.9%) |
+   | 28 | 214 (certified gap 1.87%) | 176 (-0.5%, proved) | 38.5 (+1.7%) | 48.4 (+8.1%) |
+   | total | 414 | 293 | 79 | 58 |
+
+   Every design lies within its gap, and the gap-0 node counts match the runs
+   before the build. The built gap moves the target at each new incumbent, so
+   it is faster than the emulation at 5% (79 s against 161 s) and its designs
+   are further from the optimum. At 10% study 28 is slower and dearer than at
+   5%: an early incumbent far above the optimum is searched from first.
 2. The noise estimate and an opt-in stop at it (own branch, after 1). A
    leave-one-week-out paired standard error of design differences, from
    per-week totals the scorer computes centred, in two passes (invariant 9);
@@ -2463,6 +2480,34 @@ Items:
    fixing PANGEO already does; its Minkowski-average bound (section 4.2.2) rests
    on the eight symmetries of the grid and has no counterpart in the design
    cost.
+
+   Measured since: the dual ascent of Adams, Guignard, Hahn and Hightower
+   (EJOR 180 (2007), Steps 2a, 3b and 3c, p. 990) on the pair relaxation's
+   blocks (`rlt_ipm/rlt_hg.py`). Each pass moves the master's reduced costs
+   onto its groups' blocks, pools each pair's two copies before a block is
+   solved (the block takes 70% of the pool when its partner's block has not
+   been solved in the pass and all of it when it has), and moves every LP value
+   into a constant, so every cost stays nonnegative and the bound never falls.
+   At 20 markets, Q = 4, the bound rises from the column LP's 0.401501 to
+   0.433224 in three passes (0.422757 of it from dropping the groups whose
+   block is infeasible), 17.1% of the gap the relaxation closes in full, and
+   stops; shares of 0.5, 0.9 and 1.0 stop between 16.9% and 17.1%. At 40
+   markets, Q = 2, it stays at the column LP's 4.165353 for six passes. The
+   stall is structural: at the column LP's point the groups in its support
+   have reduced cost 0, the pairs among them cost 0 on both sides, and for each
+   such group the other support groups cover the markets it leaves at no cost,
+   so its block's value is 0. Raising that value needs a pair cost below 0 on
+   one side, which a method that keeps costs nonnegative never takes. The
+   signed methods are in the table of the pair relaxation section, and that
+   section's decision stands: the root bound does not shorten the proofs
+   measured, which are decided below the first levels.
+
+   What the measurements point at is the bound at the nodes. The LP over the
+   groups left closes most of the gap within one or two levels (24 markets,
+   Q = 4: 22% at the root, 0.75% at depth 1), while the node bound the trees
+   use keeps the root's duals. Next: on studies 28 and 5 and the 40-market,
+   Q = 3 arm, count the nodes a re-optimised dual bound at depths 2 and 3
+   would prune and what it costs a node, before building it.
 
 ### Phase 6: Trimmed Match as an analysis estimator
 

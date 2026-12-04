@@ -20,6 +20,7 @@ reduced costs fit together. All single-threaded (OMP, OpenBLAS, MKL and numba at
 | `rlt_scale.py <wt> <n> <solver> <time_limit> [opt=val ...]` | builds the LP (vectorised), solves it with highspy (`simplex`, `ipm`, `pdlp`) or Clarabel (`clarabel`), and forms the weak-duality bound from the returned duals |
 | `pge.py <wt> <out.json> 40` | the pair-gap elementary inequalities (the relaxation's projection that needs no pair variables) |
 | `rlt_lag.py`, `rlt_da.py` | the Lagrangian bound by blocks: subgradient and volume steps, and a monotone dual ascent (negative results) |
+| `rlt_hg.py <wt> <n> <Q> <passes> <share> <out.json>` | the dual ascent of Adams, Guignard, Hahn and Hightower (2007, Steps 2a, 3b and 3c) on the same blocks, each pair's copies pooled before a block is solved (negative result; arms 20:4 and 40:2) |
 | `sparse_ipm.py`, `sparse_ipm2.py` | the support-restricted interior point with pair pricing (Zanetti and Gondzio), first and second version; `sparse_ipm2.py` writes a MOSEK-style log to a file |
 | `sparse_ipm_rca.py` | `sparse_ipm2.py` with the RCA's switches: `SHIFT=maxdiag\|diagrel`, `GUARD=0\|1`, `LEAVE=off`, `LEAVE_CAP=f`, `FR=<npz>`, `DUMP_AT`/`DUMP_PREFIX`; per-iteration linear-system residuals at DEBUG |
 | `iter_cost.py` | one iteration's time by step at 24 markets |
@@ -74,6 +75,9 @@ bash run_general.sh <wt> <python> <out> <n> <seed>          # n, seed: 20 0; 24 
 bash run_scaling.sh <wt> <python> <out> 1 1 1 1.5 1 2 1.25 1.25 1.5 1.5 1.75 1.75
 python -u pair_cg.py <wt> 24 4.344031 cg24_keep.log 0.5 0.1 1000000     # no pair leaves
 python -u pair_cg.py <wt> 24 4.344031 cg24_age2.log 0.5 0.1 2           # leaves after 2 rounds at zero
+# the dual ascent with complementary splits (share 0.7; also 0.5, 0.9, 1.0 at 20 markets)
+python -u rlt_hg.py <wt> 20 4 15 0.7 hg20.json
+python -u rlt_hg.py <wt> 40 2 6 0.7 hg40.json
 # the cut loop
 CHECK=1 python -u benders_pairs.py <wt> 20 5.0738116454 b20.log 2000 300
 CHECK=1 python -u benders_pairs.py <wt> 24 4.344031 b24.log 2000 3600

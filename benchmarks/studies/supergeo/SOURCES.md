@@ -191,11 +191,22 @@ read.
   quadratic assignment problem." European Journal of Operational Research
   180(3), 983-996.
 - Read: the abstract, sections 3, 4.1 and 5, and Table 2, from the PDF's
-  extracted text.
+  extracted text; for the phase 5g measurement, the Lemma (p. 987) and the
+  dual-ascent strategy with Observations 2 and 3 (pp. 989-990), page numbers
+  from the printed headers.
 - Used for: the level-2 LP is "large in size and highly degenerate" and is
   solved by a dual ascent over a Lagrangian subproblem with block-diagonal
   structure (section 5); the ascent's lower bound at each step (section 3);
   2,897 s for 200 iterations on the size-20 instance (Table 2).
+  - A linear program whose block constraints scale with one variable x_i is
+    solved by moving the block's optimal value onto x_i's cost (Lemma, p. 987).
+  - The ascent's steps: the master's coefficients spread over the block
+    variables (Step 2a); before a block is solved, the costs of each pair of
+    mirrored variables are pooled and the block takes 70% of the pool for the
+    first variable of the pair met and 100% for the second (Step 3b); the
+    master's value moves into the constant (Step 3c); every variable enters
+    Step 1 with a nonnegative reduced cost, so the bounds do not decrease
+    (p. 990; the remarks on p. 991).
 - Checks: none second-hand.
 
 ## bulhoes2018cspp
