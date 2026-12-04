@@ -332,6 +332,17 @@ def test_the_gated_search_is_the_exact_gated_search_from_the_target():
           columns._search_gated(pool, root, keep, k, 2, T, 10**8))
 
 
+def test_the_gated_search_hands_its_gap_to_the_reoptimised_stage(monkeypatch):
+    """With the plain stage capped at 50 nodes it does not prove, and the re-optimised stage under the gap from B
+    is the exact gated search from T (1,306 nodes); without the gap that stage prunes at B and places 3,008."""
+    monkeypatch.setattr(cover, "PLAIN_STAGE_LIMIT", 50)
+    pool, k, root, B, rel, T = _below_target(4, 16)
+    keep = np.arange(len(pool))
+    a = columns._search_gated(pool, root, keep, k, 2, B, 10**8, gap=(rel, 0.0))
+    assert a.stage == "reoptimised"
+    _same(a, columns._search_gated(pool, root, keep, k, 2, T, 10**8))
+
+
 def test_the_proof_from_a_design_is_the_exact_proof_from_the_target():
     pool, k, root, B, rel, T = _below_target()
     rows = np.zeros(0, np.int64)

@@ -26771,6 +26771,12 @@ timeout = 900.0
   models = "the re-optimised search's dual bound above the branches it pruned against the target"
 
   [[target.mutant]]
+  id = "the-gated-reoptimised-stage-is-exact"
+  find = "max(int(node_limit) - nodes, 0), progress=progress, gap=gap)"
+  replace = "max(int(node_limit) - nodes, 0), progress=progress)"
+  models = "the gated search's re-optimised stage run without the gap"
+
+  [[target.mutant]]
   id = "the-gated-plain-stage-is-exact"
   find = "budget, progress=progress, rel_gap=gap[0], abs_gap=gap[1])"
   replace = "budget, progress=progress)"
