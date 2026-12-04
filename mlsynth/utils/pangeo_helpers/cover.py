@@ -509,8 +509,8 @@ def _search(pool, root, keep, k, Q, best_up, node_limit, fixed, prog, rel=0.0, a
         if k_rem > 0 or upper >= best_up:
             return CoverSearch("proved", np.zeros(0, np.int64), float(best_up), float(best_up), 0)
         return CoverSearch("proved", fixed, float(upper), float(min(upper, T0 - g2 * T0)), 0)
-    if keep.size == 0:
-        return CoverSearch("proved", keep, float(best_up), float(best_up), 0)
+    if keep.size == 0:                       # no group fits under the target, so no design lies below it
+        return CoverSearch("proved", keep, float(best_up), float(gap_target(float(best_up), rel, ab)), 0)
     rows = np.ascontiguousarray(pool.members[keep], dtype=np.int64)
     lo = np.ascontiguousarray(shifted[keep], dtype=float)
     tlo = np.ascontiguousarray(pool.cost_lo[keep], dtype=float)

@@ -1114,8 +1114,9 @@ def _search_reopt(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up:
     and nodes are pruned against the incumbent's gap target (:func:`.cover.gap_target`), and the lower bound is the
     least of the last incumbent's target and the branches' bounds."""
     keep = np.asarray(keep, dtype=np.int64)
-    if keep.size == 0:
-        return cover.CoverSearch("proved", keep, float(best_up), float(best_up), 0)
+    if keep.size == 0:                       # no group fits under the target, so no design lies below it
+        return cover.CoverSearch("proved", keep, float(best_up),
+                                 float(cover.gap_target(float(best_up), float(gap[0]), float(gap[1]))), 0)
     n = int(pool.unit_indices.size)
     held = np.zeros(n, dtype=bool)
     mem = pool.members[keep]

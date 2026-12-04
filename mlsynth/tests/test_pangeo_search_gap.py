@@ -172,10 +172,41 @@ def test_the_reoptimised_search_honours_the_gap(seed, rel, ab):
         assert res.rows.size == 0
 
 
+# --- nothing to search ------------------------------------------------------------------------------------------
+# A caller keeps only the groups whose reduced cost fits under the gap target, so an empty set proves no design lies
+# below the target T, not below the incumbent: the lower bound is T. Reporting the incumbent put a bound above the
+# optimum on GeoLift study 6 at a 10% gap (30,072,723 against 29,657,487).
+
+@pytest.mark.parametrize("which", ["cover", "vtree", "reopt"])
+def test_a_search_with_nothing_to_search_under_a_gap_reports_its_target(which):
+    _, _, pool, k, root = _arm(1, 12, 2)
+    B, _ = _optimum(pool, root, k, 2)
+    empty = np.zeros(0, np.int64)
+    if which == "cover":
+        res = cover.search(pool, root, empty, k, 2, B * 1.05, 10**6, rel_gap=0.1)
+    elif which == "vtree":
+        res = vtree.search(pool, root, empty, k, B * 1.05, 10**6, rel_gap=0.1)
+    else:
+        res = columns._search_reopt(pool, root, empty, k, 2, B * 1.05, 10**6, gap=(0.1, 0.0))
+    assert res.status == "proved"
+    assert res.lower == cover.gap_target(B * 1.05, 0.1, 0.0) < B
+
+
+def test_a_gap_whose_target_is_under_the_root_bound_reports_a_bound_at_most_the_optimum():
+    """At a 50% gap the target of any design lies under the root bound, so no group is kept and the search proves
+    at once; its dual bound is the target, under the optimum."""
+    Y, idx, pool, k, root = _arm(1, 12, 2)
+    z_up, _ = _optimum(pool, root, k, 2)
+    _, d = columns.solve_exact(idx, Y, 2, mip_rel_gap=0.5)
+    assert d["backend"] == "search" and d["status"] == "optimal"
+    assert d["dual_bound"] <= z_up
+    assert d["dual_bound"] == pytest.approx(0.5 * d["objective_upper"], rel=1e-12)
+
+
 # --- solve_exact -------------------------------------------------------------------------------------------------
 
 @settings(max_examples=12, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(seed=st.integers(0, 10_000), n=st.sampled_from([10, 12, 14]), rel=st.floats(0, 0.3),
+@given(seed=st.integers(0, 10_000), n=st.sampled_from([10, 12, 14]), rel=st.floats(0, 0.9),
        ab=st.floats(0, 3.0), limit=st.sampled_from([1, 50, None]))
 def test_solve_exact_reports_a_design_within_the_gap_and_a_rigorous_dual_bound(seed, n, rel, ab, limit):
     """Every search path (proved at once, the window and the proof from a design, the certify rounds after a

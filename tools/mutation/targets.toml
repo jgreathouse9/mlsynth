@@ -26633,6 +26633,12 @@ test-command = "python -m pytest mlsynth/tests/test_pangeo_search_gap.py -q -p n
 timeout = 900.0
 
   [[target.mutant]]
+  id = "an-empty-search-reports-the-incumbent"
+  find = "float(gap_target(float(best_up), rel, ab)), 0)"
+  replace = "float(best_up), 0)"
+  models = "a cover search with no group under the target reporting the incumbent, not the target, as its bound"
+
+  [[target.mutant]]
   id = "the-gap-is-ignored"
   find = "    if not (rel > 0.0 or ab > 0.0) or not np.isfinite(z):\n        return z"
   replace = "    if True:\n        return z"
@@ -26687,6 +26693,12 @@ test-command = "python -m pytest mlsynth/tests/test_pangeo_search_gap.py -q -p n
 timeout = 900.0
 
   [[target.mutant]]
+  id = "an-empty-proof-reports-the-incumbent"
+  find = "float(cover.gap_target(float(best_up), float(rel_gap), float(abs_gap))), 0, stage=\"volume\")"
+  replace = "float(best_up), 0, stage=\"volume\")"
+  models = "a volume-tree proof with no group under the target reporting the incumbent, not the target, as its bound"
+
+  [[target.mutant]]
   id = "the-tree-starts-at-the-incumbent"
   find = "    tgt = _gap_target(best, rel, ab)\n    lowest = np.inf"
   replace = "    tgt = best\n    lowest = np.inf"
@@ -26733,6 +26745,12 @@ name = "pangeo-search-gap-columns"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_search_gap.py -q -p no:cacheprovider -x -W ignore"
 timeout = 900.0
+
+  [[target.mutant]]
+  id = "an-empty-reopt-reports-the-incumbent"
+  find = "float(cover.gap_target(float(best_up), float(gap[0]), float(gap[1]))), 0)"
+  replace = "float(best_up), 0)"
+  models = "the re-optimised search with no group under the target reporting the incumbent, not the target, as its bound"
 
   [[target.mutant]]
   id = "the-cutoff-ignores-the-gap"

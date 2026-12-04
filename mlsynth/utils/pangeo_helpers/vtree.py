@@ -660,7 +660,8 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     prog[cover.P_DEPTH] = prog[cover.P_ROOT_DONE] = prog[cover.P_ROOT_TOTAL] = 0.0
     keep = np.asarray(keep, dtype=np.int64)
     if keep.size == 0:
-        res = CoverSearch("proved", keep, float(best_up), float(best_up), 0, stage="volume")
+        res = CoverSearch("proved", keep, float(best_up),        # no group fits under the target
+                          float(cover.gap_target(float(best_up), float(rel_gap), float(abs_gap))), 0, stage="volume")
     else:
         n = int(pool.unit_indices.size)
         mem = np.ascontiguousarray(pool.members[keep], dtype=np.int64)
