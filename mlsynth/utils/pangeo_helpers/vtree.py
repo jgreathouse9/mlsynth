@@ -80,6 +80,7 @@ import numpy as np
 
 from ...exceptions import MlsynthConfigError
 from . import cover
+from .cover import gap_target as _gap_target
 from .cover import CoverSearch, P_DEPTH, P_INCUMBENT, P_NODES, P_ROOT_DONE, P_ROOT_TOTAL, P_TOTAL
 
 try:  # numba is the optional ``fast`` extra, as for :mod:`.cover`
@@ -429,8 +430,9 @@ def _low(x, ax, m):  # pragma: no cover - compiled
 
 @njit(cache=_CACHE, nogil=True)
 def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - compiled; checked through search
-          fix, node_limit, prog, every, kappa):
-    """Depth-first search with a volume bound at every node. Returns (status, best, design positions, nodes,
+          fix, node_limit, prog, every, kappa, rel, ab):
+    """Depth-first search with a volume bound at every node, pruned at the incumbent's gap target
+    (:func:`.cover.gap_target` with ``rel`` and ``ab``). Returns (status, best, design positions, nodes,
     lowest leaf lower bound)."""
     C, W = mem.shape
     Wd = gm.shape[1]
@@ -467,6 +469,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     act = np.empty(C, dtype=np.int64)
     pf = np.empty(n)
     best = best0
+    tgt = _gap_target(best, rel, ab)
     lowest = np.inf
     nodes = 0
     status = 0
@@ -515,6 +518,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                     up = us + (_gam(d + 3) * ua + _gam(2) * abs(us) + _ETA)
                     if up < best:
                         best = up
+                        tgt = _gap_target(best, rel, ab)
                         dsize = d + 1
                         for e in range(d + 1):
                             design[e] = chosen[e]
@@ -557,7 +561,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 pin[u] = pis[d - 1, u]
             s_in = sig[d - 1]
         f_lo = _low(flo[d], fab[d], d)
-        target = best - f_lo
+        target = tgt - f_lo
         s_out, _, _ = _volume(mem, clo, buf, off[d], nopen[d], unc[d], n, kk, pin, s_in, target, T,
                               pib, xt, xbar, v, r0, r1, pit, rcv, act, pf, kappa)
         L = _bound_at(mem, clo, buf, off[d], nopen[d], pib, s_out, unc[d], n, kk, rcl)
@@ -565,7 +569,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
         tot = tot - (_gam(2) * abs(tot) + _ETA)
         ncand[d] = 0
         cpos[d] = 0
-        if tot >= best:
+        if tot >= tgt:
             if d == 0:
                 break
             d -= 1
@@ -580,7 +584,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 if lo > 0.0:
                     tj = L + lo + f_lo
                     tj = tj - (_gam(3) * (abs(L) + lo + abs(f_lo)) + _ETA)
-                    if tj >= best:
+                    if tj >= tgt:
                         continue
                 buf[off[d] + m] = buf[off[d] + i]
                 m += 1
@@ -624,7 +628,8 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
 
 
 def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterations: Optional[int] = None,
-           fix: bool = True, progress: Optional[np.ndarray] = None, kappa: Optional[float] = None) -> CoverSearch:
+           fix: bool = True, progress: Optional[np.ndarray] = None, kappa: Optional[float] = None,
+           rel_gap: float = 0.0, abs_gap: float = 0.0) -> CoverSearch:
     """Search the exact covers of the arm by the pool rows ``keep`` for one with at least ``k`` groups whose upper
     bound is below ``best_up``, bounding every node by the volume algorithm from ``root``'s duals (``pi``,
     ``sigma``), at most ``iterations`` steps a node (``ITERATIONS`` when None), dropping groups by reduced cost at
@@ -632,7 +637,9 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     :class:`.cover.CoverSearch` with ``stage="volume"``. ``progress`` (:func:`.cover.new_progress`) receives the
     tree's counts while it runs and when it ends; the result does not depend on it. ``kappa`` (``PRICING_KAPPA``
     when None) sets how far the multipliers move between passes over every open group; it changes the time taken
-    and nothing else, and 0 prices every group at every step."""
+    and nothing else, and 0 prices every group at every step. ``rel_gap`` and ``abs_gap`` prune against the
+    incumbent's gap target as :func:`.cover.search` does, and ``lower`` is then the least of the last incumbent's
+    target and the lowest leaf bound."""
     if int(node_limit) < 0:
         raise MlsynthConfigError(f"node_limit must be non-negative; got {node_limit}.")
     steps = ITERATIONS if iterations is None else int(iterations)
@@ -642,6 +649,7 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     if not (np.isfinite(kap) and kap >= 0.0):
         raise MlsynthConfigError(f"kappa must be finite and non-negative; got {kappa}.")
     cover._check_progress(progress)
+    cover.check_gap(rel_gap, abs_gap)
     prog = cover.new_progress() if progress is None else progress
     base = float(prog[cover.P_TOTAL])
     prog[cover.P_SEARCHES] += 1.0
@@ -652,7 +660,8 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     prog[cover.P_DEPTH] = prog[cover.P_ROOT_DONE] = prog[cover.P_ROOT_TOTAL] = 0.0
     keep = np.asarray(keep, dtype=np.int64)
     if keep.size == 0:
-        res = CoverSearch("proved", keep, float(best_up), float(best_up), 0, stage="volume")
+        res = CoverSearch("proved", keep, float(best_up),        # no group fits under the target
+                          float(cover.gap_target(float(best_up), float(rel_gap), float(abs_gap))), 0, stage="volume")
     else:
         n = int(pool.unit_indices.size)
         mem = np.ascontiguousarray(pool.members[keep], dtype=np.int64)
@@ -660,9 +669,10 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
             mem, _group_masks(mem, _words(n)), np.ascontiguousarray(pool.cost_lo[keep], dtype=float),
             np.ascontiguousarray(pool.cost_up[keep], dtype=float), n, int(k),
             np.ascontiguousarray(root.pi, dtype=float), float(max(root.sigma, 0.0)), float(best_up), steps,
-            bool(fix), int(node_limit), prog, max(int(PROGRESS_EVERY), 1), kap)
+            bool(fix), int(node_limit), prog, max(int(PROGRESS_EVERY), 1), kap, float(rel_gap), float(abs_gap))
         res = CoverSearch("node_limit" if st else "proved", keep[pos], float(upper),
-                          float(min(upper, lowest)), int(nodes), stage="volume")
+                          float(min(cover.gap_target(float(upper), float(rel_gap), float(abs_gap)), lowest)),
+                          int(nodes), stage="volume")
     prog[cover.P_NODES] = float(res.nodes)
     prog[cover.P_TOTAL] = base + float(res.nodes)
     prog[cover.P_INCUMBENT] = res.upper

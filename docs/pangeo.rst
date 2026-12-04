@@ -685,6 +685,26 @@ therefore reaches the optimum of :eq:`mip` in three steps
    stops leaves the MIPs to run as they would without it. From the optimum,
    on one thread, it proved a 40-geo :math:`Q=3` arm in 17.5 s, where the
    search above with the root duals took 573 s.
+#. A stated gap. ``mip_rel_gap`` and ``mip_abs_gap`` bind these searches as
+   they bind the MIP. With an incumbent of upper bound :math:`z`, every search
+   prunes, eliminates and fixes against the target
+   :math:`T(z) = z - \max(r|z|, a)` instead of :math:`z`, for the relative gap
+   :math:`r` and the absolute gap :math:`a`. A design found below its
+   incumbent becomes the incumbent and moves the target. A search that ends
+   has proved that no design costs less than the target of its last
+   incumbent, so it reports the lower of that target and its lowest leaf
+   bound as the dual bound, and the design is within the gap of the optimum.
+   When the target lies under the root bound, no pair fits under it and the
+   first design is returned at once, with the target as its bound. The
+   certify rounds below the target search exactly and only the last round
+   takes the gap. POPMUSIC searches exactly. With both gaps 0 (the default)
+   the path is the exact search, node for node. On the five slowest panels
+   of the GeoLift A/A study (designs drawn where no treatment is applied; 32
+   markets, :math:`Q=2`, 60 periods, one thread) the five solves took 414 s
+   with no gap, 293 s at a 2% relative gap, 79 s at 5% and 58 s at 10%.
+   Every design lay within its gap, and the slowest panel,
+   which reached the node cap without a gap and returned a design certified
+   within 1.87%, proved a design 0.50% cheaper at 2%.
 
 The LP bound is weak on this problem: on the seasonal panels below it lies 14
 to 33% under the optimum. At 20 geos and :math:`Q=3`, without the cut on

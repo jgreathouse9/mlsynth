@@ -20887,7 +20887,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-lowest-leaf-is-left-out-of-the-lower-bound"
-  find = "                       float(min(upper, lowest)), int(nodes))"
+  find = "                       float(min(gap_target(float(upper), rel, ab), lowest)), int(nodes))"
   replace = "                       float(upper), int(nodes))"
   models = "the lower bound taken as the design's own upper bound, which claims a zero gap and a bound above the design's computed cost, when only the least of it and the lowest leaf's lower bound is proved"
 
@@ -20929,7 +20929,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-searches-only-the-negative-reduced-costs"
-  find = "        keep = np.flatnonzero(root.reduced_costs <= _up(z_up - Fraction(root.bound)))"
+  find = "        keep = np.flatnonzero(root.reduced_costs <= _up(_cutoff(z_up, gap) - Fraction(root.bound)))"
   replace = "        keep = np.flatnonzero(root.reduced_costs <= 0.0)"
   models = "the margin z - L replaced by 0, which leaves out groups that can be in a cheaper design, so the search proves the optimum of a smaller problem and reports it as the arm's"
 
@@ -23677,14 +23677,14 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "no-branch-is-pruned-by-its-bound"
-  find = "        if bound >= best:\n            continue"
+  find = "        if bound >= cover.gap_target(best, rel, ab):\n            continue"
   replace = "        if False:\n            continue"
   models = "every first-level branch searched whatever its residual bound, which at 40 geos would search the 30 of 67 branches the residual LP proves out"
 
   [[target.mutant]]
   id = "the-branches-search-with-the-root-duals"
-  find = "        res = cover.search(pool, duals, left, k, Q, best, node_limit - nodes - 1, fixed=(j,), progress=progress)"
-  replace = "        res = cover.search(pool, root, left, k, Q, best, node_limit - nodes - 1, fixed=(j,), progress=progress)"
+  find = "        res = cover.search(pool, duals, left, k, Q, best, node_limit - nodes - 1, fixed=(j,), progress=progress,"
+  replace = "        res = cover.search(pool, root, left, k, Q, best, node_limit - nodes - 1, fixed=(j,), progress=progress,"
   models = "the residual LP solved and its duals dropped, so below the first level the search prunes as the plain one does and the re-optimisation buys only the branch bounds"
 
   [[target.mutant]]
@@ -23783,8 +23783,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-reoptimised-stage-gets-the-whole-limit"
-  find = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress)"
-  replace = "    rest = _search_reopt(pool, root, keep, k, Q, best, int(node_limit), progress=progress)"
+  find = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress, gap=gap)"
+  replace = "    rest = _search_reopt(pool, root, keep, k, Q, best, int(node_limit), progress=progress, gap=gap)"
   models = "the node limit given to each stage in full, so the gated search may place twice it"
 
   [[target.mutant]]
@@ -23833,8 +23833,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-stage-is-not-reported"
-  find = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
+  find = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
+  replace = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
   models = "the diagnostics naming re-optimisation whatever stage proved"
 
 [[target]]
@@ -24352,20 +24352,20 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-proof-after-the-first-mip-is-not-watched"
-  find = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress)"
-  replace = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=None)"
+  find = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)"
+  replace = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=None, gap=gap)"
   models = "the second search run without the array, so its nodes, often most of a solve's, never show"
 
   [[target.mutant]]
   id = "the-reoptimised-stage-is-not-watched"
-  find = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress)"
-  replace = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0))"
+  find = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress, gap=gap)"
+  replace = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), gap=gap)"
   models = "the re-optimised stage run without the array, so a gated search's total shows only its plain stage"
 
   [[target.mutant]]
   id = "the-quick-search-is-not-watched"
-  find = "        found = _search(pool, root, k, max_size, quick, progress=progress)"
-  replace = "        found = _search(pool, root, k, max_size, quick)"
+  find = "        found = _search(pool, root, k, max_size, quick, progress=progress, gap=gap)"
+  replace = "        found = _search(pool, root, k, max_size, quick, gap=gap)"
   models = "the quick search run without the array"
 
   [[target.mutant]]
@@ -24454,8 +24454,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-branches-are-built-in-full-first"
-  find = "    for j, bound, left, duals in _iter_branches(pool, root, keep, k, cliques, best_up=best):"
-  replace = "    for j, bound, left, duals in list(_iter_branches(pool, root, keep, k, cliques, best_up=best)):"
+  find = "    for j, bound, left, duals in _iter_branches(pool, root, keep, k, cliques, best_up=cover.gap_target(best, rel, ab)):"
+  replace = "    for j, bound, left, duals in list(_iter_branches(pool, root, keep, k, cliques, best_up=cover.gap_target(best, rel, ab))):"
   models = "the re-optimised search solving every branch's LP and holding every branch's duals before its first search: 14 GB and a kill on a 40-geo Q = 3 arm"
 
   [[target.mutant]]
@@ -24562,20 +24562,20 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-window-proofs-stage-is-not-reported"
-  find = "        if rows_from is not None:\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "        if rows_from is not None:\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
+  find = "        if rows_from is not None:\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
+  replace = "        if rows_from is not None:\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
   models = "the diagnostics naming re-optimisation whatever stage proved the design from the window"
 
   [[target.mutant]]
   id = "the-window-ignores-the-search-node-limit"
-  find = "                                     min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)), progress=progress)"
-  replace = "                                     int(cover.WINDOW_NODE_LIMIT), progress=progress)"
+  find = "                                     min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)), progress=progress,"
+  replace = "                                     int(cover.WINDOW_NODE_LIMIT), progress=progress,"
   models = "a caller's search_node_limit not holding the window search, so a solve asked for a short search runs up to 20 million window nodes"
 
   [[target.mutant]]
   id = "the-window-search-is-not-watched"
-  find = "                                     min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)), progress=progress)"
-  replace = "                                     min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)), progress=None)"
+  find = "                                     min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)), progress=progress,"
+  replace = "                                     min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)), progress=None,"
   models = "the window search run without the progress array, so its nodes never show and the array's total falls short of search_nodes"
 
   [[target.mutant]]
@@ -24624,8 +24624,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-fixing-threshold-is-below-the-incumbent"
-  find = "                    if tj >= best:\n                        continue"
-  replace = "                    if tj >= best - 0.5 * abs(best):\n                        continue"
+  find = "                    if tj >= tgt:\n                        continue"
+  replace = "                    if tj >= tgt - 0.5 * abs(tgt):\n                        continue"
   models = "groups fixed out when their bound reaches half the incumbent, below it, so groups of a design cheaper than the incumbent are dropped and the tree proves the optimum of a smaller problem"
 
   [[target.mutant]]
@@ -24666,8 +24666,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stage-is-not-named"
-  find = "                          float(min(upper, lowest)), int(nodes), stage=\"volume\")"
-  replace = "                          float(min(upper, lowest)), int(nodes))"
+  find = "                          int(nodes), stage=\"volume\")"
+  replace = "                          int(nodes))"
   models = "the tree's result not naming its stage, so the diagnostics cannot say which search proved the design"
 
 [[target]]
@@ -24678,8 +24678,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-is-the-gated-search"
-  find = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       progress=progress)"
-  replace = "    res = _search_gated(pool, root, keep, k, Q, _up(z_up), node_limit, progress=progress)"
+  find = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       progress=progress, rel_gap=gap[0], abs_gap=gap[1])"
+  replace = "    res = _search_gated(pool, root, keep, k, Q, _up(z_up), node_limit, progress=progress, gap=gap)"
   models = "the proof run by the gated search, which bounds every node with the root's duals: 573 s against 17.5 s from the optimum on a 40-geo Q = 3 arm"
 
   [[target.mutant]]
@@ -24696,8 +24696,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-is-not-watched"
-  find = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       progress=progress)"
-  replace = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)))"
+  find = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       progress=progress, rel_gap=gap[0], abs_gap=gap[1])"
+  replace = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       rel_gap=gap[0], abs_gap=gap[1])"
   models = "the proof not reporting through the progress array, so its nodes are missing from the total a caller reads"
 
 [[target]]
@@ -24780,8 +24780,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-cutoff-is-not-capped-at-the-incumbent"
-  find = "        last = U >= best_up\n        if last:\n            U = best_up"
-  replace = "        last = U >= best_up"
+  find = "        last = U >= T\n        if last:\n            U = best_up"
+  replace = "        last = U >= T"
   models = "the last round searching below a cutoff above the incumbent, more nodes than the plain proof for nothing"
 
   [[target.mutant]]
@@ -24816,7 +24816,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-groups-kept-are-the-incumbents"
-  find = "        keep = np.flatnonzero(root.reduced_costs <= _up(U - L))"
+  find = "        keep = np.flatnonzero(root.reduced_costs <= _up(min(U, T) - L))"
   replace = "        keep = np.flatnonzero(root.reduced_costs <= _up(best_up - L))"
   models = "every round searching the groups the incumbent keeps, so a low cutoff saves nothing"
 
@@ -26625,3 +26625,207 @@ timeout = 900.0
   find = "                        for frame in (pre_df, post_df))"
   replace = "                        for frame in (post_df, pre_df))"
   models = "the spend panels read in the wrong order, so incremental spend changes sign"
+
+[[target]]
+name = "pangeo-search-gap-cover"
+module-path = "mlsynth/utils/pangeo_helpers/cover.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_search_gap.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "an-empty-search-reports-the-incumbent"
+  find = "float(gap_target(float(best_up), rel, ab)), 0)"
+  replace = "float(best_up), 0)"
+  models = "a cover search with no group under the target reporting the incumbent, not the target, as its bound"
+
+  [[target.mutant]]
+  id = "the-gap-is-ignored"
+  find = "    if not (rel > 0.0 or ab > 0.0) or not np.isfinite(z):\n        return z"
+  replace = "    if True:\n        return z"
+  models = "a gap accepted and reported while every search still prunes at the incumbent, the exact search's cost under a requested tolerance"
+
+  [[target.mutant]]
+  id = "the-absolute-gap-is-dropped"
+  find = "    if ab > g:\n        g = ab"
+  replace = "    if False:\n        g = ab"
+  models = "mip_abs_gap read by the search and never applied"
+
+  [[target.mutant]]
+  id = "an-infinite-incumbent-gets-a-nan-target"
+  find = "or not np.isfinite(z):\n        return z"
+  replace = ":\n        return z"
+  models = "inf - rel * inf = nan as the first target, so no node is ever pruned (nan >= x is false) and nothing proved"
+
+  [[target.mutant]]
+  id = "the-first-threshold-ignores-the-gap"
+  find = "    thr = _threshold(gap_target(best_up, rel, ab), muS)\n    lowest = np.inf"
+  replace = "    thr = _threshold(best_up, muS)\n    lowest = np.inf"
+  models = "the incumbent passed in pruned at its own bound, the gap applied only after the search finds a design"
+
+  [[target.mutant]]
+  id = "a-new-incumbent-drops-the-gap"
+  find = "                thr = _threshold(gap_target(best_up, rel, ab), muS)"
+  replace = "                thr = _threshold(best_up, muS)"
+  models = "the gap applied to the incumbent passed in and lost at the first design the search finds"
+
+  [[target.mutant]]
+  id = "the-bound-is-the-incumbent-not-its-target"
+  find = "                       float(min(gap_target(float(upper), rel, ab), lowest)), int(nodes))"
+  replace = "                       float(min(upper, lowest)), int(nodes))"
+  models = "a dual bound above designs the search pruned against the target, a certificate for a gap it did not prove"
+
+  [[target.mutant]]
+  id = "the-gap-is-not-checked"
+  find = "    check_gap(rel_gap, abs_gap)\n    prog = new_progress()"
+  replace = "    prog = new_progress()"
+  models = "a negative or non-finite gap accepted by the cover search"
+
+  [[target.mutant]]
+  id = "a-relative-gap-of-one-is-accepted"
+  find = "    if float(rel_gap) >= 1.0:"
+  replace = "    if float(rel_gap) > 1.0:"
+  models = "rel_gap 1 accepted, a target of zero and a proof that proves nothing"
+
+[[target]]
+name = "pangeo-search-gap-vtree"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_search_gap.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "an-empty-proof-reports-the-incumbent"
+  find = "float(cover.gap_target(float(best_up), float(rel_gap), float(abs_gap))), 0, stage=\"volume\")"
+  replace = "float(best_up), 0, stage=\"volume\")"
+  models = "a volume-tree proof with no group under the target reporting the incumbent, not the target, as its bound"
+
+  [[target.mutant]]
+  id = "the-tree-starts-at-the-incumbent"
+  find = "    tgt = _gap_target(best, rel, ab)\n    lowest = np.inf"
+  replace = "    tgt = best\n    lowest = np.inf"
+  models = "the volume tree pruning at the incumbent passed in, the gap applied only after it finds a design"
+
+  [[target.mutant]]
+  id = "the-tree-drops-the-gap-at-a-new-incumbent"
+  find = "                        tgt = _gap_target(best, rel, ab)\n                        dsize"
+  replace = "                        dsize"
+  models = "the volume tree's target left at the old incumbent's after a cheaper design, pruning less than asked"
+
+  [[target.mutant]]
+  id = "the-tree-prunes-at-the-incumbent"
+  find = "        if tot >= tgt:"
+  replace = "        if tot >= best:"
+  models = "the node prune ignoring the gap, the exact tree's nodes under a requested tolerance"
+
+  [[target.mutant]]
+  id = "fixing-ignores-the-gap"
+  find = "                    if tj >= tgt:"
+  replace = "                    if tj >= best:"
+  models = "reduced-cost fixing at a node against the incumbent, keeping groups the target rules out"
+
+  [[target.mutant]]
+  id = "the-tree-is-not-given-the-gap"
+  find = "kap, float(rel_gap), float(abs_gap))"
+  replace = "kap, 0.0, 0.0)"
+  models = "vtree.search accepting a gap and running the exact tree"
+
+  [[target.mutant]]
+  id = "the-tree-bound-is-the-incumbent"
+  find = "                          float(min(cover.gap_target(float(upper), float(rel_gap), float(abs_gap)), lowest)),"
+  replace = "                          float(min(upper, lowest)),"
+  models = "the volume tree's dual bound above designs it pruned against the target"
+
+  [[target.mutant]]
+  id = "the-tree-gap-is-not-checked"
+  find = "    cover.check_gap(rel_gap, abs_gap)\n"
+  replace = "    pass\n"
+  models = "a negative or non-finite gap accepted by the volume tree"
+
+[[target]]
+name = "pangeo-search-gap-columns"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_search_gap.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "an-empty-reopt-reports-the-incumbent"
+  find = "float(cover.gap_target(float(best_up), float(gap[0]), float(gap[1]))), 0)"
+  replace = "float(best_up), 0)"
+  models = "the re-optimised search with no group under the target reporting the incumbent, not the target, as its bound"
+
+  [[target.mutant]]
+  id = "the-cutoff-ignores-the-gap"
+  find = "    if not (gap[0] > 0.0 or gap[1] > 0.0):\n        return Fraction(z_up)"
+  replace = "    if True:\n        return Fraction(z_up)"
+  models = "reduced-cost fixing and the certify rounds' last cutoff at the incumbent, not its target"
+
+  [[target.mutant]]
+  id = "the-quick-search-keeps-groups-above-the-target"
+  find = "        keep = np.flatnonzero(root.reduced_costs <= _up(_cutoff(z_up, gap) - Fraction(root.bound)))\n    else:"
+  replace = "        keep = np.flatnonzero(root.reduced_costs <= _up(z_up - Fraction(root.bound)))\n    else:"
+  models = "the quick search keeping groups the target rules out"
+
+  [[target.mutant]]
+  id = "the-quick-search-is-exact"
+  find = "progress=progress, rel_gap=gap[0], abs_gap=gap[1])\n    rows = res.rows"
+  replace = "progress=progress)\n    rows = res.rows"
+  models = "the quick search ignoring the gap it is given"
+
+  [[target.mutant]]
+  id = "a-branch-is-pruned-at-the-incumbent"
+  find = "        if bound >= cover.gap_target(best, rel, ab):"
+  replace = "        if bound >= best:"
+  models = "the re-optimised search searching a branch whose residual bound reaches the target"
+
+  [[target.mutant]]
+  id = "the-branch-search-is-exact"
+  find = "fixed=(j,), progress=progress,\n                           rel_gap=rel, abs_gap=ab)"
+  replace = "fixed=(j,), progress=progress)"
+  models = "each branch of the re-optimised search run without the gap"
+
+  [[target.mutant]]
+  id = "the-reopt-bound-is-the-incumbent"
+  find = "float(min(cover.gap_target(best, rel, ab), lowest))"
+  replace = "float(min(best, lowest))"
+  models = "the re-optimised search's dual bound above the branches it pruned against the target"
+
+  [[target.mutant]]
+  id = "the-gated-reoptimised-stage-is-exact"
+  find = "max(int(node_limit) - nodes, 0), progress=progress, gap=gap)"
+  replace = "max(int(node_limit) - nodes, 0), progress=progress)"
+  models = "the gated search's re-optimised stage run without the gap"
+
+  [[target.mutant]]
+  id = "the-gated-plain-stage-is-exact"
+  find = "budget, progress=progress, rel_gap=gap[0], abs_gap=gap[1])"
+  replace = "budget, progress=progress)"
+  models = "the gated search's plain stage ignoring the gap"
+
+  [[target.mutant]]
+  id = "the-proof-keeps-groups-above-the-target"
+  find = "    keep = np.flatnonzero(root.reduced_costs <= _up(_cutoff(z_up, gap) - Fraction(root.bound)))\n    res = vtree"
+  replace = "    keep = np.flatnonzero(root.reduced_costs <= _up(z_up - Fraction(root.bound)))\n    res = vtree"
+  models = "the proof from a design keeping groups the target rules out"
+
+  [[target.mutant]]
+  id = "the-proof-is-exact"
+  find = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1])"
+  replace = "                       progress=progress)"
+  models = "the proof from a design ignoring the gap"
+
+  [[target.mutant]]
+  id = "the-last-round-is-at-the-incumbent"
+  find = "        last = U >= T\n"
+  replace = "        last = U >= best_up\n"
+  models = "the certify rounds climbing to the incumbent past a target that already ends them"
+
+  [[target.mutant]]
+  id = "every-round-takes-the-gap"
+  find = "        rg = gap if last else (0.0, 0.0)"
+  replace = "        rg = gap"
+  models = "a round below the target pruned at its cutoff's target, certifying less than its cutoff"
+
+  [[target.mutant]]
+  id = "the-solve-drops-the-gap"
+  find = "    gap = (mip_rel_gap, mip_abs_gap)                  # the searches' gap"
+  replace = "    gap = (0.0, 0.0)                  # the searches' gap"
+  models = "solve_exact passing mip_rel_gap to the MIP only, the search proving to zero gap"
