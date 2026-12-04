@@ -696,3 +696,78 @@ are not used.
   variables than reduced-cost fixing (p. 7). It would set when a node's dual
   simplex can stop; with the node LP measured not to help (phase 5g, item 6),
   it was not used.
+
+## liu2019lpbundle
+- Reference: Liu, S. (2019). "A simple version of bundle method with linear
+  programming." Computational Optimization and Applications 72, 391-412.
+- Read: in full, from the PDF's extracted text; pages from the printed
+  headers. The arXiv LaTeX (1502.01787v2, Liu and Eberhard, "A version of
+  bundle method with linear programming") was read only to decode formulas; it
+  is a different version and is not cited.
+- Used for: the box trust-region master solved as an LP (eq. 14, p. 397), the
+  serious-step test (Algorithm 1, p. 398), "no cutting-planes can be deleted"
+  after a null step (Remark 1(i), p. 397). The template for
+  `rlt_ipm/rlt_bundle_box.py`.
+- Checks: the p = 1 trust region "is equivalent to 2^n linear constraints"
+  (p. 406); the extracted text drops the superscript and reads "2n", and the
+  PDF was read by eye.
+
+## frangioni1999mmcf
+- Reference: Frangioni, A., & Gallo, G. (1999). "A bundle type dual-ascent
+  approach to linear multicommodity min-cost flow problems." INFORMS Journal
+  on Computing 11(4), 370-393.
+- Read: in full, the published text; pages from the printed folios. The
+  preprint in the same upload was not used.
+- Used for: Lagrangean functions of LPs "are qualitatively different" and want
+  m2 near 3, not 0.9 (p. 372); the multiplier count in its tables, at most
+  4,672 (column b, Table XII, p. 384), on LPs up to 2.4e5 variables; the code
+  "does not appear to be a good choice for problems with a small number of
+  commodities, unless the instances are very large" (p. 391).
+
+## frangioni2014easy
+- Reference: Frangioni, A., & Gorgone, E. (2014). "Bundle methods for
+  sum-functions with 'easy' components: applications to multicommodity network
+  design." Mathematical Programming 145, 133-161.
+- Read: in full; pages from the running headers, tables from the rendered
+  PDF.
+- Used for: an "easy" component is held exactly in the master, "a stabilized
+  partial Dantzig-Wolfe decomposition" (p. 133); the expected "tipping point"
+  past which disaggregation costs more than it gains (p. 156); linear
+  stabilisation costs "a considerable decrease in the convergence speed"
+  (p. 159). Its tests hold one compact easy set exactly, not many small
+  blocks.
+
+## frangioni2020chapter
+- Reference: Frangioni, A. (2020). "Standard bundle methods: untrusted models
+  and duality." In A. M. Bagirov et al. (eds.), Numerical Nonsmooth
+  Optimization, Springer, pp. 61-116. doi:10.1007/978-3-030-34910-3_3.
+- Read: in full; pages from the running headers. The editor list was not
+  checked beyond "Bagirov et al."
+- Used for: when the subproblems are "easy but 'many', the cost of the
+  disaggregate MP can become by far the computational bottleneck" (p. 99).
+
+## Bundle readings (read, not used)
+- Crainic, T. G., Frangioni, A., & Gendron, B. (2001). Discrete Applied
+  Mathematics 112, 73-99: disaggregated proximal bundle on two network-design
+  Lagrangians; "bundle methods appear superior to subgradient approaches"
+  (p. 97), on relaxations with the integrality property.
+- Kim, K., Petra, C. G., & Zavala, V. M., "An asynchronous
+  bundle-trust-region method for dual decomposition of stochastic
+  mixed-integer programming", preprint ANL/MCS-8046-0917: one cut set per
+  block (eq. 5, p. 3); the gain "will not be as evident" when the subproblems
+  are LPs (p. 24).
+- Frangioni, A. (2005). Annals of Operations Research 139, 163-193: the
+  cutting-plane method on the Lagrangian dual is column generation on the
+  convexified problem (p. 172).
+- van Ackooij, W., & Frangioni, A. (2018). SIAM J. Optim. 28(1), 379-410:
+  incremental bundle with upper models; no experiments (p. 408).
+- de Oliveira, W., & Solodov, M. (2016). Math. Program. 156, 125-159: doubly
+  stabilised (proximal and level) bundle; tested on problems with one oracle,
+  not on sums of many blocks.
+- Kadri, Koné, & Gendron (2022), Comput. Oper. Res. 142, 105720, and Okur,
+  Karsu, & Solyalı (2025), Comput. Oper. Res. 183, 107186: applied Lagrangian
+  bundles; the second dropped its bundle for subgradient steps, "As
+  convergence took significantly long in the Bundle Method" (p. 9).
+- Liang, J., arXiv:2412.00585 (LaTeX, revision of September 24, 2025):
+  complexity of a primal-dual proximal bundle; one 100 x 100 matrix game.
+
