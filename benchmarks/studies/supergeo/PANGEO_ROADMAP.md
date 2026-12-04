@@ -1650,6 +1650,39 @@ support any pricing method must hold is 1.4 to 2.6 pairs a row, set by the rows.
 Criterion 3 is not met: pricing saves the pairs beyond that multiple and leaves
 an LP of the rows' size, 52,025 rows at 40 markets.
 
+#### After the RCA: rows added lazily
+
+Pricing leaves an LP of the rows' size, so the rows were made lazy too
+(`rlt_ipm/rlt_rowgen.py`). Summing group H's block over the units not in H
+gives one valid row, sum_G |G| w_GH = (n - |H|) x_H, since every G in a pair
+with H is disjoint from it. The restricted LP keeps the cover, cardinality and
+per-group cardinality rows, the full block of each group in a set S and this
+surrogate row for every other group, and the pairs in a working set, with
+artificials at cost 100 on every row (HiGHS dual simplex). When x_H = 0 the
+surrogate forces every w_GH to zero, so a solution with x_H = 0 outside S
+satisfies every block and is optimal for the full LP once no pair prices out.
+Each round prices every pair, adds the 2,000 most negative, and gives the full
+block to every group outside S whose block rows are violated by more than 1e-7.
+S starts at the root LP's support. The approach rests on few groups being
+positive at the relaxation's solution.
+
+| | 20 markets | 24 markets | 40 markets |
+|---|---|---|---|
+| groups with full blocks | 144 of 182 | 414 of 419 | 694 of 1,403 at round 8, 130 to 180 added a round |
+| rows of the restricted LP | 2,564 of 3,322 | 8,772 of 9,286 | 27,183 of 53,428, rising |
+| pairs in the working set | 3,178 of 3,187 | 15,214 of 16,832 | 14,000 |
+| value | 5.0738116454 (the optimum), round 17 | 4.3440307723 at round 10 | not reached; artificials at 32 |
+| time | 12 s | 2,285 s to the value, 300 to 840 s a solve | 1,970 s in round 7's solve |
+
+At 24 markets 176 of the 419 groups are positive at the relaxation's solution,
+and the intermediate solutions spread over 130 to 180 groups outside S each
+round, so S grows to every group and the rows come back, solved slower than the
+full LP by HiGHS simplex (626 s) or the pair generation above (485 s). The
+groups positive in the cut loop below (at most 144 at 120 markets) are those of
+the group LP's points, not of this relaxation's solution. Pricing a pair reads
+a few row duals, so the pairs can be streamed without being listed; the rows
+cannot.
+
 #### The bound by cuts in the group variables
 
 For a fixed x the rows in w are a feasibility system, so the relaxation projects
