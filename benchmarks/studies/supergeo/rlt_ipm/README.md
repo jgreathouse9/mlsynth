@@ -21,6 +21,8 @@ reduced costs fit together. All single-threaded (OMP, OpenBLAS, MKL and numba at
 | `pge.py <wt> <out.json> 40` | the pair-gap elementary inequalities (the relaxation's projection that needs no pair variables) |
 | `rlt_lag.py`, `rlt_da.py` | the Lagrangian bound by blocks: subgradient and volume steps, and a monotone dual ascent (negative results) |
 | `rlt_hg.py <wt> <n> <Q> <passes> <share> <out.json>` | the dual ascent of Adams, Guignard, Hahn and Hightower (2007, Steps 2a, 3b and 3c) on the same blocks, each pair's copies pooled before a block is solved (negative result; arms 20:4 and 40:2) |
+| `node_lp.py <wt> <n> <Q> <seed> <depth> <out.json> run\|check [arms]` | proof-tree nodes from the optimum under the root duals, the LP over the groups left (every node, or at one depth with its duals inherited), DeLuxing's restricted LP and Lemma 1's rows; no library search (negative result, roadmap phase 5g item 6) |
+| `node_lp_vtree.py <wt> <dir> <out.json>` | the library's volume tree on the same arms, at 50 steps with and without fixing and at 0 steps |
 | `sparse_ipm.py`, `sparse_ipm2.py` | the support-restricted interior point with pair pricing (Zanetti and Gondzio), first and second version; `sparse_ipm2.py` writes a MOSEK-style log to a file |
 | `sparse_ipm_rca.py` | `sparse_ipm2.py` with the RCA's switches: `SHIFT=maxdiag\|diagrel`, `GUARD=0\|1`, `LEAVE=off`, `LEAVE_CAP=f`, `FR=<npz>`, `DUMP_AT`/`DUMP_PREFIX`; per-iteration linear-system residuals at DEBUG |
 | `iter_cost.py` | one iteration's time by step at 24 markets |
@@ -78,6 +80,10 @@ python -u pair_cg.py <wt> 24 4.344031 cg24_age2.log 0.5 0.1 2           # leaves
 # the dual ascent with complementary splits (share 0.7; also 0.5, 0.9, 1.0 at 20 markets)
 python -u rlt_hg.py <wt> 20 4 15 0.7 hg20.json
 python -u rlt_hg.py <wt> 40 2 6 0.7 hg40.json
+# node bounds (n 12: Q 2 3, seeds 0-4, depths 0-3, arms ABCRDE; n 16 and 20: Q 2 3, seeds 0-9, depths 1 2)
+python -I node_lp.py <wt> 12 2 0 1 out.json check ABCRDE      # validity: every arm reaches a design of cost z
+python -I node_lp.py <wt> 20 3 0 1 r_20_3_0_1.json run ABCDE
+python -I node_lp_vtree.py <wt> <dir of r_*_1.json> vt.json
 # the cut loop
 CHECK=1 python -u benders_pairs.py <wt> 20 5.0738116454 b20.log 2000 300
 CHECK=1 python -u benders_pairs.py <wt> 24 4.344031 b24.log 2000 3600
