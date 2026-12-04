@@ -1481,12 +1481,36 @@ Solvers on the full LP at 40 markets (1,403 groups, 199,142 pairs, 52,025 rows,
 | Clarabel (augmented system, AMD ordering) | 26 iterations in 3,815 s (147 s each), stopped at the time limit; bound from its duals 4.621811 |
 | HiGHS `solver=hipo` | ran simplex (135,437 iterations, no interior point iterations), stopped at 5,084 s: the option did not select an interior point |
 | subgradient, volume and monotone dual-ascent steps on a block Lagrangian | none moved the bound off the column LP's: at the first point every block's solution is arbitrary, and the zero-cost cycles among the master's support groups absorb the ascent's cost moves |
+| disaggregated bundle on the same block Lagrangian, LP master (`rlt_bundle_box.py`, `rlt_bundle_l1.py`) | none moved the bound off the column LP's in 63 to 176 iterations (up to 1,742 s): with Liu's (2019) l-infinity box, D fell from 0.05 to 1e-7 in 60 null steps; with an l1 proximal term (w0 = 0.1 and 0.02), no serious step with a nonzero move; the master LP took 897 s and 1,694 s of the two l1 runs against 57 s and 68 s for the blocks |
 | the pair-gap elementary inequalities (the projection of the relaxation that needs no pair variables; Sherali and Lee, Propositions 2 and 4) | 13.2% of the gap, the same as Balas's elementary inequalities without the gap test: the relaxation's strength is in the pair variables, not in a cheap family of group-space cuts |
 
 PDLP returns no duals when it stops at a time limit, so a bound from it exists
 only when it finishes. The normal matrix A Theta A' of the 40-market LP has
 12.2 million nonzeros, 0.45% of its 52,025^2 entries; the obstacle to a direct
 factorisation is fill, which Clarabel's 147 s per iteration measures.
+
+The bundle runs used one cut per block per pass on 1,078 feasible blocks and
+199,142 multipliers, at 40 markets, Q = 2. Two failure modes showed. A box
+trust region in that many dimensions puts every pair no cut involves at a
+corner, so each trial point moves all coordinates by D and the box can only
+shrink. With an l1 penalty such pairs stay at the centre, but at mu = 0 each
+block's optimum is a large face, a block whose costs the step did not change
+returns the same vertex, and only the 11 to 200 blocks the step touched add a
+cut, so the model learns slowly while the master grows. The literature points
+the same way. Frangioni and Gallo (1999) beat LP solvers with a bundle on a
+Lagrangian of an LP when the dual is far smaller than the LP: the largest
+dual in their tables has 4,672 multipliers, on an LP of 2.4e5 variables (Table
+XII, p. 384), and their code "does not appear to be a good choice for problems
+with a small number of commodities, unless the instances are very large" (p.
+391). Here the
+dual has one multiplier per pair variable, so it is as large as the LP it
+replaces, and Frangioni (2020, p. 99) names the cost that follows: when the
+subproblems are "easy but 'many', the cost of the disaggregate MP can become by
+far the computational bottleneck". Frangioni and
+Gorgone's (2014) remedy, an "easy" component held exactly in the master, would
+with every block held exactly make the master the stabilised pair LP itself.
+Of the methods measured, PDLP on the full LP is the one that reaches this bound
+at 40 markets.
 
 The size that limits the relaxation is the pair count, not the solver: 199,142
 pairs at 40 markets, and, scaling the survivor counts, of order 2 million at 60,
