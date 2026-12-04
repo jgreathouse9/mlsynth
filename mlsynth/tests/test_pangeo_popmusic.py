@@ -304,12 +304,21 @@ def _capped(monkeypatch):
     monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 1)
 
 
+def _proof_returns(monkeypatch, pool, rows):
+    """The proof stops at its cap holding ``rows``: a design other than the one it started from."""
+    monkeypatch.setattr(vtree, "search", lambda *a, **kw: cover.CoverSearch(
+        "node_limit", np.asarray(rows, np.int64), float(_upper(pool, rows)), -np.inf, 1, stage="volume"))
+
+
 def test_a_capped_proof_runs_popmusic_and_certifies_from_its_design(monkeypatch):
-    """After a capped proof, POPMUSIC improves the proof's design with the arm's centred paths and its budget, and
-    the certify rounds start from POPMUSIC's design and bound; the diagnostics report its counts."""
+    """After a capped proof that holds a design other than the one it started from, POPMUSIC improves the proof's
+    design with the arm's centred paths and its budget, and the certify rounds start from POPMUSIC's design and
+    bound; the diagnostics report its counts."""
     n, Q = 14, 3
     Y, idx, pool, k, root = _arm(2, n, Q)
     _capped(monkeypatch)
+    seed_rows = _seed_design(pool, n)
+    _proof_returns(monkeypatch, pool, seed_rows)
     seen, certs = [], []
     real_imp, real_cert = popmusic.improve, columns._certify
 
@@ -323,14 +332,15 @@ def test_a_capped_proof_runs_popmusic_and_certifies_from_its_design(monkeypatch)
     monkeypatch.setattr(popmusic, "improve", imp)
     monkeypatch.setattr(columns, "_certify", cert)
     _, d = columns.solve_exact(idx, Y, Q, popmusic_node_limit=777)
-    assert len(seen) == 1 and seen[0]["limit"] == 777
-    assert np.allclose(seen[0]["paths"], _paths(Y)[idx])
-    out = real_imp(pool, root, k, Q, seen[0]["rows"], _paths(Y), 777)
+    assert len(seen) == 2 and seen[1]["limit"] == 777
+    assert sorted(seen[1]["rows"].tolist()) == sorted(seed_rows.tolist())
+    assert np.allclose(seen[1]["paths"], _paths(Y)[idx])
+    out = real_imp(pool, root, k, Q, seen[1]["rows"], _paths(Y), 777)
     assert len(certs) == 1 and certs[0]["z_up"] == out["upper"]
     assert sorted(certs[0]["rows"].tolist()) == sorted(out["rows"].tolist())
     assert d["popmusic_nodes"] == out["nodes"] and d["popmusic_passes"] == out["passes"]
     assert d["popmusic_improved"] == out["improved"] and d["popmusic_start"] == float(out["start_upper"])
-    assert d["search_nodes"] >= d["popmusic_nodes"] + d["certify_nodes"]
+    assert d["search_nodes"] >= d["start_popmusic_nodes"] + d["popmusic_nodes"] + d["certify_nodes"]
 
 
 def test_popmusics_trees_count_in_the_search_nodes_and_the_progress_total(monkeypatch):
@@ -342,7 +352,8 @@ def test_popmusics_trees_count_in_the_search_nodes_and_the_progress_total(monkey
     monkeypatch.setattr(popmusic, "DELTA", 2)
     prog = cover.new_progress()
     _, d = columns.solve_exact(idx, Y, Q, progress=prog)
-    assert d["popmusic_nodes"] > 0 and d["search_nodes"] == int(prog[cover.P_TOTAL])
+    assert d["start_popmusic_nodes"] + d.get("popmusic_nodes", 0) > 0
+    assert d["search_nodes"] == int(prog[cover.P_TOTAL])
 
 
 def test_a_better_popmusic_design_is_the_one_returned_with_its_certified_gap(monkeypatch):
@@ -358,7 +369,7 @@ def test_a_better_popmusic_design_is_the_one_returned_with_its_certified_gap(mon
         warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
         chosen, d = columns.solve_exact(idx, Y, Q, certify_node_limit=1)
     assert d["objective_value"] == pytest.approx(float(pool.cost[opt].sum()), rel=1e-12)
-    assert d["popmusic_nodes"] == 5
+    assert d["start_popmusic_nodes"] == 5
 
 
 def test_the_rounds_start_from_popmusics_design_not_the_proofs(monkeypatch):
@@ -401,16 +412,6 @@ def test_an_arm_that_proves_never_runs_popmusic(monkeypatch):
     assert d["search"] == "proved" and called == [] and "popmusic_nodes" not in d
 
 
-def test_a_zero_certify_budget_leaves_the_mip_loop_and_skips_popmusic(monkeypatch):
-    n, Q = 14, 3
-    Y, idx, *_ = _arm(2, n, Q)
-    _capped(monkeypatch)
-    called = []
-    monkeypatch.setattr(popmusic, "improve", lambda *a, **kw: called.append(1))
-    _, d = columns.solve_exact(idx, Y, Q, certify_node_limit=0)
-    assert called == [] and d["mip_solves"] >= 1
-
-
 def test_the_default_popmusic_budget_is_the_module_constant(monkeypatch):
     n, Q = 14, 3
     Y, idx, *_ = _arm(2, n, Q)
@@ -433,7 +434,165 @@ def test_a_capped_proof_from_the_first_mips_design_runs_popmusic_too(monkeypatch
     seen, real = [], popmusic.improve
     monkeypatch.setattr(popmusic, "improve", lambda *a, **kw: seen.append(1) or real(*a, **kw))
     _, d = columns.solve_exact(idx, Y, Q)
-    assert seen == [1] and d["search_start"] == "first_mip" and d["popmusic_passes"] >= 0
+    assert seen == [1] and d["search_start"] == "first_mip" and d["start_popmusic_passes"] >= 0
+
+
+# --- unit: POPMUSIC on the proof's start ------------------------------------------------------------------------
+
+def _record_proofs(monkeypatch):
+    """Record every proof's incumbent (upper bound and rows) and run it."""
+    proofs, real = [], columns._search_from
+
+    def rec(pl, rt, kk, q, limit, z_up, rows, **kw):
+        proofs.append((z_up, sorted(np.asarray(rows).tolist())))
+        return real(pl, rt, kk, q, limit, z_up, rows, **kw)
+    monkeypatch.setattr(columns, "_search_from", rec)
+    return proofs
+
+
+def _record_improve(monkeypatch):
+    calls, real = [], popmusic.improve
+
+    def rec(pl, rt, kk, q, rows, paths, limit, **kw):
+        out = real(pl, rt, kk, q, rows, paths, limit, **kw)
+        calls.append(dict(rows=sorted(np.asarray(rows).tolist()), limit=limit, paths=np.array(paths), out=out))
+        return out
+    monkeypatch.setattr(popmusic, "improve", rec)
+    return calls
+
+
+def test_smoke_the_proof_starts_from_popmusics_design_of_the_incumbent(monkeypatch):
+    """When the quick search stops at its cap, POPMUSIC improves the incumbent (the best of the start, window and
+    quick designs) with the arm's centred paths and its budget, and the proof starts from POPMUSIC's design and
+    upper bound."""
+    n, Q = 14, 3
+    Y, idx, pool, k, root = _arm(2, n, Q)
+    _capped(monkeypatch)
+    proofs, calls = _record_proofs(monkeypatch), _record_improve(monkeypatch)
+    order, real_proof, real_imp = [], columns._search_from, popmusic.improve
+    monkeypatch.setattr(columns, "_search_from", lambda *a, **kw: order.append("proof") or real_proof(*a, **kw))
+    monkeypatch.setattr(popmusic, "improve", lambda *a, **kw: order.append("popmusic") or real_imp(*a, **kw))
+    _, d = columns.solve_exact(idx, Y, Q, popmusic_node_limit=777)
+    assert order[:2] == ["popmusic", "proof"]
+    first = calls[0]
+    assert first["limit"] == 777 and np.allclose(first["paths"], _paths(Y)[idx])
+    assert _is_cover(pool, first["rows"], n, k)
+    assert proofs[0] == (first["out"]["upper"], sorted(np.asarray(first["out"]["rows"]).tolist()))
+    assert first["out"]["upper"] <= first["out"]["start_upper"]
+
+
+def test_popmusic_on_the_start_lowers_a_poor_incumbent_before_the_proof(monkeypatch):
+    """With the window and quick searches giving no design and a poor start (the seed partition), the proof's
+    incumbent is POPMUSIC's improvement of the start, strictly below it."""
+    n, Q = 14, 3
+    Y, idx, pool, k, root = _arm(2, n, Q)
+    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
+    monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)
+    monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
+    monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 1)
+    monkeypatch.setattr(popmusic, "ALPHA", 4)
+    monkeypatch.setattr(popmusic, "DELTA", 2)
+    seed_rows = _seed_design(pool, n)
+    start = [dict(members=[int(idx[u]) for u in _units(pool, j)]) for j in seed_rows]
+    proofs = _record_proofs(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q, start=start)
+    assert proofs[0][0] < _upper(pool, seed_rows)
+    assert d["start_popmusic_start"] == float(_upper(pool, seed_rows))
+    assert d["start_popmusic_improved"] >= 1
+
+
+def test_the_starts_popmusic_is_reported_and_counted_in_the_search_nodes(monkeypatch):
+    """``start_popmusic_*`` report the run on the proof's start, and its nodes count in ``search_nodes``, which ends
+    equal to the progress array's total."""
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(2, n, Q)
+    _capped(monkeypatch)
+    calls = _record_improve(monkeypatch)
+    prog = cover.new_progress()
+    _, d = columns.solve_exact(idx, Y, Q, progress=prog)
+    out = calls[0]["out"]
+    assert d["start_popmusic_start"] == float(out["start_upper"])
+    assert d["start_popmusic_upper"] == float(out["upper"])
+    assert (d["start_popmusic_passes"], d["start_popmusic_subproblems"], d["start_popmusic_improved"],
+            d["start_popmusic_nodes"]) == (out["passes"], out["subproblems"], out["improved"], out["nodes"])
+    assert d["search_nodes"] == int(prog[cover.P_TOTAL])
+    assert d["search_nodes"] >= d["start_popmusic_nodes"] + d.get("popmusic_nodes", 0)
+
+
+def test_the_proof_from_the_first_mips_design_starts_from_popmusics_design_too(monkeypatch):
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(13, n, Q)
+    monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
+    monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)
+    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
+    monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 1)
+    monkeypatch.setattr(columns, "FIRST_PER_UNIT", 0)
+    monkeypatch.setattr(columns, "FIRST_MIN", 1)
+    proofs, calls = _record_proofs(monkeypatch), _record_improve(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q)
+    assert d["search_start"] == "first_mip"
+    out = calls[0]["out"]
+    assert proofs[0] == (out["upper"], sorted(np.asarray(out["rows"]).tolist()))
+    assert d["start_popmusic_nodes"] == out["nodes"]
+
+
+def test_popmusic_after_the_proof_is_skipped_when_the_proof_kept_popmusics_design(monkeypatch):
+    """POPMUSIC is deterministic, so a capped proof that found nothing below POPMUSIC's design would hand it back the
+    design it ended on: the second run is skipped and the rounds start from that design."""
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(2, n, Q)
+    _capped(monkeypatch)
+    calls = _record_improve(monkeypatch)
+    certs, real_cert = [], columns._certify
+    monkeypatch.setattr(columns, "_certify", lambda pl, rt, kk, q, z_up, rows, limit, **kw: certs.append(
+        (z_up, sorted(np.asarray(rows).tolist()))) or real_cert(pl, rt, kk, q, z_up, rows, limit, **kw))
+    monkeypatch.setattr(vtree, "search", lambda *a, **kw: cover.CoverSearch(
+        "node_limit", np.zeros(0, np.int64), float(a[4]), -np.inf, 1, stage="volume"))
+    _, d = columns.solve_exact(idx, Y, Q)
+    assert len(calls) == 1 and "popmusic_nodes" not in d
+    out = calls[0]["out"]
+    assert certs == [(out["upper"], sorted(np.asarray(out["rows"]).tolist()))]
+
+
+def test_popmusic_after_the_proof_runs_when_the_proof_found_a_cheaper_design(monkeypatch):
+    """A proof that lowered POPMUSIC's design hands its own design to a second POPMUSIC run."""
+    n, Q = 14, 3
+    Y, idx, pool, k, root = _arm(2, n, Q)
+    _capped(monkeypatch)
+    seed_rows = _seed_design(pool, n)
+    opt = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10**9).rows
+    seen = []
+    monkeypatch.setattr(popmusic, "improve", lambda pl, rt, kk, q, rows, paths, limit, **kw: seen.append(
+        sorted(np.asarray(rows).tolist())) or dict(rows=np.asarray(rows if len(seen) > 1 else seed_rows, np.int64),
+        upper=_upper(pool, rows if len(seen) > 1 else seed_rows), start_upper=_upper(pool, rows), passes=1,
+        subproblems=1, improved=0, nodes=3, seconds=0.0))
+    monkeypatch.setattr(vtree, "search", lambda *a, **kw: cover.CoverSearch(
+        "node_limit", np.asarray(opt, np.int64), float(_upper(pool, opt)), -np.inf, 1, stage="volume"))
+    _, d = columns.solve_exact(idx, Y, Q)
+    assert len(seen) == 2 and seen[1] == sorted(np.asarray(opt).tolist())
+    assert d["popmusic_nodes"] == 3 and d["start_popmusic_nodes"] == 3
+
+
+def test_a_zero_popmusic_budget_skips_it_on_the_start_too(monkeypatch):
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(2, n, Q)
+    _capped(monkeypatch)
+    called = []
+    monkeypatch.setattr(popmusic, "improve", lambda *a, **kw: called.append(1))
+    _, d = columns.solve_exact(idx, Y, Q, popmusic_node_limit=0)
+    assert called == [] and not any(key.startswith("start_popmusic") for key in d)
+
+
+def test_a_zero_certify_budget_still_improves_the_start(monkeypatch):
+    """``certify_node_limit=0`` leaves a capped proof to the MIP loop; the proof still starts from POPMUSIC's
+    design, and no POPMUSIC runs after it."""
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(2, n, Q)
+    _capped(monkeypatch)
+    calls = _record_improve(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q, certify_node_limit=0)
+    assert len(calls) == 1 and d["mip_solves"] >= 1 and "popmusic_nodes" not in d
+    assert d["start_popmusic_nodes"] == calls[0]["out"]["nodes"]
 
 
 # --- failures -----------------------------------------------------------------------------------------------------
@@ -541,3 +700,43 @@ def test_property_solve_exact_brackets_the_optimum_whatever_the_popmusic_budget(
         assert d["dual_bound"] <= z * (1 + 1e-9) + 1e-12
     if d["search"] == "proved":
         assert d["objective_value"] == pytest.approx(z, rel=1e-9)
+
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(8, 13), Q=st.sampled_from([2, 3]), quick=st.integers(1, 60),
+       pm=st.sampled_from([0, 1, 50, 10**6]), alpha=st.integers(2, 8))
+def test_property_the_proof_starts_from_a_cover_no_worse_than_the_incumbent(seed, n, Q, quick, pm, alpha):
+    """Property: whatever the budgets, every proof starts from an exact cover of the arm with at least k groups,
+    whose upper bound is its rows' and at most the incumbent's (the best of the start, window and quick designs),
+    and equal to it when POPMUSIC is off."""
+    Y, idx = _panel(seed, n), np.arange(n)
+    pool = columns.score_columns(idx, Y, Q)
+    k = columns.min_groups(n, Q, 1)
+    proofs, incumbents = [], []
+    real_from, real_inc = columns._search_from, columns._incumbent
+
+    def rec_from(pl, rt, kk, q, limit, z_up, rows, **kw):
+        proofs.append((z_up, np.asarray(rows)))
+        return real_from(pl, rt, kk, q, limit, z_up, rows, **kw)
+
+    def rec_inc(pl, designs):
+        out = real_inc(pl, designs)
+        incumbents.append(out[0])
+        return out
+    saved = (cover.SEARCH_QUICK_LIMIT, cover.VOLUME_NODE_LIMIT, popmusic.ALPHA, columns._search_from,
+             columns._incumbent)
+    cover.SEARCH_QUICK_LIMIT, cover.VOLUME_NODE_LIMIT, popmusic.ALPHA = quick, 1, alpha
+    columns._search_from, columns._incumbent = rec_from, rec_inc
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+            columns.solve_exact(idx, Y, Q, popmusic_node_limit=pm)
+    finally:
+        (cover.SEARCH_QUICK_LIMIT, cover.VOLUME_NODE_LIMIT, popmusic.ALPHA, columns._search_from,
+         columns._incumbent) = saved
+    for z_up, rows in proofs[:1]:
+        assert _is_cover(pool, rows, n, k)
+        assert z_up == _upper(pool, rows)
+        assert z_up <= incumbents[0]
+        if pm == 0:
+            assert z_up == incumbents[0]

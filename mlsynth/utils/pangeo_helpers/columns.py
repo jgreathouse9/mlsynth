@@ -1436,12 +1436,31 @@ def solve_exact(
                  objective_value=z, objective_upper=upper, n_selected_pairs=len(chosen))
         return chosen, d
 
+    polished = {}                                    # the design POPMUSIC returned on the proof's start
+
+    def polish(z_from: Fraction, rows_from: np.ndarray):
+        """POPMUSIC on the proof's start: the design and upper bound the proof starts from, reported as
+        ``start_popmusic_*``, its nodes counted in ``search_nodes``. A zero budget returns the start."""
+        if popmusic_node_limit <= 0:
+            return z_from, rows_from
+        paths = np.asarray(Ypre, dtype=float)[idx]
+        pm = popmusic.improve(pool, root, k, max_size, rows_from, paths - paths.mean(axis=1, keepdims=True),
+                              int(popmusic_node_limit), progress=progress)
+        info["search_nodes"] += pm["nodes"]
+        info.update(start_popmusic_start=float(pm["start_upper"]), start_popmusic_upper=float(pm["upper"]),
+                    start_popmusic_passes=pm["passes"], start_popmusic_subproblems=pm["subproblems"],
+                    start_popmusic_improved=pm["improved"], start_popmusic_nodes=pm["nodes"])
+        rows = np.asarray(pm["rows"], dtype=np.int64)
+        polished["rows"] = sorted(rows.tolist())
+        return pm["upper"], rows
+
     def finish(found: dict, solves: int, mip_secs: float, start: str):
         """After a proof stopped by its cap: POPMUSIC on its design, then the iterative cutoff from POPMUSIC's,
         which proves the design (reported as :func:`proved` reports one) or runs out and returns it with the gap it
-        certified, warning."""
+        certified, warning. POPMUSIC is deterministic, so it is skipped when the proof kept the design POPMUSIC
+        returned on its start: it would return that design again."""
         z_c, rows_c = _incumbent(pool, [np.asarray(found["rows"], dtype=np.int64)])
-        if popmusic_node_limit > 0:
+        if popmusic_node_limit > 0 and sorted(np.asarray(rows_c).tolist()) != polished.get("rows"):
             paths = np.asarray(Ypre, dtype=float)[idx]
             pm = popmusic.improve(pool, root, k, max_size, rows_c, paths - paths.mean(axis=1, keepdims=True),
                                   int(popmusic_node_limit), progress=progress)
@@ -1493,12 +1512,13 @@ def solve_exact(
             window_rows = np.asarray(found_w.rows, dtype=np.int64)
         z_from, rows_from = _incumbent(pool, [start_rows, window_rows, quick_rows])   # a tie keeps the start
         if rows_from is not None:
+            start = ("first_window" if rows_from is window_rows else "quick_design" if rows_from is quick_rows
+                     else "start_design")
+            z_from, rows_from = polish(z_from, rows_from)
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
                                  progress=progress, gap=gap)
             info["search_nodes"] += found["nodes"]
             info["second_search"] = found["stage"]
-            start = ("first_window" if rows_from is window_rows else "quick_design" if rows_from is quick_rows
-                     else "start_design")
             if found["search"] == "proved":
                 info.update(search="proved", search_start=start)
                 return proved(found, 0, 0.0)
@@ -1527,7 +1547,7 @@ def solve_exact(
             # the proof from the first MIP's design, when the quick search stopped before holding any design
             mip_rows = np.asarray([column_index(tuple(sorted(pos[int(u)] for u in c["members"])), n)
                                    for c in best[0]], dtype=np.int64)
-            z_from, rows_from = _incumbent(pool, [mip_rows])
+            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
                                  progress=progress, gap=gap)
             info["search_nodes"] += found["nodes"]
