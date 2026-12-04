@@ -1329,8 +1329,8 @@ def solve_exact(
     to the design's cost, as the MIP path reports it (absolute when that cost is 0).
     A quick search stopped by its cap is followed, before any MIP, by the search of the first window
     (:func:`_search_window`: the groups the first MIP would hold, searched from the quick search's design), then by
-    the proof (:func:`_search_from`) from the better of the two designs. When neither holds a design, the proof runs
-    from the first MIP's. A proof stopped by the cap leaves the MIP loop to run as without it, and is not run again.
+    the proof (:func:`_search_from`) from the better of the two designs, improved first by POPMUSIC (below). When
+    neither holds a design, the proof runs from the first MIP's, improved the same way. A proof stopped by the cap leaves the MIP loop to run as without it, and is not run again.
     ``window_search`` reports the window search's status (``"off"`` with no window budget), and ``search_start``
     where a proved design's proof began: ``"staged"`` (the quick search), ``"first_window"``, ``"quick_design"``
     or ``"first_mip"``. ``search`` reports which happened
@@ -1350,6 +1350,14 @@ def solve_exact(
     pretest paths centred on their means; the rounds then start from its design, which is the one returned when they
     run out. ``popmusic_start`` (the upper bound it started from), ``popmusic_passes``, ``popmusic_subproblems``,
     ``popmusic_improved`` and ``popmusic_nodes`` report it, and its nodes count in ``search_nodes``.
+
+    POPMUSIC also improves the design every proof starts from, with the same budget and paths, and the proof starts
+    from its design and upper bound: ``start_popmusic_start``, ``start_popmusic_upper``, ``start_popmusic_passes``,
+    ``start_popmusic_subproblems``, ``start_popmusic_improved`` and ``start_popmusic_nodes`` report it, and its nodes
+    count in ``search_nodes``. The start designs come out of capped searches: on size-mixed panels (75 airports,
+    Q = 2) the best of them was 18 to 92% above the optimum, which POPMUSIC reached in 14 to 34 s. When a capped
+    proof keeps the design POPMUSIC returned, POPMUSIC does not run again after it: it is deterministic and would
+    return that design.
 
     ``start`` is a design to start from (groups as ``candidates`` returns them, covering every market of the arm once,
     each of at most ``2 * max_size`` markets, at least the pairs ``min_pairs`` asks for): it joins the quick search's

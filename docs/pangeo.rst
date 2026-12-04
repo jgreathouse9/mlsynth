@@ -861,14 +861,23 @@ groups is searched by the same tree, and a cover is kept only when its rigorous
 upper bound is below the cluster's, so the design never gets worse. The clusters
 grow after a pass that improves nothing, while they stay smaller than the arm.
 ``popmusic_node_limit`` (12 million nodes by default) caps the work, counted in
-nodes so the result is the same on every machine; 0 skips it. Arms whose proof
-finishes never run it. On a 120-geo :math:`Q=2` arm it lowered the capped proof's
+nodes so the result is the same on every machine; 0 skips it. Arms whose quick
+search proves the design never run it. Every other arm runs it twice: on the
+design the proof starts from, and again on the proof's design if the proof is
+stopped by its cap holding a different one. The start designs come out of capped
+searches; on 75-airport :math:`Q=2` arms of very different sizes the best of
+them was 18 to 92% above the optimum, and POPMUSIC took it to the optimum in 14
+to 34 seconds. On a 120-geo :math:`Q=2` arm it lowered the capped proof's
 design from 9.440 to 9.208 with its whole budget, and the certified gap from 8.4%
 to 6.1%. Started from the arm's start design (10.033) with the same settings, it
 reached 9.042, the best design known: where it ends depends on where it starts.
 The per-arm diagnostics report it as ``popmusic_start`` (the
 bound it started from), ``popmusic_passes``, ``popmusic_subproblems``,
 ``popmusic_improved`` and ``popmusic_nodes``.
+The run on the proof's start is reported as ``start_popmusic_start``,
+``start_popmusic_upper``, ``start_popmusic_passes``,
+``start_popmusic_subproblems``, ``start_popmusic_improved`` and
+``start_popmusic_nodes``.
 
 ``results.mip_reports`` records the pairs scored (``columns_scored``), the
 pairs in the last MIP or the search (``columns_solved``), the bound :math:`L`
