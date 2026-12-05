@@ -20911,8 +20911,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-second-search-forgets-its-incumbent"
-  find = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,"
-  replace = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from * 2, rows_from,"
+  find = "_incumbent(pool, [mip_rows]))\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,"
+  replace = "_incumbent(pool, [mip_rows]))\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from * 2, rows_from,"
   models = "the proof after the first MIP started from twice that design's upper bound, so its margin keeps groups the design already excludes and the search has to rediscover the design"
 
   [[target.mutant]]
@@ -23833,8 +23833,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-stage-is-not-reported"
-  find = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
+  find = "_incumbent(pool, [mip_rows]))\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
+  replace = "_incumbent(pool, [mip_rows]))\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
   models = "the diagnostics naming re-optimisation whatever stage proved"
 
 [[target]]
@@ -24352,8 +24352,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-proof-after-the-first-mip-is-not-watched"
-  find = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)"
-  replace = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=None, gap=gap)"
+  find = "_incumbent(pool, [mip_rows]))\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)"
+  replace = "_incumbent(pool, [mip_rows]))\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=None, gap=gap)"
   models = "the second search run without the array, so its nodes, often most of a solve's, never show"
 
   [[target.mutant]]
@@ -24562,8 +24562,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-window-proofs-stage-is-not-reported"
-  find = "        if rows_from is not None:\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "        if rows_from is not None:\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
+  find = "            z_from, rows_from = polish(z_from, rows_from)\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
+  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
   models = "the diagnostics naming re-optimisation whatever stage proved the design from the window"
 
   [[target.mutant]]
@@ -24972,8 +24972,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-paths-are-not-centred"
-  find = "paths - paths.mean(axis=1, keepdims=True)"
-  replace = "paths"
+  find = "rows_c, paths - paths.mean(axis=1, keepdims=True)"
+  replace = "rows_c, paths"
   models = "clusters by raw paths, so a market's level, not its shape, decides its neighbours"
 
   [[target.mutant]]
@@ -24999,6 +24999,60 @@ timeout = 900.0
   find = "                        popmusic_nodes=pm[\"nodes\"])"
   replace = "                        popmusic_nodes=0)"
   models = "the diagnostics reporting no POPMUSIC work after it ran"
+
+  [[target.mutant]]
+  id = "the-proof-starts-from-the-unimproved-incumbent"
+  find = "        return pm[\"upper\"], rows\n"
+  replace = "        return z_from, rows_from\n"
+  models = "POPMUSIC run on the proof's start and its design thrown away: the proof starts from the capped start design (the RCA's defect: 18-92% above the optimum on size-mixed panels)"
+
+  [[target.mutant]]
+  id = "the-start-is-never-improved"
+  find = "        if popmusic_node_limit <= 0:\n            return z_from, rows_from\n"
+  replace = "        if True:\n            return z_from, rows_from\n"
+  models = "no improvement step between the start design and the proof (the RCA's bottom cause)"
+
+  [[target.mutant]]
+  id = "the-start-paths-are-not-centred"
+  find = "rows_from, paths - paths.mean(axis=1, keepdims=True)"
+  replace = "rows_from, paths"
+  models = "the start's clusters by raw paths, so a market's level, not its shape, decides its neighbours"
+
+  [[target.mutant]]
+  id = "the-starts-popmusic-nodes-go-uncounted"
+  find = "        info[\"search_nodes\"] += pm[\"nodes\"]\n        info.update(start_popmusic_start"
+  replace = "        info.update(start_popmusic_start"
+  models = "search_nodes short of the start's POPMUSIC work, no longer equal to the progress array's total"
+
+  [[target.mutant]]
+  id = "the-starts-popmusic-reports-its-start-as-its-result"
+  find = "start_popmusic_upper=float(pm[\"upper\"])"
+  replace = "start_popmusic_upper=float(pm[\"start_upper\"])"
+  models = "the diagnostics hiding what POPMUSIC gained on the start"
+
+  [[target.mutant]]
+  id = "the-first-mips-design-is-not-improved"
+  find = "polish(*_incumbent(pool, [mip_rows]))"
+  replace = "_incumbent(pool, [mip_rows])"
+  models = "the proof from the first MIP's design starting unimproved"
+
+  [[target.mutant]]
+  id = "popmusic-reruns-on-the-design-it-returned"
+  find = "        if popmusic_node_limit > 0 and sorted(np.asarray(rows_c).tolist()) != polished.get(\"rows\"):\n"
+  replace = "        if popmusic_node_limit > 0:\n"
+  models = "POPMUSIC repeated on a design it already ended on, the same work twice (it is deterministic)"
+
+  [[target.mutant]]
+  id = "popmusic-never-runs-after-the-proof"
+  find = "        if popmusic_node_limit > 0 and sorted(np.asarray(rows_c).tolist()) != polished.get(\"rows\"):\n"
+  replace = "        if False:\n"
+  models = "a cheaper design found by the proof never handed to POPMUSIC"
+
+  [[target.mutant]]
+  id = "the-starts-design-is-not-recorded"
+  find = "        polished[\"rows\"] = sorted(rows.tolist())\n"
+  replace = "        pass\n"
+  models = "the skip rule blind, so POPMUSIC reruns on the design it returned"
 
 
 [[target]]
