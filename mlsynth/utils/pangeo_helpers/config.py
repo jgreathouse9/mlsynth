@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from .border import check_adjacency
+
 #: The exact path's default node budgets for a design run by the estimator: the capped search (quick search, first
 #: window and proof), POPMUSIC, and the iterative cutoff. Measured on the seasonal simulated arms (seed 0, 42 design
 #: periods, single-threaded): with these budgets the optimum was proved at 40 markets and Q = 3 in 60 s and at 80
@@ -71,6 +73,13 @@ class PANGEOConfig(BaseModel):
         stratum (a region; regions then states). No supergeo pair crosses the
         finest level, and each stratum of each arm is designed as the arm
         would be.
+    adjacency : pd.DataFrame, optional
+        Border lengths between markets: square, indexed and columned by
+        market, symmetric, non-negative and finite (zero for no border; the
+        diagonal is not read). Every panel market needs a row. The design
+        does not change; each arm reports the share of its border that
+        separates a treated market from a control market
+        (``results.border_share``).
     """
 
     class Config:
@@ -212,6 +221,14 @@ class PANGEOConfig(BaseModel):
                     "2^63 - 1. Fixed by default, so an analysis run with "
                     "post_col labels the pairs as the design run did; set a "
                     "different seed for a different draw.")
+    adjacency: Optional[pd.DataFrame] = Field(
+        default=None,
+        description="Border lengths between markets: a square DataFrame indexed "
+                    "and columned by market, symmetric, non-negative and finite "
+                    "(zero for no border; the diagonal is not read), with a row "
+                    "for every panel market. It does not change the design: each "
+                    "arm reports the share of its border that separates a treated "
+                    "market from a control market (results.border_share).")
     fast: Optional[bool] = Field(
         default=None, strict=True,
         description="Deprecated, and removed in a later release: it no longer "
@@ -365,6 +382,14 @@ class PANGEOConfig(BaseModel):
         if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or not 0 <= int(v) < 2 ** 63:
             raise ValueError(f"assignment_seed must be an integer from 0 to 2^63 - 1, not {v!r}")
         return int(v)
+
+    @field_validator("adjacency", mode="after")
+    @classmethod
+    def _adjacency_is_a_table_of_border_lengths(cls, v):
+        """None, or a square, symmetric matrix of non-negative finite lengths keyed by market."""
+        if v is not None:
+            check_adjacency(v)
+        return v
 
     @field_validator("max_stratum_size", mode="before")
     @classmethod

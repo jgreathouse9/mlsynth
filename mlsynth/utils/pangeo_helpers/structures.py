@@ -332,6 +332,41 @@ class StrataPriceReport:
     unstratified_gap: Optional[float]
 
 
+@dataclass(frozen=True)
+class BorderShareReport:
+    """How much of one arm's shared border separates a treated market from a control market, from ``adjacency``.
+
+    The measure covers every border between two of the arm's designed markets, weighted by its length (the
+    ``adjacency`` entry). Borders to a market outside the design (an excluded market, another arm's, one outside the
+    panel) are not in it. Each border falls in one of three parts: between the two halves of one pair, which puts a
+    treated market beside a control market whatever the pair's coin; inside one half, which never does; and between
+    two pairs, which does with probability 1/2, since the pairs' coins are independent.
+
+    Attributes
+    ----------
+    expected : float
+        The share over the coins, ``across_halves + between_pairs / 2``. Independent fair coins per market would
+        give 1/2 on any map, so a share above 1/2 means the design's pairs put more of the border between treatment
+        and control than unit-level randomization would.
+    realized : float
+        The share under the coins drawn (``assignment_seed``).
+    across_halves, within_halves, between_pairs : float
+        The three parts' shares of the border; they add up to 1.
+    total_border : float
+        The summed length of the borders measured.
+    n_borders : int
+        How many borders of positive length were measured. When it is 0 the shares are NaN.
+    """
+
+    expected: float
+    realized: float
+    across_halves: float
+    within_halves: float
+    between_pairs: float
+    total_border: float
+    n_borders: int
+
+
 class PangeoResults(DesignResult):
     """Top-level container returned by :meth:`mlsynth.PANGEO.fit`.
 
@@ -405,6 +440,11 @@ class PangeoResults(DesignResult):
         ``{arm_label: StrataPriceReport}`` under ``compare_unstratified=True``:
         the stratified design beside the same arm designed across all its
         markets.
+    border_share : dict
+        ``{arm_label: BorderShareReport}`` when the config gives
+        ``adjacency``: the share of each arm's border between two of its
+        designed markets that separates a treated market from a control
+        market, over the coins and as drawn. Empty without ``adjacency``.
     """
 
     arm_designs: Dict[Any, ArmDesign] = Field(default_factory=dict)
@@ -418,6 +458,7 @@ class PangeoResults(DesignResult):
     merged_strata: Dict[Any, Dict[Any, List[Any]]] = Field(default_factory=dict)
     automatic_strata: Dict[Any, AutomaticStrataReport] = Field(default_factory=dict)
     strata_price: Dict[Any, StrataPriceReport] = Field(default_factory=dict)
+    border_share: Dict[Any, BorderShareReport] = Field(default_factory=dict)
 
     class Config:
         arbitrary_types_allowed = True

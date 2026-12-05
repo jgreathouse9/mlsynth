@@ -39,6 +39,7 @@ from ..exceptions import (
     MlsynthDataError,
     MlsynthEstimationError,
 )
+from ..utils.pangeo_helpers.border import border_weights, compute_border_share
 from ..utils.pangeo_helpers.effects import (
     build_effect_report,
     compute_pangeo_effects,
@@ -128,6 +129,8 @@ class PANGEO:
                 strata=self.config.strata,
                 small_strata=self.config.small_strata,
             )
+            if self.config.adjacency is not None:     # a panel market it does not name is refused before the solve
+                border_weights(inputs.unit_names, self.config.adjacency)
             results = run_pangeo(
                 inputs=inputs,
                 max_supergeo_size=self.max_supergeo_size,
@@ -159,6 +162,9 @@ class PANGEO:
                 certify_past_column_limit=self.config.certify_past_column_limit,
                 verbose=self.config.verbose,
             )
+            if self.config.adjacency is not None:
+                results = results.model_copy(update={
+                    "border_share": compute_border_share(results, inputs.unit_names, self.config.adjacency)})
 
             if post_df is not None and not post_df.empty:
                 Y_post, _ = build_post_matrix(
