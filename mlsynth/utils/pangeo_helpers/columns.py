@@ -393,11 +393,12 @@ def _covterm(pos, m, c, Cc, sc, om, k1, g_c):
 
 @njit(cache=_CACHE)
 def _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu,
-                 g_c, gam, c, posA, cA, r, sel):
+                 g_c, gam, apart, sep, blocked, c, posA, cA, r, sel):
     best = np.inf
     best_lo = np.inf
     best_up = np.inf
     best_mask = 0
+    seen = False                             # a split with no border between its halves (every split without sep)
     for size_a in range(1, min(Q, m - 1) + 1):
         if m - size_a > Q:
             continue
@@ -408,6 +409,24 @@ def _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, t
             mask = 1
             for j in range(k):
                 mask |= 1 << sel[j]
+            ok = True
+            if sep:                          # no border between a market of half A and one of half B
+                for p in range(m):
+                    if (mask >> p) & 1:
+                        for q in range(m):
+                            if not (mask >> q) & 1 and apart[g[p], g[q]]:
+                                ok = False
+            if not ok:
+                j = k - 1
+                while j >= 0 and sel[j] == m - k + j:
+                    j -= 1
+                if j < 0:
+                    break
+                sel[j] += 1
+                for i in range(j + 1, k):
+                    sel[i] = sel[i - 1] + 1
+                continue
+            seen = True
             UA = 0.0
             UB = 0.0
             for p in range(m):
@@ -473,12 +492,14 @@ def _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, t
             sel[j] += 1
             for i in range(j + 1, k):
                 sel[i] = sel[i - 1] + 1
+    if not seen:                             # every split puts two bordering markets in opposite halves
+        return blocked, blocked, blocked, 0
     return best, best_lo, best_up, best_mask
 
 
 @njit(cache=_CACHE)
 def _score_all(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c,
-               gam, N):
+               gam, apart, sep, blocked, N):
     hi = min(2 * Q, n)
     width = max(hi, 1)
     members = np.full((N, width), -1, np.int32)
@@ -498,7 +519,7 @@ def _score_all(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, t
             g[j] = j
         while True:
             s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot,
-                                         tot_err, k1t, g_s, g_mu, g_c, gam, c, posA, cA, r, sel)
+                                         tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, blocked, c, posA, cA, r, sel)
             for j in range(m):
                 members[row, j] = g[j]
             cost[row] = s
@@ -551,15 +572,61 @@ def _prepare(Y, objective, weights, cov, cov_scales, cov_weights, width):
                 gam=gam)
 
 
+#: What the compiled scorer returns for a group with no split that keeps bordering markets apart, before
+#: :func:`blocked_cost` is known: no cost is negative.
+_UNSPLIT = -1.0
+
+
+def blocked_cost(n: int, largest: float) -> float:
+    """The cost of a group with no split that keeps bordering markets out of opposite halves, in an arm of ``n``
+    markets whose other groups' rigorous upper bounds are at most ``largest``: the least power of two above
+    ``2 (n // 2 + 1) largest``, so between twice and four times ``(n // 2 + 1) largest``. A design has at most
+    ``n // 2`` groups, so every design of groups that split costs less than any design holding a blocked group, and
+    the exact optimum holds one only when no design avoids it. 1 when no group splits (``largest`` 0); infinite past
+    the largest double."""
+    x = 2.0 * (n // 2 + 1) * float(largest)
+    if not x > 0.0:
+        return 1.0
+    e = math.frexp(x)[1] if math.isfinite(x) else 1025
+    return math.ldexp(1.0, e) if e <= 1023 else math.inf
+
+
+def _split_shape(members: np.ndarray, side_a: np.ndarray, Q: int) -> np.ndarray:
+    """``side_a`` with a blocked group's mask 0 replaced by its first split's: the first ``max(1, m - Q)`` positions
+    in half A, so it reads as a split of 1 to Q markets a side."""
+    out = np.asarray(side_a, dtype=np.int32).copy()
+    zero = np.flatnonzero(out == 0)
+    if zero.size:
+        m = (members[zero] >= 0).sum(axis=1)
+        out[zero] = (1 << np.maximum(1, m - Q)) - 1
+    return out
+
+
+def _borders_by_position(borders, idx: np.ndarray, n_rows: int):
+    """``(apart, sep)`` for the compiled scorer: the arm's rows of ``borders`` (a boolean matrix over the panel's
+    rows), or a 1 by 1 placeholder and False without it."""
+    if borders is None:
+        return np.zeros((1, 1), dtype=np.bool_), False
+    B = np.asarray(borders, dtype=bool)
+    if B.shape != (n_rows, n_rows):
+        raise ValueError(f"borders must be {n_rows} by {n_rows}, one row and column per panel row; got {B.shape}.")
+    return np.ascontiguousarray(B[np.ix_(idx, idx)]), True
+
+
 def score_columns(
     unit_indices, Ypre: np.ndarray, max_size: int, objective: str = "ss_res",
     weights: Optional[np.ndarray] = None, cov: Optional[np.ndarray] = None,
     cov_scales: Optional[np.ndarray] = None, cov_weights: Optional[np.ndarray] = None,
-    unit_weights: Optional[np.ndarray] = None,
+    unit_weights: Optional[np.ndarray] = None, borders: Optional[np.ndarray] = None,
 ) -> ColumnPool:
     """Every group of 2 to 2Q of ``unit_indices`` with its best split, its cost, and rigorous lower and upper bounds
     on the exact cost, as :func:`.parallelism.enumerate_candidate_pairs` scores them. The arguments are that
-    function's; ``Ypre``, ``cov`` and ``unit_weights`` are indexed by panel row."""
+    function's; ``Ypre``, ``cov`` and ``unit_weights`` are indexed by panel row.
+
+    ``borders`` (a boolean matrix over the panel's rows, True where two markets share a border) keeps bordering
+    markets out of opposite halves: each group's split is the cheapest of those with no border between its halves,
+    and its lower bound the least over those splits. A group with no such split costs :func:`blocked_cost`, exactly
+    (its bounds equal it), and reads as its first split; the pool stays complete."""
     if objective not in _OBJECTIVES:
         raise ValueError(f"Unknown objective {objective!r}; expected one of {sorted(_OBJECTIVES)}.")
     if objective == "weighted" and weights is None:
@@ -577,10 +644,17 @@ def score_columns(
     k = _prepare(Y, objective, weights, None if cov is None else np.asarray(cov, float)[idx], cov_scales,
                  cov_weights, width)
     u = np.ones(n) if unit_weights is None else np.asarray(unit_weights, dtype=float)[idx]
+    apart, sep = _borders_by_position(borders, idx, np.asarray(Ypre).shape[0])
     members, cost, cost_lo, cost_up, side_a = _score_all(
         n, int(max_size), _OBJECTIVES[objective], k["A"], k["Nu"], k["w"], k["use_w"], k["W"], k["sw"], k["Cc"],
         k["sc"], k["om"], k["has_cov"], u, k["tot"], k["tot_err"], k["k1t"], k["g_s"], k["g_mu"], k["g_c"],
-        k["gam"], N)
+        k["gam"], apart, sep, _UNSPLIT, N)
+    if sep:
+        blocked = cost == _UNSPLIT
+        split = side_a != 0                          # a split chosen: not blocked, and not every split overflowing
+        M = blocked_cost(n, float(cost_up[split].max()) if split.any() else 0.0)
+        cost[blocked] = cost_lo[blocked] = cost_up[blocked] = M
+        side_a = _split_shape(members, side_a, int(max_size))
     finite = np.isfinite(cost)
     if not finite.all():
         members, cost, side_a = members[finite], cost[finite], side_a[finite]
@@ -1311,7 +1385,7 @@ def solve_exact(
     mip_rel_gap: float = 0.0, mip_abs_gap: float = 0.0, solve: Optional[Callable] = None,
     search_node_limit: Optional[int] = None, progress: Optional[np.ndarray] = None,
     certify_node_limit: Optional[int] = None, popmusic_node_limit: Optional[int] = None,
-    start: Optional[Sequence[dict]] = None,
+    start: Optional[Sequence[dict]] = None, borders: Optional[np.ndarray] = None,
 ):
     """The exact-cover design of one arm: every group scored (:func:`score_columns`), the root bound
     (:func:`root_lp`), and the MIP (``solve``, :func:`.mip.solve_partition` by default) over the groups the bound
@@ -1366,6 +1440,10 @@ def solve_exact(
     a tie (``search_start`` is ``"start_design"`` when that is the start). ``start_upper`` reports its rigorous upper bound.
     A MIP backend named explicitly, or a search switched off, does not use it.
 
+    ``borders`` (:func:`score_columns`) keeps bordering markets out of opposite halves of one group. A group with no
+    such split costs :func:`blocked_cost`, so the design holds one only when no design avoids it (with a gap asked
+    for, or a proof stopped by its cap, only when the search found none that does).
+
     ``mip_rel_gap`` and ``mip_abs_gap`` bind the search as they bind the MIP: every search stage prunes against
     the incumbent's gap target :math:`z - \\max(r |z|, a)` (:func:`.cover.gap_target`) and keeps only the groups whose
     reduced cost is below it, so a proof ends once no design below the target remains, with ``dual_bound`` the
@@ -1398,7 +1476,7 @@ def solve_exact(
     kw = dict(return_diagnostics=True, backend=backend, mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap)
     t0 = time.perf_counter()
     pool = score_columns(unit_indices, Ypre, max_size, objective=objective, weights=weights, cov=cov,
-                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights)
+                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders)
     idx = pool.unit_indices
     n = idx.size
     extra = dict(n_candidate_pairs=len(pool), columns_scored=len(pool), score_seconds=time.perf_counter() - t0)

@@ -129,8 +129,11 @@ class PANGEO:
                 strata=self.config.strata,
                 small_strata=self.config.small_strata,
             )
+            borders = None
             if self.config.adjacency is not None:     # a panel market it does not name is refused before the solve
-                border_weights(inputs.unit_names, self.config.adjacency)
+                W = border_weights(inputs.unit_names, self.config.adjacency)
+                if self.config.separate_halves:
+                    borders = W > 0
             results = run_pangeo(
                 inputs=inputs,
                 max_supergeo_size=self.max_supergeo_size,
@@ -161,6 +164,7 @@ class PANGEO:
                 compare_unstratified=self.config.compare_unstratified,
                 certify_past_column_limit=self.config.certify_past_column_limit,
                 verbose=self.config.verbose,
+                borders=borders,
             )
             if self.config.adjacency is not None:
                 results = results.model_copy(update={

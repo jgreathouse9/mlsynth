@@ -1204,8 +1204,9 @@ control than market-level randomization would.
 separated) and ``between_pairs`` (separated with probability 1/2), so that
 ``expected = across_halves + between_pairs / 2``. Borders to markets outside
 the arm's design (an odd arm's excluded market, another arm's markets, markets
-in the matrix but not in the panel) are outside the measure. The design does
-not change; the share is a diagnostic. A share well above 1/2, on an outcome
+in the matrix but not in the panel) are outside the measure. Without
+``separate_halves`` (below) the design does not change and the share is a
+diagnostic. A share well above 1/2, on an outcome
 where spillover is plausible, says the comparison leans on borders the pairing
 created, and ``across_halves`` is the part no coin can move.
 
@@ -1241,6 +1242,72 @@ fill_value=0.0)``.
    share = res.border_share["A"]
    print(f"expected {share.expected:.2f}, realized {share.realized:.2f}, "
          f"between the halves of a pair {share.across_halves:.2f}")
+
+Keeping the halves of a pair apart
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``separate_halves=True`` (it needs ``adjacency``) keeps two markets that share
+a border out of opposite halves of one pair. Write :math:`A_g` and
+:math:`B_g` for the two halves of group :math:`g`; the design then satisfies
+
+.. math::
+
+   \ell_{ij} = 0 \quad \text{for every } i \in A_g,\ j \in B_g
+   \text{ and every group } g,
+
+so no border scores 1 in :eq:`borderscore`: a border inside one pair lies
+inside one half, and ``across_halves`` is 0. The expected share is then
+:math:`\eta = \texttt{between\_pairs}/2 \le 1/2`, with equality only when no
+border lies inside a half. Bordering markets can still sit in different
+pairs, where each pair's coin separates them half the time; the setting
+removes the borders that the pairing itself puts between treatment and
+control.
+
+The design is the cheapest one under the constraint. Each group is split only
+where no border crosses between its halves, and its cost is the cheapest such
+split's. A group whose every split crosses a border (two neighbours as a pair,
+or three markets in a chain) is given a cost above anything a design of
+groups that split can reach: the least power of two above :math:`2(\lfloor
+n/2 \rfloor + 1)` times the dearest such group, where :math:`n` is the arm's
+size and a design holds at most :math:`\lfloor n/2 \rfloor` groups
+(``mlsynth.utils.pangeo_helpers.columns.blocked_cost``). Every exact path
+(the matcher for pairs, the search and its proof, the automatic strata, the
+search past the column limit) then solves the constrained problem, and the
+design holds a crossing group only when no design avoids one. Pairs under the
+paper's objective (``objective="supergeo_total"``) are otherwise sorted by
+their totals in closed form; that ordering argument does not hold once some
+pairs are forbidden, so with the setting the pairs go to the blossom matcher.
+The constraint can only raise the design's in-sample cost, since it chooses
+among fewer splits.
+
+When the design still puts two bordering markets in opposite halves, the fit
+raises and names them. A proved optimum at zero gap means no design avoids
+it, and raises ``MlsynthDataError``: a market that borders every other market
+of its arm fits in no group, since the other half would hold a neighbour.
+Larger halves can help elsewhere: at ``max_supergeo_size=1`` two neighbours
+can never form a pair, while at 2 or more they can share a half. A design
+that is not proved optimal (the automatic strata alone, or a search with
+``mip_rel_gap`` or ``mip_abs_gap`` above 0) raises
+``MlsynthEstimationError``: the search did not find a design that keeps the
+halves apart. ``results.metadata["separate_halves"]`` records the setting.
+On the grid above:
+
+.. code-block:: python
+
+   for separate in (False, True):
+       res = PANGEO({"df": df, "outcome": "sales", "arm": "arm", "unitid": "unit",
+                     "time": "time", "max_supergeo_size": 2,
+                     "adjacency": adjacency, "separate_halves": separate,
+                     "display_graphs": False}).fit()
+       share = res.border_share["A"]
+       print(f"separate_halves={separate}: expected {share.expected:.2f}, "
+             f"between the halves of a pair {share.across_halves:.2f}, "
+             f"inside a half {share.within_halves:.2f}")
+
+.. code-block:: text
+
+   separate_halves=False: expected 0.65, between the halves of a pair 0.29, inside a half 0.00
+   separate_halves=True: expected 0.41, between the halves of a pair 0.00, inside a half 0.18
 
 Stage 2 --- evaluation by Augmented DiD
 ---------------------------------------
