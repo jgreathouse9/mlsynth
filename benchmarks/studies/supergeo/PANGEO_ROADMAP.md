@@ -1305,6 +1305,71 @@ The bounds stay in the study code (the tests pin them), not in the library.
 The partition side of the LP strata is settled; next is building them past the
 column limit.
 
+Subspace strata (negative). A split's gap is the sum of c_i y_i over the
+level-removed paths, with c_i = 1/|A| on one side and -1/|B| on the other, so
+the c_i sum to zero and a group is cheap when its markets are nearly affinely
+dependent: a pair near one point, a 1-v-2 triple near a line with the single
+market at the midpoint of the other two, a group of four near a plane. Such
+markets can lie far apart (phase 4c: 0.88 to 0.95 of the mean distance), where
+k-means strata split them. Strata near low-dimensional affine subspaces might
+keep them whole. The check: balanced affine K-subspaces of rank 1, 2 and 3
+(`strata_subspace.ksub`: the subspace clustering objective of Hillebrand et
+al., arXiv 2608.14215v1, section 2, without its connectivity graph, by their
+Lloyd-style alternation, with the library's assignment over size slots for the
+strata sizes; 20 seeded starts and the k-means strata, the lowest residual
+kept), on `strata.cost_rows(Y, "ss_res")` with the sizes of
+`strata.split_sizes(n, 16)`, against the library's balanced k-means strata
+(rank 0) and the exact expectation for random strata of the same sizes. Kept is
+the share of a design's groups inside one stratum. The designs: the exact
+design (`columns.solve_exact`, Q = 2, every default; all 47 proved optimal),
+and on the planted panels also the planted design. The panels: seasonal
+(`make_seasonal_sales_panel`, one arm of 24, 32, 40 or 48 markets, 42 design
+periods, seeds 0 to 4); retail (random subsets of 32, 40 or 48 of the 126
+control municipalities of the Masini and Medeiros panel, the last 52 weeks
+before treatment, seeds 0 to 4); planted (`strata_planted.panel` at 64
+markets, sigma 0.5, seeds 0 to 2). Scratch runs at 0416bc1a (the
+`separate_halves` branch, merged as #1237), logs in
+`strata_subspace_results/`; three panels rerun at aaef04d8 with the committed
+module give the same lines. Kept (groups kept), and the panels where rank 1 / 2 / 3 keeps
+more / fewer than k-means:
+
+| Panels | Design | Panels, groups | Spread | Random | k-means | Rank 1 | Rank 2 | Rank 3 | More / fewer than k-means |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| seasonal | exact | 20, 180 | 0.94 | 0.055 | 0.139 (25) | 0.100 (18) | 0.122 (22) | 0.089 (16) | 7/7, 8/10, 2/8 |
+| retail | exact | 15, 151 | 0.82 | 0.052 | 0.318 (48) | 0.185 (28) | 0.126 (19) | 0.046 (7) | 1/12, 1/13, 0/14 |
+| planted s = 0 | exact | 3, 48 | 0.80 | 0.011 | 0.146 (7) | 0.167 (8) | 0.083 (4) | 0.146 (7) | 1/1, 1/2, 0/0 |
+| planted s = 0 | planted | 3, 48 | 0.24 | 0.011 | 0.958 (46) | 0.958 (46) | 0.958 (46) | 0.958 (46) | 1/1, 1/1, 0/0 |
+| planted s = 0.5 | exact | 3, 48 | 0.85 | 0.011 | 0.188 (9) | 0.167 (8) | 0.146 (7) | 0.021 (1) | 1/2, 0/2, 0/2 |
+| planted s = 0.5 | planted | 3, 48 | 0.58 | 0.011 | 0.438 (21) | 0.333 (16) | 0.292 (14) | 0.042 (2) | 0/2, 0/3, 0/3 |
+| planted s = 1 | exact | 3, 48 | 0.90 | 0.011 | 0.042 (2) | 0.062 (3) | 0.042 (2) | 0.042 (2) | 1/0, 1/1, 1/1 |
+| planted s = 1 | planted | 3, 48 | 0.84 | 0.011 | 0.062 (3) | 0.104 (5) | 0.000 (0) | 0.021 (1) | 1/0, 0/2, 1/2 |
+| planted s = 2 | exact = planted | 3, 48 | 1.03 | 0.011 | 0.000 (0) | 0.021 (1) | 0.042 (2) | 0.021 (1) | 1/0, 2/0, 1/0 |
+
+Spread is the mean distance between a group's markets over the mean over all
+pairs, on the level-removed paths (phase 4c).
+
+- Over the 47 exact designs (523 groups), k-means keeps 0.174, ranks 1, 2 and
+  3 keep 0.126, 0.107 and 0.065, and random strata 0.038. Every rank keeps
+  more than chance and less than k-means, and the higher ranks keep the least.
+- On the retail subsets k-means keeps more than every rank on 12 to 14 of the
+  15 panels. On the seasonal panels rank 1 keeps more on 7 panels and fewer on
+  7, and fewer in total (18 groups against 25).
+- On the planted panels at s of 1 or more, where k-means keeps 0 to 3 of 48
+  groups, the ranks keep 0 to 5 of 48. At s = 2 the exact design is the
+  planted one, and no strata here keep it.
+- The strata take at most 0.2 s a panel, so their time is not the obstacle.
+
+Why: a group's flatness is a relation among its own 2 to 4 markets. A stratum
+of 12 to 16 markets holds 3 to 8 groups, each near its own point, line or
+plane, and together they span more directions than a subspace of rank 1 to 3
+through the stratum can follow. What the fitted subspace follows is the
+directions the stratum's markets share, so a market's distance to it says how
+the market loads on those, not which markets complete its group. Strata that
+keep cheap groups whole have to be built from the cost, as the LP-guided strata
+are: on the planted panels at sigma 0.5 they keep 0.32 of the planted groups at
+s = 1 and all of them at s = 2 (the table above), against at most 0.104 and
+0.042 for a rank here. The idea is closed.
+
 LP affinity inside the exact range (queued, not started). The LP-guided strata
 (`strata_lp.py`) group markets by the root LP's affinity A_ij, the LP weight of
 the groups holding both i and j, where every earlier step grouped them by the
