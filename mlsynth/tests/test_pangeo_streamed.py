@@ -385,7 +385,7 @@ def test_streamed_refuses_more_pairs_than_a_design_can_hold():
 def test_the_proof_finishes_after_a_capped_quick_search(monkeypatch, caplog):
     n = 10
     Y = _panel(7, n)
-    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
+    monkeypatch.setattr(cover, "STREAMED_QUICK_LIMIT", 1)
     with caplog.at_level(logging.INFO, logger=streamed.__name__):
         _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), verbose=True)
     assert d["search"] == "proved" and d["status"] == "optimal" and d["search_start"] in ("start_design",

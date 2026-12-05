@@ -47,6 +47,19 @@ that 50-market arm in 34.7 s against 42.1 s for the MIP loop, and a 40-geo Q = 3
 loop's fifth MIP passed 1,800 s. A search stopped by the cap does not hand its design to the MIP loop:
 on the 50-market arm, adding it to the first MIP's groups made HiGHS take 58 to 64 s over the same groups, against
 26 to 29 s without it, and at 40 markets it changed nothing.
+
+Defaults. Since POPMUSIC improves the design the proof starts from (:mod:`.popmusic`), the exact path runs the start
+search alone before it: the quick search past the start and the first window's search are off
+(``SEARCH_QUICK_LIMIT`` and ``WINDOW_NODE_LIMIT`` are 0). Measured with the exact path's log on 59 arms, one thread
+each: seasonal panels of 24 to 50 markets at Q = 2, 24 to 40 at Q = 3 and 24 at Q = 4, planted designs at 64
+markets, and arms of 32 to 48 markets of the Masini and Medeiros retail panel. Every arm was proved at the same
+optimum four ways; the start alone took 333 s in all, against 802 s with the quick search at 1.5 million nodes and
+the window at 20 million, 672 s without the window, and 443 s with caps of 200,000 and 1 million. On the five
+50-market Q = 2 seasonal arms the window was added for it took 2.1 to 6.2 s, against 2.8 to 16.3 s. Two arms took
+longer (1.2 to 3.4 s and 1.6 to 3.7 s): there the quick search proved the arm, and POPMUSIC now runs on a design
+already optimal. One arm whose start held no design went to the MIP loop, in 5.4 s against 73 s. On seven
+75-airport Q = 2 arms the start alone took 767 s against 1,381 s. The streamed solver keeps its quick search
+(``STREAMED_QUICK_LIMIT``): it runs the proof before POPMUSIC.
 """
 from __future__ import annotations
 
@@ -100,11 +113,14 @@ CERTIFY_STEP = 0.01
 #: budget, and the arm was returned within a certified gap of 3.87%.
 POPMUSIC_NODE_LIMIT = 12_000_000
 #: The search over the first window (columns._search_window) places at most this many nodes, and at most the search
-#: node limit; the window of a 50-geo Q = 2 seasonal arm took 1.0 million.
-WINDOW_NODE_LIMIT = 20_000_000
-#: The quick search from the staged start places at most this many nodes (and at most the limit above). A search
-#: it stops runs again, up to SEARCH_NODE_LIMIT, from the design of the MIP loop's first MIP.
-SEARCH_QUICK_LIMIT = 1_500_000
+#: node limit; 0, the default, skips it (Defaults, in the module docstring). The window of a 50-geo Q = 2 seasonal
+#: arm took 1.0 million.
+WINDOW_NODE_LIMIT = 0
+#: The exact path's quick search places at most this many nodes past the start design (and at most the limit
+#: above); 0, the default, runs the start alone (Defaults, in the module docstring).
+SEARCH_QUICK_LIMIT = 0
+#: The streamed solver's quick search over the survivors (streamed.solve_streamed) places at most this many nodes.
+STREAMED_QUICK_LIMIT = 1_500_000
 #: The start searches the START_PER_UNIT * n groups of least reduced cost, for at most START_NODE_LIMIT nodes, and
 #: widens the window START_GROWTH-fold while it holds no design.
 START_PER_UNIT = 40

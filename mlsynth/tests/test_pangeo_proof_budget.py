@@ -87,8 +87,8 @@ def test_the_default_budgets_hold_the_40_geo_q3_proof():
 
 
 def test_the_second_search_in_solve_exact_gets_the_default_budget(monkeypatch):
-    """Unit: solve_exact hands the proof after the quick search the default node budget."""
-    monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
+    """Unit: solve_exact hands the proof after the start's search the default node budget, not the quick search's
+    cap."""
     monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
     seen, real = [], columns._search_from
 

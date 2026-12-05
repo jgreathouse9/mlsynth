@@ -14,8 +14,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .border import check_adjacency
 
-#: The exact path's default node budgets for a design run by the estimator: the capped search (quick search, first
-#: window and proof), POPMUSIC, and the iterative cutoff. Measured on the seasonal simulated arms (seed 0, 42 design
+#: The exact path's default node budgets for a design run by the estimator: the capped search (the start design's
+#: search and the proof), POPMUSIC, and the iterative cutoff. Measured on the seasonal simulated arms (seed 0, 42 design
 #: periods, single-threaded): with these budgets the optimum was proved at 40 markets and Q = 3 in 60 s and at 80
 #: markets and Q = 2 in 228 s, the same as with the study budgets (200M / 12M / 12M); at 120 markets and Q = 2 the
 #: design came within a certified 9.2% in 936 s, against 6.1% in 4,717 s with the study budgets. The library
@@ -299,8 +299,8 @@ class PANGEOConfig(BaseModel):
         default=DESIGN_SEARCH_NODE_LIMIT, ge=0, strict=True,
         description="Nodes the exact path's capped search (groups larger "
                     "than pairs) may place before POPMUSIC and the certify "
-                    "rounds: the quick search, the first window and the "
-                    "proof. An arm whose proof finishes inside it is returned "
+                    "rounds: the start design's search and the proof. An "
+                    "arm whose proof finishes inside it is returned "
                     "optimal. Deterministic: the same panel gives the same "
                     "design on any machine.")
     certify_node_limit: int = Field(
@@ -327,8 +327,7 @@ class PANGEOConfig(BaseModel):
                     "groups, re-covered exactly, a cover kept only when its "
                     "upper bound is lower, so the design never gets worse, "
                     "and the certified gap is then measured from the better "
-                    "design. Deterministic. Arms whose quick search proves "
-                    "the design never run it. 0 skips it.")
+                    "design. Deterministic. 0 skips it.")
     recency_decay: float = Field(
         default=0.97, gt=0.0, le=1.0,
         description="Geometric recency-weight decay for objective='weighted' "

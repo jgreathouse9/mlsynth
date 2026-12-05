@@ -24,6 +24,17 @@ from hypothesis import HealthCheck, given, settings, strategies as st
 from mlsynth.utils.pangeo_helpers import columns, cover, mip
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _window_on():
+    """The quick and window searches are off by default (``test_pangeo_exact_stages.py``); this module is about them,
+    so it runs with their former budgets. Module scope keeps the property test free of function-scoped fixtures, and a
+    test that sets either cap with ``monkeypatch`` is restored to these values."""
+    saved = cover.SEARCH_QUICK_LIMIT, cover.WINDOW_NODE_LIMIT
+    cover.SEARCH_QUICK_LIMIT, cover.WINDOW_NODE_LIMIT = 1_500_000, 20_000_000
+    yield
+    cover.SEARCH_QUICK_LIMIT, cover.WINDOW_NODE_LIMIT = saved
+
+
 def _panel(seed, n, T=12, levels=5.0):
     rng = np.random.default_rng(seed)
     return rng.normal(size=(n, T)).cumsum(axis=1) + rng.normal(size=(n, 1)) * levels

@@ -27255,3 +27255,57 @@ timeout = 600.0
   find = "        default=False, strict=True,\n        description=\"Keep two markets that share a border"
   replace = "        default=True, strict=True,\n        description=\"Keep two markets that share a border"
   models = "every design with a map keeps the halves apart without being asked"
+
+[[target]]
+name = "pangeo-quick-window-off-cover"
+module-path = "mlsynth/utils/pangeo_helpers/cover.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_exact_stages.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-quick-search-is-back-on"
+  find = "SEARCH_QUICK_LIMIT = 0"
+  replace = "SEARCH_QUICK_LIMIT = 1_500_000"
+  models = "the exact path searches past the start design before POPMUSIC and the proof, by default"
+
+  [[target.mutant]]
+  id = "the-window-is-back-on"
+  find = "WINDOW_NODE_LIMIT = 0"
+  replace = "WINDOW_NODE_LIMIT = 20_000_000"
+  models = "the exact path runs the first window's search, by default"
+
+  [[target.mutant]]
+  id = "the-streamed-quick-search-loses-its-budget"
+  find = "STREAMED_QUICK_LIMIT = 1_500_000"
+  replace = "STREAMED_QUICK_LIMIT = 0"
+  models = "the streamed solver's quick search turned off with the exact path's"
+
+[[target]]
+name = "pangeo-quick-window-off-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_exact_stages.py -q -p no:cacheprovider -x -k streamed"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-streamed-solver-reads-the-exact-paths-cap"
+  find = "min(int(cover.STREAMED_QUICK_LIMIT), search_node_limit)"
+  replace = "min(int(cover.SEARCH_QUICK_LIMIT), search_node_limit)"
+  models = "the streamed quick search given the exact path's cap, 0 by default"
+
+  [[target.mutant]]
+  id = "the-streamed-quick-search-ignores-the-search-limit"
+  find = "min(int(cover.STREAMED_QUICK_LIMIT), search_node_limit)"
+  replace = "int(cover.STREAMED_QUICK_LIMIT)"
+  models = "a search_node_limit below the streamed quick budget not holding the quick search"
+
+[[target]]
+name = "pangeo-quick-window-off-columns"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_exact_stages.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-quick-search-takes-the-whole-budget"
+  find = "        quick = min(int(cover.SEARCH_QUICK_LIMIT), int(search_node_limit))"
+  replace = "        quick = int(search_node_limit)"
+  models = "the exact path's quick search not held to its cap, so it runs to the proof's budget"
