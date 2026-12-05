@@ -56,7 +56,6 @@ _CACHE = __name__ == CANONICAL_NAME
 
 ALPHA = 16              # markets in a cluster at the first pass
 DELTA = 8               # markets a cluster grows by
-REPEAT = 3              # passes at one size while they keep improving
 SUB_LIMIT = 2_000_000   # nodes one subproblem's tree may place
 SEED = 0                # the generator of the clusters' seeds, fixed so the design is reproducible
 
@@ -137,30 +136,28 @@ def subproblem(pool, units, Q: int):
     return sub, rows
 
 
-def clusters(centroids: np.ndarray, sizes: Sequence[int], dim: int, rng: np.random.Generator) -> List[List[int]]:
-    """A pass's clusters of a design's groups (their indices): while groups remain, a seed drawn by ``rng`` from
-    them, then the remaining groups in order of squared distance from its centroid (ties by index), each joining
-    when the cluster's markets stay within ``dim`` and skipped otherwise, until the cluster holds ``dim`` markets or
-    none remain. A seed larger than ``dim`` stands alone. The clusters are disjoint and hold every group once."""
+def cluster(centroids: np.ndarray, sizes: Sequence[int], seed: int, dim: int) -> List[int]:
+    """One cluster of a design's groups (their indices): the group ``seed``, then the others in order of squared
+    distance of their centroid from its (ties by index), each joining when the cluster's markets stay within ``dim``
+    and passed over otherwise, until it holds ``dim`` markets or none remain. A seed larger than ``dim`` stands
+    alone."""
     C = np.asarray(centroids, dtype=float)
-    left = list(range(len(sizes)))
-    parts = []
-    while left:
-        seed = left[int(rng.integers(len(left)))]
-        d = np.sum((C[left] - C[seed]) ** 2, axis=1)
-        order = [left[i] for i in np.argsort(d, kind="mergesort")]
-        pick, used = [seed], int(sizes[seed])
-        for g in order:
-            if used >= dim:
-                break
-            if g == seed or used + int(sizes[g]) > dim:
-                continue
-            pick.append(g)
-            used += int(sizes[g])
-        for g in pick:
-            left.remove(g)
-        parts.append(pick)
-    return parts
+    d = np.sum((C - C[seed]) ** 2, axis=1)
+    pick, used = [int(seed)], int(sizes[seed])
+    for g in np.argsort(d, kind="mergesort"):
+        if used >= dim:
+            break
+        g = int(g)
+        if g == seed or used + int(sizes[g]) > dim:
+            continue
+        pick.append(g)
+        used += int(sizes[g])
+    return pick
+
+
+def _key(groups: Sequence[int], floor: int):
+    """A searched cluster's identity: its groups (rows of the pool, in any order) and the floor its tree kept."""
+    return frozenset(int(j) for j in groups), int(floor)
 
 
 @dataclass(frozen=True)
@@ -183,24 +180,22 @@ def _upper(pool, rows) -> Fraction:
 
 
 def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, node_limit: int, *,
-            alpha: Optional[int] = None, delta: Optional[int] = None, repeat: Optional[int] = None,
-            sub_limit: Optional[int] = None, seed: Optional[int] = None,
-            progress: Optional[np.ndarray] = None) -> dict:
+            alpha: Optional[int] = None, delta: Optional[int] = None, sub_limit: Optional[int] = None,
+            seed: Optional[int] = None, progress: Optional[np.ndarray] = None) -> dict:
     """POPMUSIC from the design ``rows`` (rows of the complete ``pool``, an exact cover with at least ``k`` groups),
     as in the module docstring, its clusters by the centroids of ``paths`` (the arm's paths, one row a position of
     ``pool.unit_indices``, centred), its trees placing at most ``node_limit`` groups in all and ``sub_limit`` each.
-    ``alpha``, ``delta``, ``repeat``, ``sub_limit`` and ``seed`` are the module's constants when None.
+    ``alpha``, ``delta``, ``sub_limit`` and ``seed`` are the module's constants when None.
 
     Returns ``rows`` (the design, int64), ``upper`` (its rigorous upper bound, a Fraction, at most the start's),
-    ``start_upper``, ``passes``, ``subproblems`` (trees run), ``improved`` (covers taken), ``nodes``, ``seconds`` and
-    ``trace``, one ``(dim, subproblems, improved, nodes)`` a pass. ``progress`` (:func:`.cover.new_progress`)
-    receives every tree's counts."""
+    ``start_upper``, ``passes`` (one a size), ``subproblems`` (trees run), ``skipped`` (clusters not searched again),
+    ``improved`` (covers taken), ``nodes``, ``seconds`` and ``trace``, one ``(dim, subproblems, improved, nodes)`` a
+    pass. ``progress`` (:func:`.cover.new_progress`) receives every tree's counts."""
     t0 = time.perf_counter()
     if isinstance(node_limit, bool) or not isinstance(node_limit, (int, np.integer)) or node_limit < 0:
         raise MlsynthConfigError(f"POPMUSIC node_limit must be a non-negative integer; got {node_limit!r}.")
     alpha = _count("alpha", ALPHA if alpha is None else alpha, 2)
     delta = _count("delta", DELTA if delta is None else delta, 1)
-    repeat = _count("repeat", REPEAT if repeat is None else repeat, 1)
     sub_limit = _count("sub_limit", SUB_LIMIT if sub_limit is None else sub_limit, 1)
     n = int(pool.unit_indices.size)
     P = np.asarray(paths, dtype=float)
@@ -210,40 +205,47 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
     rng = np.random.default_rng(SEED if seed is None else seed)
     units = lambda j: [int(u) for u in pool.members[j] if u >= 0]  # noqa: E731
     left = int(node_limit)
-    passes = subs = taken = nodes = 0
-    dim, at = alpha, 0
+    passes = subs = skipped = taken = nodes = 0
+    dim = alpha
     trace = []
+    searched = set()            # clusters searched at a floor with no cover taken: the same search finds none again
     while dim < n and left > 0:
         passes += 1
-        cent = np.array([P[units(j)].mean(axis=0) for j in design])
-        parts = clusters(cent, [len(units(j)) for j in design], dim, rng)
-        out, todo, changed, subs0, nodes0 = [], sum(len(p) for p in parts), 0, subs, nodes
-        for part in parts:
+        tried, changed, subs0, nodes0 = set(), 0, subs, nodes
+        while left > 0:
+            untried = [i for i, j in enumerate(design) if j not in tried]
+            if not untried:
+                break
+            at = untried[int(rng.integers(len(untried)))]
+            tried.add(design[at])
+            cent = np.array([P[units(j)].mean(axis=0) for j in design])
+            part = cluster(cent, [len(units(j)) for j in design], at, dim)
+            if len(part) < 2:
+                continue
             groups = [design[i] for i in part]
-            todo -= len(groups)
-            if len(groups) < 2 or left <= 0:
-                out += groups
+            floor = max(int(k) - (len(design) - len(groups)), 1)
+            key = _key(groups, floor)
+            if key in searched:
+                skipped += 1
                 continue
             U = sorted(u for j in groups for u in units(j))
             sub, srows = subproblem(pool, U, Q)
             old = _upper(pool, groups)
-            res = vtree.search(sub, _Duals(pi[U]), np.arange(len(sub)), max(int(k) - len(out) - todo, 1),
-                               columns._up(old), min(left, sub_limit), progress=progress)
+            res = vtree.search(sub, _Duals(pi[U]), np.arange(len(sub)), floor, columns._up(old),
+                               min(left, sub_limit), progress=progress)
             subs += 1
             nodes += int(res.nodes)
             left -= int(res.nodes)
             new = [int(j) for j in srows[res.rows]]
             if new and _upper(pool, new) < old:
-                out += new
+                inside = set(part)
+                design = [j for i, j in enumerate(design) if i not in inside] + new
                 changed += 1
             else:
-                out += groups
-        design = out
+                searched.add(key)
         taken += changed
         trace.append((dim, subs - subs0, changed, nodes - nodes0))
-        at += 1
-        if changed == 0 or at >= repeat:
-            dim, at = dim + delta, 0
+        dim += delta
     return dict(rows=np.asarray(design, dtype=np.int64), upper=_upper(pool, design), start_upper=start,
-                passes=passes, subproblems=subs, improved=taken, nodes=nodes, seconds=time.perf_counter() - t0,
-                trace=trace)
+                passes=passes, subproblems=subs, skipped=skipped, improved=taken, nodes=nodes,
+                seconds=time.perf_counter() - t0, trace=trace)

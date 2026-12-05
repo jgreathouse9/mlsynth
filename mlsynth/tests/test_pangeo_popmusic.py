@@ -1,13 +1,13 @@
 """PANGEO's POPMUSIC finder (:mod:`.popmusic`): the incumbent improved by exact re-covers of clusters of its groups.
 
 After a proof stops at its cap, :func:`columns.solve_exact` hands the best design to :func:`popmusic.improve` before
-the certify rounds. Each pass splits the design's groups into disjoint clusters, a seed group and its nearest groups
-by the centroid of their markets' centred paths up to ``dim`` markets, and re-covers each cluster's markets exactly
-with the volume tree over every group inside them, keeping the design's group floor ``k``. A cover is taken only when
-its rigorous upper bound is below the cluster's. ``dim`` grows by ``delta`` after a pass that improves nothing or
-``repeat`` passes at one size, while it is below the arm's size, and the passes share one node budget (Bijiga,
-Warwicker and Rebennack, Networks 2026, Algorithm 1, p. 12). The oracle is the plain cover search over every group,
-run to its proof.
+the certify rounds. In each pass every group of the design seeds one cluster, the seed and its nearest groups by the
+centroid of their markets' centred paths up to ``dim`` markets, and each cluster's markets are re-covered exactly with
+the volume tree over every group inside them, keeping the design's group floor ``k``. A cover is taken only when its
+rigorous upper bound is below the cluster's, and the groups it brings in seed clusters of their own in the same pass.
+A cluster already searched at the same floor without a cover taken is not searched again. ``dim`` starts at
+``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size, and the passes share one node
+budget. The oracle is the plain cover search over every group, run to its proof.
 """
 from __future__ import annotations
 
@@ -63,6 +63,17 @@ def _units(pool, j):
 def _is_cover(pool, rows, n, k):
     got = sorted(u for j in rows for u in _units(pool, j))
     return got == list(range(n)) and len(rows) >= k
+
+
+def _start(pool, root, k, Q, n):
+    """A start design for an arm: the quick search's first cover, else the seed partition when the pool holds it,
+    else None."""
+    rows = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 1).rows
+    if rows.size == 0:
+        rows = _seed_design(pool, n)
+    if rows.size == 0 or rows.max() >= len(pool) or not _is_cover(pool, rows, n, k):
+        return None
+    return rows
 
 
 # --- smoke --------------------------------------------------------------------------------------------------------
@@ -127,42 +138,44 @@ def test_the_subproblem_pool_holds_the_pool_rows_costs_and_splits_on_local_posit
 
 # --- unit: the clusters -------------------------------------------------------------------------------------------
 
-def test_clusters_split_the_design_into_disjoint_parts_within_dim():
-    """A pass's clusters are disjoint, cover every group of the design once, and each holds at most dim markets
-    (a single group larger than dim stands alone)."""
-    n, Q = 16, 2
-    Y, _, pool, _, _ = _arm(2, n, Q)
-    rows = _seed_design(pool, n)
-    sizes = [len(_units(pool, j)) for j in rows]
-    cent = np.array([_paths(Y)[_units(pool, j)].mean(axis=0) for j in rows])
-    parts = popmusic.clusters(cent, sizes, 6, np.random.default_rng(0))
-    flat = sorted(i for p in parts for i in p)
-    assert flat == list(range(len(rows)))
-    for p in parts:
-        assert sum(sizes[i] for i in p) <= 6 or len(p) == 1
-
-
 def test_a_cluster_is_its_seed_and_the_groups_nearest_it_by_centroid():
-    """With groups on two far-apart lines and room for three groups, every cluster is one line, whichever seed the
-    generator draws, and starts at its seed."""
+    """With groups on two far-apart lines and room for three groups, each seed's cluster is its own line, the seed
+    first and the rest by distance."""
     cent = np.array([[0.0], [10.0], [1.0], [11.0], [2.0], [12.0]])
-    for g in range(5):
-        parts = popmusic.clusters(cent, [2] * 6, 6, np.random.default_rng(g))
-        assert sorted(sorted(p) for p in parts) == [[0, 2, 4], [1, 3, 5]]
+    for g in range(6):
+        part = popmusic.cluster(cent, [2] * 6, g, 6)
+        assert part[0] == g and sorted(part) == ([0, 2, 4] if g % 2 == 0 else [1, 3, 5])
+    assert popmusic.cluster(cent, [2] * 6, 4, 6) == [4, 2, 0]
+
+
+def test_a_cluster_holds_at_most_dim_markets_and_stops_at_dim():
+    """Every cluster's markets are within dim, and a cluster with room left took every group there was."""
+    rng = np.random.default_rng(0)
+    cent = rng.normal(size=(9, 3))
+    sizes = [2, 3, 4, 2, 2, 3, 4, 2, 3]
+    for dim in (4, 6, 9, 12, 25):
+        for g in range(9):
+            part = popmusic.cluster(cent, sizes, g, dim)
+            used = sum(sizes[i] for i in part)
+            assert len(set(part)) == len(part) and used <= dim
+            assert used == sum(sizes) or all(used + sizes[i] > dim for i in range(9) if i not in part)
 
 
 def test_a_group_that_would_overflow_is_passed_over_for_a_farther_one_that_fits():
     """A nearer group too large for the room left is skipped and a farther one that fits joins the cluster."""
     cent = np.array([[0.0], [1.0], [5.0]])
-    parts = popmusic.clusters(cent, [2, 4, 2], 4, np.random.default_rng(0))
-    assert sorted(sorted(p) for p in parts) in ([[0, 2], [1]],)
+    assert popmusic.cluster(cent, [2, 4, 2], 0, 4) == [0, 2]
 
 
-def test_clusters_are_reproducible_from_the_generator():
-    cent = np.random.default_rng(0).normal(size=(9, 3))
-    a = popmusic.clusters(cent, [2] * 9, 6, np.random.default_rng(7))
-    b = popmusic.clusters(cent, [2] * 9, 6, np.random.default_rng(7))
-    assert a == b
+def test_a_seed_larger_than_dim_stands_alone():
+    cent = np.array([[0.0], [1.0]])
+    assert popmusic.cluster(cent, [4, 2], 0, 3) == [0]
+
+
+def test_a_cluster_fills_to_dim_exactly():
+    """A group that brings the cluster to exactly dim markets joins it."""
+    cent = np.array([[0.0], [1.0], [2.0]])
+    assert popmusic.cluster(cent, [2, 2, 2], 0, 4) == [0, 1]
 
 
 # --- unit: the passes ---------------------------------------------------------------------------------------------
@@ -200,7 +213,7 @@ def test_every_subproblem_searches_below_its_clusters_upper_bound_with_the_floor
         uppers.append((sorted(u for j in groups for u in _units(p, j)), v))   # the last before a tree is its cluster's
         return v
     monkeypatch.setattr(popmusic, "_upper", up)
-    out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**6, alpha=6, delta=2, repeat=1)
+    out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**6, alpha=6, delta=2)
     assert calls and len(calls) == len(seen) == out["subproblems"]
     for c, U in zip(calls, seen):
         assert np.array_equal(c["keep"], np.arange(len(c["sub"]))) and c["sigma"] == 0.0
@@ -255,28 +268,97 @@ def test_a_zero_budget_returns_the_start_unchanged_with_no_pass():
     assert out["rows"].tolist() == rows.tolist() and out["passes"] == 0 and out["nodes"] == 0
 
 
-@pytest.mark.parametrize("seed,repeat", [(3, 1), (3, 2), (6, 3), (9, 2)])
-def test_dim_grows_after_a_pass_that_improves_nothing_or_repeat_passes_and_stops_below_the_arm(seed, repeat):
-    """The cluster size starts at alpha and stays after a pass that improves while fewer than ``repeat`` passes ran
-    at it; it grows by delta otherwise. No pass runs at a size of the whole arm or more, and with budget left the last
-    pass is the last size below the arm."""
+@pytest.mark.parametrize("seed", [3, 6, 9])
+def test_one_pass_a_size_from_alpha_by_delta_below_the_arm(seed):
+    """The passes run at alpha, alpha + delta, ... one pass a size, every size below the arm's size, and with budget
+    left the last is the last size below it. The trace adds up to the counts."""
     n, Q, alpha, delta = 16, 2, 4, 3
     Y, _, pool, k, root = _arm(seed, n, Q)
     rows = _seed_design(pool, n)
-    out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**7, alpha=alpha, delta=delta, repeat=repeat)
+    out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**7, alpha=alpha, delta=delta)
     tr = out["trace"]
-    assert tr and tr[0][0] == alpha and all(d < n for d, *_ in tr) and len(tr) == out["passes"]
-    at = 0
-    for (d, _, improved, _), nxt in zip(tr, tr[1:] + [None]):
-        at += 1
-        grows = improved == 0 or at >= repeat
-        if nxt is not None:
-            assert nxt[0] == (d + delta if grows else d)
-        if grows:
-            at = 0
-    assert tr[-1][0] + delta >= n and out["nodes"] < 10**7
+    assert [d for d, *_ in tr] == list(range(alpha, n, delta)) and len(tr) == out["passes"]
+    assert out["nodes"] < 10**7
     assert sum(t[1] for t in tr) == out["subproblems"] and sum(t[2] for t in tr) == out["improved"]
     assert sum(t[3] for t in tr) == out["nodes"]
+
+
+def _seeds(monkeypatch, pool, P):
+    """Record every cluster formed as (dim, the design's rows then, the seed's row, the cluster's rows), the rows read
+    back from the centroids the pass hands to :func:`popmusic.cluster`."""
+    allc = np.array([P[_units(pool, j)].mean(axis=0) for j in range(len(pool))])
+    formed, real = [], popmusic.cluster
+
+    def cluster(cent, sizes, seed, dim):
+        rows = [int(np.flatnonzero((allc == c).all(axis=1))[0]) for c in np.asarray(cent)]
+        part = real(cent, sizes, seed, dim)
+        formed.append((dim, rows, rows[seed], [rows[i] for i in part]))
+        return part
+    monkeypatch.setattr(popmusic, "cluster", cluster)
+    return formed
+
+
+def test_every_group_seeds_one_cluster_a_size_from_the_optimum(monkeypatch):
+    """From the optimum nothing is taken, so at every size each group of the design seeds exactly one cluster."""
+    n, Q = 14, 2
+    Y, _, pool, k, root = _arm(8, n, Q)
+    best = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10**9).rows
+    formed = _seeds(monkeypatch, pool, _paths(Y))
+    out = popmusic.improve(pool, root, k, Q, best, _paths(Y), 10**7, alpha=4, delta=2)
+    assert out["improved"] == 0 and out["passes"] == len(range(4, n, 2))
+    for dim in range(4, n, 2):
+        assert sorted(seed for d, _, seed, _ in formed if d == dim) == sorted(int(j) for j in best)
+
+
+def test_the_groups_a_cover_brings_in_seed_clusters_in_the_same_pass(monkeypatch):
+    """After a cover is taken the pass goes on: no group seeds two clusters at one size, and every group of the
+    design a pass ends with has seeded one at that size."""
+    n, Q = 16, 2
+    Y, _, pool, k, root = _arm(6, n, Q)
+    rows = _seed_design(pool, n)
+    formed = _seeds(monkeypatch, pool, _paths(Y))
+    out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**7, alpha=4, delta=2)
+    dims = [d for d, *_ in out["trace"]]
+    assert out["improved"] >= 1 and any(imp > 0 for _, _, imp, _ in out["trace"][:-1])
+    for i, dim in enumerate(dims):
+        seeds = [seed for d, _, seed, _ in formed if d == dim]
+        assert len(seeds) == len(set(seeds))
+        end = out["rows"].tolist() if i + 1 == len(dims) else next(r for d, r, *_ in formed if d == dims[i + 1])
+        assert set(end) <= set(seeds)
+
+
+def test_a_cluster_searched_before_at_its_floor_is_not_searched_again(monkeypatch):
+    """From the optimum the same clusters form at several sizes and seeds; each is searched once, so no two trees
+    share their markets and floor, and every cluster formed was either searched or had been searched."""
+    n, Q = 14, 2
+    Y, _, pool, k, root = _arm(8, n, Q)
+    best = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10**9).rows
+    formed = _seeds(monkeypatch, pool, _paths(Y))
+    trees, real_tree, real_sub, last = [], vtree.search, popmusic.subproblem, {}
+    monkeypatch.setattr(popmusic, "subproblem", lambda p, U, q: last.update(U=tuple(U)) or real_sub(p, U, q))
+    monkeypatch.setattr(vtree, "search", lambda sub, r, keep, kk, *a, **kw: trees.append((last["U"], kk))
+                        or real_tree(sub, r, keep, kk, *a, **kw))
+    out = popmusic.improve(pool, root, k, Q, best, _paths(Y), 10**7, alpha=4, delta=2)
+    clusters = [tuple(sorted(u for j in part for u in _units(pool, j))) for *_, part in formed if len(part) > 1]
+    assert len(clusters) > len(set(clusters))                    # repeats exist, so the test has power
+    assert len(trees) == len(set(trees)) == out["subproblems"] and {U for U, _ in trees} == set(clusters)
+    assert out["skipped"] == len(clusters) - len(trees)
+
+
+def test_a_repeat_is_keyed_by_its_groups_and_its_floor():
+    """A cluster searched at one floor is a different search at another: the key holds both, and not the order."""
+    assert popmusic._key([5, 3, 9], 2) == popmusic._key([9, 5, 3], 2)
+    assert popmusic._key([5, 3, 9], 2) != popmusic._key([5, 3, 9], 3)
+    assert popmusic._key([5, 3, 9], 2) != popmusic._key([5, 3, 8], 2)
+
+
+def test_a_seed_larger_than_dim_runs_no_tree():
+    """With every group larger than the first size, the pass at it forms only lone seeds and runs no tree."""
+    n, Q = 12, 3
+    Y, _, pool, k, root = _arm(3, n, Q)
+    rows = np.array([columns.column_index(g, n) for g in ((0, 1, 2, 3, 4, 5), (6, 7, 8, 9, 10, 11))], np.int64)
+    out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**6, alpha=4, delta=20)
+    assert out["passes"] == 1 and out["subproblems"] == 0 and out["rows"].tolist() == rows.tolist()
 
 
 def test_with_alpha_at_the_arms_size_no_pass_runs():
@@ -613,11 +695,11 @@ def test_an_invalid_popmusic_budget_is_refused_by_name(bad):
 
 @pytest.mark.parametrize("kw,name", [(dict(node_limit=-1), "node_limit"), (dict(node_limit=True), "node_limit"),
                                      (dict(alpha=1), "alpha"), (dict(alpha=2.0), "alpha"), (dict(delta=0), "delta"),
-                                     (dict(repeat=0), "repeat"), (dict(sub_limit=0), "sub_limit")])
+                                     (dict(sub_limit=0), "sub_limit")])
 def test_improve_refuses_invalid_settings_by_name(kw, name):
     n, Q = 10, 2
     Y, _, pool, k, root = _arm(3, n, Q)
-    args = dict(node_limit=100, alpha=4, delta=2, repeat=1, sub_limit=10)
+    args = dict(node_limit=100, alpha=4, delta=2, sub_limit=10)
     args.update(kw)
     limit = args.pop("node_limit")
     with pytest.raises(MlsynthConfigError, match=name):
@@ -651,10 +733,9 @@ def test_the_estimator_passes_its_popmusic_budget_to_the_exact_path(monkeypatch)
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10**6), n=st.integers(6, 14), Q=st.integers(1, 3), budget=st.integers(0, 3000),
-       alpha=st.integers(2, 8), delta=st.integers(1, 4), repeat=st.integers(1, 3), sub=st.integers(1, 500),
-       pairs=st.integers(1, 7))
-def test_property_improve_returns_a_cover_between_the_optimum_and_its_start(seed, n, Q, budget, alpha, delta, repeat,
-                                                                            sub, pairs):
+       alpha=st.integers(2, 8), delta=st.integers(1, 4), sub=st.integers(1, 500), pairs=st.integers(1, 7))
+def test_property_improve_returns_a_cover_between_the_optimum_and_its_start(seed, n, Q, budget, alpha, delta, sub,
+                                                                            pairs):
     """Property: over arms, sizes, floors and every setting, the design returned is an exact cover with at least k
     groups, its upper bound at least the optimum's and at most the start's, and its nodes within the budget."""
     if not columns.feasible(n, Q, pairs):
@@ -665,10 +746,64 @@ def test_property_improve_returns_a_cover_between_the_optimum_and_its_start(seed
         start = _seed_design(pool, n)
     if not _is_cover(pool, start, n, k):
         return
-    out = popmusic.improve(pool, root, k, Q, start, _paths(Y), budget, alpha=alpha, delta=delta, repeat=repeat,
-                           sub_limit=sub)
+    out = popmusic.improve(pool, root, k, Q, start, _paths(Y), budget, alpha=alpha, delta=delta, sub_limit=sub)
     assert _is_cover(pool, out["rows"], n, k)
     assert _optimum(pool, root, k, Q) <= out["upper"] <= _upper(pool, start) and out["nodes"] <= budget
+
+
+@settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(8, 14), Q=st.integers(1, 3), alpha=st.integers(2, 6),
+       delta=st.integers(1, 3), pairs=st.integers(1, 7))
+def test_property_skipping_a_repeat_changes_nothing_but_the_trees_run(seed, n, Q, alpha, delta, pairs):
+    """Property: with the budget not binding, skipping clusters already searched at their floor returns the same
+    design, covers and passes as searching every cluster formed; it runs the skipped trees fewer, in fewer nodes."""
+    if not columns.feasible(n, Q, pairs):
+        return
+    Y, _, pool, k, root = _arm(seed, n, Q, min_pairs=pairs)
+    start = _start(pool, root, k, Q, n)
+    if start is None:
+        return
+    a = popmusic.improve(pool, root, k, Q, start, _paths(Y), 10**8, alpha=alpha, delta=delta)
+    saved = popmusic._key
+    popmusic._key = lambda groups, floor: object()             # no two clusters ever match: every one is searched
+    try:
+        b = popmusic.improve(pool, root, k, Q, start, _paths(Y), 10**8, alpha=alpha, delta=delta)
+    finally:
+        popmusic._key = saved
+    assert a["rows"].tolist() == b["rows"].tolist() and a["improved"] == b["improved"] and a["passes"] == b["passes"]
+    assert b["skipped"] == 0 and a["subproblems"] + a["skipped"] == b["subproblems"] and a["nodes"] <= b["nodes"]
+
+
+@settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(8, 13), Q=st.integers(1, 3), alpha=st.integers(2, 6),
+       delta=st.integers(1, 3))
+def test_property_every_group_of_a_pass_seeds_once(seed, n, Q, alpha, delta):
+    """Property: at every size no group seeds two clusters, and every group of the design the pass ends with has
+    seeded one, whatever covers the pass took."""
+    if not columns.feasible(n, Q, 1):
+        return
+    Y, _, pool, k, root = _arm(seed, n, Q)
+    start = _start(pool, root, k, Q, n)
+    if start is None:
+        return
+    P = _paths(Y)
+    allc = np.array([P[_units(pool, j)].mean(axis=0) for j in range(len(pool))])
+    formed, real = [], popmusic.cluster
+
+    def cluster(cent, sizes, s, dim):
+        rows = [int(np.flatnonzero((allc == c).all(axis=1))[0]) for c in np.asarray(cent)]
+        formed.append((dim, rows, rows[s]))
+        return real(cent, sizes, s, dim)
+    popmusic.cluster = cluster
+    try:
+        out = popmusic.improve(pool, root, k, Q, start, P, 10**8, alpha=alpha, delta=delta)
+    finally:
+        popmusic.cluster = real
+    dims = [d for d, *_ in out["trace"]]
+    for i, dim in enumerate(dims):
+        seeds = [s for d, _, s in formed if d == dim]
+        end = out["rows"].tolist() if i + 1 == len(dims) else next(r for d, r, _ in formed if d == dims[i + 1])
+        assert len(seeds) == len(set(seeds)) and set(end) <= set(seeds)
 
 
 @settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.too_slow])

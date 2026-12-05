@@ -24876,15 +24876,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-floor-is-dropped"
-  find = "max(int(k) - len(out) - todo, 1)"
-  replace = "1"
+  find = "floor = max(int(k) - (len(design) - len(groups)), 1)"
+  replace = "floor = 1"
   models = "a re-cover free to merge groups below the design's floor k, returning a design with too few groups"
 
   [[target.mutant]]
-  id = "the-floor-forgets-the-clusters-to-come"
-  find = "max(int(k) - len(out) - todo, 1)"
-  replace = "max(int(k) - len(out), 1)"
-  models = "a subproblem asked for every group still missing from the floor, so a feasible cluster gets no cover"
+  id = "the-floor-asks-one-group-too-many"
+  find = "floor = max(int(k) - (len(design) - len(groups)), 1)"
+  replace = "floor = max(int(k) - (len(design) - len(groups) - 1), 1)"
+  models = "a subproblem asked for one group more than the rest of the design leaves it short, so a cover that keeps the cluster's group count is refused"
 
   [[target.mutant]]
   id = "the-budget-is-not-shared"
@@ -24906,8 +24906,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-search-is-not-below-the-cluster"
-  find = "                               columns._up(old), min(left, sub_limit)"
-  replace = "                               np.inf, min(left, sub_limit)"
+  find = "floor, columns._up(old),"
+  replace = "floor, np.inf,"
   models = "a subproblem searched with no incumbent, spending nodes on covers no better than the cluster's own"
 
   [[target.mutant]]
@@ -24917,16 +24917,46 @@ timeout = 900.0
   models = "a subproblem bounded by the duals of the wrong markets"
 
   [[target.mutant]]
-  id = "the-dim-grows-only-on-a-stall"
-  find = "        if changed == 0 or at >= repeat:"
-  replace = "        if changed == 0:"
-  models = "repeat ignored: a size that keeps improving is passed over again and again"
+  id = "a-size-runs-twice"
+  find = "        dim += delta\n"
+  replace = "        dim += delta * (passes % 2 == 0)\n"
+  models = "the shipped partition's habit of a second pass at a size: every other size swept twice, spending nodes on clusters already searched"
 
   [[target.mutant]]
-  id = "the-dim-grows-every-pass"
-  find = "        if changed == 0 or at >= repeat:"
-  replace = "        if True:"
-  models = "a size that just improved left before its repeat passes"
+  id = "a-size-seeds-one-cluster"
+  find = "            if not untried:\n"
+  replace = "            if not untried or len(tried) > 0:\n"
+  models = "a pass ending after its first seed, so most groups never seed a cluster at that size (the disjoint partition's one cluster of 72 markets at 120)"
+
+  [[target.mutant]]
+  id = "a-cover-ends-the-pass"
+  find = "                changed += 1\n"
+  replace = "                changed += 1\n                break\n"
+  models = "a pass that stops at its first cover, so the groups it brings in and the groups not yet tried wait for the next size"
+
+  [[target.mutant]]
+  id = "the-centroids-of-the-start-design"
+  find = "cent = np.array([P[units(j)].mean(axis=0) for j in design])"
+  replace = "cent = np.array([P[units(j)].mean(axis=0) for j in rows])"
+  models = "clusters formed from the start design's centroids after a cover changed the design, so seeds and neighbours name the wrong groups"
+
+  [[target.mutant]]
+  id = "a-repeat-is-searched-again"
+  find = "            if key in searched:\n"
+  replace = "            if False and key in searched:\n"
+  models = "a cluster already searched at its floor searched again: the same tree, the same answer, its nodes spent twice"
+
+  [[target.mutant]]
+  id = "a-repeat-ignores-the-floor"
+  find = "    return frozenset(int(j) for j in groups), int(floor)\n"
+  replace = "    return frozenset(int(j) for j in groups), 0\n"
+  models = "a cluster searched at one floor treated as searched at a lower one, where a cover with fewer groups may exist"
+
+  [[target.mutant]]
+  id = "a-lone-seed-runs-a-tree"
+  find = "            if len(part) < 2:\n"
+  replace = "            if len(part) < 1:\n"
+  models = "a seed larger than dim searched alone: a tree over one group's markets, which can only return that group"
 
   [[target.mutant]]
   id = "a-cluster-is-the-whole-arm"
