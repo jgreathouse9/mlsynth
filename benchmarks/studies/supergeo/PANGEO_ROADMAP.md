@@ -546,9 +546,16 @@ proof's design, not from the start design. On the 120-market Q = 2 arm with
 every default it lowered the design from 9.440014 to 9.208466 with its whole
 12 million node budget (17 passes, 47 subproblems, 6 of them improving), and
 the certified gap fell from 8.44% to 6.13% against the dual bound 8.643596
-(4,717 s single-threaded). The 9.041550 above came from the start design
-10.032762 with the same settings: where POPMUSIC ends depends on where it
-starts.
+(4,717 s single-threaded). The 9.041550 above came from the prototype, which
+had no total node budget. With the library's settings from the start design
+10.032762 the budget runs out inside the pass at 104 markets, at 9.123795
+(17 passes, 7 improving subproblems); with no total budget the library's passes
+end by themselves after 20,552,996 nodes and 2,353 s at 8.992652, below
+9.041550 and the best design known for this arm (2026-12-05, single-threaded,
+seed 0, 2 million nodes a tree). Clusters of 16 to 72 markets improve nothing,
+so every productive tree is one of 80 markets or more, and from 88 on each
+stops at its cap with an improvement. A 1 million node cap a tree reaches every
+size within 12 million nodes and ends at 9.283308.
 
 Two more relaxations, on the 40-market Q = 2 seasonal arm (optimum 4.889056,
 column LP 4.165353, 14.80% below):

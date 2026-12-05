@@ -1,16 +1,16 @@
 """POPMUSIC over a PANGEO design: the incumbent improved by exact re-covers of clusters of its groups.
 
-After the exact path's proof stops at its cap (:func:`.columns.solve_exact`), the best design it holds can sit far
-above the optimum: at 120 geos and Q = 2 the start design was 11% above the best design known, which is what most of
-the certified gap measured. :func:`improve` lowers it before the certify rounds. Each pass splits the design's groups
-into disjoint clusters (:func:`clusters`): a seed group drawn at random and the groups nearest it by the centroid of
-their markets' centred paths, while the cluster holds at most ``dim`` markets. Each cluster's markets are re-covered
-exactly: the volume-bound tree (:func:`.vtree.search`) over every group inside them (:func:`subproblem`), from the
-arm root's duals on those markets, searching below the cluster's own rigorous upper bound, with as many groups as the
-rest of the design leaves short of the floor k. A cover found there replaces the cluster's groups, and its upper bound
-is below theirs, so the design's bound never rises. ``dim`` starts at ``alpha`` and grows by ``delta`` after a pass
-that improves nothing or after ``repeat`` passes at one size, while it is below the arm's size, and every tree draws
-on one node budget, so the result is the same on every machine.
+The exact path's start design (:func:`.columns.solve_exact`) can sit far above the optimum: at 120 geos and Q = 2 it
+was 11.6% above the best design known. :func:`improve` lowers it before the proof, and lowers the proof's design
+again before the certify rounds when the proof stops at its cap with a different one. Each pass splits the design's
+groups into disjoint clusters (:func:`clusters`): a seed group drawn at random and the groups nearest it by the
+centroid of their markets' centred paths, while the cluster holds at most ``dim`` markets. Each cluster's markets are
+re-covered exactly: the volume-bound tree (:func:`.vtree.search`) over every group inside them (:func:`subproblem`),
+from the arm root's duals on those markets, searching below the cluster's own rigorous upper bound, with as many
+groups as the rest of the design leaves short of the floor k. A cover found there replaces the cluster's groups, and
+its upper bound is below theirs, so the design's bound never rises. ``dim`` starts at ``alpha`` and grows by
+``delta`` after a pass that improves nothing or after ``repeat`` passes at one size, while it is below the arm's
+size, and every tree draws on one node budget, so the result is the same on every machine.
 
 This is Algorithm 1 of Bijiga, Warwicker and Rebennack ("Branch-and-Cut POPMUSIC for the Electric Vehicle Routing
 Problem With Time Windows", Networks 2026, doi:10.1002/net.70072, p. 12), with a design's groups in place of routes,
@@ -21,10 +21,13 @@ which they cite to Essays and Surveys in Metaheuristics (Springer, 2002), pp. 61
 
 Measured on a 120-geo Q = 2 seasonal arm inside :func:`.columns.solve_exact` with every default: from the capped
 proof's design (9.440) it reached 9.208 with the whole 12 million node budget, 6 of 47 subproblems improving, and the
-certified gap fell from 8.44% to 6.13% (the dual bound, 8.6436, is the rounds'). Started from the arm's start design
-(10.033) instead, the same passes reached 9.0416, the best design known, within 11.0 million nodes, the last
-improvement in a cluster of 112 markets: where POPMUSIC ends depends on where it starts. Moves of 2 to 6 groups found
-nothing on that arm. No cluster is the whole arm: that would be the capped proof again.
+certified gap fell from 8.44% to 6.13% (the dual bound, 8.6436, is the rounds'). From the arm's start design
+(10.033) the same 12 million nodes reach 9.1238: clusters of 16 to 72 markets improve nothing, the trees of 88
+markets and up stop at their 2 million node cap, and the budget runs out inside the pass at 104. With no total budget
+the passes end by themselves after 20.6 million nodes at 8.9927, the best design known, the last improvement in a
+cluster of 112 markets; a 1 million node cap a tree reaches every size within 12 million nodes and ends higher, at
+9.2833. Moves of 2 to 6 groups found nothing on that arm. No cluster is the whole arm: that would be the capped proof
+again.
 """
 from __future__ import annotations
 
