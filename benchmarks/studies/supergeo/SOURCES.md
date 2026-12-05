@@ -771,3 +771,28 @@ are not used.
 - Liang, J., arXiv:2412.00585 (LaTeX, revision of September 24, 2025):
   complexity of a primal-dual proximal bundle; one 100 x 100 matrix game.
 
+
+## hillebrand2026subspace
+- Reference: Hillebrand, J., Höckendorff, J., Kusche, J., Luo, K., Röglin, H.,
+  Schmidt, M., Sohler, C., & Uebbing, B. "Connected Subspace Clustering:
+  Hardness, a Scalable Heuristic, and an Application to Sea Level Geodesy."
+  arXiv:2608.14215v1.
+- Read: the LaTeX source of v1 (abstract, sections 1 to 3, and the summary of
+  the experiments in section 4); the rendered PDF was not read, so section
+  numbers come from the source's `\section` order and no statement is cited
+  by number.
+- Used for: the objective, the sum of squared distances of the points to
+  their cluster's best-fit affine subspace of dimension m', that subspace
+  being the cluster's mean plus the top m' singular vectors of its centred
+  points (section 2, before the definition of connected m'-subspace
+  k-clustering), here without the connectivity graph; and the Lloyd-style
+  alternation of subspace fits and assignments, stopped after a fixed number
+  of iterations or when the assignments no longer change (section 3.1,
+  Algorithm 1). `strata_subspace.ksub` replaces the nearest-subspace step with
+  an assignment over size slots, so the strata keep their sizes.
+- Checks: the hardness result (section 2: for m' = 0, NP-hard to approximate
+  within Omega(|V'|^(1/2 - epsilon)) on grid graphs with holes) concerns the
+  connected problem and is not used. The experiments' claim that the
+  IterMerge repair attains the lowest final objective in 118 of 160
+  configurations (73.75%, section 4) concerns connectivity repair and is not
+  used.
