@@ -27352,6 +27352,12 @@ timeout = 900.0
   replace = "        (lambda *a: None)(\"certificate: %s, %d rounds"
   models = "the certify rounds ending with no line"
 
+  [[target.mutant]]
+  id = "the-capped-proofs-popmusic-is-not-logged"
+  find = "            say(\"POPMUSIC on the capped proof's design: %.10g"
+  replace = "            (lambda *a: None)(\"POPMUSIC on the capped proof's design: %.10g"
+  models = "POPMUSIC on the capped proof's design running with no line"
+
 [[target]]
 name = "pangeo-exact-verbose-wiring"
 module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
@@ -27360,8 +27366,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-arm-solve-is-silent"
-  find = "            borders=borders, verbose=verbose)"
-  replace = "            borders=borders)"
+  find = "start=start,\n            borders=borders, verbose=verbose)"
+  replace = "start=start,\n            borders=borders)"
   models = "PANGEOConfig.verbose not reaching the exact path"
 
   [[target.mutant]]
