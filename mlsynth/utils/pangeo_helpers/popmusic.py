@@ -23,15 +23,14 @@ tree in place of their branch and cut. Their passes partition the routes into di
 seed up to 30 distinct ones. The method is POPMUSIC (partial optimisation metaheuristic under special intensification
 conditions), which they cite to Essays and Surveys in Metaheuristics (Springer, 2002), pp. 613-629.
 
-Measured on a 120-geo Q = 2 seasonal arm inside :func:`.columns.solve_exact` with every default: from the capped
-proof's design (9.440) it reached 9.208 with the whole 12 million node budget, 6 of 47 subproblems improving, and the
-certified gap fell from 8.44% to 6.13% (the dual bound, 8.6436, is the rounds'). From the arm's start design
-(10.033) the same 12 million nodes reach 9.1238: clusters of 16 to 72 markets improve nothing, the trees of 88
-markets and up stop at their 2 million node cap, and the budget runs out inside the pass at 104. With no total budget
-the passes end by themselves after 20.6 million nodes at 8.9927, the best design known, the last improvement in a
-cluster of 112 markets; a 1 million node cap a tree reaches every size within 12 million nodes and ends higher, at
-9.2833. Moves of 2 to 6 groups found nothing on that arm. No cluster is the whole arm: that would be the capped proof
-again.
+Measured single-threaded with every default. On a 120-geo Q = 2 seasonal arm the 12 million node budget runs out
+inside the pass at 96 markets, at 8.9914 from the start design's 10.0328; the disjoint partition this replaced ended at
+9.1238 within the same budget, and needed 20.6 million nodes to reach 8.9927. Clusters of 16 to 56 markets improve
+nothing there, and the first covers are taken at 64. On a 120-market Q = 2 arm of the Masini and Medeiros retail panel
+both end at the same design (1,028,211.85), the seeds after 145,515 nodes and the partition after 132,537; the skip
+passes over 208 repeated clusters, and without it the seeds placed 204,981 nodes. On seven 75-airport Q = 2 arms both
+reach the optimum from every start design, the seeds placing 1.48 times the partition's nodes. No cluster is the whole
+arm: that would be the capped proof again.
 """
 from __future__ import annotations
 
