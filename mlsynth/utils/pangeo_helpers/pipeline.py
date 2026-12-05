@@ -245,6 +245,48 @@ def _holdout_resid(yT, yC, e_idx, b_idx, augment, trend):
     return y[b_idx] - X[b_idx] @ beta
 
 
+def _check_borders(borders, n: int) -> np.ndarray:
+    """``borders`` as a boolean matrix: one row and column per panel market, symmetric."""
+    from ...exceptions import MlsynthConfigError
+
+    B = np.asarray(borders, dtype=bool)
+    if B.shape != (n, n):
+        raise MlsynthConfigError(f"borders must be {n} by {n}, one row and column per panel market; got {B.shape}.")
+    if not np.array_equal(B, B.T):
+        raise MlsynthConfigError("borders must be symmetric: two markets share a border or they do not.")
+    return B
+
+
+def _proved(diagnostics: dict, rel_gap: float, abs_gap: float) -> bool:
+    """Whether a design is a proved optimum at zero gap (the automatic strata's design reports no status): then a
+    group it holds with a border between its halves is one no design avoids (:func:`.columns.blocked_cost`)."""
+    return diagnostics.get("status") == "optimal" and rel_gap == 0.0 and abs_gap == 0.0
+
+
+def _check_halves_apart(chosen, borders, unit_names, where: str, proved: bool) -> None:
+    """Raise when a group of ``chosen`` puts two markets that share a border in opposite halves: no design avoids it
+    (``proved``), ``MlsynthDataError``; else the search did not find one that does, ``MlsynthEstimationError``."""
+    if borders is None:
+        return
+    from ...exceptions import MlsynthDataError, MlsynthEstimationError
+
+    for g in chosen:
+        for a in np.asarray(g["side_a"], dtype=int):
+            for b in np.asarray(g["side_b"], dtype=int):
+                if borders[a, b]:
+                    pair = f"{unit_names[a]!r} and {unit_names[b]!r}"
+                    if proved:
+                        raise MlsynthDataError(
+                            f"PANGEO: no design of {where} keeps every pair's halves apart: each puts two markets "
+                            f"that share a border in opposite halves of one pair (the optimum puts {pair} there). "
+                            f"Drop separate_halves, or allow larger halves (max_supergeo_size).")
+                    raise MlsynthEstimationError(
+                        f"PANGEO did not find a design of {where} that keeps every pair's halves apart: the design "
+                        f"found puts {pair}, which share a border, in opposite halves of one pair, and it is not "
+                        f"proved optimal at zero gap. Raise the search's node limits, set mip_rel_gap and "
+                        f"mip_abs_gap to 0, or design the arm whole (max_stratum_size, certify_past_column_limit).")
+
+
 def _warn_excluded(arm, n_units: int, excluded) -> None:
     """Name each market left out of an arm's design, as a PangeoExcludedUnitWarning."""
     for unit in excluded:
@@ -369,6 +411,7 @@ def run_pangeo(
     compare_unstratified: bool = False,
     certify_past_column_limit: bool = True,
     verbose: bool = False,
+    borders: Optional[np.ndarray] = None,
 ) -> PangeoResults:
     """Design parallel supergeo pairs within each arm.
 
@@ -433,6 +476,14 @@ def run_pangeo(
         default, with numba); False returns the strata's design uncertified.
     verbose : bool
         Log the streamed solver's progress (:mod:`.streamed`).
+    borders : np.ndarray, optional
+        A symmetric boolean matrix over the panel's markets (rows of
+        ``inputs.Y``), True where two share a border. With it no pair puts two
+        such markets in opposite halves (:func:`.columns.score_columns`): pairs
+        go to the matcher (the sorted closed form does not see borders), and a
+        design that still holds one raises ``MlsynthDataError`` when proved
+        optimal at zero gap (no design avoids it) and ``MlsynthEstimationError``
+        otherwise (the search did not find one that does).
     compare_unstratified : bool
         With strata, also design every arm across all its markets, at the Q
         the stratified design used and every other setting the same, and
@@ -511,11 +562,13 @@ def run_pangeo(
             max_stratum_size=max_stratum_size,
             seed_exact_search=seed_exact_search,
             certify_past_column_limit=certify_past_column_limit,
-            verbose=verbose,
+            verbose=verbose, borders=borders,
         )
     if max_supergeo_size < 1:
         from ...exceptions import MlsynthConfigError
         raise MlsynthConfigError("max_supergeo_size (Q) must be >= 1.")
+    if borders is not None:
+        borders = _check_borders(borders, inputs.Y.shape[0])
 
     Y = inputs.Y
     T0 = Y.shape[1]                     # all observed periods are pre-period
@@ -535,7 +588,8 @@ def run_pangeo(
     # by the blossom matcher for every other cost; an explicit MIP backend
     # keeps the MIP (pairs.py; CLAUDE.md invariant 8, closed forms first).
     pairs_path = max_supergeo_size == 1 and mip_backend == "auto"
-    closed_form = pairs_path and objective == "supergeo_total" and cov is None
+    # Sorted totals pair neighbours in that order whatever the map, so with borders pairs go to the matcher.
+    closed_form = pairs_path and objective == "supergeo_total" and cov is None and borders is None
 
     rows_cache = []
 
@@ -562,7 +616,7 @@ def run_pangeo(
                 idx, Y[:, e_idx], max_supergeo_size,
                 objective=objective, weights=weights,
                 cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
-                unit_weights=uw,
+                unit_weights=uw, borders=borders,
             ).candidates()
             return (*solve_pairs(candidates, idx, min_pairs=cell_min_pairs), None, None, False)
         too_many = _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS
@@ -580,7 +634,8 @@ def run_pangeo(
                     unit_weights=uw, min_pairs=1, backend=mip_backend,
                     mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
                     solve=solve_partition, certify_node_limit=certify_node_limit,
-                    popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit)[0]
+                    popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit,
+                    borders=borders)[0]
 
             X, halves = cost_rows()
             streaming = too_many and certify_past_column_limit and _cover._NUMBA
@@ -592,7 +647,7 @@ def run_pangeo(
                 prepared = _streamed.prepare(
                     idx, Y[:, e_idx], max_supergeo_size, min_pairs=cell_min_pairs, objective=objective,
                     weights=weights, cov=cov, cov_scales=cov_scales, cov_weights=cov_w, unit_weights=uw,
-                    verbose=verbose)
+                    verbose=verbose, borders=borders)
                 A = _strata.affinity(prepared.root.primal_members, prepared.root.primal_x, int(idx.size))
             start, diag, auto = _design_on_automatic_strata(
                 idx, exact, X, halves, max_supergeo_size, max_stratum_size, cell_min_pairs, where, affinity=A)
@@ -621,7 +676,8 @@ def run_pangeo(
             unit_weights=uw, min_pairs=cell_min_pairs, backend=mip_backend,
             mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
             solve=solve_partition, certify_node_limit=certify_node_limit,
-            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start)
+            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,
+            borders=borders)
         if start is not None:
             # The search can only improve on its start; a path that does not use it (a MIP backend named, the
             # search switched off) is held to it here, so the split never returns more than it found.
@@ -649,6 +705,8 @@ def run_pangeo(
     for arm, idx in inputs.arm_units.items():
         if not stratified:
             chosen, solver_diagnostics[arm], report, auto, heuristic = design_units(idx, f"arm {arm!r}")
+            _check_halves_apart(chosen, borders, unit_names, f"arm {arm!r}",
+                                _proved(solver_diagnostics[arm], mip_rel_gap, mip_abs_gap))
             if auto is not None:
                 automatic[arm] = auto
             if report is not None:
@@ -672,6 +730,8 @@ def run_pangeo(
             for label, rows in cells.items():
                 part, by_stratum[label], report, auto, heuristic = design_units(
                     rows, f"stratum {label!r} of arm {arm!r}")
+                _check_halves_apart(part, borders, unit_names, f"stratum {label!r} of arm {arm!r}",
+                                    _proved(by_stratum[label], mip_rel_gap, mip_abs_gap))
                 chosen += [{**c, "stratum": label} for c in part]
                 left_out += list(by_stratum[label].get("excluded_units", []))
                 if auto is not None:
@@ -741,6 +801,7 @@ def run_pangeo(
                    else "Edmonds blossom matching" if pairs_path
                    else "cvxpy/HiGHS set-partitioning MIP"),
         "fast_candidates": None,
+        "separate_halves": borders is not None,
         "automatic_strata": {key: dataclasses.asdict(rep) for key, rep in automatic.items()},
         "heuristic_arms": list(fell_back),
         "streamed": list(streamed_where),
@@ -784,7 +845,7 @@ def run_pangeo(
             popmusic_node_limit=popmusic_node_limit,
             search_node_limit=search_node_limit,
             certify_past_column_limit=certify_past_column_limit,
-            verbose=verbose,
+            verbose=verbose, borders=borders,
         )
         metadata["q_sweep"], _ = _sweep_designs(
             inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs)
@@ -963,6 +1024,7 @@ def _auto_select_q(
     seed_exact_search: bool = True,
     certify_past_column_limit: bool = True,
     verbose: bool = False,
+    borders: Optional[np.ndarray] = None,
 ) -> PangeoResults:
     """Choose Q automatically from a sweep over feasible sizes.
 
@@ -991,7 +1053,7 @@ def _auto_select_q(
         max_stratum_size=max_stratum_size,
         seed_exact_search=seed_exact_search,
         certify_past_column_limit=certify_past_column_limit,
-        verbose=verbose,
+        verbose=verbose, borders=borders,
     )
     sweep, results = _sweep_designs(
         inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs)
