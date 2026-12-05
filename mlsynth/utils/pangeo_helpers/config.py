@@ -171,10 +171,14 @@ class PANGEOConfig(BaseModel):
                     "uncertified. Needs numba.")
     verbose: bool = Field(
         default=False,
-        description="Log the progress of the streamed solver past MAX_COLUMNS "
-                    "(each column-generation round, the survivors, each search "
-                    "stage and the result) through the logging module, to "
-                    "stderr when no handler is configured. Silent when False.")
+        description="Log the exact solver's progress through the logging "
+                    "module, to stderr when no handler is configured: within "
+                    "MAX_COLUMNS each stage of the exact path (scoring, the root "
+                    "LP, each search, POPMUSIC, the certificate, each MIP) and the "
+                    "running search's counters every few seconds; past it each "
+                    "column-generation round of the streamed solver, the "
+                    "survivors, each search stage and the result. Silent when "
+                    "False.")
     compare_unstratified: bool = Field(
         default=False,
         description="With strata, also design every arm across all its geos "

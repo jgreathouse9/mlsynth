@@ -27255,3 +27255,117 @@ timeout = 600.0
   find = "        default=False, strict=True,\n        description=\"Keep two markets that share a border"
   replace = "        default=True, strict=True,\n        description=\"Keep two markets that share a border"
   models = "every design with a map keeps the halves apart without being asked"
+
+[[target]]
+name = "pangeo-exact-verbose"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_exact_verbose.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-log-is-on-when-off"
+  find = "    if not verbose:\n        return _exact(*args, progress, None)"
+  replace = "    if False:\n        return _exact(*args, progress, None)"
+  models = "verbose=False still logging and starting the thread"
+
+  [[target.mutant]]
+  id = "a-string-turns-the-log-on"
+  find = "    if not isinstance(verbose, (bool, np.bool_)):"
+  replace = "    if False:"
+  models = "verbose='yes' accepted and read as True"
+
+  [[target.mutant]]
+  id = "a-numpy-bool-is-refused"
+  find = "    if not isinstance(verbose, (bool, np.bool_)):"
+  replace = "    if not isinstance(verbose, bool):"
+  models = "verbose=np.bool_(True), as a config or array read hands it, refused"
+
+  [[target.mutant]]
+  id = "the-thread-never-starts"
+  find = "    watch.start()\n    try:"
+  replace = "    try:"
+  models = "the counters logged only by stage lines, nothing while a search runs"
+
+  [[target.mutant]]
+  id = "the-thread-outlives-a-failed-solve"
+  find = "    try:\n        chosen, d = _exact(*args, prog, watch)\n    finally:\n        watch.stop()"
+  replace = "    chosen, d = _exact(*args, prog, watch)\n    watch.stop()"
+  models = "a stage that raises leaving the log thread running"
+
+  [[target.mutant]]
+  id = "the-callers-array-is-not-the-one-logged"
+  find = "    prog = cover.new_progress() if progress is None else progress"
+  replace = "    prog = cover.new_progress()"
+  models = "verbose replacing the caller's progress array, which then stays at zero"
+
+  [[target.mutant]]
+  id = "no-result-line"
+  find = "    logger.info(\"result: design %s"
+  replace = "    (lambda *a: None)(\"result: design %s"
+  models = "the solve ending without the line that states its design, bound and gap"
+
+  [[target.mutant]]
+  id = "the-stages-say-nothing"
+  find = "    say = logger.info if watch is not None else (lambda *a: None)"
+  replace = "    say = (lambda *a: None)"
+  models = "verbose on and no stage line logged"
+
+  [[target.mutant]]
+  id = "the-quick-search-is-not-named"
+  find = "        begin(\"quick search\")\n"
+  replace = "\n"
+  models = "the counters' lines labelled with the wrong stage"
+
+  [[target.mutant]]
+  id = "an-unchanged-total-is-logged"
+  find = "        if total == self._total:\n            return False"
+  replace = "        if False:\n            return False"
+  models = "a line every interval while nothing moves"
+
+  [[target.mutant]]
+  id = "the-baseline-stays"
+  find = "        self._total, self._t = total, now"
+  replace = "        self._t = now"
+  models = "every later poll compared with the first total, so lines repeat with no progress"
+
+  [[target.mutant]]
+  id = "the-stage-name-is-dropped"
+  find = "        self.stage = stage\n"
+  replace = "        pass\n"
+  models = "every counters line labelled with the first stage"
+
+  [[target.mutant]]
+  id = "the-level-is-left-unset"
+  find = "    if logger.level == logging.NOTSET or logger.level > logging.INFO:\n        logger.setLevel(logging.INFO)\n    if not logger.hasHandlers():  # pragma: no cover - pytest's caplog installs a handler\n        h = logging.StreamHandler()\n        h.setFormatter(logging.Formatter(\"%(message)s\"))\n        logger.addHandler(h)\n\n\ndef _g("
+  replace = "    if not logger.hasHandlers():  # pragma: no cover - pytest's caplog installs a handler\n        h = logging.StreamHandler()\n        h.setFormatter(logging.Formatter(\"%(message)s\"))\n        logger.addHandler(h)\n\n\ndef _g("
+  models = "verbose on under a logger at WARNING (the root's default), so no INFO line appears"
+
+  [[target.mutant]]
+  id = "a-mip-is-not-logged"
+  find = "        say(\"MIP %d over %s groups"
+  replace = "        (lambda *a: None)(\"MIP %d over %s groups"
+  models = "the MIP loop running with no line per MIP"
+
+  [[target.mutant]]
+  id = "the-certificate-is-not-logged"
+  find = "        say(\"certificate: %s, %d rounds"
+  replace = "        (lambda *a: None)(\"certificate: %s, %d rounds"
+  models = "the certify rounds ending with no line"
+
+[[target]]
+name = "pangeo-exact-verbose-wiring"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_exact_verbose.py -q -p no:cacheprovider -x -W ignore -k \"pipeline or reaches\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-arm-solve-is-silent"
+  find = "            borders=borders, verbose=verbose)"
+  replace = "            borders=borders)"
+  models = "PANGEOConfig.verbose not reaching the exact path"
+
+  [[target.mutant]]
+  id = "the-strata-solves-are-silent"
+  find = "                    borders=borders, verbose=verbose)[0]"
+  replace = "                    borders=borders)[0]"
+  models = "each stratum's solve running with no log under verbose"
