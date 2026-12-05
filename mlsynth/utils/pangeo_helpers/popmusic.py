@@ -29,8 +29,9 @@ inside the pass at 96 markets, at 8.9914 from the start design's 10.0328; the di
 nothing there, and the first covers are taken at 64. On a 120-market Q = 2 arm of the Masini and Medeiros retail panel
 both end at the same design (1,028,211.85), the seeds after 145,515 nodes and the partition after 132,537; the skip
 passes over 208 repeated clusters, and without it the seeds placed 204,981 nodes. On seven 75-airport Q = 2 arms both
-reach the optimum from every start design, the seeds placing 1.48 times the partition's nodes. No cluster is the whole
-arm: that would be the capped proof again.
+reach the optimum from every start design, the seeds placing 1.48 times the partition's nodes. Returning the groups a
+cover keeps to the seeds as well reached 8.9280 on the seasonal arm, but on one airport arm placed 2.2 times these
+seeds' nodes and took 10.6 times as long. No cluster is the whole arm: that would be the capped proof again.
 """
 from __future__ import annotations
 
