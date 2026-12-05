@@ -27,6 +27,7 @@ from mlsynth import PANGEO
 from mlsynth.config_models import PANGEOConfig
 from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError, MlsynthEstimationError
 from mlsynth.utils.pangeo_helpers import columns, pipeline, streamed
+from mlsynth.utils.pangeo_helpers import mip as pmip
 from mlsynth.utils.pangeo_helpers.pairs import solve_pairs
 from mlsynth.utils.pangeo_helpers.setup import prepare_pangeo_inputs
 from mlsynth.utils.pangeo_helpers.parallelism import split_cost
@@ -441,8 +442,13 @@ def test_the_streamed_search_past_the_column_limit_keeps_every_pair_apart(monkey
     assert res.metadata["solver_diagnostics"]["A"]["path"] == "streamed"
 
 
-def test_a_named_mip_backend_keeps_every_pair_apart():
-    _check_against_plain(_panel(8, seed=7), mip_backend="highspy")
+# The cross-version CI jobs do not install highspy; its case runs where it is.
+_BACKENDS = ["cvxpy", "highspy"] if pmip._highspy_available() else ["cvxpy"]
+
+
+@pytest.mark.parametrize("backend", _BACKENDS)
+def test_a_named_mip_backend_keeps_every_pair_apart(backend):
+    _check_against_plain(_panel(8, seed=7), mip_backend=backend)
 
 
 def test_the_strata_of_an_arm_each_keep_their_pairs_apart():
