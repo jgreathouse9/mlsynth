@@ -40,6 +40,7 @@ reduced costs fit together. All single-threaded (OMP, OpenBLAS, MKL and numba at
 | `benders_pairs.py <wt> <n> <ref> <log> [rounds] [seconds]` | the relaxation's bound by cuts in the group variables (Benders decomposition, the pair variables as the subproblem); lists no pair, so it runs where the LP cannot be built. `NORM=l1\|box`, `SEP_SOLVER=simplex\|ipm`, `INOUT=<lam>`, `CHECK=1` (every cut tested on the pair LP's solution), `SAVE_CUTS=<npz>`, `Z_UPPER=<cost>` for an arm with no proved optimum |
 | `cut_tree.py <wt> <n> <cuts.npz> <log> [node_limit]` | the saved cuts carried into the gated search and the volume tree as shifted costs, and elimination alone; `SURVIVORS=<npz>` adds elimination at the pair LP's duals (written by `rlt_scale.py` under `SAVE_SURVIVORS=<npz>`) |
 | `lp_tree.py <wt> <n> <cuts.npz> <log> [node_limit]` | a proof tree bounded by HiGHS at every node, with the saved cuts as rows of each node's LP |
+| `halves.py <wt> <n> <z> <log> [node_limit]` | a proof tree that branches on halves (one or two markets), bounded by HiGHS at every node, its leaves (every half fixed) solved by minimum-weight perfect matching; `BRANCH=multi\|binary`, and `GROUP=1` also runs `lp_tree.py`'s tree with no cuts on the same LP code (negative result) |
 
 
 `GROUP_GAP_FACTOR=<g>` and `PAIR_GAP_FACTOR=<p>` (default 1) keep the groups, and the pairs, whose reduced costs fit in that multiple of the gap: weaker but valid relaxations with more pairs per row.
@@ -102,6 +103,11 @@ CUTS=0,25,50,100,200,300 SURVIVORS=surv24.npz python -u cut_tree.py <wt> 24 cuts
 CUTS=0,25,50,100,125 python -u cut_tree.py <wt> 40 cuts40.npz t40.log
 CUTS=0,25,100,300 python -u lp_tree.py <wt> 24 cuts24.npz lp24.log
 CUTS=0,25,50,100,200 python -u lp_tree.py <wt> 40 cuts40.npz lp40.log
+# the search over halves, from the optima above
+GROUP=1 python -u halves.py <wt> 24 4.5336033175 h24.log
+GROUP=1 python -u halves.py <wt> 40 4.8890564695 h40.log
+BRANCH=binary python -u halves.py <wt> 24 4.5336033175 b24.log
+BRANCH=binary python -u halves.py <wt> 40 4.8890564695 b40.log
 ```
 
 The Mediterranean arm of the first table is not built by these scripts: it is
