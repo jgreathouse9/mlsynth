@@ -2,22 +2,26 @@
 
 The exact path's start design (:func:`.columns.solve_exact`) can sit far above the optimum: at 120 geos and Q = 2 it
 was 11.6% above the best design known. :func:`improve` lowers it before the proof, and lowers the proof's design
-again before the certify rounds when the proof stops at its cap with a different one. Each pass splits the design's
-groups into disjoint clusters (:func:`clusters`): a seed group drawn at random and the groups nearest it by the
-centroid of their markets' centred paths, while the cluster holds at most ``dim`` markets. Each cluster's markets are
-re-covered exactly: the volume-bound tree (:func:`.vtree.search`) over every group inside them (:func:`subproblem`),
-from the arm root's duals on those markets, searching below the cluster's own rigorous upper bound, with as many
-groups as the rest of the design leaves short of the floor k. A cover found there replaces the cluster's groups, and
-its upper bound is below theirs, so the design's bound never rises. ``dim`` starts at ``alpha`` and grows by
-``delta`` after a pass that improves nothing or after ``repeat`` passes at one size, while it is below the arm's
-size, and every tree draws on one node budget, so the result is the same on every machine.
+again before the certify rounds when the proof stops at its cap with a different one. In each pass every group of
+the design seeds one cluster (:func:`cluster`): the seed and the groups nearest it by the centroid of their markets'
+centred paths, while the cluster holds at most ``dim`` markets. The seeds are drawn at random from the groups that
+have not seeded a cluster at this size. Each cluster's markets are re-covered exactly: the volume-bound tree
+(:func:`.vtree.search`) over every group inside them (:func:`subproblem`), from the arm root's duals on those markets,
+searching below the cluster's own rigorous upper bound, with as many groups as the rest of the design leaves short of
+the floor k. A cover found there replaces the cluster's groups, its upper bound is below theirs, so the design's
+bound never rises, and the groups it brings in seed clusters of their own in the same pass. A cluster searched before
+at the same floor with no cover taken is not searched again: its tree would give the same answer, in at most the
+nodes it spent. ``dim`` starts at ``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size,
+and every tree draws on one node budget, so the result is the same on every machine.
 
-This is Algorithm 1 of Bijiga, Warwicker and Rebennack ("Branch-and-Cut POPMUSIC for the Electric Vehicle Routing
-Problem With Time Windows", Networks 2026, doi:10.1002/net.70072, p. 12), with a design's groups in place of routes,
-the centroid of a group's paths in place of a route's centre of gravity (their eq. 53, p. 11), and the volume tree in
-place of their branch and cut. Their dimension grows after every pass; here it stays while passes keep improving, up to
-``repeat``. The method is POPMUSIC (partial optimisation metaheuristic under special intensification conditions),
-which they cite to Essays and Surveys in Metaheuristics (Springer, 2002), pp. 613-629.
+The schedule is Algorithm 1 of Bijiga, Warwicker and Rebennack ("Branch-and-Cut POPMUSIC for the Electric Vehicle
+Routing Problem With Time Windows", Networks 2026, doi:10.1002/net.70072, p. 12), with a design's groups in place of
+routes, the centroid of a group's paths in place of a route's centre of gravity (their eq. 53, p. 11), and the volume
+tree in place of their branch and cut. Their passes partition the routes into disjoint clusters, one subproblem each
+(section 3.3, p. 11); here every group seeds one, so a pass's clusters overlap. With disjoint clusters a pass at
+``dim`` markets forms about n / dim of them, one at 72 markets of 120, while the 30 groups of a 120-market Q = 2 design
+seed up to 30 distinct ones. The method is POPMUSIC (partial optimisation metaheuristic under special intensification
+conditions), which they cite to Essays and Surveys in Metaheuristics (Springer, 2002), pp. 613-629.
 
 Measured on a 120-geo Q = 2 seasonal arm inside :func:`.columns.solve_exact` with every default: from the capped
 proof's design (9.440) it reached 9.208 with the whole 12 million node budget, 6 of 47 subproblems improving, and the
