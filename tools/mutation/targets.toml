@@ -26913,3 +26913,111 @@ timeout = 900.0
   find = "    gap = (mip_rel_gap, mip_abs_gap)                  # the searches' gap"
   replace = "    gap = (0.0, 0.0)                  # the searches' gap"
   models = "solve_exact passing mip_rel_gap to the MIP only, the search proving to zero gap"
+
+[[target]]
+name = "pangeo-border-share"
+module-path = "mlsynth/utils/pangeo_helpers/border.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_border_share.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-border-between-pairs-always-separates"
+  find = "        expected=across + between / 2.0,"
+  replace = "        expected=across + between,"
+  models = "a border between two pairs scored as treated beside control for sure, not with probability 1/2"
+
+  [[target.mutant]]
+  id = "a-border-between-pairs-never-separates"
+  find = "        expected=across + between / 2.0,"
+  replace = "        expected=across,"
+  models = "a border between two pairs scored 0, as if the pairs' coins were one coin"
+
+  [[target.mutant]]
+  id = "the-realized-share-is-the-expected-share"
+  find = "        realized=float(L[apart].sum()) / total,"
+  replace = "        realized=across + between / 2.0,"
+  models = "the realized share ignoring the coins drawn"
+
+  [[target.mutant]]
+  id = "a-border-inside-a-half-separates"
+  find = "    across = float(L[same_pair & apart].sum()) / total"
+  replace = "    across = float(L[same_pair].sum()) / total"
+  models = "a border inside one half scored as separating treatment from control"
+
+  [[target.mutant]]
+  id = "the-diagonal-is-a-border"
+  find = "    L = np.triu(W[np.ix_(inside, inside)], 1)"
+  replace = "    L = np.triu(W[np.ix_(inside, inside)], 0)"
+  models = "a market's diagonal entry read as a border with itself"
+
+  [[target.mutant]]
+  id = "borders-outside-the-design-are-measured"
+  find = "    inside = np.flatnonzero(pair >= 0)"
+  replace = "    inside = np.arange(n)"
+  models = "borders to an excluded market or another arm's counted, its markets scored as one pair"
+
+  [[target.mutant]]
+  id = "a-zero-entry-is-a-border"
+  find = "    n_borders = int(np.count_nonzero(L > 0))"
+  replace = "    n_borders = int(np.count_nonzero(L >= 0))"
+  models = "every pair of markets counted as a border, zero length included"
+
+  [[target.mutant]]
+  id = "no-border-divides-by-zero"
+  find = "    if total == 0.0:"
+  replace = "    if False:"
+  models = "an arm with no border between its markets dividing by a zero total"
+
+  [[target.mutant]]
+  id = "a-negative-length-is-accepted"
+  find = "    bad = np.argwhere(M < 0)"
+  replace = "    bad = np.argwhere(M < M)"
+  models = "a negative border length accepted"
+
+  [[target.mutant]]
+  id = "an-asymmetric-matrix-is-accepted"
+  find = "    bad = np.argwhere(M != M.T)"
+  replace = "    bad = np.argwhere(M != M)"
+  models = "a border with two lengths accepted"
+
+  [[target.mutant]]
+  id = "a-non-finite-length-is-accepted"
+  find = "    bad = np.argwhere(~np.isfinite(M))"
+  replace = "    bad = np.argwhere(np.isnan(M) & False)"
+  models = "an infinite or missing border length accepted (a NaN then refused as asymmetric, with the wrong reason)"
+
+  [[target.mutant]]
+  id = "the-axes-may-name-different-markets"
+  find = "    if set(adjacency.index) != set(adjacency.columns):"
+  replace = "    if False:"
+  models = "rows and columns naming different markets accepted until a lookup fails"
+
+  [[target.mutant]]
+  id = "a-market-may-be-named-twice"
+  find = "        if len(twice):"
+  replace = "        if False:"
+  models = "a market named twice on an axis accepted"
+
+  [[target.mutant]]
+  id = "a-panel-market-may-be-missing"
+  find = "    if missing:"
+  replace = "    if False:"
+  models = "a panel market with no row failing as a lookup error, not refused with its name"
+
+[[target]]
+name = "pangeo-border-share-wiring"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_border_share.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-adjacency-is-checked-after-the-solve"
+  find = "                border_weights(inputs.unit_names, self.config.adjacency)\n"
+  replace = "                pass\n"
+  models = "a panel market missing from the adjacency found only after the design has run"
+
+  [[target.mutant]]
+  id = "the-report-is-not-attached"
+  find = "                    \"border_share\": compute_border_share(results, inputs.unit_names, self.config.adjacency)})"
+  replace = "                    \"border_share\": {}})"
+  models = "adjacency accepted and the border share never reported"
