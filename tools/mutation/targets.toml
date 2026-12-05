@@ -27358,6 +27358,24 @@ timeout = 900.0
   replace = "            (lambda *a: None)(\"POPMUSIC on the capped proof's design: %.10g"
   models = "POPMUSIC on the capped proof's design running with no line"
 
+  [[target.mutant]]
+  id = "a-subproblems-incumbent-reads-as-the-designs"
+  find = "        sub = \"subproblem \" if self.subproblems else \"\""
+  replace = "        sub = \"\""
+  models = "a POPMUSIC subproblem tree's incumbent, far below the design's, logged as if it were the design's"
+
+  [[target.mutant]]
+  id = "the-label-outlives-its-stage"
+  find = "        self.subproblems = bool(subproblems)"
+  replace = "        self.subproblems = self.subproblems or bool(subproblems)"
+  models = "a stage after POPMUSIC that searches the whole arm still labelled as a subproblem tree"
+
+  [[target.mutant]]
+  id = "popmusic-on-the-start-is-not-marked"
+  find = "begin(\"POPMUSIC on the proof's start\", subproblems=True)"
+  replace = "begin(\"POPMUSIC on the proof's start\")"
+  models = "the solve not telling the log that POPMUSIC on the start runs subproblem trees"
+
 [[target]]
 name = "pangeo-exact-verbose-wiring"
 module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"

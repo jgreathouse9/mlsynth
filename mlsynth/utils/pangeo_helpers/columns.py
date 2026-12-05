@@ -1413,20 +1413,24 @@ class _Watch:
     progress array (:func:`.cover.new_progress`) and release the GIL, so a thread reads them as they change: every
     ``interval`` seconds, one line naming the stage (:meth:`begin`) with the current search's nodes, every search's
     total, the nodes per second since the last line, the incumbent's upper bound, the lowest leaf bound, the depth
-    and the root branches started. Nothing is logged while the total stands still."""
+    and the root branches started. In a stage that runs POPMUSIC's subproblem trees (``subproblems``), those
+    counters are the current subproblem tree's, its incumbent far below the design's, and the line says so. Nothing
+    is logged while the total stands still."""
 
     def __init__(self, progress: np.ndarray, interval: float):
         self.progress = progress
         self.interval = float(interval)
         self.stage = "start"
+        self.subproblems = False
         self._total = float(progress[cover.P_TOTAL])
         self._t0 = self._t = time.perf_counter()
         self._halt = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
-    def begin(self, stage: str) -> None:
-        """Name the stage the next lines belong to."""
+    def begin(self, stage: str, subproblems: bool = False) -> None:
+        """Name the stage the next lines belong to, and whether its counters are a subproblem tree's."""
         self.stage = stage
+        self.subproblems = bool(subproblems)
 
     def poll(self) -> bool:
         """One line of the counters when the total moved since the last; True when it logged."""
@@ -1436,9 +1440,11 @@ class _Watch:
             return False
         now = time.perf_counter()
         rate = (total - self._total) / max(now - self._t, 1e-9)
-        inc = "no design yet" if not math.isfinite(p[cover.P_INCUMBENT]) else f"incumbent {p[cover.P_INCUMBENT]:.10g}"
-        logger.info("%s: %s nodes, %s in all, %s nodes/s, %s, lowest leaf %s, depth %d, root branches %d/%d, %.1f s",
-                    self.stage, f"{int(p[cover.P_NODES]):,}", f"{int(total):,}", f"{rate:,.0f}", inc,
+        sub = "subproblem " if self.subproblems else ""
+        inc = (f"no {sub}design yet" if not math.isfinite(p[cover.P_INCUMBENT])
+               else f"{sub}incumbent {p[cover.P_INCUMBENT]:.10g}")
+        logger.info("%s: %s%s nodes, %s in all, %s nodes/s, %s, lowest leaf %s, depth %d, root branches %d/%d, %.1f s",
+                    self.stage, sub, f"{int(p[cover.P_NODES]):,}", f"{int(total):,}", f"{rate:,.0f}", inc,
                     _g(p[cover.P_LOWEST]), int(p[cover.P_DEPTH]), int(p[cover.P_ROOT_DONE]),
                     int(p[cover.P_ROOT_TOTAL]), now - self._t0)
         self._total, self._t = total, now
@@ -1587,7 +1593,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
     """:func:`solve_exact` on its checked arguments, its budgets resolved; ``watch`` (a :class:`_Watch`, None when
     silent) names each stage for the counters' lines and logs each stage's result."""
     say = logger.info if watch is not None else (lambda *a: None)
-    begin = watch.begin if watch is not None else (lambda stage: None)
+    begin = watch.begin if watch is not None else (lambda stage, subproblems=False: None)
     solve = mip.solve_partition if solve is None else solve
     kw = dict(return_diagnostics=True, backend=backend, mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap)
     t0 = time.perf_counter()
@@ -1651,7 +1657,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         if popmusic_node_limit <= 0:
             return z_from, rows_from
         paths = np.asarray(Ypre, dtype=float)[idx]
-        begin("POPMUSIC on the proof's start")
+        begin("POPMUSIC on the proof's start", subproblems=True)
         pm = popmusic.improve(pool, root, k, max_size, rows_from, paths - paths.mean(axis=1, keepdims=True),
                               int(popmusic_node_limit), progress=progress)
         say("POPMUSIC on the proof's start: %.10g -> %.10g, %d passes, %d subproblems, %s nodes",
@@ -1672,7 +1678,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         z_c, rows_c = _incumbent(pool, [np.asarray(found["rows"], dtype=np.int64)])
         if popmusic_node_limit > 0 and sorted(np.asarray(rows_c).tolist()) != polished.get("rows"):
             paths = np.asarray(Ypre, dtype=float)[idx]
-            begin("POPMUSIC on the capped proof's design")
+            begin("POPMUSIC on the capped proof's design", subproblems=True)
             pm = popmusic.improve(pool, root, k, max_size, rows_c, paths - paths.mean(axis=1, keepdims=True),
                                   int(popmusic_node_limit), progress=progress)
             say("POPMUSIC on the capped proof's design: %.10g -> %.10g, %d passes, %d subproblems, %s nodes",

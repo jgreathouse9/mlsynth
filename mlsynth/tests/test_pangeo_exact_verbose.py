@@ -209,6 +209,56 @@ def test_a_poll_before_any_design_says_so(caplog):
     assert "no design yet" in line and "lowest leaf none" in line
 
 
+def test_a_poll_in_a_subproblem_stage_names_the_subproblems_tree(caplog):
+    """POPMUSIC's trees write their own incumbent into the array: a subproblem's, far below the design's. The line
+    says whose counters it carries, and a later stage that searches the whole arm drops the label."""
+    prog = cover.new_progress()
+    w = columns._Watch(prog, 10.0)
+    w.begin("POPMUSIC on the proof's start", subproblems=True)
+    prog[cover.P_NODES] = prog[cover.P_TOTAL] = 40
+    prog[cover.P_INCUMBENT] = 2.5
+    with caplog.at_level(logging.INFO, logger=NAME):
+        assert w.poll() is True
+        w.begin("proof")
+        prog[cover.P_NODES], prog[cover.P_TOTAL] = 5, 45
+        assert w.poll() is True
+    sub, whole = _lines(caplog)
+    assert sub.startswith("POPMUSIC on the proof's start: subproblem 40 nodes, 40 in all")
+    assert "subproblem incumbent 2.5" in sub
+    assert whole.startswith("proof: 5 nodes, 45 in all") and "subproblem" not in whole
+
+
+def test_a_subproblem_stage_with_no_design_yet_says_whose(caplog):
+    prog = cover.new_progress()
+    w = columns._Watch(prog, 10.0)
+    w.begin("POPMUSIC on the capped proof's design", subproblems=True)
+    prog[cover.P_NODES] = prog[cover.P_TOTAL] = 3
+    with caplog.at_level(logging.INFO, logger=NAME):
+        assert w.poll() is True
+    assert "no subproblem design yet" in _lines(caplog)[0]
+
+
+def test_only_the_popmusic_stages_are_begun_as_subproblem_stages(monkeypatch):
+    """The solve marks the two POPMUSIC stages as running subproblem trees and no other stage."""
+    _capped(monkeypatch)
+    n, Q = 14, 3
+    pool = columns.score_columns(np.arange(n), _panel(2, n), Q)
+    seed_rows = np.array([columns.column_index(g, n) for g in columns.seed_partition(n)], dtype=np.int64)
+    monkeypatch.setattr(columns, "_search_from", lambda *a, **kw: dict(
+        search="node_limit", rows=seed_rows, lower=0.0, nodes=0, kept=0, stage="volume", seconds=0.0))
+    seen = []
+    real = columns._Watch.begin
+
+    def begin(self, stage, subproblems=False):
+        seen.append((stage, subproblems))
+        return real(self, stage, subproblems=subproblems)
+    monkeypatch.setattr(columns._Watch, "begin", begin)
+    columns.solve_exact(np.arange(n), _panel(2, n), Q, popmusic_node_limit=777, verbose=True)
+    marked = {s for s, sub in seen if sub}
+    assert marked == {"POPMUSIC on the proof's start", "POPMUSIC on the capped proof's design"}
+    assert all(not sub for s, sub in seen if not s.startswith("POPMUSIC"))
+
+
 def test_a_new_stage_logs_nothing_until_it_places_a_group(caplog):
     prog = cover.new_progress()
     w = columns._Watch(prog, 10.0)
