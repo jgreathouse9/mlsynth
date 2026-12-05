@@ -285,19 +285,20 @@ class PANGEOConfig(BaseModel):
                     "'certified_gap', dual_bound and proven_gap) and a "
                     "PangeoCertifiedGapWarning. Deterministic. With the "
                     "default budgets a 120-market Q = 2 seasonal arm was "
-                    "certified within 9.2% in about 15 minutes. 0 leaves a "
-                    "capped proof to the MIP loop.")
+                    "certified within 3.87% in 81 minutes on one thread. 0 "
+                    "leaves a capped proof to the MIP loop.")
     popmusic_node_limit: int = Field(
         default=DESIGN_POPMUSIC_NODE_LIMIT, ge=0, strict=True,
         description="Nodes the exact path (groups larger than pairs) may "
-                    "place improving its design by POPMUSIC after its proof "
-                    "stops at its cap and before the iterative cutoff: "
-                    "clusters of the design's nearest groups are re-covered "
-                    "exactly, a cover kept only when its upper bound is "
-                    "lower, so the design never gets worse, and the certified "
-                    "gap is then measured from the better design. "
-                    "Deterministic. Arms whose proof finishes never run it. "
-                    "0 skips it.")
+                    "place each time it improves a design by POPMUSIC: the "
+                    "design its proof starts from, and a capped proof's "
+                    "design before the iterative cutoff when it differs. "
+                    "Every group of the design seeds a cluster of its nearest "
+                    "groups, re-covered exactly, a cover kept only when its "
+                    "upper bound is lower, so the design never gets worse, "
+                    "and the certified gap is then measured from the better "
+                    "design. Deterministic. Arms whose quick search proves "
+                    "the design never run it. 0 skips it.")
     recency_decay: float = Field(
         default=0.97, gt=0.0, le=1.0,
         description="Geometric recency-weight decay for objective='weighted' "

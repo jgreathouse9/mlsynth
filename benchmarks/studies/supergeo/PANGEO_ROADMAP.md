@@ -557,6 +557,43 @@ so every productive tree is one of 80 markets or more, and from 88 on each
 stops at its cap with an improvement. A 1 million node cap a tree reaches every
 size within 12 million nodes and ends at 9.283308.
 
+Every group a seed (2026-12-05, `claude/pangeo-popmusic-seeds`). The partition
+above forms about n / dim clusters a pass, one at 72 markets of 120, while the
+seasonal arm's 30 groups can seed up to 30 distinct ones. The cluster metric is
+not the lever: the start design and the 8.992652 design differ in one connected
+block of 112 markets, so no metric captures the move in a cluster below 120.
+Directly from the start design, every group seeding a 72-market cluster found 8
+of 25 distinct clusters that improve (the best by 0.29), where the partition
+tried one. The library now seeds a cluster from every group of the design, the
+groups a cover brings in seed in the same pass, and a cluster searched before at
+the same floor with no cover taken is skipped (its tree has the same subproblem,
+the same incumbent bound and a node limit no larger, so it finds no cover).
+Single-threaded, every default, timings with four single-threaded runs sharing
+four cores:
+
+| Arm | Partition | Every group a seed |
+| --- | --- | --- |
+| Seasonal 120, Q = 2: start design after POPMUSIC (12M nodes) | 9.123795 | 8.991419 |
+| Seasonal 120: certified gap at the end (dual bound 8.643596) | 5.26%, 4,639 s | 3.87%, 4,874 s |
+| Retail 120 (Masini and Medeiros), Q = 2: POPMUSIC nodes, seconds | 132,537, 491 s | 145,515, 655 s |
+| Seven 75-airport Q = 2 arms: POPMUSIC nodes, seconds | 480,801, 301 s | 713,500, 516 s |
+| Seven 75-airport Q = 2 arms: whole solves | 1,202 s | 1,407 s |
+
+The retail arm ends at the same design either way (1,028,211.85) and every
+airport arm at its optimum, so there the seeds cost time and buy nothing: 33% on
+the retail arm's POPMUSIC and 17% on the airport solves. The seasonal design is
+below the partition's uncapped 8.992652 within the default budget. Without the
+skip the retail arm placed 204,981 nodes, the repeats being trees of 88 to 112
+markets at 25 to 35 s each; with it, 208 repeated clusters are skipped.
+
+Negative result: returning every group of an improved cluster to the seeds, the
+ones the cover kept as well as the ones it brought in, reached 8.928026 on the
+seasonal arm, the best design known for it, and the retail arm's design in
+131,963 nodes (634 s). On the 75-airport freight arm it placed 551,818 nodes in
+1,252 s, against 245,658 in 118 s, and the seven airport solves took 2,550 s.
+The two rules run the same trees until the first cover that keeps a group of its
+cluster; after that they draw different seeds.
+
 Two more relaxations, on the 40-market Q = 2 seasonal arm (optimum 4.889056,
 column LP 4.165353, 14.80% below):
 

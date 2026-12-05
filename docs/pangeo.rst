@@ -854,23 +854,25 @@ proved every design at least 4.06% above :math:`L` within 1.3 million nodes.
 A certified gap has two parts: how far the design sits above the optimum, and how
 far the bound sits below it. Before the rounds, POPMUSIC (partial optimisation
 under special intensification conditions; Bijiga, Warwicker and Rebennack, 2026)
-lowers the first part. Each pass splits the design's groups into clusters, a group
-and the groups nearest it by the average path of their geos, up to a size, and
-solves each cluster again exactly: every way of covering the cluster's geos with
-groups is searched by the same tree, and a cover is kept only when its rigorous
-upper bound is below the cluster's, so the design never gets worse. The clusters
-grow after a pass that improves nothing, while they stay smaller than the arm.
+lowers the first part. Each pass forms clusters of the design's groups: every group
+seeds one, made of the seed and the groups nearest it by the average path of their
+geos, up to a size. Each cluster is solved again exactly: every way of covering the
+cluster's geos with groups is searched by the same tree, and a cover is kept only when
+its rigorous upper bound is below the cluster's, so the design never gets worse. The
+groups a cover brings in seed clusters of their own, and a cluster searched before
+with no cover found is not searched again. The clusters grow after each pass, while
+they stay smaller than the arm.
 ``popmusic_node_limit`` (12 million nodes by default) caps the work, counted in
 nodes so the result is the same on every machine; 0 skips it. Arms whose quick
 search proves the design never run it. Every other arm runs it twice: on the
 design the proof starts from, and again on the proof's design if the proof is
 stopped by its cap holding a different one. The start designs come out of capped
 searches; on 75-airport :math:`Q=2` arms of very different sizes the best of
-them was 18 to 92% above the optimum, and POPMUSIC took it to the optimum in 14
-to 34 seconds. On a 120-geo :math:`Q=2` arm it lowered the capped proof's
-design from 9.440 to 9.208 with its whole budget, and the certified gap from 8.4%
-to 6.1%. Started from the arm's start design (10.033) with the same settings, it
-reached 9.042, the best design known: where it ends depends on where it starts.
+them was 18 to 92% above the optimum, and POPMUSIC took each of seven to the
+optimum. On a 120-geo :math:`Q=2` arm it took the start design from 10.033 to
+8.991 with its whole budget, and the arm was returned within a certified gap of
+3.9% after 81 minutes on one thread. Where it ends depends on where it starts: the
+best design known for that arm is 8.928.
 The per-arm diagnostics report it as ``popmusic_start`` (the
 bound it started from), ``popmusic_passes``, ``popmusic_subproblems``,
 ``popmusic_improved`` and ``popmusic_nodes``.

@@ -1356,9 +1356,9 @@ def solve_exact(
     from its design and upper bound: ``start_popmusic_start``, ``start_popmusic_upper``, ``start_popmusic_passes``,
     ``start_popmusic_subproblems``, ``start_popmusic_improved`` and ``start_popmusic_nodes`` report it, and its nodes
     count in ``search_nodes``. The start designs come out of capped searches: on size-mixed panels (75 airports,
-    Q = 2) the best of them was 18 to 92% above the optimum, which POPMUSIC reached in 14 to 34 s. When a capped
-    proof keeps the design POPMUSIC returned, POPMUSIC does not run again after it: it is deterministic and would
-    return that design.
+    Q = 2) the best of them was 18 to 92% above the optimum, which POPMUSIC reached on each of seven within 16,000 to
+    246,000 nodes. When a capped proof keeps the design POPMUSIC returned, POPMUSIC does not run again after it: it is
+    deterministic and would return that design.
 
     ``start`` is a design to start from (groups as ``candidates`` returns them, covering every market of the arm once,
     each of at most ``2 * max_size`` markets, at least the pairs ``min_pairs`` asks for): it joins the quick search's
