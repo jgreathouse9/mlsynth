@@ -1330,7 +1330,8 @@ def solve_exact(
     A quick search stopped by its cap is followed, before any MIP, by the search of the first window
     (:func:`_search_window`: the groups the first MIP would hold, searched from the quick search's design), then by
     the proof (:func:`_search_from`) from the better of the two designs, improved first by POPMUSIC (below). When
-    neither holds a design, the proof runs from the first MIP's, improved the same way. A proof stopped by the cap leaves the MIP loop to run as without it, and is not run again.
+    neither holds a design, the proof runs from the first MIP's, improved the same way. A proof stopped by the cap
+    leaves the MIP loop to run as without it, and is not run again.
     ``window_search`` reports the window search's status (``"off"`` with no window budget), and ``search_start``
     where a proved design's proof began: ``"staged"`` (the quick search), ``"first_window"``, ``"quick_design"``
     or ``"first_mip"``. ``search`` reports which happened

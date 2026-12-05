@@ -20911,8 +20911,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-second-search-forgets-its-incumbent"
-  find = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,"
-  replace = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from * 2, rows_from,"
+  find = "_incumbent(pool, [mip_rows]))\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,"
+  replace = "_incumbent(pool, [mip_rows]))\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from * 2, rows_from,"
   models = "the proof after the first MIP started from twice that design's upper bound, so its margin keeps groups the design already excludes and the search has to rediscover the design"
 
   [[target.mutant]]
@@ -23833,8 +23833,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-stage-is-not-reported"
-  find = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
+  find = "_incumbent(pool, [mip_rows]))\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
+  replace = "_incumbent(pool, [mip_rows]))\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
   models = "the diagnostics naming re-optimisation whatever stage proved"
 
 [[target]]
@@ -24352,8 +24352,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-proof-after-the-first-mip-is-not-watched"
-  find = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)"
-  replace = "_incumbent(pool, [mip_rows])\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=None, gap=gap)"
+  find = "_incumbent(pool, [mip_rows]))\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)"
+  replace = "_incumbent(pool, [mip_rows]))\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=None, gap=gap)"
   models = "the second search run without the array, so its nodes, often most of a solve's, never show"
 
   [[target.mutant]]
@@ -24562,8 +24562,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-window-proofs-stage-is-not-reported"
-  find = "        if rows_from is not None:\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "        if rows_from is not None:\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
+  find = "            z_from, rows_from = polish(z_from, rows_from)\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
+  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
   models = "the diagnostics naming re-optimisation whatever stage proved the design from the window"
 
   [[target.mutant]]
