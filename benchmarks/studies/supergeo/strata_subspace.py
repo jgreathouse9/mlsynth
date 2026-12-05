@@ -4,10 +4,10 @@ k-means strata?
 
 Background. A split's gap is sum_i c_i y_i over the level-removed paths, with the c_i summing to zero, so a cheap
 group is a set of markets that are nearly affinely dependent: a pair nearly one point, a 1-v-2 triple nearly
-collinear (the one at the midpoint), a 2-v-2 or 1-v-3 group nearly in a plane. Such markets can lie far apart
-(phase 4c: optimal groups' markets lie 0.88 to 0.95 of the mean distance apart), which k-means strata cannot keep
-together. Strata fitted to low-dimensional affine subspaces (Hillebrand et al., arXiv 2608.14215v1, the subspace
-clustering objective without its connectivity graph) might.
+collinear (the one at the midpoint), a 2-v-2 group nearly a parallelogram (at Q = 2 a side holds 1 or 2 markets).
+Such markets can lie far apart (phase 4c: optimal groups' markets lie 0.88 to 0.95 of the mean distance apart),
+which k-means strata cannot keep together. Strata fitted to low-dimensional affine subspaces (Hillebrand et al.,
+arXiv 2608.14215v1, the subspace clustering objective without its connectivity graph) might.
 
 Strata, sizes from strata.split_sizes(n, 16) (the library's automatic strata sizes), on strata.cost_rows(Y, "ss_res"):
   km     strata.balanced_kmeans (the library's strata), seed 0;
