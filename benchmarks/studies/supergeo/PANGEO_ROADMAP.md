@@ -537,6 +537,31 @@ bound. A search over halves (once the halves are fixed, pairing them into groups
 is a minimum-weight perfect matching, Edmonds) is the one exact idea left, and
 it changes the algorithm, not the bound.
 
+The search over halves, measured 2026-12-05 (`rlt_ipm/halves.py`). At the root
+it has the column LP's bound: a group's cost is its cheapest split, so the LP
+over splits has the group LP's value, and requiring the halves to be a matching
+of markets adds only odd-set inequalities, rank-1 cuts of the kind measured
+above. So it was measured as an algorithm: a proof tree from the optimum that
+branches on halves, bounded by HiGHS at every node, whose leaves (every
+market's half fixed) are solved by Edmonds' matching
+(`matching.min_weight_matching`). The baseline is the group tree of
+`lp_tree.py` with no cuts, on the same LP code. Seasonal arm, seed 0, Q = 2;
+nodes to prove the optimum:
+
+| Markets | Group tree | Halves, a child per half of one market | Halves, one half fixed or forbidden |
+| --- | --- | --- | --- |
+| 24 | 404 | 396 | 425 |
+| 40 | 2,307 | 2,892 | 3,483 |
+
+No node reached a leaf. Every node closed on its LP bound, or on an integral LP
+solution (the optimum's, once per tree), before its halves were all fixed: the
+deepest fixed 9 of the optimum's 12 halves at 24 markets and 13 of its 20 at
+40. The matching, the one part of the idea the column LP lacks, never ran.
+Fixing a half removes fewer columns than fixing a group, so the halves trees
+run deeper (14 levels against 9 at 40 markets) and place more nodes. Like the
+other trees, the halves search is bounded by the column LP's gap, and it is
+closed here.
+
 Built and measured after the certified gap, 2026-11-27. Items 1 and 4 are in
 the library: the iterative cutoff as the certified gap of a capped proof
 (#1188) and POPMUSIC before it (#1190).
