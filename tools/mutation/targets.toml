@@ -27021,3 +27021,237 @@ timeout = 600.0
   find = "                    \"border_share\": compute_border_share(results, inputs.unit_names, self.config.adjacency)})"
   replace = "                    \"border_share\": {}})"
   models = "adjacency accepted and the border share never reported"
+
+[[target]]
+name = "pangeo-separate-halves-scorer"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_separate_halves.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-border-is-not-read"
+  find = "                            if not (mask >> q) & 1 and apart[g[p], g[q]]:"
+  replace = "                            if not (mask >> q) & 1 and False:"
+  models = "separate_halves accepted and a split with a border between its halves scored as allowed"
+
+  [[target.mutant]]
+  id = "a-border-inside-a-half-is-forbidden"
+  find = "                            if not (mask >> q) & 1 and apart[g[p], g[q]]:"
+  replace = "                            if (mask >> q) & 1 and q != p and apart[g[p], g[q]]:"
+  models = "the constraint read the wrong way round: bordering markets kept apart instead of together"
+
+  [[target.mutant]]
+  id = "a-blocked-group-is-dropped"
+  find = "    if not seen:                             # every split puts two bordering markets in opposite halves"
+  replace = "    if False:"
+  models = "a group with no allowed split scored as overflowing and dropped, so the pool loses its rows"
+
+  [[target.mutant]]
+  id = "the-blocked-cost-is-the-largest-group"
+  find = "    x = 2.0 * (n // 2 + 1) * float(largest)"
+  replace = "    x = float(largest)"
+  models = "a blocked group no dearer than one group, so a design of several that split can cost more"
+
+  [[target.mutant]]
+  id = "the-blocked-cost-overflows"
+  find = "    return math.ldexp(1.0, e) if e <= 1023 else math.inf"
+  replace = "    return math.ldexp(1.0, e)"
+  models = "a blocked cost past the largest double raises OverflowError"
+
+  [[target.mutant]]
+  id = "a-blocked-groups-lower-bound-is-the-sentinel"
+  find = "        cost[blocked] = cost_lo[blocked] = cost_up[blocked] = M"
+  replace = "        cost[blocked] = cost_up[blocked] = M"
+  models = "a blocked group's lower bound left at -1, below its cost"
+
+  [[target.mutant]]
+  id = "a-blocked-group-reads-as-an-empty-half"
+  find = "        side_a = _split_shape(members, side_a, int(max_size))"
+  replace = "        side_a = side_a"
+  models = "a blocked group's mask left at 0: its candidate has no market in half A"
+
+  [[target.mutant]]
+  id = "a-blocked-group-reads-as-one-market-against-the-rest"
+  find = "        out[zero] = (1 << np.maximum(1, m - Q)) - 1"
+  replace = "        out[zero] = 1"
+  models = "a blocked group of more than Q + 1 markets read with a half of more than Q"
+
+  [[target.mutant]]
+  id = "the-borders-are-read-by-position"
+  find = "    return np.ascontiguousarray(B[np.ix_(idx, idx)]), True"
+  replace = "    return np.ascontiguousarray(B[:idx.size, :idx.size]), True"
+  models = "an arm's borders read at positions 0..n-1 of the panel, not at its rows"
+
+  [[target.mutant]]
+  id = "borders-of-the-wrong-shape-are-read"
+  find = "    if B.shape != (n_rows, n_rows):"
+  replace = "    if False:"
+  models = "a border matrix of the wrong size indexed anyway"
+
+  [[target.mutant]]
+  id = "the-exact-design-ignores-the-borders"
+  find = "                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders)"
+  replace = "                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights)"
+  models = "solve_exact given borders and scoring every split"
+
+[[target]]
+name = "pangeo-separate-halves-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_separate_halves.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-streamed-blocked-cost-is-infinite"
+  find = "            self.blocked = columns.blocked_cost(self.n, float(self.run(4, np.zeros(self.n), 0.0)[2]))"
+  replace = "            self.blocked = math.inf"
+  models = "the streamed scorer gives a blocked group another cost than the stored pool"
+
+  [[target.mutant]]
+  id = "a-survivor-reads-as-an-empty-half"
+  find = "    side = columns._split_shape(members, side, scorer.max_size)        # a blocked group reads as its first split"
+  replace = "    side = side"
+  models = "a blocked group that survives the cutoff has no market in half A"
+
+  [[target.mutant]]
+  id = "prepare-ignores-the-borders"
+  find = "                    cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders)"
+  replace = "                    cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights)"
+  models = "the streamed root LP and survivors scored without the borders"
+
+  [[target.mutant]]
+  id = "solve-streamed-ignores-the-borders"
+  find = "                           verbose=verbose, borders=borders)"
+  replace = "                           verbose=verbose)"
+  models = "solve_streamed given borders and preparing its root without them"
+
+[[target]]
+name = "pangeo-separate-halves-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_separate_halves.py -q -p no:cacheprovider -x"
+timeout = 1200.0
+
+  [[target.mutant]]
+  id = "the-closed-form-ignores-the-borders"
+  find = "    closed_form = pairs_path and objective == \"supergeo_total\" and cov is None and borders is None"
+  replace = "    closed_form = pairs_path and objective == \"supergeo_total\" and cov is None"
+  models = "pairs under the paper's objective sorted by totals whatever the map"
+
+  [[target.mutant]]
+  id = "the-matcher-ignores-the-borders"
+  find = "                unit_weights=uw, borders=borders,\n            ).candidates()"
+  replace = "                unit_weights=uw,\n            ).candidates()"
+  models = "pairs under a trajectory cost matched without the borders"
+
+  [[target.mutant]]
+  id = "the-strata-ignore-the-borders"
+  find = "                    borders=borders)[0]"
+  replace = "                    borders=None)[0]"
+  models = "each automatic stratum designed without the borders"
+
+  [[target.mutant]]
+  id = "the-streamed-root-ignores-the-borders"
+  find = "                    verbose=verbose, borders=borders)"
+  replace = "                    verbose=verbose, borders=None)"
+  models = "the streamed search past the column limit run without the borders"
+
+  [[target.mutant]]
+  id = "the-exact-search-ignores-the-borders"
+  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders)"
+  replace = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=None)"
+  models = "the arm's exact design run without the borders"
+
+  [[target.mutant]]
+  id = "no-design-is-checked"
+  find = "    if borders is None:\n        return\n    from ...exceptions import MlsynthDataError, MlsynthEstimationError"
+  replace = "    return\n    from ...exceptions import MlsynthDataError, MlsynthEstimationError"
+  models = "a design with a border between the halves of a pair returned as if it kept them apart"
+
+  [[target.mutant]]
+  id = "a-gap-counts-as-a-proof"
+  find = "    return diagnostics.get(\"status\") == \"optimal\" and rel_gap == 0.0 and abs_gap == 0.0"
+  replace = "    return diagnostics.get(\"status\") == \"optimal\""
+  models = "a design within a gap reported as proof that no design keeps the halves apart"
+
+  [[target.mutant]]
+  id = "every-design-counts-as-a-proof"
+  find = "    return diagnostics.get(\"status\") == \"optimal\" and rel_gap == 0.0 and abs_gap == 0.0"
+  replace = "    return rel_gap == 0.0 and abs_gap == 0.0"
+  models = "the strata's unproved design reported as proof that no design keeps the halves apart"
+
+  [[target.mutant]]
+  id = "an-asymmetric-matrix-is-accepted"
+  find = "    if not np.array_equal(B, B.T):"
+  replace = "    if False:"
+  models = "a border recorded on one side only"
+
+  [[target.mutant]]
+  id = "a-matrix-of-the-wrong-size-is-accepted"
+  find = "    if B.shape != (n, n):"
+  replace = "    if False:"
+  models = "a border matrix that does not match the panel passed on"
+
+  [[target.mutant]]
+  id = "the-setting-is-not-recorded"
+  find = "        \"separate_halves\": borders is not None,"
+  replace = "        \"separate_halves\": False,"
+  models = "the result does not say the design kept the halves apart"
+
+  [[target.mutant]]
+  id = "the-diagnostic-sweep-ignores-the-borders"
+  find = "            verbose=verbose, borders=borders,\n        )\n        metadata[\"q_sweep\"]"
+  replace = "            verbose=verbose,\n        )\n        metadata[\"q_sweep\"]"
+  models = "compute_q_sweep compares designs that ignore the borders"
+
+  [[target.mutant]]
+  id = "the-automatic-q-ignores-the-borders"
+  find = "        verbose=verbose, borders=borders,\n    )\n    sweep, results = _sweep_designs("
+  replace = "        verbose=verbose,\n    )\n    sweep, results = _sweep_designs("
+  models = "the automatic choice of Q designs every Q without the borders"
+
+  [[target.mutant]]
+  id = "run-pangeo-drops-the-borders-for-the-automatic-q"
+  find = "            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders,\n        )\n    if max_supergeo_size < 1:"
+  replace = "            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose,\n        )\n    if max_supergeo_size < 1:"
+  models = "max_supergeo_size=None hands the automatic choice no borders"
+
+[[target]]
+name = "pangeo-separate-halves-wiring"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_separate_halves.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-setting-never-reaches-the-design"
+  find = "                    borders = W > 0"
+  replace = "                    borders = None"
+  models = "separate_halves accepted and never applied"
+
+  [[target.mutant]]
+  id = "a-short-border-is-no-border"
+  find = "                    borders = W > 0"
+  replace = "                    borders = W > 1"
+  models = "a border shorter than one unit of length read as no border"
+
+[[target]]
+name = "pangeo-separate-halves-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_separate_halves.py -q -p no:cacheprovider -x -k setting"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-setting-runs-without-a-map"
+  find = "        if self.separate_halves and self.adjacency is None:"
+  replace = "        if False:"
+  models = "separate_halves accepted with no adjacency, and nothing kept apart"
+
+  [[target.mutant]]
+  id = "the-setting-accepts-a-string"
+  find = "        default=False, strict=True,\n        description=\"Keep two markets that share a border"
+  replace = "        default=False,\n        description=\"Keep two markets that share a border"
+  models = "separate_halves='yes' coerced to True"
+
+  [[target.mutant]]
+  id = "the-setting-defaults-on"
+  find = "        default=False, strict=True,\n        description=\"Keep two markets that share a border"
+  replace = "        default=True, strict=True,\n        description=\"Keep two markets that share a border"
+  models = "every design with a map keeps the halves apart without being asked"
