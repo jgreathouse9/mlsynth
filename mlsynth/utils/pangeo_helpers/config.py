@@ -76,10 +76,14 @@ class PANGEOConfig(BaseModel):
     adjacency : pd.DataFrame, optional
         Border lengths between markets: square, indexed and columned by
         market, symmetric, non-negative and finite (zero for no border; the
-        diagonal is not read). Every panel market needs a row. The design
-        does not change; each arm reports the share of its border that
-        separates a treated market from a control market
-        (``results.border_share``).
+        diagonal is not read). Every panel market needs a row. Each arm
+        reports the share of its border that separates a treated market from
+        a control market (``results.border_share``); the design changes only
+        with ``separate_halves``.
+    separate_halves : bool
+        No pair puts two markets that share a border (a positive entry of
+        ``adjacency``) in opposite halves, so no border separates the halves
+        of one pair whatever its coin. Needs ``adjacency``. Off by default.
     """
 
     class Config:
@@ -226,9 +230,18 @@ class PANGEOConfig(BaseModel):
         description="Border lengths between markets: a square DataFrame indexed "
                     "and columned by market, symmetric, non-negative and finite "
                     "(zero for no border; the diagonal is not read), with a row "
-                    "for every panel market. It does not change the design: each "
-                    "arm reports the share of its border that separates a treated "
-                    "market from a control market (results.border_share).")
+                    "for every panel market. Each arm reports the share of its "
+                    "border that separates a treated market from a control market "
+                    "(results.border_share); the design changes only with "
+                    "separate_halves.")
+    separate_halves: bool = Field(
+        default=False, strict=True,
+        description="Keep two markets that share a border (a positive entry of "
+                    "adjacency) out of opposite halves of one pair, so no border "
+                    "separates a pair's treated half from its control half "
+                    "whatever its coin. Each group is split only where no border "
+                    "crosses between its halves; a design with no such split for "
+                    "some group raises. Needs adjacency.")
     fast: Optional[bool] = Field(
         default=None, strict=True,
         description="Deprecated, and removed in a later release: it no longer "
@@ -423,6 +436,13 @@ class PANGEOConfig(BaseModel):
             if self.post_col is None:
                 raise ValueError("spend_col needs post_col: the return on spend is measured after the "
                                          "intervention.")
+        return self
+
+    @model_validator(mode="after")
+    def _separate_halves_needs_a_map(self) -> "PANGEOConfig":
+        """Which markets share a border is read from ``adjacency``."""
+        if self.separate_halves and self.adjacency is None:
+            raise ValueError("separate_halves needs adjacency: the border lengths between markets.")
         return self
 
     @model_validator(mode="after")
