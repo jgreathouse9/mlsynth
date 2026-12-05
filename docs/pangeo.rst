@@ -1155,6 +1155,93 @@ for horizons :math:`X=2,\dots,12`; ``power_target``, ``power_alpha`` and
    print(pw.program.mde_pct_by_horizon()[8]) # detectable % lift after 8 weeks
    print(pw.power_for_effect(effect_pct=5.0, post_periods=8))  # invert: power
 
+Border share
+^^^^^^^^^^^^
+
+Markets that share a border share customers, commuters and media. A campaign
+in a treated market can reach the control market next to it (spillover) or
+draw its customers across the line (substitution), and either one moves the
+comparison. PANGEO pairs markets whose sales move together, and neighbouring
+markets often do, so the two halves of a pair are often neighbours, and the
+border between two halves always has treatment on one side and control on the
+other.
+
+Given ``adjacency``, the border lengths between markets, each arm reports how
+much of its border separates a treated market from a control market. Write
+:math:`\ell_{ij} \ge 0` for the length of the border between geos :math:`i`
+and :math:`j` of the arm's design (zero for none) and :math:`d_i \in \{0,1\}`
+for the treatment dummy. Each pair's coin decides which half is treated and
+the coins of different pairs are independent, so over the coins a border
+separates treatment from control with probability
+
+.. math::
+   :label: borderscore
+
+   s_{ij} \coloneqq \Pr(d_i \ne d_j) =
+   \begin{cases}
+     1 & i \text{ and } j \text{ in opposite halves of one pair},\\
+     0 & i \text{ and } j \text{ in the same half},\\
+     1/2 & i \text{ and } j \text{ in different pairs}.
+   \end{cases}
+
+The expected border share is the length-weighted mean of those probabilities,
+
+.. math::
+   :label: bordershare
+
+   \eta \coloneqq \frac{\sum_{i<j} \ell_{ij}\, s_{ij}}{\sum_{i<j} \ell_{ij}},
+
+and the realized share puts :math:`\mathbf{1}\{d_i \ne d_j\}`, under the
+coins drawn, in place of :math:`s_{ij}`. One fair coin per market would give
+every border probability 1/2, and so :math:`\eta = 1/2` on any map. A share
+above 1/2 means the pairing puts more of the border between treatment and
+control than market-level randomization would.
+
+``results.border_share[arm]`` is a
+:class:`~mlsynth.utils.pangeo_helpers.structures.BorderShareReport` with
+``expected`` (:math:`\eta`), ``realized``, and the three parts of the border:
+``across_halves`` (separated whatever the coins), ``within_halves`` (never
+separated) and ``between_pairs`` (separated with probability 1/2), so that
+``expected = across_halves + between_pairs / 2``. Borders to markets outside
+the arm's design (an odd arm's excluded market, another arm's markets, markets
+in the matrix but not in the panel) are outside the measure. The design does
+not change; the share is a diagnostic. A share well above 1/2, on an outcome
+where spillover is plausible, says the comparison leans on borders the pairing
+created, and ``across_halves`` is the part no coin can move.
+
+``adjacency`` is a square ``pandas.DataFrame`` indexed and columned by the
+panel's unit identifiers: symmetric, non-negative and finite, zero for no
+border, the diagonal not read. Entries of 1 for every border count borders
+instead of weighting them by length. The matrix may name markets the panel
+does not have; every panel market needs a row (all zeros for a market with no
+border), and a missing one is refused before the design runs, by name, which
+is also how a mismatch of identifiers shows. A table that lists each bordering
+pair in both directions with the length of their shared boundary pivots to it
+with ``long.pivot_table(index="unit", columns="neighbor", values="length",
+fill_value=0.0)``.
+
+.. code-block:: python
+
+   import pandas as pd
+   from mlsynth import PANGEO
+   from mlsynth.utils.pangeo_helpers import make_seasonal_sales_panel
+
+   df = make_seasonal_sales_panel(units_per_arm=12, arms=("A",), T=104, seed=0)
+   units = sorted(df["unit"].unique())
+   # The 12 markets on a 3 x 4 grid, every border of length 1.
+   at = {u: divmod(k, 4) for k, u in enumerate(units)}
+   adjacency = pd.DataFrame(
+       [[float(abs(at[a][0] - at[b][0]) + abs(at[a][1] - at[b][1]) == 1)
+         for b in units] for a in units],
+       index=units, columns=units)
+
+   res = PANGEO({"df": df, "outcome": "sales", "arm": "arm", "unitid": "unit",
+                 "time": "time", "max_supergeo_size": 2,
+                 "adjacency": adjacency, "display_graphs": False}).fit()
+   share = res.border_share["A"]
+   print(f"expected {share.expected:.2f}, realized {share.realized:.2f}, "
+         f"between the halves of a pair {share.across_halves:.2f}")
+
 Stage 2 --- evaluation by Augmented DiD
 ---------------------------------------
 
@@ -1416,6 +1503,8 @@ solver diagnostics are on ``results.arm_designs``, ``results.power`` and
 the same flat surface as any estimation-stage method
 (``.att``, ``.counterfactual``, ``.gap``, ``.att_ci``), while the richer
 per-pair, per-arm and design-based numbers remain on ``results.effects``.
+With ``adjacency``, ``results.border_share`` carries each arm's border share
+(*Border share* above).
 
 Validity envelope (smoke tests)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1538,6 +1627,10 @@ Helper Modules
    :undoc-members:
 
 .. automodule:: mlsynth.utils.pangeo_helpers.structures
+   :members:
+   :undoc-members:
+
+.. automodule:: mlsynth.utils.pangeo_helpers.border
    :members:
    :undoc-members:
 
