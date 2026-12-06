@@ -118,7 +118,7 @@ from scipy.optimize import linprog
 
 from ...exceptions import MlsynthConfigError, MlsynthEstimationError
 from ..solvers.dual_simplex import solve_boxed_lp
-from . import cover, mip, popmusic, vtree
+from . import cover, mip, noise, popmusic, vtree
 from .structures import PangeoCertifiedGapWarning
 
 try:  # numba is the optional ``fast`` extra; without it the same code runs as Python
@@ -1472,6 +1472,7 @@ def solve_exact(
     search_node_limit: Optional[int] = None, progress: Optional[np.ndarray] = None,
     certify_node_limit: Optional[int] = None, popmusic_node_limit: Optional[int] = None,
     start: Optional[Sequence[dict]] = None, borders: Optional[np.ndarray] = None, verbose: bool = False,
+    noise_block: Optional[int] = None,
 ):
     """The exact-cover design of one arm: every group scored (:func:`score_columns`), the root bound
     (:func:`root_lp`), and the MIP (``solve``, :func:`.mip.solve_partition` by default) over the groups the bound
@@ -1540,6 +1541,18 @@ def solve_exact(
     least of the target and the lowest leaf bound and ``mip_gap`` at most the gap asked for. Both 0, the default,
     is the exact search. POPMUSIC is a local improvement and searches exactly.
 
+    ``noise_block`` (None by default, the stop off) stops the proof and the certificate at the design cost's
+    resolution (:mod:`.noise`): once POPMUSIC has improved the design the proof starts from, the design's noise is
+    estimated by leaving out blocks of ``noise_block`` periods, and the absolute gap of both is raised to
+    :data:`.noise.NOISE_SES` noises (a larger ``mip_abs_gap`` is kept). ``noise_se``, ``noise_gap`` (that absolute
+    gap: the design returned is within it of the optimum), ``noise_block``, ``noise_blocks`` and ``noise_neighbours``
+    report it; with no neighbours (one group) or no estimate, ``noise_se`` is NaN and the gap is the one asked for.
+    A design proved before the proof began (by the quick search, or the first MIP) has its noise estimated for the
+    report. With no search (a MIP backend named explicitly, or ``search_node_limit=0``) there is no noise. A block
+    that leaves fewer than two blocks of the window raises :class:`~mlsynth.exceptions.MlsynthDataError` before
+    anything is scored, and ``objective="supergeo_total"``, a squared difference of totals,
+    :class:`~mlsynth.exceptions.MlsynthConfigError`.
+
     ``progress`` (:func:`.cover.new_progress`) receives every search's counts while it runs; its total ends equal to
     ``search_nodes``. A caller that wants to watch reads the array from another thread.
 
@@ -1568,11 +1581,13 @@ def solve_exact(
         raise MlsynthConfigError(
             f"popmusic_node_limit must be a non-negative integer (0 skips POPMUSIC); got {popmusic_node_limit!r}.")
     cover._check_progress(progress)
+    if noise_block is not None:
+        noise_block = noise.check_block(noise_block, np.asarray(Ypre).shape[1], objective)
     if not isinstance(verbose, (bool, np.bool_)):
         raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
     args = (unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
             backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-            start, borders)
+            start, borders, noise_block)
     if not verbose:
         return _exact(*args, progress, None)
     t = time.perf_counter()
@@ -1593,7 +1608,7 @@ def solve_exact(
 
 def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
            backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-           start, borders, progress, watch: Optional[_Watch]):
+           start, borders, noise_block, progress, watch: Optional[_Watch]):
     """:func:`solve_exact` on its checked arguments, its budgets resolved; ``watch`` (a :class:`_Watch`, None when
     silent) names each stage for the counters' lines and logs each stage's result."""
     say = logger.info if watch is not None else (lambda *a: None)
@@ -1639,6 +1654,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         """The design a finished search proved, reported as the MIP path reports one (its gap relative to the
         design's cost, absolute when that cost is 0)."""
         rows = found["rows"]
+        if noise_block is not None and "noise_se" not in info:
+            stop(np.asarray(rows, dtype=np.int64))    # proved before the proof began: the noise is reported
         chosen = pool.candidates(rows)
         upper = _up(sum((Fraction(float(pool.cost_up[j])) for j in rows), Fraction(0)))
         lower = min(found["lower"], upper)
@@ -1655,7 +1672,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
 
     polished = {}                                    # the design POPMUSIC returned on the proof's start
 
-    def polish(z_from: Fraction, rows_from: np.ndarray):
+    def improve_start(z_from: Fraction, rows_from: np.ndarray):
         """POPMUSIC on the proof's start: the design and upper bound the proof starts from, reported as
         ``start_popmusic_*``, its nodes counted in ``search_nodes``. A zero budget returns the start."""
         if popmusic_node_limit <= 0:
@@ -1673,6 +1690,28 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         rows = np.asarray(pm["rows"], dtype=np.int64)
         polished["rows"] = sorted(rows.tolist())
         return pm["upper"], rows
+
+    def polish(z_from: Fraction, rows_from: np.ndarray):
+        """The proof's start: improved by POPMUSIC (``improve_start``), and the gap the proof and the certificate
+        close from it (``stop``)."""
+        nonlocal gap
+        z_from, rows_from = improve_start(z_from, rows_from)
+        gap = stop(rows_from)
+        return z_from, rows_from
+
+    def stop(rows: np.ndarray):
+        """The gap the proof and the certificate close: the one asked for, or with ``noise_block``, its absolute
+        part raised to NOISE_SES noises of the design at ``rows`` (:mod:`.noise`), reported as ``noise_*``."""
+        if noise_block is None:
+            return gap
+        nz = noise.design_noise(pool, rows, Ypre, noise_block, objective=objective, weights=weights,
+                                unit_weights=unit_weights)
+        ab = max(float(mip_abs_gap), noise.NOISE_SES * nz.se) if np.isfinite(nz.se) else float(mip_abs_gap)
+        info.update(noise_se=nz.se, noise_gap=ab, noise_block=nz.block, noise_blocks=nz.blocks,
+                    noise_neighbours=nz.neighbours)
+        say("noise: %.6g over the closest %d of %d neighbours, %d blocks of %d periods; absolute gap %.6g",
+            nz.se, nz.closest, nz.neighbours, nz.blocks, nz.block, ab)
+        return (mip_rel_gap, ab)
 
     def finish(found: dict, solves: int, mip_secs: float, start: str):
         """After a proof stopped by its cap: POPMUSIC on its design, then the iterative cutoff from POPMUSIC's,
@@ -1804,6 +1843,9 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         count = min(len(pool), count * GROWTH)
         delta = min(_up(margin), float(np.partition(rc, count - 1)[count - 1]))
     chosen, d, z_up = best
+    if noise_block is not None and info["search"] != "off" and "noise_se" not in info:
+        # a search ran and the first MIP proved its design before any proof: the noise is reported
+        stop(np.asarray([column_index(tuple(sorted(pos[int(u)] for u in c["members"])), n) for c in chosen]))
     z = d["objective_value"]
     d = dict(d)
     if d is not last and last.get("dual_bound") is not None:
