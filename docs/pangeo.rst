@@ -322,6 +322,10 @@ and at 80 geos with :math:`Q=2` in 228 s, and at 120 geos with :math:`Q=2`
 returned a design within a certified 9.21% of the optimum in 936 s. Larger
 budgets narrow the gap at a cost in time: 200,000,000, 12,000,000 and
 12,000,000 nodes took it to 6.13% in 4,717 s on the same arm.
+``verbose=True`` logs the search as it runs: a line as each stage ends (the
+scoring, the root LP, the quick and window searches, POPMUSIC, the proof, the
+certify rounds, each MIP) and, every two seconds while a search runs, its
+nodes, its rate, its incumbent and its depth.
 
 The search scores every admissible pair before it starts, so an arm with more
 admissible pairs than it can hold (``columns.MAX_COLUMNS``, 20 million: past
@@ -637,12 +641,17 @@ therefore reaches the optimum of :eq:`mip` in three steps
    remains, at the root duals. Every comparison subtracts its own rounding
    error. It searches only the pairs the elimination keeps for the upper bound
    :math:`z` of a first design, found by a short search over the pairs of least
-   reduced cost. A search that ends within its node cap (1.5 million pairs
-   placed) has proved its design optimal, and no MIP runs. A search the cap
-   stops leaves the MIPs to run as they would without it. The search runs with
+   reduced cost. By default that short search is the only one before the
+   proof, and POPMUSIC (below) improves its design first: on 59 arms of 24 to
+   64 geos a longer search over every pair kept (1.5 million pairs placed)
+   and the window search below proved the same optima in 802 s, against
+   333 s for the short search alone. When it holds no design, the MIPs run as
+   they would without it. The search runs with
    ``mip_backend="auto"``; naming ``"highspy"`` or ``"cvxpy"`` asks for that
    MIP and skips it.
-#. Window, then proof. When the cap stops the search, the window the first
+#. Window (off by default). With the window's budget set
+   (``cover.WINDOW_NODE_LIMIT``, 0 by default) and the longer search's cap
+   (``cover.SEARCH_QUICK_LIMIT``, 0 by default) stopping it, the window the first
    MIP would solve (the pairs of least reduced cost and a seed design) is
    searched by the same exact-cover search, from the quick search's design: it
    finds the window's best design or proves the window holds nothing better,
@@ -868,8 +877,7 @@ groups a cover brings in seed clusters of their own, and a cluster searched befo
 with no cover found is not searched again. The clusters grow after each pass, while
 they stay smaller than the arm.
 ``popmusic_node_limit`` (12 million nodes by default) caps the work, counted in
-nodes so the result is the same on every machine; 0 skips it. Arms whose quick
-search proves the design never run it. Every other arm runs it twice: on the
+nodes so the result is the same on every machine; 0 skips it. It runs on the
 design the proof starts from, and again on the proof's design if the proof is
 stopped by its cap holding a different one. The start designs come out of capped
 searches; on 75-airport :math:`Q=2` arms of very different sizes the best of

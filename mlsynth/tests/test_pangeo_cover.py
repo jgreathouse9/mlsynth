@@ -100,9 +100,10 @@ def test_the_search_honours_min_pairs():
 
 
 def test_a_capped_start_still_ends_in_a_proof(monkeypatch):
-    """Unit: the start is a capped search over the cheapest groups by reduced cost; with no start at all the proof
-    search finds the optimum on its own."""
+    """Unit: the start is a capped search over the cheapest groups by reduced cost; with no start at all the quick
+    search, given a budget (it is off by default, test_pangeo_exact_stages.py), finds the optimum on its own."""
     monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
+    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1_500_000)
     Y = _panel(5, 12)
     idx = np.arange(12)
     _, d = columns.solve_exact(idx, Y, 2)
@@ -260,7 +261,9 @@ def test_a_search_capped_twice_leaves_the_loop_to_finish(monkeypatch):
     assert _close(d["objective_value"], d_ref["objective_value"])
 
 
-def test_a_proof_from_the_staged_start_says_so():
+def test_a_proof_from_the_staged_start_says_so(monkeypatch):
+    """The quick search is off by default (test_pangeo_exact_stages.py); given a budget, one that proves says so."""
+    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1_500_000)
     _, d = columns.solve_exact(np.arange(10), _panel(25, 10), 2)
     assert d["search"] == "proved" and d["search_start"] == "staged" and d["mip_solves"] == 0
 

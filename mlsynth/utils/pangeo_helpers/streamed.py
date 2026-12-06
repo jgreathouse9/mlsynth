@@ -447,7 +447,7 @@ def solve_streamed(
 
     The steps are the module docstring's. The cutoff is ``start``'s rigorous upper bound, lowered when more than
     ``max_columns`` groups (:data:`.columns.MAX_COLUMNS` when None) survive it. On the survivors run the quick search
-    (``cover.SEARCH_QUICK_LIMIT`` nodes at most), the proof from the better of its design and ``start`` (when every
+    (``cover.STREAMED_QUICK_LIMIT`` nodes at most), the proof from the better of its design and ``start`` (when every
     group of ``start`` survives), POPMUSIC and the iterative cutoff, with the limits of ``solve_exact`` (0 skips a
     stage). The design returned is the best found, never worse than ``start``. ``dual_bound`` is
     :math:`\\max(L, \\min(B, U))` for the certificate's bound B over the survivors and the cutoff U; ``status`` is
@@ -499,7 +499,7 @@ def solve_streamed(
     best_rows, lower_surv, proved = None, None, False
     quick_rows = np.zeros(0, dtype=np.int64)
     if len(pool) and search_node_limit > 0:
-        quick = columns._search(pool, sroot, k, Q, min(int(cover.SEARCH_QUICK_LIMIT), search_node_limit),
+        quick = columns._search(pool, sroot, k, Q, min(int(cover.STREAMED_QUICK_LIMIT), search_node_limit),
                                 progress=progress)
         info.update(search=quick["search"], search_nodes=quick["nodes"])
         quick_rows = np.asarray(quick["rows"], dtype=np.int64)

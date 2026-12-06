@@ -752,6 +752,8 @@ def test_a_zero_popmusic_budget_skips_it(monkeypatch):
 
 
 def test_an_arm_that_proves_never_runs_popmusic(monkeypatch):
+    """An arm the quick search proves (the quick search given its former budget; it is off by default)."""
+    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1_500_000)
     n, Q = 12, 2
     Y, idx, *_ = _arm(3, n, Q)
     called = []

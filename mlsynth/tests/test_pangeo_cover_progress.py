@@ -110,10 +110,13 @@ def test_the_start_design_reports_through_the_array():
     _final_is_the_result(prog, res)
 
 
-def test_solve_exact_reports_every_search_it_ran_through_one_array():
-    """Unit: an arm whose quick search is capped, so the window search and the proof run: the array's total is the
-    solve's ``search_nodes`` (the fixed group of each re-optimised branch counts as a node), and the design and its
-    diagnostics are those of the solve without the array."""
+def test_solve_exact_reports_every_search_it_ran_through_one_array(monkeypatch):
+    """Unit: an arm whose quick search is capped, so the window search and the proof run (both searches given their
+    former budgets; they are off by default): the array's total is the solve's ``search_nodes`` (the fixed group of
+    each re-optimised branch counts as a node), and the design and its diagnostics are those of the solve without the
+    array."""
+    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1_500_000)
+    monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 20_000_000)
     Y, idx, _, _, _ = _setup(4, 12, 3)
     plain_c, plain_d = columns.solve_exact(idx, Y, 3, search_node_limit=20)
     assert "second_search" in plain_d and plain_d["window_search"] != "off"
