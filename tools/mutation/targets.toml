@@ -24636,9 +24636,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-design-upper-bound-has-no-slack"
-  find = "                    up = us + (_gam(d + 3) * ua + _gam(2) * abs(us) + _ETA)"
-  replace = "                    up = us"
-  models = "the design's upper bound taken as its computed sum, which can sit below the exact sum of the groups' upper bounds, so the reported upper bound is not one"
+  find = "    return x + (_gam(m + 2) * ax + _gam(2) * abs(x) + _ETA)"
+  replace = "    return x"
+  models = "the upper bound on a sum (a design's, and a covered-set table entry's) taken as its computed sum, which can sit below the exact sum of the groups' upper bounds, so the reported upper bound is not one and a table cut can rest on rounding"
 
   [[target.mutant]]
   id = "the-overlap-test-reads-one-mask-word"
@@ -26832,8 +26832,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-tree-is-not-given-the-gap"
-  find = "kap, float(rel_gap), float(abs_gap))"
-  replace = "kap, 0.0, 0.0)"
+  find = "kap, float(rel_gap), float(abs_gap), tcap,"
+  replace = "kap, 0.0, 0.0, tcap,"
   models = "vtree.search accepting a gap and running the exact tree"
 
   [[target.mutant]]
@@ -27471,6 +27471,96 @@ timeout = 900.0
   find = "                    borders=borders, verbose=verbose)[0]"
   replace = "                    borders=borders)[0]"
   models = "each stratum's solve running with no log under verbose"
+
+[[target]]
+name = "pangeo-table"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_table.py mlsynth/tests/test_pangeo_vtree.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-key-drops-the-depth"
+  find = "                dk = d + 1\n"
+  replace = "                dk = 1\n"
+  models = "two paths to the same units in different numbers of groups sharing a table entry, so a path the cardinality row needs is cut by one that cannot complete"
+
+  [[target.mutant]]
+  id = "the-key-is-the-parents-units"
+  find = "                    kid[w] = unc[d, w] & ~gm[a, w]\n"
+  replace = "                    kid[w] = unc[d, w]\n"
+  models = "the table keyed on the units the parent leaves, so siblings share an entry and a sibling covering other units is cut"
+
+  [[target.mutant]]
+  id = "the-table-holds-lower-bounds"
+  find = "                    tval[i] = _up(us, ua, dk)\n                    tn += 1"
+  replace = "                    tval[i] = _low(flo[d] + clo[a], fab[d] + abs(clo[a]), dk)\n                    tn += 1"
+  models = "a later path compared with an earlier path's lower bound, so a path cheaper than the earlier one's upper bound is cut"
+
+  [[target.mutant]]
+  id = "the-path-upper-sum-is-not-carried"
+  find = "            fup[d + 1] = us\n"
+  replace = "            fup[d + 1] = 0.0\n"
+  models = "a path's upper bound summing only its last group, so an entry is too low and later paths are cut on it"
+
+  [[target.mutant]]
+  id = "the-table-never-cuts"
+  find = "dk):\n                        continue\n"
+  replace = "dk):\n                        pass\n"
+  models = "the table filled and never consulted"
+
+  [[target.mutant]]
+  id = "the-table-keeps-the-last-bound"
+  find = "                    if upk < tval[i]:\n"
+  replace = "                    if True:\n"
+  models = "an entry holding the last path's upper bound, not the least, so a path the cheapest one rules out is searched"
+
+  [[target.mutant]]
+  id = "the-table-ignores-its-size"
+  find = "                elif tn < tcap:\n"
+  replace = "                elif True:\n"
+  models = "sets kept past table_entries, until the table fills and a probe never ends"
+
+  [[target.mutant]]
+  id = "the-table-never-grows"
+  find = "                    if 2 * tn > tdep.size and tdep.size < tmax:\n"
+  replace = "                    if False:\n"
+  models = "the table held at its starting slots, which fill, and a probe never ends"
+
+  [[target.mutant]]
+  id = "growing-drops-the-sets"
+  find = "        if tdep[i] != 0:\n            s = _slot(nk, nd, tkey[i], tdep[i])"
+  replace = "        if False:\n            s = _slot(nk, nd, tkey[i], tdep[i])"
+  models = "the table emptied when it doubles, so a path is not cut by one placed before the growth"
+
+  [[target.mutant]]
+  id = "a-second-word-is-not-compared"
+  find = "            for w in range(key.size):\n                if tkey[i, w] != key[w]:"
+  replace = "            for w in range(1):\n                if tkey[i, w] != key[w]:"
+  models = "a set of more than 64 units matched by another with the same first word"
+
+  [[target.mutant]]
+  id = "a-slot-matches-any-depth"
+  find = "        if tdep[i] == dd:\n"
+  replace = "        if tdep[i] != 0:\n"
+  models = "a held slot matched by the same units at another depth"
+
+  [[target.mutant]]
+  id = "a-negative-table-size-is-accepted"
+  find = "    if not 0 <= tcap <= _TABLE_MAX:"
+  replace = "    if not tcap <= _TABLE_MAX:"
+  models = "table_entries below 0 accepted, and the table off without a word"
+
+  [[target.mutant]]
+  id = "a-fractional-table-size-is-accepted"
+  find = "    if table_entries is not None and (isinstance(table_entries, bool)\n"
+  replace = "    if False and (isinstance(table_entries, bool)\n"
+  models = "a fraction, a boolean or a string taken as a table size"
+
+  [[target.mutant]]
+  id = "the-default-size-is-fixed"
+  find = "    tcap = int(TABLE_ENTRIES if table_entries is None else table_entries)"
+  replace = "    tcap = int(2 ** 19 if table_entries is None else table_entries)"
+  models = "vtree.TABLE_ENTRIES not read by a search left at its default"
 
 [[target]]
 name = "pangeo-lost-markets"

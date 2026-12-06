@@ -504,19 +504,23 @@ def test_equal_reduced_costs_keep_the_order_the_groups_are_handed_in(keep, first
     assert sorted(res.rows.tolist()) == first
 
 
-def _reference_order(pool, keep, pi, k, limit):
+def _reference_order(pool, keep, pi, k, limit, cap=None):
     """The tree with its multipliers held, no fixing and no incumbent, written out in Python up to its first design
     (after it the tree prunes by its bound, which this does not model): depth first, branching on the uncovered unit
     in the fewest open groups (the lowest such unit), its groups tried in ascending reduced cost c_G - sum of pi
-    over G, ties in the order of ``keep``; at most ``limit`` groups placed. Returns (status, the design's upper
-    bound, its rows in the order chosen, groups placed, the groups placed when the first design was reached or
-    None)."""
+    over G, ties in the order of ``keep``; at most ``limit`` groups placed. A placement that leaves units uncovered
+    is cut when a path placed before it covered the same units in as many groups at an upper bound no greater than
+    its lower bound (the covered-set table, off when ``cap`` is 0, holding at most ``cap`` sets when it is not
+    None). Returns (status, the design's upper bound, its rows in the order chosen, groups placed, the groups
+    placed when the first design was reached or None)."""
     keep = [int(j) for j in keep]
     units = [_units(pool, j) for j in keep]
     rc = [float(pool.cost_lo[j]) - sum(float(pi[u]) for u in units[i]) for i, j in enumerate(keep)]
     cup = [float(pool.cost_up[j]) for j in keep]
+    clo = [float(pool.cost_lo[j]) for j in keep]
     n = int(pool.unit_indices.size)
     state = dict(nodes=0, best=np.inf, design=[], stop=False, first=None)
+    table = {}
 
     def visit(open_, unc, chosen):
         cnt = {u: sum(1 for i in open_ if u in units[i]) for u in sorted(unc)}
@@ -542,6 +546,21 @@ def _reference_order(pool, keep, pi, k, limit):
                     if state["first"] is None:
                         state["first"] = state["nodes"]
                 continue
+            if cap != 0:
+                ls = la = us = ua = 0.0
+                for e in path:
+                    ls += clo[e]
+                    la += abs(clo[e])
+                    us += cup[e]
+                    ua += abs(cup[e])
+                lo, up = vtree._low(ls, la, len(path)), vtree._up(us, ua, len(path))
+                key = (left, len(path))
+                if key in table:
+                    if table[key] <= lo:
+                        continue
+                    table[key] = min(table[key], up)
+                elif cap is None or len(table) < cap:
+                    table[key] = up
             rest = [i for i in open_ if not (units[i] & units[a])]
             if rest:
                 visit(rest, left, path)
@@ -555,13 +574,14 @@ def _reference_order(pool, keep, pi, k, limit):
 
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10**6), n=st.integers(2, 9), Q=st.integers(1, 3), min_pairs=st.integers(1, 3),
-       share=st.floats(0.3, 1.0), limit=st.integers(0, 400), scale=st.sampled_from([0.0, 1.0, 100.0]))
+       share=st.floats(0.3, 1.0), limit=st.integers(0, 400), scale=st.sampled_from([0.0, 1.0, 100.0]),
+       cap=st.sampled_from([0, 1, 3, None]))
 def test_property_the_tree_tries_each_nodes_groups_in_order_of_reduced_cost(seed, n, Q, min_pairs, share, limit,
-                                                                           scale):
+                                                                           scale, cap):
     """Property: over arms, a shuffled subset of their groups, any multipliers and any node cap up to the first
     design, the tree with its multipliers held, no fixing and no incumbent places the same groups as the depth-first
-    search that tries each node's groups in ascending reduced cost: the same status, groups placed, upper bound and
-    design."""
+    search that tries each node's groups in ascending reduced cost, with its covered-set table of any size or none:
+    the same status, groups placed, upper bound and design."""
     if not columns.feasible(n, Q, min_pairs):
         return
     pool, _, k = _arm(seed, n, Q, min_pairs)
@@ -569,9 +589,9 @@ def test_property_the_tree_tries_each_nodes_groups_in_order_of_reduced_cost(seed
     keep = rng.permutation(len(pool))[:max(1, int(round(share * len(pool))))]
     pi = rng.normal(size=n) * scale * float(np.median(pool.cost_lo))
     root = _fixed(pi, sigma=abs(rng.normal()))
-    first = _reference_order(pool, keep, pi, k, limit)[4]
+    first = _reference_order(pool, keep, pi, k, limit, cap)[4]
     limit = limit if first is None else min(limit, first)
-    res = vtree.search(pool, root, keep, k, np.inf, limit, iterations=0, fix=False)
-    status, upper, design, nodes, _ = _reference_order(pool, keep, pi, k, limit)
+    res = vtree.search(pool, root, keep, k, np.inf, limit, iterations=0, fix=False, table_entries=cap)
+    status, upper, design, nodes, _ = _reference_order(pool, keep, pi, k, limit, cap)
     assert (res.status, res.nodes) == (status, nodes)
     assert res.upper == upper and res.rows.tolist() == design
