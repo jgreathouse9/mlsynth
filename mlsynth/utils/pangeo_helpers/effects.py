@@ -75,8 +75,9 @@ from scipy.stats import norm, t as _t
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
 from .parallelism import _wavg
-from .structures import PangeoFewPairsWarning, TrimmedMatchFit
-from .trimmed_match import fit_trimmed_match
+from .strata_effects import StrataEffects, combine_strata, stratum_df, stratum_std_error
+from .structures import PangeoFewPairsWarning, PangeoStrataWarning, TrimmedMatchFit
+from .trimmed_match import _wilcoxon, fit_trimmed_match
 
 
 @dataclass(frozen=True)
@@ -323,6 +324,10 @@ class PangeoEffects:
         ``trimmed_pairs`` are positions in the level's pair order: an arm's
         ``arm_designs[arm].pairs``, and for the program every arm's pairs in
         ``arm_designs`` order.
+    strata : StrataEffects or None
+        The ratio on each stratum's pairs and, with ``trimmed_match``, Trimmed Match on them and the national return
+        built from the strata (:mod:`.strata_effects`). ``None`` unless the design was given ``strata`` and the fit
+        ``spend_col``.
     """
 
     program: AttEstimate
@@ -335,6 +340,7 @@ class PangeoEffects:
     randomization: Dict[str, RandomizationInference] = field(default_factory=dict)
     ratio: Dict[str, RatioInference] = field(default_factory=dict)
     trimmed: Dict[str, TrimmedMatchFit] = field(default_factory=dict)
+    strata: Optional[StrataEffects] = None
 
     def summary(self) -> pd.DataFrame:
         """Tidy table of the program and per-arm ATT estimates."""
@@ -879,6 +885,49 @@ def _trimmed_inference(level, dY: np.ndarray, dS: np.ndarray, wn: np.ndarray, al
         raise type(exc)(f"Trimmed Match at level {level!r}: {exc}") from exc
 
 
+def _strata_effects(labels, dY: np.ndarray, dS: np.ndarray, w: np.ndarray, alpha: float, *, rng,
+                    pooled: Optional[TrimmedMatchFit], trim_rate: Optional[float], max_trim_rate: float,
+                    rule: str) -> StrataEffects:
+    """The ratio on each stratum's pairs and, given the pooled (program) Trimmed Match fit, Trimmed Match on them,
+    each stratum's signed-rank test at the pooled estimate, and the national return (:func:`.combine_strata`).
+
+    ``labels``, ``dY``, ``dS`` and ``w`` are the program's pairs in program order: stratum label, response and spend
+    contrasts, and weight. A stratum's pairs enter with their weights normalised within the stratum, which moves
+    neither the ratio nor Trimmed Match (both are unchanged by one common rescaling of every pair). Its spend share
+    is ``sum_{k in r} w_k dS_k / sum_k w_k dS_k``. A stratum Trimmed Match refuses is warned about and recorded in
+    ``unfit``, and leaves the national return unreported.
+    """
+    strata = list(dict.fromkeys(labels))
+    total = float(w @ dS)
+    n_pairs, share, ratio, fits, se, wil, unfit = {}, {}, {}, {}, {}, {}, {}
+    for s in strata:
+        k = np.array([i for i, lab in enumerate(labels) if lab == s])
+        ws = w[k] / w[k].sum() if w[k].sum() > 0 else np.full(k.size, 1.0 / k.size)
+        name = f"stratum={s}"
+        signs, exact = _patterns_with_identity(k.size, rng=rng)
+        ratio[s] = _ratio_inference(name, dY[k], dS[k], ws, signs, alpha, exact=exact)
+        n_pairs[s] = int(k.size)
+        share[s] = float(w[k] @ dS[k]) / total if total != 0.0 else float("nan")
+        if pooled is None:
+            continue
+        wil[s] = _wilcoxon(ws * dY[k] - pooled.estimate * ws * dS[k])
+        try:
+            fits[s] = _trimmed_inference(name, dY[k], dS[k], ws, alpha, trim_rate=trim_rate,
+                                         max_trim_rate=max_trim_rate, rule=rule)
+        except (MlsynthDataError, MlsynthConfigError) as exc:
+            unfit[s] = str(exc)
+            warnings.warn(f"PANGEO: no Trimmed Match fit in stratum {s!r} ({exc}); the national return built from "
+                          "the strata is not reported.", PangeoStrataWarning, stacklevel=2)
+            continue
+        se[s] = stratum_std_error(fits[s])
+    national = None
+    if pooled is not None and not unfit:
+        national = combine_strata([share[s] for s in strata], [fits[s].estimate for s in strata],
+                                  [se[s] for s in strata], [stratum_df(fits[s]) for s in strata], 1.0 - alpha)
+    return StrataEffects(strata=strata, n_pairs=n_pairs, spend_share=share, ratio=ratio, trimmed=fits,
+                         std_error=se, wilcoxon_p=wil, unfit=unfit, national=national)
+
+
 def _spend_contrasts(arm_design, pos, S_pre, S_post, weights):
     """Per pair: the within-pair difference-in-differences of spend, treated half minus control half, post mean
     minus pre mean, each half aggregated as the outcome is (``_pair_records``)."""
@@ -1022,6 +1071,7 @@ def compute_pangeo_effects(
 
     ratio: Dict[str, RatioInference] = {}
     trimmed: Dict[str, TrimmedMatchFit] = {}
+    strata: Optional[StrataEffects] = None
     if spend is not None:
         S_pre, S_post = (np.asarray(x, dtype=float) for x in spend)
         dS_by = {arm: _spend_contrasts(d, pos, S_pre, S_post, weights) for arm, d in results.arm_designs.items()}
@@ -1036,10 +1086,17 @@ def compute_pangeo_effects(
             if trimmed_match:
                 trimmed[level] = _trimmed_inference(level, dY, dS, wn, alpha, trim_rate=trim_rate,
                                                     max_trim_rate=max_trim_rate, rule=trim_rule)
+        labels = [p.stratum for d in results.arm_designs.values() for p in d.pairs]
+        if any(lab is not None for lab in labels):
+            dY, w = _pair_did_contrasts(all_recs)
+            strata = _strata_effects(labels, dY, levels[0][2], w, alpha, rng=np.random.default_rng(3),
+                                     pooled=trimmed.get("program"), trim_rate=trim_rate,
+                                     max_trim_rate=max_trim_rate, rule=trim_rule)
 
     return PangeoEffects(
         ratio=ratio,
         trimmed=trimmed,
+        strata=strata,
         program=program, arms=arms, pair_att=pair_att, n_post=n_post,
         weighted=weights is not None, alpha=alpha,
         metadata={
