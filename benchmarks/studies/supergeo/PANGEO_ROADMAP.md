@@ -2666,7 +2666,53 @@ Items:
    docs.
 4. The A/A run at 1,000 studies, with the stop of item 2 or a node budget on
    the design solve (a design fixed before the coins keeps the test exact
-   whether or not it is optimal).
+   whether or not it is optimal). Done (2026-12-06), with the stop
+   (branch `claude/pangeo-aa-noise-stop`; `aa_study.py <source> 0 1000 100 stop`,
+   logs and `summary.log` in `aa_study_results/noise_stop/`). Each study's
+   record carries its design solve (cost, search status, nodes, dual bound,
+   gap, noise and seconds). Blocks: seven days on GeoLift, one week on Walmart
+   and the simulated panels. One process per source, single-threaded.
+
+   Median false-positive rate across 1,000 studies [quartiles], then the mean
+   (100 coin draws a study):
+
+   | source | sign-flip | leave-one-out t | matched-pair t | ADID flip | ADID time-series |
+   | --- | --- | --- | --- | --- | --- |
+   | simulated | 0.050 [0.030, 0.060] 0.047 | 0.040 [0.020, 0.053] 0.039 | 0.050 [0.030, 0.070] 0.050 | 0.040 [0.030, 0.060] 0.046 | 0.110 [0.040, 0.190] 0.128 |
+   | GeoLift | 0.050 [0.030, 0.060] 0.047 | 0.020 [0.000, 0.040] 0.025 | 0.030 [0.000, 0.050] 0.033 | 0.040 [0.030, 0.060] 0.047 | 0.255 [0.130, 0.510] 0.328 |
+   | Walmart | 0.050 [0.030, 0.060] 0.048 | 0.030 [0.010, 0.050] 0.031 | 0.040 [0.020, 0.060] 0.040 | 0.040 [0.030, 0.060] 0.046 | 0.360 [0.210, 0.482] 0.362 |
+
+   - The conclusions of phase 5f item 6 hold at ten times the studies. The two
+     sign-flip tests hold their level on every source (means 0.046 to 0.048;
+     the exact test's ceiling is 12 / 256 = 0.047 at 8 pairs, and the means'
+     Monte Carlo error is about 0.0007). The time-series interval fails worst
+     on the real panels: GeoLift's median is 0.255 and a quarter of its
+     studies reject a true null more than half the time.
+   - The stop changes few designs and no conclusion. On studies 0 to 99, run
+     exact before with the same coin seeds, some test's rate differs in 10% of
+     the GeoLift studies and 3% of the others (a changed design), and each
+     test's mean over those studies moves by at most 0.0025.
+   - Design time (median / 99th percentile / maximum / total, seconds):
+     GeoLift 0.15 / 11.3 / 51.2 / 808; Walmart 0.21 / 0.65 / 1.12 / 250;
+     simulated 0.25 / 0.67 / 2.10 / 288. On studies 0 to 39, the RCA's
+     incident set, the stop takes GeoLift from 508 s to 37 s (43.4 million
+     nodes to 4.1 million; slowest study 254 s to 18.8 s); Walmart (9.4 s to
+     9.9 s) and the simulated panels (12.1 s to 11.8 s) do not change, since
+     their proofs were already short.
+   - The noise gap, as a share of the design's cost: GeoLift 4.6% [4.1, 5.1],
+     Walmart 7.9% [6.9, 8.9], simulated 9.5% [9.2, 9.9]. Every design but
+     three is proved within it; in those three (GeoLift 346 and 389, simulated
+     497) the start design's search spent its 200,002-node cap and the MIP
+     proved the exact optimum, in 1.5 to 2.1 s.
+   - GeoLift keeps a tail under the stop: 30 of its 1,000 studies take over
+     5 s, and the ten slowest (12 to 51 s, 1.0 to 4.0 million nodes, each
+     proved within its gap of 3.3 to 5.2%) hold 30% of its time.
+   - Per study, outside the design, the 100 draws take 0.22 s (2.2 ms a draw,
+     1.6 ms of it the ADID sign-flip test refitting 257 patterns). For a fixed
+     design the 256 coin outcomes share one reference set, so every outcome's
+     ADID p-value is its estimate's rank among the 256 estimates; computed
+     that way, all 256 outcomes take 1.5 ms, and each study's rate would be
+     exact instead of a 100-draw estimate. Not built.
 5. Merging partial designs that cover the same markets: built (branch
    `claude/pangeo-covered-set-table`). Two partial designs over the same
    covered markets have the same completions, so only the cheaper needs

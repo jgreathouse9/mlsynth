@@ -28276,6 +28276,48 @@ test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match.py -q -
   models = "a maximum trim rate of one half accepted"
 
 [[target]]
+name = "supergeo-aa-study"
+module-path = "benchmarks/studies/supergeo/aa_study.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_aa_study.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-block-never-reaches-the-solve"
+  find = "    g, d = columns.solve_exact(np.arange(Y.shape[0]), Y[:, :TD], 2, noise_block=noise_block)"
+  replace = "    g, d = columns.solve_exact(np.arange(Y.shape[0]), Y[:, :TD], 2)"
+  models = "the A/A study's stop accepted and dropped before the solve, so every design is proved exact and the run times the exact search under the stop's name"
+
+  [[target.mutant]]
+  id = "the-study-designs-without-its-block"
+  find = "    groups, report = design_report(Y, TD, noise_block=noise_block)"
+  replace = "    groups, report = design_report(Y, TD)"
+  models = "run_study given a block and designing without it: the CLI's 'stop' runs the exact search"
+
+  [[target.mutant]]
+  id = "missing-noise-reads-as-zero"
+  find = "    return groups, {**{k: d.get(k) for k in DESIGN_REPORT}, \"design_seconds\": seconds}"
+  replace = "    return groups, {**{k: d.get(k, 0) for k in DESIGN_REPORT}, \"design_seconds\": seconds}"
+  models = "an exact design's absent noise recorded as a block and gap of 0, indistinguishable from a stop that closed no gap"
+
+  [[target.mutant]]
+  id = "the-record-drops-the-solve"
+  find = "            **{k: counts[k] / runs for k in TESTS}, **report}"
+  replace = "            **{k: counts[k] / runs for k in TESTS}}"
+  models = "a study's record without its design solve, so the design-time tail the run measures is not in the log"
+
+  [[target.mutant]]
+  id = "geolift-blocks-a-day"
+  find = "NOISE_BLOCKS = {\"sim\": 1, \"geolift\": 7, \"walmart\": 1}"
+  replace = "NOISE_BLOCKS = {\"sim\": 1, \"geolift\": 1, \"walmart\": 1}"
+  models = "GeoLift's daily data left out a day at a time: each block holds one weekday, so the weekly cycle is in the noise estimate's blocks and not across them"
+
+  [[target.mutant]]
+  id = "the-tail-is-the-median"
+  find = "            out[src][\"design_seconds\"] = (float(np.median(x)), float(np.quantile(x, 0.99)), float(x.max()),"
+  replace = "            out[src][\"design_seconds\"] = (float(np.median(x)), float(np.quantile(x, 0.99)), float(np.median(x)),"
+  models = "the summary's slowest design read as the median, hiding the tail the stop is meant to cut"
+
+[[target]]
 name = "pangeo-strata-combine"
 module-path = "mlsynth/utils/pangeo_helpers/strata_effects.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_effects.py -q -p no:cacheprovider -x -W ignore"

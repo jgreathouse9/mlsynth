@@ -21,9 +21,17 @@ Tests, each as PANGEO reports it:
   adid_flip   the augmented DiD p-value, from the sign-flip test on the ADID estimate (AttEstimate.p_value);
   adid_ts     zero outside the time-series normal interval att +- z se (the interval PANGEO reported before).
 
-python -u aa_study.py <worktree> <log> <source> <study0> <studies> [runs]
+The design solve can stop at the data's resolution (phase 5g, item 4): with a noise block the proof stops once the
+design is within two noises of the optimum (columns.solve_exact(noise_block=L), item 2). A design fixed before the
+coins keeps every test exact whether or not it is optimal, so the stop changes the designs and the time, not what
+the rates measure. NOISE_BLOCKS holds each source's block: a week of GeoLift's daily data, one period of the weekly
+panels. Each study's record carries its design solve (DESIGN_REPORT, and design_seconds).
+
+python -u aa_study.py <worktree> <log> <source> <study0> <studies> [runs] [stop]
+
+``stop`` designs with the source's noise block; without it the design is the exact optimum.
 """
-import os, sys, json
+import os, sys, json, time
 if __name__ == "__main__":
     for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
         os.environ[v] = "1"
@@ -35,6 +43,9 @@ ALPHA = 0.05
 N_MARKETS = 32
 TESTS = ("flip", "loo_t", "pair_t", "adid_flip", "adid_ts")
 WINDOWS = {"sim": (52, 13), "geolift": (60, 14), "walmart": (52, 13)}
+NOISE_BLOCKS = {"sim": 1, "geolift": 7, "walmart": 1}
+DESIGN_REPORT = ("objective_value", "status", "search", "search_nodes", "dual_bound", "mip_gap",
+                 "noise_block", "noise_se", "noise_gap")
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.abspath(os.path.join(_HERE, "..", "..", ".."))
 
@@ -65,11 +76,21 @@ def study_panel(source, study, *, data=None):
     return Y[rows, start:start + TD + TP]
 
 
+def design_report(Y, TD, *, noise_block=None):
+    """PANGEO's design on the design window and its solve: groups as (side_a, side_b) index tuples, and the solve's
+    DESIGN_REPORT fields (None where the solve has none: the noise fields without a block) with design_seconds.
+    With ``noise_block`` the proof stops within two noises of the optimum; without it the design is the optimum."""
+    from mlsynth.utils.pangeo_helpers import columns
+    t = time.perf_counter()
+    g, d = columns.solve_exact(np.arange(Y.shape[0]), Y[:, :TD], 2, noise_block=noise_block)
+    seconds = time.perf_counter() - t
+    groups = [(tuple(int(u) for u in x["side_a"]), tuple(int(u) for u in x["side_b"])) for x in g]
+    return groups, {**{k: d.get(k) for k in DESIGN_REPORT}, "design_seconds": seconds}
+
+
 def design(Y, TD):
     """PANGEO's exact design on the design window: groups as (side_a, side_b) index tuples."""
-    from mlsynth.utils.pangeo_helpers import columns
-    g = columns.solve_exact(np.arange(Y.shape[0]), Y[:, :TD], 2)[0]
-    return [(tuple(int(u) for u in x["side_a"]), tuple(int(u) for u in x["side_b"])) for x in g]
+    return design_report(Y, TD)[0]
 
 
 def records(Y, groups, coins, TD):
@@ -97,11 +118,12 @@ def rejections(recs, *, alpha=ALPHA):
             "adid_ts": abs(ad.att) > float(norm.ppf(1 - alpha / 2)) * ad.se}
 
 
-def run_study(source, study, runs, *, data=None):
-    """One study: its design, then ``runs`` coin draws; the share of draws each test rejects."""
+def run_study(source, study, runs, *, data=None, noise_block=None):
+    """One study: its design (stopped at ``noise_block``'s noise when given), then ``runs`` coin draws; the share of
+    draws each test rejects, and the design solve's report."""
     TD, _ = WINDOWS[source]
     Y = study_panel(source, study, data=data)
-    groups = design(Y, TD)
+    groups, report = design_report(Y, TD, noise_block=noise_block)
     rng = np.random.default_rng(77 + study)
     counts = dict.fromkeys(TESTS, 0)
     for _ in range(runs):
@@ -109,11 +131,12 @@ def run_study(source, study, runs, *, data=None):
         for k, v in rejections(records(Y, groups, coins, TD)).items():
             counts[k] += bool(v)
     return {"source": source, "study": study, "pairs": len(groups), "runs": runs,
-            **{k: counts[k] / runs for k in TESTS}}
+            **{k: counts[k] / runs for k in TESTS}, **report}
 
 
 def summarize(rows):
-    """Per source and test: median, quartiles and mean of the studies' false-positive rates."""
+    """Per source and test: median, quartiles and mean of the studies' false-positive rates; and when every row
+    records its design time, its median, 99th percentile, maximum and total."""
     out = {}
     for src in sorted({r["source"] for r in rows}):
         sel = [r for r in rows if r["source"] == src]
@@ -122,6 +145,10 @@ def summarize(rows):
             x = np.array([r[k] for r in sel])
             out[src][k] = (float(np.median(x)), float(np.quantile(x, 0.25)), float(np.quantile(x, 0.75)),
                            float(x.mean()))
+        if all("design_seconds" in r for r in sel):
+            x = np.array([r["design_seconds"] for r in sel])
+            out[src]["design_seconds"] = (float(np.median(x)), float(np.quantile(x, 0.99)), float(x.max()),
+                                          float(x.sum()))
     return out
 
 
@@ -131,11 +158,15 @@ if __name__ == "__main__":  # pragma: no cover - the study run
         for src, v in summarize(rows).items():
             print(f"{src:8s} studies {v['studies']} median pairs {v['pairs']:.0f} | " + " | ".join(
                 f"{k} {m:.3f} [{lo:.3f}, {hi:.3f}] mean {mu:.3f}" for k, (m, lo, hi, mu) in
-                ((k, v[k]) for k in TESTS)))
+                ((k, v[k]) for k in TESTS)) + ("" if "design_seconds" not in v else
+                " | design s median {:.2f} p99 {:.2f} max {:.2f} total {:.0f}".format(*v["design_seconds"])))
     else:
         log, source, s0, n = sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
         runs = int(sys.argv[6]) if len(sys.argv) > 6 else 100
+        block = NOISE_BLOCKS[source] if sys.argv[7:] == ["stop"] else None
+        if sys.argv[7:] not in ([], ["stop"]):
+            raise SystemExit(f"the last argument is 'stop' or nothing; got {sys.argv[7:]}")
         data = None if source == "sim" else load(source)
         with open(log, "a", buffering=1) as fh:
             for st in range(s0, s0 + n):
-                fh.write(json.dumps(run_study(source, st, runs, data=data)) + "\n")
+                fh.write(json.dumps(run_study(source, st, runs, data=data, noise_block=block)) + "\n")
