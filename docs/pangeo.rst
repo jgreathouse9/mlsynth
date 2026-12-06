@@ -694,6 +694,21 @@ therefore reaches the optimum of :eq:`mip` in three steps
    stops leaves the MIPs to run as they would without it. From the optimum,
    on one thread, it proved a 40-geo :math:`Q=3` arm in 17.5 s, where the
    search above with the root duals took 573 s.
+#. Partial designs over the same geos. A design's cost is a sum over its
+   groups, so two partial designs that cover the same geos with the same
+   number of groups have the same completions: {A, B}{C, D} and {A, C}{B, D}
+   need one subtree between them, not two. The proof keeps, for each set of
+   covered geos and number of groups it reaches, the least upper bound on the
+   cost of a partial design that reached it, and does not search a partial
+   design whose lower bound reaches that entry; the earlier one's subtree has
+   already been searched against a target no lower than the current one. The
+   state is the one Langlois-Remillard et al. (2026, section 3.3) use to prove
+   polyomino fences optimal, which records the pieces placed and not their
+   order for the same reason. The number of groups is part of the key because
+   the cardinality row's completions depend on it. On the GeoLift A/A panels
+   of the next item it placed 5 to 28% fewer nodes on the four panels proved
+   with no gap, which took 23.9 s against 31.1 s, with the same designs and
+   bounds.
 #. A stated gap. ``mip_rel_gap`` and ``mip_abs_gap`` bind these searches as
    they bind the MIP. With an incumbent of upper bound :math:`z`, every search
    prunes, eliminates and fixes against the target
@@ -1927,6 +1942,11 @@ Operational Research* 121:40-55.
 
 Moon, J. W., & Moser, L. (1965). "On Cliques in Graphs." *Israel Journal of
 Mathematics* 3:23-28.
+
+Langlois-Remillard, A., Muessig, M. N., Podhaisky, H., Roldan, E., Rote, G.,
+Bromme, M., Norden, M., Prietzel, M., Yu, D., & Lyader, M. (2026). "Optimal
+Polyomino Fences." arXiv:2611.16883v1 (dynamic programming with unrestricted
+order, section 3.3).
 
 Chan, T. F., Golub, G. H., & LeVeque, R. J. (1983). "Algorithms for Computing
 the Sample Variance: Analysis and Recommendations." *The American Statistician*
