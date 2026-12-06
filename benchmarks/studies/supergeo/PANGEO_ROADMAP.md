@@ -2636,11 +2636,31 @@ Items:
    it is faster than the emulation at 5% (79 s against 161 s) and its designs
    are further from the optimum. At 10% study 28 is slower and dearer than at
    5%: an early incumbent far above the optimum is searched from first.
-2. The noise estimate and an opt-in stop at it (own branch, after 1). A
-   leave-one-week-out paired standard error of design differences, from
-   per-week totals the scorer computes centred, in two passes (invariant 9);
-   the search stops at two of them, and the result reports the noise and the
-   gap chosen.
+2. The noise estimate and an opt-in stop at it: built (#1245),
+   `noise_stop_block` (`solve_exact(noise_block=L)`). The design's neighbours
+   are its two-market swaps. Each group keeps its whole-window split, and each
+   block of L consecutive periods is left out in turn: the gap is refit on the
+   periods left from centred data, in two passes (invariant 9; never from block
+   totals of the full-window residuals), and scaled to the window. The
+   jackknife standard error of each neighbour's B recomputed differences gives
+   the noise, the median over the closest tenth by |D|. The noise is estimated
+   on the proof's start after POPMUSIC, the proof and the certify rounds close
+   an absolute gap of two noises, and `mip_reports` carry `noise_se` and
+   `noise_gap`. The five studies, blocks of seven (eight blocks), one thread,
+   gap 0 against the stop (seconds, nodes, design cost above the gap-0
+   design's):
+
+   | study | gap 0 | stop | noise (% of cost) |
+   | --- | --- | --- | --- |
+   | 6 | 3.4, 256,073 | 2.4, 200,280 (0) | 2.91 |
+   | 4 | 4.0, 560,207 | 3.7, 546,434 (0) | 1.90 |
+   | 5 | 12.8, 915,808 | 2.4, 300,537 (+1.60%) | 1.88 |
+   | 15 | 11.0, 735,749 | 1.6, 227,937 (0) | 2.26 |
+   | 28 | 226.7, 18,575,190 (node cap, certified 1.38%) | 29.4, 2,592,137 (+1.55%, proved) | 2.33 |
+   | total | 258 | 39 | |
+
+   Every stopped design is within its two noises of the optimum. Study 4 gains
+   little: its gap-0 proof takes 4 s and the stop removes 2.5% of its nodes.
 3. The same rule in SYNDES and MAREX, after measuring which problem each has
    (a weak bound, as here, or near-ties), and the rule written into the agents
    docs.

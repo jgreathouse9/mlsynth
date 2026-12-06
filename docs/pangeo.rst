@@ -736,6 +736,13 @@ therefore reaches the optimum of :eq:`mip` in three steps
    certify rounds then close an absolute gap of two noises (a larger
    ``mip_abs_gap`` is kept), so the design returned is within two noises of
    the optimum, and ``mip_reports`` carry ``noise_se`` and ``noise_gap``.
+   On the five GeoLift studies above, with blocks of seven days (eight
+   blocks of the 60 periods), the noise was 1.9 to 2.9% of the design's cost.
+   The five solves took 39 s with the stop against 258 s without it. Three
+   designs were the gap-0 design and two were 1.6% dearer, each within its
+   two noises. The slowest study, which reached the node cap without the
+   stop and returned a design certified within 1.38%, was proved within its
+   two noises in 29 s against 227 s.
 
 The LP bound is weak on this problem: on the seasonal panels below it lies 14
 to 33% under the optimum. At 20 geos and :math:`Q=3`, without the cut on
