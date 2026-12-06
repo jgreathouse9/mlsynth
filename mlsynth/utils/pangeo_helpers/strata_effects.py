@@ -16,11 +16,11 @@ studentized trimmed mean at threshold ``c_r``, so its half-width over ``c_r`` is
 ``se = sqrt(sum_r s_r^2 se_r^2)``, and the quantile is Student t with the Welch-Satterthwaite degrees of freedom
 ``(sum_r v_r)^2 / sum_r (v_r^2 / df_r)``, ``v_r = s_r^2 se_r^2``, ``df_r = n_r - 2 m_r - 1`` (:func:`stratum_df`).
 
-In simulation (PANGEO_ROADMAP.md, phase 6b) this interval covered the national return at the rate the strata's own
+In simulation (PANGEO_ROADMAP.md, phase 6b) this interval covered the national return at about the rate the strata's
 intervals cover theirs. Two alternatives were measured and set aside: a normal interval on the reference
 implementation's standard errors under-covered (0.73-0.82 at nominal 0.90), and a bootstrap of pairs within strata
-covered but widened 2.6 times when one pair was an outlier, because a resampled outlier appears more often than the
-trim removes.
+covered but was about four times as wide when one pair was an outlier (2.6 against 0.6), because a resampled
+outlier appears more often than the trim removes.
 """
 
 from __future__ import annotations

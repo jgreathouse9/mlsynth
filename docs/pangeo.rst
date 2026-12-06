@@ -1603,6 +1603,40 @@ section 8). When the return differs across pairs, trimming changes the
 quantity estimated toward the return of the pairs kept, so ``trimmed_per_side``
 is reported with the estimate (PANGEO_ROADMAP.md, phase 6).
 
+Regions. A design given ``strata`` keeps every pair inside one stratum, and the
+coins are independent across pairs, so each stratum's pairs are an experiment
+of their own. With ``spend_col``, ``results.effects.strata`` reports the ratio
+on each stratum's pairs and each stratum's share of the program's weighted
+incremental spend,
+:math:`s_r=\sum_{k\in r} w_k d^{S}_k \big/ \sum_k w_k d^{S}_k`; the shares add
+the strata's ratios up to the program's ratio exactly. With
+``trimmed_match=True`` it also reports Trimmed Match on each stratum's pairs and
+the national return :math:`\widehat\theta=\sum_r s_r\widehat\theta_r`, each
+stratum's trimmed estimate weighted by the spend the stratum received. Its
+interval combines the strata's own. Stratum :math:`r`'s interval, half its width
+over its threshold, gives a standard error :math:`\widehat{\mathrm{se}}_r`; the
+national standard error is
+:math:`\sqrt{\sum_r v_r}` with :math:`v_r=s_r^2\widehat{\mathrm{se}}_r^2`; and
+the threshold is Student :math:`t` with the Welch-Satterthwaite degrees of
+freedom :math:`(\sum_r v_r)^2 \big/ \sum_r v_r^2/\nu_r`, where
+:math:`\nu_r=K_r-2m_r-1` for a stratum of :math:`K_r` pairs trimmed by
+:math:`m_r` at each end. In simulation (three regions, nominal 90%) this interval
+covered the national return at about the rate the regions' own intervals
+covered theirs: 0.93 to 0.96 with 6 pairs a region and 0.87 to 0.90 with 12,
+where the regions' intervals, with the trim rate chosen from the data, covered
+0.86 to 0.90. With the trim rate fixed at 0.25 the regions covered 0.90 to 0.92
+and the national interval 0.93 to 0.98. A bootstrap of pairs within regions
+also covered, but one outlying pair made it about four times as wide (2.6
+against 0.6), since a resampled outlier is drawn more often than the trim
+removes it. A stratum's
+interval that reaches infinity leaves the national one the whole line. Each
+stratum also gets a Wilcoxon signed-rank p-value for the symmetry of its
+residuals at the pooled (program) Trimmed Match estimate, small where the
+stratum's return differs from the pooled one. A stratum Trimmed Match refuses
+(fewer than two pairs, no change in spend) is named in a
+``PangeoStrataWarning`` and in ``unfit``, and the national return is then not
+reported. ``summary()`` gives a row per stratum (PANGEO_ROADMAP.md, phase 6b).
+
 Why this estimator suits the supergeo gap
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
