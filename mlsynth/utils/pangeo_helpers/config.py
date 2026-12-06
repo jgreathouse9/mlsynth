@@ -324,9 +324,14 @@ class PANGEOConfig(BaseModel):
     popmusic_node_limit: int = Field(
         default=DESIGN_POPMUSIC_NODE_LIMIT, ge=0, strict=True,
         description="Nodes the exact path (groups larger than pairs) may "
-                    "place each time it improves a design by POPMUSIC: the "
-                    "design its proof starts from, and a capped proof's "
-                    "design before the iterative cutoff when it differs. "
+                    "place when it improves a design by POPMUSIC: the design "
+                    "its proof starts from, at clusters of up to two thirds "
+                    "of the arm, and after a capped proof, the proof's "
+                    "design before the iterative cutoff, from the size the "
+                    "first run stopped before with the nodes it left (from "
+                    "the first size with the whole budget when that run "
+                    "went through every size and the proof's design "
+                    "differs). "
                     "Every group of the design seeds a cluster of its nearest "
                     "groups, re-covered exactly, a cover kept only when its "
                     "upper bound is lower, so the design never gets worse, "

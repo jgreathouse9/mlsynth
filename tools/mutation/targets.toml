@@ -24984,8 +24984,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-cluster-is-the-whole-arm"
-  find = "    while dim < n and left > 0:"
-  replace = "    while dim < n + delta and left > 0:"
+  find = "    while dim < n and left > 0 and"
+  replace = "    while dim < n + delta and left > 0 and"
   models = "a last pass over the whole arm, the capped proof run again from inside POPMUSIC"
 
   [[target.mutant]]
@@ -25011,6 +25011,66 @@ timeout = 900.0
   find = "    if isinstance(node_limit, bool) or not isinstance(node_limit, (int, np.integer)) or node_limit < 0:"
   replace = "    if not isinstance(node_limit, (int, np.integer)):"
   models = "a negative or boolean POPMUSIC budget accepted"
+
+  [[target.mutant]]
+  id = "the-stop-is-ignored"
+  find = " and (dim == first or dim <= bound):"
+  replace = ":"
+  models = "a run asked to stop at a fraction of the arm going through every size, so the start's run leaves no tail and the proof waits on all of it"
+
+  [[target.mutant]]
+  id = "the-first-pass-waits-on-the-stop"
+  find = "(dim == first or dim <= bound)"
+  replace = "(dim <= bound)"
+  models = "the first size skipped when it is above the stop, so an arm below alpha + delta markets gets no POPMUSIC before its proof"
+
+  [[target.mutant]]
+  id = "the-stop-leaves-out-its-own-size"
+  find = "(dim == first or dim <= bound)"
+  replace = "(dim == first or dim < bound)"
+  models = "a size equal to stop times the arm left to the tail, not run with the start"
+
+  [[target.mutant]]
+  id = "the-resume-starts-from-alpha"
+  find = "    dim = first\n"
+  replace = "    dim = alpha\n"
+  models = "start_dim accepted and reported while the passes start at alpha, so a resumed run repeats the sizes the start's run already ran"
+
+  [[target.mutant]]
+  id = "next-dim-is-the-last-size-run"
+  find = "next_dim=dim)"
+  replace = "next_dim=dim - delta)"
+  models = "the handoff naming the size the start's run ended on, so the tail repeats it"
+
+  [[target.mutant]]
+  id = "start-dim-is-not-reported"
+  find = "start_dim=first, next_dim"
+  replace = "start_dim=alpha, next_dim"
+  models = "the diagnostics naming alpha as the first size of a resumed run"
+
+  [[target.mutant]]
+  id = "a-stop-of-zero-is-accepted"
+  find = "or not 0 < value <= 1:"
+  replace = "or not 0 <= value <= 1:"
+  models = "a stop of 0 accepted, a run that passes only at its first size without saying so"
+
+  [[target.mutant]]
+  id = "a-stop-above-one-is-accepted"
+  find = "or not 0 < value <= 1:"
+  replace = "or not 0 < value:"
+  models = "a stop above 1 accepted as no stop"
+
+  [[target.mutant]]
+  id = "a-stop-of-any-type-is-accepted"
+  find = "    if isinstance(value, bool) or not isinstance(value, (int, float, Fraction)) or not 0 < value <= 1:"
+  replace = "    if not isinstance(value, (int, float, Fraction, str)) or not 0 < float(value) <= 1:"
+  models = "a boolean or text stop accepted and converted"
+
+  [[target.mutant]]
+  id = "start-dim-below-alpha-is-accepted"
+  find = "_count(\"start_dim\", start_dim, alpha)"
+  replace = "_count(\"start_dim\", start_dim, 2)"
+  models = "a run asked to start below alpha, at sizes the schedule never runs"
 
 [[target]]
 name = "pangeo-popmusic-wiring"
@@ -25050,8 +25110,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "popmusic-goes-unreported"
-  find = "                        popmusic_nodes=pm[\"nodes\"])"
-  replace = "                        popmusic_nodes=0)"
+  find = "popmusic_nodes=pm[\"nodes\"], popmusic_start_dim"
+  replace = "popmusic_nodes=0, popmusic_start_dim"
   models = "the diagnostics reporting no POPMUSIC work after it ran"
 
   [[target.mutant]]
@@ -25092,21 +25152,81 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "popmusic-reruns-on-the-design-it-returned"
-  find = "        if popmusic_node_limit > 0 and sorted(np.asarray(rows_c).tolist()) != polished.get(\"rows\"):\n"
-  replace = "        if popmusic_node_limit > 0:\n"
+  find = "(resume or sorted(np.asarray(rows_c).tolist()) != polished.get(\"rows\"))"
+  replace = "(resume or True)"
   models = "POPMUSIC repeated on a design it already ended on, the same work twice (it is deterministic)"
 
   [[target.mutant]]
   id = "popmusic-never-runs-after-the-proof"
-  find = "        if popmusic_node_limit > 0 and sorted(np.asarray(rows_c).tolist()) != polished.get(\"rows\"):\n"
-  replace = "        if False:\n"
+  find = "        if popmusic_node_limit > 0 and (resume or sorted("
+  replace = "        if False and (resume or sorted("
   models = "a cheaper design found by the proof never handed to POPMUSIC"
 
   [[target.mutant]]
   id = "the-starts-design-is-not-recorded"
-  find = "        polished[\"rows\"] = sorted(rows.tolist())\n"
-  replace = "        pass\n"
+  find = "polished.update(rows=sorted(rows.tolist()), "
+  replace = "polished.update(rows=None, "
   models = "the skip rule blind, so POPMUSIC reruns on the design it returned"
+
+  [[target.mutant]]
+  id = "the-start-runs-every-size"
+  find = "                              stop=popmusic.STOP if certify_node_limit > 0 else None)"
+  replace = "                              stop=None)"
+  models = "the start's run going through every size, so a proof that would prove waits on the largest clusters"
+
+  [[target.mutant]]
+  id = "the-start-stops-with-no-certificate-to-follow"
+  find = "stop=popmusic.STOP if certify_node_limit > 0 else None)"
+  replace = "stop=popmusic.STOP)"
+  models = "the start's run stopped when certify_node_limit=0 sends a capped proof to the MIP loop, where nothing resumes it"
+
+  [[target.mutant]]
+  id = "the-tail-is-never-resumed"
+  find = "        resume = polished.get(\"next_dim\", n) < n and polished.get(\"left\", 0) > 0\n"
+  replace = "        resume = False\n"
+  models = "the sizes the start's run left never run, and the capped proof's design skipped when it is the start's"
+
+  [[target.mutant]]
+  id = "the-tail-resumes-with-no-nodes-left"
+  find = "polished.get(\"left\", 0) > 0\n"
+  replace = "polished.get(\"left\", 0) >= 0\n"
+  models = "a run resumed with a budget the start's run already spent"
+
+  [[target.mutant]]
+  id = "the-tail-restarts-from-alpha"
+  find = "start_dim=polished[\"next_dim\"] if resume else None)"
+  replace = "start_dim=None)"
+  models = "the resumed run starting again from alpha, repeating the sizes the start's run ran"
+
+  [[target.mutant]]
+  id = "the-tail-gets-the-whole-budget"
+  find = "polished[\"left\"] if resume else int(popmusic_node_limit)"
+  replace = "int(popmusic_node_limit)"
+  models = "the two runs placing up to twice popmusic_node_limit, the budget no longer one budget"
+
+  [[target.mutant]]
+  id = "the-nodes-left-are-not-the-budget-less-the-starts"
+  find = "left=int(popmusic_node_limit) - int(pm[\"nodes\"]))"
+  replace = "left=int(popmusic_node_limit))"
+  models = "the resumed run given the whole budget again"
+
+  [[target.mutant]]
+  id = "the-start-does-not-report-its-next-size"
+  find = "start_popmusic_next_dim=pm[\"next_dim\"])"
+  replace = "start_popmusic_next_dim=n)"
+  models = "the diagnostics claiming the start's run went through every size"
+
+  [[target.mutant]]
+  id = "the-stop-goes-unlogged"
+  find = "        if polished[\"next_dim\"] < n and polished[\"left\"] > 0:\n            say("
+  replace = "        if False:\n            say("
+  models = "a verbose log silent on where the start's run stopped"
+
+  [[target.mutant]]
+  id = "the-resume-goes-unlogged"
+  find = "            if resume:\n                say("
+  replace = "            if False:\n                say("
+  models = "a verbose log silent on where the tail resumed"
 
 
 [[target]]

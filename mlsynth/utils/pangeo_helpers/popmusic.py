@@ -1,8 +1,9 @@
 """POPMUSIC over a PANGEO design: the incumbent improved by exact re-covers of clusters of its groups.
 
 The exact path's start design (:func:`.columns.solve_exact`) can sit far above the optimum: at 120 geos and Q = 2 it
-was 11.6% above the best design known. :func:`improve` lowers it before the proof, and lowers the proof's design
-again before the certify rounds when the proof stops at its cap with a different one. In each pass every group of
+was 11.6% above the best design known. :func:`improve` lowers it before the proof, at clusters of at most two thirds
+of the arm (:data:`STOP`), and after a proof stopped by its cap it resumes on the proof's design at the larger sizes
+with the nodes the first run left, so a proof that proves does not wait on them. In each pass every group of
 the design seeds one cluster (:func:`cluster`): the seed and the groups nearest it by the centroid of their markets'
 centred paths, while the cluster holds at most ``dim`` markets. The seeds are drawn at random from the groups that
 have not seeded a cluster at this size. Each cluster's markets are re-covered exactly: the volume-bound tree
@@ -11,8 +12,9 @@ searching below the cluster's own rigorous upper bound, with as many groups as t
 the floor k. A cover found there replaces the cluster's groups, its upper bound is below theirs, so the design's
 bound never rises, and the groups it brings in seed clusters of their own in the same pass. A cluster searched before
 at the same floor with no cover taken is not searched again: its tree would give the same answer, in at most the
-nodes it spent. ``dim`` starts at ``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size,
-and every tree draws on one node budget, so the result is the same on every machine.
+nodes it spent. ``dim`` starts at ``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size
+(and, given a stop, at most the stop times that size after the first pass), and every tree draws on one node budget,
+so the result is the same on every machine.
 
 The schedule is Algorithm 1 of Bijiga, Warwicker and Rebennack ("Branch-and-Cut POPMUSIC for the Electric Vehicle
 Routing Problem With Time Windows", Networks 2026, doi:10.1002/net.70072, p. 12), with a design's groups in place of

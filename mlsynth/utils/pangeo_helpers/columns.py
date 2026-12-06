@@ -1510,19 +1510,25 @@ def solve_exact(
     names the arm's gap. ``certify_rounds`` and ``certify_nodes`` report the rounds. ``certify_node_limit=0``
     leaves a capped proof to the MIP loop.
 
-    Before the rounds, POPMUSIC (:func:`.popmusic.improve`) lowers the capped proof's design, placing at most
+    POPMUSIC (:func:`.popmusic.improve`) improves the design every proof starts from, placing at most
     ``popmusic_node_limit`` groups (``cover.POPMUSIC_NODE_LIMIT`` when None; 0 skips it), its clusters by the arm's
-    pretest paths centred on their means; the rounds then start from its design, which is the one returned when they
-    run out. ``popmusic_start`` (the upper bound it started from), ``popmusic_passes``, ``popmusic_subproblems``,
-    ``popmusic_improved`` and ``popmusic_nodes`` report it, and its nodes count in ``search_nodes``.
-
-    POPMUSIC also improves the design every proof starts from, with the same budget and paths, and the proof starts
-    from its design and upper bound: ``start_popmusic_start``, ``start_popmusic_upper``, ``start_popmusic_passes``,
-    ``start_popmusic_subproblems``, ``start_popmusic_improved`` and ``start_popmusic_nodes`` report it, and its nodes
+    pretest paths centred on their means, and the proof starts from its design and upper bound:
+    ``start_popmusic_start``, ``start_popmusic_upper``, ``start_popmusic_passes``, ``start_popmusic_subproblems``,
+    ``start_popmusic_improved``, ``start_popmusic_nodes`` and ``start_popmusic_next_dim`` report it, and its nodes
     count in ``search_nodes``. The start designs come out of capped searches: on size-mixed panels (75 airports,
     Q = 2) the best of them was 18 to 92% above the optimum, which POPMUSIC reached on each of seven within 16,000 to
-    246,000 nodes. When a capped proof keeps the design POPMUSIC returned, POPMUSIC does not run again after it: it is
-    deterministic and would return that design.
+    246,000 nodes. When a certificate can follow a capped proof (``certify_node_limit`` above 0), this run passes
+    only at clusters of at most ``popmusic.STOP`` (two thirds) of the arm's markets after its first size, and
+    ``start_popmusic_next_dim`` is the size it stopped before; a proof that proves does not wait on the larger sizes.
+
+    Before the rounds, POPMUSIC lowers the capped proof's design, and the rounds start from its design, which is the
+    one returned when they run out. When the run on the start stopped with nodes left, POPMUSIC resumes on the
+    proof's design at ``start_popmusic_next_dim`` markets with those nodes, so the two runs place at most
+    ``popmusic_node_limit`` groups between them. Otherwise it runs from its first size with the whole budget, and
+    not at all when the proof kept the design POPMUSIC returned: it is deterministic and would return that design.
+    ``popmusic_start`` (the upper bound it started from), ``popmusic_start_dim`` (its first size),
+    ``popmusic_passes``, ``popmusic_subproblems``, ``popmusic_improved`` and ``popmusic_nodes`` report it, and its
+    nodes count in ``search_nodes``.
 
     ``start`` is a design to start from (groups as ``candidates`` returns them, covering every market of the arm once,
     each of at most ``2 * max_size`` markets, at least the pairs ``min_pairs`` asks for): it joins the quick search's

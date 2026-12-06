@@ -7,7 +7,9 @@ the volume tree over every group inside them, keeping the design's group floor `
 rigorous upper bound is below the cluster's, and the groups it brings in seed clusters of their own in the same pass.
 A cluster already searched at the same floor without a cover taken is not searched again. ``dim`` starts at
 ``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size, and the passes share one node
-budget. The oracle is the plain cover search over every group, run to its proof.
+budget. On the proof's start the passes stop at ``popmusic.STOP`` of the arm when a certificate can follow, and after
+a capped proof POPMUSIC resumes at the next size with the nodes the first run left. The oracle is the plain cover
+search over every group, run to its proof.
 """
 from __future__ import annotations
 

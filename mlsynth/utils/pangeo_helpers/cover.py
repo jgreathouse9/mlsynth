@@ -107,10 +107,11 @@ CERTIFY_NODE_LIMIT = 12_000_000
 #: The iterative cutoff's step: round i searches below the root bound times (1 + CERTIFY_STEP)^i. At 120 geos and
 #: Q = 2 each 1% step cost 12 to 14 times the nodes of the one before (503, 7,065, 87,963, 1.2 million).
 CERTIFY_STEP = 0.01
-#: Before the proof, and after a proof stopped by its cap holding a different design, POPMUSIC (popmusic.improve)
-#: re-covers clusters of the design's groups exactly, placing at most this many nodes each time (``popmusic_node_limit``
-#: on the exact path; 0 skips it). At 120 geos and Q = 2 it took the start design from 10.033 to 8.991 with the whole
-#: budget, and the arm was returned within a certified gap of 3.87%.
+#: Before the proof, and after a proof stopped by its cap, POPMUSIC (popmusic.improve) re-covers clusters of the
+#: design's groups exactly (``popmusic_node_limit`` on the exact path; 0 skips it). The run before the proof stops at
+#: popmusic.STOP of the arm when a certificate can follow, and the run after a capped proof resumes from there with the
+#: nodes it left, so the two place at most this many; when the first run went through every size, each run may place
+#: this many. At 120 geos and Q = 2 one run took the start design from 10.033 to 8.991 with the whole budget.
 POPMUSIC_NODE_LIMIT = 12_000_000
 #: The search over the first window (columns._search_window) places at most this many nodes, and at most the search
 #: node limit; 0, the default, skips it (Defaults, in the module docstring). The window of a 50-geo Q = 2 seasonal
