@@ -2666,7 +2666,53 @@ Items:
    docs.
 4. The A/A run at 1,000 studies, with the stop of item 2 or a node budget on
    the design solve (a design fixed before the coins keeps the test exact
-   whether or not it is optimal).
+   whether or not it is optimal). Done (2026-12-06), with the stop
+   (branch `claude/pangeo-aa-noise-stop`; `aa_study.py <source> 0 1000 100 stop`,
+   logs and `summary.log` in `aa_study_results/noise_stop/`). Each study's
+   record carries its design solve (cost, search status, nodes, dual bound,
+   gap, noise and seconds). Blocks: seven days on GeoLift, one week on Walmart
+   and the simulated panels. One process per source, single-threaded.
+
+   Median false-positive rate across 1,000 studies [quartiles], then the mean
+   (100 coin draws a study):
+
+   | source | sign-flip | leave-one-out t | matched-pair t | ADID flip | ADID time-series |
+   | --- | --- | --- | --- | --- | --- |
+   | simulated | 0.050 [0.030, 0.060] 0.047 | 0.040 [0.020, 0.053] 0.039 | 0.050 [0.030, 0.070] 0.050 | 0.040 [0.030, 0.060] 0.046 | 0.110 [0.040, 0.190] 0.128 |
+   | GeoLift | 0.050 [0.030, 0.060] 0.047 | 0.020 [0.000, 0.040] 0.025 | 0.030 [0.000, 0.050] 0.033 | 0.040 [0.030, 0.060] 0.047 | 0.255 [0.130, 0.510] 0.328 |
+   | Walmart | 0.050 [0.030, 0.060] 0.048 | 0.030 [0.010, 0.050] 0.031 | 0.040 [0.020, 0.060] 0.040 | 0.040 [0.030, 0.060] 0.046 | 0.360 [0.210, 0.482] 0.362 |
+
+   - The conclusions of phase 5f item 6 hold at ten times the studies. The two
+     sign-flip tests hold their level on every source (means 0.046 to 0.048;
+     the exact test's ceiling is 12 / 256 = 0.047 at 8 pairs, and the means'
+     Monte Carlo error is about 0.0007). The time-series interval fails worst
+     on the real panels: GeoLift's median is 0.255 and a quarter of its
+     studies reject a true null more than half the time.
+   - The stop changes few designs and no conclusion. On studies 0 to 99, run
+     exact before with the same coin seeds, some test's rate differs in 10% of
+     the GeoLift studies and 3% of the others (a changed design), and each
+     test's mean over those studies moves by at most 0.0025.
+   - Design time (median / 99th percentile / maximum / total, seconds):
+     GeoLift 0.15 / 11.3 / 51.2 / 808; Walmart 0.21 / 0.65 / 1.12 / 250;
+     simulated 0.25 / 0.67 / 2.10 / 288. On studies 0 to 39, the RCA's
+     incident set, the stop takes GeoLift from 508 s to 37 s (43.4 million
+     nodes to 4.1 million; slowest study 254 s to 18.8 s); Walmart (9.4 s to
+     9.9 s) and the simulated panels (12.1 s to 11.8 s) do not change, since
+     their proofs were already short.
+   - The noise gap, as a share of the design's cost: GeoLift 4.6% [4.1, 5.1],
+     Walmart 7.9% [6.9, 8.9], simulated 9.5% [9.2, 9.9]. Every design but
+     three is proved within it; in those three (GeoLift 346 and 389, simulated
+     497) the start design's search spent its 200,002-node cap and the MIP
+     proved the exact optimum, in 1.5 to 2.1 s.
+   - GeoLift keeps a tail under the stop: 30 of its 1,000 studies take over
+     5 s, and the ten slowest (12 to 51 s, 1.0 to 4.0 million nodes, each
+     proved within its gap of 3.3 to 5.2%) hold 30% of its time.
+   - Per study, outside the design, the 100 draws take 0.22 s (2.2 ms a draw,
+     1.6 ms of it the ADID sign-flip test refitting 257 patterns). For a fixed
+     design the 256 coin outcomes share one reference set, so every outcome's
+     ADID p-value is its estimate's rank among the 256 estimates; computed
+     that way, all 256 outcomes take 1.5 ms, and each study's rate would be
+     exact instead of a 100-draw estimate. Not built.
 5. Merging partial designs that cover the same markets: built (branch
    `claude/pangeo-covered-set-table`). Two partial designs over the same
    covered markets have the same completions, so only the cheaper needs
@@ -2918,22 +2964,99 @@ same supergeos.
   the constraint costs. Test-first, against simulations with planted regional
   effects, equal and unequal across regions. Own branch, after phase 6.
 
+Built inside PANGEO, as phase 6 was. A design given `strata` (the `region=` above)
+and a fit given `spend_col` report `results.effects.strata`
+(`pangeo_helpers/strata_effects.py`): the ratio on each stratum's pairs, each
+stratum's spend share s_r (the shares add the strata's ratios up to the
+program's ratio exactly), and with `trimmed_match` Trimmed Match on each
+stratum's pairs, the signed-rank test of each stratum's residuals at the pooled
+(program) estimate, and the national return sum_r s_r theta_r with its interval.
+The pooled fit is the program level phase 6 already reports, and the variance
+the constraint costs is `compare_unstratified` (`results.strata_price`). A
+stratum Trimmed Match refuses (fewer than two pairs, no spend change, a trim
+rate its pairs do not allow) raises `PangeoStrataWarning`, is recorded in
+`unfit`, and leaves the national return unreported. Lift in percent is a
+follow-up.
+
+The national interval combines the strata's own intervals: se_r = (hi_r - lo_r) /
+(2 c_r), se = sqrt(sum_r s_r^2 se_r^2), Student t with the Welch-Satterthwaite
+degrees of freedom over df_r = n_r - 2 m_r - 1. It was chosen by simulation.
+- Data: three regions of K pairs (K = 6 or 12). Pair k has spend difference
+  X_k ~ U(1, 9) + N(0, 0.3^2), a noise scale a_k ~ U(0.5, 2), a draw e_k
+  (N(0, 1) or t with 3 df) and a fair coin c_k, with
+  Y_k = theta_r X_k + 3 c_k a_k e_k. The returns are (2, 2, 2) or (1, 2, 4).
+  Optionally one pair gets Y_k += 80 c_k. The truth is
+  sum theta_r X_r / sum X_r given X. Nominal level 0.90, the paper's interval
+  per region, trim chosen from the data up to 0.25.
+- Candidates built on the regions' own intervals: 2,000 repetitions per
+  scenario, seed 1000 plus the scenario's index.
+
+  | Pairs per region | Welch-Satterthwaite | Smallest df | Box of the bounds | Trim fixed at 0.25 |
+  | --- | --- | --- | --- | --- |
+  | 6 | 0.93-0.96 (width 0.71-1.05) | 0.97-0.99 (0.87-1.27) | 0.99-1.00 (1.34-1.91) | 0.96-0.98 (0.93-1.25) |
+  | 12 | 0.87-0.90 (0.40-0.52) | 0.92-0.94 (0.45-0.58) | 0.99 (0.73-0.93) | 0.93-0.95 (0.49-0.60) |
+
+  The box is the spend-weighted sum of the bounds. At 6 pairs, 8-9% of the
+  repetitions had a region whose interval reached infinity. The national
+  interval is then the whole line, and the coverage above is over the other
+  repetitions.
+- The regions' own intervals, 600 repetitions: 0.86-0.90 with the trim rate
+  chosen from the data, and 0.90-0.92 with it fixed at 0.25. Welch-Satterthwaite
+  passes the regions' coverage through. Its shortfall at 12 pairs is that of the
+  data-driven trim choice, which every level's interval shares.
+- Set aside, 300 repetitions with 100 bootstrap draws:
+  - a normal interval on google/trimmed_match's standard errors (0.73-0.82,
+    0.78-0.86 with a t quantile);
+  - a bootstrap of pairs within regions, percentile interval. It covered
+    0.88-0.95, but with the outlier it was 2.6-2.7 wide against 0.6-0.7. A
+    resampled outlier is drawn more often than the trim removes it, in regions
+    of 6 pairs.
+  - The pooled fit covered 0.86-0.89 at one common return, and was about twice
+    as wide when the returns differed.
+- Sources, read on 2026-12-06 (SOURCES.md: wang2024hajek, chen2022trimmed and
+  the phase 6b readings). No paper read gives an interval for a spend-weighted
+  sum of trimmed estimates across strata, so the interval is mlsynth's
+  construction, and each piece's footing is:
+  - the variance summed over strata with squared shares: independent coins per
+    stratum, shares held fixed (conditional on the delivered spend, which Chen
+    and Au do not hold fixed: Table 1, p. 6). Wang and Hansen (arXiv
+    2406.10473v4, section 4.2, eq. (12), Theorem 2) aggregate a stratified ratio
+    estimator's variance the same way;
+  - se_r read off the inverted interval: no source. Wang and Hansen (section
+    4.3) find that a Wald interval with its variance at the estimate
+    under-covers with few clusters and invert a test with the variance under
+    the null, which is what Chen and Au's interval does per stratum;
+  - the Welch-Satterthwaite degrees of freedom: no source read; given by
+    formula, not cited.
+  - The two candidates the readings offer were already measured above: a
+    common return by inverting one stratified test (Mehrotra, Lu and Li 2010,
+    section 5, pp. 128-129, for the case without interaction; the pooled fit
+    here), and a
+    bootstrap (Athey et al. 2023 use the m-out-of-n bootstrap at n = 20,000;
+    regions here have 6 to 12 pairs).
+
 ### Phase 7: benchmarks and docs (separate workstream)
 
-- `benchmarks/cases/trimmed_match.py`, cross-validation against the reference
-  implementation: the estimate, the trimming and the interval on the README's
-  toy example, on `example_data_for_post_analysis.csv` and on datasets from
-  `simulation_script.py` at fixed seeds match google/trimmed_match, following the
-  benchmarks' existing pattern for pinned references. A pinned installer (`benchmarks/reference/install_trimmed_match.sh`)
-  builds the reference at a fixed commit (head at the time of writing:
-  0be855234ee3a589eaddc8b945e2a0d924ad8791) into its own virtual environment,
-  since it is tested with Python 3.7 and builds a C++ core with bazel while
-  mlsynth runs on a current Python; the case runs it live through a subprocess,
-  exchanging JSON, raises BenchmarkSkipped when that environment is absent (as
-  `drosc_basque.py` does for R), and writes `benchmarks/reference/trimmed_match/`
-  with the manifest, the provenance (reference commit, Python and bazel
-  versions) and the cell-by-cell comparison. Building that environment is the
-  first task, and the installer pins every dependency.
+- Done (2026-12-06): `benchmarks/cases/pangeo_trimmed_match_estimator.py`,
+  cross-validation of `fit_trimmed_match(..., rule="reference")` against
+  google/trimmed_match's `TrimmedMatch(...).Report(...)` at commit
+  0be855234ee3a589eaddc8b945e2a0d924ad8791, run live through
+  `benchmarks/reference/trimmed_match/run.sh estimate.py`, which prints each
+  case's per-pair differences and the reference's report as JSON; the case skips
+  when the environment is absent. The environment is the one the pairs case
+  already builds (`install.sh`): Python 3.11 with numpy 1.26.4, pandas 1.5.3 and
+  scipy 1.11.4, the C++ core compiled with the system compiler and two stand-in
+  headers in place of Bazel, and the package's own 156 tests passing. Ten cases:
+  the README example; `example_data_for_post_analysis.csv` through the
+  post-analysis colab's steps and windows (test period, test and cooldown, a
+  fixed trim rate of 0.10 at confidence 0.90, and a maximum trim rate of 0.40,
+  past the core's cap of 0.30); and `simulation_script.py` at seeds 0 to 4, A/A
+  tests with near-zero spend differences. On all ten the trim rate, the trimmed
+  pairs and the trim-rate grid are the same, and estimates and intervals agree to
+  4e-11 relative (the README example, whose tied spends the reference perturbs by
+  2^-40) and to 1e-15 elsewhere. Perturbing each of the reference rule's
+  constants (slack, cap, fallback multiplier, extreme width) fails the case. Page:
+  `docs/replications/pangeo_trimmed_match_estimator.rst`.
 - `benchmarks/cases/pangeo_power.py`: the closed-form variance against
   simulation, and the power analysis against `MatchedPairsRMSE` and
   `report_candidate_designs` on the same pairs, evaluation window, budgets and

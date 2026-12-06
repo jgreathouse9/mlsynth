@@ -1,5 +1,6 @@
 """Tests of the A/A study (aa_study.py)."""
 import itertools
+import json
 
 import numpy as np
 import pytest
@@ -65,3 +66,78 @@ def test_the_summary_gives_median_quartiles_and_mean_per_source():
     rows = [dict(source="s", study=i, pairs=8, runs=10, **{k: i / 10 for k in aa.TESTS}) for i in range(5)]
     out = aa.summarize(rows)["s"]
     assert out["studies"] == 5 and out["flip"] == pytest.approx((0.2, 0.1, 0.3, 0.2))
+
+
+def _walk(seed, n=10, T=30):
+    """A small panel of random walks around market levels: a design solves in well under a second."""
+    rng = np.random.default_rng(seed)
+    return np.cumsum(rng.normal(size=(n, T)), axis=1) + rng.normal(size=(n, 1)) * 3
+
+
+def test_the_default_design_is_the_exact_design_with_no_noise_reported():
+    Y = _walk(0)
+    groups, rep = aa.design_report(Y, 24)
+    assert groups == aa.design(Y, 24)
+    assert rep["noise_block"] is None and rep["noise_se"] is None and rep["noise_gap"] is None
+    assert rep["search"] == "proved" and rep["design_seconds"] > 0.0
+    assert np.isfinite(rep["objective_value"]) and rep["search_nodes"] >= 1
+
+
+def test_the_stop_passes_its_block_and_reports_two_noises_as_its_gap():
+    from mlsynth.utils.pangeo_helpers import noise
+    Y = _walk(1)
+    groups, rep = aa.design_report(Y, 24, noise_block=3)
+    assert rep["noise_block"] == 3 and np.isfinite(rep["noise_se"]) and rep["noise_se"] > 0.0
+    assert rep["noise_gap"] == pytest.approx(noise.NOISE_SES * rep["noise_se"])
+    assert sorted(u for a, b in groups for u in a + b) == list(range(Y.shape[0]))
+
+
+def test_a_one_group_panel_has_no_noise_estimate_and_closes_the_exact_gap():
+    groups, rep = aa.design_report(_walk(2, n=4), 24, noise_block=3)
+    assert len(groups) == 1 and np.isnan(rep["noise_se"]) and rep["noise_gap"] == 0.0
+
+
+def test_a_block_that_leaves_one_block_of_the_window_is_refused():
+    from mlsynth.exceptions import MlsynthDataError
+    with pytest.raises(MlsynthDataError, match="block"):
+        aa.design_report(_walk(3), 24, noise_block=13)
+
+
+@settings(max_examples=12, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(5, 12), block=st.integers(1, 4))
+def test_the_stopped_design_covers_every_market_once_within_its_gap_of_the_optimum(seed, n, block):
+    Y = _walk(seed, n=n)
+    groups, rep = aa.design_report(Y, 24, noise_block=block)
+    _, exact = aa.design_report(Y, 24)
+    assert sorted(u for a, b in groups for u in a + b) == list(range(n))
+    tol = 1e-9 * max(1.0, abs(exact["objective_value"]))
+    assert exact["objective_value"] <= rep["objective_value"] + tol
+    assert rep["objective_value"] <= exact["objective_value"] + rep["noise_gap"] + tol
+
+
+def test_each_source_has_a_block_its_design_window_splits_into_two_or_more():
+    from mlsynth.utils.pangeo_helpers import noise
+    assert set(aa.NOISE_BLOCKS) == set(aa.WINDOWS)
+    assert aa.NOISE_BLOCKS["geolift"] == 7      # daily data: a week, so each block holds every weekday once
+    for source, (TD, _) in aa.WINDOWS.items():
+        assert noise.check_block(aa.NOISE_BLOCKS[source], TD, "ss_res") == aa.NOISE_BLOCKS[source]
+
+
+def test_a_study_records_its_design_solve():
+    Y = aa.load("walmart")
+    stopped = aa.run_study("walmart", 0, 2, data=Y, noise_block=1)
+    exact = aa.run_study("walmart", 0, 2, data=Y)
+    assert stopped["noise_block"] == 1 and stopped["noise_gap"] > 0.0 and exact["noise_block"] is None
+    for r in (stopped, exact):
+        assert r["design_seconds"] > 0.0 and r["search"] in ("proved", "certified")
+        assert set(aa.DESIGN_REPORT) <= set(r) and json.loads(json.dumps(r)) == r     # one JSON line per study
+    assert stopped["objective_value"] <= exact["objective_value"] + stopped["noise_gap"] * (1 + 1e-12)
+
+
+def test_the_summary_reports_the_design_time_tail_when_the_rows_carry_it():
+    rows = [dict(source="s", study=i, pairs=8, runs=10, design_seconds=float(i), **{k: 0.0 for k in aa.TESTS})
+            for i in range(1, 101)]
+    out = aa.summarize(rows)["s"]
+    assert out["design_seconds"] == pytest.approx((50.5, np.quantile(np.arange(1, 101), 0.99), 100.0, 5050.0))
+    old = [{k: v for k, v in r.items() if k != "design_seconds"} for r in rows]
+    assert "design_seconds" not in aa.summarize(old)["s"]
