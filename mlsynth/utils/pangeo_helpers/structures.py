@@ -198,6 +198,12 @@ class MipSolveReport:
         come from :mod:`.columns`.
     search_nodes : int or None
         Groups the search placed.
+    noise_se : float or None
+        With the noise stop (``noise_stop_block``), the design cost's resolution: the median jackknife standard error
+        of the cost difference to the design's closest neighbours (:mod:`.noise`); NaN when the design has no
+        neighbour. None without the stop, or when no search ran.
+    noise_gap : float or None
+        With the noise stop, the absolute gap the search closed: two noises, or ``requested_abs_gap`` when larger.
     """
 
     backend: str
@@ -217,6 +223,8 @@ class MipSolveReport:
     lagrangian_bound: Optional[float] = None
     search: Optional[str] = None
     search_nodes: Optional[int] = None
+    noise_se: Optional[float] = None
+    noise_gap: Optional[float] = None
 
     @classmethod
     def from_diagnostics(cls, d: Dict[str, Any]) -> "MipSolveReport":
@@ -236,6 +244,8 @@ class MipSolveReport:
             lagrangian_bound=d.get("lagrangian_bound"),
             search=d.get("search"),
             search_nodes=d.get("search_nodes"),
+            noise_se=d.get("noise_se"),
+            noise_gap=d.get("noise_gap"),
         )
 
 

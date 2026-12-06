@@ -332,6 +332,21 @@ class PANGEOConfig(BaseModel):
                     "upper bound is lower, so the design never gets worse, "
                     "and the certified gap is then measured from the better "
                     "design. Deterministic. 0 skips it.")
+    noise_stop_block: Optional[int] = Field(
+        default=None, ge=1, strict=True,
+        description="Stops the exact path's search (groups larger than "
+                    "pairs) at the design cost's resolution, when set: the "
+                    "periods per block of the estimation window left out in "
+                    "turn to estimate it (7 for a week of daily data, 1 for "
+                    "weekly data). The noise is the median jackknife "
+                    "standard error of the cost difference between the "
+                    "design and its closest two-market swaps; the proof and "
+                    "the certify rounds then stop once the design is within "
+                    "two of them of the optimum (a larger mip_abs_gap is "
+                    "kept), a difference the window cannot resolve. "
+                    "mip_reports carry noise_se and noise_gap. None (the "
+                    "default) leaves the search exact. Pairs (max_supergeo_"
+                    "size=1) have a closed form and no search.")
     recency_decay: float = Field(
         default=0.97, gt=0.0, le=1.0,
         description="Geometric recency-weight decay for objective='weighted' "
@@ -474,6 +489,10 @@ class PANGEOConfig(BaseModel):
         """The paper's objective is wired for pairs only: PANGEO's Q caps
         each half, while the paper caps the group at four with any split."""
         if self.objective == "supergeo_total":
+            if self.noise_stop_block is not None:
+                raise ValueError("noise_stop_block needs a cost summed over "
+                                 "periods; objective='supergeo_total' is a "
+                                 "squared difference of totals.")
             if self.max_supergeo_size != 1:
                 raise ValueError("objective='supergeo_total' supports pairs "
                                  "only: set max_supergeo_size=1.")

@@ -27471,3 +27471,309 @@ timeout = 900.0
   find = "                    borders=borders, verbose=verbose)[0]"
   replace = "                    borders=borders)[0]"
   models = "each stratum's solve running with no log under verbose"
+
+[[target]]
+name = "pangeo-noise"
+module-path = "mlsynth/utils/pangeo_helpers/noise.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_noise.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-refit-is-not-scaled-to-the-window"
+  find = "            out[:, b] = _ssr(G[:, keep], None) * (T / keep.sum())"
+  replace = "            out[:, b] = _ssr(G[:, keep], None)"
+  models = "each refit summed over T - L periods and compared with costs summed over T"
+
+  [[target.mutant]]
+  id = "a-weighted-refit-is-scaled-by-its-period-count"
+  find = "_ssr(G[:, keep], wk) * (float(w.sum()) / Wk) if Wk > 0.0"
+  replace = "_ssr(G[:, keep], wk) * (T / keep.sum()) if Wk > 0.0"
+  models = "a weighted cost scaled by periods left, not by the weight left, so a heavy block's refit is too small"
+
+  [[target.mutant]]
+  id = "the-gap-keeps-its-full-window-level"
+  find = "        R = X - X.mean(axis=1, keepdims=True)\n        return np.einsum(\"ij,ij->i\", R, R)"
+  replace = "        R = X\n        return np.einsum(\"ij,ij->i\", R, R)"
+  models = "the refit not removing the gap's level over the periods left (one centring pass, on the whole window)"
+
+  [[target.mutant]]
+  id = "a-weighted-gap-is-centred-unweighted"
+  find = "    R = X - (X @ w / float(w.sum()))[:, None]"
+  replace = "    R = X - X.mean(axis=1, keepdims=True)"
+  models = "a weighted refit about the unweighted level, not the level split_cost removes"
+
+  [[target.mutant]]
+  id = "an-r2-cost-is-refit-as-a-residual"
+  find = "            out[:, b] = np.where(st > _EPS, s / np.where(st > _EPS, st, 1.0), s)"
+  replace = "            out[:, b] = s"
+  models = "an r2 cost's refit without its denominator, the half A's variation"
+
+  [[target.mutant]]
+  id = "an-r2-cost-is-scaled-like-a-sum"
+  find = "            out[:, b] = np.where(st > _EPS, s / np.where(st > _EPS, st, 1.0), s)"
+  replace = "            out[:, b] = np.where(st > _EPS, s / np.where(st > _EPS, st, 1.0), s) * (T / keep.sum())"
+  models = "a ratio scaled to the whole window as if it were a sum over periods"
+
+  [[target.mutant]]
+  id = "an-r2-denominator-is-the-gap"
+  find = "s, st = _ssr(G[:, keep], None), _ssr(H[:, keep], None)"
+  replace = "s, st = _ssr(G[:, keep], None), _ssr(G[:, keep], None)"
+  models = "an r2 refit divided by the gap's own variation, so every refit is 1 and the noise 0"
+
+  [[target.mutant]]
+  id = "the-gap-adds-the-halves"
+  find = "        G[i] = H[i] - (uu[~ina] / uu[~ina].sum()) @ A[pos[~ina]]"
+  replace = "        G[i] = H[i] + (uu[~ina] / uu[~ina].sum()) @ A[pos[~ina]]"
+  models = "the refit scoring the sum of the halves' paths, not their difference"
+
+  [[target.mutant]]
+  id = "the-unit-weights-are-ignored"
+  find = "    u = np.ones(Y.shape[0]) if unit_weights is None else np.asarray(unit_weights, dtype=float)[pool.unit_indices]"
+  replace = "    u = np.ones(Y.shape[0])"
+  models = "each half's path an unweighted mean while the pool scored it weighted"
+
+  [[target.mutant]]
+  id = "the-panels-first-rows-are-read"
+  find = "    Y = np.asarray(Ypre, dtype=float)[pool.unit_indices]"
+  replace = "    Y = np.asarray(Ypre, dtype=float)[:pool.unit_indices.size]"
+  models = "an arm's refit reading the panel's first rows, not the arm's markets"
+
+  [[target.mutant]]
+  id = "the-last-block-takes-the-trailing-periods"
+  find = "        keep[b * block:(b + 1) * block] = False"
+  replace = "        keep[b * block:(b + 1) * block if b < B - 1 else T] = False"
+  models = "the T - BL trailing periods left out with the last block, not kept in every refit"
+
+  [[target.mutant]]
+  id = "the-jackknife-factor-is-the-sample-variances"
+  find = "np.sqrt((B - 1) / B * ((d - d.mean(axis=-1, keepdims=True)) ** 2).sum(axis=-1))"
+  replace = "np.sqrt(1 / (B - 1) * ((d - d.mean(axis=-1, keepdims=True)) ** 2).sum(axis=-1))"
+  models = "the leave-one-out spread scaled as a sample variance, not inflated by (B - 1) / B"
+
+  [[target.mutant]]
+  id = "the-jackknife-centres-on-every-neighbours-mean"
+  find = "np.sqrt((B - 1) / B * ((d - d.mean(axis=-1, keepdims=True)) ** 2).sum(axis=-1))"
+  replace = "np.sqrt((B - 1) / B * ((d - d.mean()) ** 2).sum(axis=-1))"
+  models = "each neighbour's recomputations centred on the mean over all neighbours, not their own"
+
+  [[target.mutant]]
+  id = "the-recomputed-difference-drops-the-designs-groups"
+  find = "    d = R[inv[:, 2]] + R[inv[:, 3]] - R[inv[:, 0]] - R[inv[:, 1]]"
+  replace = "    d = R[inv[:, 2]] + R[inv[:, 3]]"
+  models = "the standard error of the neighbour's cost, not of its difference from the design"
+
+  [[target.mutant]]
+  id = "the-median-is-over-every-neighbour"
+  find = "    return DesignNoise(float(np.median(se[near])), block, B, int(D.size), k)"
+  replace = "    return DesignNoise(float(np.median(se)), block, B, int(D.size), k)"
+  models = "the noise read from every swap, not the closest the search has to rule out"
+
+  [[target.mutant]]
+  id = "the-farthest-neighbours-are-read"
+  find = "    near = np.argsort(np.abs(D), kind=\"stable\")[:k]"
+  replace = "    near = np.argsort(-np.abs(D), kind=\"stable\")[:k]"
+  models = "the noise of the swaps farthest from the design"
+
+  [[target.mutant]]
+  id = "the-cheapest-neighbours-are-read"
+  find = "    near = np.argsort(np.abs(D), kind=\"stable\")[:k]"
+  replace = "    near = np.argsort(D, kind=\"stable\")[:k]"
+  models = "the closest neighbours ranked by signed D, so a poor design reads its far cheaper swaps"
+
+  [[target.mutant]]
+  id = "a-fifth-of-the-neighbours"
+  find = "    k = max(1, math.ceil(D.size / 10))"
+  replace = "    k = max(1, math.ceil(D.size / 5))"
+  models = "the median over the closest fifth, not the closest tenth"
+
+  [[target.mutant]]
+  id = "a-swap-skips-a-market"
+  find = "            for a in groups[i]:\n"
+  replace = "            for a in groups[i][1:]:\n"
+  models = "the first market of each group never traded"
+
+  [[target.mutant]]
+  id = "adjacent-groups-never-trade"
+  find = "        for j in range(i + 1, len(groups)):"
+  replace = "        for j in range(i + 2, len(groups)):"
+  models = "swaps between a group and the next one in the design left out"
+
+  [[target.mutant]]
+  id = "the-inverse-index-starts-at-singletons"
+  find = "    m = 2\n    while row >= math.comb(n, m):"
+  replace = "    m = 1\n    while row >= math.comb(n, m):"
+  models = "a pool row read as if the pool held single markets, so swaps trade the wrong groups"
+
+  [[target.mutant]]
+  id = "one-block-is-accepted"
+  find = "    if T // int(block) < 2:"
+  replace = "    if T // int(block) < 1:"
+  models = "a window of one block accepted, whose jackknife is 0 and stops the search at mip_abs_gap"
+
+  [[target.mutant]]
+  id = "a-zero-block-is-accepted"
+  find = "or not isinstance(block, (int, np.integer)) or block < 1:"
+  replace = "or not isinstance(block, (int, np.integer)) or block < 0:"
+  models = "noise_block=0 accepted and divided by"
+
+  [[target.mutant]]
+  id = "a-bool-is-a-block"
+  find = "    if isinstance(block, (bool, np.bool_)) or not isinstance"
+  replace = "    if not isinstance"
+  models = "noise_block=True read as a block of one period"
+
+  [[target.mutant]]
+  id = "the-paper-objective-is-refit"
+  find = "    if objective not in _OBJECTIVES:\n        raise MlsynthConfigError("
+  replace = "    if False:\n        raise MlsynthConfigError("
+  models = "a squared difference of totals refit as if it were a sum over periods"
+
+  [[target.mutant]]
+  id = "a-block-with-no-weight-divides-by-zero"
+  find = "_ssr(G[:, keep], wk) * (float(w.sum()) / Wk) if Wk > 0.0 else np.nan"
+  replace = "_ssr(G[:, keep], wk) * (float(w.sum()) / Wk)"
+  models = "a block whose periods carry all the weight leaving a refit over zero weight, with a warning"
+
+  [[target.mutant]]
+  id = "the-stop-is-one-noise"
+  find = "NOISE_SES = 2\n"
+  replace = "NOISE_SES = 1\n"
+  models = "the stop at one noise, not two"
+
+  [[target.mutant]]
+  id = "an-incomplete-pool-is-read"
+  find = "    if not pool.complete:"
+  replace = "    if False:"
+  models = "a pool missing groups, whose rows are not at column_index, read as if they were"
+
+[[target]]
+name = "pangeo-noise-stop"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_noise.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-stop-is-estimated-and-dropped"
+  find = "        gap = stop(rows_from)\n"
+  replace = "        stop(rows_from)\n"
+  models = "the noise reported while the proof and the certificate close the gap asked for"
+
+  [[target.mutant]]
+  id = "the-stop-stays-local"
+  find = "        nonlocal gap\n        z_from, rows_from = improve_start(z_from, rows_from)"
+  replace = "        z_from, rows_from = improve_start(z_from, rows_from)"
+  models = "the stop gap bound to polish's own name, so neither the proof nor the certificate sees it"
+
+  [[target.mutant]]
+  id = "the-noise-is-the-unimproved-starts"
+  find = "        z_from, rows_from = improve_start(z_from, rows_from)\n        gap = stop(rows_from)"
+  replace = "        gap = stop(rows_from)\n        z_from, rows_from = improve_start(z_from, rows_from)"
+  models = "the noise estimated on the start before POPMUSIC, not on the design the proof starts from"
+
+  [[target.mutant]]
+  id = "a-larger-asked-gap-is-dropped"
+  find = "        ab = max(float(mip_abs_gap), noise.NOISE_SES * nz.se) if"
+  replace = "        ab = noise.NOISE_SES * nz.se if"
+  models = "mip_abs_gap larger than the noise gap lowered to it"
+
+  [[target.mutant]]
+  id = "a-design-proved-early-reports-no-noise"
+  find = "        if noise_block is not None and \"noise_se\" not in info:\n            stop("
+  replace = "        if False:\n            stop("
+  models = "a design the quick search proved reported without its noise"
+
+  [[target.mutant]]
+  id = "the-first-mips-design-reports-no-noise"
+  find = "    if noise_block is not None and info[\"search\"] != \"off\" and \"noise_se\" not in info:"
+  replace = "    if False:"
+  models = "a design the first MIP proved reported without its noise"
+
+  [[target.mutant]]
+  id = "a-named-backend-reports-noise"
+  find = "    if noise_block is not None and info[\"search\"] != \"off\" and \"noise_se\" not in info:"
+  replace = "    if noise_block is not None and \"noise_se\" not in info:"
+  models = "a MIP backend with no search reporting a noise gap no search closed"
+
+  [[target.mutant]]
+  id = "a-short-window-is-scored-first"
+  find = "    if noise_block is not None:\n        noise_block = noise.check_block(noise_block, np.asarray(Ypre).shape[1], objective)"
+  replace = "    if False:\n        noise_block = noise.check_block(noise_block, np.asarray(Ypre).shape[1], objective)"
+  models = "a block the window cannot hold refused only after every group is scored"
+
+  [[target.mutant]]
+  id = "the-noise-is-not-logged"
+  find = "        say(\"noise: %.6g over the closest"
+  replace = "        (lambda *a: None)(\"noise: %.6g over the closest"
+  models = "verbose on and the noise stop not in the log"
+
+[[target]]
+name = "pangeo-noise-wiring"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_noise.py -q -p no:cacheprovider -x -W ignore -k \"strata or every_q or estimator\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-arms-solve-has-no-block"
+  find = "            idx, Y[:, e_idx], max_supergeo_size,\n            noise_block=noise_stop_block,\n"
+  replace = "            idx, Y[:, e_idx], max_supergeo_size,\n"
+  models = "noise_stop_block accepted while the arm's search runs exact"
+
+  [[target.mutant]]
+  id = "a-strata-solve-has-no-block"
+  find = "max_supergeo_size,\n                    noise_block=noise_stop_block,\n"
+  replace = "max_supergeo_size,\n"
+  models = "each stratum's search run exact under noise_stop_block"
+
+  [[target.mutant]]
+  id = "automatic-q-has-no-block"
+  find = "            inputs, min_pairs=min_pairs, fast=fast,\n            noise_stop_block=noise_stop_block,\n"
+  replace = "            inputs, min_pairs=min_pairs, fast=fast,\n"
+  models = "automatic Q designing every candidate exact under noise_stop_block"
+
+  [[target.mutant]]
+  id = "the-automatic-sweep-has-no-block"
+  find = "    run_kwargs = dict(\n        noise_stop_block=noise_stop_block,\n"
+  replace = "    run_kwargs = dict(\n"
+  models = "automatic Q's candidate designs not given the block"
+
+  [[target.mutant]]
+  id = "the-audit-sweep-has-no-block"
+  find = "        run_kwargs = dict(\n            noise_stop_block=noise_stop_block,\n"
+  replace = "        run_kwargs = dict(\n"
+  models = "the audit sweep beside a fixed Q designing each Q exact while the fit stops at its noise"
+
+[[target]]
+name = "pangeo-noise-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_noise.py -q -p no:cacheprovider -x -W ignore -k config"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-paper-objective-takes-a-block"
+  find = "            if self.noise_stop_block is not None:\n                raise ValueError("
+  replace = "            if False:\n                raise ValueError("
+  models = "noise_stop_block accepted with objective='supergeo_total' until the solve refuses it"
+
+  [[target.mutant]]
+  id = "a-text-block-is-coerced"
+  find = "        default=None, ge=1, strict=True,\n        description=\"Stops the exact path's search"
+  replace = "        default=None, ge=1,\n        description=\"Stops the exact path's search"
+  models = "noise_stop_block='7' coerced to 7"
+
+  [[target.mutant]]
+  id = "a-zero-block-passes-the-config"
+  find = "        default=None, ge=1, strict=True,\n        description=\"Stops the exact path's search"
+  replace = "        default=None, strict=True,\n        description=\"Stops the exact path's search"
+  models = "noise_stop_block=0 accepted by the config"
+
+[[target]]
+name = "pangeo-noise-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_noise.py -q -p no:cacheprovider -x -W ignore -k estimator"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-estimator-drops-the-block"
+  find = "popmusic_node_limit=self.config.popmusic_node_limit,\n                noise_stop_block=self.config.noise_stop_block,\n"
+  replace = "popmusic_node_limit=self.config.popmusic_node_limit,\n"
+  models = "PANGEOConfig.noise_stop_block accepted and never passed to the pipeline"
