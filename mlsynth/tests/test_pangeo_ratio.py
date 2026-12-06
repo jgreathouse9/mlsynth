@@ -221,6 +221,7 @@ def test_the_fit_reports_the_ratio_per_level_when_given_spend():
     t = e.ratio_summary()
     assert isinstance(t, pd.DataFrame) and t.loc["program", "iroas"] == r.iroas
     assert {"ci_lower", "ci_upper", "bounded", "is_interval", "p_value"} <= set(t.columns)
+    assert e.trimmed == {} and e.trimmed_summary().empty
 
 
 def test_without_spend_there_is_no_ratio():

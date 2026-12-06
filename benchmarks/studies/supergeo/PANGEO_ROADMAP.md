@@ -2816,11 +2816,19 @@ Items:
 
 ### Phase 6: Trimmed Match as an analysis estimator
 
-A separate estimator, own branch: the trimmed ratio estimator of Chen and Au
-("Robust causal inference for incremental return on ad spend with randomized geo
-experiments", Annals of Applied Statistics), with its confidence interval, for
-pairs and for supergeo pairs. Used by phase 5's simulations and by PANGEO's
-analysis of a finished experiment.
+Built as PANGEO's analysis option, not a separate estimator: `trimmed_match=True`
+beside `spend_col` reports the trimmed ratio estimator of Chen and Au ("Robust
+causal inference for incremental return on ad spend with randomized paired geo
+experiments", Annals of Applied Statistics 16(1), 2022), with its confidence
+interval, at every level PANGEO reports the ratio at (the program and each arm),
+in `results.effects.trimmed`. A level's pairs enter with their weighted
+DiD contrasts, `Y_k = w_k d_k` and `X_k = w_k d^S_k`, so with no trimming the
+estimate is the ratio's. One class was chosen because the analysis needs the
+design's pairs and coins, which PANGEO already reproduces from `assignment_seed`;
+a standalone class would have taken them from the user as a pair column. The
+core (`pangeo_helpers/trimmed_match.py`) takes the per-pair differences alone, so
+phase 7 calls it on google/trimmed_match's data directly. Follow-up: PANGEO
+accepting a stored design result, so the analysis does not re-solve the design.
 
 - Reference implementation: google/trimmed_match (Apache 2.0, "for research
   purposes only"), a C++ core with a Python wrapper built by bazel, tested with

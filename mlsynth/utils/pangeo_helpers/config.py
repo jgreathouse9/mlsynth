@@ -106,6 +106,32 @@ class PANGEOConfig(BaseModel):
                     "incremental return on ad spend (incremental outcome over "
                     "incremental spend) is reported per level with its "
                     "sign-flip confidence set (results.effects.ratio).")
+    trimmed_match: bool = Field(
+        default=False,
+        description="With spend_col, also report the Trimmed Match iROAS (Chen "
+                    "and Au 2022) per level (results.effects.trimmed): the root "
+                    "of the trimmed mean of the pairs' residuals, which a few "
+                    "pairs with outlying responses do not decide, with its "
+                    "interval at level 1 - power_alpha. Each pair enters with "
+                    "its weighted response and spend contrasts, so with no "
+                    "trimming the estimate is the ratio's.")
+    trim_rate: Optional[float] = Field(
+        default=None, ge=0.0, lt=0.5,
+        description="A fixed Trimmed Match trim rate lambda: m = ceil(n lambda) "
+                    "pairs are trimmed from each end. None chooses the rate per "
+                    "level, the one whose 50% interval is narrowest (Chen and "
+                    "Au, section 6). Needs trimmed_match.")
+    max_trim_rate: float = Field(
+        default=0.25, ge=0.0, lt=0.5,
+        description="Largest trim rate the data-driven choice considers. Needs "
+                    "trimmed_match.")
+    trim_rule: Literal["paper", "reference"] = Field(
+        default="paper",
+        description="'paper': Student t threshold and the trim rate minimising "
+                    "the 50% interval's width (Chen and Au 2022, sections 5.2 "
+                    "and 6). 'reference': google/trimmed_match's normal "
+                    "threshold, standard-error trim rule and wide-interval "
+                    "fallback. Needs trimmed_match.")
     weight_col: Optional[str] = Field(
         default=None,
         description="Per-unit aggregation weight column (e.g. population); "
@@ -444,6 +470,18 @@ class PANGEOConfig(BaseModel):
         if not cols or any(not c for c in cols) or len(set(cols)) != len(cols):
             raise ValueError(f"strata must name one column or several distinct ones, not {v!r}")
         return cols
+
+    @model_validator(mode="after")
+    def _trimmed_match_settings(self) -> "PANGEOConfig":
+        """Trimmed Match is computed on spend, and its settings mean nothing without it."""
+        if self.trimmed_match and self.spend_col is None:
+            raise ValueError("trimmed_match needs spend_col: Trimmed Match estimates the return on spend.")
+        given = {"trim_rate", "max_trim_rate", "trim_rule"} & self.model_fields_set
+        if given and not self.trimmed_match:
+            raise ValueError(f"{', '.join(sorted(given))} need trimmed_match=True.")
+        if self.trim_rate is not None and self.trim_rate > self.max_trim_rate:
+            raise ValueError(f"trim_rate {self.trim_rate} exceeds max_trim_rate {self.max_trim_rate}.")
+        return self
 
     @model_validator(mode="after")
     def _spend_is_a_separate_post_period_input(self) -> "PANGEOConfig":

@@ -12,10 +12,10 @@ not a treatment effect.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 import numpy as np
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ...config_models import DesignResult
 
@@ -375,6 +375,69 @@ class BorderShareReport:
     between_pairs: float
     total_border: float
     n_borders: int
+
+
+# --------------------------------------------------------------------------
+# Trimmed Match (Chen and Au 2022) on a level's pairs: trimmed_match.py
+# --------------------------------------------------------------------------
+
+class TrimCandidate(BaseModel):
+    """One trim rate on the grid the trim rate is chosen from."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    trim_rate: float = Field(..., description="The trim rate lambda of eq. (5.1).")
+    trimmed_per_side: int = Field(
+        ..., description="Pairs trimmed from each end of the ordered residuals, "
+                         "m = ceil(n lambda).")
+    estimate: float = Field(..., description="The Trimmed Match estimate at this trim rate, eq. (5.4).")
+    ci_lower: float = Field(..., description="Lower end of the interval (5.7) at the reporting level.")
+    ci_upper: float = Field(..., description="Upper end of the interval (5.7) at the reporting level.")
+    selection_width: Optional[float] = Field(
+        default=None,
+        description="Width of the 50% interval (5.7), which section 6 minimises "
+                    "to choose the trim rate. None under rule='reference' and for "
+                    "a fixed trim rate.")
+    std_error: Optional[float] = Field(
+        default=None,
+        description="The reference implementation's standard error, which its "
+                    "trim-rate rule minimises. Set under rule='reference' only.")
+
+
+class TrimmedMatchFit(BaseModel):
+    """Trimmed Match on the pair differences (Chen and Au 2022)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    estimate: float = Field(..., description="The iROAS estimate, eq. (5.4).")
+    ci_lower: float = Field(..., description="Lower end of the confidence interval; -inf when unbounded.")
+    ci_upper: float = Field(..., description="Upper end of the confidence interval; +inf when unbounded.")
+    level: float = Field(..., description="Confidence level of the interval.")
+    critical_value: float = Field(
+        ..., description="Threshold c on |T| in (5.7): a Student t quantile "
+                         "under rule='paper', a normal quantile under 'reference'.")
+    rule: Literal["paper", "reference"] = Field(..., description="Which trim-rate and interval rules were applied.")
+    trim_rate: float = Field(..., description="The trim rate used.")
+    trimmed_per_side: int = Field(..., description="Pairs trimmed from each end, m.")
+    max_trim_rate: float = Field(..., description="Largest trim rate the data-driven choice considered.")
+    data_driven: bool = Field(..., description="True when the trim rate was chosen from the data.")
+    std_error: Optional[float] = Field(
+        default=None, description="The reference implementation's standard error (rule='reference' only).")
+    n_pairs: int = Field(..., description="Number of matched pairs.")
+    candidates: List[TrimCandidate] = Field(
+        ..., description="Every trim rate considered, in increasing order; one "
+                         "entry for a fixed trim rate.")
+    epsilons: List[float] = Field(
+        ..., description="Residuals eps_i = Y_i - estimate * X_i, eq. (3.2), in pair order.")
+    trimmed_pairs: List[int] = Field(
+        ..., description="Positions of the pairs with the m smallest and m "
+                         "largest residuals at the estimate.")
+    wilcoxon_p: Optional[float] = Field(
+        default=None,
+        description="Wilcoxon signed-rank p-value for symmetry of the residuals "
+                    "about zero, section 8's check of Assumption 1. Approximate, "
+                    "since the residuals use the estimated iROAS. None when every "
+                    "residual is zero.")
 
 
 class PangeoResults(DesignResult):

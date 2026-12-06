@@ -1577,6 +1577,32 @@ the outcome. None of the inference sources covers ratios
 (PANGEO_ROADMAP.md, phase 5f, item 5); the test needs only fair coins and
 weights fixed before them.
 
+Trimmed Match. With ``trimmed_match=True`` beside ``spend_col``, each level also
+gets the Trimmed Match estimate of Chen and Au (2022),
+``results.effects.trimmed`` (``trimmed_summary()`` for the table). Pair
+:math:`k` enters with the response contrast :math:`Y_k=w_k d_k` and the spend
+contrast :math:`X_k=w_k d^{S}_k`, and for a candidate return :math:`\theta` its
+residual is :math:`Y_k-\theta X_k`. A pair's coin flips both of its contrasts
+and leaves its weight alone, so at the true return the residuals are symmetric
+about zero (the paper's Proposition 2). Trimmed Match drops the :math:`m` pairs
+with the largest residuals and the :math:`m` with the smallest, and takes the
+:math:`\theta` at which the mean of the rest is zero; when several do, it takes
+the one whose residuals are closest to symmetric. With :math:`m=0` the estimate
+is the ratio above, so one pair whose response jumped for reasons of its own
+moves the ratio and is trimmed here. The interval holds every :math:`\theta`
+at which the studentized trimmed mean stays below a Student :math:`t` threshold,
+at level :math:`1-` ``power_alpha``. The trim rate :math:`m/K` is chosen per
+level as the one whose 50% interval is narrowest, up to ``max_trim_rate``
+(default 0.25), or fixed by ``trim_rate``; ``trim_rule="reference"`` applies the
+rules of google/trimmed_match instead (a normal threshold, its standard error,
+its choice of rate and its 0.30 cap). Each fit lists the pairs it trimmed, as
+positions in the level's pair order (for the program, every arm's pairs in arm
+order), every rate it considered with that rate's estimate and interval, and a
+Wilcoxon signed-rank p-value for the symmetry of the residuals (the paper's
+section 8). When the return differs across pairs, trimming changes the
+quantity estimated toward the return of the pairs kept, so ``trimmed_per_side``
+is reported with the estimate (PANGEO_ROADMAP.md, phase 6).
+
 Why this estimator suits the supergeo gap
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -1888,6 +1914,10 @@ series move*, not on a single number.
 
 References
 ----------
+
+Chen, A., & Au, T. C. (2022). "Robust Causal Inference for Incremental
+Return on Ad Spend with Randomized Paired Geo Experiments." *Annals of
+Applied Statistics* 16(1):1-20.
 
 Chen, A., Doudchenko, N., Jiang, S., Stein, C., & Ying, B. (2023).
 "Supergeo Design: Generalized Matching for Geographic Experiments."
