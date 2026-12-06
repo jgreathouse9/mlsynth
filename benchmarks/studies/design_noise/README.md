@@ -46,8 +46,10 @@ for slow solves, as it is in PANGEO, where it is opt-in.
   design S0. The stop estimates its noise there, the way PANGEO estimates it at
   the design its proof starts from. SYNDES's searches hold a design before
   their first node (the two-way restarts, the per-unit best root fits), so the
-  first limit returns; MAREX's has none until it has priced or lifted, so its
-  probe doubles to 4, 8 or 16.
+  first limit returns: the two-way probe after its first node, with the
+  restarts' design, and the per-unit probe after 38 to 420 nodes, with the
+  design its search had found by then. MAREX's has none until it has priced or
+  lifted, so its probe doubles to 4, 8 or 16.
 - noise, at S0 and at the exact optimum S*: the cost difference
   D = f(S') - f(S) to each one-swap neighbour S' (a treated unit traded for a
   control) on the whole window; for the closest tenth of the neighbours by
@@ -168,9 +170,10 @@ it.
 
 - SYNDES two-way: build the stop, opt-in, the noise estimated at the
   restarts' design before the first node.
-- SYNDES per-unit: build the stop, opt-in, the noise estimated at the best
-  root fits' design. Its weak bound is a separate lead: the stop leaves 725 to
-  5,251 nodes.
+- SYNDES per-unit: build the stop, opt-in, the noise estimated at the design
+  the search holds after one modelled second, the probe's, which is where the
+  times above were measured; it was the optimum on five of the seven panels.
+  Its weak bound is a separate lead: the stop leaves 725 to 5,251 nodes.
 - MAREX: the rule holds, and the time it saves is large (34.1 to 183.6 s down
   to 7.9 to 51.2 s), but at 8 to 17% noise it accepts designs 6 to 12% dearer
   on GeoLift. Opt-in, with the noise estimated at the search's first incumbent,

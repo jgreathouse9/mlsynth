@@ -2693,13 +2693,13 @@ Items:
      makes longer (13.9 s to 15.1 s).
    - On solves under 5 s the noise estimate (1.5 to 5.7 s at 40 units) costs
      more than the search saves, so the stop stays opt-in, as in PANGEO.
-   - The noise at the first design a search holds is within 30% of the noise
-     at the optimum on every instance.
+   - The noise at the probe's design (the design a search holds when its
+     probe ends) is within 30% of the noise at the optimum on every instance.
 
    Next: the stop, opt-in, in SYNDES's two-way search (the noise at the
    restarts' design; branch `claude/syndes-noise-stop`), its per-unit search
-   (at the best root fits' design) and MAREX's (at its first incumbent), each
-   on its own branch; then the rule in the agents docs.
+   (at the design it holds after one modelled second) and MAREX's (at its
+   first incumbent), each on its own branch; then the rule in the agents docs.
 4. The A/A run at 1,000 studies, with the stop of item 2 or a node budget on
    the design solve (a design fixed before the coins keeps the test exact
    whether or not it is optimal). Done (2026-12-06), with the stop
