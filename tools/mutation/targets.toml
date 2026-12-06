@@ -27471,3 +27471,153 @@ timeout = 900.0
   find = "                    borders=borders, verbose=verbose)[0]"
   replace = "                    borders=borders)[0]"
   models = "each stratum's solve running with no log under verbose"
+
+[[target]]
+name = "pangeo-lost-markets"
+module-path = "benchmarks/studies/supergeo/lost_markets.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_lost_markets.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-group-weighs-one"
+  find = "weight=float(len(a) + len(b))"
+  replace = "weight=1.0"
+  models = "groups weighed equally instead of by market count, so the MDE is no longer the MDE of the ATT PANGEO reports, which weighs a group by its markets"
+
+  [[target.mutant]]
+  id = "the-level-reads-the-held-out-window"
+  find = "level=float(Y[list(a) + list(b), :TD].mean())"
+  replace = "level=float(Y[list(a) + list(b)].mean())"
+  models = "the MDE's denominator read over the whole panel, held-out periods included, so a design's MDE depends on data it is meant not to see"
+
+  [[target.mutant]]
+  id = "the-in-sample-variance-divides-by-TD"
+  find = "s2_in=float(e @ e) / (TD - 1)"
+  replace = "s2_in=float(e @ e) / TD"
+  models = "the in-sample sigma^2 without the degree of freedom its fitted level uses"
+
+  [[target.mutant]]
+  id = "the-held-out-residual-is-centred-on-itself"
+  find = "    r = gap[TD:] - delta"
+  replace = "    r = gap[TD:] - gap[TD:].mean()"
+  models = "the held-out residual taken about its own mean instead of the design-window level, which hides the drift of a group's gap after the design window: the part of the error a held-out check exists to see"
+
+  [[target.mutant]]
+  id = "rho-is-not-pooled"
+  find = "    rho = _pooled_ar1_rho([g.resid for g in groups])"
+  replace = "    rho = 0.0"
+  models = "the AR(1) correction dropped, so serially correlated gaps read as independent periods"
+
+  [[target.mutant]]
+  id = "the-design-window-term-is-dropped"
+  find = "    return rho, _variance_inflation(TP, rho) + _variance_inflation(TD, rho)"
+  replace = "    return rho, _variance_inflation(TP, rho)"
+  models = "the variance of the design-window level left out of the DiD contrast's variance"
+
+  [[target.mutant]]
+  id = "the-level-is-not-weighted"
+  find = "    level = float(w @ np.array([g.level for g in groups]))"
+  replace = "    level = float(np.mean([g.level for g in groups]))"
+  models = "the MDE's level averaged over groups while its variance weighs them by market count"
+
+  [[target.mutant]]
+  id = "drop-sees-one-lost-market"
+  find = "    return [g for g in groups if g.units.isdisjoint(lost)]"
+  replace = "    return [g for g in groups if g.units.isdisjoint(sorted(lost)[:1])]"
+  models = "exact subset recovery keeping a group that holds the second of two lost markets"
+
+  [[target.mutant]]
+  id = "a-one-sided-group-is-kept"
+  find = "        out.append([None] + ([group(Y, a, b, TD)] if a and b else []))"
+  replace = "        out.append([None] + ([group(Y, a, b, TD)] if a or b else []))"
+  models = "a repair that keeps a group with one empty half, which has no contrast"
+
+  [[target.mutant]]
+  id = "the-choice-takes-the-worst"
+  find = "    return min(combos, key=lambda c: c[0])[1]"
+  replace = "    return max(combos, key=lambda c: c[0])[1]"
+  models = "the chosen repair taking the largest in-sample MDE"
+
+  [[target.mutant]]
+  id = "the-choice-reads-the-held-out-window"
+  find = "            combos.append((mde(H, fac, \"s2_in\"), H))"
+  replace = "            combos.append((mde(H, fac, \"s2_out\"), H))"
+  models = "the repair chosen on the held-out window, data the choice cannot have when it is made, so its held-out MDE is chosen on the quantity it then reports"
+
+  [[target.mutant]]
+  id = "an-empty-repair-is-scored"
+  find = "        if H:\n            combos.append"
+  replace = "        if True:\n            combos.append"
+  models = "the repair that drops every group scored as a design"
+
+  [[target.mutant]]
+  id = "nothing-left-is-not-refused"
+  find = "    if not combos:\n"
+  replace = "    if False:\n"
+  models = "a scenario no repair survives reported as a bare min() of nothing"
+
+  [[target.mutant]]
+  id = "a-lost-market-outside-the-design-passes"
+  find = "    if not lost <= held:"
+  replace = "    if False:"
+  models = "a lost market the design does not hold accepted as a scenario that costs nothing"
+
+  [[target.mutant]]
+  id = "two-groups-are-accepted"
+  find = "    if len(G) < 3:"
+  replace = "    if len(G) < 2:"
+  models = "a design some pair empties accepted by the study"
+
+  [[target.mutant]]
+  id = "a-shared-market-passes"
+  find = "    if len(units) != len(set(units)):"
+  replace = "    if False:"
+  models = "a design with a market in two groups accepted"
+
+  [[target.mutant]]
+  id = "halves-may-overlap"
+  find = "    if not a or not b or set(a) & set(b):"
+  replace = "    if not a or not b:"
+  models = "a group whose halves share a market accepted"
+
+  [[target.mutant]]
+  id = "one-period-on-a-side-passes"
+  find = "    if not 2 <= TD <= T - 2:"
+  replace = "    if not 1 <= TD <= T - 1:"
+  models = "a split with one period on a side, whose sigma^2 divides by zero"
+
+  [[target.mutant]]
+  id = "scenarios-repeat-a-market"
+  find = "    return list(itertools.combinations(sorted(int(u) for u in markets), size))"
+  replace = "    return list(itertools.combinations_with_replacement(sorted(int(u) for u in markets), size))"
+  models = "a pair scenario that loses one market twice"
+
+  [[target.mutant]]
+  id = "the-worst-is-the-mildest"
+  find = "            out[f\"{tag}_worst\"] = float(max(v))"
+  replace = "            out[f\"{tag}_worst\"] = float(min(v))"
+  models = "the worst scenario reported as the mildest"
+
+  [[target.mutant]]
+  id = "the-median-is-the-mean"
+  find = "            out[f\"{tag}_median\"] = float(np.median(v))"
+  replace = "            out[f\"{tag}_median\"] = float(np.mean(v))"
+  models = "the typical scenario reported as the mean, which the worst scenarios pull up"
+
+  [[target.mutant]]
+  id = "markets-lost-counts-the-lost"
+  find = "            lost_markets.append(sum(len(g.units) for g in G if not g.units.isdisjoint(lost)))"
+  replace = "            lost_markets.append(len(lost))"
+  models = "the markets a drop costs counted as the markets lost, not the markets in the groups dropped"
+
+  [[target.mutant]]
+  id = "the-design-sees-the-held-out-window"
+  find = "    g, d = columns.solve_exact(np.arange(Y.shape[0]), Y[:, :TD], 2)"
+  replace = "    g, d = columns.solve_exact(np.arange(Y.shape[0]), Y, 2)"
+  models = "the study's design solved on the whole panel, so the held-out window is not held out"
+
+  [[target.mutant]]
+  id = "the-quartiles-swap"
+  find = "            out[src][k] = (float(np.median(x)), float(np.quantile(x, 0.25)), float(np.quantile(x, 0.75)),"
+  replace = "            out[src][k] = (float(np.median(x)), float(np.quantile(x, 0.75)), float(np.quantile(x, 0.25)),"
+  models = "the summary's quartiles reported in the wrong order"
