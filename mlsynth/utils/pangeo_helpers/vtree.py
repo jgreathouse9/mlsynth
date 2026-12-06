@@ -58,8 +58,9 @@ of :mod:`.columns`, repeated at every node with the node's multipliers.
 
 Child order. A node tries its groups in ascending order of :math:`c_G - \\sum_{i \\in G} \\pi_i` at the multipliers
 its volume steps end at (:math:`\\sigma` enters every group alike and is left out), ties in the order the groups are
-handed in. From an incumbent no design beats, a node's groups and multipliers follow from its parent's alone, so the
-tree places the same nodes in any order; the order decides how soon a tree that can improve its incumbent does.
+handed in. From an incumbent no design beats, a node's groups and multipliers follow from its parent's alone, so
+without the covered-set table (below) the tree places the same nodes in any order; with it, the order also decides
+which of two paths to the same units is cut. The order decides how soon a tree that can improve its incumbent does.
 Measured end to end with every default, single-threaded, against the order of cost, on seven 75-airport Q = 2 arms
 and two 48-market Masini Q = 2 arms: every arm returned the same proved optimum, in 877 s against 914 s in all.
 Single arms moved either way, from 0.61 to 1.26 times their time, because POPMUSIC seeds its next cluster by position
@@ -67,6 +68,24 @@ in the design, where a cover's groups sit in the order its tree reached them, so
 path. With that path held fixed (covers taken in row order), one airport arm's 149 POPMUSIC trees placed 1.45 against
 1.87 million nodes, and its slowest tree placed 53 thousand nodes against 344 thousand, its last improvement at node
 46,825 against 342,798.
+
+Covered-set table. A node's completions are the covers of the units it leaves by the groups it may still use, with
+enough groups for the cardinality row, and a design's cost is a sum over its groups. So two nodes that cover the same
+units in the same number of groups have the same completions, except for groups reduced-cost fixing dropped along one
+path and not the other, and fixing drops a group from a path only when every completion of that path through the
+group reaches the target. A node whose lower bound on its groups' cost reaches the upper bound on the cost of an
+earlier node with the same units and depth therefore needs no search: each of its completions costs at least the
+same completion of the earlier node, which the tree has already searched or pruned against a target no lower than
+the current one (depth first, the earlier node's subtree is closed before the later node is placed, and the later
+node is not inside it, since every node there covers more units). The tree keeps, for each set of covered units and
+depth it places, the least upper bound on the cost of a path that reached it, and cuts a node the entry rules out
+when it is placed, before it is bounded; designs are not kept. This is the state of the polyomino-fence dynamic
+program of Langlois-Remillard, Muessig, Podhaisky, Roldan, Rote et al., "Optimal Polyomino Fences"
+(arXiv:2611.16883v1, section 3.3), which records the pieces used and not their order because the objective so far
+is a sum. The depth is in the key because the cardinality row's completions depend on it, and both bounds are
+rounded outward as a design's are (Rigour, below). The table is open-addressed: at most ``TABLE_ENTRIES`` sets, from
+``TABLE_START`` slots doubled while more than half are held, probed linearly from a multiply and xor-shift hash of
+the set's words and the depth. A set placed once the table is full is not kept, which loses cuts and nothing else.
 
 Rigour. Groups are bounded on the lower bounds of their exact costs and designs kept on their upper bounds
 (:class:`.columns.ColumnPool`). Each reduced cost is a sum of at most ``2Q + 2`` terms, so its computed value lies
@@ -76,9 +95,9 @@ Stability of Numerical Algorithms", 2nd ed., SIAM, 2002, Lemma 3.1; Rump, Acta N
 2.1), with :math:`\\gamma_k` inflated past its own rounding as :mod:`.cover` does. A node is pruned, and a group fixed
 out, only when that lower end reaches the incumbent. ``test_pangeo_vtree.py`` checks the bound against exact
 rational arithmetic on inputs with levels to :math:`10^{15}` and differences to :math:`10^{-9}` of them. A tree that
-ends under its node cap has seen every design over the groups searched that could beat the incumbent, so the least of
-its upper bound and the lowest design lower bound it reached is a rigorous lower bound on the optimum over those
-groups.
+ends under its node cap has seen every design over the groups searched that could beat the incumbent, except designs
+below a node the table cut, each of which costs at least a design it has seen or pruned; so the least of its upper
+bound and the lowest design lower bound it reached is a rigorous lower bound on the optimum over those groups.
 
 Measured from the optimum (one arm, 42 estimation periods, single-threaded), against the gated cover search: 24 s
 against 573 s on a 40-geo Q = 3 arm (41 thousand nodes against 48 million), 0.98 s against 12.6 s at 50 geos and
@@ -129,6 +148,16 @@ PRICING_KAPPA = 4.0
 
 #: The kernel writes the progress array (:func:`.cover.new_progress`) every this many nodes.
 PROGRESS_EVERY = 1024
+
+#: The covered-set table holds at most this many sets in one tree; 0 switches it off. Its slots, twice as many
+#: rounded up to a power of two, each hold the set's words, a depth and a bound: 24 MB at 64 units or fewer, 32 MB
+#: to 128.
+TABLE_ENTRIES = 2 ** 19
+
+#: The table starts with this many slots (rounded up to a power of two) and doubles while more than half are held.
+TABLE_START = 1024
+
+_TABLE_MAX = 2 ** 40
 
 _U = 2.0 ** -53
 _ETA = 2.0 ** -1074
@@ -441,12 +470,73 @@ def _low(x, ax, m):  # pragma: no cover - compiled
     return x - (_gam(m + 2) * ax + _gam(2) * abs(x) + _ETA)
 
 
+@njit(cache=_CACHE)
+def _up(x, ax, m):  # pragma: no cover - compiled; tested directly
+    """An upper bound on a sum of m terms computed as x, with ax the sum of their magnitudes."""
+    return x + (_gam(m + 2) * ax + _gam(2) * abs(x) + _ETA)
+
+
+@njit(cache=_CACHE)
+def _hash(key, dd):  # pragma: no cover - compiled; checked through _slot
+    """A 64-bit hash of a covered set's words and a depth: a multiply and xor-shift mix after each word."""
+    h = np.uint64(dd) * np.uint64(0x9E3779B97F4A7C15)
+    for w in range(key.size):
+        h ^= key[w]
+        h = (h ^ (h >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
+        h = (h ^ (h >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
+        h ^= h >> np.uint64(31)
+    return h
+
+
+@njit(cache=_CACHE)
+def _probe(tkey, tdep, key, dd, i):  # pragma: no cover - compiled; tested directly
+    """The first slot from slot i on, wrapping around the table, that holds the set ``key`` at depth ``dd`` or is
+    free (depth 0). The table always has a free slot, so the probe ends."""
+    mask = tdep.size - 1
+    while True:
+        if tdep[i] == 0:
+            return i
+        if tdep[i] == dd:
+            same = True
+            for w in range(key.size):
+                if tkey[i, w] != key[w]:
+                    same = False
+                    break
+            if same:
+                return i
+        i = (i + 1) & mask
+
+
+@njit(cache=_CACHE)
+def _slot(tkey, tdep, key, dd):  # pragma: no cover - compiled; tested directly
+    """The slot of the set ``key`` at depth ``dd``: where the table holds it, or the free slot it goes to."""
+    return _probe(tkey, tdep, key, dd, np.int64(_hash(key, dd) & np.uint64(tdep.size - 1)))
+
+
+@njit(cache=_CACHE)
+def _grow(tkey, tdep, tval):  # pragma: no cover - compiled; tested directly
+    """The table on twice as many slots, every set it holds at its slot there with its bound."""
+    size = 2 * tdep.size
+    W = tkey.shape[1]
+    nk = np.zeros((size, W), dtype=np.uint64)
+    nd = np.zeros(size, dtype=np.int64)
+    nv = np.zeros(size)
+    for i in range(tdep.size):
+        if tdep[i] != 0:
+            s = _slot(nk, nd, tkey[i], tdep[i])
+            for w in range(W):
+                nk[s, w] = tkey[i, w]
+            nd[s] = tdep[i]
+            nv[s] = tval[i]
+    return nk, nd, nv
+
+
 @njit(cache=_CACHE, nogil=True)
 def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - compiled; checked through search
-          fix, node_limit, prog, every, kappa, rel, ab):
+          fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart):
     """Depth-first search with a volume bound at every node, pruned at the incumbent's gap target
-    (:func:`.cover.gap_target` with ``rel`` and ``ab``). Returns (status, best, design positions, nodes,
-    lowest leaf lower bound)."""
+    (:func:`.cover.gap_target` with ``rel`` and ``ab``), and a covered-set table of at most ``tcap`` sets from
+    ``tstart`` slots. Returns (status, best, design positions, nodes, lowest leaf lower bound)."""
     C, W = mem.shape
     Wd = gm.shape[1]
     D = n // 2 + 2
@@ -464,6 +554,8 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     unc = np.zeros((D + 1, Wd), dtype=np.uint64)
     flo = np.zeros(D + 1)
     fab = np.zeros(D + 1)
+    fup = np.zeros(D + 1)                     # the chosen groups' upper costs, summed as flo sums the lower
+    fua = np.zeros(D + 1)
     chosen = np.empty(D + 1, dtype=np.int64)
     design = np.empty(D + 1, dtype=np.int64)
     dsize = 0
@@ -486,6 +578,17 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     lowest = np.inf
     nodes = 0
     status = 0
+    tmax = 2                                   # the table's most slots: at least twice the sets it holds
+    while tmax < 2 * tcap:
+        tmax *= 2
+    ts = 2
+    while ts < tstart and ts < tmax:
+        ts *= 2
+    tkey = np.zeros((ts, Wd), dtype=np.uint64)
+    tdep = np.zeros(ts, dtype=np.int64)        # a slot's depth, 0 when free
+    tval = np.zeros(ts)
+    tn = 0
+    kid = np.empty(Wd, dtype=np.uint64)
     for j in range(C):
         buf[j] = j
     nopen[0] = C
@@ -528,7 +631,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                     lw = _low(ls, la, d + 1)
                     if lw < lowest:
                         lowest = lw
-                    up = us + (_gam(d + 3) * ua + _gam(2) * abs(us) + _ETA)
+                    up = _up(us, ua, d + 1)
                     if up < best:
                         best = up
                         tgt = _gap_target(best, rel, ab)
@@ -536,6 +639,27 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                         for e in range(d + 1):
                             design[e] = chosen[e]
                 continue
+            us = fup[d] + cup[a]
+            ua = fua[d] + abs(cup[a])
+            if tcap > 0:                       # the covered-set table: the same units in d + 1 groups, no dearer
+                for w in range(Wd):
+                    kid[w] = unc[d, w] & ~gm[a, w]
+                dk = d + 1
+                i = _slot(tkey, tdep, kid, dk)
+                if tdep[i] != 0:
+                    if tval[i] <= _low(flo[d] + clo[a], fab[d] + abs(clo[a]), dk):
+                        continue
+                    upk = _up(us, ua, dk)
+                    if upk < tval[i]:
+                        tval[i] = upk
+                elif tn < tcap:
+                    for w in range(Wd):
+                        tkey[i, w] = kid[w]
+                    tdep[i] = dk
+                    tval[i] = _up(us, ua, dk)
+                    tn += 1
+                    if 2 * tn > tdep.size and tdep.size < tmax:
+                        tkey, tdep, tval = _grow(tkey, tdep, tval)
             need = off[d] + nopen[d] + nopen[d]
             if need > buf.size:                # grow the open-group stack for the child's list
                 nb = np.empty(2 * need, dtype=np.int64)
@@ -561,6 +685,8 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 unc[d + 1, w] = unc[d, w] & ~gm[a, w]
             flo[d + 1] = flo[d] + clo[a]
             fab[d + 1] = fab[d] + abs(clo[a])
+            fup[d + 1] = us
+            fua[d + 1] = ua
             d += 1
         enter = False
         # bound the node at depth d
@@ -647,7 +773,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
 
 def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterations: Optional[int] = None,
            fix: bool = True, progress: Optional[np.ndarray] = None, kappa: Optional[float] = None,
-           rel_gap: float = 0.0, abs_gap: float = 0.0) -> CoverSearch:
+           rel_gap: float = 0.0, abs_gap: float = 0.0, table_entries: Optional[int] = None) -> CoverSearch:
     """Search the exact covers of the arm by the pool rows ``keep`` for one with at least ``k`` groups whose upper
     bound is below ``best_up``, bounding every node by the volume algorithm from ``root``'s duals (``pi``,
     ``sigma``), at most ``iterations`` steps a node (``ITERATIONS`` when None), dropping groups by reduced cost at
@@ -657,7 +783,8 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     when None) sets how far the multipliers move between passes over every open group; it changes the time taken
     and nothing else, and 0 prices every group at every step. ``rel_gap`` and ``abs_gap`` prune against the
     incumbent's gap target as :func:`.cover.search` does, and ``lower`` is then the least of the last incumbent's
-    target and the lowest leaf bound."""
+    target and the lowest leaf bound. ``table_entries`` (``TABLE_ENTRIES`` when None, 0 for none) is the most sets
+    the covered-set table holds; it changes the nodes placed and no bound's rigour."""
     if int(node_limit) < 0:
         raise MlsynthConfigError(f"node_limit must be non-negative; got {node_limit}.")
     steps = ITERATIONS if iterations is None else int(iterations)
@@ -668,6 +795,12 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
         raise MlsynthConfigError(f"kappa must be finite and non-negative; got {kappa}.")
     cover._check_progress(progress)
     cover.check_gap(rel_gap, abs_gap)
+    if table_entries is not None and (isinstance(table_entries, bool)
+                                      or not isinstance(table_entries, (int, np.integer))):
+        raise MlsynthConfigError(f"table_entries must be an integer; got {table_entries!r}.")
+    tcap = int(TABLE_ENTRIES if table_entries is None else table_entries)
+    if not 0 <= tcap <= _TABLE_MAX:
+        raise MlsynthConfigError(f"table_entries must be from 0 to 2**40; got {tcap}.")
     prog = cover.new_progress() if progress is None else progress
     base = float(prog[cover.P_TOTAL])
     prog[cover.P_SEARCHES] += 1.0
@@ -687,7 +820,8 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
             mem, _group_masks(mem, _words(n)), np.ascontiguousarray(pool.cost_lo[keep], dtype=float),
             np.ascontiguousarray(pool.cost_up[keep], dtype=float), n, int(k),
             np.ascontiguousarray(root.pi, dtype=float), float(max(root.sigma, 0.0)), float(best_up), steps,
-            bool(fix), int(node_limit), prog, max(int(PROGRESS_EVERY), 1), kap, float(rel_gap), float(abs_gap))
+            bool(fix), int(node_limit), prog, max(int(PROGRESS_EVERY), 1), kap, float(rel_gap), float(abs_gap), tcap,
+            int(TABLE_START))
         res = CoverSearch("node_limit" if st else "proved", keep[pos], float(upper),
                           float(min(cover.gap_target(float(upper), float(rel_gap), float(abs_gap)), lowest)),
                           int(nodes), stage="volume")
