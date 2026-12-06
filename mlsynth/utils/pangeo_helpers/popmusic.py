@@ -12,6 +12,8 @@ bound, with as many groups as the rest of the design leaves short of the floor k
 are in no cover below the bound, so a tree run to its proof finds a cover in the same cases, at the same upper bound,
 as over every group inside the cluster. A cover found there replaces the cluster's groups, its upper bound is below
 theirs, so the design's bound never rises, and the groups it brings in seed clusters of their own in the same pass.
+They join the design in row order, so the clusters drawn after it depend on the cover found and not on the order a
+tree reached its groups, which changes with the groups a tree is handed and the order it visits them.
 A cluster searched before at the same floor with no cover taken is not searched again: its tree would give the same
 answer, in at most the nodes it spent. ``dim`` starts at ``alpha`` and grows by ``delta`` after each pass, while it
 is below the arm's size, and every tree draws on one node budget, so the result is the same on every machine.
@@ -252,7 +254,7 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
             subs += 1
             nodes += int(res.nodes)
             left -= int(res.nodes)
-            new = [int(j) for j in srows[res.rows]]
+            new = sorted(int(j) for j in srows[res.rows])     # row order: the run follows the covers
             if new and _upper(pool, new) < old:
                 inside = set(part)
                 design = [j for i, j in enumerate(design) if i not in inside] + new

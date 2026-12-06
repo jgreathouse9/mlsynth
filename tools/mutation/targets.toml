@@ -27291,3 +27291,9 @@ timeout = 900.0
   find = "_kept(sub, pi[U], Fraction(best))"
   replace = "_kept(sub, pi, Fraction(best))"
   models = "the filter reads the arm's duals by position, not the cluster's markets' duals"
+
+  [[target.mutant]]
+  id = "a-cover-joins-in-its-trees-order"
+  find = "new = sorted(int(j) for j in srows[res.rows])"
+  replace = "new = [int(j) for j in srows[res.rows]]"
+  models = "a taken cover's groups join the design in the order its tree reached them, so the clusters drawn after it follow the tree's search order"

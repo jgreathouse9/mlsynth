@@ -5,13 +5,16 @@ the certify rounds. In each pass every group of the design seeds one cluster, th
 centroid of their markets' centred paths up to ``dim`` markets, and each cluster's markets are re-covered exactly with
 the volume tree over the groups inside them that the cluster's bound cannot exclude by reduced cost, keeping the
 design's group floor ``k``. A cover is taken only when its
-rigorous upper bound is below the cluster's, and the groups it brings in seed clusters of their own in the same pass.
+rigorous upper bound is below the cluster's, its groups join the design in row order, and the groups it brings in
+seed clusters of their own in the same pass.
 A cluster already searched at the same floor without a cover taken is not searched again. ``dim`` starts at
 ``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size, and the passes share one node
 budget. The oracle is the plain cover search over every group, run to its proof.
 """
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import itertools
 import warnings
 from fractions import Fraction
@@ -519,6 +522,121 @@ def test_improve_is_deterministic():
     a = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**5, alpha=4, delta=2)
     b = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**5, alpha=4, delta=2)
     assert a["rows"].tolist() == b["rows"].tolist() and a["nodes"] == b["nodes"]
+
+
+# --- the order a tree lists a cover's groups in -------------------------------------------------------------------
+def _listed(monkeypatch, order):
+    """Every tree's cover handed back to POPMUSIC in another order (``order`` maps the rows to their new order), and
+    the clusters searched recorded as (markets, floor), in turn."""
+    real, searched, markets = vtree.search, [], _markets(monkeypatch)
+
+    def search(sub, duals, keep, floor, best_up, limit, progress=None):
+        res = real(sub, duals, keep, floor, best_up, limit, progress=progress)
+        searched.append((markets[-1], int(floor)))
+        return dataclasses.replace(res, rows=order(np.asarray(res.rows)))
+    monkeypatch.setattr(popmusic.vtree, "search", search)
+    return searched
+
+
+def _markets(monkeypatch):
+    """The markets of every cluster handed to :func:`popmusic.subproblem`, in turn."""
+    real, seen = popmusic.subproblem, []
+
+    def subproblem(pool, U, Q):
+        seen.append([int(u) for u in U])
+        return real(pool, U, Q)
+    monkeypatch.setattr(popmusic, "subproblem", subproblem)
+    return seen
+
+
+def test_a_cover_taken_joins_the_design_in_row_order(monkeypatch):
+    """One cover taken, listed backwards by its tree: the design is the groups outside the cluster in their order,
+    then the cover's groups in row order."""
+    n, Q = 14, 2
+    Y, _, pool, k, root = _arm(8, n, Q)
+    rows = _seed_design(pool, n)
+    real, first, markets = vtree.search, [], _markets(monkeypatch)
+
+    def search(sub, duals, keep, floor, best_up, limit, progress=None):
+        none = cover.CoverSearch("proved", np.empty(0, dtype=np.int64), float(best_up), float(best_up), 0)
+        if first:                                              # one cover only: every later tree finds none
+            return none
+        res = real(sub, duals, keep, floor, best_up, limit, progress=progress)
+        if res.rows.size < 2:                                  # nor does any tree before it
+            return none
+        first.append(markets[-1])
+        return dataclasses.replace(res, rows=np.asarray(res.rows)[::-1])
+    monkeypatch.setattr(popmusic.vtree, "search", search)
+    out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**5, alpha=4, delta=2)
+    assert out["improved"] == 1
+    U = set(first[0])
+    outside = [j for j in rows.tolist() if not set(_units(pool, j)) <= U]
+    got = out["rows"].tolist()
+    tail = got[len(outside):]
+    assert got[:len(outside)] == outside and len(tail) > 1 and tail == sorted(tail)
+
+
+def test_smoke_popmusic_searches_the_same_clusters_however_its_trees_list_their_covers(monkeypatch):
+    n, Q = 14, 2
+    Y, _, pool, k, root = _arm(8, n, Q)
+    rows = _seed_design(pool, n)
+    runs = []
+    for order in (lambda r: r, lambda r: r[::-1]):
+        searched = _listed(monkeypatch, order)
+        out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**5, alpha=4, delta=2)
+        runs.append((list(searched), out))
+        monkeypatch.undo()
+    (sa, a), (sb, b) = runs
+    assert a["improved"] > 1
+    assert sa == sb and a["rows"].tolist() == b["rows"].tolist() and a["nodes"] == b["nodes"]
+
+
+@contextlib.contextmanager
+def _listing(order):
+    """As :func:`_listed`, patched for the block it runs (a ``hypothesis`` example cannot take ``monkeypatch``)."""
+    real_search, real_sub, searched, markets = vtree.search, popmusic.subproblem, [], []
+
+    def subproblem(pool, U, Q):
+        markets.append([int(u) for u in U])
+        return real_sub(pool, U, Q)
+
+    def search(sub, duals, keep, floor, best_up, limit, progress=None):
+        res = real_search(sub, duals, keep, floor, best_up, limit, progress=progress)
+        searched.append((markets[-1], int(floor)))
+        return dataclasses.replace(res, rows=order(np.asarray(res.rows)))
+    popmusic.subproblem, vtree.search = subproblem, search
+    try:
+        yield searched
+    finally:
+        popmusic.subproblem, vtree.search = real_sub, real_search
+
+
+_ORDERS = {"reverse": lambda r: r[::-1], "roll": lambda r: np.roll(r, 1),
+           "shuffle": lambda r: np.random.default_rng(r.size).permutation(r)}
+
+
+@settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(8, 14), Q=st.integers(1, 3), alpha=st.integers(2, 6),
+       delta=st.integers(1, 3), budget=st.sampled_from([400, 10**8]), order=st.sampled_from(sorted(_ORDERS)))
+def test_property_popmusic_follows_the_covers_its_trees_find_not_the_order_they_list_them(seed, n, Q, alpha, delta,
+                                                                                         budget, order):
+    """Property: whatever order its trees list a cover's groups in, POPMUSIC searches the same clusters at the same
+    floors, takes the same covers in the same nodes, and returns the same design, with the budget binding or not."""
+    if not columns.feasible(n, Q, 1):
+        return
+    Y, _, pool, k, root = _arm(seed, n, Q)
+    start = _start(pool, root, k, Q, n)
+    if start is None:
+        return
+    runs = []
+    for listed in (lambda r: r, _ORDERS[order]):
+        with _listing(listed) as searched:
+            out = popmusic.improve(pool, root, k, Q, start, _paths(Y), budget, alpha=alpha, delta=delta)
+        runs.append((searched, out))
+    (sa, a), (sb, b) = runs
+    assert sa == sb
+    assert all(a[key] == b[key] for key in ("nodes", "improved", "passes", "subproblems", "skipped", "trace"))
+    assert a["rows"].tolist() == b["rows"].tolist() and a["upper"] == b["upper"]
 
 
 # --- unit: the wiring in solve_exact ------------------------------------------------------------------------------
