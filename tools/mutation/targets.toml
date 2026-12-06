@@ -27642,9 +27642,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "an-incomplete-pool-is-read"
-  find = "    if not pool.complete or pool.full_rows is not None:"
-  replace = "    if not pool.complete:"
-  models = "a pool past the column limit, whose rows are not at column_index, read as if they were"
+  find = "    if not pool.complete:"
+  replace = "    if False:"
+  models = "a pool missing groups, whose rows are not at column_index, read as if they were"
 
 [[target]]
 name = "pangeo-noise-stop"

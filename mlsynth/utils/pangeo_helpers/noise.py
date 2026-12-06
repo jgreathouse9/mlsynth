@@ -208,7 +208,7 @@ def design_noise(pool: columns.ColumnPool, rows: Sequence[int], Ypre: np.ndarray
     Y = np.asarray(Ypre)
     T = Y.shape[1]
     block = check_block(block, T, objective)
-    if not pool.complete or pool.full_rows is not None:
+    if not pool.complete:
         raise ValueError("design_noise needs a complete pool, every group at its column_index row.")
     sw = swaps(rows, pool.unit_indices.size)
     B = T // block
