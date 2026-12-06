@@ -6,10 +6,12 @@ again before the certify rounds when the proof stops at its cap with a different
 the design seeds one cluster (:func:`cluster`): the seed and the groups nearest it by the centroid of their markets'
 centred paths, while the cluster holds at most ``dim`` markets. The seeds are drawn at random from the groups that
 have not seeded a cluster at this size. Each cluster's markets are re-covered exactly: the volume-bound tree
-(:func:`.vtree.search`) over every group inside them (:func:`subproblem`), from the arm root's duals on those markets,
-searching below the cluster's own rigorous upper bound, with as many groups as the rest of the design leaves short of
-the floor k. A cover found there replaces the cluster's groups, its upper bound is below theirs, so the design's
-bound never rises, and the groups it brings in seed clusters of their own in the same pass. A cluster searched before
+(:func:`.vtree.search`) from the arm root's duals on those markets, searching below the cluster's own rigorous upper
+bound, with as many groups as the rest of the design leaves short of the floor k, over the groups inside them
+(:func:`subproblem`) whose reduced cost at those duals that bound cannot exclude (:func:`_kept`). The groups left out
+are in no cover below the bound, so a tree run to its proof finds a cover in the same cases, at the same upper bound,
+as over every group inside the cluster. A cover found there replaces the cluster's groups, its upper bound is below
+theirs, so the design's bound never rises, and the groups it brings in seed clusters of their own in the same pass. A cluster searched before
 at the same floor with no cover taken is not searched again: its tree would give the same answer, in at most the
 nodes it spent. ``dim`` starts at ``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size,
 and every tree draws on one node budget, so the result is the same on every machine.
@@ -183,6 +185,15 @@ def _upper(pool, rows) -> Fraction:
     return sum((Fraction(float(pool.cost_up[j])) for j in rows), Fraction(0))
 
 
+def _kept(sub, pi: np.ndarray, upper: Fraction) -> np.ndarray:
+    """The rows of the subproblem ``sub`` that a cover costing at most ``upper`` can hold: those whose reduced cost
+    at the duals ``pi`` (no group-count dual) is at most ``upper`` less the Lagrangian bound there, both rigorous
+    lower bounds (:func:`.columns.lagrangian_bound`). A cover holding a group of positive reduced cost costs at least
+    the bound plus that reduced cost, so a group withheld is in no cover at or below ``upper``, for any duals."""
+    L, rc = columns.lagrangian_bound(sub, pi, 0.0, 1)
+    return np.flatnonzero(rc <= columns._up(upper - Fraction(L))).astype(np.int64)
+
+
 def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, node_limit: int, *,
             alpha: Optional[int] = None, delta: Optional[int] = None, sub_limit: Optional[int] = None,
             seed: Optional[int] = None, progress: Optional[np.ndarray] = None) -> dict:
@@ -235,7 +246,8 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
             U = sorted(u for j in groups for u in units(j))
             sub, srows = subproblem(pool, U, Q)
             old = _upper(pool, groups)
-            res = vtree.search(sub, _Duals(pi[U]), np.arange(len(sub)), floor, columns._up(old),
+            best = columns._up(old)
+            res = vtree.search(sub, _Duals(pi[U]), _kept(sub, pi[U], Fraction(best)), floor, best,
                                min(left, sub_limit), progress=progress)
             subs += 1
             nodes += int(res.nodes)

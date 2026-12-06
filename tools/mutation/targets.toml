@@ -24906,8 +24906,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-search-is-not-below-the-cluster"
-  find = "floor, columns._up(old),"
-  replace = "floor, np.inf,"
+  find = "Fraction(best)), floor, best,"
+  replace = "Fraction(best)), floor, np.inf,"
   models = "a subproblem searched with no incumbent, spending nodes on covers no better than the cluster's own"
 
   [[target.mutant]]
@@ -27255,3 +27255,39 @@ timeout = 600.0
   find = "        default=False, strict=True,\n        description=\"Keep two markets that share a border"
   replace = "        default=True, strict=True,\n        description=\"Keep two markets that share a border"
   models = "every design with a map keeps the halves apart without being asked"
+
+[[target]]
+name = "pangeo-popmusic-prefilter"
+module-path = "mlsynth/utils/pangeo_helpers/popmusic.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_popmusic.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-trees-are-handed-every-group"
+  find = "_kept(sub, pi[U], Fraction(best))"
+  replace = "np.arange(len(sub))"
+  models = "the filter dropped, every tree handed every group inside its cluster"
+
+  [[target.mutant]]
+  id = "the-threshold-forgets-the-bound"
+  find = "rc <= columns._up(upper - Fraction(L))"
+  replace = "rc <= columns._up(upper)"
+  models = "a group kept when its reduced cost is under the cluster's bound, the Lagrangian bound not subtracted"
+
+  [[target.mutant]]
+  id = "the-bound-is-the-duals-sum"
+  find = "rc <= columns._up(upper - Fraction(L))"
+  replace = "rc <= columns._up(upper - Fraction(math.fsum(pi)))"
+  models = "the Lagrangian bound taken as the duals' sum, dropping groups of a cheaper cover when reduced costs are negative"
+
+  [[target.mutant]]
+  id = "the-filter-keeps-the-lp-columns-only"
+  find = "rc <= columns._up(upper - Fraction(L))"
+  replace = "rc <= 0.0"
+  models = "only the groups of non-positive reduced cost kept"
+
+  [[target.mutant]]
+  id = "the-filter-reads-the-arms-duals"
+  find = "_kept(sub, pi[U], Fraction(best))"
+  replace = "_kept(sub, pi, Fraction(best))"
+  models = "the filter reads the arm's duals by position, not the cluster's markets' duals"

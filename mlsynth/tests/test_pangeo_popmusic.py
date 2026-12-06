@@ -3,7 +3,8 @@
 After a proof stops at its cap, :func:`columns.solve_exact` hands the best design to :func:`popmusic.improve` before
 the certify rounds. In each pass every group of the design seeds one cluster, the seed and its nearest groups by the
 centroid of their markets' centred paths up to ``dim`` markets, and each cluster's markets are re-covered exactly with
-the volume tree over every group inside them, keeping the design's group floor ``k``. A cover is taken only when its
+the volume tree over the groups inside them that the cluster's bound cannot exclude by reduced cost, keeping the
+design's group floor ``k``. A cover is taken only when its
 rigorous upper bound is below the cluster's, and the groups it brings in seed clusters of their own in the same pass.
 A cluster already searched at the same floor without a cover taken is not searched again. ``dim`` starts at
 ``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size, and the passes share one node
@@ -192,8 +193,8 @@ def test_a_cover_is_taken_only_when_its_upper_bound_is_lower(monkeypatch):
 
 def test_every_subproblem_searches_below_its_clusters_upper_bound_with_the_floor_kept(monkeypatch):
     """Each subproblem's tree searches below the least double at or above its cluster's rigorous upper bound, over
-    every group inside the cluster's markets, with the group floor the rest of the design leaves it, and with the
-    arm root's duals on those markets."""
+    the groups inside the cluster's markets that bound cannot exclude (:func:`popmusic._kept`), with the group floor
+    the rest of the design leaves it, and with the arm root's duals on those markets."""
     n, Q = 14, 2
     Y, _, pool, k, root = _arm(3, n, Q, min_pairs=6)
     rows = _seed_design(pool, n)
@@ -215,10 +216,13 @@ def test_every_subproblem_searches_below_its_clusters_upper_bound_with_the_floor
     monkeypatch.setattr(popmusic, "_upper", up)
     out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**6, alpha=6, delta=2)
     assert calls and len(calls) == len(seen) == out["subproblems"]
+    held = 0
     for c, U in zip(calls, seen):
-        assert np.array_equal(c["keep"], np.arange(len(c["sub"]))) and c["sigma"] == 0.0
-        assert np.array_equal(c["pi"], np.asarray(root.pi, dtype=float)[U])
+        assert np.array_equal(c["pi"], np.asarray(root.pi, dtype=float)[U]) and c["sigma"] == 0.0
+        assert np.array_equal(c["keep"], popmusic._kept(c["sub"], c["pi"], Fraction(c["best_up"])))
+        held += len(c["sub"]) - len(c["keep"])
         assert c["cluster"][0] == U.tolist() and c["best_up"] == columns._up(c["cluster"][1]) and c["k"] >= 1
+    assert held > 0                                              # the trees were handed fewer groups: the test has power
     assert _is_cover(pool, out["rows"], n, k)
 
 
@@ -260,7 +264,146 @@ def test_the_passes_share_one_node_budget_and_each_tree_gets_what_is_left(monkey
     assert out["nodes"] == sum(used) <= budget
 
 
-def test_a_zero_budget_returns_the_start_unchanged_with_no_pass():
+# --- unit: the groups a tree is handed ----------------------------------------------------------------------------
+
+def _cluster(seed, n, Q, m):
+    """A subproblem over the first ``m`` markets of an arm, with the arm root's duals on them."""
+    Y, _, pool, k, root = _arm(seed, n, Q)
+    U = list(range(m))
+    sub, _ = popmusic.subproblem(pool, U, Q)
+    return sub, np.asarray(root.pi, dtype=float)[U]
+
+
+def _exact(sub, pi):
+    """Every group's reduced cost at ``pi`` from its cost's lower bound, and the Lagrangian bound with no group-count
+    dual, both in exact rationals."""
+    F = [Fraction(float(p)) for p in pi]
+    rc = [Fraction(float(sub.cost_lo[j])) - sum(F[u] for u in _units(sub, j)) for j in range(len(sub))]
+    return rc, sum(F, Fraction(0)) + sum((min(r, Fraction(0)) for r in rc), Fraction(0))
+
+
+def _covers(sub, m):
+    """Every exact cover of the positions 0..m-1 by the groups of ``sub``, as lists of rows."""
+    by_low = {}
+    for j in range(len(sub)):
+        by_low.setdefault(min(_units(sub, j)), []).append(j)
+    out = []
+
+    def go(left, rows):
+        if not left:
+            out.append(rows)
+            return
+        for j in by_low.get(min(left), []):
+            g = set(_units(sub, j))
+            if g <= left:
+                go(left - g, rows + [j])
+    go(set(range(m)), [])
+    return out
+
+
+def test_smoke_the_trees_are_handed_fewer_groups_than_their_clusters_hold(monkeypatch):
+    """Smoke: from the seed partition of a 16-unit Q = 2 arm, the trees are handed fewer groups in all than their
+    clusters hold, and POPMUSIC still returns an exact cover no worse than the start."""
+    n, Q = 16, 2
+    Y, _, pool, k, root = _arm(6, n, Q)
+    rows = _seed_design(pool, n)
+    sizes, real = [], vtree.search
+    monkeypatch.setattr(vtree, "search", lambda sub, r, keep, *a, **kw: sizes.append((len(sub), len(keep)))
+                        or real(sub, r, keep, *a, **kw))
+    out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**7, alpha=4, delta=2)
+    assert sizes and sum(h for _, h in sizes) < sum(s for s, _ in sizes)
+    assert _is_cover(pool, out["rows"], n, k) and out["upper"] <= _upper(pool, rows) and out["improved"] >= 1
+
+
+def _between(rc, a, b):
+    """Whether some reduced cost lies between the thresholds a and b, so the two rules disagree on a group."""
+    lo, hi = min(a, b), max(a, b)
+    return any(lo < r <= hi for r in rc)
+
+
+@pytest.mark.parametrize("duals", ["root", "shifted"])
+@pytest.mark.parametrize("q", [0.25, 0.5, 0.75])
+def test_kept_holds_every_group_the_exact_rule_keeps_and_none_past_it(duals, q):
+    """Against the rule in exact rationals: a group is withheld only when its exact reduced cost is above the bound
+    less the exact Lagrangian bound, and every group kept is within rounding of that rule. The shifted duals give
+    groups negative reduced costs, so the Lagrangian bound sits below the duals' sum. Each case has groups on which
+    the rule disagrees with the bound alone, and with the bound less the duals' sum."""
+    sub, pi = _cluster(3, 14, 2, 9)
+    if duals == "shifted":
+        pi = pi + 6.0 + np.random.default_rng(1).normal(scale=2.0, size=pi.size)
+    rc, L = _exact(sub, pi)
+    upper = L + sorted(rc)[int(q * len(rc))]
+    keep = set(popmusic._kept(sub, pi, upper).tolist())
+    slack = Fraction(1, 10**9) * (1 + sum(abs(Fraction(float(p))) for p in pi) + abs(L) + max(abs(r) for r in rc))
+    for j in range(len(sub)):
+        if j in keep:
+            assert rc[j] <= upper - L + slack, j
+        else:
+            assert rc[j] > upper - L, j
+    assert 0 < len(keep) < len(sub)
+    assert _between(rc, upper - L, upper)                         # the bound alone decides these differently
+    if duals == "shifted":
+        S = sum((Fraction(float(p)) for p in pi), Fraction(0))
+        assert min(rc) < 0 and L < S and _between(rc, upper - L, upper - S)   # as does the duals' sum alone
+
+
+@pytest.mark.parametrize("seed,shift,scale,rank", [(3, 0.0, 0.0, None), (5, 0.0, 0.0, None), (3, 1.0, 0.5, 2),
+                                                   (7, 0.5, 0.5, 2), (5, 1.5, 1.0, 0)])
+def test_every_group_of_a_cover_at_or_below_the_bound_is_kept(seed, shift, scale, rank):
+    """Against every exact cover of an 8-market cluster: each group of a cover whose cost's lower bound is at most
+    the bound is kept, while some groups are withheld. The bound is the lower cost of the cover at ``rank`` by that
+    cost (a quarter of the way up when None), at the root's duals and at shifted noisy ones under which some
+    groups' reduced costs are negative."""
+    m = 8
+    sub, pi = _cluster(seed, 12, 2, m)
+    pi = pi + shift + np.random.default_rng(seed).normal(scale=scale, size=pi.size)
+    covers = _covers(sub, m)
+    lo = sorted(sum((Fraction(float(sub.cost_lo[j])) for j in c), Fraction(0)) for c in covers)
+    upper = lo[len(lo) // 4 if rank is None else rank]
+    keep = set(popmusic._kept(sub, pi, upper).tolist())
+    below = [c for c in covers if sum((Fraction(float(sub.cost_lo[j])) for j in c), Fraction(0)) <= upper]
+    assert below and all(j in keep for c in below for j in c)
+    assert len(keep) < len(sub)
+    assert (min(_exact(sub, pi)[0]) < 0) == bool(shift)
+
+
+def test_an_empty_cluster_pool_keeps_nothing():
+    sub, pi = _cluster(3, 10, 2, 6)
+    empty = columns.ColumnPool(sub.unit_indices, sub.members[:0], sub.cost[:0], sub.side_a[:0], True,
+                               sub.cost_lo[:0], sub.cost_up[:0])
+    keep = popmusic._kept(empty, pi, Fraction(10))
+    assert keep.size == 0 and keep.dtype == np.int64
+
+
+def test_a_bound_below_every_cover_keeps_nothing_and_its_tree_proves_none():
+    """With the bound below the Lagrangian bound by more than any reduced cost is negative, no group is kept, and the
+    tree over them proves there is no cover, so the cluster keeps its groups."""
+    sub, pi = _cluster(3, 12, 2, 8)
+    rc, L = _exact(sub, pi)
+    upper = L - 1 + min(min(rc), Fraction(0))
+    keep = popmusic._kept(sub, pi, upper)
+    assert keep.size == 0
+    res = vtree.search(sub, popmusic._Duals(pi), keep, 1, columns._up(upper), 10**6)
+    assert res.status == "proved" and res.rows.size == 0
+
+
+def test_a_cluster_searched_again_is_handed_the_same_groups(monkeypatch):
+    """The groups a tree is handed depend on the cluster's groups alone (its markets, duals and bound), so a cluster
+    keyed as searched would be handed the same groups again: the skip stays sound."""
+    n, Q = 14, 2
+    Y, _, pool, k, root = _arm(8, n, Q)
+    best = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10**9).rows
+    handed, real, real_sub, last = {}, vtree.search, popmusic.subproblem, {}
+    monkeypatch.setattr(popmusic, "subproblem", lambda p, U, q: last.update(U=tuple(U)) or real_sub(p, U, q))
+
+    def tree(sub, r, keep, kk, *a, **kw):
+        handed.setdefault((last["U"], kk), []).append(np.array(keep))
+        return real(sub, r, keep, kk, *a, **kw)
+    monkeypatch.setattr(vtree, "search", tree)
+    monkeypatch.setattr(popmusic, "_key", lambda groups, floor: object())    # every cluster formed is searched
+    popmusic.improve(pool, root, k, Q, best, _paths(Y), 10**7, alpha=4, delta=2)
+    repeats = [v for v in handed.values() if len(v) > 1]
+    assert repeats and all(np.array_equal(v[0], w) for v in repeats for w in v[1:])
     n, Q = 12, 2
     Y, _, pool, k, root = _arm(3, n, Q)
     rows = _seed_design(pool, n)
@@ -881,3 +1024,66 @@ def test_property_the_proof_starts_from_a_cover_no_worse_than_the_incumbent(seed
         assert z_up <= incumbents[0]
         if pm == 0:
             assert z_up == incumbents[0]
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(6, 12), Q=st.integers(1, 3), pick=st.integers(0, 10**6),
+       noise=st.sampled_from([0.0, 0.5]), shift=st.sampled_from([0.0, 0.5, 1.0]), floor=st.integers(1, 3),
+       optimum=st.booleans())
+def test_property_a_tree_over_the_kept_groups_finds_what_a_tree_over_every_group_finds(seed, n, Q, pick, noise,
+                                                                                       shift, floor, optimum):
+    """Property: for a cluster of a start design's groups or the optimum's, at the root's duals or shifted noisy ones
+    (whose groups can have negative reduced costs), the uncapped tree over
+    the groups :func:`popmusic._kept` hands it proves the same answer as the tree over every group inside the
+    cluster: a cover below the cluster's bound in both or in neither, at the same upper bound."""
+    if not columns.feasible(n, Q, 1):
+        return
+    Y, _, pool, k, root = _arm(seed, n, Q)
+    start = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10**9).rows if optimum else \
+        _start(pool, root, k, Q, n)
+    if start is None or len(start) < 2:
+        return
+    rng = np.random.default_rng(pick)
+    groups = [int(j) for j in rng.choice(start, size=int(rng.integers(2, len(start) + 1)), replace=False)]
+    U = sorted(u for j in groups for u in _units(pool, j))
+    sub, _ = popmusic.subproblem(pool, U, Q)
+    pi = np.asarray(root.pi, dtype=float)[U] + shift + rng.normal(scale=noise, size=len(U))
+    best = columns._up(_upper(pool, groups))
+    fl = min(floor, len(groups))
+    a = vtree.search(sub, popmusic._Duals(pi), popmusic._kept(sub, pi, Fraction(best)), fl, best, 10**9)
+    b = vtree.search(sub, popmusic._Duals(pi), np.arange(len(sub)), fl, best, 10**9)
+    assert a.status == b.status == "proved"
+    assert (a.rows.size > 0) == (b.rows.size > 0)
+    if a.rows.size:
+        assert _upper(sub, a.rows) == _upper(sub, b.rows)
+
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(8, 14), Q=st.integers(1, 3), alpha=st.integers(2, 6),
+       delta=st.integers(1, 3), pairs=st.integers(1, 7))
+def test_property_the_filter_changes_the_trees_work_not_popmusics_design(seed, n, Q, alpha, delta, pairs):
+    """Property: with no tree capped, POPMUSIC over the kept groups returns the design, covers and passes it returns
+    with every tree handed every group inside its cluster, and its trees are handed no more groups."""
+    if not columns.feasible(n, Q, pairs):
+        return
+    Y, _, pool, k, root = _arm(seed, n, Q, min_pairs=pairs)
+    start = _start(pool, root, k, Q, n)
+    if start is None:
+        return
+    handed = []
+    real_kept = popmusic._kept
+
+    def kept(sub, pi, upper):
+        out = real_kept(sub, pi, upper)
+        handed.append((len(out), len(sub)))
+        return out
+    popmusic._kept = kept
+    try:
+        a = popmusic.improve(pool, root, k, Q, start, _paths(Y), 10**8, alpha=alpha, delta=delta, sub_limit=10**8)
+        popmusic._kept = lambda sub, pi, upper: np.arange(len(sub))
+        b = popmusic.improve(pool, root, k, Q, start, _paths(Y), 10**8, alpha=alpha, delta=delta, sub_limit=10**8)
+    finally:
+        popmusic._kept = real_kept
+    assert sorted(a["rows"].tolist()) == sorted(b["rows"].tolist()) and a["upper"] == b["upper"]
+    assert a["improved"] == b["improved"] and a["passes"] == b["passes"] and a["subproblems"] == b["subproblems"]
+    assert all(h <= s for h, s in handed)
