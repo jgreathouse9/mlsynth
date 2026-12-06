@@ -7567,8 +7567,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-float-screen-is-reversed"
-  find = "                and 4.0 * alpha / U >= best[0] * (1.0 - PRUNE_RTOL)):"
-  replace = "                and 4.0 * alpha / U <= best[0] * (1.0 - PRUNE_RTOL)):"
+  find = "                and 4.0 * alpha / U >= best[0] * (1.0 - rtol)):"
+  replace = "                and 4.0 * alpha / U <= best[0] * (1.0 - rtol)):"
   models = "only the nodes whose bound cannot clear the incumbent are sent to the certificate, so nothing is ever discarded and the search prices every set"
 
   [[target.mutant]]
