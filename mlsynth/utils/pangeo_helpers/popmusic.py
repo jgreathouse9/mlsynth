@@ -28,14 +28,17 @@ seed up to 30 distinct ones. The method is POPMUSIC (partial optimisation metahe
 conditions), which they cite to Essays and Surveys in Metaheuristics (Springer, 2002), pp. 613-629.
 
 Measured single-threaded with every default. On a 120-geo Q = 2 seasonal arm the 12 million node budget runs out
-inside the pass at 96 markets, at 8.9914 from the start design's 10.0328; the disjoint partition this replaced ended at
-9.1238 within the same budget, and needed 20.6 million nodes to reach 8.9927. Clusters of 16 to 56 markets improve
+inside the pass at 104 markets, at 9.0026 from the start design's 10.0328. Clusters of 16 to 56 markets improve
 nothing there, and the first covers are taken at 64. On a 120-market Q = 2 arm of the Masini and Medeiros retail panel
-both end at the same design (1,028,211.85), the seeds after 145,515 nodes and the partition after 132,537; the skip
-passes over 208 repeated clusters, and without it the seeds placed 204,981 nodes. On seven 75-airport Q = 2 arms both
-reach the optimum from every start design, the seeds placing 1.48 times the partition's nodes. Returning the groups a
-cover keeps to the seeds as well reached 8.9280 on the seasonal arm, but on one airport arm placed 2.2 times these
-seeds' nodes and took 10.6 times as long. No cluster is the whole arm: that would be the capped proof again.
+it ends at 1,028,211.85 after 139,570 nodes, and the skip passes over 207 repeated clusters. On six 75-airport Q = 2
+arms it reaches the optimum, and on those arms and two 48-market Masini arms, handing each tree every group inside its
+cluster searches the same clusters and takes the same covers, in 1.2 times the time.
+When the seeds replaced the disjoint partition, before the filter and the row order, the partition ended the seasonal
+arm at 9.1238 within the same budget and needed 20.6 million nodes to reach 8.9927, the seeds reached 8.9914, and both
+ended the Masini arm at the same design; the seeds placed 1.48 times the partition's nodes on the airport arms, and
+without the skip 1.41 times their own on the Masini arm. Returning the groups a cover keeps to the seeds as well
+reached 8.9280 on the seasonal arm, but on one airport arm placed 2.2 times these seeds' nodes and took 10.6 times as
+long. No cluster is the whole arm: that would be the capped proof again.
 """
 from __future__ import annotations
 
