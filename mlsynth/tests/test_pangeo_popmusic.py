@@ -222,7 +222,7 @@ def test_every_subproblem_searches_below_its_clusters_upper_bound_with_the_floor
         assert np.array_equal(c["keep"], popmusic._kept(c["sub"], c["pi"], Fraction(c["best_up"])))
         held += len(c["sub"]) - len(c["keep"])
         assert c["cluster"][0] == U.tolist() and c["best_up"] == columns._up(c["cluster"][1]) and c["k"] >= 1
-    assert held > 0                                              # the trees were handed fewer groups: the test has power
+    assert held > 0                                    # the trees were handed fewer groups: the test has power
     assert _is_cover(pool, out["rows"], n, k)
 
 

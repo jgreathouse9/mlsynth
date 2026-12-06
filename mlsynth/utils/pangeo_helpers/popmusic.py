@@ -11,10 +11,10 @@ bound, with as many groups as the rest of the design leaves short of the floor k
 (:func:`subproblem`) whose reduced cost at those duals that bound cannot exclude (:func:`_kept`). The groups left out
 are in no cover below the bound, so a tree run to its proof finds a cover in the same cases, at the same upper bound,
 as over every group inside the cluster. A cover found there replaces the cluster's groups, its upper bound is below
-theirs, so the design's bound never rises, and the groups it brings in seed clusters of their own in the same pass. A cluster searched before
-at the same floor with no cover taken is not searched again: its tree would give the same answer, in at most the
-nodes it spent. ``dim`` starts at ``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size,
-and every tree draws on one node budget, so the result is the same on every machine.
+theirs, so the design's bound never rises, and the groups it brings in seed clusters of their own in the same pass.
+A cluster searched before at the same floor with no cover taken is not searched again: its tree would give the same
+answer, in at most the nodes it spent. ``dim`` starts at ``alpha`` and grows by ``delta`` after each pass, while it
+is below the arm's size, and every tree draws on one node budget, so the result is the same on every machine.
 
 The schedule is Algorithm 1 of Bijiga, Warwicker and Rebennack ("Branch-and-Cut POPMUSIC for the Electric Vehicle
 Routing Problem With Time Windows", Networks 2026, doi:10.1002/net.70072, p. 12), with a design's groups in place of
