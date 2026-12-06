@@ -853,11 +853,12 @@ costs about 13 times the nodes of the one before. A proof stopped by its cap is
 therefore followed by the iterative cutoff (Lichau, Dupas and Francois, 2026):
 round :math:`i` searches for a design below :math:`L(1.01)^i`, and a round
 that finds none proves that every design costs at least that much. If a round
-reaches the best design, the design is optimal; if ``certify_node_limit`` (12
-million nodes by default, about 30 minutes at 120 geos) runs out first, the
-best design is returned with the gap the rounds certified, and a
-``PangeoCertifiedGapWarning`` says so. On a 120-geo :math:`Q=2` arm the rounds
-proved every design at least 4.06% above :math:`L` within 1.3 million nodes.
+reaches the best design, the design is optimal; if ``certify_node_limit``
+(500,000 nodes by default; 12 million in ``columns.solve_exact``) runs out
+first, the best design is returned with the gap the rounds certified, and a
+``PangeoCertifiedGapWarning`` says so. With 12 million nodes on a 120-geo
+:math:`Q=2` arm, the rounds proved every design at least 4.06% above :math:`L`
+within the first 1.3 million.
 ``certify_node_limit=0`` leaves a capped proof to the MIP loop instead.
 
 A certified gap has two parts: how far the design sits above the optimum, and how

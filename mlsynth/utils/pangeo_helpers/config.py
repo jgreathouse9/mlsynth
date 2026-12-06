@@ -319,8 +319,8 @@ class PANGEOConfig(BaseModel):
                     "'certified_gap', dual_bound and proven_gap) and a "
                     "PangeoCertifiedGapWarning. Deterministic. With the "
                     "default budgets a 120-market Q = 2 seasonal arm was "
-                    "certified within 3.87% in 81 minutes on one thread. 0 "
-                    "leaves a capped proof to the MIP loop.")
+                    "returned within a certified 9.21% of the optimum in "
+                    "936 s. 0 leaves a capped proof to the MIP loop.")
     popmusic_node_limit: int = Field(
         default=DESIGN_POPMUSIC_NODE_LIMIT, ge=0, strict=True,
         description="Nodes the exact path (groups larger than pairs) may "
