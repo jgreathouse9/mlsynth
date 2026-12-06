@@ -73,8 +73,10 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm, t as _t
 
+from ...exceptions import MlsynthConfigError, MlsynthDataError
 from .parallelism import _wavg
-from .structures import PangeoFewPairsWarning
+from .structures import PangeoFewPairsWarning, TrimmedMatchFit
+from .trimmed_match import fit_trimmed_match
 
 
 @dataclass(frozen=True)
@@ -314,6 +316,13 @@ class PangeoEffects:
     randomization : dict
         ``{"program"|arm_label: RandomizationInference}`` -- the design-based
         (permutation + matched-pair) companion to the model-based ADID SE.
+    trimmed : dict
+        ``{"program"|arm_label: TrimmedMatchFit}``, the Trimmed Match iROAS
+        (Chen and Au 2022) on the same pairs as ``ratio``; empty unless the fit
+        was given ``trimmed_match=True`` (:func:`_trimmed_inference`).
+        ``trimmed_pairs`` are positions in the level's pair order: an arm's
+        ``arm_designs[arm].pairs``, and for the program every arm's pairs in
+        ``arm_designs`` order.
     """
 
     program: AttEstimate
@@ -325,6 +334,7 @@ class PangeoEffects:
     metadata: Dict[str, Any] = field(default_factory=dict)
     randomization: Dict[str, RandomizationInference] = field(default_factory=dict)
     ratio: Dict[str, RatioInference] = field(default_factory=dict)
+    trimmed: Dict[str, TrimmedMatchFit] = field(default_factory=dict)
 
     def summary(self) -> pd.DataFrame:
         """Tidy table of the program and per-arm ATT estimates."""
@@ -339,6 +349,15 @@ class PangeoEffects:
                  "bounded": r.bounded, "is_interval": r.is_interval, "p_value": r.p_value, "n_perm": r.n_perm}
                 for key in ["program"] + [str(a) for a in self.arms]
                 if (r := self.ratio.get(key)) is not None]
+        return pd.DataFrame(rows).set_index("level") if rows else pd.DataFrame()
+
+    def trimmed_summary(self) -> pd.DataFrame:
+        """Tidy table of the Trimmed Match iROAS per level (empty without ``trimmed_match``)."""
+        rows = [{"level": key, "iroas": f.estimate, "ci_lower": f.ci_lower, "ci_upper": f.ci_upper,
+                 "level_conf": f.level, "trim_rate": f.trim_rate, "trimmed_per_side": f.trimmed_per_side,
+                 "n_pairs": f.n_pairs, "wilcoxon_p": f.wilcoxon_p}
+                for key in ["program"] + [str(a) for a in self.arms]
+                if (f := self.trimmed.get(key)) is not None]
         return pd.DataFrame(rows).set_index("level") if rows else pd.DataFrame()
 
     def randomization_summary(self) -> pd.DataFrame:
@@ -842,6 +861,24 @@ def _ratio_inference(level, dY: np.ndarray, dS: np.ndarray, wn: np.ndarray, sign
                           exact=bool(exact), breakpoints=pts)
 
 
+def _trimmed_inference(level, dY: np.ndarray, dS: np.ndarray, wn: np.ndarray, alpha: float, *,
+                       trim_rate: Optional[float], max_trim_rate: float, rule: str) -> TrimmedMatchFit:
+    """Trimmed Match (Chen and Au 2022) on one level's pairs, at level ``1 - alpha``.
+
+    Pair k enters as Y_k = wn_k dY_k and X_k = wn_k dS_k, the contrasts of :func:`_ratio_inference` with the weight
+    applied to both. A coin flip negates dY_k and dS_k together and leaves wn_k alone, so the residual
+    Y_k - theta X_k is symmetric about zero at the true iROAS under the paper's Assumptions 0 and 1 (Proposition 2).
+    The contrasts are differences-in-differences, not the paper's post-period differences; the argument is the same,
+    since the pre-period part is fixed before the coin and flips with it. With no trimming the estimate is
+    sum wn dY / sum wn dS, the ratio's. A failure names the level it happened at.
+    """
+    try:
+        return fit_trimmed_match(wn * dY, wn * dS, level=1.0 - alpha, trim_rate=trim_rate,
+                                 max_trim_rate=max_trim_rate, rule=rule)
+    except (MlsynthDataError, MlsynthConfigError) as exc:
+        raise type(exc)(f"Trimmed Match at level {level!r}: {exc}") from exc
+
+
 def _spend_contrasts(arm_design, pos, S_pre, S_post, weights):
     """Per pair: the within-pair difference-in-differences of spend, treated half minus control half, post mean
     minus pre mean, each half aggregated as the outcome is (``_pair_records``)."""
@@ -919,6 +956,10 @@ def compute_pangeo_effects(
     results, inputs, Y_post: np.ndarray, *, alpha: float = 0.05,
     augment: bool = True, trend: bool = True,
     spend: Optional["tuple[np.ndarray, np.ndarray]"] = None,
+    trimmed_match: bool = False,
+    trim_rate: Optional[float] = None,
+    max_trim_rate: float = 0.25,
+    trim_rule: str = "paper",
 ) -> PangeoEffects:
     """Augmented-DiD ATT (Li & Van den Bulte 2022) for a design scored on
     post outcomes, at the program and arm levels.
@@ -943,7 +984,14 @@ def compute_pangeo_effects(
         Pre- and post-period spend, shapes ``(N, T_pre)`` and ``(N, T_post)``,
         rows aligned with ``inputs.unit_names``. When given, the incremental
         return on ad spend is reported per level (``PangeoEffects.ratio``).
+    trimmed_match : bool
+        Also report the Trimmed Match iROAS per level (``PangeoEffects.trimmed``); needs ``spend``.
+    trim_rate, max_trim_rate, trim_rule
+        Trimmed Match's fixed trim rate (None chooses it per level), the largest rate the choice considers, and
+        ``"paper"`` or ``"reference"`` (:func:`.trimmed_match.fit_trimmed_match`).
     """
+    if trimmed_match and spend is None:
+        raise MlsynthConfigError("trimmed_match needs spend: Trimmed Match estimates the return on spend.")
     pos = {u: i for i, u in enumerate(inputs.unit_names)}
     weights = inputs.weights
     n_post = int(Y_post.shape[1])
@@ -973,6 +1021,7 @@ def compute_pangeo_effects(
             str(arm), recs, alpha, rng=rng)
 
     ratio: Dict[str, RatioInference] = {}
+    trimmed: Dict[str, TrimmedMatchFit] = {}
     if spend is not None:
         S_pre, S_post = (np.asarray(x, dtype=float) for x in spend)
         dS_by = {arm: _spend_contrasts(d, pos, S_pre, S_post, weights) for arm, d in results.arm_designs.items()}
@@ -984,9 +1033,13 @@ def compute_pangeo_effects(
             wn = w / w.sum() if w.sum() > 0 else np.full(w.size, 1.0 / w.size)
             signs, exact = _patterns_with_identity(w.size, rng=ratio_rng)
             ratio[level] = _ratio_inference(level, dY, dS, wn, signs, alpha, exact=exact)
+            if trimmed_match:
+                trimmed[level] = _trimmed_inference(level, dY, dS, wn, alpha, trim_rate=trim_rate,
+                                                    max_trim_rate=max_trim_rate, rule=trim_rule)
 
     return PangeoEffects(
         ratio=ratio,
+        trimmed=trimmed,
         program=program, arms=arms, pair_att=pair_att, n_post=n_post,
         weighted=weights is not None, alpha=alpha,
         metadata={

@@ -28017,3 +28017,260 @@ timeout = 900.0
   find = "popmusic_node_limit=self.config.popmusic_node_limit,\n                noise_stop_block=self.config.noise_stop_block,\n"
   replace = "popmusic_node_limit=self.config.popmusic_node_limit,\n"
   models = "PANGEOConfig.noise_stop_block accepted and never passed to the pipeline"
+
+# Trimmed Match (Chen and Au 2022) as PANGEO's iROAS option: the core, its wiring into the effects, the
+# estimator and the config.
+[[target]]
+name = "pangeo-trimmed-match-core"
+module-path = "mlsynth/utils/pangeo_helpers/trimmed_match.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match.py -q -p no:cacheprovider -x -W ignore -k \"not TestPangeoTrimmedMatch\""
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "d-drops-the-reflection"
+  find = "    return float(np.abs(body + body[::-1]).sum() / (n - 2 * m))"
+  replace = "    return float(np.abs(body).sum() / (n - 2 * m))"
+  models = "D of eq. (5.3) read as the mean absolute residual instead of the symmetric norm, so among several roots of (5.2) the estimate is not the one eq. (5.4) chooses"
+
+  [[target.mutant]]
+  id = "studentized-spread-not-winsorized"
+  find = "    w = np.concatenate([np.full(m, e[m]), body, np.full(m, e[n - m - 1])])"
+  replace = "    w = body"
+  models = "T of eq. (5.6) divided by the trimmed residuals' spread instead of the winsorized one, which shrinks the standard error by the trimmed pairs' share and narrows every interval"
+
+  [[target.mutant]]
+  id = "interval-moments-not-winsorized"
+  find = """    if m:
+        wy[:, :m] = ys[:, m:m + 1]"""
+  replace = """    if False:
+        wy[:, :m] = ys[:, m:m + 1]"""
+  models = "the interval's quadratic built from unwinsorized response and spend moments, so the interval no longer inverts the statistic (5.6) it reports and stays wide however many outlying pairs are trimmed"
+
+  [[target.mutant]]
+  id = "interval-drops-the-degrees-of-freedom-factor"
+  find = "            h = c * c * (n - 2 * m) / (n - 2 * m - 1)"
+  replace = "            h = c * c"
+  models = "the region |T| <= c of eq. (5.7) with the (n - 2m) / (n - 2m - 1) factor of the variance dropped, an interval narrower than the one the paper and the reference report"
+
+  [[target.mutant]]
+  id = "t-degrees-of-freedom-ignore-the-trim"
+  find = "    return float(stats.t.ppf(0.5 + 0.5 * level, n - 2 * m - 1))"
+  replace = "    return float(stats.t.ppf(0.5 + 0.5 * level, n - 1))"
+  models = "a Student t threshold with n - 1 degrees of freedom whatever the trim, so trimming narrows the interval as if the trimmed pairs still counted as observations"
+
+  [[target.mutant]]
+  id = "paper-trim-count-in-binary"
+  find = "    return int(math.ceil(round(n * rate, 9)))"
+  replace = "    return int(math.ceil(n * rate))"
+  models = "m = ceil(n lambda) computed on the binary value of lambda, which trims 8 pairs a side for lambda = 0.07 at n = 100"
+
+  [[target.mutant]]
+  id = "trim-chosen-by-the-reported-interval"
+  find = "ci_lower=lo, ci_upper=hi, selection_width=shi - slo))"
+  replace = "ci_lower=lo, ci_upper=hi, selection_width=hi - lo))"
+  models = "the trim rate chosen by the reported interval's width instead of the 50% interval of section 6, a rule whose choice moves with the confidence level asked for"
+
+  [[target.mutant]]
+  id = "trim-never-leaves-zero"
+  find = "            if cand.selection_width < best.selection_width:"
+  replace = "            if False:"
+  models = "a data-driven trim rate that always comes back zero: candidates computed and reported, the choice among them never made, so an outlying pair decides the estimate"
+
+  [[target.mutant]]
+  id = "closed-form-taken-with-trimming"
+  find = "    return m == 0 and math.fsum(x) != 0.0"
+  replace = "    return math.fsum(x) != 0.0"
+  models = "the untrimmed ratio sum Y / sum X of eq. (3.3) returned whatever the trim, so trimming changes nothing"
+
+  [[target.mutant]]
+  id = "reference-se-not-winsorized"
+  find = "    ss = m * (r[lo] ** 2 + r[hi] ** 2) + float(np.sum(r[lo:hi + 1] ** 2))"
+  replace = "    ss = float(np.sum(r[lo:hi + 1] ** 2))"
+  models = "the reference's standard error from the untrimmed residuals alone, without the m copies of each end, which favours heavy trimming in its trim-rate rule"
+
+  [[target.mutant]]
+  id = "reference-picks-the-least-se"
+  find = "        best = next(cd for cd in cands if cd.std_error <= (1.0 + _REF_SE_SLACK / math.sqrt(n)) * least)"
+  replace = "        best = next(cd for cd in cands if cd.std_error <= least)"
+  models = "the reference rule's slack dropped: the trim rate with the least standard error instead of the first within (1 + 0.25 / sqrt n) of it, so rule='reference' no longer reproduces google/trimmed_match"
+
+  [[target.mutant]]
+  id = "reference-wide-interval-not-replaced"
+  find = "    if hi - lo > _REF_EXTREME_WIDTH * se:"
+  replace = "    if False:"
+  models = "the reference's fallback dropped, so an interval wider than 1e6 standard errors is reported as the clipped bounds instead of estimate +/- 3 c se"
+
+  [[target.mutant]]
+  id = "reference-cap-not-clamped"
+  find = "    cap = _REF_MAX_TRIM if cap >= _REF_MAX_TRIM else max(cap, 0.0)"
+  replace = "    cap = max(cap, 0.0)"
+  models = "the reference's 0.30 ceiling on the trim rate dropped, so rule='reference' accepts and searches trim rates the reference never would"
+
+  [[target.mutant]]
+  id = "trimmed-pairs-from-one-end"
+  find = "    return sorted(int(i) for i in np.concatenate([order[:m], order[eps.size - m:]]))"
+  replace = "    return sorted(int(i) for i in order[:m])"
+  models = "only the m smallest residuals reported as trimmed, so the pairs that pulled the estimate up are not named"
+
+  [[target.mutant]]
+  id = "breakpoint-roots-not-scanned"
+  find = "        _scan_breakpoints(y, x, bps[start:stop], ms, roots)\n"
+  replace = "        pass\n"
+  models = "roots of (5.2) found only inside pieces, so a root inside a sliver of crossings merged by rounding into one breakpoint is missed"
+
+  [[target.mutant]]
+  id = "candidates-merged-before-they-are-verified"
+  find = "    return _merge(_verified(y, x, m, np.unique(np.asarray(list(roots) + list(flats), dtype=float))))"
+  replace = "    return _verified(y, x, m, _merge(np.unique(np.asarray(list(roots) + list(flats), dtype=float))))"
+  models = "a merge before verification, which can fold a true root into a neighbouring false candidate that verification then drops"
+  expected = "survived"
+  accepted-because = "EQUIVALENT. The merge tolerance is 1e-10 of the values merged and the verification tolerance is 1e-8 of a body size of at least |t| times the body's spend total, so a candidate within merge distance of a true root has a residual sum far inside verification and passes it too; whichever of two merged candidates is kept, it verifies when the other is a root, and both orders keep the same points. Recorded because the order of the two steps reads as if it mattered; a hypothesis search against the exact rational oracle (integer and rescaled float pairs, outlying pairs, slivers of merged crossings, exact D ties) found no input that separates the two orders."
+
+  [[target.mutant]]
+  id = "merge-with-an-absolute-floor"
+  find = "        if abs(t - keep[-1]) > _INSIDE_TOL * max(abs(t), abs(keep[-1])):"
+  replace = "        if abs(t - keep[-1]) > _INSIDE_TOL * max(1.0, abs(t), abs(keep[-1])):"
+  models = "roots within 1e-10 of each other merged whatever their size, so two distinct roots near zero become one and the one kept need not have the least D"
+
+  [[target.mutant]]
+  id = "verification-scaled-by-every-pair"
+  find = "        if abs(float(e[body].sum())) <= _VERIFY_TOL * _body_size(y, x, m, t):"
+  replace = "        if abs(float(e[body].sum())) <= _VERIFY_TOL * float(np.abs(y).sum() + abs(t) * np.abs(x).sum()):"
+  models = "a root of (5.2) verified against a size that includes the trimmed pairs, so one outlying pair passes a candidate that is not a root"
+
+  [[target.mutant]]
+  id = "tie-scaled-by-every-pair"
+  find = "        size = _body_size(y, x, m, t) / width"
+  replace = "        size = float(np.abs(y).sum() + abs(t) * np.abs(x).sum()) / width"
+  models = "the D tie of eq. (5.4) scaled by every pair, so one outlying pair makes roots with clearly different D tie and the smaller is taken"
+
+  [[target.mutant]]
+  id = "d-ties-without-a-tolerance"
+  find = "        if d < best_d - _D_TIE * max(size, best_size):"
+  replace = "        if d < best_d:"
+  models = "roots whose D differ by rounding only ordered by that rounding, not tied to the smallest as eq. (5.4)'s rule states"
+
+[[target]]
+name = "pangeo-trimmed-match-effects"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match.py mlsynth/tests/test_pangeo_ratio.py -q -p no:cacheprovider -x -W ignore -k \"TestLevelInference or TestPangeoTrimmedMatch or ratio_per_level\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "weights-on-the-response-only"
+  find = "        return fit_trimmed_match(wn * dY, wn * dS, level=1.0 - alpha, trim_rate=trim_rate,"
+  replace = "        return fit_trimmed_match(wn * dY, dS, level=1.0 - alpha, trim_rate=trim_rate,"
+  models = "a level's pairs entered with the weight on the response contrast and not the spend contrast, so the estimate is no longer the ratio's at zero trimming and a heavy pair's spend counts as a light one's"
+
+  [[target.mutant]]
+  id = "the-interval-at-a-fixed-level"
+  find = "        return fit_trimmed_match(wn * dY, wn * dS, level=1.0 - alpha, trim_rate=trim_rate,"
+  replace = "        return fit_trimmed_match(wn * dY, wn * dS, level=0.95, trim_rate=trim_rate,"
+  models = "the Trimmed Match interval at 95% whatever power_alpha says, beside a ratio interval at 1 - power_alpha"
+
+  [[target.mutant]]
+  id = "the-rule-not-passed"
+  find = "                                 max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "                                 max_trim_rate=max_trim_rate, rule=\"paper\")"
+  models = "trim_rule='reference' accepted and the paper's rules applied"
+
+  [[target.mutant]]
+  id = "the-maximum-not-passed"
+  find = "                                 max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "                                 rule=rule)"
+  models = "max_trim_rate accepted and the core's default cap used"
+
+  [[target.mutant]]
+  id = "the-failure-not-named"
+  find = "        raise type(exc)(f\"Trimmed Match at level {level!r}: {exc}\") from exc"
+  replace = "        raise"
+  models = "a refusal at one arm reported without the arm it happened at"
+
+  [[target.mutant]]
+  id = "trimmed-match-without-spend-accepted"
+  find = "    if trimmed_match and spend is None:"
+  replace = "    if False:"
+  models = "compute_pangeo_effects asked for Trimmed Match without spend returning an empty table instead of refusing"
+
+  [[target.mutant]]
+  id = "the-fixed-rate-not-passed"
+  find = "                trimmed[level] = _trimmed_inference(level, dY, dS, wn, alpha, trim_rate=trim_rate,"
+  replace = "                trimmed[level] = _trimmed_inference(level, dY, dS, wn, alpha, trim_rate=None,"
+  models = "a fixed trim_rate accepted and the rate chosen from the data instead"
+
+  [[target.mutant]]
+  id = "the-rule-dropped-between-levels"
+  find = "                                                    max_trim_rate=max_trim_rate, rule=trim_rule)"
+  replace = "                                                    max_trim_rate=max_trim_rate, rule=\"paper\")"
+  models = "compute_pangeo_effects given trim_rule='reference' and fitting every level by the paper's rules"
+
+  [[target.mutant]]
+  id = "the-fits-not-returned"
+  find = "        ratio=ratio,\n        trimmed=trimmed,\n"
+  replace = "        ratio=ratio,\n"
+  models = "the Trimmed Match fits computed per level and left off PangeoEffects"
+
+  [[target.mutant]]
+  id = "the-summary-drops-the-arms"
+  find = "                for key in [\"program\"] + [str(a) for a in self.arms]\n                if (f := self.trimmed.get(key)) is not None]"
+  replace = "                for key in [\"program\"]\n                if (f := self.trimmed.get(key)) is not None]"
+  models = "trimmed_summary reporting the program and leaving out every arm"
+
+[[target]]
+name = "pangeo-trimmed-match-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match.py -q -p no:cacheprovider -x -W ignore -k \"TestPangeoTrimmedMatch and not Config\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-estimator-drops-trimmed-match"
+  find = "                    trimmed_match=self.config.trimmed_match, trim_rate=self.config.trim_rate,"
+  replace = "                    trim_rate=self.config.trim_rate,"
+  models = "PANGEOConfig.trimmed_match accepted and never passed to the effects"
+
+  [[target.mutant]]
+  id = "the-estimator-drops-the-settings"
+  find = "                    max_trim_rate=self.config.max_trim_rate, trim_rule=self.config.trim_rule)"
+  replace = "                    )"
+  models = "max_trim_rate and trim_rule accepted by the config and never passed to the effects"
+
+  [[target.mutant]]
+  id = "the-estimator-drops-the-fixed-rate"
+  find = "                    trimmed_match=self.config.trimmed_match, trim_rate=self.config.trim_rate,"
+  replace = "                    trimmed_match=self.config.trimmed_match,"
+  models = "PANGEOConfig.trim_rate accepted and the rate chosen from the data instead"
+
+[[target]]
+name = "pangeo-trimmed-match-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match.py -q -p no:cacheprovider -x -W ignore -k \"Config\""
+
+  [[target.mutant]]
+  id = "trimmed-match-without-spend-accepted"
+  find = "        if self.trimmed_match and self.spend_col is None:"
+  replace = "        if False:"
+  models = "trimmed_match=True accepted without spend_col, so the fit returns no Trimmed Match and says nothing"
+
+  [[target.mutant]]
+  id = "trim-settings-without-trimmed-match-accepted"
+  find = "        if given and not self.trimmed_match:"
+  replace = "        if False:"
+  models = "trim_rate, max_trim_rate or trim_rule accepted without trimmed_match and ignored"
+
+  [[target.mutant]]
+  id = "trim-rate-above-the-maximum-accepted"
+  find = "        if self.trim_rate is not None and self.trim_rate > self.max_trim_rate:"
+  replace = "        if False:"
+  models = "a fixed trim rate above max_trim_rate accepted at configuration and refused only at fit time, after the design has been re-solved"
+
+  [[target.mutant]]
+  id = "a-trim-rate-of-one-half-accepted"
+  find = "        default=None, ge=0.0, lt=0.5,"
+  replace = "        default=None, ge=0.0,"
+  models = "a fixed trim rate of one half accepted, at which no pair is left untrimmed"
+
+  [[target.mutant]]
+  id = "a-maximum-of-one-half-accepted"
+  find = "        default=0.25, ge=0.0, lt=0.5,"
+  replace = "        default=0.25, ge=0.0,"
+  models = "a maximum trim rate of one half accepted"

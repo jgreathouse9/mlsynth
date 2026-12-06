@@ -181,7 +181,9 @@ class PANGEO:
                         for frame in (pre_df, post_df))
                 effects = compute_pangeo_effects(
                     results, inputs, Y_post, alpha=self.power_alpha,
-                    augment=self.att_augment, trend=self.att_trend, spend=spend)
+                    augment=self.att_augment, trend=self.att_trend, spend=spend,
+                    trimmed_match=self.config.trimmed_match, trim_rate=self.config.trim_rate,
+                    max_trim_rate=self.config.max_trim_rate, trim_rule=self.config.trim_rule)
                 results = results.model_copy(update={
                     "effects": effects,
                     "report": build_effect_report(effects),
