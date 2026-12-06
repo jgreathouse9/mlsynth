@@ -153,9 +153,14 @@ def test_no_volume_steps_still_proves_the_optimum():
 
 
 def test_volume_steps_tighten_the_tree():
-    pool, root, k = _arm(11, 13, 3)
-    none = vtree.search(pool, root, np.arange(len(pool)), k, np.inf, 10**7, iterations=0, fix=False)
-    some = vtree.search(pool, root, np.arange(len(pool)), k, np.inf, 10**7, iterations=50, fix=False)
+    """From an incumbent at the optimum, where no design is found and the nodes placed depend on the bounds alone,
+    volume steps prove the arm in fewer nodes than the root's multipliers held fixed."""
+    pool, root, k = _arm(13, 13, 3)
+    found = vtree.search(pool, root, np.arange(len(pool)), k, np.inf, 10**7)
+    best = float(columns._up(_up(pool, found.rows)))
+    none = vtree.search(pool, root, np.arange(len(pool)), k, best, 10**7, iterations=0, fix=False)
+    some = vtree.search(pool, root, np.arange(len(pool)), k, best, 10**7, iterations=50, fix=False)
+    assert none.status == some.status == "proved" and none.rows.size == some.rows.size == 0
     assert some.nodes < none.nodes
 
 
@@ -421,3 +426,141 @@ def test_property_the_tree_agrees_with_the_plain_search(seed, n, Q, min_pairs, i
         _assert_cover(pool, res.rows, n, k)
         assert _close(float(pool.cost[res.rows].sum()), z)
         assert Fraction(res.upper) >= _up(pool, res.rows)
+
+
+# --- child order --------------------------------------------------------------------------------------------------
+
+def _hand_pool(groups, cost, n):
+    w = max(len(g) for g in groups)
+    members = -np.ones((len(groups), w), dtype=np.int64)
+    for j, g in enumerate(groups):
+        members[j, :len(g)] = sorted(g)
+    c = np.asarray(cost, dtype=float)
+    return columns.ColumnPool(np.arange(n), members, c, np.zeros(len(groups), dtype=np.int64), True, c.copy(), c.copy())
+
+
+def _fixed(pi, sigma=0.0):
+    class Root:
+        pass
+    root = Root()
+    root.pi, root.sigma = np.asarray(pi, dtype=float), float(sigma)
+    return root
+
+
+# Four units. Unit 0 lies in A = {0, 1} at 0.5 and C = {0, 2} at 0.9; A forces B = {2, 3} at 2.0 (a 2.5 cover), C
+# forces D = {1, 3} at 0.9 (a 1.8 cover, the optimum). At multipliers (0.2, 0.2, 0.7, 0.7), which price C and D at
+# zero and A at 0.1, the reduced costs order C first, while the costs order A first.
+_FOUR = ([(0, 1), (2, 3), (0, 2), (1, 3)], [0.5, 2.0, 0.9, 0.9])
+_FOUR_PI = [0.2, 0.2, 0.7, 0.7]
+
+
+def test_a_nodes_groups_are_tried_in_order_of_reduced_cost():
+    """Unit: capped at two nodes with its multipliers held (no volume steps), the tree places C then D and returns
+    the 1.8 cover; trying the groups in order of cost would place A then B and return the 2.5 one."""
+    pool = _hand_pool(*_FOUR, 4)
+    res = vtree.search(pool, _fixed(_FOUR_PI), np.arange(4), 1, np.inf, 2, iterations=0, fix=False)
+    assert res.status == "node_limit" and res.nodes == 2
+    assert sorted(res.rows.tolist()) == [2, 3], "the cover its multipliers price at zero comes first"
+    assert _close(float(pool.cost[res.rows].sum()), 1.8)
+
+
+def test_with_zero_multipliers_the_order_is_the_order_of_cost():
+    """Edge: at zero multipliers each reduced cost is the group's cost, so A comes first and the first cover is
+    the 2.5 one."""
+    pool = _hand_pool(*_FOUR, 4)
+    res = vtree.search(pool, _fixed(np.zeros(4)), np.arange(4), 1, np.inf, 2, iterations=0, fix=False)
+    assert sorted(res.rows.tolist()) == [0, 1]
+
+
+@pytest.mark.parametrize("iterations,first", [(0, [0, 1]), (50, [2, 3])])
+def test_the_order_is_priced_at_the_nodes_own_multipliers(iterations, first):
+    """Unit: from (0.5, 0.5, 0, 0), A prices below C, and A then B is the first cover; fifty volume steps at the
+    root move the multipliers until C prices below A, and the node tries C first. Pricing at the multipliers the
+    node was handed, before its steps, would try A first either way."""
+    pool = _hand_pool(*_FOUR, 4)
+    res = vtree.search(pool, _fixed([0.5, 0.5, 0.0, 0.0]), np.arange(4), 1, np.inf, 2, iterations=iterations,
+                       fix=False)
+    assert sorted(res.rows.tolist()) == first
+
+
+@pytest.mark.parametrize("keep,first", [([0, 1, 2, 3], [0, 1]), ([2, 3, 0, 1], [2, 3])])
+def test_equal_reduced_costs_keep_the_order_the_groups_are_handed_in(keep, first):
+    """Edge: at (0.25, 0.25, 0.65, 0.65) A and C both price at zero, and the group listed first in ``keep`` is
+    tried first."""
+    pool = _hand_pool(*_FOUR, 4)
+    res = vtree.search(pool, _fixed([0.25, 0.25, 0.65, 0.65]), np.asarray(keep), 1, np.inf, 2, iterations=0,
+                       fix=False)
+    assert sorted(res.rows.tolist()) == first
+
+
+def _reference_order(pool, keep, pi, k, limit):
+    """The tree with its multipliers held, no fixing and no incumbent, written out in Python up to its first design
+    (after it the tree prunes by its bound, which this does not model): depth first, branching on the uncovered unit
+    in the fewest open groups (the lowest such unit), its groups tried in ascending reduced cost c_G - sum of pi
+    over G, ties in the order of ``keep``; at most ``limit`` groups placed. Returns (status, the design's upper
+    bound, its rows in the order chosen, groups placed, the groups placed when the first design was reached or
+    None)."""
+    keep = [int(j) for j in keep]
+    units = [_units(pool, j) for j in keep]
+    rc = [float(pool.cost_lo[j]) - sum(float(pi[u]) for u in units[i]) for i, j in enumerate(keep)]
+    cup = [float(pool.cost_up[j]) for j in keep]
+    n = int(pool.unit_indices.size)
+    state = dict(nodes=0, best=np.inf, design=[], stop=False, first=None)
+
+    def visit(open_, unc, chosen):
+        cnt = {u: sum(1 for i in open_ if u in units[i]) for u in sorted(unc)}
+        g0 = min(cnt, key=lambda u: (cnt[u], u))
+        if cnt[g0] == 0:
+            return
+        for a in sorted((i for i in open_ if g0 in units[i]), key=lambda i: rc[i]):
+            if state["nodes"] >= limit:
+                state["stop"] = True
+                return
+            state["nodes"] += 1
+            path = chosen + [a]
+            left = unc - units[a]
+            if not left:
+                if len(path) >= k:
+                    us = ua = 0.0
+                    for e in path:
+                        us += cup[e]
+                        ua += abs(cup[e])
+                    up = us + (vtree._gam(len(path) + 2) * ua + vtree._gam(2) * abs(us) + vtree._ETA)
+                    if up < state["best"]:
+                        state["best"], state["design"] = up, path
+                    if state["first"] is None:
+                        state["first"] = state["nodes"]
+                continue
+            rest = [i for i in open_ if not (units[i] & units[a])]
+            if rest:
+                visit(rest, left, path)
+                if state["stop"]:
+                    return
+
+    visit(list(range(len(keep))), frozenset(range(n)), [])
+    status = "node_limit" if state["stop"] else "proved"
+    return status, state["best"], [keep[i] for i in state["design"]], state["nodes"], state["first"]
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(2, 9), Q=st.integers(1, 3), min_pairs=st.integers(1, 3),
+       share=st.floats(0.3, 1.0), limit=st.integers(0, 400), scale=st.sampled_from([0.0, 1.0, 100.0]))
+def test_property_the_tree_tries_each_nodes_groups_in_order_of_reduced_cost(seed, n, Q, min_pairs, share, limit,
+                                                                           scale):
+    """Property: over arms, a shuffled subset of their groups, any multipliers and any node cap up to the first
+    design, the tree with its multipliers held, no fixing and no incumbent places the same groups as the depth-first
+    search that tries each node's groups in ascending reduced cost: the same status, groups placed, upper bound and
+    design."""
+    if not columns.feasible(n, Q, min_pairs):
+        return
+    pool, _, k = _arm(seed, n, Q, min_pairs)
+    rng = np.random.default_rng(seed)
+    keep = rng.permutation(len(pool))[:max(1, int(round(share * len(pool))))]
+    pi = rng.normal(size=n) * scale * float(np.median(pool.cost_lo))
+    root = _fixed(pi, sigma=abs(rng.normal()))
+    first = _reference_order(pool, keep, pi, k, limit)[4]
+    limit = limit if first is None else min(limit, first)
+    res = vtree.search(pool, root, keep, k, np.inf, limit, iterations=0, fix=False)
+    status, upper, design, nodes, _ = _reference_order(pool, keep, pi, k, limit)
+    assert (res.status, res.nodes) == (status, nodes)
+    assert res.upper == upper and res.rows.tolist() == design

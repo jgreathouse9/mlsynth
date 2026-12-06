@@ -24670,6 +24670,30 @@ timeout = 900.0
   replace = "                          int(nodes))"
   models = "the tree's result not naming its stage, so the diagnostics cannot say which search proved the design"
 
+  [[target.mutant]]
+  id = "children-in-order-of-cost"
+  find = "                keyb[m] = rcj"
+  replace = "                keyb[m] = clo[j]"
+  models = "a node's groups tried in order of their cost, the order before the reduced-cost key, so a group its multipliers price at zero waits behind a cheaper one that leaves the rest of the arm dear"
+
+  [[target.mutant]]
+  id = "children-in-descending-reduced-cost"
+  find = "                keyb[m] = rcj"
+  replace = "                keyb[m] = -rcj"
+  models = "the sort key's sign flipped, so a node tries its dearest group first"
+
+  [[target.mutant]]
+  id = "a-members-multiplier-is-left-out"
+  find = "                for w in range(W):\n                    uu = mem[j, w]\n                    if uu >= 0:\n                        rcj -= pib[uu]"
+  replace = "                for w in range(1, W):\n                    uu = mem[j, w]\n                    if uu >= 0:\n                        rcj -= pib[uu]"
+  models = "a group's reduced cost summed over all its members but the first, so the key misprices every group by its lowest unit's multiplier"
+
+  [[target.mutant]]
+  id = "children-priced-at-the-parents-multipliers"
+  find = "                        rcj -= pib[uu]"
+  replace = "                        rcj -= pin[uu]"
+  models = "the key priced at the multipliers the node was handed, before its own volume steps, so the steps tighten the bound but leave the order where the parent put it"
+
 [[target]]
 name = "pangeo-volume-proof"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"

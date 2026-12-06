@@ -1,8 +1,9 @@
 """An exact-cover tree that bounds every node afresh, by the volume algorithm.
 
 The design is an exact cover of an arm's units by groups (:mod:`.columns`), the cheapest with at least ``k`` groups.
-The tree enumerates covers as :mod:`.cover` does: depth first, branching on the uncovered unit with the fewest groups
-that still fit, trying those groups in order of cost (Knuth's Algorithm X). Where :mod:`.cover` bounds every node
+The tree enumerates covers depth first, branching on the uncovered unit with the fewest groups that still fit (Knuth's
+Algorithm X), as :mod:`.cover` does, and trying those groups in order of their reduced cost at the node's multipliers
+(child order, below). Where :mod:`.cover` bounds every node
 with the root's duals, which go stale with depth (on a 24-geo Q = 4 seasonal arm the root-dual bound stays 22% below
 the optimum at depth 1, where the node's own LP is 0.75% below it), this tree bounds each node by its own problem:
 the groups left (those disjoint from the groups chosen and not fixed out), the units left, and the cardinality row
@@ -54,6 +55,17 @@ Reduced-cost fixing at every node. A group with :math:`\\bar c_G > 0` enters a c
 to at least :math:`L + \\bar c_G`, so where that reaches the incumbent the group is dropped for the node's subtree
 (Nemhauser and Wolsey, "Integer and Combinatorial Optimization", Wiley, 1988, section II.1.4): the root's elimination
 of :mod:`.columns`, repeated at every node with the node's multipliers.
+
+Child order. A node tries its groups in ascending order of :math:`c_G - \\sum_{i \\in G} \\pi_i` at the multipliers
+its volume steps end at (:math:`\\sigma` enters every group alike and is left out), ties in the order the groups are
+handed in. From an incumbent no design beats, a node's groups and multipliers follow from its parent's alone, so the
+tree places the same nodes in any order; the order decides how soon a tree that can improve its incumbent does.
+Measured on POPMUSIC's searches from the default start design, single-threaded, against the order of cost: on a
+75-airport Q = 2 arm every one of its 149 trees returns a design of the same cost, and the trees placed 1.83 against
+1.99 million nodes, the 49 that improved reaching their first design after 28 against 199 thousand in all. On a
+48-market Masini Q = 2 arm, whose POPMUSIC spends its whole 12 million nodes either way, the budget carried four
+passes against three to the same design. On small arms the sign varies: from no incumbent, two 13-unit Q = 3 test
+arms took 1,707 against 1,968 nodes and 2,488 against 2,284.
 
 Rigour. Groups are bounded on the lower bounds of their exact costs and designs kept on their upper bounds
 (:class:`.columns.ColumnPool`). Each reduced cost is a sum of at most ``2Q + 2`` terms, so its computed value lies
@@ -616,7 +628,12 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
         for i in range(nopen[d]):
             j = buf[off[d] + i]
             if _has(gm[j], g0):
-                keyb[m] = clo[j]
+                rcj = clo[j]                   # its reduced cost at the node's multipliers (sigma is common to all)
+                for w in range(W):
+                    uu = mem[j, w]
+                    if uu >= 0:
+                        rcj -= pib[uu]
+                keyb[m] = rcj
                 cbuf[coff[d] + m] = j
                 m += 1
         order = np.argsort(keyb[:m], kind="mergesort")
