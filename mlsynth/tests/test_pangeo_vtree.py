@@ -472,6 +472,17 @@ def test_with_zero_multipliers_the_order_is_the_order_of_cost():
     assert sorted(res.rows.tolist()) == [0, 1]
 
 
+def test_every_member_of_a_group_enters_its_key():
+    """Unit: without the pair (2, 3), units 2 and 3 lie in two groups and units 0 and 1 in three, so the node
+    branches on unit 2, whose groups (0, 2) and (1, 2) cost the same. At (0.1, 0.5, 0, 0), (1, 2) prices lower,
+    so the first cover is (1, 2) with (0, 3). A key that left out a group's lowest member would tie the two and try
+    (0, 2) first, as it is handed first."""
+    pool = _hand_pool([(0, 1), (0, 2), (0, 3), (1, 2), (1, 3)], [3.0, 1.0, 5.0, 1.0, 1.0], 4)
+    res = vtree.search(pool, _fixed([0.1, 0.5, 0.0, 0.0]), np.arange(5), 1, np.inf, 2, iterations=0, fix=False)
+    assert res.status == "node_limit" and res.nodes == 2
+    assert sorted(res.rows.tolist()) == [2, 3]
+
+
 @pytest.mark.parametrize("iterations,first", [(0, [0, 1]), (50, [2, 3])])
 def test_the_order_is_priced_at_the_nodes_own_multipliers(iterations, first):
     """Unit: from (0.5, 0.5, 0, 0), A prices below C, and A then B is the first cover; fifty volume steps at the
