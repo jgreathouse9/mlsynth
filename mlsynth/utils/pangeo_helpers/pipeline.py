@@ -455,8 +455,8 @@ def run_pangeo(
         the iterative cutoff; ``cover.POPMUSIC_NODE_LIMIT`` when None, 0 to
         skip it.
     search_node_limit : int, optional
-        Nodes the exact path's capped search may place (quick search, first
-        window and proof); ``cover.SEARCH_NODE_LIMIT`` when None.
+        Nodes the exact path's capped search may place (the start design's
+        search and the proof); ``cover.SEARCH_NODE_LIMIT`` when None.
     max_stratum_size : int, optional
         The most markets the exact path designs as one arm or stratum (None:
         no limit but ``columns.MAX_COLUMNS``). A larger one is designed on

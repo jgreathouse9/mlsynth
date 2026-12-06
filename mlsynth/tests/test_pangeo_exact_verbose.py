@@ -49,8 +49,10 @@ def _same(a, b):
 
 
 def _capped(monkeypatch):
-    """A quick search and a proof both stopped by their caps: the window search, POPMUSIC and the certificate run."""
+    """A quick search and a proof both stopped by their caps, with the window search on (it is off by default): the
+    window search, POPMUSIC and the certificate run."""
     monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 30)
+    monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 20_000_000)
     monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 1)
 
 
@@ -341,7 +343,8 @@ def test_a_numpy_bool_is_a_bool(caplog):
     assert any(m.startswith("result") for m in _lines(caplog))
 
 
-def test_an_arm_the_quick_search_proves_logs_no_later_stage(caplog):
+def test_an_arm_the_quick_search_proves_logs_no_later_stage(monkeypatch, caplog):
+    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1_500_000)            # off by default: given its former budget
     n = 6
     with caplog.at_level(logging.INFO, logger=NAME):
         _, d = columns.solve_exact(np.arange(n), _panel(8, n), 2, verbose=True)

@@ -1487,14 +1487,18 @@ def solve_exact(
     the design with no MIP: ``backend`` is ``"search"``, ``mip_solves`` 0, ``dual_bound`` a rigorous lower bound on
     the optimum, ``objective_upper`` one above the design's exact cost and ``mip_gap`` the gap between them relative
     to the design's cost, as the MIP path reports it (absolute when that cost is 0).
-    A quick search stopped by its cap is followed, before any MIP, by the search of the first window
-    (:func:`_search_window`: the groups the first MIP would hold, searched from the quick search's design), then by
-    the proof (:func:`_search_from`) from the better of the two designs, improved first by POPMUSIC (below). When
-    neither holds a design, the proof runs from the first MIP's, improved the same way. A proof stopped by the cap
+    By default the search is the start design's (:func:`.cover.start_design`), then the proof
+    (:func:`_search_from`) from that design (or ``start``, when lower), improved first by POPMUSIC (below): the quick search past the start and
+    the first window's search are off (``cover.SEARCH_QUICK_LIMIT`` and ``cover.WINDOW_NODE_LIMIT`` are 0; the
+    measurement is :mod:`.cover`'s, Defaults). With those caps set, a quick search stopped by its cap is followed by
+    the search of the first window (:func:`_search_window`: the groups the first MIP would hold, searched from the
+    quick search's design), and the proof runs from the best of the three designs. When none holds a design, the
+    proof runs from the first MIP's, improved the same way. A proof stopped by the cap
     leaves the MIP loop to run as without it, and is not run again.
     ``window_search`` reports the window search's status (``"off"`` with no window budget), and ``search_start``
     where a proved design's proof began: ``"staged"`` (the quick search), ``"first_window"``, ``"quick_design"``
-    or ``"first_mip"``. ``search`` reports which happened
+    (the start's search, and the quick search's when it has a budget) or ``"first_mip"``. ``search`` reports which
+    happened
     (``"proved"``, ``"node_limit"``, ``"certified"``, ``"off"``, or ``"unavailable"`` without numba) and
     ``search_nodes`` the groups the search placed.
 
@@ -1724,7 +1728,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             return proved(found, 0, 0.0)
         # the first window, searched from the quick search's design instead of solved by a MIP, and the proof from
         # the better of the two designs: at Q = 2 the window can hold the optimum where the quick design is 8.7%
-        # above it (a 50-geo arm), and at Q = 3 the quick design can be the optimum where the window's best is 920
+        # above it (a 50-geo arm), and at Q = 3 the quick design can be the optimum where the window's best is 920.
+        # Off by default (cover.WINDOW_NODE_LIMIT 0): POPMUSIC on the proof's start does what the window did there
         window_rows = np.zeros(0, dtype=np.int64)
         info["window_search"] = "off"
         if min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)) > 0:
