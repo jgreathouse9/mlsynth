@@ -470,6 +470,10 @@ jobs:
         run: |
           python -u benchmarks/run_benchmarks.py --case pangeo_trimmed_match_pairs
 
+      - name: Run the Trimmed Match estimator cross-check
+        run: |
+          python -u benchmarks/run_benchmarks.py --case pangeo_trimmed_match_estimator
+
   # ---------------------------------------------------------------------------
   # Validation dashboard: create a per-case comparison.csv for every comparison()
   # case that does not yet have one, regenerate the public docs/validation.rst

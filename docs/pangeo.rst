@@ -1717,14 +1717,20 @@ live in ``mlsynth/tests/test_pangeo.py`` (``TestADIDInference``).
 Verification
 ------------
 
-Two benchmark cases pin PANGEO. ``pangeo_supergeo_mc``
+Three benchmark cases pin PANGEO. ``pangeo_supergeo_mc``
 (`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_supergeo_mc.py>`__)
 reproduces the trajectory-matching simulation below. ``pangeo_trimmed_match_pairs``
 (`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_trimmed_match_pairs.py>`__)
 cross-validates the pairs design under ``objective="supergeo_total"`` against
 google/trimmed_match's own pairing, run live in its own environment on the
 package's example data: the same 87 pairs. See
-:doc:`replications/pangeo_trimmed_match`.
+:doc:`replications/pangeo_trimmed_match`. ``pangeo_trimmed_match_estimator``
+(`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_trimmed_match_estimator.py>`__)
+cross-validates the Trimmed Match analysis under ``trim_rule="reference"``
+against google/trimmed_match's estimator on ten cases from its README, its
+post-analysis example data and its simulation script: the same trim rate and
+trimmed pairs on every case, estimates and intervals to 4e-11 relative. See
+:doc:`replications/pangeo_trimmed_match_estimator`.
 
 Core API
 --------

@@ -2920,20 +2920,26 @@ same supergeos.
 
 ### Phase 7: benchmarks and docs (separate workstream)
 
-- `benchmarks/cases/trimmed_match.py`, cross-validation against the reference
-  implementation: the estimate, the trimming and the interval on the README's
-  toy example, on `example_data_for_post_analysis.csv` and on datasets from
-  `simulation_script.py` at fixed seeds match google/trimmed_match, following the
-  benchmarks' existing pattern for pinned references. A pinned installer (`benchmarks/reference/install_trimmed_match.sh`)
-  builds the reference at a fixed commit (head at the time of writing:
-  0be855234ee3a589eaddc8b945e2a0d924ad8791) into its own virtual environment,
-  since it is tested with Python 3.7 and builds a C++ core with bazel while
-  mlsynth runs on a current Python; the case runs it live through a subprocess,
-  exchanging JSON, raises BenchmarkSkipped when that environment is absent (as
-  `drosc_basque.py` does for R), and writes `benchmarks/reference/trimmed_match/`
-  with the manifest, the provenance (reference commit, Python and bazel
-  versions) and the cell-by-cell comparison. Building that environment is the
-  first task, and the installer pins every dependency.
+- Done (2026-12-06): `benchmarks/cases/pangeo_trimmed_match_estimator.py`,
+  cross-validation of `fit_trimmed_match(..., rule="reference")` against
+  google/trimmed_match's `TrimmedMatch(...).Report(...)` at commit
+  0be855234ee3a589eaddc8b945e2a0d924ad8791, run live through
+  `benchmarks/reference/trimmed_match/run.sh estimate.py`, which prints each
+  case's per-pair differences and the reference's report as JSON; the case skips
+  when the environment is absent. The environment is the one the pairs case
+  already builds (`install.sh`): Python 3.11 with numpy 1.26.4, pandas 1.5.3 and
+  scipy 1.11.4, the C++ core compiled with the system compiler and two stand-in
+  headers in place of Bazel, and the package's own 156 tests passing. Ten cases:
+  the README example; `example_data_for_post_analysis.csv` through the
+  post-analysis colab's steps and windows (test period, test and cooldown, a
+  fixed trim rate of 0.10 at confidence 0.90, and a maximum trim rate of 0.40,
+  past the core's cap of 0.30); and `simulation_script.py` at seeds 0 to 4, A/A
+  tests with near-zero spend differences. On all ten the trim rate, the trimmed
+  pairs and the trim-rate grid are the same, and estimates and intervals agree to
+  4e-11 relative (the README example, whose tied spends the reference perturbs by
+  2^-40) and to 1e-15 elsewhere. Perturbing each of the reference rule's
+  constants (slack, cap, fallback multiplier, extreme width) fails the case. Page:
+  `docs/replications/pangeo_trimmed_match_estimator.rst`.
 - `benchmarks/cases/pangeo_power.py`: the closed-form variance against
   simulation, and the power analysis against `MatchedPairsRMSE` and
   `report_candidate_designs` on the same pairs, evaluation window, budgets and
