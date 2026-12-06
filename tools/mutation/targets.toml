@@ -28325,8 +28325,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-per-unit-prune-is-not-relaxed"
-  find = "                  ((\"        if bound >= best:\\n\", \"        if bound >= best * (1 - RTOL):\\n\"),))"
-  replace = "                  ((\"        if bound >= best:\\n\", \"        if bound >= best:  # (1 - RTOL)\\n\"),))"
+  find = "                  ((\"        if bound >= cut:\\n\", \"        if bound >= cut * (1 - RTOL):\\n\"),))"
+  replace = "                  ((\"        if bound >= cut:\\n\", \"        if bound >= cut:  # (1 - RTOL)\\n\"),))"
   models = "the per-unit copy patched without the relaxation: the copy equals the library, the stop's search is the exact search, and every row reports a stop that saves nothing"
 
   [[target.mutant]]

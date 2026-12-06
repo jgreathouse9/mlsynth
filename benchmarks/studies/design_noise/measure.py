@@ -73,9 +73,10 @@ MAREX_PATCH = ("mlsynth.utils.marex_helpers.branch",
                  "return cut is not None and bound > cut * (1 - RTOL)"),
                 ("if cut is not None and priced[i] > round_up(cut):",
                  "if cut is not None and priced[i] > round_up(cut * (1 - RTOL)):")))
-#: The module and its one prune site: a node's bound against the incumbent.
+#: The module and its one prune site: a node's bound against the cut, which is the incumbent with the library's own
+#: stop off, as it is here.
 PER_UNIT_PATCH = ("mlsynth.utils.syndes_helpers.per_unit_exact",
-                  (("        if bound >= best:\n", "        if bound >= best * (1 - RTOL):\n"),))
+                  (("        if bound >= cut:\n", "        if bound >= cut * (1 - RTOL):\n"),))
 
 
 class NoDesign(Exception):
