@@ -796,3 +796,25 @@ are not used.
   IterMerge repair attains the lowest final objective in 118 of 160
   configurations (73.75%, section 4) concerns connectivity repair and is not
   used.
+
+## busing_recoverable
+- Reference: Büsing, C. "Recoverable Robustness in Combinatorial
+  Optimization." Doctoral dissertation, Technische Universität Berlin. A
+  bookseller lists an edition by Cuvillier Verlag, 2011, ISBN 9783869557717,
+  marked out of print. PANGEO_ROADMAP.md's phase 8 dated the dissertation 2010;
+  reference lists found on 2026-12-06 give 2011. The date is not settled here.
+- Read: nothing. No open copy was found on 2026-12-06, and the book edition is
+  out of print.
+- Used for: nothing in this study's outputs. Phase 8 (`lost_markets.py`)
+  describes its repairs by their construction: drop every group holding a lost
+  market; or take the lost markets out of their groups, dropping a group with
+  an empty half; or choose between the two per group.
+- Checks: failed for want of the source. Phase 8's earlier text attributed to
+  the dissertation:
+  - exact subset recovery to chapter 4;
+  - k-distance recovery to chapter 2;
+  - scenario sets of at most Γ failures to sections 2.4, 3.4 and 4.4;
+  - extended cover inequalities for a recoverable robust knapsack to chapter 5;
+  - the list of problems the dissertation solves (knapsack, shortest path,
+    minimum cut, matroid bases, disjoint hitting set).
+  None of these locations was checked, and none is cited.

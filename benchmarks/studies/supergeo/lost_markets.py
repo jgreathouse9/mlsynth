@@ -1,9 +1,10 @@
 """Designs that lose markets (PANGEO_ROADMAP.md, phase 8).
 
-A design is fixed before the test, and markets can be lost during it. Recoverable robustness (Busing, dissertation,
-TU Berlin, 2010; SOURCES.md) models this in two stages: a design now, a repair once the lost markets are known. This
-study measures what the repair costs on PANGEO's certified designs before any design work is opened: for every
-single market and every pair of markets lost, the program MDE of what is left against the MDE of the whole design.
+A design is fixed before the test, and markets can be lost during it. A two-stage model of this chooses a design
+now and repairs it once the lost markets are known, by a stated rule, and a robust first stage is chosen against the
+worst repaired outcome. This study measures what the repair costs on PANGEO's certified designs before any design
+work is opened: for every single market and every pair of markets lost, the program MDE of what is left against the
+MDE of the whole design.
 
 The MDE is power.py's closed form (``compute_pangeo_power``): a group's weight is its market count, normalised over
 the groups left; a group's sigma^2 is the residual of its gap (the mean of half a less the mean of half b) about the
@@ -14,7 +15,7 @@ the whole design's held-out residuals and held fixed across scenarios, so a rati
 estimates of rho.
 
 Three repairs:
-  drop    exact subset recovery (Busing, chapter 4): every group holding a lost market is dropped whole;
+  drop    only part of the design is kept: every group holding a lost market is dropped whole;
   kept    each lost market leaves its group, and a group with an empty half is dropped;
   chosen  per affected group, drop it or keep the rest, the combination with the least in-sample MDE. The choice reads
           only the design window, so it can be made once the lost markets are known and before the test's data.
