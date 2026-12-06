@@ -859,6 +859,11 @@ seeds one, made of the seed and the groups nearest it by the average path of the
 geos, up to a size. Each cluster is solved again exactly: every way of covering the
 cluster's geos with groups is searched by the same tree, and a cover is kept only when
 its rigorous upper bound is below the cluster's, so the design never gets worse. The
+tree is handed only the cluster's groups that the elimination rule above cannot
+exclude, at the arm's duals on the cluster's geos with :math:`\sigma=0`, and with the
+cluster's own upper bound in place of :math:`z`: a group it withholds is in no cover
+below that bound, so the tree finds a cover in the same cases as over every group
+in the cluster, with less to search. The
 groups a cover brings in seed clusters of their own, and a cluster searched before
 with no cover found is not searched again. The clusters grow after each pass, while
 they stay smaller than the arm.
