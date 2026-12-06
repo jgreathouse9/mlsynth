@@ -120,6 +120,7 @@ below; the catalogue entries link to a dedicated page where one exists.
    replications/rolldid
    replications/ppscm
    replications/pangeo_trimmed_match
+   replications/pangeo_trimmed_match_estimator
    replications/stackedsc
    replications/cscm
    replications/snn
@@ -913,6 +914,13 @@ Experimental design
   the same 87 pairs as google/trimmed_match's own pairing, run live
   on its example data (durable: ``pangeo_trimmed_match_pairs``;
   :doc:`dedicated page <replications/pangeo_trimmed_match>`).
+  Cross-validation: the Trimmed Match estimate, interval and trimmed
+  pairs (``rule="reference"``) against google/trimmed_match's estimator,
+  run live on its README example, its post-analysis data and five
+  simulated A/A datasets: the same trim rate and trimmed pairs on all
+  ten cases, estimates and intervals to 4e-11 relative (durable:
+  ``pangeo_trimmed_match_estimator``; :doc:`dedicated page
+  <replications/pangeo_trimmed_match_estimator>`).
 * :doc:`spcd` -- Synthetic Principal Component Design.
   Path B: Lu-Li-Ying-Blanchet linear-factor model with
   :math:`\tau = 1`, :math:`\sigma = 1` -- SPCD mean
