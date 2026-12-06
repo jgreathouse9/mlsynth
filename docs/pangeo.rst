@@ -714,6 +714,28 @@ therefore reaches the optimum of :eq:`mip` in three steps
    Every design lay within its gap, and the slowest panel,
    which reached the node cap without a gap and returned a design certified
    within 1.87%, proved a design 0.50% cheaper at 2%.
+#. A stop at the data's resolution (``noise_stop_block``, off by default).
+   A design's cost is a sum over the estimation window's periods, so the
+   difference between two designs' costs has a standard error from the
+   window's own variation, and two designs closer than that are designs the
+   window cannot tell apart. With ``noise_stop_block`` set to a block length
+   :math:`L` (7 for daily data with a weekly cycle, 1 for weekly data), the
+   search measures this for the design the proof starts from, after POPMUSIC
+   has improved it. Its neighbours are the designs one two-market swap away:
+   a market of one group traded for a market of another, each group keeping
+   its size. Each group keeps the split into halves it has on the whole
+   window, and the window's first :math:`B = \lfloor T/L \rfloor` blocks of
+   :math:`L` consecutive periods are left out one at a time; every group's
+   gap is refit on the periods left and scaled to the whole window. Each
+   neighbour's cost difference is so recomputed :math:`B` times, and its
+   standard error is the spread of the :math:`B` recomputations about their
+   mean, scaled by :math:`(B-1)/B` (the jackknife; for a mean it is the
+   sample standard error). The design's noise is the median of these
+   standard errors over the tenth of its neighbours with the smallest cost
+   differences, the ones the search has to rule out. The proof and the
+   certify rounds then close an absolute gap of two noises (a larger
+   ``mip_abs_gap`` is kept), so the design returned is within two noises of
+   the optimum, and ``mip_reports`` carry ``noise_se`` and ``noise_gap``.
 
 The LP bound is weak on this problem: on the seasonal panels below it lies 14
 to 33% under the optimum. At 20 geos and :math:`Q=3`, without the cut on
@@ -1707,6 +1729,10 @@ Helper Modules
    :undoc-members:
 
 .. automodule:: mlsynth.utils.pangeo_helpers.border
+   :members:
+   :undoc-members:
+
+.. automodule:: mlsynth.utils.pangeo_helpers.noise
    :members:
    :undoc-members:
 
