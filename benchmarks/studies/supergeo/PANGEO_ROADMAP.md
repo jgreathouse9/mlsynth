@@ -2944,40 +2944,112 @@ same supergeos.
   effects into two private advertising datasets of the 210 US DMAs, so neither
   path A nor path B applies; the Trimmed Match case is cross-validation.
 
-### Phase 8 (open): designs that survive losing markets
+### Phase 8: designs that survive losing markets (measured 2026-12-06; closed as a note)
 
 A design is fixed before the test, and markets can be lost during it: a data
 outage, contamination from a national campaign, a market withdrawn by its owner.
-Recoverable robustness (Büsing, "Recoverable Robustness in Combinatorial
-Optimization", dissertation, TU Berlin, 2010; Cuvillier, 2011) models this in two
-stages: choose a design now, then, once a scenario is revealed, repair it within
-a stated recovery rule, and optimise the first-stage design against the worst
-repaired outcome. Two of its recovery rules fit geo designs:
+A two-stage model of this chooses a design now, repairs it once the lost markets
+are known by a stated rule, and chooses the first-stage design against the worst
+repaired outcome over a set of scenarios, here every single market and every
+pair. Two repair rules fit geo designs: keep only part of the design, so every
+group holding a lost market is dropped; or re-form the affected groups, moving
+at most k markets.
 
-- exact subset recovery (chapter 4): the repair may only keep part of the
-  design, so the groups containing a lost market are dropped;
-- k-distance recovery (chapter 2): the affected groups may be re-formed, with at
-  most k markets moved.
+The objective decides whether the problem exists. Under supergeo_total a
+dropped group removes its term from the sum, so losing markets lowers the cost
+and the robust problem is trivial. It binds only under an objective that
+charges for lost markets, such as the variance of the estimator (phase 5),
+which the measurement uses.
 
-Its Γ-scenarios (at most Γ elements fail; sections 2.4, 3.4, 4.4) are "at most Γ
-markets lost".
+Source. The model's terms come from Büsing's dissertation on recoverable
+robustness (TU Berlin). An earlier version of this entry gave its chapters and
+sections for each rule and for a recoverable robust knapsack's cover
+inequalities. The dissertation could not be read: no open copy was found, and
+the book edition is out of print. Those locations are not cited, and the
+failed check is in SOURCES.md (`busing_recoverable`).
 
-Two limits. The thesis solves knapsack, shortest path, minimum cut, matroid bases
-and disjoint hitting set, not matching or set partitioning, so the framework
-carries over and the algorithms do not. And the objective decides whether the
-problem exists: under supergeo_total a dropped group removes its term from the
-sum, so losing markets lowers the cost and the robust problem is trivial. It
-binds only under an objective that charges for lost markets, the variance of the
-estimator (phase 5) or a floor on the number of groups or on the share of the
-population covered.
+Measured (`lost_markets.py`; results in `lost_markets_results/`, run from a
+`git archive` of the committed module, one thread per library):
+- Studies: aa_study's first 20 GeoLift and 20 Walmart studies, 32 markets each
+  at a seeded window (TD = 60, TP = 14 and TD = 52, TP = 13).
+- Designs: PANGEO's exact design on the design window at Q = 2, all 40 proved,
+  each of 8 groups of 2 against 2.
+- Scenarios: every single market (32) and every pair (496) lost.
+- Measure: the program MDE of the repaired design over the whole design's, by
+  power.py's closed form. Weights are market counts. sigma^2 is held out (the TP
+  periods after the design window) or in sample. rho is pooled once on the whole
+  design and held fixed.
 
-Measurement first, any time after phase 0b: on the certified designs of the
-study's panels, remove the worst single market and the worst pair (N and
-N(N-1)/2 scenarios), drop the groups they sit in, and report the change in
-balance and in the closed-form variance. A small change closes the phase as a
-note; a large one opens a design phase, starting from the Γ-scenario model and
-the extended cover inequalities of the thesis's recoverable robust knapsack
-(chapter 5).
+Three repairs:
+- drop: every group holding a lost market is dropped;
+- kept: the lost markets leave their groups, and a group with an empty half is
+  dropped;
+- chosen: per affected group, drop it or keep the rest, whichever combination
+  has the least in-sample MDE. The choice reads only the design window, so it
+  can be made once the markets are lost.
+
+In the table, "worst" is a study's worst scenario and "median" its median
+scenario. Each cell is the median across the 20 studies, with quartiles and
+the maximum.
+
+| repair | lost | GeoLift worst | GeoLift median | Walmart worst | Walmart median |
+| --- | --- | --- | --- | --- | --- |
+| drop | one | 1.132 [1.123, 1.145] max 1.177 | 1.086 | 1.166 [1.148, 1.179] max 1.197 | 1.082 |
+| drop | two | 1.285 [1.263, 1.322] max 1.374 | 1.150 | 1.357 [1.316, 1.403] max 1.456 | 1.154 |
+| kept | one | 1.807 [1.682, 2.067] max 2.731 | 1.047 | 1.277 [1.210, 1.459] max 1.902 | 1.036 |
+| kept | two | 1.995 [1.896, 2.264] max 2.900 | 1.112 | 1.416 [1.348, 1.624] max 2.556 | 1.081 |
+| chosen | one | 1.145 [1.124, 1.203] max 1.319 | 1.038 | 1.174 [1.154, 1.188] max 1.397 | 1.056 |
+| chosen | two | 1.323 [1.294, 1.383] max 1.572 | 1.090 | 1.363 [1.330, 1.412] max 1.602 | 1.110 |
+
+Base MDE:
+- GeoLift: 3.49% [3.00, 4.23] held out, 2.50% in sample.
+- Walmart: 2.66% [1.95, 4.00] held out, 1.69% in sample.
+
+In sample, the worst drop is 1.111 (one market) and 1.229 (two) on GeoLift, and
+1.130 and 1.280 on Walmart.
+
+1. Under drop, a lost market costs its whole group: 4 of the 32 markets. The
+   worst single loss raises the MDE by 13 to 17% (at most 20%). The worst pair
+   always sits in two groups, 8 markets, and raises it by 28 to 36% (at most
+   46%).
+2. The floor. Take a design of K groups with equal weights and equal levels.
+   Its variance is a sum over the groups, so the squared ratio averaged over
+   which group is dropped is K / (K - 1), and over which two groups are
+   dropped it is K / (K - 2). The worst scenario is at least the average, so
+   it is at least sqrt(8/7) = 1.069 for one group and sqrt(8/6) = 1.155 for
+   two. The groups here have equal weights, and their levels differ, so the
+   floor is a reference, not a bound.
+3. What a robust design can buy. A first-stage design chosen against the worst
+   loss can at most bring the worst scenario down to the floor:
+   - one market, from 1.13 to 1.17 down to 1.07, 6 to 10 points of MDE;
+   - two markets, from 1.28 to 1.36 down to 1.15, 13 to 20 points.
+
+   It would pay for this in the base design's balance. The median scenario
+   already sits near the floor (1.08 to 1.09 against 1.069 for one market,
+   1.15 against 1.155 for two), so the gain is in the worst scenario only.
+4. Keeping the rest of a group is better in the typical scenario (medians
+   1.047 and 1.036 for one market) and far worse in the worst one (GeoLift
+   1.81, at most 2.73). A 2-against-2 group that loses a market becomes a
+   1-against-2 group whose halves were never matched as such.
+5. The per-group choice keeps the typical scenario near keeping the rest
+   (1.038 and 1.056 for one market, against 1.047 and 1.036). Its worst is
+   close to drop's (1.145 against 1.132, and 1.174 against 1.166). Its held-out
+   worst can exceed drop's (GeoLift at most 1.32 against 1.18), because a kept
+   rest that is balanced in sample is not always balanced after the design
+   window.
+
+Decision: closed as a note. A robust first stage can recover at most the
+excess over the floor, in the worst scenario alone, and the measured excess
+does not justify a design phase. The repair rule matters more than the design:
+dropping the group bounds the worst case, and the per-group choice improves the
+typical one. Repair at analysis time is outside this phase. What PANGEO's
+analysis does with a design whose market has left the panel was not examined
+here.
+
+Limits:
+- 32 markets at Q = 2, two public panels and their seeded windows;
+- the closed-form MDE with rho held fixed, not a simulated test;
+- the scenario sets stop at pairs.
 
 Trimmed Match is a different mechanism: its estimator trims the pairs with
 extreme effects after the test, and its design's pair exclusion chooses how many
@@ -3065,9 +3137,7 @@ lands with phase 6. Phases 5b, 5c and 5d follow phase 5's held-out MDE, which
 is their measurement, and 5d uses 5c's test on its clusters. Phase 5e follows phase 5's
 closed form and backtest, needs a spend column, and adds its row to the exact paths of phases 2 and 3 as they land. 5b's inference change and its citation of the pairs path can
 land any time. Phase 5f's items go in their listed order; item 4 (the RCA)
-can run beside 1 to 3, and phase 6's interval is compared against item 2's. Phase 5g's items 1 and 2 go in order, item 3 after 2, item 4 after 2 or with a node budget any time; items 5 and 6 are independent of the rest. The rest of phase 7 after each phase lands. Phase 8 is open:
-its measurement can run any time after phase 0b, and any design work waits on
-phase 5's variance.
+can run beside 1 to 3, and phase 6's interval is compared against item 2's. Phase 5g's items 1 and 2 go in order, item 3 after 2, item 4 after 2 or with a node budget any time; items 5 and 6 are independent of the rest. The rest of phase 7 after each phase lands. Phase 8 is measured and closed as a note.
 
 ## Risks
 
