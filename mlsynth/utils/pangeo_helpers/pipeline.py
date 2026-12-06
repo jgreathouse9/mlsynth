@@ -405,6 +405,7 @@ def run_pangeo(
     assignment_seed: int = 0,
     certify_node_limit: Optional[int] = None,
     popmusic_node_limit: Optional[int] = None,
+    noise_stop_block: Optional[int] = None,
     search_node_limit: Optional[int] = None,
     max_stratum_size: Optional[int] = None,
     seed_exact_search: bool = True,
@@ -457,6 +458,15 @@ def run_pangeo(
     search_node_limit : int, optional
         Nodes the exact path's capped search may place (the start design's
         search and the proof); ``cover.SEARCH_NODE_LIMIT`` when None.
+    noise_stop_block : int, optional
+        With an integer, the exact path's proof and certify rounds stop at
+        the design cost's resolution, estimated by leaving out blocks of this
+        many estimation periods
+        (:func:`mlsynth.utils.pangeo_helpers.columns.solve_exact`,
+        ``noise_block``; :mod:`mlsynth.utils.pangeo_helpers.noise`); each
+        arm's ``mip_reports`` entry carries ``noise_se`` and ``noise_gap``.
+        None, the default, leaves the search exact. The streamed search past
+        the column limit and pairs do not take it.
     max_stratum_size : int, optional
         The most markets the exact path designs as one arm or stratum (None:
         no limit but ``columns.MAX_COLUMNS``). A larger one is designed on
@@ -548,6 +558,7 @@ def run_pangeo(
     if max_supergeo_size is None:
         return _auto_select_q(
             inputs, min_pairs=min_pairs, fast=fast,
+            noise_stop_block=noise_stop_block,
             fast_candidates=fast_candidates, objective=objective,
             recency_decay=recency_decay, frac_E=frac_E,
             covariate_weights=covariate_weights,
@@ -630,6 +641,7 @@ def run_pangeo(
             def exact(units):
                 return solve_exact(
                     np.asarray(sorted(units), dtype=int), Y[:, e_idx], max_supergeo_size,
+                    noise_block=noise_stop_block,
                     objective=objective, weights=weights,
                     cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
                     unit_weights=uw, min_pairs=1, backend=mip_backend,
@@ -672,6 +684,7 @@ def run_pangeo(
         # groups the root LP's Lagrangian bound cannot exclude (columns.py).
         chosen, diag = solve_exact(
             idx, Y[:, e_idx], max_supergeo_size,
+            noise_block=noise_stop_block,
             objective=objective, weights=weights,
             cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
             unit_weights=uw, min_pairs=cell_min_pairs, backend=mip_backend,
@@ -835,6 +848,7 @@ def run_pangeo(
         # user can audit their chosen Q against the Pareto/1-SE alternatives,
         # without changing the honoured (fixed) Q. Inner designs never recurse.
         run_kwargs = dict(
+            noise_stop_block=noise_stop_block,
             min_pairs=min_pairs, fast=fast, fast_candidates=fast_candidates,
             objective=objective, recency_decay=recency_decay, frac_E=frac_E,
             covariate_weights=covariate_weights, power_target=power_target,
@@ -1020,6 +1034,7 @@ def _auto_select_q(
     assignment_seed: int = 0,
     certify_node_limit: Optional[int] = None,
     popmusic_node_limit: Optional[int] = None,
+    noise_stop_block: Optional[int] = None,
     search_node_limit: Optional[int] = None,
     max_stratum_size: Optional[int] = None,
     seed_exact_search: bool = True,
@@ -1041,6 +1056,7 @@ def _auto_select_q(
     from ...exceptions import MlsynthEstimationError
 
     run_kwargs = dict(
+        noise_stop_block=noise_stop_block,
         min_pairs=min_pairs, fast=fast, fast_candidates=fast_candidates,
         objective=objective, recency_decay=recency_decay, frac_E=frac_E,
         covariate_weights=covariate_weights, power_target=power_target,
