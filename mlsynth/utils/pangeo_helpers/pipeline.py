@@ -475,7 +475,8 @@ def run_pangeo(
         a design never worse than the strata's, with a certified gap (True,
         default, with numba); False returns the strata's design uncertified.
     verbose : bool
-        Log the streamed solver's progress (:mod:`.streamed`).
+        Log the exact path's progress (:func:`.columns.solve_exact`, each
+        stratum's solve included) and the streamed solver's (:mod:`.streamed`).
     borders : np.ndarray, optional
         A symmetric boolean matrix over the panel's markets (rows of
         ``inputs.Y``), True where two share a border. With it no pair puts two
@@ -635,7 +636,7 @@ def run_pangeo(
                     mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
                     solve=solve_partition, certify_node_limit=certify_node_limit,
                     popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit,
-                    borders=borders)[0]
+                    borders=borders, verbose=verbose)[0]
 
             X, halves = cost_rows()
             streaming = too_many and certify_past_column_limit and _cover._NUMBA
@@ -677,7 +678,7 @@ def run_pangeo(
             mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
             solve=solve_partition, certify_node_limit=certify_node_limit,
             popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,
-            borders=borders)
+            borders=borders, verbose=verbose)
         if start is not None:
             # The search can only improve on its start; a path that does not use it (a MIP backend named, the
             # search switched off) is held to it here, so the split never returns more than it found.

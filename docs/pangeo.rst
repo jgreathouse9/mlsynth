@@ -322,6 +322,10 @@ and at 80 geos with :math:`Q=2` in 228 s, and at 120 geos with :math:`Q=2`
 returned a design within a certified 9.21% of the optimum in 936 s. Larger
 budgets narrow the gap at a cost in time: 200,000,000, 12,000,000 and
 12,000,000 nodes took it to 6.13% in 4,717 s on the same arm.
+``verbose=True`` logs the search as it runs: a line as each stage ends (the
+scoring, the root LP, the quick and window searches, POPMUSIC, the proof, the
+certify rounds, each MIP) and, every two seconds while a search runs, its
+nodes, its rate, its incumbent and its depth.
 
 The search scores every admissible pair before it starts, so an arm with more
 admissible pairs than it can hold (``columns.MAX_COLUMNS``, 20 million: past
