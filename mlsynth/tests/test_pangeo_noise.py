@@ -237,7 +237,7 @@ def test_without_the_stop_nothing_is_estimated():
 
 def test_a_named_mip_backend_has_no_search_and_no_noise():
     Y, idx = _panel(3, 8), np.arange(8)
-    _, d = columns.solve_exact(idx, Y, 2, backend="highspy", noise_block=4)
+    _, d = columns.solve_exact(idx, Y, 2, backend="cvxpy", noise_block=4)
     assert "noise_se" not in d
 
 
