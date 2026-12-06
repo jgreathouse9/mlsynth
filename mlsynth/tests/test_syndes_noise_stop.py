@@ -352,10 +352,14 @@ class TestRelaxedSearch:
         assert targets, "no node was lifted"
         problem = TwoWayProblem.from_panel(Y)
         alpha = BoundEngine.from_problem(problem).alpha
-        # each target is 4 alpha / (incumbent (1 - r)) for some incumbent at or above the final value
+        costs = _values(Y, np.array(list(combinations(range(12), 5))), problem.lam)
+        # each target is 4 alpha / (f(S) (1 - r)) for an incumbent S the search held: a design's
+        # cost, at or above the final value, not that cost moved by the gap
         for t in targets:
             assert t is not None
-            assert 4.0 * alpha / (t * (1 - 0.02)) >= out.value * (1 - 1e-12)
+            held = 4.0 * alpha / (t * (1 - 0.02))
+            assert held >= out.value * (1 - 1e-12)
+            assert np.min(np.abs(costs - held)) <= 1e-9 * held
 
     def test_its_certificate_reads_the_relaxed_gap(self):
         Y = _shock(N=14, T=12, seed=6)
