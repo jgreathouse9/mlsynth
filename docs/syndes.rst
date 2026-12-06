@@ -1131,6 +1131,48 @@ same design, uncertified, its bound 0.17 percent under it. Below
 the limit enumeration is faster: on 3.8 million designs it takes 3 seconds,
 where the search took 7 to 9.
 
+The noise stop. A design's cost is a mean over the pre-period's periods, so it
+moves with the window it is measured on. Two designs whose costs differ by less
+than that movement are designs the pre-period cannot tell apart, and on the slow
+searches the branch and bound spends most of its nodes proving an optimum
+against such designs. ``noise_stop_block=L`` (off by default) stops the search
+at the pre-period's resolution, the rule PANGEO's exact search uses (see
+:doc:`pangeo`).
+
+The noise is estimated once, at the first design :math:`S_0` the solve holds
+(the best of its restarts, or with ``K=None`` the best of the swap search over
+every size). Its neighbours are the admissible designs one swap away, a treated
+unit traded for a control, and :math:`D = f(S') - f(S_0)` is each one's cost
+difference on the whole pre-period. For the closest tenth of them by
+:math:`|D|` (at least one), :math:`D` is recomputed with each block of
+:math:`L` consecutive periods left out, at the whole pre-period's penalty
+:math:`\lambda`; the periods past the last whole block stay in every refit. With
+:math:`B = \lfloor T_0 / L \rfloor` blocks, the jackknife standard error of a
+difference is :math:`\big(\tfrac{B-1}{B}\sum_b (d_b - \bar d)^2\big)^{1/2}`,
+and the noise is the median over those neighbours. The search then discards a
+node once its bound reaches :math:`(1 - r)` times the best design found, with
+:math:`r = 2\,\mathrm{noise} / f(S_0)`, so the design returned lies within
+:math:`1/(1 - r)` of the optimum, and ``raw_results["lower_bound"]`` is still a
+bound on it. The design counts as certified when that bound is within
+:math:`r` of it, and with ``certify=True`` the certificate reports the gap
+itself. ``raw_results`` carries the estimate (``noise_se``, ``noise_gap`` for
+:math:`r`, ``noise_block``, ``noise_blocks`` and ``noise_neighbours``), all
+``None`` when no search branched: a size small enough to enumerate is solved
+exactly and pays nothing for the noise. Blocks keep a block's serial
+dependence inside it; on a daily panel a block of 7 days keeps the weekly
+cycle across blocks, and the pre-period needs at least two blocks.
+
+The stop is measured in
+`benchmarks/studies/design_noise <https://github.com/jgreathouse9/mlsynth/tree/main/benchmarks/studies/design_noise>`_
+on eight panels of forty units with six to ten treated. On six of them the root
+bound already lay within two noises of the first design, so every node the exact
+search spent past the root went to designs inside the noise. Where the exact
+search took 11.7 to 42.7 seconds (six of the eight), the stop took 3.2 to 8.6,
+the noise estimate included, and its designs were 0 to 0.32 percent above the
+exact search's. The noise
+was 0.16 to 1.9 percent of the design's cost. Estimating it took 1.5 to 5.7
+seconds, more than the search saves on a solve that already takes under five.
+
 The one-way design by search
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
