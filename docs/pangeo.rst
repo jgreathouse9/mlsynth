@@ -871,23 +871,27 @@ its rigorous upper bound is below the cluster's, so the design never gets worse.
 groups a cover brings in seed clusters of their own, and a cluster searched before
 with no cover found is not searched again. The clusters grow after each pass, while
 they stay smaller than the arm.
-``popmusic_node_limit`` (12 million nodes by default) caps the work, counted in
-nodes so the result is the same on every machine; 0 skips it. It runs on the
-design the proof starts from, and again on the proof's design if the proof is
-stopped by its cap holding a different one. The start designs come out of capped
-searches; on 75-airport :math:`Q=2` arms of very different sizes the best of
-them was 18 to 92% above the optimum, and POPMUSIC took each of seven to the
-optimum. On a 120-geo :math:`Q=2` arm it took the start design from 10.033 to
-8.991 with its whole budget, and the arm was returned within a certified gap of
-3.9% after 81 minutes on one thread. Where it ends depends on where it starts: the
-best design known for that arm is 8.928.
-The per-arm diagnostics report it as ``popmusic_start`` (the
-bound it started from), ``popmusic_passes``, ``popmusic_subproblems``,
+``popmusic_node_limit`` (1 million nodes by default; 12 million in
+``columns.solve_exact``) caps the work, counted in nodes so the result is the
+same on every machine; 0 skips it. It runs on the design the proof starts from,
+with clusters of at most two thirds of the arm, so a proof that proves does not
+wait on the largest clusters. If the proof is stopped by its cap, POPMUSIC
+resumes on the proof's design at the next size, with the nodes the first run
+left: the two runs share the one budget. When the first run went through every
+size, POPMUSIC runs again from the smallest clusters, with the whole budget, and
+only if the proof holds a different design. The start designs come out of
+capped searches; on 75-airport :math:`Q=2` arms of very different sizes the best
+of them was 18 to 92% above the optimum, and POPMUSIC took each of seven to the
+optimum.
+The per-arm diagnostics report the run after a capped proof as
+``popmusic_start`` (the bound it started from), ``popmusic_start_dim`` (its
+first cluster size), ``popmusic_passes``, ``popmusic_subproblems``,
 ``popmusic_improved`` and ``popmusic_nodes``.
 The run on the proof's start is reported as ``start_popmusic_start``,
 ``start_popmusic_upper``, ``start_popmusic_passes``,
-``start_popmusic_subproblems``, ``start_popmusic_improved`` and
-``start_popmusic_nodes``.
+``start_popmusic_subproblems``, ``start_popmusic_improved``,
+``start_popmusic_nodes`` and ``start_popmusic_next_dim`` (the cluster size it
+stopped before, at least the arm's size when it ran every size).
 
 ``results.mip_reports`` records the pairs scored (``columns_scored``), the
 pairs in the last MIP or the search (``columns_solved``), the bound :math:`L`
