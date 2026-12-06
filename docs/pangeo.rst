@@ -1620,7 +1620,27 @@ national standard error is
 the threshold is Student :math:`t` with the Welch-Satterthwaite degrees of
 freedom :math:`(\sum_r v_r)^2 \big/ \sum_r v_r^2/\nu_r`, where
 :math:`\nu_r=K_r-2m_r-1` for a stratum of :math:`K_r` pairs trimmed by
-:math:`m_r` at each end. In simulation (three regions, nominal 90%) this interval
+:math:`m_r` at each end. This interval is mlsynth's construction. None of the
+twelve papers read for it gives an interval for a spend-weighted sum of trimmed
+estimates across strata (PANGEO_ROADMAP.md, phase 6b, lists them), and its
+pieces stand on different footing. The variance adds over strata because the
+strata's coins are independent, and it holds the shares :math:`s_r` fixed, so
+the interval is conditional on the spend the design delivered. That is this
+estimator's choice: Chen and Au's spend difference,
+:math:`X_i=(S_{i1}-S_{i2})A_i`, moves with the coin :math:`A_i` (Table 1,
+p. 6), and the simulation below defines its truth given the spend. Wang and
+Hansen (arXiv 2406.10473v4, section 4.2, eq. (12)) aggregate a stratified ratio
+estimator's variance the same way, as the strata's variances with squared
+weights, and show the sum conservative as the number of strata grows (Theorem
+2), or with a fixed number of growing strata (section 4.4). Reading
+:math:`\widehat{\mathrm{se}}_r` off the inverted interval has no source. It
+follows the finding of Wang and Hansen (section 4.3) that a Wald interval with
+its variance taken at the estimate under-covers when clusters are few, where
+inverting a test with the variance taken under the null does better; Chen and
+Au's interval is such an inversion. The degrees of freedom are the
+Welch-Satterthwaite approximation for a weighted sum of independent variance
+estimates, given above by their formula; its original papers were not read, and
+are not cited. In simulation (three regions, nominal 90%) this interval
 covered the national return at about the rate the regions' own intervals
 covered theirs: 0.93 to 0.96 with 6 pairs a region and 0.87 to 0.90 with 12,
 where the regions' intervals, with the trim rate chosen from the data, covered

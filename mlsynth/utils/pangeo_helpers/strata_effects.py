@@ -16,6 +16,17 @@ studentized trimmed mean at threshold ``c_r``, so its half-width over ``c_r`` is
 ``se = sqrt(sum_r s_r^2 se_r^2)``, and the quantile is Student t with the Welch-Satterthwaite degrees of freedom
 ``(sum_r v_r)^2 / sum_r (v_r^2 / df_r)``, ``v_r = s_r^2 se_r^2``, ``df_r = n_r - 2 m_r - 1`` (:func:`stratum_df`).
 
+The interval is mlsynth's construction; no paper read for it (PANGEO_ROADMAP.md, phase 6b) gives an interval for a
+spend-weighted sum of trimmed estimates across strata. The variance adds over strata because the strata's coins are
+independent, and it holds the shares fixed, so the interval is conditional on the spend the design delivered. That
+is this module's choice: Chen and Au's spend difference ``X_i = (S_i1 - S_i2) A_i`` moves with the coin (Table 1,
+p. 6). Wang and Hansen (arXiv 2406.10473v4, section 4.2, eq. (12)) aggregate a stratified ratio estimator's
+variance the same way, as the strata's variances with squared weights. Reading ``se_r`` off the inverted interval
+has no source; it follows their finding (section 4.3) that a Wald interval with its variance taken at the estimate
+under-covers when clusters are few, where inverting a test with the variance taken under the null does better. The
+Welch-Satterthwaite degrees of freedom are given by their formula; the approximation's original papers were not
+read, and are not cited.
+
 In simulation (PANGEO_ROADMAP.md, phase 6b) this interval covered the national return at about the rate the strata's
 intervals cover theirs. Two alternatives were measured and set aside: a normal interval on the reference
 implementation's standard errors under-covered (0.73-0.82 at nominal 0.90), and a bootstrap of pairs within strata

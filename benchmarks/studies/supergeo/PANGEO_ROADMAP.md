@@ -2967,6 +2967,27 @@ degrees of freedom over df_r = n_r - 2 m_r - 1. It was chosen by simulation.
     of 6 pairs.
   - The pooled fit covered 0.86-0.89 at one common return, and was about twice
     as wide when the returns differed.
+- Sources, read on 2026-12-06 (SOURCES.md: wang2024hajek, chen2022trimmed and
+  the phase 6b readings). No paper read gives an interval for a spend-weighted
+  sum of trimmed estimates across strata, so the interval is mlsynth's
+  construction, and each piece's footing is:
+  - the variance summed over strata with squared shares: independent coins per
+    stratum, shares held fixed (conditional on the delivered spend, which Chen
+    and Au do not hold fixed: Table 1, p. 6). Wang and Hansen (arXiv
+    2406.10473v4, section 4.2, eq. (12), Theorem 2) aggregate a stratified ratio
+    estimator's variance the same way;
+  - se_r read off the inverted interval: no source. Wang and Hansen (section
+    4.3) find that a Wald interval with its variance at the estimate
+    under-covers with few clusters and invert a test with the variance under
+    the null, which is what Chen and Au's interval does per stratum;
+  - the Welch-Satterthwaite degrees of freedom: no source read; given by
+    formula, not cited.
+  - The two candidates the readings offer were already measured above: a
+    common return by inverting one stratified test (Mehrotra, Lu and Li 2010,
+    section 5, pp. 128-129, for the case without interaction; the pooled fit
+    here), and a
+    bootstrap (Athey et al. 2023 use the m-out-of-n bootstrap at n = 20,000;
+    regions here have 6 to 12 pairs).
 
 ### Phase 7: benchmarks and docs (separate workstream)
 
