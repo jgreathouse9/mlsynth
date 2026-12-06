@@ -29,6 +29,11 @@ class PangeoFewPairsWarning(UserWarning):
     leave-one-out t interval under-covered there in simulation; the inverted sign-flip interval did not."""
 
 
+class PangeoStrataWarning(UserWarning):
+    """Trimmed Match refused a stratum's pairs (fewer than two, no spend change, a trim rate past what they allow), so
+    the national return built from the strata is not reported (``StrataEffects.unfit`` has the reason)."""
+
+
 class PangeoHeuristicFallbackWarning(UserWarning):
     """No longer raised: an arm with more candidate groups than the exact path scores (``columns.MAX_COLUMNS``) is
     started from automatic strata (``PangeoResults.automatic_strata``) and searched from there
