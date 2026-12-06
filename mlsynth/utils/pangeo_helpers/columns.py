@@ -102,7 +102,9 @@ the MIP has every group.
 """
 from __future__ import annotations
 
+import logging
 import math
+import threading
 import time
 import warnings
 from dataclasses import dataclass, field, replace
@@ -1377,6 +1379,90 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
                 kept=kept, stage="certify", seconds=time.perf_counter() - t)
 
 
+logger = logging.getLogger(__name__)
+#: With ``verbose`` on, the seconds between two lines of a running search's counters (:class:`_Watch`).
+LOG_INTERVAL = 2.0
+#: The name of the thread that logs them.
+LOG_THREAD = "pangeo-exact-log"
+
+
+def _ensure_handler() -> None:
+    """With ``verbose`` on and no handler anywhere on the logger's path, a stderr handler on this module's logger, so
+    the log appears without logging set up (CLAUDE.md invariant 10)."""
+    if logger.level == logging.NOTSET or logger.level > logging.INFO:
+        logger.setLevel(logging.INFO)
+    if not logger.hasHandlers():  # pragma: no cover - pytest's caplog installs a handler
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(message)s"))
+        logger.addHandler(h)
+
+
+def _g(x) -> str:
+    """A bound for the log: ten significant digits, or ``none`` when there is none (None or infinite)."""
+    return "none" if x is None or not math.isfinite(float(x)) else f"{float(x):.10g}"
+
+
+def _design(pool: "ColumnPool", rows) -> str:
+    """A design for the log: its cost, or ``no design``."""
+    rows = np.asarray(rows, dtype=np.int64)
+    return f"design {math.fsum(float(pool.cost[j]) for j in rows):.10g}" if rows.size else "no design"
+
+
+class _Watch:
+    """The log of :func:`solve_exact` while a compiled search runs. The searches write their counters into a
+    progress array (:func:`.cover.new_progress`) and release the GIL, so a thread reads them as they change: every
+    ``interval`` seconds, one line naming the stage (:meth:`begin`) with the current search's nodes, every search's
+    total, the nodes per second since the last line, the incumbent's upper bound, the lowest leaf bound, the depth
+    and the root branches started. In a stage that runs POPMUSIC's subproblem trees (``subproblems``), those
+    counters are the current subproblem tree's, its incumbent far below the design's, and the line says so. Nothing
+    is logged while the total stands still."""
+
+    def __init__(self, progress: np.ndarray, interval: float):
+        self.progress = progress
+        self.interval = float(interval)
+        self.stage = "start"
+        self.subproblems = False
+        self._total = float(progress[cover.P_TOTAL])
+        self._t0 = self._t = time.perf_counter()
+        self._halt = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def begin(self, stage: str, subproblems: bool = False) -> None:
+        """Name the stage the next lines belong to, and whether its counters are a subproblem tree's."""
+        self.stage = stage
+        self.subproblems = bool(subproblems)
+
+    def poll(self) -> bool:
+        """One line of the counters when the total moved since the last; True when it logged."""
+        p = self.progress.copy()
+        total = float(p[cover.P_TOTAL])
+        if total == self._total:
+            return False
+        now = time.perf_counter()
+        rate = (total - self._total) / max(now - self._t, 1e-9)
+        sub = "subproblem " if self.subproblems else ""
+        inc = (f"no {sub}design yet" if not math.isfinite(p[cover.P_INCUMBENT])
+               else f"{sub}incumbent {p[cover.P_INCUMBENT]:.10g}")
+        logger.info("%s: %s%s nodes, %s in all, %s nodes/s, %s, lowest leaf %s, depth %d, root branches %d/%d, %.1f s",
+                    self.stage, sub, f"{int(p[cover.P_NODES]):,}", f"{int(total):,}", f"{rate:,.0f}", inc,
+                    _g(p[cover.P_LOWEST]), int(p[cover.P_DEPTH]), int(p[cover.P_ROOT_DONE]),
+                    int(p[cover.P_ROOT_TOTAL]), now - self._t0)
+        self._total, self._t = total, now
+        return True
+
+    def _run(self) -> None:
+        while not self._halt.wait(self.interval):
+            self.poll()
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name=LOG_THREAD, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._halt.set()
+        self._thread.join()
+
+
 def solve_exact(
     unit_indices, Ypre: np.ndarray, max_size: int, *, objective: str = "ss_res",
     weights: Optional[np.ndarray] = None, cov: Optional[np.ndarray] = None,
@@ -1385,7 +1471,7 @@ def solve_exact(
     mip_rel_gap: float = 0.0, mip_abs_gap: float = 0.0, solve: Optional[Callable] = None,
     search_node_limit: Optional[int] = None, progress: Optional[np.ndarray] = None,
     certify_node_limit: Optional[int] = None, popmusic_node_limit: Optional[int] = None,
-    start: Optional[Sequence[dict]] = None, borders: Optional[np.ndarray] = None,
+    start: Optional[Sequence[dict]] = None, borders: Optional[np.ndarray] = None, verbose: bool = False,
 ):
     """The exact-cover design of one arm: every group scored (:func:`score_columns`), the root bound
     (:func:`root_lp`), and the MIP (``solve``, :func:`.mip.solve_partition` by default) over the groups the bound
@@ -1455,7 +1541,13 @@ def solve_exact(
     is the exact search. POPMUSIC is a local improvement and searches exactly.
 
     ``progress`` (:func:`.cover.new_progress`) receives every search's counts while it runs; its total ends equal to
-    ``search_nodes``. Nothing is printed: a caller that wants to watch reads the array from another thread."""
+    ``search_nodes``. A caller that wants to watch reads the array from another thread.
+
+    ``verbose`` (False by default, when nothing is emitted) logs the solve through this module's logger, at INFO,
+    to stderr when no handler is configured (CLAUDE.md invariant 10): a line as each stage ends (the scoring, the
+    root LP, the quick and window searches, POPMUSIC, the proof, the certificate, each MIP) and one for the result,
+    and while a search runs, a line of its counters every ``LOG_INTERVAL`` seconds (:class:`_Watch`), read from
+    ``progress`` or from an array of its own. The log changes nothing the solve returns."""
     if search_node_limit is None:
         search_node_limit = cover.SEARCH_NODE_LIMIT
     if isinstance(search_node_limit, bool) or not isinstance(search_node_limit, (int, np.integer)) \
@@ -1476,6 +1568,36 @@ def solve_exact(
         raise MlsynthConfigError(
             f"popmusic_node_limit must be a non-negative integer (0 skips POPMUSIC); got {popmusic_node_limit!r}.")
     cover._check_progress(progress)
+    if not isinstance(verbose, (bool, np.bool_)):
+        raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
+    args = (unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
+            backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
+            start, borders)
+    if not verbose:
+        return _exact(*args, progress, None)
+    t = time.perf_counter()
+    _ensure_handler()
+    prog = cover.new_progress() if progress is None else progress
+    watch = _Watch(prog, LOG_INTERVAL)
+    watch.start()
+    try:
+        chosen, d = _exact(*args, prog, watch)
+    finally:
+        watch.stop()
+    logger.info("result: design %s, lower bound %s, gap %s, %s, search %s, %s nodes, %d MIPs, %.2f s",
+                _g(d.get("objective_value")), _g(d.get("dual_bound")), _g(d.get("mip_gap")), d.get("status"),
+                d.get("search"), f"{int(d.get('search_nodes', 0)):,}", int(d.get("mip_solves", 0)),
+                time.perf_counter() - t)
+    return chosen, d
+
+
+def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
+           backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
+           start, borders, progress, watch: Optional[_Watch]):
+    """:func:`solve_exact` on its checked arguments, its budgets resolved; ``watch`` (a :class:`_Watch`, None when
+    silent) names each stage for the counters' lines and logs each stage's result."""
+    say = logger.info if watch is not None else (lambda *a: None)
+    begin = watch.begin if watch is not None else (lambda stage, subproblems=False: None)
     solve = mip.solve_partition if solve is None else solve
     kw = dict(return_diagnostics=True, backend=backend, mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap)
     t0 = time.perf_counter()
@@ -1484,6 +1606,8 @@ def solve_exact(
     idx = pool.unit_indices
     n = idx.size
     extra = dict(n_candidate_pairs=len(pool), columns_scored=len(pool), score_seconds=time.perf_counter() - t0)
+    say("scored %s groups of up to %d markets over %d markets, %.2f s", f"{len(pool):,}", 2 * max_size, n,
+        extra["score_seconds"])
     if not (pool.complete and feasible(n, max_size, min_pairs)):
         chosen, d = solve(pool.candidates(), idx, min_pairs=min_pairs, **kw)
         # Not covered: a non-finite group holds a unit with a NaN path, which no design covers, so the
@@ -1499,6 +1623,7 @@ def solve_exact(
     root = root_lp(pool, k)
     lp_seconds = time.perf_counter() - t1
     L, rc = root.bound, root.reduced_costs               # rigorous lower bounds
+    say("root LP: bound %.10g, LP value %.10g, %d rounds, %.2f s", L, root.lp_value, root.rounds, lp_seconds)
     seed = np.array([column_index(g, n) for g in seed_partition(n)])
     count = min(len(pool), max(FIRST_MIN, FIRST_PER_UNIT * n))        # the first window: the first MIP's groups
     delta = float(np.partition(rc, count - 1)[count - 1])
@@ -1506,6 +1631,7 @@ def solve_exact(
     info = dict(search="off", search_nodes=0, search_start=None)
     if start_rows.size:
         info["start_upper"] = _up(sum((Fraction(float(pool.cost_up[j])) for j in start_rows), Fraction(0)))
+        say("start design: upper bound %.10g", info["start_upper"])
     quick_rows = np.zeros(0, dtype=np.int64)          # the quick search's best design, when it found one
     gap = (mip_rel_gap, mip_abs_gap)                  # the searches' gap, checked before the first search
 
@@ -1535,8 +1661,11 @@ def solve_exact(
         if popmusic_node_limit <= 0:
             return z_from, rows_from
         paths = np.asarray(Ypre, dtype=float)[idx]
+        begin("POPMUSIC on the proof's start", subproblems=True)
         pm = popmusic.improve(pool, root, k, max_size, rows_from, paths - paths.mean(axis=1, keepdims=True),
                               int(popmusic_node_limit), progress=progress)
+        say("POPMUSIC on the proof's start: %.10g -> %.10g, %d passes, %d subproblems, %s nodes",
+            float(pm["start_upper"]), float(pm["upper"]), pm["passes"], pm["subproblems"], f"{pm['nodes']:,}")
         info["search_nodes"] += pm["nodes"]
         info.update(start_popmusic_start=float(pm["start_upper"]), start_popmusic_upper=float(pm["upper"]),
                     start_popmusic_passes=pm["passes"], start_popmusic_subproblems=pm["subproblems"],
@@ -1553,14 +1682,20 @@ def solve_exact(
         z_c, rows_c = _incumbent(pool, [np.asarray(found["rows"], dtype=np.int64)])
         if popmusic_node_limit > 0 and sorted(np.asarray(rows_c).tolist()) != polished.get("rows"):
             paths = np.asarray(Ypre, dtype=float)[idx]
+            begin("POPMUSIC on the capped proof's design", subproblems=True)
             pm = popmusic.improve(pool, root, k, max_size, rows_c, paths - paths.mean(axis=1, keepdims=True),
                                   int(popmusic_node_limit), progress=progress)
+            say("POPMUSIC on the capped proof's design: %.10g -> %.10g, %d passes, %d subproblems, %s nodes",
+                float(pm["start_upper"]), float(pm["upper"]), pm["passes"], pm["subproblems"], f"{pm['nodes']:,}")
             info["search_nodes"] += pm["nodes"]
             info.update(popmusic_start=float(pm["start_upper"]), popmusic_passes=pm["passes"],
                         popmusic_subproblems=pm["subproblems"], popmusic_improved=pm["improved"],
                         popmusic_nodes=pm["nodes"])
             z_c, rows_c = pm["upper"], np.asarray(pm["rows"], dtype=np.int64)
+        begin("certificate")
         cert = _certify(pool, root, k, max_size, z_c, rows_c, int(certify_node_limit), progress=progress, gap=gap)
+        say("certificate: %s, %d rounds, %s nodes, lower bound %.10g, %.2f s", cert["search"], cert["rounds"],
+            f"{cert['nodes']:,}", float(cert["lower"]), cert["seconds"])
         info["search_nodes"] += cert["nodes"]
         info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"])
         if cert["search"] == "proved":
@@ -1582,7 +1717,10 @@ def solve_exact(
     elif search_node_limit > 0:
         cover.check_gap(mip_rel_gap, mip_abs_gap)
         quick = min(int(cover.SEARCH_QUICK_LIMIT), int(search_node_limit))
+        begin("quick search")
         found = _search(pool, root, k, max_size, quick, progress=progress, gap=gap)
+        say("quick search: %s, %s nodes over %s groups, %s, %.2f s", found["search"], f"{found['nodes']:,}",
+            f"{found['kept']:,}", _design(pool, found["rows"]), found["seconds"])
         info.update(search=found["search"], search_nodes=found["nodes"])
         quick_rows = np.asarray(found["rows"], dtype=np.int64)
         if found["search"] == "proved":
@@ -1597,9 +1735,12 @@ def solve_exact(
         if min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)) > 0:
             window = np.union1d(np.flatnonzero(rc <= delta), seed)
             z_q, _ = _incumbent(pool, [quick_rows])
+            begin("window search")
             found_w = _search_window(pool, root, window, k, max_size, _up(z_q) if z_q is not None else np.inf,
                                      min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)), progress=progress,
                                      gap=gap)
+            say("window search over %s groups: %s, %s nodes, %s", f"{window.size:,}", found_w.status,
+                f"{found_w.nodes:,}", _design(pool, found_w.rows))
             info.update(search_nodes=info["search_nodes"] + found_w.nodes, window_search=found_w.status)
             window_rows = np.asarray(found_w.rows, dtype=np.int64)
         z_from, rows_from = _incumbent(pool, [start_rows, window_rows, quick_rows])   # a tie keeps the start
@@ -1607,8 +1748,11 @@ def solve_exact(
             start = ("first_window" if rows_from is window_rows else "quick_design" if rows_from is quick_rows
                      else "start_design")
             z_from, rows_from = polish(z_from, rows_from)
+            begin("proof")
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
                                  progress=progress, gap=gap)
+            say("proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s", start, float(z_from),
+                found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
             info["search_nodes"] += found["nodes"]
             info["second_search"] = found["stage"]
             if found["search"] == "proved":
@@ -1626,9 +1770,12 @@ def solve_exact(
     solves, mip_seconds = 0, 0.0
     while True:
         keep = np.union1d(np.flatnonzero(rc <= delta), seed)
+        begin("MIP")
         chosen, d = solve(pool.candidates(keep), idx, min_pairs=k, **kw)
         solves += 1
         mip_seconds += float(d["solve_seconds"])
+        say("MIP %d over %s groups: %.10g (%s), %.2f s", solves, f"{keep.size:,}", d["objective_value"],
+            d.get("status"), float(d["solve_seconds"]))
         last = d
         if best is None or d["objective_value"] < best[1]["objective_value"]:
             best = (chosen, d, upper(chosen))
@@ -1640,8 +1787,11 @@ def solve_exact(
             mip_rows = np.asarray([column_index(tuple(sorted(pos[int(u)] for u in c["members"])), n)
                                    for c in best[0]], dtype=np.int64)
             z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))
+            begin("proof")
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
                                  progress=progress, gap=gap)
+            say("proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s", float(z_from),
+                found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
             info["search_nodes"] += found["nodes"]
             info["second_search"] = found["stage"]
             if found["search"] == "proved":
