@@ -28170,14 +28170,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-rule-not-passed"
-  find = "                                 max_trim_rate=max_trim_rate, rule=rule)"
-  replace = "                                 max_trim_rate=max_trim_rate, rule=\"paper\")"
+  find = "level=1.0 - alpha, trim_rate=trim_rate,\n                                 max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "level=1.0 - alpha, trim_rate=trim_rate,\n                                 max_trim_rate=max_trim_rate, rule=\"paper\")"
   models = "trim_rule='reference' accepted and the paper's rules applied"
 
   [[target.mutant]]
   id = "the-maximum-not-passed"
-  find = "                                 max_trim_rate=max_trim_rate, rule=rule)"
-  replace = "                                 rule=rule)"
+  find = "level=1.0 - alpha, trim_rate=trim_rate,\n                                 max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "level=1.0 - alpha, trim_rate=trim_rate,\n                                 rule=rule)"
   models = "max_trim_rate accepted and the core's default cap used"
 
   [[target.mutant]]
