@@ -705,7 +705,10 @@ therefore reaches the optimum of :eq:`mip` in three steps
    state is the one Langlois-Remillard et al. (2026, section 3.3) use to prove
    polyomino fences optimal, which records the pieces placed and not their
    order for the same reason. The number of groups is part of the key because
-   the cardinality row's completions depend on it.
+   the cardinality row's completions depend on it. On the GeoLift A/A panels
+   of the next item it placed 5 to 28% fewer nodes on the four panels proved
+   with no gap, which took 23.9 s against 31.1 s, with the same designs and
+   bounds.
 #. A stated gap. ``mip_rel_gap`` and ``mip_abs_gap`` bind these searches as
    they bind the MIP. With an incumbent of upper bound :math:`z`, every search
    prunes, eliminates and fixes against the target

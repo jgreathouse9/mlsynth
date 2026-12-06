@@ -2647,22 +2647,65 @@ Items:
 4. The A/A run at 1,000 studies, with the stop of item 2 or a node budget on
    the design solve (a design fixed before the coins keeps the test exact
    whether or not it is optimal).
-5. Merging partial designs that cover the same markets. Two partial designs
-   over the same covered markets have the same completions, so only the cheaper
-   needs searching. The cover search and the volume tree do not use this: the
-   partial designs {A,B}{C,D} and {A,C}{B,D} each get a subtree. The idea is the
+5. Merging partial designs that cover the same markets: built (branch
+   `claude/pangeo-covered-set-table`). Two partial designs over the same
+   covered markets have the same completions, so only the cheaper needs
+   searching; before the build the cover search and the volume tree gave the
+   partial designs {A,B}{C,D} and {A,C}{B,D} a subtree each. The idea is the
    state of the polyomino-fence dynamic program of Langlois-Remillard, Muessig,
    Podhaisky, Roldan, Rote et al., "Optimal Polyomino Fences" (arXiv:2611.16883v1,
    TeX source read, section 3.3: the state records which pieces are used, not
    their order, because the objective so far is a sum the order does not
    change). It holds here because a design's cost is a sum over its groups. The
-   state must also carry the number of groups placed while `min_pairs` can
-   bind, since the completions allowed depend on it. Measure first: log the
-   covered set at every node the search places on studies 4, 5, 15 and 28, and
-   count the nodes whose covered set was already reached at no greater cost.
-   Build a table keyed on the covered set (the cheapest cost reached) only if
-   that share is large. It prunes repeated subtrees and leaves the bound as it
-   is.
+   state also carries the number of groups placed, since the completions the
+   cardinality row allows depend on it.
+
+   Measured first, on the volume tree's own source with counters added: the
+   share of the nodes a call places whose covered set and depth the call had
+   already reached at no greater path cost was 25%, 48%, 24% and 70% in the
+   proof on studies 4, 5, 15 and 28, and 83%, 33%, 14% and 75% in POPMUSIC's
+   trees. The first-design search repeats 77 to 90% of its nodes, but it is the
+   cover search, which the build leaves as it is.
+
+   The build: `vtree._tree` keeps, for each covered set and depth it places,
+   the least upper bound on the cost of a path that reached it, and cuts a node
+   whose lower bound on its groups' cost reaches that entry, before the node is
+   bounded. Both bounds are rounded outward as a design's are, so no cut rests
+   on rounding. Validity needs depth-first order (the earlier node's subtree is
+   closed before the later node is placed, and the later node is not in it)
+   and a target that only falls. The table is open-addressed, at most
+   `TABLE_ENTRIES` (2^19) sets, from `TABLE_START` slots doubled while more than
+   half are held; `search(table_entries=0)` switches it off. A set placed once
+   the table is full is not kept, which loses cuts and nothing else.
+   `solve_exact` on the five studies, gap 0, one thread, from a git-archive
+   snapshot, table off and on:
+
+   | study | seconds off | seconds on | nodes off | nodes on |
+   | --- | --- | --- | --- | --- |
+   | 6 | 4.01 | 3.15 | 256,073 | 242,136 |
+   | 4 | 3.65 | 2.20 | 560,207 | 401,676 |
+   | 5 | 12.2 | 9.15 | 915,808 | 747,095 |
+   | 15 | 11.3 | 9.44 | 735,749 | 659,585 |
+   | 28 (node cap) | 224 | 196 | 18,575,190 | 18,121,679 |
+
+   Every study returned the same design and the same dual bound with the table
+   on. The four proved studies take 23.9 s against 31.1 s; study 28 stops at
+   the node cap either way, with the same certified bound, 13% sooner.
+
+   With the noise stop of item 2 (`noise_block=7`; study 6 timed again after a
+   warm-up that compiles the noise path, which its first run had paid for):
+
+   | study | seconds off | seconds on | nodes off | nodes on |
+   | --- | --- | --- | --- | --- |
+   | 6 | 2.47 | 2.39 | 200,280 | 200,280 |
+   | 4 | 3.72 | 2.19 | 546,434 | 388,715 |
+   | 5 | 2.51 | 2.51 | 300,537 | 290,386 |
+   | 15 | 1.60 | 1.62 | 227,937 | 227,091 |
+   | 28 | 30.1 | 19.4 | 2,592,137 | 1,877,288 |
+
+   The same design, bound and noise on every study, in 28.1 s against 40.4 s.
+   Most of the saving is on study 28, the one proof the stop leaves long; the
+   other four take 8.7 s against 10.3 s.
 6. A stronger lower bound, the lever the RCA points at (rung 2): open. The same
    paper was checked for one. Its pruning against a target (section 4.1.3, best
    known area plus 0.999) is the iterative cutoff PANGEO already runs

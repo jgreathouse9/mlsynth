@@ -86,6 +86,10 @@ is a sum. The depth is in the key because the cardinality row's completions depe
 rounded outward as a design's are (Rigour, below). The table is open-addressed: at most ``TABLE_ENTRIES`` sets, from
 ``TABLE_START`` slots doubled while more than half are held, probed linearly from a multiply and xor-shift hash of
 the set's words and the depth. A set placed once the table is full is not kept, which loses cuts and nothing else.
+Measured end to end (:func:`.columns.solve_exact`, one thread, five 32-market Q = 2 GeoLift A/A studies): with no
+gap, the four proved took 23.9 s against 31.1 s and 2.05 million nodes against 2.47 million, and the fifth stopped
+at its node cap with the same bound 13% sooner; with the noise stop, 28.1 s against 40.4 s. Every design and bound
+was unchanged.
 
 Rigour. Groups are bounded on the lower bounds of their exact costs and designs kept on their upper bounds
 (:class:`.columns.ColumnPool`). Each reduced cost is a sum of at most ``2Q + 2`` terms, so its computed value lies
