@@ -28466,3 +28466,201 @@ timeout = 900.0
   find = "        if any(lab is not None for lab in labels):"
   replace = "        if True:"
   models = "an unstratified design reported as one stratum labelled None"
+
+[[target]]
+name = "syndes-noise"
+module-path = "mlsynth/utils/syndes_helpers/noise.py"
+test-command = "python -m pytest mlsynth/tests/test_syndes_noise_stop.py -q -p no:cacheprovider -x -k \"Swaps or Jackknife or Closest or CheckBlock or TwoWayNoise or NoiseStop\""
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-jackknife-loses-its-inflation"
+  find = "    return np.sqrt((B - 1) / B * ((d - d.mean(axis=0)) ** 2).sum(axis=0))"
+  replace = "    return np.sqrt(((d - d.mean(axis=0)) ** 2).sum(axis=0))"
+  models = "the recomputations' spread taken without the jackknife's (B - 1) / B, a noise off by that factor"
+
+  [[target.mutant]]
+  id = "the-closest-by-signed-difference"
+  find = "    return np.argsort(np.abs(np.asarray(D, dtype=float)), kind=\"stable\")[:max(1, math.ceil(N / 10))]"
+  replace = "    return np.argsort(np.asarray(D, dtype=float), kind=\"stable\")[:max(1, math.ceil(N / 10))]"
+  models = "the neighbours refit chosen by the signed difference: the most improving swaps, not the nearest ties"
+
+  [[target.mutant]]
+  id = "the-closest-tenth-rounded-down"
+  find = "    return np.argsort(np.abs(np.asarray(D, dtype=float)), kind=\"stable\")[:max(1, math.ceil(N / 10))]"
+  replace = "    return np.argsort(np.abs(np.asarray(D, dtype=float)), kind=\"stable\")[:max(1, N // 10)]"
+  models = "the closest tenth of the units rounded down, one neighbour fewer refit than PANGEO's rule on most panels"
+
+  [[target.mutant]]
+  id = "the-neighbours-ignore-the-restrictions"
+  find = "            if accepts is None or accepts(row):"
+  replace = "            if True:"
+  models = "inadmissible swaps counted as neighbours, so a forbidden design sets the noise"
+
+  [[target.mutant]]
+  id = "the-refit-re-estimates-the-penalty"
+  find = "        v = _costs(Y[keep], sets, lam)"
+  replace = "        v = _costs(Y[keep], sets, None)"
+  models = "each block's refit at a penalty estimated from the periods left, so the differences move with the penalty as well as the window"
+
+  [[target.mutant]]
+  id = "the-trailing-periods-dropped-from-the-refits"
+  find = "        keep = np.r_[0:b * block, (b + 1) * block:T]"
+  replace = "        keep = np.r_[0:b * block, (b + 1) * block:B * block]"
+  models = "the periods past the last whole block left out of every refit, so the refits run on a shorter window than the cost"
+
+  [[target.mutant]]
+  id = "the-first-swaps-refit-not-the-closest"
+  find = "    sets = np.vstack([design, nb[near]])"
+  replace = "    sets = np.vstack([design, nb[:near.size]])"
+  models = "the noise measured on the first swaps in order, whatever their distance"
+
+  [[target.mutant]]
+  id = "the-noise-is-the-mean"
+  find = "    se = float(np.median(jackknife_se(d)))"
+  replace = "    se = float(np.mean(jackknife_se(d)))"
+  models = "the mean of the closest neighbours' standard errors, which one noisy neighbour drags up"
+
+  [[target.mutant]]
+  id = "the-gap-is-one-noise"
+  find = "rtol=NOISE_SES * se / cost if cost > 0.0 else 0.0"
+  replace = "rtol=se / cost if cost > 0.0 else 0.0"
+  models = "the stop's gap at one noise, not two"
+
+  [[target.mutant]]
+  id = "the-stop-re-estimates-at-every-design"
+  find = "        if self.noise is None and S is not None:"
+  replace = "        if S is not None:"
+  models = "the noise estimated again at every design, so each size stops at its own gap and the solve pays the estimate each time"
+
+  [[target.mutant]]
+  id = "a-bool-block-is-accepted"
+  find = "    if isinstance(block, (bool, np.bool_)) or not isinstance(block, (int, np.integer)) or int(block) < 1:"
+  replace = "    if not isinstance(block, (int, np.integer)) or int(block) < 1:"
+  models = "noise_stop_block=True read as a block of one period"
+
+  [[target.mutant]]
+  id = "one-block-is-accepted"
+  find = "    if T // block < 2:"
+  replace = "    if T // block < 1:"
+  models = "a window of one block accepted, which the jackknife cannot use"
+
+[[target]]
+name = "syndes-noise-search"
+module-path = "mlsynth/utils/syndes_helpers/branch.py"
+test-command = "python -m pytest mlsynth/tests/test_syndes_noise_stop.py mlsynth/tests/test_syndes_branch.py -q -p no:cacheprovider -x -k \"RelaxedSearch or TestSolve or loose_prune\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-gap-asked-but-the-prune-exact"
+  find = "        keep = Fraction(1) - Fraction(rtol)\n        stop_rtol"
+  replace = "        keep = Fraction(1) - Fraction(PRUNE_RTOL)\n        stop_rtol"
+  models = "the certified prune left at the tie tolerance, so the stop changes the certificate and saves no node"
+
+  [[target.mutant]]
+  id = "the-float-screen-ignores-the-stop"
+  find = "                and 4.0 * alpha / U >= best[0] * (1.0 - rtol)):"
+  replace = "                and 4.0 * alpha / U >= best[0] * (1.0 - PRUNE_RTOL)):"
+  models = "the floating-point screen ahead of the certificate kept at the tie tolerance, so no node inside the gap reaches the relaxed prune"
+
+  [[target.mutant]]
+  id = "the-lift-ignores-the-stop"
+  find = "            goal = (4.0 * alpha / (best[0] * (1.0 - rtol))"
+  replace = "            goal = (4.0 * alpha / (best[0] * (1.0 - PRUNE_RTOL))"
+  models = "the semidefinite relaxation aimed at the incumbent itself, past the bound the stop needs"
+
+  [[target.mutant]]
+  id = "the-certificate-reads-the-tie-tolerance"
+  find = "    stop_rtol = CERTIFY_RTOL\n    if noise is not None:"
+  replace = "    stop_rtol = max(CERTIFY_RTOL, PRUNE_RTOL)\n    if noise is not None:"
+  models = "certified read against the prune's tie tolerance without a stop, so a loose tolerance certifies a design it did not prove"
+
+  [[target.mutant]]
+  id = "the-certificate-ignores-the-stop"
+  find = "        stop_rtol = max(CERTIFY_RTOL, asked)"
+  replace = "        stop_rtol = CERTIFY_RTOL"
+  models = "a design stopped inside its gap reported as not certified, so the solve warns that the search hit its limit"
+
+  [[target.mutant]]
+  id = "the-stop-asked-without-the-incumbent"
+  find = "        asked = float(noise(best[1]))"
+  replace = "        asked = float(noise(None))"
+  models = "the stop asked before the search holds a design, so it never estimates and the search stays exact"
+
+  [[target.mutant]]
+  id = "the-outcome-reports-the-tie-tolerance"
+  find = "ledger.spent,\n        trials=counts[\"trials\"], rtol=rtol)"
+  replace = "ledger.spent,\n        trials=counts[\"trials\"], rtol=PRUNE_RTOL)"
+  models = "the outcome's rtol at the tie tolerance whatever gap the search stopped at"
+
+[[target]]
+name = "syndes-noise-solve"
+module-path = "mlsynth/utils/syndes_helpers/exact.py"
+test-command = "python -m pytest mlsynth/tests/test_syndes_noise_stop.py -q -p no:cacheprovider -x -k TestSolve"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-solve-drops-the-stop"
+  find = "                              noise=stop)"
+  replace = "                              noise=None)"
+  models = "noise_block accepted and checked while every search stays exact"
+
+  [[target.mutant]]
+  id = "every-size-estimates-at-its-own-seed"
+  find = "            stop(best.treated)          # every size then stops at the same gap"
+  replace = "            pass"
+  models = "with K=None the noise estimated at the first size's seed, not at the swap search's design that bounds every size"
+
+  [[target.mutant]]
+  id = "the-noise-not-reported"
+  find = "                      noise=None if stop is None else stop.noise)"
+  replace = "                      noise=None)"
+  models = "a stopped design reported with no noise, so its gap is unreadable from the result"
+
+  [[target.mutant]]
+  id = "the-noise-neighbours-ignore-the-restrictions"
+  find = "        accepts=lambda S: filters[len(S)].accepts(tuple(int(i) for i in S)))"
+  replace = "        accepts=None)"
+  models = "the solve's restrictions not passed to the noise, so forbidden designs set it"
+
+  [[target.mutant]]
+  id = "the-gap-reported-as-the-noise"
+  find = "            \"noise_gap\": None if noise is None else noise.rtol,"
+  replace = "            \"noise_gap\": None if noise is None else noise.se,"
+  models = "noise_gap carrying the standard error in the outcome's units, not the relative gap"
+
+[[target]]
+name = "syndes-noise-estimator"
+module-path = "mlsynth/estimators/syndes.py"
+test-command = "python -m pytest mlsynth/tests/test_syndes_noise_stop.py -q -p no:cacheprovider -x -k TestEstimator"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-estimator-drops-the-block"
+  find = "                solve_kw[\"noise_block\"] = self.noise_stop_block"
+  replace = "                pass"
+  models = "noise_stop_block validated on the config and never handed to the search"
+
+[[target]]
+name = "syndes-noise-config"
+module-path = "mlsynth/utils/syndes_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_syndes_noise_stop.py -q -p no:cacheprovider -x -k TestEstimator"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-stop-accepted-in-every-mode"
+  find = "        if values.noise_stop_block is not None and ("
+  replace = "        if False and ("
+  models = "noise_stop_block accepted with the MIP or the one-way and per-unit searches, which ignore it"
+
+  [[target.mutant]]
+  id = "the-stop-accepted-with-the-mip"
+  find = "values.mode != \"two_way_global\" or values.backend != \"exact\"):"
+  replace = "values.mode != \"two_way_global\"):"
+  models = "noise_stop_block accepted with backend='mip', which ignores it"
+
+  [[target.mutant]]
+  id = "a-block-is-coerced"
+  find = "        default=None, ge=1, strict=True,"
+  replace = "        default=None, ge=1,"
+  models = "noise_stop_block='7' or True coerced to an integer block"

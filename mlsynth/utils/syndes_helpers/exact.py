@@ -69,7 +69,7 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from itertools import combinations
 from math import comb
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import warnings
 
@@ -79,6 +79,7 @@ from ...exceptions import MlsynthConfigError, MlsynthEstimationError
 from ..search_skeleton import check_work_limit
 from ..fast_scm_helpers.structure import IndexSet
 from .enumeration import SearchSpace
+from .noise import DesignNoise, NoiseStop
 from .gram import (
     BoundEngine,
     TwoWayProblem,
@@ -631,9 +632,11 @@ def _search(
     seed: int,
     work_limit: float = WORK_LIMIT,
     cutoff: Optional[float] = None,
+    noise: Optional[Callable[[Optional[np.ndarray]], float]] = None,
 ) -> SearchOutcome:
     """Enumerate and prune, or branch and bound when there are too many sets.
-    ``cutoff`` reaches the branch and bound only (:func:`_search_by_branching`)."""
+    ``cutoff`` and ``noise`` reach the branch and bound only
+    (:func:`_search_by_branching`)."""
     engine = BoundEngine.from_problem(problem)
     N = problem.N
     space = _search_space(N, K, filt)
@@ -649,7 +652,7 @@ def _search(
         return _search_by_branching(problem, engine, K, filt, seed=seed,
                                     n_designs=space.size,
                                     incumbent_sets=incumbent_sets,
-                                    work_limit=work_limit, cutoff=cutoff)
+                                    work_limit=work_limit, cutoff=cutoff, noise=noise)
 
     best_value, best_set = np.inf, None
     # a seed of another size bounds this one but is not one of its designs
@@ -796,15 +799,16 @@ def _search_by_branching(
     incumbent_sets: Optional[np.ndarray],
     work_limit: float,
     cutoff: Optional[float] = None,
+    noise: Optional[Callable[[Optional[np.ndarray]], float]] = None,
 ) -> SearchOutcome:
     """The certified branch and bound of :mod:`~.branch`, for instances too
     large to enumerate. A search stopped at its work limit warns. Given a
     ``cutoff`` no design of this size beats, the outcome has no design and an
-    infinite value."""
+    infinite value. ``noise`` relaxes its prune (:func:`~.branch.branch_and_bound`)."""
     from .branch import branch_and_bound
 
     out = branch_and_bound(problem, engine, K, filt, incumbent_sets=incumbent_sets,
-                           seed=seed, work_limit=work_limit, cutoff=cutoff)
+                           seed=seed, work_limit=work_limit, cutoff=cutoff, noise=noise)
     if not out.certified:
         reached = out.value if out.treated is not None else float(cutoff)
         warnings.warn(
@@ -849,6 +853,7 @@ def solve_synthetic_design_exact(
     candidate_limit: int = CANDIDATE_LIMIT,
     seed: int = 0,
     work_limit: float = WORK_LIMIT,
+    noise_block: Optional[int] = None,
 ) -> SYNDESDesign:
     """Solve the two-way global design by searching treated sets.
 
@@ -895,14 +900,30 @@ def solve_synthetic_design_exact(
         priced, bounds, lift evaluations, certificates; never a clock), before
         it stops and returns its best design with its bound and, unless the
         bound reaches the design, a :class:`~.optimization.SYNDESSolveWarning`.
+    noise_block : int, optional
+        Stops the branch and bound at the design cost's resolution, when set: the
+        periods per block of ``Y`` left out in turn to estimate it
+        (:mod:`~.noise`). The noise is estimated once, at the first design the
+        solve holds (the swap search's incumbent with ``K=None``, else the
+        branch and bound's best seed), and every size searched by branch and
+        bound then discards a node once its bound is within two noises of the
+        incumbent, so the design is within ``1 / (1 - noise_gap)`` of the
+        optimum and ``certified`` says the bound reaches that far. A size small
+        enough to enumerate stays exact. ``raw_results`` carry ``noise_se``,
+        ``noise_gap``, ``noise_block``, ``noise_blocks`` and
+        ``noise_neighbours``, None when no search used the stop. None (the
+        default) leaves every search exact.
 
     Raises
     ------
     MlsynthConfigError
         For an out-of-range ``K``, malformed cost inputs, donor exclusions, a
-        ``work_limit`` that is not a positive finite number, or a seed that is not
+        ``work_limit`` that is not a positive finite number, a seed that is not
         a design of the size searched (a repeated unit, a unit outside the panel,
-        or a row of another size than ``K``).
+        or a row of another size than ``K``), or a ``noise_block`` that is not a
+        positive integer.
+    MlsynthDataError
+        When ``noise_block`` leaves fewer than two blocks of ``Y``'s periods.
     MlsynthEstimationError
         When no admissible design exists under the restrictions, or when the
         problem on contrasts is singular to working precision and either past
@@ -930,11 +951,17 @@ def solve_synthetic_design_exact(
         sizes = [int(K)]
         filters = {int(K): filt.mirrored_at(N, int(K), mirrored)}
     incumbent_sets = _checked_seeds(incumbent_sets, N, K)
+    # built before any search, so a block the window cannot hold is refused first
+    stop = None if noise_block is None else NoiseStop(
+        Y, problem.lam, noise_block,
+        accepts=lambda S: filters[len(S)].accepts(tuple(int(i) for i in S)))
 
     best: Optional[SearchOutcome] = None
     if K is None:
         best = _swap_incumbent(problem, {k: filters[k] for k in sizes},
                                candidate_limit, seed)
+        if stop is not None and best is not None:
+            stop(best.treated)          # every size then stops at the same gap
     seeded = best
     failures: List[str] = []
     lowers: List[Optional[float]] = []
@@ -946,7 +973,8 @@ def solve_synthetic_design_exact(
                               candidate_limit=candidate_limit,
                               incumbent_sets=incumbent_sets, seed=seed,
                               work_limit=float(work_limit),
-                              cutoff=None if best is None else best.value)
+                              cutoff=None if best is None else best.value,
+                              noise=stop)
         except _NoFeasibleDesign as exc:
             failures.append(str(exc))
             continue
@@ -975,7 +1003,8 @@ def solve_synthetic_design_exact(
         best = replace(best, certified=certified,
                        lower_bound=None if any(b is None for b in lowers)
                        else float(min(lowers)))
-    return _to_design(problem, Y, best, unit_index, mirrored=mirrored)
+    return _to_design(problem, Y, best, unit_index, mirrored=mirrored,
+                      noise=None if stop is None else stop.noise)
 
 
 def _swap_incumbent(problem: TwoWayProblem, filters: Dict[int, SubsetFilter],
@@ -1055,8 +1084,10 @@ def _to_design(
     outcome: SearchOutcome,
     unit_index: Optional[IndexSet],
     mirrored: bool = False,
+    noise: Optional[DesignNoise] = None,
 ) -> SYNDESDesign:
-    """Package a search outcome in the shared design container.
+    """Package a search outcome in the shared design container, with the
+    noise its search stopped at, when one did.
 
     Mirrors ``optimization._extract_weights``' two-way convention so the two
     backends are interchangeable downstream: ``q`` is the treated block, ``w - q``
@@ -1107,5 +1138,10 @@ def _to_design(
             "lower_bound": outcome.lower_bound,
             "certified": outcome.certified,
             "mirrored": mirrored,
+            "noise_se": None if noise is None else noise.se,
+            "noise_gap": None if noise is None else noise.rtol,
+            "noise_block": None if noise is None else noise.block,
+            "noise_blocks": None if noise is None else noise.blocks,
+            "noise_neighbours": None if noise is None else noise.neighbours,
         },
     )

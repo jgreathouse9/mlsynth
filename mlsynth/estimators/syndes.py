@@ -336,6 +336,7 @@ class SYNDES:
         self.gap_limit: Optional[float] = config.gap_limit
         self.time_limit: Optional[float] = config.time_limit
         self.certify: bool = config.certify
+        self.noise_stop_block: Optional[int] = config.noise_stop_block
         self.display_graph: bool = config.display_graph
         self.verbose: bool = config.verbose
         self.costs = config.costs
@@ -507,6 +508,7 @@ class SYNDES:
             else:
                 solve_one, solve_pool = (solve_synthetic_design_exact,
                                          solve_synthetic_design_exact_pool)
+                solve_kw["noise_block"] = self.noise_stop_block
         else:
             solve_kw = dict(
                 Y=inputs.Y_pre, K=self.K, mode=mode_internal, lam=self.lam,

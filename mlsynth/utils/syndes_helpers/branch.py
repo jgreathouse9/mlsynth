@@ -723,6 +723,8 @@ class BranchOutcome:
     condition. ``work`` is the work done in the cost model's seconds, the
     quantity ``work_limit`` caps. With a cutoff that no design at this size
     beats, ``treated`` and the weights are ``None`` and ``value`` is infinite.
+    ``rtol`` is the prune's relative tolerance: :data:`PRUNE_RTOL`, or the gap
+    the ``noise`` stop asked for, which ``certified`` is then read against.
     """
 
     treated: Optional[np.ndarray]
@@ -740,6 +742,7 @@ class BranchOutcome:
     solved: int
     work: float
     trials: int = 0
+    rtol: float = PRUNE_RTOL
 
 
 # ----------------------------------------------------------------------
@@ -856,6 +859,7 @@ def branch_and_bound(
     bound_seconds: Optional[Callable[[int], float]] = None,
     lift_seconds: Optional[Callable[[int], float]] = None,
     leaves=None,
+    noise: Optional[Callable[[Optional[np.ndarray]], float]] = None,
 ) -> BranchOutcome:
     """The two-way design's optimum at size ``K`` by a certified branch and bound.
 
@@ -867,6 +871,15 @@ def branch_and_bound(
     :class:`TwoWayLeaves` by default; a design whose value at every set is at
     least two-way's is searched by passing its own.
 
+    ``noise`` (None by default, the exact search) is asked once, with the first
+    incumbent the search holds after its seeds (None when no seed is admissible
+    or beats the cutoff), for a relative gap ``r``: a node is then discarded once
+    its certified bound reaches ``(1 - r)`` times the incumbent, and the lift
+    aims there, so the design returned lies within ``1 / (1 - r)`` of the
+    optimum and ``lower`` stays a bound on it. ``certified`` then says the bound
+    is within ``r`` of the design. :class:`~.noise.NoiseStop` gives ``r`` at
+    two noises of the design cost.
+
     Raises
     ------
     MlsynthEstimationError
@@ -877,7 +890,9 @@ def branch_and_bound(
     leaves = TwoWayLeaves(problem, engine) if leaves is None else leaves
     xr = ExactR(engine)
     four_alpha = Fraction(4.0 * alpha)
-    keep = Fraction(1) - Fraction(PRUNE_RTOL)
+    # the prune's relative tolerance: ties only, until ``noise`` relaxes it
+    rtol = PRUNE_RTOL
+    keep = Fraction(1) - Fraction(rtol)
     modelled = leaves.seconds_per_set
     price = modelled if price_seconds is None else float(price_seconds)
     learned = LiftCost()
@@ -947,7 +962,7 @@ def branch_and_bound(
     def discards(I, O, F, U: float, m: Optional[Multipliers]) -> bool:
         """Whether the bound ``U`` clears the incumbent, certified exactly."""
         if not (np.isfinite(best[0]) and m is not None and np.isfinite(U) and U > 0.0
-                and 4.0 * alpha / U >= best[0] * (1.0 - PRUNE_RTOL)):
+                and 4.0 * alpha / U >= best[0] * (1.0 - rtol)):
             return False
         ledger.charge(certificate_seconds(len(F)))
         exact = xr.certify(I, O, F, K, m)
@@ -999,6 +1014,15 @@ def branch_and_bound(
                 if value < best[0]:
                     best[0], best[1] = value, S.copy()
 
+    # the gap ``certified`` is read against: the one the stop asked for, never
+    # the prune's tie tolerance
+    stop_rtol = CERTIFY_RTOL
+    if noise is not None:
+        asked = float(noise(best[1]))
+        rtol = max(PRUNE_RTOL, asked)
+        keep = Fraction(1) - Fraction(rtol)
+        stop_rtol = max(CERTIFY_RTOL, asked)
+
     r0 = K - len(I0)
     if free0 and 0 < r0 < len(free0):
         _, x, _ = trust_region(*node_parts(R, I0, O0, free0), 2 * r0 - len(free0))
@@ -1037,7 +1061,7 @@ def branch_and_bound(
         lifted = not hit and space.size * price * p_lift > lift_cost(n, p_lift)
         if lifted:
             counts["lifts"] += 1
-            goal = (4.0 * alpha / (best[0] * (1.0 - PRUNE_RTOL))
+            goal = (4.0 * alpha / (best[0] * (1.0 - rtol))
                     if np.isfinite(best[0]) else None)
             U, m, evaluations = lift(*parts, s, target=goal)
             learned.observe(evaluations)
@@ -1132,10 +1156,10 @@ def branch_and_bound(
         return BranchOutcome(
             treated=None, value=np.inf, treated_weights=None, control_weights=None,
             duality_gap=0.0, lower=float(lower), closed=closed,
-            certified=bool(lower >= float(cutoff) * (1.0 - CERTIFY_RTOL)),
+            certified=bool(lower >= float(cutoff) * (1.0 - stop_rtol)),
             nodes=counts["nodes"], lifts=counts["lifts"], pruned=counts["pruned"],
             priced=counts["priced"], solved=solved, work=ledger.spent,
-            trials=counts["trials"])
+            trials=counts["trials"], rtol=rtol)
     if best[1] is None:
         if not closed:
             raise MlsynthEstimationError(
@@ -1156,7 +1180,7 @@ def branch_and_bound(
         # a search stopped at its limit whose bound reaches its design has
         # proved it: certification reads the bound, not whether the tree closed
         certified=bool(gap / scale <= CERTIFY_RTOL
-                       and value - lower <= CERTIFY_RTOL * scale),
+                       and value - lower <= stop_rtol * scale),
         nodes=counts["nodes"], lifts=counts["lifts"], pruned=counts["pruned"],
         priced=counts["priced"], solved=solved, work=ledger.spent,
-        trials=counts["trials"])
+        trials=counts["trials"], rtol=rtol)
