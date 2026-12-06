@@ -28206,8 +28206,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-fits-not-returned"
-  find = "        trimmed=trimmed,\n"
-  replace = ""
+  find = "        ratio=ratio,\n        trimmed=trimmed,\n"
+  replace = "        ratio=ratio,\n"
   models = "the Trimmed Match fits computed per level and left off PangeoEffects"
 
   [[target.mutant]]
