@@ -28170,14 +28170,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-rule-not-passed"
-  find = "                                 max_trim_rate=max_trim_rate, rule=rule)"
-  replace = "                                 max_trim_rate=max_trim_rate, rule=\"paper\")"
+  find = "level=1.0 - alpha, trim_rate=trim_rate,\n                                 max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "level=1.0 - alpha, trim_rate=trim_rate,\n                                 max_trim_rate=max_trim_rate, rule=\"paper\")"
   models = "trim_rule='reference' accepted and the paper's rules applied"
 
   [[target.mutant]]
   id = "the-maximum-not-passed"
-  find = "                                 max_trim_rate=max_trim_rate, rule=rule)"
-  replace = "                                 rule=rule)"
+  find = "level=1.0 - alpha, trim_rate=trim_rate,\n                                 max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "level=1.0 - alpha, trim_rate=trim_rate,\n                                 rule=rule)"
   models = "max_trim_rate accepted and the core's default cap used"
 
   [[target.mutant]]
@@ -28316,3 +28316,195 @@ timeout = 600.0
   find = "            out[src][\"design_seconds\"] = (float(np.median(x)), float(np.quantile(x, 0.99)), float(x.max()),"
   replace = "            out[src][\"design_seconds\"] = (float(np.median(x)), float(np.quantile(x, 0.99)), float(np.median(x)),"
   models = "the summary's slowest design read as the median, hiding the tail the stop is meant to cut"
+
+[[target]]
+name = "pangeo-strata-combine"
+module-path = "mlsynth/utils/pangeo_helpers/strata_effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_effects.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "shares-not-squared"
+  find = "    v = s ** 2 * np.asarray(std_errors, dtype=float) ** 2"
+  replace = "    v = s * np.asarray(std_errors, dtype=float) ** 2"
+  models = "a stratum's variance weighted by its spend share instead of the share squared, so the national standard error is that of a sum of strata, not of their weighted mean"
+
+  [[target.mutant]]
+  id = "standard-errors-not-squared"
+  find = "    v = s ** 2 * np.asarray(std_errors, dtype=float) ** 2"
+  replace = "    v = s ** 2 * np.asarray(std_errors, dtype=float)"
+  models = "the strata's standard errors added as if they were variances"
+
+  [[target.mutant]]
+  id = "the-fewest-degrees-of-freedom"
+  find = "    df = total ** 2 / float(np.sum(v ** 2 / np.asarray(dfs, dtype=float)))"
+  replace = "    df = float(np.min(dfs))"
+  models = "the national t quantile at the smallest stratum's degrees of freedom instead of Welch-Satterthwaite's, which the simulation found over-covers at 6 pairs a stratum"
+
+  [[target.mutant]]
+  id = "the-total-degrees-of-freedom"
+  find = "    df = total ** 2 / float(np.sum(v ** 2 / np.asarray(dfs, dtype=float)))"
+  replace = "    df = float(np.sum(dfs))"
+  models = "the national t quantile at the strata's pooled degrees of freedom, as if one stratum's noise were everyone's"
+
+  [[target.mutant]]
+  id = "a-normal-quantile"
+  find = "    half = float(stats.t.ppf(0.5 + 0.5 * level, df)) * se"
+  replace = "    half = float(stats.norm.ppf(0.5 + 0.5 * level)) * se"
+  models = "the national interval at the normal quantile, ignoring how few pairs the strata hold"
+
+  [[target.mutant]]
+  id = "a-one-sided-quantile"
+  find = "    half = float(stats.t.ppf(0.5 + 0.5 * level, df)) * se"
+  replace = "    half = float(stats.t.ppf(level, df)) * se"
+  models = "the two-sided interval built from the one-sided quantile"
+
+  [[target.mutant]]
+  id = "an-unbounded-stratum-not-propagated"
+  find = "    if not math.isfinite(total):"
+  replace = "    if False:"
+  models = "a stratum whose interval reaches infinity folded into a finite-looking national figure (nan bounds)"
+
+  [[target.mutant]]
+  id = "no-variance-not-a-point"
+  find = "    if total == 0.0:"
+  replace = "    if False:"
+  models = "strata whose residuals all vanish producing nan degrees of freedom and bounds instead of a point interval"
+
+  [[target.mutant]]
+  id = "the-strata-averaged-unweighted"
+  find = "    theta = float(s @ np.asarray(estimates, dtype=float))"
+  replace = "    theta = float(np.mean(estimates))"
+  models = "the national return as the plain mean of the strata's, so a stratum that received little spend counts as much as one that received most of it"
+
+  [[target.mutant]]
+  id = "the-full-width-over-the-critical-value"
+  find = "    return (fit.ci_upper - fit.ci_lower) / (2.0 * fit.critical_value)"
+  replace = "    return (fit.ci_upper - fit.ci_lower) / fit.critical_value"
+  models = "a stratum's standard error from its interval's full width, doubling every stratum's contribution"
+
+  [[target.mutant]]
+  id = "degrees-of-freedom-ignore-the-trim"
+  find = "    return fit.n_pairs - 2 * fit.trimmed_per_side - 1"
+  replace = "    return fit.n_pairs - 1"
+  models = "a trimmed stratum credited with the degrees of freedom of the pairs it discarded"
+
+  [[target.mutant]]
+  id = "the-summary-shows-the-ratio-as-trimmed-match"
+  find = "                \"iroas\": f.estimate if f else math.nan, \"ci_lower\": f.ci_lower if f else math.nan,"
+  replace = "                \"iroas\": r.iroas, \"ci_lower\": f.ci_lower if f else math.nan,"
+  models = "the summary's Trimmed Match column filled with the ratio"
+
+  [[target.mutant]]
+  id = "nested-labels-become-a-multiindex"
+  find = "tupleize_cols=False)"
+  replace = "tupleize_cols=True)"
+  models = "nested strata's tuple labels turned into a MultiIndex, so the summary's rows no longer match StrataEffects.strata"
+
+[[target]]
+name = "pangeo-strata-levels"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_strata_effects.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "strata-in-sorted-order"
+  find = "    strata = list(dict.fromkeys(labels))"
+  replace = "    strata = sorted(set(labels), key=str)"
+  models = "the strata listed in label order instead of the order their pairs appear in the design"
+
+  [[target.mutant]]
+  id = "a-stratum-unweighted"
+  find = "        ws = w[k] / w[k].sum() if w[k].sum() > 0 else np.full(k.size, 1.0 / k.size)"
+  replace = "        ws = np.full(k.size, 1.0 / k.size)"
+  models = "a stratum's pairs counted equally whatever their markets' weights"
+
+  [[target.mutant]]
+  id = "a-stratum-weighted-by-the-program-total"
+  find = "        ws = w[k] / w[k].sum() if w[k].sum() > 0 else np.full(k.size, 1.0 / k.size)"
+  replace = "        ws = w[k] / w.sum() if w[k].sum() > 0 else np.full(k.size, 1.0 / k.size)"
+  models = "a stratum's weights normalised over the program, so its incremental spend and response are its share of the program's instead of its own weighted means (the estimates do not move)"
+
+  [[target.mutant]]
+  id = "weightless-markets-divide-by-zero"
+  find = "        ws = w[k] / w[k].sum() if w[k].sum() > 0 else np.full(k.size, 1.0 / k.size)"
+  replace = "        ws = w[k] / w[k].sum()"
+  models = "a stratum whose markets all weigh zero entered with weights 0/0"
+
+  [[target.mutant]]
+  id = "the-level-not-named"
+  find = "        name = f\"stratum={s}\""
+  replace = "        name = \"program\""
+  models = "a stratum's ratio and refusals reported as the program's"
+
+  [[target.mutant]]
+  id = "the-share-of-the-response"
+  find = "        share[s] = float(w[k] @ dS[k]) / total if total != 0.0 else float(\"nan\")"
+  replace = "        share[s] = float(w[k] @ dY[k]) / total if total != 0.0 else float(\"nan\")"
+  models = "the strata weighted by incremental response instead of incremental spend"
+
+  [[target.mutant]]
+  id = "the-share-of-the-pairs"
+  find = "        share[s] = float(w[k] @ dS[k]) / total if total != 0.0 else float(\"nan\")"
+  replace = "        share[s] = k.size / len(labels) if total != 0.0 else float(\"nan\")"
+  models = "the strata weighted by their number of pairs, so the shares no longer add the strata's ratios up to the program's"
+
+  [[target.mutant]]
+  id = "no-spend-divides-by-zero"
+  find = "        share[s] = float(w[k] @ dS[k]) / total if total != 0.0 else float(\"nan\")"
+  replace = "        share[s] = float(w[k] @ dS[k]) / total"
+  models = "a design whose spend did not move raising ZeroDivisionError instead of reporting undefined shares"
+
+  [[target.mutant]]
+  id = "wilcoxon-at-the-strata-own-ratio"
+  find = "        wil[s] = _wilcoxon(ws * dY[k] - pooled.estimate * ws * dS[k])"
+  replace = "        wil[s] = _wilcoxon(ws * dY[k] - ratio[s].iroas * ws * dS[k])"
+  models = "the symmetry test centred on the stratum's own return, which cannot detect a stratum whose return differs from the pooled one"
+
+  [[target.mutant]]
+  id = "a-refusal-raised"
+  find = "        except (MlsynthDataError, MlsynthConfigError) as exc:"
+  replace = "        except ZeroDivisionError as exc:"
+  models = "one small stratum's refusal aborting the whole analysis"
+
+  [[target.mutant]]
+  id = "a-refusal-not-warned"
+  find = "                          \"the strata is not reported.\", PangeoStrataWarning, stacklevel=2)"
+  replace = "                          \"the strata is not reported.\", PangeoStrataWarning, stacklevel=2) if False else None"
+  models = "a stratum dropped from the analysis without a warning"
+
+  [[target.mutant]]
+  id = "a-refusal-not-recorded"
+  find = "            unfit[s] = str(exc)"
+  replace = "            pass"
+  models = "a refused stratum missing from unfit, so the national return is built without it"
+
+  [[target.mutant]]
+  id = "the-trim-rule-not-passed-to-the-strata"
+  find = "                                         max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "                                         max_trim_rate=max_trim_rate, rule=\"paper\")"
+  models = "trim_rule='reference' applied at the program and the arms and the paper's rules in the strata"
+
+  [[target.mutant]]
+  id = "the-strata-without-their-pooled-fit"
+  find = "                                     pooled=trimmed.get(\"program\"), trim_rate=trim_rate,"
+  replace = "                                     pooled=None, trim_rate=trim_rate,"
+  models = "trimmed_match=True giving the strata only the ratio"
+
+  [[target.mutant]]
+  id = "the-strata-given-the-response-as-spend"
+  find = "            strata = _strata_effects(labels, dY, levels[0][2], w, alpha, rng=np.random.default_rng(3),"
+  replace = "            strata = _strata_effects(labels, dY, dY, w, alpha, rng=np.random.default_rng(3),"
+  models = "the strata's spend contrasts taken from the wrong column"
+
+  [[target.mutant]]
+  id = "the-strata-at-a-fixed-level"
+  find = "            strata = _strata_effects(labels, dY, levels[0][2], w, alpha, rng=np.random.default_rng(3),"
+  replace = "            strata = _strata_effects(labels, dY, levels[0][2], w, 0.05, rng=np.random.default_rng(3),"
+  models = "the strata's intervals at 95% whatever power_alpha says"
+
+  [[target.mutant]]
+  id = "an-unstratified-design-gets-strata"
+  find = "        if any(lab is not None for lab in labels):"
+  replace = "        if True:"
+  models = "an unstratified design reported as one stratum labelled None"

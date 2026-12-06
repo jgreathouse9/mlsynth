@@ -818,3 +818,101 @@ are not used.
   - the list of problems the dissertation solves (knapsack, shortest path,
     minimum cut, matroid bases, disjoint hitting set).
   None of these locations was checked, and none is cited.
+
+## Sources of the national interval (phase 6b)
+
+Read on 2026-12-06 to find a published basis for the national Trimmed Match
+interval (`pangeo_helpers/strata_effects.py`). arXiv papers were read from their
+LaTeX source (section, equation and theorem numbers from the source's counters;
+no page numbers); the others from the PDF's extracted text (`pdftotext
+-layout`), with printed page numbers. Claims that live only in figures were not
+checked (rule 10) and are not used.
+
+## wang2024hajek
+- Reference: Wang, X., and Hansen, B. B. "Robust Design-Based Estimation and
+  Inference for Stratified Randomized Trials with Varying Cluster Sizes."
+  arXiv 2406.10473v4.
+- Read: sections 3, 4 and 7 of `ms.tex`.
+- Used for:
+  - The Hájek (ratio) estimator's variance estimated by aggregating the
+    strata's variance estimates with squared weights,
+    W^-2 sum_b n_b^2 nu_b (section 4.2, eq. (12)). Asymptotically
+    conservative as the number of strata grows, under the regularity
+    conditions of the supplement, with equality when every unit's effect is
+    the same (Theorem 2); the supplement gives the parallel result for a fixed
+    number of growing strata (section 4.4). `strata_effects` aggregates the
+    strata's squared standard errors with squared spend shares the same way.
+  - A Wald interval with the variance evaluated at the estimate under-covers
+    when the number of clusters is moderate, also with an n - 2 degrees of
+    freedom adjustment; inverting a score-type test whose variance is
+    evaluated under the null improves coverage (section 4.3). This is the
+    reason `stratum_std_error` reads se_r off Chen and Au's inverted interval
+    and not from a standard error at the estimate.
+- Checks: the remarks on Satterthwaite-type degrees of freedom (McCaffrey and
+  Bell 2002; Imbens and Kolesár 2016; Pustejovsky and Tipton 2017) in
+  section 7 are commented out of the source, so they are not in the paper;
+  the paper uses the normal approximation throughout. Not used.
+
+## chen2022trimmed
+- Reference: Chen, A., and Au, T. C. "Robust causal inference for incremental
+  return on ad spend with randomized paired geo experiments." The Annals of
+  Applied Statistics 16(1), 1-20 (2022). doi:10.1214/21-AOAS1493.
+- Read: section 3, Assumption 0 (p. 5), Table 1 and Proposition 2 with its
+  proof (pp. 6-7), from the PDF's extracted text.
+- Used for: the pair's spend difference is X_i = (S_i1 - S_i2) A_i (Table 1,
+  p. 6), so it moves with the coin A_i; Assumption 0 makes the uninfluenced
+  responses Z_ij nonrandom (p. 5, used in the proof on p. 7), not the spend.
+- Checks: a draft answer during phase 6b said Chen and Au hold spend fixed.
+  Table 1 and the proof of Proposition 2 show they do not. The national
+  interval's conditioning on the delivered spend is mlsynth's choice, and the
+  docs say so.
+
+## Phase 6b readings (read, not used)
+None of these gives an interval for a spend-weighted sum of trimmed estimates
+across strata.
+- Heng, S., Huang, Y., and Kang, H. "A Non-Bipartite Matching Framework for
+  Difference-in-Differences with General Treatment Types." arXiv
+  2511.21973v1. Its estimand is a mean of per-pair DiD ratios with a
+  design-based normal interval; no trimming, no strata.
+- Freidling, T. "Randomization Inference with Concentration Inequalities."
+  arXiv 2609.18586v1. Its stratified section writes the estimate as
+  sum_j s_j tau_j with variance estimate sum_j s_j^2 V_j for fixed size weights
+  and points to Ding (2024, ch. 5.3), which was not read; its intervals are
+  Hoeffding and Bernstein bounds for a difference in means.
+- Bai, Y., Romano, J. P., and Shaikh, A. M. "Inference in Experiments with
+  Matched Pairs." BFI Working Paper 2019-63, SSRN 3379977 (April 2019). One
+  difference in means; the usual paired t-test is conservative under a
+  matched-pairs design (abstract). No combination across strata.
+- Mehrotra, D. V., Lu, X., and Li, X. "Rank-Based Analyses of Stratified
+  Experiments: Alternatives to the van Elteren Test." The American
+  Statistician 64(2), 121-130 (2010). Tests of no effect in any stratum; an
+  overall shift is proposed only without treatment by stratum interaction, by
+  inverting a stratified test, with its properties left to future work
+  (section 5, pp. 128-129).
+- Jin, Y. "When Does Inexact Matching Ensure Balance and Inference without
+  Adjustment?" arXiv 2610.10873v1. Observational matching; no strata.
+- Zhang, S., Ma, W., and Xin, J. "Two-Stage Randomization with a Learned
+  Balancing Score: Efficiency and Robust Inference." arXiv 2611.36996v1.
+  Pools its two stages by inverse-variance weights, which assumes one effect.
+- Azriel, D., Krieger, A. M., and Kapelner, A. "The optimality of blocking
+  designs in equally and unequally allocated randomized experiments with
+  general response." Journal of Causal Inference 14(1), 20230053 (2026).
+  Design only.
+- Yamin, K., Kennedy, E., and Wilder, B. "Dependent Randomized Rounding for
+  Budget Constrained Experimental Design." arXiv 2506.12677v1. Design only.
+- Athey, S., Bickel, P. J., Chen, A., Imbens, G. W., and Pollmann, M.
+  "Semi-parametric estimation of treatment effects in randomised
+  experiments." JRSS B 85(5), 1615-1638 (2023). Completely randomised
+  experiments; analytic or m-out-of-n bootstrap intervals at n = 20,000. No
+  pairs, strata or spend ratios.
+- Johnson, G. A. "Inferno: A guide to field experiments in online display
+  advertising." SSRN 3581396 (version of July 18, 2022). A survey; its
+  region-level section cites Trimmed Match and says nothing on combining
+  regional estimates.
+- Ma, W., Wu, Z., and Zhang, Z. "Integrating Heterogeneous Information in
+  Randomized Experiments: A Unified Calibration Framework." arXiv
+  2603.07055v1. Covariate adjustment under covariate-adaptive randomization;
+  no trimmed or ratio estimators.
+- Welch-Satterthwaite: the original papers (Satterthwaite 1946; Welch 1947)
+  were not read; the docs give the approximation by its formula and do not
+  cite them.

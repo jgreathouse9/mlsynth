@@ -86,8 +86,8 @@ pass (the ``multi_cell`` tests are excluded, since at this commit they import a
 module the package does not contain). The pairing gives the same 87 pairs with
 the compiled core as with it absent, since pairing does not call it.
 
-The estimate and the power analysis that the compiled core makes available are
-the subject of later cases, once mlsynth carries a Trimmed Match estimator.
+The estimate the compiled core makes is cross-validated in
+:doc:`pangeo_trimmed_match_estimator`.
 
 Reproducing
 -----------

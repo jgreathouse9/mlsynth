@@ -1603,6 +1603,60 @@ section 8). When the return differs across pairs, trimming changes the
 quantity estimated toward the return of the pairs kept, so ``trimmed_per_side``
 is reported with the estimate (PANGEO_ROADMAP.md, phase 6).
 
+Regions. A design given ``strata`` keeps every pair inside one stratum, and the
+coins are independent across pairs, so each stratum's pairs are an experiment
+of their own. With ``spend_col``, ``results.effects.strata`` reports the ratio
+on each stratum's pairs and each stratum's share of the program's weighted
+incremental spend,
+:math:`s_r=\sum_{k\in r} w_k d^{S}_k \big/ \sum_k w_k d^{S}_k`; the shares add
+the strata's ratios up to the program's ratio exactly. With
+``trimmed_match=True`` it also reports Trimmed Match on each stratum's pairs and
+the national return :math:`\widehat\theta=\sum_r s_r\widehat\theta_r`, each
+stratum's trimmed estimate weighted by the spend the stratum received. Its
+interval combines the strata's own. Stratum :math:`r`'s interval, half its width
+over its threshold, gives a standard error :math:`\widehat{\mathrm{se}}_r`; the
+national standard error is
+:math:`\sqrt{\sum_r v_r}` with :math:`v_r=s_r^2\widehat{\mathrm{se}}_r^2`; and
+the threshold is Student :math:`t` with the Welch-Satterthwaite degrees of
+freedom :math:`(\sum_r v_r)^2 \big/ \sum_r v_r^2/\nu_r`, where
+:math:`\nu_r=K_r-2m_r-1` for a stratum of :math:`K_r` pairs trimmed by
+:math:`m_r` at each end. This interval is mlsynth's construction. None of the
+twelve papers read for it gives an interval for a spend-weighted sum of trimmed
+estimates across strata (PANGEO_ROADMAP.md, phase 6b, lists them), and its
+pieces stand on different footing. The variance adds over strata because the
+strata's coins are independent, and it holds the shares :math:`s_r` fixed, so
+the interval is conditional on the spend the design delivered. That is this
+estimator's choice: Chen and Au's spend difference,
+:math:`X_i=(S_{i1}-S_{i2})A_i`, moves with the coin :math:`A_i` (Table 1,
+p. 6), and the simulation below defines its truth given the spend. Wang and
+Hansen (arXiv 2406.10473v4, section 4.2, eq. (12)) aggregate a stratified ratio
+estimator's variance the same way, as the strata's variances with squared
+weights, and show the sum conservative as the number of strata grows (Theorem
+2), or with a fixed number of growing strata (section 4.4). Reading
+:math:`\widehat{\mathrm{se}}_r` off the inverted interval has no source. It
+follows the finding of Wang and Hansen (section 4.3) that a Wald interval with
+its variance taken at the estimate under-covers when clusters are few, where
+inverting a test with the variance taken under the null does better; Chen and
+Au's interval is such an inversion. The degrees of freedom are the
+Welch-Satterthwaite approximation for a weighted sum of independent variance
+estimates, given above by their formula; its original papers were not read, and
+are not cited. In simulation (three regions, nominal 90%) this interval
+covered the national return at about the rate the regions' own intervals
+covered theirs: 0.93 to 0.96 with 6 pairs a region and 0.87 to 0.90 with 12,
+where the regions' intervals, with the trim rate chosen from the data, covered
+0.86 to 0.90. With the trim rate fixed at 0.25 the regions covered 0.90 to 0.92
+and the national interval 0.93 to 0.98. A bootstrap of pairs within regions
+also covered, but one outlying pair made it about four times as wide (2.6
+against 0.6), since a resampled outlier is drawn more often than the trim
+removes it. A stratum's
+interval that reaches infinity leaves the national one the whole line. Each
+stratum also gets a Wilcoxon signed-rank p-value for the symmetry of its
+residuals at the pooled (program) Trimmed Match estimate, small where the
+stratum's return differs from the pooled one. A stratum Trimmed Match refuses
+(fewer than two pairs, no change in spend) is named in a
+``PangeoStrataWarning`` and in ``unfit``, and the national return is then not
+reported. ``summary()`` gives a row per stratum (PANGEO_ROADMAP.md, phase 6b).
+
 Why this estimator suits the supergeo gap
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -1717,14 +1771,20 @@ live in ``mlsynth/tests/test_pangeo.py`` (``TestADIDInference``).
 Verification
 ------------
 
-Two benchmark cases pin PANGEO. ``pangeo_supergeo_mc``
+Three benchmark cases pin PANGEO. ``pangeo_supergeo_mc``
 (`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_supergeo_mc.py>`__)
 reproduces the trajectory-matching simulation below. ``pangeo_trimmed_match_pairs``
 (`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_trimmed_match_pairs.py>`__)
 cross-validates the pairs design under ``objective="supergeo_total"`` against
 google/trimmed_match's own pairing, run live in its own environment on the
 package's example data: the same 87 pairs. See
-:doc:`replications/pangeo_trimmed_match`.
+:doc:`replications/pangeo_trimmed_match`. ``pangeo_trimmed_match_estimator``
+(`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_trimmed_match_estimator.py>`__)
+cross-validates the Trimmed Match analysis under ``trim_rule="reference"``
+against google/trimmed_match's estimator on ten cases from its README, its
+post-analysis example data and its simulation script: the same trim rate and
+trimmed pairs on every case, estimates and intervals to 4e-11 relative. See
+:doc:`replications/pangeo_trimmed_match_estimator`.
 
 Core API
 --------
