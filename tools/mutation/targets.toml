@@ -28276,6 +28276,90 @@ test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match.py -q -
   models = "a maximum trim rate of one half accepted"
 
 [[target]]
+name = "design-noise-measure"
+module-path = "benchmarks/studies/design_noise/measure.py"
+test-command = "python -m pytest benchmarks/studies/design_noise/test_measure.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-jackknife-forgets-its-inflation"
+  find = "    return np.sqrt((B - 1) / B * ((d - d.mean(axis=0)) ** 2).sum(axis=0))"
+  replace = "    return np.sqrt(((d - d.mean(axis=0)) ** 2).sum(axis=0) / (B - 1))"
+  models = "the spread of the leave-one-block-out recomputations taken as the standard error, without the jackknife's (B - 1) factor: each recomputation shares all but one block with the others, so their spread is about 1 / (B - 1) of the error, and the noise and the stop's gap come out far too small"
+
+  [[target.mutant]]
+  id = "the-closest-tenth-by-signed-difference"
+  find = "    return np.argsort(np.abs(np.asarray(D, dtype=float)), kind=\"stable\")[:max(1, math.ceil(N / 10))]"
+  replace = "    return np.argsort(np.asarray(D, dtype=float), kind=\"stable\")[:max(1, math.ceil(N / 10))]"
+  models = "the neighbours ranked by their signed cost difference: at the optimum every difference is nonnegative and the two agree, but at the probe's design (not an optimum) the most negative differences are the neighbours furthest below it, not the closest"
+
+  [[target.mutant]]
+  id = "the-kept-periods-are-not-rescaled"
+  find = "    w[:T] = T / (T - L)"
+  replace = "    w[:T] = 1.0"
+  models = "a MAREX refit summed over T - L periods compared with costs summed over T: every recomputed difference shrinks by (T - L) / T, and the jackknife reads the shrinkage as variation between blocks"
+
+  [[target.mutant]]
+  id = "the-covariate-rows-are-rescaled"
+  find = "    w[:T] = T / (T - L)"
+  replace = "    w[:] = T / (T - L)"
+  models = "the covariate rows below the periods weighted as if they were periods: they are in every refit, so they need no rescaling, and rescaling them moves every recomputation by the covariate term"
+
+  [[target.mutant]]
+  id = "the-marex-refit-drops-the-weights"
+  find = "            w = np.sqrt(period_weights(B.shape[0], self.T, self.block, b))"
+  replace = "            w = (period_weights(B.shape[0], self.T, self.block, b) > 0).astype(float)"
+  models = "the block left out of a MAREX refit but the periods kept not weighted, the same defect as the-kept-periods-are-not-rescaled reached from the caller's side"
+
+  [[target.mutant]]
+  id = "the-two-way-refit-re-estimates-its-penalty"
+  find = "            self.Y[_keep(self.T, self.block, b)], lam=self.problem.lam)"
+  replace = "            self.Y[_keep(self.T, self.block, b)])"
+  models = "the two-way refit on each window at that window's own penalty: the penalty is part of the design, so its variation between windows enters the noise as if it were the cost's"
+
+  [[target.mutant]]
+  id = "the-marex-node-bound-is-not-relaxed"
+  find = "                 \"return cut is not None and bound > cut * (1 - RTOL)\"),"
+  replace = "                 \"return cut is not None and bound > cut  # (1 - RTOL)\"),"
+  models = "the relaxed comparison patched in at MAREX's pricing site only: on a panel that is priced set by set the stop still works, and on the study's panels, which the search bounds node by node, it does nothing"
+
+  [[target.mutant]]
+  id = "the-per-unit-prune-is-not-relaxed"
+  find = "                  ((\"        if bound >= best:\\n\", \"        if bound >= best * (1 - RTOL):\\n\"),))"
+  replace = "                  ((\"        if bound >= best:\\n\", \"        if bound >= best:  # (1 - RTOL)\\n\"),))"
+  models = "the per-unit copy patched without the relaxation: the copy equals the library, the stop's search is the exact search, and every row reports a stop that saves nothing"
+
+  [[target.mutant]]
+  id = "the-two-way-search-ignores-its-relaxation"
+  find = "        with prune_rtol(max(float(r), branch.PRUNE_RTOL)):"
+  replace = "        with prune_rtol(branch.PRUNE_RTOL):"
+  models = "the two-way stop run at the library's own tolerance, so it measures the exact search twice"
+
+  [[target.mutant]]
+  id = "the-two-way-tolerance-is-left-set"
+  find = "        branch.PRUNE_RTOL = before"
+  replace = "        pass"
+  models = "PRUNE_RTOL left at the stop's value after it: every later two-way search in the process, the next instance's exact search included, runs relaxed"
+
+  [[target.mutant]]
+  id = "the-stop-uses-the-optimums-noise"
+  find = "    r = NOISE_SES * n0[\"noise\"] / n0[\"f\"]"
+  replace = "    r = NOISE_SES * n1[\"noise\"] / n1[\"f\"]"
+  models = "the stop's gap computed from the noise at the exact optimum, which a stop does not have when it starts: the emulation would credit the stop with a quantity only the exact search can give it"
+
+  [[target.mutant]]
+  id = "the-stop-is-timed-without-its-noise"
+  find = "                      \"total_seconds\": pr.seconds + n0[\"seconds\"] + stop.seconds})"
+  replace = "                      \"total_seconds\": stop.seconds})"
+  models = "the stop's time without the probe and the noise estimate it needs: the scratch version of this study estimated the noise over every neighbour, which took longer than the exact search on most instances, and a total without it hides that cost"
+
+  [[target.mutant]]
+  id = "the-probe-starts-at-the-full-limit"
+  find = "    w = float(start)"
+  replace = "    w = float(limit)"
+  models = "the probe run at the exact search's own limit, where it returns the optimum: the noise is then estimated at S*, the same defect as the-stop-uses-the-optimums-noise"
+
+[[target]]
 name = "supergeo-aa-study"
 module-path = "benchmarks/studies/supergeo/aa_study.py"
 test-command = "python -m pytest benchmarks/studies/supergeo/test_aa_study.py -q -p no:cacheprovider -x"
