@@ -60,12 +60,13 @@ Child order. A node tries its groups in ascending order of :math:`c_G - \\sum_{i
 its volume steps end at (:math:`\\sigma` enters every group alike and is left out), ties in the order the groups are
 handed in. From an incumbent no design beats, a node's groups and multipliers follow from its parent's alone, so the
 tree places the same nodes in any order; the order decides how soon a tree that can improve its incumbent does.
-Measured on POPMUSIC's searches from the default start design, single-threaded, against the order of cost: on a
-75-airport Q = 2 arm every one of its 149 trees returns a design of the same cost, and the trees placed 1.83 against
-1.99 million nodes, the 49 that improved reaching their first design after 28 against 199 thousand in all. On a
-48-market Masini Q = 2 arm, whose POPMUSIC spends its whole 12 million nodes either way, the budget carried four
-passes against three to the same design. On small arms the sign varies: from no incumbent, two 13-unit Q = 3 test
-arms took 1,707 against 1,968 nodes and 2,488 against 2,284.
+Measured end to end with every default, single-threaded, against the order of cost, on seven 75-airport Q = 2 arms
+and two 48-market Masini Q = 2 arms: every arm returned the same proved optimum, in 877 s against 914 s in all.
+Single arms moved either way, from 0.61 to 1.26 times their time, because POPMUSIC seeds its next cluster by position
+in the design, where a cover's groups sit in the order its tree reached them, so the order sends POPMUSIC down another
+path. With that path held fixed (covers taken in row order), one airport arm's 149 POPMUSIC trees placed 1.45 against
+1.87 million nodes, and its slowest tree placed 53 thousand nodes against 344 thousand, its last improvement at node
+46,825 against 342,798.
 
 Rigour. Groups are bounded on the lower bounds of their exact costs and designs kept on their upper bounds
 (:class:`.columns.ColumnPool`). Each reduced cost is a sum of at most ``2Q + 2`` terms, so its computed value lies
