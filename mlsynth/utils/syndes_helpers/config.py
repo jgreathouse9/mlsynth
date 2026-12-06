@@ -132,19 +132,23 @@ class SYNDESConfig(BaseMAREXConfig):
     noise_stop_block: Optional[int] = Field(
         default=None, ge=1, strict=True,
         description=(
-            "Opt-in stop for the exact two-way search, by the resolution of "
-            "the design cost. ``None`` (the default) proves the optimum. An "
-            "integer L estimates the noise of the first design the search "
-            "holds: the median jackknife standard error, over blocks of L "
+            "Opt-in stop for the exact two-way and per-unit searches, by the "
+            "resolution of the design cost. ``None`` (the default) proves the "
+            "optimum. An "
+            "integer L estimates the noise of a design the search holds (the "
+            "two-way search's first; the per-unit search's after one modelled "
+            "second, and none if it closes sooner): the median jackknife "
+            "standard error, over blocks of L "
             "consecutive pre-periods left out, of the cost differences to the "
             "closest tenth of its one-swap neighbours. The branch and bound "
             "then prunes a node once its bound reaches (1 - r) times the "
             "incumbent, r = 2 noise / cost, so the design returned lies within "
             "1 / (1 - r) of the optimum, and the reported lower bound stays "
             "valid. Needs at least two blocks in the pre-period. Applies to "
-            "mode='two_way_global' with backend='exact' only, and only when "
-            "the search branches: a space small enough to enumerate is solved "
-            "exactly. The estimate is in ``design.raw_results`` (``noise_se``, "
+            "backend='exact' with mode='two_way_global' or mode='per_unit' "
+            "only; in the two-way search only when it branches, since a space "
+            "small enough to enumerate is solved exactly. The estimate is in "
+            "``design.raw_results`` (``noise_se``, "
             "``noise_gap``, ``noise_block``, ``noise_blocks``, "
             "``noise_neighbours``)."
         ),
@@ -404,14 +408,16 @@ class SYNDESConfig(BaseMAREXConfig):
                 "exclude_bordering_donors, or use mode='one_way_global' or "
                 "mode='per_unit'.")
 
-        # The noise stop relaxes the prune of the two-way branch and bound; the
-        # other searches and the MIP have no such prune to relax.
+        # The noise stop relaxes the prune of the two-way and per-unit branch
+        # and bounds; the one-way search and the MIP have no such prune to relax.
         if values.noise_stop_block is not None and (
-                values.mode != "two_way_global" or values.backend != "exact"):
+                values.mode not in ("two_way_global", "per_unit")
+                or values.backend != "exact"):
             raise MlsynthConfigError(
-                "noise_stop_block applies to the exact two-way search only "
-                "(mode='two_way_global', backend='exact'); got "
-                f"mode={values.mode!r}, backend={values.backend!r}.")
+                "noise_stop_block applies to the exact two-way and per-unit "
+                "searches only (mode='two_way_global' or mode='per_unit', "
+                f"backend='exact'); got mode={values.mode!r}, "
+                f"backend={values.backend!r}.")
 
         # Resolve the design-selection rule (None infers from holdout_frac).
         # top_K only enlarges the menu: without selection or holdout_frac the

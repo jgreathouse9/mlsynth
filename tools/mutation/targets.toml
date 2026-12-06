@@ -561,7 +561,7 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "donor-exclusions-are-dropped"
-  find = "    fits = UnitFits(Y, lam_value, {i: frozenset(js) for i, js in excluded.items()})"
+  find = "    fits = UnitFits(Y, lam_value, exclusions)"
   replace = "    fits = UnitFits(Y, lam_value, {})"
   models = "donor exclusions read and then not applied, so treated units are fitted from donors the restriction forbids them"
 
@@ -591,8 +591,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "a-stopped-search-bounds-by-its-incumbent"
-  find = "    lower = best if closed else min([best] + [b for _, _, b in stack])"
-  replace = "    lower = best"
+  find = "    lower = min([best, relaxed] + ([] if closed else [b for _, _, b in stack]))"
+  replace = "    lower = min(best, relaxed)"
   models = "a stopped search reporting its incumbent as the lower bound, so the gap reads zero and the bound can exceed the optimum it never reached"
 
   [[target.mutant]]
@@ -648,14 +648,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-limit-is-never-read"
-  find = "        if fits.work + nodes * node_seconds >= work_limit:"
+  find = "        if work >= work_limit:"
   replace = "        if False:"
   models = "a search that runs until it closes whatever its limit, as the five-million-node cap did in practice"
 
   [[target.mutant]]
   id = "the-open-nodes-are-left-out-of-the-bound"
-  find = "    lower = best if closed else min([best] + [b for _, _, b in stack])"
-  replace = "    lower = best"
+  find = "    lower = min([best, relaxed] + ([] if closed else [b for _, _, b in stack]))"
+  replace = "    lower = min(best, relaxed)"
   models = "a stopped search reporting its incumbent as the bound, as if the nodes it never searched held nothing better"
 
   [[target.mutant]]
@@ -28625,8 +28625,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-refit-re-estimates-the-penalty"
-  find = "        v = _costs(Y[keep], sets, lam)"
-  replace = "        v = _costs(Y[keep], sets, None)"
+  find = "    return design_noise(Y, S, block, lambda W, sets: _costs(W, sets, lam), accepts)"
+  replace = "    return design_noise(Y, S, block, lambda W, sets: _costs(W, sets, lam if len(W) == len(Y) else None), accepts)"
   models = "each block's refit at a penalty estimated from the periods left, so the differences move with the penalty as well as the window"
 
   [[target.mutant]]
@@ -28758,35 +28758,211 @@ timeout = 900.0
 [[target]]
 name = "syndes-noise-estimator"
 module-path = "mlsynth/estimators/syndes.py"
-test-command = "python -m pytest mlsynth/tests/test_syndes_noise_stop.py -q -p no:cacheprovider -x -k TestEstimator"
+test-command = "python -m pytest mlsynth/tests/test_syndes_noise_stop.py mlsynth/tests/test_syndes_per_unit_noise_stop.py -q -p no:cacheprovider -x -k TestEstimator"
 timeout = 600.0
 
   [[target.mutant]]
   id = "the-estimator-drops-the-block"
-  find = "                solve_kw[\"noise_block\"] = self.noise_stop_block"
-  replace = "                pass"
+  find = "solve_synthetic_design_exact_pool)\n                solve_kw[\"noise_block\"] = self.noise_stop_block"
+  replace = "solve_synthetic_design_exact_pool)\n                pass"
   models = "noise_stop_block validated on the config and never handed to the search"
+
+  [[target.mutant]]
+  id = "the-estimator-drops-the-per-unit-block"
+  find = "solve_per_unit_exact_pool)\n                solve_kw[\"noise_block\"] = self.noise_stop_block"
+  replace = "solve_per_unit_exact_pool)\n                pass"
+  models = "noise_stop_block accepted with mode='per_unit' and never handed to its search"
 
 [[target]]
 name = "syndes-noise-config"
 module-path = "mlsynth/utils/syndes_helpers/config.py"
-test-command = "python -m pytest mlsynth/tests/test_syndes_noise_stop.py -q -p no:cacheprovider -x -k TestEstimator"
+test-command = "python -m pytest mlsynth/tests/test_syndes_noise_stop.py mlsynth/tests/test_syndes_per_unit_noise_stop.py -q -p no:cacheprovider -x -k TestEstimator"
 timeout = 600.0
 
   [[target.mutant]]
   id = "the-stop-accepted-in-every-mode"
   find = "        if values.noise_stop_block is not None and ("
   replace = "        if False and ("
-  models = "noise_stop_block accepted with the MIP or the one-way and per-unit searches, which ignore it"
+  models = "noise_stop_block accepted with the MIP or the one-way search, which ignore it"
 
   [[target.mutant]]
   id = "the-stop-accepted-with-the-mip"
-  find = "values.mode != \"two_way_global\" or values.backend != \"exact\"):"
-  replace = "values.mode != \"two_way_global\"):"
+  find = "values.mode not in (\"two_way_global\", \"per_unit\")\n                or values.backend != \"exact\"):"
+  replace = "values.mode not in (\"two_way_global\", \"per_unit\")):"
   models = "noise_stop_block accepted with backend='mip', which ignores it"
+
+  [[target.mutant]]
+  id = "the-stop-refused-with-the-per-unit-search"
+  find = "values.mode not in (\"two_way_global\", \"per_unit\")"
+  replace = "values.mode not in (\"two_way_global\",)"
+  models = "noise_stop_block refused with mode='per_unit', whose search takes it"
 
   [[target.mutant]]
   id = "a-block-is-coerced"
   find = "        default=None, ge=1, strict=True,"
   replace = "        default=None, ge=1,"
   models = "noise_stop_block='7' or True coerced to an integer block"
+
+[[target]]
+name = "syndes-per-unit-noise"
+module-path = "mlsynth/utils/syndes_helpers/noise.py"
+test-command = "python -m pytest mlsynth/tests/test_syndes_per_unit_noise_stop.py -q -p no:cacheprovider -x -k \"PerUnitNoise or StopWithAnEstimate\""
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-per-unit-cost-is-the-two-way-cost"
+  find = "    fits = UnitFits(Y, lam, excluded)\n    return np.asarray([_price(fits, tuple(int(i) for i in S)) for S in sets], dtype=float)"
+  replace = "    return _costs(Y, sets, lam)"
+  models = "the per-unit design's noise measured on the two-way cost, a different objective"
+
+  [[target.mutant]]
+  id = "the-refits-drop-the-exclusions"
+  find = "lambda W, sets: _unit_costs(W, sets, lam, excluded), accepts)"
+  replace = "lambda W, sets: _unit_costs(W, sets, lam, excluded if len(W) == len(Y) else None), accepts)"
+  models = "donor exclusions held on the whole window and dropped in the refits, so each block's differences price other designs"
+
+  [[target.mutant]]
+  id = "the-per-unit-refit-rescales-the-penalty"
+  find = "lambda W, sets: _unit_costs(W, sets, lam, excluded), accepts)"
+  replace = "lambda W, sets: _unit_costs(W, sets, lam * len(W) / len(Y), excluded), accepts)"
+  models = "each refit's penalty scaled to the periods left, not held at the whole window's"
+
+  [[target.mutant]]
+  id = "the-neighbours-without-a-pool-kept"
+  find = "    nb, D = nb[priced], full[1:][priced] - full[0]"
+  replace = "    D = full[1:] - full[0]"
+  models = "a swap that leaves a treated unit no donor counted as a neighbour, its infinite cost in the noise"
+
+  [[target.mutant]]
+  id = "a-design-without-a-cost-is-estimated"
+  find = "    if not np.isfinite(full[0]) or not priced.any():"
+  replace = "    if not priced.any():"
+  models = "the noise estimated at a design with no cost, which gives no number"
+
+  [[target.mutant]]
+  id = "no-neighbour-with-a-cost-is-estimated"
+  find = "    if not np.isfinite(full[0]) or not priced.any():"
+  replace = "    if not np.isfinite(full[0]):"
+  models = "the noise estimated when every neighbour lacks a cost, from no neighbour at all"
+
+  [[target.mutant]]
+  id = "the-stop-ignores-its-estimate"
+  find = "            estimate = two_way_noise if self.estimate is None else self.estimate"
+  replace = "            estimate = two_way_noise"
+  models = "the stop built for the per-unit cost estimating the two-way cost's noise"
+
+[[target]]
+name = "syndes-per-unit-noise-search"
+module-path = "mlsynth/utils/syndes_helpers/per_unit_exact.py"
+test-command = "python -m pytest mlsynth/tests/test_syndes_per_unit_noise_stop.py mlsynth/tests/test_syndes_per_unit_exact.py -q -p no:cacheprovider -x"
+timeout = 1200.0
+
+  [[target.mutant]]
+  id = "the-prune-ignores-the-stop"
+  find = "        if bound >= cut:"
+  replace = "        if bound >= best:"
+  models = "the gap asked and reported while the search prunes at the incumbent itself, so the stop saves no node"
+
+  [[target.mutant]]
+  id = "the-relaxation-widens-the-cut"
+  find = "            cut = best * (1.0 - r)\n        F, E, _ = stack.pop()"
+  replace = "            cut = best * (1.0 + r)\n        F, E, _ = stack.pop()"
+  models = "the cut moved above the incumbent when the gap is asked, so the search keeps nodes the stop discards"
+
+  [[target.mutant]]
+  id = "the-cut-not-moved-when-asked"
+  find = "            r, asked = float(noise(best_set)), True\n            cut = best * (1.0 - r)"
+  replace = "            r, asked = float(noise(best_set)), True"
+  models = "the gap asked and recorded while the cut stays at the incumbent until a better design moves it"
+
+  [[target.mutant]]
+  id = "the-cut-not-moved-with-the-incumbent"
+  find = "                    best, best_set = value, S\n                    cut = best * (1.0 - r)"
+  replace = "                    best, best_set = value, S"
+  models = "the cut left at the seed's cost after a better design, so the search prunes against a stale incumbent"
+
+  [[target.mutant]]
+  id = "the-discarded-bounds-left-out-of-the-lower-bound"
+  find = "    lower = min([best, relaxed] + ([] if closed else [b for _, _, b in stack]))"
+  replace = "    lower = min([best] + ([] if closed else [b for _, _, b in stack]))"
+  models = "the lower bound read from the incumbent alone, so a design the stop returned reports a proof it does not have"
+
+  [[target.mutant]]
+  id = "a-stopped-search-drops-the-discarded-bounds"
+  find = "    lower = min([best, relaxed] + ([] if closed else [b for _, _, b in stack]))"
+  replace = "    lower = min([best, relaxed] if closed else [best] + [b for _, _, b in stack])"
+  models = "a search stopped at its work limit reading its bound from the open nodes only, past the bounds the stop discarded"
+  expected = "survived"
+  accepted-because = "equivalent: a stopped search's stack is never empty, and it always holds a bound at or under every bound the stop discarded. An entry pushed before a discarded node D was popped and still open is the E-child of an ancestor whose F-subtree holds D, so its bound is the ancestor's, at or under D's, since a node's bound only rises with depth; an entry pushed after carries a parent bound under the cut at its push, and the cut only falls (the incumbent only falls, and with r at one or more every bound reaches the cut, so nothing is pushed once r is set), so it is under D's. So the discarded bounds decide the lower bound only on a closed search, where the-discarded-bounds-left-out-of-the-lower-bound kills dropping them. Checked on 1,018 stopped searches (40 seeds, (N, K) in (9, 3), (9, 4), (10, 5), r in 0.05, 0.15 and 0.3, twelve work limits from 2e-3 to 0.2): none read a lower bound above the enumerated optimum without the discarded bounds"
+
+  [[target.mutant]]
+  id = "the-discarded-bound-is-the-incumbent"
+  find = "                relaxed = min(relaxed, bound)"
+  replace = "                relaxed = min(relaxed, best)"
+  models = "a node the stop discards recorded at the incumbent's cost, not its own bound"
+
+  [[target.mutant]]
+  id = "the-stop-asked-at-every-node"
+  find = "        if not asked and best_set is not None and work >= noise_after:"
+  replace = "        if noise is not None and best_set is not None and work >= noise_after:"
+  models = "the gap asked again at every node past the point, so the noise is estimated over and over and the cut moves with each estimate"
+
+  [[target.mutant]]
+  id = "the-stop-asked-at-the-seed"
+  find = "        if not asked and best_set is not None and work >= noise_after:"
+  replace = "        if not asked and best_set is not None:"
+  models = "the gap asked at the search's first design, the best root fits, which the design-noise study's panels put inside the gap of the optimum, so the stop returns them"
+
+  [[target.mutant]]
+  id = "the-point-is-not-the-probe"
+  find = "NOISE_AFTER = 1.0"
+  replace = "NOISE_AFTER = 2.0"
+  models = "the stop asked later than the design-noise study's probe, at a point no measurement stands behind"
+
+  [[target.mutant]]
+  id = "the-outcome-reports-no-gap"
+  find = "work=fits.work + nodes * node_seconds, rtol=r)"
+  replace = "work=fits.work + nodes * node_seconds, rtol=0.0)"
+  models = "the outcome's gap at zero whatever the search stopped at"
+
+  [[target.mutant]]
+  id = "the-solve-drops-the-stop"
+  find = "    outcome = _search(fits, K, filt, float(work_limit), noise=stop, noise_after=NOISE_AFTER)"
+  replace = "    outcome = _search(fits, K, filt, float(work_limit), noise=None, noise_after=NOISE_AFTER)"
+  models = "noise_block accepted and checked while the search stays exact"
+
+  [[target.mutant]]
+  id = "the-solve-asks-at-once"
+  find = "    outcome = _search(fits, K, filt, float(work_limit), noise=stop, noise_after=NOISE_AFTER)"
+  replace = "    outcome = _search(fits, K, filt, float(work_limit), noise=stop, noise_after=0.0)"
+  models = "the solve's stop asked at the search's first design, the best root fits, whatever the point says"
+
+  [[target.mutant]]
+  id = "the-noise-not-reported"
+  find = "                      noise=None if stop is None else stop.noise)"
+  replace = "                      noise=None)"
+  models = "a stopped design reported with no noise, so its gap is unreadable from the result"
+
+  [[target.mutant]]
+  id = "the-noise-neighbours-ignore-the-restrictions"
+  find = "        Y, lam_value, noise_block, accepts=filt.accepts,"
+  replace = "        Y, lam_value, noise_block, accepts=None,"
+  models = "the solve's restrictions not passed to the noise, so forbidden designs set it"
+
+  [[target.mutant]]
+  id = "the-noise-ignores-the-exclusions"
+  find = "        estimate=functools.partial(per_unit_noise, excluded=exclusions))"
+  replace = "        estimate=per_unit_noise)"
+  models = "the noise priced with every donor open to every unit, not the pools the search fits"
+
+  [[target.mutant]]
+  id = "the-noise-is-the-two-way-noise"
+  find = "        estimate=functools.partial(per_unit_noise, excluded=exclusions))"
+  replace = "        estimate=None)"
+  models = "the per-unit search stopped at the two-way cost's noise"
+
+  [[target.mutant]]
+  id = "the-gap-reported-as-the-noise"
+  find = "            \"noise_gap\": None if noise is None else noise.rtol,"
+  replace = "            \"noise_gap\": None if noise is None else noise.se,"
+  models = "noise_gap carrying the standard error in the outcome's units, not the relative gap"

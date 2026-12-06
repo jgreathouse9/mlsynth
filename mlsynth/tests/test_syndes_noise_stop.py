@@ -524,7 +524,7 @@ class TestEstimator:
         with pytest.raises(MlsynthConfigError, match="noise_stop_block"):
             SYNDES(_cfg(_shock(), noise_stop_block=bad))
 
-    @pytest.mark.parametrize("over", [dict(backend="mip"), dict(mode="one_way_global"), dict(mode="per_unit")])
+    @pytest.mark.parametrize("over", [dict(backend="mip"), dict(mode="one_way_global")])
     def test_the_stop_is_refused_without_a_two_way_search(self, over):
         from mlsynth import SYNDES
         with pytest.raises(MlsynthConfigError, match="noise_stop_block"):

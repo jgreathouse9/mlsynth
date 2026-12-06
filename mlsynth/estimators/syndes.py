@@ -502,6 +502,7 @@ class SYNDES:
             if mode_internal == "per_unit":
                 solve_one, solve_pool = (solve_per_unit_exact,
                                          solve_per_unit_exact_pool)
+                solve_kw["noise_block"] = self.noise_stop_block
             elif mode_internal == "global_equal_weights":
                 solve_one, solve_pool = (solve_one_way_exact,
                                          solve_one_way_exact_pool)

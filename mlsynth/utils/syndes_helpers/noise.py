@@ -1,14 +1,16 @@
-"""The resolution of a SYNDES two-way design's cost, and the gap its exact search stops at.
+"""The resolution of a SYNDES design's cost, and the gap its exact search stops at.
 
 A design's cost is a mean over the estimation window's periods, so it moves with the window: two designs whose costs
 differ by less than the window's own variation in that difference are designs the window cannot tell apart. On the
 slow two-way solves the branch and bound spends its nodes proving an optimum against such designs
 (``benchmarks/studies/design_noise/``: on six of eight 40-unit panels the root bound was already within two noises of
 the incumbent), and this module measures how close they are. The rule is PANGEO's
-(:mod:`mlsynth.utils.pangeo_helpers.noise`, roadmap phase 5g, item 2), applied to the two-way cost.
+(:mod:`mlsynth.utils.pangeo_helpers.noise`, roadmap phase 5g, item 2), applied to the two-way cost
+(:func:`two_way_noise`) and to the per-unit cost (:func:`per_unit_noise`).
 
 Neighbours. The design's neighbours are the designs one swap away, a treated unit traded for a control, the
-admissible ones only (:func:`swaps`). There are at most :math:`K(N - K)` of them. The difference
+admissible ones only (:func:`swaps`), and of those the ones with a finite cost: a per-unit design in which a
+treated unit has no donor left is not a design. There are at most :math:`K(N - K)` of them. The difference
 :math:`D = f(S') - f(S)` is priced on the whole window.
 
 Standard error. The window's first :math:`B L` periods are cut into :math:`B = \\lfloor T / L \\rfloor` blocks of
@@ -37,7 +39,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Callable, Optional, Sequence, Tuple
+from typing import Callable, Dict, FrozenSet, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -48,15 +50,18 @@ NOISE_SES = 2
 
 Accepts = Callable[[Tuple[int, ...]], bool]
 
+#: The costs of a ``(n, K)`` block of designs on the ``(T', N)`` window given.
+Price = Callable[[np.ndarray, np.ndarray], np.ndarray]
+
 
 @dataclass(frozen=True)
 class DesignNoise:
-    """The noise of the two-way cost at ``design``.
+    """The noise of a design cost at ``design``.
 
     ``cost`` is the design's cost :math:`f(S)` on the whole window, ``se`` its noise (the median jackknife standard
     error over the closest tenth of its neighbours), and ``rtol`` the stop's relative gap, ``NOISE_SES * se / cost``
     (zero when the cost is zero, where no design is better). ``block`` periods a block, ``blocks`` of them,
-    ``neighbours`` admissible one-swap neighbours, ``closest`` of them refit.
+    ``neighbours`` admissible one-swap neighbours with a cost, ``closest`` of them refit.
     """
 
     design: Tuple[int, ...]
@@ -132,10 +137,17 @@ def _costs(Y: np.ndarray, sets: np.ndarray, lam: float) -> np.ndarray:
     return np.asarray(_price_exactly(TwoWayProblem.from_panel(Y, lam=lam), sets)[0], dtype=float)
 
 
-def two_way_noise(Y: np.ndarray, S: Sequence[int], lam: float, block: int,
-                  accepts: Optional[Accepts] = None) -> Optional[DesignNoise]:
-    """The noise of the two-way cost of design ``S`` on the ``(T, N)`` window ``Y`` at penalty ``lam``, blocks of
-    ``block`` periods left out (module docstring). None when ``S`` has no admissible neighbour."""
+def _unit_costs(Y: np.ndarray, sets: np.ndarray, lam: float,
+                excluded: Optional[Dict[int, FrozenSet[int]]]) -> np.ndarray:
+    from .per_unit_exact import UnitFits, _price
+    fits = UnitFits(Y, lam, excluded)
+    return np.asarray([_price(fits, tuple(int(i) for i in S)) for S in sets], dtype=float)
+
+
+def design_noise(Y: np.ndarray, S: Sequence[int], block: int, price: Price,
+                 accepts: Optional[Accepts] = None) -> Optional[DesignNoise]:
+    """The noise of the cost ``price`` gives, at design ``S`` on the ``(T, N)`` window ``Y``, blocks of ``block``
+    periods left out (module docstring). None when ``S`` has no cost, or no admissible neighbour with one."""
     Y = np.asarray(Y, dtype=float)
     T, N = Y.shape
     block = check_block(block, T)
@@ -144,15 +156,18 @@ def two_way_noise(Y: np.ndarray, S: Sequence[int], lam: float, block: int,
     if not len(nb):
         return None
     design = np.asarray(S, dtype=np.int64)[None]
-    full = _costs(Y, np.vstack([design, nb]), lam)
-    D = full[1:] - full[0]
+    full = price(Y, np.vstack([design, nb]))
+    priced = np.isfinite(full[1:])
+    if not np.isfinite(full[0]) or not priced.any():
+        return None
+    nb, D = nb[priced], full[1:][priced] - full[0]
     near = closest(D, N)
     sets = np.vstack([design, nb[near]])
     B = T // block
     d = np.empty((B, near.size))
     for b in range(B):
         keep = np.r_[0:b * block, (b + 1) * block:T]
-        v = _costs(Y[keep], sets, lam)
+        v = price(Y[keep], sets)
         d[b] = v[1:] - v[0]
     se = float(np.median(jackknife_se(d)))
     cost = float(full[0])
@@ -160,13 +175,30 @@ def two_way_noise(Y: np.ndarray, S: Sequence[int], lam: float, block: int,
                        block=block, blocks=B, neighbours=len(nb), closest=int(near.size))
 
 
+def two_way_noise(Y: np.ndarray, S: Sequence[int], lam: float, block: int,
+                  accepts: Optional[Accepts] = None) -> Optional[DesignNoise]:
+    """The noise of the two-way cost of design ``S`` on the ``(T, N)`` window ``Y`` at penalty ``lam``, blocks of
+    ``block`` periods left out (module docstring). None when ``S`` has no admissible neighbour."""
+    return design_noise(Y, S, block, lambda W, sets: _costs(W, sets, lam), accepts)
+
+
+def per_unit_noise(Y: np.ndarray, S: Sequence[int], lam: float, block: int,
+                   accepts: Optional[Accepts] = None,
+                   excluded: Optional[Dict[int, FrozenSet[int]]] = None) -> Optional[DesignNoise]:
+    """The noise of the per-unit cost of design ``S`` on the ``(T, N)`` window ``Y`` at penalty ``lam``, each unit
+    ``i`` barred from the donors ``excluded[i]`` in every fit, blocks of ``block`` periods left out (module
+    docstring). None when ``S`` has no cost, or no admissible neighbour with one."""
+    return design_noise(Y, S, block, lambda W, sets: _unit_costs(W, sets, lam, excluded), accepts)
+
+
 class NoiseStop:
     """The stop's relative gap, estimated once, at the first design it is given.
 
     Called with a design, it returns ``r = NOISE_SES * noise / f(S0)`` for the first design ``S0`` it estimated at
-    (:func:`two_way_noise`), and keeps it, so every size of a solve stops at the same gap. Called with None (a
-    search that holds no design yet), or at a design without an admissible neighbour, it returns zero, the exact
-    search, and estimates at the next design it is given. :attr:`noise` is the estimate, or None.
+    (``estimate``, :func:`two_way_noise` by default, called as ``estimate(Y, S, lam, block, accepts)``), and keeps
+    it, so every size of a solve stops at the same gap. Called with None (a search that holds no design yet), or at
+    a design without an admissible neighbour, it returns zero, the exact search, and estimates at the next design it
+    is given. :attr:`noise` is the estimate, or None.
 
     Raises
     ------
@@ -175,13 +207,15 @@ class NoiseStop:
         (:func:`check_block`).
     """
 
-    def __init__(self, Y: np.ndarray, lam: float, block: int, accepts: Optional[Accepts] = None):
+    def __init__(self, Y: np.ndarray, lam: float, block: int, accepts: Optional[Accepts] = None,
+                 estimate: Optional[Callable[..., Optional[DesignNoise]]] = None):
         self.Y = np.asarray(Y, dtype=float)
-        self.lam, self.accepts = float(lam), accepts
+        self.lam, self.accepts, self.estimate = float(lam), accepts, estimate
         self.block = check_block(block, self.Y.shape[0])
         self.noise: Optional[DesignNoise] = None
 
     def __call__(self, S: Optional[Sequence[int]]) -> float:
         if self.noise is None and S is not None:
-            self.noise = two_way_noise(self.Y, S, self.lam, self.block, self.accepts)
+            estimate = two_way_noise if self.estimate is None else self.estimate
+            self.noise = estimate(self.Y, S, self.lam, self.block, self.accepts)
         return 0.0 if self.noise is None else self.noise.rtol

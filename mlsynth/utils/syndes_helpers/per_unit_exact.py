@@ -48,15 +48,25 @@ the undecided units' fits. It reads ``work_limit`` between nodes, so the work
 passes the limit by at most the last node's. A search stopped there returns its
 incumbent with ``certified=False``, the smallest bound left open as the lower
 bound, and a :class:`~.optimization.SYNDESSolveWarning`.
+
+With ``noise_block`` the search stops at its cost's resolution, the two-way
+search's rule (:mod:`~.noise`). The search runs exact for :data:`NOISE_AFTER`
+modelled seconds, the noise is then estimated once, at the design it holds, and
+a node goes once its bound reaches ``(1 - r)`` times the incumbent, ``r`` two
+noises over that design's cost. A search that closes sooner is exact. Every discarded node then had a bound at or above ``(1 - r)``
+times the design returned, so the design lies within ``1 / (1 - r)`` of the
+optimum, and the smallest bound discarded below the incumbent enters the lower
+bound, which stays a bound.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import math
 import warnings
 from time import perf_counter
-from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -65,6 +75,7 @@ from ..search_skeleton import check_work_limit
 from ..fast_scm_helpers.structure import IndexSet
 from ..solvers.active_set import solve_simplex_qp
 from .exact import SubsetFilter, _NoFeasibleDesign
+from .noise import DesignNoise, NoiseStop, per_unit_noise
 from .optimization import SYNDESSolveWarning, estimate_lambda
 from .structures import SYNDESDesign, SYNDESSolveOutcome
 
@@ -82,6 +93,15 @@ NODE_SECONDS_PER_UNIT = 5.1e-5
 #: hardest, half of twenty units treated on a panel with no structure, does 74
 #: modelled seconds (31,083 nodes and 203,903 fits), 72 to 75 on the clock.
 WORK_LIMIT = 120.0
+
+#: The modelled seconds the search runs exact before the noise stop asks for its
+#: gap, at the design the search then holds: the design-noise study's probe
+#: (benchmarks/studies/design_noise). Within it the search ran 38 to 420 nodes
+#: and held the optimum on five of the study's seven per-unit panels, where the
+#: best root fits it starts from were 0.06 to 6.1 percent above the optimum,
+#: inside the stop's gap on every panel, so a stop asked there returned them. A
+#: search that closes sooner is exact and never pays for the estimate.
+NOISE_AFTER = 1.0
 
 
 def fit_seconds(rows: int, cols: int) -> float:
@@ -206,11 +226,20 @@ class _Outcome:
     max_rel_gap: float
     seconds: float
     work: float
+    rtol: float = 0.0
 
 
-def _search(fits: UnitFits, K: int, filt: SubsetFilter, work_limit: float
-            ) -> _Outcome:
-    """Depth-first branch and bound over which units are treated."""
+def _search(fits: UnitFits, K: int, filt: SubsetFilter, work_limit: float,
+            noise: Optional[Callable[[Tuple[int, ...]], float]] = None,
+            noise_after: float = NOISE_AFTER) -> _Outcome:
+    """Depth-first branch and bound over which units are treated.
+
+    ``noise`` (None by default, the exact search) is asked once, when the
+    search's work first reaches ``noise_after`` with a design in hand, with that
+    design, for the relative gap ``r`` it may stop at; a node then goes once its
+    bound reaches ``(1 - r)`` times the incumbent. A search that closes or stops
+    before then is the exact search and never asks.
+    """
     t0 = perf_counter()
     N = fits.N
     cost = filt.costs
@@ -242,6 +271,12 @@ def _search(fits: UnitFits, K: int, filt: SubsetFilter, work_limit: float
             value = _price(fits, seed)
             if not math.isinf(value):
                 best, best_set = value, seed
+    # The stop's gap, zero until it is asked; a node goes once its bound reaches
+    # ``cut``. The smallest bound it discards below the incumbent itself is a
+    # bound on what the discarded nodes held.
+    r, asked = 0.0, noise is None
+    cut = best
+    relaxed = math.inf
     # Each open node carries its parent's bound, a valid bound on everything
     # below it; the smallest of them is the search's lower bound if it stops.
     stack: List[Tuple[FrozenSet[int], FrozenSet[int], float]] = []
@@ -250,9 +285,13 @@ def _search(fits: UnitFits, K: int, filt: SubsetFilter, work_limit: float
     nodes = 0
     closed = True
     while stack:
-        if fits.work + nodes * node_seconds >= work_limit:
+        work = fits.work + nodes * node_seconds
+        if work >= work_limit:
             closed = False
             break
+        if not asked and best_set is not None and work >= noise_after:
+            r, asked = float(noise(best_set)), True
+            cut = best * (1.0 - r)
         F, E, _ = stack.pop()
         nodes += 1
         need = K - len(F)
@@ -265,7 +304,9 @@ def _search(fits: UnitFits, K: int, filt: SubsetFilter, work_limit: float
         if math.isinf(fixed) or any(math.isinf(v) for v in cheapest):
             continue
         bound = (fixed + math.fsum(cheapest)) / K
-        if bound >= best:
+        if bound >= cut:
+            if bound < best:
+                relaxed = min(relaxed, bound)
             continue
         if need == 0 or need == len(U):
             S = tuple(sorted(F | set(U))) if need else tuple(sorted(F))
@@ -273,6 +314,7 @@ def _search(fits: UnitFits, K: int, filt: SubsetFilter, work_limit: float
                 value = bound if need == 0 else _price(fits, S)
                 if value < best:
                     best, best_set = value, S
+                    cut = best * (1.0 - r)
             continue
         u = terms[0][1]
         stack.append((F, E | {u}, bound))
@@ -289,7 +331,7 @@ def _search(fits: UnitFits, K: int, filt: SubsetFilter, work_limit: float
             "(forced/forbidden units, donor exclusions, conflicts, stratum "
             "quotas, cost budget) are jointly unsatisfiable for the requested K. "
             "Relax the restrictions or reduce K.")
-    lower = best if closed else min([best] + [b for _, _, b in stack])
+    lower = min([best, relaxed] + ([] if closed else [b for _, _, b in stack]))
     Q = np.zeros((N, N))
     removed = frozenset(best_set)
     for i in best_set:
@@ -297,7 +339,7 @@ def _search(fits: UnitFits, K: int, filt: SubsetFilter, work_limit: float
     return _Outcome(treated=best_set, value=best, weights=Q, lower_bound=lower,
                     closed=closed, nodes=nodes, fits=fits.n_fits,
                     max_rel_gap=fits.max_rel_gap, seconds=perf_counter() - t0,
-                    work=fits.work + nodes * node_seconds)
+                    work=fits.work + nodes * node_seconds, rtol=r)
 
 
 def _price(fits: UnitFits, S: Sequence[int]) -> float:
@@ -316,6 +358,7 @@ def solve_per_unit_exact(
     restrictions: Optional[Any] = None,
     forbidden_sets: Optional[Sequence[np.ndarray]] = None,
     work_limit: float = WORK_LIMIT,
+    noise_block: Optional[int] = None,
 ) -> SYNDESDesign:
     """Solve the per-unit design by a branch and bound on units.
 
@@ -344,14 +387,29 @@ def solve_per_unit_exact(
         Treated sets to exclude, which is how the pool asks for the next design.
     work_limit : float, optional
         Modelled seconds the search may spend before it stops uncertified.
+    noise_block : int, optional
+        Stops the search at the design cost's resolution, when set: the periods
+        per block of ``Y`` left out in turn to estimate it (:mod:`~.noise`). The
+        noise is estimated once, at the design the search holds after
+        :data:`NOISE_AFTER` modelled seconds, with each unit's donor exclusions
+        in every refit, and the search then discards a node
+        once its bound is within two noises of the incumbent, so the design is
+        within ``1 / (1 - noise_gap)`` of the optimum and ``certified`` says
+        the bound reaches that far. ``raw_results`` carry ``noise_se``,
+        ``noise_gap``, ``noise_block``, ``noise_blocks`` and
+        ``noise_neighbours``, None when the stop is off, the search closed
+        before it asked, or the design has no neighbour to estimate it from.
+        None (the default) leaves the search exact.
 
     Raises
     ------
     MlsynthDataError
-        If ``Y`` is not a two-dimensional array.
+        If ``Y`` is not a two-dimensional array, or ``noise_block`` leaves fewer
+        than two blocks of its periods.
     MlsynthConfigError
-        For an out-of-range ``K``, a negative ``lam``, malformed costs, or a
-        ``work_limit`` that is not a positive finite number.
+        For an out-of-range ``K``, a negative ``lam``, malformed costs, a
+        ``work_limit`` that is not a positive finite number, or a
+        ``noise_block`` that is not a positive integer.
     MlsynthEstimationError
         When no admissible design exists, or a fit does not converge.
     """
@@ -375,10 +433,15 @@ def solve_per_unit_exact(
             excluded.setdefault(int(i), set()).add(int(j))
         treated_rules = dataclasses.replace(restrictions, donor_exclusion=[])
     filt = SubsetFilter.build(treated_rules, costs, budget, forbidden_sets, N=N)
+    exclusions = {i: frozenset(js) for i, js in excluded.items()}
+    # built before any fit, so a block the window cannot hold is refused first
+    stop = None if noise_block is None else NoiseStop(
+        Y, lam_value, noise_block, accepts=filt.accepts,
+        estimate=functools.partial(per_unit_noise, excluded=exclusions))
 
     t0 = perf_counter()
-    fits = UnitFits(Y, lam_value, {i: frozenset(js) for i, js in excluded.items()})
-    outcome = _search(fits, K, filt, float(work_limit))
+    fits = UnitFits(Y, lam_value, exclusions)
+    outcome = _search(fits, K, filt, float(work_limit), noise=stop, noise_after=NOISE_AFTER)
     seconds = perf_counter() - t0
 
     gap = ((outcome.value - outcome.lower_bound) / outcome.value
@@ -396,7 +459,8 @@ def solve_per_unit_exact(
         objective=outcome.value, solver_objective=outcome.value,
         dual_bound=outcome.lower_bound, gap=gap, solve_time=seconds,
         limits_applied=True)
-    return _to_design(Y, outcome, lam_value, K, unit_index, solve_outcome)
+    return _to_design(Y, outcome, lam_value, K, unit_index, solve_outcome,
+                      noise=None if stop is None else stop.noise)
 
 
 def solve_per_unit_exact_pool(
@@ -432,8 +496,10 @@ def solve_per_unit_exact_pool(
 
 def _to_design(Y: np.ndarray, outcome: _Outcome, lam: float, K: int,
                unit_index: Optional[IndexSet],
-               solve_outcome: SYNDESSolveOutcome) -> SYNDESDesign:
-    """Package a search outcome in the shared design container.
+               solve_outcome: SYNDESSolveOutcome,
+               noise: Optional[DesignNoise] = None) -> SYNDESDesign:
+    """Package a search outcome in the shared design container, with the
+    noise its search stopped at, when it had one.
 
     Mirrors ``optimization._extract_weights``' per-unit convention: row ``i`` of
     ``q`` is treated unit ``i``'s control weights, and the contrast is the mean
@@ -478,6 +544,11 @@ def _to_design(Y: np.ndarray, outcome: _Outcome, lam: float, K: int,
             "n_fits": outcome.fits,
             "work": outcome.work,
             "max_fit_gap": outcome.max_rel_gap,
+            "noise_se": None if noise is None else noise.se,
+            "noise_gap": None if noise is None else noise.rtol,
+            "noise_block": None if noise is None else noise.block,
+            "noise_blocks": None if noise is None else noise.blocks,
+            "noise_neighbours": None if noise is None else noise.neighbours,
         },
         solve_outcome=solve_outcome,
     )
