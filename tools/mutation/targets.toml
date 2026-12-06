@@ -27774,6 +27774,6 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-estimator-drops-the-block"
-  find = "                noise_stop_block=self.config.noise_stop_block,\n"
-  replace = ""
+  find = "popmusic_node_limit=self.config.popmusic_node_limit,\n                noise_stop_block=self.config.noise_stop_block,\n"
+  replace = "popmusic_node_limit=self.config.popmusic_node_limit,\n"
   models = "PANGEOConfig.noise_stop_block accepted and never passed to the pipeline"
