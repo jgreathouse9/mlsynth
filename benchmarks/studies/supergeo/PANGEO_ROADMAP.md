@@ -2663,7 +2663,43 @@ Items:
    little: its gap-0 proof takes 4 s and the stop removes 2.5% of its nodes.
 3. The same rule in SYNDES and MAREX, after measuring which problem each has
    (a weak bound, as here, or near-ties), and the rule written into the agents
-   docs.
+   docs. Measured (2026-12-06, branch `claude/design-noise-measure`,
+   `benchmarks/studies/design_noise/`): the noise of each backend's design cost
+   at its slow instances, estimated as `noise.py` estimates PANGEO's (one-swap
+   neighbours, the closest tenth, blocks of seven days on GeoLift and one
+   period elsewhere), and the stop emulated by relaxing each search's prune to
+   (1 - r) times the incumbent, r = 2 noises over the cost of the first design
+   the search holds. One thread a backend. Exact, stop (probe, noise and
+   search) and the stopped design's cost over the optimum, on the instances
+   the stop makes faster:
+
+   | backend | faster with the stop | noise (% of cost) | exact | stop | above the optimum |
+   | --- | --- | --- | --- | --- | --- |
+   | SYNDES two-way | 6 of 8 | 0.16 to 1.9 | 11.7 to 42.7 s | 3.2 to 8.6 s | 0 to 0.32% |
+   | SYNDES per-unit | 5 of 7 | 1.0 to 4.2 | 5.7 to 37.1 s | 4.3 to 8.9 s | 0 to 0.91% |
+   | MAREX | 3 of 4 | 8 to 17 | 34.1 to 183.6 s | 7.9 to 51.2 s | 2.1 to 11.6% |
+
+   - SYNDES two-way: near-ties. On 6 of 8 panels the stop ends at the root, so
+     every node the exact search opens goes to designs inside two noises. On
+     two factor panels the bound is weaker than two noises and the stop
+     branches (77 and 1,066 nodes).
+   - SYNDES per-unit: a weak bound and near-ties. The optimum's closest
+     neighbours sit at z of 0.02 to 0.30, and the stop still needs 725 to
+     5,251 nodes on the slow panels, 2.7 to 7.0 times fewer than exact.
+   - MAREX: near-ties on GeoLift and Walmart M8 (z of 0.05 to 1.67). Its noise
+     is 8 to 17% of the cost, so the stop accepts GeoLift designs 6 to 12%
+     dearer. Walmart M6's optimum is resolved (z of 1.77 and up), and the stop
+     changes nothing there but the time, which the probe for a first design
+     makes longer (13.9 s to 15.1 s).
+   - On solves under 5 s the noise estimate (1.5 to 5.7 s at 40 units) costs
+     more than the search saves, so the stop stays opt-in, as in PANGEO.
+   - The noise at the first design a search holds is within 30% of the noise
+     at the optimum on every instance.
+
+   Next: the stop, opt-in, in SYNDES's two-way search (the noise at the
+   restarts' design; branch `claude/syndes-noise-stop`), its per-unit search
+   (at the best root fits' design) and MAREX's (at its first incumbent), each
+   on its own branch; then the rule in the agents docs.
 4. The A/A run at 1,000 studies, with the stop of item 2 or a node budget on
    the design solve (a design fixed before the coins keeps the test exact
    whether or not it is optimal). Done (2026-12-06), with the stop
