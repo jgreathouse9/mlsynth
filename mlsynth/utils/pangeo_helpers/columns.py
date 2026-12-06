@@ -1653,44 +1653,59 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
                  objective_value=z, objective_upper=upper, n_selected_pairs=len(chosen))
         return chosen, d
 
-    polished = {}                                    # the design POPMUSIC returned on the proof's start
+    polished = {}       # the design POPMUSIC returned on the proof's start, the size it stopped before, nodes left
 
     def polish(z_from: Fraction, rows_from: np.ndarray):
         """POPMUSIC on the proof's start: the design and upper bound the proof starts from, reported as
-        ``start_popmusic_*``, its nodes counted in ``search_nodes``. A zero budget returns the start."""
+        ``start_popmusic_*``, its nodes counted in ``search_nodes``. A zero budget returns the start. When a
+        certificate can follow a capped proof, the run stops at ``popmusic.STOP`` of the arm and leaves the larger
+        sizes, with the nodes it did not place, to the run after the proof (:func:`finish`)."""
         if popmusic_node_limit <= 0:
             return z_from, rows_from
         paths = np.asarray(Ypre, dtype=float)[idx]
         begin("POPMUSIC on the proof's start", subproblems=True)
         pm = popmusic.improve(pool, root, k, max_size, rows_from, paths - paths.mean(axis=1, keepdims=True),
-                              int(popmusic_node_limit), progress=progress)
+                              int(popmusic_node_limit), progress=progress,
+                              stop=popmusic.STOP if certify_node_limit > 0 else None)
         say("POPMUSIC on the proof's start: %.10g -> %.10g, %d passes, %d subproblems, %s nodes",
             float(pm["start_upper"]), float(pm["upper"]), pm["passes"], pm["subproblems"], f"{pm['nodes']:,}")
         info["search_nodes"] += pm["nodes"]
         info.update(start_popmusic_start=float(pm["start_upper"]), start_popmusic_upper=float(pm["upper"]),
                     start_popmusic_passes=pm["passes"], start_popmusic_subproblems=pm["subproblems"],
-                    start_popmusic_improved=pm["improved"], start_popmusic_nodes=pm["nodes"])
+                    start_popmusic_improved=pm["improved"], start_popmusic_nodes=pm["nodes"],
+                    start_popmusic_next_dim=pm["next_dim"])
         rows = np.asarray(pm["rows"], dtype=np.int64)
-        polished["rows"] = sorted(rows.tolist())
+        polished.update(rows=sorted(rows.tolist()), next_dim=int(pm["next_dim"]),
+                        left=int(popmusic_node_limit) - int(pm["nodes"]))
+        if polished["next_dim"] < n and polished["left"] > 0:
+            say("POPMUSIC on the proof's start stops before clusters of %d of %d markets, %s nodes left",
+                polished["next_dim"], n, f"{polished['left']:,}")
         return pm["upper"], rows
 
     def finish(found: dict, solves: int, mip_secs: float, start: str):
         """After a proof stopped by its cap: POPMUSIC on its design, then the iterative cutoff from POPMUSIC's,
         which proves the design (reported as :func:`proved` reports one) or runs out and returns it with the gap it
-        certified, warning. POPMUSIC is deterministic, so it is skipped when the proof kept the design POPMUSIC
-        returned on its start: it would return that design again."""
+        certified, warning. When the run on the proof's start stopped with nodes left, POPMUSIC resumes on the
+        proof's design at the size it stopped before, with those nodes. Otherwise it runs from its first size with
+        the whole budget, and is skipped when the proof kept the design POPMUSIC returned on its start: it is
+        deterministic and would return that design again."""
         z_c, rows_c = _incumbent(pool, [np.asarray(found["rows"], dtype=np.int64)])
-        if popmusic_node_limit > 0 and sorted(np.asarray(rows_c).tolist()) != polished.get("rows"):
+        resume = polished.get("next_dim", n) < n and polished.get("left", 0) > 0
+        if popmusic_node_limit > 0 and (resume or sorted(np.asarray(rows_c).tolist()) != polished.get("rows")):
             paths = np.asarray(Ypre, dtype=float)[idx]
             begin("POPMUSIC on the capped proof's design", subproblems=True)
+            if resume:
+                say("POPMUSIC on the capped proof's design resumes at clusters of %d markets with %s nodes",
+                    polished["next_dim"], f"{polished['left']:,}")
             pm = popmusic.improve(pool, root, k, max_size, rows_c, paths - paths.mean(axis=1, keepdims=True),
-                                  int(popmusic_node_limit), progress=progress)
+                                  polished["left"] if resume else int(popmusic_node_limit), progress=progress,
+                                  start_dim=polished["next_dim"] if resume else None)
             say("POPMUSIC on the capped proof's design: %.10g -> %.10g, %d passes, %d subproblems, %s nodes",
                 float(pm["start_upper"]), float(pm["upper"]), pm["passes"], pm["subproblems"], f"{pm['nodes']:,}")
             info["search_nodes"] += pm["nodes"]
             info.update(popmusic_start=float(pm["start_upper"]), popmusic_passes=pm["passes"],
                         popmusic_subproblems=pm["subproblems"], popmusic_improved=pm["improved"],
-                        popmusic_nodes=pm["nodes"])
+                        popmusic_nodes=pm["nodes"], popmusic_start_dim=pm["start_dim"])
             z_c, rows_c = pm["upper"], np.asarray(pm["rows"], dtype=np.int64)
         begin("certificate")
         cert = _certify(pool, root, k, max_size, z_c, rows_c, int(certify_node_limit), progress=progress, gap=gap)

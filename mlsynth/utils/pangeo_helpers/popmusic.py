@@ -62,6 +62,10 @@ ALPHA = 16              # markets in a cluster at the first pass
 DELTA = 8               # markets a cluster grows by
 SUB_LIMIT = 2_000_000   # nodes one subproblem's tree may place
 SEED = 0                # the generator of the clusters' seeds, fixed so the design is reproducible
+#: The run on the proof's start passes only at sizes of at most this fraction of the arm (after its first size),
+#: and leaves the larger sizes, with the nodes it did not place, to the run after a capped proof
+#: (:func:`.columns.solve_exact`). None runs every size there.
+STOP: Optional[Fraction] = Fraction(2, 3)
 
 
 @njit(cache=_CACHE)
@@ -178,6 +182,12 @@ def _count(name: str, value, least: int) -> int:
     return int(value)
 
 
+def _fraction(name: str, value) -> Fraction:
+    if isinstance(value, bool) or not isinstance(value, (int, float, Fraction)) or not 0 < value <= 1:
+        raise MlsynthConfigError(f"POPMUSIC {name} must be a number in (0, 1]; got {value!r}.")
+    return Fraction(value)
+
+
 def _upper(pool, rows) -> Fraction:
     """A design's rigorous upper bound: the sum of its groups' cost_up, in rationals."""
     return sum((Fraction(float(pool.cost_up[j])) for j in rows), Fraction(0))
@@ -185,23 +195,32 @@ def _upper(pool, rows) -> Fraction:
 
 def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, node_limit: int, *,
             alpha: Optional[int] = None, delta: Optional[int] = None, sub_limit: Optional[int] = None,
-            seed: Optional[int] = None, progress: Optional[np.ndarray] = None) -> dict:
+            seed: Optional[int] = None, progress: Optional[np.ndarray] = None, stop=None,
+            start_dim: Optional[int] = None) -> dict:
     """POPMUSIC from the design ``rows`` (rows of the complete ``pool``, an exact cover with at least ``k`` groups),
     as in the module docstring, its clusters by the centroids of ``paths`` (the arm's paths, one row a position of
     ``pool.unit_indices``, centred), its trees placing at most ``node_limit`` groups in all and ``sub_limit`` each.
     ``alpha``, ``delta``, ``sub_limit`` and ``seed`` are the module's constants when None.
 
+    The passes start at ``start_dim`` markets (an integer of at least ``alpha``; ``alpha`` when None). With ``stop``
+    (an int, float or Fraction in (0, 1]), a pass after the first runs only at a size of at most ``stop`` times the
+    arm's size, compared exactly; the first runs whatever the stop.
+
     Returns ``rows`` (the design, int64), ``upper`` (its rigorous upper bound, a Fraction, at most the start's),
     ``start_upper``, ``passes`` (one a size), ``subproblems`` (trees run), ``skipped`` (clusters not searched again),
-    ``improved`` (covers taken), ``nodes``, ``seconds`` and ``trace``, one ``(dim, subproblems, improved, nodes)`` a
-    pass. ``progress`` (:func:`.cover.new_progress`) receives every tree's counts."""
+    ``improved`` (covers taken), ``nodes``, ``seconds``, ``trace``, one ``(dim, subproblems, improved, nodes)`` a
+    pass, ``start_dim`` (the first size) and ``next_dim``, the size the next pass would run at: at least the arm's
+    size when every size ran, and below it when the stop or the budget ended the run. ``progress``
+    (:func:`.cover.new_progress`) receives every tree's counts."""
     t0 = time.perf_counter()
     if isinstance(node_limit, bool) or not isinstance(node_limit, (int, np.integer)) or node_limit < 0:
         raise MlsynthConfigError(f"POPMUSIC node_limit must be a non-negative integer; got {node_limit!r}.")
     alpha = _count("alpha", ALPHA if alpha is None else alpha, 2)
     delta = _count("delta", DELTA if delta is None else delta, 1)
     sub_limit = _count("sub_limit", SUB_LIMIT if sub_limit is None else sub_limit, 1)
+    first = alpha if start_dim is None else _count("start_dim", start_dim, alpha)
     n = int(pool.unit_indices.size)
+    bound = n if stop is None else _fraction("stop", stop) * n
     P = np.asarray(paths, dtype=float)
     pi = np.asarray(root.pi, dtype=float)
     design = [int(j) for j in rows]
@@ -210,10 +229,10 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
     units = lambda j: [int(u) for u in pool.members[j] if u >= 0]  # noqa: E731
     left = int(node_limit)
     passes = subs = skipped = taken = nodes = 0
-    dim = alpha
+    dim = first
     trace = []
     searched = set()            # clusters searched at a floor with no cover taken: the same search finds none again
-    while dim < n and left > 0:
+    while dim < n and left > 0 and (dim == first or dim <= bound):
         passes += 1
         tried, changed, subs0, nodes0 = set(), 0, subs, nodes
         while left > 0:
@@ -252,4 +271,4 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
         dim += delta
     return dict(rows=np.asarray(design, dtype=np.int64), upper=_upper(pool, design), start_upper=start,
                 passes=passes, subproblems=subs, skipped=skipped, improved=taken, nodes=nodes,
-                seconds=time.perf_counter() - t0, trace=trace)
+                seconds=time.perf_counter() - t0, trace=trace, start_dim=first, next_dim=dim)

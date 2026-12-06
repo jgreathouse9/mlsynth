@@ -12,6 +12,7 @@ budget. The oracle is the plain cover search over every group, run to its proof.
 from __future__ import annotations
 
 import itertools
+import logging
 import warnings
 from fractions import Fraction
 
@@ -378,6 +379,74 @@ def test_improve_is_deterministic():
     assert a["rows"].tolist() == b["rows"].tolist() and a["nodes"] == b["nodes"]
 
 
+# --- unit: a run stopped at a fraction of the arm, and resumed at a size -------------------------------------------
+
+def _dims(out):
+    return [d for d, *_ in out["trace"]]
+
+
+@pytest.mark.parametrize("stop,dims,nxt", [(Fraction(1, 2), [4, 7], 10), (0.5, [4, 7], 10),
+                                           (Fraction(5, 8), [4, 7, 10], 13), (1, [4, 7, 10, 13], 16)])
+def test_passes_run_at_sizes_of_at_most_the_stop_times_the_arm(stop, dims, nxt):
+    """With ``stop``, a pass runs only at a size of at most ``stop * n`` markets, a size equal to it included, and
+    ``next_dim`` is the size the next pass would have run at. A stop of 1 runs every size, as no stop does."""
+    n, Q = 16, 2
+    Y, _, pool, k, root = _arm(3, n, Q)
+    rows = _seed_design(pool, n)
+    out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**7, alpha=4, delta=3, stop=stop)
+    assert _dims(out) == dims and out["next_dim"] == nxt and out["start_dim"] == 4
+    full = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**7, alpha=4, delta=3)
+    assert _dims(full) == [4, 7, 10, 13] and full["next_dim"] == 16
+
+
+def test_the_first_pass_runs_whatever_the_stop():
+    """The first size runs even above ``stop * n``, so an arm below alpha + delta markets runs the pass it ran
+    without a stop."""
+    n, Q = 16, 2
+    Y, _, pool, k, root = _arm(3, n, Q)
+    out = popmusic.improve(pool, root, k, Q, _seed_design(pool, n), _paths(Y), 10**7, alpha=4, delta=3,
+                           stop=Fraction(1, 100))
+    assert _dims(out) == [4] and out["next_dim"] == 7
+
+
+def test_start_dim_begins_the_passes_at_that_size():
+    n, Q = 16, 2
+    Y, _, pool, k, root = _arm(3, n, Q)
+    out = popmusic.improve(pool, root, k, Q, _seed_design(pool, n), _paths(Y), 10**7, alpha=4, delta=3,
+                           start_dim=10)
+    assert _dims(out) == [10, 13] and out["next_dim"] == 16 and out["start_dim"] == 10
+    at = popmusic.improve(pool, root, k, Q, _seed_design(pool, n), _paths(Y), 10**7, alpha=4, delta=3,
+                          start_dim=10, stop=Fraction(1, 100))
+    assert _dims(at) == [10] and at["next_dim"] == 13
+
+
+def test_a_stopped_run_resumed_at_its_next_size_runs_every_size_once_within_one_budget():
+    n, Q, budget = 16, 2, 10**7
+    Y, _, pool, k, root = _arm(6, n, Q)
+    rows = _seed_design(pool, n)
+    a = popmusic.improve(pool, root, k, Q, rows, _paths(Y), budget, alpha=4, delta=3, stop=Fraction(1, 2))
+    b = popmusic.improve(pool, root, k, Q, a["rows"], _paths(Y), budget - a["nodes"], alpha=4, delta=3,
+                         start_dim=a["next_dim"])
+    assert _dims(a) + _dims(b) == list(range(4, n, 3)) and a["nodes"] + b["nodes"] <= budget
+    assert _is_cover(pool, b["rows"], n, k) and b["upper"] <= a["upper"] <= _upper(pool, rows)
+
+
+def test_with_no_budget_the_next_size_is_the_first():
+    n, Q = 16, 2
+    Y, _, pool, k, root = _arm(3, n, Q)
+    rows = _seed_design(pool, n)
+    assert popmusic.improve(pool, root, k, Q, rows, _paths(Y), 0, alpha=4, delta=3)["next_dim"] == 4
+    assert popmusic.improve(pool, root, k, Q, rows, _paths(Y), 0, alpha=4, delta=3, start_dim=10)["next_dim"] == 10
+
+
+def test_with_alpha_at_the_arms_size_the_next_size_is_alpha():
+    n, Q = 10, 2
+    Y, _, pool, k, root = _arm(3, n, Q)
+    out = popmusic.improve(pool, root, k, Q, _seed_design(pool, n), _paths(Y), 10**6, alpha=n, delta=2,
+                           stop=Fraction(1, 2))
+    assert out["passes"] == 0 and out["next_dim"] == n
+
+
 # --- unit: the wiring in solve_exact ------------------------------------------------------------------------------
 
 def _capped(monkeypatch):
@@ -449,7 +518,7 @@ def test_a_better_popmusic_design_is_the_one_returned_with_its_certified_gap(mon
     opt = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10**9).rows
     monkeypatch.setattr(popmusic, "improve", lambda pl, rt, kk, q, rows, paths, limit, **kw: dict(
         rows=np.asarray(opt, dtype=np.int64), upper=_upper(pool, opt), start_upper=_upper(pool, rows), passes=1,
-        subproblems=1, improved=1, nodes=5, seconds=0.0))
+        subproblems=1, improved=1, nodes=5, seconds=0.0, start_dim=popmusic.ALPHA, next_dim=n))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
         chosen, d = columns.solve_exact(idx, Y, Q, certify_node_limit=1)
@@ -469,7 +538,8 @@ def test_the_rounds_start_from_popmusics_design_not_the_proofs(monkeypatch):
     starts, real_cert = [], columns._certify
     monkeypatch.setattr(popmusic, "improve", lambda pl, rt, kk, q, rows, paths, limit, **kw: starts.append(
         np.array(rows)) or dict(rows=seed_rows, upper=_upper(pool, seed_rows), start_upper=_upper(pool, rows),
-                                passes=1, subproblems=1, improved=1, nodes=0, seconds=0.0))
+                                passes=1, subproblems=1, improved=1, nodes=0, seconds=0.0,
+                                start_dim=popmusic.ALPHA, next_dim=n))
     certs = []
     monkeypatch.setattr(columns, "_certify", lambda pl, rt, kk, q, z_up, rows, limit, **kw: certs.append(
         (z_up, sorted(np.asarray(rows).tolist()))) or real_cert(pl, rt, kk, q, z_up, rows, limit, **kw))
@@ -544,7 +614,7 @@ def _record_improve(monkeypatch):
 
     def rec(pl, rt, kk, q, rows, paths, limit, **kw):
         out = real(pl, rt, kk, q, rows, paths, limit, **kw)
-        calls.append(dict(rows=sorted(np.asarray(rows).tolist()), limit=limit, paths=np.array(paths), out=out))
+        calls.append(dict(rows=sorted(np.asarray(rows).tolist()), limit=limit, paths=np.array(paths), kw=kw, out=out))
         return out
     monkeypatch.setattr(popmusic, "improve", rec)
     return calls
@@ -655,7 +725,7 @@ def test_popmusic_after_the_proof_runs_when_the_proof_found_a_cheaper_design(mon
     monkeypatch.setattr(popmusic, "improve", lambda pl, rt, kk, q, rows, paths, limit, **kw: seen.append(
         sorted(np.asarray(rows).tolist())) or dict(rows=np.asarray(rows if len(seen) > 1 else seed_rows, np.int64),
         upper=_upper(pool, rows if len(seen) > 1 else seed_rows), start_upper=_upper(pool, rows), passes=1,
-        subproblems=1, improved=0, nodes=3, seconds=0.0))
+        subproblems=1, improved=0, nodes=3, seconds=0.0, start_dim=popmusic.ALPHA, next_dim=n))
     monkeypatch.setattr(vtree, "search", lambda *a, **kw: cover.CoverSearch(
         "node_limit", np.asarray(opt, np.int64), float(_upper(pool, opt)), -np.inf, 1, stage="volume"))
     _, d = columns.solve_exact(idx, Y, Q)
@@ -685,6 +755,125 @@ def test_a_zero_certify_budget_still_improves_the_start(monkeypatch):
     assert d["start_popmusic_nodes"] == calls[0]["out"]["nodes"]
 
 
+# --- unit: the start's run stops at a fraction of the arm, and a capped proof's run resumes ----------------------
+
+def _tail(monkeypatch):
+    """The capped 14-unit Q = 3 arm with clusters from 4 markets by 2: the start's run stops at two thirds of the
+    arm, after the sizes 4, 6 and 8, and leaves 10 and 12."""
+    _capped(monkeypatch)
+    monkeypatch.setattr(popmusic, "ALPHA", 4)
+    monkeypatch.setattr(popmusic, "DELTA", 2)
+
+
+def _proof_keeps(monkeypatch):
+    """The proof stops at its cap holding the design it started from."""
+    monkeypatch.setattr(columns, "_search_from", lambda pl, rt, kk, q, limit, z_up, rows, **kw: dict(
+        search="node_limit", rows=np.asarray(rows, np.int64), lower=0.0, nodes=0, kept=0, stage="volume",
+        seconds=0.0))
+
+
+def test_the_starts_run_stops_at_two_thirds_of_the_arm_and_reports_its_next_size(monkeypatch):
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(2, n, Q)
+    _tail(monkeypatch)
+    calls = _record_improve(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q)
+    assert popmusic.STOP == Fraction(2, 3)
+    assert calls[0]["kw"]["stop"] == popmusic.STOP and _dims(calls[0]["out"]) == [4, 6, 8]
+    assert d["start_popmusic_next_dim"] == calls[0]["out"]["next_dim"] == 10
+
+
+def test_a_capped_proof_resumes_popmusic_at_the_next_size_with_the_budget_left(monkeypatch):
+    """After a capped proof, POPMUSIC resumes at the size the start's run stopped before, with what the start's run
+    left of the one budget, on the proof's design even when it is the design the start's run returned."""
+    n, Q, budget = 14, 3, 10**6
+    Y, idx, *_ = _arm(2, n, Q)
+    _tail(monkeypatch)
+    _proof_keeps(monkeypatch)
+    calls = _record_improve(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q, popmusic_node_limit=budget)
+    first, tail = calls
+    assert tail["rows"] == sorted(np.asarray(first["out"]["rows"]).tolist())
+    assert tail["kw"]["start_dim"] == 10 and tail["kw"].get("stop") is None
+    assert tail["limit"] == budget - first["out"]["nodes"] and _dims(tail["out"]) == [10, 12]
+    assert d["popmusic_start_dim"] == 10 and d["popmusic_nodes"] == tail["out"]["nodes"]
+    assert d["start_popmusic_nodes"] + d["popmusic_nodes"] <= budget
+
+
+def test_a_resumed_run_starts_from_the_capped_proofs_own_design(monkeypatch):
+    n, Q, budget = 14, 3, 10**6
+    Y, idx, pool, k, root = _arm(2, n, Q)
+    _tail(monkeypatch)
+    seed_rows = _seed_design(pool, n)
+    _proof_returns(monkeypatch, pool, seed_rows)
+    calls = _record_improve(monkeypatch)
+    columns.solve_exact(idx, Y, Q, popmusic_node_limit=budget)
+    first, tail = calls
+    assert tail["rows"] == sorted(seed_rows.tolist()) != sorted(np.asarray(first["out"]["rows"]).tolist())
+    assert tail["kw"]["start_dim"] == 10 and tail["limit"] == budget - first["out"]["nodes"]
+
+
+def test_an_arm_the_proof_proves_runs_no_tail(monkeypatch):
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(2, n, Q)
+    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 30)
+    monkeypatch.setattr(popmusic, "ALPHA", 4)
+    monkeypatch.setattr(popmusic, "DELTA", 2)
+    calls = _record_improve(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q)
+    assert d["search"] == "proved" and len(calls) == 1 and calls[0]["out"]["next_dim"] == 10
+    assert "popmusic_nodes" not in d and "popmusic_start_dim" not in d
+
+
+def test_with_no_stop_the_start_runs_every_size_and_the_skip_rule_holds(monkeypatch):
+    """With ``popmusic.STOP`` None the start's run goes through every size, and a capped proof that kept its design
+    runs no POPMUSIC after it."""
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(2, n, Q)
+    _tail(monkeypatch)
+    monkeypatch.setattr(popmusic, "STOP", None)
+    _proof_keeps(monkeypatch)
+    calls = _record_improve(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q)
+    assert calls[0]["kw"]["stop"] is None and _dims(calls[0]["out"]) == [4, 6, 8, 10, 12]
+    assert len(calls) == 1 and "popmusic_nodes" not in d and d["start_popmusic_next_dim"] == 14
+
+
+def test_a_start_that_spent_the_budget_leaves_no_tail(monkeypatch):
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(2, n, Q)
+    _tail(monkeypatch)
+    _proof_keeps(monkeypatch)
+    calls = _record_improve(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q, popmusic_node_limit=1)
+    assert calls[0]["out"]["nodes"] == 1 and calls[0]["out"]["next_dim"] < n
+    assert len(calls) == 1 and "popmusic_nodes" not in d
+
+
+def test_with_no_certify_budget_the_start_runs_every_size(monkeypatch):
+    """``certify_node_limit=0`` leaves a capped proof to the MIP loop, where no run resumes: the start's run does
+    not stop."""
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(2, n, Q)
+    _tail(monkeypatch)
+    calls = _record_improve(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q, certify_node_limit=0)
+    assert calls[0]["kw"]["stop"] is None and _dims(calls[0]["out"]) == [4, 6, 8, 10, 12] and len(calls) == 1
+
+
+def test_the_stop_and_the_resume_are_logged_when_verbose(monkeypatch, caplog):
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(2, n, Q)
+    _tail(monkeypatch)
+    _proof_keeps(monkeypatch)
+    with caplog.at_level(logging.INFO, logger=columns.__name__):
+        _, d = columns.solve_exact(idx, Y, Q, popmusic_node_limit=10**6, verbose=True)
+    text = "\n".join(r.getMessage() for r in caplog.records if r.name == columns.__name__)
+    left = 10**6 - d["start_popmusic_nodes"]
+    assert f"POPMUSIC on the proof's start stops before clusters of 10 of 14 markets, {left:,} nodes left" in text
+    assert f"POPMUSIC on the capped proof's design resumes at clusters of 10 markets with {left:,} nodes" in text
+
+
 # --- failures -----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("bad", [-1, 2.5, True, "10"])
@@ -697,7 +886,13 @@ def test_an_invalid_popmusic_budget_is_refused_by_name(bad):
 
 @pytest.mark.parametrize("kw,name", [(dict(node_limit=-1), "node_limit"), (dict(node_limit=True), "node_limit"),
                                      (dict(alpha=1), "alpha"), (dict(alpha=2.0), "alpha"), (dict(delta=0), "delta"),
-                                     (dict(sub_limit=0), "sub_limit")])
+                                     (dict(sub_limit=0), "sub_limit"), (dict(stop=0), "stop"),
+                                     (dict(stop=-0.5), "stop"), (dict(stop=1.5), "stop"),
+                                     (dict(stop=Fraction(3, 2)), "stop"), (dict(stop=True), "stop"),
+                                     (dict(stop="1/2"), "stop"), (dict(stop=float("nan")), "stop"),
+                                     (dict(stop=float("inf")), "stop"), (dict(start_dim=3), "start_dim"),
+                                     (dict(start_dim=-1), "start_dim"), (dict(start_dim=6.0), "start_dim"),
+                                     (dict(start_dim=True), "start_dim")])
 def test_improve_refuses_invalid_settings_by_name(kw, name):
     n, Q = 10, 2
     Y, _, pool, k, root = _arm(3, n, Q)
@@ -883,3 +1078,131 @@ def test_property_the_proof_starts_from_a_cover_no_worse_than_the_incumbent(seed
         assert z_up <= incumbents[0]
         if pm == 0:
             assert z_up == incumbents[0]
+
+
+@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(6, 14), Q=st.integers(1, 3), alpha=st.integers(2, 8),
+       delta=st.integers(1, 4), stop=st.fractions(min_value=Fraction(1, 50), max_value=1),
+       budget=st.integers(0, 3000), lift=st.one_of(st.none(), st.integers(0, 6)))
+def test_property_a_stopped_run_passes_only_at_sizes_within_the_stop(seed, n, Q, alpha, delta, stop, budget, lift):
+    """Property: from its first size (alpha, or start_dim) a run passes one size at a time by delta, below the arm's
+    size and, after the first, at most stop * n; next_dim is the size after its last pass; it ends at the arm's size,
+    past the stop, or with the budget spent; and its design is a cover between the optimum and its start."""
+    if not columns.feasible(n, Q, 1):
+        return
+    Y, _, pool, k, root = _arm(seed, n, Q)
+    start = _start(pool, root, k, Q, n)
+    if start is None:
+        return
+    first = alpha if lift is None else alpha + lift
+    out = popmusic.improve(pool, root, k, Q, start, _paths(Y), budget, alpha=alpha, delta=delta, stop=stop,
+                           start_dim=None if lift is None else first)
+    dims = _dims(out)
+    assert dims == list(range(first, first + delta * len(dims), delta)) and out["start_dim"] == first
+    assert all(d < n for d in dims) and all(d <= stop * n for d in dims[1:])
+    assert out["next_dim"] == (dims[-1] + delta if dims else first)
+    assert out["next_dim"] >= n or out["next_dim"] > stop * n or out["nodes"] == budget
+    assert _is_cover(pool, out["rows"], n, k) and out["nodes"] <= budget
+    assert _optimum(pool, root, k, Q) <= out["upper"] <= _upper(pool, start)
+
+
+@settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(8, 14), Q=st.integers(1, 3), alpha=st.integers(2, 6),
+       delta=st.integers(1, 3), stop=st.fractions(min_value=Fraction(1, 50), max_value=1))
+def test_property_a_stopped_run_and_its_resume_pass_at_every_size_of_one_run(seed, n, Q, alpha, delta, stop):
+    """Property: a run stopped at ``stop`` and resumed on its design at its next size, with the budget it left, pass
+    at the sizes one unstopped run passes at, end no higher than the stopped run, and spend at most the budget."""
+    budget = 10**7
+    if not columns.feasible(n, Q, 1):
+        return
+    Y, _, pool, k, root = _arm(seed, n, Q)
+    start = _start(pool, root, k, Q, n)
+    if start is None:
+        return
+    kw = dict(alpha=alpha, delta=delta)
+    full = popmusic.improve(pool, root, k, Q, start, _paths(Y), budget, **kw)
+    a = popmusic.improve(pool, root, k, Q, start, _paths(Y), budget, stop=stop, **kw)
+    assert full["nodes"] < budget
+    dims = _dims(a)
+    if a["next_dim"] < n:
+        assert a["next_dim"] > stop * n
+        b = popmusic.improve(pool, root, k, Q, a["rows"], _paths(Y), budget - a["nodes"], start_dim=a["next_dim"],
+                             **kw)
+        dims += _dims(b)
+        assert b["upper"] <= a["upper"] and a["nodes"] + b["nodes"] <= budget and _is_cover(pool, b["rows"], n, k)
+    assert dims == _dims(full)
+
+
+_VALUES = st.one_of(st.none(), st.booleans(), st.integers(-3, 30), st.floats(allow_nan=True, allow_infinity=True),
+                    st.fractions(), st.text(max_size=3))
+
+
+@settings(max_examples=60, deadline=None)
+@given(stop=_VALUES, start_dim=_VALUES)
+def test_property_stop_and_start_dim_are_refused_by_name_outside_their_domains(stop, start_dim):
+    """Property: ``stop`` is accepted exactly when it is None or a number (int, float or Fraction, not bool) in
+    (0, 1], and ``start_dim`` exactly when it is None or an integer of at least alpha; the first refused is named."""
+    n, Q, alpha = 10, 2, 4
+    Y, _, pool, k, root = _ARM_10
+    ok_stop = stop is None or (isinstance(stop, (int, float, Fraction)) and not isinstance(stop, bool)
+                               and 0 < stop <= 1)
+    ok_start = start_dim is None or (isinstance(start_dim, int) and not isinstance(start_dim, bool)
+                                     and start_dim >= alpha)
+    call = lambda: popmusic.improve(pool, root, k, Q, _seed_design(pool, n), _paths(Y), 0,  # noqa: E731
+                                    alpha=alpha, delta=2, stop=stop, start_dim=start_dim)
+    if ok_stop and ok_start:
+        assert call()["passes"] == 0
+    else:
+        with pytest.raises(MlsynthConfigError, match="start_dim" if not ok_start else "stop"):
+            call()
+
+
+_ARM_10 = _arm(3, 10, 2)
+
+
+@settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(8, 13), Q=st.sampled_from([2, 3]), alpha=st.integers(2, 4),
+       delta=st.integers(1, 2), pm=st.sampled_from([0, 1, 50, 10**6]),
+       stop=st.sampled_from([None, Fraction(1, 3), Fraction(1, 2), Fraction(2, 3), 1]),
+       cert=st.sampled_from([0, 50, 10**7]))
+def test_property_solve_exact_resumes_where_the_start_stopped_within_one_budget(seed, n, Q, alpha, delta, pm, stop,
+                                                                                cert):
+    """Property: over budgets and stops, the start's run stops only when a certificate can follow; POPMUSIC after a
+    capped proof resumes exactly when the start's run stopped with budget left, at its next size and with what it
+    left; the two runs spend at most the one budget; and the design and bound bracket the optimum."""
+    Y, idx = _panel(seed, n), np.arange(n)
+    pool = columns.score_columns(idx, Y, Q)
+    k = columns.min_groups(n, Q, 1)
+    z = float(_optimum(pool, columns.root_lp(pool, k), k, Q))
+    calls, real = [], popmusic.improve
+
+    def rec(pl, rt, kk, q, rows, paths, limit, **kw):
+        out = real(pl, rt, kk, q, rows, paths, limit, **kw)
+        calls.append(dict(limit=limit, kw=kw, out=out))
+        return out
+    saved = (cover.SEARCH_QUICK_LIMIT, cover.VOLUME_NODE_LIMIT, popmusic.ALPHA, popmusic.DELTA, popmusic.STOP,
+             popmusic.improve)
+    cover.SEARCH_QUICK_LIMIT, cover.VOLUME_NODE_LIMIT = 1, 1
+    popmusic.ALPHA, popmusic.DELTA, popmusic.STOP, popmusic.improve = alpha, delta, stop, rec
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+            _, d = columns.solve_exact(idx, Y, Q, certify_node_limit=cert, popmusic_node_limit=pm)
+    finally:
+        (cover.SEARCH_QUICK_LIMIT, cover.VOLUME_NODE_LIMIT, popmusic.ALPHA, popmusic.DELTA, popmusic.STOP,
+         popmusic.improve) = saved
+    assert d["objective_value"] >= z * (1 - 1e-9)
+    if d.get("dual_bound") is not None:
+        assert d["dual_bound"] <= z * (1 + 1e-9) + 1e-12
+    if not calls:
+        return
+    first = calls[0]
+    assert first["kw"]["stop"] == (stop if cert > 0 else None)
+    stopped = first["out"]["next_dim"] < n and first["out"]["nodes"] < pm
+    resumed = [c for c in calls[1:] if c["kw"].get("start_dim") is not None]
+    assert bool(resumed) == (stopped and "certify_rounds" in d)
+    if resumed:
+        tail = resumed[0]
+        assert first["out"]["next_dim"] > stop * n and tail["kw"]["start_dim"] == first["out"]["next_dim"]
+        assert tail["limit"] == pm - first["out"]["nodes"] and first["out"]["nodes"] + tail["out"]["nodes"] <= pm
+        assert d["popmusic_start_dim"] == tail["kw"]["start_dim"]
