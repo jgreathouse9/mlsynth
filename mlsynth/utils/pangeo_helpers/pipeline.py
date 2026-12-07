@@ -263,12 +263,13 @@ def _proved(diagnostics: dict, rel_gap: float, abs_gap: float) -> bool:
     return diagnostics.get("status") == "optimal" and rel_gap == 0.0 and abs_gap == 0.0
 
 
-def _check_halves_apart(chosen, borders, unit_names, where: str, proved: bool) -> None:
+def _check_halves_apart(chosen, borders, unit_names, where: str, proved: bool, q: int) -> None:
     """Raise when a group of ``chosen`` puts two markets that share a border in opposite halves: no design avoids it
-    (``proved``), ``MlsynthDataError``; else the search did not find one that does, ``MlsynthEstimationError``."""
+    (``proved``), :class:`.structures.PangeoNoDesignError`; else the search did not find one that does,
+    ``MlsynthEstimationError``."""
     if borders is None:
         return
-    from ...exceptions import MlsynthDataError, MlsynthEstimationError
+    from ...exceptions import MlsynthEstimationError
 
     for g in chosen:
         for a in np.asarray(g["side_a"], dtype=int):
@@ -276,10 +277,10 @@ def _check_halves_apart(chosen, borders, unit_names, where: str, proved: bool) -
                 if borders[a, b]:
                     pair = f"{unit_names[a]!r} and {unit_names[b]!r}"
                     if proved:
-                        raise MlsynthDataError(
-                            f"PANGEO: no design of {where} keeps every pair's halves apart: each puts two markets "
-                            f"that share a border in opposite halves of one pair (the optimum puts {pair} there). "
-                            f"Drop separate_halves, or allow larger halves (max_supergeo_size).")
+                        raise PangeoNoDesignError(
+                            f"PANGEO: no design of {where} at max_supergeo_size={q} keeps every pair's halves apart: "
+                            f"each puts two markets that share a border in opposite halves of one pair (the optimum "
+                            f"puts {pair} there). Drop separate_halves, or allow larger halves (max_supergeo_size).")
                     raise MlsynthEstimationError(
                         f"PANGEO did not find a design of {where} that keeps every pair's halves apart: the design "
                         f"found puts {pair}, which share a border, in opposite halves of one pair, and it is not "
@@ -546,9 +547,11 @@ def run_pangeo(
         ``inputs.Y``), True where two share a border. With it no pair puts two
         such markets in opposite halves (:func:`.columns.score_columns`): pairs
         go to the matcher (the sorted closed form does not see borders), and a
-        design that still holds one raises ``MlsynthDataError`` when proved
-        optimal at zero gap (no design avoids it) and ``MlsynthEstimationError``
-        otherwise (the search did not find one that does).
+        design that still holds one raises
+        :class:`.structures.PangeoNoDesignError` when proved optimal at zero
+        gap (no design avoids it) and ``MlsynthEstimationError`` otherwise (the
+        search did not find one that does); the automatic choice of Q skips a
+        Q with no such design.
     spend_gap : tuple, optional
         ``(spend, tau)``: one nonnegative spend per panel market (rows of
         ``inputs.Y``) and ``tau`` in [0, 1). Every group is split only where
@@ -794,7 +797,7 @@ def run_pangeo(
         if not stratified:
             chosen, solver_diagnostics[arm], report, auto, heuristic = design_units(idx, f"arm {arm!r}")
             _check_halves_apart(chosen, borders, unit_names, f"arm {arm!r}",
-                                _proved(solver_diagnostics[arm], mip_rel_gap, mip_abs_gap))
+                                _proved(solver_diagnostics[arm], mip_rel_gap, mip_abs_gap), max_supergeo_size)
             _check_spend_gaps(chosen, spend_gap, unit_names, f"arm {arm!r}",
                               _proved(solver_diagnostics[arm], mip_rel_gap, mip_abs_gap), max_supergeo_size)
             if auto is not None:
@@ -821,7 +824,7 @@ def run_pangeo(
                 part, by_stratum[label], report, auto, heuristic = design_units(
                     rows, f"stratum {label!r} of arm {arm!r}")
                 _check_halves_apart(part, borders, unit_names, f"stratum {label!r} of arm {arm!r}",
-                                    _proved(by_stratum[label], mip_rel_gap, mip_abs_gap))
+                                    _proved(by_stratum[label], mip_rel_gap, mip_abs_gap), max_supergeo_size)
                 _check_spend_gaps(part, spend_gap, unit_names, f"stratum {label!r} of arm {arm!r}",
                                   _proved(by_stratum[label], mip_rel_gap, mip_abs_gap), max_supergeo_size)
                 chosen += [{**c, "stratum": label} for c in part]
@@ -1054,9 +1057,10 @@ def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict, refu
     mean program MDE, its small-sample SE, and the randomization-inference
     p-value floor). ``results`` maps each feasible Q to its ``PangeoResults``.
     Power is always computed here (the sweep needs the MDE); the inner designs
-    never recurse into a sweep of their own. A Q with no design within
-    ``max_pair_spend_gap`` (:class:`.structures.PangeoNoDesignError`) is
-    infeasible, and its error is appended to ``refused`` when given.
+    never recurse into a sweep of their own. A Q with no design that keeps
+    the halves apart (``borders``) or within ``max_pair_spend_gap``
+    (:class:`.structures.PangeoNoDesignError`) is infeasible, and its error is
+    appended to ``refused`` when given.
     """
     from ...exceptions import MlsynthEstimationError
 
@@ -1165,7 +1169,8 @@ def _auto_select_q(
     q_selected = _select_q(sweep, method=q_selection, q_min_pairs=q_min_pairs)
     if q_selected is None:
         if refused and not results:
-            # No Q has a design at all, and some for want of one within max_pair_spend_gap: that is the reason.
+            # No Q has a design at all, and some for want of one that keeps the halves apart or the spend within
+            # max_pair_spend_gap: that is the reason.
             raise refused[-1]
         raise MlsynthEstimationError(
             "PANGEO: no feasible Q found for automatic selection; pass "

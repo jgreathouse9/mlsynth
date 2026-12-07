@@ -281,8 +281,10 @@ class PANGEOConfig(BaseModel):
                     "adjacency) out of opposite halves of one pair, so no border "
                     "separates a pair's treated half from its control half "
                     "whatever its coin. Each group is split only where no border "
-                    "crosses between its halves; a design with no such split for "
-                    "some group raises. Needs adjacency.")
+                    "crosses between its halves. A Q with no design that keeps "
+                    "them apart is skipped by the automatic choice of Q; a "
+                    "design with no such split for some group raises. Needs "
+                    "adjacency.")
     max_pair_spend_gap: Optional[float] = Field(
         default=None, ge=0.0, lt=1.0, strict=True, allow_inf_nan=False,
         description="Keep each pair's halves near equal in spend: a share tau "
