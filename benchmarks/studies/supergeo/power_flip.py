@@ -42,7 +42,7 @@ import logging
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
@@ -153,8 +153,8 @@ def _same_sign_multiplier(sd: np.ndarray, se: float, power: float) -> float:
     return float(brentq(lambda tau: same_sign_power(tau, sd) - power, 0.0, top, xtol=1e-12) / se)
 
 
-def gaussian(K: int, alpha: float, power: float, *, R: int, seed: int, weights=None, sd=None,
-             closed_form: bool = True) -> Dict[str, float]:
+def gaussian(K: int, alpha: float, power: float, *, R: int, seed: Union[int, Sequence[int]], weights=None,
+             sd=None, closed_form: bool = True) -> Dict[str, float]:
     """The multipliers the sign-flip test (``flip``) and the t interval (``t``) need on ``R`` Gaussian draws, beside
     the normal multiplier and t_{K-1, 1-alpha/2} + t_{K-1, power} (``t_approx``). ``closed_form=False`` simulates
     the sign-flip test in the two closed-form cases as well."""
@@ -222,6 +222,79 @@ def held_out(D, *, X: int, sizes: Sequence[int], subsets: int, coins: int, alpha
     return rows
 
 
+def held_out_model(D, *, X: int, sizes: Sequence[int], subsets: int, coins: int, alpha: float, power: float,
+                   seed: int, R: int) -> List[Dict[str, float]]:
+    """What a Gaussian model of each subset ``held_out`` draws with the same arguments predicts: the sign-flip test's
+    multiplier on independent Gaussian contrasts whose standard deviations are the pairs' root mean square window
+    contrasts (``model``, from ``gaussian`` with ``R`` draws), and t_{K-1, 1-alpha/2} + t_{K-1, power}
+    (``t_approx``). The model's standard error is the subset's held-out one. The generator is drawn from in
+    ``held_out``'s order, the patterns and coins before the subsets, so the rows pair up with its rows."""
+    H = window_contrasts(D, X)
+    n_pairs = H.shape[1]
+    rng = np.random.default_rng(seed)
+    rows = []
+    for K in sizes:
+        if K > n_pairs:
+            raise ValueError(f"A subset of {K} pairs needs at least that many pairs; the residuals have {n_pairs}.")
+        ef._sign_patterns(K, rng=rng)
+        if 2 ** K > coins:
+            rng.choice((-1.0, 1.0), size=(coins, K))
+        wn = np.full(K, 1.0 / K)
+        for s in range(subsets):
+            h = H[:, np.sort(rng.choice(n_pairs, size=K, replace=False))]
+            a2 = wn ** 2 * np.mean(h ** 2, axis=0)
+            r = gaussian(K, alpha, power, R=R, seed=(seed, K, s), sd=np.sqrt(np.mean(h ** 2, axis=0)))
+            rows.append({"K": int(K), "subset": s, "se": float(np.sqrt(np.sum(a2))),
+                         "k_eff": float(np.sum(a2) ** 2 / np.sum(a2 ** 2)), "model": r["flip"],
+                         "t_approx": r["t_approx"]})
+    return rows
+
+
+def read_log(path) -> List[Dict[str, Any]]:
+    """The rows of a part's log: one dict per line not starting with ``#``, its ``key=value`` fields read as int,
+    float or bool where they parse, else kept as text."""
+    rows = []
+    for line in Path(path).read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        row: Dict[str, Any] = {}
+        for field in line.split():
+            key, value = field.split("=", 1)
+            if value in ("True", "False"):
+                row[key] = value == "True"
+                continue
+            for kind in (int, float):
+                try:
+                    row[key] = kind(value)
+                    break
+                except ValueError:
+                    pass
+            else:
+                row[key] = value
+        rows.append(row)
+    return rows
+
+
+def held_out_summary(real: Sequence[Dict[str, Any]], model: Sequence[Dict[str, Any]],
+                     normal: float) -> List[Dict[str, Any]]:
+    """By number of pairs, the quartiles over the subsets of the realized sign-flip multiplier over the normal one,
+    over the Gaussian model's and over t_approx, and of the test's power at the normal multiplier. ``real`` and
+    ``model`` are the rows of ``held_out`` and ``held_out_model``, which must name the same subsets."""
+    if [(r["K"], r["subset"]) for r in real] != [(m["K"], m["subset"]) for m in model]:
+        raise ValueError("The held-out rows and the model's rows must name the same (K, subset) in the same order.")
+    q = (0.25, 0.5, 0.75)
+    out = []
+    for K in sorted({int(r["K"]) for r in real}):
+        pairs = [(r, m) for r, m in zip(real, model) if r["K"] == K]
+        flip = np.array([r["flip"] for r, _ in pairs], dtype=float)
+        out.append({"K": K, "subsets": len(pairs),
+                    "flip_normal": tuple(np.quantile(flip / normal, q)),
+                    "flip_model": tuple(np.quantile(flip / np.array([m["model"] for _, m in pairs]), q)),
+                    "flip_t": tuple(np.quantile(flip / np.array([m["t_approx"] for _, m in pairs]), q)),
+                    "power_at_normal": tuple(np.quantile([r["power_at_normal"] for r, _ in pairs], q))})
+    return out
+
+
 def lognormal_weights(K: int, spread: float) -> np.ndarray:
     """Weights exp(spread z_k) at the normal quantiles z_k = Phi^{-1}((k - 1/2) / K), normalised: equal at 0."""
     w = np.exp(spread * norm.ppf((np.arange(K) + 0.5) / K))
@@ -243,10 +316,11 @@ def _row(r: Dict[str, float], keys: Sequence[str]) -> str:  # pragma: no cover -
 
 
 def main(argv: Sequence[str]) -> None:  # pragma: no cover - the study run
-    """``python -m benchmarks.studies.supergeo.power_flip gaussian|weights|held_out [csv]``: each part writes
-    ``power_flip_results/<part>.log`` line by line. ``held_out`` reads google/trimmed_match's
-    ``example_data_for_design.csv`` (the path given, else the pinned clone of
-    ``benchmarks/reference/clone_trimmed_match.py``)."""
+    """``python -m benchmarks.studies.supergeo.power_flip gaussian|weights|held_out|held_out_model|summary [csv]``:
+    each part writes ``power_flip_results/<part>.log`` line by line. ``held_out`` and ``held_out_model`` read
+    google/trimmed_match's ``example_data_for_design.csv`` (the path given, else the pinned clone of
+    ``benchmarks/reference/clone_trimmed_match.py``) and draw the same subsets; ``summary`` reads the other four
+    logs."""
     part = argv[0]
     log = _log(part)
     alpha, power = 0.05, 0.80
@@ -269,19 +343,53 @@ def main(argv: Sequence[str]) -> None:  # pragma: no cover - the study run
                     r["t_approx_eff"] = float(_t.ppf(1 - alpha / 2, r["n_eff"] - 1) + _t.ppf(power, r["n_eff"] - 1))
                     log.info(f"spread={spread} sd={name} "
                              + _row(r, keys + ("k_eff", "t_approx_eff")) + f" s={time.time() - t0:.0f}")
-    elif part == "held_out":
+    elif part in ("held_out", "held_out_model"):
         D = _tm_residuals(argv[1] if len(argv) > 1 else None)
         log.info(f"# {D.shape[0]} pairs, {D.shape[1]} held-out weeks, X = 4")
-        hk = ("K", "subset", "windows", "draws", "exact", "se", "k_eff", "flip", "t", "power_at_normal",
-              "t_power_at_normal")
-        for K in (6, 7, 8, 10, 12, 14, 20, 30, 45):
-            for r in held_out(D, X=4, sizes=(K,), subsets=40, coins=1024, alpha=alpha, power=power, seed=K):
+        if part == "held_out":
+            run = held_out
+            hk = ("K", "subset", "windows", "draws", "exact", "se", "k_eff", "flip", "t", "power_at_normal",
+                  "t_power_at_normal")
+        else:
+            def run(D, **kw):
+                return held_out_model(D, R=4_000, **kw)
+            hk = ("K", "subset", "se", "k_eff", "model", "t_approx")
+        plan = [((K,), 40, K) for K in (6, 7, 8, 10, 12, 14, 20, 30, 45)] + [((D.shape[0],), 1, 0)]
+        for sizes, subsets, seed in plan:
+            for r in run(D, X=4, sizes=sizes, subsets=subsets, coins=1024, alpha=alpha, power=power, seed=seed):
                 log.info(_row(r, hk) + f" s={time.time() - t0:.0f}")
-        for r in held_out(D, X=4, sizes=(D.shape[0],), subsets=1, coins=1024, alpha=alpha, power=power, seed=0):
-            log.info(_row(r, hk) + f" s={time.time() - t0:.0f}")
+    elif part == "summary":
+        _summary(log, normal_multiplier(alpha, power))
     else:
         raise SystemExit(f"unknown part {part!r}")
     log.info(f"# done in {time.time() - t0:.0f} s")
+
+
+def _summary(log: logging.Logger, normal: float) -> None:  # pragma: no cover - the study run
+    """Tables A to C of the roadmap's phase 5 note, from the four logs."""
+    def q(v):  # median [quartiles]
+        return f"{v[1]:.3f} [{v[0]:.3f}, {v[2]:.3f}]"
+
+    log.info("# A. Equal weights, Gaussian contrasts: the multiplier each test needs, and over normal and t_approx")
+    for r in read_log(_RESULTS / "gaussian.log"):
+        log.info(f"K={r['K']} flip={r['flip']:.3f} t={r['t']:.3f} t_approx={r['t_approx']:.3f} "
+                 f"flip/normal={r['flip'] / normal:.3f} flip/t_approx={r['flip'] / r['t_approx']:.3f}")
+    log.info("# B. Unequal weights: sd flat (sigma_k equal) or sqrt (sigma_k = w_k^-1/2)")
+    for r in read_log(_RESULTS / "weights.log"):
+        log.info(f"spread={r['spread']} sd={r['sd']} K={r['K']} n_eff={r['n_eff']:.1f} k_eff={r['k_eff']:.1f} "
+                 f"flip={r['flip']:.3f} t_approx={r['t_approx']:.3f} t_approx_eff={r['t_approx_eff']:.3f} "
+                 f"flip/normal={r['flip'] / normal:.3f}")
+    real, model = read_log(_RESULTS / "held_out.log"), read_log(_RESULTS / "held_out_model.log")
+    log.info("# C. Held-out windows of the Trimmed Match example design, equal weights: median [quartiles] over "
+             "the subsets")
+    for r in held_out_summary(real, model, normal):
+        log.info(f"K={r['K']} subsets={r['subsets']} flip/normal={q(r['flip_normal'])} "
+                 f"flip/model={q(r['flip_model'])} flip/t_approx={q(r['flip_t'])} "
+                 f"power_at_normal={q(r['power_at_normal'])}")
+    for r, m in zip(real, model):
+        if r["subset"] == 0 and r["K"] == max(x["K"] for x in real):
+            log.info(f"every pair: K={r['K']} flip={r['flip']:.3f} model={m['model']:.3f} "
+                     f"t_approx={m['t_approx']:.3f} power_at_normal={r['power_at_normal']:.3f}")
 
 
 def _tm_residuals(path: Optional[str]) -> np.ndarray:  # pragma: no cover - the study run

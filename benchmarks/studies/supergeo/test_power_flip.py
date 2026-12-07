@@ -262,3 +262,85 @@ def test_no_pairs_is_refused():
 def test_a_subset_larger_than_the_pairs_is_refused():
     with pytest.raises(ValueError, match="pairs"):
         pf.held_out(np.zeros((4, 10)), X=2, sizes=(6,), subsets=1, coins=8, alpha=0.05, power=0.8, seed=0)
+
+
+def _heterogeneous(seed, pairs, periods):
+    rng = np.random.default_rng(seed)
+    return rng.normal(size=(pairs, periods)) * rng.uniform(0.5, 4.0, size=(pairs, 1))
+
+
+def test_the_gaussian_model_is_fitted_to_the_subsets_held_out_draws():
+    """held_out_model replays held_out's draws: the same subsets in the same order, past the exact limit too, where
+    the patterns and the coins are drawn from the same generator before the subsets."""
+    D = _heterogeneous(3, 16, 8)
+    kw = {"X": 3, "sizes": (6, 8, 15), "subsets": 3, "coins": 16, "alpha": 0.05, "power": 0.8, "seed": 2}
+    real = pf.held_out(D, **kw)
+    model = pf.held_out_model(D, R=50, **kw)
+    assert [(r["K"], r["subset"]) for r in model] == [(r["K"], r["subset"]) for r in real]
+    np.testing.assert_allclose([r["se"] for r in model], [r["se"] for r in real], rtol=1e-12)
+    np.testing.assert_allclose([r["k_eff"] for r in model], [r["k_eff"] for r in real], rtol=1e-12)
+
+
+def test_the_gaussian_model_takes_each_pairs_root_mean_square_contrast():
+    """With six pairs at alpha 0.05 the model's multiplier is the same-sign closed form, which depends on every
+    pair's standard deviation: here the root mean square of its window contrasts."""
+    D = _heterogeneous(4, 6, 10) * np.array([0.5, 1.0, 2.0, 3.0, 5.0, 8.0])[:, None]
+    (r,) = pf.held_out_model(D, X=2, sizes=(6,), subsets=1, coins=64, alpha=0.05, power=0.8, seed=0, R=50)
+    sd = np.sqrt(np.mean(pf.window_contrasts(D, 2) ** 2, axis=0))
+    se = float(np.sqrt(np.sum(sd ** 2))) / 6
+    assert r["model"] == pytest.approx(pf._same_sign_multiplier(sd, se, 0.8), rel=1e-9)
+    assert r["model"] != pytest.approx(pf._same_sign_multiplier(np.ones(6), 1 / np.sqrt(6), 0.8), rel=1e-3)
+
+
+def test_the_gaussian_model_reports_the_t_approximation_at_k_minus_one_degrees():
+    D = _heterogeneous(5, 9, 8)
+    rows = pf.held_out_model(D, X=2, sizes=(5, 9), subsets=1, coins=64, alpha=0.05, power=0.8, seed=0, R=50)
+    assert rows[0]["model"] == float("inf")
+    for r in rows:
+        df = r["K"] - 1
+        assert r["t_approx"] == pytest.approx(tdist.ppf(0.975, df) + tdist.ppf(0.8, df), rel=1e-12)
+
+
+@settings(max_examples=15, deadline=None)
+@given(seed=st.integers(0, 1_000), scale=st.floats(1e-3, 1e3))
+def test_the_gaussian_models_multiplier_does_not_depend_on_the_outcomes_scale(seed, scale):
+    D = _heterogeneous(seed, 8, 6)
+    kw = {"X": 2, "sizes": (7,), "subsets": 2, "coins": 32, "alpha": 0.1, "power": 0.8, "seed": seed, "R": 60}
+    a, b = pf.held_out_model(D, **kw), pf.held_out_model(D * scale, **kw)
+    for ra, rb in zip(a, b):
+        assert rb["model"] == pytest.approx(ra["model"], rel=1e-9)
+        assert rb["se"] == pytest.approx(ra["se"] * scale, rel=1e-9)
+
+
+def test_the_gaussian_model_refuses_a_subset_larger_than_the_pairs():
+    with pytest.raises(ValueError, match="pairs"):
+        pf.held_out_model(np.zeros((4, 10)), X=2, sizes=(6,), subsets=1, coins=8, alpha=0.05, power=0.8, seed=0,
+                          R=10)
+
+
+def test_a_log_line_reads_back_as_its_fields(tmp_path):
+    path = tmp_path / "part.log"
+    path.write_text("# header\nK=6 subset=2 exact=True se=1.5000 flip=inf t=nan s=3\n# done in 3 s\n")
+    (row,) = pf.read_log(path)
+    assert row["K"] == 6 and row["subset"] == 2 and row["exact"] is True and row["se"] == 1.5
+    assert row["flip"] == float("inf") and np.isnan(row["t"])
+
+
+def test_the_held_out_summary_joins_each_subset_to_its_model():
+    real = [{"K": 6, "subset": s, "flip": f, "power_at_normal": p}
+            for s, (f, p) in enumerate([(4.0, 0.6), (3.0, 0.7), (5.0, 0.5), (3.5, 0.65)])]
+    model = [{"K": 6, "subset": s, "model": m, "t_approx": 3.5}
+             for s, m in enumerate([4.0, 2.0, 5.0, 3.5])]
+    (row,) = pf.held_out_summary(real, model, normal=2.0)
+    assert row["K"] == 6 and row["subsets"] == 4
+    assert row["flip_normal"] == pytest.approx((1.6875, 1.875, 2.125))     # quartiles of 2, 1.5, 2.5, 1.75
+    assert row["flip_model"] == pytest.approx((1.0, 1.0, 1.125))           # quartiles of 1, 1.5, 1, 1
+    assert row["flip_t"] == pytest.approx(np.quantile([4 / 3.5, 3 / 3.5, 5 / 3.5, 1.0], [0.25, 0.5, 0.75]))
+    assert row["power_at_normal"] == pytest.approx((0.575, 0.625, 0.6625))
+
+
+def test_the_held_out_summary_refuses_rows_that_do_not_pair_up():
+    real = [{"K": 6, "subset": 0, "flip": 4.0, "power_at_normal": 0.6}]
+    model = [{"K": 6, "subset": 1, "model": 4.0, "t_approx": 3.5}]
+    with pytest.raises(ValueError, match="subset"):
+        pf.held_out_summary(real, model, normal=2.0)

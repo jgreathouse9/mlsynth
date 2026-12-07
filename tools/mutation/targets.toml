@@ -31110,3 +31110,39 @@ timeout = 600.0
   find = "    return float(cand[hit[0]] / se) if hit.size else float(\"inf\")"
   replace = "    return float(cand[hit[0]] * se) if hit.size else float(\"inf\")"
   models = "the effect multiplied by the standard error instead of divided by it"
+
+  [[target.mutant]]
+  id = "the-model-takes-each-pairs-mean-square"
+  find = "sd=np.sqrt(np.mean(h ** 2, axis=0)))"
+  replace = "sd=np.mean(h ** 2, axis=0))"
+  models = "the Gaussian model given each pair's mean square window contrast as its standard deviation, not its root"
+
+  [[target.mutant]]
+  id = "the-replay-skips-the-drawn-coins"
+  find = "        if 2 ** K > coins:\n            rng.choice((-1.0, 1.0), size=(coins, K))"
+  replace = "        if False:\n            rng.choice((-1.0, 1.0), size=(coins, K))"
+  models = "the model's replay not drawing the coins held_out draws, so its subsets are not held_out's"
+
+  [[target.mutant]]
+  id = "the-replay-skips-the-drawn-patterns"
+  find = "        ef._sign_patterns(K, rng=rng)\n        if 2 ** K > coins:"
+  replace = "        ef._sign_patterns(K, rng=np.random.default_rng(0))\n        if 2 ** K > coins:"
+  models = "the model's replay not drawing the patterns held_out draws past the exact limit, so its subsets of more than 14 pairs are not held_out's"
+
+  [[target.mutant]]
+  id = "the-summary-pairs-the-rows-unchecked"
+  find = '    if [(r["K"], r["subset"]) for r in real] != [(m["K"], m["subset"]) for m in model]:'
+  replace = "    if False:"
+  models = "a summary that divides one subset's multiplier by another subset's model"
+
+  [[target.mutant]]
+  id = "the-model-ratio-is-over-the-t-approximation"
+  find = 'flip / np.array([m["model"] for _, m in pairs])'
+  replace = 'flip / np.array([m["t_approx"] for _, m in pairs])'
+  models = "the summary's realized-over-model ratio taken over the t approximation instead"
+
+  [[target.mutant]]
+  id = "a-boolean-field-reads-as-text"
+  find = '            if value in ("True", "False"):'
+  replace = "            if False:"
+  models = "a log's True and False read back as text, so a row's exact flag is always truthy"
