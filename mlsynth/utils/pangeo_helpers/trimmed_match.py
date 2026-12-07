@@ -43,6 +43,12 @@ Two rules choose the trim rate and the threshold:
   replaced by the estimate plus or minus 3 c standard errors. The reference
   breaks ties by perturbing the data by 2^-40; the search here handles ties
   exactly, so the two agree to the perturbation's size.
+
+When every pair has the same spend difference, as in a power simulation whose
+coins change the responses while the budget fixes the spend, no two residuals
+cross and one order holds on the whole line. :func:`fit_trimmed_match_batch`
+fits many draws of the responses at once in that case, with the same kernels
+and the same result per draw as :func:`fit_trimmed_match`.
 """
 
 from __future__ import annotations
@@ -54,7 +60,7 @@ import numpy as np
 from scipy import stats
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
-from .structures import TrimCandidate, TrimmedMatchFit
+from .structures import TrimCandidate, TrimmedMatchBatch, TrimmedMatchFit
 
 Rule = Literal["paper", "reference"]
 
@@ -81,6 +87,8 @@ _INSIDE_TOL = 1e-10
 _VERIFY_TOL = 1e-8
 #: Relative size below which two values of D of (5.3) are a tie (``_choose``).
 _D_TIE = 1e-9
+
+_FINITE = "Response and spend differences must be finite."
 
 
 # --------------------------------------------------------------------------
@@ -131,7 +139,7 @@ def _validate(y, x, rule: Rule = "paper") -> Tuple[np.ndarray, np.ndarray]:
         raise MlsynthDataError(
             f"Response and spend differences must have the same length; got {y.size} and {x.size}.")
     if not (np.all(np.isfinite(y)) and np.all(np.isfinite(x))):
-        raise MlsynthDataError("Response and spend differences must be finite.")
+        raise MlsynthDataError(_FINITE)
     if y.size < 2:
         raise MlsynthDataError("Trimmed Match needs at least two pairs.")
     floor = _REF_MIN_SPEND if rule == "reference" else 0.0
@@ -139,6 +147,12 @@ def _validate(y, x, rule: Rule = "paper") -> Tuple[np.ndarray, np.ndarray]:
         raise MlsynthDataError(
             "Every pair's spend difference is zero, so the iROAS is not identified.")
     return y, x
+
+
+def _check_trim_rate(trim_rate: Optional[float], max_trim_rate: float) -> None:
+    if trim_rate is not None and trim_rate > max_trim_rate:
+        raise MlsynthConfigError(
+            f"trim_rate {trim_rate} exceeds max_trim_rate {max_trim_rate}.")
 
 
 def _check_trim(n: int, m: int) -> None:
@@ -180,17 +194,26 @@ def reference_std_error(y, x, m: int, theta: float) -> float:
     """
     y = np.asarray(y, dtype=float)
     x = np.asarray(x, dtype=float)
-    n = y.size
     res = y - theta * x
     order = np.argsort(res, kind="stable")
-    r = res[order]
-    dx = x[order]
+    return float(_reference_se_sorted(res[order][None, :], x[order][None, :], m)[0])
+
+
+def _reference_se_sorted(r: np.ndarray, dx: np.ndarray, m: int) -> np.ndarray:
+    """:func:`reference_std_error` row-wise, from residuals in increasing order.
+
+    ``dx`` holds each residual's pair's spend difference. The squares of
+    scalars are products: a scalar ``** 2`` goes through the C library's
+    ``pow``, which misrounds some squares (0.09% of random doubles here),
+    while an array's ``** 2`` and a product are correctly rounded.
+    """
+    n = r.shape[1]
     lo, hi = m, n - 1 - m
-    ss = m * (r[lo] ** 2 + r[hi] ** 2) + float(np.sum(r[lo:hi + 1] ** 2))
-    mean_cost = float(np.sum(dx[lo:hi + 1])) / n
-    if mean_cost == 0.0:
-        return math.inf
-    return math.sqrt(ss / (mean_cost ** 2 * n) / n)
+    ss = m * (r[:, lo] * r[:, lo] + r[:, hi] * r[:, hi]) + np.sum(r[:, lo:hi + 1] ** 2, axis=1)
+    mean_cost = np.sum(dx[:, lo:hi + 1], axis=1) / n
+    with np.errstate(divide="ignore", invalid="ignore"):
+        se = np.sqrt(ss / (mean_cost * mean_cost * n) / n)
+    return np.where(mean_cost == 0.0, math.inf, se)
 
 
 # --------------------------------------------------------------------------
@@ -301,6 +324,18 @@ def _hull_rows(qa, qb, qc, lo, hi):
     return least, most
 
 
+def _hull_at(c, n, m, sxx, sxy, syy, yb, xb, lo, hi):
+    """The hull in [lo, hi] of |T| <= c, eq. (5.7), on pieces with m trimmed, row-wise.
+
+    |T| <= c is H sum (w - wbar)^2 - (sum of the body)^2 >= 0 with
+    H = c^2 (n - 2m) / (n - 2m - 1), a quadratic in theta whose coefficients
+    are the winsorized moments ``sxx``, ``sxy``, ``syy`` and the body sums
+    ``yb``, ``xb``.
+    """
+    h = c * c * (n - 2 * m) / (n - 2 * m - 1)
+    return _hull_rows(h * sxx - xb * xb, h * sxy - xb * yb, h * syy - yb * yb, lo, hi)
+
+
 def _winsorized_moments(ys, xs, m):
     """Centred second moments of the winsorized response and spend, row-wise."""
     n = ys.shape[1]
@@ -347,9 +382,7 @@ def _scan_rows(ys, xs, lo, hi, ms, crits, roots, flats, hulls):
             continue
         sxx, sxy, syy = _winsorized_moments(ys, xs, m)
         for j, c in enumerate(crits[k]):
-            h = c * c * (n - 2 * m) / (n - 2 * m - 1)
-            least, most = _hull_rows(h * sxx - xb * xb, h * sxy - xb * yb,
-                                     h * syy - yb * yb, lo, hi)
+            least, most = _hull_at(c, n, m, sxx, sxy, syy, yb, xb, lo, hi)
             hulls[k][j][0] = min(hulls[k][j][0], float(least.min()))
             hulls[k][j][1] = max(hulls[k][j][1], float(most.max()))
 
@@ -532,9 +565,7 @@ def _interval_closed_form(y, x, c) -> Tuple[float, float]:
     ys, xs = y[None, :], x[None, :]
     sxx, sxy, syy = _winsorized_moments(ys, xs, 0)
     yb, xb = math.fsum(y), math.fsum(x)
-    h = c * c * n / (n - 1)
-    least, most = _hull_rows(h * sxx - xb * xb, h * sxy - xb * yb, h * syy - yb * yb,
-                             np.array([-np.inf]), np.array([np.inf]))
+    least, most = _hull_at(c, n, 0, sxx, sxy, syy, yb, xb, np.array([-np.inf]), np.array([np.inf]))
     theta = yb / xb
     return min(float(least[0]), theta), max(float(most[0]), theta)
 
@@ -597,11 +628,12 @@ def _trimmed_pairs(eps: np.ndarray, m: int) -> List[int]:
 
 
 def _reference_interval(theta, lo, hi, se, c):
-    lo, hi = max(lo, -_REF_BOUND), min(hi, _REF_BOUND)
-    if hi - lo > _REF_EXTREME_WIDTH * se:
-        half = se * c * _REF_NORMAL_MULTIPLIER
-        return theta - half, theta + half
-    return lo, hi
+    """The reference's interval, elementwise: clipped to +/- 1e10, and an interval
+    wider than 1e6 standard errors replaced by the estimate +/- 3 c standard errors."""
+    lo, hi = np.maximum(lo, -_REF_BOUND), np.minimum(hi, _REF_BOUND)
+    wide = hi - lo > _REF_EXTREME_WIDTH * se
+    half = se * c * _REF_NORMAL_MULTIPLIER
+    return np.where(wide, theta - half, lo), np.where(wide, theta + half, hi)
 
 
 def fit_trimmed_match(
@@ -630,9 +662,7 @@ def fit_trimmed_match(
     """
     y, x = _validate(y, x, rule)
     n = y.size
-    if trim_rate is not None and trim_rate > max_trim_rate:
-        raise MlsynthConfigError(
-            f"trim_rate {trim_rate} exceeds max_trim_rate {max_trim_rate}.")
+    _check_trim_rate(trim_rate, max_trim_rate)
     if rule == "reference":
         return _fit_reference(y, x, level, trim_rate, max_trim_rate)
 
@@ -648,9 +678,7 @@ def fit_trimmed_match(
                                ci_lower=lo, ci_upper=hi)]
         rate, data_driven = trim_rate, False
     else:
-        ms = [m for m in range(n) if m / n <= max_trim_rate and n - 2 * m >= 2]
-        crits = [[critical_value(SELECTION_LEVEL, n, m, "paper"),
-                  critical_value(level, n, m, "paper")] for m in ms]
+        ms, crits = _paper_search(n, level, max_trim_rate)
         grid = _fit_grid(y, x, ms, crits)
         cands = []
         for m, (th, ivs) in zip(ms, grid):
@@ -678,11 +706,22 @@ def fit_trimmed_match(
         wilcoxon_p=_wilcoxon(eps))
 
 
-def _fit_reference(y, x, level, trim_rate, max_trim_rate) -> TrimmedMatchFit:
-    n = y.size
+def _paper_search(n: int, level: float, max_trim_rate: float):
+    """Section 6's grid: every m with m / n <= max_trim_rate and two pairs left.
+
+    Each m carries two thresholds: the 50% interval's, whose width chooses m,
+    and the reporting level's.
+    """
+    ms = [m for m in range(n) if m / n <= max_trim_rate and n - 2 * m >= 2]
+    crits = [[critical_value(SELECTION_LEVEL, n, m, "paper"),
+              critical_value(level, n, m, "paper")] for m in ms]
+    return ms, crits
+
+
+def _reference_grid(n: int, trim_rate: Optional[float], max_trim_rate: float):
+    """The reference's trim rates and the m each trims: the fixed rate, or i / n up to its cap."""
     cap = min(0.5 - 1.0 / n, max_trim_rate)
     cap = _REF_MAX_TRIM if cap >= _REF_MAX_TRIM else max(cap, 0.0)
-    c = critical_value(level, n, 0, "reference")
     if trim_rate is not None:
         if trim_rate > cap:
             raise MlsynthConfigError(
@@ -699,6 +738,13 @@ def _fit_reference(y, x, level, trim_rate, max_trim_rate) -> TrimmedMatchFit:
     ms = [trim_count(r, n, "reference") for r in rates]
     for m in ms:
         _check_trim(n, m)
+    return rates, ms
+
+
+def _fit_reference(y, x, level, trim_rate, max_trim_rate) -> TrimmedMatchFit:
+    n = y.size
+    rates, ms = _reference_grid(n, trim_rate, max_trim_rate)
+    c = critical_value(level, n, 0, "reference")
     uniq = sorted(set(ms))
     grid = dict(zip(uniq, _fit_grid(y, x, uniq, [[c] for _ in uniq])))
     cands = []
@@ -707,7 +753,7 @@ def _fit_reference(y, x, level, trim_rate, max_trim_rate) -> TrimmedMatchFit:
         if th is None:
             _choose(y, x, m, np.empty(0))
         se = reference_std_error(y, x, m, th)
-        lo, hi = _reference_interval(th, ivs[0][0], ivs[0][1], se, c)
+        lo, hi = (float(v) for v in _reference_interval(th, ivs[0][0], ivs[0][1], se, c))
         cands.append(TrimCandidate(trim_rate=rate, trimmed_per_side=m, estimate=th,
                                    ci_lower=lo, ci_upper=hi, std_error=se))
     if trim_rate is not None:
@@ -723,3 +769,218 @@ def _fit_reference(y, x, level, trim_rate, max_trim_rate) -> TrimmedMatchFit:
         data_driven=trim_rate is None, std_error=best.std_error, n_pairs=n,
         candidates=cands, epsilons=eps.tolist(),
         trimmed_pairs=_trimmed_pairs(eps, best.trimmed_per_side), wilcoxon_p=_wilcoxon(eps))
+
+
+# --------------------------------------------------------------------------
+# many draws that share one spend difference
+# --------------------------------------------------------------------------
+
+def _batch_inputs(Y, x) -> Tuple[np.ndarray, float]:
+    try:
+        Y = np.asarray(Y, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise MlsynthDataError(
+            f"The responses must be a numeric array, one row per draw: {exc}") from exc
+    if Y.ndim != 2:
+        raise MlsynthDataError(
+            "The responses must be a two-dimensional array, one row per draw and one "
+            f"column per pair; got {Y.ndim} dimension(s).")
+    what = ("The batched fit takes one spend difference shared by every pair, a real "
+            f"number; got {x!r}.")
+    if np.ndim(x) != 0:
+        raise MlsynthDataError(what)
+    try:
+        x = float(x)
+    except (TypeError, ValueError) as exc:
+        raise MlsynthDataError(what) from exc
+    return Y, x
+
+
+def _batch_grid(Y, ys, xrow, ms, crits):
+    """:func:`_fit_grid` on every row of ``Y`` at once, every pair's spend ``xrow[0]``.
+
+    ``ys`` is ``Y`` with each row sorted. Returns ``(est, ok, ivs)``: ``est``
+    and ``ok`` of shape (len(ms), rows), and ``ivs[k][j]`` the arrays
+    (lo, hi) at ``crits[k][j]``. ``ok[k, r]`` is False where row r's root at
+    ``ms[k]`` fails the direct check of :func:`_verified`, the case
+    :func:`_fit_grid` reports as None.
+
+    With one spend difference the residuals Y_i - theta x keep the order of Y
+    for every theta, since rounding a difference with a common term is
+    monotone, so the sorted rows are the residuals' order on the one piece
+    there is. On it the root of (5.2) is the ratio of the body sums (5.5), and
+    the direct check sums that piece's body residuals in the same order as
+    :func:`_verified`.
+    """
+    R, n = Y.shape
+    est = np.empty((len(ms), R))
+    ok = np.ones((len(ms), R), dtype=bool)
+    ivs = [[None] * len(cs) for cs in crits]
+    lo, hi = np.full(R, -np.inf), np.full(R, np.inf)
+    xs = np.broadcast_to(xrow, Y.shape)
+    if all(_closed_form_ok(xrow, m) for m in ms):
+        # m = 0 the only trim: eq. (3.3) with exact sums, as _interval_closed_form
+        xb = math.fsum(xrow)
+        yb = np.array([math.fsum(row) for row in Y], dtype=float)
+        sxx, sxy, syy = _winsorized_moments(Y, xs, 0)
+        for k, cs in enumerate(crits):
+            est[k] = yb / xb
+            for j, c in enumerate(cs):
+                least, most = _hull_at(c, n, 0, sxx, sxy, syy, yb, xb, lo, hi)
+                ivs[k][j] = (np.minimum(least, est[k]), np.maximum(most, est[k]))
+        return est, ok, ivs
+    yb_all, xb_all = _body_sums(ys, ms), _body_sums(xs, ms)
+    for k, m in enumerate(ms):
+        yb, xb = yb_all[k], xb_all[k]
+        body = slice(m, n - m)
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            r = yb / xb
+            e = ys[:, body] - r[:, None] * xs[:, body]
+            size = np.abs(ys[:, body]).sum(axis=1) + np.abs(r) * np.abs(xs[:, body]).sum(axis=1)
+            ok[k] = np.abs(e.sum(axis=1)) <= _VERIFY_TOL * size
+        est[k] = r
+        if crits[k]:
+            sxx, sxy, syy = _winsorized_moments(ys, xs, m)
+            for j, c in enumerate(crits[k]):
+                least, most = _hull_at(c, n, m, sxx, sxy, syy, yb, xb, lo, hi)
+                ivs[k][j] = (np.minimum(least, r), np.maximum(most, r))
+    return est, ok, ivs
+
+
+def _raise_no_root(Y, xrow, fails, ms) -> None:
+    """Raise the error the first failing row's fit raises: no root at ``ms[k]`` where ``fails[k, r]``."""
+    rows = np.flatnonzero(fails.any(axis=0))
+    if rows.size:
+        r = int(rows[0])
+        _choose(Y[r], xrow, ms[int(np.argmax(fails[:, r]))], np.empty(0))
+
+
+def _frozen(values, dtype=np.float64) -> np.ndarray:
+    out = np.array(values, dtype=dtype)
+    out.setflags(write=False)
+    return out
+
+
+def fit_trimmed_match_batch(
+    Y,
+    x,
+    *,
+    level: float = 0.90,
+    trim_rate: Optional[float] = None,
+    max_trim_rate: float = 0.25,
+    rule: Rule = "paper",
+) -> TrimmedMatchBatch:
+    """Trimmed Match on every row of ``Y``, with one spend difference shared by every pair.
+
+    Row r of ``Y`` holds one draw of the pairs' response differences, eq.
+    (3.1), and every pair of every draw has the spend difference ``x``: a
+    power simulation's case, where the coins change the responses and the
+    budget fixes the spend. Row r of the result is
+    ``fit_trimmed_match(Y[r], np.full(n, x), ...)`` exactly, and an input on
+    which the rows' fits would raise raises the error the first of them would.
+
+    Lemma 2's breakpoints theta_ij = (Y_j - Y_i) / (X_j - X_i) need two pairs
+    with different spend, so with one spend difference there are none: the
+    residuals Y_i - theta x keep the order of Y on the whole line, the trimmed
+    mean (5.2) is linear there, its root is the ratio of the untrimmed sums
+    (5.5), and the interval (5.7) is the hull of one quadratic. Each row is
+    sorted once, and every m's sums, winsorized moments and interval are
+    formed for all rows together, by the kernels :func:`fit_trimmed_match`
+    applies to its one piece; the critical values are computed once per m,
+    not once per row. As there, a root is kept only when the trimmed sum of
+    its residuals, evaluated directly, vanishes to the untrimmed terms'
+    rounding, and when m = 0 is the only trim the estimate is the closed form
+    sum Y / sum X of eq. (3.3) with exact sums.
+
+    Parameters
+    ----------
+    Y : array-like, shape (R, n)
+        One row of per-pair response differences per draw. R may be 0.
+    x : float
+        The spend difference of every pair.
+    level, trim_rate, max_trim_rate, rule
+        As for :func:`fit_trimmed_match`.
+
+    Raises
+    ------
+    MlsynthDataError
+        ``Y`` is not a numeric two-dimensional array, ``x`` is not one real
+        number, or the rows' fits would raise one.
+    MlsynthConfigError
+        The rows' fits would raise one: a fixed trim rate above
+        ``max_trim_rate``, or above the reference's cap.
+    """
+    Y, x = _batch_inputs(Y, x)
+    R, n = Y.shape
+    xrow = np.full(n, x)
+    kw = dict(level=level, trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)
+    # the rows' fits check, in their order: the first row with the shared
+    # inputs, the arguments, then each later row's responses
+    _validate(Y[0] if R else np.zeros(n), xrow, rule)
+    _check_trim_rate(trim_rate, max_trim_rate)
+    if rule == "reference":
+        rates, ms = _reference_grid(n, trim_rate, max_trim_rate)
+    elif trim_rate is not None:
+        ms = [trim_count(trim_rate, n, "paper")]
+        _check_trim(n, ms[0])
+    else:
+        ms, crits = _paper_search(n, level, max_trim_rate)
+    bad = np.flatnonzero(~np.all(np.isfinite(Y), axis=1))
+    if bad.size:
+        # one row at a time, the rows before the first non-finite one are
+        # fitted first, so an error among them comes first
+        fit_trimmed_match_batch(Y[:bad[0]], x, **kw)
+        raise MlsynthDataError(_FINITE)
+
+    ys = np.sort(Y, axis=1)
+    cols = np.arange(R)
+    std_error = None
+    if rule == "reference":
+        c = critical_value(level, n, 0, "reference")
+        uniq = sorted(set(ms))
+        est, ok, ivs = _batch_grid(Y, ys, xrow, uniq, [[c] for _ in uniq])
+        idx = [uniq.index(m) for m in ms]
+        _raise_no_root(Y, xrow, ~ok[idx], ms)
+        xs = np.broadcast_to(xrow, Y.shape)
+        se_at = [_reference_se_sorted(ys - est[k][:, None] * xs, xs, m) for k, m in enumerate(uniq)]
+        th = est[idx]
+        se = np.array([se_at[k] for k in idx]).reshape(len(ms), R)
+        bounds = [_reference_interval(est[k], ivs[k][0][0], ivs[k][0][1], se_at[k], c) for k in idx]
+        least = se.min(axis=0)
+        best = np.argmax(se <= (1.0 + _REF_SE_SLACK / math.sqrt(n)) * least, axis=0)
+        estimate = th[best, cols]
+        ci_lower = np.array([b[0] for b in bounds]).reshape(len(ms), R)[best, cols]
+        ci_upper = np.array([b[1] for b in bounds]).reshape(len(ms), R)[best, cols]
+        crit = np.full(R, c)
+        rate = np.asarray(rates, dtype=float)[best]
+        trimmed = np.asarray(ms)[best]
+        std_error = _frozen(se[best, cols])
+    elif trim_rate is not None:
+        c = critical_value(level, n, ms[0], "paper")
+        est, ok, ivs = _batch_grid(Y, ys, xrow, ms, [[c]])
+        _raise_no_root(Y, xrow, ~ok, ms)
+        estimate, (ci_lower, ci_upper) = est[0], ivs[0][0]
+        crit, rate, trimmed = np.full(R, c), np.full(R, trim_rate), np.full(R, ms[0])
+    else:
+        est, ok, ivs = _batch_grid(Y, ys, xrow, ms, crits)
+        _raise_no_root(Y, xrow, ~ok.any(axis=0)[None, :], ms)
+        # section 6: the first m whose 50% interval is strictly narrowest
+        best = np.full(R, -1)
+        narrowest = np.full(R, np.inf)
+        for k in range(len(ms)):
+            width = ivs[k][0][1] - ivs[k][0][0]
+            take = ok[k] & ((best < 0) | (width < narrowest))
+            best[take] = k
+            narrowest[take] = width[take]
+        estimate = est[best, cols]
+        ci_lower = np.array([ivs[k][1][0] for k in range(len(ms))]).reshape(len(ms), R)[best, cols]
+        ci_upper = np.array([ivs[k][1][1] for k in range(len(ms))]).reshape(len(ms), R)[best, cols]
+        crit = np.asarray([cs[1] for cs in crits])[best]
+        trimmed = np.asarray(ms)[best]
+        rate = trimmed / n
+    return TrimmedMatchBatch(
+        estimate=_frozen(estimate), ci_lower=_frozen(ci_lower), ci_upper=_frozen(ci_upper),
+        critical_value=_frozen(crit), trim_rate=_frozen(rate),
+        trimmed_per_side=_frozen(trimmed, np.int64), std_error=std_error, level=level,
+        rule=rule, max_trim_rate=max_trim_rate, data_driven=trim_rate is None, n_pairs=n,
+        spend_difference=x)

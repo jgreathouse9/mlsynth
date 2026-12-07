@@ -454,6 +454,55 @@ class TrimmedMatchFit(BaseModel):
                     "residual is zero.")
 
 
+@dataclass(frozen=True)
+class TrimmedMatchBatch:
+    """Trimmed Match on many draws of the responses, with one spend difference.
+
+    Returned by :func:`~.trimmed_match.fit_trimmed_match_batch`. Entry r of
+    each array is :func:`~.trimmed_match.fit_trimmed_match` on draw r, with
+    every pair's spend difference ``spend_difference``: the same estimate,
+    interval, critical value, trim rate, trim and standard error. The arrays
+    are read-only.
+
+    Attributes
+    ----------
+    estimate : np.ndarray
+        The iROAS estimate of each draw, eq. (5.4).
+    ci_lower, ci_upper : np.ndarray
+        Each draw's interval (5.7) at ``level``.
+    critical_value : np.ndarray
+        Each draw's threshold c on |T|, which under rule="paper" depends on
+        the trim chosen.
+    trim_rate : np.ndarray
+        Each draw's trim rate: chosen from the data, or the fixed one.
+    trimmed_per_side : np.ndarray
+        Pairs trimmed from each end in each draw, m (integers).
+    std_error : np.ndarray or None
+        The reference implementation's standard error of each draw;
+        None under rule="paper".
+    level, rule, max_trim_rate, data_driven
+        The fit's settings, as on :class:`TrimmedMatchFit`.
+    n_pairs : int
+        Pairs per draw.
+    spend_difference : float
+        The spend difference every pair of every draw shares.
+    """
+
+    estimate: np.ndarray
+    ci_lower: np.ndarray
+    ci_upper: np.ndarray
+    critical_value: np.ndarray
+    trim_rate: np.ndarray
+    trimmed_per_side: np.ndarray
+    std_error: Optional[np.ndarray]
+    level: float
+    rule: Literal["paper", "reference"]
+    max_trim_rate: float
+    data_driven: bool
+    n_pairs: int
+    spend_difference: float
+
+
 class PangeoResults(DesignResult):
     """Top-level container returned by :meth:`mlsynth.PANGEO.fit`.
 
