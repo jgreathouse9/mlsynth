@@ -8858,8 +8858,8 @@ timeout = 900.0
   models = "the limit checked after the fact, so the search starts a bound that takes its work past the limit, by minutes at eighty markets"
   [[target.mutant]]
   id = "the-open-nodes-are-left-out-of-the-bound"
-  find = "    lower = min([lower] + still_open)"
-  replace = "    lower = min([lower])"
+  find = "    lower = min([lower] + still_open\n"
+  replace = "    lower = min([lower]\n"
   models = "a stopped search certifying the incumbent's own bracket, as if the nodes it never searched held nothing better"
 
   [[target.mutant]]
@@ -10883,14 +10883,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "one-cluster-refuses-the-certificate"
-  find = "                and self.df[self.cluster].nunique() > 1):"
-  replace = "                and self.df[self.cluster].nunique() > 0):"
+  find = "                and self.df[self.cluster].nunique() > 1):\n            raise MlsynthConfigError(\n                \"certify=True certifies each cluster"
+  replace = "                and self.df[self.cluster].nunique() > 0):\n            raise MlsynthConfigError(\n                \"certify=True certifies each cluster"
   models = "the certificate refused under a budget whenever a cluster column is set, though one cluster's budget is a rule on its treated set and its certificate stands"
 
   [[target.mutant]]
   id = "the-config-takes-the-certificate-across-clusters"
-  find = "                and self.df[self.cluster].nunique() > 1):"
-  replace = "                and self.df[self.cluster].nunique() > 99):"
+  find = "                and self.df[self.cluster].nunique() > 1):\n            raise MlsynthConfigError(\n                \"certify=True certifies each cluster"
+  replace = "                and self.df[self.cluster].nunique() > 99):\n            raise MlsynthConfigError(\n                \"certify=True certifies each cluster"
   models = "the configuration accepts certify=True with a budget across clusters, so the refusal waits for the search"
 
 [[target]]
@@ -29252,7 +29252,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "the-block-not-passed"
   find = "                noise_stop_block=self.config.noise_stop_block,\n"
-  replace = ""
+  replace = "                # noise_stop_block=self.config.noise_stop_block,\n"
   models = "noise_stop_block accepted by the config and never passed to the solve"
 
 [[target]]
@@ -29264,5 +29264,5 @@ timeout = 900.0
   [[target.mutant]]
   id = "the-block-not-passed"
   find = "        solve_kw[\"noise_stop_block\"] = noise_stop_block\n"
-  replace = ""
+  replace = "        # solve_kw[\"noise_stop_block\"] = noise_stop_block\n"
   models = "noise_stop_block passed to the orchestration and dropped before the solve"
