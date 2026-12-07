@@ -27,7 +27,12 @@ piece, |T| <= c is the quadratic inequality
 H sum (w - wbar)^2 - (sum of the body)^2 >= 0, with w the winsorized residuals
 and H = c^2 (n - 2m) / (n - 2m - 1) (the appendix's section A.2 states the
 reduction and omits the details). Its coefficients are formed from centred
-winsorized data, two passes, not from raw sums of squares.
+winsorized data, two passes, not from raw sums of squares. Most pieces lie
+far from the interval: where the body's sum keeps one sign on a piece and its
+least square exceeds H times the larger end of every pair's spread, |T| > c
+holds on the whole piece, and the sweep skips that piece's winsorized
+moments (:func:`_certified`). The bounds carry their rounding, so a skipped
+piece holds no point of the interval in exact arithmetic.
 
 Two rules choose the trim rate and the threshold:
 
@@ -87,6 +92,10 @@ _INSIDE_TOL = 1e-10
 _VERIFY_TOL = 1e-8
 #: Relative size below which two values of D of (5.3) are a tie (``_choose``).
 _D_TIE = 1e-9
+#: The unit roundoff and the underflow unit (the smallest positive subnormal) of IEEE double
+#: precision (Rump 2010, eq. 2.3), for the bounds of the sweep's skip test (``_certified``).
+_U = 2.0 ** -53
+_ETA = 2.0 ** -1074
 
 _FINITE = "Response and spend differences must be finite."
 
@@ -351,11 +360,132 @@ def _winsorized_moments(ys, xs, m):
     return (wx * wx).sum(axis=1), (wx * wy).sum(axis=1), (wy * wy).sum(axis=1)
 
 
-def _scan_rows(ys, xs, lo, hi, ms, crits, roots, flats, hulls):
-    """Accumulate roots, flat-piece candidates and interval hulls over rows."""
+# --------------------------------------------------------------------------
+# the skip test: pieces with no theta of |T| <= c
+# --------------------------------------------------------------------------
+
+def _rounding(n: int) -> float:
+    """k = gamma_{6n+48} = (6n + 48) u / (1 - (6n + 48) u), rounded up: the skip test's relative slack.
+
+    gamma_j bounds the relative error of j roundings (Higham, "Accuracy and Stability of Numerical
+    Algorithms", 2nd ed., SIAM, 2002, Lemma 3.1; Rump, "Verification methods: rigorous results using
+    floating-point arithmetic", Acta Numerica 19 (2010) 287-449, Theorem 2.1).
+    """
+    g = (6 * n + 48) * _U
+    return g / (1.0 - g) * (1.0 + 4.0 * _U)
+
+
+def _spread(y: np.ndarray, x: np.ndarray) -> Tuple[float, float, float]:
+    """S_xx, S_xy, S_yy: every pair's centred second moments, which bound the winsorized ones.
+
+    Centred about the computed means. A sum of squares about any centre is at least the one about
+    the mean, so the rounding of the means can only enlarge S(t) = S_yy - 2t S_xy + t^2 S_xx.
+    """
+    yc = y - y.mean()
+    xc = x - x.mean()
+    return float(xc @ xc), float(xc @ yc), float(yc @ yc)
+
+
+def _spread_up(spread, lo, hi, n):
+    """A double at least the winsorized residuals' centred sum of squares S_w on [lo, hi], row-wise.
+
+    Inside a piece the residuals' order is fixed (Lemma 2), and winsorizing clamps each residual to
+    the range of the body's, which never lengthens the distance between two of them. A centred sum of
+    squares is the sum of the squared pairwise distances over 2n, so S_w(t) <= S(t), the all-pair
+    spread from ``spread`` (:func:`_spread`), for every m. S is convex in t, so its larger end bounds
+    it on the piece.
+
+    Three allowances are added to S evaluated at the ends. (i) The centred data and the three sums of
+    n products formed from them err by at most gamma_{n+2} times the sums of the terms' magnitudes
+    (Rump 2010, Theorem 2.1, for any order of summation), and 2|t||Y_i X_i| <= Y_i^2 + t^2 X_i^2 puts
+    the magnitudes of S_xy's terms under S_yy + t^2 S_xx; evaluating S at t rounds three times more.
+    (ii) The sweep orders a piece at its midpoint, and a pair whose crossing rounds onto an end is out
+    of order there by at most |X_i - X_j| gamma_3 |t| <= 2 gamma_3 |t| S_xx^(1/2). Each order
+    statistic is then within that of the sorted one, so sqrt(S_w) moves by at most sqrt(n) times it,
+    and S_w by at most (6 sqrt(n) gamma_3 + 4n gamma_3^2) (S_yy + t^2 S_xx). (iii) Below the normal
+    range a product errs by at most eta / 2 more and a sum not at all (Rump 2010, eq. 2.3 and 2.4), at
+    most (2n + 8) eta (1 + |t|)^2 in all. With k = :func:`_rounding`, k (S_yy + t^2 S_xx) covers (i),
+    (ii) and the rounding of this bound's own evaluation, since 4n + 33 - 18 sqrt(n) > 0. An infinite
+    end, or a bound that overflows, gives +inf.
+    """
+    sxx, sxy, syy = spread
+    k = _rounding(n)
+    fin = np.isfinite(lo) & np.isfinite(hi)
+    ends = []
+    with np.errstate(over="ignore", invalid="ignore"):
+        for t in (np.where(fin, lo, 0.0), np.where(fin, hi, 0.0)):
+            tt = t * (t * sxx)
+            ends.append((syy - 2.0 * t * sxy) + tt + k * (syy + tt)
+                        + (2 * n + 8) * _ETA * (1.0 + np.abs(t)) ** 2)
+        up = np.maximum(ends[0], ends[1])
+    return np.where(fin & np.isfinite(up), up, np.inf)
+
+
+def _body_down(yb, xb, ay, ax, lo, hi, n):
+    """A double at most the least B(t)^2 on [lo, hi], B(t) = yb - t xb the body's sum, row-wise.
+
+    ``yb`` and ``xb`` are a piece's body sums from :func:`_body_sums`, and ``ay`` and ``ax`` the same
+    sums of |Y_i| and |X_i|. B is linear in t, so where it has one strict sign at both ends its least
+    magnitude on the piece is at an end. A body sum of N terms, added in any order, errs by at most
+    gamma_{N-1} times the sum of their magnitudes (Rump 2010, Theorem 2.1), and evaluating B at t
+    rounds twice more, with eta / 2 for a product below the normal range (eq. 2.3). The computed B(t)
+    is so within gamma_{N+1} (ay + |t| ax) + eta of the exact one, and k (ay + |t| ax) + 2 eta,
+    k = :func:`_rounding`, bounds that with room for the rounding of |B| less the bound and of its
+    square; eta less covers the square's underflow. Where B may vanish on the piece, an end is
+    infinite or the square overflows, the bound is 0.
+    """
+    k = _rounding(n)
+    fin = np.isfinite(lo) & np.isfinite(hi)
+    sign, low = [], []
+    with np.errstate(over="ignore", invalid="ignore"):
+        for t in (np.where(fin, lo, 0.0), np.where(fin, hi, 0.0)):
+            b = yb - t * xb
+            e = k * (ay + np.abs(t) * ax) + 2.0 * _ETA
+            sign.append(np.where(b > e, 1, np.where(b < -e, -1, 0)))
+            low.append(np.abs(b) - e)
+        least = np.minimum(low[0], low[1])
+        sq = least * least - _ETA
+    certain = fin & (sign[0] != 0) & (sign[0] == sign[1]) & np.isfinite(sq)
+    return np.where(certain, sq, 0.0)
+
+
+def _threshold_up(c, n, m, s):
+    """A double at least H s, H = c^2 (n - 2m) / (n - 2m - 1), for s >= 0, row-wise.
+
+    H in floating point is within gamma_3 of H, and the product and the two operations after it round
+    once each: 1 + 8u covers the six relative errors and 4 eta the products' underflow (Rump 2010,
+    eq. 2.3). An overflow gives +inf.
+    """
+    h = c * c * (n - 2 * m) / (n - 2 * m - 1)
+    with np.errstate(over="ignore"):
+        return (h * s) * (1.0 + 8.0 * _U) + 4.0 * _ETA
+
+
+def _certified(yb, xb, ay, ax, s_up, lo, hi, c, n, m):
+    """Pieces on which |T| > c everywhere, row-wise: their winsorized moments are not needed.
+
+    |T| <= c is H S_w - B^2 >= 0 (:func:`_hull_at`). A piece whose least B^2 exceeds H times the most
+    S_w can take on it has no such theta. :func:`_body_down` bounds the first from below and
+    :func:`_threshold_up` the second from above, given ``s_up`` from :func:`_spread_up`, so the
+    comparison holds in exact arithmetic. A larger c only raises H, so a piece certified at a trim's
+    largest threshold is certified at all of them.
+    """
+    return _body_down(yb, xb, ay, ax, lo, hi, n) > _threshold_up(c, n, m, s_up)
+
+
+def _scan_rows(ys, xs, lo, hi, ms, crits, roots, flats, hulls, spread):
+    """Accumulate roots, flat-piece candidates and interval hulls over rows.
+
+    A row that :func:`_certified` clears at a trim's largest threshold adds nothing to that trim's
+    hulls, and its winsorized moments are skipped.
+    """
     n = ys.shape[1]
     yb_all = _body_sums(ys, ms)
     xb_all = _body_sums(xs, ms)
+    if any(crits):
+        ay_all = _body_sums(np.abs(ys), ms)
+        ax_all = _body_sums(np.abs(xs), ms)
+        s_up = _spread_up(spread, lo, hi, n)
     # each end's own rounding: a tolerance from the larger end would admit
     # roots far past a small one (by 100 at the end 0 of a piece that starts
     # at -1e12)
@@ -380,9 +510,12 @@ def _scan_rows(ys, xs, lo, hi, ms, crits, roots, flats, hulls):
                         flats[k].append(float(kink))
         if not crits[k]:
             continue
-        sxx, sxy, syy = _winsorized_moments(ys, xs, m)
+        keep = ~_certified(yb, xb, ay_all[k], ax_all[k], s_up, lo, hi, max(crits[k]), n, m)
+        if not keep.any():
+            continue
+        sxx, sxy, syy = _winsorized_moments(ys[keep], xs[keep], m)
         for j, c in enumerate(crits[k]):
-            least, most = _hull_at(c, n, m, sxx, sxy, syy, yb, xb, lo, hi)
+            least, most = _hull_at(c, n, m, sxx, sxy, syy, yb[keep], xb[keep], lo[keep], hi[keep])
             hulls[k][j][0] = min(hulls[k][j][0], float(least.min()))
             hulls[k][j][1] = max(hulls[k][j][1], float(most.max()))
 
@@ -402,12 +535,13 @@ def _sweep(y, x, ms, crits):
     roots = [[] for _ in ms]
     flats = [[] for _ in ms]
     hulls = [[[np.inf, -np.inf] for _ in cs] for cs in crits]
+    spread = _spread(y, x)
     step = max(1, _BLOCK // max(n, 1))
     for start in range(0, n_pieces, step):
         stop = min(n_pieces, start + step)
         order = _piece_orders(y, x, bps, start, stop)
         _scan_rows(y[order], x[order], lo_all[start:stop], hi_all[start:stop],
-                   ms, crits, roots, flats, hulls)
+                   ms, crits, roots, flats, hulls, spread)
         _scan_breakpoints(y, x, bps[start:stop], ms, roots)
     return roots, flats, hulls
 

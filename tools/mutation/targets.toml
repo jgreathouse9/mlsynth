@@ -28078,8 +28078,8 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "interval-drops-the-degrees-of-freedom-factor"
-  find = "    h = c * c * (n - 2 * m) / (n - 2 * m - 1)"
-  replace = "    h = c * c"
+  find = "    h = c * c * (n - 2 * m) / (n - 2 * m - 1)\n    return _hull_rows("
+  replace = "    h = c * c\n    return _hull_rows("
   models = "the region |T| <= c of eq. (5.7) with the (n - 2m) / (n - 2m - 1) factor of the variance dropped, an interval narrower than the one the paper and the reference report"
 
   [[target.mutant]]
@@ -28341,6 +28341,170 @@ timeout = 300.0
   find = "        r = int(rows[0])"
   replace = "        r = int(rows[-1])"
   models = "the error for the last failing draw raised instead of the first, which names a different trim when the draws fail at different rates"
+
+[[target]]
+name = "pangeo-trimmed-match-skip"
+module-path = "mlsynth/utils/pangeo_helpers/trimmed_match.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match_skip.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "body-sums-taken-as-exact"
+  find = "            e = k * (ay + np.abs(t) * ax) + 2.0 * _ETA\n"
+  replace = "            e = 2.0 * _ETA\n"
+  models = "the body's sums and B(t) taken as exact, so an end whose computed B clears zero by less than its rounding counts as signed, and the least B^2 is read from the rounded ends"
+
+  [[target.mutant]]
+  id = "body-underflow-not-allowed"
+  find = "            e = k * (ay + np.abs(t) * ax) + 2.0 * _ETA\n"
+  replace = "            e = k * (ay + np.abs(t) * ax)\n"
+  models = "B(t)'s underflow (eta for the product t xb and eta for the margin's own products) left out of the margin"
+  expected = "survived"
+  accepted-because = "EQUIVALENT in every decision, and recorded because the equivalence is the finding. The margin's 2 eta matters only where k exceeds gamma_{N+1} by less than 2 eta / (ay + |t| ax), and k - gamma_{N+1} >= (5n + 47) u >= 62 u, so only where ay + |t| ax is below about 2^-1027. There |B| is below 2^-1026, its square underflows to 0, and the bound is -eta with or without the term, below every threshold (at least 4 eta). Measured on 2.8e8 rows with body sums from 2^-1074 to 2^-943 and n in (3, 50, 199): the term changed the bound on 58497 rows, and on none of them was either bound above 0. The term stays so that the margin bounds |B| on its own, as the docstring derives it, without leaning on the square's underflow."
+
+  [[target.mutant]]
+  id = "sign-read-without-its-bound"
+  find = "            sign.append(np.where(b > e, 1, np.where(b < -e, -1, 0)))\n"
+  replace = "            sign.append(np.sign(b))\n"
+  models = "B's sign at an end read from the computed value alone, so an end where the exact B may be zero or of the other sign counts as signed"
+
+  [[target.mutant]]
+  id = "body-bound-rounded-up"
+  find = "            low.append(np.abs(b) - e)\n"
+  replace = "            low.append(np.abs(b) + e)\n"
+  models = "the rounding allowance added to |B| instead of taken from it, so the least B^2 is bounded from above, not below"
+
+  [[target.mutant]]
+  id = "least-end-is-the-larger"
+  find = "        least = np.minimum(low[0], low[1])\n"
+  replace = "        least = np.maximum(low[0], low[1])\n"
+  models = "the larger end's |B| taken as the piece's least, so a piece whose B is small at one end is certified from the other"
+
+  [[target.mutant]]
+  id = "square-underflow-not-allowed"
+  find = "        sq = least * least - _ETA\n"
+  replace = "        sq = least * least\n"
+  models = "the square's underflow not allowed for, so a least |B| near 2^-537 squares to a subnormal that can round above the exact square"
+
+  [[target.mutant]]
+  id = "sign-change-not-checked"
+  find = "(sign[0] == sign[1])"
+  replace = "(sign[1] != 0)"
+  models = "a piece on which B changes sign certified from its ends' magnitudes, though B vanishes inside it and |T| = 0 <= c there"
+
+  [[target.mutant]]
+  id = "infinite-piece-certified"
+  find = "    certain = fin & (sign[0] != 0)"
+  replace = "    certain = (sign[0] != 0)"
+  models = "a piece with an infinite end judged from B at t = 0, the value that stands in for its end, though B is unbounded on it and vanishes there when xb is not zero"
+
+  [[target.mutant]]
+  id = "square-overflow-reported"
+  find = "(sign[0] == sign[1]) & np.isfinite(sq)"
+  replace = "(sign[0] == sign[1])"
+  models = "an overflowing square reported as +inf, above every finite B^2, instead of the trivial bound 0"
+
+  [[target.mutant]]
+  id = "spread-moments-swapped"
+  find = "    return float(xc @ xc), float(xc @ yc), float(yc @ yc)\n"
+  replace = "    return float(yc @ yc), float(xc @ yc), float(xc @ xc)\n"
+  models = "S_xx and S_yy exchanged, so the spread bound weighs the responses' spread by t^2 and the spends' by 1"
+
+  [[target.mutant]]
+  id = "spread-not-centred"
+  find = "    yc = y - y.mean()\n    xc = x - x.mean()\n"
+  replace = "    yc = y\n    xc = x\n"
+  models = "the spread taken about zero instead of the mean: still a bound, but one that grows with the panel's level until a levelled panel skips nothing"
+
+  [[target.mutant]]
+  id = "spread-not-measured"
+  find = "    spread = _spread(y, x)\n"
+  replace = "    spread = (0.0, 0.0, 0.0)\n"
+  models = "the sweep's spread bound built from zero moments, so the threshold is its rounding terms alone and every piece with a signed B is skipped"
+
+  [[target.mutant]]
+  id = "spread-rounding-not-allowed"
+  find = " + tt + k * (syy + tt)"
+  replace = " + tt"
+  models = "the all-pair spread at the ends taken as exact, without the rounding of its sums and evaluation or the end misorder, so the bound can fall below the exact S_w"
+
+  [[target.mutant]]
+  id = "spread-underflow-not-allowed"
+  find = "\n                        + (2 * n + 8) * _ETA * (1.0 + np.abs(t)) ** 2)"
+  replace = ")"
+  models = "the spread's underflow left out, so on responses near the subnormal range S(t) rounds to 0 below an exact S_w that is positive"
+
+  [[target.mutant]]
+  id = "spread-larger-end-is-the-smaller"
+  find = "        up = np.maximum(ends[0], ends[1])\n"
+  replace = "        up = np.minimum(ends[0], ends[1])\n"
+  models = "the smaller end's spread taken as the piece's most, though S is convex and its maximum on a piece is at the larger end"
+
+  [[target.mutant]]
+  id = "spread-infinite-piece-finite"
+  find = "np.where(fin & np.isfinite(up), up, np.inf)"
+  replace = "np.where(np.isfinite(up), up, np.inf)"
+  models = "a piece with an infinite end given S at t = 0, though S grows without bound on it when S_xx > 0"
+
+  [[target.mutant]]
+  id = "threshold-rounding-not-allowed"
+  find = "(h * s) * (1.0 + 8.0 * _U) + 4.0 * _ETA"
+  replace = "(h * s) + 4.0 * _ETA"
+  models = "H s taken as exact, so the threshold can round below the exact H S_w that the least B^2 has to exceed"
+
+  [[target.mutant]]
+  id = "threshold-underflow-not-allowed"
+  find = "(h * s) * (1.0 + 8.0 * _U) + 4.0 * _ETA"
+  replace = "(h * s) * (1.0 + 8.0 * _U)"
+  models = "the threshold's underflow left out, so a subnormal H s rounds below the exact product"
+
+  [[target.mutant]]
+  id = "threshold-without-small-sample-factor"
+  find = "    h = c * c * (n - 2 * m) / (n - 2 * m - 1)\n    with np.errstate(over=\"ignore\"):\n        return (h * s)"
+  replace = "    h = c * c\n    with np.errstate(over=\"ignore\"):\n        return (h * s)"
+  models = "H taken as c^2 without the factor (n - 2m) / (n - 2m - 1) that |T| <= c carries, so pieces where |T| is just below c are certified"
+
+  [[target.mutant]]
+  id = "rounding-slack-zero"
+  find = "    return g / (1.0 - g) * (1.0 + 4.0 * _U)\n"
+  replace = "    return 0.0\n"
+  models = "the skip test's relative slack k set to 0, so every bound takes the computed sums and products as exact"
+
+  [[target.mutant]]
+  id = "magnitude-sums-signed-y"
+  find = "        ay_all = _body_sums(np.abs(ys), ms)\n"
+  replace = "        ay_all = _body_sums(ys, ms)\n"
+  models = "the responses' signed body sums passed where the margin needs the sums of their magnitudes, so it shrinks, or turns negative, where the responses cancel"
+
+  [[target.mutant]]
+  id = "magnitude-sums-signed-x"
+  find = "        ax_all = _body_sums(np.abs(xs), ms)\n"
+  replace = "        ax_all = _body_sums(xs, ms)\n"
+  models = "the spends' signed body sums passed where the margin needs the sums of their magnitudes, so it shrinks, or turns negative, where the spends cancel"
+
+  [[target.mutant]]
+  id = "certified-at-the-smallest-threshold"
+  find = "max(crits[k]), n, m)"
+  replace = "min(crits[k]), n, m)"
+  models = "a piece certified at a trim's smallest threshold skipped for all of them, so the larger thresholds' hulls lose pieces where |T| <= c holds"
+
+  [[target.mutant]]
+  id = "skip-never-taken"
+  find = "        keep = ~_certified(yb, xb, ay_all[k], ax_all[k], s_up, lo, hi, max(crits[k]), n, m)\n"
+  replace = "        keep = np.ones(lo.size, dtype=bool)\n"
+  models = "every piece's winsorized moments computed, the sweep before the skip: the same answers without the saving"
+
+  [[target.mutant]]
+  id = "skip-mask-inverted"
+  find = "        keep = ~_certified("
+  replace = "        keep = _certified("
+  models = "the hull built from the pieces the test proved empty, and the others dropped"
+
+  [[target.mutant]]
+  id = "all-skipped-block-not-guarded"
+  find = "        if not keep.any():\n            continue\n        sxx, sxy, syy = _winsorized_moments(ys[keep], xs[keep], m)\n"
+  replace = "        sxx, sxy, syy = _winsorized_moments(ys[keep], xs[keep], m)\n"
+  models = "a block whose pieces are all certified sent to the hull with no rows, whose minimum over an empty array raises"
 
 [[target]]
 name = "pangeo-trimmed-match-effects"
