@@ -9,8 +9,9 @@ A fixed budget ``B``, spent over ``X`` post periods on the treated markets in pr
 
 with ``T`` every treated market of the program, so each arm is charged its share of the one budget. A common return
 ``theta`` moves every pair's outcome contrast by ``theta`` times its spend contrast, so the estimate's error is the
-numerator's noise over ``C``, and the minimum detectable return is the ATT's minimum detectable effect over ``C``.
-``g`` is ``spend_per_budget`` on each curve.
+numerator's noise over ``C``, and the minimum detectable return is the numerator's minimum detectable effect over
+``C`` (``MDEPoint.ratio_mde_absolute``, from plain difference-in-differences residuals; see
+``test_pangeo_iroas_ratio_noise.py``). ``g`` is ``spend_per_budget`` on each curve.
 """
 from __future__ import annotations
 
@@ -154,12 +155,12 @@ def test_the_fixture_tells_weighted_from_equal_allocation():
     assert abs(res.power.program.spend_per_budget - 1.0 / n_t) > 1e-6 / n_t
 
 
-def test_the_minimum_detectable_return_is_the_att_mde_over_the_denominator():
+def test_the_minimum_detectable_return_is_the_numerators_mde_over_the_denominator():
     res, _ = _fit(budget=_BUDGET)
     for _, curve in _curves(res.power):
         for pt in curve.points:
             C = _BUDGET * curve.spend_per_budget / pt.post_periods
-            assert pt.mde_iroas == pytest.approx(pt.mde_absolute / C, rel=1e-12)
+            assert pt.mde_iroas == pytest.approx(pt.ratio_mde_absolute / C, rel=1e-12)
 
 
 def test_the_budget_for_a_return_inverts_the_minimum_detectable_return():
@@ -218,7 +219,7 @@ def test_without_a_budget_the_return_is_not_reported():
 def test_without_a_budget_the_budget_for_a_return_is_still_reported():
     res, _ = _fit()
     pt = res.power.program.points[3]
-    expected = pt.mde_absolute * pt.post_periods / (0.5 * res.power.program.spend_per_budget)
+    expected = pt.ratio_mde_absolute * pt.post_periods / (0.5 * res.power.program.spend_per_budget)
     assert res.power.budget_for_iroas(0.5, pt.post_periods) == pytest.approx(expected, rel=1e-12)
 
 
@@ -285,11 +286,11 @@ def test_property_the_return_scales_as_one_over_the_budget_and_inverts(budget, i
     for level, curve in _curves(out):
         for pt in curve.points:
             assert pt.mde_iroas * budget == pytest.approx(
-                pt.mde_absolute * pt.post_periods / curve.spend_per_budget, rel=1e-9)
+                pt.ratio_mde_absolute * pt.post_periods / curve.spend_per_budget, rel=1e-9)
             assert out.budget_for_iroas(pt.mde_iroas, pt.post_periods, level=level) == pytest.approx(
                 budget, rel=1e-9)
             assert out.budget_for_iroas(iroas, pt.post_periods, level=level) * iroas == pytest.approx(
-                pt.mde_absolute * pt.post_periods / curve.spend_per_budget, rel=1e-9)
+                pt.ratio_mde_absolute * pt.post_periods / curve.spend_per_budget, rel=1e-9)
 
 
 @settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.too_slow])

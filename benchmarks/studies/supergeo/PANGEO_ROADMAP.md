@@ -2028,10 +2028,17 @@ is evaluated on decides whether the number means anything.
   spent over X periods on the treated geos in proportion to their weight
   (equally without `weight_col`) makes it B g / X, g a constant of the frozen
   design (`spend_per_budget`), each arm charged its share of the one budget.
-  The minimum detectable iROAS is the ATT's MDE over it, the ATT's MDE already
-  coming from the held-out window. The tests check the denominator against the
-  effects' own spend contrasts. The closed form against simulation is phase
-  7's `pangeo_power.py`.
+  The minimum detectable iROAS is the numerator's MDE over it. The numerator is
+  plain DiD whatever the ATT's model, so its MDE comes from each pair's held-out
+  plain-DiD residual (`SupergeoPair.ratio_resid`) and their own pooled serial
+  correlation (`PangeoPower.ratio_serial_correlation`), reported as
+  `MDEPoint.ratio_se` and `MDEPoint.ratio_mde_absolute`. The first build took
+  the ATT's MDE (augmented DiD with a trend by default); phase 7's
+  `pangeo_power.py` found single windows off by up to a factor of 2.5 between
+  the two models, and the fix took the ratio's own noise (2026-12-07). The tests
+  check the denominator against the effects' own spend contrasts, and the
+  ratio's noise against the four (augment, trend) settings. The closed form
+  against simulation is phase 7's `pangeo_power.py`.
 
 ### Phase 5b: designs on a prognostic index (Bai 2022)
 
@@ -3124,8 +3131,8 @@ degrees of freedom over df_r = n_r - 2 m_r - 1. It was chosen by simulation.
   = 2: the spend contrast equals B g / X to 3e-16, the iROAS error equals
   sum w d / C to 9e-15 of the spread), and the predicted spread against the exact
   spread over the coins on fifteen rolling windows (cut-offs 20 to 48), pooled
-  ratio 1.296 under the default noise model and 1.226 under plain DiD, checked in
-  [2/3, 3/2]; without the serial-correlation correction it would be 2.42.
+  ratio 1.226 (1.296 before the first follow-up below), checked in [2/3, 3/2];
+  without the serial-correlation correction it would be 2.32.
   Recorded, no tolerance (`reference_table()`, live through
   `benchmarks/reference/trimmed_match/run.sh power.py`): the reference's
   `report_candidate_designs` / `MatchedPairsRMSE` on PANGEO's pairs and the
@@ -3135,9 +3142,10 @@ degrees of freedom over df_r = n_r - 2 m_r - 1. It was chosen by simulation.
   PANGEO's pairs 0.135 trimmed against 2.209 untrimmed, three pairs carrying
   99.5% of sum D^2), and Trimmed Match on PANGEO's DiD contrasts gives 0.128.
   Two follow-ups for the library, each its own branch: the minimum detectable
-  iROAS borrows the ATT's noise model while the ratio's contrast is plain DiD
-  (pooled 1.30 against 1.23 here, single windows up to 2.5x apart), and Trimmed
-  Match power has no closed form (phase 5, estimators by simulation). Page:
+  iROAS borrowed the ATT's noise model while the ratio's contrast is plain DiD
+  (pooled 1.30 against 1.23 here, single windows up to 2.5x apart), done on
+  `claude/pangeo-iroas-ratio-noise` (phase 5's Built note); and Trimmed Match
+  power has no closed form (phase 5, estimators by simulation), open. Page:
   `docs/replications/pangeo_power.rst`.
 - `benchmarks/cases/pangeo_vs_tmd.py`: on `example_data_for_design.csv`, 174
   public geos, the certified supergeo design against the reference's

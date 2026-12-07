@@ -29449,8 +29449,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "each-arm-charged-the-whole-budget"
-  find = "    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult, treated_weight)"
-  replace = "    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult, sum(_pair_weight(list(p.treatment), unit_weights) for p in arm_designs[arm].pairs))"
+  find = "    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult, treated_weight, ratio_rho)"
+  replace = "    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult, sum(_pair_weight(list(p.treatment), unit_weights) for p in arm_designs[arm].pairs), ratio_rho)"
   models = "each arm's spend per unit of budget taken over its own treated weight, as if every arm had the program's budget"
 
   [[target.mutant]]
@@ -29467,20 +29467,20 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "budget-read-as-per-period"
-  find = "mde_iroas=float(pt.mde_absolute * pt.post_periods / (budget * c.spend_per_budget))"
-  replace = "mde_iroas=float(pt.mde_absolute / (budget * c.spend_per_budget))"
+  find = "mde_iroas=float(pt.ratio_mde_absolute * pt.post_periods\n"
+  replace = "mde_iroas=float(pt.ratio_mde_absolute\n"
   models = "the budget taken as a spend per post period, so the return does not grow with the horizon the budget is spread over"
 
   [[target.mutant]]
   id = "budget-for-a-return-read-as-per-period"
-  find = "        return float(pt.mde_absolute * pt.post_periods / (iroas * curve.spend_per_budget))"
-  replace = "        return float(pt.mde_absolute / (iroas * curve.spend_per_budget))"
+  find = "        return float(pt.ratio_mde_absolute * pt.post_periods / (iroas * curve.spend_per_budget))"
+  replace = "        return float(pt.ratio_mde_absolute / (iroas * curve.spend_per_budget))"
   models = "the budget for a target return computed per post period, not over the horizon"
 
   [[target.mutant]]
   id = "an-unevaluated-horizon-answered-with-the-last"
-  find = "        if pt is None:\n            return float(\"nan\")\n        return float(pt.mde_absolute"
-  replace = "        if pt is None:\n            pt = curve.points[-1]\n        return float(pt.mde_absolute"
+  find = "        if pt is None:\n            return float(\"nan\")\n        return float(pt.ratio_mde_absolute"
+  replace = "        if pt is None:\n            pt = curve.points[-1]\n        return float(pt.ratio_mde_absolute"
   models = "a horizon the analysis did not evaluate given the last horizon's budget"
 
   [[target.mutant]]
@@ -29548,6 +29548,114 @@ timeout = 600.0
   find = "        default=None, gt=0.0, allow_inf_nan=False,\n        description=\"Planned total change in spend"
   replace = "        default=None,\n        description=\"Planned total change in spend"
   models = "a zero, negative or infinite budget accepted by the config"
+
+[[target]]
+name = "pangeo-iroas-ratio-noise"
+module-path = "mlsynth/utils/pangeo_helpers/power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_iroas_ratio_noise.py mlsynth/tests/test_pangeo_iroas_power.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-return-takes-the-atts-noise"
+  find = "mde_iroas=float(pt.ratio_mde_absolute * pt.post_periods"
+  replace = "mde_iroas=float(pt.mde_absolute * pt.post_periods"
+  models = "the minimum detectable return computed from the ATT model's MDE, not from the ratio's plain difference-in-differences contrast (the gap benchmarks/cases/pangeo_power.py measured)"
+
+  [[target.mutant]]
+  id = "the-budget-for-a-return-takes-the-atts-noise"
+  find = "        return float(pt.ratio_mde_absolute * pt.post_periods / (iroas"
+  replace = "        return float(pt.mde_absolute * pt.post_periods / (iroas"
+  models = "the budget for a target return computed from the ATT model's MDE"
+
+  [[target.mutant]]
+  id = "the-ratios-correlation-is-the-atts"
+  find = "    ratio_rho = _pooled_ar1_rho(ratio_series)"
+  replace = "    ratio_rho = rho"
+  models = "the ratio's variance inflated by the serial correlation of the ATT model's residuals"
+
+  [[target.mutant]]
+  id = "the-ratios-variance-reads-the-att-residual"
+  find = "\"ratio_sigma2\": float(ratio @ ratio) / max(ratio.size - 1, 1),"
+  replace = "\"ratio_sigma2\": sigma2,"
+  models = "the ratio's per-pair noise taken from the ATT model's residual"
+
+  [[target.mutant]]
+  id = "the-ratio-falls-back-to-the-att-residual"
+  find = "            if ratio.size < 2:\n                ratio = gap - gap.mean()"
+  replace = "            if ratio.size < 2:\n                ratio = resid"
+  models = "a pair without a ratio residual given the ATT model's, not the full pre-period's plain difference-in-differences residual"
+
+  [[target.mutant]]
+  id = "a-missing-ratio-residual-resets-the-atts"
+  find = "            if resid.size < 2:\n                resid = gap - gap.mean()"
+  replace = "            if resid.size < 2 or np.asarray(p.ratio_resid).size < 2:\n                resid = gap - gap.mean()"
+  models = "the two residuals' fallbacks tied, so a pair missing the ratio's residual loses the ATT's held-out one too"
+
+  [[target.mutant]]
+  id = "the-ratios-pre-period-term-dropped"
+  find = "ratio_sigma2 * (_variance_inflation(int(X), ratio_rho) + ratio_pre_factor)"
+  replace = "ratio_sigma2 * _variance_inflation(int(X), ratio_rho)"
+  models = "the ratio's variance without the noise of the pre-period mean its contrast subtracts"
+
+  [[target.mutant]]
+  id = "the-ratios-post-factor-at-the-atts-correlation"
+  find = "_variance_inflation(int(X), ratio_rho) + ratio_pre_factor"
+  replace = "_variance_inflation(int(X), rho) + ratio_pre_factor"
+  models = "the post-period mean's inflation for the ratio taken at the ATT residuals' correlation"
+
+  [[target.mutant]]
+  id = "the-ratios-pre-factor-at-the-atts-correlation"
+  find = "    ratio_pre_factor = np.array([_variance_inflation(int(t), ratio_rho) for t in T0])"
+  replace = "    ratio_pre_factor = np.array([_variance_inflation(int(t), rho) for t in T0])"
+  models = "the pre-period mean's inflation for the ratio taken at the ATT residuals' correlation"
+
+  [[target.mutant]]
+  id = "the-ratios-mde-without-the-multiplier"
+  find = "ratio_mde_absolute=mult * ratio_se))"
+  replace = "ratio_mde_absolute=ratio_se))"
+  models = "the ratio's MDE reported as its standard error, without the size and power multiplier"
+
+  [[target.mutant]]
+  id = "the-ratios-correlation-not-recorded"
+  find = "        ratio_serial_correlation=ratio_rho,\n"
+  replace = "        # ratio_serial_correlation not passed\n"
+  models = "the correlation behind the minimum detectable return left off the analysis"
+
+  [[target.mutant]]
+  id = "the-pairs-weighted-equally-in-the-ratios-variance"
+  find = "    ratio_se = float(np.sqrt(np.sum(w ** 2 * ratio_var_p)))"
+  replace = "    ratio_se = float(np.sqrt(np.mean(ratio_var_p) / ratio_var_p.size))"
+  models = "the ratio's variance pooled without the pair weights its contrast uses"
+
+[[target]]
+name = "pangeo-iroas-ratio-noise-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_iroas_ratio_noise.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-ratio-residual-uses-the-att-model"
+  find = "    ratio_resid = _holdout_resid(mean_a, mean_b, e_idx, b_idx, False, False)"
+  replace = "    ratio_resid = _holdout_resid(mean_a, mean_b, e_idx, b_idx, att_augment, att_trend)"
+  models = "the ratio's residual taken from the ATT's model, so the minimum detectable return moves with att_augment and att_trend"
+
+  [[target.mutant]]
+  id = "the-ratio-residual-detrended"
+  find = "    ratio_resid = _holdout_resid(mean_a, mean_b, e_idx, b_idx, False, False)"
+  replace = "    ratio_resid = _holdout_resid(mean_a, mean_b, e_idx, b_idx, False, True)"
+  models = "a trend removed from the ratio's residual that its contrast does not remove"
+
+  [[target.mutant]]
+  id = "the-ratio-residual-fit-on-the-blank-window"
+  find = "    ratio_resid = _holdout_resid(mean_a, mean_b, e_idx, b_idx, False, False)"
+  replace = "    ratio_resid = _holdout_resid(mean_a, mean_b, b_idx, b_idx, False, False)"
+  models = "the ratio's residual fit on the window it is evaluated on, so it is not held out"
+
+  [[target.mutant]]
+  id = "the-ratio-residual-not-stored"
+  find = "        ratio_resid=ratio_resid,\n"
+  replace = "        # ratio_resid not passed\n"
+  models = "the ratio's residual computed and left off the pair, so the power analysis falls back to the in-sample gap"
 
 [[target]]
 name = "pangeo-iroas-power-estimator"

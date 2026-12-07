@@ -28,15 +28,16 @@ What ``run()`` checks:
    equals ``sum_k w_k d_k / C`` with ``d_k`` computed here from the untreated panel. Both to rounding.
 2. The calibration, on rolling windows. For cut-offs at weeks 20, 22, ..., 48 PANGEO is refitted on the weeks
    before and its predicted spread (``mde_iroas`` over the multiplier) is set against the exact spread over the
-   coins on the next four weeks, ``sqrt(sum w^2 d^2) / C``. Measured under the default noise model (the ATT's
-   augmented difference-in-differences with a trend) the realized spread is 1.296 times the predicted one, pooled
-   over the 15 windows (root mean square of each), and 1.229 at the median window; under plain
-   difference-in-differences (``att_augment=False, att_trend=False``), whose contrast the ratio itself uses,
-   1.226 and 1.133. Single windows range from 0.91 to 2.50 under the default model and from 0.68 to 5.1 under
-   plain difference-in-differences: three of the 87 pairs carry 99% of ``sum d_k^2`` on the colab's window, so a
-   window's spread rests on a few pairs. The pooled ratio is checked to lie in [2/3, 3/2].
-   The band has power: without the serial-correlation correction (independent periods) the pooled ratio would be
-   2.42, outside it, and reading the budget per period would move it by a factor of 4.
+   coins on the next four weeks, ``sqrt(sum w^2 d^2) / C``. The prediction comes from the pairs' held-out
+   residuals of plain difference-in-differences, the ratio's own contrast, whatever ``att_augment`` and
+   ``att_trend`` set for the ATT. The realized spread is 1.226 times the predicted one, pooled over the 15 windows
+   (root mean square of each), and 1.133 at the median window. Single windows range from 0.68 to 5.1: three of
+   the 87 pairs carry 99% of ``sum d_k^2`` on the colab's window, so a window's spread rests on a few pairs. The
+   pooled ratio is checked to lie in [2/3, 3/2]. The band has power: without the serial-correlation correction
+   (independent periods) the pooled ratio would be 2.32, outside it, and reading the budget per period would move
+   it by a factor of 4. This case first ran with the prediction taken from the ATT model's noise (augmented
+   difference-in-differences with a trend, by default): pooled 1.296, and single windows up to 2.5 times off the
+   plain model's. The library now takes the ratio's own noise.
 
 Measured values are pinned: the case is deterministic (no draws beyond the seeded coins; the pairs have a closed
 form). Tolerances: 1e-9 on the algebra, which holds in exact arithmetic and is met to about 1e-13; 2e-3 on the
@@ -167,12 +168,12 @@ def _algebra(W: pd.DataFrame, Y: pd.DataFrame):
     return max(err), max(den)
 
 
-def _calibration(W: pd.DataFrame, Y: pd.DataFrame, **model):
+def _calibration(W: pd.DataFrame, Y: pd.DataFrame):
     """Per cut-off: (predicted, exact, predicted with independent periods)."""
     rows = []
     for cut in CUTS:
-        predicted, exact, res = _spread(_fit(W[W.week < cut], **model), Y, cut)
-        rho = res.power.serial_correlation
+        predicted, exact, res = _spread(_fit(W[W.week < cut]), Y, cut)
+        rho = res.power.ratio_serial_correlation              # the correlation behind mde_iroas
         iid = predicted * np.sqrt((1.0 / X + 1.0 / cut) / (_f(X, rho) + _f(cut, rho)))
         rows.append((predicted, exact, iid))
     return np.array(rows)
@@ -186,21 +187,18 @@ def run() -> dict:
     W = _weekly()
     Y = W.pivot(index="week", columns="geo", values="response")
     alg_err, den_err = _algebra(W, Y)
-    adid = _calibration(W, Y)
-    did = _calibration(W, Y, att_augment=False, att_trend=False)
-    pooled = _pooled(adid[:, 1], adid[:, 0])
+    cal = _calibration(W, Y)
+    pooled = _pooled(cal[:, 1], cal[:, 0])
     colab = CUTS.index(COLAB_CUT)
     return {
         "algebra_max_rel_err": alg_err,
         "spend_contrast_max_rel_err": den_err,
         "pooled_ratio": pooled,
         "pooled_ratio_in_band": float(BAND[0] <= pooled <= BAND[1]),
-        "median_ratio": float(np.median(adid[:, 1] / adid[:, 0])),
-        "pooled_ratio_plain_did": _pooled(did[:, 1], did[:, 0]),
-        "median_ratio_plain_did": float(np.median(did[:, 1] / did[:, 0])),
-        "pooled_ratio_without_serial_correlation": _pooled(adid[:, 1], adid[:, 2]),
-        "colab_window_predicted": float(adid[colab, 0]),
-        "colab_window_exact": float(adid[colab, 1]),
+        "median_ratio": float(np.median(cal[:, 1] / cal[:, 0])),
+        "pooled_ratio_without_serial_correlation": _pooled(cal[:, 1], cal[:, 2]),
+        "colab_window_predicted": float(cal[colab, 0]),
+        "colab_window_exact": float(cal[colab, 1]),
     }
 
 
@@ -255,17 +253,15 @@ def reference_table() -> list:
 # Path C on public data (deterministic: closed-form pairs, seeded coins). The algebra to 1e-9 (exact in exact
 # arithmetic); the calibration ratios to 2e-3, which absorbs BLAS differences in the held-out least-squares fits;
 # the band [2/3, 3/2] for the pooled ratio is the stated agreement, and dropping the serial-correlation correction
-# leaves it (2.42).
+# leaves it (2.32).
 EXPECTED = {
     "algebra_max_rel_err": (0.0, 1e-9),
     "spend_contrast_max_rel_err": (0.0, 1e-9),
-    "pooled_ratio": (1.2962, 2e-3),
+    "pooled_ratio": (1.2257, 2e-3),
     "pooled_ratio_in_band": (1.0, 0.0),
-    "median_ratio": (1.2291, 2e-3),
-    "pooled_ratio_plain_did": (1.2257, 2e-3),
-    "median_ratio_plain_did": (1.1327, 2e-3),
-    "pooled_ratio_without_serial_correlation": (2.4176, 2e-3),
-    "colab_window_predicted": (2.0525, 2e-3),
+    "median_ratio": (1.1327, 2e-3),
+    "pooled_ratio_without_serial_correlation": (2.3185, 2e-3),
+    "colab_window_predicted": (2.0357, 2e-3),
     "colab_window_exact": (1.8770, 2e-3),
 }
 
