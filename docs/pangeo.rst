@@ -2201,7 +2201,7 @@ live in ``mlsynth/tests/test_pangeo.py`` (``TestADIDInference``).
 Verification
 ------------
 
-Four benchmark cases pin PANGEO. ``pangeo_supergeo_mc``
+Five benchmark cases pin PANGEO. ``pangeo_supergeo_mc``
 (`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_supergeo_mc.py>`__)
 reproduces the trajectory-matching simulation below. ``pangeo_trimmed_match_pairs``
 (`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_trimmed_match_pairs.py>`__)
@@ -2220,7 +2220,14 @@ checks the minimum detectable return on spend on the package's design data:
 the closed form's algebra through the library to 9e-15, and the predicted
 spread against the exact spread over the coins on fifteen windows, within a
 factor of 1.23 pooled. google/trimmed_match's own power analysis is recorded
-beside it. See :doc:`replications/pangeo_power`.
+beside it. See :doc:`replications/pangeo_power`. ``pangeo_certificate``
+(`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_certificate.py>`__)
+checks the exact search's proofs and certified gaps on GeoLift's pre-test
+panel against two solvers that share no code with it, enumeration by dynamic
+programming and the exact-cover program solved by HiGHS: the same optima to
+4.4e-16 relative and the same designs, and on two searches stopped early,
+bounds at or below the optimum and gaps that hold. See
+:doc:`replications/pangeo_certificate`.
 
 Core API
 --------

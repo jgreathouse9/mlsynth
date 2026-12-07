@@ -3375,7 +3375,28 @@ degrees of freedom over df_r = n_r - 2 m_r - 1. It was chosen by simulation.
   same budget; a public panel for the supergeo study's own measurements.
 - The datasets are Apache 2.0 and are read from the pinned clone at run time,
   with the commit recorded in the provenance.
-- `benchmarks/cases/pangeo_certificate.py`: certified optima on fixed panels.
+- Done (2026-12-07): `benchmarks/cases/pangeo_certificate.py`, cross-validation
+  of the exact search's proofs and certified gaps on GeoLift's pre-test panel
+  (`basedata/geolift_market_data.csv`, 40 cities, a 63-day estimation window),
+  the first n cities alphabetically, against two references written in the case
+  that share no code with PANGEO, each scoring every group itself (two passes
+  over centred rows): enumeration by dynamic programming over subsets (12
+  cities, Q = 2 and 3) and the exact-cover program through `scipy.optimize.milp`
+  (HiGHS) at a relative gap of 0, costs scaled by a power of two (Q = 1 on 40
+  cities and on 39 with one left out, Q = 2 on 30, and Q = 2 on 40 pinned at
+  37,694,640.45238095 after 109 s and 117 s, re-derived by `--slow`). At the
+  defaults every arm is proved, every optimum agrees to 4.4e-16 relative, every
+  design is the reference's (both leave Salt Lake City out of 39), and each
+  pair's reported cost and returned halves cost the group's best split to
+  6.7e-16. Two early stops (`search_node_limit=1`, `certify_node_limit=1`,
+  `popmusic_node_limit=0`) return gaps that hold: on 30 cities the optimum,
+  certified within 0.43%; on 40 a design 5.5% above the optimum, certified within
+  6.22%, its bound 1.05% below the optimum. PANGEO proves the 40-city Q = 2 arm
+  in 1.2 s (201,993 nodes) against HiGHS's 117 s, and the case runs in about
+  20 s. Found on the way: the description of `search_node_limit` says it caps the
+  start design's search, which keeps its own cap (`cover.START_NODE_LIMIT`,
+  200,000 nodes; the 40-city early stop places 200,004); the fix to the
+  description is its own branch. Page: `docs/replications/pangeo_certificate.rst`.
 - `docs/replications/` pages for each, and the PANGEO docs page's Verification
   pointer, solver section and power-analysis section.
 - The supergeo paper's results (Chen et al. 2023, Tables 1 to 3) inject synthetic

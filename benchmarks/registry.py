@@ -199,6 +199,7 @@ CASES = {
     "fma_coverage_mc": "benchmarks.cases.fma_coverage_mc",      # Path B: FMA asymptotic-CI coverage robust to variance (Li-Sonnier)
     "fma_percentile_t_mc": "benchmarks.cases.fma_percentile_t_mc",  # Path B: FMA percentile-t bootstrap coverage at short pre-periods (Wang-Racine-Wang)
     "pangeo_supergeo_mc": "benchmarks.cases.pangeo_supergeo_mc",  # Path B: PANGEO trajectory match vs scalar (Chen et al.)
+    "pangeo_certificate": "benchmarks.cases.pangeo_certificate",  # cross-val of PANGEO's proved optima and certified gaps on GeoLift's 40-city panel against two solvers sharing none of its code: enumeration by dynamic programming (12 cities, Q = 2 and 3) and scipy's HiGHS MILP at gap 0 (pairs on 40 and 39 cities, Q = 2 on 30 live, Q = 2 on 40 pinned); every optimum to 1e-9, every early stop's bound at or below the optimum
     "pangeo_power": "benchmarks.cases.pangeo_power",  # Path C, design calibration on public data: PANGEO's iROAS power closed form vs exact spread over the coins (algebra to 1e-9; pooled calibration 1.23 in [2/3, 3/2], 15 rolling windows of google/trimmed_match's design data); reference_table() records trimmed_match's MatchedPairsRMSE beside it
     "pangeo_trimmed_match_estimator": "benchmarks.cases.pangeo_trimmed_match_estimator",  # cross-val vs google/trimmed_match's TrimmedMatch run LIVE in its own env: README example, its post-analysis data, simulation_script seeds 0-4; 10 cases, same trim rates, trimmed pairs and grids, estimates to 1e-9; skips if the env is not built
     "pangeo_trimmed_match_pairs": "benchmarks.cases.pangeo_trimmed_match_pairs",  # cross-val vs google/trimmed_match's create_geo_pairs run LIVE in its own env (C++ core built without Bazel): PANGEO supergeo_total pairs (cvxpy MIP) == sorted pairing, 87/87 pairs; skips if the env is not built
@@ -450,6 +451,7 @@ _RAW: dict[str, tuple[str, str]] = {
     "orthsc_carbontax":               ("A", "empirical"),
     "orthsc_size_power":              ("B", "simulated"),
     "pang_liu_xu_sims":               ("BX", "simulated"),
+    "pangeo_certificate":             ("X", "empirical"),
     "pangeo_power":                   ("C", "empirical"),
     "pangeo_supergeo_mc":             ("B", "simulated"),
     "pangeo_trimmed_match_estimator": ("X", "both"),
