@@ -111,6 +111,16 @@ _KW = {
 _SPENDS = [1.0, -2.5, 0.37, 1e-3, 1e6]
 
 
+class _OneElement:
+    """A one-element array whose float() is its element, as numpy's arrays were before 2.5."""
+
+    ndim = 1
+    shape = (1,)
+
+    def __float__(self) -> float:
+        return 2.0
+
+
 # --------------------------------------------------------------------------
 # smoke
 # --------------------------------------------------------------------------
@@ -369,8 +379,8 @@ class TestFailures:
         with pytest.raises(MlsynthDataError, match="numeric"):
             fit_trimmed_match_batch([["a", "b"]], 1.0)
 
-    @pytest.mark.parametrize("x", [np.ones(3), [1.0, 2.0], np.array([2.0]), "a", None],
-                             ids=["array", "list", "one-element", "text", "none"])
+    @pytest.mark.parametrize("x", [np.ones(3), [1.0, 2.0], np.array([2.0]), _OneElement(), "a", None],
+                             ids=["array", "list", "one-element", "one-element-float", "text", "none"])
     def test_one_spend_difference(self, x):
         """Failure: the spend difference is one number shared by every pair."""
         with pytest.raises(MlsynthDataError, match="one spend difference"):
@@ -449,6 +459,22 @@ class TestFailures:
         Y[3, 0] = np.nan
         with mock.patch.object(core, "_VERIFY_TOL", 0.0):
             _check(Y, 1.0, max_trim_rate=0.1, level=0.5)
+
+    def test_an_outlying_trimmed_pair_does_not_loosen_the_root_check(self):
+        """Failure: the root check is relative to the untrimmed pairs, as the per-row fit's is.
+
+        The three untrimmed residuals sum to -5.6e-17, 4.0e-17 of their own
+        size: a check scaled by every pair, the two 1e12 pairs included, would
+        pass it at 2.8e-29 of that size.
+        """
+        Y = np.array([[-1e12, 0.1, 0.2, 0.4, 1e12]])
+        with mock.patch.object(core, "_VERIFY_TOL", 1e-17):
+            fits, exc = _rowwise(Y, 1.0, trim_rate=0.2)
+            assert fits is None and "no root with 1 pairs trimmed" in str(exc)
+            with pytest.raises(MlsynthDataError, match=re.escape(str(exc))):
+                fit_trimmed_match_batch(Y, 1.0, trim_rate=0.2)
+        with mock.patch.object(core, "_VERIFY_TOL", 1e-16):
+            _check(Y, 1.0, trim_rate=0.2)
 
     def test_the_closed_form_needs_no_check(self):
         """Unit: with m = 0 the only trim the estimate is the closed form, which is not re-checked."""
