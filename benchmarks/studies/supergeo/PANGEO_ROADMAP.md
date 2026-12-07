@@ -1983,9 +1983,78 @@ is evaluated on decides whether the number means anything.
   pretest-adjusted estimator (difference in differences, or the TBR regression),
   and heterogeneous iROAS, there is no closed form: inject a known effect into
   each evaluation window, draw assignments, run the estimator, take the RMSE
-  (TMD Algorithm 1). With few supergeos, critical values from the permutation
-  distribution of sum_k A_k D_k (on the 180-market design, 47 supergeos, the
-  permutation 95th percentile was 1.647 standard errors against the normal 1.645).
+  (TMD Algorithm 1).
+- Few pairs (measured 2026-12-07; `power_flip.py`, logs in `power_flip_results/`;
+  alpha 0.05, power 0.80). The power analysis stated every MDE at the normal
+  multiplier, z_{0.975} + z_{0.80} = 2.8016 standard errors. The test PANGEO
+  reports is the sign-flip test (`effects._randomization_inference`), and at few
+  pairs it needs more. The earlier check on the 180-market design (permutation
+  95th percentile of sum_k A_k D_k, 1.647 standard errors against the normal
+  1.645, at 47 supergeos) measured the null's critical value, which matches the
+  normal when the noise is Gaussian; the loss is under the alternative, where the
+  test's critical value is conditional on the observed contrasts and discrete.
+  - Closed forms. With all 2^K coin patterns enumerated (K <= 14) the observed
+    assignment and its mirror image always tie, so the p-value is at least
+    2 / 2^K. With alpha 2^K < 2 the test never rejects (K <= 5 at alpha 0.05).
+    With 2 <= alpha 2^K < 4 it rejects exactly when every pair's contrast has one
+    sign (K = 6), and on independent Gaussian contrasts its power at tau is
+    prod_k Phi(tau / sd_k) + prod_k Phi(-tau / sd_k).
+  - A. Equal weights, Gaussian contrasts (`gaussian.log`). The multiplier the
+    test needs is 4.391 at K = 6 (1.57 times the normal), 3.513 at 7 (1.25),
+    3.367 at 8 (1.20), 3.173 at 10 (1.13), 3.045 at 14 (1.09), 2.956 at 20
+    (1.06), 2.900 at 30, 2.867 at 47 and 2.821 at 87 (1.01).
+    t_{K-1, 0.975} + t_{K-1, 0.80} is below it by 4.6% at K = 7 and 3.2% at 8,
+    and within 1.5% from 10.
+  - B. Unequal weights (`weights.log`; lognormal weights with log-spreads 0.75
+    and 1.5, K = 8 to 40). The test's multiplier depends on how each pair's noise
+    scales with its weight. With the same noise in every pair it falls below the
+    normal, to 0.85 to 0.87 times it at spread 1.5. With noise variance inversely
+    proportional to the weight it tracks t at the effective pair count
+    n_eff = 1 / sum_k w_k^2 (5.32 against t_{n_eff - 1}'s 5.58 at K = 8 and
+    spread 1.5; 3.17 against 3.18 at K = 40). Neither t_{K-1} nor the normal
+    covers both, and neither case is measured on a real design.
+  - C. Held-out windows of google/trimmed_match's example design (`held_out.log`,
+    `held_out_model.log`): 87 pairs of single geos (Q = 1), 16 held-out weeks, 13
+    windows of 4 weeks, 40 random subsets of K pairs at equal weights, every coin
+    pattern or 1,024 drawn. The Gaussian model gives each subset's pairs
+    independent Gaussian contrasts at their held-out root mean square, under the
+    same test. Medians [quartiles] over the subsets:
+
+    | K | test / normal | test / Gaussian model | test / t_{K-1} | power at the normal MDE |
+    | --- | --- | --- | --- | --- |
+    | 6 | 1.685 [1.549, 1.864] | 0.994 [0.913, 1.106] | 1.352 [1.244, 1.497] | 0.510 [0.462, 0.579] |
+    | 7 | 1.222 [1.176, 1.262] | 1.029 [0.986, 1.067] | 1.021 [0.982, 1.054] | 0.660 [0.615, 0.731] |
+    | 8 | 1.207 [1.160, 1.236] | 1.036 [0.997, 1.081] | 1.037 [0.996, 1.062] | 0.684 [0.657, 0.724] |
+    | 10 | 1.133 [1.098, 1.165] | 1.023 [1.000, 1.129] | 1.009 [0.978, 1.038] | 0.732 [0.705, 0.763] |
+    | 12 | 1.090 [1.061, 1.113] | 1.028 [1.001, 1.142] | 0.992 [0.966, 1.014] | 0.754 [0.724, 0.768] |
+    | 14 | 1.070 [1.045, 1.098] | 1.015 [0.993, 1.160] | 0.989 [0.966, 1.015] | 0.767 [0.720, 0.774] |
+    | 20 | 1.038 [1.005, 1.063] | 1.104 [0.999, 1.198] | 0.984 [0.954, 1.008] | 0.775 [0.749, 0.799] |
+    | 30 | 1.022 [0.947, 1.057] | 1.123 [1.016, 1.239] | 0.988 [0.915, 1.022] | 0.784 [0.708, 0.817] |
+    | 45 | 1.007 [0.953, 1.022] | 1.235 [1.132, 1.293] | 0.985 [0.932, 0.999] | 0.792 [0.774, 0.814] |
+    | 87, every pair | 0.959 | 1.200 | 0.948 | 0.844 |
+
+  - Where the Gaussian model misses. One pair of the 87 carries 88.6% of the
+    held-out variance (the next two 7.5% and 3.2%). A subset is dominated when
+    one pair carries most of its variance (k_eff = (sum a)^2 / sum a^2 < 1.5,
+    a_k = w_k^2 times pair k's mean square): 7 to 16 of the 40 subsets for
+    K = 6 to 14, 20 at 20, 24 at 30 and 33 at 45. On the subsets that are not
+    dominated the model's multiplier is within 3% of the test's at the median at
+    every K (0.990 to 1.029). On the dominated ones it is optimistic by 14% to 25%
+    (1.136 at K = 7 to 1.247 at 45). The dominant pair drifts: every one of its
+    13 windows has the same sign, only 8% of them lie within half its root mean
+    square of zero (38% for a Gaussian), and its weekly residuals have lag-1
+    autocorrelation 0.82 (the next two pairs 0.97 and 0.96; the other pairs'
+    median -0.06). A drifting pair's contrast sits away from zero on every
+    window, which the Gaussian model does not produce. t_{K-1} is within 5% of
+    the test at the median on both kinds of subset from K = 7 to 30, except the
+    dominated subsets at K = 8 (1.155).
+  - Decision: the MDE becomes that of the reported test, in three forms by
+    alpha 2^K (branch `claude/pangeo-few-pairs-mde`): infinite where the test
+    cannot reject, the same-sign closed form over the pairs' standard deviations
+    at K = 6 (alpha 0.05), and t_{K-1, 1-alpha/2} + t_{K-1, power} otherwise.
+    Trimmed Match keeps the normal multiplier; its interval has its own critical
+    values (t with n - 2m - 1 degrees of freedom under the paper's rule, the
+    normal under the reference's), and matching its MDE to them is open.
 - Budget. The fixed-budget assumption holds when the change is proportional to
   each treated geo's spend with the ratio set from the realized assignment
   (Chen et al. 2023, Assumption 4); a full go-dark cuts the treated geos' whole
