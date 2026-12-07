@@ -2287,6 +2287,16 @@ whichever half each coin treats.
   - the bias term measured by simulation on panels where spend and response are
     correlated, against its first-order value, under go-dark and partial
     go-dark.
+- Built, step 1a (`spend_col`; `results.spend_balance`,
+  `pangeo_helpers/spend.py`): the report. Each designed market's spend is summed
+  over the pre-period rows, the panel's record of what a go-dark would cut, and
+  the program and each arm report the cut's total, its value under the coins
+  drawn, its range and standard deviation over the coins, and the largest
+  pair's gap |g_k| / (S_k+ + S_k-), each also as a share of the designed spend.
+  `spend_col` no longer needs `post_col`. A negative spend in the design window
+  is refused, naming the market and the period. The design still does not read
+  spend: the constraints follow, `max_pair_spend_gap` first (columns dropped,
+  no row), then the cap, floor and spread rows.
 
 ### Phase 5f: inference for the design's estimate (added 2026-12-02)
 

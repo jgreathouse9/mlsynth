@@ -234,10 +234,10 @@ def test_spend_cannot_be_the_outcome():
         _fit(_panel_with_spend(), spend_col="sales")
 
 
-def test_spend_needs_the_post_period():
+def test_spend_without_a_post_period_gives_the_design_its_spend_balance_and_no_ratio():
     d = _panel_with_spend()
-    with pytest.raises(MlsynthConfigError, match="post_col"):
-        _fit(d[d.post_col == 0].drop(columns="post_col"), post_col=None, spend_col="spend")
+    res = _fit(d[d.post_col == 0].drop(columns="post_col"), post_col=None, spend_col="spend")
+    assert res.effects is None and res.spend_balance is not None
 
 
 def test_a_missing_spend_column_is_refused():

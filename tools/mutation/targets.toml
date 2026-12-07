@@ -30426,3 +30426,213 @@ timeout = 900.0
   find = "                    results.power, results.arm_designs, draws=self.config.power_simulations,"
   replace = "                    results.power, results.arm_designs, draws=200,"
   models = "the configured number of draws ignored"
+
+[[target]]
+name = "pangeo-spend-balance"
+module-path = "mlsynth/utils/pangeo_helpers/spend.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_spend_balance.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-negative-spend-is-summed"
+  find = "    if bad.size:"
+  replace = "    if False:"
+  models = "a negative spend in the design window summed into the report, not refused"
+
+  [[target.mutant]]
+  id = "the-refusal-names-another-market"
+  find = "{inputs.unit_names[i]!r}"
+  replace = "{inputs.unit_names[t]!r}"
+  models = "the negative-spend refusal naming the market at the period's index, not the market that spent it"
+
+  [[target.mutant]]
+  id = "the-spend-is-averaged-not-summed"
+  find = "    return np.array([math.fsum(row) for row in S], dtype=float)"
+  replace = "    return S.mean(axis=1)"
+  models = "each market's spend averaged over the design window, not summed"
+
+  [[target.mutant]]
+  id = "a-missing-column-reported-as-missing-after-the-design"
+  find = "    if spend_col not in frame.columns:"
+  replace = "    if False:"
+  models = "a missing spend column refused by the post-period reader, whose message says the post period"
+
+  [[target.mutant]]
+  id = "the-least-takes-the-larger-half"
+  find = "    lo = [min(t, c) for t, c in halves]"
+  replace = "    lo = [max(t, c) for t, c in halves]"
+  models = "the least treated spend over the coins taking each pair's larger half"
+
+  [[target.mutant]]
+  id = "the-most-is-the-drawn-half"
+  find = "    hi = [max(t, c) for t, c in halves]"
+  replace = "    hi = [t for t, c in halves]"
+  models = "the most treated spend over the coins read from the coins drawn"
+
+  [[target.mutant]]
+  id = "the-sd-without-its-half"
+  find = "        sd=math.hypot(*gaps) / 2.0,"
+  replace = "        sd=math.hypot(*gaps),"
+  models = "the treated spend's standard deviation as the root sum of squared gaps, missing the 1/2 each coin's term carries"
+
+  [[target.mutant]]
+  id = "the-sd-sums-the-gaps"
+  find = "        sd=math.hypot(*gaps) / 2.0,"
+  replace = "        sd=math.fsum(abs(g) for g in gaps) / 2.0,"
+  models = "the standard deviation as half the summed gaps (the range's half-width), not the root of their summed squares"
+
+  [[target.mutant]]
+  id = "the-gap-over-the-larger-half"
+  find = "abs(g) / (t + c) if t + c > 0.0"
+  replace = "abs(g) / max(t, c) if t + c > 0.0"
+  models = "a pair's gap as a share of its larger half, not of the pair's spend"
+
+  [[target.mutant]]
+  id = "a-pair-with-no-spend-divides-by-zero"
+  find = "if t + c > 0.0 else 0.0"
+  replace = "if t + c >= 0.0 else 0.0"
+  models = "a pair whose halves spend nothing divided by its zero spend"
+
+  [[target.mutant]]
+  id = "a-negative-half-is-accepted"
+  find = "            if not (math.isfinite(v) and v >= 0.0):"
+  replace = "            if not math.isfinite(v):"
+  models = "a half with negative spend accepted by the report"
+
+  [[target.mutant]]
+  id = "no-periods-is-accepted"
+  find = "    if int(periods) < 1:"
+  replace = "    if int(periods) < 0:"
+  models = "a design window of no periods accepted"
+
+  [[target.mutant]]
+  id = "the-treated-spend-is-the-control-halves"
+  find = "        treated=math.fsum(t for t, _ in halves),"
+  replace = "        treated=math.fsum(c for _, c in halves),"
+  models = "the drawn treated spend read from the control halves"
+
+  [[target.mutant]]
+  id = "the-total-is-the-treated-halves"
+  find = "        total=math.fsum(v for h in halves for v in h),"
+  replace = "        total=math.fsum(t for t, _ in halves),"
+  models = "the designed markets' spend counting only the treated halves"
+
+  [[target.mutant]]
+  id = "the-sd-squares-the-gaps"
+  find = "        sd=math.hypot(*gaps) / 2.0,"
+  replace = "        sd=math.sqrt(math.fsum(g * g for g in gaps)) / 2.0,"
+  models = "the standard deviation from the gaps' squares, which are inf past 1.3e154 and 0 below 1.5e-154"
+
+  [[target.mutant]]
+  id = "the-program-sd-squares-the-arms"
+  find = "        sd=math.hypot(*(r.sd for r in reports)),"
+  replace = "        sd=math.sqrt(math.fsum(r.sd * r.sd for r in reports)),"
+  models = "the program's standard deviation from the arms' squared deviations, which leave the float range"
+
+  [[target.mutant]]
+  id = "the-design-window-total-is-not-checked"
+  find = "        _total(S.ravel(), f\"spend_col {spend_col!r} over the design window\")"
+  replace = "        pass"
+  models = "a design-window spend past the largest float read on, so fsum's OverflowError (or the report's refusal) reaches the caller as an estimation failure, not a refusal of the data"
+
+  [[target.mutant]]
+  id = "an-overflowing-spend-is-not-translated"
+  find = "    except ValueError as exc:\n        raise MlsynthDataError(str(exc)) from None"
+  replace = "    except ZeroDivisionError as exc:\n        raise MlsynthDataError(str(exc)) from None"
+  models = "the refusal of a spend past the largest float left as a ValueError, not translated to MlsynthDataError"
+
+  [[target.mutant]]
+  id = "an-overflowing-sum-escapes"
+  find = "    except OverflowError:\n        raise ValueError"
+  replace = "    except ZeroDivisionError:\n        raise ValueError"
+  models = "fsum's OverflowError on a sum past the largest float escaping untranslated"
+
+  [[target.mutant]]
+  id = "the-halves-total-is-not-checked"
+  find = "    _total((v for h in halves for v in h), \"The halves' spend\")\n"
+  replace = "    pass\n"
+  models = "halves whose spend sums past the largest float read on by the report"
+
+  [[target.mutant]]
+  id = "the-arms-total-is-not-checked"
+  find = "        total=_total((r.total for r in reports), \"The arms' spend\"),"
+  replace = "        total=math.fsum(r.total for r in reports),"
+  models = "arms whose spend sums past the largest float combined without the refusal"
+
+  [[target.mutant]]
+  id = "the-program-adds-the-arms-sds"
+  find = "        sd=math.hypot(*(r.sd for r in reports)),"
+  replace = "        sd=math.fsum(r.sd for r in reports),"
+  models = "the program's standard deviation as the arms' added, not their independent variances added"
+
+  [[target.mutant]]
+  id = "the-program-gap-adds-the-arms"
+  find = "        largest_gap=max((r.largest_gap for r in reports), default=0.0),"
+  replace = "        largest_gap=math.fsum(r.largest_gap for r in reports),"
+  models = "the program's largest pair gap as the arms' largest gaps added"
+
+  [[target.mutant]]
+  id = "the-program-least-is-one-arms"
+  find = "        least=math.fsum(r.least for r in reports),"
+  replace = "        least=min((r.least for r in reports), default=0.0),"
+  models = "the program's least treated spend as the smallest arm's, not every arm at its least"
+
+  [[target.mutant]]
+  id = "the-halves-are-swapped"
+  find = "        halves = [(math.fsum(by_market[u] for u in p.treatment), math.fsum(by_market[u] for u in p.control))"
+  replace = "        halves = [(math.fsum(by_market[u] for u in p.control), math.fsum(by_market[u] for u in p.treatment))"
+  models = "each pair's control half read as the half the coin treated"
+
+  [[target.mutant]]
+  id = "a-supergeo-half-is-its-first-market"
+  find = "(math.fsum(by_market[u] for u in p.treatment), "
+  replace = "(by_market[p.treatment[0]], "
+  models = "a treated supergeo's spend read from its first market only"
+
+  [[target.mutant]]
+  id = "the-program-is-the-first-arm"
+  find = "    return SpendBalance(program=combine(arms, periods), arms=arms)"
+  replace = "    return SpendBalance(program=next(iter(arms.values())), arms=arms)"
+  models = "the program's report taken from its first arm"
+
+[[target]]
+name = "pangeo-spend-balance-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_spend_balance.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-spend-is-read-on-every-row"
+  find = "                design_spend = market_spend(pre_df, inputs, self.config.spend_col, self.unitid, self.time)"
+  replace = "                design_spend = market_spend(self.df, inputs, self.config.spend_col, self.unitid, self.time)"
+  models = "the design's spend summed over the post rows too, which the coins already affect"
+
+  [[target.mutant]]
+  id = "the-report-is-not-attached"
+  find = "                results = results.model_copy(update={\"spend_balance\": compute_spend_balance("
+  replace = "                results = results.model_copy(update={\"spend_balance\": None and compute_spend_balance("
+  models = "spend_col read and checked and the spend balance never reported"
+
+  [[target.mutant]]
+  id = "the-periods-are-the-markets"
+  find = "periods=inputs.Y.shape[1])})"
+  replace = "periods=inputs.Y.shape[0])})"
+  models = "the design window's length read from the outcome matrix's market axis"
+
+[[target]]
+name = "pangeo-spend-balance-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_spend_balance.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "spend-still-needs-a-post-period"
+  find = "            raise ValueError(\"spend_col must name a column other than the outcome.\")\n        return self"
+  replace = "            raise ValueError(\"spend_col must name a column other than the outcome.\")\n        if self.spend_col is not None and self.post_col is None:\n            raise ValueError(\"spend_col needs post_col.\")\n        return self"
+  models = "spend accepted only with a post period, so a design without one cannot report its spend balance"
+
+  [[target.mutant]]
+  id = "spend-may-be-the-outcome"
+  find = "        if self.spend_col is not None and self.spend_col == self.outcome:"
+  replace = "        if False:"
+  models = "the outcome accepted as the spend column"

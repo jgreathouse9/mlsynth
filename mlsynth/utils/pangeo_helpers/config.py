@@ -102,10 +102,14 @@ class PANGEOConfig(BaseModel):
                     "computed on the post rows (results.effects).")
     spend_col: Optional[str] = Field(
         default=None,
-        description="Per-unit, per-period ad spend column. With post_col, the "
-                    "incremental return on ad spend (incremental outcome over "
-                    "incremental spend) is reported per level with its "
-                    "sign-flip confidence set (results.effects.ratio).")
+        description="Per-unit, per-period ad spend column. The design reads "
+                    "its pre-period rows: each designed market's spend summed "
+                    "over them gives results.spend_balance, how the treated "
+                    "halves' spend (what a go-dark cuts) varies with the "
+                    "coins. With post_col, the incremental return on ad spend "
+                    "(incremental outcome over incremental spend) is also "
+                    "reported per level with its sign-flip confidence set "
+                    "(results.effects.ratio).")
     trimmed_match: bool = Field(
         default=False,
         description="With post_col, also report Trimmed Match (Chen and Au "
@@ -536,14 +540,10 @@ class PANGEOConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _spend_is_a_separate_post_period_input(self) -> "PANGEOConfig":
-        """Spend is read beside the outcome, and only a post period gives it an increment."""
-        if self.spend_col is not None:
-            if self.spend_col == self.outcome:
-                raise ValueError("spend_col must name a column other than the outcome.")
-            if self.post_col is None:
-                raise ValueError("spend_col needs post_col: the return on spend is measured after the "
-                                         "intervention.")
+    def _spend_is_a_separate_input(self) -> "PANGEOConfig":
+        """Spend is read beside the outcome: the design reads its pre-period rows, the ratio its increment."""
+        if self.spend_col is not None and self.spend_col == self.outcome:
+            raise ValueError("spend_col must name a column other than the outcome.")
         return self
 
     @model_validator(mode="after")

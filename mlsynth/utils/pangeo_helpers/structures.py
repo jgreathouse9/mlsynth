@@ -391,6 +391,81 @@ class BorderShareReport:
     n_borders: int
 
 
+def _share(part: float, whole: float) -> float:
+    """``part / whole``, NaN when nothing is spent."""
+    return part / whole if whole > 0.0 else float("nan")
+
+
+@dataclass(frozen=True)
+class SpendBalanceReport:
+    """How the treated halves' spend varies with the coins, for one arm or for the program, from ``spend_col``.
+
+    Each designed market's spend is summed over the pre-period rows (the design window). Pair k's halves spend
+    ``S_k+`` and ``S_k-``, and its fair coin treats one of them, so the treated halves' spend is
+    ``B0 + sum_k A_k g_k / 2`` with ``B0 = sum_k (S_k+ + S_k-) / 2``, ``g_k = S_k+ - S_k-`` and ``A_k = +-1``
+    independent. Over the coins its mean is ``B0``, half of ``total``. A go-dark test cuts each treated market's whole
+    spend, so the cut is the treated spend and moves with the coins by as much as this report says. A heavy-up that
+    raises every treated market's spend by one proportion ``r`` spends a fixed budget ``B`` at ``r = B / treated``, so
+    its ``r`` moves with the coins the same way.
+
+    Attributes
+    ----------
+    total : float
+        The designed markets' spend over the design window. A market in no pair is not in it.
+    treated : float
+        The treated halves' spend under the coins drawn (``assignment_seed``).
+    least, most : float
+        The treated spend's range over every assignment: ``sum_k min(S_k+, S_k-)`` and ``sum_k max(S_k+, S_k-)``.
+    sd : float
+        The treated spend's standard deviation over the coins, ``sqrt(sum_k g_k^2) / 2``.
+    largest_gap : float
+        The largest pair's ``|g_k| / (S_k+ + S_k-)``, 0 for a pair with no spend in either half.
+    n_pairs : int
+        The pairs measured.
+    periods : int
+        The design-window periods each market's spend is summed over.
+    share, share_least, share_most, share_sd : float
+        ``treated``, ``least``, ``most`` and ``sd`` as shares of ``total`` (NaN when ``total`` is 0).
+    """
+
+    total: float
+    treated: float
+    least: float
+    most: float
+    sd: float
+    largest_gap: float
+    n_pairs: int
+    periods: int
+
+    @property
+    def share(self) -> float:
+        return _share(self.treated, self.total)
+
+    @property
+    def share_least(self) -> float:
+        return _share(self.least, self.total)
+
+    @property
+    def share_most(self) -> float:
+        return _share(self.most, self.total)
+
+    @property
+    def share_sd(self) -> float:
+        return _share(self.sd, self.total)
+
+
+@dataclass(frozen=True)
+class SpendBalance:
+    """The spend balance of the whole program and of each arm (:class:`SpendBalanceReport`).
+
+    The arms' coins are independent, so the program's treated spend adds the arms': its range is the sum of theirs
+    and its variance the sum of their variances.
+    """
+
+    program: SpendBalanceReport
+    arms: Dict[Any, SpendBalanceReport] = field(default_factory=dict)
+
+
 # --------------------------------------------------------------------------
 # Trimmed Match (Chen and Au 2022) on a level's pairs: trimmed_match.py
 # --------------------------------------------------------------------------
@@ -581,6 +656,10 @@ class PangeoResults(DesignResult):
         ``adjacency``: the share of each arm's border between two of its
         designed markets that separates a treated market from a control
         market, over the coins and as drawn. Empty without ``adjacency``.
+    spend_balance : SpendBalance or None
+        With ``spend_col``: how the treated halves' spend over the design
+        window varies with the coins, for the program and for each arm
+        (:class:`SpendBalanceReport`). None without ``spend_col``.
     """
 
     arm_designs: Dict[Any, ArmDesign] = Field(default_factory=dict)
@@ -595,6 +674,7 @@ class PangeoResults(DesignResult):
     automatic_strata: Dict[Any, AutomaticStrataReport] = Field(default_factory=dict)
     strata_price: Dict[Any, StrataPriceReport] = Field(default_factory=dict)
     border_share: Dict[Any, BorderShareReport] = Field(default_factory=dict)
+    spend_balance: Optional[SpendBalance] = None
 
     class Config:
         arbitrary_types_allowed = True

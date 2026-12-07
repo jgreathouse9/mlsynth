@@ -48,6 +48,7 @@ from ..utils.pangeo_helpers.pipeline import run_pangeo
 from ..utils.pangeo_helpers.plotter import plot_pangeo
 from ..utils.pangeo_helpers.power import power_with_budget
 from ..utils.pangeo_helpers.setup import build_post_matrix, prepare_pangeo_inputs
+from ..utils.pangeo_helpers.spend import compute_spend_balance, market_spend
 from ..utils.pangeo_helpers.structures import PangeoResults
 from ..utils.pangeo_helpers.trimmed_power import simulate_trimmed_power
 
@@ -131,6 +132,9 @@ class PANGEO:
                 strata=self.config.strata,
                 small_strata=self.config.small_strata,
             )
+            design_spend = None
+            if self.config.spend_col is not None:     # read and checked before the solve, which does not use it
+                design_spend = market_spend(pre_df, inputs, self.config.spend_col, self.unitid, self.time)
             borders = None
             if self.config.adjacency is not None:     # a panel market it does not name is refused before the solve
                 W = border_weights(inputs.unit_names, self.config.adjacency)
@@ -179,6 +183,9 @@ class PANGEO:
                     unit_weights=None if uw is None else dict(zip(inputs.unit_names, map(float, uw))),
                     trim_rate=self.config.trim_rate, max_trim_rate=self.config.max_trim_rate,
                     rule=self.config.trim_rule)})
+            if design_spend is not None:
+                results = results.model_copy(update={"spend_balance": compute_spend_balance(
+                    results, inputs.unit_names, design_spend, periods=inputs.Y.shape[1])})
             if self.config.power_budget is not None:
                 results = results.model_copy(update={
                     "power": power_with_budget(results.power, self.config.power_budget)})
