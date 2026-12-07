@@ -121,6 +121,7 @@ below; the catalogue entries link to a dedicated page where one exists.
    replications/ppscm
    replications/pangeo_trimmed_match
    replications/pangeo_trimmed_match_estimator
+   replications/pangeo_power
    replications/stackedsc
    replications/cscm
    replications/snn
@@ -921,6 +922,13 @@ Experimental design
   ten cases, estimates and intervals to 4e-11 relative (durable:
   ``pangeo_trimmed_match_estimator``; :doc:`dedicated page
   <replications/pangeo_trimmed_match_estimator>`).
+  Design calibration: the minimum detectable return on spend against
+  the exact spread over the coins on google/trimmed_match's design
+  data. The closed form's algebra holds to 9e-15, and the prediction
+  is within a factor of 1.30 of the realized spread, pooled over
+  fifteen windows; google/trimmed_match's own power analysis is
+  recorded beside it (durable: ``pangeo_power``; :doc:`dedicated page
+  <replications/pangeo_power>`).
 * :doc:`spcd` -- Synthetic Principal Component Design.
   Path B: Lu-Li-Ying-Blanchet linear-factor model with
   :math:`\tau = 1`, :math:`\sigma = 1` -- SPCD mean

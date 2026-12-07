@@ -1849,7 +1849,7 @@ live in ``mlsynth/tests/test_pangeo.py`` (``TestADIDInference``).
 Verification
 ------------
 
-Three benchmark cases pin PANGEO. ``pangeo_supergeo_mc``
+Four benchmark cases pin PANGEO. ``pangeo_supergeo_mc``
 (`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_supergeo_mc.py>`__)
 reproduces the trajectory-matching simulation below. ``pangeo_trimmed_match_pairs``
 (`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_trimmed_match_pairs.py>`__)
@@ -1862,7 +1862,13 @@ cross-validates the Trimmed Match analysis under ``trim_rule="reference"``
 against google/trimmed_match's estimator on ten cases from its README, its
 post-analysis example data and its simulation script: the same trim rate and
 trimmed pairs on every case, estimates and intervals to 4e-11 relative. See
-:doc:`replications/pangeo_trimmed_match_estimator`.
+:doc:`replications/pangeo_trimmed_match_estimator`. ``pangeo_power``
+(`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_power.py>`__)
+checks the minimum detectable return on spend on the package's design data:
+the closed form's algebra through the library to 9e-15, and the predicted
+spread against the exact spread over the coins on fifteen windows, within a
+factor of 1.30 pooled. google/trimmed_match's own power analysis is recorded
+beside it. See :doc:`replications/pangeo_power`.
 
 Core API
 --------
