@@ -2175,8 +2175,9 @@ regressors before trusting the interval.
 
 Because the power analysis now uses the evaluation model's held-out
 residual, the planning MDE is calibrated to the realised standard error:
-on the stationary gap the projected MDE matches the realised value to within
-roughly 7% (ratio :math:`\approx 0.93`), and on integrated gaps it is
+on the stationary gap the projected MDE is within roughly 11% of the realised
+value (ratio :math:`\approx 1.11` with 14 markets per arm, 9 program pairs,
+both sides at the same multiplier), and on integrated gaps it is
 conservative (over-states the MDE), the safe direction. These experiments
 live in ``mlsynth/tests/test_pangeo.py`` (``TestADIDInference``).
 
