@@ -30538,7 +30538,7 @@ timeout = 600.0
   [[target.mutant]]
   id = "the-halves-total-is-not-checked"
   find = "    _total((v for h in halves for v in h), \"The halves' spend\")\n"
-  replace = ""
+  replace = "    pass\n"
   models = "halves whose spend sums past the largest float read on by the report"
 
   [[target.mutant]]
