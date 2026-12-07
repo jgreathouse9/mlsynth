@@ -2696,10 +2696,11 @@ Items:
    - The noise at the probe's design (the design a search holds when its
      probe ends) is within 30% of the noise at the optimum on every instance.
 
-   Next: the stop, opt-in, in SYNDES's two-way search (the noise at the
-   restarts' design; branch `claude/syndes-noise-stop`), its per-unit search
-   (at the design it holds after one modelled second) and MAREX's (at its
-   first incumbent), each on its own branch; then the rule in the agents docs.
+   Built: the stop, opt-in, in SYNDES's two-way search (the noise at the
+   restarts' design; #1252), its per-unit search (at the design it holds
+   after one modelled second; #1254) and MAREX's (at its first incumbent;
+   #1255), and the rule as section 13 of `agents/agents_combinatorial.md`,
+   "Stop at the data's resolution, when the caller asks" (#1256).
 4. The A/A run at 1,000 studies, with the stop of item 2 or a node budget on
    the design solve (a design fixed before the coins keeps the test exact
    whether or not it is optimal). Done (2026-12-06), with the stop
