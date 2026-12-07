@@ -1500,10 +1500,13 @@ among fewer splits.
 
 When the design still puts two bordering markets in opposite halves, the fit
 raises and names them. A proved optimum at zero gap means no design avoids
-it, and raises ``MlsynthDataError``: a market that borders every other market
-of its arm fits in no group, since the other half would hold a neighbour.
-Larger halves can help elsewhere: at ``max_supergeo_size=1`` two neighbours
-can never form a pair, while at 2 or more they can share a half. A design
+it, and raises ``PangeoNoDesignError``, an ``MlsynthDataError``: a market that
+borders every other market of its arm fits in no group, since the other half
+would hold a neighbour. Larger halves can help elsewhere: at
+``max_supergeo_size=1`` two neighbours can never form a pair, while at 2 or
+more they can share a half. With ``max_supergeo_size=None`` the automatic
+choice of :math:`Q` skips a :math:`Q` with no design that keeps the halves
+apart, and raises when every :math:`Q` is one. A design
 that is not proved optimal (the automatic strata alone, or a search with
 ``mip_rel_gap`` or ``mip_abs_gap`` above 0) raises
 ``MlsynthEstimationError``: the search did not find a design that keeps the

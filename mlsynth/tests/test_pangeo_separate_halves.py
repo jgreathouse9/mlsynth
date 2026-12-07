@@ -36,6 +36,7 @@ from mlsynth.utils.pangeo_helpers.structures import (
     PangeoCertifiedGapWarning,
     PangeoExcludedUnitWarning,
     PangeoHeuristicFallbackWarning,
+    PangeoNoDesignError,
 )
 
 
@@ -629,3 +630,139 @@ def test_borders_of_the_wrong_shape_are_refused_by_the_pipeline():
         pipeline.run_pangeo(inputs, max_supergeo_size=1, compute_power=False,
                             borders=np.triu(np.ones((4, 4), bool), 1))
     assert est is not None
+
+
+# --------------------------------------------------------------------------- a Q with no design
+
+def _map_with_gaps(labels, apart):
+    """Every two markets of ``labels`` share a border, except the pairs of positions in ``apart``."""
+    n = len(labels)
+    W = np.ones((n, n)) - np.eye(n)
+    for i, j in apart:
+        W[i, j] = W[j, i] = 0.0
+    return pd.DataFrame(W, index=labels, columns=labels)
+
+
+def _no_pairs_map(labels):
+    """Six markets where only 0-2, 1-2, 3-5 and 4-5 share no border. Market 2 can pair with one of 0 and 1, not both,
+    so no design of pairs keeps every pair's halves apart, while halves {0, 1} | {2} and {3, 4} | {5} do."""
+    return _map_with_gaps(labels, [(0, 2), (1, 2), (3, 5), (4, 5)])
+
+
+def test_the_automatic_q_skips_a_q_where_no_design_keeps_the_halves_apart():
+    df = _panel(6)
+    adj = _no_pairs_map(sorted(df["unit"].unique()))
+    res = _fit(df, adjacency=adj, separate_halves=True, max_supergeo_size=None)
+    rows = {row["q"]: row["feasible"] for row in res.metadata["q_sweep"]}
+    assert rows == {1: False, 2: True, 3: True}
+    assert res.metadata["q_selected"] in (2, 3) and res.max_supergeo_size == res.metadata["q_selected"]
+    assert _across(res, adj) == []
+
+
+def test_the_diagnostic_q_sweep_reports_a_q_where_no_design_keeps_the_halves_apart():
+    """compute_q_sweep designs every Q beside the one asked for; a Q where no design keeps the halves apart is
+    reported infeasible, and the design asked for is returned."""
+    df = _panel(6)
+    adj = _no_pairs_map(sorted(df["unit"].unique()))
+    res = _fit(df, adjacency=adj, separate_halves=True, max_supergeo_size=2, compute_q_sweep=True)
+    rows = {row["q"]: row["feasible"] for row in res.metadata["q_sweep"]}
+    assert rows == {1: False, 2: True, 3: True}
+    assert res.max_supergeo_size == 2 and _across(res, adj) == []
+
+
+def test_the_automatic_q_skips_a_q_where_a_stratum_has_no_design():
+    df = _panel(12, seed=8)
+    labels = sorted(df["unit"].unique())
+    df["region"] = df["unit"].map({u: ("north" if i < 6 else "south") for i, u in enumerate(labels)})
+    adj = pd.DataFrame(0.0, index=labels, columns=labels)
+    adj.loc[labels[:6], labels[:6]] = _no_pairs_map(labels[:6]).to_numpy()
+    res = _fit(df, adjacency=adj, separate_halves=True, strata="region", max_supergeo_size=None)
+    rows = {row["q"]: row["feasible"] for row in res.metadata["q_sweep"]}
+    assert rows[1] is False and rows[2] is True
+    assert res.metadata["q_selected"] > 1 and _across(res, adj) == []
+
+
+def test_a_q_where_no_design_keeps_the_halves_apart_raises_the_no_design_error():
+    df = _panel(6)
+    adj = _no_pairs_map(sorted(df["unit"].unique()))
+    with pytest.raises(PangeoNoDesignError, match="no design of arm 'A' at max_supergeo_size=1 keeps every pair's"):
+        _fit(df, adjacency=adj, separate_halves=True, max_supergeo_size=1)
+    assert issubclass(PangeoNoDesignError, MlsynthDataError)
+
+
+@pytest.mark.parametrize("q", [2, 3])
+def test_the_error_names_the_q_it_was_designed_at(q):
+    df = _panel(6)
+    labels = sorted(df["unit"].unique())
+    adj = pd.DataFrame(1.0, index=labels, columns=labels)
+    with pytest.raises(PangeoNoDesignError, match=f"no design of arm 'A' at max_supergeo_size={q} "):
+        _fit(df, adjacency=adj, separate_halves=True, max_supergeo_size=q)
+
+
+def test_a_stratum_with_no_design_is_named_with_its_q():
+    df = _panel(12, seed=8)
+    labels = sorted(df["unit"].unique())
+    df["region"] = df["unit"].map({u: ("north" if i < 6 else "south") for i, u in enumerate(labels)})
+    adj = pd.DataFrame(0.0, index=labels, columns=labels)
+    adj.loc[labels[6:], labels[6:]] = 1.0
+    with pytest.raises(PangeoNoDesignError, match="no design of stratum 'south' of arm 'A' at max_supergeo_size=2 "):
+        _fit(df, adjacency=adj, separate_halves=True, strata="region", max_supergeo_size=2)
+
+
+def test_the_automatic_q_with_no_design_at_any_q_raises_the_borders():
+    df = _panel(6)
+    labels = sorted(df["unit"].unique())
+    adj = pd.DataFrame(1.0, index=labels, columns=labels)
+    with pytest.raises(PangeoNoDesignError, match="keeps every pair's halves apart"):
+        _fit(df, adjacency=adj, separate_halves=True, max_supergeo_size=None)
+
+
+def test_a_single_bordering_pair_under_the_automatic_q_raises_the_borders():
+    """Two markets that share a border: the sweep holds Q = 1 alone, and it has no design."""
+    df = _panel(2)
+    labels = sorted(df["unit"].unique())
+    adj = pd.DataFrame([[0.0, 1.0], [1.0, 0.0]], index=labels, columns=labels)
+    with pytest.raises(PangeoNoDesignError, match="no design of arm 'A' at max_supergeo_size=1"):
+        _fit(df, adjacency=adj, separate_halves=True, max_supergeo_size=None)
+
+
+def test_under_the_automatic_q_a_design_not_proved_is_not_a_proof():
+    """With a gap left open no Q's design is proved, so none is reported as having no design: the sweep finds no Q,
+    and says so, without the borders' error."""
+    df = _panel(6)
+    labels = sorted(df["unit"].unique())
+    adj = pd.DataFrame(1.0, index=labels, columns=labels)
+    with pytest.raises(MlsynthEstimationError, match="no feasible Q") as info:
+        _fit(df, adjacency=adj, separate_halves=True, max_supergeo_size=None, mip_rel_gap=0.5)
+    assert not isinstance(info.value, MlsynthDataError)
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(n=st.integers(2, 7), seed=st.integers(0, 10 ** 6),
+       density=st.sampled_from([0.0, 0.3, 0.6, 0.8, 1.0]))
+@example(n=6, seed=0, density=-1.0)   # the map of _no_pairs_map: Q = 1 has no design, Q = 2 and 3 do
+def test_the_automatic_q_designs_exactly_the_qs_that_have_a_design(n, seed, density):
+    """Over random maps the sweep marks a Q feasible exactly when a fit at that Q returns, chooses among those Qs and
+    returns the fit at the Q it chose; when no Q has a design it raises the borders' error, as each fit does."""
+    df = _panel(n, seed=seed % 7)
+    labels = sorted(df["unit"].unique())
+    if density < 0.0:
+        adj = _no_pairs_map(labels)
+    else:
+        U = np.triu(np.random.default_rng(seed).random((n, n)) < density, 1).astype(float)
+        adj = pd.DataFrame(U + U.T, index=labels, columns=labels)
+    fixed = {}
+    for q in range(1, (n + 1) // 2 + 1):
+        try:
+            fixed[q] = _fit(df, adjacency=adj, separate_halves=True, max_supergeo_size=q)
+        except PangeoNoDesignError:
+            fixed[q] = None
+    if all(r is None for r in fixed.values()):
+        with pytest.raises(PangeoNoDesignError):
+            _fit(df, adjacency=adj, separate_halves=True, max_supergeo_size=None)
+        return
+    res = _fit(df, adjacency=adj, separate_halves=True, max_supergeo_size=None)
+    assert {row["q"]: row["feasible"] for row in res.metadata["q_sweep"]} == {q: r is not None for q, r in fixed.items()}
+    q = res.metadata["q_selected"]
+    assert fixed[q] is not None and _halves(res) == _halves(fixed[q])
+    assert _across(res, adj) == []
