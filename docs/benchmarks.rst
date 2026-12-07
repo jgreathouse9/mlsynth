@@ -47,17 +47,17 @@ Validation paths
 Every case, by path and data
 ----------------------------
 
-All 246 registered cases. ``paths`` is what the case
+All 247 registered cases. ``paths`` is what the case
 establishes and ``data`` is what it runs on; the two are independent, so
 a cross-validation can sit on a generated panel and a simulation can be
 calibrated from a real one.
 
 * ``A`` -- empirical replication (78 cases)
 * ``B`` -- Monte Carlo / simulation (68 cases)
-* ``C`` -- theoretical property or design calibration (16 cases)
+* ``C`` -- theoretical property or design calibration (17 cases)
 * ``X`` -- cross-validation against a reference implementation (116 cases)
 
-By data: 86 simulated, 142 empirical, 18 both -- so 104 cases fit at least one generated panel.
+By data: 86 simulated, 143 empirical, 18 both -- so 104 cases fit at least one generated panel.
 
 This table is generated. To change a label, edit ``LABELS`` in
 ``benchmarks/registry.py`` and run ``python tools/gen_benchmark_index.py``;
@@ -454,6 +454,9 @@ This table is generated. To change a label, edit ``LABELS`` in
    * - ``pang_liu_xu_sims``
      - B X
      - simulated
+   * - ``pangeo_power``
+     - C
+     - empirical
    * - ``pangeo_supergeo_mc``
      - B
      - simulated
@@ -1177,6 +1180,8 @@ case does and does not establish.
      - Validates
    * - ``ppscm_geo_conformal_coverage``
      - PPSCM's per-unit cumulative band on a synthetic top-thirty geo panel covers at the rank its order statistic implies. The window count is a closed form in the design (ten at an eight-week horizon, twenty-one at four), ten windows cannot reach 95 per cent at any width, and the distance between realised coverage and the exchangeable prediction is zero at every reachable level. See :doc:`cumulative_calibration`
+   * - ``pangeo_power``
+     - PANGEO's minimum detectable return on spend on google/trimmed_match's public design data. The supergeo paper's eq. (3) holds through the library to 9e-15 (the spend contrast is B g / X, the error is the pairs' untreated contrasts over it), and the predicted spread is within a factor of 1.30 of the exact spread over the coins, pooled over fifteen rolling windows, inside the checked band [2/3, 3/2]; without the serial-correlation correction it would be 2.42. google/trimmed_match's own power analysis is recorded beside it, and trimming accounts for the factor of 16 between them. See :doc:`replications/pangeo_power`
 
 Cross-validation against reference implementations
 --------------------------------------------------

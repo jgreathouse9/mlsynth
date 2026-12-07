@@ -3124,11 +3124,28 @@ degrees of freedom over df_r = n_r - 2 m_r - 1. It was chosen by simulation.
   2^-40) and to 1e-15 elsewhere. Perturbing each of the reference rule's
   constants (slack, cap, fallback multiplier, extreme width) fails the case. Page:
   `docs/replications/pangeo_trimmed_match_estimator.rst`.
-- `benchmarks/cases/pangeo_power.py`: the closed-form variance against
-  simulation, and the power analysis against `MatchedPairsRMSE` and
-  `report_candidate_designs` on the same pairs, evaluation window, budgets and
-  hypothesized iROAS (`example_data_for_design.csv` and `example_geo_pairs.csv`),
-  go-dark and heavy-up.
+- Done (2026-12-07): `benchmarks/cases/pangeo_power.py`, a design calibration
+  (Path C) on `example_data_for_design.csv` summed to 52 weeks, PANGEO pairs (87)
+  designed before each cut-off and a four-week test window, budget 300000. Checked:
+  the algebra through the library (eight coin seeds, heavy-up and go-dark, theta
+  = 2: the spend contrast equals B g / X to 3e-16, the iROAS error equals
+  sum w d / C to 9e-15 of the spread), and the predicted spread against the exact
+  spread over the coins on fifteen rolling windows (cut-offs 20 to 48), pooled
+  ratio 1.296 under the default noise model and 1.226 under plain DiD, checked in
+  [2/3, 3/2]; without the serial-correlation correction it would be 2.42.
+  Recorded, no tolerance (`reference_table()`, live through
+  `benchmarks/reference/trimmed_match/run.sh power.py`): the reference's
+  `report_candidate_designs` / `MatchedPairsRMSE` on PANGEO's pairs and the
+  package's example pairs, go-dark and heavy-up, budgets 300000 and 125000, 200
+  simulations, trimmed (0.10) and untrimmed. Eq. (3) on levels matches the
+  untrimmed RMSE to 1.5%; trimming accounts for the gap between the packages (on
+  PANGEO's pairs 0.135 trimmed against 2.209 untrimmed, three pairs carrying
+  99.5% of sum D^2), and Trimmed Match on PANGEO's DiD contrasts gives 0.128.
+  Two follow-ups for the library, each its own branch: the minimum detectable
+  iROAS borrows the ATT's noise model while the ratio's contrast is plain DiD
+  (pooled 1.30 against 1.23 here, single windows up to 2.5x apart), and Trimmed
+  Match power has no closed form (phase 5, estimators by simulation). Page:
+  `docs/replications/pangeo_power.rst`.
 - `benchmarks/cases/pangeo_vs_tmd.py`: on `example_data_for_design.csv`, 174
   public geos, the certified supergeo design against the reference's
   cross-validated pairs, compared on held-out RMSE of the iROAS estimate at the
