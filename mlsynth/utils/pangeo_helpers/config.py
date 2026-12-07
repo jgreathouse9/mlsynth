@@ -122,18 +122,18 @@ class PANGEOConfig(BaseModel):
         description="A fixed Trimmed Match trim rate lambda: m = ceil(n lambda) "
                     "pairs are trimmed from each end. None chooses the rate per "
                     "level, the one whose 50% interval is narrowest (Chen and "
-                    "Au, section 6). Needs trimmed_match.")
+                    "Au, section 6). Needs trimmed_match or power_simulations.")
     max_trim_rate: float = Field(
         default=0.25, ge=0.0, lt=0.5,
         description="Largest trim rate the data-driven choice considers. Needs "
-                    "trimmed_match.")
+                    "trimmed_match or power_simulations.")
     trim_rule: Literal["paper", "reference"] = Field(
         default="paper",
         description="'paper': Student t threshold and the trim rate minimising "
                     "the 50% interval's width (Chen and Au 2022, sections 5.2 "
                     "and 6). 'reference': google/trimmed_match's normal "
                     "threshold, standard-error trim rule and wide-interval "
-                    "fallback. Needs trimmed_match.")
+                    "fallback. Needs trimmed_match or power_simulations.")
     weight_col: Optional[str] = Field(
         default=None,
         description="Per-unit aggregation weight column (e.g. population); "
@@ -429,6 +429,21 @@ class PANGEOConfig(BaseModel):
                     "in proportion to weight_col (equally without it); "
                     "results.power.budget_for_iroas gives the budget for a "
                     "target return without it. Needs compute_power.")
+    power_simulations: int = Field(
+        default=0, ge=0,
+        description="Coin patterns per held-out window for Trimmed Match's "
+                    "power by simulation (e.g. 200); 0, the default, runs no "
+                    "simulation. Trimmed Match's variance has no closed form, "
+                    "so with a positive count each MDE point also gets "
+                    "Trimmed Match's error (MDEPoint.trimmed on the curves "
+                    "of results.power): "
+                    "Trimmed Match is fitted to each pair's held-out residual "
+                    "mean over every run of X periods, under every coin "
+                    "pattern when there are no more than this many, else "
+                    "this many drawn, with the trim settings trim_rate, "
+                    "max_trim_rate and trim_rule. Costs windows times draws "
+                    "fits per horizon and level where the pairs' spend "
+                    "contrasts differ. Needs compute_power.")
     att_augment: bool = Field(
         default=True,
         description="Use the augmented DiD (free control-scale coefficient "
@@ -485,14 +500,31 @@ class PANGEOConfig(BaseModel):
 
     @model_validator(mode="after")
     def _trimmed_match_settings(self) -> "PANGEOConfig":
-        """Trimmed Match is computed on the post period, and its settings mean nothing without it."""
+        """Trimmed Match is computed on the post period, and its settings mean nothing without it or its power
+        simulation."""
         if self.trimmed_match and self.post_col is None:
             raise ValueError("trimmed_match needs post_col: Trimmed Match is measured after the intervention.")
         given = {"trim_rate", "max_trim_rate", "trim_rule"} & self.model_fields_set
-        if given and not self.trimmed_match:
-            raise ValueError(f"{', '.join(sorted(given))} need trimmed_match=True.")
+        if given and not self.trimmed_match and not self.power_simulations:
+            raise ValueError(f"{', '.join(sorted(given))} need trimmed_match=True or power_simulations > 0.")
         if self.trim_rate is not None and self.trim_rate > self.max_trim_rate:
             raise ValueError(f"trim_rate {self.trim_rate} exceeds max_trim_rate {self.max_trim_rate}.")
+        return self
+
+    @field_validator("power_simulations", mode="before")
+    @classmethod
+    def _simulations_are_a_count(cls, v):
+        """A number of draws, not a switch: True would otherwise be one draw."""
+        if isinstance(v, bool):
+            raise ValueError("power_simulations is a number of coin patterns (e.g. 200), not True or False.")
+        return v
+
+    @model_validator(mode="after")
+    def _simulations_need_the_power_analysis(self) -> "PANGEOConfig":
+        """The simulation adds Trimmed Match to the power analysis's points, and there are none without it."""
+        if self.power_simulations and not self.compute_power:
+            raise ValueError("power_simulations needs compute_power=True: it adds Trimmed Match to the power "
+                             "analysis.")
         return self
 
     @model_validator(mode="after")

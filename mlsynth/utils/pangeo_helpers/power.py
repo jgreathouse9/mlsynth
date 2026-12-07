@@ -74,6 +74,12 @@ Doudchenko, Jiang, Stein and Ying (2023), arXiv:2301.12044v1, section 2,
 eq. (3), p. 8, under a common return and a fixed budget (their Assumptions 1
 to 3), in this estimator's units. :math:`g` is ``spend_per_budget`` on each
 curve.
+
+Trimmed Match has no closed form for its variance. With ``power_simulations``
+its error is measured by simulation on the same held-out residuals
+(:mod:`.trimmed_power`) and attached to each point as ``MDEPoint.trimmed``, on
+the scale of ``ratio_se``, so its minimum detectable return is the multiplier
+times its root mean square error over the same denominator :math:`C`.
 """
 
 from __future__ import annotations
@@ -86,6 +92,47 @@ import pandas as pd
 from scipy.stats import norm
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
+
+
+@dataclass(frozen=True)
+class TrimmedMatchPower:
+    """Trimmed Match's error at one horizon and level, by simulation on the held-out window (:mod:`.trimmed_power`).
+
+    Attributes
+    ----------
+    windows : int
+        Runs of ``post_periods`` consecutive held-out periods simulated, ``n_B - X + 1`` for a held-out window of
+        ``n_B`` periods; 0 when the window is shorter than the horizon or the level has no pairs.
+    draws : int
+        Coin patterns simulated on each window: all ``2^K`` of the level's ``K`` pairs when there are no more than
+        ``power_simulations`` of them (``exact``), else that many drawn. 0 when nothing was simulated: fewer than
+        two pairs, or no window.
+    exact : bool
+        True when every coin pattern was simulated once, so the root mean squares are exact over the coins.
+    rmse : float
+        Root mean square of Trimmed Match's error over every window and draw, on the scale of
+        ``MDEPoint.ratio_se``: the error of the iROAS times the denominator ``budget * spend_per_budget / X``.
+    rmse_median : float
+        The median of the windows' root mean square errors.
+    rmse_max : float
+        The largest of the windows' root mean square errors.
+    ratio_rmse : float
+        The ratio's root mean square error over the same windows, exact over the coins: the ratio is Trimmed Match
+        with no trimming, and its error on window ``j`` is ``sum_k w_k A_k d_kj``, whose mean square over the coins
+        is ``sum_k w_k^2 d_kj^2``. Defined for a single pair.
+    mde_iroas : float
+        Trimmed Match's minimum detectable return at the analysis's budget, ``multiplier * rmse * X / (budget *
+        spend_per_budget)``; ``nan`` without a budget.
+    """
+
+    windows: int
+    draws: int
+    exact: bool
+    rmse: float
+    rmse_median: float
+    rmse_max: float
+    ratio_rmse: float
+    mde_iroas: float = float("nan")
 
 
 @dataclass(frozen=True)
@@ -115,6 +162,10 @@ class MDEPoint:
     ratio_mde_absolute : float
         That numerator's MDE on the outcome scale, the multiplier times
         ``ratio_se``.
+    trimmed : TrimmedMatchPower or None
+        Trimmed Match's error and minimum detectable return at this horizon,
+        by simulation; ``None`` unless the analysis was given
+        ``power_simulations``.
     """
 
     post_periods: int
@@ -124,6 +175,7 @@ class MDEPoint:
     mde_iroas: float = float("nan")
     ratio_se: float = float("nan")
     ratio_mde_absolute: float = float("nan")
+    trimmed: Optional[TrimmedMatchPower] = None
 
 
 @dataclass(frozen=True)
@@ -201,39 +253,61 @@ class PangeoPower:
 
     def summary(self) -> pd.DataFrame:
         """Tidy table of MDE (% of baseline) by horizon: program + each arm, with the minimum detectable return on
-        spend beside each when the analysis has a budget."""
+        spend beside each when the analysis has a budget. With the Trimmed Match simulation, the program's
+        simulated root mean square error and, with a budget, each level's Trimmed Match minimum detectable return."""
+        trimmed = self._simulated()
         data: Dict[str, Any] = {
             "post_periods": list(self.post_periods),
             "program_mde_pct": [pt.mde_pct for pt in self.program.points],
             "program_mde_abs": [pt.mde_absolute for pt in self.program.points],
             "program_se": [pt.se for pt in self.program.points],
         }
+        if trimmed:
+            data["program_trimmed_rmse"] = [pt.trimmed.rmse for pt in self.program.points]
         if self.budget is not None:
             data["program_mde_iroas"] = [pt.mde_iroas for pt in self.program.points]
+            if trimmed:
+                data["program_trimmed_mde_iroas"] = [pt.trimmed.mde_iroas for pt in self.program.points]
         for arm, curve in self.arms.items():
             data[f"arm_{arm}_mde_pct"] = [pt.mde_pct for pt in curve.points]
             if self.budget is not None:
                 data[f"arm_{arm}_mde_iroas"] = [pt.mde_iroas for pt in curve.points]
+                if trimmed:
+                    data[f"arm_{arm}_trimmed_mde_iroas"] = [pt.trimmed.mde_iroas for pt in curve.points]
         return pd.DataFrame(data).set_index("post_periods")
 
-    def budget_for_iroas(self, iroas: float, post_periods: int, level: str = "program") -> float:
-        """The budget at which ``iroas`` is the minimum detectable return at horizon ``post_periods``:
-        ``ratio_mde_absolute * X / (iroas * spend_per_budget)``. It needs no budget on the analysis; ``nan`` for a horizon
-        not evaluated or a level with no treated market.
+    def _simulated(self) -> bool:
+        """Whether every point carries the Trimmed Match simulation."""
+        return all(pt.trimmed is not None for c in (self.program, *self.arms.values()) for pt in c.points)
+
+    def budget_for_iroas(self, iroas: float, post_periods: int, level: str = "program",
+                         estimator: str = "ratio") -> float:
+        """The budget at which ``iroas`` is the minimum detectable return at horizon ``post_periods``: for the
+        ratio, ``ratio_mde_absolute * X / (iroas * spend_per_budget)``; for Trimmed Match (``estimator="trimmed"``),
+        the same with the multiplier times the simulated ``trimmed.rmse`` in place of ``ratio_mde_absolute``. It
+        needs no budget on the analysis; ``nan`` for a horizon not evaluated, a level with no treated market, or a
+        Trimmed Match error the simulation could not measure.
 
         Raises
         ------
         MlsynthConfigError
-            If ``iroas`` is not finite and positive.
+            If ``iroas`` is not finite and positive, ``estimator`` is not ``"ratio"`` or ``"trimmed"``, or
+            ``estimator="trimmed"`` on an analysis without the simulation (``power_simulations``).
         """
         iroas = float(iroas)
         if not (np.isfinite(iroas) and iroas > 0.0):
             raise MlsynthConfigError(f"PANGEO power: iroas must be finite and positive, not {iroas!r}.")
+        if estimator not in ("ratio", "trimmed"):
+            raise MlsynthConfigError(f"PANGEO power: estimator must be 'ratio' or 'trimmed', not {estimator!r}.")
+        if estimator == "trimmed" and not self._simulated():
+            raise MlsynthConfigError(
+                "PANGEO power: the Trimmed Match budget needs the simulation; set power_simulations (e.g. 200).")
         curve = self.program if level == "program" else self.arms[level]
         pt = next((p for p in curve.points if p.post_periods == post_periods), None)
         if pt is None:
             return float("nan")
-        return float(pt.ratio_mde_absolute * pt.post_periods / (iroas * curve.spend_per_budget))
+        mde = pt.ratio_mde_absolute if estimator == "ratio" else self.metadata["multiplier"] * pt.trimmed.rmse
+        return float(mde * pt.post_periods / (iroas * curve.spend_per_budget))
 
     def power_for_effect(
         self, effect_pct: float, post_periods: int, level: str = "program",
@@ -333,6 +407,17 @@ def _check_budget(budget: float) -> float:
     return budget
 
 
+def _trimmed_with_budget(t: Optional[TrimmedMatchPower], mult: float, post_periods: int,
+                         budget: Optional[float], spend_per_budget: float) -> Optional[TrimmedMatchPower]:
+    """``t`` with Trimmed Match's minimum detectable return at ``budget``, ``mult * rmse * X / (budget *
+    spend_per_budget)``: ``nan`` without a budget, ``None`` for a point without the simulation."""
+    if t is None:
+        return None
+    if budget is None:
+        return replace(t, mde_iroas=float("nan"))
+    return replace(t, mde_iroas=float(mult * t.rmse * post_periods / (budget * spend_per_budget)))
+
+
 def power_with_budget(power: PangeoPower, budget: float) -> PangeoPower:
     """``power`` with every MDE also stated as a minimum detectable return on spend at ``budget``: the total change
     in spend over the post periods across the program's treated markets, spent in proportion to their aggregation
@@ -344,10 +429,12 @@ def power_with_budget(power: PangeoPower, budget: float) -> PangeoPower:
         If ``budget`` is not finite and positive.
     """
     budget = _check_budget(budget)
+    mult = power.metadata["multiplier"]
 
     def curve(c: PowerCurve) -> PowerCurve:
         points = [replace(pt, mde_iroas=float(pt.ratio_mde_absolute * pt.post_periods
-                                              / (budget * c.spend_per_budget)))
+                                              / (budget * c.spend_per_budget)),
+                          trimmed=_trimmed_with_budget(pt.trimmed, mult, pt.post_periods, budget, c.spend_per_budget))
                   for pt in c.points]
         return replace(c, points=points)
 

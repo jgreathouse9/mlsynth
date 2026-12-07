@@ -1,0 +1,666 @@
+"""Trimmed Match power by simulation (PANGEO_ROADMAP.md, phase 5, "Estimators by simulation").
+
+Trimmed Match has no closed-form variance, so with ``power_simulations > 0`` PANGEO measures its error by
+simulation on the held-out window, the residuals the closed form reads (``SupergeoPair.ratio_resid``, plain
+difference-in-differences fit on the estimation window E and evaluated on the blank window B). For each horizon X,
+every run of X consecutive held-out periods is one window; pair k's contrast with no effect is its residuals' mean
+over the window, d_k. A draw flips each pair's coin, A_k = +-1, so pair k enters Trimmed Match with the response
+contrast w_k A_k d_k and the spend contrast its frozen treated half receives, w_k s_k / sum_j w_j s_j, where w_k is
+the pair's share of the level's weight and s_k = sum omega^2 / sum omega over its treated half (1 without weights),
+the closed form's spend per unit of budget (``power._spend_share``). The estimate is then the error, on the scale of
+``MDEPoint.ratio_se``: the iROAS error times the denominator B g / X. With no trimming it is sum_k w_k A_k d_k, whose
+root mean square over every coin pattern is sqrt(sum_k w_k^2 d_k^2), the ratio's exact spread.
+
+The tests recompute each quantity from that description, not from the module's code.
+"""
+from __future__ import annotations
+
+import dataclasses
+import functools
+import itertools
+import math
+import types
+import warnings
+
+import numpy as np
+import pytest
+from hypothesis import HealthCheck, given, settings, strategies as st
+
+import mlsynth.estimators.pangeo as pangeo_estimator
+from mlsynth import PANGEO
+from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
+from mlsynth.utils.pangeo_helpers import make_seasonal_sales_panel, trimmed_power
+from mlsynth.utils.pangeo_helpers.power import (
+    TrimmedMatchPower,
+    compute_pangeo_power,
+    power_with_budget,
+)
+from mlsynth.utils.pangeo_helpers.structures import SupergeoPair
+from mlsynth.utils.pangeo_helpers.trimmed_match import fit_trimmed_match
+from mlsynth.utils.pangeo_helpers.trimmed_power import simulate_trimmed_power
+
+_BUDGET = 25_000.0
+_PROPS = settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+
+
+# --- fixtures ----------------------------------------------------------------------------------------------------------
+
+def _cfg(**kw):
+    df = make_seasonal_sales_panel(units_per_arm=6, arms=("A", "B"), T=60, seed=0, covariates=True)
+    cfg = dict(df=df, outcome="sales", arm="arm", unitid="unit", time="time", max_supergeo_size=2,
+               display_graphs=False, power_post_periods=[2, 4])
+    cfg.update(kw)
+    return cfg
+
+
+@functools.lru_cache(maxsize=None)
+def _fit(sims: int = 20, budget: float | None = _BUDGET, Q: int = 2, weighted: bool = False, arms=("A", "B")):
+    df = make_seasonal_sales_panel(units_per_arm=6, arms=arms, T=60, seed=0, covariates=True)
+    cfg = dict(df=df, outcome="sales", arm="arm", unitid="unit", time="time", max_supergeo_size=Q,
+               display_graphs=False, power_post_periods=[2, 4, 30])
+    if sims:
+        cfg["power_simulations"] = sims
+    if budget is not None:
+        cfg["power_budget"] = budget
+    if weighted:
+        cfg["weight_col"] = "population"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return PANGEO(cfg).fit()
+
+
+def _curves(power):
+    return [("program", power.program)] + [(str(a), c) for a, c in power.arms.items()]
+
+
+def _design(seed, sizes, n_b, *, scale=1.0):
+    """Pairs with the given (treated, control) half sizes and heavy-tailed held-out plain-DiD residuals."""
+    rng = np.random.default_rng(seed)
+    pairs, u = [], 0
+    for k, (nt, nc) in enumerate(sizes):
+        t = [f"m{u + i}" for i in range(nt)]
+        u += nt
+        c = [f"m{u + i}" for i in range(nc)]
+        u += nc
+        yt = rng.normal(100.0, 1.0, n_b + 6)
+        pairs.append(SupergeoPair(
+            treatment=t, control=c, gap_variance=1.0, parallelism_r2=0.5, treatment_mean=yt,
+            control_mean=yt + rng.normal(0.0, 1.0, n_b + 6), holdout_resid=rng.normal(0.0, 1.0, n_b),
+            ratio_resid=scale * (1.0 + k) * rng.standard_t(2, n_b)))
+    return pairs
+
+
+def _arms(pairs, split=None):
+    split = len(pairs) if split is None else split
+    out = {"A": types.SimpleNamespace(pairs=pairs[:split])}
+    if split < len(pairs):
+        out["B"] = types.SimpleNamespace(pairs=pairs[split:])
+    return out
+
+
+def _weights(pairs, seed=0):
+    rng = np.random.default_rng(seed)
+    return {m: float(rng.uniform(1.0, 9.0)) for p in pairs for m in list(p.treatment) + list(p.control)}
+
+
+def _power(designs, X=(2, 4), weights=None, budget=None):
+    return compute_pangeo_power(designs, post_periods=list(X), unit_weights=weights, budget=budget)
+
+
+def _sim(designs, X=(2, 4), weights=None, budget=None, **kw):
+    kw.setdefault("draws", 200)
+    return simulate_trimmed_power(_power(designs, X, weights, budget), designs, unit_weights=weights, **kw)
+
+
+def _pair_shares(pairs, weights):
+    """w_k: the pair's markets' total weight (their count without weights) over the level's."""
+    if weights is None:
+        w = np.array([len(p.treatment) + len(p.control) for p in pairs], dtype=float)
+    else:
+        w = np.array([sum(weights[m] for m in list(p.treatment) + list(p.control)) for p in pairs])
+    return w / w.sum()
+
+
+def _spend_shares(pairs, weights):
+    """s_k: sum omega^2 / sum omega over the treated half (1 without weights)."""
+    if weights is None:
+        return np.ones(len(pairs))
+    return np.array([sum(weights[m] ** 2 for m in p.treatment) / sum(weights[m] for m in p.treatment)
+                     for p in pairs])
+
+
+def _windows(pairs, X):
+    D = np.array([np.asarray(p.ratio_resid, dtype=float) for p in pairs])
+    return [D[:, j:j + X].mean(axis=1) for j in range(D.shape[1] - X + 1)]
+
+
+def _expected(pairs, X, weights=None, **fit_kw):
+    """(pooled, per-window) root mean square of Trimmed Match's error over every coin pattern, recomputed."""
+    wn = _pair_shares(pairs, weights)
+    s = _spend_shares(pairs, weights)
+    x = wn * s / np.sum(wn * s)
+    per = []
+    for d in _windows(pairs, X):
+        errs = [fit_trimmed_match(wn * np.array(A) * d, x, **fit_kw).estimate
+                for A in itertools.product((-1.0, 1.0), repeat=len(pairs))]
+        per.append(float(np.mean(np.square(errs))))
+    return math.sqrt(float(np.mean(per))), np.sqrt(per)
+
+
+def _ratio_spread(pairs, X, weights=None):
+    wn = _pair_shares(pairs, weights)
+    return math.sqrt(float(np.mean([np.sum((wn * d) ** 2) for d in _windows(pairs, X)])))
+
+
+def _same(a: TrimmedMatchPower, b: TrimmedMatchPower) -> bool:
+    for f in dataclasses.fields(TrimmedMatchPower):
+        u, v = getattr(a, f.name), getattr(b, f.name)
+        if isinstance(u, float) and math.isnan(u):
+            if not (isinstance(v, float) and math.isnan(v)):
+                return False
+        elif u != v:
+            return False
+    return True
+
+
+# --- smoke -------------------------------------------------------------------------------------------------------------
+
+def test_smoke_power_simulations_attach_trimmed_match_power_to_every_level_and_horizon():
+    res = _fit()
+    for _, curve in _curves(res.power):
+        for pt in curve.points[:2]:
+            t = pt.trimmed
+            assert isinstance(t, TrimmedMatchPower)
+            assert t.windows > 0 and t.draws > 0
+            assert np.isfinite([t.rmse, t.rmse_median, t.rmse_max, t.ratio_rmse, t.mde_iroas]).all()
+            assert t.rmse > 0.0 and t.ratio_rmse > 0.0
+    assert res.power.metadata["trimmed_simulation"] == {
+        "draws": 20, "seed": 0, "trim_rate": None, "max_trim_rate": 0.25, "rule": "paper"}
+
+
+def test_the_simulation_is_off_by_default():
+    res = _fit(sims=0)
+    assert all(pt.trimmed is None for _, curve in _curves(res.power) for pt in curve.points)
+    assert "trimmed_simulation" not in res.power.metadata
+    assert PANGEO(_cfg()).config.power_simulations == 0
+
+
+def test_trim_settings_serve_the_simulation_without_trimmed_match_or_a_post_period(monkeypatch):
+    seen = {}
+    real = pangeo_estimator.simulate_trimmed_power
+
+    def spy(power, designs, **kw):
+        seen.update(kw)
+        return real(power, designs, **kw)
+
+    monkeypatch.setattr(pangeo_estimator, "simulate_trimmed_power", spy)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        res = PANGEO(_cfg(power_simulations=8, trim_rate=0.0, max_trim_rate=0.2, trim_rule="reference")).fit()
+    assert seen == {"draws": 8, "unit_weights": None, "trim_rate": 0.0, "max_trim_rate": 0.2, "rule": "reference"}
+    assert res.power.metadata["trimmed_simulation"] == {
+        "draws": 8, "seed": 0, "trim_rate": 0.0, "max_trim_rate": 0.2, "rule": "reference"}
+    assert res.effects is None
+
+
+# --- unit: what is simulated -------------------------------------------------------------------------------------------
+
+def test_with_no_trimming_and_every_pattern_the_rmse_is_the_ratios_exact_spread():
+    pairs = _design(0, [(1, 1)] * 4, n_b=7)
+    t = _sim(_arms(pairs), X=(3,), draws=16, trim_rate=0.0).program.points[0].trimmed
+    assert (t.exact, t.draws, t.windows) == (True, 16, 5)
+    want = _ratio_spread(pairs, 3)
+    assert t.ratio_rmse == pytest.approx(want, rel=1e-12)
+    assert t.rmse == pytest.approx(want, rel=1e-9)
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+@pytest.mark.parametrize("trim", [dict(), dict(trim_rate=0.2), dict(rule="reference"), dict(max_trim_rate=0.1)])
+def test_the_errors_are_trimmed_match_on_the_coins_and_the_frozen_spend(weighted, trim):
+    pairs = _design(1, [(1, 1), (2, 1), (1, 2), (2, 2), (1, 1), (3, 1)], n_b=6)
+    weights = _weights(pairs) if weighted else None
+    t = _sim(_arms(pairs), X=(2,), weights=weights, draws=64, **trim).program.points[0].trimmed
+    pooled, per = _expected(pairs, 2, weights, **trim)
+    assert t.exact and t.draws == 64
+    assert t.rmse == pytest.approx(pooled, rel=1e-9)
+    assert t.rmse_median == pytest.approx(float(np.median(per)), rel=1e-9)
+    assert t.rmse_max == pytest.approx(float(np.max(per)), rel=1e-9)
+    assert t.ratio_rmse == pytest.approx(_ratio_spread(pairs, 2, weights), rel=1e-12)
+
+
+def test_the_error_is_the_iroas_error_of_the_spend_the_budget_buys_times_the_denominator():
+    """End to end in the estimator's units: B spent over X periods on the program's treated markets in proportion
+    to weight gives pair k the spend contrast dS_k = B s_k / (X Omega_T), Omega_T the treated markets' total
+    weight; Trimmed Match on (w_k A_k d_k, w_k dS_k) is the iROAS error, and its root mean square times the
+    multiplier is the minimum detectable return."""
+    pairs = _design(2, [(1, 1), (2, 1), (1, 2), (2, 2), (1, 1), (1, 3), (2, 1)], n_b=6)
+    weights = _weights(pairs, 3)
+    designs = _arms(pairs, 4)
+    X = 3
+    power = _sim(designs, X=(X,), weights=weights, budget=_BUDGET, draws=128)
+    omega_t = sum(weights[m] for p in pairs for m in p.treatment)
+    mult = power.metadata["multiplier"]
+    for level, curve in _curves(power):
+        lp = pairs if level == "program" else designs[level].pairs
+        wn = _pair_shares(lp, weights)
+        dS = _BUDGET * _spend_shares(lp, weights) / (X * omega_t)
+        errs = [fit_trimmed_match(wn * np.array(A) * d, wn * dS).estimate
+                for d in _windows(lp, X) for A in itertools.product((-1.0, 1.0), repeat=len(lp))]
+        iroas_rmse = math.sqrt(float(np.mean(np.square(errs))))
+        t = curve.points[0].trimmed
+        assert t.exact
+        assert t.mde_iroas == pytest.approx(mult * iroas_rmse, rel=1e-9)
+        assert t.rmse * X / (_BUDGET * curve.spend_per_budget) == pytest.approx(iroas_rmse, rel=1e-9)
+
+
+def test_the_windows_are_every_run_of_x_held_out_periods():
+    pairs = _design(3, [(1, 1)] * 5, n_b=9)
+    power = _sim(_arms(pairs), X=(0, 1, 4, 9, 10), draws=32)
+    got = [pt.trimmed.windows for pt in power.program.points]
+    assert got == [0, 9, 6, 1, 0]
+    one = power.program.points[3].trimmed
+    assert one.rmse == pytest.approx(one.rmse_median) and one.rmse == pytest.approx(one.rmse_max)
+    for none in (power.program.points[0].trimmed, power.program.points[4].trimmed):
+        assert (none.draws, none.exact) == (0, False)
+        assert math.isnan(none.rmse) and math.isnan(none.ratio_rmse) and math.isnan(none.rmse_max)
+        assert math.isnan(none.rmse_median)
+
+
+def test_every_pattern_is_drawn_once_when_there_are_no_more_than_the_draws():
+    pairs = _design(4, [(1, 1)] * 8, n_b=5)
+    power = _sim(_arms(pairs, 3), X=(2,), draws=200)
+    assert (power.arms["A"].points[0].trimmed.draws, power.arms["A"].points[0].trimmed.exact) == (8, True)
+    assert (power.arms["B"].points[0].trimmed.draws, power.arms["B"].points[0].trimmed.exact) == (32, True)
+    assert (power.program.points[0].trimmed.draws, power.program.points[0].trimmed.exact) == (200, False)
+
+
+def test_the_seed_fixes_the_draws():
+    pairs = _design(5, [(1, 1)] * 9, n_b=6)
+    a = _sim(_arms(pairs), X=(2,), draws=50, seed=7).program.points[0].trimmed
+    b = _sim(_arms(pairs), X=(2,), draws=50, seed=7).program.points[0].trimmed
+    c = _sim(_arms(pairs), X=(2,), draws=50, seed=8).program.points[0].trimmed
+    assert _same(a, b)
+    assert c.rmse != a.rmse
+    assert c.ratio_rmse == a.ratio_rmse
+
+
+def test_the_estimate_does_not_depend_on_the_fits_interval_level():
+    """The simulation keeps only the estimate, which the interval's level does not move: section 6 chooses the
+    trim by the 50% interval, and the root of the trimmed mean involves no threshold."""
+    rng = np.random.default_rng(6)
+    for rule, kw in [("paper", {}), ("paper", dict(trim_rate=0.1)), ("reference", {})]:
+        for _ in range(20):
+            n = int(rng.integers(4, 30))
+            y, x = rng.standard_t(2, n), rng.uniform(0.2, 3.0, n)
+            ests = {fit_trimmed_match(y, x, level=lv, rule=rule, **kw).estimate for lv in (0.5, 0.8, 0.95)}
+            assert len(ests) == 1
+
+
+def test_one_arm_shares_the_programs_simulation(monkeypatch):
+    rows = []
+    real_one, real_batch = trimmed_power.fit_trimmed_match, trimmed_power.fit_trimmed_match_batch
+    monkeypatch.setattr(trimmed_power, "fit_trimmed_match", lambda y, x, **kw: rows.append(1) or real_one(y, x, **kw))
+    monkeypatch.setattr(trimmed_power, "fit_trimmed_match_batch",
+                        lambda Y, x, **kw: rows.extend([1] * len(Y)) or real_batch(Y, x, **kw))
+    pairs = _design(7, [(1, 1), (2, 1), (1, 1), (1, 2), (2, 2), (1, 1), (1, 1), (2, 1)], n_b=5)
+    power = _sim(_arms(pairs), X=(2,), draws=30)
+    assert _same(power.arms["A"].points[0].trimmed, power.program.points[0].trimmed)
+    assert len(rows) == 30 * 4
+
+
+def test_a_common_spend_contrast_takes_the_batched_fit(monkeypatch):
+    calls = {"one": 0, "batch": 0}
+    real_one, real_batch = trimmed_power.fit_trimmed_match, trimmed_power.fit_trimmed_match_batch
+
+    def one(y, x, **kw):
+        calls["one"] += 1
+        return real_one(y, x, **kw)
+
+    def batch(Y, x, **kw):
+        calls["batch"] += 1
+        return real_batch(Y, x, **kw)
+
+    monkeypatch.setattr(trimmed_power, "fit_trimmed_match", one)
+    monkeypatch.setattr(trimmed_power, "fit_trimmed_match_batch", batch)
+    pairs = _design(8, [(1, 1)] * 9, n_b=6)
+    got = _sim(_arms(pairs), X=(2, 3), draws=40).program.points
+    assert calls == {"one": 0, "batch": 2}
+    monkeypatch.setattr(trimmed_power, "fit_trimmed_match_batch", real_batch)
+    calls["batch"] = 0
+    varying = _design(8, [(1, 1)] * 8 + [(2, 1)], n_b=6)
+    _sim(_arms(varying), X=(2,), draws=40)
+    assert calls == {"one": 5 * 40, "batch": 0}
+    # the batched path's errors are the per-draw fit's
+    wn = _pair_shares(pairs, None)
+    signs = np.random.default_rng(0).choice((-1.0, 1.0), size=(40, 9))
+    for pt, X in zip(got, (2, 3)):
+        errs = [real_one(wn * A * d, np.full(9, 1.0 / 9)).estimate for d in _windows(pairs, X) for A in signs]
+        assert pt.trimmed.rmse == pytest.approx(math.sqrt(float(np.mean(np.square(errs)))), rel=1e-12)
+
+
+@pytest.mark.parametrize("elements", [1, 7, 50])
+def test_the_batched_fit_takes_the_draws_in_chunks(monkeypatch, elements):
+    """A bounded number of responses per batched call, every draw fitted once, in order."""
+    pairs = _design(20, [(1, 1)] * 9, n_b=6)
+    whole = _sim(_arms(pairs), X=(2,), draws=13).program.points[0].trimmed
+    sizes = []
+    real = trimmed_power.fit_trimmed_match_batch
+    monkeypatch.setattr(trimmed_power, "_BATCH_ELEMENTS", elements)
+    monkeypatch.setattr(trimmed_power, "fit_trimmed_match_batch",
+                        lambda Y, x, **kw: sizes.append(len(Y)) or real(Y, x, **kw))
+    chunked = _sim(_arms(pairs), X=(2,), draws=13).program.points[0].trimmed
+    assert _same(chunked, whole)
+    step = max(1, elements // 9)
+    assert sizes == [step] * (65 // step) + ([65 % step] if 65 % step else [])
+
+
+def test_the_simulated_pairs_are_the_levels_own_with_the_programs_coins_unshared():
+    """Each level is simulated on its own pairs, with weights renormalised over them."""
+    pairs = _design(9, [(1, 1), (2, 1), (1, 1), (1, 2), (2, 2)], n_b=5)
+    designs = _arms(pairs, 2)
+    power = _sim(designs, X=(2,), draws=64)
+    for name in ("A", "B"):
+        t = power.arms[name].points[0].trimmed
+        assert t.rmse == pytest.approx(_expected(designs[name].pairs, 2)[0], rel=1e-9)
+        assert t.ratio_rmse == pytest.approx(_ratio_spread(designs[name].pairs, 2), rel=1e-12)
+
+
+# --- unit: the minimum detectable return -------------------------------------------------------------------------------
+
+def test_the_minimum_detectable_return_is_the_multiplier_times_the_rmse_over_the_denominator():
+    res = _fit()
+    mult = res.power.metadata["multiplier"]
+    for _, curve in _curves(res.power):
+        for pt in curve.points[:2]:
+            want = mult * pt.trimmed.rmse * pt.post_periods / (_BUDGET * curve.spend_per_budget)
+            assert pt.trimmed.mde_iroas == pytest.approx(want, rel=1e-12)
+
+
+def test_without_a_budget_the_minimum_detectable_return_is_nan_and_the_rmse_is_the_same():
+    a, b = _fit(budget=None), _fit()
+    for (_, ca), (_, cb) in zip(_curves(a.power), _curves(b.power)):
+        for pa, pb in zip(ca.points, cb.points):
+            assert math.isnan(pa.trimmed.mde_iroas)
+            assert _same(pa.trimmed, dataclasses.replace(pb.trimmed, mde_iroas=math.nan))
+
+
+def test_the_budget_can_come_before_or_after_the_simulation():
+    pairs = _design(10, [(1, 1), (2, 1), (1, 2), (1, 1), (2, 2)], n_b=6)
+    weights = _weights(pairs, 1)
+    designs = _arms(pairs, 3)
+    power = _power(designs, weights=weights)
+    kw = dict(draws=32, unit_weights=weights)
+    first = power_with_budget(simulate_trimmed_power(power, designs, **kw), _BUDGET)
+    then = simulate_trimmed_power(power_with_budget(power, _BUDGET), designs, **kw)
+    for (_, ca), (_, cb) in zip(_curves(first), _curves(then)):
+        for pa, pb in zip(ca.points, cb.points):
+            assert _same(pa.trimmed, pb.trimmed)
+            assert np.isfinite(pa.trimmed.mde_iroas)
+
+
+def test_the_budget_for_a_trimmed_match_return():
+    res = _fit(budget=None)
+    power = res.power
+    mult = power.metadata["multiplier"]
+    for level, curve in _curves(power):
+        pt = curve.points[1]
+        b = power.budget_for_iroas(2.0, pt.post_periods, level=level, estimator="trimmed")
+        assert b == pytest.approx(mult * pt.trimmed.rmse * pt.post_periods / (2.0 * curve.spend_per_budget),
+                                  rel=1e-12)
+        back = power_with_budget(power, b)
+        got = back.program if level == "program" else back.arms[level]
+        assert got.points[1].trimmed.mde_iroas == pytest.approx(2.0, rel=1e-12)
+    assert power.budget_for_iroas(2.0, 4) == power.budget_for_iroas(2.0, 4, estimator="ratio")
+    assert math.isnan(power.budget_for_iroas(2.0, 7, estimator="trimmed"))
+
+
+def test_the_summary_reports_trimmed_match():
+    res = _fit()
+    s = res.power.summary()
+    same = np.testing.assert_array_equal       # nan where the horizon outruns the held-out window
+    same(s["program_trimmed_rmse"].to_numpy(), [pt.trimmed.rmse for pt in res.power.program.points])
+    same(s["program_trimmed_mde_iroas"].to_numpy(), [pt.trimmed.mde_iroas for pt in res.power.program.points])
+    for arm, curve in res.power.arms.items():
+        same(s[f"arm_{arm}_trimmed_mde_iroas"].to_numpy(), [pt.trimmed.mde_iroas for pt in curve.points])
+    assert np.isfinite(s["program_trimmed_mde_iroas"].to_numpy()[:2]).all()
+    plain = _fit(budget=None).power.summary()
+    assert "program_trimmed_rmse" in plain and "program_trimmed_mde_iroas" not in plain
+    assert not any("trimmed" in c for c in _fit(sims=0).power.summary().columns)
+
+
+def test_the_fit_simulates_its_own_design():
+    """The estimator hands the simulation its frozen design and weights: the same numbers as a direct call."""
+    for weighted in (False, True):
+        res = _fit(weighted=weighted, budget=None)
+        df = make_seasonal_sales_panel(units_per_arm=6, arms=("A", "B"), T=60, seed=0, covariates=True)
+        weights = df.groupby("unit")["population"].mean().to_dict() if weighted else None
+        stripped = dataclasses.replace(
+            res.power, program=dataclasses.replace(res.power.program, points=[
+                dataclasses.replace(p, trimmed=None) for p in res.power.program.points]),
+            arms={a: dataclasses.replace(c, points=[dataclasses.replace(p, trimmed=None) for p in c.points])
+                  for a, c in res.power.arms.items()})
+        again = simulate_trimmed_power(stripped, res.arm_designs, draws=20, unit_weights=weights)
+        for (_, ca), (_, cb) in zip(_curves(res.power), _curves(again)):
+            for pa, pb in zip(ca.points, cb.points):
+                assert _same(pa.trimmed, pb.trimmed)
+
+
+# --- edge cases --------------------------------------------------------------------------------------------------------
+
+def test_a_level_with_one_pair_has_no_trimmed_match_but_has_its_ratio_spread():
+    pairs = _design(11, [(1, 1)] * 5, n_b=6)
+    power = _sim(_arms(pairs, 4), X=(2,), draws=16)
+    t = power.arms["B"].points[0].trimmed
+    assert (t.draws, t.exact, t.windows) == (0, False, 5)
+    assert math.isnan(t.rmse) and math.isnan(t.rmse_median) and math.isnan(t.rmse_max) and math.isnan(t.mde_iroas)
+    assert t.ratio_rmse == pytest.approx(_ratio_spread(pairs[4:], 2), rel=1e-12)
+    assert np.isfinite(power.program.points[0].trimmed.rmse)
+
+
+def test_a_level_with_no_pairs():
+    pairs = _design(12, [(1, 1)] * 4, n_b=6)
+    designs = {"A": types.SimpleNamespace(pairs=pairs), "empty": types.SimpleNamespace(pairs=[])}
+    t = _sim(designs, X=(2,), draws=16).arms["empty"].points[0].trimmed
+    assert (t.windows, t.draws, t.exact) == (0, 0, False)
+    assert math.isnan(t.rmse) and math.isnan(t.ratio_rmse)
+
+
+def test_residuals_of_zero_give_errors_of_zero():
+    pairs = [dataclasses.replace(p, ratio_resid=np.zeros(6)) for p in _design(13, [(1, 1), (2, 1), (1, 1)], 6)]
+    t = _sim(_arms(pairs), X=(2,), budget=_BUDGET, draws=8).program.points[0].trimmed
+    assert (t.rmse, t.rmse_max, t.ratio_rmse, t.mde_iroas) == (0.0, 0.0, 0.0, 0.0)
+
+
+def test_a_pair_without_a_ratio_residual_falls_back_to_its_centred_full_pre_gap():
+    pairs = _design(14, [(1, 1)] * 3, n_b=6)
+    short = dataclasses.replace(pairs[0], ratio_resid=np.zeros(1))
+    gap = np.asarray(short.treatment_mean) - np.asarray(short.control_mean)
+    full = dataclasses.replace(pairs[0], ratio_resid=gap - gap.mean())
+    a = _sim(_arms([short] + pairs[1:]), X=(2,), draws=8).program.points[0].trimmed
+    b = _sim(_arms([full] + pairs[1:]), X=(2,), draws=8).program.points[0].trimmed
+    assert a.windows == 0 and b.windows == 0      # the other pairs' 6 periods against the fallback's 12
+    pairs12 = [dataclasses.replace(p, ratio_resid=np.resize(p.ratio_resid, 12)) for p in pairs[1:]]
+    a = _sim(_arms([short] + pairs12), X=(2,), draws=8).program.points[0].trimmed
+    b = _sim(_arms([full] + pairs12), X=(2,), draws=8).program.points[0].trimmed
+    assert a.windows == 11 and _same(a, b)
+
+
+def test_supergeo_pairs_of_unequal_halves_are_simulated():
+    res = _fit()
+    sizes = {(len(p.treatment), len(p.control)) for d in res.arm_designs.values() for p in d.pairs}
+    assert len(sizes) > 1
+    assert all(np.isfinite(pt.trimmed.rmse) for _, c in _curves(res.power) for pt in c.points[:2])
+
+
+# --- failure -----------------------------------------------------------------------------------------------------------
+
+def test_a_fixed_trim_that_leaves_fewer_than_two_pairs_is_reported_with_its_level():
+    pairs = _design(15, [(1, 1)] * 7, n_b=5)
+    with pytest.raises(MlsynthDataError, match=r"level 'B'.*fewer than two pairs"):
+        _sim(_arms(pairs, 4), X=(2,), draws=8, trim_rate=0.25)
+
+
+@pytest.mark.parametrize("draws", [0, -3, 2.5, True, "200", None])
+def test_draws_must_be_a_positive_integer(draws):
+    pairs = _design(17, [(1, 1)] * 4, n_b=5)
+    with pytest.raises(MlsynthConfigError, match="draws must be a positive integer"):
+        _sim(_arms(pairs), X=(2,), draws=draws)
+
+
+@pytest.mark.parametrize("seed", [-1, 1.5, True, None])
+def test_the_seed_must_be_a_non_negative_integer(seed):
+    pairs = _design(17, [(1, 1)] * 4, n_b=5)
+    with pytest.raises(MlsynthConfigError, match="seed must be a non-negative integer"):
+        _sim(_arms(pairs), X=(2,), draws=8, seed=seed)
+
+
+@pytest.mark.parametrize("kw, what", [
+    (dict(rule="median"), "rule must be 'paper' or 'reference'"),
+    (dict(trim_rate=-0.1), "trim_rate must be a number in"),
+    (dict(trim_rate=0.5, max_trim_rate=0.49), "trim_rate must be a number in"),
+    (dict(trim_rate=float("nan")), "trim_rate must be a number in"),
+    (dict(trim_rate="0.1"), "trim_rate must be a number in"),
+    (dict(max_trim_rate=0.5), "max_trim_rate must be a number in"),
+    (dict(max_trim_rate=-0.01), "max_trim_rate must be a number in"),
+    (dict(max_trim_rate=True), "max_trim_rate must be a number in"),
+    (dict(trim_rate=0.3, max_trim_rate=0.2), "exceeds max_trim_rate"),
+])
+def test_the_trim_settings_are_checked_before_any_fit(kw, what):
+    """A level with one pair runs no fit, so these are refused by the simulation's own check."""
+    pairs = _design(17, [(1, 1)], n_b=5)
+    with pytest.raises(MlsynthConfigError, match=what):
+        _sim(_arms(pairs), X=(2,), draws=8, **kw)
+
+
+def test_the_design_must_be_the_analysiss():
+    pairs = _design(18, [(1, 1)] * 6, n_b=5)
+    power = _power(_arms(pairs, 3))
+    with pytest.raises(MlsynthDataError, match="arms are not the power analysis's"):
+        simulate_trimmed_power(power, {"A": types.SimpleNamespace(pairs=pairs)}, draws=8)
+
+
+def test_a_unit_without_a_weight_is_reported():
+    pairs = _design(19, [(1, 1)] * 4, n_b=5)
+    weights = _weights(pairs)
+    power = _power(_arms(pairs), weights=weights)
+    weights.pop(pairs[2].control[0])
+    with pytest.raises(MlsynthDataError, match="has no aggregation weight"):
+        simulate_trimmed_power(power, _arms(pairs), draws=8, unit_weights=weights)
+
+
+def test_the_budget_for_a_trimmed_match_return_needs_the_simulation():
+    with pytest.raises(MlsynthConfigError, match="power_simulations"):
+        _fit(sims=0, budget=None).power.budget_for_iroas(2.0, 4, estimator="trimmed")
+
+
+def test_an_unknown_estimator_is_refused():
+    with pytest.raises(MlsynthConfigError, match="estimator must be 'ratio' or 'trimmed'"):
+        _fit(budget=None).power.budget_for_iroas(2.0, 4, estimator="median")
+
+
+@pytest.mark.parametrize("sims", [-1, 2.5, True, False, "many"])
+def test_the_config_refuses_a_count_that_is_not_a_whole_number_of_draws(sims):
+    with pytest.raises(MlsynthConfigError, match="power_simulations"):
+        PANGEO(_cfg(power_simulations=sims))
+
+
+def test_the_simulation_needs_the_power_analysis():
+    with pytest.raises(MlsynthConfigError, match="power_simulations needs compute_power"):
+        PANGEO(_cfg(power_simulations=20, compute_power=False))
+
+
+@pytest.mark.parametrize("kw", [dict(trim_rate=0.1), dict(max_trim_rate=0.3), dict(trim_rule="reference")])
+def test_trim_settings_without_trimmed_match_or_the_simulation_are_refused(kw):
+    with pytest.raises(MlsynthConfigError, match="need trimmed_match=True or power_simulations"):
+        PANGEO(_cfg(power_simulations=0, **kw))
+
+
+# --- properties --------------------------------------------------------------------------------------------------------
+
+_SIZES = st.lists(st.sampled_from([(1, 1), (1, 1), (2, 1), (1, 2), (2, 2), (3, 1)]), min_size=2, max_size=6)
+
+
+@_PROPS
+@given(seed=st.integers(0, 10_000), sizes=_SIZES, n_b=st.integers(2, 8), X=st.integers(1, 9),
+       weighted=st.booleans())
+def test_property_no_trimming_over_every_pattern_is_the_ratios_exact_spread(seed, sizes, n_b, X, weighted):
+    pairs = _design(seed, sizes, n_b)
+    weights = _weights(pairs, seed) if weighted else None
+    t = _sim(_arms(pairs), X=(X,), weights=weights, draws=2 ** len(pairs), trim_rate=0.0).program.points[0].trimmed
+    if X > n_b:
+        assert t.windows == 0 and math.isnan(t.rmse) and math.isnan(t.ratio_rmse)
+        return
+    assert t.exact and t.windows == n_b - X + 1
+    want = _ratio_spread(pairs, X, weights)
+    assert t.ratio_rmse == pytest.approx(want, rel=1e-12, abs=0.0)
+    assert t.rmse == pytest.approx(want, rel=1e-9, abs=0.0)
+
+
+@_PROPS
+@given(seed=st.integers(0, 10_000), sizes=_SIZES, n_b=st.integers(2, 8), X=st.integers(1, 8),
+       draws=st.integers(1, 80), weighted=st.booleans(), rule=st.sampled_from(["paper", "reference"]))
+def test_property_the_window_summaries_order_and_pool(seed, sizes, n_b, X, draws, weighted, rule):
+    pairs = _design(seed, sizes, n_b)
+    weights = _weights(pairs, seed) if weighted else None
+    t = _sim(_arms(pairs), X=(X,), weights=weights, draws=draws, rule=rule).program.points[0].trimmed
+    if X > n_b:
+        return
+    assert t.draws == min(draws, 2 ** len(pairs)) if t.exact else t.draws == draws
+    assert t.exact == (2 ** len(pairs) <= draws)
+    assert 0.0 <= t.rmse_median <= t.rmse_max
+    assert t.rmse <= t.rmse_max * (1.0 + 1e-12)
+    if t.windows == 1:
+        assert t.rmse == pytest.approx(t.rmse_max, rel=1e-12)
+
+
+@_PROPS
+@given(seed=st.integers(0, 10_000), sizes=_SIZES, n_b=st.integers(2, 7), X=st.integers(1, 7),
+       c=st.sampled_from([1e-6, 0.5, -3.0, 1e5]), wscale=st.sampled_from([1e-3, 7.0, 1e4]),
+       rule=st.sampled_from(["paper", "reference"]))
+def test_property_errors_scale_with_the_residuals_and_ignore_the_weights_unit(seed, sizes, n_b, X, c, wscale, rule):
+    pairs = _design(seed, sizes, n_b)
+    weights = _weights(pairs, seed)
+    kw = dict(X=(X,), draws=2 ** len(pairs), rule=rule)
+    base = _sim(_arms(pairs), weights=weights, **kw).program.points[0].trimmed
+    if X > n_b:
+        return
+    scaled = [dataclasses.replace(p, ratio_resid=c * np.asarray(p.ratio_resid)) for p in pairs]
+    t = _sim(_arms(scaled), weights=weights, **kw).program.points[0].trimmed
+    for f in ("rmse", "rmse_median", "rmse_max", "ratio_rmse"):
+        assert getattr(t, f) == pytest.approx(abs(c) * getattr(base, f), rel=1e-7)
+    unit = {m: wscale * v for m, v in weights.items()}
+    t = _sim(_arms(pairs), weights=unit, **kw).program.points[0].trimmed
+    for f in ("rmse", "rmse_median", "rmse_max", "ratio_rmse"):
+        assert getattr(t, f) == pytest.approx(getattr(base, f), rel=1e-7)
+
+
+@_PROPS
+@given(seed=st.integers(0, 10_000), sizes=_SIZES, n_b=st.integers(2, 7), X=st.integers(1, 7),
+       perm_seed=st.integers(0, 1000))
+def test_property_the_pairs_order_does_not_matter_when_every_pattern_is_drawn(seed, sizes, n_b, X, perm_seed):
+    pairs = _design(seed, sizes, n_b)
+    order = np.random.default_rng(perm_seed).permutation(len(pairs))
+    kw = dict(X=(X,), draws=2 ** len(pairs))
+    a = _sim(_arms(pairs), **kw).program.points[0].trimmed
+    b = _sim(_arms([pairs[i] for i in order]), **kw).program.points[0].trimmed
+    if X > n_b:
+        return
+    for f in ("rmse", "rmse_median", "rmse_max", "ratio_rmse"):
+        assert getattr(b, f) == pytest.approx(getattr(a, f), rel=1e-9)
+
+
+@_PROPS
+@given(seed=st.integers(0, 10_000), n=st.integers(2, 40), theta=st.floats(-1e3, 1e3), c=st.floats(1e-3, 1e3),
+       rule=st.sampled_from(["paper", "reference"]), fixed=st.booleans())
+def test_property_trimmed_match_is_equivariant_so_nothing_is_injected_and_spend_is_normalised(
+        seed, n, theta, c, rule, fixed):
+    """The simulation's two premises: a common return theta shifts the estimate by theta (so the error does not
+    depend on the return, and none is injected), and spend scaled by c scales it by 1/c (so the fits run on spend
+    normalised to sum to one, and the iROAS error is that estimate over B g / X)."""
+    rng = np.random.default_rng(seed)
+    y, x = rng.standard_t(2, n) * 10.0, rng.uniform(0.1, 2.0, n)
+    kw = dict(rule=rule, trim_rate=0.0 if fixed else None)
+    base = fit_trimmed_match(y, x, **kw).estimate
+    size = float(np.abs(y).sum() / np.abs(x).sum()) + abs(theta)
+    assert fit_trimmed_match(y + theta * x, x, **kw).estimate - theta == pytest.approx(base, abs=1e-9 * size)
+    assert fit_trimmed_match(y, c * x, **kw).estimate * c == pytest.approx(base, rel=1e-9, abs=1e-12 * size)

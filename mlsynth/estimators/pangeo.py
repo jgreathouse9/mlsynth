@@ -49,6 +49,7 @@ from ..utils.pangeo_helpers.plotter import plot_pangeo
 from ..utils.pangeo_helpers.power import power_with_budget
 from ..utils.pangeo_helpers.setup import build_post_matrix, prepare_pangeo_inputs
 from ..utils.pangeo_helpers.structures import PangeoResults
+from ..utils.pangeo_helpers.trimmed_power import simulate_trimmed_power
 
 
 class PANGEO:
@@ -171,6 +172,13 @@ class PANGEO:
             if self.config.adjacency is not None:
                 results = results.model_copy(update={
                     "border_share": compute_border_share(results, inputs.unit_names, self.config.adjacency)})
+            if self.config.power_simulations:
+                uw = inputs.weights
+                results = results.model_copy(update={"power": simulate_trimmed_power(
+                    results.power, results.arm_designs, draws=self.config.power_simulations,
+                    unit_weights=None if uw is None else dict(zip(inputs.unit_names, map(float, uw))),
+                    trim_rate=self.config.trim_rate, max_trim_rate=self.config.max_trim_rate,
+                    rule=self.config.trim_rule)})
             if self.config.power_budget is not None:
                 results = results.model_copy(update={
                     "power": power_with_budget(results.power, self.config.power_budget)})
