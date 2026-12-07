@@ -664,7 +664,9 @@ class TestADIDInference:
         """Att_augment=False gives plain DiD end to end: scale fixed at 1,
         finite SE, and a power MDE built from the plain-DiD residual.
         """
-        d = make_seasonal_sales_panel(units_per_arm=6, arms=("A", "B", "C"),
+        # 14 markets per arm give 9 program pairs; with 5 or fewer the
+        # sign-flip test cannot reject at alpha 0.05 and the MDE is infinite.
+        d = make_seasonal_sales_panel(units_per_arm=14, arms=("A", "B", "C"),
                                       T=104, seed=0, n_post=8)
         res = PANGEO({"df": d, "outcome": "sales", "arm": "arm",
                       "unitid": "unit", "time": "time", "post_col": "post_col",
@@ -678,26 +680,27 @@ class TestADIDInference:
     @pytest.mark.slow
     def test_planning_mde_calibrated_to_realized_se(self):
         """The held-out power residual matches the evaluation model, so the
-        planning MDE tracks the realised SE on a stationary gap.
+        planning MDE tracks the realised SE on a stationary gap. Both sides
+        take the multiplier of the test the plan reports: 14 markets per arm
+        give 9 program pairs, where it is t's with 8 degrees of freedom.
         """
         TAU = 0.6
-        MULT = 2.8016                              # z_.975 + z_.80
         plan, real = [], []
         for s in range(40):
-            d = make_seasonal_sales_panel(units_per_arm=6, arms=("A", "B", "C"),
+            d = make_seasonal_sales_panel(units_per_arm=14, arms=("A", "B", "C"),
                                           T=104, seed=s, n_post=8, factor="iid",
                                           season_amp=0.0, trend_sd=0.0)
             cfg = dict(outcome="sales", arm="arm", unitid="unit", time="time",
                        max_supergeo_size=3, display_graphs=False)
             des = PANGEO({"df": d[d.post_col == 0].drop(columns="post_col"),
                           **cfg}).fit()
-            plan.append([pt.mde_pct for pt in des.power.program.points
-                         if pt.post_periods == 8][0])
+            pt = [pt for pt in des.power.program.points if pt.post_periods == 8][0]
+            plan.append(pt.mde_pct)
             e = PANGEO({"df": d, "post_col": "post_col", "compute_power": False,
                         **cfg}).fit().effects.program
-            real.append(100 * MULT * e.se / e.baseline)
+            real.append(100 * pt.multiplier * e.se / e.baseline)
         ratio = np.mean(plan) / np.mean(real)
-        assert 0.6 <= ratio <= 1.5                 # ~0.93 expected
+        assert 0.6 <= ratio <= 1.5                 # 1.11 measured at 14 markets per arm
 
 
 @pytest.mark.parametrize("objective", ["ss_res", "r2", "weighted"])

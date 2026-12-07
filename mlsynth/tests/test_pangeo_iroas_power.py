@@ -41,7 +41,10 @@ def _cfg(**kw):
 
 
 @functools.lru_cache(maxsize=None)
-def _fit(weighted: bool = True, budget: float | None = None, Q: int = 2, units_per_arm: int = 6):
+def _fit(weighted: bool = True, budget: float | None = None, Q: int = 2, units_per_arm: int = 26):
+    # 26 markets per arm give 7 pairs per arm and 14 in the program at Q = 2. With 5 pairs or fewer the sign-flip
+    # test cannot reject at alpha 0.05 and every MDE is infinite, so an equality between two MDEs would compare
+    # infinity with infinity.
     df = make_seasonal_sales_panel(units_per_arm=units_per_arm, arms=("A", "B"), T=60, seed=0, covariates=True)
     cfg = dict(df=df, outcome="sales", arm="arm", unitid="unit", time="time", max_supergeo_size=Q,
                display_graphs=False)

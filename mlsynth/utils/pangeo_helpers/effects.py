@@ -694,7 +694,11 @@ def _counterfactual_responses(recs):
     return np.asarray([float(r["YC_post"].mean() + (r["YT_pre"].mean() - r["YC_pre"].mean())) for r in recs])
 
 
-def _sign_patterns(k: int, *, rng, exact_max_k: int = 14, n_mc: int = 20000):
+EXACT_SIGN_PATTERNS = 14
+"""Pairs up to which the sign-flip tests enumerate all ``2^K`` coin patterns; past it they draw ``n_mc``."""
+
+
+def _sign_patterns(k: int, *, rng, exact_max_k: int = EXACT_SIGN_PATTERNS, n_mc: int = 20000):
     """The sign patterns ``s in {+-1}^K`` of the randomization test: ``(signs, exact)``.
 
     Enumerated exactly for ``K <= exact_max_k`` (``2**K`` patterns), else

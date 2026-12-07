@@ -29805,8 +29805,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "each-arm-charged-the-whole-budget"
-  find = "    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult, treated_weight, ratio_rho)"
-  replace = "    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult, sum(_pair_weight(list(p.treatment), unit_weights) for p in arm_designs[arm].pairs), ratio_rho)"
+  find = "    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, alpha, power_target, treated_weight, ratio_rho)"
+  replace = "    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, alpha, power_target, sum(_pair_weight(list(p.treatment), unit_weights) for p in arm_designs[arm].pairs), ratio_rho)"
   models = "each arm's spend per unit of budget taken over its own treated weight, as if every arm had the program's budget"
 
   [[target.mutant]]
@@ -29817,8 +29817,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "pairs-weighted-equally-in-the-spend-scale"
-  find = "    spend_per_budget = float(w @ np.array([p[\"spend_share\"] for p in pairs])) / treated_weight"
-  replace = "    spend_per_budget = float(np.mean([p[\"spend_share\"] for p in pairs])) / treated_weight"
+  find = "    spend_per_budget = float(w @ spend_share) / treated_weight"
+  replace = "    spend_per_budget = float(np.mean(spend_share)) / treated_weight"
   models = "the level's spend contrast averaged over pairs without the pair weights the reported return uses"
 
   [[target.mutant]]
@@ -29967,8 +29967,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-ratios-mde-without-the-multiplier"
-  find = "ratio_mde_absolute=mult * ratio_se))"
-  replace = "ratio_mde_absolute=ratio_se))"
+  find = "ratio_mde_absolute=_times(ratio_mult, ratio_se),"
+  replace = "ratio_mde_absolute=ratio_se,"
   models = "the ratio's MDE reported as its standard error, without the size and power multiplier"
 
   [[target.mutant]]
@@ -29982,6 +29982,174 @@ timeout = 900.0
   find = "    ratio_se = float(np.sqrt(np.sum(w ** 2 * ratio_var_p)))"
   replace = "    ratio_se = float(np.sqrt(np.mean(ratio_var_p) / ratio_var_p.size))"
   models = "the ratio's variance pooled without the pair weights its contrast uses"
+
+[[target]]
+name = "pangeo-few-pairs-power"
+module-path = "mlsynth/utils/pangeo_helpers/power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_few_pairs_power.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-t-form-takes-the-normal-quantiles"
+  find = "        return float(tdist.ppf(1.0 - alpha / 2.0, n_pairs - 1) + tdist.ppf(power, n_pairs - 1))"
+  replace = "        return float(norm.ppf(1.0 - alpha / 2.0) + norm.ppf(power))"
+  models = "the t form's multiplier at the normal quantiles, the MDE the power analysis stated before the few-pairs study"
+
+  [[target.mutant]]
+  id = "the-t-form-has-k-degrees-of-freedom"
+  find = "        return float(tdist.ppf(1.0 - alpha / 2.0, n_pairs - 1) + tdist.ppf(power, n_pairs - 1))"
+  replace = "        return float(tdist.ppf(1.0 - alpha / 2.0, n_pairs) + tdist.ppf(power, n_pairs))"
+  models = "the t form with K degrees of freedom, one more than the K - 1 the pairs' contrasts leave"
+
+  [[target.mutant]]
+  id = "a-test-that-cannot-reject-reports-a-finite-mde"
+  find = "    if model == \"undetectable\":\n        return float(\"inf\")"
+  replace = "    if False:\n        return float(\"inf\")"
+  models = "a level whose sign-flip test cannot reject reported with a finite MDE"
+
+  [[target.mutant]]
+  id = "the-mirror-patterns-tie-ignored"
+  find = "    if m < 2:\n        return \"undetectable\""
+  replace = "    if m < 1:\n        return \"undetectable\""
+  models = "the tie between the observed assignment and its mirror ignored, so a test whose p-value cannot fall below 2 / 2^K is read as able to reject"
+
+  [[target.mutant]]
+  id = "the-same-sign-form-past-four-patterns"
+  find = "    return \"same_sign\" if m < 4 else \"t\""
+  replace = "    return \"same_sign\" if m < 6 else \"t\""
+  models = "the same-sign form kept where the test also rejects with one pair against the others (alpha 2^K >= 4)"
+
+  [[target.mutant]]
+  id = "the-same-sign-form-dropped"
+  find = "    return \"same_sign\" if m < 4 else \"t\""
+  replace = "    return \"t\""
+  models = "the t form at K = 6 (alpha 0.05), where the test rejects only when every contrast has one sign"
+
+  [[target.mutant]]
+  id = "the-regime-at-half-alpha"
+  find = "    m = int(np.floor(alpha * 2 ** n_pairs))"
+  replace = "    m = int(np.floor(alpha / 2.0 * 2 ** n_pairs))"
+  models = "the two-sided level halved as if each tail were tested alone, which moves every cut by one pair"
+
+  [[target.mutant]]
+  id = "drawn-patterns-read-as-enumerated"
+  find = "    if n_pairs > EXACT_SIGN_PATTERNS:\n        return \"t\""
+  replace = "    if False:\n        return \"t\""
+  models = "the regime past the enumeration limit read from floor(alpha 2^K), although drawn patterns give the p-value no floor"
+
+  [[target.mutant]]
+  id = "the-mirror-event-dropped"
+  find = "    return float(np.prod(up) + np.prod(down))"
+  replace = "    return float(np.prod(up))"
+  models = "the same-sign power without the event that every contrast is negative"
+
+  [[target.mutant]]
+  id = "a-noiseless-pair-counts-at-zero-effect"
+  find = "    up = np.where(noisy, norm.cdf(z), float(tau > 0))"
+  replace = "    up = np.where(noisy, norm.cdf(z), float(tau >= 0))"
+  models = "a pair without noise counted as positive at zero effect, where its zero contrast ties under every flip"
+
+  [[target.mutant]]
+  id = "the-same-sign-root-in-outcome-units"
+  find = "    rel = np.asarray(sd, dtype=float) / se"
+  replace = "    rel = np.asarray(sd, dtype=float)"
+  models = "the same-sign root solved in outcome units, not standard errors, so the multiplier moves with the outcome's scale"
+
+  [[target.mutant]]
+  id = "the-size-check-skipped"
+  find = "    if _same_sign_power(0.0, rel) >= power:\n        return 0.0"
+  replace = "    if False:\n        return 0.0"
+  models = "no check that the test's size already reaches the target power, which leaves the root search a bracket without a sign change"
+
+  [[target.mutant]]
+  id = "a-noiseless-level-divided-by-its-zero-se"
+  find = "    if not se > 0:\n        return 0.0\n"
+  replace = "    if False:\n        return 0.0\n"
+  models = "a same-sign level without noise scaled by its zero standard error"
+
+  [[target.mutant]]
+  id = "the-bracket-ends-below-the-root"
+  find = "    hi = 2.0 * float(np.max(rel)) * float(norm.ppf(power ** (1.0 / n_pairs)))"
+  replace = "    hi = float(np.max(rel)) * float(norm.ppf(power))"
+  models = "a root bracket at one pair's quantile, below the root when every pair has to clear it"
+
+  [[target.mutant]]
+  id = "the-ratio-noise-without-the-spend-shares"
+  find = "np.sqrt(ratio_var_p) / spend_rel, ratio_se)"
+  replace = "np.sqrt(ratio_var_p), ratio_se)"
+  models = "the ratio's same-sign multiplier over the pairs' outcome noise alone, as if every pair's spend contrast were the level's mean"
+
+  [[target.mutant]]
+  id = "the-ratio-takes-the-atts-multiplier"
+  find = "ratio_mde_absolute=_times(ratio_mult, ratio_se),"
+  replace = "ratio_mde_absolute=_times(mult, ratio_se),"
+  models = "the ratio's MDE at the ATT's multiplier, whose same-sign root comes from other noise"
+
+  [[target.mutant]]
+  id = "the-power-t-form-takes-the-normal"
+  find = "    q = float(tdist.ppf(1.0 - alpha / 2.0, n_pairs - 1))\n    z = float(tau) / se\n    return float(tdist.cdf(z - q, n_pairs - 1) + tdist.cdf(-z - q, n_pairs - 1))"
+  replace = "    q = float(norm.ppf(1.0 - alpha / 2.0))\n    z = float(tau) / se\n    return float(norm.cdf(z - q) + norm.cdf(-z - q))"
+  models = "power_for_effect at the normal, which overstates the power of the test the MDE describes"
+
+  [[target.mutant]]
+  id = "the-power-t-form-has-k-degrees-of-freedom"
+  find = "    q = float(tdist.ppf(1.0 - alpha / 2.0, n_pairs - 1))\n    z = float(tau) / se\n    return float(tdist.cdf(z - q, n_pairs - 1) + tdist.cdf(-z - q, n_pairs - 1))"
+  replace = "    q = float(tdist.ppf(1.0 - alpha / 2.0, n_pairs))\n    z = float(tau) / se\n    return float(tdist.cdf(z - q, n_pairs) + tdist.cdf(-z - q, n_pairs))"
+  models = "power_for_effect's shifted t with K degrees of freedom, not K - 1"
+
+  [[target.mutant]]
+  id = "power-reported-where-the-test-cannot-reject"
+  find = "    if model == \"undetectable\":\n        return 0.0"
+  replace = "    if False:\n        return 0.0"
+  models = "a positive power reported for a level whose test cannot reject"
+
+  [[target.mutant]]
+  id = "six-pairs-read-at-the-t-form"
+  find = "    if model == \"same_sign\":\n        return _same_sign_power(tau, sd)"
+  replace = "    if False:\n        return _same_sign_power(tau, sd)"
+  models = "power at K = 6 from the shifted t, which the test does not follow there"
+
+  [[target.mutant]]
+  id = "a-level-outside-zero-one-accepted"
+  find = "        if not 0.0 < float(value) < 1.0:\n"
+  replace = "        if False:\n"
+  models = "alpha or power_target outside (0, 1) accepted, giving infinite or undefined quantiles"
+
+  [[target.mutant]]
+  id = "the-pairs-noise-not-recorded"
+  find = "ratio_multiplier=ratio_mult, pair_sd=tuple(float(v) for v in pair_sd)))"
+  replace = "ratio_multiplier=ratio_mult, pair_sd=()))"
+  models = "a point without its pairs' standard deviations, so power_for_effect has no noise for the same-sign form"
+
+  [[target.mutant]]
+  id = "every-level-labelled-the-t-form"
+  find = "    return PowerCurve(level, baseline, n_treated, K, points, spend_per_budget, power_model=_flip_regime(K, alpha))"
+  replace = "    return PowerCurve(level, baseline, n_treated, K, points, spend_per_budget)"
+  models = "every level's power_model left at \"t\", so an infinite MDE carries no reason"
+
+  [[target.mutant]]
+  id = "inf-times-a-zero-se-is-nan"
+  find = "    return float(\"inf\") if multiplier == float(\"inf\") else float(multiplier * se)"
+  replace = "    return float(multiplier * se)"
+  models = "an infinite multiplier times a zero standard error, which is nan, reported for a level that cannot reject"
+
+[[target]]
+name = "pangeo-sign-pattern-limit"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_few_pairs_power.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-enumeration-limit-one-lower"
+  find = "EXACT_SIGN_PATTERNS = 14\n"
+  replace = "EXACT_SIGN_PATTERNS = 13\n"
+  models = "the power analysis's regime cut one pair below the pair count up to which the tests enumerate every pattern"
+
+  [[target.mutant]]
+  id = "the-enumeration-limit-one-higher"
+  find = "EXACT_SIGN_PATTERNS = 14\n"
+  replace = "EXACT_SIGN_PATTERNS = 15\n"
+  models = "the power analysis's regime cut one pair above the pair count up to which the tests enumerate every pattern"
 
 [[target]]
 name = "pangeo-iroas-ratio-noise-pipeline"

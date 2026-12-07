@@ -27,9 +27,9 @@ What ``run()`` checks:
    reported spend contrast equals ``B g / X`` with ``g`` from the same fit's power analysis, and its iROAS error
    equals ``sum_k w_k d_k / C`` with ``d_k`` computed here from the untreated panel. Both to rounding.
 2. The calibration, on rolling windows. For cut-offs at weeks 20, 22, ..., 48 PANGEO is refitted on the weeks
-   before and its predicted spread (``mde_iroas`` over the multiplier) is set against the exact spread over the
-   coins on the next four weeks, ``sqrt(sum w^2 d^2) / C``. The prediction comes from the pairs' held-out
-   residuals of plain difference-in-differences, the ratio's own contrast, whatever ``att_augment`` and
+   before and its predicted spread (``mde_iroas`` over the point's ``ratio_multiplier``) is set against the exact
+   spread over the coins on the next four weeks, ``sqrt(sum w^2 d^2) / C``. The prediction comes from the pairs'
+   held-out residuals of plain difference-in-differences, the ratio's own contrast, whatever ``att_augment`` and
    ``att_trend`` set for the ATT. The realized spread is 1.226 times the predicted one, pooled over the 15 windows
    (root mean square of each), and 1.133 at the median window. Single windows range from 0.68 to 5.1: three of
    the 87 pairs carry 99% of ``sum d_k^2`` on the colab's window, so a window's spread rests on a few pairs. The
@@ -121,7 +121,7 @@ def _spread(res, Y: pd.DataFrame, cut: int):
     ``cut``. Pairs weigh equally (no weight_col)."""
     curve = res.power.program
     pt = next(p for p in curve.points if p.post_periods == X)
-    predicted = pt.mde_iroas / res.power.metadata["multiplier"]
+    predicted = pt.mde_iroas / pt.ratio_multiplier
     pairs = res.arm_designs["A"].pairs
     w = np.full(len(pairs), 1.0 / len(pairs))
     C = BUDGET * curve.spend_per_budget / X

@@ -21,7 +21,7 @@ import warnings
 import numpy as np
 import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
-from scipy.stats import norm
+from scipy.stats import t as tdist
 
 from mlsynth import PANGEO
 from mlsynth.exceptions import MlsynthConfigError
@@ -36,7 +36,10 @@ _MODELS = [(True, True), (True, False), (False, True), (False, False)]
 
 @functools.lru_cache(maxsize=None)
 def _fit(augment: bool = True, trend: bool = True, budget: float | None = _BUDGET):
-    df = make_seasonal_sales_panel(units_per_arm=6, arms=("A", "B"), T=60, seed=0, covariates=True)
+    # 26 markets per arm give 7 pairs per arm and 14 in the program. With 5 pairs or fewer the sign-flip test cannot
+    # reject at alpha 0.05 and every MDE is infinite, so an equality between two MDEs would compare infinity with
+    # infinity.
+    df = make_seasonal_sales_panel(units_per_arm=26, arms=("A", "B"), T=60, seed=0, covariates=True)
     cfg = dict(df=df, outcome="sales", arm="arm", unitid="unit", time="time", max_supergeo_size=2,
                display_graphs=False, att_augment=augment, att_trend=trend)
     if budget is not None:
@@ -165,10 +168,15 @@ def _arm_se(pairs, X, rho):
 
 
 def test_the_ratios_mde_is_the_multiplier_times_its_standard_error():
+    """Every level of the fixture has 7 or more pairs, where the sign-flip test's multiplier is t's with K - 1
+    degrees of freedom."""
     res = _fit()
-    mult = norm.ppf(1.0 - res.power.alpha / 2.0) + norm.ppf(res.power.power_target)
+    alpha, power = res.power.alpha, res.power.power_target
     for _, curve in _curves(res.power):
+        assert curve.power_model == "t" and curve.n_pairs >= 7
+        mult = tdist.ppf(1.0 - alpha / 2.0, curve.n_pairs - 1) + tdist.ppf(power, curve.n_pairs - 1)
         for pt in curve.points:
+            assert pt.ratio_multiplier == pytest.approx(mult, rel=1e-12)
             assert pt.ratio_mde_absolute == pytest.approx(mult * pt.ratio_se, rel=1e-12)
 
 

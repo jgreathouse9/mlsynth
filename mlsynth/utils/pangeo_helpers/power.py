@@ -44,6 +44,40 @@ the program level detects far smaller effects than any one small arm could.
 Cross-pair common shocks within an arm are ignored (a mild optimism; a
 placebo-in-time engine would absorb them).
 
+The MDE is the effect at which the test PANGEO reports after the experiment,
+the sign-flip test of no effect (``effects._randomization_inference``),
+rejects with probability ``power_target``. With every coin pattern enumerated
+(up to ``effects.EXACT_SIGN_PATTERNS`` pairs) that test's p-value is at least
+:math:`2/2^K` at a level of :math:`K` pairs, so the level's ``power_model``
+takes one of three forms (:func:`_flip_regime`):
+
+- ``"undetectable"`` when :math:`\\alpha 2^K < 2`: the test never rejects, and
+  every MDE is infinite;
+- ``"same_sign"`` when :math:`2 \\le \\alpha 2^K < 4`: the test rejects exactly
+  when every pair's contrast has one sign, so on independent Gaussian
+  contrasts with standard deviations :math:`\\mathrm{sd}_k` its power at an
+  effect :math:`\\tau` is
+  :math:`\\prod_k \\Phi(\\tau/\\mathrm{sd}_k) + \\prod_k \\Phi(-\\tau/\\mathrm{sd}_k)`, and
+  the MDE is the root of that power at ``power_target``
+  (:func:`_same_sign_power`);
+- ``"t"`` otherwise: :math:`t_{K-1,1-\\alpha/2} + t_{K-1,\\text{power}}` standard
+  errors.
+
+The two closed forms are exact under the Gaussian model of the pairs' noise.
+The third is an approximation, measured against the test itself
+(benchmarks/studies/supergeo/power_flip.py; PANGEO_ROADMAP.md, phase 5): on
+Gaussian contrasts with equal weights it is within 5% of the test's own
+multiplier from 7 pairs and within 1.5% from 10, and on held-out windows of a
+real design within 4% at the median from 7 to 45 pairs. The normal multiplier
+:math:`z_{1-\\alpha/2} + z_{\\text{power}}` overstates the test's power at few
+pairs: at the normal MDE the test's median power on those windows was 0.51 at
+6 pairs, 0.66 at 7, 0.73 at 10, 0.77 at 14 and 0.78 at 20. With unequal
+weights the test's multiplier depends on how each pair's noise scales with its
+weight, which the t form does not see: on Gaussian contrasts it fell below the
+normal multiplier when every pair had the same noise, and rose to about the
+:math:`t_{n_{\\text{eff}}-1}` quantiles when each pair's noise variance was
+inversely proportional to its weight.
+
 Given a budget, each MDE is also stated as a minimum detectable incremental
 return on ad spend (iROAS; PANGEO_ROADMAP.md, phase 5). The reported return
 is :math:`\\sum_k w_k d^{Y}_k / \\sum_k w_k d^{S}_k` (``effects._ratio_inference``),
@@ -63,7 +97,13 @@ market of the program, so each arm is charged its share of the one budget.
 A common return :math:`\\theta` moves every pair's outcome contrast by
 :math:`\\theta` times its spend contrast, so the estimate's error is the
 numerator's noise over :math:`C`, and the minimum detectable return is the
-MDE of the numerator over :math:`C`. The numerator's contrasts are plain
+MDE of the numerator over :math:`C`. The ratio's test at zero is the
+sign-flip test of the outcome contrasts (``effects._ratio_inference``), so the
+minimum detectable return takes the level's ``power_model`` too; in the
+same-sign form a common return moves pair :math:`k`'s outcome contrast by its
+spend contrast, proportional to its treated half's spend share :math:`s_k`, so
+the numerator :math:`N` reaches pair :math:`k` as
+:math:`N s_k / \\sum_j w_j s_j`. The numerator's contrasts are plain
 difference-in-differences whatever the ATT's model (``att_augment``,
 ``att_trend``), so its MDE takes each pair's plain difference-in-differences
 residual on the held-out window (``SupergeoPair.ratio_resid``) and the serial
@@ -78,20 +118,23 @@ curve.
 Trimmed Match has no closed form for its variance. With ``power_simulations``
 its error is measured by simulation on the same held-out residuals
 (:mod:`.trimmed_power`) and attached to each point as ``MDEPoint.trimmed``, on
-the scale of ``ratio_se``, so its minimum detectable return is the multiplier
+the scale of ``ratio_se``, so its minimum detectable return is the normal
+multiplier :math:`z_{1-\\alpha/2} + z_{\\text{power}}` (``metadata["multiplier"]``)
 times its root mean square error over the same denominator :math:`C`.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
-from scipy.stats import norm
+from scipy.optimize import brentq
+from scipy.stats import norm, t as tdist
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
+from .effects import EXACT_SIGN_PATTERNS
 
 
 @dataclass(frozen=True)
@@ -122,7 +165,8 @@ class TrimmedMatchPower:
         is ``sum_k w_k^2 d_kj^2``. Defined for a single pair.
     mde_iroas : float
         Trimmed Match's minimum detectable return at the analysis's budget, ``multiplier * rmse * X / (budget *
-        spend_per_budget)``; ``nan`` without a budget.
+        spend_per_budget)`` with the normal multiplier ``PangeoPower.metadata["multiplier"]``; ``nan`` without a
+        budget.
     """
 
     windows: int
@@ -144,7 +188,9 @@ class MDEPoint:
     post_periods : int
         Number of post-treatment periods (``X``) assumed.
     mde_absolute : float
-        MDE on the per-unit outcome scale.
+        MDE on the per-unit outcome scale, ``multiplier * se``; infinite when
+        the level's test cannot reject (``PowerCurve.power_model`` is
+        ``"undetectable"``).
     mde_pct : float
         MDE as a percentage of the baseline outcome level.
     se : float
@@ -160,12 +206,26 @@ class MDEPoint:
         window (``SupergeoPair.ratio_resid``). Equal to ``se`` when the ATT is
         plain difference-in-differences without a trend.
     ratio_mde_absolute : float
-        That numerator's MDE on the outcome scale, the multiplier times
-        ``ratio_se``.
+        That numerator's MDE on the outcome scale, ``ratio_multiplier *
+        ratio_se``.
     trimmed : TrimmedMatchPower or None
         Trimmed Match's error and minimum detectable return at this horizon,
         by simulation; ``None`` unless the analysis was given
         ``power_simulations``.
+    multiplier : float
+        Standard errors in the MDE: the effect at which the reported
+        sign-flip test reaches the target power, over ``se``, in the form the
+        level's ``power_model`` names (module docstring); infinite when the
+        test cannot reject.
+    ratio_multiplier : float
+        The same for the ratio's numerator, over ``ratio_se``. Equal to
+        ``multiplier`` in the ``"t"`` form, which depends on the pair count
+        alone.
+    pair_sd : tuple of float
+        Each pair's contrast standard deviation at this horizon, in the
+        level's pair order: the noise the same-sign form is computed from.
+        ``se`` is the root of their squares' sum weighted by the squared pair
+        weights.
     """
 
     post_periods: int
@@ -176,6 +236,9 @@ class MDEPoint:
     ratio_se: float = float("nan")
     ratio_mde_absolute: float = float("nan")
     trimmed: Optional[TrimmedMatchPower] = None
+    multiplier: float = float("nan")
+    ratio_multiplier: float = float("nan")
+    pair_sd: Tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -199,6 +262,12 @@ class PowerCurve:
         :math:`g` of the module docstring: a budget ``B`` spent over ``X``
         periods gives the reported return the denominator ``B g / X``.
         ``nan`` for a level with no treated market.
+    power_model : str
+        The form of the reported test's power at the level's ``n_pairs`` and
+        the analysis's ``alpha`` (module docstring, :func:`_flip_regime`):
+        ``"undetectable"`` (the test cannot reject, and every MDE is
+        infinite), ``"same_sign"`` (the closed form over the pairs' noise) or
+        ``"t"`` (t quantiles with ``n_pairs - 1`` degrees of freedom).
     """
 
     level: str
@@ -207,6 +276,7 @@ class PowerCurve:
     n_pairs: int
     points: List[MDEPoint]
     spend_per_budget: float = float("nan")
+    power_model: str = "t"
 
     def mde_pct_by_horizon(self) -> Dict[int, float]:
         """``{post_periods: mde_pct}`` for quick lookup."""
@@ -239,6 +309,12 @@ class PangeoPower:
         The budget the minimum detectable returns (``MDEPoint.mde_iroas``)
         are stated at: the total change in spend over the post periods,
         across every treated market of the program; ``None`` without one.
+    metadata : dict
+        ``"multiplier"``: the normal multiplier ``z_{1-alpha/2} + z_power``,
+        which Trimmed Match's minimum detectable return uses (the ATT's and
+        the ratio's take each point's ``multiplier`` and
+        ``ratio_multiplier``); ``"variance_model"``: the variance model, in
+        words.
     """
 
     program: PowerCurve
@@ -286,7 +362,8 @@ class PangeoPower:
         ratio, ``ratio_mde_absolute * X / (iroas * spend_per_budget)``; for Trimmed Match (``estimator="trimmed"``),
         the same with the multiplier times the simulated ``trimmed.rmse`` in place of ``ratio_mde_absolute``. It
         needs no budget on the analysis; ``nan`` for a horizon not evaluated, a level with no treated market, or a
-        Trimmed Match error the simulation could not measure.
+        Trimmed Match error the simulation could not measure; infinite for the ratio where the level's test cannot
+        reject (``power_model`` ``"undetectable"``), since no budget makes it detect a return.
 
         Raises
         ------
@@ -314,18 +391,102 @@ class PangeoPower:
     ) -> float:
         """Power to detect a ``effect_pct`` % effect at horizon ``post_periods``.
 
-        Inverts the MDE relation for a given true effect size (two-sided
-        Gaussian approximation).
+        The power of the reported sign-flip test in the level's
+        ``power_model`` (:func:`_flip_power`): 0 when the test cannot reject,
+        the same-sign closed form over the point's ``pair_sd``, or the
+        shifted t with ``n_pairs - 1`` degrees of freedom. ``nan`` for a
+        horizon not evaluated or a point without noise.
         """
         curve = self.program if level == "program" else self.arms[level]
         pt = next((p for p in curve.points if p.post_periods == post_periods),
                   None)
-        if pt is None or pt.se <= 0:
+        if pt is None or not pt.se > 0:
             return float("nan")
         effect_abs = abs(effect_pct) / 100.0 * curve.baseline
-        z = effect_abs / pt.se
-        z_a = norm.ppf(1.0 - self.alpha / 2.0)
-        return float(norm.cdf(z - z_a) + norm.cdf(-z - z_a))
+        return _flip_power(effect_abs, curve.n_pairs, self.alpha, pt.pair_sd, pt.se)
+
+
+def _flip_regime(n_pairs: int, alpha: float) -> str:
+    """The form of the reported sign-flip test's power at ``n_pairs`` pairs and level ``alpha``.
+
+    With every pattern enumerated (``n_pairs <= EXACT_SIGN_PATTERNS``) the test rejects when at most
+    ``floor(alpha 2^K)`` of the ``2^K`` patterns reach the observed statistic ``|sum_k w_k d_k|``
+    (``effects._inverted_interval``). Patterns come with their mirror images, which reach the same value, and the
+    observed assignment and its mirror always reach it, so the count is even and at least 2. Below
+    ``floor(alpha 2^K) = 2`` the test never rejects (``"undetectable"``). Below 4 it rejects exactly when the count
+    is 2, which is when every contrast ``d_k`` has one sign (``"same_sign"``): then any other pattern flips some but
+    not all of the terms ``w_k d_k``, which share a sign, and lowers the absolute sum; and with both signs present,
+    the pattern that makes every term positive and its mirror reach past the observed sum. Otherwise, or past the
+    enumeration limit, where the patterns are drawn and the count has no floor, the form is ``"t"``.
+    """
+    if n_pairs > EXACT_SIGN_PATTERNS:
+        return "t"
+    m = int(np.floor(alpha * 2 ** n_pairs))
+    if m < 2:
+        return "undetectable"
+    return "same_sign" if m < 4 else "t"
+
+
+def _same_sign_power(tau: float, sd: Sequence[float]) -> float:
+    """``prod_k Phi(tau / sd_k) + prod_k Phi(-tau / sd_k)``: the chance that every pair's contrast has one sign.
+
+    The power of the sign-flip test in its same-sign form (:func:`_flip_regime`) when pair ``k``'s contrast is
+    Gaussian with mean ``tau`` and standard deviation ``sd_k``, independently across pairs. A pair with
+    ``sd_k = 0`` has contrast ``tau`` exactly, of the sign of ``tau``; at ``tau = 0`` its contrast is zero, every
+    pattern reaches the observed statistic with that pair flipped as well, and the test cannot reject.
+    """
+    sd = np.asarray(sd, dtype=float)
+    tau = float(tau)
+    noisy = sd > 0
+    z = tau / np.where(noisy, sd, 1.0)
+    up = np.where(noisy, norm.cdf(z), float(tau > 0))
+    down = np.where(noisy, norm.cdf(-z), float(tau < 0))
+    return float(np.prod(up) + np.prod(down))
+
+
+def _flip_multiplier(n_pairs: int, alpha: float, power: float, sd: Sequence[float], se: float) -> float:
+    """Standard errors in the MDE of the reported sign-flip test: the effect at which its power is ``power``, over
+    ``se``, in the form :func:`_flip_regime` gives.
+
+    ``"undetectable"``: infinite. ``"t"``: ``t_{K-1}(1 - alpha/2) + t_{K-1}(power)``. ``"same_sign"``: the root of
+    :func:`_same_sign_power` at ``power`` over the pairs' standard deviations ``sd``, solved in units of ``se`` so
+    the multiplier does not depend on the scale. The power rises with ``|tau|``: its derivative is
+    ``sum_k phi(tau/sd_k)/sd_k (prod_{j != k} Phi(tau/sd_j) - prod_{j != k} Phi(-tau/sd_j)) >= 0`` for ``tau >= 0``.
+    So the root is unique, and ``2 max_k sd_k Phi^{-1}(power^(1/K))`` brackets it, where the first product alone
+    exceeds ``power``. Zero when the test's size ``2 / 2^K`` already reaches ``power``, or no pair has noise.
+    """
+    model = _flip_regime(n_pairs, alpha)
+    if model == "undetectable":
+        return float("inf")
+    if model == "t":
+        return float(tdist.ppf(1.0 - alpha / 2.0, n_pairs - 1) + tdist.ppf(power, n_pairs - 1))
+    if not se > 0:
+        return 0.0
+    rel = np.asarray(sd, dtype=float) / se
+    if _same_sign_power(0.0, rel) >= power:
+        return 0.0
+    hi = 2.0 * float(np.max(rel)) * float(norm.ppf(power ** (1.0 / n_pairs)))
+    return float(brentq(lambda m: _same_sign_power(m, rel) - power, 0.0, hi, xtol=1e-13))
+
+
+def _flip_power(tau: float, n_pairs: int, alpha: float, sd: Sequence[float], se: float) -> float:
+    """The reported sign-flip test's power at an effect ``tau``, in the form :func:`_flip_regime` gives: 0 when it
+    cannot reject, :func:`_same_sign_power` over the pairs' ``sd``, or ``F(tau/se - q) + F(-tau/se - q)`` with
+    ``F`` the t distribution with ``K - 1`` degrees of freedom and ``q`` its ``1 - alpha/2`` quantile. ``se`` is
+    positive."""
+    model = _flip_regime(n_pairs, alpha)
+    if model == "undetectable":
+        return 0.0
+    if model == "same_sign":
+        return _same_sign_power(tau, sd)
+    q = float(tdist.ppf(1.0 - alpha / 2.0, n_pairs - 1))
+    z = float(tau) / se
+    return float(tdist.cdf(z - q, n_pairs - 1) + tdist.cdf(-z - q, n_pairs - 1))
+
+
+def _times(multiplier: float, se: float) -> float:
+    """``multiplier * se``, infinite with an infinite multiplier whatever ``se`` (``inf * 0`` is ``nan``)."""
+    return float("inf") if multiplier == float("inf") else float(multiplier * se)
 
 
 def _variance_inflation(n: int, rho: float) -> float:
@@ -361,16 +522,21 @@ def _pooled_ar1_rho(residual_series: Sequence[np.ndarray]) -> float:
 
 def _build_curve(
     level: str, pairs: List[dict], post_periods: Sequence[int],
-    rho: float, mult: float, treated_weight: float, ratio_rho: float,
+    rho: float, alpha: float, power_target: float, treated_weight: float, ratio_rho: float,
 ) -> PowerCurve:
     n_treated = int(sum(p["n_t"] for p in pairs))
     if n_treated == 0:
         return PowerCurve(level, float("nan"), 0, 0,
                           [MDEPoint(int(X), float("nan"), float("nan"),
-                                    float("nan")) for X in post_periods])
+                                    float("nan")) for X in post_periods],
+                          power_model=_flip_regime(0, alpha))
+    K = len(pairs)
     w = np.array([p["weight"] for p in pairs], dtype=float)
     w = w / w.sum()
-    spend_per_budget = float(w @ np.array([p["spend_share"] for p in pairs])) / treated_weight
+    spend_share = np.array([p["spend_share"] for p in pairs], dtype=float)
+    spend_per_budget = float(w @ spend_share) / treated_weight
+    # A common return moves pair k's outcome contrast by its spend contrast, s_k / sum_j w_j s_j of the numerator.
+    spend_rel = spend_share / float(w @ spend_share)
     sigma2 = np.array([p["sigma2"] for p in pairs], dtype=float)
     T0 = np.array([p["T0"] for p in pairs], dtype=float)
     baselines = np.array([p["baseline"] for p in pairs], dtype=float)
@@ -385,13 +551,18 @@ def _build_curve(
         var_p = sigma2 * (post_factor + pre_factor)
         var = float(np.sum(w ** 2 * var_p))
         se = float(np.sqrt(var))
-        mde_abs = mult * se
+        pair_sd = np.sqrt(var_p)
+        mult = _flip_multiplier(K, alpha, power_target, pair_sd, se)
+        mde_abs = _times(mult, se)
         mde_pct = (mde_abs / baseline * 100.0) if abs(baseline) > 1e-12 \
             else float("nan")
         ratio_var_p = ratio_sigma2 * (_variance_inflation(int(X), ratio_rho) + ratio_pre_factor)
         ratio_se = float(np.sqrt(np.sum(w ** 2 * ratio_var_p)))
-        points.append(MDEPoint(int(X), mde_abs, mde_pct, se, ratio_se=ratio_se, ratio_mde_absolute=mult * ratio_se))
-    return PowerCurve(level, baseline, n_treated, len(pairs), points, spend_per_budget)
+        ratio_mult = _flip_multiplier(K, alpha, power_target, np.sqrt(ratio_var_p) / spend_rel, ratio_se)
+        points.append(MDEPoint(int(X), mde_abs, mde_pct, se, ratio_se=ratio_se,
+                               ratio_mde_absolute=_times(ratio_mult, ratio_se), multiplier=mult,
+                               ratio_multiplier=ratio_mult, pair_sd=tuple(float(v) for v in pair_sd)))
+    return PowerCurve(level, baseline, n_treated, K, points, spend_per_budget, power_model=_flip_regime(K, alpha))
 
 
 def _spend_share(treated: Sequence[Any], unit_weights: Optional[Mapping[Any, float]]) -> float:
@@ -500,8 +671,12 @@ def compute_pangeo_power(
         If a treated unit has no weight, or a weight is not finite and
         positive.
     MlsynthConfigError
-        If ``budget`` is given and is not finite and positive.
+        If ``alpha`` or ``power_target`` is not strictly between 0 and 1, or
+        ``budget`` is given and is not finite and positive.
     """
+    for name, value in (("alpha", alpha), ("power_target", power_target)):
+        if not 0.0 < float(value) < 1.0:
+            raise MlsynthConfigError(f"PANGEO power: {name} must lie strictly between 0 and 1, not {value!r}.")
     if post_periods is None:
         post_periods = list(range(2, 13))
     post_periods = [int(X) for X in post_periods]
@@ -548,8 +723,8 @@ def compute_pangeo_power(
     treated_weight = sum(_pair_weight(list(p.treatment), unit_weights)
                          for d in arm_designs.values() for p in d.pairs)
 
-    program = _build_curve("program", all_pairs, post_periods, rho, mult, treated_weight, ratio_rho)
-    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult, treated_weight, ratio_rho)
+    program = _build_curve("program", all_pairs, post_periods, rho, alpha, power_target, treated_weight, ratio_rho)
+    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, alpha, power_target, treated_weight, ratio_rho)
             for arm, rows in by_arm.items()}
 
     power = PangeoPower(
