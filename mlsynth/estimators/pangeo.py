@@ -133,8 +133,11 @@ class PANGEO:
                 small_strata=self.config.small_strata,
             )
             design_spend = None
-            if self.config.spend_col is not None:     # read and checked before the solve, which does not use it
+            if self.config.spend_col is not None:     # read and checked before the solve
                 design_spend = market_spend(pre_df, inputs, self.config.spend_col, self.unitid, self.time)
+            spend_gap = None
+            if self.config.max_pair_spend_gap is not None:     # the config refuses the gap without spend_col
+                spend_gap = (design_spend, self.config.max_pair_spend_gap)
             borders = None
             if self.config.adjacency is not None:     # a panel market it does not name is refused before the solve
                 W = border_weights(inputs.unit_names, self.config.adjacency)
@@ -172,6 +175,7 @@ class PANGEO:
                 certify_past_column_limit=self.config.certify_past_column_limit,
                 verbose=self.config.verbose,
                 borders=borders,
+                spend_gap=spend_gap,
             )
             if self.config.adjacency is not None:
                 results = results.model_copy(update={

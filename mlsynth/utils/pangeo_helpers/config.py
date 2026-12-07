@@ -84,6 +84,11 @@ class PANGEOConfig(BaseModel):
         No pair puts two markets that share a border (a positive entry of
         ``adjacency``) in opposite halves, so no border separates the halves
         of one pair whatever its coin. Needs ``adjacency``. Off by default.
+    max_pair_spend_gap : float, optional
+        A share tau in [0, 1): every pair's halves keep design spends with
+        ``|S_T - S_C| <= tau (S_T + S_C)``, so the treated half holds between
+        ``(1 - tau)/2`` and ``(1 + tau)/2`` of its pair's spend whatever its
+        coin. Needs ``spend_col``. Off by default.
     """
 
     class Config:
@@ -278,6 +283,21 @@ class PANGEOConfig(BaseModel):
                     "whatever its coin. Each group is split only where no border "
                     "crosses between its halves; a design with no such split for "
                     "some group raises. Needs adjacency.")
+    max_pair_spend_gap: Optional[float] = Field(
+        default=None, ge=0.0, lt=1.0, strict=True, allow_inf_nan=False,
+        description="Keep each pair's halves near equal in spend: a share tau "
+                    "in [0, 1) such that every pair's two halves, with design "
+                    "spends S_T and S_C (spend_col summed over the design "
+                    "rows), satisfy |S_T - S_C| <= tau (S_T + S_C). Whatever "
+                    "its coin, each pair's treated half then holds between "
+                    "(1 - tau)/2 and (1 + tau)/2 of the pair's spend. Each "
+                    "group is split only where its halves meet the gap, read "
+                    "with a floating-point rule that admits every split within "
+                    "it and none past tau + 8 gamma_(2Q+2) (gamma_n = n u / "
+                    "(1 - n u), u = 2^-53). A Q with no design that meets it is "
+                    "skipped by the automatic choice of Q; a design with no such "
+                    "split for some group raises. Needs spend_col; None leaves "
+                    "the design as without spend.")
     fast: Optional[bool] = Field(
         default=None, strict=True,
         description="Deprecated, and removed in a later release: it no longer "
@@ -544,6 +564,13 @@ class PANGEOConfig(BaseModel):
         """Spend is read beside the outcome: the design reads its pre-period rows, the ratio its increment."""
         if self.spend_col is not None and self.spend_col == self.outcome:
             raise ValueError("spend_col must name a column other than the outcome.")
+        return self
+
+    @model_validator(mode="after")
+    def _spend_gap_needs_spend(self) -> "PANGEOConfig":
+        """The halves' spends are read from ``spend_col``."""
+        if self.max_pair_spend_gap is not None and self.spend_col is None:
+            raise ValueError("max_pair_spend_gap needs spend_col: the spend each pair's halves are balanced on.")
         return self
 
     @model_validator(mode="after")

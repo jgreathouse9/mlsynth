@@ -87,7 +87,7 @@ def _push(buf_v, buf_m, nb, cap, keep, v, g, m):
 
 @njit(cache=_CACHE)
 def _pass(mode, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
-          apart, sep, blocked, pi, sigma, scale, keep, tol, edges, gwidth):
+          apart, sep, spend, tau, blocked, pi, sigma, scale, keep, tol, edges, gwidth):
     """One pass over every group of 2 to min(2Q, n) units, in :func:`.columns.column_index` order.
 
     mode 0: the ``keep`` cheapest groups, and the largest cost. mode 1: the ``keep`` most negative reduced costs of
@@ -119,7 +119,8 @@ def _pass(mode, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, 
             g[j] = j
         while True:
             s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot,
-                                         tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, blocked, c, posA, cA, r, sel)
+                                         tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA,
+                                         cA, r, sel)
             total += 1
             if mode == 4:
                 if mk != 0 and up > cmax:
@@ -173,7 +174,7 @@ def _pass(mode, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, 
 
 @njit(cache=_CACHE)
 def _collect(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
-             apart, sep, blocked, pi, sigma, thr, gwidth, size):
+             apart, sep, spend, tau, blocked, pi, sigma, thr, gwidth, size):
     """Every group whose rigorous reduced cost is at most ``thr`` (``size`` of them), in enumeration order, as
     :func:`.columns._score_all` lays a pool out, with its row of the complete pool and its reduced cost."""
     hi = min(2 * Q, n)
@@ -198,7 +199,8 @@ def _collect(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot
             g[j] = j
         while True:
             s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot,
-                                         tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, blocked, c, posA, cA, r, sel)
+                                         tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA,
+                                         cA, r, sel)
             rc = lo - sigma
             mag = abs(lo) + sigma
             for j in range(m):
@@ -229,7 +231,7 @@ def _collect(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot
 
 @njit(cache=_CACHE)
 def _score_rows(rows, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c,
-                gam, apart, sep, blocked):
+                gam, apart, sep, spend, tau, blocked):
     """The cost and its rigorous bounds of each group in ``rows`` (ascending positions padded with -1)."""
     width = rows.shape[1]
     g = np.empty(width, np.int64)
@@ -247,7 +249,8 @@ def _score_rows(rows, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, to
             g[m] = rows[i, m]
             m += 1
         s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err,
-                                     k1t, g_s, g_mu, g_c, gam, apart, sep, blocked, c, posA, cA, r, sel)
+                                     k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA, cA, r,
+                                     sel)
         cost[i] = s
         lo_[i] = lo
         up_[i] = up
@@ -256,14 +259,15 @@ def _score_rows(rows, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, to
 
 class Scorer:
     """An arm's groups as :func:`.columns.score_columns` scores them, without storing them: the compiled scorer's
-    inputs, built once. The arguments are ``score_columns``'s. With ``borders``, one pass finds the largest upper
-    bound of a group that splits, and ``blocked`` is :func:`.columns.blocked_cost` of it, the cost every pass then
-    gives a group that does not (infinite without ``borders``, where every group splits)."""
+    inputs, built once. The arguments are ``score_columns``'s. With ``borders`` or ``spend_gap``, one pass finds the
+    largest upper bound of a group that splits, and ``blocked`` is :func:`.columns.blocked_cost` of it, the cost every
+    pass then gives a group that does not (infinite without either, where every group splits)."""
 
     def __init__(self, unit_indices, Ypre: np.ndarray, max_size: int, *, objective: str = "ss_res",
                  weights: Optional[np.ndarray] = None, cov: Optional[np.ndarray] = None,
                  cov_scales: Optional[np.ndarray] = None, cov_weights: Optional[np.ndarray] = None,
-                 unit_weights: Optional[np.ndarray] = None, borders: Optional[np.ndarray] = None):
+                 unit_weights: Optional[np.ndarray] = None, borders: Optional[np.ndarray] = None,
+                 spend_gap: Optional[Tuple[np.ndarray, float]] = None):
         if objective not in columns._OBJECTIVES:
             raise ValueError(f"Unknown objective {objective!r}; expected one of {sorted(columns._OBJECTIVES)}.")
         if objective == "weighted" and weights is None:
@@ -279,12 +283,13 @@ class Scorer:
                              cov_scales, cov_weights, self.width)
         u = np.ones(self.n) if unit_weights is None else np.asarray(unit_weights, dtype=float)[idx]
         apart, sep = columns._borders_by_position(borders, idx, np.asarray(Ypre).shape[0])
+        spend, tau = columns._spend_gap_by_position(spend_gap, idx, np.asarray(Ypre).shape[0])
         base = (self.max_size, columns._OBJECTIVES[objective], k["A"], k["Nu"], k["w"], k["use_w"], k["W"],
                 k["sw"], k["Cc"], k["sc"], k["om"], k["has_cov"], u, k["tot"], k["tot_err"], k["k1t"],
-                k["g_s"], k["g_mu"], k["g_c"], k["gam"], apart, sep)
+                k["g_s"], k["g_mu"], k["g_c"], k["gam"], apart, sep, spend, tau)
         self.gwidth = _gamma(self.width + 3)          # as columns._rc_lower: the pool's width + 3
         self.blocked = math.inf
-        if sep:
+        if sep or tau >= 0.0:
             self.args = base + (columns._UNSPLIT,)
             self.blocked = columns.blocked_cost(self.n, float(self.run(4, np.zeros(self.n), 0.0)[2]))
         self.args = base + (self.blocked,)
@@ -416,12 +421,13 @@ def prepare(unit_indices, Ypre: np.ndarray, max_size: int, *, min_pairs: int = 1
             weights: Optional[np.ndarray] = None, cov: Optional[np.ndarray] = None,
             cov_scales: Optional[np.ndarray] = None, cov_weights: Optional[np.ndarray] = None,
             unit_weights: Optional[np.ndarray] = None, verbose: bool = False,
-            borders: Optional[np.ndarray] = None) -> Prepared:
+            borders: Optional[np.ndarray] = None, spend_gap: Optional[Tuple[np.ndarray, float]] = None) -> Prepared:
     """The scorer of an arm and its root LP (:func:`stream_root`), for :func:`solve_streamed`'s ``prepared``."""
     if verbose:
         _ensure_handler()
     scorer = Scorer(unit_indices, Ypre, max_size, objective=objective, weights=weights, cov=cov,
-                    cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders)
+                    cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders,
+                    spend_gap=spend_gap)
     n, Q = scorer.n, scorer.max_size
     if not columns.feasible(n, Q, min_pairs):
         raise MlsynthConfigError(
@@ -448,6 +454,7 @@ def solve_streamed(
     popmusic_node_limit: Optional[int] = None, certify_node_limit: Optional[int] = None,
     max_columns: Optional[int] = None, verbose: bool = False, progress: Optional[np.ndarray] = None,
     prepared: Optional[Prepared] = None, borders: Optional[np.ndarray] = None,
+    spend_gap: Optional[Tuple[np.ndarray, float]] = None,
 ):
     """The design of one arm too large to score whole, from the design ``start`` (groups as
     :meth:`.columns.ColumnPool.candidates` returns them, covering every market once), with a certified lower bound:
@@ -463,9 +470,9 @@ def solve_streamed(
     :class:`.structures.PangeoCertifiedGapWarning`. When the survivors hold no design, ``start`` is returned with the
     bound L (``search`` is ``"no_survivor_design"``). ``verbose`` logs each column-generation round and each stage
     through this module's logger. ``prepared`` (:func:`prepare`, on the same markets and settings) supplies the
-    scorer and root LP instead of solving them again; its seconds are reported as ``lp_seconds``. ``borders``
-    (:func:`.columns.score_columns`) keeps bordering markets out of opposite halves when the root LP is solved here;
-    a ``prepared`` root carries its own."""
+    scorer and root LP instead of solving them again; its seconds are reported as ``lp_seconds``. ``borders`` and
+    ``spend_gap`` (:func:`.columns.score_columns`) keep bordering markets out of opposite halves and each group's
+    halves' spend within its tau when the root LP is solved here; a ``prepared`` root carries its own."""
     search_node_limit = _check_limit("search_node_limit", search_node_limit, cover.SEARCH_NODE_LIMIT)
     popmusic_node_limit = _check_limit("popmusic_node_limit", popmusic_node_limit, cover.POPMUSIC_NODE_LIMIT)
     certify_node_limit = _check_limit("certify_node_limit", certify_node_limit, cover.CERTIFY_NODE_LIMIT)
@@ -479,7 +486,7 @@ def solve_streamed(
     if prepared is None:
         prepared = prepare(unit_indices, Ypre, max_size, min_pairs=min_pairs, objective=objective, weights=weights,
                            cov=cov, cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights,
-                           verbose=verbose, borders=borders)
+                           verbose=verbose, borders=borders, spend_gap=spend_gap)
     elif (not isinstance(prepared, Prepared)
           or not np.array_equal(prepared.scorer.unit_indices, np.asarray(unit_indices, dtype=int))
           or prepared.scorer.max_size != max_size

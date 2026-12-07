@@ -12,7 +12,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import warnings
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -31,7 +31,7 @@ from . import cover as _cover
 from . import strata as _strata
 from . import streamed as _streamed
 from .structures import (ArmDesign, AutomaticStrataReport, MipSolveReport, PangeoExcludedUnitWarning,
-                         PangeoResults, StrataPriceReport, SupergeoPair)
+                         PangeoNoDesignError, PangeoResults, StrataPriceReport, SupergeoPair)
 
 # The most markets one neighbourhood re-solve of the automatic strata holds (never more than two strata): 32, the
 # size at which re-solving neighbourhoods across the strata of 16 cut the twin test's in-sample cost at masking 2.0
@@ -287,6 +287,55 @@ def _check_halves_apart(chosen, borders, unit_names, where: str, proved: bool) -
                         f"mip_abs_gap to 0, or design the arm whole (max_stratum_size, certify_past_column_limit).")
 
 
+def _check_spend_gap_input(spend_gap, n: int) -> Tuple[np.ndarray, float]:
+    """``spend_gap`` as ``(spend, tau)``: one finite, nonnegative spend per panel market, summing to at most
+    :data:`.columns.SPEND_LIMIT`, and ``tau`` in [0, 1)."""
+    from ...exceptions import MlsynthConfigError, MlsynthDataError
+
+    spend, tau = spend_gap
+    S = np.asarray(spend, dtype=float)
+    if S.shape != (n,):
+        raise MlsynthConfigError(f"spend_gap needs one spend per panel market, {n}; got shape {S.shape}.")
+    tau = float(tau)
+    if not 0.0 <= tau < 1.0:
+        raise MlsynthConfigError(f"max_pair_spend_gap must be in [0, 1); got {tau!r}.")
+    if not np.isfinite(S).all():
+        raise MlsynthDataError("The design's spends must be finite.")
+    if (S < 0.0).any():
+        raise MlsynthDataError("The design's spends must not be negative.")
+    if not math.fsum(S) <= _columns.SPEND_LIMIT:
+        raise MlsynthDataError("The design's spends sum past 2**1020, too large to compare halves; rescale spend_col "
+                               "(max_pair_spend_gap reads ratios).")
+    return S, tau
+
+
+def _check_spend_gaps(chosen, spend_gap, unit_names, where: str, proved: bool, q: int) -> None:
+    """Raise when a group of ``chosen`` splits with its halves' spend further apart than ``spend_gap``'s tau allows
+    (:func:`.columns.split_meets_gap`): no design meets it (``proved``), :class:`.structures.PangeoNoDesignError`;
+    else the search did not find one that does, ``MlsynthEstimationError``."""
+    if spend_gap is None:
+        return
+    from ...exceptions import MlsynthEstimationError
+
+    spend, tau = spend_gap
+    for g in chosen:
+        if _columns.split_meets_gap(spend, g["side_a"], g["side_b"], tau):
+            continue
+        sa, sb = (math.fsum(float(spend[int(u)]) for u in g[k]) for k in ("side_a", "side_b"))
+        halves = " | ".join(", ".join(repr(unit_names[int(u)]) for u in g[k]) for k in ("side_a", "side_b"))
+        split = f"{halves} (spend {sa:.6g} | {sb:.6g}, gap {abs(sa - sb) / (sa + sb):.3g})"
+        if proved:
+            raise PangeoNoDesignError(
+                f"PANGEO: no design of {where} at max_supergeo_size={q} keeps every pair's halves' spend within "
+                f"max_pair_spend_gap={tau}: each holds a group with no split that does (the optimum splits {split}). "
+                f"Raise max_pair_spend_gap, or allow larger halves (max_supergeo_size).")
+        raise MlsynthEstimationError(
+            f"PANGEO did not find a design of {where} that keeps every pair's halves' spend within "
+            f"max_pair_spend_gap={tau}: the design found splits {split}, and it is not proved optimal at zero gap. "
+            f"Raise the search's node limits, set mip_rel_gap and mip_abs_gap to 0, or design the arm whole "
+            f"(max_stratum_size, certify_past_column_limit).")
+
+
 def _warn_excluded(arm, n_units: int, excluded) -> None:
     """Name each market left out of an arm's design, as a PangeoExcludedUnitWarning."""
     for unit in excluded:
@@ -417,6 +466,7 @@ def run_pangeo(
     certify_past_column_limit: bool = True,
     verbose: bool = False,
     borders: Optional[np.ndarray] = None,
+    spend_gap: Optional[Tuple[np.ndarray, float]] = None,
 ) -> PangeoResults:
     """Design parallel supergeo pairs within each arm.
 
@@ -499,6 +549,18 @@ def run_pangeo(
         design that still holds one raises ``MlsynthDataError`` when proved
         optimal at zero gap (no design avoids it) and ``MlsynthEstimationError``
         otherwise (the search did not find one that does).
+    spend_gap : tuple, optional
+        ``(spend, tau)``: one nonnegative spend per panel market (rows of
+        ``inputs.Y``) and ``tau`` in [0, 1). Every group is split only where
+        its halves' spend S_A and S_B meet |S_A - S_B| <= tau (S_A + S_B)
+        (:func:`.columns.score_columns`), so whatever its coin each pair's
+        treated half holds between (1 - tau) / 2 and (1 + tau) / 2 of the
+        pair's spend. Pairs under the sorted closed form keep the sorted
+        pairing when every pair meets it, and go to the matcher otherwise. A
+        design that still breaks it raises
+        :class:`.structures.PangeoNoDesignError` when proved optimal at zero
+        gap and ``MlsynthEstimationError`` otherwise; the automatic choice of
+        Q skips a Q with no such design.
     compare_unstratified : bool
         With strata, also design every arm across all its markets, at the Q
         the stratified design used and every other setting the same, and
@@ -559,6 +621,8 @@ def run_pangeo(
     # sweep reads the strata's sizes (setup let it through only under small_strata="merge").
     inputs = _merge_small_strata(inputs, objective=objective, frac_E=frac_E, recency_decay=recency_decay,
                                  covariate_weights=covariate_weights)
+    if spend_gap is not None:
+        spend_gap = _check_spend_gap_input(spend_gap, inputs.Y.shape[0])
     if max_supergeo_size is None:
         return _auto_select_q(
             inputs, min_pairs=min_pairs, fast=fast,
@@ -578,7 +642,7 @@ def run_pangeo(
             max_stratum_size=max_stratum_size,
             seed_exact_search=seed_exact_search,
             certify_past_column_limit=certify_past_column_limit,
-            verbose=verbose, borders=borders,
+            verbose=verbose, borders=borders, spend_gap=spend_gap,
         )
     if max_supergeo_size < 1:
         from ...exceptions import MlsynthConfigError
@@ -606,6 +670,7 @@ def run_pangeo(
     pairs_path = max_supergeo_size == 1 and mip_backend == "auto"
     # Sorted totals pair neighbours in that order whatever the map, so with borders pairs go to the matcher.
     closed_form = pairs_path and objective == "supergeo_total" and cov is None and borders is None
+    gap_matched = []                    # where the sorted pairing broke max_pair_spend_gap and the matcher paired
 
     rows_cache = []
 
@@ -626,13 +691,18 @@ def run_pangeo(
         if closed_form:
             Ypre = Y[:, e_idx]
             totals = np.array([float(Ypre[[u]].sum()) for u in idx])
-            return (*solve_pairs(None, idx, totals=totals, min_pairs=cell_min_pairs), None, None, False)
+            chosen, diag = solve_pairs(None, idx, totals=totals, min_pairs=cell_min_pairs)
+            # The sorted pairing is the cheapest of all designs, so of those within the gap whenever it is one.
+            if spend_gap is None or all(_columns.split_meets_gap(spend_gap[0], c["side_a"], c["side_b"], spend_gap[1])
+                                        for c in chosen):
+                return chosen, diag, None, None, False
+            gap_matched.append(where)
         if pairs_path:
             candidates = score_columns(
                 idx, Y[:, e_idx], max_supergeo_size,
                 objective=objective, weights=weights,
                 cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
-                unit_weights=uw, borders=borders,
+                unit_weights=uw, borders=borders, spend_gap=spend_gap,
             ).candidates()
             return (*solve_pairs(candidates, idx, min_pairs=cell_min_pairs), None, None, False)
         too_many = _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS
@@ -652,7 +722,7 @@ def run_pangeo(
                     mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
                     solve=solve_partition, certify_node_limit=certify_node_limit,
                     popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit,
-                    borders=borders, verbose=verbose)[0]
+                    borders=borders, spend_gap=spend_gap, verbose=verbose)[0]
 
             X, halves = cost_rows()
             streaming = too_many and certify_past_column_limit and _cover._NUMBA
@@ -664,7 +734,7 @@ def run_pangeo(
                 prepared = _streamed.prepare(
                     idx, Y[:, e_idx], max_supergeo_size, min_pairs=cell_min_pairs, objective=objective,
                     weights=weights, cov=cov, cov_scales=cov_scales, cov_weights=cov_w, unit_weights=uw,
-                    verbose=verbose, borders=borders)
+                    verbose=verbose, borders=borders, spend_gap=spend_gap)
                 A = _strata.affinity(prepared.root.primal_members, prepared.root.primal_x, int(idx.size))
             start, diag, auto = _design_on_automatic_strata(
                 idx, exact, X, halves, max_supergeo_size, max_stratum_size, cell_min_pairs, where, affinity=A)
@@ -695,7 +765,7 @@ def run_pangeo(
             mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
             solve=solve_partition, certify_node_limit=certify_node_limit,
             popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,
-            borders=borders, verbose=verbose)
+            borders=borders, spend_gap=spend_gap, verbose=verbose)
         if start is not None:
             # The search can only improve on its start; a path that does not use it (a MIP backend named, the
             # search switched off) is held to it here, so the split never returns more than it found.
@@ -725,6 +795,8 @@ def run_pangeo(
             chosen, solver_diagnostics[arm], report, auto, heuristic = design_units(idx, f"arm {arm!r}")
             _check_halves_apart(chosen, borders, unit_names, f"arm {arm!r}",
                                 _proved(solver_diagnostics[arm], mip_rel_gap, mip_abs_gap))
+            _check_spend_gaps(chosen, spend_gap, unit_names, f"arm {arm!r}",
+                              _proved(solver_diagnostics[arm], mip_rel_gap, mip_abs_gap), max_supergeo_size)
             if auto is not None:
                 automatic[arm] = auto
             if report is not None:
@@ -750,6 +822,8 @@ def run_pangeo(
                     rows, f"stratum {label!r} of arm {arm!r}")
                 _check_halves_apart(part, borders, unit_names, f"stratum {label!r} of arm {arm!r}",
                                     _proved(by_stratum[label], mip_rel_gap, mip_abs_gap))
+                _check_spend_gaps(part, spend_gap, unit_names, f"stratum {label!r} of arm {arm!r}",
+                                  _proved(by_stratum[label], mip_rel_gap, mip_abs_gap), max_supergeo_size)
                 chosen += [{**c, "stratum": label} for c in part]
                 left_out += list(by_stratum[label].get("excluded_units", []))
                 if auto is not None:
@@ -815,11 +889,14 @@ def run_pangeo(
                    if fell_back else
                    "automatic strata, then the exact-cover search over the groups the root bound keeps, scored as "
                    "they are enumerated (more candidate groups than MAX_COLUMNS)"
-                   if streamed_where else "sorted pairing (closed form)" if closed_form
+                   if streamed_where else
+                   "sorted pairing (closed form)" + (", and Edmonds blossom matching where its pairs break "
+                                                     "max_pair_spend_gap" if gap_matched else "") if closed_form
                    else "Edmonds blossom matching" if pairs_path
                    else "cvxpy/HiGHS set-partitioning MIP"),
         "fast_candidates": None,
         "separate_halves": borders is not None,
+        "max_pair_spend_gap": None if spend_gap is None else float(spend_gap[1]),
         "automatic_strata": {key: dataclasses.asdict(rep) for key, rep in automatic.items()},
         "heuristic_arms": list(fell_back),
         "streamed": list(streamed_where),
@@ -864,7 +941,7 @@ def run_pangeo(
             popmusic_node_limit=popmusic_node_limit,
             search_node_limit=search_node_limit,
             certify_past_column_limit=certify_past_column_limit,
-            verbose=verbose, borders=borders,
+            verbose=verbose, borders=borders, spend_gap=spend_gap,
         )
         metadata["q_sweep"], _ = _sweep_designs(
             inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs)
@@ -970,14 +1047,16 @@ def _q_upper(inputs: PangeoInputs) -> int:
     return q
 
 
-def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict):
+def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict, refused: Optional[list] = None):
     """Design every feasible Q in ``1..q_upper``; return ``(sweep, results)``.
 
     ``sweep`` is the list of per-Q diagnostic rows (feasibility, pair count,
     mean program MDE, its small-sample SE, and the randomization-inference
     p-value floor). ``results`` maps each feasible Q to its ``PangeoResults``.
     Power is always computed here (the sweep needs the MDE); the inner designs
-    never recurse into a sweep of their own.
+    never recurse into a sweep of their own. A Q with no design within
+    ``max_pair_spend_gap`` (:class:`.structures.PangeoNoDesignError`) is
+    infeasible, and its error is appended to ``refused`` when given.
     """
     from ...exceptions import MlsynthEstimationError
 
@@ -993,7 +1072,9 @@ def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict):
                     inputs, max_supergeo_size=q, compute_power=True,
                     compute_q_sweep=False, **run_kwargs,
                 )
-        except MlsynthEstimationError:
+        except (MlsynthEstimationError, PangeoNoDesignError) as err:
+            if isinstance(err, PangeoNoDesignError) and refused is not None:
+                refused.append(err)
             sweep.append({"q": q, "feasible": False, "n_program_pairs": 0,
                           "mean_program_mde_pct": None, "mde_se": None,
                           "rand_floor": None})
@@ -1045,6 +1126,7 @@ def _auto_select_q(
     certify_past_column_limit: bool = True,
     verbose: bool = False,
     borders: Optional[np.ndarray] = None,
+    spend_gap: Optional[Tuple[np.ndarray, float]] = None,
 ) -> PangeoResults:
     """Choose Q automatically from a sweep over feasible sizes.
 
@@ -1074,13 +1156,17 @@ def _auto_select_q(
         max_stratum_size=max_stratum_size,
         seed_exact_search=seed_exact_search,
         certify_past_column_limit=certify_past_column_limit,
-        verbose=verbose, borders=borders,
+        verbose=verbose, borders=borders, spend_gap=spend_gap,
     )
+    refused = []
     sweep, results = _sweep_designs(
-        inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs)
+        inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs, refused=refused)
 
     q_selected = _select_q(sweep, method=q_selection, q_min_pairs=q_min_pairs)
     if q_selected is None:
+        if refused and not results:
+            # No Q has a design at all, and some for want of one within max_pair_spend_gap: that is the reason.
+            raise refused[-1]
         raise MlsynthEstimationError(
             "PANGEO: no feasible Q found for automatic selection; pass "
             "max_supergeo_size explicitly."
