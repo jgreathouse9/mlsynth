@@ -3011,8 +3011,20 @@ The pooled fit is the program level phase 6 already reports, and the variance
 the constraint costs is `compare_unstratified` (`results.strata_price`). A
 stratum Trimmed Match refuses (fewer than two pairs, no spend change, a trim
 rate its pairs do not allow) raises `PangeoStrataWarning`, is recorded in
-`unfit`, and leaves the national return unreported. Lift in percent is a
-follow-up.
+`unfit`, and leaves the national return unreported.
+
+Lift in percent, built after. Under the difference-in-differences contrast the
+treated half's counterfactual is c_k = mean YC_post + mean YT_pre - mean YC_pre,
+and d_k = mean YT_post - c_k. If treatment multiplies the treated half's
+post-period outcome by phi = 1 + lift, then d_k - (phi - 1) c_k = phi d0_k,
+which the coin negates; c_k takes the place the bullet above gives the control
+half's raw response, so that the lift uses the same contrasts as the ATT and
+the ratio. Every fit with post-period data reports the lift per level
+(`results.effects.lift`: sum w d / sum w c with the sign-flip set), with
+`trimmed_match` Trimmed Match on (w d, w c) per level (`trimmed_lift`), and on
+a stratified design the lift per stratum weighted by its counterfactual
+response, with the national lift and its interval (`strata_lift`). Lift needs
+no spend, so `trimmed_match` no longer requires `spend_col`, only `post_col`.
 
 The national interval combines the strata's own intervals: se_r = (hi_r - lo_r) /
 (2 c_r), se = sqrt(sum_r s_r^2 se_r^2), Student t with the Welch-Satterthwaite
