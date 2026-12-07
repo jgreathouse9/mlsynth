@@ -1896,7 +1896,7 @@ trimmed pairs on every case, estimates and intervals to 4e-11 relative. See
 checks the minimum detectable return on spend on the package's design data:
 the closed form's algebra through the library to 9e-15, and the predicted
 spread against the exact spread over the coins on fifteen windows, within a
-factor of 1.30 pooled. google/trimmed_match's own power analysis is recorded
+factor of 1.23 pooled. google/trimmed_match's own power analysis is recorded
 beside it. See :doc:`replications/pangeo_power`.
 
 Core API

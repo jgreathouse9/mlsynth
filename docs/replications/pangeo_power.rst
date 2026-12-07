@@ -15,7 +15,7 @@ PANGEO power — the minimum detectable return on spend
    against the exact spread over the design's own coin flips, with
    google/trimmed_match's power analysis recorded beside it on the same pairs.
 :Status: verified -- the closed form's algebra to 9e-15; the predicted spread
-   within a factor of 1.30 of the realized one, pooled over fifteen windows.
+   within a factor of 1.23 of the realized one, pooled over fifteen windows.
 :Benchmark: ``benchmarks/cases/pangeo_power.py``
    (`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_power.py>`__).
 
@@ -52,8 +52,9 @@ over the randomization the error's spread is
 the paper's :math:`\operatorname{Var}(\widehat\theta) = \sum_k D_k^2 / B^2`
 (eq. (3), under a common return and a fixed budget, its Assumptions 1 to 3) in
 PANGEO's units. Before the test the :math:`d_k` are unknown, so the power
-analysis predicts the spread from each pair's held-out residuals, corrected
-for serial correlation, and the minimum detectable iROAS is that predicted
+analysis predicts the spread from each pair's held-out residuals of plain
+difference-in-differences, the ratio's own contrast, corrected for serial
+correlation, and the minimum detectable iROAS is that predicted
 spread times :math:`z_{1-\alpha/2} + z_{1-\beta}` (2.80 at the defaults). This
 case checks the identity and how close the prediction lands to the spread the
 test then has.
@@ -99,42 +100,35 @@ The calibration
 For cut-offs at weeks 20, 22, ..., 48, PANGEO is refitted on the weeks before
 each, and its predicted spread (``mde_iroas`` over the multiplier) is set
 against the exact spread over the coins on the next four weeks,
-:math:`\sqrt{\sum_k w_k^2 d_k^2} / C`. Two noise models are run: the default,
-the ATT's augmented difference-in-differences with a trend, and plain
-difference-in-differences (``att_augment=False, att_trend=False``), whose
-contrast the ratio itself uses. The budget is 300000 throughout, so both
+:math:`\sqrt{\sum_k w_k^2 d_k^2} / C`. The budget is 300000 throughout, so both
 spreads are in iROAS units.
 
-======  =========  =======  =====  ===============  =====
-        Default model              Plain DiD
-------  -------------------------  ----------------------
-Cut     Predicted  Exact    Ratio  Predicted        Ratio
-======  =========  =======  =====  ===============  =====
-20      0.942      0.968    1.03   0.969            1.00
-22      0.878      1.202    1.37   0.860            1.40
-24      0.968      1.426    1.47   0.990            1.44
-26      0.989      1.601    1.62   1.114            1.44
-28      1.629      1.769    1.09   1.690            1.05
-30      1.701      1.927    1.13   1.884            1.02
-32      1.378      1.659    1.20   1.883            0.88
-34      0.873      1.012    1.16   1.478            0.68
-36      0.609      1.438    2.36   1.568            0.92
-38      0.902      1.674    1.86   0.367            4.56
-40      0.924      2.309    2.50   0.452            5.11
-42      1.369      2.145    1.57   1.051            2.04
-44      1.661      2.041    1.23   1.471            1.39
-46      1.876      1.975    1.05   1.743            1.13
-48      2.053      1.877    0.91   2.036            0.92
-======  =========  =======  =====  ===============  =====
+======  =========  =======  =====
+Cut     Predicted  Exact    Ratio
+======  =========  =======  =====
+20      0.969      0.968    1.00
+22      0.860      1.202    1.40
+24      0.990      1.426    1.44
+26      1.114      1.601    1.44
+28      1.690      1.769    1.05
+30      1.884      1.927    1.02
+32      1.883      1.659    0.88
+34      1.478      1.012    0.68
+36      1.568      1.438    0.92
+38      0.367      1.674    4.56
+40      0.452      2.309    5.11
+42      1.051      2.145    2.04
+44      1.471      2.041    1.39
+46      1.743      1.975    1.13
+48      2.036      1.877    0.92
+======  =========  =======  =====
 
 The ratio is exact over predicted. Pooled over the fifteen windows (root mean
-square of each) it is 1.296 under the default model and 1.226 under plain
-difference-in-differences; the medians are 1.229 and 1.133. The prediction
-understates the realized spread by about a quarter on this panel, and the case
+square of each) it is 1.226, and the median is 1.133. The prediction
+understates the realized spread by about a fifth on this panel, and the case
 checks that the pooled ratio lies in :math:`[2/3, 3/2]`.
 
-Single windows scatter from 0.91 to 2.50 under the default model and from 0.68
-to 5.1 under plain difference-in-differences. A window's spread rests on a few
+Single windows scatter from 0.68 to 5.1. A window's spread rests on a few
 pairs: on the colab's window three of the 87 pairs carry 99.4% of
 :math:`\sum_k d_k^2`, and one carries 67%. When one such pair's gap opens in a
 test window after a quiet estimation window, no prediction from that
@@ -142,14 +136,19 @@ estimation window can see it.
 
 The band has power to fail. Without the serial-correlation correction (the
 predicted variance computed as if the periods were independent) the pooled
-ratio is 2.418, outside it. Reading the budget as a per-period amount instead
+ratio is 2.32, outside it. Reading the budget as a per-period amount instead
 of a total over the :math:`X = 4` periods would move every ratio by a factor
 of 4.
 
-The two noise models differ because the minimum detectable iROAS borrows its
-noise from the ATT's model while the ratio's contrast is plain
-difference-in-differences. Pooled, the difference is small here (1.296 against
-1.226), but single windows move by up to a factor of 2.5 (cut-offs 38 and 40).
+The prediction is the same whatever ``att_augment`` and ``att_trend`` set for
+the ATT, because the ratio's contrast is plain difference-in-differences under
+every setting. The first version of this case found the power analysis taking
+the ATT model's noise instead (augmented difference-in-differences with a
+trend, by default): pooled 1.296 against the 1.226 above, with single windows
+off by up to a factor of 2.5 (cut-offs 38 and 40, predicted 0.902 and 0.924
+against 0.367 and 0.452). The power analysis now takes each pair's plain
+residual (``SupergeoPair.ratio_resid``) and their own serial correlation
+(``PangeoPower.ratio_serial_correlation``).
 
 Beside google/trimmed_match's power analysis
 --------------------------------------------
@@ -180,8 +179,8 @@ pair. Go-dark and heavy-up agree to 1% in every row, so one is shown
 Pairing    Budget  Pairs  Reference  Reference    Eq. (3),  PANGEO   PANGEO     TM on
                           trimmed    untrimmed    levels    exact    predicted  DiD
 =========  ======  =====  =========  ===========  ========  =======  =========  ======
-PANGEO     300000  87     0.135      2.209        2.193     1.877    2.053      0.128
-PANGEO     125000  87     0.325      5.301        5.263     4.505    4.926      0.307
+PANGEO     300000  87     0.135      2.209        2.193     1.877    2.036      0.128
+PANGEO     125000  87     0.325      5.301        5.263     4.505    4.886      0.307
 example    300000  67     0.092      0.422        0.416
 example    125000  67     0.221      1.013        0.998
 =========  ======  =====  =========  ===========  ========  =======  =========  ======
@@ -198,7 +197,7 @@ Three things account for the table.
 2. PANGEO's contrast removes part of each pair's gap. Its exact spread, 1.877,
    is 0.86 of eq. (3) on levels, 2.193: the difference-in-differences
    contrast subtracts each pair's gap before the test, and what is left is
-   the change in that gap. The predicted 2.053 sits between them.
+   the change in that gap. The predicted 2.036 sits between them.
 3. Trimming is the gap between the two packages' numbers, a factor of 16. On
    PANGEO's pairs the reference's trimmed RMSE is 0.135 against an untrimmed
    2.209: three pairs carry 99.5% of :math:`\sum_k D_k^2`, and Trimmed Match
