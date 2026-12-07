@@ -200,6 +200,7 @@ class MAREX:
                 certify=self.config.certify,
                 market_costs=market_costs,
                 max_total_cost=self.config.max_total_cost,
+                noise_stop_block=self.config.noise_stop_block,
             )
         except (MlsynthConfigError, MlsynthDataError, MlsynthEstimationError):
             raise

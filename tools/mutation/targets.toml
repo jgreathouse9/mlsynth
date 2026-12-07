@@ -28625,8 +28625,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-refit-re-estimates-the-penalty"
-  find = "    return design_noise(Y, S, block, lambda W, sets: _costs(W, sets, lam), accepts)"
-  replace = "    return design_noise(Y, S, block, lambda W, sets: _costs(W, sets, lam if len(W) == len(Y) else None), accepts)"
+  find = "lambda keep, sets: _costs(Y[keep], sets, lam), accepts)"
+  replace = "lambda keep, sets: _costs(Y[keep], sets, lam if len(keep) == len(Y) else None), accepts)"
   models = "each block's refit at a penalty estimated from the periods left, so the differences move with the penalty as well as the window"
 
   [[target.mutant]]
@@ -28817,14 +28817,14 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-refits-drop-the-exclusions"
-  find = "lambda W, sets: _unit_costs(W, sets, lam, excluded), accepts)"
-  replace = "lambda W, sets: _unit_costs(W, sets, lam, excluded if len(W) == len(Y) else None), accepts)"
+  find = "lambda keep, sets: _unit_costs(Y[keep], sets, lam, excluded), accepts)"
+  replace = "lambda keep, sets: _unit_costs(Y[keep], sets, lam, excluded if len(keep) == len(Y) else None), accepts)"
   models = "donor exclusions held on the whole window and dropped in the refits, so each block's differences price other designs"
 
   [[target.mutant]]
   id = "the-per-unit-refit-rescales-the-penalty"
-  find = "lambda W, sets: _unit_costs(W, sets, lam, excluded), accepts)"
-  replace = "lambda W, sets: _unit_costs(W, sets, lam * len(W) / len(Y), excluded), accepts)"
+  find = "lambda keep, sets: _unit_costs(Y[keep], sets, lam, excluded), accepts)"
+  replace = "lambda keep, sets: _unit_costs(Y[keep], sets, lam * len(keep) / len(Y), excluded), accepts)"
   models = "each refit's penalty scaled to the periods left, not held at the whole window's"
 
   [[target.mutant]]
@@ -28966,3 +28966,303 @@ timeout = 1200.0
   find = "            \"noise_gap\": None if noise is None else noise.rtol,"
   replace = "            \"noise_gap\": None if noise is None else noise.se,"
   models = "noise_gap carrying the standard error in the outcome's units, not the relative gap"
+
+[[target]]
+name = "marex-noise"
+module-path = "mlsynth/utils/marex_helpers/noise.py"
+test-command = "python -m pytest mlsynth/tests/test_marex_noise_stop.py -q -p no:cacheprovider -x -k \"TestMarexNoise or TestNoiseStop\""
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-periods-left-not-reweighted"
+  find = "        w[keep] = T / len(keep)"
+  replace = "        w[keep] = 1.0"
+  models = "a refit's periods summed at weight one, so each refit loses a block's share of the cost against the covariate rows"
+
+  [[target.mutant]]
+  id = "the-covariate-rows-dropped"
+  find = "        w = np.ones(rows)"
+  replace = "        w = np.zeros(rows)"
+  models = "the refits fitted on the periods alone, not the predictors the design matches on"
+
+  [[target.mutant]]
+  id = "the-left-out-block-kept"
+  find = "        w[:T] = 0.0"
+  replace = "        pass"
+  models = "every refit on the whole window, so the recomputations agree and the noise is zero"
+
+  [[target.mutant]]
+  id = "the-treated-penalty-dropped"
+  find = "None if lin_t is None else lin_t[list(S)]"
+  replace = "None"
+  models = "the treated fit priced without its linear penalty, a cost the search does not minimise"
+
+  [[target.mutant]]
+  id = "the-control-penalty-dropped"
+  find = "None if lin_c is None else lin_c[C]"
+  replace = "None"
+  models = "the control fit priced without its linear penalty, a cost the search does not minimise"
+
+  [[target.mutant]]
+  id = "the-exclusions-ignored"
+  find = "            drop |= excluded.get(j, set())"
+  replace = "            pass"
+  models = "a treated market's excluded donors left in its control pool"
+
+  [[target.mutant]]
+  id = "a-neighbour-without-a-pool-priced-at-zero"
+  find = "                out[k] = np.inf"
+  replace = "                out[k] = 0.0"
+  models = "a design with no control market priced at zero, so it sets the closest differences"
+
+  [[target.mutant]]
+  id = "a-window-past-the-periods"
+  find = "not 1 <= int(T) <= rows"
+  replace = "not 1 <= int(T)"
+  models = "a window longer than the predictors accepted, its blocks reading past the rows"
+
+  [[target.mutant]]
+  id = "a-bool-window"
+  find = "if isinstance(T, (bool, np.bool_)) or not"
+  replace = "if not"
+  models = "T=True taken as a window of one period"
+
+  [[target.mutant]]
+  id = "the-blocks-cut-from-the-covariate-rows"
+  find = "NoiseStop(B[:T], 0.0"
+  replace = "NoiseStop(B, 0.0"
+  models = "the block checked against the predictors' rows, so a block the periods cannot hold twice is accepted"
+
+  [[target.mutant]]
+  id = "the-stop-ignores-the-filter"
+  find = "donor_exclusion=donor_exclusion, accepts=ok)"
+  replace = "donor_exclusion=donor_exclusion, accepts=None)"
+  models = "the stop's neighbours not restricted to the designs the search may return"
+
+  [[target.mutant]]
+  id = "the-stop-ignores-the-exclusions"
+  find = "donor_exclusion=donor_exclusion, accepts=ok)"
+  replace = "donor_exclusion=(), accepts=ok)"
+  models = "the stop priced with every donor open, not the pools the search fits"
+
+  [[target.mutant]]
+  id = "the-stop-ignores-the-penalties"
+  find = "marex_noise(B, A, T, S, L, linear_treated=linear_treated"
+  replace = "marex_noise(B, A, T, S, L, linear_treated=None"
+  models = "the stop priced without the treated penalty the search minimises"
+
+[[target]]
+name = "marex-noise-branch"
+module-path = "mlsynth/utils/marex_helpers/branch.py"
+test-command = "python -m pytest mlsynth/tests/test_marex_noise_stop.py -q -p no:cacheprovider -x -k TestRelaxedSearch"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-stop-asked-at-every-incumbent"
+  find = "        if not state[\"asked\"]:"
+  replace = "        if noise is not None:"
+  models = "the relaxation re-estimated at each better design, so the gap moves while the search runs"
+
+  [[target.mutant]]
+  id = "the-stop-never-asked"
+  find = "\"asked\": noise is None,"
+  replace = "\"asked\": True,"
+  models = "noise accepted and never asked, so the search runs exact"
+
+  [[target.mutant]]
+  id = "the-relaxation-doubled"
+  find = "            state[\"keep\"] = 1 - r"
+  replace = "            state[\"keep\"] = 1 - 2 * r"
+  models = "the prune relaxed past r, so the design leaves the 1 / (1 - r) guarantee"
+
+  [[target.mutant]]
+  id = "a-node-bound-discarded-uncounted"
+  find = "            relaxed(bound)\n            return True"
+  replace = "            return True"
+  models = "a node discarded under the cut left out of the certificate, whose lower bound then passes the optimum"
+
+  [[target.mutant]]
+  id = "a-set-bound-discarded-uncounted"
+  find = "                        relaxed(Fraction(float(priced[i])))"
+  replace = "                        pass"
+  models = "the sets discarded under the cut left out of the certificate, whose lower bound then passes the optimum"
+
+  [[target.mutant]]
+  id = "the-relaxed-bound-not-in-the-certificate"
+  find = "                + ([] if state[\"relaxed\"] is None else [state[\"relaxed\"]]))"
+  replace = "                + [])"
+  models = "the discarded bounds kept and never used, so the certificate claims the stopped design optimal"
+
+  [[target.mutant]]
+  id = "the-largest-discarded-bound-kept"
+  find = "bound < state[\"relaxed\"]"
+  replace = "bound > state[\"relaxed\"]"
+  models = "the largest discarded bound kept, which is no lower bound on the rest"
+
+  [[target.mutant]]
+  id = "the-sets-pruned-at-the-cut"
+  find = "priced[i] > round_up(cut * state[\"keep\"])"
+  replace = "priced[i] > round_up(cut)"
+  models = "a set priced inside the relaxation's band fitted, a solve each, before its fit discards it"
+
+  [[target.mutant]]
+  id = "the-nodes-pruned-at-the-cut"
+  find = "        if bound > cut * state[\"keep\"]:"
+  replace = "        if False:"
+  models = "the relaxation never applied to node bounds"
+
+  [[target.mutant]]
+  id = "a-pool-accepted"
+  find = "    if noise is not None and top_k != 1:"
+  replace = "    if False:"
+  models = "a pool asked of a stopped search, whose lower-ranked designs it never proved"
+
+  [[target.mutant]]
+  id = "logged-without-verbose"
+  find = "            if verbose:\n                logger.info(\"noise stop"
+  replace = "            if True:\n                logger.info(\"noise stop"
+  models = "the relaxation logged with verbose off"
+
+[[target]]
+name = "marex-noise-wiring"
+module-path = "mlsynth/utils/marex_helpers/exact.py"
+test-command = "python -m pytest mlsynth/tests/test_marex_noise_stop.py -q -p no:cacheprovider -x -k TestSolve"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-stop-never-built"
+  find = "stop = None if noise_stop_block is None else noise_mod.noise_stop("
+  replace = "stop = None if True else noise_mod.noise_stop("
+  models = "noise_stop_block accepted and the search left exact"
+
+  [[target.mutant]]
+  id = "the-stop-not-passed"
+  find = "top_k=length, verbose=verbose, noise=stop)"
+  replace = "top_k=length, verbose=verbose, noise=None)"
+  models = "the stop built and never handed to the search"
+
+  [[target.mutant]]
+  id = "the-noise-not-reported"
+  find = "                if stop is not None and stop.noise is not None:"
+  replace = "                if False:"
+  models = "a stopped design reported with no noise, so its gap is unreadable from the result"
+
+  [[target.mutant]]
+  id = "the-design-in-local-indices"
+  find = "int(members[j]) for j in stop.noise.design))"
+  replace = "int(j) for j in stop.noise.design))"
+  models = "the noise's design reported in its cluster's positions, which name the wrong markets in every cluster but the first"
+
+  [[target.mutant]]
+  id = "the-window-takes-the-covariate-rows"
+  find = "s[\"B\"], s[\"A\"], T_fit, noise_stop_block,"
+  replace = "s[\"B\"], s[\"A\"], s[\"B\"].shape[0], noise_stop_block,"
+  models = "the covariate rows cut into blocks as if they were periods"
+
+  [[target.mutant]]
+  id = "the-stop-ignores-the-penalties"
+  find = "s[\"B\"], s[\"A\"], T_fit, noise_stop_block, linear_treated=s[\"a\"],"
+  replace = "s[\"B\"], s[\"A\"], T_fit, noise_stop_block, linear_treated=None,"
+  models = "the noise priced without the treated penalty the search minimises"
+
+  [[target.mutant]]
+  id = "the-stop-ignores-the-filter"
+  find = "                    accepts=filt.accepts)"
+  replace = "                    accepts=None)"
+  models = "the noise's neighbours not restricted to the designs the search may return"
+
+  [[target.mutant]]
+  id = "the-block-checked-only-when-searched"
+  find = "        check_block(noise_stop_block, T_fit)"
+  replace = "        pass"
+  models = "a block the window cannot hold accepted whenever every cluster is enumerated"
+
+  [[target.mutant]]
+  id = "a-pool-accepted"
+  find = "        if spanning or top_k != 1:"
+  replace = "        if spanning:"
+  models = "a pool asked of the stopped search, whose lower-ranked designs it never proved"
+
+  [[target.mutant]]
+  id = "a-budget-across-clusters-accepted"
+  find = "        if spanning or top_k != 1:"
+  replace = "        if top_k != 1:"
+  models = "a budget across clusters with the stop, which takes designs the stopped search never kept"
+
+[[target]]
+name = "marex-noise-diagnostics"
+module-path = "mlsynth/utils/marex_helpers/diagnostics.py"
+test-command = "python -m pytest mlsynth/tests/test_marex_noise_stop.py -q -p no:cacheprovider -x -k TestSolve"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-merge-keeps-the-smallest-gap"
+  find = "key=lambda n: n.rtol, default=None))"
+  replace = "key=lambda n: -n.rtol, default=None))"
+  models = "the merged search reporting the cluster with the smallest gap, which does not bound the whole design"
+
+  [[target.mutant]]
+  id = "the-noise-dropped-when-frozen"
+  find = "            noise=self.noise)"
+  replace = "            noise=None)"
+  models = "the search's noise recorded and dropped from its summary"
+
+[[target]]
+name = "marex-noise-config"
+module-path = "mlsynth/utils/marex_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_marex_noise_stop.py -q -p no:cacheprovider -x -k TestConfig"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-stop-accepted-with-the-mip"
+  find = "        if self.backend != \"exact\":\n            raise MlsynthConfigError(\n                \"noise_stop_block"
+  replace = "        if False:\n            raise MlsynthConfigError(\n                \"noise_stop_block"
+  models = "noise_stop_block accepted with backend='mip', which ignores it"
+
+  [[target.mutant]]
+  id = "the-stop-accepted-for-the-coupled-design"
+  find = "        if self.design == \"weakly_targeted\":\n            raise MlsynthConfigError(\n                \"noise_stop_block"
+  replace = "        if False:\n            raise MlsynthConfigError(\n                \"noise_stop_block"
+  models = "noise_stop_block accepted for the weakly-targeted design, which is enumerated and ignores it"
+
+  [[target.mutant]]
+  id = "the-stop-accepted-with-a-pool"
+  find = "        if self.top_K != 1:"
+  replace = "        if False:"
+  models = "noise_stop_block accepted with top_K > 1, refused only once the search runs"
+
+  [[target.mutant]]
+  id = "the-stop-accepted-with-a-budget-across-clusters"
+  find = "nunique() > 1):\n            raise MlsynthConfigError(\n                \"noise_stop_block"
+  replace = "nunique() > 1 and False):\n            raise MlsynthConfigError(\n                \"noise_stop_block"
+  models = "noise_stop_block accepted under a total-cost budget across clusters, refused only once the solve runs"
+
+  [[target.mutant]]
+  id = "a-block-is-coerced"
+  find = "        default=None, ge=1, strict=True,\n        description=(\n            \"With backend='exact', stop the branch"
+  replace = "        default=None, ge=1,\n        description=(\n            \"With backend='exact', stop the branch"
+  models = "noise_stop_block='2' or True coerced to an integer block"
+
+[[target]]
+name = "marex-noise-estimator"
+module-path = "mlsynth/estimators/scexp.py"
+test-command = "python -m pytest mlsynth/tests/test_marex_noise_stop.py -q -p no:cacheprovider -x -k TestSolve"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-block-not-passed"
+  find = "                noise_stop_block=self.config.noise_stop_block,\n"
+  replace = ""
+  models = "noise_stop_block accepted by the config and never passed to the solve"
+
+[[target]]
+name = "marex-noise-orchestration"
+module-path = "mlsynth/utils/marex_helpers/orchestration.py"
+test-command = "python -m pytest mlsynth/tests/test_marex_noise_stop.py -q -p no:cacheprovider -x -k TestSolve"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-block-not-passed"
+  find = "        solve_kw[\"noise_stop_block\"] = noise_stop_block\n"
+  replace = ""
+  models = "noise_stop_block passed to the orchestration and dropped before the solve"

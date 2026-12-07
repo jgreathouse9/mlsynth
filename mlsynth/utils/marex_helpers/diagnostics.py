@@ -46,6 +46,8 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
+from ..syndes_helpers.noise import DesignNoise
+
 #: Clearance bin edges: four a decade from 1e-12 to 1e6. With an underflow and
 #: an overflow bin the histogram holds 74 counts, 592 bytes, whatever the
 #: candidate count.
@@ -196,6 +198,13 @@ class ExactSearchDiagnostics:
         buffer (``inf`` when there were none).
     numerics : SearchNumerics
     timing : SearchTiming
+    noise : DesignNoise, optional
+        With ``noise_stop_block``, the noise the branch and bound stopped at
+        (:mod:`mlsynth.utils.marex_helpers.noise`), its design in the panel's unit
+        indices; None when no cluster ran the branch and bound with the stop. A
+        merge keeps the largest ``rtol``: each cluster's design is within
+        ``1 / (1 - rtol)`` of its optimum, and the clusters' costs add, so the
+        largest relaxation bounds the whole design.
     """
 
     search: str
@@ -204,6 +213,7 @@ class ExactSearchDiagnostics:
     outside_buffer_clearance: float = float("inf")
     numerics: SearchNumerics = field(default_factory=SearchNumerics)
     timing: SearchTiming = field(default_factory=SearchTiming)
+    noise: Optional[DesignNoise] = None
 
     #: The fields that do not depend on the order candidates were visited in.
     ORDER_INDEPENDENT = ("search", "counts.candidates", "numerics.bound_fallbacks")
@@ -220,7 +230,9 @@ class ExactSearchDiagnostics:
             outside_buffer_clearance=min(self.outside_buffer_clearance,
                                          other.outside_buffer_clearance),
             numerics=self.numerics.merge(other.numerics),
-            timing=self.timing.merge(other.timing))
+            timing=self.timing.merge(other.timing),
+            noise=max((n for n in (self.noise, other.noise) if n is not None),
+                      key=lambda n: n.rtol, default=None))
 
     def order_independent(self) -> Dict[str, Any]:
         """The fields that are facts about the problem, by dotted name."""
@@ -245,6 +257,7 @@ class SearchReport:
         self.timing: Dict[str, float] = {f.name: f.default for f in dataclasses.fields(SearchTiming)}
         self.clearance = LogHistogram.empty()
         self.outside_buffer_clearance = float("inf")
+        self.noise: Optional[DesignNoise] = None
 
     def cleared(self, bounds: np.ndarray, cutoff: float) -> None:
         """Candidates the walk discarded on their bounds against ``cutoff``."""
@@ -277,4 +290,5 @@ class SearchReport:
         return ExactSearchDiagnostics(
             search=search, counts=SearchCounts(**self.counts), clearance=self.clearance,
             outside_buffer_clearance=self.outside_buffer_clearance,
-            numerics=SearchNumerics(**self.numerics), timing=SearchTiming(**self.timing))
+            numerics=SearchNumerics(**self.numerics), timing=SearchTiming(**self.timing),
+            noise=self.noise)

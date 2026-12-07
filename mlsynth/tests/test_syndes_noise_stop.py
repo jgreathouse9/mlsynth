@@ -181,6 +181,30 @@ class TestCheckBlock:
 # ---------------------------------------------------------------------------------------------- the noise
 
 
+class TestDesignNoise:
+    """The noise of any cost, priced on the periods each fit keeps."""
+
+    def test_the_price_is_handed_the_whole_window_then_each_blocks_periods(self):
+        T, N, L = 11, 6, 3
+        Y, seen = _shock(N=N, T=T), []
+
+        def price(keep, sets):
+            seen.append(np.asarray(keep).tolist())
+            return _values(Y[keep], sets, 0.3)
+        noise.design_noise(T, N, (0, 1), L, price)
+        assert seen[0] == list(range(T))
+        assert seen[1:] == [[t for t in range(T) if not b * L <= t < (b + 1) * L] for b in range(T // L)]
+
+    def test_the_two_way_noise_is_the_design_noise_of_the_two_way_cost(self):
+        Y, S = _shock(N=10, T=12), (2, 5)
+        got = noise.design_noise(12, 10, S, 3, lambda keep, sets: _values(Y[keep], sets, 0.4))
+        assert got == two_way_noise(Y, S, 0.4, 3)
+
+    def test_a_block_the_window_cannot_hold_is_refused(self):
+        with pytest.raises(MlsynthDataError, match="fewer than two blocks"):
+            noise.design_noise(5, 6, (0,), 3, lambda keep, sets: np.zeros(len(sets)))
+
+
 class TestTwoWayNoise:
     def test_it_is_its_recomputation_by_hand(self):
         Y, S, L = _shock(N=12, T=12), (0, 3, 7), 2

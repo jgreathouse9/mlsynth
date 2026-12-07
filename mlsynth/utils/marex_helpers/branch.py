@@ -707,6 +707,7 @@ def branch_and_bound(
     lift_seconds: Callable[[int], float] = lift_seconds,
     work_limit: float = WORK_LIMIT,
     verbose: bool = False,
+    noise: Optional[Callable[[Tuple[int, ...]], float]] = None,
 ) -> BranchResult:
     """The ``top_k`` best designs of one cluster by a certified branch and bound.
 
@@ -714,10 +715,19 @@ def branch_and_bound(
     for the separable designs, less its candidate limit, and the costs that
     decide where it spends time.
 
+    ``noise`` is the stop at the resolution of the cost
+    (:func:`~mlsynth.utils.marex_helpers.noise.noise_stop`): asked once, with
+    the search's first incumbent, it returns a relative gap ``r``, and from then
+    on a node or a set is discarded once its bound reaches ``(1 - r)`` times the
+    cut, so the design returned lies within ``1 / (1 - r)`` of the optimum. The
+    smallest bound discarded that way enters the certificate's lower bound.
+    None, the default, is the exact search.
+
     Raises
     ------
     MlsynthConfigError
-        For a ``work_limit`` that is not a positive finite number.
+        For a ``work_limit`` that is not a positive finite number, or a
+        ``noise`` stop with ``top_k`` other than one.
     MlsynthDataError
         For a panel with a NaN or an infinite value.
     MlsynthEstimationError
@@ -726,6 +736,10 @@ def branch_and_bound(
         When the work limit is reached before any design is found.
     """
     check_work_limit(work_limit)
+    if noise is not None and top_k != 1:
+        raise MlsynthConfigError(
+            f"The noise stop returns the one design within its gap of the optimum; "
+            f"it does not keep a pool (top_k={top_k}). Use top_k=1.")
     data = ExactData(B, A)
     B, A, n = data.B, data.A, data.n
     lin_t = None if linear_treated is None else np.asarray(linear_treated, float)
@@ -742,7 +756,10 @@ def branch_and_bound(
     brackets: Dict[Tuple[int, ...], Tuple[Fraction, Fraction]] = {}
     floors: Dict[Tuple[int, ...], Fraction] = {}
     refused: set = set()
-    state = {"lifts": 0, "priced": 0, "admissible": False, "scale": None}
+    # ``keep`` is 1 - r once the stop is asked (1 for the exact search), and
+    # ``relaxed`` the smallest bound it discarded under the cut.
+    state = {"lifts": 0, "priced": 0, "admissible": False, "scale": None,
+             "asked": noise is None, "keep": Fraction(1), "relaxed": None}
     memory = available_memory()
     starts = _Starts()
     clock = time.perf_counter()
@@ -788,9 +805,23 @@ def branch_and_bound(
             return None
         return max(brackets[d.treated][1] for d in best.items)
 
+    def relaxed(bound: Fraction) -> None:
+        if state["relaxed"] is None or bound < state["relaxed"]:
+            state["relaxed"] = bound
+
     def clears(bound: Fraction) -> bool:
+        """Whether a bound discards its node or set: above the cut, or, under
+        the stop, above ``keep`` times it, the smallest such bound kept for
+        the certificate."""
         cut = threshold()
-        return cut is not None and bound > cut
+        if cut is None:
+            return False
+        if bound > cut:
+            return True
+        if bound > cut * state["keep"]:
+            relaxed(bound)
+            return True
+        return False
 
     def fit(S: Tuple[int, ...], h_floor: Fraction) -> None:
         if S in brackets or S in refused:
@@ -813,6 +844,12 @@ def branch_and_bound(
         brackets[S] = (lo_g + lo_h, hi_g + hi_h)
         best.offer(ClusterDesign(value=g + h, treated=S, control=tuple(control),
                                  w=w, v=v))
+        if not state["asked"]:
+            state["asked"] = True
+            r = Fraction(float(noise(best.items[0].treated)))
+            state["keep"] = 1 - r
+            if verbose:
+                logger.info("noise stop at the first design: r = %.6g", float(r))
 
     def price(m: int, sub: SubsetFilter, O: Tuple[int, ...], F: Tuple[int, ...]
               ) -> None:
@@ -824,7 +861,10 @@ def branch_and_bound(
             priced = np.nextafter(data.treated_bounds(block, lin_t) + h_down, -np.inf)
             for i in np.argsort(priced, kind="stable"):
                 cut = threshold()
-                if cut is not None and priced[i] > round_up(cut):
+                if cut is not None and priced[i] > round_up(cut * state["keep"]):
+                    if priced[i] <= round_up(cut):
+                        # the rest of the block lies at or above this bound
+                        relaxed(Fraction(float(priced[i])))
                     break
                 fit(tuple(int(j) for j in block[i]), h_floor)
 
@@ -981,7 +1021,8 @@ def branch_and_bound(
             unresolved.append(S)
             lower = min(lower, lo)
     still_open = [b for b in left if not clears(b)]
-    lower = min([lower] + still_open)
+    lower = min([lower] + still_open
+                + ([] if state["relaxed"] is None else [state["relaxed"]]))
     certificate = ClusterCertificate(lower=round_down(lower), upper=round_up(upper),
                                      unresolved=tuple(sorted(unresolved)),
                                      fitted=len(brackets))

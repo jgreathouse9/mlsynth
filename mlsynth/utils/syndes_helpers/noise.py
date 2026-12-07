@@ -50,7 +50,8 @@ NOISE_SES = 2
 
 Accepts = Callable[[Tuple[int, ...]], bool]
 
-#: The costs of a ``(n, K)`` block of designs on the ``(T', N)`` window given.
+#: The costs of a ``(n, K)`` block of designs, fitted on the window's periods ``keep`` (all ``T`` of them, or every
+#: period but one block's).
 Price = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
 
@@ -144,19 +145,20 @@ def _unit_costs(Y: np.ndarray, sets: np.ndarray, lam: float,
     return np.asarray([_price(fits, tuple(int(i) for i in S)) for S in sets], dtype=float)
 
 
-def design_noise(Y: np.ndarray, S: Sequence[int], block: int, price: Price,
+def design_noise(T: int, N: int, S: Sequence[int], block: int, price: Price,
                  accepts: Optional[Accepts] = None) -> Optional[DesignNoise]:
-    """The noise of the cost ``price`` gives, at design ``S`` on the ``(T, N)`` window ``Y``, blocks of ``block``
-    periods left out (module docstring). None when ``S`` has no cost, or no admissible neighbour with one."""
-    Y = np.asarray(Y, dtype=float)
-    T, N = Y.shape
+    """The noise of the cost ``price`` gives, at design ``S`` of ``N`` units on a window of ``T`` periods, blocks of
+    ``block`` periods left out (module docstring). ``price(keep, sets)`` fits on the periods ``keep``: the whole
+    window first, then every period but one block's. None when ``S`` has no cost, or no admissible neighbour with
+    one."""
+    T, N = int(T), int(N)
     block = check_block(block, T)
     S = tuple(sorted(int(i) for i in S))
     nb = swaps(S, N, accepts)
     if not len(nb):
         return None
     design = np.asarray(S, dtype=np.int64)[None]
-    full = price(Y, np.vstack([design, nb]))
+    full = price(np.arange(T), np.vstack([design, nb]))
     priced = np.isfinite(full[1:])
     if not np.isfinite(full[0]) or not priced.any():
         return None
@@ -167,7 +169,7 @@ def design_noise(Y: np.ndarray, S: Sequence[int], block: int, price: Price,
     d = np.empty((B, near.size))
     for b in range(B):
         keep = np.r_[0:b * block, (b + 1) * block:T]
-        v = price(Y[keep], sets)
+        v = price(keep, sets)
         d[b] = v[1:] - v[0]
     se = float(np.median(jackknife_se(d)))
     cost = float(full[0])
@@ -179,7 +181,8 @@ def two_way_noise(Y: np.ndarray, S: Sequence[int], lam: float, block: int,
                   accepts: Optional[Accepts] = None) -> Optional[DesignNoise]:
     """The noise of the two-way cost of design ``S`` on the ``(T, N)`` window ``Y`` at penalty ``lam``, blocks of
     ``block`` periods left out (module docstring). None when ``S`` has no admissible neighbour."""
-    return design_noise(Y, S, block, lambda W, sets: _costs(W, sets, lam), accepts)
+    Y = np.asarray(Y, dtype=float)
+    return design_noise(*Y.shape, S, block, lambda keep, sets: _costs(Y[keep], sets, lam), accepts)
 
 
 def per_unit_noise(Y: np.ndarray, S: Sequence[int], lam: float, block: int,
@@ -188,7 +191,8 @@ def per_unit_noise(Y: np.ndarray, S: Sequence[int], lam: float, block: int,
     """The noise of the per-unit cost of design ``S`` on the ``(T, N)`` window ``Y`` at penalty ``lam``, each unit
     ``i`` barred from the donors ``excluded[i]`` in every fit, blocks of ``block`` periods left out (module
     docstring). None when ``S`` has no cost, or no admissible neighbour with one."""
-    return design_noise(Y, S, block, lambda W, sets: _unit_costs(W, sets, lam, excluded), accepts)
+    Y = np.asarray(Y, dtype=float)
+    return design_noise(*Y.shape, S, block, lambda keep, sets: _unit_costs(Y[keep], sets, lam, excluded), accepts)
 
 
 class NoiseStop:

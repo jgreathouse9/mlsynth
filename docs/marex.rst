@@ -1249,6 +1249,62 @@ side. With ``verbose=True`` the search logs each bound, and the dual each of its
 stages, through the ``logging`` module. The tests are in
 ``mlsynth/tests/test_marex_dualbound.py``.
 
+Stopping at the cost's resolution
+"""""""""""""""""""""""""""""""""
+
+A design's cost is a sum over the pre-period's periods (and its covariate
+rows), so it moves with the window it is measured on. Two treated sets whose
+costs differ by less than that movement are sets the pre-period cannot tell
+apart, and on the slow branch-and-bound solves the search spends most of its
+bounds separating such near-ties. ``noise_stop_block=L`` (off by default) stops
+the search at the pre-period's resolution, by the rule SYNDES's and PANGEO's
+exact searches use (see :doc:`syndes` and :doc:`pangeo`).
+
+The noise is estimated once, at the first design :math:`S_0` the cluster's
+search finds. Its neighbours are the admissible treated sets one swap away, a
+treated market traded for a control, that leave a control pool, and
+:math:`D = f(S') - f(S_0)` is each one's cost difference on the whole window.
+For the closest tenth of them by :math:`|D|` (at least one), :math:`D` is
+recomputed with each block of :math:`L` consecutive pre-period periods left out.
+The cost is a sum, not a mean, so the :math:`T - L` periods a refit keeps are
+weighted by :math:`T / (T - L)`: they keep the whole window's share of the cost
+next to the covariate rows, which are in every refit at weight one, and next to
+the linear penalties, which are held. With :math:`B = \lfloor T / L \rfloor`
+blocks, the jackknife standard error of a difference is
+:math:`\big(\tfrac{B-1}{B}\sum_b (d_b - \bar d)^2\big)^{1/2}`, and the noise is
+the median over those neighbours. The search then discards a node or a set
+once its bound reaches :math:`(1 - r)` times the best design found, with
+:math:`r = 2\,\mathrm{noise} / f(S_0)`, so the design returned lies within
+:math:`1/(1 - r)` of the cluster's optimum. The smallest bound discarded that
+way enters the certificate, so with ``certify=True`` its lower bound is still a
+bound and its gap reports how far the stop went. ``results.search.noise``
+carries the estimate (its design, cost, standard error ``se``, ``rtol`` for
+:math:`r`, the block and the number of blocks and neighbours); with several
+clusters it is the cluster with the largest :math:`r`, which bounds the whole
+design, and each cluster's own is on ``results.clusters[label].search``. A
+cluster small enough to enumerate is solved exactly and reports none. The stop
+takes the ``standard``, ``penalized`` and ``unit_penalized`` designs with
+``top_K=1``; it is refused with a pool and under a total-cost budget across
+clusters, which take a cluster's lower-ranked designs that the stopped search
+does not keep, and the pre-period needs at least two blocks.
+
+The stop is measured in
+`benchmarks/studies/design_noise <https://github.com/jgreathouse9/mlsynth/tree/main/benchmarks/studies/design_noise>`_
+on the four branch-and-bound solves of the MAREX study: GeoLift's 40 markets
+over 90 days with eight and ten treated (blocks of 7 days), and Walmart's 45
+stores over 100 weeks with four covariate rows and six and eight treated
+(blocks of one week). The noise was 8.5 to 17.5 percent of the cost, so
+:math:`r` was 17 to 35 percent: MAREX's cost is a sum of squared imbalances,
+and a design's closest neighbours differ by less than the window resolves. The
+exact search took 11.4 to 166.5 seconds and the stop 2.9 to 34.2, the noise
+estimate included (one thread each, on a quiet machine). On Walmart with six
+treated the stop returned the optimum; elsewhere its designs were 2.1 percent
+(Walmart, eight treated), 6.1 and 11.6 percent (GeoLift, ten and eight
+treated) above it, inside their :math:`1/(1 - r)`, with every certificate's
+lower bound under the optimum. That gap is the price of the speed, and it is
+the size of a difference the pre-period cannot tell apart, which is why the
+stop is off by default.
+
 Inference
 ^^^^^^^^^
 

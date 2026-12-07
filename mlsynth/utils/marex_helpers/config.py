@@ -176,6 +176,27 @@ class MAREXConfig(BaseMAREXConfig):
             "treated fit and a control fit."
         ),
     )
+    noise_stop_block: Optional[int] = Field(
+        default=None, ge=1, strict=True,
+        description=(
+            "With backend='exact', stop the branch and bound that searches a "
+            "cluster above the candidate limit once its design is within two "
+            "noises of the optimum, the noise being how far the window's own "
+            "periods move the cost differences between the first design it "
+            "finds and its closest one-swap neighbours: a block jackknife that "
+            "leaves out this many consecutive pre-treatment periods at a time "
+            "(``mlsynth.utils.marex_helpers.noise``). The design returned is "
+            "within ``1 / (1 - r)`` of the optimum, ``r`` the stop's relative "
+            "gap, reported on ``results.search.noise``; with certify=True the "
+            "certificate's lower bound stays a bound. A cluster small enough to "
+            "enumerate stays exact. None (the default) is the exact search. The "
+            "block must leave at least two blocks of the window's periods. The "
+            "standard, penalized and unit-penalized designs with top_K=1 only, "
+            "and not under a total-cost budget across clusters: the pool and the "
+            "budget take a cluster's lower-ranked designs, which the stopped "
+            "search does not keep."
+        ),
+    )
     solver: Any = Field(default=None)
     verbose: bool = Field(
         default=False,
@@ -629,6 +650,35 @@ class MAREXConfig(BaseMAREXConfig):
                 "certify=True certifies each cluster's best design. A total-cost "
                 "budget across clusters can take a cluster's lower-ranked treated "
                 "set, which that certificate does not cover; use certify=False.")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_noise_stop(self) -> "MAREXConfig":
+        """The noise stop relaxes the exact backend's branch and bound, which
+        returns one design per cluster."""
+        if self.noise_stop_block is None:
+            return self
+        if self.backend != "exact":
+            raise MlsynthConfigError(
+                "noise_stop_block stops the exact backend's branch and bound; set "
+                "backend='exact'.")
+        if self.design == "weakly_targeted":
+            raise MlsynthConfigError(
+                "noise_stop_block stops the branch and bound, which searches the "
+                "standard, penalized and unit_penalized designs; the "
+                "weakly_targeted design is enumerated.")
+        if self.top_K != 1:
+            raise MlsynthConfigError(
+                f"noise_stop_block returns one design within its gap of the "
+                f"optimum and keeps no pool of designs; got top_K={self.top_K}. "
+                f"Use top_K=1.")
+        if (self.market_cost_col is not None and self.cluster is not None
+                and self.cluster in self.df.columns
+                and self.df[self.cluster].nunique() > 1):
+            raise MlsynthConfigError(
+                "noise_stop_block stops each cluster's search at one design. A "
+                "total-cost budget across clusters can take a cluster's "
+                "lower-ranked treated set, which the stopped search does not keep.")
         return self
 
     @model_validator(mode="after")
