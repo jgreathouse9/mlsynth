@@ -27072,9 +27072,39 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-blocked-cost-is-the-largest-group"
-  find = "    x = 2.0 * (n // 2 + 1) * float(largest)"
+  find = "    x = k * float(largest)"
   replace = "    x = float(largest)"
   models = "a blocked group no dearer than one group, so a design of several that split can cost more"
+
+  [[target.mutant]]
+  id = "the-blocked-cost-above-the-rounded-product"
+  find = "    if m == 0.5 and k * Fraction(largest) < Fraction(x):\n        e -= 1\n"
+  replace = ""
+  models = "the power taken above the floating-point product: one that rounds up onto a power of two gets the next power, past four times (n // 2 + 1) largest"
+
+  [[target.mutant]]
+  id = "a-product-on-a-power-takes-that-power"
+  find = "    if m == 0.5 and k * Fraction(largest) < Fraction(x):"
+  replace = "    if m == 0.5 and k * Fraction(largest) <= Fraction(x):"
+  models = "an exact product that is a power of two given that power, not one strictly above it"
+
+  [[target.mutant]]
+  id = "every-power-of-two-product-takes-itself"
+  find = "    if m == 0.5 and k * Fraction(largest) < Fraction(x):"
+  replace = "    if m == 0.5:"
+  models = "the correction applied without checking that the product rounded up"
+
+  [[target.mutant]]
+  id = "every-rounded-up-product-steps-down"
+  find = "    if m == 0.5 and k * Fraction(largest) < Fraction(x):"
+  replace = "    if k * Fraction(largest) < Fraction(x):"
+  models = "the correction applied to any product that rounded up, so the cost falls below the product"
+
+  [[target.mutant]]
+  id = "an-infinite-product-read-as-a-power"
+  find = "    if not math.isfinite(x):\n        return math.inf\n"
+  replace = ""
+  models = "a product past the largest double passed to frexp, which reads infinity with exponent 0"
 
   [[target.mutant]]
   id = "the-blocked-cost-overflows"
