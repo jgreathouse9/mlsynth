@@ -28078,8 +28078,8 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "interval-drops-the-degrees-of-freedom-factor"
-  find = "            h = c * c * (n - 2 * m) / (n - 2 * m - 1)"
-  replace = "            h = c * c"
+  find = "    h = c * c * (n - 2 * m) / (n - 2 * m - 1)"
+  replace = "    h = c * c"
   models = "the region |T| <= c of eq. (5.7) with the (n - 2m) / (n - 2m - 1) factor of the variance dropped, an interval narrower than the one the paper and the reference report"
 
   [[target.mutant]]
@@ -28114,8 +28114,8 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "reference-se-not-winsorized"
-  find = "    ss = m * (r[lo] ** 2 + r[hi] ** 2) + float(np.sum(r[lo:hi + 1] ** 2))"
-  replace = "    ss = float(np.sum(r[lo:hi + 1] ** 2))"
+  find = "    ss = m * (r[:, lo] * r[:, lo] + r[:, hi] * r[:, hi]) + np.sum(r[:, lo:hi + 1] ** 2, axis=1)"
+  replace = "    ss = np.sum(r[:, lo:hi + 1] ** 2, axis=1)"
   models = "the reference's standard error from the untrimmed residuals alone, without the m copies of each end, which favours heavy trimming in its trim-rate rule"
 
   [[target.mutant]]
@@ -28126,8 +28126,8 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "reference-wide-interval-not-replaced"
-  find = "    if hi - lo > _REF_EXTREME_WIDTH * se:"
-  replace = "    if False:"
+  find = "    wide = hi - lo > _REF_EXTREME_WIDTH * se"
+  replace = "    wide = np.zeros(np.shape(hi - lo), dtype=bool)"
   models = "the reference's fallback dropped, so an interval wider than 1e6 standard errors is reported as the clipped bounds instead of estimate +/- 3 c se"
 
   [[target.mutant]]
@@ -28179,6 +28179,168 @@ timeout = 300.0
   find = "        if d < best_d - _D_TIE * max(size, best_size):"
   replace = "        if d < best_d:"
   models = "roots whose D differ by rounding only ordered by that rounding, not tied to the smallest as eq. (5.4)'s rule states"
+
+[[target]]
+name = "pangeo-trimmed-match-batch"
+module-path = "mlsynth/utils/pangeo_helpers/trimmed_match.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match_batch.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "rows-not-sorted"
+  find = "    ys = np.sort(Y, axis=1)\n"
+  replace = "    ys = Y\n"
+  models = "each draw's responses used in the pairs' order instead of sorted, so the trim drops the first and last pairs instead of the pairs with the smallest and largest residuals"
+
+  [[target.mutant]]
+  id = "closed-form-not-taken"
+  find = "    if all(_closed_form_ok(xrow, m) for m in ms):"
+  replace = "    if False:"
+  models = "with m = 0 the only trim, the estimate from floating-point sums of the sorted responses instead of eq. (3.3)'s exact sums, which the per-row fit reports and which differ where the sums cancel"
+
+  [[target.mutant]]
+  id = "closed-form-sums-in-floating-point"
+  find = "        yb = np.array([math.fsum(row) for row in Y], dtype=float)"
+  replace = "        yb = Y.sum(axis=1)"
+  models = "the closed form's response totals summed in floating point, so 1e16, 1 and -1e16 total 0 and the estimate is 0 instead of 1/3"
+
+  [[target.mutant]]
+  id = "roots-not-checked"
+  find = "            ok[k] = np.abs(e.sum(axis=1)) <= _VERIFY_TOL * size"
+  replace = "            ok[k] = True"
+  models = "every trim's root kept without the direct check of (5.2), so a candidate whose trimmed residuals do not sum to zero is reported where the per-row fit skips or refuses it"
+
+  [[target.mutant]]
+  id = "check-sums-every-pair"
+  find = "            e = ys[:, body] - r[:, None] * xs[:, body]"
+  replace = "            e = ys - r[:, None] * xs"
+  models = "the direct check summing every pair's residual, trimmed ones included, instead of the body's, which is not the trimmed mean (5.2) the root solves"
+
+  [[target.mutant]]
+  id = "check-scaled-by-every-pair"
+  find = "            size = np.abs(ys[:, body]).sum(axis=1) + np.abs(r) * np.abs(xs[:, body]).sum(axis=1)"
+  replace = "            size = np.abs(ys).sum(axis=1) + np.abs(r) * np.abs(xs).sum(axis=1)"
+  models = "the direct check's tolerance scaled by every pair, trimmed ones included, so one outlying pair passes a root the per-row fit's check fails"
+
+  [[target.mutant]]
+  id = "interval-without-the-estimate"
+  find = "                ivs[k][j] = (np.minimum(least, r), np.maximum(most, r))"
+  replace = "                ivs[k][j] = (least, most)"
+  models = "the interval taken as the hull of |T| <= c alone, without the estimate the per-row fit adds to it, so a hull lost to rounding leaves an empty interval"
+
+  [[target.mutant]]
+  id = "selection-ties-to-the-larger-trim"
+  find = "            take = ok[k] & ((best < 0) | (width < narrowest))"
+  replace = "            take = ok[k] & ((best < 0) | (width <= narrowest))"
+  models = "two trims with equally narrow 50% intervals resolved to the larger trim, where section 6's rule as the per-row fit applies it keeps the first"
+
+  [[target.mutant]]
+  id = "selection-counts-failed-roots"
+  find = "            take = ok[k] & ((best < 0) | (width < narrowest))"
+  replace = "            take = (best < 0) | (width < narrowest)"
+  models = "a trim whose root failed the direct check still eligible for the selection, so a draw reports an estimate the per-row fit discarded"
+
+  [[target.mutant]]
+  id = "selection-by-the-reported-interval"
+  find = "            width = ivs[k][0][1] - ivs[k][0][0]"
+  replace = "            width = ivs[k][1][1] - ivs[k][1][0]"
+  models = "the trim chosen by the reporting level's interval instead of the 50% interval of section 6"
+
+  [[target.mutant]]
+  id = "reported-interval-at-the-selection-level"
+  find = "        ci_lower = np.array([ivs[k][1][0] for k in range(len(ms))]).reshape(len(ms), R)[best, cols]"
+  replace = "        ci_lower = np.array([ivs[k][0][0] for k in range(len(ms))]).reshape(len(ms), R)[best, cols]"
+  models = "the reported lower end taken from the 50% interval that chooses the trim instead of the interval at the reporting level"
+
+  [[target.mutant]]
+  id = "chosen-critical-value-of-the-selection-level"
+  find = "        crit = np.asarray([cs[1] for cs in crits])[best]"
+  replace = "        crit = np.asarray([cs[0] for cs in crits])[best]"
+  models = "the reported threshold c the 50% interval's instead of the reporting level's"
+
+  [[target.mutant]]
+  id = "chosen-rate-not-over-n"
+  find = "        rate = trimmed / n"
+  replace = "        rate = trimmed * 1.0"
+  models = "the chosen trim rate reported as the count m instead of m / n"
+
+  [[target.mutant]]
+  id = "chosen-no-root-not-raised"
+  find = "        _raise_no_root(Y, xrow, ~ok.any(axis=0)[None, :], ms)"
+  replace = "        pass"
+  models = "a draw with no trim left whose root passes the direct check returned with the last trim's numbers instead of refused as the per-row fit refuses it"
+
+  [[target.mutant]]
+  id = "fixed-no-root-not-raised"
+  find = "        _raise_no_root(Y, xrow, ~ok, ms)"
+  replace = "        pass"
+  models = "a fixed trim whose root fails the direct check reported instead of refused"
+
+  [[target.mutant]]
+  id = "reference-no-root-not-raised"
+  find = "        _raise_no_root(Y, xrow, ~ok[idx], ms)"
+  replace = "        pass"
+  models = "under the reference rule, a trim rate whose root fails the direct check reported instead of refused"
+
+  [[target.mutant]]
+  id = "reference-se-at-the-untrimmed-estimate"
+  find = "        se_at = [_reference_se_sorted(ys - est[k][:, None] * xs, xs, m) for k, m in enumerate(uniq)]"
+  replace = "        se_at = [_reference_se_sorted(ys - est[0][:, None] * xs, xs, m) for k, m in enumerate(uniq)]"
+  models = "every trim's reference standard error taken at the untrimmed estimate's residuals instead of its own, which changes the rate the reference rule chooses"
+
+  [[target.mutant]]
+  id = "reference-slack-dropped"
+  find = "        best = np.argmax(se <= (1.0 + _REF_SE_SLACK / math.sqrt(n)) * least, axis=0)"
+  replace = "        best = np.argmax(se <= least, axis=0)"
+  models = "the reference rule choosing the rate with the least standard error instead of the first within (1 + 0.25 / sqrt n) of it"
+
+  [[target.mutant]]
+  id = "fixed-rate-reported-as-trim-over-n"
+  find = "        crit, rate, trimmed = np.full(R, c), np.full(R, trim_rate), np.full(R, ms[0])"
+  replace = "        crit, rate, trimmed = np.full(R, c), np.full(R, ms[0] / n), np.full(R, ms[0])"
+  models = "a fixed trim rate reported as m / n instead of the rate given, which differs whenever n times the rate is not a whole number"
+
+  [[target.mutant]]
+  id = "later-rows-not-checked-for-finite"
+  find = "    if bad.size:"
+  replace = "    if False:"
+  models = "only the first draw checked for non-finite responses, so a NaN in a later draw yields NaN numbers instead of the error the per-row fit raises"
+
+  [[target.mutant]]
+  id = "earlier-rows-not-fitted-first"
+  find = "        fit_trimmed_match_batch(Y[:bad[0]], x, **kw)"
+  replace = "        pass"
+  models = "a NaN draw reported before an earlier draw's own error, where the draws fitted one at a time raise the earlier draw's first"
+
+  [[target.mutant]]
+  id = "first-row-not-validated"
+  find = "    _validate(Y[0] if R else np.zeros(n), xrow, rule)"
+  replace = "    _validate(np.zeros(n), xrow, rule)"
+  models = "the first draw's own responses checked after the arguments, so a non-finite first draw is reported as an argument or pair-count error instead of the per-row fit's first error"
+
+  [[target.mutant]]
+  id = "empty-batch-indexes-a-row"
+  find = "    _validate(Y[0] if R else np.zeros(n), xrow, rule)"
+  replace = "    _validate(Y[0], xrow, rule)"
+  models = "a batch of no draws checked by indexing a first row that does not exist, an IndexError instead of empty arrays"
+
+  [[target.mutant]]
+  id = "spend-array-accepted"
+  find = "    if np.ndim(x) != 0:"
+  replace = "    if False:"
+  models = "a one-element array accepted as the spend difference, where the contract is one number shared by every pair"
+
+  [[target.mutant]]
+  id = "arrays-writable"
+  find = "    out.setflags(write=False)"
+  replace = "    pass"
+  models = "the result's arrays left writable, so a caller can change a frozen result's numbers in place"
+
+  [[target.mutant]]
+  id = "first-failing-row-not-first"
+  find = "        r = int(rows[0])"
+  replace = "        r = int(rows[-1])"
+  models = "the error for the last failing draw raised instead of the first, which names a different trim when the draws fail at different rates"
 
 [[target]]
 name = "pangeo-trimmed-match-effects"
