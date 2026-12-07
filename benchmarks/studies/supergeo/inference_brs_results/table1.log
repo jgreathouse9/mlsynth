@@ -1,0 +1,14 @@
+# Table 1 (p. 16): n 100, gamma 1, sigma_1 1, reps 10000, B 1000, alpha 0.05, seed 20261207 + model; percent, ours (paper's); MC SE about 0.22 at 5% and 0.5 at 43%
+model 1 delta 0.00 | t_test   4.29 (  4.25) | naive   4.90 (  5.02) | mp_t   5.40 (  5.31) | t_adj   5.24 (  5.29) | r_adj   4.73 (  4.97) | 26 s
+model 1 delta 0.25 | t_test  40.29 ( 40.16) | naive  42.22 ( 41.87) | mp_t  43.32 ( 43.20) | t_adj  43.35 ( 43.17) | r_adj  41.94 ( 41.44) | 25 s
+model 2 delta 0.00 | t_test   4.56 (  4.32) | naive   5.06 (  4.93) | mp_t   5.47 (  5.43) | t_adj   5.61 (  5.42) | r_adj   5.13 (  4.93) | 27 s
+model 2 delta 0.25 | t_test  40.32 ( 39.23) | naive  41.79 ( 41.37) | mp_t  43.16 ( 42.52) | t_adj  43.10 ( 42.29) | r_adj  41.66 ( 40.78) | 28 s
+model 3 delta 0.00 | t_test   3.85 (  3.51) | naive   5.05 (  4.73) | mp_t   5.54 (  5.04) | t_adj   5.93 (  5.15) | r_adj   5.41 (  4.73) | 26 s
+model 3 delta 0.25 | t_test  35.70 ( 35.90) | naive  40.02 ( 40.09) | mp_t  41.42 ( 41.56) | t_adj  42.19 ( 42.05) | r_adj  40.78 ( 40.67) | 28 s
+model 4 delta 0.00 | t_test   1.32 (  1.28) | naive   1.16 (  1.13) | mp_t   1.30 (  1.29) | t_adj   5.01 (  4.89) | r_adj   4.44 (  4.27) | 28 s
+model 4 delta 0.25 | t_test   5.56 (  5.43) | naive   5.01 (  5.12) | mp_t   5.61 (  5.51) | t_adj  15.86 ( 15.97) | r_adj  14.54 ( 14.45) | 27 s
+model 5 delta 0.00 | t_test   5.36 (  5.69) | naive   0.67 (  0.79) | mp_t   0.76 (  0.90) | t_adj   5.31 (  5.68) | r_adj   4.62 (  4.98) | 26 s
+model 5 delta 0.25 | t_test   8.22 (  9.65) | naive   1.21 (  1.94) | mp_t   1.41 (  2.18) | t_adj   8.23 (  9.61) | r_adj   7.27 (  8.60) | 29 s
+model 6 delta 0.00 | t_test   0.84 (  0.87) | naive   0.72 (  0.65) | mp_t   0.84 (  0.75) | t_adj   5.12 (  5.33) | r_adj   4.58 (  4.83) | 27 s
+model 6 delta 0.25 | t_test   4.74 (  4.80) | naive   4.12 (  4.03) | mp_t   4.50 (  4.70) | t_adj  20.05 ( 19.41) | r_adj  17.97 ( 17.36) | 24 s
+# done
