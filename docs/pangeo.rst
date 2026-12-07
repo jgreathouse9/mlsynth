@@ -1603,6 +1603,32 @@ section 8). When the return differs across pairs, trimming changes the
 quantity estimated toward the return of the pairs kept, so ``trimmed_per_side``
 is reported with the estimate (PANGEO_ROADMAP.md, phase 6).
 
+Lift. Every fit with post-period data also reports the lift at each level,
+``results.effects.lift`` (``lift_summary()`` gives it in percent): how far the
+treated markets' outcome rose above what it would have been without treatment,
+as a share of the latter. Pair :math:`k`'s treated half has the counterfactual
+:math:`c_k=\bar y^{C}_{k,\mathrm{post}}+\bar y^{T}_{k,\mathrm{pre}}-\bar y^{C}_{k,\mathrm{pre}}`,
+its own pre-period level moved by the control half's change. This is the
+difference-in-differences prediction behind :math:`d_k`, so
+:math:`d_k=\bar y^{T}_{k,\mathrm{post}}-c_k`, and the lift is
+:math:`\widehat\lambda=\sum_k w_k d_k \big/ \sum_k w_k c_k`; 0.05 is a lift
+of 5%. If treatment multiplies the treated half's post-period outcome by
+:math:`1+\lambda`, then :math:`d_k-\lambda c_k=(1+\lambda)\,d^{0}_k`, where
+:math:`d^{0}_k` is the contrast the pair would have shown untreated, which the
+coin negates. The lift therefore takes every step of the return on spend with
+:math:`c_k` in the place of :math:`d^{S}_k`: the confidence set is the lifts
+the sign-flip test does not reject, the test is exact under fair coins, and
+the p-value at zero is the test of no effect. With
+``trimmed_match=True`` Trimmed Match also fits the lift at every level, each
+pair entering as :math:`(w_k d_k,\, w_k c_k)` (``results.effects.trimmed_lift``,
+``trimmed_lift_summary()``); the lift needs no spend, so without ``spend_col``
+it is the only Trimmed Match fit. The lift is ``nan`` when
+:math:`\sum_k w_k c_k` is zero, and reads as a percent only against a positive
+counterfactual. It differs from the ATT's ``att_pct``, the augmented
+difference-in-differences effect as a percent of that model's counterfactual,
+which a model fitted on the pre-period predicts. No source read gives the lift's test; the argument is the one above
+(PANGEO_ROADMAP.md, phase 6b).
+
 Regions. A design given ``strata`` keeps every pair inside one stratum, and the
 coins are independent across pairs, so each stratum's pairs are an experiment
 of their own. With ``spend_col``, ``results.effects.strata`` reports the ratio
@@ -1656,6 +1682,17 @@ stratum's return differs from the pooled one. A stratum Trimmed Match refuses
 (fewer than two pairs, no change in spend) is named in a
 ``PangeoStrataWarning`` and in ``unfit``, and the national return is then not
 reported. ``summary()`` gives a row per stratum (PANGEO_ROADMAP.md, phase 6b).
+
+Lift by region. A design given ``strata`` reports the lift on each stratum's
+pairs as well, with or without spend, in ``results.effects.strata_lift``. The
+strata are weighted by their share of the counterfactual response,
+:math:`s_r=\sum_{k\in r} w_k c_k \big/ \sum_k w_k c_k`, which adds the
+strata's lifts up to the program's exactly. With ``trimmed_match=True`` each
+stratum also gets Trimmed Match on its lift, the signed-rank test of its
+residuals at the pooled lift, and the national lift
+:math:`\sum_r s_r\widehat\lambda_r` with the interval built as for the
+national return, conditional on the strata's counterfactual responses.
+``summary()`` gives every lift in percent.
 
 Why this estimator suits the supergeo gap
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

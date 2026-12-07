@@ -75,7 +75,8 @@ from scipy.stats import norm, t as _t
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
 from .parallelism import _wavg
-from .strata_effects import StrataEffects, combine_strata, stratum_df, stratum_std_error
+from .strata_effects import (NationalLift, StrataEffects, StrataLift, combine_strata, stratum_df,
+                             stratum_std_error)
 from .structures import PangeoFewPairsWarning, PangeoStrataWarning, TrimmedMatchFit
 from .trimmed_match import _wilcoxon, fit_trimmed_match
 
@@ -214,6 +215,58 @@ class RatioInference:
 
 
 @dataclass(frozen=True)
+class LiftInference:
+    """The lift at one level, the treated halves' response over what they would have shown untreated, with its
+    confidence set from the sign-flip test.
+
+    Pair k's treated half has the difference-in-differences counterfactual ``c_k = mean YC_post + mean YT_pre -
+    mean YC_pre``: its own pre-period level moved by the control half's change. Its response contrast is
+    ``d_k = mean YT_post - c_k``, the contrast every PANGEO analysis uses. If treatment multiplies the treated
+    half's post-period outcome by ``phi = 1 + lift``, then ``d_k - (phi - 1) c_k = phi d0_k``, with ``d0_k`` the
+    contrast untreated, which the coin negates. The sign-flip test of a lift on ``d_k - lift c_k`` is then exact
+    over the coins (Ritzwoller, Romano and Shaikh, arXiv 2406.09521v2, Theorem 2.1), as for the return on spend
+    with ``c_k`` in the place of the spend contrast (:class:`RatioInference`, :func:`_lift_inference`).
+
+    Attributes
+    ----------
+    level : str
+        ``"program"``, an arm label, or ``"stratum=<label>"``.
+    lift : float
+        ``incremental_response / counterfactual_response``, a fraction: 0.05 is a lift of 5%. ``nan`` when the
+        counterfactual response is zero.
+    incremental_response, counterfactual_response : float
+        ``sum_k wn_k d_k`` and ``sum_k wn_k c_k``.
+    ci_lower, ci_upper : float
+        The outermost lifts the test does not reject at ``alpha``; infinite on a side the set reaches.
+    bounded : bool
+        Whether both ends are finite.
+    is_interval : bool
+        Whether the set is one interval. When it is not, the bounds are its outermost points.
+    p_value : float
+        Sign-flip p-value of a lift of zero, the test of no effect on the response.
+    n_perm : int
+        Number of sign patterns.
+    exact : bool
+        Whether every pattern was enumerated.
+    breakpoints : np.ndarray
+        The roots where the count of patterns changes.
+    """
+
+    level: str
+    lift: float
+    incremental_response: float
+    counterfactual_response: float
+    ci_lower: float
+    ci_upper: float
+    bounded: bool
+    is_interval: bool
+    p_value: float
+    n_perm: int
+    exact: bool
+    breakpoints: np.ndarray = field(default_factory=lambda: np.empty(0))
+
+
+@dataclass(frozen=True)
 class RandomizationInference:
     """Design-based (randomization) inference for one level's realized ATT.
 
@@ -328,6 +381,17 @@ class PangeoEffects:
         The ratio on each stratum's pairs and, with ``trimmed_match``, Trimmed Match on them and the national return
         built from the strata (:mod:`.strata_effects`). ``None`` unless the design was given ``strata`` and the fit
         ``spend_col``.
+    lift : dict
+        ``{"program"|arm_label: LiftInference}``, the lift of the treated halves over their counterfactual, on every
+        fit with post-period data.
+    trimmed_lift : dict
+        ``{"program"|arm_label: TrimmedMatchFit}``, Trimmed Match on the lift: each pair enters as
+        ``(wn_k d_k, wn_k c_k)``, so with no trimming the estimate is ``lift``'s. Its ``estimate`` and interval are
+        fractions. Empty without ``trimmed_match``.
+    strata_lift : StrataLift or None
+        The lift on each stratum's pairs, weighted by the strata's counterfactual response and, with
+        ``trimmed_match``, Trimmed Match on them and the national lift. ``None`` unless the design was given
+        ``strata``.
     """
 
     program: AttEstimate
@@ -341,6 +405,9 @@ class PangeoEffects:
     ratio: Dict[str, RatioInference] = field(default_factory=dict)
     trimmed: Dict[str, TrimmedMatchFit] = field(default_factory=dict)
     strata: Optional[StrataEffects] = None
+    lift: Dict[str, LiftInference] = field(default_factory=dict)
+    trimmed_lift: Dict[str, TrimmedMatchFit] = field(default_factory=dict)
+    strata_lift: Optional[StrataLift] = None
 
     def summary(self) -> pd.DataFrame:
         """Tidy table of the program and per-arm ATT estimates."""
@@ -364,6 +431,25 @@ class PangeoEffects:
                  "n_pairs": f.n_pairs, "wilcoxon_p": f.wilcoxon_p}
                 for key in ["program"] + [str(a) for a in self.arms]
                 if (f := self.trimmed.get(key)) is not None]
+        return pd.DataFrame(rows).set_index("level") if rows else pd.DataFrame()
+
+    def lift_summary(self) -> pd.DataFrame:
+        """Tidy table of the lift per level, in percent (empty without post-period data)."""
+        rows = [{"level": r.level, "lift_pct": 100.0 * r.lift, "ci_lower_pct": 100.0 * r.ci_lower,
+                 "ci_upper_pct": 100.0 * r.ci_upper, "incremental_response": r.incremental_response,
+                 "counterfactual_response": r.counterfactual_response, "bounded": r.bounded,
+                 "is_interval": r.is_interval, "p_value": r.p_value, "n_perm": r.n_perm}
+                for key in ["program"] + [str(a) for a in self.arms]
+                if (r := self.lift.get(key)) is not None]
+        return pd.DataFrame(rows).set_index("level") if rows else pd.DataFrame()
+
+    def trimmed_lift_summary(self) -> pd.DataFrame:
+        """Tidy table of the Trimmed Match lift per level, in percent (empty without ``trimmed_match``)."""
+        rows = [{"level": key, "lift_pct": 100.0 * f.estimate, "ci_lower_pct": 100.0 * f.ci_lower,
+                 "ci_upper_pct": 100.0 * f.ci_upper, "level_conf": f.level, "trim_rate": f.trim_rate,
+                 "trimmed_per_side": f.trimmed_per_side, "n_pairs": f.n_pairs, "wilcoxon_p": f.wilcoxon_p}
+                for key in ["program"] + [str(a) for a in self.arms]
+                if (f := self.trimmed_lift.get(key)) is not None]
         return pd.DataFrame(rows).set_index("level") if rows else pd.DataFrame()
 
     def randomization_summary(self) -> pd.DataFrame:
@@ -599,6 +685,13 @@ def _pair_did_contrasts(recs):
         d.append(dt - dc)
         w.append(float(r["weight"]))
     return np.asarray(d), np.asarray(w)
+
+
+def _counterfactual_responses(recs):
+    """Per pair, the treated half's difference-in-differences counterfactual post mean,
+    ``c_k = mean YC_post + (mean YT_pre - mean YC_pre)``: its own pre-period level moved by the control half's
+    change. ``d_k + c_k`` is the treated half's post mean, with ``d_k`` from :func:`_pair_did_contrasts`."""
+    return np.asarray([float(r["YC_post"].mean() + (r["YT_pre"].mean() - r["YC_pre"].mean())) for r in recs])
 
 
 def _sign_patterns(k: int, *, rng, exact_max_k: int = 14, n_mc: int = 20000):
@@ -867,8 +960,29 @@ def _ratio_inference(level, dY: np.ndarray, dS: np.ndarray, wn: np.ndarray, sign
                           exact=bool(exact), breakpoints=pts)
 
 
+def _as_lift(r: RatioInference) -> LiftInference:
+    """A :class:`RatioInference` computed on ``(d, c)``, under the lift's names."""
+    return LiftInference(level=r.level, lift=r.iroas, incremental_response=r.incremental_response,
+                         counterfactual_response=r.incremental_spend, ci_lower=r.ci_lower, ci_upper=r.ci_upper,
+                         bounded=r.bounded, is_interval=r.is_interval, p_value=r.p_value, n_perm=r.n_perm,
+                         exact=r.exact, breakpoints=r.breakpoints)
+
+
+def _lift_inference(level, d: np.ndarray, c: np.ndarray, wn: np.ndarray, signs: np.ndarray, alpha: float,
+                    *, exact: bool = True) -> LiftInference:
+    """The lift ``sum wn d / sum wn c`` and the lifts the sign-flip test does not reject.
+
+    Under a lift ``theta`` every pair's ``d_k - theta c_k`` is ``(1 + theta) d0_k``, which the coin negates
+    (:class:`LiftInference`), so this is :func:`_ratio_inference` with the counterfactual responses ``c`` in the
+    place of the spend contrasts: the same quadratic per pattern, the same closed-form set. The p-value is the
+    ratio's at zero, which depends on ``d`` alone.
+    """
+    return _as_lift(_ratio_inference(level, d, c, wn, signs, alpha, exact=exact))
+
+
 def _trimmed_inference(level, dY: np.ndarray, dS: np.ndarray, wn: np.ndarray, alpha: float, *,
-                       trim_rate: Optional[float], max_trim_rate: float, rule: str) -> TrimmedMatchFit:
+                       trim_rate: Optional[float], max_trim_rate: float, rule: str,
+                       lift: bool = False) -> TrimmedMatchFit:
     """Trimmed Match (Chen and Au 2022) on one level's pairs, at level ``1 - alpha``.
 
     Pair k enters as Y_k = wn_k dY_k and X_k = wn_k dS_k, the contrasts of :func:`_ratio_inference` with the weight
@@ -877,17 +991,22 @@ def _trimmed_inference(level, dY: np.ndarray, dS: np.ndarray, wn: np.ndarray, al
     The contrasts are differences-in-differences, not the paper's post-period differences; the argument is the same,
     since the pre-period part is fixed before the coin and flips with it. With no trimming the estimate is
     sum wn dY / sum wn dS, the ratio's. A failure names the level it happened at.
+
+    With ``lift``, ``dS`` holds the counterfactual responses ``c_k`` and the estimate is the lift: a coin flip
+    negates ``d_k - theta c_k`` at the true lift (:class:`LiftInference`), which is the symmetry Proposition 2
+    needs. A failure then also names the lift.
     """
     try:
         return fit_trimmed_match(wn * dY, wn * dS, level=1.0 - alpha, trim_rate=trim_rate,
                                  max_trim_rate=max_trim_rate, rule=rule)
     except (MlsynthDataError, MlsynthConfigError) as exc:
-        raise type(exc)(f"Trimmed Match at level {level!r}: {exc}") from exc
+        what = "Trimmed Match on the lift" if lift else "Trimmed Match"
+        raise type(exc)(f"{what} at level {level!r}: {exc}") from exc
 
 
 def _strata_effects(labels, dY: np.ndarray, dS: np.ndarray, w: np.ndarray, alpha: float, *, rng,
                     pooled: Optional[TrimmedMatchFit], trim_rate: Optional[float], max_trim_rate: float,
-                    rule: str) -> StrataEffects:
+                    rule: str, lift: bool = False) -> StrataEffects:
     """The ratio on each stratum's pairs and, given the pooled (program) Trimmed Match fit, Trimmed Match on them,
     each stratum's signed-rank test at the pooled estimate, and the national return (:func:`.combine_strata`).
 
@@ -895,7 +1014,8 @@ def _strata_effects(labels, dY: np.ndarray, dS: np.ndarray, w: np.ndarray, alpha
     contrasts, and weight. A stratum's pairs enter with their weights normalised within the stratum, which moves
     neither the ratio nor Trimmed Match (both are unchanged by one common rescaling of every pair). Its spend share
     is ``sum_{k in r} w_k dS_k / sum_k w_k dS_k``. A stratum Trimmed Match refuses is warned about and recorded in
-    ``unfit``, and leaves the national return unreported.
+    ``unfit``, and leaves the national return unreported. With ``lift``, ``dS`` holds the counterfactual
+    responses and the failures name the lift (:func:`_strata_lift`).
     """
     strata = list(dict.fromkeys(labels))
     total = float(w @ dS)
@@ -913,10 +1033,11 @@ def _strata_effects(labels, dY: np.ndarray, dS: np.ndarray, w: np.ndarray, alpha
         wil[s] = _wilcoxon(ws * dY[k] - pooled.estimate * ws * dS[k])
         try:
             fits[s] = _trimmed_inference(name, dY[k], dS[k], ws, alpha, trim_rate=trim_rate,
-                                         max_trim_rate=max_trim_rate, rule=rule)
+                                         max_trim_rate=max_trim_rate, rule=rule, lift=lift)
         except (MlsynthDataError, MlsynthConfigError) as exc:
             unfit[s] = str(exc)
-            warnings.warn(f"PANGEO: no Trimmed Match fit in stratum {s!r} ({exc}); the national return built from "
+            national_name = "national lift" if lift else "national return"
+            warnings.warn(f"PANGEO: no Trimmed Match fit in stratum {s!r} ({exc}); the {national_name} built from "
                           "the strata is not reported.", PangeoStrataWarning, stacklevel=2)
             continue
         se[s] = stratum_std_error(fits[s])
@@ -926,6 +1047,26 @@ def _strata_effects(labels, dY: np.ndarray, dS: np.ndarray, w: np.ndarray, alpha
                                   [se[s] for s in strata], [stratum_df(fits[s]) for s in strata], 1.0 - alpha)
     return StrataEffects(strata=strata, n_pairs=n_pairs, spend_share=share, ratio=ratio, trimmed=fits,
                          std_error=se, wilcoxon_p=wil, unfit=unfit, national=national)
+
+
+def _strata_lift(labels, d: np.ndarray, c: np.ndarray, w: np.ndarray, alpha: float, *, rng,
+                 pooled: Optional[TrimmedMatchFit], trim_rate: Optional[float], max_trim_rate: float,
+                 rule: str) -> StrataLift:
+    """The lift on each stratum's pairs and, given the pooled (program) Trimmed Match fit on the lift, Trimmed Match
+    on them, each stratum's signed-rank test at the pooled lift, and the national lift.
+
+    :func:`_strata_effects` on ``(d, c)``: the counterfactual responses take the place of the spend contrasts, so a
+    stratum's share is ``sum_{k in r} w_k c_k / sum_k w_k c_k``, the shares add the strata's lifts up to the
+    program's, and the national lift is ``sum_r s_r lift_r`` with the interval of :func:`.combine_strata`.
+    """
+    e = _strata_effects(labels, d, c, w, alpha, rng=rng, pooled=pooled, trim_rate=trim_rate,
+                        max_trim_rate=max_trim_rate, rule=rule, lift=True)
+    n = e.national
+    national = None if n is None else NationalLift(lift=n.iroas, std_error=n.std_error, df=n.df,
+                                                   ci_lower=n.ci_lower, ci_upper=n.ci_upper, level=n.level)
+    return StrataLift(strata=e.strata, n_pairs=e.n_pairs, response_share=e.spend_share,
+                      ratio={s: _as_lift(r) for s, r in e.ratio.items()}, trimmed=e.trimmed,
+                      std_error=e.std_error, wilcoxon_p=e.wilcoxon_p, unfit=e.unfit, national=national)
 
 
 def _spend_contrasts(arm_design, pos, S_pre, S_post, weights):
@@ -1034,13 +1175,12 @@ def compute_pangeo_effects(
         rows aligned with ``inputs.unit_names``. When given, the incremental
         return on ad spend is reported per level (``PangeoEffects.ratio``).
     trimmed_match : bool
-        Also report the Trimmed Match iROAS per level (``PangeoEffects.trimmed``); needs ``spend``.
+        Also report Trimmed Match per level: on the lift (``PangeoEffects.trimmed_lift``) and, with ``spend``, on
+        the iROAS (``PangeoEffects.trimmed``).
     trim_rate, max_trim_rate, trim_rule
         Trimmed Match's fixed trim rate (None chooses it per level), the largest rate the choice considers, and
         ``"paper"`` or ``"reference"`` (:func:`.trimmed_match.fit_trimmed_match`).
     """
-    if trimmed_match and spend is None:
-        raise MlsynthConfigError("trimmed_match needs spend: Trimmed Match estimates the return on spend.")
     pos = {u: i for i, u in enumerate(inputs.unit_names)}
     weights = inputs.weights
     n_post = int(Y_post.shape[1])
@@ -1069,6 +1209,28 @@ def compute_pangeo_effects(
         randomization[str(arm)] = _randomization_inference(
             str(arm), recs, alpha, rng=rng)
 
+    # The lift: the treated halves' response over their counterfactual, on the same pairs as everything above.
+    lift: Dict[str, LiftInference] = {}
+    trimmed_lift: Dict[str, TrimmedMatchFit] = {}
+    lift_rng = np.random.default_rng(4)      # the lift's drawn patterns past 14 pairs (seeded)
+    for level, recs in [("program", all_recs)] + [(str(arm), recs) for arm, recs in by_arm.items()]:
+        d, w = _pair_did_contrasts(recs)
+        c = _counterfactual_responses(recs)
+        wn = w / w.sum() if w.sum() > 0 else np.full(w.size, 1.0 / w.size)
+        signs, exact = _patterns_with_identity(w.size, rng=lift_rng)
+        lift[level] = _lift_inference(level, d, c, wn, signs, alpha, exact=exact)
+        if trimmed_match:
+            trimmed_lift[level] = _trimmed_inference(level, d, c, wn, alpha, trim_rate=trim_rate,
+                                                     max_trim_rate=max_trim_rate, rule=trim_rule, lift=True)
+    labels = [p.stratum for d_ in results.arm_designs.values() for p in d_.pairs]
+    stratified = any(lab is not None for lab in labels)
+    strata_lift: Optional[StrataLift] = None
+    if stratified:
+        d, w = _pair_did_contrasts(all_recs)
+        strata_lift = _strata_lift(labels, d, _counterfactual_responses(all_recs), w, alpha,
+                                   rng=np.random.default_rng(5), pooled=trimmed_lift.get("program"),
+                                   trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=trim_rule)
+
     ratio: Dict[str, RatioInference] = {}
     trimmed: Dict[str, TrimmedMatchFit] = {}
     strata: Optional[StrataEffects] = None
@@ -1086,8 +1248,7 @@ def compute_pangeo_effects(
             if trimmed_match:
                 trimmed[level] = _trimmed_inference(level, dY, dS, wn, alpha, trim_rate=trim_rate,
                                                     max_trim_rate=max_trim_rate, rule=trim_rule)
-        labels = [p.stratum for d in results.arm_designs.values() for p in d.pairs]
-        if any(lab is not None for lab in labels):
+        if stratified:
             dY, w = _pair_did_contrasts(all_recs)
             strata = _strata_effects(labels, dY, levels[0][2], w, alpha, rng=np.random.default_rng(3),
                                      pooled=trimmed.get("program"), trim_rate=trim_rate,
@@ -1097,6 +1258,9 @@ def compute_pangeo_effects(
         ratio=ratio,
         trimmed=trimmed,
         strata=strata,
+        lift=lift,
+        trimmed_lift=trimmed_lift,
+        strata_lift=strata_lift,
         program=program, arms=arms, pair_att=pair_att, n_post=n_post,
         weighted=weights is not None, alpha=alpha,
         metadata={

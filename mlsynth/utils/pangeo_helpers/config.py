@@ -108,13 +108,15 @@ class PANGEOConfig(BaseModel):
                     "sign-flip confidence set (results.effects.ratio).")
     trimmed_match: bool = Field(
         default=False,
-        description="With spend_col, also report the Trimmed Match iROAS (Chen "
-                    "and Au 2022) per level (results.effects.trimmed): the root "
-                    "of the trimmed mean of the pairs' residuals, which a few "
-                    "pairs with outlying responses do not decide, with its "
-                    "interval at level 1 - power_alpha. Each pair enters with "
-                    "its weighted response and spend contrasts, so with no "
-                    "trimming the estimate is the ratio's.")
+        description="With post_col, also report Trimmed Match (Chen and Au "
+                    "2022) per level: on the lift (results.effects.trimmed_lift) "
+                    "and, with spend_col, on the iROAS (results.effects.trimmed). "
+                    "Each is the root of the trimmed mean of the pairs' "
+                    "residuals, which a few pairs with outlying responses do not "
+                    "decide, with its interval at level 1 - power_alpha. Each "
+                    "pair enters with its weighted response contrast and its "
+                    "weighted counterfactual response (lift) or spend contrast "
+                    "(iROAS), so with no trimming the estimate is the ratio's.")
     trim_rate: Optional[float] = Field(
         default=None, ge=0.0, lt=0.5,
         description="A fixed Trimmed Match trim rate lambda: m = ceil(n lambda) "
@@ -473,9 +475,9 @@ class PANGEOConfig(BaseModel):
 
     @model_validator(mode="after")
     def _trimmed_match_settings(self) -> "PANGEOConfig":
-        """Trimmed Match is computed on spend, and its settings mean nothing without it."""
-        if self.trimmed_match and self.spend_col is None:
-            raise ValueError("trimmed_match needs spend_col: Trimmed Match estimates the return on spend.")
+        """Trimmed Match is computed on the post period, and its settings mean nothing without it."""
+        if self.trimmed_match and self.post_col is None:
+            raise ValueError("trimmed_match needs post_col: Trimmed Match is measured after the intervention.")
         given = {"trim_rate", "max_trim_rate", "trim_rule"} & self.model_fields_set
         if given and not self.trimmed_match:
             raise ValueError(f"{', '.join(sorted(given))} need trimmed_match=True.")

@@ -868,10 +868,6 @@ class TestLevelInference:
         with pytest.raises(MlsynthConfigError, match="'A'.*cap"):
             _level(dY, dS, wn, trim_rate=0.35, max_trim_rate=0.45, rule="reference", level="A")
 
-    def test_trimmed_match_needs_spend(self):
-        with pytest.raises(MlsynthConfigError, match="trimmed_match needs spend"):
-            effects.compute_pangeo_effects(None, None, np.zeros((1, 1)), trimmed_match=True)
-
 
 # --- PANGEO end to end ----------------------------------------------------------------------------------------------
 
@@ -991,10 +987,6 @@ class TestPangeoTrimmedMatch:
 
 
 class TestPangeoTrimmedMatchConfig:
-    def test_trimmed_match_needs_spend(self):
-        with pytest.raises(MlsynthConfigError, match="trimmed_match needs spend_col"):
-            PANGEO(_cfg(_paired_panel(), trimmed_match=True))
-
     @pytest.mark.parametrize("kw", [dict(trim_rate=0.1), dict(max_trim_rate=0.3), dict(trim_rule="reference")])
     def test_trim_settings_need_trimmed_match(self, kw):
         with pytest.raises(MlsynthConfigError, match="need trimmed_match"):

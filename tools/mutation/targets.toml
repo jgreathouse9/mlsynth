@@ -28182,15 +28182,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-failure-not-named"
-  find = "        raise type(exc)(f\"Trimmed Match at level {level!r}: {exc}\") from exc"
+  find = "        raise type(exc)(f\"{what} at level {level!r}: {exc}\") from exc"
   replace = "        raise"
   models = "a refusal at one arm reported without the arm it happened at"
-
-  [[target.mutant]]
-  id = "trimmed-match-without-spend-accepted"
-  find = "    if trimmed_match and spend is None:"
-  replace = "    if False:"
-  models = "compute_pangeo_effects asked for Trimmed Match without spend returning an empty table instead of refusing"
 
   [[target.mutant]]
   id = "the-fixed-rate-not-passed"
@@ -28243,13 +28237,13 @@ timeout = 900.0
 [[target]]
 name = "pangeo-trimmed-match-config"
 module-path = "mlsynth/utils/pangeo_helpers/config.py"
-test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match.py -q -p no:cacheprovider -x -W ignore -k \"Config\""
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match.py mlsynth/tests/test_pangeo_lift.py -q -p no:cacheprovider -x -W ignore -k \"Config\""
 
   [[target.mutant]]
-  id = "trimmed-match-without-spend-accepted"
-  find = "        if self.trimmed_match and self.spend_col is None:"
+  id = "trimmed-match-without-post-accepted"
+  find = "        if self.trimmed_match and self.post_col is None:"
   replace = "        if False:"
-  models = "trimmed_match=True accepted without spend_col, so the fit returns no Trimmed Match and says nothing"
+  models = "trimmed_match=True accepted on a design-only fit, where there is no post period to fit it on and the flag changes nothing"
 
   [[target.mutant]]
   id = "trim-settings-without-trimmed-match-accepted"
@@ -28565,8 +28559,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-trim-rule-not-passed-to-the-strata"
-  find = "                                         max_trim_rate=max_trim_rate, rule=rule)"
-  replace = "                                         max_trim_rate=max_trim_rate, rule=\"paper\")"
+  find = "max_trim_rate=max_trim_rate, rule=rule, lift=lift)"
+  replace = "max_trim_rate=max_trim_rate, rule=\"paper\", lift=lift)"
   models = "trim_rule='reference' applied at the program and the arms and the paper's rules in the strata"
 
   [[target.mutant]]
@@ -28589,8 +28583,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "an-unstratified-design-gets-strata"
-  find = "        if any(lab is not None for lab in labels):"
-  replace = "        if True:"
+  find = "    stratified = any(lab is not None for lab in labels)"
+  replace = "    stratified = True"
   models = "an unstratified design reported as one stratum labelled None"
 
 [[target]]
@@ -29266,3 +29260,147 @@ timeout = 900.0
   find = "        solve_kw[\"noise_stop_block\"] = noise_stop_block\n"
   replace = "        # solve_kw[\"noise_stop_block\"] = noise_stop_block\n"
   models = "noise_stop_block passed to the orchestration and dropped before the solve"
+
+[[target]]
+name = "pangeo-lift"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_lift.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "counterfactual-is-the-control-post-mean"
+  find = "    return np.asarray([float(r[\"YC_post\"].mean() + (r[\"YT_pre\"].mean() - r[\"YC_pre\"].mean())) for r in recs])"
+  replace = "    return np.asarray([float(r[\"YC_post\"].mean()) for r in recs])"
+  models = "the treated half's counterfactual taken as the control half's post mean, so the lift is measured against the other half's level"
+
+  [[target.mutant]]
+  id = "counterfactual-pre-gap-reversed"
+  find = "    return np.asarray([float(r[\"YC_post\"].mean() + (r[\"YT_pre\"].mean() - r[\"YC_pre\"].mean())) for r in recs])"
+  replace = "    return np.asarray([float(r[\"YC_post\"].mean() + (r[\"YC_pre\"].mean() - r[\"YT_pre\"].mean())) for r in recs])"
+  models = "the pre-period gap between the halves subtracted from the control's post mean instead of added"
+
+  [[target.mutant]]
+  id = "counterfactual-is-the-treated-pre-mean"
+  find = "    return np.asarray([float(r[\"YC_post\"].mean() + (r[\"YT_pre\"].mean() - r[\"YC_pre\"].mean())) for r in recs])"
+  replace = "    return np.asarray([float(r[\"YT_pre\"].mean()) for r in recs])"
+  models = "the counterfactual taken as the treated half's own pre-period mean, ignoring the control half's change"
+
+  [[target.mutant]]
+  id = "counterfactual-reported-as-the-response"
+  find = "counterfactual_response=r.incremental_spend, ci_lower=r.ci_lower, ci_upper=r.ci_upper,"
+  replace = "counterfactual_response=r.incremental_response, ci_lower=r.ci_lower, ci_upper=r.ci_upper,"
+  models = "the counterfactual response field filled with the incremental response"
+
+  [[target.mutant]]
+  id = "drawn-patterns-reported-enumerated"
+  find = "    return _as_lift(_ratio_inference(level, d, c, wn, signs, alpha, exact=exact))"
+  replace = "    return _as_lift(_ratio_inference(level, d, c, wn, signs, alpha, exact=True))"
+  models = "a lift set from Monte Carlo patterns reported as exact"
+
+  [[target.mutant]]
+  id = "program-lift-on-one-arm"
+  find = "    for level, recs in [(\"program\", all_recs)] + [(str(arm), recs) for arm, recs in by_arm.items()]:"
+  replace = "    for level, recs in [(\"program\", next(iter(by_arm.values())))] + [(str(arm), recs) for arm, recs in by_arm.items()]:"
+  models = "the program's lift computed on the first arm's pairs only"
+
+  [[target.mutant]]
+  id = "trimmed-lift-pairs-weighted-equally"
+  find = "            trimmed_lift[level] = _trimmed_inference(level, d, c, wn, alpha, trim_rate=trim_rate,"
+  replace = "            trimmed_lift[level] = _trimmed_inference(level, d, c, np.full(w.size, 1.0 / w.size), alpha, trim_rate=trim_rate,"
+  models = "Trimmed Match on the lift with every pair weighted equally, so its untrimmed estimate is no longer the ratio lift"
+
+  [[target.mutant]]
+  id = "trimmed-lift-settings-dropped"
+  find = "max_trim_rate=max_trim_rate, rule=trim_rule, lift=True)"
+  replace = "max_trim_rate=0.25, rule=\"paper\", lift=True)"
+  models = "max_trim_rate and trim_rule reaching the return's levels and not the lift's"
+
+  [[target.mutant]]
+  id = "trimmed-lift-rate-dropped"
+  find = "            trimmed_lift[level] = _trimmed_inference(level, d, c, wn, alpha, trim_rate=trim_rate,"
+  replace = "            trimmed_lift[level] = _trimmed_inference(level, d, c, wn, alpha, trim_rate=None,"
+  models = "a fixed trim_rate accepted and the lift's rate chosen from the data instead"
+
+  [[target.mutant]]
+  id = "strata-lift-only-with-spend"
+  find = "    stratified = any(lab is not None for lab in labels)"
+  replace = "    stratified = any(lab is not None for lab in labels) and spend is not None"
+  models = "the lift per stratum reported only when the fit also has spend, which a lift does not need"
+
+  [[target.mutant]]
+  id = "strata-lift-pairs-weighted-equally"
+  find = "        strata_lift = _strata_lift(labels, d, _counterfactual_responses(all_recs), w, alpha,"
+  replace = "        strata_lift = _strata_lift(labels, d, _counterfactual_responses(all_recs), np.ones_like(w), alpha,"
+  models = "the strata's lifts and shares computed with every pair weighted equally"
+
+  [[target.mutant]]
+  id = "strata-lift-without-its-pooled-fit"
+  find = "rng=np.random.default_rng(5), pooled=trimmed_lift.get(\"program\"),"
+  replace = "rng=np.random.default_rng(5), pooled=None,"
+  models = "trimmed_match=True giving the strata only the ratio lift"
+
+  [[target.mutant]]
+  id = "lift-refusal-not-named"
+  find = "        what = \"Trimmed Match on the lift\" if lift else \"Trimmed Match\""
+  replace = "        what = \"Trimmed Match\""
+  models = "a Trimmed Match refusal on the lift reported as a refusal on the return"
+
+  [[target.mutant]]
+  id = "stratum-lift-refusal-named-as-the-return"
+  find = "max_trim_rate=max_trim_rate, rule=rule, lift=lift)"
+  replace = "max_trim_rate=max_trim_rate, rule=rule)"
+  models = "a stratum's refusal on the lift reported as a refusal on the return"
+
+  [[target.mutant]]
+  id = "strata-lift-warning-names-the-return"
+  find = "            national_name = \"national lift\" if lift else \"national return\""
+  replace = "            national_name = \"national return\""
+  models = "the warning for a refused stratum saying the national return is unreported when it is the national lift"
+
+  [[target.mutant]]
+  id = "national-lift-without-its-interval"
+  find = "                                                   ci_lower=n.ci_lower, ci_upper=n.ci_upper, level=n.level)"
+  replace = "                                                   ci_lower=n.iroas, ci_upper=n.iroas, level=n.level)"
+  models = "the national lift reported as a point"
+
+  [[target.mutant]]
+  id = "lift-summary-not-in-percent"
+  find = "        rows = [{\"level\": r.level, \"lift_pct\": 100.0 * r.lift, \"ci_lower_pct\": 100.0 * r.ci_lower,"
+  replace = "        rows = [{\"level\": r.level, \"lift_pct\": r.lift, \"ci_lower_pct\": 100.0 * r.ci_lower,"
+  models = "lift_summary's lift_pct column holding a fraction beside percent bounds"
+
+  [[target.mutant]]
+  id = "trimmed-lift-summary-drops-the-arms"
+  find = "                for key in [\"program\"] + [str(a) for a in self.arms]\n                if (f := self.trimmed_lift.get(key)) is not None]"
+  replace = "                for key in [\"program\"]\n                if (f := self.trimmed_lift.get(key)) is not None]"
+  models = "trimmed_lift_summary reporting the program and leaving out every arm"
+
+  [[target.mutant]]
+  id = "the-lift-not-returned"
+  find = "        lift=lift,\n        trimmed_lift=trimmed_lift,\n"
+  replace = "        trimmed_lift=trimmed_lift,\n"
+  models = "the lift computed per level and left off PangeoEffects"
+
+[[target]]
+name = "pangeo-strata-lift"
+module-path = "mlsynth/utils/pangeo_helpers/strata_effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_lift.py -q -p no:cacheprovider -x -W ignore -k \"Strata\""
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "ratio-lift-column-not-in-percent"
+  find = "                \"ratio_lift_pct\": 100.0 * r.lift, \"ratio_ci_lower_pct\": 100.0 * r.ci_lower,"
+  replace = "                \"ratio_lift_pct\": r.lift, \"ratio_ci_lower_pct\": 100.0 * r.ci_lower,"
+  models = "the strata table's ratio lift as a fraction beside percent bounds"
+
+  [[target.mutant]]
+  id = "stratum-standard-error-not-in-percent"
+  find = "                \"std_error_pct\": 100.0 * self.std_error.get(s, math.nan),"
+  replace = "                \"std_error_pct\": self.std_error.get(s, math.nan),"
+  models = "a stratum's standard error reported as a fraction in a percent column"
+
+  [[target.mutant]]
+  id = "trimmed-column-from-the-ratio"
+  find = "                \"lift_pct\": 100.0 * f.estimate if f else math.nan,"
+  replace = "                \"lift_pct\": 100.0 * r.lift if f else math.nan,"
+  models = "the strata table's Trimmed Match lift filled from the ratio lift"
