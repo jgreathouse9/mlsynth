@@ -302,6 +302,14 @@ class Scorer:
         return _score_rows(R, *self.args)
 
 
+def _in_pool_order(rows) -> list:
+    """The groups (ascending tuples) in the stored pool's order, :func:`.columns.column_index`'s: groups of fewer
+    units first, then lexicographic within a size. The master LP's duals need not be unique, and the solver's answer
+    depends on the order of its columns, so the streamed root lists them as :func:`.columns.root_lp` does and takes
+    the same rounds."""
+    return sorted(rows, key=lambda g: (len(g), g))
+
+
 def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
     """The root LP over every group with the row ``sum(x) >= k``, by column generation as :func:`.columns.root_lp`
     runs it (the seed design and the ``SEED_PER_UNIT * n`` cheapest groups, then at most ``BATCH_PER_UNIT * n`` groups
@@ -319,7 +327,7 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
     rows |= {tuple(int(x) for x in g) for g in columns.seed_partition(n)}
     rounds = 0
     while True:
-        listed = sorted(rows)
+        listed = _in_pool_order(rows)
         cost, lo, up = scorer.score(listed)
         R = np.full((len(listed), scorer.width), -1, np.int32)
         for i, gr in enumerate(listed):
