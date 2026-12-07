@@ -28078,8 +28078,8 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "interval-drops-the-degrees-of-freedom-factor"
-  find = "    h = c * c * (n - 2 * m) / (n - 2 * m - 1)"
-  replace = "    h = c * c"
+  find = "    h = c * c * (n - 2 * m) / (n - 2 * m - 1)\n    return _hull_rows("
+  replace = "    h = c * c\n    return _hull_rows("
   models = "the region |T| <= c of eq. (5.7) with the (n - 2m) / (n - 2m - 1) factor of the variance dropped, an interval narrower than the one the paper and the reference report"
 
   [[target.mutant]]
@@ -28400,8 +28400,8 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "square-overflow-reported"
-  find = " & np.isfinite(sq)"
-  replace = ""
+  find = "(sign[0] == sign[1]) & np.isfinite(sq)"
+  replace = "(sign[0] == sign[1])"
   models = "an overflowing square reported as +inf, above every finite B^2, instead of the trivial bound 0"
 
   [[target.mutant]]
@@ -28424,8 +28424,8 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "spread-rounding-not-allowed"
-  find = " + k * (syy + tt)"
-  replace = ""
+  find = " + tt + k * (syy + tt)"
+  replace = " + tt"
   models = "the all-pair spread at the ends taken as exact, without the rounding of its sums and evaluation or the end misorder, so the bound can fall below the exact S_w"
 
   [[target.mutant]]
