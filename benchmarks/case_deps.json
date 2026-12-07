@@ -2424,6 +2424,26 @@
   "mlsynth/utils/gsynth_helpers/structures.py",
   "mlsynth/utils/prepared.py"
  ],
+ "pangeo_power": [
+  "benchmarks/compare.py",
+  "benchmarks/reference/_fetch.py",
+  "benchmarks/reference/clone_trimmed_match.py",
+  "benchmarks/registry.py",
+  "benchmarks/run_benchmarks.py",
+  "mlsynth/config_models.py",
+  "mlsynth/estimators/pangeo.py",
+  "mlsynth/utils/datautils.py",
+  "mlsynth/utils/pangeo_helpers/columns.py",
+  "mlsynth/utils/pangeo_helpers/config.py",
+  "mlsynth/utils/pangeo_helpers/effects.py",
+  "mlsynth/utils/pangeo_helpers/matching.py",
+  "mlsynth/utils/pangeo_helpers/pairs.py",
+  "mlsynth/utils/pangeo_helpers/parallelism.py",
+  "mlsynth/utils/pangeo_helpers/pipeline.py",
+  "mlsynth/utils/pangeo_helpers/power.py",
+  "mlsynth/utils/pangeo_helpers/setup.py",
+  "mlsynth/utils/pangeo_helpers/spend.py"
+ ],
  "pangeo_supergeo_mc": [
   "benchmarks/compare.py",
   "benchmarks/registry.py",
