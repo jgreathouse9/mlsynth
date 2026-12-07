@@ -28359,6 +28359,8 @@ timeout = 300.0
   find = "            e = k * (ay + np.abs(t) * ax) + 2.0 * _ETA\n"
   replace = "            e = k * (ay + np.abs(t) * ax)\n"
   models = "B(t)'s underflow (eta for the product t xb and eta for the margin's own products) left out of the margin"
+  expected = "survived"
+  accepted-because = "EQUIVALENT in every decision, and recorded because the equivalence is the finding. The margin's 2 eta matters only where k exceeds gamma_{N+1} by less than 2 eta / (ay + |t| ax), and k - gamma_{N+1} >= (5n + 47) u >= 62 u, so only where ay + |t| ax is below about 2^-1027. There |B| is below 2^-1026, its square underflows to 0, and the bound is -eta with or without the term, below every threshold (at least 4 eta). Measured on 2.8e8 rows with body sums from 2^-1074 to 2^-943 and n in (3, 50, 199): the term changed the bound on 58497 rows, and on none of them was either bound above 0. The term stays so that the margin bounds |B| on its own, as the docstring derives it, without leaning on the square's underflow."
 
   [[target.mutant]]
   id = "sign-read-without-its-bound"

@@ -253,6 +253,21 @@ class TestSpreadBound:
             assert _spread_at(_exact(y), _exact(x), Fraction(t)) <= Fraction(float(up))
 
     @settings(**_SETTINGS)
+    @given(panel=st.tuples(_int_panel(), st.sampled_from(_LEVELS)).map(_levelled))
+    def test_the_spread_is_centred_so_a_shared_level_adds_nothing(self, panel):
+        # tightness: moments about zero would carry the level's square; the centred ones are within
+        # the mean's rounding (n delta^2, under 2e-7 here) of the exact centred moments
+        y, x = _arrays(panel)
+        n = y.size
+        Y, X = _exact(y), _exact(x)
+        my, mx = sum(Y) / n, sum(X) / n
+        want = (sum((v - mx) ** 2 for v in X), sum((u - my) * (v - mx) for u, v in zip(Y, X)),
+                sum((u - my) ** 2 for u in Y))
+        room = Fraction(1, 10 ** 6) * (want[0] + want[2])
+        for got, w in zip(core._spread(y, x), want):
+            assert abs(Fraction(got) - w) <= room, (got, float(w))
+
+    @settings(**_SETTINGS)
     @given(panel=_int_panel())
     def test_on_integer_panels_every_piece_is_sorted_at_its_midpoint(self, panel):
         # the premise the winsorized check above filters on holds on every integer panel, so the
@@ -345,6 +360,35 @@ class TestSweep:
                 if a > 0 and pts[0] < b / a < pts[1]:
                     pts.append(b / a)
                 assert min(a * t * t - 2 * b * t + q0 for t in pts) > 0, (r, m, c)
+
+    @settings(**_SETTINGS)
+    @given(panel=_PANELS, data=st.data())
+    def test_the_sweep_gives_the_skip_test_what_its_bounds_assume(self, panel, data):
+        # per piece: the body's sums of the responses and spends and of their magnitudes, in the
+        # piece's order and within their rounding (gamma_{N-1} <= N u, Rump 2010, Theorem 2.1); a
+        # spread at least every pair's at the ends; and the trim's largest threshold
+        y, x = _arrays(panel)
+        n = y.size
+        ms, crits = _grid(n, data)
+        patch, calls = _spy("_certified")
+        with patch:
+            core._sweep(y, x, ms, crits)
+        lo_all, _, order = _pieces(y, x)
+        Y, X = _exact(y), _exact(x)
+        for (yb, xb, ay, ax, s_up, lo, hi, c, _, m), _ in calls:
+            assert c == max(crits[ms.index(m)])
+            start = int(np.flatnonzero(lo_all == lo[0])[0])
+            room = (n - 2 * m) * Fraction(2) ** -53
+            for r in range(lo.size):
+                body = order[start + r][m:n - m]
+                for sums, mags, V in ((yb, ay, Y), (xb, ax, X)):
+                    total = sum(V[i] for i in body)
+                    size = sum(abs(V[i]) for i in body)
+                    assert abs(Fraction(float(sums[r])) - total) <= room * size, (r, m)
+                    assert abs(Fraction(float(mags[r])) - size) <= room * size, (r, m)
+                if math.isfinite(lo[r]) and math.isfinite(hi[r]) and s_up[r] != math.inf:
+                    for t in (lo[r], hi[r]):
+                        assert _spread_at(Y, X, Fraction(float(t))) <= Fraction(float(s_up[r])), (r, t)
 
     @settings(**_SETTINGS)
     @given(panel=_PANELS, data=st.data())
