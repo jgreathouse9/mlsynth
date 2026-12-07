@@ -1,0 +1,26 @@
+# power_flip weights: alpha 0.05, power 0.8, normal multiplier 2.8016
+spread=0.0 sd=flat K=8 n_eff=8.0000 flip=3.3567 t=3.4275 normal=2.8016 t_approx=3.2607 exact=True draws=10000 k_eff=8.0000 t_approx_eff=3.2607 s=0
+spread=0.0 sd=sqrt K=8 n_eff=8.0000 flip=3.3567 t=3.4275 normal=2.8016 t_approx=3.2607 exact=True draws=10000 k_eff=8.0000 t_approx_eff=3.2607 s=1
+spread=0.75 sd=flat K=8 n_eff=5.4244 flip=3.0251 t=3.4803 normal=2.8016 t_approx=3.2607 exact=True draws=10000 k_eff=2.9084 t_approx_eff=3.6051 s=1
+spread=0.75 sd=sqrt K=8 n_eff=5.4244 flip=3.7563 t=3.5556 normal=2.8016 t_approx=3.2607 exact=True draws=10000 k_eff=5.4244 t_approx_eff=3.6051 s=2
+spread=1.5 sd=flat K=8 n_eff=2.9084 flip=2.4296 t=3.5565 normal=2.8016 t_approx=3.2607 exact=True draws=10000 k_eff=1.4373 t_approx_eff=5.5802 s=2
+spread=1.5 sd=sqrt K=8 n_eff=2.9084 flip=5.3241 t=4.0535 normal=2.8016 t_approx=3.2607 exact=True draws=10000 k_eff=2.9084 t_approx_eff=5.5802 s=3
+spread=0.0 sd=flat K=12 n_eff=12.0000 flip=3.0914 t=3.1896 normal=2.8016 t_approx=3.0765 exact=True draws=10000 k_eff=12.0000 t_approx_eff=3.0765 s=6
+spread=0.0 sd=sqrt K=12 n_eff=12.0000 flip=3.0914 t=3.1896 normal=2.8016 t_approx=3.0765 exact=True draws=10000 k_eff=12.0000 t_approx_eff=3.0765 s=10
+spread=0.75 sd=flat K=12 n_eff=7.8646 flip=2.8494 t=3.1963 normal=2.8016 t_approx=3.0765 exact=True draws=10000 k_eff=3.8343 t_approx_eff=3.2713 s=13
+spread=0.75 sd=sqrt K=12 n_eff=7.8646 flip=3.2925 t=3.2580 normal=2.8016 t_approx=3.0765 exact=True draws=10000 k_eff=7.8646 t_approx_eff=3.2713 s=17
+spread=1.5 sd=flat K=12 n_eff=3.8343 flip=2.4024 t=3.2500 normal=2.8016 t_approx=3.0765 exact=True draws=10000 k_eff=1.6240 t_approx_eff=4.2779 s=21
+spread=1.5 sd=sqrt K=12 n_eff=3.8343 flip=4.1080 t=3.5529 normal=2.8016 t_approx=3.0765 exact=True draws=10000 k_eff=3.8343 t_approx_eff=4.2779 s=25
+spread=0.0 sd=flat K=20 n_eff=20.0000 flip=2.9562 t=3.0163 normal=2.8016 t_approx=2.9540 exact=False draws=10000 k_eff=20.0000 t_approx_eff=2.9540 s=36
+spread=0.0 sd=sqrt K=20 n_eff=20.0000 flip=2.9562 t=3.0163 normal=2.8016 t_approx=2.9540 exact=False draws=10000 k_eff=20.0000 t_approx_eff=2.9540 s=44
+spread=0.75 sd=flat K=20 n_eff=12.6675 flip=2.8002 t=3.0048 normal=2.8016 t_approx=2.9540 exact=False draws=10000 k_eff=5.5126 t_approx_eff=3.0592 s=54
+spread=0.75 sd=sqrt K=20 n_eff=12.6675 flip=3.0611 t=3.0602 normal=2.8016 t_approx=2.9540 exact=False draws=10000 k_eff=12.6675 t_approx_eff=3.0592 s=63
+spread=1.5 sd=flat K=20 n_eff=5.5126 flip=2.3812 t=2.9910 normal=2.8016 t_approx=2.9540 exact=False draws=10000 k_eff=1.9140 t_approx_eff=3.5851 s=72
+spread=1.5 sd=sqrt K=20 n_eff=5.5126 flip=3.5112 t=3.2228 normal=2.8016 t_approx=2.9540 exact=False draws=10000 k_eff=5.5126 t_approx_eff=3.5851 s=82
+spread=0.0 sd=flat K=40 n_eff=40.0000 flip=2.8780 t=2.9019 normal=2.8016 t_approx=2.8736 exact=False draws=10000 k_eff=40.0000 t_approx_eff=2.8736 s=91
+spread=0.0 sd=sqrt K=40 n_eff=40.0000 flip=2.8780 t=2.9019 normal=2.8016 t_approx=2.8736 exact=False draws=10000 k_eff=40.0000 t_approx_eff=2.8736 s=102
+spread=0.75 sd=flat K=40 n_eff=24.4812 flip=2.7814 t=2.9088 normal=2.8016 t_approx=2.8736 exact=False draws=10000 k_eff=9.2440 t_approx_eff=2.9235 s=112
+spread=0.75 sd=sqrt K=40 n_eff=24.4812 flip=2.9158 t=2.9094 normal=2.8016 t_approx=2.8736 exact=False draws=10000 k_eff=24.4812 t_approx_eff=2.9235 s=123
+spread=1.5 sd=flat K=40 n_eff=9.2440 flip=2.4383 t=2.8925 normal=2.8016 t_approx=2.8736 exact=False draws=10000 k_eff=2.4313 t_approx_eff=3.1816 s=133
+spread=1.5 sd=sqrt K=40 n_eff=9.2440 flip=3.1653 t=3.0091 normal=2.8016 t_approx=2.8736 exact=False draws=10000 k_eff=9.2440 t_approx_eff=3.1816 s=144
+# done in 144 s

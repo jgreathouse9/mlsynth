@@ -1,0 +1,28 @@
+# power_flip gaussian: alpha 0.05, power 0.8, normal multiplier 2.8016
+K=1 n_eff=1.0000 flip=inf t=nan normal=2.8016 t_approx=nan exact=True draws=20000 s=0
+K=2 n_eff=2.0000 flip=inf t=22.7676 normal=2.8016 t_approx=14.0826 exact=True draws=20000 s=0
+K=3 n_eff=3.0000 flip=inf t=6.8034 normal=2.8016 t_approx=5.3633 exact=True draws=20000 s=1
+K=4 n_eff=4.0000 flip=inf t=4.8514 normal=2.8016 t_approx=4.1609 exact=True draws=20000 s=1
+K=5 n_eff=5.0000 flip=inf t=4.1150 normal=2.8016 t_approx=3.7174 exact=True draws=20000 s=2
+K=6 n_eff=6.0000 flip=4.3913 t=3.7874 normal=2.8016 t_approx=3.4901 exact=True draws=20000 s=2
+K=7 n_eff=7.0000 flip=3.5131 t=3.5676 normal=2.8016 t_approx=3.3526 exact=True draws=20000 s=2
+K=8 n_eff=8.0000 flip=3.3671 t=3.4413 normal=2.8016 t_approx=3.2607 exact=True draws=20000 s=3
+K=9 n_eff=9.0000 flip=3.2653 t=3.3450 normal=2.8016 t_approx=3.1949 exact=True draws=20000 s=4
+K=10 n_eff=10.0000 flip=3.1728 t=3.2772 normal=2.8016 t_approx=3.1456 exact=True draws=20000 s=6
+K=11 n_eff=11.0000 flip=3.1146 t=3.2205 normal=2.8016 t_approx=3.1072 exact=True draws=20000 s=10
+K=12 n_eff=12.0000 flip=3.0863 t=3.1852 normal=2.8016 t_approx=3.0765 exact=True draws=20000 s=17
+K=13 n_eff=13.0000 flip=3.0551 t=3.1436 normal=2.8016 t_approx=3.0514 exact=True draws=20000 s=32
+K=14 n_eff=14.0000 flip=3.0446 t=3.1289 normal=2.8016 t_approx=3.0305 exact=True draws=20000 s=61
+K=15 n_eff=15.0000 flip=3.0051 t=3.0801 normal=2.8016 t_approx=3.0128 exact=False draws=10000 s=71
+K=16 n_eff=16.0000 flip=3.0054 t=3.0752 normal=2.8016 t_approx=2.9977 exact=False draws=10000 s=80
+K=17 n_eff=17.0000 flip=2.9808 t=3.0457 normal=2.8016 t_approx=2.9846 exact=False draws=10000 s=90
+K=18 n_eff=18.0000 flip=2.9709 t=3.0298 normal=2.8016 t_approx=2.9731 exact=False draws=10000 s=100
+K=19 n_eff=19.0000 flip=2.9579 t=3.0193 normal=2.8016 t_approx=2.9630 exact=False draws=10000 s=110
+K=20 n_eff=20.0000 flip=2.9562 t=3.0163 normal=2.8016 t_approx=2.9540 exact=False draws=10000 s=121
+K=25 n_eff=25.0000 flip=2.8774 t=2.9272 normal=2.8016 t_approx=2.9208 exact=False draws=10000 s=131
+K=30 n_eff=30.0000 flip=2.8996 t=2.9385 normal=2.8016 t_approx=2.8994 exact=False draws=10000 s=143
+K=40 n_eff=40.0000 flip=2.8780 t=2.9019 normal=2.8016 t_approx=2.8736 exact=False draws=10000 s=153
+K=47 n_eff=47.0000 flip=2.8673 t=2.8886 normal=2.8016 t_approx=2.8624 exact=False draws=10000 s=162
+K=60 n_eff=60.0000 flip=2.8468 t=2.8616 normal=2.8016 t_approx=2.8488 exact=False draws=10000 s=171
+K=87 n_eff=87.0000 flip=2.8213 t=2.8329 normal=2.8016 t_approx=2.8338 exact=False draws=10000 s=180
+# done in 180 s

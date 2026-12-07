@@ -1,0 +1,66 @@
+# power_flip summary: alpha 0.05, power 0.8, normal multiplier 2.8016
+# A. Equal weights, Gaussian contrasts: the multiplier each test needs, and over normal and t_approx
+K=1 flip=inf t=nan t_approx=nan flip/normal=inf flip/t_approx=nan
+K=2 flip=inf t=22.768 t_approx=14.083 flip/normal=inf flip/t_approx=inf
+K=3 flip=inf t=6.803 t_approx=5.363 flip/normal=inf flip/t_approx=inf
+K=4 flip=inf t=4.851 t_approx=4.161 flip/normal=inf flip/t_approx=inf
+K=5 flip=inf t=4.115 t_approx=3.717 flip/normal=inf flip/t_approx=inf
+K=6 flip=4.391 t=3.787 t_approx=3.490 flip/normal=1.567 flip/t_approx=1.258
+K=7 flip=3.513 t=3.568 t_approx=3.353 flip/normal=1.254 flip/t_approx=1.048
+K=8 flip=3.367 t=3.441 t_approx=3.261 flip/normal=1.202 flip/t_approx=1.033
+K=9 flip=3.265 t=3.345 t_approx=3.195 flip/normal=1.166 flip/t_approx=1.022
+K=10 flip=3.173 t=3.277 t_approx=3.146 flip/normal=1.133 flip/t_approx=1.009
+K=11 flip=3.115 t=3.220 t_approx=3.107 flip/normal=1.112 flip/t_approx=1.002
+K=12 flip=3.086 t=3.185 t_approx=3.076 flip/normal=1.102 flip/t_approx=1.003
+K=13 flip=3.055 t=3.144 t_approx=3.051 flip/normal=1.090 flip/t_approx=1.001
+K=14 flip=3.045 t=3.129 t_approx=3.030 flip/normal=1.087 flip/t_approx=1.005
+K=15 flip=3.005 t=3.080 t_approx=3.013 flip/normal=1.073 flip/t_approx=0.997
+K=16 flip=3.005 t=3.075 t_approx=2.998 flip/normal=1.073 flip/t_approx=1.003
+K=17 flip=2.981 t=3.046 t_approx=2.985 flip/normal=1.064 flip/t_approx=0.999
+K=18 flip=2.971 t=3.030 t_approx=2.973 flip/normal=1.060 flip/t_approx=0.999
+K=19 flip=2.958 t=3.019 t_approx=2.963 flip/normal=1.056 flip/t_approx=0.998
+K=20 flip=2.956 t=3.016 t_approx=2.954 flip/normal=1.055 flip/t_approx=1.001
+K=25 flip=2.877 t=2.927 t_approx=2.921 flip/normal=1.027 flip/t_approx=0.985
+K=30 flip=2.900 t=2.938 t_approx=2.899 flip/normal=1.035 flip/t_approx=1.000
+K=40 flip=2.878 t=2.902 t_approx=2.874 flip/normal=1.027 flip/t_approx=1.002
+K=47 flip=2.867 t=2.889 t_approx=2.862 flip/normal=1.023 flip/t_approx=1.002
+K=60 flip=2.847 t=2.862 t_approx=2.849 flip/normal=1.016 flip/t_approx=0.999
+K=87 flip=2.821 t=2.833 t_approx=2.834 flip/normal=1.007 flip/t_approx=0.996
+# B. Unequal weights: sd flat (sigma_k equal) or sqrt (sigma_k = w_k^-1/2)
+spread=0.0 sd=flat K=8 n_eff=8.0 k_eff=8.0 flip=3.357 t_approx=3.261 t_approx_eff=3.261 flip/normal=1.198
+spread=0.0 sd=sqrt K=8 n_eff=8.0 k_eff=8.0 flip=3.357 t_approx=3.261 t_approx_eff=3.261 flip/normal=1.198
+spread=0.75 sd=flat K=8 n_eff=5.4 k_eff=2.9 flip=3.025 t_approx=3.261 t_approx_eff=3.605 flip/normal=1.080
+spread=0.75 sd=sqrt K=8 n_eff=5.4 k_eff=5.4 flip=3.756 t_approx=3.261 t_approx_eff=3.605 flip/normal=1.341
+spread=1.5 sd=flat K=8 n_eff=2.9 k_eff=1.4 flip=2.430 t_approx=3.261 t_approx_eff=5.580 flip/normal=0.867
+spread=1.5 sd=sqrt K=8 n_eff=2.9 k_eff=2.9 flip=5.324 t_approx=3.261 t_approx_eff=5.580 flip/normal=1.900
+spread=0.0 sd=flat K=12 n_eff=12.0 k_eff=12.0 flip=3.091 t_approx=3.076 t_approx_eff=3.076 flip/normal=1.103
+spread=0.0 sd=sqrt K=12 n_eff=12.0 k_eff=12.0 flip=3.091 t_approx=3.076 t_approx_eff=3.076 flip/normal=1.103
+spread=0.75 sd=flat K=12 n_eff=7.9 k_eff=3.8 flip=2.849 t_approx=3.076 t_approx_eff=3.271 flip/normal=1.017
+spread=0.75 sd=sqrt K=12 n_eff=7.9 k_eff=7.9 flip=3.292 t_approx=3.076 t_approx_eff=3.271 flip/normal=1.175
+spread=1.5 sd=flat K=12 n_eff=3.8 k_eff=1.6 flip=2.402 t_approx=3.076 t_approx_eff=4.278 flip/normal=0.858
+spread=1.5 sd=sqrt K=12 n_eff=3.8 k_eff=3.8 flip=4.108 t_approx=3.076 t_approx_eff=4.278 flip/normal=1.466
+spread=0.0 sd=flat K=20 n_eff=20.0 k_eff=20.0 flip=2.956 t_approx=2.954 t_approx_eff=2.954 flip/normal=1.055
+spread=0.0 sd=sqrt K=20 n_eff=20.0 k_eff=20.0 flip=2.956 t_approx=2.954 t_approx_eff=2.954 flip/normal=1.055
+spread=0.75 sd=flat K=20 n_eff=12.7 k_eff=5.5 flip=2.800 t_approx=2.954 t_approx_eff=3.059 flip/normal=1.000
+spread=0.75 sd=sqrt K=20 n_eff=12.7 k_eff=12.7 flip=3.061 t_approx=2.954 t_approx_eff=3.059 flip/normal=1.093
+spread=1.5 sd=flat K=20 n_eff=5.5 k_eff=1.9 flip=2.381 t_approx=2.954 t_approx_eff=3.585 flip/normal=0.850
+spread=1.5 sd=sqrt K=20 n_eff=5.5 k_eff=5.5 flip=3.511 t_approx=2.954 t_approx_eff=3.585 flip/normal=1.253
+spread=0.0 sd=flat K=40 n_eff=40.0 k_eff=40.0 flip=2.878 t_approx=2.874 t_approx_eff=2.874 flip/normal=1.027
+spread=0.0 sd=sqrt K=40 n_eff=40.0 k_eff=40.0 flip=2.878 t_approx=2.874 t_approx_eff=2.874 flip/normal=1.027
+spread=0.75 sd=flat K=40 n_eff=24.5 k_eff=9.2 flip=2.781 t_approx=2.874 t_approx_eff=2.924 flip/normal=0.993
+spread=0.75 sd=sqrt K=40 n_eff=24.5 k_eff=24.5 flip=2.916 t_approx=2.874 t_approx_eff=2.924 flip/normal=1.041
+spread=1.5 sd=flat K=40 n_eff=9.2 k_eff=2.4 flip=2.438 t_approx=2.874 t_approx_eff=3.182 flip/normal=0.870
+spread=1.5 sd=sqrt K=40 n_eff=9.2 k_eff=9.2 flip=3.165 t_approx=2.874 t_approx_eff=3.182 flip/normal=1.130
+# C. Held-out windows of the Trimmed Match example design, equal weights: median [quartiles] over the subsets
+K=6 subsets=40 flip/normal=1.685 [1.549, 1.864] flip/model=0.994 [0.913, 1.106] flip/t_approx=1.352 [1.244, 1.497] power_at_normal=0.510 [0.462, 0.579]
+K=7 subsets=40 flip/normal=1.222 [1.176, 1.262] flip/model=1.029 [0.986, 1.067] flip/t_approx=1.021 [0.982, 1.054] power_at_normal=0.660 [0.615, 0.731]
+K=8 subsets=40 flip/normal=1.207 [1.160, 1.236] flip/model=1.036 [0.997, 1.081] flip/t_approx=1.037 [0.996, 1.062] power_at_normal=0.684 [0.657, 0.724]
+K=10 subsets=40 flip/normal=1.133 [1.098, 1.165] flip/model=1.023 [1.000, 1.129] flip/t_approx=1.009 [0.978, 1.038] power_at_normal=0.732 [0.705, 0.763]
+K=12 subsets=40 flip/normal=1.090 [1.061, 1.113] flip/model=1.028 [1.001, 1.142] flip/t_approx=0.992 [0.966, 1.014] power_at_normal=0.754 [0.724, 0.768]
+K=14 subsets=40 flip/normal=1.070 [1.045, 1.098] flip/model=1.015 [0.993, 1.160] flip/t_approx=0.989 [0.966, 1.015] power_at_normal=0.767 [0.720, 0.774]
+K=20 subsets=40 flip/normal=1.038 [1.005, 1.063] flip/model=1.104 [0.999, 1.198] flip/t_approx=0.984 [0.954, 1.008] power_at_normal=0.775 [0.749, 0.799]
+K=30 subsets=40 flip/normal=1.022 [0.947, 1.057] flip/model=1.123 [1.016, 1.239] flip/t_approx=0.988 [0.915, 1.022] power_at_normal=0.784 [0.708, 0.817]
+K=45 subsets=40 flip/normal=1.007 [0.953, 1.022] flip/model=1.235 [1.132, 1.293] flip/t_approx=0.985 [0.932, 0.999] power_at_normal=0.792 [0.774, 0.814]
+K=87 subsets=1 flip/normal=0.959 [0.959, 0.959] flip/model=1.200 [1.200, 1.200] flip/t_approx=0.948 [0.948, 0.948] power_at_normal=0.844 [0.844, 0.844]
+every pair: K=87 flip=2.686 model=2.238 t_approx=2.834 power_at_normal=0.844
+# done in 0 s
