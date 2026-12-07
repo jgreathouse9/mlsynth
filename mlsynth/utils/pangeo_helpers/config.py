@@ -355,12 +355,20 @@ class PANGEOConfig(BaseModel):
                     "default.")
     search_node_limit: int = Field(
         default=DESIGN_SEARCH_NODE_LIMIT, ge=0, strict=True,
-        description="Nodes the exact path's capped search (groups larger "
-                    "than pairs) may place before POPMUSIC and the certify "
-                    "rounds: the start design's search and the proof. An "
-                    "arm whose proof finishes inside it is returned "
-                    "optimal. Deterministic: the same panel gives the same "
-                    "design on any machine.")
+        description="Nodes the exact path's proof (groups larger than "
+                    "pairs) may place, searching from the best design so far "
+                    "for a cheaper one and for the proof that none exists. "
+                    "An arm whose proof finishes inside it is returned "
+                    "optimal. Past the column limit a quick search over the "
+                    "streamed survivors runs first, capped at the smaller of "
+                    "this and 1,500,000 nodes (cover.STREAMED_QUICK_LIMIT). "
+                    "The start design's search keeps its own cap of 200,000 "
+                    "nodes (cover.START_NODE_LIMIT), and POPMUSIC and the "
+                    "certify rounds theirs (popmusic_node_limit, "
+                    "certify_node_limit). 0 skips the start design's search "
+                    "and the proof: within the column limit the arm goes to "
+                    "the MIP loop. Deterministic: the same panel gives the "
+                    "same design on any machine.")
     certify_node_limit: int = Field(
         default=DESIGN_CERTIFY_NODE_LIMIT, ge=0, strict=True,
         description="Nodes the exact path (groups larger than pairs) may "
