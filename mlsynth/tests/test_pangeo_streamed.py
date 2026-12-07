@@ -14,7 +14,7 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
-from hypothesis import HealthCheck, given, settings, strategies as st
+from hypothesis import HealthCheck, example, given, settings, strategies as st
 
 from mlsynth.exceptions import MlsynthConfigError
 from mlsynth.utils.pangeo_helpers import columns, cover, popmusic, streamed
@@ -54,6 +54,7 @@ def _cost(groups):
 
 @settings(max_examples=12, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10_000), n=st.integers(4, 12))
+@example(seed=7462, n=11)    # a master whose duals are not unique: in tuple order it took 4 rounds to the stored 3
 def test_streamed_root_matches_the_stored_root(seed, n):
     Y = _panel(seed, n)
     k = columns.min_groups(n, Q, 1)
@@ -67,6 +68,23 @@ def test_streamed_root_matches_the_stored_root(seed, n):
     L_same_duals, _ = columns.lagrangian_bound(pool, sr.pi, sr.sigma, k)
     assert sr.bound == pytest.approx(L_same_duals, rel=1e-12, abs=1e-12)   # summed in another order
     assert Fraction(sr.bound) <= _optimum(pool, root, k)[1]
+
+
+@settings(max_examples=200, deadline=None)
+@given(st.data())
+def test_the_master_lists_groups_in_the_stored_pool_order(data):
+    """The streamed master's columns come in :func:`.columns.column_index` order, as the stored root's do."""
+    n = data.draw(st.integers(4, 12), label="n")
+    group = st.lists(st.integers(0, n - 1), min_size=2, max_size=2 * Q, unique=True).map(lambda g: tuple(sorted(g)))
+    rows = data.draw(st.sets(group, min_size=1, max_size=30), label="rows")
+    listed = streamed._in_pool_order(rows)
+    assert sorted(listed) == sorted(rows)
+    index = [columns.column_index(g, n) for g in listed]
+    assert index == sorted(index)
+
+
+def test_a_smaller_group_comes_before_a_larger_one_that_precedes_it_in_tuple_order():
+    assert streamed._in_pool_order({(0, 2), (0, 1, 2), (0, 1)}) == [(0, 1), (0, 2), (0, 1, 2)]
 
 
 def test_streamed_root_reports_rounds_and_its_last_lp():

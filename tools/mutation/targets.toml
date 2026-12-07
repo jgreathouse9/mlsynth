@@ -26296,6 +26296,18 @@ timeout = 900.0
   replace = "if True:"
   models = "the root LP over the seed groups only, its duals far from optimal and its bound weak"
 
+  [[target.mutant]]
+  id = "the-master-lists-its-groups-in-tuple-order"
+  find = "        listed = _in_pool_order(rows)"
+  replace = "        listed = sorted(rows)"
+  models = "the streamed master LP given its groups in tuple order, not the stored pool's: on a master whose duals are not unique the solver returns other duals, and column generation takes other rounds than the stored root"
+
+  [[target.mutant]]
+  id = "the-pool-order-is-tuple-order"
+  find = "    return sorted(rows, key=lambda g: (len(g), g))"
+  replace = "    return sorted(rows)"
+  models = "the stored pool's order taken as tuple order, which puts (0, 1, 2) between (0, 1) and (0, 2)"
+
 [[target]]
 name = "pangeo-streamed-wiring"
 module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
