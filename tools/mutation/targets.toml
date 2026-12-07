@@ -29588,7 +29588,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "the-ratios-correlation-not-recorded"
   find = "        ratio_serial_correlation=ratio_rho,\n"
-  replace = ""
+  replace = "        # ratio_serial_correlation not passed\n"
   models = "the correlation behind the minimum detectable return left off the analysis"
 
   [[target.mutant]]
@@ -29624,7 +29624,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "the-ratio-residual-not-stored"
   find = "        ratio_resid=ratio_resid,\n"
-  replace = ""
+  replace = "        # ratio_resid not passed\n"
   models = "the ratio's residual computed and left off the pair, so the power analysis falls back to the in-sample gap"
 
 [[target]]
