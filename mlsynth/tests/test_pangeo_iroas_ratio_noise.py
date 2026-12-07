@@ -318,7 +318,9 @@ def _random_designs(seed, n_pairs, T0, n_b):
     return {"A": types.SimpleNamespace(pairs=pairs[:half]), "B": types.SimpleNamespace(pairs=pairs[half:])}
 
 
-_DESIGNS = dict(seed=st.integers(0, 10_000), n_pairs=st.integers(2, 8), T0=st.integers(6, 40),
+# Up to 16 pairs, so the program and the arms reach the counts where the sign-flip test can reject (6 or more at
+# alpha 0.05); below them every MDE is infinite and a comparison of two MDEs compares infinity with infinity.
+_DESIGNS = dict(seed=st.integers(0, 10_000), n_pairs=st.integers(2, 16), T0=st.integers(6, 40),
                 n_b=st.integers(2, 12), X=st.integers(1, 26))
 
 
@@ -352,6 +354,7 @@ def test_property_the_return_scales_with_the_ratios_residuals_and_equals_the_att
     a = compute_pangeo_power(designs, post_periods=[X], budget=_BUDGET)
     s = compute_pangeo_power(scaled, post_periods=[X], budget=_BUDGET)
     e = compute_pangeo_power(same, post_periods=[X], budget=_BUDGET)
+    assert math.isfinite(a.program.points[0].mde_iroas) is (n_pairs >= 6)
     for (_, ca), (_, cs), (_, ce) in zip(_curves(a), _curves(s), _curves(e)):
         assert cs.points[0].mde_iroas == pytest.approx(scale * ca.points[0].mde_iroas, rel=1e-9)
         assert ce.points[0].ratio_se == ce.points[0].se

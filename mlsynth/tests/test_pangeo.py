@@ -284,15 +284,23 @@ class TestPower:
         # More post periods can only sharpen (or hold) the MDE.
         assert all(b <= a + 1e-9 for a, b in zip(mdes, mdes[1:]))
 
-    def test_program_pooling_beats_arms(self, panel):
-        """Pooling all arms detects no worse than the least-powerful arm."""
+    def test_program_pooling_beats_arms(self):
+        """Pooling all arms detects no worse than the least-powerful arm.
+
+        26 markets per arm give 7 pairs per arm at Q = 2, where every level's
+        test can reject. With 5 pairs or fewer an arm's MDE is infinite and
+        the comparison holds for any program MDE.
+        """
+        panel = make_seasonal_sales_panel(units_per_arm=26, arms=("A", "B", "C"),
+                                          T=120, seed=0)
         res = PANGEO({"df": panel, "outcome": "sales", "arm": "arm",
-                      "unitid": "unit", "time": "time", "max_supergeo_size": 3,
+                      "unitid": "unit", "time": "time", "max_supergeo_size": 2,
                       "display_graphs": False}).fit()
         pw = res.power
         assert set(pw.arms) == set(res.arm_designs)
         prog2 = pw.program.points[0].mde_pct
         worst_arm = max(c.points[0].mde_pct for c in pw.arms.values())
+        assert np.isfinite(worst_arm)
         assert prog2 <= worst_arm + 1e-9
 
     def test_custom_horizons_and_target(self, panel):
