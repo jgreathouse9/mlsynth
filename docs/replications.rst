@@ -122,6 +122,7 @@ below; the catalogue entries link to a dedicated page where one exists.
    replications/pangeo_trimmed_match
    replications/pangeo_trimmed_match_estimator
    replications/pangeo_power
+   replications/pangeo_certificate
    replications/stackedsc
    replications/cscm
    replications/snn
@@ -925,10 +926,17 @@ Experimental design
   Design calibration: the minimum detectable return on spend against
   the exact spread over the coins on google/trimmed_match's design
   data. The closed form's algebra holds to 9e-15, and the prediction
-  is within a factor of 1.30 of the realized spread, pooled over
+  is within a factor of 1.23 of the realized spread, pooled over
   fifteen windows; google/trimmed_match's own power analysis is
   recorded beside it (durable: ``pangeo_power``; :doc:`dedicated page
   <replications/pangeo_power>`).
+  Cross-validation: the exact design and its certificate on GeoLift's
+  pre-test panel against enumeration by dynamic programming (12
+  cities) and the exact-cover program solved by HiGHS (up to 40
+  cities): the same optima to 4.4e-16 relative and the same designs,
+  and on two searches stopped early, every certified bound at or below
+  the optimum and every gap holding (durable: ``pangeo_certificate``;
+  :doc:`dedicated page <replications/pangeo_certificate>`).
 * :doc:`spcd` -- Synthetic Principal Component Design.
   Path B: Lu-Li-Ying-Blanchet linear-factor model with
   :math:`\tau = 1`, :math:`\sigma = 1` -- SPCD mean

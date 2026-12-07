@@ -47,7 +47,7 @@ Validation paths
 Every case, by path and data
 ----------------------------
 
-All 247 registered cases. ``paths`` is what the case
+All 248 registered cases. ``paths`` is what the case
 establishes and ``data`` is what it runs on; the two are independent, so
 a cross-validation can sit on a generated panel and a simulation can be
 calibrated from a real one.
@@ -55,9 +55,9 @@ calibrated from a real one.
 * ``A`` -- empirical replication (78 cases)
 * ``B`` -- Monte Carlo / simulation (68 cases)
 * ``C`` -- theoretical property or design calibration (17 cases)
-* ``X`` -- cross-validation against a reference implementation (116 cases)
+* ``X`` -- cross-validation against a reference implementation (117 cases)
 
-By data: 86 simulated, 143 empirical, 18 both -- so 104 cases fit at least one generated panel.
+By data: 86 simulated, 144 empirical, 18 both -- so 104 cases fit at least one generated panel.
 
 This table is generated. To change a label, edit ``LABELS`` in
 ``benchmarks/registry.py`` and run ``python tools/gen_benchmark_index.py``;
@@ -454,6 +454,9 @@ This table is generated. To change a label, edit ``LABELS`` in
    * - ``pang_liu_xu_sims``
      - B X
      - simulated
+   * - ``pangeo_certificate``
+     - X
+     - empirical
    * - ``pangeo_power``
      - C
      - empirical
@@ -1291,6 +1294,8 @@ Cross-validation against reference implementations
      - MAREX's exact backend vs brute-force enumeration of every treated set in R (quadprog per set): 12 configurations on 6 panels, every design and objective option
    * - ``marex_scdesign_sim``
      - MAREX vs SCDesign's own cardinality-constrained design on the Section 5 simulation panels (captured R run, open quadprog, no Gurobi)
+   * - ``pangeo_certificate``
+     - PANGEO's exact search vs enumeration by dynamic programming (12 cities) and the exact-cover program solved by HiGHS (up to 40 cities) on GeoLift's pre-test panel: the same optima to 4.4e-16 relative and the same designs, and on two searches stopped early, every certified bound at or below the optimum and every gap holding. See :doc:`replications/pangeo_certificate`
    * - ``pda_wheeler_lassosynth``
      - the resampled cumulative band reduces to Wheeler's LassoSynth at ``block=1``
    * - ``scpi_germany_pi``
