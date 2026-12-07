@@ -162,19 +162,31 @@ def test_a_product_exactly_on_a_power_of_two_takes_the_next():
     assert columns.blocked_cost(2, 0.5) == 4.0
 
 
+def test_a_finite_product_at_or_past_the_largest_power_of_two_is_infinite():
+    # 2 (n // 2 + 1) largest = 4 * 1.5 * 2**1021 = 1.5 * 2**1023 is finite, and the least power of two above it,
+    # 2**1024, is past the largest double.
+    assert math.isfinite(4 * (1.5 * 2.0 ** 1021))
+    assert columns.blocked_cost(2, 1.5 * 2.0 ** 1021) == math.inf
+    assert columns.blocked_cost(2, 2.0 ** 1021) == math.inf          # exactly 2**1023: the power above is 2**1024
+
+
 @settings(max_examples=400, deadline=None)
-@given(n=st.integers(2, 10 ** 6), p=st.integers(-1000, 1000), ulps=st.integers(-4, 4))
+@given(n=st.integers(2, 10 ** 6), p=st.integers(-1000, 1023), ulps=st.integers(-4, 4))
 def test_the_blocked_cost_is_the_least_power_of_two_above_the_product_at_every_rounding_boundary(n, p, ulps):
     # largest within a few ulps of 2**p / k, so the float product k * largest lands on, just below or just above
-    # the power 2**p, the place where rounding can carry it across.
+    # the power 2**p, the place where rounding can carry it across; up to 2**1023, where the next power is past
+    # the largest double.
     k = 2 * (n // 2 + 1)
     largest = 2.0 ** p / k
     for _ in range(abs(ulps)):
         largest = math.nextafter(largest, math.inf if ulps > 0 else 0.0)
-    assume(largest > 0.0)
+    assume(0.0 < largest < math.inf)
     exact = k * Fraction(largest)
     M = columns.blocked_cost(n, largest)
-    assert Fraction(M) / 2 <= exact < Fraction(M)
+    if exact >= 2 ** 1023:
+        assert M == math.inf
+    else:
+        assert Fraction(M) / 2 <= exact < Fraction(M)
 
 
 def test_with_no_group_that_splits_the_blocked_cost_is_one():
