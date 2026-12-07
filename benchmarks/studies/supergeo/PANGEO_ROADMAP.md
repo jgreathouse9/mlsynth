@@ -2297,6 +2297,19 @@ whichever half each coin treats.
   is refused, naming the market and the period. The design still does not read
   spend: the constraints follow, `max_pair_spend_gap` first (columns dropped,
   no row), then the cap, floor and spread rows.
+- Built, step 1b (`max_pair_spend_gap`; `columns._split_gap_ok`,
+  `PangeoNoDesignError`): every pair's halves keep
+  |S_k+ - S_k-| <= tau (S_k+ + S_k-), so whatever the coins the treated share
+  stays within (1 -+ tau) / 2. The gap acts on splits, as `separate_halves`
+  does: the compiled scorer admits a group's split only where its halves meet
+  it, by a floating-point rule with slack c = 4 gamma_{m+2} that never refuses
+  a split within tau and admits none past tau + 2c, and a group with no
+  admitted split costs `blocked_cost`, so the pool stays complete and every
+  exact path solves the constrained problem with no new row. Pairs under
+  `supergeo_total` keep the sorted pairing when it meets the gap and go to the
+  matcher otherwise. A design proved optimal at zero gap that still breaks the
+  gap raises `PangeoNoDesignError`, and the automatic choice of Q skips such a
+  Q. Next: the cap, floor and spread rows.
 
 ### Phase 5f: inference for the design's estimate (added 2026-12-02)
 

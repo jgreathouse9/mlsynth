@@ -18849,8 +18849,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-q-sweep-on-the-automatic-backend"
-  find = "        mip_backend=mip_backend, mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders,\n    )\n    sweep, results"
-  replace = "        mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders,\n    )\n    sweep, results"
+  find = "        mip_backend=mip_backend, mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
+  replace = "        mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
   models = "automatic Q selection designing every Q on the automatic backend whatever was configured"
 
   [[target.mutant]]
@@ -19449,8 +19449,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "min-pairs-not-given-to-the-closed-form"
-  find = "            return (*solve_pairs(None, idx, totals=totals, min_pairs=cell_min_pairs), None, None, False)"
-  replace = "            return (*solve_pairs(None, idx, totals=totals), None, False)"
+  find = "            chosen, diag = solve_pairs(None, idx, totals=totals, min_pairs=cell_min_pairs)"
+  replace = "            chosen, diag = solve_pairs(None, idx, totals=totals)"
   models = "min_pairs ignored on the closed-form path"
 
   [[target.mutant]]
@@ -19461,8 +19461,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-solver-label-not-updated"
-  find = "                   if streamed_where else \"sorted pairing (closed form)\" if closed_form"
-  replace = "                   if streamed_where else \"cvxpy/HiGHS set-partitioning MIP\" if closed_form"
+  find = "                   \"sorted pairing (closed form)\" + (\", and Edmonds blossom matching where its pairs break \""
+  replace = "                   \"cvxpy/HiGHS set-partitioning MIP\" + (\", and Edmonds blossom matching where its pairs break \""
   models = "metadata naming the MIP for a design the closed form made"
 
 [[target]]
@@ -19545,14 +19545,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-seed-not-given-to-the-automatic-sweep"
-  find = "        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders,\n    )\n    sweep, results = _sweep_designs("
-  replace = "        mip_abs_gap=mip_abs_gap,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders,\n    )\n    sweep, results = _sweep_designs("
+  find = "        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
+  replace = "        mip_abs_gap=mip_abs_gap,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
   models = "automatic Q's candidate designs drawn with seed 0, so the returned design's labels ignore the seed"
 
   [[target.mutant]]
   id = "the-seed-not-given-to-the-diagnostic-sweep"
-  find = "            mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders,\n        )\n        metadata[\"q_sweep\"]"
-  replace = "            mip_abs_gap=mip_abs_gap,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders,\n        )\n        metadata[\"q_sweep\"]"
+  find = "            mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
+  replace = "            mip_abs_gap=mip_abs_gap,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
   models = "the fixed-Q fit's diagnostic sweep designed with seed 0, so its row for the fitted Q disagrees with the fit"
 
 [[target]]
@@ -20457,8 +20457,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-gaps-not-passed-to-the-mip"
-  find = "            mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,\n            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, verbose=verbose)\n"
-  replace = "            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, verbose=verbose)\n"
+  find = "            mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,\n            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
+  replace = "            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
   models = "the config's gaps stopping at the pipeline"
 
   [[target.mutant]]
@@ -20691,8 +20691,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "pipeline-solve-not-passed"
-  find = "            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, verbose=verbose)\n"
-  replace = "            solve=None, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, verbose=verbose)\n"
+  find = "            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
+  replace = "            solve=None, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
   models = "the restricted MIPs solved past pipeline.solve_partition, so a backend patch there does not reach them"
 
 
@@ -25192,20 +25192,20 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-search-budget-is-not-passed"
-  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, verbose=verbose)\n"
-  replace = "            popmusic_node_limit=popmusic_node_limit, start=start,\n            borders=borders, verbose=verbose)\n"
+  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
+  replace = "            popmusic_node_limit=popmusic_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
   models = "search_node_limit accepted and recorded while the exact path runs its own module default"
 
   [[target.mutant]]
   id = "the-fixed-q-sweep-drops-the-search-budget"
-  find = "            search_node_limit=search_node_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders,\n        )\n        metadata[\"q_sweep\"]"
+  find = "            search_node_limit=search_node_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
   replace = "        )\n        metadata[\"q_sweep\"]"
   models = "the audit sweep beside a fixed Q designing each Q with the module default budget"
 
   [[target.mutant]]
   id = "the-auto-q-sweep-drops-the-search-budget"
-  find = "        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders,\n    )\n    sweep, results"
-  replace = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders,\n    )\n    sweep, results"
+  find = "        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
+  replace = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
   models = "the automatic Q selection designing each Q with the module default budget"
 
   [[target.mutant]]
@@ -25788,13 +25788,13 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "automatic-q-drops-max-stratum-size"
-  find = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders,\n    )\n    sweep, results = _sweep_designs(\n"
-  replace = "    )\n    sweep, results = _sweep_designs(\n"
+  find = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs(\n"
+  replace = "    )\n    refused = []\n    sweep, results = _sweep_designs(\n"
   models = "max_stratum_size lost on the way into the Q sweep's designs"
 
   [[target.mutant]]
   id = "run-pangeo-drops-max-stratum-size-for-the-sweep"
-  find = "            search_node_limit=search_node_limit,\n            max_stratum_size=max_stratum_size,\n            seed_exact_search=seed_exact_search,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders,\n        )\n    if max_supergeo_size < 1:\n"
+  find = "            search_node_limit=search_node_limit,\n            max_stratum_size=max_stratum_size,\n            seed_exact_search=seed_exact_search,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n    if max_supergeo_size < 1:\n"
   replace = "            search_node_limit=search_node_limit,\n        )\n    if max_supergeo_size < 1:\n"
   models = "max_stratum_size lost on the way into automatic Q selection"
 
@@ -25896,8 +25896,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-split-not-handed-to-the-search"
-  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, verbose=verbose)\n"
-  replace = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=None,\n            borders=borders, verbose=verbose)\n"
+  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
+  replace = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=None,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
   models = "the whole-arm search run without the split as its start"
 
   [[target.mutant]]
@@ -25920,8 +25920,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "auto-q-drops-seed-exact-search"
-  find = "        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders,\n    )\n    sweep, results = _sweep_designs(\n"
-  replace = "    )\n    sweep, results = _sweep_designs(\n"
+  find = "        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs(\n"
+  replace = "    )\n    refused = []\n    sweep, results = _sweep_designs(\n"
   models = "seed_exact_search lost on the way into the Q sweep"
 
 [[target]]
@@ -27078,7 +27078,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-blocked-group-is-dropped"
-  find = "    if not seen:                             # every split puts two bordering markets in opposite halves"
+  find = "    if not seen:                             # every split puts bordering markets apart or breaks the gap"
   replace = "    if False:"
   models = "a group with no allowed split scored as overflowing and dropped, so the pool loses its rows"
 
@@ -27156,8 +27156,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-exact-design-ignores-the-borders"
-  find = "                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders)"
-  replace = "                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights)"
+  find = "                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders,\n                         spend_gap=spend_gap)"
+  replace = "                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights,\n                         spend_gap=spend_gap)"
   models = "solve_exact given borders and scoring every split"
 
 [[target]]
@@ -27180,14 +27180,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "prepare-ignores-the-borders"
-  find = "                    cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders)"
-  replace = "                    cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights)"
+  find = "                    cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders,\n                    spend_gap=spend_gap)"
+  replace = "                    cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights,\n                    spend_gap=spend_gap)"
   models = "the streamed root LP and survivors scored without the borders"
 
   [[target.mutant]]
   id = "solve-streamed-ignores-the-borders"
-  find = "                           verbose=verbose, borders=borders)"
-  replace = "                           verbose=verbose)"
+  find = "                           verbose=verbose, borders=borders, spend_gap=spend_gap)"
+  replace = "                           verbose=verbose, spend_gap=spend_gap)"
   models = "solve_streamed given borders and preparing its root without them"
 
 [[target]]
@@ -27204,26 +27204,26 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-matcher-ignores-the-borders"
-  find = "                unit_weights=uw, borders=borders,\n            ).candidates()"
-  replace = "                unit_weights=uw,\n            ).candidates()"
+  find = "                unit_weights=uw, borders=borders, spend_gap=spend_gap,\n            ).candidates()"
+  replace = "                unit_weights=uw, spend_gap=spend_gap,\n            ).candidates()"
   models = "pairs under a trajectory cost matched without the borders"
 
   [[target.mutant]]
   id = "the-strata-ignore-the-borders"
-  find = "                    borders=borders, verbose=verbose)[0]"
-  replace = "                    borders=None, verbose=verbose)[0]"
+  find = "                    borders=borders, spend_gap=spend_gap, verbose=verbose)[0]"
+  replace = "                    borders=None, spend_gap=spend_gap, verbose=verbose)[0]"
   models = "each automatic stratum designed without the borders"
 
   [[target.mutant]]
   id = "the-streamed-root-ignores-the-borders"
-  find = "                    verbose=verbose, borders=borders)"
-  replace = "                    verbose=verbose, borders=None)"
+  find = "                    verbose=verbose, borders=borders, spend_gap=spend_gap)"
+  replace = "                    verbose=verbose, borders=None, spend_gap=spend_gap)"
   models = "the streamed search past the column limit run without the borders"
 
   [[target.mutant]]
   id = "the-exact-search-ignores-the-borders"
-  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, verbose=verbose)"
-  replace = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=None, verbose=verbose)"
+  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)"
+  replace = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=None, spend_gap=spend_gap, verbose=verbose)"
   models = "the arm's exact design run without the borders"
 
   [[target.mutant]]
@@ -27264,20 +27264,20 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-diagnostic-sweep-ignores-the-borders"
-  find = "            verbose=verbose, borders=borders,\n        )\n        metadata[\"q_sweep\"]"
-  replace = "            verbose=verbose,\n        )\n        metadata[\"q_sweep\"]"
+  find = "            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
+  replace = "            verbose=verbose, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
   models = "compute_q_sweep compares designs that ignore the borders"
 
   [[target.mutant]]
   id = "the-automatic-q-ignores-the-borders"
-  find = "        verbose=verbose, borders=borders,\n    )\n    sweep, results = _sweep_designs("
-  replace = "        verbose=verbose,\n    )\n    sweep, results = _sweep_designs("
+  find = "        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
+  replace = "        verbose=verbose, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
   models = "the automatic choice of Q designs every Q without the borders"
 
   [[target.mutant]]
   id = "run-pangeo-drops-the-borders-for-the-automatic-q"
-  find = "            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders,\n        )\n    if max_supergeo_size < 1:"
-  replace = "            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose,\n        )\n    if max_supergeo_size < 1:"
+  find = "            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n    if max_supergeo_size < 1:"
+  replace = "            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, spend_gap=spend_gap,\n        )\n    if max_supergeo_size < 1:"
   models = "max_supergeo_size=None hands the automatic choice no borders"
 
 [[target]]
@@ -27504,14 +27504,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-arm-solve-is-silent"
-  find = "start=start,\n            borders=borders, verbose=verbose)"
-  replace = "start=start,\n            borders=borders)"
+  find = "start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)"
+  replace = "start=start,\n            borders=borders, spend_gap=spend_gap)"
   models = "PANGEOConfig.verbose not reaching the exact path"
 
   [[target.mutant]]
   id = "the-strata-solves-are-silent"
-  find = "                    borders=borders, verbose=verbose)[0]"
-  replace = "                    borders=borders)[0]"
+  find = "                    borders=borders, spend_gap=spend_gap, verbose=verbose)[0]"
+  replace = "                    borders=borders, spend_gap=spend_gap)[0]"
   models = "each stratum's solve running with no log under verbose"
 
 [[target]]
@@ -30636,3 +30636,387 @@ timeout = 600.0
   find = "        if self.spend_col is not None and self.spend_col == self.outcome:"
   replace = "        if False:"
   models = "the outcome accepted as the spend column"
+
+[[target]]
+name = "pangeo-spend-gap-columns"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_spend_gap.py -q -p no:cacheprovider -x"
+timeout = 1200.0
+
+  [[target.mutant]]
+  id = "the-slack-is-for-a-smaller-group"
+  find = "    return 4.0 * _gamma(m + 2)"
+  replace = "    return 4.0 * _gamma(m)"
+  models = "the slack read for m markets, below the 4 gamma_{m+2} the rule's bound needs"
+
+  [[target.mutant]]
+  id = "the-rule-has-no-slack"
+  find = "    return abs(SA - SB) / T <= tau + c"
+  replace = "    return abs(SA - SB) / T <= tau"
+  models = "the gap read without its rounding slack, so a split whose exact gap is within tau can be refused"
+
+  [[target.mutant]]
+  id = "each-half-read-by-position"
+  find = "        if (mask >> p) & 1:\n            SA += spend[g[p]]\n        else:\n            SB += spend[g[p]]"
+  replace = "        if (mask >> p) & 1:\n            SA += spend[p]\n        else:\n            SB += spend[p]"
+  models = "each half's spend read at its position in the group, not at the group's market"
+
+  [[target.mutant]]
+  id = "a-group-without-spend-is-refused"
+  find = "    if T == 0.0:\n        return True"
+  replace = "    if T == 0.0:\n        return False"
+  models = "a split where neither half spends refused, so markets without spend cannot be paired"
+
+  [[target.mutant]]
+  id = "the-gap-is-never-checked"
+  find = "            if ok and tau >= 0.0:                # the halves' spend within tau"
+  replace = "            if False:                # the halves' spend within tau"
+  models = "the scorer never reads the gap, so every split is admitted"
+
+  [[target.mutant]]
+  id = "a-gap-of-zero-is-off"
+  find = "            if ok and tau >= 0.0:"
+  replace = "            if ok and tau > 0.0:"
+  models = "tau 0 read as no constraint, so halves that spend differently meet a gap of zero"
+
+  [[target.mutant]]
+  id = "the-scorer-reads-the-gap-without-slack"
+  find = "ok = _split_gap_ok(spend, g, m, mask, tau, 4.0 * gam[m + 2])"
+  replace = "ok = _split_gap_ok(spend, g, m, mask, tau, 0.0)"
+  models = "the scorer's rule without the slack the design check allows, so a split within the gap can be blocked"
+
+  [[target.mutant]]
+  id = "the-enumeration-drops-the-gap"
+  find = "tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA,"
+  replace = "tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, -1.0, blocked, c, posA,"
+  models = "the pool's enumeration scores each group without the gap"
+
+  [[target.mutant]]
+  id = "the-spend-is-read-by-position"
+  find = "    return np.ascontiguousarray(S[idx]), tau"
+  replace = "    return np.ascontiguousarray(S[:idx.size]), tau"
+  models = "the arm's spends read from the panel's first rows, not from the arm's rows"
+
+  [[target.mutant]]
+  id = "spend-of-the-wrong-length-accepted"
+  find = "    if S.shape != (n_rows,):"
+  replace = "    if False:"
+  models = "a spend vector of the wrong length accepted by the scorer"
+
+  [[target.mutant]]
+  id = "non-finite-spend-accepted"
+  find = "    if not np.isfinite(S).all():\n        raise ValueError(\"spend_gap's spends must be finite.\")"
+  replace = "    if False:\n        raise ValueError(\"spend_gap's spends must be finite.\")"
+  models = "a missing or infinite spend accepted by the scorer"
+
+  [[target.mutant]]
+  id = "negative-spend-accepted"
+  find = "    if (S < 0.0).any():\n        raise ValueError(\"spend_gap's spends must be nonnegative.\")"
+  replace = "    if False:\n        raise ValueError(\"spend_gap's spends must be nonnegative.\")"
+  models = "a negative spend accepted by the scorer, where the rule's error bound does not hold"
+
+  [[target.mutant]]
+  id = "spend-past-the-limit-accepted"
+  find = "    if not math.fsum(S) <= SPEND_LIMIT:"
+  replace = "    if False:"
+  models = "spends summing past 2**1020 accepted, where a half's sum can overflow"
+
+  [[target.mutant]]
+  id = "tau-out-of-range-accepted"
+  find = "    if not 0.0 <= tau < 1.0:\n        raise ValueError(f\"spend_gap's tau must be in [0, 1); got {tau!r}.\")"
+  replace = "    if False:\n        raise ValueError(f\"spend_gap's tau must be in [0, 1); got {tau!r}.\")"
+  models = "a tau outside [0, 1) accepted by the scorer, a negative one read as no gap"
+
+  [[target.mutant]]
+  id = "rows-in-any-order-accepted"
+  find = "    if np.any(np.diff(idx) <= 0):"
+  replace = "    if False:"
+  models = "an arm's rows out of ascending order accepted, so the scorer and the design check sum halves in different orders"
+
+  [[target.mutant]]
+  id = "the-check-without-slack"
+  find = "                              _gap_slack(int(g.size))))"
+  replace = "                              0.0))"
+  models = "the design check without the scorer's slack, so a design the scorer admitted is refused"
+
+  [[target.mutant]]
+  id = "the-check-sums-in-the-order-given"
+  find = "    g = np.array(sorted(a | {int(u) for u in side_b}), dtype=np.int64)"
+  replace = "    g = np.array([int(u) for u in side_a] + [int(u) for u in side_b], dtype=np.int64)"
+  models = "the design check sums each half in the order given, not in the scorer's ascending row order"
+
+  [[target.mutant]]
+  id = "score-columns-ignores-the-gap"
+  find = "    spend, tau = _spend_gap_by_position(spend_gap, idx, np.asarray(Ypre).shape[0])"
+  replace = "    spend, tau = _spend_gap_by_position(None, idx, np.asarray(Ypre).shape[0])"
+  models = "score_columns ignores spend_gap"
+
+  [[target.mutant]]
+  id = "blocked-groups-left-at-the-sentinel"
+  find = "    if sep or tau >= 0.0:"
+  replace = "    if sep:"
+  models = "groups the gap blocks keep the sentinel cost, not blocked_cost"
+
+  [[target.mutant]]
+  id = "the-exact-search-drops-the-gap"
+  find = "                         spend_gap=spend_gap)\n    idx = pool.unit_indices"
+  replace = "                         spend_gap=None)\n    idx = pool.unit_indices"
+  models = "the exact search scores its pool without the gap"
+
+[[target]]
+name = "pangeo-spend-gap-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_spend_gap.py -q -p no:cacheprovider -x"
+timeout = 1200.0
+
+  [[target.mutant]]
+  id = "the-streamed-scorer-ignores-the-gap"
+  find = "        spend, tau = columns._spend_gap_by_position(spend_gap, idx, np.asarray(Ypre).shape[0])"
+  replace = "        spend, tau = columns._spend_gap_by_position(None, idx, np.asarray(Ypre).shape[0])"
+  models = "the streamed scorer ignores spend_gap"
+
+  [[target.mutant]]
+  id = "streamed-blocked-groups-cost-infinity"
+  find = "        if sep or tau >= 0.0:"
+  replace = "        if sep:"
+  models = "the streamed scorer gives a group the gap blocks an infinite cost, not blocked_cost"
+
+  [[target.mutant]]
+  id = "the-passes-drop-the-gap"
+  find = "spend, tau, blocked, c, posA,\n                                         cA, r, sel)\n            total += 1"
+  replace = "spend, -1.0, blocked, c, posA,\n                                         cA, r, sel)\n            total += 1"
+  models = "the streamed passes (pricing, the largest cost) score groups without the gap"
+
+  [[target.mutant]]
+  id = "the-collection-drops-the-gap"
+  find = "spend, tau, blocked, c, posA,\n                                         cA, r, sel)\n            rc = lo - sigma"
+  replace = "spend, -1.0, blocked, c, posA,\n                                         cA, r, sel)\n            rc = lo - sigma"
+  models = "the streamed collection of surviving groups scores them without the gap"
+
+  [[target.mutant]]
+  id = "the-rescoring-drops-the-gap"
+  find = "k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA, cA, r,\n                                     sel)"
+  replace = "k1t, g_s, g_mu, g_c, gam, apart, sep, spend, -1.0, blocked, c, posA, cA, r,\n                                     sel)"
+  models = "groups rescored by row without the gap"
+
+  [[target.mutant]]
+  id = "prepare-drops-the-gap"
+  find = "                    cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders,\n                    spend_gap=spend_gap)"
+  replace = "                    cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders,\n                    spend_gap=None)"
+  models = "the prepared scorer and root LP built without the gap"
+
+  [[target.mutant]]
+  id = "solve-streamed-drops-the-gap"
+  find = "                           verbose=verbose, borders=borders, spend_gap=spend_gap)"
+  replace = "                           verbose=verbose, borders=borders, spend_gap=None)"
+  models = "the streamed search prepares its scorer without the gap"
+
+[[target]]
+name = "pangeo-spend-gap-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_spend_gap.py -q -p no:cacheprovider -x"
+timeout = 1200.0
+
+  [[target.mutant]]
+  id = "wrong-length-spend-accepted-by-the-pipeline"
+  find = "    if S.shape != (n,):"
+  replace = "    if False:"
+  models = "a spend vector of the wrong length reaching the scorer, which refuses it untranslated"
+
+  [[target.mutant]]
+  id = "tau-out-of-range-accepted-by-the-pipeline"
+  find = "    if not 0.0 <= tau < 1.0:\n        raise MlsynthConfigError(f\"max_pair_spend_gap must be in [0, 1); got {tau!r}.\")"
+  replace = "    if False:\n        raise MlsynthConfigError(f\"max_pair_spend_gap must be in [0, 1); got {tau!r}.\")"
+  models = "a tau outside [0, 1) reaching the solve"
+
+  [[target.mutant]]
+  id = "non-finite-spend-accepted-by-the-pipeline"
+  find = "    if not np.isfinite(S).all():\n        raise MlsynthDataError(\"The design's spends must be finite.\")"
+  replace = "    if False:\n        raise MlsynthDataError(\"The design's spends must be finite.\")"
+  models = "a missing spend reaching the solve"
+
+  [[target.mutant]]
+  id = "negative-spend-accepted-by-the-pipeline"
+  find = "    if (S < 0.0).any():\n        raise MlsynthDataError(\"The design's spends must not be negative.\")"
+  replace = "    if False:\n        raise MlsynthDataError(\"The design's spends must not be negative.\")"
+  models = "a negative spend reaching the solve"
+
+  [[target.mutant]]
+  id = "spend-past-the-limit-accepted-by-the-pipeline"
+  find = "    if not math.fsum(S) <= _columns.SPEND_LIMIT:"
+  replace = "    if False:"
+  models = "spends past 2**1020 reaching the solve"
+
+  [[target.mutant]]
+  id = "the-input-is-not-checked"
+  find = "    if spend_gap is not None:\n        spend_gap = _check_spend_gap_input(spend_gap, inputs.Y.shape[0])"
+  replace = "    if False:\n        spend_gap = _check_spend_gap_input(spend_gap, inputs.Y.shape[0])"
+  models = "spend_gap passed to the solve unchecked"
+
+  [[target.mutant]]
+  id = "the-sorted-pairing-is-always-kept"
+  find = "            if spend_gap is None or all(_columns.split_meets_gap("
+  replace = "            if True or all(_columns.split_meets_gap("
+  models = "the sorted pairing kept when its pairs break the gap"
+
+  [[target.mutant]]
+  id = "the-sorted-pairing-is-never-kept"
+  find = "            if spend_gap is None or all(_columns.split_meets_gap(spend_gap[0], c[\"side_a\"], c[\"side_b\"], spend_gap[1])\n                                        for c in chosen):"
+  replace = "            if spend_gap is None:"
+  models = "the closed form dropped whenever a gap is set, though its pairs meet it"
+
+  [[target.mutant]]
+  id = "the-matcher-is-not-recorded"
+  find = "            gap_matched.append(where)"
+  replace = "            pass"
+  models = "the solver label omits the matcher that replaced the sorted pairing"
+
+  [[target.mutant]]
+  id = "the-arm-design-is-not-checked"
+  find = "            _check_spend_gaps(chosen, spend_gap, unit_names, f\"arm {arm!r}\","
+  replace = "            (lambda *a: None)(chosen, spend_gap, unit_names, f\"arm {arm!r}\","
+  models = "an arm's design returned with a pair past the gap"
+
+  [[target.mutant]]
+  id = "the-stratum-design-is-not-checked"
+  find = "                _check_spend_gaps(part, spend_gap, unit_names, f\"stratum {label!r} of arm {arm!r}\","
+  replace = "                (lambda *a: None)(part, spend_gap, unit_names, f\"stratum {label!r} of arm {arm!r}\","
+  models = "a stratum's design returned with a pair past the gap"
+
+  [[target.mutant]]
+  id = "the-check-passes-every-group"
+  find = "        if _columns.split_meets_gap(spend, g[\"side_a\"], g[\"side_b\"], tau):\n            continue"
+  replace = "        if True:\n            continue"
+  models = "the design check passes every group"
+
+  [[target.mutant]]
+  id = "a-design-not-proved-reads-as-no-design"
+  find = "        if proved:\n            raise PangeoNoDesignError("
+  replace = "        if not proved:\n            raise PangeoNoDesignError("
+  models = "a design the search did not prove reported as one no design avoids, and the reverse"
+
+  [[target.mutant]]
+  id = "the-sweep-stops-at-a-q-without-a-design"
+  find = "        except (MlsynthEstimationError, PangeoNoDesignError) as err:"
+  replace = "        except MlsynthEstimationError as err:"
+  models = "the Q sweep stops at a Q with no design within the gap instead of skipping it"
+
+  [[target.mutant]]
+  id = "the-refusal-is-not-kept"
+  find = "                refused.append(err)"
+  replace = "                pass"
+  models = "a sweep where no Q has a design within the gap reports no feasible Q, not the gap"
+
+  [[target.mutant]]
+  id = "the-refusal-is-not-raised"
+  find = "            raise refused[-1]"
+  replace = "            pass"
+  models = "a sweep where no Q has a design within the gap raises the generic error"
+
+  [[target.mutant]]
+  id = "the-metadata-drops-the-gap"
+  find = "        \"max_pair_spend_gap\": None if spend_gap is None else float(spend_gap[1]),"
+  replace = "        \"max_pair_spend_gap\": None,"
+  models = "the result's metadata does not record the gap"
+
+  [[target.mutant]]
+  id = "the-automatic-q-drops-the-gap"
+  find = "            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n    if max_supergeo_size < 1:"
+  replace = "            verbose=verbose, borders=borders, spend_gap=None,\n        )\n    if max_supergeo_size < 1:"
+  models = "the automatic choice of Q designs without the gap"
+
+  [[target.mutant]]
+  id = "the-diagnostic-sweep-drops-the-gap"
+  find = "            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
+  replace = "            verbose=verbose, borders=borders, spend_gap=None,\n        )\n        metadata[\"q_sweep\"]"
+  models = "compute_q_sweep designs the other Qs without the gap"
+
+  [[target.mutant]]
+  id = "the-sweep-drops-the-gap"
+  find = "        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []"
+  replace = "        verbose=verbose, borders=borders, spend_gap=None,\n    )\n    refused = []"
+  models = "the automatic choice's sweep designs every Q without the gap"
+
+  [[target.mutant]]
+  id = "the-pairs-matcher-drops-the-gap"
+  find = "                unit_weights=uw, borders=borders, spend_gap=spend_gap,\n            ).candidates()"
+  replace = "                unit_weights=uw, borders=borders, spend_gap=None,\n            ).candidates()"
+  models = "the matcher's pairs scored without the gap"
+
+  [[target.mutant]]
+  id = "the-strata-solves-drop-the-gap"
+  find = "                    borders=borders, spend_gap=spend_gap, verbose=verbose)[0]"
+  replace = "                    borders=borders, spend_gap=None, verbose=verbose)[0]"
+  models = "the automatic strata designed without the gap"
+
+  [[target.mutant]]
+  id = "the-streamed-root-drops-the-gap"
+  find = "                    verbose=verbose, borders=borders, spend_gap=spend_gap)\n                A = _strata.affinity("
+  replace = "                    verbose=verbose, borders=borders, spend_gap=None)\n                A = _strata.affinity("
+  models = "the streamed search past the column limit prepared without the gap"
+
+  [[target.mutant]]
+  id = "the-arm-search-drops-the-gap"
+  find = "            borders=borders, spend_gap=spend_gap, verbose=verbose)\n        if start is not None:"
+  replace = "            borders=borders, spend_gap=None, verbose=verbose)\n        if start is not None:"
+  models = "the exact search of an arm or stratum designed without the gap"
+
+[[target]]
+name = "pangeo-spend-gap-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_spend_gap.py -q -p no:cacheprovider -x"
+timeout = 1200.0
+
+  [[target.mutant]]
+  id = "the-gap-is-not-passed"
+  find = "                spend_gap=spend_gap,\n            )"
+  replace = "                spend_gap=None,\n            )"
+  models = "max_pair_spend_gap accepted by the config and never passed to the design"
+
+  [[target.mutant]]
+  id = "the-configured-gap-is-not-read"
+  find = "                spend_gap = (design_spend, self.config.max_pair_spend_gap)"
+  replace = "                spend_gap = (design_spend, 0.5)"
+  models = "the configured gap replaced by a fixed one"
+
+[[target]]
+name = "pangeo-spend-gap-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_spend_gap.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-gap-without-spend-is-accepted"
+  find = "        if self.max_pair_spend_gap is not None and self.spend_col is None:"
+  replace = "        if False:"
+  models = "max_pair_spend_gap accepted without spend_col"
+
+  [[target.mutant]]
+  id = "the-gap-reads-strings-and-bools"
+  find = "        default=None, ge=0.0, lt=1.0, strict=True, allow_inf_nan=False,\n        description=\"Keep each pair's halves near equal in spend"
+  replace = "        default=None, ge=0.0, lt=1.0, allow_inf_nan=False,\n        description=\"Keep each pair's halves near equal in spend"
+  models = "a string or a bool read as a share, False as a gap of zero"
+
+  [[target.mutant]]
+  id = "the-gap-may-be-one"
+  find = "        default=None, ge=0.0, lt=1.0, strict=True, allow_inf_nan=False,\n        description=\"Keep each pair's halves near equal in spend"
+  replace = "        default=None, ge=0.0, le=1.0, strict=True, allow_inf_nan=False,\n        description=\"Keep each pair's halves near equal in spend"
+  models = "a gap of one accepted, which every split meets"
+
+  [[target.mutant]]
+  id = "the-gap-may-be-negative"
+  find = "        default=None, ge=0.0, lt=1.0, strict=True, allow_inf_nan=False,\n        description=\"Keep each pair's halves near equal in spend"
+  replace = "        default=None, lt=1.0, strict=True, allow_inf_nan=False,\n        description=\"Keep each pair's halves near equal in spend"
+  models = "a negative gap accepted by the config"
+
+[[target]]
+name = "pangeo-spend-gap-structures"
+module-path = "mlsynth/utils/pangeo_helpers/structures.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_spend_gap.py -q -p no:cacheprovider -x"
+timeout = 1200.0
+
+  [[target.mutant]]
+  id = "the-no-design-error-is-not-a-data-error"
+  find = "class PangeoNoDesignError(MlsynthDataError):"
+  replace = "class PangeoNoDesignError(ValueError):"
+  models = "the no-design error outside the library's errors, so the estimator wraps it as a failed design"

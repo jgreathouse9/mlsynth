@@ -18,6 +18,12 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...config_models import DesignResult
+from ...exceptions import MlsynthDataError
+
+
+class PangeoNoDesignError(MlsynthDataError):
+    """No design of an arm or stratum keeps every pair's halves' spend within ``max_pair_spend_gap`` at the Q asked
+    for, proved at zero gap. The automatic choice of Q skips such a Q, and raises this when every Q is one."""
 
 
 class PangeoExcludedUnitWarning(UserWarning):

@@ -313,6 +313,11 @@ def _gamma(k: int) -> float:
     return _up(k * U / (1 - k * U))
 
 
+def _gap_slack(m: int) -> float:
+    """The slack c of the spend-gap rule for a group of ``m`` markets, 4 gamma_{m+2} (:func:`_split_gap_ok`)."""
+    return 4.0 * _gamma(m + 2)
+
+
 def _k1(m: int) -> float:
     """The factor bounding a split's residual error by sum_p |c_p| ||A_p||: gamma_m for the dot products, gamma_{m+1}
     for the weights c = u / U, u / (1 - u) for the centred data, inflated by gamma_{2m+4} for evaluating the bound."""
@@ -394,13 +399,40 @@ def _covterm(pos, m, c, Cc, sc, om, k1, g_c):
 
 
 @njit(cache=_CACHE)
+def _split_gap_ok(spend, g, m, mask, tau, c):
+    """Whether the split of the group ``g[:m]`` (indices into ``spend``) whose positions set in ``mask`` are half A
+    keeps its halves' spend within ``tau``: |S_A - S_B| <= tau (S_A + S_B). Each half's spend is summed in the
+    order of ``g``, and the test is fl(|S_A - S_B| / (S_A + S_B)) <= fl(tau + c), true when neither half spends.
+
+    For nonnegative finite spends whose sums stay below 2**1022 and a slack c = 4 gamma_{m+2}
+    (:func:`_gap_slack`), the test never refuses a split whose exact gap is at most tau < 1, and it admits none
+    whose exact gap passes tau + 2c. Each half's sum is within gamma_m of its exact value (sums of nonnegative
+    terms; additions whose result is subnormal are exact), and the subtraction, addition, division and the
+    threshold's addition each round once: the computed ratio is at most (1 + u)^2 (tau + gamma_m) /
+    ((1 - u)(1 - gamma_m)) for an exact gap at most tau, below (tau + c)(1 - u), and the exact gap of an admitted
+    split is at most (tau + c)(1 + u)^2 (1 + gamma_m) / (1 - u)^2 + gamma_m <= tau + 2c. A quotient in the
+    subnormal range is below every threshold, so its absolute rounding does not change the answer."""
+    SA = 0.0
+    SB = 0.0
+    for p in range(m):
+        if (mask >> p) & 1:
+            SA += spend[g[p]]
+        else:
+            SB += spend[g[p]]
+    T = SA + SB
+    if T == 0.0:
+        return True
+    return abs(SA - SB) / T <= tau + c
+
+
+@njit(cache=_CACHE)
 def _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu,
-                 g_c, gam, apart, sep, blocked, c, posA, cA, r, sel):
+                 g_c, gam, apart, sep, spend, tau, blocked, c, posA, cA, r, sel):
     best = np.inf
     best_lo = np.inf
     best_up = np.inf
     best_mask = 0
-    seen = False                             # a split with no border between its halves (every split without sep)
+    seen = False                             # a split admitted (every split without sep and without a gap)
     for size_a in range(1, min(Q, m - 1) + 1):
         if m - size_a > Q:
             continue
@@ -418,6 +450,8 @@ def _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, t
                         for q in range(m):
                             if not (mask >> q) & 1 and apart[g[p], g[q]]:
                                 ok = False
+            if ok and tau >= 0.0:                # the halves' spend within tau of the group's
+                ok = _split_gap_ok(spend, g, m, mask, tau, 4.0 * gam[m + 2])
             if not ok:
                 j = k - 1
                 while j >= 0 and sel[j] == m - k + j:
@@ -494,14 +528,14 @@ def _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, t
             sel[j] += 1
             for i in range(j + 1, k):
                 sel[i] = sel[i - 1] + 1
-    if not seen:                             # every split puts two bordering markets in opposite halves
+    if not seen:                             # every split puts bordering markets apart or breaks the gap
         return blocked, blocked, blocked, 0
     return best, best_lo, best_up, best_mask
 
 
 @njit(cache=_CACHE)
 def _score_all(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c,
-               gam, apart, sep, blocked, N):
+               gam, apart, sep, spend, tau, blocked, N):
     hi = min(2 * Q, n)
     width = max(hi, 1)
     members = np.full((N, width), -1, np.int32)
@@ -521,7 +555,8 @@ def _score_all(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, t
             g[j] = j
         while True:
             s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot,
-                                         tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, blocked, c, posA, cA, r, sel)
+                                         tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA,
+                                         cA, r, sel)
             for j in range(m):
                 members[row, j] = g[j]
             cost[row] = s
@@ -624,11 +659,51 @@ def _borders_by_position(borders, idx: np.ndarray, n_rows: int):
     return np.ascontiguousarray(B[np.ix_(idx, idx)]), True
 
 
+#: The most an arm's spends may sum to under ``spend_gap``: every half's sum then stays below 2**1021 and every
+#: group's below 2**1022, where the rule's error bound holds (:func:`_split_gap_ok`).
+SPEND_LIMIT = 2.0 ** 1020
+
+
+def _spend_gap_by_position(spend_gap, idx: np.ndarray, n_rows: int):
+    """``(spend, tau)`` for the compiled scorer: ``spend_gap``'s spends (one per panel row) at the arm's rows, and its
+    tau; a placeholder and -1 (off) without it. The arm's rows must ascend, so each half is summed in ascending row
+    order, as :func:`split_meets_gap` sums a design's halves."""
+    if spend_gap is None:
+        return np.zeros(1), -1.0
+    spend, tau = spend_gap
+    S = np.asarray(spend, dtype=float)
+    if S.shape != (n_rows,):
+        raise ValueError(f"spend_gap needs one spend per panel row, {n_rows}; got shape {S.shape}.")
+    if not np.isfinite(S).all():
+        raise ValueError("spend_gap's spends must be finite.")
+    if (S < 0.0).any():
+        raise ValueError("spend_gap's spends must be nonnegative.")
+    if not math.fsum(S) <= SPEND_LIMIT:
+        raise ValueError("spend_gap's spends must sum to at most 2**1020; rescale them (the rule reads ratios).")
+    tau = float(tau)
+    if not 0.0 <= tau < 1.0:
+        raise ValueError(f"spend_gap's tau must be in [0, 1); got {tau!r}.")
+    if np.any(np.diff(idx) <= 0):
+        raise ValueError("With spend_gap the arm's rows must be ascending.")
+    return np.ascontiguousarray(S[idx]), tau
+
+
+def split_meets_gap(spend: np.ndarray, side_a, side_b, tau: float) -> bool:
+    """Whether a split's halves (panel rows; ``spend`` one per panel row) keep their spend within ``tau`` by the
+    scorer's rule (:func:`_split_gap_ok`), each half summed in ascending row order as the scorer sums an arm."""
+    a = {int(u) for u in side_a}
+    g = np.array(sorted(a | {int(u) for u in side_b}), dtype=np.int64)
+    mask = sum(1 << p for p, u in enumerate(g) if int(u) in a)
+    return bool(_split_gap_ok(np.asarray(spend, dtype=float), g, int(g.size), mask, float(tau),
+                              _gap_slack(int(g.size))))
+
+
 def score_columns(
     unit_indices, Ypre: np.ndarray, max_size: int, objective: str = "ss_res",
     weights: Optional[np.ndarray] = None, cov: Optional[np.ndarray] = None,
     cov_scales: Optional[np.ndarray] = None, cov_weights: Optional[np.ndarray] = None,
     unit_weights: Optional[np.ndarray] = None, borders: Optional[np.ndarray] = None,
+    spend_gap: Optional[Tuple[np.ndarray, float]] = None,
 ) -> ColumnPool:
     """Every group of 2 to 2Q of ``unit_indices`` with its best split, its cost, and rigorous lower and upper bounds
     on the exact cost, as :func:`.parallelism.enumerate_candidate_pairs` scores them. The arguments are that
@@ -637,7 +712,13 @@ def score_columns(
     ``borders`` (a boolean matrix over the panel's rows, True where two markets share a border) keeps bordering
     markets out of opposite halves: each group's split is the cheapest of those with no border between its halves,
     and its lower bound the least over those splits. A group with no such split costs :func:`blocked_cost`, exactly
-    (its bounds equal it), and reads as its first split; the pool stays complete."""
+    (its bounds equal it), and reads as its first split; the pool stays complete.
+
+    ``spend_gap`` ``(spend, tau)`` (``spend`` one nonnegative spend per panel row, summing to at most
+    :data:`SPEND_LIMIT`; ``tau`` in [0, 1)) admits only splits whose halves' spend are within ``tau`` of the group's,
+    |S_A - S_B| <= tau (S_A + S_B), by :func:`_split_gap_ok`: never refusing one that meets it exactly, admitting
+    none past tau + 2c. With ``borders`` too, a split must meet both, and a group with none costs
+    :func:`blocked_cost` as above. The arm's rows must then ascend."""
     if objective not in _OBJECTIVES:
         raise ValueError(f"Unknown objective {objective!r}; expected one of {sorted(_OBJECTIVES)}.")
     if objective == "weighted" and weights is None:
@@ -656,11 +737,12 @@ def score_columns(
                  cov_weights, width)
     u = np.ones(n) if unit_weights is None else np.asarray(unit_weights, dtype=float)[idx]
     apart, sep = _borders_by_position(borders, idx, np.asarray(Ypre).shape[0])
+    spend, tau = _spend_gap_by_position(spend_gap, idx, np.asarray(Ypre).shape[0])
     members, cost, cost_lo, cost_up, side_a = _score_all(
         n, int(max_size), _OBJECTIVES[objective], k["A"], k["Nu"], k["w"], k["use_w"], k["W"], k["sw"], k["Cc"],
         k["sc"], k["om"], k["has_cov"], u, k["tot"], k["tot_err"], k["k1t"], k["g_s"], k["g_mu"], k["g_c"],
-        k["gam"], apart, sep, _UNSPLIT, N)
-    if sep:
+        k["gam"], apart, sep, spend, tau, _UNSPLIT, N)
+    if sep or tau >= 0.0:
         blocked = cost == _UNSPLIT
         split = side_a != 0                          # a split chosen: not blocked, and not every split overflowing
         M = blocked_cost(n, float(cost_up[split].max()) if split.any() else 0.0)
@@ -1481,7 +1563,7 @@ def solve_exact(
     search_node_limit: Optional[int] = None, progress: Optional[np.ndarray] = None,
     certify_node_limit: Optional[int] = None, popmusic_node_limit: Optional[int] = None,
     start: Optional[Sequence[dict]] = None, borders: Optional[np.ndarray] = None, verbose: bool = False,
-    noise_block: Optional[int] = None,
+    noise_block: Optional[int] = None, spend_gap: Optional[Tuple[np.ndarray, float]] = None,
 ):
     """The exact-cover design of one arm: every group scored (:func:`score_columns`), the root bound
     (:func:`root_lp`), and the MIP (``solve``, :func:`.mip.solve_partition` by default) over the groups the bound
@@ -1540,9 +1622,10 @@ def solve_exact(
     a tie (``search_start`` is ``"start_design"`` when that is the start). ``start_upper`` reports its rigorous upper bound.
     A MIP backend named explicitly, or a search switched off, does not use it.
 
-    ``borders`` (:func:`score_columns`) keeps bordering markets out of opposite halves of one group. A group with no
-    such split costs :func:`blocked_cost`, so the design holds one only when no design avoids it (with a gap asked
-    for, or a proof stopped by its cap, only when the search found none that does).
+    ``borders`` (:func:`score_columns`) keeps bordering markets out of opposite halves of one group, and
+    ``spend_gap`` (:func:`score_columns`) keeps each group's halves' spend within its tau. A group with no such split
+    costs :func:`blocked_cost`, so the design holds one only when no design avoids it (with a gap asked for, or a
+    proof stopped by its cap, only when the search found none that does).
 
     ``mip_rel_gap`` and ``mip_abs_gap`` bind the search as they bind the MIP: every search stage prunes against
     the incumbent's gap target :math:`z - \\max(r |z|, a)` (:func:`.cover.gap_target`) and keeps only the groups whose
@@ -1596,7 +1679,7 @@ def solve_exact(
         raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
     args = (unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
             backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-            start, borders, noise_block)
+            start, borders, noise_block, spend_gap)
     if not verbose:
         return _exact(*args, progress, None)
     t = time.perf_counter()
@@ -1617,7 +1700,7 @@ def solve_exact(
 
 def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
            backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-           start, borders, noise_block, progress, watch: Optional[_Watch]):
+           start, borders, noise_block, spend_gap, progress, watch: Optional[_Watch]):
     """:func:`solve_exact` on its checked arguments, its budgets resolved; ``watch`` (a :class:`_Watch`, None when
     silent) names each stage for the counters' lines and logs each stage's result."""
     say = logger.info if watch is not None else (lambda *a: None)
@@ -1626,7 +1709,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
     kw = dict(return_diagnostics=True, backend=backend, mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap)
     t0 = time.perf_counter()
     pool = score_columns(unit_indices, Ypre, max_size, objective=objective, weights=weights, cov=cov,
-                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders)
+                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders,
+                         spend_gap=spend_gap)
     idx = pool.unit_indices
     n = idx.size
     extra = dict(n_candidate_pairs=len(pool), columns_scored=len(pool), score_seconds=time.perf_counter() - t0)

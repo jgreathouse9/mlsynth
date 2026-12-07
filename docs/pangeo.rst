@@ -1577,8 +1577,9 @@ are over its ``periods`` periods. The arms' coins are independent, so the
 program's range and variance are the arms' added. A market in no pair (an
 odd arm's excluded market) is outside the measure.
 
-The design does not read spend, so the report describes the design chosen on
-the outcome alone. Spend is an amount paid: a negative value in the design
+Without ``max_pair_spend_gap`` (below) the design does not read spend, so the
+report describes the design chosen on the outcome alone. Spend is an amount
+paid: a negative value in the design
 window is refused, naming the market and the period, and a missing or
 non-finite one is refused as the outcome's is. Without ``post_col`` the whole
 panel is the design window and ``spend_col`` gives the report alone; with
@@ -1612,6 +1613,87 @@ The design holds three pairs, so there are eight assignments, and these
 coins drew the one with the least spend: a go-dark would cut 39% of the
 designed markets' spend, against 50% on average over the coins and 61% at
 most.
+
+Balancing each pair's spend
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``max_pair_spend_gap`` (a share :math:`\tau \in [0, 1)`; it needs
+``spend_col``) keeps the two halves of every pair close in spend:
+
+.. math::
+   :label: spendgap
+
+   |S_{k+} - S_{k-}| \le \tau\, (S_{k+} + S_{k-}) \qquad \text{for every pair } k.
+
+Whatever its coin, each pair's treated half then holds between
+:math:`(1 - \tau)/2` and :math:`(1 + \tau)/2` of the pair's spend, and so
+does the design's treated share, since by :eq:`treatedspend`
+:math:`|B(A) - B_0| \le \frac{1}{2} \sum_k |g_k| \le \tau B_0`. At
+:math:`\tau = 0` every pair's halves spend alike. In the report,
+``largest_gap`` is then at most :math:`\tau`, and ``share_least`` and
+``share_most`` lie in :math:`[(1 - \tau)/2, (1 + \tau)/2]`, up to the
+rounding slack below.
+
+The constraint acts on each group's splits, as ``separate_halves`` does. A
+group is split only where its halves meet :eq:`spendgap`, at the cheapest
+such split, and a group with no such split costs more than any design of
+groups that split (*Keeping the halves of a pair apart* above); with both
+settings a split must meet both. Every exact path then solves the
+constrained problem. Pairs under ``objective="supergeo_total"`` keep the
+sorted pairing when all of its pairs meet the gap, since the cheapest design
+of all is then the cheapest within it, and go to the blossom matcher
+otherwise; ``results.metadata["solver"]`` says which. The constraint can
+only raise the design's in-sample cost, since it chooses among fewer splits.
+
+Each half's spend is a floating-point sum, so the test reads a computed
+ratio. A group of :math:`m` markets admits a split when
+:math:`\operatorname{fl}(|S_A - S_B| / (S_A + S_B)) \le
+\operatorname{fl}(\tau + c)`, with each half summed in ascending order of the
+panel's rows, :math:`c = 4\gamma_{m+2}`, :math:`\gamma_n = nu/(1 - nu)` and
+:math:`u = 2^{-53}`; a split where neither half spends meets any gap. The
+test never refuses a split whose gap in exact arithmetic is at most
+:math:`\tau`, and admits none whose gap passes :math:`\tau + 2c`, which for
+groups of up to six markets (``max_supergeo_size=3``) is at most
+:math:`\tau + 7.1 \times 10^{-15}`. The proof is in the docstring of
+``mlsynth.utils.pangeo_helpers.columns._split_gap_ok``, and a property test
+checks the rule against exact rational arithmetic. The bound needs the
+designed markets' spend to total at most :math:`2^{1020}` (about
+:math:`1.1 \times 10^{307}`); a larger total is refused, and rescaling the
+spend leaves every ratio as it is.
+
+When no design meets the gap, the fit raises ``PangeoNoDesignError``, an
+``MlsynthDataError``, naming a group the optimum splits past it and its
+halves' spend. A design that is not proved optimal at zero gap raises
+``MlsynthEstimationError`` instead, as with ``separate_halves``: the search
+did not find a design within the gap. Larger halves can meet a gap that
+pairs of markets cannot. Of markets that spend 1, 2, ..., 8, every design of
+pairs holds a pair at least a third apart (market 1's nearest is market 2),
+while halves of two markets can balance (:math:`\{1, 4\}` and
+:math:`\{2, 3\}` spend 5 each). With ``max_supergeo_size=None`` the
+automatic choice of :math:`Q` skips a :math:`Q` with no design within the
+gap, and raises the gap's error when every :math:`Q` is one.
+``results.metadata["max_pair_spend_gap"]`` records the setting. On the panel
+above:
+
+.. code-block:: python
+
+   for tau in (None, 0.1):
+       res = PANGEO({"df": df, "outcome": "sales", "arm": "arm", "unitid": "unit",
+                     "time": "time", "max_supergeo_size": 2, "spend_col": "spend",
+                     "max_pair_spend_gap": tau, "display_graphs": False}).fit()
+       sb = res.spend_balance.program
+       print(f"max_pair_spend_gap={tau}: {sb.share_least:.2f} to "
+             f"{sb.share_most:.2f} over the coins, largest pair gap "
+             f"{sb.largest_gap:.2f}")
+
+.. code-block:: text
+
+   max_pair_spend_gap=None: 0.39 to 0.61 over the coins, largest pair gap 0.49
+   max_pair_spend_gap=0.1: 0.50 to 0.50 over the coins, largest pair gap 0.01
+
+With the gap, no pair's halves differ in spend by more than 1% of the pair's
+spend, and a go-dark cuts about half the designed spend whichever way the
+coins fall.
 
 Stage 2 --- evaluation by Augmented DiD
 ---------------------------------------
