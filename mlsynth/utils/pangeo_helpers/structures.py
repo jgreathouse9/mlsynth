@@ -22,8 +22,9 @@ from ...exceptions import MlsynthDataError
 
 
 class PangeoNoDesignError(MlsynthDataError):
-    """No design of an arm or stratum keeps every pair's halves' spend within ``max_pair_spend_gap`` at the Q asked
-    for, proved at zero gap. The automatic choice of Q skips such a Q, and raises this when every Q is one."""
+    """No design of an arm or stratum at the Q asked for keeps every pair's halves apart (``separate_halves``) or
+    their spend within ``max_pair_spend_gap``, proved at zero gap. The automatic choice of Q skips such a Q, and
+    raises this when every Q is one."""
 
 
 class PangeoExcludedUnitWarning(UserWarning):

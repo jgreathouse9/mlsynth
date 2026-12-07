@@ -27228,8 +27228,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "no-design-is-checked"
-  find = "    if borders is None:\n        return\n    from ...exceptions import MlsynthDataError, MlsynthEstimationError"
-  replace = "    return\n    from ...exceptions import MlsynthDataError, MlsynthEstimationError"
+  find = "    if borders is None:\n        return\n    from ...exceptions import MlsynthEstimationError\n\n    for g in chosen:"
+  replace = "    return\n    from ...exceptions import MlsynthEstimationError\n\n    for g in chosen:"
   models = "a design with a border between the halves of a pair returned as if it kept them apart"
 
   [[target.mutant]]
@@ -27279,6 +27279,24 @@ timeout = 1200.0
   find = "            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n    if max_supergeo_size < 1:"
   replace = "            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, spend_gap=spend_gap,\n        )\n    if max_supergeo_size < 1:"
   models = "max_supergeo_size=None hands the automatic choice no borders"
+
+  [[target.mutant]]
+  id = "a-q-the-borders-leave-with-no-design-stops-the-sweep"
+  find = "                    if proved:\n                        raise PangeoNoDesignError(\n"
+  replace = "                    if proved:\n                        raise PangeoNoDesignError.__base__(\n"
+  models = "a Q with no design that keeps the halves apart raises the generic MlsynthDataError, which the Q sweep does not catch, so the automatic choice of Q and compute_q_sweep stop there instead of skipping it"
+
+  [[target.mutant]]
+  id = "the-arm-error-names-the-wrong-q"
+  find = "                                _proved(solver_diagnostics[arm], mip_rel_gap, mip_abs_gap), max_supergeo_size)\n            _check_spend_gaps("
+  replace = "                                _proved(solver_diagnostics[arm], mip_rel_gap, mip_abs_gap), 1)\n            _check_spend_gaps("
+  models = "an arm with no design that keeps the halves apart is reported at a Q other than the one designed"
+
+  [[target.mutant]]
+  id = "the-stratum-error-names-the-wrong-q"
+  find = "                                    _proved(by_stratum[label], mip_rel_gap, mip_abs_gap), max_supergeo_size)\n                _check_spend_gaps("
+  replace = "                                    _proved(by_stratum[label], mip_rel_gap, mip_abs_gap), 1)\n                _check_spend_gaps("
+  models = "a stratum with no design that keeps the halves apart is reported at a Q other than the one designed"
 
 [[target]]
 name = "pangeo-separate-halves-wiring"
