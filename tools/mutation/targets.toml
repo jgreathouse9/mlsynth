@@ -31020,3 +31020,93 @@ timeout = 1200.0
   find = "class PangeoNoDesignError(MlsynthDataError):"
   replace = "class PangeoNoDesignError(ValueError):"
   models = "the no-design error outside the library's errors, so the estimator wraps it as a failed design"
+
+[[target]]
+name = "supergeo-power-flip"
+module-path = "benchmarks/studies/supergeo/power_flip.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_power_flip.py -q -p no:cacheprovider -x -W ignore::SyntaxWarning"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-lower-end-is-the-next-order-statistic"
+  find = "        lo[i:i + step] = np.partition(low, m - 1, axis=0)[m - 1]"
+  replace = "        lo[i:i + step] = np.partition(low, m, axis=0)[m]"
+  models = "an interval whose lower end is one root inward of the library's, so the study measures a test that rejects more often than the one PANGEO runs"
+
+  [[target.mutant]]
+  id = "the-upper-end-is-the-next-order-statistic"
+  find = "        hi[i:i + step] = np.partition(high, n - m, axis=0)[n - m]"
+  replace = "        hi[i:i + step] = np.partition(high, n - m - 1, axis=0)[n - m - 1]"
+  models = "an interval whose upper end is one root inward of the library's"
+
+  [[target.mutant]]
+  id = "an-end-of-the-interval-rejects"
+  find = "    return float(np.mean((lo > -tau) | (hi < -tau)))"
+  replace = "    return float(np.mean((lo >= -tau) | (hi <= -tau)))"
+  models = "an effect at the end of the interval counted as rejected, where the library's inverted interval accepts both ends"
+
+  [[target.mutant]]
+  id = "the-effect-shifts-the-wrong-way"
+  find = "    return float(np.mean((lo > -tau) | (hi < -tau)))"
+  replace = "    return float(np.mean((lo > tau) | (hi < tau)))"
+  models = "the power read at +tau instead of -tau, which mistakes CI(tau + x) = tau + CI(x) for CI(x) - tau"
+
+  [[target.mutant]]
+  id = "draws-that-stop-rejecting-are-ignored"
+  find = "    hit = np.flatnonzero((up + down) / R >= power)"
+  replace = "    hit = np.flatnonzero(up / R >= power)"
+  models = "the multiplier counting only draws whose lower end has passed -tau, missing those that reject because the whole interval lies below -tau"
+
+  [[target.mutant]]
+  id = "no-effect-is-never-enough"
+  find = "    if np.mean((lo > 0) | (hi < 0)) >= power:\n        return 0.0\n"
+  replace = "    if False:\n        return 0.0\n"
+  models = "a target power the test already has at no effect answered with a positive multiplier"
+
+  [[target.mutant]]
+  id = "an-interval-starting-at-zero-is-skipped"
+  find = "    cand = u[u >= 0]"
+  replace = "    cand = u[u > 0]"
+  models = "a draw whose lower end is exactly zero never taken as the effect at which the power is reached"
+
+  [[target.mutant]]
+  id = "the-mirror-pattern-is-dropped"
+  find = "    return float(np.exp(np.sum(norm.logcdf(z))) + np.exp(np.sum(norm.logcdf(-z))))"
+  replace = "    return float(np.exp(np.sum(norm.logcdf(z))))"
+  models = "the same-sign power without the draws whose contrasts are all negative"
+
+  [[target.mutant]]
+  id = "two-flips-taken-as-none"
+  find = "    if closed_form and exact and n_flips < 2:"
+  replace = "    if closed_form and exact and n_flips <= 2:"
+  models = "alpha 2^K = 2 read as a test that can never reject, though the identity and its mirror alone then reach alpha"
+
+  [[target.mutant]]
+  id = "four-flips-taken-as-same-sign"
+  find = "    elif closed_form and exact and n_flips < 4:"
+  replace = "    elif closed_form and exact and n_flips <= 4:"
+  models = "alpha 2^K = 4 given the same-sign closed form, though a second pair of patterns may then count"
+
+  [[target.mutant]]
+  id = "the-t-interval-has-k-degrees-of-freedom"
+  find = "    tc = float(_t.ppf(1.0 - alpha / 2.0, wn.size - 1))"
+  replace = "    tc = float(_t.ppf(1.0 - alpha / 2.0, wn.size))"
+  models = "a t interval on K degrees of freedom, narrower than the library's t(K - 1)"
+
+  [[target.mutant]]
+  id = "the-standard-error-weights-once"
+  find = "            a2 = wn ** 2 * np.mean(h ** 2, axis=0)"
+  replace = "            a2 = wn * np.mean(h ** 2, axis=0)"
+  models = "a held-out standard error that weights each pair's variance by w_k, not w_k^2, so the measured multiplier divides by the wrong spread"
+
+  [[target.mutant]]
+  id = "the-window-sums"
+  find = "    return sliding_window_view(D, X, axis=1).mean(axis=-1).T"
+  replace = "    return sliding_window_view(D, X, axis=1).sum(axis=-1).T"
+  models = "a window's contrast summed over its periods instead of averaged"
+
+  [[target.mutant]]
+  id = "the-multiplier-scales-the-wrong-way"
+  find = "    return float(cand[hit[0]] / se) if hit.size else float(\"inf\")"
+  replace = "    return float(cand[hit[0]] * se) if hit.size else float(\"inf\")"
+  models = "the effect multiplied by the standard error instead of divided by it"
