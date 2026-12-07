@@ -2039,6 +2039,23 @@ is evaluated on decides whether the number means anything.
   check the denominator against the effects' own spend contrasts, and the
   ratio's noise against the four (augment, trend) settings. The closed form
   against simulation is phase 7's `pangeo_power.py`.
+- Built (estimators by simulation, Trimmed Match): `power_simulations` (0, off,
+  by default) gives every point Trimmed Match's error by simulation over the
+  coins on the held-out residuals (`MDEPoint.trimmed`), every pattern when
+  2^K is at most the draws and seeded draws otherwise, each run of X
+  consecutive held-out periods one window. Trimmed Match is equivariant in
+  both contrasts, so one fit per window and pattern gives its error at every
+  return and budget; `mde_iroas` and `budget_for_iroas(..., estimator=
+  "trimmed")` follow. Equal spend contrasts fit in one batch (0.6 s for 200
+  draws at all eleven horizons, 87 pairs); unequal ones (`weight_col`, or
+  supergeos of different sizes) fit one at a time, 0.05 to 0.15 s each at 87
+  pairs, since a fit visits every stretch between the K(K-1)/2 crossings of
+  the residuals. On google/trimmed_match's public panel three pairs carry 99%
+  of the ratio's mean square error and Trimmed Match's simulated error is 4%
+  to 8% of the ratio's; under the reference's rule (largest trim 0.10) the
+  simulation predicts 0.131 at 4 weeks against the 0.128 that phase 7's
+  `pangeo_power.py` realizes on the test window
+  (`claude/pangeo-trimmed-power-sim`).
 
 ### Phase 5b: designs on a prognostic index (Bai 2022)
 
@@ -3145,7 +3162,8 @@ degrees of freedom over df_r = n_r - 2 m_r - 1. It was chosen by simulation.
   iROAS borrowed the ATT's noise model while the ratio's contrast is plain DiD
   (pooled 1.30 against 1.23 here, single windows up to 2.5x apart), done on
   `claude/pangeo-iroas-ratio-noise` (phase 5's Built note); and Trimmed Match
-  power has no closed form (phase 5, estimators by simulation), open. Page:
+  power has no closed form, done by simulation on
+  `claude/pangeo-trimmed-power-sim` (phase 5's Built note). Page:
   `docs/replications/pangeo_power.rst`.
 - `benchmarks/cases/pangeo_vs_tmd.py`: on `example_data_for_design.csv`, 174
   public geos, the certified supergeo design against the reference's

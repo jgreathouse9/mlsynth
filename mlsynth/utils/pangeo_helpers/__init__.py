@@ -40,11 +40,13 @@ from .power import (
     MDEPoint,
     PangeoPower,
     PowerCurve,
+    TrimmedMatchPower,
     compute_pangeo_power,
 )
 from .setup import PangeoInputs, build_post_matrix, prepare_pangeo_inputs
 from .simulation import make_seasonal_sales_panel
 from .structures import ArmDesign, PangeoResults, SupergeoPair
+from .trimmed_power import simulate_trimmed_power
 
 __all__ = [
     "ArmDesign",
@@ -56,6 +58,7 @@ __all__ = [
     "PangeoResults",
     "PowerCurve",
     "SupergeoPair",
+    "TrimmedMatchPower",
     "build_post_matrix",
     "adid_counterfactual",
     "compute_pangeo_effects",
@@ -67,4 +70,5 @@ __all__ = [
     "parallelism_r2",
     "prepare_pangeo_inputs",
     "run_pangeo",
+    "simulate_trimmed_power",
 ]

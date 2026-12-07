@@ -216,7 +216,8 @@ estimator. On a panel whose pair contrasts are heavy-tailed, as this one is,
 the Trimmed Match analysis (``trimmed_match=True``) can detect returns an order
 of magnitude smaller than that number says, and its power has no closed form:
 the trim depends on the draw. Planning for it needs simulation over the coins,
-which is what the reference does.
+which is what the reference does, and what ``power_simulations`` runs inside
+PANGEO (:doc:`../pangeo`, Trimmed Match power by simulation).
 
 Reproducing
 -----------

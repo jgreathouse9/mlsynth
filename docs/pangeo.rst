@@ -1278,6 +1278,101 @@ return. It needs no ``power_budget``.
    print(pw.power_for_effect(effect_pct=5.0, post_periods=8))  # invert: power
    print(pw.budget_for_iroas(2.0, post_periods=8))  # budget to detect an iROAS of 2
 
+Trimmed Match power by simulation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The closed form above is the error of the ratio. Trimmed Match (under
+Inference) estimates the same return after setting aside the pairs whose
+residuals are most extreme, and an estimate that chooses which pairs to set
+aside has no closed-form variance. With ``power_simulations`` set to a number
+of coin patterns, 200 say, each point on every curve also carries Trimmed
+Match's error measured by simulation on the same held-out residuals,
+``MDEPoint.trimmed``. The default, 0, runs no simulation. The simulation needs
+``compute_power``; it reads only the design and its held-out window, so it
+needs neither ``spend_col`` nor ``trimmed_match``, and ``trim_rate``,
+``max_trim_rate`` and ``trim_rule`` set the trim of the fits it runs.
+
+At horizon :math:`X`, each run :math:`j` of :math:`X` consecutive periods of
+:math:`\mathcal B` is one window, and the mean of pair :math:`p`'s residual
+:math:`\widetilde e_{p,t}` over it, :math:`d_{p,j}`, is the pair's contrast
+with no effect. The pair's coin :math:`A_p=\pm 1` decides which half is
+treated, and so the sign of that contrast. A budget spent as above gives pair
+:math:`p` the spend contrast :math:`B\,s_p/(X\,\Omega_T)`, with
+:math:`s_p=\sum_{i\in T_p}\omega_i^2\big/\sum_{i\in T_p}\omega_i` and
+:math:`\Omega_T=\sum_{i\in T}\omega_i`, so that
+:math:`g=\sum_p w_p s_p/\Omega_T`. Trimmed Match is equivariant in both
+contrasts: adding :math:`\theta` times each pair's spend contrast to its
+outcome contrast adds :math:`\theta` to the estimate, and multiplying every
+spend contrast by :math:`c` divides the estimate by :math:`c`. Whatever the
+return and the budget, its error on window :math:`j` is therefore
+
+.. math::
+
+   \widehat\theta_{\mathrm{TM}}-\theta
+     = \frac{X}{B\,g}\;
+       \mathrm{TM}\Big(\{w_pA_pd_{p,j}\}_p,\ \Big\{\frac{w_ps_p}{\sum_q w_qs_q}\Big\}_p\Big),
+
+with :math:`\mathrm{TM}(y,x)` the Trimmed Match estimate from outcome
+contrasts :math:`y` and spend contrasts :math:`x`. The simulation fits it to
+every window under every coin pattern when the level's :math:`K` pairs have
+no more than ``power_simulations`` of them (:math:`2^K`), so the result is
+exact over the coins, and otherwise under that many patterns of independent
+fair coins from a fixed seed, the same patterns on every window and horizon.
+Without trimming the fit is the ratio, whose error on window :math:`j` is
+:math:`\sum_p w_pA_pd_{p,j}` with mean square :math:`\sum_p w_p^2d_{p,j}^2`
+over the coins.
+
+``MDEPoint.trimmed`` holds Trimmed Match's root mean square error over every
+window and draw (``rmse``, on the scale of ``ratio_se``: the return's error
+times :math:`B\,g/X`), the median and the largest of the windows' root mean
+square errors, and the ratio's root mean square error over the same windows
+(``ratio_rmse``), so the two estimators are compared on the same periods and
+coins. With a budget, ``mde_iroas`` is Trimmed Match's minimum detectable
+return, :math:`(z_{1-\alpha/2}+z_{1-\beta})\,\mathrm{rmse}\,X/(B\,g)`, as the
+ratio's is with ``ratio_se``. ``budget_for_iroas(theta, X,
+estimator="trimmed")`` inverts it, and ``summary()`` adds the simulated
+columns.
+
+On google/trimmed_match's public design panel, set up as in
+:doc:`replications/pangeo_power` (87 pairs of single geos, weekly sums before
+week 48, a budget of 300,000), three pairs carry 99% of the ratio's mean
+square error, pooled over each horizon's held-out windows. Trimmed Match sets
+them aside. Its simulated error is 4% to 8% of the ratio's on the same windows
+and coins at horizons of 2 to 12 weeks, and at 4 weeks its minimum detectable
+return is 0.30 against the ratio's 5.70. Under the reference's rule with a
+largest trim rate of 0.10, the simulation puts the root mean square error of
+the return at 4 weeks at 0.131; on the four weeks after the design period,
+Trimmed Match over the reference's 200 coins realizes 0.128.
+
+Each fit keeps only the estimate, which the interval's level does not move,
+so the fits run at the 50% level the trim choice uses. Where every pair has
+the same spend contrast (without ``weight_col``, pairs with the same number
+of markets), the pairs' residuals keep their order whatever the return, and
+the draws of every window are fitted together in one batch: on the panel
+above, 200 draws at all eleven horizons took 0.6 seconds. Otherwise, with
+``weight_col`` or with supergeos of different sizes, the order changes each
+time two pairs' residuals cross as the return moves, and a fit finds its
+root and its 50% intervals on every stretch between crossings, up to
+:math:`K(K-1)/2+1` of them, for every trim it considers. Each window and draw
+is then a fit of its own, and a level costs windows times draws fits per
+horizon. With each geo of the panel above weighted by its mean response, a
+fit took 0.05 to 0.15 seconds. A design with one arm simulates its program
+once.
+
+.. code-block:: python
+
+   res = PANGEO({
+       "df": df, "outcome": "sales", "arm": "arm",
+       "unitid": "unit", "time": "time", "max_supergeo_size": 3,
+       "power_budget": 50_000.0, "power_simulations": 200,
+   }).fit()
+
+   pw = res.power
+   print(pw.summary())   # adds the simulated columns
+   pt = next(p for p in pw.program.points if p.post_periods == 8)
+   print(pt.trimmed.rmse / pt.trimmed.ratio_rmse)   # Trimmed Match's error over the ratio's
+   print(pw.budget_for_iroas(2.0, post_periods=8, estimator="trimmed"))
+
 Border share
 ^^^^^^^^^^^^
 

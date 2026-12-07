@@ -28603,9 +28603,9 @@ test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match.py mlsy
 
   [[target.mutant]]
   id = "trim-settings-without-trimmed-match-accepted"
-  find = "        if given and not self.trimmed_match:"
+  find = "        if given and not self.trimmed_match and not self.power_simulations:"
   replace = "        if False:"
-  models = "trim_rate, max_trim_rate or trim_rule accepted without trimmed_match and ignored"
+  models = "trim_rate, max_trim_rate or trim_rule accepted without trimmed_match or power_simulations and ignored"
 
   [[target.mutant]]
   id = "trim-rate-above-the-maximum-accepted"
@@ -29799,14 +29799,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "budget-for-a-return-read-as-per-period"
-  find = "        return float(pt.ratio_mde_absolute * pt.post_periods / (iroas * curve.spend_per_budget))"
-  replace = "        return float(pt.ratio_mde_absolute / (iroas * curve.spend_per_budget))"
+  find = "        return float(mde * pt.post_periods / (iroas * curve.spend_per_budget))"
+  replace = "        return float(mde / (iroas * curve.spend_per_budget))"
   models = "the budget for a target return computed per post period, not over the horizon"
 
   [[target.mutant]]
   id = "an-unevaluated-horizon-answered-with-the-last"
-  find = "        if pt is None:\n            return float(\"nan\")\n        return float(pt.ratio_mde_absolute"
-  replace = "        if pt is None:\n            pt = curve.points[-1]\n        return float(pt.ratio_mde_absolute"
+  find = "        if pt is None:\n            return float(\"nan\")\n        mde = pt.ratio_mde_absolute"
+  replace = "        if pt is None:\n            pt = curve.points[-1]\n        mde = pt.ratio_mde_absolute"
   models = "a horizon the analysis did not evaluate given the last horizon's budget"
 
   [[target.mutant]]
@@ -29889,8 +29889,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-budget-for-a-return-takes-the-atts-noise"
-  find = "        return float(pt.ratio_mde_absolute * pt.post_periods / (iroas"
-  replace = "        return float(pt.mde_absolute * pt.post_periods / (iroas"
+  find = "        mde = pt.ratio_mde_absolute if estimator == \"ratio\""
+  replace = "        mde = pt.mde_absolute if estimator == \"ratio\""
   models = "the budget for a target return computed from the ATT model's MDE"
 
   [[target.mutant]]
@@ -29994,3 +29994,423 @@ timeout = 900.0
   find = "            if self.config.power_budget is not None:"
   replace = "            if False:"
   models = "power_budget validated and then never applied to the result's power analysis"
+
+[[target]]
+name = "pangeo-trimmed-power"
+module-path = "mlsynth/utils/pangeo_helpers/trimmed_power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_power.py -q -p no:cacheprovider -x -W ignore"
+timeout = 1200.0
+
+  [[target.mutant]]
+  id = "spend-from-the-control-half"
+  find = "    s = np.array([_spend_share(list(p.treatment), unit_weights) for p in pairs])"
+  replace = "    s = np.array([_spend_share(list(p.control), unit_weights) for p in pairs])"
+  models = "the frozen spend contrast taken over the pair's control half, not the treated half the budget is spent on"
+
+  [[target.mutant]]
+  id = "spend-equal-across-markets-under-weights"
+  find = "    x = w * s / np.sum(w * s)"
+  replace = "    x = w / np.sum(w)"
+  models = "every treated market given the same spend under weight_col, so the fits' spend is not the closed form's"
+
+  [[target.mutant]]
+  id = "spend-without-the-pair-weights"
+  find = "    x = w * s / np.sum(w * s)"
+  replace = "    x = s / np.sum(s)"
+  models = "the spend contrast without the pair weights the effects apply to both contrasts"
+
+  [[target.mutant]]
+  id = "responses-without-the-pair-weights"
+  find = "        contrib = w[:, None] * sliding_window_view(D, X, axis=1).mean(axis=-1)   # (K, windows): w_k d_kj"
+  replace = "        contrib = sliding_window_view(D, X, axis=1).mean(axis=-1)"
+  models = "the responses fitted without the pair weights, so the simulated estimator is not the reported one"
+
+  [[target.mutant]]
+  id = "window-total-not-mean"
+  find = "        contrib = w[:, None] * sliding_window_view(D, X, axis=1).mean(axis=-1)   # (K, windows): w_k d_kj"
+  replace = "        contrib = w[:, None] * sliding_window_view(D, X, axis=1).sum(axis=-1)"
+  models = "each window's contrast its residuals' total over X periods, not their mean"
+
+  [[target.mutant]]
+  id = "only-the-first-window"
+  find = "        contrib = w[:, None] * sliding_window_view(D, X, axis=1).mean(axis=-1)   # (K, windows): w_k d_kj"
+  replace = "        contrib = w[:, None] * D[:, :X].mean(axis=1, keepdims=True)"
+  models = "one window, the first X held-out periods, in place of every run of X"
+
+  [[target.mutant]]
+  id = "horizon-longer-than-the-window-simulated"
+  find = "        if not 1 <= X <= n:"
+  replace = "        if not 1 <= X:"
+  models = "a horizon longer than the held-out window handed to the windows, of which it has none"
+
+  [[target.mutant]]
+  id = "zero-horizon-simulated"
+  find = "        if not 1 <= X <= n:"
+  replace = "        if not X <= n:"
+  models = "a horizon of zero periods simulated as an empty window"
+
+  [[target.mutant]]
+  id = "random-draws-when-the-patterns-fit-exactly"
+  find = "    if 2 ** K <= draws:"
+  replace = "    if 2 ** K < draws:"
+  models = "the coin patterns drawn at random when there are exactly as many as the draws, so the result is not exact"
+
+  [[target.mutant]]
+  id = "patterns-never-enumerated"
+  find = "    if 2 ** K <= draws:"
+  replace = "    if False:"
+  models = "random draws on a level whose patterns could all be simulated, losing the exact root mean square"
+
+  [[target.mutant]]
+  id = "ratio-spread-averaged-over-roots"
+  find = "        ratio_rmse = float(np.sqrt(np.mean(np.sum(contrib ** 2, axis=0))))"
+  replace = "        ratio_rmse = float(np.mean(np.sqrt(np.sum(contrib ** 2, axis=0))))"
+  models = "the ratio's spread the windows' root mean squares averaged, not pooled over their mean squares"
+
+  [[target.mutant]]
+  id = "ratio-spread-with-every-coin-heads"
+  find = "        ratio_rmse = float(np.sqrt(np.mean(np.sum(contrib ** 2, axis=0))))"
+  replace = "        ratio_rmse = float(np.sqrt(np.mean(np.sum(contrib, axis=0) ** 2)))"
+  models = "the ratio's error with every coin heads in place of its mean square over the coins"
+
+  [[target.mutant]]
+  id = "errors-not-squared"
+  find = "        msq = np.mean(np.square(_errors(level, contrib.T, signs, x, fit)), axis=1)"
+  replace = "        msq = np.mean(np.abs(_errors(level, contrib.T, signs, x, fit)), axis=1) ** 2"
+  models = "the squared mean absolute error in place of the mean square"
+
+  [[target.mutant]]
+  id = "rmse-averaged-over-windows"
+  find = "        out.append(TrimmedMatchPower(W, int(signs.shape[0]), exact, float(np.sqrt(np.mean(msq))),"
+  replace = "        out.append(TrimmedMatchPower(W, int(signs.shape[0]), exact, float(np.mean(per)),"
+  models = "the windows' root mean squares averaged, not pooled over every window and draw"
+
+  [[target.mutant]]
+  id = "median-replaced-by-mean"
+  find = "                                     float(np.median(per)), float(np.max(per)), ratio_rmse))"
+  replace = "                                     float(np.mean(per)), float(np.max(per)), ratio_rmse))"
+  models = "the windows' mean root mean square reported as their median"
+
+  [[target.mutant]]
+  id = "largest-window-is-the-last"
+  find = "                                     float(np.median(per)), float(np.max(per)), ratio_rmse))"
+  replace = "                                     float(np.median(per)), float(per[-1]), ratio_rmse))"
+  models = "the last window's root mean square reported as the largest"
+
+  [[target.mutant]]
+  id = "one-arm-simulated-twice"
+  find = "        sims = program_sims if len(arm_designs) == 1 else _simulate("
+  replace = "        sims = _simulate("
+  models = "a one-arm design's arm simulated again, though its pairs are the program's"
+
+  [[target.mutant]]
+  id = "every-arm-given-the-programs-simulation"
+  find = "        sims = program_sims if len(arm_designs) == 1 else _simulate("
+  replace = "        sims = program_sims if len(arm_designs) >= 1 else _simulate("
+  models = "each arm reported with the program's simulation, not its own pairs'"
+
+  [[target.mutant]]
+  id = "chunk-size-not-floored"
+  find = "            step = max(1, _BATCH_ELEMENTS // K)"
+  replace = "            step = _BATCH_ELEMENTS // K"
+  models = "a batch of no rows when the pairs outnumber the batch's elements"
+
+  [[target.mutant]]
+  id = "chunk-drops-its-last-row"
+  find = "            est = np.concatenate([fit_trimmed_match_batch(Y[i:i + step], x[0], level=SELECTION_LEVEL, **fit).estimate"
+  replace = "            est = np.concatenate([fit_trimmed_match_batch(Y[i:i + step - 1], x[0], level=SELECTION_LEVEL, **fit).estimate"
+  models = "each batch one row short, so draws go unfitted"
+
+  [[target.mutant]]
+  id = "batch-for-unequal-spend"
+  find = "        if np.all(x == x[0]):"
+  replace = "        if True:"
+  models = "the batched fit, which takes one spend contrast, given pairs whose contrasts differ"
+
+  [[target.mutant]]
+  id = "batch-never-taken"
+  find = "        if np.all(x == x[0]):"
+  replace = "        if False:"
+  models = "every draw fitted alone where one batched fit takes them all"
+
+  [[target.mutant]]
+  id = "level-not-named"
+  find = "        raise type(exc)(f\"Trimmed Match power at level {level!r}: {exc}\") from exc"
+  replace = "        raise"
+  models = "a fit's failure reported without the level it happened at"
+
+  [[target.mutant]]
+  id = "arms-named-as-the-program"
+  find = "            str(arm), list(d.pairs), [pt.post_periods for pt in curve.points], **kw)"
+  replace = "            \"program\", list(d.pairs), [pt.post_periods for pt in curve.points], **kw)"
+  models = "an arm's failure reported as the program's"
+
+  [[target.mutant]]
+  id = "fallback-gap-not-centred"
+  find = "            r = gap - gap.mean()"
+  replace = "            r = gap"
+  models = "the fallback residuals the raw gap, its level never removed, unlike the closed form's"
+
+  [[target.mutant]]
+  id = "single-residual-kept"
+  find = "        if r.size < 2:"
+  replace = "        if r.size < 1:"
+  models = "a pair with one held-out residual used as is, where the closed form falls back to the pre-period gap"
+
+  [[target.mutant]]
+  id = "unequal-calendars-stacked"
+  find = "    if len({r.size for r in rows}) != 1:"
+  replace = "    if False:"
+  models = "pairs whose residuals cover different periods stacked as if they shared a calendar"
+
+  [[target.mutant]]
+  id = "seed-ignored"
+  find = "    return np.random.default_rng(seed).choice(np.array([-1.0, 1.0]), size=(draws, K)), False"
+  replace = "    return np.random.default_rng(0).choice(np.array([-1.0, 1.0]), size=(draws, K)), False"
+  models = "the seed accepted and recorded but not used"
+
+  [[target.mutant]]
+  id = "coins-always-heads"
+  find = "    return np.random.default_rng(seed).choice(np.array([-1.0, 1.0]), size=(draws, K)), False"
+  replace = "    return np.random.default_rng(seed).choice(np.array([1.0, 1.0]), size=(draws, K)), False"
+  models = "drawn patterns that never flip a coin"
+
+  [[target.mutant]]
+  id = "trim-rate-not-passed"
+  find = "    fit = dict(trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "    fit = dict(max_trim_rate=max_trim_rate, rule=rule)"
+  models = "a fixed trim rate accepted and recorded while the fits choose their own"
+
+  [[target.mutant]]
+  id = "rule-not-passed"
+  find = "    fit = dict(trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "    fit = dict(trim_rate=trim_rate, max_trim_rate=max_trim_rate)"
+  models = "the reference rule accepted and recorded while the fits run the paper's"
+
+  [[target.mutant]]
+  id = "max-trim-rate-not-passed"
+  find = "    fit = dict(trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "    fit = dict(trim_rate=trim_rate, rule=rule)"
+  models = "max_trim_rate accepted and recorded while the fits search to their default"
+
+  [[target.mutant]]
+  id = "budget-dropped-for-the-program"
+  find = "    return replace(power, program=_attach(power.program, program_sims, mult, power.budget), arms=arms,"
+  replace = "    return replace(power, program=_attach(power.program, program_sims, mult, None), arms=arms,"
+  models = "the program's Trimmed Match return left without the analysis's budget"
+
+  [[target.mutant]]
+  id = "budget-dropped-for-the-arms"
+  find = "        arms[arm] = _attach(curve, sims, mult, power.budget)"
+  replace = "        arms[arm] = _attach(curve, sims, mult, None)"
+  models = "the arms' Trimmed Match returns left without the analysis's budget"
+
+  [[target.mutant]]
+  id = "draws-may-be-a-bool"
+  find = "    if isinstance(draws, bool) or not isinstance(draws, (int, np.integer)) or draws < 1:"
+  replace = "    if not isinstance(draws, (int, np.integer)) or draws < 1:"
+  models = "True taken as one draw"
+
+  [[target.mutant]]
+  id = "zero-draws-accepted"
+  find = "    if isinstance(draws, bool) or not isinstance(draws, (int, np.integer)) or draws < 1:"
+  replace = "    if isinstance(draws, bool) or not isinstance(draws, (int, np.integer)) or draws < 0:"
+  models = "zero draws accepted, an empty simulation"
+
+  [[target.mutant]]
+  id = "seed-may-be-negative"
+  find = "    if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)) or seed < 0:"
+  replace = "    if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)) or seed < -1:"
+  models = "a negative seed handed to the generator, which refuses it untranslated"
+
+  [[target.mutant]]
+  id = "unknown-rule-accepted"
+  find = "    if rule not in (\"paper\", \"reference\"):"
+  replace = "    if False:"
+  models = "an unknown rule accepted, which the fits run as the paper's"
+
+  [[target.mutant]]
+  id = "trim-rate-of-one-half-accepted"
+  find = "                or not 0.0 <= rate < 0.5:"
+  replace = "                or not 0.0 <= rate <= 0.5:"
+  models = "a trim rate of one half accepted, which trims every pair"
+
+  [[target.mutant]]
+  id = "negative-trim-rate-accepted"
+  find = "                or not 0.0 <= rate < 0.5:"
+  replace = "                or not rate < 0.5:"
+  models = "a negative trim rate accepted, which the trim count reads as a negative count"
+
+  [[target.mutant]]
+  id = "rate-type-unchecked"
+  find = "        if isinstance(rate, bool) or not isinstance(rate, (int, float, np.integer, np.floating)) \\"
+  replace = "        if False \\"
+  models = "a trim rate given as text compared with numbers, failing untranslated"
+
+  [[target.mutant]]
+  id = "trim-above-the-maximum-unchecked"
+  find = "    if trim_rate is not None and trim_rate > max_trim_rate:"
+  replace = "    if False:"
+  models = "a fixed trim above the maximum accepted where no fit runs to refuse it"
+
+  [[target.mutant]]
+  id = "arms-not-checked"
+  find = "    if set(arm_designs) != set(power.arms):"
+  replace = "    if False:"
+  models = "a design whose arms are not the analysis's simulated without complaint, or failing untranslated"
+
+[[target]]
+name = "pangeo-trimmed-power-budget"
+module-path = "mlsynth/utils/pangeo_helpers/power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_power.py -q -p no:cacheprovider -x -W ignore"
+timeout = 1200.0
+
+  [[target.mutant]]
+  id = "trimmed-return-without-the-multiplier"
+  find = "    return replace(t, mde_iroas=float(mult * t.rmse * post_periods / (budget * spend_per_budget)))"
+  replace = "    return replace(t, mde_iroas=float(t.rmse * post_periods / (budget * spend_per_budget)))"
+  models = "Trimmed Match's minimum detectable return its error, not the multiplier times it"
+
+  [[target.mutant]]
+  id = "trimmed-return-per-period"
+  find = "    return replace(t, mde_iroas=float(mult * t.rmse * post_periods / (budget * spend_per_budget)))"
+  replace = "    return replace(t, mde_iroas=float(mult * t.rmse / (budget * spend_per_budget)))"
+  models = "Trimmed Match's return computed per post period, not over the horizon"
+
+  [[target.mutant]]
+  id = "trimmed-return-not-restated-at-a-budget"
+  find = "                          trimmed=_trimmed_with_budget(pt.trimmed, mult, pt.post_periods, budget, c.spend_per_budget))"
+  replace = "                          trimmed=pt.trimmed)"
+  models = "power_with_budget leaving Trimmed Match's return at nan"
+
+  [[target.mutant]]
+  id = "trimmed-budget-without-the-multiplier"
+  find = "        mde = pt.ratio_mde_absolute if estimator == \"ratio\" else self.metadata[\"multiplier\"] * pt.trimmed.rmse"
+  replace = "        mde = pt.ratio_mde_absolute if estimator == \"ratio\" else pt.trimmed.rmse"
+  models = "the budget for a Trimmed Match return from its error, not its MDE"
+
+  [[target.mutant]]
+  id = "trimmed-budget-is-the-ratios"
+  find = "        mde = pt.ratio_mde_absolute if estimator == \"ratio\" else self.metadata[\"multiplier\"] * pt.trimmed.rmse"
+  replace = "        mde = pt.ratio_mde_absolute"
+  models = "the budget for a Trimmed Match return computed from the ratio's MDE"
+
+  [[target.mutant]]
+  id = "trimmed-budget-without-the-simulation-unchecked"
+  find = "        if estimator == \"trimmed\" and not self._simulated():"
+  replace = "        if False:"
+  models = "the Trimmed Match budget asked of an analysis without the simulation, failing untranslated"
+
+  [[target.mutant]]
+  id = "unknown-estimator-accepted"
+  find = "        if estimator not in (\"ratio\", \"trimmed\"):"
+  replace = "        if False:"
+  models = "an unknown estimator answered as Trimmed Match"
+
+  [[target.mutant]]
+  id = "summary-without-the-simulated-error"
+  find = "            data[\"program_trimmed_rmse\"] = [pt.trimmed.rmse for pt in self.program.points]"
+  replace = "            pass"
+  models = "the summary missing the program's simulated error"
+
+  [[target.mutant]]
+  id = "summary-without-the-programs-trimmed-return"
+  find = "                data[\"program_trimmed_mde_iroas\"] = [pt.trimmed.mde_iroas for pt in self.program.points]"
+  replace = "                pass"
+  models = "the summary missing the program's Trimmed Match return"
+
+  [[target.mutant]]
+  id = "summary-without-the-arms-trimmed-return"
+  find = "                    data[f\"arm_{arm}_trimmed_mde_iroas\"] = [pt.trimmed.mde_iroas for pt in curve.points]"
+  replace = "                    pass"
+  models = "the summary missing the arms' Trimmed Match returns"
+
+  [[target.mutant]]
+  id = "summary-trimmed-columns-without-the-simulation"
+  find = "        trimmed = self._simulated()"
+  replace = "        trimmed = True"
+  models = "Trimmed Match columns read from an analysis that has none"
+
+[[target]]
+name = "pangeo-trimmed-power-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_power.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "trim-settings-refused-for-the-simulation"
+  find = "        if given and not self.trimmed_match and not self.power_simulations:"
+  replace = "        if given and not self.trimmed_match:"
+  models = "the trim settings refused for the power simulation, which uses them"
+
+  [[target.mutant]]
+  id = "simulations-may-be-a-bool"
+  find = "            raise ValueError(\"power_simulations is a number of coin patterns (e.g. 200), not True or False.\")"
+  replace = "            pass"
+  models = "power_simulations=True taken as one draw"
+
+  [[target.mutant]]
+  id = "simulations-without-the-power-analysis"
+  find = "        if self.power_simulations and not self.compute_power:"
+  replace = "        if False:"
+  models = "the simulation accepted with no power analysis to add to"
+
+  [[target.mutant]]
+  id = "negative-simulations-accepted"
+  find = "        default=0, ge=0,\n        description=\"Coin patterns per held-out window"
+  replace = "        default=0,\n        description=\"Coin patterns per held-out window"
+  models = "a negative number of draws accepted by the config"
+
+  [[target.mutant]]
+  id = "simulation-on-by-default"
+  find = "        default=0, ge=0,\n        description=\"Coin patterns per held-out window"
+  replace = "        default=200, ge=0,\n        description=\"Coin patterns per held-out window"
+  models = "the simulation run without being asked for"
+
+[[target]]
+name = "pangeo-trimmed-power-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_power.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "simulation-ignores-the-weights"
+  find = "                    unit_weights=None if uw is None else dict(zip(inputs.unit_names, map(float, uw))),"
+  replace = "                    unit_weights=None,"
+  models = "the simulation's pairs weighted equally under weight_col, unlike the effects and the closed form"
+
+  [[target.mutant]]
+  id = "simulation-drops-the-trim-rate"
+  find = "                    trim_rate=self.config.trim_rate, max_trim_rate=self.config.max_trim_rate,"
+  replace = "                    max_trim_rate=self.config.max_trim_rate,"
+  models = "trim_rate validated and recorded while the simulation chooses its own"
+
+  [[target.mutant]]
+  id = "simulation-drops-the-maximum"
+  find = "                    trim_rate=self.config.trim_rate, max_trim_rate=self.config.max_trim_rate,"
+  replace = "                    trim_rate=self.config.trim_rate,"
+  models = "max_trim_rate validated while the simulation searches to its default"
+
+  [[target.mutant]]
+  id = "simulation-drops-the-rule"
+  find = "                    rule=self.config.trim_rule)})"
+  replace = "                    )})"
+  models = "trim_rule validated while the simulation runs the paper's"
+
+  [[target.mutant]]
+  id = "simulation-always-on"
+  find = "            if self.config.power_simulations:"
+  replace = "            if True:"
+  models = "the simulation run without being asked for"
+
+  [[target.mutant]]
+  id = "simulation-never-on"
+  find = "            if self.config.power_simulations:"
+  replace = "            if False:"
+  models = "power_simulations validated and then never run"
+
+  [[target.mutant]]
+  id = "draws-fixed"
+  find = "                    results.power, results.arm_designs, draws=self.config.power_simulations,"
+  replace = "                    results.power, results.arm_designs, draws=200,"
+  models = "the configured number of draws ignored"
