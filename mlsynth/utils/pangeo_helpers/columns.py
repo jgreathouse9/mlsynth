@@ -585,11 +585,20 @@ def blocked_cost(n: int, largest: float) -> float:
     ``2 (n // 2 + 1) largest``, so between twice and four times ``(n // 2 + 1) largest``. A design has at most
     ``n // 2`` groups, so every design of groups that split costs less than any design holding a blocked group, and
     the exact optimum holds one only when no design avoids it. 1 when no group splits (``largest`` 0); infinite past
-    the largest double."""
-    x = 2.0 * (n // 2 + 1) * float(largest)
+    the largest double.
+
+    The power is taken above the exact product. A floating-point product can round up onto a power of two (``6 *
+    (1/3)`` is ``2 - 2**-53`` and rounds to ``2.0``); that power is already above the exact product, so it is the
+    answer, not the next one."""
+    k = 2 * (n // 2 + 1)
+    x = k * float(largest)
     if not x > 0.0:
         return 1.0
-    e = math.frexp(x)[1] if math.isfinite(x) else 1025
+    if not math.isfinite(x):
+        return math.inf
+    m, e = math.frexp(x)
+    if m == 0.5 and k * Fraction(largest) < Fraction(x):
+        e -= 1
     return math.ldexp(1.0, e) if e <= 1023 else math.inf
 
 
