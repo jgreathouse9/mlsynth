@@ -1044,7 +1044,9 @@ Consequently, if ``max_supergeo_size`` is left unset, PANGEO selects
 :math:`Q` automatically: it solves :eq:`mip` for every feasible
 :math:`Q\in\{1,\dots,\min(\lceil N/2\rceil, 6)\}`, with :math:`N` the
 smallest arm's size, and returns the design with the smallest mean program
-MDE. The sweep stops below the first :math:`Q` at which the largest arm has
+MDE. A :math:`Q` that leaves the program too few pairs for the reported test to
+reject (five or fewer at :math:`\alpha = 0.05`; see the power section) has an
+infinite MDE, and is chosen only when every :math:`Q` does. The sweep stops below the first :math:`Q` at which the largest arm has
 more admissible pairs than the exact search can score (``columns.MAX_COLUMNS``),
 so every :math:`Q` it compares is designed by the exact search; an arm of
 60 geos is swept over :math:`Q\le 2`. The full sweep --- each :math:`Q`'s
@@ -1181,13 +1183,56 @@ independent across the program,
    \widehat{\operatorname{Var}}(\widehat\tau_{\mathrm{prog}})
      = \sum_p w_p^2\,\widehat\sigma_p^2\,\big[f(X,\rho)+f(T_0,\rho)\big],
    \qquad
-   \mathrm{MDE}(X) = \big(z_{1-\alpha/2}+z_{1-\beta}\big)\,
+   \mathrm{MDE}(X) = m_K\,
        \sqrt{\widehat{\operatorname{Var}}(\widehat\tau_{\mathrm{prog}})}.
 
+The multiplier :math:`m_K` is the number of standard errors at which the test
+PANGEO reports after the experiment, the sign-flip test of no effect (under
+Inference), rejects with probability :math:`1-\beta`. It depends on the
+level's pair count :math:`K` and is named in ``PowerCurve.power_model``. The
+test sets the observed weighted contrast against its value under every flip of
+the pairs' coins, :math:`2^K` patterns in all. The observed assignment and its
+mirror image, every coin flipped, always tie with it, so its p-value is at
+least :math:`2/2^K`, and:
+
+- with :math:`\alpha 2^K < 2` the test cannot reject, and the MDE is infinite
+  (``"undetectable"``: five pairs or fewer at :math:`\alpha = 0.05`);
+- with :math:`2 \le \alpha 2^K < 4` it rejects exactly when every pair's
+  contrast has the same sign (``"same_sign"``: six pairs at
+  :math:`\alpha = 0.05`). With pair :math:`p`'s contrast Gaussian with
+  standard deviation
+  :math:`\mathrm{sd}_p = \widehat\sigma_p\sqrt{f(X,\rho)+f(T_0,\rho)}`,
+  its power at an effect :math:`\tau` is
+
+  .. math::
+
+     \prod_p \Phi(\tau/\mathrm{sd}_p) + \prod_p \Phi(-\tau/\mathrm{sd}_p),
+
+  and the MDE is the effect at which this reaches :math:`1-\beta`;
+- otherwise :math:`m_K = t_{K-1,1-\alpha/2} + t_{K-1,1-\beta}`, quantiles of
+  the t distribution with :math:`K-1` degrees of freedom (``"t"``).
+
+The first two are exact for Gaussian contrasts. The third is an
+approximation, measured against the test itself
+(``benchmarks/studies/supergeo/power_flip.py``): on Gaussian contrasts with
+equal weights it is within 5% of the test's multiplier from 7 pairs and within
+1.5% from 10, and on held-out windows of google/trimmed_match's public design
+panel within 4% at the median from 7 to 45 pairs. The normal multiplier
+:math:`z_{1-\alpha/2}+z_{1-\beta}`, 2.80 at the defaults, overstates the power
+at few pairs: on those windows the test's median power at the normal MDE was
+0.51 with 6 pairs, 0.66 with 7, 0.73 with 10, 0.77 with 14 and 0.78 with 20,
+against the 0.80 targeted. With unequal pair weights the test's multiplier also depends on how
+each pair's noise scales with its weight, which :math:`t_{K-1}` does not see:
+on Gaussian contrasts it fell below the normal multiplier when every pair had
+the same noise, and rose to about the t quantiles at the effective pair count
+:math:`1/\sum_p w_p^2` when each pair's noise variance was inversely
+proportional to its weight. ``MDEPoint.multiplier`` holds :math:`m_K` and
+``MDEPoint.pair_sd`` the :math:`\mathrm{sd}_p`, and ``power_for_effect``
+inverts the same form.
+
 The program level is the headline: small arms are individually
-under-powered (with :math:`P` pairs a pure within-pair randomisation test
-has a hard p-value floor of :math:`2/2^{P}`, so one needs :math:`P\ge 6` to
-reach :math:`p<0.05`), whereas pooling across arms gives the program an
+under-powered (an arm of five pairs or fewer cannot reject at
+:math:`\alpha = 0.05`, as above), whereas pooling across arms gives the program an
 effective sample size equal to the total pair count and routinely detects
 effects several points smaller than any one arm. Per-arm curves are stored
 in ``results.power.arms``. The MDE is reported in outcome units and as a
@@ -1238,7 +1283,7 @@ The numerator's MDE and the minimum detectable return are then
 
 .. math::
 
-   \widetilde{\mathrm{MDE}}(X) = \big(z_{1-\alpha/2}+z_{1-\beta}\big)
+   \widetilde{\mathrm{MDE}}(X) = \widetilde m_K
        \sqrt{\sum_p w_p^2\,\widetilde\sigma_p^2\,
              \big[f(X,\widetilde\rho)+f(T_0,\widetilde\rho)\big]},
    \qquad
@@ -1246,7 +1291,16 @@ The numerator's MDE and the minimum detectable return are then
      = \frac{X\,\widetilde{\mathrm{MDE}}(X)}{B\,g},
 
 with :math:`\widetilde{\mathrm{MDE}}(X)` in ``MDEPoint.ratio_mde_absolute``
-and the standard error under the root in ``MDEPoint.ratio_se``. With
+and the standard error under the root in ``MDEPoint.ratio_se``. At zero the
+ratio's test is the sign-flip test of the outcome contrasts, so
+:math:`\widetilde m_K` (``MDEPoint.ratio_multiplier``) takes the level's form
+above. It equals :math:`m_K` in the t form. In the same-sign form a common return
+moves pair :math:`p`'s outcome contrast by its spend contrast, proportional to
+:math:`s_p=\sum_{i\in T_p}\omega_i^2\big/\sum_{i\in T_p}\omega_i`, so the
+numerator :math:`N` reaches pair :math:`p` as :math:`N s_p/\sum_q w_q s_q`, and
+the closed form takes the ratio's standard deviation
+:math:`\widetilde{\mathrm{sd}}_p` times :math:`\sum_q w_q s_q / s_p` in place of
+:math:`\mathrm{sd}_p`. With
 ``att_augment=False`` and ``att_trend=False`` the two residuals are the same
 and :math:`\widetilde{\mathrm{MDE}}(X) = \mathrm{MDE}(X)`. On
 google/trimmed_match's public example panel the augmented model with a trend
@@ -1328,8 +1382,9 @@ times :math:`B\,g/X`), the median and the largest of the windows' root mean
 square errors, and the ratio's root mean square error over the same windows
 (``ratio_rmse``), so the two estimators are compared on the same periods and
 coins. With a budget, ``mde_iroas`` is Trimmed Match's minimum detectable
-return, :math:`(z_{1-\alpha/2}+z_{1-\beta})\,\mathrm{rmse}\,X/(B\,g)`, as the
-ratio's is with ``ratio_se``. ``budget_for_iroas(theta, X,
+return, :math:`(z_{1-\alpha/2}+z_{1-\beta})\,\mathrm{rmse}\,X/(B\,g)`, with the
+normal multiplier ``results.power.metadata["multiplier"]``, not the sign-flip
+test's forms above. ``budget_for_iroas(theta, X,
 estimator="trimmed")`` inverts it, and ``summary()`` adds the simulated
 columns.
 
@@ -2120,8 +2175,9 @@ regressors before trusting the interval.
 
 Because the power analysis now uses the evaluation model's held-out
 residual, the planning MDE is calibrated to the realised standard error:
-on the stationary gap the projected MDE matches the realised value to within
-roughly 7% (ratio :math:`\approx 0.93`), and on integrated gaps it is
+on the stationary gap the projected MDE is within roughly 11% of the realised
+value (ratio :math:`\approx 1.11` with 14 markets per arm, 9 program pairs,
+both sides at the same multiplier), and on integrated gaps it is
 conservative (over-states the MDE), the safe direction. These experiments
 live in ``mlsynth/tests/test_pangeo.py`` (``TestADIDInference``).
 

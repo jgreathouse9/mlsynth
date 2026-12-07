@@ -75,11 +75,13 @@ def test_every_arm_gets_its_price():
 
 
 def test_with_power_both_mdes_are_reported():
-    res = _fit(_panel(), strata="region", compare_unstratified=True, compute_power=True)
+    # 26 markets give 8 stratified and 7 unstratified pairs. With 5 pairs or fewer the sign-flip test cannot reject
+    # at alpha 0.05, both MDEs are infinite, and the equalities below would compare infinity with infinity.
+    res = _fit(_panel(n=26), strata="region", compare_unstratified=True, compute_power=True)
     rep = res.strata_price["A"]
     assert np.isfinite(rep.stratified_mde_pct) and np.isfinite(rep.unstratified_mde_pct)
     from mlsynth.utils.pangeo_helpers.pipeline import _mean_program_mde
-    plain = _fit(_panel(), compute_power=True)
+    plain = _fit(_panel(n=26), compute_power=True)
     assert rep.unstratified_mde_pct == pytest.approx(_mean_program_mde(plain), rel=1e-9)
     assert rep.stratified_mde_pct == pytest.approx(_mean_program_mde(res), rel=1e-9)
 

@@ -55,9 +55,13 @@ PANGEO's units. Before the test the :math:`d_k` are unknown, so the power
 analysis predicts the spread from each pair's held-out residuals of plain
 difference-in-differences, the ratio's own contrast, corrected for serial
 correlation, and the minimum detectable iROAS is that predicted
-spread times :math:`z_{1-\alpha/2} + z_{1-\beta}` (2.80 at the defaults). This
-case checks the identity and how close the prediction lands to the spread the
-test then has.
+spread times the multiplier of the sign-flip test PANGEO reports
+(``MDEPoint.ratio_multiplier``). At the default level and with more than six
+pairs that multiplier is :math:`t_{K-1,1-\alpha/2} + t_{K-1,1-\beta}`, quantiles
+of the t distribution with :math:`K-1` degrees of freedom for :math:`K` pairs:
+2.83 with this case's 87 pairs at the default power of 0.80. This case checks
+the identity and how close the prediction lands to the spread the test then
+has.
 
 Data and design
 ---------------
@@ -98,7 +102,7 @@ The calibration
 ---------------
 
 For cut-offs at weeks 20, 22, ..., 48, PANGEO is refitted on the weeks before
-each, and its predicted spread (``mde_iroas`` over the multiplier) is set
+each, and its predicted spread (``mde_iroas`` over ``ratio_multiplier``) is set
 against the exact spread over the coins on the next four weeks,
 :math:`\sqrt{\sum_k w_k^2 d_k^2} / C`. The budget is 300000 throughout, so both
 spreads are in iROAS units.

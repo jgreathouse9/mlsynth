@@ -54,7 +54,9 @@ def _expected_se(pairs, pop, rho, X):
 # --- smoke -----------------------------------------------------------------------------------------------------------
 
 def test_smoke_a_population_weighted_fit_reports_finite_power():
-    res, _ = _fit()
+    # 7 pairs per arm, 14 in the program: with 5 or fewer the sign-flip test cannot reject at alpha 0.05 and the MDE
+    # is infinite.
+    res, _ = _fit(units_per_arm=26)
     pts = res.power.program.points
     assert pts and all(np.isfinite(pt.mde_absolute) and pt.mde_absolute > 0 for pt in pts)
 
