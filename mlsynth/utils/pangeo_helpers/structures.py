@@ -75,6 +75,14 @@ class SupergeoPair:
         B is excluded from the optimisation, so these residuals are an honest
         out-of-sample estimate of the parallel-trends noise -- the reservoir
         for conformal inference and the variance behind the MDE.
+    ratio_resid : np.ndarray
+        The same window's residuals of plain difference-in-differences,
+        ``gap[B] - mean(gap[E])``, whatever the ATT's model. The reported
+        return on ad spend divides plain difference-in-differences contrasts
+        (``effects._pair_did_contrasts``), so these are the noise behind the
+        minimum detectable return (``MDEPoint.mde_iroas``). Equal to
+        ``holdout_resid`` when the ATT is plain difference-in-differences
+        without a trend.
     first_half_treated : bool
         The pair's coin: True when the half holding the pair's first unit (the
         lowest index in the panel) is the treated half. Drawn with probability
@@ -95,6 +103,7 @@ class SupergeoPair:
     covariate_smd: Dict[str, float] = field(default_factory=dict)
     gap_level: float = 0.0
     holdout_resid: np.ndarray = field(default_factory=lambda: np.empty(0))
+    ratio_resid: np.ndarray = field(default_factory=lambda: np.empty(0))
     first_half_treated: bool = True
     stratum: Any = None
 

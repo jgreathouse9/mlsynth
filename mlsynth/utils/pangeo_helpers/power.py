@@ -63,7 +63,12 @@ market of the program, so each arm is charged its share of the one budget.
 A common return :math:`\\theta` moves every pair's outcome contrast by
 :math:`\\theta` times its spend contrast, so the estimate's error is the
 numerator's noise over :math:`C`, and the minimum detectable return is the
-ATT's MDE over :math:`C`. This is the closed form
+MDE of the numerator over :math:`C`. The numerator's contrasts are plain
+difference-in-differences whatever the ATT's model (``att_augment``,
+``att_trend``), so its MDE takes each pair's plain difference-in-differences
+residual on the held-out window (``SupergeoPair.ratio_resid``) and the serial
+correlation pooled from those residuals, in the variance above; the ATT's MDE
+keeps the ATT model's residuals. This is the closed form
 :math:`\\operatorname{Var}(\\widehat\\theta)=\\sum_k D_k^2/B^2` of Chen,
 Doudchenko, Jiang, Stein and Ying (2023), arXiv:2301.12044v1, section 2,
 eq. (3), p. 8, under a common return and a fixed budget (their Assumptions 1
@@ -99,8 +104,17 @@ class MDEPoint:
         Standard error of the ``X``-period ATT under the design.
     mde_iroas : float
         Minimum detectable incremental return on ad spend at the power
-        analysis's budget, ``mde_absolute * X / (budget * spend_per_budget)``;
-        ``nan`` without a budget.
+        analysis's budget, ``ratio_mde_absolute * X / (budget *
+        spend_per_budget)``; ``nan`` without a budget.
+    ratio_se : float
+        Standard error of the reported return's numerator, the pairs'
+        weighted plain difference-in-differences contrast of the outcome,
+        from the plain difference-in-differences residuals on the held-out
+        window (``SupergeoPair.ratio_resid``). Equal to ``se`` when the ATT is
+        plain difference-in-differences without a trend.
+    ratio_mde_absolute : float
+        That numerator's MDE on the outcome scale, the multiplier times
+        ``ratio_se``.
     """
 
     post_periods: int
@@ -108,6 +122,8 @@ class MDEPoint:
     mde_pct: float
     se: float
     mde_iroas: float = float("nan")
+    ratio_se: float = float("nan")
+    ratio_mde_absolute: float = float("nan")
 
 
 @dataclass(frozen=True)
@@ -164,6 +180,9 @@ class PangeoPower:
     serial_correlation : float
         Pooled lag-1 (AR(1)) autocorrelation of the gap residuals used to
         inflate the variance for serial dependence.
+    ratio_serial_correlation : float
+        The same, pooled from the plain difference-in-differences residuals
+        behind ``MDEPoint.ratio_se``.
     budget : float or None
         The budget the minimum detectable returns (``MDEPoint.mde_iroas``)
         are stated at: the total change in spend over the post periods,
@@ -178,6 +197,7 @@ class PangeoPower:
     serial_correlation: float
     metadata: Dict[str, Any] = field(default_factory=dict)
     budget: Optional[float] = None
+    ratio_serial_correlation: float = float("nan")
 
     def summary(self) -> pd.DataFrame:
         """Tidy table of MDE (% of baseline) by horizon: program + each arm, with the minimum detectable return on
@@ -198,7 +218,7 @@ class PangeoPower:
 
     def budget_for_iroas(self, iroas: float, post_periods: int, level: str = "program") -> float:
         """The budget at which ``iroas`` is the minimum detectable return at horizon ``post_periods``:
-        ``mde_absolute * X / (iroas * spend_per_budget)``. It needs no budget on the analysis; ``nan`` for a horizon
+        ``ratio_mde_absolute * X / (iroas * spend_per_budget)``. It needs no budget on the analysis; ``nan`` for a horizon
         not evaluated or a level with no treated market.
 
         Raises
@@ -213,7 +233,7 @@ class PangeoPower:
         pt = next((p for p in curve.points if p.post_periods == post_periods), None)
         if pt is None:
             return float("nan")
-        return float(pt.mde_absolute * pt.post_periods / (iroas * curve.spend_per_budget))
+        return float(pt.ratio_mde_absolute * pt.post_periods / (iroas * curve.spend_per_budget))
 
     def power_for_effect(
         self, effect_pct: float, post_periods: int, level: str = "program",
@@ -267,7 +287,7 @@ def _pooled_ar1_rho(residual_series: Sequence[np.ndarray]) -> float:
 
 def _build_curve(
     level: str, pairs: List[dict], post_periods: Sequence[int],
-    rho: float, mult: float, treated_weight: float,
+    rho: float, mult: float, treated_weight: float, ratio_rho: float,
 ) -> PowerCurve:
     n_treated = int(sum(p["n_t"] for p in pairs))
     if n_treated == 0:
@@ -282,7 +302,9 @@ def _build_curve(
     baselines = np.array([p["baseline"] for p in pairs], dtype=float)
     baseline = float(w @ baselines)
 
+    ratio_sigma2 = np.array([p["ratio_sigma2"] for p in pairs], dtype=float)
     pre_factor = np.array([_variance_inflation(int(t), rho) for t in T0])
+    ratio_pre_factor = np.array([_variance_inflation(int(t), ratio_rho) for t in T0])
     points: List[MDEPoint] = []
     for X in post_periods:
         post_factor = _variance_inflation(int(X), rho)
@@ -292,7 +314,9 @@ def _build_curve(
         mde_abs = mult * se
         mde_pct = (mde_abs / baseline * 100.0) if abs(baseline) > 1e-12 \
             else float("nan")
-        points.append(MDEPoint(int(X), mde_abs, mde_pct, se))
+        ratio_var_p = ratio_sigma2 * (_variance_inflation(int(X), ratio_rho) + ratio_pre_factor)
+        ratio_se = float(np.sqrt(np.sum(w ** 2 * ratio_var_p)))
+        points.append(MDEPoint(int(X), mde_abs, mde_pct, se, ratio_se=ratio_se, ratio_mde_absolute=mult * ratio_se))
     return PowerCurve(level, baseline, n_treated, len(pairs), points, spend_per_budget)
 
 
@@ -322,7 +346,8 @@ def power_with_budget(power: PangeoPower, budget: float) -> PangeoPower:
     budget = _check_budget(budget)
 
     def curve(c: PowerCurve) -> PowerCurve:
-        points = [replace(pt, mde_iroas=float(pt.mde_absolute * pt.post_periods / (budget * c.spend_per_budget)))
+        points = [replace(pt, mde_iroas=float(pt.ratio_mde_absolute * pt.post_periods
+                                              / (budget * c.spend_per_budget)))
                   for pt in c.points]
         return replace(c, points=points)
 
@@ -396,6 +421,7 @@ def compute_pangeo_power(
     mult = float(norm.ppf(1.0 - alpha / 2.0) + norm.ppf(power_target))
 
     residual_series: List[np.ndarray] = []
+    ratio_series: List[np.ndarray] = []
     by_arm: Dict[Any, List[dict]] = {}
     for arm, d in arm_designs.items():
         rows: List[dict] = []
@@ -403,15 +429,22 @@ def compute_pangeo_power(
             T0 = int(np.asarray(p.treatment_mean).size)
             # Held-out blank-window residuals (honest, out-of-sample). Fall
             # back to the full-pre residuals only if no blank was reserved.
+            # Each residual falls back on its own: the ratio's is plain DiD, which on the full pre-period is the
+            # centred gap.
+            gap = np.asarray(p.treatment_mean) - np.asarray(p.control_mean)
             resid = np.asarray(p.holdout_resid, dtype=float)
             if resid.size < 2:
-                gap = np.asarray(p.treatment_mean) - np.asarray(p.control_mean)
                 resid = gap - gap.mean()
+            ratio = np.asarray(p.ratio_resid, dtype=float)
+            if ratio.size < 2:
+                ratio = gap - gap.mean()
             residual_series.append(resid)
+            ratio_series.append(ratio)
             sigma2 = float(resid @ resid) / max(resid.size - 1, 1)
             rows.append({
                 "arm": arm,
                 "sigma2": sigma2,
+                "ratio_sigma2": float(ratio @ ratio) / max(ratio.size - 1, 1),
                 "n_t": len(p.treatment),
                 "spend_share": _spend_share(list(p.treatment), unit_weights),
                 "weight": _pair_weight(list(p.treatment) + list(p.control), unit_weights),
@@ -421,14 +454,15 @@ def compute_pangeo_power(
         by_arm[arm] = rows
 
     rho = _pooled_ar1_rho(residual_series)
+    ratio_rho = _pooled_ar1_rho(ratio_series)
     all_pairs = [r for rows in by_arm.values() for r in rows]
     # The budget is the program's: it is spread over every treated market, so each level's spend contrast is over
     # the program's treated weight.
     treated_weight = sum(_pair_weight(list(p.treatment), unit_weights)
                          for d in arm_designs.values() for p in d.pairs)
 
-    program = _build_curve("program", all_pairs, post_periods, rho, mult, treated_weight)
-    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult, treated_weight)
+    program = _build_curve("program", all_pairs, post_periods, rho, mult, treated_weight, ratio_rho)
+    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult, treated_weight, ratio_rho)
             for arm, rows in by_arm.items()}
 
     power = PangeoPower(
@@ -438,6 +472,7 @@ def compute_pangeo_power(
         power_target=power_target,
         post_periods=post_periods,
         serial_correlation=rho,
+        ratio_serial_correlation=ratio_rho,
         metadata={
             "multiplier": mult,
             "variance_model": "AR(1) serial-correlation-corrected DiD; "

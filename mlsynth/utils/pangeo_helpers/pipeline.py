@@ -359,6 +359,9 @@ def _build_pair(
     # MDE and the realised SE are built from the same noise.
     holdout_resid = _holdout_resid(mean_a, mean_b, e_idx, b_idx,
                                    att_augment, att_trend)
+    # The reported return on ad spend divides plain DiD contrasts whatever the
+    # ATT's model, so its minimum detectable value takes the plain DiD residual.
+    ratio_resid = _holdout_resid(mean_a, mean_b, e_idx, b_idx, False, False)
     covariate_smd: Dict[str, float] = {}
     if cov is not None:
         smd = (_wavg(cov, side_a, unit_weights)
@@ -374,6 +377,7 @@ def _build_pair(
         covariate_smd=covariate_smd,
         gap_level=gap_level,
         holdout_resid=holdout_resid,
+        ratio_resid=ratio_resid,
         first_half_treated=bool(first_half_treated),
         stratum=pair.get("stratum"),
     )

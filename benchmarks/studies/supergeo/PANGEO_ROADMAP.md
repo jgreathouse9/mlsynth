@@ -2028,10 +2028,17 @@ is evaluated on decides whether the number means anything.
   spent over X periods on the treated geos in proportion to their weight
   (equally without `weight_col`) makes it B g / X, g a constant of the frozen
   design (`spend_per_budget`), each arm charged its share of the one budget.
-  The minimum detectable iROAS is the ATT's MDE over it, the ATT's MDE already
-  coming from the held-out window. The tests check the denominator against the
-  effects' own spend contrasts. The closed form against simulation is phase
-  7's `pangeo_power.py`.
+  The minimum detectable iROAS is the numerator's MDE over it. The numerator is
+  plain DiD whatever the ATT's model, so its MDE comes from each pair's held-out
+  plain-DiD residual (`SupergeoPair.ratio_resid`) and their own pooled serial
+  correlation (`PangeoPower.ratio_serial_correlation`), reported as
+  `MDEPoint.ratio_se` and `MDEPoint.ratio_mde_absolute`. The first build took
+  the ATT's MDE (augmented DiD with a trend by default); phase 7's
+  `pangeo_power.py` found single windows off by up to a factor of 2.5 between
+  the two models, and the fix took the ratio's own noise (2026-12-07). The tests
+  check the denominator against the effects' own spend contrasts, and the
+  ratio's noise against the four (augment, trend) settings. The closed form
+  against simulation is phase 7's `pangeo_power.py`.
 
 ### Phase 5b: designs on a prognostic index (Bai 2022)
 

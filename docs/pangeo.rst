@@ -1217,12 +1217,41 @@ of the program, so each arm is charged its share of the one budget;
 :math:`g` is ``spend_per_budget`` on each curve. If every geo returns
 :math:`\theta` per unit of extra spend, every pair's outcome contrast moves by
 :math:`\theta` times its spend contrast, so the estimate's error is the
-outcome contrast's noise over :math:`C`, and
+outcome contrast's noise over :math:`C`.
+
+That contrast is plain difference-in-differences, the post-period mean of the
+pair's gap less the mean over all its pre periods, whatever ``att_augment`` and
+``att_trend`` set for the ATT. Its noise therefore comes from that model's own
+held-out residual, not the ATT's: the gap less its mean over :math:`\mathcal E`,
+evaluated on :math:`\mathcal B`,
 
 .. math::
 
-   \mathrm{MDE}_{\mathrm{iROAS}}(X) = \frac{\mathrm{MDE}(X)}{C}
-     = \frac{X\,\mathrm{MDE}(X)}{B\,g}.
+   \widetilde e_{p,t} = \mathrm{gap}_{p,t} - \frac{1}{|\mathcal E|}
+       \sum_{s\in\mathcal E}\mathrm{gap}_{p,s},
+   \qquad t\in\mathcal B,
+
+stored as ``SupergeoPair.ratio_resid``, with :math:`\widetilde\sigma_p^2` its
+mean square as above and :math:`\widetilde\rho` the pooled lag-1
+autocorrelation of these residuals (``results.power.ratio_serial_correlation``).
+The numerator's MDE and the minimum detectable return are then
+
+.. math::
+
+   \widetilde{\mathrm{MDE}}(X) = \big(z_{1-\alpha/2}+z_{1-\beta}\big)
+       \sqrt{\sum_p w_p^2\,\widetilde\sigma_p^2\,
+             \big[f(X,\widetilde\rho)+f(T_0,\widetilde\rho)\big]},
+   \qquad
+   \mathrm{MDE}_{\mathrm{iROAS}}(X) = \frac{\widetilde{\mathrm{MDE}}(X)}{C}
+     = \frac{X\,\widetilde{\mathrm{MDE}}(X)}{B\,g},
+
+with :math:`\widetilde{\mathrm{MDE}}(X)` in ``MDEPoint.ratio_mde_absolute``
+and the standard error under the root in ``MDEPoint.ratio_se``. With
+``att_augment=False`` and ``att_trend=False`` the two residuals are the same
+and :math:`\widetilde{\mathrm{MDE}}(X) = \mathrm{MDE}(X)`. On
+google/trimmed_match's public example panel the augmented model with a trend
+moves single windows' predicted spread by up to a factor of 2.5 from the plain
+model's (:doc:`replications/pangeo_power`).
 
 This is the supergeo paper's closed form,
 :math:`\operatorname{Var}(\widehat\theta)=\sum_k D_k^2/B^2` with
@@ -1230,9 +1259,9 @@ This is the supergeo paper's closed form,
 (Chen, Doudchenko, Jiang, Stein and Ying 2023, section 2, eq. (3), p. 8, under
 a common return and a fixed budget, their Assumptions 1 to 3), in this
 estimator's units, with the :math:`D_k` estimated from the held-out residuals
-above. ``results.power.budget_for_iroas(theta, X)`` inverts it: the budget at
-which :math:`\theta` is the minimum detectable return. It needs no
-``power_budget``.
+of plain difference-in-differences. ``results.power.budget_for_iroas(theta, X)``
+inverts it: the budget at which :math:`\theta` is the minimum detectable
+return. It needs no ``power_budget``.
 
 .. code-block:: python
 
