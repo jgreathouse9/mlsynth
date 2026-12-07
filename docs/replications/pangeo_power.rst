@@ -144,10 +144,15 @@ The prediction is the same whatever ``att_augment`` and ``att_trend`` set for
 the ATT, because the ratio's contrast is plain difference-in-differences under
 every setting. The first version of this case found the power analysis taking
 the ATT model's noise instead (augmented difference-in-differences with a
-trend, by default): pooled 1.296 against the 1.226 above, with single windows
-off by up to a factor of 2.5 (cut-offs 38 and 40, predicted 0.902 and 0.924
-against 0.367 and 0.452). The power analysis now takes each pair's plain
-residual (``SupergeoPair.ratio_resid``) and their own serial correlation
+trend, by default): pooled 1.296 against the 1.226 above, with the two
+models' predictions for a single window apart by up to a factor of 2.5. The
+largest gaps are at cut-offs 38 and 40, where the ATT model predicted 0.902
+and 0.924 against 0.367 and 0.452 above, and the realized spreads are 1.674
+and 2.309. On those two windows the ATT model's prediction lands nearer the
+realized spread. The ratio's own noise is the right one because it is the
+noise of the contrast in the ratio's numerator, and pooled over the fifteen
+windows it lands nearer. The power analysis now takes each pair's plain residual
+(``SupergeoPair.ratio_resid``) and their own serial correlation
 (``PangeoPower.ratio_serial_correlation``).
 
 Beside google/trimmed_match's power analysis
