@@ -130,6 +130,7 @@ searches, and existing code that departs from it is backlog.
 | 10 | Reuse is exact or it is a bound | adopted |
 | 11 | Singular panels are a regime of the search, not an error | binding |
 | 12 | The answer does not depend on the outcome's units | binding |
+| 13 | Stop at the data's resolution, when the caller asks | binding (PANGEO, SYNDES, MAREX) |
 
 ## 1. Write the oracle before the search
 
@@ -499,6 +500,82 @@ interior-point bound within 0.4% (rule 3). Whether one does for persp+N is
 
 Test pattern: a Hypothesis property over scales `10^k`, `k` from -6 to 6, and
 level shifts up to `1e6`: the same design, the objective scaled by `s^2`.
+
+## 13. Stop at the data's resolution, when the caller asks
+
+A design's cost is estimated on a window of periods, so the difference between
+two designs' costs has a standard error from the window's own variation. Two
+designs closer than two of those standard errors are designs the window cannot
+tell apart, and a search that proves which of the two is cheaper spends its
+nodes on a distinction the data does not support. PANGEO (#1245), SYNDES
+two-way (#1252), SYNDES per-unit (#1254) and MAREX (#1255) stop there when
+the caller sets `noise_stop_block`:
+
+- The noise of a design `S`. Its admissible one-swap neighbours (a treated unit
+  traded for a control; in PANGEO a market of one group traded for a market of
+  another, each group keeping its size), the cost difference `D` to each on the
+  whole window, the closest `max(1, ceil(N/10))` by `|D|`, `D` recomputed with
+  each block of `L` consecutive periods left out, the jackknife standard error
+  of each, and the median of those. `L` is 7 for daily data with a weekly cycle
+  and 1 for weekly data, so the cycle runs across blocks and not inside them. A
+  neighbour without a cost (no control pool, no donor left) is left out.
+- A refit stays on the whole window's scale. A cost that is a mean over periods
+  (SYNDES) takes the periods left as they are, at the whole window's penalty. A
+  cost that is a sum over rows (MAREX) weights the `T - L` periods kept by
+  `T / (T - L)`, with covariate rows in every refit at weight one and the
+  penalties held. Without the weight the periods' share of the cost shrinks
+  against the covariates in every refit, and the jackknife reads that shift as
+  noise.
+- The stop. `r = 2 noise / f(S0)`. A node or a set goes once its bound reaches
+  `(1 - r)` times the incumbent, so the design returned lies within
+  `1 / (1 - r)` of the optimum. The smallest bound discarded under the
+  incumbent enters the lower bound, so the bracket of rule 4 stays valid and the
+  reported gap is at most `r`. PANGEO's form is an absolute gap of two noises at
+  its design, the same rule.
+- Where the noise is estimated: once, at a design the search holds, as close to
+  the optimum as the search can reach cheaply. PANGEO estimates it at its start
+  design after POPMUSIC, SYNDES two-way at the restarts' design before the first
+  node, SYNDES per-unit at the design it holds after one modelled second of
+  exact search, and MAREX at its first incumbent, inside the fit that makes it,
+  since it holds no design before. The per-unit search first estimated at its
+  seed (the best root fits). The seed lay within `r` of the optimum on all seven
+  study panels, so the stop returned the seed every time: 24.2 s and 6.1% above
+  the optimum on one panel, against 7.7 s and the optimum when estimated after
+  one second. On the study's 19 instances the noise at the design the search
+  held was within 30% of the noise at the optimum.
+- Opt-in. The stop changes the answer, and the estimate prices every one-swap
+  neighbour, and the closest tenth again per block: 1.5 to 5.7 s at 40 units in
+  SYNDES, more than a fast solve saves. On the per-unit search's 40-unit panels,
+  already under 6 s exact, two of three were slower with the stop.
+- One design. A stopped search proves nothing about the designs it ranks below
+  its answer, so the stop is refused with a solution pool (`top_K > 1`) and with
+  a budget shared across clusters, both of which take those designs.
+
+Measure before building, per backend (`benchmarks/studies/design_noise/`,
+#1253). A stop that ends at the root means the exact search's time went to
+near-ties; a stop that still branches means the bound lies more than two noises
+below, a weak bound the stop does not fix. The noise as a share of the cost sets
+the price of the stop:
+
+| search | noise, % of cost | slow solves, exact to stopped | stopped design above the optimum |
+| --- | --- | --- | --- |
+| PANGEO, five GeoLift studies | 1.9 to 2.9 | 258 s to 39 s in all | 0 to 1.6% |
+| SYNDES two-way | 0.16 to 1.9 | 11.7-42.7 s to 3.2-8.6 s | 0 to 0.32% |
+| SYNDES per-unit | 1.0 to 4.2 | 9.3-36.0 s to 3.3-7.7 s | 0 to 0.19% |
+| MAREX | 8 to 17 | 11.4-166.5 s to 2.9-34.2 s | 0 to 11.6% |
+
+The two-way times are the study's (the library's stop reaches the same
+designs, `r` and nodes on all eight panels); the others are the library's, one
+thread on a quiet machine.
+
+Test pattern: at `r = 0` the search is the exact one, node for node; at `r = 1`
+it returns the first design it holds, on a panel whose exact search improves on
+that design so the test separates the two; a Hypothesis property over seeds,
+sizes, gaps and work limits that the design lies within `1 / (1 - r)` of the
+enumerated optimum and the lower bound under it, closed or stopped; the noise
+against a recomputation by hand, with every exclusion and penalty in every
+refit; the noise invariant to the outcome's units (rule 12); the estimate asked
+once, and never when the search closes first.
 
 ---
 
