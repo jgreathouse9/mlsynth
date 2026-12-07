@@ -15,12 +15,16 @@ The coins are independent and fair, so over them ``B(A)`` has mean ``B0``, half 
 over ``[sum_k min(S_k+, S_k-), sum_k max(S_k+, S_k-)]``, each pair's term reaching either end alone; and has
 variance ``sum_k g_k^2 / 4``. Each market's spend is summed over the pre-period rows, the panel's record of what a
 go-dark would cut. The sums are correctly rounded (:func:`math.fsum`), and each gap is formed from its two halves'
-sums, never as a difference of totals.
+sums, never as a difference of totals. The standard deviation is :func:`math.hypot` of the gaps, which scales them
+so that no square leaves the float range (squared, a gap past 1.3e154 is inf and one below 1.5e-154 is 0). Every
+other sum is of nonnegative spends within the total, so a total within the largest float keeps them all finite,
+and a total past it is refused.
 """
 
 from __future__ import annotations
 
 import math
+import sys
 from typing import Any, Mapping, Sequence, Tuple
 
 import numpy as np
@@ -37,7 +41,7 @@ def market_spend(frame: pd.DataFrame, inputs: PangeoInputs, spend_col: str, unit
 
     The rows are read as the outcome is (:func:`.setup.build_post_matrix`): a missing column, a duplicate or absent
     unit-period, and a missing or non-finite spend raise ``MlsynthDataError``. So does a negative spend, naming the
-    market and the period: spend is an amount paid.
+    market and the period (spend is an amount paid), and spend that sums past the largest float over the window.
     """
     if spend_col not in frame.columns:
         raise MlsynthDataError(f"spend_col {spend_col!r} is not a column of the panel.")
@@ -48,7 +52,21 @@ def market_spend(frame: pd.DataFrame, inputs: PangeoInputs, spend_col: str, unit
         raise MlsynthDataError(
             f"spend_col {spend_col!r} is negative for market {inputs.unit_names[i]!r} in period {labels[t]!r} "
             f"({S[i, t]}); spend is an amount paid and cannot be negative.")
+    try:
+        _total(S.ravel(), f"spend_col {spend_col!r} over the design window")
+    except ValueError as exc:
+        raise MlsynthDataError(str(exc)) from None
     return np.array([math.fsum(row) for row in S], dtype=float)
+
+
+def _total(values, what: str) -> float:
+    """``math.fsum(values)``, refused with ``ValueError`` when the sum of these nonnegative finite values is past the
+    largest float: every other sum the report forms is of some of them, so a total within it keeps them finite."""
+    try:
+        return math.fsum(values)
+    except OverflowError:
+        raise ValueError(f"{what} sums past the largest float ({sys.float_info.max:.4g}); rescale the spend, "
+                         "whose balance is read in shares of the total.") from None
 
 
 def _check_halves(halves: Sequence[Tuple[float, float]], periods: int) -> None:
@@ -58,13 +76,15 @@ def _check_halves(halves: Sequence[Tuple[float, float]], periods: int) -> None:
         for v in (a, b):
             if not (math.isfinite(v) and v >= 0.0):
                 raise ValueError(f"pair {k}'s halves must spend a finite, non-negative amount; got {(a, b)!r}.")
+    _total((v for h in halves for v in h), "The halves' spend")
 
 
 def spend_balance(halves: Sequence[Tuple[float, float]], periods: int) -> SpendBalanceReport:
     """The :class:`.SpendBalanceReport` of pairs whose halves spend ``halves``: one ``(treated, control)`` per pair,
     the treated half first as the coins drew it, each summed over ``periods`` design-window periods.
 
-    Raises ``ValueError`` for a negative or non-finite spend and for ``periods`` below 1.
+    Raises ``ValueError`` for a negative or non-finite spend, for halves whose spend sums past the largest float, and
+    for ``periods`` below 1.
     """
     _check_halves(halves, periods)
     lo = [min(t, c) for t, c in halves]
@@ -75,7 +95,7 @@ def spend_balance(halves: Sequence[Tuple[float, float]], periods: int) -> SpendB
         treated=math.fsum(t for t, _ in halves),
         least=math.fsum(lo),
         most=math.fsum(hi),
-        sd=math.sqrt(math.fsum(g * g for g in gaps)) / 2.0,
+        sd=math.hypot(*gaps) / 2.0,
         largest_gap=max((abs(g) / (t + c) if t + c > 0.0 else 0.0 for g, (t, c) in zip(gaps, halves)),
                         default=0.0),
         n_pairs=len(halves),
@@ -85,14 +105,14 @@ def spend_balance(halves: Sequence[Tuple[float, float]], periods: int) -> SpendB
 
 def combine(arms: Mapping[Any, SpendBalanceReport], periods: int) -> SpendBalanceReport:
     """The program's report from its arms': the arms' coins are independent, so their treated spends, ranges and
-    variances add."""
+    variances add. Raises ``ValueError`` when the arms' spend sums past the largest float."""
     reports = list(arms.values())
     return SpendBalanceReport(
-        total=math.fsum(r.total for r in reports),
+        total=_total((r.total for r in reports), "The arms' spend"),
         treated=math.fsum(r.treated for r in reports),
         least=math.fsum(r.least for r in reports),
         most=math.fsum(r.most for r in reports),
-        sd=math.sqrt(math.fsum(r.sd * r.sd for r in reports)),
+        sd=math.hypot(*(r.sd for r in reports)),
         largest_gap=max((r.largest_gap for r in reports), default=0.0),
         n_pairs=sum(r.n_pairs for r in reports),
         periods=int(periods),

@@ -30459,13 +30459,13 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-sd-without-its-half"
-  find = "        sd=math.sqrt(math.fsum(g * g for g in gaps)) / 2.0,"
-  replace = "        sd=math.sqrt(math.fsum(g * g for g in gaps)),"
+  find = "        sd=math.hypot(*gaps) / 2.0,"
+  replace = "        sd=math.hypot(*gaps),"
   models = "the treated spend's standard deviation as the root sum of squared gaps, missing the 1/2 each coin's term carries"
 
   [[target.mutant]]
   id = "the-sd-sums-the-gaps"
-  find = "        sd=math.sqrt(math.fsum(g * g for g in gaps)) / 2.0,"
+  find = "        sd=math.hypot(*gaps) / 2.0,"
   replace = "        sd=math.fsum(abs(g) for g in gaps) / 2.0,"
   models = "the standard deviation as half the summed gaps (the range's half-width), not the root of their summed squares"
 
@@ -30506,8 +30506,50 @@ timeout = 600.0
   models = "the designed markets' spend counting only the treated halves"
 
   [[target.mutant]]
+  id = "the-sd-squares-the-gaps"
+  find = "        sd=math.hypot(*gaps) / 2.0,"
+  replace = "        sd=math.sqrt(math.fsum(g * g for g in gaps)) / 2.0,"
+  models = "the standard deviation from the gaps' squares, which are inf past 1.3e154 and 0 below 1.5e-154"
+
+  [[target.mutant]]
+  id = "the-program-sd-squares-the-arms"
+  find = "        sd=math.hypot(*(r.sd for r in reports)),"
+  replace = "        sd=math.sqrt(math.fsum(r.sd * r.sd for r in reports)),"
+  models = "the program's standard deviation from the arms' squared deviations, which leave the float range"
+
+  [[target.mutant]]
+  id = "the-design-window-total-is-not-checked"
+  find = "        _total(S.ravel(), f\"spend_col {spend_col!r} over the design window\")"
+  replace = "        pass"
+  models = "a design-window spend past the largest float read on, so fsum's OverflowError (or the report's refusal) reaches the caller as an estimation failure, not a refusal of the data"
+
+  [[target.mutant]]
+  id = "an-overflowing-spend-is-not-translated"
+  find = "    except ValueError as exc:\n        raise MlsynthDataError(str(exc)) from None"
+  replace = "    except ZeroDivisionError as exc:\n        raise MlsynthDataError(str(exc)) from None"
+  models = "the refusal of a spend past the largest float left as a ValueError, not translated to MlsynthDataError"
+
+  [[target.mutant]]
+  id = "an-overflowing-sum-escapes"
+  find = "    except OverflowError:\n        raise ValueError"
+  replace = "    except ZeroDivisionError:\n        raise ValueError"
+  models = "fsum's OverflowError on a sum past the largest float escaping untranslated"
+
+  [[target.mutant]]
+  id = "the-halves-total-is-not-checked"
+  find = "    _total((v for h in halves for v in h), \"The halves' spend\")\n"
+  replace = ""
+  models = "halves whose spend sums past the largest float read on by the report"
+
+  [[target.mutant]]
+  id = "the-arms-total-is-not-checked"
+  find = "        total=_total((r.total for r in reports), \"The arms' spend\"),"
+  replace = "        total=math.fsum(r.total for r in reports),"
+  models = "arms whose spend sums past the largest float combined without the refusal"
+
+  [[target.mutant]]
   id = "the-program-adds-the-arms-sds"
-  find = "        sd=math.sqrt(math.fsum(r.sd * r.sd for r in reports)),"
+  find = "        sd=math.hypot(*(r.sd for r in reports)),"
   replace = "        sd=math.fsum(r.sd for r in reports),"
   models = "the program's standard deviation as the arms' added, not their independent variances added"
 

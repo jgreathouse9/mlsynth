@@ -282,3 +282,40 @@ def test_the_report_refuses_halves_with_negative_or_non_finite_spend():
             spend_mod.spend_balance([(1.0, bad)], periods=2)
     with pytest.raises(ValueError):
         spend_mod.spend_balance([(1.0, 1.0)], periods=0)
+
+
+def test_a_market_whose_spend_sums_past_the_largest_float_is_refused():
+    df = _panel(8)
+    df["spend"] = 1e307                                      # 24 periods: each market sums to 2.4e308
+    with pytest.raises(MlsynthDataError, match="largest float"):
+        _fit(df)
+
+
+def test_markets_within_the_largest_float_but_past_it_together_are_refused():
+    df = _panel(8)
+    df["spend"] = 1e308 / 24                                 # each market sums to 1e308, the eight to 8e308
+    with pytest.raises(MlsynthDataError, match="largest float"):
+        _fit(df)
+
+
+def test_the_report_refuses_halves_whose_spend_sums_past_the_largest_float():
+    with pytest.raises(ValueError, match="largest float"):
+        spend_mod.spend_balance([(1e308, 0.0), (1e308, 0.0)], periods=1)
+
+
+def test_the_program_refuses_arms_whose_spend_sums_past_the_largest_float():
+    arm = spend_mod.spend_balance([(1e308, 0.0)], periods=1)
+    with pytest.raises(ValueError, match="largest float"):
+        spend_mod.combine({"A": arm, "B": arm}, periods=1)
+
+
+def test_the_spread_holds_gaps_whose_squares_leave_the_float_range():
+    """The standard deviation scales the gaps (math.hypot): squaring them would give inf past 1.3e154 and 0 below
+    1.5e-154."""
+    big = spend_mod.spend_balance([(1e200, 0.0), (0.0, 1e200)], periods=1)
+    assert big.sd == pytest.approx(math.sqrt(2.0) / 2.0 * 1e200, rel=1e-15)
+    assert spend_mod.combine({"A": big, "B": big}, periods=1).sd == pytest.approx(1e200, rel=1e-15)
+    small = spend_mod.spend_balance([(1e-200, 0.0)], periods=1)
+    assert small.sd == 5e-201
+    assert spend_mod.combine({"A": small, "B": small}, periods=1).sd == pytest.approx(math.sqrt(2.0) * 5e-201,
+                                                                                    rel=1e-15)
