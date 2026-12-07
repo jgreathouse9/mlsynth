@@ -2086,13 +2086,125 @@ American Economic Review 112(12) (2022) 3911-3940.
   Acceptance: the held-out MDE (phase 5) against `supergeo_total` and the
   covariate-penalty designs, on the phase 0 panels and on simulated panels where
   the index is planted.
-- Inference. PANGEO's matched-pair SE is the "matched pairs" form, which is
-  conservative unless effects are homogeneous (his Remark 6). The adjusted
-  variance of Bai, Romano and Shaikh ("Inference in Experiments with Matched
-  Pairs", JASA 2021; Bai's eqs. 13-14) adds a correction from adjacent pairs of
-  pairs and is consistent; it needs the pairs in index order, which a sorted
-  design provides. Test-first in `effects.py`, with the size of the test checked
-  by simulation.
+- Inference (measured 2026-12-07; not built). The source is Bai, Romano and
+  Shaikh, `bai2019matched` in SOURCES.md, cited by the numbering of the cemmap
+  working paper read, which differs from the published version's. The
+  matched-pairs t-test (eq. (14)) is conservative unless the conditional
+  effect E[Y(1) - Y(0) | X] is constant (Theorem 3.2 and eq. (17), pp. 6-7;
+  Remark 3.3). Their adjusted variance, nu_hat^2 = tau_hat^2 - (lambda_hat^2 +
+  Delta_hat^2) / 2, with lambda_hat^2 built from products of consecutive
+  pairs' contrasts (eqs. (20)-(22), p. 8), gives a t-test (Theorem 3.3, p. 8)
+  and a randomization test that swaps treatment within pairs with |T_adj| as
+  its statistic (Theorem 3.5, pp. 10-11), each with limiting rejection
+  probability alpha. With the unstudentized statistic, the one PANGEO has
+  inverted since phase 5f, the randomization test behaves like the
+  matched-pairs t-test (Remark 3.11, p. 11). The theorems need consecutive
+  pairs close in the covariate (Assumption 2.4, pp. 3-4), which sorting a
+  scalar and pairing neighbours provides (Theorem 4.1, pp. 11-12). PANGEO's
+  closed-form Q = 1 pairs reach `effects.py` in that order; its blossom pairs
+  do not.
+
+  Two identities (ours; tested in exact arithmetic in `test_inference_brs.py`).
+  With an even number of pairs, nu_hat^2 = (1/2)(1/n) sum_j (d_j -
+  Delta_hat)^2 + (1/(2n)) sum_j (d_{2j-1} - d_{2j})^2, the mean of the
+  matched-pairs variance and the pairs-of-pairs one, so it is never negative
+  and does not move when every contrast shifts by a constant; with an odd
+  number it does. In phase 5f's design-based terms (d_k = tau_k + s_k h_k, K
+  pairs at equal weights), its expectation over the coins is mean(h^2)(1 -
+  1/(2K)) + (1/2) var(tau) + (1/(2K)) sum over pairs of pairs (tau_a -
+  tau_b)^2, against K times the estimate's variance, mean(h^2), and the
+  unstudentized test's mean(h^2) + var(tau). When the effects change smoothly
+  along the pair order the last term is small and nu_hat^2 carries half of
+  var(tau); when consecutive pairs' effects are unrelated the last term is
+  about (1/2) var(tau) and nu_hat^2 carries all of it.
+
+  Measured (`inference_brs.py`, logs in `inference_brs_results/`; 21 tests in
+  `test_inference_brs.py`, and five hand mutants of the statistics, the
+  critical value and the rejection rule, each killed):
+
+  1. Table 1 (`table1.log`; n = 100 pairs, gamma = 1, sigma_1 = 1, 10,000
+     draws, 1,000 swaps, seed 20261207 + model). Tables 1 and 3 (p. 16) give
+     Models 1-6 the same settings, so they are two runs of one design and
+     show the paper's own run-to-run spread. Eleven of the twelve rows fall
+     within that spread
+     widened by two Monte Carlo standard errors. Model 5 under the alternative
+     does not: every column is below both runs, by 1.3 to 1.8 points for the
+     t-test, the adjusted t-test and the adjusted randomization test (t-test
+     8.22 against 9.65 and 9.98; adjusted randomization test 7.27 against 8.60
+     and 8.89) and by 0.7 to 1.0 for the naive test and the matched-pairs
+     t-test, whose rates are near 2%. The stated model's normal approximation,
+     with nu^2 from eq. (19) equal to 2 + 800/45 for Model 5, gives 8.69 for
+     the t-test and the adjusted t-test; ours (8.22, 8.23) is 1.6 to 1.7
+     standard errors below it, the paper's (9.65 and 9.98; 9.61 and 9.93) 3.3
+     to 4.6 above. The null row agrees, but every test here decides the same
+     when the outcomes are rescaled, so the null row cannot detect an outcome
+     scale other than the stated one. The cause was not found.
+  2. Small samples (`small.log`; 10, 20 and 40 pairs, Models 1-6, 10,000
+     draws a cell, seed 20261208 + 100 n + model). The adjusted randomization
+     test's size is at most 5.4% in every cell; in Models 4-6 it is 2.1 to
+     3.8% at 10 and 20 pairs and 3.9 to 4.3% at 40. Its power is the
+     unstudentized test's where the conditional effect is constant (Models 1
+     and 2, within 0.3 points) and above it where the effect varies with X
+     (40 pairs: Model 4, 7.10% against 2.15%; Model 6, 7.28% against 1.19%).
+     The adjusted t-test with a normal critical value over-rejects at these
+     sizes (9.2 to 9.8% at 10 pairs in Models 1-3, 5.8 to 6.3% at 40).
+     Studentizing by the pairs-of-pairs variance alone (the equal-weight
+     `inference_se.se2_pairs` of phase 5f) is not valid in their setting:
+     under the null it rejects 11 to 14% at 10 pairs in Models 5 and 6 and 46
+     to 50% at 40, rising with n, because it leaves out (1/2) var(m_1 - m_0),
+     the part of the variance that comes from drawing the covariates.
+  3. Design-based (`design.log`; K = 10, 20, 40 pairs at equal weights, 20
+     panels a cell, 2,000 coin draws a panel, every swap at K = 10 and the
+     identity and 999 drawn above, seed 20261209 + K). Coverage is the
+     inverted interval's, of the mean effect over the pairs, at nominal 0.95,
+     the median over panels; width is the median ratio of an inverted
+     interval's width to the inverted unstudentized one's (20 draws a panel).
+     Four effect patterns: constant (tau = 1, h ~ N(0, 4)); shuffled (tau = 1
+     + N(0, 1) in random order, h as before); sorted (the same effects
+     increasing along the pairs); lift (sizes x ~ lognormal(0, 1) increasing
+     along the pairs, tau = x, h ~ x N(0, 1): effect and imbalance in
+     proportion to size, as levels in a geo panel are).
+
+     | pattern | K | unstudentized | adjusted | pairs of pairs | width, adjusted | width, pairs of pairs |
+     | --- | --- | --- | --- | --- | --- | --- |
+     | constant | 10 | 0.951 | 0.951 | 0.951 | 0.997 | 1.046 |
+     | constant | 20 | 0.949 | 0.949 | 0.950 | 1.001 | 1.034 |
+     | constant | 40 | 0.950 | 0.950 | 0.951 | 1.003 | 1.023 |
+     | shuffled | 10 | 0.969 | 0.969 | 0.965 | 1.009 | 1.062 |
+     | shuffled | 20 | 0.971 | 0.971 | 0.969 | 1.015 | 1.055 |
+     | shuffled | 40 | 0.965 | 0.966 | 0.965 | 1.000 | 1.013 |
+     | sorted | 10 | 0.972 | 0.968 | 0.963 | 0.984 | 1.032 |
+     | sorted | 20 | 0.972 | 0.965 | 0.956 | 0.969 | 0.958 |
+     | sorted | 40 | 0.968 | 0.960 | 0.950 | 0.959 | 0.931 |
+     | lift | 10 | 0.942 | 0.941 | 0.933 | 0.966 | 0.990 |
+     | lift | 20 | 0.967 | 0.961 | 0.956 | 0.954 | 0.936 |
+     | lift | 40 | 0.970 | 0.966 | 0.962 | 0.951 | 0.902 |
+
+     The adjusted interval is narrower only when the effect changes smoothly
+     along the pair order, by 3 to 5% at K = 20 and 40, and stays
+     conservative there (0.960 to 0.966). With a constant effect, or effects
+     unrelated to the pair order, the widths agree within 1.5%. At K = 10 in
+     lift both under-cover (medians 0.942 and 0.941, lower quartiles over
+     panels 0.915 and 0.891). The pairs-of-pairs studentizer narrows the
+     interval further where the effect is smooth and K is 20 or 40 (to 0.902
+     in lift at K = 40), widens it by 1 to 6% with a constant or shuffled
+     effect, and is not valid for a superpopulation estimand (item 2). The t(K - 1) interval on nu_hat covers 0.943 to 0.966; with a
+     normal quantile it under-covers at K = 10 (0.910 to 0.943).
+
+  Not built. The gain is at most 5% of the interval's width, only in designs
+  with Q = 1, equal weights and pairs in index order, and only when the effect
+  varies smoothly in that order. PANGEO's unstudentized statistic inverts in
+  closed form (`effects._inverted_interval`); a studentized one needs a search
+  over theta. The adjusted statistic's larger gains (item 2) are for a
+  superpopulation estimand, which PANGEO does not report. It returns as a
+  candidate with this phase's design half, whose pairs, sorted on a
+  prognostic index, are in the order it needs.
+- Unchecked. Bai (2022) has no entry in SOURCES.md, and no copy of it was
+  read for this phase. The statements from it in this section (Theorems 1 and
+  2, Lemmas 2 and B.1, eq. 9, Table 2, Assumption 1), and its citations in
+  `pairs.py`'s module docstring (Theorems
+  1 and 2, Lemma B.1) and on the docs page (the odd-case paragraph, "Bai 2022,
+  Theorems 1 and 2", and the references), stay unchecked until it is.
 - Several covariates. In Bai's simulations on ten AEJ: Applied RCTs (Table 2,
   ratios to no stratification): pairs on the baseline outcome alone gave MSE
   0.762 and a test of size 4.8% at 5%; Mahalanobis pairs on all covariates gave
@@ -3392,8 +3504,8 @@ closed form and backtest can start after phase 1 and run beside 2 to 4; its
 Trimmed Match simulations follow phase 6, and phase 6b follows phase 6. The Trimmed Match benchmark (phase 7)
 lands with phase 6. Phases 5b, 5c and 5d follow phase 5's held-out MDE, which
 is their measurement, and 5d uses 5c's test on its clusters. Phase 5e follows phase 5's
-closed form and backtest, needs a spend column, and adds its row to the exact paths of phases 2 and 3 as they land. 5b's inference change and its citation of the pairs path can
-land any time. Phase 5f's items go in their listed order; item 4 (the RCA)
+closed form and backtest, needs a spend column, and adds its row to the exact paths of phases 2 and 3 as they land. 5b's inference half is measured and not built; its design
+half, and the pairs path's citation of Bai (2022), wait on a read of that paper. Phase 5f's items go in their listed order; item 4 (the RCA)
 can run beside 1 to 3, and phase 6's interval is compared against item 2's. Phase 5g's items 1 and 2 go in order, item 3 after 2, item 4 after 2 or with a node budget any time; items 5 and 6 are independent of the rest. The rest of phase 7 after each phase lands. Phase 8 is measured and closed as a note.
 
 ## Risks

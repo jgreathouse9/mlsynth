@@ -882,7 +882,8 @@ across strata.
 - Bai, Y., Romano, J. P., and Shaikh, A. M. "Inference in Experiments with
   Matched Pairs." BFI Working Paper 2019-63, SSRN 3379977 (April 2019). One
   difference in means; the usual paired t-test is conservative under a
-  matched-pairs design (abstract). No combination across strata.
+  matched-pairs design (abstract). No combination across strata. Read in full
+  for phase 5b, in its cemmap version: `bai2019matched` below.
 - Mehrotra, D. V., Lu, X., and Li, X. "Rank-Based Analyses of Stratified
   Experiments: Alternatives to the van Elteren Test." The American
   Statistician 64(2), 121-130 (2010). Tests of no effect in any stratum; an
@@ -916,3 +917,83 @@ across strata.
 - Welch-Satterthwaite: the original papers (Satterthwaite 1946; Welch 1947)
   were not read; the docs give the approximation by its formula and do not
   cite them.
+
+## Sources of phase 5b (adjusted inference for pairs)
+
+Read on 2026-12-07 for the inference half of phase 5b. The PDF was read as
+rendered page images (tables included, no text extraction), with printed page
+numbers.
+
+## bai2019matched
+- Reference: Bai, Y., Romano, J. P., & Shaikh, A. M. "Inference in Experiments
+  with Matched Pairs." cemmap working paper CWP19/19, The Institute for Fiscal
+  Studies and Department of Economics, UCL; the paper is dated April 23, 2019.
+  The same paper as the BFI working paper under the phase 6b readings. The
+  published version (Journal of the American Statistical Association) was not
+  read, and its numbering differs: Bai, Liu, Shaikh and Tabord-Meehan (p. 14)
+  call the adjusted variance "equation (28) of Bai et al. (2022)"
+  (`bai2026efficiency`), where this version numbers it (20).
+- Read: printed pp. 1-16 (sections 1 to 5 and Tables 1 to 3; the PDF page
+  number minus two). The appendix, with the proofs and Lemmas 6.3 to 6.5, was
+  not read.
+- Used for:
+  - Setup (section 2, pp. 2-4): 2n units drawn i.i.d.; pairs {pi(2j - 1),
+    pi(2j)}, j = 1..n. Assumption 2.1 (pp. 2-3): 0 < E[Var[Y(d) | X]],
+    E[Y(d)^2] finite, and E[Y(d) | X = x] and E[Y(d)^2 | X = x] Lipschitz.
+    Assumption 2.2 (p. 3): given the covariates, the pairs' assignments are
+    i.i.d. and uniform over {(0, 1), (1, 0)}. Assumption 2.3 (p. 3): (1/n)
+    sum_j |X_pi(2j) - X_pi(2j-1)|^r -> 0 in probability for r = 1, 2.
+    Assumption 2.4 (pp. 3-4): the same, squared, for the units of consecutive
+    pairs 2j - 1 and 2j ("pairing the pairs").
+  - Theorem 3.1 (p. 5): the two-sample t-test (eq. (9)) has limiting rejection
+    probability under the null at most alpha, strictly less unless
+    E[Y(1) + Y(0)] = E[Y(1) + Y(0) | X] with probability one (eq. (12)).
+  - Theorem 3.2 (pp. 6-7): the matched-pairs t-test (eq. (14)) likewise,
+    strictly less unless E[Y(1) - Y(0)] = E[Y(1) - Y(0) | X] with probability
+    one (eq. (17)); Remark 3.3 (p. 7): (17) holds whenever the effect
+    Y(1) - Y(0) is constant. Remark 3.5 (p. 7): OLS on treatment and pair
+    fixed effects gives the difference in means, and its
+    heteroskedasticity-consistent variance is the matched-pairs one.
+  - Eq. (19) (p. 8): sqrt(n)(Delta_hat - Delta(Q)) -> N(0, nu^2) with
+    nu^2 = Var[Y(1)] + Var[Y(0)] - (1/2) E[((E[Y(1) | X] - E[Y(1)]) +
+    (E[Y(0) | X] - E[Y(0)]))^2], stated in the text as the content of their
+    Lemma 6.4 (appendix, not read).
+  - Eqs. (20)-(22) (p. 8): nu_hat^2 = tau_hat^2 - (lambda_hat^2 +
+    Delta_hat^2) / 2, tau_hat^2 = (1/n) sum_j (Y_pi(2j) - Y_pi(2j-1))^2,
+    lambda_hat^2 = (2/n) sum_{j <= floor(n/2)} (Y_pi(4j-3) - Y_pi(4j-2))
+    (Y_pi(4j-1) - Y_pi(4j)) (D_pi(4j-3) - D_pi(4j-2)) (D_pi(4j-1) -
+    D_pi(4j)). With d_j pair j's treated outcome minus its control outcome,
+    tau_hat^2 = mean_j d_j^2 and lambda_hat^2 = (2/n) sum_j d_{2j-1} d_{2j}.
+  - Theorem 3.3 (p. 8): under Assumption 2.1 and Assumptions 2.2-2.4,
+    sqrt(n)(Delta_hat - Delta(Q)) / nu_hat -> N(0, 1), so the adjusted t-test
+    (eqs. (23)-(24)) has limiting rejection probability alpha under the null.
+  - Remark 3.7 (p. 9): a second consistent estimator of nu^2 (eq. (27)).
+  - Section 3.4 (pp. 9-11): randomization tests that permute treatment within
+    pairs (eqs. (28)-(29)). Remark 3.8 (p. 10): the identity and B - 1 drawn
+    permutations may replace the full group. Theorem 3.4 (p. 10): with any
+    statistic, the test has level alpha in finite samples for the null that
+    Y(1) | X and Y(0) | X have one distribution (eq. (30)). Theorem 3.5
+    (pp. 10-11): with the statistic |T_adj| (eq. (24) at Delta_0 = 0), the
+    test has limiting rejection probability alpha under Delta(Q) = 0, under
+    Assumption 2.1 and Assumptions 2.2-2.4. Remark 3.10 (p. 11): a null
+    Delta_0 by Y - D Delta_0. Remark 3.11 (p. 11): with |sqrt(n) Delta_hat|,
+    or studentized by eq. (27)'s estimator, the test behaves like the
+    matched-pairs t-test: limiting rejection probability at most alpha, and
+    below it unless (17) holds.
+  - Theorem 4.1 (pp. 11-12): with a scalar X and E[X^2] finite, pairing
+    neighbours in sorted order of X satisfies Assumptions 2.3-2.4. Theorems
+    4.2-4.3 (p. 12): with X in [0, 1]^k, a pairing that minimizes (1/n) sum_j
+    |X_pi(2j-1) - X_pi(2j)| satisfies 2.3, and re-ordering its pairs by a
+    pairing of their midpoints (eqs. (36)-(38)) adds 2.4.
+  - Section 5 (pp. 13-15) and Tables 1 and 3 (p. 16): Models 1-9 (p. 13),
+    n = 100, alpha = 0.05, 10^4 replications, B = 1000; in their simulations
+    the adjusted t-test is the most powerful of the tests considered, and
+    the adjusted randomization test nearly as powerful (p. 15). Tables 1 and
+    3 give Models 1-6 the same settings (gamma = 1, sigma_1 = 1) and differ
+    only in Models 7-9's, so for Models 1-6 they are two runs of one design.
+    Table 1's Models 1-6 are reproduced in `inference_brs.py`; Table 3's
+    rows for them are the paper's second run in the roadmap (phase 5b).
+- Checks: none second-hand. Every Table 1 value for Models 1-6 used in
+  `inference_brs.py`, and the Table 3 values quoted in the roadmap, were
+  checked digit by digit against p. 16, as were the definitions of Models
+  1-6 (p. 13) against `inference_brs.potential_outcomes`.
