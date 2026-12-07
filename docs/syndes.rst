@@ -1310,6 +1310,35 @@ search that reaches it returns its best design with
 ``status="work_limit"``, the smallest bound it left open, the gap to it, and a
 ``SYNDESSolveWarning``; ``raw_results["work"]`` is the work done.
 
+``noise_stop_block=L`` stops this search at the pre-period's resolution, by the
+two-way search's rule (the noise stop in "The two-way design above the
+candidate limit"). The search runs exact for one modelled second, then
+estimates the noise once, at the design it holds (or at the first it finds
+after); a search that closes sooner is exact and pays nothing for the
+estimate. The design the search starts from, the forced units and the units
+with the best root fits, is a poor place to estimate it: on the panels below it
+was 0.06 to 6.1 percent above the optimum, inside the stop's gap on every one,
+and a stop estimated there returned it. A neighbour's cost is the per-unit cost, with
+each treated unit's donor exclusions applied on the whole pre-period and in
+every refit, and a neighbour that leaves a treated unit without a donor has no
+cost and is left out. A node then goes once its bound reaches :math:`(1 - r)`
+times the incumbent. Every node discarded had a bound at or above
+:math:`(1 - r)` times the design returned, so that design lies within
+:math:`1/(1 - r)` of the optimum, and the smallest bound discarded under the
+incumbent enters ``lower_bound``, which stays a bound on it. A search that
+closes reports ``status="optimal"`` with the gap to that bound, at most
+:math:`r`, and ``raw_results`` carries the same noise fields as two-way.
+
+The stop is measured on the per-unit panels of
+`benchmarks/studies/design_noise <https://github.com/jgreathouse9/mlsynth/tree/main/benchmarks/studies/design_noise>`_:
+GeoLift's 40 markets with ten treated and blocks of seven days, and six panels
+of 20 or 40 units around a common shock with ten treated. Where the exact search
+took 9.3 to 36.0 seconds (four of the seven), the stop took 3.3 to 7.7, the
+noise estimate included, and its designs were 0 to 0.19 percent above the
+optimum. On the 40-unit panels the exact search took 0.8 to 5.2 seconds and the
+stop 3.7 to 4.7, nearly all of it the estimate, which prices each of the 300
+one-swap neighbours. The noise was 1.0 to 3.9 percent of the design's cost.
+
 Each fit is a simplex least-squares problem, solved by the active-set solver
 with its convergence checked, on the panel centred within each period and
 divided by its root mean square. Both changes leave every fit's optimum where
