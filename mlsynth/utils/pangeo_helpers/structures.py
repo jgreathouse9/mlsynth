@@ -404,8 +404,9 @@ class SpendBalanceReport:
     ``S_k+`` and ``S_k-``, and its fair coin treats one of them, so the treated halves' spend is
     ``B0 + sum_k A_k g_k / 2`` with ``B0 = sum_k (S_k+ + S_k-) / 2``, ``g_k = S_k+ - S_k-`` and ``A_k = +-1``
     independent. Over the coins its mean is ``B0``, half of ``total``. A go-dark test cuts each treated market's whole
-    spend, so the cut is the treated spend and moves with the coins by as much as this report says; a heavy-up whose
-    extra spend is in proportion to the treated markets' spend divides a fixed budget by it.
+    spend, so the cut is the treated spend and moves with the coins by as much as this report says. A heavy-up that
+    raises every treated market's spend by one proportion ``r`` spends a fixed budget ``B`` at ``r = B / treated``, so
+    its ``r`` moves with the coins the same way.
 
     Attributes
     ----------

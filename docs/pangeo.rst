@@ -1527,6 +1527,92 @@ On the grid above:
    separate_halves=False: expected 0.65, between the halves of a pair 0.29, inside a half 0.00
    separate_halves=True: expected 0.41, between the halves of a pair 0.00, inside a half 0.18
 
+Spend balance
+^^^^^^^^^^^^^
+
+An advertising test changes spend: a heavy-up adds spend in the treated
+markets, and a go-dark turns their spend off. The supergeo paper's variance,
+:math:`\operatorname{Var}(\widehat\theta) = B^{-2} \sum_k (Z_{k+} -
+Z_{k-})^2` (Chen et al., arXiv:2301.12044v1, section 2, eq. (3)), divides by a
+budget :math:`B` that the assignment does not move: the treated markets'
+spend less the control markets' is the same :math:`B` under every
+assignment (section 2, Assumption 2, "Fixed budget"). A heavy-up whose total
+is set in advance meets it. A go-dark does not: the spend it removes is the
+treated markets' whole spend, the spend of whichever half each pair's coin
+treats. A heavy-up that raises every treated market's spend by one
+proportion :math:`r` (Assumption 4, "Proportional spend") keeps :math:`B`
+fixed by setting :math:`r` after the draw, at :math:`B` over the treated
+markets' spend, so :math:`r` moves with the coins instead (section 2.2).
+
+Given ``spend_col``, the design reads each designed market's spend summed
+over the pre-period rows, the panel's record of the spend a go-dark would
+cut. Write :math:`S_{k+}` and :math:`S_{k-}` for the spend of pair
+:math:`k`'s two halves (a supergeo's spend is its markets' summed) and
+:math:`A_k \in \{-1, +1\}` for its coin, :math:`+1` when it treats the
+:math:`+` half. The treated halves' spend is
+
+.. math::
+   :label: treatedspend
+
+   B(A) = B_0 + \frac{1}{2} \sum_k A_k g_k, \qquad
+   B_0 = \frac{1}{2} \sum_k (S_{k+} + S_{k-}), \qquad g_k = S_{k+} - S_{k-}.
+
+The coins are independent and fair, so over them :math:`B(A)` has mean
+:math:`B_0`, half the designed markets' spend; it ranges over
+:math:`[\sum_k \min(S_{k+}, S_{k-}),\ \sum_k \max(S_{k+}, S_{k-})]`, since
+each pair's term reaches either end on its own coin; and its standard
+deviation is :math:`\frac{1}{2} (\sum_k g_k^2)^{1/2}`. A pair whose halves
+spend alike moves the cut little whatever its coin; a pair with a heavy
+spender in one half moves it by half the gap.
+
+``results.spend_balance`` holds a ``program`` report and one per arm in
+``arms``, each a
+:class:`~mlsynth.utils.pangeo_helpers.structures.SpendBalanceReport`:
+``total`` (:math:`2 B_0`), ``treated`` (:math:`B(A)` under the coins drawn),
+``least`` and ``most`` (the range), ``sd``, ``largest_gap`` (the largest
+:math:`|g_k| / (S_{k+} + S_{k-})`), ``n_pairs``, ``periods``, and four of
+them as shares of ``total`` (``share``, ``share_least``, ``share_most``,
+``share_sd``). The shares do not depend on the window's length; the amounts
+are over its ``periods`` periods. The arms' coins are independent, so the
+program's range and variance are the arms' added. A market in no pair (an
+odd arm's excluded market) is outside the measure.
+
+The design does not read spend, so the report describes the design chosen on
+the outcome alone. Spend is an amount paid: a negative value in the design
+window is refused, naming the market and the period, and a missing or
+non-finite one is refused as the outcome's is. Without ``post_col`` the whole
+panel is the design window and ``spend_col`` gives the report alone; with
+it, the post rows also give the incremental return on ad spend (*Inference*
+below).
+
+.. code-block:: python
+
+   import numpy as np
+   from mlsynth import PANGEO
+   from mlsynth.utils.pangeo_helpers import make_seasonal_sales_panel
+
+   df = make_seasonal_sales_panel(units_per_arm=12, arms=("A",), T=104, seed=0)
+   rng = np.random.default_rng(1)
+   level = {u: rng.uniform(1.0, 50.0) for u in df["unit"].unique()}
+   df["spend"] = df["unit"].map(level) * rng.uniform(0.8, 1.2, size=len(df))
+
+   res = PANGEO({"df": df, "outcome": "sales", "arm": "arm", "unitid": "unit",
+                 "time": "time", "max_supergeo_size": 2, "spend_col": "spend",
+                 "display_graphs": False}).fit()
+   sb = res.spend_balance.program
+   print(f"treated {sb.share:.2f} of the designed spend, {sb.share_least:.2f} "
+         f"to {sb.share_most:.2f} over the coins, standard deviation "
+         f"{sb.share_sd:.2f}; largest pair gap {sb.largest_gap:.2f}")
+
+.. code-block:: text
+
+   treated 0.39 of the designed spend, 0.39 to 0.61 over the coins, standard deviation 0.08; largest pair gap 0.49
+
+The design holds three pairs, so there are eight assignments, and these
+coins drew the one with the least spend: a go-dark would cut 39% of the
+designed markets' spend, against 50% on average over the coins and 61% at
+most.
+
 Stage 2 --- evaluation by Augmented DiD
 ---------------------------------------
 
@@ -1906,7 +1992,8 @@ the same flat surface as any estimation-stage method
 (``.att``, ``.counterfactual``, ``.gap``, ``.att_ci``), while the richer
 per-pair, per-arm and design-based numbers remain on ``results.effects``.
 With ``adjacency``, ``results.border_share`` carries each arm's border share
-(*Border share* above).
+(*Border share* above). With ``spend_col``, ``results.spend_balance`` carries
+how the treated halves' spend varies with the coins (*Spend balance* above).
 
 Validity envelope (smoke tests)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2045,6 +2132,10 @@ Helper Modules
    :undoc-members:
 
 .. automodule:: mlsynth.utils.pangeo_helpers.border
+   :members:
+   :undoc-members:
+
+.. automodule:: mlsynth.utils.pangeo_helpers.spend
    :members:
    :undoc-members:
 
