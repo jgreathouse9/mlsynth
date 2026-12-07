@@ -28319,8 +28319,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-marex-node-bound-is-not-relaxed"
-  find = "                 \"return cut is not None and bound > cut * (1 - RTOL)\"),"
-  replace = "                 \"return cut is not None and bound > cut  # (1 - RTOL)\"),"
+  find = "                 'if bound > cut * state[\"keep\"] * (1 - RTOL):'),"
+  replace = "                 'if bound > cut * state[\"keep\"]:  # (1 - RTOL)'),"
   models = "the relaxed comparison patched in at MAREX's pricing site only: on a panel that is priced set by set the stop still works, and on the study's panels, which the search bounds node by node, it does nothing"
 
   [[target.mutant]]
