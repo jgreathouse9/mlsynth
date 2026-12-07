@@ -67,12 +67,13 @@ from mlsynth.utils.pangeo_helpers.noise import NOISE_SES, check_block
 #: The probe's first work limit, in modelled seconds; doubled until the search returns a design.
 PROBE_WORK = 1.0
 
-#: The module and its prune sites: a node's bound against the cut, and a set's bound when a subtree is priced.
+#: The module and its prune sites: a node's bound, and a set's bound when a subtree is priced, each against the cut
+#: scaled by the library's own stop, which is one while that stop is off, as it is here.
 MAREX_PATCH = ("mlsynth.utils.marex_helpers.branch",
-               (("return cut is not None and bound > cut",
-                 "return cut is not None and bound > cut * (1 - RTOL)"),
-                ("if cut is not None and priced[i] > round_up(cut):",
-                 "if cut is not None and priced[i] > round_up(cut * (1 - RTOL)):")))
+               (('if bound > cut * state["keep"]:',
+                 'if bound > cut * state["keep"] * (1 - RTOL):'),
+                ('if cut is not None and priced[i] > round_up(cut * state["keep"]):',
+                 'if cut is not None and priced[i] > round_up(cut * state["keep"] * (1 - RTOL)):')))
 #: The module and its one prune site: a node's bound against the cut, which is the incumbent with the library's own
 #: stop off, as it is here.
 PER_UNIT_PATCH = ("mlsynth.utils.syndes_helpers.per_unit_exact",

@@ -186,6 +186,7 @@ from ...exceptions import MlsynthConfigError, MlsynthEstimationError
 from ..solvers.active_set import solve_simplex_qp
 from ..syndes_helpers.enumeration import SearchSpace
 from ..syndes_helpers.exact import SubsetFilter
+from ..syndes_helpers.noise import check_block
 from .diagnostics import MAREXSearchWarning, SearchReport
 from .formulation import (
     WEIGHT_FLOOR,
@@ -1682,7 +1683,7 @@ def _designs(
     xi=0.0, lambda1_unit=0.0, lambda2_unit=0.0, costs=None, budget=None,
     covariates=None, covariate_weight=1.0, standardize=False,
     restrictions=None, top_k=1, control_penalty=0.0, certify=False,
-    market_costs=None, max_total_cost=None, verbose=False,
+    market_costs=None, max_total_cost=None, verbose=False, noise_stop_block=None,
 ) -> List[Dict[str, Any]]:
     if design not in EXACT_DESIGNS:
         raise MlsynthConfigError(
@@ -1724,6 +1725,14 @@ def _designs(
             "treated set, which that certificate does not cover; use "
             "certify=False. The combination step is exact over the clusters' "
             "lists on its own.")
+    if noise_stop_block is not None:
+        if spanning or top_k != 1:
+            raise MlsynthConfigError(
+                "noise_stop_block stops each cluster's branch and bound at one design "
+                "within its gap of the optimum. The solution pool (top_K > 1) and a "
+                "total-cost budget across clusters take a cluster's lower-ranked "
+                "designs, which the stopped search does not keep.")
+        check_block(noise_stop_block, T_fit)
 
     setups: List[Dict[str, Any]] = []
     for k_idx, lab in enumerate(cluster_labels):
@@ -1778,12 +1787,20 @@ def _designs(
                     f"weighted-average cost constraint; use backend='mip', or "
                     f"narrow the design.")
             if design in SEPARABLE_DESIGNS and n_cand > CANDIDATE_LIMIT:
+                from . import noise as noise_mod
                 from .branch import branch_and_bound
+                stop = None if noise_stop_block is None else noise_mod.noise_stop(
+                    s["B"], s["A"], T_fit, noise_stop_block, linear_treated=s["a"],
+                    linear_control=s["b"], donor_exclusion=s["donors"],
+                    accepts=filt.accepts)
                 clock = time.perf_counter()
                 found = branch_and_bound(
                     s["B"], s["A"], sizes, filt=filt, linear_treated=s["a"],
                     linear_control=s["b"], donor_exclusion=s["donors"],
-                    top_k=length, verbose=verbose)
+                    top_k=length, verbose=verbose, noise=stop)
+                if stop is not None and stop.noise is not None:
+                    report.noise = dataclasses.replace(stop.noise, design=tuple(
+                        int(members[j]) for j in stop.noise.design))
                 designs, cert = found.designs, found.certificate
                 report.timing["branch_and_bound"] = time.perf_counter() - clock
                 report.counts.update(candidates=n_cand, bnb_bounds=found.lifts,
@@ -1920,6 +1937,11 @@ def solve_design_exact(Y_full, T0, clusters, **kwargs) -> Dict[str, Any]:
     With ``certify=True`` the dict also holds ``"certificate"``, one
     :class:`~mlsynth.utils.marex_helpers.certify.ClusterCertificate` per
     cluster label, its unresolved sets in global unit indices.
+    ``noise_stop_block=L`` stops each cluster's branch and bound within two
+    noises of the optimum (:mod:`mlsynth.utils.marex_helpers.noise`), the noise
+    estimated at its first design with blocks of ``L`` periods left out; it is
+    refused under a total-cost budget across clusters, and ``L`` must leave two
+    blocks of the window's periods. A cluster that is enumerated stays exact.
     """
     return _designs(Y_full, T0, clusters, top_k=1, **kwargs)[0]
 

@@ -71,6 +71,7 @@ def solve_marex(
     certify=False,
     market_costs=None,
     max_total_cost=None,
+    noise_stop_block=None,
 ) -> MAREXResults:
     """Solve the MAREX design and return a frozen :class:`MAREXResults`.
 
@@ -87,6 +88,8 @@ def solve_marex(
     handing the MIQP to SCIP; it returns the same design dict, so everything
     after the solve is shared. With ``certify=True`` it also certifies the
     design's optimality gap (:mod:`mlsynth.utils.marex_helpers.certify`).
+    ``noise_stop_block`` stops its branch and bound within two noises of the
+    optimum (:mod:`mlsynth.utils.marex_helpers.noise`).
 
     ``market_costs`` (one per row of ``Y_full``) with ``max_total_cost`` caps the
     total cost of the treated markets, ``sum_j c_j z_j <= B``, on either backend.
@@ -122,6 +125,7 @@ def solve_marex(
         solve_kw.pop("solver")
         solve_kw["restrictions"] = restrictions
         solve_kw["certify"] = certify
+        solve_kw["noise_stop_block"] = noise_stop_block
         raw = solve_design_exact(**solve_kw)
     else:
         solve_kw["restrictions"] = restrictions
