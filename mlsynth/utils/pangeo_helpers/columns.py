@@ -1573,8 +1573,9 @@ def solve_exact(
     ``lp_seconds``; ``solve_seconds`` is the MIPs' total. An arm with no design, or with a group of non-finite cost,
     goes to one MIP over every group, which reports it as it reports the full enumeration.
 
-    Before any MIP, the exact-cover search (:mod:`.cover`) looks for the design and a proof that it is optimal,
-    placing at most ``search_node_limit`` groups (``cover.SEARCH_NODE_LIMIT`` when None; 0 skips it). It runs only
+    Before any MIP, the exact-cover search (:mod:`.cover`) looks for the design and a proof that it is optimal, the
+    proof placing at most ``search_node_limit`` groups (``cover.SEARCH_NODE_LIMIT`` when None; 0 skips the search)
+    and the start design's search at most ``cover.START_NODE_LIMIT``. It runs only
     with ``backend="auto"``: a backend named explicitly is a request for that MIP, and gets it. A proof returns
     the design with no MIP: ``backend`` is ``"search"``, ``mip_solves`` 0, ``dual_bound`` a rigorous lower bound on
     the optimum, ``objective_upper`` one above the design's exact cost and ``mip_gap`` the gap between them relative

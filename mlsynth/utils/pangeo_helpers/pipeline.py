@@ -511,8 +511,11 @@ def run_pangeo(
         the iterative cutoff; ``cover.POPMUSIC_NODE_LIMIT`` when None, 0 to
         skip it.
     search_node_limit : int, optional
-        Nodes the exact path's capped search may place (the start design's
-        search and the proof); ``cover.SEARCH_NODE_LIMIT`` when None.
+        Nodes the exact path's proof may place, and past the column limit
+        its quick search (at most ``cover.STREAMED_QUICK_LIMIT``); the start
+        design's search keeps its own cap (``cover.START_NODE_LIMIT``).
+        ``cover.SEARCH_NODE_LIMIT`` when None, 0 to skip the start design's
+        search and the proof.
     noise_stop_block : int, optional
         With an integer, the exact path's proof and certify rounds stop at
         the design cost's resolution, estimated by leaving out blocks of this
