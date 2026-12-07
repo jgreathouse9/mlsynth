@@ -59,13 +59,16 @@ makes the denominator a constant of the frozen design,
             {\\sum_{m\\in T}\\omega_m},
 
 with :math:`T_k` pair :math:`k`'s treated markets and :math:`T` every treated
-market of the program, so each arm is charged its share of the one budget
-(Chen, Doudchenko, Jiang, Stein and Ying, arXiv:2301.12044, Assumption 4,
-holds the budget fixed the same way). A common return :math:`\\theta` moves
-every pair's outcome contrast by :math:`\\theta` times its spend contrast, so
-the estimate's error is the numerator's noise over :math:`C`, and the minimum
-detectable return is the ATT's MDE over :math:`C` (their eq. 3 in this
-estimator's units). :math:`g` is ``spend_per_budget`` on each curve.
+market of the program, so each arm is charged its share of the one budget.
+A common return :math:`\\theta` moves every pair's outcome contrast by
+:math:`\\theta` times its spend contrast, so the estimate's error is the
+numerator's noise over :math:`C`, and the minimum detectable return is the
+ATT's MDE over :math:`C`. This is the closed form
+:math:`\\operatorname{Var}(\\widehat\\theta)=\\sum_k D_k^2/B^2` of Chen,
+Doudchenko, Jiang, Stein and Ying (2023), arXiv:2301.12044v1, section 2,
+eq. (3), p. 8, under a common return and a fixed budget (their Assumptions 1
+to 3), in this estimator's units. :math:`g` is ``spend_per_budget`` on each
+curve.
 """
 
 from __future__ import annotations

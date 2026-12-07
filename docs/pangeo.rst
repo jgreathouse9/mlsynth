@@ -1195,18 +1195,59 @@ percent of the treated baseline, by default at :math:`1-\beta=0.80` power
 for horizons :math:`X=2,\dots,12`; ``power_target``, ``power_alpha`` and
 ``power_post_periods`` configure this and ``compute_power=False`` skips it.
 
+With ``power_budget``, each MDE is also stated as a minimum detectable
+incremental return on ad spend (iROAS), ``MDEPoint.mde_iroas``. The budget
+:math:`B` is the planned total change in spend over the post periods across
+every treated geo of the program; for a go-dark test it is the size of the
+cut. The reported return divides the pairs' weighted outcome contrast by their
+weighted spend contrast (Return on ad spend, under Inference). The budget is
+taken to be spent on the treated geos in proportion to their weight
+(``weight_col``, or equally without it), so over :math:`X` periods the
+denominator is a constant of the frozen design,
+
+.. math::
+
+   C = \frac{B\,g}{X},
+   \qquad
+   g = \frac{\sum_p w_p \big(\sum_{i\in T_p}\omega_i^2 \big/ \sum_{i\in T_p}\omega_i\big)}
+            {\sum_{i\in T}\omega_i},
+
+with :math:`T_p` pair :math:`p`'s treated geos and :math:`T` every treated geo
+of the program, so each arm is charged its share of the one budget;
+:math:`g` is ``spend_per_budget`` on each curve. If every geo returns
+:math:`\theta` per unit of extra spend, every pair's outcome contrast moves by
+:math:`\theta` times its spend contrast, so the estimate's error is the
+outcome contrast's noise over :math:`C`, and
+
+.. math::
+
+   \mathrm{MDE}_{\mathrm{iROAS}}(X) = \frac{\mathrm{MDE}(X)}{C}
+     = \frac{X\,\mathrm{MDE}(X)}{B\,g}.
+
+This is the supergeo paper's closed form,
+:math:`\operatorname{Var}(\widehat\theta)=\sum_k D_k^2/B^2` with
+:math:`D_k` the difference between pair :math:`k`'s halves without treatment
+(Chen, Doudchenko, Jiang, Stein and Ying 2023, section 2, eq. (3), p. 8, under
+a common return and a fixed budget, their Assumptions 1 to 3), in this
+estimator's units, with the :math:`D_k` estimated from the held-out residuals
+above. ``results.power.budget_for_iroas(theta, X)`` inverts it: the budget at
+which :math:`\theta` is the minimum detectable return. It needs no
+``power_budget``.
+
 .. code-block:: python
 
    res = PANGEO({
        "df": df, "outcome": "sales", "arm": "arm",
        "unitid": "unit", "time": "time", "max_supergeo_size": 3,
+       "power_budget": 50_000.0,
    }).fit()
 
    pw = res.power
    print(f"serial correlation rho = {pw.serial_correlation:.2f}")
-   print(pw.summary())                       # MDE % by horizon: program + arms
+   print(pw.summary())                       # MDE % and iROAS by horizon: program + arms
    print(pw.program.mde_pct_by_horizon()[8]) # detectable % lift after 8 weeks
    print(pw.power_for_effect(effect_pct=5.0, post_periods=8))  # invert: power
+   print(pw.budget_for_iroas(2.0, post_periods=8))  # budget to detect an iROAS of 2
 
 Border share
 ^^^^^^^^^^^^
