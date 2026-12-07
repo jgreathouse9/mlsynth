@@ -46,6 +46,7 @@ from ..utils.pangeo_helpers.effects import (
 )
 from ..utils.pangeo_helpers.pipeline import run_pangeo
 from ..utils.pangeo_helpers.plotter import plot_pangeo
+from ..utils.pangeo_helpers.power import power_with_budget
 from ..utils.pangeo_helpers.setup import build_post_matrix, prepare_pangeo_inputs
 from ..utils.pangeo_helpers.structures import PangeoResults
 
@@ -170,6 +171,9 @@ class PANGEO:
             if self.config.adjacency is not None:
                 results = results.model_copy(update={
                     "border_share": compute_border_share(results, inputs.unit_names, self.config.adjacency)})
+            if self.config.power_budget is not None:
+                results = results.model_copy(update={
+                    "power": power_with_budget(results.power, self.config.power_budget)})
 
             if post_df is not None and not post_df.empty:
                 Y_post, _ = build_post_matrix(

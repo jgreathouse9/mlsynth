@@ -29404,3 +29404,129 @@ timeout = 600.0
   find = "                \"lift_pct\": 100.0 * f.estimate if f else math.nan,"
   replace = "                \"lift_pct\": 100.0 * r.lift if f else math.nan,"
   models = "the strata table's Trimmed Match lift filled from the ratio lift"
+
+[[target]]
+name = "pangeo-iroas-power"
+module-path = "mlsynth/utils/pangeo_helpers/power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_iroas_power.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "budget-spread-equally-under-weights"
+  find = "    return sum(_pair_weight([u], unit_weights) ** 2 for u in treated) / _pair_weight(treated, unit_weights)"
+  replace = "    return 1.0"
+  models = "every treated market given the same spend under weight_col, so the denominator is not the effects' spend contrast"
+
+  [[target.mutant]]
+  id = "each-arm-charged-the-whole-budget"
+  find = "    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult, treated_weight)"
+  replace = "    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult, sum(_pair_weight(list(p.treatment), unit_weights) for p in arm_designs[arm].pairs))"
+  models = "each arm's spend per unit of budget taken over its own treated weight, as if every arm had the program's budget"
+
+  [[target.mutant]]
+  id = "budget-spread-over-controls-too"
+  find = "    treated_weight = sum(_pair_weight(list(p.treatment), unit_weights)"
+  replace = "    treated_weight = sum(_pair_weight(list(p.treatment) + list(p.control), unit_weights)"
+  models = "the budget spread over every market of the design, controls included"
+
+  [[target.mutant]]
+  id = "pairs-weighted-equally-in-the-spend-scale"
+  find = "    spend_per_budget = float(w @ np.array([p[\"spend_share\"] for p in pairs])) / treated_weight"
+  replace = "    spend_per_budget = float(np.mean([p[\"spend_share\"] for p in pairs])) / treated_weight"
+  models = "the level's spend contrast averaged over pairs without the pair weights the reported return uses"
+
+  [[target.mutant]]
+  id = "budget-read-as-per-period"
+  find = "mde_iroas=float(pt.mde_absolute * pt.post_periods / (budget * c.spend_per_budget))"
+  replace = "mde_iroas=float(pt.mde_absolute / (budget * c.spend_per_budget))"
+  models = "the budget taken as a spend per post period, so the return does not grow with the horizon the budget is spread over"
+
+  [[target.mutant]]
+  id = "budget-for-a-return-read-as-per-period"
+  find = "        return float(pt.mde_absolute * pt.post_periods / (iroas * curve.spend_per_budget))"
+  replace = "        return float(pt.mde_absolute / (iroas * curve.spend_per_budget))"
+  models = "the budget for a target return computed per post period, not over the horizon"
+
+  [[target.mutant]]
+  id = "an-unevaluated-horizon-answered-with-the-last"
+  find = "        if pt is None:\n            return float(\"nan\")\n        return float(pt.mde_absolute"
+  replace = "        if pt is None:\n            pt = curve.points[-1]\n        return float(pt.mde_absolute"
+  models = "a horizon the analysis did not evaluate given the last horizon's budget"
+
+  [[target.mutant]]
+  id = "a-non-positive-return-accepted"
+  find = "        if not (np.isfinite(iroas) and iroas > 0.0):"
+  replace = "        if not np.isfinite(iroas):"
+  models = "a zero or negative target return accepted, giving an infinite or negative budget"
+
+  [[target.mutant]]
+  id = "a-non-positive-budget-accepted"
+  find = "    if not (np.isfinite(budget) and budget > 0.0):"
+  replace = "    if not np.isfinite(budget):"
+  models = "a zero or negative budget accepted, giving negative or infinite minimum detectable returns"
+
+  [[target.mutant]]
+  id = "the-budget-not-recorded"
+  find = "                   budget=budget)"
+  replace = "                   budget=power.budget)"
+  models = "the returns filled in while the analysis still reads as having no budget, so the summary drops them"
+
+  [[target.mutant]]
+  id = "the-arms-left-without-the-return"
+  find = "arms={a: curve(c) for a, c in power.arms.items()},"
+  replace = "arms=power.arms,"
+  models = "the minimum detectable return filled in for the program only"
+
+  [[target.mutant]]
+  id = "compute-drops-the-budget"
+  find = "    return power if budget is None else power_with_budget(power, budget)"
+  replace = "    return power"
+  models = "compute_pangeo_power accepting a budget and returning the analysis without it"
+
+  [[target.mutant]]
+  id = "summary-drops-the-arms-return"
+  find = "                data[f\"arm_{arm}_mde_iroas\"] = [pt.mde_iroas for pt in curve.points]"
+  replace = "                pass"
+  models = "the summary carrying the program's minimum detectable return and no arm's"
+
+  [[target.mutant]]
+  id = "summary-reports-a-return-without-a-budget"
+  find = "        if self.budget is not None:\n            data[\"program_mde_iroas\"]"
+  replace = "        if True:\n            data[\"program_mde_iroas\"]"
+  models = "a column of nan returns in the summary of an analysis given no budget"
+
+  [[target.mutant]]
+  id = "an-empty-level-spends-nothing"
+  find = "    spend_per_budget: float = float(\"nan\")"
+  replace = "    spend_per_budget: float = 0.0"
+  models = "a level with no treated market given a spend scale of zero, so a budget divides by it"
+
+[[target]]
+name = "pangeo-iroas-power-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_iroas_power.py -q -p no:cacheprovider -x -W ignore -k config"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "power-budget-without-power-accepted"
+  find = "        if self.power_budget is not None and not self.compute_power:"
+  replace = "        if False:"
+  models = "a budget accepted with the power analysis switched off, where it states nothing"
+
+  [[target.mutant]]
+  id = "power-budget-bounds-dropped"
+  find = "        default=None, gt=0.0, allow_inf_nan=False,\n        description=\"Planned total change in spend"
+  replace = "        default=None,\n        description=\"Planned total change in spend"
+  models = "a zero, negative or infinite budget accepted by the config"
+
+[[target]]
+name = "pangeo-iroas-power-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_iroas_power.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-estimator-ignores-the-budget"
+  find = "            if self.config.power_budget is not None:"
+  replace = "            if False:"
+  models = "power_budget validated and then never applied to the result's power analysis"
