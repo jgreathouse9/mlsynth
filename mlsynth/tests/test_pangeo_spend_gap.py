@@ -730,8 +730,8 @@ def test_by_default_the_spend_does_not_change_the_design():
 
 
 def _ladder(n=8):
-    """Markets spending 1, 2, ..., n: every pair's gap is at least 1/3 (markets 1 and 2), while halves of two
-    markets balance ({1, 4} | {2, 3} spend 5 each)."""
+    """Markets spending 1, 2, ..., n: every design of pairs holds a pair at least 1/3 apart (the pair with market 1,
+    whose nearest is market 2), while halves of two markets balance ({1, 4} | {2, 3} spend 5 each)."""
     return _with_levels(_panel(n, seed=12), [float(k) for k in range(1, n + 1)])
 
 
