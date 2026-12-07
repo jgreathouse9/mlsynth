@@ -31095,8 +31095,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-standard-error-weights-once"
-  find = "            a2 = wn ** 2 * np.mean(h ** 2, axis=0)"
-  replace = "            a2 = wn * np.mean(h ** 2, axis=0)"
+  find = "            a2 = wn ** 2 * np.mean(h ** 2, axis=0)\n            se = float(np.sqrt(np.sum(a2)))"
+  replace = "            a2 = wn * np.mean(h ** 2, axis=0)\n            se = float(np.sqrt(np.sum(a2)))"
   models = "a held-out standard error that weights each pair's variance by w_k, not w_k^2, so the measured multiplier divides by the wrong spread"
 
   [[target.mutant]]
@@ -31146,3 +31146,9 @@ timeout = 600.0
   find = '            if value in ("True", "False"):'
   replace = "            if False:"
   models = "a log's True and False read back as text, so a row's exact flag is always truthy"
+
+  [[target.mutant]]
+  id = "the-models-standard-error-weights-once"
+  find = "            a2 = wn ** 2 * np.mean(h ** 2, axis=0)\n            r = gaussian("
+  replace = "            a2 = wn * np.mean(h ** 2, axis=0)\n            r = gaussian("
+  models = "the model's standard error weighting each pair's variance by w_k, not w_k^2, so its rows no longer describe held_out's subsets"

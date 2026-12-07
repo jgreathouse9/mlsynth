@@ -111,6 +111,14 @@ def test_the_multiplier_is_the_infimum_of_the_effects_reaching_the_power(rows, p
         assert pf.power_at(lo, hi, tau - 1e-9 * max(1.0, tau)) < power
 
 
+def test_a_draw_whose_interval_lies_below_minus_tau_counts_toward_the_power():
+    """Two draws reject at every tau below 2.5, their intervals lying below -tau, and two more once tau passes 1, so
+    three quarters of the draws reject just past tau = 1, not first past tau = 3."""
+    lo, hi = np.array([-3.0, -3.0, -1.0, -1.0]), np.array([-2.5, -2.5, 2.0, 2.0])
+    assert pf.power_at(lo, hi, 0.0) == 0.5
+    assert pf.required_multiplier(lo, hi, 1.0, 0.75) == pytest.approx(1.0)
+
+
 def test_an_effect_at_the_end_of_an_interval_is_not_rejected():
     """The library's inverted interval accepts both ends, so -tau equal to an end does not reject."""
     assert pf.power_at([-1.0], [1.0], 1.0) == 0.0
