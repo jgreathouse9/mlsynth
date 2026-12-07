@@ -419,6 +419,16 @@ class PANGEOConfig(BaseModel):
         default_factory=lambda: list(range(2, 13)),
         description="Post-period horizons (X) to evaluate the MDE at "
                     "(default 2..12).")
+    power_budget: Optional[float] = Field(
+        default=None, gt=0.0, allow_inf_nan=False,
+        description="Planned total change in spend over the post periods, "
+                    "across every treated market of the program (a cut for a "
+                    "go-dark test, given as its size). With it, each MDE is "
+                    "also stated as a minimum detectable incremental return "
+                    "on ad spend, the budget spread over the treated markets "
+                    "in proportion to weight_col (equally without it); "
+                    "results.power.budget_for_iroas gives the budget for a "
+                    "target return without it. Needs compute_power.")
     att_augment: bool = Field(
         default=True,
         description="Use the augmented DiD (free control-scale coefficient "
@@ -483,6 +493,14 @@ class PANGEOConfig(BaseModel):
             raise ValueError(f"{', '.join(sorted(given))} need trimmed_match=True.")
         if self.trim_rate is not None and self.trim_rate > self.max_trim_rate:
             raise ValueError(f"trim_rate {self.trim_rate} exceeds max_trim_rate {self.max_trim_rate}.")
+        return self
+
+    @model_validator(mode="after")
+    def _power_budget_needs_the_power_analysis(self) -> "PANGEOConfig":
+        """The budget states the power analysis's MDEs as returns on spend, and there are none without it."""
+        if self.power_budget is not None and not self.compute_power:
+            raise ValueError("power_budget needs compute_power=True: it states the power analysis's MDEs as returns "
+                             "on spend.")
         return self
 
     @model_validator(mode="after")

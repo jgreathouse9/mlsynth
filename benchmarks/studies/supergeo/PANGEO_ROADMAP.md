@@ -2021,6 +2021,17 @@ is evaluated on decides whether the number means anything.
 - Acceptance: the closed form against simulation on the same windows; a placebo
   study on held-out windows showing whether the cross-validated choices beat the
   in-sample ones in RMSE.
+- Built (the closed form, in the estimator's units): `power_budget` states
+  every MDE of the power analysis as a minimum detectable iROAS
+  (`MDEPoint.mde_iroas`), and `results.power.budget_for_iroas` gives the budget
+  for a target iROAS. The reported ratio's denominator is sum w dS; a budget B
+  spent over X periods on the treated geos in proportion to their weight
+  (equally without `weight_col`) makes it B g / X, g a constant of the frozen
+  design (`spend_per_budget`), each arm charged its share of the one budget.
+  The minimum detectable iROAS is the ATT's MDE over it, the ATT's MDE already
+  coming from the held-out window. The tests check the denominator against the
+  effects' own spend contrasts. The closed form against simulation is phase
+  7's `pangeo_power.py`.
 
 ### Phase 5b: designs on a prognostic index (Bai 2022)
 

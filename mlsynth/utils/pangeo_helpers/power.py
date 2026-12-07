@@ -43,18 +43,44 @@ arm count multiplies the effective sample size -- which is *why* pooling to
 the program level detects far smaller effects than any one small arm could.
 Cross-pair common shocks within an arm are ignored (a mild optimism; a
 placebo-in-time engine would absorb them).
+
+Given a budget, each MDE is also stated as a minimum detectable incremental
+return on ad spend (iROAS; PANGEO_ROADMAP.md, phase 5). The reported return
+is :math:`\\sum_k w_k d^{Y}_k / \\sum_k w_k d^{S}_k` (``effects._ratio_inference``),
+each pair's contrasts weighted means over its halves' markets. A budget
+:math:`B` spent over the ``X`` post periods on the treated markets in
+proportion to their aggregation weight (equally without ``weight_col``)
+makes the denominator a constant of the frozen design,
+
+.. math::
+
+   C = \\frac{B\\,g}{X}, \\qquad
+   g = \\frac{\\sum_k w_k \\big(\\sum_{m\\in T_k}\\omega_m^2 / \\sum_{m\\in T_k}\\omega_m\\big)}
+            {\\sum_{m\\in T}\\omega_m},
+
+with :math:`T_k` pair :math:`k`'s treated markets and :math:`T` every treated
+market of the program, so each arm is charged its share of the one budget.
+A common return :math:`\\theta` moves every pair's outcome contrast by
+:math:`\\theta` times its spend contrast, so the estimate's error is the
+numerator's noise over :math:`C`, and the minimum detectable return is the
+ATT's MDE over :math:`C`. This is the closed form
+:math:`\\operatorname{Var}(\\widehat\\theta)=\\sum_k D_k^2/B^2` of Chen,
+Doudchenko, Jiang, Stein and Ying (2023), arXiv:2301.12044v1, section 2,
+eq. (3), p. 8, under a common return and a fixed budget (their Assumptions 1
+to 3), in this estimator's units. :math:`g` is ``spend_per_budget`` on each
+curve.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
-from ...exceptions import MlsynthDataError
+from ...exceptions import MlsynthConfigError, MlsynthDataError
 
 
 @dataclass(frozen=True)
@@ -71,12 +97,17 @@ class MDEPoint:
         MDE as a percentage of the baseline outcome level.
     se : float
         Standard error of the ``X``-period ATT under the design.
+    mde_iroas : float
+        Minimum detectable incremental return on ad spend at the power
+        analysis's budget, ``mde_absolute * X / (budget * spend_per_budget)``;
+        ``nan`` without a budget.
     """
 
     post_periods: int
     mde_absolute: float
     mde_pct: float
     se: float
+    mde_iroas: float = float("nan")
 
 
 @dataclass(frozen=True)
@@ -95,6 +126,11 @@ class PowerCurve:
         Number of supergeo pairs contributing.
     points : list of MDEPoint
         One entry per post-period horizon.
+    spend_per_budget : float
+        The level's spend contrast per unit of budget per post period,
+        :math:`g` of the module docstring: a budget ``B`` spent over ``X``
+        periods gives the reported return the denominator ``B g / X``.
+        ``nan`` for a level with no treated market.
     """
 
     level: str
@@ -102,6 +138,7 @@ class PowerCurve:
     n_treated: int
     n_pairs: int
     points: List[MDEPoint]
+    spend_per_budget: float = float("nan")
 
     def mde_pct_by_horizon(self) -> Dict[int, float]:
         """``{post_periods: mde_pct}`` for quick lookup."""
@@ -127,6 +164,10 @@ class PangeoPower:
     serial_correlation : float
         Pooled lag-1 (AR(1)) autocorrelation of the gap residuals used to
         inflate the variance for serial dependence.
+    budget : float or None
+        The budget the minimum detectable returns (``MDEPoint.mde_iroas``)
+        are stated at: the total change in spend over the post periods,
+        across every treated market of the program; ``None`` without one.
     """
 
     program: PowerCurve
@@ -136,18 +177,43 @@ class PangeoPower:
     post_periods: List[int]
     serial_correlation: float
     metadata: Dict[str, Any] = field(default_factory=dict)
+    budget: Optional[float] = None
 
     def summary(self) -> pd.DataFrame:
-        """Tidy table of MDE (% of baseline) by horizon: program + each arm."""
+        """Tidy table of MDE (% of baseline) by horizon: program + each arm, with the minimum detectable return on
+        spend beside each when the analysis has a budget."""
         data: Dict[str, Any] = {
             "post_periods": list(self.post_periods),
             "program_mde_pct": [pt.mde_pct for pt in self.program.points],
             "program_mde_abs": [pt.mde_absolute for pt in self.program.points],
             "program_se": [pt.se for pt in self.program.points],
         }
+        if self.budget is not None:
+            data["program_mde_iroas"] = [pt.mde_iroas for pt in self.program.points]
         for arm, curve in self.arms.items():
             data[f"arm_{arm}_mde_pct"] = [pt.mde_pct for pt in curve.points]
+            if self.budget is not None:
+                data[f"arm_{arm}_mde_iroas"] = [pt.mde_iroas for pt in curve.points]
         return pd.DataFrame(data).set_index("post_periods")
+
+    def budget_for_iroas(self, iroas: float, post_periods: int, level: str = "program") -> float:
+        """The budget at which ``iroas`` is the minimum detectable return at horizon ``post_periods``:
+        ``mde_absolute * X / (iroas * spend_per_budget)``. It needs no budget on the analysis; ``nan`` for a horizon
+        not evaluated or a level with no treated market.
+
+        Raises
+        ------
+        MlsynthConfigError
+            If ``iroas`` is not finite and positive.
+        """
+        iroas = float(iroas)
+        if not (np.isfinite(iroas) and iroas > 0.0):
+            raise MlsynthConfigError(f"PANGEO power: iroas must be finite and positive, not {iroas!r}.")
+        curve = self.program if level == "program" else self.arms[level]
+        pt = next((p for p in curve.points if p.post_periods == post_periods), None)
+        if pt is None:
+            return float("nan")
+        return float(pt.mde_absolute * pt.post_periods / (iroas * curve.spend_per_budget))
 
     def power_for_effect(
         self, effect_pct: float, post_periods: int, level: str = "program",
@@ -201,7 +267,7 @@ def _pooled_ar1_rho(residual_series: Sequence[np.ndarray]) -> float:
 
 def _build_curve(
     level: str, pairs: List[dict], post_periods: Sequence[int],
-    rho: float, mult: float,
+    rho: float, mult: float, treated_weight: float,
 ) -> PowerCurve:
     n_treated = int(sum(p["n_t"] for p in pairs))
     if n_treated == 0:
@@ -210,6 +276,7 @@ def _build_curve(
                                     float("nan")) for X in post_periods])
     w = np.array([p["weight"] for p in pairs], dtype=float)
     w = w / w.sum()
+    spend_per_budget = float(w @ np.array([p["spend_share"] for p in pairs])) / treated_weight
     sigma2 = np.array([p["sigma2"] for p in pairs], dtype=float)
     T0 = np.array([p["T0"] for p in pairs], dtype=float)
     baselines = np.array([p["baseline"] for p in pairs], dtype=float)
@@ -226,7 +293,41 @@ def _build_curve(
         mde_pct = (mde_abs / baseline * 100.0) if abs(baseline) > 1e-12 \
             else float("nan")
         points.append(MDEPoint(int(X), mde_abs, mde_pct, se))
-    return PowerCurve(level, baseline, n_treated, len(pairs), points)
+    return PowerCurve(level, baseline, n_treated, len(pairs), points, spend_per_budget)
+
+
+def _spend_share(treated: Sequence[Any], unit_weights: Optional[Mapping[Any, float]]) -> float:
+    """A pair's spend contrast per unit of spend per weight: the treated half's weighted mean of a spend proportional
+    to each market's weight, ``sum omega^2 / sum omega`` (1 without weights)."""
+    return sum(_pair_weight([u], unit_weights) ** 2 for u in treated) / _pair_weight(treated, unit_weights)
+
+
+def _check_budget(budget: float) -> float:
+    budget = float(budget)
+    if not (np.isfinite(budget) and budget > 0.0):
+        raise MlsynthConfigError(f"PANGEO power: budget must be finite and positive, not {budget!r}.")
+    return budget
+
+
+def power_with_budget(power: PangeoPower, budget: float) -> PangeoPower:
+    """``power`` with every MDE also stated as a minimum detectable return on spend at ``budget``: the total change
+    in spend over the post periods across the program's treated markets, spent in proportion to their aggregation
+    weight (module docstring).
+
+    Raises
+    ------
+    MlsynthConfigError
+        If ``budget`` is not finite and positive.
+    """
+    budget = _check_budget(budget)
+
+    def curve(c: PowerCurve) -> PowerCurve:
+        points = [replace(pt, mde_iroas=float(pt.mde_absolute * pt.post_periods / (budget * c.spend_per_budget)))
+                  for pt in c.points]
+        return replace(c, points=points)
+
+    return replace(power, program=curve(power.program), arms={a: curve(c) for a, c in power.arms.items()},
+                   budget=budget)
 
 
 def _pair_weight(units: Sequence[Any], unit_weights: Optional[Mapping[Any, float]]) -> float:
@@ -253,6 +354,7 @@ def compute_pangeo_power(
     alpha: float = 0.05,
     power_target: float = 0.80,
     unit_weights: Optional[Mapping[Any, float]] = None,
+    budget: Optional[float] = None,
 ) -> PangeoPower:
     """Program- and arm-level MDE curves for a frozen PANGEO design.
 
@@ -275,12 +377,18 @@ def compute_pangeo_power(
     unit_weights : mapping, optional
         ``{unit: weight}`` aggregation weights (the ``weight_col`` values),
         each finite and positive. ``None`` weights every unit equally.
+    budget : float, optional
+        Total change in spend over the post periods across the program's
+        treated markets. With it, every MDE is also stated as a minimum
+        detectable return on spend (:func:`power_with_budget`).
 
     Raises
     ------
     MlsynthDataError
         If a treated unit has no weight, or a weight is not finite and
         positive.
+    MlsynthConfigError
+        If ``budget`` is given and is not finite and positive.
     """
     if post_periods is None:
         post_periods = list(range(2, 13))
@@ -305,6 +413,7 @@ def compute_pangeo_power(
                 "arm": arm,
                 "sigma2": sigma2,
                 "n_t": len(p.treatment),
+                "spend_share": _spend_share(list(p.treatment), unit_weights),
                 "weight": _pair_weight(list(p.treatment) + list(p.control), unit_weights),
                 "baseline": float(np.asarray(p.treatment_mean).mean()),
                 "T0": T0,
@@ -313,12 +422,16 @@ def compute_pangeo_power(
 
     rho = _pooled_ar1_rho(residual_series)
     all_pairs = [r for rows in by_arm.values() for r in rows]
+    # The budget is the program's: it is spread over every treated market, so each level's spend contrast is over
+    # the program's treated weight.
+    treated_weight = sum(_pair_weight(list(p.treatment), unit_weights)
+                         for d in arm_designs.values() for p in d.pairs)
 
-    program = _build_curve("program", all_pairs, post_periods, rho, mult)
-    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult)
+    program = _build_curve("program", all_pairs, post_periods, rho, mult, treated_weight)
+    arms = {arm: _build_curve(str(arm), rows, post_periods, rho, mult, treated_weight)
             for arm, rows in by_arm.items()}
 
-    return PangeoPower(
+    power = PangeoPower(
         program=program,
         arms=arms,
         alpha=alpha,
@@ -332,3 +445,4 @@ def compute_pangeo_power(
                               "pairs independent across program.",
         },
     )
+    return power if budget is None else power_with_budget(power, budget)
