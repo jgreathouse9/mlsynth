@@ -26327,6 +26327,90 @@ timeout = 900.0
   models = "certify_past_column_limit=False still running the streamed search"
 
 [[target]]
+name = "pangeo-streamed-verbose"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_streamed_verbose.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-watch-is-never-started"
+  find = "    watch.start()\n"
+  replace = "    pass\n"
+  models = "verbose on but the counters' thread never started: a search logs only when it ends, as before the fix, so a 31-minute certificate logs nothing"
+
+  [[target.mutant]]
+  id = "the-thread-outlives-a-search-that-raises"
+  find = "    try:\n        return _streamed(*args, prog, watch)\n    finally:\n        watch.stop()\n"
+  replace = "    out = _streamed(*args, prog, watch)\n    watch.stop()\n    return out\n"
+  models = "the watch stopped only on a normal return, so a search that raises leaves the logging thread running"
+
+  [[target.mutant]]
+  id = "the-searches-write-to-another-array"
+  find = "        return _streamed(*args, prog, watch)\n"
+  replace = "        return _streamed(*args, progress, watch)\n"
+  models = "the watch reading an array of its own that the searches never write (they get the caller's None), so its counters never move and it logs nothing"
+
+  [[target.mutant]]
+  id = "the-watch-logger-keeps-no-level"
+  find = "    columns._ensure_handler()\n"
+  replace = "    pass\n"
+  models = "the counters logged through the exact path's logger with no level or handler set there, so a caller without logging configured sees none of them"
+
+  [[target.mutant]]
+  id = "a-non-bool-verbose-is-taken-as-truthy"
+  find = "    if not isinstance(verbose, (bool, np.bool_)):\n"
+  replace = "    if False:\n"
+  models = "verbose='yes' or 1 accepted as a flag, not refused by name"
+
+  [[target.mutant]]
+  id = "a-numpy-bool-is-refused"
+  find = "isinstance(verbose, (bool, np.bool_))"
+  replace = "isinstance(verbose, bool)"
+  models = "np.bool_(True), what a numpy comparison returns, refused as not a bool"
+
+  [[target.mutant]]
+  id = "a-bad-progress-array-reaches-the-thread"
+  find = "    cover._check_progress(progress)\n    _ensure_handler()\n"
+  replace = "    _ensure_handler()\n"
+  models = "the progress array checked only inside the solve, after the watch thread has started on it, so the thread reads a wrong array (or the solve fails with an IndexError) before it is refused by name"
+
+  [[target.mutant]]
+  id = "the-quick-search-is-not-named"
+  find = "        begin(\"quick search\")\n"
+  replace = "        pass\n"
+  models = "the quick search's counters labelled with the stage before it"
+
+  [[target.mutant]]
+  id = "the-proof-search-is-not-named"
+  find = "                begin(\"proof search\")\n"
+  replace = "                pass\n"
+  models = "the proof's counters labelled as the quick search's"
+
+  [[target.mutant]]
+  id = "popmusic-is-not-named"
+  find = "                    begin(\"POPMUSIC\", subproblems=True)\n"
+  replace = "                    pass\n"
+  models = "POPMUSIC's subproblem counters labelled as the proof's, their incumbent read as the design's"
+
+  [[target.mutant]]
+  id = "popmusic-counters-read-as-the-designs"
+  find = "begin(\"POPMUSIC\", subproblems=True)"
+  replace = "begin(\"POPMUSIC\")"
+  models = "POPMUSIC named, but its subproblem tree's incumbent logged as if it were the design's"
+
+  [[target.mutant]]
+  id = "the-certificate-is-not-named"
+  find = "                    begin(\"certificate\")\n"
+  replace = "                    pass\n"
+  models = "the certificate's counters, the longest stage on a large arm, labelled as POPMUSIC's"
+
+  [[target.mutant]]
+  id = "the-gap-warning-points-inside-the-module"
+  find = "PangeoCertifiedGapWarning, stacklevel=3)"
+  replace = "PangeoCertifiedGapWarning, stacklevel=2)"
+  models = "the certified-gap warning attributed to solve_streamed's own line once the body moved into _streamed, not to the caller's"
+
+[[target]]
 name = "pangeo-popmusic-survivors"
 module-path = "mlsynth/utils/pangeo_helpers/popmusic.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_streamed.py -q -p no:cacheprovider -x -W ignore -k popmusic"

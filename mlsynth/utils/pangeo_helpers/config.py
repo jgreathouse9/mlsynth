@@ -214,7 +214,8 @@ class PANGEOConfig(BaseModel):
                     "LP, each search, POPMUSIC, the certificate, each MIP) and the "
                     "running search's counters every few seconds; past it each "
                     "column-generation round of the streamed solver, the "
-                    "survivors, each search stage and the result. Silent when "
+                    "survivors, each search stage, the running search's "
+                    "counters every few seconds and the result. Silent when "
                     "False.")
     compare_unstratified: bool = Field(
         default=False,
