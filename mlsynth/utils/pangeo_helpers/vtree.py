@@ -166,6 +166,18 @@ _TABLE_MAX = 2 ** 40
 #: The work cap when there is none: the largest count the kernel holds.
 _WORK_NONE = np.iinfo(np.int64).max
 
+
+
+def check_work_limit(name: str, value) -> Optional[int]:
+    """``value`` as a work limit in group visits: None (no limit) or a non-negative int. Anything else raises
+    :class:`~mlsynth.exceptions.MlsynthConfigError` naming ``name``."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 0:
+        raise MlsynthConfigError(f"{name} must be a non-negative integer or None; got {value!r}.")
+    return int(value)
+
+
 _U = 2.0 ** -53
 _ETA = 2.0 ** -1074
 
@@ -887,12 +899,8 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     tcap = int(TABLE_ENTRIES if table_entries is None else table_entries)
     if not 0 <= tcap <= _TABLE_MAX:
         raise MlsynthConfigError(f"table_entries must be from 0 to 2**40; got {tcap}.")
-    if work_limit is None:
-        wlim = _WORK_NONE
-    elif isinstance(work_limit, bool) or not isinstance(work_limit, (int, np.integer)) or work_limit < 0:
-        raise MlsynthConfigError(f"work_limit must be a non-negative integer or None; got {work_limit!r}.")
-    else:
-        wlim = min(int(work_limit), _WORK_NONE)
+    lim = check_work_limit("work_limit", work_limit)
+    wlim = _WORK_NONE if lim is None else min(lim, _WORK_NONE)
     prog = cover.new_progress() if progress is None else progress
     base = float(prog[cover.P_TOTAL])
     prog[cover.P_SEARCHES] += 1.0

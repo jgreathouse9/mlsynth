@@ -216,6 +216,17 @@ def test_a_tree_stopped_by_its_work_is_the_tree_stopped_at_its_node_count(seed, 
             assert c.work < W, "one node earlier the work was still below the limit"
 
 
+def test_a_work_limit_equal_to_a_capped_trees_work_stops_where_it_stopped():
+    """The stop tests ``work >= work_limit``: a limit equal to the work of the tree capped at N nodes stops the tree
+    at N nodes, not one later."""
+    pool, root, k = _arm(5, 14, 3)
+    full = _search(pool, root, k)
+    for N in (1, 2, 5, 17, full.nodes // 2):
+        b = _search(pool, root, k, node_limit=N)
+        assert b.status == "node_limit"
+        _same(_search(pool, root, k, work_limit=b.work), b)
+
+
 def test_a_work_limit_at_or_above_the_work_changes_nothing():
     pool, root, k = _arm(5, 14, 3)
     full = _search(pool, root, k)

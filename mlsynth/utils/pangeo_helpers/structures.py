@@ -219,6 +219,10 @@ class MipSolveReport:
         come from :mod:`.columns`.
     search_nodes : int or None
         Groups the search placed.
+    search_work : int or None
+        Group visits of the search's volume-tree stages (the proof, POPMUSIC
+        and the certificate, :func:`.vtree.search`), the count their work
+        limits cap; None when no such stage ran.
     noise_se : float or None
         With the noise stop (``noise_stop_block``), the design cost's resolution: the median jackknife standard error
         of the cost difference to the design's closest neighbours (:mod:`.noise`); NaN when the design has no
@@ -244,6 +248,7 @@ class MipSolveReport:
     lagrangian_bound: Optional[float] = None
     search: Optional[str] = None
     search_nodes: Optional[int] = None
+    search_work: Optional[int] = None
     noise_se: Optional[float] = None
     noise_gap: Optional[float] = None
 
@@ -265,6 +270,7 @@ class MipSolveReport:
             lagrangian_bound=d.get("lagrangian_bound"),
             search=d.get("search"),
             search_nodes=d.get("search_nodes"),
+            search_work=d.get("search_work"),
             noise_se=d.get("noise_se"),
             noise_gap=d.get("noise_gap"),
         )
