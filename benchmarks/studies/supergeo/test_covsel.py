@@ -297,14 +297,34 @@ def test_a_partition_that_merges_a_chosen_ones_levels_is_not_chosen_after_it(sum
 
 
 def test_equal_p_values_go_to_the_stronger_candidate():
-    """Two crossed splits, both past every draw: the one that separates the paths more is chosen first, whatever
-    the order the candidates are given in, and the other after it."""
-    strong = np.repeat([0, 1], 12)
-    weak = np.tile(np.repeat([0, 1], 6), 2)
-    V = (10.0 * strong + 2.0 * weak)[:, None] + np.random.default_rng(17).normal(0, 0.01, (24, 3))
+    """Two crossed splits of 48 markets, both past every draw on the raw paths, so their first-step p-values are
+    equal (asserted, for five sets of draws): the one that separates the paths more is chosen first, whatever the
+    order the candidates are given in, and the other after it."""
+    strong = np.repeat([0, 1], 24)
+    weak = np.tile(np.repeat([0, 1], 12), 2)
+    V = (10.0 * strong + 7.0 * weak)[:, None] + np.random.default_rng(17).normal(0, 0.01, (48, 3))
+    for seed in range(5):
+        assert _test(V, strong, seed).p_max == _test(V, weak, seed).p_max == 1 / 200
     for cands in ({"weak": weak, "strong": strong}, {"strong": strong, "weak": weak}):
         chosen = covsel.select(V, cands, alpha=0.05, n_perm=199, rng=np.random.default_rng(18))
         assert [c.name for c in chosen] == ["strong", "weak"]
+
+
+def _circle(n, scale, offset, phase=0.0):
+    theta = phase + 2 * np.pi * np.arange(n) / n
+    return scale * np.column_stack([np.cos(theta), np.sin(theta)]) + offset
+
+
+@pytest.mark.parametrize("n, scale, offset", [(12, 7.7, 0.37), (16, 7.7, 0.37), (16, 0.1, 1000.0), (24, 1.0, 0.37)])
+def test_a_level_the_same_under_every_partition_scores_zero(n, scale, offset):
+    """Markets on a circle lie at one distance from their centre, so a level of one market, and one of all but one,
+    has the same X under every relabelling: its variance is zero but for rounding, its z is 0 and every p-value is
+    1. Standardised by the rounding, z is noise, and these panels' p-values fall to between 0.055 and 0.9."""
+    V = _circle(n, scale, offset)
+    for sizes in ((1, n - 1), (n - 1, 1)):
+        t = _test(V, np.repeat([0, 1], sizes))
+        assert np.array_equal(t.z, [0.0, 0.0])
+        assert t.p_max == t.p_mean == t.p_between == 1.0
 
 
 def test_each_step_divides_alpha_among_the_candidates_left():
@@ -545,6 +565,17 @@ def test_the_z_scores_do_not_depend_on_the_order_of_the_markets(seed, n, levels)
     np.testing.assert_allclose(s.z, t.z, rtol=1e-9, atol=1e-9)
     for p in (s.p_max, s.p_mean, s.p_between):
         assert 1 / 10 <= p <= 1
+
+
+@settings(max_examples=40, deadline=None)
+@given(n=st.integers(4, 24), scale=st.floats(0.1, 10.0), offset=st.floats(-10.0, 10.0),
+       phase=st.floats(0.0, 6.28), first=st.integers(0, 23), seed=st.integers(0, 10 ** 6))
+def test_a_level_the_same_under_every_partition_scores_zero_property(n, scale, offset, phase, first, seed):
+    labels = np.ones(n, dtype=int)
+    labels[first % n] = 0
+    t = _test(_circle(n, scale, offset, phase), labels, seed)
+    assert np.array_equal(t.z, [0.0, 0.0])
+    assert t.p_max == t.p_mean == t.p_between == 1.0
 
 
 @settings(max_examples=40, deadline=None)
