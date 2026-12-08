@@ -52,7 +52,9 @@ def _run(mem, clo, n, kk, pi0, s0, target, T, kappa, units=None):
                pit=np.zeros(n), rcv=np.zeros(C), act=np.zeros(C, dtype=np.int64), pf=np.zeros(n))
     s, steps, priced = vtree._volume(mem, clo, np.arange(C, dtype=np.int64), 0, C, uncm, n, kk, pi0, s0,
                                      float(target), int(T), out["pib"], out["xt"], out["xbar"], out["v"], out["r0"],
-                                     out["r1"], out["pit"], out["rcv"], out["act"], out["pf"], float(kappa))
+                                     out["r1"], out["pit"], out["rcv"], out["act"], out["pf"], float(kappa),
+                                     np.zeros(C, dtype=np.int64), np.zeros(C, dtype=np.int8),
+                                     np.zeros(C, dtype=np.int64))
     out.update(sigma=s, steps=steps, priced=priced)
     return out
 
