@@ -28381,14 +28381,6 @@ timeout = 300.0
   models = "T of eq. (5.6) divided by the trimmed residuals' spread instead of the winsorized one, which shrinks the standard error by the trimmed pairs' share and narrows every interval"
 
   [[target.mutant]]
-  id = "interval-moments-not-winsorized"
-  find = """    if m:
-        wy[:, :m] = ys[:, m:m + 1]"""
-  replace = """    if False:
-        wy[:, :m] = ys[:, m:m + 1]"""
-  models = "the interval's quadratic built from unwinsorized response and spend moments, so the interval no longer inverts the statistic (5.6) it reports and stays wide however many outlying pairs are trimmed"
-
-  [[target.mutant]]
   id = "interval-drops-the-degrees-of-freedom-factor"
   find = "    h = c * c * (n - 2 * m) / (n - 2 * m - 1)\n    return _hull_rows("
   replace = "    h = c * c\n    return _hull_rows("
@@ -28498,6 +28490,14 @@ name = "pangeo-trimmed-match-batch"
 module-path = "mlsynth/utils/pangeo_helpers/trimmed_match.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match_batch.py -q -p no:cacheprovider -x -W ignore"
 timeout = 300.0
+
+  [[target.mutant]]
+  id = "interval-moments-not-winsorized"
+  find = """    if m:
+        wy[:, :m] = ys[:, m:m + 1]"""
+  replace = """    if False:
+        wy[:, :m] = ys[:, m:m + 1]"""
+  models = "the interval's quadratic built from unwinsorized response and spend moments, so the interval no longer inverts the statistic (5.6) it reports and stays wide however many outlying pairs are trimmed"
 
   [[target.mutant]]
   id = "rows-not-sorted"
@@ -28703,6 +28703,8 @@ timeout = 900.0
             continue
 '''
   models = "every radix pass run even when all keys share the digit: the same order, so this one is equivalent by design and stands only to show the skip changes nothing"
+  expected = "survived"
+  accepted-because = "EQUIVALENT by construction. A counting pass whose keys all share the digit puts every key in one bucket in its current order, so the pass is the identity; the skip only saves the pass. test_a_digit_shared_by_every_key_is_skipped_without_reordering pins the order on keys that share their low digits."
 
   [[target.mutant]]
   id = "start-order-ties-not-by-response"
@@ -28749,6 +28751,8 @@ timeout = 900.0
   find = "            root_hit = abs(bl) <= el or abs(bh) <= eh or (bl > 0) != (bh > 0)"
   replace = "            root_hit = (bl > 0) != (bh > 0)"
   models = "a root screened by the running sum's sign at the ends alone, without its rounding bound, so a root at an end whose sum rounds to the wrong side is skipped"
+  expected = "survived"
+  accepted-because = "Not reached by any input found. The near-root band test below it checks |B| <= (near + g) size at both finite ends, and the widened ends' sign test checks a root up to INSIDE_TOL past them, so the rounding allowance changes the answer only when a root lies exactly on a widened end and the running sum there rounds to the side of the other end. 70,000 searched panels (integer, levelled at 2^20 to 2^52, near-cancelling at 1e-15 to 1e-8, roots 1e-11 past a crossing at 0, heavy-tailed) found none, against kills for the four neighbouring screen mutants. The bound stays because it is what makes the skip a proof (Rump 2010, Theorem 2.1)."
 
   [[target.mutant]]
   id = "root-screen-sign-change-not-checked"
@@ -28774,10 +28778,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "near-crossings-not-evaluated"
-  find = '''            slack = abs(sx) - near * ax
-            if slack > 0:'''
-  replace = '''            slack = abs(sx) - near * ax
-            if False:'''
+  find = '''                count = _near(y, x, order, m, max(lo, t - w), min(hi, t + w), cs, cand, ck, count, k, e, srt,
+                              vtol)'''
+  replace = "                pass"
   models = "the crossings near a segment's root not evaluated, so a crossing at which the trimmed sum verifies while the root itself lies past the segment's end is not a candidate and a fit has no root"
 
   [[target.mutant]]
@@ -28891,6 +28894,8 @@ timeout = 900.0
   find = "                    sure = s_low > 0 and h_low * s_low"
   replace = "                    sure = h_low * s_low"
   models = "an end taken as inside the interval from a negative lower bound on S_w"
+  expected = "survived"
+  accepted-because = "EQUIVALENT. sure also needs h_low s_low (1 - 4u) - b^2 (1 + 4u) - 4 eta >= 0, and h_low > 0 for every threshold c > 0 (NaN thresholds are skipped first), so s_low <= 0 makes that left side negative and sure false with or without the explicit s_low > 0. The clause states the precondition the bound needs."
 
   [[target.mutant]]
   id = "hull-out-per-threshold-dropped"

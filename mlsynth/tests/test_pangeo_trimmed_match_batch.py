@@ -186,6 +186,13 @@ class TestEqualsThePerRowFit:
         for kw in (dict(max_trim_rate=0.0), dict(trim_rate=0.0), dict(rule="reference", trim_rate=0.0)):
             assert _check(Y5, 1.0, **kw).estimate[0] == 0.2
 
+    @pytest.mark.parametrize("scale", [2.0 ** 520, 2.0 ** -560], ids=["past-overflow", "below-normal"])
+    @pytest.mark.parametrize("kw", list(_KW.values()), ids=list(_KW))
+    def test_rows_far_from_unit_size(self, kw, scale):
+        """Edge: responses whose squares overflow or underflow; each row is scaled as the per-row fit scales it."""
+        batch = _check(_heavy() * scale, 1.0, **kw)
+        assert np.isfinite(batch.ci_lower).any() and np.isfinite(batch.ci_upper).any()
+
     def test_ties_in_the_selection_width_go_to_the_least_trim(self):
         """Unit: trimming one or two pairs a side leaves the same constant body; the first is chosen."""
         Y = np.array([[-100.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 100.0]])

@@ -286,6 +286,60 @@ class TestSweep:
         np.testing.assert_array_equal(big[5], r * one[5])
         np.testing.assert_array_equal(big[6], one[6])
 
+    def test_the_screen_off_recomputes_every_segment(self):
+        rng = np.random.default_rng(3)
+        x = rng.lognormal(0, 1, 30)
+        y = 2 * x + rng.standard_t(3, 30)
+        *_, on = _run(y, x, [0, 3, 6], [[1.645], [1.645], []])
+        *_, off = _run(y, x, [0, 3, 6], [[1.645], [1.645], []], screen=False)
+        assert off[0] == off[2] == on[2] and on[0] < on[2]
+
+    # panels on which a weakened screen skips a segment it has not proved, each found by a search over
+    # integer, levelled and near-cancelling panels: a magnitude sum that shrinks as pairs come and go, a body
+    # that turns flat mid-sweep, the kinks of D inside a flat stretch, and a root within INSIDE_TOL past a
+    # segment's end at theta = 0 while the body's responses are 1e-11
+    @pytest.mark.parametrize("y, x, ms, crits", [
+        ([2.00000001, -1e-08, -2.99999999, 0.0, -3.00000001, -1e-08, -3.00000001, 1.00000001, 3.0],
+         [2.0, 0.0, -3.0, 0.0, -3.0, 0.0, -3.0, 1.0, 3.0], [0, 2, 3], [[6.0], [2.5, 1.645], [0.6745]]),
+        ([0.0, 0.0, 0.0, 0.0, -1e-15, 1e-15, -1e-15, 1e-15, 1e-15, 0.0, 0.0, 0.0],
+         [1.0, 1.0, -3.0, 1.0, 0.0, -1.0, 2.0, -1.0, -1.0, -1.0, -1.0, -2.0], [3, 4], [[2.5], [0.6745]]),
+        ([-0.8, -0.7, 0.5, -0.3, 0.5, -0.2, 0.2], [-1.0, -1.0, 1.0, -1.0, 1.0, -0.0, -1.0], [0, 1, 2],
+         [[2.5], [2.5, 1.645], [2.5, 6.0]]),
+        ([1e-11, 1.0, 3e-11, -1e-11, 3e-11, 3e-11, -1.0], [-1.0, -2.0, -2.0, 0.0, -2.0, 1.0, 2.0], [0, 1],
+         [[1.645, 0.6745], [6.0, 0.6745]]),
+    ])
+    def test_the_screen_changes_nothing_on_found_panels(self, y, x, ms, crits):
+        y, x = np.array(y), np.array(x)
+        _same(_run(y, x, ms, crits), _run(y, x, ms, crits, screen=False))
+
+    def test_a_d_tie_is_within_a_mean_term_not_the_whole_body(self):
+        # the least root, -2.00000001, has a larger exact D than the estimate, by more than D_TIE times the body's
+        # mean term but less than D_TIE times its whole size: a tolerance n - 2m times looser calls them tied and
+        # takes the least root
+        y = np.array([-5.99999999, -6.0, 6.0, 1.99999999, -1e-08, -6.0, -6.00000001, 1e-08, -4.0])
+        x = np.array([3.0, 3.0, -3.0, -1.0, 0.0, 3.0, 3.0, 0.0, 2.0])
+        n = y.size
+        est, se, lo, hi, hulls, vals, kk, _ = _run(y, x, [0, 1], [[], []])
+        Y, X = [Fraction(v) for v in y], [Fraction(v) for v in x]
+
+        def d(m, t):
+            e = sorted(Y[i] - Fraction(t) * X[i] for i in range(n))
+            return sum(abs(e[i] + e[n - 1 - i]) for i in range(m, n - m)) / (n - 2 * m)
+
+        for k, m in enumerate([0, 1]):
+            least = vals[kk == k].min()
+            assert least < est[k] and d(m, est[k]) < d(m, least)
+
+    def test_tied_residuals_are_trimmed_in_index_order(self):
+        # residuals tied at the root: the se's winsorized ends are those of argsort(kind="stable")
+        y = np.array([6.0, 5.999999999998, 3.999999999999, 3.999999999998, 2.000000000002, 1.999999999998,
+                      3.999999999999, 3.999999999998, 1000004.0, 4.000000000002])
+        x = np.array([3.0, 3.0, 2.0, 2.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0])
+        ms = [0, 1, 3]
+        est, se, *_ = _run(y, x, ms, [[], [], []])
+        for k, m in enumerate(ms):
+            assert se[k] == pytest.approx(core.reference_std_error(y, x, m, est[k]), rel=1e-13)
+
     def test_moments_past_overflow_keep_the_interval(self):
         # (Y, X) at 1e150 and 1e90: the winsorized moments' squares pass 1.8e308 unscaled
         y = np.array([0, 0, 0, 0, 0, 1, 0, 0, 1.0])
@@ -359,6 +413,11 @@ class TestBounds:
         g = ks._gamma(6 * n + 64 + nup)
         A, eA, D, eD = ks._wins(dy, dx, order, m, run, 0, t, g, n)
         S, _ = _exact_winsorized([Fraction(v) for v in y], [Fraction(v) for v in x], order, m, Fraction(t))
+        # D, the winsorized sum of the centred residuals, is enclosed too
+        idx = [order[m]] * m + list(order[m:n - m]) + [order[n - m - 1]] * m
+        D_exact = sum(Fraction(dy[i]) - Fraction(t) * Fraction(dx[i]) for i in idx)
+        if math.isfinite(D + eD):
+            assert abs(Fraction(D) - D_exact) <= Fraction(eD)
         if math.isfinite(A + eA):
             assert Fraction(A + eA) >= S
         lower = (A - eA) - (abs(D) + eD) ** 2 / n * (1.0 + 4.0 * ks.U)
