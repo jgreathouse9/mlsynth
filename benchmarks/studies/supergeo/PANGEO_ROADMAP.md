@@ -3677,19 +3677,19 @@ degrees of freedom over df_r = n_r - 2 m_r - 1. It was chosen by simulation.
   live; PANGEO's supergeos (`max_supergeo_size=2`) from the certified search at
   the defaults over 37,767,976 groups, pinned with their certificates in
   `benchmarks/reference/pangeo_vs_tmd/certified_designs.json` and checked
-  without the search (cover, cost rescored to QQ, bounds, gap identity; QQ
-  minutes a window, certified gaps QQ% to QQ%). A two-geo half is summed into
+  without the search (cover, cost rescored to 1.1e-15, bounds, gap identity; 51
+  to 66 minutes a window, certified gaps 13.4% to 25.4%). A two-geo half is summed into
   one unit. Two measures: levels (the reference's) and difference-in-differences
   (each unit's response less its pre-window mean). Pooled RMSE, levels / DiD:
   colab's choice 0.118 / 0.114, PANGEO pairs 0.149 / 0.151, full pairing
-  0.324 / 0.311, supergeos QQ / QQ. PANGEO's pairs win on the colab's own
+  0.324 / 0.311, supergeos 2.886 / 0.501. PANGEO's pairs win on the colab's own
   cost-adjusted criterion (0.874 and 0.915 of its choice). The supergeos cost
-  QQ to QQ of the pairs in-sample and lose held out: under levels their halves'
+  0.093 to 0.122 of the pairs in-sample and lose held out: under levels their halves'
   pre-test level gap, which `ss_res` does not see, is most of the contrast
-  (correlation at least QQ); under DiD the untrimmed spreads are close (QQ
+  (correlation at least 0.88); under DiD the untrimmed spreads are close (1.05
   times the pairs') and the loss is trimming, which can drop 8 of 87 pairs but
   4 of 44 groups (the 8 largest pair contrasts carry at least 99.5% of
-  sum D^2, the 4 largest supergeo contrasts as little as QQ%). The first draft
+  sum D^2, the 4 largest supergeo contrasts as little as 83%). The first draft
   used stratified Q = 2 designs (`certify_past_column_limit=False`) as a
   proxy: pooled 2.417 / 0.666, the same mechanisms. Page:
   `docs/replications/pangeo_vs_tmd.rst`.

@@ -23,8 +23,8 @@ PANGEO against Trimmed Match Design — held-out error at one budget
    out from both packages.
 :Status: measured -- pooled over six held-out windows, Trimmed Match Design's
    cross-validated pairs have the least RMSE (0.118), PANGEO's pairs the
-   least cost-adjusted RMSE (0.149), and PANGEO's supergeos are QQ times its
-   pairs' RMSE.
+   least cost-adjusted RMSE (0.149), and PANGEO's supergeos are 19.4 times its
+   pairs' RMSE (3.31 times under difference-in-differences).
 :Benchmark: ``benchmarks/cases/pangeo_vs_tmd.py``
    (`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_vs_tmd.py>`__).
 
@@ -95,7 +95,7 @@ Four designs are scored on each window.
    (``ss_res``, the default) scores a pair by the sum of squares of the
    difference between the two geos' paths over that window, each geo's mean
    removed first.
-4. PANGEO supergeos. The same with ``max_supergeo_size=2``: QQ to QQ groups
+4. PANGEO supergeos. The same with ``max_supergeo_size=2``: 44 groups
    whose halves hold one or two geos each, covering every geo once, scored by
    the same objective on the halves' average paths. They come from PANGEO's
    certified search (see "The certified supergeo designs" below).
@@ -131,13 +131,13 @@ the root mean square over the six windows.
 Window      TMD chosen   TMD chosen,    TMD     PANGEO  PANGEO
                          cost-adjusted  full    pairs   supergeos
 ==========  ===========  =============  ======  ======  ==========
-2020-07-15  0.112 (80)   0.131          0.150   0.152   QQ
-2020-08-12  0.073 (41)   0.237          0.693   0.142   QQ
-2020-09-09  0.109 (68)   0.166          0.207   0.143   QQ
-2020-10-07  0.137 (84)   0.141          0.150   0.134   QQ
-2020-11-04  0.155 (82)   0.179          0.170   0.178   QQ
-2020-12-02  0.106 (74)   0.145          0.182   0.140   QQ
-Pooled      0.118        0.170          0.324   0.149   QQ
+2020-07-15  0.112 (80)   0.131          0.150   0.152   2.076
+2020-08-12  0.073 (41)   0.237          0.693   0.142   1.990
+2020-09-09  0.109 (68)   0.166          0.207   0.143   3.709
+2020-10-07  0.137 (84)   0.141          0.150   0.134   3.829
+2020-11-04  0.155 (82)   0.179          0.170   0.178   3.596
+2020-12-02  0.106 (74)   0.145          0.182   0.140   0.600
+Pooled      0.118        0.170          0.324   0.149   2.886
 ==========  ===========  =============  ======  ======  ==========
 
 Under difference-in-differences:
@@ -146,19 +146,19 @@ Under difference-in-differences:
 Window      TMD chosen   TMD chosen,    TMD     PANGEO  PANGEO
                          cost-adjusted  full    pairs   supergeos
 ==========  ===========  =============  ======  ======  ==========
-2020-07-15  0.121        0.142          0.205   0.178   QQ
-2020-08-12  0.070        0.225          0.658   0.153   QQ
-2020-09-09  0.114        0.174          0.181   0.150   QQ
-2020-10-07  0.127        0.131          0.146   0.129   QQ
-2020-11-04  0.138        0.160          0.146   0.144   QQ
-2020-12-02  0.103        0.141          0.177   0.148   QQ
-Pooled      0.114        0.165          0.311   0.151   QQ
+2020-07-15  0.121        0.142          0.205   0.178   0.371
+2020-08-12  0.070        0.225          0.658   0.153   0.299
+2020-09-09  0.114        0.174          0.181   0.150   0.625
+2020-10-07  0.127        0.131          0.146   0.129   0.416
+2020-11-04  0.138        0.160          0.146   0.144   0.494
+2020-12-02  0.103        0.141          0.177   0.148   0.686
+Pooled      0.114        0.165          0.311   0.151   0.501
 ==========  ===========  =============  ======  ======  ==========
 
 The simulation's standard error of an RMSE is 0.003 to 0.010 for the pairings,
 except TMD's full pairing on the windows from 2020-08-12 (0.040 under levels
 and 0.036 under difference-in-differences) and 2020-09-09 (0.016 and 0.014),
-and QQ to QQ for the supergeos.
+and 0.020 to 0.316 for the supergeos.
 
 What accounts for the table
 ---------------------------
@@ -178,10 +178,10 @@ What accounts for the table
    geo, win on the criterion the colab selects by, the cost-adjusted RMSE
    (0.149 against 0.170 pooled; 0.151 against 0.165 under
    difference-in-differences).
-3. PANGEO's supergeos lose to its pairs under both measures, pooled QQ
-   against 0.149 under levels and QQ against 0.151 under
+3. PANGEO's supergeos lose to its pairs under both measures, pooled 2.886
+   against 0.149 under levels and 0.501 against 0.151 under
    difference-in-differences, though on PANGEO's own objective over the
-   estimation window they cost QQ to QQ of the pairs'. Three measurements,
+   estimation window they cost 0.093 to 0.122 of the pairs'. Three measurements,
    computed by the case from the windows' contrasts without the reference,
    account for it.
 
@@ -189,16 +189,17 @@ What accounts for the table
       difference in level between a group's halves, and a half summed from two
       geos can sit well above or below the other. On the test window that gap
       is most of the contrast: across the supergeo groups the levels contrast
-      correlates QQ to QQ with the halves' gap before the window, and the
-      untrimmed spread is QQ times the pairs', pooled.
+      correlates 0.88 to 1.00 with the halves' gap before the window, and the
+      untrimmed spread is 3.59 times the pairs', pooled.
    b. Difference-in-differences takes that gap out, and the untrimmed spreads
-      come close: the supergeos' is QQ times the pairs', pooled.
+      come close: the supergeos' is 1.05 times the pairs', pooled.
    c. What remains is trimming. Trimmed Match trims at most a tenth of the
-      units from each end, 8 of 87 pairs and 4 of 44 or 45 supergeo groups. The
+      units from each end, 8 of 87 pairs and 4 of 44 supergeo groups. The
       8 largest pair contrasts carry 99.5% or more of the pairs'
       :math:`\sum_k D_k^2` in every window, and the 4 largest supergeo
-      contrasts QQ% to QQ%. Trimming divides the pairs' untrimmed spread by
-      QQ to QQ and the supergeos' by QQ to QQ.
+      contrasts 83% to 97%. Under difference-in-differences, trimming divides
+      the pairs' untrimmed spread by 9.6 to 17.9 and the supergeos' by 2.2 to
+      5.9.
 
    On this panel, then, the supergeo design's closer fit before the test does
    not reach the test window: untrimmed, its difference-in-differences
@@ -212,18 +213,18 @@ With 174 geos and halves of up to two geos there are 37,767,976 candidate
 groups. For that many, PANGEO's default (``certify_past_column_limit=True``)
 solves the linear relaxation of the exact-cover problem over all of them in
 streamed batches, keeps the groups whose reduced cost leaves room for a design
-below the starting design's cost (QQ to QQ million), and runs a quick search,
+below the starting design's cost, and runs a quick search,
 the proof search, POPMUSIC and the iterative-cutoff certificate on those. Each
 stage stops at a node limit, so the search is deterministic. On these windows
-it ended with a certified gap: each design is within QQ% to QQ% of the least
+it ended with a certified gap: each design is within 13.4% to 25.4% of the least
 possible cost, the gap between its cost and the lower bound the certificate
-proves. A window took QQ to QQ minutes on one core.
+proves. A window took 51 to 66 minutes on one core.
 
 The designs, their costs, bounds and gaps are pinned in
 ``benchmarks/reference/pangeo_vs_tmd/certified_designs.json``, and the case
 checks them without PANGEO's search: each design covers the 174 geos once with
 halves of one or two geos; its cost, scored again from the weekly data with
-each geo's mean removed in two passes, agrees with the pinned cost to QQ
+each geo's mean removed in two passes, agrees with the pinned cost to 1.1e-15
 relative; its lower bound lies at or below its cost and at or below the cost of
 PANGEO's pairs (a pairing is one of the designs the bound covers); the pinned
 gap is the cost less the bound, over the cost; and its estimation window is the
@@ -241,7 +242,7 @@ The case needs the reference environment, which it runs through
 ``benchmarks/reference/trimmed_match/run.sh holdout.py`` (about ten minutes);
 without the environment it skips. PANGEO's pairs are designed live, and the
 supergeo designs are read from the pinned file. To design those again (about
-QQ minutes a window on one core, with numba installed):
+an hour a window on one core, with numba installed):
 
 .. code-block:: bash
 

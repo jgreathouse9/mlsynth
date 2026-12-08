@@ -16,7 +16,7 @@ test windows, the 28 days from weeks 28, 32, ..., 48 (the last is the colab's ev
 from the days before its window only; budget 300000, the colab's. Four designs per window: the colab's choice and
 the full pairing, from the reference run; PANGEO's pairs at its defaults on the weekly sums before the cut
 (``max_supergeo_size=1``), designed live; and PANGEO's supergeos (``max_supergeo_size=2``) from its certified search
-at the defaults, pinned in ``benchmarks/reference/pangeo_vs_tmd/certified_designs.json`` (``regenerate``, about QQ
+at the defaults, pinned in ``benchmarks/reference/pangeo_vs_tmd/certified_designs.json`` (``regenerate``, 51 to 66
 minutes a window). A half of two geos is summed by day into one unit, so the reference randomizes it whole and the
 budget meets the same total spend. Two measures: the reference's, Trimmed Match on the window's levels; and the same
 on each unit's response less its mean daily response before the window, so that a pair's contrast is its
@@ -28,18 +28,20 @@ What ``run()`` checks, every value pinned:
    canonical order; its cost, rescored here from centred rows in two passes, matches the pinned cost; its lower
    bound lies at or below its cost and at or below the live pairs' cost (a pairing is a design the bound covers);
    the pinned gap is the cost less the bound over the cost; and its estimation window is the live fit's. In-sample
-   the supergeo designs cost QQ to QQ of the pairs'.
+   the supergeo designs cost 0.093 to 0.122 of the pairs'.
 2. The held-out RMSE pooled over the windows (root mean square), per design and measure. Under levels: the colab's
-   choice 0.118, PANGEO's pairs 0.149, the full pairing 0.324, the supergeos QQ. Under difference-in-differences:
-   0.114, 0.151, 0.311 and QQ. PANGEO's pairs keep every geo, and on the colab's own criterion, the cost-adjusted
+   choice 0.118, PANGEO's pairs 0.149, the full pairing 0.324, the supergeos 2.886. Under difference-in-differences:
+   0.114, 0.151, 0.311 and 0.501. PANGEO's pairs keep every geo, and on the colab's own criterion, the cost-adjusted
    RMSE, they are 0.874 (levels) and 0.915 (difference-in-differences) of the colab's choice.
+   The supergeos' RMSE is 19.4 times the pairs' under levels and 3.31 times under difference-in-differences, and
+   above it in every window, against an in-sample cost near a tenth of theirs.
 3. Diagnostics computed here from the windows' contrasts D_k, without the reference. Untrimmed (eq. (3) of Chen,
    Doudchenko, Jiang, Stein and Ying 2023, arXiv:2301.12044v1, section 2, p. 8: sqrt(sum_k D_k^2) / B), the
-   supergeos spread QQ times as wide as the pairs under levels and QQ times under difference-in-differences.
-   Across supergeo groups the levels contrast correlates at least QQ with the halves' gap in level before the
+   supergeos spread 3.59 times as wide as the pairs under levels and 1.05 times under difference-in-differences.
+   Across supergeo groups the levels contrast correlates at least 0.88 with the halves' gap in level before the
    window, a gap the default objective (each geo's mean removed) does not see. The reference trims at most K // 10
    units from each end of K: the 8 largest of the pairs' difference-in-differences contrasts carry at least 0.995
-   of sum_k D_k^2 in every window, the 4 largest supergeo contrasts as little as QQ.
+   of sum_k D_k^2 in every window, the 4 largest supergeo contrasts as little as 0.83.
 
 Tolerances: the case is deterministic (seeded coins, an exact pairing, pinned supergeo designs, the reference's
 own simulation), so held-out values and diagnostics are pinned to 1e-6 absolute, far above rounding and far below
@@ -350,7 +352,38 @@ def regenerate(cuts, path: Path = _PINNED) -> dict:
     return out
 
 
-EXPECTED: dict = {}
+EXPECTED = {
+    "levels_pooled_rmse_reference_chosen": (0.118030519, 1e-6),
+    "levels_pooled_rmse_reference_full": (0.324190841, 1e-6),
+    "levels_pooled_rmse_pangeo_q1": (0.148783908, 1e-6),
+    "levels_pooled_rmse_pangeo_q2": (2.886061058, 1e-6),
+    "levels_pooled_cost_adjusted_reference_chosen": (0.17025798, 1e-6),
+    "levels_q1_over_reference_chosen_cost_adjusted": (0.873873331, 1e-6),
+    "levels_q2_over_q1": (19.397669359, 1e-6),
+    "levels_untrimmed_q2_over_q1": (3.593212735, 1e-6),
+    "levels_windows_q1_below_reference_full": (4.0, 0.0),
+    "levels_windows_q2_below_q1": (0.0, 0.0),
+    "did_pooled_rmse_reference_chosen": (0.114245174, 1e-6),
+    "did_pooled_rmse_reference_full": (0.311443776, 1e-6),
+    "did_pooled_rmse_pangeo_q1": (0.151108224, 1e-6),
+    "did_pooled_rmse_pangeo_q2": (0.500834741, 1e-6),
+    "did_pooled_cost_adjusted_reference_chosen": (0.165133829, 1e-6),
+    "did_q1_over_reference_chosen_cost_adjusted": (0.915065224, 1e-6),
+    "did_q2_over_q1": (3.314410879, 1e-6),
+    "did_untrimmed_q2_over_q1": (1.051110541, 1e-6),
+    "did_windows_q1_below_reference_full": (6.0, 0.0),
+    "did_windows_q2_below_q1": (0.0, 0.0),
+    "did_top_share_q1_min": (0.995076007, 1e-6),
+    "did_top_share_q2_min": (0.829517301, 1e-6),
+    "levels_gap_corr_q2_min": (0.881098915, 1e-6),
+    "reference_chosen_pairs_mean": (71.5, 0.0),
+    "certified_cover_ok": (1.0, 0.0),
+    "certified_window_ok": (1.0, 0.0),
+    "certified_cost_max_rel_err": (0.0, 1e-9),
+    "certified_bounds_valid": (1.0, 0.0),
+    "certified_gap_identity_err": (0.0, 1e-9),
+    "certified_cost_over_q1_max": (0.1217671, 1e-6),
+}
 
 
 if __name__ == "__main__":                         # pragma: no cover - prints the table, or regenerates designs
