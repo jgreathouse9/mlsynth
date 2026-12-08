@@ -249,3 +249,31 @@ class TestEdges:
     def test_counts_past_50_are_refused(self):
         with pytest.raises(ValueError, match="50"):
             sr.exact_counts(51)
+
+
+def test_without_numba_the_p_value_and_the_fit_are_the_same():
+    # numba is the optional ``fast`` extra: without it the module imports and runs as Python, with the same answers
+    import subprocess
+    import sys
+
+    code = """
+import sys
+sys.modules["numba"] = None
+import numpy as np
+from mlsynth.utils.pangeo_helpers import signed_rank as sr
+from mlsynth.utils.pangeo_helpers.trimmed_match import _wilcoxon, fit_trimmed_match
+rng = np.random.default_rng(0)
+d = rng.standard_t(3, 30)
+x = rng.lognormal(0, 1, 30)
+fit = fit_trimmed_match(2 * x + d, x, level=0.9, trim_rate=0.1)
+print(repr(_wilcoxon(d)), repr(fit.estimate))
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.split()
+    from mlsynth.utils.pangeo_helpers.trimmed_match import fit_trimmed_match
+
+    rng = np.random.default_rng(0)
+    d = rng.standard_t(3, 30)
+    x = rng.lognormal(0, 1, 30)
+    fit = fit_trimmed_match(2 * x + d, x, level=0.9, trim_rate=0.1)
+    assert float(out[0]) == pytest.approx(_wilcoxon(d), rel=1e-12, abs=0)
+    assert float(out[1]) == pytest.approx(fit.estimate, rel=1e-12, abs=0)

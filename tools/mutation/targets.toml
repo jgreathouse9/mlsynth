@@ -33113,3 +33113,17 @@ timeout = 300.0
   find = "    if tie == 0.0 and c == n:"
   replace = "    if tie == 0.0:"
   models = "a sample holding a zero sent to the exact law of the nonzero differences, where scipy enumerates the sign flips up to 13 and uses the normal approximation past them"
+
+  [[target.mutant]]
+  id = "numba-imported-unguarded"
+  find = '''try:
+    from numba import njit
+except ImportError:  # pragma: no cover - the suite runs with numba installed; its absence is tested in a subprocess
+    def njit(*args, **kwargs):
+        if args and callable(args[0]):
+            return args[0]
+        return lambda f: f
+'''
+  replace = '''from numba import njit
+'''
+  models = "numba imported without a fallback, so an install without the optional fast extra, and the docs build, cannot import Trimmed Match"
