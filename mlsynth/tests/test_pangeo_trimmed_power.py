@@ -159,14 +159,22 @@ def _ratio_spread(pairs, X, weights=None):
     return math.sqrt(float(np.mean([np.sum((wn * d) ** 2) for d in _windows(pairs, X)])))
 
 
+#: The spend's factor in :func:`_intervals`' fits: in those units every standard error is far below 1e4, so an interval
+#: reaching the reference's clip at +-1e10 is wider than 1e6 standard errors and is replaced, as in units of the return.
+_SPEND_UNIT = 2.0 ** 40
+
+
 def _intervals(pairs, X, weights=None, alpha=0.05, **fit_kw):
-    """Every window and coin pattern's interval at level 1 - alpha, with no effect, recomputed: (lo, hi)."""
+    """Every window and coin pattern's interval at level 1 - alpha, with no effect, recomputed: (lo, hi). The fits
+    take the spend times ``_SPEND_UNIT``, which divides every estimate and end exactly by it, and the ends are
+    multiplied back."""
     wn = _pair_shares(pairs, weights)
     s = _spend_shares(pairs, weights)
     x = wn * s / np.sum(wn * s)
-    fits = [fit_trimmed_match(wn * np.array(A) * d, x, level=1.0 - alpha, **fit_kw)
+    fits = [fit_trimmed_match(wn * np.array(A) * d, x * _SPEND_UNIT, level=1.0 - alpha, **fit_kw)
             for d in _windows(pairs, X) for A in itertools.product((-1.0, 1.0), repeat=len(pairs))]
-    return np.array([f.ci_lower for f in fits]), np.array([f.ci_upper for f in fits])
+    return (np.array([f.ci_lower for f in fits]) * _SPEND_UNIT,
+            np.array([f.ci_upper for f in fits]) * _SPEND_UNIT)
 
 
 def _share(lo, hi, tau):
@@ -326,6 +334,36 @@ def test_the_minimum_detectable_return_is_the_least_return_the_reported_interval
         assert mde > 0
         assert share(mde * (1.0 + 1e-6)) >= 0.8 > share(mde * (1.0 - 1e-6))
     assert finite >= 1
+
+
+@pytest.mark.parametrize("scale", [2.0 ** -30, 1.0, 1e5, 1e7])
+def test_under_the_reference_rule_the_mde_is_the_analysiss_whatever_the_units_of_the_response(scale):
+    """The reference clips an interval's ends to +-1e10 and replaces one wider than 1e6 standard errors by the
+    estimate +- 3c standard errors, constants in the units of the fit. The analysis fits in units of the return, where
+    the 2-pair intervals that reach the clip are replaced; in the simulation's units, with the responses 1e5 times
+    larger, they are not (the test's power), and the minimum detectable return must still be the analysis's."""
+    pairs = _design(0, [(1, 1), (1, 1)], n_b=2, scale=scale)
+    weights = _weights(pairs, 0)
+    X = 1
+    t = _sim(_arms(pairs), X=(X,), weights=weights, budget=_BUDGET, draws=4,
+             rule="reference").program.points[0].trimmed
+    wn, dS = _budget_units(pairs, pairs, weights, X)
+    patterns = [np.array(A) for A in itertools.product((-1.0, 1.0), repeat=len(pairs))]
+
+    def share(theta):
+        fits = [fit_trimmed_match(theta * wn * dS + wn * A * d, wn * dS, level=0.95, rule="reference")
+                for d in _windows(pairs, X) for A in patterns]
+        assert all(max(abs(f.ci_lower), abs(f.ci_upper)) < 1e10 for f in fits)
+        return float(np.mean([f.ci_lower > 0 or f.ci_upper < 0 for f in fits]))
+
+    if scale >= 1e5:
+        x = wn * dS / np.sum(wn * dS)
+        clipped = [fit_trimmed_match(wn * A * d, x, level=0.95, rule="reference").ci_upper == 1e10
+                   for d in _windows(pairs, X) for A in patterns]
+        assert all(clipped)
+    mde = t.mde_iroas
+    assert 0 < mde < math.inf
+    assert share(mde * (1.0 + 1e-6)) >= 0.8 > share(mde * (1.0 - 1e-6))
 
 
 @pytest.mark.parametrize("sizes, weighted", [([(1, 1)] * 6, False), ([(1, 1), (2, 1), (1, 2), (2, 2), (1, 1), (3, 1)],
@@ -781,6 +819,33 @@ def test_property_errors_scale_with_the_residuals_and_ignore_the_weights_unit(se
 
 
 @_PROPS
+@given(K=st.integers(2, 8), seed=st.integers(0, 10_000), spread=st.sampled_from([1.0, 10.0, 1e3, 1e6]),
+       scale=st.sampled_from([0.0, 2.0 ** -500, 1e-8, 1.0, 1e8, 2.0 ** 500]),
+       level=st.sampled_from([0.5, 0.95, 0.99]))
+def test_property_in_the_fits_units_every_estimate_and_standard_error_is_at_most_one(K, seed, spread, scale, level):
+    """The fits take the responses times 2^-e: every estimate lies between the least and largest Y_k / x_k, and the
+    reference's standard error is at most sqrt(K) max|r_k| over the untrimmed spend, so responses at most
+    b = 2 min x / (sqrt(K) (1 + max x / min x)) put both at or below one, and an interval reaching the clip is
+    replaced: no end is the clip."""
+    rng = np.random.default_rng(seed)
+    x = rng.uniform(1.0, spread, K)
+    x = x / x.sum()
+    contrib = scale * rng.standard_t(2, (3, K))
+    e = trimmed_power._scale_exponent(contrib, x)
+    assert isinstance(e, int)
+    if scale == 0.0:
+        assert e == 0
+        return
+    b = 2.0 * x.min() / (math.sqrt(K) * (1.0 + x.max() / x.min()))
+    assert np.max(np.abs(np.ldexp(contrib, -e))) <= b < np.max(np.abs(np.ldexp(contrib, 2 - e)))
+    for c in contrib:
+        for A in rng.choice([-1.0, 1.0], size=(4, K)):
+            f = fit_trimmed_match(np.ldexp(c * A, -e), x, level=level, rule="reference")
+            assert abs(f.estimate) <= 1.0 and f.std_error <= 1.0
+            assert max(abs(f.ci_lower), abs(f.ci_upper)) < 1e10
+
+
+@_PROPS
 @given(seed=st.integers(0, 10_000), sizes=_SIZES, n_b=st.integers(2, 7), X=st.integers(1, 7),
        perm_seed=st.integers(0, 1000))
 def test_property_the_pairs_order_does_not_matter_when_every_pattern_is_drawn(seed, sizes, n_b, X, perm_seed):
@@ -799,10 +864,10 @@ def test_property_the_pairs_order_does_not_matter_when_every_pattern_is_drawn(se
 @_PROPS
 @given(seed=st.integers(0, 10_000), sizes=_SIZES, n_b=st.integers(2, 6), X=st.integers(1, 6), weighted=st.booleans(),
        rule=st.sampled_from(["paper", "reference"]), alpha=st.sampled_from([0.01, 0.05, 0.1, 0.3]),
-       target=st.sampled_from([0.5, 0.8, 0.9, 0.99]))
+       target=st.sampled_from([0.5, 0.8, 0.9, 0.99]), scale=st.sampled_from([2.0 ** -30, 1.0, 1e5, 1e8]))
 def test_property_the_mde_is_the_least_effect_the_reported_interval_detects(seed, sizes, n_b, X, weighted, rule,
-                                                                            alpha, target):
-    pairs = _design(seed, sizes, n_b)
+                                                                            alpha, target, scale):
+    pairs = _design(seed, sizes, n_b, scale=scale)
     weights = _weights(pairs, seed) if weighted else None
     t = _sim(_arms(pairs), X=(X,), weights=weights, draws=2 ** len(pairs), rule=rule, alpha=alpha,
              power_target=target).program.points[0].trimmed
@@ -821,8 +886,11 @@ def test_property_the_mde_is_the_least_effect_the_reported_interval_detects(seed
        targets=st.lists(st.sampled_from([0.5, 0.8, 0.9]), min_size=2, max_size=2, unique=True))
 def test_property_a_stricter_level_or_a_higher_power_needs_a_larger_effect(seed, sizes, n_b, X, draws, weighted, rule,
                                                                          alphas, targets):
-    """A smaller alpha widens every draw's interval about the same estimate (the trim does not depend on the level),
-    so each draw rejects at fewer effects; a higher power_target asks more of the same draws."""
+    """Under the paper's rule a smaller alpha widens every draw's interval about the same estimate (the trim does not
+    depend on the level, and the interval of a larger critical value contains that of a smaller one), so each draw
+    rejects at fewer effects. The reference's replacement of a wide interval is not nested in the other levels'
+    intervals (the next test), so there only the rmse is compared across levels. A higher power_target asks more of
+    the same draws under either rule."""
     pairs = _design(seed, sizes, n_b)
     weights = _weights(pairs, seed) if weighted else None
     (strict, loose), (low, high) = sorted(alphas), sorted(targets)
@@ -835,11 +903,32 @@ def test_property_a_stricter_level_or_a_higher_power_needs_a_larger_effect(seed,
     if X > n_b:
         return
     tighter, more = run(strict, low), run(loose, high)
-    assert tighter.null_rejection_rate <= base.null_rejection_rate
-    assert tighter.mde_absolute >= base.mde_absolute
+    if rule == "paper":
+        assert tighter.null_rejection_rate <= base.null_rejection_rate
+        assert tighter.mde_absolute >= base.mde_absolute
     assert more.null_rejection_rate == base.null_rejection_rate
     assert more.mde_absolute >= base.mde_absolute
     assert (tighter.rmse, more.rmse) == (base.rmse, base.rmse)
+
+
+def test_under_the_reference_rule_a_stricter_level_can_need_a_smaller_effect():
+    """The reference replaces an interval wider than 1e6 standard errors by the estimate +- 3c standard errors. On
+    these three pairs every drawn 99% interval is that wide and becomes the estimate +- 7.7 standard errors, while the
+    80% intervals are kept and reach up to 10.4 standard errors from the estimate on one side: the 99% test detects a
+    smaller effect than the 80% one."""
+    pairs = _design(1360, [(1, 2), (2, 1), (1, 1)], n_b=2)
+    weights = _weights(pairs, 1360)
+
+    def run(alpha):
+        return _sim(_arms(pairs), X=(1,), weights=weights, draws=2, rule="reference",
+                    alpha=alpha).program.points[0].trimmed
+
+    strict, loose = run(0.01), run(0.2)
+    assert strict.mde_absolute < loose.mde_absolute
+    assert strict.null_rejection_rate < loose.null_rejection_rate
+    lo, hi = _intervals(pairs, 1, weights, 0.01, rule="reference")
+    lo_80, hi_80 = _intervals(pairs, 1, weights, 0.2, rule="reference")
+    assert np.any(hi_80 > hi)
 
 
 @_PROPS

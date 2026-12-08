@@ -1413,6 +1413,28 @@ spend the interval can be the whole line, which detects no effect; where too
 many draws give one, ``mde_absolute`` is infinite, and so are ``mde_iroas``
 and the budget.
 
+Under the reference's rule the interval's ends are clipped to
+:math:`\pm 10^{10}`, and an interval wider than :math:`10^6` standard errors,
+an unbounded one among them, is replaced by the estimate plus or minus three
+times the critical value times the standard error (google/trimmed_match). The
+constants are in the units of the fit. The analysis fits in units of the
+return, where an interval that reaches the clip is replaced whenever the
+estimate plus :math:`10^6` standard errors stays inside :math:`\pm 10^{10}`.
+The simulation's fits are in the units of the response, where a standard
+error of :math:`2\times 10^4` keeps an unbounded interval as
+:math:`\pm 10^{10}`, so they divide the responses by a power of two that puts
+every estimate and standard error below one, and multiply the results back.
+The interval is then the analysis's, whatever the units of the response. On
+two pairs with responses of order :math:`10^5`, fitting in the response's units
+put the minimum detectable return at 582,873 against the analysis's 36.8.
+Under the paper's rule, which has no such constant, the division changes
+nothing. The replacement is not nested in the intervals of other levels, so
+under the reference's rule a stricter level can need a smaller effect: on
+three pairs whose 99% intervals were all replaced by the estimate plus or
+minus 7.7 standard errors, the 80% intervals were kept and reached up to 10.4
+standard errors from the estimate, and the minimum detectable effect was 49.4
+at 99% against 65.7 at 80%.
+
 On google/trimmed_match's public design panel, set up as in
 :doc:`replications/pangeo_power` (87 pairs of single geos, weekly sums before
 week 48, a budget of 300,000), three pairs carry 99% of the ratio's mean

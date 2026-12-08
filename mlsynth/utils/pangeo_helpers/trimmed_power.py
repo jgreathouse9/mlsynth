@@ -43,6 +43,19 @@ is the whole line rejects at no effect. The share of draws whose interval exclud
 rejection rate under the null, reported beside it: the trim chosen from the data and a normal critical value at few
 pairs move it away from alpha (PANGEO_ROADMAP.md, phase 5, "Trimmed Match's test").
 
+Units. Under the reference's rule an interval's ends are clipped to +-10^10 and an interval wider than 10^6 standard
+errors becomes the estimate +- 3c standard errors (google/trimmed_match, ``core/math_util.h`` and
+``core/estimator.cc``), constants in the units of the fit. The analysis fits in units of the return. Whenever the
+estimate's magnitude plus 10^6 standard errors is below 10^10, an interval reaches the clip there only when it is
+unbounded or wider than 10^6 standard errors, and is then replaced. The responses above carry the response's units,
+in which a clipped interval can be kept (an unbounded one is, from a standard error of 2 x 10^4), so the fits take
+them times 2^-e, with every |w_k d_kj| 2^-e at most b = 2 min x / (sqrt(K) (1 + max x / min x)). Each estimate then
+lies between the least and the largest Y_k / x_k, so its magnitude is at most b / min x < 1, and each residual at it
+is at most b (1 + max x / min x). The reference's standard error, the root of a winsorized sum of K squared residuals
+over the untrimmed pairs' spend (at least 2 min x), is then at most one, the condition holds, and the clip acts as it
+does in units of the return. The estimates and ends are multiplied back by 2^e. Powers of two scale exactly, so under
+the paper's rule, which has no constant in the fit's units, the results are the same.
+
 Cost. Where every pair has the same spend contrast (without weights, pairs with the same number of markets), the
 draws of every window are fitted together by :func:`.trimmed_match.fit_trimmed_match_batch`, whose rows are the
 per-draw fit exactly. Otherwise each draw is one :func:`.trimmed_match.fit_trimmed_match`, and a level costs windows
@@ -54,6 +67,7 @@ threshold.
 from __future__ import annotations
 
 import itertools
+import math
 from dataclasses import replace
 from typing import Any, List, Mapping, Optional, Sequence
 
@@ -118,12 +132,27 @@ def _patterns(K: int, draws: int, seed: int):
     return np.random.default_rng(seed).choice(np.array([-1.0, 1.0]), size=(draws, K)), False
 
 
+def _scale_exponent(contrib: np.ndarray, x: np.ndarray) -> int:
+    """The e for which the fits take the responses times 2^-e (module docstring, "Units"): with M the largest
+    |w_k d_kj| and b = 2 min x / (sqrt(K) (1 + max x / min x)), the difference of their binary exponents plus one, so
+    that M 2^-e <= b < 4 M 2^-e; 0 when every residual is zero."""
+    big = float(np.max(np.abs(contrib)))
+    if big == 0.0:
+        return 0
+    least, most = float(np.min(x)), float(np.max(x))
+    b = 2.0 * least / (math.sqrt(x.size) * (1.0 + most / least))
+    return math.frexp(big)[1] - math.frexp(b)[1] + 1
+
+
 def _errors(level: str, contrib: np.ndarray, signs: np.ndarray, x: np.ndarray, fit: dict):
     """Trimmed Match's error and interval on every window (row of ``contrib``, the pairs' w_k d_kj) and coin pattern
-    (row of ``signs``): the estimate and the interval's two ends, each of shape (windows, draws). A fit's error names
-    the level."""
+    (row of ``signs``): the estimate and the interval's two ends, each of shape (windows, draws), in the units of
+    ``contrib``. The fits take the responses times 2^-e (:func:`_scale_exponent`) and their results are multiplied back
+    by 2^e, both exact. A fit's error names the level."""
     W, K = contrib.shape
     R = signs.shape[0]
+    e = _scale_exponent(contrib, x)
+    contrib = np.ldexp(contrib, -e)
     try:
         if np.all(x == x[0]):
             Y = (contrib[:, None, :] * signs[None, :, :]).reshape(W * R, K)
@@ -135,7 +164,7 @@ def _errors(level: str, contrib: np.ndarray, signs: np.ndarray, x: np.ndarray, f
             est, lo, hi = (np.array([getattr(f, a) for f in fits]) for a in ("estimate", "ci_lower", "ci_upper"))
     except (MlsynthDataError, MlsynthConfigError) as exc:
         raise type(exc)(f"Trimmed Match power at level {level!r}: {exc}") from exc
-    return est.reshape(W, R), lo.reshape(W, R), hi.reshape(W, R)
+    return tuple(np.ldexp(v, e).reshape(W, R) for v in (est, lo, hi))
 
 
 def _least_effect(lo: np.ndarray, hi: np.ndarray, power: float) -> float:

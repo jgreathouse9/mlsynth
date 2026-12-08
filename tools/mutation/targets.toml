@@ -30655,6 +30655,42 @@ timeout = 1200.0
   replace = "    if False:"
   models = "a design whose arms are not the analysis's simulated without complaint, or failing untranslated"
 
+  [[target.mutant]]
+  id = "fits-in-the-responses-units"
+  find = "    e = _scale_exponent(contrib, x)"
+  replace = "    e = 0"
+  models = "the fits in the response's units, where the reference keeps an interval clipped at +-1e10 that the analysis, in units of the return, replaces"
+
+  [[target.mutant]]
+  id = "responses-scaled-up-not-down"
+  find = "    contrib = np.ldexp(contrib, -e)"
+  replace = "    contrib = np.ldexp(contrib, e)"
+  models = "the responses multiplied by 2^e, so the reference's standard errors grow past the clip's reach instead of falling below one"
+
+  [[target.mutant]]
+  id = "ends-not-scaled-back"
+  find = "    return tuple(np.ldexp(v, e).reshape(W, R) for v in (est, lo, hi))"
+  replace = "    return np.ldexp(est, e).reshape(W, R), lo.reshape(W, R), hi.reshape(W, R)"
+  models = "the interval's ends left in the fits' units while the estimate returns to the simulation's"
+
+  [[target.mutant]]
+  id = "estimates-not-scaled-back"
+  find = "    return tuple(np.ldexp(v, e).reshape(W, R) for v in (est, lo, hi))"
+  replace = "    return est.reshape(W, R), np.ldexp(lo, e).reshape(W, R), np.ldexp(hi, e).reshape(W, R)"
+  models = "the estimates left in the fits' units, so the root mean square error is not on the scale of ratio_se"
+
+  [[target.mutant]]
+  id = "bound-without-the-spend-ratio"
+  find = "    b = 2.0 * least / (math.sqrt(x.size) * (1.0 + most / least))"
+  replace = "    b = 2.0 * least / math.sqrt(x.size)"
+  models = "the bound on the responses without the spread of the spend, so unequal spend leaves estimates or standard errors above one"
+
+  [[target.mutant]]
+  id = "zero-residuals-take-a-huge-exponent"
+  find = "    if big == 0.0:\n        return 0"
+  replace = "    if False:\n        return 0"
+  models = "residuals that are all zero given the exponent frexp's zero leads to, not the documented 0"
+
 [[target]]
 name = "pangeo-trimmed-power-budget"
 module-path = "mlsynth/utils/pangeo_helpers/power.py"
