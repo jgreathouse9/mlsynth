@@ -207,6 +207,25 @@ def test_the_trajectory_designs_are_the_least_cost_pairings_of_the_estimation_wi
         assert sum(Wc[a, b] for a, b in D["trajectory_cov"]) == pytest.approx(best(Wc), rel=1e-9, abs=1e-12)
 
 
+@settings(max_examples=40, deadline=None)
+@given(seed=st.integers(0, 10 ** 6), half=st.integers(2, 4), j=st.integers(0, 22), m=st.integers(1, 2))
+def test_on_parallel_paths_the_covariates_decide_the_covariate_design(seed, half, j, m):
+    """Property: when the markets differ only in level, every gap is constant, every path cost is 0, and the
+    covariate trajectory design is the pairing of least covariate penalty. On the panels above the path costs are
+    large beside the penalty, so the pairing on the paths alone is often also the least-cost one with it, and only
+    a panel whose paths tie can tell the two designs apart."""
+    n = 2 * half
+    rng = np.random.default_rng(seed)
+    Y = rng.lognormal(3, 1, n)[None, :] + rng.normal(0, 5, (40, 1))
+    cov = rng.normal(size=(n, m))
+    s = pg.splits(40, **URATE)[j]
+    assert np.abs(pg.trajectory_costs(Y, s)).max() < 1e-20
+    P = (((cov[:, None, :] - cov[None, :, :]) / cov.std(axis=0)) ** 2).sum(-1)
+    D = pg.designs(Y, s, cov=cov)
+    best = min(sum(P[a, b] for a, b in p) for p in _matchings(list(range(n))))
+    assert sum(P[a, b] for a, b in D["trajectory_cov"]) == pytest.approx(best, rel=1e-9)
+
+
 def test_a_constant_covariate_adds_nothing():
     """Edge: a covariate equal in every market has a population standard deviation of 0, is standardized by 1
     instead, and adds nothing to any pair's cost."""
