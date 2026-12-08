@@ -2216,6 +2216,63 @@ is evaluated on decides whether the number means anything.
   simulation predicts 0.131 at 4 weeks against the 0.128 that phase 7's
   `pangeo_power.py` realizes on the test window
   (`claude/pangeo-trimmed-power-sim`).
+- Measured (heterogeneous iROAS, 2026-12-08; `hetero_iroas.py`, log in
+  `hetero_iroas_results/study.log`). Chen, Doudchenko, Jiang, Stein and Ying
+  (2023, section 2.2) split the ratio's error into a match term and
+  err_3 = r sum_{treated} (theta_g - theta) S_g, which averages to zero over the
+  coins only when every geo is in the design; section 4 adds theta_g r S_g to
+  each treated geo's response (a half-synthetic heavy-up, r = B / treated
+  spend) and reports Trimmed Match biased on pairs and on supergeos, the
+  empirical ratio biased on pairs and not on supergeos. The study repeats that
+  on google/trimmed_match's public panel: 174 geos, the six 4-week windows of
+  phase 7's `pangeo_vs_tmd` (cuts 28 to 48), budget 300000, 2000 seeded coin
+  draws per window, outcomes in levels and as differences in differences, and
+  three designs: the 87 sorted pairs, those pairs less the 19 with the largest
+  pre-period cost (TMD's exclusion, 136 geos), and the certified Q=2 supergeos.
+  The effect models are theta_g = 1 + c Z_g / mean Z, with Z the geo's mean
+  weekly pre-period response and c in {0, 0.07, 0.2}, and
+  theta_g = 1 + U(-0.25, 0.25). The target is the spend-weighted mean of
+  theta_g over all 174 geos. Trimmed Match runs at level 0.95 and largest trim
+  0.25, under both trim rules. Pooled over the six windows, in levels (in
+  differences in differences every bias moves by at most 0.014 and the
+  ratio's RMSE is 1.1 to 1.9):
+
+  | model | design | ratio bias | ratio RMSE | TM bias | TM RMSE | TM coverage |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | homogeneous | pairs | -0.005 | 2.36 | -0.001 | 0.137 | 0.939 |
+  | homogeneous | pairs less 19 | 0.005 | 1.17 | 0.001 | 0.088 | 0.931 |
+  | homogeneous | supergeos | 0.020 | 8.48 | 0.002 | 0.163 | 0.952 |
+  | size, c = 0.07 | pairs | -0.005 | 2.36 | -0.038 | 0.139 | 0.932 |
+  | size, c = 0.07 | pairs less 19 | -0.048 | 1.18 | -0.060 | 0.107 | 0.869 |
+  | size, c = 0.07 | supergeos | 0.020 | 8.48 | -0.029 | 0.167 | 0.948 |
+  | size, c = 0.2 | pairs | -0.005 | 2.36 | -0.105 | 0.174 | 0.863 |
+  | size, c = 0.2 | pairs less 19 | -0.146 | 1.21 | -0.173 | 0.195 | 0.470 |
+  | size, c = 0.2 | supergeos | 0.020 | 8.48 | -0.089 | 0.191 | 0.917 |
+  | uniform 0.25 | pairs | -0.005 | 2.36 | -0.004 | 0.142 | 0.938 |
+  | uniform 0.25 | pairs less 19 | 0.000 | 1.17 | -0.008 | 0.094 | 0.929 |
+  | uniform 0.25 | supergeos | 0.020 | 8.48 | -0.002 | 0.166 | 0.957 |
+
+  TM is the paper's trim rule; the reference's rule is within 0.004 in bias
+  and 0.01 in coverage on every row. Three findings. First, the bias is in the
+  trimming and the exclusion, not in pairing: with every geo in, the ratio is
+  unbiased on pairs as on supergeos (the test over all 2^K coins pins this),
+  and dropping 19 pairs gives the ratio the bias of the geos kept (-0.146 at
+  c = 0.2, also pinned by a test). Second, Trimmed Match is biased toward the
+  return of the geos it keeps whenever the return grows with size, because the
+  pairs it trims are the large, poorly matched ones: -0.105 on pairs and -0.089
+  on supergeos at c = 0.2, so supergeos reduce the trimming bias by about 15%
+  and do not remove it, and its interval covers 86% and 92% of the time. With
+  the exclusion on top, coverage is 47%. Under effects unrelated to size
+  (uniform) neither estimator is biased. Third, the trade is lopsided in favour
+  of Trimmed Match on this panel: its RMSE at c = 0.2 (0.17 to 0.19) is a
+  sixth or less of the ratio's (1.1 to 8.5; the supergeos' level gap from
+  `pangeo_vs_tmd` puts theirs at 8.5 in levels), bias included. The paper's biases (0.43 to 0.51 for
+  Trimmed Match) are larger than these; its panel and response scale differ,
+  and the direction and the ordering of designs agree. What the user does
+  with it: report the trimmed share and the trimmed pairs' size next to the
+  estimate (phase 6 does), and when the return may grow with geo size, read
+  the ratio on supergeos with every geo in as the unbiased check
+  (`claude/pangeo-heterogeneous-iroas`).
 
 ### Phase 5b: designs on a prognostic index (Bai 2022)
 
@@ -3505,8 +3562,9 @@ accepting a stored design result, so the analysis does not re-solve the design.
 - Trimming and supergeos: Chen et al. (2023, section 4) show trimming poorly
   matched pairs can bias the estimate under heterogeneous iROAS, and that the
   supergeo design does not introduce that bias; the estimator reports how many
-  pairs it trimmed, and phase 5 measures the bias on simulated heterogeneous
-  effects.
+  pairs it trimmed. Phase 5 measured the bias on the public panel: -0.105 on
+  pairs and -0.089 on supergeos when the return grows with size (c = 0.2),
+  none when it does not (`hetero_iroas.py`).
 
 ### Phase 6b: an aggregate effect from regional designs
 
