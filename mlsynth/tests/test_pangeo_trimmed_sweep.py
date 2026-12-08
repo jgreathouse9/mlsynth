@@ -348,6 +348,19 @@ class TestSweep:
         assert on[4] > hull_only / 2 and off[4] == 0
         assert on[2] == off[2]
 
+    def test_a_larger_threshold_keeps_its_interval_beside_a_smaller_one(self):
+        # the far gate rejects a hull segment only if it is far from every threshold's interval: each
+        # threshold's hull is the one it has alone
+        rng = np.random.default_rng(3)
+        n = 60
+        x = rng.lognormal(0, 1, n)
+        y = 2 * x + rng.standard_t(3, n)
+        ms = [0, 3, 6, 9]
+        both = _run(y, x, ms, [[0.6745, 6.0]] * len(ms))
+        for j, c in enumerate([0.6745, 6.0]):
+            alone = _run(y, x, ms, [[c]] * len(ms))
+            np.testing.assert_allclose(both[4][:, j], alone[4][:, 0], rtol=1e-9, atol=0)
+
     def test_the_screen_off_recomputes_every_segment(self):
         rng = np.random.default_rng(3)
         x = rng.lognormal(0, 1, 30)
@@ -548,6 +561,21 @@ class TestBounds:
         # end residuals of 1e-170, whose squares are below the least subnormal, beside a trimmed sum of 1
         b_sq, s_far = ks._far_bounds(1.0, 0.0, 1.0, 0.0, 1e-170, 0.0, -1e-170, 0.0, 0.0, 1.0, 4, 0)
         assert b_sq > 0 and Fraction(s_far) >= 4 * Fraction(1e-170) ** 2
+
+    @settings(**_SETTINGS)
+    @given(st.floats(-8.0, 8.0), st.floats(-8.0, 8.0), st.floats(-4.0, 4.0), st.floats(0.0, 4.0),
+           st.integers(-4, 4), st.integers(-4, 4), st.integers(3, 60))
+    def test_the_far_spread_covers_each_end_residual_exactly(self, dx0, dx1, lo, width, k0, k1, n):
+        # S_w <= n max w^2 over the two ends and the segment's ends: s_far bounds that in exact arithmetic,
+        # also where dY - t dX cancels to a few units in the last place and its rounding is all of it
+        hi = lo + width
+        dy0 = float(np.nextafter(lo * dx0, np.inf * k0)) if k0 else lo * dx0
+        dy1 = float(np.nextafter(hi * dx1, np.inf * k1)) if k1 else hi * dx1
+        b_sq, s_far = ks._far_bounds(1.0, 0.0, 1.0, 0.0, dy0, dx0, dy1, dx1, lo, hi, n, 0)
+        assert b_sq > 0
+        most = max((Fraction(dy) - Fraction(t) * Fraction(dx)) ** 2
+                   for t in (lo, hi) for dy, dx in ((dy0, dx0), (dy1, dx1)))
+        assert Fraction(s_far) >= n * most
 
     def test_the_far_bounds_refuse_a_sign_change(self):
         # B = 1 - t changes sign on [0, 2]: no lower bound on B^2 away from zero
