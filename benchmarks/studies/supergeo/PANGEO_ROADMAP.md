@@ -3369,10 +3369,33 @@ degrees of freedom over df_r = n_r - 2 m_r - 1. It was chosen by simulation.
   power has no closed form, done by simulation on
   `claude/pangeo-trimmed-power-sim` (phase 5's Built note). Page:
   `docs/replications/pangeo_power.rst`.
-- `benchmarks/cases/pangeo_vs_tmd.py`: on `example_data_for_design.csv`, 174
-  public geos, the certified supergeo design against the reference's
-  cross-validated pairs, compared on held-out RMSE of the iROAS estimate at the
-  same budget; a public panel for the supergeo study's own measurements.
+- Done (2026-12-07): `benchmarks/cases/pangeo_vs_tmd.py`, cross-validation on
+  `example_data_for_design.csv` (174 geos), every design scored by the
+  reference's own `report_candidate_designs` / `MatchedPairsRMSE`, run live
+  through `benchmarks/reference/trimmed_match/run.sh holdout.py` (HOLD_BACK,
+  budget 300000, iROAS 0, 200 simulations, maximum trim 0.10), on six four-week
+  windows held out from both packages (cut-offs at weeks 28 to 48; the last is
+  the colab's evaluation window). Designs: the colab's cross-validated choice
+  (41 to 84 of 87 pairs) and its full pairing; PANGEO's pairs at the defaults,
+  live; PANGEO's supergeos (`max_supergeo_size=2`) from the certified search at
+  the defaults over 37,767,976 groups, pinned with their certificates in
+  `benchmarks/reference/pangeo_vs_tmd/certified_designs.json` and checked
+  without the search (cover, cost rescored to QQ, bounds, gap identity; QQ
+  minutes a window, certified gaps QQ% to QQ%). A two-geo half is summed into
+  one unit. Two measures: levels (the reference's) and difference-in-differences
+  (each unit's response less its pre-window mean). Pooled RMSE, levels / DiD:
+  colab's choice 0.118 / 0.114, PANGEO pairs 0.149 / 0.151, full pairing
+  0.324 / 0.311, supergeos QQ / QQ. PANGEO's pairs win on the colab's own
+  cost-adjusted criterion (0.874 and 0.915 of its choice). The supergeos cost
+  QQ to QQ of the pairs in-sample and lose held out: under levels their halves'
+  pre-test level gap, which `ss_res` does not see, is most of the contrast
+  (correlation at least QQ); under DiD the untrimmed spreads are close (QQ
+  times the pairs') and the loss is trimming, which can drop 8 of 87 pairs but
+  4 of 44 groups (the 8 largest pair contrasts carry at least 99.5% of
+  sum D^2, the 4 largest supergeo contrasts as little as QQ%). The first draft
+  used stratified Q = 2 designs (`certify_past_column_limit=False`) as a
+  proxy: pooled 2.417 / 0.666, the same mechanisms. Page:
+  `docs/replications/pangeo_vs_tmd.rst`.
 - The datasets are Apache 2.0 and are read from the pinned clone at run time,
   with the commit recorded in the provenance.
 - Done (2026-12-07): `benchmarks/cases/pangeo_certificate.py`, cross-validation

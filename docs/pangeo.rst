@@ -2201,7 +2201,7 @@ live in ``mlsynth/tests/test_pangeo.py`` (``TestADIDInference``).
 Verification
 ------------
 
-Five benchmark cases pin PANGEO. ``pangeo_supergeo_mc``
+Six benchmark cases pin PANGEO. ``pangeo_supergeo_mc``
 (`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_supergeo_mc.py>`__)
 reproduces the trajectory-matching simulation below. ``pangeo_trimmed_match_pairs``
 (`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_trimmed_match_pairs.py>`__)
@@ -2227,7 +2227,13 @@ panel against two solvers that share no code with it, enumeration by dynamic
 programming and the exact-cover program solved by HiGHS: the same optima to
 4.4e-16 relative and the same designs, and on two searches stopped early,
 bounds at or below the optimum and gaps that hold. See
-:doc:`replications/pangeo_certificate`.
+:doc:`replications/pangeo_certificate`. ``pangeo_vs_tmd``
+(`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_vs_tmd.py>`__)
+scores PANGEO's pairs and its certified supergeo designs against
+google/trimmed_match's cross-validated pairs on six windows held out from both,
+by the reference's own simulated RMSE at the same budget: the reference's choice
+has the least RMSE, PANGEO's pairs the least cost-adjusted RMSE, and the
+supergeos lose to PANGEO's pairs. See :doc:`replications/pangeo_vs_tmd`.
 
 Core API
 --------
