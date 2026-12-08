@@ -14,7 +14,8 @@ Two answers to "which k pairs":
     market b between them, either b is unpaired, and (a, b) costs no more than (a, c); or b is paired with d, and the
     four markets re-pair as sorted neighbours at no more cost (for w <= x <= y <= z, (x - w)^2 + (z - y)^2 is no
     more than either other pairing: the exchange argument of :mod:`mlsynth.utils.pangeo_helpers.pairs`, and Bai,
-    "Optimality of Matched-Pair Designs in Randomized Controlled Trials", AER 112(12) (2022), Theorem 1). Each
+    "Optimality of Matched-Pair Designs in Randomized Controlled Trials", AER 112(12) (2022), whose proof of Lemma B.1
+    in the online appendix is this exchange). Each
     exchange lowers the sum of the pairs' spans in sorted rank, so it ends at neighbour pairs. Choosing k disjoint
     neighbour pairs is a dynamic program over the sorted order, f(i, j) = min(f(i - 1, j), f(i - 2, j - 1) +
     (s_i - s_{i-1})^2), which gives every k at once in O(n^2) (:func:`sorted_k_pairs`). This is the closed-form

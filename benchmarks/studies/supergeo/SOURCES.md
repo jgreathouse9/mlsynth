@@ -998,6 +998,82 @@ numbers.
   checked digit by digit against p. 16, as were the definitions of Models
   1-6 (p. 13) against `inference_brs.potential_outcomes`.
 
+Read on 2026-12-08 for the design half of phase 5b and the pairs path's
+citations: the published PDF as rendered page images for the theorem
+statements and Table 2, and from its extracted text elsewhere; the online
+appendix from its extracted text. Page numbers are the journal's printed ones
+(the PDF page plus 3910) and the appendix's own.
+
+## bai2022optimality
+- Reference: Bai, Y. "Optimality of Matched-Pair Designs in Randomized
+  Controlled Trials." American Economic Review 112(12) (2022) 3911-3940, the
+  published version; and its online appendix, "Appendix to 'Optimality of
+  Matched-Pair Designs in Randomized Controlled Trials' (For Online
+  Publication)", dated October 12, 2022, 45 pages. Both uploaded by the
+  study's author, with the replication package (openICPSR 171321, version 2).
+  The appendix numbers the main text's results by section (its "Lemma II.2"
+  is the published Lemma 2); this study cites the published numbering, and
+  the appendix's own results (Lemma B.1) by the appendix's.
+- Read: sections I and II in full (pp. 3914-3921), section III (pp.
+  3921-3923), section V with Tables 1 and 2 (pp. 3929-3936), and the first
+  paragraphs of section VI (p. 3936); in the appendix, Lemma B.1 and its proof
+  (p. 6). Section IV (the asymptotic theory) was read only for the
+  consistency requirement it states.
+- Used for:
+  - Setup (p. 3914): ((Y_i(1), Y_i(0), X_i) : 1 <= i <= 2n) i.i.d., the
+    sample size even "for ease of exposition". Assumption 1: given the
+    covariates, independently across strata, n_s tau_s units of stratum s are
+    treated uniformly at random, with tau_s = 1/2. The estimator is the
+    difference in means (p. 3915).
+  - The index g(x) = E[Y_i(1) + Y_i(0) | X_i = x] (eq. 2, p. 3915) and the
+    MSE conditional on the covariates (eq. 3, p. 3916). Lemma 1 (p. 3917):
+    minimizing it is minimizing the variance of the ex post bias. Lemma 2 (p.
+    3918): any stratification is a convex combination of matched-pair
+    designs. For a matched-pair design that variance is (1/(4n^2)) sum over
+    pairs of (g_a - g_b)^2, minimized over pairings by pairing neighbours in
+    the order of g (p. 3919, by Lemma B.1, "a simple consequence of the
+    Hardy-Littlewood-Polya rearrangement inequality"); so no stratification
+    does better (p. 3919).
+  - Theorem 1 (p. 3920): under Assumption 1, ordering the units by g_i and
+    pairing adjacent units minimizes the MSE (3). Remark 1: the design does
+    not depend on the conditional variances. Remark 2: with treated fraction
+    l/k, order by E[Y(1)|X]/tau + E[Y(0)|X]/(1 - tau) and form strata of k.
+  - Theorem 2 (p. 3921): with X_i univariate and g monotonic in x, the
+    optimal design pairs adjacent units in the order of X_i.
+  - Eq. (9) (p. 3922): if the conditional ATEs are homogeneous, the order of
+    g_i is that of E[Y_i(0) | X_i], which a nonparametric regression on
+    observational data from the same population (a previous cohort) can
+    estimate; the estimator has to be consistent in the sense of Assumption 4
+    and Theorem 5.
+  - Section III.D (p. 3923) and p. 3929: matched sets of four (pair the
+    units, then pair the pairs by their midpoints, as in Bai, Romano and
+    Shaikh, section 4); with several covariates the units in a pair are not
+    close enough for the asymptotics.
+  - Section V (pp. 3929-3936): ten RCTs from AEJ: Applied, assigned to units
+    (the 11 papers that assign clusters excluded, p. 3929). Table 2 (p. 3933)
+    reports the average over papers and models, [min, max], of the MSE's
+    ratio to no stratification and the size in percent of the adjusted t-test
+    at 5%: MP X (Mahalanobis pairs on all covariates) 0.549 and 2.267, MS X
+    (sets of four) 0.695 and 5.148, MP base (pairs on the baseline outcome)
+    0.762 and 4.771, None-reg (no stratification, regression adjusted) 0.948.
+    P. 3934: "most of the gains in precision from matching according to the
+    covariates cannot be retrieved by controlling for the same covariates via
+    ex post regression adjustment." Section V.C (pp. 3935-3936): in Abel et
+    al. (2019), stratifying on the primary outcome's baseline left the
+    secondary outcome's MSE close to one stratum's; pairs on both baselines
+    gave the least MSE, sets of four on both the next.
+  - Appendix Lemma B.1 (p. 6): for x_1 <= ... <= x_2m and any permutation,
+    the sum over pairs of x_pi(2k-1) x_pi(2k) is at most the sum of x_(2k-1)
+    x_2k, proved by interchanging two indices at a time; the sum of squared
+    differences within pairs is therefore least for neighbours in sorted
+    order.
+- Not used: Theorems 3 to 5 beyond the consistency requirement, the
+  penalized design (eq. 10), the replication package's code (not run).
+- Checks: none second-hand. Every statement the roadmap (phase 5b and phase
+  5d), `pairs.py`'s module docstring, `exclusion.py` and the docs page cite
+  from this paper was checked against the pages above; see the roadmap's
+  phase 5b for the one citation corrected.
+
 ## Sources of phase 5c (choosing the partitions a design blocks on)
 
 Read on 2026-12-07 for phase 5c: the first from the uploaded PDF's extracted
@@ -1063,3 +1139,32 @@ which has no page numbers.
   empirical quantile, and states that with the trim rate set to 0 the
   procedure is the standard permutation test. The roadmap's note cites both,
   the remark as the calibrated alternative to the reported interval's test.
+
+## trimmedmatch2023code
+- Reference: google/trimmed_match (GitHub), commit
+  0be855234ee3a589eaddc8b945e2a0d924ad8791 (2023-06-01), read from a clone at
+  that commit.
+- Read: `trimmed_match/design/trimmed_match_design.py`: the constants
+  `_MIN_NUM_PAIRS = 10` and `_SPEND_TOLERANCE = 1e-10` (lines 61, 63), the
+  default matching weights (response 1.0, spend 0.01; lines 118-119),
+  `create_geo_pairs` (lines 196-256) and `report_candidate_designs` (lines
+  305-466); `trimmed_match/design/util.py`, `create_output_table` (lines
+  397-468).
+- Used for (phase 5, `exclusion_cv.py`, README "Choosing the count"): the
+  rule that chooses how many pairs to drop. `create_geo_pairs` ranks the geos
+  on the weighted share of each matching metric, pairs consecutive geos, orders
+  the pairs by weighted distance, largest first, and forms the nested pairings
+  that drop the first x pairs for x from 0. With `use_cross_validation=True`
+  (the default) the metrics are summed over the design window only, without
+  the evaluation window; with False, over both. `report_candidate_designs`
+  skips pairings with fewer than `_MIN_NUM_PAIRS` pairs, and pairings whose
+  evaluation-window spend is below `_SPEND_TOLERANCE` (with a warning), and
+  reports `rmse_cost_adjusted = rmse / (experiment_spend / total_spend)`,
+  `total_spend` taken over every geo in the evaluation period.
+  `create_output_table` takes, per budget, the row of least
+  `rmse_cost_adjusted` by `idxmin`, the first among ties in the order of the
+  pairings.
+- Not used: the simulated RMSE of the Trimmed Match estimator
+  (`matched_pairs_rmse.py`); the study scores each design by the ratio
+  estimator's closed form instead.
+- Checks: none second-hand.
