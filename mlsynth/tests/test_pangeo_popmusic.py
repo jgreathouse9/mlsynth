@@ -390,7 +390,7 @@ def _proof_returns(monkeypatch, pool, rows):
     """The proof stops at its cap holding ``rows``: a design other than the one it started from. Only the proof is
     replaced: POPMUSIC's own trees run as they do."""
     monkeypatch.setattr(columns, "_search_from", lambda *a, **kw: dict(
-        search="node_limit", rows=np.asarray(rows, np.int64), lower=0.0, nodes=0, kept=0, stage="volume",
+        search="node_limit", rows=np.asarray(rows, np.int64), lower=0.0, nodes=0, work=0, kept=0, stage="volume",
         seconds=0.0))
 
 
@@ -449,7 +449,7 @@ def test_a_better_popmusic_design_is_the_one_returned_with_its_certified_gap(mon
     opt = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10**9).rows
     monkeypatch.setattr(popmusic, "improve", lambda pl, rt, kk, q, rows, paths, limit, **kw: dict(
         rows=np.asarray(opt, dtype=np.int64), upper=_upper(pool, opt), start_upper=_upper(pool, rows), passes=1,
-        subproblems=1, improved=1, nodes=5, seconds=0.0))
+        subproblems=1, improved=1, nodes=5, work=0, seconds=0.0))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
         chosen, d = columns.solve_exact(idx, Y, Q, certify_node_limit=1)
@@ -469,7 +469,7 @@ def test_the_rounds_start_from_popmusics_design_not_the_proofs(monkeypatch):
     starts, real_cert = [], columns._certify
     monkeypatch.setattr(popmusic, "improve", lambda pl, rt, kk, q, rows, paths, limit, **kw: starts.append(
         np.array(rows)) or dict(rows=seed_rows, upper=_upper(pool, seed_rows), start_upper=_upper(pool, rows),
-                                passes=1, subproblems=1, improved=1, nodes=0, seconds=0.0))
+                                passes=1, subproblems=1, improved=1, nodes=0, work=0, seconds=0.0))
     certs = []
     monkeypatch.setattr(columns, "_certify", lambda pl, rt, kk, q, z_up, rows, limit, **kw: certs.append(
         (z_up, sorted(np.asarray(rows).tolist()))) or real_cert(pl, rt, kk, q, z_up, rows, limit, **kw))
@@ -655,7 +655,7 @@ def test_popmusic_after_the_proof_runs_when_the_proof_found_a_cheaper_design(mon
     monkeypatch.setattr(popmusic, "improve", lambda pl, rt, kk, q, rows, paths, limit, **kw: seen.append(
         sorted(np.asarray(rows).tolist())) or dict(rows=np.asarray(rows if len(seen) > 1 else seed_rows, np.int64),
         upper=_upper(pool, rows if len(seen) > 1 else seed_rows), start_upper=_upper(pool, rows), passes=1,
-        subproblems=1, improved=0, nodes=3, seconds=0.0))
+        subproblems=1, improved=0, nodes=3, work=0, seconds=0.0))
     monkeypatch.setattr(vtree, "search", lambda *a, **kw: cover.CoverSearch(
         "node_limit", np.asarray(opt, np.int64), float(_upper(pool, opt)), -np.inf, 1, stage="volume"))
     _, d = columns.solve_exact(idx, Y, Q)

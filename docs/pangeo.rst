@@ -322,6 +322,18 @@ and at 80 geos with :math:`Q=2` in 228 s, and at 120 geos with :math:`Q=2`
 returned a design within a certified 9.21% of the optimum in 936 s. Larger
 budgets narrow the gap at a cost in time: 200,000,000, 12,000,000 and
 12,000,000 nodes took it to 6.13% in 4,717 s on the same arm.
+A node budget does not bound a stage's time, because a node costs about as
+much as the candidate groups still open at it. On the Trimmed Match example
+data (174 geos, weekly, :math:`Q=2`) the proof ran at 16,500 nodes a second
+on the weeks before week 48 and at 2 to 10 on the weeks before week 32, so
+the same 5,000,000 nodes took 5 minutes on one window and would have taken
+days on the other. Each stage therefore also stops at a work limit counted
+in group visits, whichever limit comes first: ``search_work_limit``,
+``popmusic_work_limit`` and ``certify_work_limit`` (2e10, 5e9 and 2e11 by
+default, None for none). A stage stopped by its work limit goes on as one
+stopped by its node limit, and the count is deterministic, not seconds. The
+window to week 48 stays inside all three limits; each stage's visits are
+reported on the solve report (``search_work``).
 ``verbose=True`` logs the search as it runs: a line as each stage ends (the
 scoring, the root LP, the quick and window searches, POPMUSIC, the proof, the
 certify rounds, each MIP) and, every two seconds while a search runs, its

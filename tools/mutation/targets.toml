@@ -32604,3 +32604,207 @@ timeout = 900.0
   find = "        for q in range(ns):\n            i = sup[q]\n            xbar[i] = a * xt[i] + (1.0 - a) * xbar[i]\n"
   replace = "        for q in range(ns - 1):\n            i = sup[q]\n            xbar[i] = a * xt[i] + (1.0 - a) * xbar[i]\n"
   models = "the average's update stopping one position short of the support's end, so the last group taken keeps a stale average"
+
+[[target]]
+name = "pangeo-vtree-work"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_work.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-child-scan-is-not-counted"
+  find = "            work += nopen[d]\n            m = 0\n"
+  replace = "            m = 0\n"
+  models = "the parent's open groups scanned to build a child's list left out of the work, so a tree that fixes and filters deep does more than its count says"
+
+  [[target.mutant]]
+  id = "the-bound-pass-is-not-counted"
+  find = "        work += priced + nopen[d]\n"
+  replace = "        work += priced\n"
+  models = "the bound pass's read of every open group left out of the work, counting only the groups the volume step priced"
+
+  [[target.mutant]]
+  id = "the-pricing-is-not-counted"
+  find = "        work += priced + nopen[d]\n"
+  replace = "        work += nopen[d]\n"
+  models = "the volume step's pricing passes left out of the work, the stage's dominant cost on a deep frontier"
+
+  [[target.mutant]]
+  id = "the-work-limit-never-stops-the-tree"
+  find = "            if nodes >= node_limit or work >= work_limit:\n"
+  replace = "            if nodes >= node_limit:\n"
+  models = "the work counted and reported but never compared with its limit, so only the node cap ends the tree"
+
+  [[target.mutant]]
+  id = "the-work-limit-stops-one-visit-late"
+  find = "            if nodes >= node_limit or work >= work_limit:\n"
+  replace = "            if nodes >= node_limit or work > work_limit:\n"
+  models = "the stop tested with a strict inequality, so a tree whose work lands exactly on its limit places one more node"
+
+  [[target.mutant]]
+  id = "a-given-limit-is-ignored"
+  find = "    wlim = _WORK_NONE if lim is None else min(lim, _WORK_NONE)\n"
+  replace = "    wlim = _WORK_NONE\n"
+  models = "the wrapper validating the caller's limit and then handing the kernel no limit"
+
+  [[target.mutant]]
+  id = "the-work-is-not-reported"
+  find = "                          int(nodes), stage=\"volume\", work=int(work))\n"
+  replace = "                          int(nodes), stage=\"volume\")\n"
+  models = "the tree's work dropped from its result, so the stages above it cannot share a limit across trees"
+
+  [[target.mutant]]
+  id = "a-negative-limit-is-accepted"
+  find = "    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 0:\n"
+  replace = "    if isinstance(value, bool) or not isinstance(value, (int, np.integer)):\n"
+  models = "a negative work limit accepted, a tree that places no node reported as stopped by its budget"
+
+  [[target.mutant]]
+  id = "a-bool-is-a-limit"
+  find = "    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 0:\n"
+  replace = "    if not isinstance(value, (int, np.integer)) or value < 0:\n"
+  models = "True accepted as a work limit of one visit"
+
+[[target]]
+name = "pangeo-stage-work"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_stage_work.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "certify-gives-every-round-the-whole-limit"
+  find = "        if wleft is not None:\n            wleft -= int(res.work)\n        kept = int(keep.size)\n"
+  replace = "        kept = int(keep.size)\n"
+  models = "the certificate's rounds each given the whole work limit instead of what the earlier rounds left, so the stage does up to a round's count times its limit"
+
+  [[target.mutant]]
+  id = "certify-rounds-ignore-the-work-limit"
+  find = "                           work_limit=wleft)\n"
+  replace = "                           work_limit=None)\n"
+  models = "the rounds' trees given no work limit, so a round on a deep frontier runs to its node cap however long it takes"
+
+  [[target.mutant]]
+  id = "certify-starts-a-round-with-no-work-left"
+  find = "    while left > 0 and (wleft is None or wleft > 0):\n"
+  replace = "    while left > 0:\n"
+  models = "a round started after the work limit is spent, bounding its root and reporting one more round"
+
+  [[target.mutant]]
+  id = "certify-reports-no-work"
+  find = "        work += int(res.work)\n        if wleft is not None:\n"
+  replace = "        if wleft is not None:\n"
+  models = "the rounds' work left out of the certificate's report"
+
+  [[target.mutant]]
+  id = "the-proof-ignores-its-work-limit"
+  find = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit)\n"
+  replace = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1])\n"
+  models = "the proof's tree given no work limit"
+
+  [[target.mutant]]
+  id = "solve-exact-gives-the-proof-no-limit"
+  find = "                                 progress=progress, gap=gap, work_limit=search_work)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design"
+  replace = "                                 progress=progress, gap=gap)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design"
+  models = "solve_exact accepting search_work_limit and running the proof without it"
+
+  [[target.mutant]]
+  id = "solve-exact-gives-certify-no-limit"
+  find = "                        work_limit=certify_work)\n"
+  replace = "                        work_limit=None)\n"
+  models = "solve_exact accepting certify_work_limit and running the rounds without it"
+
+  [[target.mutant]]
+  id = "solve-exact-gives-popmusic-no-limit"
+  find = "                                  int(popmusic_node_limit), progress=progress, work_limit=popmusic_work)\n"
+  replace = "                                  int(popmusic_node_limit), progress=progress)\n"
+  models = "solve_exact accepting popmusic_work_limit and running POPMUSIC on a capped proof's design without it"
+
+  [[target.mutant]]
+  id = "the-total-leaves-a-stage-out"
+  find = "        info[\"search_work\"] += int(work)\n"
+  replace = "        pass\n"
+  models = "search_work reported without the stages' work, so the report's total does not match the stages"
+
+  [[target.mutant]]
+  id = "the-limits-are-swapped"
+  find = "    search_work, certify_work, popmusic_work = works\n"
+  replace = "    certify_work, search_work, popmusic_work = works\n"
+  models = "the proof's and the certificate's work limits handed to each other's stage"
+
+  [[target.mutant]]
+  id = "solve-exact-skips-validation"
+  find = "    works = tuple(vtree.check_work_limit(name, value) for name, value in (\n"
+  replace = "    works = tuple(value for name, value in (\n"
+  models = "solve_exact passing an invalid limit on to the stages, refused only if and when a tree runs, and named as work_limit"
+
+  [[target.mutant]]
+  id = "the-warning-always-blames-the-node-limit"
+  find = "    if work_limit is not None and cert[\"work\"] >= work_limit:\n"
+  replace = "    if False:\n"
+  models = "a certificate stopped by its work limit reported as stopped by certify_node_limit, sending the user to raise the wrong budget"
+
+[[target]]
+name = "pangeo-popmusic-work"
+module-path = "mlsynth/utils/pangeo_helpers/popmusic.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_stage_work.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "every-tree-gets-the-whole-limit"
+  find = "            if wleft is not None:\n                wleft -= int(res.work)\n"
+  replace = ""
+  models = "POPMUSIC's trees each given the whole work limit instead of what the earlier ones left"
+
+  [[target.mutant]]
+  id = "the-trees-ignore-the-work-limit"
+  find = "                               min(left, sub_limit), progress=progress, work_limit=wleft)\n"
+  replace = "                               min(left, sub_limit), progress=progress)\n"
+  models = "POPMUSIC's trees given no work limit"
+
+  [[target.mutant]]
+  id = "the-passes-ignore-spent-work"
+  find = "    more = lambda: left > 0 and (wleft is None or wleft > 0)  # noqa: E731\n"
+  replace = "    more = lambda: left > 0  # noqa: E731\n"
+  models = "POPMUSIC going on after its work limit is spent, starting trees that bound a root each"
+
+  [[target.mutant]]
+  id = "popmusic-reports-no-work"
+  find = "            work += int(res.work)\n"
+  replace = ""
+  models = "POPMUSIC's work left out of its report"
+
+[[target]]
+name = "pangeo-streamed-work"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_stage_work.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "streamed-proof-has-no-limit"
+  find = "                                             progress=progress, work_limit=search_work)\n"
+  replace = "                                             progress=progress)\n"
+  models = "the streamed proof run without its work limit, the stage the Trimmed Match windows spent hours in"
+
+  [[target.mutant]]
+  id = "streamed-certify-has-no-limit"
+  find = "                                            work_limit=certify_work)\n"
+  replace = "                                            work_limit=None)\n"
+  models = "the streamed certificate run without its work limit"
+
+  [[target.mutant]]
+  id = "streamed-popmusic-has-no-limit"
+  find = "                                          popmusic_node_limit, progress=progress, work_limit=popmusic_work)\n"
+  replace = "                                          popmusic_node_limit, progress=progress)\n"
+  models = "the streamed POPMUSIC run without its work limit"
+
+  [[target.mutant]]
+  id = "streamed-limits-in-the-wrong-order"
+  find = "            spend_gap, (search_work_limit, popmusic_work_limit, certify_work_limit))\n"
+  replace = "            spend_gap, (certify_work_limit, popmusic_work_limit, search_work_limit))\n"
+  models = "the proof's and the certificate's limits handed to each other's stage on the streamed path"
+
+  [[target.mutant]]
+  id = "streamed-total-misses-certify"
+  find = "                    info[\"search_work\"] += cert[\"work\"]\n"
+  replace = ""
+  models = "the streamed report's total missing the certificate's work"

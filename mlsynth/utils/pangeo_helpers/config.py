@@ -27,7 +27,11 @@ DESIGN_CERTIFY_NODE_LIMIT = 500_000
 
 #: The same stages' default work limits, in group visits (the groups the volume tree's steps read,
 #: ``vtree.search``): a node costs about as many visits as the groups still open at it, so a node budget alone does not
-#: bound a stage's time. CALIBRATION_PENDING
+#: bound a stage's time. Set on the Trimmed Match example data (174 geos, weekly, Q = 2, past the column limit): at
+#: the node budgets above, the window to week 48 made 1.44e10 visits in its proof (5M nodes, 339 s), 1.76e9 in
+#: POPMUSIC (1M nodes, 31 s) and 1.67e11 in its certificate (500k nodes, 1,175 s), so it runs as before; the window to
+#: week 32 made 7.5e9 visits in 1,500 proof nodes (150 s), and these limits end its stages after 2e10, 5e9 and 2e11
+#: visits. Single-threaded, with other jobs on the machine, the kernel made 4e7 to 1.4e8 visits a second.
 DESIGN_SEARCH_WORK_LIMIT = 20_000_000_000
 DESIGN_POPMUSIC_WORK_LIMIT = 5_000_000_000
 DESIGN_CERTIFY_WORK_LIMIT = 200_000_000_000
