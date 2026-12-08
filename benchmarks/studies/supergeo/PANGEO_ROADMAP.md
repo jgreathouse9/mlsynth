@@ -2052,9 +2052,91 @@ is evaluated on decides whether the number means anything.
     alpha 2^K (branch `claude/pangeo-few-pairs-mde`): infinite where the test
     cannot reject, the same-sign closed form over the pairs' standard deviations
     at K = 6 (alpha 0.05), and t_{K-1, 1-alpha/2} + t_{K-1, power} otherwise.
-    Trimmed Match keeps the normal multiplier; its interval has its own critical
+    Trimmed Match kept the normal multiplier; its interval has its own critical
     values (t with n - 2m - 1 degrees of freedom under the paper's rule, the
-    normal under the reference's), and matching its MDE to them is open.
+    normal under the reference's), measured in the next item.
+- Trimmed Match's test (measured 2026-12-08; `power_trimmed.py`, logs in
+  `power_trimmed_results/`; alpha 0.05, power 0.80). The power analysis states
+  Trimmed Match's MDE as the normal multiplier times the simulated RMSE of its
+  estimate: TMD's theta_0 = RMSE (q_{1-alpha} + q_beta) (Chen et al. 2021,
+  section 4.2, there for a one-sided test), at the two-sided level. After the
+  experiment the analysis reports Trimmed Match's interval at level 1 - alpha,
+  and the effect counts as detected when zero lies outside it. Trimmed Match is
+  equivariant: an effect tau on every pair moves the estimate, the trim and both
+  ends of the interval by tau. One interval per draw therefore gives that test's
+  power at every effect, as for the sign-flip test. Each multiplier below is the
+  least effect reaching power 0.80, over the estimate's RMSE with no effect.
+  - A. Gaussian contrasts at equal spend (`gaussian.log`; 40,000 draws per row).
+    Under the paper's rule, with the trim chosen from the data and fixed at 0:
+
+    | K | median trim | test / normal | size | power at the normal MDE | test / normal, trim 0 | size, trim 0 |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | 3 | 0 | 2.029 | 0.0502 | 0.346 | 2.029 | 0.0502 |
+    | 4 | 0 | 1.748 | 0.0898 | 0.478 | 1.530 | 0.0490 |
+    | 5 | 0 | 1.284 | 0.0862 | 0.618 | 1.343 | 0.0489 |
+    | 6 | 0 | 1.192 | 0.0795 | 0.670 | 1.262 | 0.0491 |
+    | 7 | 0 | 1.142 | 0.0751 | 0.700 | 1.203 | 0.0492 |
+    | 8 | 1 | 1.065 | 0.0997 | 0.756 | 1.167 | 0.0502 |
+    | 10 | 1 | 1.051 | 0.0841 | 0.763 | 1.131 | 0.0488 |
+    | 12 | 1 | 0.999 | 0.0963 | 0.801 | 1.099 | 0.0501 |
+    | 14 | 1 | 1.005 | 0.0837 | 0.796 | 1.085 | 0.0498 |
+    | 20 | 1 | 0.981 | 0.0860 | 0.813 | 1.062 | 0.0488 |
+    | 30 | 2 | 0.975 | 0.0770 | 0.819 | 1.039 | 0.0485 |
+    | 45 | 2 | 0.967 | 0.0731 | 0.824 | 1.025 | 0.0492 |
+    | 87 | 3 | 0.969 | 0.0659 | 0.823 | 1.009 | 0.0511 |
+
+    - With the trim fixed at 0 the paper's rule is the t test on the pairs'
+      responses. Its size is 0.049 to 0.051 at every K, and its multiplier is
+      the noncentral t's (the tests check it within 2% at K = 3, 6 and 12).
+    - Choosing the trim from the data raises the size to 0.066 to 0.100 from
+      K = 4. Against the trim-0 test the multiplier moves both ways: up at K = 4
+      (1.748 against 1.530), where a trim of one pair per side leaves t with one
+      degree of freedom, and down from K = 5, where the excess rejections lower
+      it.
+    - t_{K-2m-1, 1-alpha/2} + t_{K-2m-1, power} at the median trim misses in both
+      directions: the test needs 1.06 times it at K = 3 and 1.18 times at 4, and
+      0.86 to 0.97 times from K = 5.
+    - Under the reference's rule the normal critical value adds to the trim's
+      excess. At trim 0 its size is 0.185 at K = 3, 0.142 at 4, 0.106 at 6, 0.079
+      at 10, 0.065 at 20 and 0.055 at 87. With the trim chosen by its standard
+      error it is 0.364 at K = 4, 0.196 at 8, 0.111 at 20 and 0.066 at 87. Its
+      multiplier is 0.79 to 0.97 times the normal from K = 4 (1.03 at K = 3),
+      and its power at the normal MDE 0.82 to 0.90 (0.79 at K = 3).
+  - B. Held-out windows of the example design of table C above, on the same
+    subsets (`held_out.log`; the same seeds draw the same subsets, which the
+    tests check), each subset's pairs at equal weights. Medians [quartiles] over
+    the subsets:
+
+    | K | paper: test / normal | paper: size | paper: power at the normal MDE | reference: test / normal | reference: size |
+    | --- | --- | --- | --- | --- | --- |
+    | 6 | 1.231 [1.179, 1.271] | 0.043 [0.036, 0.062] | 0.668 [0.629, 0.695] | 0.919 | 0.145 |
+    | 7 | 1.168 [1.122, 1.231] | 0.052 [0.037, 0.064] | 0.692 [0.631, 0.724] | 0.941 | 0.126 |
+    | 8 | 1.126 [1.097, 1.141] | 0.068 [0.054, 0.084] | 0.725 [0.699, 0.741] | 0.876 | 0.167 |
+    | 10 | 1.085 [1.050, 1.110] | 0.063 [0.049, 0.074] | 0.749 [0.728, 0.772] | 0.922 | 0.126 |
+    | 12 | 1.031 [1.009, 1.059] | 0.069 [0.058, 0.077] | 0.777 [0.761, 0.796] | 0.887 | 0.129 |
+    | 14 | 1.039 [1.011, 1.063] | 0.066 [0.057, 0.073] | 0.775 [0.762, 0.795] | 0.927 | 0.112 |
+    | 20 | 0.986 [0.973, 1.002] | 0.071 [0.064, 0.075] | 0.809 [0.799, 0.818] | 0.906 | 0.104 |
+    | 30 | 0.981 [0.969, 0.993] | 0.067 [0.060, 0.071] | 0.813 [0.805, 0.821] | 0.928 | 0.086 |
+    | 45 | 0.981 [0.970, 0.989] | 0.065 [0.063, 0.068] | 0.813 [0.807, 0.820] | 0.944 | 0.080 |
+    | 87, every pair | 0.964 | 0.064 | 0.826 | 0.946 | 0.071 |
+
+    The windows agree with the Gaussian rows. Under the paper's rule the test
+    needs 1.23 times the normal multiplier at K = 6, 1.13 at 8 and 1.03 at 12,
+    and 0.96 to 0.99 times from K = 20, where it rejects 6.4 to 7.1% of the time
+    with no effect. Under the reference's rule it rejects 7.1 to 16.7% of the
+    time with no effect, and needs 0.88 to 0.95 times the normal multiplier.
+  - Decision: Trimmed Match's MDE becomes that of the interval the analysis
+    reports, read from the simulated intervals through the identity above, and
+    the interval's rejection rate with no effect is reported beside it (branch
+    `claude/pangeo-trimmed-test-mde`). Neither closed form fits: the normal
+    multiplier understates the paper's test by up to 2.03 times at few pairs,
+    and t at the median trim misses in both directions. The rejection rate shows
+    what the MDE cannot: under the reference's rule the MDE falls below the
+    normal multiplier's because the test rejects too often. A test calibrated on
+    the simulated null, with its critical value a quantile of the simulated
+    estimates with no effect (Chen et al. 2021, section 4.2, the remark after
+    the MDE formula), holds its level by construction, but it is not the test
+    the analysis reports; it stays open.
 - Budget. The fixed-budget assumption holds when the change is proportional to
   each treated geo's spend with the ratio set from the realized assignment
   (Chen et al. 2023, Assumption 4); a full go-dark cuts the treated geos' whole
@@ -2464,6 +2546,103 @@ SYNDES's examples already simulate.
   unblocked sorted design, the trajectory objective and the matcher on the full
   cost; the permutation test recovers the planted partition and rejects a random
   one; the analysis with weather as a control against the analysis without it.
+
+Measured (`blockfactor.py`, log in `blockfactor_results/run.log`: one JSON row
+per panel, then the summary; 84 tests in `test_blockfactor.py`, every line
+covered, and 38 mutants in `tools/mutation/targets.toml`, each killed). 48
+markets in five clusters of 11, 11, 9, 9 and 8, assigned at random; two
+random-walk factors; each cluster's weather an AR(1) with coefficient 0.9 and
+unit innovations, started from its stationary distribution; sensitivities
+1 + 0.5 N(0, 1) per cluster; levels with standard deviation 10; noise 1.0;
+phase 5c's windows (estimation 40, held out 20, evaluation 20; the designs pair
+on the first 60); k = 5 neighbours; alpha 0.05; 999 permutations; k-means with
+10 starts and the number of clusters given; 200 panels a scenario, the 1,400 in
+45 s on one core of a shared machine. A scenario is named by the strength of the
+factors, the strength of the weather, and the spread of a market's loadings
+around its cluster's. Every design pairs all 48 markets; the trajectory design
+is the matcher on the full cost (the squared distance between level-removed
+paths, which carries the loading and weather differences); the blocked design
+is the same matcher among the pairings with the fewest pairs that join two
+clusters, two here, since four clusters are odd. Costs are each design's mean
+held-out cost over the trajectory design's without the weather control, a ratio
+of means and the square of the ratio of MDEs.
+
+1. The test. A random partition of the planted sizes is rejected in 3.0 to 6.5%
+   of panels on both paths (a standard error of 1.5 points at 5%). The planted
+   clusters are rejected on the held-out paths in 95.5 to 100% of panels. On the
+   neighbour residuals the rate falls as the clusters grow stronger: 73.0% and
+   67.0% at factors 0.1 (spread 0 and 0.5), 36.0% and 45.0% at 0.3, 0.0% and
+   22.5% at 1.0, and 4.0% where the weather dominates (factors 0.1, weather
+   1.0). With strong clusters a market's five nearest neighbours are its
+   cluster-mates, and their mean takes the cluster's path out of its residual.
+2. The designs:
+
+   | factors | weather | spread | sorted | blocked sorted | blocked | checked | tested | estimated | trajectory, control | blocked, control |
+   | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+   | 0.1 | 0.1 | 0.0 | 3.039 | 0.608 | 0.597 | 0.675 | 0.710 | 1.119 | 0.977 | 0.588 |
+   | 0.1 | 0.1 | 0.5 | 2.753 | 0.989 | 0.783 | 0.825 | 0.850 | 1.104 | 0.976 | 0.781 |
+   | 0.3 | 0.3 | 0.0 | 11.503 | 0.976 | 0.983 | 0.978 | 0.989 | 1.084 | 0.887 | 0.895 |
+   | 0.3 | 0.3 | 0.5 | 8.739 | 2.537 | 0.974 | 0.981 | 0.981 | 1.142 | 0.918 | 0.924 |
+   | 1.0 | 1.0 | 0.0 | 12.842 | 1.025 | 1.053 | 1.015 | 1.000 | 1.053 | 0.848 | 0.947 |
+   | 1.0 | 1.0 | 0.5 | 12.224 | 3.861 | 1.042 | 1.019 | 0.996 | 1.127 | 0.870 | 0.935 |
+   | 0.1 | 1.0 | 0.0 | 8.748 | 1.001 | 0.985 | 0.986 | 1.001 | 0.988 | 0.239 | 0.227 |
+
+   Blocking on the planted clusters pays where the trajectories do not show
+   them. At factors 0.1 it lowers the cost by 40% (spread 0) and 22% (spread
+   0.5), an MDE 23% and 12% smaller, and the blocked design costs less than
+   the trajectory design in 86.5% and 75.5% of panels; there the trajectory
+   design joins two clusters in 11.2 and 12.7 of its 24 pairs. At 0.3 the gain
+   is 2 to 3%. At 1.0 the trajectory design pairs within clusters by itself
+   (2.27 of 24 pairs join two, at spread 0) and the two designs coincide in
+   74.5% of panels. The blocked design's 5.3% excess there is one panel's
+   (seed 45): of the two pairs the odd clusters force, one joins two clusters
+   whose paths part in the evaluation window and has d_p^2 = 2,335, against
+   123, 707 and 80 for the trajectory design's three pairs across clusters;
+   without that panel the ratio is 1.001.
+3. The closed form within clusters. Sorting each cluster on its fit-window level
+   (phase 5b's sorted pairs, block by block) matches the matcher where a
+   cluster's markets share their loadings (spread 0: 0.608 against 0.597, 0.976
+   against 0.983, 1.025 against 1.053) and fails where they do not (spread 0.5:
+   0.989, 2.537 and 3.861): the level is the only imbalance left within a
+   cluster only when the loadings are shared exactly. Sorting on the level
+   alone, blind to the clusters, costs 2.8 to 12.8 times the trajectory design.
+4. Estimated clusters. Blocking on the k-means clusters costs more than not
+   blocking at factors 0.1 and 0.3 (1.084 to 1.142) and equals the planted
+   clusters' blocking at factors 1.0, spread 0, where k-means recovers them in
+   all 200 panels. The
+   held-out paths' test rejects the estimated clusters in 65.0 to 100% of
+   panels; the residuals' test in 1.5 to 14.0%.
+5. The gates. The held-out check keeps the planted clusters in 87.5% and 81.0%
+   of panels at factors 0.1, and in 10.5 to 28.0% at factors 1.0; the
+   residuals' test in 73.0% and 67.0%, then 0.0% and 22.5%. Both keep most of
+   the gain where blocking pays (0.675 and 0.710 against 0.597 at factors 0.1,
+   spread 0). The test's power falls where blocking stops paying (item 1), so
+   at factors 1.0 the tested design is the trajectory design or close to it
+   (1.000 and 0.996).
+6. Weather as an analysis control. Fitting each cross-cluster pair's gap on both
+   clusters' observed weather over the fit window lowers the trajectory
+   design's cost to 0.977 and 0.976 at weather 0.1, 0.887 and 0.918 at 0.3,
+   0.848 and 0.870 at 1.0, and 0.239 where the weather dominates: an MDE
+   0.489 times the size, while no blocked design moves that scenario's cost by
+   more than 1.5%. There the sorted design, at 8.748 without the control, costs
+   0.989 with it.
+7. Acceptance. Met: the blocked design's held-out cost against the unblocked
+   sorted design, the trajectory design and the closed form within clusters
+   (items 2 and 3); the permutation test recovers the planted partition on the
+   held-out paths and rejects a random one at its stated rate (item 1); the
+   analysis with the weather control against the analysis without it (item 6).
+
+Not built into PANGEO. Blocking on a grouped factor pays only where the
+trajectories do not show the groups, and there phase 5c's test on the
+residuals finds them in most panels (73.0% and 67.0%). Where the trajectories
+show the groups, PANGEO's trajectory objective pairs within them already and the
+test declines them. Under this model, blocking when the residuals' test keeps
+the partition (phase 5c) gets most of the gain where blocking pays and none of
+the loss where it does not. The weather control is the larger lever, and it
+belongs to the analysis: observed series that the treatment cannot move
+(weather) as controls in the effect estimate. Open: that control as an analysis
+option, and the same study on observed weather series in place of the planted
+AR(1) series.
 
 ### Phase 5e: spend balance as a design constraint
 

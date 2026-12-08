@@ -28342,6 +28342,45 @@ timeout = 300.0
   replace = "        if d < best_d:"
   models = "roots whose D differ by rounding only ordered by that rounding, not tied to the smallest as eq. (5.4)'s rule states"
 
+  [[target.mutant]]
+  id = "fit-takes-an-unknown-rule-as-the-papers"
+  find = """    _check_rule(rule)
+    y, x = _validate(y, x, rule)"""
+  replace = """    y, x = _validate(y, x, rule)"""
+  models = "fit_trimmed_match without its rule check, so a misspelt rule such as 'Reference' is fitted under the paper's rules and returned as the paper's fit"
+
+  [[target.mutant]]
+  id = "fit-checks-the-data-before-the-rule"
+  find = """    _check_rule(rule)
+    y, x = _validate(y, x, rule)"""
+  replace = """    y, x = _validate(y, x, rule)
+    _check_rule(rule)"""
+  models = "the rule checked after the data, whose spend floor depends on it, so an unknown rule with too few pairs or unequal lengths reports the data error and the batch, which checks the rule first, reports a different one"
+
+  [[target.mutant]]
+  id = "critical-value-takes-an-unknown-rule-as-the-papers"
+  find = """    _check_rule(rule)
+    if rule == "reference":
+        return float(stats.norm.ppf(0.5 + 0.5 * level))"""
+  replace = """    if rule == "reference":
+        return float(stats.norm.ppf(0.5 + 0.5 * level))"""
+  models = "critical_value without its rule check, so any rule but 'reference' gets the Student t quantile"
+
+  [[target.mutant]]
+  id = "trim-count-takes-an-unknown-rule-as-the-papers"
+  find = """    _check_rule(rule)
+    if rule == "reference":
+        return int(math.ceil(rate * n))"""
+  replace = """    if rule == "reference":
+        return int(math.ceil(rate * n))"""
+  models = "trim_count without its rule check, so any rule but 'reference' gets the paper's rounding of n times the rate"
+
+  [[target.mutant]]
+  id = "rule-compared-without-checking-it-is-text"
+  find = "    if not isinstance(rule, str) or rule not in _RULES:"
+  replace = "    if rule not in _RULES:"
+  models = "the rule compared to the two names without checking it is text, so a numpy array holding 'paper' compares equal elementwise and is fitted as the paper's rule, and an array of two names raises numpy's ambiguous truth value error, not MlsynthConfigError"
+
 [[target]]
 name = "pangeo-trimmed-match-batch"
 module-path = "mlsynth/utils/pangeo_helpers/trimmed_match.py"
@@ -28503,6 +28542,21 @@ timeout = 300.0
   find = "        r = int(rows[0])"
   replace = "        r = int(rows[-1])"
   models = "the error for the last failing draw raised instead of the first, which names a different trim when the draws fail at different rates"
+
+  [[target.mutant]]
+  id = "batch-takes-an-unknown-rule-as-the-papers"
+  find = """    _check_rule(rule)
+    Y, x = _batch_inputs(Y, x)"""
+  replace = """    Y, x = _batch_inputs(Y, x)"""
+  models = "fit_trimmed_match_batch without its rule check, so a misspelt rule is fitted under the paper's rules and the result is labelled with the misspelling"
+
+  [[target.mutant]]
+  id = "batch-checks-the-responses-before-the-rule"
+  find = """    _check_rule(rule)
+    Y, x = _batch_inputs(Y, x)"""
+  replace = """    Y, x = _batch_inputs(Y, x)
+    _check_rule(rule)"""
+  models = "the batch's rule checked after the shape of the responses and the spend, so an unknown rule with malformed data reports the data error"
 
 [[target]]
 name = "pangeo-trimmed-match-skip"
@@ -31746,3 +31800,381 @@ timeout = 600.0
   find = "    designs = {\"outcome\": None, \"selected_u\": chosen[\"u\"], \"selected_r\": chosen[\"r\"], \"checked_u\": checked[\"u\"],\n"
   replace = "    designs = {\"outcome\": None, \"selected_u\": chosen[\"u\"], \"selected_r\": chosen[\"r\"], \"checked_u\": chosen[\"u\"],\n"
   models = "the checked arm blocked on the selection whether or not the check kept it"
+
+[[target]]
+name = "supergeo-power-trimmed"
+module-path = "benchmarks/studies/supergeo/power_trimmed.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_power_trimmed.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-intervals-at-a-one-sided-level"
+  find = "    b = fit_trimmed_match_batch(Y, x, level=1.0 - alpha, rule=rule, trim_rate=trim_rate,\n"
+  replace = "    b = fit_trimmed_match_batch(Y, x, level=1.0 - alpha / 2.0, rule=rule, trim_rate=trim_rate,\n"
+  models = "the intervals fitted at level 1 - alpha/2, so the study measures a stricter test than the one the analysis reports"
+
+  [[target.mutant]]
+  id = "a-fixed-trim-is-dropped"
+  find = "level=1.0 - alpha, rule=rule, trim_rate=trim_rate,\n"
+  replace = "level=1.0 - alpha, rule=rule, trim_rate=None,\n"
+  models = "a fixed trim rate dropped, so the arm at trim 0 chooses its trim from the data like the other"
+
+  [[target.mutant]]
+  id = "the-trim-cap-is-dropped"
+  find = "                                max_trim_rate=max_trim_rate)\n    return np.asarray(b.estimate)"
+  replace = "                                max_trim_rate=0.25)\n    return np.asarray(b.estimate)"
+  models = "the cap on the trim rate dropped, so a run at another cap measures the default's"
+
+  [[target.mutant]]
+  id = "the-spread-about-the-mean"
+  find = "    return float(np.sqrt(np.mean(np.square(values))))\n"
+  replace = "    return float(np.std(values))\n"
+  models = "the estimate's root mean square taken about its mean, not about the zero effect the draws carry"
+
+  [[target.mutant]]
+  id = "one-pair-is-a-test"
+  find = "    if K < 2:\n"
+  replace = "    if K < 1:\n"
+  models = "a single pair accepted, whose interval has no degrees of freedom"
+
+  [[target.mutant]]
+  id = "the-gaussian-spend-is-one"
+  find = "    est, lo, hi, m = trimmed_intervals(Y, 1.0 / K, alpha=alpha, rule=rule, trim_rate=trim_rate,\n"
+  replace = "    est, lo, hi, m = trimmed_intervals(Y, 1.0, alpha=alpha, rule=rule, trim_rate=trim_rate,\n"
+  models = "each pair's spend 1, not 1/K, so the estimate is the responses' mean and its root mean square is not the one the power analysis multiplies"
+
+  [[target.mutant]]
+  id = "the-t-ignores-the-trim"
+  find = "    dof = K - 2 * mm - 1\n"
+  replace = "    dof = K - 1\n"
+  models = "the t multiplier at K - 1 degrees of freedom whatever the trim, so the comparison column misstates the trimmed t"
+
+  [[target.mutant]]
+  id = "gaussian-power-at-one-root-mean-square"
+  find = "\"power_at_normal\": power_at(lo, hi, z * rmse), \"rmse\": rmse,"
+  replace = "\"power_at_normal\": power_at(lo, hi, rmse), \"rmse\": rmse,"
+  models = "the power read at one root mean square, not at the normal multiplier's effect"
+
+  [[target.mutant]]
+  id = "gaussian-size-one-sided"
+  find = "            \"size\": power_at(lo, hi, 0.0), \"power_at_normal\""
+  replace = "            \"size\": float(np.mean(lo > 0)), \"power_at_normal\""
+  models = "the rejection rate with no effect counted on one side, so a two-sided test's size reads as half"
+
+  [[target.mutant]]
+  id = "the-subsets-skip-the-sign-flip-draw"
+  find = "        ef._sign_patterns(K, rng=rng)                  # power_flip.held_out's draw, so the subsets are its own\n"
+  replace = "        pass\n"
+  models = "power_flip's draw of its sign patterns skipped, so the subsets are not the ones the sign-flip study measured"
+
+  [[target.mutant]]
+  id = "the-generator-reseeded-per-size"
+  find = "    rng = np.random.default_rng(seed)\n    z = normal_multiplier(alpha, power)\n    rows = []\n    for K in sizes:\n"
+  replace = "    z = normal_multiplier(alpha, power)\n    rows = []\n    for K in sizes:\n        rng = np.random.default_rng(seed)\n"
+  models = "the generator reseeded for every size, so the second size's subsets are not the sign-flip study's"
+
+  [[target.mutant]]
+  id = "an-exact-coin-set-needs-a-spare"
+  find = "        exact = 2 ** K <= coins\n"
+  replace = "        exact = 2 ** K < coins\n"
+  models = "every coin pattern used only below the cap, so a subset with exactly that many patterns is drawn"
+
+  [[target.mutant]]
+  id = "the-exact-coins-are-drawn"
+  find = "            coin = np.array(np.meshgrid(*[(-1.0, 1.0)] * K, indexing=\"ij\")).reshape(K, -1).T\n"
+  replace = "            coin = rng.choice((-1.0, 1.0), size=(coins, K))\n"
+  models = "coins drawn where every pattern fits, so the spread over the coins is an estimate and the subsets drift from the sign-flip study's"
+
+  [[target.mutant]]
+  id = "a-pair-drawn-twice"
+  find = "rng.choice(n_pairs, size=K, replace=False)"
+  replace = "rng.choice(n_pairs, size=K, replace=True)"
+  models = "a subset that can hold one pair twice"
+
+  [[target.mutant]]
+  id = "a-subset-past-the-pairs"
+  find = "        if K > n_pairs:\n"
+  replace = "        if K > n_pairs + 1:\n"
+  models = "a subset one pair larger than the residuals accepted, so the refusal is numpy's, not the study's"
+
+  [[target.mutant]]
+  id = "responses-not-divided-by-the-pairs"
+  find = "            Y = (h[:, None, :] * coin[None, :, :]).reshape(-1, K) / K\n"
+  replace = "            Y = (h[:, None, :] * coin[None, :, :]).reshape(-1, K)\n"
+  models = "the responses left at the windows' contrasts, not divided by the subset's size, while each pair's spend is 1/K: the estimate is K times the ratio's"
+
+  [[target.mutant]]
+  id = "the-ratios-spread-over-K"
+  find = "            a2 = np.mean(h ** 2, axis=0) / K ** 2\n"
+  replace = "            a2 = np.mean(h ** 2, axis=0) / K\n"
+  models = "the ratio's spread with one factor of 1/K, so it is not power_flip's standard error"
+
+  [[target.mutant]]
+  id = "k-eff-inverted"
+  find = "\"k_eff\": float(np.sum(a2) ** 2 / np.sum(a2 ** 2)), \"m\""
+  replace = "\"k_eff\": float(np.sum(a2 ** 2) / np.sum(a2) ** 2), \"m\""
+  models = "the effective number of pairs inverted, its reciprocal over the squared total"
+
+  [[target.mutant]]
+  id = "held-out-size-one-sided"
+  find = "\"mult\": required_multiplier(lo, hi, rmse, power), \"size\": power_at(lo, hi, 0.0),\n"
+  replace = "\"mult\": required_multiplier(lo, hi, rmse, power), \"size\": float(np.mean(lo > 0)),\n"
+  models = "the held-out rejection rate with no effect counted on one side"
+
+  [[target.mutant]]
+  id = "held-out-power-at-one-root-mean-square"
+  find = "                         \"power_at_normal\": power_at(lo, hi, z * rmse)})\n"
+  replace = "                         \"power_at_normal\": power_at(lo, hi, rmse)})\n"
+  models = "the held-out power read at one root mean square, not at the normal multiplier's effect"
+
+  [[target.mutant]]
+  id = "held-out-multiplier-at-the-level"
+  find = "\"mult\": required_multiplier(lo, hi, rmse, power), \"size\""
+  replace = "\"mult\": required_multiplier(lo, hi, rmse, 1.0 - alpha), \"size\""
+  models = "the held-out multiplier found for power 1 - alpha, not the target power"
+
+  [[target.mutant]]
+  id = "the-summary-reads-the-raw-multiplier"
+  find = "\"mult_normal\": tuple(np.quantile([r[\"mult\"] / normal for r in sub], q)),"
+  replace = "\"mult_normal\": tuple(np.quantile([r[\"mult\"] for r in sub], q)),"
+  models = "the summary's multiplier not divided by the normal one, so the column is not the ratio the note reports"
+
+  [[target.mutant]]
+  id = "the-summary-mixes-the-rules"
+  find = "            sub = [r for r in rows if r[\"rule\"] == rule and r[\"K\"] == K]\n"
+  replace = "            sub = [r for r in rows if r[\"K\"] == K]\n"
+  models = "the summary pooling both rules' subsets at each number of pairs"
+
+[[target]]
+name = "supergeo-blockfactor"
+module-path = "benchmarks/studies/supergeo/blockfactor.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_blockfactor.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "sorted-order-is-index-order"
+  find = "        order = members[np.argsort(level[members], kind=\"stable\")]\n"
+  replace = "        order = members\n"
+  models = "pairs taken in the markets' index order: neighbours by index, not by level, so the closed form's exchange argument does not apply"
+
+  [[target.mutant]]
+  id = "the-lowest-market-is-always-left-out"
+  find = "            j = _left_out(level[order])\n"
+  replace = "            j = 0\n"
+  models = "an odd cluster always leaves out its lowest market, not the one whose removal pairs the rest most cheaply"
+
+  [[target.mutant]]
+  id = "left-and-right-sums-swapped"
+  find = "    left = np.concatenate(([0.0], np.cumsum(g[0::2])))\n    right = np.concatenate((np.cumsum(g[1::2][::-1])[::-1], [0.0]))\n"
+  replace = "    left = np.concatenate(([0.0], np.cumsum(g[1::2])))\n    right = np.concatenate((np.cumsum(g[0::2][::-1])[::-1], [0.0]))\n"
+  models = "the left-out position costed on the wrong pairing: the gaps left of it read from the odd neighbours and right of it from the even"
+
+  [[target.mutant]]
+  id = "right-sums-shifted-one-pair"
+  find = "    right = np.concatenate((np.cumsum(g[1::2][::-1])[::-1], [0.0]))\n"
+  replace = "    right = np.concatenate((np.cumsum(g[1::2][::-1])[::-1][1:], [0.0, 0.0]))\n"
+  models = "the right-hand sums shifted one pair: leaving out position 2t is costed without the pair just right of it"
+
+  [[target.mutant]]
+  id = "left-out-markets-paired-in-cluster-order"
+  find = "        pairs += [(left[a], left[b]) for a, b in min_weight_matching(D)[\"pairs\"]]\n"
+  replace = "        pairs += [(left[i], left[i + 1]) for i in range(0, len(left), 2)]\n"
+  models = "the markets left out of odd clusters paired in cluster order, not by the trajectory matcher"
+
+  [[target.mutant]]
+  id = "left-out-distances-read-every-period"
+  find = "        D = covsel._sq_dist(covsel._demeaned(Y[left], n_fit))\n"
+  replace = "        D = covsel._sq_dist(covsel._demeaned(Y[left], T))\n"
+  models = "the markets left out matched on paths that include the evaluation window the design is scored on"
+
+  [[target.mutant]]
+  id = "levels-over-the-whole-panel"
+  find = "    level = Y[:, :n_fit].mean(axis=1)\n    pairs, left = [], []\n"
+  replace = "    level = Y.mean(axis=1)\n    pairs, left = [], []\n"
+  models = "levels averaged over every period, the evaluation window included: the sorted design reads the outcome it is scored on"
+
+  [[target.mutant]]
+  id = "weather-controlled-within-a-cluster"
+  find = "        if clusters[a] != clusters[b]:\n            X = W["
+  replace = "        if True:\n            X = W["
+  models = "the weather fitted to pairs within one cluster too, whose gap carries none: the fit removes noise from the held-out cost"
+
+  [[target.mutant]]
+  id = "one-weather-series"
+  find = "            X = W[[clusters[a], clusters[b]], :end]\n"
+  replace = "            X = W[[clusters[a]], :end]\n"
+  models = "only the first market's cluster's weather fitted: the second cluster's weather stays in the gap"
+
+  [[target.mutant]]
+  id = "weather-fitted-over-the-evaluation-window"
+  find = "            Xc = (X[:, :n_fit] - X[:, :n_fit].mean(axis=1, keepdims=True)).T\n            U, s, Vt = np.linalg.svd(Xc, full_matrices=False)\n            rounding = np.sqrt(Xc.size) * (n_fit + 2) * EPS * np.abs(X[:, :n_fit]).max()\n            keep = s > max(rounding, max(Xc.shape) * EPS * s[0])\n            coef = Vt[keep].T @ (U[:, keep].T @ (g[:n_fit] - g[:n_fit].mean()) / s[keep])\n"
+  replace = "            Xc = (X - X.mean(axis=1, keepdims=True)).T\n            U, s, Vt = np.linalg.svd(Xc, full_matrices=False)\n            rounding = np.sqrt(Xc.size) * (n_fit + 2) * EPS * np.abs(X[:, :n_fit]).max()\n            keep = s > max(rounding, max(Xc.shape) * EPS * s[0])\n            coef = Vt[keep].T @ (U[:, keep].T @ (g - g.mean()) / s[keep])\n"
+  models = "the weather fitted to the gap over the evaluation window as well: the fit absorbs the gap the cost is scored on"
+
+  [[target.mutant]]
+  id = "weather-fitted-without-its-mean"
+  find = "            Xc = (X[:, :n_fit] - X[:, :n_fit].mean(axis=1, keepdims=True)).T\n"
+  replace = "            Xc = X[:, :n_fit].T\n"
+  models = "the weather fitted without its fit-window mean: its level enters the fit, and a constant gap is read as weather"
+
+  [[target.mutant]]
+  id = "rank-cut-relative-only"
+  find = "            keep = s > max(rounding, max(Xc.shape) * EPS * s[0])\n"
+  replace = "            keep = s > max(Xc.shape) * EPS * s[0]\n"
+  models = "the rank cut relative to the largest singular value only: weather constant to rounding over the fit window is fitted on its rounding residue"
+
+  [[target.mutant]]
+  id = "cost-reads-past-the-evaluation-window"
+  find = "        return V[..., n_fit:end].mean(axis=-1) - V[..., :n_fit].mean(axis=-1)\n\n    d = np.empty(len(pairs))\n    for p, (a, b) in enumerate(pairs):\n        g = Y[a, :end] - Y[b, :end]\n"
+  replace = "        return V[..., n_fit:].mean(axis=-1) - V[..., :n_fit].mean(axis=-1)\n\n    d = np.empty(len(pairs))\n    for p, (a, b) in enumerate(pairs):\n        g = Y[a] - Y[b]\n"
+  models = "the evaluation mean taken over every period after the fit window: periods past n_fit + n_eval enter the cost"
+
+  [[target.mutant]]
+  id = "kmeans-reads-every-period"
+  find = "    Z = covsel._demeaned(Y, n_est)\n"
+  replace = "    Z = covsel._demeaned(Y, T)\n"
+  models = "k-means on paths over every period: the estimated clusters see the held-out and evaluation windows"
+
+  [[target.mutant]]
+  id = "kmeans-on-levels"
+  find = "    labels = KMeans(n_clusters=k, n_init=N_INIT, random_state=seed).fit(Z).labels_\n"
+  replace = "    labels = KMeans(n_clusters=k, n_init=N_INIT, random_state=seed).fit(Y[:, :n_est]).labels_\n"
+  models = "k-means on the raw paths, levels included: markets cluster by size, not by co-movement"
+
+  [[target.mutant]]
+  id = "kmeans-unseeded"
+  find = "KMeans(n_clusters=k, n_init=N_INIT, random_state=seed)"
+  replace = "KMeans(n_clusters=k, n_init=N_INIT, random_state=None)"
+  models = "k-means started from fresh entropy: the estimated arm cannot be rebuilt from the seed"
+
+  [[target.mutant]]
+  id = "labels-not-renumbered"
+  find = "    return rank[inverse.ravel()]\n"
+  replace = "    return labels\n"
+  models = "scikit-learn's label numbers returned as they come, not numbered by first appearance"
+
+  [[target.mutant]]
+  id = "flat-paths-not-refused"
+  find = "    if flat or len(np.unique(Z, axis=0)) < k:\n"
+  replace = "    if len(np.unique(Z, axis=0)) < k:\n"
+  models = "paths flat to rounding taken as distinct: k-means clusters the residue of the level removal"
+
+  [[target.mutant]]
+  id = "weather-not-shared-within-a-cluster"
+  find = "    Y = alpha[:, None] + lam @ F.T + weather * beta[clusters, None] * W[clusters] + noise * eps\n"
+  replace = "    Y = alpha[:, None] + lam @ F.T + weather * beta[clusters, None] * W[np.arange(n) % C] + noise * eps\n"
+  models = "each market given a weather series by its index, not its cluster: the weather no longer moves with the planted clusters"
+
+  [[target.mutant]]
+  id = "sensitivity-not-shared-within-a-cluster"
+  find = "    Y = alpha[:, None] + lam @ F.T + weather * beta[clusters, None] * W[clusters] + noise * eps\n"
+  replace = "    Y = alpha[:, None] + lam @ F.T + weather * beta[np.arange(n) % C, None] * W[clusters] + noise * eps\n"
+  models = "each market given a sensitivity by its index, not its cluster: markets of one cluster respond differently to its weather"
+
+  [[target.mutant]]
+  id = "spread-not-relative-to-strength"
+  find = "    lam = factors * (centre[clusters] + spread * own)\n"
+  replace = "    lam = factors * centre[clusters] + spread * own\n"
+  models = "spread not scaled by the factors' strength: departures from the cluster's loadings stay large when the factors are weak"
+
+  [[target.mutant]]
+  id = "weather-started-at-one-innovation"
+  find = "    W[:, 0] = shocks[:, 0] / np.sqrt(1.0 - PERSISTENCE ** 2)\n"
+  replace = "    W[:, 0] = shocks[:, 0]\n"
+  models = "the weather started from one innovation, not from its stationary distribution: its variance grows over the panel"
+
+  [[target.mutant]]
+  id = "weather-without-persistence"
+  find = "        W[:, t] = PERSISTENCE * W[:, t - 1] + shocks[:, t]\n"
+  replace = "        W[:, t] = shocks[:, t]\n"
+  models = "white-noise weather: nothing persists from one window to the next"
+
+  [[target.mutant]]
+  id = "random-partition-is-the-planted"
+  find = "    random = rng.permutation(clusters)\n"
+  replace = "    random = clusters.copy()\n"
+  models = "the random partition equal to the planted one: the test's size is read off the planted clusters"
+
+  [[target.mutant]]
+  id = "noise-not-forwarded"
+  find = "    Y, clusters, W, random = simulate(seed, factors=factors, weather=weather, spread=spread, noise=noise)\n"
+  replace = "    Y, clusters, W, random = simulate(seed, factors=factors, weather=weather, spread=spread)\n"
+  models = "the noise argument dropped: every panel simulated at the default noise"
+
+  [[target.mutant]]
+  id = "permutation-count-not-forwarded"
+  find = "covsel.permutation_test(V, labels, n_perm, rng)"
+  replace = "covsel.permutation_test(V, labels, N_PERM, rng)"
+  models = "the permutation count argument ignored: every test run at the module's count"
+
+  [[target.mutant]]
+  id = "p-equal-to-alpha-not-rejected"
+  find = "    test = {key: {name: p[key][name] <= ALPHA for name in CANDIDATES} for key in paths}\n"
+  replace = "    test = {key: {name: p[key][name] < ALPHA for name in CANDIDATES} for key in paths}\n"
+  models = "a p-value of exactly ALPHA not rejected, though (1 + 49) / (1 + 999) is attainable"
+
+  [[target.mutant]]
+  id = "tested-arm-reads-the-held-out-paths"
+  find = "    tested = test[\"r\"][\"planted\"]\n"
+  replace = "    tested = test[\"u\"][\"planted\"]\n"
+  models = "the tested arm decided by the test on the held-out paths, not on their neighbour residuals"
+
+  [[target.mutant]]
+  id = "checked-arm-skips-the-check"
+  find = "    designs[\"checked\"] = designs[\"blocked\" if kept else \"trajectory\"]\n"
+  replace = "    designs[\"checked\"] = designs[\"blocked\"]\n"
+  models = "the checked arm blocked whether or not the check keeps the clusters"
+
+  [[target.mutant]]
+  id = "check-reads-the-scored-windows"
+  find = "    kept = covsel.checked_blocks(Y, clusters, N_EST, N_HELD) is not None\n"
+  replace = "    kept = covsel.checked_blocks(Y, clusters, N_FIT, N_EVAL) is not None\n"
+  models = "the check run on the fit and evaluation windows: it reads the outcome the designs are scored on"
+
+  [[target.mutant]]
+  id = "estimated-arm-on-the-planted-clusters"
+  find = "    designs[\"estimated\"] = covsel.design_pairs(Y, N_FIT, estimated)\n"
+  replace = "    designs[\"estimated\"] = covsel.design_pairs(Y, N_FIT, clusters)\n"
+  models = "the estimated arm blocked on the planted clusters, not on the k-means clusters"
+
+  [[target.mutant]]
+  id = "weather-control-on-the-estimated-clusters"
+  find = "\"weather\": weather_cost(Y, W, clusters, designs[arm], N_FIT, N_EVAL)} for arm in ARMS}"
+  replace = "\"weather\": weather_cost(Y, W, estimated, designs[arm], N_FIT, N_EVAL)} for arm in ARMS}"
+  models = "the weather control given each market the weather of its k-means cluster, not of its own"
+
+  [[target.mutant]]
+  id = "cross-pairs-counted-against-the-random-partition"
+  find = "    cross = {arm: float(np.mean([clusters[a] != clusters[b] for a, b in designs[arm]])) for arm in ARMS}\n"
+  replace = "    cross = {arm: float(np.mean([random[a] != random[b] for a, b in designs[arm]])) for arm in ARMS}\n"
+  models = "the share of pairs joining clusters counted against the random partition"
+
+  [[target.mutant]]
+  id = "ratio-as-a-mean-of-ratios"
+  find = "            ratio={arm: {a: cost[arm][a] / base for a in ANALYSES} for arm in ARMS},\n"
+  replace = "            ratio={arm: {a: float(np.mean([r[\"cost\"][arm][a] / r[\"cost\"][\"trajectory\"][\"did\"] for r in rs])) for a in ANALYSES} for arm in ARMS},\n"
+  models = "the ratio as a mean of per-seed ratios, not a ratio of means: a few seeds with a small trajectory cost decide it"
+
+  [[target.mutant]]
+  id = "wins-counted-against-the-did-cost"
+  find = "            wins={arm: {a: float(np.mean([r[\"cost\"][arm][a] < r[\"cost\"][\"trajectory\"][a] for r in rs]))\n"
+  replace = "            wins={arm: {a: float(np.mean([r[\"cost\"][arm][a] < r[\"cost\"][\"trajectory\"][\"did\"] for r in rs]))\n"
+  models = "wins under the weather analysis counted against the trajectory design's did cost, not its weather cost"
+
+  [[target.mutant]]
+  id = "a-market-in-two-pairs-accepted"
+  find = "    ok = (pairs is not None and all(len(p) == 2 for p in pairs) and len(set(flat)) == len(flat)\n"
+  replace = "    ok = (pairs is not None and all(len(p) == 2 for p in pairs)\n"
+  models = "a design with a market in two pairs accepted by the weather cost"
+
+  [[target.mutant]]
+  id = "a-negative-scale-accepted"
+  find = "    if not ok or not np.isfinite(value) or value < 0:\n"
+  replace = "    if not ok or not np.isfinite(value):\n"
+  models = "a negative scale accepted: a negative noise or factor strength flips its draws' sign"
+
+  [[target.mutant]]
+  id = "a-cluster-outside-the-weather-accepted"
+  find = "    if not np.issubdtype(clusters.dtype, np.integer) or clusters.min() < 0 or clusters.max() >= n_clusters:\n"
+  replace = "    if not np.issubdtype(clusters.dtype, np.integer):\n"
+  models = "a cluster outside the weather's rows accepted: a negative cluster indexes the last row"
