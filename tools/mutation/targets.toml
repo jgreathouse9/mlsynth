@@ -26335,7 +26335,7 @@ timeout = 600.0
   [[target.mutant]]
   id = "the-watch-is-never-started"
   find = "    watch.start()\n"
-  replace = ""
+  replace = "    pass\n"
   models = "verbose on but the counters' thread never started: a search logs only when it ends, as before the fix, so a 31-minute certificate logs nothing"
 
   [[target.mutant]]
@@ -26353,7 +26353,7 @@ timeout = 600.0
   [[target.mutant]]
   id = "the-watch-logger-keeps-no-level"
   find = "    columns._ensure_handler()\n"
-  replace = ""
+  replace = "    pass\n"
   models = "the counters logged through the exact path's logger with no level or handler set there, so a caller without logging configured sees none of them"
 
   [[target.mutant]]
@@ -26377,19 +26377,19 @@ timeout = 600.0
   [[target.mutant]]
   id = "the-quick-search-is-not-named"
   find = "        begin(\"quick search\")\n"
-  replace = ""
+  replace = "        pass\n"
   models = "the quick search's counters labelled with the stage before it"
 
   [[target.mutant]]
   id = "the-proof-search-is-not-named"
   find = "                begin(\"proof search\")\n"
-  replace = ""
+  replace = "                pass\n"
   models = "the proof's counters labelled as the quick search's"
 
   [[target.mutant]]
   id = "popmusic-is-not-named"
   find = "                    begin(\"POPMUSIC\", subproblems=True)\n"
-  replace = ""
+  replace = "                    pass\n"
   models = "POPMUSIC's subproblem counters labelled as the proof's, their incumbent read as the design's"
 
   [[target.mutant]]
@@ -26401,7 +26401,7 @@ timeout = 600.0
   [[target.mutant]]
   id = "the-certificate-is-not-named"
   find = "                    begin(\"certificate\")\n"
-  replace = ""
+  replace = "                    pass\n"
   models = "the certificate's counters, the longest stage on a large arm, labelled as POPMUSIC's"
 
   [[target.mutant]]
