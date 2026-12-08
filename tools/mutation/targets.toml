@@ -28388,8 +28388,8 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "t-degrees-of-freedom-ignore-the-trim"
-  find = "    return float(stats.t.ppf(0.5 + 0.5 * level, n - 2 * m - 1))"
-  replace = "    return float(stats.t.ppf(0.5 + 0.5 * level, n - 1))"
+  find = "    return _quantile(0.5 + 0.5 * level, n - 2 * m - 1)"
+  replace = "    return _quantile(0.5 + 0.5 * level, n - 1)"
   models = "a Student t threshold with n - 1 degrees of freedom whatever the trim, so trimming narrows the interval as if the trimmed pairs still counted as observations"
 
   [[target.mutant]]
@@ -28465,9 +28465,9 @@ timeout = 300.0
   id = "critical-value-takes-an-unknown-rule-as-the-papers"
   find = """    _check_rule(rule)
     if rule == "reference":
-        return float(stats.norm.ppf(0.5 + 0.5 * level))"""
+        return _quantile(0.5 + 0.5 * level, None)"""
   replace = """    if rule == "reference":
-        return float(stats.norm.ppf(0.5 + 0.5 * level))"""
+        return _quantile(0.5 + 0.5 * level, None)"""
   models = "critical_value without its rule check, so any rule but 'reference' gets the Student t quantile"
 
   [[target.mutant]]
@@ -28484,6 +28484,26 @@ timeout = 300.0
   find = "    if not isinstance(rule, str) or rule not in _RULES:"
   replace = "    if rule not in _RULES:"
   models = "the rule compared to the two names without checking it is text, so a numpy array holding 'paper' compares equal elementwise and is fitted as the paper's rule, and an array of two names raises numpy's ambiguous truth value error, not MlsynthConfigError"
+
+  [[target.mutant]]
+  id = "normal-quantile-cached-under-zero-df"
+  find = "        return _quantile(0.5 + 0.5 * level, None)"
+  replace = "        return _quantile(0.5 + 0.5 * level, 0)"
+  models = "the reference's normal quantile kept under the key the paper's t quantile with 0 degrees of freedom uses, so whichever is asked first answers for both"
+
+  [[target.mutant]]
+  id = "reference-interval-not-widened-to-the-roots"
+  find = '''        raw_lo = np.minimum(hulls[idx, 0, 0], cmin[idx])
+        raw_hi = np.maximum(hulls[idx, 0, 1], cmax[idx])'''
+  replace = '''        raw_lo = hulls[idx, 0, 0]
+        raw_hi = hulls[idx, 0, 1]'''
+  models = "the reference rule's interval taken as the hull of |T| <= c alone, without the roots it was found from, so a hull that misses a root's rounding reports an interval that excludes the estimate"
+
+  [[target.mutant]]
+  id = "reference-candidates-read-from-the-wrong-trim"
+  find = "        idx = np.searchsorted(uniq, ms)"
+  replace = "        idx = np.arange(len(ms)) % len(uniq)"
+  models = "the sweep's rows read in grid order, not looked up by trim count, so where two trim rates trim the same count every later candidate takes its neighbour's estimate"
 
 [[target]]
 name = "pangeo-trimmed-match-batch"
@@ -28763,15 +28783,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "root-screen-ends-not-widened"
-  find = '''            wl = lo - INSIDE_TOL * (1.0 + abs(lo))
+  find = '''            wl = rlo - INSIDE_TOL * (1.0 + abs(rlo))
             wh = hi + INSIDE_TOL * (1.0 + abs(hi))'''
-  replace = '''            wl = lo
+  replace = '''            wl = rlo
             wh = hi'''
   models = "the screen tests the segment's own ends while the root test accepts a root within INSIDE_TOL past them, so the screen skips a root the recompute would keep"
 
   [[target.mutant]]
   id = "near-band-not-screened"
-  find = '''                if np.isinf(lo) or np.isinf(hi):
+  find = '''                if np.isinf(rlo) or np.isinf(hi):
                     root_hit = abs(run[k, 1]) <= (near + g) * run[k, 3]
                 if not root_hit:'''
   replace = "                if False:"
@@ -28779,15 +28799,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "near-crossings-not-evaluated"
-  find = '''                count = _near(y, x, order, m, max(lo, t - w), min(hi, t + w), cs, cand, ck, count, k, e, srt,
+  find = '''                count = _near(y, x, order, m, max(rlo, t - w), min(hi, t + w), cs, cand, ck, count, k, e, srt,
                               vtol)'''
   replace = "                pass"
   models = "the crossings near a segment's root not evaluated, so a crossing at which the trimmed sum verifies while the root itself lies past the segment's end is not a candidate and a fit has no root"
 
   [[target.mutant]]
   id = "near-band-one-sided"
-  find = "                count = _near(y, x, order, m, max(lo, t - w), min(hi, t + w), cs, cand, ck, count, k, e, srt,"
-  replace = "                count = _near(y, x, order, m, max(lo, t), min(hi, t + w), cs, cand, ck, count, k, e, srt,"
+  find = "                count = _near(y, x, order, m, max(rlo, t - w), min(hi, t + w), cs, cand, ck, count, k, e, srt,"
+  replace = "                count = _near(y, x, order, m, max(rlo, t), min(hi, t + w), cs, cand, ck, count, k, e, srt,"
   models = "only the crossings above a root evaluated, so a verifying crossing just below it is missed"
 
   [[target.mutant]]
@@ -28934,6 +28954,78 @@ timeout = 900.0
   replace = '''    if True:
 '''
   models = "screen=False not honoured: equivalent in the numbers by design (the screen may only skip what it proved), caught by the counts"
+
+  [[target.mutant]]
+  id = "underflow-allowance-subnormal"
+  find = "ETA = 2.0 ** -1022"
+  replace = "ETA = 2.0 ** -1074"
+  models = "the underflow allowance at the least subnormal: every bound still holds, but the screens' sums and products run on the processor's subnormal path, a fifth of a fit at 87 pairs"
+
+  [[target.mutant]]
+  id = "winsorizing-end-closes-the-root-segment"
+  find = '''                                           cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol, rseg[k],
+                                           False, True)'''
+  replace = '''                                           cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol, rseg[k],
+                                           True, True)
+                            rseg[k] = now'''
+  models = "a swap at a winsorizing end alone closing the root segment too, so the roots are searched again on a body that did not change and the root search depends on the intervals asked for"
+
+  [[target.mutant]]
+  id = "root-segment-start-kept-past-a-body-change"
+  find = '''                            seg[k] = now
+                            rseg[k] = now
+'''
+  replace = '''                            seg[k] = now
+'''
+  models = "the root segment's start not moved at a body change, so the next body's roots are searched from where an earlier body's segment began"
+
+  [[target.mutant]]
+  id = "far-end-without-rounding-allowance"
+  find = "        w = max(w, abs(dy0 - t * dx0) + g * (abs(dy0) + abs(t) * abs(dx0)) + 2.0 * ETA,"
+  replace = "        w = max(w, abs(dy0 - t * dx0),"
+  models = "the far gate's end residual at rank m taken as computed, without its rounding allowance, so a segment whose spread the rounding hides is rejected unproved"
+
+  [[target.mutant]]
+  id = "far-reads-one-winsorizing-end"
+  find = "                abs(dy1 - t * dx1) + g * (abs(dy1) + abs(t) * abs(dx1)) + 2.0 * ETA)"
+  replace = "                0.0)"
+  models = "the far gate's spread from the end at rank m alone, when the end at rank n - m - 1 can be the farther, so S_w is underestimated and a segment inside an interval rejected"
+
+  [[target.mutant]]
+  id = "far-spread-at-one-segment-end"
+  find = "    for t in (lo, hi):\n        w = max(w,"
+  replace = "    for t in (lo,):\n        w = max(w,"
+  models = "the far gate's end residuals taken at the segment's left end only, when |w| can be largest at its right end"
+
+  [[target.mutant]]
+  id = "far-spread-not-times-n"
+  find = "    return b_low * b_low * (1.0 - 4.0 * U) - ETA, n * (w * w + ETA) * (1.0 + 4.0 * U)"
+  replace = "    return b_low * b_low * (1.0 - 4.0 * U) - ETA, (w * w + ETA) * (1.0 + 4.0 * U)"
+  models = "S_w bounded by the largest squared end residual, not n times it: one of n terms, so the gate rejects segments inside an interval"
+
+  [[target.mutant]]
+  id = "far-square-underflow-not-covered"
+  find = "    return b_low * b_low * (1.0 - 4.0 * U) - ETA, n * (w * w + ETA) * (1.0 + 4.0 * U)"
+  replace = "    return b_low * b_low * (1.0 - 4.0 * U) - ETA, n * (w * w) * (1.0 + 4.0 * U)"
+  models = "the far gate's squared end residual without the underflow allowance: below the least subnormal it rounds to zero and the spread bound is lost"
+
+  [[target.mutant]]
+  id = "far-ignores-a-sign-change"
+  find = "    if not ((ba > ea and bb > eb) or (ba < -ea and bb < -eb)):\n        return -1.0, 0.0\n    b_low"
+  replace = "    b_low"
+  models = "the far gate bounds B^2 from its ends where B changes sign on the segment, so its least B^2, zero, is overstated and a segment with a root of B rejected"
+
+  [[target.mutant]]
+  id = "far-checks-the-first-threshold-only"
+  find = "                            for j in range(crit.shape[1]):\n                                c = crit[k, j]\n                                if far and"
+  replace = "                            for j in range(min(1, crit.shape[1])):\n                                c = crit[k, j]\n                                if far and"
+  models = "a hull segment rejected when it is far from the first threshold's interval alone, though a larger threshold's interval reaches it"
+
+  [[target.mutant]]
+  id = "far-gate-ignores-the-screen-flag"
+  find = "                        if screen and seg[k] > -np.inf:\n                            m = ms[k]"
+  replace = "                        if seg[k] > -np.inf:\n                            m = ms[k]"
+  models = "the far gate run with the screen off, so screen=False no longer recomputes every segment"
 
 [[target]]
 name = "pangeo-trimmed-match-effects"
@@ -32967,3 +33059,71 @@ timeout = 900.0
   find = "                    info[\"search_work\"] += cert[\"work\"]\n                    info.update(certify_rounds"
   replace = "                    info.update(certify_rounds"
   models = "the streamed report's total missing the certificate's work"
+
+[[target]]
+name = "pangeo-signed-rank"
+module-path = "mlsynth/utils/pangeo_helpers/signed_rank.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_signed_rank.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "exact-law-stops-at-49"
+  find = "    if n > EXACT_MAX:\n        return _normal(t, c, tie)"
+  replace = "    if n >= EXACT_MAX:\n        return _normal(t, c, tie)"
+  models = "the normal approximation from 50 differences, not past 50, so a sample of exactly 50 gets a p-value scipy does not give"
+
+  [[target.mutant]]
+  id = "sign-flips-stop-at-12"
+  find = "    if n <= FLIP_MAX:"
+  replace = "    if n < FLIP_MAX:"
+  models = "a tied or zero-holding sample of exactly 13 sent to the normal approximation, not enumerated"
+
+  [[target.mutant]]
+  id = "tie-correction-dropped"
+  find = "    se = math.sqrt((c * (c + 1) * (2 * c + 1) - tie / 2) / 24)"
+  replace = "    se = math.sqrt((c * (c + 1) * (2 * c + 1)) / 24)"
+  models = "the normal approximation's variance without the tie correction, so tied samples get a p-value that is too large"
+
+  [[target.mutant]]
+  id = "ties-ranked-in-order-not-averaged"
+  find = "            r[order[k]] = avg"
+  replace = "            r[order[k]] = k + 1.0"
+  models = "tied magnitudes given consecutive ranks in sort order, not the average of the ranks they span, so the statistic depends on the order of the ties"
+
+  [[target.mutant]]
+  id = "exact-p-one-sided"
+  find = "        return min(1.0, 2.0 * min(below, above) / 2.0 ** n)"
+  replace = "        return min(1.0, min(below, above) / 2.0 ** n)"
+  models = "the exact law's p-value one-sided, half the two-sided value"
+
+  [[target.mutant]]
+  id = "flip-p-not-clipped-at-one"
+  find = "        return min(1.0, 2.0 * min(le, ge) / 2.0 ** c)"
+  replace = "        return 2.0 * min(le, ge) / 2.0 ** c"
+  models = "twice the smaller tail of the sign flips left unclipped, above 1 when the statistic sits at the centre"
+
+  [[target.mutant]]
+  id = "zeros-kept-and-ranked"
+  find = "    nz = d[d != 0]"
+  replace = "    nz = d"
+  models = "zero differences kept and ranked (Pratt's treatment), not dropped (Wilcoxon's, which scipy applies)"
+
+  [[target.mutant]]
+  id = "a-zero-left-on-the-exact-law"
+  find = "    if tie == 0.0 and c == n:"
+  replace = "    if tie == 0.0:"
+  models = "a sample holding a zero sent to the exact law of the nonzero differences, where scipy enumerates the sign flips up to 13 and uses the normal approximation past them"
+
+  [[target.mutant]]
+  id = "numba-imported-unguarded"
+  find = '''try:
+    from numba import njit
+except ImportError:  # pragma: no cover - the suite runs with numba installed; its absence is tested in a subprocess
+    def njit(*args, **kwargs):
+        if args and callable(args[0]):
+            return args[0]
+        return lambda f: f
+'''
+  replace = '''from numba import njit
+'''
+  models = "numba imported without a fallback, so an install without the optional fast extra, and the docs build, cannot import Trimmed Match"

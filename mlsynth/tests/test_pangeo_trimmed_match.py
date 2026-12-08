@@ -522,6 +522,17 @@ class TestRules:
     def test_reference_critical_value_is_normal(self):
         assert critical_value(0.9, 20, 3, "reference") == pytest.approx(stats.norm.ppf(0.95))
 
+    @settings(max_examples=150, deadline=None)
+    @given(st.lists(st.tuples(st.sampled_from([0.5, 0.8, 0.9, 0.95, 0.99]), st.integers(3, 60),
+                              st.integers(0, 3), st.sampled_from(["paper", "reference"])),
+                    min_size=1, max_size=12))
+    def test_property_critical_values_are_scipys_in_any_call_order(self, calls):
+        for level, n, m, rule in calls:
+            want = (stats.norm.ppf(0.5 + 0.5 * level) if rule == "reference"
+                    else stats.t.ppf(0.5 + 0.5 * level, n - 2 * m - 1))
+            got = critical_value(level, n, m, rule)
+            assert got == float(want) or (math.isnan(got) and math.isnan(want))
+
     def test_paper_trim_count_is_ceil_n_lambda(self):
         assert trim_count(0.07, 100, "paper") == 7
         assert trim_count(0.071, 100, "paper") == 8
@@ -641,6 +652,42 @@ class TestFitReference:
         half = 3.0 * stats.norm.ppf(0.95) * fit.std_error
         assert (fit.ci_lower, fit.ci_upper) == pytest.approx(
             (fit.estimate - half, fit.estimate + half))
+
+
+    def test_each_candidate_is_its_own_trims_fit_where_two_rates_trim_alike(self):
+        # at 50 pairs the reference's ceil(rate * n) trims 8 for both 7/50 and 8/50, so the grid repeats a trim
+        # count and each candidate has to be looked up by its count
+        rng = np.random.default_rng(11)
+        x = rng.gamma(2.0, 1.0, 50) - 0.3
+        y = 2.0 * x + rng.standard_t(3, 50)
+        fit = fit_trimmed_match(y, x, level=0.9, max_trim_rate=0.25, rule="reference")
+        counts = [c.trimmed_per_side for c in fit.candidates]
+        assert len(counts) > len(set(counts))
+        for c in fit.candidates:
+            # to rounding: a root found in another segment's order can differ by an ulp; neighbouring trims differ
+            # by far more
+            assert c.estimate == pytest.approx(estimate_iroas(y, x, c.trimmed_per_side), rel=1e-13, abs=0)
+        assert len({c.estimate for c in fit.candidates}) > len(fit.candidates) // 2
+
+    def test_the_interval_holds_the_estimate_where_the_hull_alone_misses_it(self):
+        # y = 2x/7 plus noise at 1e-11 of x: T jumps across zero between pieces, so the hull of |T| <= c starts
+        # above the root, by 0.65 standard errors at a width of 125 (inside the reference's 1e6 standard-error
+        # fallback); the interval is that hull widened to the roots it was found from
+        x = np.array([-20.602978515510905, -11.474067573693095, 9.99287566693982,
+                      -36.207302016223096, 6.217121340322902, -9.35925517748381,
+                      1.7584332295626677, -1.2181226916585342, 3.2522479163195888,
+                      11.170007134978528, -12.203022162883121])
+        y = np.array([-5.8865652901380665, -3.278305021045983, 2.8551073334240598,
+                      -10.344943433198024, 1.7763203829585905, -2.674072907851694,
+                      0.5024094941452281, -0.3480350547610515, 0.9292136903686471,
+                      3.1914306099783745, -3.4865777608209347])
+        level = 2.0 * stats.norm.cdf(0.0916) - 1.0
+        fit = fit_trimmed_match(y, x, level=level, trim_rate=0.1, rule="reference")
+        assert fit.trimmed_per_side == 2
+        lo, hi = core._grid(y, x, [2], [[fit.critical_value]])[4][0, 0]
+        assert fit.estimate < lo < hi and hi - lo < 1e6 * fit.std_error
+        assert fit.ci_lower <= fit.estimate <= fit.ci_upper
+        assert fit.ci_upper == hi
 
 
 class TestFitPaper:

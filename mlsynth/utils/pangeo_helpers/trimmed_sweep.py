@@ -56,7 +56,10 @@ CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.trimmed_sweep"
 _CACHE = __name__ == CANONICAL_NAME
 
 U = 2.0 ** -53
-ETA = 2.0 ** -1074
+#: The allowance for a product's underflow (Rump 2010, eq. 2.3): the least normal double, which exceeds the least
+#: subnormal 2^-1074 that suffices, so every bound stays valid, and keeps the screens' arithmetic off the
+#: processor's subnormal path, which costs a fifth of a fit at 87 pairs.
+ETA = 2.0 ** -1022
 #: A root within this of a segment's end, relative to the end's size, belongs to the segment: rounding of the end.
 INSIDE_TOL = 1e-10
 #: A candidate is a root where the trimmed sum is within this of the untrimmed terms' size (eq. 5.2).
@@ -283,7 +286,7 @@ def _upd(run, k, dy, dx, i_in, i_out):
     run[k, 13] += dx[i_in] * dx[i_in] + dx[i_out] * dx[i_out]
 
 
-@njit(cache=_CACHE)
+@njit(cache=_CACHE, inline="always")  # inlined with _close
 def _wins(dy, dx, order, m, run, k, t, g, n):
     """(A, eA, D, eD) at t from trim k's running sums: A = sum (w_i - c)^2 and D = sum (w_i - c) over the n
     winsorized residuals w_i, c = mean(Y) - t mean(X) the residuals' centre, with |A - A_exact| <= eA and
@@ -313,6 +316,35 @@ def _wins(dy, dx, order, m, run, k, t, g, n):
     d = sdy - t * sdx
     ed = g * (ady + abs(t) * adx) + 2.0 * ETA
     return a, ea, d, ed
+
+
+@njit(cache=_CACHE, inline="always")  # scalar arguments: reaching it costs a tenth of reaching _close
+def _far_bounds(sy, sx, ay, ax, dy0, dx0, dy1, dx1, lo, hi, n, nup):
+    """(b_sq, s_far) on [lo, hi] for a trim whose order is fixed there: b_sq at most the least B(t)^2 and s_far
+    at least the most S_w(t), from the trimmed sums (sy, sx, ay, ax) and the centred data of the two
+    winsorizing ends, (dy0, dx0) at rank m and (dy1, dx1) at rank n - m - 1. b_sq < 0 when B may vanish there.
+
+    Every winsorized residual lies between the two ends' residuals, and a sum of squares about any centre is
+    at least the one about the mean, so S_w(t) <= n max(w_0(t)^2, w_1(t)^2), with w the centred residual
+    dY - t dX; |w| is convex in t, so its most on the segment is at an end. Each |w| at an end errs by at most
+    g = gamma_{6n + 64 + updates} times |dY| + |t| |dX| plus 2 eta, as in :func:`_wins`, and the square and
+    the product by n round twice more, and eta covers the square's underflow (Rump 2010, Theorem 2.1 and
+    eq. 2.3). B is linear, so where its signs at the ends agree with certainty its least magnitude is at an
+    end, as in the hull screen of :func:`_close`.
+    S_w <= n max w^2 is looser than :func:`_wins`'s A, by the spread of the body, but needs no moment."""
+    g = _gamma(6 * n + 64 + nup)
+    ba = sy - lo * sx
+    ea = g * (ay + abs(lo) * ax) + 2.0 * ETA
+    bb = sy - hi * sx
+    eb = g * (ay + abs(hi) * ax) + 2.0 * ETA
+    if not ((ba > ea and bb > eb) or (ba < -ea and bb < -eb)):
+        return -1.0, 0.0
+    b_low = min(abs(ba) - ea, abs(bb) - eb)
+    w = 0.0
+    for t in (lo, hi):
+        w = max(w, abs(dy0 - t * dx0) + g * (abs(dy0) + abs(t) * abs(dx0)) + 2.0 * ETA,
+                abs(dy1 - t * dx1) + g * (abs(dy1) + abs(t) * abs(dx1)) + 2.0 * ETA)
+    return b_low * b_low * (1.0 - 4.0 * U) - ETA, n * (w * w + ETA) * (1.0 + 4.0 * U)
 
 
 @njit(cache=_CACHE)
@@ -419,10 +451,12 @@ def _near(y, x, order, m, lo, hi, cs, cand, ck, count, k, e, srt, vtol):
     return count
 
 
-@njit(cache=_CACHE)
+@njit(cache=_CACHE, inline="always")  # called once per segment closed: inlining it and _wins saves a tenth of the sweep
 def _close(y, x, dy, dx, order, ms, k, lo, hi, run, nup, crit, cmax, hulls, cand, ck, count, e, srt, counts,
-           screen, lj, flat, cs, vtol):
-    """Trim k on [lo, hi], the segment over which its body and winsorizing ends were fixed.
+           screen, lj, flat, cs, vtol, rlo, roots, hull_on):
+    """Trim k's segments ending at hi: roots on [rlo, hi], over which its body was fixed (when ``roots``), and the
+    hull on [lo, hi], over which its winsorizing ends were fixed too (when ``hull_on``). A swap at a winsorizing
+    end alone leaves the body and its trimmed sum unchanged, so it closes the second segment only.
 
     Roots: the trimmed sum B(t) = sy - t sx is linear here, so it has a root inside only if its signs at the
     ends differ or an end is within its rounding of zero. Hull: the segment holds no t with |T| <= c when the
@@ -433,30 +467,32 @@ def _close(y, x, dy, dx, order, ms, k, lo, hi, run, nup, crit, cmax, hulls, cand
     n = order.size
     m = ms[k]
     counts[2] += 1
+    if roots:
+        counts[3] += 1
     # crossings within twice the verification band of a root are evaluated: any at which it verifies is in it
     near = 2.0 * abs(vtol)
     g = _gamma(6 * n + 64 + nup[k])
     fin = np.isfinite(lo) and np.isfinite(hi)
-    root_hit = True
-    hull_exact = not np.isnan(cmax[k])
+    root_hit = roots
+    hull_exact = hull_on and not np.isnan(cmax[k])
     if screen:
-        if not (np.isinf(lo) and np.isinf(hi)):
+        if roots and not (np.isinf(rlo) and np.isinf(hi)):
             # the ends widened as a root is accepted below; widening rounds once more, inside g
-            wl = lo - INSIDE_TOL * (1.0 + abs(lo))
+            wl = rlo - INSIDE_TOL * (1.0 + abs(rlo))
             wh = hi + INSIDE_TOL * (1.0 + abs(hi))
-            bl = run[k, 1] if np.isinf(lo) else run[k, 0] - wl * run[k, 1]
-            el = g * run[k, 3] if np.isinf(lo) else g * (run[k, 2] + abs(wl) * run[k, 3]) + 2.0 * ETA
+            bl = run[k, 1] if np.isinf(rlo) else run[k, 0] - wl * run[k, 1]
+            el = g * run[k, 3] if np.isinf(rlo) else g * (run[k, 2] + abs(wl) * run[k, 3]) + 2.0 * ETA
             bh = -run[k, 1] if np.isinf(hi) else run[k, 0] - wh * run[k, 1]
             eh = g * run[k, 3] if np.isinf(hi) else g * (run[k, 2] + abs(wh) * run[k, 3]) + 2.0 * ETA
             root_hit = abs(bl) <= el or abs(bh) <= eh or (bl > 0) != (bh > 0)
             if not root_hit:
                 # a crossing at which the trimmed sum verifies: |B| - near size is linear on each side of 0,
                 # so it is least at an end or at 0
-                if np.isinf(lo) or np.isinf(hi):
+                if np.isinf(rlo) or np.isinf(hi):
                     root_hit = abs(run[k, 1]) <= (near + g) * run[k, 3]
                 if not root_hit:
-                    for t in (lo, hi, 0.0):
-                        if np.isfinite(t) and lo <= t <= hi:
+                    for t in (rlo, hi, 0.0):
+                        if np.isfinite(t) and rlo <= t <= hi:
                             b = abs(run[k, 0] - t * run[k, 1])
                             if b <= (near + g) * (run[k, 2] + abs(t) * run[k, 3]) + 2.0 * ETA:
                                 root_hit = True
@@ -517,23 +553,23 @@ def _close(y, x, dy, dx, order, ms, k, lo, hi, run, nup, crit, cmax, hulls, cand
             sy = _fsum_sign_body(y, order, m)
         if sx != 0.0:
             t = sy / sx
-            if lo - INSIDE_TOL * (1.0 + abs(lo)) <= t <= hi + INSIDE_TOL * (1.0 + abs(hi)):
+            if rlo - INSIDE_TOL * (1.0 + abs(rlo)) <= t <= hi + INSIDE_TOL * (1.0 + abs(hi)):
                 count = _append(y, x, order, m, cand, ck, count, t, k, e, srt, vtol)
             # |sy - u sx| <= near (ay + |u| ax) with |u| <= |t| + |u - t| bounds |u - t|
             slack = abs(sx) - near * ax
             if slack > 0:
                 w = near * (ay + abs(t) * ax) / slack * (1.0 + 8.0 * U)
-                count = _near(y, x, order, m, max(lo, t - w), min(hi, t + w), cs, cand, ck, count, k, e, srt,
+                count = _near(y, x, order, m, max(rlo, t - w), min(hi, t + w), cs, cand, ck, count, k, e, srt,
                               vtol)
             else:
-                count = _near(y, x, order, m, lo, hi, cs, cand, ck, count, k, e, srt, vtol)
+                count = _near(y, x, order, m, rlo, hi, cs, cand, ck, count, k, e, srt, vtol)
         elif sy == 0.0:
             # flat[k] is re-decided at every change of the body, so a body whose exact sums vanish is flagged and
             # its stretches emitted at the swaps; this is the guard should the flag ever be wrong
             if not flat[k]:  # pragma: no cover - unreachable while flat[k] tracks the body's exact sums
-                count = _flat(y, x, order, m, lo, hi, cand, ck, count, k, e, srt, vtol)
+                count = _flat(y, x, order, m, rlo, hi, cand, ck, count, k, e, srt, vtol)
         elif ax > 0:
-            count = _near(y, x, order, m, lo, hi, cs, cand, ck, count, k, e, srt, vtol)
+            count = _near(y, x, order, m, rlo, hi, cs, cand, ck, count, k, e, srt, vtol)
     if hull_exact:
         wxx, wxy, wyy = _winsorized(y, x, order, m)
         sy = run[k, 0]
@@ -596,7 +632,7 @@ def _sweep_into(y, x, ms, crit, cand, ck, screen, vtol):
     hulls = np.empty((K, crit.shape[1], 2))
     hulls[:, :, 0] = np.inf
     hulls[:, :, 1] = -np.inf
-    counts = np.zeros(3, np.int64)
+    counts = np.zeros(5, np.int64)
     count = 0
     e = np.empty(n)
     srt = np.empty(n, np.int64)
@@ -621,6 +657,7 @@ def _sweep_into(y, x, ms, crit, cand, ck, screen, vtol):
     seq = _radix_argsort(ct)
     cs = ct[seq]
     seg = np.full(K, -np.inf)
+    rseg = np.full(K, -np.inf)
     # a flat trim's candidates depend on the order inside its body, which changes at every swap: while a trim is
     # flat, each swap ends one of its stretches (sub[k] is the stretch's start)
     flat = np.zeros(K, np.bool_)
@@ -666,15 +703,43 @@ def _sweep_into(y, x, ms, crit, cand, ck, screen, vtol):
                     k = touch[qq]
                     if k < 0:
                         continue
-                    if seg[k] < now:
-                        count = _close(y, x, dy, dx, order, ms, k, seg[k], now, run, nup, crit, cmax, hulls,
-                                       cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol)
+                    if qq < 2:
+                        # a body change: the trimmed sum changes, so both of trim k's segments close
+                        if rseg[k] < now:
+                            count = _close(y, x, dy, dx, order, ms, k, seg[k], now, run, nup, crit, cmax, hulls,
+                                           cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol, rseg[k],
+                                           True, seg[k] < now)
+                            seg[k] = now
+                            rseg[k] = now
+                        elif not sliver[k]:
+                            # a second body change at this theta: the body between them has no segment
+                            sliver[k] = True
+                            held[nheld] = k
+                            nheld += 1
+                    elif seg[k] < now:
+                        # a winsorizing end alone: the body and its trimmed sum are unchanged, so only the
+                        # segment the interval is screened on closes. Most such segments lie far from every
+                        # interval, which four end values and the trimmed sums prove without the moments
+                        far = False
+                        if screen and seg[k] > -np.inf:
+                            m = ms[k]
+                            i0 = order[m]
+                            i1 = order[n - m - 1]
+                            b_sq, s_far = _far_bounds(run[k, 0], run[k, 1], run[k, 2], run[k, 3], dy[i0], dx[i0],
+                                                      dy[i1], dx[i1], seg[k], now, n, nup[k])
+                            far = b_sq > 0.0
+                            for j in range(crit.shape[1]):
+                                c = crit[k, j]
+                                if far and not np.isnan(c) and not b_sq > _threshold_up(c, n, m, s_far):
+                                    far = False
+                        if far:
+                            counts[2] += 1
+                            counts[4] += 1
+                        else:
+                            count = _close(y, x, dy, dx, order, ms, k, seg[k], now, run, nup, crit, cmax, hulls,
+                                           cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol, rseg[k],
+                                           False, True)
                         seg[k] = now
-                    elif qq < 2 and not sliver[k]:
-                        # a second body change at this theta: the body between them has no segment
-                        sliver[k] = True
-                        held[nheld] = k
-                        nheld += 1
                 order[r] = b
                 order[r + 1] = a
                 pos[b] = r
@@ -724,7 +789,7 @@ def _sweep_into(y, x, ms, crit, cand, ck, screen, vtol):
         if flat[k]:
             count = _flat(y, x, order, ms[k], sub[k], np.inf, cand, ck, count, k, e, srt, vtol)
         count = _close(y, x, dy, dx, order, ms, k, seg[k], np.inf, run, nup, crit, cmax, hulls, cand, ck, count,
-                       e, srt, counts, screen, lj, flat, cs, vtol)
+                       e, srt, counts, screen, lj, flat, cs, vtol, rseg[k], True, True)
     return count, hulls, counts
 
 
@@ -780,7 +845,8 @@ def sweep(y, x, ms, crit, screen=True, buffer=0, vtol=VERIFY_TOL):
     verifies), google/trimmed_match's standard error at it, the least and greatest verified roots, the hull of
     |T| <= c per threshold (``hulls[k, j]``, (inf, -inf) where none; the interval is this hull widened to the
     roots), then the verified roots of every trim in increasing order with their trims' indices, and the counts
-    (segments recomputed, swaps, segments closed). The data are first scaled to unit size by powers of two,
+    (segments recomputed, swaps, segments closed, root segments closed, hull segments rejected from
+    their ends alone). The data are first scaled to unit size by powers of two,
     exactly, so the outputs are equivariant under such scalings. ``screen=False`` recomputes every segment;
     ``buffer`` sets the first size of the candidate buffer, which is enlarged and the sweep rerun when it
     overflows; ``vtol`` is the verification tolerance (:data:`VERIFY_TOL`)."""

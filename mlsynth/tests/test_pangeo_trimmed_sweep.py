@@ -274,6 +274,19 @@ class TestSweep:
 
     @settings(**_SETTINGS)
     @given(_PANELS, st.data())
+    def test_the_root_search_does_not_depend_on_the_intervals_asked_for(self, panel, data):
+        # a swap at a winsorizing end leaves the body, and so the trimmed sum, unchanged: it closes the segment
+        # the interval is screened on, not the one the roots are searched on
+        y, x = _arrays(panel)
+        ms, crits = _grid(y.size, data)
+        with_ivs = _run(y, x, ms, crits)
+        without = _run(y, x, ms, [[] for _ in ms])
+        assert with_ivs[7][3] == without[7][3]
+        np.testing.assert_array_equal(with_ivs[0], without[0])
+        np.testing.assert_array_equal(with_ivs[1], without[1])
+
+    @settings(**_SETTINGS)
+    @given(_PANELS, st.data())
     def test_all_trims_in_one_sweep_equal_each_alone(self, panel, data):
         y, x = _arrays(panel)
         ms, crits = _grid(y.size, data)
@@ -321,6 +334,33 @@ class TestSweep:
         np.testing.assert_array_equal(big[5], r * one[5])
         np.testing.assert_array_equal(big[6], one[6])
 
+    def test_far_hull_segments_never_reach_their_moments(self):
+        # a winsorizing-end swap far from every interval is rejected from four end values and the trimmed sums,
+        # counted in counts[4]; with the screen off none is
+        rng = np.random.default_rng(3)
+        n = 60
+        x = rng.lognormal(0, 1, n)
+        y = 2 * x + rng.standard_t(3, n)
+        ms, crits = core._paper_search(n, 0.9, 0.25)
+        *_, on = _run(y, x, ms, crits)
+        *_, off = _run(y, x, ms, crits, screen=False)
+        hull_only = on[2] - on[3]
+        assert on[4] > hull_only / 2 and off[4] == 0
+        assert on[2] == off[2]
+
+    def test_a_larger_threshold_keeps_its_interval_beside_a_smaller_one(self):
+        # the far gate rejects a hull segment only if it is far from every threshold's interval: each
+        # threshold's hull is the one it has alone
+        rng = np.random.default_rng(3)
+        n = 60
+        x = rng.lognormal(0, 1, n)
+        y = 2 * x + rng.standard_t(3, n)
+        ms = [0, 3, 6, 9]
+        both = _run(y, x, ms, [[0.6745, 6.0]] * len(ms))
+        for j, c in enumerate([0.6745, 6.0]):
+            alone = _run(y, x, ms, [[c]] * len(ms))
+            np.testing.assert_allclose(both[4][:, j], alone[4][:, 0], rtol=1e-9, atol=0)
+
     def test_the_screen_off_recomputes_every_segment(self):
         rng = np.random.default_rng(3)
         x = rng.lognormal(0, 1, 30)
@@ -332,7 +372,7 @@ class TestSweep:
     # panels on which a weakened screen skips a segment it has not proved, each found by a search over
     # integer, levelled and near-cancelling panels: a magnitude sum that shrinks as pairs come and go, a body
     # that turns flat mid-sweep, the kinks of D inside a flat stretch, and a root within INSIDE_TOL past a
-    # segment's end at theta = 0 while the body's responses are 1e-11
+    # segment's end while the body's responses are 1e-11
     @pytest.mark.parametrize("y, x, ms, crits", [
         ([2.00000001, -1e-08, -2.99999999, 0.0, -3.00000001, -1e-08, -3.00000001, 1.00000001, 3.0],
          [2.0, 0.0, -3.0, 0.0, -3.0, 0.0, -3.0, 1.0, 3.0], [0, 2, 3], [[6.0], [2.5, 1.645], [0.6745]]),
@@ -342,6 +382,10 @@ class TestSweep:
          [[2.5], [2.5, 1.645], [2.5, 6.0]]),
         ([1e-11, 1.0, 3e-11, -1e-11, 3e-11, 3e-11, -1.0], [-1.0, -2.0, -2.0, 0.0, -2.0, 1.0, 2.0], [0, 1],
          [[1.645, 0.6745], [6.0, 0.6745]]),
+        # the same within a root segment that a winsorizing-end swap no longer closes: the body changes at a
+        # crossing whose root lies within INSIDE_TOL past it
+        ([1e-11, -2.0, 1e-11, -3e-11, 1.0, 2e-11, 1e-11], [-2.0, -1.0, 1.0, 2.0, 2.0, -2.0, 0.0], [0, 1, 2],
+         [[], [], []]),
     ])
     def test_the_screen_changes_nothing_on_found_panels(self, y, x, ms, crits):
         y, x = np.array(y), np.array(x)
@@ -435,6 +479,15 @@ def _exact_winsorized(Y, X, order, m, t):
 
 
 class TestBounds:
+    def test_the_underflow_allowance_is_a_normal_number(self):
+        # Every bound adds a multiple of ETA for the underflow of its products (Rump 2010, eq. 2.3), which the
+        # least subnormal 2^-1074 covers; a larger allowance keeps each bound valid. Below the least normal the
+        # screens' sums and products run on the processor's subnormal path, a fifth of a fit's time at 87 pairs.
+        assert ks.ETA >= 2.0 ** -1074
+        assert ks.ETA >= np.finfo(np.float64).tiny
+        for k in (2, 4, 2 * 500 + 8):
+            assert k * ks.ETA >= np.finfo(np.float64).tiny
+
     @settings(**_SETTINGS)
     @given(_PANELS, st.data())
     def test_the_winsorized_spread_is_enclosed_after_any_body_changes(self, panel, data):
@@ -479,6 +532,58 @@ class TestBounds:
         lower = (A - eA) - (abs(D) + eD) ** 2 / n * (1.0 + 4.0 * ks.U)
         if math.isfinite(lower):
             assert Fraction(lower) <= S
+
+    @settings(**_SETTINGS)
+    @given(_PANELS, st.data())
+    def test_the_far_bounds_enclose_the_segment_in_exact_arithmetic(self, panel, data):
+        # on a segment between two crossings the order is fixed: b_sq is at most the least B^2 on it and s_far
+        # at least the most S_w, both in exact arithmetic on the data
+        y, x = _arrays(panel)
+        n = y.size
+        m = data.draw(st.integers(0, (n - 2) // 2), label="m")
+        Y, X = [Fraction(v) for v in y], [Fraction(v) for v in x]
+        ts = sorted({(Y[j] - Y[i]) / (X[j] - X[i]) for i in range(n) for j in range(i + 1, n) if X[i] != X[j]})
+        pts = [ts[0] - 4 if ts else Fraction(-4)] + ts + [ts[-1] + 4 if ts else Fraction(4)]
+        s = data.draw(st.integers(0, len(pts) - 2), label="segment")
+        a, b = pts[s], pts[s + 1]
+        lo, hi = float(a + (b - a) / 3), float(a + 2 * (b - a) / 3)
+        assume(a < Fraction(lo) < Fraction(hi) < b)
+        mid = (Fraction(lo) + Fraction(hi)) / 2
+        order = np.array(sorted(range(n), key=lambda i: (Y[i] - mid * X[i], i)), dtype=np.int64)
+        dy, dx = y - y.mean(), x - x.mean()
+        sy, sx, ay, ax = ks._exact(y, x, order, m)
+        i0, i1 = order[m], order[n - m - 1]
+        b_sq, s_far = ks._far_bounds(sy, sx, ay, ax, dy[i0], dx[i0], dy[i1], dx[i1], lo, hi, n, 0)
+        assume(b_sq > 0)  # B may vanish on the segment: no bound is claimed
+        for t in (Fraction(lo), Fraction(hi)):
+            S, B = _exact_winsorized(Y, X, order, m, t)
+            assert B * B >= Fraction(b_sq)
+            if math.isfinite(s_far):
+                assert S <= Fraction(s_far)
+
+    def test_the_far_spread_covers_ends_whose_squares_underflow(self):
+        # end residuals of 1e-170, whose squares are below the least subnormal, beside a trimmed sum of 1
+        b_sq, s_far = ks._far_bounds(1.0, 0.0, 1.0, 0.0, 1e-170, 0.0, -1e-170, 0.0, 0.0, 1.0, 4, 0)
+        assert b_sq > 0 and Fraction(s_far) >= 4 * Fraction(1e-170) ** 2
+
+    @settings(**_SETTINGS)
+    @given(st.floats(-8.0, 8.0), st.floats(-8.0, 8.0), st.floats(-4.0, 4.0), st.floats(0.0, 4.0),
+           st.integers(-4, 4), st.integers(-4, 4), st.integers(3, 60))
+    def test_the_far_spread_covers_each_end_residual_exactly(self, dx0, dx1, lo, width, k0, k1, n):
+        # S_w <= n max w^2 over the two ends and the segment's ends: s_far bounds that in exact arithmetic,
+        # also where dY - t dX cancels to a few units in the last place and its rounding is all of it
+        hi = lo + width
+        dy0 = float(np.nextafter(lo * dx0, np.inf * k0)) if k0 else lo * dx0
+        dy1 = float(np.nextafter(hi * dx1, np.inf * k1)) if k1 else hi * dx1
+        b_sq, s_far = ks._far_bounds(1.0, 0.0, 1.0, 0.0, dy0, dx0, dy1, dx1, lo, hi, n, 0)
+        assert b_sq > 0
+        most = max((Fraction(dy) - Fraction(t) * Fraction(dx)) ** 2
+                   for t in (lo, hi) for dy, dx in ((dy0, dx0), (dy1, dx1)))
+        assert Fraction(s_far) >= n * most
+
+    def test_the_far_bounds_refuse_a_sign_change(self):
+        # B = 1 - t changes sign on [0, 2]: no lower bound on B^2 away from zero
+        assert ks._far_bounds(1.0, 1.0, 1.0, 1.0, 0.5, 0.5, -0.5, -0.5, 0.0, 2.0, 4, 0)[0] < 0
 
     @pytest.mark.parametrize("qb, qc, want", [
         (-1.0, 2.0, (-1.0, 5.0)),      # 2t + 2 >= 0: t >= -1
