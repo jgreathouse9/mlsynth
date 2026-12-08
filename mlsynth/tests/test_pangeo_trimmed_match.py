@@ -654,6 +654,38 @@ class TestFitReference:
             (fit.estimate - half, fit.estimate + half))
 
 
+    def test_each_candidate_is_its_own_trims_fit_where_two_rates_trim_alike(self):
+        # at 50 pairs the reference's ceil(rate * n) trims 8 for both 7/50 and 8/50, so the grid repeats a trim
+        # count and each candidate has to be looked up by its count
+        rng = np.random.default_rng(11)
+        x = rng.gamma(2.0, 1.0, 50) - 0.3
+        y = 2.0 * x + rng.standard_t(3, 50)
+        fit = fit_trimmed_match(y, x, level=0.9, max_trim_rate=0.25, rule="reference")
+        counts = [c.trimmed_per_side for c in fit.candidates]
+        assert len(counts) > len(set(counts))
+        for c in fit.candidates:
+            # to rounding: a root found in another segment's order can differ by an ulp; neighbouring trims differ
+            # by far more
+            assert c.estimate == pytest.approx(estimate_iroas(y, x, c.trimmed_per_side), rel=1e-13, abs=0)
+        assert len({c.estimate for c in fit.candidates}) > len(fit.candidates) // 2
+
+    def test_the_interval_holds_the_estimate_where_the_hull_alone_misses_it(self):
+        # y = x / 3 in floating point: at the rounded root the trimmed sum is a rounding error and the winsorized
+        # spread nearly zero, so the hull of |T| <= c at a small c sits just past the root; the interval is that
+        # hull widened to the roots it was found from
+        x = np.array([-0.005227484414807474, -0.004130635433918934, -0.02441467382639856, 0.017997073827209022,
+                      0.011441658720372288, -0.003254228368678244, 0.007738065867276615, 0.0028121066979764926,
+                      -0.005538228364240524, 0.009775674511260357])
+        y = np.array([-0.0017424948049358246, -0.001376878477972978, -0.008138224608799519, 0.0059990246090696735,
+                      0.003813886240124096, -0.0010847427895594145, 0.002579355289092205, 0.0009373688993254975,
+                      -0.001846076121413508, 0.003258558170420119])
+        level = 2.0 * stats.norm.cdf(0.01) - 1.0
+        fit = fit_trimmed_match(y, x, level=level, trim_rate=0.1, rule="reference")
+        assert fit.trimmed_per_side == 1
+        hull = core._grid(y, x, [1], [[fit.critical_value]])[4][0, 0]
+        assert not hull[0] <= fit.estimate <= hull[1]
+        assert fit.ci_lower <= fit.estimate <= fit.ci_upper
+
 class TestFitPaper:
     def test_default_rule_is_paper_and_reports_t_interval(self):
         rng = np.random.default_rng(7)
