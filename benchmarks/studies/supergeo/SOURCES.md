@@ -998,6 +998,82 @@ numbers.
   checked digit by digit against p. 16, as were the definitions of Models
   1-6 (p. 13) against `inference_brs.potential_outcomes`.
 
+Read on 2026-12-08 for the design half of phase 5b and the pairs path's
+citations: the published PDF as rendered page images for the theorem
+statements and Table 2, and from its extracted text elsewhere; the online
+appendix from its extracted text. Page numbers are the journal's printed ones
+(the PDF page plus 3910) and the appendix's own.
+
+## bai2022optimality
+- Reference: Bai, Y. "Optimality of Matched-Pair Designs in Randomized
+  Controlled Trials." American Economic Review 112(12) (2022) 3911-3940, the
+  published version; and its online appendix, "Appendix to 'Optimality of
+  Matched-Pair Designs in Randomized Controlled Trials' (For Online
+  Publication)", dated October 12, 2022, 45 pages. Both uploaded by the
+  study's author, with the replication package (openICPSR 171321, version 2).
+  The appendix numbers the main text's results by section (its "Lemma II.2"
+  is the published Lemma 2); this study cites the published numbering, and
+  the appendix's own results (Lemma B.1) by the appendix's.
+- Read: sections I and II in full (pp. 3914-3921), section III (pp.
+  3921-3923), section V with Tables 1 and 2 (pp. 3929-3936), and the first
+  paragraphs of section VI (p. 3936); in the appendix, Lemma B.1 and its proof
+  (p. 6). Section IV (the asymptotic theory) was read only for the
+  consistency requirement it states.
+- Used for:
+  - Setup (p. 3914): ((Y_i(1), Y_i(0), X_i) : 1 <= i <= 2n) i.i.d., the
+    sample size even "for ease of exposition". Assumption 1: given the
+    covariates, independently across strata, n_s tau_s units of stratum s are
+    treated uniformly at random, with tau_s = 1/2. The estimator is the
+    difference in means (p. 3915).
+  - The index g(x) = E[Y_i(1) + Y_i(0) | X_i = x] (eq. 2, p. 3915) and the
+    MSE conditional on the covariates (eq. 3, p. 3916). Lemma 1 (p. 3917):
+    minimizing it is minimizing the variance of the ex post bias. Lemma 2 (p.
+    3918): any stratification is a convex combination of matched-pair
+    designs. For a matched-pair design that variance is (1/(4n^2)) sum over
+    pairs of (g_a - g_b)^2, minimized over pairings by pairing neighbours in
+    the order of g (p. 3919, by Lemma B.1, "a simple consequence of the
+    Hardy-Littlewood-Polya rearrangement inequality"); so no stratification
+    does better (p. 3919).
+  - Theorem 1 (p. 3920): under Assumption 1, ordering the units by g_i and
+    pairing adjacent units minimizes the MSE (3). Remark 1: the design does
+    not depend on the conditional variances. Remark 2: with treated fraction
+    l/k, order by E[Y(1)|X]/tau + E[Y(0)|X]/(1 - tau) and form strata of k.
+  - Theorem 2 (p. 3921): with X_i univariate and g monotonic in x, the
+    optimal design pairs adjacent units in the order of X_i.
+  - Eq. (9) (p. 3922): if the conditional ATEs are homogeneous, the order of
+    g_i is that of E[Y_i(0) | X_i], which a nonparametric regression on
+    observational data from the same population (a previous cohort) can
+    estimate; the estimator has to be consistent in the sense of Assumption 4
+    and Theorem 5.
+  - Section III.D (p. 3923) and p. 3929: matched sets of four (pair the
+    units, then pair the pairs by their midpoints, as in Bai, Romano and
+    Shaikh, section 4); with several covariates the units in a pair are not
+    close enough for the asymptotics.
+  - Section V (pp. 3929-3936): ten RCTs from AEJ: Applied, assigned to units
+    (the 11 papers that assign clusters excluded, p. 3929). Table 2 (p. 3933)
+    reports the average over papers and models, [min, max], of the MSE's
+    ratio to no stratification and the size in percent of the adjusted t-test
+    at 5%: MP X (Mahalanobis pairs on all covariates) 0.549 and 2.267, MS X
+    (sets of four) 0.695 and 5.148, MP base (pairs on the baseline outcome)
+    0.762 and 4.771, None-reg (no stratification, regression adjusted) 0.948.
+    P. 3934: "most of the gains in precision from matching according to the
+    covariates cannot be retrieved by controlling for the same covariates via
+    ex post regression adjustment." Section V.C (pp. 3935-3936): in Abel et
+    al. (2019), stratifying on the primary outcome's baseline left the
+    secondary outcome's MSE close to one stratum's; pairs on both baselines
+    gave the least MSE, sets of four on both the next.
+  - Appendix Lemma B.1 (p. 6): for x_1 <= ... <= x_2m and any permutation,
+    the sum over pairs of x_pi(2k-1) x_pi(2k) is at most the sum of x_(2k-1)
+    x_2k, proved by interchanging two indices at a time; the sum of squared
+    differences within pairs is therefore least for neighbours in sorted
+    order.
+- Not used: Theorems 3 to 5 beyond the consistency requirement, the
+  penalized design (eq. 10), the replication package's code (not run).
+- Checks: none second-hand. Every statement the roadmap (phase 5b and phase
+  5d), `pairs.py`'s module docstring, `exclusion.py` and the docs page cite
+  from this paper was checked against the pages above; see the roadmap's
+  phase 5b for the one citation corrected.
+
 ## Sources of phase 5c (choosing the partitions a design blocks on)
 
 Read on 2026-12-07 for phase 5c: the first from the uploaded PDF's extracted
