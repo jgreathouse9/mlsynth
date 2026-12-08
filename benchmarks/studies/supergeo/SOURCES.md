@@ -466,6 +466,27 @@ are not used.
   assumptions" (Appendix D).
 - Checks: none second-hand.
 
+## chen2023supergeo (addition, heterogeneous iROAS)
+- Read: section 2.2, "Heterogeneous theta_g" (`model.tex`), section 4 (`evaluation.tex`) and the appendix
+  "Additional evaluations" (`app_more_eval.tex`), from the LaTeX source of arXiv 2301.12044v1. The source has no
+  printed page numbers; places are named by section and equation label.
+- Used for (`hetero_iroas.py`):
+  - Assumption "Proportional spend" (label `ass:ideal_model`): a treated geo's spend rises by r times its initial
+    spend, r set so the rise totals the budget B; then theta = sum_g theta_g S_g / sum_g S_g (eq.
+    `theta_hetero_simplify`).
+  - The ratio's error in three terms (eq. `hetero_error`): the coins times the pairs' gaps over B; the treated less
+    the control geos' spend-weighted deviations over B; and (1/B) sum_treated (theta_g - theta) dS_g. The last
+    averages out when every geo is in (eq. `hetero`) and not when some are excluded ("If some geos are excluded").
+  - The half-synthetic evaluation (section 4): heavy-up of each treated geo's test spend by r, response increased
+    by theta_g r S_g^test, r set so the total increase is B; RMSE and absolute bias over M = 10000 assignments.
+  - The heterogeneous models: theta_g = 1 + c Z_g / (N^-1 sum_g Z_g), c = 0.2 on dataset A and 0.07 on dataset B
+    (section 4.2), with the pretest response as Z (section 4); and theta_g = 1 + u_g, u_g uniform on
+    [-0.25, 0.25] (appendix, label `sec:other_hetero`).
+  - Their result (Table `tab:heterogeneous`): under the size model, Trimmed Match's absolute bias is 0.429 and
+    0.507 on the pairs and 0.442 and 0.420 on the supergeos, against 0.040 and 0.140 (pairs) and 0.003 and 0.004
+    (supergeos) for the empirical estimator.
+- Checks: none second-hand.
+
 ## athey2017econometrics
 - Reference: Athey, S., & Imbens, G. W. "The Econometrics of Randomized
   Experiments." arXiv:1607.00698v1 (2016).

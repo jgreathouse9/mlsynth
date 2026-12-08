@@ -33061,6 +33061,72 @@ timeout = 900.0
   models = "the streamed report's total missing the certificate's work"
 
 [[target]]
+name = "supergeo-hetero-iroas"
+module-path = "benchmarks/studies/supergeo/hetero_iroas.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_hetero_iroas.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "size-model-over-the-total"
+  find = "    return 1.0 + c * Z / Z.mean()\n"
+  replace = "    return 1.0 + c * Z / Z.sum()\n"
+  models = "the size model scaled by the total response, not the mean, so c is not the paper's"
+
+  [[target.mutant]]
+  id = "target-unweighted"
+  find = "    return float(theta @ S / S.sum())\n"
+  replace = "    return float(theta.mean())\n"
+  models = "the target as the plain mean of the returns, not the spend-weighted return the heavy-up identifies"
+
+  [[target.mutant]]
+  id = "coins-sampled-at-the-boundary"
+  find = "    if 2 ** K <= draws:\n"
+  replace = "    if 2 ** K < draws:\n"
+  models = "the coins sampled when the patterns exactly fill the draws, so the exact average over every pattern is lost"
+
+  [[target.mutant]]
+  id = "r-from-half-the-spend"
+  find = "    r = B / ST.sum(axis=1)\n    y = np.where"
+  replace = "    r = 2.0 * B / (sp + sm).sum()\n    y = np.where"
+  models = "the heavy-up's ratio fixed at the paper's approximation r0 = 2B / total spend, so the rise is not the budget on every draw"
+
+  [[target.mutant]]
+  id = "increments-on-the-control-half"
+  find = "    y = np.where(A, zp - zm, zm - zp) + r[:, None] * np.where(A, tp, tm)\n"
+  replace = "    y = np.where(A, zp - zm, zm - zp) + r[:, None] * np.where(A, tm, tp)\n"
+  models = "the response increments added to the control half's geos, not the treated half's"
+
+  [[target.mutant]]
+  id = "ratio-as-a-mean-of-pair-ratios"
+  find = "empirical=y.sum(axis=1) / x.sum(axis=1), trimmed={})"
+  replace = "empirical=(y / x).mean(axis=1), trimmed={})"
+  models = "the empirical estimator as a mean of the pairs' ratios, not the ratio of the sums"
+
+  [[target.mutant]]
+  id = "trimmed-at-a-fixed-level"
+  find = "        fits = [fit_trimmed_match(y[m], x[m], level=level, max_trim_rate=max_trim_rate, rule=rule)\n"
+  replace = "        fits = [fit_trimmed_match(y[m], x[m], level=0.95, max_trim_rate=max_trim_rate, rule=rule)\n"
+  models = "the trimmed intervals at a fixed level, so the level the study states is not the one it fits"
+
+  [[target.mutant]]
+  id = "heterogeneity-error-without-r"
+  find = "    e3 = r * (np.where(A, tp, tm) - theta_ref * ST).sum(axis=1) / B\n"
+  replace = "    e3 = (np.where(A, tp, tm) - theta_ref * ST).sum(axis=1) / B\n"
+  models = "err_3 without the heavy-up's ratio, so the two errors no longer sum to the ratio's error"
+
+  [[target.mutant]]
+  id = "drops-the-closest-groups"
+  find = "[len(groups) - j:].tolist())\n"
+  replace = "[:j].tolist())\n"
+  models = "the design-stage exclusion dropping the best-matched groups, not the most distant"
+
+  [[target.mutant]]
+  id = "coverage-misses-the-upper-end"
+  find = "(np.asarray(lower) <= target) & (target <= np.asarray(upper))"
+  replace = "(np.asarray(lower) <= target)"
+  models = "coverage counted from the lower end alone"
+
+[[target]]
 name = "pangeo-signed-rank"
 module-path = "mlsynth/utils/pangeo_helpers/signed_rank.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_signed_rank.py -q -p no:cacheprovider -x -W ignore"
