@@ -28426,7 +28426,7 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "reference-se-not-winsorized"
-  find = "    ss = m * (r[:, lo] * r[:, lo] + r[:, hi] * r[:, hi]) + np.sum(r[:, lo:hi + 1] ** 2, axis=1)"
+  find = "    ss = m * (r[:, lo] * r[:, lo] + r[:, hi] * r[:, hi]) + _sum(r[:, lo:hi + 1] ** 2)"
   replace = "    ss = np.sum(r[:, lo:hi + 1] ** 2, axis=1)"
   models = "the reference's standard error from the untrimmed residuals alone, without the m copies of each end, which favours heavy trimming in its trim-rate rule"
 
@@ -28453,44 +28453,6 @@ timeout = 300.0
   find = "    return sorted(int(i) for i in np.concatenate([order[:m], order[eps.size - m:]]))"
   replace = "    return sorted(int(i) for i in order[:m])"
   models = "only the m smallest residuals reported as trimmed, so the pairs that pulled the estimate up are not named"
-
-  [[target.mutant]]
-  id = "breakpoint-roots-not-scanned"
-  find = "        _scan_breakpoints(y, x, bps[start:stop], ms, roots)\n"
-  replace = "        pass\n"
-  models = "roots of (5.2) found only inside pieces, so a root inside a sliver of crossings merged by rounding into one breakpoint is missed"
-
-  [[target.mutant]]
-  id = "candidates-merged-before-they-are-verified"
-  find = "    return _merge(_verified(y, x, m, np.unique(np.asarray(list(roots) + list(flats), dtype=float))))"
-  replace = "    return _verified(y, x, m, _merge(np.unique(np.asarray(list(roots) + list(flats), dtype=float))))"
-  models = "a merge before verification, which can fold a true root into a neighbouring false candidate that verification then drops"
-  expected = "survived"
-  accepted-because = "EQUIVALENT. The merge tolerance is 1e-10 of the values merged and the verification tolerance is 1e-8 of a body size of at least |t| times the body's spend total, so a candidate within merge distance of a true root has a residual sum far inside verification and passes it too; whichever of two merged candidates is kept, it verifies when the other is a root, and both orders keep the same points. Recorded because the order of the two steps reads as if it mattered; a hypothesis search against the exact rational oracle (integer and rescaled float pairs, outlying pairs, slivers of merged crossings, exact D ties) found no input that separates the two orders."
-
-  [[target.mutant]]
-  id = "merge-with-an-absolute-floor"
-  find = "        if abs(t - keep[-1]) > _INSIDE_TOL * max(abs(t), abs(keep[-1])):"
-  replace = "        if abs(t - keep[-1]) > _INSIDE_TOL * max(1.0, abs(t), abs(keep[-1])):"
-  models = "roots within 1e-10 of each other merged whatever their size, so two distinct roots near zero become one and the one kept need not have the least D"
-
-  [[target.mutant]]
-  id = "verification-scaled-by-every-pair"
-  find = "        if abs(float(e[body].sum())) <= _VERIFY_TOL * _body_size(y, x, m, t):"
-  replace = "        if abs(float(e[body].sum())) <= _VERIFY_TOL * float(np.abs(y).sum() + abs(t) * np.abs(x).sum()):"
-  models = "a root of (5.2) verified against a size that includes the trimmed pairs, so one outlying pair passes a candidate that is not a root"
-
-  [[target.mutant]]
-  id = "tie-scaled-by-every-pair"
-  find = "        size = _body_size(y, x, m, t) / width"
-  replace = "        size = float(np.abs(y).sum() + abs(t) * np.abs(x).sum()) / width"
-  models = "the D tie of eq. (5.4) scaled by every pair, so one outlying pair makes roots with clearly different D tie and the smaller is taken"
-
-  [[target.mutant]]
-  id = "d-ties-without-a-tolerance"
-  find = "        if d < best_d - _D_TIE * max(size, best_size):"
-  replace = "        if d < best_d:"
-  models = "roots whose D differ by rounding only ordered by that rounding, not tied to the smallest as eq. (5.4)'s rule states"
 
   [[target.mutant]]
   id = "fit-takes-an-unknown-rule-as-the-papers"
@@ -28544,6 +28506,18 @@ timeout = 300.0
   models = "each draw's responses used in the pairs' order instead of sorted, so the trim drops the first and last pairs instead of the pairs with the smallest and largest residuals"
 
   [[target.mutant]]
+  id = "batch-rows-not-scaled"
+  find = "    ey = np.where(big > 0, np.frexp(big)[1], 0)"
+  replace = "    ey = np.zeros(R, dtype=int)"
+  models = "the draws fitted in their own units while the per-row fit scales each to unit size, so a draw at 1e150 squares its moments past overflow and its interval collapses where the per-row fit's does not"
+
+  [[target.mutant]]
+  id = "batch-sums-pairwise"
+  find = "    return np.cumsum(a, axis=1)[:, -1]"
+  replace = "    return a.sum(axis=1)"
+  models = "the batch's sums added pairwise (numpy's reduction) while the compiled sweep adds left to right, so a draw's numbers differ from its per-row fit's in the last bits"
+
+  [[target.mutant]]
   id = "closed-form-not-taken"
   find = "    if all(_closed_form_ok(xrow, m) for m in ms):"
   replace = "    if False:"
@@ -28557,26 +28531,26 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "roots-not-checked"
-  find = "            ok[k] = np.abs(e.sum(axis=1)) <= _VERIFY_TOL * size"
+  find = "            ok[k] = np.abs(_sum(e[:, body])) <= _VERIFY_TOL * size"
   replace = "            ok[k] = True"
   models = "every trim's root kept without the direct check of (5.2), so a candidate whose trimmed residuals do not sum to zero is reported where the per-row fit skips or refuses it"
 
   [[target.mutant]]
   id = "check-sums-every-pair"
-  find = "            e = ys[:, body] - r[:, None] * xs[:, body]"
-  replace = "            e = ys - r[:, None] * xs"
+  find = "            ok[k] = np.abs(_sum(e[:, body])) <= _VERIFY_TOL * size"
+  replace = "            ok[k] = np.abs(_sum(e)) <= _VERIFY_TOL * size"
   models = "the direct check summing every pair's residual, trimmed ones included, instead of the body's, which is not the trimmed mean (5.2) the root solves"
 
   [[target.mutant]]
   id = "check-scaled-by-every-pair"
-  find = "            size = np.abs(ys[:, body]).sum(axis=1) + np.abs(r) * np.abs(xs[:, body]).sum(axis=1)"
-  replace = "            size = np.abs(ys).sum(axis=1) + np.abs(r) * np.abs(xs).sum(axis=1)"
+  find = "            size = _sum(np.abs(ysc[:, body])) + np.abs(r) * _sum(np.abs(xsc[:, body]))"
+  replace = "            size = _sum(np.abs(ysc)) + np.abs(r) * _sum(np.abs(xsc))"
   models = "the direct check's tolerance scaled by every pair, trimmed ones included, so one outlying pair passes a root the per-row fit's check fails"
 
   [[target.mutant]]
   id = "interval-without-the-estimate"
-  find = "                ivs[k][j] = (np.minimum(least, r), np.maximum(most, r))"
-  replace = "                ivs[k][j] = (least, most)"
+  find = "                ivs[k][j] = (np.ldexp(np.minimum(least, r), back[0]), np.ldexp(np.maximum(most, r), back[0]))"
+  replace = "                ivs[k][j] = (np.ldexp(least, back[0]), np.ldexp(most, back[0]))"
   models = "the interval taken as the hull of |T| <= c alone, without the estimate the per-row fit adds to it, so a hull lost to rounding leaves an empty interval"
 
   [[target.mutant]]
@@ -28635,9 +28609,9 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "reference-se-at-the-untrimmed-estimate"
-  find = "        se_at = [_reference_se_sorted(ys - est[k][:, None] * xs, xs, m) for k, m in enumerate(uniq)]"
-  replace = "        se_at = [_reference_se_sorted(ys - est[0][:, None] * xs, xs, m) for k, m in enumerate(uniq)]"
-  models = "every trim's reference standard error taken at the untrimmed estimate's residuals instead of its own, which changes the rate the reference rule chooses"
+  find = "        se[k] = _reference_se_sorted(e, xsc, m)"
+  replace = "        se[k] = _reference_se_sorted(ysc - (yb / xb)[:, None] * xsc, xsc, 0)"
+  models = "every trim's reference standard error winsorized as if nothing were trimmed, which changes the rate the reference rule chooses"
 
   [[target.mutant]]
   id = "reference-slack-dropped"
@@ -28709,168 +28683,251 @@ timeout = 300.0
   models = "the batch's rule checked after the shape of the responses and the spend, so an unknown rule with malformed data reports the data error"
 
 [[target]]
-name = "pangeo-trimmed-match-skip"
-module-path = "mlsynth/utils/pangeo_helpers/trimmed_match.py"
-test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match_skip.py -q -p no:cacheprovider -x -W ignore"
-timeout = 300.0
+name = "pangeo-trimmed-sweep"
+module-path = "mlsynth/utils/pangeo_helpers/trimmed_sweep.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_sweep.py mlsynth/tests/test_pangeo_trimmed_match.py -q -p no:cacheprovider -x -W ignore -k \"not TestPangeoTrimmedMatch\""
+timeout = 900.0
 
   [[target.mutant]]
-  id = "body-sums-taken-as-exact"
-  find = "            e = k * (ay + np.abs(t) * ax) + 2.0 * _ETA\n"
-  replace = "            e = 2.0 * _ETA\n"
-  models = "the body's sums and B(t) taken as exact, so an end whose computed B clears zero by less than its rounding counts as signed, and the least B^2 is read from the rounded ends"
+  id = "radix-keys-not-flipped"
+  find = "        keys[i] = ~k if k & top else k | top"
+  replace = "        keys[i] = k | top"
+  models = "the radix sort's keys taken as the doubles' raw bits, which orders negative crossings backwards, so the sweep meets them in the wrong order"
 
   [[target.mutant]]
-  id = "body-underflow-not-allowed"
-  find = "            e = k * (ay + np.abs(t) * ax) + 2.0 * _ETA\n"
-  replace = "            e = k * (ay + np.abs(t) * ax)\n"
-  models = "B(t)'s underflow (eta for the product t xb and eta for the margin's own products) left out of the margin"
-  expected = "survived"
-  accepted-because = "EQUIVALENT in every decision, and recorded because the equivalence is the finding. The margin's 2 eta matters only where k exceeds gamma_{N+1} by less than 2 eta / (ay + |t| ax), and k - gamma_{N+1} >= (5n + 47) u >= 62 u, so only where ay + |t| ax is below about 2^-1027. There |B| is below 2^-1026, its square underflows to 0, and the bound is -eta with or without the term, below every threshold (at least 4 eta). Measured on 2.8e8 rows with body sums from 2^-1074 to 2^-943 and n in (3, 50, 199): the term changed the bound on 58497 rows, and on none of them was either bound above 0. The term stays so that the margin bounds |B| on its own, as the docstring derives it, without leaning on the square's underflow."
+  id = "radix-shared-digit-pass-not-skipped"
+  find = '''        if n == 0 or cnt[1:].max() == n:
+            continue
+'''
+  replace = '''        if n == 0:
+            continue
+'''
+  models = "every radix pass run even when all keys share the digit: the same order, so this one is equivalent by design and stands only to show the skip changes nothing"
 
   [[target.mutant]]
-  id = "sign-read-without-its-bound"
-  find = "            sign.append(np.where(b > e, 1, np.where(b < -e, -1, 0)))\n"
-  replace = "            sign.append(np.sign(b))\n"
-  models = "B's sign at an end read from the computed value alone, so an end where the exact B may be zero or of the other sign counts as signed"
+  id = "start-order-ties-not-by-response"
+  find = "        while q >= 0 and x[order[q]] == x[v] and (y[order[q]] > y[v] or (y[order[q]] == y[v] and order[q] > v)):"
+  replace = "        while False:"
+  models = "the order at theta -> -inf left by spend alone, so pairs of equal spend start out of response order and their first trims are wrong"
 
   [[target.mutant]]
-  id = "body-bound-rounded-up"
-  find = "            low.append(np.abs(b) - e)\n"
-  replace = "            low.append(np.abs(b) + e)\n"
-  models = "the rounding allowance added to |B| instead of taken from it, so the least B^2 is bounded from above, not below"
+  id = "blocked-pair-swapped-before-its-crossing"
+  find = '''                if (y[b] - y[a]) / (x[b] - x[a]) > now:
+                    continue
+'''
+  replace = ""
+  models = "a neighbour pair swapped the moment the repair stack reaches it, before its own crossing, so the order runs ahead of theta"
 
   [[target.mutant]]
-  id = "least-end-is-the-larger"
-  find = "        least = np.minimum(low[0], low[1])\n"
-  replace = "        least = np.maximum(low[0], low[1])\n"
-  models = "the larger end's |B| taken as the piece's least, so a piece whose B is small at one end is certified from the other"
+  id = "body-entry-sums-reversed"
+  find = '''                    run[k, 0] += y[a] - y[b]
+'''
+  replace = '''                    run[k, 0] += y[b] - y[a]
+'''
+  models = "the running body sum updated with the pair that left in place of the one that entered, so the screen reads the wrong trimmed sum"
 
   [[target.mutant]]
-  id = "square-underflow-not-allowed"
-  find = "        sq = least * least - _ETA\n"
-  replace = "        sq = least * least\n"
-  models = "the square's underflow not allowed for, so a least |B| near 2^-537 squares to a subnormal that can round above the exact square"
+  id = "magnitude-sums-signed"
+  find = '''                    run[k, 2] += abs(y[a]) + abs(y[b])
+                    run[k, 3] += abs(x[a]) + abs(x[b])
+                    nup[k] += 2
+                    _upd(run, k, dy, dx, a, b)'''
+  replace = '''                    run[k, 2] += y[a] + y[b]
+                    run[k, 3] += abs(x[a]) + abs(x[b])
+                    nup[k] += 2
+                    _upd(run, k, dy, dx, a, b)'''
+  models = "the running magnitudes take the responses' signs, so they shrink as pairs come and go and the screen's rounding bound stops covering the running sum"
 
   [[target.mutant]]
-  id = "sign-change-not-checked"
-  find = "(sign[0] == sign[1])"
-  replace = "(sign[1] != 0)"
-  models = "a piece on which B changes sign certified from its ends' magnitudes, though B vanishes inside it and |T| = 0 <= c there"
+  id = "centred-magnitudes-signed"
+  find = "    run[k, 9] += abs(dy[i_in]) + abs(dy[i_out])"
+  replace = "    run[k, 9] += dy[i_in] - dy[i_out]"
+  models = "the centred sums' magnitudes updated like the sums, so the bound on D in the hull screen can fall below its rounding"
 
   [[target.mutant]]
-  id = "infinite-piece-certified"
-  find = "    certain = fin & (sign[0] != 0)"
-  replace = "    certain = (sign[0] != 0)"
-  models = "a piece with an infinite end judged from B at t = 0, the value that stands in for its end, though B is unbounded on it and vanishes there when xb is not zero"
+  id = "root-screen-without-its-bound"
+  find = "            root_hit = abs(bl) <= el or abs(bh) <= eh or (bl > 0) != (bh > 0)"
+  replace = "            root_hit = (bl > 0) != (bh > 0)"
+  models = "a root screened by the running sum's sign at the ends alone, without its rounding bound, so a root at an end whose sum rounds to the wrong side is skipped"
 
   [[target.mutant]]
-  id = "square-overflow-reported"
-  find = "(sign[0] == sign[1]) & np.isfinite(sq)"
-  replace = "(sign[0] == sign[1])"
-  models = "an overflowing square reported as +inf, above every finite B^2, instead of the trivial bound 0"
+  id = "root-screen-sign-change-not-checked"
+  find = "            root_hit = abs(bl) <= el or abs(bh) <= eh or (bl > 0) != (bh > 0)"
+  replace = "            root_hit = abs(bl) <= el or abs(bh) <= eh"
+  models = "a segment kept only when its trimmed sum is near zero at an end, so an interior root is skipped"
 
   [[target.mutant]]
-  id = "spread-moments-swapped"
-  find = "    return float(xc @ xc), float(xc @ yc), float(yc @ yc)\n"
-  replace = "    return float(yc @ yc), float(xc @ yc), float(xc @ xc)\n"
-  models = "S_xx and S_yy exchanged, so the spread bound weighs the responses' spread by t^2 and the spends' by 1"
+  id = "root-screen-ends-not-widened"
+  find = '''            wl = lo - INSIDE_TOL * (1.0 + abs(lo))
+            wh = hi + INSIDE_TOL * (1.0 + abs(hi))'''
+  replace = '''            wl = lo
+            wh = hi'''
+  models = "the screen tests the segment's own ends while the root test accepts a root within INSIDE_TOL past them, so the screen skips a root the recompute would keep"
 
   [[target.mutant]]
-  id = "spread-not-centred"
-  find = "    yc = y - y.mean()\n    xc = x - x.mean()\n"
-  replace = "    yc = y\n    xc = x\n"
-  models = "the spread taken about zero instead of the mean: still a bound, but one that grows with the panel's level until a levelled panel skips nothing"
+  id = "near-band-not-screened"
+  find = '''                if np.isinf(lo) or np.isinf(hi):
+                    root_hit = abs(run[k, 1]) <= (near + g) * run[k, 3]
+                if not root_hit:'''
+  replace = "                if False:"
+  models = "a segment whose crossings could verify near a root outside it skipped by the screen, so the screen changes the candidates"
 
   [[target.mutant]]
-  id = "spread-not-measured"
-  find = "    spread = _spread(y, x)\n"
-  replace = "    spread = (0.0, 0.0, 0.0)\n"
-  models = "the sweep's spread bound built from zero moments, so the threshold is its rounding terms alone and every piece with a signed B is skipped"
+  id = "near-crossings-not-evaluated"
+  find = '''            slack = abs(sx) - near * ax
+            if slack > 0:'''
+  replace = '''            slack = abs(sx) - near * ax
+            if False:'''
+  models = "the crossings near a segment's root not evaluated, so a crossing at which the trimmed sum verifies while the root itself lies past the segment's end is not a candidate and a fit has no root"
 
   [[target.mutant]]
-  id = "spread-rounding-not-allowed"
-  find = " + tt + k * (syy + tt)"
-  replace = " + tt"
-  models = "the all-pair spread at the ends taken as exact, without the rounding of its sums and evaluation or the end misorder, so the bound can fall below the exact S_w"
+  id = "near-band-one-sided"
+  find = "                count = _near(y, x, order, m, max(lo, t - w), min(hi, t + w), cs, cand, ck, count, k, e, srt,"
+  replace = "                count = _near(y, x, order, m, max(lo, t), min(hi, t + w), cs, cand, ck, count, k, e, srt,"
+  models = "only the crossings above a root evaluated, so a verifying crossing just below it is missed"
 
   [[target.mutant]]
-  id = "spread-underflow-not-allowed"
-  find = "\n                        + (2 * n + 8) * _ETA * (1.0 + np.abs(t)) ** 2)"
-  replace = ")"
-  models = "the spread's underflow left out, so on responses near the subnormal range S(t) rounds to 0 below an exact S_w that is positive"
+  id = "sliver-not-evaluated"
+  find = '''                count = _append(y, x, order, ms[k], cand, ck, count, now, k, e, srt, vtol)
+            nheld = 0'''
+  replace = '''                pass
+            nheld = 0'''
+  models = "the body between crossings that round to one theta never evaluated, so a root inside such a sliver is lost"
 
   [[target.mutant]]
-  id = "spread-larger-end-is-the-smaller"
-  find = "        up = np.maximum(ends[0], ends[1])\n"
-  replace = "        up = np.minimum(ends[0], ends[1])\n"
-  models = "the smaller end's spread taken as the piece's most, though S is convex and its maximum on a piece is at the larger end"
+  id = "flat-stretches-not-split"
+  find = '''                if nflat:
+'''
+  replace = '''                if False:
+'''
+  models = "a flat trim's candidates taken from the segment's last order only, so the kinks of D inside it at earlier orders are missed"
 
   [[target.mutant]]
-  id = "spread-infinite-piece-finite"
-  find = "np.where(fin & np.isfinite(up), up, np.inf)"
-  replace = "np.where(np.isfinite(up), up, np.inf)"
-  models = "a piece with an infinite end given S at t = 0, though S grows without bound on it when S_xx > 0"
+  id = "flat-kinks-omitted"
+  find = '''            if lo <= kink <= hi:
+                count = _append(y, x, order, m, cand, ck, count, kink, k, e, srt, vtol)'''
+  replace = '''            if False:
+                pass'''
+  models = "on a flat stretch only the ends are candidates, not the points inside it where D bends"
 
   [[target.mutant]]
-  id = "threshold-rounding-not-allowed"
-  find = "(h * s) * (1.0 + 8.0 * _U) + 4.0 * _ETA"
-  replace = "(h * s) + 4.0 * _ETA"
-  models = "H s taken as exact, so the threshold can round below the exact H S_w that the least B^2 has to exceed"
+  id = "flat-never-detected"
+  find = '''                        f = abs(run[k, 1]) <= 1e-6 * run[k, 3] + 2.0 * ETA
+'''
+  replace = '''                        f = False
+'''
+  models = "a body that becomes flat during the sweep not flagged, so its stretches are not split at the swaps inside it"
 
   [[target.mutant]]
-  id = "threshold-underflow-not-allowed"
-  find = "(h * s) * (1.0 + 8.0 * _U) + 4.0 * _ETA"
-  replace = "(h * s) * (1.0 + 8.0 * _U)"
-  models = "the threshold's underflow left out, so a subnormal H s rounds below the exact product"
+  id = "fsum-fallback-not-taken"
+  find = "        if not abs(sx) > _gamma(n + 8) * ax:"
+  replace = "        if False:"
+  models = "the body's spend taken from its float sum when that sum cannot decide whether it is zero, so a root is reported where the exact spend vanishes"
 
   [[target.mutant]]
-  id = "threshold-without-small-sample-factor"
-  find = "    h = c * c * (n - 2 * m) / (n - 2 * m - 1)\n    with np.errstate(over=\"ignore\"):\n        return (h * s)"
-  replace = "    h = c * c\n    with np.errstate(over=\"ignore\"):\n        return (h * s)"
-  models = "H taken as c^2 without the factor (n - 2m) / (n - 2m - 1) that |T| <= c carries, so pieces where |T| is just below c are certified"
+  id = "merge-with-an-absolute-floor"
+  find = "        if not np.isnan(last[k]) and not abs(t - last[k]) > INSIDE_TOL * max(abs(t), abs(last[k])):"
+  replace = "        if not np.isnan(last[k]) and not abs(t - last[k]) > INSIDE_TOL:"
+  models = "roots merged within an absolute distance, so two distinct roots near 1e-11 become one and a root at 1e12 is never merged with its copy"
 
   [[target.mutant]]
-  id = "rounding-slack-zero"
-  find = "    return g / (1.0 - g) * (1.0 + 4.0 * _U)\n"
-  replace = "    return 0.0\n"
-  models = "the skip test's relative slack k set to 0, so every bound takes the computed sums and products as exact"
+  id = "d-ties-without-a-tolerance"
+  find = "        if np.isnan(est[k]) or d < best_d[k] - D_TIE * max(size, best_size[k]):"
+  replace = "        if np.isnan(est[k]) or d < best_d[k]:"
+  models = "two roots with D equal in exact arithmetic ordered by their rounding, where eq. (5.4) breaks the tie to the smaller root"
 
   [[target.mutant]]
-  id = "magnitude-sums-signed-y"
-  find = "        ay_all = _body_sums(np.abs(ys), ms)\n"
-  replace = "        ay_all = _body_sums(ys, ms)\n"
-  models = "the responses' signed body sums passed where the margin needs the sums of their magnitudes, so it shrinks, or turns negative, where the responses cancel"
+  id = "tie-scaled-by-the-whole-body"
+  find = "    return abs(s) <= vtol * size, d / (n - 2 * m), size / (n - 2 * m), se"
+  replace = "    return abs(s) <= vtol * size, d / (n - 2 * m), size, se"
+  models = "D's tie tolerance scaled by the body's total size instead of its mean term, n - 2m times looser"
 
   [[target.mutant]]
-  id = "magnitude-sums-signed-x"
-  find = "        ax_all = _body_sums(np.abs(xs), ms)\n"
-  replace = "        ax_all = _body_sums(xs, ms)\n"
-  models = "the spends' signed body sums passed where the margin needs the sums of their magnitudes, so it shrinks, or turns negative, where the spends cancel"
+  id = "verification-scaled-by-every-pair"
+  find = "    size = size_y + abs(t) * size_x"
+  replace = "    size = size_y + abs(t) * size_x + abs(e[srt[0]]) + abs(e[srt[n - 1]])"
+  models = "the root check's tolerance widened by the trimmed pairs, so one outlying pair passes a root whose untrimmed residuals do not sum to zero"
 
   [[target.mutant]]
-  id = "certified-at-the-smallest-threshold"
-  find = "max(crits[k]), n, m)"
-  replace = "min(crits[k]), n, m)"
-  models = "a piece certified at a trim's smallest threshold skipped for all of them, so the larger thresholds' hulls lose pieces where |T| <= c holds"
+  id = "evaluate-ties-not-by-index"
+  find = "        while q >= 0 and (e[srt[q]] > e[v] or (e[srt[q]] == e[v] and srt[q] > v)):"
+  replace = "        while q >= 0 and e[srt[q]] > e[v]:"
+  models = "tied residuals kept in segment order instead of index order, so the trimmed pairs at a tie differ from argsort(kind='stable') and D and the se change"
 
   [[target.mutant]]
-  id = "skip-never-taken"
-  find = "        keep = ~_certified(yb, xb, ay_all[k], ax_all[k], s_up, lo, hi, max(crits[k]), n, m)\n"
-  replace = "        keep = np.ones(lo.size, dtype=bool)\n"
-  models = "every piece's winsorized moments computed, the sweep before the skip: the same answers without the saving"
+  id = "se-not-winsorized"
+  find = "    ss = m * (lo_e * lo_e + hi_e * hi_e) + ss"
+  replace = "    ss = ss"
+  models = "the reference standard error from the body's squares alone, without the m copies of each end"
 
   [[target.mutant]]
-  id = "skip-mask-inverted"
-  find = "        keep = ~_certified("
-  replace = "        keep = _certified("
-  models = "the hull built from the pieces the test proved empty, and the others dropped"
+  id = "hull-threshold-without-small-sample-factor"
+  find = '''    h = c * c * (n - 2 * m) / (n - 2 * m - 1)
+    return (h * s)'''
+  replace = '''    h = c * c
+    return (h * s)'''
+  models = "the hull screen's threshold without (n - 2m) / (n - 2m - 1), below H, so a segment holding part of the interval is certified empty"
 
   [[target.mutant]]
-  id = "all-skipped-block-not-guarded"
-  find = "        if not keep.any():\n            continue\n        sxx, sxy, syy = _winsorized_moments(ys[keep], xs[keep], m)\n"
-  replace = "        sxx, sxy, syy = _winsorized_moments(ys[keep], xs[keep], m)\n"
-  models = "a block whose pieces are all certified sent to the hull with no rows, whose minimum over an empty array raises"
+  id = "hull-threshold-rounding-not-allowed"
+  find = "    return (h * s) * (1.0 + 8.0 * U) + 4.0 * ETA"
+  replace = "    return h * s"
+  models = "the hull screen's threshold rounded to nearest instead of up, so a segment whose least B^2 equals H S_w to rounding is certified empty"
+
+  [[target.mutant]]
+  id = "winsorized-bound-without-rounding"
+  find = "    ea = g * (myy + 2.0 * abs(t) * mxy + t * (t * mxx)) + (2 * n + 8) * ETA * (1.0 + abs(t)) ** 2"
+  replace = "    ea = 0.0"
+  models = "the running winsorized sum of squares taken as exact, so the hull screen certifies a segment's ends from a sum that may be off by its rounding"
+
+  [[target.mutant]]
+  id = "hull-least-end-never-checked"
+  find = "                    if side == 0 and hulls[k, j, 0] < np.inf:"
+  replace = "                    if side == 0:"
+  models = "the left end of a segment never checked, so a hull whose least point is a segment's left end is set from the segment without proving |T| <= c there"
+
+  [[target.mutant]]
+  id = "hull-sure-without-positive-spread"
+  find = "                    sure = s_low > 0 and h_low * s_low"
+  replace = "                    sure = h_low * s_low"
+  models = "an end taken as inside the interval from a negative lower bound on S_w"
+
+  [[target.mutant]]
+  id = "hull-out-per-threshold-dropped"
+  find = '''                if np.isnan(c) or b_sq > _threshold_up(c, n, m, s_up):
+                    continue  # no t on the segment has |T| <= c'''
+  replace = '''                if np.isnan(c):
+                    continue'''
+  models = "no threshold's emptiness certified on its own, so every segment near any threshold's interval is recomputed: equivalent in its numbers, caught by the count of recomputes"
+
+  [[target.mutant]]
+  id = "scaling-not-undone"
+  find = "    return (np.ldexp(est, r), np.ldexp(se, r),"
+  replace = "    return (est, np.ldexp(se, r),"
+  models = "the estimate returned in the unit-scaled frame, off by 2^(ey - ex)"
+
+  [[target.mutant]]
+  id = "scaling-not-applied"
+  find = '''    ey = _exponent(y)
+    ex = _exponent(x)'''
+  replace = '''    ey = 0
+    ex = 0'''
+  models = "the data swept in their own units, so moments past 1e308 overflow and subnormal roots are lost"
+
+  [[target.mutant]]
+  id = "buffer-overflow-not-rerun"
+  find = '''        if count <= size:
+            break'''
+  replace = "        break"
+  models = "a full candidate buffer not enlarged, so candidates past its end are dropped"
+
+  [[target.mutant]]
+  id = "screen-switch-ignored"
+  find = '''    if screen:
+'''
+  replace = '''    if True:
+'''
+  models = "screen=False not honoured: equivalent in the numbers by design (the screen may only skip what it proved), caught by the counts"
 
 [[target]]
 name = "pangeo-trimmed-match-effects"

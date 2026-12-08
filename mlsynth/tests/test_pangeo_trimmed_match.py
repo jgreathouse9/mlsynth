@@ -282,7 +282,8 @@ class TestEstimate:
         # evaluated at the breakpoint itself finds it
         y = np.array([-d, -d, d, d, -1.0, -1.0])
         x = np.array([0.0, 0.0, 0.0, 0.0, -1.0, -1.0])
-        assert core._breakpoints(y, x).tolist() == [1.0]
+        crossings = {(y[j] - y[i]) / (x[j] - x[i]) for i in range(6) for j in range(i + 1, 6) if x[i] != x[j]}
+        assert crossings == {1.0}
         assert estimate_iroas(y, x, 2) == 1.0
         assert trimmed_mean_zeros(y, x, 2).tolist() == [1.0]
 
