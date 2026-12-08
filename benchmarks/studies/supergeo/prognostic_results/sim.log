@@ -1,0 +1,361 @@
+g=0.0 rho=0.0 noise=0.1 n=40 seed=0 total=1.0000 trajectory=0.9891 trajectory_cov=0.9891 index=1.1741 loading=1.0211 planted=0.9980 oracle=0.6190
+g=0.0 rho=0.0 noise=0.1 n=40 seed=1 total=1.0000 trajectory=1.0079 trajectory_cov=1.0084 index=1.1067 loading=1.0018 planted=1.0000 oracle=0.7786
+g=0.0 rho=0.0 noise=0.1 n=40 seed=2 total=1.0000 trajectory=0.9960 trajectory_cov=0.9958 index=1.0026 loading=0.9968 planted=1.0000 oracle=0.8393
+g=0.0 rho=0.0 noise=0.1 n=40 seed=3 total=1.0000 trajectory=1.0001 trajectory_cov=1.0001 index=1.0024 loading=1.0000 planted=1.0000 oracle=0.9985
+g=0.0 rho=0.0 noise=0.1 n=40 seed=4 total=1.0000 trajectory=1.0015 trajectory_cov=1.0015 index=1.0048 loading=1.0009 planted=1.0000 oracle=0.9662
+g=0.0 rho=0.0 noise=0.1 n=40 seed=5 total=1.0000 trajectory=1.0031 trajectory_cov=1.0067 index=1.0535 loading=1.0050 planted=1.0000 oracle=0.7745
+g=0.0 rho=0.0 noise=0.1 n=40 seed=6 total=1.0000 trajectory=1.0035 trajectory_cov=1.0035 index=1.0688 loading=1.0000 planted=1.0000 oracle=0.5930
+g=0.0 rho=0.0 noise=0.1 n=40 seed=7 total=1.0000 trajectory=0.9929 trajectory_cov=1.0084 index=1.0148 loading=0.9999 planted=1.0000 oracle=0.8020
+g=0.0 rho=0.0 noise=0.1 n=40 seed=8 total=1.0000 trajectory=1.0407 trajectory_cov=1.0390 index=1.0637 loading=1.0228 planted=1.0000 oracle=0.7279
+g=0.0 rho=0.0 noise=0.1 n=40 seed=9 total=1.0000 trajectory=1.0000 trajectory_cov=0.9991 index=1.0545 loading=1.0005 planted=1.0000 oracle=0.8806
+CELL g=0.0 rho=0.0 noise=0.1 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.001[0.628,1.342]>101/180 trajectory_cov=1.001[0.628,1.342]>103/180 index=1.039[0.764,3.422]>127/180 loading=1.000[0.747,1.337]>95/180 planted=1.000[0.922,1.053]>22/180 oracle=0.800[0.120,1.000]>0/180 s=2
+CELL g=0.0 rho=0.0 noise=0.1 n=40 against trajectory: total=0.999[0.745,1.592]>73/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.942,1.068]>41/180 index=1.012[0.745,3.473]>116/180 loading=1.000[0.822,1.332]>82/180 planted=0.999[0.745,1.592]>73/180 oracle=0.801[0.126,1.000]>0/180 s=2
+g=0.0 rho=0.0 noise=0.1 n=80 seed=0 total=1.0000 trajectory=1.0079 trajectory_cov=1.0076 index=1.1169 loading=1.0036 planted=1.0052 oracle=0.4887
+g=0.0 rho=0.0 noise=0.1 n=80 seed=1 total=1.0000 trajectory=1.0486 trajectory_cov=1.0408 index=1.1538 loading=1.0305 planted=1.0008 oracle=0.4775
+g=0.0 rho=0.0 noise=0.1 n=80 seed=2 total=1.0000 trajectory=1.0087 trajectory_cov=1.0099 index=1.0415 loading=1.0100 planted=1.0016 oracle=0.8827
+g=0.0 rho=0.0 noise=0.1 n=80 seed=3 total=1.0000 trajectory=1.0005 trajectory_cov=1.0005 index=1.0015 loading=1.0005 planted=1.0000 oracle=0.9937
+g=0.0 rho=0.0 noise=0.1 n=80 seed=4 total=1.0000 trajectory=1.0090 trajectory_cov=1.0080 index=1.0011 loading=0.9950 planted=1.0000 oracle=0.7956
+g=0.0 rho=0.0 noise=0.1 n=80 seed=5 total=1.0000 trajectory=0.9964 trajectory_cov=0.9967 index=1.0125 loading=0.9991 planted=0.9999 oracle=0.9486
+g=0.0 rho=0.0 noise=0.1 n=80 seed=6 total=1.0000 trajectory=0.9818 trajectory_cov=1.0024 index=1.1051 loading=0.9942 planted=1.0000 oracle=0.6559
+g=0.0 rho=0.0 noise=0.1 n=80 seed=7 total=1.0000 trajectory=0.9958 trajectory_cov=0.9959 index=1.0268 loading=1.0041 planted=1.0010 oracle=0.8370
+g=0.0 rho=0.0 noise=0.1 n=80 seed=8 total=1.0000 trajectory=1.0181 trajectory_cov=1.0199 index=1.0302 loading=1.0020 planted=0.9994 oracle=0.9333
+g=0.0 rho=0.0 noise=0.1 n=80 seed=9 total=1.0000 trajectory=1.0126 trajectory_cov=1.0126 index=1.0179 loading=1.0000 planted=1.0002 oracle=0.8920
+CELL g=0.0 rho=0.0 noise=0.1 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.005[0.548,1.334]>109/180 trajectory_cov=1.006[0.553,1.337]>113/180 index=1.028[0.707,3.355]>126/180 loading=1.001[0.660,1.362]>97/180 planted=1.000[0.683,1.426]>88/180 oracle=0.808[0.079,0.999]>0/180 s=9
+CELL g=0.0 rho=0.0 noise=0.1 n=80 against trajectory: total=0.995[0.749,1.824]>71/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.938,1.043]>90/180 index=1.027[0.763,3.394]>123/180 loading=0.999[0.751,1.292]>83/180 planted=0.994[0.662,1.827]>73/180 oracle=0.803[0.077,0.998]>0/180 s=9
+g=0.0 rho=0.0 noise=0.5 n=40 seed=0 total=1.0000 trajectory=1.0345 trajectory_cov=1.0345 index=1.0910 loading=0.9895 planted=1.0085 oracle=0.2705
+g=0.0 rho=0.0 noise=0.5 n=40 seed=1 total=1.0000 trajectory=1.0359 trajectory_cov=1.0359 index=1.0916 loading=1.0203 planted=1.0018 oracle=0.4952
+g=0.0 rho=0.0 noise=0.5 n=40 seed=2 total=1.0000 trajectory=0.9964 trajectory_cov=1.0063 index=1.0262 loading=0.9969 planted=1.0027 oracle=0.3143
+g=0.0 rho=0.0 noise=0.5 n=40 seed=3 total=1.0000 trajectory=1.0043 trajectory_cov=1.0043 index=1.0422 loading=1.0028 planted=1.0005 oracle=0.8637
+g=0.0 rho=0.0 noise=0.5 n=40 seed=4 total=1.0000 trajectory=0.9921 trajectory_cov=0.9921 index=1.0113 loading=0.9608 planted=0.9998 oracle=0.4261
+g=0.0 rho=0.0 noise=0.5 n=40 seed=5 total=1.0000 trajectory=1.0315 trajectory_cov=1.0315 index=1.0528 loading=0.9967 planted=1.0000 oracle=0.3024
+g=0.0 rho=0.0 noise=0.5 n=40 seed=6 total=1.0000 trajectory=0.9542 trajectory_cov=0.9542 index=1.0676 loading=1.0306 planted=1.0000 oracle=0.2996
+g=0.0 rho=0.0 noise=0.5 n=40 seed=7 total=1.0000 trajectory=1.0361 trajectory_cov=1.0361 index=0.9988 loading=1.0328 planted=0.9957 oracle=0.2459
+g=0.0 rho=0.0 noise=0.5 n=40 seed=8 total=1.0000 trajectory=1.0427 trajectory_cov=1.0427 index=1.1769 loading=1.0667 planted=0.9962 oracle=0.2701
+g=0.0 rho=0.0 noise=0.5 n=40 seed=9 total=1.0000 trajectory=1.0364 trajectory_cov=1.0364 index=1.0478 loading=1.0009 planted=1.0014 oracle=0.4957
+CELL g=0.0 rho=0.0 noise=0.5 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.013[0.558,2.061]>105/180 trajectory_cov=1.013[0.558,2.061]>106/180 index=1.048[0.630,3.756]>114/180 loading=1.005[0.741,3.253]>96/180 planted=1.000[0.803,1.401]>89/180 oracle=0.334[0.096,0.992]>0/180 s=10
+CELL g=0.0 rho=0.0 noise=0.5 n=40 against trajectory: total=0.987[0.485,1.792]>75/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.925,1.042]>6/180 index=1.044[0.565,2.580]>111/180 loading=1.003[0.521,2.372]>94/180 planted=0.988[0.499,1.796]>77/180 oracle=0.336[0.085,0.992]>0/180 s=10
+g=0.0 rho=0.0 noise=0.5 n=80 seed=0 total=1.0000 trajectory=0.9982 trajectory_cov=0.9982 index=1.0647 loading=1.0003 planted=1.0088 oracle=0.1974
+g=0.0 rho=0.0 noise=0.5 n=80 seed=1 total=1.0000 trajectory=1.1019 trajectory_cov=1.0994 index=1.1664 loading=1.0316 planted=0.9919 oracle=0.3061
+g=0.0 rho=0.0 noise=0.5 n=80 seed=2 total=1.0000 trajectory=1.0491 trajectory_cov=1.0491 index=1.1840 loading=1.0790 planted=1.0024 oracle=0.2874
+g=0.0 rho=0.0 noise=0.5 n=80 seed=3 total=1.0000 trajectory=1.0146 trajectory_cov=1.0146 index=1.0739 loading=0.9941 planted=1.0019 oracle=0.8883
+g=0.0 rho=0.0 noise=0.5 n=80 seed=4 total=1.0000 trajectory=1.0366 trajectory_cov=1.0366 index=1.0502 loading=0.9881 planted=0.9953 oracle=0.2360
+g=0.0 rho=0.0 noise=0.5 n=80 seed=5 total=1.0000 trajectory=1.0295 trajectory_cov=1.0295 index=1.1319 loading=0.9928 planted=0.9980 oracle=0.3984
+g=0.0 rho=0.0 noise=0.5 n=80 seed=6 total=1.0000 trajectory=1.0154 trajectory_cov=1.0154 index=1.0125 loading=1.0067 planted=1.0031 oracle=0.1852
+g=0.0 rho=0.0 noise=0.5 n=80 seed=7 total=1.0000 trajectory=1.0236 trajectory_cov=1.0237 index=1.0288 loading=1.0329 planted=1.0039 oracle=0.2253
+g=0.0 rho=0.0 noise=0.5 n=80 seed=8 total=1.0000 trajectory=1.0325 trajectory_cov=1.0325 index=1.1046 loading=1.0480 planted=0.9979 oracle=0.4439
+g=0.0 rho=0.0 noise=0.5 n=80 seed=9 total=1.0000 trajectory=1.0463 trajectory_cov=1.0463 index=1.0790 loading=1.0348 planted=1.0103 oracle=0.4273
+CELL g=0.0 rho=0.0 noise=0.5 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.023[0.685,1.716]>110/180 trajectory_cov=1.020[0.685,1.716]>110/180 index=1.081[0.550,2.464]>126/180 loading=1.019[0.664,1.697]>104/180 planted=1.002[0.709,1.225]>97/180 oracle=0.285[0.061,0.982]>0/180 s=17
+CELL g=0.0 rho=0.0 noise=0.5 n=80 against trajectory: total=0.978[0.583,1.459]>70/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.913,1.084]>14/180 index=1.065[0.599,2.600]>117/180 loading=0.997[0.654,1.673]>87/180 planted=0.971[0.585,1.487]>71/180 oracle=0.274[0.061,0.975]>0/180 s=17
+g=0.0 rho=0.0 noise=2.0 n=40 seed=0 total=1.0000 trajectory=1.0953 trajectory_cov=1.0953 index=1.1334 loading=1.0662 planted=1.0283 oracle=0.2311
+g=0.0 rho=0.0 noise=2.0 n=40 seed=1 total=1.0000 trajectory=1.0702 trajectory_cov=1.0702 index=1.0467 loading=1.0300 planted=1.0752 oracle=0.3046
+g=0.0 rho=0.0 noise=2.0 n=40 seed=2 total=1.0000 trajectory=0.9395 trajectory_cov=0.9395 index=0.9801 loading=0.9966 planted=0.9746 oracle=0.2366
+g=0.0 rho=0.0 noise=2.0 n=40 seed=3 total=1.0000 trajectory=1.0143 trajectory_cov=1.0143 index=1.0271 loading=1.0336 planted=1.0154 oracle=0.3398
+g=0.0 rho=0.0 noise=2.0 n=40 seed=4 total=1.0000 trajectory=0.9831 trajectory_cov=0.9831 index=0.9871 loading=1.0061 planted=1.0012 oracle=0.2472
+g=0.0 rho=0.0 noise=2.0 n=40 seed=5 total=1.0000 trajectory=1.0840 trajectory_cov=1.0840 index=1.0050 loading=1.1402 planted=1.0371 oracle=0.2461
+g=0.0 rho=0.0 noise=2.0 n=40 seed=6 total=1.0000 trajectory=0.9215 trajectory_cov=0.9215 index=0.9702 loading=0.9247 planted=1.0162 oracle=0.2090
+g=0.0 rho=0.0 noise=2.0 n=40 seed=7 total=1.0000 trajectory=1.0706 trajectory_cov=1.0706 index=1.1325 loading=1.0063 planted=0.9953 oracle=0.1618
+g=0.0 rho=0.0 noise=2.0 n=40 seed=8 total=1.0000 trajectory=1.1107 trajectory_cov=1.1107 index=1.1564 loading=1.2085 planted=1.0422 oracle=0.2210
+g=0.0 rho=0.0 noise=2.0 n=40 seed=9 total=1.0000 trajectory=1.0483 trajectory_cov=1.0483 index=1.0533 loading=1.0380 planted=1.0378 oracle=0.2197
+CELL g=0.0 rho=0.0 noise=2.0 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.034[0.533,2.407]>104/180 trajectory_cov=1.034[0.533,2.407]>104/180 index=1.031[0.652,1.917]>103/180 loading=1.034[0.664,2.521]>104/180 planted=1.017[0.642,1.666]>108/180 oracle=0.236[0.067,0.955]>0/180 s=19
+CELL g=0.0 rho=0.0 noise=2.0 n=40 against trajectory: total=0.967[0.416,1.878]>76/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.975,1.000]>0/180 index=1.029[0.450,1.894]>104/180 loading=1.005[0.632,2.100]>92/180 planted=0.996[0.431,1.876]>87/180 oracle=0.227[0.051,0.938]>0/180 s=19
+g=0.0 rho=0.0 noise=2.0 n=80 seed=0 total=1.0000 trajectory=0.9915 trajectory_cov=0.9915 index=0.9785 loading=0.9927 planted=1.0224 oracle=0.1534
+g=0.0 rho=0.0 noise=2.0 n=80 seed=1 total=1.0000 trajectory=1.0560 trajectory_cov=1.0560 index=0.9816 loading=1.0126 planted=1.0264 oracle=0.1755
+g=0.0 rho=0.0 noise=2.0 n=80 seed=2 total=1.0000 trajectory=1.0634 trajectory_cov=1.0634 index=1.0597 loading=1.1195 planted=0.9962 oracle=0.1677
+g=0.0 rho=0.0 noise=2.0 n=80 seed=3 total=1.0000 trajectory=1.0216 trajectory_cov=1.0216 index=1.1015 loading=1.0571 planted=1.0300 oracle=0.3133
+g=0.0 rho=0.0 noise=2.0 n=80 seed=4 total=1.0000 trajectory=0.9810 trajectory_cov=0.9810 index=0.9741 loading=1.0092 planted=1.0009 oracle=0.1419
+g=0.0 rho=0.0 noise=2.0 n=80 seed=5 total=1.0000 trajectory=0.9780 trajectory_cov=0.9780 index=0.9743 loading=1.0494 planted=1.0093 oracle=0.1713
+g=0.0 rho=0.0 noise=2.0 n=80 seed=6 total=1.0000 trajectory=0.9488 trajectory_cov=0.9488 index=0.9880 loading=0.9440 planted=1.0009 oracle=0.1034
+g=0.0 rho=0.0 noise=2.0 n=80 seed=7 total=1.0000 trajectory=1.0240 trajectory_cov=1.0240 index=1.0440 loading=1.0383 planted=1.0089 oracle=0.1560
+g=0.0 rho=0.0 noise=2.0 n=80 seed=8 total=1.0000 trajectory=1.0184 trajectory_cov=1.0184 index=1.0095 loading=1.0944 planted=1.0038 oracle=0.1656
+g=0.0 rho=0.0 noise=2.0 n=80 seed=9 total=1.0000 trajectory=1.0380 trajectory_cov=1.0380 index=1.0897 loading=1.0935 planted=0.9856 oracle=0.2116
+CELL g=0.0 rho=0.0 noise=2.0 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.026[0.656,1.567]>108/180 trajectory_cov=1.026[0.656,1.567]>109/180 index=1.021[0.751,1.596]>99/180 loading=1.036[0.575,1.760]>114/180 planted=1.013[0.755,1.367]>98/180 oracle=0.165[0.041,0.771]>0/180 s=26
+CELL g=0.0 rho=0.0 noise=2.0 n=80 against trajectory: total=0.975[0.638,1.524]>72/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.963,1.073]>2/180 index=1.017[0.710,1.527]>98/180 loading=1.030[0.675,1.684]>104/180 planted=0.981[0.608,1.444]>80/180 oracle=0.161[0.040,0.735]>0/180 s=26
+g=0.1 rho=0.0 noise=0.1 n=40 seed=0 total=1.0000 trajectory=1.0507 trajectory_cov=1.0377 index=1.1080 loading=1.1408 planted=0.9082 oracle=0.4726
+g=0.1 rho=0.0 noise=0.1 n=40 seed=1 total=1.0000 trajectory=1.0148 trajectory_cov=1.0223 index=1.1000 loading=1.0405 planted=0.9710 oracle=0.8230
+g=0.1 rho=0.0 noise=0.1 n=40 seed=2 total=1.0000 trajectory=1.0132 trajectory_cov=1.0141 index=1.0309 loading=1.0749 planted=0.9655 oracle=0.7824
+g=0.1 rho=0.0 noise=0.1 n=40 seed=3 total=1.0000 trajectory=1.0002 trajectory_cov=1.0004 index=1.0060 loading=1.0024 planted=0.9841 oracle=0.9717
+g=0.1 rho=0.0 noise=0.1 n=40 seed=4 total=1.0000 trajectory=0.9854 trajectory_cov=0.9854 index=1.0045 loading=0.9986 planted=0.9203 oracle=0.8484
+g=0.1 rho=0.0 noise=0.1 n=40 seed=5 total=1.0000 trajectory=1.0471 trajectory_cov=1.0466 index=1.0144 loading=0.9967 planted=0.8802 oracle=0.6624
+g=0.1 rho=0.0 noise=0.1 n=40 seed=6 total=1.0000 trajectory=1.0265 trajectory_cov=1.0198 index=1.0792 loading=1.0145 planted=0.7922 oracle=0.4596
+g=0.1 rho=0.0 noise=0.1 n=40 seed=7 total=1.0000 trajectory=1.0390 trajectory_cov=1.0271 index=1.0243 loading=0.9913 planted=0.9534 oracle=0.7275
+g=0.1 rho=0.0 noise=0.1 n=40 seed=8 total=1.0000 trajectory=1.0203 trajectory_cov=1.0200 index=1.0582 loading=0.9051 planted=0.7311 oracle=0.5258
+g=0.1 rho=0.0 noise=0.1 n=40 seed=9 total=1.0000 trajectory=1.0273 trajectory_cov=1.0276 index=1.0621 loading=1.1312 planted=0.9512 oracle=0.8472
+CELL g=0.1 rho=0.0 noise=0.1 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.026[0.419,2.102]>109/180 trajectory_cov=1.016[0.419,2.102]>108/180 index=1.042[0.458,5.383]>123/180 loading=1.009[0.458,2.956]>95/180 planted=0.943[0.279,1.529]>44/180 oracle=0.734[0.089,1.000]>0/180 s=28
+CELL g=0.1 rho=0.0 noise=0.1 n=40 against trajectory: total=0.975[0.476,2.387]>71/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.860,1.136]>30/180 index=1.025[0.590,5.454]>111/180 loading=0.999[0.493,1.953]>89/180 planted=0.883[0.409,1.391]>32/180 oracle=0.643[0.161,0.999]>0/180 s=28
+g=0.1 rho=0.0 noise=0.1 n=80 seed=0 total=1.0000 trajectory=1.0160 trajectory_cov=1.0167 index=1.1177 loading=0.9325 planted=0.7042 oracle=0.3768
+g=0.1 rho=0.0 noise=0.1 n=80 seed=1 total=1.0000 trajectory=1.0211 trajectory_cov=1.0146 index=1.0466 loading=0.9869 planted=0.8691 oracle=0.7270
+g=0.1 rho=0.0 noise=0.1 n=80 seed=2 total=1.0000 trajectory=1.0333 trajectory_cov=1.0184 index=1.0509 loading=1.1512 planted=0.9273 oracle=0.7794
+g=0.1 rho=0.0 noise=0.1 n=80 seed=3 total=1.0000 trajectory=1.0008 trajectory_cov=1.0007 index=1.0067 loading=0.9986 planted=0.9929 oracle=0.9853
+g=0.1 rho=0.0 noise=0.1 n=80 seed=4 total=1.0000 trajectory=1.0121 trajectory_cov=1.0122 index=1.0679 loading=0.9300 planted=0.6206 oracle=0.5232
+g=0.1 rho=0.0 noise=0.1 n=80 seed=5 total=1.0000 trajectory=0.9894 trajectory_cov=0.9923 index=1.0337 loading=1.0053 planted=0.9211 oracle=0.8645
+g=0.1 rho=0.0 noise=0.1 n=80 seed=6 total=1.0000 trajectory=1.0298 trajectory_cov=1.0298 index=1.1110 loading=1.2057 planted=0.7608 oracle=0.3490
+g=0.1 rho=0.0 noise=0.1 n=80 seed=7 total=1.0000 trajectory=1.0004 trajectory_cov=1.0021 index=1.0392 loading=0.9337 planted=0.8547 oracle=0.5595
+g=0.1 rho=0.0 noise=0.1 n=80 seed=8 total=1.0000 trajectory=0.9920 trajectory_cov=0.9846 index=1.0114 loading=1.0014 planted=0.8589 oracle=0.7540
+g=0.1 rho=0.0 noise=0.1 n=80 seed=9 total=1.0000 trajectory=0.9998 trajectory_cov=0.9996 index=1.1025 loading=0.9757 planted=0.7225 oracle=0.6324
+CELL g=0.1 rho=0.0 noise=0.1 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.004[0.455,2.637]>94/180 trajectory_cov=1.003[0.453,2.637]>92/180 index=1.033[0.522,3.403]>114/180 loading=0.996[0.470,2.820]>89/180 planted=0.886[0.299,1.474]>26/180 oracle=0.670[0.073,0.999]>0/180 s=35
+CELL g=0.1 rho=0.0 noise=0.1 n=80 against trajectory: total=0.997[0.379,2.197]>86/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.949,1.055]>75/180 index=1.039[0.403,2.646]>114/180 loading=0.997[0.516,1.823]>85/180 planted=0.803[0.320,1.590]>10/180 oracle=0.606[0.073,0.995]>0/180 s=35
+g=0.1 rho=0.0 noise=0.5 n=40 seed=0 total=1.0000 trajectory=1.1485 trajectory_cov=1.1485 index=1.0644 loading=1.0965 planted=1.0162 oracle=0.2485
+g=0.1 rho=0.0 noise=0.5 n=40 seed=1 total=1.0000 trajectory=1.0478 trajectory_cov=1.0475 index=1.0921 loading=1.0170 planted=1.0371 oracle=0.4853
+g=0.1 rho=0.0 noise=0.5 n=40 seed=2 total=1.0000 trajectory=0.9675 trajectory_cov=0.9675 index=1.0447 loading=0.9819 planted=1.0167 oracle=0.3354
+g=0.1 rho=0.0 noise=0.5 n=40 seed=3 total=1.0000 trajectory=0.9985 trajectory_cov=0.9985 index=1.0297 loading=0.9983 planted=0.9902 oracle=0.8787
+g=0.1 rho=0.0 noise=0.5 n=40 seed=4 total=1.0000 trajectory=0.9985 trajectory_cov=1.0002 index=1.0315 loading=0.9616 planted=0.9735 oracle=0.4087
+g=0.1 rho=0.0 noise=0.5 n=40 seed=5 total=1.0000 trajectory=1.0243 trajectory_cov=1.0243 index=1.0928 loading=1.0060 planted=0.9726 oracle=0.3425
+g=0.1 rho=0.0 noise=0.5 n=40 seed=6 total=1.0000 trajectory=1.0688 trajectory_cov=1.0688 index=1.1490 loading=1.0532 planted=0.9696 oracle=0.3058
+g=0.1 rho=0.0 noise=0.5 n=40 seed=7 total=1.0000 trajectory=1.0716 trajectory_cov=1.0874 index=1.0229 loading=1.0596 planted=0.9746 oracle=0.2614
+g=0.1 rho=0.0 noise=0.5 n=40 seed=8 total=1.0000 trajectory=1.0593 trajectory_cov=1.0593 index=1.0566 loading=0.9531 planted=1.0313 oracle=0.2274
+g=0.1 rho=0.0 noise=0.5 n=40 seed=9 total=1.0000 trajectory=1.0252 trajectory_cov=1.0252 index=1.0776 loading=1.0438 planted=1.0199 oracle=0.4443
+CELL g=0.1 rho=0.0 noise=0.5 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.042[0.466,2.086]>104/180 trajectory_cov=1.042[0.466,2.086]>104/180 index=1.062[0.720,3.382]>121/180 loading=1.009[0.629,2.433]>99/180 planted=0.996[0.592,1.734]>82/180 oracle=0.354[0.082,0.993]>0/180 s=36
+CELL g=0.1 rho=0.0 noise=0.5 n=40 against trajectory: total=0.960[0.479,2.144]>76/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.819,1.095]>6/180 index=1.030[0.519,2.868]>104/180 loading=0.993[0.533,3.231]>84/180 planted=0.961[0.577,1.713]>73/180 oracle=0.332[0.075,0.988]>0/180 s=36
+g=0.1 rho=0.0 noise=0.5 n=80 seed=0 total=1.0000 trajectory=1.0387 trajectory_cov=1.0392 index=1.0413 loading=0.9759 planted=0.9576 oracle=0.1464
+g=0.1 rho=0.0 noise=0.5 n=80 seed=1 total=1.0000 trajectory=1.0293 trajectory_cov=1.0293 index=1.1458 loading=1.0190 planted=1.0132 oracle=0.3451
+g=0.1 rho=0.0 noise=0.5 n=80 seed=2 total=1.0000 trajectory=1.1605 trajectory_cov=1.1605 index=1.1162 loading=1.1010 planted=1.0203 oracle=0.2971
+g=0.1 rho=0.0 noise=0.5 n=80 seed=3 total=1.0000 trajectory=1.0107 trajectory_cov=1.0107 index=1.0264 loading=1.0187 planted=1.0116 oracle=0.8913
+g=0.1 rho=0.0 noise=0.5 n=80 seed=4 total=1.0000 trajectory=1.0513 trajectory_cov=1.0513 index=1.0281 loading=0.9925 planted=1.0083 oracle=0.2919
+g=0.1 rho=0.0 noise=0.5 n=80 seed=5 total=1.0000 trajectory=1.0590 trajectory_cov=1.0590 index=1.1212 loading=0.9994 planted=0.9744 oracle=0.4171
+g=0.1 rho=0.0 noise=0.5 n=80 seed=6 total=1.0000 trajectory=1.1089 trajectory_cov=1.1130 index=1.1608 loading=1.0160 planted=0.9765 oracle=0.2005
+g=0.1 rho=0.0 noise=0.5 n=80 seed=7 total=1.0000 trajectory=1.0341 trajectory_cov=1.0341 index=1.0554 loading=1.0288 planted=0.9841 oracle=0.2126
+g=0.1 rho=0.0 noise=0.5 n=80 seed=8 total=1.0000 trajectory=1.0527 trajectory_cov=1.0527 index=1.1732 loading=1.0253 planted=0.9619 oracle=0.4873
+g=0.1 rho=0.0 noise=0.5 n=80 seed=9 total=1.0000 trajectory=1.0384 trajectory_cov=1.0384 index=1.0643 loading=1.0202 planted=0.9640 oracle=0.3852
+CELL g=0.1 rho=0.0 noise=0.5 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.048[0.646,1.901]>127/180 trajectory_cov=1.048[0.644,1.901]>128/180 index=1.081[0.582,3.249]>130/180 loading=1.013[0.677,1.914]>100/180 planted=0.989[0.524,1.664]>87/180 oracle=0.287[0.064,0.975]>0/180 s=43
+CELL g=0.1 rho=0.0 noise=0.5 n=80 against trajectory: total=0.954[0.526,1.548]>53/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.979,1.016]>13/180 index=1.024[0.516,2.162]>101/180 loading=0.972[0.655,1.492]>68/180 planted=0.923[0.544,1.434]>48/180 oracle=0.268[0.055,0.971]>0/180 s=43
+g=0.1 rho=0.0 noise=2.0 n=40 seed=0 total=1.0000 trajectory=1.1049 trajectory_cov=1.1049 index=1.0190 loading=1.0574 planted=1.0421 oracle=0.2308
+g=0.1 rho=0.0 noise=2.0 n=40 seed=1 total=1.0000 trajectory=1.0105 trajectory_cov=1.0105 index=1.0100 loading=0.9558 planted=1.0105 oracle=0.3112
+g=0.1 rho=0.0 noise=2.0 n=40 seed=2 total=1.0000 trajectory=0.9746 trajectory_cov=0.9746 index=0.9483 loading=1.0016 planted=1.0538 oracle=0.2430
+g=0.1 rho=0.0 noise=2.0 n=40 seed=3 total=1.0000 trajectory=1.0023 trajectory_cov=1.0023 index=0.9971 loading=0.9811 planted=0.9877 oracle=0.3337
+g=0.1 rho=0.0 noise=2.0 n=40 seed=4 total=1.0000 trajectory=1.0154 trajectory_cov=1.0154 index=0.9809 loading=0.9984 planted=0.9851 oracle=0.2447
+g=0.1 rho=0.0 noise=2.0 n=40 seed=5 total=1.0000 trajectory=1.0534 trajectory_cov=1.0534 index=1.0224 loading=1.1450 planted=1.0562 oracle=0.2470
+g=0.1 rho=0.0 noise=2.0 n=40 seed=6 total=1.0000 trajectory=1.0485 trajectory_cov=1.0485 index=1.0730 loading=1.0318 planted=1.0427 oracle=0.2239
+g=0.1 rho=0.0 noise=2.0 n=40 seed=7 total=1.0000 trajectory=1.0795 trajectory_cov=1.0795 index=1.1334 loading=1.0282 planted=1.0108 oracle=0.1666
+g=0.1 rho=0.0 noise=2.0 n=40 seed=8 total=1.0000 trajectory=1.0483 trajectory_cov=1.0483 index=1.1172 loading=1.1428 planted=1.1461 oracle=0.2007
+g=0.1 rho=0.0 noise=2.0 n=40 seed=9 total=1.0000 trajectory=0.9957 trajectory_cov=0.9957 index=1.0257 loading=1.0322 planted=1.0408 oracle=0.1936
+CELL g=0.1 rho=0.0 noise=2.0 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.023[0.527,2.108]>105/180 trajectory_cov=1.023[0.527,2.108]>105/180 index=1.025[0.594,2.089]>103/180 loading=1.023[0.690,2.104]>103/180 planted=1.025[0.614,2.067]>104/180 oracle=0.236[0.066,0.936]>0/180 s=44
+CELL g=0.1 rho=0.0 noise=2.0 n=40 against trajectory: total=0.977[0.474,1.896]>75/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.994,1.000]>0/180 index=0.996[0.469,2.011]>88/180 loading=0.997[0.566,2.180]>87/180 planted=0.993[0.508,1.900]>86/180 oracle=0.224[0.044,0.868]>0/180 s=44
+g=0.1 rho=0.0 noise=2.0 n=80 seed=0 total=1.0000 trajectory=0.9875 trajectory_cov=0.9875 index=1.0729 loading=1.0474 planted=1.0708 oracle=0.1623
+g=0.1 rho=0.0 noise=2.0 n=80 seed=1 total=1.0000 trajectory=1.0493 trajectory_cov=1.0493 index=1.1131 loading=1.0530 planted=1.0486 oracle=0.1841
+g=0.1 rho=0.0 noise=2.0 n=80 seed=2 total=1.0000 trajectory=0.9888 trajectory_cov=0.9888 index=1.0051 loading=1.0402 planted=0.9992 oracle=0.1497
+g=0.1 rho=0.0 noise=2.0 n=80 seed=3 total=1.0000 trajectory=1.0547 trajectory_cov=1.0547 index=1.0577 loading=1.0533 planted=1.0476 oracle=0.3531
+g=0.1 rho=0.0 noise=2.0 n=80 seed=4 total=1.0000 trajectory=1.0338 trajectory_cov=1.0338 index=1.0474 loading=0.9942 planted=1.0428 oracle=0.1471
+g=0.1 rho=0.0 noise=2.0 n=80 seed=5 total=1.0000 trajectory=0.9477 trajectory_cov=0.9477 index=0.9921 loading=1.0286 planted=0.9489 oracle=0.1691
+g=0.1 rho=0.0 noise=2.0 n=80 seed=6 total=1.0000 trajectory=0.9273 trajectory_cov=0.9273 index=1.0128 loading=0.9294 planted=0.9767 oracle=0.1138
+g=0.1 rho=0.0 noise=2.0 n=80 seed=7 total=1.0000 trajectory=0.9890 trajectory_cov=0.9890 index=0.9658 loading=1.0071 planted=1.0333 oracle=0.1475
+g=0.1 rho=0.0 noise=2.0 n=80 seed=8 total=1.0000 trajectory=0.9533 trajectory_cov=0.9533 index=1.0128 loading=1.1118 planted=0.9642 oracle=0.1522
+g=0.1 rho=0.0 noise=2.0 n=80 seed=9 total=1.0000 trajectory=1.0819 trajectory_cov=1.0819 index=1.0688 loading=1.0747 planted=1.0626 oracle=0.2031
+CELL g=0.1 rho=0.0 noise=2.0 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=0.999[0.575,1.665]>89/180 trajectory_cov=0.999[0.575,1.665]>89/180 index=1.033[0.638,1.630]>105/180 loading=1.041[0.523,1.670]>107/180 planted=1.020[0.673,1.695]>98/180 oracle=0.162[0.036,0.748]>0/180 s=52
+CELL g=0.1 rho=0.0 noise=2.0 n=80 against trajectory: total=1.001[0.601,1.738]>91/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.996,1.000]>0/180 index=1.021[0.660,1.801]>94/180 loading=1.022[0.654,1.505]>106/180 planted=0.985[0.697,1.640]>79/180 oracle=0.161[0.043,0.730]>0/180 s=52
+g=0.1 rho=0.8 noise=0.1 n=40 seed=0 total=1.0000 trajectory=1.0120 trajectory_cov=1.0074 index=1.2543 loading=1.3860 planted=0.9669 oracle=0.5260
+g=0.1 rho=0.8 noise=0.1 n=40 seed=1 total=1.0000 trajectory=1.0739 trajectory_cov=1.0272 index=1.1199 loading=0.9701 planted=0.9789 oracle=0.7096
+g=0.1 rho=0.8 noise=0.1 n=40 seed=2 total=1.0000 trajectory=0.9949 trajectory_cov=0.9949 index=1.2028 loading=0.9799 planted=0.9167 oracle=0.8032
+g=0.1 rho=0.8 noise=0.1 n=40 seed=3 total=1.0000 trajectory=0.9998 trajectory_cov=0.9998 index=1.0024 loading=1.0000 planted=0.9992 oracle=0.9979
+g=0.1 rho=0.8 noise=0.1 n=40 seed=4 total=1.0000 trajectory=0.9989 trajectory_cov=0.9989 index=1.0569 loading=0.9928 planted=0.9744 oracle=0.9202
+g=0.1 rho=0.8 noise=0.1 n=40 seed=5 total=1.0000 trajectory=1.0008 trajectory_cov=1.0047 index=1.0790 loading=1.0490 planted=0.9782 oracle=0.7120
+g=0.1 rho=0.8 noise=0.1 n=40 seed=6 total=1.0000 trajectory=1.0242 trajectory_cov=1.0242 index=1.4853 loading=0.9704 planted=0.8962 oracle=0.5054
+g=0.1 rho=0.8 noise=0.1 n=40 seed=7 total=1.0000 trajectory=1.0770 trajectory_cov=1.0752 index=1.0756 loading=1.0450 planted=0.9530 oracle=0.6415
+g=0.1 rho=0.8 noise=0.1 n=40 seed=8 total=1.0000 trajectory=1.0128 trajectory_cov=1.0119 index=1.2040 loading=1.1260 planted=0.8194 oracle=0.4366
+g=0.1 rho=0.8 noise=0.1 n=40 seed=9 total=1.0000 trajectory=0.9979 trajectory_cov=0.9969 index=1.0328 loading=1.0106 planted=0.9855 oracle=0.9411
+CELL g=0.1 rho=0.8 noise=0.1 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.002[0.487,2.488]>97/180 trajectory_cov=1.002[0.487,2.488]>95/180 index=1.066[0.424,8.278]>120/180 loading=1.001[0.485,2.653]>96/180 planted=0.960[0.376,1.307]>40/180 oracle=0.743[0.072,1.000]>0/180 s=54
+CELL g=0.1 rho=0.8 noise=0.1 n=40 against trajectory: total=0.998[0.402,2.054]>83/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.730,1.015]>29/180 index=1.074[0.463,8.269]>130/180 loading=1.000[0.486,2.520]>89/180 planted=0.910[0.373,1.366]>31/180 oracle=0.641[0.104,1.000]>0/180 s=54
+g=0.1 rho=0.8 noise=0.1 n=80 seed=0 total=1.0000 trajectory=0.9473 trajectory_cov=0.9458 index=1.1764 loading=0.9730 planted=0.7870 oracle=0.3815
+g=0.1 rho=0.8 noise=0.1 n=80 seed=1 total=1.0000 trajectory=1.0362 trajectory_cov=1.0277 index=1.1853 loading=1.0588 planted=0.8585 oracle=0.4992
+g=0.1 rho=0.8 noise=0.1 n=80 seed=2 total=1.0000 trajectory=1.0081 trajectory_cov=1.0070 index=1.0877 loading=1.0291 planted=0.8510 oracle=0.6411
+g=0.1 rho=0.8 noise=0.1 n=80 seed=3 total=1.0000 trajectory=1.0011 trajectory_cov=1.0012 index=1.0067 loading=0.9939 planted=0.9717 oracle=0.9577
+g=0.1 rho=0.8 noise=0.1 n=80 seed=4 total=1.0000 trajectory=1.0104 trajectory_cov=1.0113 index=1.1301 loading=0.9355 planted=0.7466 oracle=0.6133
+g=0.1 rho=0.8 noise=0.1 n=80 seed=5 total=1.0000 trajectory=0.9961 trajectory_cov=0.9931 index=1.0651 loading=1.0361 planted=0.9416 oracle=0.8795
+g=0.1 rho=0.8 noise=0.1 n=80 seed=6 total=1.0000 trajectory=0.9990 trajectory_cov=1.0015 index=1.4286 loading=1.3521 planted=0.7635 oracle=0.4592
+g=0.1 rho=0.8 noise=0.1 n=80 seed=7 total=1.0000 trajectory=1.0324 trajectory_cov=1.0295 index=1.0825 loading=0.9849 planted=0.8146 oracle=0.5803
+g=0.1 rho=0.8 noise=0.1 n=80 seed=8 total=1.0000 trajectory=1.0168 trajectory_cov=1.0144 index=1.0776 loading=0.9999 planted=0.8851 oracle=0.7958
+g=0.1 rho=0.8 noise=0.1 n=80 seed=9 total=1.0000 trajectory=1.0417 trajectory_cov=1.0375 index=1.0731 loading=1.0688 planted=0.8914 oracle=0.6925
+CELL g=0.1 rho=0.8 noise=0.1 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.005[0.387,2.640]>102/180 trajectory_cov=1.005[0.387,2.640]>100/180 index=1.088[0.376,4.183]>116/180 loading=1.009[0.378,2.662]>93/180 planted=0.873[0.340,1.121]>26/180 oracle=0.638[0.097,0.999]>0/180 s=61
+CELL g=0.1 rho=0.8 noise=0.1 n=80 against trajectory: total=0.995[0.379,2.585]>78/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.927,1.022]>60/180 index=1.055[0.599,3.426]>120/180 loading=0.997[0.503,1.842]>87/180 planted=0.838[0.334,1.175]>13/180 oracle=0.629[0.097,0.998]>0/180 s=61
+g=0.1 rho=0.8 noise=0.5 n=40 seed=0 total=1.0000 trajectory=1.1342 trajectory_cov=1.1342 index=1.1919 loading=1.1323 planted=1.1149 oracle=0.2449
+g=0.1 rho=0.8 noise=0.5 n=40 seed=1 total=1.0000 trajectory=1.0075 trajectory_cov=1.0075 index=1.1212 loading=0.9746 planted=1.0247 oracle=0.4779
+g=0.1 rho=0.8 noise=0.5 n=40 seed=2 total=1.0000 trajectory=0.9905 trajectory_cov=0.9905 index=1.0272 loading=1.0411 planted=0.9818 oracle=0.3119
+g=0.1 rho=0.8 noise=0.5 n=40 seed=3 total=1.0000 trajectory=0.9994 trajectory_cov=0.9994 index=1.0217 loading=0.9982 planted=0.9986 oracle=0.8486
+g=0.1 rho=0.8 noise=0.5 n=40 seed=4 total=1.0000 trajectory=0.9772 trajectory_cov=0.9772 index=1.0284 loading=0.9773 planted=0.9863 oracle=0.4425
+g=0.1 rho=0.8 noise=0.5 n=40 seed=5 total=1.0000 trajectory=1.0989 trajectory_cov=1.0989 index=1.0524 loading=1.0121 planted=1.0535 oracle=0.3470
+g=0.1 rho=0.8 noise=0.5 n=40 seed=6 total=1.0000 trajectory=1.0811 trajectory_cov=1.0811 index=1.1778 loading=1.0557 planted=0.9888 oracle=0.3059
+g=0.1 rho=0.8 noise=0.5 n=40 seed=7 total=1.0000 trajectory=1.0213 trajectory_cov=1.0213 index=1.1409 loading=1.1069 planted=1.0054 oracle=0.2355
+g=0.1 rho=0.8 noise=0.5 n=40 seed=8 total=1.0000 trajectory=1.0016 trajectory_cov=1.0016 index=1.1852 loading=1.0589 planted=1.0117 oracle=0.2078
+g=0.1 rho=0.8 noise=0.5 n=40 seed=9 total=1.0000 trajectory=1.0123 trajectory_cov=1.0123 index=1.0517 loading=0.9891 planted=0.9883 oracle=0.5897
+CELL g=0.1 rho=0.8 noise=0.5 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.026[0.610,2.137]>104/180 trajectory_cov=1.024[0.610,2.137]>104/180 index=1.098[0.601,3.455]>130/180 loading=1.010[0.559,2.469]>99/180 planted=1.000[0.416,1.584]>87/180 oracle=0.341[0.063,0.992]>0/180 s=63
+CELL g=0.1 rho=0.8 noise=0.5 n=40 against trajectory: total=0.975[0.468,1.639]>76/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.949,1.000]>1/180 index=1.061[0.608,3.157]>116/180 loading=0.994[0.619,2.145]>86/180 planted=0.980[0.463,1.769]>74/180 oracle=0.327[0.069,0.993]>0/180 s=63
+g=0.1 rho=0.8 noise=0.5 n=80 seed=0 total=1.0000 trajectory=0.9721 trajectory_cov=0.9738 index=1.0081 loading=1.0396 planted=0.9556 oracle=0.2077
+g=0.1 rho=0.8 noise=0.5 n=80 seed=1 total=1.0000 trajectory=1.0635 trajectory_cov=1.0635 index=1.1281 loading=0.9821 planted=0.9632 oracle=0.2646
+g=0.1 rho=0.8 noise=0.5 n=80 seed=2 total=1.0000 trajectory=1.0796 trajectory_cov=1.0876 index=1.1769 loading=1.0472 planted=0.9774 oracle=0.2223
+g=0.1 rho=0.8 noise=0.5 n=80 seed=3 total=1.0000 trajectory=1.0109 trajectory_cov=1.0109 index=1.0673 loading=1.0123 planted=0.9910 oracle=0.8946
+g=0.1 rho=0.8 noise=0.5 n=80 seed=4 total=1.0000 trajectory=1.0760 trajectory_cov=1.0760 index=1.1050 loading=1.0199 planted=0.9844 oracle=0.2406
+g=0.1 rho=0.8 noise=0.5 n=80 seed=5 total=1.0000 trajectory=1.0205 trajectory_cov=1.0064 index=1.1543 loading=0.9953 planted=0.9821 oracle=0.4570
+g=0.1 rho=0.8 noise=0.5 n=80 seed=6 total=1.0000 trajectory=1.0058 trajectory_cov=1.0058 index=1.1162 loading=1.0230 planted=0.9991 oracle=0.2236
+g=0.1 rho=0.8 noise=0.5 n=80 seed=7 total=1.0000 trajectory=1.0580 trajectory_cov=1.0580 index=1.1352 loading=1.0623 planted=1.0017 oracle=0.2403
+g=0.1 rho=0.8 noise=0.5 n=80 seed=8 total=1.0000 trajectory=1.1007 trajectory_cov=1.1007 index=1.1647 loading=1.0736 planted=0.9694 oracle=0.4715
+g=0.1 rho=0.8 noise=0.5 n=80 seed=9 total=1.0000 trajectory=1.0617 trajectory_cov=1.0617 index=1.1633 loading=1.0415 planted=1.0104 oracle=0.4130
+CELL g=0.1 rho=0.8 noise=0.5 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.041[0.594,2.207]>111/180 trajectory_cov=1.043[0.594,2.207]>110/180 index=1.121[0.550,2.339]>134/180 loading=1.024[0.570,2.220]>103/180 planted=0.975[0.526,1.501]>76/180 oracle=0.265[0.056,0.979]>0/180 s=71
+CELL g=0.1 rho=0.8 noise=0.5 n=80 against trajectory: total=0.960[0.453,1.683]>69/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.927,1.022]>15/180 index=1.046[0.668,2.204]>107/180 loading=0.977[0.662,1.456]>72/180 planted=0.917[0.515,1.427]>59/180 oracle=0.268[0.057,0.978]>0/180 s=71
+g=0.1 rho=0.8 noise=2.0 n=40 seed=0 total=1.0000 trajectory=1.1348 trajectory_cov=1.1348 index=1.2123 loading=1.1117 planted=1.1364 oracle=0.2273
+g=0.1 rho=0.8 noise=2.0 n=40 seed=1 total=1.0000 trajectory=0.9675 trajectory_cov=0.9675 index=1.0489 loading=1.0239 planted=1.0437 oracle=0.3354
+g=0.1 rho=0.8 noise=2.0 n=40 seed=2 total=1.0000 trajectory=1.0206 trajectory_cov=1.0206 index=1.0688 loading=1.1419 planted=1.0087 oracle=0.2521
+g=0.1 rho=0.8 noise=2.0 n=40 seed=3 total=1.0000 trajectory=1.0362 trajectory_cov=1.0362 index=1.0226 loading=1.0192 planted=0.9989 oracle=0.3344
+g=0.1 rho=0.8 noise=2.0 n=40 seed=4 total=1.0000 trajectory=1.0020 trajectory_cov=1.0020 index=1.0306 loading=0.9866 planted=0.9907 oracle=0.2709
+g=0.1 rho=0.8 noise=2.0 n=40 seed=5 total=1.0000 trajectory=1.0014 trajectory_cov=1.0014 index=1.0087 loading=1.0674 planted=1.0261 oracle=0.2339
+g=0.1 rho=0.8 noise=2.0 n=40 seed=6 total=1.0000 trajectory=1.0250 trajectory_cov=1.0250 index=1.0148 loading=1.0006 planted=0.9662 oracle=0.2155
+g=0.1 rho=0.8 noise=2.0 n=40 seed=7 total=1.0000 trajectory=1.0655 trajectory_cov=1.0655 index=1.0673 loading=1.0381 planted=1.0007 oracle=0.1658
+g=0.1 rho=0.8 noise=2.0 n=40 seed=8 total=1.0000 trajectory=0.9835 trajectory_cov=0.9835 index=1.0115 loading=1.0650 planted=0.9889 oracle=0.2152
+g=0.1 rho=0.8 noise=2.0 n=40 seed=9 total=1.0000 trajectory=1.0742 trajectory_cov=1.0742 index=1.0547 loading=0.9867 planted=1.0014 oracle=0.2394
+CELL g=0.1 rho=0.8 noise=2.0 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.028[0.549,2.386]>100/180 trajectory_cov=1.028[0.549,2.386]>100/180 index=1.045[0.665,1.983]>112/180 loading=1.036[0.661,2.448]>108/180 planted=1.008[0.436,1.742]>98/180 oracle=0.235[0.069,0.932]>0/180 s=73
+CELL g=0.1 rho=0.8 noise=2.0 n=40 against trajectory: total=0.973[0.419,1.820]>80/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[1.000,1.000]>0/180 index=1.019[0.440,2.019]>104/180 loading=0.987[0.630,2.074]>87/180 planted=0.992[0.446,2.082]>89/180 oracle=0.229[0.065,0.946]>0/180 s=73
+g=0.1 rho=0.8 noise=2.0 n=80 seed=0 total=1.0000 trajectory=0.9274 trajectory_cov=0.9274 index=0.9550 loading=1.0347 planted=0.9521 oracle=0.1512
+g=0.1 rho=0.8 noise=2.0 n=80 seed=1 total=1.0000 trajectory=1.0060 trajectory_cov=1.0060 index=0.9995 loading=0.9867 planted=0.9490 oracle=0.1665
+g=0.1 rho=0.8 noise=2.0 n=80 seed=2 total=1.0000 trajectory=1.0051 trajectory_cov=1.0051 index=1.0496 loading=1.0420 planted=0.9733 oracle=0.1647
+g=0.1 rho=0.8 noise=2.0 n=80 seed=3 total=1.0000 trajectory=1.0795 trajectory_cov=1.0795 index=1.0723 loading=1.0326 planted=1.0630 oracle=0.3749
+g=0.1 rho=0.8 noise=2.0 n=80 seed=4 total=1.0000 trajectory=0.9989 trajectory_cov=0.9989 index=1.0148 loading=1.0559 planted=1.0192 oracle=0.1500
+g=0.1 rho=0.8 noise=2.0 n=80 seed=5 total=1.0000 trajectory=0.9871 trajectory_cov=0.9871 index=1.0113 loading=1.0196 planted=0.9981 oracle=0.1753
+g=0.1 rho=0.8 noise=2.0 n=80 seed=6 total=1.0000 trajectory=0.9536 trajectory_cov=0.9536 index=0.9598 loading=0.9380 planted=0.9715 oracle=0.1131
+g=0.1 rho=0.8 noise=2.0 n=80 seed=7 total=1.0000 trajectory=0.9909 trajectory_cov=0.9909 index=1.0730 loading=1.0712 planted=0.9752 oracle=0.1562
+g=0.1 rho=0.8 noise=2.0 n=80 seed=8 total=1.0000 trajectory=0.9724 trajectory_cov=0.9724 index=1.0212 loading=1.0907 planted=0.9175 oracle=0.1681
+g=0.1 rho=0.8 noise=2.0 n=80 seed=9 total=1.0000 trajectory=0.9903 trajectory_cov=0.9903 index=1.0110 loading=1.0682 planted=1.0052 oracle=0.1980
+CELL g=0.1 rho=0.8 noise=2.0 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=0.994[0.562,1.719]>84/180 trajectory_cov=0.994[0.562,1.719]>84/180 index=1.017[0.713,1.884]>100/180 loading=1.043[0.652,1.745]>101/180 planted=0.987[0.709,1.671]>75/180 oracle=0.163[0.045,0.750]>0/180 s=80
+CELL g=0.1 rho=0.8 noise=2.0 n=80 against trajectory: total=1.006[0.582,1.779]>96/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.948,1.008]>2/180 index=1.013[0.690,1.734]>103/180 loading=1.024[0.720,1.706]>101/180 planted=0.955[0.648,1.794]>73/180 oracle=0.171[0.046,0.744]>0/180 s=80
+g=0.3 rho=0.0 noise=0.1 n=40 seed=0 total=1.0000 trajectory=0.9549 trajectory_cov=0.9551 index=1.0380 loading=1.0908 planted=0.6242 oracle=0.4353
+g=0.3 rho=0.0 noise=0.1 n=40 seed=1 total=1.0000 trajectory=1.0751 trajectory_cov=1.0751 index=1.0440 loading=1.0315 planted=0.8856 oracle=0.8716
+g=0.3 rho=0.0 noise=0.1 n=40 seed=2 total=1.0000 trajectory=0.9813 trajectory_cov=0.9821 index=1.0745 loading=1.0262 planted=0.4871 oracle=0.3876
+g=0.3 rho=0.0 noise=0.1 n=40 seed=3 total=1.0000 trajectory=0.9813 trajectory_cov=0.9880 index=0.9332 loading=0.9067 planted=0.8991 oracle=0.8910
+g=0.3 rho=0.0 noise=0.1 n=40 seed=4 total=1.0000 trajectory=1.0105 trajectory_cov=1.0102 index=1.0923 loading=1.0391 planted=0.4838 oracle=0.4093
+g=0.3 rho=0.0 noise=0.1 n=40 seed=5 total=1.0000 trajectory=0.9771 trajectory_cov=0.9746 index=0.9884 loading=0.8291 planted=0.6649 oracle=0.4664
+g=0.3 rho=0.0 noise=0.1 n=40 seed=6 total=1.0000 trajectory=0.8504 trajectory_cov=0.8504 index=1.0108 loading=0.7181 planted=0.4353 oracle=0.2830
+g=0.3 rho=0.0 noise=0.1 n=40 seed=7 total=1.0000 trajectory=1.0007 trajectory_cov=1.0007 index=1.0197 loading=1.0468 planted=0.6616 oracle=0.5066
+g=0.3 rho=0.0 noise=0.1 n=40 seed=8 total=1.0000 trajectory=0.9527 trajectory_cov=0.9511 index=1.2580 loading=0.6849 planted=0.4494 oracle=0.3110
+g=0.3 rho=0.0 noise=0.1 n=40 seed=9 total=1.0000 trajectory=0.8503 trajectory_cov=0.8589 index=1.0605 loading=1.1638 planted=0.6585 oracle=0.5412
+CELL g=0.3 rho=0.0 noise=0.1 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=0.966[0.237,3.947]>77/180 trajectory_cov=0.970[0.237,3.947]>77/180 index=1.025[0.209,5.825]>101/180 loading=1.018[0.216,4.807]>92/180 planted=0.635[0.139,1.242]>17/180 oracle=0.521[0.108,0.999]>0/180 s=82
+CELL g=0.3 rho=0.0 noise=0.1 n=40 against trajectory: total=1.035[0.253,4.217]>103/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.943,1.019]>15/180 index=1.074[0.323,2.887]>111/180 loading=1.041[0.283,3.242]>109/180 planted=0.598[0.208,1.087]>6/180 oracle=0.495[0.126,0.997]>0/180 s=82
+g=0.3 rho=0.0 noise=0.1 n=80 seed=0 total=1.0000 trajectory=0.6825 trajectory_cov=0.6822 index=1.0767 loading=0.7471 planted=0.4559 oracle=0.2174
+g=0.3 rho=0.0 noise=0.1 n=80 seed=1 total=1.0000 trajectory=0.9340 trajectory_cov=0.9347 index=1.0149 loading=0.9239 planted=0.6779 oracle=0.5918
+g=0.3 rho=0.0 noise=0.1 n=80 seed=2 total=1.0000 trajectory=0.9333 trajectory_cov=0.9337 index=1.0256 loading=1.0424 planted=0.6147 oracle=0.5549
+g=0.3 rho=0.0 noise=0.1 n=80 seed=3 total=1.0000 trajectory=0.9799 trajectory_cov=0.9795 index=1.0038 loading=1.0170 planted=0.8598 oracle=0.8538
+g=0.3 rho=0.0 noise=0.1 n=80 seed=4 total=1.0000 trajectory=0.9026 trajectory_cov=0.9040 index=1.0361 loading=0.9712 planted=0.3470 oracle=0.3184
+g=0.3 rho=0.0 noise=0.1 n=80 seed=5 total=1.0000 trajectory=0.8226 trajectory_cov=0.8227 index=1.0606 loading=1.0562 planted=0.6209 oracle=0.5532
+g=0.3 rho=0.0 noise=0.1 n=80 seed=6 total=1.0000 trajectory=0.7716 trajectory_cov=0.7724 index=1.0457 loading=0.9871 planted=0.4681 oracle=0.3870
+g=0.3 rho=0.0 noise=0.1 n=80 seed=7 total=1.0000 trajectory=0.7899 trajectory_cov=0.7832 index=0.9859 loading=0.8879 planted=0.4445 oracle=0.3317
+g=0.3 rho=0.0 noise=0.1 n=80 seed=8 total=1.0000 trajectory=0.8711 trajectory_cov=0.8769 index=1.1117 loading=1.0495 planted=0.3803 oracle=0.3531
+g=0.3 rho=0.0 noise=0.1 n=80 seed=9 total=1.0000 trajectory=0.8944 trajectory_cov=0.8939 index=0.8341 loading=0.5858 planted=0.4242 oracle=0.4081
+CELL g=0.3 rho=0.0 noise=0.1 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=0.876[0.201,3.914]>65/180 trajectory_cov=0.877[0.201,3.914]>65/180 index=1.013[0.287,8.361]>97/180 loading=0.988[0.239,6.820]>87/180 planted=0.543[0.151,1.087]>12/180 oracle=0.427[0.086,0.999]>0/180 s=89
+CELL g=0.3 rho=0.0 noise=0.1 n=80 against trajectory: total=1.141[0.255,4.981]>115/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.978,1.029]>53/180 index=1.188[0.338,3.196]>127/180 loading=1.161[0.282,4.364]>127/180 planted=0.658[0.195,1.103]>9/180 oracle=0.512[0.112,0.995]>0/180 s=89
+g=0.3 rho=0.0 noise=0.5 n=40 seed=0 total=1.0000 trajectory=1.0891 trajectory_cov=1.0891 index=1.2064 loading=1.1250 planted=0.9540 oracle=0.2575
+g=0.3 rho=0.0 noise=0.5 n=40 seed=1 total=1.0000 trajectory=1.0415 trajectory_cov=1.0415 index=1.1452 loading=1.0130 planted=0.9512 oracle=0.5116
+g=0.3 rho=0.0 noise=0.5 n=40 seed=2 total=1.0000 trajectory=0.9869 trajectory_cov=0.9869 index=1.0437 loading=1.0541 planted=0.8715 oracle=0.3419
+g=0.3 rho=0.0 noise=0.5 n=40 seed=3 total=1.0000 trajectory=1.0018 trajectory_cov=0.9865 index=0.9179 loading=0.9110 planted=0.9098 oracle=0.8258
+g=0.3 rho=0.0 noise=0.5 n=40 seed=4 total=1.0000 trajectory=1.0770 trajectory_cov=1.0770 index=1.0099 loading=1.0474 planted=0.8405 oracle=0.3628
+g=0.3 rho=0.0 noise=0.5 n=40 seed=5 total=1.0000 trajectory=0.9929 trajectory_cov=0.9929 index=1.0072 loading=1.0219 planted=0.8918 oracle=0.2227
+g=0.3 rho=0.0 noise=0.5 n=40 seed=6 total=1.0000 trajectory=0.9638 trajectory_cov=0.9638 index=1.0429 loading=0.8846 planted=0.8780 oracle=0.2416
+g=0.3 rho=0.0 noise=0.5 n=40 seed=7 total=1.0000 trajectory=1.0183 trajectory_cov=1.0183 index=0.9344 loading=1.0902 planted=0.9869 oracle=0.2318
+g=0.3 rho=0.0 noise=0.5 n=40 seed=8 total=1.0000 trajectory=0.9858 trajectory_cov=0.9961 index=1.1030 loading=1.0371 planted=0.9315 oracle=0.2148
+g=0.3 rho=0.0 noise=0.5 n=40 seed=9 total=1.0000 trajectory=1.0239 trajectory_cov=1.0239 index=1.0841 loading=1.0081 planted=0.9633 oracle=0.3599
+CELL g=0.3 rho=0.0 noise=0.5 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.006[0.288,4.411]>94/180 trajectory_cov=1.006[0.288,4.411]>93/180 index=1.034[0.542,4.517]>110/180 loading=1.023[0.305,4.239]>98/180 planted=0.911[0.352,1.482]>49/180 oracle=0.325[0.063,0.994]>0/180 s=91
+CELL g=0.3 rho=0.0 noise=0.5 n=40 against trajectory: total=0.994[0.227,3.473]>86/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.959,1.057]>9/180 index=1.042[0.497,2.345]>114/180 loading=0.998[0.557,1.782]>89/180 planted=0.866[0.245,1.464]>48/180 oracle=0.305[0.088,0.987]>0/180 s=91
+g=0.3 rho=0.0 noise=0.5 n=80 seed=0 total=1.0000 trajectory=0.9982 trajectory_cov=0.9982 index=1.0490 loading=1.0245 planted=0.8149 oracle=0.1580
+g=0.3 rho=0.0 noise=0.5 n=80 seed=1 total=1.0000 trajectory=1.0536 trajectory_cov=1.0536 index=1.0195 loading=1.0741 planted=0.9098 oracle=0.3951
+g=0.3 rho=0.0 noise=0.5 n=80 seed=2 total=1.0000 trajectory=0.9752 trajectory_cov=0.9752 index=1.0267 loading=0.9643 planted=0.8110 oracle=0.2783
+g=0.3 rho=0.0 noise=0.5 n=80 seed=3 total=1.0000 trajectory=0.9980 trajectory_cov=0.9980 index=0.9877 loading=0.9950 planted=0.9222 oracle=0.7676
+g=0.3 rho=0.0 noise=0.5 n=80 seed=4 total=1.0000 trajectory=0.9407 trajectory_cov=0.9407 index=1.0134 loading=0.9719 planted=0.7504 oracle=0.2492
+g=0.3 rho=0.0 noise=0.5 n=80 seed=5 total=1.0000 trajectory=1.0064 trajectory_cov=1.0060 index=1.0647 loading=0.9776 planted=0.9303 oracle=0.3497
+g=0.3 rho=0.0 noise=0.5 n=80 seed=6 total=1.0000 trajectory=0.9830 trajectory_cov=0.9830 index=1.0558 loading=1.0964 planted=0.8303 oracle=0.2588
+g=0.3 rho=0.0 noise=0.5 n=80 seed=7 total=1.0000 trajectory=1.0415 trajectory_cov=1.0432 index=1.1324 loading=1.1330 planted=0.9038 oracle=0.2561
+g=0.3 rho=0.0 noise=0.5 n=80 seed=8 total=1.0000 trajectory=1.0662 trajectory_cov=1.0600 index=1.1125 loading=1.1207 planted=0.8273 oracle=0.2683
+g=0.3 rho=0.0 noise=0.5 n=80 seed=9 total=1.0000 trajectory=0.9854 trajectory_cov=0.9854 index=0.9763 loading=0.8199 planted=0.7505 oracle=0.4123
+CELL g=0.3 rho=0.0 noise=0.5 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.004[0.469,2.374]>92/180 trajectory_cov=1.003[0.469,2.374]>91/180 index=1.034[0.431,3.391]>101/180 loading=1.009[0.324,3.075]>92/180 planted=0.880[0.273,1.413]>40/180 oracle=0.266[0.069,0.967]>0/180 s=98
+CELL g=0.3 rho=0.0 noise=0.5 n=80 against trajectory: total=0.996[0.421,2.131]>88/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.958,1.172]>13/180 index=1.051[0.495,1.921]>107/180 loading=1.014[0.395,1.803]>102/180 planted=0.824[0.333,1.844]>21/180 oracle=0.287[0.069,0.908]>0/180 s=98
+g=0.3 rho=0.0 noise=2.0 n=40 seed=0 total=1.0000 trajectory=1.0599 trajectory_cov=1.0599 index=1.0153 loading=0.9932 planted=0.9919 oracle=0.1936
+g=0.3 rho=0.0 noise=2.0 n=40 seed=1 total=1.0000 trajectory=1.0787 trajectory_cov=1.0787 index=0.9891 loading=1.0236 planted=1.0180 oracle=0.2842
+g=0.3 rho=0.0 noise=2.0 n=40 seed=2 total=1.0000 trajectory=0.9623 trajectory_cov=0.9623 index=0.9841 loading=1.0106 planted=0.9533 oracle=0.2696
+g=0.3 rho=0.0 noise=2.0 n=40 seed=3 total=1.0000 trajectory=0.9906 trajectory_cov=0.9906 index=0.9823 loading=1.0919 planted=0.9532 oracle=0.4336
+g=0.3 rho=0.0 noise=2.0 n=40 seed=4 total=1.0000 trajectory=0.9692 trajectory_cov=0.9692 index=0.9381 loading=0.9560 planted=0.9654 oracle=0.2377
+g=0.3 rho=0.0 noise=2.0 n=40 seed=5 total=1.0000 trajectory=0.9793 trajectory_cov=0.9793 index=1.0137 loading=1.0353 planted=0.9344 oracle=0.2035
+g=0.3 rho=0.0 noise=2.0 n=40 seed=6 total=1.0000 trajectory=1.0639 trajectory_cov=1.0639 index=0.9628 loading=1.0088 planted=1.0490 oracle=0.1968
+g=0.3 rho=0.0 noise=2.0 n=40 seed=7 total=1.0000 trajectory=1.0990 trajectory_cov=1.0990 index=1.0091 loading=0.9517 planted=0.9425 oracle=0.1741
+g=0.3 rho=0.0 noise=2.0 n=40 seed=8 total=1.0000 trajectory=1.0162 trajectory_cov=1.0162 index=1.0084 loading=1.0369 planted=0.9738 oracle=0.1811
+g=0.3 rho=0.0 noise=2.0 n=40 seed=9 total=1.0000 trajectory=1.0200 trajectory_cov=1.0200 index=1.0616 loading=1.1019 planted=1.0034 oracle=0.2366
+CELL g=0.3 rho=0.0 noise=2.0 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.032[0.384,1.959]>98/180 trajectory_cov=1.032[0.384,1.959]>98/180 index=0.998[0.477,1.942]>87/180 loading=1.014[0.574,2.076]>95/180 planted=0.982[0.668,1.709]>79/180 oracle=0.228[0.050,0.930]>0/180 s=100
+CELL g=0.3 rho=0.0 noise=2.0 n=40 against trajectory: total=0.969[0.510,2.605]>82/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[1.000,1.000]>0/180 index=0.982[0.340,2.751]>84/180 loading=0.997[0.489,1.764]>87/180 planted=0.976[0.492,1.839]>84/180 oracle=0.218[0.056,0.845]>0/180 s=100
+g=0.3 rho=0.0 noise=2.0 n=80 seed=0 total=1.0000 trajectory=0.9996 trajectory_cov=0.9996 index=1.0163 loading=1.0604 planted=0.9549 oracle=0.1528
+g=0.3 rho=0.0 noise=2.0 n=80 seed=1 total=1.0000 trajectory=0.9948 trajectory_cov=0.9948 index=1.0439 loading=0.9546 planted=0.8991 oracle=0.1521
+g=0.3 rho=0.0 noise=2.0 n=80 seed=2 total=1.0000 trajectory=0.9898 trajectory_cov=0.9898 index=1.0280 loading=0.9392 planted=0.8910 oracle=0.1290
+g=0.3 rho=0.0 noise=2.0 n=80 seed=3 total=1.0000 trajectory=1.0464 trajectory_cov=1.0464 index=0.9828 loading=1.0408 planted=1.0188 oracle=0.3300
+g=0.3 rho=0.0 noise=2.0 n=80 seed=4 total=1.0000 trajectory=1.0427 trajectory_cov=1.0427 index=1.0303 loading=1.0687 planted=0.9679 oracle=0.1477
+g=0.3 rho=0.0 noise=2.0 n=80 seed=5 total=1.0000 trajectory=0.9980 trajectory_cov=0.9980 index=1.0427 loading=0.9908 planted=1.0004 oracle=0.1542
+g=0.3 rho=0.0 noise=2.0 n=80 seed=6 total=1.0000 trajectory=0.9584 trajectory_cov=0.9584 index=0.9656 loading=1.0164 planted=0.9418 oracle=0.1277
+g=0.3 rho=0.0 noise=2.0 n=80 seed=7 total=1.0000 trajectory=1.0542 trajectory_cov=1.0542 index=0.9981 loading=1.0640 planted=1.0363 oracle=0.1528
+g=0.3 rho=0.0 noise=2.0 n=80 seed=8 total=1.0000 trajectory=1.0155 trajectory_cov=1.0155 index=1.0255 loading=1.0751 planted=0.9263 oracle=0.1622
+g=0.3 rho=0.0 noise=2.0 n=80 seed=9 total=1.0000 trajectory=1.0494 trajectory_cov=1.0494 index=0.9994 loading=1.0374 planted=0.9630 oracle=0.1684
+CELL g=0.3 rho=0.0 noise=2.0 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.008[0.684,1.677]>97/180 trajectory_cov=1.008[0.684,1.677]>97/180 index=1.015[0.698,1.865]>96/180 loading=1.023[0.686,1.560]>98/180 planted=0.962[0.582,1.441]>74/180 oracle=0.154[0.049,0.741]>0/180 s=108
+CELL g=0.3 rho=0.0 noise=2.0 n=80 against trajectory: total=0.992[0.596,1.463]>83/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.998,1.065]>1/180 index=0.988[0.606,1.831]>84/180 loading=0.998[0.699,1.495]>88/180 planted=0.939[0.630,1.390]>58/180 oracle=0.153[0.044,0.729]>0/180 s=108
+g=0.3 rho=0.8 noise=0.1 n=40 seed=0 total=1.0000 trajectory=0.8903 trajectory_cov=0.8903 index=1.0358 loading=1.1034 planted=0.6709 oracle=0.4905
+g=0.3 rho=0.8 noise=0.1 n=40 seed=1 total=1.0000 trajectory=0.9500 trajectory_cov=0.9500 index=0.9533 loading=0.9169 planted=0.6218 oracle=0.5180
+g=0.3 rho=0.8 noise=0.1 n=40 seed=2 total=1.0000 trajectory=0.9623 trajectory_cov=0.9518 index=0.9301 loading=1.2084 planted=0.6946 oracle=0.5714
+g=0.3 rho=0.8 noise=0.1 n=40 seed=3 total=1.0000 trajectory=0.9997 trajectory_cov=0.9997 index=1.0080 loading=1.0015 planted=0.9723 oracle=0.9675
+g=0.3 rho=0.8 noise=0.1 n=40 seed=4 total=1.0000 trajectory=1.0254 trajectory_cov=1.0257 index=1.0504 loading=0.9273 planted=0.5438 oracle=0.5162
+g=0.3 rho=0.8 noise=0.1 n=40 seed=5 total=1.0000 trajectory=0.9519 trajectory_cov=0.9486 index=0.9605 loading=0.8505 planted=0.6216 oracle=0.4035
+g=0.3 rho=0.8 noise=0.1 n=40 seed=6 total=1.0000 trajectory=0.8132 trajectory_cov=0.8132 index=1.1792 loading=1.0247 planted=0.4132 oracle=0.2992
+g=0.3 rho=0.8 noise=0.1 n=40 seed=7 total=1.0000 trajectory=0.9480 trajectory_cov=0.9329 index=0.9789 loading=1.0546 planted=0.4744 oracle=0.3713
+g=0.3 rho=0.8 noise=0.1 n=40 seed=8 total=1.0000 trajectory=0.9087 trajectory_cov=0.9103 index=1.0562 loading=1.1960 planted=0.5892 oracle=0.4912
+g=0.3 rho=0.8 noise=0.1 n=40 seed=9 total=1.0000 trajectory=0.9955 trajectory_cov=0.9955 index=1.0022 loading=0.9964 planted=0.9025 oracle=0.8927
+CELL g=0.3 rho=0.8 noise=0.1 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=0.978[0.184,5.104]>76/180 trajectory_cov=0.977[0.184,5.090]>75/180 index=1.001[0.214,9.293]>91/180 loading=1.010[0.237,5.290]>98/180 planted=0.696[0.146,1.259]>19/180 oracle=0.576[0.094,1.000]>0/180 s=109
+CELL g=0.3 rho=0.8 noise=0.1 n=40 against trajectory: total=1.022[0.196,5.449]>103/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.798,1.005]>13/180 index=1.139[0.474,4.565]>130/180 loading=1.085[0.362,5.382]>123/180 planted=0.633[0.167,1.208]>10/180 oracle=0.521[0.098,1.000]>0/180 s=109
+g=0.3 rho=0.8 noise=0.1 n=80 seed=0 total=1.0000 trajectory=0.9250 trajectory_cov=0.9250 index=0.9246 loading=0.8619 planted=0.5737 oracle=0.4799
+g=0.3 rho=0.8 noise=0.1 n=80 seed=1 total=1.0000 trajectory=0.8945 trajectory_cov=0.8970 index=1.2165 loading=1.0610 planted=0.4695 oracle=0.3219
+g=0.3 rho=0.8 noise=0.1 n=80 seed=2 total=1.0000 trajectory=0.8582 trajectory_cov=0.8581 index=0.9748 loading=1.0638 planted=0.3429 oracle=0.2586
+g=0.3 rho=0.8 noise=0.1 n=80 seed=3 total=1.0000 trajectory=0.9966 trajectory_cov=0.9966 index=0.8831 loading=0.8713 planted=0.8335 oracle=0.8324
+g=0.3 rho=0.8 noise=0.1 n=80 seed=4 total=1.0000 trajectory=0.8336 trajectory_cov=0.8341 index=0.9943 loading=0.8701 planted=0.3811 oracle=0.2720
+g=0.3 rho=0.8 noise=0.1 n=80 seed=5 total=1.0000 trajectory=0.8791 trajectory_cov=0.8772 index=1.1891 loading=1.0293 planted=0.5678 oracle=0.5511
+g=0.3 rho=0.8 noise=0.1 n=80 seed=6 total=1.0000 trajectory=0.5894 trajectory_cov=0.5894 index=0.9692 loading=0.9682 planted=0.4116 oracle=0.2677
+g=0.3 rho=0.8 noise=0.1 n=80 seed=7 total=1.0000 trajectory=0.8659 trajectory_cov=0.8716 index=1.0102 loading=0.9411 planted=0.4514 oracle=0.2802
+g=0.3 rho=0.8 noise=0.1 n=80 seed=8 total=1.0000 trajectory=0.8277 trajectory_cov=0.8257 index=0.9045 loading=0.7305 planted=0.3778 oracle=0.2909
+g=0.3 rho=0.8 noise=0.1 n=80 seed=9 total=1.0000 trajectory=0.8878 trajectory_cov=0.8878 index=0.9671 loading=1.0287 planted=0.4750 oracle=0.4139
+CELL g=0.3 rho=0.8 noise=0.1 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=0.881[0.202,4.154]>72/180 trajectory_cov=0.881[0.202,4.156]>72/180 index=0.970[0.254,6.197]>85/180 loading=0.957[0.218,5.535]>86/180 planted=0.526[0.130,1.059]>9/180 oracle=0.401[0.042,0.996]>0/180 s=117
+CELL g=0.3 rho=0.8 noise=0.1 n=80 against trajectory: total=1.135[0.241,4.947]>108/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.971,1.013]>47/180 index=1.212[0.402,3.936]>141/180 loading=1.102[0.411,4.991]>119/180 planted=0.568[0.148,1.061]>4/180 oracle=0.443[0.078,0.998]>0/180 s=117
+g=0.3 rho=0.8 noise=0.5 n=40 seed=0 total=1.0000 trajectory=1.0548 trajectory_cov=1.0548 index=1.0812 loading=1.1351 planted=1.0150 oracle=0.2640
+g=0.3 rho=0.8 noise=0.5 n=40 seed=1 total=1.0000 trajectory=0.9875 trajectory_cov=0.9875 index=1.2465 loading=1.0295 planted=0.8887 oracle=0.3199
+g=0.3 rho=0.8 noise=0.5 n=40 seed=2 total=1.0000 trajectory=1.0221 trajectory_cov=1.0204 index=1.1527 loading=1.0411 planted=0.9695 oracle=0.3098
+g=0.3 rho=0.8 noise=0.5 n=40 seed=3 total=1.0000 trajectory=1.0211 trajectory_cov=1.0263 index=1.0551 loading=1.0122 planted=0.9644 oracle=0.9069
+g=0.3 rho=0.8 noise=0.5 n=40 seed=4 total=1.0000 trajectory=0.9793 trajectory_cov=0.9793 index=1.1002 loading=0.9631 planted=0.7722 oracle=0.3922
+g=0.3 rho=0.8 noise=0.5 n=40 seed=5 total=1.0000 trajectory=1.0760 trajectory_cov=1.0760 index=0.9977 loading=1.0183 planted=0.9531 oracle=0.2914
+g=0.3 rho=0.8 noise=0.5 n=40 seed=6 total=1.0000 trajectory=0.9147 trajectory_cov=0.9147 index=1.0325 loading=1.0915 planted=0.8898 oracle=0.1920
+g=0.3 rho=0.8 noise=0.5 n=40 seed=7 total=1.0000 trajectory=1.0298 trajectory_cov=1.0298 index=1.0909 loading=1.0467 planted=0.8819 oracle=0.2313
+g=0.3 rho=0.8 noise=0.5 n=40 seed=8 total=1.0000 trajectory=1.0435 trajectory_cov=1.0435 index=1.2899 loading=1.0347 planted=0.8737 oracle=0.2907
+g=0.3 rho=0.8 noise=0.5 n=40 seed=9 total=1.0000 trajectory=1.0128 trajectory_cov=1.0128 index=1.0433 loading=0.9822 planted=0.9645 oracle=0.6539
+CELL g=0.3 rho=0.8 noise=0.5 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.024[0.469,3.955]>102/180 trajectory_cov=1.025[0.469,3.955]>102/180 index=1.094[0.428,4.298]>111/180 loading=1.023[0.408,2.306]>99/180 planted=0.917[0.412,1.680]>54/180 oracle=0.332[0.074,0.987]>0/180 s=119
+CELL g=0.3 rho=0.8 noise=0.5 n=40 against trajectory: total=0.977[0.253,2.132]>78/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.941,1.016]>4/180 index=1.037[0.623,2.703]>109/180 loading=1.017[0.280,1.891]>100/180 planted=0.859[0.262,1.368]>37/180 oracle=0.306[0.073,0.984]>0/180 s=119
+g=0.3 rho=0.8 noise=0.5 n=80 seed=0 total=1.0000 trajectory=1.0735 trajectory_cov=1.0735 index=1.0435 loading=0.9734 planted=0.8967 oracle=0.2468
+g=0.3 rho=0.8 noise=0.5 n=80 seed=1 total=1.0000 trajectory=1.0574 trajectory_cov=1.0574 index=1.1256 loading=1.0706 planted=0.9092 oracle=0.3052
+g=0.3 rho=0.8 noise=0.5 n=80 seed=2 total=1.0000 trajectory=0.9676 trajectory_cov=0.9676 index=1.0786 loading=0.9787 planted=0.8811 oracle=0.2910
+g=0.3 rho=0.8 noise=0.5 n=80 seed=3 total=1.0000 trajectory=0.9996 trajectory_cov=0.9996 index=0.9891 loading=0.9505 planted=0.9030 oracle=0.7014
+g=0.3 rho=0.8 noise=0.5 n=80 seed=4 total=1.0000 trajectory=1.0685 trajectory_cov=1.0685 index=1.0912 loading=1.0563 planted=0.8244 oracle=0.2233
+g=0.3 rho=0.8 noise=0.5 n=80 seed=5 total=1.0000 trajectory=0.9837 trajectory_cov=0.9837 index=1.0972 loading=1.0149 planted=0.8829 oracle=0.3592
+g=0.3 rho=0.8 noise=0.5 n=80 seed=6 total=1.0000 trajectory=0.9942 trajectory_cov=0.9942 index=1.0804 loading=1.0200 planted=0.9076 oracle=0.1807
+g=0.3 rho=0.8 noise=0.5 n=80 seed=7 total=1.0000 trajectory=1.1510 trajectory_cov=1.1507 index=1.0478 loading=1.1457 planted=0.9341 oracle=0.1992
+g=0.3 rho=0.8 noise=0.5 n=80 seed=8 total=1.0000 trajectory=0.8689 trajectory_cov=0.8689 index=1.0186 loading=0.9223 planted=0.7989 oracle=0.2362
+g=0.3 rho=0.8 noise=0.5 n=80 seed=9 total=1.0000 trajectory=1.0045 trajectory_cov=1.0052 index=1.0663 loading=1.0284 planted=0.7907 oracle=0.3062
+CELL g=0.3 rho=0.8 noise=0.5 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.006[0.420,2.511]>97/180 trajectory_cov=1.006[0.420,2.511]>97/180 index=1.076[0.460,2.476]>108/180 loading=1.014[0.419,2.571]>94/180 planted=0.884[0.347,1.292]>33/180 oracle=0.283[0.052,0.910]>0/180 s=127
+CELL g=0.3 rho=0.8 noise=0.5 n=80 against trajectory: total=0.994[0.398,2.384]>83/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.924,1.007]>6/180 index=1.064[0.571,1.906]>113/180 loading=1.001[0.479,1.611]>90/180 planted=0.797[0.363,1.312]>22/180 oracle=0.260[0.059,0.960]>0/180 s=127
+g=0.3 rho=0.8 noise=2.0 n=40 seed=0 total=1.0000 trajectory=1.0373 trajectory_cov=1.0373 index=1.0371 loading=0.9746 planted=0.9813 oracle=0.2016
+g=0.3 rho=0.8 noise=2.0 n=40 seed=1 total=1.0000 trajectory=1.0582 trajectory_cov=1.0582 index=1.0602 loading=1.0133 planted=0.9916 oracle=0.2406
+g=0.3 rho=0.8 noise=2.0 n=40 seed=2 total=1.0000 trajectory=0.9988 trajectory_cov=0.9988 index=1.0532 loading=1.0000 planted=1.0284 oracle=0.2268
+g=0.3 rho=0.8 noise=2.0 n=40 seed=3 total=1.0000 trajectory=1.0743 trajectory_cov=1.0743 index=1.0407 loading=1.0045 planted=0.9898 oracle=0.3228
+g=0.3 rho=0.8 noise=2.0 n=40 seed=4 total=1.0000 trajectory=1.0494 trajectory_cov=1.0494 index=1.0214 loading=1.0606 planted=0.9228 oracle=0.2779
+g=0.3 rho=0.8 noise=2.0 n=40 seed=5 total=1.0000 trajectory=0.9889 trajectory_cov=0.9889 index=0.9864 loading=1.0176 planted=0.9393 oracle=0.2030
+g=0.3 rho=0.8 noise=2.0 n=40 seed=6 total=1.0000 trajectory=1.0640 trajectory_cov=1.0640 index=1.0396 loading=1.0100 planted=0.9831 oracle=0.2227
+g=0.3 rho=0.8 noise=2.0 n=40 seed=7 total=1.0000 trajectory=1.0419 trajectory_cov=1.0321 index=0.9803 loading=0.9375 planted=0.9329 oracle=0.1705
+g=0.3 rho=0.8 noise=2.0 n=40 seed=8 total=1.0000 trajectory=1.0087 trajectory_cov=1.0087 index=0.9858 loading=1.0518 planted=0.9900 oracle=0.1976
+g=0.3 rho=0.8 noise=2.0 n=40 seed=9 total=1.0000 trajectory=1.0164 trajectory_cov=1.0164 index=1.0938 loading=1.0395 planted=1.0292 oracle=0.3106
+CELL g=0.3 rho=0.8 noise=2.0 n=40 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.036[0.411,2.379]>99/180 trajectory_cov=1.032[0.411,2.379]>99/180 index=1.029[0.603,2.190]>106/180 loading=1.010[0.655,2.496]>99/180 planted=0.982[0.626,2.465]>73/180 oracle=0.229[0.074,0.935]>0/180 s=129
+CELL g=0.3 rho=0.8 noise=2.0 n=40 against trajectory: total=0.965[0.420,2.435]>81/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.982,1.000]>0/180 index=1.012[0.511,2.161]>99/180 loading=0.984[0.560,2.091]>82/180 planted=0.966[0.485,1.994]>76/180 oracle=0.225[0.069,0.898]>0/180 s=129
+g=0.3 rho=0.8 noise=2.0 n=80 seed=0 total=1.0000 trajectory=0.9293 trajectory_cov=0.9293 index=0.9662 loading=0.9939 planted=0.9569 oracle=0.1619
+g=0.3 rho=0.8 noise=2.0 n=80 seed=1 total=1.0000 trajectory=1.0736 trajectory_cov=1.0736 index=1.0550 loading=1.0168 planted=0.9883 oracle=0.1568
+g=0.3 rho=0.8 noise=2.0 n=80 seed=2 total=1.0000 trajectory=1.0475 trajectory_cov=1.0475 index=0.9918 loading=1.0256 planted=0.9745 oracle=0.1424
+g=0.3 rho=0.8 noise=2.0 n=80 seed=3 total=1.0000 trajectory=1.0472 trajectory_cov=1.0472 index=1.0794 loading=1.0234 planted=0.9507 oracle=0.2820
+g=0.3 rho=0.8 noise=2.0 n=80 seed=4 total=1.0000 trajectory=1.0435 trajectory_cov=1.0435 index=1.0948 loading=1.0590 planted=0.9790 oracle=0.1596
+g=0.3 rho=0.8 noise=2.0 n=80 seed=5 total=1.0000 trajectory=1.0029 trajectory_cov=1.0029 index=1.0330 loading=0.9924 planted=0.9456 oracle=0.1969
+g=0.3 rho=0.8 noise=2.0 n=80 seed=6 total=1.0000 trajectory=1.0098 trajectory_cov=1.0098 index=0.9629 loading=1.0044 planted=0.9499 oracle=0.1261
+g=0.3 rho=0.8 noise=2.0 n=80 seed=7 total=1.0000 trajectory=1.0100 trajectory_cov=1.0100 index=1.0538 loading=1.0317 planted=1.0323 oracle=0.1361
+g=0.3 rho=0.8 noise=2.0 n=80 seed=8 total=1.0000 trajectory=1.0299 trajectory_cov=1.0299 index=1.0284 loading=1.0644 planted=0.9631 oracle=0.1734
+g=0.3 rho=0.8 noise=2.0 n=80 seed=9 total=1.0000 trajectory=1.0300 trajectory_cov=1.0300 index=0.9790 loading=0.9809 planted=0.9635 oracle=0.2001
+CELL g=0.3 rho=0.8 noise=2.0 n=80 against total: total=1.000[1.000,1.000]>0/180 trajectory=1.012[0.702,1.507]>104/180 trajectory_cov=1.012[0.702,1.507]>104/180 index=1.033[0.607,1.494]>100/180 loading=1.027[0.636,1.651]>102/180 planted=0.967[0.608,1.487]>74/180 oracle=0.168[0.046,0.753]>0/180 s=136
+CELL g=0.3 rho=0.8 noise=2.0 n=80 against trajectory: total=0.988[0.664,1.424]>76/180 trajectory=1.000[1.000,1.000]>0/180 trajectory_cov=1.000[0.997,1.002]>2/180 index=1.005[0.654,1.420]>94/180 loading=1.002[0.652,1.627]>91/180 planted=0.942[0.592,1.551]>58/180 oracle=0.166[0.048,0.749]>0/180 s=136
+# done in 136 s
