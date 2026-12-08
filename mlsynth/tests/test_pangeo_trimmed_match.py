@@ -11,6 +11,7 @@ against the reference implementation's own test fixtures (google/trimmed_match,
 from __future__ import annotations
 
 import math
+import re
 from fractions import Fraction
 
 import numpy as np
@@ -727,7 +728,52 @@ class TestFitPaper:
         assert fit.ci_lower < 2.0 < fit.ci_upper
 
 
+#: Values that are not one of the two rules: near misses, other text, and objects that are not text,
+#: among them numpy arrays, which compare to a string elementwise.
+_NOT_A_RULE = st.one_of(
+    st.sampled_from(["Paper", "REFERENCE", "Reference", " paper", "reference\n", "papers", "ref",
+                     "google", "normal", ""]),
+    st.text(max_size=12),
+    st.none(), st.booleans(), st.integers(), st.floats(), st.binary(max_size=8),
+    st.lists(st.sampled_from(["paper", "reference"]), max_size=3),
+    st.lists(st.sampled_from(["paper", "reference"]), max_size=3).map(np.array),
+    st.sampled_from(["paper", "reference"]).map(np.array),
+).filter(lambda r: not (isinstance(r, str) and r in ("paper", "reference")))
+
+
 class TestFailures:
+    @pytest.mark.parametrize("rule", ["Reference", "PAPER", "google", "", "paper ", None, 1, b"paper",
+                                      np.array("paper")],
+                             ids=["capitalised", "upper-case", "other", "empty", "padded", "none", "int",
+                                  "bytes", "zero-d-array"])
+    def test_unknown_rule(self, rule):
+        """Failure: a rule other than 'paper' or 'reference' is refused and named, not fitted as the paper's."""
+        y, x = [1.0, 10.0, 3.0, 8.0], [1.0, 5.0, 2.0, 5.0]
+        for call in (lambda: fit_trimmed_match(y, x, rule=rule),
+                     lambda: critical_value(0.9, 20, 3, rule),
+                     lambda: trim_count(0.1, 20, rule)):
+            with pytest.raises(MlsynthConfigError, match=re.escape(repr(rule))) as info:
+                call()
+            assert "'paper' or 'reference'" in str(info.value)
+
+    def test_the_rule_is_checked_before_the_data(self):
+        """Failure: the data's checks depend on the rule (the reference's spend floor), so the rule is checked first."""
+        for y, x in (([1.0], [0.0]), ([1.0, 2.0], [1.0]), ([np.nan, 1.0], [1.0, 1.0])):
+            with pytest.raises(MlsynthConfigError, match="'Reference'"):
+                fit_trimmed_match(y, x, rule="Reference")
+
+    @settings(**_SETTINGS)
+    @given(_NOT_A_RULE, st.lists(st.floats(), max_size=6), st.lists(st.floats(), max_size=6),
+           st.floats(), st.integers(-5, 50), st.integers(-5, 50), st.floats())
+    def test_property_an_unknown_rule_is_refused_whatever_the_data(self, rule, y, x, level, n, m, rate):
+        """Property: at each entry point and on every input, an unknown rule raises MlsynthConfigError naming it."""
+        for call in (lambda: fit_trimmed_match(y, x, rule=rule),
+                     lambda: critical_value(level, n, m, rule),
+                     lambda: trim_count(rate, n, rule)):
+            with pytest.raises(MlsynthConfigError) as info:
+                call()
+            assert repr(rule) in str(info.value)
+
     def test_length_mismatch(self):
         with pytest.raises(MlsynthDataError, match="same length"):
             fit_trimmed_match([1.0, 2.0], [1.0])

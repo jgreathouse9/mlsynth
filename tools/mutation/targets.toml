@@ -28342,6 +28342,45 @@ timeout = 300.0
   replace = "        if d < best_d:"
   models = "roots whose D differ by rounding only ordered by that rounding, not tied to the smallest as eq. (5.4)'s rule states"
 
+  [[target.mutant]]
+  id = "fit-takes-an-unknown-rule-as-the-papers"
+  find = """    _check_rule(rule)
+    y, x = _validate(y, x, rule)"""
+  replace = """    y, x = _validate(y, x, rule)"""
+  models = "fit_trimmed_match without its rule check, so a misspelt rule such as 'Reference' is fitted under the paper's rules and returned as the paper's fit"
+
+  [[target.mutant]]
+  id = "fit-checks-the-data-before-the-rule"
+  find = """    _check_rule(rule)
+    y, x = _validate(y, x, rule)"""
+  replace = """    y, x = _validate(y, x, rule)
+    _check_rule(rule)"""
+  models = "the rule checked after the data, whose spend floor depends on it, so an unknown rule with too few pairs or unequal lengths reports the data error and the batch, which checks the rule first, reports a different one"
+
+  [[target.mutant]]
+  id = "critical-value-takes-an-unknown-rule-as-the-papers"
+  find = """    _check_rule(rule)
+    if rule == "reference":
+        return float(stats.norm.ppf(0.5 + 0.5 * level))"""
+  replace = """    if rule == "reference":
+        return float(stats.norm.ppf(0.5 + 0.5 * level))"""
+  models = "critical_value without its rule check, so any rule but 'reference' gets the Student t quantile"
+
+  [[target.mutant]]
+  id = "trim-count-takes-an-unknown-rule-as-the-papers"
+  find = """    _check_rule(rule)
+    if rule == "reference":
+        return int(math.ceil(rate * n))"""
+  replace = """    if rule == "reference":
+        return int(math.ceil(rate * n))"""
+  models = "trim_count without its rule check, so any rule but 'reference' gets the paper's rounding of n times the rate"
+
+  [[target.mutant]]
+  id = "rule-compared-without-checking-it-is-text"
+  find = "    if not isinstance(rule, str) or rule not in _RULES:"
+  replace = "    if rule not in _RULES:"
+  models = "the rule compared to the two names without checking it is text, so a numpy array holding 'paper' compares equal elementwise and is fitted as the paper's rule, and an array of two names raises numpy's ambiguous truth value error, not MlsynthConfigError"
+
 [[target]]
 name = "pangeo-trimmed-match-batch"
 module-path = "mlsynth/utils/pangeo_helpers/trimmed_match.py"
@@ -28503,6 +28542,21 @@ timeout = 300.0
   find = "        r = int(rows[0])"
   replace = "        r = int(rows[-1])"
   models = "the error for the last failing draw raised instead of the first, which names a different trim when the draws fail at different rates"
+
+  [[target.mutant]]
+  id = "batch-takes-an-unknown-rule-as-the-papers"
+  find = """    _check_rule(rule)
+    Y, x = _batch_inputs(Y, x)"""
+  replace = """    Y, x = _batch_inputs(Y, x)"""
+  models = "fit_trimmed_match_batch without its rule check, so a misspelt rule is fitted under the paper's rules and the result is labelled with the misspelling"
+
+  [[target.mutant]]
+  id = "batch-checks-the-responses-before-the-rule"
+  find = """    _check_rule(rule)
+    Y, x = _batch_inputs(Y, x)"""
+  replace = """    Y, x = _batch_inputs(Y, x)
+    _check_rule(rule)"""
+  models = "the batch's rule checked after the shape of the responses and the spend, so an unknown rule with malformed data reports the data error"
 
 [[target]]
 name = "pangeo-trimmed-match-skip"

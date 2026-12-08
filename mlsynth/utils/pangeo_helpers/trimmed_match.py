@@ -59,7 +59,7 @@ and the same result per draw as :func:`fit_trimmed_match`.
 from __future__ import annotations
 
 import math
-from typing import List, Literal, Optional, Sequence, Tuple
+from typing import List, Literal, Optional, Sequence, Tuple, get_args
 
 import numpy as np
 from scipy import stats
@@ -68,6 +68,7 @@ from ...exceptions import MlsynthConfigError, MlsynthDataError
 from .structures import TrimCandidate, TrimmedMatchBatch, TrimmedMatchFit
 
 Rule = Literal["paper", "reference"]
+_RULES = get_args(Rule)
 
 #: Section 6: the trim rate minimises the width of the 100(1 - alpha_0)%
 #: interval, alpha_0 = 0.5.
@@ -141,6 +142,12 @@ def studentized_trimmed_mean(eps: np.ndarray, m: int) -> float:
 # input checks and the two rules' small pieces
 # --------------------------------------------------------------------------
 
+def _check_rule(rule) -> None:
+    """Refuse a rule other than the two: each function below would apply the paper's to it."""
+    if not isinstance(rule, str) or rule not in _RULES:
+        raise MlsynthConfigError(f"rule must be 'paper' or 'reference', not {rule!r}.")
+
+
 def _validate(y, x, rule: Rule = "paper") -> Tuple[np.ndarray, np.ndarray]:
     y = np.asarray(y, dtype=float).ravel()
     x = np.asarray(x, dtype=float).ravel()
@@ -172,7 +179,11 @@ def _check_trim(n: int, m: int) -> None:
 
 
 def critical_value(level: float, n: int, m: int, rule: Rule) -> float:
-    """Threshold c on |T|: Student t with n - 2m - 1 df (paper), normal (reference)."""
+    """Threshold c on |T|: Student t with n - 2m - 1 df (paper), normal (reference).
+
+    Any other ``rule`` raises ``MlsynthConfigError``.
+    """
+    _check_rule(rule)
     if rule == "reference":
         return float(stats.norm.ppf(0.5 + 0.5 * level))
     return float(stats.t.ppf(0.5 + 0.5 * level, n - 2 * m - 1))
@@ -185,8 +196,9 @@ def trim_count(rate: float, n: int, rule: Rule) -> int:
     such as 0.07 with n = 100 trims 7 pairs, not the 8 that 0.07's binary value
     gives. Under ``"reference"`` it is the reference's ``ceil(rate * n)`` in
     double precision, which trims 8 pairs a side for the candidate 7/50 at
-    n = 50.
+    n = 50. Any other ``rule`` raises ``MlsynthConfigError``.
     """
+    _check_rule(rule)
     if rule == "reference":
         return int(math.ceil(rate * n))
     return int(math.ceil(round(n * rate, 9)))
@@ -793,7 +805,10 @@ def fit_trimmed_match(
         Largest trim rate the data-driven choice considers.
     rule : {"paper", "reference"}
         Chen and Au's rules, or google/trimmed_match's (module docstring).
+        Any other value raises ``MlsynthConfigError``, before the data are
+        checked, since the data's checks depend on the rule.
     """
+    _check_rule(rule)
     y, x = _validate(y, x, rule)
     n = y.size
     _check_trim_rate(trim_rate, max_trim_rate)
@@ -1041,15 +1056,17 @@ def fit_trimmed_match_batch(
         ``Y`` is not a numeric two-dimensional array, ``x`` is not one real
         number, or the rows' fits would raise one.
     MlsynthConfigError
-        The rows' fits would raise one: a fixed trim rate above
+        ``rule`` is neither ``"paper"`` nor ``"reference"``, whatever the
+        data; or the rows' fits would raise one: a fixed trim rate above
         ``max_trim_rate``, or above the reference's cap.
     """
+    _check_rule(rule)
     Y, x = _batch_inputs(Y, x)
     R, n = Y.shape
     xrow = np.full(n, x)
     kw = dict(level=level, trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)
-    # the rows' fits check, in their order: the first row with the shared
-    # inputs, the arguments, then each later row's responses
+    # the rows' fits check, in their order: the rule, the first row with the
+    # shared inputs, the other arguments, then each later row's responses
     _validate(Y[0] if R else np.zeros(n), xrow, rule)
     _check_trim_rate(trim_rate, max_trim_rate)
     if rule == "reference":
