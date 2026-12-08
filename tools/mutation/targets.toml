@@ -28717,7 +28717,8 @@ timeout = 900.0
   find = '''                if (y[b] - y[a]) / (x[b] - x[a]) > now:
                     continue
 '''
-  replace = ""
+  replace = '''                pass
+'''
   models = "a neighbour pair swapped the moment the repair stack reaches it, before its own crossing, so the order runs ahead of theta"
 
   [[target.mutant]]
