@@ -1212,6 +1212,81 @@ in its spend over that larger change (Assumptions 1 and 4). The roadmap's phase
 `python -m benchmarks.studies.supergeo.exclusion_tm <example_data_for_design.csv>`
 prints both tables.
 
+### Choosing the count
+
+Trimmed Match Design chooses how many pairs to drop by cross-validation
+(google/trimmed_match at commit 0be85523, `trimmed_match_design.py`). It pairs
+the geos on the days before an evaluation window, orders the pairs by distance
+and drops them from the farthest, keeping at least 10. For each budget it
+recommends the count of least cost-adjusted RMSE, the first among ties: the
+RMSE of the iROAS estimate over the share of the window's spend that the kept
+geos carry (`util.create_output_table`). With `use_cross_validation=True`, its
+default, the pairs are formed without the evaluation window, and the design it
+recommends keeps those pairs; with `False` they are formed on both.
+
+`exclusion_cv.py` asks which count, applied to which pairs, does best on days
+no rule sees. A design is scored on a window by c = sqrt(sum over the kept pairs
+of D_k^2) / S, D_k the pair's response difference over the window and S the
+kept geos' spend in it. At a fixed budget B the ratio estimator's RMSE is
+sqrt(sum D_k^2) / B (Chen et al. 2023, eq. 3), so c is Trimmed Match Design's
+cost-adjusted RMSE up to a constant of the window. Each split has a validation
+window V of 28 days and a test window T of the 28 days after it; V starts on
+2020-06-02 and every 14 days after, twelve splits in all. Two families of
+designs are formed on the response totals, one design for each count from 0 to
+77 of the 87 pairs: G on the days before V and F on the days before T. Each rule
+picks a count and a family, and its design is scored on T:
+
+| rule | design | count |
+| --- | --- | --- |
+| `cv` | F | least c of G on V |
+| `cv_kept` | G | the same (Trimmed Match Design's default) |
+| `in_v` | F | least c of F on V (`use_cross_validation=False`) |
+| `in_design` | F | least c of F on every day before T (in sample) |
+| `none` | F | 0 |
+| `oracle` | F | least c of F on T (hindsight) |
+
+The ratio of each design's c on T to that of F's full pairing, as the median
+over the twelve splits with the range in brackets, the splits where it is above
+1, and the median count:
+
+| rule | optimum: ratio | above 1 | count | nested: ratio | above 1 | count |
+| --- | --- | --- | --- | --- | --- | --- |
+| `cv` | 0.683 [0.09, 1.41] | 3 | 9 | 0.686 [0.09, 4.77] | 4 | 52 |
+| `cv_kept` | 0.290 [0.07, 1.93] | 3 | 9 | 0.216 [0.06, 2.08] | 2 | 52 |
+| `in_v` | 0.344 [0.09, 1.21] | 2 | 2 | 0.184 [0.06, 1.22] | 1 | 38 |
+| `in_design` | 0.906 [0.09, 14.74] | 6 | 77 | 0.441 [0.09, 5.33] | 5 | 77 |
+| `oracle` | 0.292 [0.08, 0.85] | 0 | 9 | 0.148 [0.06, 0.94] | 0 | 52 |
+
+Three findings.
+
+1. The count chosen in sample drops nearly every pair it may (66 to 77 of 77).
+   On the test window it does worse than dropping none in 6 (optimum) and 5
+   (nested) of the twelve splits, by up to 14.7 times.
+2. A count does not carry from one pairing to another. Cross-validation
+   chooses a count for the pairs formed before V. Applied to the pairs formed
+   on all the data (`cv`), its median ratio is 0.68 under both methods; on the
+   pairs it was chosen for (`cv_kept`), 0.29 and 0.22, lower than `cv` in 8 of
+   the 12 splits under both. The two families' full pairings differ in 4 to 15
+   of the 87 pairs, and at the large counts cross-validation picks they keep few
+   pairs in common: 9 of 18 at 69 dropped, 3 of 10 at 77.
+3. The best count moves from window to window: in hindsight it ranges from 1
+   to 76 pairs (optimum) and from 4 to 77 (nested). `in_v` matches `cv_kept` in
+   median (0.34 and 0.18 against 0.29 and 0.22) and has a smaller worst case
+   (1.21 and 1.22 against 1.93 and 2.08). Each test window is the validation
+   window of the split two on, so a split's oracle count is the `cv` count of
+   the split two after it, and the twelve splits hold about six windows that do
+   not overlap, too few to separate the two rules.
+
+The study differs from Trimmed Match Design in two ways. Its criterion is the
+ratio estimator's, in closed form; Trimmed Match Design simulates the Trimmed
+Match estimator's RMSE, whose trimming discounts a pair that diverges. Its pairs
+are sorted response totals (`exclusion.design_excluding`, both methods), where
+Trimmed Match Design ranks the geos on response and spend, with weights 1 and
+0.01, and drops pairs by that distance.
+
+`python -m benchmarks.studies.supergeo.exclusion_cv <example_data_for_design.csv>`
+prints each split's counts, ratios and shared pairs, and both summaries.
+
 ## Odd-set cuts
 
 Phase 0c's second step (roadmap): the rank-1 cut with multiplier 1/2 on an odd
@@ -1288,7 +1363,14 @@ refusals over a property that draws markets excluded by hand, pairs dropped
 past every pair, and `min_pairs` from 1 to 3. Its targets `supergeo-exclusion`
 (23 mutants) and `supergeo-exclusion-tm` (4) are killed in full; the mutant
 `dummies-pair-with-each-other-free` survived the first run, equivalent while
-every cost is positive, and is killed by signed costs.
+every cost is positive, and is killed by signed costs. The count study
+(`test_exclusion_cv.py`) checks the rolling splits over a property of their
+start, stride, length and the panel's span, each criterion curve against the
+designs it should read and the window it should read them on, that no rule's
+count moves when the test window's data change (and no count of the
+cross-validated designs when the validation window's do), the criterion's
+scaling in response and spend, and the oracle's bound on every rule. Its target
+`supergeo-exclusion-cv` (24 mutants) is killed in full.
 
 ## Running a script and the tests in one tree
 

@@ -2159,16 +2159,25 @@ is evaluated on decides whether the number means anything.
      and voids the inference.
   2. The estimand is restated. The effect reported is the included markets'
      spend-weighted iROAS, named on the result with the markets left out.
-  3. The count is chosen out of sample. The number of pairs dropped is chosen by
-     the cross-validated RMSE on held-out windows above, not by the in-sample
-     cost, which falls with every pair dropped.
+  3. The count is chosen out of sample, with the design it applies to. The
+     number of pairs dropped is chosen by the cross-validated RMSE on held-out
+     windows above, not by the in-sample cost, which falls with every pair
+     dropped, and the design used is the one cross-validated: pairs formed
+     again on more data are cross-validated again. Measured 2026-12-08 on Trimmed
+     Match Design's example geos (`exclusion_cv.py`, README "Choosing the
+     count"): the count chosen in sample drops 66 to 77 of 77 pairs and does
+     worse on the test window than dropping none in 5 or 6 of 12 splits; the
+     cross-validated count carried to pairs formed on all the data has a median
+     test ratio of 0.68 to the full pairing, against 0.29 (re-paired) and 0.22
+     (nested) on the pairs it was chosen for, Trimmed Match Design's default;
+     the best count in hindsight ranges from 1 to 77 across the splits.
   4. The count is bounded and refused when it leaves no design: a stated cap on
      the share of pairs dropped, and an error when the exclusion drops every
      pair, more pairs than the markets form, or leaves fewer than `min_pairs`
      (the study's `exclusion.design_excluding` raises in each case).
   The study (README, "Pair exclusion") compares the two ways of choosing which
-  pairs to keep, nested trimming and the cardinality-optimal pairs; the option
-  waits for the cross-validated count of condition 3.
+  pairs to keep, nested trimming and the cardinality-optimal pairs, and how to
+  choose the count (condition 3); the option is not built.
 - Acceptance: the closed form against simulation on the same windows; a placebo
   study on held-out windows showing whether the cross-validated choices beat the
   in-sample ones in RMSE.
