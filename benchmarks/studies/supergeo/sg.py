@@ -258,15 +258,35 @@ def certify2(z, lo=2, hi=4, add=2000, verbose=True, mip_limit=1200, max_cols=20_
                 rounds=rounds, pool=len(cols), within=m, t_lp=t_lp, t_ub=t_ub, t=time.perf_counter() - t0)
 
 
+def run_highs(h):
+    """Run a HiGHS model and return run()'s status; when HiGHS refuses the model for its thread count, rebuild the
+    thread scheduler and run the model once more.
+
+    HiGHS 1.16 keeps one thread scheduler per thread, built by the first run on that thread at the count the run asks
+    for (the option `threads`; 0 asks for HiGHS's default count). It refuses a later model on the same thread whose
+    `threads` is non-zero and differs from that count before it starts: run() returns kError and the model status stays
+    'Not Set'. The study models pin one thread, so a run at another count earlier on the thread (a default-count solve
+    in another test on the same pytest worker) left them unsolved: certify_exact's root master raised, and dsr's
+    partition MIP returned its warm start with the status 'Not Set'. The rebuild (Highs.resetGlobalScheduler, which
+    waits for the old scheduler's workers to stop) assumes no other HiGHS run is in progress on the thread: the study
+    code runs its models one at a time (test_highs_scheduler.py)."""
+    import highspy                                  # here, not at the top: the rest of sg runs without highspy
+    status = h.run()
+    if status == highspy.HighsStatus.kError and h.getModelStatus() == highspy.HighsModelStatus.kNotset:
+        highspy.Highs.resetGlobalScheduler(True)
+        status = h.run()
+    return status
+
+
 def run_lp(h):
-    """Run a HiGHS model; when the status is not Optimal, run it once more with presolve off.
+    """Run a HiGHS model through run_highs; when the status is not Optimal, run it once more with presolve off.
 
     A 14-market node master (costs from 1.1e-3 to 5.4e7, artificials at 5.37e10) returns 'Solve error'
     from presolve every time and solves without it (presolve_failure_master.json). Returns the status."""
-    h.run()
+    run_highs(h)
     st = h.modelStatusToString(h.getModelStatus())
     if st != "Optimal":
-        h.setOptionValue("presolve", "off"); h.clearSolver(); h.run()
+        h.setOptionValue("presolve", "off"); h.clearSolver(); run_highs(h)
         st = h.modelStatusToString(h.getModelStatus())
     return st
 

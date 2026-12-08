@@ -18247,6 +18247,54 @@ timeout = 600.0
   models = "a master HiGHS's presolve cannot solve reported as a failure: the 14-market node that raised 'Solve error'"
 
 [[target]]
+name = "supergeo-highs-scheduler"
+module-path = "benchmarks/studies/supergeo/sg.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_highs_scheduler.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-scheduler-is-never-rebuilt"
+  find = "        highspy.Highs.resetGlobalScheduler(True)\n        status = h.run()\n"
+  replace = "        status = h.run()\n"
+  models = "the refused model run again on the scheduler that refused it: after a run at another count on the thread every pinned model stays 'Not Set', the root master raises and the partition MIP returns its warm start"
+
+  [[target.mutant]]
+  id = "a-refused-model-is-not-run-again"
+  find = "        highspy.Highs.resetGlobalScheduler(True)\n        status = h.run()\n"
+  replace = "        highspy.Highs.resetGlobalScheduler(True)\n"
+  models = "the scheduler rebuilt and the refusal returned as the result: the refused model is never solved"
+
+  [[target.mutant]]
+  id = "a-refusal-is-not-recognised"
+  find = "    if status == highspy.HighsStatus.kError and h.getModelStatus() == highspy.HighsModelStatus.kNotset:"
+  replace = "    if False:"
+  models = "no refusal recognised: the CI failure on pull request 1278, the root master raising 'Not Set' after a default-count HiGHS run on the same pytest worker"
+
+  [[target.mutant]]
+  id = "every-run-rebuilds-the-scheduler"
+  find = "    if status == highspy.HighsStatus.kError and h.getModelStatus() == highspy.HighsModelStatus.kNotset:"
+  replace = "    if True:"
+  models = "a rebuild and a second run after every run, refused or not: the scheduler torn down under models that were never refused, and every solve run twice"
+
+  [[target.mutant]]
+  id = "the-masters-bypass-the-rebuild"
+  find = "    run_highs(h)\n    st = h.modelStatusToString(h.getModelStatus())"
+  replace = "    h.run()\n    st = h.modelStatusToString(h.getModelStatus())"
+  models = "the master LPs (certify_exact's root, bcp, bnp, rank1) run without the rebuild: a refusal falls into the presolve retry, which clears the solver and its warm basis"
+
+[[target]]
+name = "supergeo-dsr-highs"
+module-path = "benchmarks/studies/supergeo/dsr.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_highs_scheduler.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-partition-mip-bypasses-the-rebuild"
+  find = "    sg.run_highs(h)\n    x = np.array(h.getSolution().col_value)"
+  replace = "    h.run()\n    x = np.array(h.getSolution().col_value)"
+  models = "dsr's partition MIP run without the rebuild: after a run at another count on the thread it returns its warm start with the status 'Not Set', so a repair or final MIP improves nothing"
+
+[[target]]
 name = "supergeo-lpsx"
 module-path = "benchmarks/studies/supergeo/lpsx.py"
 test-command = "python -m pytest benchmarks/studies/supergeo/test_lpsx.py -q -p no:cacheprovider -x"

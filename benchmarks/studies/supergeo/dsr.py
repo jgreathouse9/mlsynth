@@ -139,7 +139,7 @@ def solve_partition(cols, costs, nrow, warm=None, time_limit=10.0, return_status
     if warm is not None:
         sol = highspy.HighsSolution(); x = np.zeros(m); x[list(warm)] = 1.0
         sol.col_value = list(x); h.setSolution(sol)
-    h.run()
+    sg.run_highs(h)
     x = np.array(h.getSolution().col_value)
     status = h.modelStatusToString(h.getModelStatus())
     if x.size == 0:
