@@ -163,6 +163,9 @@ TABLE_START = 1024
 
 _TABLE_MAX = 2 ** 40
 
+#: The work cap when there is none: the largest count the kernel holds.
+_WORK_NONE = np.iinfo(np.int64).max
+
 _U = 2.0 ** -53
 _ETA = 2.0 ** -1074
 
@@ -598,10 +601,13 @@ def _grow(tkey, tdep, tval):  # pragma: no cover - compiled; tested directly
 
 @njit(cache=_CACHE, nogil=True)
 def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - compiled; checked through search
-          fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart):
+          fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart, work_limit):
     """Depth-first search with a volume bound at every node, pruned at the incumbent's gap target
     (:func:`.cover.gap_target` with ``rel`` and ``ab``), and a covered-set table of at most ``tcap`` sets from
-    ``tstart`` slots. Returns (status, best, design positions, nodes, lowest leaf lower bound)."""
+    ``tstart`` slots, stopping before it places a node once ``node_limit`` nodes are placed or its work has reached
+    ``work_limit`` group visits (the groups each bounded node's volume step prices and its bound pass reads, and the
+    open groups scanned to build each child's list). Returns (status, best, design positions, nodes, lowest leaf
+    lower bound, work)."""
     C, W = mem.shape
     Wd = gm.shape[1]
     D = n // 2 + 2
@@ -645,6 +651,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     tgt = _gap_target(best, rel, ab)
     lowest = np.inf
     nodes = 0
+    work = 0
     status = 0
     tmax = 2                                   # the table's most slots: at least twice the sets it holds
     while tmax < 2 * tcap:
@@ -670,7 +677,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 d -= 1
             if d < 0:
                 break
-            if nodes >= node_limit:
+            if nodes >= node_limit or work >= work_limit:
                 status = 1
                 break
             a = cbuf[coff[d] + cpos[d]]
@@ -734,6 +741,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 nb[:buf.size] = buf
                 buf = nb
             o1 = off[d] + nopen[d]
+            work += nopen[d]
             m = 0
             for i in range(nopen[d]):
                 j = buf[off[d] + i]
@@ -769,9 +777,10 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
             s_in = sig[d - 1]
         f_lo = _low(flo[d], fab[d], d)
         target = tgt - f_lo
-        s_out, _, _ = _volume(mem, clo, buf, off[d], nopen[d], unc[d], n, kk, pin, s_in, target, T,
-                              pib, xt, xbar, v, r0, r1, pit, rcv, act, pf, kappa, sup, ins, newp)
+        s_out, _, priced = _volume(mem, clo, buf, off[d], nopen[d], unc[d], n, kk, pin, s_in, target, T,
+                                   pib, xt, xbar, v, r0, r1, pit, rcv, act, pf, kappa, sup, ins, newp)
         L = _bound_at(mem, clo, buf, off[d], nopen[d], pib, s_out, unc[d], n, kk, rcl)
+        work += priced + nopen[d]
         tot = L + f_lo
         tot = tot - (_gam(2) * abs(tot) + _ETA)
         ncand[d] = 0
@@ -836,12 +845,13 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
         for i in range(m):
             cbuf[coff[d] + i] = tmp[order[i]]
         ncand[d] = m
-    return status, best, design[:dsize].copy(), nodes, lowest
+    return status, best, design[:dsize].copy(), nodes, lowest, work
 
 
 def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterations: Optional[int] = None,
            fix: bool = True, progress: Optional[np.ndarray] = None, kappa: Optional[float] = None,
-           rel_gap: float = 0.0, abs_gap: float = 0.0, table_entries: Optional[int] = None) -> CoverSearch:
+           rel_gap: float = 0.0, abs_gap: float = 0.0, table_entries: Optional[int] = None,
+           work_limit: Optional[int] = None) -> CoverSearch:
     """Search the exact covers of the arm by the pool rows ``keep`` for one with at least ``k`` groups whose upper
     bound is below ``best_up``, bounding every node by the volume algorithm from ``root``'s duals (``pi``,
     ``sigma``), at most ``iterations`` steps a node (``ITERATIONS`` when None), dropping groups by reduced cost at
@@ -852,7 +862,15 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     and nothing else, and 0 prices every group at every step. ``rel_gap`` and ``abs_gap`` prune against the
     incumbent's gap target as :func:`.cover.search` does, and ``lower`` is then the least of the last incumbent's
     target and the lowest leaf bound. ``table_entries`` (``TABLE_ENTRIES`` when None, 0 for none) is the most sets
-    the covered-set table holds; it changes the nodes placed and no bound's rigour."""
+    the covered-set table holds; it changes the nodes placed and no bound's rigour.
+
+    ``work_limit`` (None for none) caps the tree's work in group visits, which ``work`` on the result reports: the
+    groups each bounded node's volume step prices and its bound pass reads, and the open groups scanned to build
+    each child's list. A node costs about as much as the groups open at it, which on one panel's windows ran from
+    20 to 600 thousand (60 microseconds to 110 milliseconds a node on the 174-geo Trimmed Match data), so a node cap
+    alone does not bound the time and this does. The tree stops before it places a node once either cap is reached,
+    so a tree stopped by its work is the tree stopped by a node cap at the nodes it placed; the status is then
+    ``"node_limit"`` as well. The count is the same on any machine."""
     if int(node_limit) < 0:
         raise MlsynthConfigError(f"node_limit must be non-negative; got {node_limit}.")
     steps = ITERATIONS if iterations is None else int(iterations)
@@ -869,6 +887,12 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     tcap = int(TABLE_ENTRIES if table_entries is None else table_entries)
     if not 0 <= tcap <= _TABLE_MAX:
         raise MlsynthConfigError(f"table_entries must be from 0 to 2**40; got {tcap}.")
+    if work_limit is None:
+        wlim = _WORK_NONE
+    elif isinstance(work_limit, bool) or not isinstance(work_limit, (int, np.integer)) or work_limit < 0:
+        raise MlsynthConfigError(f"work_limit must be a non-negative integer or None; got {work_limit!r}.")
+    else:
+        wlim = min(int(work_limit), _WORK_NONE)
     prog = cover.new_progress() if progress is None else progress
     base = float(prog[cover.P_TOTAL])
     prog[cover.P_SEARCHES] += 1.0
@@ -884,15 +908,15 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     else:
         n = int(pool.unit_indices.size)
         mem = np.ascontiguousarray(pool.members[keep], dtype=np.int64)
-        st, upper, pos, nodes, lowest = _tree(
+        st, upper, pos, nodes, lowest, work = _tree(
             mem, _group_masks(mem, _words(n)), np.ascontiguousarray(pool.cost_lo[keep], dtype=float),
             np.ascontiguousarray(pool.cost_up[keep], dtype=float), n, int(k),
             np.ascontiguousarray(root.pi, dtype=float), float(max(root.sigma, 0.0)), float(best_up), steps,
             bool(fix), int(node_limit), prog, max(int(PROGRESS_EVERY), 1), kap, float(rel_gap), float(abs_gap), tcap,
-            int(TABLE_START))
+            int(TABLE_START), wlim)
         res = CoverSearch("node_limit" if st else "proved", keep[pos], float(upper),
                           float(min(cover.gap_target(float(upper), float(rel_gap), float(abs_gap)), lowest)),
-                          int(nodes), stage="volume")
+                          int(nodes), stage="volume", work=int(work))
     prog[cover.P_NODES] = float(res.nodes)
     prog[cover.P_TOTAL] = base + float(res.nodes)
     prog[cover.P_INCUMBENT] = res.upper
