@@ -30405,8 +30405,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "errors-not-squared"
-  find = "        msq = np.mean(np.square(_errors(level, contrib.T, signs, x, fit)), axis=1)"
-  replace = "        msq = np.mean(np.abs(_errors(level, contrib.T, signs, x, fit)), axis=1) ** 2"
+  find = "        msq = np.mean(np.square(est), axis=1)"
+  replace = "        msq = np.mean(np.abs(est), axis=1) ** 2"
   models = "the squared mean absolute error in place of the mean square"
 
   [[target.mutant]]
@@ -30417,14 +30417,14 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "median-replaced-by-mean"
-  find = "                                     float(np.median(per)), float(np.max(per)), ratio_rmse))"
-  replace = "                                     float(np.mean(per)), float(np.max(per)), ratio_rmse))"
+  find = "                                     float(np.median(per)), float(np.max(per)), ratio_rmse,"
+  replace = "                                     float(np.mean(per)), float(np.max(per)), ratio_rmse,"
   models = "the windows' mean root mean square reported as their median"
 
   [[target.mutant]]
   id = "largest-window-is-the-last"
-  find = "                                     float(np.median(per)), float(np.max(per)), ratio_rmse))"
-  replace = "                                     float(np.median(per)), float(per[-1]), ratio_rmse))"
+  find = "                                     float(np.median(per)), float(np.max(per)), ratio_rmse,"
+  replace = "                                     float(np.median(per)), float(per[-1]), ratio_rmse,"
   models = "the last window's root mean square reported as the largest"
 
   [[target.mutant]]
@@ -30447,8 +30447,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "chunk-drops-its-last-row"
-  find = "            est = np.concatenate([fit_trimmed_match_batch(Y[i:i + step], x[0], level=SELECTION_LEVEL, **fit).estimate"
-  replace = "            est = np.concatenate([fit_trimmed_match_batch(Y[i:i + step - 1], x[0], level=SELECTION_LEVEL, **fit).estimate"
+  find = "            fits = [fit_trimmed_match_batch(Y[i:i + step], x[0], **fit) for i in range(0, W * R, step)]"
+  replace = "            fits = [fit_trimmed_match_batch(Y[i:i + step - 1], x[0], **fit) for i in range(0, W * R, step)]"
   models = "each batch one row short, so draws go unfitted"
 
   [[target.mutant]]
@@ -30507,33 +30507,99 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "trim-rate-not-passed"
-  find = "    fit = dict(trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
-  replace = "    fit = dict(max_trim_rate=max_trim_rate, rule=rule)"
+  find = "    fit = dict(level=1.0 - power.alpha, trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "    fit = dict(level=1.0 - power.alpha, max_trim_rate=max_trim_rate, rule=rule)"
   models = "a fixed trim rate accepted and recorded while the fits choose their own"
 
   [[target.mutant]]
   id = "rule-not-passed"
-  find = "    fit = dict(trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
-  replace = "    fit = dict(trim_rate=trim_rate, max_trim_rate=max_trim_rate)"
+  find = "    fit = dict(level=1.0 - power.alpha, trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "    fit = dict(level=1.0 - power.alpha, trim_rate=trim_rate, max_trim_rate=max_trim_rate)"
   models = "the reference rule accepted and recorded while the fits run the paper's"
 
   [[target.mutant]]
   id = "max-trim-rate-not-passed"
-  find = "    fit = dict(trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
-  replace = "    fit = dict(trim_rate=trim_rate, rule=rule)"
+  find = "    fit = dict(level=1.0 - power.alpha, trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "    fit = dict(level=1.0 - power.alpha, trim_rate=trim_rate, rule=rule)"
   models = "max_trim_rate accepted and recorded while the fits search to their default"
 
   [[target.mutant]]
   id = "budget-dropped-for-the-program"
-  find = "    return replace(power, program=_attach(power.program, program_sims, mult, power.budget), arms=arms,"
-  replace = "    return replace(power, program=_attach(power.program, program_sims, mult, None), arms=arms,"
+  find = "    return replace(power, program=_attach(power.program, program_sims, power.budget), arms=arms,"
+  replace = "    return replace(power, program=_attach(power.program, program_sims, None), arms=arms,"
   models = "the program's Trimmed Match return left without the analysis's budget"
 
   [[target.mutant]]
   id = "budget-dropped-for-the-arms"
-  find = "        arms[arm] = _attach(curve, sims, mult, power.budget)"
-  replace = "        arms[arm] = _attach(curve, sims, mult, None)"
+  find = "        arms[arm] = _attach(curve, sims, power.budget)"
+  replace = "        arms[arm] = _attach(curve, sims, None)"
   models = "the arms' Trimmed Match returns left without the analysis's budget"
+
+  [[target.mutant]]
+  id = "fits-at-the-selection-level"
+  find = "    fit = dict(level=1.0 - power.alpha, trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "    fit = dict(level=0.5, trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
+  models = "the fits left at the 50% level the trim choice uses, so the MDE is that of a 50% interval, not the reported one"
+
+  [[target.mutant]]
+  id = "fits-at-a-one-sided-level"
+  find = "    fit = dict(level=1.0 - power.alpha, trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
+  replace = "    fit = dict(level=1.0 - 2.0 * power.alpha, trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)"
+  models = "alpha read as a one-sided level, so the two-sided interval the analysis reports is narrower than its level"
+
+  [[target.mutant]]
+  id = "power-target-ignored"
+  find = "    kw = dict(draws=int(draws), seed=int(seed), power=power.power_target, unit_weights=unit_weights, fit=fit)"
+  replace = "    kw = dict(draws=int(draws), seed=int(seed), power=0.8, unit_weights=unit_weights, fit=fit)"
+  models = "the MDE at 80% power whatever power_target the analysis asks"
+
+  [[target.mutant]]
+  id = "mde-is-the-normal-multiplier-times-the-rmse"
+  find = "                                     mde_absolute=_least_effect(lo, hi, power),"
+  replace = "                                     mde_absolute=float(2.8015852181129683 * np.sqrt(np.mean(msq))),"
+  models = "the MDE the normal multiplier times the root mean square error, not that of the interval the analysis reports"
+
+  [[target.mutant]]
+  id = "null-rate-counts-only-upward-rejections"
+  find = "                                     null_rejection_rate=float(np.mean((lo > 0) | (hi < 0)))))"
+  replace = "                                     null_rejection_rate=float(np.mean(lo > 0))))"
+  models = "the rejection rate with no effect counting only intervals above zero, half the two-sided test's"
+
+  [[target.mutant]]
+  id = "closed-interval-read-as-open"
+  find = "                                     null_rejection_rate=float(np.mean((lo > 0) | (hi < 0)))))"
+  replace = "                                     null_rejection_rate=float(np.mean((lo >= 0) | (hi <= 0)))))"
+  models = "an interval that ends at zero counted as excluding it"
+
+  [[target.mutant]]
+  id = "least-effect-not-attained-at-zero"
+  find = "    if np.mean((lo > 0) | (hi < 0)) >= power:"
+  replace = "    if False:"
+  models = "a test that rejects often enough with no effect reported at the first end above zero, not at zero"
+
+  [[target.mutant]]
+  id = "least-effect-counts-at-the-end"
+  find = "    up = np.searchsorted(u, cand, side=\"right\")                 # draws with lo >= -c"
+  replace = "    up = np.searchsorted(u, cand, side=\"left\")                 # draws with lo >= -c"
+  models = "the share counted at an end, where its draw does not yet reject, not just above it, so the infimum is missed"
+
+  [[target.mutant]]
+  id = "least-effect-without-the-draws-below-zero"
+  find = "    hit = np.flatnonzero((up + down) / lo.size >= power)"
+  replace = "    hit = np.flatnonzero(up / lo.size >= power)"
+  models = "draws whose interval lies below zero not counted as detecting the effect"
+
+  [[target.mutant]]
+  id = "least-effect-signed-zero"
+  find = "    return float(abs(cand[hit[0]])) if hit.size else float(\"inf\")"
+  replace = "    return float(cand[hit[0]]) if hit.size else float(\"inf\")"
+  models = "an infimum at the end -0.0 reported as -0.0"
+
+  [[target.mutant]]
+  id = "least-effect-of-the-hulls-upper-ends"
+  find = "    u = np.sort(-lo)"
+  replace = "    u = np.sort(-hi)"
+  models = "the effects a draw starts to reject at read from its upper end, not its lower"
 
   [[target.mutant]]
   id = "draws-may-be-a-bool"
@@ -30596,32 +30662,32 @@ test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_power.py -q -
 timeout = 1200.0
 
   [[target.mutant]]
-  id = "trimmed-return-without-the-multiplier"
-  find = "    return replace(t, mde_iroas=float(mult * t.rmse * post_periods / (budget * spend_per_budget)))"
+  id = "trimmed-return-from-the-rmse"
+  find = "    return replace(t, mde_iroas=float(t.mde_absolute * post_periods / (budget * spend_per_budget)))"
   replace = "    return replace(t, mde_iroas=float(t.rmse * post_periods / (budget * spend_per_budget)))"
-  models = "Trimmed Match's minimum detectable return its error, not the multiplier times it"
+  models = "Trimmed Match's minimum detectable return its error, not the minimum detectable effect of its interval"
 
   [[target.mutant]]
   id = "trimmed-return-per-period"
-  find = "    return replace(t, mde_iroas=float(mult * t.rmse * post_periods / (budget * spend_per_budget)))"
-  replace = "    return replace(t, mde_iroas=float(mult * t.rmse / (budget * spend_per_budget)))"
+  find = "    return replace(t, mde_iroas=float(t.mde_absolute * post_periods / (budget * spend_per_budget)))"
+  replace = "    return replace(t, mde_iroas=float(t.mde_absolute / (budget * spend_per_budget)))"
   models = "Trimmed Match's return computed per post period, not over the horizon"
 
   [[target.mutant]]
   id = "trimmed-return-not-restated-at-a-budget"
-  find = "                          trimmed=_trimmed_with_budget(pt.trimmed, mult, pt.post_periods, budget, c.spend_per_budget))"
+  find = "                          trimmed=_trimmed_with_budget(pt.trimmed, pt.post_periods, budget, c.spend_per_budget))"
   replace = "                          trimmed=pt.trimmed)"
   models = "power_with_budget leaving Trimmed Match's return at nan"
 
   [[target.mutant]]
-  id = "trimmed-budget-without-the-multiplier"
-  find = "        mde = pt.ratio_mde_absolute if estimator == \"ratio\" else self.metadata[\"multiplier\"] * pt.trimmed.rmse"
+  id = "trimmed-budget-from-the-rmse"
+  find = "        mde = pt.ratio_mde_absolute if estimator == \"ratio\" else pt.trimmed.mde_absolute"
   replace = "        mde = pt.ratio_mde_absolute if estimator == \"ratio\" else pt.trimmed.rmse"
   models = "the budget for a Trimmed Match return from its error, not its MDE"
 
   [[target.mutant]]
   id = "trimmed-budget-is-the-ratios"
-  find = "        mde = pt.ratio_mde_absolute if estimator == \"ratio\" else self.metadata[\"multiplier\"] * pt.trimmed.rmse"
+  find = "        mde = pt.ratio_mde_absolute if estimator == \"ratio\" else pt.trimmed.mde_absolute"
   replace = "        mde = pt.ratio_mde_absolute"
   models = "the budget for a Trimmed Match return computed from the ratio's MDE"
 
@@ -30642,6 +30708,18 @@ timeout = 1200.0
   find = "            data[\"program_trimmed_rmse\"] = [pt.trimmed.rmse for pt in self.program.points]"
   replace = "            pass"
   models = "the summary missing the program's simulated error"
+
+  [[target.mutant]]
+  id = "summary-without-the-trimmed-mde"
+  find = "            data[\"program_trimmed_mde_abs\"] = [pt.trimmed.mde_absolute for pt in self.program.points]"
+  replace = "            pass"
+  models = "the summary missing the program's Trimmed Match minimum detectable effect"
+
+  [[target.mutant]]
+  id = "summary-without-the-null-rejection-rate"
+  find = "            data[\"program_trimmed_null_rejection_rate\"] = ["
+  replace = "            data[\"program_trimmed_null_rejection_rate_\"] = ["
+  models = "the summary missing the program's rejection rate with no effect"
 
   [[target.mutant]]
   id = "summary-without-the-programs-trimmed-return"
