@@ -412,3 +412,54 @@ def test_run_pangeo_refuses_spend_of_the_wrong_shape():
 def test_solve_pairs_refuses_a_count_that_leaves_fewer_than_min_pairs():
     with pytest.raises(MlsynthConfigError, match="fewer than min_pairs=2"):
         _check_drop(8, 3, 2, "nested")
+
+
+# --- the rules the mutation run asked for ---------------------------------------------------------------------------
+
+def test_the_dynamic_program_keeps_the_earlier_pair_on_a_tie():
+    # every neighbour pair of 0, 1, 2, 3 costs 1: a strict improvement is needed to pair, so the first is kept
+    assert ppairs._sorted_k_pairs(np.array([0.0, 1.0, 2.0, 3.0]), [1]) == [[(0, 1)]]
+
+
+def _all_pairs(n, score):
+    return [{"members": np.array([a, b]), "score": float(score), "side_a": np.array([a]), "side_b": np.array([b])}
+            for a, b in itertools.combinations(range(n), 2)]
+
+
+def test_the_matcher_keeps_the_count_asked_when_scores_are_negative():
+    # with every pair saving 1, an unpriced dummy-dummy pair would let the matcher keep a third pair
+    (chosen, diag), = ppairs.pair_family(_all_pairs(6, -1.0), np.arange(6), drops=[1], method="optimal")
+    assert len(chosen) == 2 and len(diag["excluded_units"]) == 2
+
+
+def test_the_criterion_is_undefined_below_the_spend_tolerance():
+    chosen = [{"members": np.array([0, 1]), "side_a": np.array([0]), "side_b": np.array([1])}]
+    y = np.array([3.0, 1.0])
+    assert ppairs.holdout_criterion(chosen, y, np.array([1e-12, 0.0])) == float("inf")
+    assert ppairs.holdout_criterion(chosen, y, np.array([1.0, 1.0])) == pytest.approx(1.0)
+
+
+def test_the_curve_is_scored_on_the_held_out_window_and_its_spend():
+    rng = np.random.default_rng(11)
+    Y = _panel(11, 12, T=30)
+    S = rng.uniform(0.5, 3.0, Y.shape)
+    res, _ = _fit(_long(Y, S), objective="supergeo_total", spend_col="spend", exclude_pairs=1,
+                  max_excluded_share=0.5, exclusion_method="optimal")
+    d = res.arm_designs["A"]
+    assert res.metadata["solver_diagnostics"]["A"]["exclusion_method"] == "optimal"
+    b = np.arange(res.metadata["n_estimation"], Y.shape[1])
+    assert res.metadata["n_holdout"] == b.size > 0
+    row = {f"u{i:02d}": i for i in range(Y.shape[0])}
+    y, s = Y[:, b].sum(axis=1), S[:, b].sum(axis=1)
+    chosen = [{"members": np.array([row[u] for u in p.treatment + p.control]),
+               "side_a": np.array([row[u] for u in p.treatment]),
+               "side_b": np.array([row[u] for u in p.control])} for p in d.pairs]
+    assert d.exclusion_criterion[1] == pytest.approx(ppairs.holdout_criterion(chosen, y, s), rel=1e-12)
+
+
+def test_run_pangeo_checks_its_own_scope():
+    from mlsynth.utils.pangeo_helpers.pipeline import run_pangeo
+    from mlsynth.utils.pangeo_helpers.setup import prepare_pangeo_inputs
+    inp = prepare_pangeo_inputs(_long(_panel(0, 12)), "sales", "arm", "unit", "time")
+    with pytest.raises(MlsynthConfigError, match="max_supergeo_size=1"):
+        run_pangeo(inp, max_supergeo_size=2, compute_power=False, exclude_pairs=1)
