@@ -2216,20 +2216,20 @@ American Economic Review 112(12) (2022) 3911-3940.
 - The result. Among stratified randomizations that treat each unit with
   probability one half, the MSE of the difference in means (conditional on the
   covariates) is minimised by ordering the units by the index
-  g(x) = E[Y(1) + Y(0) | X = x] and pairing neighbours (Theorem 1), at any sample
-  size and with heterogeneous effects. The ex post bias variance is
-  (1/4n^2) sum over pairs of (g_a - g_b)^2, minimised by sorting (the
-  Hardy-Littlewood-Polya rearrangement inequality, his Lemma B.1); any
-  stratification is a mixture of matched-pair designs (Lemma 2), so larger strata
-  never do better. With one covariate on which g is monotone, sorting on that
-  covariate is optimal (Theorem 2).
+  g(x) = E[Y(1) + Y(0) | X = x] and pairing neighbours (Theorem 1, p. 3920), at
+  any sample size and with heterogeneous effects. The ex post bias variance is
+  (1/4n^2) sum over pairs of (g_a - g_b)^2 (p. 3919), minimised by sorting (the
+  Hardy-Littlewood-Polya rearrangement inequality, Lemma B.1 of his online
+  appendix); any stratification is a mixture of matched-pair designs (Lemma 2,
+  p. 3918), so larger strata never do better. With one covariate on which g is
+  monotone, sorting on that covariate is optimal (Theorem 2, p. 3921).
 - What it says about the pairs path. `supergeo_total`'s pair cost, the squared
   difference of estimation-window totals, is that variance with the pre-period
   total in place of g: the closed form of jgreathouse9/mlsynth#1115 is Bai's
   "MP base" design, and Theorems 1 and 2 are its citation (added to `pairs.py`
   and the docs page on the odd-case branch).
 - A prognostic objective. The index is unknown, and with homogeneous effects its
-  order is the order of E[Y(0) | X] (his eq. 9), which auxiliary data can
+  order is the order of E[Y(0) | X] (his eq. 9, p. 3922), which auxiliary data can
   estimate. In a geo panel the history is that data: fit a held-out late window
   of the pre-period on earlier windows and covariates, cross-validated (Trimmed
   Match Design's evaluation-window rule), and pair on the fitted index. One
@@ -2350,22 +2350,26 @@ American Economic Review 112(12) (2022) 3911-3940.
   superpopulation estimand, which PANGEO does not report. It returns as a
   candidate with this phase's design half, whose pairs, sorted on a
   prognostic index, are in the order it needs.
-- Unchecked. Bai (2022) has no entry in SOURCES.md, and no copy of it was
-  read for this phase. The statements from it in this section (Theorems 1 and
-  2, Lemmas 2 and B.1, eq. 9, Table 2, Assumption 1), and its citations in
-  `pairs.py`'s module docstring (Theorems
-  1 and 2, Lemma B.1) and on the docs page (the odd-case paragraph, "Bai 2022,
-  Theorems 1 and 2", and the references), stay unchecked until it is.
+- Checked 2026-12-08 against the published paper and its online appendix
+  (`bai2022optimality` in SOURCES.md). The statements from it in this section
+  (Theorems 1 and 2, Lemmas 2 and B.1, eq. 9, Table 2, Assumption 1) and in
+  phase 5d, and its citations in `pairs.py`'s module docstring (Theorems 1 and
+  2, Lemma B.1) and on the docs page (the odd-case paragraph, "Bai 2022,
+  Theorems 1 and 2", and the reference) hold as cited. One citation was
+  corrected: `exclusion.py` cited Theorem 1 for the exchange of four sorted
+  markets, which is the step of Lemma B.1's proof (appendix, p. 6).
 - Several covariates. In Bai's simulations on ten AEJ: Applied RCTs (Table 2,
-  ratios to no stratification): pairs on the baseline outcome alone gave MSE
+  p. 3933: averages over the papers and models of the MSE's ratio to no stratification
+  and of the adjusted t-test's size): pairs on the baseline outcome alone gave MSE
   0.762 and a test of size 4.8% at 5%; Mahalanobis pairs on all covariates gave
   MSE 0.549 but a size of 2.3%, the pairs too far apart for the asymptotics; sets
   of four on the same distance (pair, then pair the pairs by midpoints) restored
   the size to 5.1% at MSE 0.695. Regression adjustment after the fact did not
-  recover what matching gained. If the covariate path stays, it matches in sets
-  of four for inference.
-- Limits. Bai's units are i.i.d. and assigned one at a time, the estimator is the
-  difference in means, and the sample is even. A supergeo (Q >= 2) assigns
+  recover what matching gained (p. 3934). If the covariate path stays, it
+  matches in sets of four for inference.
+- Limits. Bai's units are i.i.d. and treated as units, not clusters (his
+  simulations exclude the RCTs that assign clusters, p. 3929), the estimator is
+  the difference in means, and the sample is even. A supergeo (Q >= 2) assigns
   several geos together, outside his Assumption 1, so nothing here says whether
   supergeos help; PANGEO's analysis is a DiD; geo panels are small and uneven in
   size. The results transfer most directly to Q = 1.
@@ -2523,12 +2527,13 @@ SYNDES's examples already simulate.
   enter its index. At analysis time the test window's weather is observed and
   not affected by treatment, so it enters the DiD/ADID as a control and absorbs
   a shock the design could not see; this differs from the regression adjustment
-  of baseline covariates that Bai (Section V) finds does not recover what
-  matching gains.
+  of baseline covariates that Bai (Section V.A, p. 3934) finds does not recover
+  what matching gains.
 - Several KPIs. The blocking does not depend on the KPI: shared factors and
   weather cancel within a cluster for every KPI at once. The within-cluster index
   does: the primary KPI's index, or matched sets of four on the baselines of all
-  KPIs (Bai, Section V.C, where pairing on one outcome did not help another).
+  KPIs (Bai, Section V.C, pp. 3935-3936, where pairs on the primary outcome's
+  baseline left the secondary outcome's MSE near that of no stratification).
 - The clusters are checked, not assumed. Clusters from geography (census
   divisions, weather zones) and clusters estimated from co-movement (grouped
   fixed effects, Bonhomme and Manresa, Econometrica 83(3), 2015; a grouped
@@ -3854,8 +3859,8 @@ closed form and backtest can start after phase 1 and run beside 2 to 4; its
 Trimmed Match simulations follow phase 6, and phase 6b follows phase 6. The Trimmed Match benchmark (phase 7)
 lands with phase 6. Phases 5b, 5c and 5d follow phase 5's held-out MDE, which
 is their measurement, and 5d uses 5c's test on its clusters. Phase 5e follows phase 5's
-closed form and backtest, needs a spend column, and adds its row to the exact paths of phases 2 and 3 as they land. 5b's inference half is measured and not built; its design
-half, and the pairs path's citation of Bai (2022), wait on a read of that paper. Phase 5f's items go in their listed order; item 4 (the RCA)
+closed form and backtest, needs a spend column, and adds its row to the exact paths of phases 2 and 3 as they land. 5b's inference half is measured and not built; Bai (2022) is read and its
+citations checked, and its design half is next. Phase 5f's items go in their listed order; item 4 (the RCA)
 can run beside 1 to 3, and phase 6's interval is compared against item 2's. Phase 5g's items 1 and 2 go in order, item 3 after 2, item 4 after 2 or with a node budget any time; items 5 and 6 are independent of the rest. The rest of phase 7 after each phase lands. Phase 8 is measured and closed as a note.
 
 ## Risks
