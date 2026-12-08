@@ -755,15 +755,18 @@ def run_pangeo(
             rows_cache.append((rows(e_idx), (rows(e_idx[:h]), rows(e_idx[h:]))))
         return rows_cache[0]
 
+    def _closed_totals(idx):
+        """Each market's total over the estimation window, the closed form's scalar."""
+        Ypre = Y[:, e_idx]
+        return np.array([float(Ypre[[u]].sum()) for u in idx])
+
     def design_units(idx, where):
         """One arm's units, or one stratum's: ``(chosen, diagnostics, MIP report or None, automatic-strata report or
         None, heuristic)``, heuristic when the design carries no certificate."""
         if exclude_pairs != 0:
             return (*_excluding(idx, where), None, None, False)
         if closed_form:
-            Ypre = Y[:, e_idx]
-            totals = np.array([float(Ypre[[u]].sum()) for u in idx])
-            chosen, diag = solve_pairs(None, idx, totals=totals, min_pairs=cell_min_pairs)
+            chosen, diag = solve_pairs(None, idx, totals=_closed_totals(idx), min_pairs=cell_min_pairs)
             # The sorted pairing is the cheapest of all designs, so of those within the gap whenever it is one.
             if spend_gap is None or all(_columns.split_meets_gap(spend_gap[0], c["side_a"], c["side_b"], spend_gap[1])
                                         for c in chosen):
@@ -860,9 +863,7 @@ def run_pangeo(
                 f"PANGEO: exclude_pairs={exclude_pairs} for {where}, past the cap of {cap} of its {n // 2} pairs "
                 f"(max_excluded_share={max_excluded_share}, min_pairs={cell_min_pairs}).")
         if closed_form:
-            Ypre = Y[:, e_idx]
-            totals = np.array([float(Ypre[[u]].sum()) for u in idx])
-            source = dict(candidates=None, totals=totals)
+            source = dict(candidates=None, totals=_closed_totals(idx))
         else:
             source = dict(candidates=score_columns(
                 idx, Y[:, e_idx], max_supergeo_size, objective=objective, weights=weights, cov=cov,
