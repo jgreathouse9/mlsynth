@@ -445,7 +445,7 @@ jobs:
   trimmed-match-ref:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -473,6 +473,10 @@ jobs:
       - name: Run the Trimmed Match estimator cross-check
         run: |
           python -u benchmarks/run_benchmarks.py --case pangeo_trimmed_match_estimator
+
+      - name: Run PANGEO against Trimmed Match Design on held-out windows
+        run: |
+          python -u benchmarks/run_benchmarks.py --case pangeo_vs_tmd
 
   # ---------------------------------------------------------------------------
   # Validation dashboard: create a per-case comparison.csv for every comparison()
