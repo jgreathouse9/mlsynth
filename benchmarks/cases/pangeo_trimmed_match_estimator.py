@@ -37,9 +37,10 @@ Timing (invariant 11, at least as fast as the reference): ``run.sh timing.py`` t
 mlsynth's ``fit_trimmed_match`` is timed on the same panels the same way: the least over five rounds of the mean
 over a round of calls, after one untimed call, with one thread for OpenMP, OpenBLAS and MKL in both processes.
 The check is the largest ratio of mlsynth's time to the reference's over the four sizes, which must not exceed
-1. Measured: 0.17 against 0.20 ms at 20 pairs, 0.9 against 1.0 ms at 87, 5.3 against 6.8 ms at 200 and 37
-against 75 ms at 500 (ratios 0.69 to 0.87 over repeated runs; the reference's own times vary by about 15%
-between runs). On these panels the two choose the same trim rate and estimates agree to 1e-9.
+1. Measured over five runs: 0.15 to 0.21 against 0.19 to 0.22 ms at 20 pairs, 0.78 to 0.93 against 0.98 to
+1.08 ms at 87, 4.1 to 4.5 against 6.6 to 7.3 ms at 200 and 28 to 30 against 72 to 80 ms at 500 (ratios 0.76 to
+0.95, 0.80 to 0.88, 0.58 to 0.64 and 0.37 to 0.40; the reference's own times vary by about 15% between runs). On
+these panels the two choose the same trim rate and estimates agree to 1e-9.
 """
 from __future__ import annotations
 

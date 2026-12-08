@@ -28979,6 +28979,54 @@ timeout = 900.0
 '''
   models = "the root segment's start not moved at a body change, so the next body's roots are searched from where an earlier body's segment began"
 
+  [[target.mutant]]
+  id = "far-end-without-rounding-allowance"
+  find = "        w = max(w, abs(dy0 - t * dx0) + g * (abs(dy0) + abs(t) * abs(dx0)) + 2.0 * ETA,"
+  replace = "        w = max(w, abs(dy0 - t * dx0),"
+  models = "the far gate's end residual at rank m taken as computed, without its rounding allowance, so a segment whose spread the rounding hides is rejected unproved"
+
+  [[target.mutant]]
+  id = "far-reads-one-winsorizing-end"
+  find = "                abs(dy1 - t * dx1) + g * (abs(dy1) + abs(t) * abs(dx1)) + 2.0 * ETA)"
+  replace = "                0.0)"
+  models = "the far gate's spread from the end at rank m alone, when the end at rank n - m - 1 can be the farther, so S_w is underestimated and a segment inside an interval rejected"
+
+  [[target.mutant]]
+  id = "far-spread-at-one-segment-end"
+  find = "    for t in (lo, hi):\n        w = max(w,"
+  replace = "    for t in (lo,):\n        w = max(w,"
+  models = "the far gate's end residuals taken at the segment's left end only, when |w| can be largest at its right end"
+
+  [[target.mutant]]
+  id = "far-spread-not-times-n"
+  find = "    return b_low * b_low * (1.0 - 4.0 * U) - ETA, n * (w * w + ETA) * (1.0 + 4.0 * U)"
+  replace = "    return b_low * b_low * (1.0 - 4.0 * U) - ETA, (w * w + ETA) * (1.0 + 4.0 * U)"
+  models = "S_w bounded by the largest squared end residual, not n times it: one of n terms, so the gate rejects segments inside an interval"
+
+  [[target.mutant]]
+  id = "far-square-underflow-not-covered"
+  find = "    return b_low * b_low * (1.0 - 4.0 * U) - ETA, n * (w * w + ETA) * (1.0 + 4.0 * U)"
+  replace = "    return b_low * b_low * (1.0 - 4.0 * U) - ETA, n * (w * w) * (1.0 + 4.0 * U)"
+  models = "the far gate's squared end residual without the underflow allowance: below the least subnormal it rounds to zero and the spread bound is lost"
+
+  [[target.mutant]]
+  id = "far-ignores-a-sign-change"
+  find = "    if not ((ba > ea and bb > eb) or (ba < -ea and bb < -eb)):\n        return -1.0, 0.0\n    b_low"
+  replace = "    b_low"
+  models = "the far gate bounds B^2 from its ends where B changes sign on the segment, so its least B^2, zero, is overstated and a segment with a root of B rejected"
+
+  [[target.mutant]]
+  id = "far-checks-the-first-threshold-only"
+  find = "                            for j in range(crit.shape[1]):\n                                c = crit[k, j]\n                                if far and"
+  replace = "                            for j in range(min(1, crit.shape[1])):\n                                c = crit[k, j]\n                                if far and"
+  models = "a hull segment rejected when it is far from the first threshold's interval alone, though a larger threshold's interval reaches it"
+
+  [[target.mutant]]
+  id = "far-gate-ignores-the-screen-flag"
+  find = "                        if screen and seg[k] > -np.inf:\n                            m = ms[k]"
+  replace = "                        if seg[k] > -np.inf:\n                            m = ms[k]"
+  models = "the far gate run with the screen off, so screen=False no longer recomputes every segment"
+
 [[target]]
 name = "pangeo-trimmed-match-effects"
 module-path = "mlsynth/utils/pangeo_helpers/effects.py"

@@ -318,6 +318,35 @@ def _wins(dy, dx, order, m, run, k, t, g, n):
     return a, ea, d, ed
 
 
+@njit(cache=_CACHE, inline="always")  # scalar arguments: reaching it costs a tenth of reaching _close
+def _far_bounds(sy, sx, ay, ax, dy0, dx0, dy1, dx1, lo, hi, n, nup):
+    """(b_sq, s_far) on [lo, hi] for a trim whose order is fixed there: b_sq at most the least B(t)^2 and s_far
+    at least the most S_w(t), from the trimmed sums (sy, sx, ay, ax) and the centred data of the two
+    winsorizing ends, (dy0, dx0) at rank m and (dy1, dx1) at rank n - m - 1. b_sq < 0 when B may vanish there.
+
+    Every winsorized residual lies between the two ends' residuals, and a sum of squares about any centre is
+    at least the one about the mean, so S_w(t) <= n max(w_0(t)^2, w_1(t)^2), with w the centred residual
+    dY - t dX; |w| is convex in t, so its most on the segment is at an end. Each |w| at an end errs by at most
+    g = gamma_{6n + 64 + updates} times |dY| + |t| |dX| plus 2 eta, as in :func:`_wins`, and the square and
+    the product by n round twice more, and eta covers the square's underflow (Rump 2010, Theorem 2.1 and
+    eq. 2.3). B is linear, so where its signs at the ends agree with certainty its least magnitude is at an
+    end, as in the hull screen of :func:`_close`.
+    S_w <= n max w^2 is looser than :func:`_wins`'s A, by the spread of the body, but needs no moment."""
+    g = _gamma(6 * n + 64 + nup)
+    ba = sy - lo * sx
+    ea = g * (ay + abs(lo) * ax) + 2.0 * ETA
+    bb = sy - hi * sx
+    eb = g * (ay + abs(hi) * ax) + 2.0 * ETA
+    if not ((ba > ea and bb > eb) or (ba < -ea and bb < -eb)):
+        return -1.0, 0.0
+    b_low = min(abs(ba) - ea, abs(bb) - eb)
+    w = 0.0
+    for t in (lo, hi):
+        w = max(w, abs(dy0 - t * dx0) + g * (abs(dy0) + abs(t) * abs(dx0)) + 2.0 * ETA,
+                abs(dy1 - t * dx1) + g * (abs(dy1) + abs(t) * abs(dx1)) + 2.0 * ETA)
+    return b_low * b_low * (1.0 - 4.0 * U) - ETA, n * (w * w + ETA) * (1.0 + 4.0 * U)
+
+
 @njit(cache=_CACHE)
 def _evaluate(y, x, order, m, t, e, srt, vtol):
     """At candidate t: whether the trimmed sum vanishes (within ``vtol`` of the untrimmed terms' size,
@@ -603,7 +632,7 @@ def _sweep_into(y, x, ms, crit, cand, ck, screen, vtol):
     hulls = np.empty((K, crit.shape[1], 2))
     hulls[:, :, 0] = np.inf
     hulls[:, :, 1] = -np.inf
-    counts = np.zeros(4, np.int64)
+    counts = np.zeros(5, np.int64)
     count = 0
     e = np.empty(n)
     srt = np.empty(n, np.int64)
@@ -689,10 +718,27 @@ def _sweep_into(y, x, ms, crit, cand, ck, screen, vtol):
                             nheld += 1
                     elif seg[k] < now:
                         # a winsorizing end alone: the body and its trimmed sum are unchanged, so only the
-                        # segment the interval is screened on closes
-                        count = _close(y, x, dy, dx, order, ms, k, seg[k], now, run, nup, crit, cmax, hulls,
-                                       cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol, rseg[k],
-                                       False, True)
+                        # segment the interval is screened on closes. Most such segments lie far from every
+                        # interval, which four end values and the trimmed sums prove without the moments
+                        far = False
+                        if screen and seg[k] > -np.inf:
+                            m = ms[k]
+                            i0 = order[m]
+                            i1 = order[n - m - 1]
+                            b_sq, s_far = _far_bounds(run[k, 0], run[k, 1], run[k, 2], run[k, 3], dy[i0], dx[i0],
+                                                      dy[i1], dx[i1], seg[k], now, n, nup[k])
+                            far = b_sq > 0.0
+                            for j in range(crit.shape[1]):
+                                c = crit[k, j]
+                                if far and not np.isnan(c) and not b_sq > _threshold_up(c, n, m, s_far):
+                                    far = False
+                        if far:
+                            counts[2] += 1
+                            counts[4] += 1
+                        else:
+                            count = _close(y, x, dy, dx, order, ms, k, seg[k], now, run, nup, crit, cmax, hulls,
+                                           cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol, rseg[k],
+                                           False, True)
                         seg[k] = now
                 order[r] = b
                 order[r + 1] = a
@@ -799,7 +845,8 @@ def sweep(y, x, ms, crit, screen=True, buffer=0, vtol=VERIFY_TOL):
     verifies), google/trimmed_match's standard error at it, the least and greatest verified roots, the hull of
     |T| <= c per threshold (``hulls[k, j]``, (inf, -inf) where none; the interval is this hull widened to the
     roots), then the verified roots of every trim in increasing order with their trims' indices, and the counts
-    (segments recomputed, swaps, segments closed, root segments closed). The data are first scaled to unit size by powers of two,
+    (segments recomputed, swaps, segments closed, root segments closed, hull segments rejected from
+    their ends alone). The data are first scaled to unit size by powers of two,
     exactly, so the outputs are equivariant under such scalings. ``screen=False`` recomputes every segment;
     ``buffer`` sets the first size of the candidate buffer, which is enlarged and the sweep rerun when it
     overflows; ``vtol`` is the verification tolerance (:data:`VERIFY_TOL`)."""

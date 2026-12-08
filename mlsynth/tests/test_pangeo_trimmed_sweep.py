@@ -334,6 +334,20 @@ class TestSweep:
         np.testing.assert_array_equal(big[5], r * one[5])
         np.testing.assert_array_equal(big[6], one[6])
 
+    def test_far_hull_segments_never_reach_their_moments(self):
+        # a winsorizing-end swap far from every interval is rejected from four end values and the trimmed sums,
+        # counted in counts[4]; with the screen off none is
+        rng = np.random.default_rng(3)
+        n = 60
+        x = rng.lognormal(0, 1, n)
+        y = 2 * x + rng.standard_t(3, n)
+        ms, crits = core._paper_search(n, 0.9, 0.25)
+        *_, on = _run(y, x, ms, crits)
+        *_, off = _run(y, x, ms, crits, screen=False)
+        hull_only = on[2] - on[3]
+        assert on[4] > hull_only / 2 and off[4] == 0
+        assert on[2] == off[2]
+
     def test_the_screen_off_recomputes_every_segment(self):
         rng = np.random.default_rng(3)
         x = rng.lognormal(0, 1, 30)
@@ -501,6 +515,43 @@ class TestBounds:
         lower = (A - eA) - (abs(D) + eD) ** 2 / n * (1.0 + 4.0 * ks.U)
         if math.isfinite(lower):
             assert Fraction(lower) <= S
+
+    @settings(**_SETTINGS)
+    @given(_PANELS, st.data())
+    def test_the_far_bounds_enclose_the_segment_in_exact_arithmetic(self, panel, data):
+        # on a segment between two crossings the order is fixed: b_sq is at most the least B^2 on it and s_far
+        # at least the most S_w, both in exact arithmetic on the data
+        y, x = _arrays(panel)
+        n = y.size
+        m = data.draw(st.integers(0, (n - 2) // 2), label="m")
+        Y, X = [Fraction(v) for v in y], [Fraction(v) for v in x]
+        ts = sorted({(Y[j] - Y[i]) / (X[j] - X[i]) for i in range(n) for j in range(i + 1, n) if X[i] != X[j]})
+        pts = [ts[0] - 4 if ts else Fraction(-4)] + ts + [ts[-1] + 4 if ts else Fraction(4)]
+        s = data.draw(st.integers(0, len(pts) - 2), label="segment")
+        a, b = pts[s], pts[s + 1]
+        lo, hi = float(a + (b - a) / 3), float(a + 2 * (b - a) / 3)
+        assume(a < Fraction(lo) < Fraction(hi) < b)
+        mid = (Fraction(lo) + Fraction(hi)) / 2
+        order = np.array(sorted(range(n), key=lambda i: (Y[i] - mid * X[i], i)), dtype=np.int64)
+        dy, dx = y - y.mean(), x - x.mean()
+        sy, sx, ay, ax = ks._exact(y, x, order, m)
+        i0, i1 = order[m], order[n - m - 1]
+        b_sq, s_far = ks._far_bounds(sy, sx, ay, ax, dy[i0], dx[i0], dy[i1], dx[i1], lo, hi, n, 0)
+        assume(b_sq > 0)  # B may vanish on the segment: no bound is claimed
+        for t in (Fraction(lo), Fraction(hi)):
+            S, B = _exact_winsorized(Y, X, order, m, t)
+            assert B * B >= Fraction(b_sq)
+            if math.isfinite(s_far):
+                assert S <= Fraction(s_far)
+
+    def test_the_far_spread_covers_ends_whose_squares_underflow(self):
+        # end residuals of 1e-170, whose squares are below the least subnormal, beside a trimmed sum of 1
+        b_sq, s_far = ks._far_bounds(1.0, 0.0, 1.0, 0.0, 1e-170, 0.0, -1e-170, 0.0, 0.0, 1.0, 4, 0)
+        assert b_sq > 0 and Fraction(s_far) >= 4 * Fraction(1e-170) ** 2
+
+    def test_the_far_bounds_refuse_a_sign_change(self):
+        # B = 1 - t changes sign on [0, 2]: no lower bound on B^2 away from zero
+        assert ks._far_bounds(1.0, 1.0, 1.0, 1.0, 0.5, 0.5, -0.5, -0.5, 0.0, 2.0, 4, 0)[0] < 0
 
     @pytest.mark.parametrize("qb, qc, want", [
         (-1.0, 2.0, (-1.0, 5.0)),      # 2t + 2 >= 0: t >= -1
