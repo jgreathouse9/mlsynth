@@ -31,11 +31,23 @@ Measured: on all ten cases the trim rate, the trimmed pairs and every candidate 
 same. Estimates, interval ends and standard errors agree to 4e-11 relative on the README example and to 1e-15
 elsewhere. The README example's differences have tied spends, which the reference breaks by perturbing the data by
 2^-40 times a fixed pattern; mlsynth resolves ties exactly, so the two differ by the perturbation's effect.
+
+Timing (invariant 11, at least as fast as the reference): ``run.sh timing.py`` times the reference's
+``TrimmedMatch(y, x, 0.25).Report(0.90, -1.0)`` on seeded heavy-tailed panels of 20, 87, 200 and 500 pairs, and
+mlsynth's ``fit_trimmed_match`` is timed on the same panels the same way: the least over five rounds of the mean
+over a round of calls, after one untimed call, with one thread for OpenMP, OpenBLAS and MKL in both processes.
+The check is the largest ratio of mlsynth's time to the reference's over the four sizes, which must not exceed
+1. Measured over five runs: 0.15 to 0.21 against 0.19 to 0.22 ms at 20 pairs, 0.78 to 0.93 against 0.98 to
+1.08 ms at 87, 4.1 to 4.5 against 6.6 to 7.3 ms at 200 and 28 to 30 against 72 to 80 ms at 500 (ratios 0.76 to
+0.95, 0.80 to 0.88, 0.58 to 0.64 and 0.37 to 0.40; the reference's own times vary by about 15% between runs). On
+these panels the two choose the same trim rate and estimates agree to 1e-9.
 """
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import time
 from pathlib import Path
 
 import numpy as np
@@ -57,6 +69,39 @@ def _reference() -> dict:
             raise RuntimeError(f"trimmed_match reference failed: {out.stderr.strip()[-500:]}")
         _cache["ref"] = json.loads(out.stdout)
     return _cache["ref"]
+
+
+_THREADS = {v: "1" for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS")}
+_ROUNDS = 5
+
+
+def _timing() -> list:
+    """The reference's timing panels and times (run.sh timing.py, one thread), with mlsynth's fit and time on each.
+
+    mlsynth is timed in this process: its fit runs one compiled kernel and no BLAS call, so it uses one thread
+    whatever the counts; the counts are set for the reference's process, whose numpy could otherwise thread."""
+    if "timing" not in _cache:
+        from mlsynth.utils.pangeo_helpers.trimmed_match import fit_trimmed_match
+        out = subprocess.run(["bash", str(_REF / "run.sh"), "timing.py"], capture_output=True, text=True,
+                             env={**os.environ, **_THREADS})
+        if out.returncode == 3:
+            raise BenchmarkSkipped(out.stderr.strip())
+        if out.returncode != 0:
+            raise RuntimeError(f"trimmed_match timing failed: {out.stderr.strip()[-500:]}")
+        rows = json.loads(out.stdout)
+        for r in rows:
+            fit = lambda: fit_trimmed_match(r["y"], r["x"], level=0.90, max_trim_rate=0.25, rule="reference")
+            r["fit"] = fit()
+            reps = max(3, 4000 // r["n"])
+            best = float("inf")
+            for _ in range(_ROUNDS):
+                t = time.perf_counter()
+                for _ in range(reps):
+                    fit()
+                best = min(best, (time.perf_counter() - t) / reps)
+            r["ours_ms"] = 1e3 * best
+        _cache["timing"] = rows
+    return _cache["timing"]
 
 
 def _fits() -> dict:
@@ -93,6 +138,9 @@ def run() -> dict:
         for k, (_, iroas, s) in zip(f.candidates, c["candidates"]):
             cand += [abs(k.estimate - iroas) / max(abs(iroas), s), abs(k.std_error - s) / s]
     readme = fits["readme"]
+    timing = _timing()
+    agree = sum(r["fit"].trim_rate == r["trim_rate"]
+                and abs(r["fit"].estimate - r["estimate"]) <= 1e-9 * max(1.0, abs(r["estimate"])) for r in timing)
     return {
         "n_cases": float(len(cases)),
         "trim_rate_equal": float(same_rate),
@@ -109,6 +157,9 @@ def run() -> dict:
         # descriptors of the colab's analysis of its example data
         "post_test_estimate": fits["post_test"].estimate,
         "post_test_trimmed_per_side": float(fits["post_test"].trimmed_per_side),
+        # invariant 11: the timing panels agree, and mlsynth is at least as fast at every size
+        "timing_panels_agree": float(agree),
+        "max_time_ratio": max(r["ours_ms"] / r["ms"] for r in timing),
     }
 
 
@@ -127,6 +178,9 @@ def comparison() -> dict:
             {"quantity": f"{name}: trimmed pairs", "mlsynth": len(f.trimmed_pairs),
              "reference": len(c["trimmed_pairs"])},
         ]
+    for r in _timing():
+        rows.append({"quantity": f"time per fit, {r['n']} pairs (ms)", "mlsynth": round(r["ours_ms"], 3),
+                     "reference": round(r["ms"], 3)})
     prov = _reference()["provenance"]
     return {
         "rows": rows,
@@ -156,4 +210,7 @@ EXPECTED = {
     "readme_ci_upper": (1.66, 5e-3),
     "post_test_estimate": (0.180412, 1e-6),
     "post_test_trimmed_per_side": (12.0, 0.0),
+    "timing_panels_agree": (4.0, 0.0),
+    # at most 1: mlsynth's time over the reference's, the largest over the four sizes
+    "max_time_ratio": (0.5, 0.5),
 }
