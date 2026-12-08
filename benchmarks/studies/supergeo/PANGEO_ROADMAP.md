@@ -2177,7 +2177,9 @@ is evaluated on decides whether the number means anything.
      (the study's `exclusion.design_excluding` raises in each case).
   The study (README, "Pair exclusion") compares the two ways of choosing which
   pairs to keep, nested trimming and the cardinality-optimal pairs, and how to
-  choose the count (condition 3); the option is not built.
+  choose the count (condition 3). Built as the opt-in `exclude_pairs` (a
+  count or "cv", with `exclusion_method` and `max_excluded_share`), which
+  checks or reports all four conditions (`claude/pangeo-pair-exclusion`).
 - Acceptance: the closed form against simulation on the same windows; a placebo
   study on held-out windows showing whether the cross-validated choices beat the
   in-sample ones in RMSE.
