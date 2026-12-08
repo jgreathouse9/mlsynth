@@ -468,11 +468,45 @@ def solve_streamed(
     :math:`\\max(L, \\min(B, U))` for the certificate's bound B over the survivors and the cutoff U; ``status`` is
     ``"optimal"`` when the survivors' proof finished at or below U, else ``"certified_gap"`` with a
     :class:`.structures.PangeoCertifiedGapWarning`. When the survivors hold no design, ``start`` is returned with the
-    bound L (``search`` is ``"no_survivor_design"``). ``verbose`` logs each column-generation round and each stage
-    through this module's logger. ``prepared`` (:func:`prepare`, on the same markets and settings) supplies the
-    scorer and root LP instead of solving them again; its seconds are reported as ``lp_seconds``. ``borders`` and
-    ``spend_gap`` (:func:`.columns.score_columns`) keep bordering markets out of opposite halves and each group's
-    halves' spend within its tau when the root LP is solved here; a ``prepared`` root carries its own."""
+    bound L (``search`` is ``"no_survivor_design"``). ``prepared`` (:func:`prepare`, on the same markets and
+    settings) supplies the scorer and root LP instead of solving them again; its seconds are reported as
+    ``lp_seconds``. ``borders`` and ``spend_gap`` (:func:`.columns.score_columns`) keep bordering markets out of
+    opposite halves and each group's halves' spend within its tau when the root LP is solved here; a ``prepared``
+    root carries its own.
+
+    ``verbose`` (False by default, when nothing is emitted and no thread starts) logs, through this module's logger,
+    each column-generation round, each stage as it ends and the result; and while a search runs, a line of its
+    counters every ``columns.LOG_INTERVAL`` seconds from the exact path's watch thread (:class:`.columns._Watch`,
+    through :mod:`.columns`' logger), naming its stage: the quick search, the proof search, POPMUSIC (whose counters
+    are a subproblem tree's) and the certificate. The counters are read from ``progress``, or from an array of the
+    solve's own. A ``verbose`` that is not a bool raises :class:`~mlsynth.exceptions.MlsynthConfigError`. The log
+    changes nothing the solve returns (CLAUDE.md invariant 10)."""
+    if not isinstance(verbose, (bool, np.bool_)):
+        raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
+    args = (unit_indices, Ypre, max_size, start, min_pairs, objective, weights, cov, cov_scales, cov_weights,
+            unit_weights, search_node_limit, popmusic_node_limit, certify_node_limit, max_columns, prepared, borders,
+            spend_gap)
+    if not verbose:
+        return _streamed(*args, progress, None)
+    cover._check_progress(progress)
+    _ensure_handler()
+    columns._ensure_handler()
+    prog = cover.new_progress() if progress is None else progress
+    watch = columns._Watch(prog, columns.LOG_INTERVAL)
+    watch.start()
+    try:
+        return _streamed(*args, prog, watch)
+    finally:
+        watch.stop()
+
+
+def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights, cov, cov_scales, cov_weights,
+              unit_weights, search_node_limit, popmusic_node_limit, certify_node_limit, max_columns, prepared, borders,
+              spend_gap, progress, watch: Optional[columns._Watch]):
+    """:func:`solve_streamed` past its ``verbose`` check. ``watch`` (a :class:`.columns._Watch`, None when silent)
+    names each search's stage for the lines of its counters."""
+    verbose = watch is not None
+    begin = watch.begin if verbose else (lambda stage, subproblems=False: None)
     search_node_limit = _check_limit("search_node_limit", search_node_limit, cover.SEARCH_NODE_LIMIT)
     popmusic_node_limit = _check_limit("popmusic_node_limit", popmusic_node_limit, cover.POPMUSIC_NODE_LIMIT)
     certify_node_limit = _check_limit("certify_node_limit", certify_node_limit, cover.CERTIFY_NODE_LIMIT)
@@ -480,8 +514,6 @@ def solve_streamed(
     if isinstance(cap, bool) or not isinstance(cap, (int, np.integer)) or cap < 1:
         raise MlsynthConfigError(f"max_columns must be a positive integer; got {max_columns!r}.")
     cover._check_progress(progress)
-    if verbose:
-        _ensure_handler()
     t0 = time.perf_counter()
     if prepared is None:
         prepared = prepare(unit_indices, Ypre, max_size, min_pairs=min_pairs, objective=objective, weights=weights,
@@ -514,6 +546,7 @@ def solve_streamed(
     best_rows, lower_surv, proved = None, None, False
     quick_rows = np.zeros(0, dtype=np.int64)
     if len(pool) and search_node_limit > 0:
+        begin("quick search")
         quick = columns._search(pool, sroot, k, Q, min(int(cover.STREAMED_QUICK_LIMIT), search_node_limit),
                                 progress=progress)
         info.update(search=quick["search"], search_nodes=quick["nodes"])
@@ -531,6 +564,7 @@ def solve_streamed(
             info["search_start"] = "start_design" if rows_from is start_rows else "quick_design"
             best_rows, lower_surv = rows_from, None
             if search_node_limit > 0:
+                begin("proof search")
                 found = columns._search_from(pool, sroot, k, Q, search_node_limit, z_from, rows_from,
                                              progress=progress)
                 info["search_nodes"] += found["nodes"]
@@ -545,6 +579,7 @@ def solve_streamed(
                 z_c, rows_c = columns._incumbent(pool, [best_rows])
                 if popmusic_node_limit > 0:
                     paths = np.asarray(Ypre, dtype=float)[idx]
+                    begin("POPMUSIC", subproblems=True)
                     pm = popmusic.improve(pool, sroot, k, Q, rows_c, paths - paths.mean(axis=1, keepdims=True),
                                           popmusic_node_limit, progress=progress)
                     info["search_nodes"] += pm["nodes"]
@@ -557,6 +592,7 @@ def solve_streamed(
                                     float(pm["upper"]), pm["nodes"])
                 best_rows = rows_c
                 if certify_node_limit > 0:
+                    begin("certificate")
                     cert = columns._certify(pool, sroot, k, Q, z_c, rows_c, certify_node_limit, progress=progress)
                     info["search_nodes"] += cert["nodes"]
                     info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"])
@@ -597,5 +633,5 @@ def solve_streamed(
         warnings.warn(
             f"PANGEO: the design of an arm of {n} markets ({scorer.groups:,} candidate groups, {len(pool):,} kept at "
             f"the cutoff {float(cut):.6g}) is returned within a certified gap of {gap:.2%} of its cost (dual bound "
-            f"{float(lower):.6g}).", PangeoCertifiedGapWarning, stacklevel=2)
+            f"{float(lower):.6g}).", PangeoCertifiedGapWarning, stacklevel=3)
     return chosen, d

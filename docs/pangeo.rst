@@ -405,7 +405,9 @@ million, and the search found a design costing 14.89 with a certified gap of
 17.1%, in 97 minutes. The
 time is the price of the certificate: ``certify_past_column_limit=False``
 returns the automatic design alone, with no certificate, and ``verbose=True``
-logs each column-generation round and each stage of the search.
+logs each column-generation round, each stage of the search as it ends and,
+every two seconds while a search runs, its nodes, its rate, its incumbent and
+its depth.
 
 An arm the search can design whole may be split as well, with
 ``max_stratum_size``. Its automatic design then starts the exact search, which
