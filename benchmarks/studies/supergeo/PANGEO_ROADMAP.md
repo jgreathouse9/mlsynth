@@ -2052,9 +2052,91 @@ is evaluated on decides whether the number means anything.
     alpha 2^K (branch `claude/pangeo-few-pairs-mde`): infinite where the test
     cannot reject, the same-sign closed form over the pairs' standard deviations
     at K = 6 (alpha 0.05), and t_{K-1, 1-alpha/2} + t_{K-1, power} otherwise.
-    Trimmed Match keeps the normal multiplier; its interval has its own critical
+    Trimmed Match kept the normal multiplier; its interval has its own critical
     values (t with n - 2m - 1 degrees of freedom under the paper's rule, the
-    normal under the reference's), and matching its MDE to them is open.
+    normal under the reference's), measured in the next item.
+- Trimmed Match's test (measured 2026-12-08; `power_trimmed.py`, logs in
+  `power_trimmed_results/`; alpha 0.05, power 0.80). The power analysis states
+  Trimmed Match's MDE as the normal multiplier times the simulated RMSE of its
+  estimate: TMD's theta_0 = RMSE (q_{1-alpha} + q_beta) (Chen et al. 2021,
+  section 4.2, there for a one-sided test), at the two-sided level. After the
+  experiment the analysis reports Trimmed Match's interval at level 1 - alpha,
+  and the effect counts as detected when zero lies outside it. Trimmed Match is
+  equivariant: an effect tau on every pair moves the estimate, the trim and both
+  ends of the interval by tau. One interval per draw therefore gives that test's
+  power at every effect, as for the sign-flip test. Each multiplier below is the
+  least effect reaching power 0.80, over the estimate's RMSE with no effect.
+  - A. Gaussian contrasts at equal spend (`gaussian.log`; 40,000 draws per row).
+    Under the paper's rule, with the trim chosen from the data and fixed at 0:
+
+    | K | median trim | test / normal | size | power at the normal MDE | test / normal, trim 0 | size, trim 0 |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | 3 | 0 | 2.029 | 0.0502 | 0.346 | 2.029 | 0.0502 |
+    | 4 | 0 | 1.748 | 0.0898 | 0.478 | 1.530 | 0.0490 |
+    | 5 | 0 | 1.284 | 0.0862 | 0.618 | 1.343 | 0.0489 |
+    | 6 | 0 | 1.192 | 0.0795 | 0.670 | 1.262 | 0.0491 |
+    | 7 | 0 | 1.142 | 0.0751 | 0.700 | 1.203 | 0.0492 |
+    | 8 | 1 | 1.065 | 0.0997 | 0.756 | 1.167 | 0.0502 |
+    | 10 | 1 | 1.051 | 0.0841 | 0.763 | 1.131 | 0.0488 |
+    | 12 | 1 | 0.999 | 0.0963 | 0.801 | 1.099 | 0.0501 |
+    | 14 | 1 | 1.005 | 0.0837 | 0.796 | 1.085 | 0.0498 |
+    | 20 | 1 | 0.981 | 0.0860 | 0.813 | 1.062 | 0.0488 |
+    | 30 | 2 | 0.975 | 0.0770 | 0.819 | 1.039 | 0.0485 |
+    | 45 | 2 | 0.967 | 0.0731 | 0.824 | 1.025 | 0.0492 |
+    | 87 | 3 | 0.969 | 0.0659 | 0.823 | 1.009 | 0.0511 |
+
+    - With the trim fixed at 0 the paper's rule is the t test on the pairs'
+      responses. Its size is 0.049 to 0.051 at every K, and its multiplier is
+      the noncentral t's (the tests check it within 2% at K = 3, 6 and 12).
+    - Choosing the trim from the data raises the size to 0.066 to 0.100 from
+      K = 4. Against the trim-0 test the multiplier moves both ways: up at K = 4
+      (1.748 against 1.530), where a trim of one pair per side leaves t with one
+      degree of freedom, and down from K = 5, where the excess rejections lower
+      it.
+    - t_{K-2m-1, 1-alpha/2} + t_{K-2m-1, power} at the median trim misses in both
+      directions: the test needs 1.06 times it at K = 3 and 1.18 times at 4, and
+      0.86 to 0.97 times from K = 5.
+    - Under the reference's rule the normal critical value adds to the trim's
+      excess. At trim 0 its size is 0.185 at K = 3, 0.142 at 4, 0.106 at 6, 0.079
+      at 10, 0.065 at 20 and 0.055 at 87. With the trim chosen by its standard
+      error it is 0.364 at K = 4, 0.196 at 8, 0.111 at 20 and 0.066 at 87. Its
+      multiplier is 0.79 to 0.97 times the normal from K = 4 (1.03 at K = 3),
+      and its power at the normal MDE 0.82 to 0.90 (0.79 at K = 3).
+  - B. Held-out windows of the example design of table C above, on the same
+    subsets (`held_out.log`; the same seeds draw the same subsets, which the
+    tests check), each subset's pairs at equal weights. Medians [quartiles] over
+    the subsets:
+
+    | K | paper: test / normal | paper: size | paper: power at the normal MDE | reference: test / normal | reference: size |
+    | --- | --- | --- | --- | --- | --- |
+    | 6 | 1.231 [1.179, 1.271] | 0.043 [0.036, 0.062] | 0.668 [0.629, 0.695] | 0.919 | 0.145 |
+    | 7 | 1.168 [1.122, 1.231] | 0.052 [0.037, 0.064] | 0.692 [0.631, 0.724] | 0.941 | 0.126 |
+    | 8 | 1.126 [1.097, 1.141] | 0.068 [0.054, 0.084] | 0.725 [0.699, 0.741] | 0.876 | 0.167 |
+    | 10 | 1.085 [1.050, 1.110] | 0.063 [0.049, 0.074] | 0.749 [0.728, 0.772] | 0.922 | 0.126 |
+    | 12 | 1.031 [1.009, 1.059] | 0.069 [0.058, 0.077] | 0.777 [0.761, 0.796] | 0.887 | 0.129 |
+    | 14 | 1.039 [1.011, 1.063] | 0.066 [0.057, 0.073] | 0.775 [0.762, 0.795] | 0.927 | 0.112 |
+    | 20 | 0.986 [0.973, 1.002] | 0.071 [0.064, 0.075] | 0.809 [0.799, 0.818] | 0.906 | 0.104 |
+    | 30 | 0.981 [0.969, 0.993] | 0.067 [0.060, 0.071] | 0.813 [0.805, 0.821] | 0.928 | 0.086 |
+    | 45 | 0.981 [0.970, 0.989] | 0.065 [0.063, 0.068] | 0.813 [0.807, 0.820] | 0.944 | 0.080 |
+    | 87, every pair | 0.964 | 0.064 | 0.826 | 0.946 | 0.071 |
+
+    The windows agree with the Gaussian rows. Under the paper's rule the test
+    needs 1.23 times the normal multiplier at K = 6, 1.13 at 8 and 1.03 at 12,
+    and 0.96 to 0.99 times from K = 20, where it rejects 6.4 to 7.1% of the time
+    with no effect. Under the reference's rule it rejects 7.1 to 16.7% of the
+    time with no effect, and needs 0.88 to 0.95 times the normal multiplier.
+  - Decision: Trimmed Match's MDE becomes that of the interval the analysis
+    reports, read from the simulated intervals through the identity above, and
+    the interval's rejection rate with no effect is reported beside it (branch
+    `claude/pangeo-trimmed-test-mde`). Neither closed form fits: the normal
+    multiplier understates the paper's test by up to 2.03 times at few pairs,
+    and t at the median trim misses in both directions. The rejection rate shows
+    what the MDE cannot: under the reference's rule the MDE falls below the
+    normal multiplier's because the test rejects too often. A test calibrated on
+    the simulated null, with its critical value a quantile of the simulated
+    estimates with no effect (Chen et al. 2021, section 4.2, the remark after
+    the MDE formula), holds its level by construction, but it is not the test
+    the analysis reports; it stays open.
 - Budget. The fixed-budget assumption holds when the change is proportional to
   each treated geo's spend with the ratio set from the realized assignment
   (Chen et al. 2023, Assumption 4); a full go-dark cuts the treated geos' whole

@@ -1,0 +1,50 @@
+# power_trimmed summary: alpha 0.05, power 0.8, normal multiplier 2.8016
+# A. Gaussian contrasts, equal spend: the multiplier the test needs over the normal one and over t_{K-2m-1}, and the rejection rate with no effect, the trim chosen from the data and fixed at 0
+rule=paper K=3 m=0 mult=5.684 mult/normal=2.029 mult/t_approx=1.060 size=0.0502 power_at_normal=0.346 size_trim0=0.0502 mult_trim0/normal=2.029
+rule=paper K=4 m=0 mult=4.896 mult/normal=1.748 mult/t_approx=1.177 size=0.0898 power_at_normal=0.478 size_trim0=0.0490 mult_trim0/normal=1.530
+rule=paper K=5 m=0 mult=3.599 mult/normal=1.284 mult/t_approx=0.968 size=0.0862 power_at_normal=0.618 size_trim0=0.0489 mult_trim0/normal=1.343
+rule=paper K=6 m=0 mult=3.338 mult/normal=1.192 mult/t_approx=0.956 size=0.0795 power_at_normal=0.670 size_trim0=0.0491 mult_trim0/normal=1.262
+rule=paper K=7 m=0 mult=3.200 mult/normal=1.142 mult/t_approx=0.955 size=0.0751 power_at_normal=0.700 size_trim0=0.0492 mult_trim0/normal=1.203
+rule=paper K=8 m=1 mult=2.984 mult/normal=1.065 mult/t_approx=0.855 size=0.0997 power_at_normal=0.756 size_trim0=0.0502 mult_trim0/normal=1.167
+rule=paper K=10 m=1 mult=2.943 mult/normal=1.051 mult/t_approx=0.903 size=0.0841 power_at_normal=0.763 size_trim0=0.0488 mult_trim0/normal=1.131
+rule=paper K=12 m=1 mult=2.797 mult/normal=0.999 mult/t_approx=0.889 size=0.0963 power_at_normal=0.801 size_trim0=0.0501 mult_trim0/normal=1.099
+rule=paper K=14 m=1 mult=2.815 mult/normal=1.005 mult/t_approx=0.915 size=0.0837 power_at_normal=0.796 size_trim0=0.0498 mult_trim0/normal=1.085
+rule=paper K=20 m=1 mult=2.749 mult/normal=0.981 mult/t_approx=0.925 size=0.0860 power_at_normal=0.813 size_trim0=0.0488 mult_trim0/normal=1.062
+rule=paper K=30 m=2 mult=2.731 mult/normal=0.975 mult/t_approx=0.937 size=0.0770 power_at_normal=0.819 size_trim0=0.0485 mult_trim0/normal=1.039
+rule=paper K=45 m=2 mult=2.708 mult/normal=0.967 mult/t_approx=0.943 size=0.0731 power_at_normal=0.824 size_trim0=0.0492 mult_trim0/normal=1.025
+rule=paper K=87 m=3 mult=2.715 mult/normal=0.969 mult/t_approx=0.957 size=0.0659 power_at_normal=0.823 size_trim0=0.0511 mult_trim0/normal=1.009
+rule=reference K=3 m=0 mult=2.875 mult/normal=1.026 mult/t_approx=0.536 size=0.1854 power_at_normal=0.785 size_trim0=0.1854 mult_trim0/normal=1.026
+rule=reference K=4 m=1 mult=2.222 mult/normal=0.793 mult/t_approx=0.158 size=0.3639 power_at_normal=0.899 size_trim0=0.1418 mult_trim0/normal=1.023
+rule=reference K=5 m=0 mult=2.468 mult/normal=0.881 mult/t_approx=0.664 size=0.2341 power_at_normal=0.866 size_trim0=0.1212 mult_trim0/normal=1.018
+rule=reference K=6 m=0 mult=2.585 mult/normal=0.923 mult/t_approx=0.741 size=0.1777 power_at_normal=0.845 size_trim0=0.1056 mult_trim0/normal=1.020
+rule=reference K=7 m=0 mult=2.640 mult/normal=0.942 mult/t_approx=0.787 size=0.1462 power_at_normal=0.836 size_trim0=0.0967 mult_trim0/normal=1.016
+rule=reference K=8 m=1 mult=2.440 mult/normal=0.871 mult/t_approx=0.699 size=0.1963 power_at_normal=0.876 size_trim0=0.0909 mult_trim0/normal=1.012
+rule=reference K=10 m=0 mult=2.597 mult/normal=0.927 mult/t_approx=0.826 size=0.1386 power_at_normal=0.847 size_trim0=0.0790 mult_trim0/normal=1.016
+rule=reference K=12 m=1 mult=2.515 mult/normal=0.898 mult/t_approx=0.799 size=0.1509 power_at_normal=0.865 size_trim0=0.0759 mult_trim0/normal=1.009
+rule=reference K=14 m=0 mult=2.596 mult/normal=0.927 mult/t_approx=0.857 size=0.1204 power_at_normal=0.849 size_trim0=0.0699 mult_trim0/normal=1.010
+rule=reference K=20 m=1 mult=2.612 mult/normal=0.932 mult/t_approx=0.879 size=0.1114 power_at_normal=0.848 size_trim0=0.0646 mult_trim0/normal=1.014
+rule=reference K=30 m=0 mult=2.662 mult/normal=0.950 mult/t_approx=0.918 size=0.0886 power_at_normal=0.836 size_trim0=0.0575 mult_trim0/normal=1.008
+rule=reference K=45 m=0 mult=2.675 mult/normal=0.955 mult/t_approx=0.934 size=0.0798 power_at_normal=0.832 size_trim0=0.0555 mult_trim0/normal=1.005
+rule=reference K=87 m=0 mult=2.719 mult/normal=0.970 mult/t_approx=0.959 size=0.0663 power_at_normal=0.822 size_trim0=0.0549 mult_trim0/normal=0.999
+# B. Held-out windows of the Trimmed Match example design, equal weights: median [quartiles] over the subsets
+rule=paper K=6 subsets=40 mult/normal=1.231 [1.179, 1.271] size=0.043 [0.036, 0.062] power_at_normal=0.668 [0.629, 0.695]
+rule=paper K=7 subsets=40 mult/normal=1.168 [1.122, 1.231] size=0.052 [0.037, 0.064] power_at_normal=0.692 [0.631, 0.724]
+rule=paper K=8 subsets=40 mult/normal=1.126 [1.097, 1.141] size=0.068 [0.054, 0.084] power_at_normal=0.725 [0.699, 0.741]
+rule=paper K=10 subsets=40 mult/normal=1.085 [1.050, 1.110] size=0.063 [0.049, 0.074] power_at_normal=0.749 [0.728, 0.772]
+rule=paper K=12 subsets=40 mult/normal=1.031 [1.009, 1.059] size=0.069 [0.058, 0.077] power_at_normal=0.777 [0.761, 0.796]
+rule=paper K=14 subsets=40 mult/normal=1.039 [1.011, 1.063] size=0.066 [0.057, 0.073] power_at_normal=0.775 [0.762, 0.795]
+rule=paper K=20 subsets=40 mult/normal=0.986 [0.973, 1.002] size=0.071 [0.064, 0.075] power_at_normal=0.809 [0.799, 0.818]
+rule=paper K=30 subsets=40 mult/normal=0.981 [0.969, 0.993] size=0.067 [0.060, 0.071] power_at_normal=0.813 [0.805, 0.821]
+rule=paper K=45 subsets=40 mult/normal=0.981 [0.970, 0.989] size=0.065 [0.063, 0.068] power_at_normal=0.813 [0.807, 0.820]
+rule=paper K=87 subsets=1 mult/normal=0.964 [0.964, 0.964] size=0.064 [0.064, 0.064] power_at_normal=0.826 [0.826, 0.826]
+rule=reference K=6 subsets=40 mult/normal=0.919 [0.880, 0.949] size=0.145 [0.129, 0.166] power_at_normal=0.847 [0.830, 0.864]
+rule=reference K=7 subsets=40 mult/normal=0.941 [0.904, 0.972] size=0.126 [0.103, 0.140] power_at_normal=0.832 [0.819, 0.856]
+rule=reference K=8 subsets=40 mult/normal=0.876 [0.852, 0.898] size=0.167 [0.152, 0.186] power_at_normal=0.867 [0.860, 0.877]
+rule=reference K=10 subsets=40 mult/normal=0.922 [0.893, 0.937] size=0.126 [0.111, 0.133] power_at_normal=0.846 [0.836, 0.859]
+rule=reference K=12 subsets=40 mult/normal=0.887 [0.863, 0.910] size=0.129 [0.116, 0.142] power_at_normal=0.863 [0.850, 0.870]
+rule=reference K=14 subsets=40 mult/normal=0.927 [0.903, 0.946] size=0.112 [0.103, 0.119] power_at_normal=0.846 [0.833, 0.856]
+rule=reference K=20 subsets=40 mult/normal=0.906 [0.894, 0.920] size=0.104 [0.098, 0.110] power_at_normal=0.857 [0.850, 0.866]
+rule=reference K=30 subsets=40 mult/normal=0.928 [0.919, 0.943] size=0.086 [0.081, 0.092] power_at_normal=0.848 [0.837, 0.852]
+rule=reference K=45 subsets=40 mult/normal=0.944 [0.933, 0.951] size=0.080 [0.077, 0.082] power_at_normal=0.838 [0.833, 0.842]
+rule=reference K=87 subsets=1 mult/normal=0.946 [0.946, 0.946] size=0.071 [0.071, 0.071] power_at_normal=0.838 [0.838, 0.838]
+# done in 0 s

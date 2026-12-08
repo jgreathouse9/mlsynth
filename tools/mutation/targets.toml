@@ -31634,6 +31634,150 @@ timeout = 600.0
   models = "the checked arm blocked on the selection whether or not the check kept it"
 
 [[target]]
+name = "supergeo-power-trimmed"
+module-path = "benchmarks/studies/supergeo/power_trimmed.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_power_trimmed.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-intervals-at-a-one-sided-level"
+  find = "    b = fit_trimmed_match_batch(Y, x, level=1.0 - alpha, rule=rule, trim_rate=trim_rate,\n"
+  replace = "    b = fit_trimmed_match_batch(Y, x, level=1.0 - alpha / 2.0, rule=rule, trim_rate=trim_rate,\n"
+  models = "the intervals fitted at level 1 - alpha/2, so the study measures a stricter test than the one the analysis reports"
+
+  [[target.mutant]]
+  id = "a-fixed-trim-is-dropped"
+  find = "level=1.0 - alpha, rule=rule, trim_rate=trim_rate,\n"
+  replace = "level=1.0 - alpha, rule=rule, trim_rate=None,\n"
+  models = "a fixed trim rate dropped, so the arm at trim 0 chooses its trim from the data like the other"
+
+  [[target.mutant]]
+  id = "the-trim-cap-is-dropped"
+  find = "                                max_trim_rate=max_trim_rate)\n    return np.asarray(b.estimate)"
+  replace = "                                max_trim_rate=0.25)\n    return np.asarray(b.estimate)"
+  models = "the cap on the trim rate dropped, so a run at another cap measures the default's"
+
+  [[target.mutant]]
+  id = "the-spread-about-the-mean"
+  find = "    return float(np.sqrt(np.mean(np.square(values))))\n"
+  replace = "    return float(np.std(values))\n"
+  models = "the estimate's root mean square taken about its mean, not about the zero effect the draws carry"
+
+  [[target.mutant]]
+  id = "one-pair-is-a-test"
+  find = "    if K < 2:\n"
+  replace = "    if K < 1:\n"
+  models = "a single pair accepted, whose interval has no degrees of freedom"
+
+  [[target.mutant]]
+  id = "the-gaussian-spend-is-one"
+  find = "    est, lo, hi, m = trimmed_intervals(Y, 1.0 / K, alpha=alpha, rule=rule, trim_rate=trim_rate,\n"
+  replace = "    est, lo, hi, m = trimmed_intervals(Y, 1.0, alpha=alpha, rule=rule, trim_rate=trim_rate,\n"
+  models = "each pair's spend 1, not 1/K, so the estimate is the responses' mean and its root mean square is not the one the power analysis multiplies"
+
+  [[target.mutant]]
+  id = "the-t-ignores-the-trim"
+  find = "    dof = K - 2 * mm - 1\n"
+  replace = "    dof = K - 1\n"
+  models = "the t multiplier at K - 1 degrees of freedom whatever the trim, so the comparison column misstates the trimmed t"
+
+  [[target.mutant]]
+  id = "gaussian-power-at-one-root-mean-square"
+  find = "\"power_at_normal\": power_at(lo, hi, z * rmse), \"rmse\": rmse,"
+  replace = "\"power_at_normal\": power_at(lo, hi, rmse), \"rmse\": rmse,"
+  models = "the power read at one root mean square, not at the normal multiplier's effect"
+
+  [[target.mutant]]
+  id = "gaussian-size-one-sided"
+  find = "            \"size\": power_at(lo, hi, 0.0), \"power_at_normal\""
+  replace = "            \"size\": float(np.mean(lo > 0)), \"power_at_normal\""
+  models = "the rejection rate with no effect counted on one side, so a two-sided test's size reads as half"
+
+  [[target.mutant]]
+  id = "the-subsets-skip-the-sign-flip-draw"
+  find = "        ef._sign_patterns(K, rng=rng)                  # power_flip.held_out's draw, so the subsets are its own\n"
+  replace = "        pass\n"
+  models = "power_flip's draw of its sign patterns skipped, so the subsets are not the ones the sign-flip study measured"
+
+  [[target.mutant]]
+  id = "the-generator-reseeded-per-size"
+  find = "    rng = np.random.default_rng(seed)\n    z = normal_multiplier(alpha, power)\n    rows = []\n    for K in sizes:\n"
+  replace = "    z = normal_multiplier(alpha, power)\n    rows = []\n    for K in sizes:\n        rng = np.random.default_rng(seed)\n"
+  models = "the generator reseeded for every size, so the second size's subsets are not the sign-flip study's"
+
+  [[target.mutant]]
+  id = "an-exact-coin-set-needs-a-spare"
+  find = "        exact = 2 ** K <= coins\n"
+  replace = "        exact = 2 ** K < coins\n"
+  models = "every coin pattern used only below the cap, so a subset with exactly that many patterns is drawn"
+
+  [[target.mutant]]
+  id = "the-exact-coins-are-drawn"
+  find = "            coin = np.array(np.meshgrid(*[(-1.0, 1.0)] * K, indexing=\"ij\")).reshape(K, -1).T\n"
+  replace = "            coin = rng.choice((-1.0, 1.0), size=(coins, K))\n"
+  models = "coins drawn where every pattern fits, so the spread over the coins is an estimate and the subsets drift from the sign-flip study's"
+
+  [[target.mutant]]
+  id = "a-pair-drawn-twice"
+  find = "rng.choice(n_pairs, size=K, replace=False)"
+  replace = "rng.choice(n_pairs, size=K, replace=True)"
+  models = "a subset that can hold one pair twice"
+
+  [[target.mutant]]
+  id = "a-subset-past-the-pairs"
+  find = "        if K > n_pairs:\n"
+  replace = "        if K > n_pairs + 1:\n"
+  models = "a subset one pair larger than the residuals accepted, so the refusal is numpy's, not the study's"
+
+  [[target.mutant]]
+  id = "responses-not-divided-by-the-pairs"
+  find = "            Y = (h[:, None, :] * coin[None, :, :]).reshape(-1, K) / K\n"
+  replace = "            Y = (h[:, None, :] * coin[None, :, :]).reshape(-1, K)\n"
+  models = "the responses left at the windows' contrasts, not divided by the subset's size, while each pair's spend is 1/K: the estimate is K times the ratio's"
+
+  [[target.mutant]]
+  id = "the-ratios-spread-over-K"
+  find = "            a2 = np.mean(h ** 2, axis=0) / K ** 2\n"
+  replace = "            a2 = np.mean(h ** 2, axis=0) / K\n"
+  models = "the ratio's spread with one factor of 1/K, so it is not power_flip's standard error"
+
+  [[target.mutant]]
+  id = "k-eff-inverted"
+  find = "\"k_eff\": float(np.sum(a2) ** 2 / np.sum(a2 ** 2)), \"m\""
+  replace = "\"k_eff\": float(np.sum(a2 ** 2) / np.sum(a2) ** 2), \"m\""
+  models = "the effective number of pairs inverted, its reciprocal over the squared total"
+
+  [[target.mutant]]
+  id = "held-out-size-one-sided"
+  find = "\"mult\": required_multiplier(lo, hi, rmse, power), \"size\": power_at(lo, hi, 0.0),\n"
+  replace = "\"mult\": required_multiplier(lo, hi, rmse, power), \"size\": float(np.mean(lo > 0)),\n"
+  models = "the held-out rejection rate with no effect counted on one side"
+
+  [[target.mutant]]
+  id = "held-out-power-at-one-root-mean-square"
+  find = "                         \"power_at_normal\": power_at(lo, hi, z * rmse)})\n"
+  replace = "                         \"power_at_normal\": power_at(lo, hi, rmse)})\n"
+  models = "the held-out power read at one root mean square, not at the normal multiplier's effect"
+
+  [[target.mutant]]
+  id = "held-out-multiplier-at-the-level"
+  find = "\"mult\": required_multiplier(lo, hi, rmse, power), \"size\""
+  replace = "\"mult\": required_multiplier(lo, hi, rmse, 1.0 - alpha), \"size\""
+  models = "the held-out multiplier found for power 1 - alpha, not the target power"
+
+  [[target.mutant]]
+  id = "the-summary-reads-the-raw-multiplier"
+  find = "\"mult_normal\": tuple(np.quantile([r[\"mult\"] / normal for r in sub], q)),"
+  replace = "\"mult_normal\": tuple(np.quantile([r[\"mult\"] for r in sub], q)),"
+  models = "the summary's multiplier not divided by the normal one, so the column is not the ratio the note reports"
+
+  [[target.mutant]]
+  id = "the-summary-mixes-the-rules"
+  find = "            sub = [r for r in rows if r[\"rule\"] == rule and r[\"K\"] == K]\n"
+  replace = "            sub = [r for r in rows if r[\"K\"] == K]\n"
+  models = "the summary pooling both rules' subsets at each number of pairs"
+
+[[target]]
 name = "supergeo-blockfactor"
 module-path = "benchmarks/studies/supergeo/blockfactor.py"
 test-command = "python -m pytest benchmarks/studies/supergeo/test_blockfactor.py -q -p no:cacheprovider -x -W ignore"

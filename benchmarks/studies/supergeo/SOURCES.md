@@ -1040,9 +1040,9 @@ which has no page numbers.
 - Reference: Chen, A., Longfils, M., and Remy, N. "Trimmed Match Design for
   Randomized Paired Geo Experiments." arXiv:2105.07060, read from its LaTeX
   source.
-- Read: section 1's paragraph on cross validation, and section 4.2 (Power
-  analysis with cross validation) in full, its RMSE-evaluation algorithm
-  included.
+- Read: section 1's paragraph on cross validation and its statement of the
+  hypotheses, and section 4.2 (Power analysis with cross validation) in full,
+  its RMSE-evaluation algorithm included.
 - Used for: section 1 splits the pretest data "into two non-overlapping time
   periods, where one is used for constructing matched pairs and the other for
   power analysis. If the same data is used for both pairing and power
@@ -1052,3 +1052,14 @@ which has no page numbers.
   for the RMSE evaluation, RMSE may be under-estimated". The phase 5c
   held-out check (`covsel.checked_blocks`) judges a blocked design against
   the outcome-only one in the same way.
+- Also used for (phase 5, Trimmed Match's test, `power_trimmed.py`): section 1
+  states the hypotheses as H_0: theta = 0 against H_1: theta >= theta_0, with
+  theta_0 the minimum detectable iROAS. Section 4.2 takes the estimate as
+  normal with standard deviation the simulated RMSE and gives
+  theta_0 = RMSE (q_{1-alpha} + q_beta), q_x the 100x% normal quantile. The
+  remark after it evaluates the power directly as the share of simulated
+  estimates under H_1 at theta_0 that exceed q, the 100(1 - alpha)% quantile
+  of the estimate under H_0, approximated by the simulated estimates'
+  empirical quantile, and states that with the trim rate set to 0 the
+  procedure is the standard permutation test. The roadmap's note cites both,
+  the remark as the calibrated alternative to the reported interval's test.
