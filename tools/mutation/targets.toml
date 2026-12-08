@@ -32328,3 +32328,237 @@ timeout = 900.0
   find = "    if not np.issubdtype(clusters.dtype, np.integer) or clusters.min() < 0 or clusters.max() >= n_clusters:\n"
   replace = "    if not np.issubdtype(clusters.dtype, np.integer):\n"
   models = "a cluster outside the weather's rows accepted: a negative cluster indexes the last row"
+
+[[target]]
+name = "supergeo-prognostic"
+module-path = "benchmarks/studies/supergeo/prognostic.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_prognostic.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-length-of-zero-accepted"
+  find = "    if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or v < 1:\n"
+  replace = "    if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or v < 0:\n"
+  models = "a window of no periods or a stride of 0 accepted, so the split loop never advances or a window is empty"
+
+  [[target.mutant]]
+  id = "a-bool-taken-for-a-length"
+  find = "    if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or v < 1:\n"
+  replace = "    if not isinstance(v, (int, np.integer)) or v < 1:\n"
+  models = "True accepted as a window of one period"
+
+  [[target.mutant]]
+  id = "first-split-features-before-period-zero"
+  find = "    d0 = max(4 * L_R + X, L_R + L_E)\n"
+  replace = "    d0 = max(3 * L_R + X, L_R + L_E)\n"
+  models = "the first split starts before its training window's features exist, so they wrap to the panel's end"
+
+  [[target.mutant]]
+  id = "trained-on-the-latest-window-only"
+  find = "                        train=list(range(d - L_R - X, 3 * L_R - 1, -X))))\n"
+  replace = "                        train=[d - L_R - X]))\n"
+  models = "the index trained on the latest window alone, every earlier one dropped"
+
+  [[target.mutant]]
+  id = "the-latest-training-window-is-the-reference"
+  find = "                        train=list(range(d - L_R - X, 3 * L_R - 1, -X))))\n"
+  replace = "                        train=list(range(d - X, 3 * L_R - 1, -X))))\n"
+  models = "the latest training window ends at the test window, so the index is trained on the reference window it must not see"
+
+  [[target.mutant]]
+  id = "the-estimation-window-reaches-the-reference"
+  find = "E=(d - L_R - L_E, d - L_R),\n"
+  replace = "E=(d - L_E, d),\n"
+  models = "the estimation window is the L_E periods before the test window, so the totals and trajectory designs read R"
+
+  [[target.mutant]]
+  id = "change-a-difference-of-means"
+  find = "    return (w1 - w0) * (Y[w0:w1].mean(0) - Y[r0:r1].mean(0))\n"
+  replace = "    return Y[w0:w1].mean(0) - Y[r0:r1].mean(0)\n"
+  models = "the change a difference of means, not of totals over the test window"
+
+  [[target.mutant]]
+  id = "change-against-the-reference-total"
+  find = "    return (w1 - w0) * (Y[w0:w1].mean(0) - Y[r0:r1].mean(0))\n"
+  replace = "    return (w1 - w0) * Y[w0:w1].mean(0) - Y[r0:r1].sum(0)\n"
+  models = "the test window's total less the reference window's total, wrong when the two windows differ in length"
+
+  [[target.mutant]]
+  id = "a-contrast-is-a-sum"
+  find = "    d = np.array([delta[a] - delta[b] for a, b in pairs], dtype=float)\n"
+  replace = "    d = np.array([delta[a] + delta[b] for a, b in pairs], dtype=float)\n"
+  models = "a pair's contrast the sum of its markets' changes"
+
+  [[target.mutant]]
+  id = "an-odd-count-accepted"
+  find = "    if n < 2 or n % 2:\n"
+  replace = "    if n < 2:\n"
+  models = "an odd number of markets accepted, which no pairing covers"
+
+  [[target.mutant]]
+  id = "a-bad-cell-reported-at-the-wrong-place"
+  find = "at period {bad[0][0]}, market {bad[0][1]}\")\n"
+  replace = "at period {bad[0][1]}, market {bad[0][0]}\")\n"
+  models = "a missing cell reported with its period and market swapped"
+
+  [[target.mutant]]
+  id = "covariates-standardized-by-the-sample-deviation"
+  find = "    sc = C.std(axis=0)\n"
+  replace = "    sc = C.std(axis=0, ddof=1)\n"
+  models = "each covariate standardized by its sample standard deviation, not PANGEO's population one, which weighs the penalty differently"
+
+  [[target.mutant]]
+  id = "a-constant-covariate-divided-by-zero"
+  find = "    sc = np.where(sc > 1e-12, sc, 1.0)\n"
+  replace = "    sc = np.where(sc > 1e-12, sc, 0.0)\n"
+  models = "a covariate equal in every market divides by 0, so its pairs' costs are not numbers"
+
+  [[target.mutant]]
+  id = "trajectory-reads-the-first-reference-period"
+  find = "    P = np.asarray(Y, dtype=float)[E0:E1]\n"
+  replace = "    P = np.asarray(Y, dtype=float)[E0:E1 + 1]\n"
+  models = "the trajectory cost reads one period past the estimation window, the reference window's first"
+
+  [[target.mutant]]
+  id = "trajectory-cost-scale-free"
+  find = "            W[i, j] = W[j, i] = split_cost(P[:, i], P[:, j], \"ss_res\")\n"
+  replace = "            W[i, j] = W[j, i] = split_cost(P[:, i], P[:, j], \"r2\")\n"
+  models = "the trajectory design on PANGEO's r2 cost, not its default ss_res"
+
+  [[target.mutant]]
+  id = "the-covariate-design-ignores-the-covariates"
+  find = "        out[\"trajectory_cov\"] = min_weight_matching(W + _imbalance(C))[\"pairs\"]\n"
+  replace = "        out[\"trajectory_cov\"] = min_weight_matching(W)[\"pairs\"]\n"
+  models = "the covariate trajectory design matched on the paths alone"
+
+  [[target.mutant]]
+  id = "totals-over-every-period-before-the-reference"
+  find = "    out = {\"total\": sorted_pairing(Y[E0:E1].sum(0)),"
+  replace = "    out = {\"total\": sorted_pairing(Y[:E1].sum(0)),"
+  models = "the totals design sums every period before the reference window, not the estimation window"
+
+  [[target.mutant]]
+  id = "the-level-read-from-the-reference-window"
+  find = "    level = Y[a - 2 * L_R:a - L_R].mean(0)\n"
+  replace = "    level = Y[a - L_R:a].mean(0)\n"
+  models = "the index's level read from the window's reference window, so at the split the index reads R"
+
+  [[target.mutant]]
+  id = "the-change-feature-over-two-windows-back"
+  find = "    cols = [level, level - Y[a - 3 * L_R:a - 2 * L_R].mean(0)]\n"
+  replace = "    cols = [level, level - Y[a - 4 * L_R:a - 3 * L_R].mean(0)]\n"
+  models = "the recent change measured against a window two back, not the one before the level's"
+
+  [[target.mutant]]
+  id = "no-covariate-by-level-product"
+  find = "        cols += [C, C * level[:, None]]\n"
+  replace = "        cols += [C]\n"
+  models = "the covariates enter the index alone, without their product with the level"
+
+  [[target.mutant]]
+  id = "no-fixed-effect-per-window"
+  find = "        F.append(f - f.mean(0))\n        y.append(t - t.mean())\n"
+  replace = "        F.append(f)\n        y.append(t)\n"
+  models = "the training rows not centred within their window: one slope set fitted across windows whose common shifts differ"
+
+  [[target.mutant]]
+  id = "training-target-against-the-wrong-reference"
+  find = "        f, t = features(Y, a, L_R, cov), change(Y, (a - L_R, a), (a, a + X))\n"
+  replace = "        f, t = features(Y, a, L_R, cov), change(Y, (a - 2 * L_R, a - L_R), (a, a + X))\n"
+  models = "a training window's change taken against the window before its reference window"
+
+  [[target.mutant]]
+  id = "the-fit-truncates-its-singular-values"
+  find = "    return np.linalg.lstsq(F, y, rcond=None)[0]\n"
+  replace = "    return np.linalg.lstsq(F, y, rcond=0.5)[0]\n"
+  models = "a least-squares fit that drops every direction with a singular value below half the largest"
+
+  [[target.mutant]]
+  id = "the-index-applied-at-the-latest-training-window"
+  find = "    return features(Y, s[\"d\"], s[\"R\"][1] - s[\"R\"][0], cov) @ fit(*training(Y, s, cov))\n"
+  replace = "    return features(Y, s[\"train\"][0], s[\"R\"][1] - s[\"R\"][0], cov) @ fit(*training(Y, s, cov))\n"
+  models = "the index evaluated at the latest training window's features, not at the split's"
+
+  [[target.mutant]]
+  id = "the-loading-keeps-each-window-shift"
+  find = "    v = np.linalg.svd(D - D.mean(1, keepdims=True), full_matrices=False)[2][0]\n"
+  replace = "    v = np.linalg.svd(D, full_matrices=False)[2][0]\n"
+  models = "the loading of the uncentred changes, which a common shift in a window moves"
+
+  [[target.mutant]]
+  id = "the-loading-unsigned"
+  find = "    return v if v[np.argmax(np.abs(v))] > 0 else -v\n"
+  replace = "    return v\n"
+  models = "the loading's sign left to the SVD, so the same panel can list its pairs in either order"
+
+  [[target.mutant]]
+  id = "the-loading-on-the-second-component"
+  find = "    v = np.linalg.svd(D - D.mean(1, keepdims=True), full_matrices=False)[2][0]\n"
+  replace = "    v = np.linalg.svd(D - D.mean(1, keepdims=True), full_matrices=False)[2][-1]\n"
+  models = "the loading on the last right singular vector, not the first"
+
+  [[target.mutant]]
+  id = "the-planted-design-reads-the-panel"
+  find = "        out[\"planted\"] = sorted_pairing(change(M, s[\"R\"], s[\"W\"]))\n"
+  replace = "        out[\"planted\"] = sorted_pairing(change(Y, s[\"R\"], s[\"W\"]))\n"
+  models = "the planted design sorted on the realized change, so it is the oracle"
+
+  [[target.mutant]]
+  id = "the-oracle-sorts-the-reference-change"
+  find = "    out[\"oracle\"] = sorted_pairing(change(Y, s[\"R\"], s[\"W\"]))\n"
+  replace = "    out[\"oracle\"] = sorted_pairing(change(Y, s[\"E\"], s[\"R\"]))\n"
+  models = "the oracle sorted on the change from the estimation window to the reference window, not the realized one"
+
+  [[target.mutant]]
+  id = "scored-on-the-reference-window"
+  find = "        delta = change(Y, s[\"R\"], s[\"W\"])\n"
+  replace = "        delta = change(Y, s[\"E\"], s[\"R\"])\n"
+  models = "each design scored on the reference window it was formed before, not the test window"
+
+  [[target.mutant]]
+  id = "two-zero-scores-infinitely-apart"
+  find = "    return 1.0 if s_arm == 0 else float(\"inf\")\n"
+  replace = "    return float(\"inf\")\n"
+  models = "two designs that both score 0 reported as infinitely apart, not tied"
+
+  [[target.mutant]]
+  id = "the-summary-mean-for-the-median"
+  find = "median=float(np.median(r))"
+  replace = "median=float(np.mean(r))"
+  models = "the summary's middle the mean of the ratios, which one bad split moves"
+
+  [[target.mutant]]
+  id = "a-tie-counted-as-worse"
+  find = "above=int((r > 1).sum())"
+  replace = "above=int((r >= 1).sum())"
+  models = "a split where the arm ties the base counted as worse"
+
+  [[target.mutant]]
+  id = "growth-noise-kept-at-full-correlation"
+  find = "    b = 0.05 + growth_sd * (rho * c + np.sqrt(1.0 - rho ** 2) * rng.standard_normal(n))\n"
+  replace = "    b = 0.05 + growth_sd * (rho * c + rng.standard_normal(n))\n"
+  models = "the growth's own noise not shrunk by sqrt(1 - rho^2), so the covariate never predicts all of it"
+
+  [[target.mutant]]
+  id = "season-starts-at-its-peak"
+  find = "    M = a * (1 + season * np.sin(2 * np.pi * t / 52)) + a * b * t / 52\n"
+  replace = "    M = a * (1 + season * np.cos(2 * np.pi * t / 52)) + a * b * t / 52\n"
+  models = "the season a cosine, so the first period is not the market's size"
+
+  [[target.mutant]]
+  id = "noise-not-scaled-by-size"
+  find = "    return M + noise * np.sqrt(a) * e, c, M\n"
+  replace = "    return M + noise * e, c, M\n"
+  models = "the noise the same in every market, not proportional to the square root of its size"
+
+  [[target.mutant]]
+  id = "noise-without-memory"
+  find = "        e[k] = phi * e[k - 1] + innovations[k]\n"
+  replace = "        e[k] = innovations[k]\n"
+  models = "the noise independent from period to period, phi dropped"
+
+  [[target.mutant]]
+  id = "noise-starts-below-its-variance"
+  find = "    e[0] = rng.standard_normal(n) / np.sqrt(1 - phi ** 2)\n"
+  replace = "    e[0] = rng.standard_normal(n)\n"
+  models = "the AR series started at unit variance, not its stationary one, so early periods are quieter"

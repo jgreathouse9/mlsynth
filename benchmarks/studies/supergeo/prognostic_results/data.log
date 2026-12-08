@@ -1,0 +1,53 @@
+# tmd: 364 periods, 174 markets, {'X': 28, 'L_R': 28, 'L_E': 56, 'stride': 14}
+tmd d=140 total=1.0000 trajectory=0.7510 index=2.8464 loading=2.7445 oracle=0.1688
+tmd d=154 total=1.0000 trajectory=0.4144 index=1.9030 loading=1.9243 oracle=0.1780
+tmd d=168 total=1.0000 trajectory=0.6782 index=6.0789 loading=5.9495 oracle=0.1954
+tmd d=182 total=1.0000 trajectory=0.6731 index=4.2515 loading=4.3285 oracle=0.3216
+tmd d=196 total=1.0000 trajectory=1.7273 index=12.9499 loading=12.5535 oracle=0.7483
+tmd d=210 total=1.0000 trajectory=0.4444 index=2.2078 loading=2.0777 oracle=0.0610
+tmd d=224 total=1.0000 trajectory=0.0724 index=1.3754 loading=0.9637 oracle=0.0530
+tmd d=238 total=1.0000 trajectory=0.6460 index=5.4040 loading=5.3037 oracle=0.5147
+tmd d=252 total=1.0000 trajectory=0.6276 index=3.7708 loading=3.2419 oracle=0.1885
+tmd d=266 total=1.0000 trajectory=0.6664 index=1.2304 loading=1.5271 oracle=0.2859
+tmd d=280 total=1.0000 trajectory=0.9878 index=1.6655 loading=1.7307 oracle=0.5424
+tmd d=294 total=1.0000 trajectory=0.9323 index=4.3432 loading=4.9351 oracle=0.2960
+tmd d=308 total=1.0000 trajectory=2.3063 index=5.1727 loading=6.5403 oracle=0.2440
+tmd d=322 total=1.0000 trajectory=3.2499 index=12.3227 loading=8.7607 oracle=0.5471
+tmd d=336 total=1.0000 trajectory=4.0957 index=3.2639 loading=6.6161 oracle=0.2475
+tmd against total: total=1.000[1.000,1.000]>0/15 trajectory=0.678[0.072,4.096]>4/15 index=3.771[1.230,12.950]>15/15 loading=4.329[0.964,12.553]>14/15 oracle=0.248[0.053,0.748]>0/15 s=2
+tmd against trajectory: total=1.475[0.244,13.811]>11/15 trajectory=1.000[1.000,1.000]>0/15 index=4.659[0.797,18.995]>14/15 loading=4.675[1.615,13.309]>15/15 oracle=0.317[0.060,0.797]>0/15 s=2
+# geolift: 90 periods, 40 markets, {'X': 14, 'L_R': 7, 'L_E': 28, 'stride': 7}
+geolift d=42 total=1.0000 trajectory=0.8671 index=0.9283 loading=0.8585 oracle=0.5221
+geolift d=49 total=1.0000 trajectory=0.8355 index=0.7351 loading=1.2310 oracle=0.4488
+geolift d=56 total=1.0000 trajectory=1.0048 index=0.9920 loading=1.1626 oracle=0.6833
+geolift d=63 total=1.0000 trajectory=1.0012 index=1.1300 loading=1.1167 oracle=0.3965
+geolift d=70 total=1.0000 trajectory=1.1192 index=1.1054 loading=1.2412 oracle=0.5293
+geolift against total: total=1.000[1.000,1.000]>0/5 trajectory=1.001[0.836,1.119]>3/5 index=0.992[0.735,1.130]>2/5 loading=1.163[0.858,1.241]>4/5 oracle=0.522[0.397,0.683]>0/5 s=2
+geolift against trajectory: total=0.999[0.894,1.197]>2/5 trajectory=1.000[1.000,1.000]>0/5 index=0.988[0.880,1.129]>2/5 loading=1.115[0.990,1.473]>4/5 oracle=0.537[0.396,0.680]>0/5 s=2
+# urate: 40 periods, 50 markets, {'X': 3, 'L_R': 3, 'L_E': 12, 'stride': 1}
+urate d=15 total=1.0000 trajectory=0.7628 index=1.0082 loading=0.9706 oracle=0.1666
+urate d=16 total=1.0000 trajectory=0.7299 index=1.0454 loading=1.0721 oracle=0.0737
+urate d=17 total=1.0000 trajectory=0.9965 index=0.9175 loading=0.9995 oracle=0.1296
+urate d=18 total=1.0000 trajectory=1.1208 index=1.2255 loading=1.0413 oracle=0.1464
+urate d=19 total=1.0000 trajectory=1.0190 index=0.8570 loading=0.9106 oracle=0.1418
+urate d=20 total=1.0000 trajectory=1.2081 index=1.1782 loading=1.0657 oracle=0.1819
+urate d=21 total=1.0000 trajectory=0.6557 index=0.9187 loading=0.9578 oracle=0.0928
+urate d=22 total=1.0000 trajectory=1.3978 index=1.2915 loading=1.4259 oracle=0.1163
+urate d=23 total=1.0000 trajectory=0.7532 index=1.0598 loading=0.8307 oracle=0.2310
+urate d=24 total=1.0000 trajectory=1.0830 index=1.2619 loading=1.0449 oracle=0.1392
+urate d=25 total=1.0000 trajectory=1.0152 index=0.8543 loading=0.9457 oracle=0.1163
+urate d=26 total=1.0000 trajectory=0.8182 index=0.8944 loading=0.9550 oracle=0.2459
+urate d=27 total=1.0000 trajectory=0.7919 index=1.0340 loading=0.8036 oracle=0.1418
+urate d=28 total=1.0000 trajectory=1.1257 index=1.0855 loading=1.0878 oracle=0.1048
+urate d=29 total=1.0000 trajectory=1.1184 index=1.2163 loading=1.0991 oracle=0.1464
+urate d=30 total=1.0000 trajectory=1.0995 index=1.0503 loading=1.0724 oracle=0.1636
+urate d=31 total=1.0000 trajectory=1.3511 index=1.2799 loading=1.0777 oracle=0.1403
+urate d=32 total=1.0000 trajectory=0.9206 index=0.8344 loading=0.9250 oracle=0.0831
+urate d=33 total=1.0000 trajectory=0.7382 index=0.9308 loading=0.9118 oracle=0.1344
+urate d=34 total=1.0000 trajectory=1.0382 index=1.2929 loading=1.1922 oracle=0.0853
+urate d=35 total=1.0000 trajectory=0.8806 index=0.9133 loading=1.0844 oracle=0.1125
+urate d=36 total=1.0000 trajectory=0.8358 index=0.7707 loading=0.8114 oracle=0.1122
+urate d=37 total=1.0000 trajectory=1.0064 index=0.9034 loading=1.2250 oracle=0.0778
+urate against total: total=1.000[1.000,1.000]>0/23 trajectory=1.006[0.656,1.398]>12/23 index=1.034[0.771,1.293]>13/23 loading=1.041[0.804,1.426]>12/23 oracle=0.134[0.074,0.246]>0/23 s=2
+urate against trajectory: total=0.994[0.715,1.525]>11/23 trajectory=1.000[1.000,1.000]>0/23 index=1.037[0.841,1.432]>12/23 loading=1.005[0.798,1.469]>13/23 oracle=0.131[0.077,0.307]>0/23 s=2
+# done in 2 s

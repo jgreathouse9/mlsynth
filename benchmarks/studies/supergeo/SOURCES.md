@@ -1070,9 +1070,10 @@ appendix from its extracted text. Page numbers are the journal's printed ones
 - Not used: Theorems 3 to 5 beyond the consistency requirement, the
   penalized design (eq. 10), the replication package's code (not run).
 - Checks: none second-hand. Every statement the roadmap (phase 5b and phase
-  5d), `pairs.py`'s module docstring, `exclusion.py` and the docs page cite
-  from this paper was checked against the pages above; see the roadmap's
-  phase 5b for the one citation corrected.
+  5d), `pairs.py`'s module docstring, `exclusion.py`, `prognostic.py`'s module
+  docstring, the README's section "Pairs on a prognostic index" and the docs
+  page cite from this paper was checked against the pages above; see the
+  roadmap's phase 5b for the one citation corrected.
 
 ## Sources of phase 5c (choosing the partitions a design blocks on)
 
