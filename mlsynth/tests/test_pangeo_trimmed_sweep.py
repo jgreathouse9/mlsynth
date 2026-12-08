@@ -372,7 +372,7 @@ class TestSweep:
     # panels on which a weakened screen skips a segment it has not proved, each found by a search over
     # integer, levelled and near-cancelling panels: a magnitude sum that shrinks as pairs come and go, a body
     # that turns flat mid-sweep, the kinks of D inside a flat stretch, and a root within INSIDE_TOL past a
-    # segment's end at theta = 0 while the body's responses are 1e-11
+    # segment's end while the body's responses are 1e-11
     @pytest.mark.parametrize("y, x, ms, crits", [
         ([2.00000001, -1e-08, -2.99999999, 0.0, -3.00000001, -1e-08, -3.00000001, 1.00000001, 3.0],
          [2.0, 0.0, -3.0, 0.0, -3.0, 0.0, -3.0, 1.0, 3.0], [0, 2, 3], [[6.0], [2.5, 1.645], [0.6745]]),
@@ -382,6 +382,10 @@ class TestSweep:
          [[2.5], [2.5, 1.645], [2.5, 6.0]]),
         ([1e-11, 1.0, 3e-11, -1e-11, 3e-11, 3e-11, -1.0], [-1.0, -2.0, -2.0, 0.0, -2.0, 1.0, 2.0], [0, 1],
          [[1.645, 0.6745], [6.0, 0.6745]]),
+        # the same within a root segment that a winsorizing-end swap no longer closes: the body changes at a
+        # crossing whose root lies within INSIDE_TOL past it
+        ([1e-11, -2.0, 1e-11, -3e-11, 1.0, 2e-11, 1e-11], [-2.0, -1.0, 1.0, 2.0, 2.0, -2.0, 0.0], [0, 1, 2],
+         [[], [], []]),
     ])
     def test_the_screen_changes_nothing_on_found_panels(self, y, x, ms, crits):
         y, x = np.array(y), np.array(x)
