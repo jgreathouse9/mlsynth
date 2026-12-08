@@ -1026,9 +1026,11 @@ which has no page numbers.
     methods" (p. 7); no correction for "possible correlation between the
     patterns in the input visualization and partitioning variables", so a
     display can show a pattern "already clearly visible in the original plot"
-    (p. 7); the Chebyshev bound "very conservative" (p. 7); averaging the
-    z-scores as the alternative to the maximum, with "more exploration is
-    needed" (p. 8).
+    (p. 7); ridge or lasso regression "can downweight highly correlated
+    variables", and the approach "would be improved by incorporating similar
+    behavior" (p. 7); the Chebyshev bound "very conservative" (p. 7);
+    averaging the z-scores as the alternative to the maximum, with "more
+    exploration is needed" (p. 8).
 - Not used: scagnostics and the paper's examples. The study's statistic has a
   closed-form permutation mean and variance (`covsel.level_moments`), so the
   paper's estimates of mu_i and s_i from the permutations are not needed, and
