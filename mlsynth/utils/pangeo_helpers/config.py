@@ -95,6 +95,14 @@ class PANGEOConfig(BaseModel):
         No pair puts two markets that share a border (a positive entry of
         ``adjacency``) in opposite halves, so no border separates the halves
         of one pair whatever its coin. Needs ``adjacency``. Off by default.
+    exclude_pairs : int or 'cv'
+        Pairs of each arm left out at design time, or 'cv' to choose the
+        count on the held-out window. 0 by default. The estimate then refers
+        to the included markets.
+    exclusion_method : {'nested', 'optimal'}
+        Drop the full pairing's costliest pairs, or re-pair the rest.
+    max_excluded_share : float
+        Cap on the share of an arm's pairs exclusion may drop (0.25).
     max_pair_spend_gap : float, optional
         A share tau in [0, 1): every pair's halves keep design spends with
         ``|S_T - S_C| <= tau (S_T + S_C)``, so the treated half holds between
@@ -312,6 +320,36 @@ class PANGEOConfig(BaseModel):
                     "skipped by the automatic choice of Q; a design with no such "
                     "split for some group raises. Needs spend_col; None leaves "
                     "the design as without spend.")
+    exclude_pairs: Union[int, Literal["cv"]] = Field(
+        default=0,
+        description="Pairs of each arm left out of the experiment at design "
+                    "time (Trimmed Match Design's geo exclusion): a count, or "
+                    "'cv' to choose it per arm on the held-out window as the "
+                    "count of least cost-adjusted RMSE of the ratio "
+                    "estimator, sqrt(sum_k D_k^2) over the kept markets' "
+                    "held-out spend, among the designs formed on the "
+                    "estimation window (the fewest dropped among ties). The "
+                    "estimate then refers to the included markets' return, "
+                    "not the full arm's, and differs from it when the return "
+                    "varies with market size (results' arm_designs[arm]."
+                    "estimand; PANGEO_ROADMAP.md, phase 5). Needs "
+                    "max_supergeo_size=1 and mip_backend='auto', and is not "
+                    "built with strata, separate_halves or "
+                    "max_pair_spend_gap; 'cv' needs spend_col. 0 (default) "
+                    "excludes none.")
+    exclusion_method: Literal["nested", "optimal"] = Field(
+        default="nested",
+        description="Which pairs exclude_pairs drops: 'nested' (default; "
+                    "Trimmed Match Design's rule) the costliest of the full "
+                    "optimal pairing, 'optimal' those outside the least-cost "
+                    "matching of the pairs kept, re-paired. Needs "
+                    "exclude_pairs.")
+    max_excluded_share: float = Field(
+        default=0.25, gt=0.0, lt=1.0, strict=True, allow_inf_nan=False,
+        description="The largest share of an arm's pairs exclude_pairs may "
+                    "drop, rounded down, and never so many that fewer than "
+                    "min_pairs remain; a fixed count past it is refused and "
+                    "'cv' searches up to it. Needs exclude_pairs.")
     fast: Optional[bool] = Field(
         default=None, strict=True,
         description="Deprecated, and removed in a later release: it no longer "
@@ -641,6 +679,37 @@ class PANGEOConfig(BaseModel):
         """Merging small strata is a choice about strata, so it needs them."""
         if self.small_strata != "raise" and self.strata is None:
             raise ValueError("small_strata='merge' needs strata: name the strata column(s).")
+        return self
+
+    @field_validator("exclude_pairs", mode="before")
+    @classmethod
+    def _exclusion_is_a_count_or_cv(cls, v):
+        """A non-negative integer (not a bool) or 'cv'."""
+        if isinstance(v, str) and v == "cv":
+            return v
+        if isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, np.integer)) or int(v) < 0:
+            raise ValueError(f"exclude_pairs must be a non-negative integer or 'cv', not {v!r}")
+        return int(v)
+
+    @model_validator(mode="after")
+    def _exclusion_scope(self) -> "PANGEOConfig":
+        """Exclusion is built for the pairs path on whole arms."""
+        given = {"exclusion_method", "max_excluded_share"} & self.model_fields_set
+        if self.exclude_pairs == 0:
+            if given:
+                raise ValueError(f"{', '.join(sorted(given))} need exclude_pairs (a count or 'cv').")
+            return self
+        if self.max_supergeo_size != 1:
+            raise ValueError("exclude_pairs drops pairs: it needs max_supergeo_size=1.")
+        if self.mip_backend != "auto":
+            raise ValueError("exclude_pairs needs mip_backend='auto' (the closed form or the blossom matcher).")
+        for name, on in (("strata", self.strata is not None), ("separate_halves", self.separate_halves),
+                         ("max_pair_spend_gap", self.max_pair_spend_gap is not None)):
+            if on:
+                raise ValueError(f"exclude_pairs is not built with {name}.")
+        if self.exclude_pairs == "cv" and self.spend_col is None:
+            raise ValueError("exclude_pairs='cv' needs spend_col: the count is chosen by the cost-adjusted RMSE, "
+                             "which divides by the kept markets' held-out spend.")
         return self
 
     @model_validator(mode="after")

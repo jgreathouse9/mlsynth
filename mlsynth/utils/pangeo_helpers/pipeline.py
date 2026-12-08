@@ -12,14 +12,15 @@ from __future__ import annotations
 import dataclasses
 import math
 import warnings
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
+from ...exceptions import MlsynthDataError
 from . import columns as _columns
 from .columns import score_columns, solve_exact
 from .mip import solve_partition
-from .pairs import solve_pairs
+from .pairs import choose_drop, exclusion_cap, holdout_criterion, pair_family, solve_pairs
 from .parallelism import (
     _wavg,
     gap_variance,
@@ -346,6 +347,37 @@ def _warn_excluded(arm, n_units: int, excluded) -> None:
             PangeoExcludedUnitWarning, stacklevel=3)
 
 
+def _warn_pairs_excluded(arm, n_units: int, kept: int, dropped: int, excluded) -> str:
+    """Warn that an arm's pairs were excluded at design time, and return the estimand it restates."""
+    estimand = (f"the return (or effect) of the {2 * kept} included markets of arm {arm!r}, weighted as the "
+                f"estimator weights them; {dropped} pairs ({len(excluded)} markets) are excluded at design time")
+    warnings.warn(
+        f"PANGEO: arm {arm!r} excludes {dropped} of {n_units // 2} pairs at design time "
+        f"({len(excluded)} of {n_units} markets left out, results.excluded_units). The estimate is {estimand}, "
+        "not the full arm's, and differs from it when the return varies with market size: on the supergeo "
+        "study's public panel, dropping 19 of 87 pairs moved the ratio by -0.15 when the return rose with size "
+        "(PANGEO_ROADMAP.md, phase 5).",
+        PangeoExcludedUnitWarning, stacklevel=3)
+    return estimand
+
+
+def _check_exclusion_scope(inputs, max_supergeo_size, mip_backend, borders, spend_gap, exclusion_spend,
+                           exclude_pairs) -> None:
+    """Exclusion is built for the pairs path on whole arms: refuse the rest (the config refuses it first)."""
+    from ...exceptions import MlsynthConfigError
+    if max_supergeo_size != 1 or mip_backend != "auto":
+        raise MlsynthConfigError("exclude_pairs needs max_supergeo_size=1 and mip_backend='auto'.")
+    for name, on in (("strata", bool(inputs.cells)), ("separate_halves", borders is not None),
+                     ("max_pair_spend_gap", spend_gap is not None)):
+        if on:
+            raise MlsynthConfigError(f"exclude_pairs is not built with {name}.")
+    if exclude_pairs == "cv" and exclusion_spend is None:
+        raise MlsynthConfigError("exclude_pairs='cv' needs the spend (exclusion_spend, from spend_col).")
+    if exclusion_spend is not None and np.shape(exclusion_spend) != inputs.Y.shape:
+        raise MlsynthDataError(
+            f"exclusion_spend has shape {np.shape(exclusion_spend)}, not the panel's {inputs.Y.shape}.")
+
+
 def _coin_flips(sizes: Sequence[int], seed: int):
     """One fair coin per supergeo pair, per arm: for arm sizes ``sizes`` (pairs
     per arm, in the panel's arm order), a list of boolean arrays, the k-th entry
@@ -471,6 +503,10 @@ def run_pangeo(
     verbose: bool = False,
     borders: Optional[np.ndarray] = None,
     spend_gap: Optional[Tuple[np.ndarray, float]] = None,
+    exclude_pairs: Union[int, str] = 0,
+    exclusion_method: str = "nested",
+    max_excluded_share: float = 0.25,
+    exclusion_spend: Optional[np.ndarray] = None,
 ) -> PangeoResults:
     """Design parallel supergeo pairs within each arm.
 
@@ -563,6 +599,18 @@ def run_pangeo(
         gap (no design avoids it) and ``MlsynthEstimationError`` otherwise (the
         search did not find one that does); the automatic choice of Q skips a
         Q with no such design.
+    exclude_pairs : int or "cv"
+        Pairs of each arm left out at design time (:func:`.pairs.solve_pairs`), or ``"cv"`` for the count of least
+        held-out criterion (:func:`.pairs.holdout_criterion`, :func:`.pairs.choose_drop`) among the designs that
+        drop 0 to :func:`.pairs.exclusion_cap` pairs. Pairs only (``max_supergeo_size=1``, ``mip_backend="auto"``),
+        on whole arms (no strata, ``borders`` or ``spend_gap``). 0 excludes none.
+    exclusion_method : str
+        ``"nested"`` or ``"optimal"`` (:mod:`.pairs`).
+    max_excluded_share : float
+        The cap's share of each arm's pairs (:func:`.pairs.exclusion_cap`).
+    exclusion_spend : ndarray, optional
+        Spend, one row per panel market and one column per period of ``inputs.Y``: the held-out window's columns
+        divide the criterion. Needed by ``"cv"``; with a count, the criterion is reported when it is given.
     spend_gap : tuple, optional
         ``(spend, tau)``: one nonnegative spend per panel market (rows of
         ``inputs.Y``) and ``tau`` in [0, 1). Every group is split only where
@@ -637,6 +685,9 @@ def run_pangeo(
                                  covariate_weights=covariate_weights)
     if spend_gap is not None:
         spend_gap = _check_spend_gap_input(spend_gap, inputs.Y.shape[0])
+    if exclude_pairs != 0:
+        _check_exclusion_scope(inputs, max_supergeo_size, mip_backend, borders, spend_gap, exclusion_spend,
+                               exclude_pairs)
     if max_supergeo_size is None:
         return _auto_select_q(
             inputs, min_pairs=min_pairs, fast=fast,
@@ -707,6 +758,8 @@ def run_pangeo(
     def design_units(idx, where):
         """One arm's units, or one stratum's: ``(chosen, diagnostics, MIP report or None, automatic-strata report or
         None, heuristic)``, heuristic when the design carries no certificate."""
+        if exclude_pairs != 0:
+            return (*_excluding(idx, where), None, None, False)
         if closed_form:
             Ypre = Y[:, e_idx]
             totals = np.array([float(Ypre[[u]].sum()) for u in idx])
@@ -797,6 +850,42 @@ def run_pangeo(
                     diag["mip_gap"] = (z_start - float(diag["dual_bound"])) / abs(z_start) if z_start else 0.0
         return chosen, diag, MipSolveReport.from_diagnostics(diag), auto, False
 
+    def _excluding(idx, where):
+        """The pairs of ``idx`` less the excluded ones: the count given, or the held-out criterion's choice."""
+        n = int(idx.size)
+        cap = exclusion_cap(n, cell_min_pairs, max_excluded_share)
+        if exclude_pairs != "cv" and exclude_pairs > cap:
+            from ...exceptions import MlsynthConfigError
+            raise MlsynthConfigError(
+                f"PANGEO: exclude_pairs={exclude_pairs} for {where}, past the cap of {cap} of its {n // 2} pairs "
+                f"(max_excluded_share={max_excluded_share}, min_pairs={cell_min_pairs}).")
+        if closed_form:
+            Ypre = Y[:, e_idx]
+            totals = np.array([float(Ypre[[u]].sum()) for u in idx])
+            source = dict(candidates=None, totals=totals)
+        else:
+            source = dict(candidates=score_columns(
+                idx, Y[:, e_idx], max_supergeo_size, objective=objective, weights=weights, cov=cov,
+                cov_scales=cov_scales, cov_weights=cov_w, unit_weights=uw).candidates(), totals=None)
+        curve = []
+        if exclude_pairs == "cv" or (exclusion_spend is not None and holdout):
+            if not holdout:
+                raise MlsynthDataError(
+                    f"PANGEO: exclude_pairs='cv' for {where} needs a held-out window, and the panel's {T0} periods "
+                    f"are too few to hold one out at frac_E={frac_E}.")
+            family = pair_family(source["candidates"], idx, totals=source["totals"], min_pairs=cell_min_pairs,
+                                 max_drop=cap, method=exclusion_method)
+            y = Y[:, b_idx].sum(axis=1)
+            sp = exclusion_spend[:, b_idx].sum(axis=1)
+            curve = [holdout_criterion(chosen, y, sp) for chosen, _ in family]
+            k = choose_drop(curve) if exclude_pairs == "cv" else int(exclude_pairs)
+            chosen, diag = family[k]
+        else:
+            chosen, diag = solve_pairs(source["candidates"], idx, totals=source["totals"],
+                                       min_pairs=cell_min_pairs, drop_pairs=int(exclude_pairs),
+                                       method=exclusion_method)
+        return chosen, dict(diag, exclusion_criterion=[float(c) for c in curve])
+
     arm_designs = {}
     assignment = {}
     solver_diagnostics = {}
@@ -884,7 +973,12 @@ def run_pangeo(
         r2s = [p.parallelism_r2 for p in pairs if np.isfinite(p.parallelism_r2)]
         excluded = [unit_names[i] for i in
                     solver_diagnostics[arm].get("excluded_units", [])]
-        _warn_excluded(arm, int(idx.size), excluded)
+        dropped = int(solver_diagnostics[arm].get("drop_pairs", 0))
+        estimand = None
+        if dropped:
+            estimand = _warn_pairs_excluded(arm, int(idx.size), len(pairs), dropped, excluded)
+        else:
+            _warn_excluded(arm, int(idx.size), excluded)
         arm_designs[arm] = ArmDesign(
             arm=arm,
             pairs=pairs,
@@ -896,6 +990,9 @@ def run_pangeo(
             excluded_units=excluded,
             stratum_sizes=({label: int(rows.size) for label, rows in inputs.cells[arm].items()}
                            if stratified else {}),
+            excluded_pairs=dropped,
+            exclusion_criterion=list(solver_diagnostics[arm].get("exclusion_criterion", [])),
+            estimand=estimand,
         )
 
     metadata = {

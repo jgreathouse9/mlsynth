@@ -33193,3 +33193,201 @@ except ImportError:  # pragma: no cover - the suite runs with numba installed; i
   replace = '''from numba import njit
 '''
   models = "numba imported without a fallback, so an install without the optional fast extra, and the docs build, cannot import Trimmed Match"
+
+[[target]]
+name = "pangeo-pair-exclusion"
+module-path = "mlsynth/utils/pangeo_helpers/pairs.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_pair_exclusion.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "nested-keeps-the-costliest"
+  find = "    return [pairs[r] for r in np.argsort(cost, kind=\"stable\")[:k]]"
+  replace = "    return [pairs[r] for r in np.argsort(cost, kind=\"stable\")[-k:]]"
+  models = "the closed form's nested rule keeps the costliest pairs of the full pairing, not the cheapest"
+
+  [[target.mutant]]
+  id = "matched-nested-keeps-the-costliest"
+  find = "                pairs = [pairs[r] for r in np.argsort([W[a, b] for a, b in pairs], kind=\"stable\")[:k]]"
+  replace = "                pairs = [pairs[r] for r in np.argsort([W[a, b] for a, b in pairs], kind=\"stable\")[-k:]]"
+  models = "the matcher's nested rule keeps the costliest pairs of the full matching, not the cheapest"
+
+  [[target.mutant]]
+  id = "dp-pairs-on-a-tie"
+  find = "        paired[i, 1:] = take < f[i - 1, 1:]"
+  replace = "        paired[i, 1:] = take <= f[i - 1, 1:]"
+  models = "the dynamic program pairs on a tie, so equal-cost k-matchings resolve to the later neighbours"
+
+  [[target.mutant]]
+  id = "dp-never-skips"
+  find = "        f[i, 1:] = np.where(paired[i, 1:], take, f[i - 1, 1:])"
+  replace = "        f[i, 1:] = take"
+  models = "the dynamic program's value always pairs the last two, so the least-cost k-matching is not found"
+
+  [[target.mutant]]
+  id = "too-few-dummies"
+  find = "                M = _with_dummies(W, n - 2 * k)"
+  replace = "                M = _with_dummies(W, max(0, n - 2 * k - 2))"
+  models = "the matcher given two dummies too few, so it keeps a pair more than the count asks"
+
+  [[target.mutant]]
+  id = "dummies-pair-free"
+  find = "    M[n:, n:] = big"
+  replace = "    M[n:, n:] = 0.0"
+  models = "dummy markets pair with each other at no cost, so the matcher keeps more real pairs than the count asks"
+
+  [[target.mutant]]
+  id = "criterion-over-every-market"
+  find = "    spend = math.fsum(float(s[int(u)]) for c in chosen for u in c[\"members\"])"
+  replace = "    spend = math.fsum(float(v) for v in s)"
+  models = "the held-out criterion divides by the whole panel's spend, not the kept markets' (TMD's cost adjustment lost)"
+
+  [[target.mutant]]
+  id = "criterion-l1"
+  find = "    return float(np.linalg.norm(D) / spend)"
+  replace = "    return float(np.abs(D).sum() / spend)"
+  models = "the held-out criterion sums absolute pair differences, not their root sum of squares"
+
+  [[target.mutant]]
+  id = "zero-spend-not-refused"
+  find = "    if not spend > SPEND_TOLERANCE:"
+  replace = "    if spend < 0:"
+  models = "a design with no held-out spend scored by dividing by zero, not refused"
+
+  [[target.mutant]]
+  id = "ties-to-the-most-dropped"
+  find = "    return int(np.argmin(c))"
+  replace = "    return int(len(c) - 1 - np.argmin(c[::-1]))"
+  models = "ties in the held-out criterion resolve to the most pairs dropped, not the fewest"
+
+  [[target.mutant]]
+  id = "cap-rounds-up"
+  find = "    by_share = math.floor(Fraction(float(share)) * available)"
+  replace = "    by_share = math.ceil(Fraction(float(share)) * available)"
+  models = "the share cap rounds up, so a share allows a pair more than it covers"
+
+  [[target.mutant]]
+  id = "cap-ignores-min-pairs"
+  find = "    return int(max(0, min(by_share, available - int(min_pairs))))"
+  replace = "    return int(max(0, by_share))"
+  models = "the cap ignores min_pairs, so a cross-validated count can leave fewer pairs than the design needs"
+
+  [[target.mutant]]
+  id = "a-bool-count-accepted"
+  find = "    if isinstance(drop_pairs, (bool, np.bool_)) or not isinstance(drop_pairs, (int, np.integer)) or drop_pairs < 0:"
+  replace = "    if not isinstance(drop_pairs, (int, np.integer)) or drop_pairs < 0:"
+  models = "drop_pairs=True read as one pair"
+
+  [[target.mutant]]
+  id = "min-pairs-not-checked"
+  find = "    if kept < min_pairs:"
+  replace = "    if False:"
+  models = "a count that leaves fewer than min_pairs pairs accepted"
+
+[[target]]
+name = "pangeo-pair-exclusion-routing"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_pair_exclusion.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "count-past-the-cap-accepted"
+  find = "        if exclude_pairs != \"cv\" and exclude_pairs > cap:"
+  replace = "        if False:"
+  models = "a fixed count past max_excluded_share accepted"
+
+  [[target.mutant]]
+  id = "cv-picks-none"
+  find = "            k = choose_drop(curve) if exclude_pairs == \"cv\" else int(exclude_pairs)"
+  replace = "            k = 0 if exclude_pairs == \"cv\" else int(exclude_pairs)"
+  models = "the cross-validated count ignores its criterion and drops nothing"
+
+  [[target.mutant]]
+  id = "criterion-in-sample"
+  find = "            y = Y[:, b_idx].sum(axis=1)"
+  replace = "            y = Y[:, e_idx].sum(axis=1)"
+  models = "the count scored on the window the designs were formed on, not the held-out one"
+
+  [[target.mutant]]
+  id = "spend-in-sample"
+  find = "            sp = exclusion_spend[:, b_idx].sum(axis=1)"
+  replace = "            sp = exclusion_spend[:, e_idx].sum(axis=1)"
+  models = "the criterion divides by the estimation window's spend, not the held-out window's"
+
+  [[target.mutant]]
+  id = "fixed-count-reports-no-curve"
+  find = "        if exclude_pairs == \"cv\" or (exclusion_spend is not None and holdout):"
+  replace = "        if exclude_pairs == \"cv\":"
+  models = "a fixed count with spend given reports no held-out curve"
+
+  [[target.mutant]]
+  id = "estimand-not-restated"
+  find = "        if dropped:"
+  replace = "        if False:"
+  models = "an arm with pairs excluded reports no estimand and gives no size warning"
+
+  [[target.mutant]]
+  id = "scope-not-checked"
+  find = "    if exclude_pairs != 0:\n        _check_exclusion_scope("
+  replace = "    if False:\n        _check_exclusion_scope("
+  models = "run_pangeo excludes pairs on settings it is not built for"
+
+[[target]]
+name = "pangeo-pair-exclusion-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_pair_exclusion.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "config-bool-count-accepted"
+  find = "        if isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, np.integer)) or int(v) < 0:"
+  replace = "        if not isinstance(v, (int, np.integer)) or int(v) < 0:"
+  models = "exclude_pairs=True read as one pair"
+
+  [[target.mutant]]
+  id = "settings-without-the-option-accepted"
+  find = "            if given:\n                raise ValueError(f\"{', '.join(sorted(given))} need exclude_pairs"
+  replace = "            if False:\n                raise ValueError(f\"{', '.join(sorted(given))} need exclude_pairs"
+  models = "exclusion_method or max_excluded_share given without exclude_pairs, and ignored"
+
+  [[target.mutant]]
+  id = "config-larger-supergeos-accepted"
+  find = "        if self.max_supergeo_size != 1:\n            raise ValueError(\"exclude_pairs drops pairs"
+  replace = "        if False:\n            raise ValueError(\"exclude_pairs drops pairs"
+  models = "exclusion accepted with supergeos larger than pairs"
+
+  [[target.mutant]]
+  id = "config-cv-without-spend"
+  find = "        if self.exclude_pairs == \"cv\" and self.spend_col is None:"
+  replace = "        if False:"
+  models = "exclude_pairs='cv' accepted with no spend to divide by"
+
+[[target]]
+name = "pangeo-pair-exclusion-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_pair_exclusion.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "count-not-passed"
+  find = "                exclude_pairs=self.config.exclude_pairs,"
+  replace = "                exclude_pairs=0,"
+  models = "the estimator drops the configured count and fits the full arm"
+
+  [[target.mutant]]
+  id = "method-not-passed"
+  find = "                exclusion_method=self.config.exclusion_method,"
+  replace = "                exclusion_method=\"nested\","
+  models = "exclusion_method='optimal' ignored by the estimator"
+
+  [[target.mutant]]
+  id = "share-not-passed"
+  find = "                max_excluded_share=self.config.max_excluded_share,"
+  replace = "                max_excluded_share=0.25,"
+  models = "max_excluded_share ignored by the estimator"
+
+  [[target.mutant]]
+  id = "spend-not-passed"
+  find = "                exclusion_spend=exclusion_spend,"
+  replace = "                exclusion_spend=None,"
+  models = "the spend never reaches the held-out criterion"

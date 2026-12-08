@@ -138,6 +138,12 @@ class PANGEO:
             spend_gap = None
             if self.config.max_pair_spend_gap is not None:     # the config refuses the gap without spend_col
                 spend_gap = (design_spend, self.config.max_pair_spend_gap)
+            exclusion_spend = None
+            if self.config.exclude_pairs != 0 and self.config.spend_col is not None:
+                exclusion_spend, labels = build_post_matrix(
+                    pre_df, inputs, self.config.spend_col, self.unitid, self.time)
+                if list(labels) != list(inputs.time_labels):     # pragma: no cover - both read the same rows
+                    raise MlsynthDataError("spend_col's periods do not match the outcome's.")
             borders = None
             if self.config.adjacency is not None:     # a panel market it does not name is refused before the solve
                 W = border_weights(inputs.unit_names, self.config.adjacency)
@@ -179,6 +185,10 @@ class PANGEO:
                 verbose=self.config.verbose,
                 borders=borders,
                 spend_gap=spend_gap,
+                exclude_pairs=self.config.exclude_pairs,
+                exclusion_method=self.config.exclusion_method,
+                max_excluded_share=self.config.max_excluded_share,
+                exclusion_spend=exclusion_spend,
             )
             if self.config.adjacency is not None:
                 results = results.model_copy(update={
