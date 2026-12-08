@@ -28388,8 +28388,8 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "t-degrees-of-freedom-ignore-the-trim"
-  find = "    return float(stats.t.ppf(0.5 + 0.5 * level, n - 2 * m - 1))"
-  replace = "    return float(stats.t.ppf(0.5 + 0.5 * level, n - 1))"
+  find = "    return _quantile(0.5 + 0.5 * level, n - 2 * m - 1)"
+  replace = "    return _quantile(0.5 + 0.5 * level, n - 1)"
   models = "a Student t threshold with n - 1 degrees of freedom whatever the trim, so trimming narrows the interval as if the trimmed pairs still counted as observations"
 
   [[target.mutant]]
@@ -28465,9 +28465,9 @@ timeout = 300.0
   id = "critical-value-takes-an-unknown-rule-as-the-papers"
   find = """    _check_rule(rule)
     if rule == "reference":
-        return float(stats.norm.ppf(0.5 + 0.5 * level))"""
+        return _quantile(0.5 + 0.5 * level, None)"""
   replace = """    if rule == "reference":
-        return float(stats.norm.ppf(0.5 + 0.5 * level))"""
+        return _quantile(0.5 + 0.5 * level, None)"""
   models = "critical_value without its rule check, so any rule but 'reference' gets the Student t quantile"
 
   [[target.mutant]]
@@ -28783,15 +28783,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "root-screen-ends-not-widened"
-  find = '''            wl = lo - INSIDE_TOL * (1.0 + abs(lo))
+  find = '''            wl = rlo - INSIDE_TOL * (1.0 + abs(rlo))
             wh = hi + INSIDE_TOL * (1.0 + abs(hi))'''
-  replace = '''            wl = lo
+  replace = '''            wl = rlo
             wh = hi'''
   models = "the screen tests the segment's own ends while the root test accepts a root within INSIDE_TOL past them, so the screen skips a root the recompute would keep"
 
   [[target.mutant]]
   id = "near-band-not-screened"
-  find = '''                if np.isinf(lo) or np.isinf(hi):
+  find = '''                if np.isinf(rlo) or np.isinf(hi):
                     root_hit = abs(run[k, 1]) <= (near + g) * run[k, 3]
                 if not root_hit:'''
   replace = "                if False:"
@@ -28799,15 +28799,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "near-crossings-not-evaluated"
-  find = '''                count = _near(y, x, order, m, max(lo, t - w), min(hi, t + w), cs, cand, ck, count, k, e, srt,
+  find = '''                count = _near(y, x, order, m, max(rlo, t - w), min(hi, t + w), cs, cand, ck, count, k, e, srt,
                               vtol)'''
   replace = "                pass"
   models = "the crossings near a segment's root not evaluated, so a crossing at which the trimmed sum verifies while the root itself lies past the segment's end is not a candidate and a fit has no root"
 
   [[target.mutant]]
   id = "near-band-one-sided"
-  find = "                count = _near(y, x, order, m, max(lo, t - w), min(hi, t + w), cs, cand, ck, count, k, e, srt,"
-  replace = "                count = _near(y, x, order, m, max(lo, t), min(hi, t + w), cs, cand, ck, count, k, e, srt,"
+  find = "                count = _near(y, x, order, m, max(rlo, t - w), min(hi, t + w), cs, cand, ck, count, k, e, srt,"
+  replace = "                count = _near(y, x, order, m, max(rlo, t), min(hi, t + w), cs, cand, ck, count, k, e, srt,"
   models = "only the crossings above a root evaluated, so a verifying crossing just below it is missed"
 
   [[target.mutant]]
@@ -28963,11 +28963,11 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "winsorizing-end-closes-the-root-segment"
-  find = '''                                       cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol, rseg[k],
-                                       False, True)'''
-  replace = '''                                       cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol, rseg[k],
-                                       True, True)
-                        rseg[k] = now'''
+  find = '''                                           cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol, rseg[k],
+                                           False, True)'''
+  replace = '''                                           cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol, rseg[k],
+                                           True, True)
+                            rseg[k] = now'''
   models = "a swap at a winsorizing end alone closing the root segment too, so the roots are searched again on a body that did not change and the root search depends on the intervals asked for"
 
   [[target.mutant]]
