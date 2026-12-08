@@ -35,7 +35,7 @@ from typing import Optional, Sequence, Tuple
 import numpy as np
 
 from ...exceptions import MlsynthConfigError
-from . import columns, cover, mip, popmusic
+from . import columns, cover, mip, popmusic, vtree
 from .columns import ColumnPool, RootLP, _down, _gamma, _score_group, _up
 from .structures import PangeoCertifiedGapWarning
 
@@ -454,7 +454,8 @@ def solve_streamed(
     popmusic_node_limit: Optional[int] = None, certify_node_limit: Optional[int] = None,
     max_columns: Optional[int] = None, verbose: bool = False, progress: Optional[np.ndarray] = None,
     prepared: Optional[Prepared] = None, borders: Optional[np.ndarray] = None,
-    spend_gap: Optional[Tuple[np.ndarray, float]] = None,
+    spend_gap: Optional[Tuple[np.ndarray, float]] = None, search_work_limit: Optional[int] = None,
+    popmusic_work_limit: Optional[int] = None, certify_work_limit: Optional[int] = None,
 ):
     """The design of one arm too large to score whole, from the design ``start`` (groups as
     :meth:`.columns.ColumnPool.candidates` returns them, covering every market once), with a certified lower bound:
@@ -463,8 +464,9 @@ def solve_streamed(
     The steps are the module docstring's. The cutoff is ``start``'s rigorous upper bound, lowered when more than
     ``max_columns`` groups (:data:`.columns.MAX_COLUMNS` when None) survive it. On the survivors run the quick search
     (``cover.STREAMED_QUICK_LIMIT`` nodes at most), the proof from the better of its design and ``start`` (when every
-    group of ``start`` survives), POPMUSIC and the iterative cutoff, with the limits of ``solve_exact`` (0 skips a
-    stage). The design returned is the best found, never worse than ``start``. ``dual_bound`` is
+    group of ``start`` survives), POPMUSIC and the iterative cutoff, with the node and work limits of ``solve_exact``
+    (a node limit of 0 skips a stage; the quick search has no work limit). ``proof_work``, ``popmusic_work`` and
+    ``certify_work`` report each stage's group visits when it ran, and ``search_work`` their total. The design returned is the best found, never worse than ``start``. ``dual_bound`` is
     :math:`\\max(L, \\min(B, U))` for the certificate's bound B over the survivors and the cutoff U; ``status`` is
     ``"optimal"`` when the survivors' proof finished at or below U, else ``"certified_gap"`` with a
     :class:`.structures.PangeoCertifiedGapWarning`. When the survivors hold no design, ``start`` is returned with the
@@ -485,7 +487,7 @@ def solve_streamed(
         raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
     args = (unit_indices, Ypre, max_size, start, min_pairs, objective, weights, cov, cov_scales, cov_weights,
             unit_weights, search_node_limit, popmusic_node_limit, certify_node_limit, max_columns, prepared, borders,
-            spend_gap)
+            spend_gap, (search_work_limit, popmusic_work_limit, certify_work_limit))
     if not verbose:
         return _streamed(*args, progress, None)
     cover._check_progress(progress)
@@ -502,14 +504,18 @@ def solve_streamed(
 
 def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights, cov, cov_scales, cov_weights,
               unit_weights, search_node_limit, popmusic_node_limit, certify_node_limit, max_columns, prepared, borders,
-              spend_gap, progress, watch: Optional[columns._Watch]):
-    """:func:`solve_streamed` past its ``verbose`` check. ``watch`` (a :class:`.columns._Watch`, None when silent)
+              spend_gap, works, progress, watch: Optional[columns._Watch]):
+    """:func:`solve_streamed` past its ``verbose`` check, ``works`` the proof's, POPMUSIC's and the certificate's
+    work limits. ``watch`` (a :class:`.columns._Watch`, None when silent)
     names each search's stage for the lines of its counters."""
     verbose = watch is not None
     begin = watch.begin if verbose else (lambda stage, subproblems=False: None)
     search_node_limit = _check_limit("search_node_limit", search_node_limit, cover.SEARCH_NODE_LIMIT)
     popmusic_node_limit = _check_limit("popmusic_node_limit", popmusic_node_limit, cover.POPMUSIC_NODE_LIMIT)
     certify_node_limit = _check_limit("certify_node_limit", certify_node_limit, cover.CERTIFY_NODE_LIMIT)
+    search_work, popmusic_work, certify_work = (
+        vtree.check_work_limit(name, value) for name, value in zip(
+            ("search_work_limit", "popmusic_work_limit", "certify_work_limit"), works))
     cap = columns.MAX_COLUMNS if max_columns is None else max_columns
     if isinstance(cap, bool) or not isinstance(cap, (int, np.integer)) or cap < 1:
         raise MlsynthConfigError(f"max_columns must be a positive integer; got {max_columns!r}.")
@@ -538,7 +544,7 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
     if verbose:
         logger.info("survivors: %d of %d groups at cutoff %.10g (start design %.10g), %.1f s", len(pool),
                     scorer.groups, float(cut), float(z_start), time.perf_counter() - t2)
-    info = dict(search="off", search_nodes=0, search_start=None, start_upper=float(_up(z_start)))
+    info = dict(search="off", search_nodes=0, search_start=None, start_upper=float(_up(z_start)), search_work=0)
     hit = np.searchsorted(pool.full_rows, start_full) if len(pool) else np.zeros(0, np.int64)
     start_in = bool(len(pool)) and bool(np.all(hit < len(pool))) and bool(
         np.all(pool.full_rows[np.minimum(hit, max(len(pool) - 1, 0))] == start_full))
@@ -566,8 +572,10 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
             if search_node_limit > 0:
                 begin("proof search")
                 found = columns._search_from(pool, sroot, k, Q, search_node_limit, z_from, rows_from,
-                                             progress=progress)
+                                             progress=progress, work_limit=search_work)
                 info["search_nodes"] += found["nodes"]
+                info["proof_work"] = found["work"]
+                info["search_work"] += found["work"]
                 info["second_search"] = found["stage"]
                 best_rows = np.asarray(found["rows"], dtype=np.int64)
                 if verbose:
@@ -581,8 +589,10 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
                     paths = np.asarray(Ypre, dtype=float)[idx]
                     begin("POPMUSIC", subproblems=True)
                     pm = popmusic.improve(pool, sroot, k, Q, rows_c, paths - paths.mean(axis=1, keepdims=True),
-                                          popmusic_node_limit, progress=progress)
+                                          popmusic_node_limit, progress=progress, work_limit=popmusic_work)
                     info["search_nodes"] += pm["nodes"]
+                    info["popmusic_work"] = pm["work"]
+                    info["search_work"] += pm["work"]
                     info.update(popmusic_start=float(pm["start_upper"]), popmusic_passes=pm["passes"],
                                 popmusic_subproblems=pm["subproblems"], popmusic_improved=pm["improved"],
                                 popmusic_nodes=pm["nodes"])
@@ -593,8 +603,11 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
                 best_rows = rows_c
                 if certify_node_limit > 0:
                     begin("certificate")
-                    cert = columns._certify(pool, sroot, k, Q, z_c, rows_c, certify_node_limit, progress=progress)
+                    cert = columns._certify(pool, sroot, k, Q, z_c, rows_c, certify_node_limit, progress=progress,
+                                            work_limit=certify_work)
                     info["search_nodes"] += cert["nodes"]
+                    info["certify_work"] = cert["work"]
+                    info["search_work"] += cert["work"]
                     info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"])
                     best_rows = np.asarray(cert["rows"], dtype=np.int64)
                     lower_surv = Fraction(cert["lower"])

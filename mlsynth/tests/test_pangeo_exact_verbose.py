@@ -162,7 +162,7 @@ def test_popmusic_on_the_capped_proofs_design_logs_its_counts(monkeypatch, caplo
     pool = columns.score_columns(np.arange(n), _panel(2, n), Q)
     seed_rows = np.array([columns.column_index(g, n) for g in columns.seed_partition(n)], dtype=np.int64)
     monkeypatch.setattr(columns, "_search_from", lambda *a, **kw: dict(
-        search="node_limit", rows=seed_rows, lower=0.0, nodes=0, kept=0, stage="volume", seconds=0.0))
+        search="node_limit", rows=seed_rows, lower=0.0, nodes=0, work=0, kept=0, stage="volume", seconds=0.0))
     with caplog.at_level(logging.INFO, logger=NAME):
         _, d = columns.solve_exact(np.arange(n), _panel(2, n), Q, popmusic_node_limit=777, verbose=True)
     lines = [m for m in _lines(caplog) if m.startswith("POPMUSIC on the capped proof's design:")]
@@ -247,7 +247,7 @@ def test_only_the_popmusic_stages_are_begun_as_subproblem_stages(monkeypatch):
     pool = columns.score_columns(np.arange(n), _panel(2, n), Q)
     seed_rows = np.array([columns.column_index(g, n) for g in columns.seed_partition(n)], dtype=np.int64)
     monkeypatch.setattr(columns, "_search_from", lambda *a, **kw: dict(
-        search="node_limit", rows=seed_rows, lower=0.0, nodes=0, kept=0, stage="volume", seconds=0.0))
+        search="node_limit", rows=seed_rows, lower=0.0, nodes=0, work=0, kept=0, stage="volume", seconds=0.0))
     seen = []
     real = columns._Watch.begin
 

@@ -25,6 +25,17 @@ DESIGN_SEARCH_NODE_LIMIT = 5_000_000
 DESIGN_POPMUSIC_NODE_LIMIT = 1_000_000
 DESIGN_CERTIFY_NODE_LIMIT = 500_000
 
+#: The same stages' default work limits, in group visits (the groups the volume tree's steps read,
+#: ``vtree.search``): a node costs about as many visits as the groups still open at it, so a node budget alone does not
+#: bound a stage's time. Set on the Trimmed Match example data (174 geos, weekly, Q = 2, past the column limit): at
+#: the node budgets above, the window to week 48 made 1.44e10 visits in its proof (5M nodes, 339 s), 1.76e9 in
+#: POPMUSIC (1M nodes, 31 s) and 1.67e11 in its certificate (500k nodes, 1,175 s), so it runs as before; the window to
+#: week 32 made 7.5e9 visits in 1,500 proof nodes (150 s), and these limits end its stages after 2e10, 5e9 and 2e11
+#: visits. Single-threaded, with other jobs on the machine, the kernel made 4e7 to 1.4e8 visits a second.
+DESIGN_SEARCH_WORK_LIMIT = 20_000_000_000
+DESIGN_POPMUSIC_WORK_LIMIT = 5_000_000_000
+DESIGN_CERTIFY_WORK_LIMIT = 200_000_000_000
+
 _FAST_DEPRECATED = ("PANGEO: 'fast' is deprecated and no longer changes the design; it will be removed in a later "
                     "release. Every arm is designed by the exact path, which returns a proved optimum or a "
                     "certified gap.")
@@ -395,6 +406,31 @@ class PANGEOConfig(BaseModel):
                     "upper bound is lower, so the design never gets worse, "
                     "and the certified gap is then measured from the better "
                     "design. Deterministic. 0 skips it.")
+    search_work_limit: Optional[int] = Field(
+        default=DESIGN_SEARCH_WORK_LIMIT, ge=0, strict=True,
+        description="Group visits the exact path's proof (groups larger "
+                    "than pairs) may make: each node it bounds visits about "
+                    "as many groups as are still open at it, so its cost "
+                    "per node varies by orders of magnitude between panels "
+                    "and search_node_limit alone does not bound its time. "
+                    "The proof stops at whichever of the two limits comes "
+                    "first, and a proof stopped by this one goes on as one "
+                    "stopped by its node cap (POPMUSIC, then the certify "
+                    "rounds). Deterministic: a count, not seconds. None "
+                    "for no work limit.")
+    certify_work_limit: Optional[int] = Field(
+        default=DESIGN_CERTIFY_WORK_LIMIT, ge=0, strict=True,
+        description="Group visits the certify rounds may make, shared "
+                    "across rounds as certify_node_limit is; the rounds stop "
+                    "at whichever comes first and the design is returned "
+                    "with the gap they certified. Deterministic. None for no "
+                    "work limit.")
+    popmusic_work_limit: Optional[int] = Field(
+        default=DESIGN_POPMUSIC_WORK_LIMIT, ge=0, strict=True,
+        description="Group visits POPMUSIC may make each time it runs, "
+                    "shared across its subproblems as popmusic_node_limit "
+                    "is; it stops at whichever comes first. Deterministic. "
+                    "None for no work limit.")
     noise_stop_block: Optional[int] = Field(
         default=None, ge=1, strict=True,
         description="Stops the exact path's search (groups larger than "
