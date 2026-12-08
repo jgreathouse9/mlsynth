@@ -18897,8 +18897,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-q-sweep-on-the-automatic-backend"
-  find = "        mip_backend=mip_backend, mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
-  replace = "        mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
+  find = "        mip_backend=mip_backend, mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
+  replace = "        mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
   models = "automatic Q selection designing every Q on the automatic backend whatever was configured"
 
   [[target.mutant]]
@@ -19593,14 +19593,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-seed-not-given-to-the-automatic-sweep"
-  find = "        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
-  replace = "        mip_abs_gap=mip_abs_gap,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
+  find = "        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
+  replace = "        mip_abs_gap=mip_abs_gap,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
   models = "automatic Q's candidate designs drawn with seed 0, so the returned design's labels ignore the seed"
 
   [[target.mutant]]
   id = "the-seed-not-given-to-the-diagnostic-sweep"
-  find = "            mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
-  replace = "            mip_abs_gap=mip_abs_gap,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
+  find = "            mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
+  replace = "            mip_abs_gap=mip_abs_gap,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
   models = "the fixed-Q fit's diagnostic sweep designed with seed 0, so its row for the fitted Q disagrees with the fit"
 
 [[target]]
@@ -20655,8 +20655,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-gaps-not-passed-to-the-mip"
-  find = "            mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,\n            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
-  replace = "            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
+  find = "            mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,\n            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)\n"
+  replace = "            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)\n"
   models = "the config's gaps stopping at the pipeline"
 
   [[target.mutant]]
@@ -20889,8 +20889,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "pipeline-solve-not-passed"
-  find = "            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
-  replace = "            solve=None, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
+  find = "            solve=solve_partition, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)\n"
+  replace = "            solve=None, certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)\n"
   models = "the restricted MIPs solved past pipeline.solve_partition, so a backend patch there does not reach them"
 
 
@@ -24031,8 +24031,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-stage-is-not-reported"
-  find = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
+  find = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
+  replace = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
   models = "the diagnostics naming re-optimisation whatever stage proved"
 
 [[target]]
@@ -24550,7 +24550,7 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-proof-after-the-first-mip-is-not-watched"
-  find = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)"
+  find = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work)"
   replace = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=None, gap=gap)"
   models = "the second search run without the array, so its nodes, often most of a solve's, never show"
 
@@ -24760,8 +24760,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-window-proofs-stage-is-not-reported"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap)\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
+  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
+  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
   models = "the diagnostics naming re-optimisation whatever stage proved the design from the window"
 
   [[target.mutant]]
@@ -24864,7 +24864,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stage-is-not-named"
-  find = "                          int(nodes), stage=\"volume\")"
+  find = "                          int(nodes), stage=\"volume\", work=int(work))"
   replace = "                          int(nodes))"
   models = "the tree's result not naming its stage, so the diagnostics cannot say which search proved the design"
 
@@ -24900,7 +24900,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-is-the-gated-search"
-  find = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       progress=progress, rel_gap=gap[0], abs_gap=gap[1])"
+  find = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit)"
   replace = "    res = _search_gated(pool, root, keep, k, Q, _up(z_up), node_limit, progress=progress, gap=gap)"
   models = "the proof run by the gated search, which bounds every node with the root's duals: 573 s against 17.5 s from the optimum on a 40-geo Q = 3 arm"
 
@@ -24918,8 +24918,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-is-not-watched"
-  find = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       progress=progress, rel_gap=gap[0], abs_gap=gap[1])"
-  replace = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       rel_gap=gap[0], abs_gap=gap[1])"
+  find = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit)"
+  replace = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit)"
   models = "the proof not reporting through the progress array, so its nodes are missing from the total a caller reads"
 
 [[target]]
@@ -25182,7 +25182,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-cluster-is-the-whole-arm"
-  find = "    while dim < n and left > 0:"
+  find = "    while dim < n and more():"
   replace = "    while dim < n + delta and left > 0:"
   models = "a last pass over the whole arm, the capped proof run again from inside POPMUSIC"
 
@@ -25390,19 +25390,19 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-search-budget-is-not-passed"
-  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
-  replace = "            popmusic_node_limit=popmusic_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
+  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)\n"
+  replace = "            popmusic_node_limit=popmusic_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)\n"
   models = "search_node_limit accepted and recorded while the exact path runs its own module default"
 
   [[target.mutant]]
   id = "the-fixed-q-sweep-drops-the-search-budget"
-  find = "            search_node_limit=search_node_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
+  find = "            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
   replace = "        )\n        metadata[\"q_sweep\"]"
   models = "the audit sweep beside a fixed Q designing each Q with the module default budget"
 
   [[target.mutant]]
   id = "the-auto-q-sweep-drops-the-search-budget"
-  find = "        search_node_limit=search_node_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
+  find = "        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
   replace = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
   models = "the automatic Q selection designing each Q with the module default budget"
 
@@ -25992,8 +25992,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "run-pangeo-drops-max-stratum-size-for-the-sweep"
-  find = "            search_node_limit=search_node_limit,\n            max_stratum_size=max_stratum_size,\n            seed_exact_search=seed_exact_search,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n    if max_supergeo_size < 1:\n"
-  replace = "            search_node_limit=search_node_limit,\n        )\n    if max_supergeo_size < 1:\n"
+  find = "            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n            max_stratum_size=max_stratum_size,\n            seed_exact_search=seed_exact_search,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n    if max_supergeo_size < 1:\n"
+  replace = "            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n        )\n    if max_supergeo_size < 1:\n"
   models = "max_stratum_size lost on the way into automatic Q selection"
 
 [[target]]
@@ -26094,8 +26094,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-split-not-handed-to-the-search"
-  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
-  replace = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=None,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)\n"
+  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)\n"
+  replace = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=None,\n            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)\n"
   models = "the whole-arm search run without the split as its start"
 
   [[target.mutant]]
@@ -26736,7 +26736,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-root-is-solved-twice"
-  find = "                    verbose=verbose, prepared=prepared)"
+  find = "                    verbose=verbose, prepared=prepared, **work_limits)"
   replace = "                    verbose=verbose, prepared=None)"
   models = "the search solving the root LP again after the strata used it"
 
@@ -27210,7 +27210,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-is-exact"
-  find = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1])"
+  find = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit)"
   replace = "                       progress=progress)"
   models = "the proof from a design ignoring the gap"
 
@@ -27492,8 +27492,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-strata-ignore-the-borders"
-  find = "                    borders=borders, spend_gap=spend_gap, verbose=verbose)[0]"
-  replace = "                    borders=None, spend_gap=spend_gap, verbose=verbose)[0]"
+  find = "                    borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)[0]"
+  replace = "                    borders=None, spend_gap=spend_gap, verbose=verbose, **work_limits)[0]"
   models = "each automatic stratum designed without the borders"
 
   [[target.mutant]]
@@ -27504,8 +27504,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-exact-search-ignores-the-borders"
-  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)"
-  replace = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=None, spend_gap=spend_gap, verbose=verbose)"
+  find = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)"
+  replace = "            popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,\n            borders=None, spend_gap=spend_gap, verbose=verbose, **work_limits)"
   models = "the arm's exact design run without the borders"
 
   [[target.mutant]]
@@ -27804,13 +27804,13 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-arm-solve-is-silent"
-  find = "start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose)"
+  find = "start=start,\n            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)"
   replace = "start=start,\n            borders=borders, spend_gap=spend_gap)"
   models = "PANGEOConfig.verbose not reaching the exact path"
 
   [[target.mutant]]
   id = "the-strata-solves-are-silent"
-  find = "                    borders=borders, spend_gap=spend_gap, verbose=verbose)[0]"
+  find = "                    borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)[0]"
   replace = "                    borders=borders, spend_gap=spend_gap)[0]"
   models = "each stratum's solve running with no log under verbose"
 
@@ -31581,7 +31581,7 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-strata-solves-drop-the-gap"
-  find = "                    borders=borders, spend_gap=spend_gap, verbose=verbose)[0]"
+  find = "                    borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)[0]"
   replace = "                    borders=borders, spend_gap=None, verbose=verbose)[0]"
   models = "the automatic strata designed without the gap"
 
@@ -31593,7 +31593,7 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-arm-search-drops-the-gap"
-  find = "            borders=borders, spend_gap=spend_gap, verbose=verbose)\n        if start is not None:"
+  find = "            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)\n        if start is not None:"
   replace = "            borders=borders, spend_gap=None, verbose=verbose)\n        if start is not None:"
   models = "the exact search of an arm or stratum designed without the gap"
 
@@ -32751,8 +32751,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "every-tree-gets-the-whole-limit"
-  find = "            if wleft is not None:\n                wleft -= int(res.work)\n"
-  replace = ""
+  find = "            if wleft is not None:\n                wleft -= int(res.work)\n            new = [int(j) for j in srows[res.rows]]\n"
+  replace = "            new = [int(j) for j in srows[res.rows]]\n"
   models = "POPMUSIC's trees each given the whole work limit instead of what the earlier ones left"
 
   [[target.mutant]]
@@ -32769,8 +32769,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "popmusic-reports-no-work"
-  find = "            work += int(res.work)\n"
-  replace = ""
+  find = "            work += int(res.work)\n            if wleft is not None:\n"
+  replace = "            if wleft is not None:\n"
   models = "POPMUSIC's work left out of its report"
 
 [[target]]
@@ -32805,6 +32805,6 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "streamed-total-misses-certify"
-  find = "                    info[\"search_work\"] += cert[\"work\"]\n"
-  replace = ""
+  find = "                    info[\"search_work\"] += cert[\"work\"]\n                    info.update(certify_rounds"
+  replace = "                    info.update(certify_rounds"
   models = "the streamed report's total missing the certificate's work"
