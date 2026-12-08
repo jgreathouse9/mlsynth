@@ -215,7 +215,7 @@ def reference_std_error(y, x, m: int, theta: float) -> float:
 def _sum(a: np.ndarray) -> np.ndarray:
     """Row sums added left to right, as the compiled sweep adds them, so that a sum here and the same sum
     there round alike."""
-    if a.shape[1] == 0:
+    if a.shape[1] == 0:  # pragma: no cover - every sum taken here covers a body of at least two pairs
         return np.zeros(a.shape[0])
     return np.cumsum(a, axis=1)[:, -1]
 

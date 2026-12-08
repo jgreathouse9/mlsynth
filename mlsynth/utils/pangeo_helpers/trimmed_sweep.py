@@ -528,7 +528,9 @@ def _close(y, x, dy, dx, order, ms, k, lo, hi, run, nup, crit, cmax, hulls, cand
             else:
                 count = _near(y, x, order, m, lo, hi, cs, cand, ck, count, k, e, srt, vtol)
         elif sy == 0.0:
-            if not flat[k]:
+            # flat[k] is re-decided at every change of the body, so a body whose exact sums vanish is flagged and
+            # its stretches emitted at the swaps; this is the guard should the flag ever be wrong
+            if not flat[k]:  # pragma: no cover - unreachable while flat[k] tracks the body's exact sums
                 count = _flat(y, x, order, m, lo, hi, cand, ck, count, k, e, srt, vtol)
         elif ax > 0:
             count = _near(y, x, order, m, lo, hi, cs, cand, ck, count, k, e, srt, vtol)

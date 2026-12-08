@@ -480,6 +480,16 @@ class TestBounds:
         if math.isfinite(lower):
             assert Fraction(lower) <= S
 
+    @pytest.mark.parametrize("qb, qc, want", [
+        (-1.0, 2.0, (-1.0, 5.0)),      # 2t + 2 >= 0: t >= -1
+        (1.0, 2.0, (-5.0, 1.0)),       # -2t + 2 >= 0: t <= 1
+        (0.0, 1.0, (-5.0, 5.0)),       # 1 >= 0 everywhere
+        (0.0, -1.0, (math.inf, -math.inf)),  # -1 >= 0 nowhere
+    ])
+    def test_the_hull_of_a_linear_inequality(self, qb, qc, want):
+        # qa = 0: H S_xx equals the body's squared spend, so the quadratic in t is linear
+        assert ks._hull(0.0, qb, qc, -5.0, 5.0) == want
+
     @settings(**_SETTINGS)
     @given(st.integers(0, 10_000), st.floats(0.5, 8.0), st.integers(2, 40), st.integers(0, 15))
     def test_the_threshold_is_at_least_h_times_the_spread(self, seed, c, n, m):
