@@ -32600,7 +32600,7 @@ timeout = 900.0
   models = "the merged support out of increasing order, so the residual sums its terms in another order from the pass over every open group, and the iterates differ in the last bits"
 
   [[target.mutant]]
-  id = "the-residual-reads-the-whole-support-but-the-update-the-first-only"
+  id = "the-update-stops-one-short"
   find = "        for q in range(ns):\n            i = sup[q]\n            xbar[i] = a * xt[i] + (1.0 - a) * xbar[i]\n"
   replace = "        for q in range(ns - 1):\n            i = sup[q]\n            xbar[i] = a * xt[i] + (1.0 - a) * xbar[i]\n"
   models = "the average's update stopping one position short of the support's end, so the last group taken keeps a stale average"
