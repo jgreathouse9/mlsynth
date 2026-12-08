@@ -1,11 +1,13 @@
-"""Phase 5d (blockfactor.py): blocked designs under a grouped factor model.
+"""Phase 5d (blockfactor.py): blocked designs under a grouped factor model on observed weather.
 
 The tests check the sorted designs against every pairing of small panels (unblocked, and within clusters with one
-market of an odd cluster left out), the pairing of the markets left out, the weather control against a panel it fits
+market of an odd cluster left out), the pairing of the markets left out, the weather control against panels it fits
 exactly and against the plain held-out cost where it has nothing to control, its invariances, the k-means partition,
-the simulation's construction (a cluster shares its loadings and its weather, the weather is stationary and persists,
-the scales only scale the draws), each arm's design and scores, that the arguments reach the functions they are passed
-to, that only the costs read the evaluation window, the summary, and the failures, each argument across its domain.
+the simulation's construction (each market's weather is a complete window of one city's observed weather, a cluster's
+cities come from one region and its markets share their loadings and sensitivities, the scales only scale the draws),
+each arm's design and scores, that the arguments reach the functions they are passed to, that only the costs read the
+evaluation window, the summary, and the failures, each argument across its domain. The weather source here is
+generated (:func:`_weather_source`), so no test reads the network or the dataset.
 """
 import json
 from types import SimpleNamespace
@@ -16,6 +18,7 @@ from hypothesis import given, settings, strategies as st
 
 from . import blockfactor as bf
 from . import covsel
+from . import weather210 as wx
 
 
 def _matchings(items):
@@ -59,7 +62,32 @@ def _sorted_set(pairs):
     return sorted(tuple(sorted(p)) for p in pairs)
 
 
+def _weather_source(seed=0, n_regions=7, per=13, days=400, holes=0.0):
+    """Weather in the source's layout, standardized: each region a seasonal cycle of its own phase and amplitude plus
+    a regional AR(1), each city that plus its own daily noise, for two variables; a share `holes` of city-days
+    missing in runs of a week, as the observed records have."""
+    rng = np.random.default_rng(seed)
+    n = n_regions * per
+    region = np.repeat(np.arange(n_regions), per)
+    t = np.arange(days)
+    values = np.empty((n, 2, days))
+    for v in range(2):
+        phase, amp = rng.uniform(0, 2 * np.pi, n_regions), rng.uniform(0.5, 2.0, n_regions)
+        shocks = rng.normal(size=(n_regions, days))
+        ar = np.zeros((n_regions, days))
+        for d in range(1, days):
+            ar[:, d] = 0.8 * ar[:, d - 1] + shocks[:, d]
+        regional = amp[:, None] * np.sin(2 * np.pi * t / 365 + phase[:, None]) + ar
+        values[:, v] = regional[region] + 0.5 * rng.normal(size=(n, days))
+    for i, d in zip(*np.nonzero(rng.random((n, days // 7)) < holes)):
+        values[i, rng.integers(2), 7 * d:7 * d + 7] = np.nan
+    return SimpleNamespace(values=wx.standardize(values), region=region)
+
+
+_SRC = _weather_source()
+_HOLEY = [_weather_source(seed=h + 1, holes=h / 100) for h in range(4)]
 _KW = dict(factors=0.3, weather=0.3, spread=0.0)
+_T = bf.N_EST + bf.N_HELD + bf.N_EVAL
 _ODD_SHARE = sum(size % 2 for size in bf.CLUSTER_SIZES) / 2 / (bf.N_MARKETS // 2)
 _NOT_AN_INT = st.one_of(st.booleans(), st.floats(allow_nan=True, allow_infinity=True), st.none(), st.text(max_size=2))
 _NOT_A_SCALE = st.one_of(st.floats(max_value=-1e-12), st.sampled_from([np.nan, np.inf, -np.inf]), st.booleans(),
@@ -69,7 +97,7 @@ _NOT_A_SCALE = st.one_of(st.floats(max_value=-1e-12), st.sampled_from([np.nan, n
 # --- smoke ----------------------------------------------------------------------------------------------------------
 
 def test_the_study_runs_end_to_end_on_one_seed():
-    row = bf.run_seed(5, n_perm=99, **_KW)
+    row = bf.run_seed(source=_SRC, seed=1, n_perm=99, **_KW)
     assert set(row["cost"]) == set(bf.ARMS) == set(row["cross"])
     for arm in bf.ARMS:
         assert set(row["cost"][arm]) == set(bf.ANALYSES)
@@ -79,7 +107,7 @@ def test_the_study_runs_end_to_end_on_one_seed():
         assert set(row["p"][key]) == set(row["test"][key]) == set(bf.CANDIDATES)
         for c in bf.CANDIDATES:
             assert 0 < row["p"][key][c] <= 1 and row["test"][key][c] == (row["p"][key][c] <= bf.ALPHA)
-    # seed 5: the held-out paths separate the planted clusters and their residuals do not; the arm follows r
+    # seed 1: the held-out paths separate the planted clusters and their residuals do not; the arm follows r
     assert row["test"]["u"]["planted"] and not row["test"]["r"]["planted"]
     assert row["tested"] == row["test"]["r"]["planted"]
     assert row["cross"]["blocked"] == row["cross"]["blocked_sorted"] == pytest.approx(_ODD_SHARE)
@@ -91,7 +119,7 @@ def test_the_test_separates_the_planted_clusters_and_not_a_random_partition():
     partition of the same sizes is separated at 0.05 in at most two."""
     planted, random = [], []
     for seed in range(10):
-        Y, clusters, _, rand = bf.simulate(seed, factors=1.0, weather=1.0, spread=0.0)
+        Y, clusters, _, rand = bf.simulate(source=_SRC, seed=seed, factors=1.0, weather=1.0, spread=0.0)
         U = covsel.heldout_paths(Y, bf.N_EST, bf.N_HELD)
         planted.append(covsel.permutation_test(U, clusters, 199, np.random.default_rng(0)).p_max)
         random.append(covsel.permutation_test(U, rand, 199, np.random.default_rng(0)).p_max)
@@ -153,36 +181,42 @@ def test_the_levels_are_read_over_the_fit_window_only():
 
 # --- the weather control --------------------------------------------------------------------------------------------
 
+def _own_weather(rng, n, T, V=2):
+    return rng.normal(size=(n, V, T)).cumsum(axis=2)
+
+
 def test_the_control_removes_weather_it_can_see():
-    """Two clusters whose markets are a level plus their cluster's weather times a sensitivity: every pair's gap is
-    fitted exactly, so the controlled cost is zero, while the plain cost is not."""
+    """Markets that are a level plus their own weather series times sensitivities that differ across markets: every
+    pair's gap is in the span of its two markets' series, so the controlled cost is zero, while the plain cost is not."""
     rng = np.random.default_rng(6)
-    W = rng.normal(size=(2, 30)).cumsum(axis=1)
-    clusters = np.array([0, 0, 1, 1])
-    beta = np.array([1.0, 1.0, 2.5, 2.5])
-    Y = rng.normal(0, 10, size=(4, 1)) + beta[:, None] * W[clusters]
+    W = _own_weather(rng, 4, 30)
+    beta = rng.normal(1.0, 0.5, size=(4, 2))
+    Y = rng.normal(0, 10, size=(4, 1)) + np.einsum("iv,ivt->it", beta, W)
     pairs = [(0, 2), (1, 3)]
-    assert bf.weather_cost(Y, W, clusters, pairs, 20, 10) == pytest.approx(0.0, abs=1e-18)
+    assert bf.weather_cost(Y, W, pairs, 20, 10) == pytest.approx(0.0, abs=1e-18)
     assert covsel.heldout_cost(Y, pairs, 20, 10) > 1e-3
 
 
+@pytest.mark.parametrize("side", [0, 1])
+def test_the_control_fits_both_markets_weather(side):
+    """A gap that is one market's weather alone is fitted exactly, whichever market of the pair carries it."""
+    rng = np.random.default_rng(17)
+    W = _own_weather(rng, 2, 30)
+    Y = np.zeros((2, 30))
+    Y[side] = (1 - 2 * side) * (W[side, 0] - 0.5 * W[side, 1])
+    assert bf.weather_cost(Y, W, [(0, 1)], 20, 10) == pytest.approx(0.0, abs=1e-18)
+    assert covsel.heldout_cost(Y, [(0, 1)], 20, 10) > 1e-3
+
+
 def test_the_control_is_fitted_on_the_fit_window_only():
-    """Gaps that are zero over the fit window and one cluster's weather after it: the fitted coefficients are zero, so
+    """Gaps that are zero over the fit window and one market's weather after it: the fitted coefficients are zero, so
     d_p is the mean gap over the evaluation window."""
     rng = np.random.default_rng(7)
-    W = rng.normal(size=(2, 30))
+    W = rng.normal(size=(2, 2, 30))
     Y = np.zeros((2, 30))
-    Y[1, 20:] = W[1, 20:]
-    d = -W[1, 20:30].mean()
-    assert bf.weather_cost(Y, W, np.array([0, 1]), [(0, 1)], 20, 10) == pytest.approx(d * d, rel=1e-12)
-
-
-def test_a_pair_within_a_cluster_is_not_controlled():
-    rng = np.random.default_rng(8)
-    Y, W = rng.normal(size=(4, 30)), rng.normal(size=(2, 30))
-    pairs = [(0, 1), (3, 2)]
-    assert bf.weather_cost(Y, W, np.array([0, 0, 1, 1]), pairs, 20, 10) == pytest.approx(
-        covsel.heldout_cost(Y, pairs, 20, 10), rel=1e-12)
+    Y[1, 20:] = W[1, 0, 20:]
+    d = -W[1, 0, 20:30].mean()
+    assert bf.weather_cost(Y, W, [(0, 1)], 20, 10) == pytest.approx(d * d, rel=1e-12)
 
 
 @pytest.mark.parametrize("level", [0.0, 0.7, 9.7])
@@ -190,37 +224,36 @@ def test_weather_that_never_moves_controls_nothing(level):
     """At 0.7 and 9.7 the centred constant is rounding residue, not zero, and fits nothing."""
     Y = np.random.default_rng(9).normal(size=(4, 30))
     pairs = [(0, 2), (1, 3)]
-    assert bf.weather_cost(Y, np.full((2, 30), level), np.array([0, 0, 1, 1]), pairs, 20, 10) == pytest.approx(
+    assert bf.weather_cost(Y, np.full((4, 2, 30), level), pairs, 20, 10) == pytest.approx(
         covsel.heldout_cost(Y, pairs, 20, 10), rel=1e-12)
 
 
 def test_two_fit_periods_fit_one_direction_whatever_the_weathers_level():
-    """Two fit periods leave one direction in the centred weather; a level added to the weather leaves the second
-    singular value at rounding size, and it fits nothing."""
+    """Two fit periods leave one direction in the centred weather; a level added to the weather leaves the other
+    singular values at rounding size, and they fit nothing."""
     rng = np.random.default_rng(16)
-    Y, W = rng.normal(size=(4, 6)), rng.normal(size=(2, 6))
+    Y, W = rng.normal(size=(4, 6)), rng.normal(size=(4, 2, 6))
     pairs = [(0, 2), (1, 3)]
-    base = bf.weather_cost(Y, W, [0, 0, 1, 1], pairs, 2, 3)
+    base = bf.weather_cost(Y, W, pairs, 2, 3)
     for level in (4.0, 97.3, -1e3):
-        assert bf.weather_cost(Y, W + level, [0, 0, 1, 1], pairs, 2, 3) == pytest.approx(base, rel=1e-6)
+        assert bf.weather_cost(Y, W + level, pairs, 2, 3) == pytest.approx(base, rel=1e-6)
 
 
 def test_one_fit_period_leaves_nothing_to_fit_the_weather_on():
     rng = np.random.default_rng(13)
-    Y, W = rng.normal(size=(4, 12)), rng.normal(size=(2, 12))
+    Y, W = rng.normal(size=(4, 12)), rng.normal(size=(4, 2, 12))
     pairs = [(0, 2), (1, 3)]
-    assert bf.weather_cost(Y, W, [0, 0, 1, 1], pairs, 1, 5) == pytest.approx(
-        covsel.heldout_cost(Y, pairs, 1, 5), rel=1e-12)
+    assert bf.weather_cost(Y, W, pairs, 1, 5) == pytest.approx(covsel.heldout_cost(Y, pairs, 1, 5), rel=1e-12)
 
 
 def test_the_control_reads_no_period_after_the_evaluation_window():
     rng = np.random.default_rng(10)
-    Y, W = rng.normal(size=(4, 30)), rng.normal(size=(2, 30))
-    clusters, pairs = np.array([0, 0, 1, 1]), [(0, 2), (1, 3)]
+    Y, W = rng.normal(size=(4, 30)), rng.normal(size=(4, 2, 30))
+    pairs = [(0, 2), (1, 3)]
     Y2, W2 = Y.copy(), W.copy()
     Y2[:, 28:] = 1e6
-    W2[:, 28:] = -1e6
-    assert bf.weather_cost(Y2, W2, clusters, pairs, 20, 8) == bf.weather_cost(Y, W, clusters, pairs, 20, 8)
+    W2[:, :, 28:] = -1e6
+    assert bf.weather_cost(Y2, W2, pairs, 20, 8) == bf.weather_cost(Y, W, pairs, 20, 8)
 
 
 # --- the k-means partition ------------------------------------------------------------------------------------------
@@ -260,19 +293,48 @@ def test_k_means_is_given_the_seed(monkeypatch):
 
 # --- the simulation -------------------------------------------------------------------------------------------------
 
+def _windows_of(W, source):
+    """For each market's weather W[i] (variables x periods), the city and start day of the window of the source it is,
+    found by its first value (the generated values are distinct) and checked over the whole window."""
+    out = []
+    for w in W:
+        j, s = (int(x[0]) for x in np.nonzero(source.values[:, 0] == w[0, 0]))
+        assert np.array_equal(source.values[j, :, s:s + w.shape[1]], w)
+        out.append((j, s))
+    return out
+
+
 def test_the_simulation_is_seeded_and_plants_clusters_of_the_stated_sizes():
-    first, second = bf.simulate(1, **_KW), bf.simulate(1, **_KW)
+    first, second = bf.simulate(source=_SRC, seed=1, **_KW), bf.simulate(source=_SRC, seed=1, **_KW)
     assert all(np.array_equal(a, b) for a, b in zip(first, second))
     Y, clusters, W, random = first
-    T = bf.N_EST + bf.N_HELD + bf.N_EVAL
-    assert Y.shape == (bf.N_MARKETS, T) and W.shape == (len(bf.CLUSTER_SIZES), T)
+    assert Y.shape == (bf.N_MARKETS, _T) and W.shape == (bf.N_MARKETS, 2, _T)
     assert tuple(np.bincount(clusters)) == bf.CLUSTER_SIZES
     assert sorted(np.bincount(random)) == sorted(bf.CLUSTER_SIZES) and not np.array_equal(random, clusters)
+    assert not np.array_equal(bf.simulate(source=_SRC, seed=2, **_KW)[2], W)
 
 
-def test_markets_of_one_cluster_move_together_without_spread_or_noise():
-    """Shared loadings and shared weather: within a cluster two markets differ by a constant; across clusters not."""
-    Y, clusters, _, _ = bf.simulate(3, factors=1.0, weather=1.0, spread=0.0, noise=0.0)
+def test_each_market_is_a_city_and_each_cluster_a_region():
+    """Every market's weather is one window of its own city's observed weather, the same days for every market; the
+    cities are distinct, a cluster's cities share a region, and no two clusters share one."""
+    _, clusters, W, _ = bf.simulate(source=_SRC, seed=3, **_KW)
+    found = _windows_of(W, _SRC)
+    cities, starts = [j for j, _ in found], {s for _, s in found}
+    assert len(set(cities)) == bf.N_MARKETS and len(starts) == 1
+    region = _SRC.region[cities]
+    per_cluster = [set(region[clusters == c].tolist()) for c in range(len(bf.CLUSTER_SIZES))]
+    assert all(len(r) == 1 for r in per_cluster) and len(set().union(*per_cluster)) == len(bf.CLUSTER_SIZES)
+
+
+def test_the_windows_move_through_the_calendar():
+    """Forty seeds start on many different days, so the panels see different seasons."""
+    starts = {_windows_of(bf.simulate(source=_SRC, seed=s, **_KW)[2][:1], _SRC)[0][1] for s in range(40)}
+    assert len(starts) >= 30 and max(starts) - min(starts) > 200
+
+
+def test_markets_of_one_cluster_move_together_without_weather_spread_or_noise():
+    """Shared loadings: within a cluster two markets differ by a constant; across clusters not."""
+    Y, clusters, _, _ = bf.simulate(source=_SRC, seed=3, factors=1.0, weather=0.0, spread=0.0, noise=0.0)
     for c in range(len(bf.CLUSTER_SIZES)):
         members = np.flatnonzero(clusters == c)
         gaps = Y[members] - Y[members[0]]
@@ -282,29 +344,39 @@ def test_markets_of_one_cluster_move_together_without_spread_or_noise():
 
 
 def test_spread_moves_loadings_within_a_cluster():
-    Y, clusters, _, _ = bf.simulate(3, factors=1.0, weather=0.0, spread=0.5, noise=0.0)
+    Y, clusters, _, _ = bf.simulate(source=_SRC, seed=3, factors=1.0, weather=0.0, spread=0.5, noise=0.0)
     members = np.flatnonzero(clusters == 0)
     assert np.ptp(Y[members[1]] - Y[members[0]]) > 1e-3
 
 
-def test_the_weather_is_its_clusters_and_persists():
-    """With weather alone, a market's path less its level is its cluster's series times one sensitivity, and the
-    series move with a lag-one correlation near PERSISTENCE."""
-    Y, clusters, W, _ = bf.simulate(4, factors=0.0, weather=1.0, spread=0.0, noise=0.0)
+def test_a_cluster_shares_its_sensitivities_to_its_markets_own_weather():
+    """With weather alone, each market's path less its level is its own weather times sensitivities shared by its
+    cluster: one least-squares fit per cluster leaves nothing, and clusters' sensitivities differ."""
+    Y, clusters, W, _ = bf.simulate(source=_SRC, seed=4, factors=0.0, weather=1.0, spread=0.0, noise=0.0)
+    betas = []
     for c in range(len(bf.CLUSTER_SIZES)):
-        i = np.flatnonzero(clusters == c)[0]
-        Z, w = Y[i] - Y[i].mean(), W[c] - W[c].mean()
-        assert np.allclose(Z, (Z @ w / (w @ w)) * w, atol=1e-9)
-    assert 0.8 < np.corrcoef(W[:, 1:].ravel(), W[:, :-1].ravel())[0, 1] < 0.97
+        m = np.flatnonzero(clusters == c)
+        X = np.concatenate([(W[i] - W[i].mean(axis=1, keepdims=True)).T for i in m])
+        z = np.concatenate([Y[i] - Y[i].mean() for i in m])
+        beta, *_ = np.linalg.lstsq(X, z, rcond=None)
+        assert np.allclose(X @ beta, z, atol=1e-9)
+        betas.append(beta)
+    assert np.ptp(np.array(betas), axis=0).min() > 1e-3
 
 
-def test_the_weather_is_stationary_from_its_first_period():
-    """Over 200 seeds the clusters' weather has the stationary variance 1 / (1 - PERSISTENCE^2) at its first period
-    and at its last."""
-    W = np.stack([bf.simulate(s, factors=0.0, weather=0.0, spread=0.0)[2] for s in range(200)])
-    target = 1.0 / (1.0 - bf.PERSISTENCE ** 2)
-    assert W[:, :, 0].var() == pytest.approx(target, rel=0.15)
-    assert W[:, :, -1].var() == pytest.approx(target, rel=0.15)
+def test_a_source_without_complete_windows_is_refused():
+    """Every city missing one day a week: no window of the panel's length is complete anywhere."""
+    src = _weather_source()
+    values = src.values.copy()
+    values[:, 1, ::7] = np.nan
+    with pytest.raises(ValueError, match="window"):
+        bf.simulate(source=SimpleNamespace(values=values, region=src.region), seed=0, **_KW)
+
+
+def test_regions_too_small_for_the_clusters_are_refused():
+    src = _weather_source(n_regions=7, per=10)
+    with pytest.raises(ValueError, match="window"):
+        bf.simulate(source=src, seed=0, **_KW)
 
 
 # --- the arms -------------------------------------------------------------------------------------------------------
@@ -320,17 +392,17 @@ def _spied_run(seed, monkeypatch, **kw):
         return pairs
 
     monkeypatch.setattr(bf.covsel, "design_pairs", spy)
-    return bf.run_seed(seed, n_perm=99, **kw), seen
+    return bf.run_seed(source=_SRC, seed=seed, n_perm=99, **kw), seen
 
 
 @pytest.mark.parametrize("seed, kw", [
     (0, dict(factors=0.1, weather=0.1, spread=0.0)),  # kept by the check and by the test
     (0, dict(factors=1.0, weather=1.0, spread=0.5)),  # kept by neither
-    (5, dict(factors=0.3, weather=0.3, spread=0.0)),  # kept by the check, not by the test
+    (6, dict(factors=0.3, weather=0.3, spread=0.0)),  # kept by the check, not by the test
 ])
 def test_each_arm_is_its_design_scored_by_both_analyses(seed, kw, monkeypatch):
     row, seen = _spied_run(seed, monkeypatch, **kw)
-    Y, clusters, W, _ = bf.simulate(seed, **kw)
+    Y, clusters, W, _ = bf.simulate(source=_SRC, seed=seed, **kw)
     est = bf.kmeans_partition(Y, bf.N_EST, len(bf.CLUSTER_SIZES), seed=seed)
     designs = {"sorted": bf.sorted_pairs(Y, bf.N_FIT), "trajectory": seen[(None, bf.N_FIT)],
                "blocked_sorted": bf.sorted_pairs(Y, bf.N_FIT, clusters),
@@ -339,9 +411,9 @@ def test_each_arm_is_its_design_scored_by_both_analyses(seed, kw, monkeypatch):
     designs["tested"] = designs["blocked" if row["tested"] else "trajectory"]
     for arm, pairs in designs.items():
         assert row["cost"][arm]["did"] == covsel.heldout_cost(Y, pairs, bf.N_FIT, bf.N_EVAL)
-        assert row["cost"][arm]["weather"] == bf.weather_cost(Y, W, clusters, pairs, bf.N_FIT, bf.N_EVAL)
+        assert row["cost"][arm]["weather"] == bf.weather_cost(Y, W, pairs, bf.N_FIT, bf.N_EVAL)
         assert row["cross"][arm] == _cross_share(clusters, pairs)
-    flags = {(0, 0.1): (True, True), (0, 1.0): (False, False), (5, 0.3): (True, False)}[(seed, kw["factors"])]
+    flags = {(0, 0.1): (True, True), (0, 1.0): (False, False), (6, 0.3): (True, False)}[(seed, kw["factors"])]
     assert (row["kept"], row["tested"]) == flags
 
 
@@ -356,9 +428,9 @@ def test_the_check_is_phase_5cs_on_the_planted_clusters(monkeypatch):
 
     monkeypatch.setattr(bf.covsel, "checked_blocks", spy)
     kw = dict(factors=1.0, weather=1.0, spread=0.5)
-    for seed, kept in ((0, False), (1, True)):
-        row = bf.run_seed(seed, n_perm=9, **kw)
-        clusters = bf.simulate(seed, **kw)[1]
+    for seed, kept in ((0, False), (9, True)):
+        row = bf.run_seed(source=_SRC, seed=seed, n_perm=9, **kw)
+        clusters = bf.simulate(source=_SRC, seed=seed, **kw)[1]
         assert calls[-1] == (tuple(clusters.tolist()), bf.N_EST, bf.N_HELD, kept) and row["kept"] == kept
     assert len(calls) == 2
 
@@ -378,15 +450,15 @@ def test_the_arguments_reach_the_simulation_and_the_test(monkeypatch):
 
     monkeypatch.setattr(bf, "simulate", sim)
     monkeypatch.setattr(bf.covsel, "permutation_test", perm)
-    row = bf.run_seed(3, factors=0.2, weather=0.4, spread=0.6, noise=1.7, n_perm=37)
-    assert sims == [(3, dict(factors=0.2, weather=0.4, spread=0.6, noise=1.7))]
+    row = bf.run_seed(source=_SRC, seed=3, factors=0.2, weather=0.4, spread=0.6, noise=1.7, n_perm=37)
+    assert sims == [(3, dict(source=_SRC, factors=0.2, weather=0.4, spread=0.6, noise=1.7))]
     assert perms == [37] * (2 * len(bf.CANDIDATES))
     assert all(row["test"][key][c] for key in ("u", "r") for c in bf.CANDIDATES) and row["tested"]
 
 
 def test_only_the_costs_read_the_evaluation_window(monkeypatch):
     kw = dict(factors=0.3, weather=0.3, spread=0.5)
-    row = bf.run_seed(4, n_perm=99, **kw)
+    row = bf.run_seed(source=_SRC, seed=4, n_perm=99, **kw)
     real = bf.simulate
 
     def noisy(seed, **k):
@@ -396,7 +468,7 @@ def test_only_the_costs_read_the_evaluation_window(monkeypatch):
         return Y, clusters, W, random
 
     monkeypatch.setattr(bf, "simulate", noisy)
-    other = bf.run_seed(4, n_perm=99, **kw)
+    other = bf.run_seed(source=_SRC, seed=4, n_perm=99, **kw)
     for field in ("p", "test", "kept", "tested", "cross"):
         assert other[field] == row[field]
     assert all(other["cost"][arm][a] != row["cost"][arm][a] for arm in bf.ARMS for a in bf.ANALYSES)
@@ -404,7 +476,7 @@ def test_only_the_costs_read_the_evaluation_window(monkeypatch):
 
 def test_a_panel_without_variation_is_refused():
     with pytest.raises(ValueError, match="distinct"):
-        bf.run_seed(0, factors=0.0, weather=0.0, spread=0.0, noise=0.0, n_perm=9)
+        bf.run_seed(source=_SRC, seed=0, factors=0.0, weather=0.0, spread=0.0, noise=0.0, n_perm=9)
 
 
 def test_the_summary_is_a_ratio_of_means_over_the_trajectory_design():
@@ -437,13 +509,12 @@ def test_the_summary_is_a_ratio_of_means_over_the_trajectory_design():
 # --- failures -------------------------------------------------------------------------------------------------------
 
 _Y = np.random.default_rng(0).normal(size=(4, 10))
-_W = np.random.default_rng(1).normal(size=(2, 10))
-_C = [0, 0, 1, 1]
+_W = np.random.default_rng(1).normal(size=(4, 2, 10))
 
 
 def _with(A, value):
     A = A.copy()
-    A[0, 3] = value
+    A.reshape(len(A), -1)[0, 3] = value
     return A
 
 
@@ -454,35 +525,45 @@ def _with(A, value):
     (lambda: bf.sorted_pairs(_Y, 0), "n_fit"),
     (lambda: bf.sorted_pairs(_Y, 11), "n_fit"),
     (lambda: bf.sorted_pairs(_with(_Y, np.nan), 5), "finite"),
-    (lambda: bf.weather_cost(_with(_Y, np.inf), _W, _C, [(0, 2)], 5, 5), "finite"),
-    (lambda: bf.weather_cost(_Y, _W[:, :9], _C, [(0, 2)], 5, 5), "weather"),
-    (lambda: bf.weather_cost(_Y, _W[0], _C, [(0, 2)], 5, 5), "weather"),
-    (lambda: bf.weather_cost(_Y, _with(_W, np.inf), _C, [(0, 2)], 5, 5), "finite"),
-    (lambda: bf.weather_cost(_Y, _W, [0, 0, 1, 2], [(0, 3)], 5, 5), "cluster"),
-    (lambda: bf.weather_cost(_Y, _W, [0, 0, 1, -1], [(0, 3)], 5, 5), "cluster"),
-    (lambda: bf.weather_cost(_Y, _W, [0.0, 0.0, 1.0, 1.0], [(0, 3)], 5, 5), "cluster"),
-    (lambda: bf.weather_cost(_Y, _W, [0, 0, 1], [(0, 2)], 5, 5), "one cluster per market"),
-    (lambda: bf.weather_cost(_Y, _W, _C, [], 5, 5), "no pairs"),
-    (lambda: bf.weather_cost(_Y, _W, _C, [(0, 0)], 5, 5), "disjoint pairs"),
-    (lambda: bf.weather_cost(_Y, _W, _C, [(0, 1), (1, 2)], 5, 5), "disjoint pairs"),
-    (lambda: bf.weather_cost(_Y, _W, _C, [(0, 4)], 5, 5), "disjoint pairs"),
-    (lambda: bf.weather_cost(_Y, _W, _C, [(0, -1)], 5, 5), "disjoint pairs"),
-    (lambda: bf.weather_cost(_Y, _W, _C, [(0, 1, 2)], 5, 5), "disjoint pairs"),
-    (lambda: bf.weather_cost(_Y, _W, _C, [(0, True)], 5, 5), "disjoint pairs"),
-    (lambda: bf.weather_cost(_Y, _W, _C, [0, 1], 5, 5), "disjoint pairs"),
-    (lambda: bf.weather_cost(_Y, _W, _C, [(0, 2)], 6, 5), "windows"),
+    (lambda: bf.weather_cost(_with(_Y, np.inf), _W, [(0, 2)], 5, 5), "finite"),
+    (lambda: bf.weather_cost(_Y, _W[:, :, :9], [(0, 2)], 5, 5), "weather"),
+    (lambda: bf.weather_cost(_Y, _W[:3], [(0, 2)], 5, 5), "weather"),
+    (lambda: bf.weather_cost(_Y, _W[:, 0], [(0, 2)], 5, 5), "weather"),
+    (lambda: bf.weather_cost(_Y, _W[:, :0], [(0, 2)], 5, 5), "weather"),
+    (lambda: bf.weather_cost(_Y, _with(_W, np.inf), [(0, 2)], 5, 5), "finite"),
+    (lambda: bf.weather_cost(_Y, _W, [], 5, 5), "no pairs"),
+    (lambda: bf.weather_cost(_Y, _W, [(0, 0)], 5, 5), "disjoint pairs"),
+    (lambda: bf.weather_cost(_Y, _W, [(0, 1), (1, 2)], 5, 5), "disjoint pairs"),
+    (lambda: bf.weather_cost(_Y, _W, [(0, 4)], 5, 5), "disjoint pairs"),
+    (lambda: bf.weather_cost(_Y, _W, [(0, -1)], 5, 5), "disjoint pairs"),
+    (lambda: bf.weather_cost(_Y, _W, [(0, 1, 2)], 5, 5), "disjoint pairs"),
+    (lambda: bf.weather_cost(_Y, _W, [(0, True)], 5, 5), "disjoint pairs"),
+    (lambda: bf.weather_cost(_Y, _W, [0, 1], 5, 5), "disjoint pairs"),
+    (lambda: bf.weather_cost(_Y, _W, [(0, 2)], 6, 5), "windows"),
     (lambda: bf.kmeans_partition(_Y, 5, 1, seed=0), "k must be"),
     (lambda: bf.kmeans_partition(_Y, 5, 5, seed=0), "k must be"),
     (lambda: bf.kmeans_partition(_Y, 11, 2, seed=0), "n_est"),
     (lambda: bf.kmeans_partition(_Y, 5, 2, seed=-1), "seed"),
     (lambda: bf.kmeans_partition(np.vstack([_Y[:2], _Y[:2]]), 5, 3, seed=0), "distinct"),
-    (lambda: bf.simulate(-1, **_KW), "seed"),
-    (lambda: bf.simulate(0, factors=-0.1, weather=0.0, spread=0.0), "factors"),
-    (lambda: bf.simulate(0, factors=True, weather=0.0, spread=0.0), "factors"),
-    (lambda: bf.simulate(0, factors=0.0, weather=np.nan, spread=0.0), "weather"),
-    (lambda: bf.simulate(0, factors=0.0, weather=0.0, spread=-1.0), "spread"),
-    (lambda: bf.simulate(0, factors=0.0, weather=0.0, spread=0.0, noise=np.inf), "noise"),
-    (lambda: bf.run_seed(0, n_perm=0, **_KW), "n_perm"),
+    (lambda: bf.simulate(source=_SRC, seed=-1, **_KW), "seed"),
+    (lambda: bf.simulate(source=_SRC, seed=0, factors=-0.1, weather=0.0, spread=0.0), "factors"),
+    (lambda: bf.simulate(source=_SRC, seed=0, factors=True, weather=0.0, spread=0.0), "factors"),
+    (lambda: bf.simulate(source=_SRC, seed=0, factors=0.0, weather=np.nan, spread=0.0), "weather"),
+    (lambda: bf.simulate(source=_SRC, seed=0, factors=0.0, weather=0.0, spread=-1.0), "spread"),
+    (lambda: bf.simulate(source=_SRC, seed=0, factors=0.0, weather=0.0, spread=0.0, noise=np.inf), "noise"),
+    (lambda: bf.simulate(source=SimpleNamespace(values=_SRC.values[:, 0], region=_SRC.region), seed=0, **_KW),
+     "source"),
+    (lambda: bf.simulate(source=SimpleNamespace(values=_SRC.values[:, :1], region=_SRC.region), seed=0, **_KW),
+     "source"),
+    (lambda: bf.simulate(source=SimpleNamespace(values=_SRC.values, region=_SRC.region[1:]), seed=0, **_KW),
+     "region"),
+    (lambda: bf.simulate(source=SimpleNamespace(values=_SRC.values, region=_SRC.region - 1), seed=0, **_KW),
+     "region"),
+    (lambda: bf.simulate(source=SimpleNamespace(values=_SRC.values, region=_SRC.region * 1.0), seed=0, **_KW),
+     "region"),
+    (lambda: bf.simulate(source=SimpleNamespace(values=_SRC.values[:, :, :_T - 1], region=_SRC.region), seed=0,
+                         **_KW), "days"),
+    (lambda: bf.run_seed(source=_SRC, seed=0, n_perm=0, **_KW), "n_perm"),
 ])
 def test_failures_are_refused_by_name(call, match):
     with pytest.raises(ValueError, match=match):
@@ -533,30 +614,47 @@ def test_the_control_is_invariant_to_levels_and_the_weathers_units_property(seed
     rescaling the outcome scales the cost by the square; the order within a pair does not matter."""
     rng = np.random.default_rng(seed)
     T = n_fit + n_eval
-    Y, W = rng.normal(size=(6, T)).cumsum(axis=1), rng.normal(size=(3, T))
-    clusters = np.array([0, 0, 1, 1, 2, 2])
+    Y, W = rng.normal(size=(6, T)).cumsum(axis=1), rng.normal(size=(6, 2, T))
     pairs = [(0, 2), (1, 4), (3, 5)]
-    base = bf.weather_cost(Y, W, clusters, pairs, n_fit, n_eval)
+    base = bf.weather_cost(Y, W, pairs, n_fit, n_eval)
     assert np.isfinite(base) and base >= 0
-    assert bf.weather_cost(Y + shift, W, clusters, pairs, n_fit, n_eval) == pytest.approx(base, rel=1e-6, abs=1e-9)
-    assert bf.weather_cost(Y, wscale * W + wshift, clusters, pairs, n_fit, n_eval) == pytest.approx(
-        base, rel=1e-6, abs=1e-9)
-    assert bf.weather_cost(scale * Y, W, clusters, pairs, n_fit, n_eval) == pytest.approx(scale ** 2 * base, rel=1e-6)
-    assert bf.weather_cost(Y, W, clusters, [(b, a) for a, b in pairs], n_fit, n_eval) == pytest.approx(
-        base, rel=1e-12)
+    assert bf.weather_cost(Y + shift, W, pairs, n_fit, n_eval) == pytest.approx(base, rel=1e-6, abs=1e-9)
+    assert bf.weather_cost(Y, wscale * W + wshift, pairs, n_fit, n_eval) == pytest.approx(base, rel=1e-6, abs=1e-9)
+    assert bf.weather_cost(scale * Y, W, pairs, n_fit, n_eval) == pytest.approx(scale ** 2 * base, rel=1e-6)
+    assert bf.weather_cost(Y, W, [(b, a) for a, b in pairs], n_fit, n_eval) == pytest.approx(base, rel=1e-12)
 
 
 @settings(max_examples=40, deadline=None)
-@given(seed=st.integers(0, 10 ** 6), n_clusters=st.integers(1, 4), per=st.integers(1, 4), n_fit=st.integers(1, 12),
+@given(seed=st.integers(0, 10 ** 6), n_pairs=st.integers(1, 4), V=st.integers(1, 3), n_fit=st.integers(1, 12),
        n_eval=st.integers(1, 6))
-def test_pairs_within_clusters_cost_what_the_plain_held_out_cost_does_property(seed, n_clusters, per, n_fit, n_eval):
+def test_a_gap_made_of_its_markets_weather_is_removed_property(seed, n_pairs, V, n_fit, n_eval):
+    """A pair's gap that is a constant plus each market's own series times any sensitivities is fitted exactly once
+    the fit window has more periods than the pair has series, so the controlled cost is zero; with fewer, the cost is
+    finite and at least zero."""
     rng = np.random.default_rng(seed)
-    clusters = np.repeat(np.arange(n_clusters), 2 * per)
-    T = n_fit + n_eval + 2
-    Y, W = rng.normal(size=(len(clusters), T)).cumsum(axis=1), rng.normal(size=(n_clusters, T))
-    pairs = [(int(i), int(i + 1)) for i in range(0, len(clusters), 2)]
-    assert bf.weather_cost(Y, W, clusters, pairs, n_fit, n_eval) == pytest.approx(
-        covsel.heldout_cost(Y, pairs, n_fit, n_eval), rel=1e-9, abs=1e-12)
+    n, T = 2 * n_pairs, n_fit + n_eval + 2
+    W = rng.normal(size=(n, V, T)).cumsum(axis=2)
+    Y = rng.normal(0, 10, size=(n, 1)) + np.einsum("iv,ivt->it", rng.normal(size=(n, V)), W)
+    pairs = [(2 * p, 2 * p + 1) for p in range(n_pairs)]
+    cost = bf.weather_cost(Y, W, pairs, n_fit, n_eval)
+    assert np.isfinite(cost) and cost >= 0
+    if n_fit > 2 * V + 1:
+        assert cost == pytest.approx(0.0, abs=1e-12 * (1 + covsel.heldout_cost(Y, pairs, n_fit, n_eval)))
+
+
+@settings(max_examples=15, deadline=None)
+@given(seed=st.integers(0, 10 ** 6), holes=st.floats(0.0, 0.03))
+def test_every_panel_takes_complete_windows_of_distinct_cities_property(seed, holes):
+    """On weather with missing runs, every market's weather is a complete window of a distinct city, every cluster
+    one region, and every region at most one cluster."""
+    src = _HOLEY[round(holes * 100)]
+    _, clusters, W, _ = bf.simulate(source=src, seed=seed, **_KW)
+    assert np.isfinite(W).all()
+    found = _windows_of(W, src)
+    assert len({j for j, _ in found}) == bf.N_MARKETS and len({s for _, s in found}) == 1
+    region = src.region[[j for j, _ in found]]
+    per_cluster = [set(region[clusters == c].tolist()) for c in range(len(bf.CLUSTER_SIZES))]
+    assert all(len(r) == 1 for r in per_cluster) and len(set().union(*per_cluster)) == len(bf.CLUSTER_SIZES)
 
 
 @settings(max_examples=40, deadline=None)
@@ -586,14 +684,14 @@ def test_k_means_numbers_k_clusters_by_first_appearance_from_the_estimation_wind
 def test_the_scales_only_scale_the_draws_property(seed, factors, weather, spread, noise, c):
     """The draws do not depend on the scales: each part of the panel is linear in its own scale, and the parts add."""
     def sim(**kw):
-        return bf.simulate(seed, **dict(dict(factors=0.0, weather=0.0, spread=spread, noise=0.0), **kw))[0]
+        return bf.simulate(source=_SRC, seed=seed, **dict(dict(factors=0.0, weather=0.0, spread=spread, noise=0.0), **kw))[0]
 
     level = sim()
     assert np.ptp(level, axis=1).max() == 0.0
     for name, value in (("factors", factors), ("weather", weather), ("noise", noise)):
         part = sim(**{name: value}) - level
         assert np.allclose(sim(**{name: c * value}) - level, c * part, rtol=1e-9, atol=1e-9)
-    whole = bf.simulate(seed, factors=factors, weather=weather, spread=spread, noise=noise)[0]
+    whole = bf.simulate(source=_SRC, seed=seed, factors=factors, weather=weather, spread=spread, noise=noise)[0]
     parts = sum(sim(**{name: v}) - level for name, v in (("factors", factors), ("weather", weather), ("noise", noise)))
     assert np.allclose(whole, level + parts, rtol=1e-9, atol=1e-9)
 
@@ -602,7 +700,7 @@ def test_the_scales_only_scale_the_draws_property(seed, factors, weather, spread
 @given(seed=st.integers(0, 10 ** 4), factors=st.sampled_from([0.0, 0.1, 1.0]), weather=st.sampled_from([0.0, 0.3, 1.0]),
        spread=st.sampled_from([0.0, 0.5]), noise=st.sampled_from([0.5, 1.0, 2.0]), n_perm=st.integers(9, 49))
 def test_every_row_keeps_its_own_invariants_property(seed, factors, weather, spread, noise, n_perm):
-    row = bf.run_seed(seed, factors=factors, weather=weather, spread=spread, noise=noise, n_perm=n_perm)
+    row = bf.run_seed(source=_SRC, seed=seed, factors=factors, weather=weather, spread=spread, noise=noise, n_perm=n_perm)
     for arm in bf.ARMS:
         assert all(np.isfinite(v) and v >= 0 for v in row["cost"][arm].values())
     assert row["cross"]["blocked"] == row["cross"]["blocked_sorted"] == pytest.approx(_ODD_SHARE)
@@ -632,22 +730,22 @@ def test_weather_cost_takes_windows_inside_the_panel_and_refuses_the_rest_proper
     n_fit, n_eval = windows
     valid = all(isinstance(v, int) and not isinstance(v, bool) and v >= 1 for v in windows) and n_fit + n_eval <= 10
     if valid:
-        assert bf.weather_cost(_Y, _W, _C, [(0, 1), (2, 3)], n_fit, n_eval) == pytest.approx(
-            covsel.heldout_cost(_Y, [(0, 1), (2, 3)], n_fit, n_eval), rel=1e-9, abs=1e-12)
+        assert np.isfinite(bf.weather_cost(_Y, _W, [(0, 1), (2, 3)], n_fit, n_eval))
     else:
         with pytest.raises(ValueError, match="windows"):
-            bf.weather_cost(_Y, _W, _C, [(0, 1), (2, 3)], n_fit, n_eval)
+            bf.weather_cost(_Y, _W, [(0, 1), (2, 3)], n_fit, n_eval)
 
 
 @settings(max_examples=40, deadline=None)
-@given(clusters=st.lists(st.one_of(st.integers(-3, 4), st.floats(0, 1)), min_size=0, max_size=6))
-def test_weather_cost_refuses_clusters_that_are_not_rows_of_the_weather_property(clusters):
-    valid = len(clusters) == 4 and all(isinstance(c, int) and 0 <= c < 2 for c in clusters)
-    if valid:
-        assert bf.weather_cost(_Y, _W, clusters, [(0, 1), (2, 3)], 5, 5) >= 0
+@given(shape=st.lists(st.integers(0, 11), min_size=0, max_size=4))
+def test_weather_cost_takes_weather_of_one_block_per_market_and_refuses_the_rest_property(shape):
+    """The weather must be markets x series x periods: 4 markets, at least one series, the panel's 10 periods."""
+    W = np.random.default_rng(2).normal(size=shape) if shape else np.float64(1.0)
+    if len(shape) == 3 and shape[0] == 4 and shape[1] >= 1 and shape[2] == 10:
+        assert bf.weather_cost(_Y, W, [(0, 1), (2, 3)], 5, 5) >= 0
     else:
-        with pytest.raises(ValueError, match="cluster"):
-            bf.weather_cost(_Y, _W, clusters, [(0, 1), (2, 3)], 5, 5)
+        with pytest.raises(ValueError, match="weather"):
+            bf.weather_cost(_Y, W, [(0, 1), (2, 3)], 5, 5)
 
 
 @settings(max_examples=60, deadline=None)
@@ -656,10 +754,10 @@ def test_weather_cost_takes_disjoint_pairs_of_markets_and_refuses_the_rest_prope
     flat = [i for p in pairs for i in p]
     valid = bool(pairs) and len(set(flat)) == len(flat) and all(0 <= i < 4 for i in flat)
     if valid:
-        assert bf.weather_cost(_Y, _W, _C, pairs, 5, 5) >= 0
+        assert bf.weather_cost(_Y, _W, pairs, 5, 5) >= 0
     else:
         with pytest.raises(ValueError, match="no pairs|disjoint pairs"):
-            bf.weather_cost(_Y, _W, _C, pairs, 5, 5)
+            bf.weather_cost(_Y, _W, pairs, 5, 5)
 
 
 @settings(max_examples=40, deadline=None)
@@ -680,8 +778,8 @@ def test_simulate_refuses_a_scale_or_seed_outside_its_range_property(value, whic
     kw = dict(factors=0.1, weather=0.1, spread=0.1, noise=1.0)
     if bad_seed:
         with pytest.raises(ValueError, match="seed"):
-            bf.simulate(seed, **kw)
+            bf.simulate(source=_SRC, seed=seed, **kw)
     else:
         kw[which] = value
         with pytest.raises(ValueError, match=which):
-            bf.simulate(0, **kw)
+            bf.simulate(source=_SRC, seed=0, **kw)

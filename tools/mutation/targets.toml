@@ -32144,36 +32144,6 @@ timeout = 900.0
   models = "levels averaged over every period, the evaluation window included: the sorted design reads the outcome it is scored on"
 
   [[target.mutant]]
-  id = "weather-controlled-within-a-cluster"
-  find = "        if clusters[a] != clusters[b]:\n            X = W["
-  replace = "        if True:\n            X = W["
-  models = "the weather fitted to pairs within one cluster too, whose gap carries none: the fit removes noise from the held-out cost"
-
-  [[target.mutant]]
-  id = "one-weather-series"
-  find = "            X = W[[clusters[a], clusters[b]], :end]\n"
-  replace = "            X = W[[clusters[a]], :end]\n"
-  models = "only the first market's cluster's weather fitted: the second cluster's weather stays in the gap"
-
-  [[target.mutant]]
-  id = "weather-fitted-over-the-evaluation-window"
-  find = "            Xc = (X[:, :n_fit] - X[:, :n_fit].mean(axis=1, keepdims=True)).T\n            U, s, Vt = np.linalg.svd(Xc, full_matrices=False)\n            rounding = np.sqrt(Xc.size) * (n_fit + 2) * EPS * np.abs(X[:, :n_fit]).max()\n            keep = s > max(rounding, max(Xc.shape) * EPS * s[0])\n            coef = Vt[keep].T @ (U[:, keep].T @ (g[:n_fit] - g[:n_fit].mean()) / s[keep])\n"
-  replace = "            Xc = (X - X.mean(axis=1, keepdims=True)).T\n            U, s, Vt = np.linalg.svd(Xc, full_matrices=False)\n            rounding = np.sqrt(Xc.size) * (n_fit + 2) * EPS * np.abs(X[:, :n_fit]).max()\n            keep = s > max(rounding, max(Xc.shape) * EPS * s[0])\n            coef = Vt[keep].T @ (U[:, keep].T @ (g - g.mean()) / s[keep])\n"
-  models = "the weather fitted to the gap over the evaluation window as well: the fit absorbs the gap the cost is scored on"
-
-  [[target.mutant]]
-  id = "weather-fitted-without-its-mean"
-  find = "            Xc = (X[:, :n_fit] - X[:, :n_fit].mean(axis=1, keepdims=True)).T\n"
-  replace = "            Xc = X[:, :n_fit].T\n"
-  models = "the weather fitted without its fit-window mean: its level enters the fit, and a constant gap is read as weather"
-
-  [[target.mutant]]
-  id = "rank-cut-relative-only"
-  find = "            keep = s > max(rounding, max(Xc.shape) * EPS * s[0])\n"
-  replace = "            keep = s > max(Xc.shape) * EPS * s[0]\n"
-  models = "the rank cut relative to the largest singular value only: weather constant to rounding over the fit window is fitted on its rounding residue"
-
-  [[target.mutant]]
   id = "cost-reads-past-the-evaluation-window"
   find = "        return V[..., n_fit:end].mean(axis=-1) - V[..., :n_fit].mean(axis=-1)\n\n    d = np.empty(len(pairs))\n    for p, (a, b) in enumerate(pairs):\n        g = Y[a, :end] - Y[b, :end]\n"
   replace = "        return V[..., n_fit:].mean(axis=-1) - V[..., :n_fit].mean(axis=-1)\n\n    d = np.empty(len(pairs))\n    for p, (a, b) in enumerate(pairs):\n        g = Y[a] - Y[b]\n"
@@ -32210,46 +32180,16 @@ timeout = 900.0
   models = "paths flat to rounding taken as distinct: k-means clusters the residue of the level removal"
 
   [[target.mutant]]
-  id = "weather-not-shared-within-a-cluster"
-  find = "    Y = alpha[:, None] + lam @ F.T + weather * beta[clusters, None] * W[clusters] + noise * eps\n"
-  replace = "    Y = alpha[:, None] + lam @ F.T + weather * beta[clusters, None] * W[np.arange(n) % C] + noise * eps\n"
-  models = "each market given a weather series by its index, not its cluster: the weather no longer moves with the planted clusters"
-
-  [[target.mutant]]
-  id = "sensitivity-not-shared-within-a-cluster"
-  find = "    Y = alpha[:, None] + lam @ F.T + weather * beta[clusters, None] * W[clusters] + noise * eps\n"
-  replace = "    Y = alpha[:, None] + lam @ F.T + weather * beta[np.arange(n) % C, None] * W[clusters] + noise * eps\n"
-  models = "each market given a sensitivity by its index, not its cluster: markets of one cluster respond differently to its weather"
-
-  [[target.mutant]]
   id = "spread-not-relative-to-strength"
   find = "    lam = factors * (centre[clusters] + spread * own)\n"
   replace = "    lam = factors * centre[clusters] + spread * own\n"
   models = "spread not scaled by the factors' strength: departures from the cluster's loadings stay large when the factors are weak"
 
   [[target.mutant]]
-  id = "weather-started-at-one-innovation"
-  find = "    W[:, 0] = shocks[:, 0] / np.sqrt(1.0 - PERSISTENCE ** 2)\n"
-  replace = "    W[:, 0] = shocks[:, 0]\n"
-  models = "the weather started from one innovation, not from its stationary distribution: its variance grows over the panel"
-
-  [[target.mutant]]
-  id = "weather-without-persistence"
-  find = "        W[:, t] = PERSISTENCE * W[:, t - 1] + shocks[:, t]\n"
-  replace = "        W[:, t] = shocks[:, t]\n"
-  models = "white-noise weather: nothing persists from one window to the next"
-
-  [[target.mutant]]
   id = "random-partition-is-the-planted"
   find = "    random = rng.permutation(clusters)\n"
   replace = "    random = clusters.copy()\n"
   models = "the random partition equal to the planted one: the test's size is read off the planted clusters"
-
-  [[target.mutant]]
-  id = "noise-not-forwarded"
-  find = "    Y, clusters, W, random = simulate(seed, factors=factors, weather=weather, spread=spread, noise=noise)\n"
-  replace = "    Y, clusters, W, random = simulate(seed, factors=factors, weather=weather, spread=spread)\n"
-  models = "the noise argument dropped: every panel simulated at the default noise"
 
   [[target.mutant]]
   id = "permutation-count-not-forwarded"
@@ -32288,12 +32228,6 @@ timeout = 900.0
   models = "the estimated arm blocked on the planted clusters, not on the k-means clusters"
 
   [[target.mutant]]
-  id = "weather-control-on-the-estimated-clusters"
-  find = "\"weather\": weather_cost(Y, W, clusters, designs[arm], N_FIT, N_EVAL)} for arm in ARMS}"
-  replace = "\"weather\": weather_cost(Y, W, estimated, designs[arm], N_FIT, N_EVAL)} for arm in ARMS}"
-  models = "the weather control given each market the weather of its k-means cluster, not of its own"
-
-  [[target.mutant]]
   id = "cross-pairs-counted-against-the-random-partition"
   find = "    cross = {arm: float(np.mean([clusters[a] != clusters[b] for a, b in designs[arm]])) for arm in ARMS}\n"
   replace = "    cross = {arm: float(np.mean([random[a] != random[b] for a, b in designs[arm]])) for arm in ARMS}\n"
@@ -32324,10 +32258,172 @@ timeout = 900.0
   models = "a negative scale accepted: a negative noise or factor strength flips its draws' sign"
 
   [[target.mutant]]
-  id = "a-cluster-outside-the-weather-accepted"
-  find = "    if not np.issubdtype(clusters.dtype, np.integer) or clusters.min() < 0 or clusters.max() >= n_clusters:\n"
-  replace = "    if not np.issubdtype(clusters.dtype, np.integer):\n"
-  models = "a cluster outside the weather's rows accepted: a negative cluster indexes the last row"
+  id = "one-markets-weather"
+  find = "        X = W[[a, b], :, :end].reshape(-1, end)\n"
+  replace = "        X = W[[a], :, :end].reshape(-1, end)\n"
+  models = "only the first market's weather fitted: a gap that carries the second market's weather keeps it"
+
+  [[target.mutant]]
+  id = "weather-fitted-over-the-evaluation-window"
+  find = "        Xc = (X[:, :n_fit] - X[:, :n_fit].mean(axis=1, keepdims=True)).T\n        U, s, Vt = np.linalg.svd(Xc, full_matrices=False)\n        rounding = np.sqrt(Xc.size) * (n_fit + 2) * EPS * np.abs(X[:, :n_fit]).max()\n        keep = s > max(rounding, max(Xc.shape) * EPS * s[0])\n        coef = Vt[keep].T @ (U[:, keep].T @ (g[:n_fit] - g[:n_fit].mean()) / s[keep])\n"
+  replace = "        Xc = (X - X.mean(axis=1, keepdims=True)).T\n        U, s, Vt = np.linalg.svd(Xc, full_matrices=False)\n        rounding = np.sqrt(Xc.size) * (n_fit + 2) * EPS * np.abs(X).max()\n        keep = s > max(rounding, max(Xc.shape) * EPS * s[0])\n        coef = Vt[keep].T @ (U[:, keep].T @ (g - g.mean()) / s[keep])\n"
+  models = "the weather fitted to the gap over the evaluation window as well: the fit absorbs the gap it is meant to measure"
+
+  [[target.mutant]]
+  id = "weather-fitted-without-its-mean"
+  find = "        Xc = (X[:, :n_fit] - X[:, :n_fit].mean(axis=1, keepdims=True)).T\n"
+  replace = "        Xc = X[:, :n_fit].T\n"
+  models = "the weather fitted without its fit-window mean: its level enters the fit, and a constant gap is credited to the weather"
+
+  [[target.mutant]]
+  id = "rank-cut-relative-only"
+  find = "        keep = s > max(rounding, max(Xc.shape) * EPS * s[0])\n"
+  replace = "        keep = s > max(Xc.shape) * EPS * s[0]\n"
+  models = "the rank cut relative to the largest singular value only: weather constant to rounding over the fit window fits its residue"
+
+  [[target.mutant]]
+  id = "weather-shape-not-checked-per-market"
+  find = "    if W.ndim != 3 or W.shape[0] != n or W.shape[1] < 1 or W.shape[2] != T:\n"
+  replace = "    if W.ndim != 3 or W.shape[1] < 1 or W.shape[2] != T:\n"
+  models = "weather with a block count other than the markets' accepted: a pair indexes another market's weather, or past the end"
+
+  [[target.mutant]]
+  id = "windows-not-required-complete"
+  find = "    complete = missing[:, T:] == missing[:, :-T]  # city j complete on the T days from s\n"
+  replace = "    complete = np.ones((len(values), D - T + 1), dtype=bool)\n"
+  models = "every city taken whatever its missing days: a market's weather carries NaN into the outcome"
+
+  [[target.mutant]]
+  id = "two-clusters-share-a-region"
+  find = "            free = [r for r in order if r not in chosen.values() and count[r] >= CLUSTER_SIZES[c]]\n"
+  replace = "            free = [r for r in order if count[r] >= CLUSTER_SIZES[c]]\n"
+  models = "two clusters drawn from one region: the planted clusters no longer differ in climate"
+
+  [[target.mutant]]
+  id = "region-size-not-checked"
+  find = "            free = [r for r in order if r not in chosen.values() and count[r] >= CLUSTER_SIZES[c]]\n"
+  replace = "            free = [r for r in order if r not in chosen.values() and count[r] >= 1]\n"
+  models = "a region with fewer complete cities than its cluster's size chosen: the draw fails outside the refusal"
+
+  [[target.mutant]]
+  id = "cities-drawn-with-replacement"
+  find = "        cities[clusters == c] = rng.choice(pool, size=size, replace=False)\n"
+  replace = "        cities[clusters == c] = rng.choice(pool, size=size, replace=True)\n"
+  models = "a city drawn twice: two markets with identical weather"
+
+  [[target.mutant]]
+  id = "start-day-fixed"
+  find = "        start = int(rng.integers(0, D - T + 1))\n"
+  replace = "        start = int(rng.integers(0, 2))\n"
+  models = "every panel on the first days of the calendar: one season, not the year's"
+
+  [[target.mutant]]
+  id = "window-not-at-the-start-day"
+  find = "    W = np.asarray(source.values, dtype=float)[cities, :, start:start + T]\n"
+  replace = "    W = np.asarray(source.values, dtype=float)[cities, :, :T]\n"
+  models = "the weather read from the calendar's first days, not the drawn window: the completeness check guards other days"
+
+  [[target.mutant]]
+  id = "sensitivity-not-shared-within-a-cluster"
+  find = "    Y = alpha[:, None] + lam @ F.T + weather * np.einsum(\"iv,ivt->it\", beta[clusters], W) + noise * eps\n"
+  replace = "    Y = alpha[:, None] + lam @ F.T + weather * np.einsum(\"iv,ivt->it\", beta[np.arange(n) % C], W) + noise * eps\n"
+  models = "each market given sensitivities by its index, not its cluster: markets of one cluster respond to weather differently"
+
+  [[target.mutant]]
+  id = "noise-not-forwarded"
+  find = "                                      noise=noise)\n"
+  replace = "                                      noise=NOISE)\n"
+  models = "the noise argument dropped: every panel simulated at the default noise"
+
+  [[target.mutant]]
+  id = "source-days-not-checked"
+  find = "    if values.shape[2] < T:\n"
+  replace = "    if False:\n"
+  models = "a source shorter than the panel accepted: the draw fails outside the refusal"
+
+  [[target.mutant]]
+  id = "a-region-below-zero-accepted"
+  find = "    if region.shape != values.shape[:1] or not np.issubdtype(region.dtype, np.integer) or region.min() < 0:\n"
+  replace = "    if region.shape != values.shape[:1] or not np.issubdtype(region.dtype, np.integer):\n"
+  models = "a negative region accepted: the region count is read off the largest label and a city with -1 is never drawn"
+
+  [[target.mutant]]
+  id = "source-variables-not-checked"
+  find = "    if values.ndim != 3 or values.shape[1] != N_VARIABLES:\n"
+  replace = "    if values.ndim != 3:\n"
+  models = "a source with another number of weather variables accepted: one sensitivity per variable no longer lines up"
+
+[[target]]
+name = "supergeo-weather210"
+module-path = "benchmarks/studies/supergeo/weather210.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_weather210.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "fetch-keeps-a-file-without-checking"
+  find = "        if path.exists() and _md5(path.read_bytes()) == f[\"md5\"]:\n"
+  replace = "        if path.exists():\n"
+  models = "a file already in the cache kept unchecked: a stale or partial download is read as the data"
+
+  [[target.mutant]]
+  id = "fetch-writes-a-failed-download"
+  find = "        if got != f[\"md5\"]:\n"
+  replace = "        if False:\n"
+  models = "a download whose MD5 does not match written to the cache: the data read are not the version cited"
+
+  [[target.mutant]]
+  id = "tavg-is-the-maximum"
+  find = "        values[i, 0] = ((f[\"tmax\"] + f[\"tmin\"]) / 2).to_numpy(dtype=float)\n"
+  replace = "        values[i, 0] = f[\"tmax\"].to_numpy(dtype=float)\n"
+  models = "daily maximum temperature read as the mean: the series is not (max + min) / 2"
+
+  [[target.mutant]]
+  id = "station-rows-kept"
+  find = "    info = pd.read_csv(directory / \"city_info.csv\").drop_duplicates(\"ID\")\n"
+  replace = "    info = pd.read_csv(directory / \"city_info.csv\")\n"
+  models = "a city joined from several stations read once per station: duplicated markets"
+
+  [[target.mutant]]
+  id = "days-not-put-on-the-calendar"
+  find = "        f = f.reindex(dates)\n"
+  replace = "        f = f.loc[dates[0]:dates[-1]]\n"
+  models = "a city's days taken as listed: a missing date shifts every later day of that city"
+
+  [[target.mutant]]
+  id = "one-pooled-centre"
+  find = "    centred = x - np.nanmean(x, axis=2, keepdims=True)\n"
+  replace = "    centred = x - np.nanmean(x, axis=(0, 2), keepdims=True)\n"
+  models = "every city centred on the pooled mean: a city's climate level stays in its series"
+
+  [[target.mutant]]
+  id = "scale-from-the-raw-values"
+  find = "    scale = np.array([np.nanstd(centred[:, v]) for v in range(x.shape[1])])\n"
+  replace = "    scale = np.array([np.nanstd(x[:, v]) for v in range(x.shape[1])])\n"
+  models = "the scale read before centring: differences between cities' levels set the units"
+
+  [[target.mutant]]
+  id = "longitude-not-along-the-parallel"
+  find = "    X = np.column_stack([lat, lon * np.cos(np.radians(lat))])\n"
+  replace = "    X = np.column_stack([lat, lon])\n"
+  models = "a degree of longitude counted as a degree of latitude: northern regions stretched east to west"
+
+  [[target.mutant]]
+  id = "regions-not-renumbered"
+  find = "    return rank[inverse.ravel()]\n"
+  replace = "    return labels\n"
+  models = "scikit-learn's labels returned as they come, not numbered by first appearance"
+
+  [[target.mutant]]
+  id = "regions-unseeded"
+  find = "    labels = KMeans(n_clusters=k, n_init=N_INIT, random_state=0).fit(X).labels_\n"
+  replace = "    labels = KMeans(n_clusters=k, n_init=N_INIT).fit(X).labels_\n"
+  models = "k-means started from fresh entropy: the regions cannot be rebuilt"
+
+  [[target.mutant]]
+  id = "more-regions-than-cities-accepted"
+  find = "and 1 <= k <= len(lat)\n"
+  replace = "and 1 <= k\n"
+  models = "more regions than cities accepted: the refusal comes from scikit-learn, not by name"
 
 [[target]]
 name = "supergeo-prognostic"

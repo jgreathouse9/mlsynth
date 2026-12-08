@@ -1169,3 +1169,27 @@ which has no page numbers.
   (`matched_pairs_rmse.py`); the study scores each design by the ratio
   estimator's closed form instead.
 - Checks: none second-hand.
+
+## lai2019cities
+- Reference: Lai, Y., & Dzombak, D. A. (2019). "Compiled historical daily
+  temperature and precipitation data for selected 210 U.S. cities." Carnegie
+  Mellon University, KiltHub. Dataset, version 6, CC0.
+  doi:10.1184/R1/7890488.v6.
+- Read: the version 6 record from KiltHub's own API
+  (`api.figshare.com/v2/articles/7890488/versions/6`: title, authors, licence,
+  description, and each file's name, size and MD5), and the version 6 files
+  themselves (212: `city_info.csv`, `README.txt` and one CSV per city). Each
+  downloaded file's MD5 equals the record's (`computed_md5`, or `supplied_md5`
+  for the six files with no computed value). doi.org resolves the versioned
+  DOI to the version 6 page. The files run to 2023-12-31.
+- Used for (phase 5d, `blockfactor.py`): the observed weather of the
+  semi-synthetic panels. Per the record, each file holds one city's daily
+  maximum and minimum temperature (degrees F) and daily precipitation
+  (inches), from NOAA's Applied Climate Information System, observations of
+  the Global Historical Climatology Network - Daily; a city's record may join
+  several stations, and its latitude and longitude are its current active
+  station's. Per `README.txt`, missing values are `NA`, and a trace of
+  precipitation is recorded as 0.
+- Not used: the companion paper the record cites (Lai and Dzombak, Journal of
+  Climate 32(14), 2019), which was not read.
+- Checks: none second-hand.
