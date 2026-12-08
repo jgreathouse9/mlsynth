@@ -118,9 +118,12 @@ curve.
 Trimmed Match has no closed form for its variance. With ``power_simulations``
 its error is measured by simulation on the same held-out residuals
 (:mod:`.trimmed_power`) and attached to each point as ``MDEPoint.trimmed``, on
-the scale of ``ratio_se``, so its minimum detectable return is the normal
-multiplier :math:`z_{1-\\alpha/2} + z_{\\text{power}}` (``metadata["multiplier"]``)
-times its root mean square error over the same denominator :math:`C`.
+the scale of ``ratio_se``. Its test is the one the analysis reports, Trimmed
+Match's interval at level :math:`1-\\alpha`, which rejects when it excludes
+zero; its minimum detectable effect is the least common effect at which the
+simulated intervals exclude zero in ``power_target`` of the windows and draws,
+and its minimum detectable return is that effect over the same denominator
+:math:`C`.
 """
 
 from __future__ import annotations
@@ -164,9 +167,18 @@ class TrimmedMatchPower:
         with no trimming, and its error on window ``j`` is ``sum_k w_k A_k d_kj``, whose mean square over the coins
         is ``sum_k w_k^2 d_kj^2``. Defined for a single pair.
     mde_iroas : float
-        Trimmed Match's minimum detectable return at the analysis's budget, ``multiplier * rmse * X / (budget *
-        spend_per_budget)`` with the normal multiplier ``PangeoPower.metadata["multiplier"]``; ``nan`` without a
-        budget.
+        Trimmed Match's minimum detectable return at the analysis's budget, ``mde_absolute * X / (budget *
+        spend_per_budget)``; ``nan`` without a budget, infinite where ``mde_absolute`` is.
+    mde_absolute : float
+        The minimum detectable effect of the test the analysis reports, Trimmed Match's interval at level
+        ``1 - alpha``, on the scale of ``rmse``: the least common effect at which at least ``power_target`` of the
+        windows and draws give an interval that excludes zero, approached from above where it is not attained.
+        Infinite when no effect does, as when the interval is the whole line in too many draws (few pairs of unequal
+        spend). ``nan`` when nothing was simulated.
+    null_rejection_rate : float
+        The share of the windows and draws whose interval excludes zero with no effect: the test's rejection rate
+        under the null, which ``alpha`` names and the trim chosen from the data can raise. ``nan`` when nothing was
+        simulated.
     """
 
     windows: int
@@ -177,6 +189,8 @@ class TrimmedMatchPower:
     rmse_max: float
     ratio_rmse: float
     mde_iroas: float = float("nan")
+    mde_absolute: float = float("nan")
+    null_rejection_rate: float = float("nan")
 
 
 @dataclass(frozen=True)
@@ -311,10 +325,10 @@ class PangeoPower:
         across every treated market of the program; ``None`` without one.
     metadata : dict
         ``"multiplier"``: the normal multiplier ``z_{1-alpha/2} + z_power``,
-        which Trimmed Match's minimum detectable return uses (the ATT's and
-        the ratio's take each point's ``multiplier`` and
-        ``ratio_multiplier``); ``"variance_model"``: the variance model, in
-        words.
+        for comparison (the ATT's and the ratio's minimum detectable effects
+        take each point's ``multiplier`` and ``ratio_multiplier``, and Trimmed
+        Match's is that of its simulated interval); ``"variance_model"``: the
+        variance model, in words.
     """
 
     program: PowerCurve
@@ -330,7 +344,8 @@ class PangeoPower:
     def summary(self) -> pd.DataFrame:
         """Tidy table of MDE (% of baseline) by horizon: program + each arm, with the minimum detectable return on
         spend beside each when the analysis has a budget. With the Trimmed Match simulation, the program's
-        simulated root mean square error and, with a budget, each level's Trimmed Match minimum detectable return."""
+        simulated root mean square error, minimum detectable effect and rejection rate with no effect and, with a
+        budget, each level's Trimmed Match minimum detectable return."""
         trimmed = self._simulated()
         data: Dict[str, Any] = {
             "post_periods": list(self.post_periods),
@@ -340,6 +355,9 @@ class PangeoPower:
         }
         if trimmed:
             data["program_trimmed_rmse"] = [pt.trimmed.rmse for pt in self.program.points]
+            data["program_trimmed_mde_abs"] = [pt.trimmed.mde_absolute for pt in self.program.points]
+            data["program_trimmed_null_rejection_rate"] = [
+                pt.trimmed.null_rejection_rate for pt in self.program.points]
         if self.budget is not None:
             data["program_mde_iroas"] = [pt.mde_iroas for pt in self.program.points]
             if trimmed:
@@ -360,10 +378,11 @@ class PangeoPower:
                          estimator: str = "ratio") -> float:
         """The budget at which ``iroas`` is the minimum detectable return at horizon ``post_periods``: for the
         ratio, ``ratio_mde_absolute * X / (iroas * spend_per_budget)``; for Trimmed Match (``estimator="trimmed"``),
-        the same with the multiplier times the simulated ``trimmed.rmse`` in place of ``ratio_mde_absolute``. It
-        needs no budget on the analysis; ``nan`` for a horizon not evaluated, a level with no treated market, or a
-        Trimmed Match error the simulation could not measure; infinite for the ratio where the level's test cannot
-        reject (``power_model`` ``"undetectable"``), since no budget makes it detect a return.
+        the same with the simulated ``trimmed.mde_absolute`` in place of ``ratio_mde_absolute``. It needs no budget
+        on the analysis; ``nan`` for a horizon not evaluated, a level with no treated market, or a Trimmed Match
+        test the simulation could not measure; infinite where the test detects no effect (for the ratio,
+        ``power_model`` ``"undetectable"``; for Trimmed Match, an infinite ``trimmed.mde_absolute``), since no budget
+        makes it detect a return.
 
         Raises
         ------
@@ -383,7 +402,7 @@ class PangeoPower:
         pt = next((p for p in curve.points if p.post_periods == post_periods), None)
         if pt is None:
             return float("nan")
-        mde = pt.ratio_mde_absolute if estimator == "ratio" else self.metadata["multiplier"] * pt.trimmed.rmse
+        mde = pt.ratio_mde_absolute if estimator == "ratio" else pt.trimmed.mde_absolute
         return float(mde * pt.post_periods / (iroas * curve.spend_per_budget))
 
     def power_for_effect(
@@ -578,15 +597,15 @@ def _check_budget(budget: float) -> float:
     return budget
 
 
-def _trimmed_with_budget(t: Optional[TrimmedMatchPower], mult: float, post_periods: int,
-                         budget: Optional[float], spend_per_budget: float) -> Optional[TrimmedMatchPower]:
-    """``t`` with Trimmed Match's minimum detectable return at ``budget``, ``mult * rmse * X / (budget *
+def _trimmed_with_budget(t: Optional[TrimmedMatchPower], post_periods: int, budget: Optional[float],
+                         spend_per_budget: float) -> Optional[TrimmedMatchPower]:
+    """``t`` with Trimmed Match's minimum detectable return at ``budget``, ``mde_absolute * X / (budget *
     spend_per_budget)``: ``nan`` without a budget, ``None`` for a point without the simulation."""
     if t is None:
         return None
     if budget is None:
         return replace(t, mde_iroas=float("nan"))
-    return replace(t, mde_iroas=float(mult * t.rmse * post_periods / (budget * spend_per_budget)))
+    return replace(t, mde_iroas=float(t.mde_absolute * post_periods / (budget * spend_per_budget)))
 
 
 def power_with_budget(power: PangeoPower, budget: float) -> PangeoPower:
@@ -600,12 +619,11 @@ def power_with_budget(power: PangeoPower, budget: float) -> PangeoPower:
         If ``budget`` is not finite and positive.
     """
     budget = _check_budget(budget)
-    mult = power.metadata["multiplier"]
 
     def curve(c: PowerCurve) -> PowerCurve:
         points = [replace(pt, mde_iroas=float(pt.ratio_mde_absolute * pt.post_periods
                                               / (budget * c.spend_per_budget)),
-                          trimmed=_trimmed_with_budget(pt.trimmed, mult, pt.post_periods, budget, c.spend_per_budget))
+                          trimmed=_trimmed_with_budget(pt.trimmed, pt.post_periods, budget, c.spend_per_budget))
                   for pt in c.points]
         return replace(c, points=points)
 
