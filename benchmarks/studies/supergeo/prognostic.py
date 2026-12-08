@@ -14,8 +14,9 @@ change from the reference window R to the test window W,
 
     Delta_i = |W| (mean over W of y_i - mean over R of y_i),
 
-and at a fixed budget the variance of the estimate of a design of pairs is proportional to its score, the sum over
-its pairs of (Delta_a - Delta_b)^2 (Chen et al. 2023, eq. 3; phase 5's held-out MDE). Two designs compare on a
+and at a fixed budget B the estimate that divides the pairs' summed contrasts in change by B has variance S / B^2
+over the coins, S the design's score, the sum over its pairs of (Delta_a - Delta_b)^2 (phase 5's closed form,
+Chen et al. 2023 eq. 3, with each market's change in place of its test-window response). Two designs compare on a
 split by the ratio of their held-out MDEs, sqrt(S_arm / S_base).
 
 A split of a panel of T periods starts its test window at period d: W = [d, d + X), R = [d - L_R, d), and the

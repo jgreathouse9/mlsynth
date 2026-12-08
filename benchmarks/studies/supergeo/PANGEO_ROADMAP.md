@@ -2246,6 +2246,29 @@ American Economic Review 112(12) (2022) 3911-3940.
   Acceptance: the held-out MDE (phase 5) against `supergeo_total` and the
   covariate-penalty designs, on the phase 0 panels and on simulated panels where
   the index is planted.
+
+  Measured 2026-12-08, not built (`prognostic.py`, logs in
+  `prognostic_results/`, the study README's section "Pairs on a prognostic
+  index"; 69 tests in `test_prognostic.py`, 38 mutants in `targets.toml`, all
+  killed). The outcome is a market's difference-in-differences change over a
+  held-out test window, and the designs are scored by the closed form of phase 5
+  with that change in place of the response. Two fitted indexes: a least-squares
+  fit of the change on a market's level, recent change and covariates over
+  earlier windows, with a fixed effect per window, and the first singular vector
+  of the earlier windows' changes. Neither beats the totals. On Trimmed Match's
+  example year (174 geos, 15 splits) both lose at nearly every split, median MDE
+  ratios 3.77 and 4.33; on GeoLift, the 50-state panel and 30 cells of simulated
+  panels (5,400 splits) their medians lie between 0.96 and 1.16. The fitted
+  slopes change sign from window to window (on the example year the slope of the
+  change on the level is negative at 6 of 15 splits; in the simulations the
+  season's share of the change changes sign over the year), and the totals'
+  pairs do not depend on that sign. The planted index reaches 0.53 to 0.70 where
+  growth is dispersed and the noise low, and no fitted index reaches it; the
+  trajectory matching gets part of it (0.88 at 80 markets), and on the example
+  year it is below the totals at 11 of 15 splits (median 0.68). On the simulated
+  panels PANGEO's covariate penalty moves no median by more than 0.01. Open:
+  choosing between the totals and the trajectory matching on a past held-out
+  window, and matching on several loadings at once.
 - Inference (measured 2026-12-07; not built). The source is Bai, Romano and
   Shaikh, `bai2019matched` in SOURCES.md, cited by the numbering of the cemmap
   working paper read, which differs from the published version's. The
@@ -3868,8 +3891,8 @@ closed form and backtest can start after phase 1 and run beside 2 to 4; its
 Trimmed Match simulations follow phase 6, and phase 6b follows phase 6. The Trimmed Match benchmark (phase 7)
 lands with phase 6. Phases 5b, 5c and 5d follow phase 5's held-out MDE, which
 is their measurement, and 5d uses 5c's test on its clusters. Phase 5e follows phase 5's
-closed form and backtest, needs a spend column, and adds its row to the exact paths of phases 2 and 3 as they land. 5b's inference half is measured and not built; Bai (2022) is read and its
-citations checked, and its design half is next. Phase 5f's items go in their listed order; item 4 (the RCA)
+closed form and backtest, needs a spend column, and adds its row to the exact paths of phases 2 and 3 as they land. Both halves of 5b are measured and not built, and Bai (2022) is read and its
+citations checked. Phase 5f's items go in their listed order; item 4 (the RCA)
 can run beside 1 to 3, and phase 6's interval is compared against item 2's. Phase 5g's items 1 and 2 go in order, item 3 after 2, item 4 after 2 or with a node budget any time; items 5 and 6 are independent of the rest. The rest of phase 7 after each phase lands. Phase 8 is measured and closed as a note.
 
 ## Risks
