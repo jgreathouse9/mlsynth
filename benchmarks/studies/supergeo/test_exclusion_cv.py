@@ -285,9 +285,9 @@ def test_no_rule_sees_the_test_window_and_the_cv_designs_never_see_the_validatio
 def test_each_rule_picks_from_its_own_curve():
     """Unit: cv, in_v, in_design and the oracle (on test) pick the least of their own curves, none drops no
     pair, and each ratio is the test curve at the count over its value with none dropped; cv_kept is the cv
-    count scored on cv_kept's curve."""
+    count scored on cv_kept's curve, not at that curve's own least value (here at another count)."""
     c = dict(cv=np.array([3.0, 2.0, 4.0]), in_v=np.array([1.0, 2.0, 3.0]), in_design=np.array([5.0, 4.0, 1.0]),
-             test=np.array([2.0, 1.0, 3.0]), cv_kept=np.array([2.5, 1.5, 9.0]))
+             test=np.array([2.0, 1.0, 3.0]), cv_kept=np.array([2.5, 1.5, 0.5]))
     k, rel = cv.outcome(c)
     assert k == dict(cv=1, in_v=0, in_design=2, none=0, oracle=1)
     assert rel == dict(cv=0.5, in_v=1.0, in_design=1.5, none=1.0, oracle=0.5, cv_kept=0.75)

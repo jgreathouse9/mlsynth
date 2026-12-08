@@ -1370,7 +1370,10 @@ designs it should read and the window it should read them on, that no rule's
 count moves when the test window's data change (and no count of the
 cross-validated designs when the validation window's do), the criterion's
 scaling in response and spend, and the oracle's bound on every rule. Its target
-`supergeo-exclusion-cv` (24 mutants) is killed in full.
+`supergeo-exclusion-cv` (24 mutants) is killed in full; the mutant
+`cv-kept-at-its-own-best-count` survived the first run, where the hand-made
+curves put the kept design's least value at the cross-validated count, and is
+killed by a curve whose least value is at another count.
 
 ## Running a script and the tests in one tree
 
