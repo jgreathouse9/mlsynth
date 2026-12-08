@@ -26,6 +26,15 @@ Statist. 37 (1983) 241-247), and the body's spend by an error-free sum (Shewchuk
 305-363) when its float sum cannot decide whether it is zero. A candidate root is evaluated where it is found, from
 the segment's order, which an insertion pass turns into the residuals' stable order at the candidate in O(n).
 
+Four cases sit beside a segment's root. A crossing within twice the verification band of the root is evaluated
+as a candidate, since the trimmed sum can verify there while the root itself lies just past the segment's end. A
+body whose responses and spends both sum to zero is flat, D's candidates on it are the stretch's finite ends and
+the points inside it where a pair of ranks k and n - 1 - k sums to zero (the kinks of D), and while a trim stays flat
+every swap inside it ends one stretch and starts the next. Crossings that round to one theta can leave a body that
+exists only between them, a sliver, whose candidate is that theta. And the data are scaled to unit size by powers of
+two before the sweep, which leaves every comparison unchanged and maps each theta back by one exact multiplication,
+so the decisions do not depend on the data's magnitude and the moments neither overflow nor underflow.
+
 The running sums are a screen only; every number returned comes from a direct computation on the segment's order.
 """
 from __future__ import annotations

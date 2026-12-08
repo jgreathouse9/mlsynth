@@ -15,10 +15,12 @@ eq. (5.2), trimming m = ceil(n lambda) pairs from each end, eq. (5.1).
 The residuals' order changes only where two of them cross, at
 theta_ij = (Y_j - Y_i) / (X_j - X_i) (Lemma 2 of the appendix). Between
 neighbouring crossings the order is fixed, so the trimmed mean is linear there
-and its root is the ratio of the untrimmed sums, eq. (5.5). The search orders
-the residuals once inside every such piece; a piece whose ratio falls inside it
-holds a root, and several roots are decided by the symmetric norm D of eq.
-(5.3), eq. (5.4). With no trimming every piece has the same body, and the root
+and its root is the ratio of the untrimmed sums, eq. (5.5). The compiled
+sweep of :mod:`.trimmed_sweep` walks the crossings once, in sorted order, for
+every trim at the same time, carries each trim's sums across the swaps, and
+recomputes a piece exactly only where a screen with rigorous rounding bounds
+cannot decide it; a piece whose ratio falls inside it holds a root, and several
+roots are decided by the symmetric norm D of eq. (5.3), eq. (5.4). With no trimming every piece has the same body, and the root
 is the closed form sum Y / sum X of eq. (3.3).
 
 The interval inverts the studentized trimmed mean T of eq. (5.6): it is the
@@ -29,10 +31,10 @@ and H = c^2 (n - 2m) / (n - 2m - 1) (the appendix's section A.2 states the
 reduction and omits the details). Its coefficients are formed from centred
 winsorized data, two passes, not from raw sums of squares. Most pieces lie
 far from the interval: where the body's sum keeps one sign on a piece and its
-least square exceeds H times the larger end of every pair's spread, |T| > c
-holds on the whole piece, and the sweep skips that piece's winsorized
-moments (:func:`_certified`). The bounds carry their rounding, so a skipped
-piece holds no point of the interval in exact arithmetic.
+least square exceeds H times the most the winsorized spread can be on it,
+|T| > c holds on the whole piece, and the sweep skips that piece's winsorized
+moments. The bounds carry their rounding, so a skipped piece holds no point of
+the interval in exact arithmetic.
 
 Two rules choose the trim rate and the threshold:
 

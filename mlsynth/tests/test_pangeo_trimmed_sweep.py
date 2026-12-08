@@ -158,6 +158,41 @@ class TestRadixArgsort:
         assert ks._radix_argsort(v).tolist() == [1, 3, 2, 4, 0]
 
 
+def _flat_candidates(y, x, m):
+    """Exact: on every piece where trim m's body sums to zero in response and spend, its finite ends and the
+    points inside it where a pair of ranks k, n - 1 - k sums to zero (the kinks of D)."""
+    Y, X = [Fraction(v) for v in y], [Fraction(v) for v in x]
+    n = len(Y)
+    bps = sorted({(Y[j] - Y[i]) / (X[j] - X[i]) for i in range(n) for j in range(i + 1, n) if X[i] != X[j]})
+    if not bps:
+        return set()
+    pieces = [(None, bps[0], bps[0] - 1)] + [(a, b, (a + b) / 2) for a, b in zip(bps, bps[1:])]
+    pieces.append((bps[-1], None, bps[-1] + 1))
+    out = set()
+    for lo, hi, t in pieces:
+        order = sorted(range(n), key=lambda i: (Y[i] - t * X[i], i))
+        body = order[m:n - m]
+        if sum(X[i] for i in body) != 0 or sum(Y[i] for i in body) != 0:
+            continue
+        out |= {e for e in (lo, hi) if e is not None}
+        for k in range(m, n - m):
+            a, b = order[k], order[n - 1 - k]
+            if X[a] + X[b] != 0:
+                kink = (Y[a] + Y[b]) / (X[a] + X[b])
+                if (lo is None or kink >= lo) and (hi is None or kink <= hi):
+                    out.add(kink)
+    return out
+
+
+def _assert_flat_candidates_kept(y, x, ms):
+    out = _run(np.array(y, dtype=float), np.array(x, dtype=float), ms, [[] for _ in ms])
+    vals, kk = out[5], out[6]
+    for k, m in enumerate(ms):
+        got = vals[kk == k]
+        for want in _flat_candidates(y, x, m):
+            assert np.any(np.abs(got - float(want)) <= 1e-12 * abs(float(want))), (m, float(want), got)
+
+
 # --------------------------------------------------------------------------
 # the sweep
 # --------------------------------------------------------------------------
@@ -178,10 +213,10 @@ class TestSweep:
         y = 2 * x + rng.standard_t(3, 30)
         est, se, lo, hi, hulls, *_ = _run(y, x, [3], [[1.645]])
         # the root is sy / sx from sums in the segment's order, so it can differ from another order's by an ulp
-        assert est[0] == pytest.approx(core.estimate_iroas(y, x, 3), rel=1e-13)
-        assert se[0] == pytest.approx(core.reference_std_error(y, x, 3, est[0]), rel=1e-13)
+        assert est[0] == pytest.approx(core.estimate_iroas(y, x, 3), rel=1e-13, abs=0)
+        assert se[0] == pytest.approx(core.reference_std_error(y, x, 3, est[0]), rel=1e-13, abs=0)
         ci = (min(hulls[0, 0, 0], lo[0]), max(hulls[0, 0, 1], hi[0]))
-        assert ci == pytest.approx(core.confidence_interval(y, x, 3, 1.645), rel=1e-12)
+        assert ci == pytest.approx(core.confidence_interval(y, x, 3, 1.645), rel=1e-12, abs=0)
 
     def test_no_root_gives_nan(self):
         # every body's spend is zero while its response is not
@@ -312,6 +347,22 @@ class TestSweep:
         y, x = np.array(y), np.array(x)
         _same(_run(y, x, ms, crits), _run(y, x, ms, crits, screen=False))
 
+    @pytest.mark.parametrize("y, x, ms", [
+        # a body that turns flat during the sweep, and kinks of D inside a flat stretch
+        ([0.0, 0.0, 0.0, 0.0, -1e-15, 1e-15, -1e-15, 1e-15, 1e-15, 0.0, 0.0, 0.0],
+         [1.0, 1.0, -3.0, 1.0, 0.0, -1.0, 2.0, -1.0, -1.0, -1.0, -1.0, -2.0], [3, 4]),
+        ([-0.8, -0.7, 0.5, -0.3, 0.5, -0.2, 0.2], [-1.0, -1.0, 1.0, -1.0, 1.0, -0.0, -1.0], [0, 1, 2]),
+    ])
+    def test_flat_stretches_offer_their_ends_and_kinks(self, y, x, ms):
+        _assert_flat_candidates_kept(y, x, ms)
+
+    @settings(**_SETTINGS)
+    @given(_int_panel(lo=-3, hi=3), st.data())
+    def test_flat_stretches_offer_their_ends_and_kinks_over_integer_panels(self, panel, data):
+        y, x = _floats(panel)
+        ms, _ = _grid(len(y), data)
+        _assert_flat_candidates_kept(y, x, ms)
+
     def test_a_d_tie_is_within_a_mean_term_not_the_whole_body(self):
         # the least root, -2.00000001, has a larger exact D than the estimate, by more than D_TIE times the body's
         # mean term but less than D_TIE times its whole size: a tolerance n - 2m times looser calls them tied and
@@ -338,7 +389,7 @@ class TestSweep:
         ms = [0, 1, 3]
         est, se, *_ = _run(y, x, ms, [[], [], []])
         for k, m in enumerate(ms):
-            assert se[k] == pytest.approx(core.reference_std_error(y, x, m, est[k]), rel=1e-13)
+            assert se[k] == pytest.approx(core.reference_std_error(y, x, m, est[k]), rel=1e-13, abs=0)
 
     def test_moments_past_overflow_keep_the_interval(self):
         # (Y, X) at 1e150 and 1e90: the winsorized moments' squares pass 1.8e308 unscaled
@@ -367,7 +418,7 @@ class TestSweep:
                 continue
             if m == 0 and math.fsum(x) != 0.0:
                 continue  # the public function's closed form; the sweep has no closed-form branch
-            assert est[k] == pytest.approx(want, rel=1e-12)  # sy / sx summed in another order
+            assert est[k] == pytest.approx(want, rel=1e-12, abs=0)  # sy / sx summed in another order
 
 
 # --------------------------------------------------------------------------
@@ -409,6 +460,11 @@ class TestBounds:
                 ks._upd(run, 0, dy, dx, j, i)
             order[r], order[r + 1] = j, i
             nup += 2
+        # the magnitudes cover every term ever added, so at least the current body's
+        body = order[m:n - m]
+        for col, terms in ((9, np.abs(dy[body])), (10, np.abs(dx[body])), (11, dy[body] ** 2),
+                           (12, np.abs(dx[body] * dy[body])), (13, dx[body] ** 2)):
+            assert run[0, col] >= math.fsum(terms) * (1.0 - 4.0 * n * ks.U)
         t = data.draw(st.sampled_from([-3.5, -1.0, 0.0, 0.25, 2.0, 1e3]), label="t")
         g = ks._gamma(6 * n + 64 + nup)
         A, eA, D, eD = ks._wins(dy, dx, order, m, run, 0, t, g, n)
