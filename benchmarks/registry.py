@@ -203,6 +203,7 @@ CASES = {
     "pangeo_power": "benchmarks.cases.pangeo_power",  # Path C, design calibration on public data: PANGEO's iROAS power closed form vs exact spread over the coins (algebra to 1e-9; pooled calibration 1.23 in [2/3, 3/2], 15 rolling windows of google/trimmed_match's design data); reference_table() records trimmed_match's MatchedPairsRMSE beside it
     "pangeo_trimmed_match_estimator": "benchmarks.cases.pangeo_trimmed_match_estimator",  # cross-val vs google/trimmed_match's TrimmedMatch run LIVE in its own env: README example, its post-analysis data, simulation_script seeds 0-4; 10 cases, same trim rates, trimmed pairs and grids, estimates to 1e-9; skips if the env is not built
     "pangeo_trimmed_match_pairs": "benchmarks.cases.pangeo_trimmed_match_pairs",  # cross-val vs google/trimmed_match's create_geo_pairs run LIVE in its own env (C++ core built without Bazel): PANGEO supergeo_total pairs (cvxpy MIP) == sorted pairing, 87/87 pairs; skips if the env is not built
+    "pangeo_vs_tmd": "benchmarks.cases.pangeo_vs_tmd",  # cross-val on public data: PANGEO's pairs (live) and certified Q = 2 supergeos (pinned, checked without its search) against google/trimmed_match's cross-validated pairs, every design scored by its MatchedPairsRMSE run LIVE in its own env on six held-out four-week windows at budget 300000, on levels and on DiD contrasts; skips if the env is not built
     "shc_recovery_mc": "benchmarks.cases.shc_recovery_mc",      # Path B: SHC latent-confounder recovery (Chen-Yang-Yang Sec 3.1)
     "dscar_beijing": "benchmarks.cases.dscar_beijing",      # Path A: DSCAR Beijing PM2.5 alerts (Zheng-Chen)
     "msqrt_sim": "benchmarks.cases.msqrt_sim",                # Path B: MSQRT unbiasedness + RMSE noise-floor (Shen-Song-Abadie Sec 6)
@@ -456,6 +457,7 @@ _RAW: dict[str, tuple[str, str]] = {
     "pangeo_supergeo_mc":             ("B", "simulated"),
     "pangeo_trimmed_match_estimator": ("X", "both"),
     "pangeo_trimmed_match_pairs":     ("X", "empirical"),
+    "pangeo_vs_tmd":                  ("X", "empirical"),
     "pcr_rsc_ref":                    ("X", "empirical"),
     "pcr_shen_estimator_coverage":    ("C", "both"),
     "pda_brexit":                     ("A", "empirical"),

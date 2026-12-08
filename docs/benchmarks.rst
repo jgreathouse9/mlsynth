@@ -47,7 +47,7 @@ Validation paths
 Every case, by path and data
 ----------------------------
 
-All 248 registered cases. ``paths`` is what the case
+All 249 registered cases. ``paths`` is what the case
 establishes and ``data`` is what it runs on; the two are independent, so
 a cross-validation can sit on a generated panel and a simulation can be
 calibrated from a real one.
@@ -55,9 +55,9 @@ calibrated from a real one.
 * ``A`` -- empirical replication (78 cases)
 * ``B`` -- Monte Carlo / simulation (68 cases)
 * ``C`` -- theoretical property or design calibration (17 cases)
-* ``X`` -- cross-validation against a reference implementation (117 cases)
+* ``X`` -- cross-validation against a reference implementation (118 cases)
 
-By data: 86 simulated, 144 empirical, 18 both -- so 104 cases fit at least one generated panel.
+By data: 86 simulated, 145 empirical, 18 both -- so 104 cases fit at least one generated panel.
 
 This table is generated. To change a label, edit ``LABELS`` in
 ``benchmarks/registry.py`` and run ``python tools/gen_benchmark_index.py``;
@@ -467,6 +467,9 @@ This table is generated. To change a label, edit ``LABELS`` in
      - X
      - both
    * - ``pangeo_trimmed_match_pairs``
+     - X
+     - empirical
+   * - ``pangeo_vs_tmd``
      - X
      - empirical
    * - ``pcr_rsc_ref``

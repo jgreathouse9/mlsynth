@@ -123,6 +123,7 @@ below; the catalogue entries link to a dedicated page where one exists.
    replications/pangeo_trimmed_match_estimator
    replications/pangeo_power
    replications/pangeo_certificate
+   replications/pangeo_vs_tmd
    replications/stackedsc
    replications/cscm
    replications/snn
@@ -937,6 +938,15 @@ Experimental design
   and on two searches stopped early, every certified bound at or below
   the optimum and every gap holding (durable: ``pangeo_certificate``;
   :doc:`dedicated page <replications/pangeo_certificate>`).
+  Cross-validation: PANGEO's pairs and its certified supergeo designs
+  against google/trimmed_match's cross-validated pairs, every design
+  scored by the reference's own simulated RMSE, run live, on six
+  four-week windows held out from both at a budget of 300000. Pooled,
+  the reference's choice has the least RMSE (0.118 against 0.149 for
+  PANGEO's pairs), PANGEO's pairs the least cost-adjusted RMSE (0.149
+  against 0.170), and the supergeos are QQ times the pairs' RMSE
+  (durable: ``pangeo_vs_tmd``; :doc:`dedicated page
+  <replications/pangeo_vs_tmd>`).
 * :doc:`spcd` -- Synthetic Principal Component Design.
   Path B: Lu-Li-Ying-Blanchet linear-factor model with
   :math:`\tau = 1`, :math:`\sigma = 1` -- SPCD mean
