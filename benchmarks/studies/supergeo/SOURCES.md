@@ -1139,3 +1139,32 @@ which has no page numbers.
   empirical quantile, and states that with the trim rate set to 0 the
   procedure is the standard permutation test. The roadmap's note cites both,
   the remark as the calibrated alternative to the reported interval's test.
+
+## trimmedmatch2023code
+- Reference: google/trimmed_match (GitHub), commit
+  0be855234ee3a589eaddc8b945e2a0d924ad8791 (2023-06-01), read from a clone at
+  that commit.
+- Read: `trimmed_match/design/trimmed_match_design.py`: the constants
+  `_MIN_NUM_PAIRS = 10` and `_SPEND_TOLERANCE = 1e-10` (lines 61, 63), the
+  default matching weights (response 1.0, spend 0.01; lines 118-119),
+  `create_geo_pairs` (lines 196-256) and `report_candidate_designs` (lines
+  305-466); `trimmed_match/design/util.py`, `create_output_table` (lines
+  397-468).
+- Used for (phase 5, `exclusion_cv.py`, README "Choosing the count"): the
+  rule that chooses how many pairs to drop. `create_geo_pairs` ranks the geos
+  on the weighted share of each matching metric, pairs consecutive geos, orders
+  the pairs by weighted distance, largest first, and forms the nested pairings
+  that drop the first x pairs for x from 0. With `use_cross_validation=True`
+  (the default) the metrics are summed over the design window only, without
+  the evaluation window; with False, over both. `report_candidate_designs`
+  skips pairings with fewer than `_MIN_NUM_PAIRS` pairs, and pairings whose
+  evaluation-window spend is below `_SPEND_TOLERANCE` (with a warning), and
+  reports `rmse_cost_adjusted = rmse / (experiment_spend / total_spend)`,
+  `total_spend` taken over every geo in the evaluation period.
+  `create_output_table` takes, per budget, the row of least
+  `rmse_cost_adjusted` by `idxmin`, the first among ties in the order of the
+  pairings.
+- Not used: the simulated RMSE of the Trimmed Match estimator
+  (`matched_pairs_rmse.py`); the study scores each design by the ratio
+  estimator's closed form instead.
+- Checks: none second-hand.

@@ -19814,6 +19814,156 @@ timeout = 600.0
   models = "nested trimming under ss_res started from the supergeo_total pairing, not the ss_res optimum"
 
 [[target]]
+name = "supergeo-exclusion-cv"
+module-path = "benchmarks/studies/supergeo/exclusion_cv.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_exclusion_cv.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-cv-designs-formed-before-the-test-window"
+  find = "    return (family(totals(R, split[\"before_v\"]), method, min_pairs),"
+  replace = "    return (family(totals(R, split[\"before_t\"]), method, min_pairs),"
+  models = "the cross-validated designs formed on the validation window they are scored on, so cv is in sample"
+
+  [[target.mutant]]
+  id = "in-v-scored-on-the-test-window"
+  find = "in_v=curve(F, \"v\")"
+  replace = "in_v=curve(F, \"t\")"
+  models = "a rule choosing its count on the test window it is judged on"
+
+  [[target.mutant]]
+  id = "in-design-scored-before-the-validation-window"
+  find = "in_design=curve(F, \"before_t\")"
+  replace = "in_design=curve(F, \"before_v\")"
+  models = "the in-sample count read on fewer days than the designs it scores were formed on"
+
+  [[target.mutant]]
+  id = "cv-kept-reads-the-re-formed-family"
+  find = "cv_kept=curve(G, \"t\")"
+  replace = "cv_kept=curve(F, \"t\")"
+  models = "Trimmed Match Design's kept design replaced by the one formed on all the data, so cv and cv_kept coincide"
+
+  [[target.mutant]]
+  id = "the-oracle-reads-the-validation-window"
+  find = "oracle=choose(curves[\"test\"]))"
+  replace = "oracle=choose(curves[\"in_v\"]))"
+  models = "the hindsight count read on the validation window, so it no longer bounds the other rules"
+
+  [[target.mutant]]
+  id = "cv-kept-at-its-own-best-count"
+  find = "rel[\"cv_kept\"] = float(curves[\"cv_kept\"][k[\"cv\"]] / base)"
+  replace = "rel[\"cv_kept\"] = float(curves[\"cv_kept\"].min() / base)"
+  models = "the kept design scored at its hindsight count, not at the count cross-validation chose"
+
+  [[target.mutant]]
+  id = "ratios-over-the-validation-window"
+  find = "    base = test[0]"
+  replace = "    base = curves[\"in_v\"][0]"
+  models = "each rule's test criterion divided by the full pairing's criterion on another window"
+
+  [[target.mutant]]
+  id = "ties-go-to-the-most-dropped"
+  find = "    return int(np.argmin(c))"
+  replace = "    return int(len(c) - 1 - np.argmin(c[::-1]))"
+  models = "ties broken toward more pairs dropped, unlike Trimmed Match Design's idxmin from none dropped"
+
+  [[target.mutant]]
+  id = "the-criterion-without-spend"
+  find = "    return float(np.linalg.norm(y[a] - y[b]) / spend)"
+  replace = "    return float(np.linalg.norm(y[a] - y[b]))"
+  models = "the RMSE without the cost adjustment, which falls with every pair dropped"
+
+  [[target.mutant]]
+  id = "the-criterion-squared"
+  find = "    return float(np.linalg.norm(y[a] - y[b]) / spend)"
+  replace = "    return float(np.linalg.norm(y[a] - y[b]) ** 2 / spend)"
+  models = "the sum of squares over the spend, not its root: another trade between noise and spend kept"
+
+  [[target.mutant]]
+  id = "the-spend-of-every-geo"
+  find = "    spend = s[a].sum() + s[b].sum()"
+  replace = "    spend = s.sum()"
+  models = "the experiment's spend counted over every geo, the dropped pairs' included"
+
+  [[target.mutant]]
+  id = "no-spend-tolerance"
+  find = "    if not spend >= SPEND_TOLERANCE:"
+  replace = "    if not spend > 0:"
+  models = "a pairing with spend below Trimmed Match Design's 1e-10 scored and chosen instead of skipped"
+
+  [[target.mutant]]
+  id = "the-test-window-shares-a-validation-day"
+  find = "t=(t0, t0 + (days - 1) * _DAY)"
+  replace = "t=(t0 - _DAY, t0 + (days - 2) * _DAY)"
+  models = "a test window that starts on the validation window's last day"
+
+  [[target.mutant]]
+  id = "the-test-window-a-day-long"
+  find = "t=(t0, t0 + (days - 1) * _DAY)"
+  replace = "t=(t0, t0 + days * _DAY)"
+  models = "a test window of days + 1 days"
+
+  [[target.mutant]]
+  id = "the-stride-ignored"
+  find = "        v0 += stride * _DAY"
+  replace = "        v0 += days * _DAY"
+  models = "validation windows a window apart whatever the stride"
+
+  [[target.mutant]]
+  id = "a-split-ending-on-the-last-date-dropped"
+  find = "    while v0 + (2 * days - 1) * _DAY <= last:"
+  replace = "    while v0 + (2 * days - 1) * _DAY < last:"
+  models = "the last split dropped when its test window ends on the panel's last date"
+
+  [[target.mutant]]
+  id = "validation-from-the-first-design-day"
+  find = "    if first <= start:"
+  replace = "    if first < start:"
+  models = "a validation window starting on the first design day, which leaves the cv designs no data"
+
+  [[target.mutant]]
+  id = "missing-days-accepted"
+  find = "    if len(missing):"
+  replace = "    if False:"
+  models = "a panel with a gap in its dates split into calendar windows that hold fewer days than they say"
+
+  [[target.mutant]]
+  id = "the-spend-reads-the-response"
+  find = "    for col in (\"response\", \"cost\"):"
+  replace = "    for col in (\"response\", \"response\"):"
+  models = "the spend panel read from the response column"
+
+  [[target.mutant]]
+  id = "totals-summed-in-the-frame-layout"
+  find = "    return np.ascontiguousarray(P.loc[:, (cols >= lo) & (cols <= hi)].to_numpy(float)).sum(1)"
+  replace = "    return P.loc[:, (cols >= lo) & (cols <= hi)].to_numpy(float).sum(1)"
+  models = "window totals whose rounding depends on the frame's memory layout, so the same data can pick another count"
+
+  [[target.mutant]]
+  id = "min-pairs-ignored"
+  find = "            for k in range(max(len(z) // 2 - min_pairs, 0) + 1)]"
+  replace = "            for k in range(max(len(z) // 2 - MIN_PAIRS, 0) + 1)]"
+  models = "the family cut at Trimmed Match Design's 10 pairs whatever min_pairs says"
+
+  [[target.mutant]]
+  id = "shared-counted-against-the-full-pairing"
+  find = "    return len(set(G[k]) & set(F[k])), len(set(G[0]) & set(F[0]))"
+  replace = "    return len(set(G[0]) & set(F[k])), len(set(G[0]) & set(F[0]))"
+  models = "the pairs carried over counted against G's full pairing, not the pairs G keeps at the count"
+
+  [[target.mutant]]
+  id = "summary-ties-counted-as-lower"
+  find = "sum(a < b for a, b in pairs)"
+  replace = "sum(a <= b for a, b in pairs)"
+  models = "a window where cv ties another rule counted as cv doing better"
+
+  [[target.mutant]]
+  id = "none-counted-above-itself"
+  find = "sum(x[\"test\"][r] > 1 for x in mine)"
+  replace = "sum(x[\"test\"][r] >= 1 for x in mine)"
+  models = "a ratio equal to the full pairing's counted as worse than dropping none"
+
+[[target]]
 name = "pangeo-pairs-odd"
 module-path = "mlsynth/utils/pangeo_helpers/pairs.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_pairs_odd.py mlsynth/tests/test_pangeo_pairs.py -q -p no:cacheprovider -x"
