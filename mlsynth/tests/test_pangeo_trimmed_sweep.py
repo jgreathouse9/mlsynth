@@ -274,6 +274,19 @@ class TestSweep:
 
     @settings(**_SETTINGS)
     @given(_PANELS, st.data())
+    def test_the_root_search_does_not_depend_on_the_intervals_asked_for(self, panel, data):
+        # a swap at a winsorizing end leaves the body, and so the trimmed sum, unchanged: it closes the segment
+        # the interval is screened on, not the one the roots are searched on
+        y, x = _arrays(panel)
+        ms, crits = _grid(y.size, data)
+        with_ivs = _run(y, x, ms, crits)
+        without = _run(y, x, ms, [[] for _ in ms])
+        assert with_ivs[7][3] == without[7][3]
+        np.testing.assert_array_equal(with_ivs[0], without[0])
+        np.testing.assert_array_equal(with_ivs[1], without[1])
+
+    @settings(**_SETTINGS)
+    @given(_PANELS, st.data())
     def test_all_trims_in_one_sweep_equal_each_alone(self, panel, data):
         y, x = _arrays(panel)
         ms, crits = _grid(y.size, data)
@@ -435,6 +448,15 @@ def _exact_winsorized(Y, X, order, m, t):
 
 
 class TestBounds:
+    def test_the_underflow_allowance_is_a_normal_number(self):
+        # Every bound adds a multiple of ETA for the underflow of its products (Rump 2010, eq. 2.3), which the
+        # least subnormal 2^-1074 covers; a larger allowance keeps each bound valid. Below the least normal the
+        # screens' sums and products run on the processor's subnormal path, a fifth of a fit's time at 87 pairs.
+        assert ks.ETA >= 2.0 ** -1074
+        assert ks.ETA >= np.finfo(np.float64).tiny
+        for k in (2, 4, 2 * 500 + 8):
+            assert k * ks.ETA >= np.finfo(np.float64).tiny
+
     @settings(**_SETTINGS)
     @given(_PANELS, st.data())
     def test_the_winsorized_spread_is_enclosed_after_any_body_changes(self, panel, data):

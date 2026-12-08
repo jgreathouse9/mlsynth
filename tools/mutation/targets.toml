@@ -28485,6 +28485,26 @@ timeout = 300.0
   replace = "    if rule not in _RULES:"
   models = "the rule compared to the two names without checking it is text, so a numpy array holding 'paper' compares equal elementwise and is fitted as the paper's rule, and an array of two names raises numpy's ambiguous truth value error, not MlsynthConfigError"
 
+  [[target.mutant]]
+  id = "normal-quantile-cached-under-zero-df"
+  find = "        return _quantile(0.5 + 0.5 * level, None)"
+  replace = "        return _quantile(0.5 + 0.5 * level, 0)"
+  models = "the reference's normal quantile kept under the key the paper's t quantile with 0 degrees of freedom uses, so whichever is asked first answers for both"
+
+  [[target.mutant]]
+  id = "reference-interval-not-widened-to-the-roots"
+  find = '''        raw_lo = np.minimum(hulls[idx, 0, 0], cmin[idx])
+        raw_hi = np.maximum(hulls[idx, 0, 1], cmax[idx])'''
+  replace = '''        raw_lo = hulls[idx, 0, 0]
+        raw_hi = hulls[idx, 0, 1]'''
+  models = "the reference rule's interval taken as the hull of |T| <= c alone, without the roots it was found from, so a hull that misses a root's rounding reports an interval that excludes the estimate"
+
+  [[target.mutant]]
+  id = "reference-candidates-read-from-the-wrong-trim"
+  find = "        idx = np.searchsorted(uniq, ms)"
+  replace = "        idx = np.arange(len(ms)) % len(uniq)"
+  models = "the sweep's rows read in grid order, not looked up by trim count, so where two trim rates trim the same count every later candidate takes its neighbour's estimate"
+
 [[target]]
 name = "pangeo-trimmed-match-batch"
 module-path = "mlsynth/utils/pangeo_helpers/trimmed_match.py"
@@ -28934,6 +28954,30 @@ timeout = 900.0
   replace = '''    if True:
 '''
   models = "screen=False not honoured: equivalent in the numbers by design (the screen may only skip what it proved), caught by the counts"
+
+  [[target.mutant]]
+  id = "underflow-allowance-subnormal"
+  find = "ETA = 2.0 ** -1022"
+  replace = "ETA = 2.0 ** -1074"
+  models = "the underflow allowance at the least subnormal: every bound still holds, but the screens' sums and products run on the processor's subnormal path, a fifth of a fit at 87 pairs"
+
+  [[target.mutant]]
+  id = "winsorizing-end-closes-the-root-segment"
+  find = '''                                       cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol, rseg[k],
+                                       False, True)'''
+  replace = '''                                       cand, ck, count, e, srt, counts, screen, lj, flat, cs, vtol, rseg[k],
+                                       True, True)
+                        rseg[k] = now'''
+  models = "a swap at a winsorizing end alone closing the root segment too, so the roots are searched again on a body that did not change and the root search depends on the intervals asked for"
+
+  [[target.mutant]]
+  id = "root-segment-start-kept-past-a-body-change"
+  find = '''                            seg[k] = now
+                            rseg[k] = now
+'''
+  replace = '''                            seg[k] = now
+'''
+  models = "the root segment's start not moved at a body change, so the next body's roots are searched from where an earlier body's segment began"
 
 [[target]]
 name = "pangeo-trimmed-match-effects"
@@ -32967,3 +33011,57 @@ timeout = 900.0
   find = "                    info[\"search_work\"] += cert[\"work\"]\n                    info.update(certify_rounds"
   replace = "                    info.update(certify_rounds"
   models = "the streamed report's total missing the certificate's work"
+
+[[target]]
+name = "pangeo-signed-rank"
+module-path = "mlsynth/utils/pangeo_helpers/signed_rank.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_signed_rank.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "exact-law-stops-at-49"
+  find = "    if n > EXACT_MAX:\n        return _normal(t, c, tie)"
+  replace = "    if n >= EXACT_MAX:\n        return _normal(t, c, tie)"
+  models = "the normal approximation from 50 differences, not past 50, so a sample of exactly 50 gets a p-value scipy does not give"
+
+  [[target.mutant]]
+  id = "sign-flips-stop-at-12"
+  find = "    if n <= FLIP_MAX:"
+  replace = "    if n < FLIP_MAX:"
+  models = "a tied or zero-holding sample of exactly 13 sent to the normal approximation, not enumerated"
+
+  [[target.mutant]]
+  id = "tie-correction-dropped"
+  find = "    se = math.sqrt((c * (c + 1) * (2 * c + 1) - tie / 2) / 24)"
+  replace = "    se = math.sqrt((c * (c + 1) * (2 * c + 1)) / 24)"
+  models = "the normal approximation's variance without the tie correction, so tied samples get a p-value that is too large"
+
+  [[target.mutant]]
+  id = "ties-ranked-in-order-not-averaged"
+  find = "            r[order[k]] = avg"
+  replace = "            r[order[k]] = k + 1.0"
+  models = "tied magnitudes given consecutive ranks in sort order, not the average of the ranks they span, so the statistic depends on the order of the ties"
+
+  [[target.mutant]]
+  id = "exact-p-one-sided"
+  find = "        return min(1.0, 2.0 * min(below, above) / 2.0 ** n)"
+  replace = "        return min(1.0, min(below, above) / 2.0 ** n)"
+  models = "the exact law's p-value one-sided, half the two-sided value"
+
+  [[target.mutant]]
+  id = "flip-p-not-clipped-at-one"
+  find = "        return min(1.0, 2.0 * min(le, ge) / 2.0 ** c)"
+  replace = "        return 2.0 * min(le, ge) / 2.0 ** c"
+  models = "twice the smaller tail of the sign flips left unclipped, above 1 when the statistic sits at the centre"
+
+  [[target.mutant]]
+  id = "zeros-kept-and-ranked"
+  find = "    nz = d[d != 0]"
+  replace = "    nz = d"
+  models = "zero differences kept and ranked (Pratt's treatment), not dropped (Wilcoxon's, which scipy applies)"
+
+  [[target.mutant]]
+  id = "a-zero-left-on-the-exact-law"
+  find = "    if tie == 0.0 and c == n:"
+  replace = "    if tie == 0.0:"
+  models = "a sample holding a zero sent to the exact law of the nonzero differences, where scipy enumerates the sign flips up to 13 and uses the normal approximation past them"

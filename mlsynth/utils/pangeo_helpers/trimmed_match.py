@@ -61,13 +61,14 @@ and the same result per draw as :func:`fit_trimmed_match`.
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from typing import List, Literal, Optional, Sequence, Tuple, get_args
 
 import numpy as np
 from scipy import stats
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
-from . import trimmed_sweep
+from . import signed_rank, trimmed_sweep
 from .structures import TrimCandidate, TrimmedMatchBatch, TrimmedMatchFit
 
 Rule = Literal["paper", "reference"]
@@ -177,8 +178,16 @@ def critical_value(level: float, n: int, m: int, rule: Rule) -> float:
     """
     _check_rule(rule)
     if rule == "reference":
-        return float(stats.norm.ppf(0.5 + 0.5 * level))
-    return float(stats.t.ppf(0.5 + 0.5 * level, n - 2 * m - 1))
+        return _quantile(0.5 + 0.5 * level, None)
+    return _quantile(0.5 + 0.5 * level, n - 2 * m - 1)
+
+
+@lru_cache(maxsize=4096)
+def _quantile(q: float, df: Optional[int]) -> float:
+    """The q quantile of the standard normal (``df`` None) or of Student t with ``df`` degrees of freedom, kept
+    once computed: a fit asks for the same few thresholds at every trim, and every draw of a power study asks
+    again."""
+    return float(stats.norm.ppf(q) if df is None else stats.t.ppf(q, df))
 
 
 def trim_count(rate: float, n: int, rule: Rule) -> int:
@@ -437,10 +446,9 @@ def _fit_grid(y, x, ms, crits):
 
 
 def _wilcoxon(eps: np.ndarray) -> Optional[float]:
-    if not np.any(eps != 0):
-        return None
-    p = float(stats.wilcoxon(eps).pvalue)
-    return p if math.isfinite(p) else None
+    """Two-sided signed-rank p-value of the residuals (:func:`.signed_rank.signed_rank_p`); None when all are 0."""
+    p = signed_rank.signed_rank_p(eps)
+    return None if math.isnan(p) else p
 
 
 def _trimmed_pairs(eps: np.ndarray, m: int) -> List[int]:
@@ -572,15 +580,23 @@ def _fit_reference(y, x, level, trim_rate, max_trim_rate) -> TrimmedMatchFit:
     rates, ms = _reference_grid(n, trim_rate, max_trim_rate)
     c = critical_value(level, n, 0, "reference")
     uniq = sorted(set(ms))
-    grid = dict(zip(uniq, _fit_grid(y, x, uniq, [[c] for _ in uniq])))
-    cands = []
-    for rate, m in zip(rates, ms):
-        th, ivs, se = grid[m]
-        if th is None:
-            _no_root(m)
-        lo, hi = (float(v) for v in _reference_interval(th, ivs[0][0], ivs[0][1], se, c))
-        cands.append(TrimCandidate(trim_rate=rate, trimmed_per_side=m, estimate=th,
-                                   ci_lower=lo, ci_upper=hi, std_error=se))
+    if all(_closed_form_ok(x, m) for m in uniq):
+        (th0, ((lo0, hi0),), se0), = _fit_grid(y, x, uniq, [[c]])
+        th, raw_lo, raw_hi, se = (np.full(len(ms), v) for v in (th0, lo0, hi0, se0))
+    else:
+        # the sweep's arrays read directly, one row per trim: the interval (5.7) is the hull of |T| <= c with
+        # the roots it was found from
+        est, se_all, cmin, cmax, hulls, *_ = _grid(y, x, uniq, [[c]] * len(uniq))
+        idx = np.searchsorted(uniq, ms)
+        th = est[idx]
+        if np.isnan(th).any():
+            _no_root(ms[int(np.flatnonzero(np.isnan(th))[0])])
+        raw_lo = np.minimum(hulls[idx, 0, 0], cmin[idx])
+        raw_hi = np.maximum(hulls[idx, 0, 1], cmax[idx])
+        se = se_all[idx]
+    lo, hi = _reference_interval(th, raw_lo, raw_hi, se, c)
+    cands = [TrimCandidate(trim_rate=rate, trimmed_per_side=m, estimate=e, ci_lower=a, ci_upper=b, std_error=s)
+             for rate, m, e, a, b, s in zip(rates, ms, th.tolist(), lo.tolist(), hi.tolist(), se.tolist())]
     if trim_rate is not None:
         best = cands[0]
     else:

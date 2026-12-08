@@ -522,6 +522,17 @@ class TestRules:
     def test_reference_critical_value_is_normal(self):
         assert critical_value(0.9, 20, 3, "reference") == pytest.approx(stats.norm.ppf(0.95))
 
+    @settings(max_examples=150, deadline=None)
+    @given(st.lists(st.tuples(st.sampled_from([0.5, 0.8, 0.9, 0.95, 0.99]), st.integers(3, 60),
+                              st.integers(0, 3), st.sampled_from(["paper", "reference"])),
+                    min_size=1, max_size=12))
+    def test_property_critical_values_are_scipys_in_any_call_order(self, calls):
+        for level, n, m, rule in calls:
+            want = (stats.norm.ppf(0.5 + 0.5 * level) if rule == "reference"
+                    else stats.t.ppf(0.5 + 0.5 * level, n - 2 * m - 1))
+            got = critical_value(level, n, m, rule)
+            assert got == float(want) or (math.isnan(got) and math.isnan(want))
+
     def test_paper_trim_count_is_ceil_n_lambda(self):
         assert trim_count(0.07, 100, "paper") == 7
         assert trim_count(0.071, 100, "paper") == 8
