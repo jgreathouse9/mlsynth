@@ -119,7 +119,7 @@ def test_certify_gives_each_round_what_the_earlier_ones_left(monkeypatch):
     """Each round's tree gets the work limit less the work of the rounds before it, and the reported work is their
     sum."""
     n, Q = 12, 2
-    _, pool, k, root = _arm(3, n, Q)
+    _, pool, k, root = _arm(6, n, Q)
     rows, z_up = _seed_design(pool, n)
     full = columns._certify(pool, root, k, Q, z_up, rows, 10**8)
     W = full["work"] * 3 // 4
@@ -129,7 +129,7 @@ def test_certify_gives_each_round_what_the_earlier_ones_left(monkeypatch):
     for call in spy.calls:
         assert call["work_limit"] == W - used
         used += int(call["out"].work)
-    assert out["work"] == used and out["rounds"] == len(spy.calls)
+    assert out["work"] == used and out["rounds"] == len(spy.calls) and len(spy.calls) >= 3
 
 
 def test_certify_without_a_work_limit_passes_none_to_its_trees(monkeypatch):
@@ -215,12 +215,35 @@ def test_solve_exact_hands_each_stage_its_work_limit(monkeypatch):
     assert d["certify_work"] > 0 and MipSolveReport.from_diagnostics(d).search_work == d["search_work"]
 
 
+def test_popmusic_on_a_capped_proofs_design_gets_the_work_limit(monkeypatch):
+    """When the capped proof returns a design other than the one POPMUSIC polished, POPMUSIC runs again on it, with
+    the same work limit as the first time. The proof is held to report the seed design, so the second run happens.
+    At 14 units POPMUSIC's default cluster holds the whole arm, so its trees may make no visits; the limit it is
+    handed is what this pins."""
+    n, Q = 14, 3
+    Y, pool, _, _ = _arm(2, n, Q)
+    seed_rows, _ = _seed_design(pool, n)
+    real_search, real_improve, limits = columns._search_from, popmusic.improve, []
+
+    def capped(*a, **kw):
+        return {**real_search(*a, **kw), "search": "node_limit", "rows": seed_rows}
+
+    def improve(*a, **kw):
+        limits.append(kw.get("work_limit"))
+        return real_improve(*a, **kw)
+    monkeypatch.setattr(columns, "_search_from", capped)
+    monkeypatch.setattr(popmusic, "improve", improve)
+    _, d = columns.solve_exact(np.arange(n), Y, Q, search_node_limit=1, popmusic_work_limit=10**14)
+    assert limits == [10**14, 10**14]
+    assert "popmusic_work" in d and d["search_work"] >= d["popmusic_work"] + d["start_popmusic_work"]
+
+
 def test_a_tight_certify_work_limit_returns_a_certified_gap():
     n, Q = 14, 3
     Y, _, _, _ = _arm(2, n, Q)
     _, full = columns.solve_exact(np.arange(n), Y, Q, search_node_limit=1)
     assert full["status"] == "optimal" and full["certify_work"] > 0
-    with pytest.warns(Warning):
+    with pytest.warns(Warning, match=r"certify_work_limit \(1 group visits\) ran out"):
         _, d = columns.solve_exact(np.arange(n), Y, Q, search_node_limit=1, certify_work_limit=1)
     assert d["search"] == "certified" and d["status"] == "certified_gap" and d["certify_work"] < full["certify_work"]
 
