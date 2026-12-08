@@ -163,6 +163,21 @@ TABLE_START = 1024
 
 _TABLE_MAX = 2 ** 40
 
+#: The work cap when there is none: the largest count the kernel holds.
+_WORK_NONE = np.iinfo(np.int64).max
+
+
+
+def check_work_limit(name: str, value) -> Optional[int]:
+    """``value`` as a work limit in group visits: None (no limit) or a non-negative int. Anything else raises
+    :class:`~mlsynth.exceptions.MlsynthConfigError` naming ``name``."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 0:
+        raise MlsynthConfigError(f"{name} must be a non-negative integer or None; got {value!r}.")
+    return int(value)
+
+
 _U = 2.0 ** -53
 _ETA = 2.0 ** -1074
 
@@ -243,6 +258,50 @@ def _resid(mem, opn, o0, no, x, uncm, n, kk, r):  # pragma: no cover - compiled
                 if u >= 0:
                     r[u] -= xi
     return kk - tot
+
+
+@njit(cache=_CACHE)
+def _resid_on(mem, opn, o0, sup, ns, x, uncm, n, kk, r):  # pragma: no cover - compiled; checked through _volume
+    """:func:`_resid` with x zero outside the positions ``sup[:ns]``, which are in increasing order: the same sum,
+    term for term."""
+    for u in range(n):
+        r[u] = 1.0 if _has(uncm, u) else 0.0
+    tot = 0.0
+    W = mem.shape[1]
+    for q in range(ns):
+        i = sup[q]
+        xi = x[i]
+        if xi != 0.0:
+            tot += xi
+            j = opn[o0 + i]
+            for w in range(W):
+                u = mem[j, w]
+                if u >= 0:
+                    r[u] -= xi
+    return kk - tot
+
+
+@njit(cache=_CACHE)
+def _merge_support(xt, act, na, sup, ns, ins, newp):  # pragma: no cover - compiled; checked through _volume
+    """Adds to the sorted support ``sup[:ns]`` the positions of ``act[:na]`` (increasing) where ``xt`` is nonzero
+    and ``ins`` is not yet set, keeping it sorted; returns its new length."""
+    nn = 0
+    for q in range(na):
+        i = act[q]
+        if xt[i] != 0.0 and ins[i] == 0:
+            newp[nn] = i
+            nn += 1
+            ins[i] = 1
+    a1, b1, k1 = ns - 1, nn - 1, ns + nn - 1
+    while b1 >= 0:
+        if a1 >= 0 and sup[a1] > newp[b1]:
+            sup[k1] = sup[a1]
+            a1 -= 1
+        else:
+            sup[k1] = newp[b1]
+            b1 -= 1
+        k1 -= 1
+    return ns + nn
 
 
 @njit(cache=_CACHE)
@@ -339,11 +398,19 @@ def _may_skip(W, mf, ms, delta, cmax, pfmax, sf, ptmax, st):  # pragma: no cover
 
 @njit(cache=_CACHE)
 def _volume(mem, clo, opn, o0, no, uncm, n, kk, pi0, s0, target, T,  # pragma: no cover - compiled
-            pib, xt, xbar, v, r0, r1, pit, rcv, act, pf, kappa):
+            pib, xt, xbar, v, r0, r1, pit, rcv, act, pf, kappa, sup, ins, newp):
     """The volume algorithm over the open groups from (pi0, s0), at most T steps; the best multipliers go to pib.
     Returns (sigma, steps, groups priced). Stops once the bound reaches ``target``; an infinite target is replaced
     by the paper's moving one. Pricing skips the groups that cannot be negative (module docstring); with ``kappa``
-    0 it prices every group at every step, and the iterates are the same for every ``kappa``."""
+    0 it prices every group at every step, and the iterates are the same for every ``kappa``.
+
+    The residual of the averaged primal and its update read only the support: the positions where ``xbar`` or
+    ``xt`` has been nonzero during the call, kept in increasing order in ``sup``, marked in ``ins`` (all zero on
+    entry and on return) and extended through ``newp``. Outside it both are exactly zero, so the passes over the
+    support form the same terms in the same order as passes over every open group, and the iterates are the same
+    bit for bit. Every group the minimiser takes is in the active list of the last full pass (its reduced cost is
+    below 0, so below delta), in increasing order, so the new positions are merged from there. On the 174-geo
+    Trimmed Match data the support is 0.05% of the open groups at the depth the proof works at."""
     W = mem.shape[1]
     for u in range(n):
         pib[u] = pi0[u] if _has(uncm, u) else 0.0
@@ -354,8 +421,13 @@ def _volume(mem, clo, opn, o0, no, uncm, n, kk, pi0, s0, target, T,  # pragma: n
     if fixed_target and zb >= target:
         return sb, 0, priced
     tg = target if fixed_target else zb + 0.05 * abs(zb) + 1e-12
+    ns = 0
     for i in range(no):
         xbar[i] = xt[i]
+        if xt[i] != 0.0:
+            sup[ns] = i
+            ns += 1
+            ins[i] = 1
     lam, uu, reds = 0.1, 0.1, 0
     z_check = zb
     steps = 0
@@ -368,7 +440,7 @@ def _volume(mem, clo, opn, o0, no, uncm, n, kk, pi0, s0, target, T,  # pragma: n
         r0[u] = pib[u]             # the previous trial point, for the step's move
     for t in range(1, T + 1):
         steps = t
-        vs = _resid(mem, opn, o0, no, xbar, uncm, n, kk, v)
+        vs = _resid_on(mem, opn, o0, sup, ns, xbar, uncm, n, kk, v)
         if kk <= 0 or (sb <= 0.0 and vs < 0.0):
             vs = 0.0
         norm = vs * vs
@@ -397,6 +469,7 @@ def _volume(mem, clo, opn, o0, no, uncm, n, kk, pi0, s0, target, T,  # pragma: n
                                                   delta, pf)
             priced += no
             sf = sgt
+        ns = _merge_support(xt, act, na, sup, ns, ins, newp)
         num, den = 0.0, 0.0
         for u in range(n):
             dd = r1[u] - v[u]
@@ -404,7 +477,8 @@ def _volume(mem, clo, opn, o0, no, uncm, n, kk, pi0, s0, target, T,  # pragma: n
             den += dd * dd
         a = num / den if den > 0.0 else uu
         a = min(max(a, uu / 10.0), uu)
-        for i in range(no):
+        for q in range(ns):
+            i = sup[q]
             xbar[i] = a * xt[i] + (1.0 - a) * xbar[i]
         if zt > zb:
             d = 0.0
@@ -428,6 +502,8 @@ def _volume(mem, clo, opn, o0, no, uncm, n, kk, pi0, s0, target, T,  # pragma: n
             z_check = zb
         if fixed_target and zb >= target:
             break
+    for q in range(ns):
+        ins[sup[q]] = 0
     return sb, steps, priced
 
 
@@ -537,10 +613,13 @@ def _grow(tkey, tdep, tval):  # pragma: no cover - compiled; tested directly
 
 @njit(cache=_CACHE, nogil=True)
 def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - compiled; checked through search
-          fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart):
+          fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart, work_limit):
     """Depth-first search with a volume bound at every node, pruned at the incumbent's gap target
     (:func:`.cover.gap_target` with ``rel`` and ``ab``), and a covered-set table of at most ``tcap`` sets from
-    ``tstart`` slots. Returns (status, best, design positions, nodes, lowest leaf lower bound)."""
+    ``tstart`` slots, stopping before it places a node once ``node_limit`` nodes are placed or its work has reached
+    ``work_limit`` group visits (the groups each bounded node's volume step prices and its bound pass reads, and the
+    open groups scanned to build each child's list). Returns (status, best, design positions, nodes, lowest leaf
+    lower bound, work)."""
     C, W = mem.shape
     Wd = gm.shape[1]
     D = n // 2 + 2
@@ -577,10 +656,14 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     rcv = np.empty(C)
     act = np.empty(C, dtype=np.int64)
     pf = np.empty(n)
+    sup = np.empty(C, dtype=np.int64)         # the volume step's support (_volume), its marks and its new entries
+    ins = np.zeros(C, dtype=np.int8)
+    newp = np.empty(C, dtype=np.int64)
     best = best0
     tgt = _gap_target(best, rel, ab)
     lowest = np.inf
     nodes = 0
+    work = 0
     status = 0
     tmax = 2                                   # the table's most slots: at least twice the sets it holds
     while tmax < 2 * tcap:
@@ -606,7 +689,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 d -= 1
             if d < 0:
                 break
-            if nodes >= node_limit:
+            if nodes >= node_limit or work >= work_limit:
                 status = 1
                 break
             a = cbuf[coff[d] + cpos[d]]
@@ -670,6 +753,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 nb[:buf.size] = buf
                 buf = nb
             o1 = off[d] + nopen[d]
+            work += nopen[d]
             m = 0
             for i in range(nopen[d]):
                 j = buf[off[d] + i]
@@ -705,9 +789,10 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
             s_in = sig[d - 1]
         f_lo = _low(flo[d], fab[d], d)
         target = tgt - f_lo
-        s_out, _, _ = _volume(mem, clo, buf, off[d], nopen[d], unc[d], n, kk, pin, s_in, target, T,
-                              pib, xt, xbar, v, r0, r1, pit, rcv, act, pf, kappa)
+        s_out, _, priced = _volume(mem, clo, buf, off[d], nopen[d], unc[d], n, kk, pin, s_in, target, T,
+                                   pib, xt, xbar, v, r0, r1, pit, rcv, act, pf, kappa, sup, ins, newp)
         L = _bound_at(mem, clo, buf, off[d], nopen[d], pib, s_out, unc[d], n, kk, rcl)
+        work += priced + nopen[d]
         tot = L + f_lo
         tot = tot - (_gam(2) * abs(tot) + _ETA)
         ncand[d] = 0
@@ -772,12 +857,13 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
         for i in range(m):
             cbuf[coff[d] + i] = tmp[order[i]]
         ncand[d] = m
-    return status, best, design[:dsize].copy(), nodes, lowest
+    return status, best, design[:dsize].copy(), nodes, lowest, work
 
 
 def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterations: Optional[int] = None,
            fix: bool = True, progress: Optional[np.ndarray] = None, kappa: Optional[float] = None,
-           rel_gap: float = 0.0, abs_gap: float = 0.0, table_entries: Optional[int] = None) -> CoverSearch:
+           rel_gap: float = 0.0, abs_gap: float = 0.0, table_entries: Optional[int] = None,
+           work_limit: Optional[int] = None) -> CoverSearch:
     """Search the exact covers of the arm by the pool rows ``keep`` for one with at least ``k`` groups whose upper
     bound is below ``best_up``, bounding every node by the volume algorithm from ``root``'s duals (``pi``,
     ``sigma``), at most ``iterations`` steps a node (``ITERATIONS`` when None), dropping groups by reduced cost at
@@ -788,7 +874,15 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     and nothing else, and 0 prices every group at every step. ``rel_gap`` and ``abs_gap`` prune against the
     incumbent's gap target as :func:`.cover.search` does, and ``lower`` is then the least of the last incumbent's
     target and the lowest leaf bound. ``table_entries`` (``TABLE_ENTRIES`` when None, 0 for none) is the most sets
-    the covered-set table holds; it changes the nodes placed and no bound's rigour."""
+    the covered-set table holds; it changes the nodes placed and no bound's rigour.
+
+    ``work_limit`` (None for none) caps the tree's work in group visits, which ``work`` on the result reports: the
+    groups each bounded node's volume step prices and its bound pass reads, and the open groups scanned to build
+    each child's list. A node costs about as much as the groups open at it, which on one panel's windows ran from
+    20 to 600 thousand (60 microseconds to 110 milliseconds a node on the 174-geo Trimmed Match data), so a node cap
+    alone does not bound the time and this does. The tree stops before it places a node once either cap is reached,
+    so a tree stopped by its work is the tree stopped by a node cap at the nodes it placed; the status is then
+    ``"node_limit"`` as well. The count is the same on any machine."""
     if int(node_limit) < 0:
         raise MlsynthConfigError(f"node_limit must be non-negative; got {node_limit}.")
     steps = ITERATIONS if iterations is None else int(iterations)
@@ -805,6 +899,8 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     tcap = int(TABLE_ENTRIES if table_entries is None else table_entries)
     if not 0 <= tcap <= _TABLE_MAX:
         raise MlsynthConfigError(f"table_entries must be from 0 to 2**40; got {tcap}.")
+    lim = check_work_limit("work_limit", work_limit)
+    wlim = _WORK_NONE if lim is None else min(lim, _WORK_NONE)
     prog = cover.new_progress() if progress is None else progress
     base = float(prog[cover.P_TOTAL])
     prog[cover.P_SEARCHES] += 1.0
@@ -820,15 +916,15 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     else:
         n = int(pool.unit_indices.size)
         mem = np.ascontiguousarray(pool.members[keep], dtype=np.int64)
-        st, upper, pos, nodes, lowest = _tree(
+        st, upper, pos, nodes, lowest, work = _tree(
             mem, _group_masks(mem, _words(n)), np.ascontiguousarray(pool.cost_lo[keep], dtype=float),
             np.ascontiguousarray(pool.cost_up[keep], dtype=float), n, int(k),
             np.ascontiguousarray(root.pi, dtype=float), float(max(root.sigma, 0.0)), float(best_up), steps,
             bool(fix), int(node_limit), prog, max(int(PROGRESS_EVERY), 1), kap, float(rel_gap), float(abs_gap), tcap,
-            int(TABLE_START))
+            int(TABLE_START), wlim)
         res = CoverSearch("node_limit" if st else "proved", keep[pos], float(upper),
                           float(min(cover.gap_target(float(upper), float(rel_gap), float(abs_gap)), lowest)),
-                          int(nodes), stage="volume")
+                          int(nodes), stage="volume", work=int(work))
     prog[cover.P_NODES] = float(res.nodes)
     prog[cover.P_TOTAL] = base + float(res.nodes)
     prog[cover.P_INCUMBENT] = res.upper

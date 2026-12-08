@@ -1212,6 +1212,203 @@ in its spend over that larger change (Assumptions 1 and 4). The roadmap's phase
 `python -m benchmarks.studies.supergeo.exclusion_tm <example_data_for_design.csv>`
 prints both tables.
 
+### Choosing the count
+
+Trimmed Match Design chooses how many pairs to drop by cross-validation
+(google/trimmed_match at commit 0be85523, `trimmed_match_design.py`). It pairs
+the geos on the days before an evaluation window, orders the pairs by distance
+and drops them from the farthest, keeping at least 10. For each budget it
+recommends the count of least cost-adjusted RMSE, the first among ties: the
+RMSE of the iROAS estimate over the share of the window's spend that the kept
+geos carry (`util.create_output_table`). With `use_cross_validation=True`, its
+default, the pairs are formed without the evaluation window, and the design it
+recommends keeps those pairs; with `False` they are formed on both.
+
+`exclusion_cv.py` asks which count, applied to which pairs, does best on days
+no rule sees. A design is scored on a window by c = sqrt(sum over the kept pairs
+of D_k^2) / S, D_k the pair's response difference over the window and S the
+kept geos' spend in it. At a fixed budget B the ratio estimator's RMSE is
+sqrt(sum D_k^2) / B (Chen et al. 2023, eq. 3), so c is Trimmed Match Design's
+cost-adjusted RMSE up to a constant of the window. Each split has a validation
+window V of 28 days and a test window T of the 28 days after it; V starts on
+2020-06-02 and every 14 days after, twelve splits in all. Two families of
+designs are formed on the response totals, one design for each count from 0 to
+77 of the 87 pairs: G on the days before V and F on the days before T. Each rule
+picks a count and a family, and its design is scored on T:
+
+| rule | design | count |
+| --- | --- | --- |
+| `cv` | F | least c of G on V |
+| `cv_kept` | G | the same (Trimmed Match Design's default) |
+| `in_v` | F | least c of F on V (`use_cross_validation=False`) |
+| `in_design` | F | least c of F on every day before T (in sample) |
+| `none` | F | 0 |
+| `oracle` | F | least c of F on T (hindsight) |
+
+The ratio of each design's c on T to that of F's full pairing, as the median
+over the twelve splits with the range in brackets, the splits where it is above
+1, and the median count:
+
+| rule | optimum: ratio | above 1 | count | nested: ratio | above 1 | count |
+| --- | --- | --- | --- | --- | --- | --- |
+| `cv` | 0.683 [0.09, 1.41] | 3 | 9 | 0.686 [0.09, 4.77] | 4 | 52 |
+| `cv_kept` | 0.290 [0.07, 1.93] | 3 | 9 | 0.216 [0.06, 2.08] | 2 | 52 |
+| `in_v` | 0.344 [0.09, 1.21] | 2 | 2 | 0.184 [0.06, 1.22] | 1 | 38 |
+| `in_design` | 0.906 [0.09, 14.74] | 6 | 77 | 0.441 [0.09, 5.33] | 5 | 77 |
+| `oracle` | 0.292 [0.08, 0.85] | 0 | 9 | 0.148 [0.06, 0.94] | 0 | 52 |
+
+Three findings.
+
+1. The count chosen in sample drops nearly every pair it may (66 to 77 of 77).
+   On the test window it does worse than dropping none in 6 (optimum) and 5
+   (nested) of the twelve splits, by up to 14.7 times.
+2. A count does not carry from one pairing to another. Cross-validation
+   chooses a count for the pairs formed before V. Applied to the pairs formed
+   on all the data (`cv`), its median ratio is 0.68 under both methods; on the
+   pairs it was chosen for (`cv_kept`), 0.29 and 0.22, lower than `cv` in 8 of
+   the 12 splits under both. The two families' full pairings differ in 4 to 15
+   of the 87 pairs, and at the large counts cross-validation picks they keep few
+   pairs in common: 9 of 18 at 69 dropped, 3 of 10 at 77.
+3. The best count moves from window to window: in hindsight it ranges from 1
+   to 76 pairs (optimum) and from 4 to 77 (nested). `in_v` matches `cv_kept` in
+   median (0.34 and 0.18 against 0.29 and 0.22) and has a smaller worst case
+   (1.21 and 1.22 against 1.93 and 2.08). Each test window is the validation
+   window of the split two on, so a split's oracle count is the `cv` count of
+   the split two after it, and the twelve splits hold about six windows that do
+   not overlap, too few to separate the two rules.
+
+The study differs from Trimmed Match Design in two ways. Its criterion is the
+ratio estimator's, in closed form; Trimmed Match Design simulates the Trimmed
+Match estimator's RMSE, whose trimming discounts a pair that diverges. Its pairs
+are sorted response totals (`exclusion.design_excluding`, both methods), where
+Trimmed Match Design ranks the geos on response and spend, with weights 1 and
+0.01, and drops pairs by that distance.
+
+`python -m benchmarks.studies.supergeo.exclusion_cv <example_data_for_design.csv>`
+prints each split's counts, ratios and shared pairs, and both summaries.
+
+## Pairs on a prognostic index
+
+Bai (2022) shows that among stratified randomizations that treat each unit with
+probability one half, the mean squared error of the difference in means is
+least when the units are paired as neighbours in the order of
+g(x) = E[Y(1) + Y(0) | X = x] (Theorem 1, p. 3920), and that with a constant
+effect that order is the order of E[Y(0) | X] (eq. 9, p. 3922), which data from
+before the experiment can estimate. The totals design, PANGEO's closed form at
+Q = 1 under `supergeo_total`, is that design with a market's total over the
+estimation window in place of g. `prognostic.py` asks whether an index fitted
+on the markets' own history pairs them better.
+
+A split holds a test window W of X periods, a reference window R of the L_R
+periods before it, and an estimation window E of the L_E periods before R.
+Every design reads only the periods before R. PANGEO estimates by difference in
+differences, so the outcome is a market's change,
+Delta_i = |W| (mean over W of y_i - mean over R of y_i), and a design's score S
+is the sum over its pairs of (Delta_a - Delta_b)^2. At a fixed budget B, the
+estimate that divides the pairs' summed contrasts in change by B has variance
+S / B^2 over the coins (phase 5's closed form, Chen et al. 2023 eq. 3, with each
+market's change in place of its test-window response), so two designs of one
+split compare by the ratio of their held-out MDEs, sqrt(S_design / S_total). The
+designs, each a pairing of all the markets:
+
+| design | pairs |
+| --- | --- |
+| `total` | neighbours in the order of the totals over E |
+| `trajectory` | the least-cost pairing under PANGEO's default cost over E (`ss_res`), by the blossom matcher |
+| `trajectory_cov` | the same cost plus PANGEO's covariate penalty (simulations only) |
+| `index` | neighbours in the order of a fitted index of the change (below) |
+| `loading` | neighbours in the order of the first right singular vector of earlier windows' changes, each window centred over the markets |
+| `planted` | neighbours in the order of the mean path's change (simulations only) |
+| `oracle` | neighbours in the order of the realized change, the least S of any pairing |
+
+The index is a least-squares fit on earlier windows. Window j has the test
+window [a_j, a_j + X) with a_j = d - L_R - X - jX, so the latest ends where R
+starts, and the reference window [a_j - L_R, a_j); there are as many windows as
+leave their features inside the panel. Its target is the window's change, and
+its features come from before the window's reference: the level (the mean over
+the L_R periods before it), the recent change (that level less the mean over
+the L_R periods before those), and with covariates each covariate and its
+product with the level. A fixed effect per window absorbs what moves every
+market alike in that window. The index at the split is the features at d times
+the slopes.
+
+On the data panels (Trimmed Match's example year, 174 geos and 364 days, X =
+L_R = 28, L_E = 56 and a split every 14 days; GeoLift's, 40 markets and 90 days,
+X = 14, L_R = 7, L_E = 28, every 7; the 50-state panel, 40 months of state
+unemployment, X = L_R = 3, L_E = 12, every month), the ratio to the totals as
+the median over the splits, the range in brackets, and the splits where it is
+above 1:
+
+| panel | splits | trajectory | index | loading | oracle |
+| --- | --- | --- | --- | --- | --- |
+| Trimmed Match | 15 | 0.68 [0.07, 4.10], 4 | 3.77 [1.23, 12.95], 15 | 4.33 [0.96, 12.55], 14 | 0.25 [0.05, 0.75] |
+| GeoLift | 5 | 1.00 [0.84, 1.12], 3 | 0.99 [0.74, 1.13], 2 | 1.16 [0.86, 1.24], 4 | 0.52 [0.40, 0.68] |
+| 50 states | 23 | 1.01 [0.66, 1.40], 12 | 1.03 [0.77, 1.29], 13 | 1.04 [0.80, 1.43], 12 | 0.13 [0.07, 0.25] |
+
+The simulated panels (`simulate`) run 104 weeks. Market i has size
+a_i = 100 exp(z_i), a covariate c_i and a yearly growth
+b_i = 0.05 + growth_sd (rho c_i + sqrt(1 - rho^2) u_i), with z, c and u
+standard normal. Its mean path is a_i (1 + 0.2 sin(2 pi t / 52)) + a_i b_i t / 52,
+and its noise is `noise` times sqrt(a_i) times a stationary AR(1) series with
+coefficient 0.5. Splits have X = L_R = 4 and L_E = 26, one every 4 weeks, 18 per
+panel, and each cell holds 10 panels, 180 splits. Median ratio to the totals at
+40 / 80 markets:
+
+| growth sd | rho | noise | trajectory | index | loading | planted | oracle |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.0 | 0.0 | 0.1 | 1.00 / 1.00 | 1.04 / 1.03 | 1.00 / 1.00 | 1.00 / 1.00 | 0.80 / 0.81 |
+| 0.1 | 0.0 | 0.1 | 1.03 / 1.00 | 1.04 / 1.03 | 1.01 / 1.00 | 0.94 / 0.89 | 0.73 / 0.67 |
+| 0.1 | 0.8 | 0.1 | 1.00 / 1.00 | 1.07 / 1.09 | 1.00 / 1.01 | 0.96 / 0.87 | 0.74 / 0.64 |
+| 0.3 | 0.0 | 0.1 | 0.97 / 0.88 | 1.02 / 1.01 | 1.02 / 0.99 | 0.64 / 0.54 | 0.52 / 0.43 |
+| 0.3 | 0.8 | 0.1 | 0.98 / 0.88 | 1.00 / 0.97 | 1.01 / 0.96 | 0.70 / 0.53 | 0.58 / 0.40 |
+| 0.0 | 0.0 | 0.5 | 1.01 / 1.02 | 1.05 / 1.08 | 1.00 / 1.02 | 1.00 / 1.00 | 0.33 / 0.28 |
+| 0.1 | 0.0 | 0.5 | 1.04 / 1.05 | 1.06 / 1.08 | 1.01 / 1.01 | 1.00 / 0.99 | 0.35 / 0.29 |
+| 0.1 | 0.8 | 0.5 | 1.03 / 1.04 | 1.10 / 1.12 | 1.01 / 1.02 | 1.00 / 0.97 | 0.34 / 0.27 |
+| 0.3 | 0.0 | 0.5 | 1.01 / 1.00 | 1.03 / 1.03 | 1.02 / 1.01 | 0.91 / 0.88 | 0.33 / 0.27 |
+| 0.3 | 0.8 | 0.5 | 1.02 / 1.01 | 1.09 / 1.08 | 1.02 / 1.01 | 0.92 / 0.88 | 0.33 / 0.28 |
+| 0.0 | 0.0 | 2.0 | 1.03 / 1.03 | 1.03 / 1.02 | 1.03 / 1.04 | 1.02 / 1.01 | 0.24 / 0.17 |
+| 0.1 | 0.0 | 2.0 | 1.02 / 1.00 | 1.02 / 1.03 | 1.02 / 1.04 | 1.02 / 1.02 | 0.24 / 0.16 |
+| 0.1 | 0.8 | 2.0 | 1.03 / 0.99 | 1.04 / 1.02 | 1.04 / 1.04 | 1.01 / 0.99 | 0.23 / 0.16 |
+| 0.3 | 0.0 | 2.0 | 1.03 / 1.01 | 1.00 / 1.01 | 1.01 / 1.02 | 0.98 / 0.96 | 0.23 / 0.15 |
+| 0.3 | 0.8 | 2.0 | 1.04 / 1.01 | 1.03 / 1.03 | 1.01 / 1.03 | 0.98 / 0.97 | 0.23 / 0.17 |
+
+`trajectory_cov` is within 0.01 of `trajectory` in every cell. Four findings.
+
+1. Neither fitted index beats the totals. On Trimmed Match's example year both
+   lose at nearly every split (medians 3.77 and 4.33). On GeoLift, the 50-state
+   panel and every simulated cell their medians lie between 0.96 and 1.16, and
+   over the 5,400 simulated splits the index is above the totals in 3,296.
+2. The slopes change sign from window to window. On the example year the
+   slope of the realized change on the level at d is negative at 6 of the 15
+   splits (d = 140 to 196, and 336) and positive at the other 9, and from d = 182
+   on, one to three of the windows each split fits on have a negative slope. The
+   totals' pairs do not depend on that sign; the fitted slopes do, so the
+   index's order moves from split to split, with a rank correlation with the
+   totals from -0.90 to +0.99. In the simulations the season does the same: the
+   mean change at a split is a_i (S_d + b_i K), and S_d, the season's share,
+   changes sign over the year.
+3. On the example year the totals' pairs are costly to depart from. At d = 336
+   the index's order has a rank correlation of 0.989 with the totals' and shares
+   56 of their 87 pairs, and its S is 10.7 times theirs. The loading's order is
+   unrelated to the totals' (rank correlations from -0.19 to +0.07). The size of
+   a geo's change follows its size (rank correlation of |Delta| with the totals
+   0.43 to 0.69 across the splits) and its sign does not (-0.36 to +0.11).
+4. The order Bai's theorem names helps where growth is dispersed and the
+   noise is low: the planted index reaches 0.53 to 0.70 at growth sd 0.3 and
+   noise 0.1, where the oracle is 0.40 to 0.58. No fitted index reaches it. The
+   trajectory matching gets part of it at 80 markets (0.88), and on the example
+   year it is below the totals at 11 of 15 splits (median 0.68), and above them
+   at the last three (2.31, 3.25 and 4.10).
+
+No prognostic objective is built. Two directions remain open: choosing between
+the totals and the trajectory matching on a past held-out window, as Trimmed
+Match Design chooses its count by cross-validation, and matching on several
+loadings at once.
+
+`python -m benchmarks.studies.supergeo.prognostic data <example_data_for_design.csv>`
+writes `prognostic_results/data.log` (2 s) and `... prognostic sim` writes
+`prognostic_results/sim.log` (136 s, one thread), each line as it is computed.
+
 ## Odd-set cuts
 
 Phase 0c's second step (roadmap): the rank-1 cut with multiplier 1/2 on an odd
@@ -1288,7 +1485,33 @@ refusals over a property that draws markets excluded by hand, pairs dropped
 past every pair, and `min_pairs` from 1 to 3. Its targets `supergeo-exclusion`
 (23 mutants) and `supergeo-exclusion-tm` (4) are killed in full; the mutant
 `dummies-pair-with-each-other-free` survived the first run, equivalent while
-every cost is positive, and is killed by signed costs.
+every cost is positive, and is killed by signed costs. The count study
+(`test_exclusion_cv.py`) checks the rolling splits over a property of their
+start, stride, length and the panel's span, each criterion curve against the
+designs it should read and the window it should read them on, that no rule's
+count moves when the test window's data change (and no count of the
+cross-validated designs when the validation window's do), the criterion's
+scaling in response and spend, and the oracle's bound on every rule. Its target
+`supergeo-exclusion-cv` (24 mutants) is killed in full; the mutant
+`cv-kept-at-its-own-best-count` survived the first run, where the hand-made
+curves put the kept design's least value at the cross-validated count, and is
+killed by a curve whose least value is at another count.
+
+The prognostic study (`test_prognostic.py`) checks the splits over a property
+of the window lengths, the stride and the panel's length, invalid values
+included; the change and the score by hand, and their invariance to market
+levels, a common time effect and a power-of-two scale; each trajectory design
+against brute force over every pairing of up to 8 markets, with up to two
+covariates; the index's features and training rows by hand, its centring
+against the regression with one intercept per window, and its recovery of an
+exact linear index and of the realized change on linear trends; the loading by
+hand and on a one-factor panel; the oracle against brute force; that no design
+but the planted and the oracle reads the reference or test window; and the
+simulated panels' mean path and noise against their stated form. Its target
+`supergeo-prognostic` (38 mutants) is killed in full; the mutant
+`the-covariate-design-ignores-the-covariates` survived the first run, where the
+path costs were large beside the covariate penalty, and is killed by a panel
+whose paths are parallel, where every path cost is 0.
 
 ## Running a script and the tests in one tree
 

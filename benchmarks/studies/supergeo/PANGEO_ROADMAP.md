@@ -2052,9 +2052,91 @@ is evaluated on decides whether the number means anything.
     alpha 2^K (branch `claude/pangeo-few-pairs-mde`): infinite where the test
     cannot reject, the same-sign closed form over the pairs' standard deviations
     at K = 6 (alpha 0.05), and t_{K-1, 1-alpha/2} + t_{K-1, power} otherwise.
-    Trimmed Match keeps the normal multiplier; its interval has its own critical
+    Trimmed Match kept the normal multiplier; its interval has its own critical
     values (t with n - 2m - 1 degrees of freedom under the paper's rule, the
-    normal under the reference's), and matching its MDE to them is open.
+    normal under the reference's), measured in the next item.
+- Trimmed Match's test (measured 2026-12-08; `power_trimmed.py`, logs in
+  `power_trimmed_results/`; alpha 0.05, power 0.80). The power analysis states
+  Trimmed Match's MDE as the normal multiplier times the simulated RMSE of its
+  estimate: TMD's theta_0 = RMSE (q_{1-alpha} + q_beta) (Chen et al. 2021,
+  section 4.2, there for a one-sided test), at the two-sided level. After the
+  experiment the analysis reports Trimmed Match's interval at level 1 - alpha,
+  and the effect counts as detected when zero lies outside it. Trimmed Match is
+  equivariant: an effect tau on every pair moves the estimate, the trim and both
+  ends of the interval by tau. One interval per draw therefore gives that test's
+  power at every effect, as for the sign-flip test. Each multiplier below is the
+  least effect reaching power 0.80, over the estimate's RMSE with no effect.
+  - A. Gaussian contrasts at equal spend (`gaussian.log`; 40,000 draws per row).
+    Under the paper's rule, with the trim chosen from the data and fixed at 0:
+
+    | K | median trim | test / normal | size | power at the normal MDE | test / normal, trim 0 | size, trim 0 |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | 3 | 0 | 2.029 | 0.0502 | 0.346 | 2.029 | 0.0502 |
+    | 4 | 0 | 1.748 | 0.0898 | 0.478 | 1.530 | 0.0490 |
+    | 5 | 0 | 1.284 | 0.0862 | 0.618 | 1.343 | 0.0489 |
+    | 6 | 0 | 1.192 | 0.0795 | 0.670 | 1.262 | 0.0491 |
+    | 7 | 0 | 1.142 | 0.0751 | 0.700 | 1.203 | 0.0492 |
+    | 8 | 1 | 1.065 | 0.0997 | 0.756 | 1.167 | 0.0502 |
+    | 10 | 1 | 1.051 | 0.0841 | 0.763 | 1.131 | 0.0488 |
+    | 12 | 1 | 0.999 | 0.0963 | 0.801 | 1.099 | 0.0501 |
+    | 14 | 1 | 1.005 | 0.0837 | 0.796 | 1.085 | 0.0498 |
+    | 20 | 1 | 0.981 | 0.0860 | 0.813 | 1.062 | 0.0488 |
+    | 30 | 2 | 0.975 | 0.0770 | 0.819 | 1.039 | 0.0485 |
+    | 45 | 2 | 0.967 | 0.0731 | 0.824 | 1.025 | 0.0492 |
+    | 87 | 3 | 0.969 | 0.0659 | 0.823 | 1.009 | 0.0511 |
+
+    - With the trim fixed at 0 the paper's rule is the t test on the pairs'
+      responses. Its size is 0.049 to 0.051 at every K, and its multiplier is
+      the noncentral t's (the tests check it within 2% at K = 3, 6 and 12).
+    - Choosing the trim from the data raises the size to 0.066 to 0.100 from
+      K = 4. Against the trim-0 test the multiplier moves both ways: up at K = 4
+      (1.748 against 1.530), where a trim of one pair per side leaves t with one
+      degree of freedom, and down from K = 5, where the excess rejections lower
+      it.
+    - t_{K-2m-1, 1-alpha/2} + t_{K-2m-1, power} at the median trim misses in both
+      directions: the test needs 1.06 times it at K = 3 and 1.18 times at 4, and
+      0.86 to 0.97 times from K = 5.
+    - Under the reference's rule the normal critical value adds to the trim's
+      excess. At trim 0 its size is 0.185 at K = 3, 0.142 at 4, 0.106 at 6, 0.079
+      at 10, 0.065 at 20 and 0.055 at 87. With the trim chosen by its standard
+      error it is 0.364 at K = 4, 0.196 at 8, 0.111 at 20 and 0.066 at 87. Its
+      multiplier is 0.79 to 0.97 times the normal from K = 4 (1.03 at K = 3),
+      and its power at the normal MDE 0.82 to 0.90 (0.79 at K = 3).
+  - B. Held-out windows of the example design of table C above, on the same
+    subsets (`held_out.log`; the same seeds draw the same subsets, which the
+    tests check), each subset's pairs at equal weights. Medians [quartiles] over
+    the subsets:
+
+    | K | paper: test / normal | paper: size | paper: power at the normal MDE | reference: test / normal | reference: size |
+    | --- | --- | --- | --- | --- | --- |
+    | 6 | 1.231 [1.179, 1.271] | 0.043 [0.036, 0.062] | 0.668 [0.629, 0.695] | 0.919 | 0.145 |
+    | 7 | 1.168 [1.122, 1.231] | 0.052 [0.037, 0.064] | 0.692 [0.631, 0.724] | 0.941 | 0.126 |
+    | 8 | 1.126 [1.097, 1.141] | 0.068 [0.054, 0.084] | 0.725 [0.699, 0.741] | 0.876 | 0.167 |
+    | 10 | 1.085 [1.050, 1.110] | 0.063 [0.049, 0.074] | 0.749 [0.728, 0.772] | 0.922 | 0.126 |
+    | 12 | 1.031 [1.009, 1.059] | 0.069 [0.058, 0.077] | 0.777 [0.761, 0.796] | 0.887 | 0.129 |
+    | 14 | 1.039 [1.011, 1.063] | 0.066 [0.057, 0.073] | 0.775 [0.762, 0.795] | 0.927 | 0.112 |
+    | 20 | 0.986 [0.973, 1.002] | 0.071 [0.064, 0.075] | 0.809 [0.799, 0.818] | 0.906 | 0.104 |
+    | 30 | 0.981 [0.969, 0.993] | 0.067 [0.060, 0.071] | 0.813 [0.805, 0.821] | 0.928 | 0.086 |
+    | 45 | 0.981 [0.970, 0.989] | 0.065 [0.063, 0.068] | 0.813 [0.807, 0.820] | 0.944 | 0.080 |
+    | 87, every pair | 0.964 | 0.064 | 0.826 | 0.946 | 0.071 |
+
+    The windows agree with the Gaussian rows. Under the paper's rule the test
+    needs 1.23 times the normal multiplier at K = 6, 1.13 at 8 and 1.03 at 12,
+    and 0.96 to 0.99 times from K = 20, where it rejects 6.4 to 7.1% of the time
+    with no effect. Under the reference's rule it rejects 7.1 to 16.7% of the
+    time with no effect, and needs 0.88 to 0.95 times the normal multiplier.
+  - Decision: Trimmed Match's MDE becomes that of the interval the analysis
+    reports, read from the simulated intervals through the identity above, and
+    the interval's rejection rate with no effect is reported beside it (branch
+    `claude/pangeo-trimmed-test-mde`). Neither closed form fits: the normal
+    multiplier understates the paper's test by up to 2.03 times at few pairs,
+    and t at the median trim misses in both directions. The rejection rate shows
+    what the MDE cannot: under the reference's rule the MDE falls below the
+    normal multiplier's because the test rejects too often. A test calibrated on
+    the simulated null, with its critical value a quantile of the simulated
+    estimates with no effect (Chen et al. 2021, section 4.2, the remark after
+    the MDE formula), holds its level by construction, but it is not the test
+    the analysis reports; it stays open.
 - Budget. The fixed-budget assumption holds when the change is proportional to
   each treated geo's spend with the ratio set from the realized assignment
   (Chen et al. 2023, Assumption 4); a full go-dark cuts the treated geos' whole
@@ -2077,16 +2159,25 @@ is evaluated on decides whether the number means anything.
      and voids the inference.
   2. The estimand is restated. The effect reported is the included markets'
      spend-weighted iROAS, named on the result with the markets left out.
-  3. The count is chosen out of sample. The number of pairs dropped is chosen by
-     the cross-validated RMSE on held-out windows above, not by the in-sample
-     cost, which falls with every pair dropped.
+  3. The count is chosen out of sample, with the design it applies to. The
+     number of pairs dropped is chosen by the cross-validated RMSE on held-out
+     windows above, not by the in-sample cost, which falls with every pair
+     dropped, and the design used is the one cross-validated: pairs formed
+     again on more data are cross-validated again. Measured 2026-12-08 on Trimmed
+     Match Design's example geos (`exclusion_cv.py`, README "Choosing the
+     count"): the count chosen in sample drops 66 to 77 of 77 pairs and does
+     worse on the test window than dropping none in 5 or 6 of 12 splits; the
+     cross-validated count carried to pairs formed on all the data has a median
+     test ratio of 0.68 to the full pairing, against 0.29 (re-paired) and 0.22
+     (nested) on the pairs it was chosen for, Trimmed Match Design's default;
+     the best count in hindsight ranges from 1 to 77 across the splits.
   4. The count is bounded and refused when it leaves no design: a stated cap on
      the share of pairs dropped, and an error when the exclusion drops every
      pair, more pairs than the markets form, or leaves fewer than `min_pairs`
      (the study's `exclusion.design_excluding` raises in each case).
   The study (README, "Pair exclusion") compares the two ways of choosing which
-  pairs to keep, nested trimming and the cardinality-optimal pairs; the option
-  waits for the cross-validated count of condition 3.
+  pairs to keep, nested trimming and the cardinality-optimal pairs, and how to
+  choose the count (condition 3); the option is not built.
 - Acceptance: the closed form against simulation on the same windows; a placebo
   study on held-out windows showing whether the cross-validated choices beat the
   in-sample ones in RMSE.
@@ -2134,20 +2225,20 @@ American Economic Review 112(12) (2022) 3911-3940.
 - The result. Among stratified randomizations that treat each unit with
   probability one half, the MSE of the difference in means (conditional on the
   covariates) is minimised by ordering the units by the index
-  g(x) = E[Y(1) + Y(0) | X = x] and pairing neighbours (Theorem 1), at any sample
-  size and with heterogeneous effects. The ex post bias variance is
-  (1/4n^2) sum over pairs of (g_a - g_b)^2, minimised by sorting (the
-  Hardy-Littlewood-Polya rearrangement inequality, his Lemma B.1); any
-  stratification is a mixture of matched-pair designs (Lemma 2), so larger strata
-  never do better. With one covariate on which g is monotone, sorting on that
-  covariate is optimal (Theorem 2).
+  g(x) = E[Y(1) + Y(0) | X = x] and pairing neighbours (Theorem 1, p. 3920), at
+  any sample size and with heterogeneous effects. The ex post bias variance is
+  (1/4n^2) sum over pairs of (g_a - g_b)^2 (p. 3919), minimised by sorting (the
+  Hardy-Littlewood-Polya rearrangement inequality, Lemma B.1 of his online
+  appendix); any stratification is a mixture of matched-pair designs (Lemma 2,
+  p. 3918), so larger strata never do better. With one covariate on which g is
+  monotone, sorting on that covariate is optimal (Theorem 2, p. 3921).
 - What it says about the pairs path. `supergeo_total`'s pair cost, the squared
   difference of estimation-window totals, is that variance with the pre-period
   total in place of g: the closed form of jgreathouse9/mlsynth#1115 is Bai's
   "MP base" design, and Theorems 1 and 2 are its citation (added to `pairs.py`
   and the docs page on the odd-case branch).
 - A prognostic objective. The index is unknown, and with homogeneous effects its
-  order is the order of E[Y(0) | X] (his eq. 9), which auxiliary data can
+  order is the order of E[Y(0) | X] (his eq. 9, p. 3922), which auxiliary data can
   estimate. In a geo panel the history is that data: fit a held-out late window
   of the pre-period on earlier windows and covariates, cross-validated (Trimmed
   Match Design's evaluation-window rule), and pair on the fitted index. One
@@ -2155,6 +2246,29 @@ American Economic Review 112(12) (2022) 3911-3940.
   Acceptance: the held-out MDE (phase 5) against `supergeo_total` and the
   covariate-penalty designs, on the phase 0 panels and on simulated panels where
   the index is planted.
+
+  Measured 2026-12-08, not built (`prognostic.py`, logs in
+  `prognostic_results/`, the study README's section "Pairs on a prognostic
+  index"; 69 tests in `test_prognostic.py`, 38 mutants in `targets.toml`, all
+  killed). The outcome is a market's difference-in-differences change over a
+  held-out test window, and the designs are scored by the closed form of phase 5
+  with that change in place of the response. Two fitted indexes: a least-squares
+  fit of the change on a market's level, recent change and covariates over
+  earlier windows, with a fixed effect per window, and the first singular vector
+  of the earlier windows' changes. Neither beats the totals. On Trimmed Match's
+  example year (174 geos, 15 splits) both lose at nearly every split, median MDE
+  ratios 3.77 and 4.33; on GeoLift, the 50-state panel and 30 cells of simulated
+  panels (5,400 splits) their medians lie between 0.96 and 1.16. The fitted
+  slopes change sign from window to window (on the example year the slope of the
+  change on the level is negative at 6 of 15 splits; in the simulations the
+  season's share of the change changes sign over the year), and the totals'
+  pairs do not depend on that sign. The planted index reaches 0.53 to 0.70 where
+  growth is dispersed and the noise low, and no fitted index reaches it; the
+  trajectory matching gets part of it (0.88 at 80 markets), and on the example
+  year it is below the totals at 11 of 15 splits (median 0.68). On the simulated
+  panels PANGEO's covariate penalty moves no median by more than 0.01. Open:
+  choosing between the totals and the trajectory matching on a past held-out
+  window, and matching on several loadings at once.
 - Inference (measured 2026-12-07; not built). The source is Bai, Romano and
   Shaikh, `bai2019matched` in SOURCES.md, cited by the numbering of the cemmap
   working paper read, which differs from the published version's. The
@@ -2268,22 +2382,26 @@ American Economic Review 112(12) (2022) 3911-3940.
   superpopulation estimand, which PANGEO does not report. It returns as a
   candidate with this phase's design half, whose pairs, sorted on a
   prognostic index, are in the order it needs.
-- Unchecked. Bai (2022) has no entry in SOURCES.md, and no copy of it was
-  read for this phase. The statements from it in this section (Theorems 1 and
-  2, Lemmas 2 and B.1, eq. 9, Table 2, Assumption 1), and its citations in
-  `pairs.py`'s module docstring (Theorems
-  1 and 2, Lemma B.1) and on the docs page (the odd-case paragraph, "Bai 2022,
-  Theorems 1 and 2", and the references), stay unchecked until it is.
+- Checked 2026-12-08 against the published paper and its online appendix
+  (`bai2022optimality` in SOURCES.md). The statements from it in this section
+  (Theorems 1 and 2, Lemmas 2 and B.1, eq. 9, Table 2, Assumption 1) and in
+  phase 5d, and its citations in `pairs.py`'s module docstring (Theorems 1 and
+  2, Lemma B.1) and on the docs page (the odd-case paragraph, "Bai 2022,
+  Theorems 1 and 2", and the reference) hold as cited. One citation was
+  corrected: `exclusion.py` cited Theorem 1 for the exchange of four sorted
+  markets, which is the step of Lemma B.1's proof (appendix, p. 6).
 - Several covariates. In Bai's simulations on ten AEJ: Applied RCTs (Table 2,
-  ratios to no stratification): pairs on the baseline outcome alone gave MSE
+  p. 3933: averages over the papers and models of the MSE's ratio to no stratification
+  and of the adjusted t-test's size): pairs on the baseline outcome alone gave MSE
   0.762 and a test of size 4.8% at 5%; Mahalanobis pairs on all covariates gave
   MSE 0.549 but a size of 2.3%, the pairs too far apart for the asymptotics; sets
   of four on the same distance (pair, then pair the pairs by midpoints) restored
   the size to 5.1% at MSE 0.695. Regression adjustment after the fact did not
-  recover what matching gained. If the covariate path stays, it matches in sets
-  of four for inference.
-- Limits. Bai's units are i.i.d. and assigned one at a time, the estimator is the
-  difference in means, and the sample is even. A supergeo (Q >= 2) assigns
+  recover what matching gained (p. 3934). If the covariate path stays, it
+  matches in sets of four for inference.
+- Limits. Bai's units are i.i.d. and treated as units, not clusters (his
+  simulations exclude the RCTs that assign clusters, p. 3929), the estimator is
+  the difference in means, and the sample is even. A supergeo (Q >= 2) assigns
   several geos together, outside his Assumption 1, so nothing here says whether
   supergeos help; PANGEO's analysis is a DiD; geo panels are small and uneven in
   size. The results transfer most directly to Q = 1.
@@ -2291,8 +2409,8 @@ American Economic Review 112(12) (2022) 3911-3940.
 ### Phase 5c: choosing the covariates by permutation (Anand and Talbot 2015)
 
 Anand and Talbot, "Automatic Selection of Partitioning Variables for Small
-Multiple Displays", IEEE Transactions on Visualization and Computer Graphics
-(VIS 2015).
+Multiple Displays", IEEE Transactions on Visualization and Computer Graphics,
+the manuscript accepted 1 Aug. 2015 (`anand2015partitioning` in SOURCES.md).
 
 - The method. A candidate partitioning variable is scored by a statistic
   computed on each partition it induces, against the same statistic on random
@@ -2313,17 +2431,98 @@ Multiple Displays", IEEE Transactions on Visualization and Computer Graphics
   random partitions of the same sizes do. The statistic is the between-partition
   variance of that outcome; continuous covariates are binned as the paper does
   (equal-count bins), with the binning held fixed across permutations.
-- Their stated limits (section 5), each with an answer here: correlated
-  candidates both score high, so selection is sequential, each candidate scored
-  on the residual after those already chosen; the Chebyshev bound is
-  conservative, so with enough permutations the empirical p-value is reported
-  instead; the maximum over partitions favours one strong partition, which suits
-  a variable that isolates one group of markets but is compared against the mean
-  |z| in the measurement.
+- Their stated limits (section 5, pp. 7-8), each with an answer here: the
+  method does not correct for correlation between the patterns already in the
+  input display and the partitioning variables, so it can choose a display that
+  shows a pattern already visible in the original plot, and it does not
+  downweight highly correlated variables; here the test reads the held-out
+  paths' residuals on the outcome's own history, and selection is sequential,
+  each candidate scored on the residual after those already chosen. The
+  Chebyshev bound is conservative, so with enough permutations the empirical
+  p-value is reported instead; the maximum over partitions favours one strong
+  partition, which suits a variable that isolates one group of markets but is
+  compared against the mean |z| in the measurement.
 - Acceptance: on simulated panels with planted predictive and irrelevant
   covariates, the selection keeps the planted ones and drops the rest at the
   stated rate; on the phase 0 panels, the held-out MDE of designs on the selected
   covariates against designs on the outcome alone and on all covariates.
+
+Measured (`covsel.py`, log in `covsel_results/run.log`: one JSON row per panel,
+then the summary; 85 tests in `test_covsel.py`, every line covered, and 26
+mutants in `tools/mutation/targets.toml`, each killed). 48 markets; windows of
+40 periods (estimation), 20 (held out) and 20 (evaluation); the planted
+partition's four levels of 12 markets carry a shock of size `shock` that starts
+after the estimation window; a factor on each market's loading, of size
+`visible`, runs through all three windows; noise 1.0; k = 5 neighbours; alpha
+0.05; 999 permutations; 200 panels a scenario, the 1,200 in 2 min 26 s on one
+core. Rates are shares of the 200 panels (a standard error of 1.5 points at
+5%), for the largest-z summary unless stated.
+
+1. Errors. No irrelevant candidate (the random partition, the binned noise, and
+   the planted partition and its proxy where the shock is 0) is chosen in more
+   than 4.0% of panels, on either path and under any summary. The share of
+   panels in which any of them is chosen is 1.0 to 5.5% for the largest z, and
+   reaches 7.0% (mean z) and 8.0% (B) on the held-out paths at shock 0.3,
+   visible 0.3, where two partitions are chosen first: Bonferroni bounds each
+   step's chance at alpha, not the sequence's.
+2. Power, and the residuals. At shock 0.3 the planted partition is chosen in
+   90.0% (held-out paths) and 94.5% (residuals) of panels at visible 0.3, and in
+   56.0% and 80.0% at visible 1.0; at shock 0.1, in 45.5% and 43.0%, then 9.0%
+   and 23.5%. The mean z and B choose it more often, since every level carries
+   a shock (residuals, shock 0.3, visible 1.0: 87.5% and 88.5%). The held-out
+   paths choose the visible factor's bins in every panel; the residuals choose
+   them in 34.0 to 49.5%, so the five-neighbour mean removes most of a visible
+   factor, not all of it.
+3. Sequential selection. The proxy, the planted partition with a quarter of the
+   markets relabelled, passes the first step's test on the residuals in 80.0% of
+   panels at shock 0.3, visible 0.3, and is chosen in 3.5%: once the planted
+   partition is crossed out, what the two shared is gone.
+4. The designs. Each design's mean held-out cost on the evaluation window over
+   the outcome-only design's (the square of the ratio of their standard errors);
+   u is the held-out paths' selection, r the residuals':
+
+   | shock | visible | selected u | selected r | checked u | checked r | oracle | all |
+   | --- | --- | --- | --- | --- | --- | --- | --- |
+   | 0.0 | 0.3 | 0.797 | 0.942 | 0.839 | 0.932 | 1.835 | 1.094 |
+   | 0.1 | 0.3 | 0.823 | 0.945 | 0.851 | 0.930 | 1.212 | 1.006 |
+   | 0.3 | 0.3 | 0.573 | 0.523 | 0.578 | 0.537 | 0.505 | 0.951 |
+   | 0.0 | 1.0 | 1.047 | 1.029 | 0.982 | 0.991 | 4.277 | 1.604 |
+   | 0.1 | 1.0 | 1.105 | 1.358 | 1.021 | 1.169 | 3.580 | 1.471 |
+   | 0.3 | 1.0 | 1.087 | 1.516 | 1.030 | 1.057 | 1.910 | 1.198 |
+
+   Where the visible factor is weak (0.3) blocking on a selection lowers the
+   cost by 5 to 48%, and at shock 0.3 the residuals' selection comes within 4%
+   of the oracle. Where it is strong (1.0) blocking on any selection raises the
+   cost, by up to 52%, and blocking on the planted partition itself costs 1.9 to
+   4.3 times the outcome-only design: four blocks of 12 markets leave too few
+   close matches on the visible factor, whose loadings are unrelated to the
+   levels. The oracle's cost is the same at every shock (5.238 at visible 1.0,
+   0.812 at 0.3), since blocks on the planted levels remove the shock entirely;
+   the excess is the matches lost. Crossing every candidate costs more than the
+   outcome alone in five of the six scenarios.
+5. The check keeps the residuals' blocks in 28.0 to 90.5% of panels. It recovers
+   most of the loss where blocking hurts (residuals at shock 0.3, visible 1.0:
+   1.516 to 1.057; at shock 0.1: 1.358 to 1.169) and gives back part of the
+   gain where blocking helps (held-out paths at shock 0, visible 0.3: 0.797 to
+   0.839). Panel by panel its decision carries little information: blocks it
+   kept beat the outcome-only design on the evaluation window in 46.0 to 85.7%
+   of panels, blocks it dropped would have in 38.5 to 78.0%, and at shock 0,
+   visible 0.3 on the held-out paths the dropped ones would have won more often
+   than the kept ones (78.0% against 69.2%). Its gain on average comes from the
+   large losses, which one 20-period window still sees.
+6. Acceptance. The first half holds: the irrelevant candidates are dropped at
+   the stated rate (item 1) and the planted partition is kept where its shock
+   is large (item 2). The second half is not met: no candidate partitions are
+   attached to the phase 0 panels here (no covariates, no region labels), so
+   there is nothing to select on them yet; census regions and divisions for the
+   50-state panel would be the first candidates.
+
+Not built into PANGEO. The test answers whether a partition carries an outcome
+the trajectories cannot show; whether hard blocks on it pay depends also on how
+strong the trajectory structure the blocks cut across is, which the test does
+not see and the check sees only noisily. Open: a soft block (a finite penalty
+on pairs that join two levels, set on the held-out window) in place of the hard
+one, and a check over several held-out windows in place of one.
 
 ### Phase 5d: blocked designs under a grouped factor model
 
@@ -2360,12 +2559,13 @@ SYNDES's examples already simulate.
   enter its index. At analysis time the test window's weather is observed and
   not affected by treatment, so it enters the DiD/ADID as a control and absorbs
   a shock the design could not see; this differs from the regression adjustment
-  of baseline covariates that Bai (Section V) finds does not recover what
-  matching gains.
+  of baseline covariates that Bai (Section V.A, p. 3934) finds does not recover
+  what matching gains.
 - Several KPIs. The blocking does not depend on the KPI: shared factors and
   weather cancel within a cluster for every KPI at once. The within-cluster index
   does: the primary KPI's index, or matched sets of four on the baselines of all
-  KPIs (Bai, Section V.C, where pairing on one outcome did not help another).
+  KPIs (Bai, Section V.C, pp. 3935-3936, where pairs on the primary outcome's
+  baseline left the secondary outcome's MSE near that of no stratification).
 - The clusters are checked, not assumed. Clusters from geography (census
   divisions, weather zones) and clusters estimated from co-movement (grouped
   fixed effects, Bonhomme and Manresa, Econometrica 83(3), 2015; a grouped
@@ -2383,6 +2583,103 @@ SYNDES's examples already simulate.
   unblocked sorted design, the trajectory objective and the matcher on the full
   cost; the permutation test recovers the planted partition and rejects a random
   one; the analysis with weather as a control against the analysis without it.
+
+Measured (`blockfactor.py`, log in `blockfactor_results/run.log`: one JSON row
+per panel, then the summary; 84 tests in `test_blockfactor.py`, every line
+covered, and 38 mutants in `tools/mutation/targets.toml`, each killed). 48
+markets in five clusters of 11, 11, 9, 9 and 8, assigned at random; two
+random-walk factors; each cluster's weather an AR(1) with coefficient 0.9 and
+unit innovations, started from its stationary distribution; sensitivities
+1 + 0.5 N(0, 1) per cluster; levels with standard deviation 10; noise 1.0;
+phase 5c's windows (estimation 40, held out 20, evaluation 20; the designs pair
+on the first 60); k = 5 neighbours; alpha 0.05; 999 permutations; k-means with
+10 starts and the number of clusters given; 200 panels a scenario, the 1,400 in
+45 s on one core of a shared machine. A scenario is named by the strength of the
+factors, the strength of the weather, and the spread of a market's loadings
+around its cluster's. Every design pairs all 48 markets; the trajectory design
+is the matcher on the full cost (the squared distance between level-removed
+paths, which carries the loading and weather differences); the blocked design
+is the same matcher among the pairings with the fewest pairs that join two
+clusters, two here, since four clusters are odd. Costs are each design's mean
+held-out cost over the trajectory design's without the weather control, a ratio
+of means and the square of the ratio of MDEs.
+
+1. The test. A random partition of the planted sizes is rejected in 3.0 to 6.5%
+   of panels on both paths (a standard error of 1.5 points at 5%). The planted
+   clusters are rejected on the held-out paths in 95.5 to 100% of panels. On the
+   neighbour residuals the rate falls as the clusters grow stronger: 73.0% and
+   67.0% at factors 0.1 (spread 0 and 0.5), 36.0% and 45.0% at 0.3, 0.0% and
+   22.5% at 1.0, and 4.0% where the weather dominates (factors 0.1, weather
+   1.0). With strong clusters a market's five nearest neighbours are its
+   cluster-mates, and their mean takes the cluster's path out of its residual.
+2. The designs:
+
+   | factors | weather | spread | sorted | blocked sorted | blocked | checked | tested | estimated | trajectory, control | blocked, control |
+   | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+   | 0.1 | 0.1 | 0.0 | 3.039 | 0.608 | 0.597 | 0.675 | 0.710 | 1.119 | 0.977 | 0.588 |
+   | 0.1 | 0.1 | 0.5 | 2.753 | 0.989 | 0.783 | 0.825 | 0.850 | 1.104 | 0.976 | 0.781 |
+   | 0.3 | 0.3 | 0.0 | 11.503 | 0.976 | 0.983 | 0.978 | 0.989 | 1.084 | 0.887 | 0.895 |
+   | 0.3 | 0.3 | 0.5 | 8.739 | 2.537 | 0.974 | 0.981 | 0.981 | 1.142 | 0.918 | 0.924 |
+   | 1.0 | 1.0 | 0.0 | 12.842 | 1.025 | 1.053 | 1.015 | 1.000 | 1.053 | 0.848 | 0.947 |
+   | 1.0 | 1.0 | 0.5 | 12.224 | 3.861 | 1.042 | 1.019 | 0.996 | 1.127 | 0.870 | 0.935 |
+   | 0.1 | 1.0 | 0.0 | 8.748 | 1.001 | 0.985 | 0.986 | 1.001 | 0.988 | 0.239 | 0.227 |
+
+   Blocking on the planted clusters pays where the trajectories do not show
+   them. At factors 0.1 it lowers the cost by 40% (spread 0) and 22% (spread
+   0.5), an MDE 23% and 12% smaller, and the blocked design costs less than
+   the trajectory design in 86.5% and 75.5% of panels; there the trajectory
+   design joins two clusters in 11.2 and 12.7 of its 24 pairs. At 0.3 the gain
+   is 2 to 3%. At 1.0 the trajectory design pairs within clusters by itself
+   (2.27 of 24 pairs join two, at spread 0) and the two designs coincide in
+   74.5% of panels. The blocked design's 5.3% excess there is one panel's
+   (seed 45): of the two pairs the odd clusters force, one joins two clusters
+   whose paths part in the evaluation window and has d_p^2 = 2,335, against
+   123, 707 and 80 for the trajectory design's three pairs across clusters;
+   without that panel the ratio is 1.001.
+3. The closed form within clusters. Sorting each cluster on its fit-window level
+   (phase 5b's sorted pairs, block by block) matches the matcher where a
+   cluster's markets share their loadings (spread 0: 0.608 against 0.597, 0.976
+   against 0.983, 1.025 against 1.053) and fails where they do not (spread 0.5:
+   0.989, 2.537 and 3.861): the level is the only imbalance left within a
+   cluster only when the loadings are shared exactly. Sorting on the level
+   alone, blind to the clusters, costs 2.8 to 12.8 times the trajectory design.
+4. Estimated clusters. Blocking on the k-means clusters costs more than not
+   blocking at factors 0.1 and 0.3 (1.084 to 1.142) and equals the planted
+   clusters' blocking at factors 1.0, spread 0, where k-means recovers them in
+   all 200 panels. The
+   held-out paths' test rejects the estimated clusters in 65.0 to 100% of
+   panels; the residuals' test in 1.5 to 14.0%.
+5. The gates. The held-out check keeps the planted clusters in 87.5% and 81.0%
+   of panels at factors 0.1, and in 10.5 to 28.0% at factors 1.0; the
+   residuals' test in 73.0% and 67.0%, then 0.0% and 22.5%. Both keep most of
+   the gain where blocking pays (0.675 and 0.710 against 0.597 at factors 0.1,
+   spread 0). The test's power falls where blocking stops paying (item 1), so
+   at factors 1.0 the tested design is the trajectory design or close to it
+   (1.000 and 0.996).
+6. Weather as an analysis control. Fitting each cross-cluster pair's gap on both
+   clusters' observed weather over the fit window lowers the trajectory
+   design's cost to 0.977 and 0.976 at weather 0.1, 0.887 and 0.918 at 0.3,
+   0.848 and 0.870 at 1.0, and 0.239 where the weather dominates: an MDE
+   0.489 times the size, while no blocked design moves that scenario's cost by
+   more than 1.5%. There the sorted design, at 8.748 without the control, costs
+   0.989 with it.
+7. Acceptance. Met: the blocked design's held-out cost against the unblocked
+   sorted design, the trajectory design and the closed form within clusters
+   (items 2 and 3); the permutation test recovers the planted partition on the
+   held-out paths and rejects a random one at its stated rate (item 1); the
+   analysis with the weather control against the analysis without it (item 6).
+
+Not built into PANGEO. Blocking on a grouped factor pays only where the
+trajectories do not show the groups, and there phase 5c's test on the
+residuals finds them in most panels (73.0% and 67.0%). Where the trajectories
+show the groups, PANGEO's trajectory objective pairs within them already and the
+test declines them. Under this model, blocking when the residuals' test keeps
+the partition (phase 5c) gets most of the gain where blocking pays and none of
+the loss where it does not. The weather control is the larger lever, and it
+belongs to the analysis: observed series that the treatment cannot move
+(weather) as controls in the effect estimate. Open: that control as an analysis
+option, and the same study on observed weather series in place of the planted
+AR(1) series.
 
 ### Phase 5e: spend balance as a design constraint
 
@@ -3617,8 +3914,8 @@ closed form and backtest can start after phase 1 and run beside 2 to 4; its
 Trimmed Match simulations follow phase 6, and phase 6b follows phase 6. The Trimmed Match benchmark (phase 7)
 lands with phase 6. Phases 5b, 5c and 5d follow phase 5's held-out MDE, which
 is their measurement, and 5d uses 5c's test on its clusters. Phase 5e follows phase 5's
-closed form and backtest, needs a spend column, and adds its row to the exact paths of phases 2 and 3 as they land. 5b's inference half is measured and not built; its design
-half, and the pairs path's citation of Bai (2022), wait on a read of that paper. Phase 5f's items go in their listed order; item 4 (the RCA)
+closed form and backtest, needs a spend column, and adds its row to the exact paths of phases 2 and 3 as they land. Both halves of 5b are measured and not built, and Bai (2022) is read and its
+citations checked. Phase 5f's items go in their listed order; item 4 (the RCA)
 can run beside 1 to 3, and phase 6's interval is compared against item 2's. Phase 5g's items 1 and 2 go in order, item 3 after 2, item 4 after 2 or with a node budget any time; items 5 and 6 are independent of the rest. The rest of phase 7 after each phase lands. Phase 8 is measured and closed as a note.
 
 ## Risks

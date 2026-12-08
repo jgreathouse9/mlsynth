@@ -461,6 +461,9 @@ def run_pangeo(
     popmusic_node_limit: Optional[int] = None,
     noise_stop_block: Optional[int] = None,
     search_node_limit: Optional[int] = None,
+    search_work_limit: Optional[int] = None,
+    certify_work_limit: Optional[int] = None,
+    popmusic_work_limit: Optional[int] = None,
     max_stratum_size: Optional[int] = None,
     seed_exact_search: bool = True,
     compare_unstratified: bool = False,
@@ -511,8 +514,16 @@ def run_pangeo(
         the iterative cutoff; ``cover.POPMUSIC_NODE_LIMIT`` when None, 0 to
         skip it.
     search_node_limit : int, optional
-        Nodes the exact path's capped search may place (the start design's
-        search and the proof); ``cover.SEARCH_NODE_LIMIT`` when None.
+        Nodes the exact path's proof may place, and past the column limit
+        its quick search (at most ``cover.STREAMED_QUICK_LIMIT``); the start
+        design's search keeps its own cap (``cover.START_NODE_LIMIT``).
+        ``cover.SEARCH_NODE_LIMIT`` when None, 0 to skip the start design's
+        search and the proof.
+    search_work_limit, certify_work_limit, popmusic_work_limit : int, optional
+        Group visits the exact path's proof, iterative cutoff and POPMUSIC may
+        make (:func:`mlsynth.utils.pangeo_helpers.vtree.search` counts them),
+        each stage stopping at whichever of its node and work limits comes
+        first; None for no work limit.
     noise_stop_block : int, optional
         With an integer, the exact path's proof and certify rounds stop at
         the design cost's resolution, estimated by leaving out blocks of this
@@ -642,6 +653,9 @@ def run_pangeo(
             certify_node_limit=certify_node_limit,
             popmusic_node_limit=popmusic_node_limit,
             search_node_limit=search_node_limit,
+            search_work_limit=search_work_limit,
+            certify_work_limit=certify_work_limit,
+            popmusic_work_limit=popmusic_work_limit,
             max_stratum_size=max_stratum_size,
             seed_exact_search=seed_exact_search,
             certify_past_column_limit=certify_past_column_limit,
@@ -676,6 +690,8 @@ def run_pangeo(
     gap_matched = []                    # where the sorted pairing broke max_pair_spend_gap and the matcher paired
 
     rows_cache = []
+    work_limits = dict(search_work_limit=search_work_limit, certify_work_limit=certify_work_limit,
+                       popmusic_work_limit=popmusic_work_limit)
 
     def cost_rows():
         """The rows the cost uses on the estimation window and on its two halves, built on first use."""
@@ -725,7 +741,7 @@ def run_pangeo(
                     mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
                     solve=solve_partition, certify_node_limit=certify_node_limit,
                     popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit,
-                    borders=borders, spend_gap=spend_gap, verbose=verbose)[0]
+                    borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)[0]
 
             X, halves = cost_rows()
             streaming = too_many and certify_past_column_limit and _cover._NUMBA
@@ -750,7 +766,7 @@ def run_pangeo(
                     objective=objective, weights=weights, cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
                     unit_weights=uw, search_node_limit=search_node_limit,
                     popmusic_node_limit=popmusic_node_limit, certify_node_limit=certify_node_limit,
-                    verbose=verbose, prepared=prepared)
+                    verbose=verbose, prepared=prepared, **work_limits)
                 sdiag = dict(sdiag, strata_sizes=diag["strata_sizes"], skipped_unions=diag["skipped_unions"],
                              excluded_units=[], strata_method=diag["strata_method"])
                 streamed_where.append(where)
@@ -768,7 +784,7 @@ def run_pangeo(
             mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
             solve=solve_partition, certify_node_limit=certify_node_limit,
             popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,
-            borders=borders, spend_gap=spend_gap, verbose=verbose)
+            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)
         if start is not None:
             # The search can only improve on its start; a path that does not use it (a MIP backend named, the
             # search switched off) is held to it here, so the split never returns more than it found.
@@ -943,6 +959,9 @@ def run_pangeo(
             certify_node_limit=certify_node_limit,
             popmusic_node_limit=popmusic_node_limit,
             search_node_limit=search_node_limit,
+            search_work_limit=search_work_limit,
+            certify_work_limit=certify_work_limit,
+            popmusic_work_limit=popmusic_work_limit,
             certify_past_column_limit=certify_past_column_limit,
             verbose=verbose, borders=borders, spend_gap=spend_gap,
         )
@@ -1125,6 +1144,9 @@ def _auto_select_q(
     popmusic_node_limit: Optional[int] = None,
     noise_stop_block: Optional[int] = None,
     search_node_limit: Optional[int] = None,
+    search_work_limit: Optional[int] = None,
+    certify_work_limit: Optional[int] = None,
+    popmusic_work_limit: Optional[int] = None,
     max_stratum_size: Optional[int] = None,
     seed_exact_search: bool = True,
     certify_past_column_limit: bool = True,
@@ -1157,6 +1179,9 @@ def _auto_select_q(
         certify_node_limit=certify_node_limit,
         popmusic_node_limit=popmusic_node_limit,
         search_node_limit=search_node_limit,
+        search_work_limit=search_work_limit,
+        certify_work_limit=certify_work_limit,
+        popmusic_work_limit=popmusic_work_limit,
         max_stratum_size=max_stratum_size,
         seed_exact_search=seed_exact_search,
         certify_past_column_limit=certify_past_column_limit,

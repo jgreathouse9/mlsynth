@@ -255,7 +255,37 @@ def _batches(draw, min_rows=1, max_rows=5, min_n=1, max_n=10):
     return Y, x, dict(rule=rule, max_trim_rate=max_trim_rate, trim_rate=trim_rate, level=level)
 
 
+#: Values that are not one of the two rules: near misses, other text, and objects that are not text,
+#: among them numpy arrays, which compare to a string elementwise.
+_NOT_A_RULE = st.one_of(
+    st.sampled_from(["Paper", "REFERENCE", "Reference", " paper", "reference\n", "papers", "ref",
+                     "google", "normal", ""]),
+    st.text(max_size=12),
+    st.none(), st.booleans(), st.integers(), st.floats(), st.binary(max_size=8),
+    st.lists(st.sampled_from(["paper", "reference"]), max_size=3),
+    st.lists(st.sampled_from(["paper", "reference"]), max_size=3).map(np.array),
+    st.sampled_from(["paper", "reference"]).map(np.array),
+).filter(lambda r: not (isinstance(r, str) and r in ("paper", "reference")))
+
+
 class TestProperties:
+    @settings(**_SETTINGS)
+    @given(_batches(min_rows=0), _NOT_A_RULE,
+           st.sampled_from(["as drawn", "one-dimensional", "ragged", "spend vector"]))
+    def test_an_unknown_rule_is_refused_whatever_the_data(self, case, rule, mangle):
+        """Property: on every input, malformed ones included, an unknown rule raises MlsynthConfigError naming it."""
+        Y, x, kw = case
+        if mangle == "one-dimensional":
+            Y = Y.ravel()
+        elif mangle == "ragged":
+            Y = [list(row) for row in Y] + [[1.0]]
+        elif mangle == "spend vector":
+            x = [x, x]
+        kw["rule"] = rule
+        with pytest.raises(MlsynthConfigError) as info:
+            fit_trimmed_match_batch(Y, x, **kw)
+        assert repr(rule) in str(info.value)
+
     @settings(**_SETTINGS)
     @given(_batches())
     def test_every_row_is_the_per_row_fit_over_the_domain(self, case):
@@ -365,6 +395,15 @@ class TestEdges:
 # --------------------------------------------------------------------------
 
 class TestFailures:
+    @pytest.mark.parametrize("rule", ["Reference", "google", "", None, np.array("paper")],
+                             ids=["capitalised", "other", "empty", "none", "zero-d-array"])
+    def test_unknown_rule(self, rule):
+        """Failure: a rule other than 'paper' or 'reference' is refused and named, with draws, none, or malformed ones."""
+        for Y in (_ties(R=2, n=5), np.empty((0, 5)), np.arange(5.0)):
+            with pytest.raises(MlsynthConfigError, match=re.escape(repr(rule))) as info:
+                fit_trimmed_match_batch(Y, 1.0, rule=rule)
+            assert "'paper' or 'reference'" in str(info.value)
+
     @pytest.mark.parametrize("Y", [np.arange(5.0), np.zeros((2, 3, 4)), 3.0],
                              ids=["one-dimensional", "three-dimensional", "scalar"])
     def test_responses_must_be_a_matrix(self, Y):

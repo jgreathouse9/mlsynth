@@ -322,6 +322,18 @@ and at 80 geos with :math:`Q=2` in 228 s, and at 120 geos with :math:`Q=2`
 returned a design within a certified 9.21% of the optimum in 936 s. Larger
 budgets narrow the gap at a cost in time: 200,000,000, 12,000,000 and
 12,000,000 nodes took it to 6.13% in 4,717 s on the same arm.
+A node budget does not bound a stage's time, because a node costs about as
+much as the candidate groups still open at it. On the Trimmed Match example
+data (174 geos, weekly, :math:`Q=2`) the proof ran at 16,500 nodes a second
+on the weeks before week 48 and at 2 to 10 on the weeks before week 32, so
+the same 5,000,000 nodes took 5 minutes on one window and would have taken
+days on the other. Each stage therefore also stops at a work limit counted
+in group visits, whichever limit comes first: ``search_work_limit``,
+``popmusic_work_limit`` and ``certify_work_limit`` (2e10, 5e9 and 2e11 by
+default, None for none). A stage stopped by its work limit goes on as one
+stopped by its node limit, and the count is deterministic, not seconds. The
+window to week 48 stays inside all three limits; each stage's visits are
+reported on the solve report (``search_work``).
 ``verbose=True`` logs the search as it runs: a line as each stage ends (the
 scoring, the root LP, the quick and window searches, POPMUSIC, the proof, the
 certify rounds, each MIP) and, every two seconds while a search runs, its
@@ -405,7 +417,9 @@ million, and the search found a design costing 14.89 with a certified gap of
 17.1%, in 97 minutes. The
 time is the price of the certificate: ``certify_past_column_limit=False``
 returns the automatic design alone, with no certificate, and ``verbose=True``
-logs each column-generation round and each stage of the search.
+logs each column-generation round, each stage of the search as it ends and,
+every two seconds while a search runs, its nodes, its rate, its incumbent and
+its depth.
 
 An arm the search can design whole may be split as well, with
 ``max_stratum_size``. Its automatic design then starts the exact search, which
@@ -1381,12 +1395,57 @@ window and draw (``rmse``, on the scale of ``ratio_se``: the return's error
 times :math:`B\,g/X`), the median and the largest of the windows' root mean
 square errors, and the ratio's root mean square error over the same windows
 (``ratio_rmse``), so the two estimators are compared on the same periods and
-coins. With a budget, ``mde_iroas`` is Trimmed Match's minimum detectable
-return, :math:`(z_{1-\alpha/2}+z_{1-\beta})\,\mathrm{rmse}\,X/(B\,g)`, with the
-normal multiplier ``results.power.metadata["multiplier"]``, not the sign-flip
-test's forms above. ``budget_for_iroas(theta, X,
-estimator="trimmed")`` inverts it, and ``summary()`` adds the simulated
-columns.
+coins.
+
+The minimum detectable return is that of the test the analysis runs after the
+experiment: an effect counts as detected when Trimmed Match's interval at
+level :math:`1-\alpha` (Chen and Au, eq. (5.7)) excludes zero. The
+equivariance above moves the interval with the estimate. A common effect
+:math:`\tau` on the scale of ``rmse`` moves both ends of a fit's interval
+:math:`[\ell,u]` by :math:`\tau`, so a window and draw detect :math:`\tau` when
+:math:`\ell>-\tau` or :math:`u<-\tau`, and the fits with no effect give the
+test's verdict at every effect. ``mde_absolute`` is the infimum of the effects
+:math:`\tau\ge 0` that at least ``power_target`` of the windows and draws
+detect, and with a budget ``mde_iroas`` is
+:math:`\mathrm{mde\_absolute}\,X/(B\,g)`. ``null_rejection_rate`` is the share
+of windows and draws whose interval excludes zero with no effect, the test's
+size on the held-out periods. ``budget_for_iroas(theta, X,
+estimator="trimmed")`` inverts the minimum detectable return, and
+``summary()`` adds the simulated columns.
+
+No closed form gives this test's minimum detectable effect at few pairs
+(``benchmarks/studies/supergeo/PANGEO_ROADMAP.md``, phase 5, "Trimmed Match's
+test"). On Gaussian contrasts at equal spend it is 2.03 times the normal
+multiplier's, :math:`(z_{1-\alpha/2}+z_{1-\beta})\,\mathrm{rmse}`, at 3 pairs
+and 1.19 times at 6, and the t quantiles at the chosen trim miss in both
+directions. A trim chosen from the data raises the test's size from the
+nominal 5% to between 6.6% and 10% from 4 pairs, and under the reference's
+rule the normal critical value raises it further. With few pairs of unequal
+spend the interval can be the whole line, which detects no effect; where too
+many draws give one, ``mde_absolute`` is infinite, and so are ``mde_iroas``
+and the budget.
+
+Under the reference's rule the interval's ends are clipped to
+:math:`\pm 10^{10}`, and an interval wider than :math:`10^6` standard errors,
+an unbounded one among them, is replaced by the estimate plus or minus three
+times the critical value times the standard error (google/trimmed_match). The
+constants are in the units of the fit. The analysis fits in units of the
+return, where an interval that reaches the clip is replaced whenever the
+estimate plus :math:`10^6` standard errors stays inside :math:`\pm 10^{10}`.
+The simulation's fits are in the units of the response, where a standard
+error of :math:`2\times 10^4` keeps an unbounded interval as
+:math:`\pm 10^{10}`, so they divide the responses by a power of two that puts
+every estimate and standard error below one, and multiply the results back.
+The interval is then the analysis's, whatever the units of the response. On
+two pairs with responses of order :math:`10^5`, fitting in the response's units
+put the minimum detectable return at 582,873 against the analysis's 36.8.
+Under the paper's rule, which has no such constant, the division changes
+nothing. The replacement is not nested in the intervals of other levels, so
+under the reference's rule a stricter level can need a smaller effect: on
+three pairs whose 99% intervals were all replaced by the estimate plus or
+minus 7.7 standard errors, the 80% intervals were kept and reached up to 10.4
+standard errors from the estimate, and the minimum detectable effect was 49.4
+at 99% against 65.7 at 80%.
 
 On google/trimmed_match's public design panel, set up as in
 :doc:`replications/pangeo_power` (87 pairs of single geos, weekly sums before
@@ -1394,25 +1453,32 @@ week 48, a budget of 300,000), three pairs carry 99% of the ratio's mean
 square error, pooled over each horizon's held-out windows. Trimmed Match sets
 them aside. Its simulated error is 4% to 8% of the ratio's on the same windows
 and coins at horizons of 2 to 12 weeks, and at 4 weeks its minimum detectable
-return is 0.30 against the ratio's 5.70. Under the reference's rule with a
+return is 0.295 against the ratio's 5.77. At those horizons the test's
+minimum detectable effect is 2.61 to 2.75 times the root mean square error,
+against the normal multiplier's 2.80, and its interval excludes zero in 5.0%
+to 6.7% of the windows and draws with no effect. Under the reference's rule with a
 largest trim rate of 0.10, the simulation puts the root mean square error of
 the return at 4 weeks at 0.131; on the four weeks after the design period,
 Trimmed Match over the reference's 200 coins realizes 0.128.
 
-Each fit keeps only the estimate, which the interval's level does not move,
-so the fits run at the 50% level the trim choice uses. Where every pair has
+Each fit keeps its estimate and its interval at level :math:`1-\alpha`. The
+estimate, and so ``rmse``, does not depend on that level: the paper's rule
+chooses the trim by the width of the 50% interval and the reference's by the
+least standard error. Where every pair has
 the same spend contrast (without ``weight_col``, pairs with the same number
 of markets), the pairs' residuals keep their order whatever the return, and
 the draws of every window are fitted together in one batch: on the panel
 above, 200 draws at all eleven horizons took 0.6 seconds. Otherwise, with
 ``weight_col`` or with supergeos of different sizes, the order changes each
 time two pairs' residuals cross as the return moves, and a fit finds its
-root and its 50% intervals on every stretch between crossings, up to
+root and its intervals on every stretch between crossings, up to
 :math:`K(K-1)/2+1` of them, for every trim it considers. Each window and draw
 is then a fit of its own, and a level costs windows times draws fits per
 horizon. With each geo of the panel above weighted by its mean response, a
-fit took 0.05 to 0.15 seconds. A design with one arm simulates its program
-once.
+fit took 0.15 to 0.17 seconds at the 95% level, about 1.8 times the same fit
+at the 50% level: the wider interval reaches more of the stretches, and fewer
+of them can be passed over unexamined. A design with one arm simulates its
+program once.
 
 .. code-block:: python
 
@@ -1426,6 +1492,7 @@ once.
    print(pw.summary())   # adds the simulated columns
    pt = next(p for p in pw.program.points if p.post_periods == 8)
    print(pt.trimmed.rmse / pt.trimmed.ratio_rmse)   # Trimmed Match's error over the ratio's
+   print(pt.trimmed.mde_iroas, pt.trimmed.null_rejection_rate)   # its test's MDE and size
    print(pw.budget_for_iroas(2.0, post_periods=8, estimator="trimmed"))
 
 Border share

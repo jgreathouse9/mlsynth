@@ -185,19 +185,23 @@ def _upper(pool, rows) -> Fraction:
 
 def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, node_limit: int, *,
             alpha: Optional[int] = None, delta: Optional[int] = None, sub_limit: Optional[int] = None,
-            seed: Optional[int] = None, progress: Optional[np.ndarray] = None) -> dict:
+            seed: Optional[int] = None, progress: Optional[np.ndarray] = None,
+            work_limit: Optional[int] = None) -> dict:
     """POPMUSIC from the design ``rows`` (rows of the complete ``pool``, an exact cover with at least ``k`` groups),
     as in the module docstring, its clusters by the centroids of ``paths`` (the arm's paths, one row a position of
-    ``pool.unit_indices``, centred), its trees placing at most ``node_limit`` groups in all and ``sub_limit`` each.
+    ``pool.unit_indices``, centred), its trees placing at most ``node_limit`` groups in all and ``sub_limit`` each,
+    and visiting at most ``work_limit`` groups in all (None for no work limit; :func:`.vtree.search` counts them),
+    each tree starting with what the earlier ones left and the passes ending at whichever runs out first.
     ``alpha``, ``delta``, ``sub_limit`` and ``seed`` are the module's constants when None.
 
     Returns ``rows`` (the design, int64), ``upper`` (its rigorous upper bound, a Fraction, at most the start's),
     ``start_upper``, ``passes`` (one a size), ``subproblems`` (trees run), ``skipped`` (clusters not searched again),
-    ``improved`` (covers taken), ``nodes``, ``seconds`` and ``trace``, one ``(dim, subproblems, improved, nodes)`` a
+    ``improved`` (covers taken), ``nodes``, ``work`` (the trees' group visits), ``seconds`` and ``trace``, one ``(dim, subproblems, improved, nodes)`` a
     pass. ``progress`` (:func:`.cover.new_progress`) receives every tree's counts."""
     t0 = time.perf_counter()
     if isinstance(node_limit, bool) or not isinstance(node_limit, (int, np.integer)) or node_limit < 0:
         raise MlsynthConfigError(f"POPMUSIC node_limit must be a non-negative integer; got {node_limit!r}.")
+    wleft = vtree.check_work_limit("POPMUSIC work_limit", work_limit)
     alpha = _count("alpha", ALPHA if alpha is None else alpha, 2)
     delta = _count("delta", DELTA if delta is None else delta, 1)
     sub_limit = _count("sub_limit", SUB_LIMIT if sub_limit is None else sub_limit, 1)
@@ -209,14 +213,15 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
     rng = np.random.default_rng(SEED if seed is None else seed)
     units = lambda j: [int(u) for u in pool.members[j] if u >= 0]  # noqa: E731
     left = int(node_limit)
-    passes = subs = skipped = taken = nodes = 0
+    passes = subs = skipped = taken = nodes = work = 0
+    more = lambda: left > 0 and (wleft is None or wleft > 0)  # noqa: E731
     dim = alpha
     trace = []
     searched = set()            # clusters searched at a floor with no cover taken: the same search finds none again
-    while dim < n and left > 0:
+    while dim < n and more():
         passes += 1
         tried, changed, subs0, nodes0 = set(), 0, subs, nodes
-        while left > 0:
+        while more():
             untried = [i for i, j in enumerate(design) if j not in tried]
             if not untried:
                 break
@@ -236,10 +241,13 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
             sub, srows = subproblem(pool, U, Q)
             old = _upper(pool, groups)
             res = vtree.search(sub, _Duals(pi[U]), np.arange(len(sub)), floor, columns._up(old),
-                               min(left, sub_limit), progress=progress)
+                               min(left, sub_limit), progress=progress, work_limit=wleft)
             subs += 1
             nodes += int(res.nodes)
             left -= int(res.nodes)
+            work += int(res.work)
+            if wleft is not None:
+                wleft -= int(res.work)
             new = [int(j) for j in srows[res.rows]]
             if new and _upper(pool, new) < old:
                 inside = set(part)
@@ -251,5 +259,5 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
         trace.append((dim, subs - subs0, changed, nodes - nodes0))
         dim += delta
     return dict(rows=np.asarray(design, dtype=np.int64), upper=_upper(pool, design), start_upper=start,
-                passes=passes, subproblems=subs, skipped=skipped, improved=taken, nodes=nodes,
+                passes=passes, subproblems=subs, skipped=skipped, improved=taken, nodes=nodes, work=work,
                 seconds=time.perf_counter() - t0, trace=trace)

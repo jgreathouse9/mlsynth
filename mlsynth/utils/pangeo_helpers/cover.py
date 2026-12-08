@@ -206,7 +206,8 @@ class CoverSearch:
     Attributes
     ----------
     status : str
-        ``"proved"`` when the search ended under its node cap, ``"node_limit"`` when the cap stopped it.
+        ``"proved"`` when the search ended under its caps, ``"node_limit"`` when its node cap (or, for the volume
+        tree, its work cap) stopped it.
     rows : np.ndarray
         Pool rows of the best design found below the incumbent bound passed in; empty when none was.
     upper : float
@@ -220,6 +221,10 @@ class CoverSearch:
         For the second proof search (:func:`.columns._search_gated`), the stage that ended it: ``"plain"`` when
         the plain search proved within its budget, ``"reoptimised"`` when the re-optimised search ran. None for
         any other search.
+    work : int
+        For the volume tree (:func:`.vtree.search`), its work in group visits: the groups each bounded node's volume
+        step priced and its bound pass read, and the open groups scanned to build each child's list. 0 for any
+        other search.
     """
 
     status: str
@@ -228,6 +233,7 @@ class CoverSearch:
     lower: float
     nodes: int
     stage: Optional[str] = None
+    work: int = 0
 
 
 @njit(cache=_CACHE)
