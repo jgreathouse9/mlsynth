@@ -2291,8 +2291,8 @@ American Economic Review 112(12) (2022) 3911-3940.
 ### Phase 5c: choosing the covariates by permutation (Anand and Talbot 2015)
 
 Anand and Talbot, "Automatic Selection of Partitioning Variables for Small
-Multiple Displays", IEEE Transactions on Visualization and Computer Graphics
-(VIS 2015).
+Multiple Displays", IEEE Transactions on Visualization and Computer Graphics,
+the manuscript accepted 1 Aug. 2015 (`anand2015partitioning` in SOURCES.md).
 
 - The method. A candidate partitioning variable is scored by a statistic
   computed on each partition it induces, against the same statistic on random
@@ -2313,17 +2313,98 @@ Multiple Displays", IEEE Transactions on Visualization and Computer Graphics
   random partitions of the same sizes do. The statistic is the between-partition
   variance of that outcome; continuous covariates are binned as the paper does
   (equal-count bins), with the binning held fixed across permutations.
-- Their stated limits (section 5), each with an answer here: correlated
-  candidates both score high, so selection is sequential, each candidate scored
-  on the residual after those already chosen; the Chebyshev bound is
-  conservative, so with enough permutations the empirical p-value is reported
-  instead; the maximum over partitions favours one strong partition, which suits
-  a variable that isolates one group of markets but is compared against the mean
-  |z| in the measurement.
+- Their stated limits (section 5, pp. 7-8), each with an answer here: the
+  method does not correct for correlation between the patterns already in the
+  input display and the partitioning variables, so it can choose a display that
+  shows a pattern already visible in the original plot, and it does not
+  downweight highly correlated variables; here the test reads the held-out
+  paths' residuals on the outcome's own history, and selection is sequential,
+  each candidate scored on the residual after those already chosen. The
+  Chebyshev bound is conservative, so with enough permutations the empirical
+  p-value is reported instead; the maximum over partitions favours one strong
+  partition, which suits a variable that isolates one group of markets but is
+  compared against the mean |z| in the measurement.
 - Acceptance: on simulated panels with planted predictive and irrelevant
   covariates, the selection keeps the planted ones and drops the rest at the
   stated rate; on the phase 0 panels, the held-out MDE of designs on the selected
   covariates against designs on the outcome alone and on all covariates.
+
+Measured (`covsel.py`, log in `covsel_results/run.log`: one JSON row per panel,
+then the summary; 85 tests in `test_covsel.py`, every line covered, and 26
+mutants in `tools/mutation/targets.toml`, each killed). 48 markets; windows of
+40 periods (estimation), 20 (held out) and 20 (evaluation); the planted
+partition's four levels of 12 markets carry a shock of size `shock` that starts
+after the estimation window; a factor on each market's loading, of size
+`visible`, runs through all three windows; noise 1.0; k = 5 neighbours; alpha
+0.05; 999 permutations; 200 panels a scenario, the 1,200 in 2 min 26 s on one
+core. Rates are shares of the 200 panels (a standard error of 1.5 points at
+5%), for the largest-z summary unless stated.
+
+1. Errors. No irrelevant candidate (the random partition, the binned noise, and
+   the planted partition and its proxy where the shock is 0) is chosen in more
+   than 4.0% of panels, on either path and under any summary. The share of
+   panels in which any of them is chosen is 1.0 to 5.5% for the largest z, and
+   reaches 7.0% (mean z) and 8.0% (B) on the held-out paths at shock 0.3,
+   visible 0.3, where two partitions are chosen first: Bonferroni bounds each
+   step's chance at alpha, not the sequence's.
+2. Power, and the residuals. At shock 0.3 the planted partition is chosen in
+   90.0% (held-out paths) and 94.5% (residuals) of panels at visible 0.3, and in
+   56.0% and 80.0% at visible 1.0; at shock 0.1, in 45.5% and 43.0%, then 9.0%
+   and 23.5%. The mean z and B choose it more often, since every level carries
+   a shock (residuals, shock 0.3, visible 1.0: 87.5% and 88.5%). The held-out
+   paths choose the visible factor's bins in every panel; the residuals choose
+   them in 34.0 to 49.5%, so the five-neighbour mean removes most of a visible
+   factor, not all of it.
+3. Sequential selection. The proxy, the planted partition with a quarter of the
+   markets relabelled, passes the first step's test on the residuals in 80.0% of
+   panels at shock 0.3, visible 0.3, and is chosen in 3.5%: once the planted
+   partition is crossed out, what the two shared is gone.
+4. The designs. Each design's mean held-out cost on the evaluation window over
+   the outcome-only design's (the square of the ratio of their standard errors);
+   u is the held-out paths' selection, r the residuals':
+
+   | shock | visible | selected u | selected r | checked u | checked r | oracle | all |
+   | --- | --- | --- | --- | --- | --- | --- | --- |
+   | 0.0 | 0.3 | 0.797 | 0.942 | 0.839 | 0.932 | 1.835 | 1.094 |
+   | 0.1 | 0.3 | 0.823 | 0.945 | 0.851 | 0.930 | 1.212 | 1.006 |
+   | 0.3 | 0.3 | 0.573 | 0.523 | 0.578 | 0.537 | 0.505 | 0.951 |
+   | 0.0 | 1.0 | 1.047 | 1.029 | 0.982 | 0.991 | 4.277 | 1.604 |
+   | 0.1 | 1.0 | 1.105 | 1.358 | 1.021 | 1.169 | 3.580 | 1.471 |
+   | 0.3 | 1.0 | 1.087 | 1.516 | 1.030 | 1.057 | 1.910 | 1.198 |
+
+   Where the visible factor is weak (0.3) blocking on a selection lowers the
+   cost by 5 to 48%, and at shock 0.3 the residuals' selection comes within 4%
+   of the oracle. Where it is strong (1.0) blocking on any selection raises the
+   cost, by up to 52%, and blocking on the planted partition itself costs 1.9 to
+   4.3 times the outcome-only design: four blocks of 12 markets leave too few
+   close matches on the visible factor, whose loadings are unrelated to the
+   levels. The oracle's cost is the same at every shock (5.238 at visible 1.0,
+   0.812 at 0.3), since blocks on the planted levels remove the shock entirely;
+   the excess is the matches lost. Crossing every candidate costs more than the
+   outcome alone in five of the six scenarios.
+5. The check keeps the residuals' blocks in 28.0 to 90.5% of panels. It recovers
+   most of the loss where blocking hurts (residuals at shock 0.3, visible 1.0:
+   1.516 to 1.057; at shock 0.1: 1.358 to 1.169) and gives back part of the
+   gain where blocking helps (held-out paths at shock 0, visible 0.3: 0.797 to
+   0.839). Panel by panel its decision carries little information: blocks it
+   kept beat the outcome-only design on the evaluation window in 46.0 to 85.7%
+   of panels, blocks it dropped would have in 38.5 to 78.0%, and at shock 0,
+   visible 0.3 on the held-out paths the dropped ones would have won more often
+   than the kept ones (78.0% against 69.2%). Its gain on average comes from the
+   large losses, which one 20-period window still sees.
+6. Acceptance. The first half holds: the irrelevant candidates are dropped at
+   the stated rate (item 1) and the planted partition is kept where its shock
+   is large (item 2). The second half is not met: no candidate partitions are
+   attached to the phase 0 panels here (no covariates, no region labels), so
+   there is nothing to select on them yet; census regions and divisions for the
+   50-state panel would be the first candidates.
+
+Not built into PANGEO. The test answers whether a partition carries an outcome
+the trajectories cannot show; whether hard blocks on it pay depends also on how
+strong the trajectory structure the blocks cut across is, which the test does
+not see and the check sees only noisily. Open: a soft block (a finite penalty
+on pairs that join two levels, set on the held-out window) in place of the hard
+one, and a check over several held-out windows in place of one.
 
 ### Phase 5d: blocked designs under a grouped factor model
 

@@ -997,3 +997,58 @@ numbers.
   `inference_brs.py`, and the Table 3 values quoted in the roadmap, were
   checked digit by digit against p. 16, as were the definitions of Models
   1-6 (p. 13) against `inference_brs.potential_outcomes`.
+
+## Sources of phase 5c (choosing the partitions a design blocks on)
+
+Read on 2026-12-07 for phase 5c: the first from the uploaded PDF's extracted
+text, with the PDF's page numbers; the second from its arXiv LaTeX source,
+which has no page numbers.
+
+## anand2015partitioning
+- Reference: Anand, A., and Talbot, J. "Automatic Selection of Partitioning
+  Variables for Small Multiple Displays." IEEE Transactions on Visualization
+  and Computer Graphics. The version read is the manuscript (p. 1: received
+  31 Mar. 2015, accepted 1 Aug. 2015, current version 25 Oct. 2015), 9 pages,
+  its acknowledgements blinded for review. The published volume, issue and
+  pages were not read.
+- Read: pp. 1-9.
+- Used for:
+  - p. 4: z_i = (X_i - mu_i) / s_i, with mu_i and s_i the mean and standard
+    deviation of the cognostic over repeated random permutations of the
+    partition; the display's score is the largest |z_i|. The likelihood of a
+    cognostic is bounded by Chebyshev's inequality, "a very conservative
+    bound", so minimizing it maximizes |z_i|.
+  - Section 5, Discussion and Future Work (pp. 7-8): continuous variables are
+    binned after permuting, with the equal-count binning of section 3's
+    example (p. 7); two discrete variables combine by crossing or nesting
+    their levels (p. 7); sequences of partitionings, where a choice "would be
+    conditional on the other previously used variables, as in model selection
+    methods" (p. 7); no correction for "possible correlation between the
+    patterns in the input visualization and partitioning variables", so a
+    display can show a pattern "already clearly visible in the original plot"
+    (p. 7); ridge or lasso regression "can downweight highly correlated
+    variables", and the approach "would be improved by incorporating similar
+    behavior" (p. 7); the Chebyshev bound "very conservative" (p. 7);
+    averaging the z-scores as the alternative to the maximum, with "more
+    exploration is needed" (p. 8).
+- Not used: scagnostics and the paper's examples. The study's statistic has a
+  closed-form permutation mean and variance (`covsel.level_moments`), so the
+  paper's estimates of mu_i and s_i from the permutations are not needed, and
+  its Chebyshev bound is replaced by each summary's permutation p-value.
+
+## chen2021tmd
+- Reference: Chen, A., Longfils, M., and Remy, N. "Trimmed Match Design for
+  Randomized Paired Geo Experiments." arXiv:2105.07060, read from its LaTeX
+  source.
+- Read: section 1's paragraph on cross validation, and section 4.2 (Power
+  analysis with cross validation) in full, its RMSE-evaluation algorithm
+  included.
+- Used for: section 1 splits the pretest data "into two non-overlapping time
+  periods, where one is used for constructing matched pairs and the other for
+  power analysis. If the same data is used for both pairing and power
+  analysis, it can lead to overestimating the power of the design due to
+  overfitting." Section 4.2 evaluates a design on a period T_e that does not
+  overlap the pairing period T_p: "if the pairing data during T_p is reused
+  for the RMSE evaluation, RMSE may be under-estimated". The phase 5c
+  held-out check (`covsel.checked_blocks`) judges a blocked design against
+  the outcome-only one in the same way.

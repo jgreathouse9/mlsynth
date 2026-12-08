@@ -31470,3 +31470,165 @@ timeout = 600.0
   find = "            a2 = wn ** 2 * np.mean(h ** 2, axis=0)\n            r = gaussian("
   replace = "            a2 = wn * np.mean(h ** 2, axis=0)\n            r = gaussian("
   models = "the model's standard error weighting each pair's variance by w_k, not w_k^2, so its rows no longer describe held_out's subsets"
+
+[[target]]
+name = "supergeo-covsel"
+module-path = "benchmarks/studies/supergeo/covsel.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_covsel.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-null-mean-samples-with-replacement"
+  find = "    e = p[1] - p[2]\n"
+  replace = "    e = p[1]\n"
+  models = "the null mean of X without the finite-population correction (n - n_l) / (n - 1): a level of most markets is scored against a mean several times too large"
+
+  [[target.mutant]]
+  id = "the-variance-drops-the-inner-products"
+  find = "    b = 2 * p[2] - 4 * p[3] + 2 * p[4]\n"
+  replace = "    b = 0 * p[2]\n"
+  models = "the null variance of X without its sum of squared inner products between markets"
+
+  [[target.mutant]]
+  id = "the-variance-keeps-the-squared-mean"
+  find = "    c = p[2] - 2 * p[3] + p[4] - e * e\n"
+  replace = "    c = p[2] - 2 * p[3] + p[4]\n"
+  models = "the second moment of ||s||^2 taken for its variance, so every z shrinks"
+
+  [[target.mutant]]
+  id = "the-test-reads-uncentred-paths"
+  find = "    C = V - V.mean(axis=0)\n    mu, var, flat = _moments(C, sizes)\n"
+  replace = "    C = V\n    mu, var, flat = _moments(C, sizes)\n"
+  models = "the moments and the level means formed from paths that are not centred, though the closed form rests on their sum being zero"
+
+  [[target.mutant]]
+  id = "the-p-value-misses-the-plus-one"
+  find = "        p[name] = (1 + int(np.count_nonzero("
+  replace = "        p[name] = (0 + int(np.count_nonzero("
+  models = "the observed partition not counted among the partitions it is compared with, so a p-value can be 0"
+
+  [[target.mutant]]
+  id = "the-draws-relabel-with-replacement"
+  find = "    rows = np.vstack([codes, rng.permuted(np.tile(codes, (n_perm, 1)), axis=1)])\n"
+  replace = "    rows = np.vstack([codes, rng.choice(codes, size=(n_perm, n))])\n"
+  models = "random partitions drawn with replacement, so the levels' sizes vary from draw to draw while the means divide by the observed sizes"
+
+  [[target.mutant]]
+  id = "a-market-is-its-own-neighbour"
+  find = "    np.fill_diagonal(D, np.inf)\n"
+  replace = "    pass\n"
+  models = "a market counted among its own nearest neighbours, so its residual takes out part of its own held-out path"
+
+  [[target.mutant]]
+  id = "the-held-out-path-keeps-its-level"
+  find = "    return Y[:, n_est:n_est + n_held] - Y[:, :n_est].mean(axis=1, keepdims=True)\n"
+  replace = "    return Y[:, n_est:n_est + n_held]\n"
+  models = "the held-out path with the market's level left in, so any partition that sorts markets by size separates it"
+
+  [[target.mutant]]
+  id = "bins-of-equal-width"
+  find = "    return rank * n_bins // n\n"
+  replace = "    return np.minimum(((x - x.min()) / (np.ptp(x) + 1e-300) * n_bins).astype(int), n_bins - 1)\n"
+  models = "a covariate cut into bins of equal width, not equal count, so an outlier leaves a level of one market"
+
+  [[target.mutant]]
+  id = "selection-tests-the-raw-paths-again"
+  find = "        W = remove_levels(V, cross(*(candidates[c.name] for c in chosen)))\n"
+  replace = "        W = V\n"
+  models = "each step tested on the paths, not their residual after the partitions chosen, so a copy of a chosen partition is chosen again"
+
+  [[target.mutant]]
+  id = "every-step-tests-at-alpha"
+  find = "        if score[best][0] > alpha / len(left):\n"
+  replace = "        if score[best][0] > alpha:\n"
+  models = "the best of several candidates tested at alpha, so the chance of choosing an irrelevant one grows with their count"
+
+  [[target.mutant]]
+  id = "the-score-is-two-sided"
+  find = "    stats = {\"max\": Z.max(axis=1), \"mean\": Z.mean(axis=1), \"between\": X @ sizes}\n"
+  replace = "    stats = {\"max\": np.abs(Z).max(axis=1), \"mean\": np.abs(Z).mean(axis=1), \"between\": X @ sizes}\n"
+  models = "the paper's |z|: a level nearer the overall mean than chance scores as informative, so a candidate merging a chosen partition's levels is chosen after it"
+
+  [[target.mutant]]
+  id = "the-block-penalty-is-small"
+  find = "        W = W + (1.0 + n * W.max()) * (codes[:, None] != codes[None, :])\n"
+  replace = "        W = W + 0.01 * W.max() * (codes[:, None] != codes[None, :])\n"
+  models = "a penalty below a matching's cost on pairs across blocks, so the design trades blocks for fit"
+
+  [[target.mutant]]
+  id = "the-held-out-cost-keeps-the-gap-level"
+  find = "    d = gap[:, n_fit:n_fit + n_eval].mean(axis=1) - gap[:, :n_fit].mean(axis=1)\n"
+  replace = "    d = gap[:, n_fit:n_fit + n_eval].mean(axis=1)\n"
+  models = "the held-out gap not taken from its fit-window level, so two markets of different sizes moving together cost their level difference"
+
+  [[target.mutant]]
+  id = "the-flat-guard-is-dropped"
+  find = "    still = var <= flat\n"
+  replace = "    still = var <= 0.0\n"
+  models = "a level whose X is the same under every partition standardised by a variance that is only rounding, so its z is noise"
+
+  [[target.mutant]]
+  id = "a-tie-counts-below-the-observed"
+  find = "s[1:] >= obs - TIE * max(abs(obs), scale[name])"
+  replace = "s[1:] > obs + TIE * max(abs(obs), scale[name])"
+  models = "a draw that repeats the observed partition counted as less extreme, so a partition no draw can beat looks significant"
+
+  [[target.mutant]]
+  id = "the-tie-scale-of-b-is-its-own-value"
+  find = "\"between\": float(np.einsum(\"it,it->\", C, C))}"
+  replace = "\"between\": 0.0}"
+  models = "the tie tolerance of B relative to B itself, so at B = 0 the draws that also give 0 by another rounding fall below it"
+
+  [[target.mutant]]
+  id = "the-shock-starts-at-the-first-period"
+  find = "    steps[:, :N_EST] = 0.0\n"
+  replace = "    pass\n"
+  models = "the planted levels' walks running from the first period, so the outcome-only design sees them in the estimation window"
+
+  [[target.mutant]]
+  id = "equal-p-values-go-to-the-first-candidate"
+  find = "        score = {name: (getattr(t, p_field), -getattr(t, stat_field)) for name, t in tests.items()}\n"
+  replace = "        score = {name: (getattr(t, p_field), 0.0) for name, t in tests.items()}\n"
+  models = "candidates past every draw ranked by the order given, not by how far they separate the paths"
+
+  [[target.mutant]]
+  id = "cross-reads-only-the-first-partition"
+  find = "    stacked = np.vstack([_codes(p, n)[0] for p in partitions])\n"
+  replace = "    stacked = np.vstack([_codes(p, n)[0] for p in partitions[:1]])\n"
+  models = "the cells of several partitions taken as the first partition's levels"
+
+  [[target.mutant]]
+  id = "level-means-divide-by-the-market-count"
+  find = "    M /= sizes[:, None]\n"
+  replace = "    M /= len(V)\n"
+  models = "a level's mean path divided by every market's count, not the level's"
+
+  [[target.mutant]]
+  id = "the-draws-use-level-sums"
+  find = "    M = (onehot @ C) / sizes[None, :, None]\n"
+  replace = "    M = onehot @ C\n"
+  models = "the permutation statistic computed from level sums, not means, while the closed-form moments are of the means"
+
+  [[target.mutant]]
+  id = "the-check-keeps-ties"
+  find = "    return labels if blocked < plain else None\n"
+  replace = "    return labels if blocked <= plain else None\n"
+  models = "blocks kept when the blocked design only matches the outcome-only design on the held-out window"
+
+  [[target.mutant]]
+  id = "the-check-always-keeps"
+  find = "    return labels if blocked < plain else None\n"
+  replace = "    return labels\n"
+  models = "a held-out check that keeps every selection's blocks, whatever they cost on the held-out window"
+
+  [[target.mutant]]
+  id = "the-check-reads-the-evaluation-window"
+  find = "    checked = {key: checked_blocks(Y, chosen[key], N_EST, N_HELD) for key in (\"u\", \"r\")}\n"
+  replace = "    checked = {key: checked_blocks(Y, chosen[key], N_FIT, N_EVAL) for key in (\"u\", \"r\")}\n"
+  models = "the check fitted and scored on the windows the designs are then judged on, so the checked arms see their own evaluation"
+
+  [[target.mutant]]
+  id = "the-checked-arm-skips-the-check"
+  find = "    designs = {\"outcome\": None, \"selected_u\": chosen[\"u\"], \"selected_r\": chosen[\"r\"], \"checked_u\": checked[\"u\"],\n"
+  replace = "    designs = {\"outcome\": None, \"selected_u\": chosen[\"u\"], \"selected_r\": chosen[\"r\"], \"checked_u\": chosen[\"u\"],\n"
+  models = "the checked arm blocked on the selection whether or not the check kept it"
