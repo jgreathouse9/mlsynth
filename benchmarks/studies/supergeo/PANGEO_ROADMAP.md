@@ -2585,101 +2585,123 @@ SYNDES's examples already simulate.
   one; the analysis with weather as a control against the analysis without it.
 
 Measured (`blockfactor.py`, log in `blockfactor_results/run.log`: one JSON row
-per panel, then the summary; 84 tests in `test_blockfactor.py`, every line
-covered, and 38 mutants in `tools/mutation/targets.toml`, each killed). 48
-markets in five clusters of 11, 11, 9, 9 and 8, assigned at random; two
-random-walk factors; each cluster's weather an AR(1) with coefficient 0.9 and
-unit innovations, started from its stationary distribution; sensitivities
-1 + 0.5 N(0, 1) per cluster; levels with standard deviation 10; noise 1.0;
-phase 5c's windows (estimation 40, held out 20, evaluation 20; the designs pair
-on the first 60); k = 5 neighbours; alpha 0.05; 999 permutations; k-means with
-10 starts and the number of clusters given; 200 panels a scenario, the 1,400 in
-45 s on one core of a shared machine. A scenario is named by the strength of the
-factors, the strength of the weather, and the spread of a market's loadings
-around its cluster's. Every design pairs all 48 markets; the trajectory design
-is the matcher on the full cost (the squared distance between level-removed
-paths, which carries the loading and weather differences); the blocked design
-is the same matcher among the pairings with the fewest pairs that join two
-clusters, two here, since four clusters are odd. Costs are each design's mean
-held-out cost over the trajectory design's without the weather control, a ratio
-of means and the square of the ratio of MDEs.
+per panel, then the summary; 93 tests in `test_blockfactor.py` and 21 in
+`test_weather210.py`, every line of both modules covered, and 42 and 11 mutants
+in `tools/mutation/targets.toml`, each killed). The panels are semi-synthetic:
+the weather is observed and the rest is drawn. The weather is Lai and Dzombak's
+compiled daily records for 210 U.S. cities (SOURCES.md, `lai2019cities`;
+KiltHub version 6, doi:10.1184/R1/7890488.v6, CC0; `weather210.py` downloads
+the 212 files and checks each against the MD5 in `weather210_manifest.json`):
+daily mean temperature ((max + min) / 2) and precipitation, 2000-2023, each city's
+mean removed and one pooled scale per variable, so each city keeps its seasonal
+cycle and its daily movement. The 210 cities are grouped by place into 9
+regions (k-means on latitude and longitude times the cosine of latitude; 16 to
+35 cities a region). A panel is 80 consecutive days from a start day drawn from
+the calendar; its 48 markets are five clusters of 11, 11, 9, 9 and 8, each
+cluster the cities of one region drawn without replacement from those with
+every day of the window observed, each market's weather its own city's. So two
+markets of one cluster share a climate, not their weather: within a cluster the
+weather leaves beta_c' (W_a - W_b), the gap between two cities of one region.
+Two random-walk factors; sensitivities 1 + 0.5 N(0, 1) per cluster and
+variable; levels with standard deviation 10; noise 1.0; phase 5c's windows
+(estimation 40, held out 20, evaluation 20; the designs pair on the first 60);
+k = 5 neighbours; alpha 0.05; 999 permutations; k-means with 10 starts and the
+number of clusters given; 200 panels a scenario, the 1,400 in about 95 s on one
+core of a shared machine. A scenario is named by the strength of the factors,
+the strength of the weather, and the spread of a market's loadings around its
+cluster's. Every design pairs all 48 markets; the trajectory design is the
+matcher on the full cost (the squared distance between level-removed paths,
+which carries the loading and weather differences); the blocked design is the
+same matcher among the pairings with the fewest pairs that join two clusters,
+two here, since four clusters are odd. Costs are each design's mean held-out
+cost over the trajectory design's without the weather control, a ratio of means
+and the square of the ratio of MDEs.
 
-1. The test. A random partition of the planted sizes is rejected in 3.0 to 6.5%
+1. The test. A random partition of the planted sizes is rejected in 3.0 to 7.0%
    of panels on both paths (a standard error of 1.5 points at 5%). The planted
    clusters are rejected on the held-out paths in 95.5 to 100% of panels. On the
-   neighbour residuals the rate falls as the clusters grow stronger: 73.0% and
-   67.0% at factors 0.1 (spread 0 and 0.5), 36.0% and 45.0% at 0.3, 0.0% and
-   22.5% at 1.0, and 4.0% where the weather dominates (factors 0.1, weather
-   1.0). With strong clusters a market's five nearest neighbours are its
-   cluster-mates, and their mean takes the cluster's path out of its residual.
+   neighbour residuals the rate falls as the clusters grow stronger: 74.5% and
+   68.5% at factors 0.1 (spread 0 and 0.5), 56.0% and 55.0% at 0.3, 24.5% and
+   45.0% at 1.0, and 66.5% where the weather dominates (factors 0.1, weather
+   1.0).
 2. The designs:
 
    | factors | weather | spread | sorted | blocked sorted | blocked | checked | tested | estimated | trajectory, control | blocked, control |
    | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-   | 0.1 | 0.1 | 0.0 | 3.039 | 0.608 | 0.597 | 0.675 | 0.710 | 1.119 | 0.977 | 0.588 |
-   | 0.1 | 0.1 | 0.5 | 2.753 | 0.989 | 0.783 | 0.825 | 0.850 | 1.104 | 0.976 | 0.781 |
-   | 0.3 | 0.3 | 0.0 | 11.503 | 0.976 | 0.983 | 0.978 | 0.989 | 1.084 | 0.887 | 0.895 |
-   | 0.3 | 0.3 | 0.5 | 8.739 | 2.537 | 0.974 | 0.981 | 0.981 | 1.142 | 0.918 | 0.924 |
-   | 1.0 | 1.0 | 0.0 | 12.842 | 1.025 | 1.053 | 1.015 | 1.000 | 1.053 | 0.848 | 0.947 |
-   | 1.0 | 1.0 | 0.5 | 12.224 | 3.861 | 1.042 | 1.019 | 0.996 | 1.127 | 0.870 | 0.935 |
-   | 0.1 | 1.0 | 0.0 | 8.748 | 1.001 | 0.985 | 0.986 | 1.001 | 0.988 | 0.239 | 0.227 |
+   | 0.1 | 0.1 | 0.0 | 2.615 | 0.557 | 0.569 | 0.604 | 0.680 | 1.137 | 1.213 | 0.955 |
+   | 0.1 | 0.1 | 0.5 | 2.627 | 0.974 | 0.792 | 0.819 | 0.852 | 1.070 | 1.147 | 1.022 |
+   | 0.3 | 0.3 | 0.0 | 10.910 | 0.919 | 0.931 | 0.932 | 0.964 | 1.303 | 1.014 | 1.003 |
+   | 0.3 | 0.3 | 0.5 | 10.030 | 3.093 | 1.073 | 1.037 | 1.044 | 1.253 | 1.015 | 1.081 |
+   | 1.0 | 1.0 | 0.0 | 14.766 | 1.087 | 1.085 | 1.021 | 1.022 | 1.158 | 0.761 | 0.830 |
+   | 1.0 | 1.0 | 0.5 | 17.297 | 5.900 | 1.398 | 1.091 | 1.201 | 1.314 | 0.833 | 1.135 |
+   | 0.1 | 1.0 | 0.0 | 2.631 | 0.887 | 0.754 | 0.797 | 0.815 | 1.118 | 0.809 | 0.684 |
 
    Blocking on the planted clusters pays where the trajectories do not show
-   them. At factors 0.1 it lowers the cost by 40% (spread 0) and 22% (spread
-   0.5), an MDE 23% and 12% smaller, and the blocked design costs less than
-   the trajectory design in 86.5% and 75.5% of panels; there the trajectory
-   design joins two clusters in 11.2 and 12.7 of its 24 pairs. At 0.3 the gain
-   is 2 to 3%. At 1.0 the trajectory design pairs within clusters by itself
-   (2.27 of 24 pairs join two, at spread 0) and the two designs coincide in
-   74.5% of panels. The blocked design's 5.3% excess there is one panel's
-   (seed 45): of the two pairs the odd clusters force, one joins two clusters
-   whose paths part in the evaluation window and has d_p^2 = 2,335, against
-   123, 707 and 80 for the trajectory design's three pairs across clusters;
-   without that panel the ratio is 1.001.
+   them. At factors 0.1 it lowers the cost by 43% (spread 0) and 21% (spread
+   0.5), an MDE 25% and 11% smaller, and the blocked design costs less than
+   the trajectory design in 87.5% and 67.5% of panels; there the trajectory
+   design joins two clusters in 13.3 and 14.9 of its 24 pairs. Where the
+   weather dominates it lowers the cost by 25%. At factors 0.3 the gain is 7%
+   at spread 0 and the blocked design costs 7% more at spread 0.5. At 1.0 the
+   blocked design costs 8.5% and 40% more, and less than the trajectory
+   design in 19.5% and 17.5% of panels. No single panel makes these
+   excesses: without the panel of largest excess the ratios are 1.066 and
+   1.384, and the medians of the per-panel ratios are 1.000 and 1.241. With
+   each market's weather its own city's, a cluster's pairs carry the weather
+   gap between two cities of one region, and the trajectory matcher, which
+   sees that gap in the fit window, can find a pair across two clusters whose
+   paths are closer.
 3. The closed form within clusters. Sorting each cluster on its fit-window level
    (phase 5b's sorted pairs, block by block) matches the matcher where a
-   cluster's markets share their loadings (spread 0: 0.608 against 0.597, 0.976
-   against 0.983, 1.025 against 1.053) and fails where they do not (spread 0.5:
-   0.989, 2.537 and 3.861): the level is the only imbalance left within a
+   cluster's markets share their loadings (spread 0: 0.557 against 0.569, 0.919
+   against 0.931, 1.087 against 1.085) and fails where they do not (spread 0.5:
+   0.974, 3.093 and 5.900): the level is the only imbalance left within a
    cluster only when the loadings are shared exactly. Sorting on the level
-   alone, blind to the clusters, costs 2.8 to 12.8 times the trajectory design.
+   alone, blind to the clusters, costs 2.6 to 17.3 times the trajectory design.
 4. Estimated clusters. Blocking on the k-means clusters costs more than not
-   blocking at factors 0.1 and 0.3 (1.084 to 1.142) and equals the planted
-   clusters' blocking at factors 1.0, spread 0, where k-means recovers them in
-   all 200 panels. The
-   held-out paths' test rejects the estimated clusters in 65.0 to 100% of
-   panels; the residuals' test in 1.5 to 14.0%.
-5. The gates. The held-out check keeps the planted clusters in 87.5% and 81.0%
-   of panels at factors 0.1, and in 10.5 to 28.0% at factors 1.0; the
-   residuals' test in 73.0% and 67.0%, then 0.0% and 22.5%. Both keep most of
-   the gain where blocking pays (0.675 and 0.710 against 0.597 at factors 0.1,
-   spread 0). The test's power falls where blocking stops paying (item 1), so
-   at factors 1.0 the tested design is the trajectory design or close to it
-   (1.000 and 0.996).
-6. Weather as an analysis control. Fitting each cross-cluster pair's gap on both
-   clusters' observed weather over the fit window lowers the trajectory
-   design's cost to 0.977 and 0.976 at weather 0.1, 0.887 and 0.918 at 0.3,
-   0.848 and 0.870 at 1.0, and 0.239 where the weather dominates: an MDE
-   0.489 times the size, while no blocked design moves that scenario's cost by
-   more than 1.5%. There the sorted design, at 8.748 without the control, costs
-   0.989 with it.
+   blocking in every scenario (1.070 to 1.314). The held-out paths' test
+   rejects the estimated clusters in 54.5 to 100% of panels; the residuals'
+   test in 3.0 to 26.5%.
+5. The gates. The held-out check keeps the planted clusters in 89.0% and 79.5%
+   of panels at factors 0.1, 73.5% and 62.5% at 0.3, 30.5% and 24.0% at 1.0,
+   and 79.0% where the weather dominates; the residuals' test as in item 1.
+   Both keep most of the gain where blocking pays (0.604 and 0.680 against
+   0.569 at factors 0.1, spread 0) and give back most of the loss where it does
+   not (1.021 and 1.022 against 1.085 at factors 1.0, spread 0; 1.091 and
+   1.201 against 1.398 at spread 0.5).
+6. Weather as an analysis control. Each pair's gap is fitted over the fit
+   window on both its markets' observed weather (four series) and a constant.
+   The control lowers the trajectory design's cost to 0.761 and 0.833 at
+   weather 1.0 and to 0.809 where the weather dominates, leaves it at 1.014 and
+   1.015 at 0.3, and raises it to 1.213 and 1.147 at 0.1. The control
+   extrapolates: the evaluation window's 20 days follow the fit window's 60,
+   and the temperature moves with the season between them, by a median
+   of 1.15 of its fit-window standard deviations (4,000 random pairs and
+   windows of the observed weather, half within a region). With no weather
+   effect, the fitted coefficients' error times that move adds to d_p's
+   variance a median 0.64 and a mean 2.1 times what the noise gives it without
+   the control, against about 0.02 for four series with no move between the
+   windows. On the planted AR(1) weather of the first run, stationary and one
+   series per cluster, the control lowered the weather-dominated scenario to
+   0.239; on observed weather it lowers it to 0.809, and the blocked design
+   without the control (0.754) does as well.
 7. Acceptance. Met: the blocked design's held-out cost against the unblocked
    sorted design, the trajectory design and the closed form within clusters
    (items 2 and 3); the permutation test recovers the planted partition on the
    held-out paths and rejects a random one at its stated rate (item 1); the
    analysis with the weather control against the analysis without it (item 6).
 
-Not built into PANGEO. Blocking on a grouped factor pays only where the
-trajectories do not show the groups, and there phase 5c's test on the
-residuals finds them in most panels (73.0% and 67.0%). Where the trajectories
-show the groups, PANGEO's trajectory objective pairs within them already and the
-test declines them. Under this model, blocking when the residuals' test keeps
-the partition (phase 5c) gets most of the gain where blocking pays and none of
-the loss where it does not. The weather control is the larger lever, and it
-belongs to the analysis: observed series that the treatment cannot move
-(weather) as controls in the effect estimate. Open: that control as an analysis
-option, and the same study on observed weather series in place of the planted
-AR(1) series.
+Not built into PANGEO. On observed weather, blocking on a grouped factor pays
+where the trajectories do not show the groups (factors 0.1) and costs 8.5 to
+40% where they do, since two cities of one region do not share their weather.
+Gating the blocking on phase 5c's check or test keeps most of the gain and gives
+back most of the loss (item 5), the same rule as on the planted weather. The
+weather control, the larger lever on the planted AR(1) series, helps only where
+the weather is strong and costs up to 21% where it is weak, because its
+coefficients are extrapolated across a seasonal move. Open: the control with
+the season removed from the weather first (a climatology from the 2000-2023
+days, not the window), or with fewer series (temperature only), before it
+becomes an analysis option.
 
 ### Phase 5e: spend balance as a design constraint
 

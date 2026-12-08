@@ -120,6 +120,23 @@ python benchmarks/run_benchmarks.py --all     # durable paper/reference validati
    for a new solver follow the same rule in their own form: progress written
    per iteration to an unbuffered log file that can be read while the run is
    going, not piped through a filter that holds it until the end.
+11. **At least as fast as the reference.** Where a reference implementation
+   of a method exists (the package a benchmark cross-validates against, or
+   the authors' code), ours runs at least as fast on the same inputs, at
+   every size a user runs, timed single-threaded with thread counts set for
+   every library. Before building, read and profile the reference's
+   algorithm: its asymptotic order, what it computes once and reuses, what it
+   skips. Inner loops are compiled with numba; closed forms (invariant 8) and
+   batched forms over many fits go on top of the compiled code where they
+   apply. Speed does not buy instability: invariant 9 holds, so a faster
+   recurrence ships with its rounding bounded, and the result it decides is
+   checked against the stable form. A worked example: google/trimmed_match
+   sorts the n(n-1)/2 crossings of the residuals once and sweeps them with
+   O(1) updates per crossing, O(n^2 log n) in all, and builds the interval
+   only at the chosen trim rate; our numpy port re-sorted the residuals in
+   every piece and built 22 intervals, and at 200 pairs ran 3.4 s against
+   the reference's 9.5 ms. The benchmark that cross-validates a method also
+   pins the timing against the reference, so a regression fails a check.
 
 ## Design doctrine (the Unix rules)
 
