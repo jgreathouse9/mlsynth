@@ -57,6 +57,27 @@ def test_the_study_runs_end_to_end_on_one_seed():
         assert set(row["selected"][key]) == set(covsel.SUMMARIES)
         assert set(row["first"][key]) == set(covsel.CANDIDATES)
     assert row["joined"]["oracle"] == 0.0
+    assert set(row["kept"]) == {"u", "r"}
+    for key in ("u", "r"):
+        if not row["kept"][key]:
+            assert row["cost"][f"checked_{key}"] == row["cost"]["outcome"]
+        if row["kept"][key]:
+            assert row["cost"][f"checked_{key}"] == row["cost"][f"selected_{key}"]
+
+
+def test_only_the_costs_read_the_evaluation_window(monkeypatch):
+    """The selections and the held-out check see the first N_FIT periods alone: replacing the evaluation window
+    leaves the p-values, the selections and the check's decisions as they were, and changes the costs. On seed 4
+    both paths select the planted partition, and a check that read the evaluation window would drop both."""
+    row = covsel.run_seed(4, n_perm=199)
+    Y, cand = covsel.simulate(4)
+    Y = Y.copy()
+    Y[:, covsel.N_FIT:] = np.random.default_rng(0).normal(0.0, 100.0, Y[:, covsel.N_FIT:].shape)
+    monkeypatch.setattr(covsel, "simulate", lambda seed, **kw: (Y, cand))
+    other = covsel.run_seed(4, n_perm=199)
+    assert other["first"] == row["first"] and other["selected"] == row["selected"]
+    assert other["kept"] == row["kept"]
+    assert other["cost"]["outcome"] != row["cost"]["outcome"]
 
 
 def _row(scenario, selected_r, first_planted, outcome, oracle):
@@ -66,7 +87,7 @@ def _row(scenario, selected_r, first_planted, outcome, oracle):
     cost = {arm: outcome for arm in covsel.ARMS}
     cost["oracle"] = oracle
     return dict(scenario=scenario, seed=0, first=first, selected=names, cost=cost,
-                joined={arm: 0.5 for arm in covsel.ARMS})
+                joined={arm: 0.5 for arm in covsel.ARMS}, kept={"u": False, "r": bool(selected_r)})
 
 
 def test_the_summary_counts_rates_and_compares_each_design_with_the_outcome_only_one():
@@ -78,6 +99,7 @@ def test_the_summary_counts_rates_and_compares_each_design_with_the_outcome_only
     assert out["a"]["cost"]["oracle"] == 3.0 and out["a"]["ratio"]["oracle"] == pytest.approx(3.0 / 3.0)
     assert out["a"]["wins"]["oracle"] == 0.5 and out["a"]["wins"]["outcome"] == 0.0
     assert out["b"]["ratio"]["outcome"] == 1.0 and out["a"]["joined"]["all"] == 0.5
+    assert out["a"]["kept"] == {"u": 0.0, "r": 0.5}
 
 
 # --- unit: the paths ------------------------------------------------------------------------------------------------
@@ -274,6 +296,17 @@ def test_a_partition_that_merges_a_chosen_ones_levels_is_not_chosen_after_it(sum
     assert [c.name for c in chosen] == ["four"]
 
 
+def test_equal_p_values_go_to_the_stronger_candidate():
+    """Two crossed splits, both past every draw: the one that separates the paths more is chosen first, whatever
+    the order the candidates are given in, and the other after it."""
+    strong = np.repeat([0, 1], 12)
+    weak = np.tile(np.repeat([0, 1], 6), 2)
+    V = (10.0 * strong + 2.0 * weak)[:, None] + np.random.default_rng(17).normal(0, 0.01, (24, 3))
+    for cands in ({"weak": weak, "strong": strong}, {"strong": strong, "weak": weak}):
+        chosen = covsel.select(V, cands, alpha=0.05, n_perm=199, rng=np.random.default_rng(18))
+        assert [c.name for c in chosen] == ["strong", "weak"]
+
+
 def test_each_step_divides_alpha_among_the_candidates_left():
     """With 39 draws the least p-value is 1/40: a clean split passes alone or beside one other candidate (alpha/2 =
     1/40) and fails beside two (alpha/3 < 1/40)."""
@@ -337,6 +370,50 @@ def test_within_the_blocks_the_design_is_the_cheapest_pairing():
         W = ((Z[idx][:, None, :] - Z[idx][None, :, :]) ** 2).sum(axis=2)
         want += [tuple(sorted((int(idx[a]), int(idx[b])))) for a, b in min_weight_matching(W)["pairs"]]
     assert sorted(covsel.design_pairs(Y, 6, labels)) == sorted(want)
+
+
+def _twins(diverge):
+    """Eight markets on one path with market i + 4 a near copy of market i over the first 6 periods; over the next
+    6, markets 4 to 7 move by diverge * (1, ..., 6)."""
+    rng = np.random.default_rng(19)
+    common = rng.normal(size=12).cumsum()
+    Y = common + rng.normal(0, 0.1, (8, 12))
+    Y[4:, :6] = Y[:4, :6] + rng.normal(0, 0.001, (4, 6))
+    Y[4:, 6:] += diverge * np.arange(1, 7)
+    return Y
+
+
+def test_the_check_keeps_blocks_that_lower_the_held_out_cost():
+    """The outcome-only design pairs each market with its near copy across the two halves, which then diverge;
+    the blocked design pairs within halves and wins on the held-out window, though it costs more on the fit window."""
+    Y = _twins(1.0)
+    halves = np.repeat([0, 1], 4)
+    plain, blocked = covsel.design_pairs(Y, 6, None), covsel.design_pairs(Y, 6, halves)
+    assert covsel.heldout_cost(Y, blocked, 6, 6) < covsel.heldout_cost(Y, plain, 6, 6)
+    assert np.array_equal(covsel.checked_blocks(Y, halves, 6, 6), halves)
+
+
+def test_the_check_drops_blocks_that_raise_the_held_out_cost():
+    """Markets 4 to 7 also move by (0, ..., 5) over the fit window, so the outcome-only design pairs within the
+    halves; blocks that each hold one market of the other half force two pairs across the halves, and the mean gap
+    of such a pair differs between the two windows."""
+    Y = _twins(1.0)
+    Y[4:, :6] += np.arange(6.0)
+    split = np.array([0, 1, 1, 1, 0, 0, 0, 1])
+    halves = np.repeat([0, 1], 4)
+    plain, blocked = covsel.design_pairs(Y, 6, None), covsel.design_pairs(Y, 6, split)
+    assert all(halves[a] == halves[b] for a, b in plain)
+    assert sum(halves[a] != halves[b] for a, b in blocked) == 2
+    assert covsel.heldout_cost(Y, blocked, 6, 6) > covsel.heldout_cost(Y, plain, 6, 6)
+    assert covsel.checked_blocks(Y, split, 6, 6) is None
+
+
+def test_the_check_keeps_no_blocks_that_change_nothing():
+    Y = _twins(0.0)
+    copies = np.array([0, 1, 2, 3, 0, 1, 2, 3])
+    assert covsel.design_pairs(Y, 6, copies) == covsel.design_pairs(Y, 6, None)
+    assert covsel.checked_blocks(Y, copies, 6, 6) is None
+    assert covsel.checked_blocks(Y, None, 6, 6) is None
 
 
 def test_held_out_cost_is_zero_for_markets_that_move_together_and_ignores_levels():

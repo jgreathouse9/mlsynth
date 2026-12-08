@@ -5,14 +5,17 @@
 A candidate partition of the markets (a region, or a covariate cut into equal-count bins) earns a block in the design
 only if its levels separate an outcome the outcome-only design cannot foresee, beyond what random partitions of the
 same sizes do. The test is Anand and Talbot's ("Automatic Selection of Partitioning Variables for Small Multiple
-Displays", IEEE TVCG 22(1), 2016; ``anand2016partitioning`` in SOURCES.md): a statistic per level of the partition,
-a z-score of each level against its permutation null, and the largest z as the partition's score (p. 4).
+Displays", IEEE Transactions on Visualization and Computer Graphics, the manuscript accepted 1 Aug. 2015;
+``anand2015partitioning`` in SOURCES.md): a statistic per level of the partition, a z-score of each level against
+its permutation null, and the largest z as the partition's score (p. 4).
 
 * The paths tested. :func:`heldout_paths` gives each market's path over a held-out window that follows the
   estimation window, less its estimation-window level. :func:`neighbour_residuals` takes from that the mean of the
   market's k nearest neighbours in the estimation window (Euclidean distance of the level-removed paths), so what
   remains is what the outcome's own history does not predict: a partition that only restates the history (markets
-  on one trend) separates the held-out paths but not their residuals.
+  on one trend) separates the held-out paths but not their residuals. The paper does not correct for correlation
+  between the patterns already in the input display and the partitioning variables, so it can choose a display that
+  shows a pattern already visible in the original plot (section 5, p. 7); the residuals are that correction here.
 * The statistic. For level l with n_l of the n markets, X_l = ||m_l - m||^2, the squared distance of the level's mean
   path from the mean of all markets; n_l X_l summed over the levels is the between-level sum of squares B.
 * The null. Under a random partition of the same sizes, the n_l markets of level l are a simple random sample without
@@ -31,8 +34,8 @@ a z-score of each level against its permutation null, and the largest z as the p
   is: a level whose mean path lies nearer the overall mean than random levels' do (z_l < 0) is a balanced level.
   After a partition is chosen, any candidate that merges its levels has X_l = 0 on the residual at every level, so
   |z| would score it as informative and choose it next; z does not.
-* Sequential selection. The paper does not correct for candidates that carry the same pattern (section 5, p. 7), and
-  notes that a sequence of partitionings, each conditional on those before it, is the extension (p. 7).
+* Sequential selection. The paper suggests sequences of partitionings, in which a choice "would be conditional on the
+  other previously used variables, as in model selection methods" (section 5, p. 7).
   :func:`select` tests every candidate, keeps the one with the least p-value if that p-value is at most alpha over
   the number of candidates still in play (Bonferroni, so the chance of choosing any irrelevant candidate at a step is
   at most alpha), takes the means of the cells of every chosen partition crossed out of the paths, and tests the rest
@@ -45,13 +48,22 @@ a z-score of each level against its permutation null, and the largest z as the p
   fit-window mean, and the cost is the mean of d_p^2. Under the design's fair coins the estimate of the window's mean
   effect is the mean of +-d_p, with variance (mean of d_p^2) / P, so two designs of the same P pairs compare as the
   square of the ratio of their standard errors.
+* The check. A partition that separates the held-out outcome need not lower a blocked design's cost: blocks of a
+  few markets each leave fewer close matches, and when the outcome's own structure is strong the matches lost cost
+  more than the blocks save. :func:`checked_blocks` keeps a selection's blocks only if the design blocked on them,
+  fitted on the estimation window, has a lower cost on the held-out window than the outcome-only design fitted on
+  the same window. Trimmed Match Design judges its pairs the same way, on an evaluation period that does not overlap
+  the period they were formed on, since judging them on the same data overstates their power (Chen, Longfils and
+  Remy, arXiv:2105.07060, sections 1 and 4.2; ``chen2021tmd`` in SOURCES.md).
 
 The simulation (:func:`simulate`): Y_it = alpha_i + visible lambda_i f_t + shock g_{c(i), t} + noise eps_it, with f a
 random walk shared by every market, lambda_i a market's loading on it, and g_c a random walk per planted level c that
 is zero in the estimation window and starts at its end. The candidates are the planted partition; a proxy of it with a
 quarter of the markets relabelled at random; the loadings cut into four equal-count bins (visible in the estimation
 window, so the outcome-only design already sees them); a random partition of unequal sizes; and a covariate of pure
-noise cut into four bins. :func:`run_seed` runs the selections and the five designs of :data:`ARMS` on one panel.
+noise cut into four bins. :func:`run_seed` runs the selections and the seven designs of :data:`ARMS` on one panel:
+the outcome alone, blocked on each path's selection (u, r), the same after the check, on the planted partition, and
+on every candidate crossed.
 """
 from __future__ import annotations
 
@@ -78,7 +90,7 @@ N_PERM = 999
 SUMMARIES = ("max", "mean", "between")
 SUMMARY = "max"
 CANDIDATES = ("planted", "proxy", "visible", "random", "noise_binned")
-ARMS = ("outcome", "selected_u", "selected_r", "oracle", "all")
+ARMS = ("outcome", "selected_u", "selected_r", "checked_u", "checked_r", "oracle", "all")
 TIE = 1e-10  # a draw within TIE of the observed summary (relative to 1 for z, to the total sum of squares for B) ties it
 
 
@@ -358,6 +370,16 @@ def heldout_cost(Y, pairs, n_fit, n_eval):
     return float(np.mean(d * d))
 
 
+def checked_blocks(Y, labels, n_est, n_held):
+    """labels, if the design blocked on them and fitted on the first n_est periods has a lower held-out cost over the
+    next n_held than the outcome-only design fitted on the same periods; None otherwise, and when labels is None."""
+    if labels is None:
+        return None
+    blocked = heldout_cost(Y, design_pairs(Y, n_est, labels), n_est, n_held)
+    plain = heldout_cost(Y, design_pairs(Y, n_est, None), n_est, n_held)
+    return labels if blocked < plain else None
+
+
 def simulate(seed, *, shock=SHOCK, visible=VISIBLE, noise=NOISE):
     """A panel of N_MARKETS markets over N_EST + N_HELD + N_EVAL periods and its candidate partitions (module
     docstring). The draws do not depend on shock, visible or noise, which only scale them."""
@@ -399,14 +421,17 @@ def run_seed(seed, *, n_perm=N_PERM, shock=SHOCK, visible=VISIBLE, noise=NOISE, 
     def blocks(names):
         return cross(*(cand[name] for name in names)) if names else None
 
-    designs = {"outcome": None, "selected_u": blocks(selected["u"][SUMMARY]),
-               "selected_r": blocks(selected["r"][SUMMARY]), "oracle": cand["planted"], "all": blocks(CANDIDATES)}
+    chosen = {key: blocks(selected[key][SUMMARY]) for key in ("u", "r")}
+    checked = {key: checked_blocks(Y, chosen[key], N_EST, N_HELD) for key in ("u", "r")}
+    designs = {"outcome": None, "selected_u": chosen["u"], "selected_r": chosen["r"], "checked_u": checked["u"],
+               "checked_r": checked["r"], "oracle": cand["planted"], "all": blocks(CANDIDATES)}
     cost, joined = {}, {}
     for arm, labels in designs.items():
         pairs = design_pairs(Y, N_FIT, labels)
         cost[arm] = heldout_cost(Y, pairs, N_FIT, N_EVAL)
         joined[arm] = float(np.mean([cand["planted"][a] != cand["planted"][b] for a, b in pairs]))
-    return dict(seed=seed, first=first, selected=selected, cost=cost, joined=joined)
+    kept = {key: checked[key] is not None for key in ("u", "r")}
+    return dict(seed=seed, first=first, selected=selected, cost=cost, joined=joined, kept=kept)
 
 
 SCENARIOS = {f"shock {shock} visible {visible}": dict(shock=shock, visible=visible)
@@ -417,7 +442,8 @@ def summarize(rows):
     """Per scenario: the share of seeds in which each candidate is selected (by path and summary) and in which its
     first-step p-value (by SUMMARY) is at most alpha over the number of candidates; each design's mean held-out cost,
     that mean over the outcome-only design's, the share of seeds in which it costs less than the outcome-only
-    design, and its mean share of pairs that join two planted levels."""
+    design, its mean share of pairs that join two planted levels, and the share of seeds in which the held-out
+    check kept each path's blocks."""
     out = {}
     for name in dict.fromkeys(r["scenario"] for r in rows):
         rs = [r for r in rows if r["scenario"] == name]
@@ -432,6 +458,7 @@ def summarize(rows):
             ratio={arm: cost[arm] / cost["outcome"] for arm in ARMS},
             wins={arm: float(np.mean([r["cost"][arm] < r["cost"]["outcome"] for r in rs])) for arm in ARMS},
             joined={arm: float(np.mean([r["joined"][arm] for r in rs])) for arm in ARMS},
+            kept={key: float(np.mean([r["kept"][key] for r in rs])) for key in ("u", "r")},
         )
     return out
 
@@ -464,6 +491,7 @@ def main(argv):  # pragma: no cover - the study run
             for summ in SUMMARIES:
                 log.info(f"selected, {key}, {summ}: "
                          + " ".join(f"{c} {s['selected'][key][summ][c]:.3f}" for c in CANDIDATES))
+        log.info(f"blocks kept by the check: u {s['kept']['u']:.3f}, r {s['kept']['r']:.3f}")
         for arm in ARMS:
             log.info(f"design {arm}: mean cost {s['cost'][arm]:.4f}, over outcome {s['ratio'][arm]:.3f}, "
                      f"below outcome in {s['wins'][arm]:.3f} of seeds, pairs joining planted levels "
