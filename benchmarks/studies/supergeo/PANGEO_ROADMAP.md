@@ -3018,6 +3018,32 @@ The plan, in order (each its own branch, test-first, with mutants):
    existing statistic, |sum w d|, and studentizing is not taken up; it stays a
    candidate if a design with more groups or another effect pattern shows a
    gap.
+   Measured again (2026-12-09, `inference_signflip_small.py`, logs in
+   `inference_signflip_small_results/`; K = 6 to 12, every coin outcome and
+   every flip, market sizes lognormal(0, sx) with sx = 0.5 and 1.0, weights
+   equal or the treated half's size, effects and imbalances both scaling with
+   size). The "conservative with varying effects" result above does not hold
+   in general. At K = 12, size weights, sx = 1.0 and a lift common to every
+   market (so a level effect proportional to size), the inverted interval
+   covers the weighted average with median 0.922, 59% of panels below 0.93,
+   minimum 0.500; the studentized statistics fail with it. A constant level
+   effect is exact in every cell. The `/rca` (`rca_signflip_small.py`,
+   `rca.log`, sections A to F) finds two conditions that fail only together:
+   one or two pairs carry the estimate's variance (contributing pairs,
+   (sum (w h)^2)^2 / sum (w h)^4, below about 2), and the dominant pair's
+   effect departs from the weighted average by 0.25 to 1 times its own
+   imbalance. The flipped statistic's variance is 1 + rho times the
+   estimate's on average over the coins, which is the conservative argument,
+   but it falls below the estimate's variance on individual coin outcomes, and
+   98.9% of rejections fall on those. The 5f design above missed it because
+   its effect spread was unrelated to the imbalance, so the dominant pair had
+   a small |m / h|. The lift interval (`effects.LiftInference`) is exact under
+   a constant lift and fails the same way under lifts that grow with size
+   (K = 12, size weights, sx = 1.0: median 0.908, 59% below 0.93). A count of
+   contributing pairs from the observed contrasts does not flag the failure
+   (coverage 0.937 to 0.947 in every bin). The interval is exact for a
+   constant effect and can under-cover the weighted average when few pairs
+   carry the variance.
 3. The leave-one-out standard error in place of the matched-pair one, reported
    beside the effective number of groups, with a warning when that number is
    small (the threshold set by the measurement above).

@@ -1,0 +1,49 @@
+# A. The two dials on the toy (K = 8, h = 1): coverage of the mean statistic / t_loo
+w1 \ rho1 | 0 | 0.25 | 0.5 | 1 | 1.5 | 2 | 3 | 6
+0.125 | contribution pairs 8.0 | 0.992/0.992 | 0.961/0.961 | 0.961/0.961 | 0.961/0.961 | 0.988/0.988 | 0.988/0.988 | 0.992/0.992 | 0.992/0.992
+0.300 | contribution pairs 2.9 | 0.992/0.992 | 0.965/0.965 | 0.965/0.965 | 0.961/0.961 | 0.988/0.992 | 0.992/0.992 | 1.000/1.000 | 1.000/1.000
+0.500 | contribution pairs 1.3 | 0.992/0.992 | 0.965/0.969 | 0.883/0.914 | 0.969/0.969 | 1.000/1.000 | 1.000/1.000 | 1.000/1.000 | 1.000/1.000
+0.700 | contribution pairs 1.1 | 0.992/0.992 | 0.883/0.859 | 0.500/0.969 | 0.500/0.500 | 1.000/1.000 | 1.000/1.000 | 1.000/1.000 | 1.000/1.000
+0.900 | contribution pairs 1.0 | 0.992/0.992 | 0.500/1.000 | 0.500/1.000 | 0.500/0.500 | 1.000/1.000 | 1.000/1.000 | 1.000/1.000 | 1.000/1.000
+
+# B-D. The incident's panels: K = 8, sizes lognormal(0, 1), weights in proportion to size, one lift (the log cell's seed; its median 0.875 is the reproduction check)
+reproduction: median coverage mean 0.875, t_loo 0.912
+
+# B. Per coin outcome: rejection rate of the mean statistic by the flip variance ratio r_s
+r_s in [0, 0.25): coins 0.007 of all, rejection rate 1.000, share of all rejections 0.045
+r_s in [0.25, 0.5): coins 0.052 of all, rejection rate 0.657, share of all rejections 0.202
+r_s in [0.5, 0.75): coins 0.160 of all, rejection rate 0.396, share of all rejections 0.376
+r_s in [0.75, 1): coins 0.242 of all, rejection rate 0.254, share of all rejections 0.366
+r_s in [1, 1.5): coins 0.396 of all, rejection rate 0.005, share of all rejections 0.011
+r_s in [1.5, 2): coins 0.084 of all, rejection rate 0.000, share of all rejections 0.000
+r_s in [2, 4): coins 0.054 of all, rejection rate 0.000, share of all rejections 0.000
+r_s in [4, inf): coins 0.006 of all, rejection rate 0.000, share of all rejections 0.000
+
+# C. Per panel: coverage of the mean statistic by contribution pairs and rho (median [n panels])
+contribution pairs \ rho | [0, 0.05) | [0.05, 0.2) | [0.2, 0.5) | [0.5, 1) | [1, inf)
+[0, 2) | 0.875 [46] | 0.844 [17] | 0.625 [6] | 0.500 [3] | - [0]
+[2, 3) | 0.934 [14] | 0.922 [5] | 0.930 [1] | - [0] | 1.000 [2]
+[3, 4) | 0.953 [1] | 0.969 [1] | - [0] | - [0] | 1.000 [1]
+[4, 6) | 0.961 [2] | 0.969 [1] | - [0] | - [0] | - [0]
+[6, 9) | - [0] | - [0] | - [0] | - [0] | - [0]
+correlation of coverage with: weight pairs 0.78, contribution pairs 0.51
+
+# D. Studentizing: the coin outcomes the mean and t_loo statistics reject
+rejected by mean 4304, by t_loo 3439, by both 3431, Jaccard 0.796
+
+# E. Phase 5f's design (inference_se.panel: Gamma(0.5) weights, tau = 1 + N(0, 1), h = 2 N(0, 1)) and this study's incident cell: rho and contribution pairs, median [Q1, Q3] over 2,000 panels
+5f K 10 Gamma(0.5) het 1: rho 0.16 [0.06, 0.37], contribution pairs 2.0
+5f K 20 Gamma(0.5) het 1: rho 0.19 [0.10, 0.38], contribution pairs 2.8
+incident K 8 size lift: rho 0.05 [0.02, 0.14], contribution pairs 1.4
+incident K 12 size lift: rho 0.06 [0.03, 0.15], contribution pairs 1.6
+# done in 2 s
+
+# F. Coverage of the mean statistic by the observed contributing pairs, every coin of every panel at K = 6, 8, 10 (all weights, sx and patterns of the coverage log, the log's seeds)
+observed pairs [1, 1.5): share of coins 0.153, coverage 0.944
+observed pairs [1.5, 2): share of coins 0.193, coverage 0.940
+observed pairs [2, 2.5): share of coins 0.159, coverage 0.947
+observed pairs [2.5, 3): share of coins 0.126, coverage 0.947
+observed pairs [3, 4): share of coins 0.209, coverage 0.944
+observed pairs [4, 6): share of coins 0.148, coverage 0.937
+observed pairs [6, 11): share of coins 0.013, coverage 0.929
+below 2.5: share 0.504, coverage 0.944; at 2.5 or more: coverage 0.942
