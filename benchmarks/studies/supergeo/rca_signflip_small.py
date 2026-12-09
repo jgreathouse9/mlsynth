@@ -147,5 +147,50 @@ def main(argv):  # pragma: no cover - the study run
     say(f"# done in {time.perf_counter() - t0:.0f} s\n")
 
 
-if __name__ == "__main__":  # pragma: no cover - the study run
+if __name__ == "__main__" and len(sys.argv) == 2:  # pragma: no cover - the study run
     main(sys.argv)
+
+
+def observed_pairs(w, d) -> np.ndarray:
+    """The effective number of contributing pairs from the observed contrasts alone, per row of d:
+    (sum_k c_k)^2 / sum_k c_k^2 with c_k = (w_k (d_k - att))^2. A diagnostic PANGEO could report."""
+    w, d = np.asarray(w, float), np.atleast_2d(np.asarray(d, float))
+    c = (w * (d - (d @ w)[:, None])) ** 2
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(c.sum(1) > 0, c.sum(1) ** 2 / np.sum(c ** 2, axis=1), 1.0)
+
+
+def diagnostic(argv):  # pragma: no cover - the study run
+    """F. Per coin outcome over every panel of K = 6, 8, 10 (100 panels a cell, every weights / sx / pattern of
+    the coverage log, the log's seeds): coverage of the mean statistic given the observed contributing pairs."""
+    edges = [1, 1.5, 2, 2.5, 3, 4, 6, 11]
+    hit = np.zeros(len(edges) - 1)
+    tot = np.zeros(len(edges) - 1)
+    for K in (6, 8, 10):
+        signs = isf.all_signs(K)
+        for sx in (0.5, 1.0):
+            for wt in sfs.WEIGHTS:
+                for pat in sfs.PATTERNS:
+                    seed = (20261209 + 1000 * K + 100 * int(10 * sx) + 10 * sfs.WEIGHTS.index(wt)
+                            + sfs.PATTERNS.index(pat))
+                    rng = np.random.default_rng(seed)
+                    for _ in range(100):
+                        w, tau, h, _ = sfs.panel(K, sx, pat, wt, rng)
+                        cov = ~rejections(w, tau, h, "mean")
+                        q = observed_pairs(w, tau + signs * h)
+                        b = np.clip(np.searchsorted(edges, q, side="right") - 1, 0, len(edges) - 2)
+                        np.add.at(hit, b, cov)
+                        np.add.at(tot, b, 1)
+    with open(argv[1], "a", buffering=1) as out:
+        out.write("\n# F. Coverage of the mean statistic by the observed contributing pairs, every coin of every "
+                  "panel at K = 6, 8, 10 (all weights, sx and patterns of the coverage log, the log's seeds)\n")
+        for lo, hi, a, n in zip(edges[:-1], edges[1:], hit, tot):
+            out.write(f"observed pairs [{lo:g}, {hi:g}): share of coins {n / tot.sum():.3f}, coverage "
+                      f"{a / max(n, 1):.3f}\n")
+        below = tot[:3].sum()
+        out.write(f"below 2.5: share {below / tot.sum():.3f}, coverage {hit[:3].sum() / max(below, 1):.3f}; "
+                  f"at 2.5 or more: coverage {hit[3:].sum() / max(tot[3:].sum(), 1):.3f}\n")
+
+
+if __name__ == "__main__" and len(sys.argv) > 2 and sys.argv[2] == "diagnostic":  # pragma: no cover
+    diagnostic(sys.argv)

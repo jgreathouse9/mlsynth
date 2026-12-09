@@ -37,3 +37,13 @@ rejected by mean 4304, by t_loo 3439, by both 3431, Jaccard 0.796
 incident K 8 size lift: rho 0.05 [0.02, 0.14], contribution pairs 1.4
 incident K 12 size lift: rho 0.06 [0.03, 0.15], contribution pairs 1.6
 # done in 2 s
+
+# F. Coverage of the mean statistic by the observed contributing pairs, every coin of every panel at K = 6, 8, 10 (all weights, sx and patterns of the coverage log, the log's seeds)
+observed pairs [1, 1.5): share of coins 0.153, coverage 0.944
+observed pairs [1.5, 2): share of coins 0.193, coverage 0.940
+observed pairs [2, 2.5): share of coins 0.159, coverage 0.947
+observed pairs [2.5, 3): share of coins 0.126, coverage 0.947
+observed pairs [3, 4): share of coins 0.209, coverage 0.944
+observed pairs [4, 6): share of coins 0.148, coverage 0.937
+observed pairs [6, 11): share of coins 0.013, coverage 0.929
+below 2.5: share 0.504, coverage 0.944; at 2.5 or more: coverage 0.942
