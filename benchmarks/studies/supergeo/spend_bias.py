@@ -182,7 +182,7 @@ def cap_table(log, quick):
         frac = math.ceil(frac * 1e4) / 1e4          # rounded up, so the least reachable cap stays reachable
         cap = frac * total
         t0 = time.perf_counter()
-        with mp.get_context("fork").Pool(1) as pool:
+        with mp.get_context("spawn").Pool(1) as pool:
             job = pool.apply_async(_capped, (idx, ypre, spend, cap))
             try:
                 chosen, refused = job.get(timeout=CAP_SECONDS)
