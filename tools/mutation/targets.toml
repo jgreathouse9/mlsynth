@@ -28382,8 +28382,8 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "interval-drops-the-degrees-of-freedom-factor"
-  find = "    h = c * c * (n - 2 * m) / (n - 2 * m - 1)\n    return _hull_rows("
-  replace = "    h = c * c\n    return _hull_rows("
+  find = "    h = c * c * (n - 2 * m) / (n - 2 * m - 1)\n    qa = np.array("
+  replace = "    h = c * c\n    qa = np.array("
   models = "the region |T| <= c of eq. (5.7) with the (n - 2m) / (n - 2m - 1) factor of the variance dropped, an interval narrower than the one the paper and the reference report"
 
   [[target.mutant]]
