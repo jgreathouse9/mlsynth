@@ -814,8 +814,8 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
         warnings.warn(
             f"PANGEO: {str(level)!r} has {n_eff:.1f} effective pairs (1 / sum of squared weights), fewer than "
             f"{FEW_EFFECTIVE_PAIRS}; the t interval (ci_lower, ci_upper) may under-cover there. The interval from "
-            "inverting the sign-flip test (ci_lower_inverted, ci_upper_inverted) covered at its level in "
-            "simulation at any number of pairs.", PangeoFewPairsWarning, stacklevel=3)
+            "inverting the sign-flip test (ci_lower_inverted, ci_upper_inverted) is exact at any number of pairs "
+            "when the effect is the same in every pair.", PangeoFewPairsWarning, stacklevel=3)
 
     return RandomizationInference(
         level=str(level), att=att, se_pair=se, ci_lower=ci_lower,
