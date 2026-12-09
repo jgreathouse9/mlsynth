@@ -48,6 +48,7 @@ from ..utils.pangeo_helpers.pipeline import run_pangeo
 from ..utils.pangeo_helpers.plotter import plot_pangeo
 from ..utils.pangeo_helpers.power import power_with_budget
 from ..utils.pangeo_helpers.setup import build_post_matrix, prepare_pangeo_inputs
+from ..utils.pangeo_helpers.budget import BudgetLimits
 from ..utils.pangeo_helpers.spend import compute_spend_balance, market_spend
 from ..utils.pangeo_helpers.structures import PangeoResults
 from ..utils.pangeo_helpers.trimmed_power import simulate_trimmed_power
@@ -138,6 +139,11 @@ class PANGEO:
             spend_gap = None
             if self.config.max_pair_spend_gap is not None:     # the config refuses the gap without spend_col
                 spend_gap = (design_spend, self.config.max_pair_spend_gap)
+            budget = None
+            limits = BudgetLimits(cap=self.config.budget_cap, floor=self.config.budget_floor,
+                                  max_sd=self.config.max_cut_sd)
+            if limits.active:                                  # the config refuses limits without spend_col
+                budget = (design_spend, limits)
             exclusion_spend = None
             if self.config.exclude_pairs != 0 and self.config.spend_col is not None:
                 exclusion_spend, labels = build_post_matrix(
@@ -185,6 +191,7 @@ class PANGEO:
                 verbose=self.config.verbose,
                 borders=borders,
                 spend_gap=spend_gap,
+                budget=budget,
                 exclude_pairs=self.config.exclude_pairs,
                 exclusion_method=self.config.exclusion_method,
                 max_excluded_share=self.config.max_excluded_share,

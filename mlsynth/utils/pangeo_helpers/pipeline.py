@@ -17,6 +17,7 @@ from typing import Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
 
 from ...exceptions import MlsynthDataError
+from . import budget as _budget
 from . import columns as _columns
 from .columns import score_columns, solve_exact
 from .mip import solve_partition
@@ -31,7 +32,7 @@ from .setup import PangeoInputs
 from . import cover as _cover
 from . import strata as _strata
 from . import streamed as _streamed
-from .structures import (ArmDesign, AutomaticStrataReport, MipSolveReport, PangeoExcludedUnitWarning,
+from .structures import (ArmDesign, AutomaticStrataReport, BudgetLimitsReport, MipSolveReport, PangeoExcludedUnitWarning,
                          PangeoNoDesignError, PangeoResults, StrataPriceReport, SupergeoPair)
 
 # The most markets one neighbourhood re-solve of the automatic strata holds (never more than two strata): 32, the
@@ -338,6 +339,33 @@ def _check_spend_gaps(chosen, spend_gap, unit_names, where: str, proved: bool, q
             f"(max_stratum_size, certify_past_column_limit).")
 
 
+def _check_budget_input(budget, inputs, max_supergeo_size, exclude_pairs, checked: bool):
+    """``budget`` as ``(spend, limits)``: one finite, nonnegative spend per panel market and a
+    :class:`.budget.BudgetLimits`, None when no limit is set. The limits act on each arm as one problem, so strata and
+    exclusion are refused. Unless ``checked`` (an inner design of the Q sweep, checked by the outer call), a cap or a
+    floor no design of some arm can meet raises ``MlsynthConfigError`` (:func:`.budget.check_reachable`); an arm of
+    pairs with an odd count leaves one market out, which the automatic choice of Q may use."""
+    from ...exceptions import MlsynthConfigError
+
+    spend, limits = budget
+    if not limits.active:
+        return None
+    S = np.asarray(spend, dtype=float)
+    if S.shape != (inputs.Y.shape[0],):
+        raise MlsynthConfigError(f"budget needs one spend per panel market, {inputs.Y.shape[0]}; got shape {S.shape}.")
+    if not np.all(np.isfinite(S)) or np.any(S < 0.0):
+        raise MlsynthDataError("The design's spends must be finite and nonnegative.")
+    for name, on in (("strata", bool(inputs.cells)), ("exclude_pairs", exclude_pairs != 0)):
+        if on:
+            raise MlsynthConfigError(f"{limits.named()} limit each arm's cut as one problem and are not built with "
+                                     f"{name}.")
+    if not checked:
+        for arm, idx in inputs.arm_units.items():
+            leave = idx.size % 2 == 1 and max_supergeo_size in (None, 1)
+            _budget.check_reachable(S[idx], limits, leave_one_out=leave, where=f"arm {arm!r}")
+    return S, limits
+
+
 def _warn_excluded(arm, n_units: int, excluded) -> None:
     """Name each market left out of an arm's design, as a PangeoExcludedUnitWarning."""
     for unit in excluded:
@@ -507,6 +535,8 @@ def run_pangeo(
     exclusion_method: str = "nested",
     max_excluded_share: float = 0.25,
     exclusion_spend: Optional[np.ndarray] = None,
+    budget: Optional[Tuple[np.ndarray, "_budget.BudgetLimits"]] = None,
+    budget_checked: bool = False,
 ) -> PangeoResults:
     """Design parallel supergeo pairs within each arm.
 
@@ -623,6 +653,21 @@ def run_pangeo(
         :class:`.structures.PangeoNoDesignError` when proved optimal at zero
         gap and ``MlsynthEstimationError`` otherwise; the automatic choice of
         Q skips a Q with no such design.
+    budget : tuple, optional
+        ``(spend, limits)``: one nonnegative spend per panel market (rows of
+        ``inputs.Y``, summed over the design window) and a
+        :class:`.budget.BudgetLimits` on each arm's go-dark cut. Each arm is
+        designed without the limits, and the design is kept when it meets
+        them; otherwise the arm is re-designed by
+        :func:`.budget.design_within_limits`. ``results.budget_limits`` reports
+        each arm. A cap or floor no design of an arm meets raises
+        ``MlsynthConfigError``; limits no design meets at this Q raise
+        :class:`.structures.PangeoNoDesignError`, and the automatic choice of Q
+        skips that Q. Not built with strata, exclusion, or arms past the exact
+        path's size (``MAX_COLUMNS``, ``max_stratum_size``).
+    budget_checked : bool
+        Set by the Q sweep for its inner designs, whose reachability the outer
+        call checked.
     compare_unstratified : bool
         With strata, also design every arm across all its markets, at the Q
         the stratified design used and every other setting the same, and
@@ -685,6 +730,8 @@ def run_pangeo(
                                  covariate_weights=covariate_weights)
     if spend_gap is not None:
         spend_gap = _check_spend_gap_input(spend_gap, inputs.Y.shape[0])
+    if budget is not None:
+        budget = _check_budget_input(budget, inputs, max_supergeo_size, exclude_pairs, budget_checked)
     if exclude_pairs != 0:
         _check_exclusion_scope(inputs, max_supergeo_size, mip_backend, borders, spend_gap, exclusion_spend,
                                exclude_pairs)
@@ -710,7 +757,7 @@ def run_pangeo(
             max_stratum_size=max_stratum_size,
             seed_exact_search=seed_exact_search,
             certify_past_column_limit=certify_past_column_limit,
-            verbose=verbose, borders=borders, spend_gap=spend_gap,
+            verbose=verbose, borders=borders, spend_gap=spend_gap, budget=budget,
         )
     if max_supergeo_size < 1:
         from ...exceptions import MlsynthConfigError
@@ -887,8 +934,41 @@ def run_pangeo(
                                        method=exclusion_method)
         return chosen, dict(diag, exclusion_criterion=[float(c) for c in curve])
 
+    def _budget_fits_the_exact_path(idx, arm):
+        """The limits re-solve an arm whole, so an arm the exact path splits into automatic strata is refused."""
+        if pairs_path:
+            return
+        from ...exceptions import MlsynthConfigError
+
+        too_many = _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS
+        if too_many or (max_stratum_size is not None and idx.size > max_stratum_size):
+            # Inside the Q sweep this Q is skipped (PangeoNoDesignError); asked for, it is refused.
+            raise (PangeoNoDesignError if budget_checked else MlsynthConfigError)(
+                f"PANGEO: {budget[1].named()} re-design arm {arm!r} whole, and its {idx.size} markets at "
+                f"max_supergeo_size={max_supergeo_size} go to automatic strata (max_stratum_size={max_stratum_size}, "
+                f"or more groups than MAX_COLUMNS); lower max_supergeo_size or drop max_stratum_size.")
+
+    def _within_budget(idx, arm, chosen, diag, report):
+        """The arm's design kept when it meets the limits, else re-designed with them; and its report."""
+        spend, limits = budget
+        cost_free = math.fsum(float(g["score"]) for g in chosen)
+        binding = _budget.broken_limits(chosen, spend, limits)
+        if binding:
+            chosen, diag = _budget.design_within_limits(
+                idx, Y[:, e_idx], max_supergeo_size, spend, limits, min_pairs=cell_min_pairs,
+                backend=mip_backend, mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap, where=f"arm {arm!r}",
+                objective=objective, weights=weights, cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
+                unit_weights=uw, borders=borders, spend_gap=spend_gap)
+            report = MipSolveReport.from_diagnostics(diag)
+        most, least, sd = _budget.design_cut(chosen, spend)
+        rep = BudgetLimitsReport(
+            budget_cap=limits.cap, budget_floor=limits.floor, max_cut_sd=limits.max_sd, most=most, least=least,
+            sd=sd, binding=binding, cost=math.fsum(float(g["score"]) for g in chosen), cost_unconstrained=cost_free)
+        return chosen, diag, report, rep
+
     arm_designs = {}
     assignment = {}
+    budget_reports = {}
     solver_diagnostics = {}
     mip_reports = {}
     stratum_reports = {}
@@ -901,7 +981,12 @@ def run_pangeo(
     cell_min_pairs = 1 if stratified else min_pairs
     for arm, idx in inputs.arm_units.items():
         if not stratified:
+            if budget is not None:
+                _budget_fits_the_exact_path(idx, arm)
             chosen, solver_diagnostics[arm], report, auto, heuristic = design_units(idx, f"arm {arm!r}")
+            if budget is not None:
+                chosen, solver_diagnostics[arm], report, budget_reports[arm] = _within_budget(
+                    idx, arm, chosen, solver_diagnostics[arm], report)
             _check_halves_apart(chosen, borders, unit_names, f"arm {arm!r}",
                                 _proved(solver_diagnostics[arm], mip_rel_gap, mip_abs_gap), max_supergeo_size)
             _check_spend_gaps(chosen, spend_gap, unit_names, f"arm {arm!r}",
@@ -1062,6 +1147,7 @@ def run_pangeo(
             popmusic_work_limit=popmusic_work_limit,
             certify_past_column_limit=certify_past_column_limit,
             verbose=verbose, borders=borders, spend_gap=spend_gap,
+            budget=budget, budget_checked=True,
         )
         metadata["q_sweep"], _ = _sweep_designs(
             inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs)
@@ -1081,6 +1167,7 @@ def run_pangeo(
         stratum_reports=stratum_reports,
         merged_strata={arm: dict(record) for arm, record in inputs.merged_strata.items()},
         automatic_strata=dict(automatic),
+        budget_limits=budget_reports,
     )
 
 
@@ -1251,6 +1338,7 @@ def _auto_select_q(
     verbose: bool = False,
     borders: Optional[np.ndarray] = None,
     spend_gap: Optional[Tuple[np.ndarray, float]] = None,
+    budget: Optional[Tuple[np.ndarray, "_budget.BudgetLimits"]] = None,
 ) -> PangeoResults:
     """Choose Q automatically from a sweep over feasible sizes.
 
@@ -1284,6 +1372,7 @@ def _auto_select_q(
         seed_exact_search=seed_exact_search,
         certify_past_column_limit=certify_past_column_limit,
         verbose=verbose, borders=borders, spend_gap=spend_gap,
+        budget=budget, budget_checked=True,
     )
     refused = []
     sweep, results = _sweep_designs(

@@ -12,7 +12,7 @@ not a treatment effect.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
@@ -495,6 +495,40 @@ class SpendBalance:
     arms: Dict[Any, SpendBalanceReport] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class BudgetLimitsReport:
+    """One arm's go-dark budget limits and how its design meets them (``budget_cap``, ``budget_floor``,
+    ``max_cut_sd``; :mod:`.budget`).
+
+    The arm is designed without the limits first. A design that meets them is optimal with them and is kept
+    (``binding`` empty, ``cost`` equal to ``cost_unconstrained``); otherwise the arm is re-designed through the
+    exact-cover program with one row per limit, and ``binding`` names the limits that design broke.
+
+    Attributes
+    ----------
+    budget_cap, budget_floor, max_cut_sd : float or None
+        The limits, in ``spend_col`` summed over the design window; None when not set.
+    most, least, sd : float
+        The returned design's cut over the assignments: its largest, its smallest and its standard deviation
+        (:class:`SpendBalanceReport`'s ``most``, ``least`` and ``sd``).
+    binding : tuple of str
+        The limits the design without them broke, by name. Empty when it met them all.
+    cost, cost_unconstrained : float
+        The design cost of the returned design and of the design without the limits; their difference is the
+        price of the limits in the design's objective.
+    """
+
+    budget_cap: Optional[float]
+    budget_floor: Optional[float]
+    max_cut_sd: Optional[float]
+    most: float
+    least: float
+    sd: float
+    binding: Tuple[str, ...]
+    cost: float
+    cost_unconstrained: float
+
+
 # --------------------------------------------------------------------------
 # Trimmed Match (Chen and Au 2022) on a level's pairs: trimmed_match.py
 # --------------------------------------------------------------------------
@@ -688,7 +722,11 @@ class PangeoResults(DesignResult):
     spend_balance : SpendBalance or None
         With ``spend_col``: how the treated halves' spend over the design
         window varies with the coins, for the program and for each arm
-        (:class:`SpendBalanceReport`). None without ``spend_col``.
+        (:class:`SpendBalanceReport`). None without ``spend_col``.    budget_limits : dict
+        ``{arm_label: BudgetLimitsReport}`` when the config sets
+        ``budget_cap``, ``budget_floor`` or ``max_cut_sd``: each arm's
+        limits on its go-dark cut, which of them changed its design, and
+        the design cost they added. Empty without them.
     """
 
     arm_designs: Dict[Any, ArmDesign] = Field(default_factory=dict)
@@ -704,6 +742,7 @@ class PangeoResults(DesignResult):
     strata_price: Dict[Any, StrataPriceReport] = Field(default_factory=dict)
     border_share: Dict[Any, BorderShareReport] = Field(default_factory=dict)
     spend_balance: Optional[SpendBalance] = None
+    budget_limits: Dict[Any, BudgetLimitsReport] = Field(default_factory=dict)
 
     class Config:
         arbitrary_types_allowed = True

@@ -108,6 +108,12 @@ class PANGEOConfig(BaseModel):
         ``|S_T - S_C| <= tau (S_T + S_C)``, so the treated half holds between
         ``(1 - tau)/2`` and ``(1 + tau)/2`` of its pair's spend whatever its
         coin. Needs ``spend_col``. Off by default.
+    budget_cap, budget_floor, max_cut_sd : float, optional
+        Limits on each arm's go-dark cut over every assignment: at most
+        ``budget_cap``, at least ``budget_floor``, standard deviation at most
+        ``max_cut_sd``, in ``spend_col`` summed over the design window. Each
+        arm is designed without them first and re-designed with them only when
+        its design breaks one (``results.budget_limits``). Need ``spend_col``.
     """
 
     class Config:
@@ -320,6 +326,29 @@ class PANGEOConfig(BaseModel):
                     "skipped by the automatic choice of Q; a design with no such "
                     "split for some group raises. Needs spend_col; None leaves "
                     "the design as without spend.")
+    budget_cap: Optional[float] = Field(
+        default=None, ge=0.0, allow_inf_nan=False,
+        description="The most a go-dark may cut from each arm, in spend_col "
+                    "summed over the design window: every assignment's treated "
+                    "halves spend at most this, sum_k max(S_k+, S_k-) <= cap. "
+                    "Each arm is designed without it first and kept when it "
+                    "meets it; otherwise re-designed through the exact-cover "
+                    "program with the row. A cap below half an arm's spend "
+                    "admits no design and raises. Needs spend_col.")
+    budget_floor: Optional[float] = Field(
+        default=None, ge=0.0, allow_inf_nan=False,
+        description="The least a go-dark must cut from each arm (for power), "
+                    "in spend_col summed over the design window: every "
+                    "assignment's treated halves spend at least this, "
+                    "sum_k min(S_k+, S_k-) >= floor. Applied as budget_cap is. "
+                    "A floor above half an arm's spend admits no design and "
+                    "raises. Needs spend_col.")
+    max_cut_sd: Optional[float] = Field(
+        default=None, ge=0.0, allow_inf_nan=False,
+        description="The largest standard deviation of each arm's go-dark cut "
+                    "over the coins, sqrt(sum_k g_k^2) / 2 with g_k the gap "
+                    "between pair k's halves' spend over the design window. "
+                    "Applied as budget_cap is. Needs spend_col.")
     exclude_pairs: Union[int, Literal["cv"]] = Field(
         default=0,
         description="Pairs of each arm left out of the experiment at design "
@@ -658,6 +687,22 @@ class PANGEOConfig(BaseModel):
         """The halves' spends are read from ``spend_col``."""
         if self.max_pair_spend_gap is not None and self.spend_col is None:
             raise ValueError("max_pair_spend_gap needs spend_col: the spend each pair's halves are balanced on.")
+        return self
+
+    @model_validator(mode="after")
+    def _budget_limits_scope(self) -> "PANGEOConfig":
+        """The limits read each arm's cut from ``spend_col``, and act on the arm as one problem."""
+        given = [n for n in ("budget_cap", "budget_floor", "max_cut_sd") if getattr(self, n) is not None]
+        if not given:
+            return self
+        if self.spend_col is None:
+            raise ValueError(f"{', '.join(given)} need spend_col: the spend a go-dark cuts.")
+        if self.budget_cap is not None and self.budget_floor is not None and self.budget_floor > self.budget_cap:
+            raise ValueError(f"budget_floor={self.budget_floor} is above budget_cap={self.budget_cap}.")
+        for name, on in (("strata", self.strata is not None), ("exclude_pairs", self.exclude_pairs != 0)):
+            if on:
+                raise ValueError(f"{', '.join(given)} limit each arm's cut as one problem and are not built with "
+                                 f"{name}.")
         return self
 
     @model_validator(mode="after")

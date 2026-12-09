@@ -139,6 +139,28 @@ def covariate_imbalance(
     return float((weights * smd ** 2).sum())
 
 
+def score_split(
+    Ypre: np.ndarray, side_a, side_b, objective: str = "ss_res",
+    weights: Optional[np.ndarray] = None,
+    cov: Optional[np.ndarray] = None,
+    cov_scales: Optional[np.ndarray] = None,
+    cov_weights: Optional[np.ndarray] = None,
+    unit_weights: Optional[np.ndarray] = None,
+) -> float:
+    """The cost of one split of a group into halves ``side_a`` and ``side_b`` (rows of ``Ypre``): the ``objective``
+    (:func:`split_cost`, or :func:`supergeo_total`) plus the covariate imbalance when ``cov`` is given. The arguments
+    are :func:`best_split`'s, which takes the least of this over a group's splits."""
+    if objective == "supergeo_total":
+        s = supergeo_total(Ypre, side_a, side_b)
+    else:
+        s = split_cost(_wavg(Ypre, side_a, unit_weights), _wavg(Ypre, side_b, unit_weights),
+                       objective=objective, weights=weights)
+    if cov is not None:
+        s += covariate_imbalance(_wavg(cov, side_a, unit_weights), _wavg(cov, side_b, unit_weights),
+                                 cov_scales, cov_weights)
+    return s
+
+
 def best_split(
     members: np.ndarray, Ypre: np.ndarray, max_size: int,
     objective: str = "ss_res", weights: Optional[np.ndarray] = None,
@@ -196,19 +218,8 @@ def best_split(
             side_a = [first] + list(combo)
             set_a = set(side_a)
             side_b = [u for u in members if u not in set_a]
-            if objective == "supergeo_total":
-                s = supergeo_total(Ypre, side_a, side_b)
-            else:
-                mean_a = _wavg(Ypre, side_a, unit_weights)
-                mean_b = _wavg(Ypre, side_b, unit_weights)
-                s = split_cost(mean_a, mean_b, objective=objective,
-                               weights=weights)
-            if cov is not None:
-                s += covariate_imbalance(
-                    _wavg(cov, side_a, unit_weights),
-                    _wavg(cov, side_b, unit_weights),
-                    cov_scales, cov_weights,
-                )
+            s = score_split(Ypre, side_a, side_b, objective=objective, weights=weights, cov=cov,
+                            cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights)
             if s < best[0]:
                 best = (s, side_a, side_b)
     return best

@@ -2869,6 +2869,24 @@ whichever half each coin treats.
   matcher otherwise. A design proved optimal at zero gap that still breaks the
   gap raises `PangeoNoDesignError`, and the automatic choice of Q skips such a
   Q. Next: the cap, floor and spread rows.
+- Built, step 2 (`budget_cap`, `budget_floor`, `max_cut_sd`;
+  `pangeo_helpers/budget.py`, `results.budget_limits`): the cap, floor and
+  spread rows, each applied to every arm's own go-dark cut. The unconstrained
+  design is solved first and kept when it already meets the limits; otherwise
+  the arm is re-solved by the exact-cover MIP with three rows over
+  (group, split) columns: sum max(S+, S-) x <= cap, sum min(S+, S-) x >= floor,
+  sum g^2 x <= 4 sd^2. A group's splits are enumerated and Pareto-pruned on
+  (score, |g|), which is exact because max, min and g^2 are monotone in |g| at
+  a fixed group total; an odd arm at Q = 1 gets one zero-cost singleton column
+  per market and a row allowing at most one. A cap below half the arm's spend,
+  or a floor above half, is refused at configuration (with the leave-one-out
+  bound for an odd arm); inside the automatic choice of Q an infeasible Q
+  raises `PangeoNoDesignError` and is skipped. Each arm reports its cut's
+  most, least and sd, the binding limits and the cost against the
+  unconstrained design. Strata and `exclude_pairs` are refused with the
+  limits. On the docs' 12-market panel a cap at 0.55 of the spend moves the
+  most the cut can reach from 0.61 to 0.50 at 1.506x the unconstrained cost.
+  Next: the Lagrangian matcher for pairs, then the certified-search bounds.
 
 ### Phase 5f: inference for the design's estimate (added 2026-12-02)
 
