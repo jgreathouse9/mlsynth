@@ -2941,6 +2941,22 @@ whichever half each coin treats.
   at 16 markets, 13 s at 24, 597 s at 40, and 444 s to refuse an
   unreachable cap at 32 (78,483 to 191,641 columns). The certified-search
   bounds are next, at Q >= 2.
+- Measured, the Q = 2 bound under a cap (2026-12-09): not built. The bound
+  the certified search would need is max over lambda >= 0 of min over exact
+  covers of (c + lambda a) x - lambda cap, with a the larger half's spend of
+  each group, found by bisection on its subgradient; each inner min is a
+  HiGHS MIP over every column, the model built once and its costs changed
+  per lambda (same arms as above, cap at 0.55 of the spend, one thread).
+
+  | markets | optimum | LP with the cap row | Lagrangian bound | time |
+  | --- | --- | --- | --- | --- |
+  | 24 | 0.26531 | 0.24724 (gap 6.8%) | 0.26503 (gap 0.1%) | 177 s |
+  | 40 | 0.39047 | 0.32126 (gap 17.7%) | 0.36239 (gap 7.2%) | 3,699 s, stopped at 17 steps |
+
+  At 40 markets the bound closes 60% of the LP's gap and each step costs a
+  full MIP (3 minutes), so the bound costs several times the solve it would
+  prune. Budget limits at Q >= 2 stay on the program, and past about 30
+  markets they are slow; that is documented, not built around.
 - Measured, acceptance (2026-12-09; `spend_bias.py`, tables in
   `spend_bias_results/results_bias.md` and `results_cap.md`): the go-dark bias
   and the cap. Neither `spend_change` nor a bias report is built.
