@@ -4158,10 +4158,36 @@ Recorded from discussion, not designed or measured.
 - Time-varying covariate paths. Each pre-period covariate path enters a group's
   cost as a standardised, level-removed gap, weighted per covariate, chosen on
   the held-out window. Still one precomputed cost per group.
-- Size bands or size tiers. A group allowed only when its largest-to-smallest
-  population ratio is under a bound (pruned before scoring), or disjoint
-  population tiers. At 211 markets and Q = 2 the arm has 81.8 million groups;
-  four tiers of about 53 have 1.27 million in all, within `MAX_COLUMNS`.
+- Size tiers, measured (2026-12-09; `size_tiers.py`), not built. Markets sorted
+  by the standard deviation of their demeaned design-window path and cut into
+  S tiers of near-equal count, each tier designed alone (Q = 2), against the
+  unstratified exact design. Eleven panels of 75 markets: seven size-mixed
+  public count panels (kept local; half the markets large, half small, scale
+  ranges 778 to 39,992 times) and four simulated ones (`grouped`, three latent
+  random-walk paths, market scales exp(N(0, s)) with s = 1 and 2, seeds 0 and
+  1; `size_tiers_results/grouped.jsonl`). Design on the first 48 periods,
+  held-out cost on the last 12, same groups and splits.
+  - The unstratified design was proved on all eleven, in 8 to 385 s (median
+    85 s), so at 75 markets tiers buy no tractability. On 4 December the same
+    count panels' unstratified search ran past 900 s on four of the six run
+    then; the code has changed since (POPMUSIC on the start design, #1229 and
+    #1234, among other changes).
+  - Cost over the unstratified design, geometric mean [range] over the eleven:
+    S = 2, in-sample 1.029 [1.002, 1.094], held-out 1.043 [1.003, 1.127],
+    lower held-out on 0 of 11; S = 3, 1.105 and 1.036 [0.839, 1.281], lower on
+    5; S = 4, 1.237 and 1.060 [0.824, 1.344], lower on 4. The held-out window
+    is 12 periods, so the scatter at S = 3 and 4 is mostly noise; S = 2, the
+    tightest, is never better.
+  - Tiers do not balance the halves' sizes: the mean over groups of
+    |sum of A's levels - sum of B's levels| / (sum of both) rises by 0.035 to
+    0.040 on average. The exact design already pairs on scale, since a large
+    market's path cannot be matched by a small one's.
+  - A user who wants tiers can pass a tier column as `strata` today. Past
+    `MAX_COLUMNS` (81.8 million groups at 211 markets and Q = 2) the automatic strata of phase 4b
+    already split the arm, and their re-solves repair the boundaries, which
+    fixed tiers cannot. Size bands (a largest-to-smallest ratio bound per
+    group) are not measured; the unstratified optima's largest within-group
+    scale ratio was 9.8 to 40.3 on the count panels.
 - Several KPIs or covariate paths at once. Markets x weeks x variables is a
   three-way array, and a CP or Tucker factorization gives each market one set
   of loadings across all the variables, an embedding for 4b's strata when
