@@ -30608,8 +30608,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-pairs-noise-not-recorded"
-  find = "ratio_multiplier=ratio_mult, pair_sd=tuple(float(v) for v in pair_sd)))"
-  replace = "ratio_multiplier=ratio_mult, pair_sd=()))"
+  find = "ratio_multiplier=ratio_mult, pair_sd=tuple(float(v) for v in pair_sd),"
+  replace = "ratio_multiplier=ratio_mult, pair_sd=(),"
   models = "a point without its pairs' standard deviations, so power_for_effect has no noise for the same-sign form"
 
   [[target.mutant]]
@@ -33391,3 +33391,70 @@ timeout = 900.0
   find = "                exclusion_spend=exclusion_spend,"
   replace = "                exclusion_spend=None,"
   models = "the spend never reaches the held-out criterion"
+
+
+[[target]]
+name = "pangeo-contributing-pairs"
+module-path = "mlsynth/utils/pangeo_helpers/power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_contributing_pairs.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "contributing-pairs-by-weight-alone"
+  find = "    v = w * sd\n"
+  replace = "    v = w\n"
+  models = "the count taken from the weights alone, the effective number of pairs, which misses a noisy pair that carries the variance"
+
+  [[target.mutant]]
+  id = "contributing-pairs-by-noise-alone"
+  find = "    v = w * sd\n"
+  replace = "    v = sd\n"
+  models = "the count taken from the pairs' noise alone, blind to a dominant weight"
+
+  [[target.mutant]]
+  id = "contributing-pairs-not-squared"
+  find = "    v2 = (v / top) ** 2\n"
+  replace = "    v2 = v / top\n"
+  models = "the shares taken as w sd, not its square, so the count is not the pairs' shares of the variance"
+
+  [[target.mutant]]
+  id = "contributing-pairs-unscaled"
+  find = "    v2 = (v / top) ** 2\n"
+  replace = "    v2 = v ** 2\n"
+  models = "the fourth powers formed without scaling, overflowing or underflowing at extreme scales"
+
+  [[target.mutant]]
+  id = "contributing-pairs-silent-on-no-noise"
+  find = "    if not top > 0.0:\n        return float(\"nan\")\n"
+  replace = "    if not top > 0.0:\n        return 1.0\n"
+  models = "a level without noise reported as one contributing pair"
+
+  [[target.mutant]]
+  id = "contributing-pairs-accepts-negative-noise"
+  find = "np.all(w >= 0.0) and np.all(sd >= 0.0)"
+  replace = "np.all(w >= 0.0)"
+  models = "a negative pair noise accepted, so a malformed power input becomes a count"
+
+  [[target.mutant]]
+  id = "contributing-pairs-accepts-mismatched-lengths"
+  find = "    if w.shape != sd.shape:\n"
+  replace = "    if False:\n"
+  models = "weights and noises of different lengths broadcast into a count"
+
+  [[target.mutant]]
+  id = "contributing-pairs-not-reported"
+  find = "                               contributing_pairs=_contributing_pairs(w, pair_sd)))"
+  replace = "                               ))"
+  models = "the count computed nowhere, the result field left at its nan default"
+
+  [[target.mutant]]
+  id = "contributing-pairs-at-equal-weights"
+  find = "                               contributing_pairs=_contributing_pairs(w, pair_sd)))"
+  replace = "                               contributing_pairs=_contributing_pairs(np.ones_like(w), pair_sd)))"
+  models = "the reported count ignoring the pair weights the ATT uses"
+
+  [[target.mutant]]
+  id = "contributing-pairs-missing-from-summary"
+  find = "            \"program_contributing_pairs\": [pt.contributing_pairs for pt in self.program.points],\n"
+  replace = "            # the count left out of the summary\n"
+  models = "the summary table without the count"

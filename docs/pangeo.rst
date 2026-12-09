@@ -1375,6 +1375,51 @@ of plain difference-in-differences. ``results.power.budget_for_iroas(theta, X)``
 inverts it: the budget at which :math:`\theta` is the minimum detectable
 return. It needs no ``power_budget``.
 
+Contributing pairs. Each point of the power analysis also reports how many
+pairs carry the variance of the level's estimate, counted before the coins
+from the pair weights :math:`w_p` and the held-out standard deviations
+:math:`\mathrm{sd}_p` above (``MDEPoint.contributing_pairs``, and the
+``program_contributing_pairs`` column of ``summary()``):
+
+.. math::
+
+   K_{\mathrm{c}} \;=\; \frac{\bigl(\sum_p w_p^2\,\mathrm{sd}_p^2\bigr)^2}
+                             {\sum_p w_p^4\,\mathrm{sd}_p^4},
+
+the number of equal contributions with the same concentration as the pairs'
+shares of :math:`\operatorname{Var}(\widehat\theta)`. It equals the number of
+pairs when each contributes the same share and falls toward 1 as one pair's
+weight times noise dwarfs the rest. It differs from the effective number of
+pairs, :math:`1/\sum_p w_p^2`, which counts weights and ignores the noise. The
+interval from inverting the sign-flip test is exact for an effect that is the
+same in every pair, at any count. When effects differ across pairs and the
+interval is read as one for their weighted average, it can under-cover, and it
+does so mostly at small counts (see "Inference" below). In simulation with 6 to
+10 pairs, market sizes lognormal, weights equal or by size, and effects of
+several shapes (``benchmarks/studies/supergeo/inference_signflip_warning.py``),
+the share of designs whose interval covered the weighted average less than
+0.93 of the time at a nominal 0.95 was:
+
+=========================  ===========================
+:math:`K_{\mathrm{c}}`     designs covering below 0.93
+=========================  ===========================
+under 1.5                  0.40
+1.5 to 2                   0.26
+2 to 2.5                   0.22
+2.5 to 3                   0.17
+3 to 4                     0.11
+4 to 6                     0.06
+6 or more                  0.02
+=========================  ===========================
+
+With a constant effect the share was 0 in every row. The count separates
+designs by risk but does not decide one: whether a given design under-covers
+also turns on how far its dominant pairs' effects depart from the average,
+which no pre-period quantity shows. A count under 2 flagged a third of the
+designs and caught 59% of those that under-covered. The count rises when the
+pairs' halves are closer in size, or when no single pair has both a large
+weight and a noisy contrast.
+
 .. code-block:: python
 
    res = PANGEO({
@@ -1386,6 +1431,7 @@ return. It needs no ``power_budget``.
    pw = res.power
    print(f"serial correlation rho = {pw.serial_correlation:.2f}")
    print(pw.summary())                       # MDE % and iROAS by horizon: program + arms
+   print(pw.program.points[0].contributing_pairs)  # pairs carrying the variance
    print(pw.program.mde_pct_by_horizon()[8]) # detectable % lift after 8 weeks
    print(pw.power_for_effect(effect_pct=5.0, post_periods=8))  # invert: power
    print(pw.budget_for_iroas(2.0, post_periods=8))  # budget to detect an iROAS of 2
