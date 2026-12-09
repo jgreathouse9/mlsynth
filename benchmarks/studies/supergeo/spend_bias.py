@@ -19,7 +19,8 @@ Two measurements, both on simulated panels (roadmap, phase 5e, "Acceptance"):
    held-out weeks (the variance the MDE is a multiple of).
 
 Run: ``python -m benchmarks.studies.supergeo.spend_bias [--quick]``. Progress goes line by line to
-``spend_bias_results/progress.log``; the tables to ``spend_bias_results/results.md``.
+``spend_bias_results/progress_<part>.log``; the tables to ``spend_bias_results/results_<part>.md``
+(``--part bias``, ``cap`` or ``all``).
 """
 
 from __future__ import annotations
@@ -186,34 +187,40 @@ def cap_table(log, quick):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--part", choices=("bias", "cap", "all"), default="all")
     args = ap.parse_args()
     OUT.mkdir(exist_ok=True)
-    fh = open(OUT / "progress.log", "w", buffering=1)
+    fh = open(OUT / f"progress_{args.part}.log", "w", buffering=1)
 
     def log(s):
         fh.write(s + "\n")
 
-    bias, ex = bias_table(log, args.quick)
-    base, caps = cap_table(log, args.quick)
-    with open(OUT / "results.md", "w") as f:
+    bias, ex = bias_table(log, args.quick) if args.part in ("bias", "all") else ([], None)
+    base, caps = cap_table(log, args.quick) if args.part in ("cap", "all") else (None, [])
+    with open(OUT / f"results_{args.part}.md", "w") as f:
         f.write("# Go-dark bias and the cap (phase 5e acceptance)\n\n")
-        f.write("| n | spend noise | spend tracks sales | corr(D, g) | cut cv | abs bias / sd (median) | (max) "
-                "| first-order within 3 MC se | CS bound holds | rmse partial / full |\n|---|---|---|---|---|---|---|---|---|---|\n")
-        for r in bias:
-            f.write(f"| {r['n']} | {r['spend_noise']} | {r['track']} | {r['corr']:.2f} | {r['cv']:.4f} | "
-                    f"{r['bias_over_sd']:.4f} | {r['bias_over_sd_max']:.4f} | {r['within_mc']:.2f} | "
-                    f"{r['bound_holds']:.2f} | {r['rmse_ratio']:.3f} |\n")
-        f.write(f"\nExact mean over all 2^10 assignments against first order ({len(ex)} panels, n = 20, spend tracks "
-                f"sales): median relative difference {np.median(np.abs(ex[:, 0] - ex[:, 1]) / np.abs(ex[:, 0])):.4f}.\n\n")
-        f.write(f"Cap, n = {base['n']}: unconstrained most {base['most']:.4f} S, least {base['least']:.4f} S, "
-                f"sd {base['sd']:.4f} S; the least most any pairing reaches {base['reach']:.4f} S.\n\n| cap / S | refused | unconstrained over cap | capped over cap | most / S "
-                "| held-out cost ratio |\n|---|---|---|---|---|---|\n")
-        for r in caps:
-            if r["refused"]:
-                f.write(f"| {r['cap']} | {r['refused']} | {r['over_base']:.3f} | | | |\n")
-            else:
-                f.write(f"| {r['cap']} | | {r['over_base']:.3f} | {r['over_cap']:.3f} | {r['most']:.4f} | "
-                        f"{r['held_ratio']:.3f} |\n")
+        if bias:
+            f.write("| n | spend noise | spend tracks sales | corr(D, g) | cut cv | abs bias / sd (median) | (max) "
+                    "| first-order within 3 MC se | CS bound holds | rmse partial / full |\n"
+                    "|---|---|---|---|---|---|---|---|---|---|\n")
+            for r in bias:
+                f.write(f"| {r['n']} | {r['spend_noise']} | {r['track']} | {r['corr']:.2f} | {r['cv']:.4f} | "
+                        f"{r['bias_over_sd']:.4f} | {r['bias_over_sd_max']:.4f} | {r['within_mc']:.2f} | "
+                        f"{r['bound_holds']:.2f} | {r['rmse_ratio']:.3f} |\n")
+            f.write(f"\nExact mean over all 2^10 assignments against first order ({len(ex)} panels, n = 20, spend "
+                    f"tracks sales): median relative difference "
+                    f"{np.median(np.abs(ex[:, 0] - ex[:, 1]) / np.abs(ex[:, 0])):.4f}.\n\n")
+        if base:
+            f.write(f"Cap, n = {base['n']}: unconstrained most {base['most']:.4f} S, least {base['least']:.4f} S, "
+                    f"sd {base['sd']:.4f} S; the least most any pairing reaches {base['reach']:.4f} S.\n\n"
+                    "| cap / S | refused | unconstrained over cap | capped over cap | most / S | held-out cost ratio "
+                    "| seconds |\n|---|---|---|---|---|---|---|\n")
+            for r in caps:
+                if r["refused"]:
+                    f.write(f"| {r['cap']} | {r['refused']} | {r['over_base']:.3f} | | | | |\n")
+                else:
+                    f.write(f"| {r['cap']} | | {r['over_base']:.3f} | {r['over_cap']:.3f} | {r['most']:.4f} | "
+                            f"{r['held_ratio']:.3f} | {r['seconds']:.1f} |\n")
     fh.close()
 
 
