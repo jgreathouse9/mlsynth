@@ -1233,8 +1233,28 @@ pair weighted by the total weight of all its geos, both halves:
 :math:`w_p = (\sum_{i\in G_p}\omega_i)/\sum_{q}\sum_{i\in G_q}\omega_i`, with
 :math:`G_p` the geos of pair :math:`p` and :math:`\omega_i = 1` without
 ``weight_col``. The weight is fixed before the pair's coin decides which half is
-treated, so it does not move with the assignment. Treating pairs as
-independent across the program,
+treated, so it does not move with the assignment.
+
+The same :math:`w_p` multiplies the pair's treated mean and its control mean,
+so within each pair the treated and control trends carry equal weight. That is
+the condition Wing, Freedman and Hollingsworth (2024, section 5.3,
+pp. 17-18) derive for a stacked difference-in-differences to recover a target
+average of sub-experiment effects, with each pair here playing the part of
+their sub-experiment; the unweighted stacked regression they study fails it.
+Their argument assumes common trends and no anticipation within each
+sub-experiment, and weights that do not change across event time, which holds
+here because :math:`w_p` is fixed before the coin. Without ``weight_col``,
+:math:`w_p` is the pair's share of all markets in the program, treated and
+control together, which is their sample-share weighting (Table 1, p. 13). It
+equals their trimmed aggregate ATT, which weights each sub-experiment by its
+share of the treated units alone (section 4, eq. (2), p. 12), when every pair
+has as many treated as control markets: always for pairs of single markets,
+and for supergeo pairs whose two halves hold the same number of markets. When
+the halves of a pair differ in size, the two weightings differ, and the
+default reports the sample-share one. With ``weight_col``, :math:`w_p` is the
+total weight of both halves.
+
+Treating pairs as independent across the program,
 
 .. math::
 
@@ -2712,6 +2732,9 @@ Mathematics* 17:449-467.
 
 Edmonds, J. (1965). "Maximum Matching and a Polyhedron with 0,1-Vertices."
 *Journal of Research of the National Bureau of Standards* 69B:125-130.
+
+Wing, C., Freedman, S. M., & Hollingsworth, A. (2024). "Stacked
+Difference-in-Differences." NBER Working Paper 32054.
 
 Li, K. T. (2023). "Frontiers: A Simple Forward Difference-in-Differences
 Method." *Marketing Science* 43(2):267-279.
