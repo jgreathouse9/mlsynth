@@ -299,16 +299,33 @@ def _hull_rows(qa, qb, qc, lo, hi):
     return least, most
 
 
-def _hull_at(c, n, m, sxx, sxy, syy, yb, xb, lo, hi):
+def _hull_at(c, n, m, sxx, sxy, syy, yb, xb, lo, hi, ys, xs):
     """The hull in [lo, hi] of |T| <= c, eq. (5.7), on pieces with m trimmed, row-wise.
 
     |T| <= c is H sum (w - wbar)^2 - (sum of the body)^2 >= 0 with
     H = c^2 (n - 2m) / (n - 2m - 1), a quadratic in theta whose coefficients
     are the winsorized moments ``sxx``, ``sxy``, ``syy`` and the body sums
-    ``yb``, ``xb``.
+    ``yb``, ``xb``. The rows ``ys`` and ``xs``, in rank order, give the
+    coefficients whose signs decide an infinite end exactly
+    (:func:`.trimmed_sweep._coefs`).
     """
     h = c * c * (n - 2 * m) / (n - 2 * m - 1)
-    return _hull_rows(h * sxx - xb * xb, h * sxy - xb * yb, h * syy - yb * yb, lo, hi)
+    qa = np.array(h * sxx - xb * xb, dtype=float).reshape(-1)
+    qb = np.array(h * sxy - xb * yb, dtype=float).reshape(-1)
+    qc = np.array(h * syy - yb * yb, dtype=float).reshape(-1)
+    # only qa can start the exact check (qb and qc are checked when qa is exactly zero); twice the kernel's
+    # bound over the whole row is a superset of its rows, and the kernel checks each again
+    big = np.max(np.abs(xs), axis=1)
+    j = 2 * n + 16
+    gamma = j * trimmed_sweep.U / (1.0 - j * trimmed_sweep.U) * (1.0 + 4.0 * trimmed_sweep.U)
+    bound = gamma * (32.0 * h * n + 8.0 * n * n) * big * big + 64.0 * n * n * trimmed_sweep.ETA
+    near = np.flatnonzero(np.abs(qa) <= 2.0 * bound)
+    if near.size:
+        sa, sb, sc = qa[near], qb[near], qc[near]
+        trimmed_sweep._coefs_rows(np.ascontiguousarray(ys[near]), np.ascontiguousarray(xs[near]), m, float(c),
+                                  sa, sb, sc)
+        qa[near], qb[near], qc[near] = sa, sb, sc
+    return _hull_rows(qa, qb, qc, lo, hi)
 
 
 def _winsorized_moments(ys, xs, m):
@@ -399,7 +416,7 @@ def _interval_closed_form(y, x, c) -> Tuple[float, float]:
     ys, xs = y[None, :], x[None, :]
     sxx, sxy, syy = _winsorized_moments(ys, xs, 0)
     yb, xb = math.fsum(y), math.fsum(x)
-    least, most = _hull_at(c, n, 0, sxx, sxy, syy, yb, xb, np.array([-np.inf]), np.array([np.inf]))
+    least, most = _hull_at(c, n, 0, sxx, sxy, syy, yb, xb, np.array([-np.inf]), np.array([np.inf]), ys, xs)
     theta = yb / xb
     return min(float(least[0]), theta), max(float(most[0]), theta)
 
@@ -670,7 +687,7 @@ def _batch_grid(Y, ys, xrow, ms, crits):
             est[k] = yb / xb
             se[k] = _reference_se_sorted(ys - est[k][:, None] * xs, xs, 0)
             for j, c in enumerate(cs):
-                least, most = _hull_at(c, n, 0, sxx, sxy, syy, yb, xb, lo, hi)
+                least, most = _hull_at(c, n, 0, sxx, sxy, syy, yb, xb, lo, hi, Y, xs)
                 ivs[k][j] = (np.minimum(least, est[k]), np.maximum(most, est[k]))
         return est, ok, ivs, se
     big = np.max(np.abs(ys), axis=1) if n else np.zeros(R)
@@ -692,7 +709,7 @@ def _batch_grid(Y, ys, xrow, ms, crits):
         if crits[k]:
             sxx, sxy, syy = _winsorized_moments(ysc, xsc, m)
             for j, c in enumerate(crits[k]):
-                least, most = _hull_at(c, n, m, sxx, sxy, syy, yb, xb, lo, hi)
+                least, most = _hull_at(c, n, m, sxx, sxy, syy, yb, xb, lo, hi, ysc, xsc)
                 ivs[k][j] = (np.ldexp(np.minimum(least, r), back[0]), np.ldexp(np.maximum(most, r), back[0]))
     return np.ldexp(est, back), ok, ivs, np.ldexp(se, back)
 
