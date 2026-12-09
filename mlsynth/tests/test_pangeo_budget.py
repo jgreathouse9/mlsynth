@@ -562,3 +562,107 @@ def test_a_splits_score_adds_its_covariate_imbalance(seed, weighted):
     plain = score_split(Y, A, B)
     with_cov = score_split(Y, A, B, cov=cov, cov_scales=scales, cov_weights=w)
     assert with_cov - plain == pytest.approx(by_hand, rel=1e-12, abs=1e-12)
+
+
+# --------------------------------------------------------------------------- pairs decided in closed form
+
+def _pairs_brute(spend):
+    """The least most, the greatest least and the least sd over every pairing (one market left out when odd)."""
+    n = len(spend)
+    best = [math.inf, -math.inf, math.inf]
+    for d in _designs(list(range(n)), 1, n % 2 == 1):
+        hs = [_halves_spend(spend, A, B) for A, B in d]
+        most, least = math.fsum(max(h) for h in hs), math.fsum(min(h) for h in hs)
+        sd = math.hypot(*(a - b for a, b in hs)) / 2.0
+        best = [min(best[0], most), max(best[1], least), min(best[2], sd)]
+    return tuple(best)
+
+
+@settings(max_examples=150, deadline=None)
+@given(st.lists(st.floats(0.0, 100.0, allow_nan=False), min_size=1, max_size=9))
+def test_the_pairs_bounds_are_the_best_over_every_pairing(spend):
+    spend = np.array(spend)
+    got = budget.pairs_bounds(spend)
+    want = _pairs_brute(spend)
+    for g, w in zip(got, want):
+        assert g == pytest.approx(w, rel=1e-12, abs=1e-12)
+
+
+def test_the_pairs_bounds_by_hand():
+    assert budget.pairs_bounds([1.0, 2.0, 3.0, 10.0]) == (12.0, 4.0, pytest.approx(math.hypot(1.0, 7.0) / 2))
+    most, least, sd = budget.pairs_bounds([1.0, 2.0, 3.0, 4.0, 10.0])
+    assert (most, least) == (6.0, 6.0)               # leave out 10: {1,2},{3,4}; leave out 1: {2,3},{4,10}
+    assert sd == pytest.approx(math.hypot(1.0, 1.0) / 2)
+
+
+@pytest.mark.parametrize("spend", [[], [5.0]])
+def test_the_pairs_bounds_of_no_pair_are_zero(spend):
+    assert budget.pairs_bounds(spend) == (0.0, 0.0, 0.0)
+
+
+def _no_mip(*a, **k):
+    raise AssertionError("the MIP ran on a limit the closed form decides")
+
+
+@pytest.mark.parametrize("n, lim", [(6, "cap"), (6, "floor"), (6, "sd"), (7, "cap"), (7, "floor"), (7, "sd")])
+def test_pairs_that_cannot_meet_a_limit_are_refused_without_the_mip(monkeypatch, n, lim):
+    rng = np.random.default_rng(n)
+    Y = rng.normal(size=(n, 8)).cumsum(axis=1)
+    spend = rng.uniform(1.0, 20.0, n)
+    most, least, sd = budget.pairs_bounds(spend)
+    limits = {"cap": L(cap=most * 0.99), "floor": L(floor=least * 1.01), "sd": L(max_sd=sd * 0.99)}[lim]
+    monkeypatch.setattr(pmip, "solve_partition", _no_mip)
+    name = {"cap": "budget_cap", "floor": "budget_floor", "sd": "max_cut_sd"}[lim]
+    with pytest.raises(PangeoNoDesignError, match=name):
+        _solve(Y, 1, spend, limits, "ss_res")
+
+
+def test_reachable_pairs_still_go_to_the_mip():
+    rng = np.random.default_rng(4)
+    Y = rng.normal(size=(6, 8)).cumsum(axis=1)
+    spend = rng.uniform(1.0, 20.0, 6)
+    most, _, _ = budget.pairs_bounds(spend)
+    chosen, diag = _solve(Y, 1, spend, L(cap=most * 1.0001), "ss_res")
+    assert diag["path"] == "budget_mip" and _meets([(c["side_a"], c["side_b"]) for c in chosen], spend,
+                                                    L(cap=most * 1.0001))
+
+
+@settings(max_examples=120, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(st.integers(2, 8), st.integers(0, 10_000), st.floats(0.9, 1.1), st.floats(0.9, 1.1), st.floats(0.9, 1.1),
+       st.sampled_from(["cap", "floor", "sd", "all"]))
+def test_the_closed_form_refuses_pairs_only_when_no_pairing_meets_the_limits(n, seed, a, b, c, which):
+    rng = np.random.default_rng(seed)
+    Y = rng.normal(size=(n, 6)).cumsum(axis=1)
+    spend = rng.uniform(0.0, 10.0, n).round(1)
+    most, least, sd = budget.pairs_bounds(spend)
+    kw = {"cap": dict(cap=most * a), "floor": dict(floor=least * b), "sd": dict(max_sd=sd * c),
+          "all": dict(cap=most * a, floor=min(least * b, most * a), max_sd=sd * c)}[which]
+    lim = L(**kw)
+    feasible = any(_meets(d, spend, lim) for d in _designs(list(range(n)), 1, n % 2 == 1))
+    if feasible:
+        chosen, _ = _solve(Y, 1, spend, lim, "ss_res")
+        assert _meets([(g["side_a"], g["side_b"]) for g in chosen], spend, lim)
+    else:
+        with pytest.raises(PangeoNoDesignError):
+            _solve(Y, 1, spend, lim, "ss_res")
+
+
+def test_the_refusal_names_only_the_limits_no_pairing_meets(monkeypatch):
+    spend = np.array([1.0, 2.0, 3.0, 10.0])                     # most 12, least 4
+    Y = np.random.default_rng(0).normal(size=(4, 6))
+    monkeypatch.setattr(pmip, "solve_partition", _no_mip)
+    with pytest.raises(PangeoNoDesignError) as e:
+        _solve(Y, 1, spend, L(cap=11.0, floor=3.0), "ss_res")
+    assert "budget_cap=11.0" in str(e.value) and "budget_floor" not in str(e.value)
+    assert L(cap=1.0, floor=0.5).named(only=("budget_floor",)) == "budget_floor=0.5"
+
+
+@pytest.mark.parametrize("n", [6, 7])
+def test_limits_exactly_at_the_pairs_bounds_are_met(n):
+    rng = np.random.default_rng(20 + n)
+    Y = rng.normal(size=(n, 8)).cumsum(axis=1)
+    spend = rng.uniform(1.0, 20.0, n)
+    most, least, sd = budget.pairs_bounds(spend)
+    for lim in (L(cap=most), L(floor=least), L(max_sd=sd)):
+        chosen, diag = _solve(Y, 1, spend, lim, "ss_res")
+        assert diag["path"] == "budget_mip" and _meets([(g["side_a"], g["side_b"]) for g in chosen], spend, lim)
