@@ -535,3 +535,27 @@ def test_the_diagnostic_q_sweep_designs_within_the_limits():
     res = _run(inputs, (S, L(cap=cap)), compute_q_sweep=True)
     assert res.budget_limits["A"].most <= cap * (1 + 1e-9)
     assert any(row["feasible"] for row in res.metadata["q_sweep"])
+
+
+def test_a_floor_above_the_cap_is_refused_by_the_config():
+    from mlsynth.config_models import PANGEOConfig
+
+    with pytest.raises(Exception, match="budget_floor=2.0 is above budget_cap=1.0"):
+        PANGEOConfig(df=_panel(8), outcome="sales", arm="arm", unitid="unit", time="time", spend_col="spend",
+                     budget_cap=1.0, budget_floor=2.0)
+
+
+@settings(max_examples=40, deadline=None)
+@given(seed=st.integers(0, 10_000), weighted=st.booleans())
+def test_a_splits_score_adds_its_covariate_imbalance(seed, weighted):
+    rng = np.random.default_rng(seed)
+    Y = rng.normal(size=(4, 6))
+    cov = rng.normal(size=(4, 3))
+    scales = rng.uniform(0.5, 2.0, size=3)
+    w = rng.uniform(0.1, 1.0, size=3) if weighted else None
+    A, B = [0, 2], [1, 3]
+    smd = (cov[A].mean(axis=0) - cov[B].mean(axis=0)) / scales
+    by_hand = float(np.sum((np.ones(3) if w is None else w) * smd ** 2))
+    plain = score_split(Y, A, B)
+    with_cov = score_split(Y, A, B, cov=cov, cov_scales=scales, cov_weights=w)
+    assert with_cov - plain == pytest.approx(by_hand, rel=1e-12, abs=1e-12)
