@@ -55,3 +55,12 @@ K 12 sx 0.5 weights size  lift           | mean 0.950 [0.950, 0.950] 0.00 | t_pa
 K 12 sx 0.5 weights size  lift_skew      | mean 0.952 [0.950, 0.811] 0.03 | t_paired 0.952 [0.950, 0.812] 0.03 | t_loo 0.952 [0.950, 0.812] 0.03 | keff 9.8 | 1613 s
 K 12 sx 0.5 weights size  lift_size      | mean 0.947 [0.935, 0.657] 0.20 | t_paired 0.948 [0.934, 0.659] 0.19 | t_loo 0.947 [0.935, 0.658] 0.19 | keff 9.8 | 1622 s
 K 12 sx 0.5 weights size  lift_skew_size | mean 0.954 [0.948, 0.719] 0.15 | t_paired 0.953 [0.947, 0.712] 0.15 | t_loo 0.953 [0.947, 0.712] 0.15 | keff 9.9 | 1622 s
+K 12 sx 1.0 weights equal lift           | mean 0.950 [0.950, 0.950] 0.00 | t_paired 0.950 [0.950, 0.950] 0.00 | t_loo 0.950 [0.950, 0.950] 0.00 | keff 12.0 | 2296 s
+K 12 sx 1.0 weights equal lift_skew      | mean 0.953 [0.950, 0.892] 0.04 | t_paired 0.953 [0.950, 0.892] 0.04 | t_loo 0.953 [0.950, 0.892] 0.04 | keff 12.0 | 2305 s
+K 12 sx 1.0 weights equal lift_size      | mean 0.951 [0.935, 0.500] 0.21 | t_paired 0.951 [0.935, 0.500] 0.21 | t_loo 0.951 [0.935, 0.500] 0.21 | keff 12.0 | 2332 s
+K 12 sx 1.0 weights equal lift_skew_size | mean 0.969 [0.953, 0.500] 0.12 | t_paired 0.969 [0.953, 0.500] 0.12 | t_loo 0.969 [0.953, 0.500] 0.12 | keff 12.0 | 2333 s
+K 12 sx 1.0 weights size  lift           | mean 0.950 [0.950, 0.950] 0.00 | t_paired 0.950 [0.950, 0.950] 0.00 | t_loo 0.950 [0.950, 0.950] 0.00 | keff 6.2 | 2987 s
+K 12 sx 1.0 weights size  lift_skew      | mean 0.951 [0.946, 0.656] 0.08 | t_paired 0.951 [0.947, 0.644] 0.08 | t_loo 0.951 [0.946, 0.639] 0.08 | keff 6.5 | 3012 s
+K 12 sx 1.0 weights size  lift_size      | mean 0.908 [0.765, 0.500] 0.59 | t_paired 0.912 [0.782, 0.500] 0.55 | t_loo 0.912 [0.782, 0.500] 0.55 | keff 6.5 | 3036 s
+K 12 sx 1.0 weights size  lift_skew_size | mean 0.954 [0.917, 0.500] 0.29 | t_paired 0.953 [0.919, 0.500] 0.29 | t_loo 0.953 [0.922, 0.500] 0.28 | keff 6.9 | 3042 s
+# done
