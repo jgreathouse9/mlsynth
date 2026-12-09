@@ -1910,6 +1910,91 @@ With the gap, no pair's halves differ in spend by more than 1% of the pair's
 spend, and a go-dark cuts about half the designed spend whichever way the
 coins fall.
 
+Limits on the go-dark cut
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A business usually states its limit on the cut itself, not on each pair:
+the go-dark may remove at most so much spend, or must remove at least so
+much for the test to have power. ``budget_cap``, ``budget_floor`` and
+``max_cut_sd`` (each optional; they need ``spend_col``) hold each arm's cut
+:eq:`treatedspend` within such limits over every assignment, in the units of
+``spend_col`` summed over the design window:
+
+.. math::
+   :label: budgetrows
+
+   \sum_k \max(S_{k+}, S_{k-}) \le \text{cap}, \qquad
+   \sum_k \min(S_{k+}, S_{k-}) \ge \text{floor}, \qquad
+   \tfrac{1}{2} \Big(\sum_k g_k^2\Big)^{1/2} \le \text{max\_cut\_sd}.
+
+Each arm is held to its own limits: the arms' coins are independent, and
+each arm is designed as its own problem. Each limit is one linear row over
+the columns of the exact-cover program, one column per group and split, so
+the design keeps its objective and meets the limits only as far as they
+require. A design that is cheapest without the limits and meets them is
+cheapest with them, since the rows only remove designs. So each arm is
+designed without the limits first, its cut is checked, and the design is
+kept when it meets them. Only an arm whose design breaks a limit is
+re-designed through the program with the rows, which HiGHS solves to a gap
+of zero.
+
+The rows read a split's halves, so the program holds more than each group's
+cheapest split: a dearer split of the same group can have halves that spend
+closer together. Within a group the halves' total is fixed, so the cut's
+largest and smallest terms and its variance all move with the gap
+:math:`|g_k|` alone, and a split that costs at least as much as another of
+its group and has at least its gap is never needed. The program keeps every
+split no other split of its group beats on both. With ``separate_halves`` or
+``max_pair_spend_gap`` each split must meet those too. An arm of pairs with
+an odd count leaves one market out, chosen with the pairs.
+
+Every design cuts at least half its markets' spend in some assignment and at
+most half in some other, since :math:`\max(a, b) \ge (a + b)/2 \ge \min(a,
+b)`. A cap below half an arm's spend, or a floor above it, therefore admits
+no design, and the fit raises ``MlsynthConfigError`` naming the value the
+limit needs; for an odd arm of pairs the bound is half the spend less the
+largest market's (the cap) or the smallest's (the floor). Limits that no
+design meets for another reason raise ``PangeoNoDesignError``, and the
+automatic choice of :math:`Q` skips a :math:`Q` with no such design.
+
+``results.budget_limits`` holds one
+:class:`~mlsynth.utils.pangeo_helpers.structures.BudgetLimitsReport` per
+arm: the limits, the cut's ``most``, ``least`` and ``sd``, ``binding`` (the
+limits the design without them broke, empty when it met them), and the
+design cost with and without the limits, whose ratio is the limits' price in
+the design's objective. The limits act on each arm as one problem, so they
+are not built with strata, ``exclude_pairs``, or an arm designed on automatic
+strata (past ``MAX_COLUMNS`` or ``max_stratum_size``). The program with the
+rows enumerates every split of every group, so it suits arms of tens of
+markets at small :math:`Q`; a Lagrangian matcher for pairs and bounds inside
+the certified search are planned (``PANGEO_ROADMAP.md``, phase 5e). On the
+panel above, a cap of 55% of the designed spend:
+
+.. code-block:: python
+
+   total = res.spend_balance.program.total
+   for share in (None, 0.55):
+       cap = None if share is None else share * total
+       res = PANGEO({"df": df, "outcome": "sales", "arm": "arm", "unitid": "unit",
+                     "time": "time", "max_supergeo_size": 2, "spend_col": "spend",
+                     "budget_cap": cap, "display_graphs": False}).fit()
+       sb = res.spend_balance.program
+       print(f"cap {share}: most {sb.share_most:.2f}, sd {sb.share_sd:.3f}")
+       if cap is not None:
+           rep = res.budget_limits["A"]
+           print(f"binding {rep.binding}, cost {rep.cost / rep.cost_unconstrained:.3f}x")
+
+.. code-block:: text
+
+   cap None: most 0.61, sd 0.076
+   cap 0.55: most 0.50, sd 0.002
+   binding ('budget_cap',), cost 1.506x
+
+The design without the cap would cut up to 61% of the spend. With it, every
+assignment cuts 50%, and the design's in-sample cost is 1.5 times the
+unconstrained optimum's: on this panel the cap is met only by halves that
+spend nearly alike.
+
 Stage 2 --- evaluation by Augmented DiD
 ---------------------------------------
 

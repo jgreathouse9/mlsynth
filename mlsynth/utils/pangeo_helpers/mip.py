@@ -60,6 +60,30 @@ from ...exceptions import MlsynthConfigError, MlsynthEstimationError
 _MILP_SOLVERS = ("HIGHS", "SCIP", "GLPK_MI", "CBC")
 
 
+class MipInfeasibleError(MlsynthEstimationError):
+    """The exact-cover program with added rows (``solve_partition``'s ``rows``) has no solution: the solver proved
+    it infeasible. The caller that added the rows names them (:mod:`.budget`)."""
+
+
+def _check_rows(rows, n_cand: int):
+    """``rows`` as ``[(coefficients, bound)]``, each coefficient vector one finite entry per candidate and each bound
+    finite, scaled by the largest magnitude in the row so the solver's absolute feasibility tolerance reads as a
+    relative one."""
+    out = []
+    for coef, bound in rows:
+        a = np.asarray(coef, dtype=float)
+        if a.shape != (n_cand,) or not np.all(np.isfinite(a)) or not math.isfinite(float(bound)):
+            raise MlsynthConfigError(f"each row needs {n_cand} finite coefficients and a finite bound.")
+        top = max(float(np.max(np.abs(a))) if n_cand else 0.0, abs(float(bound)))
+        k = 1.0 / top if top > 0.0 else 1.0
+        out.append((a * k, float(bound) * k))
+    return out
+
+
+#: HiGHS's feasibility tolerance on a program with added rows, each scaled to a largest entry of 1 (:func:`_check_rows`).
+_ROW_TOL = 1e-9
+
+
 def _pick_milp_solver():
     """First installed cvxpy MILP solver, else a clear translated error."""
     installed = set(cp.installed_solvers())
@@ -255,8 +279,13 @@ def solve_partition(
     backend: str = "auto",
     mip_rel_gap: float = 0.0,
     mip_abs_gap: float = 0.0,
+    rows=(),
 ):
     """Select the exact-cover set of supergeo pairs of minimum total score.
+
+    ``rows`` adds linear rows ``sum_c a_c x_c <= b``, one ``(a, b)`` each with one coefficient per candidate: the
+    go-dark budget limits of :mod:`.budget`. A program the solver proves infeasible with them raises
+    :class:`MipInfeasibleError`.
 
     ``backend="auto"`` dispatches to the standalone ``highspy`` HiGHS backend
     when available (dropping the cvxpy middleman for the MIP), otherwise to the
@@ -282,7 +311,8 @@ def solve_partition(
         backend == "auto" and _highspy_available()) else "cvxpy"
     solve = _solve_partition_highspy if use == "highspy" else _solve_partition_cvxpy
     out = solve(candidate_pairs, unit_indices, min_pairs, return_diagnostics,
-                mip_rel_gap=float(mip_rel_gap), mip_abs_gap=float(mip_abs_gap))
+                mip_rel_gap=float(mip_rel_gap), mip_abs_gap=float(mip_abs_gap),
+                rows=_check_rows(rows, len(candidate_pairs)))
     if return_diagnostics:
         chosen, diagnostics = out
         return chosen, {**diagnostics, "backend": use}
@@ -296,6 +326,7 @@ def _solve_partition_highspy(
     return_diagnostics: bool = False,
     mip_rel_gap: float = 0.0,
     mip_abs_gap: float = 0.0,
+    rows=(),
 ):
     """Exact-cover partition MIP solved with ``highspy`` (HiGHS) directly.
 
@@ -333,6 +364,11 @@ def _solve_partition_highspy(
         h.addConstr(sum(x[c] for c in cover[i]) == 1)    # exact cover
     if min_pairs > 1:
         h.addConstr(sum(x[c] for c in range(n_cand)) >= min_pairs)
+    if rows:
+        h.setOptionValue("mip_feasibility_tolerance", _ROW_TOL)
+    for a, b in rows:
+        nz = np.flatnonzero(a)
+        h.addRow(-highspy.kHighsInf, b, nz.size, nz.astype(np.int32), a[nz])
 
     h.changeColsCost(n_cand, np.arange(n_cand, dtype=np.int32), np.asarray(cost, dtype=np.float64) * scale)
     h.changeObjectiveSense(highspy.ObjSense.kMinimize)
@@ -340,6 +376,8 @@ def _solve_partition_highspy(
     status, retried = _run_highs(h)
     solve_seconds = time.perf_counter() - t0
 
+    if rows and status == "Infeasible":
+        raise MipInfeasibleError("PANGEO partition MIP with added rows is infeasible.")
     if status != "Optimal":
         raise MlsynthEstimationError(
             f"PANGEO partition MIP did not solve (status={status}"
@@ -391,6 +429,7 @@ def _solve_partition_cvxpy(
     return_diagnostics: bool = False,
     mip_rel_gap: float = 0.0,
     mip_abs_gap: float = 0.0,
+    rows=(),
 ):
     """Select the exact-cover set of supergeo pairs of minimum total score.
 
@@ -437,6 +476,7 @@ def _solve_partition_cvxpy(
     constraints = [M @ x == 1]                      # exact cover
     if min_pairs > 1:
         constraints.append(cp.sum(x) >= min_pairs)
+    constraints += [a @ x <= b for a, b in rows]
     problem = cp.Problem(cp.Minimize((cost * scale) @ x), constraints)
     solver = _pick_milp_solver()
     opts, enforced = _cvxpy_options(str(solver), mip_rel_gap, mip_abs_gap * scale, presolve=True)
@@ -453,6 +493,8 @@ def _solve_partition_cvxpy(
             f"PANGEO partition MIP failed: {exc}"
         ) from exc
     solve_seconds = time.perf_counter() - t0
+    if rows and problem.status == "infeasible":
+        raise MipInfeasibleError("PANGEO partition MIP with added rows is infeasible.")
     if problem.status not in {"optimal", "optimal_inaccurate"}:
         raise MlsynthEstimationError(
             f"PANGEO partition MIP did not solve (status={problem.status}"
