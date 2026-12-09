@@ -2188,8 +2188,39 @@ is evaluated on decides whether the number means anything.
     test (the kept-set flips), a floor of at least 2 / alpha kept outcomes,
     and the kept share and the test's floor reported on the result. Whether it
     pays on a real design turns on rho, the correlation of a pair's imbalance
-    between the pre-period and the held-out window, which is the next thing to
-    measure on the study panels before any build.
+    between the pre-period and the held-out window, measured next.
+  - Rerandomization on real panels, measured 2026-12-09 and not built
+    (`rerand_rho.py`, logs and `summary.txt` in `rerand_rho_results/`). 100
+    studies on each of three public panels (GeoLift's 40 markets, TD = 60,
+    TP = 14; Walmart's 45 stores, TD = 52, TP = 13; Trimmed Match's 174
+    example geos, daily, TD = 84, TP = 28): 32 markets and a window drawn per
+    study, PANGEO's exact design at Q = 1 (16 pairs) and Q = 2 (a median of 8
+    groups), and each group's test-window DiD h_k read against a pre-period
+    imbalance g_k the design could check: the level gap over the design
+    window (Trimmed Match Design's check), or a placebo DiD on the design
+    window's last TP periods. The kept outcomes are the 5% or 20% with the
+    smallest |sum w s g|, and the RMSE of sum w s h over them is compared
+    with that over every outcome, by enumeration.
+    1. rho is low. Per pair (g_k / x_k against h_k / x_k, x_k the group's
+       design-window total), its median is -0.03 to 0.37 under the level
+       check and 0.21 to 0.54 under the placebo check.
+    2. The RMSE gain is small and changes sign. Keeping 5%, the
+       root-mean-square ratio over studies is 0.875 to 1.066 across the 24
+       cells (panel, Q, weights, check); the best are 0.875 (GeoLift,
+       Q = 2, size weights, level check) and 0.890 (Walmart, Q = 1, size
+       weights, placebo check). The same check on another panel gives
+       1.04 (the level check on Trimmed Match at Q = 2) or 1.066 (the
+       placebo check on GeoLift at Q = 1). The simulation's 14 to 21% at
+       rho = 0.5 is not reached: there every pair shares one rho, and here
+       a few large groups carry most of sum w s g, so the coins a check
+       keeps offset them with small groups whose h does not follow. The
+       coin-level rho, sum w^2 g h / sqrt(sum w^2 g^2 sum w^2 h^2), reaches
+       0.74 in the best cell and predicts no better.
+    3. The cost stands. The kept-set test is needed for the gain to show
+       as power, and it cannot reject with fewer than 2 / alpha kept
+       outcomes.
+    Not built: a gain of at most 13%, in a check that has to be chosen per
+    panel and can cost 7%, does not pay for a second test and its floor.
 - Pair exclusion is valid under four conditions, and the library option checks
   or reports each:
   1. Design time only. Pairs are dropped before assignment, on pre-period data;
