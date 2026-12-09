@@ -18843,8 +18843,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-paper-objective-scored-as-the-did-residual"
-  find = "            if objective == \"supergeo_total\":"
-  replace = "            if False:"
+  find = "    if objective == \"supergeo_total\":\n        s = supergeo_total(Ypre, side_a, side_b)"
+  replace = "    if False:\n        s = supergeo_total(Ypre, side_a, side_b)"
   models = "supergeo_total falling through to the level-removed DiD score, so the paper's objective is never optimised"
 
   [[target.mutant]]
@@ -18897,8 +18897,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-q-sweep-on-the-automatic-backend"
-  find = "        mip_backend=mip_backend, mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
-  replace = "        mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
+  find = "        mip_backend=mip_backend, mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n        budget=budget, budget_checked=True,\n    )\n    refused = []\n    sweep, results"
+  replace = "        mip_rel_gap=mip_rel_gap,\n        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n        budget=budget, budget_checked=True,\n    )\n    refused = []\n    sweep, results"
   models = "automatic Q selection designing every Q on the automatic backend whatever was configured"
 
   [[target.mutant]]
@@ -19593,14 +19593,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-seed-not-given-to-the-automatic-sweep"
-  find = "        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
-  replace = "        mip_abs_gap=mip_abs_gap,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
+  find = "        mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n        budget=budget, budget_checked=True,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
+  replace = "        mip_abs_gap=mip_abs_gap,\n        certify_node_limit=certify_node_limit,\n        popmusic_node_limit=popmusic_node_limit,\n        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n        budget=budget, budget_checked=True,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
   models = "automatic Q's candidate designs drawn with seed 0, so the returned design's labels ignore the seed"
 
   [[target.mutant]]
   id = "the-seed-not-given-to-the-diagnostic-sweep"
-  find = "            mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
-  replace = "            mip_abs_gap=mip_abs_gap,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
+  find = "            mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n            budget=budget, budget_checked=True,\n        )\n        metadata[\"q_sweep\"]"
+  replace = "            mip_abs_gap=mip_abs_gap,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n            budget=budget, budget_checked=True,\n        )\n        metadata[\"q_sweep\"]"
   models = "the fixed-Q fit's diagnostic sweep designed with seed 0, so its row for the fitted Q disagrees with the fit"
 
 [[target]]
@@ -25396,14 +25396,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-fixed-q-sweep-drops-the-search-budget"
-  find = "            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
+  find = "            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n            budget=budget, budget_checked=True,\n        )\n        metadata[\"q_sweep\"]"
   replace = "        )\n        metadata[\"q_sweep\"]"
   models = "the audit sweep beside a fixed Q designing each Q with the module default budget"
 
   [[target.mutant]]
   id = "the-auto-q-sweep-drops-the-search-budget"
-  find = "        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
-  replace = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results"
+  find = "        search_node_limit=search_node_limit,\n        search_work_limit=search_work_limit,\n        certify_work_limit=certify_work_limit,\n        popmusic_work_limit=popmusic_work_limit,\n        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n        budget=budget, budget_checked=True,\n    )\n    refused = []\n    sweep, results"
+  replace = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n        budget=budget, budget_checked=True,\n    )\n    refused = []\n    sweep, results"
   models = "the automatic Q selection designing each Q with the module default budget"
 
   [[target.mutant]]
@@ -25986,14 +25986,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "automatic-q-drops-max-stratum-size"
-  find = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs(\n"
+  find = "        max_stratum_size=max_stratum_size,\n        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n        budget=budget, budget_checked=True,\n    )\n    refused = []\n    sweep, results = _sweep_designs(\n"
   replace = "    )\n    refused = []\n    sweep, results = _sweep_designs(\n"
   models = "max_stratum_size lost on the way into the Q sweep's designs"
 
   [[target.mutant]]
   id = "run-pangeo-drops-max-stratum-size-for-the-sweep"
-  find = "            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n            max_stratum_size=max_stratum_size,\n            seed_exact_search=seed_exact_search,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n    if max_supergeo_size < 1:\n"
-  replace = "            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n        )\n    if max_supergeo_size < 1:\n"
+  find = "            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit,\n            max_stratum_size=max_stratum_size,\n            seed_exact_search=seed_exact_search,\n            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap, budget=budget,\n        )\n    if max_supergeo_size < 1:\n"
+  replace = "            search_node_limit=search_node_limit,\n            search_work_limit=search_work_limit,\n            certify_work_limit=certify_work_limit,\n            popmusic_work_limit=popmusic_work_limit, budget=budget,\n        )\n    if max_supergeo_size < 1:\n"
   models = "max_stratum_size lost on the way into automatic Q selection"
 
 [[target]]
@@ -26118,7 +26118,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "auto-q-drops-seed-exact-search"
-  find = "        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs(\n"
+  find = "        seed_exact_search=seed_exact_search,\n        certify_past_column_limit=certify_past_column_limit,\n        verbose=verbose, borders=borders, spend_gap=spend_gap,\n        budget=budget, budget_checked=True,\n    )\n    refused = []\n    sweep, results = _sweep_designs(\n"
   replace = "    )\n    refused = []\n    sweep, results = _sweep_designs(\n"
   models = "seed_exact_search lost on the way into the Q sweep"
 
@@ -27546,20 +27546,20 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-diagnostic-sweep-ignores-the-borders"
-  find = "            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
-  replace = "            verbose=verbose, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
+  find = "            verbose=verbose, borders=borders, spend_gap=spend_gap,\n            budget=budget, budget_checked=True,\n        )\n        metadata[\"q_sweep\"]"
+  replace = "            verbose=verbose, spend_gap=spend_gap,\n            budget=budget, budget_checked=True,\n        )\n        metadata[\"q_sweep\"]"
   models = "compute_q_sweep compares designs that ignore the borders"
 
   [[target.mutant]]
   id = "the-automatic-q-ignores-the-borders"
-  find = "        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
+  find = "        verbose=verbose, borders=borders, spend_gap=spend_gap,\n        budget=budget, budget_checked=True,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
   replace = "        verbose=verbose, spend_gap=spend_gap,\n    )\n    refused = []\n    sweep, results = _sweep_designs("
   models = "the automatic choice of Q designs every Q without the borders"
 
   [[target.mutant]]
   id = "run-pangeo-drops-the-borders-for-the-automatic-q"
-  find = "            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n    if max_supergeo_size < 1:"
-  replace = "            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, spend_gap=spend_gap,\n        )\n    if max_supergeo_size < 1:"
+  find = "            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, borders=borders, spend_gap=spend_gap, budget=budget,\n        )\n    if max_supergeo_size < 1:"
+  replace = "            certify_past_column_limit=certify_past_column_limit,\n            verbose=verbose, spend_gap=spend_gap, budget=budget,\n        )\n    if max_supergeo_size < 1:"
   models = "max_supergeo_size=None hands the automatic choice no borders"
 
   [[target.mutant]]
@@ -31712,19 +31712,19 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-automatic-q-drops-the-gap"
-  find = "            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n    if max_supergeo_size < 1:"
-  replace = "            verbose=verbose, borders=borders, spend_gap=None,\n        )\n    if max_supergeo_size < 1:"
+  find = "            verbose=verbose, borders=borders, spend_gap=spend_gap, budget=budget,\n        )\n    if max_supergeo_size < 1:"
+  replace = "            verbose=verbose, borders=borders, spend_gap=None, budget=budget,\n        )\n    if max_supergeo_size < 1:"
   models = "the automatic choice of Q designs without the gap"
 
   [[target.mutant]]
   id = "the-diagnostic-sweep-drops-the-gap"
-  find = "            verbose=verbose, borders=borders, spend_gap=spend_gap,\n        )\n        metadata[\"q_sweep\"]"
-  replace = "            verbose=verbose, borders=borders, spend_gap=None,\n        )\n        metadata[\"q_sweep\"]"
+  find = "            verbose=verbose, borders=borders, spend_gap=spend_gap,\n            budget=budget, budget_checked=True,\n        )\n        metadata[\"q_sweep\"]"
+  replace = "            verbose=verbose, borders=borders, spend_gap=None,\n            budget=budget, budget_checked=True,\n        )\n        metadata[\"q_sweep\"]"
   models = "compute_q_sweep designs the other Qs without the gap"
 
   [[target.mutant]]
   id = "the-sweep-drops-the-gap"
-  find = "        verbose=verbose, borders=borders, spend_gap=spend_gap,\n    )\n    refused = []"
+  find = "        verbose=verbose, borders=borders, spend_gap=spend_gap,\n        budget=budget, budget_checked=True,\n    )\n    refused = []"
   replace = "        verbose=verbose, borders=borders, spend_gap=None,\n    )\n    refused = []"
   models = "the automatic choice's sweep designs every Q without the gap"
 
@@ -31760,7 +31760,7 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-gap-is-not-passed"
-  find = "                spend_gap=spend_gap,\n                exclude_pairs="
+  find = "                spend_gap=spend_gap,\n                budget=budget,\n                exclude_pairs="
   replace = "                spend_gap=None,\n                exclude_pairs="
   models = "max_pair_spend_gap accepted by the config and never passed to the design"
 
@@ -33613,12 +33613,6 @@ name = "pangeo-score-split"
 module-path = "mlsynth/utils/pangeo_helpers/parallelism.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_budget.py mlsynth/tests/test_pangeo_pairs.py -q -p no:cacheprovider -x"
 timeout = 900.0
-
-  [[target.mutant]]
-  id = "supergeo-total-scored-as-a-trajectory"
-  find = "    if objective == \"supergeo_total\":\n        s = supergeo_total(Ypre, side_a, side_b)"
-  replace = "    if False:\n        s = supergeo_total(Ypre, side_a, side_b)"
-  models = "a split under the paper's objective scored by the residual sum of squares of its gap"
 
   [[target.mutant]]
   id = "covariates-dropped-from-a-split"

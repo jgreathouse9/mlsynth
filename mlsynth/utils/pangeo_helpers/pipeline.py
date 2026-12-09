@@ -940,8 +940,8 @@ def run_pangeo(
             return
         from ...exceptions import MlsynthConfigError
 
-        too_many = _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS
-        if too_many or (max_stratum_size is not None and idx.size > max_stratum_size):
+        stratified = _columns.count_columns(int(idx.size), max_supergeo_size) > _columns.MAX_COLUMNS
+        if stratified or (max_stratum_size is not None and idx.size > max_stratum_size):
             # Inside the Q sweep this Q is skipped (PangeoNoDesignError); asked for, it is refused.
             raise (PangeoNoDesignError if budget_checked else MlsynthConfigError)(
                 f"PANGEO: {budget[1].named()} re-design arm {arm!r} whole, and its {idx.size} markets at "

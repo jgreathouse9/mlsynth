@@ -279,7 +279,10 @@ def test_the_columns_respect_borders_and_the_gap_per_pair():
         assert abs(sa - sb) <= 0.1 * (sa + sb) + 1e-12
 
 
-@pytest.mark.parametrize("backend", ["highspy", "cvxpy"])
+@pytest.mark.parametrize("backend", [
+    pytest.param("highspy", marks=pytest.mark.skipif(not pmip._highspy_available(), reason="highspy is not installed")),
+    "cvxpy",
+])
 def test_both_backends_honor_a_row(backend):
     cands = [{"members": np.array([0, 1]), "score": 1.0, "side_a": np.array([0]), "side_b": np.array([1])},
              {"members": np.array([2, 3]), "score": 1.0, "side_a": np.array([2]), "side_b": np.array([3])},
