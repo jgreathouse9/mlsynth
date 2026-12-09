@@ -325,8 +325,11 @@ class RandomizationInference:
         test cannot reject at this level (with 5 pairs or fewer at 5%,
         the whole line). It covers the effect at its nominal level when the
         effect is the same in every pair, at any weights and any number of
-        pairs, and erred on the conservative side when effects varied
-        (PANGEO_ROADMAP.md, phase 5f). ``0 in [ci_lower_inverted,
+        pairs. When effects vary it is read as an interval for their
+        weighted average, and it can under-cover that average when one or
+        two pairs carry most of the variance and their effects depart from
+        it (benchmarks/studies/supergeo/inference_signflip_small.py;
+        PANGEO_ROADMAP.md, phase 5f item 2). ``0 in [ci_lower_inverted,
         ci_upper_inverted]`` exactly when ``p_permutation > alpha``.
     """
 
