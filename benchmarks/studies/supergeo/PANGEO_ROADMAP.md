@@ -2168,7 +2168,7 @@ is evaluated on decides whether the number means anything.
     one, and the balance check keeps the share of the 2^K coin outcomes with
     the smallest pre-period imbalance |sum w s g|. Three findings:
     1. The gain is rho's. Keeping 5% of outcomes cuts the estimate's RMSE by
-       1 to 10% at rho = 0, 14 to 20% at rho = 0.5, and by half (0.44 to 0.51
+       2 to 10% at rho = 0, 14 to 21% at rho = 0.5, and by half (0.44 to 0.51
        of the full RMSE) at rho = 0.9.
     2. PANGEO's test over every flip wastes it. Its coverage rises from 0.90
        to as much as 0.998 and its power from 0.79 to at most 0.88 (K = 12,
@@ -2180,9 +2180,10 @@ is evaluated on decides whether the number means anything.
        2 / (kept outcomes), so it cannot reject at all when fewer than
        2 / alpha outcomes are kept: at K = 6 with 20% or less kept and at
        K = 8 with 5% kept its power is 0. Under the size-linked effect with
-       size weights its coverage falls to 0.88 at K = 12 with 5% kept, the
-       same under-coverage of the weighted average that phase 5f item 2
-       records for the full test.
+       size weights the full test already covers the weighted average at
+       only 0.87 to 0.89 (the under-coverage phase 5f item 2 records), and
+       the kept-set test falls further, to 0.85 to 0.87 with 5% kept at
+       K = 10 and 12.
     The recommendation: rerandomization is worth building only with its own
     test (the kept-set flips), a floor of at least 2 / alpha kept outcomes,
     and the kept share and the test's floor reported on the result. Whether it
