@@ -97,3 +97,14 @@ def test_failures_are_reported():
         sfw.threshold_table([], "true_pairs", (2.0,))
     with pytest.raises(ValueError, match="no rows"):
         sfw.bin_table([], "true_pairs", (1.0, np.inf))
+
+
+def test_a_count_at_the_cutoff_is_not_flagged():
+    rows = [dict(coverage=0.5, true_pairs=2.0), dict(coverage=0.96, true_pairs=5.0)]
+    assert sfw.threshold_table(rows, "true_pairs", (2.0,))[2.0]["flagged"] == 0.0
+
+
+def test_a_count_on_a_bin_edge_falls_in_one_bin():
+    rows = [dict(coverage=0.9, true_pairs=2.0)]
+    b = sfw.bin_table(rows, "true_pairs", (1.0, 2.0, 3.0))
+    assert b[(1.0, 2.0)]["n"] == 0 and b[(2.0, 3.0)]["n"] == 1
