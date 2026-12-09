@@ -1,0 +1,7 @@
+cap n=180: unconstrained most 0.6264 S, least 0.3736 S, sd 0.0275 S, 3.0 s
+cap n=180: the least most any pairing reaches 0.5315 S; largest market 0.0752 S
+cap 0.4: refused (PangeoNoDesignError); unconstrained over it in 1.000
+cap 0.6027: unconstrained over it 0.000, capped over it 0.000, most 0.6026 S, held-out cost ratio 1.001 (MDE x1.001), 8.1 s
+cap 0.579: unconstrained over it 0.000, capped over it 0.000, most 0.5790 S, held-out cost ratio 1.006 (MDE x1.003), 10.2 s
+cap 0.5552: unconstrained over it 0.019, capped over it 0.000, most 0.5552 S, held-out cost ratio 1.046 (MDE x1.023), 5.4 s
+cap 0.5315: timed out at 900 s; unconstrained over it in 0.134

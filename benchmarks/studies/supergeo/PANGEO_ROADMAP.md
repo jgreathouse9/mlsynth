@@ -2957,6 +2957,54 @@ whichever half each coin treats.
   full MIP (3 minutes), so the bound costs several times the solve it would
   prune. Budget limits at Q >= 2 stay on the program, and past about 30
   markets they are slow; that is documented, not built around.
+- Measured, acceptance (2026-12-09; `spend_bias.py`, tables in
+  `spend_bias_results/results_bias.md` and `results_cap.md`): the go-dark bias
+  and the cap. Neither `spend_change` nor a bias report is built.
+  1. The bias. Simulated panels: log-normal market sizes, a common factor
+     with market loadings, a 52-week design window and an 8-week test window;
+     each market's spend is 0.1 times its size, or times its test-window
+     response ("tracks sales"), times log-normal noise of sd 0.1 or 0.5.
+     Sorted pairs on design-window totals; 100 panels per row at 20, 60 and
+     180 markets, 200,000 coin draws each. The median |bias| / sd of the
+     error ran 0.013 to 0.099 and the largest 0.08 to 0.59, the large values
+     at 20 markets. The first-order mean was within 3 Monte Carlo standard
+     errors on 59 to 85% of panels at 20 markets and 90 to 99% at 60 and
+     180; at 20 markets the exact mean over all 2^10 assignments differed
+     from it by a median relative 0.052.
+  2. A bound. By Cauchy-Schwarz, |sum_k D_k g_k| / (2 B0^2) <=
+     (sqrt(sum_k D_k^2) / B0) (sqrt(sum_k g_k^2) / (2 B0)): the first-order
+     bias over the error's first-order sd is at most the cut's coefficient of
+     variation, its sd over its mean. The bound held on every panel. Step 1a's
+     report already gives the cut's sd and total, so it bounds the bias with
+     no new field.
+  3. Partial go-dark. A fixed cut B at most the least cut,
+     sum_k min(S_k+, S_k-), removes the first-order bias, but the error's sd
+     grows to sqrt(sum_k D_k^2) / B. Its RMSE over the full go-dark's was
+     1.09 to 1.15 at spend noise 0.1 and 1.38 to 1.41 at 0.5, on every row:
+     the sd it adds is larger than the bias it removes.
+  4. The cap, on the simulated 180-market panel (spend noise 0.5): the
+     unconstrained design's cut ranges over 0.3736 S to 0.6264 S, sd
+     0.0275 S, and the least most any pairing reaches is 0.5315 S. The
+     acceptance item's cap of 1,468 is 0.40 S, below S / 2, so no go-dark
+     design meets it (Failures above) and it is refused; the item is
+     restated over caps between 0.5315 S and 0.6264 S. Share of 200,000
+     assignments over the cap, unconstrained then capped, and the capped
+     design's held-out cost against the unconstrained one (the MDE scales
+     by its square root):
+
+     | cap / S | over, unconstrained | over, capped | held-out cost | MDE | seconds |
+     |---|---|---|---|---|---|
+     | 0.6027 | 0.000 | 0.000 | 1.001 | x1.001 | 8.1 |
+     | 0.5790 | 0.000 | 0.000 | 1.006 | x1.003 | 10.2 |
+     | 0.5552 | 0.019 | 0.000 | 1.046 | x1.023 | 5.4 |
+     | 0.5315 | 0.134 | timed out at 900 s | | | |
+
+     The seconds include about 4 s to start the child process each cap is
+     solved in. At the least reachable cap the MIP did not finish in 900 s,
+     nor in two hours in an earlier in-process run: the row leaves almost
+     no slack there. On the 60-market panel the same cap solved in 4.8 s at
+     a held-out cost of 2.434 (MDE x1.560). Spend in the objective was not
+     re-run; phase 5 (Budget) measured it at a 12% higher iROAS error.
 
 ### Phase 5f: inference for the design's estimate (added 2026-12-02)
 

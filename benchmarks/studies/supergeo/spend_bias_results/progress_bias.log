@@ -1,0 +1,13 @@
+bias n=20 spend_noise=0.1 track=False: |bias|/sd median 0.0644 max 0.2960, cv 0.0797, corr(D,g) 0.92, first-order within 3 MC se 0.85, bound holds 1.00, rmse partial/full 1.147
+bias n=20 spend_noise=0.5 track=False: |bias|/sd median 0.0700 max 0.5899, cv 0.1470, corr(D,g) 0.39, first-order within 3 MC se 0.62, bound holds 1.00, rmse partial/full 1.379
+bias n=20 spend_noise=0.5 track=True: |bias|/sd median 0.0992 max 0.5642, cv 0.1610, corr(D,g) 0.64, first-order within 3 MC se 0.59, bound holds 1.00, rmse partial/full 1.376
+bias n=20 spend_noise=0.1 track=True: |bias|/sd median 0.0765 max 0.4340, cv 0.0841, corr(D,g) 0.96, first-order within 3 MC se 0.79, bound holds 1.00, rmse partial/full 1.152
+bias n=60 spend_noise=0.1 track=False: |bias|/sd median 0.0259 max 0.2484, cv 0.0363, corr(D,g) 0.76, first-order within 3 MC se 0.98, bound holds 1.00, rmse partial/full 1.105
+bias n=60 spend_noise=0.5 track=False: |bias|/sd median 0.0331 max 0.4704, cv 0.0940, corr(D,g) 0.27, first-order within 3 MC se 0.93, bound holds 1.00, rmse partial/full 1.388
+bias n=60 spend_noise=0.5 track=True: |bias|/sd median 0.0444 max 0.5542, cv 0.0976, corr(D,g) 0.44, first-order within 3 MC se 0.90, bound holds 1.00, rmse partial/full 1.405
+bias n=60 spend_noise=0.1 track=True: |bias|/sd median 0.0388 max 0.3089, cv 0.0428, corr(D,g) 0.93, first-order within 3 MC se 0.95, bound holds 1.00, rmse partial/full 1.109
+bias n=180 spend_noise=0.1 track=False: |bias|/sd median 0.0130 max 0.0784, cv 0.0191, corr(D,g) 0.66, first-order within 3 MC se 0.99, bound holds 1.00, rmse partial/full 1.086
+bias n=180 spend_noise=0.5 track=False: |bias|/sd median 0.0204 max 0.2117, cv 0.0598, corr(D,g) 0.22, first-order within 3 MC se 0.98, bound holds 1.00, rmse partial/full 1.396
+bias n=180 spend_noise=0.5 track=True: |bias|/sd median 0.0247 max 0.1772, cv 0.0608, corr(D,g) 0.34, first-order within 3 MC se 0.96, bound holds 1.00, rmse partial/full 1.395
+bias n=180 spend_noise=0.1 track=True: |bias|/sd median 0.0198 max 0.1481, cv 0.0227, corr(D,g) 0.89, first-order within 3 MC se 0.99, bound holds 1.00, rmse partial/full 1.091
+exact K=10: median |exact - first-order| / |exact| 0.0516
