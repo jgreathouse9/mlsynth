@@ -30608,8 +30608,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-pairs-noise-not-recorded"
-  find = "ratio_multiplier=ratio_mult, pair_sd=tuple(float(v) for v in pair_sd)))"
-  replace = "ratio_multiplier=ratio_mult, pair_sd=()))"
+  find = "ratio_multiplier=ratio_mult, pair_sd=tuple(float(v) for v in pair_sd),"
+  replace = "ratio_multiplier=ratio_mult, pair_sd=(),"
   models = "a point without its pairs' standard deviations, so power_for_effect has no noise for the same-sign form"
 
   [[target.mutant]]
@@ -33456,5 +33456,5 @@ timeout = 600.0
   [[target.mutant]]
   id = "contributing-pairs-missing-from-summary"
   find = "            \"program_contributing_pairs\": [pt.contributing_pairs for pt in self.program.points],\n"
-  replace = ""
+  replace = "            # the count left out of the summary\n"
   models = "the summary table without the count"
