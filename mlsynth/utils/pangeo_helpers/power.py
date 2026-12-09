@@ -240,6 +240,20 @@ class MDEPoint:
         level's pair order: the noise the same-sign form is computed from.
         ``se`` is the root of their squares' sum weighted by the squared pair
         weights.
+    contributing_pairs : float
+        How many pairs carry the variance of the level's estimate, counted
+        before the coins (:func:`_contributing_pairs`):
+        ``(sum_k (w_k sd_k)^2)^2 / sum_k (w_k sd_k)^4`` over the pair weights
+        and ``pair_sd``. It is ``n_pairs`` when every pair contributes
+        equally and near 1 when one pair carries the variance; ``nan`` for a
+        level without noise. The inverted sign-flip interval is exact for a
+        constant effect at any count. When effects vary across pairs it can
+        under-cover their weighted average, mostly at small counts: in
+        simulation the share of designs covering below 0.93 at a nominal
+        0.95 was 0.40 under 1.5 contributing pairs, 0.26 at 1.5 to 2, 0.22
+        at 2 to 2.5, 0.17 at 2.5 to 3, 0.11 at 3 to 4, 0.06 at 4 to 6 and
+        0.02 at 6 or more (docs/pangeo.rst, "Inference";
+        benchmarks/studies/supergeo/inference_signflip_warning.py).
     """
 
     post_periods: int
@@ -253,6 +267,7 @@ class MDEPoint:
     multiplier: float = float("nan")
     ratio_multiplier: float = float("nan")
     pair_sd: Tuple[float, ...] = ()
+    contributing_pairs: float = float("nan")
 
 
 @dataclass(frozen=True)
@@ -342,7 +357,8 @@ class PangeoPower:
     ratio_serial_correlation: float = float("nan")
 
     def summary(self) -> pd.DataFrame:
-        """Tidy table of MDE (% of baseline) by horizon: program + each arm, with the minimum detectable return on
+        """Tidy table of MDE (% of baseline) by horizon: program + each arm, the program's contributing pairs
+        (``MDEPoint.contributing_pairs``), and the minimum detectable return on
         spend beside each when the analysis has a budget. With the Trimmed Match simulation, the program's
         simulated root mean square error, minimum detectable effect and rejection rate with no effect and, with a
         budget, each level's Trimmed Match minimum detectable return."""
@@ -352,6 +368,7 @@ class PangeoPower:
             "program_mde_pct": [pt.mde_pct for pt in self.program.points],
             "program_mde_abs": [pt.mde_absolute for pt in self.program.points],
             "program_se": [pt.se for pt in self.program.points],
+            "program_contributing_pairs": [pt.contributing_pairs for pt in self.program.points],
         }
         if trimmed:
             data["program_trimmed_rmse"] = [pt.trimmed.rmse for pt in self.program.points]
@@ -423,6 +440,32 @@ class PangeoPower:
             return float("nan")
         effect_abs = abs(effect_pct) / 100.0 * curve.baseline
         return _flip_power(effect_abs, curve.n_pairs, self.alpha, pt.pair_sd, pt.se)
+
+
+def _contributing_pairs(w: np.ndarray, sd: np.ndarray) -> float:
+    """The pairs that carry the variance of ``sum_k w_k d_k``: ``(sum_k v_k^2)^2 / sum_k v_k^4`` with
+    ``v_k = w_k sd_k``, the inverse Herfindahl index of the pairs' shares ``v_k^2 / sum_j v_j^2`` of that variance.
+    Between 1 and the number of pairs with noise, unchanged by rescaling ``w`` or ``sd`` and by reordering the pairs;
+    ``nan`` when no pair has noise. ``v`` is divided by its largest entry first, so neither power overflows or
+    underflows.
+
+    Raises
+    ------
+    MlsynthDataError
+        If ``w`` and ``sd`` differ in length, or either holds a negative or non-finite value.
+    """
+    w = np.asarray(w, dtype=float)
+    sd = np.asarray(sd, dtype=float)
+    if w.shape != sd.shape:
+        raise MlsynthDataError(f"PANGEO contributing pairs: {w.size} weights for {sd.size} pair noises.")
+    if not (np.all(np.isfinite(w)) and np.all(np.isfinite(sd)) and np.all(w >= 0.0) and np.all(sd >= 0.0)):
+        raise MlsynthDataError("PANGEO contributing pairs: weights and pair noises must be finite and non-negative.")
+    v = w * sd
+    top = float(v.max()) if v.size else 0.0
+    if not top > 0.0:
+        return float("nan")
+    v2 = (v / top) ** 2
+    return float(v2.sum() ** 2 / np.sum(v2 ** 2))
 
 
 def _flip_regime(n_pairs: int, alpha: float) -> str:
@@ -580,7 +623,8 @@ def _build_curve(
         ratio_mult = _flip_multiplier(K, alpha, power_target, np.sqrt(ratio_var_p) / spend_rel, ratio_se)
         points.append(MDEPoint(int(X), mde_abs, mde_pct, se, ratio_se=ratio_se,
                                ratio_mde_absolute=_times(ratio_mult, ratio_se), multiplier=mult,
-                               ratio_multiplier=ratio_mult, pair_sd=tuple(float(v) for v in pair_sd)))
+                               ratio_multiplier=ratio_mult, pair_sd=tuple(float(v) for v in pair_sd),
+                               contributing_pairs=_contributing_pairs(w, pair_sd)))
     return PowerCurve(level, baseline, n_treated, K, points, spend_per_budget, power_model=_flip_regime(K, alpha))
 
 
