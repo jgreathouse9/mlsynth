@@ -2048,13 +2048,36 @@ interval, and its ends are order statistics of the roots, found exactly without
 a grid. When the effect is the same in
 every pair, the interval covers it at its nominal level for any weights and
 any number of pairs, because each shifted contrast is then symmetric about
-zero. When effects differ across pairs it targets their weighted average and
-errs on the side of covering it. On simulated designs with 10 to 40 pairs and
-weights from equal to very unequal, it covered 0.947 to 0.952 at a nominal
-0.95 with a constant effect and 0.960 to 0.970 with varying effects, while the
-matched-pair :math:`t` interval fell to 0.853 when the weights were unequal
-(``benchmarks/studies/supergeo/inference_signflip.py``; PANGEO_ROADMAP.md,
-phase 5f). The interval contains zero exactly when the permutation p-value
+zero. On simulated designs with 10 to 40 pairs and weights from equal to very
+unequal, it covered 0.947 to 0.952 at a nominal 0.95 with a constant effect,
+while the matched-pair :math:`t` interval fell to 0.853 when the weights were
+unequal (``benchmarks/studies/supergeo/inference_signflip.py``;
+PANGEO_ROADMAP.md, phase 5f).
+
+When effects differ across pairs the interval is read as one for their
+weighted average :math:`\theta=\sum_k w_k\tau_k`, and there it can
+under-cover. Write :math:`h_k` for pair :math:`k`'s imbalance, the difference
+its two halves would show with no treatment, so that :math:`d_k=\tau_k\pm h_k`.
+Two conditions together produce the failure: one or two pairs carry most of
+the estimate's variance, because their weight times imbalance
+:math:`w_k|h_k|` dwarfs the rest, and such a pair's own effect differs from
+:math:`\theta` by a fraction of its imbalance, about a quarter to once its
+size. Averaged over the coins the flipped statistics spread wider than the
+estimate, but on the coin outcomes where they spread narrower the test rejects
+:math:`\theta`. The usual way to meet both conditions is effects that grow
+with market size when the weights and imbalances grow with it too. With 8 to
+12 pairs, weights equal to the treated half's size, sizes lognormal with
+log-scale spread 1 and the same percentage lift in every market, coverage of
+the weighted average had median 0.875 to 0.922 and fell to 0.5 on some
+designs; with a constant effect it was exact in every cell
+(``benchmarks/studies/supergeo/inference_signflip_small.py``, with the root
+cause in ``rca_signflip_small.py``). Studentizing the statistic does not
+change this, since its standard error shrinks on the same coin outcomes. When
+the lift is the same percentage in every market, the lift interval below is
+exact; when the lift itself grows with size, it fails in the same way. A count
+of dominant pairs computed from the observed contrasts does not flag the
+problem, because one draw of the coins does not reveal which pairs carry the
+variance. The interval contains zero exactly when the permutation p-value
 exceeds :math:`\alpha`, and with five pairs or fewer at 5% it is the whole
 line, the interval form of the p-value floor above.
 
