@@ -33774,8 +33774,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "exact-q-unscaled-wrong"
-  find = "    return math.ldexp(t / k3, ea + eb)"
-  replace = "    return math.ldexp(t / k3, ea - eb)"
+  find = "    v = math.ldexp(t / k3, ea + eb)"
+  replace = "    v = math.ldexp(t / k3, ea - eb)"
   models = "the power-of-two scaling undone with the wrong exponent, so the exact coefficient's magnitude is off by 2^(2 eb)"
 
   [[target.mutant]]
