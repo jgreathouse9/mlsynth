@@ -1,0 +1,164 @@
+# design-time contributing pairs vs exact coverage of the weighted average (mean statistic); 200 panels a cell, K 6 8 10, sx 0.5 1.0, equal and size weights, every pattern; noise 0.1, 4 and 12 placebo windows, nominal 0.95, seed 20261210 + cell
+K  6 sx 0.5 weights equal constant       | median 0.969 below 0.93 0.00 | true pairs 3.90 | 0 s
+K  6 sx 0.5 weights equal lift           | median 0.969 below 0.93 0.03 | true pairs 3.91 | 0 s
+K  6 sx 0.5 weights equal lift_skew      | median 0.969 below 0.93 0.04 | true pairs 3.74 | 0 s
+K  6 sx 0.5 weights equal lift_size      | median 0.969 below 0.93 0.07 | true pairs 3.76 | 0 s
+K  6 sx 0.5 weights equal lift_skew_size | median 1.000 below 0.93 0.01 | true pairs 3.67 | 0 s
+K  6 sx 0.5 weights size  constant       | median 0.969 below 0.93 0.00 | true pairs 2.27 | 0 s
+K  6 sx 0.5 weights size  lift           | median 0.969 below 0.93 0.07 | true pairs 2.29 | 0 s
+K  6 sx 0.5 weights size  lift_skew      | median 0.969 below 0.93 0.07 | true pairs 2.34 | 0 s
+K  6 sx 0.5 weights size  lift_size      | median 0.969 below 0.93 0.20 | true pairs 2.32 | 0 s
+K  6 sx 0.5 weights size  lift_skew_size | median 1.000 below 0.93 0.12 | true pairs 2.23 | 0 s
+K  6 sx 1.0 weights equal constant       | median 0.969 below 0.93 0.00 | true pairs 2.26 | 0 s
+K  6 sx 1.0 weights equal lift           | median 0.969 below 0.93 0.18 | true pairs 2.38 | 0 s
+K  6 sx 1.0 weights equal lift_skew      | median 1.000 below 0.93 0.06 | true pairs 2.24 | 0 s
+K  6 sx 1.0 weights equal lift_size      | median 1.000 below 0.93 0.10 | true pairs 2.23 | 0 s
+K  6 sx 1.0 weights equal lift_skew_size | median 1.000 below 0.93 0.07 | true pairs 2.24 | 0 s
+K  6 sx 1.0 weights size  constant       | median 0.969 below 0.93 0.00 | true pairs 1.41 | 0 s
+K  6 sx 1.0 weights size  lift           | median 0.938 below 0.93 0.49 | true pairs 1.44 | 0 s
+K  6 sx 1.0 weights size  lift_skew      | median 0.938 below 0.93 0.34 | true pairs 1.36 | 0 s
+K  6 sx 1.0 weights size  lift_size      | median 1.000 below 0.93 0.37 | true pairs 1.44 | 0 s
+K  6 sx 1.0 weights size  lift_skew_size | median 1.000 below 0.93 0.30 | true pairs 1.40 | 0 s
+K  8 sx 0.5 weights equal constant       | median 0.953 below 0.93 0.00 | true pairs 4.70 | 0 s
+K  8 sx 0.5 weights equal lift           | median 0.953 below 0.93 0.04 | true pairs 4.80 | 0 s
+K  8 sx 0.5 weights equal lift_skew      | median 0.965 below 0.93 0.07 | true pairs 4.91 | 0 s
+K  8 sx 0.5 weights equal lift_size      | median 0.961 below 0.93 0.14 | true pairs 4.94 | 0 s
+K  8 sx 0.5 weights equal lift_skew_size | median 0.980 below 0.93 0.06 | true pairs 4.87 | 1 s
+K  8 sx 0.5 weights size  constant       | median 0.953 below 0.93 0.00 | true pairs 2.74 | 1 s
+K  8 sx 0.5 weights size  lift           | median 0.949 below 0.93 0.21 | true pairs 2.58 | 1 s
+K  8 sx 0.5 weights size  lift_skew      | median 0.969 below 0.93 0.10 | true pairs 2.44 | 1 s
+K  8 sx 0.5 weights size  lift_size      | median 0.945 below 0.93 0.35 | true pairs 2.87 | 1 s
+K  8 sx 0.5 weights size  lift_skew_size | median 0.961 below 0.93 0.18 | true pairs 2.74 | 1 s
+K  8 sx 1.0 weights equal constant       | median 0.953 below 0.93 0.00 | true pairs 2.84 | 1 s
+K  8 sx 1.0 weights equal lift           | median 0.945 below 0.93 0.34 | true pairs 2.79 | 1 s
+K  8 sx 1.0 weights equal lift_skew      | median 0.957 below 0.93 0.20 | true pairs 2.63 | 1 s
+K  8 sx 1.0 weights equal lift_size      | median 1.000 below 0.93 0.11 | true pairs 2.75 | 1 s
+K  8 sx 1.0 weights equal lift_skew_size | median 1.000 below 0.93 0.17 | true pairs 2.72 | 1 s
+K  8 sx 1.0 weights size  constant       | median 0.953 below 0.93 0.00 | true pairs 1.71 | 1 s
+K  8 sx 1.0 weights size  lift           | median 0.898 below 0.93 0.65 | true pairs 1.54 | 1 s
+K  8 sx 1.0 weights size  lift_skew      | median 0.938 below 0.93 0.45 | true pairs 1.57 | 1 s
+K  8 sx 1.0 weights size  lift_size      | median 1.000 below 0.93 0.33 | true pairs 1.59 | 1 s
+K  8 sx 1.0 weights size  lift_skew_size | median 1.000 below 0.93 0.30 | true pairs 1.41 | 1 s
+K 10 sx 0.5 weights equal constant       | median 0.951 below 0.93 0.00 | true pairs 5.56 | 5 s
+K 10 sx 0.5 weights equal lift           | median 0.952 below 0.93 0.03 | true pairs 5.84 | 5 s
+K 10 sx 0.5 weights equal lift_skew      | median 0.965 below 0.93 0.04 | true pairs 5.80 | 6 s
+K 10 sx 0.5 weights equal lift_size      | median 0.962 below 0.93 0.13 | true pairs 5.40 | 6 s
+K 10 sx 0.5 weights equal lift_skew_size | median 0.981 below 0.93 0.08 | true pairs 5.65 | 8 s
+K 10 sx 0.5 weights size  constant       | median 0.951 below 0.93 0.00 | true pairs 2.88 | 8 s
+K 10 sx 0.5 weights size  lift           | median 0.947 below 0.93 0.20 | true pairs 3.01 | 9 s
+K 10 sx 0.5 weights size  lift_skew      | median 0.957 below 0.93 0.10 | true pairs 3.11 | 9 s
+K 10 sx 0.5 weights size  lift_size      | median 0.949 below 0.93 0.36 | true pairs 3.18 | 11 s
+K 10 sx 0.5 weights size  lift_skew_size | median 0.980 below 0.93 0.14 | true pairs 2.93 | 12 s
+K 10 sx 1.0 weights equal constant       | median 0.951 below 0.93 0.00 | true pairs 2.87 | 13 s
+K 10 sx 1.0 weights equal lift           | median 0.947 below 0.93 0.25 | true pairs 2.99 | 13 s
+K 10 sx 1.0 weights equal lift_skew      | median 0.960 below 0.93 0.15 | true pairs 3.21 | 14 s
+K 10 sx 1.0 weights equal lift_size      | median 1.000 below 0.93 0.14 | true pairs 3.21 | 16 s
+K 10 sx 1.0 weights equal lift_skew_size | median 1.000 below 0.93 0.12 | true pairs 2.88 | 17 s
+K 10 sx 1.0 weights size  constant       | median 0.951 below 0.93 0.00 | true pairs 1.66 | 18 s
+K 10 sx 1.0 weights size  lift           | median 0.894 below 0.93 0.66 | true pairs 1.57 | 18 s
+K 10 sx 1.0 weights size  lift_skew      | median 0.951 below 0.93 0.32 | true pairs 1.56 | 19 s
+K 10 sx 1.0 weights size  lift_size      | median 1.000 below 0.93 0.29 | true pairs 1.69 | 20 s
+K 10 sx 1.0 weights size  lift_skew_size | median 1.000 below 0.93 0.27 | true pairs 1.63 | 22 s
+
+## varying effects (lift, lift_skew, lift_size, lift_skew_size): 9600 panels
+
+### coverage by true_pairs
+[1.0, 1.5)  n  1858  median 0.954  Q1 0.781  below 0.93 0.41
+[1.5, 2.0)  n  1269  median 0.969  Q1 0.922  below 0.93 0.26
+[2.0, 2.5)  n  1278  median 0.969  Q1 0.936  below 0.93 0.24
+[2.5, 3.0)  n  1057  median 0.969  Q1 0.938  below 0.93 0.18
+[3.0, 4.0)  n  1762  median 0.969  Q1 0.945  below 0.93 0.11
+[4.0, 6.0)  n  1875  median 0.969  Q1 0.951  below 0.93 0.06
+[6.0, inf)  n   501  median 0.958  Q1 0.953  below 0.93 0.02
+
+### flag when true_pairs < c0
+c0 1.5  flagged 0.19  recall 0.40  precision 0.41  unflagged median 0.969
+c0 2.0  flagged 0.33  recall 0.58  precision 0.35  unflagged median 0.969
+c0 2.5  flagged 0.46  recall 0.74  precision 0.32  unflagged median 0.969
+c0 3.0  flagged 0.57  recall 0.84  precision 0.29  unflagged median 0.969
+c0 4.0  flagged 0.75  recall 0.94  precision 0.25  unflagged median 0.964
+
+### coverage by est_pairs_12
+[1.0, 1.5)  n  1929  median 0.960  Q1 0.812  below 0.93 0.40
+[1.5, 2.0)  n  1336  median 0.969  Q1 0.926  below 0.93 0.26
+[2.0, 2.5)  n  1261  median 0.969  Q1 0.938  below 0.93 0.22
+[2.5, 3.0)  n  1108  median 0.969  Q1 0.938  below 0.93 0.17
+[3.0, 4.0)  n  1748  median 0.969  Q1 0.945  below 0.93 0.11
+[4.0, 6.0)  n  1801  median 0.966  Q1 0.952  below 0.93 0.06
+[6.0, inf)  n   417  median 0.958  Q1 0.953  below 0.93 0.02
+
+### flag when est_pairs_12 < c0
+c0 1.5  flagged 0.20  recall 0.41  precision 0.40  unflagged median 0.969
+c0 2.0  flagged 0.34  recall 0.59  precision 0.34  unflagged median 0.969
+c0 2.5  flagged 0.47  recall 0.74  precision 0.31  unflagged median 0.969
+c0 3.0  flagged 0.59  recall 0.83  precision 0.28  unflagged median 0.969
+c0 4.0  flagged 0.77  recall 0.94  precision 0.24  unflagged median 0.963
+
+### coverage by est_pairs_4
+[1.0, 1.5)  n  2049  median 0.969  Q1 0.859  below 0.93 0.37
+[1.5, 2.0)  n  1381  median 0.969  Q1 0.922  below 0.93 0.27
+[2.0, 2.5)  n  1363  median 0.969  Q1 0.938  below 0.93 0.20
+[2.5, 3.0)  n  1152  median 0.969  Q1 0.938  below 0.93 0.16
+[3.0, 4.0)  n  1800  median 0.969  Q1 0.945  below 0.93 0.12
+[4.0, 6.0)  n  1600  median 0.966  Q1 0.953  below 0.93 0.06
+[6.0, inf)  n   255  median 0.957  Q1 0.951  below 0.93 0.04
+
+### flag when est_pairs_4 < c0
+c0 1.5  flagged 0.21  recall 0.40  precision 0.37  unflagged median 0.969
+c0 2.0  flagged 0.36  recall 0.59  precision 0.33  unflagged median 0.969
+c0 2.5  flagged 0.50  recall 0.73  precision 0.29  unflagged median 0.969
+c0 3.0  flagged 0.62  recall 0.83  precision 0.26  unflagged median 0.969
+c0 4.0  flagged 0.81  recall 0.94  precision 0.23  unflagged median 0.964
+
+## constant effect: 2400 panels
+
+### coverage by true_pairs
+[1.0, 1.5)  n   461  median 0.953  Q1 0.951  below 0.93 0.00
+[1.5, 2.0)  n   316  median 0.953  Q1 0.951  below 0.93 0.00
+[2.0, 2.5)  n   306  median 0.953  Q1 0.951  below 0.93 0.00
+[2.5, 3.0)  n   264  median 0.953  Q1 0.951  below 0.93 0.00
+[3.0, 4.0)  n   469  median 0.953  Q1 0.951  below 0.93 0.00
+[4.0, 6.0)  n   476  median 0.953  Q1 0.951  below 0.93 0.00
+[6.0, inf)  n   108  median 0.951  Q1 0.951  below 0.93 0.00
+
+### flag when true_pairs < c0
+c0 1.5  flagged 0.19  recall nan  precision 0.00  unflagged median 0.953
+c0 2.0  flagged 0.32  recall nan  precision 0.00  unflagged median 0.953
+c0 2.5  flagged 0.45  recall nan  precision 0.00  unflagged median 0.953
+c0 3.0  flagged 0.56  recall nan  precision 0.00  unflagged median 0.953
+c0 4.0  flagged 0.76  recall nan  precision 0.00  unflagged median 0.953
+
+### coverage by est_pairs_12
+[1.0, 1.5)  n   464  median 0.953  Q1 0.951  below 0.93 0.00
+[1.5, 2.0)  n   323  median 0.953  Q1 0.951  below 0.93 0.00
+[2.0, 2.5)  n   331  median 0.953  Q1 0.951  below 0.93 0.00
+[2.5, 3.0)  n   263  median 0.953  Q1 0.953  below 0.93 0.00
+[3.0, 4.0)  n   458  median 0.953  Q1 0.951  below 0.93 0.00
+[4.0, 6.0)  n   469  median 0.953  Q1 0.951  below 0.93 0.00
+[6.0, inf)  n    92  median 0.951  Q1 0.951  below 0.93 0.00
+
+### flag when est_pairs_12 < c0
+c0 1.5  flagged 0.19  recall nan  precision 0.00  unflagged median 0.953
+c0 2.0  flagged 0.33  recall nan  precision 0.00  unflagged median 0.953
+c0 2.5  flagged 0.47  recall nan  precision 0.00  unflagged median 0.953
+c0 3.0  flagged 0.58  recall nan  precision 0.00  unflagged median 0.953
+c0 4.0  flagged 0.77  recall nan  precision 0.00  unflagged median 0.953
+
+### coverage by est_pairs_4
+[1.0, 1.5)  n   491  median 0.953  Q1 0.951  below 0.93 0.00
+[1.5, 2.0)  n   364  median 0.953  Q1 0.951  below 0.93 0.00
+[2.0, 2.5)  n   340  median 0.953  Q1 0.951  below 0.93 0.00
+[2.5, 3.0)  n   290  median 0.953  Q1 0.951  below 0.93 0.00
+[3.0, 4.0)  n   483  median 0.953  Q1 0.951  below 0.93 0.00
+[4.0, 6.0)  n   373  median 0.953  Q1 0.951  below 0.93 0.00
+[6.0, inf)  n    59  median 0.951  Q1 0.951  below 0.93 0.00
+
+### flag when est_pairs_4 < c0
+c0 1.5  flagged 0.20  recall nan  precision 0.00  unflagged median 0.953
+c0 2.0  flagged 0.36  recall nan  precision 0.00  unflagged median 0.953
+c0 2.5  flagged 0.50  recall nan  precision 0.00  unflagged median 0.953
+c0 3.0  flagged 0.62  recall nan  precision 0.00  unflagged median 0.953
+c0 4.0  flagged 0.82  recall nan  precision 0.00  unflagged median 0.953
+
+## estimated vs true count: correlation 12 windows 0.930, 4 windows 0.824
+# done

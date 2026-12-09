@@ -3044,6 +3044,24 @@ The plan, in order (each its own branch, test-first, with mutants):
    (coverage 0.937 to 0.947 in every bin). The interval is exact for a
    constant effect and can under-cover the weighted average when few pairs
    carry the variance.
+   A design-time count (`inference_signflip_warning.py`, log in
+   `inference_signflip_warning_results/warning.log`; K = 6, 8, 10, both size
+   spreads, both weightings, every effect pattern, 200 panels a cell, 12,000
+   panels). The count of contributing pairs is taken before the coins, from
+   the weights and each pair's imbalance scale estimated on 4 or 12 placebo
+   windows of the pre-period. It tracks the risk: under varying effects the
+   share of panels covering below 0.93 is 0.40 with a count under 1.5, 0.26
+   at 1.5 to 2, 0.11 at 3 to 4 and 0.02 at 6 or more; with a constant effect
+   it is 0 in every bin. The estimate loses almost nothing to the true count
+   (correlation 0.93 with 12 windows, 0.82 with 4; the bin shares agree
+   within 0.02 at 12 windows and 0.04 at 4). As a yes-or-no warning it is weak: a cutoff of 2 flags a third of
+   the designs and catches 59% of the under-covering ones, with precision
+   0.34; a cutoff of 3 catches 83% while flagging 59%. The count separates
+   designs by risk, and the second condition, how far the dominant pair's
+   effect departs from the average, is what no design-time quantity sees. The
+   recommendation is to report the count as a number beside its risk table,
+   not as a pass/fail warning, and to raise it at design time (pairs whose
+   halves are closer in size); neither is built.
 3. The leave-one-out standard error in place of the matched-pair one, reported
    beside the effective number of groups, with a warning when that number is
    small (the threshold set by the measurement above).
