@@ -1,0 +1,30 @@
+geolift Q=1: 100 studies, K median 16; pair rho level 0.02 placebo 0.38
+  count weights, level check: coin rho 0.35; keep 5%: median 0.967, rms 0.968; keep 20%: median 0.967, rms 0.965
+  count weights, placebo check: coin rho 0.45; keep 5%: median 0.948, rms 0.923; keep 20%: median 0.952, rms 0.925
+  size weights, level check: coin rho 0.67; keep 5%: median 0.913, rms 0.928; keep 20%: median 0.912, rms 0.930
+  size weights, placebo check: coin rho 0.49; keep 5%: median 1.022, rms 1.066; keep 20%: median 1.019, rms 1.057
+geolift Q=2: 100 studies, K median 8; pair rho level 0.37 placebo 0.33
+  count weights, level check: coin rho 0.56; keep 5%: median 0.892, rms 0.902; keep 20%: median 0.895, rms 0.913
+  count weights, placebo check: coin rho 0.48; keep 5%: median 0.939, rms 0.992; keep 20%: median 0.963, rms 0.985
+  size weights, level check: coin rho 0.74; keep 5%: median 0.870, rms 0.875; keep 20%: median 0.840, rms 0.865
+  size weights, placebo check: coin rho 0.56; keep 5%: median 0.949, rms 1.033; keep 20%: median 0.966, rms 1.012
+tmd Q=1: 100 studies, K median 16; pair rho level 0.01 placebo 0.39
+  count weights, level check: coin rho 0.06; keep 5%: median 0.987, rms 0.981; keep 20%: median 0.991, rms 0.986
+  count weights, placebo check: coin rho 0.46; keep 5%: median 0.924, rms 0.910; keep 20%: median 0.950, rms 0.931
+  size weights, level check: coin rho 0.05; keep 5%: median 0.977, rms 0.984; keep 20%: median 0.989, rms 0.995
+  size weights, placebo check: coin rho 0.63; keep 5%: median 0.938, rms 0.959; keep 20%: median 0.954, rms 0.958
+tmd Q=2: 100 studies, K median 8; pair rho level -0.03 placebo 0.21
+  count weights, level check: coin rho -0.08; keep 5%: median 0.986, rms 1.010; keep 20%: median 1.013, rms 1.016
+  count weights, placebo check: coin rho 0.10; keep 5%: median 0.993, rms 1.042; keep 20%: median 1.015, rms 1.026
+  size weights, level check: coin rho -0.10; keep 5%: median 1.045, rms 1.042; keep 20%: median 1.008, rms 1.012
+  size weights, placebo check: coin rho 0.07; keep 5%: median 0.989, rms 1.059; keep 20%: median 1.010, rms 1.028
+walmart Q=1: 100 studies, K median 16; pair rho level 0.04 placebo 0.54
+  count weights, level check: coin rho 0.11; keep 5%: median 1.006, rms 0.992; keep 20%: median 1.008, rms 0.994
+  count weights, placebo check: coin rho 0.47; keep 5%: median 0.918, rms 0.904; keep 20%: median 0.924, rms 0.908
+  size weights, level check: coin rho 0.09; keep 5%: median 1.007, rms 1.002; keep 20%: median 1.012, rms 1.006
+  size weights, placebo check: coin rho 0.51; keep 5%: median 0.905, rms 0.890; keep 20%: median 0.919, rms 0.892
+walmart Q=2: 100 studies, K median 8; pair rho level 0.06 placebo 0.35
+  count weights, level check: coin rho 0.07; keep 5%: median 0.966, rms 0.972; keep 20%: median 0.992, rms 0.989
+  count weights, placebo check: coin rho 0.30; keep 5%: median 0.868, rms 0.908; keep 20%: median 0.952, rms 0.960
+  size weights, level check: coin rho 0.14; keep 5%: median 0.972, rms 1.001; keep 20%: median 0.988, rms 0.996
+  size weights, placebo check: coin rho 0.31; keep 5%: median 0.884, rms 0.940; keep 20%: median 0.981, rms 0.967
