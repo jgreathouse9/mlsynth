@@ -33482,6 +33482,42 @@ timeout = 900.0
   replace = "        return True"
   models = "the re-solve with budget rows drops max_pair_spend_gap"
 
+  [[target.mutant]]
+  id = "pairs-sent-to-the-mip-unchecked"
+  find = "        if unreachable:\n            raise no_design(limits.named(only=unreachable))"
+  replace = "        if False:\n            raise no_design(limits.named(only=unreachable))"
+  models = "the closed form skipped: a pairs limit no pairing meets goes to the program, which proves it infeasible at length"
+
+  [[target.mutant]]
+  id = "odd-pairs-judged-by-the-sorted-pairing-of-all"
+  find = "    if len(s) % 2 == 0:\n        most, least, sd = _sorted_pairs_cut(s) if s else (0.0, 0.0, 0.0)"
+  replace = "    if True:\n        most, least, sd = _sorted_pairs_cut(s) if s else (0.0, 0.0, 0.0)"
+  models = "an odd arm judged by pairing every market but the last, not the best market to leave out, so a reachable limit is refused"
+
+  [[target.mutant]]
+  id = "odd-least-takes-the-smallest"
+  find = "    return min(c[0] for c in cuts), max(c[1] for c in cuts), min(c[2] for c in cuts)"
+  replace = "    return min(c[0] for c in cuts), min(c[1] for c in cuts), min(c[2] for c in cuts)"
+  models = "the greatest least over the market left out taken as the smallest, so a reachable floor is refused"
+
+  [[target.mutant]]
+  id = "most-and-least-swapped"
+  find = "    return (math.fsum(s[1::2]), math.fsum(s[0::2]),"
+  replace = "    return (math.fsum(s[0::2]), math.fsum(s[1::2]),"
+  models = "the larger spend of each sorted pair read as the least, so the cap and the floor are judged on each other's sums"
+
+  [[target.mutant]]
+  id = "rounding-allowance-turned-against-the-limit"
+  find = "    return _broken(most, least, sd, limits, rtol * math.fsum(s))"
+  replace = "    return _broken(most, least, sd, limits, -rtol * math.fsum(s))"
+  models = "the rounding allowance subtracted, so a limit the sorted pairing meets to rounding is refused"
+
+  [[target.mutant]]
+  id = "refusal-names-every-limit"
+  find = "            raise no_design(limits.named(only=unreachable))"
+  replace = "            raise no_design(limits.named())"
+  models = "the closed-form refusal names limits some pairing does meet"
+
 [[target]]
 name = "pangeo-budget-mip"
 module-path = "mlsynth/utils/pangeo_helpers/mip.py"

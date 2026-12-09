@@ -2925,6 +2925,22 @@ whichever half each coin treats.
   limits. On the docs' 12-market panel a cap at 0.55 of the spend moves the
   most the cut can reach from 0.61 to 0.50 at 1.506x the unconstrained cost.
   Next: the Lagrangian matcher for pairs, then the certified-search bounds.
+- Measured, step 2 follow-up (2026-12-09): the Lagrangian matcher for pairs
+  is not built. On simulated arms (log-normal sizes and spends, T = 30, a
+  cap at 0.55 or 0.60 of the spend, HiGHS, one run each) the program with
+  rows solved pairs in 0.5 to 3.4 s at 40 to 120 markets, 3.7 to 11.2 s at
+  200 and 12.0 s at 300, with building the columns under 1 s; the
+  relaxation would bound the program, not replace it, since a knapsack row
+  on a matching leaves a duality gap in general. Built instead: pairs are
+  decided in closed form before the program (`budget.pairs_bounds`).
+  Sorted neighbours minimise sum |g| and sum g^2 at once, so on an even arm
+  some pairing meets the limits exactly when the sorted pairing does, and on
+  an odd arm each limit is decided against its best over the market left
+  out. A 120-market cap no pairing meets took the program 24 s to refuse
+  and now takes no measurable time. At Q = 2 the program is the cost: 2.6 s
+  at 16 markets, 13 s at 24, 597 s at 40, and 444 s to refuse an
+  unreachable cap at 32 (78,483 to 191,641 columns). The certified-search
+  bounds are next, at Q >= 2.
 
 ### Phase 5f: inference for the design's estimate (added 2026-12-02)
 

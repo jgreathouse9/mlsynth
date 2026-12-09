@@ -26,6 +26,15 @@ Limits are amounts of ``spend_col`` summed over the design window, the units of 
 they apply to each arm's own cut: arms are designed as independent problems. An arm of pairs (``Q = 1``) with an odd
 number of markets leaves one out, as the matcher does; here the program holds one column per market with no cost and
 at most one of them chosen, so the market left out is chosen with the pairs.
+
+Pairs are decided in closed form before the program runs (invariant 8). A pair's halves are single markets, so its
+``|g|`` is the distance between two spends, and neighbours in sorted order of spend minimise both ``sum_k |g_k|`` and
+``sum_k g_k^2`` over the pairings: for ``a <= b <= c <= d``, ``(b - a) + (d - c)`` is at most ``(c - a) + (d - b)`` and
+``(d - a) + (c - b)``, each by ``2 (c - b)``, and the same exchange holds for the squares (the argument of
+:mod:`.pairs`). With every market paired the total is fixed, so the sorted pairing has the least most, the greatest least
+and the least sd at once, and some pairing meets the limits exactly when it does. With one market left out the market
+that is best differs between the limits, so each limit's best over the n choices (:func:`pairs_bounds`) decides only
+that limit. A limit the closed form shows no pairing meets is refused without the program.
 """
 
 from __future__ import annotations
@@ -68,9 +77,10 @@ class BudgetLimits:
         """Whether any limit is set."""
         return any(v is not None for v in (self.cap, self.floor, self.max_sd))
 
-    def named(self) -> str:
-        """The limits set, as ``name=value`` joined by commas."""
-        return ", ".join(f"{n}={v!r}" for n, v in zip(LIMITS, (self.cap, self.floor, self.max_sd)) if v is not None)
+    def named(self, only: Optional[Sequence[str]] = None) -> str:
+        """The limits set, as ``name=value`` joined by commas; with ``only``, just those of the names in it."""
+        return ", ".join(f"{n}={v!r}" for n, v in zip(LIMITS, (self.cap, self.floor, self.max_sd))
+                         if v is not None and (only is None or n in only))
 
 
 def _halves(spend, group) -> Tuple[float, float]:
@@ -91,7 +101,11 @@ def broken_limits(chosen: Sequence[dict], spend, limits: BudgetLimits, rtol: flo
     """The names of the limits the design ``chosen`` breaks, in :data:`LIMITS` order. ``rtol`` allows each limit
     to be passed by that share of the design's spend (0: none)."""
     most, least, sd = design_cut(chosen, spend)
-    tol = rtol * (most + least)
+    return _broken(most, least, sd, limits, rtol * (most + least))
+
+
+def _broken(most: float, least: float, sd: float, limits: BudgetLimits, tol: float) -> Tuple[str, ...]:
+    """The limits a cut of ``(most, least, sd)`` breaks by more than ``tol``, in :data:`LIMITS` order."""
     out = []
     if limits.cap is not None and most > limits.cap + tol:
         out.append("budget_cap")
@@ -124,6 +138,35 @@ def check_reachable(spend, limits: BudgetLimits, *, leave_one_out: bool, where: 
         raise MlsynthConfigError(
             f"budget_floor={limits.floor!r} admits no design of {where}: every design cuts at most half its markets' "
             f"spend in some assignment, so budget_floor must be at most {hi:.10g}.")
+
+
+def _sorted_pairs_cut(s: Sequence[float]) -> Tuple[float, float, float]:
+    """``(most, least, sd)`` of pairing the ascending spends ``s`` as neighbours, computed as :func:`design_cut`."""
+    return (math.fsum(s[1::2]), math.fsum(s[0::2]),
+            math.hypot(*(s[i + 1] - s[i] for i in range(0, len(s) - 1, 2))) / 2.0)
+
+
+def pairs_bounds(spend) -> Tuple[float, float, float]:
+    """The least most, the greatest least and the least sd of the go-dark cut over every pairing of the markets
+    spending ``spend``, each in closed form (module docstring): the sorted pairing when the count is even, and with an
+    odd count each one's best over which market is left out (one O(n) pairing per choice). No pair: zeros."""
+    s = sorted(float(v) for v in spend)
+    if len(s) % 2 == 0:
+        return _sorted_pairs_cut(s) if s else (0.0, 0.0, 0.0)
+    cuts = [_sorted_pairs_cut(s[:k] + s[k + 1:]) for k in range(len(s))]
+    return min(c[0] for c in cuts), max(c[1] for c in cuts), min(c[2] for c in cuts)
+
+
+def _pairs_unreachable(spend, limits: BudgetLimits, rtol: float = 1e-9) -> Tuple[str, ...]:
+    """The limits no pairing of ``spend`` meets, decided in closed form; each is passed by ``rtol`` of the spend
+    before it counts, so a limit met only to rounding goes to the program. Even count: the sorted pairing meets every
+    limit some pairing meets, so the check is joint. Odd count: each limit against its own best."""
+    s = sorted(float(v) for v in spend)
+    if len(s) % 2 == 0:
+        most, least, sd = _sorted_pairs_cut(s) if s else (0.0, 0.0, 0.0)
+    else:
+        most, least, sd = pairs_bounds(s)
+    return _broken(most, least, sd, limits, rtol * math.fsum(s))
 
 
 def _splits(group: Sequence[int], max_size: int):
@@ -191,6 +234,18 @@ def design_within_limits(unit_indices, Ypre: np.ndarray, max_size: int, spend, l
     ``score_kw`` are :func:`split_columns`'s scoring arguments."""
     idx = np.asarray(unit_indices, dtype=int)
     leave = int(max_size) == 1 and idx.size % 2 == 1
+
+    def no_design(named):
+        return PangeoNoDesignError(
+            f"PANGEO: no design of {where} at max_supergeo_size={max_size} meets {named}"
+            + (f" with min_pairs={min_pairs}" if min_pairs > 1 else "")
+            + ": no assignment of its markets to pairs keeps the go-dark cut within them. Loosen the limits, or "
+              "allow larger halves (max_supergeo_size).")
+
+    if int(max_size) == 1:
+        unreachable = _pairs_unreachable([spend[int(u)] for u in idx], limits)
+        if unreachable:
+            raise no_design(limits.named(only=unreachable))
     cols = split_columns(idx, Ypre, max_size, spend, **score_kw)
     n_groups = len(cols)
     if leave:
@@ -212,11 +267,7 @@ def design_within_limits(unit_indices, Ypre: np.ndarray, max_size: int, spend, l
     try:
         chosen, diag = _mip.solve_partition(cols, idx, 1, True, backend, mip_rel_gap, mip_abs_gap, rows=rows)
     except _mip.MipInfeasibleError:
-        raise PangeoNoDesignError(
-            f"PANGEO: no design of {where} at max_supergeo_size={max_size} meets {limits.named()}"
-            + (f" with min_pairs={min_pairs}" if min_pairs > 1 else "")
-            + ": no assignment of its markets to pairs keeps the go-dark cut within them. Loosen the limits, or "
-              "allow larger halves (max_supergeo_size).") from None
+        raise no_design(limits.named()) from None
     out = [c for c in chosen if len(c["side_b"])]
     excluded = [int(c["members"][0]) for c in chosen if not len(c["side_b"])]
     broken = broken_limits(out, spend, limits, rtol=1e-8)
