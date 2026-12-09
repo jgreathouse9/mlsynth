@@ -2152,6 +2152,43 @@ is evaluated on decides whether the number means anything.
   bound on their number. Excluding geos changes the estimand to the included
   geos' spend-weighted iROAS and can bias it when their iROAS differs (Chen et al.
   2023, err_3); the result says which estimand it reports.
+  - Q by the cross-validated RMSE is not built, because the automatic Q sweep
+    already chooses it that way: each Q is designed on the estimation window
+    only, and `q_selection="mde_min"` takes the Q of smallest MDE, whose noise
+    is the variance of each pair's residual on the held-out window
+    (`power._build_curve`, `sigma2` from `holdout_resid`). The MDE is a fixed
+    multiple of that held-out standard error, so the smallest MDE is the
+    smallest held-out error. The number of pairs is chosen the same way by
+    `exclude_pairs="cv"`.
+  - Rerandomization, measured before building (`rerand_signflip.py`, log in
+    `rerand_signflip_results/rerand.log`; K = 6, 8, 10, 12, equal and size
+    weights, a constant and a size-linked effect of 2.5 standard errors,
+    alpha = 0.1, 200 panels a cell, every kept coin outcome or a sample of
+    256). Each pair's post-period imbalance correlates rho with its pre-period
+    one, and the balance check keeps the share of the 2^K coin outcomes with
+    the smallest pre-period imbalance |sum w s g|. Three findings:
+    1. The gain is rho's. Keeping 5% of outcomes cuts the estimate's RMSE by
+       1 to 10% at rho = 0, 14 to 20% at rho = 0.5, and by half (0.44 to 0.51
+       of the full RMSE) at rho = 0.9.
+    2. PANGEO's test over every flip wastes it. Its coverage rises from 0.90
+       to as much as 0.998 and its power from 0.79 to at most 0.88 (K = 12,
+       rho = 0.9), because the flips it compares against include the badly
+       balanced outcomes the check threw away.
+    3. The test over the kept outcomes only (flips s * s_obs with s kept) is
+       exact under a constant effect and turns the gain into power: 0.79 to
+       0.998 at K = 12, rho = 0.9, 5% kept. Its smallest p-value is
+       2 / (kept outcomes), so it cannot reject at all when fewer than
+       2 / alpha outcomes are kept: at K = 6 with 20% or less kept and at
+       K = 8 with 5% kept its power is 0. Under the size-linked effect with
+       size weights its coverage falls to 0.88 at K = 12 with 5% kept, the
+       same under-coverage of the weighted average that phase 5f item 2
+       records for the full test.
+    The recommendation: rerandomization is worth building only with its own
+    test (the kept-set flips), a floor of at least 2 / alpha kept outcomes,
+    and the kept share and the test's floor reported on the result. Whether it
+    pays on a real design turns on rho, the correlation of a pair's imbalance
+    between the pre-period and the held-out window, which is the next thing to
+    measure on the study panels before any build.
 - Pair exclusion is valid under four conditions, and the library option checks
   or reports each:
   1. Design time only. Pairs are dropped before assignment, on pre-period data;
