@@ -1,0 +1,16 @@
+# case: pangeo_certificate
+# generated_at: 2026-12-09T22:12:13Z
+# mlsynth_version: 2.0.0
+# estimator: PANGEO
+# config: {"early stop": {"certify_node_limit": 1, "popmusic_node_limit": 0, "search_node_limit": 1}, "max_supergeo_size": "1, 2 or 3"}
+# reference_impl: dynamic programming over subsets (12 cities); scipy.optimize.milp (HiGHS) at mip_rel_gap=0 on every group scored by the case
+# reference_version: scipy 1.17.1
+quantity,mlsynth,reference,abs_diff
+enumeration_q2_n12 (enumeration),9556695.214286,9556695.214286,0.0
+enumeration_q3_n12 (enumeration),3574391.03351,3574391.03351,0.0
+milp_q1_n40 (milp),344033120.825397,344033120.825397,0.0
+milp_q1_n39 (milp),283876467.873016,283876467.873016,0.0
+milp_q2_n30 (milp),29955638.420635,29955638.420635,0.0
+pinned_q2_n40 (pinned milp),37694640.452381,37694640.452381,0.0
+early_q2_n30 (milp),29955638.420635,29955638.420635,0.0
+early_q2_n40 (pinned milp),39776020.087302,37694640.452381,2081379.634921

@@ -9,9 +9,9 @@ test suite asserts against, so the numbers here cannot drift from what CI
 enforces. Each row links to the reference implementation, the dataset (with
 checksum), and the mlsynth case that runs the check.
 
-Coverage: **89 cross-validation checks** against original
-implementations across **45 estimators** -- 36 reproduce the reference to display precision, 29 to
-within two percent. A further 8 are captured on the next daily run (see `Pending capture`_). Per-estimator paper replications (Path A / Path B) are catalogued in :doc:`replications`.
+Coverage: **90 cross-validation checks** against original
+implementations across **46 estimators** -- 36 reproduce the reference to display precision, 29 to
+within two percent. A further 9 are captured on the next daily run (see `Pending capture`_). Per-estimator paper replications (Path A / Path B) are catalogued in :doc:`replications`.
 
 Legend: **exact** (agreement to display precision), **tight** (worst
 relative deviation :math:`\le 2\%`), **close** (:math:`\le 10\%`), and
@@ -121,6 +121,10 @@ Summary
      - 2
      - 1 exact · 1 close
      - 0.037
+   * - :ref:`PANGEO <val-pangeo>`
+     - 1
+     - 1 close
+     - 2.1e+06
    * - :ref:`PDA <val-pda>`
      - 5
      - 4 exact · 1 close
@@ -769,6 +773,28 @@ ORTHSC
      - 0
      - exact — matches to display precision
      - `orthsc_carbontax <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/orthsc_carbontax.py>`__
+
+.. _val-pangeo:
+
+PANGEO
+------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 28 8 12 14 16
+
+   * - Reference
+     - Dataset
+     - #
+     - max \|Δ\|
+     - Verdict
+     - Case
+   * - dynamic programming over subsets (12 cities); scipy.optimize.milp (HiGHS) at mip_rel_gap=0 on every group scored by the case
+     - —
+     - 8
+     - 2.1e+06
+     - close
+     - `pangeo_certificate <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_certificate.py>`__
 
 .. _val-pda:
 
@@ -1494,6 +1520,8 @@ action records them once its toolchain provisions.
    * - `pangeo_trimmed_match_estimator <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_trimmed_match_estimator.py>`__
      - —
    * - `pangeo_trimmed_match_pairs <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_trimmed_match_pairs.py>`__
+     - —
+   * - `pangeo_vs_tmd <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/pangeo_vs_tmd.py>`__
      - —
    * - `ppscm_cs_real_panels <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/ppscm_cs_real_panels.py>`__
      - —
