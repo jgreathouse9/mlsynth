@@ -167,3 +167,22 @@ def test_an_empty_or_misshapen_accepted_set_is_refused():
         rr.assess(w, np.ones(4), h, np.zeros(16, bool), 1.0, alpha=0.1)
     with pytest.raises(ValueError, match="accepted"):
         rr.assess(w, np.ones(4), h, np.ones(8, bool), 1.0, alpha=0.1)
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+def test_a_large_effect_of_either_sign_is_rejected_against_zero(sign):
+    """Power is against zero, and the statistic is two-sided: a large effect up or down is found on every coin."""
+    w, g, h = _case(8, 8)
+    tau = np.full(8, sign * 50.0)
+    m = rr.assess(w, tau, h, rr.accepted(w, g, 1.0), sign * 50.0, alpha=0.1)
+    assert m["power_all_flips"] == 1.0 and m["power_accepted_flips"] == 1.0
+    assert m["cover_all_flips"] >= 0.9
+
+
+def test_sampled_coins_come_from_the_accepted_set():
+    """With h = g every kept outcome's error is at most the cut, so a sample of kept outcomes is too."""
+    w, g, _ = _case(9, 12)
+    A = rr.accepted(w, g, 0.05)
+    cut = float(np.abs(isf.all_signs(12)[A] @ (w * g)).max())
+    m = rr.assess(w, np.zeros(12), g, A, 0.0, alpha=0.1, max_coins=50, rng=np.random.default_rng(1))
+    assert m["rmse"] <= cut + 1e-12
