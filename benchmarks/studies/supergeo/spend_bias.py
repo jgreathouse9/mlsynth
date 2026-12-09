@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import math
+import multiprocessing as mp
 import time
 from pathlib import Path
 
@@ -138,6 +139,17 @@ def bias_table(log, quick):
     return rows, ex
 
 
+CAP_SECONDS = 900
+
+
+def _capped(idx, ypre, spend, cap):
+    """The capped design, or ``(None, error name)`` when no design meets the cap."""
+    try:
+        return design_within_limits(idx, ypre, 1, spend, BudgetLimits(cap=cap), objective="supergeo_total")[0], ""
+    except Exception as exc:
+        return None, f"refused ({type(exc).__name__})"
+
+
 def cap_table(log, quick):
     rng = np.random.default_rng(180)
     n = 60 if quick else 180
@@ -164,15 +176,21 @@ def cap_table(log, quick):
     reach = pairs_bounds(spend)[0] / total               # the least most any pairing reaches (closed form)
     log(f"cap n={n}: the least most any pairing reaches {reach:.4f} S; largest market {spend.max() / total:.4f} S")
     rows = []
-    for frac in [0.40] + [reach + t * (most / total - reach) for t in (0.0, 0.25, 0.5, 0.75)]:
+    # loosest first; each cap's solve runs in a child process stopped after CAP_SECONDS, since the MIP at the
+    # least reachable cap ran two hours at 180 markets without finishing
+    for frac in [0.40] + [reach + t * (most / total - reach) for t in (0.75, 0.5, 0.25, 0.0)]:
         frac = math.ceil(frac * 1e4) / 1e4          # rounded up, so the least reachable cap stays reachable
         cap = frac * total
         t0 = time.perf_counter()
-        try:
-            chosen, _ = design_within_limits(idx, ypre, 1, spend, BudgetLimits(cap=cap), objective="supergeo_total")
-        except Exception as exc:                          # the cap below S / 2 is refused
-            rows.append(dict(cap=frac, refused=type(exc).__name__, over_base=over(base, cap)))
-            log(f"cap {frac}: refused ({type(exc).__name__}); unconstrained over it in {rows[-1]['over_base']:.3f}")
+        with mp.get_context("fork").Pool(1) as pool:
+            job = pool.apply_async(_capped, (idx, ypre, spend, cap))
+            try:
+                chosen, refused = job.get(timeout=CAP_SECONDS)
+            except mp.TimeoutError:
+                chosen, refused = None, f"timed out at {CAP_SECONDS} s"
+        if chosen is None:                                # the cap below S / 2 is refused
+            rows.append(dict(cap=frac, refused=refused, over_base=over(base, cap)))
+            log(f"cap {frac}: {refused}; unconstrained over it in {rows[-1]['over_base']:.3f}")
             continue
         r = dict(cap=frac, refused="", over_base=over(base, cap), over_cap=over(chosen, cap),
                  most=design_cut(chosen, spend)[0] / total, held_ratio=held(chosen) / held(base),
