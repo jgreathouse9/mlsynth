@@ -195,6 +195,168 @@ def _hull(qa, qb, qc, lo, hi):
     return least, most
 
 
+#: Veltkamp's splitter for doubles, 2^27 + 1 (Dekker, Numer. Math. 18 (1971) 224-242; Shewchuk 1997, section 2.6).
+_SPLITTER = 134217729.0
+
+
+@njit(cache=_CACHE, inline="always")
+def _two_product(a, b):
+    """(p, e) with p = fl(a b) and p + e = a b exactly, by Dekker's product of Veltkamp's halves (Shewchuk
+    1997, Theorem 18), when no product underflows and |a|, |b| stay below 2^996."""
+    p = a * b
+    t = _SPLITTER * a
+    ah = t - (t - a)
+    al = a - ah
+    t = _SPLITTER * b
+    bh = t - (t - b)
+    bl = b - bh
+    e = ((ah * bh - p) + ah * bl + al * bh) + al * bl
+    return p, e
+
+
+@njit(cache=_CACHE)
+def _grow(parts, count, z):
+    """Add z to the non-overlapping partials parts[:count], exactly (Shewchuk 1997, Theorem 10, as
+    ``math.fsum`` keeps them); returns the new count, at most count + 1."""
+    i = 0
+    for q in range(count):
+        w = parts[q]
+        if abs(z) < abs(w):
+            z, w = w, z
+        hi = z + w
+        lo = w - (hi - z)
+        if lo != 0.0:
+            parts[i] = lo
+            i += 1
+        z = hi
+    parts[i] = z
+    return i + 1
+
+
+@njit(cache=_CACHE)
+def _exact_q(a, b, order, m, c):
+    """H S_ab - B_a B_b of (5.7)'s quadratic, of the exact value's sign, exactly zero when it is, and within a
+    few units in the last place of it otherwise: S_ab = sum (w_a - mean w_a)(w_b - mean w_b) over the n
+    winsorized values of a and b in ``order`` (ranks below m read rank m's, above n - m - 1 rank n - m - 1's),
+    B the body sums (ranks m .. n - m - 1), and H = fl(c^2) (n - 2m) / (n - 2m - 1) with the ratio exact.
+
+    With K1 = n (n - 2m), K2 = n - 2m and K3 = n (n - 2m - 1), K3 (H S_ab - B_a B_b) is
+    c^2 K1 sum w_a w_b - c^2 K2 (sum w_a)(sum w_b) - K3 B_a B_b, a polynomial in the data that error-free
+    products and sums evaluate exactly: every product is split into two doubles by :func:`_two_product` and
+    every sum carried as Shewchuk's non-overlapping partials (:func:`_grow`), whose sum, added from the
+    smallest, has the exact value's sign; one division by K3 follows. The data are first scaled by powers of
+    two to unit size, which is exact; the result is exact when, after that, no product of a partial falls
+    below 2^-969, which holds while the data's nonzero magnitudes stay above 2^-430 of their largest."""
+    n = order.size
+    big_a = 0.0
+    big_b = 0.0
+    for j in range(n):
+        big_a = max(big_a, abs(a[order[j]]))
+        big_b = max(big_b, abs(b[order[j]]))
+    ea = math.frexp(big_a)[1] if big_a > 0 else 0
+    eb = math.frexp(big_b)[1] if big_b > 0 else 0
+    wa = np.empty(n)
+    wb = np.empty(n)
+    for j in range(n):
+        r = m if j < m else (n - m - 1 if j > n - m - 1 else j)
+        wa[j] = math.ldexp(a[order[r]], -ea)
+        wb[j] = math.ldexp(b[order[r]], -eb)
+    k2 = float(n - 2 * m)
+    k1 = n * k2
+    k3 = n * (k2 - 1.0)
+    cc = c * c
+    # sum w_a w_b, sum w_a, sum w_b and the body sums, as partials
+    pp = np.empty(2 * n + 2)
+    np_ = 0
+    sa = np.empty(n + 2)
+    nsa = 0
+    sb = np.empty(n + 2)
+    nsb = 0
+    ba = np.empty(n + 2)
+    nba = 0
+    bb = np.empty(n + 2)
+    nbb = 0
+    for j in range(n):
+        p, e = _two_product(wa[j], wb[j])
+        np_ = _grow(pp, np_, p)
+        np_ = _grow(pp, np_, e)
+        nsa = _grow(sa, nsa, wa[j])
+        nsb = _grow(sb, nsb, wb[j])
+        if m <= j <= n - m - 1:
+            nba = _grow(ba, nba, wa[j])
+            nbb = _grow(bb, nbb, wb[j])
+    out = np.empty(4 * np_ + 8 * nsa * nsb + 4 * nba * nbb + 2)
+    no = 0
+    for q in range(np_):
+        h, l = _two_product(k1, pp[q])
+        for v in (h, l):
+            p, e = _two_product(cc, v)
+            no = _grow(out, no, p)
+            no = _grow(out, no, e)
+    for i in range(nsa):
+        for q in range(nsb):
+            h, l = _two_product(sa[i], sb[q])
+            for v in (h, l):
+                p2, e2 = _two_product(-k2, v)
+                for u in (p2, e2):
+                    p, e = _two_product(cc, u)
+                    no = _grow(out, no, p)
+                    no = _grow(out, no, e)
+    for i in range(nba):
+        for q in range(nbb):
+            h, l = _two_product(ba[i], bb[q])
+            for v in (h, l):
+                p, e = _two_product(-k3, v)
+                no = _grow(out, no, p)
+                no = _grow(out, no, e)
+    t = 0.0
+    for q in range(no):
+        t += out[q]
+    return math.ldexp(t / k3, ea + eb)
+
+
+@njit(cache=_CACHE)
+def _coef_bound(n, h, big_a, big_b):
+    """A bound on the rounding of H S_ab - B_a B_b as the sweep and the closed form compute it: two-pass centred
+    moments (each centred value within gamma_{n+2} 2 max|w| of exact, each of the n products at most 4 max|w_a|
+    max|w_b|), H to gamma_3, the body sums to gamma_n n max|w|, and the final product and difference."""
+    return _gamma(2 * n + 16) * (32.0 * h * n + 8.0 * n * n) * big_a * big_b + 64.0 * n * n * ETA
+
+
+@njit(cache=_CACHE)
+def _coefs(y, x, order, m, c, qa, qb, qc):
+    """(5.7)'s coefficients (qa, qb, qc) with the signs that decide the interval's infinite ends made exact.
+
+    The quadratic qa t^2 - 2 qb t + qc >= 0 holds as t -> +/- infinity by the sign of qa, then (qa = 0) of qb,
+    then (qb = 0 too) of qc. A float coefficient within its rounding bound (:func:`_coef_bound`) of zero is
+    replaced by :func:`_exact_q`, which has the exact sign and is exactly zero when the coefficient is; qb is
+    checked only when qa is exactly zero, and qc only when qb is too, so a coefficient no end depends on is
+    left as computed."""
+    n = order.size
+    h = c * c * (n - 2 * m) / (n - 2 * m - 1)
+    by = 0.0
+    bx = 0.0
+    for j in range(m, n - m):
+        by = max(by, abs(y[order[j]]))
+        bx = max(bx, abs(x[order[j]]))
+    if abs(qa) <= _coef_bound(n, h, bx, bx):
+        qa = _exact_q(x, x, order, m, c)
+        if qa == 0.0:
+            if abs(qb) <= _coef_bound(n, h, bx, by):
+                qb = _exact_q(x, y, order, m, c)
+            if qb == 0.0 and abs(qc) <= _coef_bound(n, h, by, by):
+                qc = _exact_q(y, y, order, m, c)
+    return qa, qb, qc
+
+
+@njit(cache=_CACHE)
+def _coefs_rows(ys, xs, m, c, qa, qb, qc):
+    """:func:`_coefs` on every row of ``ys`` and ``xs``, each row already in rank order, in place."""
+    order = np.arange(ys.shape[1])
+    for r in range(ys.shape[0]):
+        qa[r], qb[r], qc[r] = _coefs(ys[r], xs[r], order, m, c, qa[r], qb[r], qc[r])
+
+
 @njit(cache=_CACHE)
 def _threshold_up(c, n, m, s):
     """A double at least H s, H = c^2 (n - 2m) / (n - 2m - 1), for s >= 0: H in floating point is within gamma_3
@@ -579,7 +741,8 @@ def _close(y, x, dy, dx, order, ms, k, lo, hi, run, nup, crit, cmax, hulls, cand
             if np.isnan(c):
                 continue
             h = c * c * (n - 2 * m) / (n - 2 * m - 1)
-            least, most = _hull(h * wxx - sx * sx, h * wxy - sx * sy, h * wyy - sy * sy, lo, hi)
+            qa, qb, qc = _coefs(y, x, order, m, c, h * wxx - sx * sx, h * wxy - sx * sy, h * wyy - sy * sy)
+            least, most = _hull(qa, qb, qc, lo, hi)
             hulls[k, j, 0] = min(hulls[k, j, 0], least)
             hulls[k, j, 1] = max(hulls[k, j, 1], most)
     return count

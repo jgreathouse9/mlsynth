@@ -22,6 +22,7 @@ from scipy import stats
 
 from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
 from mlsynth.utils.pangeo_helpers import trimmed_match as core
+from mlsynth.utils.pangeo_helpers import trimmed_sweep as sweep_mod
 from mlsynth.utils.pangeo_helpers.trimmed_match import (
     confidence_interval,
     critical_value,
@@ -509,6 +510,131 @@ class TestInterval:
         x = np.array([1.0, -1.0, 1.0, -1.0, 0.1])
         lo, hi = confidence_interval(y, x, 0, 1.645)
         assert lo == -math.inf or hi == math.inf
+
+    # panels where a coefficient of (5.7)'s quadratic is exactly zero, or of the other sign than its
+    # float value, so a float sign put an infinite end where the exact interval has none
+    @pytest.mark.parametrize("y, x, m, c", [
+        ([0, 0, 1], [3, 13, 19], 0, 2.5),
+        ([5, -6, 2], [-1, -3, -1], 0, 2.5),
+        ([0, 4, 4], [6, 2, 2], 0, 2.5),
+        ([4, 6, 0], [3, 1, 1], 0, 2.5),
+        ([-1, 3, -1, -1, 2, -3], [7, -1, 4, -3, 4, 11], 1, 1.5),
+        ([2, 4, 4, -1, -4, 3], [10, 8, 3, 3, -3, 0], 1, 1.5),
+        ([2, 0, 3, 3, -2, 2], [-3, 4, 8, 4, -1, 7], 1, 1.5),
+    ])
+    def test_infinite_ends_follow_the_exact_coefficients(self, y, x, m, c):
+        n = len(y)
+        lo, hi = confidence_interval(np.array(y, float), np.array(x, float), m, c)
+        Y = [Fraction(v) for v in y]
+        X = [Fraction(v) for v in x]
+        H = Fraction(c * c) * (n - 2 * m) / (n - 2 * m - 1)
+        assert (lo == -math.inf) == _exact_feasible_at_infinity(Y, X, m, H, -1)
+        assert (hi == math.inf) == _exact_feasible_at_infinity(Y, X, m, H, +1)
+
+    @pytest.mark.parametrize("y, x, m, c", [
+        ([0, 0, 1], [3, 13, 19], 0, 2.5),
+        ([4, 6, 0], [3, 1, 1], 0, 2.5),
+        ([-1, 3, -1, -1, 2, -3], [7, -1, 4, -3, 4, 11], 1, 1.5),
+    ])
+    def test_a_fit_reports_the_exact_ends(self, y, x, m, c):
+        # the fit's grid reaches the same intervals as confidence_interval
+        yf, xf = np.array(y, float), np.array(x, float)
+        (_, ivs, _), = core._fit_grid(yf, xf, [m], [[c]])
+        assert ivs[0] == confidence_interval(yf, xf, m, c)
+
+
+# --------------------------------------------------------------------------
+# (5.7)'s coefficients, exactly signed
+# --------------------------------------------------------------------------
+
+def _exact_coef(a, b, m, H):
+    """H S_ab - (body sum of a)(body sum of b) in exact arithmetic, on data already in rank order."""
+    n = len(a)
+    wa = [a[m]] * m + a[m:n - m] + [a[n - m - 1]] * m
+    wb = [b[m]] * m + b[m:n - m] + [b[n - m - 1]] * m
+    ma, mb = sum(wa) / n, sum(wb) / n
+    s = sum((u - ma) * (v - mb) for u, v in zip(wa, wb))
+    return H * s - sum(a[m:n - m]) * sum(b[m:n - m])
+
+
+#: Ill-conditioned columns: a large shared level plus small differences, so the coefficient cancels.
+_LEVEL = st.sampled_from([0.0, 1.0, 3.0, 1e3, 1e8])
+_SMALL = st.one_of(st.just(0.0), st.integers(-4, 4).map(float), st.floats(-1e-6, 1e-6))
+
+
+def _ill_columns():
+    return st.integers(3, 9).flatmap(lambda n: st.tuples(
+        _LEVEL, _LEVEL, st.lists(_SMALL, min_size=n, max_size=n), st.lists(_SMALL, min_size=n, max_size=n)))
+
+
+class TestExactCoefficients:
+    @settings(**_SETTINGS)
+    @given(_ill_columns(), st.data())
+    def test_property_exact_q_has_the_exact_sign_and_value(self, cols, data):
+        la, lb, da, db = cols
+        n = len(da)
+        m = _m_for(n, data)
+        c = data.draw(st.sampled_from([0.6745, 1.645, 2.5, 3.0]), label="c")
+        a = np.array([la + v for v in da])
+        b = np.array([lb + v for v in db])
+        same = data.draw(st.booleans(), label="same")
+        if same:
+            b = a.copy()
+        H = Fraction(c * c) * (n - 2 * m) / (n - 2 * m - 1)
+        want = _exact_coef([Fraction(v) for v in a], [Fraction(v) for v in b], m, H)
+        got = sweep_mod._exact_q(a, b, np.arange(n), m, c)
+        assert (got > 0) - (got < 0) == (want > 0) - (want < 0)
+        assert abs(Fraction(got) - want) <= Fraction(2.0 ** -50) * abs(want)
+
+    def test_exact_q_reads_ranks_through_the_order(self):
+        a = np.array([5.0, 1.0, 3.0, 2.0, 4.0])
+        b = np.array([1.0, 0.0, 2.0, 7.0, 1.0])
+        order = np.argsort(a, kind="stable")
+        H = Fraction(2.5 * 2.5) * 3 / 2
+        want = _exact_coef([Fraction(a[i]) for i in order], [Fraction(b[i]) for i in order], 1, H)
+        assert Fraction(sweep_mod._exact_q(a, b, order, 1, 2.5)) == pytest.approx(want, rel=1e-15)
+
+    def test_coefs_keep_a_float_coefficient_outside_its_rounding_bound(self):
+        y = np.array([1.0, 2.0, 7.0])
+        x = np.array([1.0, 5.0, 2.0])
+        q = sweep_mod._coefs(y, x, np.arange(3), 0, 2.5, -3.25, 1.5, 2.75)
+        assert q == (-3.25, 1.5, 2.75)
+
+    def test_coefs_zero_a_cancelled_qa_then_sign_qb(self):
+        # Y = [0, 0, 1], X = [3, 13, 19], m = 0, c = 2.5: qa is exactly zero, qb is 135/4
+        y = np.array([0.0, 0.0, 1.0])
+        x = np.array([3.0, 13.0, 19.0])
+        qa, qb, qc = sweep_mod._coefs(y, x, np.arange(3), 0, 2.5, 1e-13, -1e-13, 1e-13)
+        assert qa == 0.0 and qb > 0
+        H = Fraction(2.5 * 2.5) * 3 / 2
+        Y, X = [Fraction(v) for v in y], [Fraction(v) for v in x]
+        assert _exact_coef(X, X, 0, H) == 0
+        assert Fraction(qb) == pytest.approx(_exact_coef(X, Y, 0, H), rel=1e-15)
+        # qc is consulted only when qb is zero too: left as given
+        assert qc == 1e-13
+
+    def test_coefs_reach_qc_when_qa_and_qb_vanish(self):
+        # one pair: every centred moment is zero, so qa, qb and qc are minus the squared body sums
+        y = np.array([0.0, 0.0])
+        x = np.array([0.0, 0.0])
+        assert sweep_mod._coefs(y, x, np.arange(2), 0, 2.5, 1e-307, -1e-307, 1e-307) == (0.0, 0.0, 0.0)
+
+    @settings(**_SETTINGS)
+    @given(_panel(min_n=3, max_n=7, lo=-6, hi=12), st.data())
+    def test_property_ends_follow_the_exact_coefficients(self, panel, data):
+        y, x = panel
+        n = len(y)
+        m = data.draw(st.integers(0, (n - 3) // 2), label="m")
+        c = data.draw(st.sampled_from([0.5, 1.0, 1.5, 2.0, 2.5, 3.0]), label="c")
+        try:
+            lo, hi = confidence_interval(np.array(y, float), np.array(x, float), m, c)
+        except MlsynthDataError:
+            return
+        Y = [Fraction(v) for v in y]
+        X = [Fraction(v) for v in x]
+        H = Fraction(c * c) * (n - 2 * m) / (n - 2 * m - 1)
+        assert (lo == -math.inf) == _exact_feasible_at_infinity(Y, X, m, H, -1)
+        assert (hi == math.inf) == _exact_feasible_at_infinity(Y, X, m, H, +1)
 
 
 # --------------------------------------------------------------------------

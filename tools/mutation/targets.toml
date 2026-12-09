@@ -33721,3 +33721,83 @@ timeout = 600.0
   find = "            \"program_contributing_pairs\": [pt.contributing_pairs for pt in self.program.points],\n"
   replace = "            # the count left out of the summary\n"
   models = "the summary table without the count"
+
+# Trimmed Match's interval (5.7): the quadratic's coefficients whose signs decide an infinite end, made exact
+# within their rounding bound (error-free products and Shewchuk partials).
+[[target]]
+name = "pangeo-trimmed-exact-coefs"
+module-path = "mlsynth/utils/pangeo_helpers/trimmed_sweep.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match.py -q -p no:cacheprovider -x -W ignore -k \"ExactCoefficients or infinite_ends or exact_ends or TestInterval or outlier\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "sweep-hull-from-float-signs"
+  find = "            least, most = _hull(qa, qb, qc, lo, hi)\n"
+  replace = "            least, most = _hull(h * wxx - sx * sx, h * wxy - sx * sy, h * wyy - sy * sy, lo, hi)\n"
+  models = "the sweep's hull from the float coefficients, so a quadratic coefficient that is exactly zero, or of the other sign than its rounding, puts an infinite end on a trimmed interval the exact quadratic bounds"
+
+  [[target.mutant]]
+  id = "qa-guard-never-fires"
+  find = "    if abs(qa) <= _coef_bound(n, h, bx, bx):"
+  replace = "    if abs(qa) < 0.0:"
+  models = "the leading coefficient never recomputed exactly, the defect itself: a cancelled H S_xx - B_x^2 read as convex"
+
+  [[target.mutant]]
+  id = "qb-not-decided-when-qa-vanishes"
+  find = "            if abs(qb) <= _coef_bound(n, h, bx, by):"
+  replace = "            if abs(qb) < 0.0:"
+  models = "with qa exactly zero, the linear coefficient's float sign deciding which side of the line is unbounded"
+
+  [[target.mutant]]
+  id = "qc-not-decided-when-qb-vanishes"
+  find = "            if qb == 0.0 and abs(qc) <= _coef_bound(n, h, by, by):"
+  replace = "            if qb == 0.0 and abs(qc) < 0.0:"
+  models = "with qa and qb exactly zero, the constant's float sign deciding whether the whole line is in the interval"
+
+  [[target.mutant]]
+  id = "exact-q-wrong-denominator"
+  find = "    k3 = n * (k2 - 1.0)"
+  replace = "    k3 = n * k2"
+  models = "H taken as c^2 without the (n - 2m) / (n - 2m - 1) factor in the exact coefficient, so its sign and value differ from (5.7)'s"
+
+  [[target.mutant]]
+  id = "exact-q-cross-term-scale"
+  find = "                p2, e2 = _two_product(-k2, v)"
+  replace = "                p2, e2 = _two_product(-k1, v)"
+  models = "the centring term (sum w_a)(sum w_b) / n scaled by n (n - 2m) instead of n - 2m, a wrong S_ab"
+
+  [[target.mutant]]
+  id = "two-product-error-dropped"
+  find = "    e = ((ah * bh - p) + ah * bl + al * bh) + al * bl"
+  replace = "    e = 0.0"
+  models = "the products rounded instead of split exactly, so the 'exact' coefficient carries the cancellation it exists to remove"
+
+  [[target.mutant]]
+  id = "exact-q-unscaled-wrong"
+  find = "    return math.ldexp(t / k3, ea + eb)"
+  replace = "    return math.ldexp(t / k3, ea - eb)"
+  models = "the power-of-two scaling undone with the wrong exponent, so the exact coefficient's magnitude is off by 2^(2 eb)"
+
+  [[target.mutant]]
+  id = "partials-lose-the-low-part"
+  find = "        if lo != 0.0:\n            parts[i] = lo\n            i += 1\n        z = hi\n    parts[i] = z\n    return i + 1"
+  replace = "        z = hi\n    parts[i] = z\n    return i + 1"
+  models = "the expansion's low parts dropped, so the sums round as plain floating point and cancel"
+
+  [[target.mutant]]
+  id = "bound-without-the-sizes"
+  find = "    return _gamma(2 * n + 16) * (32.0 * h * n + 8.0 * n * n) * big_a * big_b + 64.0 * n * n * ETA"
+  replace = "    return 64.0 * n * n * ETA"
+  models = "the guard's bound without the data's size, so a coefficient rounded away from zero is kept with the wrong sign"
+
+[[target]]
+name = "pangeo-trimmed-exact-coefs-closed-form"
+module-path = "mlsynth/utils/pangeo_helpers/trimmed_match.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_trimmed_match.py -q -p no:cacheprovider -x -W ignore -k \"infinite_ends or exact_ends or TestInterval\""
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "closed-form-hull-from-float-signs"
+  find = "    trimmed_sweep._coefs_rows(ys, xs, m, float(c), qa, qb, qc)\n"
+  replace = ""
+  models = "the untrimmed closed form and the batched fit reading the float coefficients' signs, so Y = (0, 0, 1), X = (3, 13, 19) gets an interval unbounded on both sides"
