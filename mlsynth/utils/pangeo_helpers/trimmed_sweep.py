@@ -195,14 +195,15 @@ def _hull(qa, qb, qc, lo, hi):
     return least, most
 
 
-#: Veltkamp's splitter for doubles, 2^27 + 1 (Dekker, Numer. Math. 18 (1971) 224-242; Shewchuk 1997, section 2.6).
+#: The splitter of Dekker's Split for doubles, 2^27 + 1 (Rump 2010, Algorithm 10.3).
 _SPLITTER = 134217729.0
 
 
 @njit(cache=_CACHE, inline="always")
 def _two_product(a, b):
-    """(p, e) with p = fl(a b) and p + e = a b exactly, by Dekker's product of Veltkamp's halves (Shewchuk
-    1997, Theorem 18), when no product underflows and |a|, |b| stay below 2^996."""
+    """(p, e) with p = fl(a b) and p + e = a b exactly: the rounding error of a product is itself a double
+    (Rump 2010, eq. 3.1), recovered here from the halves of Dekker's Split (Rump 2010, Algorithm 10.3), whose
+    products are exact, when no product underflows and |a|, |b| stay below 2^996."""
     p = a * b
     t = _SPLITTER * a
     ah = t - (t - a)
@@ -216,8 +217,8 @@ def _two_product(a, b):
 
 @njit(cache=_CACHE)
 def _grow(parts, count, z):
-    """Add z to the non-overlapping partials parts[:count], exactly (Shewchuk 1997, Theorem 10, as
-    ``math.fsum`` keeps them); returns the new count, at most count + 1."""
+    """Add z to the non-overlapping partials parts[:count], exactly, as :func:`_fsum_sign_body` and
+    ``math.fsum`` keep them (Shewchuk 1997); returns the new count, at most count + 1."""
     i = 0
     for q in range(count):
         w = parts[q]
@@ -246,7 +247,8 @@ def _exact_q(a, b, order, m, c):
     every sum carried as Shewchuk's non-overlapping partials (:func:`_grow`), whose sum, added from the
     smallest, has the exact value's sign; one division by K3 follows. The data are first scaled by powers of
     two to unit size, which is exact; the result is exact when, after that, no product of a partial falls
-    below 2^-969, which holds while the data's nonzero magnitudes stay above 2^-430 of their largest."""
+    below 2^-969, which holds while the data's nonzero magnitudes stay above 2^-430 of their largest. A nonzero
+    value below the least subnormal is returned as the least subnormal of its sign."""
     n = order.size
     big_a = 0.0
     big_b = 0.0
@@ -312,7 +314,11 @@ def _exact_q(a, b, order, m, c):
     t = 0.0
     for q in range(no):
         t += out[q]
-    return math.ldexp(t / k3, ea + eb)
+    v = math.ldexp(t / k3, ea + eb)
+    if v == 0.0 and t != 0.0:
+        # below the least subnormal: keep the sign, the one thing the caller decides from it
+        return math.copysign(5e-324, t)
+    return v
 
 
 @njit(cache=_CACHE)

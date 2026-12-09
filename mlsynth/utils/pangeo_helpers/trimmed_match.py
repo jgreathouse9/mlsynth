@@ -313,7 +313,18 @@ def _hull_at(c, n, m, sxx, sxy, syy, yb, xb, lo, hi, ys, xs):
     qa = np.array(h * sxx - xb * xb, dtype=float).reshape(-1)
     qb = np.array(h * sxy - xb * yb, dtype=float).reshape(-1)
     qc = np.array(h * syy - yb * yb, dtype=float).reshape(-1)
-    trimmed_sweep._coefs_rows(ys, xs, m, float(c), qa, qb, qc)
+    # only qa can start the exact check (qb and qc are checked when qa is exactly zero); twice the kernel's
+    # bound over the whole row is a superset of its rows, and the kernel checks each again
+    big = np.max(np.abs(xs), axis=1)
+    j = 2 * n + 16
+    gamma = j * trimmed_sweep.U / (1.0 - j * trimmed_sweep.U) * (1.0 + 4.0 * trimmed_sweep.U)
+    bound = gamma * (32.0 * h * n + 8.0 * n * n) * big * big + 64.0 * n * n * trimmed_sweep.ETA
+    near = np.flatnonzero(np.abs(qa) <= 2.0 * bound)
+    if near.size:
+        sa, sb, sc = qa[near], qb[near], qc[near]
+        trimmed_sweep._coefs_rows(np.ascontiguousarray(ys[near]), np.ascontiguousarray(xs[near]), m, float(c),
+                                  sa, sb, sc)
+        qa[near], qb[near], qc[near] = sa, sb, sc
     return _hull_rows(qa, qb, qc, lo, hi)
 
 

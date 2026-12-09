@@ -33790,6 +33790,12 @@ timeout = 900.0
   replace = "    return 64.0 * n * n * ETA"
   models = "the guard's bound without the data's size, so a coefficient rounded away from zero is kept with the wrong sign"
 
+  [[target.mutant]]
+  id = "underflow-loses-the-sign"
+  find = "    if v == 0.0 and t != 0.0:"
+  replace = "    if False:"
+  models = "an exact coefficient below the least subnormal returned as zero, so a strictly negative leading coefficient reads as a linear quadratic"
+
 [[target]]
 name = "pangeo-trimmed-exact-coefs-closed-form"
 module-path = "mlsynth/utils/pangeo_helpers/trimmed_match.py"
@@ -33798,6 +33804,6 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "closed-form-hull-from-float-signs"
-  find = "    trimmed_sweep._coefs_rows(ys, xs, m, float(c), qa, qb, qc)\n"
-  replace = ""
+  find = "    near = np.flatnonzero(np.abs(qa) <= 2.0 * bound)"
+  replace = "    near = np.flatnonzero(np.abs(qa) < 0.0)"
   models = "the untrimmed closed form and the batched fit reading the float coefficients' signs, so Y = (0, 0, 1), X = (3, 13, 19) gets an interval unbounded on both sides"

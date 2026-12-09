@@ -557,9 +557,11 @@ def _exact_coef(a, b, m, H):
     return H * s - sum(a[m:n - m]) * sum(b[m:n - m])
 
 
-#: Ill-conditioned columns: a large shared level plus small differences, so the coefficient cancels.
+#: Ill-conditioned columns: a large shared level plus small differences, so the coefficient cancels. The
+#: differences stay within _exact_q's domain, nonzero magnitudes above 2^-430 of the largest (1e-30 beside 1e8).
 _LEVEL = st.sampled_from([0.0, 1.0, 3.0, 1e3, 1e8])
-_SMALL = st.one_of(st.just(0.0), st.integers(-4, 4).map(float), st.floats(-1e-6, 1e-6))
+_SMALL = st.one_of(st.just(0.0), st.integers(-4, 4).map(float),
+                   st.floats(-1e-6, 1e-6).filter(lambda v: v == 0.0 or abs(v) >= 1e-30))
 
 
 def _ill_columns():
@@ -584,7 +586,18 @@ class TestExactCoefficients:
         want = _exact_coef([Fraction(v) for v in a], [Fraction(v) for v in b], m, H)
         got = sweep_mod._exact_q(a, b, np.arange(n), m, c)
         assert (got > 0) - (got < 0) == (want > 0) - (want < 0)
-        assert abs(Fraction(got) - want) <= Fraction(2.0 ** -50) * abs(want)
+        if abs(want) >= Fraction(2.0 ** -1000):
+            assert abs(Fraction(got) - want) <= Fraction(2.0 ** -50) * abs(want)
+        elif want != 0 and abs(want) < Fraction(5e-324) / 2:
+            # below the least subnormal: its sign survives
+            assert abs(got) == 5e-324
+
+    def test_exact_q_keeps_the_sign_of_a_value_below_the_least_subnormal(self):
+        # 5.8e-238 squared is near 1e-475: the coefficient underflows, its sign must not
+        a = np.array([0.0, 0.0, 5.831129578778639e-238])
+        want = _exact_coef([Fraction(v) for v in a], [Fraction(v) for v in a], 0, Fraction(0.6745 * 0.6745) * 3 / 2)
+        assert want < 0
+        assert sweep_mod._exact_q(a, a, np.arange(3), 0, 0.6745) == -5e-324
 
     def test_exact_q_reads_ranks_through_the_order(self):
         a = np.array([5.0, 1.0, 3.0, 2.0, 4.0])
