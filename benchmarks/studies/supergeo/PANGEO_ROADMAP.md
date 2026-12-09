@@ -4140,15 +4140,21 @@ Recorded from discussion, not designed or measured.
   halves differ in size or population has a treated weight that depends on its
   coin, so the weight in the objective needs its expectation over the coin,
   and the total treated weight is random too. The default stays unweighted.
-- The ATT's weighting, documented. PANGEO's program ATT applies each pair's
-  weight to both the treated and the control means, which is the equal
+- The ATT's weighting, documented (2026-12-09). PANGEO's program ATT applies
+  each pair's weight to both the treated and the control means, the equal
   weighting of treated and control trends per sub-experiment that Wing,
   Freedman and Hollingsworth derive for stacked DiD (NBER WP 32054, section
-  5.3, pp. 17-18); with treated counts it is their trimmed aggregate ATT
-  (eq. (2), p. 12) and with `weight_col` their population-weighted ATT
-  (Table 1, p. 13). A docs passage on `docs/pangeo.rst`.
-- Sample-share weights (their Table 1, third row: treated plus control
-  counts), low priority.
+  5.3, pp. 17-18). The weight is set in `effects.py` from both halves of the
+  pair, so without `weight_col` it is their sample-share weight (Table 1,
+  p. 13: treated plus control counts), not the trimmed aggregate ATT (eq. (2),
+  p. 12), which weights by treated counts alone. The two agree when every
+  pair's halves hold equal numbers of markets, which Q = 1 pairs always do.
+  The earlier note here had the default as the trimmed aggregate; that was
+  wrong. Documented on `docs/pangeo.rst` after the program-effect weight.
+- Trimmed-aggregate (treated-count) weights as an option, low priority. Only
+  differs from the default when supergeo halves differ in size; the weight
+  would then depend on the coin, so it needs the same treatment as the open
+  question on weighted designs above.
 - Time-varying covariate paths. Each pre-period covariate path enters a group's
   cost as a standardised, level-removed gap, weighted per covariate, chosen on
   the held-out window. Still one precomputed cost per group.
