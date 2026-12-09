@@ -143,6 +143,19 @@ class ArmDesign:
     stratum_sizes : dict
         ``{stratum_label: number of the arm's geos in it}`` when the design
         was given ``strata``; empty otherwise. No pair crosses a stratum.
+    excluded_pairs : int
+        Pairs left out at design time by ``exclude_pairs`` (0 without it);
+        their markets are in ``excluded_units``.
+    exclusion_criterion : list of float
+        With ``exclude_pairs`` and ``spend_col`` on a panel long enough to
+        hold out, the cost-adjusted RMSE of the ratio estimator on the
+        held-out window (``pairs.holdout_criterion``) by the number of
+        pairs dropped, from 0 to the cap; ``exclude_pairs='cv'`` takes its
+        least. Empty otherwise.
+    estimand : str, optional
+        With pairs excluded, what the estimate refers to: the included
+        markets' return or effect, not the full arm's. None when no pair is
+        excluded.
     """
 
     arm: Any
@@ -154,6 +167,9 @@ class ArmDesign:
     control_units: List[Any]
     excluded_units: List[Any] = field(default_factory=list)
     stratum_sizes: Dict[Any, int] = field(default_factory=dict)
+    excluded_pairs: int = 0
+    exclusion_criterion: List[float] = field(default_factory=list)
+    estimand: Optional[str] = None
 
 
 @dataclass(frozen=True)

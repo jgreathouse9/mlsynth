@@ -1042,6 +1042,50 @@ The geo left out is recorded on ``ArmDesign.excluded_units`` and
 ``results.assignment``; it takes no part in the experiment or its analysis.
 An explicit MIP backend has no such step, and an odd arm raises there.
 
+Excluding pairs
+^^^^^^^^^^^^^^^
+
+``exclude_pairs`` (off by default) drops pairs of each arm at design time,
+before assignment and on pre-period data only. It takes a count or
+``"cv"``, and is built for :math:`Q=1` with ``mip_backend="auto"``, without
+strata, ``separate_halves`` or ``max_pair_spend_gap``; the configuration
+refuses the other combinations.
+
+* ``exclusion_method="nested"`` (the default) drops the costliest pairs of
+  the full optimal pairing, the rule Trimmed Match Design uses.
+  ``"optimal"`` takes the least-cost matching with the given number of pairs,
+  which can re-pair the markets kept. Under ``"supergeo_total"`` without
+  covariates that matching is again neighbours in sorted order (the
+  exchange argument above applies to any set of pairs), and a dynamic
+  program over the sorted totals :math:`s_1\le\dots\le s_n` chooses which
+  neighbours,
+  :math:`f(i,j)=\min\{f(i-1,j),\ f(i-2,j-1)+(s_i-s_{i-1})^2\}`. Under every
+  other cost the matcher gets :math:`n-2k` dummy markets, joined to every
+  market at cost 0 and to each other at a cost above any saving, so the
+  markets matched to dummies are the ones excluded.
+* ``exclude_pairs="cv"`` chooses the count on the held-out window
+  (``frac_E``): the designs are formed on :math:`\mathcal E` and each is
+  scored by Trimmed Match Design's cost-adjusted RMSE,
+  :math:`\sqrt{\sum_k D_k^2}` over the kept markets' held-out spend, where
+  :math:`D_k` is pair :math:`k`'s difference of its halves' held-out totals.
+  The count with the least score is used, the fewest among ties. It needs
+  ``spend_col``. The in-sample cost falls with every pair dropped, so it
+  cannot choose the count. ``ArmDesign.exclusion_criterion`` holds the score
+  of every count from none to the cap, and is filled for a fixed count too
+  when spend is given.
+* The count is capped at ``max_excluded_share`` of the arm's pairs (0.25 by
+  default, rounded down) and at the number that leaves ``min_pairs``; a fixed
+  count past the cap raises.
+
+Excluding pairs changes the estimand. ``ArmDesign.estimand`` names it, the
+return (or effect) of the included markets; the excluded markets are in
+``ArmDesign.excluded_units`` and ``results.excluded_units``, and a warning
+states the count. The excluded pairs are the large, poorly matched ones, so
+the estimate differs from the full arm's whenever the return varies with
+market size: on the supergeo study's public panel, with a return that rose
+with size, dropping 19 of 87 pairs gave the ratio a bias of -0.15, where the
+ratio with every market in is unbiased.
+
 Supergeo size :math:`Q` and automatic selection
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
