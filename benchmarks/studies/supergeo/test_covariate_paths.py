@@ -409,6 +409,18 @@ def test_lagrangian_on_the_library_search_matches_the_mip(seed, eps):
     assert cp.design_cost(W, groups) == pytest.approx(lib["incumbent_weather"])
 
 
+@settings(max_examples=20, deadline=None)
+@given(st.integers(0, 2**16), st.floats(0.0, 0.5))
+def test_lagrangian_rows_is_certified_when_every_solve_is_proved(seed, eps):
+    """The library's search proves every cover at 8 markets, and its dual bound can sit a rounding error below
+    the cover's recomputed cost; a proved solve is certified all the same."""
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    cap = (1 + eps) * zK * (1 + 1e-12) + 1e-12
+    assert cp.lagrangian_budget_rows(S, W, cap)["certified"]
+
+
 def test_lagrangian_rows_refuses_mismatched_markets_and_a_cap_below_the_sales_optimum():
     S, W = _small(12, n=8)
     with pytest.raises(ValueError, match="markets"):
@@ -417,3 +429,65 @@ def test_lagrangian_rows_refuses_mismatched_markets_and_a_cap_below_the_sales_op
     zK = cp.solve_cover(t, t["kpi"])[1]
     with pytest.raises(ValueError, match="no cover"):
         cp.lagrangian_budget_rows(S, W, 0.9 * zK)
+
+
+def _lines_sub(lines, slack=0.0):
+    """A subproblem over a fixed list of covers, each a (weather, sales) line; ``slack`` lowers the certified
+    bound below the value found, as a search stopped before its proof would."""
+    def sub(mu):
+        if mu is None:
+            i = min(range(len(lines)), key=lambda i: lines[i][1])
+            return i, lines[i][0], lines[i][1], lines[i][1] - slack
+        i = min(range(len(lines)), key=lambda i: lines[i][0] + mu * lines[i][1])
+        return i, lines[i][0], lines[i][1], lines[i][0] + mu * lines[i][1] - slack
+    return sub
+
+
+def test_the_envelope_reaches_the_best_line_crossing():
+    lines = [(1.0, 10.0), (3.0, 6.0), (6.0, 4.0), (9.0, 1.0)]
+    out = cp._lagrangian(_lines_sub(lines), 5.0, 50)
+    want = max(min(w + mu * (k - 5.0) for w, k in lines) for mu in np.linspace(0, 10, 100001))
+    assert out["bound"] == pytest.approx(want, abs=1e-6)
+    # (6, 4) is the optimum under the cap but lies above the envelope at the crossing (mu = 1.2), so no
+    # subproblem returns it: the incumbent is (9, 1), and the gap between 9 and the bound is the duality gap
+    assert out["incumbent"] == 3 and out["incumbent_weather"] == 9.0 and out["certified"]
+
+
+def test_an_uncertified_subproblem_lowers_the_bound_and_ends_the_search():
+    lines = [(1.0, 10.0), (3.0, 6.0), (6.0, 4.0), (9.0, 1.0)]
+    exact = cp._lagrangian(_lines_sub(lines), 5.0, 50)
+    loose = cp._lagrangian(_lines_sub(lines, slack=0.5), 5.0, 50)
+    assert loose["bound"] <= exact["bound"] - 0.5 + 1e-12
+    assert loose["incumbent_weather"] == exact["incumbent_weather"] and not loose["certified"]
+
+
+def test_a_cache_shares_subproblems_across_caps():
+    S, W = _small(13, n=8)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    cache = {}
+    first = cp.lagrangian_budget_rows(S, W, 1.3 * zK, cache=cache)
+    again = cp.lagrangian_budget_rows(S, W, 1.3 * zK, cache=cache)
+    assert first["solved"] == first["subproblems"] and again["solved"] == 0
+    assert again["bound"] == first["bound"] and again["incumbent_weather"] == first["incumbent_weather"]
+    other = cp.lagrangian_budget_rows(S, W, 1.1 * zK, cache=cache)
+    assert other["solved"] <= other["subproblems"] - 2  # mu = 0 and the sales-only cover are cached
+
+
+def test_lagrangian_rows_reads_an_unproved_solve_from_its_dual_bound(monkeypatch):
+    """A solve that stops at its node limit is not certified, and its g(mu) comes from the dual bound."""
+    from mlsynth.utils.pangeo_helpers import columns
+    S, W = _small(5, n=8)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    exact = cp.lagrangian_budget_rows(S, W, 1.2 * zK)
+    real = columns.solve_exact
+
+    def stopped(*a, **k):
+        g, d = real(*a, **k)
+        return g, {**d, "status": "node_limit", "dual_bound": 0.5 * float(d["dual_bound"])}
+
+    monkeypatch.setattr(columns, "solve_exact", stopped)
+    loose = cp.lagrangian_budget_rows(S, W, 1.2 * zK)
+    assert exact["certified"] and not loose["certified"]
+    assert loose["bound"] < exact["bound"]
