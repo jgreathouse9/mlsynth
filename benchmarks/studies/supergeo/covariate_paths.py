@@ -124,11 +124,13 @@ def balanced_halves(groups, z):
 
 # ---- the budget and minimax-regret arms -------------------------------------------------------------------------
 #
-# At 28 markets every group of 2 to 4 markets is enumerated with each of its splits into halves of 1 or 2
-# (71,631 columns), each column with its sales cost and its weather cost (temperature and rainfall stacked, each
-# scaled to sales), and the design is an exact cover of the markets by columns, solved as a MIP (scipy's milp,
-# HiGHS, relative gap 0). The combined cost at weather weight w is kpi + w * weather, the stacked cost
-# ``prepare`` gives at that weight.
+# At 14 markets in 2 climate communities of 7 (the arms' own panel), every group of 2 to 4 markets is
+# enumerated with each of its splits into halves of 1 or 2 (4,186 columns; 71,631 at 28 markets, where the
+# budget MIP over every column ran past 9 minutes on one seed), each column with its sales cost and its weather
+# cost (temperature and rainfall stacked, each scaled to sales). The design is an exact cover of the markets by
+# columns, solved as a MIP (scipy's milp, HiGHS, relative gap 0) after reduced-cost fixing against an incumbent
+# (``_fixed_milp``). The combined cost at weather weight w is kpi + w * weather, the stacked cost ``prepare``
+# gives at that weight.
 #
 # Budget arm: the least weather cost among designs whose sales cost is at most (1 + eps) z_K, z_K the sales-only
 # optimum (an epsilon-constraint). Minimax-regret arm: the design minimising max(kpi / z_K, combined / z_C) - 1,
@@ -192,6 +194,35 @@ def _milp(c, A_eq, extra=None, ncols=None):
     return picked, res
 
 
+def _fixed_milp(c, A_eq, extra, ncols, incumbent, info):
+    """``_milp`` after reduced-cost fixing: the LP relaxation over every column gives the bound L and each
+    column's reduced cost d_j; a cover using column j costs at least L + d_j, so a column with
+    d_j > incumbent - L cannot be in a cover better than the incumbent and is left out of the MIP. Raises when the
+    incumbent lies below L, since no cover attains it. Records the columns kept in ``info``."""
+    from scipy.optimize import linprog
+    from scipy.sparse import hstack, csc_matrix
+    nv = c.size
+    A = A_eq if nv == ncols else hstack([A_eq, csc_matrix((A_eq.shape[0], nv - ncols))]).tocsc()
+    upper = np.r_[np.ones(ncols), np.full(nv - ncols, np.inf)]
+    lp = linprog(c, A_ub=extra[0] if extra is not None else None, b_ub=extra[1] if extra is not None else None,
+                 A_eq=A, b_eq=np.ones(A.shape[0]), bounds=np.c_[np.zeros(nv), upper], method="highs")
+    if not lp.success:
+        raise RuntimeError(f"the cover LP failed: {lp.message}")
+    L = float(lp.fun)
+    tol = 1e-9 * max(1.0, abs(L), abs(incumbent))
+    if incumbent < L - tol:
+        raise ValueError(f"the incumbent {incumbent} lies below the LP bound {L}")
+    d = c - A.T @ lp.eqlin.marginals
+    if extra is not None:
+        d = d - extra[0].T @ lp.ineqlin.marginals
+    keep = np.flatnonzero(np.asarray(d[:ncols]).ravel() <= incumbent - L + tol)
+    info["kept"], info["lp_bound"] = int(keep.size), L
+    sub = np.r_[keep, np.arange(ncols, nv)]
+    sub_extra = None if extra is None else (csc_matrix(extra[0])[:, sub], extra[1])
+    picked, res = _milp(c[sub], A_eq[:, keep], sub_extra, ncols=keep.size)
+    return [int(keep[j]) for j in picked], res
+
+
 def solve_cover(table, cost):
     """The exact cover of least total ``cost``, and that total."""
     cost = np.asarray(cost, float)
@@ -199,16 +230,24 @@ def solve_cover(table, cost):
     return picked, float(sum(cost[j] for j in picked))
 
 
-def budget_design(table, z_kpi, eps):
-    """The least weather cost among exact covers whose sales cost is at most (1 + eps) z_kpi."""
+def budget_design(table, z_kpi, eps, incumbent=None, info=None):
+    """The least weather cost among exact covers whose sales cost is at most (1 + eps) z_kpi. With an
+    ``incumbent`` (the weather cost of a cover inside the budget), columns are fixed out by reduced cost first."""
     if eps < 0:
         raise ValueError("the sales budget's tolerance must be nonnegative")
+    from scipy.sparse import csr_matrix
     cap = (1 + eps) * z_kpi * (1 + 1e-12) + 1e-12
-    picked, _ = _milp(table["weather"], _cover_matrix(table), extra=(table["kpi"][None, :], np.array([cap])))
+    extra = (csr_matrix(table["kpi"][None, :]), np.array([cap]))
+    if incumbent is None:
+        picked, _ = _milp(table["weather"], _cover_matrix(table), extra=extra)
+    else:
+        m = len(table["members"])
+        picked, _ = _fixed_milp(table["weather"], _cover_matrix(table), extra, m, incumbent,
+                                info if info is not None else {})
     return picked
 
 
-def minimax_design(table, w, z_kpi, z_comb):
+def minimax_design(table, w, z_kpi, z_comb, incumbent=None, info=None):
     """The exact cover minimising max(sales cost / z_kpi, combined cost / z_comb) - 1, the combined cost being
     sales plus ``w`` times weather; returns the cover and that regret."""
     from scipy.sparse import csr_matrix
@@ -216,7 +255,11 @@ def minimax_design(table, w, z_kpi, z_comb):
     comb = table["kpi"] + w * table["weather"]
     c = np.r_[np.zeros(m), 1.0]
     A = csr_matrix(np.vstack([np.r_[table["kpi"] / z_kpi, -1.0], np.r_[comb / z_comb, -1.0]]))
-    picked, _ = _milp(c, _cover_matrix(table), extra=(A, np.array([1.0, 1.0])), ncols=m)
+    if incumbent is None:
+        picked, _ = _milp(c, _cover_matrix(table), extra=(A, np.array([1.0, 1.0])), ncols=m)
+    else:
+        picked, _ = _fixed_milp(c, _cover_matrix(table), (A, np.array([1.0, 1.0])), m, incumbent,
+                                info if info is not None else {})
     k, cc = sum(table["kpi"][j] for j in picked), sum(comb[j] for j in picked)
     return picked, max(k / z_kpi, cc / z_comb) - 1.0
 
@@ -224,38 +267,48 @@ def minimax_design(table, w, z_kpi, z_comb):
 EPS = (0.0, 0.01, 0.02, 0.05, 0.10)
 
 
+N_FRONTIER, K_FRONTIER = 14, 2
+
+
 def run_frontier(seed, log):  # pragma: no cover - the study run itself, measured by its log
     from mlsynth.utils.pangeo_helpers import columns
-    XD, XH, z = panel(seed)
+    n = N_FRONTIER
+    XD, XH, z = panel(seed, n=n, k=K_FRONTIER)
     CD, CH = prepare(XD, XH, 1.0)
     t0 = time.perf_counter()
     table = column_table(CD[:, :, 0], stack(CD[:, :, 1:]))
     t_table = time.perf_counter() - t0
     pick_K, zK = solve_cover(table, table["kpi"])
-    ref = columns.solve_exact(np.arange(N), CD[:, :, 0].copy(), Q)[0]
+    ref = columns.solve_exact(np.arange(n), CD[:, :, 0].copy(), Q)[0]
     z_lib = design_cost(CD[:, :, 0], ref)
 
     def score(picked, arm, **extra):
         groups = [{"members": table["members"][j], "side_a": table["side_a"][j], "side_b": table["side_b"][j]}
                   for j in picked]
-        kpi_in = sum(table["kpi"][j] for j in picked)
-        log(seed=seed, arm=arm, in_sales_ratio=kpi_in / zK,
+        log(seed=seed, arm=arm, n=n, columns=len(table["members"]),
+            in_sales_ratio=sum(table["kpi"][j] for j in picked) / zK,
             in_weather=sum(table["weather"][j] for j in picked),
             out_sales=design_cost(CH[:, :, 0], groups), out_temperature=design_cost(CH[:, :, 1], groups),
             out_rainfall=design_cost(CH[:, :, 2], groups), balanced=balanced_halves(groups, z),
             same_community=same_community(groups, z), z_kpi=zK, z_library=z_lib, table_seconds=t_table, **extra)
 
     score(pick_K, "sales")
+    U_weather = sum(table["weather"][j] for j in pick_K)
     for eps in EPS[1:]:
+        info = {}
         t = time.perf_counter()
-        score(budget_design(table, zK, eps), f"budget {eps:g}", seconds=time.perf_counter() - t)
+        picked = budget_design(table, zK, eps, incumbent=U_weather, info=info)
+        score(picked, f"budget {eps:g}", seconds=time.perf_counter() - t, kept=info["kept"])
     for w in WEIGHTS[1:]:
         comb = table["kpi"] + w * table["weather"]
         pick_C, zC = solve_cover(table, comb)
         score(pick_C, f"blend {w:g}")
+        reg = lambda p: max(sum(table["kpi"][j] for j in p) / zK, sum(comb[j] for j in p) / zC) - 1
+        info = {}
         t = time.perf_counter()
-        picked, regret = minimax_design(table, w, zK, zC)
-        score(picked, f"minimax {w:g}", regret=regret, seconds=time.perf_counter() - t)
+        picked, regret = minimax_design(table, w, zK, zC, incumbent=min(reg(pick_K), reg(pick_C)), info=info)
+        score(picked, f"minimax {w:g}", regret=regret, seconds=time.perf_counter() - t, kept=info["kept"],
+              regret_sales_design=reg(pick_K), regret_blend_design=reg(pick_C))
 
 
 def summarize_frontier(path):  # pragma: no cover - prints the study's table

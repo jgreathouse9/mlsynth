@@ -164,3 +164,43 @@ def test_a_larger_budget_never_buys_less_balance(seed, epss):
         assert sum(t["kpi"][j] for j in picked) <= (1 + eps) * zK * (1 + 1e-9)
         vals.append(sum(t["weather"][j] for j in picked))
     assert all(b <= a + 1e-9 * max(1.0, a) for a, b in zip(vals, vals[1:]))
+
+
+# ---- reduced-cost fixing before the MIP ------------------------------------------------------------------------
+
+@settings(max_examples=15, deadline=None)
+@given(st.integers(0, 2**16), st.floats(0.0, 0.5))
+def test_fixing_against_an_incumbent_keeps_the_budget_optimum(seed, eps):
+    S, W = _small(seed)
+    t = cp.column_table(S, W)
+    pick_K, zK = cp.solve_cover(t, t["kpi"])
+    U = sum(t["weather"][j] for j in pick_K)  # the sales optimum is inside every budget
+    info = {}
+    fixed = cp.budget_design(t, zK, eps, incumbent=U, info=info)
+    plain = cp.budget_design(t, zK, eps)
+    assert sum(t["weather"][j] for j in fixed) == pytest.approx(sum(t["weather"][j] for j in plain), abs=1e-9)
+    assert 0 < info["kept"] <= len(t["members"])
+
+
+@settings(max_examples=15, deadline=None)
+@given(st.integers(0, 2**16), st.floats(0.1, 3.0))
+def test_fixing_against_an_incumbent_keeps_the_minimax_optimum(seed, w):
+    S, W = _small(seed)
+    t = cp.column_table(S, W)
+    comb = t["kpi"] + w * t["weather"]
+    pK, zK = cp.solve_cover(t, t["kpi"])
+    pC, zC = cp.solve_cover(t, comb)
+    reg = lambda p: max(sum(t["kpi"][j] for j in p) / zK, sum(comb[j] for j in p) / zC) - 1
+    info = {}
+    _, r_fixed = cp.minimax_design(t, w, zK, zC, incumbent=min(reg(pK), reg(pC)), info=info)
+    _, r_plain = cp.minimax_design(t, w, zK, zC)
+    assert r_fixed == pytest.approx(r_plain, abs=1e-9)
+    assert 0 < info["kept"] <= len(t["members"])
+
+
+def test_an_incumbent_below_the_optimum_is_refused():
+    S, W = _small(4)
+    t = cp.column_table(S, W)
+    pick_K, zK = cp.solve_cover(t, t["kpi"])
+    with pytest.raises(ValueError, match="incumbent"):
+        cp.budget_design(t, zK, 0.1, incumbent=-1.0)
