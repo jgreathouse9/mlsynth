@@ -357,14 +357,16 @@ class OverCap(ValueError):
     """No exact cover keeps its sales cost within the cap."""
 
 
-def _lagrangian(sub, cap, max_steps):
+def _lagrangian(sub, cap, max_steps, trace=None):
     """The envelope search shared by the two Lagrangian solvers. ``sub(mu)`` returns the exact cover it found of
     least weather + mu sales as (design, weather, sales, lower), ``lower`` a certified lower bound on that least
     cost (the cover's own cost when the solve proved it optimal); ``sub(None)`` does the same for the cover of
     least sales cost. The lines of the covers found steer the search, and each g(mu) is taken from ``lower``,
     so the bound holds when a solve stops short of its proof. A step that finds no line below the crossing ends
     the search. ``certified`` is whether every solve proved its cover optimal. ``lo`` and ``hi`` are the last
-    covers over and under the cap whose lines cross at the bound (``hi`` None when the weather optimum fits)."""
+    covers over and under the cap whose lines cross at the bound (``hi`` None when the weather optimum fits).
+    ``trace``, when given, receives one dict per step: its mu, the crossing's line, the cover's weather and
+    sales, its certified lower bound, g(mu) and the best bound so far."""
     lo, W_lo, K_lo, lower = sub(0.0)
     certified = lower >= W_lo
     if K_lo <= cap:
@@ -383,6 +385,9 @@ def _lagrangian(sub, cap, max_steps):
         g = lower - mu * cap
         if g > bound:
             bound, mu_best = g, mu
+        if trace is not None:
+            trace({"event": "step", "step": n - 2, "mu": mu, "line": line, "weather": W_x, "sales": K_x,
+                   "lower": lower, "g": g, "bound": bound, "cap": cap})
         if K_x <= cap and W_x < W_best:
             best, W_best = x, W_x
         if W_x + mu * (K_x - cap) >= line - 1e-12 * max(1.0, abs(line), mu * abs(cap)):
@@ -417,10 +422,13 @@ def lagrangian_budget(table, cap, max_steps=200):
     return _lagrangian(sub, cap, max_steps)
 
 
-def rows_sub(S, W, cache, solved):
+def rows_sub(S, W, cache, solved, trace=None):
     """The subproblem of ``lagrangian_budget_rows``: ``sub(mu)`` solves the stacked rows [sqrt(mu) S, W] (S alone
     for None) with the library's exact search and returns (groups, weather, sales, lower), keeping each solve in
-    ``cache`` by its mu and counting the solves in ``solved[0]``."""
+    ``cache`` by its mu and counting the solves in ``solved[0]``. ``trace``, when given, receives one dict per
+    solve: mu, the library's status, search nodes and dual bound, the seconds, the cover's costs and its lower
+    bound."""
+    import time
     from mlsynth.utils.pangeo_helpers import columns
     S, W = np.asarray(S, float), np.asarray(W, float)
     if S.shape[0] != W.shape[0]:
@@ -433,12 +441,19 @@ def rows_sub(S, W, cache, solved):
         key = None if mu is None else float(mu)
         if key not in cache:
             Y = S if mu is None else (W if mu == 0.0 else np.hstack([np.sqrt(mu) * S, W]))
-            g, diag = columns.solve_exact(idx, np.ascontiguousarray(Y), Q)
+            t0 = time.perf_counter()
+            g, diag = columns.solve_exact(idx, np.ascontiguousarray(Y), Q, verbose=trace is not None)
+            seconds = time.perf_counter() - t0
             W_g, K_g = design_cost(W, g), design_cost(S, g)
             value = K_g if mu is None else W_g + mu * K_g
             proved = diag.get("status") == "optimal"
             cache[key] = (g, W_g, K_g, value if proved else min(value, float(diag.get("dual_bound", value))))
             solved[0] += 1
+            if trace is not None:
+                trace({"event": "solve", "mu": key, "status": diag.get("status"), "proved": proved,
+                       "search_nodes": diag.get("search_nodes"), "dual_bound": diag.get("dual_bound"),
+                       "seconds": seconds, "weather": W_g, "sales": K_g, "value": value, "lower": cache[key][3],
+                       "groups": [sorted(int(u) for u in x["members"]) for x in g]})
         return cache[key]
     return sub
 

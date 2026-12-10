@@ -87,11 +87,13 @@ def branch(a, b):
     raise ValueError("the two designs are the same design")
 
 
-def table_sub(table, cons):
+def table_sub(table, cons, trace=None):
     """The subproblem of ``covariate_paths.lagrangian_budget`` over the column table's allowed columns: ``sub(mu)``
     returns (design, weather, sales, lower) for the cover of least weather + mu sales (sales alone for None), the
     design a list of groups with ``members``, ``side_a`` and ``side_b``; raises ``Infeasible`` when no cover of
-    allowed columns exists."""
+    allowed columns exists. ``trace``, when given, receives one dict per solve, as ``covariate_paths.rows_sub``
+    sends them (status "optimal": the MIP closes its gap)."""
+    import time
     col = lambda j: {"members": list(table["members"][j]), "side_a": list(table["side_a"][j]),
                      "side_b": list(table["side_b"][j])}
     keep = [j for j in range(len(table["members"])) if allowed(col(j), cons)]
@@ -104,11 +106,21 @@ def table_sub(table, cons):
     kpi, wea = np.asarray(table["kpi"], float)[keep], np.asarray(table["weather"], float)[keep]
 
     def sub(mu):
+        t0 = time.perf_counter()
         picked, _ = cp._milp(kpi if mu is None else wea + mu * kpi, A, none_if_infeasible=True)
         if picked is None:
+            if trace is not None:
+                trace({"event": "solve", "mu": mu, "status": "infeasible", "proved": True,
+                       "seconds": time.perf_counter() - t0, "columns": len(keep)})
             raise Infeasible("no exact cover obeys the node's constraints")
         W_p, K_p = math.fsum(wea[j] for j in picked), math.fsum(kpi[j] for j in picked)
-        return [col(keep[j]) for j in picked], W_p, K_p, K_p if mu is None else W_p + mu * K_p
+        value = K_p if mu is None else W_p + mu * K_p
+        design = [col(keep[j]) for j in picked]
+        if trace is not None:
+            trace({"event": "solve", "mu": mu, "status": "optimal", "proved": True, "search_nodes": None,
+                   "seconds": time.perf_counter() - t0, "weather": W_p, "sales": K_p, "value": value,
+                   "lower": value, "columns": len(keep), "groups": [sorted(g["members"]) for g in design]})
+        return design, W_p, K_p, value
     return sub
 
 
@@ -187,39 +199,48 @@ def blocking(cons):
         columns.score_columns = original
 
 
-def rows_sub(S, W, cons):
+def rows_sub(S, W, cons, trace=None):
     """``covariate_paths.rows_sub`` for one node, to be called inside ``blocking(cons)``: a cover that keeps a
     blocked group raises ``Infeasible``."""
-    base = cp.rows_sub(S, W, {}, [0])
+    base = cp.rows_sub(S, W, {}, [0], trace=trace)
 
     def sub(mu):
         out = base(mu)
         if not all(allowed(g, cons) for g in out[0]):
+            if trace is not None:
+                trace({"event": "blocked", "mu": mu})
             raise Infeasible("the least cover keeps a blocked group")
         return out
     return sub
 
 
-def table_node(table, cap, cons, max_steps=200):
+def table_node(table, cap, cons, max_steps=200, trace=None):
     """The Lagrangian envelope of one node over the column table."""
-    return cp._lagrangian(table_sub(table, cons), cap, max_steps)
+    return cp._lagrangian(table_sub(table, cons, trace), cap, max_steps, trace)
 
 
-def rows_node(S, W, cap, cons, max_steps=200):
-    """The Lagrangian envelope of one node with each subproblem on the library's exact search."""
+def rows_node(S, W, cap, cons, max_steps=200, trace=None):
+    """The Lagrangian envelope of one node with each subproblem on the library's exact search, whose own
+    progress goes to its logger when ``trace`` is given."""
     with blocking(cons):
-        return cp._lagrangian(rows_sub(S, W, cons), cap, max_steps)
+        return cp._lagrangian(rows_sub(S, W, cons, trace), cap, max_steps, trace)
 
 
-def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None):
-    """Best-first branch and bound over the Lagrangian envelope. ``node(cons)`` returns the envelope of one node
+def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace=None):
+    """Best-first branch and bound over the Lagrangian envelope. ``node(cons, trace)`` returns the envelope of one node
     under the constraints ``cons`` (``covariate_paths._lagrangian``'s dict, with its crossing covers ``lo`` and
     ``hi``) or raises ``Infeasible`` / ``covariate_paths.OverCap`` when the node holds no cover within the cap.
     A node closes when its bound reaches the incumbent less ``rel_gap`` of it; one whose envelope did not
     certify every solve, or whose envelope is a single cover, closes at its bound without branching, and that
     bound stays in the final one. Returns the best design, its weather cost, the bound proved (the least over
     the open nodes and the incumbent), the nodes solved, the nodes left open, and ``proved``: the bound reaches
-    the incumbent. Raises ``covariate_paths.OverCap`` when no cover keeps within the cap at all."""
+    the incumbent. Raises ``covariate_paths.OverCap`` when no cover keeps within the cap at all.
+
+    ``trace``, when given, receives every event of the search, each tagged with its node: the node's own solves
+    and envelope steps (passed to ``node``), then one "node" event with its constraints, depth, parent bound,
+    bound, incumbent, outcome ("branched", "closed", "infeasible", "over_cap", "unbranched"), the branch taken,
+    the crossing covers' groups and the seconds. Without it nothing is emitted."""
+    import time
     if node_limit < 1:
         raise ValueError("node_limit must be at least 1")
     best, W_best = None, math.inf
@@ -238,25 +259,43 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None):
             break
         heapq.heappop(heap)
         nodes += 1
+        t0 = time.perf_counter()
+        tag = None if trace is None else (lambda e, k=nodes: trace({**e, "node": k}))
+
+        def done(outcome, **extra):
+            if trace is not None:
+                trace({"event": "node", "node": nodes, "depth": len(cons), "cons": [list(c) for c in cons],
+                       "parent_bound": b, "incumbent": W_best, "open": len(heap), "outcome": outcome,
+                       "seconds": time.perf_counter() - t0, **extra})
         try:
-            out = node(list(cons))
+            out = node(list(cons), tag)
         except Infeasible:
+            done("infeasible")
             continue
         except cp.OverCap:
             if nodes == 1:
                 raise
+            done("over_cap")
             continue
         if out["incumbent_weather"] < W_best:
             best, W_best = out["incumbent"], out["incumbent_weather"]
         bound = max(b, out["bound"])
         if log is not None:
             log(nodes, len(heap), bound, W_best, len(cons))
+        covers = {"bound": bound, "node_bound": out["bound"], "mu": out.get("mu"), "certified": out["certified"],
+                  "subproblems": out.get("subproblems"),
+                  "lo": [members(g) for g in out["lo"]] if out["lo"] is not None else None,
+                  "hi": [members(g) for g in out["hi"]] if out["hi"] is not None else None}
         if closes(bound):
+            done("closed", **covers)
             continue
         if out["hi"] is None or not out["certified"]:
             stuck = min(stuck, bound)
+            done("unbranched", **covers)
             continue
-        for child in branch(out["lo"], out["hi"]):
+        kids = branch(out["lo"], out["hi"])
+        done("branched", branch="pair" if kids[0][0] == "together" else "half", pair=list(kids[0][1:]), **covers)
+        for child in kids:
             heapq.heappush(heap, (bound, order, cons + (child,)))
             order += 1
     open_bound = min([h[0] for h in heap if not closes(h[0])], default=math.inf)
@@ -265,49 +304,86 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None):
             "proved": closes(bound)}
 
 
-def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200):  # pragma: no cover - the study run itself, measured by its log
+def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, trace_dir=None):  # pragma: no cover - the study run itself, measured by its log
     """The budget arm by branch and bound on the library search, on ``covariate_paths``' panels (14 markets in 2
     communities, compared with the MIP optimum in ``l*.jsonl``; or 28 in 4, with n = N, k = K), one record per
-    cap in ``log`` and one line per node in the open file ``progress``."""
+    cap in ``log`` and one line per node in the open file ``progress``. With ``trace_dir`` (gitignored
+    ``traces/``), every solve, envelope step and node goes to ``trace_<n>_<seed>.jsonl`` as it happens, copied
+    to parquet after each cap, and the library search's own log to ``library_<n>_<seed>.log``."""
+    import json
+    import logging
+    import os
     import time
     from mlsynth.utils.pangeo_helpers import columns
+    tfile, handler = None, None
+    if trace_dir is not None:
+        os.makedirs(trace_dir, exist_ok=True)
+        tpath = os.path.join(trace_dir, f"trace_{n}_{seed}.jsonl")
+        tfile = open(tpath, "a", buffering=1)
+        handler = logging.FileHandler(os.path.join(trace_dir, f"library_{n}_{seed}.log"))
+        handler.setFormatter(logging.Formatter("%(asctime)s %(name)s %(message)s"))
+        lib = logging.getLogger("mlsynth.utils.pangeo_helpers")
+        lib.addHandler(handler)
+        lib.setLevel(logging.DEBUG)
     XD, XH, z = cp.panel(seed, n=n, k=k)
     CD, CH = cp.prepare(XD, XH, 1.0)
     S, Wr = CD[:, :, 0], cp.stack(CD[:, :, 1:])
     columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)
     zK = cp.design_cost(S, columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)[0])
-    for eps in cp.EPS[1:]:
-        cap = (1 + eps) * zK * (1 + 1e-12) + 1e-12
-        t = time.perf_counter()
+    try:
+        for eps in cp.EPS[1:]:
+            cap = (1 + eps) * zK * (1 + 1e-12) + 1e-12
+            t = time.perf_counter()
+            trace = None
+            if tfile is not None:
+                def trace(e, eps=eps, t=t):
+                    tfile.write(json.dumps({"seed": seed, "n": n, "eps": eps, "t": time.perf_counter() - t, **e},
+                                           default=float) + "\n")
+                if handler is not None:
+                    handler.stream.write(f"==== seed {seed} eps {eps:g}\n")
+                    handler.flush()
 
-        def line(node, open_, bound, W, depth):
-            progress.write(f"seed {seed} eps {eps:g} node {node} open {open_} depth {depth} bound {bound:.10g} "
-                           f"incumbent {W:.10g} {time.perf_counter() - t:.1f}s\n")
-            progress.flush()
-        root = {}
+            def line(node, open_, bound, W, depth):
+                progress.write(f"seed {seed} eps {eps:g} node {node} open {open_} depth {depth} "
+                               f"bound {bound:.10g} incumbent {W:.10g} {time.perf_counter() - t:.1f}s\n")
+                progress.flush()
+            root = {}
 
-        def node(cons):
-            out = rows_node(S, Wr, cap, cons)
-            if not root:
-                root.update(bound=out["bound"], weather=out["incumbent_weather"])
-            return out
-        out = branch_and_bound(node, cap, node_limit=node_limit, log=line)
-        log(seed=seed, arm=f"branch {eps:g}", n=n, seconds=time.perf_counter() - t, z_kpi=zK, nodes=out["nodes"],
-            open=out["open"], proved=out["proved"], bound=out["bound"], weather=out["weather"],
-            root_bound=root["bound"], root_weather=root["weather"],
-            gap=(out["weather"] - out["bound"]) / out["weather"],
-            root_gap=(root["weather"] - root["bound"]) / root["weather"],
-            in_sales_ratio=cp.design_cost(S, out["design"]) / zK)
+            def node(cons, tr):
+                out = rows_node(S, Wr, cap, cons, trace=tr)
+                if not root:
+                    root.update(bound=out["bound"], weather=out["incumbent_weather"])
+                return out
+            out = branch_and_bound(node, cap, node_limit=node_limit, log=line, trace=trace)
+            log(seed=seed, arm=f"branch {eps:g}", n=n, seconds=time.perf_counter() - t, z_kpi=zK,
+                nodes=out["nodes"], open=out["open"], proved=out["proved"], bound=out["bound"],
+                weather=out["weather"], root_bound=root["bound"], root_weather=root["weather"],
+                gap=(out["weather"] - out["bound"]) / out["weather"],
+                root_gap=(root["weather"] - root["bound"]) / root["weather"],
+                in_sales_ratio=cp.design_cost(S, out["design"]) / zK)
+            if tfile is not None:
+                tfile.flush()
+                try:
+                    import pandas as pd
+                    pd.read_json(tpath, lines=True).to_parquet(tpath[:-len(".jsonl")] + ".parquet")
+                except Exception as exc:  # the jsonl is the record; the parquet copy is a convenience
+                    progress.write(f"parquet copy failed: {exc!r}\n")
+    finally:
+        if tfile is not None:
+            tfile.close()
+            logging.getLogger("mlsynth.utils.pangeo_helpers").removeHandler(handler)
+            handler.close()
 
 
 if __name__ == "__main__":  # pragma: no cover - entry point
     import json
     import sys
     out_path, prog_path, n, k, limit = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
-    seeds = [int(s) for s in sys.argv[6:]]
+    trace_dir = sys.argv[6] if sys.argv[6] != "-" else None
+    seeds = [int(s) for s in sys.argv[7:]]
     with open(out_path, "a") as fh, open(prog_path, "a", buffering=1) as prog:
         def log(**row):
             fh.write(json.dumps(row) + "\n")
             fh.flush()
         for s in seeds:
-            run(s, log, prog, n=n, k=k, node_limit=limit)
+            run(s, log, prog, n=n, k=k, node_limit=limit, trace_dir=trace_dir)

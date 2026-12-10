@@ -33861,3 +33861,9 @@ timeout = 900.0
   find = "            if nodes == 1:\n                raise\n"
   replace = "            raise\n"
   models = "a child with no cover inside the cap ends the search instead of closing the child"
+
+  [[target.mutant]]
+  id = "trace-loses-the-node"
+  find = "        tag = None if trace is None else (lambda e, k=nodes: trace({**e, \"node\": k}))"
+  replace = "        tag = trace"
+  models = "the solves and envelope steps reach the trace without their node, so a slow solve cannot be tied to the node that ran it"

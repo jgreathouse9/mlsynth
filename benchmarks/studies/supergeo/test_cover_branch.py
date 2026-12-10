@@ -129,7 +129,7 @@ def test_branch_and_bound_proves_the_budget_optimum(seed, eps):
     S, W = _small(seed, n=8)
     t = cp.column_table(S, W)
     zK, cap = _cap(t, eps)
-    out = cb.branch_and_bound(lambda cons: cb.table_node(t, cap, cons), cap)
+    out = cb.branch_and_bound(lambda cons, trace: cb.table_node(t, cap, cons), cap)
     opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, eps))
     tol = 1e-7 * max(1.0, opt)
     assert out["proved"] and out["weather"] == pytest.approx(opt, abs=tol)
@@ -144,8 +144,8 @@ def test_branch_and_bound_at_one_node_reports_the_root_gap():
     S, W = _small(4, n=8)
     t = cp.column_table(S, W)
     zK, cap = _cap(t, 0.02)
-    full = cb.branch_and_bound(lambda cons: cb.table_node(t, cap, cons), cap)
-    one = cb.branch_and_bound(lambda cons: cb.table_node(t, cap, cons), cap, node_limit=1)
+    full = cb.branch_and_bound(lambda cons, trace: cb.table_node(t, cap, cons), cap)
+    one = cb.branch_and_bound(lambda cons, trace: cb.table_node(t, cap, cons), cap, node_limit=1)
     assert one["nodes"] == 1
     assert one["bound"] <= full["weather"] + 1e-9 <= one["weather"] + 2e-9
     assert one["proved"] == (one["bound"] >= one["weather"] - 1e-9 * max(1.0, one["weather"]))
@@ -157,12 +157,12 @@ def test_branch_and_bound_refuses_a_cap_below_the_sales_optimum():
     t = cp.column_table(S, W)
     zK, _ = _cap(t, 0.0)
     with pytest.raises(ValueError, match="no cover"):
-        cb.branch_and_bound(lambda cons: cb.table_node(t, 0.9 * zK, cons), 0.9 * zK)
+        cb.branch_and_bound(lambda cons, trace: cb.table_node(t, 0.9 * zK, cons), 0.9 * zK)
 
 
 def test_branch_and_bound_refuses_a_nonpositive_node_limit():
     with pytest.raises(ValueError, match="node_limit"):
-        cb.branch_and_bound(lambda cons: None, 1.0, node_limit=0)
+        cb.branch_and_bound(lambda cons, trace: None, 1.0, node_limit=0)
 
 
 @settings(max_examples=15, deadline=None)
@@ -203,7 +203,7 @@ def test_rows_branch_and_bound_matches_the_mip(seed, eps):
     t = cp.column_table(S, W)
     zK, cap = _cap(t, eps)
     opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, eps))
-    out = cb.branch_and_bound(lambda cons: cb.rows_node(S, W, cap, cons), cap)
+    out = cb.branch_and_bound(lambda cons, trace: cb.rows_node(S, W, cap, cons), cap)
     tol = 1e-7 * max(1.0, opt)
     assert out["proved"] and out["weather"] == pytest.approx(opt, abs=tol)
     assert cp.design_cost(S, out["design"]) <= cap * (1 + 1e-12)
@@ -230,7 +230,7 @@ def test_a_group_with_no_split_in_one_half_is_blocked():
 def _fake(outs):
     calls = []
 
-    def node(cons):
+    def node(cons, trace=None):
         calls.append(cons)
         out = outs[len(calls) - 1]
         if isinstance(out, Exception):
@@ -283,3 +283,66 @@ def test_the_library_search_reports_a_node_with_no_cover():
     cons = [("together", u, u + 1) for u in range(4)]
     with cb.blocking(cons), pytest.raises(cb.Infeasible):
         cb.rows_sub(S, W, cons)(0.0)
+
+
+def test_the_trace_records_every_solve_step_and_node():
+    """The finest grain the study keeps: one event per subproblem solve, per envelope step and per node, each
+    tagged with its node, so a slow or wrong node can be read back from the trace alone."""
+    S, W = _small(4, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, 0.02)
+    events = []
+    out = cb.branch_and_bound(lambda cons, trace: cb.table_node(t, cap, cons, trace=trace), cap,
+                              trace=events.append)
+    kinds = {e["event"] for e in events}
+    assert kinds == {"solve", "step", "node"}
+    nodes = [e for e in events if e["event"] == "node"]
+    assert len(nodes) == out["nodes"] and [e["node"] for e in nodes] == list(range(1, out["nodes"] + 1))
+    assert all(e["depth"] == len(e["cons"]) for e in nodes)
+    assert {e["outcome"] for e in nodes} <= {"branched", "closed", "infeasible", "over_cap", "unbranched"}
+    branched = [e for e in nodes if e["outcome"] == "branched"]
+    assert branched and all(e["branch"] in ("pair", "half") for e in branched)
+    solves = [e for e in events if e["event"] == "solve"]
+    assert all(e["node"] in range(1, out["nodes"] + 1) and e["seconds"] >= 0 for e in solves)
+    for e in solves:
+        assert e["lower"] <= e["value"] + 1e-9 * max(1.0, abs(e["value"]))
+    steps = [e for e in events if e["event"] == "step"]
+    assert all(e["bound"] >= e["g"] - 1e-9 * max(1.0, abs(e["g"])) for e in steps)
+
+
+def test_the_library_solves_carry_their_status_and_search_nodes():
+    S, W = _small(1, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, 0.05)
+    events = []
+    cb.branch_and_bound(lambda cons, trace: cb.rows_node(S, W, cap, cons, trace=trace), cap, node_limit=3,
+                        trace=events.append)
+    solves = [e for e in events if e["event"] == "solve"]
+    assert solves and all(e["status"] for e in solves) and all("search_nodes" in e for e in solves)
+    assert all(e["proved"] == (e["status"] == "optimal") for e in solves)
+
+
+def test_nothing_is_emitted_without_a_trace(capsys, caplog):
+    import logging
+    S, W = _small(2, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, 0.02)
+    with caplog.at_level(logging.DEBUG):
+        cb.branch_and_bound(lambda cons, trace: cb.rows_node(S, W, cap, cons, trace=trace), cap, node_limit=2)
+    assert capsys.readouterr() == ("", "") and not caplog.records
+
+
+def test_an_infeasible_node_is_in_the_trace():
+    S, W = _small(1)
+    events = []
+    sub = cb.table_sub(cp.column_table(S, W), [("together", 0, 1), ("apart", 1, 2), ("together", 2, 3),
+                                               ("together", 0, 2)], trace=events.append)
+    with pytest.raises(cb.Infeasible):
+        sub(0.0)
+    assert events and events[-1]["status"] == "infeasible"
+    S8, W8 = _small(2, n=8)
+    cons = [("together", u, u + 1) for u in range(4)]
+    seen = []
+    with cb.blocking(cons), pytest.raises(cb.Infeasible):
+        cb.rows_sub(S8, W8, cons, trace=seen.append)(0.0)
+    assert [e["event"] for e in seen] == ["solve", "blocked"]

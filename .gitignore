@@ -41,3 +41,6 @@ benchmarks/report.json
 # Sphinx-Gallery generated output
 docs/auto_examples/
 docs/sg_execution_times.rst
+
+# Study traces: every solve, step and node of a study run, kept locally for root-cause analysis
+benchmarks/studies/**/traces/
