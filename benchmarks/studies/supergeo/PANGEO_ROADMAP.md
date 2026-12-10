@@ -1453,6 +1453,57 @@ exactly, then the design is re-solved over pairs and neighbourhoods.
   optimum's groups nor the panel's communities better than k-means with moves.
 The idea is closed: the current strata stay.
 
+Near-optimal groups split by the strata. Measured (2026-12-10;
+`survivor_cut.py`, `survivor_cut_results/`), not built. A stratification can
+use a group only when all its markets share a stratum, and every design of cost
+at most z(1 + g) uses only groups whose reduced cost is at most z(1 + g) - L.
+If the share of those groups a partition splits decided its final cost, the
+strata should be built to split few of them. The same 160 runs (each builder's
+strata rebuilt identically, z as recorded):
+- At g = 0 a median of 5,295 groups survive, almost all of two markets against
+  two. The builders split 0.90 (k-means) to 0.96 (average linkage) of them; 1.0
+  is every survivor, and a random partition into strata of the same sizes
+  splits 0.97 to 0.99 on three panels checked. At 1% and 5% the shares rise by
+  at most 0.02.
+- Pooled over the 160 runs, the split share ranks with the final cost over z
+  (Spearman +0.46 at g = 0) because harder panels raise both. Among the four
+  builders on one panel and cap, the mean rank correlation is -0.02 at g = 0
+  and -0.05 at 1%: which builder splits fewer near-optimal groups says nothing
+  about which ends lower. Its correlation with the re-solve time is -0.29.
+- Why: the near-optimal groups are thousands of overlapping groups of four
+  spread over all 64 markets, and a partition into 3 or 4 strata keeps only a
+  few percent of them whatever it optimises. The re-solves over pairs and
+  neighbourhoods, which put markets of different strata back together, decide
+  the final cost.
+The strata are not the step to improve for a design closer to z. The next
+candidate is the re-solve stage: neighbourhoods built from the near-optimal
+groups the strata split, against the current centroid neighbourhoods, at the
+same solve budget.
+
+Neighbourhoods gathered by near-optimal groups. Measured (2026-12-10;
+`resolve_survivor.py`, `resolve_survivor_results/`), not built. The library's
+re-solve gathers, for each group of the design, the groups whose centroids lie
+nearest. The alternative grows each neighbourhood by the groups that share the
+most near-optimal groups with the markets already taken, each weighted by
+(U - L - rc) / (U - L), where U is the incumbent's cost: it needs the incumbent
+and the root LP, not z. Both start from the same design (k-means with moves at
+caps 16 and 24, and k-means at cap 16, each stratum solved exactly and passed
+over pairs of strata), at the same market limit and sweep cap; 60 runs on the
+20 panels above.
+- Geometric mean of the final cost over z: 1.0600 against 1.0654 for the
+  centroid neighbourhoods, from 1.0782 at the start. The paired log ratio is
+  -0.0051 with standard error 0.0035, about 1.5 standard errors: the new
+  neighbourhoods end lower on 22 runs and higher on 13, and tie on 25.
+- They win on the planted, twin and unequal panels (9 of 12 planted runs
+  lower, none higher) and lose on the disjoint and null ones (1 of 12
+  disjoint runs lower, 7 higher). On the planted panels the centroid
+  neighbourhoods often improve nothing from the start: one sweep of 16
+  solves finds no move.
+- Cost: 29 exact solves and 6.5 s per run against 24 and 5.7 s.
+- The better of the two on each run gives 1.0555. The two searches stop at
+  different local optima, so the next test runs them in sequence, not one in
+  place of the other.
+
 Not on this list: partition-based bounds (overlapping blocks plateau near 11%,
 #121) and multilevel coarsening, which fixes strongly paired markets
 heuristically where the exact search does not need it. Taken up after the
