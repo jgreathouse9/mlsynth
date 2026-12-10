@@ -4389,23 +4389,26 @@ Recorded from discussion, not designed or measured.
     library's search as the subproblem, the Lagrangian bound at the root, its
     incumbent as the start, and branching to close the 5 to 10% duality gap.
   - The same bound at 28 markets (2026-12-10; `--lagrange28`, results
-    `g*.jsonl`; 20 seeds, 4 communities of 7, Q = 2). Each g(mu) now uses the
-    subproblem's certified lower bound (the search's `dual_bound`), so the
-    bound holds when a search stops at its node limit, and solves are cached
-    by mu across the four caps of a panel. No run was certified: on every
-    panel and cap at least one subproblem stopped short of its proof. Gap of
-    the best cover found to the bound, mean (median, max): eps 1%, 11.4%
-    (4.8%, 65%); 2%, 13.6% (9.0%, 67%); 5%, 18.3% (12.3%, 73%); 10%, 11.1%
-    (8.0%, 50%). Under 5% on 11, 8, 3 and 6 of 20 panels. A panel's four caps
-    take 45 s at the median, 304 s on average and 2,133 s at most (six to
-    seven subproblems per cap, 8 fresh solves per panel on average). At 14
-    markets the same subproblems were proved in 15 to 25 ms; at 28 the
-    blended costs (weather + mu sales) make the exact cover hard for the
-    library search, and the gap here is the duality gap plus the unproved
-    subproblems, which this run does not separate. So the bespoke solver
-    rests on the 28-market subproblem first: a node limit per subproblem, its
-    bound reported, and branching only once the subproblem bound is close to
-    the cover found.
+    `g*.jsonl`; 20 seeds, 4 communities of 7, Q = 2). Each g(mu) uses the
+    design's own cost when the search proved it optimal and the search's
+    `dual_bound` otherwise, so the bound holds when a search stops at its
+    node limit; solves are cached by mu across the four caps of a panel. A
+    first run compared the dual bound with the cost recomputed from the
+    design and read every proved solve as unproved: on a proved design the
+    two differ by about 1e-11 relative. The bounds of the two runs agree to
+    9e-13.
+    - 13 of 20 panels have every subproblem proved; on the other 7 at least
+      one search stopped at its node limit. A panel's four caps take 9.6 s
+      at the median (77 s at most) when every subproblem is proved, and 239
+      to 2,064 s on the other seven.
+    - Gap of the best cover found to the bound, mean (median, max) over all
+      20, then the mean over the 13 proved panels: eps 1%, 11.4% (4.8%,
+      65%), 6.7%; 2%, 13.6% (9.0%, 67%), 8.4%; 5%, 18.3% (12.3%, 73%),
+      16.0%; 10%, 11.1% (8.0%, 50%), 11.5%. Under 5% on 11, 8, 3 and 6 of
+      20 panels.
+    - On the proved panels the gap is the duality gap of the side row, up
+      to 51%, so the bespoke solver needs branching to close it; the seven
+      slow panels also need the 28-market subproblem proved faster.
   - Not shown on these panels: a covariate path that improves held-out sales.
     That needs weather information the sales path does not carry. Before a
     build, the budget's eps (or w) is chosen on the held-out window with
