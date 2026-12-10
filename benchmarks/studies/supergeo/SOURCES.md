@@ -1305,3 +1305,88 @@ which has no page numbers.
   DMKD 40:20; Zhang, Z., & Li, B. (2025). "Global understanding via local
   extraction for data clustering and visualization." Patterns 6, 101266.
   Read; none carries anything for the study.
+
+## Sources of the Lagrangian and set-partitioning citations (PANGEO exact path docstrings)
+
+## conforti2014ip
+- Reference: Conforti, M., Cornuejols, G., & Zambelli, G. (2014). "Integer
+  Programming." Graduate Texts in Mathematics 271, Springer.
+- Read: chapter 8 (pp. 321-344) and section 9.2 (pp. 364-372) from the PDF's
+  extracted text; printed page = PDF page - 12.
+- Used for:
+  - Weak duality of the Lagrangian relaxation: for any multipliers of the
+    right sign, the Lagrangian value bounds the integer optimum
+    (Proposition 8.1, p. 322). Condition: the relaxed rows are inequalities
+    with nonnegative multipliers.
+  - Relaxed equality rows take multipliers of either sign (Remark 8.6,
+    p. 324); PANGEO's cover rows are equalities.
+  - The Lagrangian dual equals the optimum over conv(Q) intersected with the
+    relaxed rows (Theorem 8.2, p. 322, assuming that set is non-empty), and
+    Dantzig-Wolfe pricing is the Lagrangian subproblem (section 8.2, p. 335).
+  - Reduced cost fixing (section 9.2, p. 372; the argument is Exercise 9.18,
+    p. 385).
+  - Set packing, covering and partitioning as integer programs (section 2.4,
+    p. 51).
+- Checks: the chapter's Further Readings (p. 341) credit the early Lagrangian
+  paper to Geoffrion [162] and the survey to Fisher [138] (the bibliography,
+  p. 427, spells "Fischer", Manag. Sci. 27, 1-18 (1981)). Neither was read,
+  so neither is cited; the docstrings that cited Geoffrion (1974) now cite
+  Proposition 8.1 and Remark 8.6 above. Nemhauser and Wolsey, cited for
+  reduced cost fixing, was not read either and was replaced by section 9.2.
+
+## schrijver1986
+- Reference: Schrijver, A. (1986). "Theory of Linear and Integer
+  Programming." Wiley.
+- Read: section 24.3 (p. 367) and the chapter notes (p. 370), from the PDF's
+  extracted text; printed page = PDF page - 13.
+- Used for: no docstring claim. Section 24.3 credits the Lagrangian
+  relaxation to Held and Karp (1970, 1971); the notes list Fisher (1981) and
+  Geoffrion (1974) as surveys. Recorded as a second attribution check on
+  conforti2014ip's.
+- Checks: Held and Karp, Fisher and Geoffrion not read.
+
+## ryan1981spp
+- Reference: Ryan, D. M., & Foster, B. A. (1981). "An integer programming
+  approach to scheduling." In A. Wren (ed.), Computer Scheduling of Public
+  Transport, North-Holland, pp. 269-280.
+- Read: the full chapter, as page images (the PDF is scanned and has no text
+  layer).
+- Used for:
+  - The set-partitioning problem min c'x s.t. Ax = e, x binary (p. 269), the
+    form of PANGEO's design problem: rows are markets, columns are groups.
+  - Every fractional solution of the LP has two rows r1, r2 whose shared
+    columns carry total value strictly between 0 and 1 (p. 279); branching
+    on the pair puts them together (columns covering exactly one of them are
+    zeroed) or apart (columns covering both are zeroed), and gives "a much
+    more balanced tree structure" than branching on one variable (p. 280).
+- Checks: none second-hand.
+
+## nemesch2025dichotomic
+- Reference: Nemesch et al., arXiv:2504.19677v2.
+- Read: p. 3, from the PDF's extracted text.
+- Used for: no docstring claim. The paper attributes the dichotomic
+  (weighted-sum) method for bi-objective problems to Aneja and Nair (1979),
+  relevant to the covariate minimax arm. Aneja and Nair not read.
+
+## dasilva2023rf
+- Reference: da Silva and Schouery, arXiv:2308.03595v3.
+- Read: sections 2.1 and 4, from the LaTeX source.
+- Used for: no docstring claim yet. Section 2.1 compares Ryan-Foster
+  branching with variable branching (the balance argument of ryan1981spp);
+  section 4 bounds the numerical error of reduced costs with fixed-point
+  diminished duals (crediting Baldacci et al. 2024, not read). Read for the
+  bespoke side-constrained cover solver (task #232).
+
+## Lagrangian and set-partitioning readings (read, not cited)
+- Nascimento and Simonetti, J. Comb. Optim. 52:17 (2026): Ryan-Foster versus
+  SOS branching on a vehicle routing set partitioning model; mixed on single
+  laps (SOS faster on 12 instances, Ryan-Foster on 11), Ryan-Foster ahead
+  after their improvements.
+- arXiv:2604.05232v1 (RECORD): state-based dynamic programming with dominance
+  for knapsack (COMBO / MINKNAP lineage); background for the side row.
+- Oliveira, Lima and Roboredo, J. Heuristics 32:34 (2026), section 4.5: a set
+  partitioning model over a pool of routes found by local search closes the
+  gap from 1.84% to 0.01% on average; background for a pool incumbent.
+- Not cited and not checked: Lubbecke and Desrosiers, Jansson, and Neumaier
+  and Shcherbina, still cited in columns.py for column generation and
+  rigorous LP bounds; their entries are outstanding.
