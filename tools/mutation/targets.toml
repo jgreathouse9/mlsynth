@@ -33822,8 +33822,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "notsame-blocks-nothing"
-  find = "            bad = one_half\n"
-  replace = "            bad = False\n"
+  find = "            bad = one_half\n        else:\n            raise ValueError(f\"unknown constraint kind {kind!r}; expected one of {KINDS}\")\n        if bad:"
+  replace = "            bad = False\n        else:\n            raise ValueError(f\"unknown constraint kind {kind!r}; expected one of {KINDS}\")\n        if bad:"
   models = "the notsame child keeps covers with the pair in one half, so both children hold the parent's crossing cover"
 
   [[target.mutant]]
@@ -33909,6 +33909,50 @@ timeout = 900.0
   find = " not in groups for m in pool.members])"
   replace = " in groups for m in pool.members])"
   models = "the filter's complement blocked, so the groups that can be in a design under the cap are the ones closed"
+
+  [[target.mutant]]
+  id = "mask-half-check-dropped"
+  find = "        one_half = iu & iv & (au == av)"
+  replace = "        one_half = iu & iv"
+  models = "the vectorized constraint check reading two markets of one group as in one half whatever their split"
+
+  [[target.mutant]]
+  id = "screen-ignores-the-filter"
+  find = "        mask &= np.fromiter((k in groups for k in keys), bool, len(keys))"
+  replace = "        mask |= np.fromiter((k in groups for k in keys), bool, len(keys))"
+  models = "the screen given the filter's groups but searching every group"
+
+  [[target.mutant]]
+  id = "screen-never-closes-over-the-cap"
+  find = "    if fx[\"lower\"] > cap + fx[\"margin\"] or reach != full:"
+  replace = "    if False:"
+  models = "a node whose sales LP is over the cap sent to the library search"
+
+  [[target.mutant]]
+  id = "screen-groups-not-passed-on"
+  find = "    return rows_node(S, W, cap, cons, max_steps=max_steps, trace=trace, groups=out[\"groups\"])"
+  replace = "    return rows_node(S, W, cap, cons, max_steps=max_steps, trace=trace, groups=groups)"
+  models = "the node's own fixing computed and dropped, the search given only the root filter"
+
+  [[target.mutant]]
+  id = "screen-infeasible-read-as-open"
+  find = "    if covered != full:"
+  replace = "    if False:"
+  models = "a node whose allowed columns miss a market treated as open"
+  expected = "survived"
+  accepted-because = "equivalent: the check is a fast path; with it gone the sales LP over the same columns has no feasible point and the screen reports the node infeasible all the same"
+
+  [[target.mutant]]
+  id = "mask-notsame-blocks-nothing"
+  find = "            bad = one_half\n        else:\n            raise ValueError(f\"unknown constraint kind {kind!r}; expected one of {KINDS}\")\n        ok &= ~bad"
+  replace = "            bad = np.zeros_like(one_half)\n        else:\n            raise ValueError(f\"unknown constraint kind {kind!r}; expected one of {KINDS}\")\n        ok &= ~bad"
+  models = "the vectorized check letting a notsame pair sit in one half"
+
+  [[target.mutant]]
+  id = "screen-closes-on-the-dual-objective-alone"
+  find = "    if fx[\"lower\"] > cap + fx[\"margin\"] or reach != full:"
+  replace = "    if fx[\"lp\"] > cap + fx[\"margin\"] or reach != full:"
+  models = "the over-cap test on 1'y without the negative reduced costs, which closes the root when HiGHS's duals are a hair infeasible"
 
 [[target]]
 name = "supergeo-covariate-paths-trace"
