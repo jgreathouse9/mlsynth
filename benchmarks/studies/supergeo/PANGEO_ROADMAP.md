@@ -1418,6 +1418,41 @@ distance, and one more test could use the affinity:
    the LP's mass on that event is A_ij, so the affinity is already the quantity
    that branching rule reads.
 
+Affinity strata with free sizes. Measured (2026-12-10;
+`strata_affinity.py`, `strata_affinity_results/`), not built. The question:
+can the strata find groups of markets from the root LP's affinity A_ij, with
+their number and sizes left free, so that strata follow structure where it
+exists and nothing is imposed where it does not? Four builders at Q = 2 on
+64-market panels, caps 16 and 24: balanced k-means on the paths (the current
+start), k-means followed by Kernighan-Lin moves on A (the current strata),
+average linkage on A merged under the cap (Charikar et al. 2019), and the
+average-linkage leaf order cut into segments by a dynamic programme (Aydin et
+al. 2016). Five panel kinds, four seeds each: planted designs, the twin
+test's communities, communities with disjoint factors, four communities of
+unequal sizes, and a null panel with no communities. Each stratum is solved
+exactly, then the design is re-solved over pairs and neighbourhoods.
+- The affinity builders keep 0.66 to 0.78 of A inside strata and 0.28 to 0.48
+  of the optimum's groups whole, against 0.30 to 0.49 and 0.06 to 0.20 for
+  k-means. k-means with Kernighan-Lin moves scores the same as the two
+  affinity builders on both measures.
+- After the re-solves the geometric mean of the final cost over z is 1.064
+  (average linkage), 1.062 (line cut), 1.056 (k-means with moves) and 1.069
+  (k-means), over 40 runs each; 37 to 40 of the 40 runs of each builder end
+  above z. The re-solves take 64 to 94 s after the affinity builders and the
+  moves, against 15 s after k-means.
+- The null panel keeps as much affinity inside strata (0.69 to 0.76) as the
+  panels with communities, so the kept share does not detect structure. The
+  lifetime rule of Fred and Jain (2005), the count of clusters whose merge
+  height interval is longest, picks 19 to 63 strata of 64 markets, on null and
+  structured panels alike.
+- Why: when the root gap is positive (1.6 to 7.2% here) the LP's support is
+  about n fractional groups joined in one piece, and on the probed panels the
+  optimum's groups carry 2.2 to 5.3 of their 16 units of LP weight. The affinity is a weak,
+  diffuse signal of groups of 2 to 4 markets, and the cheapest groups cross
+  communities (item 2 above), so free-sized strata from A recover neither the
+  optimum's groups nor the panel's communities better than k-means with moves.
+The idea is closed: the current strata stay.
+
 Not on this list: partition-based bounds (overlapping blocks plateau near 11%,
 #121) and multilevel coarsening, which fixes strongly paired markets
 heuristically where the exact search does not need it. Taken up after the

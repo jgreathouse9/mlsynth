@@ -1214,3 +1214,94 @@ which has no page numbers.
 - Not used: the companion paper the record cites (Lai and Dzombak, Journal of
   Climate 32(14), 2019), which was not read.
 - Checks: none second-hand.
+
+## Sources of the affinity strata (phase 4b, "Detecting strata", item 2)
+
+## fred2005eac
+- Reference: Fred, A. L. N., & Jain, A. K. "Combining Multiple Clusterings
+  Using Evidence Accumulation." Author manuscript (37 pp., TeX output dated
+  4 January 2005), the version of IEEE TPAMI 27(6) (2005); the typeset
+  journal pages were not read.
+- Read: the full manuscript's extracted text; page numbers are PDF pages (the
+  manuscript prints none).
+- Used for:
+  - The co-association matrix C(i, j) = n_ij / N, the share of N partitions
+    placing i and j together (Sec. III-B, p. 9): our LP affinity is its
+    weighted analogue, the LP weight of the groups holding both markets.
+  - The k-cluster lifetime, "the range of threshold values on the dendrogram
+    that lead to the identification of k clusters", with the longest chosen,
+    the 1-cluster lifetime running from the last merge to the maximum
+    distance 1.0 (Sec. III-C, p. 12, Fig. 3).
+  - On random data with no structure the method returns a single cluster
+    (Sec. V, p. 19).
+- Checks: the lifetime definition and the single-cluster result confirmed on
+  the PDF pages above.
+
+## aydin2016balanced
+- Reference: Aydin, K., Bateni, M., & Mirrokni, V. (2016). "Distributed
+  Balanced Partitioning via Linear Embedding." WSDM 2016, pp. 387-396,
+  doi:10.1145/2835776.2835829.
+- Read: the full paper; printed page numbers.
+- Used for:
+  - The linear embedding: an order of the vertices from average-linkage
+    (affinity) clustering (section 3.3, p. 390), then a cut of the order
+    into contiguous segments by dynamic programming, a segment allowed when
+    its weight is at most (1 + alpha) w(V) / k (section 5.1, p. 392). We keep
+    only the upper cap, so the number of segments is free.
+  - Agglomeration on a graph with distances 1 and infinity "leads to a lot of
+    arbitrary tie-breaks that makes the result irrelevant" (p. 391).
+- Checks: both passages confirmed on the printed pages.
+
+## charikar2019euclidean
+- Reference: Charikar, M., Chatziafratis, V., Niazadeh, R., & Yaroslavtsev, G.
+  (2019). "Hierarchical Clustering for Euclidean Data." AISTATS 2019, PMLR 89.
+- Read: the full paper; PDF page numbers (the PMLR PDF prints none).
+- Used for: "Average-linkage has an approximation ratio of 1/3 for maximizing
+  the F+ objective" (the Moseley-Wang objective), citing Moseley and Wang
+  (2017) (p. 3).
+- Checks: confirmed on p. 3. The origin (Moseley and Wang, NeurIPS 2017) was
+  not read, so the study cites the ratio as Charikar et al. state it.
+
+## Affinity strata readings (read, not used)
+- Bergner, M., et al. (2015). "Automatic Dantzig-Wolfe reformulation of mixed
+  integer programs." Math. Program. 149:391-424. Read in full. Its relative
+  border area beta (eq. (8), p. 407) predicts the share of the root gap a
+  decomposition closes (Table 1, p. 411); the number of blocks is enumerated,
+  not chosen. Informs the study's framing; no claim rests on it.
+- Khaniyev, T., Elhedhli, S., & Erenay, F. S. "Structure Detection in Mixed
+  Integer Programs." INFORMS J. Computing, submitted manuscript (33 pp.).
+  Read in full. Instances with a well-structured matrix still closed none of
+  the LP gap (manuscript p. 28).
+- Fortunato, S., & Barthelemy, M. "Resolution limit in community detection."
+  arXiv:physics/0607100v2 (PNAS 2007). Read from the LaTeX source. Modularity
+  merges modules with fewer than about sqrt(L/2) internal edges (eq. (17) of
+  the source), which rules it out for groups of 2 to 4 markets.
+- Tokuda, E. K., Comin, C. H., & Costa, L. da F. (2022). "Revisiting
+  agglomerative clustering." Physica A 585, 126433. Read in full.
+- Monath, N., Zaheer, M., & McCallum, A. (2023). "Online Level-wise
+  Hierarchical Clustering." KDD 2023, pp. 1733-1745.
+- Bateni, M., et al. "It's Hard to HAC with Average Linkage!"
+  arXiv:2404.14730v2; Yu, S., et al. "DynHAC." arXiv:2501.07745v1;
+  Sumengen, B., et al. "Scaling Hierarchical Agglomerative Clustering to
+  Billion-sized Datasets." arXiv:2105.11653v1. Read from the LaTeX sources.
+- Deng, S., & Hsu, D. (2024). "Multi-group Learning for Hierarchical Groups."
+  ICML 2024, arXiv:2402.00258v3. Read the abstract: supervised learning over
+  given groups, not clustering.
+- Two time-series papers (arXiv:2412.20582v1, a survey of time-series
+  clustering; arXiv:2601.01216v2, on spectral causality) were skimmed and
+  carry nothing for the study.
+- Gosgens, M., & Dreveton, M. "Recovering Small Communities in the Planted
+  Partition Model." arXiv:2504.01663v3. Read from the LaTeX source: recovery
+  of communities whose size grows slowly with the number of nodes. The study's
+  groups have 2 to 4 markets at every n, outside that regime; no claim rests
+  on it.
+- Dreveton, M., Kuroda, D., Grossglauser, M., & Thiran, P. (2026). "When Does
+  Bottom-Up Beat Top-Down in Hierarchical Community Detection?" JASA 121(554),
+  1284-1295. Read in full; its hierarchies have communities that grow with
+  the number of nodes.
+- Chen, L. "Hierarchical Clustering of Networks via Hierarchical Distance
+  Matrices." arXiv:2607.29296v1; Moorthy, A. K., Saradhi, V. V., & Prasad, B.
+  (2026). "Graph pre-processing method for fairness in spectral clustering."
+  DMKD 40:20; Zhang, Z., & Li, B. (2025). "Global understanding via local
+  extraction for data clustering and visualization." Patterns 6, 101266.
+  Read; none carries anything for the study.
