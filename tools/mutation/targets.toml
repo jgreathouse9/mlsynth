@@ -33935,6 +33935,18 @@ timeout = 900.0
   models = "the node's own fixing computed and dropped, the search given only the root filter"
 
   [[target.mutant]]
+  id = "weather-only-solve-filtered"
+  find = "        if mu == 0.0:\n            with blocking(cons):\n                return free(mu)\n"
+  replace = ""
+  models = "the weather-only solve run over the filter's groups, a harder problem that ran out of its budget on a 28-market panel and left the root unbranched"
+
+  [[target.mutant]]
+  id = "weather-only-solve-drops-the-constraints"
+  find = "        if mu == 0.0:\n            with blocking(cons):"
+  replace = "        if mu == 0.0:\n            with blocking([]):"
+  models = "the unfiltered weather-only solve also freed of the node's own constraints, a cover the node then refuses as blocked"
+
+  [[target.mutant]]
   id = "screen-infeasible-read-as-open"
   find = "    if covered != full:"
   replace = "    if False:"

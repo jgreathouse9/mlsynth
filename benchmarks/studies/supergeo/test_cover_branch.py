@@ -665,3 +665,66 @@ def test_the_screen_at_an_infinite_cap_keeps_every_allowed_group():
     cons = [("apart", 0, 1)]
     allowed = {tuple(sorted(t["members"][j])) for j in np.flatnonzero(cb.allowed_mask(t, cons))}
     assert cb.screen(t, np.inf, cons)["groups"] == allowed
+
+
+# ---- the weather-only solve runs over every allowed group ----
+
+def test_the_weather_only_solve_ignores_the_filter_and_the_others_keep_it():
+    """The solve at mu = 0 relaxes the filter: its least cover over all allowed groups is a lower bound on the
+    filtered one, and a cover over the cap is the envelope's start either way. Blocking the groups the filter
+    drops makes that solve a harder problem (on seed 1 its optimum rises from 15.50 to 18.44), so it is solved
+    without them; every solve with a sales price keeps the filter."""
+    S, W = _small(1, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.01)[1]
+    groups = cb.budget_groups(t, cap)
+    with cb.blocking([]):
+        free = cb.rows_sub(S, W, [])(0.0)
+    with cb.blocking([], groups):
+        filtered = cb.rows_sub(S, W, [], groups=groups)(0.0)
+    assert free[1] < filtered[1] - 1e-6
+    events = []
+    cb.rows_node(S, W, cap, [], trace=events.append, groups=groups)
+    solves = [e for e in events if e["event"] == "solve"]
+    assert solves[0]["mu"] == 0.0 and solves[0]["weather"] == pytest.approx(free[1], rel=1e-12)
+    assert any(tuple(sorted(g)) not in groups for g in solves[0]["groups"])
+    assert len(solves) > 1
+    assert all(tuple(sorted(g)) in groups for e in solves[1:] for g in e["groups"])
+
+
+def test_a_filter_that_admits_no_cover_is_infeasible_at_the_node():
+    """The weather-only cover is over the cap, so the filtered sales solve runs and finds no cover."""
+    S, W = _small(4, n=8)
+    cap = _cap(cp.column_table(S, W), 0.01)[1]
+    with pytest.raises(cb.Infeasible):
+        cb.rows_node(S, W, cap, [], groups={(0, 1)})
+
+
+def test_a_weather_optimum_under_the_cap_is_the_node_answer_whatever_the_filter():
+    """A cover that obeys the node's constraints and keeps within the cap is a design, inside the filter or not."""
+    S, W = _small(4, n=8)
+    with cb.blocking([]):
+        free = cb.rows_sub(S, W, [])(0.0)
+    out = cb.rows_node(S, W, np.inf, [], groups={(0, 1)})
+    assert out["incumbent_weather"] == pytest.approx(free[1], rel=1e-12) and out["bound"] == out["incumbent_weather"]
+
+
+def test_the_weather_only_solve_keeps_the_node_constraints():
+    """Relaxing the filter at mu = 0 leaves the node's own constraints in place: its solve is the constrained,
+    unfiltered weather optimum."""
+    S, W = _small(1, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.01)[1]
+    cons = [("apart", 0, 1), ("together", 2, 3)]
+    with cb.blocking(cons):
+        want = cb.rows_sub(S, W, cons)(0.0)
+    with cb.blocking([]):
+        free = cb.rows_sub(S, W, [])(0.0)
+    assert want[1] > free[1] + 1e-6
+    events = []
+    try:
+        cb.rows_node(S, W, cap, cons, trace=events.append, groups=cb.budget_groups(t, cap))
+    except (cb.Infeasible, cp.OverCap):
+        pass
+    first = next(e for e in events if e["event"] == "solve")
+    assert first["mu"] == 0.0 and first["weather"] == pytest.approx(want[1], rel=1e-12)

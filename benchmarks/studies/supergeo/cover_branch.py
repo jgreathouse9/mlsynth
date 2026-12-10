@@ -369,9 +369,24 @@ def table_node(table, cap, cons, max_steps=200, trace=None):
 
 def rows_node(S, W, cap, cons, max_steps=200, trace=None, groups=None):
     """The Lagrangian envelope of one node with each subproblem on the library's exact search, whose own
-    progress goes to its logger when ``trace`` is given."""
-    with blocking(cons, groups):
-        return cp._lagrangian(rows_sub(S, W, cons, trace, groups), cap, max_steps, trace)
+    progress goes to its logger when ``trace`` is given. With ``groups``, the weather-only solve (mu = 0) runs
+    over every group the node's constraints allow: the least cover there is a lower bound on the least over
+    ``groups``, and the envelope needs from it only a bound and a cover over the cap. Blocking the dropped
+    groups makes that solve a harder problem (on a 28-market panel, 250 s without a proof against 24 s with
+    one). Every solve with a sales price keeps the filter."""
+    filtered = rows_sub(S, W, cons, trace, groups)
+    if groups is None:
+        with blocking(cons):
+            return cp._lagrangian(filtered, cap, max_steps, trace)
+    free = rows_sub(S, W, cons, trace)
+
+    def sub(mu):
+        if mu == 0.0:
+            with blocking(cons):
+                return free(mu)
+        with blocking(cons, groups):
+            return filtered(mu)
+    return cp._lagrangian(sub, cap, max_steps, trace)
 
 
 def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace=None):
