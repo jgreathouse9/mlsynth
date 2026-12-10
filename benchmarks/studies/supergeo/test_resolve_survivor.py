@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from hypothesis import given, settings, strategies as st
 
-import resolve_survivor as rs
+from benchmarks.studies.supergeo import resolve_survivor as rs
 
 
 def _g(m, c):

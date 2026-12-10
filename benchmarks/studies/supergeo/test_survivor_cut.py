@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from hypothesis import given, settings, strategies as st
 
-import survivor_cut as sc
+from benchmarks.studies.supergeo import survivor_cut as sc
 
 
 def test_split_share_counts_groups_across_strata():
