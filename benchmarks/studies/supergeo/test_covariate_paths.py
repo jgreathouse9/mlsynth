@@ -335,3 +335,85 @@ def test_minimax_descent_reaches_the_minimax_optimum(seed, w, from_blend):
     _, r_mip = cp.minimax_design(t, w, zK, zC)
     _, r = cp.minimax_descent(t, w, zK, zC, pC if from_blend else pK)
     assert r_mip - 1e-9 <= r <= r_mip + 1e-5 * (1 + r_mip)
+
+
+# ---- the Lagrangian bound of the budget arm ---------------------------------------------------------------------
+
+def _lp_bound(t, cap):
+    from scipy.optimize import linprog
+    A = cp._cover_matrix(t)
+    lp = linprog(t["weather"], A_ub=t["kpi"][None, :], b_ub=[cap], A_eq=A, b_eq=np.ones(t["n"]),
+                 bounds=(0, 1), method="highs")
+    return lp.fun
+
+
+def test_lagrangian_bound_lies_between_the_lp_bound_and_the_optimum():
+    S, W = _small(9)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    cap = 1.05 * zK
+    out = cp.lagrangian_budget(t, cap)
+    opt = _brute(6, t, lambda p: sum(t["weather"][j] for j in p), lambda p: sum(t["kpi"][j] for j in p) <= cap)[0]
+    assert _lp_bound(t, cap) - 1e-9 <= out["bound"] <= opt + 1e-9
+    assert sum(t["kpi"][j] for j in out["incumbent"]) <= cap * (1 + 1e-12)
+    assert out["incumbent_weather"] == pytest.approx(sum(t["weather"][j] for j in out["incumbent"]))
+    assert out["incumbent_weather"] >= opt - 1e-9 and out["mu"] >= 0 and out["subproblems"] >= 1
+
+
+def test_lagrangian_bound_is_exact_when_the_weather_optimum_fits_the_budget():
+    S, W = _small(10)
+    t = cp.column_table(S, W)
+    pW, zW = cp.solve_cover(t, t["weather"])
+    cap = sum(t["kpi"][j] for j in pW) + 1.0
+    out = cp.lagrangian_budget(t, cap)
+    assert out["mu"] == 0.0 and out["subproblems"] == 1
+    assert out["bound"] == pytest.approx(zW) and out["incumbent_weather"] == pytest.approx(zW)
+
+
+def test_lagrangian_budget_refuses_a_cap_below_the_sales_optimum():
+    S, W = _small(11)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    with pytest.raises(ValueError, match="no cover"):
+        cp.lagrangian_budget(t, 0.9 * zK)
+
+
+@settings(max_examples=15, deadline=None)
+@given(st.integers(0, 2**16), st.floats(0.0, 0.5))
+def test_lagrangian_bound_is_valid_and_dominates_the_lp(seed, eps):
+    S, W = _small(seed)
+    t = cp.pareto_columns(cp.column_table(S, W))
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    cap = (1 + eps) * zK * (1 + 1e-12) + 1e-12
+    out = cp.lagrangian_budget(t, cap)
+    opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, eps))
+    tol = 1e-7 * max(1.0, opt)
+    assert _lp_bound(t, cap) - tol <= out["bound"] <= opt + tol <= out["incumbent_weather"] + 2 * tol
+
+
+@settings(max_examples=10, deadline=None)
+@given(st.integers(0, 2**16), st.floats(0.0, 0.5))
+def test_lagrangian_on_the_library_search_matches_the_mip(seed, eps):
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    cap = (1 + eps) * zK * (1 + 1e-12) + 1e-12
+    mip = cp.lagrangian_budget(t, cap)
+    lib = cp.lagrangian_budget_rows(S, W, cap)
+    tol = 1e-7 * max(1.0, mip["bound"])
+    assert lib["bound"] == pytest.approx(mip["bound"], abs=tol)
+    assert lib["incumbent_weather"] == pytest.approx(mip["incumbent_weather"], abs=tol)
+    groups = lib["incumbent"]
+    assert sorted(u for g in groups for u in g["members"]) == list(range(8))
+    assert cp.design_cost(S, groups) <= cap * (1 + 1e-12)
+    assert cp.design_cost(W, groups) == pytest.approx(lib["incumbent_weather"])
+
+
+def test_lagrangian_rows_refuses_mismatched_markets_and_a_cap_below_the_sales_optimum():
+    S, W = _small(12, n=8)
+    with pytest.raises(ValueError, match="markets"):
+        cp.lagrangian_budget_rows(S, W[:-1], 1.0)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    with pytest.raises(ValueError, match="no cover"):
+        cp.lagrangian_budget_rows(S, W, 0.9 * zK)

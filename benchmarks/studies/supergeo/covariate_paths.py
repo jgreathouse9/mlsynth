@@ -25,7 +25,7 @@ design's; and the solve time.
 
 Budget and minimax-regret arms: see the section on them below.
 
-Run: ``python -I covariate_paths.py <repo root> [--frontier] <out.jsonl> <first seed> <seeds>``;
+Run: ``python -I covariate_paths.py <repo root> [--frontier | --lagrange] <out.jsonl> <first seed> <seeds>``;
 ``python -I covariate_paths.py <repo root> --frontier-summary <out.jsonl>``;
 ``python -I covariate_paths.py <repo root> --summary <out.jsonl>``.
 """
@@ -353,6 +353,77 @@ def minimax_descent(table, w, z_kpi, z_comb, start, info=None, rel=1e-6):
                                "lies inside the MIP's tolerance")
         best, t = y, reg(y)
 
+def _lagrangian(sub, cap, max_steps):
+    """The envelope search shared by the two Lagrangian solvers. ``sub(mu)`` returns the exact cover of least
+    weather + mu sales as (design, weather, sales); ``sub(None)`` returns the cover of least sales cost."""
+    lo, W_lo, K_lo = sub(0.0)
+    if K_lo <= cap:
+        return {"bound": W_lo, "mu": 0.0, "incumbent": lo, "incumbent_weather": W_lo, "subproblems": 1}
+    hi, W_hi, K_hi = sub(None)
+    if K_hi > cap:
+        raise ValueError(f"no cover keeps its sales cost within the cap {cap} (the least is {K_hi})")
+    best, W_best, bound, mu_best, n = hi, W_hi, W_lo, 0.0, 2
+    for _ in range(max_steps):
+        mu = (W_hi - W_lo) / (K_lo - K_hi)
+        line = W_lo + mu * (K_lo - cap)
+        x, W_x, K_x = sub(mu)
+        n += 1
+        g = W_x + mu * (K_x - cap)
+        if g > bound:
+            bound, mu_best = g, mu
+        if K_x <= cap and W_x < W_best:
+            best, W_best = x, W_x
+        if g >= line - 1e-12 * max(1.0, abs(line), mu * abs(cap)):
+            return {"bound": bound, "mu": mu_best, "incumbent": best, "incumbent_weather": W_best,
+                    "subproblems": n}
+        if K_x <= cap:
+            hi, W_hi, K_hi = x, W_x, K_x
+        else:
+            lo, W_lo, K_lo = x, W_x, K_x
+    raise RuntimeError(f"the Lagrangian envelope did not close in {max_steps} subproblems")  # pragma: no cover - each step drops a line, and the lines are finite
+
+
+def lagrangian_budget(table, cap, max_steps=200):
+    """The Lagrangian bound of the budget arm, min weather s.t. sales <= ``cap`` over exact covers, with the
+    sales row moved into the objective: g(mu) = min over covers of weather + mu (sales - cap), for mu >= 0, is a
+    lower bound for every mu, and its maximum is at least the LP bound, since each g(mu) is an exact-cover
+    problem solved over integers. g is the lower envelope of one line per cover, so it is maximised by
+    intersecting the lines of the best cover over the cap (lo) and under it (hi) and solving at the crossing,
+    until the crossing's cover lies on both lines: a cutting-plane method over one multiplier, the column
+    generation of Dantzig and Wolfe with one linking row (Conforti, Cornuejols and Zambelli, "Integer
+    Programming", 2014, Corollary 8.3, p. 323, piecewise linearity, stated there for the maximisation form, and
+    section 8.2, p. 335, pricing as the Lagrangian subproblem). The covers met
+    on the way that keep within the cap are incumbents. Each subproblem here is the column table's exact-cover
+    MIP. Returns the bound, its mu, the best incumbent (column indices) and its weather cost, and the number of
+    exact-cover subproblems solved."""
+    kpi, wea = np.asarray(table["kpi"], float), np.asarray(table["weather"], float)
+
+    def sub(mu):
+        p = solve_cover(table, kpi if mu is None else wea + mu * kpi)[0]
+        return p, float(sum(wea[j] for j in p)), float(sum(kpi[j] for j in p))
+    return _lagrangian(sub, cap, max_steps)
+
+
+def lagrangian_budget_rows(S, W, cap, max_steps=200):
+    """``lagrangian_budget`` with each subproblem solved by the library's exact search (Q = 2) on the stacked
+    rows [sqrt(mu) S, W], whose cost is weather + mu sales, instead of a MIP over the column table. The library
+    fits one level per stacked row, and each gap cost here fits one per block, so each block is centred per
+    market first: centring leaves every gap cost unchanged (each removes its level) and makes the stacked
+    row's fitted level zero, so the stacked cost is the weighted sum. The incumbent is a list of groups."""
+    from mlsynth.utils.pangeo_helpers import columns
+    S, W = np.asarray(S, float), np.asarray(W, float)
+    if S.shape[0] != W.shape[0]:
+        raise ValueError("the sales and weather rows must cover the same markets")
+    S = S - S.mean(axis=1, keepdims=True)
+    W = W - W.mean(axis=1, keepdims=True)
+    idx = np.arange(S.shape[0])
+
+    def sub(mu):
+        Y = S if mu is None else (W if mu == 0.0 else np.hstack([np.sqrt(mu) * S, W]))
+        g = columns.solve_exact(idx, np.ascontiguousarray(Y), Q)[0]
+        return g, design_cost(W, g), design_cost(S, g)
+    return _lagrangian(sub, cap, max_steps)
+
 EPS = (0.0, 0.01, 0.02, 0.05, 0.10)
 
 
@@ -388,7 +459,18 @@ def run_frontier(seed, log):  # pragma: no cover - the study run itself, measure
         info = {}
         t = time.perf_counter()
         picked = budget_design(table, zK, eps, incumbent=U_weather, info=info)
-        score(picked, f"budget {eps:g}", seconds=time.perf_counter() - t, kept=info["kept"])
+        score(picked, f"budget {eps:g}", seconds=time.perf_counter() - t, kept=info["kept"],
+              lp_bound=info["lp_bound"])
+        t = time.perf_counter()
+        lag = lagrangian_budget(table, (1 + eps) * zK * (1 + 1e-12) + 1e-12)
+        t_lag = time.perf_counter() - t
+        info = {}
+        t = time.perf_counter()
+        picked = budget_design(table, zK, eps, incumbent=lag["incumbent_weather"], info=info)
+        score(picked, f"lagrange {eps:g}", seconds=time.perf_counter() - t, lagrange_seconds=t_lag,
+              kept=info["kept"], lp_bound=info["lp_bound"], lagrange_bound=lag["bound"], mu=lag["mu"],
+              lagrange_incumbent=lag["incumbent_weather"], sales_incumbent=U_weather,
+              subproblems=lag["subproblems"])
     for w in WEIGHTS[1:]:
         comb = table["kpi"] + w * table["weather"]
         pick_C, zC = solve_cover(table, comb)
@@ -467,6 +549,23 @@ def summarize(path):  # pragma: no cover - prints the study's table
               f"{np.mean([r['seconds'] for r in rs]):.1f} |")
 
 
+def run_lagrange(seed, log):  # pragma: no cover - the study run itself, measured by its log
+    """The budget arm's Lagrangian bound with each subproblem on the library's exact search, on the frontier's
+    panels; compared with the MIP-backed run (``l*.jsonl``) by seed and eps."""
+    from mlsynth.utils.pangeo_helpers import columns
+    n = N_FRONTIER
+    XD, XH, z = panel(seed, n=n, k=K_FRONTIER)
+    CD, CH = prepare(XD, XH, 1.0)
+    S, Wr = CD[:, :, 0], stack(CD[:, :, 1:])
+    columns.solve_exact(np.arange(n), np.ascontiguousarray(S), Q)  # compile outside the timing
+    zK = design_cost(S, columns.solve_exact(np.arange(n), np.ascontiguousarray(S), Q)[0])
+    for eps in EPS[1:]:
+        t = time.perf_counter()
+        lag = lagrangian_budget_rows(S, Wr, (1 + eps) * zK * (1 + 1e-12) + 1e-12)
+        log(seed=seed, arm=f"lagrange rows {eps:g}", seconds=time.perf_counter() - t, bound=lag["bound"],
+            mu=lag["mu"], incumbent_weather=lag["incumbent_weather"], subproblems=lag["subproblems"], z_kpi=zK)
+
+
 def main(argv):  # pragma: no cover - entry point
     sys.path.insert(0, argv[0])
     if argv[1] == "--summary":
@@ -478,13 +577,14 @@ def main(argv):  # pragma: no cover - entry point
     for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
         import os
         os.environ.setdefault(v, "1")
-    frontier = argv[1] == "--frontier"
-    if frontier:
+    mode = argv[1] if argv[1] in ("--frontier", "--lagrange") else None
+    if mode:
         argv = argv[1:]
+    runner = {"--frontier": run_frontier, "--lagrange": run_lagrange, None: run}[mode]
     out, first, count = argv[1], int(argv[2]), int(argv[3])
     fh = open(out, "a", buffering=1)
     for seed in range(first, first + count):
-        (run_frontier if frontier else run)(seed, lambda **kw: fh.write(json.dumps(kw) + "\n"))
+        runner(seed, lambda **kw: fh.write(json.dumps(kw) + "\n"))
         sys.stderr.write(f"seed {seed}\n")
         sys.stderr.flush()
 
