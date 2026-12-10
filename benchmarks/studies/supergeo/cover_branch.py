@@ -388,33 +388,21 @@ def table_node(table, cap, cons, max_steps=200, trace=None):
 
 def rows_node(S, W, cap, cons, max_steps=200, trace=None, groups=None):
     """The Lagrangian envelope of one node with each subproblem on the library's exact search, whose own
-    progress goes to its logger when ``trace`` is given. With ``groups``, the weather-only solve (mu = 0) runs
-    over every group the node's constraints allow: the least cover there is a lower bound on the least over
-    ``groups``, and the envelope needs from it only a bound and a cover over the cap. Blocking the dropped
-    groups makes that solve a harder problem (on a 28-market panel, 250 s without a proof against 24 s with
-    one). Every solve with a sales price keeps the filter."""
-    filtered = rows_sub(S, W, cons, trace, groups)
-    if groups is None:
-        with blocking(cons):
-            return cp._lagrangian(filtered, cap, max_steps, trace)
-    free = rows_sub(S, W, cons, trace)
-
-    def sub(mu):
-        if mu == 0.0:
-            with blocking(cons):
-                return free(mu)
-        with blocking(cons, groups):
-            return filtered(mu)
-    return cp._lagrangian(sub, cap, max_steps, trace)
+    progress goes to its logger when ``trace`` is given. With ``groups``, every solve keeps to them, the
+    weather-only one included: the envelope's lines must come from covers the node holds, and a line from a
+    cover outside them lies below the node's dual function and stops the search at a weaker crossing."""
+    with blocking(cons, groups):
+        return cp._lagrangian(rows_sub(S, W, cons, trace, groups), cap, max_steps, trace)
 
 
 def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace=None):
     """Best-first branch and bound over the Lagrangian envelope. ``node(cons, trace)`` returns the envelope of one node
     under the constraints ``cons`` (``covariate_paths._lagrangian``'s dict, with its crossing covers ``lo`` and
     ``hi``) or raises ``Infeasible`` / ``covariate_paths.OverCap`` when the node holds no cover within the cap.
-    A node closes when its bound reaches the incumbent less ``rel_gap`` of it; one whose envelope did not
-    certify every solve, or whose envelope is a single cover, closes at its bound without branching, and that
-    bound stays in the final one. Returns the best design, its weather cost, the bound proved (the least over
+    A node closes when its bound reaches the incumbent less ``rel_gap`` of it; one whose envelope is a single
+    cover that does not reach its bound stays open at it without branching, and that bound stays in the final
+    one. A node whose solves stopped short of a proof branches like any other: its bound is the solves' own
+    lower bounds, and its two children hold every cover it held. Returns the best design, its weather cost, the bound proved (the least over
     the open nodes and the incumbent), the nodes solved, the nodes left open, and ``proved``: the bound reaches
     the incumbent. Raises ``covariate_paths.OverCap`` when no cover keeps within the cap at all.
 
@@ -471,7 +459,7 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
         if closes(bound):
             done("closed", **covers)
             continue
-        if out["hi"] is None or not out["certified"]:
+        if out["hi"] is None:
             stuck = min(stuck, bound)
             done("unbranched", **covers)
             continue
