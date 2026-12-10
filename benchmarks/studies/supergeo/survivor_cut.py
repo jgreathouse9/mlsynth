@@ -124,7 +124,7 @@ def main(argv):
     def log(**kw):
         fh.write(json.dumps(kw) + "\n")
 
-    for spec in sorted({p for p, c in recorded if c is None} - done):
+    for spec in sorted({key[0] for key in recorded if key[1] is None} - done):
         run(spec, recorded, log)
         sys.stderr.write(f"{spec}\n")
         sys.stderr.flush()
