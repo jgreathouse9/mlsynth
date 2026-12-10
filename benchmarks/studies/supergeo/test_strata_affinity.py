@@ -35,6 +35,8 @@ def test_separated_blocks_are_recovered(build):
 @given(seed=st.integers(0, 10_000), n=st.integers(2, 40), cap=st.integers(2, 12), density=st.floats(0.0, 1.0))
 @pytest.mark.parametrize("build", [sa.capped_average, sa.line_strata])
 def test_every_market_is_in_one_stratum_under_the_cap(build, seed, n, cap, density):
+    if cap == 2 and n % 2:
+        return
     rng = np.random.default_rng(seed)
     A = rng.uniform(0, 1, (n, n)) * (rng.uniform(0, 1, (n, n)) < density)
     A = (A + A.T) / 2.0
@@ -51,14 +53,16 @@ def test_the_line_cut_is_the_best_contiguous_cut_of_its_order(seed, n, cap):
     rng = np.random.default_rng(seed)
     A = rng.uniform(0, 1, (n, n)); A = (A + A.T) / 2.0; np.fill_diagonal(A, 0.0)
     order = rng.permutation(n)
+    if cap == 2 and n % 2:
+        return
     lab = sa.cut_line(A, order, cap)
     best = sa.kept_share(A, lab)
-    # every contiguous cut of the order under the cap keeps no more (brute force over cut points, small n)
+    # every contiguous cut of the order into segments of 2 to cap keeps no more (brute force, small n)
     if n <= 12:
         import itertools
         for mask in itertools.product([0, 1], repeat=n - 1):
             cuts = [0] + [i + 1 for i, m in enumerate(mask) if m] + [n]
-            if max(b - a for a, b in zip(cuts, cuts[1:])) > cap:
+            if max(b - a for a, b in zip(cuts, cuts[1:])) > cap or min(b - a for a, b in zip(cuts, cuts[1:])) < 2:
                 continue
             other = np.empty(n, dtype=int)
             for j, (a, b) in enumerate(zip(cuts, cuts[1:])):
@@ -104,3 +108,32 @@ def test_an_asymmetric_or_negative_affinity_is_refused():
         sa.capped_average(B, cap=4)
     with pytest.raises(ValueError, match="non-negative"):
         sa.line_strata(-A, cap=4)
+
+
+@settings(max_examples=60, deadline=None)
+@given(seed=st.integers(0, 10_000), n=st.integers(2, 40), cap=st.integers(2, 12), density=st.floats(0.0, 1.0))
+@pytest.mark.parametrize("build", [sa.capped_average, sa.line_strata])
+def test_every_stratum_holds_a_pair(build, seed, n, cap, density):
+    """A stratum of one market has no design (no supergeo pair), so every stratum holds at least two."""
+    if cap == 2 and n % 2:
+        return                                   # no such partition exists; refused (below)
+    rng = np.random.default_rng(seed)
+    A = rng.uniform(0, 1, (n, n)) * (rng.uniform(0, 1, (n, n)) < density)
+    A = (A + A.T) / 2.0
+    np.fill_diagonal(A, 0.0)
+    assert np.bincount(build(A, cap=cap)).min() >= 2
+
+
+def test_a_market_tied_to_nobody_is_not_left_alone():
+    A, _ = _blocks([4, 4, 1], w_in=1.0)      # the block of one has no affinity to anyone
+    for build in (sa.capped_average, sa.line_strata):
+        lab = build(A, cap=4)
+        assert np.bincount(lab).min() >= 2 and np.bincount(lab).max() <= 4
+
+
+@pytest.mark.parametrize("n", [3, 5, 9])
+def test_an_odd_count_under_a_cap_of_two_is_refused(n):
+    A = np.ones((n, n)) - np.eye(n)
+    for build in (sa.capped_average, sa.line_strata):
+        with pytest.raises(ValueError, match="cannot be split"):
+            build(A, cap=2)

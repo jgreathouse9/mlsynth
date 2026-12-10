@@ -64,6 +64,8 @@ def _check(A, cap=None):
         raise ValueError("The affinity must be non-negative.")
     if cap is not None and int(cap) < 2:
         raise ValueError(f"The cap must be at least 2 markets, not {cap}.")
+    if cap is not None and (A.shape[0] < 2 or (int(cap) == 2 and A.shape[0] % 2)):
+        raise ValueError(f"{A.shape[0]} markets cannot be split into strata of 2 to {cap} markets (the cap).")
     A = A.copy()
     np.fill_diagonal(A, 0.0)
     return A
@@ -99,6 +101,25 @@ def _pack(clusters, cap):
     return bins
 
 
+def _no_singletons(A, bins, cap):
+    """Every stratum of one market joins a stratum with room, else takes the market of a stratum of three or more
+    that has the most affinity to it (a stratum of one has no design)."""
+    for b in [b for b in bins if len(b) == 1]:
+        if len(b) != 1:
+            continue
+        others = [c for c in bins if c is not b and len(c) < cap and len(c) >= 1]
+        if others:
+            dest = max(others, key=lambda c: (A[b[0], c].sum(), -len(c)))
+            dest += b
+            b.clear()
+            continue
+        donors = [c for c in bins if len(c) >= 3]
+        u, src = max(((u, c) for c in donors for u in c), key=lambda t: A[b[0], t[0]])
+        src.remove(u)
+        b.append(u)
+    return [b for b in bins if b]
+
+
 def capped_average(A, cap: int) -> np.ndarray:
     """Average-linkage agglomeration on A under the cap, then the clusters left packed (module docstring, 1)."""
     A = _check(A, cap)
@@ -126,7 +147,7 @@ def capped_average(A, cap: int) -> np.ndarray:
         S[:, b] = 0.0
         alive[b] = False
     lab = np.empty(n, dtype=int)
-    for j, c in enumerate(_pack(list(members.values()), cap)):
+    for j, c in enumerate(_no_singletons(A, _pack(list(members.values()), cap), cap)):
         lab[c] = j
     return _relabel(lab)
 
@@ -139,8 +160,9 @@ def _distance(A):
 
 
 def cut_line(A, order, cap: int) -> np.ndarray:
-    """The contiguous cut of ``order`` into segments of at most ``cap`` keeping the most affinity, fewest segments
-    among ties: dp[j] = max over j - cap <= i < j of dp[i] + W(i, j), W the affinity inside order[i:j]."""
+    """The contiguous cut of ``order`` into segments of 2 to ``cap`` markets keeping the most affinity, fewest
+    segments among ties: dp[j] = max over j - cap <= i <= j - 2 of dp[i] + W(i, j), W the affinity inside
+    order[i:j] (a segment of one market has no design)."""
     A = _check(A, cap)
     cap = int(cap)
     order = np.asarray(order, dtype=int)
@@ -155,6 +177,8 @@ def cut_line(A, order, cap: int) -> np.ndarray:
         w = 0.0
         for i in range(j - 1, max(0, j - cap) - 1, -1):
             w += float(B[i, i + 1:j].sum())          # adding market i to the segment order[i+1:j]
+            if j - i < 2 or best[i] == -np.inf:     # too short, or no cut reaches i
+                continue
             v = best[i] + w
             if v > best[j] + tol or (abs(v - best[j]) <= tol and cnt[i] + 1 < cnt[j]):
                 best[j], cnt[j], arg[j] = v, cnt[i] + 1, i
@@ -172,8 +196,8 @@ def line_strata(A, cap: int) -> np.ndarray:
     """Aydin et al.'s linear embedding cut under the cap (module docstring, 2)."""
     A = _check(A, cap)
     n = A.shape[0]
-    if n <= 2:
-        return np.zeros(n, dtype=int) if n <= cap else np.arange(n)
+    if n == 2:
+        return np.zeros(n, dtype=int)
     order = leaves_list(linkage(_distance(A), method="average", optimal_ordering=True))
     return cut_line(A, order, cap)
 
