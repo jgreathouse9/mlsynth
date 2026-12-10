@@ -15,8 +15,9 @@ chosen groups :math:`P` and uncovered units :math:`U`, completed by :math:`r` mo
 
 and :math:`r` lies between :math:`\\max(\\lceil |U| / 2Q \\rceil, k - |P|)` and :math:`\\lfloor |U| / 2 \\rfloor`,
 so the bound takes the smaller of the two ends. That is the Lagrangian bound of the remaining set-partitioning
-problem at the root duals (Geoffrion, "Lagrangean relaxation for integer programming", Math. Programming Study 2
-(1974) 82-114). A partial design whose bound reaches the best design's upper bound is pruned.
+problem at the root duals (Conforti, Cornuejols and Zambelli, "Integer Programming", Springer GTM 271, 2014,
+Proposition 8.1, p. 322, with Remark 8.6, p. 324, for the cover rows, which are equalities). A partial design
+whose bound reaches the best design's upper bound is pruned.
 
 Rigour. Groups are pruned on the lower bounds of their exact costs and designs are kept on their upper bounds
 (:class:`.columns.ColumnPool`), and each bound is compared with its own floating-point error subtracted: a sum of

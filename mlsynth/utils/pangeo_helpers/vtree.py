@@ -17,8 +17,9 @@ Lagrangian bound of the node's set-partitioning problem with :math:`x \\in [0, 1
    L(\\pi, \\sigma) = \\sum_{i \\in U} \\pi_i + \\sigma (k - d)^+ + \\sum_G \\min(\\bar c_G, 0), \\qquad
    \\bar c_G = c_G - \\sigma - \\sum_{i \\in G} \\pi_i,
 
-a lower bound on every completion for any such multipliers (Geoffrion, "Lagrangean relaxation for integer
-programming", Math. Programming Study 2 (1974) 82-114). The multipliers come from the volume algorithm (Barahona and
+a lower bound on every completion for any such multipliers (Conforti, Cornuejols and Zambelli, "Integer
+Programming", Springer GTM 271, 2014, Proposition 8.1, p. 322, with Remark 8.6, p. 324, for the cover rows,
+which are equalities). The multipliers come from the volume algorithm (Barahona and
 Anbil, "The volume algorithm: producing primal solutions with a subgradient method", Math. Programming 87 (2000)
 385-399, p. 391), started from the parent's multipliers (the root LP's at the root): a direction from the averaged
 primal :math:`v = 1 - A\\bar x`, a move only when it raises the bound, and the average updated as

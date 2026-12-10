@@ -67,11 +67,12 @@ Bound. Let :math:`\\pi` be duals for the cover rows and :math:`\\sigma \\ge 0` o
    c^\\top x \\;\\ge\\; L + \\max(\\bar c_H, 0) \\quad\\text{for every group } H \\text{ in } x,\\qquad
    L = \\pi^\\top \\mathbf 1 + \\sigma k + \\sum_G \\min(\\bar c_G, 0),
 
-for any duals: the Lagrangian bound of the set-partitioning program with :math:`x \\in [0, 1]` (Geoffrion,
-"Lagrangean relaxation for integer programming", Math. Programming Study 2 (1974) 82-114; Lubbecke and Desrosiers,
+for any duals: the Lagrangian bound of the set-partitioning program with :math:`x \\in [0, 1]` (Conforti,
+Cornuejols and Zambelli, "Integer Programming", Springer GTM 271, 2014, Proposition 8.1, p. 322, with Remark 8.6,
+p. 324, for the cover rows, which are equalities and take multipliers of either sign; Lubbecke and Desrosiers,
 "Selected topics in column generation", Oper. Res. 53 (2005) 1007-1023, section 2.1). A group with
-:math:`\\bar c_H > z - L` is in no design cheaper than :math:`z`, which is reduced-cost fixing (Nemhauser and Wolsey,
-"Integer and Combinatorial Optimization", Wiley, 1988, section II.1.4). The duals come from the root LP, solved by
+:math:`\\bar c_H > z - L` is in no design cheaper than :math:`z`, which is reduced-cost fixing (Conforti et al.,
+section 9.2, p. 372; the argument is their Exercise 9.18, p. 385). The duals come from the root LP, solved by
 column generation over the scored groups. The LP's duals need not be accurate, since the bound holds for any duals,
 provided it is evaluated rigorously (Jansson, "Rigorous lower and upper bounds in linear programming", SIAM J. Optim.
 14 (2004) 914-935; Neumaier and Shcherbina, "Safe bounds in linear and mixed-integer linear programming", Math.
@@ -1060,10 +1061,11 @@ def _residual_lp(pool: ColumnPool, cols: np.ndarray, units: np.ndarray, kk: int,
        \\tilde c_G = c_G + \\sum_{K \\ni G} \\mu_K,
 
     with slack :math:`s_K = 1 - \\sum_{G \\in K} x_G \\ge 0`, so the bound of the module docstring on the shifted
-    costs, less :math:`\\sum \\mu`, bounds the cost (Geoffrion 1974; the cuts are those of Marzi, Rossi and
-    Smriglio 2019). It is evaluated as :func:`lagrangian_bound` does, the shifted costs and reduced costs from the
-    costs' lower bounds less their rounding, and the duals' sum exact. Returns ``(duals, L, value)``: the
-    :class:`_Duals`, the bound as a rational, and the LP's value; None when the LP has no solution."""
+    costs, less :math:`\\sum \\mu`, bounds the cost (Conforti et al. 2014, Proposition 8.1, p. 322; the cuts are those
+    of Marzi, Rossi and Smriglio 2019). It is evaluated as :func:`lagrangian_bound` does, the shifted costs and
+    reduced costs from the costs' lower bounds less their rounding, and the duals' sum exact. Returns
+    ``(duals, L, value)``: the :class:`_Duals`, the bound as a rational, and the LP's value; None when the LP
+    has no solution."""
     cols = np.asarray(cols, dtype=np.int64)
     units = np.asarray(units, dtype=np.int64)
     if cols.size == 0:
@@ -1085,7 +1087,8 @@ def _bound_from(pool: ColumnPool, cols: np.ndarray, units: np.ndarray, kk: int, 
                 sigma: float, mu: np.ndarray, restrict: bool = False, shift_rows: Optional[np.ndarray] = None):
     """The :class:`_Duals` and rigorous Lagrangian bound of :func:`_residual_lp` for multipliers ``pi`` (on
     ``units``), ``sigma >= 0`` (on ``sum(x) >= kk``) and ``mu >= 0`` (one per clique in ``kept``) over the groups
-    ``cols``. Any multipliers of those signs give a valid bound (Geoffrion 1974); optimal ones give the LP's value.
+    ``cols``. Any multipliers of those signs give a valid bound (Conforti et al. 2014, Proposition 8.1, p. 322, and
+    Remark 8.6, p. 324); optimal ones give the LP's value.
     With ``restrict`` the reduced costs are computed over ``cols`` only (:func:`_rc_lower`), and with ``shift_rows``
     the shifted costs over those rows only (:func:`_shifted`), which must hold ``cols``. Returns ``(duals, L)``,
     L a rational."""
