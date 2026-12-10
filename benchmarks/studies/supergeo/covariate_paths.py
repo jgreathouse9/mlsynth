@@ -25,7 +25,7 @@ design's; and the solve time.
 
 Budget and minimax-regret arms: see the section on them below.
 
-Run: ``python -I covariate_paths.py <repo root> [--frontier | --lagrange] <out.jsonl> <first seed> <seeds>``;
+Run: ``python -I covariate_paths.py <repo root> [--frontier | --lagrange | --lagrange28] <out.jsonl> <first seed> <seeds>``;
 ``python -I covariate_paths.py <repo root> --frontier-summary <out.jsonl>``;
 ``python -I covariate_paths.py <repo root> --summary <out.jsonl>``.
 """
@@ -354,33 +354,40 @@ def minimax_descent(table, w, z_kpi, z_comb, start, info=None, rel=1e-6):
         best, t = y, reg(y)
 
 def _lagrangian(sub, cap, max_steps):
-    """The envelope search shared by the two Lagrangian solvers. ``sub(mu)`` returns the exact cover of least
-    weather + mu sales as (design, weather, sales); ``sub(None)`` returns the cover of least sales cost."""
-    lo, W_lo, K_lo = sub(0.0)
+    """The envelope search shared by the two Lagrangian solvers. ``sub(mu)`` returns the exact cover it found of
+    least weather + mu sales as (design, weather, sales, lower), ``lower`` a certified lower bound on that least
+    cost (the cover's own cost when the solve proved it optimal); ``sub(None)`` does the same for the cover of
+    least sales cost. The lines of the covers found steer the search, and each g(mu) is taken from ``lower``,
+    so the bound holds when a solve stops short of its proof. A step that finds no line below the crossing ends
+    the search. ``certified`` is whether every solve proved its cover optimal."""
+    lo, W_lo, K_lo, lower = sub(0.0)
+    certified = lower >= W_lo
     if K_lo <= cap:
-        return {"bound": W_lo, "mu": 0.0, "incumbent": lo, "incumbent_weather": W_lo, "subproblems": 1}
-    hi, W_hi, K_hi = sub(None)
+        return {"bound": lower, "mu": 0.0, "incumbent": lo, "incumbent_weather": W_lo, "subproblems": 1,
+                "certified": certified}
+    hi, W_hi, K_hi, _ = sub(None)
     if K_hi > cap:
         raise ValueError(f"no cover keeps its sales cost within the cap {cap} (the least is {K_hi})")
-    best, W_best, bound, mu_best, n = hi, W_hi, W_lo, 0.0, 2
+    best, W_best, bound, mu_best, n = hi, W_hi, lower, 0.0, 2
     for _ in range(max_steps):
         mu = (W_hi - W_lo) / (K_lo - K_hi)
         line = W_lo + mu * (K_lo - cap)
-        x, W_x, K_x = sub(mu)
+        x, W_x, K_x, lower = sub(mu)
         n += 1
-        g = W_x + mu * (K_x - cap)
+        certified = certified and lower >= W_x + mu * K_x
+        g = lower - mu * cap
         if g > bound:
             bound, mu_best = g, mu
         if K_x <= cap and W_x < W_best:
             best, W_best = x, W_x
-        if g >= line - 1e-12 * max(1.0, abs(line), mu * abs(cap)):
+        if W_x + mu * (K_x - cap) >= line - 1e-12 * max(1.0, abs(line), mu * abs(cap)):
             return {"bound": bound, "mu": mu_best, "incumbent": best, "incumbent_weather": W_best,
-                    "subproblems": n}
+                    "subproblems": n, "certified": certified}
         if K_x <= cap:
             hi, W_hi, K_hi = x, W_x, K_x
         else:
             lo, W_lo, K_lo = x, W_x, K_x
-    raise RuntimeError(f"the Lagrangian envelope did not close in {max_steps} subproblems")  # pragma: no cover - each step drops a line, and the lines are finite
+    raise RuntimeError(f"the Lagrangian envelope did not close in {max_steps} subproblems")  # pragma: no cover - each step adds a line below the crossing, and the lines are finite
 
 
 def lagrangian_budget(table, cap, max_steps=200):
@@ -397,16 +404,20 @@ def lagrangian_budget(table, cap, max_steps=200):
 
     def sub(mu):
         p = solve_cover(table, kpi if mu is None else wea + mu * kpi)[0]
-        return p, float(sum(wea[j] for j in p)), float(sum(kpi[j] for j in p))
+        W_p, K_p = float(sum(wea[j] for j in p)), float(sum(kpi[j] for j in p))
+        return p, W_p, K_p, K_p if mu is None else W_p + mu * K_p
     return _lagrangian(sub, cap, max_steps)
 
 
-def lagrangian_budget_rows(S, W, cap, max_steps=200):
+def lagrangian_budget_rows(S, W, cap, max_steps=200, cache=None):
     """``lagrangian_budget`` with each subproblem solved by the library's exact search (Q = 2) on the stacked
     rows [sqrt(mu) S, W], whose cost is weather + mu sales, instead of a MIP over the column table. The library
     fits one level per stacked row, and each gap cost here fits one per block, so each block is centred per
     market first: centring leaves every gap cost unchanged (each removes its level) and makes the stacked
-    row's fitted level zero, so the stacked cost is the weighted sum. The incumbent is a list of groups."""
+    row's fitted level zero, so the stacked cost is the weighted sum. Each solve's certified lower bound is the
+    library's ``dual_bound`` (below the design's cost when its proof stops at a node limit). A ``cache`` dict
+    shared across calls on the same rows keeps every solve by its mu, so caps on one panel share them;
+    ``solved`` counts the solves this call made. The incumbent is a list of groups."""
     from mlsynth.utils.pangeo_helpers import columns
     S, W = np.asarray(S, float), np.asarray(W, float)
     if S.shape[0] != W.shape[0]:
@@ -415,11 +426,22 @@ def lagrangian_budget_rows(S, W, cap, max_steps=200):
     W = W - W.mean(axis=1, keepdims=True)
     idx = np.arange(S.shape[0])
 
+    cache = {} if cache is None else cache
+    solved = [0]
+
     def sub(mu):
-        Y = S if mu is None else (W if mu == 0.0 else np.hstack([np.sqrt(mu) * S, W]))
-        g = columns.solve_exact(idx, np.ascontiguousarray(Y), Q)[0]
-        return g, design_cost(W, g), design_cost(S, g)
-    return _lagrangian(sub, cap, max_steps)
+        key = None if mu is None else float(mu)
+        if key not in cache:
+            Y = S if mu is None else (W if mu == 0.0 else np.hstack([np.sqrt(mu) * S, W]))
+            g, diag = columns.solve_exact(idx, np.ascontiguousarray(Y), Q)
+            W_g, K_g = design_cost(W, g), design_cost(S, g)
+            value = K_g if mu is None else W_g + mu * K_g
+            cache[key] = (g, W_g, K_g, min(value, float(diag.get("dual_bound", value))))
+            solved[0] += 1
+        return cache[key]
+    out = _lagrangian(sub, cap, max_steps)
+    out["solved"] = solved[0]
+    return out
 
 EPS = (0.0, 0.01, 0.02, 0.05, 0.10)
 
@@ -546,21 +568,27 @@ def summarize(path):  # pragma: no cover - prints the study's table
               f"{np.mean([r['seconds'] for r in rs]):.1f} |")
 
 
-def run_lagrange(seed, log):  # pragma: no cover - the study run itself, measured by its log
+def run_lagrange(seed, log, n=N_FRONTIER, k=K_FRONTIER):  # pragma: no cover - the study run itself, measured by its log
     """The budget arm's Lagrangian bound with each subproblem on the library's exact search, on the frontier's
-    panels; compared with the MIP-backed run (``l*.jsonl``) by seed and eps."""
+    panels (compared with the MIP-backed run, ``l*.jsonl``, by seed and eps) or, with ``n`` = N, the 28-market
+    panels, where the proved gap between the incumbent and the bound stands in for the optimum."""
     from mlsynth.utils.pangeo_helpers import columns
-    n = N_FRONTIER
-    XD, XH, z = panel(seed, n=n, k=K_FRONTIER)
+    XD, XH, z = panel(seed, n=n, k=k)
     CD, CH = prepare(XD, XH, 1.0)
     S, Wr = CD[:, :, 0], stack(CD[:, :, 1:])
     columns.solve_exact(np.arange(n), np.ascontiguousarray(S), Q)  # compile outside the timing
     zK = design_cost(S, columns.solve_exact(np.arange(n), np.ascontiguousarray(S), Q)[0])
+    cache = {}
     for eps in EPS[1:]:
         t = time.perf_counter()
-        lag = lagrangian_budget_rows(S, Wr, (1 + eps) * zK * (1 + 1e-12) + 1e-12)
-        log(seed=seed, arm=f"lagrange rows {eps:g}", seconds=time.perf_counter() - t, bound=lag["bound"],
-            mu=lag["mu"], incumbent_weather=lag["incumbent_weather"], subproblems=lag["subproblems"], z_kpi=zK)
+        lag = lagrangian_budget_rows(S, Wr, (1 + eps) * zK * (1 + 1e-12) + 1e-12, cache=cache)
+        groups = lag["incumbent"]
+        log(seed=seed, arm=f"lagrange rows {eps:g}", n=n, seconds=time.perf_counter() - t, bound=lag["bound"],
+            mu=lag["mu"], incumbent_weather=lag["incumbent_weather"], subproblems=lag["subproblems"], z_kpi=zK,
+            solved=lag["solved"], certified=lag["certified"],
+            gap=(lag["incumbent_weather"] - lag["bound"]) / lag["incumbent_weather"],
+            in_sales_ratio=design_cost(S, groups) / zK, out_sales=design_cost(CH[:, :, 0], groups),
+            out_temperature=design_cost(CH[:, :, 1], groups), out_rainfall=design_cost(CH[:, :, 2], groups))
 
 
 def main(argv):  # pragma: no cover - entry point
@@ -574,10 +602,11 @@ def main(argv):  # pragma: no cover - entry point
     for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
         import os
         os.environ.setdefault(v, "1")
-    mode = argv[1] if argv[1] in ("--frontier", "--lagrange") else None
+    mode = argv[1] if argv[1] in ("--frontier", "--lagrange", "--lagrange28") else None
     if mode:
         argv = argv[1:]
-    runner = {"--frontier": run_frontier, "--lagrange": run_lagrange, None: run}[mode]
+    runner = {"--frontier": run_frontier, "--lagrange": run_lagrange, None: run,
+              "--lagrange28": lambda seed, log: run_lagrange(seed, log, n=N, k=K)}[mode]
     out, first, count = argv[1], int(argv[2]), int(argv[3])
     fh = open(out, "a", buffering=1)
     for seed in range(first, first + count):
