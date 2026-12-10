@@ -33939,8 +33939,6 @@ timeout = 900.0
   find = "    if covered != full:"
   replace = "    if False:"
   models = "a node whose allowed columns miss a market treated as open"
-  expected = "survived"
-  accepted-because = "equivalent: the check is a fast path; with it gone the sales LP over the same columns has no feasible point and the screen reports the node infeasible all the same"
 
   [[target.mutant]]
   id = "mask-notsame-blocks-nothing"
