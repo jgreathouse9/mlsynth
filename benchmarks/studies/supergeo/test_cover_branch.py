@@ -452,3 +452,35 @@ def test_the_budget_filter_refuses_a_bad_cap(cap):
     S, W = _small(0, n=6)
     with pytest.raises(ValueError, match="cap"):
         cb.budget_columns(cp.column_table(S, W), cap)
+
+
+@settings(max_examples=6, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.01, 0.05, 0.10]))
+def test_the_filtered_rows_branch_and_bound_matches_the_mip(seed, eps):
+    """With the groups the budget filter drops blocked at every node, the search proves the same optimum."""
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, eps))
+    groups = cb.budget_groups(t, cap)
+    assert len(groups) < len({tuple(m) for m in t["members"]})
+    out = cb.branch_and_bound(lambda cons, trace: cb.rows_node(S, W, cap, cons, groups=groups), cap)
+    assert out["proved"] and out["weather"] == pytest.approx(opt, abs=1e-7 * max(1.0, opt))
+    assert all(tuple(sorted(g["members"])) in groups for g in out["design"])
+
+
+def test_groups_outside_the_filter_take_the_blocked_cost():
+    from mlsynth.utils.pangeo_helpers import columns
+    S, W = _small(4, n=8)
+    groups = {(0, 1), (2, 3), (4, 5), (6, 7)}
+    with cb.blocking([], groups=groups):
+        pool = columns.score_columns(np.arange(8), np.ascontiguousarray(S), 2)
+    M = float(pool.cost.max())
+    open_ = [tuple(int(u) for u in m if u >= 0) for m, c in zip(pool.members, pool.cost) if c < M]
+    assert sorted(open_) == sorted(groups)
+
+
+def test_a_filter_that_admits_no_cover_is_infeasible():
+    S, W = _small(4, n=8)
+    with cb.blocking([], groups={(0, 1)}), pytest.raises(cb.Infeasible):
+        cb.rows_sub(S, W, [], groups={(0, 1)})(0.0)

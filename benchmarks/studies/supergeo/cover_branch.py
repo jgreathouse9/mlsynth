@@ -165,9 +165,15 @@ def budget_columns(table, cap):
     return {"kept": kept, "lp": lp, "margin": margin}
 
 
+def budget_groups(table, cap):
+    """The groups (sorted member tuples) with at least one split ``budget_columns`` keeps. A group outside the set
+    is in no exact cover under the cap, whatever its split."""
+    return {tuple(sorted(table["members"][j])) for j in budget_columns(table, cap)["kept"]}
+
+
 
 @contextlib.contextmanager
-def blocking(cons):
+def blocking(cons, groups=None):
     """Inside the block, the library scorer gives every group that breaks a constraint on whole groups
     (together, apart, and the one-without-the-other part of same) the blocked cost of ``columns.blocked_cost``
     (its bounds equal to it), as ``borders`` does a group with no admissible split, so the exact search keeps
@@ -175,13 +181,13 @@ def blocking(cons):
     at its best split that obeys them (``covariate_paths.gap_cost`` on the scored rows, which the library's
     cost equals to rounding), and blocked when no split does; its bounds are that cost widened by four times
     the widest bound in the pool, a margin for a study, not the library's rigorous one. The scorer is restored
-    on exit."""
+    on exit. With ``groups`` (sorted tuples of unit ids), every group outside it is blocked too."""
     from mlsynth.utils.pangeo_helpers import columns
     original = columns.score_columns
 
     def scored(unit_indices, Ypre, max_size, *args, **kwargs):
         pool = original(unit_indices, Ypre, max_size, *args, **kwargs)
-        if not cons:
+        if not cons and groups is None:
             return pool
         where = {int(u): p for p, u in enumerate(pool.unit_indices)}
 
@@ -189,6 +195,9 @@ def blocking(cons):
             p = where.get(int(u))
             return np.zeros(len(pool), bool) if p is None else (pool.members == p).any(axis=1)
         blocked = np.zeros(len(pool), bool)
+        if groups is not None:
+            ids = np.asarray(pool.unit_indices)
+            blocked |= np.array([tuple(sorted(int(ids[p]) for p in m if p >= 0)) not in groups for m in pool.members])
         split = [c for c in cons if c[0] in ("same", "notsame")]
         touched = np.zeros(len(pool), bool)
         for kind, u, v in cons:
@@ -229,14 +238,15 @@ def blocking(cons):
         columns.score_columns = original
 
 
-def rows_sub(S, W, cons, trace=None):
-    """``covariate_paths.rows_sub`` for one node, to be called inside ``blocking(cons)``: a cover that keeps a
-    blocked group raises ``Infeasible``."""
+def rows_sub(S, W, cons, trace=None, groups=None):
+    """``covariate_paths.rows_sub`` for one node, to be called inside ``blocking(cons, groups)``: a cover that
+    keeps a blocked group, or one outside ``groups``, raises ``Infeasible``."""
     base = cp.rows_sub(S, W, {}, [0], trace=trace)
 
     def sub(mu):
         out = base(mu)
-        if not all(allowed(g, cons) for g in out[0]):
+        if not all(allowed(g, cons) and (groups is None or tuple(sorted(g["members"])) in groups)
+                   for g in out[0]):
             if trace is not None:
                 trace({"event": "blocked", "mu": mu})
             raise Infeasible("the least cover keeps a blocked group")
@@ -249,11 +259,11 @@ def table_node(table, cap, cons, max_steps=200, trace=None):
     return cp._lagrangian(table_sub(table, cons, trace), cap, max_steps, trace)
 
 
-def rows_node(S, W, cap, cons, max_steps=200, trace=None):
+def rows_node(S, W, cap, cons, max_steps=200, trace=None, groups=None):
     """The Lagrangian envelope of one node with each subproblem on the library's exact search, whose own
     progress goes to its logger when ``trace`` is given."""
-    with blocking(cons):
-        return cp._lagrangian(rows_sub(S, W, cons, trace), cap, max_steps, trace)
+    with blocking(cons, groups):
+        return cp._lagrangian(rows_sub(S, W, cons, trace, groups), cap, max_steps, trace)
 
 
 def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace=None):
