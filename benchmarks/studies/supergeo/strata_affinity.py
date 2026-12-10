@@ -38,10 +38,6 @@ from __future__ import annotations
 
 import os
 import sys
-
-for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
-    os.environ.setdefault(_v, "1")
-
 import json
 import math
 import time
@@ -352,6 +348,15 @@ def summarize(paths):
               f"{sum(r['final_over_z'] > 1 + 1e-9 for r in sel)}/{len(sel)} |")
 
 
+def _one_thread():
+    """One thread per runtime for a timed run. Set here, not on import: the test suite imports this module into every
+    pytest worker, and a NUMBA_NUM_THREADS set there and later restored away stops numba from compiling."""
+    for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
+        os.environ.setdefault(v, "1")
+    from threadpoolctl import threadpool_limits
+    threadpool_limits(1)
+
+
 def main(argv):
     if argv[0] == "--summary":
         summarize(argv[1:])
@@ -361,6 +366,7 @@ def main(argv):
     def log(**kw):
         out.write(json.dumps(kw) + "\n")
 
+    _one_thread()
     for spec in argv[1:]:
         run(spec, log)
 

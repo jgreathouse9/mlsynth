@@ -137,3 +137,18 @@ def test_an_odd_count_under_a_cap_of_two_is_refused(n):
     for build in (sa.capped_average, sa.line_strata):
         with pytest.raises(ValueError, match="cannot be split"):
             build(A, cap=2)
+
+
+def test_importing_the_study_leaves_the_thread_variables_alone():
+    """The study pins one thread per runtime when it runs, not on import: the test suite imports it into every
+    pytest worker, and a NUMBA_NUM_THREADS set there and later restored away stops numba from compiling."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    here = Path(__file__).resolve().parent
+    env = {k: v for k, v in __import__("os").environ.items() if not k.endswith("_NUM_THREADS")}
+    code = ("import os, sys; sys.path[:0] = [sys.argv[1], sys.argv[2]]; import strata_affinity; "
+            "print(sorted(k for k in os.environ if k.endswith('_NUM_THREADS')))")
+    out = subprocess.run([sys.executable, "-I", "-c", code, str(here.parents[2]), str(here)],
+                         env=env, capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "[]"
