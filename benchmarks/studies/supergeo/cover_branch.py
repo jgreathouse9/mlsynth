@@ -476,7 +476,7 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
 
 
 def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, trace_dir=None,  # pragma: no cover - the study run itself, measured by its log
-        filtered=False, screened=False, nested=False):
+        filtered=False, screened=False, nested=False, done=frozenset()):
     """The budget arm by branch and bound on the library search, on ``covariate_paths``' panels (14 markets in 2
     communities, compared with the MIP optimum in ``l*.jsonl``; or 28 in 4, with n = N, k = K), one record per
     cap in ``log`` and one line per node in the open file ``progress``. With ``trace_dir`` (gitignored
@@ -485,7 +485,7 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
     ``filtered``, every node blocks the groups ``budget_groups`` rules out at the cap (arm ``filtered``); with
     ``screened``, every node goes through ``screened_node`` first (arm ``screened``, given the filter's groups
     when both are on); with ``nested``, through ``nested_node``, each screen given its parent's groups (arm
-    ``nested``)."""
+    ``nested``). Caps whose eps is in ``done`` are skipped, so a run cut short resumes where it stopped."""
     import json
     import logging
     import os
@@ -510,6 +510,8 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
     name = "nested" if nested else "screened" if screened else "filtered" if filtered else "branch"
     try:
         for eps in cp.EPS[1:]:
+            if round(eps, 6) in done:
+                continue
             cap = (1 + eps) * zK * (1 + 1e-12) + 1e-12
             t = time.perf_counter()
             trace = None
@@ -576,6 +578,10 @@ if __name__ == "__main__":  # pragma: no cover - entry point
     out_path, prog_path, n, k, limit = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
     trace_dir = sys.argv[6] if sys.argv[6] != "-" else None
     seeds = [int(s) for s in sys.argv[7:]]
+    finished = set()
+    if os.path.exists(out_path):
+        with open(out_path) as fh:
+            finished = {(r["seed"], round(float(r["arm"].split()[1]), 6)) for r in map(json.loads, fh) if r.get("n") == n}
     with open(out_path, "a") as fh, open(prog_path, "a", buffering=1) as prog:
         def log(**row):
             fh.write(json.dumps(row) + "\n")
@@ -583,4 +589,4 @@ if __name__ == "__main__":  # pragma: no cover - entry point
         for s in seeds:
             run(s, log, prog, n=n, k=k, node_limit=limit, trace_dir=trace_dir,
                 filtered=os.environ.get("CB_FILTERED") == "1", screened=os.environ.get("CB_SCREEN") == "1",
-                nested=os.environ.get("CB_NESTED") == "1")
+                nested=os.environ.get("CB_NESTED") == "1", done=frozenset(e for t, e in finished if t == s))
