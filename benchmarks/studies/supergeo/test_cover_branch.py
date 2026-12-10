@@ -484,3 +484,150 @@ def test_a_filter_that_admits_no_cover_is_infeasible():
     S, W = _small(4, n=8)
     with cb.blocking([], groups={(0, 1)}), pytest.raises(cb.Infeasible):
         cb.rows_sub(S, W, [], groups={(0, 1)})(0.0)
+
+
+# ---- the node screen: a sales-only LP over the columns a node allows ----
+
+def _col(t, j):
+    return {"members": list(t["members"][j]), "side_a": list(t["side_a"][j]), "side_b": list(t["side_b"][j])}
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([5, 6, 8]), st.data())
+def test_the_allowed_mask_is_allowed_column_by_column(seed, n, data):
+    S, W = _small(seed, n=n)
+    t = cp.column_table(S, W)
+    cons = _cons(data, n, size=4)
+    mask = cb.allowed_mask(t, cons)
+    assert mask.dtype == bool and mask.shape == (len(t["members"]),)
+    assert mask.tolist() == [cb.allowed(_col(t, j), cons) for j in range(len(t["members"]))]
+
+
+def test_the_allowed_mask_refuses_an_unknown_kind():
+    S, W = _small(0, n=6)
+    with pytest.raises(ValueError, match="kind"):
+        cb.allowed_mask(cp.column_table(S, W), [("near", 0, 1)])
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.integers(0, 10_000), st.sampled_from([0.0, 0.01, 0.05, 0.2]), st.sampled_from([6, 8]), st.data())
+def test_the_screen_is_sound(seed, eps, n, data):
+    """A node the screen closes holds no cover under the cap that obeys its constraints, and a node it keeps
+    keeps every group of every such cover."""
+    S, W = _small(seed, n=n)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    cons = _cons(data, n)
+    ok = [p for p in _covers(n, t) if sum(t["kpi"][j] for j in p) <= cap
+          and all(cb.allowed(_col(t, j), cons) for j in p)]
+    try:
+        out = cb.screen(t, cap, cons)
+    except (cb.Infeasible, cp.OverCap):
+        assert not ok
+        return
+    for p in ok:
+        assert {tuple(sorted(t["members"][j])) for j in p} <= out["groups"]
+    assert out["lp"] <= cap + out["margin"]
+
+
+def test_the_screen_closes_a_node_whose_lp_is_over_the_cap():
+    """together(u, v) on the two markets the sales optimum keeps furthest apart pushes the LP over a tight cap."""
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, 0.0)
+    closed = 0
+    for u, v in itertools.combinations(range(8), 2):
+        try:
+            cb.screen(t, cap, [("apart", u, v)])
+            cb.screen(t, cap, [("together", u, v)])
+        except cp.OverCap:
+            closed += 1
+    assert closed > 0
+
+
+def test_the_screen_reports_a_node_with_no_column_cover_as_infeasible():
+    S, W = _small(0, n=6)
+    t = cp.column_table(S, W)
+    with pytest.raises(cb.Infeasible):
+        cb.screen(t, np.inf, [("together", 0, 1), ("apart", 0, 1)])
+    with pytest.raises(cb.Infeasible):                     # five markets together pass the largest group
+        cb.screen(t, np.inf, [("together", 0, u) for u in range(1, 5)])
+
+
+def test_the_screen_keeps_only_the_groups_it_is_given():
+    S, W = _small(2, n=8)
+    t = cp.column_table(S, W)
+    groups = cb.budget_groups(t, _cap(t, 0.05)[1])
+    out = cb.screen(t, _cap(t, 0.05)[1], [], groups=groups)
+    assert out["groups"] <= groups
+    with pytest.raises(cb.Infeasible):
+        cb.screen(t, np.inf, [], groups={(0, 1)})
+
+
+def test_the_screen_narrows_the_groups_below_the_root():
+    """A child's own fixing need not sit inside the root's (its duals differ); given the root's groups, it does,
+    and on some children it keeps fewer."""
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.05)[1]
+    root = cb.screen(t, cap, [])["groups"]
+    narrower = 0
+    for u, v in itertools.combinations(range(8), 2):
+        for c in (("together", u, v), ("apart", u, v)):
+            try:
+                g = cb.screen(t, cap, [c], groups=root)["groups"]
+            except (cb.Infeasible, cp.OverCap):
+                continue
+            assert g <= root
+            narrower += len(g) < len(root)
+    assert narrower > 0
+
+
+@pytest.mark.parametrize("cap", [np.nan, -1.0])
+def test_the_screen_refuses_a_bad_cap(cap):
+    S, W = _small(0, n=6)
+    with pytest.raises(ValueError, match="cap"):
+        cb.screen(cp.column_table(S, W), cap, [])
+
+
+@settings(max_examples=6, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.01, 0.05, 0.10]))
+def test_the_screened_branch_and_bound_matches_the_mip(seed, eps):
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, eps))
+    out = cb.branch_and_bound(lambda cons, trace: cb.screened_node(S, W, t, cap, cons, trace=trace), cap)
+    assert out["proved"] and out["weather"] == pytest.approx(opt, abs=1e-7 * max(1.0, opt))
+
+
+def test_a_screened_node_records_its_screen_and_skips_the_solves_when_it_closes():
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, 0.0)
+    for u, v in itertools.combinations(range(8), 2):
+        for c in (("together", u, v), ("apart", u, v)):
+            try:
+                cb.screen(t, cap, [c])
+            except cp.OverCap:
+                events = []
+                with pytest.raises(cp.OverCap):
+                    cb.screened_node(S, W, t, cap, [c], trace=events.append)
+                assert [e["event"] for e in events] == ["screen"]
+                assert events[0]["outcome"] == "over_cap" and events[0]["lp"] > cap
+                events = []
+                cb.screened_node(S, W, t, cap, [], trace=events.append)
+                assert events[0]["event"] == "screen" and events[0]["outcome"] == "open"
+                assert events[0]["kept_groups"] >= 1 and "solve" in [e["event"] for e in events]
+                return
+    pytest.fail("no over-cap node to screen")
+
+
+def test_a_screened_node_searches_only_the_groups_its_screen_keeps(monkeypatch):
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.05)[1]
+    seen = {}
+    monkeypatch.setattr(cb, "rows_node", lambda *a, **k: seen.update(k) or "out")
+    assert cb.screened_node(S, W, t, cap, [("apart", 0, 1)]) == "out"
+    assert seen["groups"] == cb.screen(t, cap, [("apart", 0, 1)])["groups"]

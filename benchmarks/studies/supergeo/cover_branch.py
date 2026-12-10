@@ -136,6 +136,36 @@ def _splits(pos, q):
                 yield A, B
 
 
+def _fix(kpi, A, cap):
+    """Reduced-cost fixing on the sales row over the columns of ``A`` (see ``budget_columns``): ``status``
+    "infeasible" when no fractional cover exists, else the LP value ``lp``, the ``kept`` column positions and the
+    rounding ``margin``."""
+    from mlsynth.utils.pangeo_helpers.columns import _linprog
+    m = kpi.size
+    if m == 0:
+        return {"status": "infeasible", "kept": np.arange(0), "lp": np.inf, "margin": 0.0}
+    res = _linprog(kpi, A_eq=A, b_eq=np.ones(A.shape[0]), bounds=(0, 1), method="highs")
+    if res.status == 2:
+        return {"status": "infeasible", "kept": np.arange(0), "lp": np.inf, "margin": 0.0}
+    if res.status != 0:  # pragma: no cover - the LP is bounded (0 <= x <= 1) and a failure is HiGHS's
+        raise RuntimeError(f"the sales LP did not solve: {res.message}")
+    if cap == np.inf:
+        return {"status": "optimal", "kept": np.arange(m), "lp": float(res.fun), "margin": 0.0}
+    y = np.asarray(res.eqlin.marginals, float)
+    r = kpi - A.T @ y
+    neg = np.minimum(r, 0.0)
+    lp = float(y.sum())
+    bound = lp + r + (neg.sum() - neg)
+    margin = 1e-9 * (abs(cap) + float(np.abs(y).sum()) + float(np.abs(kpi).max()) + float(np.abs(neg).sum()))
+    kept = np.flatnonzero((bound <= cap + margin) & (kpi <= cap + margin))
+    return {"status": "optimal", "kept": kept, "lp": lp, "margin": margin}
+
+
+def _check_cap(cap):
+    if not (cap == cap) or cap < 0:
+        raise ValueError("the budget cap must be a nonnegative number")
+
+
 def budget_columns(table, cap):
     """The groups that can be in an exact cover whose sales cost is at most ``cap``: reduced-cost fixing on the
     sales row (Conforti, Cornuejols and Zambelli 2014, section 9.2, applied to the budget row in place of the
@@ -144,25 +174,103 @@ def budget_columns(table, cap):
     such cover. Duals need not be optimal for this to hold, only finite; the bound is loosened by a rounding
     margin of 1e-9 of the magnitudes summed (a study margin, not a certified bound). Returns ``kept`` (ascending
     column indices), ``lp`` (the LP value 1'y) and ``margin``."""
-    from scipy.optimize import linprog
-    if not (cap == cap) or cap < 0:
-        raise ValueError("the budget cap must be a nonnegative number")
+    _check_cap(cap)
     kpi = np.asarray(table["kpi"], float)
-    m = kpi.size
     if cap == np.inf:
-        return {"kept": np.arange(m), "lp": -np.inf, "margin": 0.0}
-    A = cp._cover_matrix(table).tocsc()
-    res = linprog(kpi, A_eq=A, b_eq=np.ones(A.shape[0]), bounds=(0, 1), method="highs")
-    if res.status != 0:  # pragma: no cover - the table holds every pair, so the cover LP is feasible and bounded
-        raise RuntimeError(f"the sales LP did not solve: {res.message}")
-    y = np.asarray(res.eqlin.marginals, float)
-    r = kpi - A.T @ y
-    neg = np.minimum(r, 0.0)
-    lp = float(y.sum())
-    bound = lp + r + (neg.sum() - neg)
-    margin = 1e-9 * (abs(cap) + float(np.abs(y).sum()) + float(np.abs(kpi).max()) + float(np.abs(neg).sum()))
-    kept = np.flatnonzero((bound <= cap + margin) & (kpi <= cap + margin))
-    return {"kept": kept, "lp": lp, "margin": margin}
+        return {"kept": np.arange(kpi.size), "lp": -np.inf, "margin": 0.0}
+    out = _fix(kpi, cp._cover_matrix(table).tocsc(), cap)
+    if out["status"] != "optimal":  # pragma: no cover - the table holds every pair, so the cover LP is feasible
+        raise RuntimeError("the sales LP is infeasible")
+    return {"kept": out["kept"], "lp": out["lp"], "margin": out["margin"]}
+
+
+def _bits(table):
+    """Each column's members and half A as bit masks over the markets, and its group as a sorted tuple, made once
+    per table."""
+    if "_bits" not in table:
+        mem = np.array([sum(1 << int(u) for u in m) for m in table["members"]], dtype=np.int64)
+        side = np.array([sum(1 << int(u) for u in a) for a in table["side_a"]], dtype=np.int64)
+        keys = [tuple(sorted(int(u) for u in m)) for m in table["members"]]
+        table["_bits"] = (mem, side, keys)
+    return table["_bits"]
+
+
+def allowed_mask(table, cons):
+    """``allowed`` for every column of the table at once, as a boolean array."""
+    mem, side, _ = _bits(table)
+    ok = np.ones(mem.size, bool)
+    for kind, u, v in cons:
+        iu, iv = ((mem >> u) & 1).astype(bool), ((mem >> v) & 1).astype(bool)
+        au, av = ((side >> u) & 1).astype(bool), ((side >> v) & 1).astype(bool)
+        one_half = iu & iv & (au == av)
+        if kind == "together":
+            bad = iu != iv
+        elif kind == "apart":
+            bad = iu & iv
+        elif kind == "same":
+            bad = (iu != iv) | (iu & ~one_half)
+        elif kind == "notsame":
+            bad = one_half
+        else:
+            raise ValueError(f"unknown constraint kind {kind!r}; expected one of {KINDS}")
+        ok &= ~bad
+    return ok
+
+
+def _screen(table, cap, cons, groups=None):
+    """The screen's outcome as a dict (see ``screen``): ``outcome`` "infeasible", "over_cap" or "open"."""
+    import time
+    t0 = time.perf_counter()
+    _check_cap(cap)
+    mem, _, keys = _bits(table)
+    mask = allowed_mask(table, cons)
+    if groups is not None:
+        mask &= np.fromiter((k in groups for k in keys), bool, len(keys))
+    cols = np.flatnonzero(mask)
+    full = (1 << int(table["n"])) - 1
+    covered = int(np.bitwise_or.reduce(mem[cols])) if cols.size else 0
+    out = {"columns": int(cols.size), "lp": None, "kept_groups": 0, "groups": set()}
+    if covered != full:
+        return {**out, "outcome": "infeasible", "seconds": time.perf_counter() - t0}
+    A = cp._cover_matrix({"n": table["n"], "members": [table["members"][j] for j in cols]}).tocsc()
+    fx = _fix(np.asarray(table["kpi"], float)[cols], A, cap)
+    if fx["status"] == "infeasible":
+        return {**out, "outcome": "infeasible", "seconds": time.perf_counter() - t0}
+    kept = cols[fx["kept"]]
+    reach = int(np.bitwise_or.reduce(mem[kept])) if kept.size else 0
+    out.update(lp=fx["lp"], margin=fx["margin"])
+    if fx["lp"] > cap + fx["margin"] or reach != full:
+        return {**out, "outcome": "over_cap", "seconds": time.perf_counter() - t0}
+    g = {keys[j] for j in kept}
+    return {**out, "outcome": "open", "groups": g, "kept_groups": len(g), "seconds": time.perf_counter() - t0}
+
+
+def screen(table, cap, cons, groups=None):
+    """The node screen: the sales-only LP over the columns the node's constraints allow (and, with ``groups``, only
+    those groups), with reduced-cost fixing on the sales row as in ``budget_columns``. Raises ``Infeasible`` when
+    no fractional cover of the allowed columns exists, and ``covariate_paths.OverCap`` when the LP is over the cap
+    or the columns fixing keeps no longer reach every market; both mean the node holds no cover under the cap.
+    Otherwise returns ``groups`` (the groups fixing keeps, as sorted tuples), ``lp``, ``margin`` and
+    ``columns`` (the allowed columns)."""
+    out = _screen(table, cap, cons, groups)
+    if out["outcome"] == "infeasible":
+        raise Infeasible("no fractional cover obeys the node's constraints")
+    if out["outcome"] == "over_cap":
+        raise cp.OverCap(f"the node's sales LP is over the cap {cap}")
+    return out
+
+
+def screened_node(S, W, table, cap, cons, groups=None, max_steps=200, trace=None):
+    """``rows_node`` behind the node screen: a node the screen closes raises without a library solve, and an open
+    one blocks the groups the screen's fixing drops. ``trace`` receives a "screen" event first."""
+    out = _screen(table, cap, cons, groups)
+    if trace is not None:
+        trace({"event": "screen", **{k: v for k, v in out.items() if k != "groups"}})
+    if out["outcome"] == "infeasible":
+        raise Infeasible("no fractional cover obeys the node's constraints")
+    if out["outcome"] == "over_cap":
+        raise cp.OverCap(f"the node's sales LP is over the cap {cap}")
+    return rows_node(S, W, cap, cons, max_steps=max_steps, trace=trace, groups=out["groups"])
 
 
 def budget_groups(table, cap):
@@ -346,13 +454,15 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
 
 
 def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, trace_dir=None,  # pragma: no cover - the study run itself, measured by its log
-        filtered=False):
+        filtered=False, screened=False):
     """The budget arm by branch and bound on the library search, on ``covariate_paths``' panels (14 markets in 2
     communities, compared with the MIP optimum in ``l*.jsonl``; or 28 in 4, with n = N, k = K), one record per
     cap in ``log`` and one line per node in the open file ``progress``. With ``trace_dir`` (gitignored
     ``traces/``), every solve, envelope step and node goes to ``trace_<n>_<seed>.jsonl`` as it happens, copied
     to parquet after each cap, and the library search's own log to ``library_<n>_<seed>.log``. With
-    ``filtered``, every node blocks the groups ``budget_groups`` rules out at the cap (arm ``filtered``)."""
+    ``filtered``, every node blocks the groups ``budget_groups`` rules out at the cap (arm ``filtered``); with
+    ``screened``, every node goes through ``screened_node`` first (arm ``screened``, given the filter's groups
+    when both are on)."""
     import json
     import logging
     import os
@@ -373,7 +483,8 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
     S, Wr = CD[:, :, 0], cp.stack(CD[:, :, 1:])
     columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)
     zK = cp.design_cost(S, columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)[0])
-    table = cp.column_table(S, Wr) if filtered else None
+    table = cp.column_table(S, Wr) if filtered or screened else None
+    name = "screened" if screened else "filtered" if filtered else "branch"
     try:
         for eps in cp.EPS[1:]:
             cap = (1 + eps) * zK * (1 + 1e-12) + 1e-12
@@ -402,12 +513,15 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
                            "seconds": t_filter})
 
             def node(cons, tr):
-                out = rows_node(S, Wr, cap, cons, trace=tr, groups=groups)
+                if screened:
+                    out = screened_node(S, Wr, table, cap, cons, groups=groups, trace=tr)
+                else:
+                    out = rows_node(S, Wr, cap, cons, trace=tr, groups=groups)
                 if not root:
                     root.update(bound=out["bound"], weather=out["incumbent_weather"])
                 return out
             out = branch_and_bound(node, cap, node_limit=node_limit, log=line, trace=trace)
-            log(seed=seed, arm=f"{'filtered' if filtered else 'branch'} {eps:g}", n=n, kept_groups=kept,
+            log(seed=seed, arm=f"{name} {eps:g}", n=n, kept_groups=kept,
                 filter_seconds=t_filter, seconds=time.perf_counter() - t, z_kpi=zK,
                 nodes=out["nodes"], open=out["open"], proved=out["proved"], bound=out["bound"],
                 weather=out["weather"], root_bound=root["bound"], root_weather=root["weather"],
@@ -441,4 +555,4 @@ if __name__ == "__main__":  # pragma: no cover - entry point
             fh.flush()
         for s in seeds:
             run(s, log, prog, n=n, k=k, node_limit=limit, trace_dir=trace_dir,
-                filtered=os.environ.get("CB_FILTERED") == "1")
+                filtered=os.environ.get("CB_FILTERED") == "1", screened=os.environ.get("CB_SCREEN") == "1")
