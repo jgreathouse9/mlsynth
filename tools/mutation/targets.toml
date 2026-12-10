@@ -33807,3 +33807,45 @@ timeout = 300.0
   find = "    near = np.flatnonzero(np.abs(qa) <= 2.0 * bound)"
   replace = "    near = np.flatnonzero(np.abs(qa) < 0.0)"
   models = "the untrimmed closed form and the batched fit reading the float coefficients' signs, so Y = (0, 0, 1), X = (3, 13, 19) gets an interval unbounded on both sides"
+
+[[target]]
+name = "pangeo-lp-presolve-retry"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_lp_presolve_retry.py -q -p no:cacheprovider -x"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "no-retry-on-a-solve-error"
+  find = "    if res.status == 0:\n        return res\n    return linprog(c, options={\"presolve\": False}, **kw)"
+  replace = "    return res"
+  models = "HiGHS's presolve 'Solve error' on a feasible master passed on as a failure, as before the fix"
+
+  [[target.mutant]]
+  id = "retry-keeps-presolve-on"
+  find = "    return linprog(c, options={\"presolve\": False}, **kw)"
+  replace = "    return linprog(c, **kw)"
+  models = "a retry that repeats the same deterministic failure"
+
+  [[target.mutant]]
+  id = "an-optimum-solved-twice"
+  find = "    if res.status == 0:\n        return res\n"
+  replace = "    if res.status == 0 and False:\n        return res\n"
+  models = "every LP solved a second time with presolve off, doubling the column generation's LP time"
+
+  [[target.mutant]]
+  id = "master-bypasses-the-retry"
+  find = "    res = _linprog(cost[cols], A_eq=A"
+  replace = "    res = linprog(cost[cols], A_eq=A"
+  models = "the root master left on plain linprog, the call the study's node 21 died in"
+
+  [[target.mutant]]
+  id = "clique-lp-bypasses-the-retry"
+  find = "    res = _linprog(pool.cost[cols] * scale, A_eq=A"
+  replace = "    res = linprog(pool.cost[cols] * scale, A_eq=A"
+  models = "the clique LP left on plain linprog, so a presolve failure drops its bound"
+
+  [[target.mutant]]
+  id = "failed-master-returns-garbage"
+  find = "    if res.status != 0:  # the seed design is in every master"
+  replace = "    if False:  # the seed design is in every master"
+  models = "a master that failed twice returned as if solved"

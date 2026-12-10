@@ -846,13 +846,24 @@ def lagrangian_bound(pool: ColumnPool, pi: np.ndarray, sigma: float, k: int) -> 
     return _down(L), rc
 
 
+def _linprog(c: np.ndarray, **kw):
+    """``scipy.optimize.linprog`` with HiGHS; when it does not return an optimum, run it once more with presolve off,
+    as :func:`.mip._run_highs` does for the MIP. HiGHS's presolve returned "Solve error" (status 4) on a feasible
+    98-column, 28-market root master in every repeat and at any thread count, and the simplex solved it with presolve
+    off (fixture root_master_solve_error.json)."""
+    res = linprog(c, **kw)
+    if res.status == 0:
+        return res
+    return linprog(c, options={"presolve": False}, **kw)
+
+
 def _master(pool: ColumnPool, cols: np.ndarray, cost: np.ndarray, n: int, k: int):
     rows = pool.members[cols]
     r, c = np.nonzero(rows >= 0)
     A = sp.csr_matrix((np.ones(r.size), (rows[r, c], r)), shape=(n, cols.size))
-    res = linprog(cost[cols], A_eq=A, b_eq=np.ones(n), A_ub=-np.ones((1, cols.size)), b_ub=[-float(k)],
-                  bounds=(0, 1), method="highs")
-    if res.status != 0:  # pragma: no cover - the seed design is in every master, so it is feasible and bounded
+    res = _linprog(cost[cols], A_eq=A, b_eq=np.ones(n), A_ub=-np.ones((1, cols.size)), b_ub=[-float(k)],
+                   bounds=(0, 1), method="highs")
+    if res.status != 0:  # the seed design is in every master, so it is feasible and bounded: a failure is HiGHS's
         raise MlsynthEstimationError(f"PANGEO: the root LP did not solve ({res.message}).")
     return (np.asarray(res.eqlin.marginals, dtype=float), -float(res.ineqlin.marginals[0]), float(res.fun),
             np.asarray(res.x, dtype=float))
@@ -1009,7 +1020,7 @@ def _lp(pool: ColumnPool, cols: np.ndarray, units: np.ndarray, kk: int, cliques)
             kept.append(cols[row])
     scale = mip._cost_scale(pool.cost[cols])
     kw = dict(A_ub=sp.csr_matrix(np.array(ub)), b_ub=rhs) if ub else {}
-    res = linprog(pool.cost[cols] * scale, A_eq=A, b_eq=np.ones(units.size), bounds=(0, 1), method="highs", **kw)
+    res = _linprog(pool.cost[cols] * scale, A_eq=A, b_eq=np.ones(units.size), bounds=(0, 1), method="highs", **kw)
     return (res if res.status == 0 else None), kept, scale
 
 
