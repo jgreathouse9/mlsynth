@@ -144,8 +144,6 @@ def _fix(kpi, A, cap):
     ``margin``."""
     from mlsynth.utils.pangeo_helpers.columns import _linprog
     m = kpi.size
-    if m == 0:
-        return {"status": "infeasible", "kept": np.arange(0), "lp": np.inf, "margin": 0.0}
     res = _linprog(kpi, A_eq=A, b_eq=np.ones(A.shape[0]), bounds=(0, 1), method="highs")
     if res.status == 2:
         return {"status": "infeasible", "kept": np.arange(0), "lp": np.inf, "margin": 0.0}

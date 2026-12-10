@@ -564,6 +564,22 @@ def test_the_screen_reports_a_node_with_no_column_cover_as_infeasible():
         cb.screen(t, np.inf, [("together", 0, u) for u in range(1, 5)])
 
 
+def test_columns_that_reach_every_market_but_admit_no_fractional_cover_are_infeasible():
+    """At n = 5 the four constraints leave columns over every market, and none partitions them even fractionally:
+    the screen's LP, not its coverage check, closes the node, and the screened node raises before any solve."""
+    S, W = _small(0, n=5)
+    t = cp.column_table(S, W)
+    cons = [("apart", 1, 3), ("apart", 1, 4), ("together", 0, 3), ("apart", 0, 4)]
+    mem, _, _ = cb._bits(t)
+    assert int(np.bitwise_or.reduce(mem[cb.allowed_mask(t, cons)])) == 2**5 - 1
+    with pytest.raises(cb.Infeasible):
+        cb.screen(t, np.inf, cons)
+    events = []
+    with pytest.raises(cb.Infeasible):
+        cb.screened_node(S, W, t, np.inf, cons, trace=events.append)
+    assert [(e["event"], e["outcome"]) for e in events] == [("screen", "infeasible")]
+
+
 def test_the_screen_keeps_only_the_groups_it_is_given():
     S, W = _small(2, n=8)
     t = cp.column_table(S, W)
@@ -641,3 +657,11 @@ def test_a_screened_node_searches_only_the_groups_its_screen_keeps(monkeypatch):
     monkeypatch.setattr(cb, "rows_node", lambda *a, **k: seen.update(k) or "out")
     assert cb.screened_node(S, W, t, cap, [("apart", 0, 1)]) == "out"
     assert seen["groups"] == cb.screen(t, cap, [("apart", 0, 1)])["groups"]
+
+
+def test_the_screen_at_an_infinite_cap_keeps_every_allowed_group():
+    S, W = _small(1, n=6)
+    t = cp.column_table(S, W)
+    cons = [("apart", 0, 1)]
+    allowed = {tuple(sorted(t["members"][j])) for j in np.flatnonzero(cb.allowed_mask(t, cons))}
+    assert cb.screen(t, np.inf, cons)["groups"] == allowed
