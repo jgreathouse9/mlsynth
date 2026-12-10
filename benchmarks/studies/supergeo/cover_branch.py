@@ -138,8 +138,10 @@ def _splits(pos, q):
 
 def _fix(kpi, A, cap):
     """Reduced-cost fixing on the sales row over the columns of ``A`` (see ``budget_columns``): ``status``
-    "infeasible" when no fractional cover exists, else the LP value ``lp``, the ``kept`` column positions and the
-    rounding ``margin``."""
+    "infeasible" when no fractional cover exists, else the LP value ``lp`` (1'y), ``lower`` (1'y plus every
+    negative reduced cost: a bound on every cover's sales for any duals, where 1'y alone holds only for dual
+    feasible ones, and HiGHS's are feasible to its tolerance), the ``kept`` column positions and the rounding
+    ``margin``."""
     from mlsynth.utils.pangeo_helpers.columns import _linprog
     m = kpi.size
     if m == 0:
@@ -150,7 +152,7 @@ def _fix(kpi, A, cap):
     if res.status != 0:  # pragma: no cover - the LP is bounded (0 <= x <= 1) and a failure is HiGHS's
         raise RuntimeError(f"the sales LP did not solve: {res.message}")
     if cap == np.inf:
-        return {"status": "optimal", "kept": np.arange(m), "lp": float(res.fun), "margin": 0.0}
+        return {"status": "optimal", "kept": np.arange(m), "lp": float(res.fun), "lower": -np.inf, "margin": 0.0}
     y = np.asarray(res.eqlin.marginals, float)
     r = kpi - A.T @ y
     neg = np.minimum(r, 0.0)
@@ -158,7 +160,7 @@ def _fix(kpi, A, cap):
     bound = lp + r + (neg.sum() - neg)
     margin = 1e-9 * (abs(cap) + float(np.abs(y).sum()) + float(np.abs(kpi).max()) + float(np.abs(neg).sum()))
     kept = np.flatnonzero((bound <= cap + margin) & (kpi <= cap + margin))
-    return {"status": "optimal", "kept": kept, "lp": lp, "margin": margin}
+    return {"status": "optimal", "kept": kept, "lp": lp, "lower": lp + float(neg.sum()), "margin": margin}
 
 
 def _check_cap(cap):
@@ -238,8 +240,8 @@ def _screen(table, cap, cons, groups=None):
         return {**out, "outcome": "infeasible", "seconds": time.perf_counter() - t0}
     kept = cols[fx["kept"]]
     reach = int(np.bitwise_or.reduce(mem[kept])) if kept.size else 0
-    out.update(lp=fx["lp"], margin=fx["margin"])
-    if fx["lp"] > cap + fx["margin"] or reach != full:
+    out.update(lp=fx["lp"], lower=fx["lower"], margin=fx["margin"])
+    if fx["lower"] > cap + fx["margin"] or reach != full:
         return {**out, "outcome": "over_cap", "seconds": time.perf_counter() - t0}
     g = {keys[j] for j in kept}
     return {**out, "outcome": "open", "groups": g, "kept_groups": len(g), "seconds": time.perf_counter() - t0}

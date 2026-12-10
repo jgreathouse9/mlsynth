@@ -527,7 +527,17 @@ def test_the_screen_is_sound(seed, eps, n, data):
         return
     for p in ok:
         assert {tuple(sorted(t["members"][j])) for j in p} <= out["groups"]
-    assert out["lp"] <= cap + out["margin"]
+    assert out["lower"] <= cap + out["margin"]
+
+
+def test_the_screen_keeps_the_root_when_the_cap_is_the_sales_optimum():
+    """Seed 5164 at n = 8: HiGHS's duals give 1'y over the sales optimum, so a check on 1'y alone closed the root
+    with the optimum at the cap. Every cover's sales is at least 1'y plus the negative reduced costs."""
+    S, W = _small(5164, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, 0.0)
+    out = cb.screen(t, cap, [])
+    assert out["lower"] <= zK <= cap and out["groups"]
 
 
 def test_the_screen_closes_a_node_whose_lp_is_over_the_cap():
@@ -614,7 +624,7 @@ def test_a_screened_node_records_its_screen_and_skips_the_solves_when_it_closes(
                 with pytest.raises(cp.OverCap):
                     cb.screened_node(S, W, t, cap, [c], trace=events.append)
                 assert [e["event"] for e in events] == ["screen"]
-                assert events[0]["outcome"] == "over_cap" and events[0]["lp"] > cap
+                assert events[0]["outcome"] == "over_cap" and events[0]["lower"] > cap
                 events = []
                 cb.screened_node(S, W, t, cap, [], trace=events.append)
                 assert events[0]["event"] == "screen" and events[0]["outcome"] == "open"
