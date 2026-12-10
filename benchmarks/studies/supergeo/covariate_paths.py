@@ -389,7 +389,10 @@ def lagrangian_budget(table, cap, max_steps=200):
     lower bound for every mu, and its maximum is at least the LP bound, since each g(mu) is an exact-cover
     problem solved over integers. g is the lower envelope of one line per cover, so it is maximised by
     intersecting the lines of the best cover over the cap (lo) and under it (hi) and solving at the crossing,
-    until the crossing's cover lies on both lines (Fisher, Management Sci. 27 (1981), section 4). The covers met
+    until the crossing's cover lies on both lines: a cutting-plane method over one multiplier, the column
+    generation of Dantzig and Wolfe with one linking row (Conforti, Cornuejols and Zambelli, "Integer
+    Programming", 2014, Corollary 8.3, p. 323, piecewise linearity, stated there for the maximisation form, and
+    section 8.2, p. 335, pricing as the Lagrangian subproblem). The covers met
     on the way that keep within the cap are incumbents. Each subproblem here is the column table's exact-cover
     MIP. Returns the bound, its mu, the best incumbent (column indices) and its weather cost, and the number of
     exact-cover subproblems solved."""
