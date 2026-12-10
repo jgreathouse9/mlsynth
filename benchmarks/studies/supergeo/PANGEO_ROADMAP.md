@@ -4320,6 +4320,20 @@ Recorded from discussion, not designed or measured.
     keeps about 1,600 columns for the budget arms (from about 2,150) and all
     2,390 for minimax. The MIP's time is not in the column count; it is in
     the side rows.
+  - Minimax as a descent over capped problems (2026-12-10;
+    `minimax_descent`, results `d*.jsonl`), negative. With t the regret of the
+    best cover so far, the least combined cost under the sales cap
+    (1 + t) z_kpi either falls below (1 + t) z_comb, giving a cover of smaller
+    regret, or proves the cover optimal. Each step is a budget-type MIP whose
+    fixing is strong (about 900 columns kept per step at w = 0.25 and 1,300 at
+    w = 1, against all 2,390 for the one-MIP minimax), and the descent reaches
+    the same regret on all 40 runs. It takes 1.8 and 3.4 steps on average (at
+    most 4 and 9), and it is slower: 5.6 s against 1.6 s mean at w = 0.25, 23 s
+    against 2.8 s at w = 1, 141 s at most. Each capped MIP is harder for HiGHS
+    than the one MIP with the regret rows, so a tighter bound does not buy
+    time either. A margin of 1e-9 on the cap is inside HiGHS's feasibility
+    tolerance and returned the cover the step was meant to exclude; the margin
+    is 1e-6, and a step that does not lower the regret raises.
   - Not shown on these panels: a covariate path that improves held-out sales.
     That needs weather information the sales path does not carry. Before a
     build, the budget's eps (or w) is chosen on the held-out window with
