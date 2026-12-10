@@ -64,3 +64,103 @@ def test_balanced_halves_compares_the_halves_communities():
     assert cp.balanced_halves([{"side_a": [0, 1], "side_b": [2, 3]}], z) == 0.0
     with pytest.raises(ValueError, match="no groups"):
         cp.balanced_halves([], z)
+
+
+# ---- the budget and minimax-regret arms ----------------------------------------------------------------------
+
+def _small(seed=0, n=6, T=10):
+    rng = np.random.default_rng(seed)
+    return rng.normal(size=(n, T)), rng.normal(size=(n, 2 * T))
+
+
+def _brute(n, table, objective, feasible=lambda idx: True):
+    """Every exact cover of range(n) by the table's columns, the best by ``objective``."""
+    best = None
+
+    def rec(left, picked):
+        nonlocal best
+        if not left:
+            if feasible(picked):
+                v = objective(picked)
+                if best is None or v < best[0] - 1e-12:
+                    best = (v, list(picked))
+            return
+        u = min(left)
+        for j in range(len(table["members"])):
+            m = set(table["members"][j])
+            if u in m and m <= left:
+                rec(left - m, picked + [j])
+    rec(set(range(n)), [])
+    return best
+
+
+def test_column_table_counts_and_costs():
+    S, W = _small()
+    t = cp.column_table(S, W)
+    assert len(t["members"]) == 15 + 3 * 20 + 3 * 15  # pairs; triples x 3 splits; quads x 3 two-two splits
+    for j in range(0, len(t["members"]), 7):
+        a, b = t["side_a"][j], t["side_b"][j]
+        assert 1 <= len(a) <= 2 and 1 <= len(b) <= 2 and sorted(a + b) == sorted(t["members"][j])
+        assert t["kpi"][j] == pytest.approx(cp.gap_cost(S, a, b))
+        assert t["weather"][j] == pytest.approx(cp.gap_cost(W, a, b))
+
+
+def test_column_table_refuses_mismatched_markets():
+    S, W = _small()
+    with pytest.raises(ValueError, match="markets"):
+        cp.column_table(S, W[:-1])
+
+
+def test_cover_minimises_like_brute_force():
+    S, W = _small(1)
+    t = cp.column_table(S, W)
+    picked, value = cp.solve_cover(t, t["kpi"])
+    ref = _brute(6, t, lambda p: sum(t["kpi"][j] for j in p))
+    assert value == pytest.approx(ref[0])
+    assert sorted(u for j in picked for u in t["members"][j]) == list(range(6))
+
+
+def test_budget_arm_respects_the_budget_and_matches_brute_force():
+    S, W = _small(2)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    for eps in (0.0, 0.05, 0.5):
+        picked = cp.budget_design(t, zK, eps)
+        assert sum(t["kpi"][j] for j in picked) <= (1 + eps) * zK * (1 + 1e-9)
+        ref = _brute(6, t, lambda p: sum(t["weather"][j] for j in p),
+                     lambda p: sum(t["kpi"][j] for j in p) <= (1 + eps) * zK * (1 + 1e-9))
+        assert sum(t["weather"][j] for j in picked) == pytest.approx(ref[0])
+
+
+def test_budget_refuses_a_negative_tolerance():
+    S, W = _small()
+    t = cp.column_table(S, W)
+    with pytest.raises(ValueError, match="nonnegative"):
+        cp.budget_design(t, 1.0, -0.01)
+
+
+def test_minimax_regret_matches_brute_force():
+    S, W = _small(3)
+    t = cp.column_table(S, W)
+    w = 1.0
+    comb = t["kpi"] + w * t["weather"]
+    zK, zC = cp.solve_cover(t, t["kpi"])[1], cp.solve_cover(t, comb)[1]
+    picked, regret = cp.minimax_design(t, w, zK, zC)
+    r = lambda p: max(sum(t["kpi"][j] for j in p) / zK, sum(comb[j] for j in p) / zC) - 1
+    assert regret == pytest.approx(r(picked), abs=1e-9)
+    assert regret == pytest.approx(_brute(6, t, r)[0], abs=1e-9)
+    assert regret >= -1e-12
+
+
+@settings(max_examples=15, deadline=None)
+@given(st.integers(0, 2**16), st.lists(st.floats(0.0, 1.0), min_size=2, max_size=4, unique=True))
+def test_a_larger_budget_never_buys_less_balance(seed, epss):
+    S, W = _small(seed)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    vals = []
+    for eps in sorted(epss):
+        picked = cp.budget_design(t, zK, eps)
+        assert sum(t["kpi"][j] for j in picked) <= (1 + eps) * zK * (1 + 1e-9)
+        vals.append(sum(t["weather"][j] for j in picked))
+    assert all(b <= a + 1e-9 * max(1.0, a) for a, b in zip(vals, vals[1:]))
