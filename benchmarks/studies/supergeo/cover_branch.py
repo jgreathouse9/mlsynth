@@ -345,12 +345,14 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
             "proved": closes(bound)}
 
 
-def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, trace_dir=None):  # pragma: no cover - the study run itself, measured by its log
+def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, trace_dir=None,  # pragma: no cover - the study run itself, measured by its log
+        filtered=False):
     """The budget arm by branch and bound on the library search, on ``covariate_paths``' panels (14 markets in 2
     communities, compared with the MIP optimum in ``l*.jsonl``; or 28 in 4, with n = N, k = K), one record per
     cap in ``log`` and one line per node in the open file ``progress``. With ``trace_dir`` (gitignored
     ``traces/``), every solve, envelope step and node goes to ``trace_<n>_<seed>.jsonl`` as it happens, copied
-    to parquet after each cap, and the library search's own log to ``library_<n>_<seed>.log``."""
+    to parquet after each cap, and the library search's own log to ``library_<n>_<seed>.log``. With
+    ``filtered``, every node blocks the groups ``budget_groups`` rules out at the cap (arm ``filtered``)."""
     import json
     import logging
     import os
@@ -371,6 +373,7 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
     S, Wr = CD[:, :, 0], cp.stack(CD[:, :, 1:])
     columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)
     zK = cp.design_cost(S, columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)[0])
+    table = cp.column_table(S, Wr) if filtered else None
     try:
         for eps in cp.EPS[1:]:
             cap = (1 + eps) * zK * (1 + 1e-12) + 1e-12
@@ -389,14 +392,23 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
                                f"bound {bound:.10g} incumbent {W:.10g} {time.perf_counter() - t:.1f}s\n")
                 progress.flush()
             root = {}
+            groups, kept, t_filter = None, None, 0.0
+            if filtered:
+                groups = budget_groups(table, cap)
+                kept = len(groups)
+                t_filter = time.perf_counter() - t
+                if trace is not None:
+                    trace({"event": "filter", "kept_groups": kept, "groups": len(table["members"]),
+                           "seconds": t_filter})
 
             def node(cons, tr):
-                out = rows_node(S, Wr, cap, cons, trace=tr)
+                out = rows_node(S, Wr, cap, cons, trace=tr, groups=groups)
                 if not root:
                     root.update(bound=out["bound"], weather=out["incumbent_weather"])
                 return out
             out = branch_and_bound(node, cap, node_limit=node_limit, log=line, trace=trace)
-            log(seed=seed, arm=f"branch {eps:g}", n=n, seconds=time.perf_counter() - t, z_kpi=zK,
+            log(seed=seed, arm=f"{'filtered' if filtered else 'branch'} {eps:g}", n=n, kept_groups=kept,
+                filter_seconds=t_filter, seconds=time.perf_counter() - t, z_kpi=zK,
                 nodes=out["nodes"], open=out["open"], proved=out["proved"], bound=out["bound"],
                 weather=out["weather"], root_bound=root["bound"], root_weather=root["weather"],
                 gap=(out["weather"] - out["bound"]) / out["weather"],
@@ -418,6 +430,7 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
 
 if __name__ == "__main__":  # pragma: no cover - entry point
     import json
+    import os
     import sys
     out_path, prog_path, n, k, limit = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
     trace_dir = sys.argv[6] if sys.argv[6] != "-" else None
@@ -427,4 +440,5 @@ if __name__ == "__main__":  # pragma: no cover - entry point
             fh.write(json.dumps(row) + "\n")
             fh.flush()
         for s in seeds:
-            run(s, log, prog, n=n, k=k, node_limit=limit, trace_dir=trace_dir)
+            run(s, log, prog, n=n, k=k, node_limit=limit, trace_dir=trace_dir,
+                filtered=os.environ.get("CB_FILTERED") == "1")
