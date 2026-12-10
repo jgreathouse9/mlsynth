@@ -4309,6 +4309,17 @@ Recorded from discussion, not designed or measured.
     reduced-cost fixing keeps about half the columns for the budget arms and
     all of them for minimax (its LP bound is near 0), and each arm solves in
     2 to 4 s on average, 14 s at most.
+  - Dominated splits dropped (2026-12-10; `pareto_columns`, results
+    `p*.jsonl`). Within one group, a split that another split of the same
+    group beats on one cost and ties or beats on the other is never chosen by
+    any arm, since every objective and every constraint rises with both costs.
+    Dropping those splits takes the 14-market table from 4,186 columns to
+    2,390 on average and leaves every arm's optimum unchanged on all 20 seeds.
+    The MIPs barely move: mean seconds per arm go from 2.0 to 4.0 to 1.6 to
+    4.0, a 0 to 20% saving, with the same maxima within noise. Fixing then
+    keeps about 1,600 columns for the budget arms (from about 2,150) and all
+    2,390 for minimax. The MIP's time is not in the column count; it is in
+    the side rows.
   - Not shown on these panels: a covariate path that improves held-out sales.
     That needs weather information the sales path does not carry. Before a
     build, the budget's eps (or w) is chosen on the held-out window with
