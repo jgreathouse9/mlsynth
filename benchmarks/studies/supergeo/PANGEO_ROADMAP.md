@@ -1391,6 +1391,29 @@ distance, and one more test could use the affinity:
    one piece (phase 4c), so the expectation is one piece; the check takes
    minutes, and a near-split would point at branching on the few groups that
    join the pieces.
+   Measured (2026-12-09; `exact_split.py`, `exact_split_results/`), not
+   built. With z the proved optimum (the best case: no incumbent is lower),
+   the groups whose reduced cost is at most z - L, and again at z 1.01 and
+   z 1.05, read as links between their markets:
+   - At Q = 2 every arm is one piece: the twin test's community panels (64
+     markets, spread 0.25, masking 0 and 2, four panels), the planted-design
+     panels (s = 0, 1 and 2 at sigma 0.5, four panels, root gap 0 on three),
+     and panels whose four communities share no factor at all (48 markets,
+     three seeds). Of the surviving groups, 59 to 100% hold markets of two
+     communities.
+   - At Q = 1 the disjoint-factor panels (64 markets, three seeds) do split at
+     z: into 4, 8 and 9 pieces, no surviving pair crossing a community. Pairs
+     already have an exact matcher (phase 0c), so the split buys nothing there.
+   - Why Q = 2 glues communities: a group's cost is the squared distance
+     between its halves' means. Take two pairs, each within one community,
+     with level-removed differences d1 and d2; together they cost
+     |d1|^2 + |d2|^2. Put one market of each pair on each side of one group
+     and its cost is |d1 + d2|^2 / 4, about a quarter of that when d1 and d2
+     are uncorrelated. A group of 2 against 2 that crosses communities is
+     cheaper than the two pairs it replaces, so the cheapest groups cross, and
+     the reduced costs keep them. The split cannot appear under this cost at
+     Q of 2 or more, whatever the panel's structure; strata that follow
+     communities are a device for time, not a decomposition of the optimum.
 3. Ryan-Foster branching (#117) branches on whether two markets share a group;
    the LP's mass on that event is A_ij, so the affinity is already the quantity
    that branching rule reads.
