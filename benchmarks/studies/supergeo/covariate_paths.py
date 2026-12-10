@@ -1,0 +1,397 @@
+"""Time-varying covariate paths in PANGEO's design cost, illustrated at 28 markets.
+
+Each market has three weekly series: sales (the KPI), temperature and rainfall. The design should pair markets
+whose sales move together and whose weather moves together, since a market whose weather diverges from its
+partner's after launch carries a sales gap the treatment did not cause.
+
+Cost. Each series is centred per market over the design window, scaled to sales' pooled standard deviation,
+weighted (sales 1, temperature and rainfall ``w`` each) and stacked along time into one row per market. PANGEO's
+scorer on the stacked rows is then the sum over series of ``w_v`` times the squared gap of that series, since
+each block's gap has mean zero and the fitted level is zero (``stacked_cost`` checks this against the
+per-series sum). ``w = 0`` is today's design on sales alone. The design is the exact optimum of each arm
+(``columns.solve_exact``, Q = 2: groups of 2 to 4 markets).
+
+Panel (from the partial Tucker experiment, scratch ``q34/tucker_poc.py``). 28 markets in 4 climate communities
+of 7. Three seasonal factors: the annual cycle (sine and cosine, period 52) and a persistent weather shock
+(AR(1), 0.7). Temperature and rainfall load on them with community loadings plus a market spread (sd 0.5),
+plus noise (sd 0.5). Sales load on the same factors (community loadings plus spread), on 2 demand factors (AR(1),
+0.5; community loadings plus spread), on 2 masking factors whose loadings ignore the community (sd 1.5), plus
+noise (sd 1). Design window 52 weeks, held out the next 52.
+
+Measured per arm and seed: the share of groups whose halves hold the same climate communities, and the share
+whose markets all share one; the in-sample sales
+cost and the held-out sales, temperature and rainfall costs of the chosen groups, each over the sales-only
+design's; and the solve time.
+
+Budget and minimax-regret arms: see the section on them below.
+
+Run: ``python -I covariate_paths.py <repo root> [--frontier] <out.jsonl> <first seed> <seeds>``;
+``python -I covariate_paths.py <repo root> --frontier-summary <out.jsonl>``;
+``python -I covariate_paths.py <repo root> --summary <out.jsonl>``.
+"""
+import json
+import math
+import sys
+import time
+
+import numpy as np
+
+N, K, TD, TH, BURN, Q = 28, 4, 52, 52, 200, 2
+SERIES = ("sales", "temperature", "rainfall")
+WEIGHTS = (0.0, 0.25, 1.0)
+
+
+def _ar1(rng, k, T, phi):
+    e = rng.standard_normal((k, T + BURN))
+    F = np.zeros_like(e)
+    for t in range(1, F.shape[1]):
+        F[:, t] = phi * F[:, t - 1] + e[:, t]
+    return F[:, BURN:]
+
+
+def panel(seed, n=N, k=K, spread=0.5, mask=1.0):
+    """Design and held-out arrays, markets x weeks x series (sales, temperature, rainfall), and each market's
+    climate community."""
+    rng = np.random.default_rng(seed)
+    T = TD + TH
+    t = np.arange(T)
+    S = np.vstack([np.sin(2 * np.pi * t / 52), np.cos(2 * np.pi * t / 52), _ar1(rng, 1, T, 0.7)])
+    G, M = _ar1(rng, 2, T, 0.5), _ar1(rng, 2, T, 0.5)
+    z = np.repeat(np.arange(k), n // k)
+    load = lambda d: rng.normal(0, 1.5, (k, d))[z] + rng.normal(0, spread, (n, d))
+    lt, lr, ls, lg = load(3), load(3), load(3), load(2)
+    lm = rng.normal(0, mask * 1.5, (n, 2))
+    temp = lt @ S + 0.5 * rng.standard_normal((n, T)) + rng.normal(15, 5, (n, 1))
+    rain = lr @ S + 0.5 * rng.standard_normal((n, T)) + rng.normal(3, 1, (n, 1))
+    sales = ls @ S + lg @ G + lm @ M + rng.standard_normal((n, T)) + rng.normal(100, 20, (n, 1))
+    X = np.stack([sales, temp, rain], axis=2)
+    return X[:, :TD], X[:, TD:], z
+
+
+def prepare(XD, XH, w):
+    """Each series centred per market (in its own window), scaled to sales' pooled design-window sd and by the
+    square root of its weight (sales 1, the covariates ``w`` each). Returns the design and held-out arrays."""
+    if w < 0:
+        raise ValueError("a covariate weight must be nonnegative")
+    CD = XD - XD.mean(axis=1, keepdims=True)
+    CH = XH - XH.mean(axis=1, keepdims=True)
+    sd = CD.reshape(-1, CD.shape[2]).std(axis=0)
+    if np.any(sd <= 0):
+        raise ValueError("a series is constant over the design window")
+    wv = np.array([1.0] + [float(w)] * (CD.shape[2] - 1))
+    f = np.sqrt(wv) * sd[0] / sd
+    return CD * f, CH * f
+
+
+def stack(C):
+    """Markets x (series x weeks): each series' block in turn along time."""
+    return np.ascontiguousarray(C.transpose(0, 2, 1).reshape(C.shape[0], -1))
+
+
+def gap_cost(Y, side_a, side_b):
+    """The squared norm of the level-removed gap of the halves' mean paths."""
+    d = Y[list(side_a)].mean(axis=0) - Y[list(side_b)].mean(axis=0)
+    d = d - d.mean()
+    return float(d @ d)
+
+
+def stacked_cost(C, side_a, side_b):
+    """The stacked rows' cost of one split, and the per-series sum it equals."""
+    whole = gap_cost(stack(C), side_a, side_b)
+    parts = sum(gap_cost(C[:, :, v], side_a, side_b) for v in range(C.shape[2]))
+    return whole, parts
+
+
+def design_cost(Y, groups):
+    return math.fsum(gap_cost(Y, g["side_a"], g["side_b"]) for g in groups)
+
+
+def same_community(groups, z):
+    """The share of groups whose markets all share a community."""
+    if not groups:
+        raise ValueError("no groups")
+    return sum(len({int(z[u]) for u in g["members"]}) == 1 for g in groups) / len(groups)
+
+
+def balanced_halves(groups, z):
+    """The share of groups whose two halves hold the same communities, counted with multiplicity: each treated
+    market has a control market from its own climate."""
+    if not groups:
+        raise ValueError("no groups")
+    key = lambda side: sorted(int(z[u]) for u in side)
+    return sum(key(g["side_a"]) == key(g["side_b"]) for g in groups) / len(groups)
+
+
+# ---- the budget and minimax-regret arms -------------------------------------------------------------------------
+#
+# At 14 markets in 2 climate communities of 7 (the arms' own panel), every group of 2 to 4 markets is
+# enumerated with each of its splits into halves of 1 or 2 (4,186 columns; 71,631 at 28 markets, where the
+# budget MIP over every column ran past 9 minutes on one seed), each column with its sales cost and its weather
+# cost (temperature and rainfall stacked, each scaled to sales). The design is an exact cover of the markets by
+# columns, solved as a MIP (scipy's milp, HiGHS, relative gap 0) after reduced-cost fixing against an incumbent
+# (``_fixed_milp``). The combined cost at weather weight w is kpi + w * weather, the stacked cost ``prepare``
+# gives at that weight.
+#
+# Budget arm: the least weather cost among designs whose sales cost is at most (1 + eps) z_K, z_K the sales-only
+# optimum (an epsilon-constraint). Minimax-regret arm: the design minimising max(kpi / z_K, combined / z_C) - 1,
+# z_C the combined optimum, so its relative shortfall under either scenario (weather irrelevant, weather
+# weighted at w) is as small as it can be for both at once.
+
+
+def column_table(S, W):
+    """Every group of 2 to 4 of the markets with each split into halves of 1 or 2 markets: ``members``,
+    ``side_a``, ``side_b`` (lists) and the ``kpi`` and ``weather`` costs (arrays) of each split, from the sales
+    rows ``S`` and the weather rows ``W``."""
+    from itertools import combinations
+    S, W = np.asarray(S, float), np.asarray(W, float)
+    if S.shape[0] != W.shape[0]:
+        raise ValueError("the sales and weather rows must cover the same markets")
+    n = S.shape[0]
+    members, side_a, side_b = [], [], []
+    for m in combinations(range(n), 2):
+        members.append(list(m)); side_a.append([m[0]]); side_b.append([m[1]])
+    for m in combinations(range(n), 3):
+        for k in range(3):
+            members.append(list(m)); side_a.append([m[k]]); side_b.append([u for u in m if u != m[k]])
+    for m in combinations(range(n), 4):
+        for k in (1, 2, 3):
+            a = [m[0], m[k]]
+            members.append(list(m)); side_a.append(a); side_b.append([u for u in m if u not in a])
+
+    def costs(Y):
+        out = np.empty(len(members))
+        for j in range(len(members)):
+            out[j] = gap_cost(Y, side_a[j], side_b[j])
+        return out
+    return {"n": n, "members": members, "side_a": side_a, "side_b": side_b, "kpi": costs(S), "weather": costs(W)}
+
+
+def _cover_matrix(table):
+    from scipy.sparse import csc_matrix
+    rows = [u for m in table["members"] for u in m]
+    cols = [j for j, m in enumerate(table["members"]) for _ in m]
+    return csc_matrix((np.ones(len(rows)), (rows, cols)), shape=(table["n"], len(table["members"])))
+
+
+def _milp(c, A_eq, extra=None, ncols=None):
+    """Minimise c @ v over binary column choices (plus any continuous tail of ``c`` past ``ncols``) with each
+    market covered once and the ``extra`` rows (A, upper bounds) held."""
+    from scipy.optimize import Bounds, LinearConstraint, milp
+    from scipy.sparse import hstack, csc_matrix
+    nv = c.size
+    ncols = nv if ncols is None else ncols
+    A = A_eq if nv == ncols else hstack([A_eq, csc_matrix((A_eq.shape[0], nv - ncols))]).tocsc()
+    cons = [LinearConstraint(A, 1, 1)]
+    if extra is not None:
+        cons.append(LinearConstraint(extra[0], -np.inf, extra[1]))
+    integrality = np.r_[np.ones(ncols), np.zeros(nv - ncols)]
+    upper = np.r_[np.ones(ncols), np.full(nv - ncols, np.inf)]
+    res = milp(c, constraints=cons, integrality=integrality, bounds=Bounds(0, upper),
+               options={"mip_rel_gap": 0.0})
+    if not res.success:
+        raise RuntimeError(f"the cover MIP failed: {res.message}")
+    picked = [j for j in range(ncols) if res.x[j] > 0.5]
+    return picked, res
+
+
+def _fixed_milp(c, A_eq, extra, ncols, incumbent, info):
+    """``_milp`` after reduced-cost fixing: the LP relaxation over every column gives the bound L and each
+    column's reduced cost d_j; a cover using column j costs at least L + d_j, so a column with
+    d_j > incumbent - L cannot be in a cover better than the incumbent and is left out of the MIP. Raises when the
+    incumbent lies below L, since no cover attains it. Records the columns kept in ``info``."""
+    from scipy.optimize import linprog
+    from scipy.sparse import hstack, csc_matrix
+    nv = c.size
+    A = A_eq if nv == ncols else hstack([A_eq, csc_matrix((A_eq.shape[0], nv - ncols))]).tocsc()
+    upper = np.r_[np.ones(ncols), np.full(nv - ncols, np.inf)]
+    lp = linprog(c, A_ub=extra[0] if extra is not None else None, b_ub=extra[1] if extra is not None else None,
+                 A_eq=A, b_eq=np.ones(A.shape[0]), bounds=np.c_[np.zeros(nv), upper], method="highs")
+    if not lp.success:
+        raise RuntimeError(f"the cover LP failed: {lp.message}")
+    L = float(lp.fun)
+    tol = 1e-9 * max(1.0, abs(L), abs(incumbent))
+    if incumbent < L - tol:
+        raise ValueError(f"the incumbent {incumbent} lies below the LP bound {L}")
+    d = c - A.T @ lp.eqlin.marginals
+    if extra is not None:
+        d = d - extra[0].T @ lp.ineqlin.marginals
+    keep = np.flatnonzero(np.asarray(d[:ncols]).ravel() <= incumbent - L + tol)
+    info["kept"], info["lp_bound"] = int(keep.size), L
+    sub = np.r_[keep, np.arange(ncols, nv)]
+    sub_extra = None if extra is None else (csc_matrix(extra[0])[:, sub], extra[1])
+    picked, res = _milp(c[sub], A_eq[:, keep], sub_extra, ncols=keep.size)
+    return [int(keep[j]) for j in picked], res
+
+
+def solve_cover(table, cost):
+    """The exact cover of least total ``cost``, and that total."""
+    cost = np.asarray(cost, float)
+    picked, _ = _milp(cost, _cover_matrix(table))
+    return picked, float(sum(cost[j] for j in picked))
+
+
+def budget_design(table, z_kpi, eps, incumbent=None, info=None):
+    """The least weather cost among exact covers whose sales cost is at most (1 + eps) z_kpi. With an
+    ``incumbent`` (the weather cost of a cover inside the budget), columns are fixed out by reduced cost first."""
+    if eps < 0:
+        raise ValueError("the sales budget's tolerance must be nonnegative")
+    from scipy.sparse import csr_matrix
+    cap = (1 + eps) * z_kpi * (1 + 1e-12) + 1e-12
+    extra = (csr_matrix(table["kpi"][None, :]), np.array([cap]))
+    if incumbent is None:
+        picked, _ = _milp(table["weather"], _cover_matrix(table), extra=extra)
+    else:
+        m = len(table["members"])
+        picked, _ = _fixed_milp(table["weather"], _cover_matrix(table), extra, m, incumbent,
+                                info if info is not None else {})
+    return picked
+
+
+def minimax_design(table, w, z_kpi, z_comb, incumbent=None, info=None):
+    """The exact cover minimising max(sales cost / z_kpi, combined cost / z_comb) - 1, the combined cost being
+    sales plus ``w`` times weather; returns the cover and that regret."""
+    from scipy.sparse import csr_matrix
+    m = len(table["members"])
+    comb = table["kpi"] + w * table["weather"]
+    c = np.r_[np.zeros(m), 1.0]
+    A = csr_matrix(np.vstack([np.r_[table["kpi"] / z_kpi, -1.0], np.r_[comb / z_comb, -1.0]]))
+    if incumbent is None:
+        picked, _ = _milp(c, _cover_matrix(table), extra=(A, np.array([1.0, 1.0])), ncols=m)
+    else:
+        picked, _ = _fixed_milp(c, _cover_matrix(table), (A, np.array([1.0, 1.0])), m, incumbent,
+                                info if info is not None else {})
+    k, cc = sum(table["kpi"][j] for j in picked), sum(comb[j] for j in picked)
+    return picked, max(k / z_kpi, cc / z_comb) - 1.0
+
+
+EPS = (0.0, 0.01, 0.02, 0.05, 0.10)
+
+
+N_FRONTIER, K_FRONTIER = 14, 2
+
+
+def run_frontier(seed, log):  # pragma: no cover - the study run itself, measured by its log
+    from mlsynth.utils.pangeo_helpers import columns
+    n = N_FRONTIER
+    XD, XH, z = panel(seed, n=n, k=K_FRONTIER)
+    CD, CH = prepare(XD, XH, 1.0)
+    t0 = time.perf_counter()
+    table = column_table(CD[:, :, 0], stack(CD[:, :, 1:]))
+    t_table = time.perf_counter() - t0
+    pick_K, zK = solve_cover(table, table["kpi"])
+    ref = columns.solve_exact(np.arange(n), CD[:, :, 0].copy(), Q)[0]
+    z_lib = design_cost(CD[:, :, 0], ref)
+
+    def score(picked, arm, **extra):
+        groups = [{"members": table["members"][j], "side_a": table["side_a"][j], "side_b": table["side_b"][j]}
+                  for j in picked]
+        log(seed=seed, arm=arm, n=n, columns=len(table["members"]),
+            in_sales_ratio=sum(table["kpi"][j] for j in picked) / zK,
+            in_weather=sum(table["weather"][j] for j in picked),
+            out_sales=design_cost(CH[:, :, 0], groups), out_temperature=design_cost(CH[:, :, 1], groups),
+            out_rainfall=design_cost(CH[:, :, 2], groups), balanced=balanced_halves(groups, z),
+            same_community=same_community(groups, z), z_kpi=zK, z_library=z_lib, table_seconds=t_table, **extra)
+
+    score(pick_K, "sales")
+    U_weather = sum(table["weather"][j] for j in pick_K)
+    for eps in EPS[1:]:
+        info = {}
+        t = time.perf_counter()
+        picked = budget_design(table, zK, eps, incumbent=U_weather, info=info)
+        score(picked, f"budget {eps:g}", seconds=time.perf_counter() - t, kept=info["kept"])
+    for w in WEIGHTS[1:]:
+        comb = table["kpi"] + w * table["weather"]
+        pick_C, zC = solve_cover(table, comb)
+        score(pick_C, f"blend {w:g}")
+        reg = lambda p: max(sum(table["kpi"][j] for j in p) / zK, sum(comb[j] for j in p) / zC) - 1
+        info = {}
+        t = time.perf_counter()
+        picked, regret = minimax_design(table, w, zK, zC, incumbent=min(reg(pick_K), reg(pick_C)), info=info)
+        score(picked, f"minimax {w:g}", regret=regret, seconds=time.perf_counter() - t, kept=info["kept"],
+              regret_sales_design=reg(pick_K), regret_blend_design=reg(pick_C))
+
+
+def summarize_frontier(path):  # pragma: no cover - prints the study's table
+    recs = [json.loads(line) for line in open(path) if line.strip()]
+    gm = lambda v: math.exp(sum(math.log(a) for a in v) / len(v))
+    base = {r["seed"]: r for r in recs if r["arm"] == "sales"}
+    arms = list(dict.fromkeys(r["arm"] for r in recs))
+    gap = max(abs(r["z_kpi"] - r["z_library"]) / r["z_library"] for r in base.values())
+    print(f"{len(base)} seeds; sales-only MIP optimum against the library's exact design: largest relative "
+          f"difference {gap:.1e}")
+    print()
+    print("| arm | in-sample sales | in-sample weather | held-out sales | held-out temperature | held-out rainfall | "
+          "halves from the same communities | regret |")
+    print("|---|---|---|---|---|---|---|---|")
+    for arm in arms:
+        rs = [r for r in recs if r["arm"] == arm]
+        rat = lambda k: gm([r[k] / base[r["seed"]][k] for r in rs])
+        reg = f"{np.mean([r['regret'] for r in rs]):.3f}" if "regret" in rs[0] else ""
+        print(f"| {arm} | {gm([r['in_sales_ratio'] for r in rs]):.3f} | {rat('in_weather'):.3f} | "
+              f"{rat('out_sales'):.3f} | {rat('out_temperature'):.3f} | {rat('out_rainfall'):.3f} | "
+              f"{np.mean([r['balanced'] for r in rs]):.2f} | {reg} |")
+
+
+def run(seed, log):  # pragma: no cover - the study run itself, measured by its log
+    from mlsynth.utils.pangeo_helpers import columns
+    XD, XH, z = panel(seed)
+    sales_D, sales_H = prepare(XD, XH, 0.0)
+    _, ref_H = prepare(XD, XH, 1.0)  # held-out series at equal weight, for the weather costs
+    base = None
+    for w in WEIGHTS:
+        CD, _ = prepare(XD, XH, w)
+        t = time.perf_counter()
+        groups, d = columns.solve_exact(np.arange(N), stack(CD), Q)
+        secs = time.perf_counter() - t
+        costs = dict(in_sales=design_cost(sales_D[:, :, 0], groups), out_sales=design_cost(sales_H[:, :, 0], groups),
+                     out_temperature=design_cost(ref_H[:, :, 1], groups),
+                     out_rainfall=design_cost(ref_H[:, :, 2], groups))
+        if base is None:
+            base = costs
+        log(seed=seed, w=w, status=str(d.get("status")), groups=len(groups), seconds=secs,
+            same_community=same_community(groups, z), balanced=balanced_halves(groups, z), **costs,
+            **{f"{k}_ratio": costs[k] / base[k] for k in costs})
+
+
+def summarize(path):  # pragma: no cover - prints the study's table
+    recs = [json.loads(line) for line in open(path) if line.strip()]
+    gm = lambda v: math.exp(sum(math.log(a) for a in v) / len(v))
+    seeds = sorted({r["seed"] for r in recs})
+    print(f"{len(seeds)} seeds, {N} markets in {K} climate communities, Q = {Q}")
+    print()
+    print("| weather weight w | halves from the same communities | groups in one community | in-sample sales | held-out sales | held-out temperature | "
+          "held-out rainfall | lower held-out sales | seconds |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for w in WEIGHTS:
+        rs = [r for r in recs if r["w"] == w]
+        lower = sum(r["out_sales_ratio"] < 1 - 1e-9 for r in rs)
+        print(f"| {w} | {np.mean([r['balanced'] for r in rs]):.2f} | {np.mean([r['same_community'] for r in rs]):.2f} | {gm([r['in_sales_ratio'] for r in rs]):.3f} | "
+              f"{gm([r['out_sales_ratio'] for r in rs]):.3f} | {gm([r['out_temperature_ratio'] for r in rs]):.3f} | "
+              f"{gm([r['out_rainfall_ratio'] for r in rs]):.3f} | {lower} of {len(rs)} | "
+              f"{np.mean([r['seconds'] for r in rs]):.1f} |")
+
+
+def main(argv):  # pragma: no cover - entry point
+    sys.path.insert(0, argv[0])
+    if argv[1] == "--summary":
+        summarize(argv[2])
+        return
+    if argv[1] == "--frontier-summary":
+        summarize_frontier(argv[2])
+        return
+    for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
+        import os
+        os.environ.setdefault(v, "1")
+    frontier = argv[1] == "--frontier"
+    if frontier:
+        argv = argv[1:]
+    out, first, count = argv[1], int(argv[2]), int(argv[3])
+    fh = open(out, "a", buffering=1)
+    for seed in range(first, first + count):
+        (run_frontier if frontier else run)(seed, lambda **kw: fh.write(json.dumps(kw) + "\n"))
+        sys.stderr.write(f"seed {seed}\n")
+        sys.stderr.flush()
+
+
+if __name__ == "__main__":  # pragma: no cover - entry point
+    main(sys.argv[1:])

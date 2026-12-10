@@ -4285,9 +4285,55 @@ Recorded from discussion, not designed or measured.
   differs from the default when supergeo halves differ in size; the weight
   would then depend on the coin, so it needs the same treatment as the open
   question on weighted designs above.
-- Time-varying covariate paths. Each pre-period covariate path enters a group's
-  cost as a standardised, level-removed gap, weighted per covariate, chosen on
-  the held-out window. Still one precomputed cost per group.
+- Time-varying covariate paths, measured (2026-12-10; `covariate_paths.py`,
+  `covariate_paths_results/`), not built. Each market's sales, temperature
+  and rainfall paths are centred per market, scaled to sales' pooled sd,
+  weighted (sales 1, each weather series w) and stacked into the rows the
+  exact design scores. The scorer then gives the sum over series of w_v times
+  each series' squared gap, so the exact path and its certificate carry over
+  unchanged. Simulated panels: climate communities of 7 markets sharing
+  seasonal and weather-shock loadings in all three series, plus market-level
+  demand and masking factors in sales; design on 52 weeks, held out the next
+  52; 20 seeds.
+  - Blended weights, 28 markets in 4 communities, against the sales-only
+    design (geometric means): w = 0.25 costs 1.248 in-sample sales and 1.188
+    held-out sales, and brings held-out temperature and rainfall gaps to
+    0.467 and 0.529; w = 1 costs 1.651 and 1.462 for 0.368 and 0.371. Held-out
+    sales are lower on 3 and 1 of 20 seeds. On these panels sales already
+    carry the weather signal, so the weather paths buy weather balance and
+    not sales fit.
+  - Sales budget (an epsilon-constraint): the least weather cost among designs
+    whose sales cost is at most (1 + eps) z, z the sales-only optimum. 14
+    markets in 2 communities, Q = 2, every group and split enumerated (4,186
+    columns), exact-cover MIP after reduced-cost fixing against the sales
+    optimum. In-sample sales / in-sample weather / held-out sales / held-out
+    temperature / held-out rainfall: eps 1%: 1.000 / 0.948 / 1.007 / 0.951 /
+    0.944; 2%: 1.003 / 0.902 / 1.035 / 0.920 / 0.852; 5%: 1.018 / 0.830 /
+    1.049 / 0.848 / 0.756; 10%: 1.053 / 0.732 / 1.066 / 0.780 / 0.684. The
+    blend at w = 0.25 sits at 1.155 / 0.581 / 1.151 / 0.661 / 0.603. The
+    budget bounds the in-sample sales cost exactly; held-out sales rise with
+    it.
+  - Minimax regret: the design minimising max(sales / z_K, combined / z_C) - 1,
+    z_C the optimum of the blended cost at w. At w = 0.25 the regret is 0.069
+    on average, against 0.195 for the sales-only design and 0.167 for the
+    blend's own design under the other scenario, at 1.060 / 0.702 / 1.064 /
+    0.772 / 0.710; at w = 1, 0.167 against 0.647 and 0.468, at 1.134 / 0.605 /
+    1.150 / 0.692 / 0.620. It lands on the budget curve near eps 6% (w = 0.25)
+    and 13% (w = 1), the point where neither scenario gives up more than the
+    other.
+  - Pricing. Each arm's extra rows leave the pricing problem a blended cost:
+    with the cover's market duals, the budget row's dual mu prices a column at
+    weather + mu sales, and the two regret rows' duals at a fixed combination
+    of sales and weather. So column generation runs on the existing scorer at
+    the duals' weight, and the rows enter only the final MIP. At 28 markets the
+    budget MIP over all 71,631 columns ran past 9 minutes on one seed. At 14,
+    reduced-cost fixing keeps about half the columns for the budget arms and
+    all of them for minimax (its LP bound is near 0), and each arm solves in
+    2 to 4 s on average, 14 s at most.
+  - Not shown on these panels: a covariate path that improves held-out sales.
+    That needs weather information the sales path does not carry. Before a
+    build, the budget's eps (or w) is chosen on the held-out window with
+    eps = 0 among the candidates.
 - Size tiers, measured (2026-12-09; `size_tiers.py`), not built. Markets sorted
   by the standard deviation of their demeaned design-window path and cut into
   S tiers of near-equal count, each tier designed alone (Q = 2), against the

@@ -1,0 +1,206 @@
+import numpy as np
+import pytest
+from hypothesis import given, settings, strategies as st
+
+from benchmarks.studies.supergeo import covariate_paths as cp
+
+
+def test_panel_shapes_and_communities():
+    XD, XH, z = cp.panel(0)
+    assert XD.shape == (cp.N, cp.TD, 3) and XH.shape == (cp.N, cp.TH, 3)
+    assert np.all(np.isfinite(XD)) and np.all(np.isfinite(XH))
+    assert np.bincount(z).tolist() == [cp.N // cp.K] * cp.K
+
+
+def test_weight_zero_leaves_sales_alone():
+    XD, XH, _ = cp.panel(1)
+    CD, CH = cp.prepare(XD, XH, 0.0)
+    assert np.allclose(CD[:, :, 1:], 0) and np.allclose(CH[:, :, 1:], 0)
+    assert np.allclose(CD[:, :, 0], XD[:, :, 0] - XD[:, :, 0].mean(axis=1, keepdims=True))
+
+
+def test_prepare_refuses_a_negative_weight_and_a_constant_series():
+    XD, XH, _ = cp.panel(2)
+    with pytest.raises(ValueError, match="nonnegative"):
+        cp.prepare(XD, XH, -0.1)
+    XD[:, :, 2] = 7.0
+    with pytest.raises(ValueError, match="constant"):
+        cp.prepare(XD, XH, 1.0)
+
+
+def test_same_community_counts_groups_inside_one_community():
+    z = np.array([0, 0, 1, 1])
+    assert cp.same_community([{"members": [0, 1]}, {"members": [2, 3]}], z) == 1.0
+    assert cp.same_community([{"members": [0, 2]}, {"members": [1, 3]}], z) == 0.0
+    with pytest.raises(ValueError, match="no groups"):
+        cp.same_community([], z)
+
+
+def test_identical_halves_cost_nothing():
+    XD, XH, _ = cp.panel(3)
+    CD, _ = cp.prepare(XD, XH, 1.0)
+    Y = cp.stack(CD)
+    Y[1] = Y[0] + 5.0  # a level shift is removed
+    assert cp.gap_cost(Y, [0], [1]) == pytest.approx(0.0, abs=1e-9)
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.integers(0, 2**16), st.floats(0.0, 4.0), st.permutations(range(8)), st.integers(1, 2), st.integers(1, 2))
+def test_stacked_cost_is_the_weighted_sum_over_series(seed, w, perm, a, b):
+    rng = np.random.default_rng(seed)
+    XD = rng.normal(size=(8, 12, 3)) + rng.normal(0, 10, size=(8, 1, 3))
+    XH = rng.normal(size=(8, 6, 3))
+    CD, _ = cp.prepare(XD, XH, w)
+    side_a, side_b = list(perm[:a]), list(perm[a:a + b])
+    whole, parts = cp.stacked_cost(CD, side_a, side_b)
+    assert whole == pytest.approx(parts, rel=1e-9, abs=1e-9)
+    sales_only, _ = cp.stacked_cost(cp.prepare(XD, XH, 0.0)[0], side_a, side_b)
+    assert whole >= sales_only - 1e-9
+
+
+def test_balanced_halves_compares_the_halves_communities():
+    z = np.array([0, 0, 1, 1])
+    assert cp.balanced_halves([{"side_a": [0, 2], "side_b": [1, 3]}], z) == 1.0
+    assert cp.balanced_halves([{"side_a": [0, 1], "side_b": [2, 3]}], z) == 0.0
+    with pytest.raises(ValueError, match="no groups"):
+        cp.balanced_halves([], z)
+
+
+# ---- the budget and minimax-regret arms ----------------------------------------------------------------------
+
+def _small(seed=0, n=6, T=10):
+    rng = np.random.default_rng(seed)
+    return rng.normal(size=(n, T)), rng.normal(size=(n, 2 * T))
+
+
+def _brute(n, table, objective, feasible=lambda idx: True):
+    """Every exact cover of range(n) by the table's columns, the best by ``objective``."""
+    best = None
+
+    def rec(left, picked):
+        nonlocal best
+        if not left:
+            if feasible(picked):
+                v = objective(picked)
+                if best is None or v < best[0] - 1e-12:
+                    best = (v, list(picked))
+            return
+        u = min(left)
+        for j in range(len(table["members"])):
+            m = set(table["members"][j])
+            if u in m and m <= left:
+                rec(left - m, picked + [j])
+    rec(set(range(n)), [])
+    return best
+
+
+def test_column_table_counts_and_costs():
+    S, W = _small()
+    t = cp.column_table(S, W)
+    assert len(t["members"]) == 15 + 3 * 20 + 3 * 15  # pairs; triples x 3 splits; quads x 3 two-two splits
+    for j in range(0, len(t["members"]), 7):
+        a, b = t["side_a"][j], t["side_b"][j]
+        assert 1 <= len(a) <= 2 and 1 <= len(b) <= 2 and sorted(a + b) == sorted(t["members"][j])
+        assert t["kpi"][j] == pytest.approx(cp.gap_cost(S, a, b))
+        assert t["weather"][j] == pytest.approx(cp.gap_cost(W, a, b))
+
+
+def test_column_table_refuses_mismatched_markets():
+    S, W = _small()
+    with pytest.raises(ValueError, match="markets"):
+        cp.column_table(S, W[:-1])
+
+
+def test_cover_minimises_like_brute_force():
+    S, W = _small(1)
+    t = cp.column_table(S, W)
+    picked, value = cp.solve_cover(t, t["kpi"])
+    ref = _brute(6, t, lambda p: sum(t["kpi"][j] for j in p))
+    assert value == pytest.approx(ref[0])
+    assert sorted(u for j in picked for u in t["members"][j]) == list(range(6))
+
+
+def test_budget_arm_respects_the_budget_and_matches_brute_force():
+    S, W = _small(2)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    for eps in (0.0, 0.05, 0.5):
+        picked = cp.budget_design(t, zK, eps)
+        assert sum(t["kpi"][j] for j in picked) <= (1 + eps) * zK * (1 + 1e-9)
+        ref = _brute(6, t, lambda p: sum(t["weather"][j] for j in p),
+                     lambda p: sum(t["kpi"][j] for j in p) <= (1 + eps) * zK * (1 + 1e-9))
+        assert sum(t["weather"][j] for j in picked) == pytest.approx(ref[0])
+
+
+def test_budget_refuses_a_negative_tolerance():
+    S, W = _small()
+    t = cp.column_table(S, W)
+    with pytest.raises(ValueError, match="nonnegative"):
+        cp.budget_design(t, 1.0, -0.01)
+
+
+def test_minimax_regret_matches_brute_force():
+    S, W = _small(3)
+    t = cp.column_table(S, W)
+    w = 1.0
+    comb = t["kpi"] + w * t["weather"]
+    zK, zC = cp.solve_cover(t, t["kpi"])[1], cp.solve_cover(t, comb)[1]
+    picked, regret = cp.minimax_design(t, w, zK, zC)
+    r = lambda p: max(sum(t["kpi"][j] for j in p) / zK, sum(comb[j] for j in p) / zC) - 1
+    assert regret == pytest.approx(r(picked), abs=1e-9)
+    assert regret == pytest.approx(_brute(6, t, r)[0], abs=1e-9)
+    assert regret >= -1e-12
+
+
+@settings(max_examples=15, deadline=None)
+@given(st.integers(0, 2**16), st.lists(st.floats(0.0, 1.0), min_size=2, max_size=4, unique=True))
+def test_a_larger_budget_never_buys_less_balance(seed, epss):
+    S, W = _small(seed)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    vals = []
+    for eps in sorted(epss):
+        picked = cp.budget_design(t, zK, eps)
+        assert sum(t["kpi"][j] for j in picked) <= (1 + eps) * zK * (1 + 1e-9)
+        vals.append(sum(t["weather"][j] for j in picked))
+    assert all(b <= a + 1e-9 * max(1.0, a) for a, b in zip(vals, vals[1:]))
+
+
+# ---- reduced-cost fixing before the MIP ------------------------------------------------------------------------
+
+@settings(max_examples=15, deadline=None)
+@given(st.integers(0, 2**16), st.floats(0.0, 0.5))
+def test_fixing_against_an_incumbent_keeps_the_budget_optimum(seed, eps):
+    S, W = _small(seed)
+    t = cp.column_table(S, W)
+    pick_K, zK = cp.solve_cover(t, t["kpi"])
+    U = sum(t["weather"][j] for j in pick_K)  # the sales optimum is inside every budget
+    info = {}
+    fixed = cp.budget_design(t, zK, eps, incumbent=U, info=info)
+    plain = cp.budget_design(t, zK, eps)
+    assert sum(t["weather"][j] for j in fixed) == pytest.approx(sum(t["weather"][j] for j in plain), abs=1e-9)
+    assert 0 < info["kept"] <= len(t["members"])
+
+
+@settings(max_examples=15, deadline=None)
+@given(st.integers(0, 2**16), st.floats(0.1, 3.0))
+def test_fixing_against_an_incumbent_keeps_the_minimax_optimum(seed, w):
+    S, W = _small(seed)
+    t = cp.column_table(S, W)
+    comb = t["kpi"] + w * t["weather"]
+    pK, zK = cp.solve_cover(t, t["kpi"])
+    pC, zC = cp.solve_cover(t, comb)
+    reg = lambda p: max(sum(t["kpi"][j] for j in p) / zK, sum(comb[j] for j in p) / zC) - 1
+    info = {}
+    _, r_fixed = cp.minimax_design(t, w, zK, zC, incumbent=min(reg(pK), reg(pC)), info=info)
+    _, r_plain = cp.minimax_design(t, w, zK, zC)
+    assert r_fixed == pytest.approx(r_plain, abs=1e-9)
+    assert 0 < info["kept"] <= len(t["members"])
+
+
+def test_an_incumbent_below_the_optimum_is_refused():
+    S, W = _small(4)
+    t = cp.column_table(S, W)
+    pick_K, zK = cp.solve_cover(t, t["kpi"])
+    with pytest.raises(ValueError, match="incumbent"):
+        cp.budget_design(t, zK, 0.1, incumbent=-1.0)
