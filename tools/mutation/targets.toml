@@ -33874,6 +33874,24 @@ timeout = 900.0
   replace = "             **covers)"
   models = "a branched node that does not say which children it pushed, so the tree cannot be rebuilt from the trace"
 
+  [[target.mutant]]
+  id = "budget-filter-ignores-reduced-costs"
+  find = "    bound = lp + r + (neg.sum() - neg)"
+  replace = "    bound = lp + 0.0 * r"
+  models = "the budget filter keeps every group under the cap alone, dropping only those, as a plain bound check would"
+
+  [[target.mutant]]
+  id = "budget-filter-keeps-the-wrong-side"
+  find = "    kept = np.flatnonzero((bound <= cap + margin) & (kpi <= cap + margin))"
+  replace = "    kept = np.flatnonzero((bound >= cap - margin) & (kpi <= cap + margin))"
+  models = "the filter's inequality reversed, so it drops the groups designs under the cap need"
+
+  [[target.mutant]]
+  id = "budget-filter-without-a-margin"
+  find = "    kept = np.flatnonzero((bound <= cap + margin) & (kpi <= cap + margin))"
+  replace = "    kept = np.flatnonzero((bound < cap - margin) & (kpi <= cap + margin))"
+  models = "a group whose bound equals the cap, the optimum's own group when the cap binds, dropped"
+
 [[target]]
 name = "supergeo-covariate-paths-trace"
 module-path = "benchmarks/studies/supergeo/covariate_paths.py"

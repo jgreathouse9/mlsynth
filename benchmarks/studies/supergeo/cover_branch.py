@@ -136,6 +136,36 @@ def _splits(pos, q):
                 yield A, B
 
 
+def budget_columns(table, cap):
+    """The groups that can be in an exact cover whose sales cost is at most ``cap``: reduced-cost fixing on the
+    sales row (Conforti, Cornuejols and Zambelli 2014, section 9.2, applied to the budget row in place of the
+    objective). With y the duals of the cover rows in the sales-only LP and r = kpi - A'y, every cover p has sales
+    cost 1'y + sum of r over p, so a group j with 1'y + r_j + (the negative r of the others) above the cap is in no
+    such cover. Duals need not be optimal for this to hold, only finite; the bound is loosened by a rounding
+    margin of 1e-9 of the magnitudes summed (a study margin, not a certified bound). Returns ``kept`` (ascending
+    column indices), ``lp`` (the LP value 1'y) and ``margin``."""
+    from scipy.optimize import linprog
+    if not (cap == cap) or cap < 0:
+        raise ValueError("the budget cap must be a nonnegative number")
+    kpi = np.asarray(table["kpi"], float)
+    m = kpi.size
+    if cap == np.inf:
+        return {"kept": np.arange(m), "lp": -np.inf, "margin": 0.0}
+    A = cp._cover_matrix(table).tocsc()
+    res = linprog(kpi, A_eq=A, b_eq=np.ones(A.shape[0]), bounds=(0, 1), method="highs")
+    if res.status != 0:  # pragma: no cover - the table holds every pair, so the cover LP is feasible and bounded
+        raise RuntimeError(f"the sales LP did not solve: {res.message}")
+    y = np.asarray(res.eqlin.marginals, float)
+    r = kpi - A.T @ y
+    neg = np.minimum(r, 0.0)
+    lp = float(y.sum())
+    bound = lp + r + (neg.sum() - neg)
+    margin = 1e-9 * (abs(cap) + float(np.abs(y).sum()) + float(np.abs(kpi).max()) + float(np.abs(neg).sum()))
+    kept = np.flatnonzero((bound <= cap + margin) & (kpi <= cap + margin))
+    return {"kept": kept, "lp": lp, "margin": margin}
+
+
+
 @contextlib.contextmanager
 def blocking(cons):
     """Inside the block, the library scorer gives every group that breaks a constraint on whole groups

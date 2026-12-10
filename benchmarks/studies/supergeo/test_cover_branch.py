@@ -399,3 +399,56 @@ def test_every_solve_is_preceded_by_its_start():
     lib = [e for e in events if e["event"] in ("solve_start", "solve")]
     assert lib and [e["event"] for e in lib] == ["solve_start", "solve"] * (len(lib) // 2)
     assert all(a["mu"] == b["mu"] and a["node"] == b["node"] for a, b in zip(lib[::2], lib[1::2]))
+
+
+def _covers(n, table):
+    """Every exact cover of range(n) by the table's columns."""
+    out = []
+    _brute(n, table, lambda p: 0.0, feasible=lambda p: out.append(list(p)) or False)
+    return out
+
+
+@settings(max_examples=25, deadline=None)
+@given(st.integers(0, 10_000), st.sampled_from([0.0, 0.01, 0.05, 0.2, 1.0]), st.sampled_from([6, 8]))
+def test_the_budget_filter_keeps_every_group_of_every_design_under_the_cap(seed, eps, n):
+    """Reduced-cost fixing on the sales row: a group the filter drops is in no exact cover whose sales cost is at
+    most the cap, so the budget optimum over the kept groups is the optimum over all of them."""
+    S, W = _small(seed, n=n)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    kept = set(cb.budget_columns(t, cap)["kept"].tolist())
+    for p in _covers(n, t):
+        if sum(t["kpi"][j] for j in p) <= cap:
+            assert set(p) <= kept
+
+
+def test_the_budget_filter_drops_most_groups_and_reports_its_lp():
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, 0.01)
+    out = cb.budget_columns(t, cap)
+    m = len(t["members"])
+    assert 0 < out["kept"].size < m and out["lp"] <= zK + 1e-9 * zK
+    assert np.all(np.asarray(t["kpi"])[out["kept"]] <= cap)
+    assert out["kept"].size < int((np.asarray(t["kpi"]) <= cap).sum())  # more than the groups over the cap alone
+    assert np.all(np.diff(out["kept"]) > 0)
+
+
+def test_a_cap_below_the_sales_lp_keeps_nothing():
+    S, W = _small(1, n=6)
+    t = cp.column_table(S, W)
+    out = cb.budget_columns(t, 0.5 * cb.budget_columns(t, 1e12)["lp"])
+    assert out["kept"].size == 0
+
+
+def test_an_infinite_cap_keeps_every_group():
+    S, W = _small(2, n=6)
+    t = cp.column_table(S, W)
+    assert cb.budget_columns(t, np.inf)["kept"].size == len(t["members"])
+
+
+@pytest.mark.parametrize("cap", [np.nan, -1.0])
+def test_the_budget_filter_refuses_a_bad_cap(cap):
+    S, W = _small(0, n=6)
+    with pytest.raises(ValueError, match="cap"):
+        cb.budget_columns(cp.column_table(S, W), cap)
