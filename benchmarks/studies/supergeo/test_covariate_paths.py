@@ -409,6 +409,18 @@ def test_lagrangian_on_the_library_search_matches_the_mip(seed, eps):
     assert cp.design_cost(W, groups) == pytest.approx(lib["incumbent_weather"])
 
 
+@settings(max_examples=20, deadline=None)
+@given(st.integers(0, 2**16), st.floats(0.0, 0.5))
+def test_lagrangian_rows_is_certified_when_every_solve_is_proved(seed, eps):
+    """The library's search proves every cover at 8 markets, and its dual bound can sit a rounding error below
+    the cover's recomputed cost; a proved solve is certified all the same."""
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    cap = (1 + eps) * zK * (1 + 1e-12) + 1e-12
+    assert cp.lagrangian_budget_rows(S, W, cap)["certified"]
+
+
 def test_lagrangian_rows_refuses_mismatched_markets_and_a_cap_below_the_sales_optimum():
     S, W = _small(12, n=8)
     with pytest.raises(ValueError, match="markets"):
@@ -460,3 +472,22 @@ def test_a_cache_shares_subproblems_across_caps():
     assert again["bound"] == first["bound"] and again["incumbent_weather"] == first["incumbent_weather"]
     other = cp.lagrangian_budget_rows(S, W, 1.1 * zK, cache=cache)
     assert other["solved"] <= other["subproblems"] - 2  # mu = 0 and the sales-only cover are cached
+
+
+def test_lagrangian_rows_reads_an_unproved_solve_from_its_dual_bound(monkeypatch):
+    """A solve that stops at its node limit is not certified, and its g(mu) comes from the dual bound."""
+    from mlsynth.utils.pangeo_helpers import columns
+    S, W = _small(5, n=8)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    exact = cp.lagrangian_budget_rows(S, W, 1.2 * zK)
+    real = columns.solve_exact
+
+    def stopped(*a, **k):
+        g, d = real(*a, **k)
+        return g, {**d, "status": "node_limit", "dual_bound": 0.5 * float(d["dual_bound"])}
+
+    monkeypatch.setattr(columns, "solve_exact", stopped)
+    loose = cp.lagrangian_budget_rows(S, W, 1.2 * zK)
+    assert exact["certified"] and not loose["certified"]
+    assert loose["bound"] < exact["bound"]

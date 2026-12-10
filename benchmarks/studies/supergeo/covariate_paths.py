@@ -418,7 +418,9 @@ def lagrangian_budget_rows(S, W, cap, max_steps=200, cache=None):
     fits one level per stacked row, and each gap cost here fits one per block, so each block is centred per
     market first: centring leaves every gap cost unchanged (each removes its level) and makes the stacked
     row's fitted level zero, so the stacked cost is the weighted sum. Each solve's certified lower bound is the
-    library's ``dual_bound`` (below the design's cost when its proof stops at a node limit). A ``cache`` dict
+    design's own cost when the search proved it optimal, and the library's ``dual_bound`` otherwise (below the
+    design's cost when its proof stops at a node limit; on a proved design it can sit a rounding error below the
+    cost recomputed here, which would read as an unproved solve). A ``cache`` dict
     shared across calls on the same rows keeps every solve by its mu, so caps on one panel share them;
     ``solved`` counts the solves this call made. The incumbent is a list of groups."""
     from mlsynth.utils.pangeo_helpers import columns
@@ -439,7 +441,8 @@ def lagrangian_budget_rows(S, W, cap, max_steps=200, cache=None):
             g, diag = columns.solve_exact(idx, np.ascontiguousarray(Y), Q)
             W_g, K_g = design_cost(W, g), design_cost(S, g)
             value = K_g if mu is None else W_g + mu * K_g
-            cache[key] = (g, W_g, K_g, min(value, float(diag.get("dual_bound", value))))
+            proved = diag.get("status") == "optimal"
+            cache[key] = (g, W_g, K_g, value if proved else min(value, float(diag.get("dual_bound", value))))
             solved[0] += 1
         return cache[key]
     out = _lagrangian(sub, cap, max_steps)
