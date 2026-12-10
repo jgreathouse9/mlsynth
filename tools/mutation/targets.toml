@@ -33935,6 +33935,24 @@ timeout = 900.0
   models = "the node's own fixing computed and dropped, the search given only the root filter"
 
   [[target.mutant]]
+  id = "child-screen-starts-from-the-root"
+  find = "groups=kept.get(key[:-1], groups), max_steps=max_steps,"
+  replace = "groups=groups, max_steps=max_steps,"
+  models = "every screen given the root's groups, the parent's fixing computed and thrown away"
+
+  [[target.mutant]]
+  id = "child-screen-keyed-by-its-own-constraints"
+  find = "groups=kept.get(key[:-1], groups), max_steps=max_steps,"
+  replace = "groups=kept.get(key, groups), max_steps=max_steps,"
+  models = "the parent looked up under the child's own constraints, which no node has stored yet, so every child starts from the root"
+
+  [[target.mutant]]
+  id = "open-node-groups-not-stored"
+  find = "        kept[tuple(tuple(c) for c in cons)] = out[\"groups\"]\n"
+  replace = ""
+  models = "an open node's groups never stored, so its children find no parent and start from the root"
+
+  [[target.mutant]]
   id = "weather-only-solve-filtered"
   find = "        if mu == 0.0:\n            with blocking(cons):\n                return free(mu)\n"
   replace = ""

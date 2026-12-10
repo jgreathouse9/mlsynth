@@ -728,3 +728,72 @@ def test_the_weather_only_solve_keeps_the_node_constraints():
         pass
     first = next(e for e in events if e["event"] == "solve")
     assert first["mu"] == 0.0 and first["weather"] == pytest.approx(want[1], rel=1e-12)
+
+
+# ---- nested screens: a child's screen starts from its parent's groups ----
+
+def _recording_screen(monkeypatch):
+    calls = []
+    real = cb._screen
+
+    def rec(table, cap, cons, groups=None):
+        out = real(table, cap, cons, groups)
+        calls.append({"cons": tuple(tuple(c) for c in cons), "given": groups, "kept": out.get("groups")})
+        return out
+    monkeypatch.setattr(cb, "_screen", rec)
+    return calls
+
+
+def test_a_child_screen_is_given_its_parents_groups(monkeypatch):
+    """Each child's region lies inside its parent's, so every cover under the cap there uses only groups the
+    parent's fixing kept, and the child's screen searches inside them."""
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.05)[1]
+    calls = _recording_screen(monkeypatch)
+    root = cb.budget_groups(t, cap)
+    cb.branch_and_bound(cb.nested_node(S, W, t, cap, groups=root), cap)
+    by_cons = {c["cons"]: c for c in calls}
+    assert calls[0]["cons"] == () and calls[0]["given"] == root
+    children = [c for c in calls if c["cons"]]
+    assert children, "the search did not branch"
+    for c in children:
+        parent = by_cons[c["cons"][:-1]]
+        assert c["given"] == parent["kept"]
+        if c["kept"] is not None:
+            assert c["kept"] <= parent["kept"]
+
+
+def test_a_nested_screen_without_root_groups_starts_from_every_group(monkeypatch):
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.05)[1]
+    calls = _recording_screen(monkeypatch)
+    cb.nested_node(S, W, t, cap)([], None)
+    assert calls[0]["given"] is None
+
+
+def test_a_nested_screen_records_the_groups_it_was_given():
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.05)[1]
+    root = cb.budget_groups(t, cap)
+    events = []
+    cb.nested_node(S, W, t, cap, groups=root)([], events.append)
+    first = events[0]
+    assert first["event"] == "screen" and first["given_groups"] == len(root) >= first["kept_groups"]
+    events = []
+    cb.nested_node(S, W, t, cap)([], events.append)
+    assert events[0]["given_groups"] is None
+
+
+@settings(max_examples=8, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.0, 0.01, 0.05, 0.10]))
+def test_the_nested_screened_branch_and_bound_matches_the_mip(seed, eps):
+    """Inheriting the parent's groups drops no cover under the cap: the search proves the MIP's optimum."""
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, eps))
+    out = cb.branch_and_bound(cb.nested_node(S, W, t, cap, groups=cb.budget_groups(t, cap)), cap)
+    assert out["proved"] and out["weather"] == pytest.approx(opt, abs=1e-7 * max(1.0, opt))

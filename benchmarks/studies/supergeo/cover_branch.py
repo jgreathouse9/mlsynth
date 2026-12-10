@@ -260,17 +260,36 @@ def screen(table, cap, cons, groups=None):
     return out
 
 
-def screened_node(S, W, table, cap, cons, groups=None, max_steps=200, trace=None):
+def screened_node(S, W, table, cap, cons, groups=None, max_steps=200, trace=None, kept=None):
     """``rows_node`` behind the node screen: a node the screen closes raises without a library solve, and an open
-    one blocks the groups the screen's fixing drops. ``trace`` receives a "screen" event first."""
+    one blocks the groups the screen's fixing drops. ``trace`` receives a "screen" event first, with the number
+    of groups the screen was given (``given_groups``, None for every group). With ``kept`` (a dict), an open
+    node's groups are stored under its constraints as a tuple."""
     out = _screen(table, cap, cons, groups)
     if trace is not None:
-        trace({"event": "screen", **{k: v for k, v in out.items() if k != "groups"}})
+        trace({"event": "screen", "given_groups": None if groups is None else len(groups),
+               **{k: v for k, v in out.items() if k != "groups"}})
     if out["outcome"] == "infeasible":
         raise Infeasible("no fractional cover obeys the node's constraints")
     if out["outcome"] == "over_cap":
         raise cp.OverCap(f"the node's sales LP is over the cap {cap}")
+    if kept is not None:
+        kept[tuple(tuple(c) for c in cons)] = out["groups"]
     return rows_node(S, W, cap, cons, max_steps=max_steps, trace=trace, groups=out["groups"])
+
+
+def nested_node(S, W, table, cap, groups=None, max_steps=200):
+    """A ``branch_and_bound`` node whose screen starts from its parent's groups (the root's from ``groups``). A
+    child's constraints are its parent's plus one, so its covers are among the parent's, and every one of them
+    under the cap uses only groups the parent's fixing kept: the child's fixing runs inside that set, at its own
+    duals, and the sets are nested down the tree."""
+    kept = {}
+
+    def node(cons, trace=None):
+        key = tuple(tuple(c) for c in cons)
+        return screened_node(S, W, table, cap, cons, groups=kept.get(key[:-1], groups), max_steps=max_steps,
+                             trace=trace, kept=kept)
+    return node
 
 
 def budget_groups(table, cap):
@@ -469,7 +488,7 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
 
 
 def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, trace_dir=None,  # pragma: no cover - the study run itself, measured by its log
-        filtered=False, screened=False):
+        filtered=False, screened=False, nested=False):
     """The budget arm by branch and bound on the library search, on ``covariate_paths``' panels (14 markets in 2
     communities, compared with the MIP optimum in ``l*.jsonl``; or 28 in 4, with n = N, k = K), one record per
     cap in ``log`` and one line per node in the open file ``progress``. With ``trace_dir`` (gitignored
@@ -477,7 +496,8 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
     to parquet after each cap, and the library search's own log to ``library_<n>_<seed>.log``. With
     ``filtered``, every node blocks the groups ``budget_groups`` rules out at the cap (arm ``filtered``); with
     ``screened``, every node goes through ``screened_node`` first (arm ``screened``, given the filter's groups
-    when both are on)."""
+    when both are on); with ``nested``, through ``nested_node``, each screen given its parent's groups (arm
+    ``nested``)."""
     import json
     import logging
     import os
@@ -498,8 +518,8 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
     S, Wr = CD[:, :, 0], cp.stack(CD[:, :, 1:])
     columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)
     zK = cp.design_cost(S, columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)[0])
-    table = cp.column_table(S, Wr) if filtered or screened else None
-    name = "screened" if screened else "filtered" if filtered else "branch"
+    table = cp.column_table(S, Wr) if filtered or screened or nested else None
+    name = "nested" if nested else "screened" if screened else "filtered" if filtered else "branch"
     try:
         for eps in cp.EPS[1:]:
             cap = (1 + eps) * zK * (1 + 1e-12) + 1e-12
@@ -527,8 +547,12 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
                     trace({"event": "filter", "kept_groups": kept, "groups": len(table["members"]),
                            "seconds": t_filter})
 
+            nest = nested_node(S, Wr, table, cap, groups=groups) if nested else None
+
             def node(cons, tr):
-                if screened:
+                if nested:
+                    out = nest(cons, tr)
+                elif screened:
                     out = screened_node(S, Wr, table, cap, cons, groups=groups, trace=tr)
                 else:
                     out = rows_node(S, Wr, cap, cons, trace=tr, groups=groups)
@@ -570,4 +594,5 @@ if __name__ == "__main__":  # pragma: no cover - entry point
             fh.flush()
         for s in seeds:
             run(s, log, prog, n=n, k=k, node_limit=limit, trace_dir=trace_dir,
-                filtered=os.environ.get("CB_FILTERED") == "1", screened=os.environ.get("CB_SCREEN") == "1")
+                filtered=os.environ.get("CB_FILTERED") == "1", screened=os.environ.get("CB_SCREEN") == "1",
+                nested=os.environ.get("CB_NESTED") == "1")
