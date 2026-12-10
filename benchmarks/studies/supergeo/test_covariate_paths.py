@@ -254,3 +254,84 @@ def test_pruned_table_keeps_every_arms_optimum(seed, eps, w):
     zC = cp.solve_cover(t, combt)[1]
     assert cp.solve_cover(p, combp)[1] == pytest.approx(zC, abs=1e-9)
     assert cp.minimax_design(p, w, zK, zC)[1] == pytest.approx(cp.minimax_design(t, w, zK, zC)[1], abs=1e-9)
+
+
+# ---- minimax regret as a descent over capped problems ---------------------------------------------------------
+
+def test_capped_design_matches_the_budget_arm():
+    S, W = _small(6)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    for eps in (0.0, 0.1):
+        cap = (1 + eps) * zK * (1 + 1e-12) + 1e-12
+        got = cp.capped_design(t, t["weather"], t["kpi"], cap)
+        want = cp.budget_design(t, zK, eps)
+        assert sum(t["weather"][j] for j in got) == pytest.approx(sum(t["weather"][j] for j in want), abs=1e-12)
+
+
+def test_capped_design_reports_no_cover_below_the_cutoff_or_under_the_cap():
+    S, W = _small(7)
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    zW = cp.solve_cover(t, t["weather"])[1]
+    assert cp.capped_design(t, t["weather"], t["kpi"], 10 * zK, cutoff=0.5 * zW, info={}) is None
+    assert cp.capped_design(t, t["weather"], t["kpi"], 0.5 * zK) is None
+    assert cp.capped_design(t, t["weather"], t["kpi"], 0.5 * zK, cutoff=10 * zW, info={}) is None
+
+
+def test_minimax_descent_matches_brute_force_and_counts_its_steps():
+    S, W = _small(3)
+    t = cp.column_table(S, W)
+    w = 1.0
+    comb = t["kpi"] + w * t["weather"]
+    pK, zK = cp.solve_cover(t, t["kpi"])
+    zC = cp.solve_cover(t, comb)[1]
+    info = {}
+    picked, regret = cp.minimax_descent(t, w, zK, zC, pK, info=info)
+    r = lambda p: max(sum(t["kpi"][j] for j in p) / zK, sum(comb[j] for j in p) / zC) - 1
+    assert regret == pytest.approx(r(picked), abs=1e-12)
+    assert regret == pytest.approx(_brute(6, t, r)[0], abs=1e-5)
+    assert info["steps"] >= 1 and len(info["kept"]) == info["steps"]
+    assert sorted(u for j in picked for u in t["members"][j]) == list(range(6))
+
+
+def test_minimax_descent_from_the_optimum_stops_after_one_step():
+    S, W = _small(8)
+    t = cp.column_table(S, W)
+    comb = t["kpi"] + 0.5 * t["weather"]
+    zK, zC = cp.solve_cover(t, t["kpi"])[1], cp.solve_cover(t, comb)[1]
+    best, r_best = cp.minimax_design(t, 0.5, zK, zC)
+    info = {}
+    _, r = cp.minimax_descent(t, 0.5, zK, zC, best, info=info)
+    assert r == pytest.approx(r_best, abs=1e-5) and info["steps"] == 1
+
+
+def test_minimax_descent_raises_when_a_step_does_not_improve():
+    S, W = _small(0)
+    t = cp.pareto_columns(cp.column_table(S, W))
+    comb = t["kpi"] + t["weather"]
+    pK, zK = cp.solve_cover(t, t["kpi"])
+    zC = cp.solve_cover(t, comb)[1]
+    with pytest.raises(RuntimeError, match="did not lower the regret"):
+        cp.minimax_descent(t, 1.0, zK, zC, pK, rel=0.0)
+
+
+def test_minimax_descent_refuses_a_start_that_is_not_a_cover():
+    S, W = _small()
+    t = cp.column_table(S, W)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    with pytest.raises(ValueError, match="exact cover"):
+        cp.minimax_descent(t, 1.0, zK, zK, [0])
+
+
+@settings(max_examples=15, deadline=None)
+@given(st.integers(0, 2**16), st.floats(0.1, 3.0), st.booleans())
+def test_minimax_descent_reaches_the_minimax_optimum(seed, w, from_blend):
+    S, W = _small(seed)
+    t = cp.pareto_columns(cp.column_table(S, W))
+    comb = t["kpi"] + w * t["weather"]
+    pK, zK = cp.solve_cover(t, t["kpi"])
+    pC, zC = cp.solve_cover(t, comb)
+    _, r_mip = cp.minimax_design(t, w, zK, zC)
+    _, r = cp.minimax_descent(t, w, zK, zC, pC if from_blend else pK)
+    assert r_mip - 1e-9 <= r <= r_mip + 1e-5 * (1 + r_mip)

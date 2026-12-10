@@ -199,9 +199,10 @@ def _cover_matrix(table):
     return csc_matrix((np.ones(len(rows)), (rows, cols)), shape=(table["n"], len(table["members"])))
 
 
-def _milp(c, A_eq, extra=None, ncols=None):
+def _milp(c, A_eq, extra=None, ncols=None, none_if_infeasible=False):
     """Minimise c @ v over binary column choices (plus any continuous tail of ``c`` past ``ncols``) with each
-    market covered once and the ``extra`` rows (A, upper bounds) held."""
+    market covered once and the ``extra`` rows (A, upper bounds) held. With ``none_if_infeasible``, a problem
+    with no feasible cover returns (None, result)."""
     from scipy.optimize import Bounds, LinearConstraint, milp
     from scipy.sparse import hstack, csc_matrix
     nv = c.size
@@ -214,17 +215,21 @@ def _milp(c, A_eq, extra=None, ncols=None):
     upper = np.r_[np.ones(ncols), np.full(nv - ncols, np.inf)]
     res = milp(c, constraints=cons, integrality=integrality, bounds=Bounds(0, upper),
                options={"mip_rel_gap": 0.0})
+    if none_if_infeasible and res.status == 2:
+        return None, res
     if not res.success:
         raise RuntimeError(f"the cover MIP failed: {res.message}")
     picked = [j for j in range(ncols) if res.x[j] > 0.5]
     return picked, res
 
 
-def _fixed_milp(c, A_eq, extra, ncols, incumbent, info):
+def _fixed_milp(c, A_eq, extra, ncols, incumbent, info, none_if_above=False):
     """``_milp`` after reduced-cost fixing: the LP relaxation over every column gives the bound L and each
     column's reduced cost d_j; a cover using column j costs at least L + d_j, so a column with
     d_j > incumbent - L cannot be in a cover better than the incumbent and is left out of the MIP. Raises when the
-    incumbent lies below L, since no cover attains it. Records the columns kept in ``info``."""
+    incumbent lies below L, since no cover attains it. With ``none_if_above``, the incumbent is a cutoff no known
+    cover need attain: an infeasible LP, an L above the cutoff, or no feasible cover among the kept columns
+    returns None. Records the columns kept in ``info``."""
     from scipy.optimize import linprog
     from scipy.sparse import hstack, csc_matrix
     nv = c.size
@@ -232,10 +237,16 @@ def _fixed_milp(c, A_eq, extra, ncols, incumbent, info):
     upper = np.r_[np.ones(ncols), np.full(nv - ncols, np.inf)]
     lp = linprog(c, A_ub=extra[0] if extra is not None else None, b_ub=extra[1] if extra is not None else None,
                  A_eq=A, b_eq=np.ones(A.shape[0]), bounds=np.c_[np.zeros(nv), upper], method="highs")
+    if none_if_above and lp.status == 2:
+        info["kept"], info["lp_bound"] = 0, np.inf
+        return None, lp
     if not lp.success:
         raise RuntimeError(f"the cover LP failed: {lp.message}")
     L = float(lp.fun)
     tol = 1e-9 * max(1.0, abs(L), abs(incumbent))
+    if none_if_above and incumbent < L:
+        info["kept"], info["lp_bound"] = 0, L
+        return None, lp
     if incumbent < L - tol:
         raise ValueError(f"the incumbent {incumbent} lies below the LP bound {L}")
     d = c - A.T @ lp.eqlin.marginals
@@ -245,7 +256,9 @@ def _fixed_milp(c, A_eq, extra, ncols, incumbent, info):
     info["kept"], info["lp_bound"] = int(keep.size), L
     sub = np.r_[keep, np.arange(ncols, nv)]
     sub_extra = None if extra is None else (csc_matrix(extra[0])[:, sub], extra[1])
-    picked, res = _milp(c[sub], A_eq[:, keep], sub_extra, ncols=keep.size)
+    picked, res = _milp(c[sub], A_eq[:, keep], sub_extra, ncols=keep.size, none_if_infeasible=none_if_above)
+    if picked is None:
+        return None, res
     return [int(keep[j]) for j in picked], res
 
 
@@ -289,6 +302,56 @@ def minimax_design(table, w, z_kpi, z_comb, incumbent=None, info=None):
     k, cc = sum(table["kpi"][j] for j in picked), sum(comb[j] for j in picked)
     return picked, max(k / z_kpi, cc / z_comb) - 1.0
 
+
+
+def capped_design(table, objective, cap_cost, cap, cutoff=None, info=None):
+    """The exact cover of least ``objective`` among those whose ``cap_cost`` is at most ``cap``, or None when
+    there is none. With a ``cutoff``, columns are fixed out by reduced cost against it first, and None also
+    means no cover under the cap has an objective at most the cutoff."""
+    from scipy.sparse import csr_matrix
+    objective = np.asarray(objective, float)
+    extra = (csr_matrix(np.asarray(cap_cost, float)[None, :]), np.array([cap]))
+    if cutoff is None:
+        picked, _ = _milp(objective, _cover_matrix(table), extra=extra, none_if_infeasible=True)
+        return picked
+    picked, _ = _fixed_milp(objective, _cover_matrix(table), extra, len(table["members"]), cutoff,
+                            info if info is not None else {}, none_if_above=True)
+    if picked is None or sum(objective[j] for j in picked) > cutoff:
+        return None
+    return picked
+
+
+def minimax_descent(table, w, z_kpi, z_comb, start, info=None, rel=1e-6):
+    """The minimax-regret cover of ``minimax_design``, found as a descent over capped problems instead of one MIP
+    over the regret rows. With t the regret of the best cover so far, a cover of smaller regret has sales cost
+    below (1 + t) z_kpi and combined cost below (1 + t) z_comb; the least combined cost under that sales cap
+    either beats (1 + t) z_comb, giving a cover of smaller regret, or does not, which proves the best cover so far
+    optimal, up to the relative ``rel`` by which caps and cutoffs are shrunk. ``rel`` sits above the MIP's
+    feasibility tolerance (about 1e-7 absolute): at 1e-9 a step returns the cover it was meant to exclude. A
+    step whose cover does not lower the regret raises, since by construction it must. Each step's MIP
+    fixes columns against its cutoff, so its bound is the strong one of a budget problem. Records the steps and
+    the columns kept at each in ``info``; returns the cover and its regret."""
+    start = [int(j) for j in start]
+    if sorted(u for j in start for u in table["members"][j]) != list(range(table["n"])):
+        raise ValueError("the start design is not an exact cover of the markets")
+    kpi = np.asarray(table["kpi"], float)
+    comb = kpi + w * np.asarray(table["weather"], float)
+    reg = lambda p: max(sum(kpi[j] for j in p) / z_kpi, sum(comb[j] for j in p) / z_comb) - 1.0
+    best, t = start, reg(start)
+    info = info if info is not None else {}
+    info["steps"], info["kept"] = 0, []
+    while True:
+        step = {}
+        y = capped_design(table, comb, kpi, (1 + t) * z_kpi * (1 - rel), cutoff=(1 + t) * z_comb * (1 - rel),
+                          info=step)
+        info["steps"] += 1
+        info["kept"].append(step["kept"])
+        if y is None:
+            return best, t
+        if reg(y) >= t:
+            raise RuntimeError(f"a descent step did not lower the regret ({reg(y)} from {t}); the cap's margin "
+                               "lies inside the MIP's tolerance")
+        best, t = y, reg(y)
 
 EPS = (0.0, 0.01, 0.02, 0.05, 0.10)
 
@@ -336,6 +399,12 @@ def run_frontier(seed, log):  # pragma: no cover - the study run itself, measure
         picked, regret = minimax_design(table, w, zK, zC, incumbent=min(reg(pick_K), reg(pick_C)), info=info)
         score(picked, f"minimax {w:g}", regret=regret, seconds=time.perf_counter() - t, kept=info["kept"],
               regret_sales_design=reg(pick_K), regret_blend_design=reg(pick_C))
+        info = {}
+        t = time.perf_counter()
+        start = pick_K if reg(pick_K) <= reg(pick_C) else pick_C
+        picked, regret = minimax_descent(table, w, zK, zC, start, info=info)
+        score(picked, f"descent {w:g}", regret=regret, seconds=time.perf_counter() - t, steps=info["steps"],
+              kept=max(info["kept"]), kept_steps=info["kept"])
 
 
 def summarize_frontier(path):  # pragma: no cover - prints the study's table
