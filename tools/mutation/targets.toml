@@ -33840,8 +33840,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "blocked-cover-accepted"
-  find = "        if not all(allowed(g, cons) for g in out[0]):"
-  replace = "        if False:"
+  find = "        if not all(allowed(g, cons) and"
+  replace = "        if not all(True and"
   models = "a library cover that keeps a blocked group read as the node's optimum instead of as an infeasible node"
 
   [[target.mutant]]
@@ -33891,6 +33891,24 @@ timeout = 900.0
   find = "    kept = np.flatnonzero((bound <= cap + margin) & (kpi <= cap + margin))"
   replace = "    kept = np.flatnonzero((bound < cap - margin) & (kpi <= cap + margin))"
   models = "a group whose bound equals the cap, the optimum's own group when the cap binds, dropped"
+
+  [[target.mutant]]
+  id = "filtered-groups-left-open"
+  find = "        if not cons and groups is None:"
+  replace = "        if not cons:"
+  models = "the budget filter passed to the node but never blocked in the pool, so excluded groups stay open"
+
+  [[target.mutant]]
+  id = "filtered-cover-accepted"
+  find = "        if not all(allowed(g, cons) and (groups is None or tuple(sorted(g[\"members\"])) in groups)"
+  replace = "        if not all(allowed(g, cons)"
+  models = "a cover that keeps a group outside the filter accepted as feasible"
+
+  [[target.mutant]]
+  id = "filter-blocks-the-kept-groups"
+  find = " not in groups for m in pool.members])"
+  replace = " in groups for m in pool.members])"
+  models = "the filter's complement blocked, so the groups that can be in a design under the cap are the ones closed"
 
 [[target]]
 name = "supergeo-covariate-paths-trace"
