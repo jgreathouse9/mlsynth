@@ -4334,6 +4334,39 @@ Recorded from discussion, not designed or measured.
     time either. A margin of 1e-9 on the cap is inside HiGHS's feasibility
     tolerance and returned the cover the step was meant to exclude; the margin
     is 1e-6, and a step that does not lower the regret raises.
+  - The budget arm's Lagrangian bound (2026-12-10; `lagrangian_budget`,
+    `lagrangian_budget_rows`, results `l*.jsonl` and `r0.jsonl`). Moving the
+    sales row into the objective leaves g(mu) = min over covers of
+    weather + mu (sales - cap), a pure exact cover at a blended cost, maximised
+    over mu by intersecting the lines of the best covers over and under the
+    cap (5.5 subproblems on average). Over 20 seeds at 14 markets:
+
+    | eps | LP gap to optimum | Lagrangian gap | sales design above optimum | Lagrangian incumbent above optimum (optimal on) |
+    |---|---|---|---|---|
+    | 0.01 | 66.4% (max 86%) | 5.4% (max 37%) | 6.6% | 0.02% (19/20) |
+    | 0.02 | 65.5% | 6.1% | 13.8% | 0.32% (17/20) |
+    | 0.05 | 63.3% | 9.4% | 26.6% | 3.4% (15/20) |
+    | 0.10 | 60.3% | 10.0% | 45.8% | 3.6% (11/20) |
+
+    The LP relaxation of the exact cover is where the MIP is weak: it sits
+    60 to 66% below the optimum, and the same covers solved over integers at
+    the dual's weight close all but 5 to 10% of that. Fixing with the
+    Lagrangian incumbent still uses the LP's reduced costs, so it keeps about
+    1,300 to 1,500 columns instead of 1,600 and the MIP's time barely moves
+    (3.0 s against 3.1 s mean at eps = 0.1 and 0.05).
+
+    The subproblems are the library's own problem. HiGHS takes 2 to 7 s for
+    one 14-market exact cover at a single cost; the library's exact search
+    (`columns.solve_exact`, Q = 2) takes 15 to 25 ms for the same optimum (to
+    2e-16 on six seeds). With each block centred per market, the stacked rows
+    [sqrt(mu) S, W] cost weather + mu sales, so the Lagrangian runs on the
+    library's search. It returns the same bound (to 8e-15) and incumbent (to
+    2e-16) on all 80 runs, in 77 ms on average (112 ms at most) against 21.9 s
+    (four runs in parallel; 17 to 30 s alone).
+
+    So a bespoke solver for the side-constrained cover has its pieces: the
+    library's search as the subproblem, the Lagrangian bound at the root, its
+    incumbent as the start, and branching to close the 5 to 10% duality gap.
   - Not shown on these panels: a covariate path that improves held-out sales.
     That needs weather information the sales path does not carry. Before a
     build, the budget's eps (or w) is chosen on the held-out window with
