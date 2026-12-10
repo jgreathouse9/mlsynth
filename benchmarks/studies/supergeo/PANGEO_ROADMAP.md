@@ -1480,6 +1480,30 @@ candidate is the re-solve stage: neighbourhoods built from the near-optimal
 groups the strata split, against the current centroid neighbourhoods, at the
 same solve budget.
 
+Neighbourhoods gathered by near-optimal groups. Measured (2026-12-10;
+`resolve_survivor.py`, `resolve_survivor_results/`), not built. The library's
+re-solve gathers, for each group of the design, the groups whose centroids lie
+nearest. The alternative grows each neighbourhood by the groups that share the
+most near-optimal groups with the markets already taken, each weighted by
+(U - L - rc) / (U - L), where U is the incumbent's cost: it needs the incumbent
+and the root LP, not z. Both start from the same design (k-means with moves at
+caps 16 and 24, and k-means at cap 16, each stratum solved exactly and passed
+over pairs of strata), at the same market limit and sweep cap; 60 runs on the
+20 panels above.
+- Geometric mean of the final cost over z: 1.0600 against 1.0654 for the
+  centroid neighbourhoods, from 1.0782 at the start. The paired log ratio is
+  -0.0051 with standard error 0.0035, about 1.5 standard errors: the new
+  neighbourhoods end lower on 22 runs and higher on 13, and tie on 25.
+- They win on the planted, twin and unequal panels (9 of 12 planted runs
+  lower, none higher) and lose on the disjoint and null ones (1 of 12
+  disjoint runs lower, 7 higher). On the planted panels the centroid
+  neighbourhoods often improve nothing from the start: one sweep of 16
+  solves finds no move.
+- Cost: 29 exact solves and 6.5 s per run against 24 and 5.7 s.
+- The better of the two on each run gives 1.0555. The two searches stop at
+  different local optima, so the next test runs them in sequence, not one in
+  place of the other.
+
 Not on this list: partition-based bounds (overlapping blocks plateau near 11%,
 #121) and multilevel coarsening, which fixes strongly paired markets
 heuristically where the exact search does not need it. Taken up after the
