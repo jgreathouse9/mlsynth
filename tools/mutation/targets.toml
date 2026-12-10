@@ -33867,3 +33867,21 @@ timeout = 900.0
   find = "        tag = None if trace is None else (lambda e, k=nodes: trace({**e, \"node\": k}))"
   replace = "        tag = trace"
   models = "the solves and envelope steps reach the trace without their node, so a slow solve cannot be tied to the node that ran it"
+
+  [[target.mutant]]
+  id = "children-not-in-the-trace"
+  find = "             children=[[list(c) for c in cons + (child,)] for child in kids], **covers)"
+  replace = "             **covers)"
+  models = "a branched node that does not say which children it pushed, so the tree cannot be rebuilt from the trace"
+
+[[target]]
+name = "supergeo-covariate-paths-trace"
+module-path = "benchmarks/studies/supergeo/covariate_paths.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_cover_branch.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "no-event-before-a-solve"
+  find = "                trace({\"event\": \"solve_start\", \"mu\": key, \"markets\": int(Y.shape[0]), \"periods\": int(Y.shape[1])})"
+  replace = "                pass"
+  models = "a library solve that dies leaves no record of its inputs, the gap that hid seed 3's node 21"

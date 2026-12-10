@@ -441,6 +441,8 @@ def rows_sub(S, W, cache, solved, trace=None):
         key = None if mu is None else float(mu)
         if key not in cache:
             Y = S if mu is None else (W if mu == 0.0 else np.hstack([np.sqrt(mu) * S, W]))
+            if trace is not None:
+                trace({"event": "solve_start", "mu": key, "markets": int(Y.shape[0]), "periods": int(Y.shape[1])})
             t0 = time.perf_counter()
             g, diag = columns.solve_exact(idx, np.ascontiguousarray(Y), Q, verbose=trace is not None)
             seconds = time.perf_counter() - t0

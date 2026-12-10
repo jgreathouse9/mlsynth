@@ -294,7 +294,8 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
             done("unbranched", **covers)
             continue
         kids = branch(out["lo"], out["hi"])
-        done("branched", branch="pair" if kids[0][0] == "together" else "half", pair=list(kids[0][1:]), **covers)
+        done("branched", branch="pair" if kids[0][0] == "together" else "half", pair=list(kids[0][1:]),
+             children=[[list(c) for c in cons + (child,)] for child in kids], **covers)
         for child in kids:
             heapq.heappush(heap, (bound, order, cons + (child,)))
             order += 1

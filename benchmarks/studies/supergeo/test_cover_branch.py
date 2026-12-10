@@ -1,4 +1,5 @@
 import itertools
+import json
 
 import numpy as np
 import pytest
@@ -345,4 +346,56 @@ def test_an_infeasible_node_is_in_the_trace():
     seen = []
     with cb.blocking(cons), pytest.raises(cb.Infeasible):
         cb.rows_sub(S8, W8, cons, trace=seen.append)(0.0)
-    assert [e["event"] for e in seen] == ["solve", "blocked"]
+    assert [e["event"] for e in seen] == ["solve_start", "solve", "blocked"]
+
+
+def test_a_branched_node_records_the_children_it_pushed():
+    """Each branched node lists the constraints of the children it pushed, and every later node is one of them,
+    so the tree can be rebuilt from the trace alone."""
+    S, W = _small(4, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, 0.02)
+    events = []
+    cb.branch_and_bound(lambda cons, trace: cb.table_node(t, cap, cons, trace=trace), cap, trace=events.append)
+    nodes = [e for e in events if e["event"] == "node"]
+    pushed = set()
+    for e in nodes:
+        if e["outcome"] == "branched":
+            assert len(e["children"]) == 2
+            assert all(c[:-1] == e["cons"] for c in e["children"])
+            assert e["children"][0][-1][1:] == e["children"][1][-1][1:]
+            pushed.update(json.dumps(c) for c in e["children"])
+        else:
+            assert "children" not in e
+    later = [e for e in nodes if e["node"] > 1]
+    assert later and all(json.dumps(e["cons"]) in pushed for e in later)
+
+
+def test_a_solve_that_raises_leaves_its_inputs_in_the_trace(monkeypatch):
+    """A 'solve_start' event precedes each library solve, so a solve that dies leaves its mu, node constraints and
+    size as the trace's last event."""
+    S, W = _small(1, n=8)
+    events = []
+
+    def boom(*a, **k):
+        raise RuntimeError("HiGHS died")
+
+    from mlsynth.utils.pangeo_helpers import columns
+    monkeypatch.setattr(columns, "solve_exact", boom)
+    cons = [("apart", 0, 1)]
+    with cb.blocking(cons), pytest.raises(RuntimeError, match="HiGHS died"):
+        cb.rows_sub(S, W, cons, trace=events.append)(0.5)
+    assert events[-1]["event"] == "solve_start" and events[-1]["mu"] == 0.5
+    assert events[-1]["markets"] == 8 and events[-1]["periods"] == S.shape[1] + W.shape[1]
+
+
+def test_every_solve_is_preceded_by_its_start():
+    S, W = _small(1, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, 0.05)
+    events = []
+    cb.branch_and_bound(lambda cons, trace: cb.rows_node(S, W, cap, cons, trace=trace), cap, node_limit=2,
+                        trace=events.append)
+    lib = [e for e in events if e["event"] in ("solve_start", "solve")]
+    assert lib and [e["event"] for e in lib] == ["solve_start", "solve"] * (len(lib) // 2)
+    assert all(a["mu"] == b["mu"] and a["node"] == b["node"] for a, b in zip(lib[::2], lib[1::2]))
