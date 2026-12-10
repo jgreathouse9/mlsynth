@@ -204,3 +204,53 @@ def test_an_incumbent_below_the_optimum_is_refused():
     pick_K, zK = cp.solve_cover(t, t["kpi"])
     with pytest.raises(ValueError, match="incumbent"):
         cp.budget_design(t, zK, 0.1, incumbent=-1.0)
+
+
+# ---- splits dominated within their group ----------------------------------------------------------------------
+
+def test_pareto_columns_drops_only_dominated_splits():
+    S, W = _small(5)
+    t = cp.column_table(S, W)
+    p = cp.pareto_columns(t)
+    kept = set(p["source"])
+    assert len(kept) < len(t["members"])
+    for j in range(len(t["members"])):
+        rivals = [i for i in range(len(t["members"])) if t["members"][i] == t["members"][j] and i != j]
+        dominated = any(t["kpi"][i] <= t["kpi"][j] and t["weather"][i] <= t["weather"][j]
+                        and (t["kpi"][i] < t["kpi"][j] or t["weather"][i] < t["weather"][j]) for i in rivals)
+        earlier_twin = any(i < j and t["kpi"][i] == t["kpi"][j] and t["weather"][i] == t["weather"][j]
+                           for i in rivals)
+        assert (j in kept) == (not dominated and not earlier_twin)
+    for k, j in enumerate(p["source"]):
+        assert p["members"][k] == t["members"][j] and p["kpi"][k] == t["kpi"][j]
+        assert p["weather"][k] == t["weather"][j] and p["side_a"][k] == t["side_a"][j]
+    assert sorted({tuple(m) for m in p["members"]}) == sorted({tuple(m) for m in t["members"]})
+
+
+def test_pareto_columns_keeps_one_of_two_identical_splits():
+    t = {"n": 3, "members": [[0, 1, 2]] * 3, "side_a": [[0], [1], [2]], "side_b": [[1, 2], [0, 2], [0, 1]],
+         "kpi": np.array([1.0, 1.0, 2.0]), "weather": np.array([3.0, 3.0, 1.0])}
+    p = cp.pareto_columns(t)
+    assert p["source"] == [0, 2] and p["n"] == 3
+
+
+def test_pareto_columns_refuses_an_empty_table():
+    with pytest.raises(ValueError, match="no columns"):
+        cp.pareto_columns({"n": 2, "members": [], "side_a": [], "side_b": [], "kpi": np.array([]),
+                           "weather": np.array([])})
+
+
+@settings(max_examples=15, deadline=None)
+@given(st.integers(0, 2**16), st.floats(0.0, 0.5), st.floats(0.1, 3.0))
+def test_pruned_table_keeps_every_arms_optimum(seed, eps, w):
+    S, W = _small(seed)
+    t = cp.column_table(S, W)
+    p = cp.pareto_columns(t)
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    assert cp.solve_cover(p, p["kpi"])[1] == pytest.approx(zK, abs=1e-12)
+    wt = lambda tab, pk: sum(tab["weather"][j] for j in pk)
+    assert wt(p, cp.budget_design(p, zK, eps)) == pytest.approx(wt(t, cp.budget_design(t, zK, eps)), abs=1e-9)
+    combt, combp = t["kpi"] + w * t["weather"], p["kpi"] + w * p["weather"]
+    zC = cp.solve_cover(t, combt)[1]
+    assert cp.solve_cover(p, combp)[1] == pytest.approx(zC, abs=1e-9)
+    assert cp.minimax_design(p, w, zK, zC)[1] == pytest.approx(cp.minimax_design(t, w, zK, zC)[1], abs=1e-9)

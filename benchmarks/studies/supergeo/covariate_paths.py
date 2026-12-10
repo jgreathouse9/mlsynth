@@ -166,6 +166,32 @@ def column_table(S, W):
     return {"n": n, "members": members, "side_a": side_a, "side_b": side_b, "kpi": costs(S), "weather": costs(W)}
 
 
+def pareto_columns(table):
+    """The table without the splits that another split of the same group beats on one cost and ties or beats on
+    the other, and with one of any splits whose two costs are identical (the first). Every arm here minimises
+    a cost that rises with both the sales and the weather cost of the chosen splits, under constraints that do
+    too, so swapping a dropped split for the split that beats it never loses: the pruned table has the same
+    optimum for each arm. ``source`` maps each kept column to its index in ``table``."""
+    m = len(table["members"])
+    if m == 0:
+        raise ValueError("the table has no columns")
+    kpi, wea = np.asarray(table["kpi"], float), np.asarray(table["weather"], float)
+    groups = {}
+    for j, mem in enumerate(table["members"]):
+        groups.setdefault(tuple(mem), []).append(j)
+    keep = []
+    for js in groups.values():
+        for j in js:
+            beaten = any(kpi[i] <= kpi[j] and wea[i] <= wea[j] and (kpi[i] < kpi[j] or wea[i] < wea[j] or i < j)
+                         for i in js if i != j)
+            if not beaten:
+                keep.append(j)
+    keep.sort()
+    return {"n": table["n"], "source": keep, "members": [table["members"][j] for j in keep],
+            "side_a": [table["side_a"][j] for j in keep], "side_b": [table["side_b"][j] for j in keep],
+            "kpi": kpi[keep], "weather": wea[keep]}
+
+
 def _cover_matrix(table):
     from scipy.sparse import csc_matrix
     rows = [u for m in table["members"] for u in m]
@@ -276,7 +302,8 @@ def run_frontier(seed, log):  # pragma: no cover - the study run itself, measure
     XD, XH, z = panel(seed, n=n, k=K_FRONTIER)
     CD, CH = prepare(XD, XH, 1.0)
     t0 = time.perf_counter()
-    table = column_table(CD[:, :, 0], stack(CD[:, :, 1:]))
+    full = column_table(CD[:, :, 0], stack(CD[:, :, 1:]))
+    table = pareto_columns(full)
     t_table = time.perf_counter() - t0
     pick_K, zK = solve_cover(table, table["kpi"])
     ref = columns.solve_exact(np.arange(n), CD[:, :, 0].copy(), Q)[0]
@@ -285,7 +312,7 @@ def run_frontier(seed, log):  # pragma: no cover - the study run itself, measure
     def score(picked, arm, **extra):
         groups = [{"members": table["members"][j], "side_a": table["side_a"][j], "side_b": table["side_b"][j]}
                   for j in picked]
-        log(seed=seed, arm=arm, n=n, columns=len(table["members"]),
+        log(seed=seed, arm=arm, n=n, columns=len(table["members"]), columns_full=len(full["members"]),
             in_sales_ratio=sum(table["kpi"][j] for j in picked) / zK,
             in_weather=sum(table["weather"][j] for j in picked),
             out_sales=design_cost(CH[:, :, 0], groups), out_temperature=design_cost(CH[:, :, 1], groups),
