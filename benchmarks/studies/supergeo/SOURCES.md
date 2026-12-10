@@ -1290,3 +1290,18 @@ which has no page numbers.
 - Two time-series papers (arXiv:2412.20582v1, a survey of time-series
   clustering; arXiv:2601.01216v2, on spectral causality) were skimmed and
   carry nothing for the study.
+- Gosgens, M., & Dreveton, M. "Recovering Small Communities in the Planted
+  Partition Model." arXiv:2504.01663v3. Read from the LaTeX source: recovery
+  of communities whose size grows slowly with the number of nodes. The study's
+  groups have 2 to 4 markets at every n, outside that regime; no claim rests
+  on it.
+- Dreveton, M., Kuroda, D., Grossglauser, M., & Thiran, P. (2026). "When Does
+  Bottom-Up Beat Top-Down in Hierarchical Community Detection?" JASA 121(554),
+  1284-1295. Read in full; its hierarchies have communities that grow with
+  the number of nodes.
+- Chen, L. "Hierarchical Clustering of Networks via Hierarchical Distance
+  Matrices." arXiv:2607.29296v1; Moorthy, A. K., Saradhi, V. V., & Prasad, B.
+  (2026). "Graph pre-processing method for fairness in spectral clustering."
+  DMKD 40:20; Zhang, Z., & Li, B. (2025). "Global understanding via local
+  extraction for data clustering and visualization." Patterns 6, 101266.
+  Read; none carries anything for the study.
