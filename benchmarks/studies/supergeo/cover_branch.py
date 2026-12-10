@@ -263,3 +263,51 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None):
     bound = min(W_best, open_bound, stuck)
     return {"design": best, "weather": W_best, "bound": bound, "nodes": nodes, "open": len(heap),
             "proved": closes(bound)}
+
+
+def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200):  # pragma: no cover - the study run itself, measured by its log
+    """The budget arm by branch and bound on the library search, on ``covariate_paths``' panels (14 markets in 2
+    communities, compared with the MIP optimum in ``l*.jsonl``; or 28 in 4, with n = N, k = K), one record per
+    cap in ``log`` and one line per node in the open file ``progress``."""
+    import time
+    from mlsynth.utils.pangeo_helpers import columns
+    XD, XH, z = cp.panel(seed, n=n, k=k)
+    CD, CH = cp.prepare(XD, XH, 1.0)
+    S, Wr = CD[:, :, 0], cp.stack(CD[:, :, 1:])
+    columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)
+    zK = cp.design_cost(S, columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)[0])
+    for eps in cp.EPS[1:]:
+        cap = (1 + eps) * zK * (1 + 1e-12) + 1e-12
+        t = time.perf_counter()
+
+        def line(node, open_, bound, W, depth):
+            progress.write(f"seed {seed} eps {eps:g} node {node} open {open_} depth {depth} bound {bound:.10g} "
+                           f"incumbent {W:.10g} {time.perf_counter() - t:.1f}s\n")
+            progress.flush()
+        root = {}
+
+        def node(cons):
+            out = rows_node(S, Wr, cap, cons)
+            if not root:
+                root.update(bound=out["bound"], weather=out["incumbent_weather"])
+            return out
+        out = branch_and_bound(node, cap, node_limit=node_limit, log=line)
+        log(seed=seed, arm=f"branch {eps:g}", n=n, seconds=time.perf_counter() - t, z_kpi=zK, nodes=out["nodes"],
+            open=out["open"], proved=out["proved"], bound=out["bound"], weather=out["weather"],
+            root_bound=root["bound"], root_weather=root["weather"],
+            gap=(out["weather"] - out["bound"]) / out["weather"],
+            root_gap=(root["weather"] - root["bound"]) / root["weather"],
+            in_sales_ratio=cp.design_cost(S, out["design"]) / zK)
+
+
+if __name__ == "__main__":  # pragma: no cover - entry point
+    import json
+    import sys
+    out_path, prog_path, n, k, limit = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
+    seeds = [int(s) for s in sys.argv[6:]]
+    with open(out_path, "a") as fh, open(prog_path, "a", buffering=1) as prog:
+        def log(**row):
+            fh.write(json.dumps(row) + "\n")
+            fh.flush()
+        for s in seeds:
+            run(s, log, prog, n=n, k=k, node_limit=limit)
