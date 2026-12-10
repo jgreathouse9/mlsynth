@@ -33807,3 +33807,57 @@ timeout = 300.0
   find = "    near = np.flatnonzero(np.abs(qa) <= 2.0 * bound)"
   replace = "    near = np.flatnonzero(np.abs(qa) < 0.0)"
   models = "the untrimmed closed form and the batched fit reading the float coefficients' signs, so Y = (0, 0, 1), X = (3, 13, 19) gets an interval unbounded on both sides"
+
+[[target]]
+name = "supergeo-cover-branch"
+module-path = "benchmarks/studies/supergeo/cover_branch.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_cover_branch.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "no-branch-on-halves"
+  find = "            if v > u and ((u in half_a[u]) == (v in half_a[u])) != ((u in half_b[u]) == (v in half_b[u])):"
+  replace = "            if False:"
+  models = "Ryan-Foster on pairs alone: two crossing covers that are one partition split two ways have no branch, and the search raises"
+
+  [[target.mutant]]
+  id = "notsame-blocks-nothing"
+  find = "            bad = one_half\n"
+  replace = "            bad = False\n"
+  models = "the notsame child keeps covers with the pair in one half, so both children hold the parent's crossing cover"
+
+  [[target.mutant]]
+  id = "same-allows-opposite-halves"
+  find = "            bad = iu != iv or (iu and not one_half)"
+  replace = "            bad = iu != iv"
+  models = "the same child reads as together, keeping covers that split the pair across halves"
+
+  [[target.mutant]]
+  id = "constrained-halves-not-rescored"
+  find = "        for j in np.flatnonzero(touched & ~blocked):"
+  replace = "        for j in np.flatnonzero(touched & blocked):"
+  models = "the library scorer keeps each group's free best split under a same or notsame constraint, so the node's subproblem ignores it"
+
+  [[target.mutant]]
+  id = "blocked-cover-accepted"
+  find = "        if not all(allowed(g, cons) for g in out[0]):"
+  replace = "        if False:"
+  models = "a library cover that keeps a blocked group read as the node's optimum instead of as an infeasible node"
+
+  [[target.mutant]]
+  id = "unbranched-node-forgotten"
+  find = "            stuck = min(stuck, bound)\n"
+  replace = "            pass\n"
+  models = "a node closed without a branch (one cover, or an unproved solve) dropped from the final bound, so the search claims a proof it does not have"
+
+  [[target.mutant]]
+  id = "open-nodes-left-out-of-the-bound"
+  find = "    bound = min(W_best, open_bound, stuck)"
+  replace = "    bound = min(W_best, stuck)"
+  models = "a search stopped at its node limit reports the incumbent as proved"
+
+  [[target.mutant]]
+  id = "over-cap-child-raises"
+  find = "            if nodes == 1:\n                raise\n"
+  replace = "            raise\n"
+  models = "a child with no cover inside the cap ends the search instead of closing the child"

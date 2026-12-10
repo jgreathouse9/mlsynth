@@ -1,0 +1,265 @@
+"""Ryan--Foster branching on the budget arm's side-constrained exact cover.
+
+The budget arm is min weather s.t. sales <= cap over exact covers of the markets by groups. The Lagrangian
+envelope of ``covariate_paths._lagrangian`` bounds it from below, and on the 28-market panels whose subproblems
+all prove, the gap left is the duality gap of the one sales row (up to 51%). This module closes that gap by
+branch and bound over the envelope, branching as Ryan and Foster ("An integer programming approach to
+scheduling", 1981, p. 269 for the set-partitioning form, p. 279 for the branch) do on set-partitioning
+problems: two markets u, v either share a group ("together": no group holds exactly one of them) or do not
+("apart": no group holds both). Every exact cover falls in exactly one child. The envelope's maximum is a mix of
+the lines of its two crossing covers, and a branch that keeps neither child holding both moves it. Here a
+column is a group with one split into halves, so two different covers can be one partition split two ways;
+they then disagree on whether some pair of a shared group sits in one half, and the branch is on that:
+"same" (u and v share a group and a half) or "notsame" (they do not share a half). Both crossing covers at a
+node obey its constraints, so they agree on every pair already branched on in that sense, and a path is at
+most n (n - 1) deep.
+
+A node's constraints reach the subproblem as blocked groups, which the subproblem prices out of every cover
+that has another choice: ``table_sub`` drops them from the column table, and ``blocking`` gives them the
+library's blocked cost (``columns.blocked_cost``, the cost the ``borders`` option gives a group with no
+admissible split) by wrapping ``columns.score_columns``, which the exact search calls once per solve. A cover
+holding a blocked group means the node has none without, and the node is infeasible. The search is best first
+on the parent's bound."""
+import contextlib
+import dataclasses
+import heapq
+import itertools
+import math
+
+import numpy as np
+
+from benchmarks.studies.supergeo import covariate_paths as cp
+
+
+class Infeasible(Exception):
+    """No exact cover obeys the node's constraints."""
+
+
+KINDS = ("together", "apart", "same", "notsame")
+
+
+def members(g):
+    """A group's markets."""
+    return [int(u) for u in g["members"]]
+
+
+def allowed(g, cons):
+    """Whether a group (a dict with ``members``, ``side_a`` and ``side_b``) obeys every constraint (kind, u, v):
+    "together", both or neither of u and v; "apart", not both; "same", both or neither, and when both, in one
+    half; "notsame", not both in one half."""
+    m, a = set(members(g)), set(int(u) for u in g["side_a"])
+    for kind, u, v in cons:
+        iu, iv = u in m, v in m
+        one_half = iu and iv and ((u in a) == (v in a))
+        if kind == "together":
+            bad = iu != iv
+        elif kind == "apart":
+            bad = iu and iv
+        elif kind == "same":
+            bad = iu != iv or (iu and not one_half)
+        elif kind == "notsame":
+            bad = one_half
+        else:
+            raise ValueError(f"unknown constraint kind {kind!r}; expected one of {KINDS}")
+        if bad:
+            return False
+    return True
+
+
+def branch(a, b):
+    """The two children's constraints of a branch that keeps design a in one child and b in the other: on the
+    first pair (u, v), u < v, together in one design and apart in the other, ("together", u, v) and ("apart",
+    u, v); when the designs are one partition, on the first pair of a shared group in one half of it in one
+    design and not the other, ("same", u, v) and ("notsame", u, v)."""
+    ga = {u: frozenset(members(g)) for g in a for u in members(g)}
+    gb = {u: frozenset(members(g)) for g in b for u in members(g)}
+    for u in sorted(ga):
+        diff = ga[u] ^ gb.get(u, frozenset())
+        if diff:
+            v = min(diff)                           # every v in diff is above u: a smaller one would have shown first
+            return ("together", u, v), ("apart", u, v)
+    half_a = {u: frozenset(int(x) for x in g["side_a"]) for g in a for u in members(g)}
+    half_b = {u: frozenset(int(x) for x in g["side_a"]) for g in b for u in members(g)}
+    for u in sorted(ga):
+        for v in sorted(ga[u]):
+            if v > u and ((u in half_a[u]) == (v in half_a[u])) != ((u in half_b[u]) == (v in half_b[u])):
+                return ("same", u, v), ("notsame", u, v)
+    raise ValueError("the two designs are the same design")
+
+
+def table_sub(table, cons):
+    """The subproblem of ``covariate_paths.lagrangian_budget`` over the column table's allowed columns: ``sub(mu)``
+    returns (design, weather, sales, lower) for the cover of least weather + mu sales (sales alone for None), the
+    design a list of groups with ``members``, ``side_a`` and ``side_b``; raises ``Infeasible`` when no cover of
+    allowed columns exists."""
+    col = lambda j: {"members": list(table["members"][j]), "side_a": list(table["side_a"][j]),
+                     "side_b": list(table["side_b"][j])}
+    keep = [j for j in range(len(table["members"])) if allowed(col(j), cons)]
+    if not keep:
+        def none(mu):
+            raise Infeasible("no group obeys the node's constraints")
+        return none
+    sub_t = {"n": table["n"], "members": [table["members"][j] for j in keep]}
+    A = cp._cover_matrix(sub_t)
+    kpi, wea = np.asarray(table["kpi"], float)[keep], np.asarray(table["weather"], float)[keep]
+
+    def sub(mu):
+        picked, _ = cp._milp(kpi if mu is None else wea + mu * kpi, A, none_if_infeasible=True)
+        if picked is None:
+            raise Infeasible("no exact cover obeys the node's constraints")
+        W_p, K_p = math.fsum(wea[j] for j in picked), math.fsum(kpi[j] for j in picked)
+        return [col(keep[j]) for j in picked], W_p, K_p, K_p if mu is None else W_p + mu * K_p
+    return sub
+
+
+def _splits(pos, q):
+    """Every split of the positions ``pos`` into two halves of 1 to q, each once (the first position in half A)."""
+    pos = list(pos)
+    rest = pos[1:]
+    for r in range(0, len(rest) + 1):
+        for extra in itertools.combinations(rest, r):
+            A = [pos[0], *extra]
+            B = [p for p in pos if p not in A]
+            if 1 <= len(A) <= q and 1 <= len(B) <= q:
+                yield A, B
+
+
+@contextlib.contextmanager
+def blocking(cons):
+    """Inside the block, the library scorer gives every group that breaks a constraint on whole groups
+    (together, apart, and the one-without-the-other part of same) the blocked cost of ``columns.blocked_cost``
+    (its bounds equal to it), as ``borders`` does a group with no admissible split, so the exact search keeps
+    one only when no cover avoids it. A group holding both markets of a same or notsame constraint is rescored
+    at its best split that obeys them (``covariate_paths.gap_cost`` on the scored rows, which the library's
+    cost equals to rounding), and blocked when no split does; its bounds are that cost widened by four times
+    the widest bound in the pool, a margin for a study, not the library's rigorous one. The scorer is restored
+    on exit."""
+    from mlsynth.utils.pangeo_helpers import columns
+    original = columns.score_columns
+
+    def scored(unit_indices, Ypre, max_size, *args, **kwargs):
+        pool = original(unit_indices, Ypre, max_size, *args, **kwargs)
+        if not cons:
+            return pool
+        where = {int(u): p for p, u in enumerate(pool.unit_indices)}
+
+        def has(u):
+            p = where.get(int(u))
+            return np.zeros(len(pool), bool) if p is None else (pool.members == p).any(axis=1)
+        blocked = np.zeros(len(pool), bool)
+        split = [c for c in cons if c[0] in ("same", "notsame")]
+        touched = np.zeros(len(pool), bool)
+        for kind, u, v in cons:
+            hu, hv = has(u), has(v)
+            if kind in ("together", "same"):
+                blocked |= hu != hv
+            elif kind == "apart":
+                blocked |= hu & hv
+            if kind in ("same", "notsame"):
+                touched |= hu & hv
+        cost, lo, up, side = pool.cost.copy(), pool.cost_lo.copy(), pool.cost_up.copy(), pool.side_a.copy()
+        widest = 4.0 * float((pool.cost_up - pool.cost_lo).max()) + 1e-15
+        Y = np.asarray(Ypre, float)[pool.unit_indices]
+        for j in np.flatnonzero(touched & ~blocked):
+            pos = [int(p) for p in pool.members[j] if p >= 0]
+            best = None
+            for A, B in _splits(pos, int(max_size)):
+                units_a = [int(pool.unit_indices[p]) for p in A]
+                units_b = [int(pool.unit_indices[p]) for p in B]
+                g = {"members": units_a + units_b, "side_a": units_a, "side_b": units_b}
+                if allowed(g, split):
+                    c = cp.gap_cost(Y, A, B)
+                    if best is None or c < best[0]:
+                        best = (c, A)
+            if best is None:
+                blocked[j] = True
+                continue
+            cost[j], lo[j], up[j] = best[0], max(0.0, best[0] - widest), best[0] + widest
+            side[j] = sum(1 << i for i, p in enumerate(pos) if p in best[1])
+        open_ = ~blocked
+        M = columns.blocked_cost(pool.unit_indices.size, float(up[open_].max()) if open_.any() else 0.0)
+        cost[blocked] = lo[blocked] = up[blocked] = M
+        return dataclasses.replace(pool, cost=cost, cost_lo=lo, cost_up=up, side_a=side)
+    columns.score_columns = scored
+    try:
+        yield
+    finally:
+        columns.score_columns = original
+
+
+def rows_sub(S, W, cons):
+    """``covariate_paths.rows_sub`` for one node, to be called inside ``blocking(cons)``: a cover that keeps a
+    blocked group raises ``Infeasible``."""
+    base = cp.rows_sub(S, W, {}, [0])
+
+    def sub(mu):
+        out = base(mu)
+        if not all(allowed(g, cons) for g in out[0]):
+            raise Infeasible("the least cover keeps a blocked group")
+        return out
+    return sub
+
+
+def table_node(table, cap, cons, max_steps=200):
+    """The Lagrangian envelope of one node over the column table."""
+    return cp._lagrangian(table_sub(table, cons), cap, max_steps)
+
+
+def rows_node(S, W, cap, cons, max_steps=200):
+    """The Lagrangian envelope of one node with each subproblem on the library's exact search."""
+    with blocking(cons):
+        return cp._lagrangian(rows_sub(S, W, cons), cap, max_steps)
+
+
+def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None):
+    """Best-first branch and bound over the Lagrangian envelope. ``node(cons)`` returns the envelope of one node
+    under the constraints ``cons`` (``covariate_paths._lagrangian``'s dict, with its crossing covers ``lo`` and
+    ``hi``) or raises ``Infeasible`` / ``covariate_paths.OverCap`` when the node holds no cover within the cap.
+    A node closes when its bound reaches the incumbent less ``rel_gap`` of it; one whose envelope did not
+    certify every solve, or whose envelope is a single cover, closes at its bound without branching, and that
+    bound stays in the final one. Returns the best design, its weather cost, the bound proved (the least over
+    the open nodes and the incumbent), the nodes solved, the nodes left open, and ``proved``: the bound reaches
+    the incumbent. Raises ``covariate_paths.OverCap`` when no cover keeps within the cap at all."""
+    if node_limit < 1:
+        raise ValueError("node_limit must be at least 1")
+    best, W_best = None, math.inf
+    heap = [(-math.inf, 0, ())]
+    stuck = math.inf
+    nodes, order = 0, 1
+
+    def closes(b):
+        return b >= W_best - rel_gap * max(1.0, abs(W_best))
+    while heap:
+        b, _, cons = heap[0]
+        if closes(b):
+            heapq.heappop(heap)
+            continue
+        if nodes >= node_limit:
+            break
+        heapq.heappop(heap)
+        nodes += 1
+        try:
+            out = node(list(cons))
+        except Infeasible:
+            continue
+        except cp.OverCap:
+            if nodes == 1:
+                raise
+            continue
+        if out["incumbent_weather"] < W_best:
+            best, W_best = out["incumbent"], out["incumbent_weather"]
+        bound = max(b, out["bound"])
+        if log is not None:
+            log(nodes, len(heap), bound, W_best, len(cons))
+        if closes(bound):
+            continue
+        if out["hi"] is None or not out["certified"]:
+            stuck = min(stuck, bound)
+            continue
+        for child in branch(out["lo"], out["hi"]):
+            heapq.heappush(heap, (bound, order, cons + (child,)))
+            order += 1
+    open_bound = min([h[0] for h in heap if not closes(h[0])], default=math.inf)
+    bound = min(W_best, open_bound, stuck)
+    return {"design": best, "weather": W_best, "bound": bound, "nodes": nodes, "open": len(heap),
+            "proved": closes(bound)}

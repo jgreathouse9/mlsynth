@@ -1,0 +1,285 @@
+import itertools
+
+import numpy as np
+import pytest
+from hypothesis import given, settings, strategies as st
+
+from benchmarks.studies.supergeo import cover_branch as cb
+from benchmarks.studies.supergeo import covariate_paths as cp
+from benchmarks.studies.supergeo.test_covariate_paths import _brute, _small
+
+KINDS = ("together", "apart", "same", "notsame")
+
+
+def _cap(t, eps):
+    zK = cp.solve_cover(t, t["kpi"])[1]
+    return zK, (1 + eps) * zK * (1 + 1e-12) + 1e-12
+
+
+def _g(a, b):
+    return {"members": sorted(a + b), "side_a": a, "side_b": b}
+
+
+def _cons(data, n, size=3):
+    pairs = list(itertools.combinations(range(n), 2))
+    return tuple(data.draw(st.lists(st.tuples(st.sampled_from(KINDS), st.sampled_from(pairs)).map(
+        lambda c: (c[0],) + c[1]), max_size=size, unique_by=lambda c: c[1:])))
+
+
+def test_allowed_follows_each_kind():
+    g = _g([0, 1], [2])
+    assert cb.allowed(g, [("together", 0, 2)]) and cb.allowed(g, [("together", 3, 4)])
+    assert not cb.allowed(g, [("together", 0, 3)])          # one without the other
+    assert not cb.allowed(g, [("apart", 0, 2)]) and cb.allowed(g, [("apart", 0, 3)])
+    assert cb.allowed(g, [("same", 0, 1)]) and not cb.allowed(g, [("same", 0, 2)])
+    assert not cb.allowed(g, [("same", 0, 3)]) and cb.allowed(g, [("same", 3, 4)])
+    assert not cb.allowed(g, [("notsame", 0, 1)]) and cb.allowed(g, [("notsame", 0, 2)])
+    assert cb.allowed(g, [("notsame", 0, 3)])
+
+
+def test_allowed_refuses_an_unknown_kind():
+    with pytest.raises(ValueError, match="kind"):
+        cb.allowed(_g([0], [1]), [("near", 0, 1)])
+
+
+def test_branch_on_a_pair_when_the_partitions_differ():
+    a = [_g([0], [1]), _g([2], [3])]
+    b = [_g([0], [2]), _g([1], [3])]
+    kids = cb.branch(a, b)
+    assert [k[0] for k in kids] == ["together", "apart"]
+
+
+def test_branch_on_a_half_when_only_the_splits_differ():
+    a = [_g([0], [1, 2]), _g([3], [4])]
+    b = [_g([1], [0, 2]), _g([4], [3])]
+    kids = cb.branch(a, b)
+    assert [k[0] for k in kids] == ["same", "notsame"]
+
+
+def test_branch_refuses_one_design_twice():
+    with pytest.raises(ValueError, match="same design"):
+        cb.branch([_g([0], [1]), _g([2], [3])], [_g([3], [2]), _g([1], [0])])
+
+
+def _design(perm, sizes, flips):
+    out, i = [], 0
+    for s, f in zip(sizes, flips):
+        m = list(perm[i:i + s]); i += s
+        k = 1 if s <= 3 else 2
+        a, b = m[:k], m[k:]
+        if s == 3:
+            j = f % 3
+            a, b = [m[j]], [u for u in m if u != m[j]]
+        elif s == 4:
+            j = 1 + f % 3
+            a = [m[0], m[j]]; b = [u for u in m if u not in a]
+        out.append(_g(a, b))
+    return out
+
+
+@settings(max_examples=100, deadline=None)
+@given(st.permutations(range(8)), st.permutations(range(8)),
+       st.sampled_from([(2, 2, 2, 2), (3, 3, 2), (4, 4), (4, 2, 2), (3, 2, 3)]),
+       st.sampled_from([(2, 2, 2, 2), (3, 3, 2), (4, 4), (4, 2, 2), (2, 3, 3)]),
+       st.lists(st.integers(0, 2), min_size=4, max_size=4), st.lists(st.integers(0, 2), min_size=4, max_size=4))
+def test_the_branch_puts_two_different_designs_in_different_children(p, q, s, r, f, h):
+    """Ryan and Foster (1981, p. 279), extended to halves: two different designs disagree on a pair or on a half,
+    and each child of that branch keeps one of them and drops the other."""
+    a, b = _design(p, s, f), _design(q, r, h)
+    key = lambda d: {(frozenset(g["side_a"]), frozenset(g["side_b"])) for g in d} | \
+        {(frozenset(g["side_b"]), frozenset(g["side_a"])) for g in d}
+    if key(a) == key(b):
+        with pytest.raises(ValueError):
+            cb.branch(a, b)
+        return
+    left, right = cb.branch(a, b)
+    ok = lambda d, c: all(cb.allowed(g, [c]) for g in d)
+    assert ok(a, left) != ok(a, right) and ok(b, left) != ok(b, right) and ok(a, left) != ok(b, left)
+
+
+@settings(max_examples=30, deadline=None)
+@given(st.integers(0, 2**16), st.data())
+def test_table_node_keeps_its_constraints_and_its_optimum(seed, data):
+    S, W = _small(seed)
+    t = cp.column_table(S, W)
+    cons = _cons(data, 6)
+    sub = cb.table_sub(t, cons)
+    col = lambda j: {"members": t["members"][j], "side_a": t["side_a"][j], "side_b": t["side_b"][j]}
+    ref = _brute(6, t, lambda p: sum(t["weather"][j] for j in p),
+                 lambda p: all(cb.allowed(col(j), cons) for j in p))
+    if ref is None:
+        with pytest.raises(cb.Infeasible):
+            sub(0.0)
+        return
+    design, Wd, Kd, lower = sub(0.0)
+    assert all(cb.allowed(g, cons) for g in design)
+    assert Wd == pytest.approx(ref[0]) and lower == pytest.approx(Wd)
+
+
+def test_a_chain_of_togethers_past_the_largest_group_is_infeasible():
+    S, W = _small(1)
+    sub = cb.table_sub(cp.column_table(S, W), [("together", u, u + 1) for u in range(4)])
+    with pytest.raises(cb.Infeasible):
+        sub(None)
+
+
+@settings(max_examples=20, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.0, 0.01, 0.02, 0.05, 0.10, 0.5]))
+def test_branch_and_bound_proves_the_budget_optimum(seed, eps):
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    out = cb.branch_and_bound(lambda cons: cb.table_node(t, cap, cons), cap)
+    opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, eps))
+    tol = 1e-7 * max(1.0, opt)
+    assert out["proved"] and out["weather"] == pytest.approx(opt, abs=tol)
+    assert out["bound"] == pytest.approx(opt, abs=tol)
+    groups = out["design"]
+    assert sorted(u for g in groups for u in g["members"]) == list(range(8))
+    assert cp.design_cost(S, groups) <= cap * (1 + 1e-12)
+    assert cp.design_cost(W, groups) == pytest.approx(out["weather"])
+
+
+def test_branch_and_bound_at_one_node_reports_the_root_gap():
+    S, W = _small(4, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, 0.02)
+    full = cb.branch_and_bound(lambda cons: cb.table_node(t, cap, cons), cap)
+    one = cb.branch_and_bound(lambda cons: cb.table_node(t, cap, cons), cap, node_limit=1)
+    assert one["nodes"] == 1
+    assert one["bound"] <= full["weather"] + 1e-9 <= one["weather"] + 2e-9
+    assert one["proved"] == (one["bound"] >= one["weather"] - 1e-9 * max(1.0, one["weather"]))
+    assert full["nodes"] > 1 and not one["proved"]
+
+
+def test_branch_and_bound_refuses_a_cap_below_the_sales_optimum():
+    S, W = _small(5, n=8)
+    t = cp.column_table(S, W)
+    zK, _ = _cap(t, 0.0)
+    with pytest.raises(ValueError, match="no cover"):
+        cb.branch_and_bound(lambda cons: cb.table_node(t, 0.9 * zK, cons), 0.9 * zK)
+
+
+def test_branch_and_bound_refuses_a_nonpositive_node_limit():
+    with pytest.raises(ValueError, match="node_limit"):
+        cb.branch_and_bound(lambda cons: None, 1.0, node_limit=0)
+
+
+@settings(max_examples=15, deadline=None)
+@given(st.integers(0, 2**16), st.data())
+def test_rows_node_blocks_like_the_table(seed, data):
+    """The library search, with blocked groups priced out and constrained halves rescored, finds the
+    constrained optimum of the column table."""
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    cons = _cons(data, 8)
+    tab = cb.table_sub(t, cons)
+    try:
+        ref = tab(0.0)
+    except cb.Infeasible:
+        with cb.blocking(cons), pytest.raises(cb.Infeasible):
+            cb.rows_sub(S, W, cons)(0.0)
+        return
+    with cb.blocking(cons):
+        design, Wd, Kd, lower = cb.rows_sub(S, W, cons)(0.0)
+    assert all(cb.allowed(g, cons) for g in design)
+    assert Wd == pytest.approx(ref[1], rel=1e-7, abs=1e-9)
+
+
+def test_blocking_restores_the_library_scorer():
+    from mlsynth.utils.pangeo_helpers import columns
+    before = columns.score_columns
+    with pytest.raises(RuntimeError):
+        with cb.blocking([("together", 0, 1)]):
+            assert columns.score_columns is not before
+            raise RuntimeError
+    assert columns.score_columns is before
+
+
+@settings(max_examples=6, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.01, 0.05, 0.10]))
+def test_rows_branch_and_bound_matches_the_mip(seed, eps):
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, eps))
+    out = cb.branch_and_bound(lambda cons: cb.rows_node(S, W, cap, cons), cap)
+    tol = 1e-7 * max(1.0, opt)
+    assert out["proved"] and out["weather"] == pytest.approx(opt, abs=tol)
+    assert cp.design_cost(S, out["design"]) <= cap * (1 + 1e-12)
+
+
+def test_a_group_with_no_split_in_one_half_is_blocked():
+    """A pair {0, 1} has one split, with 0 and 1 in opposite halves, so "same" leaves it no split and it takes the
+    blocked cost; a triple holding both keeps a split with 0 and 1 together."""
+    from mlsynth.utils.pangeo_helpers import columns
+    S, _ = _small(3, n=6)
+    plain = columns.score_columns(np.arange(6), S, 2)
+    with cb.blocking([("same", 0, 1)]):
+        pool = columns.score_columns(np.arange(6), S, 2)
+    rows = [list(m[m >= 0]) for m in pool.members]
+    pair, triple = rows.index([0, 1]), rows.index([0, 1, 2])
+    M = columns.blocked_cost(6, float(pool.cost_up[pool.cost < pool.cost.max()].max()))
+    assert pool.cost[pair] == M == pool.cost.max()
+    c = pool.candidates([triple])[0]
+    assert ({0, 1} <= set(c["side_a"])) or ({0, 1} <= set(c["side_b"]))
+    assert pool.cost[triple] >= plain.cost[triple]
+    assert pool.cost[triple] == pytest.approx(cp.gap_cost(S, c["side_a"], c["side_b"]))
+
+
+def _fake(outs):
+    calls = []
+
+    def node(cons):
+        calls.append(cons)
+        out = outs[len(calls) - 1]
+        if isinstance(out, Exception):
+            raise out
+        return out
+    return node, calls
+
+
+def _env(bound, W, lo=None, hi=None, certified=True):
+    return {"bound": bound, "incumbent": [_g([0], [1])], "incumbent_weather": W, "lo": lo, "hi": hi,
+            "certified": certified}
+
+
+def test_a_node_over_the_cap_below_the_root_is_pruned_and_one_not_certified_stays_open():
+    lo = [_g([0], [1]), _g([2], [3])]
+    hi = [_g([0], [2]), _g([1], [3])]
+    seen = []
+    node, calls = _fake([_env(1.0, 5.0, lo, hi), cp.OverCap("over"), _env(2.0, 6.0, lo, hi, certified=False)])
+    out = cb.branch_and_bound(node, 1.0, log=lambda *row: seen.append(row))
+    assert out["nodes"] == 3 and len(calls) == 3
+    assert calls[1] == [("together", 0, 1)] and calls[2] == [("apart", 0, 1)]
+    assert out["weather"] == 5.0 and out["bound"] == 2.0 and not out["proved"]
+    assert [r[0] for r in seen] == [1, 3]
+
+
+def test_a_node_that_is_one_cover_closes_at_its_bound():
+    node, _ = _fake([_env(3.0, 4.0, [_g([0], [1])], None)])
+    out = cb.branch_and_bound(node, 1.0)
+    assert out["nodes"] == 1 and out["bound"] == 3.0 and not out["proved"]
+
+
+def test_an_infeasible_child_is_dropped_and_a_better_incumbent_prunes_the_queue():
+    lo = [_g([0], [1]), _g([2], [3])]
+    hi = [_g([0], [2]), _g([1], [3])]
+    node, calls = _fake([_env(1.0, 9.0, lo, hi), cb.Infeasible("none"), _env(2.0, 1.5, lo, hi)])
+    out = cb.branch_and_bound(node, 1.0)
+    assert len(calls) == 3 and out["weather"] == 1.5 and out["proved"] and out["bound"] == 1.5
+
+
+def test_the_queue_drops_a_node_the_incumbent_has_overtaken():
+    lo = [_g([0], [1]), _g([2], [3])]
+    hi = [_g([0], [2]), _g([1], [3])]
+    node, calls = _fake([_env(1.0, 9.0, lo, hi), _env(2.0, 1.0, lo, hi)])
+    out = cb.branch_and_bound(node, 1.0)
+    assert len(calls) == 2 and out["proved"] and out["open"] == 0
+
+
+def test_the_library_search_reports_a_node_with_no_cover():
+    S, W = _small(2, n=8)
+    cons = [("together", u, u + 1) for u in range(4)]
+    with cb.blocking(cons), pytest.raises(cb.Infeasible):
+        cb.rows_sub(S, W, cons)(0.0)
