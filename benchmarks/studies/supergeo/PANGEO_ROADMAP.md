@@ -1504,6 +1504,27 @@ over pairs of strata), at the same market limit and sweep cap; 60 runs on the
   different local optima, so the next test runs them in sequence, not one in
   place of the other.
 
+The two re-solves in sequence. Measured (2026-12-10; `resolve_sequence.py`,
+`resolve_sequence_results/`), not built. Same 60 runs, same start, four arms:
+centroid alone (c), survivor alone (s), centroid then survivor (cs), survivor
+then centroid (sc). The second step of a sequence takes its survivors at the
+slack its own start leaves, U - L with U the first step's cost.
+- Geometric mean of the final cost over z: c 1.0654, s 1.0600, cs 1.0563,
+  sc 1.0534, against 1.0555 for the better of c and s on each run, picked
+  after the fact. sc ends lower than s on 17 runs and never higher (paired
+  log ratio -0.0063, standard error 0.0025); lower than c on 23 and higher
+  on 4 (-0.0114, 0.0028). cs and sc differ by +0.0028 (0.0014), cs lower on
+  10 and higher on 15.
+- sc is the lowest on every panel kind but the disjoint one (1.0200 against
+  cs 1.0182) and reaches z on 3 runs, against 1 for s and cs and none for c.
+  The gap to z that is left is 5.3% on average, from 7.8% at the start.
+- Cost: 50 exact solves and 8.4 s per run against 29 and 4.9 s for s alone,
+  about the sum of the two.
+- The sequence gains about 0.6 points of the remaining gap over the survivor
+  re-solve alone, at twice the solves. The re-solves stop well short of z on
+  every kind, so the gap is in what the neighbourhoods reach, not which
+  neighbourhood is gathered first.
+
 Not on this list: partition-based bounds (overlapping blocks plateau near 11%,
 #121) and multilevel coarsening, which fixes strongly paired markets
 heuristically where the exact search does not need it. Taken up after the
