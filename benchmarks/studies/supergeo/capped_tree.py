@@ -497,11 +497,69 @@ def popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, *,
             "skipped": skipped, "stopped": stopped}
 
 
-def solve(S, W, table, cap, *, node_limit=NODE_LIMIT, time_limit=None, alpha=ALPHA, delta=DELTA,
+def _rows_of(table, index):
+    """Each column's row among ``index`` (columns of the table), by its markets and its first half."""
+    return {(tuple(sorted(table["members"][j])), tuple(sorted(table["side_a"][j]))): i for i, j in enumerate(index)}
+
+
+def _positions(row, design):
+    """The rows of a design's groups (dicts with their halves), None when a group is not among the rows."""
+    out = []
+    for g in design:
+        m, sa, sb = (tuple(sorted(int(u) for u in g[k])) for k in ("members", "side_a", "side_b"))
+        i = row.get((m, sa), row.get((m, sb)))
+        if i is None:
+            return None
+        out.append(i)
+    return np.array(out, dtype=np.int64)
+
+
+def lp_root(S, W, table, cap, groups=None):
+    """A root from one LP, for panels the exact root does not reach (``cover_branch`` holds a group in 64
+    bits): min weather over the fractional covers by the columns of ``groups`` (every column with None) whose
+    sales are within ``cap``. Returns ``mu`` (the cap row's multiplier, >= 0), ``pi`` (the cover rows'),
+    ``bound``, ``design`` (rows of ``column_arrays(table, groups)``) and ``start``, the design's source.
+
+    The bound is the Lagrangian one at (mu, pi), which holds for any multipliers with mu >= 0 (module
+    docstring): a cover x within the cap has W x >= (W + mu K) x - mu cap >= sum(pi) - G s - mu cap, with s the
+    slack of pi on the cost W + mu K (``slack_of``) and G <= n / 2 its groups, rounded down. The design is the
+    library's exact optimum of W + mu K on the stacked rows when its sales are within the cap ("multiplier"),
+    else its exact optimum of the sales ("sales"). Raises ``covariate_paths.OverCap`` when the LP has no point
+    or neither design is within the cap."""
+    from scipy.sparse import csr_matrix
+    from mlsynth.utils.pangeo_helpers import columns
+    S, W = np.asarray(S, float), np.asarray(W, float)
+    n = S.shape[0]
+    a = column_arrays(table, groups)
+    mem, weather, kpi = a["mem"], a["weather"], a["kpi"]
+    if mem.shape[0] == 0:
+        raise cp.OverCap(f"no group is left under the cap {cap}")
+    r, c = np.nonzero(mem >= 0)
+    A = csr_matrix((np.ones(r.size), (mem[r, c], r)), shape=(n, mem.shape[0]))
+    res = _linprog(weather, A_eq=A, b_eq=np.ones(n), A_ub=csr_matrix(kpi[None, :]), b_ub=[cap],
+                   bounds=(0, None), method="highs")
+    if res.status != 0:
+        raise cp.OverCap(f"no fractional cover keeps its sales cost within the cap {cap}: {res.message}")
+    mu = max(0.0, -float(res.ineqlin.marginals[0]))
+    pi = np.asarray(res.eqlin.marginals, float)
+    slack = slack_of(weather + mu * kpi, mem, pi)
+    terms = np.concatenate([pi, [-mu * cap, -(n // 2) * slack]])
+    bound = float(_low(float(terms.sum()), float(np.abs(terms).sum()), n + 4))
+    row = _rows_of(table, a["index"])
+    idx = np.arange(n)
+    for start, rows in (("multiplier", np.hstack([math.sqrt(mu) * S, W])), ("sales", S)):
+        design = _positions(row, columns.solve_exact(idx, np.ascontiguousarray(rows), cp.Q)[0])
+        if design is not None and _sums(kpi, design)[2] <= cap:
+            return {"mu": mu, "pi": pi, "bound": bound, "design": design, "start": start}
+    raise cp.OverCap(f"no cover keeps its sales cost within the cap {cap}")
+
+
+def solve(S, W, table, cap, *, root="exact", node_limit=NODE_LIMIT, time_limit=None, alpha=ALPHA, delta=DELTA,
           sub_limit=SUB_LIMIT, seed=pm.SEED, trace=None, clock=None, progress=None):
     """The budget arm of the sales rows ``S`` and weather rows ``W`` (``table`` their ``column_table``) under
-    ``cap``: the root of ``cover_branch`` (its filter's groups, its envelope's multiplier, bound and design under
-    the cap; ``covariate_paths.OverCap`` when no cover is within the cap), then ``popmusic`` from that design,
+    ``cap``: the root over the groups ``cover_branch``'s filter keeps (``root`` "exact": its envelope's
+    multiplier, bound and design under the cap, for up to 63 markets; "lp": ``lp_root``, for any count;
+    ``covariate_paths.OverCap`` when no cover is within the cap), then ``popmusic`` from that design,
     then ``search`` from the finder's design over every column of the kept groups, placing at most
     ``node_limit`` nodes. ``time_limit`` (seconds by ``clock``) covers the finder and the proof: the finder
     stops between clusters, and the proof is stopped where it stands.
@@ -517,31 +575,31 @@ def solve(S, W, table, cap, *, node_limit=NODE_LIMIT, time_limit=None, alpha=ALP
     n = S.shape[0]
     clock = time.perf_counter if clock is None else clock
     start, t0 = clock(), time.perf_counter()
+    if root not in ("exact", "lp"):
+        raise ValueError(f"root must be 'exact' or 'lp'; got {root!r}")
     groups = cb.budget_groups(table, cap)
-    try:
-        root = cb.warm_node(S, W, table, cap, groups=groups)((), None, math.inf)
-    except cb.Infeasible as exc:               # the filter left some market without a group
-        raise cp.OverCap(f"no cover keeps its sales cost within the cap {cap}") from exc
     a = column_arrays(table, groups)
     mem, weather, kpi = a["mem"], a["weather"], a["kpi"]
-    row = {(tuple(sorted(table["members"][j])), tuple(sorted(table["side_a"][j]))): i
-           for i, j in enumerate(a["index"])}
-
-    def position(g):
-        m, sa, sb = (tuple(sorted(int(u) for u in g[k])) for k in ("members", "side_a", "side_b"))
-        return row[(m, sa)] if (m, sa) in row else row[(m, sb)]
-    design = np.array([position(g) for g in root["incumbent"]], dtype=np.int64)
-    mu = float(root["mu"])
-    pi, _ = cover_duals(weather + mu * kpi, mem, n)
+    if root == "exact":
+        try:
+            first = cb.warm_node(S, W, table, cap, groups=groups)((), None, math.inf)
+        except cb.Infeasible as exc:           # the filter left some market without a group
+            raise cp.OverCap(f"no cover keeps its sales cost within the cap {cap}") from exc
+        design = _positions(_rows_of(table, a["index"]), first["incumbent"])
+        mu, root_bound, detail = float(first["mu"]), float(first["bound"]), first["subproblems"]
+        pi, _ = cover_duals(weather + mu * kpi, mem, n)
+    else:
+        first = lp_root(S, W, table, cap, groups)
+        design, mu, root_bound, detail, pi = first["design"], first["mu"], first["bound"], first["start"], first["pi"]
     pi_k, slack_k = cover_duals(kpi, mem, n)
     Sc, Wc = S - S.mean(1, keepdims=True), W - W.mean(1, keepdims=True)
     paths = np.hstack([math.sqrt(mu) * Sc, Wc])
     root_seconds = time.perf_counter() - t0
     root_weather = _sums(weather, design)[1]
     if trace is not None:
-        trace({"event": "root", "mu": mu, "bound": root["bound"], "weather": root_weather,
+        trace({"event": "root", "root": root, "mu": mu, "bound": root_bound, "weather": root_weather,
                "sales": _sums(kpi, design)[1], "columns": int(mem.shape[0]), "kept_groups": len(groups),
-               "subproblems": root["subproblems"], "slack_k": slack_k, "seconds": root_seconds})
+               "detail": detail, "slack_k": slack_k, "seconds": root_seconds})
 
     def left():
         return None if time_limit is None else time_limit - (clock() - start)
@@ -574,14 +632,14 @@ def solve(S, W, table, cap, *, node_limit=NODE_LIMIT, time_limit=None, alpha=ALP
     proof_seconds = time.perf_counter() - t0
     status = {"proved": "proved", "node_limit": "node_limit", "stopped": "time_limit"}[proof["status"]]
     weather_d, sales_d = _sums(weather, design)[1], _sums(kpi, design)[1]
-    bound = max(float(root["bound"]), proof["lower"]) if status == "proved" else float(root["bound"])
+    bound = max(root_bound, proof["lower"]) if status == "proved" else root_bound
     if trace is not None:
         trace({"event": "proof", "seconds": proof_seconds, "weather": weather_d, "bound": bound,
                **{k: v for k, v in proof.items() if k != "design"}})
     return {"status": status, "stopped": None if status == "proved" else status, "weather": weather_d,
             "sales": sales_d, "bound": bound, "gap": max(0.0, (weather_d - bound) / abs(weather_d)),
             "design": [{k: list(table[k][a["index"][j]]) for k in ("members", "side_a", "side_b")} for j in design],
-            "mu": mu, "columns": int(mem.shape[0]), "kept_groups": len(groups), "root_bound": float(root["bound"]),
+            "mu": mu, "root": root, "columns": int(mem.shape[0]), "kept_groups": len(groups), "root_bound": root_bound,
             "root_weather": root_weather, "root_seconds": root_seconds, "finder_seconds": finder_seconds,
             "finder_weather": float(found["weather"]), "finder_moves": found["moves"],
             "finder_improved": found["improved"], "finder_stopped": found["stopped"],
