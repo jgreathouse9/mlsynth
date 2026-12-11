@@ -34384,3 +34384,159 @@ timeout = 300.0
   find = "        if not root:\n            root.update(bound=out[\"bound\"], weather=out[\"incumbent_weather\"])"
   replace = "        root.update(bound=out[\"bound\"], weather=out[\"incumbent_weather\"])"
   models = "the root's bound and gap replaced by the last node's"
+
+[[target]]
+name = "supergeo-capped-tree"
+module-path = "benchmarks/studies/supergeo/capped_tree.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_capped_tree.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "sales-cut-at-half-the-cap"
+  find = "            if least > capk:                   # the sales cut"
+  replace = "            if least > 0.5 * capk:"
+  models = "a sales cut that fires under the cap: nodes holding covers within the cap are cut and the optimum is lost"
+
+  [[target.mutant]]
+  id = "sales-cut-never"
+  find = "            if least > capk:                   # the sales cut"
+  replace = "            if False:"
+  models = "the sales cut removed: the tree is the Lagrangian tree at one multiplier and counts no sales cuts"
+
+  [[target.mutant]]
+  id = "sales-cut-without-the-slack"
+  find = "            least = k_low + sa - epi - rest * slack\n"
+  replace = "            least = k_low + sa - epi\n"
+  models = "multipliers that are not dual feasible taken as a bound on the sales left: the cut fires on nodes with covers within the cap"
+
+  [[target.mutant]]
+  id = "slack-reported-as-zero"
+  find = "    return float(max(0.0, -low.min()))"
+  replace = "    return 0.0"
+  models = "any multipliers declared dual feasible"
+
+  [[target.mutant]]
+  id = "worse-design-kept"
+  find = "                if _up(ka, kaa, d + 1) <= capk and w_up < U:"
+  replace = "                if _up(ka, kaa, d + 1) <= capk:"
+  models = "a design within the cap replaces a better one: the weather is not compared with the incumbent's"
+
+  [[target.mutant]]
+  id = "over-cap-design-bounds-the-answer"
+  find = "                if k_low > capk:\n                    prog[P_OVER] += 1\n                    continue"
+  replace = "                if k_low > capk:\n                    prog[P_OVER] += 1"
+  models = "a design over the cap lowers the reported lower bound"
+
+  [[target.mutant]]
+  id = "target-without-the-cap-term-at-the-start"
+  find = "    U = upper\n    tgt = U + mu * capk"
+  replace = "    U = upper\n    tgt = U"
+  models = "the node cut compares W + mu K with the incumbent weather alone: covers under the cap with sales to spare are cut"
+
+  [[target.mutant]]
+  id = "target-without-the-cap-term-after-a-design"
+  find = "                    U = w_up\n                    tgt = U + mu * capk"
+  replace = "                    U = w_up\n                    tgt = U"
+  models = "after the first design the node cut drops mu cap: better covers are cut"
+
+  [[target.mutant]]
+  id = "stop-flag-ignored"
+  find = "            if stop[0] != 0:"
+  replace = "            if False:"
+  models = "a stop request does not stop the tree"
+
+  [[target.mutant]]
+  id = "node-limit-off-by-one"
+  find = "            if nodes >= node_limit:"
+  replace = "            if nodes > node_limit:"
+  models = "the tree places one node past its limit"
+
+  [[target.mutant]]
+  id = "lower-bound-claimed-unproved"
+  find = "\"lower\": float(min(U, prog[P_LOWEST])) if status == 0 else -math.inf,"
+  replace = "\"lower\": float(min(U, prog[P_LOWEST])),"
+  models = "a stopped tree reports its incumbent as a lower bound"
+
+  [[target.mutant]]
+  id = "lower-bound-is-the-upper-bound"
+  find = "\"lower\": float(min(U, prog[P_LOWEST])) if status == 0 else -math.inf,"
+  replace = "\"lower\": float(U) if status == 0 else -math.inf,"
+  models = "the lower bound is the rounded-up weather, above the design's true weather"
+
+  [[target.mutant]]
+  id = "group-filter-ignored"
+  find = "if groups is None or m in groups]"
+  replace = "if True]"
+  models = "column_arrays returns the columns of groups the cap's filter dropped"
+
+  [[target.mutant]]
+  id = "finder-ignores-the-sales-left"
+  find = "            room = cap - used\n"
+  replace = "            room = cap\n"
+  models = "a cluster re-covered under the whole cap: the design's sales pass the cap"
+
+  [[target.mutant]]
+  id = "finder-takes-any-cover"
+  find = "mu, _sums(weather, inside)[0], pi[units]"
+  replace = "mu, math.inf, pi[units]"
+  models = "a cluster's cover replaces its groups without beating their weather"
+
+  [[target.mutant]]
+  id = "finder-repeats-clusters"
+  find = "            if key in seen:    "
+  replace = "            if False:    "
+  models = "a cluster searched before is searched again"
+
+  [[target.mutant]]
+  id = "finder-ignores-its-time-limit"
+  find = "            if time_limit is not None and clock() - start >= time_limit:"
+  replace = "            if False:"
+  models = "the finder runs past its time limit"
+
+  [[target.mutant]]
+  id = "finder-accepts-a-start-over-the-cap"
+  find = "    if _sums(kpi, des)[2] > cap:"
+  replace = "    if False:"
+  models = "a start design over the cap is accepted and returned as within it"
+
+  [[target.mutant]]
+  id = "finder-never-grows-its-clusters"
+  find = "        dim += delta\n"
+  replace = "        dim += n\n"
+  models = "one pass at the first cluster size only"
+
+  [[target.mutant]]
+  id = "proof-design-dropped"
+  find = "    if len(proof[\"design\"]):\n        design = proof[\"design\"]"
+  replace = "    if False:\n        design = proof[\"design\"]"
+  models = "solve returns the finder's design after the proof found a better one"
+
+  [[target.mutant]]
+  id = "bound-stays-at-the-root"
+  find = "    bound = max(float(root[\"bound\"]), proof[\"lower\"]) if status == \"proved\" else float(root[\"bound\"])"
+  replace = "    bound = float(root[\"bound\"])"
+  models = "a proved arm reports the root's bound and a nonzero gap"
+
+  [[target.mutant]]
+  id = "proof-bound-claimed-unproved"
+  find = "    bound = max(float(root[\"bound\"]), proof[\"lower\"]) if status == \"proved\" else float(root[\"bound\"])"
+  replace = "    bound = max(float(root[\"bound\"]), proof[\"lower\"]) if status == \"proved\" else weather_d"
+  models = "a stopped proof reports gap zero"
+
+  [[target.mutant]]
+  id = "empty-filter-not-over-cap"
+  find = "        raise cp.OverCap(f\"no cover keeps its sales cost within the cap {cap}\") from exc"
+  replace = "        raise"
+  models = "a cap no cover meets surfaces as the root's Infeasible, not OverCap"
+
+  [[target.mutant]]
+  id = "proof-ignores-the-time-limit"
+  find = "        timer = None if remaining is None else threading.Timer(remaining, stop.__setitem__, (0, 1))"
+  replace = "        timer = None"
+  models = "the proof tree runs past solve's time limit"
+
+  [[target.mutant]]
+  id = "column-cost-without-the-multiplier"
+  find = "        cost = weather + mu * kpi\n"
+  replace = "        cost = weather\n"
+  models = "the tree bounds W while the target allows W + mu cap: valid but the node cut is the weather-only one"

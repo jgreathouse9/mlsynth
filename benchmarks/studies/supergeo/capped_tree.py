@@ -1,0 +1,589 @@
+"""The budget arm solved by one tree that carries the cap: least weather cost over the exact covers whose sales
+cost is within a cap.
+
+``cover_branch`` bounds each node of a Ryan-Foster tree by the Lagrangian envelope, every point of it an exact
+search of the whole panel, about 1.5 s a node at 40 markets. Its bound is the best over mixes of covers whose
+average sales meet the cap, which sits below every single cover, so the tree's nodes are spent closing that gap.
+Here the columns are every split of every group the cap's filter keeps (``cover_branch.budget_groups``), and one
+depth-first tree enumerates the covers that could beat the incumbent, at microseconds a node:
+
+Tree (``search``). The library's volume tree (``mlsynth.utils.pangeo_helpers.vtree``: Algorithm X branching, a
+volume-algorithm bound and reduced-cost fixing at every node, children in order of reduced cost) on the cost
+W + mu K for a fixed multiplier mu >= 0, with three changes. (1) The target: a cover within the cap with weather
+below U has W + mu K < U + mu cap, so a node is cut when its bound on W + mu K reaches U + mu cap; this is the
+Lagrangian bound at mu (Conforti, Cornuejols and Zambelli, "Integer Programming", Springer GTM 271, 2014,
+Proposition 8.1, p. 322), valid for any mu >= 0 and any cover multipliers. (2) The sales cut: for multipliers y
+on the markets with K_G - sum_{i in G} y_i >= -s for every column G, the sales of any completion of a node are at
+least the sum of y over the markets left less s for each group still to place, so a child whose sales so far plus
+that reach past the cap has no cover within it. (3) A design is kept only when its sales are within the cap and its
+weather is below U, and then U falls to its weather; a cover of lower W + mu K over the cap is passed over. The
+covered-set table of the library's tree is not used: two paths to the same markets differ in sales left.
+
+Finder (``popmusic``). The tree proves in seconds from the optimum and can take minutes to reach it from the
+root's design, so the design is lowered first by the library's POPMUSIC schedule (``.popmusic``: every group seeds
+a cluster of the groups nearest it by centroid, clusters grow by market count, a cluster searched once is not
+searched again) with the same tree on each cluster's markets, under the sales the rest of the design leaves.
+
+Rigour. Costs are taken as the table gives them. Every sum a decision rests on is bounded outward as the
+library's tree bounds its own (Higham, "Accuracy and Stability of Numerical Algorithms", 2nd ed., SIAM, 2002,
+Lemma 3.1, through ``vtree._low`` and ``vtree._up``): a design is kept when the upper bound of its sales is
+within the cap and the upper bound of its weather is below U; a node is cut on the lower bound of its cost; and
+``lower``, the least of U and the weather lower bounds of the designs reached whose sales may be within the cap,
+is at most the optimum when the tree ends under its limits.
+
+Measured in scratch before this build (one seed of the Recast panels, single-threaded): the twelve 40-market
+cases and six 60-market cases all proved, the 40-market ones at the optima HiGHS and ``cover_branch`` report; the
+three 60-market cases ``cover_branch`` left unproved at 900 s proved in 97 to 390 s.
+"""
+import math
+import threading
+import time
+
+import numpy as np
+
+from benchmarks.studies.supergeo import cover_branch as cb
+from benchmarks.studies.supergeo import covariate_paths as cp
+from mlsynth.utils.pangeo_helpers import popmusic as pm
+from mlsynth.utils.pangeo_helpers import vtree
+from mlsynth.utils.pangeo_helpers.columns import _linprog
+from mlsynth.utils.pangeo_helpers.vtree import _bound_at, _ETA, _gam, _has, _low, _up, _volume, njit
+
+ALPHA, DELTA, SUB_LIMIT = pm.ALPHA, pm.DELTA, pm.SUB_LIMIT
+NODE_LIMIT = 200_000_000        # nodes the proof tree may place
+PROGRESS = 16                   # length of a progress array
+(P_NODES, P_UPPER, P_DEPTH, P_DESIGNS, P_OVER, P_IMPROVED, P_SALES_CUTS, P_BOUND_CUTS, P_WORK, P_LOWEST,
+ P_ROOT_DONE, P_ROOT_TOTAL) = range(12)
+_STATUS = ("proved", "node_limit", "stopped")
+
+
+def column_arrays(table, groups=None):
+    """The table's columns as arrays: ``mem`` (one row a column, its markets in ascending order, -1 past the
+    last), ``weather``, ``kpi`` and ``index`` (each row's column of the table). With ``groups`` (sorted member
+    tuples), only the columns of those groups, in table order."""
+    members = [tuple(sorted(int(u) for u in m)) for m in table["members"]]
+    index = np.array([j for j, m in enumerate(members) if groups is None or m in groups], dtype=np.int64)
+    mem = -np.ones((index.size, 4), dtype=np.int64)
+    for i, j in enumerate(index):
+        mem[i, :len(members[j])] = members[j]
+    return {"mem": mem, "weather": np.asarray(table["weather"], float)[index],
+            "kpi": np.asarray(table["kpi"], float)[index], "index": index}
+
+
+def slack_of(cost, mem, pi):
+    """The least s >= 0 with cost_G - sum_{i in G} pi_i >= -s for every column G, the reduced costs rounded
+    down by their own rounding (at most five terms a column)."""
+    cost, pi = np.asarray(cost, float), np.asarray(pi, float)
+    if cost.size == 0:
+        return 0.0
+    held = np.where(mem >= 0, pi[mem], 0.0)
+    low = cost - held.sum(1) - (_gam(6) * (np.abs(cost) + np.abs(held).sum(1)) + _ETA)
+    return float(max(0.0, -low.min()))
+
+
+def cover_duals(cost, mem, n):
+    """The cover rows' duals of the LP min cost'x over the fractional covers of the ``n`` markets by the columns
+    ``mem``, and their slack (``slack_of``): for any cover, its cost is at least the duals' sum less the slack
+    for each of its groups."""
+    cost = np.asarray(cost, float)
+    r, c = np.nonzero(mem >= 0)
+    from scipy.sparse import csr_matrix
+    A = csr_matrix((np.ones(r.size), (mem[r, c], r)), shape=(n, mem.shape[0]))
+    res = _linprog(cost, A_eq=A, b_eq=np.ones(n), bounds=(0, None), method="highs")
+    if res.status != 0:
+        raise ValueError(f"the columns hold no fractional cover of the {n} markets: {res.message}")
+    pi = np.asarray(res.eqlin.marginals, float)
+    return pi, slack_of(cost, mem, pi)
+
+
+@njit(cache=False, nogil=True)
+def _tree(mem, gm, clo, kc, wc, pik, slack, epi, capk, mu, upper, n, pi0, T, node_limit, prog, kappa,
+          stop):  # pragma: no cover - compiled; checked through search
+    """The capped tree (module docstring). Returns (status, upper, design positions); the counts go to ``prog``."""
+    C, Wm = mem.shape
+    Wd = gm.shape[1]
+    D = n // 2 + 2
+    cap = max(4 * C, 1024)
+    buf = np.empty(cap, dtype=np.int64)
+    cbuf = np.empty(cap, dtype=np.int64)
+    off = np.zeros(D + 1, dtype=np.int64)
+    coff = np.zeros(D + 1, dtype=np.int64)
+    nopen = np.zeros(D + 1, dtype=np.int64)
+    ncand = np.zeros(D + 1, dtype=np.int64)
+    cpos = np.zeros(D + 1, dtype=np.int64)
+    pis = np.zeros((D + 1, n))
+    sig = np.zeros(D + 1)
+    unc = np.zeros((D + 1, Wd), dtype=np.uint64)
+    left = np.zeros(D + 1, dtype=np.int64)    # markets not yet covered at each depth
+    flo = np.zeros(D + 1)                     # the chosen groups' W + mu K (lower ends) and its magnitudes
+    fab = np.zeros(D + 1)
+    fk = np.zeros(D + 1)                      # their sales and weather, each with its magnitudes
+    fka = np.zeros(D + 1)
+    fw = np.zeros(D + 1)
+    fwa = np.zeros(D + 1)
+    sk = np.zeros(D + 1)                      # the sales multipliers summed over the markets left
+    chosen = np.empty(D + 1, dtype=np.int64)
+    design = np.empty(D + 1, dtype=np.int64)
+    dsize = 0
+    xt = np.empty(C)
+    xbar = np.empty(C)
+    rcl = np.empty(C)
+    keyb = np.empty(C)
+    v = np.empty(n)
+    r0 = np.empty(n)
+    r1 = np.empty(n)
+    pit = np.empty(n)
+    pib = np.empty(n)
+    pin = np.empty(n)
+    cnt = np.zeros(n, dtype=np.int64)
+    rcv = np.empty(C)
+    act = np.empty(C, dtype=np.int64)
+    pf = np.empty(n)
+    sup = np.empty(C, dtype=np.int64)
+    ins = np.zeros(C, dtype=np.int8)
+    newp = np.empty(C, dtype=np.int64)
+    U = upper
+    tgt = U + mu * capk
+    tgt = tgt + (_gam(3) * (abs(U) + abs(mu * capk)) + _ETA)
+    lowest = np.inf
+    nodes = 0
+    status = 0
+    for j in range(C):
+        buf[j] = j
+    nopen[0] = C
+    left[0] = n
+    for u in range(n):
+        unc[0, u >> 6] |= np.uint64(1) << np.uint64(u & 63)
+        sk[0] += pik[u]
+    d = 0
+    enter = True
+    while True:
+        if not enter:
+            while d >= 0 and cpos[d] >= ncand[d]:
+                d -= 1
+            if d < 0:
+                break
+            if nodes >= node_limit:
+                status = 1
+                break
+            if stop[0] != 0:
+                status = 2
+                break
+            a = cbuf[coff[d] + cpos[d]]
+            cpos[d] += 1
+            nodes += 1
+            if nodes % 1024 == 0:
+                prog[P_NODES] = nodes
+                prog[P_UPPER] = U
+                prog[P_DEPTH] = d
+                prog[P_ROOT_DONE] = cpos[0]
+                prog[P_ROOT_TOTAL] = ncand[0]
+            chosen[d] = a
+            ka = fk[d] + kc[a]
+            kaa = fka[d] + abs(kc[a])
+            sa = sk[d]
+            size = 0
+            for w in range(Wm):
+                uu = mem[a, w]
+                if uu >= 0:
+                    sa -= pik[uu]
+                    size += 1
+            k_low = _low(ka, kaa, d + 1)
+            if left[d] == size:                # a design
+                prog[P_DESIGNS] += 1
+                if k_low > capk:
+                    prog[P_OVER] += 1
+                    continue
+                wa = fw[d] + wc[a]
+                waa = fwa[d] + abs(wc[a])
+                w_low = _low(wa, waa, d + 1)
+                if w_low < lowest:
+                    lowest = w_low
+                w_up = _up(wa, waa, d + 1)
+                if _up(ka, kaa, d + 1) <= capk and w_up < U:
+                    U = w_up
+                    tgt = U + mu * capk
+                    tgt = tgt + (_gam(3) * (abs(U) + abs(mu * capk)) + _ETA)
+                    prog[P_IMPROVED] += 1
+                    dsize = d + 1
+                    for e in range(d + 1):
+                        design[e] = chosen[e]
+                continue
+            rest = (left[d] - size) // 2       # the most groups a completion can hold
+            least = k_low + sa - epi - rest * slack
+            least = least - (_gam(5) * (abs(k_low) + abs(sa) + epi + rest * slack) + _ETA)
+            if least > capk:                   # the sales cut
+                prog[P_SALES_CUTS] += 1
+                continue
+            need = off[d] + nopen[d] + nopen[d]
+            if need > buf.size:
+                nb = np.empty(2 * need, dtype=np.int64)
+                nb[:buf.size] = buf
+                buf = nb
+            o1 = off[d] + nopen[d]
+            prog[P_WORK] += nopen[d]
+            m = 0
+            for i in range(nopen[d]):
+                j = buf[off[d] + i]
+                clash = False
+                for w in range(Wd):
+                    if gm[j, w] & gm[a, w] != np.uint64(0):
+                        clash = True
+                        break
+                if not clash:
+                    buf[o1 + m] = j
+                    m += 1
+            if m == 0:
+                continue
+            off[d + 1] = o1
+            nopen[d + 1] = m
+            for w in range(Wd):
+                unc[d + 1, w] = unc[d, w] & ~gm[a, w]
+            left[d + 1] = left[d] - size
+            flo[d + 1] = flo[d] + clo[a]
+            fab[d + 1] = fab[d] + abs(clo[a])
+            fk[d + 1] = ka
+            fka[d + 1] = kaa
+            fw[d + 1] = fw[d] + wc[a]
+            fwa[d + 1] = fwa[d] + abs(wc[a])
+            sk[d + 1] = sa
+            d += 1
+        enter = False
+        if d == 0:
+            for u in range(n):
+                pin[u] = pi0[u]
+            s_in = 0.0
+        else:
+            for u in range(n):
+                pin[u] = pis[d - 1, u]
+            s_in = sig[d - 1]
+        f_lo = _low(flo[d], fab[d], d)
+        s_out, _, priced = _volume(mem, clo, buf, off[d], nopen[d], unc[d], n, 0, pin, s_in, tgt - f_lo, T,
+                                   pib, xt, xbar, v, r0, r1, pit, rcv, act, pf, kappa, sup, ins, newp)
+        L = _bound_at(mem, clo, buf, off[d], nopen[d], pib, s_out, unc[d], n, 0, rcl)
+        prog[P_WORK] += priced + nopen[d]
+        tot = L + f_lo
+        tot = tot - (_gam(2) * abs(tot) + _ETA)
+        ncand[d] = 0
+        cpos[d] = 0
+        if tot >= tgt:
+            prog[P_BOUND_CUTS] += 1
+            if d == 0:
+                break
+            d -= 1
+            continue
+        for u in range(n):
+            pis[d, u] = pib[u]
+        sig[d] = s_out
+        m = 0
+        for i in range(nopen[d]):              # reduced-cost fixing at the node
+            lo = rcl[i]
+            if lo > 0.0:
+                tj = L + lo + f_lo
+                tj = tj - (_gam(3) * (abs(L) + lo + abs(f_lo)) + _ETA)
+                if tj >= tgt:
+                    continue
+            buf[off[d] + m] = buf[off[d] + i]
+            m += 1
+        nopen[d] = m
+        for u in range(n):
+            cnt[u] = 0
+        for i in range(nopen[d]):
+            j = buf[off[d] + i]
+            for w in range(Wm):
+                u = mem[j, w]
+                if u >= 0:
+                    cnt[u] += 1
+        g0, cmin = -1, C + 1
+        for u in range(n):
+            if _has(unc[d], u) and cnt[u] < cmin:
+                cmin, g0 = cnt[u], u
+        if cmin == 0:                          # a market nothing fits
+            if d == 0:
+                break
+            d -= 1
+            continue
+        coff[d] = coff[d - 1] + ncand[d - 1] if d > 0 else 0
+        need = coff[d] + nopen[d]
+        if need > cbuf.size:
+            nc = np.empty(2 * need, dtype=np.int64)
+            nc[:cbuf.size] = cbuf
+            cbuf = nc
+        m = 0
+        for i in range(nopen[d]):
+            j = buf[off[d] + i]
+            if _has(gm[j], g0):
+                rcj = clo[j]
+                for w in range(Wm):
+                    uu = mem[j, w]
+                    if uu >= 0:
+                        rcj -= pib[uu]
+                keyb[m] = rcj
+                cbuf[coff[d] + m] = j
+                m += 1
+        order = np.argsort(keyb[:m], kind="mergesort")
+        tmp = cbuf[coff[d]:coff[d] + m].copy()
+        for i in range(m):
+            cbuf[coff[d] + i] = tmp[order[i]]
+        ncand[d] = m
+    prog[P_NODES] = nodes
+    prog[P_UPPER] = U
+    prog[P_LOWEST] = lowest
+    return status, U, design[:dsize].copy()
+
+
+def _limit(name, value):
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 0:
+        raise ValueError(f"{name} must be a non-negative integer; got {value!r}")
+    return int(value)
+
+
+def search(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k, node_limit=NODE_LIMIT, iterations=None,
+           stop=None, progress=None):
+    """The capped tree over the columns ``mem`` (``column_arrays``) of ``n`` markets: the exact cover of least
+    weather among those whose sales are within ``cap`` and whose weather is below ``upper`` (``math.inf`` for
+    any), on the cost weather + ``mu`` sales from the cover multipliers ``pi``, with the sales cut from the
+    multipliers ``pi_k`` and their slack ``slack_k`` (``cover_duals`` of the sales, or any multipliers with
+    ``slack_of``). The answer is the same for every ``mu`` >= 0, ``pi`` and ``pi_k``; they decide the nodes.
+
+    Returns ``status`` ("proved"; "node_limit" after ``node_limit`` nodes; "stopped" once ``stop``, an int8
+    array of one entry another thread may set, is nonzero), ``design`` (rows of ``mem``, empty when no cover
+    was kept), ``weather`` (an upper bound on the design's, ``upper`` with none), ``lower`` (at most the least
+    weather of a cover within the cap or ``upper``, whichever is less, when proved; -inf otherwise) and the
+    counts: ``nodes``, ``designs`` reached, ``over_cap`` among them, ``improvements``, ``sales_cuts``,
+    ``bound_cuts`` and ``work`` (group visits). ``progress``, an array of ``PROGRESS`` floats, receives the
+    counts while the tree runs (every 1,024 nodes) and when it ends."""
+    mem = np.ascontiguousarray(mem, dtype=np.int64)
+    weather, kpi = np.ascontiguousarray(weather, float), np.ascontiguousarray(kpi, float)
+    pi, pi_k = np.ascontiguousarray(pi, float), np.ascontiguousarray(pi_k, float)
+    if isinstance(n, bool) or not isinstance(n, (int, np.integer)) or n < 1:
+        raise ValueError(f"n must be a positive integer; got {n!r}")
+    if mem.ndim != 2 or weather.shape != (mem.shape[0],) or kpi.shape != (mem.shape[0],):
+        raise ValueError("weather and kpi must hold one cost for each of the columns of mem")
+    if pi.shape != (n,) or pi_k.shape != (n,) or (mem.size and mem.max() >= n):
+        raise ValueError(f"pi and pi_k must hold one multiplier for each of the {n} markets the columns cover")
+    if not (math.isfinite(mu) and mu >= 0.0):
+        raise ValueError(f"mu must be finite and non-negative; got {mu}")
+    if not math.isfinite(cap):
+        raise ValueError(f"cap must be finite; got {cap}")
+    if math.isnan(upper):
+        raise ValueError("upper must be a number or math.inf")
+    if not (math.isfinite(slack_k) and slack_k >= 0.0):
+        raise ValueError(f"slack_k must be finite and non-negative; got {slack_k}")
+    node_limit = _limit("node_limit", node_limit)
+    steps = vtree.ITERATIONS if iterations is None else _limit("iterations", iterations)
+    if stop is None:
+        stop = np.zeros(1, dtype=np.int8)
+    elif not (isinstance(stop, np.ndarray) and stop.dtype == np.int8 and stop.shape == (1,)):
+        raise ValueError("stop must be an int8 array of one entry")
+    prog = np.zeros(PROGRESS) if progress is None else progress
+    prog[:] = 0.0
+    prog[P_UPPER] = upper
+    prog[P_LOWEST] = math.inf
+    if mem.shape[0] == 0:
+        status, U, design = 0, float(upper), np.zeros(0, dtype=np.int64)
+    else:
+        cost = weather + mu * kpi
+        clo = cost - (_gam(3) * (np.abs(weather) + mu * np.abs(kpi)) + _ETA)
+        epi = _gam(2 * n + 2) * 2.0 * float(np.abs(pi_k).sum())
+        status, U, design = _tree(mem, vtree._group_masks(mem, vtree._words(n)), clo, kpi, weather, pi_k,
+                                  float(slack_k), epi, float(cap), float(mu), float(upper), int(n), pi, int(steps),
+                                  node_limit, prog, float(vtree.PRICING_KAPPA), stop)
+    return {"status": _STATUS[status], "design": design, "weather": float(U),
+            "lower": float(min(U, prog[P_LOWEST])) if status == 0 else -math.inf,
+            "nodes": int(prog[P_NODES]), "designs": int(prog[P_DESIGNS]), "over_cap": int(prog[P_OVER]),
+            "improvements": int(prog[P_IMPROVED]), "sales_cuts": int(prog[P_SALES_CUTS]),
+            "bound_cuts": int(prog[P_BOUND_CUTS]), "work": int(prog[P_WORK])}
+
+
+def _time_limit(time_limit):
+    if time_limit is not None and not time_limit > 0:
+        raise ValueError("time_limit must be positive")
+
+
+def _sums(x, rows):
+    """The sum of x over ``rows`` and its outward bounds (lower, value, upper)."""
+    v, a = float(x[rows].sum()), float(np.abs(x[rows]).sum())
+    return float(_low(v, a, len(rows))), v, float(_up(v, a, len(rows)))
+
+
+def popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, *, alpha=ALPHA, delta=DELTA,
+             sub_limit=SUB_LIMIT, seed=pm.SEED, trace=None, time_limit=None, clock=None):
+    """POPMUSIC under the cap from ``design`` (rows of ``mem``, an exact cover within ``cap``), on the library's
+    schedule (``mlsynth.utils.pangeo_helpers.popmusic``): passes at ``alpha`` markets a cluster, then ``delta``
+    more each pass while a cluster is smaller than the arm; in a pass every group seeds one cluster
+    (``popmusic.cluster`` on the centroids of ``paths``, one row a market), the seeds drawn at random by ``seed``
+    from the groups that have not seeded one at this size; a cluster searched before is skipped. Each cluster's
+    markets are re-covered by ``search`` over the columns inside them, within the sales the rest of the design
+    leaves under the cap and below the weather of the cluster's groups, placing at most ``sub_limit`` nodes; a
+    cover found replaces them, so the design stays within the cap and its weather only falls. ``time_limit``
+    (seconds by ``clock``, ``time.perf_counter`` by default) is checked before each cluster's search.
+
+    Returns ``design``, its ``weather`` and ``sales``, ``moves`` (searches run), ``improved`` (covers taken),
+    ``passes`` completed, ``skipped`` clusters and ``stopped`` (None or "time_limit"). ``trace`` receives one
+    "move" event a search and one "pass" event a pass."""
+    alpha, delta, sub_limit = _limit("alpha", alpha), _limit("delta", delta), _limit("sub_limit", sub_limit)
+    if alpha < 2 or delta < 1:
+        raise ValueError(f"alpha must be at least 2 and delta at least 1; got {alpha} and {delta}")
+    _time_limit(time_limit)
+    paths = np.asarray(paths, float)
+    if paths.ndim != 2 or paths.shape[0] != n:
+        raise ValueError(f"paths must hold one row for each of the {n} markets")
+    des = [int(j) for j in design]
+    if sorted(int(u) for j in des for u in mem[j] if u >= 0) != list(range(n)):
+        raise ValueError("the start design is not an exact cover of the markets")
+    if _sums(kpi, des)[2] > cap:
+        raise ValueError(f"the start design's sales are over the cap {cap}")
+    clock = time.perf_counter if clock is None else clock
+    start = clock()
+    rng = np.random.default_rng(seed)
+    size = (mem >= 0).sum(1)
+    seen = set()
+    moves = improved = passes = skipped = 0
+    stopped = None
+    dim = alpha
+    while dim < n and stopped is None:
+        seeded, trees, skips, better = set(), 0, 0, False
+        while True:
+            todo = [g for g in range(len(des)) if des[g] not in seeded]
+            if not todo:
+                break
+            g = int(rng.choice(todo))
+            seeded.add(des[g])
+            cen = np.array([paths[mem[j][mem[j] >= 0]].mean(0) for j in des])
+            pick = pm.cluster(cen, [int(size[j]) for j in des], g, dim)
+            key = frozenset(des[i] for i in pick)
+            if key in seen:                    # searched before (a cluster holds at most dim < n markets)
+                skips += 1
+                continue
+            if time_limit is not None and clock() - start >= time_limit:
+                stopped = "time_limit"
+                break
+            seen.add(key)
+            t0 = time.perf_counter()
+            inside = [des[i] for i in pick]
+            rest = [j for j in des if j not in key]
+            lab = -np.ones(n, dtype=np.int64)
+            units = np.unique(mem[inside][mem[inside] >= 0])
+            lab[units] = np.arange(units.size)
+            sub = np.flatnonzero(((mem < 0) | (lab[mem] >= 0)).all(1))
+            used = _sums(kpi, rest)[2] if rest else 0.0
+            room = cap - used
+            room = room - (_gam(2) * (abs(cap) + abs(used)) + _ETA)
+            res = search(np.where(mem[sub] >= 0, lab[mem[sub]], -1), weather[sub], kpi[sub], int(units.size), room,
+                         mu, _sums(weather, inside)[0], pi[units], pi_k[units], slack_k, node_limit=sub_limit)
+            moves += 1
+            trees += 1
+            took = len(res["design"]) > 0
+            if took:
+                des = rest + [int(sub[j]) for j in res["design"]]
+                improved += 1
+                better = True
+            if trace is not None:
+                trace({"event": "move", "move": moves, "dim": dim, "markets": int(units.size),
+                       "markets_list": [int(u) for u in units], "columns": int(sub.size), "nodes": res["nodes"],
+                       "status": res["status"], "improved": took, "weather": _sums(weather, des)[1],
+                       "sales_left": float(room), "sales_cuts": res["sales_cuts"],
+                       "bound_cuts": res["bound_cuts"], "designs": res["designs"],
+                       "seconds": time.perf_counter() - t0})
+        skipped += skips
+        if stopped is None:
+            passes += 1
+            if trace is not None:
+                trace({"event": "pass", "dim": dim, "trees": trees, "skipped": skips, "improved": better,
+                       "weather": _sums(weather, des)[1], "sales": _sums(kpi, des)[1]})
+        dim += delta
+    return {"design": np.array(des, dtype=np.int64), "weather": _sums(weather, des)[1],
+            "sales": _sums(kpi, des)[1], "moves": moves, "improved": improved, "passes": passes,
+            "skipped": skipped, "stopped": stopped}
+
+
+def solve(S, W, table, cap, *, node_limit=NODE_LIMIT, time_limit=None, alpha=ALPHA, delta=DELTA,
+          sub_limit=SUB_LIMIT, seed=pm.SEED, trace=None, clock=None, progress=None):
+    """The budget arm of the sales rows ``S`` and weather rows ``W`` (``table`` their ``column_table``) under
+    ``cap``: the root of ``cover_branch`` (its filter's groups, its envelope's multiplier, bound and design under
+    the cap; ``covariate_paths.OverCap`` when no cover is within the cap), then ``popmusic`` from that design,
+    then ``search`` from the finder's design over every column of the kept groups, placing at most
+    ``node_limit`` nodes. ``time_limit`` (seconds by ``clock``) covers the finder and the proof: the finder
+    stops between clusters, and the proof is stopped where it stands.
+
+    Returns ``status`` ("proved", "node_limit" or "time_limit"), ``stopped`` (None when proved, else the
+    status), the ``design`` (groups with their halves), its ``weather`` and ``sales``, ``bound`` (the proof's
+    lower bound when proved, the root's otherwise), ``gap`` (relative), and the stages' own numbers.
+    ``trace`` receives a "root" event, the finder's events and a "proof" event; ``progress`` is the proof
+    tree's (``search``)."""
+    _time_limit(time_limit)
+    node_limit = _limit("node_limit", node_limit)
+    S, W = np.asarray(S, float), np.asarray(W, float)
+    n = S.shape[0]
+    clock = time.perf_counter if clock is None else clock
+    start, t0 = clock(), time.perf_counter()
+    groups = cb.budget_groups(table, cap)
+    try:
+        root = cb.warm_node(S, W, table, cap, groups=groups)((), None, math.inf)
+    except cb.Infeasible as exc:               # the filter left some market without a group
+        raise cp.OverCap(f"no cover keeps its sales cost within the cap {cap}") from exc
+    a = column_arrays(table, groups)
+    mem, weather, kpi = a["mem"], a["weather"], a["kpi"]
+    row = {(tuple(sorted(table["members"][j])), tuple(sorted(table["side_a"][j]))): i
+           for i, j in enumerate(a["index"])}
+
+    def position(g):
+        m, sa, sb = (tuple(sorted(int(u) for u in g[k])) for k in ("members", "side_a", "side_b"))
+        return row[(m, sa)] if (m, sa) in row else row[(m, sb)]
+    design = np.array([position(g) for g in root["incumbent"]], dtype=np.int64)
+    mu = float(root["mu"])
+    pi, _ = cover_duals(weather + mu * kpi, mem, n)
+    pi_k, slack_k = cover_duals(kpi, mem, n)
+    Sc, Wc = S - S.mean(1, keepdims=True), W - W.mean(1, keepdims=True)
+    paths = np.hstack([math.sqrt(mu) * Sc, Wc])
+    root_seconds = time.perf_counter() - t0
+    root_weather = _sums(weather, design)[1]
+    if trace is not None:
+        trace({"event": "root", "mu": mu, "bound": root["bound"], "weather": root_weather,
+               "sales": _sums(kpi, design)[1], "columns": int(mem.shape[0]), "kept_groups": len(groups),
+               "subproblems": root["subproblems"], "slack_k": slack_k, "seconds": root_seconds})
+
+    def left():
+        return None if time_limit is None else time_limit - (clock() - start)
+    t0 = time.perf_counter()
+    found = {"design": design, "weather": root_weather, "moves": 0, "improved": 0, "stopped": None}
+    remaining = left()
+    if remaining is None or remaining > 0:
+        found = popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, alpha=alpha,
+                         delta=delta, sub_limit=sub_limit, seed=seed, trace=trace, time_limit=remaining,
+                         clock=clock)
+    finder_seconds = time.perf_counter() - t0
+    design = found["design"]
+    t0 = time.perf_counter()
+    remaining = left()
+    proof = {"status": "stopped", "nodes": 0, "improvements": 0, "design": design[:0], "lower": -math.inf}
+    if remaining is None or remaining > 0:
+        stop = np.zeros(1, dtype=np.int8)
+        timer = None if remaining is None else threading.Timer(remaining, stop.__setitem__, (0, 1))
+        if timer is not None:
+            timer.daemon = True
+            timer.start()
+        try:
+            proof = search(mem, weather, kpi, n, cap, mu, _sums(weather, design)[2], pi, pi_k, slack_k,
+                           node_limit=node_limit, stop=stop, progress=progress)
+        finally:
+            if timer is not None:
+                timer.cancel()
+    if len(proof["design"]):
+        design = proof["design"]
+    proof_seconds = time.perf_counter() - t0
+    status = {"proved": "proved", "node_limit": "node_limit", "stopped": "time_limit"}[proof["status"]]
+    weather_d, sales_d = _sums(weather, design)[1], _sums(kpi, design)[1]
+    bound = max(float(root["bound"]), proof["lower"]) if status == "proved" else float(root["bound"])
+    if trace is not None:
+        trace({"event": "proof", "seconds": proof_seconds, "weather": weather_d, "bound": bound,
+               **{k: v for k, v in proof.items() if k != "design"}})
+    return {"status": status, "stopped": None if status == "proved" else status, "weather": weather_d,
+            "sales": sales_d, "bound": bound, "gap": max(0.0, (weather_d - bound) / abs(weather_d)),
+            "design": [{k: list(table[k][a["index"][j]]) for k in ("members", "side_a", "side_b")} for j in design],
+            "mu": mu, "columns": int(mem.shape[0]), "kept_groups": len(groups), "root_bound": float(root["bound"]),
+            "root_weather": root_weather, "root_seconds": root_seconds, "finder_seconds": finder_seconds,
+            "finder_weather": float(found["weather"]), "finder_moves": found["moves"],
+            "finder_improved": found["improved"], "finder_stopped": found["stopped"],
+            "proof_seconds": proof_seconds, "proof_nodes": proof["nodes"],
+            "proof_improved": proof["improvements"], "seconds": root_seconds + finder_seconds + proof_seconds}
