@@ -286,3 +286,12 @@ def test_the_capped_case_and_highs_agree_on_every_small_panel(seed, eps):
     b = rg.highs_case(t, cap, time_limit=60.0)
     assert a["proved"] and b["status"] == "optimal"
     assert a["weather"] == pytest.approx(b["weather"], rel=1e-9, abs=1e-9)
+
+
+def test_the_capped_records_root_gap_is_the_roots_and_its_gap_the_returned_designs():
+    S, W, t, zK, cap = _case(10, 0.5)                           # the root's design is not the optimum here
+    rec = rg.capped_case(S, W, t, cap, time_limit=600.0)
+    assert rec["proved"] and rec["root_weather"] > rec["weather"] * (1 + 1e-6)
+    assert rec["gap"] == pytest.approx(0.0, abs=1e-9)
+    assert rec["root_gap"] == pytest.approx((rec["root_weather"] - rec["root_bound"]) / rec["root_weather"])
+    assert rec["root_gap"] > 1e-6
