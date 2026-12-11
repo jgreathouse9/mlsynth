@@ -188,24 +188,45 @@ def budget_columns(table, cap):
     return {"kept": out["kept"], "lp": out["lp"], "margin": out["margin"]}
 
 
+def _words(sets, n):
+    """One row per set of markets: bit u % 64 of word u // 64 is set for each market u in it."""
+    out = np.empty((len(sets), (int(n) + 63) // 64), np.uint64)
+    for w in range(out.shape[1]):
+        lo = 64 * w
+        out[:, w] = [sum(1 << (int(u) - lo) for u in m if lo <= int(u) < lo + 64) for m in sets]
+    return out
+
+
 def _bits(table):
-    """Each column's members and half A as bit masks over the markets, and its group as a sorted tuple, made once
-    per table."""
+    """Each column's members and half A as bit masks over the markets (``_words``, 64 markets to a word, so
+    the number of markets is not limited by a word), and its group as a sorted tuple, made once per table."""
     if "_bits" not in table:
-        mem = np.array([sum(1 << int(u) for u in m) for m in table["members"]], dtype=np.int64)
-        side = np.array([sum(1 << int(u) for u in a) for a in table["side_a"]], dtype=np.int64)
+        mem = _words(table["members"], table["n"])
+        side = _words(table["side_a"], table["n"])
         keys = [tuple(sorted(int(u) for u in m)) for m in table["members"]]
         table["_bits"] = (mem, side, keys)
     return table["_bits"]
 
 
+def _has(bits, u):
+    """Whether market u is in each row of masks, as a boolean array."""
+    u = int(u)
+    return ((bits[:, u >> 6] >> np.uint64(u & 63)) & np.uint64(1)).astype(bool)
+
+
+def _reach(bits, n):
+    """Whether the rows of masks together hold every one of the n markets."""
+    got = np.bitwise_or.reduce(bits, axis=0)
+    return all(int(got[w]) == (1 << min(64, int(n) - 64 * w)) - 1 for w in range(got.size))
+
+
 def allowed_mask(table, cons):
     """``allowed`` for every column of the table at once, as a boolean array."""
     mem, side, _ = _bits(table)
-    ok = np.ones(mem.size, bool)
+    ok = np.ones(mem.shape[0], bool)
     for kind, u, v in cons:
-        iu, iv = ((mem >> u) & 1).astype(bool), ((mem >> v) & 1).astype(bool)
-        au, av = ((side >> u) & 1).astype(bool), ((side >> v) & 1).astype(bool)
+        iu, iv = _has(mem, u), _has(mem, v)
+        au, av = _has(side, u), _has(side, v)
         one_half = iu & iv & (au == av)
         if kind == "together":
             bad = iu != iv
@@ -241,22 +262,19 @@ def _screen(table, cap, cons, groups=None, cut=None):
     if groups is not None:
         mask &= np.fromiter((k in groups for k in keys), bool, len(keys))
     cols = np.flatnonzero(mask)
-    full = (1 << int(table["n"])) - 1
-    covered = int(np.bitwise_or.reduce(mem[cols])) if cols.size else 0
     out = {"columns": int(cols.size), "lp": None, "kept_groups": 0, "groups": set(), "screen_kept_groups": 0,
            "cut_kept_groups": 0, "cut_mu": None, "cut_incumbent": None}
     if cut is not None and cut[0] < np.inf:
         out.update(cut_mu=float(cut[1]), cut_incumbent=float(cut[0]))
-    if covered != full:
+    if not _reach(mem[cols], table["n"]):
         return {**out, "outcome": "infeasible", "seconds": time.perf_counter() - t0}
     A = cp._cover_matrix({"n": table["n"], "members": [table["members"][j] for j in cols]}).tocsc()
     fx = _fix(np.asarray(table["kpi"], float)[cols], A, cap)
     if fx["status"] == "infeasible":
         return {**out, "outcome": "infeasible", "seconds": time.perf_counter() - t0}
     kept = cols[fx["kept"]]
-    reach = int(np.bitwise_or.reduce(mem[kept])) if kept.size else 0
     out.update(lp=fx["lp"], lower=fx["lower"], margin=fx["margin"])
-    if fx["lower"] > cap + fx["margin"] or reach != full:
+    if fx["lower"] > cap + fx["margin"] or not _reach(mem[kept], table["n"]):
         return {**out, "outcome": "over_cap", "seconds": time.perf_counter() - t0}
     out.update(screen_kept_groups=len({keys[j] for j in kept}))
     if out["cut_mu"] is not None:
@@ -267,9 +285,8 @@ def _screen(table, cap, cons, groups=None, cut=None):
         if fc["status"] == "infeasible":  # pragma: no cover - the sales LP over these columns was feasible, and the cut LP has the same rows
             return {**out, "outcome": "over_cap", "cut_kept_groups": 0, "seconds": time.perf_counter() - t0}
         kept = kept[fc["kept"]]
-        reach = int(np.bitwise_or.reduce(mem[kept])) if kept.size else 0
         out.update(cut_lower=fc["lower"], cut_margin=fc["margin"])
-        if fc["lower"] > W_c + mu * cap + fc["margin"] or reach != full:
+        if fc["lower"] > W_c + mu * cap + fc["margin"] or not _reach(mem[kept], table["n"]):
             return {**out, "outcome": "beaten", "cut_kept_groups": 0, "seconds": time.perf_counter() - t0}
     g = {keys[j] for j in kept}
     return {**out, "outcome": "open", "groups": g, "kept_groups": len(g), "cut_kept_groups": len(g),
