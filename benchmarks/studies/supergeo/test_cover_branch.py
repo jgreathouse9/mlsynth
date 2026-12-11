@@ -1096,3 +1096,36 @@ def test_a_warm_node_with_no_cover_is_infeasible_without_a_solve():
     with pytest.raises(cb.Infeasible):
         cb.warm_node(S, W, t, _cap(t, 0.05)[1])([("together", u, u + 1) for u in range(4)], events.append)
     assert [e["event"] for e in events] == ["screen"] and events[0]["outcome"] == "infeasible"
+
+
+def test_kelley_takes_the_best_given_cover_under_the_cap_as_its_incumbent():
+    """The covers given under the cap are incumbents: a search whose solves find only worse covers returns the
+    best given one."""
+    under, over = [_g([0], [1])], [_g([0], [2])]
+
+    def sub(mu):
+        return [_g([1], [2])], 6.0, 4.0, 6.0 + mu * 4.0
+    out = cb.kelley(sub, 5.0, lines=[(over, 1.0, 10.0), (under, 5.0, 0.0)])
+    assert out["subproblems"] == 1 and out["mu"] == pytest.approx(0.4)
+    assert out["incumbent"] == under and out["incumbent_weather"] == 5.0
+    assert out["lo"] == over and out["hi"] == under
+
+
+def test_inherit_drops_a_cover_with_a_group_outside_the_given_ones():
+    S, W = _small(2, n=6)
+    t = cp.column_table(S, W)
+    covers = _lines(_covers(6, t), t)
+    one = {tuple(sorted(g["members"])) for g in covers[0][0]}
+    kept = cb.inherit(covers, [], one)
+    assert kept and len(kept) < len(covers)
+    assert all({tuple(sorted(g["members"])) for g in c[0]} <= one for c in kept)
+
+
+def test_a_cut_below_every_cover_closes_the_node_as_beaten():
+    """Weather is positive on every group, so with an incumbent of zero at mu = 0 no group fits and the node
+    holds no cover that beats it."""
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    out = cb._screen(t, _cap(t, 0.05)[1], [], cut=(0.0, 0.0))
+    assert out["outcome"] == "beaten" and out["cut_kept_groups"] == 0
+    assert out["cut_mu"] == 0.0 and out["cut_incumbent"] == 0.0
