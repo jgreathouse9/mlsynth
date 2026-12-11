@@ -34385,6 +34385,36 @@ timeout = 300.0
   replace = "        root.update(bound=out[\"bound\"], weather=out[\"incumbent_weather\"])"
   models = "the root's bound and gap replaced by the last node's"
 
+  [[target.mutant]]
+  id = "capped-proved-always"
+  find = "\"nodes\": out[\"proof_nodes\"], \"proved\": out[\"status\"] == \"proved\","
+  replace = "\"nodes\": out[\"proof_nodes\"], \"proved\": True,"
+  models = "a capped run out of time recorded as proved"
+
+  [[target.mutant]]
+  id = "capped-gap-from-the-root"
+  find = "            \"gap\": rel(out[\"weather\"], out[\"bound\"]), \"root_bound\": out[\"root_bound\"],"
+  replace = "            \"gap\": rel(out[\"root_weather\"], out[\"bound\"]), \"root_bound\": out[\"root_bound\"],"
+  models = "the capped record's gap measured from the root's design, not the returned one"
+
+  [[target.mutant]]
+  id = "capped-time-limit-dropped"
+  find = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, trace=trace, clock=clock, progress=progress)"
+  replace = "    out = ct.solve(S, W, table, cap, trace=trace, clock=clock, progress=progress)"
+  models = "the capped arm runs without the grid's time limit"
+
+  [[target.mutant]]
+  id = "capped-trace-dropped"
+  find = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, trace=trace, clock=clock, progress=progress)"
+  replace = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, clock=clock, progress=progress)"
+  models = "the capped arm's events are not written"
+
+  [[target.mutant]]
+  id = "capped-root-gap-is-the-final-gap"
+  find = "\"root_gap\": rel(out[\"root_weather\"], out[\"root_bound\"]),"
+  replace = "\"root_gap\": rel(out[\"weather\"], out[\"bound\"]),"
+  models = "the root gap column repeats the final gap"
+
 [[target]]
 name = "supergeo-capped-tree"
 module-path = "benchmarks/studies/supergeo/capped_tree.py"

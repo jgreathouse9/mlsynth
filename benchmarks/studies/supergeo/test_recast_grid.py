@@ -243,3 +243,46 @@ def test_the_root_record_is_the_first_node():
     first = next(e for e in events if e["event"] == "node" and e["node"] == 1)
     assert rec["nodes"] > 1 and rec["root_bound"] == first["node_bound"]
     assert rec["root_gap"] > rec["gap"]
+
+
+# ---- the capped tree as the grid's arm
+
+def test_the_capped_case_proves_the_optimum_and_records_its_stages():
+    S, W, t, zK, cap = _case(4, 0.02)
+    events = []
+    rec = rg.capped_case(S, W, t, cap, time_limit=600.0, trace=events.append)
+    opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, 0.02))
+    assert rec["proved"] and rec["stopped"] is None and rec["weather"] == pytest.approx(opt, rel=1e-9)
+    assert rec["gap"] == pytest.approx(0.0, abs=1e-9) and rec["root_gap"] >= rec["gap"]
+    assert rec["bound"] <= opt * (1 + 1e-12) and rec["sales"] <= cap * (1 + 1e-12)
+    assert rec["kept_groups"] <= len(t["members"]) and rec["nodes"] >= 0
+    assert rec["seconds"] >= rec["root_seconds"] + rec["finder_seconds"] + rec["proof_seconds"] - 1e-6
+    assert events[0]["event"] == "root" and events[-1]["event"] == "proof"
+    assert "design" not in rec
+
+
+def test_a_capped_case_out_of_time_reports_its_stop_and_the_roots_bound():
+    S, W, t, zK, cap = _case(4, 0.02)
+    full = rg.capped_case(S, W, t, cap, time_limit=600.0)
+    ticks = iter(range(10**6))
+    rec = rg.capped_case(S, W, t, cap, time_limit=1.0, clock=lambda: float(next(ticks)))
+    assert not rec["proved"] and rec["stopped"] == "time_limit"
+    assert rec["bound"] == rec["root_bound"] <= full["weather"] * (1 + 1e-9) <= rec["weather"] * (1 + 2e-9)
+    assert rec["gap"] == pytest.approx((rec["weather"] - rec["bound"]) / abs(rec["weather"]))
+
+
+@pytest.mark.parametrize("limit", [0.0, -1.0, float("nan")])
+def test_the_capped_case_refuses_a_nonpositive_time_limit(limit):
+    S, W, t, zK, cap = _case(4, 0.02)
+    with pytest.raises(ValueError, match="time_limit"):
+        rg.capped_case(S, W, t, cap, time_limit=limit)
+
+
+@settings(max_examples=12, deadline=None)
+@given(seed=st.integers(0, 40), eps=st.sampled_from([0.01, 0.05, 0.2, 1.0]))
+def test_the_capped_case_and_highs_agree_on_every_small_panel(seed, eps):
+    S, W, t, zK, cap = _case(seed, eps)
+    a = rg.capped_case(S, W, t, cap, time_limit=600.0)
+    b = rg.highs_case(t, cap, time_limit=60.0)
+    assert a["proved"] and b["status"] == "optimal"
+    assert a["weather"] == pytest.approx(b["weather"], rel=1e-9, abs=1e-9)

@@ -113,6 +113,29 @@ def bespoke_case(S, W, table, cap, time_limit, node_limit=10**6, trace=None, log
             "root_weather": root["weather"], "root_gap": rel(root["weather"], root["bound"])}
 
 
+def capped_case(S, W, table, cap, time_limit, trace=None, progress=None, clock=None):
+    """The capped tree on the budget arm (``capped_tree.solve``: the root of ``cover_branch``, POPMUSIC under
+    the cap, then the proof tree), within ``time_limit`` seconds of ``clock``. ``trace`` receives the root
+    event, one event a cluster search and pass, and the proof's; ``progress`` is the proof tree's counter
+    array. Returns the record: the keys of ``bespoke_case`` that apply (``nodes`` are the proof tree's),
+    with each stage's seconds and the weather after the root and after the finder. ``solve`` refuses a time
+    limit that is not positive."""
+    import time
+    from benchmarks.studies.supergeo import capped_tree as ct
+    t = time.perf_counter()
+    out = ct.solve(S, W, table, cap, time_limit=time_limit, trace=trace, clock=clock, progress=progress)
+    rel = lambda w, b: (w - b) / abs(w)
+    return {"seconds": time.perf_counter() - t, "kept_groups": out["kept_groups"],
+            "kept_columns": out["columns"], "nodes": out["proof_nodes"], "proved": out["status"] == "proved",
+            "stopped": out["stopped"], "bound": out["bound"], "weather": out["weather"], "sales": out["sales"],
+            "gap": rel(out["weather"], out["bound"]), "root_bound": out["root_bound"],
+            "root_weather": out["root_weather"], "root_gap": rel(out["root_weather"], out["root_bound"]),
+            "mu": out["mu"], "root_seconds": out["root_seconds"], "finder_seconds": out["finder_seconds"],
+            "finder_weather": out["finder_weather"], "finder_moves": out["finder_moves"],
+            "finder_improved": out["finder_improved"], "finder_stopped": out["finder_stopped"],
+            "proof_seconds": out["proof_seconds"], "proof_improved": out["proof_improved"]}
+
+
 def main(argv=None):  # pragma: no cover - the grid run itself, measured by its records
     """Run the grid: every scenario x market count x seed x cap, each solver in turn on one thread, within
     one time limit. One record per (case, solver) goes to ``<out>/grid.jsonl`` (copied to parquet after each
@@ -137,7 +160,7 @@ def main(argv=None):  # pragma: no cover - the grid run itself, measured by its 
     p.add_argument("--markets", nargs="+", type=int, default=[40, 60, 75])
     p.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     p.add_argument("--eps", nargs="+", type=float, default=[0.01, 0.02, 0.05, 0.1])
-    p.add_argument("--solvers", nargs="+", default=["bespoke", "highs"])
+    p.add_argument("--solvers", nargs="+", default=["capped", "bespoke", "highs"])
     p.add_argument("--time-limit", type=float, default=1800.0)
     p.add_argument("--out", default=os.path.join(here, "cover_grid_results"))
     a = p.parse_args(argv)
@@ -176,7 +199,32 @@ def main(argv=None):  # pragma: no cover - the grid run itself, measured by its 
                             "time_limit": a.time_limit, "z_kpi": zK, "zk_seconds": zk_seconds,
                             "columns": len(table["members"]), "table_seconds": table_seconds,
                             "commit": commit, "threads": threads}
-                    if solver == "bespoke":
+                    if solver == "capped":
+                        import threading
+                        from benchmarks.studies.supergeo import capped_tree as ct
+                        t0 = time.perf_counter()
+                        prog, over = np.zeros(ct.PROGRESS), threading.Event()
+                        with open(stem + ".jsonl", "w", buffering=1) as tf, \
+                                open(stem + ".progress", "w", buffering=1) as pf:
+                            def sample():
+                                while not over.wait(1.0):
+                                    pf.write(f"nodes {int(prog[ct.P_NODES])} incumbent {prog[ct.P_UPPER]:.10g} "
+                                             f"depth {int(prog[ct.P_DEPTH])} root {int(prog[ct.P_ROOT_DONE])}/"
+                                             f"{int(prog[ct.P_ROOT_TOTAL])} designs {int(prog[ct.P_DESIGNS])} "
+                                             f"over_cap {int(prog[ct.P_OVER])} sales_cuts "
+                                             f"{int(prog[ct.P_SALES_CUTS])} bound_cuts {int(prog[ct.P_BOUND_CUTS])} "
+                                             f"{time.perf_counter() - t0:.1f}s\n")
+                            th = threading.Thread(target=sample, daemon=True)
+                            th.start()
+                            try:
+                                rec = capped_case(
+                                    S, W, table, cap, a.time_limit, progress=prog,
+                                    trace=lambda e: tf.write(json.dumps(
+                                        {**head, "t": time.perf_counter() - t0, **e}, default=float) + "\n"))
+                            finally:
+                                over.set()
+                                th.join()
+                    elif solver == "bespoke":
                         t0 = time.perf_counter()
                         with open(stem + ".jsonl", "w", buffering=1) as tf, \
                                 open(stem + ".progress", "w", buffering=1) as pf:
