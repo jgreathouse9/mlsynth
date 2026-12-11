@@ -1,5 +1,6 @@
 import itertools
 import math
+import time
 
 import numpy as np
 import pytest
@@ -530,3 +531,20 @@ def test_solve_takes_the_proof_trees_design_when_the_finder_runs_no_pass():
     assert r["root_weather"] > r["weather"] == pytest.approx(_best(c), rel=1e-12)
     assert r["sales"] <= c["cap"]
     assert cp.design_cost(c["W"] - c["W"].mean(1, keepdims=True), r["design"]) == pytest.approx(r["weather"])
+
+
+def test_solve_stops_its_proof_tree_at_the_time_limit(monkeypatch):
+    c = _case(seed=4, n=8, eps=0.1)
+    seen = {}
+
+    def waits(*args, stop=None, **kw):
+        t0 = time.perf_counter()
+        while stop[0] == 0 and time.perf_counter() - t0 < 5.0:
+            time.sleep(0.01)
+        seen["stopped"] = bool(stop[0])
+        return {"status": "stopped" if stop[0] else "proved", "design": np.zeros(0, dtype=np.int64),
+                "weather": math.inf, "lower": -math.inf, "nodes": 0, "improvements": 0}
+    monkeypatch.setattr(ct, "search", waits)
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], time_limit=0.2, clock=lambda: 0.0)
+    assert seen["stopped"] and r["status"] == "time_limit" and r["stopped"] == "time_limit"
+    assert r["bound"] == r["root_bound"] and r["proof_seconds"] < 4.0

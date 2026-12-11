@@ -452,7 +452,7 @@ def popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, *,
             cen = np.array([paths[mem[j][mem[j] >= 0]].mean(0) for j in des])
             pick = pm.cluster(cen, [int(size[j]) for j in des], g, dim)
             key = frozenset(des[i] for i in pick)
-            if key in seen or len(pick) == len(des):     # searched before, or the whole arm (the proof's work)
+            if key in seen:                    # searched before (a cluster holds at most dim < n markets)
                 skips += 1
                 continue
             if time_limit is not None and clock() - start >= time_limit:

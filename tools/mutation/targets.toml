@@ -34320,15 +34320,9 @@ timeout = 900.0
   models = "a cluster's cover replaces its groups without beating their weather"
 
   [[target.mutant]]
-  id = "finder-searches-the-whole-arm"
-  find = "            if key in seen or len(pick) == len(des):"
-  replace = "            if key in seen:"
-  models = "a cluster of every group: the finder runs the proof's search"
-
-  [[target.mutant]]
   id = "finder-repeats-clusters"
-  find = "            if key in seen or len(pick) == len(des):"
-  replace = "            if len(pick) == len(des):"
+  find = "            if key in seen:    "
+  replace = "            if False:    "
   models = "a cluster searched before is searched again"
 
   [[target.mutant]]
