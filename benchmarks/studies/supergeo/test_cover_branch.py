@@ -1241,3 +1241,44 @@ def test_a_warm_node_without_starts_hands_the_library_none():
     S, W, t, cap, events = _branching_seed(start=False)
     solves = [e for e in events if e["event"] == "solve"]
     assert solves and all(e["start_value"] is None for e in solves)
+
+
+def _trace_file(tmp_path, rows):
+    path = tmp_path / "trace.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return str(path)
+
+
+def test_the_parquet_copy_holds_a_column_that_is_a_count_in_one_event_and_a_list_in_another(tmp_path):
+    import pandas as pd
+    rows = [{"event": "filter", "groups": 4}, {"event": "solve", "groups": [3, 1], "mu": None},
+            {"event": "node", "hi": {"members": [0, 1]}, "mu": 2.5}]
+    out = cb.trace_to_parquet(_trace_file(tmp_path, rows))
+    back = pd.read_parquet(out)
+    assert out.endswith("trace.parquet") and len(back) == 3
+    assert [json.loads(g) if isinstance(g, str) else g for g in back["groups"]][:2] == [4, [3, 1]]
+    assert json.loads(back["hi"][2]) == {"members": [0, 1]}
+    assert back["mu"][2] == 2.5 and pd.isna(back["mu"][1])
+
+
+def test_the_parquet_copy_keeps_scalar_columns_typed(tmp_path):
+    import pandas as pd
+    out = cb.trace_to_parquet(_trace_file(tmp_path, [{"event": "a", "x": 1.5}, {"event": "b", "x": 2.0}]))
+    assert pd.read_parquet(out)["x"].dtype == float
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.lists(st.one_of(st.integers(-5, 5), st.floats(-1, 1), st.none(),
+                          st.lists(st.integers(0, 9), max_size=3)), min_size=1, max_size=6))
+def test_every_trace_value_survives_the_parquet_copy(tmp_path_factory, values):
+    import pandas as pd
+    path = _trace_file(tmp_path_factory.mktemp("t"), [{"event": "e", "v": v} for v in values])
+    back = pd.read_parquet(cb.trace_to_parquet(path))["v"]
+    mixed = any(isinstance(v, list) for v in values)
+    for v, b in zip(values, back):
+        if v is None:
+            assert b is None or pd.isna(b)
+        elif mixed:
+            assert json.loads(b) == v
+        else:
+            assert b == pytest.approx(v)

@@ -656,6 +656,27 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
             "proved": closes(bound)}
 
 
+def trace_to_parquet(path):
+    """Copy a jsonl trace to ``<path minus .jsonl>.parquet`` and return the parquet path.
+
+    One key can hold a count in one event and a list in another (``groups`` is the number kept at the
+    filter and the solve's group list at a solve), which parquet cannot store in one column. A column
+    holding any list or dict is therefore written as JSON text, one value per row, with nulls kept as
+    nulls; every other column keeps its type.
+    """
+    import json
+    import pandas as pd
+    rows = [json.loads(line) for line in open(path)]
+    frame = pd.DataFrame(rows)
+    for col in frame.columns:
+        if any(isinstance(v, (list, dict)) for v in frame[col]):
+            frame[col] = [None if v is None or (isinstance(v, float) and v != v) else json.dumps(v)
+                          for v in frame[col]]
+    out = path[:-len(".jsonl")] + ".parquet"
+    frame.to_parquet(out)
+    return out
+
+
 def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, trace_dir=None,  # pragma: no cover - the study run itself, measured by its log
         filtered=False, screened=False, nested=False, warm=False, warm_lines=True, warm_cut=True,
         warm_start=True, done=frozenset()):
@@ -753,8 +774,7 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
             if tfile is not None:
                 tfile.flush()
                 try:
-                    import pandas as pd
-                    pd.read_json(tpath, lines=True).to_parquet(tpath[:-len(".jsonl")] + ".parquet")
+                    trace_to_parquet(tpath)
                 except Exception as exc:  # the jsonl is the record; the parquet copy is a convenience
                     progress.write(f"parquet copy failed: {exc!r}\n")
     finally:

@@ -34079,6 +34079,24 @@ timeout = 900.0
   models = "the ablation's cut switch ignored, so the arm without the incumbent cut still cuts"
 
   [[target.mutant]]
+  id = "parquet-copy-lists-not-encoded"
+  find = "        if any(isinstance(v, (list, dict)) for v in frame[col]):"
+  replace = "        if False:"
+  models = "the trace's parquet copy writes a column mixing counts and lists as it is, which parquet refuses"
+
+  [[target.mutant]]
+  id = "parquet-copy-encodes-every-column"
+  find = "        if any(isinstance(v, (list, dict)) for v in frame[col]):"
+  replace = "        if col != \"event\":"
+  models = "the trace's parquet copy turns scalar columns into JSON text too, so they lose their type"
+
+  [[target.mutant]]
+  id = "parquet-copy-null-written-as-text"
+  find = "            frame[col] = [None if v is None or (isinstance(v, float) and v != v) else json.dumps(v)"
+  replace = "            frame[col] = [json.dumps(v)"
+  models = "a missing value in a list column is written as the text null, not as a null"
+
+  [[target.mutant]]
   id = "kelley-start-not-passed"
   find = "        return sub(mu, start=min(covers, key=at)[0])"
   replace = "        return sub(mu, start=None)"
