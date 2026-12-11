@@ -34318,3 +34318,75 @@ timeout = 300.0
   find = "    if not 0 <= seed <= MAX_SEED:"
   replace = "    if not seed <= MAX_SEED:"
   models = "a negative seed admitted"
+
+  [[target.mutant]]
+  id = "highs-status-names-swapped"
+  find = "HIGHS_STATUS = {0: \"optimal\", 1: \"time_limit\", 2: \"infeasible\", 3: \"unbounded\"}"
+  replace = "HIGHS_STATUS = {0: \"time_limit\", 1: \"optimal\", 2: \"infeasible\", 3: \"unbounded\"}"
+  models = "a solve cut off by its time limit recorded as proved"
+
+  [[target.mutant]]
+  id = "highs-gap-without-a-design"
+  find = "    gap = None if weather is None or bound is None else (weather - bound) / max(abs(weather), 1e-300)"
+  replace = "    gap = None if bound is None else (weather - bound) / max(abs(weather), 1e-300)"
+  models = "a gap computed for a solve that found no design"
+
+  [[target.mutant]]
+  id = "highs-gap-absolute"
+  find = "    gap = None if weather is None or bound is None else (weather - bound) / max(abs(weather), 1e-300)"
+  replace = "    gap = None if weather is None or bound is None else (weather - bound)"
+  models = "HiGHS's gap recorded in weather units while the bespoke gap is relative"
+
+  [[target.mutant]]
+  id = "highs-limit-unchecked"
+  find = "    if not time_limit > 0:\n        raise ValueError(\"time_limit must be positive\")\n    A = cp._cover_matrix(table)"
+  replace = "    A = cp._cover_matrix(table)"
+  models = "HiGHS run with a zero or NaN time limit"
+
+  [[target.mutant]]
+  id = "highs-budget-row-dropped"
+  find = "                            LinearConstraint(csr_matrix(table[\"kpi\"][None, :]), -np.inf, cap)],"
+  replace = "                            LinearConstraint(csr_matrix(table[\"kpi\"][None, :]), -np.inf, np.inf)],"
+  models = "HiGHS solving the weather-only cover, without the sales cap"
+
+  [[target.mutant]]
+  id = "highs-positive-gap"
+  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp)})"
+  replace = "               options={\"mip_rel_gap\": 0.05, \"time_limit\": float(time_limit), \"disp\": bool(disp)})"
+  models = "HiGHS stopping at a 5% gap and reported as proved"
+
+  [[target.mutant]]
+  id = "highs-log-always-on"
+  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp)})"
+  replace = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": True})"
+  models = "HiGHS's log written when nobody asked for it"
+
+  [[target.mutant]]
+  id = "highs-time-limit-ignored"
+  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp)})"
+  replace = "               options={\"mip_rel_gap\": 0.0, \"disp\": bool(disp)})"
+  models = "HiGHS run without the grid's time limit"
+
+  [[target.mutant]]
+  id = "bespoke-limit-unchecked"
+  find = "    if not time_limit > 0:\n        raise ValueError(\"time_limit must be positive\")\n    t = time.perf_counter()\n    groups"
+  replace = "    t = time.perf_counter()\n    groups"
+  models = "the bespoke search run with a zero or NaN time limit"
+
+  [[target.mutant]]
+  id = "bespoke-time-limit-dropped"
+  find = "                              time_limit=time_limit, clock=clock)"
+  replace = "                              clock=clock)"
+  models = "the bespoke search run without the grid's time limit"
+
+  [[target.mutant]]
+  id = "bespoke-sales-from-weather"
+  find = "\"sales\": cp.design_cost(S, out[\"design\"]),"
+  replace = "\"sales\": cp.design_cost(W, out[\"design\"]),"
+  models = "the design's sales cost read from the weather series"
+
+  [[target.mutant]]
+  id = "bespoke-root-overwritten"
+  find = "        if not root:\n            root.update(bound=out[\"bound\"], weather=out[\"incumbent_weather\"])"
+  replace = "        root.update(bound=out[\"bound\"], weather=out[\"incumbent_weather\"])"
+  models = "the root's bound and gap replaced by the last node's"
