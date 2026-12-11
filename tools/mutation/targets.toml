@@ -33982,6 +33982,103 @@ timeout = 900.0
   replace = "    if fx[\"lp\"] > cap + fx[\"margin\"] or reach != full:"
   models = "the over-cap test on 1'y without the negative reduced costs, which closes the root when HiGHS's duals are a hair infeasible"
 
+  [[target.mutant]]
+  id = "kelley-model-from-the-first-crossing-only"
+  find = "    k = int(np.argmax(np.minimum(vo, vu)))"
+  replace = "    k = min(1, len(mus) - 1)"
+  models = "the model maximised at the first crossing found, not the best: the search solves away from the dual's maximum and stops below it"
+
+  [[target.mutant]]
+  id = "kelley-stop-too-early"
+  find = "        if W_x + mu * (K_x - cap) >= model - 1e-12 * max(1.0, abs(model), mu * abs(cap)):"
+  replace = "        if True:"
+  models = "the cutting plane stops after its first crossing solve, before the model meets the dual function"
+
+  [[target.mutant]]
+  id = "kelley-found-cover-not-a-line"
+  find = "        x, W_x, K_x, lower = sub(mu)\n        n += 1\n        covers.append((x, W_x, K_x))"
+  replace = "        x, W_x, K_x, lower = sub(mu)\n        n += 1"
+  models = "a crossing solve's cover never added as a line, so the model never moves and the same mu is solved again"
+
+  [[target.mutant]]
+  id = "kelley-lines-ignored"
+  find = "    covers = [(list(d), float(Wd), float(Kd)) for d, Wd, Kd in lines]"
+  replace = "    covers = []"
+  models = "inherited covers dropped: every node starts cold, with its weather-only and sales-only solves"
+
+  [[target.mutant]]
+  id = "kelley-under-line-not-an-incumbent"
+  find = "        if Kd <= cap and Wd < W_best:\n            best, W_best = d, Wd"
+  replace = "        if False:\n            best, W_best = d, Wd"
+  models = "a given cover under the cap not taken as an incumbent"
+
+  [[target.mutant]]
+  id = "kelley-over-cap-sales-cover-kept"
+  find = "            if K_x > cap:\n                raise cp.OverCap"
+  replace = "            if False:\n                raise cp.OverCap"
+  models = "a sales-only cover over the cap taken as a line, so a node with no cover under the cap is not reported"
+
+  [[target.mutant]]
+  id = "inherit-ignores-the-constraints"
+  find = "    return [c for c in covers if all(allowed(g, cons) for g in c[0])"
+  replace = "    return [c for c in covers if True"
+  models = "covers that break the child's constraint inherited: their lines lie below its dual function and the bound is too low"
+
+  [[target.mutant]]
+  id = "inherit-ignores-the-groups"
+  find = "            and (groups is None or all(tuple(sorted(g[\"members\"])) in groups for g in c[0]))]"
+  replace = "            and True]"
+  models = "covers outside the child's kept groups inherited: their lines lie below its filtered dual function"
+
+  [[target.mutant]]
+  id = "cut-threshold-without-the-cap-term"
+  find = "        fc = _fix(cost, Ak, W_c + mu * cap)"
+  replace = "        fc = _fix(cost, Ak, W_c)"
+  models = "the incumbent cut against W alone, not W + mu cap: groups of better covers dropped"
+
+  [[target.mutant]]
+  id = "cut-never-beaten"
+  find = "        if fc[\"lower\"] > W_c + mu * cap + fc[\"margin\"] or reach != full:"
+  replace = "        if False:"
+  models = "a node whose cut leaves no better cover not closed by the screen"
+
+  [[target.mutant]]
+  id = "cut-negative-multiplier-accepted"
+  find = "    if cut is not None and not cut[1] >= 0:"
+  replace = "    if False:"
+  models = "a negative multiplier accepted, for which the cut's inequality fails"
+
+  [[target.mutant]]
+  id = "warm-cut-ignores-the-incumbent"
+  find = "        cut = None if parent is None else (incumbent, parent[2])"
+  replace = "        cut = None"
+  models = "the warm node never cuts against the incumbent"
+
+  [[target.mutant]]
+  id = "warm-child-starts-from-the-root-groups"
+  find = "        given = groups if parent is None else parent[0]"
+  replace = "        given = groups"
+  models = "a warm child's screen given the root's groups, not its parent's"
+
+  [[target.mutant]]
+  id = "warm-node-not-stored"
+  find = "        store[key] = (out[\"groups\"], res[\"covers\"], res[\"mu\"])"
+  replace = "        pass"
+  models = "a warm node's groups, covers and multiplier never stored, so every child starts cold"
+
+  [[target.mutant]]
+  id = "incumbent-not-handed-down"
+  find = "            out = node(list(cons), tag, W_best) if with_incumbent else node(list(cons), tag)"
+  replace = "            out = node(list(cons), tag, math.inf) if with_incumbent else node(list(cons), tag)"
+  models = "branch and bound hands every node an infinite incumbent, so no node is cut"
+
+  [[target.mutant]]
+  id = "beaten-node-read-as-infeasible"
+  find = "        except Beaten:\n            done(\"beaten\")\n            continue\n"
+  replace = ""
+  models = "a beaten node not caught, so the search raises"
+
+
 [[target]]
 name = "supergeo-covariate-paths-trace"
 module-path = "benchmarks/studies/supergeo/covariate_paths.py"

@@ -35,6 +35,10 @@ class Infeasible(Exception):
     """No exact cover obeys the node's constraints."""
 
 
+class Beaten(Exception):
+    """No exact cover under the cap that obeys the node's constraints beats the incumbent."""
+
+
 KINDS = ("together", "apart", "same", "notsame")
 
 
@@ -217,11 +221,21 @@ def allowed_mask(table, cons):
     return ok
 
 
-def _screen(table, cap, cons, groups=None):
-    """The screen's outcome as a dict (see ``screen``): ``outcome`` "infeasible", "over_cap" or "open"."""
+def _screen(table, cap, cons, groups=None, cut=None):
+    """The screen's outcome as a dict (see ``screen``): ``outcome`` "infeasible", "over_cap", "beaten" or "open".
+
+    With ``cut`` = (W, mu), mu >= 0 and W the incumbent's weather, the groups the sales row keeps are fixed again
+    against the incumbent: every cover under the cap whose weather is below W has weather + mu sales at most
+    W + mu cap, so reduced-cost fixing of that objective against that threshold (``_fix``) drops no group of
+    such a cover, and a node whose LP bound is over it, or whose kept columns no longer reach every market,
+    holds none ("beaten"). Weather and sales are nonnegative, so a column alone above the threshold is in no
+    such cover. ``screen_kept_groups`` and ``cut_kept_groups`` count the groups before and after; ``cut_mu`` and
+    ``cut_incumbent`` are None when no cut ran (no ``cut``, or an infinite W)."""
     import time
     t0 = time.perf_counter()
     _check_cap(cap)
+    if cut is not None and not cut[1] >= 0:
+        raise ValueError("the incumbent cut's multiplier must be a nonnegative number")
     mem, _, keys = _bits(table)
     mask = allowed_mask(table, cons)
     if groups is not None:
@@ -229,7 +243,10 @@ def _screen(table, cap, cons, groups=None):
     cols = np.flatnonzero(mask)
     full = (1 << int(table["n"])) - 1
     covered = int(np.bitwise_or.reduce(mem[cols])) if cols.size else 0
-    out = {"columns": int(cols.size), "lp": None, "kept_groups": 0, "groups": set()}
+    out = {"columns": int(cols.size), "lp": None, "kept_groups": 0, "groups": set(), "screen_kept_groups": 0,
+           "cut_kept_groups": 0, "cut_mu": None, "cut_incumbent": None}
+    if cut is not None and cut[0] < np.inf:
+        out.update(cut_mu=float(cut[1]), cut_incumbent=float(cut[0]))
     if covered != full:
         return {**out, "outcome": "infeasible", "seconds": time.perf_counter() - t0}
     A = cp._cover_matrix({"n": table["n"], "members": [table["members"][j] for j in cols]}).tocsc()
@@ -241,8 +258,22 @@ def _screen(table, cap, cons, groups=None):
     out.update(lp=fx["lp"], lower=fx["lower"], margin=fx["margin"])
     if fx["lower"] > cap + fx["margin"] or reach != full:
         return {**out, "outcome": "over_cap", "seconds": time.perf_counter() - t0}
+    out.update(screen_kept_groups=len({keys[j] for j in kept}))
+    if out["cut_mu"] is not None:
+        W_c, mu = out["cut_incumbent"], out["cut_mu"]
+        cost = np.asarray(table["weather"], float)[kept] + mu * np.asarray(table["kpi"], float)[kept]
+        Ak = cp._cover_matrix({"n": table["n"], "members": [table["members"][j] for j in kept]}).tocsc()
+        fc = _fix(cost, Ak, W_c + mu * cap)
+        if fc["status"] == "infeasible":  # pragma: no cover - the sales LP over these columns was feasible, and the cut LP has the same rows
+            return {**out, "outcome": "over_cap", "cut_kept_groups": 0, "seconds": time.perf_counter() - t0}
+        kept = kept[fc["kept"]]
+        reach = int(np.bitwise_or.reduce(mem[kept])) if kept.size else 0
+        out.update(cut_lower=fc["lower"], cut_margin=fc["margin"])
+        if fc["lower"] > W_c + mu * cap + fc["margin"] or reach != full:
+            return {**out, "outcome": "beaten", "cut_kept_groups": 0, "seconds": time.perf_counter() - t0}
     g = {keys[j] for j in kept}
-    return {**out, "outcome": "open", "groups": g, "kept_groups": len(g), "seconds": time.perf_counter() - t0}
+    return {**out, "outcome": "open", "groups": g, "kept_groups": len(g), "cut_kept_groups": len(g),
+            "seconds": time.perf_counter() - t0}
 
 
 def screen(table, cap, cons, groups=None):
@@ -395,7 +426,133 @@ def rows_node(S, W, cap, cons, max_steps=200, trace=None, groups=None):
         return cp._lagrangian(rows_sub(S, W, cons, trace, groups), cap, max_steps, trace)
 
 
-def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace=None):
+def _model_max(over, under, cap):
+    """The maximum over mu >= 0 of the least of the lines W + mu (K - cap) of the covers ``over`` (K above the
+    cap) and ``under``, its mu, and the over and under covers whose lines are least there. The least over line
+    rises and the least under line falls, so the maximum is at mu = 0 or where two of them cross."""
+    Wo, Ko = np.array([c[1] for c in over]), np.array([c[2] for c in over])
+    Wu, Ku = np.array([c[1] for c in under]), np.array([c[2] for c in under])
+    cross = ((Wu[None, :] - Wo[:, None]) / (Ko[:, None] - Ku[None, :])).ravel()
+    mus = np.concatenate([[0.0], cross[cross >= 0]])
+    vo = (Wo[None, :] + mus[:, None] * (Ko - cap)[None, :]).min(axis=1)
+    vu = (Wu[None, :] + mus[:, None] * (Ku - cap)[None, :]).min(axis=1)
+    k = int(np.argmax(np.minimum(vo, vu)))
+    mu = float(mus[k])
+    io = int(np.argmin(Wo + mu * (Ko - cap)))
+    iu = int(np.argmin(Wu + mu * (Ku - cap)))
+    return mu, float(min(vo[k], vu[k])), over[io], under[iu]
+
+
+def kelley(sub, cap, lines=(), max_steps=200, trace=None):
+    """The Lagrangian envelope search of ``covariate_paths._lagrangian`` started from known covers: Kelley's
+    cutting-plane method on the one multiplier (Kelley, "The cutting-plane method for solving convex programs",
+    1960), each cover a line W + mu (sales - cap) at or above the node's dual function g(mu) = min over its covers.
+    ``lines`` are (design, weather, sales) of covers the node holds. Each step solves ``sub`` at the maximum of
+    the least of the lines known and adds the line of the cover found; g at that mu is taken from the solve's
+    certified lower bound, so the bound holds when a solve stops short of its proof, and the search ends when the
+    cover found lies on the model there. With no cover over the cap known, the model's maximum is at mu = 0 and
+    the weather-only solve runs; with none under it, the sales-only one does (``covariate_paths.OverCap`` when
+    its cover is over the cap). Without ``lines`` this is the cold search: weather only, then sales only, then
+    the crossings. Returns ``_lagrangian``'s dict plus ``covers``: every cover given or found, as
+    (design, weather, sales). ``trace`` receives a "warm" event with the lines given (``over`` and ``under`` the
+    cap, ``least_over``: the least weather among them is over it) and one "step" event per crossing solve."""
+    covers = [(list(d), float(Wd), float(Kd)) for d, Wd, Kd in lines]
+    if trace is not None:
+        trace({"event": "warm", "lines": len(covers), "over": sum(c[2] > cap for c in covers),
+               "under": sum(c[2] <= cap for c in covers),
+               "least_over": bool(covers) and min(covers, key=lambda c: c[1])[2] > cap})
+    best, W_best = None, math.inf
+    for d, Wd, Kd in covers:
+        if Kd <= cap and Wd < W_best:
+            best, W_best = d, Wd
+    bound, mu_best, n, certified = -math.inf, 0.0, 0, True
+
+    def result(lo, hi):
+        return {"bound": bound, "mu": mu_best, "incumbent": best, "incumbent_weather": W_best, "subproblems": n,
+                "certified": certified, "lo": lo, "hi": hi, "covers": covers}
+    for _ in range(max_steps + 2):
+        over = [c for c in covers if c[2] > cap]
+        under = [c for c in covers if c[2] <= cap]
+        if not over:
+            x, W_x, K_x, lower = sub(0.0)
+            n += 1
+            covers.append((x, W_x, K_x))
+            certified = certified and lower >= W_x
+            if lower > bound:
+                bound, mu_best = lower, 0.0
+            if K_x <= cap:
+                if W_x < W_best:
+                    best, W_best = x, W_x
+                return result(x, None)
+            continue
+        if not under:
+            x, W_x, K_x, _ = sub(None)
+            n += 1
+            if K_x > cap:
+                raise cp.OverCap(f"no cover keeps its sales cost within the cap {cap} (the least is {K_x})")
+            covers.append((x, W_x, K_x))
+            if W_x < W_best:
+                best, W_best = x, W_x
+            continue
+        mu, model, c_over, c_under = _model_max(over, under, cap)
+        x, W_x, K_x, lower = sub(mu)
+        n += 1
+        covers.append((x, W_x, K_x))
+        certified = certified and lower >= W_x + mu * K_x
+        g = lower - mu * cap
+        if g > bound:
+            bound, mu_best = g, mu
+        if trace is not None:
+            trace({"event": "step", "step": n, "mu": mu, "line": model, "weather": W_x, "sales": K_x,
+                   "lower": lower, "g": g, "bound": bound, "cap": cap, "lines": len(covers) - 1})
+        if K_x <= cap and W_x < W_best:
+            best, W_best = x, W_x
+        if W_x + mu * (K_x - cap) >= model - 1e-12 * max(1.0, abs(model), mu * abs(cap)):
+            return result(c_over[0], c_under[0])
+    raise RuntimeError(f"the envelope did not close in {max_steps} subproblems")  # pragma: no cover - each step adds a line below the model, and the covers are finite
+
+
+def inherit(covers, cons, groups=None):
+    """The covers, as (design, weather, sales), that a node under ``cons`` holds: each group obeys the
+    constraints and, with ``groups``, is one of them."""
+    return [c for c in covers if all(allowed(g, cons) for g in c[0])
+            and (groups is None or all(tuple(sorted(g["members"])) in groups for g in c[0]))]
+
+
+def warm_node(S, W, table, cap, groups=None, max_steps=200):
+    """A ``branch_and_bound`` node (called with ``with_incumbent``) that starts from what its parent found. Its
+    screen is given the parent's groups (the root's from ``groups``), as in ``nested_node``, and cuts them
+    against the incumbent at the parent's multiplier (``_screen``'s ``cut``; ``Beaten`` when no cover is left
+    that beats it). Its envelope (``kelley``) starts from every cover its parent held that it holds too
+    (``inherit``): a child's covers are among its parent's, so each such cover's line is at or above the child's
+    dual function. An incumbent only falls down the tree, so a child's cut groups lie inside its parent's cut."""
+    store = {}
+
+    def node(cons, trace=None, incumbent=math.inf):
+        key = tuple(tuple(c) for c in cons)
+        parent = store.get(key[:-1]) if key else None
+        given = groups if parent is None else parent[0]
+        cut = None if parent is None else (incumbent, parent[2])
+        out = _screen(table, cap, cons, given, cut)
+        if trace is not None:
+            trace({"event": "screen", "given_groups": None if given is None else len(given),
+                   **{k: v for k, v in out.items() if k != "groups"}})
+        if out["outcome"] == "infeasible":
+            raise Infeasible("no fractional cover obeys the node's constraints")
+        if out["outcome"] == "over_cap":
+            raise cp.OverCap(f"the node's sales LP is over the cap {cap}")
+        if out["outcome"] == "beaten":
+            raise Beaten("no cover under the cap at the node beats the incumbent")
+        lines = [] if parent is None else inherit(parent[1], cons, out["groups"])
+        with blocking(cons, out["groups"]):
+            res = kelley(rows_sub(S, W, cons, trace, out["groups"]), cap, lines, max_steps, trace)
+        store[key] = (out["groups"], res["covers"], res["mu"])
+        return res
+    return node
+
+
+def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace=None,
+                     with_incumbent=False):
     """Best-first branch and bound over the Lagrangian envelope. ``node(cons, trace)`` returns the envelope of one node
     under the constraints ``cons`` (``covariate_paths._lagrangian``'s dict, with its crossing covers ``lo`` and
     ``hi``) or raises ``Infeasible`` / ``covariate_paths.OverCap`` when the node holds no cover within the cap.
@@ -404,11 +561,13 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
     one. A node whose solves stopped short of a proof branches like any other: its bound is the solves' own
     lower bounds, and its two children hold every cover it held. Returns the best design, its weather cost, the bound proved (the least over
     the open nodes and the incumbent), the nodes solved, the nodes left open, and ``proved``: the bound reaches
-    the incumbent. Raises ``covariate_paths.OverCap`` when no cover keeps within the cap at all.
+    the incumbent. Raises ``covariate_paths.OverCap`` when no cover keeps within the cap at all. With
+    ``with_incumbent``, ``node`` is called as ``node(cons, trace, incumbent)``, the incumbent's weather (infinite
+    before one is found), and may raise ``Beaten`` for a node that holds no cover better than it, which closes.
 
     ``trace``, when given, receives every event of the search, each tagged with its node: the node's own solves
     and envelope steps (passed to ``node``), then one "node" event with its constraints, depth, parent bound,
-    bound, incumbent, outcome ("branched", "closed", "infeasible", "over_cap", "unbranched"), the branch taken,
+    bound, incumbent, outcome ("branched", "closed", "infeasible", "over_cap", "beaten", "unbranched"), the branch taken,
     the crossing covers' groups and the seconds. Without it nothing is emitted."""
     import time
     if node_limit < 1:
@@ -438,7 +597,10 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
                        "parent_bound": b, "incumbent": W_best, "open": len(heap), "outcome": outcome,
                        "seconds": time.perf_counter() - t0, **extra})
         try:
-            out = node(list(cons), tag)
+            out = node(list(cons), tag, W_best) if with_incumbent else node(list(cons), tag)
+        except Beaten:
+            done("beaten")
+            continue
         except Infeasible:
             done("infeasible")
             continue
@@ -453,7 +615,7 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
         if log is not None:
             log(nodes, len(heap), bound, W_best, len(cons))
         covers = {"bound": bound, "node_bound": out["bound"], "mu": out.get("mu"), "certified": out["certified"],
-                  "subproblems": out.get("subproblems"),
+                  "subproblems": out.get("subproblems"), "covers_held": len(out.get("covers", ())),
                   "lo": [members(g) for g in out["lo"]] if out["lo"] is not None else None,
                   "hi": [members(g) for g in out["hi"]] if out["hi"] is not None else None}
         if closes(bound):
@@ -476,7 +638,7 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
 
 
 def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, trace_dir=None,  # pragma: no cover - the study run itself, measured by its log
-        filtered=False, screened=False, nested=False, done=frozenset()):
+        filtered=False, screened=False, nested=False, warm=False, done=frozenset()):
     """The budget arm by branch and bound on the library search, on ``covariate_paths``' panels (14 markets in 2
     communities, compared with the MIP optimum in ``l*.jsonl``; or 28 in 4, with n = N, k = K), one record per
     cap in ``log`` and one line per node in the open file ``progress``. With ``trace_dir`` (gitignored
@@ -485,7 +647,9 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
     ``filtered``, every node blocks the groups ``budget_groups`` rules out at the cap (arm ``filtered``); with
     ``screened``, every node goes through ``screened_node`` first (arm ``screened``, given the filter's groups
     when both are on); with ``nested``, through ``nested_node``, each screen given its parent's groups (arm
-    ``nested``). Caps whose eps is in ``done`` are skipped, so a run cut short resumes where it stopped."""
+    ``nested``); with ``warm``, through ``warm_node``, each child starting from its parent's groups and covers
+    and cut against the incumbent (arm ``warm``). Caps whose eps is in ``done`` are skipped, so a run cut short
+    resumes where it stopped."""
     import json
     import logging
     import os
@@ -506,8 +670,9 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
     S, Wr = CD[:, :, 0], cp.stack(CD[:, :, 1:])
     columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)
     zK = cp.design_cost(S, columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)[0])
-    table = cp.column_table(S, Wr) if filtered or screened or nested else None
-    name = "nested" if nested else "screened" if screened else "filtered" if filtered else "branch"
+    table = cp.column_table(S, Wr) if filtered or screened or nested or warm else None
+    name = ("warm" if warm else "nested" if nested else "screened" if screened else "filtered" if filtered
+            else "branch")
     try:
         for eps in cp.EPS[1:]:
             if round(eps, 6) in done:
@@ -538,9 +703,12 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
                            "seconds": t_filter})
 
             nest = nested_node(S, Wr, table, cap, groups=groups) if nested else None
+            hot = warm_node(S, Wr, table, cap, groups=groups) if warm else None
 
-            def node(cons, tr):
-                if nested:
+            def node(cons, tr, incumbent=math.inf):
+                if warm:
+                    out = hot(cons, tr, incumbent)
+                elif nested:
                     out = nest(cons, tr)
                 elif screened:
                     out = screened_node(S, Wr, table, cap, cons, groups=groups, trace=tr)
@@ -549,7 +717,7 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
                 if not root:
                     root.update(bound=out["bound"], weather=out["incumbent_weather"])
                 return out
-            out = branch_and_bound(node, cap, node_limit=node_limit, log=line, trace=trace)
+            out = branch_and_bound(node, cap, node_limit=node_limit, log=line, trace=trace, with_incumbent=warm)
             log(seed=seed, arm=f"{name} {eps:g}", n=n, kept_groups=kept,
                 filter_seconds=t_filter, seconds=time.perf_counter() - t, z_kpi=zK,
                 nodes=out["nodes"], open=out["open"], proved=out["proved"], bound=out["bound"],
@@ -589,4 +757,4 @@ if __name__ == "__main__":  # pragma: no cover - entry point
         for s in seeds:
             run(s, log, prog, n=n, k=k, node_limit=limit, trace_dir=trace_dir,
                 filtered=os.environ.get("CB_FILTERED") == "1", screened=os.environ.get("CB_SCREEN") == "1",
-                nested=os.environ.get("CB_NESTED") == "1", done=frozenset(e for t, e in finished if t == s))
+                nested=os.environ.get("CB_NESTED") == "1", warm=os.environ.get("CB_WARM") == "1", done=frozenset(e for t, e in finished if t == s))

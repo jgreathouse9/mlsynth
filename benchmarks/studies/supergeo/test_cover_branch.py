@@ -764,3 +764,335 @@ def test_the_nested_screened_branch_and_bound_matches_the_mip(seed, eps):
     opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, eps))
     out = cb.branch_and_bound(cb.nested_node(S, W, t, cap, groups=cb.budget_groups(t, cap)), cap)
     assert out["proved"] and out["weather"] == pytest.approx(opt, abs=1e-7 * max(1.0, opt))
+
+
+# ---- warm starts: a child's cutting plane starts from the covers its ancestors found ----
+
+def _recording(sub):
+    mus = []
+
+    def rec(mu):
+        mus.append(mu)
+        return sub(mu)
+    return rec, mus
+
+
+def _lines(covers, t):
+    """(design, weather, sales) of column-index covers of the table."""
+    return [([_col(t, j) for j in p], float(sum(t["weather"][j] for j in p)), float(sum(t["kpi"][j] for j in p)))
+            for p in covers]
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.0, 0.01, 0.05, 0.2, 1.0]), st.data())
+def test_kelley_without_lines_finds_the_lagrangian_bound(seed, eps, data):
+    """With no lines given, the search is the envelope search of ``covariate_paths._lagrangian``: it solves at
+    mu = 0 and for sales alone first, and reaches the same maximum of the dual function."""
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    cons = _cons(data, 8, size=2)
+    try:
+        ref = cp._lagrangian(cb.table_sub(t, cons), cap, 200)
+    except (cb.Infeasible, cp.OverCap) as exc:
+        with pytest.raises(type(exc)):
+            cb.kelley(cb.table_sub(t, cons), cap)
+        return
+    sub, mus = _recording(cb.table_sub(t, cons))
+    out = cb.kelley(sub, cap)
+    tol = 1e-7 * max(1.0, abs(ref["bound"]))
+    assert out["bound"] == pytest.approx(ref["bound"], abs=tol)
+    assert out["incumbent_weather"] <= ref["incumbent_weather"] + tol
+    assert mus[0] == 0.0 and (out["hi"] is None or mus[1] is None)
+    assert out["certified"] and out["subproblems"] == len(mus) == len(out["covers"])
+    if out["hi"] is not None:
+        W_lo, K_lo = cp.design_cost(W, out["lo"]), cp.design_cost(S, out["lo"])
+        W_hi, K_hi = cp.design_cost(W, out["hi"]), cp.design_cost(S, out["hi"])
+        assert K_lo > cap >= K_hi
+        mu = out["mu"]
+        assert min(W_lo + mu * (K_lo - cap), W_hi + mu * (K_hi - cap)) >= out["bound"] - 1e-6 * max(1.0, abs(out["bound"]))
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.01, 0.05, 0.2]), st.data())
+def test_kelley_from_inherited_covers_reaches_the_same_bound_without_the_end_solves(seed, eps, data):
+    """Every cover the node holds gives a line at or above its dual function, so lines from covers found before
+    steer the search without changing its maximum. With a line on each side of the cap, neither the weather-only
+    nor the sales-only solve runs."""
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    try:
+        cold = cb.kelley(cb.table_sub(t, []), cap)
+    except cp.OverCap:
+        return
+    covers = _covers(8, t)
+    given_ = _lines(data.draw(st.lists(st.sampled_from(covers), min_size=1, max_size=6)), t)
+    sub, mus = _recording(cb.table_sub(t, []))
+    out = cb.kelley(sub, cap, lines=given_)
+    tol = 1e-7 * max(1.0, abs(cold["bound"]))
+    assert out["bound"] == pytest.approx(cold["bound"], abs=tol)
+    assert out["subproblems"] == len(mus) and len(out["covers"]) == len(given_) + len(mus)
+    over = any(K > cap for _, _, K in given_)
+    under = any(K <= cap for _, _, K in given_)
+    least_over = min(given_, key=lambda c: c[1])[2] > cap
+    if under and least_over:
+        assert mus[0] not in (0.0, None)
+    if over and not under:
+        assert mus[0] is None
+    if under:
+        assert None not in mus
+    best_given = min([Wd for _, Wd, K in given_ if K <= cap], default=np.inf)
+    assert out["incumbent_weather"] <= best_given + tol
+
+
+def test_kelley_with_every_cover_given_solves_once():
+    """With every cover's line in hand the model is the dual function itself: one solve at its maximum confirms
+    it."""
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.05)[1]
+    cold = cb.kelley(cb.table_sub(t, []), cap)
+    assert cold["hi"] is not None
+    sub, mus = _recording(cb.table_sub(t, []))
+    out = cb.kelley(sub, cap, lines=_lines(_covers(8, t), t))
+    assert len(mus) == 1 and mus[0] not in (0.0, None)
+    assert out["bound"] == pytest.approx(cold["bound"], abs=1e-7 * max(1.0, abs(cold["bound"])))
+
+
+def test_kelley_given_only_covers_over_the_cap_still_finds_one_under_it():
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.05)[1]
+    over = [c for c in _lines(_covers(8, t), t) if c[2] > cap][:3]
+    sub, mus = _recording(cb.table_sub(t, []))
+    out = cb.kelley(sub, cap, lines=over)
+    assert mus[0] is None and len(mus) > 1
+    assert out["bound"] == pytest.approx(cb.kelley(cb.table_sub(t, []), cap)["bound"], rel=1e-7)
+
+
+def test_kelley_given_covers_over_the_cap_raises_when_none_is_under_it():
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, 0.0)
+    over = [c for c in _lines(_covers(8, t), t) if c[2] > cap][:2]
+    with pytest.raises(cp.OverCap):
+        cb.kelley(cb.table_sub(t, []), zK * 0.5, lines=over)
+
+
+def test_kelley_given_only_covers_under_the_cap_solves_at_zero_first():
+    """Lines all sloping down put the model's maximum at mu = 0, where the weather-only solve decides."""
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.05)[1]
+    under = [c for c in _lines(_covers(8, t), t) if c[2] <= cap][:2]
+    sub, mus = _recording(cb.table_sub(t, []))
+    out = cb.kelley(sub, cap, lines=under)
+    assert mus[0] == 0.0 and None not in mus
+    assert out["incumbent_weather"] <= min(c[1] for c in under)
+
+
+def test_kelley_stops_at_zero_when_the_weather_optimum_fits():
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    out = cb.kelley(cb.table_sub(t, []), np.inf)
+    assert out["hi"] is None and out["subproblems"] == 1 and out["mu"] == 0.0
+    assert out["bound"] == pytest.approx(out["incumbent_weather"])
+
+
+def test_kelley_traces_its_lines_and_steps():
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.05)[1]
+    lines = _lines(_covers(8, t), t)[:4]
+    events = []
+    cb.kelley(cb.table_sub(t, []), cap, lines=lines, trace=events.append)
+    warm = [e for e in events if e["event"] == "warm"]
+    assert len(warm) == 1 and warm[0]["lines"] == 4
+    assert warm[0]["over"] == sum(K > cap for _, _, K in lines) and warm[0]["under"] == 4 - warm[0]["over"]
+    assert warm[0]["least_over"] == (min(lines, key=lambda c: c[1])[2] > cap)
+    assert [e for e in events if e["event"] == "step"]
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.integers(0, 2**16), st.data())
+def test_inherit_keeps_exactly_the_covers_the_child_holds(seed, data):
+    S, W = _small(seed, n=6)
+    t = cp.column_table(S, W)
+    covers = _lines(_covers(6, t), t)
+    cons = _cons(data, 6)
+    groups = data.draw(st.none() | st.just({tuple(sorted(g["members"])) for d, _, _ in covers[::2] for g in d}))
+    kept = cb.inherit(covers, cons, groups)
+    want = [c for c in covers if all(cb.allowed(g, cons) for g in c[0])
+            and (groups is None or all(tuple(sorted(g["members"])) in groups for g in c[0]))]
+    assert [c[0] for c in kept] == [c[0] for c in want]
+
+
+# ---- fixing against the incumbent ----
+
+@settings(max_examples=40, deadline=None)
+@given(st.integers(0, 10_000), st.sampled_from([0.01, 0.05, 0.2]), st.sampled_from([6, 8]),
+       st.floats(0.0, 50.0), st.data())
+def test_the_incumbent_cut_keeps_every_group_of_every_better_design(seed, eps, n, mu, data):
+    """With mu >= 0 and W the incumbent, every cover under the cap that beats W has weather + mu sales at most
+    W + mu cap, so reduced-cost fixing of that objective against that threshold drops none of its groups; a node
+    the cut closes holds no such cover."""
+    S, W = _small(seed, n=n)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    cons = _cons(data, n, size=2)
+    ok = [p for p in _covers(n, t) if sum(t["kpi"][j] for j in p) <= cap
+          and all(cb.allowed(_col(t, j), cons) for j in p)]
+    if not ok:
+        return
+    weathers = sorted(sum(t["weather"][j] for j in p) for p in ok)
+    W_best = data.draw(st.sampled_from(weathers))
+    better = [p for p in ok if sum(t["weather"][j] for j in p) < W_best]
+    out = cb._screen(t, cap, cons, cut=(W_best, mu))
+    if out["outcome"] != "open":
+        assert out["outcome"] == "beaten" and not better
+        return
+    for p in better:
+        assert {tuple(sorted(t["members"][j])) for j in p} <= out["groups"]
+
+
+def test_the_incumbent_cut_drops_groups():
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.05)[1]
+    plain = cb._screen(t, cap, [])
+    out = cb.kelley(cb.table_sub(t, []), cap)
+    cut = cb._screen(t, cap, [], cut=(out["incumbent_weather"], out["mu"]))
+    assert cut["outcome"] in ("open", "beaten")
+    assert cut["outcome"] == "beaten" or cut["groups"] < plain["groups"]
+    assert cut["cut_kept_groups"] == len(cut["groups"]) and cut["screen_kept_groups"] == len(plain["groups"])
+
+
+def test_the_incumbent_cut_with_no_incumbent_is_the_screen():
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.05)[1]
+    assert cb._screen(t, cap, [], cut=(np.inf, 1.0))["groups"] == cb._screen(t, cap, [])["groups"]
+
+
+def test_the_incumbent_cut_refuses_a_negative_multiplier():
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    with pytest.raises(ValueError, match="multiplier"):
+        cb._screen(t, _cap(t, 0.05)[1], [], cut=(1.0, -1.0))
+
+
+def test_branch_and_bound_hands_the_incumbent_to_a_node_that_asks():
+    lo = [_g([0], [1]), _g([2], [3])]
+    hi = [_g([0], [2]), _g([1], [3])]
+    seen = []
+
+    def node(cons, trace=None, incumbent=None):
+        seen.append(incumbent)
+        return _env(1.0, 9.0, lo, hi) if not cons else _env(9.0, 9.0)
+    cb.branch_and_bound(node, 1.0, with_incumbent=True)
+    assert seen == [np.inf, 9.0, 9.0]
+
+
+def test_a_node_no_better_than_the_incumbent_is_closed_and_traced():
+    lo = [_g([0], [1]), _g([2], [3])]
+    hi = [_g([0], [2]), _g([1], [3])]
+    node, calls = _fake([_env(1.0, 9.0, lo, hi), cb.Beaten("none better"), _env(9.0, 9.0)])
+    events = []
+    out = cb.branch_and_bound(node, 1.0, trace=events.append)
+    assert out["proved"] and out["weather"] == 9.0
+    assert [e["outcome"] for e in events if e["event"] == "node"] == ["branched", "beaten", "closed"]
+
+
+# ---- the warm node: inherited covers and the incumbent cut ----
+
+@settings(max_examples=8, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.0, 0.01, 0.05, 0.10]), st.booleans())
+def test_the_warm_branch_and_bound_matches_the_mip(seed, eps, rooted):
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, eps))
+    groups = cb.budget_groups(t, cap) if rooted else None
+    out = cb.branch_and_bound(cb.warm_node(S, W, t, cap, groups=groups), cap, with_incumbent=True)
+    assert out["proved"] and out["weather"] == pytest.approx(opt, abs=1e-7 * max(1.0, opt))
+
+
+def _branching_seed(eps=0.05):
+    for seed in range(40):
+        S, W = _small(seed, n=8)
+        t = cp.column_table(S, W)
+        cap = _cap(t, eps)[1]
+        events = []
+        out = cb.branch_and_bound(cb.warm_node(S, W, t, cap), cap, with_incumbent=True, trace=events.append)
+        if out["nodes"] >= 3:
+            return S, W, t, cap, events
+    pytest.fail("no search branched")
+
+
+def test_a_warm_child_starts_from_its_parents_covers():
+    S, W, t, cap, events = _branching_seed()
+    nodes = {e["node"]: e for e in events if e["event"] == "node"}
+    by = {tuple(map(tuple, e["cons"])): e for e in nodes.values()}
+    warm = {e["node"]: e for e in events if e["event"] == "warm"}
+    solves = {}
+    for e in events:
+        if e["event"] == "solve":
+            solves.setdefault(e["node"], []).append(e["mu"])
+    children = [k for k, e in nodes.items() if e["cons"] and k in warm]
+    assert children
+    for k in children:
+        parent = by[tuple(map(tuple, nodes[k]["cons"]))[:-1]]
+        assert warm[k]["lines"] <= parent["covers_held"]
+        if warm[k]["under"]:
+            assert None not in solves.get(k, [])
+        if warm[k]["least_over"] and warm[k]["under"] and solves.get(k):
+            assert solves[k][0] not in (0.0, None)
+    assert any(warm[k]["lines"] > 0 for k in children)
+    assert warm[1]["lines"] == 0
+
+
+def test_a_warm_node_cuts_against_the_incumbent_from_its_parents_multiplier():
+    S, W, t, cap, events = _branching_seed()
+    screens = {e["node"]: e for e in events if e["event"] == "screen"}
+    nodes = {e["node"]: e for e in events if e["event"] == "node"}
+    by = {tuple(map(tuple, e["cons"])): e for e in nodes.values()}
+    assert screens[1]["cut_mu"] is None and screens[1]["cut_incumbent"] is None
+    for k, s in screens.items():
+        if k == 1:
+            continue
+        parent = by[tuple(map(tuple, nodes[k]["cons"]))[:-1]]
+        assert s["cut_mu"] == parent["mu"] and s["cut_incumbent"] == nodes[k]["incumbent"]
+        if s["outcome"] == "open":
+            assert s["cut_kept_groups"] <= s["screen_kept_groups"]
+
+
+def test_a_warm_child_is_given_its_parents_groups(monkeypatch):
+    S, W = _small(3, n=8)
+    t = cp.column_table(S, W)
+    cap = _cap(t, 0.05)[1]
+    calls = []
+    real = cb._screen
+
+    def rec(table, cap, cons, groups=None, cut=None):
+        out = real(table, cap, cons, groups, cut)
+        calls.append({"cons": tuple(tuple(c) for c in cons), "given": groups, "kept": out.get("groups")})
+        return out
+    monkeypatch.setattr(cb, "_screen", rec)
+    root = cb.budget_groups(t, cap)
+    cb.branch_and_bound(cb.warm_node(S, W, t, cap, groups=root), cap, with_incumbent=True)
+    by_cons = {c["cons"]: c for c in calls}
+    assert calls[0]["given"] == root
+    children = [c for c in calls if c["cons"]]
+    assert children
+    for c in children:
+        assert c["given"] == by_cons[c["cons"][:-1]]["kept"]
+
+
+def test_a_warm_node_with_no_cover_is_infeasible_without_a_solve():
+    S, W = _small(1, n=8)
+    t = cp.column_table(S, W)
+    events = []
+    with pytest.raises(cb.Infeasible):
+        cb.warm_node(S, W, t, _cap(t, 0.05)[1])([("together", u, u + 1) for u in range(4)], events.append)
+    assert [e["event"] for e in events] == ["screen"] and events[0]["outcome"] == "infeasible"
