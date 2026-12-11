@@ -34351,14 +34351,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "bound-stays-at-the-root"
-  find = "    bound = max(float(root[\"bound\"]), proof[\"lower\"]) if status == \"proved\" else float(root[\"bound\"])"
-  replace = "    bound = float(root[\"bound\"])"
+  find = "    bound = max(root_bound, proof[\"lower\"]) if status == \"proved\" else root_bound"
+  replace = "    bound = root_bound"
   models = "a proved arm reports the root's bound and a nonzero gap"
 
   [[target.mutant]]
   id = "proof-bound-claimed-unproved"
-  find = "    bound = max(float(root[\"bound\"]), proof[\"lower\"]) if status == \"proved\" else float(root[\"bound\"])"
-  replace = "    bound = max(float(root[\"bound\"]), proof[\"lower\"]) if status == \"proved\" else weather_d"
+  find = "    bound = max(root_bound, proof[\"lower\"]) if status == \"proved\" else root_bound"
+  replace = "    bound = max(root_bound, proof[\"lower\"]) if status == \"proved\" else weather_d"
   models = "a stopped proof reports gap zero"
 
   [[target.mutant]]

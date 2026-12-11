@@ -624,3 +624,10 @@ def test_lp_root_refuses_a_cap_only_fractional_covers_meet():
     assert pi.sum() < 0.8 * c["K"].min()                        # the sales LP sits well under every cover
     with pytest.raises(cp.OverCap, match="no cover"):
         ct.lp_root(c["S"], c["W"], c["table"], 0.9 * c["K"].min())
+
+
+def test_lp_root_prices_a_binding_cap():
+    c = _case(seed=4, n=8, eps=0.1)
+    assert c["K"][np.argmin(c["Wt"])] > c["cap"]                 # the weather optimum is over the cap
+    r = ct.lp_root(c["S"], c["W"], c["table"], c["cap"])
+    assert r["mu"] > 0.0
