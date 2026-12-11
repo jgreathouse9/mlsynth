@@ -1,8 +1,14 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from hypothesis import given, settings, strategies as st
 
+from benchmarks.studies.supergeo import covariate_paths as cp
+from benchmarks.studies.supergeo import cover_branch as cb
 from benchmarks.studies.supergeo import recast_grid as rg
+from benchmarks.studies.supergeo.test_covariate_paths import _small
+from mlsynth.utils.pangeo_helpers import columns
 from mlsynth.utils.geox_helpers.simulate import simulate_recast_panel
 
 DAYS = {"A1": (90, 15), "A2": (90, 15), "A4": (30, 15)}
@@ -106,3 +112,112 @@ def test_the_generator_returns_a_panel_or_raises_value_error(seed, n, scenario):
     else:
         with pytest.raises(ValueError):
             rg.recast_panel(seed, n=n, scenario=scenario)
+
+
+
+def _case(seed, eps, n=8):
+    S, W = _small(seed, n=n)
+    t = cp.column_table(S, W)
+    zK = cp.design_cost(S, columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)[0])
+    return S, W, t, zK, (1 + eps) * zK * (1 + 1e-12) + 1e-12
+
+
+def test_highs_proves_the_budget_optimum_of_a_small_panel():
+    S, W, t, zK, cap = _case(4, 0.02)
+    rec = rg.highs_case(t, cap, time_limit=60.0)
+    opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, 0.02))
+    assert rec["status"] == "optimal" and rec["weather"] == pytest.approx(opt, rel=1e-9)
+    assert rec["bound"] == pytest.approx(opt, rel=1e-9) and rec["gap"] == pytest.approx(0.0, abs=1e-9)
+    assert rec["columns"] == len(t["members"]) and rec["seconds"] >= 0
+
+
+def test_a_highs_result_cut_off_with_a_design_keeps_its_bound_and_gap():
+    res = SimpleNamespace(status=1, fun=5.0, mip_dual_bound=4.0, mip_node_count=17)
+    rec = rg.highs_record(res, 2.5, 10)
+    assert rec == {"status": "time_limit", "weather": 5.0, "bound": 4.0, "gap": pytest.approx(0.2),
+                   "mip_nodes": 17, "seconds": 2.5, "columns": 10}
+
+
+def test_a_highs_result_cut_off_before_any_design_has_no_weather_and_no_gap():
+    res = SimpleNamespace(status=1, fun=None, mip_dual_bound=3.0, mip_node_count=0)
+    rec = rg.highs_record(res, 1.0, 10)
+    assert rec["status"] == "time_limit" and rec["weather"] is None and rec["gap"] is None
+    assert rec["bound"] == 3.0
+
+
+def test_a_highs_result_without_a_dual_bound_reports_none():
+    res = SimpleNamespace(status=2, fun=None)
+    rec = rg.highs_record(res, 0.1, 4)
+    assert rec["status"] == "infeasible" and rec["bound"] is None and rec["mip_nodes"] is None
+
+
+@pytest.mark.parametrize("code,name", [(0, "optimal"), (1, "time_limit"), (2, "infeasible"), (3, "unbounded"),
+                                       (4, "other"), (9, "other")])
+def test_every_highs_status_has_a_name(code, name):
+    assert rg.highs_record(SimpleNamespace(status=code, fun=None), 0.0, 1)["status"] == name
+
+
+@pytest.mark.parametrize("limit", [0.0, -3.0, float("nan")])
+def test_highs_refuses_a_nonpositive_time_limit(limit):
+    S, W, t, zK, cap = _case(0, 0.02)
+    with pytest.raises(ValueError, match="time_limit"):
+        rg.highs_case(t, cap, time_limit=limit)
+
+
+@settings(max_examples=8, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.01, 0.02, 0.05, 0.1]))
+def test_highs_and_the_branch_and_bound_agree_on_every_small_panel(seed, eps):
+    """The grid's two solvers, cross-validated: on panels small enough to prove, both reach the same optimum."""
+    S, W, t, zK, cap = _case(seed, eps)
+    rec = rg.highs_case(t, cap, time_limit=60.0)
+    out = cb.branch_and_bound(lambda cons, trace: cb.table_node(t, cap, cons), cap)
+    assert rec["status"] == "optimal" and out["proved"]
+    assert rec["weather"] == pytest.approx(out["weather"], rel=1e-9, abs=1e-9)
+
+
+def test_the_bespoke_case_proves_the_optimum_and_records_its_search():
+    S, W, t, zK, cap = _case(4, 0.02)
+    events, lines = [], []
+    rec = rg.bespoke_case(S, W, t, cap, time_limit=600.0, trace=events.append, log=lambda *r: lines.append(r))
+    opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, 0.02))
+    assert rec["proved"] and rec["stopped"] is None and rec["weather"] == pytest.approx(opt, rel=1e-9)
+    assert rec["gap"] == pytest.approx(0.0, abs=1e-9) and rec["root_gap"] >= rec["gap"]
+    assert rec["kept_groups"] <= len(t["members"]) and 1 <= len(lines) <= rec["nodes"]
+    assert rec["sales"] <= cap * (1 + 1e-12)
+    assert sum(e["event"] == "node" for e in events) == rec["nodes"]
+    assert any(e["event"] == "filter" for e in events)
+
+
+def test_a_bespoke_case_out_of_time_reports_its_stop_and_a_valid_bound():
+    S, W, t, zK, cap = _case(4, 0.02)
+    full = rg.bespoke_case(S, W, t, cap, time_limit=600.0)
+    ticks = iter(range(10**6))
+    rec = rg.bespoke_case(S, W, t, cap, time_limit=1.0, clock=lambda: float(next(ticks)))
+    if full["nodes"] > 1:
+        assert rec["stopped"] == "time_limit" and rec["nodes"] < full["nodes"]
+    assert rec["bound"] <= full["weather"] * (1 + 1e-9) <= rec["weather"] * (1 + 2e-9)
+
+
+@pytest.mark.parametrize("limit", [0.0, -1.0, float("nan")])
+def test_the_bespoke_case_refuses_a_nonpositive_time_limit(limit):
+    S, W, t, zK, cap = _case(0, 0.02)
+    with pytest.raises(ValueError, match="time_limit"):
+        rg.bespoke_case(S, W, t, cap, time_limit=limit)
+
+
+@settings(max_examples=8, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.01, 0.02, 0.05, 0.1]))
+def test_the_bespoke_case_and_highs_agree_on_every_small_panel(seed, eps):
+    S, W, t, zK, cap = _case(seed, eps)
+    a = rg.bespoke_case(S, W, t, cap, time_limit=600.0)
+    b = rg.highs_case(t, cap, time_limit=60.0)
+    assert a["proved"] and b["status"] == "optimal"
+    assert a["weather"] == pytest.approx(b["weather"], rel=1e-9, abs=1e-9)
+
+
+def test_highs_is_silent_unless_asked(capfd):
+    S, W, t, zK, cap = _case(1, 0.05)
+    rg.highs_case(t, cap, time_limit=60.0)
+    assert "HiGHS" not in capfd.readouterr().out
+    rg.highs_case(t, cap, time_limit=60.0, disp=True)
+    assert "HiGHS" in capfd.readouterr().out
