@@ -353,21 +353,28 @@ def minimax_descent(table, w, z_kpi, z_comb, start, info=None, rel=1e-6):
                                "lies inside the MIP's tolerance")
         best, t = y, reg(y)
 
-def _lagrangian(sub, cap, max_steps):
+class OverCap(ValueError):
+    """No exact cover keeps its sales cost within the cap."""
+
+
+def _lagrangian(sub, cap, max_steps, trace=None):
     """The envelope search shared by the two Lagrangian solvers. ``sub(mu)`` returns the exact cover it found of
     least weather + mu sales as (design, weather, sales, lower), ``lower`` a certified lower bound on that least
     cost (the cover's own cost when the solve proved it optimal); ``sub(None)`` does the same for the cover of
     least sales cost. The lines of the covers found steer the search, and each g(mu) is taken from ``lower``,
     so the bound holds when a solve stops short of its proof. A step that finds no line below the crossing ends
-    the search. ``certified`` is whether every solve proved its cover optimal."""
+    the search. ``certified`` is whether every solve proved its cover optimal. ``lo`` and ``hi`` are the last
+    covers over and under the cap whose lines cross at the bound (``hi`` None when the weather optimum fits).
+    ``trace``, when given, receives one dict per step: its mu, the crossing's line, the cover's weather and
+    sales, its certified lower bound, g(mu) and the best bound so far."""
     lo, W_lo, K_lo, lower = sub(0.0)
     certified = lower >= W_lo
     if K_lo <= cap:
         return {"bound": lower, "mu": 0.0, "incumbent": lo, "incumbent_weather": W_lo, "subproblems": 1,
-                "certified": certified}
+                "certified": certified, "lo": lo, "hi": None}
     hi, W_hi, K_hi, _ = sub(None)
     if K_hi > cap:
-        raise ValueError(f"no cover keeps its sales cost within the cap {cap} (the least is {K_hi})")
+        raise OverCap(f"no cover keeps its sales cost within the cap {cap} (the least is {K_hi})")
     best, W_best, bound, mu_best, n = hi, W_hi, lower, 0.0, 2
     for _ in range(max_steps):
         mu = (W_hi - W_lo) / (K_lo - K_hi)
@@ -378,11 +385,14 @@ def _lagrangian(sub, cap, max_steps):
         g = lower - mu * cap
         if g > bound:
             bound, mu_best = g, mu
+        if trace is not None:
+            trace({"event": "step", "step": n - 2, "mu": mu, "line": line, "weather": W_x, "sales": K_x,
+                   "lower": lower, "g": g, "bound": bound, "cap": cap})
         if K_x <= cap and W_x < W_best:
             best, W_best = x, W_x
         if W_x + mu * (K_x - cap) >= line - 1e-12 * max(1.0, abs(line), mu * abs(cap)):
             return {"bound": bound, "mu": mu_best, "incumbent": best, "incumbent_weather": W_best,
-                    "subproblems": n, "certified": certified}
+                    "subproblems": n, "certified": certified, "lo": lo, "hi": hi}
         if K_x <= cap:
             hi, W_hi, K_hi = x, W_x, K_x
         else:
@@ -412,6 +422,50 @@ def lagrangian_budget(table, cap, max_steps=200):
     return _lagrangian(sub, cap, max_steps)
 
 
+def rows_sub(S, W, cache, solved, trace=None):
+    """The subproblem of ``lagrangian_budget_rows``: ``sub(mu)`` solves the stacked rows [sqrt(mu) S, W] (S alone
+    for None) with the library's exact search and returns (groups, weather, sales, lower), keeping each solve in
+    ``cache`` by its mu and counting the solves in ``solved[0]``. ``sub(mu, start)`` hands the library the cover
+    ``start`` (a list of groups) as its start design, which changes the search's work and not its proved optimum.
+    ``trace``, when given, receives one dict per solve: mu, the library's status, search nodes and dual bound, the
+    seconds, the cover's costs, its lower bound, and ``start_value``, the start's cost at mu (None without one)."""
+    import time
+    from mlsynth.utils.pangeo_helpers import columns
+    S, W = np.asarray(S, float), np.asarray(W, float)
+    if S.shape[0] != W.shape[0]:
+        raise ValueError("the sales and weather rows must cover the same markets")
+    S = S - S.mean(axis=1, keepdims=True)
+    W = W - W.mean(axis=1, keepdims=True)
+    idx = np.arange(S.shape[0])
+
+    def cost(g, mu):
+        return design_cost(S, g) if mu is None else design_cost(W, g) + mu * design_cost(S, g)
+
+    def sub(mu, start=None):
+        key = None if mu is None else float(mu)
+        if key not in cache:
+            Y = S if mu is None else (W if mu == 0.0 else np.hstack([np.sqrt(mu) * S, W]))
+            if trace is not None:
+                trace({"event": "solve_start", "mu": key, "markets": int(Y.shape[0]), "periods": int(Y.shape[1])})
+            t0 = time.perf_counter()
+            given = {} if start is None else {"start": start}
+            g, diag = columns.solve_exact(idx, np.ascontiguousarray(Y), Q, verbose=trace is not None, **given)
+            seconds = time.perf_counter() - t0
+            W_g, K_g = design_cost(W, g), design_cost(S, g)
+            value = K_g if mu is None else W_g + mu * K_g
+            proved = diag.get("status") == "optimal"
+            cache[key] = (g, W_g, K_g, value if proved else min(value, float(diag.get("dual_bound", value))))
+            solved[0] += 1
+            if trace is not None:
+                trace({"event": "solve", "mu": key, "status": diag.get("status"), "proved": proved,
+                       "search_nodes": diag.get("search_nodes"), "dual_bound": diag.get("dual_bound"),
+                       "seconds": seconds, "weather": W_g, "sales": K_g, "value": value, "lower": cache[key][3],
+                       "groups": [sorted(int(u) for u in x["members"]) for x in g],
+                       "start_value": None if start is None else cost(start, key)})
+        return cache[key]
+    return sub
+
+
 def lagrangian_budget_rows(S, W, cap, max_steps=200, cache=None):
     """``lagrangian_budget`` with each subproblem solved by the library's exact search (Q = 2) on the stacked
     rows [sqrt(mu) S, W], whose cost is weather + mu sales, instead of a MIP over the column table. The library
@@ -423,28 +477,9 @@ def lagrangian_budget_rows(S, W, cap, max_steps=200, cache=None):
     cost recomputed here, which would read as an unproved solve). A ``cache`` dict
     shared across calls on the same rows keeps every solve by its mu, so caps on one panel share them;
     ``solved`` counts the solves this call made. The incumbent is a list of groups."""
-    from mlsynth.utils.pangeo_helpers import columns
-    S, W = np.asarray(S, float), np.asarray(W, float)
-    if S.shape[0] != W.shape[0]:
-        raise ValueError("the sales and weather rows must cover the same markets")
-    S = S - S.mean(axis=1, keepdims=True)
-    W = W - W.mean(axis=1, keepdims=True)
-    idx = np.arange(S.shape[0])
-
     cache = {} if cache is None else cache
     solved = [0]
-
-    def sub(mu):
-        key = None if mu is None else float(mu)
-        if key not in cache:
-            Y = S if mu is None else (W if mu == 0.0 else np.hstack([np.sqrt(mu) * S, W]))
-            g, diag = columns.solve_exact(idx, np.ascontiguousarray(Y), Q)
-            W_g, K_g = design_cost(W, g), design_cost(S, g)
-            value = K_g if mu is None else W_g + mu * K_g
-            proved = diag.get("status") == "optimal"
-            cache[key] = (g, W_g, K_g, value if proved else min(value, float(diag.get("dual_bound", value))))
-            solved[0] += 1
-        return cache[key]
+    sub = rows_sub(S, W, cache, solved)
     out = _lagrangian(sub, cap, max_steps)
     out["solved"] = solved[0]
     return out

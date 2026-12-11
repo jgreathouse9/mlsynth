@@ -4409,6 +4409,45 @@ Recorded from discussion, not designed or measured.
     - On the proved panels the gap is the duality gap of the side row, up
       to 51%, so the bespoke solver needs branching to close it; the seven
       slow panels also need the 28-market subproblem proved faster.
+  - Ryan-Foster branch and bound on the side-constrained cover (#232;
+    `cover_branch.py`, results `cover_branch_results/`, 2026-12-11). Each
+    node runs a cutting plane on g(mu) (`kelley`) with the library's exact search
+    as the subproblem; a child inherits its parent's groups, the covers it
+    knew (lines above the child's dual function), and fixing against the
+    incumbent. Seeds 6 and 13 at 28 markets, caps 1, 2, 5 and 10%, one
+    thread per run: every case proved, with HiGHS's optimum (to 2e-13).
+    - The warm arm was slower than the plain screened arm on seed 13 at 1%
+      and 2% (460 s against 178 s, 406 s against 234 s). An ablation (inherited lines and the
+      incumbent cut switched apart, four arms run side by side, the same
+      tree in each) put the extra time on the cut: 4,845 s with both, 4,271
+      s with the lines alone, 7,992 s with the cut alone, 7,706 s with
+      neither. The lines cut the solve count (135 against 233 at seed 6,
+      5%); the cut never changed a solve count.
+    - The cut's cost was in the library's start design. About 850 to 900
+      groups survive the screen, fewer than the 1,120-group window the start
+      search scans, so the window holds groups the node has blocked. The
+      cut's few removed groups tipped the first design found onto a blocked
+      group, and POPMUSIC then spent about 2 million nodes repairing it:
+      43% and 48% of all library nodes on seed 13 at 1% and 2%, against 1
+      to 6% without the cut. A crossover of the five costliest solves gave
+      the same optimum and the same proof (131,689 nodes) both ways.
+    - Fix: each solve starts from the least-cost cover the node holds at
+      its multiplier (`kelley(..., starts=True)`). Two arms rerun side by
+      side: 2,794 s with both lines and cut, 2,776 s with the lines alone,
+      same trees and optima. Repair fell to 0 to 1% of library nodes, and
+      crossing solves on seed 13 at 1% took 246 thousand nodes each against
+      587 thousand. The ablation ran four arms at once and the rerun two,
+      so on seed 6, where node counts barely moved (107 to 95 million at
+      5%), part of the time saved is contention; node counts are the
+      measure. The cut stays in the default.
+    - Against HiGHS (1.12.0, default threads, earlier run): seed 6 131,
+      186, 751 and 1,008 s against 853, 379, 377 and 231 s; seed 13 126,
+      103, 176 and 313 s against 90, 109, 123 and 212 s. The rest is seed
+      6's solve volume, 0.8 to 1.2 million library nodes per solve at 5 and
+      10%, a separate question.
+    - Every solve, envelope step and node goes to a gitignored
+      `traces/<arm>/trace_<n>_<seed>.jsonl`, with a parquet copy (list
+      columns as JSON text) and the library's own log beside it.
   - Not shown on these panels: a covariate path that improves held-out sales.
     That needs weather information the sales path does not carry. Before a
     build, the budget's eps (or w) is chosen on the held-out window with

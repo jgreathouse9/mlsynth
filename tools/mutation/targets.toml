@@ -33809,6 +33809,355 @@ timeout = 300.0
   models = "the untrimmed closed form and the batched fit reading the float coefficients' signs, so Y = (0, 0, 1), X = (3, 13, 19) gets an interval unbounded on both sides"
 
 [[target]]
+name = "supergeo-cover-branch"
+module-path = "benchmarks/studies/supergeo/cover_branch.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_cover_branch.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "no-branch-on-halves"
+  find = "            if v > u and ((u in half_a[u]) == (v in half_a[u])) != ((u in half_b[u]) == (v in half_b[u])):"
+  replace = "            if False:"
+  models = "Ryan-Foster on pairs alone: two crossing covers that are one partition split two ways have no branch, and the search raises"
+
+  [[target.mutant]]
+  id = "notsame-blocks-nothing"
+  find = "            bad = one_half\n        else:\n            raise ValueError(f\"unknown constraint kind {kind!r}; expected one of {KINDS}\")\n        if bad:"
+  replace = "            bad = False\n        else:\n            raise ValueError(f\"unknown constraint kind {kind!r}; expected one of {KINDS}\")\n        if bad:"
+  models = "the notsame child keeps covers with the pair in one half, so both children hold the parent's crossing cover"
+
+  [[target.mutant]]
+  id = "same-allows-opposite-halves"
+  find = "            bad = iu != iv or (iu and not one_half)"
+  replace = "            bad = iu != iv"
+  models = "the same child reads as together, keeping covers that split the pair across halves"
+
+  [[target.mutant]]
+  id = "constrained-halves-not-rescored"
+  find = "        for j in np.flatnonzero(touched & ~blocked):"
+  replace = "        for j in np.flatnonzero(touched & blocked):"
+  models = "the library scorer keeps each group's free best split under a same or notsame constraint, so the node's subproblem ignores it"
+
+  [[target.mutant]]
+  id = "blocked-cover-accepted"
+  find = "        if not all(allowed(g, cons) and"
+  replace = "        if not all(True and"
+  models = "a library cover that keeps a blocked group read as the node's optimum instead of as an infeasible node"
+
+  [[target.mutant]]
+  id = "unbranched-node-forgotten"
+  find = "            stuck = min(stuck, bound)\n"
+  replace = "            pass\n"
+  models = "a node closed without a branch (one cover, or an unproved solve) dropped from the final bound, so the search claims a proof it does not have"
+
+  [[target.mutant]]
+  id = "open-nodes-left-out-of-the-bound"
+  find = "    bound = min(W_best, open_bound, stuck)"
+  replace = "    bound = min(W_best, stuck)"
+  models = "a search stopped at its node limit reports the incumbent as proved"
+
+  [[target.mutant]]
+  id = "over-cap-child-raises"
+  find = "            if nodes == 1:\n                raise\n"
+  replace = "            raise\n"
+  models = "a child with no cover inside the cap ends the search instead of closing the child"
+
+  [[target.mutant]]
+  id = "trace-loses-the-node"
+  find = "        tag = None if trace is None else (lambda e, k=nodes: trace({**e, \"node\": k}))"
+  replace = "        tag = trace"
+  models = "the solves and envelope steps reach the trace without their node, so a slow solve cannot be tied to the node that ran it"
+
+  [[target.mutant]]
+  id = "children-not-in-the-trace"
+  find = "             children=[[list(c) for c in cons + (child,)] for child in kids], **covers)"
+  replace = "             **covers)"
+  models = "a branched node that does not say which children it pushed, so the tree cannot be rebuilt from the trace"
+
+  [[target.mutant]]
+  id = "budget-filter-ignores-reduced-costs"
+  find = "    bound = lp + r + (neg.sum() - neg)"
+  replace = "    bound = lp + 0.0 * r"
+  models = "the budget filter keeps every group under the cap alone, dropping only those, as a plain bound check would"
+
+  [[target.mutant]]
+  id = "budget-filter-keeps-the-wrong-side"
+  find = "    kept = np.flatnonzero((bound <= cap + margin) & (kpi <= cap + margin))"
+  replace = "    kept = np.flatnonzero((bound >= cap - margin) & (kpi <= cap + margin))"
+  models = "the filter's inequality reversed, so it drops the groups designs under the cap need"
+
+  [[target.mutant]]
+  id = "budget-filter-without-a-margin"
+  find = "    kept = np.flatnonzero((bound <= cap + margin) & (kpi <= cap + margin))"
+  replace = "    kept = np.flatnonzero((bound < cap - margin) & (kpi <= cap + margin))"
+  models = "a group whose bound equals the cap, the optimum's own group when the cap binds, dropped"
+
+  [[target.mutant]]
+  id = "filtered-groups-left-open"
+  find = "        if not cons and groups is None:"
+  replace = "        if not cons:"
+  models = "the budget filter passed to the node but never blocked in the pool, so excluded groups stay open"
+
+  [[target.mutant]]
+  id = "filtered-cover-accepted"
+  find = "        if not all(allowed(g, cons) and (groups is None or tuple(sorted(g[\"members\"])) in groups)"
+  replace = "        if not all(allowed(g, cons)"
+  models = "a cover that keeps a group outside the filter accepted as feasible"
+
+  [[target.mutant]]
+  id = "filter-blocks-the-kept-groups"
+  find = " not in groups for m in pool.members])"
+  replace = " in groups for m in pool.members])"
+  models = "the filter's complement blocked, so the groups that can be in a design under the cap are the ones closed"
+
+  [[target.mutant]]
+  id = "mask-half-check-dropped"
+  find = "        one_half = iu & iv & (au == av)"
+  replace = "        one_half = iu & iv"
+  models = "the vectorized constraint check reading two markets of one group as in one half whatever their split"
+
+  [[target.mutant]]
+  id = "screen-ignores-the-filter"
+  find = "        mask &= np.fromiter((k in groups for k in keys), bool, len(keys))"
+  replace = "        mask |= np.fromiter((k in groups for k in keys), bool, len(keys))"
+  models = "the screen given the filter's groups but searching every group"
+
+  [[target.mutant]]
+  id = "screen-never-closes-over-the-cap"
+  find = "    if fx[\"lower\"] > cap + fx[\"margin\"] or reach != full:"
+  replace = "    if False:"
+  models = "a node whose sales LP is over the cap sent to the library search"
+
+  [[target.mutant]]
+  id = "screen-groups-not-passed-on"
+  find = "    return rows_node(S, W, cap, cons, max_steps=max_steps, trace=trace, groups=out[\"groups\"])"
+  replace = "    return rows_node(S, W, cap, cons, max_steps=max_steps, trace=trace, groups=groups)"
+  models = "the node's own fixing computed and dropped, the search given only the root filter"
+
+  [[target.mutant]]
+  id = "uncertified-node-left-unbranched"
+  find = "        if out[\"hi\"] is None:\n"
+  replace = "        if out[\"hi\"] is None or not out[\"certified\"]:\n"
+  models = "a node whose weather-only solve ran out of its budget closed at its bound, which ended a 28-market search at its root with a design 16% above the optimum"
+
+  [[target.mutant]]
+  id = "node-solves-not-blocked-to-the-filter"
+  find = "    with blocking(cons, groups):\n        return cp._lagrangian(rows_sub(S, W, cons, trace, groups)"
+  replace = "    with blocking(cons):\n        return cp._lagrangian(rows_sub(S, W, cons, trace, groups)"
+  models = "the node's solves run over every group, so a cover from outside the filter sets an envelope line below the node's dual function"
+
+  [[target.mutant]]
+  id = "child-screen-starts-from-the-root"
+  find = "groups=kept.get(key[:-1], groups), max_steps=max_steps,"
+  replace = "groups=groups, max_steps=max_steps,"
+  models = "every screen given the root's groups, the parent's fixing computed and thrown away"
+
+  [[target.mutant]]
+  id = "child-screen-keyed-by-its-own-constraints"
+  find = "groups=kept.get(key[:-1], groups), max_steps=max_steps,"
+  replace = "groups=kept.get(key, groups), max_steps=max_steps,"
+  models = "the parent looked up under the child's own constraints, which no node has stored yet, so every child starts from the root"
+
+  [[target.mutant]]
+  id = "open-node-groups-not-stored"
+  find = "        kept[tuple(tuple(c) for c in cons)] = out[\"groups\"]\n"
+  replace = "        pass\n"
+  models = "an open node's groups never stored, so its children find no parent and start from the root"
+
+  [[target.mutant]]
+  id = "screen-infeasible-read-as-open"
+  find = "    if covered != full:"
+  replace = "    if False:"
+  models = "a node whose allowed columns miss a market treated as open"
+
+  [[target.mutant]]
+  id = "mask-notsame-blocks-nothing"
+  find = "            bad = one_half\n        else:\n            raise ValueError(f\"unknown constraint kind {kind!r}; expected one of {KINDS}\")\n        ok &= ~bad"
+  replace = "            bad = np.zeros_like(one_half)\n        else:\n            raise ValueError(f\"unknown constraint kind {kind!r}; expected one of {KINDS}\")\n        ok &= ~bad"
+  models = "the vectorized check letting a notsame pair sit in one half"
+
+  [[target.mutant]]
+  id = "screen-closes-on-the-dual-objective-alone"
+  find = "    if fx[\"lower\"] > cap + fx[\"margin\"] or reach != full:"
+  replace = "    if fx[\"lp\"] > cap + fx[\"margin\"] or reach != full:"
+  models = "the over-cap test on 1'y without the negative reduced costs, which closes the root when HiGHS's duals are a hair infeasible"
+
+  [[target.mutant]]
+  id = "kelley-model-from-the-first-crossing-only"
+  find = "    k = int(np.argmax(np.minimum(vo, vu)))"
+  replace = "    k = min(1, len(mus) - 1)"
+  models = "the model maximised at the first crossing found, not the best: the search solves away from the dual's maximum and stops below it"
+
+  [[target.mutant]]
+  id = "kelley-stop-too-early"
+  find = "        if W_x + mu * (K_x - cap) >= model - 1e-12 * max(1.0, abs(model), mu * abs(cap)):"
+  replace = "        if True:"
+  models = "the cutting plane stops after its first crossing solve, before the model meets the dual function"
+
+  [[target.mutant]]
+  id = "kelley-found-cover-not-a-line"
+  find = "        x, W_x, K_x, lower = solve(mu)\n        n += 1\n        covers.append((x, W_x, K_x))"
+  replace = "        x, W_x, K_x, lower = solve(mu)\n        n += 1"
+  models = "a crossing solve's cover never added as a line, so the model never moves and the same mu is solved again"
+
+  [[target.mutant]]
+  id = "kelley-lines-ignored"
+  find = "    covers = [(list(d), float(Wd), float(Kd)) for d, Wd, Kd in lines]"
+  replace = "    covers = []"
+  models = "inherited covers dropped: every node starts cold, with its weather-only and sales-only solves"
+
+  [[target.mutant]]
+  id = "kelley-under-line-not-an-incumbent"
+  find = "        if Kd <= cap and Wd < W_best:\n            best, W_best = d, Wd"
+  replace = "        if False:\n            best, W_best = d, Wd"
+  models = "a given cover under the cap not taken as an incumbent"
+
+  [[target.mutant]]
+  id = "kelley-over-cap-sales-cover-kept"
+  find = "            if K_x > cap:\n                raise cp.OverCap"
+  replace = "            if False:\n                raise cp.OverCap"
+  models = "a sales-only cover over the cap taken as a line, so a node with no cover under the cap is not reported"
+
+  [[target.mutant]]
+  id = "inherit-ignores-the-constraints"
+  find = "    return [c for c in covers if all(allowed(g, cons) for g in c[0])"
+  replace = "    return [c for c in covers if True"
+  models = "covers that break the child's constraint inherited: their lines lie below its dual function and the bound is too low"
+
+  [[target.mutant]]
+  id = "inherit-ignores-the-groups"
+  find = "            and (groups is None or all(tuple(sorted(g[\"members\"])) in groups for g in c[0]))]"
+  replace = "            and True]"
+  models = "covers outside the child's kept groups inherited: their lines lie below its filtered dual function"
+
+  [[target.mutant]]
+  id = "cut-threshold-without-the-cap-term"
+  find = "        fc = _fix(cost, Ak, W_c + mu * cap)"
+  replace = "        fc = _fix(cost, Ak, W_c)"
+  models = "the incumbent cut against W alone, not W + mu cap: groups of better covers dropped"
+
+  [[target.mutant]]
+  id = "cut-never-beaten"
+  find = "        if fc[\"lower\"] > W_c + mu * cap + fc[\"margin\"] or reach != full:"
+  replace = "        if False:"
+  models = "a node whose cut leaves no better cover not closed by the screen"
+
+  [[target.mutant]]
+  id = "cut-negative-multiplier-accepted"
+  find = "    if cut is not None and not cut[1] >= 0:"
+  replace = "    if False:"
+  models = "a negative multiplier accepted, for which the cut's inequality fails"
+
+  [[target.mutant]]
+  id = "warm-cut-ignores-the-incumbent"
+  find = "        against = None if parent is None or not cut else (incumbent, parent[2])"
+  replace = "        against = None"
+  models = "the warm node never cuts against the incumbent"
+
+  [[target.mutant]]
+  id = "warm-child-starts-from-the-root-groups"
+  find = "        given = groups if parent is None else parent[0]"
+  replace = "        given = groups"
+  models = "a warm child's screen given the root's groups, not its parent's"
+
+  [[target.mutant]]
+  id = "warm-node-not-stored"
+  find = "        store[key] = (out[\"groups\"], res[\"covers\"], res[\"mu\"])"
+  replace = "        pass"
+  models = "a warm node's groups, covers and multiplier never stored, so every child starts cold"
+
+  [[target.mutant]]
+  id = "warm-lines-switch-ignored"
+  find = "        held = [] if parent is None or not lines else inherit(parent[1], cons, out[\"groups\"])"
+  replace = "        held = [] if parent is None else inherit(parent[1], cons, out[\"groups\"])"
+  models = "the ablation's lines switch ignored, so the arm without inherited lines still inherits them"
+
+  [[target.mutant]]
+  id = "warm-cut-switch-ignored"
+  find = "        against = None if parent is None or not cut else (incumbent, parent[2])"
+  replace = "        against = None if parent is None else (incumbent, parent[2])"
+  models = "the ablation's cut switch ignored, so the arm without the incumbent cut still cuts"
+
+  [[target.mutant]]
+  id = "parquet-copy-lists-not-encoded"
+  find = "        if any(isinstance(v, (list, dict)) for v in frame[col]):"
+  replace = "        if False:"
+  models = "the trace's parquet copy writes a column mixing counts and lists as it is, which parquet refuses"
+
+  [[target.mutant]]
+  id = "parquet-copy-encodes-every-column"
+  find = "        if any(isinstance(v, (list, dict)) for v in frame[col]):"
+  replace = "        if col != \"event\":"
+  models = "the trace's parquet copy turns scalar columns into JSON text too, so they lose their type"
+
+  [[target.mutant]]
+  id = "parquet-copy-null-written-as-text"
+  find = "            frame[col] = [None if v is None or (isinstance(v, float) and v != v) else json.dumps(v)"
+  replace = "            frame[col] = [json.dumps(v)"
+  models = "a missing value in a list column is written as the text null, not as a null"
+
+  [[target.mutant]]
+  id = "kelley-start-not-passed"
+  find = "        return sub(mu, start=min(covers, key=at)[0])"
+  replace = "        return sub(mu, start=None)"
+  models = "kelley never hands its known covers to the library as a start design"
+
+  [[target.mutant]]
+  id = "kelley-start-greatest"
+  find = "        return sub(mu, start=min(covers, key=at)[0])"
+  replace = "        return sub(mu, start=max(covers, key=at)[0])"
+  models = "kelley starts each solve from the known cover greatest at its multiplier"
+
+  [[target.mutant]]
+  id = "kelley-start-ignores-the-multiplier"
+  find = "        at = (lambda c: c[1]) if mu == 0.0 else (lambda c: c[2]) if mu is None else (lambda c: c[1] + mu * c[2])"
+  replace = "        at = lambda c: c[1]"
+  models = "kelley picks the start by weather alone whatever the solve's multiplier"
+
+  [[target.mutant]]
+  id = "rows-sub-drops-the-start"
+  find = "        out = base(mu, start)"
+  replace = "        out = base(mu)"
+  models = "the node's rows_sub drops the start design before the library"
+
+  [[target.mutant]]
+  id = "warm-start-switch-ignored"
+  find = "            res = kelley(rows_sub(S, W, cons, trace, out[\"groups\"]), cap, held, max_steps, trace, starts=start)"
+  replace = "            res = kelley(rows_sub(S, W, cons, trace, out[\"groups\"]), cap, held, max_steps, trace, starts=True)"
+  models = "the warm node's start switch ignored, so the arm without starts still starts its solves"
+
+  [[target.mutant]]
+  id = "warm-start-never-on"
+  find = "            res = kelley(rows_sub(S, W, cons, trace, out[\"groups\"]), cap, held, max_steps, trace, starts=start)"
+  replace = "            res = kelley(rows_sub(S, W, cons, trace, out[\"groups\"]), cap, held, max_steps, trace, starts=False)"
+  models = "the warm node never starts the library from the covers it holds"
+
+  [[target.mutant]]
+  id = "incumbent-not-handed-down"
+  find = "            out = node(list(cons), tag, W_best) if with_incumbent else node(list(cons), tag)"
+  replace = "            out = node(list(cons), tag, math.inf) if with_incumbent else node(list(cons), tag)"
+  models = "branch and bound hands every node an infinite incumbent, so no node is cut"
+
+  [[target.mutant]]
+  id = "beaten-node-read-as-infeasible"
+  find = "        except Beaten:\n            done(\"beaten\")\n            continue\n"
+  replace = "        except Beaten:\n            raise\n"
+  models = "a beaten node not caught, so the search raises"
+
+
+[[target]]
+name = "supergeo-covariate-paths-trace"
+module-path = "benchmarks/studies/supergeo/covariate_paths.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_cover_branch.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "no-event-before-a-solve"
+  find = "                trace({\"event\": \"solve_start\", \"mu\": key, \"markets\": int(Y.shape[0]), \"periods\": int(Y.shape[1])})"
+  replace = "                pass"
+  models = "a library solve that dies leaves no record of its inputs, the gap that hid seed 3's node 21"
+
+[[target]]
 name = "pangeo-lp-presolve-retry"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_lp_presolve_retry.py -q -p no:cacheprovider -x"
@@ -33849,3 +34198,27 @@ timeout = 300.0
   find = "    if res.status != 0:  # the seed design is in every master"
   replace = "    if False:  # the seed design is in every master"
   models = "a master that failed twice returned as if solved"
+
+[[target]]
+name = "supergeo-covariate-paths-start"
+module-path = "benchmarks/studies/supergeo/covariate_paths.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_covariate_paths.py -q -p no:cacheprovider -x -W ignore -k start"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "rows-sub-start-not-handed-to-the-library"
+  find = "            given = {} if start is None else {\"start\": start}"
+  replace = "            given = {}"
+  models = "rows_sub accepts a start design and never hands it to the library"
+
+  [[target.mutant]]
+  id = "rows-sub-start-value-not-traced"
+  find = "                       \"start_value\": None if start is None else cost(start, key)})"
+  replace = "                       \"start_value\": None})"
+  models = "the trace records no start design for a solve that was given one"
+
+  [[target.mutant]]
+  id = "rows-sub-start-value-weather-only"
+  find = "        return design_cost(S, g) if mu is None else design_cost(W, g) + mu * design_cost(S, g)"
+  replace = "        return design_cost(S, g) if mu is None else design_cost(W, g)"
+  models = "the traced start value leaves out the sales term at the solve's multiplier"

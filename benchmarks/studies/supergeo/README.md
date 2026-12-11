@@ -1453,6 +1453,34 @@ also needs a pricing kernel that subtracts the duals of cuts on sets of any size
 are not built for groups of 2 to 4. For pairs they close the gap at once, but
 PANGEO solves pairs by sorting or by the blossom matcher, which needs no bound.
 
+## Branch and bound on the budget arm
+
+`cover_branch.py` solves the budget arm (least weather cost with sales at
+most a cap) by Ryan-Foster branch and bound. Each node bounds the arm by
+the Lagrangian dual g(mu) = min over covers of W + mu (K - cap), found by
+a cutting plane over the covers known so far (`kelley`), with the library's
+exact search (`columns.solve_exact`) as the subproblem. The branching is
+Ryan and Foster's (1981): a pair of markets goes together or apart. A child inherits its parent's screened groups, the covers
+the parent found, which are lines above the child's dual function, and
+reduced-cost fixing against the incumbent. Each library solve starts from the
+least-cost cover the node holds at that multiplier.
+
+Results are in `cover_branch_results/` (one record per seed and cap; the
+roadmap's covariate-paths entry has the measurements). To rerun the two
+arms of the last comparison, with every thread count set to 1:
+
+```bash
+for a in "both 1 1" "lines 1 0"; do set -- $a
+  CB_FILTERED=1 CB_WARM=1 CB_WARM_START=1 CB_WARM_LINES=$2 CB_WARM_CUT=$3 \
+  python -u -m benchmarks.studies.supergeo.cover_branch st_$1.jsonl st_$1.log \
+    28 4 100 benchmarks/studies/supergeo/traces/st_$1 6 13 &
+done; wait
+```
+
+The arguments are the result file, the progress log, markets, communities,
+the node limit, the trace directory (`-` for none) and the seeds.
+`CB_WARM_START=0` gives the arm without start designs.
+
 ## Tests
 
 `python -m pytest benchmarks/studies/supergeo -q`. Brute force over every

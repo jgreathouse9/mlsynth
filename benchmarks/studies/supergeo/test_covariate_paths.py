@@ -491,3 +491,48 @@ def test_lagrangian_rows_reads_an_unproved_solve_from_its_dual_bound(monkeypatch
     loose = cp.lagrangian_budget_rows(S, W, 1.2 * zK)
     assert exact["certified"] and not loose["certified"]
     assert loose["bound"] < exact["bound"]
+
+
+# ---- a start design handed to the library's exact search ----
+
+def _capture(monkeypatch):
+    from mlsynth.utils.pangeo_helpers import columns
+    calls, real = [], columns.solve_exact
+
+    def rec(*a, **k):
+        calls.append(k.get("start"))
+        return real(*a, **k)
+    monkeypatch.setattr(columns, "solve_exact", rec)
+    return calls
+
+
+def test_rows_sub_hands_its_start_to_the_library_and_traces_it(monkeypatch):
+    S, W = _small(1, n=6)
+    calls = _capture(monkeypatch)
+    events = []
+    sub = cp.rows_sub(S, W, {}, [0], trace=events.append)
+    g, Wg, Kg, low = sub(0.5)
+    calls_before = list(calls)
+    g2, Wg2, Kg2, low2 = cp.rows_sub(S, W, {}, [0], trace=events.append)(0.5, start=g)
+    assert calls_before == [None] and calls[-1] == g
+    solves = [e for e in events if e["event"] == "solve"]
+    assert solves[0]["start_value"] is None
+    assert solves[1]["start_value"] == pytest.approx(Wg + 0.5 * Kg)
+    assert Wg2 + 0.5 * Kg2 == pytest.approx(Wg + 0.5 * Kg)
+
+
+@settings(max_examples=10, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.0, 0.3, None]))
+def test_a_start_never_changes_the_proved_optimum(seed, mu):
+    S, W = _small(seed, n=6)
+    cold = cp.rows_sub(S, W, {}, [0])(mu)
+    other = cp.rows_sub(S, W, {}, [0])(1.0 if mu is None else None)[0]
+    warm = cp.rows_sub(S, W, {}, [0])(mu, start=other)
+    assert warm[3] == pytest.approx(cold[3], rel=1e-9, abs=1e-9)
+
+
+def test_rows_sub_refuses_a_start_that_is_not_a_cover():
+    from mlsynth.exceptions import MlsynthConfigError
+    S, W = _small(1, n=6)
+    with pytest.raises(MlsynthConfigError, match="every market"):
+        cp.rows_sub(S, W, {}, [0])(0.5, start=[{"members": [0, 1]}, {"members": [2, 3]}])
