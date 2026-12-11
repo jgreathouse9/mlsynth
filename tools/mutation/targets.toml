@@ -34399,15 +34399,21 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "capped-time-limit-dropped"
-  find = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, trace=trace, clock=clock, progress=progress)"
-  replace = "    out = ct.solve(S, W, table, cap, trace=trace, clock=clock, progress=progress)"
+  find = "    out = ct.solve(S, W, table, cap, root=root, time_limit=time_limit, trace=trace, clock=clock,"
+  replace = "    out = ct.solve(S, W, table, cap, root=root, trace=trace, clock=clock,"
   models = "the capped arm runs without the grid's time limit"
 
   [[target.mutant]]
   id = "capped-trace-dropped"
-  find = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, trace=trace, clock=clock, progress=progress)"
-  replace = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, clock=clock, progress=progress)"
+  find = "    out = ct.solve(S, W, table, cap, root=root, time_limit=time_limit, trace=trace, clock=clock,"
+  replace = "    out = ct.solve(S, W, table, cap, root=root, time_limit=time_limit, clock=clock,"
   models = "the capped arm's events are not written"
+
+  [[target.mutant]]
+  id = "capped-root-choice-dropped"
+  find = "    out = ct.solve(S, W, table, cap, root=root, time_limit=time_limit, trace=trace, clock=clock,"
+  replace = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, trace=trace, clock=clock,"
+  models = "the LP-root arm runs the exact root"
 
   [[target.mutant]]
   id = "capped-root-gap-is-the-final-gap"

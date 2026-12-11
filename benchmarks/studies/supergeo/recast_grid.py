@@ -113,24 +113,25 @@ def bespoke_case(S, W, table, cap, time_limit, node_limit=10**6, trace=None, log
             "root_weather": root["weather"], "root_gap": rel(root["weather"], root["bound"])}
 
 
-def capped_case(S, W, table, cap, time_limit, trace=None, progress=None, clock=None):
+def capped_case(S, W, table, cap, time_limit, trace=None, progress=None, clock=None, root="exact"):
     """The capped tree on the budget arm (``capped_tree.solve``: the root of ``cover_branch``, POPMUSIC under
     the cap, then the proof tree), within ``time_limit`` seconds of ``clock``. ``trace`` receives the root
     event, one event a cluster search and pass, and the proof's; ``progress`` is the proof tree's counter
-    array. Returns the record: the keys of ``bespoke_case`` that apply (``nodes`` are the proof tree's),
+    array; ``root`` picks the root ("exact", up to 63 markets, or "lp"). Returns the record: the keys of ``bespoke_case`` that apply (``nodes`` are the proof tree's),
     with each stage's seconds and the weather after the root and after the finder. ``solve`` refuses a time
     limit that is not positive."""
     import time
     from benchmarks.studies.supergeo import capped_tree as ct
     t = time.perf_counter()
-    out = ct.solve(S, W, table, cap, time_limit=time_limit, trace=trace, clock=clock, progress=progress)
+    out = ct.solve(S, W, table, cap, root=root, time_limit=time_limit, trace=trace, clock=clock,
+                   progress=progress)
     rel = lambda w, b: (w - b) / abs(w)
     return {"seconds": time.perf_counter() - t, "kept_groups": out["kept_groups"],
             "kept_columns": out["columns"], "nodes": out["proof_nodes"], "proved": out["status"] == "proved",
             "stopped": out["stopped"], "bound": out["bound"], "weather": out["weather"], "sales": out["sales"],
             "gap": rel(out["weather"], out["bound"]), "root_bound": out["root_bound"],
             "root_weather": out["root_weather"], "root_gap": rel(out["root_weather"], out["root_bound"]),
-            "mu": out["mu"], "root_seconds": out["root_seconds"], "finder_seconds": out["finder_seconds"],
+            "mu": out["mu"], "root": out["root"], "root_seconds": out["root_seconds"], "finder_seconds": out["finder_seconds"],
             "finder_weather": out["finder_weather"], "finder_moves": out["finder_moves"],
             "finder_improved": out["finder_improved"], "finder_stopped": out["finder_stopped"],
             "proof_seconds": out["proof_seconds"], "proof_improved": out["proof_improved"]}
@@ -199,7 +200,7 @@ def main(argv=None):  # pragma: no cover - the grid run itself, measured by its 
                             "time_limit": a.time_limit, "z_kpi": zK, "zk_seconds": zk_seconds,
                             "columns": len(table["members"]), "table_seconds": table_seconds,
                             "commit": commit, "threads": threads}
-                    if solver == "capped":
+                    if solver in ("capped", "capped-lp"):
                         import threading
                         from benchmarks.studies.supergeo import capped_tree as ct
                         t0 = time.perf_counter()
@@ -219,6 +220,7 @@ def main(argv=None):  # pragma: no cover - the grid run itself, measured by its 
                             try:
                                 rec = capped_case(
                                     S, W, table, cap, a.time_limit, progress=prog,
+                                    root="lp" if solver == "capped-lp" else "exact",
                                     trace=lambda e: tf.write(json.dumps(
                                         {**head, "t": time.perf_counter() - t0, **e}, default=float) + "\n"))
                             finally:
