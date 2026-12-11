@@ -425,9 +425,10 @@ def lagrangian_budget(table, cap, max_steps=200):
 def rows_sub(S, W, cache, solved, trace=None):
     """The subproblem of ``lagrangian_budget_rows``: ``sub(mu)`` solves the stacked rows [sqrt(mu) S, W] (S alone
     for None) with the library's exact search and returns (groups, weather, sales, lower), keeping each solve in
-    ``cache`` by its mu and counting the solves in ``solved[0]``. ``trace``, when given, receives one dict per
-    solve: mu, the library's status, search nodes and dual bound, the seconds, the cover's costs and its lower
-    bound."""
+    ``cache`` by its mu and counting the solves in ``solved[0]``. ``sub(mu, start)`` hands the library the cover
+    ``start`` (a list of groups) as its start design, which changes the search's work and not its proved optimum.
+    ``trace``, when given, receives one dict per solve: mu, the library's status, search nodes and dual bound, the
+    seconds, the cover's costs, its lower bound, and ``start_value``, the start's cost at mu (None without one)."""
     import time
     from mlsynth.utils.pangeo_helpers import columns
     S, W = np.asarray(S, float), np.asarray(W, float)
@@ -437,14 +438,18 @@ def rows_sub(S, W, cache, solved, trace=None):
     W = W - W.mean(axis=1, keepdims=True)
     idx = np.arange(S.shape[0])
 
-    def sub(mu):
+    def cost(g, mu):
+        return design_cost(S, g) if mu is None else design_cost(W, g) + mu * design_cost(S, g)
+
+    def sub(mu, start=None):
         key = None if mu is None else float(mu)
         if key not in cache:
             Y = S if mu is None else (W if mu == 0.0 else np.hstack([np.sqrt(mu) * S, W]))
             if trace is not None:
                 trace({"event": "solve_start", "mu": key, "markets": int(Y.shape[0]), "periods": int(Y.shape[1])})
             t0 = time.perf_counter()
-            g, diag = columns.solve_exact(idx, np.ascontiguousarray(Y), Q, verbose=trace is not None)
+            given = {} if start is None else {"start": start}
+            g, diag = columns.solve_exact(idx, np.ascontiguousarray(Y), Q, verbose=trace is not None, **given)
             seconds = time.perf_counter() - t0
             W_g, K_g = design_cost(W, g), design_cost(S, g)
             value = K_g if mu is None else W_g + mu * K_g
@@ -455,7 +460,8 @@ def rows_sub(S, W, cache, solved, trace=None):
                 trace({"event": "solve", "mu": key, "status": diag.get("status"), "proved": proved,
                        "search_nodes": diag.get("search_nodes"), "dual_bound": diag.get("dual_bound"),
                        "seconds": seconds, "weather": W_g, "sales": K_g, "value": value, "lower": cache[key][3],
-                       "groups": [sorted(int(u) for u in x["members"]) for x in g]})
+                       "groups": [sorted(int(u) for u in x["members"]) for x in g],
+                       "start_value": None if start is None else cost(start, key)})
         return cache[key]
     return sub
 

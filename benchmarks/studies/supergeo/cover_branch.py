@@ -398,11 +398,12 @@ def blocking(cons, groups=None):
 
 def rows_sub(S, W, cons, trace=None, groups=None):
     """``covariate_paths.rows_sub`` for one node, to be called inside ``blocking(cons, groups)``: a cover that
-    keeps a blocked group, or one outside ``groups``, raises ``Infeasible``."""
+    keeps a blocked group, or one outside ``groups``, raises ``Infeasible``. ``sub(mu, start)`` passes the start
+    design on to the library (``covariate_paths.rows_sub``)."""
     base = cp.rows_sub(S, W, {}, [0], trace=trace)
 
-    def sub(mu):
-        out = base(mu)
+    def sub(mu, start=None):
+        out = base(mu, start)
         if not all(allowed(g, cons) and (groups is None or tuple(sorted(g["members"])) in groups)
                    for g in out[0]):
             if trace is not None:
@@ -443,7 +444,7 @@ def _model_max(over, under, cap):
     return mu, float(min(vo[k], vu[k])), over[io], under[iu]
 
 
-def kelley(sub, cap, lines=(), max_steps=200, trace=None):
+def kelley(sub, cap, lines=(), max_steps=200, trace=None, starts=False):
     """The Lagrangian envelope search of ``covariate_paths._lagrangian`` started from known covers: Kelley's
     cutting-plane method on the one multiplier (Kelley, "The cutting-plane method for solving convex programs",
     1960), each cover a line W + mu (sales - cap) at or above the node's dual function g(mu) = min over its covers.
@@ -455,8 +456,23 @@ def kelley(sub, cap, lines=(), max_steps=200, trace=None):
     its cover is over the cap). Without ``lines`` this is the cold search: weather only, then sales only, then
     the crossings. Returns ``_lagrangian``'s dict plus ``covers``: every cover given or found, as
     (design, weather, sales). ``trace`` receives a "warm" event with the lines given (``over`` and ``under`` the
-    cap, ``least_over``: the least weather among them is over it) and one "step" event per crossing solve."""
+    cap, ``least_over``: the least weather among them is over it) and one "step" event per crossing solve.
+
+    With ``starts``, each solve is called as ``sub(mu, start)``, ``start`` the known cover least at mu (weather at
+    0, sales for the sales-only solve, weather + mu sales otherwise), None when none is known. Every cover known
+    is one the node holds, so it is a design the library's search may start from: without one, its first
+    design comes from a capped search over the groups of least reduced cost, which in a node whose screen
+    blocked most groups can hold a blocked group, cost ``columns.blocked_cost``, and leave the search to repair
+    it."""
     covers = [(list(d), float(Wd), float(Kd)) for d, Wd, Kd in lines]
+
+    def solve(mu):
+        if not starts:
+            return sub(mu)
+        if not covers:
+            return sub(mu, start=None)
+        at = (lambda c: c[1]) if mu == 0.0 else (lambda c: c[2]) if mu is None else (lambda c: c[1] + mu * c[2])
+        return sub(mu, start=min(covers, key=at)[0])
     if trace is not None:
         trace({"event": "warm", "lines": len(covers), "over": sum(c[2] > cap for c in covers),
                "under": sum(c[2] <= cap for c in covers),
@@ -474,7 +490,7 @@ def kelley(sub, cap, lines=(), max_steps=200, trace=None):
         over = [c for c in covers if c[2] > cap]
         under = [c for c in covers if c[2] <= cap]
         if not over:
-            x, W_x, K_x, lower = sub(0.0)
+            x, W_x, K_x, lower = solve(0.0)
             n += 1
             covers.append((x, W_x, K_x))
             certified = certified and lower >= W_x
@@ -486,7 +502,7 @@ def kelley(sub, cap, lines=(), max_steps=200, trace=None):
                 return result(x, None)
             continue
         if not under:
-            x, W_x, K_x, _ = sub(None)
+            x, W_x, K_x, _ = solve(None)
             n += 1
             if K_x > cap:
                 raise cp.OverCap(f"no cover keeps its sales cost within the cap {cap} (the least is {K_x})")
@@ -495,7 +511,7 @@ def kelley(sub, cap, lines=(), max_steps=200, trace=None):
                 best, W_best = x, W_x
             continue
         mu, model, c_over, c_under = _model_max(over, under, cap)
-        x, W_x, K_x, lower = sub(mu)
+        x, W_x, K_x, lower = solve(mu)
         n += 1
         covers.append((x, W_x, K_x))
         certified = certified and lower >= W_x + mu * K_x
@@ -519,7 +535,7 @@ def inherit(covers, cons, groups=None):
             and (groups is None or all(tuple(sorted(g["members"])) in groups for g in c[0]))]
 
 
-def warm_node(S, W, table, cap, groups=None, max_steps=200, lines=True, cut=True):
+def warm_node(S, W, table, cap, groups=None, max_steps=200, lines=True, cut=True, start=True):
     """A ``branch_and_bound`` node (called with ``with_incumbent``) that starts from what its parent found. Its
     screen is given the parent's groups (the root's from ``groups``), as in ``nested_node``, and cuts them
     against the incumbent at the parent's multiplier (``_screen``'s ``cut``; ``Beaten`` when no cover is left
@@ -527,7 +543,8 @@ def warm_node(S, W, table, cap, groups=None, max_steps=200, lines=True, cut=True
     (``inherit``): a child's covers are among its parent's, so each such cover's line is at or above the child's
     dual function. An incumbent only falls down the tree, so a child's cut groups lie inside its parent's cut.
     ``lines`` and ``cut`` switch the two apart for the ablation: without ``lines`` every envelope starts from no
-    cover, and without ``cut`` the screen is ``nested_node``'s."""
+    cover, and without ``cut`` the screen is ``nested_node``'s. With ``start``, every solve starts the library's
+    search from the cover the node knows that is least at its multiplier (``kelley``'s ``starts``)."""
     store = {}
 
     def node(cons, trace=None, incumbent=math.inf):
@@ -547,7 +564,7 @@ def warm_node(S, W, table, cap, groups=None, max_steps=200, lines=True, cut=True
             raise Beaten("no cover under the cap at the node beats the incumbent")
         held = [] if parent is None or not lines else inherit(parent[1], cons, out["groups"])
         with blocking(cons, out["groups"]):
-            res = kelley(rows_sub(S, W, cons, trace, out["groups"]), cap, held, max_steps, trace)
+            res = kelley(rows_sub(S, W, cons, trace, out["groups"]), cap, held, max_steps, trace, starts=start)
         store[key] = (out["groups"], res["covers"], res["mu"])
         return res
     return node
@@ -641,7 +658,7 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
 
 def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, trace_dir=None,  # pragma: no cover - the study run itself, measured by its log
         filtered=False, screened=False, nested=False, warm=False, warm_lines=True, warm_cut=True,
-        done=frozenset()):
+        warm_start=True, done=frozenset()):
     """The budget arm by branch and bound on the library search, on ``covariate_paths``' panels (14 markets in 2
     communities, compared with the MIP optimum in ``l*.jsonl``; or 28 in 4, with n = N, k = K), one record per
     cap in ``log`` and one line per node in the open file ``progress``. With ``trace_dir`` (gitignored
@@ -652,7 +669,8 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
     when both are on); with ``nested``, through ``nested_node``, each screen given its parent's groups (arm
     ``nested``); with ``warm``, through ``warm_node``, each child starting from its parent's groups and covers
     and cut against the incumbent (arm ``warm``; ``warm_lines`` / ``warm_cut`` off give the ablation arms
-    ``warm-cut``, ``warm-lines`` and ``warm-none``, named for what is left on). Caps whose eps is in ``done`` are skipped, so a run cut short
+    ``warm-cut``, ``warm-lines`` and ``warm-none``, named for what is left on, and ``-nostart`` appended when
+    ``warm_start`` is off). Caps whose eps is in ``done`` are skipped, so a run cut short
     resumes where it stopped."""
     import json
     import logging
@@ -676,6 +694,7 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
     zK = cp.design_cost(S, columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)[0])
     table = cp.column_table(S, Wr) if filtered or screened or nested or warm else None
     left = "" if warm_lines and warm_cut else "-lines" if warm_lines else "-cut" if warm_cut else "-none"
+    left += "" if warm_start else "-nostart"
     name = ("warm" + left if warm else "nested" if nested else "screened" if screened else "filtered" if filtered
             else "branch")
     try:
@@ -708,7 +727,8 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
                            "seconds": t_filter})
 
             nest = nested_node(S, Wr, table, cap, groups=groups) if nested else None
-            hot = warm_node(S, Wr, table, cap, groups=groups, lines=warm_lines, cut=warm_cut) if warm else None
+            hot = (warm_node(S, Wr, table, cap, groups=groups, lines=warm_lines, cut=warm_cut, start=warm_start)
+                   if warm else None)
 
             def node(cons, tr, incumbent=math.inf):
                 if warm:
@@ -764,4 +784,5 @@ if __name__ == "__main__":  # pragma: no cover - entry point
                 filtered=os.environ.get("CB_FILTERED") == "1", screened=os.environ.get("CB_SCREEN") == "1",
                 nested=os.environ.get("CB_NESTED") == "1", warm=os.environ.get("CB_WARM") == "1",
                 warm_lines=os.environ.get("CB_WARM_LINES", "1") == "1", warm_cut=os.environ.get("CB_WARM_CUT", "1") == "1",
+                warm_start=os.environ.get("CB_WARM_START", "1") == "1",
                 done=frozenset(e for t, e in finished if t == s))

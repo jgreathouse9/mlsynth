@@ -1008,14 +1008,14 @@ def test_a_node_no_better_than_the_incumbent_is_closed_and_traced():
 
 @settings(max_examples=8, deadline=None)
 @given(st.integers(0, 2**16), st.sampled_from([0.0, 0.01, 0.05, 0.10]), st.booleans(), st.booleans(),
-       st.booleans())
-def test_the_warm_branch_and_bound_matches_the_mip(seed, eps, rooted, lines, cut):
+       st.booleans(), st.booleans())
+def test_the_warm_branch_and_bound_matches_the_mip(seed, eps, rooted, lines, cut, start):
     S, W = _small(seed, n=8)
     t = cp.column_table(S, W)
     zK, cap = _cap(t, eps)
     opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, eps))
     groups = cb.budget_groups(t, cap) if rooted else None
-    out = cb.branch_and_bound(cb.warm_node(S, W, t, cap, groups=groups, lines=lines, cut=cut), cap,
+    out = cb.branch_and_bound(cb.warm_node(S, W, t, cap, groups=groups, lines=lines, cut=cut, start=start), cap,
                               with_incumbent=True)
     assert out["proved"] and out["weather"] == pytest.approx(opt, abs=1e-7 * max(1.0, opt))
 
@@ -1158,3 +1158,86 @@ def test_a_cut_below_every_cover_closes_the_node_as_beaten():
     out = cb._screen(t, _cap(t, 0.05)[1], [], cut=(0.0, 0.0))
     assert out["outcome"] == "beaten" and out["cut_kept_groups"] == 0
     assert out["cut_mu"] == 0.0 and out["cut_incumbent"] == 0.0
+
+
+# ---- the start design: the known cover least at the solve's multiplier ----
+
+def _value(c, mu):
+    return c[1] if mu == 0.0 else c[2] if mu is None else c[1] + mu * c[2]
+
+
+def _starting(sub):
+    """A sub taking ``start``, recording (mu, start, cover found) and solving without it."""
+    calls = []
+
+    def rec(mu, start=None):
+        out = sub(mu)
+        calls.append((mu, start, (out[0], out[1], out[2])))
+        return out
+    return rec, calls
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.0, 0.01, 0.05, 0.2]), st.data())
+def test_kelley_starts_each_solve_from_the_known_cover_least_at_its_multiplier(seed, eps, data):
+    """With ``starts``, each solve is handed the cover least at its multiplier among the covers known when it
+    runs (the given lines and the covers found before it), and none when no cover is known."""
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    covers = _lines(_covers(8, t), t)
+    given = data.draw(st.lists(st.sampled_from(covers), max_size=4)) if covers else []
+    sub, calls = _starting(cb.table_sub(t, []))
+    try:
+        cb.kelley(sub, cap, given, starts=True)
+    except cp.OverCap:
+        pass
+    known = list(given)
+    assert calls
+    for mu, start, found in calls:
+        if not known:
+            assert start is None
+        else:
+            least = min(_value(c, mu) for c in known)
+            match = [c for c in known if c[0] == start]
+            assert match and _value(match[0], mu) == pytest.approx(least)
+        known.append(found)
+
+
+def test_kelley_without_starts_calls_its_sub_with_the_multiplier_alone():
+    def sub(mu):
+        return [_g([1], [2])], 6.0, 4.0, 6.0 + mu * 4.0
+    out = cb.kelley(sub, 5.0, lines=[([_g([0], [2])], 1.0, 10.0), ([_g([0], [1])], 5.0, 0.0)])
+    assert out["subproblems"] == 1
+
+
+def test_rows_sub_passes_its_start_to_the_library(monkeypatch):
+    from mlsynth.utils.pangeo_helpers import columns
+    S, W = _small(1, n=8)
+    first = cp.rows_sub(S, W, {}, [0])(0.5)[0]
+    seen, real = [], columns.solve_exact
+
+    def rec(*a, **k):
+        seen.append(k.get("start"))
+        return real(*a, **k)
+    monkeypatch.setattr(columns, "solve_exact", rec)
+    with cb.blocking([]):
+        cb.rows_sub(S, W, [])(0.5, start=first)
+    assert seen == [first]
+
+
+def test_a_warm_child_starts_its_solves_from_the_covers_it_holds():
+    S, W, t, cap, events = _branching_seed()
+    solves = [e for e in events if e["event"] == "solve"]
+    warm = {e["node"]: e for e in events if e["event"] == "warm"}
+    assert all(e["start_value"] is None for e in solves if e["node"] == 1 and e is solves[0])
+    held = [e for e in solves if e["node"] != 1 and warm[e["node"]]["lines"] > 0]
+    assert held and all(e["start_value"] is not None for e in held)
+    assert all(e["start_value"] >= e["value"] - 1e-9 * max(1.0, abs(e["value"])) for e in solves
+               if e["start_value"] is not None and e["proved"])
+
+
+def test_a_warm_node_without_starts_hands_the_library_none():
+    S, W, t, cap, events = _branching_seed(start=False)
+    solves = [e for e in events if e["event"] == "solve"]
+    assert solves and all(e["start_value"] is None for e in solves)

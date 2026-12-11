@@ -34079,6 +34079,42 @@ timeout = 900.0
   models = "the ablation's cut switch ignored, so the arm without the incumbent cut still cuts"
 
   [[target.mutant]]
+  id = "kelley-start-not-passed"
+  find = "        return sub(mu, start=min(covers, key=at)[0])"
+  replace = "        return sub(mu, start=None)"
+  models = "kelley never hands its known covers to the library as a start design"
+
+  [[target.mutant]]
+  id = "kelley-start-greatest"
+  find = "        return sub(mu, start=min(covers, key=at)[0])"
+  replace = "        return sub(mu, start=max(covers, key=at)[0])"
+  models = "kelley starts each solve from the known cover greatest at its multiplier"
+
+  [[target.mutant]]
+  id = "kelley-start-ignores-the-multiplier"
+  find = "        at = (lambda c: c[1]) if mu == 0.0 else (lambda c: c[2]) if mu is None else (lambda c: c[1] + mu * c[2])"
+  replace = "        at = lambda c: c[1]"
+  models = "kelley picks the start by weather alone whatever the solve's multiplier"
+
+  [[target.mutant]]
+  id = "rows-sub-drops-the-start"
+  find = "        out = base(mu, start)"
+  replace = "        out = base(mu)"
+  models = "the node's rows_sub drops the start design before the library"
+
+  [[target.mutant]]
+  id = "warm-start-switch-ignored"
+  find = "            res = kelley(rows_sub(S, W, cons, trace, out[\"groups\"]), cap, held, max_steps, trace, starts=start)"
+  replace = "            res = kelley(rows_sub(S, W, cons, trace, out[\"groups\"]), cap, held, max_steps, trace, starts=True)"
+  models = "the warm node's start switch ignored, so the arm without starts still starts its solves"
+
+  [[target.mutant]]
+  id = "warm-start-never-on"
+  find = "            res = kelley(rows_sub(S, W, cons, trace, out[\"groups\"]), cap, held, max_steps, trace, starts=start)"
+  replace = "            res = kelley(rows_sub(S, W, cons, trace, out[\"groups\"]), cap, held, max_steps, trace, starts=False)"
+  models = "the warm node never starts the library from the covers it holds"
+
+  [[target.mutant]]
   id = "incumbent-not-handed-down"
   find = "            out = node(list(cons), tag, W_best) if with_incumbent else node(list(cons), tag)"
   replace = "            out = node(list(cons), tag, math.inf) if with_incumbent else node(list(cons), tag)"
@@ -34144,3 +34180,27 @@ timeout = 300.0
   find = "    if res.status != 0:  # the seed design is in every master"
   replace = "    if False:  # the seed design is in every master"
   models = "a master that failed twice returned as if solved"
+
+[[target]]
+name = "supergeo-covariate-paths-start"
+module-path = "benchmarks/studies/supergeo/covariate_paths.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_covariate_paths.py -q -p no:cacheprovider -x -W ignore -k start"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "rows-sub-start-not-handed-to-the-library"
+  find = "            given = {} if start is None else {\"start\": start}"
+  replace = "            given = {}"
+  models = "rows_sub accepts a start design and never hands it to the library"
+
+  [[target.mutant]]
+  id = "rows-sub-start-value-not-traced"
+  find = "                       \"start_value\": None if start is None else cost(start, key)})"
+  replace = "                       \"start_value\": None})"
+  models = "the trace records no start design for a solve that was given one"
+
+  [[target.mutant]]
+  id = "rows-sub-start-value-weather-only"
+  find = "        return design_cost(S, g) if mu is None else design_cost(W, g) + mu * design_cost(S, g)"
+  replace = "        return design_cost(S, g) if mu is None else design_cost(W, g)"
+  models = "the traced start value leaves out the sales term at the solve's multiplier"
