@@ -513,6 +513,62 @@ def test_the_allowed_mask_is_allowed_column_by_column(seed, n, data):
     assert mask.tolist() == [cb.allowed(_col(t, j), cons) for j in range(len(t["members"]))]
 
 
+@settings(max_examples=60, deadline=None)
+@given(st.integers(0, 2**16), st.data())
+def test_the_allowed_mask_does_not_depend_on_how_large_the_market_labels_are(seed, data):
+    """The masks hold 64 markets to a word: columns relabelled onto markets up to 199 are allowed exactly when
+    the originals are under the constraints relabelled the same way."""
+    S, W = _small(seed, n=6)
+    t = cp.column_table(S, W)
+    cons = _cons(data, 6, size=4)
+    to = data.draw(st.lists(st.integers(0, 199), min_size=6, max_size=6, unique=True))
+    big = {"n": 200, "members": [[to[u] for u in m] for m in t["members"]],
+           "side_a": [[to[u] for u in a] for a in t["side_a"]]}
+    moved = [(kind, to[u], to[v]) for kind, u, v in cons]
+    assert cb.allowed_mask(big, moved).tolist() == cb.allowed_mask(t, cons).tolist()
+
+
+def _pairs_table(n, seed=0):
+    """Every pair of n markets as a column, on a seeded panel."""
+    rng = np.random.default_rng(seed)
+    S, W = rng.normal(size=(n, 6)), rng.normal(size=(n, 6))
+    pairs = list(itertools.combinations(range(n), 2))
+    return {"n": n, "members": [list(p) for p in pairs], "side_a": [[p[0]] for p in pairs],
+            "side_b": [[p[1]] for p in pairs],
+            "kpi": np.array([cp.gap_cost(S, [a], [b]) for a, b in pairs]),
+            "weather": np.array([cp.gap_cost(W, [a], [b]) for a, b in pairs])}
+
+
+@pytest.mark.parametrize("n", [62, 64, 66, 130])
+def test_the_screen_runs_past_one_word_of_markets(n):
+    t = _pairs_table(n)
+    out = cb.screen(t, np.inf, [])
+    assert out["groups"] == {tuple(m) for m in t["members"]}
+    out = cb.screen(t, np.inf, [("together", 0, n - 1)])
+    assert all((0 in g) == (n - 1 in g) for g in out["groups"]) and (0, n - 1) in out["groups"]
+
+
+@pytest.mark.parametrize("n,lost", [(66, 65), (66, 64), (66, 63), (66, 0), (130, 128), (6, 5)])
+def test_the_screen_sees_a_market_no_column_reaches_in_any_word(n, lost):
+    t = _pairs_table(n)
+    keep = [j for j, m in enumerate(t["members"]) if lost not in m]
+    cut = {"n": n, **{k: [t[k][j] for j in keep] for k in ("members", "side_a", "side_b")},
+           "kpi": t["kpi"][keep], "weather": t["weather"][keep]}
+    assert cb._screen(cut, np.inf, [])["outcome"] == "infeasible"
+
+
+@pytest.mark.parametrize("n", [1, 5, 63, 64, 65, 128, 129])
+def test_reach_is_every_market_and_nothing_less(n):
+    full = {"n": n, "members": [[u] for u in range(n)], "side_a": [[u] for u in range(n)]}
+    mem, side, _ = cb._bits(full)
+    assert mem.shape == side.shape == (n, (n + 63) // 64)
+    assert cb._reach(mem, n) and not cb._reach(mem[:0], n)
+    for drop in {0, n // 2, n - 1}:
+        assert not cb._reach(np.delete(mem, drop, axis=0), n)
+    for u in range(n):
+        assert cb._has(mem, u).tolist() == [v == u for v in range(n)]
+
+
 def test_the_allowed_mask_refuses_an_unknown_kind():
     S, W = _small(0, n=6)
     with pytest.raises(ValueError, match="kind"):
@@ -581,7 +637,7 @@ def test_columns_that_reach_every_market_but_admit_no_fractional_cover_are_infea
     t = cp.column_table(S, W)
     cons = [("apart", 1, 3), ("apart", 1, 4), ("together", 0, 3), ("apart", 0, 4)]
     mem, _, _ = cb._bits(t)
-    assert int(np.bitwise_or.reduce(mem[cb.allowed_mask(t, cons)])) == 2**5 - 1
+    assert cb._reach(mem[cb.allowed_mask(t, cons)], 5)
     with pytest.raises(cb.Infeasible):
         cb.screen(t, np.inf, cons)
     events = []

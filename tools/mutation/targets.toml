@@ -33924,7 +33924,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "screen-never-closes-over-the-cap"
-  find = "    if fx[\"lower\"] > cap + fx[\"margin\"] or reach != full:"
+  find = "    if fx[\"lower\"] > cap + fx[\"margin\"] or not _reach(mem[kept], table[\"n\"]):"
   replace = "    if False:"
   models = "a node whose sales LP is over the cap sent to the library search"
 
@@ -33966,7 +33966,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "screen-infeasible-read-as-open"
-  find = "    if covered != full:"
+  find = "    if not _reach(mem[cols], table[\"n\"]):"
   replace = "    if False:"
   models = "a node whose allowed columns miss a market treated as open"
 
@@ -33978,8 +33978,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "screen-closes-on-the-dual-objective-alone"
-  find = "    if fx[\"lower\"] > cap + fx[\"margin\"] or reach != full:"
-  replace = "    if fx[\"lp\"] > cap + fx[\"margin\"] or reach != full:"
+  find = "    if fx[\"lower\"] > cap + fx[\"margin\"] or not _reach(mem[kept], table[\"n\"]):"
+  replace = "    if fx[\"lp\"] > cap + fx[\"margin\"] or not _reach(mem[kept], table[\"n\"]):"
   models = "the over-cap test on 1'y without the negative reduced costs, which closes the root when HiGHS's duals are a hair infeasible"
 
   [[target.mutant]]
@@ -34038,7 +34038,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "cut-never-beaten"
-  find = "        if fc[\"lower\"] > W_c + mu * cap + fc[\"margin\"] or reach != full:"
+  find = "        if fc[\"lower\"] > W_c + mu * cap + fc[\"margin\"] or not _reach(mem[kept], table[\"n\"]):"
   replace = "        if False:"
   models = "a node whose cut leaves no better cover not closed by the screen"
 
@@ -34144,6 +34144,36 @@ timeout = 900.0
   replace = "        except Beaten:\n            raise\n"
   models = "a beaten node not caught, so the search raises"
 
+
+  [[target.mutant]]
+  id = "masks-keep-one-word"
+  find = "    out = np.empty((len(sets), (int(n) + 63) // 64), np.uint64)"
+  replace = "    out = np.empty((len(sets), 1), np.uint64)"
+  models = "one 64-bit word per column, so a market past the 64th is in no mask: the limit this change lifts"
+
+  [[target.mutant]]
+  id = "mask-words-share-their-low-bits"
+  find = "        out[:, w] = [sum(1 << (int(u) - lo) for u in m if lo <= int(u) < lo + 64) for m in sets]"
+  replace = "        out[:, w] = [sum(1 << (int(u) % 64) for u in m) for m in sets]"
+  models = "every word holding every market modulo 64, so market 64 reads as market 0"
+
+  [[target.mutant]]
+  id = "membership-read-from-the-first-word"
+  find = "    return ((bits[:, u >> 6] >> np.uint64(u & 63)) & np.uint64(1)).astype(bool)"
+  replace = "    return ((bits[:, 0] >> np.uint64(u & 63)) & np.uint64(1)).astype(bool)"
+  models = "a constraint on market 64 or later tested against the first word's markets"
+
+  [[target.mutant]]
+  id = "reach-in-any-word-is-enough"
+  find = "    return all(int(got[w]) == (1 << min(64, int(n) - 64 * w)) - 1 for w in range(got.size))"
+  replace = "    return any(int(got[w]) == (1 << min(64, int(n) - 64 * w)) - 1 for w in range(got.size))"
+  models = "columns that reach every market of one word and miss one in another read as reaching all"
+
+  [[target.mutant]]
+  id = "reach-checks-the-first-word-only"
+  find = "    return all(int(got[w]) == (1 << min(64, int(n) - 64 * w)) - 1 for w in range(got.size))"
+  replace = "    return all(int(got[w]) == (1 << min(64, int(n) - 64 * w)) - 1 for w in range(1))"
+  models = "a market past the 64th that no column reaches goes unseen, and the node is sent to the LP"
 
 [[target]]
 name = "supergeo-covariate-paths-trace"
