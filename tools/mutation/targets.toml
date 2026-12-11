@@ -33961,7 +33961,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "open-node-groups-not-stored"
   find = "        kept[tuple(tuple(c) for c in cons)] = out[\"groups\"]\n"
-  replace = ""
+  replace = "        pass\n"
   models = "an open node's groups never stored, so its children find no parent and start from the root"
 
   [[target.mutant]]
@@ -33996,8 +33996,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "kelley-found-cover-not-a-line"
-  find = "        x, W_x, K_x, lower = sub(mu)\n        n += 1\n        covers.append((x, W_x, K_x))"
-  replace = "        x, W_x, K_x, lower = sub(mu)\n        n += 1"
+  find = "        x, W_x, K_x, lower = solve(mu)\n        n += 1\n        covers.append((x, W_x, K_x))"
+  replace = "        x, W_x, K_x, lower = solve(mu)\n        n += 1"
   models = "a crossing solve's cover never added as a line, so the model never moves and the same mu is solved again"
 
   [[target.mutant]]
@@ -34050,8 +34050,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "warm-cut-ignores-the-incumbent"
-  find = "        cut = None if parent is None else (incumbent, parent[2])"
-  replace = "        cut = None"
+  find = "        against = None if parent is None or not cut else (incumbent, parent[2])"
+  replace = "        against = None"
   models = "the warm node never cuts against the incumbent"
 
   [[target.mutant]]
@@ -34141,7 +34141,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "beaten-node-read-as-infeasible"
   find = "        except Beaten:\n            done(\"beaten\")\n            continue\n"
-  replace = ""
+  replace = "        except Beaten:\n            raise\n"
   models = "a beaten node not caught, so the search raises"
 
 
