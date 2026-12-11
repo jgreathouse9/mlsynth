@@ -571,7 +571,7 @@ def warm_node(S, W, table, cap, groups=None, max_steps=200, lines=True, cut=True
 
 
 def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace=None,
-                     with_incumbent=False):
+                     with_incumbent=False, time_limit=None, clock=None):
     """Best-first branch and bound over the Lagrangian envelope. ``node(cons, trace)`` returns the envelope of one node
     under the constraints ``cons`` (``covariate_paths._lagrangian``'s dict, with its crossing covers ``lo`` and
     ``hi``) or raises ``Infeasible`` / ``covariate_paths.OverCap`` when the node holds no cover within the cap.
@@ -579,8 +579,13 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
     cover that does not reach its bound stays open at it without branching, and that bound stays in the final
     one. A node whose solves stopped short of a proof branches like any other: its bound is the solves' own
     lower bounds, and its two children hold every cover it held. Returns the best design, its weather cost, the bound proved (the least over
-    the open nodes and the incumbent), the nodes solved, the nodes left open, and ``proved``: the bound reaches
-    the incumbent. Raises ``covariate_paths.OverCap`` when no cover keeps within the cap at all. With
+    the open nodes and the incumbent), the nodes solved, the nodes left open, ``proved``: the bound reaches
+    the incumbent, and ``stopped``: "node_limit" or "time_limit" when a limit ended the search with nodes still
+    open, else None.
+
+    ``time_limit``, in seconds of ``clock`` (``time.perf_counter`` by default), is checked between nodes: the
+    root always runs, and a node under way finishes, so the search can run past the limit by one node's time.
+    The bound it returns is still valid, the least over the nodes left open. Raises ``covariate_paths.OverCap`` when no cover keeps within the cap at all. With
     ``with_incumbent``, ``node`` is called as ``node(cons, trace, incumbent)``, the incumbent's weather (infinite
     before one is found), and may raise ``Beaten`` for a node that holds no cover better than it, which closes.
 
@@ -591,6 +596,11 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
     import time
     if node_limit < 1:
         raise ValueError("node_limit must be at least 1")
+    if time_limit is not None and not time_limit > 0:
+        raise ValueError("time_limit must be positive")
+    clock = time.perf_counter if clock is None else clock
+    start = clock() if time_limit is not None else None
+    stopped = None
     best, W_best = None, math.inf
     heap = [(-math.inf, 0, ())]
     stuck = math.inf
@@ -604,6 +614,10 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
             heapq.heappop(heap)
             continue
         if nodes >= node_limit:
+            stopped = "node_limit"
+            break
+        if nodes and time_limit is not None and clock() - start >= time_limit:
+            stopped = "time_limit"
             break
         heapq.heappop(heap)
         nodes += 1
@@ -653,7 +667,7 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
     open_bound = min([h[0] for h in heap if not closes(h[0])], default=math.inf)
     bound = min(W_best, open_bound, stuck)
     return {"design": best, "weather": W_best, "bound": bound, "nodes": nodes, "open": len(heap),
-            "proved": closes(bound)}
+            "proved": closes(bound), "stopped": stopped}
 
 
 def trace_to_parquet(path):

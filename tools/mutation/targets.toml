@@ -34097,6 +34097,48 @@ timeout = 900.0
   models = "a missing value in a list column is written as the text null, not as a null"
 
   [[target.mutant]]
+  id = "time-limit-never-checked"
+  find = "        if nodes and time_limit is not None and clock() - start >= time_limit:"
+  replace = "        if False:"
+  models = "the wall-time limit accepted and never read, so a grid case runs to its node limit"
+
+  [[target.mutant]]
+  id = "time-limit-stops-the-root"
+  find = "        if nodes and time_limit is not None and clock() - start >= time_limit:"
+  replace = "        if time_limit is not None and clock() - start >= time_limit:"
+  models = "a limit already past stops the search before the root, leaving no design and no bound"
+
+  [[target.mutant]]
+  id = "time-limit-checked-late"
+  find = "        if nodes and time_limit is not None and clock() - start >= time_limit:"
+  replace = "        if nodes and time_limit is not None and clock() - start > time_limit:"
+  models = "one node solved past the limit before the search stops"
+
+  [[target.mutant]]
+  id = "time-limit-stop-not-reported"
+  find = "            stopped = \"time_limit\""
+  replace = "            pass"
+  models = "a search cut off by its clock reported as one that finished"
+
+  [[target.mutant]]
+  id = "node-limit-stop-not-reported"
+  find = "            stopped = \"node_limit\""
+  replace = "            pass"
+  models = "a search cut off by its node limit reported as one that finished"
+
+  [[target.mutant]]
+  id = "time-limit-nonpositive-accepted"
+  find = "    if time_limit is not None and not time_limit > 0:"
+  replace = "    if time_limit is not None and time_limit < 0:"
+  models = "a zero or NaN time limit accepted"
+
+  [[target.mutant]]
+  id = "time-limit-clock-ignored"
+  find = "    clock = time.perf_counter if clock is None else clock"
+  replace = "    clock = time.perf_counter"
+  models = "the caller's clock replaced by the wall clock"
+
+  [[target.mutant]]
   id = "kelley-start-not-passed"
   find = "        return sub(mu, start=min(covers, key=at)[0])"
   replace = "        return sub(mu, start=None)"
