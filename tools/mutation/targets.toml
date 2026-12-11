@@ -34264,3 +34264,57 @@ timeout = 600.0
   find = "        return design_cost(S, g) if mu is None else design_cost(W, g) + mu * design_cost(S, g)"
   replace = "        return design_cost(S, g) if mu is None else design_cost(W, g)"
   models = "the traced start value leaves out the sales term at the solve's multiplier"
+
+[[target]]
+name = "supergeo-recast-grid"
+module-path = "benchmarks/studies/supergeo/recast_grid.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_recast_grid.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "one-seed-for-every-series"
+  find = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, j), n_control=n - 1)"
+  replace = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, 0), n_control=n - 1)"
+  models = "the KPI and both covariates drawn from one seed, so the three series are one series"
+
+  [[target.mutant]]
+  id = "series-seeds-collide"
+  find = "    return 10 * seed + j + 7"
+  replace = "    return seed + j + 7"
+  models = "panel s's covariates drawn with panel s+1's and s+2's KPI seeds"
+
+  [[target.mutant]]
+  id = "scenario-ignored"
+  find = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, j), n_control=n - 1)"
+  replace = "        wide, _, _, pre = simulate_recast_panel(\"A1\", 0.0, series_seed(seed, j), n_control=n - 1)"
+  models = "every scenario run as the base scenario"
+
+  [[target.mutant]]
+  id = "windows-swapped"
+  find = "    return X[:, :pre], X[:, pre:], np.zeros(n, dtype=int)"
+  replace = "    return X[:, pre:], X[:, :pre], np.zeros(n, dtype=int)"
+  models = "the design fitted on the held-out days"
+
+  [[target.mutant]]
+  id = "one-market-too-many"
+  find = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, j), n_control=n - 1)"
+  replace = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, j), n_control=n)"
+  models = "a panel of n + 1 markets when n are asked for"
+
+  [[target.mutant]]
+  id = "fixed-count-scenario-admitted"
+  find = "SCENARIOS = (\"A1\", \"A2\", \"A4\")"
+  replace = "SCENARIOS = (\"A1\", \"A2\", \"A3\", \"A4\")"
+  models = "A3 admitted, whose fixed 10 markets override the grid's market count"
+
+  [[target.mutant]]
+  id = "too-few-markets-admitted"
+  find = "    if n < 4:"
+  replace = "    if n < 2:"
+  models = "a panel of two or three markets admitted"
+
+  [[target.mutant]]
+  id = "negative-seed-admitted"
+  find = "    if not 0 <= seed <= MAX_SEED:"
+  replace = "    if not seed <= MAX_SEED:"
+  models = "a negative seed admitted"
