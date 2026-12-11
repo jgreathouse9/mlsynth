@@ -1007,24 +1007,27 @@ def test_a_node_no_better_than_the_incumbent_is_closed_and_traced():
 # ---- the warm node: inherited covers and the incumbent cut ----
 
 @settings(max_examples=8, deadline=None)
-@given(st.integers(0, 2**16), st.sampled_from([0.0, 0.01, 0.05, 0.10]), st.booleans())
-def test_the_warm_branch_and_bound_matches_the_mip(seed, eps, rooted):
+@given(st.integers(0, 2**16), st.sampled_from([0.0, 0.01, 0.05, 0.10]), st.booleans(), st.booleans(),
+       st.booleans())
+def test_the_warm_branch_and_bound_matches_the_mip(seed, eps, rooted, lines, cut):
     S, W = _small(seed, n=8)
     t = cp.column_table(S, W)
     zK, cap = _cap(t, eps)
     opt = sum(t["weather"][j] for j in cp.budget_design(t, zK, eps))
     groups = cb.budget_groups(t, cap) if rooted else None
-    out = cb.branch_and_bound(cb.warm_node(S, W, t, cap, groups=groups), cap, with_incumbent=True)
+    out = cb.branch_and_bound(cb.warm_node(S, W, t, cap, groups=groups, lines=lines, cut=cut), cap,
+                              with_incumbent=True)
     assert out["proved"] and out["weather"] == pytest.approx(opt, abs=1e-7 * max(1.0, opt))
 
 
-def _branching_seed(eps=0.05):
+def _branching_seed(eps=0.05, **switches):
     for seed in range(40):
         S, W = _small(seed, n=8)
         t = cp.column_table(S, W)
         cap = _cap(t, eps)[1]
         events = []
-        out = cb.branch_and_bound(cb.warm_node(S, W, t, cap), cap, with_incumbent=True, trace=events.append)
+        out = cb.branch_and_bound(cb.warm_node(S, W, t, cap, **switches), cap, with_incumbent=True,
+                                  trace=events.append)
         if out["nodes"] >= 3:
             return S, W, t, cap, events
     pytest.fail("no search branched")
@@ -1065,6 +1068,32 @@ def test_a_warm_node_cuts_against_the_incumbent_from_its_parents_multiplier():
         assert s["cut_mu"] == parent["mu"] and s["cut_incumbent"] == nodes[k]["incumbent"]
         if s["outcome"] == "open":
             assert s["cut_kept_groups"] <= s["screen_kept_groups"]
+
+
+def test_a_warm_node_without_lines_starts_every_envelope_cold_and_still_cuts():
+    S, W, t, cap, events = _branching_seed(lines=False)
+    warm = [e for e in events if e["event"] == "warm"]
+    assert len(warm) >= 3 and all(e["lines"] == 0 for e in warm)
+    screens = [e for e in events if e["event"] == "screen" and e["node"] != 1]
+    assert screens and all(e["cut_mu"] is not None for e in screens)
+
+
+def test_a_warm_node_without_the_cut_screens_like_the_nested_node_and_still_inherits():
+    S, W, t, cap, events = _branching_seed(cut=False)
+    screens = [e for e in events if e["event"] == "screen"]
+    assert len(screens) >= 3
+    assert all(e["cut_mu"] is None and e["cut_kept_groups"] == e["screen_kept_groups"]
+               for e in screens if e["outcome"] == "open")
+    assert all(e["outcome"] != "beaten" for e in screens)
+    assert any(e["lines"] > 0 for e in events if e["event"] == "warm")
+
+
+def test_a_warm_node_with_both_switches_off_matches_the_nested_node():
+    S, W, t, cap, events = _branching_seed(lines=False, cut=False)
+    plain = []
+    cb.branch_and_bound(cb.nested_node(S, W, t, cap), cap, trace=plain.append)
+    nodes = [(tuple(map(tuple, e["cons"])), e["outcome"]) for e in events if e["event"] == "node"]
+    assert nodes == [(tuple(map(tuple, e["cons"])), e["outcome"]) for e in plain if e["event"] == "node"]
 
 
 def test_a_warm_child_is_given_its_parents_groups(monkeypatch):

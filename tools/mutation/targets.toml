@@ -34067,6 +34067,18 @@ timeout = 900.0
   models = "a warm node's groups, covers and multiplier never stored, so every child starts cold"
 
   [[target.mutant]]
+  id = "warm-lines-switch-ignored"
+  find = "        held = [] if parent is None or not lines else inherit(parent[1], cons, out[\"groups\"])"
+  replace = "        held = [] if parent is None else inherit(parent[1], cons, out[\"groups\"])"
+  models = "the ablation's lines switch ignored, so the arm without inherited lines still inherits them"
+
+  [[target.mutant]]
+  id = "warm-cut-switch-ignored"
+  find = "        against = None if parent is None or not cut else (incumbent, parent[2])"
+  replace = "        against = None if parent is None else (incumbent, parent[2])"
+  models = "the ablation's cut switch ignored, so the arm without the incumbent cut still cuts"
+
+  [[target.mutant]]
   id = "incumbent-not-handed-down"
   find = "            out = node(list(cons), tag, W_best) if with_incumbent else node(list(cons), tag)"
   replace = "            out = node(list(cons), tag, math.inf) if with_incumbent else node(list(cons), tag)"

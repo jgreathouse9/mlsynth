@@ -519,21 +519,23 @@ def inherit(covers, cons, groups=None):
             and (groups is None or all(tuple(sorted(g["members"])) in groups for g in c[0]))]
 
 
-def warm_node(S, W, table, cap, groups=None, max_steps=200):
+def warm_node(S, W, table, cap, groups=None, max_steps=200, lines=True, cut=True):
     """A ``branch_and_bound`` node (called with ``with_incumbent``) that starts from what its parent found. Its
     screen is given the parent's groups (the root's from ``groups``), as in ``nested_node``, and cuts them
     against the incumbent at the parent's multiplier (``_screen``'s ``cut``; ``Beaten`` when no cover is left
     that beats it). Its envelope (``kelley``) starts from every cover its parent held that it holds too
     (``inherit``): a child's covers are among its parent's, so each such cover's line is at or above the child's
-    dual function. An incumbent only falls down the tree, so a child's cut groups lie inside its parent's cut."""
+    dual function. An incumbent only falls down the tree, so a child's cut groups lie inside its parent's cut.
+    ``lines`` and ``cut`` switch the two apart for the ablation: without ``lines`` every envelope starts from no
+    cover, and without ``cut`` the screen is ``nested_node``'s."""
     store = {}
 
     def node(cons, trace=None, incumbent=math.inf):
         key = tuple(tuple(c) for c in cons)
         parent = store.get(key[:-1]) if key else None
         given = groups if parent is None else parent[0]
-        cut = None if parent is None else (incumbent, parent[2])
-        out = _screen(table, cap, cons, given, cut)
+        against = None if parent is None or not cut else (incumbent, parent[2])
+        out = _screen(table, cap, cons, given, against)
         if trace is not None:
             trace({"event": "screen", "given_groups": None if given is None else len(given),
                    **{k: v for k, v in out.items() if k != "groups"}})
@@ -543,9 +545,9 @@ def warm_node(S, W, table, cap, groups=None, max_steps=200):
             raise cp.OverCap(f"the node's sales LP is over the cap {cap}")
         if out["outcome"] == "beaten":
             raise Beaten("no cover under the cap at the node beats the incumbent")
-        lines = [] if parent is None else inherit(parent[1], cons, out["groups"])
+        held = [] if parent is None or not lines else inherit(parent[1], cons, out["groups"])
         with blocking(cons, out["groups"]):
-            res = kelley(rows_sub(S, W, cons, trace, out["groups"]), cap, lines, max_steps, trace)
+            res = kelley(rows_sub(S, W, cons, trace, out["groups"]), cap, held, max_steps, trace)
         store[key] = (out["groups"], res["covers"], res["mu"])
         return res
     return node
@@ -638,7 +640,8 @@ def branch_and_bound(node, cap, node_limit=10_000, rel_gap=1e-9, log=None, trace
 
 
 def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, trace_dir=None,  # pragma: no cover - the study run itself, measured by its log
-        filtered=False, screened=False, nested=False, warm=False, done=frozenset()):
+        filtered=False, screened=False, nested=False, warm=False, warm_lines=True, warm_cut=True,
+        done=frozenset()):
     """The budget arm by branch and bound on the library search, on ``covariate_paths``' panels (14 markets in 2
     communities, compared with the MIP optimum in ``l*.jsonl``; or 28 in 4, with n = N, k = K), one record per
     cap in ``log`` and one line per node in the open file ``progress``. With ``trace_dir`` (gitignored
@@ -648,7 +651,8 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
     ``screened``, every node goes through ``screened_node`` first (arm ``screened``, given the filter's groups
     when both are on); with ``nested``, through ``nested_node``, each screen given its parent's groups (arm
     ``nested``); with ``warm``, through ``warm_node``, each child starting from its parent's groups and covers
-    and cut against the incumbent (arm ``warm``). Caps whose eps is in ``done`` are skipped, so a run cut short
+    and cut against the incumbent (arm ``warm``; ``warm_lines`` / ``warm_cut`` off give the ablation arms
+    ``warm-cut``, ``warm-lines`` and ``warm-none``, named for what is left on). Caps whose eps is in ``done`` are skipped, so a run cut short
     resumes where it stopped."""
     import json
     import logging
@@ -671,7 +675,8 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
     columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)
     zK = cp.design_cost(S, columns.solve_exact(np.arange(n), np.ascontiguousarray(S), cp.Q)[0])
     table = cp.column_table(S, Wr) if filtered or screened or nested or warm else None
-    name = ("warm" if warm else "nested" if nested else "screened" if screened else "filtered" if filtered
+    left = "" if warm_lines and warm_cut else "-lines" if warm_lines else "-cut" if warm_cut else "-none"
+    name = ("warm" + left if warm else "nested" if nested else "screened" if screened else "filtered" if filtered
             else "branch")
     try:
         for eps in cp.EPS[1:]:
@@ -703,7 +708,7 @@ def run(seed, log, progress, n=cp.N_FRONTIER, k=cp.K_FRONTIER, node_limit=200, t
                            "seconds": t_filter})
 
             nest = nested_node(S, Wr, table, cap, groups=groups) if nested else None
-            hot = warm_node(S, Wr, table, cap, groups=groups) if warm else None
+            hot = warm_node(S, Wr, table, cap, groups=groups, lines=warm_lines, cut=warm_cut) if warm else None
 
             def node(cons, tr, incumbent=math.inf):
                 if warm:
@@ -757,4 +762,6 @@ if __name__ == "__main__":  # pragma: no cover - entry point
         for s in seeds:
             run(s, log, prog, n=n, k=k, node_limit=limit, trace_dir=trace_dir,
                 filtered=os.environ.get("CB_FILTERED") == "1", screened=os.environ.get("CB_SCREEN") == "1",
-                nested=os.environ.get("CB_NESTED") == "1", warm=os.environ.get("CB_WARM") == "1", done=frozenset(e for t, e in finished if t == s))
+                nested=os.environ.get("CB_NESTED") == "1", warm=os.environ.get("CB_WARM") == "1",
+                warm_lines=os.environ.get("CB_WARM_LINES", "1") == "1", warm_cut=os.environ.get("CB_WARM_CUT", "1") == "1",
+                done=frozenset(e for t, e in finished if t == s))
