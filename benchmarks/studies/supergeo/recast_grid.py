@@ -84,12 +84,11 @@ def bespoke_case(S, W, table, cap, time_limit, node_limit=10**6, trace=None, log
     receives the filter event and every event of the search; ``log`` one row per node. Returns the record:
     seconds, the filter's kept groups and seconds, nodes solved and left open, whether the search proved its
     design and why it stopped if not, the bound, the weather and sales cost of the design, and the root's
-    bound and weather with the relative gaps at the root and at the end."""
+    bound and weather with the relative gaps at the root and at the end. ``branch_and_bound`` refuses a
+    time limit that is not positive."""
     import time
     from benchmarks.studies.supergeo import cover_branch as cb
     from benchmarks.studies.supergeo import covariate_paths as cp
-    if not time_limit > 0:
-        raise ValueError("time_limit must be positive")
     t = time.perf_counter()
     groups = cb.budget_groups(table, cap)
     t_filter = time.perf_counter() - t

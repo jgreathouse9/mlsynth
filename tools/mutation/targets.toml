@@ -34368,12 +34368,6 @@ timeout = 300.0
   models = "HiGHS run without the grid's time limit"
 
   [[target.mutant]]
-  id = "bespoke-limit-unchecked"
-  find = "    if not time_limit > 0:\n        raise ValueError(\"time_limit must be positive\")\n    t = time.perf_counter()\n    groups"
-  replace = "    t = time.perf_counter()\n    groups"
-  models = "the bespoke search run with a zero or NaN time limit"
-
-  [[target.mutant]]
   id = "bespoke-time-limit-dropped"
   find = "                              time_limit=time_limit, clock=clock)"
   replace = "                              clock=clock)"

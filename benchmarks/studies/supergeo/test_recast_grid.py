@@ -221,3 +221,25 @@ def test_highs_is_silent_unless_asked(capfd):
     assert "HiGHS" not in capfd.readouterr().out
     rg.highs_case(t, cap, time_limit=60.0, disp=True)
     assert "HiGHS" in capfd.readouterr().out
+
+
+def test_highs_is_asked_for_a_zero_gap_within_the_limit(monkeypatch):
+    import scipy.optimize
+    real, seen = scipy.optimize.milp, []
+
+    def spy(*args, **kw):
+        seen.append(dict(kw["options"]))
+        return real(*args, **kw)
+    monkeypatch.setattr(scipy.optimize, "milp", spy)
+    S, W, t, zK, cap = _case(2, 0.05)
+    rg.highs_case(t, cap, time_limit=37.0)
+    assert seen == [{"mip_rel_gap": 0.0, "time_limit": 37.0, "disp": False}]
+
+
+def test_the_root_record_is_the_first_node():
+    S, W, t, zK, cap = _case(4, 0.02)
+    events = []
+    rec = rg.bespoke_case(S, W, t, cap, time_limit=600.0, trace=events.append)
+    first = next(e for e in events if e["event"] == "node" and e["node"] == 1)
+    assert rec["nodes"] > 1 and rec["root_bound"] == first["node_bound"]
+    assert rec["root_gap"] > rec["gap"]
