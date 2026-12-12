@@ -34512,7 +34512,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "proof-ignores-the-time-limit"
-  find = "        timer = None if remaining is None else threading.Timer(remaining, stop.__setitem__, (0, 1))"
+  find = "        timer = None if remaining is None else threading.Timer(remaining, halt.__setitem__, (0, 1))"
   replace = "        timer = None"
   models = "the proof tree runs past solve's time limit"
 
@@ -34731,12 +34731,6 @@ timeout = 900.0
   find = "        out, lowered = None, beside is not None"
   replace = "        out, lowered = None, False"
   models = "a failed deep pass whose error waits for the proof to end"
-
-  [[target.mutant]]
-  id = "first-proof-untimed"
-  find = "timer = None if remaining is None else threading.Timer(remaining, halt.__setitem__, (0, 1))"
-  replace = "timer = None"
-  models = "a proof that runs past the solve's time limit"
 
   [[target.mutant]]
   id = "proof-from-no-upper"
