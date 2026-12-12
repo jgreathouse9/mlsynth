@@ -278,9 +278,17 @@ def test_only_the_last_two_rounds_are_read():
     assert columns._fit_exponent(hist, (159, None), 3.0) == columns._fit_exponent(_H, (159, None), 3.0)
 
 
-def test_no_round_when_the_share_is_at_most_the_last_rounds_count():
-    """Every round restarts the tree, so a cutoff above the last one costs more than the last round did."""
-    assert columns._fit_exponent(_H, (int(40 / cover.CERTIFY_FIT), None), 3.0) == (None, "nodes")
+def test_no_round_when_less_is_left_than_the_last_round_used():
+    """Every round restarts the tree, so it costs at least the round below it: with less left, none can finish."""
+    assert columns._fit_exponent(_H, (39, None), 3.0) == (None, "nodes")
+
+
+def test_the_whole_step_is_tried_when_no_higher_cutoff_fits_the_share_but_the_last_count_fits_what_is_left():
+    """From the last round's count up to that count over the share, no cutoff above the last is predicted to use
+    the share. The whole step is tried: a round that finds the optimum costs less than a round that finds
+    nothing, which is what the prediction is of."""
+    for left in (40, int(40 / cover.CERTIFY_FIT)):
+        assert columns._fit_exponent(_H, (left, None), 3.0) == (3.0, None)
     e, binding = columns._fit_exponent(_H, (int(40 / cover.CERTIFY_FIT) + 1, None), 3.0)
     assert binding == "nodes" and 2.0 < e < 2.05
 
@@ -314,20 +322,26 @@ def test_the_work_budget_is_fitted_as_the_node_budget_is_and_the_lower_cutoff_is
         e, binding = columns._fit_exponent(hist, (150, wleft), 3.0)
         assert e == min(by_nodes, by_work) and binding == ("nodes" if by_nodes < by_work else "work")
     assert by_work < by_nodes
-    assert columns._fit_exponent(hist, (150, int(900 / cover.CERTIFY_FIT)), 3.0) == (None, "work")
-    assert columns._fit_exponent(hist, (int(40 / cover.CERTIFY_FIT), 8000), 3.0) == (None, "nodes")
+    assert columns._fit_exponent(hist, (150, 899), 3.0) == (None, "work")
+    assert columns._fit_exponent(hist, (39, 8000), 3.0) == (None, "nodes")
+    assert columns._fit_exponent(hist, (39, 899), 3.0) == (None, "nodes")
+    # the nodes have a fitted cutoff and the visits only the whole step, or the reverse: the whole step is tried
+    assert columns._fit_exponent(hist, (150, int(900 / cover.CERTIFY_FIT)), 3.0) == (3.0, None)
+    assert columns._fit_exponent(hist, (int(40 / cover.CERTIFY_FIT), 8000), 3.0) == (3.0, None)
 
 
 @settings(max_examples=300, deadline=None)
 @given(a=st.integers(0, 10**6), b=st.integers(1, 10**9), wa=st.integers(0, 10**8), wb=st.integers(1, 10**11),
        d0=st.floats(0.01, 2.0), d1=st.floats(0.01, 2.0), left=st.integers(1, 10**10),
        wleft=st.one_of(st.none(), st.integers(1, 10**12)), more=st.integers(0, 10**10))
-def test_property_the_fit_returns_the_full_step_or_a_cutoff_inside_it_that_every_budget_is_predicted_to_fit(
+def test_property_the_fit_returns_the_whole_step_a_cutoff_inside_it_or_no_round_by_the_state_of_each_budget(
         a, b, wa, wb, d0, d1, left, wleft, more):
-    """Property: over histories, budgets and targets, the fit returns the target exactly when every growing,
-    limited budget is predicted to fit it; else a cutoff strictly between the last round's and the target at which
-    every such budget is predicted to use at most its share, the binding one all of it; else no round, when the
-    binding budget's share is at most its last count. More of every budget never gives a lower cutoff."""
+    """Property: over histories, budgets and targets, each growing, limited budget is in one of four states: the
+    target is predicted to fit it; less is left of it than its last count; its share is at most its last count;
+    or it has a fitted cutoff. The fit returns no round exactly when a budget has less left than its last count,
+    naming one; else the target when every budget fits or one has no cutoff for its share; else a cutoff strictly
+    between the last round's and the target at which every budget is predicted to use at most its share, the
+    binding one all of it. More of every budget never turns a round into no round."""
     e0, e1, target = 1.0, 1.0 + d0, 1.0 + d0 + d1
     hist = [(e0, (a, wa)), (e1, (b, wb))]
     live = {name: (u0, u1, lim) for name, u0, u1, lim in (("nodes", a, b, left), ("work", wa, wb, wleft))
@@ -340,21 +354,28 @@ def test_property_the_fit_returns_the_full_step_or_a_cutoff_inside_it_that_every
         except OverflowError:
             return math.inf
 
+    def state(name):
+        _, u1, lim = live[name]
+        if predicted(name, target) <= lim:
+            return "fits"
+        if lim < u1:
+            return "none"
+        return "whole" if cover.CERTIFY_FIT * lim <= u1 else "fitted"
+
+    states = {name: state(name) for name in live}
     e, binding = columns._fit_exponent(hist, (left, wleft), target)
-    fits = all(predicted(name, target) <= live[name][2] for name in live)
-    if e == target:
-        assert binding is None and fits
-    elif e is None:
-        assert not fits and cover.CERTIFY_FIT * live[binding][2] <= live[binding][1]
+    if "none" in states.values():
+        assert e is None and states[binding] == "none"
+    elif "whole" in states.values() or all(v == "fits" for v in states.values()):
+        assert (e, binding) == (target, None)
     else:
-        assert not fits and e1 < e < target
+        assert e1 < e < target and states[binding] == "fitted"
         for name in live:
-            if predicted(name, target) > live[name][2]:
+            if states[name] == "fitted":
                 assert predicted(name, e) <= cover.CERTIFY_FIT * live[name][2] * (1 + 1e-9)
         assert predicted(binding, e) == pytest.approx(cover.CERTIFY_FIT * live[binding][2], rel=1e-9)
     bigger, _ = columns._fit_exponent(hist, (left + more, None if wleft is None else wleft + more), target)
-    rank = lambda x: -1.0 if x is None else x                                             # noqa: E731
-    assert rank(bigger) >= rank(e)
+    assert e is None or bigger is not None
 
 
 # --- unit: the fitted round in the rounds -------------------------------------------------------------------------
@@ -389,7 +410,7 @@ def test_the_third_round_is_a_full_step_when_it_is_predicted_to_fit(monkeypatch)
 
 def test_a_full_step_predicted_not_to_fit_is_replaced_by_the_fitted_cutoff(monkeypatch):
     """With 159 nodes left and the step predicted at 160, the third round searches below the fitted cutoff, over the
-    groups that cutoff keeps; it finishes, proves its cutoff, and no further round fits what it left."""
+    groups that cutoff keeps; it finishes, proves its cutoff, and leaves less than it used, so the rounds end."""
     pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), _DONE + (80,)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 209)
@@ -448,26 +469,41 @@ def test_the_round_after_a_fitted_round_is_fitted_from_it(monkeypatch):
     assert out["fitted"] == 2 and out["unfit"] is None and out["lower"] == columns._down(_at(L, e1))
 
 
-def test_the_rounds_end_with_budget_left_when_no_cutoff_fits_it(monkeypatch):
-    """80 nodes left after rounds of 10 and 40: the step is predicted at 160 and the share of what is left is the
-    last round's count, so no third round runs, and the result names the node budget."""
+def test_the_rounds_end_with_budget_left_when_less_is_left_than_the_last_round_used(monkeypatch):
+    """39 nodes left after rounds of 10 and 40: no round can finish, so no third round runs, and the result names
+    the node budget."""
     pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,)])
-    out = columns._certify(pool, root, k, Q, z_up, rows, 50 + int(40 / cover.CERTIFY_FIT))
+    out = columns._certify(pool, root, k, Q, z_up, rows, 89)
     assert len(trees.calls) == 2 and out["rounds"] == 2 and out["nodes"] == 50 and out["search"] == "node_limit"
     assert out["unfit"] == "nodes" and out["fitted"] == 0 and out["lower"] == columns._down(L * step ** 2)
 
 
+def test_a_whole_step_predicted_not_to_fit_is_tried_when_the_share_fits_no_cutoff_and_can_prove_a_design(
+        monkeypatch):
+    """80 nodes left after rounds of 10 and 40: the step is predicted at 160 and the share (40, at one half) fits
+    no cutoff above the last, so the whole step is tried with the 80. It finds a design and proves it with 60:
+    a round that holds the optimum costs less than its prediction (the 40-geo arm's seventeenth round)."""
+    pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), ("found", "proved", 0.0, 60)])
+    out = columns._certify(pool, root, k, Q, z_up, rows, 130)
+    assert len(trees.calls) == 3 and trees.calls[2]["best_up"] == columns._up(L * step ** 3)
+    assert trees.calls[2]["limit"] == 80
+    assert out["search"] == "proved" and out["fitted"] == 0 and out["unfit"] is None
+    assert np.array_equal(out["rows"], trees.calls[2]["out"].rows)
+
+
 def test_the_work_limit_fits_the_round_as_the_node_limit_does(monkeypatch):
     """With nodes to spare and 8,000 visits left where the step is predicted at 8,100, the third round is fitted to
-    the visits and handed what is left of them; after it no cutoff fits the visits, and the result names them."""
+    the visits and handed what is left of them; after it fewer visits are left than it used, and the result names
+    them."""
     pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
-    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10, 100), _DONE + (40, 900), _DONE + (80, 4000)])
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10, 100), _DONE + (40, 900), _DONE + (80, 4001)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 10**6, work_limit=9000)
     e, binding = columns._fit_exponent([(1.0, (10, 100)), (2.0, (40, 900))], (10**6 - 50, 8000), 3.0)
     assert binding == "work" and len(trees.calls) == 3 and trees.calls[2]["work_limit"] == 8000
     assert trees.calls[2]["best_up"] == columns._up(_at(L, e))
-    assert out["unfit"] == "work" and out["fitted"] == 1 and out["work"] == 5000
+    assert out["unfit"] == "work" and out["fitted"] == 1 and out["work"] == 5001
     assert out["lower"] == columns._down(_at(L, e))
 
 
@@ -484,7 +520,7 @@ def test_the_round_at_the_incumbent_is_predicted_at_the_incumbents_cutoff(monkey
 def test_a_round_at_the_incumbent_predicted_not_to_fit_is_fitted_below_it(monkeypatch):
     pool, k, root, rows, _, Q, L, step = _scripted(monkeypatch.setattr)
     z_up = _at(L, 2.9)                                     # the round below it is predicted at 139 of 100 left
-    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), _DONE + (50,)])
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), _DONE + (51,)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 150)
     e, _ = columns._fit_exponent(_H, (100, None), math.log(float(z_up / L)) / math.log(float(step)))
     assert trees.calls[2]["best_up"] == columns._up(_at(L, e)) < columns._up(z_up)

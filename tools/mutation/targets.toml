@@ -25121,10 +25121,28 @@ timeout = 900.0
   models = "the fitted round predicted to use the whole remainder, so any growth above the estimate stops it with nothing proved"
 
   [[target.mutant]]
-  id = "a-cutoff-at-or-below-the-last-is-searched"
-  find = "        if room <= b:\n            return None, name\n"
+  id = "a-round-is-started-with-less-left-than-the-last-used"
+  find = "        if left < b:\n            return None, name\n"
   replace = "        if False:\n            return None, name\n"
+  models = "a round that cannot finish started all the same, what is left of the budget spent for nothing"
+
+  [[target.mutant]]
+  id = "the-round-that-could-prove-is-declined"
+  find = "        if left < b:\n            return None, name\n"
+  replace = "        if cover.CERTIFY_FIT * left <= b:\n            return None, name\n"
+  models = "the rounds ended where the whole step still fits the last round's count, so a step holding the optimum is never searched (the 40-geo arm with 20,000 nodes, proved by its seventeenth step)"
+
+  [[target.mutant]]
+  id = "a-cutoff-at-or-below-the-last-is-searched"
+  find = "        if room <= b:\n            whole = True\n            continue\n"
+  replace = "        if False:\n            whole = True\n            continue\n"
   models = "a round restarted at or below the cutoff already proved, spending budget to prove nothing new"
+
+  [[target.mutant]]
+  id = "the-whole-step-gives-way-to-another-budgets-cutoff"
+  find = "    return (target, None) if whole or fit is None else (fit, binding)\n"
+  replace = "    return (target, None) if fit is None else (fit, binding)\n"
+  models = "a round fitted to one budget where the other has no cutoff for its share, predicted to overrun it"
 
   [[target.mutant]]
   id = "the-higher-fitted-cutoff-is-taken"
