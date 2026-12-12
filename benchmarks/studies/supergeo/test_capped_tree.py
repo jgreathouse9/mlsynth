@@ -408,11 +408,14 @@ def test_popmusic_caps_each_cluster_search():
     events = []
     _pm(c, _start(c), alpha=6, delta=2, sub_limit=1, trace=events.append)
     moves = [e for e in events if e["event"] == "move"]
-    assert moves and all(e["nodes"] <= 1 for e in moves) and any(e["status"] == "node_limit" for e in moves)
+    assert moves and all(e["nodes"] <= e["tries"] for e in moves)
+    assert any(e["status"] == "node_limit" for e in moves)
+    assert all(e["nodes"] <= 1 for e in events if e["event"] == "try")
 
 
 @pytest.mark.parametrize("bad", [{"alpha": 1}, {"delta": 0}, {"sub_limit": -1}, {"time_limit": 0.0},
-                                 {"time_limit": math.nan}])
+                                 {"time_limit": math.nan}, {"tries": 0}, {"tries": -1}, {"tries": 1.5},
+                                 {"tries": True}])
 def test_popmusic_refuses_bad_settings(bad):
     c = _case(seed=4, n=8, eps=0.1)
     with pytest.raises(ValueError):
@@ -438,13 +441,22 @@ def test_popmusic_refuses_a_start_that_is_no_cover_or_over_the_cap():
 @settings(max_examples=40, deadline=None)
 @given(seed=st.integers(0, 10_000), n=st.integers(5, 8), eps=st.floats(0.0, 0.5), mu=st.floats(0.0, 10.0),
        pick=st.integers(0, 10**6), alpha=st.integers(2, 9), delta=st.integers(1, 4), rs=st.integers(0, 5),
-       sub=st.sampled_from([0, 1, 5, 2_000_000]))
+       sub=st.sampled_from([0, 1, 5, 2_000_000]), tries=st.integers(1, 4))
 def test_popmusic_keeps_a_cover_within_the_cap_and_never_raises_weather(seed, n, eps, mu, pick, alpha, delta, rs,
-                                                                         sub):
+                                                                         sub, tries):
     c = _case(seed, n, eps)
     ok = np.flatnonzero(c["K"] <= c["cap"])
     start = np.array(c["covers"][ok[pick % len(ok)]])
-    r = _pm(c, start, mu=mu, alpha=alpha, delta=delta, seed=rs, sub_limit=sub)
+    events = []
+    r = _pm(c, start, mu=mu, alpha=alpha, delta=delta, seed=rs, sub_limit=sub, tries=tries, trace=events.append)
+    ran = [e for e in events if e["event"] == "try"]
+    assert r["moves"] <= r["tries"] == len(ran) <= tries * r["moves"]
+    assert r["nodes"] == sum(e["nodes"] for e in ran) <= sub * len(ran)
+    for m in (e for e in events if e["event"] == "move"):
+        mine = [e for e in ran if e["move"] == m["move"]]
+        assert [e["try"] for e in mine] == list(range(m["tries"])) and m["nodes"] == sum(e["nodes"] for e in mine)
+        assert all(e["status"] == "node_limit" and not e["improved"] for e in mine[:-1])
+        assert m["tries"] == tries or mine[-1]["status"] == "proved" or mine[-1]["improved"]
     assert _is_cover(n, c["mem"], r["design"])
     assert c["kpi"][r["design"]].sum() <= c["cap"]
     assert _best(c) * (1 - 1e-12) <= c["weather"][r["design"]].sum() <= c["weather"][start].sum()
@@ -452,6 +464,164 @@ def test_popmusic_keeps_a_cover_within_the_cap_and_never_raises_weather(seed, n,
         assert sorted(r["design"]) == sorted(start)
     else:
         assert c["weather"][r["design"]].sum() < c["weather"][start].sum()
+
+
+# ---- the finder's tries
+
+def _answers(calls, status, real=None):
+    """A stand-in for ``ct.search`` that records each call. With ``real`` the tree runs and its status is
+    replaced; without, no design comes back and 7 nodes are reported."""
+    def search(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k, node_limit=None):
+        calls.append({"mem": mem.copy(), "cap": cap, "upper": upper, "pi": pi.copy(), "limit": node_limit})
+        if real is not None:
+            return {**real(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k), "status": status(len(calls))}
+        return {"status": status(len(calls)), "design": np.zeros(0, dtype=np.int64), "weather": upper, "nodes": 7,
+                "sales_cuts": 0, "bound_cuts": 0, "designs": 0}
+    return search
+
+
+@settings(max_examples=200, deadline=None)
+@given(pi=st.lists(st.one_of(st.just(0.0), st.floats(-1e12, 1e12)), min_size=0, max_size=12),
+       scale=st.floats(0.0, 1.0), seed=st.integers(0, 2**32 - 1))
+def test_the_jitter_moves_each_multiplier_within_the_scale_of_their_level(pi, scale, seed):
+    pi = np.array(pi, float)
+    level = float(np.abs(pi).mean()) if pi.size and np.abs(pi).any() else 1.0
+    out = ct._jitter(pi, np.random.default_rng(seed), scale)
+    assert out.shape == pi.shape and out.dtype == float
+    assert np.all(np.abs(out - pi) <= scale * level + 4 * np.finfo(float).eps * np.abs(pi))
+    again = ct._jitter(pi, np.random.default_rng(seed), scale)
+    assert np.array_equal(out, again)
+    if scale == 0.0:
+        assert np.array_equal(out, pi)
+
+
+def test_the_jitter_moves_a_zero_multiplier_and_all_zero_multipliers():
+    out = ct._jitter(np.array([0.0, 8.0, 0.0, -4.0]), np.random.default_rng(0), 1e-3)
+    assert out[0] != 0.0 and out[2] != 0.0 and np.all(np.abs(out - [0.0, 8.0, 0.0, -4.0]) <= 3e-3)
+    assert np.abs(out - [0.0, 8.0, 0.0, -4.0]).max() > 3e-5          # of the level's size, not of rounding's
+    zero = ct._jitter(np.zeros(5), np.random.default_rng(0), 1e-3)
+    assert np.all(zero != 0.0) and np.all(np.abs(zero) <= 1e-3) and len(set(zero)) == 5
+    assert (zero > 0).any() and (zero < 0).any()
+
+
+def test_the_jitter_takes_the_default_scale_and_follows_its_generator():
+    pi = np.arange(1.0, 9.0)
+    a, b = ct._jitter(pi, np.random.default_rng(1)), ct._jitter(pi, np.random.default_rng(2))
+    assert not np.array_equal(a, b) and not np.array_equal(a, pi)
+    assert np.array_equal(a, ct._jitter(pi, np.random.default_rng(1), ct.JITTER))
+    assert np.abs(a - pi).max() <= ct.JITTER * 4.5 * (1 + 1e-9)
+    assert np.abs(a - pi).max() > 0.01 * ct.JITTER * 4.5
+
+
+def test_popmusic_tries_a_search_again_when_it_runs_out_of_nodes(monkeypatch):
+    c = _case(seed=4, n=8, eps=0.1)
+    pi, _, _ = _duals(c, 1.0)
+    calls, events = [], []
+    monkeypatch.setattr(ct, "search", _answers(calls, lambda k: "node_limit"))
+    r = _pm(c, _start(c), alpha=4, delta=2, sub_limit=11, tries=3, seed=5, trace=events.append)
+    moves = [e for e in events if e["event"] == "move"]
+    assert r["moves"] == len(moves) >= 2 and len(calls) == r["tries"] == 3 * len(moves)
+    assert r["nodes"] == 7 * len(calls) and r["improved"] == 0
+    draws = np.random.default_rng(5).spawn(1)[0]
+    for m, e in enumerate(moves):
+        first, second, third = calls[3 * m:3 * m + 3]
+        own = pi[e["markets_list"]]
+        assert np.array_equal(first["pi"], own)                      # the first try is on the multipliers given
+        assert np.array_equal(second["pi"], ct._jitter(own, draws))  # the later ones on the seed's draws, in order
+        assert np.array_equal(third["pi"], ct._jitter(own, draws))
+        assert not np.array_equal(second["pi"], own) and not np.array_equal(third["pi"], second["pi"])
+        for other in (second, third):
+            assert np.array_equal(other["mem"], first["mem"])
+            assert (other["cap"], other["upper"], other["limit"]) == (first["cap"], first["upper"], 11)
+        assert e["tries"] == 3 and e["nodes"] == 21 and e["status"] == "node_limit" and not e["improved"]
+    tried = [e for e in events if e["event"] == "try"]
+    assert [(e["move"], e["try"]) for e in tried] == [(m + 1, t) for m in range(len(moves)) for t in range(3)]
+    for e in tried:
+        assert {"nodes", "status", "improved", "weather", "sales_cuts", "bound_cuts", "designs", "seconds"} <= set(e)
+        assert e["nodes"] == 7 and e["status"] == "node_limit" and e["improved"] is False
+
+
+def test_popmusic_stops_trying_at_a_proof(monkeypatch):
+    c = _case(seed=4, n=8, eps=0.1)
+    calls, events = [], []
+    monkeypatch.setattr(ct, "search", _answers(calls, lambda k: "proved"))
+    r = _pm(c, _start(c), alpha=4, delta=2, tries=4, trace=events.append)
+    assert r["moves"] >= 2 and len(calls) == r["tries"] == r["moves"]
+    assert all(e["tries"] == 1 for e in events if e["event"] == "move")
+    calls.clear()
+    monkeypatch.setattr(ct, "search", _answers(calls, lambda k: "proved" if k % 3 == 0 else "node_limit"))
+    r = _pm(c, _start(c), alpha=4, delta=2, tries=4)
+    assert len(calls) == r["tries"] == 3 * r["moves"]
+
+
+def test_popmusic_stops_trying_at_a_design(monkeypatch):
+    c = _case(seed=4, n=8, eps=3.0)
+    calls, events = [], []
+    monkeypatch.setattr(ct, "search", _answers(calls, lambda k: "node_limit", real=ct.search))
+    r = _pm(c, _start(c), alpha=4, delta=2, tries=3, trace=events.append)
+    moves = [e for e in events if e["event"] == "move"]
+    assert r["improved"] >= 1 and any(not e["improved"] for e in moves)
+    assert all(e["tries"] == (1 if e["improved"] else 3) for e in moves)
+    assert _is_cover(c["n"], c["mem"], r["design"]) and c["kpi"][r["design"]].sum() <= c["cap"]
+    assert r["weather"] < c["weather"][_start(c)].sum()
+
+
+def test_popmusic_takes_the_design_of_a_later_try(monkeypatch):
+    c = _case(seed=4, n=8, eps=3.0)
+    real, calls, events = ct.search, [], []
+
+    def first_try_finds_nothing(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k, node_limit=None):
+        calls.append(pi.copy())
+        if len(calls) % 2:
+            return {"status": "node_limit", "design": np.zeros(0, dtype=np.int64), "weather": upper, "nodes": 3,
+                    "sales_cuts": 0, "bound_cuts": 0, "designs": 0}
+        return real(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k)
+    monkeypatch.setattr(ct, "search", first_try_finds_nothing)
+    r = _pm(c, _start(c), alpha=4, delta=2, tries=2, trace=events.append)
+    monkeypatch.setattr(ct, "search", real)
+    plain = _pm(c, _start(c), alpha=4, delta=2, tries=1)
+    assert r["improved"] >= 1 and r["tries"] == 2 * r["moves"]
+    assert r["weather"] == pytest.approx(plain["weather"], rel=1e-12)
+    assert _is_cover(c["n"], c["mem"], r["design"]) and c["kpi"][r["design"]].sum() <= c["cap"]
+    took = [e for e in events if e["event"] == "try" and e["improved"]]
+    assert took and all(e["try"] == 1 for e in took)
+
+
+def test_the_tries_leave_the_clusters_as_one_try_draws_them(monkeypatch):
+    c = _case(seed=4, n=8, eps=0.1)
+    lists = {}
+    for tries in (1, 4):
+        events = []
+        monkeypatch.setattr(ct, "search", _answers([], lambda k: "node_limit"))
+        _pm(c, _start(c), alpha=4, delta=2, tries=tries, seed=3, trace=events.append)
+        lists[tries] = [e["markets_list"] for e in events if e["event"] == "move"]
+    assert lists[1] == lists[4] and len(lists[1]) >= 2
+
+
+def test_one_try_within_its_nodes_is_the_finder_of_any_number_of_tries():
+    c = _case(seed=4, n=8, eps=3.0)
+    runs = []
+    for tries in (1, 4):
+        events = []
+        r = _pm(c, _start(c), alpha=4, delta=2, tries=tries, trace=events.append)
+        runs.append((list(r["design"]), r["moves"], r["tries"], r["nodes"],
+                     [{k: v for k, v in e.items() if k != "seconds"} for e in events]))
+    assert runs[0] == runs[1] and runs[0][1] == runs[0][2] >= 1
+
+
+def test_popmusic_by_default_gives_each_cluster_four_tries_of_fifty_thousand_nodes(monkeypatch):
+    c = _case(seed=4, n=8, eps=0.1)
+    calls = []
+    monkeypatch.setattr(ct, "search", _answers(calls, lambda k: "node_limit"))
+    r = _pm(c, _start(c), alpha=4, delta=2)
+    assert (ct.TRIES, ct.SUB_LIMIT) == (4, 50_000)
+    assert r["tries"] == len(calls) == 4 * r["moves"] and {k["limit"] for k in calls} == {50_000}
+
+
+def test_popmusic_that_runs_no_search_reports_no_tries():
+    c = _case(seed=4, n=8, eps=0.1)
+    r = _pm(c, _start(c), alpha=8, delta=2)
+    assert (r["moves"], r["tries"], r["nodes"]) == (0, 0, 0)
 
 
 # ---- solve
@@ -472,6 +642,38 @@ def test_solve_proves_the_budget_arm_on_a_small_panel():
     assert {"root_seconds", "finder_seconds", "proof_seconds", "columns", "proof_nodes", "root_bound",
             "root_weather", "finder_weather", "mu"} <= set(r)
     assert r["root_bound"] <= r["bound"] and r["finder_weather"] <= r["root_weather"]
+
+
+def test_solve_reports_the_finders_tries_and_nodes():
+    c = _case(seed=4, n=8, eps=0.1)
+    events = []
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], trace=events.append, alpha=4, delta=2, sub_limit=1, tries=2)
+    tried = [e for e in events if e["event"] == "try"]
+    assert r["finder_tries"] == len(tried) > r["finder_moves"] >= 1
+    assert r["finder_nodes"] == sum(e["nodes"] for e in tried) >= 1 and max(e["nodes"] for e in tried) <= 1
+    assert max(e["try"] for e in tried) == 1
+    assert r["status"] == "proved" and r["weather"] == pytest.approx(_best(c), rel=1e-12)
+
+
+def test_solve_hands_the_finder_its_settings_and_the_defaults(monkeypatch):
+    c = _case(seed=4, n=8, eps=0.1)
+    real, seen = ct.popmusic, []
+
+    def finder(*args, **kw):
+        seen.append(kw)
+        return real(*args, **kw)
+    monkeypatch.setattr(ct, "popmusic", finder)
+    ct.solve(c["S"], c["W"], c["table"], c["cap"], alpha=4, delta=2, sub_limit=9, tries=3)
+    ct.solve(c["S"], c["W"], c["table"], c["cap"], alpha=4, delta=2)
+    assert (seen[0]["sub_limit"], seen[0]["tries"]) == (9, 3)
+    assert (seen[1]["sub_limit"], seen[1]["tries"]) == (ct.SUB_LIMIT, ct.TRIES)
+
+
+def test_solve_with_no_time_for_the_finder_reports_no_tries():
+    c = _case(seed=4, n=8, eps=0.1)
+    ticks = itertools.count()
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], time_limit=0.5, clock=lambda: float(next(ticks)))
+    assert (r["finder_moves"], r["finder_tries"], r["finder_nodes"]) == (0, 0, 0) and r["status"] == "time_limit"
 
 
 def test_solve_refuses_a_cap_no_cover_meets():
@@ -548,3 +750,11 @@ def test_solve_stops_its_proof_tree_at_the_time_limit(monkeypatch):
     r = ct.solve(c["S"], c["W"], c["table"], c["cap"], time_limit=0.2, clock=lambda: 0.0)
     assert seen["stopped"] and r["status"] == "time_limit" and r["stopped"] == "time_limit"
     assert r["bound"] == r["root_bound"] and r["proof_seconds"] < 4.0
+
+
+def test_a_design_with_a_group_outside_the_rows_has_no_positions():
+    c = _case(seed=4, n=6, eps=0.1)
+    row = ct._rows_of(c["table"], c["index"])
+    inside = [{k: list(c["table"][k][j]) for k in ("members", "side_a", "side_b")} for j in (0, 1)]
+    assert list(ct._positions(row, inside)) == [0, 1]
+    assert ct._positions(row, inside + [{"members": [0, 99], "side_a": [0], "side_b": [99]}]) is None
