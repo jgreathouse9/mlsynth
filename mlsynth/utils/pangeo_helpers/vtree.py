@@ -115,7 +115,7 @@ from typing import Optional
 
 import numpy as np
 
-from ...exceptions import MlsynthConfigError
+from ...exceptions import MlsynthConfigError, MlsynthDataError
 from . import cover
 from .cover import gap_target as _gap_target
 from .cover import CoverSearch, P_DEPTH, P_INCUMBENT, P_NODES, P_ROOT_DONE, P_ROOT_TOTAL, P_TOTAL
@@ -225,14 +225,68 @@ def _mask_of(units, words: int) -> np.ndarray:
     return out
 
 
-def _group_masks(members: np.ndarray, words: int) -> np.ndarray:
-    """``(C, words)`` bit masks of the groups' units (rows of ``members``, padded with -1)."""
+@njit(cache=_CACHE)
+def _group_masks_kernel(members, words):  # pragma: no cover - compiled; checked through _group_masks
+    """``((C, words) bit masks, bad)`` in one pass over ``members``: a negative entry is padding, and ``bad`` is the
+    first unit at or past ``64 * words`` (which is not written), -1 when there is none."""
+    C, M = members.shape
+    out = np.zeros((C, words), dtype=np.uint64)
+    limit = 64 * words
+    bad = -1
+    for i in range(C):
+        for j in range(M):
+            u = members[i, j]
+            if u >= limit:
+                if bad < 0:
+                    bad = u
+            elif u >= 0:
+                out[i, u >> 6] |= np.uint64(1) << np.uint64(u & 63)
+    return out, bad
+
+
+def _refuse_unit(unit: int, words: int):
+    raise MlsynthDataError(f"unit {int(unit)} has no bit in {int(words)} words of 64: units must be below "
+                           f"{64 * int(words)}.")
+
+
+def _check_words(words) -> int:
+    if isinstance(words, (bool, np.bool_)) or not isinstance(words, (int, np.integer)) or words < 1:
+        raise MlsynthDataError(f"words must be a positive integer; got {words!r}.")
+    return int(words)
+
+
+def _group_masks_numpy(members: np.ndarray, words: int) -> np.ndarray:
+    """:func:`_group_masks` with numpy's unbuffered ``bitwise_or.at``, the form used without numba."""
+    words = _check_words(words)
+    members = np.asarray(members)
+    if members.size and members.max() >= 64 * words:
+        _refuse_unit(members[members >= 64 * words].flat[0], words)
     out = np.zeros((members.shape[0], words), dtype=np.uint64)
     for w in range(members.shape[1]):
         col = members[:, w]
         ok = np.flatnonzero(col >= 0)
-        u = col[ok]
+        u = col[ok].astype(np.int64)
         np.bitwise_or.at(out, (ok, u >> 6), np.left_shift(np.uint64(1), (u & 63).astype(np.uint64)))
+    return out
+
+
+def _group_masks(members: np.ndarray, words: int) -> np.ndarray:
+    """``(C, words)`` bit masks of the groups' units (rows of ``members``, padded with -1): bit ``u & 63`` of word
+    ``u >> 6`` is set for each unit u of a row.
+
+    With numba the masks come from one compiled pass (:func:`_group_masks_kernel`); without it, from
+    :func:`_group_masks_numpy`, because the loop run as Python is about 40 times slower than ``bitwise_or.at``
+    (0.14 s against 3.5 ms on 50,000 groups). The two give the same masks, word for word. Every
+    :func:`search` builds its groups' masks, so POPMUSIC builds them once per subproblem; single-threaded, the
+    compiled pass takes 0.10 ms against 2.29 ms on 13,000 groups of 60 units, 0.42 against 6.49 ms on 69,000 of 75
+    and 4.27 against 61.9 ms on 500,000 of 120. A unit at or past ``64 * words``, or ``words`` below 1, raises
+    :class:`~mlsynth.exceptions.MlsynthDataError`."""
+    if not _NUMBA:
+        return _group_masks_numpy(members, words)
+    words = _check_words(words)
+    out, bad = _group_masks_kernel(np.ascontiguousarray(members, dtype=np.int64), words)
+    if bad >= 0:
+        _refuse_unit(bad, words)
     return out
 
 
