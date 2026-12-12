@@ -242,3 +242,32 @@ than about 11 points, and Chen et al. (arXiv:2301.12044v1, footnote to the MIP
 formulation) report the assignment formulation as much harder to solve than
 the covering one. The page-level locations in those clustering papers were
 collected by a reader pass and have not been re-checked.
+
+## Conflict fixing at the tree's nodes
+
+`dualfix.py` adds one rule to the library's volume tree. With a group G forced
+in, every group sharing a market with G is out, so the Lagrangian bound at the
+node's multipliers is `L + max(rc_G, 0) + N_G`, with `N_G` the sum of `-rc_H`
+over the clashing groups of negative reduced cost. G is dropped when that
+reaches the target, `L` rises by `-rc_G` for each dropped group of negative
+reduced cost, and the pass repeats. The idea is the dual fixing of the QUADS
+preprint (arXiv:2611.37131v1) without its re-optimisation. Seasonal Q = 2 arms,
+single-threaded, nodes placed:
+
+| markets | library tree, proof from the optimum | with conflict fixing | library tree, from 5% above | with conflict fixing |
+|---|---|---|---|---|
+| 24 | 612 | 520 | 793 | 677 |
+| 25 | 80 | 66 | 96 | 92 |
+| 30 | 247 | 228 | 560 | 517 |
+| 40 | 5,107 | 4,230 | 7,137 | 5,236 |
+| 60 | 73,023 (3.9 s) | 59,934 (4.5 s) | 170,386 (9.5 s) | 136,975 (9.7 s) |
+
+The rule removes 4 to 27% of the nodes and no time: the scan over the groups
+of negative reduced cost costs what the saved nodes did. The volume
+multipliers are close to LP-optimal at a node, where no group has a negative
+reduced cost and the rule is the library's reduced-cost fixing. The patch
+tests with a relative slack of 1e-12, not the library's rounding bounds. Both
+trees find the optimum from 5% above it. A first version read the reduced
+costs after the library's fixing had compacted the groups and not the costs;
+it placed 30 nodes at 25 markets and returned "proved" at 5% above the optimum
+without finding it.
