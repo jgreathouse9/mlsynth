@@ -183,6 +183,7 @@ def test_a_stopped_tasks_frontier_takes_its_place_in_the_queue(monkeypatch):
         return (1 if new else 0, a[8], _E, 1, np.inf, 1, 0, np.array([len(c) for c in new], dtype=np.int64), fpath,
                 np.arange(len(new) + 1, dtype=np.int64), np.arange(len(new), dtype=np.int64))
 
+    _arm(5, 12)                                # built by the real tree, before the fake stands in for it
     monkeypatch.setattr(vtree, "_tree", fake)
     _small_rounds(monkeypatch, 1, 5)
     res = _search(5, 12, 0.3, threads=2)[0]
