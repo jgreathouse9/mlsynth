@@ -105,9 +105,14 @@ VOLUME_NODE_LIMIT = 5_000_000
 #: on the exact path; 0 leaves the capped proof to the MIP loop). At 120 geos and Q = 2 a node costs about 160 us, so
 #: this is about 30 minutes; there the rounds proved +4.06% over the root bound within 1.3 million nodes.
 CERTIFY_NODE_LIMIT = 12_000_000
-#: The iterative cutoff's step: round i searches below the root bound times (1 + CERTIFY_STEP)^i. At 120 geos and
-#: Q = 2 each 1% step cost 12 to 14 times the nodes of the one before (503, 7,065, 87,963, 1.2 million).
+#: The iterative cutoff's whole step: step i searches below the root bound times (1 + CERTIFY_STEP)^i. At 120 geos
+#: and Q = 2 each 1% step cost 12 to 14 times the nodes of the one before (503, 7,065, 87,963, 1.2 million).
 CERTIFY_STEP = 0.01
+#: When the two rounds before it predict that the next whole step does not fit what is left of the budget, the round
+#: searches below the cutoff predicted to use this share of it (columns._fit_exponent), so it finishes when the
+#: growth is up to 1 / CERTIFY_FIT times the prediction. A larger share proves a higher cutoff when the prediction
+#: holds and nothing when the round is stopped.
+CERTIFY_FIT = 0.5
 #: Before the proof, and after a proof stopped by its cap holding a different design, POPMUSIC (popmusic.improve)
 #: re-covers clusters of the design's groups exactly, placing at most this many nodes each time (``popmusic_node_limit``
 #: on the exact path; 0 skips it). At 120 geos and Q = 2 it took the start design from 10.033 to 8.991 with the whole

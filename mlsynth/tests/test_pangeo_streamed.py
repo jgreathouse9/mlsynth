@@ -424,7 +424,21 @@ def test_popmusic_and_the_certificate_run_after_a_capped_proof(caplog):
     text = "\n".join(r.getMessage() for r in caplog.records)
     assert "POPMUSIC" in text and "certificate" in text
     assert d["popmusic_nodes"] >= 0 and d["certify_rounds"] >= 1
+    assert 0 <= d["certify_fitted"] <= d["certify_rounds"]
     assert Fraction(d["dual_bound"]) <= opt_lo
+
+
+def test_the_certificates_fitted_rounds_are_reported(monkeypatch):
+    """The rounds the certificate ran below a fitted cutoff (:func:`columns._certify`) reach the diagnostics."""
+    n = 12
+    Y = _panel(11, n)
+    real = columns._certify
+    monkeypatch.setattr(columns, "_certify", lambda *a, **kw: {**real(*a, **kw), "fitted": 2})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+        _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), search_node_limit=2,
+                                       popmusic_node_limit=10 ** 5, certify_node_limit=10 ** 6)
+    assert d["certify_fitted"] == 2
 
 
 def test_the_start_is_kept_when_the_search_returns_a_dearer_design(monkeypatch):
