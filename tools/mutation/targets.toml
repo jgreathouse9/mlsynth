@@ -33007,6 +33007,72 @@ timeout = 900.0
   models = "the average's update stopping one position short of the support's end, so the last group taken keeps a stale average"
 
 [[target]]
+name = "pangeo-vtree-masks"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_masks.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-loop-picks-the-wrong-word"
+  find = "                out[i, u >> 6] |= np.uint64(1) << np.uint64(u & 63)\n"
+  replace = "                out[i, u >> 7] |= np.uint64(1) << np.uint64(u & 63)\n"
+  models = "units 64 to 127 written into the first word, so a group in the second word reads as holding a unit of the first"
+
+  [[target.mutant]]
+  id = "the-loop-picks-the-wrong-bit"
+  find = "                out[i, u >> 6] |= np.uint64(1) << np.uint64(u & 63)\n"
+  replace = "                out[i, u >> 6] |= np.uint64(1) << np.uint64(u & 31)\n"
+  models = "units 32 to 63 of a word folded onto its low half, two units of a group sharing one bit"
+
+  [[target.mutant]]
+  id = "the-loop-reads-unit-zero-as-padding"
+  find = "            elif u >= 0:\n"
+  replace = "            elif u > 0:\n"
+  models = "unit 0 skipped with the padding, so no group is seen to hold the first market"
+
+  [[target.mutant]]
+  id = "the-loop-sets-a-bit-for-padding"
+  find = "            elif u >= 0:\n"
+  replace = "            else:\n"
+  models = "a padded entry of -1 written as a unit, the last bit of the row before it"
+
+  [[target.mutant]]
+  id = "the-loop-writes-past-its-words"
+  find = "    limit = 64 * words\n    bad = -1\n"
+  replace = "    limit = 64 * words + 64\n    bad = -1\n"
+  models = "a unit one word past the table written outside the array, unchecked in compiled code"
+
+  [[target.mutant]]
+  id = "a-unit-past-the-words-is-not-reported"
+  find = "    if bad >= 0:\n        _refuse_unit(bad, words)\n    return out\n"
+  replace = "    return out\n"
+  models = "the loop finding a unit with no bit and the masks returned without it"
+
+  [[target.mutant]]
+  id = "the-numpy-form-runs-with-numba"
+  find = "    if not _NUMBA:\n        return _group_masks_numpy(members, words)\n"
+  replace = "    if True:\n        return _group_masks_numpy(members, words)\n"
+  models = "the compiled loop defined and never used, every search paying the numpy build"
+
+  [[target.mutant]]
+  id = "the-loop-runs-as-python"
+  find = "    if not _NUMBA:\n        return _group_masks_numpy(members, words)\n"
+  replace = "    if False:\n        return _group_masks_numpy(members, words)\n"
+  models = "without numba the stubbed loop run as Python, about 40 times slower than the numpy form"
+
+  [[target.mutant]]
+  id = "the-numpy-form-accepts-a-unit-past-the-words"
+  find = "    if members.size and members.max() >= 64 * words:\n"
+  replace = "    if False:\n"
+  models = "the numpy form raising IndexError, not the library's error, on a unit with no bit"
+
+  [[target.mutant]]
+  id = "no-words-accepted"
+  find = "not isinstance(words, (int, np.integer)) or words < 1:\n"
+  replace = "not isinstance(words, (int, np.integer)) or words < 0:\n"
+  models = "zero words accepted, masks with no columns handed to the tree"
+
+[[target]]
 name = "pangeo-vtree-work"
 module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_work.py -q -p no:cacheprovider -x -W ignore"
@@ -34056,8 +34122,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "filter-blocks-the-kept-groups"
-  find = " not in groups for m in pool.members])"
-  replace = " in groups for m in pool.members])"
+  find = "            blocked |= outside(pool.members, pool.unit_indices, groups, known)"
+  replace = "            blocked |= ~outside(pool.members, pool.unit_indices, groups, known)"
   models = "the filter's complement blocked, so the groups that can be in a design under the cap are the ones closed"
 
   [[target.mutant]]
@@ -34074,7 +34140,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "screen-never-closes-over-the-cap"
-  find = "    if fx[\"lower\"] > cap + fx[\"margin\"] or reach != full:"
+  find = "    if fx[\"lower\"] > cap + fx[\"margin\"] or not _reach(mem[kept], table[\"n\"]):"
   replace = "    if False:"
   models = "a node whose sales LP is over the cap sent to the library search"
 
@@ -34116,7 +34182,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "screen-infeasible-read-as-open"
-  find = "    if covered != full:"
+  find = "    if not _reach(mem[cols], table[\"n\"]):"
   replace = "    if False:"
   models = "a node whose allowed columns miss a market treated as open"
 
@@ -34128,8 +34194,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "screen-closes-on-the-dual-objective-alone"
-  find = "    if fx[\"lower\"] > cap + fx[\"margin\"] or reach != full:"
-  replace = "    if fx[\"lp\"] > cap + fx[\"margin\"] or reach != full:"
+  find = "    if fx[\"lower\"] > cap + fx[\"margin\"] or not _reach(mem[kept], table[\"n\"]):"
+  replace = "    if fx[\"lp\"] > cap + fx[\"margin\"] or not _reach(mem[kept], table[\"n\"]):"
   models = "the over-cap test on 1'y without the negative reduced costs, which closes the root when HiGHS's duals are a hair infeasible"
 
   [[target.mutant]]
@@ -34188,7 +34254,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "cut-never-beaten"
-  find = "        if fc[\"lower\"] > W_c + mu * cap + fc[\"margin\"] or reach != full:"
+  find = "        if fc[\"lower\"] > W_c + mu * cap + fc[\"margin\"] or not _reach(mem[kept], table[\"n\"]):"
   replace = "        if False:"
   models = "a node whose cut leaves no better cover not closed by the screen"
 
@@ -34247,6 +34313,48 @@ timeout = 900.0
   models = "a missing value in a list column is written as the text null, not as a null"
 
   [[target.mutant]]
+  id = "time-limit-never-checked"
+  find = "        if nodes and time_limit is not None and clock() - start >= time_limit:"
+  replace = "        if False:"
+  models = "the wall-time limit accepted and never read, so a grid case runs to its node limit"
+
+  [[target.mutant]]
+  id = "time-limit-stops-the-root"
+  find = "        if nodes and time_limit is not None and clock() - start >= time_limit:"
+  replace = "        if time_limit is not None and clock() - start >= time_limit:"
+  models = "a limit already past stops the search before the root, leaving no design and no bound"
+
+  [[target.mutant]]
+  id = "time-limit-checked-late"
+  find = "        if nodes and time_limit is not None and clock() - start >= time_limit:"
+  replace = "        if nodes and time_limit is not None and clock() - start > time_limit:"
+  models = "one node solved past the limit before the search stops"
+
+  [[target.mutant]]
+  id = "time-limit-stop-not-reported"
+  find = "            stopped = \"time_limit\""
+  replace = "            pass"
+  models = "a search cut off by its clock reported as one that finished"
+
+  [[target.mutant]]
+  id = "node-limit-stop-not-reported"
+  find = "            stopped = \"node_limit\""
+  replace = "            pass"
+  models = "a search cut off by its node limit reported as one that finished"
+
+  [[target.mutant]]
+  id = "time-limit-nonpositive-accepted"
+  find = "    if time_limit is not None and not time_limit > 0:"
+  replace = "    if time_limit is not None and time_limit < 0:"
+  models = "a zero or NaN time limit accepted"
+
+  [[target.mutant]]
+  id = "time-limit-clock-ignored"
+  find = "    clock = time.perf_counter if clock is None else clock"
+  replace = "    clock = time.perf_counter"
+  models = "the caller's clock replaced by the wall clock"
+
+  [[target.mutant]]
   id = "kelley-start-not-passed"
   find = "        return sub(mu, start=min(covers, key=at)[0])"
   replace = "        return sub(mu, start=None)"
@@ -34294,6 +34402,149 @@ timeout = 900.0
   replace = "        except Beaten:\n            raise\n"
   models = "a beaten node not caught, so the search raises"
 
+
+  [[target.mutant]]
+  id = "masks-keep-one-word"
+  find = "    out = np.empty((len(sets), (int(n) + 63) // 64), np.uint64)"
+  replace = "    out = np.empty((len(sets), 1), np.uint64)"
+  models = "one 64-bit word per column, so a market past the 64th is in no mask: the limit this change lifts"
+
+  [[target.mutant]]
+  id = "mask-words-share-their-low-bits"
+  find = "        out[:, w] = [sum(1 << (int(u) - lo) for u in m if lo <= int(u) < lo + 64) for m in sets]"
+  replace = "        out[:, w] = [sum(1 << (int(u) % 64) for u in m) for m in sets]"
+  models = "every word holding every market modulo 64, so market 64 reads as market 0"
+
+  [[target.mutant]]
+  id = "membership-read-from-the-first-word"
+  find = "    return ((bits[:, u >> 6] >> np.uint64(u & 63)) & np.uint64(1)).astype(bool)"
+  replace = "    return ((bits[:, 0] >> np.uint64(u & 63)) & np.uint64(1)).astype(bool)"
+  models = "a constraint on market 64 or later tested against the first word's markets"
+
+  [[target.mutant]]
+  id = "reach-in-any-word-is-enough"
+  find = "    return all(int(got[w]) == (1 << min(64, int(n) - 64 * w)) - 1 for w in range(got.size))"
+  replace = "    return any(int(got[w]) == (1 << min(64, int(n) - 64 * w)) - 1 for w in range(got.size))"
+  models = "columns that reach every market of one word and miss one in another read as reaching all"
+
+  [[target.mutant]]
+  id = "reach-checks-the-first-word-only"
+  find = "    return all(int(got[w]) == (1 << min(64, int(n) - 64 * w)) - 1 for w in range(got.size))"
+  replace = "    return all(int(got[w]) == (1 << min(64, int(n) - 64 * w)) - 1 for w in range(1))"
+  models = "a market past the 64th that no column reaches goes unseen, and the node is sent to the LP"
+
+[[target]]
+name = "supergeo-cover-branch-outside"
+module-path = "benchmarks/studies/supergeo/cover_branch.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_cover_branch.py -q -p no:cacheprovider -x -W ignore -k 'outside or keyed or integer_keys or negative_id or wider or one_cache'"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "rows-keyed-in-position-order"
+  find = "    u = np.sort(units, axis=1)"
+  replace = "    u = units"
+  models = "a row whose positions are not ascending, or whose padding is not last, keyed apart from its own group"
+
+  [[target.mutant]]
+  id = "market-zero-keyed-as-padding"
+  find = "    units = np.where(members >= 0, ids[np.maximum(members, 0)] + 1, 0)"
+  replace = "    units = np.where(members >= 0, ids[np.maximum(members, 0)], 0)"
+  models = "ids keyed without the shift by one, so market 0 is the padding's digit and a triple holding it reads as a pair"
+
+  [[target.mutant]]
+  id = "tuples-outside-the-pool-keyed"
+  find = "        if len(g) <= width and all(0 <= u <= base - 2 for u in g):"
+  replace = "        if len(g) <= width:"
+  models = "a filter tuple with an id outside the pool keyed anyway: its digits carry into another row's key"
+
+  [[target.mutant]]
+  id = "tuple-wider-than-a-row-keyed"
+  find = "        if len(g) <= width and all(0 <= u <= base - 2 for u in g):"
+  replace = "        if all(0 <= u <= base - 2 for u in g):"
+  models = "a filter tuple of more ids than a row holds keyed past an int64"
+
+  [[target.mutant]]
+  id = "keys-past-an-int64"
+  find = "    return base if base ** width < _KEY_LIMIT else None"
+  replace = "    return base"
+  models = "ids too large for an integer key keyed anyway, the products wrapping"
+
+  [[target.mutant]]
+  id = "negative-id-keyed"
+  find = "    if ids.size and int(ids.min()) < 0:"
+  replace = "    if False:"
+  models = "a negative id keyed as the padding's digit or below it, so two different rows share a key"
+
+  [[target.mutant]]
+  id = "filter-keyed-at-every-scoring"
+  find = "    if (base, width) not in known:"
+  replace = "    if True:"
+  models = "the filter's keys rebuilt at each of a node's scorings, the cost the cache removes"
+
+  [[target.mutant]]
+  id = "one-set-of-keys-for-every-pool"
+  find = "    if (base, width) not in known:"
+  replace = "    if not known:"
+  models = "the cache filled once and read for a pool of another base or width"
+
+  [[target.mutant]]
+  id = "outside-mask-inverted"
+  find = "    return ~np.isin(_row_keys(units, base), known[base, width])"
+  replace = "    return np.isin(_row_keys(units, base), known[base, width])"
+  models = "the mask of the rows inside the filter returned as the rows outside it"
+
+[[target]]
+name = "supergeo-covariate-paths-table"
+module-path = "benchmarks/studies/supergeo/covariate_paths.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_covariate_paths.py -q -p no:cacheprovider -x -W ignore -k 'table or side_arrays or compiled or twin'"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "level-not-removed"
+  find = "        level = total / T"
+  replace = "        level = 0.0"
+  models = "the gap's squared norm with its level left in, so two markets that differ by a constant cost something"
+
+  [[target.mutant]]
+  id = "one-pass-sum-of-squares"
+  find = """        for t in range(T):
+            e = d[t] - level
+            cost += e * e
+        out[j] = cost"""
+  replace = """        for t in range(T):
+            cost += d[t] * d[t]
+        out[j] = cost - total * total / T"""
+  models = "the one-pass formula sum(d^2) - sum(d)^2 / T, which cancels at the size of the gap's level (invariant 9)"
+
+  [[target.mutant]]
+  id = "half-summed-not-averaged"
+  find = "                a = (a + Y[A[j, 1], t]) / 2.0"
+  replace = "                a = a + Y[A[j, 1], t]"
+  models = "a half of two markets entering as their sum, not their mean path"
+
+  [[target.mutant]]
+  id = "second-half-sized-by-the-first"
+  find = "            if B[j, 1] >= 0:"
+  replace = "            if A[j, 1] >= 0:"
+  models = "the second half's second market read by the first half's size: a one-against-two split loses a market"
+
+  [[target.mutant]]
+  id = "second-market-of-a-half-dropped"
+  find = "    out[:, 1] = np.fromiter((s[1] if len(s) > 1 else -1 for s in side), np.int64, len(side))"
+  replace = "    out[:, 1] = np.fromiter((-1 for s in side), np.int64, len(side))"
+  models = "every half passed to the compiled costs as its first market alone"
+
+  [[target.mutant]]
+  id = "weather-costs-from-the-sales-rows"
+  find = "            \"weather\": _gap_costs(W, A, B)}"
+  replace = "            \"weather\": _gap_costs(S, A, B)}"
+  models = "the table's weather column a copy of its sales column"
+
+  [[target.mutant]]
+  id = "sales-costs-from-the-weather-rows"
+  find = "\"kpi\": _gap_costs(S, A, B),"
+  replace = "\"kpi\": _gap_costs(W, A, B),"
+  models = "the table's sales column computed from the weather rows"
 
 [[target]]
 name = "supergeo-covariate-paths-trace"
@@ -34372,3 +34623,807 @@ timeout = 600.0
   find = "        return design_cost(S, g) if mu is None else design_cost(W, g) + mu * design_cost(S, g)"
   replace = "        return design_cost(S, g) if mu is None else design_cost(W, g)"
   models = "the traced start value leaves out the sales term at the solve's multiplier"
+
+[[target]]
+name = "supergeo-recast-grid"
+module-path = "benchmarks/studies/supergeo/recast_grid.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_recast_grid.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "one-seed-for-every-series"
+  find = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, j), n_control=n - 1)"
+  replace = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, 0), n_control=n - 1)"
+  models = "the KPI and both covariates drawn from one seed, so the three series are one series"
+
+  [[target.mutant]]
+  id = "series-seeds-collide"
+  find = "    return 10 * seed + j + 7"
+  replace = "    return seed + j + 7"
+  models = "panel s's covariates drawn with panel s+1's and s+2's KPI seeds"
+
+  [[target.mutant]]
+  id = "scenario-ignored"
+  find = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, j), n_control=n - 1)"
+  replace = "        wide, _, _, pre = simulate_recast_panel(\"A1\", 0.0, series_seed(seed, j), n_control=n - 1)"
+  models = "every scenario run as the base scenario"
+
+  [[target.mutant]]
+  id = "windows-swapped"
+  find = "    return X[:, :pre], X[:, pre:], np.zeros(n, dtype=int)"
+  replace = "    return X[:, pre:], X[:, :pre], np.zeros(n, dtype=int)"
+  models = "the design fitted on the held-out days"
+
+  [[target.mutant]]
+  id = "one-market-too-many"
+  find = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, j), n_control=n - 1)"
+  replace = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, j), n_control=n)"
+  models = "a panel of n + 1 markets when n are asked for"
+
+  [[target.mutant]]
+  id = "fixed-count-scenario-admitted"
+  find = "SCENARIOS = (\"A1\", \"A2\", \"A4\")"
+  replace = "SCENARIOS = (\"A1\", \"A2\", \"A3\", \"A4\")"
+  models = "A3 admitted, whose fixed 10 markets override the grid's market count"
+
+  [[target.mutant]]
+  id = "too-few-markets-admitted"
+  find = "    if n < 4:"
+  replace = "    if n < 2:"
+  models = "a panel of two or three markets admitted"
+
+  [[target.mutant]]
+  id = "negative-seed-admitted"
+  find = "    if not 0 <= seed <= MAX_SEED:"
+  replace = "    if not seed <= MAX_SEED:"
+  models = "a negative seed admitted"
+
+  [[target.mutant]]
+  id = "highs-status-names-swapped"
+  find = "HIGHS_STATUS = {0: \"optimal\", 1: \"time_limit\", 2: \"infeasible\", 3: \"unbounded\"}"
+  replace = "HIGHS_STATUS = {0: \"time_limit\", 1: \"optimal\", 2: \"infeasible\", 3: \"unbounded\"}"
+  models = "a solve cut off by its time limit recorded as proved"
+
+  [[target.mutant]]
+  id = "highs-gap-without-a-design"
+  find = "    gap = None if weather is None or bound is None else (weather - bound) / max(abs(weather), 1e-300)"
+  replace = "    gap = None if bound is None else (weather - bound) / max(abs(weather), 1e-300)"
+  models = "a gap computed for a solve that found no design"
+
+  [[target.mutant]]
+  id = "highs-gap-absolute"
+  find = "    gap = None if weather is None or bound is None else (weather - bound) / max(abs(weather), 1e-300)"
+  replace = "    gap = None if weather is None or bound is None else (weather - bound)"
+  models = "HiGHS's gap recorded in weather units while the bespoke gap is relative"
+
+  [[target.mutant]]
+  id = "highs-limit-unchecked"
+  find = "    if not time_limit > 0:\n        raise ValueError(\"time_limit must be positive\")\n    A = cp._cover_matrix(table)"
+  replace = "    A = cp._cover_matrix(table)"
+  models = "HiGHS run with a zero or NaN time limit"
+
+  [[target.mutant]]
+  id = "highs-budget-row-dropped"
+  find = "                            LinearConstraint(csr_matrix(table[\"kpi\"][None, :]), -np.inf, cap)],"
+  replace = "                            LinearConstraint(csr_matrix(table[\"kpi\"][None, :]), -np.inf, np.inf)],"
+  models = "HiGHS solving the weather-only cover, without the sales cap"
+
+  [[target.mutant]]
+  id = "highs-positive-gap"
+  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp),"
+  replace = "               options={\"mip_rel_gap\": 0.05, \"time_limit\": float(time_limit), \"disp\": bool(disp),"
+  models = "HiGHS stopping at a 5% gap and reported as proved"
+
+  [[target.mutant]]
+  id = "highs-log-always-on"
+  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp),"
+  replace = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": True,"
+  models = "HiGHS's log written when nobody asked for it"
+
+  [[target.mutant]]
+  id = "highs-time-limit-ignored"
+  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp),"
+  replace = "               options={\"mip_rel_gap\": 0.0, \"disp\": bool(disp),"
+  models = "HiGHS run without the grid's time limit"
+
+  [[target.mutant]]
+  id = "highs-presolve-always-on"
+  find = "                        \"presolve\": bool(presolve)})"
+  replace = "                        \"presolve\": True})"
+  models = "the presolve-off arm run with presolve, so its records repeat the default arm's"
+
+  [[target.mutant]]
+  id = "highs-presolve-off-by-default"
+  find = "def highs_case(table, cap, time_limit, disp=False, presolve=True):"
+  replace = "def highs_case(table, cap, time_limit, disp=False, presolve=False):"
+  models = "HiGHS run without presolve when nobody asked, so the default arm is not HiGHS's default"
+
+  [[target.mutant]]
+  id = "highs-arms-swapped"
+  find = "HIGHS_ARMS = {\"highs\": True, \"highs-presolve-off\": False}"
+  replace = "HIGHS_ARMS = {\"highs\": False, \"highs-presolve-off\": True}"
+  models = "each HiGHS arm recorded under the other's label"
+
+  [[target.mutant]]
+  id = "bespoke-time-limit-dropped"
+  find = "                              time_limit=time_limit, clock=clock)"
+  replace = "                              clock=clock)"
+  models = "the bespoke search run without the grid's time limit"
+
+  [[target.mutant]]
+  id = "bespoke-sales-from-weather"
+  find = "\"sales\": cp.design_cost(S, out[\"design\"]),"
+  replace = "\"sales\": cp.design_cost(W, out[\"design\"]),"
+  models = "the design's sales cost read from the weather series"
+
+  [[target.mutant]]
+  id = "bespoke-root-overwritten"
+  find = "        if not root:\n            root.update(bound=out[\"bound\"], weather=out[\"incumbent_weather\"])"
+  replace = "        root.update(bound=out[\"bound\"], weather=out[\"incumbent_weather\"])"
+  models = "the root's bound and gap replaced by the last node's"
+
+  [[target.mutant]]
+  id = "capped-proved-always"
+  find = "\"nodes\": out[\"proof_nodes\"], \"proved\": out[\"status\"] == \"proved\","
+  replace = "\"nodes\": out[\"proof_nodes\"], \"proved\": True,"
+  models = "a capped run out of time recorded as proved"
+
+  [[target.mutant]]
+  id = "capped-gap-from-the-root"
+  find = "            \"gap\": rel(out[\"weather\"], out[\"bound\"]), \"root_bound\": out[\"root_bound\"],"
+  replace = "            \"gap\": rel(out[\"root_weather\"], out[\"bound\"]), \"root_bound\": out[\"root_bound\"],"
+  models = "the capped record's gap measured from the root's design, not the returned one"
+
+  [[target.mutant]]
+  id = "capped-time-limit-dropped"
+  find = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, trace=trace, clock=clock,"
+  replace = "    out = ct.solve(S, W, table, cap, trace=trace, clock=clock,"
+  models = "the capped arm runs without the grid's time limit"
+
+  [[target.mutant]]
+  id = "capped-trace-dropped"
+  find = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, trace=trace, clock=clock,"
+  replace = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, clock=clock,"
+  models = "the capped arm's events are not written"
+
+  [[target.mutant]]
+  id = "capped-finder-nodes-unrecorded"
+  find = "\"finder_nodes\": out[\"finder_nodes\"]"
+  replace = "\"finder_nodes\": 0"
+  models = "the finder's nodes missing from the grid's record: its work cannot be set against the proof's"
+
+  [[target.mutant]]
+  id = "capped-finder-tries-are-its-moves"
+  find = "\"finder_tries\": out[\"finder_tries\"]"
+  replace = "\"finder_tries\": out[\"finder_moves\"]"
+  models = "the tries recorded as the clusters searched: the retries a cell needed are invisible"
+
+  [[target.mutant]]
+  id = "capped-deep-limit-unrecorded"
+  find = "\"deep_limit\": out[\"deep_limit\"]"
+  replace = "\"deep_limit\": None"
+  models = "the record says no deep pass ran: its two-thread seconds read as one thread's"
+
+  [[target.mutant]]
+  id = "capped-deep-seconds-unrecorded"
+  find = "\"deep_seconds\": out[\"deep_seconds\"]"
+  replace = "\"deep_seconds\": 0.0"
+  models = "the deep pass's seconds missing: the overlap of the two threads cannot be read from the record"
+
+  [[target.mutant]]
+  id = "capped-deep-weather-unrecorded"
+  find = "\"deep_weather\": out[\"deep_weather\"]"
+  replace = "\"deep_weather\": out[\"finder_weather\"]"
+  models = "the deep pass's design missing: what it lowered cannot be read from the record"
+
+  [[target.mutant]]
+  id = "capped-deep-moves-unrecorded"
+  find = "\"deep_moves\": out[\"deep_moves\"]"
+  replace = "\"deep_moves\": 0"
+  models = "the deep pass's clusters missing from the grid's record"
+
+  [[target.mutant]]
+  id = "capped-deep-nodes-unrecorded"
+  find = "\"deep_nodes\": out[\"deep_nodes\"]"
+  replace = "\"deep_nodes\": 0"
+  models = "the deep pass's nodes missing from the grid's record"
+
+  [[target.mutant]]
+  id = "capped-deep-improved-unrecorded"
+  find = "\"deep_improved\": out[\"deep_improved\"]"
+  replace = "\"deep_improved\": 0"
+  models = "the covers the deep pass took missing from the grid's record"
+
+  [[target.mutant]]
+  id = "capped-deep-stopped-unrecorded"
+  find = "\"deep_stopped\": out[\"deep_stopped\"]"
+  replace = "\"deep_stopped\": None"
+  models = "a deep pass the proof ended recorded as run to its end"
+
+  [[target.mutant]]
+  id = "capped-proof-runs-unrecorded"
+  find = "\"proof_runs\": out[\"proof_runs\"]"
+  replace = "\"proof_runs\": 1"
+  models = "a restarted proof recorded as one run"
+
+  [[target.mutant]]
+  id = "capped-proof-nodes-all-unrecorded"
+  find = "\"proof_nodes_all\": out[\"proof_nodes_all\"]"
+  replace = "\"proof_nodes_all\": out[\"proof_nodes\"]"
+  models = "the stopped proof's nodes missing from the grid's record"
+
+  [[target.mutant]]
+  id = "capped-root-gap-is-the-final-gap"
+  find = "\"root_gap\": rel(out[\"root_weather\"], out[\"root_bound\"]),"
+  replace = "\"root_gap\": rel(out[\"weather\"], out[\"bound\"]),"
+  models = "the root gap column repeats the final gap"
+
+[[target]]
+name = "supergeo-capped-tree"
+module-path = "benchmarks/studies/supergeo/capped_tree.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_capped_tree.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "sales-cut-at-half-the-cap"
+  find = "            if least > capk:                   # the sales cut"
+  replace = "            if least > 0.5 * capk:"
+  models = "a sales cut that fires under the cap: nodes holding covers within the cap are cut and the optimum is lost"
+
+  [[target.mutant]]
+  id = "sales-cut-never"
+  find = "            if least > capk:                   # the sales cut"
+  replace = "            if False:"
+  models = "the sales cut removed: the tree is the Lagrangian tree at one multiplier and counts no sales cuts"
+
+  [[target.mutant]]
+  id = "sales-cut-without-the-slack"
+  find = "            least = k_low + sa - epi - rest * slack\n"
+  replace = "            least = k_low + sa - epi\n"
+  models = "multipliers that are not dual feasible taken as a bound on the sales left: the cut fires on nodes with covers within the cap"
+
+  [[target.mutant]]
+  id = "slack-reported-as-zero"
+  find = "    return float(max(0.0, -low.min()))"
+  replace = "    return 0.0"
+  models = "any multipliers declared dual feasible"
+
+  [[target.mutant]]
+  id = "worse-design-kept"
+  find = "                if _up(ka, kaa, d + 1) <= capk and w_up < U:"
+  replace = "                if _up(ka, kaa, d + 1) <= capk:"
+  models = "a design within the cap replaces a better one: the weather is not compared with the incumbent's"
+
+  [[target.mutant]]
+  id = "over-cap-design-bounds-the-answer"
+  find = "                if k_low > capk:\n                    prog[P_OVER] += 1\n                    continue"
+  replace = "                if k_low > capk:\n                    prog[P_OVER] += 1"
+  models = "a design over the cap lowers the reported lower bound"
+
+  [[target.mutant]]
+  id = "target-without-the-cap-term-at-the-start"
+  find = "    U = upper\n    tgt = U + mu * capk"
+  replace = "    U = upper\n    tgt = U"
+  models = "the node cut compares W + mu K with the incumbent weather alone: covers under the cap with sales to spare are cut"
+
+  [[target.mutant]]
+  id = "target-without-the-cap-term-after-a-design"
+  find = "                    U = w_up\n                    tgt = U + mu * capk"
+  replace = "                    U = w_up\n                    tgt = U"
+  models = "after the first design the node cut drops mu cap: better covers are cut"
+
+  [[target.mutant]]
+  id = "stop-flag-ignored"
+  find = "            if stop[0] != 0:"
+  replace = "            if False:"
+  models = "a stop request does not stop the tree"
+
+  [[target.mutant]]
+  id = "node-limit-off-by-one"
+  find = "            if nodes >= node_limit:"
+  replace = "            if nodes > node_limit:"
+  models = "the tree places one node past its limit"
+
+  [[target.mutant]]
+  id = "lower-bound-claimed-unproved"
+  find = "\"lower\": float(min(U, prog[P_LOWEST])) if status == 0 else -math.inf,"
+  replace = "\"lower\": float(min(U, prog[P_LOWEST])),"
+  models = "a stopped tree reports its incumbent as a lower bound"
+
+  [[target.mutant]]
+  id = "lower-bound-is-the-upper-bound"
+  find = "\"lower\": float(min(U, prog[P_LOWEST])) if status == 0 else -math.inf,"
+  replace = "\"lower\": float(U) if status == 0 else -math.inf,"
+  models = "the lower bound is the rounded-up weather, above the design's true weather"
+
+  [[target.mutant]]
+  id = "group-filter-ignored"
+  find = "if groups is None or m in groups]"
+  replace = "if True]"
+  models = "column_arrays returns the columns of groups the cap's filter dropped"
+
+  [[target.mutant]]
+  id = "finder-ignores-the-sales-left"
+  find = "            room = cap - used\n"
+  replace = "            room = cap\n"
+  models = "a cluster re-covered under the whole cap: the design's sales pass the cap"
+
+  [[target.mutant]]
+  id = "finder-takes-any-cover"
+  find = "-1), _sums(weather, inside)[0]\n"
+  replace = "-1), math.inf\n"
+  models = "a cluster's cover replaces its groups without beating their weather"
+
+  [[target.mutant]]
+  id = "finder-repeats-clusters"
+  find = "            if key in seen:    "
+  replace = "            if False:    "
+  models = "a cluster searched before is searched again"
+
+  [[target.mutant]]
+  id = "finder-ignores-its-time-limit"
+  find = "            if time_limit is not None and clock() - start >= time_limit:"
+  replace = "            if False:"
+  models = "the finder runs past its time limit"
+
+  [[target.mutant]]
+  id = "finder-accepts-a-start-over-the-cap"
+  find = "    if _sums(kpi, des)[2] > cap:"
+  replace = "    if False:"
+  models = "a start design over the cap is accepted and returned as within it"
+
+  [[target.mutant]]
+  id = "finder-never-grows-its-clusters"
+  find = "        dim += delta\n"
+  replace = "        dim += n\n"
+  models = "one pass at the first cluster size only"
+
+  [[target.mutant]]
+  id = "proof-design-dropped"
+  find = "    if len(proof[\"design\"]):\n        design = proof[\"design\"]"
+  replace = "    if False:\n        design = proof[\"design\"]"
+  models = "solve returns the finder's design after the proof found a better one"
+
+  [[target.mutant]]
+  id = "bound-stays-at-the-root"
+  find = "    bound = max(root_bound, proof[\"lower\"]) if status == \"proved\" else root_bound"
+  replace = "    bound = root_bound"
+  models = "a proved arm reports the root's bound and a nonzero gap"
+
+  [[target.mutant]]
+  id = "proof-bound-claimed-unproved"
+  find = "    bound = max(root_bound, proof[\"lower\"]) if status == \"proved\" else root_bound"
+  replace = "    bound = max(root_bound, proof[\"lower\"]) if status == \"proved\" else weather_d"
+  models = "a stopped proof reports gap zero"
+
+  [[target.mutant]]
+  id = "empty-filter-not-over-cap"
+  find = "        raise cp.OverCap(f\"no cover keeps its sales cost within the cap {cap}\") from exc"
+  replace = "        raise"
+  models = "a cap no cover meets surfaces as the root's Infeasible, not OverCap"
+
+  [[target.mutant]]
+  id = "proof-ignores-the-time-limit"
+  find = "        timer = None if remaining is None else threading.Timer(remaining, expire)"
+  replace = "        timer = None"
+  models = "the proof tree runs past solve's time limit"
+
+  [[target.mutant]]
+  id = "column-cost-without-the-multiplier"
+  find = "        cost = weather + mu * kpi\n"
+  replace = "        cost = weather\n"
+  models = "the tree bounds W while the target allows W + mu cap: valid but the node cut is the weather-only one"
+
+  [[target.mutant]]
+  id = "finder-tries-once"
+  find = "            for attempt in range(tries):\n"
+  replace = "            for attempt in range(1):\n"
+  models = "the tries dropped: a cluster's search that runs out of nodes is not run again under another order, the fragile single try this change replaced"
+
+  [[target.mutant]]
+  id = "finder-retries-on-the-same-multipliers"
+  find = "pi[units] if attempt == 0 else _jitter(pi[units], draws), pi_k[units]"
+  replace = "pi[units], pi_k[units]"
+  models = "every try on the same multipliers: the same tree placed again, the node budget spent TRIES times for one order"
+
+  [[target.mutant]]
+  id = "finder-jitters-the-first-try"
+  find = "pi[units] if attempt == 0 else _jitter(pi[units], draws)"
+  replace = "pi[units] if attempt < 0 else _jitter(pi[units], draws)"
+  models = "the first try on moved multipliers: a finder of one try no longer the search on the multipliers given"
+
+  [[target.mutant]]
+  id = "finder-keeps-trying-after-a-proof"
+  find = "                if took or res[\"status\"] in (\"proved\", \"stopped\"):\n"
+  replace = "                if took or res[\"status\"] == \"stopped\":\n"
+  models = "a cluster proved optimal is searched again TRIES - 1 times for nothing"
+
+  [[target.mutant]]
+  id = "finder-keeps-trying-after-a-design"
+  find = "                if took or res[\"status\"] in (\"proved\", \"stopped\"):\n"
+  replace = "                if res[\"status\"] in (\"proved\", \"stopped\"):\n"
+  models = "a cover found at the node limit is thrown away by the next try, which starts from the same upper bound and may find none"
+
+  [[target.mutant]]
+  id = "finder-draws-from-the-clusters-stream"
+  find = "    draws = rng.spawn(1)[0]"
+  replace = "    draws = rng"
+  models = "the tries' draws taken from the generator that picks the seeds: the clusters searched change with the number of tries run"
+
+  [[target.mutant]]
+  id = "jitter-leaves-zeros-alone"
+  find = "    return pi + scale * level * rng.uniform(-1.0, 1.0, pi.shape)\n"
+  replace = "    return pi * (1.0 + scale * rng.uniform(-1.0, 1.0, pi.shape))\n"
+  models = "a draw relative to each multiplier: one at zero stays at zero, so ties among markets with zero multipliers are never reordered"
+
+  [[target.mutant]]
+  id = "jitter-level-of-the-largest"
+  find = "    level = float(size.mean()) if size.any() else 1.0\n"
+  replace = "    level = float(size.max()) if size.any() else 1.0\n"
+  models = "the draw scaled by the largest multiplier, not their level: one outlying market sets the size of every move"
+
+  [[target.mutant]]
+  id = "jitter-of-nothing-when-all-are-zero"
+  find = "    level = float(size.mean()) if size.any() else 1.0\n"
+  replace = "    level = float(size.mean()) if size.any() else 0.0\n"
+  models = "all-zero multipliers left unmoved: every try is the same tree"
+
+  [[target.mutant]]
+  id = "finder-counts-the-last-trys-nodes"
+  find = "                placed += res[\"nodes\"]\n"
+  replace = "                placed = res[\"nodes\"]\n"
+  models = "the nodes of the earlier tries go unreported: the finder's work reads as one try's"
+
+  [[target.mutant]]
+  id = "finder-counts-one-try-a-cluster"
+  find = "            ran += attempt + 1\n"
+  replace = "            ran += 1\n"
+  models = "the tries run go unreported"
+
+  [[target.mutant]]
+  id = "finder-accepts-no-tries"
+  find = " or tries < 1:\n"
+  replace = ":\n"
+  models = "tries = 0 accepted: no search runs and the move has no result to read"
+
+  [[target.mutant]]
+  id = "finder-defaults-to-one-try"
+  find = "TRIES = 4 "
+  replace = "TRIES = 1 "
+  models = "the default back at one try: at 50,000 nodes that left A1 at 60 markets and the 5% cap unproved at 900 s"
+
+  [[target.mutant]]
+  id = "finder-defaults-to-the-librarys-limit"
+  find = "SUB_LIMIT = 50_000 "
+  replace = "SUB_LIMIT = 2_000_000 "
+  models = "the default back at 2,000,000 nodes a try: node-limit searches took 216M of the finder's 320M nodes at 40 markets"
+
+  [[target.mutant]]
+  id = "solve-drops-the-tries"
+  find = "sub_limit=sub_limit, tries=tries, seed=seed"
+  replace = "sub_limit=sub_limit, seed=seed"
+  models = "solve's tries setting ignored: the finder runs at its default whatever the caller asked"
+
+  [[target.mutant]]
+  id = "solve-reports-no-finder-nodes"
+  find = "\"finder_nodes\": found[\"nodes\"]"
+  replace = "\"finder_nodes\": 0"
+  models = "the finder's nodes missing from the record the grid keeps"
+
+  [[target.mutant]]
+  id = "solve-reports-no-finder-tries"
+  find = "\"finder_tries\": found[\"tries\"]"
+  replace = "\"finder_tries\": 0"
+  models = "the finder's tries missing from the record the grid keeps"
+
+  [[target.mutant]]
+  id = "finder-flag-ignored"
+  find = "            if stop is not None and stop[0] != 0:"
+  replace = "            if False:"
+  models = "a finder that reads no flag: the deep pass runs on after the proof has ended proved"
+
+  [[target.mutant]]
+  id = "finder-flag-read-upside-down"
+  find = "            if stop is not None and stop[0] != 0:"
+  replace = "            if stop is not None and stop[0] == 0:"
+  models = "a finder that stops at a lowered flag: the deep pass does nothing while the proof runs"
+
+  [[target.mutant]]
+  id = "finder-flag-reported-as-the-time-limit"
+  find = "            if stop is not None and stop[0] != 0:\n                stopped = \"stopped\"\n"
+  replace = "            if stop is not None and stop[0] != 0:\n                stopped = \"time_limit\"\n"
+  models = "a pass ended by the proof recorded as out of time"
+
+  [[target.mutant]]
+  id = "deep-limit-of-two-hundred-thousand"
+  find = "DEEP_LIMIT = 2_000_000"
+  replace = "DEEP_LIMIT = 200_000"
+  models = "the deep pass at the nodes of four short tries, which end short of the covers it is run for"
+
+  [[target.mutant]]
+  id = "deep-limit-unchecked"
+  find = "deep_limit = None if deep_limit is None else _limit(\"deep_limit\", deep_limit)"
+  replace = "deep_limit = deep_limit"
+  models = "a bad deep limit refused only when the pass starts, after the root and the finder have run"
+
+  [[target.mutant]]
+  id = "deep-pass-never-runs"
+  find = "None if deep_limit is None else deepen)"
+  replace = "None)"
+  models = "the proof alone after the tries: the cells the deep pass proves are left unproved"
+
+  [[target.mutant]]
+  id = "deep-pass-at-the-short-limit"
+  find = "sub_limit=deep_limit, tries=1, seed=seed,"
+  replace = "sub_limit=sub_limit, tries=1, seed=seed,"
+  models = "a second pass of the short tries' limit, which finds what the first found"
+
+  [[target.mutant]]
+  id = "deep-pass-keeps-the-tries"
+  find = "sub_limit=deep_limit, tries=1, seed=seed,"
+  replace = "sub_limit=deep_limit, tries=tries, seed=seed,"
+  models = "four deep searches a cluster where one is measured: four times the pass's nodes"
+
+  [[target.mutant]]
+  id = "deep-pass-on-another-seed"
+  find = "sub_limit=deep_limit, tries=1, seed=seed,"
+  replace = "sub_limit=deep_limit, tries=1, seed=seed + 1,"
+  models = "a deep pass that does not follow the seed the solve was given"
+
+  [[target.mutant]]
+  id = "deep-pass-not-told-the-proof-ended"
+  find = "clock=clock, stop=over,"
+  replace = "clock=clock, stop=None,"
+  models = "a deep pass that runs to its end after the proof has proved the design"
+
+  [[target.mutant]]
+  id = "deep-pass-untimed"
+  find = "seed=seed, time_limit=remaining, clock=clock,"
+  replace = "seed=seed, time_limit=None, clock=clock,"
+  models = "a deep pass that runs past the solve's time limit"
+
+  [[target.mutant]]
+  id = "deep-pass-told-at-any-end"
+  find = "                if box[\"proof\"][\"status\"] == \"proved\":\n                    over[0] = 1"
+  replace = "                over[0] = 1"
+  models = "a proof out of nodes ending the pass that could have lowered its design"
+
+  [[target.mutant]]
+  id = "deep-pass-never-told"
+  find = "                if box[\"proof\"][\"status\"] == \"proved\":\n                    over[0] = 1"
+  replace = "                pass"
+  models = "a proved proof that leaves the deep pass running"
+
+  [[target.mutant]]
+  id = "proof-error-leaves-the-pass-running"
+  find = "                box[\"error\"] = exc\n                over[0] = 1"
+  replace = "                box[\"error\"] = exc\n                over[0] = 0"
+  models = "a failed proof whose error waits for the whole deep pass"
+
+  [[target.mutant]]
+  id = "proof-error-swallowed"
+  find = "        if \"error\" in box:\n            raise box[\"error\"]"
+  replace = "        if False:\n            raise box[\"error\"]"
+  models = "the proof thread's error lost: the caller sees a missing key in its place"
+
+  [[target.mutant]]
+  id = "proof-not-stopped-for-a-lower-design"
+  find = "                lowered = out[\"improved\"] > 0"
+  replace = "                lowered = False"
+  models = "a proof left to run from a design the deep pass has lowered"
+
+  [[target.mutant]]
+  id = "proof-stopped-by-any-pass"
+  find = "                lowered = out[\"improved\"] > 0"
+  replace = "                lowered = True"
+  models = "a proof stopped by a deep pass that found nothing"
+
+  [[target.mutant]]
+  id = "deep-failure-leaves-the-proof-running"
+  find = "        out, lowered = None, beside is not None"
+  replace = "        out, lowered = None, False"
+  models = "a failed deep pass whose error waits for the proof to end"
+
+  [[target.mutant]]
+  id = "proof-from-no-upper"
+  find = "_sums(weather, start_design)[2], pi, pi_k,"
+  replace = "math.inf, pi, pi_k,"
+  models = "a proof that does not start below the design it is given"
+
+  [[target.mutant]]
+  id = "no-restart-from-a-lower-design"
+  find = "        if proof[\"status\"] != \"proved\" and deep[\"improved\"] > 0:"
+  replace = "        if False:"
+  models = "the deep pass's design returned unproved with time left to prove it"
+
+  [[target.mutant]]
+  id = "restart-after-a-proved-proof"
+  find = "        if proof[\"status\"] != \"proved\" and deep[\"improved\"] > 0:"
+  replace = "        if deep[\"improved\"] > 0:"
+  models = "a second proof run after the first has proved the optimum"
+
+  [[target.mutant]]
+  id = "restart-from-the-finders-design"
+  find = "            first, design = proof, deep[\"design\"]"
+  replace = "            first, design = proof, design"
+  models = "the second proof started from the tries' design, as the first was"
+
+  [[target.mutant]]
+  id = "restart-ignores-the-stopped-proofs-design"
+  find = "            if len(first[\"design\"]) and _sums(weather, first[\"design\"])[1] < _sums(weather, design)[1]:"
+  replace = "            if False:"
+  models = "a lower design the stopped proof held thrown away for the deep pass's"
+
+  [[target.mutant]]
+  id = "restart-always-from-the-stopped-proofs-design"
+  find = "            if len(first[\"design\"]) and _sums(weather, first[\"design\"])[1] < _sums(weather, design)[1]:"
+  replace = "            if len(first[\"design\"]):"
+  models = "the deep pass's lower design thrown away for the stopped proof's"
+
+  [[target.mutant]]
+  id = "restart-past-the-time-limit"
+  find = "            if remaining is None or remaining > 0:\n                proof, _ = run(design, remaining)"
+  replace = "            if True:\n                proof, _ = run(design, remaining)"
+  models = "a second proof started with no time left"
+
+  [[target.mutant]]
+  id = "second-proof-untimed"
+  find = "                proof, _ = run(design, remaining)"
+  replace = "                proof, _ = run(design, None)"
+  models = "a second proof that runs past the solve's time limit"
+
+  [[target.mutant]]
+  id = "proof-runs-counted-as-one"
+  find = "                runs, placed = 2, placed + proof[\"nodes\"]"
+  replace = "                runs, placed = 1, placed + proof[\"nodes\"]"
+  models = "a restarted proof recorded as one run"
+
+  [[target.mutant]]
+  id = "proof-nodes-of-the-last-run-only"
+  find = "                runs, placed = 2, placed + proof[\"nodes\"]"
+  replace = "                runs, placed = 2, proof[\"nodes\"]"
+  models = "the stopped proof's nodes missing from the record's total"
+
+  [[target.mutant]]
+  id = "deep-events-unmarked"
+  find = "lambda e: trace({**e, \"deep\": True}))"
+  replace = "lambda e: trace(e))"
+  models = "the deep pass's moves and tries read as the finder's in the trace"
+
+  [[target.mutant]]
+  id = "deep-pass-reports-no-end"
+  find = "        if trace is not None:\n            trace({\"event\": \"deep\", \"deep\": True,"
+  replace = "        if False:\n            trace({\"event\": \"deep\", \"deep\": True,"
+  models = "no trace event for the deep pass's result"
+
+  [[target.mutant]]
+  id = "deep-seconds-unrecorded"
+  find = "        out = {**out, \"seconds\": time.perf_counter() - t1}"
+  replace = "        out = {**out, \"seconds\": 0.0}"
+  models = "the deep pass's time missing from the record"
+
+  [[target.mutant]]
+  id = "stopped-proof-untraced"
+  find = "            if trace is not None:\n                trace({**{k: v for k, v in first.items()"
+  replace = "            if False:\n                trace({**{k: v for k, v in first.items()"
+  models = "no trace event for the proof run a lower design stopped"
+
+  [[target.mutant]]
+  id = "last-proof-event-numbered-one"
+  find = "\"run\": max(runs, 1),"
+  replace = "\"run\": 1,"
+  models = "the second proof run's event numbered as the first"
+
+  [[target.mutant]]
+  id = "solve-reports-the-default-deep-limit"
+  find = "\"deep_limit\": deep_limit,"
+  replace = "\"deep_limit\": DEEP_LIMIT,"
+  models = "the record's deep limit not the one the solve ran with"
+
+  [[target.mutant]]
+  id = "solve-reports-the-finders-weather-for-the-pass"
+  find = "\"deep_weather\": float(deep[\"weather\"]),"
+  replace = "\"deep_weather\": float(found[\"weather\"]),"
+  models = "the deep pass's design missing from the record"
+
+  [[target.mutant]]
+  id = "solve-reports-no-deep-moves"
+  find = "\"deep_moves\": deep[\"moves\"],"
+  replace = "\"deep_moves\": 0,"
+  models = "the deep pass's clusters missing from the record"
+
+  [[target.mutant]]
+  id = "solve-reports-no-deep-nodes"
+  find = "\"deep_nodes\": deep[\"nodes\"],"
+  replace = "\"deep_nodes\": 0,"
+  models = "the deep pass's nodes missing from the record"
+
+  [[target.mutant]]
+  id = "solve-reports-no-deep-improvements"
+  find = "\"deep_improved\": deep[\"improved\"],"
+  replace = "\"deep_improved\": 0,"
+  models = "the covers the deep pass took missing from the record"
+
+  [[target.mutant]]
+  id = "solve-reports-no-deep-stop"
+  find = "\"deep_stopped\": deep[\"stopped\"],"
+  replace = "\"deep_stopped\": None,"
+  models = "a pass the proof ended recorded as run to its end"
+
+  [[target.mutant]]
+  id = "solve-reports-the-last-runs-nodes-as-all"
+  find = "\"proof_nodes_all\": placed,"
+  replace = "\"proof_nodes_all\": proof[\"nodes\"],"
+  models = "the stopped proof's nodes missing from the record"
+
+  [[target.mutant]]
+  id = "solve-reports-one-proof-run"
+  find = "\"proof_runs\": runs,"
+  replace = "\"proof_runs\": 1,"
+  models = "a restarted proof, or none, recorded as one run"
+
+  [[target.mutant]]
+  id = "cluster-search-not-given-the-flag"
+  find = "                             node_limit=sub_limit, stop=stop)"
+  replace = "                             node_limit=sub_limit)"
+  models = "a deep search of 2,000,000 nodes that runs to its end after the proof has ended or the time is up"
+
+  [[target.mutant]]
+  id = "stopped-search-tried-again"
+  find = "                if took or res[\"status\"] in (\"proved\", \"stopped\"):\n"
+  replace = "                if took or res[\"status\"] == \"proved\":\n"
+  models = "a search stopped by the flag started again for each try left"
+
+  [[target.mutant]]
+  id = "stopped-search-goes-on-to-the-next-cluster"
+  find = "            if res[\"status\"] == \"stopped\":     # the flag, raised while the search ran\n"
+  replace = "            if False:\n"
+  models = "a finder that draws another cluster after its search was stopped"
+
+  [[target.mutant]]
+  id = "stopped-search-recorded-as-out-of-time"
+  find = "            if res[\"status\"] == \"stopped\":     # the flag, raised while the search ran\n                stopped = \"stopped\"\n"
+  replace = "            if res[\"status\"] == \"stopped\":     # the flag, raised while the search ran\n                stopped = \"time_limit\"\n"
+  models = "a pass ended by the proof in the middle of a search recorded as out of time"
+
+  [[target.mutant]]
+  id = "stopped-search-loses-its-cover"
+  find = "            if took:\n                des = rest"
+  replace = "            if took and res[\"status\"] != \"stopped\":\n                des = rest"
+  models = "a lower design reached before the flag thrown away with the stopped search"
+
+  [[target.mutant]]
+  id = "time-limit-leaves-the-pass-running"
+  find = "            halt[0] = 1\n            over[0] = 1\n"
+  replace = "            halt[0] = 1\n"
+  models = "the deep pass finishing its search past solve's time limit (1,008 s under a limit of 900 s)"
+
+  [[target.mutant]]
+  id = "stopped-proof-lowers-the-passs-flag"
+  find = "                if box[\"proof\"][\"status\"] == \"proved\":\n                    over[0] = 1"
+  replace = "                over[0] = box[\"proof\"][\"status\"] == \"proved\""
+  models = "the proof stopped at the time limit clearing the flag the timer raised for the pass"
+
+  [[target.mutant]]
+  id = "pass-out-of-time-recorded-as-stopped-by-the-proof"
+  find = "        if out[\"stopped\"] == \"stopped\" and late.is_set():"
+  replace = "        if False:"
+  models = "a pass the time limit ended recorded as ended by a proved proof"
+
+  [[target.mutant]]
+  id = "pass-stopped-by-the-proof-recorded-as-out-of-time"
+  find = "        if out[\"stopped\"] == \"stopped\" and late.is_set():"
+  replace = "        if out[\"stopped\"] == \"stopped\":"
+  models = "a pass a proved proof ended recorded as out of time"
+
+  [[target.mutant]]
+  id = "finished-pass-recorded-as-out-of-time"
+  find = "        if out[\"stopped\"] == \"stopped\" and late.is_set():"
+  replace = "        if late.is_set():"
+  models = "a pass that ran every cluster recorded as out of time"
+
+  [[target.mutant]]
+  id = "time-limit-not-recorded"
+  find = "            late.set()\n"
+  replace = "            pass\n"
+  models = "the timer's end of a run missing, so a pass it stopped reads as stopped by the proof"

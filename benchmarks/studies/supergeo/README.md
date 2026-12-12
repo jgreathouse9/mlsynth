@@ -1481,6 +1481,221 @@ The arguments are the result file, the progress log, markets, communities,
 the node limit, the trace directory (`-` for none) and the seeds.
 `CB_WARM_START=0` gives the arm without start designs.
 
+## One tree that carries the cap
+
+`capped_tree.py` solves the same arm with one depth-first tree in place of a
+tree of Lagrangian envelopes. Its columns are every split of every group the
+cap's filter keeps, and the library's volume tree (`pangeo_helpers.vtree`)
+enumerates the covers that could beat the incumbent on the cost W + mu K at
+a fixed multiplier, with a target of U + mu cap, a cut on the sales a node
+can still reach, and a design kept only when its sales are within the cap.
+The module docstring derives each of the three and states how every sum a
+decision rests on is rounded outward.
+
+`solve` runs four stages:
+
+1. The root of `cover_branch`: the multiplier, the root bound and a first
+   design within the cap.
+2. A finder: the library's POPMUSIC schedule with the same tree on each
+   cluster's markets, four tries of 50,000 nodes a cluster. Tries after the
+   first run on multipliers moved by a seeded draw of relative size 1e-6.
+3. The proof: the tree over every kept column from the finder's design, on a
+   thread of its own.
+4. A deep pass beside the proof: the finder again with one try of 2,000,000
+   nodes a cluster. A proof that ends proved stops the pass, and a pass that
+   lowers the design stops the proof, which runs once more from the lower
+   design. Each stops the other's search where it stands, and so does the
+   time limit.
+
+It returns "proved", "node_limit" or "time_limit" with the design, the bound
+and the gap. Seconds are wall time, and two threads work while the pass and
+the proof overlap; `deep_limit=None` gives a solve on one thread. Every
+event (root, try, cluster, pass, proof run) goes to the `trace` callback.
+
+Why the stages are what they are, each measured on one seed of the Recast
+panels (`recast_panel`), one thread a library:
+
+- Tries. The tree takes a node's children in order of reduced cost, so
+  near-tied children change order under rounding. A change of 2e-15 relative
+  in the table's costs moved A2 at 40 markets and the 1% cap from 105 proof
+  nodes to 3,473,771 (41 s to 134 s): one cluster's search either found the
+  optimum within 10,000 nodes or placed 2,000,000 and found nothing. Over
+  six copies of each 40-market panel perturbed at 1e-13 relative, eleven of
+  the twelve cells were stable and that cell had both outcomes, three copies
+  each. Four short tries removed the slow outcome: the twelve 40-market
+  cells took 166 s against 384 s with one try of 2,000,000 nodes.
+- Deep pass. Short tries end some clusters short of a cover a deep search
+  reaches. With the tries alone, A2 at 60 markets was unproved at 900 s at
+  the 5% and 10% caps; with the pass beside the proof both prove (412 s and
+  377 s).
+- The pass beside the proof, not before it. Run before the proof, the pass
+  took A1 at 75 markets and the 1% cap to 1,002 s, where the tries had
+  reached the optimum and the proof alone takes about 340 s; side by side
+  the cell proves in 609 to 644 s over three runs.
+- Stopping in flight. One deep search took 160 s on A4 at 75 markets and
+  the 2% cap. A pass that read its flag between clusters ran that cell to
+  1,008 s under a limit of 900 s; with the search stopped where it stands it
+  ends at 900.1 s.
+
+Measured and not built, or built and removed:
+
+- Cover inequalities on the sales row (a set of columns whose sales exceed
+  the cap cannot all be chosen), carried in the Lagrangian with their own
+  multipliers. At the root of A1 at 40 markets and the 1% cap the envelope's
+  optimum is a mix of designs with sales exactly at the cap, and the most
+  violated inequality had a violation of 1e-16. Below the root 18 of 62
+  nodes had a violated one (up to 0.82); the rise in their bounds was not
+  measured before this tree replaced the envelope tree.
+- A root from one LP over the fractional covers within the cap. It was built
+  for panels past 63 markets and removed once the exact root's masks took
+  any width: at 60 markets it proved 5 of 11 cells against the exact root's
+  10 of 12, and at 75 markets its gaps were 0.76% and 2.5% against 0.35%
+  and 1.8%.
+- A start from strata. Designs held to three automatic strata cost 6.5% to
+  10.4% more sales than the sales optimum on three 60-market cells, so
+  under caps of 1% to 5% no such design is within the cap.
+- Root changes that hand the search other LP duals. Two LP changes halved
+  the root (115 s to 57 s over the twelve 40-market cells) and every solve
+  that finished reached the known optimum, but in 3 of 14 cells the proof's
+  node count changed by a factor of 16 to 33,000, and two 60-market cells
+  went from 245 s to 923 s. Dropping only the root's repeated screen LP,
+  with every dual kept, still changed the start design in 2 of 14 cells
+  (the same two 60-market cells: 821 s). Both are held.
+- Four tries of 500,000 nodes in place of the one deep search left A2 at 60
+  markets and the 5% cap unproved at 900 s.
+
+What limits the cells that stay unproved is the bound, not the design: the
+tree holds the multiplier fixed, so the gap the cap opens between the root
+bound and the optimum is closed only by enumeration. A1 at 75 markets and
+the 2% cap ends with a gap of 1.8% after 150 million proof nodes.
+
+## The budget arm's solvers on Recast panels
+
+`recast_grid.py` times the solvers of the budget arm on one grid of
+simulated panels and writes one record a solve.
+
+The panels come from the data-generating process of the Recast GeoLift
+simulation study (`recast2026geolift` in `SOURCES.md`), through the
+library's port `simulate_recast_panel`: lognormal market baselines, a linear
+trend, a day-of-week season and AR(1) noise scaled by each market's
+baseline. Scenario A1 is that study's default, A2 raises one market's level
+fivefold, and A4 has 30 design days. A3 fixes the market count at 10 and is
+left out. A panel here is three independent draws of one scenario, one for
+sales and two for covariates; that construction is this study's.
+
+A cell is a scenario, a market count, a seed and a cap: the cover of least
+weather cost W whose sales cost K is at most (1 + eps) times the sales-only
+optimum, for eps of 1, 2, 5 and 10%, over every split of every group of 2
+to 4 markets (Q = 2). That is 304,590 columns at 40 markets, 1,567,335 at
+60 and 3,851,700 at 75.
+
+The solvers, by their label in the records:
+
+- `capped`: `capped_tree.solve`, the section above.
+- `bespoke`: `cover_branch.solve`, the tree of Lagrangian envelopes.
+- `highs`: HiGHS 1.12.0 through `scipy.optimize.milp` (scipy 1.18.1) on
+  every column, at a relative gap of zero, every other option at its
+  default.
+- `highs-presolve-off`: the same model with HiGHS's presolve off.
+- `capped-one-search`, `capped-pass-unstopped` and `capped-lp`: records of
+  three earlier versions of the capped tree (a finder of one try of
+  2,000,000 nodes a cluster and no deep pass; a deep pass that read its
+  flag between clusters; the LP root), kept as measured.
+
+Conditions: seed 0, a limit of 900 s a solve, one process at a time on a
+machine of 4 cores and 15 GB, with the thread counts of numba, OpenMP,
+OpenBLAS and MKL set to 1. A solver's seconds are wall time and exclude what
+every solver is handed: the column table (1.1 to 1.2 s at 40 markets, 4.5
+to 6.7 s at 60, 9.7 to 13.7 s at 75) and the sales-only optimum (at most
+0.5 s, 4.4 s and 18.6 s). HiGHS and `cover_branch` work on one thread. The
+capped tree works on two while its deep pass and its proof overlap, so its
+CPU seconds are at most its seconds plus the shorter of those two stages:
+at most 41.5 s at 40 markets and 640.9 s over the proved cells at 60.
+Identical work on this machine timed 10 to 20% apart between runs.
+
+40 markets ("gap" is the relative gap left at 900 s):
+
+| scenario | cap | capped tree | `cover_branch` | HiGHS | HiGHS, presolve off |
+|---|---|---|---|---|---|
+| A1 | 1% | 12 s | 314 s | 255 s | 48 s |
+| A1 | 2% | 15 s | 142 s | 317 s | 178 s |
+| A1 | 5% | 13 s | 333 s | 308 s | 216 s |
+| A1 | 10% | 23 s | 280 s | 313 s | 246 s |
+| A2 | 1% | 15 s | 58 s | 269 s | 154 s |
+| A2 | 2% | 9 s | 101 s | 286 s | 216 s |
+| A2 | 5% | 22 s | gap 0.07% | 299 s | 360 s |
+| A2 | 10% | 31 s | gap 1.08% | 322 s | 334 s |
+| A4 | 1% | 12 s | 229 s | no record | 213 s |
+| A4 | 2% | 5 s | not run | not run | 173 s |
+| A4 | 5% | 18 s | not run | not run | 287 s |
+| A4 | 10% | 11 s | not run | not run | 226 s |
+
+60 and 75 markets, the capped tree:
+
+| scenario | cap | 60 markets | 75 markets |
+|---|---|---|---|
+| A1 | 1% | 64 s | 644 s |
+| A1 | 2% | 86 s | gap 1.80% |
+| A1 | 5% | 151 s | gap 0.84% |
+| A1 | 10% | 141 s | 373 s |
+| A2 | 1% | 88 s | gap 0.67% |
+| A2 | 2% | 88 s | 274 s |
+| A2 | 5% | 399 s | gap 1.32% |
+| A2 | 10% | 398 s | gap 0.65% |
+| A4 | 1% | 42 s | 298 s |
+| A4 | 2% | 55 s | gap 2.36% |
+| A4 | 5% | 74 s | gap 2.58% |
+| A4 | 10% | gap 3.06% | gap 0.87% |
+
+Reading:
+
+- Every solved cell has one optimum: the weather costs the solvers report
+  for a cell differ by at most 1.1e-13 relative.
+- The capped tree proves all twelve 40-market cells in 5 to 31 s (median
+  14 s), eleven of twelve at 60 markets in 42 to 399 s, and four of twelve
+  at 75 markets in 274 to 644 s. No solve ran past 900.2 s. The cells left
+  unproved end with gaps of 0.65% to 3.06% after 13 to 186 million proof
+  nodes.
+- `cover_branch` proves seven of the nine 40-market cells it ran in 58 to
+  333 s and neither of the two 60-market cells it ran (A1 and A2 at the 1%
+  cap: gaps of 0.05% and 2.16%).
+- HiGHS's presolve is most of its solve on these models. With default
+  options it took 219 to 241 s of each solve of 255 to 322 s at 40 markets,
+  for a model reduced from 304,590 columns to about 174,000, and on A4 its
+  memory passed 13 GB during presolve, where the run was stopped; A4 has no
+  record under `highs` for that reason. With presolve off the twelve
+  40-market cells solve in 48 to 360 s with peak resident memory of 3.8,
+  3.8 and 4.2 GB on A1, A2 and A4. Ten of those twelve end at HiGHS's root
+  node and the other two after 4 and 5 nodes.
+- At 60 markets HiGHS does not fit in this machine's memory with presolve
+  off either. On A1 at the 1% cap its memory passed 13 GB after 504 s of
+  the solve, where the run was stopped: it was still at its root node with
+  no design, and its bound was 0.44% below the optimum the capped tree
+  proves in 64 s. The cell has no record under `highs-presolve-off`.
+- A1 at the 10% cap with presolve off (246 s) overlapped a test run on
+  another core; the same solve alone took 215 s.
+- Six of the 75-market records under `capped` (the cells that end at the
+  limit on A1 at 2% and 5%, A2 at 1%, 5% and 10%, and A4 at 5%) were
+  measured before the deep pass stopped in flight. Each ended within 0.2 s
+  of the limit, so they were not measured again.
+
+To run a cell:
+
+```
+NUMBA_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+python -m benchmarks.studies.supergeo.recast_grid --scenarios A1 --markets 40 \
+    --seeds 0 --eps 0.01 --solvers capped highs-presolve-off --time-limit 900 \
+    --out benchmarks/studies/supergeo/cover_grid_results/A1
+```
+
+Records go to `cover_grid_results/<scenario>/grid.jsonl` with a parquet copy
+beside it, and a rerun skips the cells already there. Each record carries
+the commit it was measured at. Every event of a solve goes to the gitignored
+`traces/cover_grid/<scenario>_<markets>_<seed>_<eps>_<solver>.*`: the capped
+tree's and `cover_branch`'s events (`.jsonl`) and their progress sampled as
+they run (`.progress`), the library's log under `cover_branch`
+(`.library.log`), and HiGHS's own log (`.highs.log`).
+
 ## Tests
 
 `python -m pytest benchmarks/studies/supergeo -q`. Brute force over every
@@ -1540,6 +1755,28 @@ simulated panels' mean path and noise against their stated form. Its target
 `the-covariate-design-ignores-the-covariates` survived the first run, where the
 path costs were large beside the covariate penalty, and is killed by a panel
 whose paths are parallel, where every path cost is 0.
+
+The capped tree (`test_capped_tree.py`) is checked against enumeration of
+every cover within the cap on small panels: `search` at any multiplier,
+`popmusic` (its cover stays within the cap and its weather cost never rises)
+and `solve` with and without the deep pass, each over a `hypothesis`
+property; the multipliers' bound on every cover; the sales cut, which fires
+and changes no answer; panels at large levels; the stopping rules through
+stand-in searches (the node limit, the flag, the time limit, which of the
+proof and the pass stops the other, and what each records when it does); and
+the refusals. Its target `supergeo-capped-tree` (94 mutants) is killed in
+full.
+
+The solver grid (`test_recast_grid.py`) checks the panels against the
+library's draws series by series over a property of the seed, the market
+count and the scenario, and the generator's refusals over a property that
+draws invalid values of each; HiGHS, `cover_branch` and the capped tree
+against one another on small panels over properties of the seed and the
+cap, and HiGHS with presolve off against HiGHS with it on; the options
+HiGHS is handed, and that the grid has one HiGHS arm that presolves and one
+that does not; each solver's record field by field, with a solve cut off by
+its time limit; and the refusals of a time limit that is not positive. Its
+target `supergeo-recast-grid` (38 mutants) is killed in full.
 
 ## Running a script and the tests in one tree
 

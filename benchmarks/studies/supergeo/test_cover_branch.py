@@ -228,6 +228,63 @@ def test_a_group_with_no_split_in_one_half_is_blocked():
     assert pool.cost[triple] == pytest.approx(cp.gap_cost(S, c["side_a"], c["side_b"]))
 
 
+def _ticks():
+    """A clock that reads 0, 1, 2, ... on successive calls: one second passes per reading."""
+    count = itertools.count()
+    return lambda: float(next(count))
+
+
+def _bb(seed, eps, **kw):
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    return S, cap, cb.branch_and_bound(lambda cons, trace: cb.table_node(t, cap, cons), cap, **kw)
+
+
+def test_a_time_limit_stops_between_nodes_and_reports_the_open_bound():
+    _, _, full = _bb(4, 0.02)
+    _, _, out = _bb(4, 0.02, time_limit=2.0, clock=_ticks())
+    assert out["nodes"] == 2 and out["stopped"] == "time_limit" and not out["proved"]
+    assert out["open"] > 0
+    assert out["bound"] <= full["weather"] + 1e-9 <= out["weather"] + 2e-9
+
+
+def test_the_root_runs_even_when_the_limit_has_passed():
+    _, _, out = _bb(4, 0.02, time_limit=1e-9, clock=_ticks())
+    assert out["nodes"] == 1 and out["design"] is not None and out["stopped"] == "time_limit"
+
+
+def test_a_search_that_finishes_reports_no_stop():
+    _, _, out = _bb(4, 0.02, time_limit=1e9)
+    assert out["proved"] and out["stopped"] is None
+
+
+def test_a_node_limit_stop_is_reported_as_such():
+    _, _, out = _bb(4, 0.02, node_limit=1)
+    assert out["stopped"] == "node_limit"
+
+
+@pytest.mark.parametrize("limit", [0.0, -1.0, float("nan")])
+def test_branch_and_bound_refuses_a_nonpositive_time_limit(limit):
+    with pytest.raises(ValueError, match="time_limit"):
+        cb.branch_and_bound(lambda cons, trace: None, 1.0, time_limit=limit)
+
+
+@settings(max_examples=25, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.01, 0.02, 0.05, 0.1]), st.integers(1, 40))
+def test_a_stopped_search_brackets_the_optimum_and_solves_one_node_per_second(seed, eps, limit):
+    """Over panels, caps and limits: a search stopped by its clock solved exactly the nodes the clock allowed
+    (the root, then one per second until the limit), its bound is at most the proved optimum, and its design
+    keeps within the cap at a weather cost no better than that optimum."""
+    _, _, full = _bb(seed, eps)
+    S, cap, out = _bb(seed, eps, time_limit=float(limit), clock=_ticks())
+    tol = 1e-7 * max(1.0, full["weather"])
+    assert out["nodes"] == min(limit, full["nodes"])
+    assert out["bound"] <= full["weather"] + tol <= out["weather"] + 2 * tol
+    assert cp.design_cost(S, out["design"]) <= cap * (1 + 1e-12)
+    assert (out["stopped"] == "time_limit") == (limit < full["nodes"])
+
+
 def _fake(outs):
     calls = []
 
@@ -490,6 +547,119 @@ def test_groups_outside_the_filter_take_the_blocked_cost():
     assert sorted(open_) == sorted(groups)
 
 
+def _outside_by_tuples(members, ids, groups):
+    return np.array([tuple(sorted(int(ids[p]) for p in m if p >= 0)) not in groups for m in members], bool)
+
+
+@st.composite
+def _pools_and_filters(draw):
+    """Unit ids in any order, rows of 0 to ``width`` positions in any order with the padding anywhere, and a
+    filter mixing rows' own groups (sorted, and unsorted), groups with a market outside the pool, groups wider
+    than a row, the empty group and groups of repeated markets."""
+    top = draw(st.sampled_from([8, 40, 10**6]))
+    n = draw(st.integers(2, 8))
+    ids = draw(st.lists(st.integers(0, top), min_size=n, max_size=n, unique=True))
+    width = draw(st.integers(2, 4))
+    rows = draw(st.lists(st.lists(st.integers(0, n - 1), min_size=0, max_size=width, unique=True), min_size=0,
+                         max_size=12))
+    members = np.full((len(rows), width), -1, np.int64)
+    for r, row in enumerate(rows):
+        slots = draw(st.permutations(range(width)))
+        members[r, sorted(slots[:len(row)])] = row
+    own = [tuple(sorted(ids[p] for p in row)) for row in rows]
+    pick = st.sampled_from(own) if own else st.nothing()
+    other = st.lists(st.integers(-2, top + 3), min_size=0, max_size=width + 2).map(tuple)
+    groups = set(draw(st.lists(st.one_of(pick, pick.map(lambda g: tuple(reversed(g))), other), max_size=10)))
+    return members, np.array(ids, np.int64), groups
+
+
+@settings(max_examples=300, deadline=None)
+@given(_pools_and_filters())
+def test_the_outside_mask_is_membership_of_the_sorted_group(case):
+    """A row is outside the filter exactly when its markets, sorted, are not one of the filter's tuples: whatever
+    the order of the pool's ids and of a row's positions, with ids too large for an integer key, and with tuples
+    in the filter that no row can be (unsorted, repeated, outside the pool, wider than a row)."""
+    members, ids, groups = case
+    assert np.array_equal(cb.outside(members, ids, groups), _outside_by_tuples(members, ids, groups))
+
+
+def test_the_outside_mask_tells_a_market_numbered_zero_from_padding():
+    members = np.array([[0, 1, 2, -1], [1, 2, -1, -1]])
+    ids = np.array([0, 2, 5])
+    assert cb.outside(members, ids, {(2, 5)}).tolist() == [True, False]
+    assert cb.outside(members, ids, {(0, 2, 5)}).tolist() == [False, True]
+
+
+def test_the_outside_mask_ignores_a_tuple_with_a_market_outside_the_pool():
+    """Ids 0..3 key in base 5 with digits 1 to 4. Read as digits, (0, 7) is 1 * 5 + 8 = 13 = 2 * 5 + 3, the key
+    of the row (1, 2), and (-1, 1) is 0 * 5 + 2, the key of the row (1) with its padding."""
+    ids = np.arange(4)
+    members = np.array([[1, 2], [1, -1], [0, 1]])
+    assert cb.outside(members, ids, {(0, 7), (-1, 1)}).tolist() == [True, True, True]
+    assert cb.outside(members, ids, {(0, 7), (-1, 1), (0, 1)}).tolist() == [True, True, False]
+
+
+def test_the_outside_mask_of_no_rows_and_of_no_groups():
+    assert cb.outside(np.zeros((0, 4), np.int64), np.arange(3), {(0, 1)}).shape == (0,)
+    assert cb.outside(np.array([[0, 1]]), np.arange(3), set()).tolist() == [True]
+    assert cb.outside(np.array([[0, 1]]), np.arange(3), {()}).tolist() == [True]
+    assert cb.outside(np.array([[-1, -1], [0, 1]]), np.arange(3), {()}).tolist() == [False, True]
+    assert cb.outside(np.array([[-1, -1]]), np.arange(3), set()).tolist() == [True]
+
+
+def test_one_cache_serves_pools_of_different_ids():
+    """The filter's keys depend on the pool's largest id and a row's width, so a cache carried from one pool to
+    another holds a set of keys for each."""
+    groups = {(0, 1), (1, 9), (0, 1, 9)}
+    known = {}
+    small = cb.outside(np.array([[0, 1], [1, 2]]), np.arange(3), groups, known)
+    large = cb.outside(np.array([[0, 1, -1], [1, 2, -1], [0, 1, 2]]), np.array([0, 1, 9]), groups, known)
+    assert small.tolist() == [False, True] and large.tolist() == [False, False, False]
+    assert sorted(known) == [(4, 2), (11, 3)]
+
+
+def test_ids_past_the_integer_keys_fall_back_to_tuples():
+    ids = np.array([3, 2**40, 7])
+    members = np.array([[0, 1, 2, -1], [2, 0, -1, -1]])
+    assert cb._key_base(ids, 4) is None and cb._key_base(np.arange(50), 4) == 51
+    assert cb.outside(members, ids, {(3, 7)}).tolist() == [True, False]
+    assert cb.outside(members, ids, {(3, 7, 2**40)}).tolist() == [False, True]
+
+
+def test_a_negative_id_falls_back_to_tuples():
+    """Keyed, the id -1 would be the padding's digit, and the row (-1, 0) would share the key of the tuple (0,)."""
+    ids = np.array([-1, 0, 3])
+    members = np.array([[0, 1], [1, 2]])
+    assert cb._key_base(ids, 2) is None
+    assert cb.outside(members, ids, {(0,)}).tolist() == [True, True]
+    assert cb.outside(members, ids, {(-1, 0)}).tolist() == [False, True]
+
+
+def test_a_tuple_wider_than_a_row_has_no_key():
+    """Five ids of a million each would read past an int64; a row holds three, so the tuple is no row's."""
+    ids = np.array([0, 10**6, 5])
+    members = np.array([[0, 2, 1], [2, 0, -1]])
+    assert cb._key_base(ids, 3) == 10**6 + 2
+    assert cb.outside(members, ids, {(10**6,) * 5, (0, 5)}).tolist() == [True, False]
+    assert cb._group_keys({(10**6,) * 5, (1, 2, 3, 4)}, 10**6 + 2, 3).size == 0
+
+
+def test_the_filter_is_keyed_once_a_block(monkeypatch):
+    """Inside one ``blocking`` block the filter's keys are built on the first scoring and reused on the next."""
+    from mlsynth.utils.pangeo_helpers import columns
+    S, W = _small(4, n=8)
+    groups = {(0, 1), (2, 3), (4, 5), (6, 7), (0, 2, 4)}
+    calls = []
+    real = cb._group_keys
+    monkeypatch.setattr(cb, "_group_keys", lambda *a: calls.append(a[1:]) or real(*a))
+    with cb.blocking([], groups=groups):
+        first = columns.score_columns(np.arange(8), np.ascontiguousarray(S), 2)
+        second = columns.score_columns(np.arange(8), np.ascontiguousarray(S), 2)
+    assert len(calls) == 1 and np.array_equal(first.cost, second.cost)
+    M = float(first.cost.max())
+    assert int((first.cost < M).sum()) == 5
+
+
 def test_a_filter_that_admits_no_cover_is_infeasible():
     S, W = _small(4, n=8)
     with cb.blocking([], groups={(0, 1)}), pytest.raises(cb.Infeasible):
@@ -511,6 +681,62 @@ def test_the_allowed_mask_is_allowed_column_by_column(seed, n, data):
     mask = cb.allowed_mask(t, cons)
     assert mask.dtype == bool and mask.shape == (len(t["members"]),)
     assert mask.tolist() == [cb.allowed(_col(t, j), cons) for j in range(len(t["members"]))]
+
+
+@settings(max_examples=60, deadline=None)
+@given(st.integers(0, 2**16), st.data())
+def test_the_allowed_mask_does_not_depend_on_how_large_the_market_labels_are(seed, data):
+    """The masks hold 64 markets to a word: columns relabelled onto markets up to 199 are allowed exactly when
+    the originals are under the constraints relabelled the same way."""
+    S, W = _small(seed, n=6)
+    t = cp.column_table(S, W)
+    cons = _cons(data, 6, size=4)
+    to = data.draw(st.lists(st.integers(0, 199), min_size=6, max_size=6, unique=True))
+    big = {"n": 200, "members": [[to[u] for u in m] for m in t["members"]],
+           "side_a": [[to[u] for u in a] for a in t["side_a"]]}
+    moved = [(kind, to[u], to[v]) for kind, u, v in cons]
+    assert cb.allowed_mask(big, moved).tolist() == cb.allowed_mask(t, cons).tolist()
+
+
+def _pairs_table(n, seed=0):
+    """Every pair of n markets as a column, on a seeded panel."""
+    rng = np.random.default_rng(seed)
+    S, W = rng.normal(size=(n, 6)), rng.normal(size=(n, 6))
+    pairs = list(itertools.combinations(range(n), 2))
+    return {"n": n, "members": [list(p) for p in pairs], "side_a": [[p[0]] for p in pairs],
+            "side_b": [[p[1]] for p in pairs],
+            "kpi": np.array([cp.gap_cost(S, [a], [b]) for a, b in pairs]),
+            "weather": np.array([cp.gap_cost(W, [a], [b]) for a, b in pairs])}
+
+
+@pytest.mark.parametrize("n", [62, 64, 66, 130])
+def test_the_screen_runs_past_one_word_of_markets(n):
+    t = _pairs_table(n)
+    out = cb.screen(t, np.inf, [])
+    assert out["groups"] == {tuple(m) for m in t["members"]}
+    out = cb.screen(t, np.inf, [("together", 0, n - 1)])
+    assert all((0 in g) == (n - 1 in g) for g in out["groups"]) and (0, n - 1) in out["groups"]
+
+
+@pytest.mark.parametrize("n,lost", [(66, 65), (66, 64), (66, 63), (66, 0), (130, 128), (6, 5)])
+def test_the_screen_sees_a_market_no_column_reaches_in_any_word(n, lost):
+    t = _pairs_table(n)
+    keep = [j for j, m in enumerate(t["members"]) if lost not in m]
+    cut = {"n": n, **{k: [t[k][j] for j in keep] for k in ("members", "side_a", "side_b")},
+           "kpi": t["kpi"][keep], "weather": t["weather"][keep]}
+    assert cb._screen(cut, np.inf, [])["outcome"] == "infeasible"
+
+
+@pytest.mark.parametrize("n", [1, 5, 63, 64, 65, 128, 129])
+def test_reach_is_every_market_and_nothing_less(n):
+    full = {"n": n, "members": [[u] for u in range(n)], "side_a": [[u] for u in range(n)]}
+    mem, side, _ = cb._bits(full)
+    assert mem.shape == side.shape == (n, (n + 63) // 64)
+    assert cb._reach(mem, n) and not cb._reach(mem[:0], n)
+    for drop in {0, n // 2, n - 1}:
+        assert not cb._reach(np.delete(mem, drop, axis=0), n)
+    for u in range(n):
+        assert cb._has(mem, u).tolist() == [v == u for v in range(n)]
 
 
 def test_the_allowed_mask_refuses_an_unknown_kind():
@@ -581,7 +807,7 @@ def test_columns_that_reach_every_market_but_admit_no_fractional_cover_are_infea
     t = cp.column_table(S, W)
     cons = [("apart", 1, 3), ("apart", 1, 4), ("together", 0, 3), ("apart", 0, 4)]
     mem, _, _ = cb._bits(t)
-    assert int(np.bitwise_or.reduce(mem[cb.allowed_mask(t, cons)])) == 2**5 - 1
+    assert cb._reach(mem[cb.allowed_mask(t, cons)], 5)
     with pytest.raises(cb.Infeasible):
         cb.screen(t, np.inf, cons)
     events = []
