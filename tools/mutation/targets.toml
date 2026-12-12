@@ -34494,21 +34494,39 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "highs-positive-gap"
-  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp)})"
-  replace = "               options={\"mip_rel_gap\": 0.05, \"time_limit\": float(time_limit), \"disp\": bool(disp)})"
+  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp),"
+  replace = "               options={\"mip_rel_gap\": 0.05, \"time_limit\": float(time_limit), \"disp\": bool(disp),"
   models = "HiGHS stopping at a 5% gap and reported as proved"
 
   [[target.mutant]]
   id = "highs-log-always-on"
-  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp)})"
-  replace = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": True})"
+  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp),"
+  replace = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": True,"
   models = "HiGHS's log written when nobody asked for it"
 
   [[target.mutant]]
   id = "highs-time-limit-ignored"
-  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp)})"
-  replace = "               options={\"mip_rel_gap\": 0.0, \"disp\": bool(disp)})"
+  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp),"
+  replace = "               options={\"mip_rel_gap\": 0.0, \"disp\": bool(disp),"
   models = "HiGHS run without the grid's time limit"
+
+  [[target.mutant]]
+  id = "highs-presolve-always-on"
+  find = "                        \"presolve\": bool(presolve)})"
+  replace = "                        \"presolve\": True})"
+  models = "the presolve-off arm run with presolve, so its records repeat the default arm's"
+
+  [[target.mutant]]
+  id = "highs-presolve-off-by-default"
+  find = "def highs_case(table, cap, time_limit, disp=False, presolve=True):"
+  replace = "def highs_case(table, cap, time_limit, disp=False, presolve=False):"
+  models = "HiGHS run without presolve when nobody asked, so the default arm is not HiGHS's default"
+
+  [[target.mutant]]
+  id = "highs-arms-swapped"
+  find = "HIGHS_ARMS = {\"highs\": True, \"highs-presolve-off\": False}"
+  replace = "HIGHS_ARMS = {\"highs\": False, \"highs-presolve-off\": True}"
+  models = "each HiGHS arm recorded under the other's label"
 
   [[target.mutant]]
   id = "bespoke-time-limit-dropped"

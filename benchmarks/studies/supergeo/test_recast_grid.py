@@ -233,7 +233,38 @@ def test_highs_is_asked_for_a_zero_gap_within_the_limit(monkeypatch):
     monkeypatch.setattr(scipy.optimize, "milp", spy)
     S, W, t, zK, cap = _case(2, 0.05)
     rg.highs_case(t, cap, time_limit=37.0)
-    assert seen == [{"mip_rel_gap": 0.0, "time_limit": 37.0, "disp": False}]
+    assert seen == [{"mip_rel_gap": 0.0, "time_limit": 37.0, "disp": False, "presolve": True}]
+
+
+def test_highs_presolves_unless_told_not_to(monkeypatch):
+    import scipy.optimize
+    real, seen = scipy.optimize.milp, []
+
+    def spy(*args, **kw):
+        seen.append(kw["options"]["presolve"])
+        return real(*args, **kw)
+    monkeypatch.setattr(scipy.optimize, "milp", spy)
+    S, W, t, zK, cap = _case(2, 0.05)
+    rg.highs_case(t, cap, time_limit=37.0)
+    rg.highs_case(t, cap, time_limit=37.0, presolve=False)
+    rg.highs_case(t, cap, time_limit=37.0, presolve=True)
+    assert seen == [True, False, True]
+
+
+@settings(max_examples=8, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.01, 0.02, 0.05, 0.1]))
+def test_highs_without_presolve_reaches_the_optimum_it_reaches_with_it(seed, eps):
+    S, W, t, zK, cap = _case(seed, eps)
+    a = rg.highs_case(t, cap, time_limit=60.0)
+    b = rg.highs_case(t, cap, time_limit=60.0, presolve=False)
+    assert a["status"] == b["status"] == "optimal"
+    assert a["weather"] == pytest.approx(b["weather"], rel=1e-9, abs=1e-9)
+    assert b["gap"] == pytest.approx(0.0, abs=1e-9) and b["columns"] == a["columns"]
+
+
+def test_the_grid_has_one_highs_arm_that_presolves_and_one_that_does_not():
+    assert rg.HIGHS_ARMS == {"highs": True, "highs-presolve-off": False}
+    assert rg.SOLVERS == ("capped", "bespoke", "highs", "highs-presolve-off")
 
 
 def test_the_root_record_is_the_first_node():

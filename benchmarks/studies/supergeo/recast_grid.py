@@ -45,6 +45,8 @@ def recast_panel(seed, n=28, scenario="A1", **_):
 
 
 HIGHS_STATUS = {0: "optimal", 1: "time_limit", 2: "infeasible", 3: "unbounded"}
+HIGHS_ARMS = {"highs": True, "highs-presolve-off": False}  # the grid's HiGHS arms: whether each presolves
+SOLVERS = ("capped", "bespoke") + tuple(HIGHS_ARMS)
 
 
 def highs_record(res, seconds, columns):
@@ -58,10 +60,14 @@ def highs_record(res, seconds, columns):
             "mip_nodes": getattr(res, "mip_node_count", None), "seconds": seconds, "columns": columns}
 
 
-def highs_case(table, cap, time_limit, disp=False):
+def highs_case(table, cap, time_limit, disp=False, presolve=True):
     """HiGHS on the budget arm: the exact cover of least weather cost whose sales cost is at most ``cap``,
     over every column of ``table``, at a relative gap of zero and within ``time_limit`` seconds, with HiGHS's
-    own log on standard output when ``disp``. Returns ``highs_record`` of the solve."""
+    own log on standard output when ``disp``. Returns ``highs_record`` of the solve.
+
+    ``presolve`` is HiGHS's own default, on. On these models it is most of the solve: at 40 markets (304,590
+    columns) it took 219 to 241 s of solves of 255 to 322 s and its memory passed 13 GB on one panel, and with
+    it off two of those cells solved in 48 and 215 s within 3.4 GB. The grid runs both."""
     import time
     from scipy.optimize import Bounds, LinearConstraint, milp
     from scipy.sparse import csr_matrix
@@ -74,7 +80,8 @@ def highs_case(table, cap, time_limit, disp=False):
     res = milp(table["weather"], integrality=np.ones(m), bounds=Bounds(0, 1),
                constraints=[LinearConstraint(A, 1, 1),
                             LinearConstraint(csr_matrix(table["kpi"][None, :]), -np.inf, cap)],
-               options={"mip_rel_gap": 0.0, "time_limit": float(time_limit), "disp": bool(disp)})
+               options={"mip_rel_gap": 0.0, "time_limit": float(time_limit), "disp": bool(disp),
+                        "presolve": bool(presolve)})
     return highs_record(res, time.perf_counter() - t, m)
 
 
@@ -171,7 +178,7 @@ def main(argv=None):  # pragma: no cover - the grid run itself, measured by its 
     p.add_argument("--markets", nargs="+", type=int, default=[40, 60, 75])
     p.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     p.add_argument("--eps", nargs="+", type=float, default=[0.01, 0.02, 0.05, 0.1])
-    p.add_argument("--solvers", nargs="+", default=["capped", "bespoke", "highs"])
+    p.add_argument("--solvers", nargs="+", default=["capped", "bespoke", "highs"], choices=SOLVERS)
     p.add_argument("--time-limit", type=float, default=1800.0)
     p.add_argument("--out", default=os.path.join(here, "cover_grid_results"))
     a = p.parse_args(argv)
@@ -265,7 +272,8 @@ def main(argv=None):  # pragma: no cover - the grid run itself, measured by its 
                             os.dup2(hf.fileno(), 1)
                             try:
                                 with contextlib.redirect_stdout(hf):
-                                    rec = highs_case(table, cap, a.time_limit, disp=True)
+                                    rec = highs_case(table, cap, a.time_limit, disp=True,
+                                                     presolve=HIGHS_ARMS[solver])
                             finally:
                                 sys.stdout.flush()
                                 os.dup2(saved, 1)
