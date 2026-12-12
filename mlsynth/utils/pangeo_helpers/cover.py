@@ -111,7 +111,9 @@ CERTIFY_STEP = 0.01
 #: When the two rounds before it predict that the next whole step does not fit what is left of the budget, the round
 #: searches below the cutoff predicted to use this share of it (columns._fit_exponent), so it finishes when its cost
 #: is up to 1.25 times the prediction. A fitted round that is stopped proves what the whole step would have proved
-#: when stopped, nothing, so the share trades the height of the cutoff against the chance of finishing. On seasonal
+#: when stopped, nothing, so the share trades the height of the cutoff against the chance of finishing; and a
+#: fitted round gives up a proof only when the optimum lies between its cutoff and the highest the budget could
+#: finish, ln(1 / CERTIFY_FIT) / ln(ratio) whole steps apart, which a larger share narrows. On seasonal
 #: Q = 2 arms of 40 to 120 geos the log of the cost ratio of consecutive whole steps moved by at most 0.16 from one
 #: step to the next once a step placed 300 nodes (a factor of 1.17), and at a share of 0.5 four fitted rounds cost
 #: between 0.92 and 1.02 times their prediction.
