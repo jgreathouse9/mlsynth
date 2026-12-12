@@ -192,6 +192,16 @@ def check_work_limit(name: str, value) -> Optional[int]:
     return int(value)
 
 
+def check_threads(name: str, value) -> Optional[int]:
+    """``value`` as a thread count for the round schedule (:func:`_rounds`): None (the serial tree) or a positive
+    int. Anything else raises :class:`~mlsynth.exceptions.MlsynthConfigError` naming ``name``."""
+    if value is None:
+        return None
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)) or value < 1:
+        raise MlsynthConfigError(f"{name} must be a positive integer, or None for the serial tree; got {value!r}.")
+    return int(value)
+
+
 _U = 2.0 ** -53
 _ETA = 2.0 ** -1074
 
@@ -1041,9 +1051,7 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
         raise MlsynthConfigError(f"table_entries must be from 0 to 2**40; got {tcap}.")
     lim = check_work_limit("work_limit", work_limit)
     wlim = _WORK_NONE if lim is None else min(lim, _WORK_NONE)
-    if threads is not None and (isinstance(threads, (bool, np.bool_)) or not isinstance(threads, (int, np.integer))
-                                or threads < 1):
-        raise MlsynthConfigError(f"threads must be a positive integer, or None for the serial tree; got {threads!r}.")
+    threads = check_threads("threads", threads)
     prog = cover.new_progress() if progress is None else progress
     base = float(prog[cover.P_TOTAL])
     prog[cover.P_SEARCHES] += 1.0
@@ -1067,7 +1075,7 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
         if threads is None:
             st, upper, pos, nodes, lowest, work = _tree(*args, max(int(PROGRESS_EVERY), 1), *tail, _NONE, _NONE)[:6]
         else:
-            st, upper, pos, nodes, lowest, work = _rounds(int(threads), *args, *tail)
+            st, upper, pos, nodes, lowest, work = _rounds(threads, *args, *tail)
         res = CoverSearch("node_limit" if st else "proved", keep[pos], float(upper),
                           float(min(cover.gap_target(float(upper), float(rel_gap), float(abs_gap)), lowest)),
                           int(nodes), stage="volume", work=int(work))

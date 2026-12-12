@@ -456,6 +456,7 @@ def solve_streamed(
     prepared: Optional[Prepared] = None, borders: Optional[np.ndarray] = None,
     spend_gap: Optional[Tuple[np.ndarray, float]] = None, search_work_limit: Optional[int] = None,
     popmusic_work_limit: Optional[int] = None, certify_work_limit: Optional[int] = None,
+    search_threads: Optional[int] = None,
 ):
     """The design of one arm too large to score whole, from the design ``start`` (groups as
     :meth:`.columns.ColumnPool.candidates` returns them, covering every market once), with a certified lower bound:
@@ -465,7 +466,8 @@ def solve_streamed(
     ``max_columns`` groups (:data:`.columns.MAX_COLUMNS` when None) survive it. On the survivors run the quick search
     (``cover.STREAMED_QUICK_LIMIT`` nodes at most), the proof from the better of its design and ``start`` (when every
     group of ``start`` survives), POPMUSIC and the iterative cutoff, with the node and work limits of ``solve_exact``
-    (a node limit of 0 skips a stage; the quick search has no work limit). ``proof_work``, ``popmusic_work`` and
+    (a node limit of 0 skips a stage; the quick search has no work limit) and its ``search_threads`` for the proof
+    and the certify rounds. ``proof_work``, ``popmusic_work`` and
     ``certify_work`` report each stage's group visits when it ran, and ``search_work`` their total. The design returned is the best found, never worse than ``start``. ``dual_bound`` is
     :math:`\\max(L, \\min(B, U))` for the certificate's bound B over the survivors and the cutoff U; ``status`` is
     ``"optimal"`` when the survivors' proof finished at or below U, else ``"certified_gap"`` with a
@@ -487,7 +489,8 @@ def solve_streamed(
         raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
     args = (unit_indices, Ypre, max_size, start, min_pairs, objective, weights, cov, cov_scales, cov_weights,
             unit_weights, search_node_limit, popmusic_node_limit, certify_node_limit, max_columns, prepared, borders,
-            spend_gap, (search_work_limit, popmusic_work_limit, certify_work_limit))
+            spend_gap, (search_work_limit, popmusic_work_limit, certify_work_limit),
+            vtree.check_threads("search_threads", search_threads))
     if not verbose:
         return _streamed(*args, progress, None)
     cover._check_progress(progress)
@@ -504,9 +507,9 @@ def solve_streamed(
 
 def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights, cov, cov_scales, cov_weights,
               unit_weights, search_node_limit, popmusic_node_limit, certify_node_limit, max_columns, prepared, borders,
-              spend_gap, works, progress, watch: Optional[columns._Watch]):
+              spend_gap, works, threads, progress, watch: Optional[columns._Watch]):
     """:func:`solve_streamed` past its ``verbose`` check, ``works`` the proof's, POPMUSIC's and the certificate's
-    work limits. ``watch`` (a :class:`.columns._Watch`, None when silent)
+    work limits, ``threads`` the proof's and the certificate's thread count (None, the serial tree). ``watch`` (a :class:`.columns._Watch`, None when silent)
     names each search's stage for the lines of its counters."""
     verbose = watch is not None
     begin = watch.begin if verbose else (lambda stage, subproblems=False: None)
@@ -572,7 +575,7 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
             if search_node_limit > 0:
                 begin("proof search")
                 found = columns._search_from(pool, sroot, k, Q, search_node_limit, z_from, rows_from,
-                                             progress=progress, work_limit=search_work)
+                                             progress=progress, work_limit=search_work, threads=threads)
                 info["search_nodes"] += found["nodes"]
                 info["proof_work"] = found["work"]
                 info["search_work"] += found["work"]
@@ -604,7 +607,7 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
                 if certify_node_limit > 0:
                     begin("certificate")
                     cert = columns._certify(pool, sroot, k, Q, z_c, rows_c, certify_node_limit, progress=progress,
-                                            work_limit=certify_work)
+                                            work_limit=certify_work, threads=threads)
                     info["search_nodes"] += cert["nodes"]
                     info["certify_work"] = cert["work"]
                     info["search_work"] += cert["work"]

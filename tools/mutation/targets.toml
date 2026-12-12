@@ -33142,14 +33142,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "threads-of-zero-accepted"
-  find = "                                or threads < 1):\n"
-  replace = "                                or threads < 0):\n"
+  find = "    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)) or value < 1:\n"
+  replace = "    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)) or value < 0:\n"
   models = "zero threads accepted and handed to the executor"
 
   [[target.mutant]]
   id = "a-bool-is-a-thread-count"
-  find = "    if threads is not None and (isinstance(threads, (bool, np.bool_)) or not isinstance(threads, (int, np.integer))\n"
-  replace = "    if threads is not None and (not isinstance(threads, (int, np.integer))\n"
+  find = "    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)) or value < 1:\n"
+  replace = "    if not isinstance(value, (int, np.integer)) or value < 1:\n"
   models = "True accepted as one thread"
 
   [[target.mutant]]
@@ -33163,6 +33163,90 @@ timeout = 900.0
   find = "        if value < 1:\n            raise MlsynthConfigError(f\"vtree.{name}"
   replace = "        if value < 0:\n            raise MlsynthConfigError(f\"vtree.{name}"
   models = "a round of zero tasks or a cap of zero nodes accepted, a search that never ends or divides by zero"
+
+[[target]]
+name = "pangeo-search-threads"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_search_threads.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-proof-drops-its-threads"
+  find = "work_limit=work_limit, threads=threads)\n    found ="
+  replace = "work_limit=work_limit)\n    found ="
+  models = "the proof accepting a thread count and running the serial tree"
+
+  [[target.mutant]]
+  id = "certify-drops-its-threads"
+  find = "                           work_limit=wleft, threads=threads)\n"
+  replace = "                           work_limit=wleft)\n"
+  models = "the certify rounds accepting a thread count and running serial trees"
+
+  [[target.mutant]]
+  id = "solve-exact-gives-the-proof-no-threads"
+  find = "work_limit=search_work, threads=threads)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design"
+  replace = "work_limit=search_work)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design"
+  models = "the option validated by the entry point and not handed to the proof"
+
+  [[target.mutant]]
+  id = "solve-exact-gives-certify-no-threads"
+  find = "                        work_limit=certify_work, threads=threads)\n"
+  replace = "                        work_limit=certify_work)\n"
+  models = "the option handed to the proof and not to the certify rounds, the stage a capped proof spends its time in"
+
+  [[target.mutant]]
+  id = "solve-exact-does-not-check-the-count"
+  find = "    threads = vtree.check_threads(\"search_threads\", search_threads)\n"
+  replace = "    threads = search_threads\n"
+  models = "a bad count reaching the tree unchecked, refused there under another name after the scoring and the root LP have run"
+
+[[target]]
+name = "pangeo-search-threads-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_search_threads.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-streamed-proof-drops-its-threads"
+  find = "progress=progress, work_limit=search_work, threads=threads)"
+  replace = "progress=progress, work_limit=search_work)"
+  models = "the streamed path's proof running the serial tree whatever the option says"
+
+  [[target.mutant]]
+  id = "the-streamed-certificate-drops-its-threads"
+  find = "work_limit=certify_work, threads=threads)"
+  replace = "work_limit=certify_work)"
+  models = "the streamed path's certify rounds running serial trees whatever the option says"
+
+  [[target.mutant]]
+  id = "the-streamed-path-does-not-check-the-count"
+  find = "            vtree.check_threads(\"search_threads\", search_threads))"
+  replace = "            search_threads)"
+  models = "a bad count accepted at the streamed entry point"
+
+[[target]]
+name = "pangeo-search-threads-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_search_threads.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-pipeline-drops-the-threads"
+  find = "popmusic_work_limit=popmusic_work_limit, search_threads=search_threads)"
+  replace = "popmusic_work_limit=popmusic_work_limit)"
+  models = "the config's thread count stopping at the pipeline, every solve serial"
+
+[[target]]
+name = "pangeo-search-threads-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_search_threads.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-estimator-drops-the-threads"
+  find = "                search_threads=self.config.search_threads,\n"
+  replace = ""
+  models = "the config option accepted and never passed to the design"
 
 [[target]]
 name = "pangeo-stage-work"
