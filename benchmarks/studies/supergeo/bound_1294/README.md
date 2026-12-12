@@ -271,3 +271,26 @@ trees find the optimum from 5% above it. A first version read the reduced
 costs after the library's fixing had compacted the groups and not the costs;
 it placed 30 nodes at 25 markets and returned "proved" at 5% above the optimum
 without finding it.
+
+## Growth of the tree with the cutoff: plain against pair-consistent
+
+`sub_tree.py 40 1 <s> <share>` proves that no design costs less than the root
+bound plus a share of the gap (one tenth of the gap is 1.48% of the root
+bound). Nodes placed at 40 markets, on the probing survivors:
+
+| share of the gap | plain LP tree (s = 0) | subset lift at every node (s = 40) | ratio |
+|---|---|---|---|
+| 0.4 | 45 | 1 | |
+| 0.5 | 96 | 24 | 4.0 |
+| 0.6 | 179 | 45 | 4.0 |
+| 0.7 | 353 | 142 | 2.5 |
+| 0.8 | 627 | 212 | 3.0 |
+| 0.9 | 1,180 | 404 | 2.9 |
+| 1.0 | 1,970 | 777 (107 s in the lifts against 5 s) | 2.5 |
+
+Both trees grow by a factor of 1.7 to 2.1 per tenth of the gap from 0.5 on.
+The pair-consistent bound divides the node count by 2.5 to 4 and leaves the
+growth rate where it was, so it buys about one and a half tenths of the
+gap at any budget, before its cost per node. At 120 markets, where a 1% step
+multiplies the nodes by about 14, a factor of 3 is under half a percent of
+bound.
