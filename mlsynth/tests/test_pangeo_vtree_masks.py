@@ -152,8 +152,10 @@ def test_a_unit_past_the_words_is_refused(build, unit, words):
 @pytest.mark.parametrize("build", _BUILDERS)
 @pytest.mark.parametrize("words", [0, -1])
 def test_no_words_is_refused(build, words):
-    with pytest.raises(MlsynthDataError, match="words"):
-        build(_table([[0, 1]]), words)
+    """Refused for what it is, whatever the table holds: a table of padding alone has no unit to object to."""
+    for mem in (_table([[0, 1]]), np.full((2, 2), -1, dtype=np.int64), np.zeros((0, 2), dtype=np.int64)):
+        with pytest.raises(MlsynthDataError, match="words must be a positive integer"):
+            build(mem, words)
 
 
 # --- properties ---------------------------------------------------------------------------------------------------
