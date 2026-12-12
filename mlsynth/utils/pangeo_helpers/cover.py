@@ -109,10 +109,13 @@ CERTIFY_NODE_LIMIT = 12_000_000
 #: and Q = 2 each 1% step cost 12 to 14 times the nodes of the one before (503, 7,065, 87,963, 1.2 million).
 CERTIFY_STEP = 0.01
 #: When the two rounds before it predict that the next whole step does not fit what is left of the budget, the round
-#: searches below the cutoff predicted to use this share of it (columns._fit_exponent), so it finishes when the
-#: growth is up to 1 / CERTIFY_FIT times the prediction. A larger share proves a higher cutoff when the prediction
-#: holds and nothing when the round is stopped.
-CERTIFY_FIT = 0.5
+#: searches below the cutoff predicted to use this share of it (columns._fit_exponent), so it finishes when its cost
+#: is up to 1.25 times the prediction. A fitted round that is stopped proves what the whole step would have proved
+#: when stopped, nothing, so the share trades the height of the cutoff against the chance of finishing. On seasonal
+#: Q = 2 arms of 40 to 120 geos the log of the cost ratio of consecutive whole steps moved by at most 0.16 from one
+#: step to the next once a step placed 300 nodes (a factor of 1.17), and at a share of 0.5 four fitted rounds cost
+#: between 0.92 and 1.02 times their prediction.
+CERTIFY_FIT = 0.8
 #: Before the proof, and after a proof stopped by its cap holding a different design, POPMUSIC (popmusic.improve)
 #: re-covers clusters of the design's groups exactly, placing at most this many nodes each time (``popmusic_node_limit``
 #: on the exact path; 0 skips it). At 120 geos and Q = 2 it took the start design from 10.033 to 8.991 with the whole

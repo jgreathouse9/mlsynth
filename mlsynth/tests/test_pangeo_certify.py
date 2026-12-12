@@ -260,7 +260,7 @@ def test_a_full_step_predicted_not_to_fit_gives_the_cutoff_predicted_to_use_the_
     e, binding = columns._fit_exponent(_H, (159, None), 3.0)
     assert binding == "nodes" and 2.0 < e < 3.0
     assert 40 * 4 ** (e - 2.0) == pytest.approx(cover.CERTIFY_FIT * 159, rel=1e-12)
-    assert 0 < cover.CERTIFY_FIT < 1
+    assert 0.5 <= cover.CERTIFY_FIT < 1
 
 
 def test_the_growth_is_read_over_the_exponents_of_the_two_rounds():
@@ -282,7 +282,7 @@ def test_no_round_when_the_share_is_at_most_the_last_rounds_count():
     """Every round restarts the tree, so a cutoff above the last one costs more than the last round did."""
     assert columns._fit_exponent(_H, (int(40 / cover.CERTIFY_FIT), None), 3.0) == (None, "nodes")
     e, binding = columns._fit_exponent(_H, (int(40 / cover.CERTIFY_FIT) + 1, None), 3.0)
-    assert binding == "nodes" and 2.0 < e < 2.01
+    assert binding == "nodes" and 2.0 < e < 2.05
 
 
 def test_a_prediction_past_the_range_of_a_double_does_not_fit():
@@ -314,8 +314,8 @@ def test_the_work_budget_is_fitted_as_the_node_budget_is_and_the_lower_cutoff_is
         e, binding = columns._fit_exponent(hist, (150, wleft), 3.0)
         assert e == min(by_nodes, by_work) and binding == ("nodes" if by_nodes < by_work else "work")
     assert by_work < by_nodes
-    assert columns._fit_exponent(hist, (150, 1800), 3.0) == (None, "work")
-    assert columns._fit_exponent(hist, (80, 8000), 3.0) == (None, "nodes")
+    assert columns._fit_exponent(hist, (150, int(900 / cover.CERTIFY_FIT)), 3.0) == (None, "work")
+    assert columns._fit_exponent(hist, (int(40 / cover.CERTIFY_FIT), 8000), 3.0) == (None, "nodes")
 
 
 @settings(max_examples=300, deadline=None)
@@ -359,7 +359,10 @@ def test_property_the_fit_returns_the_full_step_or_a_cutoff_inside_it_that_every
 
 # --- unit: the fitted round in the rounds -------------------------------------------------------------------------
 
-def _scripted():
+def _scripted(set_attr):
+    """The arm the scripted rounds run on. Their node and visit counts are written for a share of one half, which
+    this sets, so the scenarios do not move with ``cover.CERTIFY_FIT``."""
+    set_attr(cover, "CERTIFY_FIT", 0.5)
     n, Q = 12, 2
     _, _, pool, k, root = _arm(3, n, Q)
     rows, z_up = _seed_design(pool, n)
@@ -376,7 +379,7 @@ _DONE = ("none", "proved", 1e300)
 
 
 def test_the_third_round_is_a_full_step_when_it_is_predicted_to_fit(monkeypatch):
-    pool, k, root, rows, z_up, Q, L, step = _scripted()
+    pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), ("none", "node_limit", 0.0, 160)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 210)          # 160 left, the step predicted at 160
     assert trees.calls[2]["best_up"] == columns._up(L * step ** 3) and trees.calls[2]["limit"] == 160
@@ -387,7 +390,7 @@ def test_the_third_round_is_a_full_step_when_it_is_predicted_to_fit(monkeypatch)
 def test_a_full_step_predicted_not_to_fit_is_replaced_by_the_fitted_cutoff(monkeypatch):
     """With 159 nodes left and the step predicted at 160, the third round searches below the fitted cutoff, over the
     groups that cutoff keeps; it finishes, proves its cutoff, and no further round fits what it left."""
-    pool, k, root, rows, z_up, Q, L, step = _scripted()
+    pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), _DONE + (80,)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 209)
     e, _ = columns._fit_exponent(_H, (159, None), 3.0)
@@ -401,7 +404,7 @@ def test_a_full_step_predicted_not_to_fit_is_replaced_by_the_fitted_cutoff(monke
 
 
 def test_a_fitted_round_its_budget_stopped_leaves_the_bound_of_the_round_before(monkeypatch):
-    pool, k, root, rows, z_up, Q, L, step = _scripted()
+    pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), ("none", "node_limit", 0.0, 159)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 209)
     assert out["search"] == "node_limit" and out["lower"] == columns._down(L * step ** 2)
@@ -409,7 +412,7 @@ def test_a_fitted_round_its_budget_stopped_leaves_the_bound_of_the_round_before(
 
 
 def test_a_fitted_round_with_a_leaf_below_its_cutoff_proves_the_leaf(monkeypatch):
-    pool, k, root, rows, z_up, Q, L, step = _scripted()
+    pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     leaf = float(L * step ** 2) * (1 + 1e-6)
     _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), ("none", "proved", leaf, 80)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 209)
@@ -419,7 +422,7 @@ def test_a_fitted_round_with_a_leaf_below_its_cutoff_proves_the_leaf(monkeypatch
 def test_the_whole_step_after_a_fitted_round_is_the_one_it_replaced(monkeypatch):
     """A fitted round that used far less than predicted is followed by the whole step it stood in for, when that is
     now predicted to fit: the grid of whole steps does not move."""
-    pool, k, root, rows, z_up, Q, L, step = _scripted()
+    pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), _DONE + (41,),
                                                 ("none", "node_limit", 0.0, 118)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 209)
@@ -433,7 +436,7 @@ def test_the_round_after_a_fitted_round_is_fitted_from_it(monkeypatch):
     """The fit after a fitted round reads that round's exponent and count. Rounds of 1 and 100 nodes with 9,000
     left give a fitted third round; it uses 2,990, which predicts the whole step past the 6,010 left, and the
     fourth round is fitted again, above the third."""
-    pool, k, root, rows, z_up, Q, L, step = _scripted()
+    pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (1,), _DONE + (100,), _DONE + (2990,),
                                                 ("none", "node_limit", 0.0, 6010)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 9101)
@@ -448,7 +451,7 @@ def test_the_round_after_a_fitted_round_is_fitted_from_it(monkeypatch):
 def test_the_rounds_end_with_budget_left_when_no_cutoff_fits_it(monkeypatch):
     """80 nodes left after rounds of 10 and 40: the step is predicted at 160 and the share of what is left is the
     last round's count, so no third round runs, and the result names the node budget."""
-    pool, k, root, rows, z_up, Q, L, step = _scripted()
+    pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 50 + int(40 / cover.CERTIFY_FIT))
     assert len(trees.calls) == 2 and out["rounds"] == 2 and out["nodes"] == 50 and out["search"] == "node_limit"
@@ -458,7 +461,7 @@ def test_the_rounds_end_with_budget_left_when_no_cutoff_fits_it(monkeypatch):
 def test_the_work_limit_fits_the_round_as_the_node_limit_does(monkeypatch):
     """With nodes to spare and 8,000 visits left where the step is predicted at 8,100, the third round is fitted to
     the visits and handed what is left of them; after it no cutoff fits the visits, and the result names them."""
-    pool, k, root, rows, z_up, Q, L, step = _scripted()
+    pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10, 100), _DONE + (40, 900), _DONE + (80, 4000)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 10**6, work_limit=9000)
     e, binding = columns._fit_exponent([(1.0, (10, 100)), (2.0, (40, 900))], (10**6 - 50, 8000), 3.0)
@@ -471,7 +474,7 @@ def test_the_work_limit_fits_the_round_as_the_node_limit_does(monkeypatch):
 def test_the_round_at_the_incumbent_is_predicted_at_the_incumbents_cutoff(monkeypatch):
     """An incumbent 2.2 steps above the root bound, 100 nodes left after rounds of 10 and 40: the whole step would
     be predicted at 160, the round below the incumbent at 53, so that round runs and proves the design."""
-    pool, k, root, rows, _, Q, L, step = _scripted()
+    pool, k, root, rows, _, Q, L, step = _scripted(monkeypatch.setattr)
     z_up = _at(L, 2.2)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), _DONE + (53,)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 150)
@@ -479,7 +482,7 @@ def test_the_round_at_the_incumbent_is_predicted_at_the_incumbents_cutoff(monkey
 
 
 def test_a_round_at_the_incumbent_predicted_not_to_fit_is_fitted_below_it(monkeypatch):
-    pool, k, root, rows, _, Q, L, step = _scripted()
+    pool, k, root, rows, _, Q, L, step = _scripted(monkeypatch.setattr)
     z_up = _at(L, 2.9)                                     # the round below it is predicted at 139 of 100 left
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), _DONE + (50,)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 150)
@@ -492,7 +495,7 @@ def test_with_a_gap_the_last_round_is_predicted_at_the_gap_target(monkeypatch):
     """An incumbent six steps above the root bound whose gap target is 2.2 steps above it: with 100 nodes left the
     round below the target is predicted at 53 and runs with the gap, where the incumbent's own cutoff would be
     predicted past what is left."""
-    pool, k, root, rows, _, Q, L, step = _scripted()
+    pool, k, root, rows, _, Q, L, step = _scripted(monkeypatch.setattr)
     z_up = L * step ** 6
     rel = float(1 - _at(L, 2.2) / z_up)
     T = columns._cutoff(z_up, (rel, 0.0))
@@ -506,7 +509,7 @@ def test_with_a_gap_the_last_round_is_predicted_at_the_gap_target(monkeypatch):
 def test_a_root_bound_of_zero_keeps_the_whole_steps(monkeypatch):
     """With a root bound of zero every cutoff of the schedule is zero and no exponent places a cutoff, so the
     rounds run as whole steps whatever their counts."""
-    pool, k, root, rows, z_up, Q, _, _ = _scripted()
+    pool, k, root, rows, z_up, Q, _, _ = _scripted(monkeypatch.setattr)
     root0 = dataclasses.replace(root, bound=0.0)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), ("none", "node_limit", 0.0, 60)])
     out = columns._certify(pool, root0, k, Q, z_up, rows, 110)
