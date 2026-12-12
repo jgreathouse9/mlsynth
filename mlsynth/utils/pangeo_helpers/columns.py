@@ -1406,11 +1406,16 @@ def _search_window(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up
 
 
 def _ran_out(cert: dict, node_limit: int, work_limit: Optional[int]) -> str:
-    """Which of the certificate's limits stopped it, for its warning: the work limit when its rounds reached it,
-    else the node limit."""
-    if work_limit is not None and cert["work"] >= work_limit:
-        return f"certify_work_limit ({int(work_limit):,} group visits)"
-    return f"certify_node_limit ({int(node_limit):,} nodes)"
+    """Which of the certificate's limits ended its rounds, and how, for its warning. When the rounds ended because
+    less was left of a limit than the last round used (``cert["unfit"]``, :func:`_fit_exponent`), that limit is
+    named; else a round was stopped, by the work limit when the rounds reached it and by the node limit
+    otherwise."""
+    names = {"nodes": f"certify_node_limit ({int(node_limit):,} nodes)",
+             "work": None if work_limit is None else f"certify_work_limit ({int(work_limit):,} group visits)"}
+    if cert["unfit"] is not None:
+        return f"{names[cert['unfit']]} left too little for a further round"
+    which = "work" if work_limit is not None and cert["work"] >= work_limit else "nodes"
+    return f"{names[which]} ran out"
 
 
 def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int, z_up: Fraction,
@@ -1433,23 +1438,97 @@ def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int
                 stage=res.stage, seconds=time.perf_counter() - t)
 
 
+def _fit_exponent(hist: Sequence[Tuple[float, Tuple[int, int]]], lefts: Tuple[int, Optional[int]],
+                  target: float) -> Tuple[Optional[float], Optional[str]]:
+    """The exponent e of the next certify round's cutoff :math:`L (1 + s)^e`, sized from the two rounds before it.
+
+    ``hist`` holds the finished rounds in order, each ``(e, (nodes, group visits))``; ``lefts`` what is left of the
+    node budget and of the work budget (None for no work limit); ``target`` the exponent of the round the schedule
+    would run next (a whole step, or the incumbent's cutoff when that is nearer). A round stopped by its budget
+    certifies nothing (:func:`_certify`), so the round is sized to finish. For each budget with a limit whose use
+    grew over the last two rounds, from :math:`a` at :math:`e_0` to :math:`b` at :math:`e_1`, the use at e is
+    predicted by the exponential through the two, :math:`b\\,(b/a)^{(e - e_1)/(e_1 - e_0)}` (a prediction past
+    the range of a double counts as past every budget).
+
+    - With fewer than two finished rounds, or when every such budget is predicted to fit ``target`` (use at most
+      what is left), the result is ``(target, None)``.
+    - When less is left of a budget than its last count b, no round can finish (a round restarts the tree, so it
+      costs at least the round below it, whatever it finds), and the result is ``(None, budget)``.
+    - Otherwise each budget predicted not to fit gives the exponent at which it is predicted to use the share
+      :math:`\\phi` (``cover.CERTIFY_FIT``) of what is left of it,
+      :math:`e_1 + (e_1 - e_0) \\ln(\\phi\\,\\mathrm{left}/b) / \\ln(b/a)`, and the result is the lowest of them
+      with the budget that gave it (``"nodes"`` or ``"work"``). It lies strictly between :math:`e_1` and ``target``.
+    - Unless a budget's share is at most its last count, so that it has no such exponent above :math:`e_1`: the
+      result is then ``(target, None)``, the whole step tried with what is left.
+
+    The prediction is of a round that finds no design. A round whose cutoff is above the optimum finds it and
+    ends once every design below it is excluded, which costs about what a round at the optimum's own cutoff
+    would: less than predicted, and within the budget whenever the optimum is below the budget's critical cutoff.
+    A fitted round finishes the same way when the optimum is below its cutoff, so the fitted round gives up a
+    proof only when the optimum lies between its cutoff and the critical one, :math:`\\ln(1/\\phi)/\\ln(b/a)`
+    whole steps apart; and where no cutoff fits the share, the whole step is the only round that can find it. On
+    the 40-geo seasonal arm with 20,000 nodes the seventeenth step was predicted at 7,394 nodes with 5,870 left,
+    found the optimum and proved it with 5,196.
+
+    The prediction is exact where the use grows by a fixed ratio a step, and a whole step is then taken exactly
+    when it fits. Elsewhere it can miss either way: a round predicted to fit can be stopped, and a whole step
+    predicted not to fit might have fitted. The cutoff sought is the critical cost of a budget in Helmert,
+    Lattimore, Lelis, Orseau and Sturtevant (Iterative Budgeted Exponential Search, IJCAI 2019; arXiv:1907.13062v1,
+    Section 3, p. 3): the least limit a depth-first search does not finish within the budget. They find it by an
+    exponential then a binary search over searches stopped at the budget (their Algorithm 2, p. 5), which assumes
+    no law of growth and costs several stopped searches; the fit here reads it off two finished rounds and costs
+    none."""
+    if len(hist) < 2:
+        return target, None
+    (e0, used0), (e1, used1) = hist[-2:]
+    span = e1 - e0
+    fit, binding, whole = None, None, False
+    for name, a, b, left in zip(("nodes", "work"), used0, used1, lefts):
+        if left is None or not b > a > 0:
+            continue
+        try:
+            need = b * (b / a) ** ((target - e1) / span)
+        except OverflowError:                        # a steep ratio over a short span: past every budget
+            need = math.inf
+        if need <= left:
+            continue
+        if left < b:
+            return None, name
+        room = cover.CERTIFY_FIT * left
+        if room <= b:
+            whole = True
+            continue
+        e = e1 + span * math.log(room / b) / math.log(b / a)
+        if fit is None or e < fit:
+            fit, binding = e, name
+    return (target, None) if whole or fit is None else (fit, binding)
+
+
 def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, rows: Sequence[int], node_limit: int,
              progress=None, gap=(0.0, 0.0), work_limit: Optional[int] = None) -> dict:
-    """The iterative cutoff after a proof stopped by its cap: round i runs the volume-bound tree
-    (:func:`.vtree.search`) below the cutoff :math:`U_i = L (1 + s)^i` (L the root bound, s ``cover.CERTIFY_STEP``),
-    the last cutoff capped at the incumbent's upper bound ``z_up``, over the groups :math:`U_i` cannot exclude
-    (:math:`\\bar c \\le U_i - L`), each round with what the earlier ones left of ``node_limit`` nodes and of
-    ``work_limit`` group visits (None for no work limit; :func:`.vtree.search`), the rounds ending at whichever runs
-    out first (Lichau, Dupas and Francois, Ann. Oper. Res. 366 (2026), p. 1196, raise a cutoff the same way).
+    """The iterative cutoff after a proof stopped by its cap: each round runs the volume-bound tree
+    (:func:`.vtree.search`) below a cutoff :math:`U = L (1 + s)^e` (L the root bound, s ``cover.CERTIFY_STEP``),
+    capped at the incumbent's upper bound ``z_up``, over the groups U cannot exclude (:math:`\\bar c \\le U - L`),
+    each round with what the earlier ones left of ``node_limit`` nodes and of ``work_limit`` group visits (None for
+    no work limit; :func:`.vtree.search`) (Lichau, Dupas and Francois, Ann. Oper. Res. 366 (2026), p. 1196, raise a
+    cutoff the same way).
 
-    A round that ends with no design proves every design costs at least the lesser of :math:`U_i` and the tree's
-    lowest leaf lower bound: a pruned node's bound is at least the double at or above :math:`U_i`, and a leaf it
-    reached and kept no design from has its own lower bound. The next round starts from it. A round that ends with
-    a design proves that design optimal, since it searched every design below :math:`U_i` (the round capped at
-    ``z_up`` is the plain proof), and ends the rounds; so does a round stopped by the budget, which keeps any design
-    it found and leaves the bound of the last finished round. Each round costs more than the one before (at 120
-    geos and Q = 2 a 1% step took 12 to 14 times the nodes), so the bound proved rises fast while far below the
-    optimum and stalls near it.
+    The first two rounds are the whole steps e = 1 and e = 2. From the third on, the next whole step i (or the
+    incumbent's cutoff, when that is nearer) is taken when the two rounds before it predict that it fits what is
+    left of both budgets; otherwise the round searches below the fitted cutoff between the last one proved and
+    that step (:func:`_fit_exponent`), after which the same whole step is next again, or, when no cutoff fits
+    the share of what is left, tries the whole step all the same; and when less is left of a budget than the last
+    round used, the rounds end with budget left. With a root bound of zero every cutoff is zero, and the rounds
+    are whole steps.
+
+    A round that ends with no design proves every design costs at least the lesser of U and the tree's lowest leaf
+    lower bound: a pruned node's bound is at least the double at or above U, and a leaf it reached and kept no
+    design from has its own lower bound. The next round starts from it. A round that ends with a design proves
+    that design optimal, since it searched every design below U (the round capped at ``z_up`` is the plain proof),
+    and ends the rounds; so does a round stopped by the budget, which keeps any design it found and leaves the
+    bound of the last finished round. Each round costs more than the one before (at 120 geos and Q = 2 a 1% step
+    took 12 to 14 times the nodes), so the bound proved rises fast while far below the optimum and stalls near it,
+    and a whole step started with too little left would spend it all and prove nothing.
 
     With a ``gap`` (relative, absolute), the last round is the one whose cutoff reaches the incumbent's gap target
     T (:func:`_cutoff`): it searches below T with the gap (:func:`.vtree.search`), so a design within the gap
@@ -1457,20 +1536,36 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
 
     Returns ``search`` (``"proved"`` or ``"node_limit"``), the best design's ``rows``, ``lower`` (a rigorous lower
     bound on every design, rounded down; the root bound when no round finished), ``cutoff`` (the highest cutoff a
-    finished round proved, or the root bound), ``rounds``, ``nodes``, ``work`` (the rounds' group visits), ``kept``
-    (the last round's groups), ``stage="certify"`` and ``seconds``."""
+    finished round proved, or the root bound), ``rounds``, ``fitted`` (the rounds run below a fitted cutoff),
+    ``unfit`` (``"nodes"`` or ``"work"`` when the rounds ended because less was left of that budget than the last
+    round used, else None), ``nodes``, ``work`` (the rounds' group visits), ``kept`` (the last round's groups),
+    ``stage="certify"`` and ``seconds``."""
     t = time.perf_counter()
     work_limit = vtree.check_work_limit("work_limit", work_limit)
     wleft = None if work_limit is None else work_limit
     L = Fraction(root.bound)
+    step = 1 + Fraction(cover.CERTIFY_STEP)
     best_rows = np.asarray(rows, dtype=np.int64)
     best_up = Fraction(z_up)
     lower = cutoff = L
     left, nodes, work, rounds, kept, i = int(node_limit), 0, 0, 0, 0, 1
+    hist: List[Tuple[float, Tuple[int, int]]] = []
+    fitted, unfit = 0, None
     status = "node_limit"
     while left > 0 and (wleft is None or wleft > 0):
-        U = L * (1 + Fraction(cover.CERTIFY_STEP)) ** i
+        U = L * step ** i
         T = _cutoff(best_up, gap)
+        e = target = float(i)
+        if L > 0:
+            if U >= T:
+                target = math.log(float(T / L)) / math.log(float(step))
+            e, binding = _fit_exponent(hist, (left, wleft), target)
+            if e is None:
+                unfit = binding
+                break
+            if e < target:
+                U = L * Fraction(float(step) ** e)
+                fitted += 1
         last = U >= T
         if last:
             U = best_up
@@ -1496,9 +1591,12 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
             cutoff = U
             break
         lower = cutoff = min(U, Fraction(float(res.lower)))
-        i += 1
-    return dict(search=status, rows=best_rows, lower=_down(lower), cutoff=_down(cutoff), rounds=rounds, nodes=nodes,
-                work=work, kept=kept, stage="certify", seconds=time.perf_counter() - t)
+        hist.append((e, (int(res.nodes), int(res.work))))
+        if e == target:
+            i += 1
+    return dict(search=status, rows=best_rows, lower=_down(lower), cutoff=_down(cutoff), rounds=rounds,
+                fitted=fitted, unfit=unfit, nodes=nodes, work=work, kept=kept, stage="certify",
+                seconds=time.perf_counter() - t)
 
 
 logger = logging.getLogger(__name__)
@@ -1630,11 +1728,13 @@ def solve_exact(
 
     A proof stopped by its cap is followed by the iterative cutoff (:func:`_certify`), placing at most
     ``certify_node_limit`` groups (``cover.CERTIFY_NODE_LIMIT`` when None). When its rounds prove the design, it is
-    returned as above. When they run out first, the best design is returned with no MIP: ``search`` is
-    ``"certified"``, ``status`` ``"certified_gap"``, ``dual_bound`` the highest bound the rounds proved and
-    ``mip_gap`` the gap from the design's upper bound to it, and a :class:`.structures.PangeoCertifiedGapWarning`
-    names the arm's gap. ``certify_rounds`` and ``certify_nodes`` report the rounds. ``certify_node_limit=0``
-    leaves a capped proof to the MIP loop.
+    returned as above. When they end first (a round was stopped by a limit, or no further round was predicted to
+    fit what a limit left), the best design is returned with no MIP: ``search`` is ``"certified"``, ``status``
+    ``"certified_gap"``, ``dual_bound`` the highest bound the rounds proved and ``mip_gap`` the gap from the
+    design's upper bound to it, and a :class:`.structures.PangeoCertifiedGapWarning` names the arm's gap, the limit
+    and which of the two ended the rounds. ``certify_rounds`` and ``certify_nodes`` report the rounds, and
+    ``certify_fitted`` how many of them searched below a cutoff fitted to a budget. ``certify_node_limit=0`` leaves
+    a capped proof to the MIP loop.
 
     The proof, POPMUSIC and the certificate each also stop at a work limit, whichever of their two limits comes
     first: ``search_work_limit``, ``popmusic_work_limit`` and ``certify_work_limit``, in group visits (the groups the
@@ -1886,7 +1986,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         say("certificate: %s, %d rounds, %s nodes, lower bound %.10g, %.2f s", cert["search"], cert["rounds"],
             f"{cert['nodes']:,}", float(cert["lower"]), cert["seconds"])
         info["search_nodes"] += cert["nodes"]
-        info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"])
+        info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"], certify_fitted=cert["fitted"])
         if cert["search"] == "proved":
             info.update(search="proved", search_start=start)
             return proved(cert, solves, mip_secs)
@@ -1896,7 +1996,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         limit = _ran_out(cert, certify_node_limit, certify_work)
         warnings.warn(
             f"PANGEO: the exact design of an arm of {n} markets is returned within a certified gap of "
-            f"{d['mip_gap']:.2%} of its cost (dual bound {d['dual_bound']:.6g}): {limit} ran out before the proof "
+            f"{d['mip_gap']:.2%} of its cost (dual bound {d['dual_bound']:.6g}): {limit} before the proof "
             f"finished.",
             PangeoCertifiedGapWarning, stacklevel=3)
         return chosen, d

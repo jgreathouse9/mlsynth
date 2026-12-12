@@ -105,9 +105,19 @@ VOLUME_NODE_LIMIT = 5_000_000
 #: on the exact path; 0 leaves the capped proof to the MIP loop). At 120 geos and Q = 2 a node costs about 160 us, so
 #: this is about 30 minutes; there the rounds proved +4.06% over the root bound within 1.3 million nodes.
 CERTIFY_NODE_LIMIT = 12_000_000
-#: The iterative cutoff's step: round i searches below the root bound times (1 + CERTIFY_STEP)^i. At 120 geos and
-#: Q = 2 each 1% step cost 12 to 14 times the nodes of the one before (503, 7,065, 87,963, 1.2 million).
+#: The iterative cutoff's whole step: step i searches below the root bound times (1 + CERTIFY_STEP)^i. At 120 geos
+#: and Q = 2 each 1% step cost 12 to 14 times the nodes of the one before (503, 7,065, 87,963, 1.2 million).
 CERTIFY_STEP = 0.01
+#: When the two rounds before it predict that the next whole step does not fit what is left of the budget, the round
+#: searches below the cutoff predicted to use this share of it (columns._fit_exponent), so it finishes when its cost
+#: is up to 1.25 times the prediction. A fitted round that is stopped proves what the whole step would have proved
+#: when stopped, nothing, so the share trades the height of the cutoff against the chance of finishing; and a
+#: fitted round gives up a proof only when the optimum lies between its cutoff and the highest the budget could
+#: finish, ln(1 / CERTIFY_FIT) / ln(ratio) whole steps apart, which a larger share narrows. On seasonal
+#: Q = 2 arms of 40 to 120 geos the log of the cost ratio of consecutive whole steps moved by at most 0.16 from one
+#: step to the next once a step placed 300 nodes (a factor of 1.17), and at a share of 0.5 four fitted rounds cost
+#: between 0.92 and 1.02 times their prediction.
+CERTIFY_FIT = 0.8
 #: Before the proof, and after a proof stopped by its cap holding a different design, POPMUSIC (popmusic.improve)
 #: re-covers clusters of the design's groups exactly, placing at most this many nodes each time (``popmusic_node_limit``
 #: on the exact path; 0 skips it). At 120 geos and Q = 2 it took the start design from 10.033 to 8.991 with the whole

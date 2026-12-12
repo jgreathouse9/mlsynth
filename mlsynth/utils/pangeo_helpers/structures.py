@@ -191,8 +191,8 @@ class MipSolveReport:
     status : str
         The final status: ``"optimal"`` or ``"optimal_inaccurate"`` from a
         MIP or a finished search, or ``"certified_gap"`` when the exact
-        path's node budget ran out first and the design comes with the gap
-        it certified (``search`` is then ``"certified"``). Other statuses
+        path's certify budget ended its rounds first and the design comes
+        with the gap it certified (``search`` is then ``"certified"``). Other statuses
         raise.
     presolve_retry : bool
         True when the first solve was not optimal and was repeated once with

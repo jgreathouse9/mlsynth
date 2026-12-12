@@ -608,7 +608,8 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
                     info["search_nodes"] += cert["nodes"]
                     info["certify_work"] = cert["work"]
                     info["search_work"] += cert["work"]
-                    info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"])
+                    info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"],
+                                certify_fitted=cert["fitted"])
                     best_rows = np.asarray(cert["rows"], dtype=np.int64)
                     lower_surv = Fraction(cert["lower"])
                     proved = cert["search"] == "proved"
