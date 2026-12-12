@@ -34247,6 +34247,48 @@ timeout = 900.0
   models = "a missing value in a list column is written as the text null, not as a null"
 
   [[target.mutant]]
+  id = "time-limit-never-checked"
+  find = "        if nodes and time_limit is not None and clock() - start >= time_limit:"
+  replace = "        if False:"
+  models = "the wall-time limit accepted and never read, so a grid case runs to its node limit"
+
+  [[target.mutant]]
+  id = "time-limit-stops-the-root"
+  find = "        if nodes and time_limit is not None and clock() - start >= time_limit:"
+  replace = "        if time_limit is not None and clock() - start >= time_limit:"
+  models = "a limit already past stops the search before the root, leaving no design and no bound"
+
+  [[target.mutant]]
+  id = "time-limit-checked-late"
+  find = "        if nodes and time_limit is not None and clock() - start >= time_limit:"
+  replace = "        if nodes and time_limit is not None and clock() - start > time_limit:"
+  models = "one node solved past the limit before the search stops"
+
+  [[target.mutant]]
+  id = "time-limit-stop-not-reported"
+  find = "            stopped = \"time_limit\""
+  replace = "            pass"
+  models = "a search cut off by its clock reported as one that finished"
+
+  [[target.mutant]]
+  id = "node-limit-stop-not-reported"
+  find = "            stopped = \"node_limit\""
+  replace = "            pass"
+  models = "a search cut off by its node limit reported as one that finished"
+
+  [[target.mutant]]
+  id = "time-limit-nonpositive-accepted"
+  find = "    if time_limit is not None and not time_limit > 0:"
+  replace = "    if time_limit is not None and time_limit < 0:"
+  models = "a zero or NaN time limit accepted"
+
+  [[target.mutant]]
+  id = "time-limit-clock-ignored"
+  find = "    clock = time.perf_counter if clock is None else clock"
+  replace = "    clock = time.perf_counter"
+  models = "the caller's clock replaced by the wall clock"
+
+  [[target.mutant]]
   id = "kelley-start-not-passed"
   find = "        return sub(mu, start=min(covers, key=at)[0])"
   replace = "        return sub(mu, start=None)"
@@ -34515,6 +34557,240 @@ timeout = 600.0
   find = "        return design_cost(S, g) if mu is None else design_cost(W, g) + mu * design_cost(S, g)"
   replace = "        return design_cost(S, g) if mu is None else design_cost(W, g)"
   models = "the traced start value leaves out the sales term at the solve's multiplier"
+
+[[target]]
+name = "supergeo-recast-grid"
+module-path = "benchmarks/studies/supergeo/recast_grid.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_recast_grid.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "one-seed-for-every-series"
+  find = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, j), n_control=n - 1)"
+  replace = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, 0), n_control=n - 1)"
+  models = "the KPI and both covariates drawn from one seed, so the three series are one series"
+
+  [[target.mutant]]
+  id = "series-seeds-collide"
+  find = "    return 10 * seed + j + 7"
+  replace = "    return seed + j + 7"
+  models = "panel s's covariates drawn with panel s+1's and s+2's KPI seeds"
+
+  [[target.mutant]]
+  id = "scenario-ignored"
+  find = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, j), n_control=n - 1)"
+  replace = "        wide, _, _, pre = simulate_recast_panel(\"A1\", 0.0, series_seed(seed, j), n_control=n - 1)"
+  models = "every scenario run as the base scenario"
+
+  [[target.mutant]]
+  id = "windows-swapped"
+  find = "    return X[:, :pre], X[:, pre:], np.zeros(n, dtype=int)"
+  replace = "    return X[:, pre:], X[:, :pre], np.zeros(n, dtype=int)"
+  models = "the design fitted on the held-out days"
+
+  [[target.mutant]]
+  id = "one-market-too-many"
+  find = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, j), n_control=n - 1)"
+  replace = "        wide, _, _, pre = simulate_recast_panel(scenario, 0.0, series_seed(seed, j), n_control=n)"
+  models = "a panel of n + 1 markets when n are asked for"
+
+  [[target.mutant]]
+  id = "fixed-count-scenario-admitted"
+  find = "SCENARIOS = (\"A1\", \"A2\", \"A4\")"
+  replace = "SCENARIOS = (\"A1\", \"A2\", \"A3\", \"A4\")"
+  models = "A3 admitted, whose fixed 10 markets override the grid's market count"
+
+  [[target.mutant]]
+  id = "too-few-markets-admitted"
+  find = "    if n < 4:"
+  replace = "    if n < 2:"
+  models = "a panel of two or three markets admitted"
+
+  [[target.mutant]]
+  id = "negative-seed-admitted"
+  find = "    if not 0 <= seed <= MAX_SEED:"
+  replace = "    if not seed <= MAX_SEED:"
+  models = "a negative seed admitted"
+
+  [[target.mutant]]
+  id = "highs-status-names-swapped"
+  find = "HIGHS_STATUS = {0: \"optimal\", 1: \"time_limit\", 2: \"infeasible\", 3: \"unbounded\"}"
+  replace = "HIGHS_STATUS = {0: \"time_limit\", 1: \"optimal\", 2: \"infeasible\", 3: \"unbounded\"}"
+  models = "a solve cut off by its time limit recorded as proved"
+
+  [[target.mutant]]
+  id = "highs-gap-without-a-design"
+  find = "    gap = None if weather is None or bound is None else (weather - bound) / max(abs(weather), 1e-300)"
+  replace = "    gap = None if bound is None else (weather - bound) / max(abs(weather), 1e-300)"
+  models = "a gap computed for a solve that found no design"
+
+  [[target.mutant]]
+  id = "highs-gap-absolute"
+  find = "    gap = None if weather is None or bound is None else (weather - bound) / max(abs(weather), 1e-300)"
+  replace = "    gap = None if weather is None or bound is None else (weather - bound)"
+  models = "HiGHS's gap recorded in weather units while the bespoke gap is relative"
+
+  [[target.mutant]]
+  id = "highs-limit-unchecked"
+  find = "    if not time_limit > 0:\n        raise ValueError(\"time_limit must be positive\")\n    A = cp._cover_matrix(table)"
+  replace = "    A = cp._cover_matrix(table)"
+  models = "HiGHS run with a zero or NaN time limit"
+
+  [[target.mutant]]
+  id = "highs-budget-row-dropped"
+  find = "                            LinearConstraint(csr_matrix(table[\"kpi\"][None, :]), -np.inf, cap)],"
+  replace = "                            LinearConstraint(csr_matrix(table[\"kpi\"][None, :]), -np.inf, np.inf)],"
+  models = "HiGHS solving the weather-only cover, without the sales cap"
+
+  [[target.mutant]]
+  id = "highs-positive-gap"
+  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp),"
+  replace = "               options={\"mip_rel_gap\": 0.05, \"time_limit\": float(time_limit), \"disp\": bool(disp),"
+  models = "HiGHS stopping at a 5% gap and reported as proved"
+
+  [[target.mutant]]
+  id = "highs-log-always-on"
+  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp),"
+  replace = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": True,"
+  models = "HiGHS's log written when nobody asked for it"
+
+  [[target.mutant]]
+  id = "highs-time-limit-ignored"
+  find = "               options={\"mip_rel_gap\": 0.0, \"time_limit\": float(time_limit), \"disp\": bool(disp),"
+  replace = "               options={\"mip_rel_gap\": 0.0, \"disp\": bool(disp),"
+  models = "HiGHS run without the grid's time limit"
+
+  [[target.mutant]]
+  id = "highs-presolve-always-on"
+  find = "                        \"presolve\": bool(presolve)})"
+  replace = "                        \"presolve\": True})"
+  models = "the presolve-off arm run with presolve, so its records repeat the default arm's"
+
+  [[target.mutant]]
+  id = "highs-presolve-off-by-default"
+  find = "def highs_case(table, cap, time_limit, disp=False, presolve=True):"
+  replace = "def highs_case(table, cap, time_limit, disp=False, presolve=False):"
+  models = "HiGHS run without presolve when nobody asked, so the default arm is not HiGHS's default"
+
+  [[target.mutant]]
+  id = "highs-arms-swapped"
+  find = "HIGHS_ARMS = {\"highs\": True, \"highs-presolve-off\": False}"
+  replace = "HIGHS_ARMS = {\"highs\": False, \"highs-presolve-off\": True}"
+  models = "each HiGHS arm recorded under the other's label"
+
+  [[target.mutant]]
+  id = "bespoke-time-limit-dropped"
+  find = "                              time_limit=time_limit, clock=clock)"
+  replace = "                              clock=clock)"
+  models = "the bespoke search run without the grid's time limit"
+
+  [[target.mutant]]
+  id = "bespoke-sales-from-weather"
+  find = "\"sales\": cp.design_cost(S, out[\"design\"]),"
+  replace = "\"sales\": cp.design_cost(W, out[\"design\"]),"
+  models = "the design's sales cost read from the weather series"
+
+  [[target.mutant]]
+  id = "bespoke-root-overwritten"
+  find = "        if not root:\n            root.update(bound=out[\"bound\"], weather=out[\"incumbent_weather\"])"
+  replace = "        root.update(bound=out[\"bound\"], weather=out[\"incumbent_weather\"])"
+  models = "the root's bound and gap replaced by the last node's"
+
+  [[target.mutant]]
+  id = "capped-proved-always"
+  find = "\"nodes\": out[\"proof_nodes\"], \"proved\": out[\"status\"] == \"proved\","
+  replace = "\"nodes\": out[\"proof_nodes\"], \"proved\": True,"
+  models = "a capped run out of time recorded as proved"
+
+  [[target.mutant]]
+  id = "capped-gap-from-the-root"
+  find = "            \"gap\": rel(out[\"weather\"], out[\"bound\"]), \"root_bound\": out[\"root_bound\"],"
+  replace = "            \"gap\": rel(out[\"root_weather\"], out[\"bound\"]), \"root_bound\": out[\"root_bound\"],"
+  models = "the capped record's gap measured from the root's design, not the returned one"
+
+  [[target.mutant]]
+  id = "capped-time-limit-dropped"
+  find = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, trace=trace, clock=clock,"
+  replace = "    out = ct.solve(S, W, table, cap, trace=trace, clock=clock,"
+  models = "the capped arm runs without the grid's time limit"
+
+  [[target.mutant]]
+  id = "capped-trace-dropped"
+  find = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, trace=trace, clock=clock,"
+  replace = "    out = ct.solve(S, W, table, cap, time_limit=time_limit, clock=clock,"
+  models = "the capped arm's events are not written"
+
+  [[target.mutant]]
+  id = "capped-finder-nodes-unrecorded"
+  find = "\"finder_nodes\": out[\"finder_nodes\"]"
+  replace = "\"finder_nodes\": 0"
+  models = "the finder's nodes missing from the grid's record: its work cannot be set against the proof's"
+
+  [[target.mutant]]
+  id = "capped-finder-tries-are-its-moves"
+  find = "\"finder_tries\": out[\"finder_tries\"]"
+  replace = "\"finder_tries\": out[\"finder_moves\"]"
+  models = "the tries recorded as the clusters searched: the retries a cell needed are invisible"
+
+  [[target.mutant]]
+  id = "capped-deep-limit-unrecorded"
+  find = "\"deep_limit\": out[\"deep_limit\"]"
+  replace = "\"deep_limit\": None"
+  models = "the record says no deep pass ran: its two-thread seconds read as one thread's"
+
+  [[target.mutant]]
+  id = "capped-deep-seconds-unrecorded"
+  find = "\"deep_seconds\": out[\"deep_seconds\"]"
+  replace = "\"deep_seconds\": 0.0"
+  models = "the deep pass's seconds missing: the overlap of the two threads cannot be read from the record"
+
+  [[target.mutant]]
+  id = "capped-deep-weather-unrecorded"
+  find = "\"deep_weather\": out[\"deep_weather\"]"
+  replace = "\"deep_weather\": out[\"finder_weather\"]"
+  models = "the deep pass's design missing: what it lowered cannot be read from the record"
+
+  [[target.mutant]]
+  id = "capped-deep-moves-unrecorded"
+  find = "\"deep_moves\": out[\"deep_moves\"]"
+  replace = "\"deep_moves\": 0"
+  models = "the deep pass's clusters missing from the grid's record"
+
+  [[target.mutant]]
+  id = "capped-deep-nodes-unrecorded"
+  find = "\"deep_nodes\": out[\"deep_nodes\"]"
+  replace = "\"deep_nodes\": 0"
+  models = "the deep pass's nodes missing from the grid's record"
+
+  [[target.mutant]]
+  id = "capped-deep-improved-unrecorded"
+  find = "\"deep_improved\": out[\"deep_improved\"]"
+  replace = "\"deep_improved\": 0"
+  models = "the covers the deep pass took missing from the grid's record"
+
+  [[target.mutant]]
+  id = "capped-deep-stopped-unrecorded"
+  find = "\"deep_stopped\": out[\"deep_stopped\"]"
+  replace = "\"deep_stopped\": None"
+  models = "a deep pass the proof ended recorded as run to its end"
+
+  [[target.mutant]]
+  id = "capped-proof-runs-unrecorded"
+  find = "\"proof_runs\": out[\"proof_runs\"]"
+  replace = "\"proof_runs\": 1"
+  models = "a restarted proof recorded as one run"
+
+  [[target.mutant]]
+  id = "capped-proof-nodes-all-unrecorded"
+  find = "\"proof_nodes_all\": out[\"proof_nodes_all\"]"
+  replace = "\"proof_nodes_all\": out[\"proof_nodes\"]"
+  models = "the stopped proof's nodes missing from the grid's record"
+
+  [[target.mutant]]
+  id = "capped-root-gap-is-the-final-gap"
+  find = "\"root_gap\": rel(out[\"root_weather\"], out[\"root_bound\"]),"
+  replace = "\"root_gap\": rel(out[\"weather\"], out[\"bound\"]),"
+  models = "the root gap column repeats the final gap"
 
 [[target]]
 name = "supergeo-capped-tree"

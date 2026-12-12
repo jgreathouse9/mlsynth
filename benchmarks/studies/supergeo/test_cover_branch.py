@@ -228,6 +228,63 @@ def test_a_group_with_no_split_in_one_half_is_blocked():
     assert pool.cost[triple] == pytest.approx(cp.gap_cost(S, c["side_a"], c["side_b"]))
 
 
+def _ticks():
+    """A clock that reads 0, 1, 2, ... on successive calls: one second passes per reading."""
+    count = itertools.count()
+    return lambda: float(next(count))
+
+
+def _bb(seed, eps, **kw):
+    S, W = _small(seed, n=8)
+    t = cp.column_table(S, W)
+    zK, cap = _cap(t, eps)
+    return S, cap, cb.branch_and_bound(lambda cons, trace: cb.table_node(t, cap, cons), cap, **kw)
+
+
+def test_a_time_limit_stops_between_nodes_and_reports_the_open_bound():
+    _, _, full = _bb(4, 0.02)
+    _, _, out = _bb(4, 0.02, time_limit=2.0, clock=_ticks())
+    assert out["nodes"] == 2 and out["stopped"] == "time_limit" and not out["proved"]
+    assert out["open"] > 0
+    assert out["bound"] <= full["weather"] + 1e-9 <= out["weather"] + 2e-9
+
+
+def test_the_root_runs_even_when_the_limit_has_passed():
+    _, _, out = _bb(4, 0.02, time_limit=1e-9, clock=_ticks())
+    assert out["nodes"] == 1 and out["design"] is not None and out["stopped"] == "time_limit"
+
+
+def test_a_search_that_finishes_reports_no_stop():
+    _, _, out = _bb(4, 0.02, time_limit=1e9)
+    assert out["proved"] and out["stopped"] is None
+
+
+def test_a_node_limit_stop_is_reported_as_such():
+    _, _, out = _bb(4, 0.02, node_limit=1)
+    assert out["stopped"] == "node_limit"
+
+
+@pytest.mark.parametrize("limit", [0.0, -1.0, float("nan")])
+def test_branch_and_bound_refuses_a_nonpositive_time_limit(limit):
+    with pytest.raises(ValueError, match="time_limit"):
+        cb.branch_and_bound(lambda cons, trace: None, 1.0, time_limit=limit)
+
+
+@settings(max_examples=25, deadline=None)
+@given(st.integers(0, 2**16), st.sampled_from([0.01, 0.02, 0.05, 0.1]), st.integers(1, 40))
+def test_a_stopped_search_brackets_the_optimum_and_solves_one_node_per_second(seed, eps, limit):
+    """Over panels, caps and limits: a search stopped by its clock solved exactly the nodes the clock allowed
+    (the root, then one per second until the limit), its bound is at most the proved optimum, and its design
+    keeps within the cap at a weather cost no better than that optimum."""
+    _, _, full = _bb(seed, eps)
+    S, cap, out = _bb(seed, eps, time_limit=float(limit), clock=_ticks())
+    tol = 1e-7 * max(1.0, full["weather"])
+    assert out["nodes"] == min(limit, full["nodes"])
+    assert out["bound"] <= full["weather"] + tol <= out["weather"] + 2 * tol
+    assert cp.design_cost(S, out["design"]) <= cap * (1 + 1e-12)
+    assert (out["stopped"] == "time_limit") == (limit < full["nodes"])
+
+
 def _fake(outs):
     calls = []
 

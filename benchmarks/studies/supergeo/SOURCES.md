@@ -1390,3 +1390,50 @@ which has no page numbers.
 - Not cited and not checked: Lubbecke and Desrosiers, Jansson, and Neumaier
   and Shcherbina, still cited in columns.py for column generation and
   rigorous LP bounds; their entries are outstanding.
+
+## Sources of the solver benchmark grid (`recast_grid.py`)
+
+## recast2026geolift
+- Reference: Recast, "geolift-simulation-study" (GitHub repository
+  getrecast/geolift-simulation-study), file `src/R/generate_panels.R` on
+  branch `main` as downloaded on 2026-12-11 (560 lines, SHA-256
+  b9e3819b61facba81da483b02e6308bb76b6d935e01258f5a79d740fb00dbd15). The
+  commit hash was not recorded. The repository had no LICENSE file on that
+  date, so no code from it is copied here.
+- Read: `generate_panels.R` in full, as source text. No other file of the
+  repository was read.
+- Used for:
+  - The form of a panel: Y_cf[i,t] = baseline_i * trend_t * season_t *
+    exp(noise_level * scale_i * ar_noise[i,t]) with scale_i =
+    sqrt(noise_baseline_i / mean(noise_baselines)) (the comment at lines
+    183-185; the code at lines 228-256). Baselines are lognormal with the
+    mean pinned at `baseline_mean` and sorted (lines 136-140); the trend is
+    1 + trend_slope * t (line 228); the season is 1 + amplitude * a
+    day-of-week profile with day 1 a Monday (lines 72, 232); the noise is
+    AR(1) on standard normal innovations (lines 240-245).
+  - The parameter values: 20 control markets, 105 days of which 90 precede
+    treatment, baseline mean 4000 and spread 0.6, trend slope 0.001,
+    seasonal amplitude 0.10, autocorrelation 0.30, noise level 0.20,
+    outlier multiplier 5 (lines 36-95; the autocorrelation is assigned
+    at line 81).
+  - The scenarios: A1 the defaults, A2 the treated market's baseline times
+    5, A3 9 controls, A4 45 days of which 30 precede treatment (lines
+    311-320). In A2 the treated market is the one closest to the median
+    baseline, chosen before the inflation, and the inflation does not enter
+    the noise scale (lines 146-166, 384-389).
+  - The file's own caveat: markets share the trend and the season and
+    differ only in level and noise (lines 17-22).
+- Checks:
+  - The study reads the process through mlsynth's port,
+    `mlsynth.utils.geox_helpers.simulate.simulate_recast_panel`. The port's
+    defaults, scenario table and the order of its steps were compared with
+    the lines above and agree. The port draws from numpy's generator, so
+    its panels follow the same process and are not the R script's panels
+    draw for draw.
+  - What is this study's and not the source's: three independent draws of
+    one scenario as the KPI and two covariates, the market counts 40, 60
+    and 75 (the source fixes 21, or 10 in A3), the design and held-out
+    windows, and the absence of a treatment effect. A3 is left out because
+    the grid varies the market count itself.
+  - The source's Monte Carlo results (bias, coverage, false-positive rates
+    by tool) were not read for this study and nothing here rests on them.
