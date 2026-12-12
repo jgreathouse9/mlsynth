@@ -1,0 +1,12 @@
+[90 s2 start] [    4.5s] n 90 seed 2: 2,676,675 groups, root bound 5.522802
+[90 s2 start] [   10.1s] start design: 7.055323 (27.75% above the root bound), 200,001 nodes
+[90 s2 start] [   10.1s] pass  16:  19 subproblems,   4 skipped,        76 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s2 start] [   10.2s] pass  24:  16 subproblems,   7 skipped,        96 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s2 start] [   10.4s] pass  32:  19 subproblems,   4 skipped,       225 nodes,    0.1 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s2 start] [   10.8s] pass  40:  18 subproblems,   5 skipped,     1,776 nodes,    0.3 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s2 start] [   16.6s] pass  48:  27 subproblems,   6 skipped,    85,687 nodes,    5.3 s,  0 stopped by a cap,  2 covers, cost removed 0.187020
+[90 s2 start] [   32.0s] pass  56:  22 subproblems,   8 skipped,   240,885 nodes,   14.6 s,  0 stopped by a cap,  3 covers, cost removed 0.270025
+[90 s2 start] [   70.7s] pass  64:  24 subproblems,  10 skipped,   596,460 nodes,   37.4 s,  1 stopped by a cap,  3 covers, cost removed 0.311685
+[90 s2 start] [   70.7s] POPMUSIC: 7.055323 -> 6.286594 (10.90% removed; 13.83% above the root bound), 7 passes, 145 subproblems, 44 skipped, 8 covers, 925,205 nodes, 5,000,008,397 visits, 60.6 s
+[90 s2 start] [   70.7s] nodes: 925,205 in all; 2,173 (0.2%) at sizes that took no cover; 275,716 (29.8%) in subproblems that took no cover; 554 (0.1%) in 1 subproblems stopped by a cap (0 of them took a cover); 60,492 (6.5%) after the last cover
+[90 s2 start] [   70.7s] covers: first at 2.6 s (size 48), last at 55.3 s (size 64); sizes that paid: [48, 56, 64]

@@ -1,0 +1,14 @@
+[90 s0 tree] [    4.9s] n 90 seed 0: 2,676,675 groups, root bound 6.398121
+[90 s0 tree] [   19.0s] tree design: 7.060507 (10.35% above the root bound), 200,000 nodes
+[90 s0 tree] [   19.1s] pass  16:  16 subproblems,   7 skipped,        64 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s0 tree] [   19.1s] pass  24:  16 subproblems,   7 skipped,        96 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s0 tree] [   19.3s] pass  32:  17 subproblems,   6 skipped,       136 nodes,    0.1 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s0 tree] [   19.5s] pass  40:  16 subproblems,   7 skipped,       167 nodes,    0.1 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s0 tree] [   19.9s] pass  48:  17 subproblems,   6 skipped,       309 nodes,    0.2 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s0 tree] [   20.7s] pass  56:  15 subproblems,   8 skipped,       750 nodes,    0.4 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s0 tree] [   22.7s] pass  64:  13 subproblems,  10 skipped,    10,938 nodes,    1.4 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s0 tree] [   30.2s] pass  72:  13 subproblems,  12 skipped,    42,398 nodes,    6.3 s,  0 stopped by a cap,  1 covers, cost removed 0.012616
+[90 s0 tree] [   83.5s] pass  80:   6 subproblems,  11 skipped,   508,075 nodes,   52.5 s,  1 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s0 tree] [   83.5s] POPMUSIC: 7.060507 -> 7.047891 (0.18% removed; 10.16% above the root bound), 9 passes, 129 subproblems, 74 skipped, 1 covers, 562,933 nodes, 5,000,000,472 visits, 64.4 s
+[90 s0 tree] [   83.5s] nodes: 562,933 in all; 520,535 (92.5%) at sizes that took no cover; 556,095 (98.8%) in subproblems that took no cover; 291,480 (51.8%) in 1 subproblems stopped by a cap (0 of them took a cover); 542,762 (96.4%) after the last cover
+[90 s0 tree] [   83.5s] covers: first at 4.8 s (size 72), last at 4.8 s (size 72); sizes that paid: [72]

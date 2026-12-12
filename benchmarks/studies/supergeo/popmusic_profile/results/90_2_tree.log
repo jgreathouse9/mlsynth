@@ -1,0 +1,13 @@
+[90 s2 tree] [    5.1s] n 90 seed 2: 2,676,675 groups, root bound 5.522802
+[90 s2 tree] [   15.7s] tree design: 6.253080 (13.22% above the root bound), 200,000 nodes
+[90 s2 tree] [   15.7s] pass  16:  15 subproblems,   8 skipped,        60 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s2 tree] [   15.8s] pass  24:  19 subproblems,   4 skipped,       114 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s2 tree] [   15.9s] pass  32:  16 subproblems,   7 skipped,       139 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s2 tree] [   16.1s] pass  40:  14 subproblems,   9 skipped,       299 nodes,    0.1 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s2 tree] [   16.7s] pass  48:  17 subproblems,   6 skipped,     1,191 nodes,    0.3 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s2 tree] [   18.7s] pass  56:  14 subproblems,   9 skipped,    11,516 nodes,    1.5 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s2 tree] [   41.8s] pass  64:  17 subproblems,   6 skipped,   302,785 nodes,   22.3 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s2 tree] [   70.8s] pass  72:   3 subproblems,   0 skipped,   381,474 nodes,   28.7 s,  1 stopped by a cap,  2 covers, cost removed 0.094797
+[90 s2 tree] [   70.8s] POPMUSIC: 6.253080 -> 6.158283 (1.52% removed; 11.51% above the root bound), 8 passes, 115 subproblems, 49 skipped, 2 covers, 697,578 nodes, 5,000,001,310 visits, 55.0 s
+[90 s2 tree] [   70.8s] nodes: 697,578 in all; 316,104 (45.3%) at sizes that took no cover; 454,534 (65.2%) in subproblems that took no cover; 138,430 (19.8%) in 1 subproblems stopped by a cap (0 of them took a cover); 138,430 (19.8%) after the last cover
+[90 s2 tree] [   70.8s] covers: first at 38.7 s (size 72), last at 44.2 s (size 72); sizes that paid: [72]

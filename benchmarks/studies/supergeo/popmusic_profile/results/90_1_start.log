@@ -1,0 +1,14 @@
+[90 s1 start] [    4.3s] n 90 seed 1: 2,676,675 groups, root bound 3.498910
+[90 s1 start] [    8.6s] start design: 4.505255 (28.76% above the root bound), 200,001 nodes
+[90 s1 start] [    8.7s] pass  16:  19 subproblems,   4 skipped,        76 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s1 start] [    8.8s] pass  24:  18 subproblems,   5 skipped,       108 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s1 start] [    9.0s] pass  32:  20 subproblems,   3 skipped,       219 nodes,    0.1 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s1 start] [    9.2s] pass  40:  14 subproblems,   9 skipped,       734 nodes,    0.1 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s1 start] [   12.9s] pass  48:  23 subproblems,  10 skipped,    55,920 nodes,    3.3 s,  0 stopped by a cap,  2 covers, cost removed 0.103623
+[90 s1 start] [   31.7s] pass  56:  26 subproblems,  10 skipped,   288,747 nodes,   17.9 s,  0 stopped by a cap,  6 covers, cost removed 0.535542
+[90 s1 start] [   35.5s] pass  64:  14 subproblems,   9 skipped,    19,278 nodes,    2.9 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s1 start] [   61.4s] pass  72:  12 subproblems,  11 skipped,   260,105 nodes,   24.9 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s1 start] [   72.8s] pass  80:   1 subproblems,   0 skipped,   131,076 nodes,   11.3 s,  1 stopped by a cap,  0 covers, cost removed 0.000000
+[90 s1 start] [   72.8s] POPMUSIC: 4.505255 -> 3.866090 (14.19% removed; 10.49% above the root bound), 9 passes, 147 subproblems, 61 skipped, 8 covers, 756,263 nodes, 5,000,000,791 visits, 64.2 s
+[90 s1 start] [   72.8s] nodes: 756,263 in all; 411,596 (54.4%) at sizes that took no cover; 507,869 (67.2%) in subproblems that took no cover; 131,076 (17.3%) in 1 subproblems stopped by a cap (0 of them took a cover); 412,437 (54.5%) after the last cover
+[90 s1 start] [   72.8s] covers: first at 2.1 s (size 48), last at 22.2 s (size 56); sizes that paid: [48, 56]

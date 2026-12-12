@@ -3,7 +3,7 @@
 python profile.py <markets> <seed> <start|tree> [out.json]
 
 Runs ``popmusic.improve`` with the estimator's default budgets (1,000,000 nodes, 5e9 group visits) on a seasonal
-Q = 2 arm, from one of two designs:
+Q = 2 arm (or, with FREIGHT=<cargo_data_parallel.csv>, on the n largest airports' freight), from one of two designs:
 start   ``cover.start_design``, the design the exact path hands POPMUSIC by default;
 tree    ``vtree.search`` with no incumbent and 200,000 nodes over the 200 n groups of least reduced cost.
 Every subproblem is recorded through wrappers on ``popmusic.cluster`` and ``vtree.search`` (the library is not
@@ -21,9 +21,30 @@ n, seed, start = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 out = sys.argv[4] if len(sys.argv) > 4 else None
 Q, t0 = 2, time.time()
 def say(msg): print(f"[{time.time() - t0:7.1f}s] {msg}", flush=True)
-panel = make_seasonal_sales_panel(units_per_arm=n, arms=("A",), T=60, seed=seed)
-inp = prepare_pangeo_inputs(df=panel, outcome="sales", arm="arm", unitid="unit", time="time")
-idx = np.asarray(inp.arm_units["A"]); Y = inp.Y[:, :42]
+FREIGHT = os.environ.get("FREIGHT")
+if FREIGHT:
+    # The airport freight arm: ``data/RawData/cargo_data_parallel.csv`` of github.com/jgreathouse9/GSUmetricspolicy
+    # (monthly freight and mail by airport, December 2006 to July 2024; values written as "3,266k" or "1.2m"). The
+    # n airports with every month present and the largest mean, in millions, every month in the window; the seed
+    # is not used.
+    import pandas as pd
+    def value(x):
+        x = str(x).replace(",", "").strip(); unit = {"k": 1e3, "m": 1e6, "b": 1e9}
+        try:
+            return float(x[:-1]) * unit[x[-1].lower()] if x and x[-1].lower() in unit else float(x)
+        except ValueError:
+            return np.nan
+    raw = pd.read_csv(FREIGHT)
+    raw["v"] = raw["freight_mail_value"].map(value); raw["t"] = pd.to_datetime(raw["month_year"], format="%B %Y")
+    wide = raw.pivot_table(index="airport", columns="t", values="v").sort_index(axis=1)
+    wide = wide[wide.notna().all(axis=1)]
+    wide = wide.loc[wide.mean(axis=1).sort_values(ascending=False).index[:n]].sort_index()
+    assert len(wide) == n, f"only {len(wide)} airports with a complete series"
+    idx, Y = np.arange(n), wide.to_numpy(dtype=float) / 1e6
+else:
+    panel = make_seasonal_sales_panel(units_per_arm=n, arms=("A",), T=60, seed=seed)
+    inp = prepare_pangeo_inputs(df=panel, outcome="sales", arm="arm", unitid="unit", time="time")
+    idx = np.asarray(inp.arm_units["A"]); Y = inp.Y[:, :42]
 pool = columns.score_columns(idx, Y, Q); k = columns.min_groups(n, Q, 1); root = columns.root_lp(pool, k)
 say(f"n {n} seed {seed}: {len(pool):,} groups, root bound {float(root.bound):.6f}")
 if start == "start":

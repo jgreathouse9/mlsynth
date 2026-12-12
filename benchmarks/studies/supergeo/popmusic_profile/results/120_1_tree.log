@@ -1,0 +1,15 @@
+[120 s1 tree] [   15.4s] n 120 seed 1: 8,502,550 groups, root bound 4.212842
+[120 s1 tree] [   25.9s] tree design: 4.884859 (15.95% above the root bound), 200,000 nodes
+[120 s1 tree] [   25.9s] pass  16:  24 subproblems,   6 skipped,        96 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s1 tree] [   26.0s] pass  24:  25 subproblems,   5 skipped,       150 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s1 tree] [   26.2s] pass  32:  26 subproblems,   4 skipped,       216 nodes,    0.1 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s1 tree] [   26.7s] pass  40:  23 subproblems,   7 skipped,       281 nodes,    0.2 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s1 tree] [   27.8s] pass  48:  25 subproblems,   5 skipped,       779 nodes,    0.5 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s1 tree] [   30.0s] pass  56:  27 subproblems,   3 skipped,     2,102 nodes,    1.1 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s1 tree] [   36.1s] pass  64:  25 subproblems,   5 skipped,    11,466 nodes,    4.4 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s1 tree] [   63.7s] pass  72:  29 subproblems,  13 skipped,   136,607 nodes,   23.7 s,  0 stopped by a cap,  1 covers, cost removed 0.027494
+[120 s1 tree] [   93.7s] pass  80:  17 subproblems,  13 skipped,   141,539 nodes,   26.3 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s1 tree] [  103.2s] pass  88:   2 subproblems,   0 skipped,    80,359 nodes,    8.9 s,  1 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s1 tree] [  103.2s] POPMUSIC: 4.884859 -> 4.857365 (0.56% removed; 15.30% above the root bound), 10 passes, 223 subproblems, 61 skipped, 1 covers, 373,595 nodes, 5,000,001,965 visits, 77.4 s
+[120 s1 tree] [  103.2s] nodes: 373,595 in all; 236,988 (63.4%) at sizes that took no cover; 285,318 (76.4%) in subproblems that took no cover; 71,471 (19.1%) in 1 subproblems stopped by a cap (0 of them took a cover); 227,873 (61.0%) after the last cover
+[120 s1 tree] [  103.2s] covers: first at 34.7 s (size 72), last at 34.7 s (size 72); sizes that paid: [72]

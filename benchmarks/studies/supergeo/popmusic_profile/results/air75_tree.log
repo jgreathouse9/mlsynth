@@ -1,0 +1,6 @@
+[air75 tree] [    4.4s] n 75 seed 0: 1,285,750 groups, root bound 8492379.059278
+[air75 tree] Traceback (most recent call last):
+[air75 tree]   File "/home/user/mlsynth/benchmarks/studies/supergeo/popmusic_profile/profile.py", line 56, in <module>
+[air75 tree]     assert rows0.size, "no design to start from"
+[air75 tree]            ^^^^^^^^^^
+[air75 tree] AssertionError: no design to start from

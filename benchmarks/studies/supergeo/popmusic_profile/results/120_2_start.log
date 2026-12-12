@@ -1,0 +1,14 @@
+[120 s2 start] [   18.2s] n 120 seed 2: 8,502,550 groups, root bound 6.050297
+[120 s2 start] [   24.0s] start design: 7.153425 (18.23% above the root bound), 200,001 nodes
+[120 s2 start] [   24.0s] pass  16:  21 subproblems,   9 skipped,        84 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s2 start] [   24.1s] pass  24:  22 subproblems,   8 skipped,       132 nodes,    0.0 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s2 start] [   24.3s] pass  32:  26 subproblems,   4 skipped,       208 nodes,    0.1 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s2 start] [   24.6s] pass  40:  22 subproblems,   8 skipped,       223 nodes,    0.1 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s2 start] [   25.6s] pass  48:  23 subproblems,   7 skipped,       381 nodes,    0.4 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s2 start] [   27.1s] pass  56:  21 subproblems,   9 skipped,     1,001 nodes,    0.8 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s2 start] [   32.2s] pass  64:  24 subproblems,   6 skipped,     9,696 nodes,    3.4 s,  0 stopped by a cap,  0 covers, cost removed 0.000000
+[120 s2 start] [   81.9s] pass  72:  32 subproblems,   6 skipped,   384,944 nodes,   45.4 s,  0 stopped by a cap,  1 covers, cost removed 0.019170
+[120 s2 start] [   94.1s] pass  80:   3 subproblems,   0 skipped,   113,410 nodes,   11.6 s,  1 stopped by a cap,  1 covers, cost removed 0.003931
+[120 s2 start] [   94.1s] POPMUSIC: 7.153425 -> 7.130324 (0.32% removed; 17.85% above the root bound), 9 passes, 194 subproblems, 57 skipped, 2 covers, 510,079 nodes, 5,000,018,797 visits, 70.1 s
+[120 s2 start] [   94.1s] nodes: 510,079 in all; 11,725 (2.3%) at sizes that took no cover; 354,837 (69.6%) in subproblems that took no cover; 30,603 (6.0%) in 1 subproblems stopped by a cap (1 of them took a cover); 0 (0.0%) after the last cover
+[120 s2 start] [   94.1s] covers: first at 34.8 s (size 72), last at 70.1 s (size 80); sizes that paid: [72, 80]
