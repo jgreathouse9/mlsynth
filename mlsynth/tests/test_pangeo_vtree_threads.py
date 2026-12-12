@@ -151,6 +151,45 @@ def test_a_task_replays_its_path_whatever_its_cap():
     assert st == 0 or left != [tuple(allow)]
 
 
+def test_a_work_limit_spent_on_the_path_hands_the_task_back_whole():
+    """Unit: a limit reached while the path is replayed does not end the task there, where there is no frontier to
+    report. The replay finishes and the task comes back as its own frontier, the path and every saved candidate."""
+    pool, k, root, opt = _arm(5, 20)
+    keep = np.arange(len(pool))
+    out = _kernel(pool, root, keep, k, opt * 1.3, 40)
+    fdep, fpath, foff, fcand = out[7:]
+    q = int(np.argmax(fdep))
+    path, allow = fpath[q, :fdep[q]].copy(), fcand[foff[q]:foff[q + 1]].copy()
+    st, _, _, nodes, _, work, replayed, fd2, fp2, fo2, fc2 = _kernel(pool, root, keep, k, opt * 1.3, 10**9, path,
+                                                                     allow, work_limit=1)
+    assert st == 1 and nodes == 0 and replayed == fdep[q] and work > 1
+    assert list(fd2) == [fdep[q]] and np.array_equal(fp2[0, :fd2[0]], path)
+    assert sorted(fc2) == sorted(allow)
+
+
+def test_a_stopped_tasks_frontier_takes_its_place_in_the_queue(monkeypatch):
+    """Unit: the queue is depth first. With one task a round, a stopped task's frontier runs before the tasks that
+    were waiting behind it, in the frontier's own order."""
+    seen = []
+    kids = {(): [(1,), (2,)], (1,): [(1, 3), (1, 4)]}
+
+    def fake(*a):
+        path = tuple(int(g) for g in a[-2])
+        seen.append(path)
+        new = kids.get(path, [])
+        fpath = np.zeros((len(new), 3), dtype=np.int64)
+        for q, child in enumerate(new):
+            fpath[q, :len(child)] = child
+        return (1 if new else 0, a[8], _E, 1, np.inf, 1, 0, np.array([len(c) for c in new], dtype=np.int64), fpath,
+                np.arange(len(new) + 1, dtype=np.int64), np.arange(len(new), dtype=np.int64))
+
+    monkeypatch.setattr(vtree, "_tree", fake)
+    _small_rounds(monkeypatch, 1, 5)
+    res = _search(5, 12, 0.3, threads=2)[0]
+    assert seen == [(), (1,), (1, 3), (1, 4), (2,)]
+    assert res.status == "proved" and res.nodes == 5
+
+
 def test_a_task_searches_its_saved_candidates_under_a_lower_bound():
     """Unit: every frontier task of a capped tree, searched to its end under the optimum's bound, and the capped
     tree's own best: the least of them is the optimum. Under that lower bound some task's node branches on another

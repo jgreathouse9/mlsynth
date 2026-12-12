@@ -33101,6 +33101,8 @@ timeout = 900.0
   find = "        for dd in range(d, plen - 1, -1):\n            if cpos[dd] < ncand[dd]:\n                fn += 1\n"
   replace = "        for dd in range(d, -1, -1):\n            if cpos[dd] < ncand[dd]:\n                fn += 1\n"
   models = "the frontier counted from the root instead of the path's end, its sizes out of step with what is written"
+  expected = "survived"
+  accepted-because = "EQUIVALENT. A depth inside the path holds at most one candidate, the path's group, and the task has taken it before it can stop, so cpos equals ncand there and the count from the root adds nothing. The bound at the path's end states the range the frontier covers and skips those depths."
 
   [[target.mutant]]
   id = "the-frontier-loses-its-deepest-entry"
