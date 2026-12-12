@@ -109,8 +109,9 @@ the runs' output in `results/*.log`.
    to 56 at 120 markets take 3.7% and 3.3%. Starting at a larger size
    (jgreathouse9/mlsynth#1327) can return at most that.
 3. The work is at the two or three largest sizes the budget reaches, where one
-   subproblem costs 50M to 1,000M visits: 69 to 81% of the visits at 90
-   markets sit in sizes 64 and up, 84 to 96% at 120 in sizes 72 and up.
+   subproblem costs 50M to 1,000M visits: sizes 64 and up hold 75% of the
+   visits at 90 markets from the start design and 97% from the tree's; sizes
+   72 and up hold 84% and 93% at 120.
 4. The covers are there too. From the start design the sizes that pay are 48
    to 64 at 90 markets and 64 to 72 at 120 (seed 1 at 120 is the exception:
    two covers at 16 and 24, then nothing). From the tree's design they are 72
@@ -127,7 +128,7 @@ the runs' output in `results/*.log`.
    of the visits from the tree's design at 90 markets and no cover.
 7. A cap on one subproblem's visits (jgreathouse9/mlsynth#1330) is the lever
    these tables point to, with the measure changed from nodes to visits: the
-   node cap is 4 to 20 times above the largest tree placed, and visits are
+   node cap is 4 to 23 times above the largest tree a run placed, and visits are
    what the stage runs out of.
 
 ## Limits
