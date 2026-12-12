@@ -218,3 +218,27 @@ The face property of the N operator explains item 3: for a face F of the cube,
 N(P ∩ F) = N(P) ∩ F (Liptak and Tuncel 2003, Lemma 1, p. 321; `SOURCES.md`),
 so the relaxation at a node is the root relaxation with the chosen groups
 fixed at one, and a tree bounded by it branches inside the lifted LP.
+
+## A bound in market space (negative)
+
+A split's cost is `c' K c`, with `K` the Gram matrix of the paths after each
+market's level is removed and `c` the signed half weights (`1/|A|` on A,
+`-1/|B|` on B); `market_sdp.py` checks this against the pool's costs. A design
+is then the n-by-n matrix `Z = sum_g c_g c_g'`, positive semidefinite with zero
+row sums, and the semidefinite relaxations of sum-of-squares clustering apply
+(Peng and Wei, SIAM J. Optim. 18 (2007); Piccialli, Sudoso and Wiegele,
+arXiv:2104.11542v3). Solved with Clarabel through cvxpy:
+
+| markets | `market_sdp.py` (mixed shapes) | `market_sdp_quads.py` (all two against two) | column LP | optimum |
+|---|---|---|---|---|
+| 24 | 1.179 | 1.200; 1.203 with triangle inequalities | 3.095 | 4.534 |
+| 40 | 1.894 | 1.931 | 4.165 | 4.889 |
+
+The relaxation reaches under half of the column LP's bound. Clarabel reported
+the 24-market solves as possibly inaccurate; the distance to the column LP is
+far outside any solver tolerance. The clustering papers read for this
+(listed in `SOURCES.md` when cited) test no instance with clusters of fewer
+than about 11 points, and Chen et al. (arXiv:2301.12044v1, footnote to the MIP
+formulation) report the assignment formulation as much harder to solve than
+the covering one. The page-level locations in those clustering papers were
+collected by a reader pass and have not been re-checked.
