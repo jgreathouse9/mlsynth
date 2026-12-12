@@ -24,6 +24,18 @@ root's design, so the design is lowered first by the library's POPMUSIC schedule
 a cluster of the groups nearest it by centroid, clusters grow by market count, a cluster searched once is not
 searched again) with the same tree on each cluster's markets, under the sales the rest of the design leaves.
 
+Tries. The tree takes a node's children in order of reduced cost, so cover multipliers that differ in the
+thirteenth digit can order two near-tied children either way, and on some clusters one order reaches a better
+cover within 10,000 nodes while the other places 2,000,000 and finds none. A cluster's search is therefore run as
+up to ``TRIES`` tries of ``SUB_LIMIT`` nodes each: the first on the multipliers given, each later one on the
+multipliers moved by a seeded draw of relative size ``JITTER`` (``_jitter``), stopping at the first try that
+proves the cluster or returns a cover. Every try is the exact tree, so a cover taken is within the cap and below
+the cluster's weather whatever the draw. Measured in scratch (one seed of the Recast panels, single-threaded),
+against one try of 2,000,000 nodes: the twelve 40-market cases 166 s for 384 s, with the finder's design at most
+0.6% above the optimum for 2.6%; A1 at 60 markets, caps 1% and 5%, 182 s for 267 s; A1 at 75 markets and the 1%
+cap 565 s for 1,063 s. One try of 50,000 nodes, the same limit with no second order, left A1 at 60 markets and
+the 5% cap 0.3% above its optimum and unproved at 900 s, where four tries proved it in 138 s.
+
 Rigour. Costs are taken as the table gives them. Every sum a decision rests on is bounded outward as the
 library's tree bounds its own (Higham, "Accuracy and Stability of Numerical Algorithms", 2nd ed., SIAM, 2002,
 Lemma 3.1, through ``vtree._low`` and ``vtree._up``): a design is kept when the upper bound of its sales is
@@ -48,7 +60,10 @@ from mlsynth.utils.pangeo_helpers import vtree
 from mlsynth.utils.pangeo_helpers.columns import _linprog
 from mlsynth.utils.pangeo_helpers.vtree import _bound_at, _ETA, _gam, _has, _low, _up, _volume, njit
 
-ALPHA, DELTA, SUB_LIMIT = pm.ALPHA, pm.DELTA, pm.SUB_LIMIT
+ALPHA, DELTA = pm.ALPHA, pm.DELTA
+SUB_LIMIT = 50_000              # nodes one try of a cluster's search may place
+TRIES = 4                       # tries a cluster's search is given
+JITTER = 1e-6                   # size of the draw that moves the multipliers of a later try, relative to their level
 NODE_LIMIT = 200_000_000        # nodes the proof tree may place
 PROGRESS = 16                   # length of a progress array
 (P_NODES, P_UPPER, P_DEPTH, P_DESIGNS, P_OVER, P_IMPROVED, P_SALES_CUTS, P_BOUND_CUTS, P_WORK, P_LOWEST,
@@ -406,24 +421,40 @@ def _sums(x, rows):
     return float(_low(v, a, len(rows))), v, float(_up(v, a, len(rows)))
 
 
+def _jitter(pi, rng, scale=JITTER):
+    """The multipliers ``pi`` each moved by a draw of ``rng``, uniform within ``scale`` times their level (the
+    mean of their absolute values, 1 when all are zero), so a multiplier at zero moves like the others. The tree's
+    answer is the same on any multipliers; the draw changes the order near-tied children are taken in."""
+    pi = np.asarray(pi, float)
+    size = np.abs(pi)
+    level = float(size.mean()) if size.any() else 1.0
+    return pi + scale * level * rng.uniform(-1.0, 1.0, pi.shape)
+
+
 def popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, *, alpha=ALPHA, delta=DELTA,
-             sub_limit=SUB_LIMIT, seed=pm.SEED, trace=None, time_limit=None, clock=None):
+             sub_limit=SUB_LIMIT, tries=TRIES, seed=pm.SEED, trace=None, time_limit=None, clock=None):
     """POPMUSIC under the cap from ``design`` (rows of ``mem``, an exact cover within ``cap``), on the library's
     schedule (``mlsynth.utils.pangeo_helpers.popmusic``): passes at ``alpha`` markets a cluster, then ``delta``
     more each pass while a cluster is smaller than the arm; in a pass every group seeds one cluster
     (``popmusic.cluster`` on the centroids of ``paths``, one row a market), the seeds drawn at random by ``seed``
     from the groups that have not seeded one at this size; a cluster searched before is skipped. Each cluster's
     markets are re-covered by ``search`` over the columns inside them, within the sales the rest of the design
-    leaves under the cap and below the weather of the cluster's groups, placing at most ``sub_limit`` nodes; a
-    cover found replaces them, so the design stays within the cap and its weather only falls. ``time_limit``
-    (seconds by ``clock``, ``time.perf_counter`` by default) is checked before each cluster's search.
+    leaves under the cap and below the weather of the cluster's groups, in up to ``tries`` tries of at most
+    ``sub_limit`` nodes each: the first on ``pi``, each later one on ``pi`` moved by a draw (``_jitter``, from a
+    generator spawned off ``seed``, so the clusters are drawn as one try draws them), ending at the first try
+    that proves the cluster or returns a cover. A cover found replaces the cluster's groups, so the design stays
+    within the cap and its weather only falls. ``time_limit`` (seconds by ``clock``, ``time.perf_counter`` by
+    default) is checked before each cluster's search.
 
-    Returns ``design``, its ``weather`` and ``sales``, ``moves`` (searches run), ``improved`` (covers taken),
-    ``passes`` completed, ``skipped`` clusters and ``stopped`` (None or "time_limit"). ``trace`` receives one
-    "move" event a search and one "pass" event a pass."""
+    Returns ``design``, its ``weather`` and ``sales``, ``moves`` (clusters searched), ``tries`` and ``nodes``
+    (over all of them), ``improved`` (covers taken), ``passes`` completed, ``skipped`` clusters and ``stopped``
+    (None or "time_limit"). ``trace`` receives one "try" event a try, one "move" event a cluster and one "pass"
+    event a pass."""
     alpha, delta, sub_limit = _limit("alpha", alpha), _limit("delta", delta), _limit("sub_limit", sub_limit)
-    if alpha < 2 or delta < 1:
-        raise ValueError(f"alpha must be at least 2 and delta at least 1; got {alpha} and {delta}")
+    tries = _limit("tries", tries)
+    if alpha < 2 or delta < 1 or tries < 1:
+        raise ValueError(f"alpha must be at least 2, delta at least 1 and tries at least 1; got {alpha}, {delta} "
+                         f"and {tries}")
     _time_limit(time_limit)
     paths = np.asarray(paths, float)
     if paths.ndim != 2 or paths.shape[0] != n:
@@ -436,9 +467,10 @@ def popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, *,
     clock = time.perf_counter if clock is None else clock
     start = clock()
     rng = np.random.default_rng(seed)
+    draws = rng.spawn(1)[0]                    # the tries' own stream: the clusters' draws are left as they were
     size = (mem >= 0).sum(1)
     seen = set()
-    moves = improved = passes = skipped = 0
+    moves = improved = passes = skipped = ran = nodes = 0
     stopped = None
     dim = alpha
     while dim < n and stopped is None:
@@ -469,19 +501,35 @@ def popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, *,
             used = _sums(kpi, rest)[2] if rest else 0.0
             room = cap - used
             room = room - (_gam(2) * (abs(cap) + abs(used)) + _ETA)
-            res = search(np.where(mem[sub] >= 0, lab[mem[sub]], -1), weather[sub], kpi[sub], int(units.size), room,
-                         mu, _sums(weather, inside)[0], pi[units], pi_k[units], slack_k, node_limit=sub_limit)
+            inner, below = np.where(mem[sub] >= 0, lab[mem[sub]], -1), _sums(weather, inside)[0]
             moves += 1
             trees += 1
-            took = len(res["design"]) > 0
+            placed = 0
+            for attempt in range(tries):
+                t1 = time.perf_counter()
+                res = search(inner, weather[sub], kpi[sub], int(units.size), room, mu, below,
+                             pi[units] if attempt == 0 else _jitter(pi[units], draws), pi_k[units], slack_k,
+                             node_limit=sub_limit)
+                took = len(res["design"]) > 0
+                placed += res["nodes"]
+                if trace is not None:
+                    trace({"event": "try", "move": moves, "try": attempt, "nodes": res["nodes"],
+                           "status": res["status"], "improved": took, "weather": res["weather"],
+                           "sales_cuts": res["sales_cuts"], "bound_cuts": res["bound_cuts"],
+                           "designs": res["designs"], "seconds": time.perf_counter() - t1})
+                if took or res["status"] == "proved":
+                    break
+            ran += attempt + 1
+            nodes += placed
             if took:
                 des = rest + [int(sub[j]) for j in res["design"]]
                 improved += 1
                 better = True
             if trace is not None:
                 trace({"event": "move", "move": moves, "dim": dim, "markets": int(units.size),
-                       "markets_list": [int(u) for u in units], "columns": int(sub.size), "nodes": res["nodes"],
-                       "status": res["status"], "improved": took, "weather": _sums(weather, des)[1],
+                       "markets_list": [int(u) for u in units], "columns": int(sub.size), "nodes": placed,
+                       "tries": attempt + 1, "status": res["status"], "improved": took,
+                       "weather": _sums(weather, des)[1],
                        "sales_left": float(room), "sales_cuts": res["sales_cuts"],
                        "bound_cuts": res["bound_cuts"], "designs": res["designs"],
                        "seconds": time.perf_counter() - t0})
@@ -493,8 +541,8 @@ def popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, *,
                        "weather": _sums(weather, des)[1], "sales": _sums(kpi, des)[1]})
         dim += delta
     return {"design": np.array(des, dtype=np.int64), "weather": _sums(weather, des)[1],
-            "sales": _sums(kpi, des)[1], "moves": moves, "improved": improved, "passes": passes,
-            "skipped": skipped, "stopped": stopped}
+            "sales": _sums(kpi, des)[1], "moves": moves, "tries": ran, "nodes": nodes, "improved": improved,
+            "passes": passes, "skipped": skipped, "stopped": stopped}
 
 
 def _rows_of(table, index):
@@ -515,7 +563,7 @@ def _positions(row, design):
 
 
 def solve(S, W, table, cap, *, node_limit=NODE_LIMIT, time_limit=None, alpha=ALPHA, delta=DELTA,
-          sub_limit=SUB_LIMIT, seed=pm.SEED, trace=None, clock=None, progress=None):
+          sub_limit=SUB_LIMIT, tries=TRIES, seed=pm.SEED, trace=None, clock=None, progress=None):
     """The budget arm of the sales rows ``S`` and weather rows ``W`` (``table`` their ``column_table``) under
     ``cap``: the root over the groups ``cover_branch``'s filter keeps (its envelope's
     multiplier, bound and design under the cap; ``covariate_paths.OverCap`` when no cover is within the cap), then ``popmusic`` from that design,
@@ -557,11 +605,12 @@ def solve(S, W, table, cap, *, node_limit=NODE_LIMIT, time_limit=None, alpha=ALP
     def left():
         return None if time_limit is None else time_limit - (clock() - start)
     t0 = time.perf_counter()
-    found = {"design": design, "weather": root_weather, "moves": 0, "improved": 0, "stopped": None}
+    found = {"design": design, "weather": root_weather, "moves": 0, "tries": 0, "nodes": 0, "improved": 0,
+             "stopped": None}
     remaining = left()
     if remaining is None or remaining > 0:
         found = popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, alpha=alpha,
-                         delta=delta, sub_limit=sub_limit, seed=seed, trace=trace, time_limit=remaining,
+                         delta=delta, sub_limit=sub_limit, tries=tries, seed=seed, trace=trace, time_limit=remaining,
                          clock=clock)
     finder_seconds = time.perf_counter() - t0
     design = found["design"]
@@ -595,6 +644,7 @@ def solve(S, W, table, cap, *, node_limit=NODE_LIMIT, time_limit=None, alpha=ALP
             "mu": mu, "columns": int(mem.shape[0]), "kept_groups": len(groups), "root_bound": root_bound,
             "root_weather": root_weather, "root_seconds": root_seconds, "finder_seconds": finder_seconds,
             "finder_weather": float(found["weather"]), "finder_moves": found["moves"],
+            "finder_tries": found["tries"], "finder_nodes": found["nodes"],
             "finder_improved": found["improved"], "finder_stopped": found["stopped"],
             "proof_seconds": proof_seconds, "proof_nodes": proof["nodes"],
             "proof_improved": proof["improvements"], "seconds": root_seconds + finder_seconds + proof_seconds}

@@ -34521,3 +34521,105 @@ timeout = 900.0
   find = "        cost = weather + mu * kpi\n"
   replace = "        cost = weather\n"
   models = "the tree bounds W while the target allows W + mu cap: valid but the node cut is the weather-only one"
+
+  [[target.mutant]]
+  id = "finder-tries-once"
+  find = "            for attempt in range(tries):\n"
+  replace = "            for attempt in range(1):\n"
+  models = "the tries dropped: a cluster's search that runs out of nodes is not run again under another order, the fragile single try this change replaced"
+
+  [[target.mutant]]
+  id = "finder-retries-on-the-same-multipliers"
+  find = "pi[units] if attempt == 0 else _jitter(pi[units], draws), pi_k[units]"
+  replace = "pi[units], pi_k[units]"
+  models = "every try on the same multipliers: the same tree placed again, the node budget spent TRIES times for one order"
+
+  [[target.mutant]]
+  id = "finder-jitters-the-first-try"
+  find = "pi[units] if attempt == 0 else _jitter(pi[units], draws)"
+  replace = "pi[units] if attempt < 0 else _jitter(pi[units], draws)"
+  models = "the first try on moved multipliers: a finder of one try no longer the search on the multipliers given"
+
+  [[target.mutant]]
+  id = "finder-keeps-trying-after-a-proof"
+  find = "                if took or res[\"status\"] == \"proved\":\n"
+  replace = "                if took:\n"
+  models = "a cluster proved optimal is searched again TRIES - 1 times for nothing"
+
+  [[target.mutant]]
+  id = "finder-keeps-trying-after-a-design"
+  find = "                if took or res[\"status\"] == \"proved\":\n"
+  replace = "                if res[\"status\"] == \"proved\":\n"
+  models = "a cover found at the node limit is thrown away by the next try, which starts from the same upper bound and may find none"
+
+  [[target.mutant]]
+  id = "finder-draws-from-the-clusters-stream"
+  find = "    draws = rng.spawn(1)[0]"
+  replace = "    draws = rng"
+  models = "the tries' draws taken from the generator that picks the seeds: the clusters searched change with the number of tries run"
+
+  [[target.mutant]]
+  id = "jitter-leaves-zeros-alone"
+  find = "    return pi + scale * level * rng.uniform(-1.0, 1.0, pi.shape)\n"
+  replace = "    return pi * (1.0 + scale * rng.uniform(-1.0, 1.0, pi.shape))\n"
+  models = "a draw relative to each multiplier: one at zero stays at zero, so ties among markets with zero multipliers are never reordered"
+
+  [[target.mutant]]
+  id = "jitter-level-of-the-largest"
+  find = "    level = float(size.mean()) if size.any() else 1.0\n"
+  replace = "    level = float(size.max()) if size.any() else 1.0\n"
+  models = "the draw scaled by the largest multiplier, not their level: one outlying market sets the size of every move"
+
+  [[target.mutant]]
+  id = "jitter-of-nothing-when-all-are-zero"
+  find = "    level = float(size.mean()) if size.any() else 1.0\n"
+  replace = "    level = float(size.mean()) if size.any() else 0.0\n"
+  models = "all-zero multipliers left unmoved: every try is the same tree"
+
+  [[target.mutant]]
+  id = "finder-counts-the-last-trys-nodes"
+  find = "                placed += res[\"nodes\"]\n"
+  replace = "                placed = res[\"nodes\"]\n"
+  models = "the nodes of the earlier tries go unreported: the finder's work reads as one try's"
+
+  [[target.mutant]]
+  id = "finder-counts-one-try-a-cluster"
+  find = "            ran += attempt + 1\n"
+  replace = "            ran += 1\n"
+  models = "the tries run go unreported"
+
+  [[target.mutant]]
+  id = "finder-accepts-no-tries"
+  find = " or tries < 1:\n"
+  replace = ":\n"
+  models = "tries = 0 accepted: no search runs and the move has no result to read"
+
+  [[target.mutant]]
+  id = "finder-defaults-to-one-try"
+  find = "TRIES = 4 "
+  replace = "TRIES = 1 "
+  models = "the default back at one try: at 50,000 nodes that left A1 at 60 markets and the 5% cap unproved at 900 s"
+
+  [[target.mutant]]
+  id = "finder-defaults-to-the-librarys-limit"
+  find = "SUB_LIMIT = 50_000 "
+  replace = "SUB_LIMIT = 2_000_000 "
+  models = "the default back at 2,000,000 nodes a try: node-limit searches took 216M of the finder's 320M nodes at 40 markets"
+
+  [[target.mutant]]
+  id = "solve-drops-the-tries"
+  find = "sub_limit=sub_limit, tries=tries, seed=seed"
+  replace = "sub_limit=sub_limit, seed=seed"
+  models = "solve's tries setting ignored: the finder runs at its default whatever the caller asked"
+
+  [[target.mutant]]
+  id = "solve-reports-no-finder-nodes"
+  find = "\"finder_nodes\": found[\"nodes\"]"
+  replace = "\"finder_nodes\": 0"
+  models = "the finder's nodes missing from the record the grid keeps"
+
+  [[target.mutant]]
+  id = "solve-reports-no-finder-tries"
+  find = "\"finder_tries\": found[\"tries\"]"
+  replace = "\"finder_tries\": 0"
+  models = "the finder's tries missing from the record the grid keeps"
