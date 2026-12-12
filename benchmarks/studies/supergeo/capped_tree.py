@@ -36,6 +36,20 @@ against one try of 2,000,000 nodes: the twelve 40-market cases 166 s for 384 s, 
 cap 565 s for 1,063 s. One try of 50,000 nodes, the same limit with no second order, left A1 at 60 markets and
 the 5% cap 0.3% above its optimum and unproved at 900 s, where four tries proved it in 138 s.
 
+Deep pass. Four tries of 50,000 nodes end some clusters short of a cover that one search of 2,000,000 nodes
+reaches: on A2 at 60 markets and the 5% cap the tries end 0.24% above the optimum and the proof does not finish
+in 900 s, where one deep search a cluster ended 0.10% above and the proof took 75 s. A deep pass over every
+cluster costs minutes where the tries had reached the optimum (373 s on A1 at 75 markets and the 1% cap, whose
+proof places 25 million nodes), so neither order of pass and proof serves both panels. ``solve`` starts the proof
+from the tries' design on a thread of its own and runs the deep pass (``DEEP_LIMIT`` nodes, one try a cluster)
+beside it: a proof that ends proved stops the pass, and a pass that lowers the design stops the proof, which runs
+once more from the lower design. Measured in scratch (one seed of the Recast panels, wall time, two threads
+while the pass and the proof overlap): A2 at 60 markets and the 5% cap 388 s (408 s with one deep search a
+cluster and no tries); A2 at 60 markets and the 1% cap 72 s (88 s with the tries alone); A1 at 75 markets and
+the 1% cap 589 s (627 s with the tries alone, 1,002 s with the pass run before the proof); A1 at 40 markets and
+the 1% and 10% caps 10.8 s and 21.9 s (12.0 s and 22.6 s with the tries alone). Four tries of 500,000 nodes in
+place of the one deep search left A2 at 60 markets and the 5% cap unproved at 900 s.
+
 Rigour. Costs are taken as the table gives them. Every sum a decision rests on is bounded outward as the
 library's tree bounds its own (Higham, "Accuracy and Stability of Numerical Algorithms", 2nd ed., SIAM, 2002,
 Lemma 3.1, through ``vtree._low`` and ``vtree._up``): a design is kept when the upper bound of its sales is
@@ -64,6 +78,7 @@ ALPHA, DELTA = pm.ALPHA, pm.DELTA
 SUB_LIMIT = 50_000              # nodes one try of a cluster's search may place
 TRIES = 4                       # tries a cluster's search is given
 JITTER = 1e-6                   # size of the draw that moves the multipliers of a later try, relative to their level
+DEEP_LIMIT = 2_000_000          # nodes a cluster's one search may place in the pass beside the proof
 NODE_LIMIT = 200_000_000        # nodes the proof tree may place
 PROGRESS = 16                   # length of a progress array
 (P_NODES, P_UPPER, P_DEPTH, P_DESIGNS, P_OVER, P_IMPROVED, P_SALES_CUTS, P_BOUND_CUTS, P_WORK, P_LOWEST,
@@ -432,7 +447,8 @@ def _jitter(pi, rng, scale=JITTER):
 
 
 def popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, *, alpha=ALPHA, delta=DELTA,
-             sub_limit=SUB_LIMIT, tries=TRIES, seed=pm.SEED, trace=None, time_limit=None, clock=None):
+             sub_limit=SUB_LIMIT, tries=TRIES, seed=pm.SEED, trace=None, time_limit=None, clock=None,
+             stop=None):
     """POPMUSIC under the cap from ``design`` (rows of ``mem``, an exact cover within ``cap``), on the library's
     schedule (``mlsynth.utils.pangeo_helpers.popmusic``): passes at ``alpha`` markets a cluster, then ``delta``
     more each pass while a cluster is smaller than the arm; in a pass every group seeds one cluster
@@ -444,12 +460,13 @@ def popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, *,
     generator spawned off ``seed``, so the clusters are drawn as one try draws them), ending at the first try
     that proves the cluster or returns a cover. A cover found replaces the cluster's groups, so the design stays
     within the cap and its weather only falls. ``time_limit`` (seconds by ``clock``, ``time.perf_counter`` by
-    default) is checked before each cluster's search.
+    default) and ``stop`` (an array; a nonzero first entry ends the finder) are checked before each cluster's
+    search.
 
     Returns ``design``, its ``weather`` and ``sales``, ``moves`` (clusters searched), ``tries`` and ``nodes``
     (over all of them), ``improved`` (covers taken), ``passes`` completed, ``skipped`` clusters and ``stopped``
-    (None or "time_limit"). ``trace`` receives one "try" event a try, one "move" event a cluster and one "pass"
-    event a pass."""
+    (None, "time_limit" or "stopped", by the flag). ``trace`` receives one "try" event a try, one "move" event a
+    cluster and one "pass" event a pass."""
     alpha, delta, sub_limit = _limit("alpha", alpha), _limit("delta", delta), _limit("sub_limit", sub_limit)
     tries = _limit("tries", tries)
     if alpha < 2 or delta < 1 or tries < 1:
@@ -489,6 +506,9 @@ def popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, *,
                 continue
             if time_limit is not None and clock() - start >= time_limit:
                 stopped = "time_limit"
+                break
+            if stop is not None and stop[0] != 0:
+                stopped = "stopped"
                 break
             seen.add(key)
             t0 = time.perf_counter()
@@ -563,21 +583,32 @@ def _positions(row, design):
 
 
 def solve(S, W, table, cap, *, node_limit=NODE_LIMIT, time_limit=None, alpha=ALPHA, delta=DELTA,
-          sub_limit=SUB_LIMIT, tries=TRIES, seed=pm.SEED, trace=None, clock=None, progress=None):
+          sub_limit=SUB_LIMIT, tries=TRIES, deep_limit=DEEP_LIMIT, seed=pm.SEED, trace=None, clock=None,
+          progress=None):
     """The budget arm of the sales rows ``S`` and weather rows ``W`` (``table`` their ``column_table``) under
     ``cap``: the root over the groups ``cover_branch``'s filter keeps (its envelope's
     multiplier, bound and design under the cap; ``covariate_paths.OverCap`` when no cover is within the cap), then ``popmusic`` from that design,
     then ``search`` from the finder's design over every column of the kept groups, placing at most
-    ``node_limit`` nodes. ``time_limit`` (seconds by ``clock``) covers the finder and the proof: the finder
-    stops between clusters, and the proof is stopped where it stands.
+    ``node_limit`` nodes, on a thread of its own while a second ``popmusic`` pass of one try of ``deep_limit``
+    nodes a cluster runs on the calling thread (module docstring, "Deep pass"; None for no such pass, and then
+    one thread works at a time). A proof that ends proved stops the pass; a pass that lowers the design stops the
+    proof, which runs once more from the better of the pass's design and its own. ``time_limit`` (seconds by
+    ``clock``) covers the finder, the pass and the proof: the finder and the pass stop between clusters, and the
+    proof is stopped where it stands.
 
     Returns ``status`` ("proved", "node_limit" or "time_limit"), ``stopped`` (None when proved, else the
     status), the ``design`` (groups with their halves), its ``weather`` and ``sales``, ``bound`` (the proof's
-    lower bound when proved, the root's otherwise), ``gap`` (relative), and the stages' own numbers.
-    ``trace`` receives a "root" event, the finder's events and a "proof" event; ``progress`` is the proof
-    tree's (``search``)."""
+    lower bound when proved, the root's otherwise), ``gap`` (relative), and the stages' own numbers:
+    ``proof_runs`` (1 or 2, 0 with no time for one), ``proof_nodes`` of the last run and ``proof_nodes_all`` of
+    both, ``proof_seconds`` from the first run's start to the last one's end, and the pass's ``deep_seconds``
+    within them. The status, the design's weather when proved and the bound do not depend on which of the two
+    threads ends first; the pass's counts and a stopped proof's do.
+    ``trace`` receives a "root" event, the finder's events, the pass's events (each with ``deep`` True, a
+    "deep" event at its end) and a "proof" event a run; ``progress`` is the proof tree's (``search``), written
+    from the proof's thread."""
     _time_limit(time_limit)
     node_limit = _limit("node_limit", node_limit)
+    deep_limit = None if deep_limit is None else _limit("deep_limit", deep_limit)
     S, W = np.asarray(S, float), np.asarray(W, float)
     n = S.shape[0]
     clock = time.perf_counter if clock is None else clock
@@ -615,20 +646,75 @@ def solve(S, W, table, cap, *, node_limit=NODE_LIMIT, time_limit=None, alpha=ALP
     finder_seconds = time.perf_counter() - t0
     design = found["design"]
     t0 = time.perf_counter()
-    remaining = left()
     proof = {"status": "stopped", "nodes": 0, "improvements": 0, "design": design[:0], "lower": -math.inf}
-    if remaining is None or remaining > 0:
-        stop = np.zeros(1, dtype=np.int8)
-        timer = None if remaining is None else threading.Timer(remaining, stop.__setitem__, (0, 1))
+    deep = {"weather": float(found["weather"]), "moves": 0, "nodes": 0, "improved": 0, "stopped": None,
+            "seconds": 0.0}
+    runs = placed = 0
+
+    def run(start_design, remaining, beside=None):
+        """One proof from ``start_design`` on a thread of its own, stopped after ``remaining`` seconds, while
+        ``beside`` (given the flag raised when the proof ends proved) runs on this one; a ``beside`` that
+        returns a lowered design, or fails, stops the proof. Returns the proof and what ``beside`` returned."""
+        halt, over, box = np.zeros(1, dtype=np.int8), np.zeros(1, dtype=np.int8), {}
+
+        def work():
+            try:
+                box["proof"] = search(mem, weather, kpi, n, cap, mu, _sums(weather, start_design)[2], pi, pi_k,
+                                      slack_k, node_limit=node_limit, stop=halt, progress=progress)
+                over[0] = box["proof"]["status"] == "proved"
+            except BaseException as exc:       # raised again on the calling thread, below
+                box["error"] = exc
+                over[0] = 1
+        worker = threading.Thread(target=work, daemon=True)
+        timer = None if remaining is None else threading.Timer(remaining, halt.__setitem__, (0, 1))
         if timer is not None:
             timer.daemon = True
             timer.start()
+        worker.start()
+        out, lowered = None, beside is not None
         try:
-            proof = search(mem, weather, kpi, n, cap, mu, _sums(weather, design)[2], pi, pi_k, slack_k,
-                           node_limit=node_limit, stop=stop, progress=progress)
+            if beside is not None:
+                out = beside(over, remaining)
+                lowered = out["improved"] > 0
         finally:
+            if lowered:
+                halt[0] = 1
+            worker.join()
             if timer is not None:
                 timer.cancel()
+        if "error" in box:
+            raise box["error"]
+        return box["proof"], out
+
+    def deepen(over, remaining):
+        t1 = time.perf_counter()
+        out = popmusic(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, alpha=alpha, delta=delta,
+                       sub_limit=deep_limit, tries=1, seed=seed, time_limit=remaining, clock=clock, stop=over,
+                       trace=None if trace is None else lambda e: trace({**e, "deep": True}))
+        out = {**out, "seconds": time.perf_counter() - t1}
+        if trace is not None:
+            trace({"event": "deep", "deep": True, **{k: v for k, v in out.items() if k != "design"}})
+        return out
+
+    remaining = left()
+    if remaining is None or remaining > 0:
+        proof, out = run(design, remaining, None if deep_limit is None else deepen)
+        runs, placed = 1, proof["nodes"]
+        if out is not None:
+            deep = out
+        if proof["status"] != "proved" and deep["improved"] > 0:
+            first, design = proof, deep["design"]
+            if len(first["design"]) and _sums(weather, first["design"])[1] < _sums(weather, design)[1]:
+                design = first["design"]
+            if trace is not None:
+                trace({**{k: v for k, v in first.items() if k != "design"}, "event": "proof", "run": 1,
+                       "seconds": time.perf_counter() - t0, "weather": _sums(weather, design)[1],
+                       "bound": root_bound})
+            proof = {"status": "stopped", "nodes": 0, "improvements": 0, "design": design[:0], "lower": -math.inf}
+            remaining = left()
+            if remaining is None or remaining > 0:
+                proof, _ = run(design, remaining)
+                runs, placed = 2, placed + proof["nodes"]
     if len(proof["design"]):
         design = proof["design"]
     proof_seconds = time.perf_counter() - t0
@@ -636,7 +722,7 @@ def solve(S, W, table, cap, *, node_limit=NODE_LIMIT, time_limit=None, alpha=ALP
     weather_d, sales_d = _sums(weather, design)[1], _sums(kpi, design)[1]
     bound = max(root_bound, proof["lower"]) if status == "proved" else root_bound
     if trace is not None:
-        trace({"event": "proof", "seconds": proof_seconds, "weather": weather_d, "bound": bound,
+        trace({"event": "proof", "run": max(runs, 1), "seconds": proof_seconds, "weather": weather_d, "bound": bound,
                **{k: v for k, v in proof.items() if k != "design"}})
     return {"status": status, "stopped": None if status == "proved" else status, "weather": weather_d,
             "sales": sales_d, "bound": bound, "gap": max(0.0, (weather_d - bound) / abs(weather_d)),
@@ -646,5 +732,8 @@ def solve(S, W, table, cap, *, node_limit=NODE_LIMIT, time_limit=None, alpha=ALP
             "finder_weather": float(found["weather"]), "finder_moves": found["moves"],
             "finder_tries": found["tries"], "finder_nodes": found["nodes"],
             "finder_improved": found["improved"], "finder_stopped": found["stopped"],
+            "deep_limit": deep_limit, "deep_seconds": deep["seconds"], "deep_weather": float(deep["weather"]),
+            "deep_moves": deep["moves"], "deep_nodes": deep["nodes"], "deep_improved": deep["improved"],
+            "deep_stopped": deep["stopped"], "proof_runs": runs, "proof_nodes_all": placed,
             "proof_seconds": proof_seconds, "proof_nodes": proof["nodes"],
             "proof_improved": proof["improvements"], "seconds": root_seconds + finder_seconds + proof_seconds}
