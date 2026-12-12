@@ -33311,7 +33311,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "the-estimator-drops-the-threads"
   find = "                search_threads=self.config.search_threads,\n"
-  replace = ""
+  replace = "                search_threads=None,\n"
   models = "the config option accepted and never passed to the design"
 
 [[target]]
