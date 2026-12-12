@@ -267,10 +267,29 @@ def test_the_capped_record_counts_the_finders_tries_and_nodes(monkeypatch):
     real, events = ct.solve, []
     monkeypatch.setattr(ct, "solve", lambda *a, **k: real(*a, alpha=4, delta=2, sub_limit=1, tries=3, **k))
     rec = rg.capped_case(S, W, t, cap, time_limit=600.0, trace=events.append)
-    tried = [e for e in events if e["event"] == "try"]
+    tried = [e for e in events if e["event"] == "try" and not e.get("deep")]
     assert rec["finder_tries"] == len(tried) > rec["finder_moves"] >= 1
     assert rec["finder_nodes"] == sum(e["nodes"] for e in tried) >= 1
     assert rec["proved"]
+
+
+def test_the_capped_record_carries_the_deep_pass_and_the_proof_runs(monkeypatch):
+    from benchmarks.studies.supergeo import capped_tree as ct
+    S, W, t, zK, cap = _case(4, 0.02)
+    real = ct.solve
+    marks = {"deep_limit": 77, "deep_seconds": 1.5, "deep_weather": 2.5, "deep_moves": 3, "deep_nodes": 4,
+             "deep_improved": 5, "deep_stopped": "stopped", "proof_runs": 2, "proof_nodes_all": 6}
+    monkeypatch.setattr(ct, "solve", lambda *a, **k: {**real(*a, **k), **marks})
+    rec = rg.capped_case(S, W, t, cap, time_limit=600.0)
+    assert {k: rec[k] for k in marks} == marks
+
+
+def test_the_capped_case_runs_the_deep_pass_of_the_solvers_default():
+    from benchmarks.studies.supergeo import capped_tree as ct
+    S, W, t, zK, cap = _case(4, 0.02)
+    rec = rg.capped_case(S, W, t, cap, time_limit=600.0)
+    assert rec["deep_limit"] == ct.DEEP_LIMIT and rec["proof_runs"] in (1, 2) and rec["proved"]
+    assert rec["nodes"] <= rec["proof_nodes_all"] and rec["deep_seconds"] <= rec["proof_seconds"]
 
 
 def test_a_capped_case_out_of_time_reports_its_stop_and_the_roots_bound():

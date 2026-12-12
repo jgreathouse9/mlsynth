@@ -34565,6 +34565,60 @@ timeout = 300.0
   models = "the tries recorded as the clusters searched: the retries a cell needed are invisible"
 
   [[target.mutant]]
+  id = "capped-deep-limit-unrecorded"
+  find = "\"deep_limit\": out[\"deep_limit\"]"
+  replace = "\"deep_limit\": None"
+  models = "the record says no deep pass ran: its two-thread seconds read as one thread's"
+
+  [[target.mutant]]
+  id = "capped-deep-seconds-unrecorded"
+  find = "\"deep_seconds\": out[\"deep_seconds\"]"
+  replace = "\"deep_seconds\": 0.0"
+  models = "the deep pass's seconds missing: the overlap of the two threads cannot be read from the record"
+
+  [[target.mutant]]
+  id = "capped-deep-weather-unrecorded"
+  find = "\"deep_weather\": out[\"deep_weather\"]"
+  replace = "\"deep_weather\": out[\"finder_weather\"]"
+  models = "the deep pass's design missing: what it lowered cannot be read from the record"
+
+  [[target.mutant]]
+  id = "capped-deep-moves-unrecorded"
+  find = "\"deep_moves\": out[\"deep_moves\"]"
+  replace = "\"deep_moves\": 0"
+  models = "the deep pass's clusters missing from the grid's record"
+
+  [[target.mutant]]
+  id = "capped-deep-nodes-unrecorded"
+  find = "\"deep_nodes\": out[\"deep_nodes\"]"
+  replace = "\"deep_nodes\": 0"
+  models = "the deep pass's nodes missing from the grid's record"
+
+  [[target.mutant]]
+  id = "capped-deep-improved-unrecorded"
+  find = "\"deep_improved\": out[\"deep_improved\"]"
+  replace = "\"deep_improved\": 0"
+  models = "the covers the deep pass took missing from the grid's record"
+
+  [[target.mutant]]
+  id = "capped-deep-stopped-unrecorded"
+  find = "\"deep_stopped\": out[\"deep_stopped\"]"
+  replace = "\"deep_stopped\": None"
+  models = "a deep pass the proof ended recorded as run to its end"
+
+  [[target.mutant]]
+  id = "capped-proof-runs-unrecorded"
+  find = "\"proof_runs\": out[\"proof_runs\"]"
+  replace = "\"proof_runs\": 1"
+  models = "a restarted proof recorded as one run"
+
+  [[target.mutant]]
+  id = "capped-proof-nodes-all-unrecorded"
+  find = "\"proof_nodes_all\": out[\"proof_nodes_all\"]"
+  replace = "\"proof_nodes_all\": out[\"proof_nodes\"]"
+  models = "the stopped proof's nodes missing from the grid's record"
+
+  [[target.mutant]]
   id = "capped-root-gap-is-the-final-gap"
   find = "\"root_gap\": rel(out[\"root_weather\"], out[\"root_bound\"]),"
   replace = "\"root_gap\": rel(out[\"weather\"], out[\"bound\"]),"

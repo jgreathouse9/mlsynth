@@ -115,12 +115,15 @@ def bespoke_case(S, W, table, cap, time_limit, node_limit=10**6, trace=None, log
 
 def capped_case(S, W, table, cap, time_limit, trace=None, progress=None, clock=None):
     """The capped tree on the budget arm (``capped_tree.solve``: the root of ``cover_branch``, POPMUSIC under
-    the cap, then the proof tree), within ``time_limit`` seconds of ``clock``. ``trace`` receives the root
-    event, one event a try, a cluster and a pass, and the proof's; ``progress`` is the proof tree's counter
-    array. Returns the record: the keys of ``bespoke_case`` that apply (``nodes`` are the proof tree's),
-    with each stage's seconds, the weather after the root and after the finder, and the finder's clusters
-    searched (``finder_moves``), tries and nodes. ``solve`` refuses a time
-    limit that is not positive."""
+    the cap, then the proof tree on a thread of its own beside a deep POPMUSIC pass), within ``time_limit``
+    seconds of ``clock``. ``trace`` receives the root event, one event a try, a cluster and a pass (the deep
+    pass's with ``deep`` True), and one a proof run; ``progress`` is the proof tree's counter array. Returns
+    the record: the keys of ``bespoke_case`` that apply (``nodes`` are the last proof run's), with each stage's
+    seconds, the weather after the root and after the finder, the finder's clusters searched
+    (``finder_moves``), tries and nodes, the deep pass's limit, seconds, weather, clusters, nodes, covers taken
+    and stop, and the proof's runs and nodes over both. The seconds are wall time: two threads work while the
+    proof and the deep pass overlap (``deep_seconds`` of ``proof_seconds``). ``solve`` refuses a time limit
+    that is not positive."""
     import time
     from benchmarks.studies.supergeo import capped_tree as ct
     t = time.perf_counter()
@@ -136,6 +139,11 @@ def capped_case(S, W, table, cap, time_limit, trace=None, progress=None, clock=N
             "finder_weather": out["finder_weather"], "finder_moves": out["finder_moves"],
             "finder_tries": out["finder_tries"], "finder_nodes": out["finder_nodes"],
             "finder_improved": out["finder_improved"], "finder_stopped": out["finder_stopped"],
+            "deep_limit": out["deep_limit"], "deep_seconds": out["deep_seconds"],
+            "deep_weather": out["deep_weather"], "deep_moves": out["deep_moves"],
+            "deep_nodes": out["deep_nodes"], "deep_improved": out["deep_improved"],
+            "deep_stopped": out["deep_stopped"], "proof_runs": out["proof_runs"],
+            "proof_nodes_all": out["proof_nodes_all"],
             "proof_seconds": out["proof_seconds"], "proof_improved": out["proof_improved"]}
 
 
