@@ -909,14 +909,29 @@ Past about 60 geos at :math:`Q=2` a proof does not finish: the LP bound sits
 8 to 26% below the optimum, and each percent of that gap the proof closes
 costs about 13 times the nodes of the one before. A proof stopped by its cap is
 therefore followed by the iterative cutoff (Lichau, Dupas and Francois, 2026):
-round :math:`i` searches for a design below :math:`L(1.01)^i`, and a round
-that finds none proves that every design costs at least that much. If a round
-reaches the best design, the design is optimal; if ``certify_node_limit``
-(500,000 nodes by default; 12 million in ``columns.solve_exact``) runs out
-first, the best design is returned with the gap the rounds certified, and a
-``PangeoCertifiedGapWarning`` says so. With 12 million nodes on a 120-geo
-:math:`Q=2` arm, the rounds proved every design at least 4.06% above :math:`L`
-within the first 1.3 million.
+each round searches for a design below a cutoff :math:`L(1.01)^e`, and a round
+that finds none proves that every design costs at least that much. The first
+two rounds take :math:`e = 1` and :math:`e = 2`. A round stopped by its budget
+proves nothing, so from the third round on the cost of the next whole step is
+predicted from the two rounds before it, as the exponential through their node
+counts (and through their group visits, for ``certify_work_limit``). A step
+predicted to fit what is left of the budget is taken. Otherwise the round
+searches below the cutoff predicted to use 0.8 of what is left, or tries the
+whole step when no cutoff fits that share; and when less is left than the last
+round used, the rounds end with budget left. If a round reaches the best
+design, the design is optimal; if the rounds end first (``certify_node_limit``
+is 500,000 nodes by default and 12 million in ``columns.solve_exact``), the
+best design is returned with the gap the rounds certified, and a
+``PangeoCertifiedGapWarning`` says so and names the limit. On a 120-geo
+:math:`Q=2` arm with 500,000 nodes, three whole steps proved every design at
+least 3.03% above :math:`L` within 83,000 nodes; the fourth step was predicted
+at 1.06 million with 417,000 left, and the round fitted in its place proved
+3.61% with 339,000 nodes (333,000 predicted). The
+prediction is exact where each step costs a fixed multiple of the one before.
+Elsewhere it can miss, so a larger budget is not guaranteed a higher bound: it
+may try a higher cutoff and be stopped where a smaller budget finished a lower
+one. The per-arm diagnostics report the rounds as ``certify_rounds`` and
+``certify_nodes``, and the rounds below a fitted cutoff as ``certify_fitted``.
 ``certify_node_limit=0`` leaves a capped proof to the MIP loop instead.
 
 A certified gap has two parts: how far the design sits above the optimum, and how
@@ -954,7 +969,7 @@ pairs in the last MIP or the search (``columns_solved``), the bound :math:`L`
 ``"node_limit"``, ``"certified"``, ``"off"``, or ``"unavailable"`` without
 numba) with the pairs it placed (``search_nodes``). When it proved the design,
 ``backend`` is ``"search"``, ``dual_bound`` a lower bound on the optimum and
-``proven_gap`` the certified gap. When the certify budget ran out, ``search``
+``proven_gap`` the certified gap. When the certify rounds ended first, ``search``
 is ``"certified"``, ``status`` is ``"certified_gap"``, and ``dual_bound`` and
 ``proven_gap`` hold the bound the rounds proved and the gap from the design to
 it. The per-arm diagnostics add the LP's rounds and value,

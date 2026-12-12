@@ -25044,8 +25044,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-cutoff-steps-from-the-incumbent"
-  find = "        U = L * (1 + Fraction(cover.CERTIFY_STEP)) ** i"
-  replace = "        U = L * (1 + Fraction(cover.CERTIFY_STEP)) ** (i + 1)"
+  find = "        U = L * step ** i\n"
+  replace = "        U = L * step ** (i + 1)\n"
   models = "the first round skipped, the cutoffs one step higher than documented"
 
   [[target.mutant]]
@@ -25077,6 +25077,156 @@ timeout = 900.0
   find = "            or certify_node_limit < 0:\n        raise MlsynthConfigError(\n            f\"certify_node_limit"
   replace = "            or certify_node_limit < -10**18:\n        raise MlsynthConfigError(\n            f\"certify_node_limit"
   models = "a negative certify budget accepted and taken as no rounds, without saying so"
+
+[[target]]
+name = "pangeo-certify-fit"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certify.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-fit-reads-the-first-two-rounds"
+  find = "    (e0, used0), (e1, used1) = hist[-2:]\n"
+  replace = "    (e0, used0), (e1, used1) = hist[:2]\n"
+  models = "the growth read from the first two rounds, where the counts are smallest and say least about the next round"
+
+  [[target.mutant]]
+  id = "the-growth-is-taken-over-a-whole-step"
+  find = "    span = e1 - e0\n"
+  replace = "    span = 1.0\n"
+  models = "the ratio of a fitted round to the round before it taken as a whole step's ratio, so the next step is predicted far too cheap"
+
+  [[target.mutant]]
+  id = "a-budget-without-growth-is-fitted"
+  find = "        if left is None or not b > a > 0:\n"
+  replace = "        if left is None or not a > 0:\n"
+  models = "a count that did not grow extrapolated as a decay, declining a round on no evidence"
+
+  [[target.mutant]]
+  id = "a-step-predicted-to-use-all-that-is-left-is-refused"
+  find = "        if need <= left:\n"
+  replace = "        if need < left:\n"
+  models = "a whole step that exactly fits replaced by a lower cutoff, a bound below the fixed schedule's"
+
+  [[target.mutant]]
+  id = "an-overflowing-prediction-fits"
+  find = "            need = math.inf\n"
+  replace = "            need = 0.0\n"
+  models = "a prediction past the range of a double taken as fitting, the steepest growth given the whole remainder"
+
+  [[target.mutant]]
+  id = "the-fitted-round-is-sized-to-all-that-is-left"
+  find = "        room = cover.CERTIFY_FIT * left\n"
+  replace = "        room = left\n"
+  models = "the fitted round predicted to use the whole remainder, so any growth above the estimate stops it with nothing proved"
+
+  [[target.mutant]]
+  id = "a-round-is-started-with-less-left-than-the-last-used"
+  find = "        if left < b:\n            return None, name\n"
+  replace = "        if False:\n            return None, name\n"
+  models = "a round that cannot finish started all the same, what is left of the budget spent for nothing"
+
+  [[target.mutant]]
+  id = "the-round-that-could-prove-is-declined"
+  find = "        if left < b:\n            return None, name\n"
+  replace = "        if cover.CERTIFY_FIT * left <= b:\n            return None, name\n"
+  models = "the rounds ended where the whole step still fits the last round's count, so a step holding the optimum is never searched (the 40-geo arm with 20,000 nodes, proved by its seventeenth step)"
+
+  [[target.mutant]]
+  id = "a-cutoff-at-or-below-the-last-is-searched"
+  find = "        if room <= b:\n            whole = True\n            continue\n"
+  replace = "        if False:\n            whole = True\n            continue\n"
+  models = "a round restarted at or below the cutoff already proved, spending budget to prove nothing new"
+
+  [[target.mutant]]
+  id = "the-whole-step-gives-way-to-another-budgets-cutoff"
+  find = "    return (target, None) if whole or fit is None else (fit, binding)\n"
+  replace = "    return (target, None) if fit is None else (fit, binding)\n"
+  models = "a round fitted to one budget where the other has no cutoff for its share, predicted to overrun it"
+
+  [[target.mutant]]
+  id = "the-higher-fitted-cutoff-is-taken"
+  find = "        if fit is None or e < fit:\n"
+  replace = "        if fit is None or e > fit:\n"
+  models = "the round sized to the looser of the two budgets and stopped by the tighter"
+
+  [[target.mutant]]
+  id = "the-work-budget-is-not-fitted"
+  find = "    for name, a, b, left in zip((\"nodes\", \"work\"), used0, used1, lefts):\n"
+  replace = "    for name, a, b, left in zip((\"nodes\",), used0, used1, lefts):\n"
+  models = "only the node budget fitted, so a round the work limit cannot finish is started and stopped"
+
+  [[target.mutant]]
+  id = "the-fit-is-ignored"
+  find = "            e, binding = _fit_exponent(hist, (left, wleft), target)\n"
+  replace = "            e, binding = target, None\n"
+  models = "the whole step taken though predicted not to fit, the rest of the budget spent on a round that certifies nothing (the 120-geo arm's fifth round)"
+
+  [[target.mutant]]
+  id = "the-last-round-is-predicted-as-a-whole-step"
+  find = "                target = math.log(float(T / L)) / math.log(float(step))\n"
+  replace = "                target = float(i)\n"
+  models = "the round below the incumbent predicted at a whole step's cost, so a proof that fits is replaced by a lower cutoff"
+
+  [[target.mutant]]
+  id = "the-fitted-cutoff-is-the-whole-step"
+  find = "                U = L * Fraction(float(step) ** e)\n"
+  replace = "                pass\n"
+  models = "a round counted as fitted and run below the whole step's cutoff all the same"
+
+  [[target.mutant]]
+  id = "fitted-rounds-are-not-counted"
+  find = "                fitted += 1\n"
+  replace = "                pass\n"
+  models = "the result reporting no fitted round when the bound came from one"
+
+  [[target.mutant]]
+  id = "a-declined-round-is-not-named"
+  find = "                unfit = binding\n"
+  replace = "                pass\n"
+  models = "rounds that ended with budget left reported as a budget that ran out"
+
+  [[target.mutant]]
+  id = "a-zero-root-bound-is-fitted"
+  find = "        if L > 0:\n"
+  replace = "        if True:\n"
+  models = "the fit run where every cutoff is zero, ending rounds over exponents that place no cutoff"
+
+  [[target.mutant]]
+  id = "a-fitted-round-moves-the-grid"
+  find = "        if e == target:\n            i += 1\n"
+  replace = "        if True:\n            i += 1\n"
+  models = "the whole step a fitted round stood in for skipped, the next target a step further than the rounds reached"
+
+  [[target.mutant]]
+  id = "a-fitted-round-is-recorded-at-the-whole-step"
+  find = "        hist.append((e, (int(res.nodes), int(res.work))))\n"
+  replace = "        hist.append((float(i), (int(res.nodes), int(res.work))))\n"
+  models = "a fitted round's count read as the whole step's, so the next fit sees growth that is not there"
+
+  [[target.mutant]]
+  id = "a-declined-round-is-reported-as-a-budget-run-out"
+  find = "    if cert[\"unfit\"] is not None:\n"
+  replace = "    if False:\n"
+  models = "the warning saying a limit ran out when the rounds ended with budget left"
+
+  [[target.mutant]]
+  id = "fitted-rounds-missing-from-the-diagnostics"
+  find = "certify_nodes=cert[\"nodes\"], certify_fitted=cert[\"fitted\"])\n"
+  replace = "certify_nodes=cert[\"nodes\"])\n"
+  models = "solve_exact dropping the count of fitted rounds from the arm's diagnostics"
+
+[[target]]
+name = "pangeo-certify-fit-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_streamed.py -q -p no:cacheprovider -x -W ignore -k \"certificate\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "streamed-fitted-rounds-missing-from-the-diagnostics"
+  find = "                    info.update(certify_rounds=cert[\"rounds\"], certify_nodes=cert[\"nodes\"],\n                                certify_fitted=cert[\"fitted\"])\n"
+  replace = "                    info.update(certify_rounds=cert[\"rounds\"], certify_nodes=cert[\"nodes\"])\n"
+  models = "the streamed path dropping the count of fitted rounds from the arm's diagnostics"
 
 [[target]]
 name = "pangeo-popmusic"
@@ -32990,8 +33140,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-warning-always-blames-the-node-limit"
-  find = "    if work_limit is not None and cert[\"work\"] >= work_limit:\n"
-  replace = "    if False:\n"
+  find = "    which = \"work\" if work_limit is not None and cert[\"work\"] >= work_limit else \"nodes\"\n"
+  replace = "    which = \"nodes\"\n"
   models = "a certificate stopped by its work limit reported as stopped by certify_node_limit, sending the user to raise the wrong budget"
 
 [[target]]
