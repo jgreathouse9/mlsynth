@@ -1481,6 +1481,94 @@ The arguments are the result file, the progress log, markets, communities,
 the node limit, the trace directory (`-` for none) and the seeds.
 `CB_WARM_START=0` gives the arm without start designs.
 
+## One tree that carries the cap
+
+`capped_tree.py` solves the same arm with one depth-first tree in place of a
+tree of Lagrangian envelopes. Its columns are every split of every group the
+cap's filter keeps, and the library's volume tree (`pangeo_helpers.vtree`)
+enumerates the covers that could beat the incumbent on the cost W + mu K at
+a fixed multiplier, with a target of U + mu cap, a cut on the sales a node
+can still reach, and a design kept only when its sales are within the cap.
+The module docstring derives each of the three and states how every sum a
+decision rests on is rounded outward.
+
+`solve` runs four stages:
+
+1. The root of `cover_branch`: the multiplier, the root bound and a first
+   design within the cap.
+2. A finder: the library's POPMUSIC schedule with the same tree on each
+   cluster's markets, four tries of 50,000 nodes a cluster. Tries after the
+   first run on multipliers moved by a seeded draw of relative size 1e-6.
+3. The proof: the tree over every kept column from the finder's design, on a
+   thread of its own.
+4. A deep pass beside the proof: the finder again with one try of 2,000,000
+   nodes a cluster. A proof that ends proved stops the pass, and a pass that
+   lowers the design stops the proof, which runs once more from the lower
+   design. Each stops the other's search where it stands, and so does the
+   time limit.
+
+It returns "proved", "node_limit" or "time_limit" with the design, the bound
+and the gap. Seconds are wall time, and two threads work while the pass and
+the proof overlap; `deep_limit=None` gives a solve on one thread. Every
+event (root, try, cluster, pass, proof run) goes to the `trace` callback.
+
+Why the stages are what they are, each measured on one seed of the Recast
+panels (`recast_panel`), one thread a library:
+
+- Tries. The tree takes a node's children in order of reduced cost, so
+  near-tied children change order under rounding. A change of 2e-15 relative
+  in the table's costs moved A2 at 40 markets and the 1% cap from 105 proof
+  nodes to 3,473,771 (41 s to 134 s): one cluster's search either found the
+  optimum within 10,000 nodes or placed 2,000,000 and found nothing. Over
+  six copies of each 40-market panel perturbed at 1e-13 relative, eleven of
+  the twelve cells were stable and that cell had both outcomes, three copies
+  each. Four short tries removed the slow outcome: the twelve 40-market
+  cells took 166 s against 384 s with one try of 2,000,000 nodes.
+- Deep pass. Short tries end some clusters short of a cover a deep search
+  reaches. With the tries alone, A2 at 60 markets was unproved at 900 s at
+  the 5% and 10% caps; with the pass beside the proof both prove (412 s and
+  377 s).
+- The pass beside the proof, not before it. Run before the proof, the pass
+  took A1 at 75 markets and the 1% cap to 1,002 s, where the tries had
+  reached the optimum and the proof alone takes about 340 s; side by side
+  the cell proves in 609 to 644 s over three runs.
+- Stopping in flight. One deep search took 160 s on A4 at 75 markets and
+  the 2% cap. A pass that read its flag between clusters ran that cell to
+  1,008 s under a limit of 900 s; with the search stopped where it stands it
+  ends at 900.1 s.
+
+Measured and not built, or built and removed:
+
+- Cover inequalities on the sales row (a set of columns whose sales exceed
+  the cap cannot all be chosen), carried in the Lagrangian with their own
+  multipliers. At the root of A1 at 40 markets and the 1% cap the envelope's
+  optimum is a mix of designs with sales exactly at the cap, and the most
+  violated inequality had a violation of 1e-16. Below the root 18 of 62
+  nodes had a violated one (up to 0.82); the rise in their bounds was not
+  measured before this tree replaced the envelope tree.
+- A root from one LP over the fractional covers within the cap. It was built
+  for panels past 63 markets and removed once the exact root's masks took
+  any width: at 60 markets it proved 5 of 11 cells against the exact root's
+  10 of 12, and at 75 markets its gaps were 0.76% and 2.5% against 0.35%
+  and 1.8%.
+- A start from strata. Designs held to three automatic strata cost 6.5% to
+  10.4% more sales than the sales optimum on three 60-market cells, so
+  under caps of 1% to 5% no such design is within the cap.
+- Root changes that hand the search other LP duals. Two LP changes halved
+  the root (115 s to 57 s over the twelve 40-market cells) and every solve
+  that finished reached the known optimum, but in 3 of 14 cells the proof's
+  node count changed by a factor of 16 to 33,000, and two 60-market cells
+  went from 245 s to 923 s. Dropping only the root's repeated screen LP,
+  with every dual kept, still changed the start design in 2 of 14 cells
+  (the same two 60-market cells: 821 s). Both are held.
+- Four tries of 500,000 nodes in place of the one deep search left A2 at 60
+  markets and the 5% cap unproved at 900 s.
+
+What limits the cells that stay unproved is the bound, not the design: the
+tree holds the multiplier fixed, so the gap the cap opens between the root
+bound and the optimum is closed only by enumeration. A1 at 75 markets and
+the 2% cap ends with a gap of 1.8% after 150 million proof nodes.
+
 ## Tests
 
 `python -m pytest benchmarks/studies/supergeo -q`. Brute force over every
