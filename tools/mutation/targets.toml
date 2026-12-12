@@ -34458,8 +34458,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "finder-takes-any-cover"
-  find = "mu, _sums(weather, inside)[0], pi[units]"
-  replace = "mu, math.inf, pi[units]"
+  find = "-1), _sums(weather, inside)[0]\n"
+  replace = "-1), math.inf\n"
   models = "a cluster's cover replaces its groups without beating their weather"
 
   [[target.mutant]]
