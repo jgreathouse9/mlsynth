@@ -77,6 +77,7 @@ only the pairs among groups still to be chosen (`lift_tree.py`).
 | `rlt_tree.py` | the proof tree with the pair relaxation solved again at every node |
 | `sub_tree.py <n> <probe> <s>` | the proof tree with the subset lift solved at every node the plain LP does not prune |
 | `primal120.py`, `primal_tree.py` | design search over the groups below a reduced-cost threshold: HiGHS MIP, and the library's volume tree |
+| `heur_excess.py <n>` | `columns.solve_exact` with every default: the start design's cost, the cost after POPMUSIC, and the proved optimum |
 
 ## Measurements
 
@@ -178,6 +179,23 @@ times for each tenth of the gap.
   (proved, 12,759 nodes), and none was met among the 792 groups at most 0.06
   in 4,000,000 nodes (314 s, stopped by the node cap). Larger pools were not
   run.
+
+### The design side (step B of the roadmap issue)
+
+`columns.solve_exact` with every default, single-threaded. The proof finishes
+on all three arms, so the last column is against a proved optimum.
+
+| markets | start design | after POPMUSIC | optimum | excess after POPMUSIC |
+| --- | --- | --- | --- | --- |
+| 40 | 5.511407 | 4.989770 | 4.889056 | 2.06% |
+| 60 | 6.634120 | 5.801359 | 5.759575 | 0.73% |
+| 80 | 7.129919 | 6.260568 | 6.260568 | 0.00% |
+
+The excess falls with the arm's size and is zero at 80 markets. At 120
+markets the defaults end at 8.991419 and the best design known is 8.928026,
+0.7% below. The design side therefore accounts for little of the 120-market
+gap, and the gap in units of a group's cost (first table) does not fall
+monotonically with size: the 120-market arm's is near 2.
 
 ## What the measurements say
 
