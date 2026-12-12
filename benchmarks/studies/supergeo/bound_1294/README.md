@@ -294,3 +294,28 @@ growth rate where it was, so it buys about one and a half tenths of the
 gap at any budget, before its cost per node. At 120 markets, where a 1% step
 multiplies the nodes by about 14, a factor of 3 is under half a percent of
 bound.
+
+## Branching rule and decision diagrams
+
+`rf_tree.py` proves the same cutoffs at 40 markets with the node LP under two
+branching rules: the library's (the market with the fewest groups, one child a
+group) and Ryan and Foster's (two markets together or apart, on the pair whose
+fractional co-membership is nearest one half).
+
+| share of the gap | library rule, nodes | Ryan and Foster, nodes |
+|---|---|---|
+| 0.5 | 96 | 91 |
+| 0.6 | 182 | 195 |
+| 0.7 | 388 | 451 |
+| 0.8 | 654 | 1,073 |
+| 0.9 | 1,199 | 1,935 |
+| 1.0 | 2,285 | 3,965 |
+
+Ryan and Foster's tree grows faster.
+
+A decision diagram whose paths are designs gives no bound above the column
+LP: Karahalios and van Hoeve (Column Elimination for Capacitated Vehicle
+Routing Problems, Section 5) state that the flow LP over the diagram equals
+the column generation bound of the set partitioning model at termination and
+is at most that before. That location was collected by a reader pass and has
+not been re-checked at the page.
