@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-11T01:19:59Z",
+ "generated": "2026-12-12T01:13:32Z",
  "cases": 219,
  "files": [
   "basedata/Data.csv",
@@ -1763,6 +1763,14 @@
   "benchmarks/studies/supergeo/covariate_paths_results/p15.jsonl",
   "benchmarks/studies/supergeo/covariate_paths_results/p5.jsonl",
   "benchmarks/studies/supergeo/covariate_paths_results/r0.jsonl",
+  "benchmarks/studies/supergeo/cover_branch.py",
+  "benchmarks/studies/supergeo/cover_branch_results/ab_both.jsonl",
+  "benchmarks/studies/supergeo/cover_branch_results/ab_cut.jsonl",
+  "benchmarks/studies/supergeo/cover_branch_results/ab_lines.jsonl",
+  "benchmarks/studies/supergeo/cover_branch_results/ab_none.jsonl",
+  "benchmarks/studies/supergeo/cover_branch_results/highs_6_13.jsonl",
+  "benchmarks/studies/supergeo/cover_branch_results/st_both.jsonl",
+  "benchmarks/studies/supergeo/cover_branch_results/st_lines.jsonl",
   "benchmarks/studies/supergeo/covsel.py",
   "benchmarks/studies/supergeo/covsel_results/run.log",
   "benchmarks/studies/supergeo/design_time_rca.py",
