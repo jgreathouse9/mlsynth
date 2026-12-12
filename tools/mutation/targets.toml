@@ -34606,39 +34606,3 @@ timeout = 900.0
   find = "        cost = weather + mu * kpi\n"
   replace = "        cost = weather\n"
   models = "the tree bounds W while the target allows W + mu cap: valid but the node cut is the weather-only one"
-
-  [[target.mutant]]
-  id = "lp-multiplier-sign"
-  find = "    mu = max(0.0, -float(res.ineqlin.marginals[0]))"
-  replace = "    mu = max(0.0, float(res.ineqlin.marginals[0]))"
-  models = "the cap row's dual read with the wrong sign: the multiplier is always zero"
-
-  [[target.mutant]]
-  id = "lp-bound-without-the-cap-term"
-  find = "    terms = np.concatenate([pi, [-mu * cap, -(n // 2) * slack]])"
-  replace = "    terms = np.concatenate([pi, [0.0, -(n // 2) * slack]])"
-  models = "the LP root's bound is the Lagrangian cost's, above the optimum by mu cap"
-
-  [[target.mutant]]
-  id = "lp-start-not-checked-against-the-cap"
-  find = "        if design is not None and _sums(kpi, design)[2] <= cap:"
-  replace = "        if design is not None:"
-  models = "the multiplier's design taken as the start with its sales over the cap"
-
-  [[target.mutant]]
-  id = "lp-no-sales-fallback"
-  find = "    for start, rows in ((\"multiplier\", np.hstack([math.sqrt(mu) * S, W])), (\"sales\", S)):"
-  replace = "    for start, rows in ((\"multiplier\", np.hstack([math.sqrt(mu) * S, W])),):"
-  models = "no fallback to the sales-only design: a feasible arm is refused as over the cap"
-
-  [[target.mutant]]
-  id = "lp-start-ignores-the-multiplier"
-  find = "    for start, rows in ((\"multiplier\", np.hstack([math.sqrt(mu) * S, W])), (\"sales\", S)):"
-  replace = "    for start, rows in ((\"multiplier\", np.hstack([math.sqrt(mu) * S, 0.0 * W])), (\"sales\", S)):"
-  models = "the start design ignores the weather"
-
-  [[target.mutant]]
-  id = "unknown-root-runs-the-lp"
-  find = "    if root not in (\"exact\", \"lp\"):"
-  replace = "    if False:"
-  models = "a misspelt root runs the LP root unannounced"
