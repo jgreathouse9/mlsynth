@@ -547,6 +547,119 @@ def test_groups_outside_the_filter_take_the_blocked_cost():
     assert sorted(open_) == sorted(groups)
 
 
+def _outside_by_tuples(members, ids, groups):
+    return np.array([tuple(sorted(int(ids[p]) for p in m if p >= 0)) not in groups for m in members], bool)
+
+
+@st.composite
+def _pools_and_filters(draw):
+    """Unit ids in any order, rows of 0 to ``width`` positions in any order with the padding anywhere, and a
+    filter mixing rows' own groups (sorted, and unsorted), groups with a market outside the pool, groups wider
+    than a row, the empty group and groups of repeated markets."""
+    top = draw(st.sampled_from([8, 40, 10**6]))
+    n = draw(st.integers(2, 8))
+    ids = draw(st.lists(st.integers(0, top), min_size=n, max_size=n, unique=True))
+    width = draw(st.integers(2, 4))
+    rows = draw(st.lists(st.lists(st.integers(0, n - 1), min_size=0, max_size=width, unique=True), min_size=0,
+                         max_size=12))
+    members = np.full((len(rows), width), -1, np.int64)
+    for r, row in enumerate(rows):
+        slots = draw(st.permutations(range(width)))
+        members[r, sorted(slots[:len(row)])] = row
+    own = [tuple(sorted(ids[p] for p in row)) for row in rows]
+    pick = st.sampled_from(own) if own else st.nothing()
+    other = st.lists(st.integers(-2, top + 3), min_size=0, max_size=width + 2).map(tuple)
+    groups = set(draw(st.lists(st.one_of(pick, pick.map(lambda g: tuple(reversed(g))), other), max_size=10)))
+    return members, np.array(ids, np.int64), groups
+
+
+@settings(max_examples=300, deadline=None)
+@given(_pools_and_filters())
+def test_the_outside_mask_is_membership_of_the_sorted_group(case):
+    """A row is outside the filter exactly when its markets, sorted, are not one of the filter's tuples: whatever
+    the order of the pool's ids and of a row's positions, with ids too large for an integer key, and with tuples
+    in the filter that no row can be (unsorted, repeated, outside the pool, wider than a row)."""
+    members, ids, groups = case
+    assert np.array_equal(cb.outside(members, ids, groups), _outside_by_tuples(members, ids, groups))
+
+
+def test_the_outside_mask_tells_a_market_numbered_zero_from_padding():
+    members = np.array([[0, 1, 2, -1], [1, 2, -1, -1]])
+    ids = np.array([0, 2, 5])
+    assert cb.outside(members, ids, {(2, 5)}).tolist() == [True, False]
+    assert cb.outside(members, ids, {(0, 2, 5)}).tolist() == [False, True]
+
+
+def test_the_outside_mask_ignores_a_tuple_with_a_market_outside_the_pool():
+    """Ids 0..3 key in base 5 with digits 1 to 4. Read as digits, (0, 7) is 1 * 5 + 8 = 13 = 2 * 5 + 3, the key
+    of the row (1, 2), and (-1, 1) is 0 * 5 + 2, the key of the row (1) with its padding."""
+    ids = np.arange(4)
+    members = np.array([[1, 2], [1, -1], [0, 1]])
+    assert cb.outside(members, ids, {(0, 7), (-1, 1)}).tolist() == [True, True, True]
+    assert cb.outside(members, ids, {(0, 7), (-1, 1), (0, 1)}).tolist() == [True, True, False]
+
+
+def test_the_outside_mask_of_no_rows_and_of_no_groups():
+    assert cb.outside(np.zeros((0, 4), np.int64), np.arange(3), {(0, 1)}).shape == (0,)
+    assert cb.outside(np.array([[0, 1]]), np.arange(3), set()).tolist() == [True]
+    assert cb.outside(np.array([[0, 1]]), np.arange(3), {()}).tolist() == [True]
+    assert cb.outside(np.array([[-1, -1], [0, 1]]), np.arange(3), {()}).tolist() == [False, True]
+    assert cb.outside(np.array([[-1, -1]]), np.arange(3), set()).tolist() == [True]
+
+
+def test_one_cache_serves_pools_of_different_ids():
+    """The filter's keys depend on the pool's largest id and a row's width, so a cache carried from one pool to
+    another holds a set of keys for each."""
+    groups = {(0, 1), (1, 9), (0, 1, 9)}
+    known = {}
+    small = cb.outside(np.array([[0, 1], [1, 2]]), np.arange(3), groups, known)
+    large = cb.outside(np.array([[0, 1, -1], [1, 2, -1], [0, 1, 2]]), np.array([0, 1, 9]), groups, known)
+    assert small.tolist() == [False, True] and large.tolist() == [False, False, False]
+    assert sorted(known) == [(4, 2), (11, 3)]
+
+
+def test_ids_past_the_integer_keys_fall_back_to_tuples():
+    ids = np.array([3, 2**40, 7])
+    members = np.array([[0, 1, 2, -1], [2, 0, -1, -1]])
+    assert cb._key_base(ids, 4) is None and cb._key_base(np.arange(50), 4) == 51
+    assert cb.outside(members, ids, {(3, 7)}).tolist() == [True, False]
+    assert cb.outside(members, ids, {(3, 7, 2**40)}).tolist() == [False, True]
+
+
+def test_a_negative_id_falls_back_to_tuples():
+    """Keyed, the id -1 would be the padding's digit, and the row (-1, 0) would share the key of the tuple (0,)."""
+    ids = np.array([-1, 0, 3])
+    members = np.array([[0, 1], [1, 2]])
+    assert cb._key_base(ids, 2) is None
+    assert cb.outside(members, ids, {(0,)}).tolist() == [True, True]
+    assert cb.outside(members, ids, {(-1, 0)}).tolist() == [False, True]
+
+
+def test_a_tuple_wider_than_a_row_has_no_key():
+    """Five ids of a million each would read past an int64; a row holds three, so the tuple is no row's."""
+    ids = np.array([0, 10**6, 5])
+    members = np.array([[0, 2, 1], [2, 0, -1]])
+    assert cb._key_base(ids, 3) == 10**6 + 2
+    assert cb.outside(members, ids, {(10**6,) * 5, (0, 5)}).tolist() == [True, False]
+    assert cb._group_keys({(10**6,) * 5, (1, 2, 3, 4)}, 10**6 + 2, 3).size == 0
+
+
+def test_the_filter_is_keyed_once_a_block(monkeypatch):
+    """Inside one ``blocking`` block the filter's keys are built on the first scoring and reused on the next."""
+    from mlsynth.utils.pangeo_helpers import columns
+    S, W = _small(4, n=8)
+    groups = {(0, 1), (2, 3), (4, 5), (6, 7), (0, 2, 4)}
+    calls = []
+    real = cb._group_keys
+    monkeypatch.setattr(cb, "_group_keys", lambda *a: calls.append(a[1:]) or real(*a))
+    with cb.blocking([], groups=groups):
+        first = columns.score_columns(np.arange(8), np.ascontiguousarray(S), 2)
+        second = columns.score_columns(np.arange(8), np.ascontiguousarray(S), 2)
+    assert len(calls) == 1 and np.array_equal(first.cost, second.cost)
+    M = float(first.cost.max())
+    assert int((first.cost < M).sum()) == 5
+
+
 def test_a_filter_that_admits_no_cover_is_infeasible():
     S, W = _small(4, n=8)
     with cb.blocking([], groups={(0, 1)}), pytest.raises(cb.Infeasible):

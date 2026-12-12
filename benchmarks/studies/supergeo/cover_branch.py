@@ -347,6 +347,62 @@ def budget_groups(table, cap):
 
 
 
+#: An integer key stays below this, inside an int64.
+_KEY_LIMIT = 2 ** 62
+
+
+def _key_base(ids, width):
+    """The base of the integer keys of rows of at most ``width`` of the unit ids ``ids`` (a digit is an id plus
+    one, zero the padding), or None when the ids do not key: one is negative, or a key would pass an int64."""
+    ids = np.asarray(ids)
+    if ids.size and int(ids.min()) < 0:
+        return None
+    base = int(ids.max(initial=-1)) + 2
+    return base if base ** width < _KEY_LIMIT else None
+
+
+def _row_keys(units, base):
+    """One integer a row of ``units`` (ids plus one, zero the padding): the row's digits in ascending order read
+    in ``base``. The padding sorts first and adds nothing, so two rows share a key exactly when they hold the
+    same ids."""
+    u = np.sort(units, axis=1)
+    key = np.zeros(u.shape[0], np.int64)
+    for i in range(u.shape[1]):
+        key = key * base + u[:, i]
+    return key
+
+
+def _group_keys(groups, base, width):
+    """The keys of the tuples in ``groups`` a row can be: at most ``width`` ids, each one of the pool's
+    (0 to ``base - 2``). A tuple is read in its own order, so one that is not sorted has no row's key."""
+    out = []
+    for g in groups:
+        if len(g) <= width and all(0 <= u <= base - 2 for u in g):
+            key = 0
+            for u in g:
+                key = key * base + int(u) + 1
+            out.append(key)
+    return np.array(out, np.int64)
+
+
+def outside(members, ids, groups, known=None):
+    """The rows of ``members`` (positions into the unit ids ``ids``, -1 the padding) whose ids, sorted, are not a
+    tuple of ``groups``: a boolean mask. Rows and tuples are compared as integer keys (``_row_keys``), the
+    tuples' keys kept in ``known`` (a dict the caller holds across calls with one ``groups``) so they are built
+    once; ids that do not key (``_key_base``) are compared as tuples, a row at a time. At 60 markets the
+    tuple comparison took 9 s of a 70 s root over seven scorings of 523,625 groups."""
+    members, ids = np.asarray(members), np.asarray(ids)
+    width = members.shape[1]
+    base = _key_base(ids, width)
+    if base is None:
+        return np.array([tuple(sorted(int(ids[p]) for p in m if p >= 0)) not in groups for m in members], bool)
+    known = {} if known is None else known
+    if (base, width) not in known:
+        known[base, width] = _group_keys(groups, base, width)
+    units = np.where(members >= 0, ids[np.maximum(members, 0)] + 1, 0)
+    return ~np.isin(_row_keys(units, base), known[base, width])
+
+
 @contextlib.contextmanager
 def blocking(cons, groups=None):
     """Inside the block, the library scorer gives every group that breaks a constraint on whole groups
@@ -356,9 +412,11 @@ def blocking(cons, groups=None):
     at its best split that obeys them (``covariate_paths.gap_cost`` on the scored rows, which the library's
     cost equals to rounding), and blocked when no split does; its bounds are that cost widened by four times
     the widest bound in the pool, a margin for a study, not the library's rigorous one. The scorer is restored
-    on exit. With ``groups`` (sorted tuples of unit ids), every group outside it is blocked too."""
+    on exit. With ``groups`` (sorted tuples of unit ids), every group outside it is blocked too (``outside``, the
+    filter keyed once a block)."""
     from mlsynth.utils.pangeo_helpers import columns
     original = columns.score_columns
+    known = {}
 
     def scored(unit_indices, Ypre, max_size, *args, **kwargs):
         pool = original(unit_indices, Ypre, max_size, *args, **kwargs)
@@ -371,8 +429,7 @@ def blocking(cons, groups=None):
             return np.zeros(len(pool), bool) if p is None else (pool.members == p).any(axis=1)
         blocked = np.zeros(len(pool), bool)
         if groups is not None:
-            ids = np.asarray(pool.unit_indices)
-            blocked |= np.array([tuple(sorted(int(ids[p]) for p in m if p >= 0)) not in groups for m in pool.members])
+            blocked |= outside(pool.members, pool.unit_indices, groups, known)
         split = [c for c in cons if c[0] in ("same", "notsame")]
         touched = np.zeros(len(pool), bool)
         for kind, u, v in cons:
