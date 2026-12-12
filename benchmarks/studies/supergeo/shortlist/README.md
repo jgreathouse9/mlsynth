@@ -161,7 +161,7 @@ POPMUSIC; the tree's is the cheaper of its two lists.
 On the three seasonal arms the tree's design at about 50 s is below the
 default order's design at about 170 s, by 3.1%, 2.8% and 4.6%. On grouped
 seeds 0 and 1 POPMUSIC ends 2.2% and 1.1% below the tree, 375 s and 778 s later. The midpoint list and
-the reduced-cost list of the same size each win on some arms, and on grouped
+the reduced-cost list of the same size each win on some arms (the reduced-cost list on four of five), and on grouped
 seed 1 the tree found no design in the midpoint list within 200,000 nodes: the
 gain comes from the tree, and the midpoint list is not a safe list alone.
 
