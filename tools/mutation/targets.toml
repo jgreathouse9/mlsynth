@@ -33032,14 +33032,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-work-limit-never-stops-the-tree"
-  find = "            if nodes >= node_limit or work >= work_limit:\n"
-  replace = "            if nodes >= node_limit:\n"
+  find = "            if d >= plen and (nodes >= node_limit or work >= work_limit):\n"
+  replace = "            if d >= plen and nodes >= node_limit:\n"
   models = "the work counted and reported but never compared with its limit, so only the node cap ends the tree"
 
   [[target.mutant]]
   id = "the-work-limit-stops-one-visit-late"
-  find = "            if nodes >= node_limit or work >= work_limit:\n"
-  replace = "            if nodes >= node_limit or work > work_limit:\n"
+  find = "            if d >= plen and (nodes >= node_limit or work >= work_limit):\n"
+  replace = "            if d >= plen and (nodes >= node_limit or work > work_limit):\n"
   models = "the stop tested with a strict inequality, so a tree whose work lands exactly on its limit places one more node"
 
   [[target.mutant]]
@@ -33065,6 +33065,102 @@ timeout = 900.0
   find = "    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 0:\n"
   replace = "    if not isinstance(value, (int, np.integer)) or value < 0:\n"
   models = "True accepted as a work limit of one visit"
+
+[[target]]
+name = "pangeo-vtree-threads"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_threads.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "saved-candidates-filtered-by-the-new-unit"
+  find = "            elif d == plen and allow.size > 0: # the path's end: the candidates left to the task, still open\n                take = allowed[j] == 1\n"
+  replace = "            elif d == plen and allow.size > 0: # the path's end: the candidates left to the task, still open\n                take = allowed[j] == 1 and _has(gm[j], g0)\n"
+  models = "a task's saved groups kept only when they hold the unit its node branches on now, so under a lower incumbent the covers through the others are dropped and a dearer design is proved"
+
+  [[target.mutant]]
+  id = "path-group-sought-among-the-new-units-candidates"
+  find = "                take = j == path[d]\n"
+  replace = "                take = j == path[d] and _has(gm[j], g0)\n"
+  models = "a forced step taken only when the path's group holds the unit the node branches on now, so a task whose replay branches elsewhere ends with nothing searched"
+
+  [[target.mutant]]
+  id = "the-cap-counts-the-replayed-nodes"
+  find = "            if d >= plen:\n                nodes += 1\n            else:\n                replayed += 1\n"
+  replace = "            nodes += 1\n"
+  models = "the nodes replayed along a task's path counted against its cap, so a task's own share shrinks with its depth"
+
+  [[target.mutant]]
+  id = "a-limit-stops-the-replay"
+  find = "            if d >= plen and (nodes >= node_limit or work >= work_limit):\n"
+  replace = "            if nodes >= node_limit or work >= work_limit:\n"
+  models = "a limit ending a task inside its path, where there is no frontier to hand back, so the task's covers are dropped"
+
+  [[target.mutant]]
+  id = "the-frontier-reaches-into-the-path"
+  find = "        for dd in range(d, plen - 1, -1):\n            if cpos[dd] < ncand[dd]:\n                fn += 1\n"
+  replace = "        for dd in range(d, -1, -1):\n            if cpos[dd] < ncand[dd]:\n                fn += 1\n"
+  models = "the frontier counted from the root instead of the path's end, its sizes out of step with what is written"
+
+  [[target.mutant]]
+  id = "the-frontier-loses-its-deepest-entry"
+  find = "                foff[q + 1] = c0\n                q += 1\n    return status"
+  replace = "                foff[q + 1] = c0\n                q += 1\n    fdep = fdep[1:]\n    return status"
+  models = "a stopped task's deepest open node left out of what replaces it, so the covers below it are never searched"
+
+  [[target.mutant]]
+  id = "a-round-ignores-the-node-limit"
+  find = "            count = min(tasks_max, len(tasks), left, wleft)\n            cap = min(cap_max, left // count)\n"
+  replace = "            count = min(tasks_max, len(tasks), left, wleft)\n            cap = cap_max\n"
+  models = "every task given the full round cap whatever is left of the node limit, so a round places more nodes than the caller allowed"
+
+  [[target.mutant]]
+  id = "the-frontier-goes-to-the-back"
+  find = "            tasks = new + tasks\n"
+  replace = "            tasks = tasks + new\n"
+  models = "a stopped task's frontier queued behind the open tasks instead of in its place, breadth first where the serial order is depth first"
+
+  [[target.mutant]]
+  id = "the-frontier-is-dropped"
+  find = "            tasks = new + tasks\n"
+  replace = "            tasks = tasks\n"
+  models = "a task stopped by its cap not replaced by its frontier, the search reported as proved over the part it did run"
+
+  [[target.mutant]]
+  id = "the-later-task-wins-a-tie"
+  find = "                if up < best:\n                    best, design = float(up), pos\n"
+  replace = "                if up <= best:\n                    best, design = float(up), pos\n"
+  models = "a task that found nothing replacing the incumbent's design with its empty one at an equal bound"
+
+  [[target.mutant]]
+  id = "the-rounds-work-is-not-summed"
+  find = "                nodes += int(nd)\n                work += int(wk)\n"
+  replace = "                nodes += int(nd)\n"
+  models = "the tasks' group visits left out of the total, so the work limit never stops the rounds"
+
+  [[target.mutant]]
+  id = "threads-of-zero-accepted"
+  find = "                                or threads < 1):\n"
+  replace = "                                or threads < 0):\n"
+  models = "zero threads accepted and handed to the executor"
+
+  [[target.mutant]]
+  id = "a-bool-is-a-thread-count"
+  find = "    if threads is not None and (isinstance(threads, (bool, np.bool_)) or not isinstance(threads, (int, np.integer))\n"
+  replace = "    if threads is not None and (not isinstance(threads, (int, np.integer))\n"
+  models = "True accepted as one thread"
+
+  [[target.mutant]]
+  id = "threads-ignored"
+  find = "        if threads is None:\n            st, upper"
+  replace = "        if True:\n            st, upper"
+  models = "the option validated and the serial tree run whatever it says"
+
+  [[target.mutant]]
+  id = "the-schedule-constants-unchecked"
+  find = "        if value < 1:\n            raise MlsynthConfigError(f\"vtree.{name}"
+  replace = "        if value < 0:\n            raise MlsynthConfigError(f\"vtree.{name}"
+  models = "a round of zero tasks or a cap of zero nodes accepted, a search that never ends or divides by zero"
 
 [[target]]
 name = "pangeo-stage-work"
