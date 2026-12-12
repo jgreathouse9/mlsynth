@@ -1629,6 +1629,17 @@ simulated panels' mean path and noise against their stated form. Its target
 path costs were large beside the covariate penalty, and is killed by a panel
 whose paths are parallel, where every path cost is 0.
 
+The capped tree (`test_capped_tree.py`) is checked against enumeration of
+every cover within the cap on small panels: `search` at any multiplier,
+`popmusic` (its cover stays within the cap and its weather cost never rises)
+and `solve` with and without the deep pass, each over a `hypothesis`
+property; the multipliers' bound on every cover; the sales cut, which fires
+and changes no answer; panels at large levels; the stopping rules through
+stand-in searches (the node limit, the flag, the time limit, which of the
+proof and the pass stops the other, and what each records when it does); and
+the refusals. Its target `supergeo-capped-tree` (94 mutants) is killed in
+full.
+
 ## Running a script and the tests in one tree
 
 pytest imports this package as `studies.supergeo` and `python -m` as

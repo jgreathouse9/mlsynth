@@ -4409,8 +4409,8 @@ Recorded from discussion, not designed or measured.
     - On the proved panels the gap is the duality gap of the side row, up
       to 51%, so the bespoke solver needs branching to close it; the seven
       slow panels also need the 28-market subproblem proved faster.
-  - Ryan-Foster branch and bound on the side-constrained cover (#232;
-    `cover_branch.py`, results `cover_branch_results/`, 2026-12-11). Each
+  - Ryan-Foster branch and bound on the side-constrained cover
+    (`cover_branch.py`, results `cover_branch_results/`, 2026-12-11). Each
     node runs a cutting plane on g(mu) (`kelley`) with the library's exact search
     as the subproblem; a child inherits its parent's groups, the covers it
     knew (lines above the child's dual function), and fixing against the
@@ -4448,7 +4448,7 @@ Recorded from discussion, not designed or measured.
     - Every solve, envelope step and node goes to a gitignored
       `traces/<arm>/trace_<n>_<seed>.jsonl`, with a parquet copy (list
       columns as JSON text) and the library's own log beside it.
-  - One tree that carries the cap (#232; `capped_tree.py`, 2026-12-12).
+  - One tree that carries the cap (`capped_tree.py`, 2026-12-12).
     The library's volume tree over every split of the kept groups, on
     W + mu K at the root's multiplier with the target U + mu cap, a sales
     cut, and designs kept only within the cap; POPMUSIC with that tree as

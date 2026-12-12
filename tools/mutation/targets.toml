@@ -35209,5 +35209,5 @@ timeout = 900.0
   [[target.mutant]]
   id = "time-limit-not-recorded"
   find = "            late.set()\n"
-  replace = ""
+  replace = "            pass\n"
   models = "the timer's end of a run missing, so a pass it stopped reads as stopped by the proof"
