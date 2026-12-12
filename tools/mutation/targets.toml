@@ -33906,8 +33906,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "filter-blocks-the-kept-groups"
-  find = " not in groups for m in pool.members])"
-  replace = " in groups for m in pool.members])"
+  find = "            blocked |= outside(pool.members, pool.unit_indices, groups, known)"
+  replace = "            blocked |= ~outside(pool.members, pool.unit_indices, groups, known)"
   models = "the filter's complement blocked, so the groups that can be in a design under the cap are the ones closed"
 
   [[target.mutant]]
@@ -34174,6 +34174,119 @@ timeout = 900.0
   find = "    return all(int(got[w]) == (1 << min(64, int(n) - 64 * w)) - 1 for w in range(got.size))"
   replace = "    return all(int(got[w]) == (1 << min(64, int(n) - 64 * w)) - 1 for w in range(1))"
   models = "a market past the 64th that no column reaches goes unseen, and the node is sent to the LP"
+
+[[target]]
+name = "supergeo-cover-branch-outside"
+module-path = "benchmarks/studies/supergeo/cover_branch.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_cover_branch.py -q -p no:cacheprovider -x -W ignore -k 'outside or keyed or integer_keys or negative_id or wider or one_cache'"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "rows-keyed-in-position-order"
+  find = "    u = np.sort(units, axis=1)"
+  replace = "    u = units"
+  models = "a row whose positions are not ascending, or whose padding is not last, keyed apart from its own group"
+
+  [[target.mutant]]
+  id = "market-zero-keyed-as-padding"
+  find = "    units = np.where(members >= 0, ids[np.maximum(members, 0)] + 1, 0)"
+  replace = "    units = np.where(members >= 0, ids[np.maximum(members, 0)], 0)"
+  models = "ids keyed without the shift by one, so market 0 is the padding's digit and a triple holding it reads as a pair"
+
+  [[target.mutant]]
+  id = "tuples-outside-the-pool-keyed"
+  find = "        if len(g) <= width and all(0 <= u <= base - 2 for u in g):"
+  replace = "        if len(g) <= width:"
+  models = "a filter tuple with an id outside the pool keyed anyway: its digits carry into another row's key"
+
+  [[target.mutant]]
+  id = "tuple-wider-than-a-row-keyed"
+  find = "        if len(g) <= width and all(0 <= u <= base - 2 for u in g):"
+  replace = "        if all(0 <= u <= base - 2 for u in g):"
+  models = "a filter tuple of more ids than a row holds keyed past an int64"
+
+  [[target.mutant]]
+  id = "keys-past-an-int64"
+  find = "    return base if base ** width < _KEY_LIMIT else None"
+  replace = "    return base"
+  models = "ids too large for an integer key keyed anyway, the products wrapping"
+
+  [[target.mutant]]
+  id = "negative-id-keyed"
+  find = "    if ids.size and int(ids.min()) < 0:"
+  replace = "    if False:"
+  models = "a negative id keyed as the padding's digit or below it, so two different rows share a key"
+
+  [[target.mutant]]
+  id = "filter-keyed-at-every-scoring"
+  find = "    if (base, width) not in known:"
+  replace = "    if True:"
+  models = "the filter's keys rebuilt at each of a node's scorings, the cost the cache removes"
+
+  [[target.mutant]]
+  id = "one-set-of-keys-for-every-pool"
+  find = "    if (base, width) not in known:"
+  replace = "    if not known:"
+  models = "the cache filled once and read for a pool of another base or width"
+
+  [[target.mutant]]
+  id = "outside-mask-inverted"
+  find = "    return ~np.isin(_row_keys(units, base), known[base, width])"
+  replace = "    return np.isin(_row_keys(units, base), known[base, width])"
+  models = "the mask of the rows inside the filter returned as the rows outside it"
+
+[[target]]
+name = "supergeo-covariate-paths-table"
+module-path = "benchmarks/studies/supergeo/covariate_paths.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_covariate_paths.py -q -p no:cacheprovider -x -W ignore -k 'table or side_arrays or compiled or twin'"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "level-not-removed"
+  find = "        level = total / T"
+  replace = "        level = 0.0"
+  models = "the gap's squared norm with its level left in, so two markets that differ by a constant cost something"
+
+  [[target.mutant]]
+  id = "one-pass-sum-of-squares"
+  find = """        for t in range(T):
+            e = d[t] - level
+            cost += e * e
+        out[j] = cost"""
+  replace = """        for t in range(T):
+            cost += d[t] * d[t]
+        out[j] = cost - total * total / T"""
+  models = "the one-pass formula sum(d^2) - sum(d)^2 / T, which cancels at the size of the gap's level (invariant 9)"
+
+  [[target.mutant]]
+  id = "half-summed-not-averaged"
+  find = "                a = (a + Y[A[j, 1], t]) / 2.0"
+  replace = "                a = a + Y[A[j, 1], t]"
+  models = "a half of two markets entering as their sum, not their mean path"
+
+  [[target.mutant]]
+  id = "second-half-sized-by-the-first"
+  find = "            if B[j, 1] >= 0:"
+  replace = "            if A[j, 1] >= 0:"
+  models = "the second half's second market read by the first half's size: a one-against-two split loses a market"
+
+  [[target.mutant]]
+  id = "second-market-of-a-half-dropped"
+  find = "    out[:, 1] = np.fromiter((s[1] if len(s) > 1 else -1 for s in side), np.int64, len(side))"
+  replace = "    out[:, 1] = np.fromiter((-1 for s in side), np.int64, len(side))"
+  models = "every half passed to the compiled costs as its first market alone"
+
+  [[target.mutant]]
+  id = "weather-costs-from-the-sales-rows"
+  find = "            \"weather\": _gap_costs(W, A, B)}"
+  replace = "            \"weather\": _gap_costs(S, A, B)}"
+  models = "the table's weather column a copy of its sales column"
+
+  [[target.mutant]]
+  id = "sales-costs-from-the-weather-rows"
+  find = "\"kpi\": _gap_costs(S, A, B),"
+  replace = "\"kpi\": _gap_costs(W, A, B),"
+  models = "the table's sales column computed from the weather rows"
 
 [[target]]
 name = "supergeo-covariate-paths-trace"
