@@ -34770,7 +34770,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "proof-ignores-the-time-limit"
-  find = "        timer = None if remaining is None else threading.Timer(remaining, halt.__setitem__, (0, 1))"
+  find = "        timer = None if remaining is None else threading.Timer(remaining, expire)"
   replace = "        timer = None"
   models = "the proof tree runs past solve's time limit"
 
@@ -34800,14 +34800,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "finder-keeps-trying-after-a-proof"
-  find = "                if took or res[\"status\"] == \"proved\":\n"
-  replace = "                if took:\n"
+  find = "                if took or res[\"status\"] in (\"proved\", \"stopped\"):\n"
+  replace = "                if took or res[\"status\"] == \"stopped\":\n"
   models = "a cluster proved optimal is searched again TRIES - 1 times for nothing"
 
   [[target.mutant]]
   id = "finder-keeps-trying-after-a-design"
-  find = "                if took or res[\"status\"] == \"proved\":\n"
-  replace = "                if res[\"status\"] == \"proved\":\n"
+  find = "                if took or res[\"status\"] in (\"proved\", \"stopped\"):\n"
+  replace = "                if res[\"status\"] in (\"proved\", \"stopped\"):\n"
   models = "a cover found at the node limit is thrown away by the next try, which starts from the same upper bound and may find none"
 
   [[target.mutant]]
@@ -34896,8 +34896,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "finder-flag-reported-as-the-time-limit"
-  find = "                stopped = \"stopped\"\n"
-  replace = "                stopped = \"time_limit\"\n"
+  find = "            if stop is not None and stop[0] != 0:\n                stopped = \"stopped\"\n"
+  replace = "            if stop is not None and stop[0] != 0:\n                stopped = \"time_limit\"\n"
   models = "a pass ended by the proof recorded as out of time"
 
   [[target.mutant]]
@@ -34950,14 +34950,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "deep-pass-told-at-any-end"
-  find = "                over[0] = box[\"proof\"][\"status\"] == \"proved\""
+  find = "                if box[\"proof\"][\"status\"] == \"proved\":\n                    over[0] = 1"
   replace = "                over[0] = 1"
   models = "a proof out of nodes ending the pass that could have lowered its design"
 
   [[target.mutant]]
   id = "deep-pass-never-told"
-  find = "                over[0] = box[\"proof\"][\"status\"] == \"proved\""
-  replace = "                over[0] = 0"
+  find = "                if box[\"proof\"][\"status\"] == \"proved\":\n                    over[0] = 1"
+  replace = "                pass"
   models = "a proved proof that leaves the deep pass running"
 
   [[target.mutant]]
@@ -35127,3 +35127,69 @@ timeout = 900.0
   find = "\"proof_runs\": runs,"
   replace = "\"proof_runs\": 1,"
   models = "a restarted proof, or none, recorded as one run"
+
+  [[target.mutant]]
+  id = "cluster-search-not-given-the-flag"
+  find = "                             node_limit=sub_limit, stop=stop)"
+  replace = "                             node_limit=sub_limit)"
+  models = "a deep search of 2,000,000 nodes that runs to its end after the proof has ended or the time is up"
+
+  [[target.mutant]]
+  id = "stopped-search-tried-again"
+  find = "                if took or res[\"status\"] in (\"proved\", \"stopped\"):\n"
+  replace = "                if took or res[\"status\"] == \"proved\":\n"
+  models = "a search stopped by the flag started again for each try left"
+
+  [[target.mutant]]
+  id = "stopped-search-goes-on-to-the-next-cluster"
+  find = "            if res[\"status\"] == \"stopped\":     # the flag, raised while the search ran\n"
+  replace = "            if False:\n"
+  models = "a finder that draws another cluster after its search was stopped"
+
+  [[target.mutant]]
+  id = "stopped-search-recorded-as-out-of-time"
+  find = "            if res[\"status\"] == \"stopped\":     # the flag, raised while the search ran\n                stopped = \"stopped\"\n"
+  replace = "            if res[\"status\"] == \"stopped\":     # the flag, raised while the search ran\n                stopped = \"time_limit\"\n"
+  models = "a pass ended by the proof in the middle of a search recorded as out of time"
+
+  [[target.mutant]]
+  id = "stopped-search-loses-its-cover"
+  find = "            if took:\n                des = rest"
+  replace = "            if took and res[\"status\"] != \"stopped\":\n                des = rest"
+  models = "a lower design reached before the flag thrown away with the stopped search"
+
+  [[target.mutant]]
+  id = "time-limit-leaves-the-pass-running"
+  find = "            halt[0] = 1\n            over[0] = 1\n"
+  replace = "            halt[0] = 1\n"
+  models = "the deep pass finishing its search past solve's time limit (1,008 s under a limit of 900 s)"
+
+  [[target.mutant]]
+  id = "stopped-proof-lowers-the-passs-flag"
+  find = "                if box[\"proof\"][\"status\"] == \"proved\":\n                    over[0] = 1"
+  replace = "                over[0] = box[\"proof\"][\"status\"] == \"proved\""
+  models = "the proof stopped at the time limit clearing the flag the timer raised for the pass"
+
+  [[target.mutant]]
+  id = "pass-out-of-time-recorded-as-stopped-by-the-proof"
+  find = "        if out[\"stopped\"] == \"stopped\" and late.is_set():"
+  replace = "        if False:"
+  models = "a pass the time limit ended recorded as ended by a proved proof"
+
+  [[target.mutant]]
+  id = "pass-stopped-by-the-proof-recorded-as-out-of-time"
+  find = "        if out[\"stopped\"] == \"stopped\" and late.is_set():"
+  replace = "        if out[\"stopped\"] == \"stopped\":"
+  models = "a pass a proved proof ended recorded as out of time"
+
+  [[target.mutant]]
+  id = "finished-pass-recorded-as-out-of-time"
+  find = "        if out[\"stopped\"] == \"stopped\" and late.is_set():"
+  replace = "        if late.is_set():"
+  models = "a pass that ran every cluster recorded as out of time"
+
+  [[target.mutant]]
+  id = "time-limit-not-recorded"
+  find = "            late.set()\n"
+  replace = ""
+  models = "the timer's end of a run missing, so a pass it stopped reads as stopped by the proof"

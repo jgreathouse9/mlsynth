@@ -471,8 +471,9 @@ def test_popmusic_keeps_a_cover_within_the_cap_and_never_raises_weather(seed, n,
 def _answers(calls, status, real=None):
     """A stand-in for ``ct.search`` that records each call. With ``real`` the tree runs and its status is
     replaced; without, no design comes back and 7 nodes are reported."""
-    def search(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k, node_limit=None):
-        calls.append({"mem": mem.copy(), "cap": cap, "upper": upper, "pi": pi.copy(), "limit": node_limit})
+    def search(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k, node_limit=None, stop=None):
+        calls.append({"mem": mem.copy(), "cap": cap, "upper": upper, "pi": pi.copy(), "limit": node_limit,
+                      "stop": stop})
         if real is not None:
             return {**real(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k), "status": status(len(calls))}
         return {"status": status(len(calls)), "design": np.zeros(0, dtype=np.int64), "weather": upper, "nodes": 7,
@@ -570,7 +571,8 @@ def test_popmusic_takes_the_design_of_a_later_try(monkeypatch):
     c = _case(seed=4, n=8, eps=3.0)
     real, calls, events = ct.search, [], []
 
-    def first_try_finds_nothing(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k, node_limit=None):
+    def first_try_finds_nothing(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k, node_limit=None,
+                                stop=None):
         calls.append(pi.copy())
         if len(calls) % 2:
             return {"status": "node_limit", "design": np.zeros(0, dtype=np.int64), "weather": upper, "nodes": 3,
@@ -810,6 +812,89 @@ def test_popmusic_out_of_time_says_so_whatever_its_flag():
     assert r["stopped"] == "time_limit" and r["moves"] == 2
 
 
+def _flagged(calls, flag, at, real, relabel=None):
+    """A stand-in for ``ct.search`` that raises ``flag`` before call ``at`` (counted from 1) and runs the tree
+    with the flag it was handed; ``relabel(k, result)`` may replace call k's result."""
+    def search(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k, node_limit=None, stop=None):
+        calls.append(stop)
+        if len(calls) == at:
+            flag[0] = 1
+        res = real(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k, node_limit=node_limit, stop=stop)
+        return res if relabel is None else relabel(len(calls), res)
+    return search
+
+
+def test_popmusic_hands_its_flag_to_every_cluster_search(monkeypatch):
+    c = _case(seed=4, n=8, eps=3.0)
+    flag, calls = np.zeros(1, dtype=np.int8), []
+    monkeypatch.setattr(ct, "search", _flagged(calls, flag, 0, ct.search))
+    r = _pm(c, _start(c), alpha=4, delta=2, stop=flag)
+    assert r["tries"] == len(calls) > 0 and all(got is flag for got in calls)
+    calls.clear()
+    _pm(c, _start(c), alpha=4, delta=2)
+    assert len(calls) > 0 and all(got is None for got in calls)
+
+
+def test_a_search_stopped_in_flight_ends_the_finder_without_another_try_or_cluster(monkeypatch):
+    c = _case(seed=4, n=8, eps=3.0)
+    flag, calls, events = np.zeros(1, dtype=np.int8), [], []
+    monkeypatch.setattr(ct, "search", _flagged(calls, flag, 2, ct.search))
+    r = _pm(c, _start(c), alpha=4, delta=2, tries=3, sub_limit=1, stop=flag, trace=events.append)
+    ran = [e for e in events if e["event"] == "try"]
+    assert len(calls) == 2 and [e["status"] for e in ran][-1] == "stopped" and ran[-1]["nodes"] == 0
+    last = [e for e in events if e["event"] == "move"][-1]
+    assert (last["status"], last["tries"], last["improved"]) == ("stopped", ran[-1]["try"] + 1, False)
+    assert r["stopped"] == "stopped" and r["tries"] == 2 and r["passes"] == 0
+    assert _is_cover(c["n"], c["mem"], r["design"]) and c["kpi"][r["design"]].sum() <= c["cap"]
+
+
+def test_a_cover_from_a_stopped_search_is_kept(monkeypatch):
+    c = _case(seed=4, n=8, eps=3.0)
+    start, calls, took = _start(c), [], []
+
+    def relabel(k, res):
+        if len(res["design"]) and not took:
+            took.append(k)
+            return {**res, "status": "stopped"}
+        return res
+    monkeypatch.setattr(ct, "search", _flagged(calls, np.zeros(1, dtype=np.int8), 0, ct.search, relabel))
+    r = _pm(c, start, alpha=4, delta=2, stop=np.zeros(1, dtype=np.int8))
+    assert took == [len(calls)] and (r["stopped"], r["improved"]) == ("stopped", 1)
+    assert _is_cover(c["n"], c["mem"], r["design"]) and c["kpi"][r["design"]].sum() <= c["cap"]
+    assert r["weather"] < c["weather"][start].sum()
+
+
+@settings(max_examples=40, deadline=None)
+@given(seed=st.integers(0, 10_000), n=st.integers(5, 8), eps=st.floats(0.0, 0.5), pick=st.integers(0, 10**6),
+       alpha=st.integers(2, 9), delta=st.integers(1, 4), rs=st.integers(0, 5),
+       sub=st.sampled_from([0, 1, 5, 2_000_000]), tries=st.integers(1, 4), at=st.integers(1, 12))
+def test_a_flag_raised_before_any_search_lets_no_later_search_place_a_node(seed, n, eps, pick, alpha, delta, rs,
+                                                                           sub, tries, at):
+    c = _case(seed, n, eps)
+    ok = np.flatnonzero(c["K"] <= c["cap"])
+    start = np.array(c["covers"][ok[pick % len(ok)]])
+    kw = {"alpha": alpha, "delta": delta, "seed": rs, "sub_limit": sub, "tries": tries}
+    plain = _pm(c, start, **kw)
+    flag, calls, events, real = np.zeros(1, dtype=np.int8), [], [], ct.search
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ct, "search", _flagged(calls, flag, at, real))
+        r = _pm(c, start, stop=flag, trace=events.append, **kw)
+    ran = [e for e in events if e["event"] == "try"]
+    assert len(calls) == r["tries"] == len(ran)
+    if at > plain["tries"]:
+        assert (r["stopped"], r["tries"], r["moves"]) == (None, plain["tries"], plain["moves"])
+        assert list(r["design"]) == list(plain["design"])
+    else:
+        hit = ran[at - 1]
+        assert ran[-1]["move"] == hit["move"] and all(e["nodes"] == 0 for e in ran[at - 1:])
+        if hit["status"] == "stopped":
+            assert r["stopped"] == "stopped" and len(ran) == at
+        else:                                  # the search ended by itself before it read the flag
+            assert r["stopped"] == ("stopped" if hit["move"] < plain["moves"] else None)
+    assert _is_cover(n, c["mem"], r["design"]) and c["kpi"][r["design"]].sum() <= c["cap"]
+    assert plain["weather"] * (1 - 1e-12) <= r["weather"] <= c["weather"][start].sum() * (1 + 1e-12)
+
+
 # ---- the proof beside the deep pass
 def _ranked(mem, weather, kpi, n, cap):
     """The covers within the cap as rows of ``mem``, least weather first."""
@@ -1021,6 +1106,44 @@ def test_the_second_proof_is_stopped_at_the_time_limit(monkeypatch):
     r = ct.solve(c["S"], c["W"], c["table"], c["cap"], time_limit=0.3, clock=lambda: 0.0)
     assert seen == [True, True] and len(log["uppers"]) == 2
     assert r["status"] == "time_limit" and r["weather"] == _value(log, 1) and r["proof_seconds"] < 4.0
+
+
+def test_the_time_limit_stops_the_deep_pass_where_it_stands(monkeypatch):
+    c = _wide()
+    seen, events = {}, []
+
+    def deep(kw):
+        seen["told"] = _until(kw["stop"])
+        time.sleep(0.05)                       # the stopped proof has returned by now
+        seen["still"] = bool(kw["stop"][0])
+        return None, "stopped"
+    _stages(monkeypatch, deep, [lambda stop: ("stopped" if _until(stop) else "proved", None, 8)])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], time_limit=0.3, clock=lambda: 0.0, trace=events.append)
+    assert seen == {"told": True, "still": True} and r["proof_seconds"] < 4.0
+    assert (r["status"], r["deep_stopped"]) == ("time_limit", "time_limit")
+    assert [e["stopped"] for e in events if e["event"] == "deep"] == ["time_limit"]
+
+
+def test_a_deep_pass_the_proof_stopped_says_so_under_a_time_limit(monkeypatch):
+    c = _wide()
+
+    def deep(kw):
+        _until(kw["stop"])
+        return None, "stopped"
+    _stages(monkeypatch, deep, [lambda stop: ("proved", 0, 5)])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], time_limit=50.0, clock=lambda: 0.0)
+    assert (r["status"], r["deep_stopped"]) == ("proved", "stopped")
+
+
+def test_a_deep_pass_that_ends_by_itself_keeps_its_own_word_past_the_time_limit(monkeypatch):
+    c = _wide()
+
+    def deep(kw):
+        _until(kw["stop"])
+        return None, None
+    _stages(monkeypatch, deep, [lambda stop: ("stopped" if _until(stop) else "proved", None, 8)])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], time_limit=0.3, clock=lambda: 0.0)
+    assert (r["status"], r["deep_stopped"]) == ("time_limit", None)
 
 
 def test_each_proof_run_gets_the_node_limit_the_progress_array_and_its_own_flag(monkeypatch):
