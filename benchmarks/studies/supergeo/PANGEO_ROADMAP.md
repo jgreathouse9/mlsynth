@@ -4490,7 +4490,9 @@ Recorded from discussion, not designed or measured.
     - HiGHS's presolve is most of its solve on these models: 219 to 241 s
       of 255 to 322 s at 40 markets, and past 13 GB of memory on one panel.
       With presolve off it solves the twelve 40-market cells in 48 to 360 s
-      within 4.2 GB, ten of them at its root node.
+      within 4.2 GB, ten of them at its root node. At 60 markets with
+      presolve off it passed 13 GB after 504 s on the one cell tried, at
+      its root node with no design.
   - Not shown on these panels: a covariate path that improves held-out sales.
     That needs weather information the sales path does not carry. Before a
     build, the budget's eps (or w) is chosen on the held-out window with

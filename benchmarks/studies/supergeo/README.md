@@ -1667,6 +1667,11 @@ Reading:
   40-market cells solve in 48 to 360 s with peak resident memory of 3.8,
   3.8 and 4.2 GB on A1, A2 and A4. Ten of those twelve end at HiGHS's root
   node and the other two after 4 and 5 nodes.
+- At 60 markets HiGHS does not fit in this machine's memory with presolve
+  off either. On A1 at the 1% cap its memory passed 13 GB after 504 s of
+  the solve, where the run was stopped: it was still at its root node with
+  no design, and its bound was 0.44% below the optimum the capped tree
+  proves in 64 s. The cell has no record under `highs-presolve-off`.
 - A1 at the 10% cap with presolve off (246 s) overlapped a test run on
   another core; the same solve alone took 215 s.
 - Six of the 75-market records under `capped` (the cells that end at the
