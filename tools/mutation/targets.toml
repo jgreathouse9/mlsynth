@@ -33007,6 +33007,72 @@ timeout = 900.0
   models = "the average's update stopping one position short of the support's end, so the last group taken keeps a stale average"
 
 [[target]]
+name = "pangeo-vtree-masks"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_masks.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-loop-picks-the-wrong-word"
+  find = "                out[i, u >> 6] |= np.uint64(1) << np.uint64(u & 63)\n"
+  replace = "                out[i, u >> 7] |= np.uint64(1) << np.uint64(u & 63)\n"
+  models = "units 64 to 127 written into the first word, so a group in the second word reads as holding a unit of the first"
+
+  [[target.mutant]]
+  id = "the-loop-picks-the-wrong-bit"
+  find = "                out[i, u >> 6] |= np.uint64(1) << np.uint64(u & 63)\n"
+  replace = "                out[i, u >> 6] |= np.uint64(1) << np.uint64(u & 31)\n"
+  models = "units 32 to 63 of a word folded onto its low half, two units of a group sharing one bit"
+
+  [[target.mutant]]
+  id = "the-loop-reads-unit-zero-as-padding"
+  find = "            elif u >= 0:\n"
+  replace = "            elif u > 0:\n"
+  models = "unit 0 skipped with the padding, so no group is seen to hold the first market"
+
+  [[target.mutant]]
+  id = "the-loop-sets-a-bit-for-padding"
+  find = "            elif u >= 0:\n"
+  replace = "            else:\n"
+  models = "a padded entry of -1 written as a unit, the last bit of the row before it"
+
+  [[target.mutant]]
+  id = "the-loop-writes-past-its-words"
+  find = "    limit = 64 * words\n    bad = -1\n"
+  replace = "    limit = 64 * words + 64\n    bad = -1\n"
+  models = "a unit one word past the table written outside the array, unchecked in compiled code"
+
+  [[target.mutant]]
+  id = "a-unit-past-the-words-is-not-reported"
+  find = "    if bad >= 0:\n        _refuse_unit(bad, words)\n    return out\n"
+  replace = "    return out\n"
+  models = "the loop finding a unit with no bit and the masks returned without it"
+
+  [[target.mutant]]
+  id = "the-numpy-form-runs-with-numba"
+  find = "    if not _NUMBA:\n        return _group_masks_numpy(members, words)\n"
+  replace = "    if True:\n        return _group_masks_numpy(members, words)\n"
+  models = "the compiled loop defined and never used, every search paying the numpy build"
+
+  [[target.mutant]]
+  id = "the-loop-runs-as-python"
+  find = "    if not _NUMBA:\n        return _group_masks_numpy(members, words)\n"
+  replace = "    if False:\n        return _group_masks_numpy(members, words)\n"
+  models = "without numba the stubbed loop run as Python, about 40 times slower than the numpy form"
+
+  [[target.mutant]]
+  id = "the-numpy-form-accepts-a-unit-past-the-words"
+  find = "    if members.size and members.max() >= 64 * words:\n"
+  replace = "    if False:\n"
+  models = "the numpy form raising IndexError, not the library's error, on a unit with no bit"
+
+  [[target.mutant]]
+  id = "no-words-accepted"
+  find = "not isinstance(words, (int, np.integer)) or words < 1:\n"
+  replace = "not isinstance(words, (int, np.integer)) or words < 0:\n"
+  models = "zero words accepted, masks with no columns handed to the tree"
+
+[[target]]
 name = "pangeo-vtree-work"
 module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_work.py -q -p no:cacheprovider -x -W ignore"
