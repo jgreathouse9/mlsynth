@@ -43,12 +43,14 @@ cluster costs minutes where the tries had reached the optimum (373 s on A1 at 75
 proof places 25 million nodes), so neither order of pass and proof serves both panels. ``solve`` starts the proof
 from the tries' design on a thread of its own and runs the deep pass (``DEEP_LIMIT`` nodes, one try a cluster)
 beside it: a proof that ends proved stops the pass, and a pass that lowers the design stops the proof, which runs
-once more from the lower design. Measured in scratch (one seed of the Recast panels, wall time, two threads
-while the pass and the proof overlap): A2 at 60 markets and the 5% cap 388 s (408 s with one deep search a
-cluster and no tries); A2 at 60 markets and the 1% cap 72 s (88 s with the tries alone); A1 at 75 markets and
-the 1% cap 589 s (627 s with the tries alone, 1,002 s with the pass run before the proof); A1 at 40 markets and
-the 1% and 10% caps 10.8 s and 21.9 s (12.0 s and 22.6 s with the tries alone). Four tries of 500,000 nodes in
-place of the one deep search left A2 at 60 markets and the 5% cap unproved at 900 s.
+once more from the lower design. Measured on the built code (one seed of the Recast panels, 900 s limit, wall
+time, two threads while the pass and the proof overlap), against the tries alone: A2 at 60 markets proves the 5%
+cap in 412 s and the 10% cap in 377 s, both unproved at 900 s with the tries alone, and the pass's design is the
+optimum in both; A4 at 60 markets and the 10% cap stays unproved (gap 3.1%, its design 0.41% lower); A1 at 75
+markets and the 1% cap 618 s against 627 s; the other twenty-one cells at 40 and 60 markets prove the same
+optima, the twelve at 40 markets in 199 s in all against 181 s and the nine at 60 markets in 762 s against 780 s.
+In scratch, a pass run before the proof took 1,002 s on A1 at 75 markets and the 1% cap, and four tries of
+500,000 nodes in place of the one deep search left A2 at 60 markets and the 5% cap unproved at 900 s.
 
 Rigour. Costs are taken as the table gives them. Every sum a decision rests on is bounded outward as the
 library's tree bounds its own (Higham, "Accuracy and Stability of Numerical Algorithms", 2nd ed., SIAM, 2002,
