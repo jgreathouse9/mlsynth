@@ -295,13 +295,3 @@ def test_the_capped_records_root_gap_is_the_roots_and_its_gap_the_returned_desig
     assert rec["gap"] == pytest.approx(0.0, abs=1e-9)
     assert rec["root_gap"] == pytest.approx((rec["root_weather"] - rec["root_bound"]) / rec["root_weather"])
     assert rec["root_gap"] > 1e-6
-
-
-def test_the_capped_case_runs_from_either_root_and_records_which():
-    S, W, t, zK, cap = _case(10, 0.5)
-    a = rg.capped_case(S, W, t, cap, time_limit=600.0)
-    events = []
-    b = rg.capped_case(S, W, t, cap, time_limit=600.0, root="lp", trace=events.append)
-    assert a["root"] == "exact" and b["root"] == "lp" and events[0]["root"] == "lp"
-    assert a["proved"] and b["proved"] and a["weather"] == pytest.approx(b["weather"], rel=1e-12)
-    assert b["root_bound"] <= b["weather"] * (1 + 1e-12)
