@@ -4478,6 +4478,19 @@ Recorded from discussion, not designed or measured.
       enumeration alone. Candidates not yet measured: several dual vectors
       with each node using the strongest, a gap tolerance, and a cap on the
       finder's unproductive tail.
+  - The budget arm's solvers on one grid (`recast_grid.py`, 2026-12-12):
+    Recast panels, scenarios A1, A2 and A4, at 40, 60 and 75 markets and
+    caps of 1, 2, 5 and 10%, one seed, 900 s a solve. The README's section
+    "The budget arm's solvers on Recast panels" has the tables and the
+    conditions.
+    - The capped tree proves 12 of 12 cells at 40 markets (5 to 31 s), 11
+      of 12 at 60 (42 to 399 s) and 4 of 12 at 75 (274 to 644 s); the rest
+      end with gaps of 0.65% to 3.06%. Every solved cell has one optimum
+      across the solvers.
+    - HiGHS's presolve is most of its solve on these models: 219 to 241 s
+      of 255 to 322 s at 40 markets, and past 13 GB of memory on one panel.
+      With presolve off it solves the twelve 40-market cells in 48 to 360 s
+      within 4.2 GB, ten of them at its root node.
   - Not shown on these panels: a covariate path that improves held-out sales.
     That needs weather information the sales path does not carry. Before a
     build, the budget's eps (or w) is chosen on the held-out window with
