@@ -261,6 +261,18 @@ def test_the_capped_case_proves_the_optimum_and_records_its_stages():
     assert "design" not in rec
 
 
+def test_the_capped_record_counts_the_finders_tries_and_nodes(monkeypatch):
+    from benchmarks.studies.supergeo import capped_tree as ct
+    S, W, t, zK, cap = _case(4, 0.02)
+    real, events = ct.solve, []
+    monkeypatch.setattr(ct, "solve", lambda *a, **k: real(*a, alpha=4, delta=2, sub_limit=1, tries=3, **k))
+    rec = rg.capped_case(S, W, t, cap, time_limit=600.0, trace=events.append)
+    tried = [e for e in events if e["event"] == "try"]
+    assert rec["finder_tries"] == len(tried) > rec["finder_moves"] >= 1
+    assert rec["finder_nodes"] == sum(e["nodes"] for e in tried) >= 1
+    assert rec["proved"]
+
+
 def test_a_capped_case_out_of_time_reports_its_stop_and_the_roots_bound():
     S, W, t, zK, cap = _case(4, 0.02)
     full = rg.capped_case(S, W, t, cap, time_limit=600.0)

@@ -34553,6 +34553,18 @@ timeout = 300.0
   models = "the capped arm's events are not written"
 
   [[target.mutant]]
+  id = "capped-finder-nodes-unrecorded"
+  find = "\"finder_nodes\": out[\"finder_nodes\"]"
+  replace = "\"finder_nodes\": 0"
+  models = "the finder's nodes missing from the grid's record: its work cannot be set against the proof's"
+
+  [[target.mutant]]
+  id = "capped-finder-tries-are-its-moves"
+  find = "\"finder_tries\": out[\"finder_tries\"]"
+  replace = "\"finder_tries\": out[\"finder_moves\"]"
+  models = "the tries recorded as the clusters searched: the retries a cell needed are invisible"
+
+  [[target.mutant]]
   id = "capped-root-gap-is-the-final-gap"
   find = "\"root_gap\": rel(out[\"root_weather\"], out[\"root_bound\"]),"
   replace = "\"root_gap\": rel(out[\"weather\"], out[\"bound\"]),"

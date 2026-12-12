@@ -116,9 +116,10 @@ def bespoke_case(S, W, table, cap, time_limit, node_limit=10**6, trace=None, log
 def capped_case(S, W, table, cap, time_limit, trace=None, progress=None, clock=None):
     """The capped tree on the budget arm (``capped_tree.solve``: the root of ``cover_branch``, POPMUSIC under
     the cap, then the proof tree), within ``time_limit`` seconds of ``clock``. ``trace`` receives the root
-    event, one event a cluster search and pass, and the proof's; ``progress`` is the proof tree's counter
+    event, one event a try, a cluster and a pass, and the proof's; ``progress`` is the proof tree's counter
     array. Returns the record: the keys of ``bespoke_case`` that apply (``nodes`` are the proof tree's),
-    with each stage's seconds and the weather after the root and after the finder. ``solve`` refuses a time
+    with each stage's seconds, the weather after the root and after the finder, and the finder's clusters
+    searched (``finder_moves``), tries and nodes. ``solve`` refuses a time
     limit that is not positive."""
     import time
     from benchmarks.studies.supergeo import capped_tree as ct
@@ -133,6 +134,7 @@ def capped_case(S, W, table, cap, time_limit, trace=None, progress=None, clock=N
             "root_weather": out["root_weather"], "root_gap": rel(out["root_weather"], out["root_bound"]),
             "mu": out["mu"], "root_seconds": out["root_seconds"], "finder_seconds": out["finder_seconds"],
             "finder_weather": out["finder_weather"], "finder_moves": out["finder_moves"],
+            "finder_tries": out["finder_tries"], "finder_nodes": out["finder_nodes"],
             "finder_improved": out["finder_improved"], "finder_stopped": out["finder_stopped"],
             "proof_seconds": out["proof_seconds"], "proof_improved": out["proof_improved"]}
 
