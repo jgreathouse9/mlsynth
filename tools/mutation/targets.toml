@@ -34827,3 +34827,255 @@ timeout = 900.0
   find = "\"finder_tries\": found[\"tries\"]"
   replace = "\"finder_tries\": 0"
   models = "the finder's tries missing from the record the grid keeps"
+
+  [[target.mutant]]
+  id = "finder-flag-ignored"
+  find = "            if stop is not None and stop[0] != 0:"
+  replace = "            if False:"
+  models = "a finder that reads no flag: the deep pass runs on after the proof has ended proved"
+
+  [[target.mutant]]
+  id = "finder-flag-read-upside-down"
+  find = "            if stop is not None and stop[0] != 0:"
+  replace = "            if stop is not None and stop[0] == 0:"
+  models = "a finder that stops at a lowered flag: the deep pass does nothing while the proof runs"
+
+  [[target.mutant]]
+  id = "finder-flag-reported-as-the-time-limit"
+  find = "                stopped = \"stopped\"\n"
+  replace = "                stopped = \"time_limit\"\n"
+  models = "a pass ended by the proof recorded as out of time"
+
+  [[target.mutant]]
+  id = "deep-limit-of-two-hundred-thousand"
+  find = "DEEP_LIMIT = 2_000_000"
+  replace = "DEEP_LIMIT = 200_000"
+  models = "the deep pass at the nodes of four short tries, which end short of the covers it is run for"
+
+  [[target.mutant]]
+  id = "deep-limit-unchecked"
+  find = "deep_limit = None if deep_limit is None else _limit(\"deep_limit\", deep_limit)"
+  replace = "deep_limit = deep_limit"
+  models = "a bad deep limit refused only when the pass starts, after the root and the finder have run"
+
+  [[target.mutant]]
+  id = "deep-pass-never-runs"
+  find = "None if deep_limit is None else deepen)"
+  replace = "None)"
+  models = "the proof alone after the tries: the cells the deep pass proves are left unproved"
+
+  [[target.mutant]]
+  id = "deep-pass-at-the-short-limit"
+  find = "sub_limit=deep_limit, tries=1, seed=seed,"
+  replace = "sub_limit=sub_limit, tries=1, seed=seed,"
+  models = "a second pass of the short tries' limit, which finds what the first found"
+
+  [[target.mutant]]
+  id = "deep-pass-keeps-the-tries"
+  find = "sub_limit=deep_limit, tries=1, seed=seed,"
+  replace = "sub_limit=deep_limit, tries=tries, seed=seed,"
+  models = "four deep searches a cluster where one is measured: four times the pass's nodes"
+
+  [[target.mutant]]
+  id = "deep-pass-on-another-seed"
+  find = "sub_limit=deep_limit, tries=1, seed=seed,"
+  replace = "sub_limit=deep_limit, tries=1, seed=seed + 1,"
+  models = "a deep pass that does not follow the seed the solve was given"
+
+  [[target.mutant]]
+  id = "deep-pass-not-told-the-proof-ended"
+  find = "clock=clock, stop=over,"
+  replace = "clock=clock, stop=None,"
+  models = "a deep pass that runs to its end after the proof has proved the design"
+
+  [[target.mutant]]
+  id = "deep-pass-untimed"
+  find = "seed=seed, time_limit=remaining, clock=clock,"
+  replace = "seed=seed, time_limit=None, clock=clock,"
+  models = "a deep pass that runs past the solve's time limit"
+
+  [[target.mutant]]
+  id = "deep-pass-told-at-any-end"
+  find = "                over[0] = box[\"proof\"][\"status\"] == \"proved\""
+  replace = "                over[0] = 1"
+  models = "a proof out of nodes ending the pass that could have lowered its design"
+
+  [[target.mutant]]
+  id = "deep-pass-never-told"
+  find = "                over[0] = box[\"proof\"][\"status\"] == \"proved\""
+  replace = "                over[0] = 0"
+  models = "a proved proof that leaves the deep pass running"
+
+  [[target.mutant]]
+  id = "proof-error-leaves-the-pass-running"
+  find = "                box[\"error\"] = exc\n                over[0] = 1"
+  replace = "                box[\"error\"] = exc\n                over[0] = 0"
+  models = "a failed proof whose error waits for the whole deep pass"
+
+  [[target.mutant]]
+  id = "proof-error-swallowed"
+  find = "        if \"error\" in box:\n            raise box[\"error\"]"
+  replace = "        if False:\n            raise box[\"error\"]"
+  models = "the proof thread's error lost: the caller sees a missing key in its place"
+
+  [[target.mutant]]
+  id = "proof-not-stopped-for-a-lower-design"
+  find = "                lowered = out[\"improved\"] > 0"
+  replace = "                lowered = False"
+  models = "a proof left to run from a design the deep pass has lowered"
+
+  [[target.mutant]]
+  id = "proof-stopped-by-any-pass"
+  find = "                lowered = out[\"improved\"] > 0"
+  replace = "                lowered = True"
+  models = "a proof stopped by a deep pass that found nothing"
+
+  [[target.mutant]]
+  id = "deep-failure-leaves-the-proof-running"
+  find = "        out, lowered = None, beside is not None"
+  replace = "        out, lowered = None, False"
+  models = "a failed deep pass whose error waits for the proof to end"
+
+  [[target.mutant]]
+  id = "first-proof-untimed"
+  find = "timer = None if remaining is None else threading.Timer(remaining, halt.__setitem__, (0, 1))"
+  replace = "timer = None"
+  models = "a proof that runs past the solve's time limit"
+
+  [[target.mutant]]
+  id = "proof-from-no-upper"
+  find = "_sums(weather, start_design)[2], pi, pi_k,"
+  replace = "math.inf, pi, pi_k,"
+  models = "a proof that does not start below the design it is given"
+
+  [[target.mutant]]
+  id = "no-restart-from-a-lower-design"
+  find = "        if proof[\"status\"] != \"proved\" and deep[\"improved\"] > 0:"
+  replace = "        if False:"
+  models = "the deep pass's design returned unproved with time left to prove it"
+
+  [[target.mutant]]
+  id = "restart-after-a-proved-proof"
+  find = "        if proof[\"status\"] != \"proved\" and deep[\"improved\"] > 0:"
+  replace = "        if deep[\"improved\"] > 0:"
+  models = "a second proof run after the first has proved the optimum"
+
+  [[target.mutant]]
+  id = "restart-from-the-finders-design"
+  find = "            first, design = proof, deep[\"design\"]"
+  replace = "            first, design = proof, design"
+  models = "the second proof started from the tries' design, as the first was"
+
+  [[target.mutant]]
+  id = "restart-ignores-the-stopped-proofs-design"
+  find = "            if len(first[\"design\"]) and _sums(weather, first[\"design\"])[1] < _sums(weather, design)[1]:"
+  replace = "            if False:"
+  models = "a lower design the stopped proof held thrown away for the deep pass's"
+
+  [[target.mutant]]
+  id = "restart-always-from-the-stopped-proofs-design"
+  find = "            if len(first[\"design\"]) and _sums(weather, first[\"design\"])[1] < _sums(weather, design)[1]:"
+  replace = "            if len(first[\"design\"]):"
+  models = "the deep pass's lower design thrown away for the stopped proof's"
+
+  [[target.mutant]]
+  id = "restart-past-the-time-limit"
+  find = "            if remaining is None or remaining > 0:\n                proof, _ = run(design, remaining)"
+  replace = "            if True:\n                proof, _ = run(design, remaining)"
+  models = "a second proof started with no time left"
+
+  [[target.mutant]]
+  id = "second-proof-untimed"
+  find = "                proof, _ = run(design, remaining)"
+  replace = "                proof, _ = run(design, None)"
+  models = "a second proof that runs past the solve's time limit"
+
+  [[target.mutant]]
+  id = "proof-runs-counted-as-one"
+  find = "                runs, placed = 2, placed + proof[\"nodes\"]"
+  replace = "                runs, placed = 1, placed + proof[\"nodes\"]"
+  models = "a restarted proof recorded as one run"
+
+  [[target.mutant]]
+  id = "proof-nodes-of-the-last-run-only"
+  find = "                runs, placed = 2, placed + proof[\"nodes\"]"
+  replace = "                runs, placed = 2, proof[\"nodes\"]"
+  models = "the stopped proof's nodes missing from the record's total"
+
+  [[target.mutant]]
+  id = "deep-events-unmarked"
+  find = "lambda e: trace({**e, \"deep\": True}))"
+  replace = "lambda e: trace(e))"
+  models = "the deep pass's moves and tries read as the finder's in the trace"
+
+  [[target.mutant]]
+  id = "deep-pass-reports-no-end"
+  find = "        if trace is not None:\n            trace({\"event\": \"deep\", \"deep\": True,"
+  replace = "        if False:\n            trace({\"event\": \"deep\", \"deep\": True,"
+  models = "no trace event for the deep pass's result"
+
+  [[target.mutant]]
+  id = "deep-seconds-unrecorded"
+  find = "        out = {**out, \"seconds\": time.perf_counter() - t1}"
+  replace = "        out = {**out, \"seconds\": 0.0}"
+  models = "the deep pass's time missing from the record"
+
+  [[target.mutant]]
+  id = "stopped-proof-untraced"
+  find = "            if trace is not None:\n                trace({**{k: v for k, v in first.items()"
+  replace = "            if False:\n                trace({**{k: v for k, v in first.items()"
+  models = "no trace event for the proof run a lower design stopped"
+
+  [[target.mutant]]
+  id = "last-proof-event-numbered-one"
+  find = "\"run\": max(runs, 1),"
+  replace = "\"run\": 1,"
+  models = "the second proof run's event numbered as the first"
+
+  [[target.mutant]]
+  id = "solve-reports-the-default-deep-limit"
+  find = "\"deep_limit\": deep_limit,"
+  replace = "\"deep_limit\": DEEP_LIMIT,"
+  models = "the record's deep limit not the one the solve ran with"
+
+  [[target.mutant]]
+  id = "solve-reports-the-finders-weather-for-the-pass"
+  find = "\"deep_weather\": float(deep[\"weather\"]),"
+  replace = "\"deep_weather\": float(found[\"weather\"]),"
+  models = "the deep pass's design missing from the record"
+
+  [[target.mutant]]
+  id = "solve-reports-no-deep-moves"
+  find = "\"deep_moves\": deep[\"moves\"],"
+  replace = "\"deep_moves\": 0,"
+  models = "the deep pass's clusters missing from the record"
+
+  [[target.mutant]]
+  id = "solve-reports-no-deep-nodes"
+  find = "\"deep_nodes\": deep[\"nodes\"],"
+  replace = "\"deep_nodes\": 0,"
+  models = "the deep pass's nodes missing from the record"
+
+  [[target.mutant]]
+  id = "solve-reports-no-deep-improvements"
+  find = "\"deep_improved\": deep[\"improved\"],"
+  replace = "\"deep_improved\": 0,"
+  models = "the covers the deep pass took missing from the record"
+
+  [[target.mutant]]
+  id = "solve-reports-no-deep-stop"
+  find = "\"deep_stopped\": deep[\"stopped\"],"
+  replace = "\"deep_stopped\": None,"
+  models = "a pass the proof ended recorded as run to its end"
+
+  [[target.mutant]]
+  id = "solve-reports-the-last-runs-nodes-as-all"
+  find = "\"proof_nodes_all\": placed,"
+  replace = "\"proof_nodes_all\": proof[\"nodes\"],"
+  models = "the stopped proof's nodes missing from the record"
+
+  [[target.mutant]]
+  id = "solve-reports-one-proof-run"
+  find = "\"proof_runs\": runs,"
+  replace = "\"proof_runs\": 1,"
+  models = "a restarted proof, or none, recorded as one run"

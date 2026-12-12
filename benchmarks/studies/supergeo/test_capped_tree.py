@@ -648,7 +648,7 @@ def test_solve_reports_the_finders_tries_and_nodes():
     c = _case(seed=4, n=8, eps=0.1)
     events = []
     r = ct.solve(c["S"], c["W"], c["table"], c["cap"], trace=events.append, alpha=4, delta=2, sub_limit=1, tries=2)
-    tried = [e for e in events if e["event"] == "try"]
+    tried = [e for e in events if e["event"] == "try" and not e.get("deep")]
     assert r["finder_tries"] == len(tried) > r["finder_moves"] >= 1
     assert r["finder_nodes"] == sum(e["nodes"] for e in tried) >= 1 and max(e["nodes"] for e in tried) <= 1
     assert max(e["try"] for e in tried) == 1
@@ -663,8 +663,9 @@ def test_solve_hands_the_finder_its_settings_and_the_defaults(monkeypatch):
         seen.append(kw)
         return real(*args, **kw)
     monkeypatch.setattr(ct, "popmusic", finder)
-    ct.solve(c["S"], c["W"], c["table"], c["cap"], alpha=4, delta=2, sub_limit=9, tries=3)
-    ct.solve(c["S"], c["W"], c["table"], c["cap"], alpha=4, delta=2)
+    ct.solve(c["S"], c["W"], c["table"], c["cap"], alpha=4, delta=2, sub_limit=9, tries=3, deep_limit=None)
+    ct.solve(c["S"], c["W"], c["table"], c["cap"], alpha=4, delta=2, deep_limit=None)
+    assert len(seen) == 2
     assert (seen[0]["sub_limit"], seen[0]["tries"]) == (9, 3)
     assert (seen[1]["sub_limit"], seen[1]["tries"]) == (ct.SUB_LIMIT, ct.TRIES)
 
@@ -705,21 +706,34 @@ def test_solve_stops_its_proof_at_the_node_limit():
     assert r["bound"] == r["root_bound"] and r["weather"] >= _best(c) * (1 - 1e-12)
 
 
-@pytest.mark.parametrize("bad", [{"time_limit": 0.0}, {"time_limit": -1.0}, {"node_limit": -1}])
+@pytest.mark.parametrize("bad", [{"time_limit": 0.0}, {"time_limit": -1.0}, {"node_limit": -1}, {"deep_limit": -1},
+                                 {"deep_limit": 1.5}, {"deep_limit": True}, {"deep_limit": "many"}])
 def test_solve_refuses_bad_limits(bad):
     c = _case(seed=4, n=6, eps=0.1)
     with pytest.raises(ValueError):
         ct.solve(c["S"], c["W"], c["table"], c["cap"], **bad)
 
 
-@settings(max_examples=25, deadline=None)
-@given(seed=st.integers(0, 10_000), n=st.integers(4, 8), eps=st.floats(0.0, 0.5), alpha=st.integers(2, 8))
-def test_solve_agrees_with_enumeration(seed, n, eps, alpha):
+@settings(max_examples=40, deadline=None)
+@given(seed=st.integers(0, 10_000), n=st.integers(4, 8), eps=st.floats(0.0, 0.5), alpha=st.integers(2, 8),
+       sub=st.integers(0, 300), tries=st.integers(1, 3), deep=st.one_of(st.none(), st.integers(0, 3000)),
+       limit=st.one_of(st.none(), st.integers(0, 40)))
+def test_solve_agrees_with_enumeration(seed, n, eps, alpha, sub, tries, deep, limit):
     c = _case(seed, n, eps)
-    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], alpha=alpha, delta=2)
-    assert r["status"] == "proved"
-    assert r["weather"] == pytest.approx(_best(c), rel=1e-12) and r["sales"] <= c["cap"]
-    assert r["bound"] <= _best(c) * (1 + 1e-12)
+    kw = {} if limit is None else {"node_limit": limit}
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], alpha=alpha, delta=2, sub_limit=sub, tries=tries,
+                 deep_limit=deep, **kw)
+    best = _best(c)
+    assert r["sales"] <= c["cap"] and r["bound"] <= best * (1 + 1e-12)
+    assert sorted(u for g in r["design"] for u in g["members"]) == list(range(n))
+    assert best * (1 - 1e-12) <= r["weather"] <= r["deep_weather"] <= r["finder_weather"] <= r["root_weather"]
+    assert r["proof_nodes"] <= r["proof_nodes_all"] and r["proof_runs"] in (1, 2)
+    assert (r["deep_limit"], r["deep_moves"] == 0 or deep is not None) == (deep, True)
+    if limit is None:
+        assert r["status"] == "proved" and r["weather"] == pytest.approx(best, rel=1e-12)
+    else:
+        assert r["status"] in ("proved", "node_limit")
+        assert r["status"] == "proved" or r["bound"] == r["root_bound"]
 
 
 def test_slack_of_no_columns_is_zero():
@@ -735,7 +749,8 @@ def test_solve_takes_the_proof_trees_design_when_the_finder_runs_no_pass():
     assert cp.design_cost(c["W"] - c["W"].mean(1, keepdims=True), r["design"]) == pytest.approx(r["weather"])
 
 
-def test_solve_stops_its_proof_tree_at_the_time_limit(monkeypatch):
+@pytest.mark.parametrize("deep", [None, 50])
+def test_solve_stops_its_proof_tree_at_the_time_limit(monkeypatch, deep):
     c = _case(seed=4, n=8, eps=0.1)
     seen = {}
 
@@ -747,9 +762,9 @@ def test_solve_stops_its_proof_tree_at_the_time_limit(monkeypatch):
         return {"status": "stopped" if stop[0] else "proved", "design": np.zeros(0, dtype=np.int64),
                 "weather": math.inf, "lower": -math.inf, "nodes": 0, "improvements": 0}
     monkeypatch.setattr(ct, "search", waits)
-    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], time_limit=0.2, clock=lambda: 0.0)
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], time_limit=0.2, clock=lambda: 0.0, deep_limit=deep)
     assert seen["stopped"] and r["status"] == "time_limit" and r["stopped"] == "time_limit"
-    assert r["bound"] == r["root_bound"] and r["proof_seconds"] < 4.0
+    assert r["bound"] == r["root_bound"] and r["proof_seconds"] < 4.0 and r["proof_runs"] == 1
 
 
 def test_a_design_with_a_group_outside_the_rows_has_no_positions():
@@ -758,3 +773,330 @@ def test_a_design_with_a_group_outside_the_rows_has_no_positions():
     inside = [{k: list(c["table"][k][j]) for k in ("members", "side_a", "side_b")} for j in (0, 1)]
     assert list(ct._positions(row, inside)) == [0, 1]
     assert ct._positions(row, inside + [{"members": [0, 99], "side_a": [0], "side_b": [99]}]) is None
+
+
+# ---- the finder's flag
+def test_popmusic_stops_before_its_first_cluster_at_a_raised_flag():
+    c = _case(seed=4, n=8, eps=3.0)
+    start = _start(c)
+    r = _pm(c, start, alpha=4, delta=2, stop=np.ones(1, dtype=np.int8))
+    assert (r["stopped"], r["moves"], r["passes"]) == ("stopped", 0, 0) and list(r["design"]) == list(start)
+
+
+def test_popmusic_stops_between_clusters_when_its_flag_is_raised():
+    c = _case(seed=4, n=8, eps=3.0)
+    flag = np.zeros(1, dtype=np.int8)
+
+    def raises(e):
+        if e["event"] == "move" and e["move"] == 2:
+            flag[0] = 1
+    r = _pm(c, _start(c), alpha=4, delta=2, stop=flag, trace=raises)
+    assert (r["stopped"], r["moves"]) == ("stopped", 2)
+    assert _is_cover(c["n"], c["mem"], r["design"]) and c["kpi"][r["design"]].sum() <= c["cap"]
+
+
+def test_popmusic_with_a_lowered_flag_is_the_finder_without_one():
+    c = _case(seed=4, n=8, eps=3.0)
+    a = _pm(c, _start(c), alpha=4, delta=2, stop=np.zeros(1, dtype=np.int8))
+    b = _pm(c, _start(c), alpha=4, delta=2)
+    assert a["stopped"] is None and list(a["design"]) == list(b["design"]) and a["moves"] == b["moves"] > 0
+
+
+def test_popmusic_out_of_time_says_so_whatever_its_flag():
+    c = _case(seed=4, n=8, eps=3.0)
+    ticks = itertools.count()
+    r = _pm(c, _start(c), alpha=4, delta=2, time_limit=2.5, clock=lambda: float(next(ticks)),
+            stop=np.zeros(1, dtype=np.int8))
+    assert r["stopped"] == "time_limit" and r["moves"] == 2
+
+
+# ---- the proof beside the deep pass
+def _ranked(mem, weather, kpi, n, cap):
+    """The covers within the cap as rows of ``mem``, least weather first."""
+    ok = [np.array(cv, dtype=np.int64) for cv in _covers(n, mem) if ct._sums(kpi, cv)[2] <= cap]
+    return sorted(ok, key=lambda cv: ct._sums(weather, cv)[1])
+
+
+def _until(flag, seconds=5.0):
+    """Waits for ``flag`` to be raised; whether it was."""
+    t0 = time.perf_counter()
+    while flag[0] == 0 and time.perf_counter() - t0 < seconds:
+        time.sleep(0.002)
+    return bool(flag[0])
+
+
+def _stages(monkeypatch, deep, proofs, start=-1):
+    """Stand-ins for the stages of ``ct.solve``. The short finder returns the cover of rank ``start`` (by weather
+    among those within the cap, -1 the worst). ``deep(kw)`` gives the deep pass's (rank or None, stopped);
+    ``proofs[i](stop)`` gives proof run i's (status, rank or None, nodes). Returns what the stages were handed."""
+    log = {"finder": [], "uppers": [], "proofs": []}
+
+    def finder(mem, weather, kpi, n, cap, mu, design, paths, pi, pi_k, slack_k, **kw):
+        log["finder"].append(kw)
+        if len(log["finder"]) == 1:
+            log["ranked"], log["weather"] = _ranked(mem, weather, kpi, n, cap), weather
+            took, improved, stopped = log["ranked"][start], 1, None
+        else:
+            rank, stopped = deep(kw)
+            took, improved = (design, 0) if rank is None else (log["ranked"][rank], 1)
+        return {"design": np.asarray(took, dtype=np.int64), "weather": ct._sums(weather, took)[1],
+                "sales": ct._sums(kpi, took)[1], "moves": 3, "tries": 4, "nodes": 11, "improved": improved,
+                "passes": 1, "skipped": 0, "stopped": stopped}
+
+    def search(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k, node_limit=None, stop=None, progress=None):
+        log["uppers"].append(upper)
+        log["proofs"].append({"node_limit": node_limit, "progress": progress, "stop": stop})
+        status, rank, nodes = proofs[len(log["uppers"]) - 1](stop)
+        took = np.zeros(0, dtype=np.int64) if rank is None else log["ranked"][rank]
+        return {"status": status, "design": took, "weather": upper if rank is None else ct._sums(weather, took)[1],
+                "lower": ct._sums(weather, log["ranked"][0])[0] if status == "proved" else -math.inf,
+                "nodes": nodes, "improvements": 0 if rank is None else 1, "sales_cuts": 0, "bound_cuts": 0,
+                "designs": 0}
+    monkeypatch.setattr(ct, "popmusic", finder)
+    monkeypatch.setattr(ct, "search", search)
+    return log
+
+
+def _upper(log, rank):
+    return ct._sums(log["weather"], log["ranked"][rank])[2]
+
+
+def _value(log, rank):
+    return ct._sums(log["weather"], log["ranked"][rank])[1]
+
+
+def _wide():
+    return _case(seed=3, n=8, eps=0.5)                    # 59 covers within the cap
+
+
+def test_solve_by_default_runs_a_deep_pass_of_one_try_of_two_million_nodes(monkeypatch):
+    c = _wide()
+    log = _stages(monkeypatch, lambda kw: (None, None), [lambda stop: ("proved", 0, 5)])
+    ct.solve(c["S"], c["W"], c["table"], c["cap"], alpha=5, delta=3, seed=7, sub_limit=9, tries=3)
+    short, deep = log["finder"]
+    assert ct.DEEP_LIMIT == 2_000_000
+    assert (deep["sub_limit"], deep["tries"]) == (2_000_000, 1) and (short["sub_limit"], short["tries"]) == (9, 3)
+    assert all((kw["alpha"], kw["delta"], kw["seed"]) == (5, 3, 7) for kw in log["finder"])
+    assert short.get("stop") is None and deep["stop"] is not None
+
+
+def test_solve_hands_the_deep_pass_its_limit_and_the_finders_design(monkeypatch):
+    c = _wide()
+    log = _stages(monkeypatch, lambda kw: (None, None), [lambda stop: ("proved", 0, 5)], start=4)
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], deep_limit=123)
+    assert log["finder"][1]["sub_limit"] == 123 and r["deep_limit"] == 123
+    assert log["uppers"] == [_upper(log, 4)]
+
+
+def test_solve_without_a_deep_limit_runs_no_deep_pass(monkeypatch):
+    c = _wide()
+    log = _stages(monkeypatch, lambda kw: (0, None), [lambda stop: ("proved", 0, 5)])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], deep_limit=None)
+    assert len(log["finder"]) == 1 and len(log["uppers"]) == 1 and r["status"] == "proved"
+    assert (r["deep_limit"], r["deep_moves"], r["deep_nodes"], r["deep_improved"], r["deep_stopped"],
+            r["deep_seconds"]) == (None, 0, 0, 0, None, 0.0)
+    assert r["deep_weather"] == r["finder_weather"] and (r["proof_runs"], r["proof_nodes_all"]) == (1, 5)
+
+
+def test_a_proof_that_ends_proved_stops_the_deep_pass(monkeypatch):
+    c = _wide()
+    seen = {}
+
+    def deep(kw):
+        seen["told"] = _until(kw["stop"])
+        return None, "stopped"
+    log = _stages(monkeypatch, deep, [lambda stop: ("proved", 0, 5)])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"])
+    assert seen["told"] and r["status"] == "proved" and r["deep_stopped"] == "stopped"
+    assert r["weather"] == _value(log, 0) and (r["proof_runs"], r["proof_nodes"], r["proof_nodes_all"]) == (1, 5, 5)
+    assert (r["deep_moves"], r["deep_nodes"], r["deep_improved"]) == (3, 11, 0) and r["deep_seconds"] >= 0.0
+
+
+def test_a_proof_that_runs_out_of_nodes_leaves_the_deep_pass_running(monkeypatch):
+    c = _wide()
+    seen = {}
+
+    def deep(kw):
+        seen["told"] = _until(kw["stop"], 0.3)
+        return None, None
+    _stages(monkeypatch, deep, [lambda stop: ("node_limit", None, 5)])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"])
+    assert not seen["told"] and r["status"] == "node_limit" and r["proof_runs"] == 1
+
+
+def test_a_better_design_from_the_deep_pass_restarts_the_proof_from_it(monkeypatch):
+    c = _wide()
+    seen = {}
+
+    def first(stop):
+        seen["stopped"] = _until(stop)
+        return "stopped", None, 8
+    log = _stages(monkeypatch, lambda kw: (1, None), [first, lambda stop: ("proved", 0, 5)])
+    events = []
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], trace=events.append)
+    assert seen["stopped"] and log["uppers"] == [_upper(log, -1), _upper(log, 1)]
+    assert r["status"] == "proved" and r["weather"] == _value(log, 0) and r["deep_weather"] == _value(log, 1)
+    assert (r["proof_runs"], r["proof_nodes"], r["proof_nodes_all"], r["deep_improved"]) == (2, 5, 13, 1)
+    runs = [e for e in events if e["event"] == "proof"]
+    assert [e["run"] for e in runs] == [1, 2] and [e["status"] for e in runs] == ["stopped", "proved"]
+    assert runs[0]["weather"] == _value(log, 1) and runs[1]["weather"] == _value(log, 0)
+    assert runs[0]["bound"] == r["root_bound"] and runs[1]["bound"] == r["bound"]
+
+
+def test_the_restart_takes_the_stopped_proofs_design_when_it_is_the_better(monkeypatch):
+    c = _wide()
+    log = _stages(monkeypatch, lambda kw: (2, None),
+                  [lambda stop: ("stopped" if _until(stop) else "proved", 1, 8), lambda stop: ("proved", None, 5)])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"])
+    assert log["uppers"][1] == _upper(log, 1) and r["weather"] == _value(log, 1) and r["status"] == "proved"
+    assert r["deep_weather"] == _value(log, 2) and r["proof_runs"] == 2
+
+
+def test_the_restart_takes_the_deep_design_when_it_is_the_better(monkeypatch):
+    c = _wide()
+    log = _stages(monkeypatch, lambda kw: (1, None),
+                  [lambda stop: ("stopped" if _until(stop) else "proved", 2, 8), lambda stop: ("proved", None, 5)])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"])
+    assert log["uppers"][1] == _upper(log, 1) and r["weather"] == _value(log, 1) and r["status"] == "proved"
+
+
+def test_a_proof_out_of_nodes_runs_again_from_a_better_deep_design(monkeypatch):
+    c = _wide()
+    log = _stages(monkeypatch, lambda kw: (1, None),
+                  [lambda stop: ("node_limit", None, 8), lambda stop: ("node_limit", None, 6)])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"])
+    assert log["uppers"][1] == _upper(log, 1) and r["status"] == "node_limit" and r["weather"] == _value(log, 1)
+    assert (r["proof_runs"], r["proof_nodes"], r["proof_nodes_all"]) == (2, 6, 14) and r["bound"] == r["root_bound"]
+
+
+def test_a_deep_pass_that_finds_nothing_leaves_the_proof_to_finish(monkeypatch):
+    c = _wide()
+    seen = {}
+
+    def first(stop):
+        seen["stopped"] = _until(stop, 0.3)
+        return "proved", 0, 9
+    log = _stages(monkeypatch, lambda kw: (None, None), [first])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"])
+    assert not seen["stopped"] and len(log["uppers"]) == 1 and r["proof_runs"] == 1
+    assert r["status"] == "proved" and r["weather"] == _value(log, 0)
+
+
+def test_a_proved_proof_is_not_run_again_for_a_deep_design(monkeypatch):
+    c = _wide()
+    told = {}
+
+    def deep(kw):
+        told["told"] = _until(kw["stop"])
+        return 1, "stopped"
+    log = _stages(monkeypatch, deep, [lambda stop: ("proved", 0, 9)])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"])
+    assert told["told"] and len(log["uppers"]) == 1 and r["proof_runs"] == 1
+    assert r["status"] == "proved" and r["weather"] == _value(log, 0) and r["deep_improved"] == 1
+
+
+def test_no_second_proof_starts_past_the_time_limit(monkeypatch):
+    c = _wide()
+    now = [0.0]
+
+    def deep(kw):
+        now[0] = 100.0
+        return 1, "time_limit"
+    log = _stages(monkeypatch, deep, [lambda stop: ("stopped" if _until(stop) else "proved", None, 8)])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], time_limit=50.0, clock=lambda: now[0])
+    assert len(log["uppers"]) == 1 and r["status"] == "time_limit" and r["stopped"] == "time_limit"
+    assert log["finder"][1]["time_limit"] == 50.0 and log["finder"][1]["clock"]() == 100.0
+    assert r["weather"] == _value(log, 1) and r["bound"] == r["root_bound"]
+    assert (r["proof_runs"], r["proof_nodes"], r["proof_nodes_all"]) == (1, 0, 8)
+
+
+def test_the_second_proof_is_stopped_at_the_time_limit(monkeypatch):
+    c = _wide()
+    seen = []
+
+    def waits(stop):
+        seen.append(_until(stop))
+        return "stopped", None, 4
+    log = _stages(monkeypatch, lambda kw: (1, None), [waits, waits])
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], time_limit=0.3, clock=lambda: 0.0)
+    assert seen == [True, True] and len(log["uppers"]) == 2
+    assert r["status"] == "time_limit" and r["weather"] == _value(log, 1) and r["proof_seconds"] < 4.0
+
+
+def test_each_proof_run_gets_the_node_limit_the_progress_array_and_its_own_flag(monkeypatch):
+    c = _wide()
+    prog = np.zeros(8)
+    log = _stages(monkeypatch, lambda kw: (1, None),
+                  [lambda stop: ("stopped" if _until(stop) else "proved", None, 8), lambda stop: ("proved", 0, 5)])
+    ct.solve(c["S"], c["W"], c["table"], c["cap"], node_limit=77, progress=prog)
+    assert [p["node_limit"] for p in log["proofs"]] == [77, 77]
+    assert all(p["progress"] is prog for p in log["proofs"])
+    assert log["proofs"][0]["stop"] is not log["proofs"][1]["stop"] and log["proofs"][1]["stop"][0] == 0
+
+
+def test_an_error_in_the_proof_is_raised_and_ends_the_deep_pass(monkeypatch):
+    c = _wide()
+    told = {}
+
+    def deep(kw):
+        told["told"] = _until(kw["stop"])
+        return None, "stopped"
+
+    def fails(stop):
+        raise RuntimeError("the tree failed")
+    _stages(monkeypatch, deep, [fails])
+    with pytest.raises(RuntimeError, match="the tree failed"):
+        ct.solve(c["S"], c["W"], c["table"], c["cap"])
+    assert told["told"]
+
+
+def test_an_error_in_the_deep_pass_is_raised_and_stops_the_proof(monkeypatch):
+    c = _wide()
+    seen = {}
+
+    def deep(kw):
+        raise RuntimeError("the pass failed")
+
+    def first(stop):
+        seen["stopped"] = _until(stop)
+        return "stopped", None, 8
+    _stages(monkeypatch, deep, [first])
+    with pytest.raises(RuntimeError, match="the pass failed"):
+        ct.solve(c["S"], c["W"], c["table"], c["cap"])
+    assert seen["stopped"]
+
+
+def test_the_deep_pass_marks_its_events_and_reports_itself():
+    c = _case(seed=4, n=8, eps=3.0)
+    events = []
+    r = ct.solve(c["S"], c["W"], c["table"], c["cap"], alpha=4, delta=2, node_limit=0, trace=events.append)
+    deep = [e for e in events if e.get("deep")]
+    assert r["deep_stopped"] is None and r["deep_moves"] >= 1 and r["finder_moves"] >= 1
+    assert sum(e["event"] == "move" for e in deep) == r["deep_moves"]
+    assert sum(e["event"] == "move" for e in events if not e.get("deep")) == r["finder_moves"]
+    assert sum(e["nodes"] for e in deep if e["event"] == "try") == r["deep_nodes"]
+    ends = [e for e in events if e["event"] == "deep"]
+    assert len(ends) == 1 and ends[0]["deep"] is True
+    assert (ends[0]["moves"], ends[0]["nodes"], ends[0]["improved"], ends[0]["stopped"], ends[0]["weather"]) == (
+        r["deep_moves"], r["deep_nodes"], r["deep_improved"], None, r["deep_weather"])
+    assert ends[0]["seconds"] == r["deep_seconds"] > 0.0
+    kinds = [e["event"] for e in events]
+    assert kinds.index("deep") < kinds.index("proof") and kinds[-1] == "proof"
+    assert r["status"] == "node_limit" and r["weather"] == pytest.approx(_best(c), rel=1e-12)
+
+
+def test_solve_with_and_without_the_deep_pass_proves_the_same_design():
+    c = _case(seed=4, n=8, eps=3.0)
+    a = ct.solve(c["S"], c["W"], c["table"], c["cap"], alpha=4, delta=2, sub_limit=1, tries=1)
+    b = ct.solve(c["S"], c["W"], c["table"], c["cap"], alpha=4, delta=2, sub_limit=1, tries=1, deep_limit=None)
+    assert a["status"] == b["status"] == "proved" and a["weather"] == b["weather"] == pytest.approx(_best(c))
+    assert a["seconds"] == pytest.approx(a["root_seconds"] + a["finder_seconds"] + a["proof_seconds"])
+    assert a["deep_seconds"] <= a["proof_seconds"]
+
+
+def test_a_bad_deep_limit_is_refused_before_any_stage_runs():
+    c = _case(seed=4, n=8, eps=0.1)
+    ticks = itertools.count()
+    with pytest.raises(ValueError, match="deep_limit"):
+        ct.solve(c["S"], c["W"], c["table"], c["cap"], deep_limit=-1, time_limit=0.5, clock=lambda: float(next(ticks)))
+    assert next(ticks) == 0
