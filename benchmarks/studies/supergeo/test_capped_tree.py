@@ -868,22 +868,29 @@ def test_a_cover_from_a_stopped_search_is_kept(monkeypatch):
 @given(seed=st.integers(0, 10_000), n=st.integers(5, 8), eps=st.floats(0.0, 0.5), pick=st.integers(0, 10**6),
        alpha=st.integers(2, 9), delta=st.integers(1, 4), rs=st.integers(0, 5),
        sub=st.sampled_from([0, 1, 5, 2_000_000]), tries=st.integers(1, 4), at=st.integers(1, 12))
-def test_a_flag_raised_before_any_search_ends_the_finder_at_that_search(seed, n, eps, pick, alpha, delta, rs, sub,
-                                                                        tries, at):
+def test_a_flag_raised_before_any_search_lets_no_later_search_place_a_node(seed, n, eps, pick, alpha, delta, rs,
+                                                                           sub, tries, at):
     c = _case(seed, n, eps)
     ok = np.flatnonzero(c["K"] <= c["cap"])
     start = np.array(c["covers"][ok[pick % len(ok)]])
     kw = {"alpha": alpha, "delta": delta, "seed": rs, "sub_limit": sub, "tries": tries}
     plain = _pm(c, start, **kw)
-    flag, calls, real = np.zeros(1, dtype=np.int8), [], ct.search
+    flag, calls, events, real = np.zeros(1, dtype=np.int8), [], [], ct.search
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(ct, "search", _flagged(calls, flag, at, real))
-        r = _pm(c, start, stop=flag, **kw)
+        r = _pm(c, start, stop=flag, trace=events.append, **kw)
+    ran = [e for e in events if e["event"] == "try"]
+    assert len(calls) == r["tries"] == len(ran)
     if at > plain["tries"]:
         assert (r["stopped"], r["tries"], r["moves"]) == (None, plain["tries"], plain["moves"])
         assert list(r["design"]) == list(plain["design"])
     else:
-        assert r["stopped"] == "stopped" and len(calls) == r["tries"] == at
+        hit = ran[at - 1]
+        assert ran[-1]["move"] == hit["move"] and all(e["nodes"] == 0 for e in ran[at - 1:])
+        if hit["status"] == "stopped":
+            assert r["stopped"] == "stopped" and len(ran) == at
+        else:                                  # the search ended by itself before it read the flag
+            assert r["stopped"] == ("stopped" if hit["move"] < plain["moves"] else None)
     assert _is_cover(n, c["mem"], r["design"]) and c["kpi"][r["design"]].sum() <= c["cap"]
     assert plain["weather"] * (1 - 1e-12) <= r["weather"] <= c["weather"][start].sum() * (1 + 1e-12)
 
