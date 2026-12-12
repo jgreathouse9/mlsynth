@@ -4409,8 +4409,8 @@ Recorded from discussion, not designed or measured.
     - On the proved panels the gap is the duality gap of the side row, up
       to 51%, so the bespoke solver needs branching to close it; the seven
       slow panels also need the 28-market subproblem proved faster.
-  - Ryan-Foster branch and bound on the side-constrained cover (#232;
-    `cover_branch.py`, results `cover_branch_results/`, 2026-12-11). Each
+  - Ryan-Foster branch and bound on the side-constrained cover
+    (`cover_branch.py`, results `cover_branch_results/`, 2026-12-11). Each
     node runs a cutting plane on g(mu) (`kelley`) with the library's exact search
     as the subproblem; a child inherits its parent's groups, the covers it
     knew (lines above the child's dual function), and fixing against the
@@ -4448,6 +4448,36 @@ Recorded from discussion, not designed or measured.
     - Every solve, envelope step and node goes to a gitignored
       `traces/<arm>/trace_<n>_<seed>.jsonl`, with a parquet copy (list
       columns as JSON text) and the library's own log beside it.
+  - One tree that carries the cap (`capped_tree.py`, 2026-12-12).
+    The library's volume tree over every split of the kept groups, on
+    W + mu K at the root's multiplier with the target U + mu cap, a sales
+    cut, and designs kept only within the cap; POPMUSIC with that tree as
+    the finder (four tries of 50,000 nodes a cluster); then the proof on a
+    thread of its own beside a deep finder pass (one try of 2,000,000 nodes
+    a cluster), each stopping the other's search where it stands. The
+    README's section of the same name has the stages, the measurement behind
+    each, and what was measured and not built.
+    - At 40 markets (one seed of the Recast panels, scenarios A1, A2, A4,
+      caps 1, 2, 5 and 10%) every cell proves the optimum HiGHS and
+      `cover_branch` report where they have one, 5 to 32 s a cell, where
+      `cover_branch` took 58 to 333 s or ran past 900 s and HiGHS 255 to
+      322 s. Seconds are wall time, and two threads work while the pass and
+      the proof overlap.
+    - The search is sensitive to rounding: a change of 2e-15 relative in the
+      costs moved one 40-market cell from 105 proof nodes to 3.5 million.
+      The tries are the remedy; a single run of a hard cell is weak evidence
+      for or against a change, and the machine's own timing of identical
+      work varied by 10 to 20% between runs.
+    - Negative: cover inequalities on the sales row (none violated at the
+      root), a root from one LP (removed), a start from strata (no such
+      design within a cap of 1 to 5%), root changes that alter the LP duals
+      (held), four tries of 500,000 nodes in place of the deep search, and
+      the deep pass run before the proof.
+    - Open: the cells that stay unproved are limited by the bound. The tree
+      holds the multiplier fixed, so the gap the cap opens is closed by
+      enumeration alone. Candidates not yet measured: several dual vectors
+      with each node using the strongest, a gap tolerance, and a cap on the
+      finder's unproductive tail.
   - Not shown on these panels: a covariate path that improves held-out sales.
     That needs weather information the sales path does not carry. Before a
     build, the budget's eps (or w) is chosen on the held-out window with

@@ -1,3 +1,6 @@
+import itertools
+import math
+
 import numpy as np
 import pytest
 from hypothesis import given, settings, strategies as st
@@ -109,6 +112,121 @@ def test_column_table_refuses_mismatched_markets():
     S, W = _small()
     with pytest.raises(ValueError, match="markets"):
         cp.column_table(S, W[:-1])
+
+
+def _table_by_loop(S, W):
+    """The table one split at a time: the enumeration and ``gap_cost`` on each split."""
+    n = S.shape[0]
+    rows = []
+    for m in itertools.combinations(range(n), 2):
+        rows.append((list(m), [m[0]], [m[1]]))
+    for m in itertools.combinations(range(n), 3):
+        rows += [(list(m), [m[k]], [u for u in m if u != m[k]]) for k in range(3)]
+    for m in itertools.combinations(range(n), 4):
+        rows += [(list(m), [m[0], m[k]], [u for u in m if u not in (m[0], m[k])]) for k in (1, 2, 3)]
+    return rows, [cp.gap_cost(S, a, b) for _, a, b in rows], [cp.gap_cost(W, a, b) for _, a, b in rows]
+
+
+def _rounding(Y, a, b):
+    """A bound on what two ways of rounding the level-removed gap's squared norm can differ by: the gap's squared
+    norm before its level is removed, times the series' length, times a few units of rounding."""
+    d = Y[list(a)].mean(axis=0) - Y[list(b)].mean(axis=0)
+    return 64 * d.size * np.finfo(float).eps * float(d @ d) + 1e-300
+
+
+def test_the_side_arrays_pad_a_single_market_half():
+    A = cp._sides([[3], [0, 2], [5]])
+    assert A.dtype == np.int64 and A.tolist() == [[3, -1], [0, 2], [5, -1]]
+    assert cp._sides([]).shape == (0, 2)
+
+
+def test_the_compiled_costs_are_the_gap_cost_of_each_row():
+    rng = np.random.default_rng(0)
+    Y = rng.normal(size=(5, 9))
+    A = np.array([[0, -1], [1, 2], [4, -1], [0, 3]])
+    B = np.array([[1, -1], [3, -1], [0, 2], [1, 4]])
+    out = cp._gap_costs(Y, A, B)
+    for j in range(4):
+        a, b = [u for u in A[j] if u >= 0], [u for u in B[j] if u >= 0]
+        assert abs(out[j] - cp.gap_cost(Y, a, b)) <= _rounding(Y, a, b)
+    assert cp._gap_costs(Y, A[:0], B[:0]).shape == (0,)
+
+
+@settings(max_examples=25, deadline=None)
+@given(st.integers(0, 2**16), st.integers(4, 7), st.integers(1, 12), st.sampled_from([0.0, 1.0, 1e6]),
+       st.sampled_from([1e-3, 1.0, 1e4]))
+def test_the_table_is_the_loop_over_splits_to_rounding(seed, n, T, level, scale):
+    """Every column, its halves and both costs equal the enumeration with ``gap_cost`` on each split, the costs to
+    the rounding of the gap's own squared norm: with a market level a million times the variation, and one week."""
+    rng = np.random.default_rng(seed)
+    S = level * rng.normal(size=(n, 1)) + scale * rng.normal(size=(n, T))
+    W = level * rng.normal(size=(n, 1)) + scale * rng.normal(size=(n, 2 * T))
+    t = cp.column_table(S, W)
+    rows, kpi, weather = _table_by_loop(S, W)
+    assert t["n"] == n
+    assert (t["members"], t["side_a"], t["side_b"]) == tuple([r[i] for r in rows] for i in range(3))
+    assert t["kpi"].shape == t["weather"].shape == (len(rows),)
+    for j, (_, a, b) in enumerate(rows):
+        assert abs(t["kpi"][j] - kpi[j]) <= _rounding(S, a, b)
+        assert abs(t["weather"][j] - weather[j]) <= _rounding(W, a, b)
+    assert (t["kpi"] >= 0).all() and (t["weather"] >= 0).all()
+
+
+@settings(max_examples=15, deadline=None)
+@given(st.integers(0, 2**16), st.integers(4, 6))
+def test_twin_markets_cost_exactly_nothing(seed, n):
+    """Two markets with one path up to a level make a pair of cost exactly zero, and a group of four whose halves
+    are two such twins each costs zero when split with a twin on each side."""
+    rng = np.random.default_rng(seed)
+    S = rng.normal(size=(n, 8))
+    S[1] = S[0]
+    S[3] = S[2]
+    t = cp.column_table(S, S)
+    cost = {(tuple(a), tuple(b)): c for a, b, c in zip(t["side_a"], t["side_b"], t["kpi"])}
+    assert cost[(0,), (1,)] == 0.0 and cost[(2,), (3,)] == 0.0
+    assert cost[(0, 2), (1, 3)] == 0.0 and cost[(0, 3), (1, 2)] == 0.0
+    assert np.array_equal(t["kpi"], t["weather"])
+
+
+def _exact_cost(Y, a, b):
+    """The level-removed gap's squared norm in rational arithmetic on the floats as given."""
+    from fractions import Fraction
+    F = [[Fraction(float(x)) for x in row] for row in Y]
+    mean = lambda side: [sum(F[u][t] for u in side) / len(side) for t in range(len(F[0]))]
+    d = [x - y for x, y in zip(mean(a), mean(b))]
+    level = sum(d) / len(d)
+    return sum((x - level) ** 2 for x in d)
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.integers(0, 2**16), st.integers(2, 20), st.sampled_from([0.0, 1e3, 1e6, 1e9]),
+       st.sampled_from([1e-6, 1.0]), st.sampled_from([0.0, 1.0, 1e4]))
+def test_the_compiled_costs_against_exact_arithmetic_on_ill_conditioned_rows(seed, T, level, noise, common):
+    """Markets that share a large common path, sit at levels up to 1e9 and differ by as little as 1e-6: the
+    compiled cost is within the rounding of residuals formed directly (an error of a few units in the last place
+    of the largest entry in each residual), the bound a one-pass sum of squares less a squared sum misses by the
+    square of the level."""
+    rng = np.random.default_rng(seed)
+    Y = level * (1 + rng.normal(size=(4, 1))) + common * rng.normal(size=(1, T)) + noise * rng.normal(size=(4, T))
+    A = np.array([[0, -1], [0, -1], [0, 1], [0, 3]])
+    B = np.array([[1, -1], [2, 3], [2, 3], [1, 2]])
+    out = cp._gap_costs(np.ascontiguousarray(Y), A, B)
+    eps = np.finfo(float).eps
+    for j in range(4):
+        a, b = [int(u) for u in A[j] if u >= 0], [int(u) for u in B[j] if u >= 0]
+        exact = float(_exact_cost(Y, a, b))
+        delta = 16 * T * eps * float(np.abs(Y[a + b]).max())
+        assert abs(out[j] - exact) <= 2 * math.sqrt(T * exact) * delta + T * delta ** 2 + 8 * T * eps * exact
+        assert out[j] >= 0.0
+
+
+def test_a_table_of_one_market_is_empty_and_two_markets_one_pair():
+    one = cp.column_table(np.ones((1, 4)), np.ones((1, 4)))
+    assert one["members"] == [] and one["kpi"].shape == (0,) and one["weather"].shape == (0,)
+    two = cp.column_table(np.array([[0.0, 1.0, 3.0], [0.0, 0.0, 0.0]]), np.zeros((2, 3)))
+    assert two["members"] == [[0, 1]] and two["side_a"] == [[0]] and two["side_b"] == [[1]]
+    assert two["kpi"][0] == pytest.approx(cp.gap_cost(np.array([[0.0, 1.0, 3.0], [0.0, 0.0, 0.0]]), [0], [1]))
+    assert two["weather"][0] == 0.0
 
 
 def test_cover_minimises_like_brute_force():
