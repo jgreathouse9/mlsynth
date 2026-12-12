@@ -67,3 +67,50 @@ sum). For each half of the optimal design at 60 markets, the rank of its
 partner among the 1,770 pairs by midpoint distance: median 1, 90th percentile
 3, largest 21. The 21 nearest partners of every pair are 18,585 groups and
 hold the whole optimal design.
+
+## Start designs without the LP
+
+`differencing.py <n>`: the markets paired by a minimum-weight matching, each
+pair a difference, the differences matched so they cancel
+(`networkx.min_weight_matching`). `unions.py <n>`: from that start, exact
+re-solves of every pair of groups and of triples of neighbouring groups.
+
+| markets | differencing start | after re-solves of 2 and 3 groups | seconds |
+|---|---|---|---|
+| 60 | 1.717 of the optimum | 1.400 | 0.5 |
+| 80 | 2.260 of the optimum | 1.662 | 1.3 |
+| 120 | 1.851 of 9.004596 | 1.594 | 0.9 |
+
+Re-matching the halves on midpoint distance, and re-matching the differences
+under either crossing of a group, leave the differencing start unchanged at
+all three sizes: it is a fixed point of the three matchings.
+
+## The midpoint shortlist searched by the library's tree
+
+`knn_tree.py 120 200000 3 5 10 21`: the K nearest disjoint pairs of every pair
+form the list; `vtree.search` runs over it from the root LP's duals with no
+incumbent and 200,000 nodes. Scoring and the root LP take 22 s before any row
+of this table.
+
+| list | groups | design at 200,000 nodes | tree seconds |
+|---|---|---|---|
+| K = 3 | 15,477 | 9.172721 | 12.4 |
+| K = 5 | 24,715 | 9.158143 | 13.3 |
+| K = 10 | 46,904 | 9.247044 | 13.8 |
+| K = 21 | 93,339 | 9.176023 | 14.3 |
+| least reduced cost | 380,985 | 9.193241 | 21.9 |
+| least reduced cost | 100,000 | 9.244260 | 15.6 |
+| least reduced cost | 30,000 | 9.101013 | 13.3 |
+
+For comparison, `solve_exact`'s default stages on the same arm reach 10.033
+after the quick search (32 s from the start) and 9.447 after POPMUSIC (178 s);
+the run ends at 9.005 after 1,147 s. The volume tree as the first search gives
+9.10 to 9.25 within 36 s of the start on every list tried. A list of 15,477
+groups built from midpoints does as well as the 380,985 groups of least
+reduced cost. One arm, one seed.
+
+`knn_cover.py`: the same lists handed to HiGHS as an exact cover, with no LP
+over every group. At 60 markets, K = 5 (5,736 groups) gives 1.017 of the
+optimum at the 60 s limit; at 120 markets, K = 21 gives 13.127 at the 120 s
+limit and K = 5 returned no design. The list is not the limit there; the
+solver is.
