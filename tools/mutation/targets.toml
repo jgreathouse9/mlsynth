@@ -4311,13 +4311,6 @@ timeout = 300.0
   models = "PEP 562's second route missed: the hub imports a name from itself, absolutely or relatively, and so reads its table"
 
   [[target.mutant]]
-  id = "an-import-of-itself-is-missed"
-  find = """        if isinstance(node, ast.Import) and any(a.name == own for a in node.names):
-            return True"""
-  replace = """        pass"""
-  models = "the hub importing itself whole (import mlsynth.config_models as me; me.XConfig) missed, which reads its table as the PEP's first route does"
-
-  [[target.mutant]]
   id = "import-module-of-its-own-name-is-missed"
   find = """            if (isinstance(f, ast.Name) and f.id in ("__import__", "import_module")) \\
                     or (isinstance(f, ast.Attribute) and f.attr == "import_module"):

@@ -341,10 +341,17 @@ def _reaches_own_getattr(rel: str, tree: ast.Module) -> bool:
     bypass module ``__getattr__``." The PEP then names the routes by which a
     module's code still reaches it: ``sys.modules[__name__].some_global`` and
     ``from . import some_global``. Each is checked here in the spellings it
-    takes -- ``sys.modules`` under any alias of ``sys`` or imported by name, an
-    import whose module is this one (absolute, or relative as the PEP writes
-    it), and ``import_module(__name__)`` or ``__import__(__name__)``, which
+    takes -- ``sys.modules`` under any alias of ``sys`` or imported by name, a
+    from-import whose module is this one (absolute, or relative as the PEP
+    writes it), and ``import_module(__name__)`` or ``__import__(__name__)``, which
     return the module object.
+
+    A module importing itself whole (``import mlsynth.config_models as me``) is
+    not checked here. That import holds the module object, and :func:`_edges`
+    gives a module object of a lazy module every module its table names, the
+    same edges the table's paths would give. A check here would change no edge:
+    its mutant survived the whole suite, and the graph of the shipped tree is
+    the same with it and without it.
     """
     own = _module_name(rel)
     sys_names = {"sys"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import)
@@ -359,8 +366,6 @@ def _reaches_own_getattr(rel: str, tree: ast.Module) -> bool:
                 return True
             if _from_base(rel, node) == own:
                 return True
-        if isinstance(node, ast.Import) and any(a.name == own for a in node.names):
-            return True
         if isinstance(node, ast.Call) and node.args \
                 and isinstance(node.args[0], ast.Name) and node.args[0].id == "__name__":
             f = node.func
