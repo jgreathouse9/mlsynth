@@ -3699,13 +3699,99 @@ Items:
      longer with the stop, 15.8 s in all against 5.3 s exact. Summed over
      each set of twelve panels, the exact proofs did 0.3 to 5.2 million group
      visits and the restarts 171 to 417 million.
-   - Not built: a probe that runs the exact proof on a work budget first and
-     restarts for the noise only when the proof does not finish, which would
-     keep the cheap proofs exact and fast. The restarts' cost is not known
-     before they run (above), so the probe's budget is a guess. Also not
-     built: smaller restart budgets; at 60 markets a thirty-second of
-     POPMUSIC's budget still ended within the band, with standard errors
+   - Built (2026-12-13, branch `claude/pangeo-far-noise`, the `/rca` of a
+     better design that came with a longer run): the probe. The restarts ran
+     before every proof, whatever the proof would cost. On the nine arms the
+     `/rca` measured (random walks of 20, 24 and 28 markets, studies 4, 5 and
+     15, and the 40- and 60-market seasonal arms) the stop's extra group
+     visits were the restarts' less the proof visits they saved, to the
+     visit: W_stop - W_exact = R - (P_exact - P_stop). With the stop the
+     proof did no work on seven of the nine (17,101 visits on an eighth), so the cheaper designs the restarts found had nothing left to
+     shorten: the same work bought the better design and the longer run. R
+     was 0.05 to 507 times the exact proof's visits (507 on a 20-market
+     walk, where the stop visited 130.9 times the exact solve's 93,101
+     groups). R/S, with S the group visits POPMUSIC took on the proof's
+     start, ran from 0.37 to 175 on those arms and 21 to 460 on 72 small
+     panels, so S cannot gate the restarts; P_exact/S is tighter, 0.008 to
+     4.24 on the 72 panels and at most 1 on 64 of them. So the proof runs
+     first, at the gap asked for, on min(S, a quarter of
+     `popmusic_work_limit`, `search_work_limit`) group visits
+     (`noise.NOISE_PROBE = 1`; 0 restores the old order). A probe that
+     proves is the exact solve, visit for visit, and the noise is not
+     measured. A probe that runs out leaves the restarts on POPMUSIC's
+     design, so the far designs and the noise are those of the old order,
+     and the proof starts from the cheaper of the restarts' incumbent and the
+     probe's design (a tie keeps the restarts'). The same `/rca` found
+     `_certify` taking `log(T / L)` of a gap target at or below the root
+     bound (a math domain error at T <= 0, an empty round at 0 < T <= L); a
+     closed form now returns the incumbent proved there, by weak duality on
+     the root bound.
+
+     Measured on the nine arms in one run, one solve a process after a
+     warm-up, one thread (seconds, and the design's cost above the gap-0
+     design's; "restarts first" is the far-design stop in the old order):
+
+     | arm | gap 0 | far-design stop | restarts first | swap stop | the probe | noise, far / swap (% of the gap-0 design's cost) |
+     | --- | --- | --- | --- | --- | --- | --- |
+     | GeoLift 6 | 3.7 | 3.5 (0) | 3.1 (0) | 2.9 (0) | ran out | 4.80 / 2.90 |
+     | GeoLift 4 | 2.7 | 2.8 (0) | 3.2 (0, no far design) | 2.5 (0) | proved | not measured / 1.90 |
+     | GeoLift 5 | 11.2 | 4.2 (0) | 2.9 (0) | 2.8 (+1.60%) | ran out | 3.18 / 1.88 |
+     | GeoLift 15 | 11.6 | 7.2 (0) | 8.3 (0) | 1.9 (0) | ran out | 5.79 / 2.26 |
+     | GeoLift 28 | 194.4 (node cap, certified 1.38%) | 26.7 (+0.95%) | 19.6 (+1.55%) | 21.2 (+1.55%) | ran out | 5.42 / 2.33 |
+     | seasonal 40 | 1.4 | 1.9 (0) | 2.1 (+0.28%) | 1.4 (+2.06%) | ran out | 10.13 / 16.48 |
+     | seasonal 60 | 20.2 | 17.6 (0) | 50.3 (+0.73%) | 17.4 (+0.73%) | proved | not measured (8.57 restarts first) / 11.04 |
+     | seasonal 60, AR(1) | 9.2 | 9.9 (0) | 34.0 (0) | 8.2 (+0.80%) | proved | not measured (6.72 restarts first) / 17.21 |
+     | seasonal 120 | 494.5 (budget, certified 5.11%) | 196.3 (+0.31%) | 194.0 (+4.17%) | 109.9 (+4.17%) | ran out | 5.15 / 7.02 |
+     | total | 749 | 270 | 317 | 168 | | |
+
+     - Where the probe proves (study 4 and both 60-market arms) the stop is
+       the exact solve: 152.6 million, 1.19 billion and 467 million group
+       visits, against 233.6 million, 3.46 billion and 2.03 billion with the
+       restarts first.
+     - Where it runs out, the run is the restarts-first run plus the probe's
+       visits, less the proof visits a cheaper start from the probe saves, to
+       the visit on all six arms: 37.5, 257.2 and 568.9 million on studies 6,
+       5 and 15, 75.7 million on the 40-market arm, 2.07 billion on study 28
+       and 11.25 billion on the 120-market arm.
+     - The probe's tree found cheaper designs on study 28 (0.95% above the
+       gap-0 design against 1.55%) and on the 120-market arm (0.31% against
+       4.17%), and on the 40-market arm it held the optimum, where the
+       restarts first returned a design 0.28% above it.
+     - The 40-market arm is the case the order does not fix: its exact proof
+       needs 1.56 times S, so the probe runs out and the restarts cost more
+       than the proof would have: the run visited 75.7 million groups
+       against the exact solve's 21.5 million.
+     - The certificates: the stopped designs are certified within 6.4 to
+       14.8% (7.05, 6.37, 8.18, 10.74, 14.80 and 8.69% on studies 6, 5, 15
+       and 28 and the 40- and 120-market arms), the probe's proved designs
+       exactly, and the swap stop's within 3.7 to 16.5%.
+     - On four threads (`search_threads=4`) the restarts run at once, with the
+       same far designs and noises: 5.5 s on study 28 and 29.4 s at 120
+       markets, against 12.8 and 74.7 s on one thread. The stopped solves took
+       14.5 and 143.8 s (13.0 and 142.9 s with the restarts first), the gap-0
+       solves 97.2 and 263.9 s (certified within 1.38 and 4.71%). On threads
+       the probe's tree places its nodes in another order and held other
+       designs: the gap-0 design on study 28, and at 120 markets one 2.23%
+       above the one-thread gap-0 design. It checks its work budget between
+       rounds, so at 120 markets it visited 1.45 billion groups against 1.25
+       billion.
+     - Small arms: on 72 random-walk panels (20, 24 and 28 markets, 16 and 24
+       periods, blocks of 2 and 4, twelve each) the probe proved 64, each the
+       exact solve, visit for visit. P_exact/S ran from 0.008 to 4.24 and was
+       at most 1 on exactly those 64. On the other eight the stop returned the
+       optimum after 24 to 106 times the exact solve's visits. In all the stop
+       visited 200 million groups against 27.7 million exact (1.60 billion
+       with the restarts first) and took 6.1 s against 5.1 s (15.8 s against
+       5.3 s with the restarts first).
+     - Seconds of the same work vary by up to a fifth between runs (study 15
+       with the restarts first took 6.9 to 8.4 s across runs); the
+       group visits are exact.
+   - Also not built: smaller restart budgets; at 60 markets a thirty-second
+     of POPMUSIC's budget still ended within the band, with standard errors
      close to the full budget's, and a hundred-and-twenty-eighth did not.
+     Ending each restart when its design enters the band (measured in the
+     `/rca`) cut the restarts' visits by 2 to 90% on six arms, but moved the
+     noise by -17% to +63% and lost every cheaper design the restarts found.
 3. The same rule in SYNDES and MAREX, after measuring which problem each has
    (a weak bound, as here, or near-ties), and the rule written into the agents
    docs. Measured (2026-12-06, branch `claude/design-noise-measure`,

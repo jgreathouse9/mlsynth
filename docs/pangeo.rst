@@ -811,94 +811,130 @@ therefore reaches the optimum of :eq:`mip` in three steps
    resolution the window does not have; where it was too small the proof ran
    on to separate designs the window cannot tell apart.
 
-   The restarts cost up to POPMUSIC's whole budget, so the stop saves time
-   only where the exact proof costs more than that. On nine arms (the five
-   GeoLift A/A studies above with blocks of seven days; seasonal arms of 40,
-   60 and 120 markets, 42 periods, blocks of one, the pipeline's design
-   budgets; one thread), seconds and the design's cost above the gap-0
-   design's:
+   The restarts cost up to POPMUSIC's whole budget, and the exact proof can
+   cost far less, so the proof runs first, on POPMUSIC's group visits. On
+   nine arms (the five GeoLift A/A studies above with blocks of seven days;
+   seasonal arms of 40, 60 and 120 markets, 42 periods, blocks of one, the
+   pipeline's design budgets; one thread, one solve a process after a
+   warm-up), seconds and the design's cost above the gap-0 design's, with
+   the restarts run before the proof, the order before the probe, for
+   comparison:
 
    .. list-table::
       :header-rows: 1
 
       * - arm
         - gap 0
+        - far-design stop
         - far-design stop, restarts first
         - swap stop
-        - noise, far / swap (% of cost)
+        - the probe
+        - noise, far / swap (% of the gap-0 design's cost)
       * - GeoLift 6
-        - 4.7
-        - 3.7 (0)
-        - 3.3 (0)
+        - 3.7
+        - 3.5 (0)
+        - 3.1 (0)
+        - 2.9 (0)
+        - ran out
         - 4.80 / 2.90
       * - GeoLift 4
-        - 2.6
-        - 3.8 (0, no far design)
-        - 2.4 (0)
+        - 2.7
+        - 2.8 (0)
+        - 3.2 (0, no far design)
+        - 2.5 (0)
+        - proved
         - not measured / 1.90
       * - GeoLift 5
-        - 10.1
-        - 2.7 (0)
-        - 2.9 (+1.60%)
-        - 3.18 / 1.85
+        - 11.2
+        - 4.2 (0)
+        - 2.9 (0)
+        - 2.8 (+1.60%)
+        - ran out
+        - 3.18 / 1.88
       * - GeoLift 15
-        - 9.8
-        - 6.9 (0)
-        - 1.7 (0)
+        - 11.6
+        - 7.2 (0)
+        - 8.3 (0)
+        - 1.9 (0)
+        - ran out
         - 5.79 / 2.26
       * - GeoLift 28
-        - 162.8 (node cap, certified within 1.38%)
-        - 18.1 (+1.55%)
-        - 19.9 (+1.55%)
-        - 5.34 / 2.30
+        - 194.4 (node cap, certified within 1.38%)
+        - 26.7 (+0.95%)
+        - 19.6 (+1.55%)
+        - 21.2 (+1.55%)
+        - ran out
+        - 5.42 / 2.33
       * - seasonal 40
         - 1.4
-        - 1.9 (+0.28%)
-        - 1.3 (+2.06%)
-        - 10.10 / 16.15
+        - 1.9 (0)
+        - 2.1 (+0.28%)
+        - 1.4 (+2.06%)
+        - ran out
+        - 10.13 / 16.48
       * - seasonal 60
-        - 15.9
-        - 45.3 (+0.73%)
-        - 13.2 (+0.73%)
-        - 8.51 / 10.96
+        - 20.2
+        - 17.6 (0)
+        - 50.3 (+0.73%)
+        - 17.4 (+0.73%)
+        - proved
+        - not measured (8.57 restarts first) / 11.04
       * - seasonal 60, AR(1)
-        - 8.5
-        - 28.2 (0)
-        - 6.3 (+0.80%)
-        - 6.72 / 17.07
+        - 9.2
+        - 9.9 (0)
+        - 34.0 (0)
+        - 8.2 (+0.80%)
+        - proved
+        - not measured (6.72 restarts first) / 17.21
       * - seasonal 120
-        - 480.8 (budget, certified within 5.11%)
-        - 158.9 (+4.17%)
-        - 94.2 (+4.17%)
-        - 4.94 / 6.74
+        - 494.5 (budget, certified within 5.11%)
+        - 196.3 (+0.31%)
+        - 194.0 (+4.17%)
+        - 109.9 (+4.17%)
+        - ran out
+        - 5.15 / 7.02
 
-   Every stopped design is within its two noises of the optimum. On three
-   arms the far-design stop returned a cheaper design than the swap stop: the
-   optimum on GeoLift study 5 and the 60-market AR(1) arm, where the swap
-   stop's designs were 1.60 and 0.80% above it, and a design 0.28% above it
-   on the 40-market arm, against 2.06%. The restarts took 0.3 to 11 s on the
-   GeoLift studies, 22 to 32 s on the 60-market arms and 66 s on the
-   120-market arm, where they spent POPMUSIC's whole work budget. On the two
-   slow arms the stop pays: GeoLift study 28 in 18.1 s against 162.8 s, the
-   120-market arm in 158.9 s against 480.8 s. On the 60-market arms the
-   exact proof is cheap, 354 and 143 million group visits against 2.63 and
-   1.70 billion for the four restarts, and the stop costs time: 45.3 and
-   28.2 s against 15.9 and 8.5 s. Over the nine arms the far-design stop
-   took 270 s, the swap stop 146 s and the gap-0 solves 697 s. The stop is
-   for arms whose exact solve takes minutes.
+   Every stopped design is within its two noises of the optimum. Where the
+   probe proves (GeoLift study 4 and both 60-market arms) the stop is the
+   exact solve, visit for visit: 152.6 million, 1.19 billion and 467 million
+   group visits. With the restarts first those arms took 3.2, 50.3 and
+   34.0 s: the four restarts visited 81 million, 2.63 billion and 1.70
+   billion groups, and the exact proofs 20.8, 354 and 143 million. Where the
+   probe runs out, the restarts run as they ran before it, on POPMUSIC's
+   design, with the same far designs and noise, and the run adds the probe's
+   visits: 4.2 s against 2.9 s on GeoLift study 5, whose exact proof needs 8
+   times POPMUSIC's visits. When the probe's tree finds a cheaper design,
+   that design starts the proof: on GeoLift study 28, 0.95% above the gap-0
+   design against 1.55%, and on the 120-market arm 0.31% against 4.17%. On
+   the two slow arms the stop pays: 26.7 s against 194.4 s on study 28 and
+   196.3 s against 494.5 s on the 120-market arm. On the 40-market arm the
+   exact proof needs 1.56 times POPMUSIC's visits, so the probe runs out and
+   the restarts cost more than the proof would have: the run visited 75.7
+   million groups against the exact solve's 21.5 million. Over the nine arms
+   the stop took 270 s, with the restarts first 317 s, the swap stop 168 s
+   and the gap-0 solves 749 s. Seconds of the same work vary by up to a
+   fifth between runs; the group visits are exact. The stop is for arms
+   whose exact solve takes minutes.
 
-   With ``search_threads=4`` the four restarts run at once, with the same
-   designs and noises: 5.3 s on GeoLift study 28 and 29.1 s on the 120-market
-   arm, against 10.9 and 66.3 s on one thread. There the stopped solves took
-   11.9 and 128.7 s, and the gap-0 solves 89.0 and 286.4 s.
+   With ``search_threads=4`` the four restarts run at once, with the same far
+   designs and noises: 5.5 s on GeoLift study 28 and 29.4 s on the 120-market
+   arm, against 12.8 and 74.7 s on one thread. The stopped solves took 14.5
+   and 143.8 s (13.0 and 142.9 s with the restarts first), and the gap-0
+   solves 97.2 and 263.9 s. On threads the probe's tree places its nodes in
+   another order and holds other designs: the gap-0 design on study 28, and
+   on the 120-market arm a design 2.23% above the one-thread gap-0 design.
+   A tree on threads checks its work budget between rounds, so there the
+   probe visited 1.45 billion groups against its budget of 1.25 billion.
 
    On small arms the stop does not pay. On random-walk panels of 20, 24 and
    28 markets (16 and 24 periods, blocks of 2 and 4, twelve panels each) the
-   restarts found far designs on 41 of the 72 panels and the stop ended each
-   of those proofs, every stopped design was the optimum, and every panel
-   took longer with the stop: 15.8 s in all against 5.3 s exact. Summed over
-   each set of twelve panels, the exact proofs did 0.3 to 5.2 million group
-   visits and the restarts 171 to 417 million.
+   probe proved the design on 64 of the 72 panels, each the exact solve,
+   visit for visit: the 64 whose exact proof needs no more than POPMUSIC's
+   visits. On the other eight the restarts found far designs and the stop
+   returned the optimum, after 24 to 106 times the exact solve's group
+   visits. In all the stop visited 200 million groups against the exact
+   solve's 27.7 million and took 6.1 s against 5.1 s; with the restarts first
+   it visited 1.60 billion and took 15.8 s against 5.3 s.
 
 The LP bound is weak on this problem: on the seasonal panels below it lies 14
 to 33% under the optimum. At 20 geos and :math:`Q=3`, without the cut on
