@@ -364,6 +364,7 @@ class TestALazyReExport:
         "from sys import modules\ndef f():\n    return modules[__name__].XConfig\n",
         "def f():\n    from mlsynth.config_models import XConfig\n    return XConfig\n",
         "def f():\n    from .config_models import XConfig\n    return XConfig\n",
+        "def f():\n    import mlsynth.config_models as me\n    return me.XConfig\n",
         "import importlib\ndef f():\n    return importlib.import_module(__name__).XConfig\n",
         "def f():\n    return __import__(__name__)\n",
     ])
@@ -373,6 +374,11 @@ class TestALazyReExport:
         that does either reads its table, so the table's paths are imports."""
         g = _hub_tree(tmp_path, {HUB: _HUB + use})
         assert {XCFG, YCFG} <= g[HUB]
+
+    def test_an_annotated_table(self, tmp_path):
+        hub = _HUB.replace("_RELOCATED = {", "_RELOCATED: dict = {")
+        g = _hub_tree(tmp_path, {HUB: hub})
+        assert XCFG in g[XEST] and not g[HUB] & {XCFG, YCFG}
 
     def test_a_table_the_hub_reads_outside_its_getattr_is_an_import(self, tmp_path):
         """Only ``__getattr__`` is bypassed for the hub's own code; a loop over
