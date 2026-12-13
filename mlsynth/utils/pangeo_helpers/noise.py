@@ -151,8 +151,9 @@ the exact solve's 0.17 to 1.40 million. A share of 0 runs the restarts before an
 probe. With no POPMUSIC visit on the start (POPMUSIC switched off, or an arm of at most :data:`.popmusic.ALPHA`
 markets) there is no probe.
 
-Two other orders were measured and not taken. Ending each restart once its POPMUSIC entered the band lost the cheaper
-designs the restarts found after that and moved the noise by -14% to +63%. Holding the restarts to the probe's
+Two other orders were measured and not taken. Ending each restart once its POPMUSIC entered the band cut the
+restarts' visits by 2 to 90% on six arms, but lost the cheaper designs the restarts found after that and moved the
+noise by -17% to +63%. Holding the restarts to the probe's
 visits lost GeoLift study 6's saving: held, they found no far design and the proof ran exact, and the stop visited
 89.5 million groups against 36.4 million with the restarts in full (the exact solve: 87.2 million).
 """

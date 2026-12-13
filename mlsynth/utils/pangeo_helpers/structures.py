@@ -237,14 +237,16 @@ class MipSolveReport:
         Groups the search placed.
     search_work : int or None
         Group visits of the search's volume-tree stages (the proof, POPMUSIC
-        and the certificate, :func:`.vtree.search`), the count their work
-        limits cap; None when no such stage ran.
+        and the certificate, :func:`.vtree.search`; with the noise stop also
+        its probe and its restarts), the count their work limits cap; None
+        when no such stage ran.
     noise_se : float or None
         With the noise stop (``noise_stop_block``), the design cost's resolution: the median, over the design's far
         designs (the designs POPMUSIC's restarts returned within the root bound's distance of the design's cost), of
         the jackknife standard error of their cost difference from the design (:mod:`.noise`); NaN with no far
-        design, or when the design was proved before the proof began and no restart ran. None without the stop, or
-        when no search ran.
+        design, or when the design was proved before the restarts (by the quick search, the first MIP or the probe,
+        the proof run first on POPMUSIC's group visits) and no restart ran. None without the stop, or when no
+        search ran.
     noise_gap : float or None
         With the noise stop, the absolute gap the search closed: two noises, or ``requested_abs_gap`` when larger.
     noise_designs : int or None
@@ -253,7 +255,7 @@ class MipSolveReport:
         With the noise stop, True when the search proved the design within ``noise_gap`` and its bounds do not
         also prove it within the gap asked for: the noise, not the gap asked for, ended the run. False when the
         gap asked for ended it (the noise did not widen it, a search or a MIP proved the design within it, the
-        design was proved before the proof began and the noise was not measured), or a certificate ran out.
+        design was proved before the restarts and the noise was not measured), or a certificate ran out.
     """
 
     backend: str

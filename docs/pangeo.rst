@@ -764,16 +764,22 @@ therefore reaches the optimum of :eq:`mip` in three steps
    window cannot tell apart. With ``noise_stop_block`` set to a block length
    :math:`L` (7 for daily data with a weekly cycle, 1 for weekly data), the
    search measures this for the design the proof starts from, after POPMUSIC
-   has improved it, against the designs that compete with it. Four restarts
-   kick the design by 2, 4, 8 and 16 random two-market swaps (a market of one
+   has improved it, against the designs that compete with it. First the
+   search runs the proof from that design, at the gap asked for, on as many
+   group visits as POPMUSIC took on it (the probe; no more than one restart's
+   share of ``popmusic_work_limit`` or than ``search_work_limit``). A probe
+   that proves the design ends the run, which is then the exact solve, visit
+   for visit, and the noise is not measured. When the probe runs out, four
+   restarts kick the design by 2, 4, 8 and 16 random two-market swaps (a market of one
    group traded for a market of another, each group keeping its size) and
    improve each kicked design by POPMUSIC, on a quarter of POPMUSIC's budget
    each. The design's far designs are the designs the restarts return, other
    than the design and each counted once, whose cost is no further above the
    design's than the root bound is below it; since the optimum lies between
    the two, a far design is no further from the design than the optimum may
-   be. A restart's design cheaper than the design replaces it as the proof's
-   start. Each group keeps the split into halves it has on the whole window,
+   be. The proof starts from the cheapest of the design, the restarts' designs
+   and the probe's (a tie keeps the earlier). Each group keeps the split into
+   halves it has on the whole window,
    and the window's first :math:`B = \lfloor T/L \rfloor` blocks of
    :math:`L` consecutive periods are left out one at a time; every group's
    gap is refit on the periods left and scaled to the whole window. Each far
@@ -817,7 +823,7 @@ therefore reaches the optimum of :eq:`mip` in three steps
 
       * - arm
         - gap 0
-        - far-design stop
+        - far-design stop, restarts first
         - swap stop
         - noise, far / swap (% of cost)
       * - GeoLift 6

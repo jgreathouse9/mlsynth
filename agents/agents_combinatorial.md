@@ -529,9 +529,11 @@ the caller sets `noise_stop_block`:
   the restarts return within the root gap of the design, each once and never
   the design itself; and its noise is the median standard error over them.
   With no far design the gap stays the one asked for. A restart's design
-  cheaper than the design starts the proof. SYNDES and MAREX still measure
-  their one-swap neighbours, and whether their swap estimates err as PANGEO's
-  did is not measured.
+  cheaper than the design starts the proof. The restarts run only after the
+  probe, the proof from POPMUSIC's design on as many group visits as POPMUSIC
+  took on it; a probe that proves returns the exact solve. SYNDES and MAREX
+  still measure their one-swap neighbours, and whether their swap estimates
+  err as PANGEO's did is not measured.
 - A refit stays on the whole window's scale. A cost that is a mean over periods
   (SYNDES) takes the periods left as they are, at the whole window's penalty. A
   cost that is a sum over rows (MAREX) weights the `T - L` periods kept by
@@ -548,7 +550,8 @@ the caller sets `noise_stop_block`:
 - Where the noise is estimated: once, at a design the search holds, as close to
   the optimum as the search can reach cheaply. PANGEO estimates it at its start
   design after POPMUSIC, against its restarts' far designs (a design proved
-  before the proof begins is returned with the noise unmeasured), SYNDES
+  before the restarts, by the quick search, the first MIP or the probe, is
+  returned with the noise unmeasured), SYNDES
   two-way at the restarts' design before the first
   node, SYNDES per-unit at the design it holds after one modelled second of
   exact search, and MAREX at its first incumbent, inside the fit that makes it,
@@ -558,6 +561,18 @@ the caller sets `noise_stop_block`:
   the optimum on one panel, against 7.7 s and the optimum when estimated after
   one second. On the study's 19 instances the noise at the design the search
   held was within 30% of the noise at the optimum.
+- The order. The noise can only shorten a proof, so an estimate whose cost is
+  not known before it runs goes after a proof held to a budget the search
+  already has, not before every proof. PANGEO's restarts, run first, cost 0.05
+  to 507 times the exact proof they shortened (12.1 million group visits
+  against 23,920 on 20 markets of a random walk), and their visits were 0.37
+  to 460 times POPMUSIC's on the proof's start, so no rule on POPMUSIC's
+  visits could gate them. The exact proof's visits were within POPMUSIC's on
+  64 of 72 small panels, so PANGEO probes: the proof first, on POPMUSIC's
+  visits, and the restarts only when it runs out. The cheaper designs the
+  restarts returned did not shorten the run: the widened gap had already
+  closed the proof at its root, and on the 40- and 60-market arms the proof
+  from POPMUSIC's design reached the optimum for less than the restarts spent.
 - Opt-in. The stop changes the answer, and the estimate prices every one-swap
   neighbour, and the closest tenth again per block: 1.5 to 5.7 s at 40 units in
   SYNDES, more than a fast solve saves. On the per-unit search's 40-unit panels,
