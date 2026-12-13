@@ -13,6 +13,7 @@ The oracle for a refit is :func:`.parallelism.split_cost` on the periods left, t
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 import warnings
 from itertools import combinations
@@ -587,3 +588,20 @@ def test_the_config_refuses_the_stop_with_the_paper_objective():
     from mlsynth import PANGEO
     with pytest.raises(MlsynthConfigError, match="noise_stop_block"):
         PANGEO(_seasonal_config(noise_stop_block=4, objective="supergeo_total", max_supergeo_size=1))
+
+
+def test_a_capped_proof_under_a_noise_past_the_design_is_certified_by_the_root_bound(monkeypatch):
+    """A proof stopped by its cap hands its design to the certificate at the noise's gap. With a noise past the
+    design's cost the gap's target is under zero, and the certificate proves the design by the root bound alone,
+    with no round (:func:`columns._certify`, the closed form), where it raised a math domain error taking the log
+    of the target over the root bound. The proof is held to its cap here: a proof that starts under that target
+    ends at its root, so the certificate meets one only when a capped proof's design, or POPMUSIC's improvement of
+    it, brings the target under the root bound."""
+    Y, idx = _panel(0, 20), np.arange(20)
+    real = noise.design_noise
+    monkeypatch.setattr(noise, "design_noise", lambda *a, **kw: dataclasses.replace(real(*a, **kw), se=1e12))
+    real_s = columns._search_from
+    monkeypatch.setattr(columns, "_search_from", lambda *a, **kw: {**real_s(*a, **kw), "search": "node_limit"})
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4)
+    assert d["search"] == "proved" and d["certify_rounds"] == 0 and d["certify_nodes"] == 0
+    assert d["dual_bound"] == d["lagrangian_bound"] and d["noise_gap"] == noise.NOISE_SES * 1e12

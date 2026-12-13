@@ -25340,6 +25340,30 @@ timeout = 900.0
   replace = "certify_nodes=cert[\"nodes\"])\n"
   models = "solve_exact dropping the count of fitted rounds from the arm's diagnostics"
 
+  [[target.mutant]]
+  id = "the-root-bound-closes-no-gap"
+  find = "    if T <= L:\n        status = \"proved\""
+  replace = "    if False:\n        status = \"proved\""
+  models = "a gap target at or below the root bound searched by rounds: a math domain error at T <= 0, a round below T and its bound under L above 0"
+
+  [[target.mutant]]
+  id = "the-closed-form-misses-a-target-at-the-root-bound"
+  find = "    if T <= L:\n"
+  replace = "    if T < L:\n"
+  models = "a gap target equal to the root bound searched by a round, though no design lies below it"
+
+  [[target.mutant]]
+  id = "the-closed-form-waits-for-a-budget"
+  find = "    if T <= L:\n"
+  replace = "    if T <= L and left > 0:\n"
+  models = "with no node left, an incumbent the root bound proves reported as stopped by the budget"
+
+  [[target.mutant]]
+  id = "the-closed-form-does-not-end-the-rounds"
+  find = "    while status == \"node_limit\" and left > 0"
+  replace = "    while left > 0"
+  models = "an incumbent the root bound proves sent through the rounds all the same"
+
 [[target]]
 name = "pangeo-certify-fit-streamed"
 module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
@@ -33464,8 +33488,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "certify-starts-a-round-with-no-work-left"
-  find = "    while left > 0 and (wleft is None or wleft > 0):\n"
-  replace = "    while left > 0:\n"
+  find = "    while status == \"node_limit\" and left > 0 and (wleft is None or wleft > 0):\n"
+  replace = "    while status == \"node_limit\" and left > 0:\n"
   models = "a round started after the work limit is spent, bounding its root and reporting one more round"
 
   [[target.mutant]]
