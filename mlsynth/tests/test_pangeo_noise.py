@@ -481,6 +481,19 @@ def test_the_stop_saves_proof_nodes_when_the_noise_is_large():
     assert d["search_work"] >= d["noise_work"] > 0
 
 
+def test_the_stop_does_no_more_search_work_than_the_exact_solve_when_its_proof_is_cheap():
+    """The incident of the stop's runtime: twenty markets of a random walk (seed 0, 24 periods, blocks of 4 periods).
+    The exact solve visits 93,101 groups: 69,181 in POPMUSIC on the proof's start and 23,920 in the proof. The stop
+    visited 12,186,386 for the same design: 69,181 in POPMUSIC, 12,117,205 in its four restarts, each POPMUSIC from
+    the design kicked to 2.18 to 4.66 times its cost, and 0 in the proof. The noise can only shorten a proof, so a
+    stop that costs more than the proof it shortens costs more than the exact solve."""
+    Y, idx = _panel(0, 20), np.arange(20)
+    _, d0 = columns.solve_exact(idx, Y, 2)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4)
+    assert d["objective_value"] == d0["objective_value"]
+    assert d["search_work"] <= d0["search_work"]
+
+
 @pytest.mark.parametrize("threads", [None, 2])
 def test_the_restarts_count_in_the_search_nodes_and_the_progress_total(threads):
     """The restarts' trees are the search's: their nodes count in ``search_nodes``, which the progress array's total
