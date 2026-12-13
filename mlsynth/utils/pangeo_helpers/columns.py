@@ -1782,7 +1782,8 @@ def solve_exact(
     ``mip_rel_gap`` and ``mip_abs_gap`` bind the search as they bind the MIP: every search stage prunes against
     the incumbent's gap target :math:`z - \\max(r |z|, a)` (:func:`.cover.gap_target`) and keeps only the groups whose
     reduced cost is below it, so a proof ends once no design below the target remains, with ``dual_bound`` the
-    least of the target and the lowest leaf bound and ``mip_gap`` at most the gap asked for. Both 0, the default,
+    least of the target and the lowest leaf bound, or the root bound when that is higher (a target under the
+    root bound proves nothing the root had not), and ``mip_gap`` at most the gap asked for. Both 0, the default,
     is the exact search. POPMUSIC is a local improvement and searches exactly.
 
     ``noise_block`` (None by default, the stop off) stops the proof and the certificate at the design cost's
@@ -1914,7 +1915,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             stop(np.asarray(rows, dtype=np.int64))    # proved before the proof began: the noise is reported
         chosen = pool.candidates(rows)
         upper = _up(sum((Fraction(float(pool.cost_up[j])) for j in rows), Fraction(0)))
-        lower = min(found["lower"], upper)
+        lower = min(max(found["lower"], L), upper)    # a gap search's own bound is its target; the root's is rigorous too
         z = math.fsum(float(pool.cost[j]) for j in rows)
         d = dict(path="exact_search", backend="search", solver_name="exact-cover search", status="optimal",
                  presolve_retry=False, mip_rel_gap_requested=float(mip_rel_gap),

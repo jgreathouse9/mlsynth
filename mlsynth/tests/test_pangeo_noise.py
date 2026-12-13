@@ -217,7 +217,7 @@ def test_the_design_is_within_the_noise_gap_of_the_optimum():
         assert d["objective_value"] >= d0["objective_value"] - 1e-9 * abs(d0["objective_value"])
         assert d["objective_value"] - d0["objective_value"] <= d["noise_gap"] * (1 + 1e-9)
         assert d["objective_upper"] - d["dual_bound"] <= d["noise_gap"] * (1 + 1e-9) + 1e-9 * d["objective_upper"]
-        assert d["dual_bound"] <= d0["objective_value"] * (1 + 1e-12)
+        assert d["lagrangian_bound"] <= d["dual_bound"] <= d0["objective_value"] * (1 + 1e-12)
 
 
 def test_the_stop_saves_nodes_when_the_noise_is_large():
@@ -277,7 +277,9 @@ def test_the_proof_from_the_first_mips_design_stops_at_its_noise(monkeypatch):
     _, d = columns.solve_exact(idx, Y, 2, noise_block=3)
     assert "second_search" in d and "start_popmusic_nodes" in d
     assert np.isfinite(d["noise_se"]) and d["noise_gap"] == pytest.approx(2 * d["noise_se"])
-    assert d["objective_upper"] - d["dual_bound"] > d["noise_gap"] / 2      # the proof closed the noise's gap
+    # The proof closed the noise's gap and no more: its own bound, the target, is under the root bound, which the
+    # report carries, and an exact proof would have reported the optimum.
+    assert d["objective_upper"] - d["noise_gap"] < d["lagrangian_bound"] == d["dual_bound"] < d0["objective_value"]
     assert d0["objective_value"] * (1 - 1e-12) <= d["objective_value"] <= d0["objective_value"] + d["noise_gap"]
 
 
