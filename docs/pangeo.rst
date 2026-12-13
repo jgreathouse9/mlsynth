@@ -711,7 +711,8 @@ therefore reaches the optimum of :eq:`mip` in three steps
    grow it by 1.1 and cut it by 0.66 after twenty: their rules serve
    thousands of steps toward the LP optimum, and a node here has fifty. From
    the optimum, on seven :math:`Q=2` arms and five :math:`Q=3` arms, these
-   rules placed 0.62 to 0.83 of the nodes with 0.56 to 0.89 of the work. The
+   rules placed 0.62 to 0.83 of the nodes with 0.56 to 0.89 of the work, and
+   with the step's passes fused the proof ran 1.30 to 2.05 times as fast. The
    root duals go stale with depth: on a 24-geo
    :math:`Q=4` arm they leave the bound 22% under the optimum one level down,
    where the partial design's own LP is 0.75% under it. At every node a pair

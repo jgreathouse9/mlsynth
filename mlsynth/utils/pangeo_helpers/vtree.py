@@ -78,6 +78,13 @@ a first step of 0.05 with a cut of 0.7 after every red step, at caps of 50, 65 a
 mean of the time and the lowest worst arm. The last of those did less work by the count (0.619 of the papers' values
 in geometric mean, against 0.632) and took more time.
 
+The fused step and these rules together, against the step and rules before them, proving from the optimum,
+single-threaded, in interleaved processes, nine runs each: 1.46 to 2.05 times as fast on the seven Q = 2 arms and
+1.30 to 1.66 times on the five Q = 3 arms, every run of the new tree faster than every run of the old on each arm.
+End to end (:func:`.columns.solve_exact`, five runs each, alternating), the same design, proved optimal, on all
+twelve arms, in 0.57 to 1.01 of the time in medians; the arm at 1.01 (seasonal, 36 markets, Q = 3) spends 0.1 s
+of its 9 s in the proof, which the new tree cut to 0.08 s, and the rest in code these changes leave as it was.
+
 Reduced-cost fixing at every node. A group with :math:`\\bar c_G > 0` enters a completion only by raising its cost
 to at least :math:`L + \\bar c_G`, so where that reaches the incumbent the group is dropped for the node's subtree
 (Nemhauser and Wolsey, "Integer and Combinatorial Optimization", Wiley, 1988, section II.1.4): the root's elimination
