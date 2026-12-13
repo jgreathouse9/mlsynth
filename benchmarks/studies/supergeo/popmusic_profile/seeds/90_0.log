@@ -1,0 +1,11 @@
+[90 s0] [   10.2s] n 90 seed 0: root bound 6.398121, start design 7.884968 (23.24% above)
+[90 s0] [   73.3s] budget 1/1, generator seed 0: 7.436447 (16.23% above the root bound), 6 covers, to size 72, 63.1 s
+[90 s0] [  132.5s] budget 1/1, generator seed 1: 7.436447 (16.23% above the root bound), 7 covers, to size 72, 59.1 s
+[90 s0] [  190.3s] budget 1/1, generator seed 2: 7.319443 (14.40% above the root bound), 6 covers, to size 72, 57.9 s
+[90 s0] [  246.7s] budget 1/1, generator seed 3: 7.214438 (12.76% above the root bound), 10 covers, to size 72, 56.4 s
+[90 s0] [  262.5s] budget 1/4, generator seed 0: 7.567081 (18.27% above the root bound), 3 covers, to size 64, 15.8 s
+[90 s0] [  278.1s] budget 1/4, generator seed 1: 7.558871 (18.14% above the root bound), 4 covers, to size 64, 15.6 s
+[90 s0] [  293.5s] budget 1/4, generator seed 2: 7.749399 (21.12% above the root bound), 3 covers, to size 64, 15.4 s
+[90 s0] [  308.5s] budget 1/4, generator seed 3: 7.772285 (21.48% above the root bound), 2 covers, to size 64, 15.0 s
+[90 s0] [  308.5s] full budget over generator seeds: 16.23% 16.23% 14.40% 12.76%; range 3.47 points
+[90 s0] [  308.5s] quarter budgets: 18.27% 18.14% 21.12% 21.48%; best 18.14% against the library's 16.23%

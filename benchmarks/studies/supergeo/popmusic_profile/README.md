@@ -131,6 +131,92 @@ the runs' output in `results/*.log`.
    node cap is 4 to 23 times above the largest tree a run placed, and visits are
    what the stage runs out of.
 
+## A visit cap on one subproblem
+
+`capsweep.py` gives every subproblem's tree at most a cap in group visits, with
+the estimator's budgets otherwise unchanged. The design's distance above the
+root bound after POPMUSIC, logs in `caps/`:
+
+```
+python capsweep.py <markets> <seed> <start|tree> 0 50 100 200 400
+```
+
+| markets | seed | start | no cap | 25M | 50M | 100M | 200M | 400M |
+|---|---|---|---|---|---|---|---|---|
+| 90 | 0 | start | 16.23% | | 11.53% | 10.39% | 14.64% | 16.22% |
+| 90 | 1 | start | 10.49% | | 11.68% | 9.58% | 9.84% | 12.25% |
+| 90 | 2 | start | 13.83% | | 13.40% | 10.90% | 13.00% | 11.20% |
+| 90 | 3 | start | 11.69% | 12.85% | 14.96% | 12.35% | | |
+| 90 | 4 | start | 13.91% | 11.40% | 9.69% | 9.97% | | |
+| 90 | 5 | start | 17.66% | 10.90% | 11.43% | 8.32% | | |
+| 90 | 0 | tree | 10.16% | | 8.37% | 8.37% | 8.10% | 8.10% |
+| 90 | 1 | tree | 11.45% | | 11.45% | 11.45% | 11.41% | 10.74% |
+| 90 | 2 | tree | 11.51% | | 12.83% | 9.60% | 12.83% | 13.22% |
+| 90 | 3 | tree | 11.34% | 11.34% | 11.34% | 11.34% | | |
+| 90 | 4 | tree | 7.14% | 9.40% | 9.18% | 9.18% | | |
+| 90 | 5 | tree | 7.30% | 10.23% | 9.98% | 8.32% | | |
+| 120 | 0 | start | 13.73% | | 7.89% | 13.31% | 14.17% | 13.41% |
+| 120 | 1 | start | 19.25% | | 14.86% | 16.69% | 19.25% | 19.25% |
+| 120 | 2 | start | 17.85% | | 14.89% | 16.00% | 18.22% | 18.22% |
+| 120 | 4 | start | 16.82% | 17.91% | 14.85% | 17.21% | | |
+| 120 | 5 | start | 14.19% | 13.12% | 15.40% | 19.32% | | |
+| 120 | 0 | tree | 9.18% | | 6.75% | 9.43% | 9.43% | 9.77% |
+| 120 | 1 | tree | 15.30% | | 14.58% | 15.31% | 15.31% | 15.30% |
+| 120 | 2 | tree | 12.41% | | 12.41% | 12.41% | 12.41% | 12.41% |
+| 120 | 3 | tree | 12.25% | 12.25% | 12.25% | 12.25% | | |
+| 120 | 4 | tree | 11.45% | 11.45% | 11.45% | 11.45% | | |
+| 120 | 5 | tree | 10.56% | 10.63% | 10.63% | 9.88% | | |
+
+The 120-market seed 3 arm has no start design (`cover.start_design` finds none
+in its 200,000 nodes) and is left out of the start rows.
+
+On seeds 0 to 2 the 50M and 100M caps each win on 8 arms and lose on 2, and
+the mean falls from 13.45% to 11.72% and 11.95%. On seeds 3 to 5, run after
+those were seen, every cap wins on 3 and loses on 5 of 11. Over the 23 arms
+the 50M cap wins 11 and loses 7; from the start design 8 and 3 (mean 15.06% to
+12.78%), from the tree's design 3 and 4 (10.84% to 10.94%). The result on one
+arm is not monotone in the cap (90 markets, seed 5, start: 17.66%, 10.90%,
+11.43%, 8.32% at none, 25M, 50M, 100M).
+
+## The order the clusters are drawn in
+
+`seedsweep.py` runs POPMUSIC from the library's start design with four
+generator seeds (`seed=`; the library's is 0) at the full budgets, and at a
+quarter of both budgets. Logs in `seeds/`.
+
+```
+python seedsweep.py <markets> <seed>
+```
+
+| markets | seed | full budget, generator seeds 0 to 3 | range, points | best of four quarter budgets |
+|---|---|---|---|---|
+| 90 | 0 | 16.23%, 16.23%, 14.40%, 12.76% | 3.47 | 18.14% |
+| 90 | 1 | 10.49%, 15.26%, 11.98%, 18.61% | 8.11 | 17.19% |
+| 90 | 2 | 13.83%, 10.62%, 8.92%, 16.12% | 7.20 | 13.25% |
+| 90 | 3 | 11.69%, 18.10%, 14.09%, 15.18% | 6.41 | 20.09% |
+| 90 | 4 | 13.91%, 13.26%, 10.60%, 8.66% | 5.25 | 12.81% |
+| 90 | 5 | 17.66%, 19.83%, 18.65%, 19.49% | 2.18 | 22.40% |
+| 120 | 0 | 13.73%, 15.58%, 14.83%, 12.83% | 2.75 | 17.83% |
+| 120 | 1 | 19.25%, 19.25%, 19.25%, 19.25% | 0.00 | 19.25% |
+| 120 | 2 | 17.85%, 16.73%, 17.77%, 17.19% | 1.12 | 17.92% |
+| 120 | 4 | 16.82%, 21.53%, 18.13%, 17.76% | 4.71 | 18.13% |
+| 120 | 5 | 14.19%, 19.27%, 18.38%, 17.59% | 5.08 | 20.83% |
+
+1. The generator seed alone moves the result by 0 to 8.11 points of gap,
+   median 4.71. The visit cap's differences are inside that spread: a cap
+   changes which clusters are drawn afterwards, and so does a seed. The cap is
+   not shown to do more than redraw.
+2. Splitting the budget does not pay. The best of four quarter-budget runs,
+   which together cost one run, is worse than the library's single run on 8 of
+   11 arms and better on 2: a quarter budget ends before the sizes that pay.
+3. The best of four full-budget runs is at or below the library's run on every
+   arm by construction, and below it on 5 of 11: 13.64% against 15.06% on
+   average. It costs four times the work, and one run's wall time on four
+   threads, since the compiled tree releases the GIL.
+4. A comparison of two POPMUSIC rules on one generator seed cannot separate
+   them unless they differ by more than about 5 points of gap. This applies to
+   the cap above and to the single-seed comparisons behind the current rules.
+
 ## Limits
 
 One panel family at 90 and 120 markets, three seeds; the airport arm is a
