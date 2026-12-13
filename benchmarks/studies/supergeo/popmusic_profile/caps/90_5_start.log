@@ -1,0 +1,5 @@
+[90 s5 start] [    8.3s] n 90 seed 5: root bound 7.807231, start design 10.196614
+[90 s5 start] [   66.2s] cap    0M: 10.196614 -> 9.185755 (9.91% removed, 17.66% above the root bound), 7 passes to size 64, 162 subproblems, 11 covers, 1 stopped (0 of them took a cover), 736,761 nodes, 5.00e9 visits, 6% after the last cover, 57.9 s
+[90 s5 start] [  112.4s] cap   25M: 10.196614 -> 8.658001 (15.09% removed, 10.90% above the root bound), 10 passes to size 88, 228 subproblems, 23 covers, 89 stopped (18 of them took a cover), 362,903 nodes, 2.72e9 visits, 7% after the last cover, 46.3 s
+[90 s5 start] [  173.8s] cap   50M: 10.196614 -> 8.699887 (14.68% removed, 11.43% above the root bound), 10 passes to size 88, 229 subproblems, 19 covers, 63 stopped (11 of them took a cover), 602,560 nodes, 4.31e9 visits, 19% after the last cover, 61.3 s
+[90 s5 start] [  237.5s] cap  100M: 10.196614 -> 8.456519 (17.07% removed, 8.32% above the root bound), 9 passes to size 80, 203 subproblems, 16 covers, 28 stopped (9 of them took a cover), 691,692 nodes, 5.00e9 visits, 7% after the last cover, 63.7 s

@@ -1,0 +1,5 @@
+[120 s3 start] Traceback (most recent call last):
+[120 s3 start]   File "/home/user/mlsynth/benchmarks/studies/supergeo/popmusic_profile/capsweep.py", line 30, in <module>
+[120 s3 start]     rows0 = np.asarray(r.rows, dtype=np.int64); z0 = float(columns._incumbent(pool, [rows0])[0])
+[120 s3 start]                                                      ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[120 s3 start] TypeError: float() argument must be a string or a real number, not 'NoneType'

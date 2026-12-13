@@ -1,0 +1,5 @@
+[120 s5 tree] [   30.8s] n 120 seed 5: root bound 9.182757, tree design 10.158734
+[120 s5 tree] [  101.5s] cap    0M: 10.158734 -> 10.152533 (0.06% removed, 10.56% above the root bound), 9 passes to size 80, 206 subproblems, 1 covers, 1 stopped (0 of them took a cover), 503,746 nodes, 5.00e9 visits, 0% after the last cover, 70.7 s
+[120 s5 tree] [  184.0s] cap   25M: 10.158734 -> 10.158734 (0.00% removed, 10.63% above the root bound), 13 passes to size 112, 268 subproblems, 0 covers, 71 stopped (0 of them took a cover), 48,977 nodes, 2.75e9 visits, 100% after the last cover, 82.4 s
+[120 s5 tree] [  286.7s] cap   50M: 10.158734 -> 10.158734 (0.00% removed, 10.63% above the root bound), 13 passes to size 112, 268 subproblems, 0 covers, 58 stopped (0 of them took a cover), 234,490 nodes, 4.15e9 visits, 100% after the last cover, 102.7 s
+[120 s5 tree] [  380.5s] cap  100M: 10.158734 -> 10.090358 (0.67% removed, 9.88% above the root bound), 12 passes to size 104, 248 subproblems, 1 covers, 37 stopped (1 of them took a cover), 438,010 nodes, 5.00e9 visits, 60% after the last cover, 93.8 s
