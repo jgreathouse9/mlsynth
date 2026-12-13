@@ -5,9 +5,10 @@ minimiser ``xt``. Both read only the positions where ``xbar`` or ``xt`` is nonze
 data (174 geos, Q = 2) that support is 0.05% of the open groups at the depth where the proof works. The step keeps
 the support as a sorted list and passes over it alone; outside it both vectors are exactly zero, so each pass forms
 the same terms in the same order as a pass over every open group. The tests hold the step to that claim against the
-pass over every open group (``_dense_volume`` below, the step before the change, compiled the same way): every
-iterate equal bit for bit, on benign arms, on ill-conditioned inputs and over a property's domain; and the marks
-the step uses to build the list are clear when it returns, since the tree hands the same arrays to every node.
+pass over every open group (``_vtree_reference.dense_volume``, the step before the change, compiled the same way):
+every iterate equal bit for bit, on benign arms, on ill-conditioned inputs and over a property's domain; and the
+marks the step uses to build the list are clear when it returns, since the tree hands the same arrays to every
+node.
 """
 from __future__ import annotations
 
@@ -16,98 +17,10 @@ import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
 
 from mlsynth.utils.pangeo_helpers import columns, vtree
-from mlsynth.utils.pangeo_helpers.vtree import (_has, _may_skip, _price, _price_act, _price_full, _resid, njit)
 
-
-@njit
-def _dense_volume(mem, clo, opn, o0, no, uncm, n, kk, pi0, s0, target, T,
-                  pib, xt, xbar, v, r0, r1, pit, rcv, act, pf, kappa):
-    """The volume step with both of its passes over every open group (vtree._volume before the support list)."""
-    W = mem.shape[1]
-    for u in range(n):
-        pib[u] = pi0[u] if _has(uncm, u) else 0.0
-    sb = s0 if kk > 0 else 0.0
-    zb = _price(mem, clo, opn, o0, no, pib, sb, uncm, n, kk, xt)
-    priced = no
-    fixed_target = np.isfinite(target)
-    if fixed_target and zb >= target:
-        return sb, 0, priced
-    tg = target if fixed_target else zb + 0.05 * abs(zb) + 1e-12
-    for i in range(no):
-        xbar[i] = xt[i]
-    lam, uu, reds = 0.1, 0.1, 0
-    z_check = zb
-    steps = 0
-    delta = 0.0
-    sf, pfmax, cmax = 0.0, 0.0, 0.0
-    na = 0
-    sprev = sb
-    for u in range(n):
-        pf[u] = pib[u]
-        r0[u] = pib[u]
-    for t in range(1, T + 1):
-        steps = t
-        vs = _resid(mem, opn, o0, no, xbar, uncm, n, kk, v)
-        if kk <= 0 or (sb <= 0.0 and vs < 0.0):
-            vs = 0.0
-        norm = vs * vs
-        for u in range(n):
-            norm += v[u] * v[u]
-        if norm <= 0.0:
-            break
-        st_ = lam * (tg - zb) / norm
-        for u in range(n):
-            pit[u] = pib[u] + st_ * v[u] if _has(uncm, u) else 0.0
-        sgt = max(sb + st_ * vs, 0.0) if kk > 0 else 0.0
-        mv, mf, ptmax = 0.0, 0.0, 0.0
-        for u in range(n):
-            mv = max(mv, abs(pit[u] - r0[u]))
-            mf = max(mf, abs(pit[u] - pf[u]))
-            ptmax = max(ptmax, abs(pit[u]))
-            r0[u] = pit[u]
-        move = W * mv + abs(sgt - sprev)
-        sprev = sgt
-        if _may_skip(W, mf, abs(sgt - sf), delta, cmax, pfmax, sf, ptmax, sgt):
-            zt, vt = _price_act(mem, clo, opn, o0, na, pit, sgt, uncm, n, kk, xt, r1, act)
-            priced += na
-        else:
-            delta = kappa * move
-            zt, vt, na, cmax, pfmax = _price_full(mem, clo, opn, o0, no, pit, sgt, uncm, n, kk, xt, r1, rcv, act,
-                                                  delta, pf)
-            priced += no
-            sf = sgt
-        num, den = 0.0, 0.0
-        for u in range(n):
-            dd = r1[u] - v[u]
-            num -= v[u] * dd
-            den += dd * dd
-        a = num / den if den > 0.0 else uu
-        a = min(max(a, uu / 10.0), uu)
-        for i in range(no):
-            xbar[i] = a * xt[i] + (1.0 - a) * xbar[i]
-        if zt > zb:
-            d = 0.0
-            for u in range(n):
-                d += v[u] * r1[u]
-            if d >= 0.0:
-                lam = min(lam * 1.1, 2.0)
-            for u in range(n):
-                pib[u] = pit[u]
-            sb, zb, reds = sgt, zt, 0
-            if not fixed_target and zb > 0.95 * tg:
-                tg = zb + 0.05 * abs(zb) + 1e-12
-        else:
-            reds += 1
-            if reds >= 20 and lam >= 0.0005:
-                lam *= 0.66
-                reds = 0
-        if t % 100 == 0:
-            if zb < z_check + 0.01 * abs(z_check):
-                uu = max(uu / 2.0, 1e-5)
-            z_check = zb
-        if fixed_target and zb >= target:
-            break
-    return sb, steps, priced
+from _vtree_reference import price as _price
+from _vtree_reference import run_dense, run_library
+from _vtree_reference import same_step as _same
 
 
 def _panel(seed, n, T=12, levels=5.0):
@@ -129,43 +42,12 @@ def _node(pool, root, k, rows=None):
     return mem, clo, n, k, np.asarray(root.pi, dtype=float).copy(), float(max(root.sigma, 0.0))
 
 
-def _work(n, C):
-    return dict(pib=np.zeros(n), xt=np.zeros(C), xbar=np.zeros(C), v=np.zeros(n), r0=np.zeros(n),
-                r1=np.zeros(n), pit=np.zeros(n), rcv=np.zeros(C), act=np.zeros(C, dtype=np.int64), pf=np.zeros(n))
-
-
-def _args(out):
-    return (out["pib"], out["xt"], out["xbar"], out["v"], out["r0"], out["r1"], out["pit"], out["rcv"], out["act"],
-            out["pf"])
-
-
 def _both(mem, clo, n, kk, pi0, s0, target, T, kappa=vtree.PRICING_KAPPA, units=None, opn=None, o0=0, no=None,
           marks=None):
-    """The library's step and the dense one on the same input; returns both outputs (work arrays included)."""
-    C = mem.shape[0]
-    opn = np.arange(C, dtype=np.int64) if opn is None else opn
-    no = C if no is None else no
-    uncm = vtree._mask_of(np.arange(n) if units is None else units, vtree._words(n))
-    lib, ref = _work(n, C), _work(n, C)
-    sup = np.zeros(C, dtype=np.int64)
-    ins = np.zeros(C, dtype=np.int8) if marks is None else marks
-    newp = np.zeros(C, dtype=np.int64)
-    s, steps, priced = vtree._volume(mem, clo, opn, o0, no, uncm, n, kk, pi0, s0, float(target), int(T),
-                                     *_args(lib), float(kappa), sup, ins, newp)
-    lib.update(sigma=s, steps=steps, priced=priced, ins=ins)
-    s, steps, priced = _dense_volume(mem, clo, opn, o0, no, uncm, n, kk, pi0, s0, float(target), int(T),
-                                     *_args(ref), float(kappa))
-    ref.update(sigma=s, steps=steps, priced=priced)
-    return lib, ref
-
-
-def _same(lib, ref, no):
-    for key in ("pib", "pf", "v", "r1", "pit"):
-        assert np.array_equal(lib[key], ref[key]), f"the support-list step changed {key}"
-    for key in ("xt", "xbar"):
-        assert np.array_equal(lib[key][:no], ref[key][:no]), f"the support-list step changed {key}"
-    assert (lib["sigma"], lib["steps"], lib["priced"]) == (ref["sigma"], ref["steps"], ref["priced"])
-    assert not lib["ins"].any(), "the support marks are clear when the step returns"
+    """The library's step and the plain one on the same input; returns both outputs (work arrays included)."""
+    kw = dict(units=units, opn=opn, o0=o0, no=no)
+    return (run_library(mem, clo, n, kk, pi0, s0, target, T, kappa, marks=marks, **kw),
+            run_dense(mem, clo, n, kk, pi0, s0, target, T, kappa, **kw))
 
 
 def _ill_conditioned(rng, n, C, level, spread, W):

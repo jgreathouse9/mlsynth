@@ -27,9 +27,10 @@ primal :math:`v = 1 - A\\bar x`, a move only when it raises the bound, and the a
 :math:`\\lambda (T - \\bar z) / \\lVert v \\rVert^2` with :math:`T` an upper bound on the optimum, here the node's
 pruning threshold, the incumbent less the chosen groups' cost; the cardinality row's multiplier is held at zero or
 above, as their p. 388 does for an inequality row; and the steps stop as soon as the bound reaches :math:`T`. The
-remaining rules are as the same authors state them in "On some difficult linear programs coming from set
-partitioning", Discrete Applied Mathematics 118 (2002) 3-11, p. 8: :math:`\\lambda` raised by 1.1 (to at most 2)
-after a green step and cut by 0.66 after 20 red steps in a row (unless below 0.0005); :math:`\\alpha` the minimiser
+remaining rules are the same authors' in "On some difficult linear programs coming from set partitioning", Discrete
+Applied Mathematics 118 (2002) 3-11, p. 8, with two of their values changed (Step rules, below): :math:`\\lambda`
+starting at 0.1, raised by 1.3 (to at most 2) after a green step, where they raise it by 1.1, and halved after 2 red
+steps in a row, where they cut it by 0.66 after 20 (in both, unless below 0.0005); :math:`\\alpha` the minimiser
 of the unit rows' residual over :math:`[u/10, u]`, :math:`u` starting at 0.1 and halved every 100 steps in which
 :math:`\\bar z` rose less than 1%; and, with no incumbent, a target raised to :math:`1.05 \\bar z` each time
 :math:`\\bar z` passes :math:`0.95 T`. At most ``iterations`` steps are taken per node. Measured on seasonal arms,
@@ -51,6 +52,38 @@ every group at every step against this pricing, with the same nodes and the same
 40-geo Q = 3 arm, 0.37 against 0.13 s at 36 geos and Q = 3, 0.53 against 0.28 s at 32 geos and Q = 3, 0.62 against
 0.43 s at 50 geos and Q = 2; and 35.8 s against 20.7 s for the same 300 thousand nodes from the start design on a
 120-geo Q = 2 arm. Pricing had been 88% and 90% of the 40- and 120-geo trees' time.
+
+Passes. Outside pricing, a step passes over the units left and over the members of the groups its minimiser takes.
+The units left are listed once a node, in increasing order, and every unit loop runs over that list; the members are
+padded with a dummy unit whose multiplier is held at zero, so no loop tests a member for padding; the residual of
+the updated average is formed in the loop that updates the average; and the step length's two sums and the inner
+product that decides a green step are formed in one loop. Each sum keeps its terms and their order, or gains terms
+that are exactly zero, so the iterates are the same, bit for bit (:func:`_volume`). Proving from the optimum,
+single-threaded, on seven Q = 2 arms (four 32-market windows of 60 periods from the GeoLift A/A study, studies 4, 5,
+6 and 15 of ``benchmarks/studies/supergeo/aa_study.py``; seasonal panels of 40 markets with a random-walk factor and
+of 60 with AR(1) and random-walk factors, 42 periods), the tree placed the same nodes in 0.82 to 0.88 of the time,
+in medians of nine runs each.
+
+Step rules. Every choice of multipliers gives a rigorous bound, so the step rules decide only how high a node's
+bound gets in the steps it is given, and through that how many nodes are placed before the tree ends. Barahona and
+Anbil's values serve runs of thousands of steps toward the LP's optimum; a node here takes at most ``ITERATIONS``
+steps and stops when its bound reaches its threshold. Raising :math:`\\lambda` by 1.3 after a green step and halving
+it after 2 red steps (``STEP_RAISE``, ``STEP_CUT``, ``RED_RUN``), proving from the optimum on the seven arms above,
+single-threaded: 0.70 to 0.80 of the nodes and 0.56 to 0.70 of the work (group visits) of their values, the same
+optimum on every arm, and less work on every one of 24 small arms (16 to 28 units, Q = 2). At Q = 3, on five arms
+(seasonal panels of 32 and 36 markets on a random walk, 40 on a random walk and on an AR(1), and GeoLift study 4),
+they placed 0.62 to 0.83 of the nodes with 0.66 to 0.89 of the work, the same optimum on each. The setting was chosen
+on time. Timed in one interleaved run against four others (a first step of 0.05 with the same raise, cut and run;
+a first step of 0.05 with a cut of 0.7 after every red step, at caps of 50, 65 and 80), it had the lowest geometric
+mean of the time and the lowest worst arm. The last of those did less work by the count (0.619 of the papers' values
+in geometric mean, against 0.632) and took more time.
+
+The fused step and these rules together, against the step and rules before them, proving from the optimum,
+single-threaded, in interleaved processes, nine runs each: 1.46 to 2.05 times as fast on the seven Q = 2 arms and
+1.30 to 1.66 times on the five Q = 3 arms, every run of the new tree faster than every run of the old on each arm.
+End to end (:func:`.columns.solve_exact`, five runs each, alternating), the same design, proved optimal, on all
+twelve arms, in 0.57 to 1.01 of the time in medians; the arm at 1.01 (seasonal, 36 markets, Q = 3) spends 0.1 s
+of its 9 s in the proof, which the new tree cut to 0.08 s, and the rest in code these changes leave as it was.
 
 Reduced-cost fixing at every node. A group with :math:`\\bar c_G > 0` enters a completion only by raising its cost
 to at least :math:`L + \\bar c_G`, so where that reaches the incumbent the group is dropped for the node's subtree
@@ -135,13 +168,29 @@ except ImportError:  # pragma: no cover - the suite runs with numba installed
 CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.vtree"
 _CACHE = __name__ == CANONICAL_NAME
 
-#: Volume steps per node at most. Proving from the optimum on seasonal arms, single-threaded: 15.7, 17.5 and 21.6 s
-#: at 20, 50 and 150 steps on a 40-geo Q = 3 arm (165, 97 and 70 thousand nodes), 0.83, 0.71 and 0.82 s on a
-#: 50-geo Q = 2 arm, 0.18, 0.25 and 0.33 s on a 36-geo Q = 3 arm. The step rules of COIN-OR Vol (the step factor
-#: doubled after a green step, raised by 1.1 after two yellow ones, cut by 0.67 after ten red ones; alpha from 0.01,
-#: halved every 80 steps; a moving target) placed 2 to 20 times the nodes on the same arms at every step count
-#: (40-geo Q = 3: 37 to 124 s), so the tree keeps the papers' rules.
+#: Volume steps per node at most. Under Barahona and Anbil's step rules, proving from the optimum on seasonal arms,
+#: single-threaded: 15.7, 17.5 and 21.6 s at 20, 50 and 150 steps on a 40-geo Q = 3 arm (165, 97 and 70 thousand
+#: nodes), 0.83, 0.71 and 0.82 s on a 50-geo Q = 2 arm, 0.18, 0.25 and 0.33 s on a 36-geo Q = 3 arm; the step rules
+#: of COIN-OR Vol (the step factor doubled after a green step, raised by 1.1 after two yellow ones, cut by 0.67 after
+#: ten red ones; alpha from 0.01, halved every 80 steps; a moving target) placed 2 to 20 times the nodes on the same
+#: arms at every step count (40-geo Q = 3: 37 to 124 s). Under the rules below, on the seven arms of the module
+#: docstring from the optimum, the work at 30, 40, 50, 65, 80 and 100 steps was 0.685, 0.645, 0.632, 0.647, 0.665
+#: and 0.702 of Barahona and Anbil's rules at 50 steps in geometric mean, and 1.109, 0.826, 0.700, 0.696, 0.761 and
+#: 0.845 on the worst arm. The GeoLift arms did least work at 30 steps and the 60-market seasonal arms at 80 and 100:
+#: fewer steps leave more nodes unpruned, and more steps spend more on each node.
 ITERATIONS = 50
+
+#: The step factor of a node's first volume step: lambda in the step lambda (T - z) / ||v||^2 (Barahona and Anbil
+#: 2000, eq. (7), p. 388), at most 2. The three constants after it are the rules that move it: multiplied by
+#: ``STEP_RAISE`` (to at most 2) after a green step, a step that raised the bound with the new residual at an acute
+#: angle to the old, and by ``STEP_CUT`` after ``RED_RUN`` red steps in a row, steps that did not raise it, while it
+#: is at least 0.0005. Barahona and Anbil (Discrete Applied Mathematics 118 (2002) 3-11, p. 8) use 0.1, 1.1, 0.66
+#: and 20; 1.3, 0.5 and 2 did less work on every arm measured (module docstring, Step rules). Any rules give a
+#: rigorous bound; they decide how high it gets in the steps a node is given.
+STEP_START = 0.1
+STEP_RAISE = 1.3
+STEP_CUT = 0.5
+RED_RUN = 2
 
 #: Pricing makes a pass over every open group when the multipliers have moved, since the last such pass, by as much as
 #: ``PRICING_KAPPA`` times the last step's move; between passes it prices only the groups that can be negative.
@@ -200,6 +249,27 @@ def check_threads(name: str, value) -> Optional[int]:
     if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)) or value < 1:
         raise MlsynthConfigError(f"{name} must be a positive integer, or None for the serial tree; got {value!r}.")
     return int(value)
+
+
+def _step_rules():
+    """(``STEP_START``, ``STEP_RAISE``, ``STEP_CUT``, ``RED_RUN``) as the tree takes them, read when a search starts.
+    A first factor outside (0, 2], a raise below 1 or not finite, a cut outside (0, 1) or a run that is not a
+    positive integer raises :class:`~mlsynth.exceptions.MlsynthConfigError` naming the constant: the steps would not
+    move, would move away from the bound, or would not respond to it."""
+    start, rise, cut, run = STEP_START, STEP_RAISE, STEP_CUT, RED_RUN
+
+    def real(x):
+        return not isinstance(x, (bool, np.bool_)) and isinstance(x, (int, float, np.integer, np.floating))
+
+    if not (real(start) and 0.0 < start <= 2.0):
+        raise MlsynthConfigError(f"vtree.STEP_START must be in (0, 2]; got {start!r}.")
+    if not (real(rise) and np.isfinite(rise) and rise >= 1.0):
+        raise MlsynthConfigError(f"vtree.STEP_RAISE must be finite and at least 1; got {rise!r}.")
+    if not (real(cut) and 0.0 < cut < 1.0):
+        raise MlsynthConfigError(f"vtree.STEP_CUT must be in (0, 1); got {cut!r}.")
+    if isinstance(run, (bool, np.bool_)) or not isinstance(run, (int, np.integer)) or run < 1:
+        raise MlsynthConfigError(f"vtree.RED_RUN must be a positive integer; got {run!r}.")
+    return float(start), float(rise), float(cut), int(run)
 
 
 _U = 2.0 ** -53
@@ -296,21 +366,43 @@ def _has(m, u):  # pragma: no cover - compiled
 
 
 @njit(cache=_CACHE)
-def _price(mem, clo, opn, o0, no, pi, s, uncm, n, kk, xt):  # pragma: no cover - compiled
-    """z(pi, s) over the open groups ``opn[o0:o0+no]`` and the box minimiser xt (1 where the reduced cost is
-    negative)."""
-    z = s * kk
+def _padded(mem, n):  # pragma: no cover - compiled; tested directly
+    """``mem`` with each padding entry (-1) replaced by ``n``, the dummy unit the volume step pads its groups with:
+    its multiplier is held at zero, so a group's reduced cost subtracts zero for it, and residuals write its entry,
+    which nothing reads."""
+    C, W = mem.shape
+    out = np.empty((C, W), dtype=np.int64)
+    for j in range(C):
+        for w in range(W):
+            u = mem[j, w]
+            out[j, w] = u if u >= 0 else n
+    return out
+
+
+@njit(cache=_CACHE)
+def _units_left(uncm, n, ul):  # pragma: no cover - compiled; tested directly
+    """Writes the units of the mask ``uncm`` below n to ``ul`` in increasing order; returns how many there are."""
+    m = 0
     for u in range(n):
         if _has(uncm, u):
-            z += pi[u]
-    W = mem.shape[1]
+            ul[m] = u
+            m += 1
+    return m
+
+
+@njit(cache=_CACHE)
+def _price(memp, clo, opn, o0, no, pi, s, ul, m, kk, xt):  # pragma: no cover - compiled; tested directly
+    """z(pi, s) over the open groups ``opn[o0:o0+no]`` and the box minimiser xt (1 where the reduced cost is
+    negative), the members padded with the dummy unit (:func:`_padded`) and ``ul[:m]`` the units left."""
+    z = s * kk
+    for q in range(m):
+        z += pi[ul[q]]
+    W = memp.shape[1]
     for i in range(no):
         j = opn[o0 + i]
         rc = clo[j] - s
         for w in range(W):
-            u = mem[j, w]
-            if u >= 0:
-                rc -= pi[u]
+            rc -= pi[memp[j, w]]
         if rc < 0.0:
             z += rc
             xt[i] = 1.0
@@ -320,32 +412,13 @@ def _price(mem, clo, opn, o0, no, pi, s, uncm, n, kk, xt):  # pragma: no cover -
 
 
 @njit(cache=_CACHE)
-def _resid(mem, opn, o0, no, x, uncm, n, kk, r):  # pragma: no cover - compiled
-    """r = 1 - A x on the units left (0 elsewhere); returns kk - sum(x)."""
-    for u in range(n):
-        r[u] = 1.0 if _has(uncm, u) else 0.0
+def _resid(memp, opn, o0, sup, ns, x, ul, m, kk, r):  # pragma: no cover - compiled; tested directly
+    """r = 1 - A x on the units left, x zero outside the positions ``sup[:ns]``, which are in increasing order;
+    returns kk - sum(x). The other units' entries are left as they are."""
+    for q in range(m):
+        r[ul[q]] = 1.0
     tot = 0.0
-    W = mem.shape[1]
-    for i in range(no):
-        xi = x[i]
-        if xi != 0.0:
-            tot += xi
-            j = opn[o0 + i]
-            for w in range(W):
-                u = mem[j, w]
-                if u >= 0:
-                    r[u] -= xi
-    return kk - tot
-
-
-@njit(cache=_CACHE)
-def _resid_on(mem, opn, o0, sup, ns, x, uncm, n, kk, r):  # pragma: no cover - compiled; checked through _volume
-    """:func:`_resid` with x zero outside the positions ``sup[:ns]``, which are in increasing order: the same sum,
-    term for term."""
-    for u in range(n):
-        r[u] = 1.0 if _has(uncm, u) else 0.0
-    tot = 0.0
-    W = mem.shape[1]
+    W = memp.shape[1]
     for q in range(ns):
         i = sup[q]
         xi = x[i]
@@ -353,23 +426,14 @@ def _resid_on(mem, opn, o0, sup, ns, x, uncm, n, kk, r):  # pragma: no cover - c
             tot += xi
             j = opn[o0 + i]
             for w in range(W):
-                u = mem[j, w]
-                if u >= 0:
-                    r[u] -= xi
+                r[memp[j, w]] -= xi
     return kk - tot
 
 
 @njit(cache=_CACHE)
-def _merge_support(xt, act, na, sup, ns, ins, newp):  # pragma: no cover - compiled; checked through _volume
-    """Adds to the sorted support ``sup[:ns]`` the positions of ``act[:na]`` (increasing) where ``xt`` is nonzero
-    and ``ins`` is not yet set, keeping it sorted; returns its new length."""
-    nn = 0
-    for q in range(na):
-        i = act[q]
-        if xt[i] != 0.0 and ins[i] == 0:
-            newp[nn] = i
-            nn += 1
-            ins[i] = 1
+def _merge_new(sup, ns, newp, nn):  # pragma: no cover - compiled; tested directly
+    """Merges the increasing positions ``newp[:nn]``, none of them in ``sup[:ns]``, into the increasing support
+    ``sup[:ns]``; returns its new length."""
     a1, b1, k1 = ns - 1, nn - 1, ns + nn - 1
     while b1 >= 0:
         if a1 >= 0 and sup[a1] > newp[b1]:
@@ -383,83 +447,82 @@ def _merge_support(xt, act, na, sup, ns, ins, newp):  # pragma: no cover - compi
 
 
 @njit(cache=_CACHE)
-def _price_full(mem, clo, opn, o0, no, pi, s, uncm, n, kk, xt, r, rcv, act, delta, pf):  # pragma: no cover
+def _price_full(memp, clo, opn, o0, no, pi, s, ul, m, kk, xt, r, act, actj, delta, pf, ins, newp):  # pragma: no cover
     """:func:`_price` and :func:`_resid` of its minimiser in one pass over every open group: returns
-    ``(z, kk - sum xt, count, cmax, pimax)``, with ``r = 1 - A xt`` on the units left, each group's computed reduced
-    cost in ``rcv``, in ``act[:count]`` in order the positions of the groups whose reduced cost is below ``delta``,
-    the point priced at copied into ``pf``, and the largest cost and multiplier magnitudes, which the rounding
-    margin of :func:`_may_skip` reads."""
+    ``(z, kk - sum xt, count, cmax, pimax, new)``, with ``r = 1 - A xt`` on the units left, in ``act[:count]`` in
+    order the positions of the groups whose reduced cost is below ``delta`` and in ``actj[:count]`` their rows, the
+    point priced at copied into ``pf`` on the units left, and the largest cost and multiplier magnitudes, which the
+    rounding margin of :func:`_may_skip` reads. The positions the minimiser takes that ``ins`` does not mark are
+    marked and listed in ``newp[:new]``, in increasing order."""
     z = s * kk
     pimax = 0.0
-    for u in range(n):
+    for q in range(m):
+        u = ul[q]
         pf[u] = pi[u]
         pimax = max(pimax, abs(pi[u]))
-        if _has(uncm, u):
-            z += pi[u]
-            r[u] = 1.0
-        else:
-            r[u] = 0.0
-    W = mem.shape[1]
+        z += pi[u]
+        r[u] = 1.0
+    W = memp.shape[1]
     tot = 0.0
     na = 0
+    nn = 0
     cmax = 0.0
     for i in range(no):
         j = opn[o0 + i]
         cmax = max(cmax, abs(clo[j]))
         rc = clo[j] - s
         for w in range(W):
-            u = mem[j, w]
-            if u >= 0:
-                rc -= pi[u]
-        rcv[i] = rc
+            rc -= pi[memp[j, w]]
         if rc < delta:
             act[na] = i
+            actj[na] = j
             na += 1
         if rc < 0.0:
             z += rc
             xt[i] = 1.0
             tot += 1.0
             for w in range(W):
-                u = mem[j, w]
-                if u >= 0:
-                    r[u] -= 1.0
+                r[memp[j, w]] -= 1.0
+            if ins[i] == 0:
+                newp[nn] = i
+                nn += 1
+                ins[i] = 1
         else:
             xt[i] = 0.0
-    return z, kk - tot, na, cmax, pimax
+    return z, kk - tot, na, cmax, pimax, nn
 
 
 @njit(cache=_CACHE)
-def _price_act(mem, clo, opn, o0, na, pi, s, uncm, n, kk, xt, r, act):  # pragma: no cover - compiled
-    """:func:`_price_full` over the groups at positions ``act[:na]`` only, the others' entries of ``xt`` left as
-    they are: ``(z, kk - sum xt)`` and ``r``."""
+def _price_act(memp, clo, na, pi, s, ul, m, kk, xt, r, act, actj, ins, newp):  # pragma: no cover - compiled
+    """:func:`_price_full` over the groups at positions ``act[:na]`` (rows ``actj[:na]``) only, the others' entries
+    of ``xt`` left as they are: ``(z, kk - sum xt, new)``, ``r``, and the new positions in ``newp[:new]``."""
     z = s * kk
-    for u in range(n):
-        if _has(uncm, u):
-            z += pi[u]
-            r[u] = 1.0
-        else:
-            r[u] = 0.0
-    W = mem.shape[1]
+    for q in range(m):
+        u = ul[q]
+        z += pi[u]
+        r[u] = 1.0
+    W = memp.shape[1]
     tot = 0.0
+    nn = 0
     for q in range(na):
         i = act[q]
-        j = opn[o0 + i]
+        j = actj[q]
         rc = clo[j] - s
         for w in range(W):
-            u = mem[j, w]
-            if u >= 0:
-                rc -= pi[u]
+            rc -= pi[memp[j, w]]
         if rc < 0.0:
             z += rc
             xt[i] = 1.0
             tot += 1.0
             for w in range(W):
-                u = mem[j, w]
-                if u >= 0:
-                    r[u] -= 1.0
+                r[memp[j, w]] -= 1.0
+            if ins[i] == 0:
+                newp[nn] = i
+                nn += 1
+                ins[i] = 1
         else:
             xt[i] = 0.0
-    return z, kk - tot
+    return z, kk - tot, nn
 
 
 @njit(cache=_CACHE)
@@ -475,25 +538,35 @@ def _may_skip(W, mf, ms, delta, cmax, pfmax, sf, ptmax, st):  # pragma: no cover
 
 
 @njit(cache=_CACHE)
-def _volume(mem, clo, opn, o0, no, uncm, n, kk, pi0, s0, target, T,  # pragma: no cover - compiled
-            pib, xt, xbar, v, r0, r1, pit, rcv, act, pf, kappa, sup, ins, newp):
+def _volume(memp, clo, opn, o0, no, ul, m, n, kk, pi0, s0, target, T,  # pragma: no cover - compiled
+            pib, xt, xbar, v, vn, r0, r1, pit, act, actj, pf, kappa, sup, ins, newp, lam0, green, red, nred):
     """The volume algorithm over the open groups from (pi0, s0), at most T steps; the best multipliers go to pib.
     Returns (sigma, steps, groups priced). Stops once the bound reaches ``target``; an infinite target is replaced
     by the paper's moving one. Pricing skips the groups that cannot be negative (module docstring); with ``kappa``
-    0 it prices every group at every step, and the iterates are the same for every ``kappa``.
+    0 it prices every group at every step, and the iterates are the same for every ``kappa``. The step factor
+    starts at ``lam0``, is multiplied by ``green`` (to at most 2) after a green step and by ``red`` after ``nred``
+    red steps in a row while it is at least 0.0005 (:data:`STEP_START` and the constants after it).
 
-    The residual of the averaged primal and its update read only the support: the positions where ``xbar`` or
-    ``xt`` has been nonzero during the call, kept in increasing order in ``sup``, marked in ``ins`` (all zero on
-    entry and on return) and extended through ``newp``. Outside it both are exactly zero, so the passes over the
-    support form the same terms in the same order as passes over every open group, and the iterates are the same
-    bit for bit. Every group the minimiser takes is in the active list of the last full pass (its reduced cost is
-    below 0, so below delta), in increasing order, so the new positions are merged from there. On the 174-geo
-    Trimmed Match data the support is 0.05% of the open groups at the depth the proof works at."""
-    W = mem.shape[1]
-    for u in range(n):
-        pib[u] = pi0[u] if _has(uncm, u) else 0.0
+    The members are padded with the dummy unit n (:func:`_padded`) and ``ul[:m]`` lists the units left in increasing
+    order; the unit arrays have n + 1 entries, the dummy's last, and its multiplier is held at zero. The residual of
+    the averaged primal and its update read only the support: the positions where ``xbar`` or ``xt`` has been
+    nonzero during the call, kept in increasing order in ``sup``, marked in ``ins`` (all zero on entry and on
+    return) and extended from the positions pricing takes for the first time (``newp``). Outside it both are exactly
+    zero. The residual of the updated average is formed while the average is updated, into ``vn``, which the next
+    step reads as ``v``; on return neither array holds a specified value.
+
+    Every pass forms the same terms in the same order as the step with each pass written out over every open group
+    and every unit, or adds terms that are exactly zero (the dummy's multiplier, a covered unit's), so the iterates
+    are that step's, bit for bit: subtracting +0 leaves every number as it is, and adding +0 does too except that
+    -0 + 0 is +0, which only the inner product a green step tests can meet, and it is only compared with zero. On the
+    174-geo Trimmed Match data the support is 0.05% of the open groups at the depth the proof works at."""
+    W = memp.shape[1]
+    for u in range(n + 1):
+        pib[u] = 0.0
+    for q in range(m):
+        pib[ul[q]] = pi0[ul[q]]
     sb = s0 if kk > 0 else 0.0
-    zb = _price(mem, clo, opn, o0, no, pib, sb, uncm, n, kk, xt)
+    zb = _price(memp, clo, opn, o0, no, pib, sb, ul, m, kk, xt)
     priced = no
     fixed_target = np.isfinite(target)
     if fixed_target and zb >= target:
@@ -506,73 +579,87 @@ def _volume(mem, clo, opn, o0, no, uncm, n, kk, pi0, s0, target, T,  # pragma: n
             sup[ns] = i
             ns += 1
             ins[i] = 1
-    lam, uu, reds = 0.1, 0.1, 0
+    for u in range(n + 1):
+        pf[u] = pib[u]
+        r0[u] = pib[u]             # the previous trial point, for the step's move
+        pit[u] = 0.0
+        r1[u] = 0.0
+        v[u] = 0.0
+        vn[u] = 0.0
+    lam, uu, reds = lam0, 0.1, 0
     z_check = zb
     steps = 0
     delta = 0.0                    # no pass yet: the first trial point gets one
     sf, pfmax, cmax = 0.0, 0.0, 0.0
     na = 0
     sprev = sb
-    for u in range(n):
-        pf[u] = pib[u]
-        r0[u] = pib[u]             # the previous trial point, for the step's move
+    vs = _resid(memp, opn, o0, sup, ns, xbar, ul, m, kk, v)
     for t in range(1, T + 1):
         steps = t
-        vs = _resid_on(mem, opn, o0, sup, ns, xbar, uncm, n, kk, v)
         if kk <= 0 or (sb <= 0.0 and vs < 0.0):
             vs = 0.0
         norm = vs * vs
-        for u in range(n):
+        for q in range(m):
+            u = ul[q]
             norm += v[u] * v[u]
+            vn[u] = 1.0            # the next residual starts from the unit rows' right-hand side
         if norm <= 0.0:
             break
         st = lam * (tg - zb) / norm
-        for u in range(n):
-            pit[u] = pib[u] + st * v[u] if _has(uncm, u) else 0.0
-        sgt = max(sb + st * vs, 0.0) if kk > 0 else 0.0
         mv, mf, ptmax = 0.0, 0.0, 0.0
-        for u in range(n):
-            mv = max(mv, abs(pit[u] - r0[u]))
-            mf = max(mf, abs(pit[u] - pf[u]))
-            ptmax = max(ptmax, abs(pit[u]))
-            r0[u] = pit[u]
+        for q in range(m):
+            u = ul[q]
+            p = pib[u] + st * v[u]
+            pit[u] = p
+            mv = max(mv, abs(p - r0[u]))
+            mf = max(mf, abs(p - pf[u]))
+            ptmax = max(ptmax, abs(p))
+            r0[u] = p
+        sgt = max(sb + st * vs, 0.0) if kk > 0 else 0.0
         move = W * mv + abs(sgt - sprev)
         sprev = sgt
         if _may_skip(W, mf, abs(sgt - sf), delta, cmax, pfmax, sf, ptmax, sgt):
-            zt, vt = _price_act(mem, clo, opn, o0, na, pit, sgt, uncm, n, kk, xt, r1, act)
+            zt, vt, nn = _price_act(memp, clo, na, pit, sgt, ul, m, kk, xt, r1, act, actj, ins, newp)
             priced += na
         else:
             delta = kappa * move
-            zt, vt, na, cmax, pfmax = _price_full(mem, clo, opn, o0, no, pit, sgt, uncm, n, kk, xt, r1, rcv, act,
-                                                  delta, pf)
+            zt, vt, na, cmax, pfmax, nn = _price_full(memp, clo, opn, o0, no, pit, sgt, ul, m, kk, xt, r1, act,
+                                                      actj, delta, pf, ins, newp)
             priced += no
             sf = sgt
-        ns = _merge_support(xt, act, na, sup, ns, ins, newp)
-        num, den = 0.0, 0.0
-        for u in range(n):
+        ns = _merge_new(sup, ns, newp, nn)
+        num, den, d = 0.0, 0.0, 0.0
+        for q in range(m):
+            u = ul[q]
             dd = r1[u] - v[u]
             num -= v[u] * dd
             den += dd * dd
+            d += v[u] * r1[u]
         a = num / den if den > 0.0 else uu
         a = min(max(a, uu / 10.0), uu)
+        tot = 0.0
         for q in range(ns):
             i = sup[q]
-            xbar[i] = a * xt[i] + (1.0 - a) * xbar[i]
+            xi = a * xt[i] + (1.0 - a) * xbar[i]
+            xbar[i] = xi
+            if xi != 0.0:
+                tot += xi
+                j = opn[o0 + i]
+                for w in range(W):
+                    vn[memp[j, w]] -= xi
         if zt > zb:
-            d = 0.0
-            for u in range(n):
-                d += v[u] * r1[u]
             if d >= 0.0:
-                lam = min(lam * 1.1, 2.0)
-            for u in range(n):
+                lam = min(lam * green, 2.0)
+            for q in range(m):
+                u = ul[q]
                 pib[u] = pit[u]
             sb, zb, reds = sgt, zt, 0
             if not fixed_target and zb > 0.95 * tg:
                 tg = zb + 0.05 * abs(zb) + 1e-12
         else:
             reds += 1
-            if reds >= 20 and lam >= 0.0005:
-                lam *= 0.66
+            if reds >= nred and lam >= 0.0005:
+                lam *= red
                 reds = 0
         if t % 100 == 0:
             if zb < z_check + 0.01 * abs(z_check):
@@ -580,6 +667,8 @@ def _volume(mem, clo, opn, o0, no, uncm, n, kk, pi0, s0, target, T,  # pragma: n
             z_check = zb
         if fixed_target and zb >= target:
             break
+        v, vn = vn, v
+        vs = kk - tot
     for q in range(ns):
         ins[sup[q]] = 0
     return sb, steps, priced
@@ -691,7 +780,7 @@ def _grow(tkey, tdep, tval):  # pragma: no cover - compiled; tested directly
 
 @njit(cache=_CACHE, nogil=True)
 def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - compiled; checked through search
-          fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart, work_limit, path, allow):
+          fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart, work_limit, path, allow, lam0, green, red, nred):
     """Depth-first search with a volume bound at every node, pruned at the incumbent's gap target
     (:func:`.cover.gap_target` with ``rel`` and ``ab``), and a covered-set table of at most ``tcap`` sets from
     ``tstart`` slots, stopping before it places a node once ``node_limit`` nodes are placed or its work has reached
@@ -707,7 +796,8 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     groups, not from the candidates of the unit the node branches on now: under a lower incumbent the node fixes
     out more groups and the unit in the fewest of them can be another one, and filtering by that unit loses covers.
     The forced steps are replayed whatever the limit: ``node_limit`` counts the nodes placed at and below the
-    path's end, and both limits are checked only there.
+    path's end, and both limits are checked only there. ``lam0``, ``green``, ``red`` and ``nred`` are the volume
+    step's rules for its step factor (:func:`_volume`, :func:`_step_rules`).
 
     Returns (status, best, design positions, nodes, lowest leaf lower bound, work, replayed, fdep, fpath, foff,
     fcand): ``nodes`` the nodes placed at and below the path's end and ``replayed`` those placed along it; and, when
@@ -736,20 +826,23 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     chosen = np.empty(D + 1, dtype=np.int64)
     design = np.empty(D + 1, dtype=np.int64)
     dsize = 0
+    memp = _padded(mem, n)                    # the members padded with the dummy unit n, for the volume step
     xt = np.empty(C)
     xbar = np.empty(C)
     rcl = np.empty(C)
     keyb = np.empty(C)
-    v = np.empty(n)
-    r0 = np.empty(n)
-    r1 = np.empty(n)
-    pit = np.empty(n)
-    pib = np.empty(n)
+    v = np.empty(n + 1)                       # the volume step's unit arrays (_volume), the dummy unit's entry last
+    vn = np.empty(n + 1)
+    r0 = np.empty(n + 1)
+    r1 = np.empty(n + 1)
+    pit = np.empty(n + 1)
+    pib = np.empty(n + 1)
+    pf = np.empty(n + 1)
     pin = np.empty(n)
+    ul = np.empty(n, dtype=np.int64)          # a node's units left, in increasing order
     cnt = np.zeros(n, dtype=np.int64)
-    rcv = np.empty(C)
     act = np.empty(C, dtype=np.int64)
-    pf = np.empty(n)
+    actj = np.empty(C, dtype=np.int64)
     sup = np.empty(C, dtype=np.int64)         # the volume step's support (_volume), its marks and its new entries
     ins = np.zeros(C, dtype=np.int8)
     newp = np.empty(C, dtype=np.int64)
@@ -857,16 +950,23 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
             o1 = off[d] + nopen[d]
             work += nopen[d]
             m = 0
-            for i in range(nopen[d]):
-                j = buf[off[d] + i]
-                clash = False
-                for w in range(Wd):
-                    if gm[j, w] & gm[a, w] != np.uint64(0):
-                        clash = True
-                        break
-                if not clash:
+            if Wd == 1:                        # one word: each group is written and kept by moving past it
+                ga = gm[a, 0]
+                for i in range(nopen[d]):
+                    j = buf[off[d] + i]
                     buf[o1 + m] = j
-                    m += 1
+                    m += 1 if (gm[j, 0] & ga) == np.uint64(0) else 0
+            else:
+                for i in range(nopen[d]):
+                    j = buf[off[d] + i]
+                    clash = False
+                    for w in range(Wd):
+                        if gm[j, w] & gm[a, w] != np.uint64(0):
+                            clash = True
+                            break
+                    if not clash:
+                        buf[o1 + m] = j
+                        m += 1
             if m == 0:
                 continue
             off[d + 1] = o1
@@ -891,8 +991,10 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
             s_in = sig[d - 1]
         f_lo = _low(flo[d], fab[d], d)
         target = tgt - f_lo
-        s_out, _, priced = _volume(mem, clo, buf, off[d], nopen[d], unc[d], n, kk, pin, s_in, target, T,
-                                   pib, xt, xbar, v, r0, r1, pit, rcv, act, pf, kappa, sup, ins, newp)
+        mu = _units_left(unc[d], n, ul)
+        s_out, _, priced = _volume(memp, clo, buf, off[d], nopen[d], ul, mu, n, kk, pin, s_in, target, T,
+                                   pib, xt, xbar, v, vn, r0, r1, pit, act, actj, pf, kappa, sup, ins, newp,
+                                   lam0, green, red, nred)
         L = _bound_at(mem, clo, buf, off[d], nopen[d], pib, s_out, unc[d], n, kk, rcl)
         work += priced + nopen[d]
         tot = L + f_lo
@@ -993,7 +1095,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
 
 
 def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_limit, prog, kappa, rel, ab, tcap,
-            tstart, work_limit):
+            tstart, work_limit, rules):
     """The tree of :func:`_tree` searched as a queue of tasks in rounds, on ``threads`` threads: ``(status, best,
     design positions, nodes, lowest leaf lower bound, work)`` as :func:`_tree` returns them.
 
@@ -1026,7 +1128,7 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
 
     def run(task, bound, cap, wcap):
         return _tree(mem, gm, clo, cup, n, k, pi0, s0, bound, T, fix, cap, cover.new_progress(), 1 << 62, kappa,
-                     rel, ab, tcap, tstart, wcap, task[0], task[1])
+                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules)
 
     with ThreadPoolExecutor(max_workers=int(threads)) as pool:
         while tasks:
@@ -1106,6 +1208,7 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     lim = check_work_limit("work_limit", work_limit)
     wlim = _WORK_NONE if lim is None else min(lim, _WORK_NONE)
     threads = check_threads("threads", threads)
+    rules = _step_rules()
     prog = cover.new_progress() if progress is None else progress
     base = float(prog[cover.P_TOTAL])
     prog[cover.P_SEARCHES] += 1.0
@@ -1127,9 +1230,10 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
                 bool(fix), int(node_limit), prog)
         tail = (kap, float(rel_gap), float(abs_gap), tcap, int(TABLE_START), wlim)
         if threads is None:
-            st, upper, pos, nodes, lowest, work = _tree(*args, max(int(PROGRESS_EVERY), 1), *tail, _NONE, _NONE)[:6]
+            st, upper, pos, nodes, lowest, work = _tree(*args, max(int(PROGRESS_EVERY), 1), *tail, _NONE, _NONE,
+                                                        *rules)[:6]
         else:
-            st, upper, pos, nodes, lowest, work = _rounds(threads, *args, *tail)
+            st, upper, pos, nodes, lowest, work = _rounds(threads, *args, *tail, rules)
         res = CoverSearch("node_limit" if st else "proved", keep[pos], float(upper),
                           float(min(cover.gap_target(float(upper), float(rel_gap), float(abs_gap)), lowest)),
                           int(nodes), stage="volume", work=int(work))
