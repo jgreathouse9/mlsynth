@@ -57,6 +57,78 @@ the split chosen. Groups come out in the enumeration's order, by size and then l
 in :func:`.parallelism.best_split`'s order with the first minimum kept; splits that tie in exact arithmetic are
 separated by rounding.
 
+Skipping splits. A group of m markets has up to :math:`\\binom{2Q-1}{Q-1}` splits, and scoring one costs O(mT). The
+group needs only its cheapest split and the least of its splits' lower bounds. For the objective ss_res without
+covariates, the scorer bounds each admitted split's exact cost from below from the Gram matrix of the paths, at most
+m(m + 1) / 2 products a split, scores the splits in increasing order of the bound's estimate, and stops at the first
+split the rule below rules out. The pool is the one scoring every split gives, bit for bit. The rule runs on the groups
+with at least :data:`SKIP_MIN_SPLITS` splits; a group with three is scored whole, the cheaper way at that size.
+
+The bound. Let v be any path (the scorer takes the markets' mean path) and :math:`\\tilde A_p = \\mathrm{fl}(A_p -
+v)`. A split's exact weights :math:`c^*` sum to zero, so :math:`\\sum_p c^*_p A_p = \\sum_p c^*_p (A_p - v)`: a path
+every market shares, such as the common factor of the panels above, comes out without changing the cost. The exact
+cost is :math:`E^* = \\|P \\sum_p c^*_p (\\tilde A_p + d_p)\\|^2`, P the centring projector, where :math:`d_p` gathers
+the rounding of :math:`A_p - v` and of :math:`A_p = \\mathrm{fl}(Y_p - \\mu_p)`. Both are differences, so
+:math:`\\|d_p\\| \\le u'(\\|\\tilde A_p\\| + \\|A_p\\|)`, :math:`u' = u / (1 - u)` (Rump 2010, eqs. 2.3 and 2.4 on
+p. 302; a difference does not underflow). With :math:`x = \\sum_p c^*_p \\tilde A_p`, :math:`\\sum_p |c^*_p| = 2` and
+:math:`\\|P\\| \\le 1`, the triangle inequality gives :math:`\\sqrt{E^*} \\ge \\|Px\\| - e_1`, :math:`e_1 = 2u'(\\nu +
+\\tilde\\nu + \\rho)`, with :math:`\\nu` and :math:`\\tilde\\nu` the group's largest bounds on :math:`\\|A_p\\|` and
+:math:`\\|\\tilde A_p\\|`, and :math:`\\rho = 2\\sqrt{T\\eta}` the part of :math:`\\|A_p\\|` that the squares behind
+:math:`\\nu` can lose to underflow (the bound on :math:`\\|\\tilde A_p\\|` adds :math:`T\\eta` to its sum of squares
+instead). Next, :math:`\\|Px\\|^2 = \\|x\\|^2 - (\\mathbf 1^\\top x)^2 / T \\ge c^{*\\top} G c^* - (2\\tilde\\sigma)^2
+/ T`, with :math:`G = \\tilde A \\tilde A^\\top` and :math:`\\tilde\\sigma` the group's largest bound on
+:math:`|\\mathbf 1^\\top \\tilde A_p|`. The estimate :math:`\\hat q` of :math:`c^{*\\top} G c^*` sums the entries of
+the group's block of the computed Gram matrix :math:`\\hat G` on and above the diagonal, P = m(m + 1) / 2 of them,
+each times its weight in the form (:func:`_estimates`): with unit weights, :math:`c_p c_q`, doubled off the diagonal,
+from a table built once per group size, one product an entry; otherwise each half's block and the cross block of the
+entries weighted by :math:`u_p u_q` are summed, and the three sums scaled by the reciprocals of the halves' weights.
+Each entry of :math:`\\hat G` is a dot product of length T, within
+:math:`\\gamma_T \\|\\tilde A_p\\| \\|\\tilde A_q\\| + T\\eta` of G's (Rump 2010, Theorem 2.1, eq. 2.6 on p. 303, with
+eq. 2.3 for the products that underflow). Every term of :math:`\\hat q` passes through at most :math:`J = m^2 + 2m +
+8` roundings (P + 3 with the table: the two reciprocals, their product, the term's product and P - 1 additions; P +
+2m + 5 without), each a factor :math:`(1 + \\delta)^{\\pm 1}`, and k such factors multiply to :math:`1 + \\theta` with
+:math:`|\\theta| \\le \\gamma_k`: one factor is within :math:`u / (1 - u) = \\gamma_1` of 1, and
+:math:`|(1 + \\theta_j)(1 + \\theta_k) - 1| \\le \\gamma_j + \\gamma_k + \\gamma_j \\gamma_k \\le \\gamma_{j+k}`, by
+expanding both sides over the common denominator. The terms' weights :math:`|c^*_p c^*_q|` sum to 4. So
+:math:`|\\hat q - c^{*\\top} G c^*| \\le \\kappa_m (2\\tilde\\nu)^2 + \\eta_m`, :math:`\\kappa_m = \\gamma_J (1 +
+\\gamma_T) + \\gamma_T`, where :math:`\\eta_m = 8(T + 1 + w + m^2)\\eta`, :math:`w = 1 / \\min_p u_p^2`, bounds what
+underflow adds (:math:`T\\eta` per Gram entry; :math:`\\eta / 2` per weighted entry, scaled by at most w; and
+:math:`\\eta / 2` per final product, of which the table makes one an entry) with room for the rounding of R itself.
+Hence
+
+.. math::
+
+   E^* \\;\\ge\\; \\big(\\sqrt{\\hat q - R} - e_1\\big)^2 \\quad\\text{when } \\sqrt{\\hat q - R} \\ge e_1,\\qquad
+   R = \\kappa_m (2\\tilde\\nu)^2 + (2\\tilde\\sigma)^2 / T + \\eta_m,
+
+with :math:`e_1` and R evaluated upward. The estimate is the method of normal equations, and it decides only which
+splits are scored, never a cost: R charges it that method's error in full, which grows with the squared norms of
+the shifted paths and not with the cost, so on a panel where R swamps the costs nothing is ruled out and every
+split is scored. Removing v first is what keeps R small on panels whose markets share a large factor.
+
+The rule. Let :math:`s_b` be the computed cost of the cheapest split scored so far and :math:`l_b` the least lower
+bound scored. :func:`_traj` gives a split of computed cost s the bounds :math:`\\mathrm{LO}(s, e_r, e_\\mu)` and
+:math:`\\mathrm{UP}(s, e_r)` (:func:`_lo_at`, :func:`_up_at`). UP is nondecreasing in s and in :math:`e_r`, and LO
+nondecreasing in s and nonincreasing in :math:`e_r` and :math:`e_\\mu`: each is a chain of sums, differences,
+products and quotients of nonnegative numbers and square roots, and rounding is monotone. (If :math:`x \\le y` and
+:math:`\\mathrm{fl}(x) > \\mathrm{fl}(y)`, each being a nearest double (Rump 2010, eq. 2.2 on p. 302) forces
+:math:`\\mathrm{fl}(y) < x \\le y < \\mathrm{fl}(x)`, and adding :math:`\\mathrm{fl}(x) - x \\le x - \\mathrm{fl}(y)`
+to :math:`y - \\mathrm{fl}(y) \\le \\mathrm{fl}(x) - y` gives :math:`y \\le x`, so x = y and the two roundings
+agree. IEEE 754 rounds a square root by the same rule.) Every split's :math:`e_r` and :math:`e_\\mu` are at most the
+group's, :math:`e_r^{\\max}` and :math:`e_\\mu^{\\max}`: the same operations at :math:`2\\nu(1 + \\gamma_{2m+8}) +
+4m\\eta`, which bounds every split's computed :math:`\\sum_p |c_p| \\mathrm{Nu}_p`. Take :math:`\\sigma \\ge s_b`
+with :math:`\\mathrm{LO}(\\sigma, e_r^{\\max}, e_\\mu^{\\max}) \\ge l_b`, and :math:`t = \\mathrm{UP}(\\sigma,
+e_r^{\\max})`. A split with :math:`\\hat q > (\\sqrt t + e_1)^2 + R` (evaluated upward) has :math:`E^* > t`. Its own
+upper bound is at least :math:`E^*`, so :math:`\\mathrm{UP}(s, e_r) > t \\ge \\mathrm{UP}(\\sigma, e_r)` and
+:math:`s > \\sigma \\ge s_b`: it is not the cheapest, nor tied with it. Its lower bound is :math:`\\mathrm{LO}(s,
+e_r, e_\\mu) \\ge \\mathrm{LO}(\\sigma, e_r^{\\max}, e_\\mu^{\\max}) \\ge l_b`, so it does not lower the least. The
+splits are scored in increasing :math:`\\hat q` (ties in the enumeration's order), a tie in cost keeps the split
+first in the enumeration's order as before, and scoring stops at the first split the rule rules out: every split
+after it has an estimate at least as large, and :math:`s_b` and :math:`l_b` no longer change. The rule is off, and
+every split scored, for the other objectives, with covariates, for pairs (one split each), and when a value is not
+finite, a path's norm or time sum exceeds :math:`2^{200}`, or a unit weight lies outside :math:`[2^{-100},
+2^{100}]`: no step of the bound can then overflow, and the halves' weights and their reciprocals stay normal.
+
 Bound. Let :math:`\\pi` be duals for the cover rows and :math:`\\sigma \\ge 0` one for the row
 :math:`\\sum_G x_G \\ge k`. For every design :math:`x`, :math:`c^\\top x = \\pi^\\top \\mathbf 1 + \\sigma k +
 \\sum_G \\bar c_G x_G + \\sigma(\\mathbf 1^\\top x - k)` with reduced costs :math:`\\bar c_G = c_G - \\sum_{i \\in G}
@@ -164,6 +236,21 @@ _U = 2.0 ** -53                      # the unit roundoff of IEEE double precisio
 #: The underflow unit of IEEE double precision, the smallest positive subnormal (Rump 2010, eq. 2.3).
 _ETA = 2.0 ** -1074
 _OBJECTIVES = {"ss_res": 0, "r2": 1, "weighted": 2, "supergeo_total": 3}
+#: The scorer skips the splits the Gram bound rules out (module docstring, "Skipping splits"); False scores every
+#: split. The pool is the same, bit for bit, either way.
+SKIP_SPLITS = True
+#: The Gram bound is used only when every path's norm and time sum is at most this and every unit weight lies in
+#: [1 / _WEIGHT_LIMIT, _WEIGHT_LIMIT]: no product, square or quotient of the bound can then overflow, and the unit
+#: weights' sums and reciprocals stay normal.
+_NORM_LIMIT = 2.0 ** 200
+_WEIGHT_LIMIT = 2.0 ** 100
+#: 2 sqrt(eta) = 2**-536: rho = sqrt(T) * this bounds the part of a path's norm that its squares lose to underflow.
+_TWO_ROOT_ETA = 2.0 ** -536
+#: The rule runs on the groups with at least this many splits (module docstring, "Skipping splits"). A group with three
+#: splits (three markets, or four at Q = 2) is scored whole: there the threshold costs about what the two splits it
+#: saves would (on 40 seasonal markets at Q = 2, 0.0525 s against 0.0509 s; at Q = 3 on 32, groups of three markets
+#: 0.0029 s against 0.0026 s, and groups of four, with seven splits, 0.029 s against 0.049 s).
+SKIP_MIN_SPLITS = 4
 
 
 @dataclass(frozen=True)
@@ -330,10 +417,37 @@ def _k1(m: int) -> float:
     return _up((g(m) + (g(m + 1) + U / (1 - U)) / (1 - g(m + 1))) * (1 + g(2 * m + 4)))
 
 
+#: u / (1 - u), rounded up: the relative error of a computed difference against the exact one (Rump 2010, eq. 2.4).
+_U1 = _up(Fraction(_U) / (1 - Fraction(_U)))
+
+
 @njit(cache=_CACHE)
+def _up_at(s, e_r, e_s, g_s):
+    """The upper bound :func:`_traj` gives a split of computed cost ``s`` and gap error ``e_r`` (``e_s`` its underflow
+    term, ``g_s`` its gamma_{T+6}). Nondecreasing in ``s`` and in ``e_r`` (module docstring, "Skipping splits")."""
+    q_up = np.sqrt((s + e_s) / (1.0 - g_s))
+    return ((q_up + e_r) * (q_up + e_r) + _ETA) * (1.0 + 8.0 * _U) + _ETA
+
+
+@njit(cache=_CACHE)
+def _lo_at(s, e_r, e_mu, e_s, g_s):
+    """The lower bound :func:`_traj` gives a split of computed cost ``s``, gap error ``e_r`` and mean error ``e_mu``.
+    Nondecreasing in ``s``, nonincreasing in ``e_r`` and in ``e_mu`` (module docstring, "Skipping splits")."""
+    q2 = s / (1.0 + g_s) - e_mu - e_s
+    q_lo = np.sqrt(q2) if q2 > 0.0 else 0.0
+    lo = q_lo - e_r
+    lo = ((lo * lo - _ETA) * (1.0 - 8.0 * _U) - _ETA) if lo > 0.0 else 0.0
+    return max(lo, 0.0)
+
+
+@njit(cache=_CACHE, inline="always")
 def _traj(pos, m, c, A, Nu, w, use_w, W, sw, k1, g_s, g_mu, r):
     """The level-removed residual sum of squares of the gap r = sum_p c_p A_p, computed from the centred data, and
-    rigorous lower and upper bounds on its exact value. See the module docstring."""
+    rigorous lower and upper bounds on its exact value. See the module docstring.
+
+    Inlined into its callers by numba (``inline="always"``): a call that is not inlined passes each array by its
+    reference count, about 12 ns an array, and this kernel runs once a split. The operations, and so the results, are
+    the same either way."""
     T = A.shape[1]
     for t in range(T):
         r[t] = 0.0
@@ -365,13 +479,7 @@ def _traj(pos, m, c, A, Nu, w, use_w, W, sw, k1, g_s, g_mu, r):
     e_mu = g_mu * g_mu * rbar * rbar * sw * sw
     # the T squares of s may underflow, each by eta / 2; the rest of e_s covers the quotients below (module docstring)
     e_s = (T * _ETA) * 2.0
-    q_up = np.sqrt((s + e_s) / (1.0 - g_s))
-    q2 = s / (1.0 + g_s) - e_mu - e_s
-    q_lo = np.sqrt(q2) if q2 > 0.0 else 0.0
-    lo = q_lo - e_r
-    lo = ((lo * lo - _ETA) * (1.0 - 8.0 * _U) - _ETA) if lo > 0.0 else 0.0
-    up = ((q_up + e_r) * (q_up + e_r) + _ETA) * (1.0 + 8.0 * _U) + _ETA
-    return s, max(lo, 0.0), up
+    return s, _lo_at(s, e_r, e_mu, e_s, g_s), _up_at(s, e_r, e_s, g_s)
 
 
 @njit(cache=_CACHE)
@@ -429,9 +537,18 @@ def _split_gap_ok(spend, g, m, mask, tau, c):
     return abs(SA - SB) / T <= tau + c
 
 
-@njit(cache=_CACHE)
-def _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu,
-                 g_c, gam, apart, sep, spend, tau, blocked, c, posA, cA, r, sel):
+@njit(cache=_CACHE, inline="always")
+def _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep, spend,
+                 tau, blocked, scr):
+    """The group ``g[:m]``'s cheapest admitted split: (cost, least lower bound, its upper bound, its mask), every
+    split scored. ``cov`` is (Cc, sc, om, has_cov, g_c) and ``scr`` the scratch (c, posA, cA, r, sel).
+
+    Inlined into the scorers by numba (``inline="always"``), which needs at most 30 arguments, hence the two tuples.
+    Called once a group, a call that is not inlined costs about 12 ns for each of its 18 arrays and doubles past 30
+    arguments, where Python packs them into a tuple: on 40 seasonal markets at Q = 2 the scorer took 0.093 s called
+    and 0.054 s inlined, with the same pool, and the compile time stayed the same."""
+    Cc, sc, om, has_cov, g_c = cov
+    c, posA, cA, r, sel = scr
     best = np.inf
     best_lo = np.inf
     best_up = np.inf
@@ -538,8 +655,361 @@ def _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, t
 
 
 @njit(cache=_CACHE)
+def _gram(A, v, g_nt, g_sg):
+    """The Gram matrix of the shifted paths fl(A - v), each entry a dot product in time order; bounds on the shifted
+    paths' norms (``g_nt`` = gamma_{T+4}) and on the absolute values of their sums over time (``g_sg`` =
+    gamma_{2T+4}); and the largest computed squared norm of a path of ``A`` (module docstring, "Skipping splits")."""
+    n, T = A.shape
+    At = np.empty((n, T))
+    for p in range(n):
+        for t in range(T):
+            At[p, t] = A[p, t] - v[t]
+    G = np.empty((n, n))
+    for p in range(n):
+        for q in range(p, n):
+            x = 0.0
+            for t in range(T):
+                x += At[p, t] * At[q, t]
+            G[p, q] = x
+            G[q, p] = x
+    Nt = np.empty(n)
+    sg = np.empty(n)
+    na = 0.0
+    for p in range(n):
+        s1 = 0.0
+        s2 = 0.0
+        a2 = 0.0
+        for t in range(T):
+            s1 += At[p, t]
+            s2 += abs(At[p, t])
+            a2 += A[p, t] * A[p, t]
+        Nt[p] = np.sqrt(G[p, p] + T * _ETA) * (1.0 + g_nt)
+        sg[p] = (abs(s1) + g_sg * s2) * (1.0 + 8.0 * _U) + 2.0 * _ETA
+        if not a2 <= na:                     # a NaN is kept, and turns the bound off
+            na = a2
+    return G, Nt, sg, na
+
+
+def _gram_data(A, u, width, active, shift=None):
+    """The Gram matrix and the constants of the split-skipping rule (module docstring, "Skipping splits") for an
+    arm's centred paths ``A`` and unit weights ``u``, groups of at most ``width`` markets.
+
+    Keys: ``G``, the computed Gram matrix of the shifted paths fl(A - shift); ``Nt`` and ``sg``, bounds on their norms
+    and on the absolute values of their sums over time; ``kapt``, ``amt`` and ``eta``, indexed by group size m, the
+    factor kappa_m = gamma_J (1 + gamma_T) + gamma_T with J = m^2 + 2m + 8, the factor 1 + gamma_{2m+8}, and the
+    underflow term eta_m, each rounded up; ``shift``, by default the markets' mean path; ``unit``, whether every unit
+    weight is 1, so that the estimates take the unit-weight table (:func:`_estimates`); ``skip``, True. With
+    ``active`` False, fewer than three markets, no group of three, a value that is not finite, a norm or time sum
+    past :data:`_NORM_LIMIT` or a unit weight outside [1 / _WEIGHT_LIMIT, _WEIGHT_LIMIT], the arrays are placeholders
+    and ``skip`` is False: every split is scored."""
+    A = np.asarray(A, dtype=float)
+    n, T = A.shape
+    u = np.asarray(u, dtype=float)
+    unit = bool(np.all(u == 1.0))
+    off = dict(G=np.zeros((1, 1)), Nt=np.zeros(1), sg=np.zeros(1), kapt=np.zeros(width + 1),
+               amt=np.ones(width + 1), eta=np.zeros(width + 1), shift=np.zeros(T), unit=unit, skip=False)
+    if not active or width < 3 or n < 3 or T < 1:
+        return off
+    v = A.mean(axis=0) if shift is None else np.asarray(shift, dtype=float)
+    if not (np.isfinite(A).all() and np.isfinite(v).all() and np.isfinite(u).all()):
+        return off
+    if not (u.min() >= 1.0 / _WEIGHT_LIMIT and u.max() <= _WEIGHT_LIMIT):
+        return off
+    G, Nt, sg, na = _gram(np.ascontiguousarray(A), np.ascontiguousarray(v), _gamma(T + 4), _gamma(2 * T + 4))
+    if not (Nt.max() <= _NORM_LIMIT and sg.max() <= _NORM_LIMIT and math.sqrt(na) <= _NORM_LIMIT):
+        return off
+    U = Fraction(_U)
+    gam = lambda k: k * U / (1 - k * U)
+    w2 = 1 / Fraction(float(u.min())) ** 2       # (|A| / U_A)^2 <= 1 / min(u)^2 bounds the weights' reciprocals
+    kapt = np.array([_up(gam(m * m + 2 * m + 8) * (1 + gam(T)) + gam(T)) for m in range(width + 1)])
+    amt = np.array([_up(1 + gam(2 * m + 8)) for m in range(width + 1)])
+    eta = np.array([_up((8 * T + 8 + 8 * w2 + 8 * m * m) * Fraction(_ETA)) for m in range(width + 1)])
+    return dict(G=G, Nt=Nt, sg=sg, kapt=kapt, amt=amt, eta=eta, shift=v, unit=unit, skip=True)
+
+
+def _gram_args(gd: dict) -> tuple:
+    """The compiled scorers' trailing arguments from :func:`_gram_data`."""
+    return gd["G"], gd["Nt"], gd["sg"], gd["kapt"], gd["amt"], gd["eta"], gd["unit"], gd["skip"]
+
+
+@njit(cache=_CACHE)
+def _binom(a, b):
+    """C(a, b) for 0 <= b <= a, exactly."""
+    out = 1
+    for i in range(b):
+        out = out * (a - i) // (i + 1)
+    return out
+
+
+@njit(cache=_CACHE)
+def _split_tables(width, Q):
+    """``(Km, MK, WT, TA, TB, TX)`` for groups of 3 to ``width`` markets: ``Km[m]`` splits each, their masks
+    ``MK[m, :Km[m]]`` in :func:`_score_group`'s order, and for entry e = (p, q), p <= q, of the group's block of the
+    Gram matrix (row-major), ``WT[m, e, k]`` = c_p c_q, doubled off the diagonal, the weight of the entry in split k's
+    form with unit weights (c_p = 1 / |A| on half A and -1 / |B| on half B, each rounded once, and their product once),
+    and ``TA``, ``TB``, ``TX`` the entry's count in the sums of the blocks of half A, half B and both halves (1 or 2 in
+    a half's block, 1 in the cross block, 0 elsewhere)."""
+    P = max(width * (width + 1) // 2, 1)
+    kmax = 1
+    for m in range(3, width + 1):
+        k = 0
+        for size_a in range(1, min(Q, m - 1) + 1):
+            if m - size_a <= Q:
+                k += _binom(m - 1, size_a - 1)
+        kmax = max(kmax, k)
+    Km = np.zeros(width + 1, np.int64)
+    MK = np.zeros((width + 1, kmax), np.int64)
+    WT = np.zeros((width + 1, P, kmax))
+    TA = np.zeros((width + 1, P, kmax))
+    TB = np.zeros((width + 1, P, kmax))
+    TX = np.zeros((width + 1, P, kmax))
+    sel = np.empty(max(width, 1), np.int64)
+    for m in range(3, width + 1):
+        K = 0
+        for size_a in range(1, min(Q, m - 1) + 1):
+            if m - size_a > Q:
+                continue
+            k = size_a - 1                   # half A is position 0 and k of positions 1..m-1, lexicographic
+            for j in range(k):
+                sel[j] = j + 1
+            while True:
+                mask = 1
+                for j in range(k):
+                    mask |= 1 << sel[j]
+                MK[m, K] = mask
+                ia = 1.0 / size_a
+                ib = 1.0 / (m - size_a)
+                e = 0
+                for p in range(m):
+                    ap = (mask >> p) & 1
+                    cp = ia if ap else -ib
+                    for q in range(p, m):
+                        aq = (mask >> q) & 1
+                        cq = ia if aq else -ib
+                        twice = 1.0 if p == q else 2.0
+                        WT[m, e, K] = (cp * cq) * twice
+                        if ap and aq:
+                            TA[m, e, K] = twice
+                        elif not ap and not aq:
+                            TB[m, e, K] = twice
+                        else:
+                            TX[m, e, K] = 1.0
+                        e += 1
+                K += 1
+                j = k - 1
+                while j >= 0 and sel[j] == m - k + j:
+                    j -= 1
+                if j < 0:
+                    break
+                sel[j] += 1
+                for i in range(j + 1, k):
+                    sel[i] = sel[i - 1] + 1
+        Km[m] = K
+    return Km, MK, WT, TA, TB, TX
+
+
+@njit(cache=_CACHE, inline="always")
+def _estimates(g, m, K, G, u, unit, MK, WT, TA, TB, TX, v, qv, qa, qb, qx):
+    """The Gram estimate q of each of the group ``g[:m]``'s ``K`` splits, in the tables' order, into ``qv[:K]``
+    (module docstring, "The bound"): the split's form c' G c over the group's block of ``G``, from its entries on and
+    above the diagonal, ``v``. With unit weights (``unit``), q = sum_e WT[m, e, k] v_e. Otherwise the entries carry
+    u_p u_q, each half's block and the cross block are summed by ``TA``, ``TB`` and ``TX`` (scratch ``qa``, ``qb``,
+    ``qx``), and q = s_AA / U_A^2 + s_BB / U_B^2 - 2 s_AB / (U_A U_B) with each half's weight summed in position order.
+    The splits are a vector across the inner loops."""
+    e = 0
+    if unit:
+        for p in range(m):
+            gp = g[p]
+            for q in range(p, m):
+                v[e] = G[gp, g[q]]
+                e += 1
+        for k in range(K):
+            qv[k] = 0.0
+        for i in range(e):
+            ve = v[i]
+            for k in range(K):
+                qv[k] += WT[m, i, k] * ve
+        return
+    for p in range(m):
+        gp = g[p]
+        up = u[gp]
+        for q in range(p, m):
+            v[e] = (up * u[g[q]]) * G[gp, g[q]]
+            e += 1
+    for k in range(K):
+        qa[k] = 0.0
+        qb[k] = 0.0
+        qx[k] = 0.0
+    for i in range(e):
+        ve = v[i]
+        for k in range(K):
+            qa[k] += TA[m, i, k] * ve
+            qb[k] += TB[m, i, k] * ve
+            qx[k] += TX[m, i, k] * ve
+    for k in range(K):
+        mask = MK[m, k]
+        UA = 0.0
+        UB = 0.0
+        for p in range(m):
+            if (mask >> p) & 1:
+                UA += u[g[p]]
+            else:
+                UB += u[g[p]]
+        iA = 1.0 / UA
+        iB = 1.0 / UB
+        qv[k] = qa[k] * (iA * iA) + qb[k] * (iB * iB) - qx[k] * (2.0 * (iA * iB))
+
+
+@njit(cache=_CACHE, inline="always")
+def _group_bounds(g, m, Nu, Nt, sg, kapt, amt, eta, k1, g_mu, sw, T):
+    """The group's terms of the split-skipping rule (module docstring, "Skipping splits"): e_r and e_mu at
+    2 max(Nu) (1 + gamma_{2m+8}) + 4 m eta, a bound on every split's computed sum_p |c_p| Nu_p, by the operations
+    :func:`_traj` uses, so each is at least every split's own; e_1; and R."""
+    nu = 0.0
+    nt = 0.0
+    sm = 0.0
+    for p in range(m):
+        nu = max(nu, Nu[g[p]])
+        nt = max(nt, Nt[g[p]])
+        sm = max(sm, sg[g[p]])
+    abs_max = 2.0 * nu * amt[m] + 4.0 * m * _ETA
+    e_r = k1 * abs_max * sw
+    rbar = abs_max * (1.0 + 2.0 * k1)
+    e_mu = g_mu * g_mu * rbar * rbar * sw * sw
+    rho = np.sqrt(float(T)) * _TWO_ROOT_ETA
+    e1 = ((nu + nt) + rho) * (2.0 * _U1) * (1.0 + 8.0 * _U) + _ETA
+    R = (kapt[m] * ((2.0 * nt) * (2.0 * nt)) + ((2.0 * sm) * (2.0 * sm)) / T + eta[m]) * (1.0 + 8.0 * _U) \
+        + 4.0 * _ETA
+    return e_r, e_mu, e1, R
+
+
+@njit(cache=_CACHE)
+def _skip_threshold(s_cur, lo_cur, e_r, e_mu, e1, R, T, g_s):
+    """``(t3, sigma)``: a split whose Gram estimate exceeds t3 costs more than ``s_cur``, the cheapest split scored,
+    and has a lower bound of at least ``lo_cur``, the least scored (module docstring, "Skipping splits"). sigma is at
+    least ``s_cur`` and the group's lower bound at sigma at least ``lo_cur``; t3 is at least (sqrt(t) + e_1)^2 + R,
+    t the group's upper bound at sigma. Infinite, and nothing is skipped, while ``s_cur`` is not finite."""
+    if not s_cur < np.inf:
+        return np.inf, s_cur
+    e_s = (T * _ETA) * 2.0
+    sig = s_cur
+    if lo_cur > 0.0 and _lo_at(sig, e_r, e_mu, e_s, g_s) < lo_cur:
+        # _lo_at inverted, then stepped up an ulp at a time until it holds
+        a = np.sqrt(((lo_cur + _ETA) / (1.0 - 8.0 * _U) + _ETA) * (1.0 + 4.0 * _U)) + e_r
+        sig = max(sig, (a * a + e_mu + e_s) * (1.0 + g_s))
+        while _lo_at(sig, e_r, e_mu, e_s, g_s) < lo_cur:
+            sig = sig * (1.0 + 2.0 * _U) + _ETA
+    t = _up_at(sig, e_r, e_s, g_s)
+    b = np.sqrt(t) * (1.0 + 4.0 * _U) + e1
+    return (b * b + R) * (1.0 + 8.0 * _U) + 4.0 * _ETA, sig
+
+
+@njit(cache=_CACHE)
+def _scorer_scratch(width, T, Q, skip):
+    """``(scr, tabs, sscr)``: :func:`_score_group`'s scratch, the split tables (:func:`_split_tables`, a placeholder
+    with ``skip`` off) and :func:`_score_group_skip`'s scratch, whose last array counts the splits admitted and
+    scored, for groups of up to ``width`` markets and paths of length ``T``."""
+    c = np.empty(width)
+    r = np.empty(T)
+    scr = (c, np.empty(width, np.int64), np.empty(width), r, np.empty(width, np.int64))
+    tabs = _split_tables(width if skip else 1, Q)
+    kmax = tabs[1].shape[1]
+    sscr = (c, r, np.empty(tabs[2].shape[1]), np.empty(kmax), np.empty(kmax), np.empty(kmax), np.empty(kmax),
+            np.zeros(kmax, np.bool_), np.zeros(2, np.int64))
+    return scr, tabs, sscr
+
+
+@njit(cache=_CACHE, inline="always")
+def _uses_rule(skip, Km, m):
+    """Whether groups of ``m`` markets are scored by the rule: on, and at least :data:`SKIP_MIN_SPLITS` splits."""
+    return skip and m < Km.shape[0] and Km[m] >= SKIP_MIN_SPLITS
+
+
+@njit(cache=_CACHE, inline="always")
+def _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart, sep, spend, tau, blocked,
+                      gram, tabs, scr):
+    """:func:`_score_group` for the objective ss_res without covariates, scoring the admitted splits in increasing
+    Gram estimate and stopping at the first the rule rules out (module docstring, "Skipping splits"). The result is
+    _score_group's, bit for bit. ``gram`` is (G, Nt, sg, kapt, amt, eta, unit) from :func:`_gram_data`, ``tabs`` the
+    split tables and ``scr`` the scratch (c, r, v, qv, qa, qb, qx, done, stats); ``stats`` gains the splits admitted
+    and the splits scored. Inlined, as :func:`_score_group` is."""
+    G, Nt, sg, kapt, amt, eta, unit = gram
+    Km, MK, WT, TA, TB, TX = tabs
+    c, r, v, qv, qa, qb, qx, done, stats = scr
+    K = Km[m]
+    _estimates(g, m, K, G, u, unit, MK, WT, TA, TB, TX, v, qv, qa, qb, qx)
+    admitted = 0
+    for k in range(K):
+        mask = MK[m, k]
+        ok = True
+        if sep:                              # no border between a market of half A and one of half B
+            for p in range(m):
+                if (mask >> p) & 1:
+                    for q in range(m):
+                        if not (mask >> q) & 1 and apart[g[p], g[q]]:
+                            ok = False
+        if ok and tau >= 0.0:                # the halves' spend within tau of the group's
+            ok = _split_gap_ok(spend, g, m, mask, tau, 4.0 * gam[m + 2])
+        done[k] = not ok                     # a refused split is never scored
+        if ok:
+            admitted += 1
+    if admitted == 0:                        # every split puts bordering markets apart or breaks the gap
+        return blocked, blocked, blocked, 0
+    T = A.shape[1]
+    k1 = k1t[m]
+    e_r, e_mu, e1, R = _group_bounds(g, m, Nu, Nt, sg, kapt, amt, eta, k1, g_mu, sw, T)
+    best = np.inf
+    best_lo = np.inf
+    best_up = np.inf
+    best_mask = 0
+    best_k = -1
+    t3 = np.inf
+    scored = 0
+    while True:
+        kk = -1                              # the unscored split of least estimate, the first in order on a tie
+        qmin = np.inf
+        for i in range(K):
+            if not done[i] and (kk < 0 or qv[i] < qmin):
+                kk = i
+                qmin = qv[i]
+        if kk < 0 or qmin > t3:              # every split left is ruled out
+            break
+        done[kk] = True
+        scored += 1
+        mask = MK[m, kk]
+        UA = 0.0
+        UB = 0.0
+        for p in range(m):
+            if (mask >> p) & 1:
+                UA += u[g[p]]
+            else:
+                UB += u[g[p]]
+        for p in range(m):
+            if (mask >> p) & 1:
+                c[p] = u[g[p]] / UA
+            else:
+                c[p] = -u[g[p]] / UB
+        s, lo, up = _traj(g, m, c, A, Nu, w, use_w, W, sw, k1, g_s, g_mu, r)
+        moved = False
+        if lo < best_lo:
+            best_lo = lo
+            moved = True
+        if s < best or (s == best and best_k >= 0 and kk < best_k):   # a tie keeps the split first in order
+            best = s
+            best_up = up
+            best_mask = mask
+            best_k = kk
+            moved = True
+        if moved:
+            t3 = _skip_threshold(best, best_lo, e_r, e_mu, e1, R, T, g_s)[0]
+    stats[0] += admitted
+    stats[1] += scored
+    return best, best_lo, best_up, best_mask
+
+
+@njit(cache=_CACHE)
 def _score_all(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c,
-               gam, apart, sep, spend, tau, blocked, N):
+               gam, apart, sep, spend, tau, blocked, N, G, Nt, sg, kapt, amt, eta, unit, skip):
     hi = min(2 * Q, n)
     width = max(hi, 1)
     members = np.full((N, width), -1, np.int32)
@@ -548,19 +1018,22 @@ def _score_all(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, t
     cost_up = np.empty(N)
     side_a = np.zeros(N, np.int32)
     g = np.empty(width, np.int64)
-    c = np.empty(width)
-    posA = np.empty(width, np.int64)
-    cA = np.empty(width)
-    r = np.empty(A.shape[1])
-    sel = np.empty(width, np.int64)
+    skip = skip and obj == 0 and not has_cov          # the bound is the ss_res cost's, without covariates
+    scr, tabs, sscr = _scorer_scratch(width, A.shape[1], Q, skip)
+    cov = (Cc, sc, om, has_cov, g_c)
+    gram = (G, Nt, sg, kapt, amt, eta, unit)
     row = 0
     for m in range(2, hi + 1):
+        rule = _uses_rule(skip, tabs[0], m)
         for j in range(m):
             g[j] = j
         while True:
-            s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot,
-                                         tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA,
-                                         cA, r, sel)
+            if rule:
+                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,
+                                                  sep, spend, tau, blocked, gram, tabs, sscr)
+            else:
+                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,
+                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)
             for j in range(m):
                 members[row, j] = g[j]
             cost[row] = s
@@ -576,7 +1049,7 @@ def _score_all(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, t
             g[j] += 1
             for i in range(j + 1, m):
                 g[i] = g[i - 1] + 1
-    return members, cost, cost_lo, cost_up, side_a
+    return members, cost, cost_lo, cost_up, side_a, sscr[8]
 
 
 def _prepare(Y, objective, weights, cov, cov_scales, cov_weights, width):
@@ -742,10 +1215,11 @@ def score_columns(
     u = np.ones(n) if unit_weights is None else np.asarray(unit_weights, dtype=float)[idx]
     apart, sep = _borders_by_position(borders, idx, np.asarray(Ypre).shape[0])
     spend, tau = _spend_gap_by_position(spend_gap, idx, np.asarray(Ypre).shape[0])
-    members, cost, cost_lo, cost_up, side_a = _score_all(
+    gd = _gram_data(k["A"], u, width, SKIP_SPLITS and objective == "ss_res" and cov is None)
+    members, cost, cost_lo, cost_up, side_a, _ = _score_all(
         n, int(max_size), _OBJECTIVES[objective], k["A"], k["Nu"], k["w"], k["use_w"], k["W"], k["sw"], k["Cc"],
         k["sc"], k["om"], k["has_cov"], u, k["tot"], k["tot_err"], k["k1t"], k["g_s"], k["g_mu"], k["g_c"],
-        k["gam"], apart, sep, spend, tau, _UNSPLIT, N)
+        k["gam"], apart, sep, spend, tau, _UNSPLIT, N, *_gram_args(gd))
     if sep or tau >= 0.0:
         blocked = cost == _UNSPLIT
         split = side_a != 0                          # a split chosen: not blocked, and not every split overflowing

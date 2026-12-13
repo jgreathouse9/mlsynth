@@ -20845,8 +20845,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-half-over-q"
-  find = "        if m - size_a > Q:\n"
-  replace = "        if m - size_a > Q + 1:\n"
+  find = "    for size_a in range(1, min(Q, m - 1) + 1):\n        if m - size_a > Q:\n"
+  replace = "    for size_a in range(1, min(Q, m - 1) + 1):\n        if m - size_a > Q + 1:\n"
   models = "splits admitted whose half B has Q + 1 units"
 
   [[target.mutant]]
@@ -24510,8 +24510,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-residual-squares-may-underflow"
-  find = "    e_s = (T * _ETA) * 2.0\n"
-  replace = "    e_s = 0.0\n"
+  find = "the rest of e_s covers the quotients below (module docstring)\n    e_s = (T * _ETA) * 2.0\n"
+  replace = "the rest of e_s covers the quotients below (module docstring)\n    e_s = 0.0\n"
   models = "cause 1 of #1170: the residual sum of squares taken with only its relative error; its T squares underflow below the normal range, and the trajectory objectives' bounds stop bracketing the exact cost (6,343 groups over the measured grid)"
 
   [[target.mutant]]
@@ -24548,8 +24548,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-final-square-from-above"
-  find = "    up = ((q_up + e_r) * (q_up + e_r) + _ETA) * (1.0 + 8.0 * _U) + _ETA\n"
-  replace = "    up = (q_up + e_r) * (q_up + e_r) * (1.0 + 8.0 * _U)\n"
+  find = "    return ((q_up + e_r) * (q_up + e_r) + _ETA) * (1.0 + 8.0 * _U) + _ETA\n"
+  replace = "    return (q_up + e_r) * (q_up + e_r) * (1.0 + 8.0 * _U)\n"
   models = "the trajectory upper bound's final square and scaling without their underflow"
   expected = "survived"
   accepted-because = "GUARD, not a cause: as the-final-square-from-below: the spare in e_s covers it on every panel measured; the term covers the case the spare cannot reach."
@@ -31776,14 +31776,20 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-scorer-reads-the-gap-without-slack"
-  find = "ok = _split_gap_ok(spend, g, m, mask, tau, 4.0 * gam[m + 2])"
-  replace = "ok = _split_gap_ok(spend, g, m, mask, tau, 0.0)"
+  find = "            if ok and tau >= 0.0:                # the halves' spend within tau of the group's\n                ok = _split_gap_ok(spend, g, m, mask, tau, 4.0 * gam[m + 2])\n"
+  replace = "            if ok and tau >= 0.0:                # the halves' spend within tau of the group's\n                ok = _split_gap_ok(spend, g, m, mask, tau, 0.0)\n"
   models = "the scorer's rule without the slack the design check allows, so a split within the gap can be blocked"
 
   [[target.mutant]]
+  id = "the-skipping-scorer-reads-the-gap-without-slack"
+  find = "        if ok and tau >= 0.0:                # the halves' spend within tau of the group's\n            ok = _split_gap_ok(spend, g, m, mask, tau, 4.0 * gam[m + 2])\n"
+  replace = "        if ok and tau >= 0.0:                # the halves' spend within tau of the group's\n            ok = _split_gap_ok(spend, g, m, mask, tau, 0.0)\n"
+  models = "the split-skipping scorer's rule without the slack the design check allows, so a split within the gap can be blocked in a group of four or more splits"
+
+  [[target.mutant]]
   id = "the-enumeration-drops-the-gap"
-  find = "tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA,"
-  replace = "tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, -1.0, blocked, c, posA,"
+  find = "            if rule:\n                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,\n                                                  sep, spend, tau, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,\n                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)\n            for j in range(m):\n                members[row, j] = g[j]\n"
+  replace = "            if rule:\n                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,\n                                                  sep, spend, -1.0, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,\n                                             g_mu, gam, apart, sep, spend, -1.0, blocked, scr)\n            for j in range(m):\n                members[row, j] = g[j]\n"
   models = "the pool's enumeration scores each group without the gap"
 
   [[target.mutant]]
@@ -31878,20 +31884,20 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-passes-drop-the-gap"
-  find = "spend, tau, blocked, c, posA,\n                                         cA, r, sel)\n            total += 1"
-  replace = "spend, -1.0, blocked, c, posA,\n                                         cA, r, sel)\n            total += 1"
+  find = "            if rule:\n                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,\n                                                  sep, spend, tau, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,\n                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)\n            total += 1\n"
+  replace = "            if rule:\n                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,\n                                                  sep, spend, -1.0, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,\n                                             g_mu, gam, apart, sep, spend, -1.0, blocked, scr)\n            total += 1\n"
   models = "the streamed passes (pricing, the largest cost) score groups without the gap"
 
   [[target.mutant]]
   id = "the-collection-drops-the-gap"
-  find = "spend, tau, blocked, c, posA,\n                                         cA, r, sel)\n            rc = lo - sigma"
-  replace = "spend, -1.0, blocked, c, posA,\n                                         cA, r, sel)\n            rc = lo - sigma"
+  find = "            if rule:\n                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,\n                                                  sep, spend, tau, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,\n                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)\n            rc = lo - sigma\n"
+  replace = "            if rule:\n                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,\n                                                  sep, spend, -1.0, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,\n                                             g_mu, gam, apart, sep, spend, -1.0, blocked, scr)\n            rc = lo - sigma\n"
   models = "the streamed collection of surviving groups scores them without the gap"
 
   [[target.mutant]]
   id = "the-rescoring-drops-the-gap"
-  find = "k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA, cA, r,\n                                     sel)"
-  replace = "k1t, g_s, g_mu, g_c, gam, apart, sep, spend, -1.0, blocked, c, posA, cA, r,\n                                     sel)"
+  find = "        if _uses_rule(skip, tabs[0], m):\n            s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart, sep,\n                                              spend, tau, blocked, gram, tabs, sscr)\n        else:\n            s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,\n                                         gam, apart, sep, spend, tau, blocked, scr)\n"
+  replace = "        if _uses_rule(skip, tabs[0], m):\n            s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart, sep,\n                                              spend, -1.0, blocked, gram, tabs, sscr)\n        else:\n            s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,\n                                         gam, apart, sep, spend, -1.0, blocked, scr)\n"
   models = "groups rescored by row without the gap"
 
   [[target.mutant]]
@@ -36199,3 +36205,201 @@ timeout = 900.0
   find = "    c2 = 2.0 * _gamma(pool.members.shape[1] + 3)\n"
   replace = "    c2 = 2.0 * _gamma(pool.members.shape[1] + 2)\n"
   models = "the error bound's term count one short of the numpy form's, a smaller bound than the sum's rounding needs"
+
+[[target]]
+name = "pangeo-split-skip"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_split_skip.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "no-gram-radius"
+  find = "    R = (kapt[m] * ((2.0 * nt) * (2.0 * nt)) + ((2.0 * sm) * (2.0 * sm)) / T + eta[m]) * (1.0 + 8.0 * _U) \\\n        + 4.0 * _ETA\n"
+  replace = "    R = 0.0\n"
+  models = "the Gram estimate taken for the centred cost with no radius: its rounding, the centring and underflow left out"
+
+  [[target.mutant]]
+  id = "no-normal-equations-error"
+  find = "    R = (kapt[m] * ((2.0 * nt) * (2.0 * nt)) + ((2.0 * sm)"
+  replace = "    R = (0.0 * ((2.0 * nt) * (2.0 * nt)) + ((2.0 * sm)"
+  models = "the radius without the normal equations' error kappa_m (2 nu~)^2, the term that grows with the paths' squared norms"
+
+  [[target.mutant]]
+  id = "no-centring-term"
+  find = " + ((2.0 * sm) * (2.0 * sm)) / T + eta[m])"
+  replace = " + eta[m])"
+  models = "the uncentred estimate taken for the centred cost: the radius without (2 sigma~)^2 / T, wrong when the paths' sums over time differ"
+
+  [[target.mutant]]
+  id = "no-path-rounding-term"
+  find = "    e1 = ((nu + nt) + rho) * (2.0 * _U1) * (1.0 + 8.0 * _U) + _ETA\n"
+  replace = "    e1 = 0.0\n"
+  models = "the rounding of the centred and the shifted paths left out, the size of the cost when markets share a path far larger than their differences"
+
+  [[target.mutant]]
+  id = "no-underflow-term"
+  find = "    eta = np.array([_up((8 * T + 8 + 8 * w2 + 8 * m * m) * Fraction(_ETA)) for m in range(width + 1)])\n"
+  replace = "    eta = np.zeros(width + 1)\n"
+  models = "the radius without what underflow adds to the Gram entries, the weighted entries and the final products"
+
+  [[target.mutant]]
+  id = "no-table-underflow-term"
+  find = "    eta = np.array([_up((8 * T + 8 + 8 * w2 + 8 * m * m) * Fraction(_ETA)) for m in range(width + 1)])\n"
+  replace = "    eta = np.array([_up((8 * T + 8 + 8 * w2) * Fraction(_ETA)) for m in range(width + 1)])\n"
+  models = "the underflow term without the unit table's products, one an entry, which outgrow the rest on large groups of short paths"
+
+  [[target.mutant]]
+  id = "shifted-norm-without-underflow"
+  find = "        Nt[p] = np.sqrt(G[p, p] + T * _ETA) * (1.0 + g_nt)\n"
+  replace = "        Nt[p] = np.sqrt(G[p, p]) * (1.0 + g_nt)\n"
+  models = "a shifted path's norm bound without the squares it loses to underflow"
+
+  [[target.mutant]]
+  id = "group-error-terms-not-inflated"
+  find = "    abs_max = 2.0 * nu * amt[m] + 4.0 * m * _ETA\n"
+  replace = "    abs_max = 2.0 * nu\n"
+  models = "the group's error terms at the exact 2 max Nu, below a split's computed sum, whose weights and sum round up"
+
+  [[target.mutant]]
+  id = "sigma-not-raised"
+  find = "    if lo_cur > 0.0 and _lo_at(sig, e_r, e_mu, e_s, g_s) < lo_cur:\n"
+  replace = "    if False:\n"
+  models = "the point sigma left at the best cost, so a ruled-out split's lower bound can fall below the least scored"
+
+  [[target.mutant]]
+  id = "threshold-rounded-to-nearest"
+  find = "    return (b * b + R) * (1.0 + 8.0 * _U) + 4.0 * _ETA, sig\n"
+  replace = "    return b * b + R, sig\n"
+  models = "the threshold rounded to nearest, which can fall below (sqrt(t) + e_1)^2 + R"
+
+  [[target.mutant]]
+  id = "threshold-without-the-squares-underflow"
+  find = "    e_s = (T * _ETA) * 2.0\n    sig = s_cur\n"
+  replace = "    e_s = 0.0\n    sig = s_cur\n"
+  models = "the threshold's upper bound without the underflow of the T squares that _traj's bound carries, so the threshold can fall below the bound at sigma"
+
+  [[target.mutant]]
+  id = "ties-by-estimate"
+  find = "        if s < best or (s == best and best_k >= 0 and kk < best_k):   # a tie keeps the split first in order\n"
+  replace = "        if s < best:\n"
+  models = "a tie in cost kept by the order of the estimates, not the enumeration's, so a tied split scored second loses where it came first"
+
+  [[target.mutant]]
+  id = "scored-in-enumeration-order"
+  find = "            if not done[i] and (kk < 0 or qv[i] < qmin):\n"
+  replace = "            if not done[i] and kk < 0:\n"
+  models = "splits scored in the enumeration's order while the stop assumes increasing estimates, so a split of smaller estimate after the stop is never scored"
+
+  [[target.mutant]]
+  id = "only-the-least-estimate-scored"
+  find = "        if kk < 0 or qmin > t3:              # every split left is ruled out\n"
+  replace = "        if kk < 0 or scored > 0:\n"
+  models = "the split of least estimate taken as the cheapest, as if the estimate were the cost"
+
+  [[target.mutant]]
+  id = "no-shift"
+  find = "    v = A.mean(axis=0) if shift is None else np.asarray(shift, dtype=float)\n"
+  replace = "    v = np.zeros(T) if shift is None else np.asarray(shift, dtype=float)\n"
+  models = "the markets' shared path left in the Gram matrix, whose radius then swamps the costs of panels with a large common factor"
+
+  [[target.mutant]]
+  id = "skip-ignores-the-objective"
+  find = "    skip = skip and obj == 0 and not has_cov          # the bound is the ss_res cost's, without covariates\n"
+  replace = "    skip = skip\n"
+  models = "the skipping kernel run for another objective or with covariates, whose costs it does not compute"
+
+  [[target.mutant]]
+  id = "estimate-cross-block-once"
+  find = "        qv[k] = qa[k] * (iA * iA) + qb[k] * (iB * iB) - qx[k] * (2.0 * (iA * iB))\n"
+  replace = "        qv[k] = qa[k] * (iA * iA) + qb[k] * (iB * iB) - qx[k] * (iA * iB)\n"
+  models = "the estimate's cross block counted once, an estimate of no split's cost"
+
+  [[target.mutant]]
+  id = "gram-block-unweighted"
+  find = "            v[e] = (up * u[g[q]]) * G[gp, g[q]]\n"
+  replace = "            v[e] = G[gp, g[q]]\n"
+  models = "the unit weights left out of the Gram block, an estimate of an unweighted split's cost"
+
+  [[target.mutant]]
+  id = "unit-table-without-signs"
+  find = "                    cp = ia if ap else -ib\n"
+  replace = "                    cp = ia if ap else ib\n"
+  models = "the table's weights without the halves' signs: the form of the halves' sum, not their difference"
+
+  [[target.mutant]]
+  id = "unit-table-off-diagonal-once"
+  find = "                        twice = 1.0 if p == q else 2.0\n"
+  replace = "                        twice = 1.0\n"
+  models = "the entries above the diagonal counted once, as if the block were triangular"
+
+  [[target.mutant]]
+  id = "cross-block-doubled"
+  find = "                            TX[m, e, K] = 1.0\n"
+  replace = "                            TX[m, e, K] = 2.0\n"
+  models = "the cross block's sum doubled before its coefficient doubles it again"
+
+  [[target.mutant]]
+  id = "table-in-reverse-size-order"
+  find = "        for size_a in range(1, min(Q, m - 1) + 1):\n            if m - size_a > Q:\n                continue\n            k = size_a - 1                   # half A"
+  replace = "        for size_a in range(min(Q, m - 1), 0, -1):\n            if m - size_a > Q:\n                continue\n            k = size_a - 1                   # half A"
+  models = "the table's splits in an order other than the scorer's, so a tie keeps a split other than the first and the masks returned are another order's"
+
+  [[target.mutant]]
+  id = "unit-table-for-any-weights"
+  find = "    if unit:\n        for p in range(m):\n"
+  replace = "    if True:\n        for p in range(m):\n"
+  models = "the unit-weight table used whatever the weights, an estimate of the unweighted split's form"
+
+  [[target.mutant]]
+  id = "weights-taken-as-unit"
+  find = "    unit = bool(np.all(u == 1.0))\n"
+  replace = "    unit = True\n"
+  models = "every arm read as unit-weighted, so weighted arms take the unit table"
+
+  [[target.mutant]]
+  id = "estimates-carried-over"
+  find = "        for k in range(K):\n            qv[k] = 0.0\n"
+  replace = "        for k in range(K):\n            qv[k] = qv[k]\n"
+  models = "the unit-table estimates accumulated across groups, each group's sums started from the last group's"
+
+  [[target.mutant]]
+  id = "refused-split-scored"
+  find = "        done[k] = not ok                     # a refused split is never scored\n"
+  replace = "        done[k] = False\n"
+  models = "a split that puts bordering markets apart or breaks the spend gap scored as admitted"
+
+  [[target.mutant]]
+  id = "blocked-group-scored"
+  find = "        if ok:\n            admitted += 1\n"
+  replace = "        admitted += 1\n"
+  models = "a group whose splits are all refused scored as if one were admitted, not given the blocked cost"
+
+  [[target.mutant]]
+  id = "rule-on-three-splits"
+  find = "SKIP_MIN_SPLITS = 4\n"
+  replace = "SKIP_MIN_SPLITS = 3\n"
+  models = "the rule run on groups of three splits, where it costs about what the splits it saves would"
+
+[[target]]
+name = "pangeo-split-skip-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_split_skip.py -q -p no:cacheprovider -x -W ignore -k streamed"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "streamed-never-skips"
+  find = "            k[\"A\"], u, self.width, columns.SKIP_SPLITS and objective == \"ss_res\" and cov is None))\n"
+  replace = "            k[\"A\"], u, self.width, False))\n"
+  models = "the streamed scorer handed inactive Gram data, so every pass past the column limit scores every split"
+
+  [[target.mutant]]
+  id = "streamed-pass-never-skips"
+  find = "    total = 0\n    for m in range(2, hi + 1):\n        rule = _uses_rule(skip, tabs[0], m)\n        for j in range(m):\n            g[j] = j\n        while True:\n            if rule:\n                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,\n                                                  sep, spend, tau, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,\n                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)\n            total += 1\n"
+  replace = "    total = 0\n    for m in range(2, hi + 1):\n        rule = False\n        for j in range(m):\n            g[j] = j\n        while True:\n            if rule:\n                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,\n                                                  sep, spend, tau, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,\n                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)\n            total += 1\n"
+  models = "a pricing pass scoring every split of every group, so the passes past the column limit gain nothing from the rule"
+
+  [[target.mutant]]
+  id = "streamed-rows-never-skip"
+  find = "        if _uses_rule(skip, tabs[0], m):\n"
+  replace = "        if False:\n"
+  models = "the rows a streamed root scores taken through the full scorer, every split"

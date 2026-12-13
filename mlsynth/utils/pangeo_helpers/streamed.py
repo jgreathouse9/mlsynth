@@ -36,7 +36,8 @@ import numpy as np
 
 from ...exceptions import MlsynthConfigError
 from . import columns, cover, mip, popmusic, vtree
-from .columns import ColumnPool, RootLP, _down, _gamma, _score_group, _up
+from .columns import (ColumnPool, RootLP, _down, _gamma, _score_group, _score_group_skip, _scorer_scratch, _up,
+                      _uses_rule)
 from .structures import PangeoCertifiedGapWarning
 
 try:  # numba is the optional ``fast`` extra; without it the same code runs as Python
@@ -87,7 +88,8 @@ def _push(buf_v, buf_m, nb, cap, keep, v, g, m):
 
 @njit(cache=_CACHE)
 def _pass(mode, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
-          apart, sep, spend, tau, blocked, pi, sigma, scale, keep, tol, edges, gwidth):
+          apart, sep, spend, tau, blocked, G, Nt, sg, kapt, amt, eta, unit, skip, pi, sigma, scale, keep, tol, edges,
+          gwidth):
     """One pass over every group of 2 to min(2Q, n) units, in :func:`.columns.column_index` order.
 
     mode 0: the ``keep`` cheapest groups, and the largest cost. mode 1: the ``keep`` most negative reduced costs of
@@ -95,15 +97,16 @@ def _pass(mode, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, 
     :func:`.columns._rc_lower`, term for term) and of their magnitudes. mode 3: for each of the ascending ``edges``,
     the number of groups whose rigorous reduced cost is at most it. mode 4: the largest upper bound of a group with a
     split chosen (as :func:`.columns.score_columns` reads it for :func:`.columns.blocked_cost`), in the place of the
-    largest cost. Returns (values, members, largest cost, negative sum, magnitude sum, counts, groups)."""
+    largest cost. Returns (values, members, largest cost, negative sum, magnitude sum, counts, groups, splits), splits
+    the splits admitted and the splits scored in groups of three or more where the Gram bound applies
+    (:func:`.columns._score_group_skip`)."""
     hi = min(2 * Q, n)
     width = max(hi, 1)
     g = np.empty(width, np.int64)
-    c = np.empty(width)
-    posA = np.empty(width, np.int64)
-    cA = np.empty(width)
-    r = np.empty(A.shape[1])
-    sel = np.empty(width, np.int64)
+    skip = skip and obj == 0 and not has_cov          # the bound is the ss_res cost's, without covariates
+    scr, tabs, sscr = _scorer_scratch(width, A.shape[1], Q, skip)
+    cov = (Cc, sc, om, has_cov, g_c)
+    gram = (G, Nt, sg, kapt, amt, eta, unit)
     cap = max(2 * keep, 1)
     buf_v = np.empty(cap)
     buf_m = np.full((cap, width), -1, np.int64)
@@ -115,12 +118,16 @@ def _pass(mode, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, 
     counts = np.zeros(edges.size, np.int64)
     total = 0
     for m in range(2, hi + 1):
+        rule = _uses_rule(skip, tabs[0], m)
         for j in range(m):
             g[j] = j
         while True:
-            s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot,
-                                         tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA,
-                                         cA, r, sel)
+            if rule:
+                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,
+                                                  sep, spend, tau, blocked, gram, tabs, sscr)
+            else:
+                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,
+                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)
             total += 1
             if mode == 4:
                 if mk != 0 and up > cmax:
@@ -168,23 +175,22 @@ def _pass(mode, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, 
             counts[p] += counts[p - 1]
     if mode <= 1 and nb > 0:
         o = np.argsort(buf_v[:nb], kind="mergesort")[:min(keep, nb)]
-        return buf_v[o], buf_m[o], cmax, s2, sabs, counts, total
-    return buf_v[:0], buf_m[:0], cmax, s2, sabs, counts, total
+        return buf_v[o], buf_m[o], cmax, s2, sabs, counts, total, sscr[8]
+    return buf_v[:0], buf_m[:0], cmax, s2, sabs, counts, total, sscr[8]
 
 
 @njit(cache=_CACHE)
 def _collect(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
-             apart, sep, spend, tau, blocked, pi, sigma, thr, gwidth, size):
+             apart, sep, spend, tau, blocked, G, Nt, sg, kapt, amt, eta, unit, skip, pi, sigma, thr, gwidth, size):
     """Every group whose rigorous reduced cost is at most ``thr`` (``size`` of them), in enumeration order, as
     :func:`.columns._score_all` lays a pool out, with its row of the complete pool and its reduced cost."""
     hi = min(2 * Q, n)
     width = max(hi, 1)
     g = np.empty(width, np.int64)
-    c = np.empty(width)
-    posA = np.empty(width, np.int64)
-    cA = np.empty(width)
-    r = np.empty(A.shape[1])
-    sel = np.empty(width, np.int64)
+    skip = skip and obj == 0 and not has_cov          # the bound is the ss_res cost's, without covariates
+    scr, tabs, sscr = _scorer_scratch(width, A.shape[1], Q, skip)
+    cov = (Cc, sc, om, has_cov, g_c)
+    gram = (G, Nt, sg, kapt, amt, eta, unit)
     members = np.full((size, width), -1, np.int32)
     cost = np.empty(size)
     cost_lo = np.empty(size)
@@ -195,12 +201,16 @@ def _collect(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot
     out = 0
     total = 0
     for m in range(2, hi + 1):
+        rule = _uses_rule(skip, tabs[0], m)
         for j in range(m):
             g[j] = j
         while True:
-            s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot,
-                                         tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA,
-                                         cA, r, sel)
+            if rule:
+                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,
+                                                  sep, spend, tau, blocked, gram, tabs, sscr)
+            else:
+                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,
+                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)
             rc = lo - sigma
             mag = abs(lo) + sigma
             for j in range(m):
@@ -231,15 +241,14 @@ def _collect(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot
 
 @njit(cache=_CACHE)
 def _score_rows(rows, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c,
-                gam, apart, sep, spend, tau, blocked):
+                gam, apart, sep, spend, tau, blocked, G, Nt, sg, kapt, amt, eta, unit, skip):
     """The cost and its rigorous bounds of each group in ``rows`` (ascending positions padded with -1)."""
     width = rows.shape[1]
     g = np.empty(width, np.int64)
-    c = np.empty(width)
-    posA = np.empty(width, np.int64)
-    cA = np.empty(width)
-    r = np.empty(A.shape[1])
-    sel = np.empty(width, np.int64)
+    skip = skip and obj == 0 and not has_cov          # the bound is the ss_res cost's, without covariates
+    scr, tabs, sscr = _scorer_scratch(width, A.shape[1], Q, skip)
+    cov = (Cc, sc, om, has_cov, g_c)
+    gram = (G, Nt, sg, kapt, amt, eta, unit)
     cost = np.empty(rows.shape[0])
     lo_ = np.empty(rows.shape[0])
     up_ = np.empty(rows.shape[0])
@@ -248,9 +257,12 @@ def _score_rows(rows, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, to
         while m < width and rows[i, m] >= 0:
             g[m] = rows[i, m]
             m += 1
-        s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err,
-                                     k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA, cA, r,
-                                     sel)
+        if _uses_rule(skip, tabs[0], m):
+            s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart, sep,
+                                              spend, tau, blocked, gram, tabs, sscr)
+        else:
+            s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,
+                                         gam, apart, sep, spend, tau, blocked, scr)
         cost[i] = s
         lo_[i] = lo
         up_[i] = up
@@ -287,12 +299,14 @@ class Scorer:
         base = (self.max_size, columns._OBJECTIVES[objective], k["A"], k["Nu"], k["w"], k["use_w"], k["W"],
                 k["sw"], k["Cc"], k["sc"], k["om"], k["has_cov"], u, k["tot"], k["tot_err"], k["k1t"],
                 k["g_s"], k["g_mu"], k["g_c"], k["gam"], apart, sep, spend, tau)
+        gram = columns._gram_args(columns._gram_data(
+            k["A"], u, self.width, columns.SKIP_SPLITS and objective == "ss_res" and cov is None))
         self.gwidth = _gamma(self.width + 3)          # as columns._rc_lower: the pool's width + 3
         self.blocked = math.inf
         if sep or tau >= 0.0:
-            self.args = base + (columns._UNSPLIT,)
+            self.args = base + (columns._UNSPLIT,) + gram
             self.blocked = columns.blocked_cost(self.n, float(self.run(4, np.zeros(self.n), 0.0)[2]))
-        self.args = base + (self.blocked,)
+        self.args = base + (self.blocked,) + gram
 
     def run(self, mode, pi, sigma, scale=1.0, keep=1, tol=0.0, edges=None):
         e = np.zeros(1) if edges is None else np.asarray(edges, dtype=float)
@@ -349,7 +363,7 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
             break
         rows |= new
     pi, sigma = pi / scale, max(sigma / scale, 0.0)
-    _, _, _, s2, sabs, _, total = scorer.run(2, pi, sigma)
+    _, _, _, s2, sabs, _, total, _ = scorer.run(2, pi, sigma)
     e2 = (_gamma(max(total, 1)) * sabs + columns._ETA) * (1.0 + _gamma(max(total, 1))) + columns._ETA
     s1 = math.fsum(float(x) for x in pi)
     L = _down(Fraction(s1) - abs(Fraction(s1)) * Fraction(columns._U) + Fraction(sigma) * k + Fraction(s2)
