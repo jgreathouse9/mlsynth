@@ -1537,6 +1537,14 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     T (:func:`_cutoff`): it searches below T with the gap (:func:`.vtree.search`), so a design within the gap
     ends the rounds; the rounds below it search exactly.
 
+    When T is at or below the root bound L, the incumbent is proved with no round, whatever is left of the budgets
+    (the closed form, CLAUDE.md invariant 8). L is a rigorous lower bound on every design's exact cost
+    (:class:`RootLP`, ``bound``; weak duality of the Lagrangian relaxation), so no design lies below T <= L and
+    the incumbent is within the gap of L. A round there searches below T, where nothing is, and returns T, under
+    L; at T <= 0 the exponent log(T / L) it is predicted at is undefined. A proof that starts under such a target
+    ends at its root, so the rounds meet one only after a proof stopped by its cap, when the design it found, or
+    POPMUSIC's improvement of it, brings the target under L, under a gap the noise stop (:mod:`.noise`) widened.
+
     Returns ``search`` (``"proved"`` or ``"node_limit"``), the best design's ``rows``, ``lower`` (a rigorous lower
     bound on every design, rounded down; the root bound when no round finished), ``cutoff`` (the highest cutoff a
     finished round proved, or the root bound), ``rounds``, ``fitted`` (the rounds run below a fitted cutoff),
@@ -1555,9 +1563,11 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     hist: List[Tuple[float, Tuple[int, int]]] = []
     fitted, unfit = 0, None
     status = "node_limit"
-    while left > 0 and (wleft is None or wleft > 0):
+    T = _cutoff(best_up, gap)               # a round that changes the incumbent ends the rounds: T holds for each
+    if T <= L:
+        status = "proved"                   # the closed form: the root bound closes the gap, and no round runs
+    while status == "node_limit" and left > 0 and (wleft is None or wleft > 0):
         U = L * step ** i
-        T = _cutoff(best_up, gap)
         e = target = float(i)
         if L > 0:
             if U >= T:

@@ -821,3 +821,63 @@ def test_property_on_a_tree_of_constant_growth_a_larger_budget_never_proves_less
     a = _grown(n1, ratio, budget, per, work)
     b = _grown(n1, ratio, budget + more, per, None if work is None else work + more_work)
     assert a["lower"] <= b["lower"]
+
+
+# --- the root bound closes the gap: no round (the closed form) ----------------------------------------------------
+
+@pytest.mark.parametrize("where", ["below zero", "zero", "between zero and the root bound"])
+@pytest.mark.parametrize("budget", [10**6, 0])
+def test_a_gap_target_below_the_root_bound_is_proved_with_no_round(where, budget, monkeypatch):
+    """The root bound L is a rigorous lower bound on every design's cost, so when the incumbent's gap target T is
+    below it no design lies below T: the incumbent is proved within the gap by L alone, with no round and no node,
+    whatever is left of the budget, and the bound returned is L. A round there searches below T, where nothing is,
+    and returns T, under L; at T <= 0 the exponent log(T / L) of the cutoff it would be predicted at is
+    undefined."""
+    n, Q = 12, 2
+    _, _, pool, k, root = _arm(3, n, Q)
+    rows, z_up = _seed_design(pool, n)
+    L = Fraction(root.bound)
+    ab = {"below zero": 10 * float(z_up), "zero": columns._up(z_up),
+          "between zero and the root bound": float(z_up - L / 2)}[where]
+    T = columns._cutoff(z_up, (0.0, ab))
+    assert {"below zero": T < 0, "zero": T == 0, "between zero and the root bound": 0 < T < L}[where]
+    trees = _Trees(monkeypatch.setattr)
+    out = columns._certify(pool, root, k, Q, z_up, rows, budget, gap=(0.0, ab))
+    assert trees.calls == [] and out["search"] == "proved" and out["rounds"] == out["nodes"] == out["work"] == 0
+    assert out["lower"] == out["cutoff"] == columns._down(L) and sorted(out["rows"]) == sorted(rows)
+
+
+@pytest.mark.parametrize("ulps, runs", [(0, False), (1, True)], ids=["at-the-root-bound", "an-ulp-above"])
+def test_the_closed_form_holds_at_the_root_bound_and_not_an_ulp_above(ulps, runs, monkeypatch):
+    """At T = L no design lies below T either, so no round runs; an ulp above L the root bound no longer closes the
+    gap, and a round runs below T. The target is pinned, since z - gap reaches only the doubles on z's grid."""
+    n, Q = 12, 2
+    _, _, pool, k, root = _arm(3, n, Q)
+    rows, z_up = _seed_design(pool, n)
+    T = Fraction(math.nextafter(float(root.bound), math.inf) if ulps else float(root.bound))
+    monkeypatch.setattr(columns, "_cutoff", lambda z, gap=(0.0, 0.0): T)
+    trees = _Trees(monkeypatch.setattr)
+    out = columns._certify(pool, root, k, Q, z_up, rows, 10**6, gap=(0.0, float(z_up - T)))
+    assert (len(trees.calls) > 0) is runs and out["search"] == "proved"
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), share=st.floats(0.0, 30.0), rel=st.sampled_from([0.0, 0.01, 0.5]),
+       budget=st.integers(0, 10**6))
+def test_property_over_every_gap_the_rounds_end_with_a_rigorous_bound(seed, share, rel, budget):
+    """Property: over every gap, the absolute part from none to thirty times the incumbent's bound (targets below
+    zero included), the rounds end without error and return a bound at most the optimum. A target at or below the
+    root bound runs no round and is proved at the root bound; a proved incumbent is within the gap of the larger of
+    the bound returned and the root bound, the bound the exact path reports (:func:`columns.solve_exact`)."""
+    n, Q = 10, 2
+    _, _, pool, k, root = _arm(seed, n, Q)
+    rows, z_up = _seed_design(pool, n)
+    ab, L = share * float(z_up), Fraction(root.bound)
+    out = columns._certify(pool, root, k, Q, z_up, rows, budget, gap=(rel, ab))
+    z = _optimum(pool, root, k, Q)
+    assert out["lower"] <= z * (1 + 1e-12)
+    if columns._cutoff(z_up, (rel, ab)) <= L:
+        assert out["search"] == "proved" and out["rounds"] == 0 and out["lower"] == columns._down(L)
+    if out["search"] == "proved":
+        up = float(sum((Fraction(float(pool.cost_up[j])) for j in out["rows"]), Fraction(0)))
+        assert up - max(out["lower"], float(L)) <= max(rel * abs(up), ab) * (1 + 1e-12) + 1e-12 * abs(up)
