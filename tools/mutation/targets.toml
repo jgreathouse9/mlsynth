@@ -28292,55 +28292,13 @@ timeout = 900.0
   id = "the-jackknife-centres-on-every-neighbours-mean"
   find = "np.sqrt((B - 1) / B * ((d - d.mean(axis=-1, keepdims=True)) ** 2).sum(axis=-1))"
   replace = "np.sqrt((B - 1) / B * ((d - d.mean()) ** 2).sum(axis=-1))"
-  models = "each neighbour's recomputations centred on the mean over all neighbours, not their own"
-
-  [[target.mutant]]
-  id = "the-recomputed-difference-drops-the-designs-groups"
-  find = "    d = R[inv[:, 2]] + R[inv[:, 3]] - R[inv[:, 0]] - R[inv[:, 1]]"
-  replace = "    d = R[inv[:, 2]] + R[inv[:, 3]]"
-  models = "the standard error of the neighbour's cost, not of its difference from the design"
-
-  [[target.mutant]]
-  id = "the-median-is-over-every-neighbour"
-  find = "    return DesignNoise(float(np.median(se[near])), block, B, int(D.size), k)"
-  replace = "    return DesignNoise(float(np.median(se)), block, B, int(D.size), k)"
-  models = "the noise read from every swap, not the closest the search has to rule out"
-
-  [[target.mutant]]
-  id = "the-farthest-neighbours-are-read"
-  find = "    near = np.argsort(np.abs(D), kind=\"stable\")[:k]"
-  replace = "    near = np.argsort(-np.abs(D), kind=\"stable\")[:k]"
-  models = "the noise of the swaps farthest from the design"
-
-  [[target.mutant]]
-  id = "the-cheapest-neighbours-are-read"
-  find = "    near = np.argsort(np.abs(D), kind=\"stable\")[:k]"
-  replace = "    near = np.argsort(D, kind=\"stable\")[:k]"
-  models = "the closest neighbours ranked by signed D, so a poor design reads its far cheaper swaps"
-
-  [[target.mutant]]
-  id = "a-fifth-of-the-neighbours"
-  find = "    k = max(1, math.ceil(D.size / 10))"
-  replace = "    k = max(1, math.ceil(D.size / 5))"
-  models = "the median over the closest fifth, not the closest tenth"
-
-  [[target.mutant]]
-  id = "a-swap-skips-a-market"
-  find = "            for a in groups[i]:\n"
-  replace = "            for a in groups[i][1:]:\n"
-  models = "the first market of each group never traded"
-
-  [[target.mutant]]
-  id = "adjacent-groups-never-trade"
-  find = "        for j in range(i + 1, len(groups)):"
-  replace = "        for j in range(i + 2, len(groups)):"
-  models = "swaps between a group and the next one in the design left out"
+  models = "each row's recomputations centred on the mean over every row, not their own"
 
   [[target.mutant]]
   id = "the-inverse-index-starts-at-singletons"
   find = "    m = 2\n    while row >= math.comb(n, m):"
   replace = "    m = 1\n    while row >= math.comb(n, m):"
-  models = "a pool row read as if the pool held single markets, so swaps trade the wrong groups"
+  models = "a pool row read as if the pool held single markets, so a kick trades the wrong groups"
 
   [[target.mutant]]
   id = "one-block-is-accepted"
@@ -28384,6 +28342,156 @@ timeout = 900.0
   replace = "    if False:"
   models = "a pool missing groups, whose rows are not at column_index, read as if they were"
 
+  [[target.mutant]]
+  id = "the-design-is-its-own-far-design"
+  find = "    seen, out = {own}, []"
+  replace = "    seen, out = set(), []"
+  models = "the design counted among its own far designs, a difference of 0 whose interval has no width (Bayraksan and Morton 2006, Example 1)"
+
+  [[target.mutant]]
+  id = "a-repeated-design-is-counted-again"
+  find = "        seen.add(key)\n"
+  replace = ""
+  models = "a design two restarts return counted twice in the median"
+
+  [[target.mutant]]
+  id = "the-band-is-ignored"
+  find = "        if _cost(pool, key) - z <= width:"
+  replace = "        if True:"
+  models = "every other design read as a far design, however far above the design's cost"
+
+  [[target.mutant]]
+  id = "a-cheaper-design-is-left-out"
+  find = "        if _cost(pool, key) - z <= width:"
+  replace = "        if 0.0 <= _cost(pool, key) - z <= width:"
+  models = "a restart's design cheaper than the design left out of the band"
+
+  [[target.mutant]]
+  id = "the-band-is-not-clamped"
+  find = "    width = max(z - bound, 0.0)"
+  replace = "    width = z - bound"
+  models = "a bound above the design's rounded cost leaving a negative band that drops the tied and cheaper designs"
+
+  [[target.mutant]]
+  id = "an-infinite-bound-is-taken"
+  find = "    bound = _check_bound(bound)"
+  replace = "    bound = float(bound)"
+  models = "an infinite or NaN root bound read as a band with no error"
+
+  [[target.mutant]]
+  id = "the-noise-is-the-mean"
+  find = "    se = float(np.median(ses)) if"
+  replace = "    se = float(np.mean(ses)) if"
+  models = "the mean of the far designs' standard errors, which one far design with a large error moves"
+
+  [[target.mutant]]
+  id = "an-infinite-noise-is-kept"
+  find = "    se = float(np.median(ses)) if all(math.isfinite(s) for s in ses) else math.nan"
+  replace = "    se = float(np.median(ses))"
+  models = "an overflowed standard error giving an infinite gap that stops the search at its first design"
+
+  [[target.mutant]]
+  id = "no-far-design-is-a-noise-of-zero"
+  find = "        return DesignNoise(math.nan, block, B, 0, ())"
+  replace = "        return DesignNoise(0.0, block, B, 0, ())"
+  models = "no far design reported as a noise of 0, a resolution nothing measured"
+
+  [[target.mutant]]
+  id = "the-difference-drops-the-designs-groups"
+  find = "for g in plus] + [-float(R[at[g], b]) for g in minus])"
+  replace = "for g in plus])"
+  models = "the standard error of the far design's own groups, not of its difference from the design"
+
+  [[target.mutant]]
+  id = "the-difference-is-summed-term-by-term"
+  find = "        d = np.array([math.fsum([float(R[at[g], b]) for g in plus]"
+  replace = "        d = np.array([sum([float(R[at[g], b]) for g in plus]"
+  models = "refits that nearly cancel summed in order, losing the difference to rounding (invariant 9)"
+
+  [[target.mutant]]
+  id = "every-restart-kicks-alike"
+  find = "        start = kick(rows, n, NOISE_KICKS[r], np.random.default_rng(r))"
+  replace = "        start = kick(rows, n, NOISE_KICKS[0], np.random.default_rng(r))"
+  models = "every restart kicked by the smallest kick, so the restarts stay near one basin"
+
+  [[target.mutant]]
+  id = "the-restarts-share-their-draws"
+  find = "        start = kick(rows, n, NOISE_KICKS[r], np.random.default_rng(r))"
+  replace = "        start = kick(rows, n, NOISE_KICKS[r], np.random.default_rng(0))"
+  models = "every restart's swaps drawn from one generator state, so each kick extends the last"
+
+  [[target.mutant]]
+  id = "the-restarts-are-not-kicked"
+  find = "        start = kick(rows, n, NOISE_KICKS[r], np.random.default_rng(r))"
+  replace = "        start = np.asarray(rows, dtype=np.int64)"
+  models = "POPMUSIC restarted on the design itself, which returns the design and no far design"
+
+  [[target.mutant]]
+  id = "popmusic-runs-one-seed"
+  find = "start, paths, per, seed=r, work_limit=per_work,"
+  replace = "start, paths, per, seed=0, work_limit=per_work,"
+  models = "every restart's POPMUSIC visiting its clusters in one order"
+
+  [[target.mutant]]
+  id = "every-restart-takes-the-whole-budget"
+  find = "    per = max(1, int(node_limit) // R)"
+  replace = "    per = max(1, int(node_limit))"
+  models = "the restarts spending four POPMUSIC budgets, not one"
+
+  [[target.mutant]]
+  id = "every-restart-takes-the-whole-work-budget"
+  find = "    per_work = None if work_limit is None else max(1, work_limit // R)"
+  replace = "    per_work = None if work_limit is None else max(1, work_limit)"
+  models = "the restarts spending four POPMUSIC work budgets, not one"
+
+  [[target.mutant]]
+  id = "no-budget-still-restarts"
+  find = "    if node_limit == 0:\n        return Restarts((), (), 0, 0, 0.0)"
+  replace = "    if False:\n        return Restarts((), (), 0, 0, 0.0)"
+  models = "POPMUSIC off (a node budget of 0) still running four restarts of one node"
+
+  [[target.mutant]]
+  id = "a-negative-restart-budget-is-taken"
+  find = "    if isinstance(node_limit, (bool, np.bool_)) or not isinstance(node_limit, (int, np.integer)) or node_limit < 0:"
+  replace = "    if False:"
+  models = "a negative, fractional or boolean node budget passed on to POPMUSIC"
+
+  [[target.mutant]]
+  id = "the-restarts-work-limit-is-unchecked"
+  find = "    work_limit = vtree.check_work_limit(\"the restarts' work_limit\", work_limit)\n"
+  replace = ""
+  models = "a negative or fractional work budget passed on to POPMUSIC"
+
+  [[target.mutant]]
+  id = "the-restarts-threads-are-unchecked"
+  find = "    threads = vtree.check_threads(\"the restarts' threads\", threads)\n"
+  replace = ""
+  models = "threads of 0, a fraction or a bool taken as a thread count"
+
+  [[target.mutant]]
+  id = "threaded-restarts-are-not-counted"
+  find = "        progress[cover.P_TOTAL] += nodes"
+  replace = "        pass"
+  models = "the restarts run on threads missing from the progress total the caller watches"
+
+  [[target.mutant]]
+  id = "threaded-trees-write-the-progress-at-once"
+  find = "                                progress=None if parallel else progress)"
+  replace = "                                progress=progress)"
+  models = "trees on threads writing one progress array at once, and their nodes counted twice"
+
+  [[target.mutant]]
+  id = "a-kick-may-draw-one-group-twice"
+  find = "rng.choice(len(groups), size=2, replace=False)"
+  replace = "rng.choice(len(groups), size=2, replace=True)"
+  models = "a swap drawing one group twice, which trades a market with itself and changes nothing"
+
+  [[target.mutant]]
+  id = "a-bool-is-a-kick"
+  find = "    if isinstance(swaps, (bool, np.bool_)) or not isinstance(swaps"
+  replace = "    if not isinstance(swaps"
+  models = "swaps=True read as one swap"
+
 [[target]]
 name = "pangeo-noise-stop"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
@@ -28392,8 +28500,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stop-is-estimated-and-dropped"
-  find = "        gap = stop(rows_from)\n"
-  replace = "        stop(rows_from)\n"
+  find = "        gap, z_from, rows_from = stop(z_from, rows_from)\n"
+  replace = "        _, z_from, rows_from = stop(z_from, rows_from)\n"
   models = "the noise reported while the proof and the certificate close the gap asked for"
 
   [[target.mutant]]
@@ -28404,9 +28512,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-noise-is-the-unimproved-starts"
-  find = "        z_from, rows_from = improve_start(z_from, rows_from)\n        gap = stop(rows_from)"
-  replace = "        gap = stop(rows_from)\n        z_from, rows_from = improve_start(z_from, rows_from)"
-  models = "the noise estimated on the start before POPMUSIC, not on the design the proof starts from"
+  find = "        z_from, rows_from = improve_start(z_from, rows_from)\n        gap, z_from, rows_from = stop(z_from, rows_from)"
+  replace = "        gap, z_from, rows_from = stop(z_from, rows_from)\n        z_from, rows_from = improve_start(z_from, rows_from)"
+  models = "the restarts kicked from the start before POPMUSIC, not from the design the proof starts from"
 
   [[target.mutant]]
   id = "a-larger-asked-gap-is-dropped"
@@ -28415,22 +28523,58 @@ timeout = 900.0
   models = "mip_abs_gap larger than the noise gap lowered to it"
 
   [[target.mutant]]
-  id = "a-design-proved-early-reports-no-noise"
-  find = "        if noise_block is not None and \"noise_se\" not in info:\n            stop("
-  replace = "        if False:\n            stop("
-  models = "a design the quick search proved reported without its noise"
+  id = "a-cheaper-restart-design-is-not-adopted"
+  find = "        if rows_new is not rows_from:\n            z, rows = z_new, rows_new"
+  replace = "        if False:\n            z, rows = z_new, rows_new"
+  models = "a restart's design cheaper than the proof's start dropped, so the proof starts above it"
 
   [[target.mutant]]
-  id = "the-first-mips-design-reports-no-noise"
-  find = "    if noise_block is not None and info[\"search\"] != \"off\" and \"noise_se\" not in info:"
-  replace = "    if False:"
-  models = "a design the first MIP proved reported without its noise"
+  id = "the-restarts-ignore-popmusics-budget"
+  find = "node_limit=int(popmusic_node_limit),\n            work_limit=popmusic_work, threads=threads"
+  replace = "node_limit=cover.POPMUSIC_NODE_LIMIT,\n            work_limit=popmusic_work, threads=threads"
+  models = "the restarts run with POPMUSIC switched off"
+
+  [[target.mutant]]
+  id = "the-restarts-nodes-are-not-counted"
+  find = "        info[\"search_nodes\"] += rs.nodes\n"
+  replace = ""
+  models = "the restarts' nodes missing from search_nodes while the progress total counts them"
+
+  [[target.mutant]]
+  id = "the-restarts-work-is-not-counted"
+  find = "        count_work(\"noise_work\", rs.work)\n"
+  replace = ""
+  models = "the restarts' group visits missing from noise_work and search_work"
+
+  [[target.mutant]]
+  id = "a-design-proved-early-runs-the-restarts"
+  find = "            unmeasured()                              # proved before the proof began: no restarts"
+  replace = "            stop(Fraction(0), np.asarray(rows, dtype=np.int64))"
+  models = "a design the quick search proved restarted, on up to a POPMUSIC budget, for a noise no proof uses"
+
+  [[target.mutant]]
+  id = "a-design-proved-early-reports-nothing"
+  find = "            unmeasured()                              # proved before the proof began: no restarts"
+  replace = "            pass"
+  models = "a design the quick search proved reported without the stop's fields"
+
+  [[target.mutant]]
+  id = "the-first-mips-design-reports-nothing"
+  find = "        unmeasured()            # a search ran and the first MIP proved its design before any proof: no restarts"
+  replace = "        pass"
+  models = "a design the first MIP proved reported without the stop's fields"
 
   [[target.mutant]]
   id = "a-named-backend-reports-noise"
   find = "    if noise_block is not None and info[\"search\"] != \"off\" and \"noise_se\" not in info:"
   replace = "    if noise_block is not None and \"noise_se\" not in info:"
-  models = "a MIP backend with no search reporting a noise gap no search closed"
+  models = "a MIP backend with no search reporting a noise no search measured"
+
+  [[target.mutant]]
+  id = "the-unmeasured-gap-is-zero"
+  find = "        info.update(noise_se=math.nan, noise_gap=float(mip_abs_gap), noise_block=noise_block,"
+  replace = "        info.update(noise_se=math.nan, noise_gap=0.0, noise_block=noise_block,"
+  models = "an unmeasured noise reporting a gap of 0, not the gap the search closed"
 
   [[target.mutant]]
   id = "a-short-window-is-scored-first"
@@ -28439,10 +28583,40 @@ timeout = 900.0
   models = "a block the window cannot hold refused only after every group is scored"
 
   [[target.mutant]]
+  id = "noise-stopped-ignores-the-widened-gap"
+  find = "info[\"noise_stopped\"] = bool(found[\"search\"] == \"proved\" and gap[1] > asked\n"
+  replace = "info[\"noise_stopped\"] = bool(found[\"search\"] == \"proved\"\n"
+  models = "an exact proof, whose bounds are a few ulps apart, reported as stopped by a noise that widened nothing"
+
+  [[target.mutant]]
+  id = "noise-stopped-ignores-the-bounds"
+  find = "gap[1] > asked\n                                         and float(upper) - float(lower) > asked)"
+  replace = "gap[1] > asked)"
+  models = "a proof under the widened gap whose root bound closes the asked gap too, reported as stopped by the noise"
+
+  [[target.mutant]]
+  id = "noise-stopped-ignores-how-the-search-ended"
+  find = "info[\"noise_stopped\"] = bool(found[\"search\"] == \"proved\" and gap[1] > asked"
+  replace = "info[\"noise_stopped\"] = bool(gap[1] > asked"
+  models = "a certificate that ran out reported as stopped by the noise"
+
+  [[target.mutant]]
   id = "the-noise-is-not-logged"
-  find = "        say(\"noise: %.6g over the closest"
-  replace = "        (lambda *a: None)(\"noise: %.6g over the closest"
-  models = "verbose on and the noise stop not in the log"
+  find = "        say(\"noise: %.6g, the median standard error"
+  replace = "        (lambda *a: None)(\"noise: %.6g, the median standard error"
+  models = "verbose on and the noise not in the log"
+
+  [[target.mutant]]
+  id = "a-restart-is-not-logged"
+  find = "            report=lambda r, kick, x, nodes, work, secs: say("
+  replace = "            report=lambda r, kick, x, nodes, work, secs: (lambda *a: None)("
+  models = "verbose on and the restarts not in the log as they finish"
+
+  [[target.mutant]]
+  id = "an-unmeasured-noise-is-not-logged"
+  find = "        say(\"noise: not measured, the design was proved before the proof; absolute gap %.6g\", float(mip_abs_gap))"
+  replace = "        (lambda *a: None)(\"noise: not measured\", float(mip_abs_gap))"
+  models = "verbose on and an unmeasured noise not in the log"
 
 [[target]]
 name = "pangeo-noise-wiring"

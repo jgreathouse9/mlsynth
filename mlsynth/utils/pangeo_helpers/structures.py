@@ -240,11 +240,20 @@ class MipSolveReport:
         and the certificate, :func:`.vtree.search`), the count their work
         limits cap; None when no such stage ran.
     noise_se : float or None
-        With the noise stop (``noise_stop_block``), the design cost's resolution: the median jackknife standard error
-        of the cost difference to the design's closest neighbours (:mod:`.noise`); NaN when the design has no
-        neighbour. None without the stop, or when no search ran.
+        With the noise stop (``noise_stop_block``), the design cost's resolution: the median, over the design's far
+        designs (the designs POPMUSIC's restarts returned within the root bound's distance of the design's cost), of
+        the jackknife standard error of their cost difference from the design (:mod:`.noise`); NaN with no far
+        design, or when the design was proved before the proof began and no restart ran. None without the stop, or
+        when no search ran.
     noise_gap : float or None
         With the noise stop, the absolute gap the search closed: two noises, or ``requested_abs_gap`` when larger.
+    noise_designs : int or None
+        With the noise stop, the far designs ``noise_se`` is the median over.
+    noise_stopped : bool or None
+        With the noise stop, True when the search proved the design within ``noise_gap`` and its bounds do not
+        also prove it within the gap asked for: the noise, not the gap asked for, ended the run. False when the
+        gap asked for ended it (the noise did not widen it, a search or a MIP proved the design within it, the
+        design was proved before the proof began and the noise was not measured), or a certificate ran out.
     """
 
     backend: str
@@ -267,6 +276,8 @@ class MipSolveReport:
     search_work: Optional[int] = None
     noise_se: Optional[float] = None
     noise_gap: Optional[float] = None
+    noise_designs: Optional[int] = None
+    noise_stopped: Optional[bool] = None
 
     @classmethod
     def from_diagnostics(cls, d: Dict[str, Any]) -> "MipSolveReport":
@@ -289,6 +300,8 @@ class MipSolveReport:
             search_work=d.get("search_work"),
             noise_se=d.get("noise_se"),
             noise_gap=d.get("noise_gap"),
+            noise_designs=d.get("noise_designs"),
+            noise_stopped=d.get("noise_stopped"),
         )
 
 

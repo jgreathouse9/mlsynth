@@ -597,11 +597,12 @@ def run_pangeo(
         the result is the same for every count. None for the serial tree.
     noise_stop_block : int, optional
         With an integer, the exact path's proof and certify rounds stop at
-        the design cost's resolution, estimated by leaving out blocks of this
-        many estimation periods
+        the design cost's resolution, estimated against the design's far
+        designs by leaving out blocks of this many estimation periods
         (:func:`mlsynth.utils.pangeo_helpers.columns.solve_exact`,
         ``noise_block``; :mod:`mlsynth.utils.pangeo_helpers.noise`); each
-        arm's ``mip_reports`` entry carries ``noise_se`` and ``noise_gap``.
+        arm's ``mip_reports`` entry carries ``noise_se``, ``noise_gap``,
+        ``noise_designs`` and ``noise_stopped``.
         None, the default, leaves the search exact. The streamed search past
         the column limit and pairs do not take it.
     max_stratum_size : int, optional

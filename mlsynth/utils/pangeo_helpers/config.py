@@ -517,13 +517,19 @@ class PANGEOConfig(BaseModel):
                     "turn to estimate it (7 for a week of daily data, 1 for "
                     "weekly data). The noise is the median jackknife "
                     "standard error of the cost difference between the "
-                    "design and its closest two-market swaps; the proof and "
-                    "the certify rounds then stop once the design is within "
-                    "two of them of the optimum (a larger mip_abs_gap is "
-                    "kept), a difference the window cannot resolve. "
-                    "mip_reports carry noise_se and noise_gap. None (the "
-                    "default) leaves the search exact. Pairs (max_supergeo_"
-                    "size=1) have a closed form and no search.")
+                    "design and its far designs: the designs four POPMUSIC "
+                    "restarts from the design (kicked by 2, 4, 8 and 16 "
+                    "random two-market swaps, sharing POPMUSIC's budget) "
+                    "return within the root bound's distance of the "
+                    "design's cost. The proof and the certify rounds then "
+                    "stop once the design is within two noises of the "
+                    "optimum (a larger mip_abs_gap is kept), a difference "
+                    "the window cannot resolve; a restart's cheaper design "
+                    "starts the proof. With no far design the search stays "
+                    "exact. mip_reports carry noise_se, noise_gap, "
+                    "noise_designs and noise_stopped. None (the default) "
+                    "leaves the search exact. Pairs (max_supergeo_size=1) "
+                    "have a closed form and no search.")
     recency_decay: float = Field(
         default=0.97, gt=0.0, le=1.0,
         description="Geometric recency-weight decay for objective='weighted' "
