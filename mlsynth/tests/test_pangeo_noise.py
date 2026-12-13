@@ -612,6 +612,33 @@ def test_a_cheaper_design_the_probe_finds_starts_the_proof_and_not_the_restarts(
     assert sum(m.startswith("the proof starts from the probe's") for m in msgs) == 1
 
 
+def test_a_tie_between_the_probes_design_and_the_restarts_keeps_the_restarts(monkeypatch, caplog):
+    """The probe's design starts the proof only when it is cheaper than the restarts'; a tie keeps the restarts'.
+    On the panel whose probe runs out (seed 7) no restart improves on POPMUSIC's design, and the probe here hands
+    back the design it was given as a new array, as a tree that finds the same design again would: the same cost,
+    another array. The proof starts from the restarts' design, the log names no start of the probe's, and the run
+    is the one whose probe returned the array it was given."""
+    Y, idx = _panel(7, 20), np.arange(20)
+    chosen0, d0 = columns.solve_exact(idx, Y, 2, noise_block=4)
+    real, probes = columns._search_from, []
+
+    def fresh(*a, **kw):
+        res = real(*a, **kw)
+        if not probes:                                          # the first search from a design is the probe's
+            probes.append(res["search"])
+            res = {**res, "rows": np.array(res["rows"], dtype=np.int64, copy=True)}
+        return res
+    monkeypatch.setattr(columns, "_search_from", fresh)
+    with caplog.at_level("INFO", logger=columns.logger.name):
+        chosen, d = columns.solve_exact(idx, Y, 2, noise_block=4, verbose=True)
+    msgs = [r.getMessage() for r in caplog.records if r.name == columns.logger.name]
+    assert probes and probes[0] != "proved" and d0["noise_improved"] is False
+    assert not any(m.startswith("the proof starts from the probe's") for m in msgs)
+    assert sorted(_rows(chosen, idx)) == sorted(_rows(chosen0, idx))
+    assert (d["objective_value"], d["dual_bound"], d["search_work"]) == (
+        d0["objective_value"], d0["dual_bound"], d0["search_work"])
+
+
 def test_the_probe_also_runs_from_the_first_mips_design(monkeypatch):
     """The quick search holding no design and the first MIP held to one group and the seed groups: POPMUSIC
     improves the MIP's design, and the probe proves it before any restart."""
