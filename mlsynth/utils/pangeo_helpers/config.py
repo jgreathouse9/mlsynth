@@ -498,6 +498,17 @@ class PANGEOConfig(BaseModel):
                     "shared across its subproblems as popmusic_node_limit "
                     "is; it stops at whichever comes first. Deterministic. "
                     "None for no work limit.")
+    search_threads: Optional[int] = Field(
+        default=None, ge=1, strict=True,
+        description="Threads for the exact path's proof and certify rounds "
+                    "(groups larger than pairs). None, the default, runs "
+                    "the serial tree. An integer runs the tree as a queue "
+                    "of tasks in rounds whose schedule is fixed before each "
+                    "round starts, so the design, its bound and every count "
+                    "are the same for 1 thread as for 8; only the time "
+                    "changes. The rounds visit the tree in another order "
+                    "than the serial tree, so node counts differ from the "
+                    "default's, and the design can where two tie.")
     noise_stop_block: Optional[int] = Field(
         default=None, ge=1, strict=True,
         description="Stops the exact path's search (groups larger than "

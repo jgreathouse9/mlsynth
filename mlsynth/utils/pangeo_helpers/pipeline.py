@@ -524,6 +524,7 @@ def run_pangeo(
     search_work_limit: Optional[int] = None,
     certify_work_limit: Optional[int] = None,
     popmusic_work_limit: Optional[int] = None,
+    search_threads: Optional[int] = None,
     max_stratum_size: Optional[int] = None,
     seed_exact_search: bool = True,
     compare_unstratified: bool = False,
@@ -590,6 +591,10 @@ def run_pangeo(
         make (:func:`mlsynth.utils.pangeo_helpers.vtree.search` counts them),
         each stage stopping at whichever of its node and work limits comes
         first; None for no work limit.
+    search_threads : int, optional
+        Threads for the exact path's proof and certify rounds, run as
+        deterministic rounds (:func:`mlsynth.utils.pangeo_helpers.vtree.search`):
+        the result is the same for every count. None for the serial tree.
     noise_stop_block : int, optional
         With an integer, the exact path's proof and certify rounds stop at
         the design cost's resolution, estimated by leaving out blocks of this
@@ -754,6 +759,7 @@ def run_pangeo(
             search_work_limit=search_work_limit,
             certify_work_limit=certify_work_limit,
             popmusic_work_limit=popmusic_work_limit,
+            search_threads=search_threads,
             max_stratum_size=max_stratum_size,
             seed_exact_search=seed_exact_search,
             certify_past_column_limit=certify_past_column_limit,
@@ -789,7 +795,7 @@ def run_pangeo(
 
     rows_cache = []
     work_limits = dict(search_work_limit=search_work_limit, certify_work_limit=certify_work_limit,
-                       popmusic_work_limit=popmusic_work_limit)
+                       popmusic_work_limit=popmusic_work_limit, search_threads=search_threads)
 
     def cost_rows():
         """The rows the cost uses on the estimation window and on its two halves, built on first use."""
@@ -1145,6 +1151,7 @@ def run_pangeo(
             search_work_limit=search_work_limit,
             certify_work_limit=certify_work_limit,
             popmusic_work_limit=popmusic_work_limit,
+            search_threads=search_threads,
             certify_past_column_limit=certify_past_column_limit,
             verbose=verbose, borders=borders, spend_gap=spend_gap,
             budget=budget, budget_checked=True,
@@ -1332,6 +1339,7 @@ def _auto_select_q(
     search_work_limit: Optional[int] = None,
     certify_work_limit: Optional[int] = None,
     popmusic_work_limit: Optional[int] = None,
+    search_threads: Optional[int] = None,
     max_stratum_size: Optional[int] = None,
     seed_exact_search: bool = True,
     certify_past_column_limit: bool = True,
@@ -1368,6 +1376,7 @@ def _auto_select_q(
         search_work_limit=search_work_limit,
         certify_work_limit=certify_work_limit,
         popmusic_work_limit=popmusic_work_limit,
+        search_threads=search_threads,
         max_stratum_size=max_stratum_size,
         seed_exact_search=seed_exact_search,
         certify_past_column_limit=certify_past_column_limit,

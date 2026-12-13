@@ -167,6 +167,19 @@ _TABLE_MAX = 2 ** 40
 #: The work cap when there is none: the largest count the kernel holds.
 _WORK_NONE = np.iinfo(np.int64).max
 
+#: No path and no candidate set: the whole tree (:func:`_tree`).
+_NONE = np.zeros(0, dtype=np.int64)
+
+#: The round schedule (:func:`_rounds`, ``threads`` of :func:`search`) runs at most this many tasks a round, each for
+#: at most ROUND_CAP nodes of its own. Both are fixed, whatever the thread count, so the result is the same on any
+#: number of threads. Measured on seasonal Q = 2 arms from a design 2.9% to 3.5% above the optimum, 4 threads on 4
+#: cores, against the serial tree: at 16 tasks of 2,000 nodes 2.61 times as fast at 80 markets and 2.64 at 90; at 32
+#: of 5,000, 6.76 and 3.47; at 64 of 5,000, 3.90 at 90. From the optimum, at 16 of 2,000, 2.33 at 80 markets. A wider
+#: round keeps more threads busy (3.0 to 3.5 of 4) and, from a design above the optimum, reaches the optimum's
+#: subtree sooner, so it can place fewer nodes than the serial tree (0.45 of them at 80 markets, 0.88 at 90).
+ROUND_TASKS = 32
+ROUND_CAP = 5000
+
 
 
 def check_work_limit(name: str, value) -> Optional[int]:
@@ -176,6 +189,16 @@ def check_work_limit(name: str, value) -> Optional[int]:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 0:
         raise MlsynthConfigError(f"{name} must be a non-negative integer or None; got {value!r}.")
+    return int(value)
+
+
+def check_threads(name: str, value) -> Optional[int]:
+    """``value`` as a thread count for the round schedule (:func:`_rounds`): None (the serial tree) or a positive
+    int. Anything else raises :class:`~mlsynth.exceptions.MlsynthConfigError` naming ``name``."""
+    if value is None:
+        return None
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)) or value < 1:
+        raise MlsynthConfigError(f"{name} must be a positive integer, or None for the serial tree; got {value!r}.")
     return int(value)
 
 
@@ -668,13 +691,29 @@ def _grow(tkey, tdep, tval):  # pragma: no cover - compiled; tested directly
 
 @njit(cache=_CACHE, nogil=True)
 def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - compiled; checked through search
-          fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart, work_limit):
+          fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart, work_limit, path, allow):
     """Depth-first search with a volume bound at every node, pruned at the incumbent's gap target
     (:func:`.cover.gap_target` with ``rel`` and ``ab``), and a covered-set table of at most ``tcap`` sets from
     ``tstart`` slots, stopping before it places a node once ``node_limit`` nodes are placed or its work has reached
     ``work_limit`` group visits (the groups each bounded node's volume step prices and its bound pass reads, and the
-    open groups scanned to build each child's list). Returns (status, best, design positions, nodes, lowest leaf
-    lower bound, work)."""
+    open groups scanned to build each child's list).
+
+    ``path`` and ``allow`` make the tree a task of the round schedule (:func:`_rounds`); both empty, it is the whole
+    tree. At depth d below ``len(path)`` the only group tried is ``path[d]``, when the node still holds it open, so
+    the path's nodes are bounded, and their groups fixed out, as the whole tree bounds them. At the path's end the
+    groups tried are those of ``allow`` still open (every candidate when ``allow`` is empty). The groups of
+    ``allow`` were the candidates left at that node when the task was cut, so each holds the unit the node branched
+    on then, and every cover below the node that the task stands for uses one of them. They are taken from the open
+    groups, not from the candidates of the unit the node branches on now: under a lower incumbent the node fixes
+    out more groups and the unit in the fewest of them can be another one, and filtering by that unit loses covers.
+    The forced steps are replayed whatever the limit: ``node_limit`` counts the nodes placed at and below the
+    path's end, and both limits are checked only there.
+
+    Returns (status, best, design positions, nodes, lowest leaf lower bound, work, replayed, fdep, fpath, foff,
+    fcand): ``nodes`` the nodes placed at and below the path's end and ``replayed`` those placed along it; and, when
+    the tree stops at a limit, its frontier, the subtrees it has not searched, deepest first (the order the tree
+    would have taken them in): entry q is the path ``fpath[q, :fdep[q]]`` and the candidates
+    ``fcand[foff[q]:foff[q + 1]]`` left at its end. The frontier is empty when the tree ends."""
     C, W = mem.shape
     Wd = gm.shape[1]
     D = n // 2 + 2
@@ -717,6 +756,11 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     best = best0
     tgt = _gap_target(best, rel, ab)
     lowest = np.inf
+    plen = path.size
+    allowed = np.zeros(C, dtype=np.int8)
+    for i in range(allow.size):
+        allowed[allow[i]] = 1
+    replayed = 0
     nodes = 0
     work = 0
     status = 0
@@ -744,12 +788,15 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 d -= 1
             if d < 0:
                 break
-            if nodes >= node_limit or work >= work_limit:
+            if d >= plen and (nodes >= node_limit or work >= work_limit):
                 status = 1
                 break
             a = cbuf[coff[d] + cpos[d]]
             cpos[d] += 1
-            nodes += 1
+            if d >= plen:
+                nodes += 1
+            else:
+                replayed += 1
             if nodes % every == 0:
                 prog[P_NODES] = nodes
                 prog[P_TOTAL] = base + nodes
@@ -898,7 +945,13 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
         m = 0
         for i in range(nopen[d]):
             j = buf[off[d] + i]
-            if _has(gm[j], g0):
+            if d < plen:                       # a forced step: the path's group, when the node holds it open
+                take = j == path[d]
+            elif d == plen and allow.size > 0: # the path's end: the candidates left to the task, still open
+                take = allowed[j] == 1
+            else:
+                take = _has(gm[j], g0)
+            if take:
                 rcj = clo[j]                   # its reduced cost at the node's multipliers (sigma is common to all)
                 for w in range(W):
                     uu = mem[j, w]
@@ -912,13 +965,103 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
         for i in range(m):
             cbuf[coff[d] + i] = tmp[order[i]]
         ncand[d] = m
-    return status, best, design[:dsize].copy(), nodes, lowest, work
+    fn = 0                                     # the frontier: each depth from the stop up to the path's end that
+    ftot = 0                                   # has candidates left
+    if status == 1:
+        for dd in range(d, plen - 1, -1):
+            if cpos[dd] < ncand[dd]:
+                fn += 1
+                ftot += ncand[dd] - cpos[dd]
+    fdep = np.empty(fn, dtype=np.int64)
+    fpath = np.empty((fn, D + 1), dtype=np.int64)
+    foff = np.zeros(fn + 1, dtype=np.int64)
+    fcand = np.empty(ftot, dtype=np.int64)
+    if status == 1:
+        q = 0
+        for dd in range(d, plen - 1, -1):
+            if cpos[dd] < ncand[dd]:
+                fdep[q] = dd
+                for e in range(dd):
+                    fpath[q, e] = chosen[e]
+                c0 = foff[q]
+                for i in range(cpos[dd], ncand[dd]):
+                    fcand[c0] = cbuf[coff[dd] + i]
+                    c0 += 1
+                foff[q + 1] = c0
+                q += 1
+    return status, best, design[:dsize].copy(), nodes, lowest, work, replayed, fdep, fpath, foff, fcand
+
+
+def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_limit, prog, kappa, rel, ab, tcap,
+            tstart, work_limit):
+    """The tree of :func:`_tree` searched as a queue of tasks in rounds, on ``threads`` threads: ``(status, best,
+    design positions, nodes, lowest leaf lower bound, work)`` as :func:`_tree` returns them.
+
+    A task is a path of groups and the candidates left at its end; the first is the whole tree. The open tasks are
+    kept in the order the serial tree would take them. Each round runs the first ``ROUND_TASKS`` of them (fewer when
+    less of the node limit is left than that), every one from the bound the round began with, for at most
+    ``ROUND_CAP`` nodes of its own and an equal share of what is left of both limits. When the round ends the
+    results are merged in task order: the lowest bound and its design are kept (the earlier task's on a tie), and a
+    task stopped by its cap is replaced, in place, by its frontier (:func:`_tree`). The search ends when no task is
+    left, and stops when a limit is reached.
+
+    Nothing a round runs depends on which thread ran what or when: the tasks, their bound and their limits are
+    fixed before the round starts, each task is a deterministic function of them, and the merge is in task order.
+    So the status, the design, the bounds, the nodes and the work are the same for every ``threads``; the threads
+    only run a round's tasks at once (the compiled tree releases the GIL). ``nodes`` counts the nodes the tasks
+    placed at and below their paths' ends, at most ``node_limit``; the nodes replayed along the paths are in
+    ``work`` alone. Every task has a progress array and a covered-set table of its own; ``prog`` is written after
+    each round (nodes, total and incumbent)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    tasks_max, cap_max = int(ROUND_TASKS), int(ROUND_CAP)
+    for name, value in (("ROUND_TASKS", tasks_max), ("ROUND_CAP", cap_max)):
+        if value < 1:
+            raise MlsynthConfigError(f"vtree.{name} must be at least 1; got {value}.")
+    base = float(prog[P_TOTAL])
+    tasks = [(_NONE, _NONE)]
+    best, design, lowest = float(best0), _NONE, np.inf
+    nodes = work = 0
+    status = 0
+
+    def run(task, bound, cap, wcap):
+        return _tree(mem, gm, clo, cup, n, k, pi0, s0, bound, T, fix, cap, cover.new_progress(), 1 << 62, kappa,
+                     rel, ab, tcap, tstart, wcap, task[0], task[1])
+
+    with ThreadPoolExecutor(max_workers=int(threads)) as pool:
+        while tasks:
+            left = int(node_limit) - nodes
+            if left <= 0 or work >= work_limit:
+                status = 1
+                break
+            wleft = work_limit - work
+            count = min(tasks_max, len(tasks), left, wleft)
+            cap = min(cap_max, left // count)
+            wcap = wleft if work_limit == _WORK_NONE else wleft // count
+            batch, tasks = tasks[:count], tasks[count:]
+            outs = list(pool.map(lambda task, b=best: run(task, b, cap, wcap), batch))
+            new = []
+            for st, up, pos, nd, low, wk, _, fdep, fpath, foff, fcand in outs:
+                nodes += int(nd)
+                work += int(wk)
+                if low < lowest:
+                    lowest = float(low)
+                if up < best:
+                    best, design = float(up), pos
+                if st == 1:
+                    for q in range(fdep.size):
+                        new.append((fpath[q, :fdep[q]].copy(), fcand[foff[q]:foff[q + 1]].copy()))
+            tasks = new + tasks
+            prog[P_NODES] = nodes
+            prog[P_TOTAL] = base + nodes
+            prog[P_INCUMBENT] = best
+    return status, best, design, nodes, lowest, work
 
 
 def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterations: Optional[int] = None,
            fix: bool = True, progress: Optional[np.ndarray] = None, kappa: Optional[float] = None,
            rel_gap: float = 0.0, abs_gap: float = 0.0, table_entries: Optional[int] = None,
-           work_limit: Optional[int] = None) -> CoverSearch:
+           work_limit: Optional[int] = None, threads: Optional[int] = None) -> CoverSearch:
     """Search the exact covers of the arm by the pool rows ``keep`` for one with at least ``k`` groups whose upper
     bound is below ``best_up``, bounding every node by the volume algorithm from ``root``'s duals (``pi``,
     ``sigma``), at most ``iterations`` steps a node (``ITERATIONS`` when None), dropping groups by reduced cost at
@@ -937,7 +1080,13 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     20 to 600 thousand (60 microseconds to 110 milliseconds a node on the 174-geo Trimmed Match data), so a node cap
     alone does not bound the time and this does. The tree stops before it places a node once either cap is reached,
     so a tree stopped by its work is the tree stopped by a node cap at the nodes it placed; the status is then
-    ``"node_limit"`` as well. The count is the same on any machine."""
+    ``"node_limit"`` as well. The count is the same on any machine.
+
+    ``threads`` (None for the serial tree) searches the tree in rounds of tasks on that many threads
+    (:func:`_rounds`). The result is the same for every thread count, 1 included, and differs from the serial
+    tree's in the order the nodes are placed: a search that ends returns a design of the same cost, and a search
+    stopped by a limit can hold another design. A work limit then caps the rounds' work between rounds, so the
+    work reported can pass it by one round's."""
     if int(node_limit) < 0:
         raise MlsynthConfigError(f"node_limit must be non-negative; got {node_limit}.")
     steps = ITERATIONS if iterations is None else int(iterations)
@@ -956,6 +1105,7 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
         raise MlsynthConfigError(f"table_entries must be from 0 to 2**40; got {tcap}.")
     lim = check_work_limit("work_limit", work_limit)
     wlim = _WORK_NONE if lim is None else min(lim, _WORK_NONE)
+    threads = check_threads("threads", threads)
     prog = cover.new_progress() if progress is None else progress
     base = float(prog[cover.P_TOTAL])
     prog[cover.P_SEARCHES] += 1.0
@@ -971,12 +1121,15 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     else:
         n = int(pool.unit_indices.size)
         mem = np.ascontiguousarray(pool.members[keep], dtype=np.int64)
-        st, upper, pos, nodes, lowest, work = _tree(
-            mem, _group_masks(mem, _words(n)), np.ascontiguousarray(pool.cost_lo[keep], dtype=float),
-            np.ascontiguousarray(pool.cost_up[keep], dtype=float), n, int(k),
-            np.ascontiguousarray(root.pi, dtype=float), float(max(root.sigma, 0.0)), float(best_up), steps,
-            bool(fix), int(node_limit), prog, max(int(PROGRESS_EVERY), 1), kap, float(rel_gap), float(abs_gap), tcap,
-            int(TABLE_START), wlim)
+        args = (mem, _group_masks(mem, _words(n)), np.ascontiguousarray(pool.cost_lo[keep], dtype=float),
+                np.ascontiguousarray(pool.cost_up[keep], dtype=float), n, int(k),
+                np.ascontiguousarray(root.pi, dtype=float), float(max(root.sigma, 0.0)), float(best_up), steps,
+                bool(fix), int(node_limit), prog)
+        tail = (kap, float(rel_gap), float(abs_gap), tcap, int(TABLE_START), wlim)
+        if threads is None:
+            st, upper, pos, nodes, lowest, work = _tree(*args, max(int(PROGRESS_EVERY), 1), *tail, _NONE, _NONE)[:6]
+        else:
+            st, upper, pos, nodes, lowest, work = _rounds(threads, *args, *tail)
         res = CoverSearch("node_limit" if st else "proved", keep[pos], float(upper),
                           float(min(cover.gap_target(float(upper), float(rel_gap), float(abs_gap)), lowest)),
                           int(nodes), stage="volume", work=int(work))

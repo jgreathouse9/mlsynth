@@ -334,6 +334,19 @@ default, None for none). A stage stopped by its work limit goes on as one
 stopped by its node limit, and the count is deterministic, not seconds. The
 window to week 48 stays inside all three limits; each stage's visits are
 reported on the solve report (``search_work``).
+``search_threads`` runs the proof and the certify rounds on several threads.
+The tree is searched as a queue of tasks, each a partial design and the
+groups left to try below it. A round runs the first 32 tasks at once, every
+one from the best design known when the round began and for at most 5,000
+nodes, and then merges their results in queue order. Nothing in a round
+depends on which thread ran which task, so the design, its bound and every
+count are the same on 1 thread as on 8, and only the time changes. On
+simulated seasonal panels with :math:`Q=2` and four cores, the proof from
+POPMUSIC's design took 28.7 s on the serial tree at 80 geos and 13.6, 7.6
+and 5.0 s on 1, 2 and 4 threads; at 90 geos it took 116.6 s on the serial
+tree and 105.1, 56.0 and 32.3 s. The default, None, is the serial tree. The
+rounds visit the tree in another order, so their node counts differ from the
+serial tree's, and where two designs tie they can return the other.
 ``verbose=True`` logs the search as it runs: a line as each stage ends (the
 scoring, the root LP, the quick and window searches, POPMUSIC, the proof, the
 certify rounds, each MIP) and, every two seconds while a search runs, its
