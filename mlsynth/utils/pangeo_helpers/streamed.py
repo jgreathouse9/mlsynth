@@ -183,7 +183,8 @@ def _pass(mode, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, 
 def _collect(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
              apart, sep, spend, tau, blocked, G, Nt, sg, kapt, amt, eta, unit, skip, pi, sigma, thr, gwidth, size):
     """Every group whose rigorous reduced cost is at most ``thr`` (``size`` of them), in enumeration order, as
-    :func:`.columns._score_all` lays a pool out, with its row of the complete pool and its reduced cost."""
+    :func:`.columns._score_all` lays a pool out, with its row of the complete pool and its reduced cost, the count
+    collected, and the splits admitted and scored by the rule (:func:`.columns._score_group_skip`)."""
     hi = min(2 * Q, n)
     width = max(hi, 1)
     g = np.empty(width, np.int64)
@@ -236,7 +237,7 @@ def _collect(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot
             g[j] += 1
             for i in range(j + 1, m):
                 g[i] = g[i - 1] + 1
-    return members, cost, cost_lo, cost_up, side_a, full, rcs, out
+    return members, cost, cost_lo, cost_up, side_a, full, rcs, out, sscr[8]
 
 
 @njit(cache=_CACHE)
@@ -415,7 +416,7 @@ def survivors(scorer: Scorer, root: RootLP, thr: float) -> Tuple[ColumnPool, Roo
     """The groups whose rigorous reduced cost is at most ``thr``, as a pool (``complete`` False, ``full_rows`` their
     rows of the complete pool) and the root restricted to them (its reduced costs theirs, its bound the arm's)."""
     size = 0 if thr == -math.inf else count_at(scorer, root, thr)
-    members, cost, lo, up, side, full, rcs, out = _collect(
+    members, cost, lo, up, side, full, rcs, out, _ = _collect(
         scorer.n, *scorer.args, np.asarray(root.pi, dtype=float), float(root.sigma), float(thr), scorer.gwidth,
         size)
     side = columns._split_shape(members, side, scorer.max_size)        # a blocked group reads as its first split

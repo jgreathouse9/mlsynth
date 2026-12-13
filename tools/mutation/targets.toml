@@ -36421,3 +36421,9 @@ timeout = 900.0
   find = "        if _uses_rule(skip, tabs[0], m):\n"
   replace = "        if False:\n"
   models = "the rows a streamed root scores taken through the full scorer, every split"
+
+  [[target.mutant]]
+  id = "streamed-collection-never-skips"
+  find = "    out = 0\n    total = 0\n    for m in range(2, hi + 1):\n        rule = _uses_rule(skip, tabs[0], m)\n"
+  replace = "    out = 0\n    total = 0\n    for m in range(2, hi + 1):\n        rule = False\n"
+  models = "the groups a streamed root collects under a reduced-cost threshold scored by the full scorer, every split"

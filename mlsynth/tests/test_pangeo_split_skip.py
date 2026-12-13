@@ -847,8 +847,8 @@ def test_the_streamed_scorer_skips_and_agrees(monkeypatch):
     stats = out[True][0][7]                         # a pass reports the splits admitted and scored
     assert 0 < stats[1] < stats[0] / 3
     assert out[False][0][7][0] == 0 and out[False][0][7][1] == 0
-    rows = out[True][2][3]                          # and so does a scoring of rows: the groups of four to six
-    assert 3 <= rows[1] < rows[0] / 3
+    by_rows = out[True][2][3]                       # and so does a scoring of rows: the groups of four to six
+    assert 3 <= by_rows[1] < by_rows[0] / 3
     assert out[False][2][3][0] == 0 and out[False][2][3][1] == 0
     for a, b in zip(out[True][0][:2], out[False][0][:2]):
         assert _same(np.asarray(a), np.asarray(b))
@@ -856,3 +856,40 @@ def test_the_streamed_scorer_skips_and_agrees(monkeypatch):
     assert _same(np.float64(out[True][1][4]), np.float64(out[False][1][4]))
     for a, b in zip(out[True][2][:3], out[False][2][:3]):
         assert _same(a, b)
+    groups = [tuple(int(p) for p in r if p >= 0) for r in rows]
+    for a, b in zip(sc.score(groups), out[False][2][:3]):
+        assert _same(a, b)
+
+
+@pytest.mark.parametrize("bordered", [False, True])
+def test_the_streamed_collection_skips_and_agrees(bordered, monkeypatch):
+    # survivors(): every group whose rigorous reduced cost is at most a threshold, in the pool's order, with its row
+    # of the complete pool. Scored by the rule, every field of every group collected is what scoring every split
+    # gives, at a threshold that takes every group and at one that takes half; with borders, the scorer first finds
+    # the cost a group that cannot split takes
+    Y = _panel("factor", n=9, T=16, seed=93)
+    rng = np.random.default_rng(94)
+    pi = rng.normal(size=9) * 1e5
+    borders = None
+    if bordered:
+        b = rng.uniform(size=(9, 9)) < 0.3
+        b = b | b.T
+        np.fill_diagonal(b, False)
+        borders = b
+    out = {}
+    for on in (True, False):
+        monkeypatch.setattr(C, "SKIP_SPLITS", on)
+        sc = S.Scorer(np.arange(9), Y, 3, borders=borders)
+        assert bool(sc.args[-1]) == on
+        size = int(sc.groups)
+        every = S._collect(9, *sc.args, pi, 0.0, np.inf, sc.gwidth, size)
+        assert every[7] == size
+        thr = float(np.median(every[6]))
+        out[on] = (every, S._collect(9, *sc.args, pi, 0.0, thr, sc.gwidth, size))
+    for on_run, off_run in zip(out[True], out[False]):
+        assert on_run[7] == off_run[7] > 0
+        for a, b in zip(on_run[:7], off_run[:7]):
+            assert _same(a[:on_run[7]], b[:off_run[7]])
+        counts = on_run[8]                          # the splits admitted and scored, as a pass reports them
+        assert 0 < counts[1] < counts[0] / (1 if bordered else 3)   # borders refuse most splits before the rule
+        assert off_run[8][0] == 0 and off_run[8][1] == 0
