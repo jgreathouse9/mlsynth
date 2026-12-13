@@ -300,7 +300,8 @@ class Scorer:
                 k["sw"], k["Cc"], k["sc"], k["om"], k["has_cov"], u, k["tot"], k["tot_err"], k["k1t"],
                 k["g_s"], k["g_mu"], k["g_c"], k["gam"], apart, sep, spend, tau)
         gram = columns._gram_args(columns._gram_data(
-            k["A"], u, self.width, columns.SKIP_SPLITS and objective == "ss_res" and cov is None))
+            k["A"], u, self.width, columns.SKIP_SPLITS and objective == "ss_res" and cov is None
+            and columns._rule_reaches(self.width, self.max_size)))
         self.gwidth = _gamma(self.width + 3)          # as columns._rc_lower: the pool's width + 3
         self.blocked = math.inf
         if sep or tau >= 0.0:

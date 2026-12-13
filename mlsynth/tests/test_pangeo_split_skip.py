@@ -197,6 +197,51 @@ def _exact_form(G, g, m, mask, u) -> tuple:
 
 # --- smoke ------------------------------------------------------------------------------------------------------------
 
+
+# --- the rule's reach: no Gram data where no group has SKIP_MIN_SPLITS splits ----------------------------------------
+
+def _split_count(m, Q):
+    """The splits of a group of m markets into halves of at most Q, counted by the halves' sizes."""
+    return sum(math.comb(m - 1, a - 1) for a in range(1, min(Q, m - 1) + 1) if m - a <= Q)
+
+
+@pytest.mark.parametrize("Q", [1, 2, 3, 4, 5])
+def test_the_rule_reaches_a_width_exactly_when_a_group_has_enough_splits(Q):
+    for width in range(0, 2 * Q + 1):
+        want = any(_split_count(m, Q) >= C.SKIP_MIN_SPLITS for m in range(3, width + 1))
+        assert C._rule_reaches(width, Q) is want, (width, Q)
+
+
+def _counting_gram(monkeypatch):
+    calls = []
+    real = C._gram
+    monkeypatch.setattr(C, "_gram", lambda *a: calls.append(1) or real(*a))
+    return calls
+
+
+@pytest.mark.parametrize("n, Q, built", [(8, 2, False), (8, 1, False), (3, 3, False), (4, 3, True), (8, 3, True)])
+def test_the_gram_data_is_built_only_where_the_rule_can_run(n, Q, built, monkeypatch):
+    """At Q = 2 every group has at most three splits, and with three markets at most three, so the rule never runs
+    and the Gram data are not built; the pool is the one scoring every split gives either way."""
+    calls = _counting_gram(monkeypatch)
+    Y = np.random.default_rng(5).normal(size=(n, 12)).cumsum(axis=1)
+    pool = C.score_columns(np.arange(n), Y, Q)
+    assert bool(calls) is built
+    monkeypatch.setattr(C, "SKIP_SPLITS", False)
+    off = C.score_columns(np.arange(n), Y, Q)
+    for a, b in zip((pool.members, pool.cost, pool.cost_lo, pool.cost_up, pool.side_a),
+                    (off.members, off.cost, off.cost_lo, off.cost_up, off.side_a)):
+        np.testing.assert_array_equal(a, b)
+
+
+def test_the_streamed_scorer_builds_no_gram_data_where_the_rule_cannot_run(monkeypatch):
+    calls = _counting_gram(monkeypatch)
+    Y = np.random.default_rng(6).normal(size=(9, 12)).cumsum(axis=1)
+    S.Scorer(np.arange(9), Y, 2)
+    assert calls == []
+    S.Scorer(np.arange(9), Y, 3)
+    assert calls == [1]
+
 def test_score_columns_returns_the_pool_without_skipping(monkeypatch):
     Y = _panel("gauss", n=9, T=20)
     on = C.score_columns(np.arange(9), Y, 3)

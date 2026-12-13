@@ -36380,6 +36380,18 @@ timeout = 900.0
   replace = "SKIP_MIN_SPLITS = 3\n"
   models = "the rule run on groups of three splits, where it costs about what the splits it saves would"
 
+  [[target.mutant]]
+  id = "gram-data-built-where-the-rule-cannot-run"
+  find = "\"ss_res\" and cov is None\n                    and _rule_reaches(width, int(max_size)))\n"
+  replace = "\"ss_res\" and cov is None)\n"
+  models = "the Gram data built for every arm, at Q = 2 too, where no group has four splits and the rule never runs"
+
+  [[target.mutant]]
+  id = "reach-counts-halves-over-q"
+  find = "for a in range(1, min(Q, m - 1) + 1) if m - a <= Q) >= SKIP_MIN_SPLITS"
+  replace = "for a in range(1, min(Q, m - 1) + 1)) >= SKIP_MIN_SPLITS"
+  models = "the reach counting splits whose half B has more than Q markets, so the Gram data are built at Q = 2"
+
 [[target]]
 name = "pangeo-split-skip-streamed"
 module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
@@ -36388,9 +36400,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "streamed-never-skips"
-  find = "            k[\"A\"], u, self.width, columns.SKIP_SPLITS and objective == \"ss_res\" and cov is None))\n"
+  find = "            k[\"A\"], u, self.width, columns.SKIP_SPLITS and objective == \"ss_res\" and cov is None\n            and columns._rule_reaches(self.width, self.max_size)))\n"
   replace = "            k[\"A\"], u, self.width, False))\n"
   models = "the streamed scorer handed inactive Gram data, so every pass past the column limit scores every split"
+
+  [[target.mutant]]
+  id = "streamed-gram-data-where-the-rule-cannot-run"
+  find = "cov is None\n            and columns._rule_reaches(self.width, self.max_size)))\n"
+  replace = "cov is None))\n"
+  models = "the streamed scorer building the Gram data at Q = 2, where the rule never runs"
 
   [[target.mutant]]
   id = "streamed-pass-never-skips"

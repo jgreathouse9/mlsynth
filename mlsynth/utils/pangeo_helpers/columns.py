@@ -62,7 +62,8 @@ group needs only its cheapest split and the least of its splits' lower bounds. F
 covariates, the scorer bounds each admitted split's exact cost from below from the Gram matrix of the paths, at most
 m(m + 1) / 2 products a split, scores the splits in increasing order of the bound's estimate, and stops at the first
 split the rule below rules out. The pool is the one scoring every split gives, bit for bit. The rule runs on the groups
-with at least :data:`SKIP_MIN_SPLITS` splits; a group with three is scored whole, the cheaper way at that size.
+with at least :data:`SKIP_MIN_SPLITS` splits; a group with three is scored whole, the cheaper way at that size,
+and where no group has more (every group at Q = 2) the Gram data are not built (:func:`_rule_reaches`).
 
 The bound. Let v be any path (the scorer takes the markets' mean path) and :math:`\\tilde A_p = \\mathrm{fl}(A_p -
 v)`. A split's exact weights :math:`c^*` sum to zero, so :math:`\\sum_p c^*_p A_p = \\sum_p c^*_p (A_p - v)`: a path
@@ -919,6 +920,14 @@ def _scorer_scratch(width, T, Q, skip):
     return scr, tabs, sscr
 
 
+def _rule_reaches(width: int, Q: int) -> bool:
+    """Whether some group of 3 to ``width`` markets has at least :data:`SKIP_MIN_SPLITS` splits into halves of at most
+    ``Q`` markets, C(m - 1, a - 1) of them with half A of size a, so that the rule can run (:func:`_uses_rule`).
+    Without one, the Gram data are not built: at Q = 2 every group has at most three splits."""
+    return any(sum(math.comb(m - 1, a - 1) for a in range(1, min(Q, m - 1) + 1) if m - a <= Q) >= SKIP_MIN_SPLITS
+               for m in range(3, width + 1))
+
+
 @njit(cache=_CACHE, inline="always")
 def _uses_rule(skip, Km, m):
     """Whether groups of ``m`` markets are scored by the rule: on, and at least :data:`SKIP_MIN_SPLITS` splits."""
@@ -1215,7 +1224,8 @@ def score_columns(
     u = np.ones(n) if unit_weights is None else np.asarray(unit_weights, dtype=float)[idx]
     apart, sep = _borders_by_position(borders, idx, np.asarray(Ypre).shape[0])
     spend, tau = _spend_gap_by_position(spend_gap, idx, np.asarray(Ypre).shape[0])
-    gd = _gram_data(k["A"], u, width, SKIP_SPLITS and objective == "ss_res" and cov is None)
+    gd = _gram_data(k["A"], u, width, SKIP_SPLITS and objective == "ss_res" and cov is None
+                    and _rule_reaches(width, int(max_size)))
     members, cost, cost_lo, cost_up, side_a, _ = _score_all(
         n, int(max_size), _OBJECTIVES[objective], k["A"], k["Nu"], k["w"], k["use_w"], k["W"], k["sw"], k["Cc"],
         k["sc"], k["om"], k["has_cov"], u, k["tot"], k["tot_err"], k["k1t"], k["g_s"], k["g_mu"], k["g_c"],
