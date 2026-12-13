@@ -84,12 +84,22 @@ def test_the_default_design_is_the_exact_design_with_no_noise_reported():
 
 
 def test_the_stop_passes_its_block_and_reports_two_noises_as_its_gap():
+    """Twenty markets, whose quick search leaves the proof to run: the restarts find far designs, and the gap is
+    two noises."""
     from mlsynth.utils.pangeo_helpers import noise
-    Y = _walk(1)
+    Y = _walk(2, n=20)
     groups, rep = aa.design_report(Y, 24, noise_block=3)
     assert rep["noise_block"] == 3 and np.isfinite(rep["noise_se"]) and rep["noise_se"] > 0.0
     assert rep["noise_gap"] == pytest.approx(noise.NOISE_SES * rep["noise_se"])
     assert sorted(u for a, b in groups for u in a + b) == list(range(Y.shape[0]))
+
+
+def test_a_design_the_quick_search_proves_reports_its_block_and_no_noise():
+    """Ten markets: the quick search proves the design before any proof, so no restart runs, the noise is not
+    measured and the gap is the exact one."""
+    groups, rep = aa.design_report(_walk(1), 24, noise_block=3)
+    assert rep["noise_block"] == 3 and np.isnan(rep["noise_se"]) and rep["noise_gap"] == 0.0
+    assert sorted(u for a, b in groups for u in a + b) == list(range(10))
 
 
 def test_a_one_group_panel_has_no_noise_estimate_and_closes_the_exact_gap():

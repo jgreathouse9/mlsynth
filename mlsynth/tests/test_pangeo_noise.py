@@ -884,8 +884,8 @@ def test_the_restarts_refuse_a_budget_or_threads_that_are_not_counts(kw):
         noise.restarts(pool, root, k, 2, rows, _centred(Y, idx), **args)
 
 
-@pytest.mark.parametrize("bound", [math.nan, math.inf, -math.inf])
-def test_a_bound_that_is_not_finite_is_refused(bound):
+@pytest.mark.parametrize("bound", [math.nan, math.inf, -math.inf, None, "low", [1.0]])
+def test_a_bound_that_is_not_a_finite_number_is_refused(bound):
     Y, idx, pool, rows = _design(0, n=8)
     with pytest.raises(ValueError, match="bound"):
         noise.far_designs(pool, rows, [rows], bound)
