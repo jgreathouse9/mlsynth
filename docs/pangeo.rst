@@ -764,28 +764,135 @@ therefore reaches the optimum of :eq:`mip` in three steps
    window cannot tell apart. With ``noise_stop_block`` set to a block length
    :math:`L` (7 for daily data with a weekly cycle, 1 for weekly data), the
    search measures this for the design the proof starts from, after POPMUSIC
-   has improved it. Its neighbours are the designs one two-market swap away:
-   a market of one group traded for a market of another, each group keeping
-   its size. Each group keeps the split into halves it has on the whole
-   window, and the window's first :math:`B = \lfloor T/L \rfloor` blocks of
+   has improved it, against the designs that compete with it. Four restarts
+   kick the design by 2, 4, 8 and 16 random two-market swaps (a market of one
+   group traded for a market of another, each group keeping its size) and
+   improve each kicked design by POPMUSIC, on a quarter of POPMUSIC's budget
+   each. The design's far designs are the designs the restarts return, other
+   than the design and each counted once, whose cost is no further above the
+   design's than the root bound is below it; since the optimum lies between
+   the two, a far design is no further from the design than the optimum may
+   be. A restart's design cheaper than the design replaces it as the proof's
+   start. Each group keeps the split into halves it has on the whole window,
+   and the window's first :math:`B = \lfloor T/L \rfloor` blocks of
    :math:`L` consecutive periods are left out one at a time; every group's
-   gap is refit on the periods left and scaled to the whole window. Each
-   neighbour's cost difference is so recomputed :math:`B` times, and its
-   standard error is the spread of the :math:`B` recomputations about their
-   mean, scaled by :math:`(B-1)/B` (the jackknife; for a mean it is the
-   sample standard error). The design's noise is the median of these
-   standard errors over the tenth of its neighbours with the smallest cost
-   differences, the ones the search has to rule out. The proof and the
-   certify rounds then close an absolute gap of two noises (a larger
-   ``mip_abs_gap`` is kept), so the design returned is within two noises of
-   the optimum, and ``mip_reports`` carry ``noise_se`` and ``noise_gap``.
-   On the five GeoLift studies above, with blocks of seven days (eight
-   blocks of the 60 periods), the noise was 1.9 to 2.9% of the design's cost.
-   The five solves took 39 s with the stop against 258 s without it. Three
-   designs were the gap-0 design and two were 1.6% dearer, each within its
-   two noises. The slowest study, which reached the node cap without the
-   stop and returned a design certified within 1.38%, was proved within its
-   two noises in 29 s against 227 s.
+   gap is refit on the periods left and scaled to the whole window. Each far
+   design's cost difference from the design is so recomputed :math:`B`
+   times, over the groups the two do not share, and its standard error is
+   the spread of the :math:`B` recomputations about their mean, scaled by
+   :math:`(B-1)/B` (the jackknife; for a mean it is the sample standard
+   error). The design's noise is the median of these standard errors over
+   its far designs. The proof and the certify rounds then close an absolute
+   gap of two noises (a larger ``mip_abs_gap`` is kept), so the design
+   returned is within two noises of the optimum, and ``mip_reports`` carry
+   ``noise_se``, ``noise_gap``, ``noise_designs`` (the far designs) and
+   ``noise_stopped`` (True when the noise, not the gap asked for, ended the
+   run). With no far design the gap stays the one asked for, and the search
+   stays exact. On an arm of at most 16 markets POPMUSIC makes no pass, so
+   the far designs are the kicked designs that fall within the band.
+
+   The stop measures far designs because the designs a stopped proof leaves
+   unresolved are far from the design. On a seasonal arm of 120 markets
+   (:math:`Q=2`, 30 groups), six designs within 2.84 to 7.56% of the design
+   differed from it in 21 to 27 of their 30 groups, where a two-market swap
+   changes two. The stop first measured the swaps, the median standard error
+   over the tenth of a design's swaps with the smallest cost differences, and
+   that estimate was off in both directions: 1.60, 1.29, 2.54 and 1.36 times
+   the far designs' noise on seasonal arms of 40, 60 (random walk), 60
+   (AR(1)) and 120 markets, and 0.60, 0.58, 0.39 and 0.43 times it on GeoLift
+   A/A studies 6, 5, 15 and 28 (32 markets; study 4's restarts returned no
+   far design). Where it was too large the proof stopped early against a
+   resolution the window does not have; where it was too small the proof ran
+   on to separate designs the window cannot tell apart.
+
+   The restarts cost up to POPMUSIC's whole budget, so the stop saves time
+   only where the exact proof costs more than that. On nine arms (the five
+   GeoLift A/A studies above with blocks of seven days; seasonal arms of 40,
+   60 and 120 markets, 42 periods, blocks of one, the pipeline's design
+   budgets; one thread), seconds and the design's cost above the gap-0
+   design's:
+
+   .. list-table::
+      :header-rows: 1
+
+      * - arm
+        - gap 0
+        - far-design stop
+        - swap stop
+        - noise, far / swap (% of cost)
+      * - GeoLift 6
+        - 4.7
+        - 3.7 (0)
+        - 3.3 (0)
+        - 4.80 / 2.90
+      * - GeoLift 4
+        - 2.6
+        - 3.8 (0, no far design)
+        - 2.4 (0)
+        - not measured / 1.90
+      * - GeoLift 5
+        - 10.1
+        - 2.7 (0)
+        - 2.9 (+1.60%)
+        - 3.18 / 1.85
+      * - GeoLift 15
+        - 9.8
+        - 6.9 (0)
+        - 1.7 (0)
+        - 5.79 / 2.26
+      * - GeoLift 28
+        - 162.8 (node cap, certified within 1.38%)
+        - 18.1 (+1.55%)
+        - 19.9 (+1.55%)
+        - 5.34 / 2.30
+      * - seasonal 40
+        - 1.4
+        - 1.9 (+0.28%)
+        - 1.3 (+2.06%)
+        - 10.10 / 16.15
+      * - seasonal 60
+        - 15.9
+        - 45.3 (+0.73%)
+        - 13.2 (+0.73%)
+        - 8.51 / 10.96
+      * - seasonal 60, AR(1)
+        - 8.5
+        - 28.2 (0)
+        - 6.3 (+0.80%)
+        - 6.72 / 17.07
+      * - seasonal 120
+        - 480.8 (budget, certified within 5.11%)
+        - 158.9 (+4.17%)
+        - 94.2 (+4.17%)
+        - 4.94 / 6.74
+
+   Every stopped design is within its two noises of the optimum. On three
+   arms the far-design stop returned a cheaper design than the swap stop: the
+   optimum on GeoLift study 5 and the 60-market AR(1) arm, where the swap
+   stop's designs were 1.60 and 0.80% above it, and a design 0.28% above it
+   on the 40-market arm, against 2.06%. The restarts took 0.3 to 11 s on the
+   GeoLift studies, 22 to 32 s on the 60-market arms and 66 s on the
+   120-market arm, where they spent POPMUSIC's whole work budget. On the two
+   slow arms the stop pays: GeoLift study 28 in 18.1 s against 162.8 s, the
+   120-market arm in 158.9 s against 480.8 s. On the 60-market arms the
+   exact proof is cheap, 354 and 143 million group visits against 2.63 and
+   1.70 billion for the four restarts, and the stop costs time: 45.3 and
+   28.2 s against 15.9 and 8.5 s. Over the nine arms the far-design stop
+   took 270 s, the swap stop 146 s and the gap-0 solves 697 s. The stop is
+   for arms whose exact solve takes minutes.
+
+   With ``search_threads=4`` the four restarts run at once, with the same
+   designs and noises: 5.3 s on GeoLift study 28 and 29.1 s on the 120-market
+   arm, against 10.9 and 66.3 s on one thread. There the stopped solves took
+   11.9 and 128.7 s, and the gap-0 solves 89.0 and 286.4 s.
+
+   On small arms the stop does not pay. On random-walk panels of 20, 24 and
+   28 markets (16 and 24 periods, blocks of 2 and 4, twelve panels each) the
+   restarts found far designs on 41 of the 72 panels and the stop ended each
+   of those proofs, every stopped design was the optimum, and every panel
+   took longer with the stop: 15.8 s in all against 5.3 s exact. Summed over
+   each set of twelve panels, the exact proofs did 0.3 to 5.2 million group
+   visits and the restarts 171 to 417 million.
 
 The LP bound is weak on this problem: on the seasonal panels below it lies 14
 to 33% under the optimum. At 20 geos and :math:`Q=3`, without the cut on

@@ -3619,6 +3619,93 @@ Items:
 
    Every stopped design is within its two noises of the optimum. Study 4 gains
    little: its gap-0 proof takes 4 s and the stop removes 2.5% of its nodes.
+
+   Replaced (2026-12-13, branch `claude/pangeo-far-noise`): the noise of far
+   designs, not of swaps. A proof stopped at a gap leaves unresolved the
+   designs within the gap of the optimum, and on the 120-market seasonal arm
+   six such designs (2.84 to 7.56% above the design) differed from it in 21 to
+   27 of its 30 groups, where a swap changes two. The swap estimate was off in
+   both directions against the far designs' noise: 1.60, 1.29, 2.54 and 1.36
+   times it on the seasonal arms of 40, 60 (random walk), 60 (AR(1)) and 120
+   markets, 0.60, 0.58, 0.39 and 0.43 times it on studies 6, 5, 15 and 28.
+   Sample average approximation frames the quantity: whether a sample ranks
+   two solutions turns on the variance of their difference (Kleywegt, Shapiro
+   and Homem-de-Mello, SIAM J. Optim. 12 (2002), Proposition 2.2 and
+   (2.19)-(2.21), p. 484), and a candidate compared with itself has an
+   interval of no width (Bayraksan and Morton, Math. Program. B 108 (2006),
+   p. 502); `noise.py`'s docstring cites the four papers at theorem and page,
+   with the conditions a panel does not meet.
+
+   The build: four restarts kick the design by 2, 4, 8 and 16 random
+   two-market swaps and improve each by POPMUSIC on a quarter of its node and
+   work budgets (on `search_threads` threads when set). The far designs are
+   the designs they return, other than the design and each once, whose cost
+   is no further above the design's than the root bound is below it. The
+   noise is the median of their jackknife standard errors, each difference
+   summed exactly over the groups the two designs do not share, and the
+   proof and the certify rounds close an absolute gap of two noises. A
+   restart's cheaper design starts the proof. With no far design the gap
+   stays the one asked for, and a design proved before the proof begins (by
+   the quick search or the first MIP) is returned with no restarts and the
+   noise not measured. `mip_reports` carry `noise_designs` and
+   `noise_stopped` (True when the noise, not the gap asked for, ended the
+   run); `noise_neighbours` is gone.
+
+   Measured end to end, one solve a process after a warm-up, one thread
+   (seconds, and the design's cost above the gap-0 design's; the GeoLift
+   studies on their first 60 periods with blocks of seven days, the seasonal
+   arms on 42 periods with blocks of one and the pipeline's design budgets;
+   the swap stop is main at 1a5d54762):
+
+   | arm | gap 0 | far-design stop | swap stop | noise, far / swap (% of cost) |
+   | --- | --- | --- | --- | --- |
+   | GeoLift 6 | 4.7 | 3.7 (0) | 3.3 (0) | 4.80 / 2.90 |
+   | GeoLift 4 | 2.6 | 3.8 (0, no far design) | 2.4 (0) | not measured / 1.90 |
+   | GeoLift 5 | 10.1 | 2.7 (0) | 2.9 (+1.60%) | 3.18 / 1.85 |
+   | GeoLift 15 | 9.8 | 6.9 (0) | 1.7 (0) | 5.79 / 2.26 |
+   | GeoLift 28 | 162.8 (node cap, certified 1.38%) | 18.1 (+1.55%) | 19.9 (+1.55%) | 5.34 / 2.30 |
+   | seasonal 40 | 1.4 | 1.9 (+0.28%) | 1.3 (+2.06%) | 10.10 / 16.15 |
+   | seasonal 60 | 15.9 | 45.3 (+0.73%) | 13.2 (+0.73%) | 8.51 / 10.96 |
+   | seasonal 60, AR(1) | 8.5 | 28.2 (0) | 6.3 (+0.80%) | 6.72 / 17.07 |
+   | seasonal 120 | 480.8 (budget, certified 5.11%) | 158.9 (+4.17%) | 94.2 (+4.17%) | 4.94 / 6.74 |
+   | total | 697 | 270 | 146 | |
+
+   - Every stopped design is within its two noises of the optimum. The far
+     stop returned a cheaper design than the swap stop on three arms: the
+     optimum on study 5 and the AR(1) arm (the swap stop's designs 1.60 and
+     0.80% above it), and 0.28% above it on the 40-market arm against 2.06%.
+     On study 5 a restart found the optimum 1.58% below POPMUSIC's design.
+   - It is slower than the swap stop on most arms, and slower than gap 0
+     where the proof is cheap. The restarts took 0.3 to 10.9 s on GeoLift,
+     21.6 and 32.1 s on the 60-market arms and 66.3 s at 120 markets (the
+     whole work budget). On the 60-market arms the gap-0 proof did 354 and
+     143 million group visits and the restarts 2.63 and 1.70 billion. On
+     study 4 the restarts found no far design, so they were cost alone.
+   - The restarts did 0.37 to 31 times the group visits spent finding the
+     proof's start (the quick search and POPMUSIC; a MIP's work is not
+     counted), so the start's cost does not predict theirs.
+   - The certificates are wider: the far stop's designs are certified within
+     6.4 to 15.0% (study 4, with no far design, is exact), the swap stop's
+     within 3.7 to 16.5%, and the gap-0 designs within 0 to 5.11% (two of
+     them stopped by a budget).
+   - On four threads (`search_threads=4`) the restarts run at once, with the
+     same designs and noises: 5.3 s on study 28 and 29.1 s at 120 markets,
+     against 10.9 and 66.3 s. The stopped solves took 11.9 and 128.7 s, the
+     gap-0 solves 89.0 and 286.4 s (certified within 1.38 and 4.71%).
+   - Small arms do not pay. On random-walk panels of 20, 24 and 28 markets
+     (16 and 24 periods, blocks of 2 and 4, twelve panels each) the restarts
+     found far designs on 41 of 72 panels and the stop ended each of those
+     proofs; every stopped design was the optimum, and every panel took
+     longer with the stop, 15.8 s in all against 5.3 s exact. Summed over
+     each set of twelve panels, the exact proofs did 0.3 to 5.2 million group
+     visits and the restarts 171 to 417 million.
+   - Not built: a probe that runs the exact proof on a work budget first and
+     restarts for the noise only when the proof does not finish, which would
+     keep the cheap proofs exact and fast. The restarts' cost is not known
+     before they run (above), so the probe's budget is a guess. Also not
+     built: smaller restart budgets; at 60 markets a thirty-second of
+     POPMUSIC's budget still ended within the band, with standard errors
+     close to the full budget's, and a hundred-and-twenty-eighth did not.
 3. The same rule in SYNDES and MAREX, after measuring which problem each has
    (a weak bound, as here, or near-ties), and the rule written into the agents
    docs. Measured (2026-12-06, branch `claude/design-noise-measure`,

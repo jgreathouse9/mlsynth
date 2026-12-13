@@ -519,6 +519,19 @@ the caller sets `noise_stop_block`:
   of each, and the median of those. `L` is 7 for daily data with a weekly cycle
   and 1 for weekly data, so the cycle runs across blocks and not inside them. A
   neighbour without a cost (no control pool, no donor left) is left out.
+- PANGEO measures far designs, not swaps. The designs a proof stopped at a gap
+  leaves unresolved are those within the gap of the optimum, and on a
+  120-market arm they differed from the design in 21 to 27 of its 30 groups,
+  where a swap changes two. The swap estimate was off in both directions
+  against the far designs' noise, 0.39 to 2.54 times it on eight arms. So
+  PANGEO restarts POPMUSIC four times from the design kicked by 2, 4, 8 and 16
+  random swaps, on one POPMUSIC budget in all; its far designs are the designs
+  the restarts return within the root gap of the design, each once and never
+  the design itself; and its noise is the median standard error over them.
+  With no far design the gap stays the one asked for. A restart's design
+  cheaper than the design starts the proof. SYNDES and MAREX still measure
+  their one-swap neighbours, and whether their swap estimates err as PANGEO's
+  did is not measured.
 - A refit stays on the whole window's scale. A cost that is a mean over periods
   (SYNDES) takes the periods left as they are, at the whole window's penalty. A
   cost that is a sum over rows (MAREX) weights the `T - L` periods kept by
@@ -534,7 +547,9 @@ the caller sets `noise_stop_block`:
   its design, the same rule.
 - Where the noise is estimated: once, at a design the search holds, as close to
   the optimum as the search can reach cheaply. PANGEO estimates it at its start
-  design after POPMUSIC, SYNDES two-way at the restarts' design before the first
+  design after POPMUSIC, against its restarts' far designs (a design proved
+  before the proof begins is returned with the noise unmeasured), SYNDES
+  two-way at the restarts' design before the first
   node, SYNDES per-unit at the design it holds after one modelled second of
   exact search, and MAREX at its first incumbent, inside the fit that makes it,
   since it holds no design before. The per-unit search first estimated at its

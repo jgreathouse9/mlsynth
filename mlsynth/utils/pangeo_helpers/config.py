@@ -526,8 +526,13 @@ class PANGEOConfig(BaseModel):
                     "optimum (a larger mip_abs_gap is kept), a difference "
                     "the window cannot resolve; a restart's cheaper design "
                     "starts the proof. With no far design the search stays "
-                    "exact. mip_reports carry noise_se, noise_gap, "
-                    "noise_designs and noise_stopped. None (the default) "
+                    "exact, and a design proved before the proof begins is "
+                    "returned with the noise not measured. mip_reports "
+                    "carry noise_se, noise_gap, noise_designs and "
+                    "noise_stopped. The restarts cost up to one POPMUSIC "
+                    "budget, so the stop saves time where the exact proof "
+                    "costs more than that (an exact solve of minutes) and "
+                    "can cost time where it costs less. None (the default) "
                     "leaves the search exact. Pairs (max_supergeo_size=1) "
                     "have a closed form and no search.")
     recency_decay: float = Field(

@@ -57,31 +57,32 @@ optimum, and they are not the design's two-market swaps: on a seasonal arm of 12
 designs within 2.84% to 7.56% of the design differed from it in 21 to 27 of their 30 groups, where a swap shares 28.
 A swap's difference is a sum over the two groups it changes, a far design's over dozens, and the standard errors of
 the two are not proportional: the median standard error over a design's closest tenth of swaps, the estimate this
-module made before, was 2.06, 1.26, 2.01 and 1.55 times the median over its far designs on seasonal arms of 40, 60
-(random walk), 60 (AR(1)) and 120 markets, and 0.47, 1.17 and 0.68 times it on three GeoLift A/A studies of 32
-markets (the first 60 daily periods, blocks of 7, studies 6, 5 and 15). The swap estimate's error has no fixed sign,
-so the stop measures the competitors themselves.
+module made before, was 1.60, 1.29, 2.54 and 1.36 times the median over its far designs on seasonal arms of 40, 60
+(random walk), 60 (AR(1)) and 120 markets (42 periods, blocks of 1), and 0.60, 0.58, 0.39 and 0.43 times it on
+GeoLift A/A studies 6, 5, 15 and 28 of 32 markets (the first 60 daily periods, blocks of 7), each measured end to end
+by its own stop and taken as a share of its design's cost (docs/pangeo.rst, the noise stop). The swap estimate's
+error has no fixed sign, so the stop measures the competitors themselves.
 
 They are found by restarts (:func:`restarts`). Restart r kicks the design by :data:`NOISE_KICKS` [r] random
 two-market swaps (:func:`kick`), each group keeping its size, and improves the kicked design by POPMUSIC
 (:func:`.popmusic.improve`, seeded r) on a quarter of POPMUSIC's node and work budgets, so the four restarts spend at
-most one POPMUSIC run. The kicks grow because no one size leaves the design reliably: on GeoLift study 4, eight
+most one POPMUSIC budget. The kicks grow because no one size leaves the design reliably: on GeoLift study 4, eight
 restarts of 2 swaps all returned the design, 4 swaps left it once, 8 twice and 32 once; on study 6, 2 swaps gave 3
-distinct designs and 32 gave 6. With the kicks 2, 4, 8 and 16 the restarts gave 3 distinct far designs on the
-40-market arm (0.8 s), 2 on each 60-market arm (26.5 and 31.9 s) and 1 on the 120-market arm (66.9 s), where the
-other three ended 8.7% to 15.6% above the design, past its band of 8.41%. A quarter of the budget is well inside what
-the restarts need: at 60 markets a thirty-second still ended within the band, with standard errors close to those
-of the full budget, and a hundred-and-twenty-eighth did not. The four restarts are independent, so with
-``threads`` they run at once; on 60-market restarts 2 threads ran them 1.85 times as fast and 3 threads 2.77 times,
-with the same designs.
+distinct designs and 32 gave 6. With the kicks 2, 4, 8 and 16 the restarts gave 2 far designs on the 40-market arm
+(0.8 s), 1 on each 60-market arm (32.1 s on the random walk, 21.6 s on AR(1)), 4 on the 120-market arm (66.3 s,
+the whole budget), 2 on each of GeoLift studies 6, 5, 15 and 28 (0.3 to 10.9 s) and none on study 4. A quarter of
+the budget is more than the restarts need at 60 markets: a thirty-second still ended within the band, with standard
+errors close to those of the full budget, and a hundred-and-twenty-eighth did not. The four restarts are
+independent, so with ``threads`` they run at once; on 60-market restarts 2 threads ran them 1.85 times as fast and 3
+threads 2.77 times, with the same designs.
 
 The band. A far design is a design the restarts returned, other than the design, each counted once, whose cost is
 no further above the design's cost z than the root bound L (:func:`.columns.root_lp`, a rigorous lower bound on
 the optimum) is below it: :math:`c(x) - z \\le \\max(z - L, 0)` (:func:`far_designs`). The optimum lies in
 :math:`[L, z]`, so a design within the band is no further from the design than the optimum may be, and a design
 cheaper than the design is always in it. When a restart returns a design cheaper than the design, the exact search
-starts its proof from it (:func:`.columns.solve_exact`): on GeoLift study 5 two restarts ended 1.58% and 1.34% below
-the design POPMUSIC had returned on the proof's start.
+starts its proof from it (:func:`.columns.solve_exact`): on GeoLift study 5 a restart returned the optimum, 1.58% below
+the design POPMUSIC had returned on the proof's start, which the swap estimate's stop returned as its design.
 
 Standard error. Each group keeps the split it has on the whole window. The window's first :math:`B \\cdot L` periods
 are cut into :math:`B = \\lfloor T / L \\rfloor` blocks of :math:`L` consecutive periods (``block``), the trailing

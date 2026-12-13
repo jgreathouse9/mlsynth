@@ -4,9 +4,10 @@ A design's cost is a mean over the estimation window's periods, so it moves with
 differ by less than the window's own variation in that difference are designs the window cannot tell apart. On the
 slow two-way solves the branch and bound spends its nodes proving an optimum against such designs
 (``benchmarks/studies/design_noise/``: on six of eight 40-unit panels the root bound was already within two noises of
-the incumbent), and this module measures how close they are. The rule is PANGEO's
-(:mod:`mlsynth.utils.pangeo_helpers.noise`, roadmap phase 5g, item 2), applied to the two-way cost
-(:func:`two_way_noise`) and to the per-unit cost (:func:`per_unit_noise`).
+the incumbent), and this module measures how close they are. The rule is the one PANGEO used first
+(:mod:`mlsynth.utils.pangeo_helpers.noise`, roadmap phase 5g, item 2; PANGEO now measures far designs its restarts
+return, since its swap estimate was off in both directions), applied to the two-way cost (:func:`two_way_noise`) and
+to the per-unit cost (:func:`per_unit_noise`).
 
 Neighbours. The design's neighbours are the designs one swap away, a treated unit traded for a control, the
 admissible ones only (:func:`swaps`), and of those the ones with a finite cost: a per-unit design in which a
