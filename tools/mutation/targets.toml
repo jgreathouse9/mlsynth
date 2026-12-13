@@ -25374,8 +25374,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-paths-are-not-centred"
-  find = "rows_c, paths - paths.mean(axis=1, keepdims=True)"
-  replace = "rows_c, paths"
+  find = "rows_c, centred(),"
+  replace = "rows_c, np.asarray(Ypre, dtype=float)[idx],"
   models = "clusters by raw paths, so a market's level, not its shape, decides its neighbours"
 
   [[target.mutant]]
@@ -25416,8 +25416,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-start-paths-are-not-centred"
-  find = "rows_from, paths - paths.mean(axis=1, keepdims=True)"
-  replace = "rows_from, paths"
+  find = "max_size, rows_from, centred(),\n"
+  replace = "max_size, rows_from, np.asarray(Ypre, dtype=float)[idx],\n"
   models = "the start's clusters by raw paths, so a market's level, not its shape, decides its neighbours"
 
   [[target.mutant]]
@@ -28351,7 +28351,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "a-repeated-design-is-counted-again"
   find = "        seen.add(key)\n"
-  replace = ""
+  replace = "        pass\n"
   models = "a design two restarts return counted twice in the median"
 
   [[target.mutant]]
@@ -28459,13 +28459,13 @@ timeout = 900.0
   [[target.mutant]]
   id = "the-restarts-work-limit-is-unchecked"
   find = "    work_limit = vtree.check_work_limit(\"the restarts' work_limit\", work_limit)\n"
-  replace = ""
+  replace = "    pass\n"
   models = "a negative or fractional work budget passed on to POPMUSIC"
 
   [[target.mutant]]
   id = "the-restarts-threads-are-unchecked"
   find = "    threads = vtree.check_threads(\"the restarts' threads\", threads)\n"
-  replace = ""
+  replace = "    pass\n"
   models = "threads of 0, a fraction or a bool taken as a thread count"
 
   [[target.mutant]]
@@ -28537,14 +28537,20 @@ timeout = 900.0
   [[target.mutant]]
   id = "the-restarts-nodes-are-not-counted"
   find = "        info[\"search_nodes\"] += rs.nodes\n"
-  replace = ""
+  replace = "        pass\n"
   models = "the restarts' nodes missing from search_nodes while the progress total counts them"
 
   [[target.mutant]]
   id = "the-restarts-work-is-not-counted"
   find = "        count_work(\"noise_work\", rs.work)\n"
-  replace = ""
+  replace = "        pass\n"
   models = "the restarts' group visits missing from noise_work and search_work"
+
+  [[target.mutant]]
+  id = "the-restarts-paths-are-not-centred"
+  find = "rows_from, centred(), node_limit"
+  replace = "rows_from, np.asarray(Ypre, dtype=float)[idx], node_limit"
+  models = "the restarts' clusters by raw paths, so a market's level, not its shape, decides its neighbours"
 
   [[target.mutant]]
   id = "a-design-proved-early-runs-the-restarts"
