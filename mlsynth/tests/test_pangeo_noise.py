@@ -446,9 +446,11 @@ def _seeded(monkeypatch, n=20):
 
 def test_the_stop_raises_the_absolute_gap_to_two_noises_and_keeps_a_larger_one(monkeypatch):
     """The restarts run for every gap asked for (the quick search proves nothing): the gap the proof closes is two
-    noises, or the gap asked for when it is larger."""
+    noises, or the gap asked for when it is larger. On this panel the probe proves the design before any restart,
+    so the restarts run first here."""
     Y, idx = _panel(2, 20, T=16, levels=0.0), np.arange(20)
     _seeded(monkeypatch)
+    _restarts_first(monkeypatch)
     _, d = columns.solve_exact(idx, Y, 2, noise_block=2)
     se = d["noise_se"]
     assert se > 0.0 and d["noise_gap"] == pytest.approx(2 * se)
@@ -469,9 +471,11 @@ def test_the_design_is_within_the_noise_gap_of_the_optimum():
         assert d["lagrangian_bound"] <= d["dual_bound"] <= d0["objective_value"] * (1 + 1e-12)
 
 
-def test_the_stop_saves_proof_nodes_when_the_noise_is_large():
+def test_the_stop_saves_proof_nodes_when_the_noise_is_large(monkeypatch):
     """Two noises past the root bound's distance from the design: the proof's target is under the root bound and
-    the proof places nothing past its start."""
+    the proof places nothing past its start. On this panel the probe proves the design before any restart, so the
+    restarts run first here."""
+    _restarts_first(monkeypatch)
     Y, idx = _panel(2, 20, T=16, levels=0.0), np.arange(20)
     _, d0 = columns.solve_exact(idx, Y, 2)
     _, d = columns.solve_exact(idx, Y, 2, noise_block=2)
@@ -494,10 +498,233 @@ def test_the_stop_does_no_more_search_work_than_the_exact_solve_when_its_proof_i
     assert d["search_work"] <= d0["search_work"]
 
 
+# --- the probe: the proof on POPMUSIC's work before the restarts ---------------------------------------------------
+def _restarts_first(mp):
+    """The restarts before any proof, as the stop ran before the probe: a share of 0 runs no probe."""
+    mp.setattr(noise, "NOISE_PROBE", 0)
+
+
+def _stop_fields(d):
+    return {k: d[k] for k in ("noise_se", "noise_gap", "noise_designs", "noise_restarts", "noise_improved",
+                              "noise_nodes", "noise_work")}
+
+
+def test_a_proof_that_ends_within_popmusics_work_is_the_exact_solve():
+    """The proof from POPMUSIC's design visits 23,920 groups, fewer than the 69,181 POPMUSIC took: the probe ends
+    it, so the stop is the exact solve, visit for visit, and no restart runs."""
+    Y, idx = _panel(0, 20), np.arange(20)
+    _, d0 = columns.solve_exact(idx, Y, 2)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4)
+    assert d0["proof_work"] < d0["start_popmusic_work"] and "probe_work" not in d0     # the stop off: no probe
+    assert d["probe_work"] == d0["proof_work"] and "proof_work" not in d
+    assert d["search_work"] == d0["search_work"] and d["search_nodes"] == d0["search_nodes"]
+    assert (d["objective_value"], d["objective_upper"], d["dual_bound"]) == (
+        d0["objective_value"], d0["objective_upper"], d0["dual_bound"])
+    assert d["search"] == "proved" and d["search_start"] == d0["search_start"]
+    assert math.isnan(d["noise_se"]) and d["noise_gap"] == 0.0 and d["noise_stopped"] is False
+    assert d["noise_restarts"] == 0 and d["noise_work"] == 0
+
+
+def test_the_probe_closes_the_gap_asked_for():
+    """Asked for 1% of the design's cost, the exact proof visits 18,844 groups, not the 23,920 it takes to close a
+    gap of 0; the probe proves at the gap asked for, so the stop is the exact solve at that gap."""
+    Y, idx = _panel(0, 20), np.arange(20)
+    _, exact = columns.solve_exact(idx, Y, 2)
+    g = 0.01 * exact["objective_value"]
+    _, d0 = columns.solve_exact(idx, Y, 2, mip_abs_gap=g)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4, mip_abs_gap=g)
+    assert d0["proof_work"] < exact["proof_work"]
+    assert d["probe_work"] == d0["proof_work"] and d["search_work"] == d0["search_work"]
+    assert d["dual_bound"] == d0["dual_bound"] and d["noise_gap"] == g and d["noise_restarts"] == 0
+
+
+def test_the_probes_budget_is_popmusics_work_and_at_most_one_restarts_or_the_proofs(monkeypatch):
+    """The probe gets the group visits POPMUSIC took on the proof's start, no more than one restart may spend (a
+    quarter of POPMUSIC's work limit) and no more than the proof may."""
+    Y, idx = _panel(0, 20), np.arange(20)
+    limits, real = [], columns._search_from
+
+    def rec(*a, **kw):
+        limits.append(kw["work_limit"])
+        return real(*a, **kw)
+    monkeypatch.setattr(columns, "_search_from", rec)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4)
+    assert limits == [d["start_popmusic_work"]] and d["start_popmusic_work"] == 69_181
+    limits.clear()
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4, popmusic_work_limit=100_000)
+    assert limits[0] == 25_000 and d["start_popmusic_work"] == 69_181
+    limits.clear()
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4, search_work_limit=10_000)
+    assert limits[0] == 10_000 and d["probe_work"] >= 10_000 and d["noise_restarts"] == noise.NOISE_RESTARTS
+
+
+def test_a_probe_that_runs_out_leaves_the_run_without_it_unchanged(caplog):
+    """Twenty markets whose proof (267,971 visits) outruns POPMUSIC's 122,138: the probe runs out, and the restarts,
+    the noise and the proof are those of the run without the probe, which costs the probe's visits more. The probe
+    found nothing cheaper than the restarts' design, so the log names no start of the probe's."""
+    Y, idx = _panel(7, 20), np.arange(20)
+    with caplog.at_level("INFO", logger=columns.logger.name):
+        _, d0 = columns.solve_exact(idx, Y, 2, noise_block=4, verbose=True)
+    msgs = [r.getMessage() for r in caplog.records if r.name == columns.logger.name]
+    with pytest.MonkeyPatch.context() as mp:
+        _restarts_first(mp)
+        _, dz = columns.solve_exact(idx, Y, 2, noise_block=4)
+    assert "probe_work" not in dz and d0["probe_work"] >= d0["start_popmusic_work"] == 122_138
+    assert _stop_fields(d0) == _stop_fields(dz) and d0["noise_restarts"] == noise.NOISE_RESTARTS
+    assert d0["search_work"] == dz["search_work"] + d0["probe_work"]
+    assert d0["objective_value"] == dz["objective_value"] and d0["proof_work"] == dz["proof_work"]
+    assert sum(m.startswith("probe on 122,138 group visits: ") for m in msgs) == 1
+    assert not any(m.startswith("the proof starts from the probe's") for m in msgs)
+
+
+def test_a_cheaper_design_the_probe_finds_starts_the_proof_and_not_the_restarts(monkeypatch, caplog):
+    """A probe that runs out holding the optimum: the restarts still kick the design POPMUSIC returned, so the noise
+    is the one measured without the probe, and the proof starts from the optimum, which the log names."""
+    Y, idx = _panel(4, 20), np.arange(20)
+    best, d0 = columns.solve_exact(idx, Y, 2)
+    opt = np.array(sorted(_rows(best, idx)), dtype=np.int64)
+    seed = np.array(sorted(columns.column_index(g, 20) for g in columns.seed_partition(20)), dtype=np.int64)
+    monkeypatch.setattr(columns, "_search", lambda *a, **k: dict(search="node_limit", rows=seed, lower=None,
+                                                               nodes=0, kept=0, seconds=0.0))
+
+    def held(pool, root, k, Q, rows, *a, **kw):
+        up = columns._incumbent(pool, [np.asarray(rows)])[0]
+        return dict(rows=np.asarray(rows, dtype=np.int64), upper=up, start_upper=up, passes=1, subproblems=1,
+                    skipped=0, improved=0, nodes=1, work=10**6, seconds=0.0, trace=[])
+    monkeypatch.setattr(popmusic, "improve", held)
+    kicked, real_rs = [], noise.restarts
+    monkeypatch.setattr(noise, "restarts", lambda pool, root, k, Q, rows, *a, **kw: kicked.append(
+        sorted(np.asarray(rows).tolist())) or real_rs(pool, root, k, Q, rows, *a, **kw))
+    froms, real = [], columns._search_from
+
+    def rec(pool, root, k, Q, node_limit, z_up, rows, **kw):
+        froms.append((z_up, sorted(np.asarray(rows).tolist())))
+        res = real(pool, root, k, Q, node_limit, z_up, rows, **kw)
+        return {**res, "search": "node_limit", "rows": opt} if len(froms) == 1 else res
+    monkeypatch.setattr(columns, "_search_from", rec)
+    with caplog.at_level("INFO", logger=columns.logger.name):
+        _, d = columns.solve_exact(idx, Y, 2, noise_block=4, verbose=True)
+    assert froms[0][1] == seed.tolist() and kicked == [seed.tolist()]
+    assert froms[1][1] == opt.tolist() and float(froms[1][0]) == pytest.approx(d0["objective_value"], rel=1e-12)
+    assert d["objective_value"] == pytest.approx(d0["objective_value"], rel=1e-12)
+    msgs = [r.getMessage() for r in caplog.records if r.name == columns.logger.name]
+    assert sum(m.startswith("the proof starts from the probe's") for m in msgs) == 1
+
+
+def test_the_probe_also_runs_from_the_first_mips_design(monkeypatch):
+    """The quick search holding no design and the first MIP held to one group and the seed groups: POPMUSIC
+    improves the MIP's design, and the probe proves it before any restart."""
+    Y, idx = _panel(5, 20), np.arange(20)
+    _, d0 = columns.solve_exact(idx, Y, 2)
+    monkeypatch.setattr(columns, "_search", _no_search)
+    monkeypatch.setattr(columns, "FIRST_PER_UNIT", 0)
+    monkeypatch.setattr(columns, "FIRST_MIN", 1)
+    monkeypatch.setattr(noise, "restarts", _no_restarts)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=3)
+    assert d["search_start"] == "first_mip" and d["probe_work"] > 0 and "proof_work" not in d
+    assert d["noise_restarts"] == 0 and math.isnan(d["noise_se"])
+    assert d["objective_value"] == pytest.approx(d0["objective_value"], rel=1e-12)
+
+
+def test_without_popmusic_there_is_no_probe():
+    Y, idx = _panel(0, 20), np.arange(20)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4, popmusic_node_limit=0)
+    assert "probe_work" not in d and d["noise_restarts"] == 0
+
+
+def test_an_arm_popmusic_makes_no_pass_on_has_no_probe(monkeypatch):
+    """Fourteen markets, under POPMUSIC's first cluster of sixteen: POPMUSIC visits no group on the start, so the
+    probe would have no budget and does not run; the restarts run, their kicked designs the far designs."""
+    _seeded(monkeypatch, n=14)
+    Y, idx = _panel(3, 14), np.arange(14)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4)
+    assert d["start_popmusic_work"] == 0 and "probe_work" not in d
+    assert d["noise_restarts"] == noise.NOISE_RESTARTS and d["noise_work"] == 0
+
+
+def test_a_probe_share_of_zero_runs_the_restarts_first(monkeypatch):
+    """The order before the probe, kept by a share of 0: the incident's 12,186,386 visits."""
+    _restarts_first(monkeypatch)
+    Y, idx = _panel(0, 20), np.arange(20)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4)
+    assert "probe_work" not in d and d["noise_restarts"] == noise.NOISE_RESTARTS
+    assert d["search_work"] == 12_186_386 and d["noise_work"] == 12_117_205
+
+
+@pytest.mark.parametrize("share", [-1, 1.5, True, "1", None, np.float64(1.0)])
+def test_a_probe_share_that_is_not_a_count_is_refused(share, monkeypatch):
+    monkeypatch.setattr(noise, "NOISE_PROBE", share)
+    Y, idx = _panel(0, 20), np.arange(20)
+    with pytest.raises(MlsynthConfigError, match="NOISE_PROBE"):
+        columns.solve_exact(idx, Y, 2, noise_block=4)
+    columns.solve_exact(idx, Y, 2)                     # the stop off reads no share
+
+
+def test_the_probe_on_threads_is_the_exact_solve_on_threads():
+    Y, idx = _panel(0, 20), np.arange(20)
+    _, d0 = columns.solve_exact(idx, Y, 2, search_threads=2)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4, search_threads=2)
+    assert d["search_work"] == d0["search_work"] and d["objective_value"] == d0["objective_value"]
+    assert d["probe_work"] == d0["proof_work"] and d["noise_restarts"] == 0
+
+
 @pytest.mark.parametrize("threads", [None, 2])
-def test_the_restarts_count_in_the_search_nodes_and_the_progress_total(threads):
+@pytest.mark.parametrize("seed", [0, 7], ids=["the-probe-proves", "the-probe-runs-out"])
+def test_the_probes_nodes_count_in_the_search_nodes_and_the_progress_total(seed, threads):
+    Y, idx = _panel(seed, 20), np.arange(20)
+    prog = cover.new_progress()
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4, progress=prog, search_threads=threads)
+    assert d["probe_work"] > 0 and prog[cover.P_TOTAL] == d["search_nodes"]
+    assert (d["noise_restarts"] == 0) == (seed == 0)
+
+
+def test_the_log_names_the_probe(caplog):
+    Y, idx = _panel(0, 20), np.arange(20)
+    with caplog.at_level("INFO", logger=columns.logger.name):
+        columns.solve_exact(idx, Y, 2, noise_block=4, verbose=True)
+    msgs = [r.getMessage() for r in caplog.records if r.name == columns.logger.name]
+    assert any(m.startswith("probe on 69,181 group visits: proved") for m in msgs)
+    assert not any(m.startswith("noise restart") for m in msgs)
+
+
+@settings(max_examples=12, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(17, 24), shape=st.sampled_from([(16, 2), (24, 4)]))
+def test_the_stop_is_the_exact_solve_or_the_run_without_the_probe_and_the_probes_visits(seed, n, shape):
+    """Over small arms: the probe is the exact proof stopped at POPMUSIC's visits, so a proof that ends within them
+    (and one whose last node crosses them: the tree checks its limit before it places a node) makes the stop the
+    exact solve. A probe that runs out leaves the noise of the run without the probe, and the stop costs that run's
+    visits and the probe's at most: the proof from a design no worse, at the same gap, visits no more groups. Every
+    visit is a stage's."""
+    T, block = shape
+    Y, idx = _panel(seed, n, T), np.arange(n)
+    _, d0 = columns.solve_exact(idx, Y, 2)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=block)
+    stages = ("start_popmusic_work", "probe_work", "noise_work", "proof_work", "popmusic_work", "certify_work")
+    assert d["search_work"] == sum(d.get(key, 0) for key in stages)
+    if "start_popmusic_work" not in d0:                # the quick search proved: nothing to probe
+        assert "probe_work" not in d
+        return
+    proved = d["noise_restarts"] == 0
+    assert proved or d0["proof_work"] >= d0["start_popmusic_work"]
+    if proved:
+        assert d["probe_work"] == d0["proof_work"] and "proof_work" not in d
+        assert d["search_work"] == d0["search_work"] and d["objective_value"] == d0["objective_value"]
+        assert d["dual_bound"] == d0["dual_bound"] and math.isnan(d["noise_se"])
+        return
+    with pytest.MonkeyPatch.context() as mp:
+        _restarts_first(mp)
+        _, dz = columns.solve_exact(idx, Y, 2, noise_block=block)
+    assert d["probe_work"] >= d0["start_popmusic_work"] and _stop_fields(d) == _stop_fields(dz)
+    assert d["search_work"] <= dz["search_work"] + d["probe_work"]
+    assert d["objective_value"] <= dz["objective_value"]
+
+
+@pytest.mark.parametrize("threads", [None, 2])
+def test_the_restarts_count_in_the_search_nodes_and_the_progress_total(threads, monkeypatch):
     """The restarts' trees are the search's: their nodes count in ``search_nodes``, which the progress array's total
-    equals as it does without the stop, serially and on threads."""
+    equals as it does without the stop, serially and on threads. On this panel the probe proves the design before
+    any restart, so the restarts run first here."""
+    _restarts_first(monkeypatch)
     Y, idx = _panel(2, 20, T=16, levels=0.0), np.arange(20)
     prog = cover.new_progress()
     _, d = columns.solve_exact(idx, Y, 2, noise_block=2, progress=prog, search_threads=threads)
@@ -556,7 +783,9 @@ def test_a_design_the_first_mip_proved_runs_no_restarts_and_reports_the_noise_un
 
 def test_the_proof_from_the_first_mips_design_stops_at_its_noise(monkeypatch):
     """The quick search holding no design and the first MIP held to one group and the seed groups: the first MIP's
-    design, improved by POPMUSIC, starts the proof, and the proof stops at that design's noise."""
+    design, improved by POPMUSIC, starts the proof, and the proof stops at that design's noise. On this panel the
+    probe proves the design before any restart, so the restarts run first here."""
+    _restarts_first(monkeypatch)
     Y, idx = _panel(5, 20), np.arange(20)
     _, d0 = columns.solve_exact(idx, Y, 2)
     monkeypatch.setattr(columns, "_search", _no_search)
@@ -584,7 +813,9 @@ def test_the_certificate_stops_at_the_noise_too(monkeypatch):
 
 def test_the_restarts_start_from_the_improved_start(monkeypatch):
     """The restarts kick the design POPMUSIC returned on the proof's start, the design the proof starts from, not
-    the start itself. The quick search hands the proof the seed pairs, which POPMUSIC improves."""
+    the start itself. The quick search hands the proof the seed pairs, which POPMUSIC improves. On this panel the
+    probe proves the design before any restart, so the restarts run first here."""
+    _restarts_first(monkeypatch)
     Y, idx = _panel(2, 20), np.arange(20)
     seed = np.array([columns.column_index(g, 20) for g in columns.seed_partition(20)], dtype=np.int64)
     monkeypatch.setattr(columns, "_search", lambda *a, **k: dict(search="node_limit", rows=seed, lower=None,
@@ -662,9 +893,10 @@ def test_every_q_the_pipeline_designs_stops_at_its_noise(call, monkeypatch):
 
 
 @pytest.mark.parametrize("ab, stopped", [(0.0, True), (1e9, False)])
-def test_noise_stopped_names_the_gap_that_ended_the_run(ab, stopped):
+def test_noise_stopped_names_the_gap_that_ended_the_run(ab, stopped, monkeypatch):
     """True when the proof closed a gap the noise had widened past the one asked for; False when the gap asked for
-    was the wider one."""
+    was the wider one. On this panel the probe proves the design before any restart, so the restarts run first here."""
+    _restarts_first(monkeypatch)
     Y, idx = _panel(2, 20, T=16, levels=0.0), np.arange(20)
     _, d = columns.solve_exact(idx, Y, 2, noise_block=2, mip_abs_gap=ab)
     assert d["search"] == "proved" and d["noise_stopped"] is stopped
@@ -674,9 +906,11 @@ def test_noise_stopped_names_the_gap_that_ended_the_run(ab, stopped):
 def test_a_proof_whose_root_bound_closes_the_asked_gap_was_not_stopped_by_the_noise(monkeypatch):
     """The quick search held to the seed pairs, so POPMUSIC, the restarts and the proof run. Asked for a gap between
     the root bound's distance from the design and the noise's gap, the proof under the noise's gap ends at the root
-    bound, which closes the gap asked for as well: the gap asked for would have ended the run."""
+    bound, which closes the gap asked for as well: the gap asked for would have ended the run. On this panel the
+    probe proves the design before any restart, so the restarts run first here."""
     Y, idx = _panel(2, 20, T=16, levels=0.0), np.arange(20)
     _seeded(monkeypatch)
+    _restarts_first(monkeypatch)
     _, d = columns.solve_exact(idx, Y, 2, noise_block=2)
     width = d["objective_upper"] - d["dual_bound"]
     assert d["search"] == "proved" and d["noise_stopped"] is True and 0.0 < width < d["noise_gap"]
@@ -696,7 +930,9 @@ def test_a_certificate_that_runs_out_was_not_stopped_by_the_noise(monkeypatch):
     assert d["search"] == "certified" and d["noise_stopped"] is False
 
 
-def test_the_log_names_the_noise_and_each_restart(caplog):
+def test_the_log_names_the_noise_and_each_restart(caplog, monkeypatch):
+    """On this panel the probe proves the design before any restart, so the restarts run first here."""
+    _restarts_first(monkeypatch)
     Y, idx = _panel(3, 20), np.arange(20)
     with caplog.at_level("INFO", logger=columns.logger.name):
         columns.solve_exact(idx, Y, 2, noise_block=4)
@@ -979,6 +1215,21 @@ def test_the_block_check_over_its_whole_domain(block, T, objective):
         assert noise.check_block(block, T, objective) == block
 
 
+@settings(max_examples=300, deadline=None)
+@given(share=st.integers(-5, 40) | st.integers(0, 40).map(np.int64) | st.floats(allow_nan=True) | st.booleans()
+       | st.just(np.True_) | st.text(max_size=3) | st.none())
+def test_the_probe_share_check_over_its_whole_domain(share):
+    """A non-negative integer (a NumPy one too) is returned as a Python int of the same value; anything else, a bool
+    included, is refused as a configuration error naming NOISE_PROBE."""
+    is_int = isinstance(share, (int, np.integer)) and not isinstance(share, (bool, np.bool_))
+    if not is_int or share < 0:
+        with pytest.raises(MlsynthConfigError, match="NOISE_PROBE"):
+            noise.check_probe(share)
+    else:
+        out = noise.check_probe(share)
+        assert type(out) is int and out == share
+
+
 @settings(max_examples=100, deadline=None)
 @given(x=st.lists(st.floats(-1e6, 1e6), min_size=2, max_size=40))
 def test_the_jackknife_of_any_mean_is_its_standard_error(x):
@@ -1084,8 +1335,10 @@ def _seasonal_config(**kw):
                    compute_power=False, display_graphs=False), **kw}
 
 
-def test_the_estimator_stops_each_arm_at_its_noise_and_reports_it():
+def test_the_estimator_stops_each_arm_at_its_noise_and_reports_it(monkeypatch):
+    """The restarts run first, since the probe proves these arms' designs before any restart."""
     from mlsynth import PANGEO
+    _restarts_first(monkeypatch)
     res = PANGEO(_seasonal_config(noise_stop_block=4)).fit()
     off = PANGEO(_seasonal_config()).fit()
     for arm, rep in res.mip_reports.items():
@@ -1095,6 +1348,24 @@ def test_the_estimator_stops_each_arm_at_its_noise_and_reports_it():
         z0 = off.mip_reports[arm].objective_value
         assert z0 * (1 - 1e-9) <= rep.objective_value <= z0 + rep.noise_gap * (1 + 1e-9)
         assert off.mip_reports[arm].noise_se is None and off.mip_reports[arm].noise_stopped is None
+
+
+def test_the_estimator_returns_the_exact_design_of_each_arm_the_probe_proves():
+    """With the probe, an arm whose proof ends within POPMUSIC's visits reports the noise not measured and the
+    exact solve's design; any other arm stops at its noise."""
+    from mlsynth import PANGEO
+    res = PANGEO(_seasonal_config(noise_stop_block=4)).fit()
+    off = PANGEO(_seasonal_config()).fit()
+    proved = 0
+    for arm, rep in res.mip_reports.items():
+        z0 = off.mip_reports[arm].objective_value
+        if rep.noise_designs == 0:
+            proved += 1
+            assert math.isnan(rep.noise_se) and rep.noise_stopped is False
+            assert rep.objective_value == pytest.approx(z0, rel=1e-12)
+        else:
+            assert z0 * (1 - 1e-9) <= rep.objective_value <= z0 + rep.noise_gap * (1 + 1e-9)
+    assert proved >= 1
 
 
 def test_the_config_takes_the_stop_off_by_default():

@@ -21109,8 +21109,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-second-search-forgets-its-incumbent"
-  find = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,"
-  replace = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from * 2, rows_from,"
+  find = "found = prove(z_from, rows_from, \"first_mip\")"
+  replace = "found = prove(z_from * 2, rows_from, \"first_mip\")"
   models = "the proof after the first MIP started from twice that design's upper bound, so its margin keeps groups the design already excludes and the search has to rediscover the design"
 
   [[target.mutant]]
@@ -24031,8 +24031,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-stage-is-not-reported"
-  find = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
+  find = "                found = prove(z_from, rows_from, \"first_mip\")\n            info[\"second_search\"] = found[\"stage\"]\n"
+  replace = "                found = prove(z_from, rows_from, \"first_mip\")\n            info[\"second_search\"] = \"reoptimised\"\n"
   models = "the diagnostics naming re-optimisation whatever stage proved"
 
 [[target]]
@@ -24550,9 +24550,9 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-proof-after-the-first-mip-is-not-watched"
-  find = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads)"
-  replace = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=None, gap=gap)"
-  models = "the second search run without the array, so its nodes, often most of a solve's, never show"
+  find = "                             progress=progress, gap=gap, work_limit=search_work, threads=threads)\n"
+  replace = "                             progress=None, gap=gap, work_limit=search_work, threads=threads)\n"
+  models = "the proof run without the array, so its nodes, often most of a solve's, never show"
 
   [[target.mutant]]
   id = "the-reoptimised-stage-is-not-watched"
@@ -24760,8 +24760,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-window-proofs-stage-is-not-reported"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
+  find = "                found = prove(z_from, rows_from, start)\n            info[\"second_search\"] = found[\"stage\"]\n"
+  replace = "                found = prove(z_from, rows_from, start)\n            info[\"second_search\"] = \"reoptimised\"\n"
   models = "the diagnostics naming re-optimisation whatever stage proved the design from the window"
 
   [[target.mutant]]
@@ -28500,8 +28500,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stop-is-estimated-and-dropped"
-  find = "        gap, z_from, rows_from = stop(z_from, rows_from)\n"
-  replace = "        _, z_from, rows_from = stop(z_from, rows_from)\n"
+  find = "        gap, z, rows = stop(z_from, rows_from)\n"
+  replace = "        _, z, rows = stop(z_from, rows_from)\n"
   models = "the noise reported while the proof and the certificate close the gap asked for"
 
   [[target.mutant]]
@@ -28512,8 +28512,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-noise-is-the-unimproved-starts"
-  find = "        z_from, rows_from = improve_start(z_from, rows_from)\n        gap, z_from, rows_from = stop(z_from, rows_from)"
-  replace = "        gap, z_from, rows_from = stop(z_from, rows_from)\n        z_from, rows_from = improve_start(z_from, rows_from)"
+  find = "        z_from, rows_from = improve_start(z_from, rows_from)\n        found = probe(z_from, rows_from)\n"
+  replace = "        z_new, rows_new = improve_start(z_from, rows_from)\n        found = probe(z_new, rows_new)\n"
   models = "the restarts kicked from the start before POPMUSIC, not from the design the proof starts from"
 
   [[target.mutant]]
@@ -28620,9 +28620,174 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "an-unmeasured-noise-is-not-logged"
-  find = "        say(\"noise: not measured, the design was proved before the proof; absolute gap %.6g\", float(mip_abs_gap))"
+  find = "        say(\"noise: not measured, the design was proved before the restarts; absolute gap %.6g\", float(mip_abs_gap))"
   replace = "        (lambda *a: None)(\"noise: not measured\", float(mip_abs_gap))"
   models = "verbose on and an unmeasured noise not in the log"
+
+# The probe (noise.py, The order): the proof from POPMUSIC's design on POPMUSIC's visits, before the restarts. Each
+# mutant is a way the stop's cost goes back above the exact solve's, or the probe changes what the run without it
+# measured.
+[[target]]
+name = "pangeo-noise-probe"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_noise.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-restarts-run-before-the-probe"
+  find = "        found = probe(z_from, rows_from)\n        if found is not None and found[\"search\"] == \"proved\":\n            return z_from, rows_from, found\n        gap, z, rows = stop(z_from, rows_from)\n"
+  replace = "        gap, z, rows = stop(z_from, rows_from)\n        found = probe(z_from, rows_from)\n        if found is not None and found[\"search\"] == \"proved\":\n            return z_from, rows_from, found\n"
+  models = "the incident's order: the restarts before any proof, whatever the proof costs"
+
+  [[target.mutant]]
+  id = "the-probe-never-runs"
+  find = "        found = probe(z_from, rows_from)\n"
+  replace = "        found = None\n"
+  models = "the probe written and never called, so the restarts run first"
+
+  [[target.mutant]]
+  id = "a-probe-that-ran-out-is-taken-as-proved"
+  find = "        if found is not None and found[\"search\"] == \"proved\":\n"
+  replace = "        if found is not None:\n"
+  models = "a probe stopped by its budget returned as the proof: no restart runs and the certificate starts from its design"
+
+  [[target.mutant]]
+  id = "the-probe-runs-without-the-stop"
+  find = "    probe_share = 0\n"
+  replace = "    probe_share = noise.NOISE_PROBE\n"
+  models = "the exact solve, the stop off, running a probe it has no restarts to save"
+
+  [[target.mutant]]
+  id = "the-probe-share-is-not-checked"
+  find = "        probe_share = noise.check_probe(noise.NOISE_PROBE)\n"
+  replace = "        probe_share = noise.NOISE_PROBE\n"
+  models = "a NOISE_PROBE that is not a non-negative integer used as the budget's multiple"
+
+  [[target.mutant]]
+  id = "the-probe-ignores-the-share"
+  find = "        budget = probe_share * int(info.get(\"start_popmusic_work\", 0))\n"
+  replace = "        budget = int(info.get(\"start_popmusic_work\", 0))\n"
+  models = "a share of 0, or the stop off, still running the probe"
+
+  [[target.mutant]]
+  id = "the-probe-ignores-popmusics-work"
+  find = "        budget = probe_share * int(info.get(\"start_popmusic_work\", 0))\n"
+  replace = "        budget = probe_share * 2 ** 62\n"
+  models = "the probe on the proof's whole budget, so a proof that outruns POPMUSIC runs whole before the restarts"
+
+  [[target.mutant]]
+  id = "the-probe-is-not-held-to-one-restarts-budget"
+  find = "            budget = min(budget, max(1, int(popmusic_work) // noise.NOISE_RESTARTS))\n"
+  replace = "            pass\n"
+  models = "under a POPMUSIC work limit, the probe on more visits than one restart may spend"
+
+  [[target.mutant]]
+  id = "the-probe-is-held-to-all-the-restarts-budget"
+  find = "max(1, int(popmusic_work) // noise.NOISE_RESTARTS))"
+  replace = "max(1, int(popmusic_work)))"
+  models = "the probe held to the restarts' whole POPMUSIC budget, not one restart's share of it"
+
+  [[target.mutant]]
+  id = "the-probe-is-not-held-to-the-proofs-budget"
+  find = "            budget = min(budget, int(search_work))\n"
+  replace = "            pass\n"
+  models = "under search_work_limit, the probe on more visits than the proof may spend"
+
+  [[target.mutant]]
+  id = "a-probe-on-no-budget-runs"
+  find = "        if budget <= 0:\n            return None\n        begin(\"probe\")\n"
+  replace = "        begin(\"probe\")\n"
+  models = "a share of 0, or POPMUSIC visiting no group, running a probe on no visits"
+
+  [[target.mutant]]
+  id = "the-probe-ignores-the-asked-gap"
+  find = "progress=progress, gap=gap, work_limit=budget"
+  replace = "progress=progress, gap=(0.0, 0.0), work_limit=budget"
+  models = "the probe proving to a gap of 0 when a wider one is asked for, so it runs out where the exact solve proves"
+
+  [[target.mutant]]
+  id = "the-probe-work-is-not-counted"
+  find = "        count_work(\"probe_work\", found[\"work\"])\n"
+  replace = "        pass\n"
+  models = "the probe's group visits missing from probe_work and search_work"
+
+  [[target.mutant]]
+  id = "the-probes-nodes-are-not-counted"
+  find = "        count_work(\"probe_work\", found[\"work\"])\n        info[\"search_nodes\"] += found[\"nodes\"]\n"
+  replace = "        count_work(\"probe_work\", found[\"work\"])\n        pass\n"
+  models = "the probe's nodes missing from search_nodes while the progress total counts them"
+
+  [[target.mutant]]
+  id = "the-probes-design-does-not-start-the-proof"
+  find = "            z, rows = z_p, rows_p\n"
+  replace = "            pass\n"
+  models = "a probe that ran out holding a design cheaper than the restarts' dropped, so the proof starts above it"
+
+  [[target.mutant]]
+  id = "the-restarts-kick-the-probes-design"
+  find = "        gap, z, rows = stop(z_from, rows_from)\n        if found is not None:\n"
+  replace = "        if found is not None:\n            z_from, rows_from = _incumbent(pool, [rows_from, np.asarray(found[\"rows\"], dtype=np.int64)])\n        gap, z, rows = stop(z_from, rows_from)\n        if found is not None:\n"
+  models = "the restarts kicked from the probe's design, so the noise depends on how far the probe got"
+
+  [[target.mutant]]
+  id = "a-tie-takes-the-probes-design"
+  find = "_incumbent(pool, [rows, np.asarray(found[\"rows\"], dtype=np.int64)])"
+  replace = "_incumbent(pool, [np.asarray(found[\"rows\"], dtype=np.int64), rows])"
+  models = "the probe's design taken over the restarts' at equal cost, so the log names a start of the probe's that is the restarts'"
+
+  [[target.mutant]]
+  id = "a-proved-probe-runs-the-proof-again"
+  find = "            if found is None:\n                found = prove(z_from, rows_from, start)\n"
+  replace = "            if True:\n                found = prove(z_from, rows_from, start)\n"
+  models = "a design the probe proved proved again from its start, doubling the exact solve's proof"
+
+  [[target.mutant]]
+  id = "a-proved-probe-from-the-first-mip-runs-the-proof-again"
+  find = "            if found is None:\n                found = prove(z_from, rows_from, \"first_mip\")\n"
+  replace = "            if True:\n                found = prove(z_from, rows_from, \"first_mip\")\n"
+  models = "a first MIP's design the probe proved proved again from its start"
+
+  [[target.mutant]]
+  id = "the-probe-is-not-logged"
+  find = "        say(\"probe on %s group visits"
+  replace = "        (lambda *a: None)(\"probe on %s group visits"
+  models = "verbose on and the probe not in the log"
+
+  [[target.mutant]]
+  id = "the-probes-start-is-not-logged"
+  find = "                say(\"the proof starts from the probe's %s\""
+  replace = "                (lambda *a: None)(\"the proof starts from the probe's %s\""
+  models = "verbose on and a proof that starts from the probe's design not saying so"
+
+[[target]]
+name = "pangeo-noise-probe-share"
+module-path = "mlsynth/utils/pangeo_helpers/noise.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_noise.py -q -p no:cacheprovider -x -W ignore -k probe_share"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "a-bool-share-is-a-count"
+  find = "    if isinstance(share, (bool, np.bool_)) or not isinstance(share, (int, np.integer)) or share < 0:"
+  replace = "    if not isinstance(share, (int, np.integer)) or share < 0:"
+  models = "NOISE_PROBE = True taken as a share of 1"
+
+  [[target.mutant]]
+  id = "a-negative-share-is-a-count"
+  find = "not isinstance(share, (int, np.integer)) or share < 0:"
+  replace = "not isinstance(share, (int, np.integer)):"
+  models = "a negative NOISE_PROBE taken as a share, which runs no probe"
+
+  [[target.mutant]]
+  id = "a-fractional-share-is-a-count"
+  find = "not isinstance(share, (int, np.integer)) or share < 0:"
+  replace = "not isinstance(share, (int, np.integer, float, np.floating)) or share < 0:"
+  models = "NOISE_PROBE = 1.5 giving the probe a fractional budget"
+
+  [[target.mutant]]
+  id = "the-share-is-returned-as-given"
+  find = "    return int(share)\n"
+  replace = "    return share\n"
+  models = "a NumPy share returned as a NumPy integer, not the int the check promises"
 
 [[target]]
 name = "pangeo-noise-wiring"
@@ -33436,8 +33601,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-the-proof-no-threads"
-  find = "work_limit=search_work, threads=threads)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design"
-  replace = "work_limit=search_work)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design"
+  find = "work_limit=search_work, threads=threads)\n        count_work(\"proof_work\", found[\"work\"])"
+  replace = "work_limit=search_work)\n        count_work(\"proof_work\", found[\"work\"])"
   models = "the option validated by the entry point and not handed to the proof"
 
   [[target.mutant]]
@@ -33538,8 +33703,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-the-proof-no-limit"
-  find = "                                 progress=progress, gap=gap, work_limit=search_work, threads=threads)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design"
-  replace = "                                 progress=progress, gap=gap)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design"
+  find = "                             progress=progress, gap=gap, work_limit=search_work, threads=threads)\n        count_work(\"proof_work\""
+  replace = "                             progress=progress, gap=gap)\n        count_work(\"proof_work\""
   models = "solve_exact accepting search_work_limit and running the proof without it"
 
   [[target.mutant]]

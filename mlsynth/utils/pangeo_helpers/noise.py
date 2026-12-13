@@ -120,6 +120,41 @@ the gap it closed of the optimum whatever the noise is, because the proof's boun
 
 The stop (:func:`.columns.solve_exact`, ``noise_block``) raises the search's absolute gap to :data:`NOISE_SES` noises,
 about the two-sided 5% point of the normal distribution (1.96) in units of the standard error.
+
+The order. The noise can only shorten the proof, by widening the gap it closes, and the restarts that measure it cost
+up to a whole POPMUSIC budget however cheap the proof is. Run before every proof, they made the stop dearer than the
+exact solve wherever the proof was cheap. On twenty markets of a random walk (24 periods, blocks of 4) the exact
+solve visits 93,101 groups, 69,181 in POPMUSIC on the proof's start and 23,920 in the proof; the stop visited
+12,186,386 for the same design, 12,117,205 of them in the restarts, each a POPMUSIC from the design kicked to 2.18 to
+4.66 times its cost. The restarts' visits were 0.37 to 175 times POPMUSIC's on the proof's start on the bench arms,
+and 21 to 460 times (median 155) on 72 scanned panels. The cheaper designs the stop returned on some arms came from
+the same restarts, found after their POPMUSIC had entered the band, each by less than one noise: 0.80%, 1.58% and
+1.74% of the design's cost, against noises of 6.72%, 3.18% and 10.10%.
+
+So the stop runs the proof first, on a budget: the probe, the proof from POPMUSIC's design at the gap asked for, on
+:data:`NOISE_PROBE` times the group visits POPMUSIC took on that design, and on no more than one restart's share of
+``popmusic_work_limit`` or than ``search_work_limit`` (:func:`.columns.solve_exact`). A probe that proves the design
+ends the run, and the run is the exact solve visit for visit: the probe is the exact proof held to a budget, and a
+tree checks its budget only before it places a node (:func:`.vtree.search`), so a proof that ends within the budget,
+or whose last node crosses it, is the same tree. The noise is then not measured (``noise_se`` NaN). The exact proof
+visited no more groups than POPMUSIC on 64 of the 72 scanned panels (0.008 to 4.24 times POPMUSIC's visits, median
+0.42), so the probe proves there; at 2, 4 and 8 times POPMUSIC's visits it would on 68, 71 and 72.
+
+A probe that runs out changes nothing the run without it measures: the restarts kick the design POPMUSIC returned,
+not the probe's, so the far designs and the noise are those of the run without the probe, and the proof starts from
+the cheaper of the restarts' design and the probe's (a tie keeps the restarts'), at the noise's gap. Such a run cost
+the run without the probe plus the probe's visits at most on every panel measured; that a proof from a design no
+worse, at the same gap, visits no more groups is what the tree's pruning against its incumbent gives, and nothing
+here proves it for every tree. Where the probe runs out the stop can still cost more than the exact solve: on the 8
+scanned panels whose proof outran POPMUSIC's visits, the restarts-first stop visited 15 to 44 million groups against
+the exact solve's 0.17 to 1.40 million. A share of 0 runs the restarts before any proof, as the stop did before the
+probe. With no POPMUSIC visit on the start (POPMUSIC switched off, or an arm of at most :data:`.popmusic.ALPHA`
+markets) there is no probe.
+
+Two other orders were measured and not taken. Ending each restart once its POPMUSIC entered the band lost the cheaper
+designs the restarts found after that and moved the noise by -14% to +63%. Holding the restarts to the probe's
+visits lost GeoLift study 6's saving: held, they found no far design and the proof ran exact, and the stop visited
+89.5 million groups against 36.4 million with the restarts in full (the exact solve: 87.2 million).
 """
 from __future__ import annotations
 
@@ -140,6 +175,9 @@ NOISE_SES = 2
 NOISE_KICKS = (2, 4, 8, 16)
 #: The restarts, one a kick; they share one POPMUSIC budget.
 NOISE_RESTARTS = len(NOISE_KICKS)
+#: The probe's group visits, as a multiple of those POPMUSIC took on the proof's start (module docstring, The order);
+#: 0 runs the restarts before any proof.
+NOISE_PROBE = 1
 
 _OBJECTIVES = ("ss_res", "r2", "weighted")
 #: The R^2 denominator below which a cost is the residual alone, as :func:`.parallelism.split_cost` scores it.
@@ -195,6 +233,14 @@ class Restarts:
     nodes: int
     work: int
     seconds: float
+
+
+def check_probe(share) -> int:
+    """``share`` (:data:`NOISE_PROBE`) as a non-negative int, or raise
+    :class:`~mlsynth.exceptions.MlsynthConfigError` naming it."""
+    if isinstance(share, (bool, np.bool_)) or not isinstance(share, (int, np.integer)) or share < 0:
+        raise MlsynthConfigError(f"NOISE_PROBE must be a non-negative integer; got {share!r}.")
+    return int(share)
 
 
 def check_block(block, T: int, objective: str = "ss_res") -> int:

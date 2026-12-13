@@ -1745,8 +1745,9 @@ def solve_exact(
     the groups still open at it, so the node limits alone do not bound a stage's time: on the Trimmed Match example
     data (174 geos, Q = 2) one window's proof ran at 8 nodes a second and another's at 1,100. A stage stopped by its
     work limit returns as one stopped by its node limit, and a limit of 0 places no node (unlike a node limit of 0,
-    it does not skip the stage). ``proof_work``, ``start_popmusic_work``, ``popmusic_work`` and ``certify_work``
-    report each stage's group visits when it ran, and ``search_work`` their total.
+    it does not skip the stage). ``proof_work``, ``start_popmusic_work``, ``probe_work`` and ``noise_work`` (with
+    ``noise_block``), ``popmusic_work`` and ``certify_work`` report each stage's group visits when it ran, and
+    ``search_work`` their total.
 
     ``search_threads`` (None, the default, for the serial tree) runs the proof and every certify round as
     deterministic rounds on that many threads (:func:`.vtree.search`). The round schedule is fixed whatever the
@@ -1787,10 +1788,15 @@ def solve_exact(
     is the exact search. POPMUSIC is a local improvement and searches exactly.
 
     ``noise_block`` (None by default, the stop off) stops the proof and the certificate at the design cost's
-    resolution (:mod:`.noise`). Once POPMUSIC has improved the design the proof starts from, four restarts kick that
-    design by 2, 4, 8 and 16 random two-market swaps and improve each by POPMUSIC, on a quarter of POPMUSIC's node and
-    work budgets each (:func:`.noise.restarts`, on ``search_threads`` threads when set); a restart's design cheaper than
-    the start replaces it, and the proof starts from it. The far designs are the other designs, each once, whose cost is
+    resolution (:mod:`.noise`). Once POPMUSIC has improved the design the proof starts from, the probe runs the proof
+    from it at the gap asked for, on :data:`.noise.NOISE_PROBE` times the group visits POPMUSIC took on it, no more
+    than one restart's share of ``popmusic_work_limit`` and no more than ``search_work_limit`` (:mod:`.noise`, The
+    order). A probe that proves the design ends the run, which is then the exact solve visit for visit, the noise not
+    measured; ``probe_work`` reports its visits. When it runs out, four restarts kick the design POPMUSIC returned by
+    2, 4, 8 and 16 random two-market swaps and improve each by POPMUSIC, on a quarter of POPMUSIC's node and work
+    budgets each (:func:`.noise.restarts`, on ``search_threads`` threads when set); the cheapest of the start, the
+    restarts' designs and the probe's (a tie keeps the earlier) starts the proof. The far designs are the other
+    designs the restarts returned, each once, whose cost is
     no further above the design's than the root bound is below it, and the noise is the median of the jackknife standard
     errors of their cost differences from the design, leaving out blocks of ``noise_block`` periods
     (:func:`.noise.design_noise`). The absolute gap of the proof and the certificate is raised to
@@ -1803,9 +1809,11 @@ def solve_exact(
     gap asked for. With no far design (one group, the restarts all returning the design or designs past the band,
     POPMUSIC off) or no estimate, ``noise_se`` is NaN and the gap is the one asked for. On a small arm POPMUSIC's
     clusters re-cover most of the markets exactly and the restarts often return the optimum, so the search stays exact
-    there. A design proved before the proof began (by the quick search, or the first MIP) is returned without restarts:
-    the noise could only widen the gap of a proof that does not run, and the restarts cost up to a whole POPMUSIC
-    budget, so ``noise_se`` is NaN, ``noise_restarts`` 0 and ``noise_gap`` the absolute gap asked for. With no search (a
+    there. A design proved before the restarts (by the quick search, the first MIP or the probe) is returned without
+    them: the noise could only widen the gap of a proof that has ended or does not run, and the restarts cost up to a
+    whole POPMUSIC budget, so ``noise_se`` is NaN, ``noise_restarts`` 0 and ``noise_gap`` the absolute gap asked for.
+    Where the probe runs out the stop costs the run without it plus the probe's visits, on every panel measured, and
+    can cost more than the exact solve. With no search (a
     MIP backend named explicitly, or ``search_node_limit=0``) there is no noise. A block that leaves fewer than two
     blocks of the window raises :class:`~mlsynth.exceptions.MlsynthDataError` before anything is scored, and
     ``objective="supergeo_total"``, a squared difference of totals, :class:`~mlsynth.exceptions.MlsynthConfigError`.
@@ -1842,13 +1850,15 @@ def solve_exact(
         ("popmusic_work_limit", popmusic_work_limit)))
     threads = vtree.check_threads("search_threads", search_threads)
     cover._check_progress(progress)
+    probe_share = 0
     if noise_block is not None:
         noise_block = noise.check_block(noise_block, np.asarray(Ypre).shape[1], objective)
+        probe_share = noise.check_probe(noise.NOISE_PROBE)
     if not isinstance(verbose, (bool, np.bool_)):
         raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
     args = (unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
             backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-            start, borders, noise_block, spend_gap, works, threads)
+            start, borders, noise_block, probe_share, spend_gap, works, threads)
     if not verbose:
         return _exact(*args, progress, None)
     t = time.perf_counter()
@@ -1869,10 +1879,11 @@ def solve_exact(
 
 def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
            backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-           start, borders, noise_block, spend_gap, works, threads, progress, watch: Optional[_Watch]):
+           start, borders, noise_block, probe_share, spend_gap, works, threads, progress, watch: Optional[_Watch]):
     """:func:`solve_exact` on its checked arguments, its budgets resolved (``works`` the proof's, the certificate's
-    and POPMUSIC's work limits, ``threads`` the proof's and the certificate's thread count); ``watch`` (a :class:`_Watch`, None when
-    silent) names each stage for the counters' lines and logs each stage's result."""
+    and POPMUSIC's work limits, ``threads`` the proof's and the certificate's thread count, ``probe_share`` the
+    checked :data:`.noise.NOISE_PROBE`, 0 with the stop off); ``watch`` (a :class:`_Watch`, None when silent) names
+    each stage for the counters' lines and logs each stage's result."""
     say = logger.info if watch is not None else (lambda *a: None)
     begin = watch.begin if watch is not None else (lambda stage, subproblems=False: None)
     solve = mip.solve_partition if solve is None else solve
@@ -1974,21 +1985,66 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         return pm["upper"], rows
 
     def polish(z_from: Fraction, rows_from: np.ndarray):
-        """The proof's start: improved by POPMUSIC (``improve_start``), then by the restarts the noise is measured
-        on, and the gap the proof and the certificate close from it (``stop``)."""
+        """The proof's start: improved by POPMUSIC (``improve_start``); with the stop, the probe (``probe``), which
+        returns as ``found`` when it proved the design, and otherwise the restarts the noise is measured on and the
+        gap the proof and the certificate close (``stop``), the proof starting from the cheapest of the restarts'
+        incumbent and the probe's design (a tie keeps the restarts'). Returns ``(z, rows, found)``, ``found`` None
+        unless the probe proved."""
         nonlocal gap
         z_from, rows_from = improve_start(z_from, rows_from)
-        gap, z_from, rows_from = stop(z_from, rows_from)
-        return z_from, rows_from
+        found = probe(z_from, rows_from)
+        if found is not None and found["search"] == "proved":
+            return z_from, rows_from, found
+        gap, z, rows = stop(z_from, rows_from)
+        if found is not None:
+            z_p, rows_p = _incumbent(pool, [rows, np.asarray(found["rows"], dtype=np.int64)])
+            if rows_p is not rows:
+                say("the proof starts from the probe's %s", _design(pool, rows_p))
+            z, rows = z_p, rows_p
+        return z, rows, None
+
+    def probe(z_from: Fraction, rows_from: np.ndarray) -> Optional[dict]:
+        """With the stop, the proof before the restarts (:mod:`.noise`, The order): from POPMUSIC's design, at the gap
+        asked for, on :data:`.noise.NOISE_PROBE` times the group visits POPMUSIC took on it, at most one restart's
+        work budget and the proof's. Reported as ``probe_work``, its nodes counted in ``search_nodes``. None when
+        it does not run: the stop off, a share of 0, or POPMUSIC visiting no group (switched off, or an arm of at
+        most :data:`.popmusic.ALPHA` markets, where the restarts visit none either)."""
+        budget = probe_share * int(info.get("start_popmusic_work", 0))
+        if popmusic_work is not None:
+            budget = min(budget, max(1, int(popmusic_work) // noise.NOISE_RESTARTS))
+        if search_work is not None:
+            budget = min(budget, int(search_work))
+        if budget <= 0:
+            return None
+        begin("probe")
+        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
+                             progress=progress, gap=gap, work_limit=budget, threads=threads)
+        count_work("probe_work", found["work"])
+        info["search_nodes"] += found["nodes"]
+        say("probe on %s group visits: %s, %s nodes, %s, %.2f s", f"{budget:,}", found["search"],
+            f"{found['nodes']:,}", _design(pool, found["rows"]), found["seconds"])
+        return found
+
+    def prove(z_from: Fraction, rows_from: np.ndarray, start: str) -> dict:
+        """The proof from the design at ``rows_from`` (upper bound ``z_from``) at the gap ``polish`` set, reported
+        as ``proof_work``, its nodes counted in ``search_nodes``."""
+        begin("proof")
+        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
+                             progress=progress, gap=gap, work_limit=search_work, threads=threads)
+        count_work("proof_work", found["work"])
+        say("proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s", start, float(z_from),
+            found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
+        info["search_nodes"] += found["nodes"]
+        return found
 
     def unmeasured():
-        """The stop's report for a design proved before any proof began (by the quick search, or the first MIP):
-        no restarts, since the noise could only widen the gap of a proof that does not run. ``noise_se`` is NaN,
-        ``noise_gap`` the absolute gap asked for and the counts 0."""
+        """The stop's report for a design proved before any restart (by the quick search, the first MIP or the
+        probe): no restarts, since the noise could only widen the gap of a proof that has ended or does not run.
+        ``noise_se`` is NaN, ``noise_gap`` the absolute gap asked for and the counts 0."""
         info.update(noise_se=math.nan, noise_gap=float(mip_abs_gap), noise_block=noise_block,
                     noise_blocks=np.asarray(Ypre).shape[1] // noise_block, noise_restarts=0, noise_designs=0,
                     noise_improved=False, noise_stopped=False, noise_nodes=0, noise_work=0, noise_seconds=0.0)
-        say("noise: not measured, the design was proved before the proof; absolute gap %.6g", float(mip_abs_gap))
+        say("noise: not measured, the design was proved before the restarts; absolute gap %.6g", float(mip_abs_gap))
 
     def stop(z_from: Fraction, rows_from: np.ndarray):
         """The gap the proof and the certificate close, and the design they start from: the gap asked for and the
@@ -2100,14 +2156,9 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         if rows_from is not None:
             start = ("first_window" if rows_from is window_rows else "quick_design" if rows_from is quick_rows
                      else "start_design")
-            z_from, rows_from = polish(z_from, rows_from)
-            begin("proof")
-            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
-                                 progress=progress, gap=gap, work_limit=search_work, threads=threads)
-            count_work("proof_work", found["work"])
-            say("proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s", start, float(z_from),
-                found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
-            info["search_nodes"] += found["nodes"]
+            z_from, rows_from, found = polish(z_from, rows_from)
+            if found is None:
+                found = prove(z_from, rows_from, start)
             info["second_search"] = found["stage"]
             if found["search"] == "proved":
                 info.update(search="proved", search_start=start)
@@ -2140,14 +2191,9 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             # the proof from the first MIP's design, when the quick search stopped before holding any design
             mip_rows = np.asarray([column_index(tuple(sorted(pos[int(u)] for u in c["members"])), n)
                                    for c in best[0]], dtype=np.int64)
-            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))
-            begin("proof")
-            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
-                                 progress=progress, gap=gap, work_limit=search_work, threads=threads)
-            count_work("proof_work", found["work"])
-            say("proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s", float(z_from),
-                found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
-            info["search_nodes"] += found["nodes"]
+            z_from, rows_from, found = polish(*_incumbent(pool, [mip_rows]))
+            if found is None:
+                found = prove(z_from, rows_from, "first_mip")
             info["second_search"] = found["stage"]
             if found["search"] == "proved":
                 info.update(search="proved", search_start="first_mip")
