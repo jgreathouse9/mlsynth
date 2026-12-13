@@ -1,0 +1,6 @@
+[120 s2 start] [   24.6s] n 120 seed 2: root bound 6.050297, start design 7.153425
+[120 s2 start] [   95.8s] cap    0M: 7.153425 -> 7.130324 (0.32% removed, 17.85% above the root bound), 9 passes to size 80, 194 subproblems, 2 covers, 1 stopped (1 of them took a cover), 510,079 nodes, 5.00e9 visits, 0% after the last cover, 71.2 s
+[120 s2 start] [  202.7s] cap   50M: 7.153425 -> 6.950946 (2.83% removed, 14.89% above the root bound), 11 passes to size 96, 266 subproblems, 3 covers, 81 stopped (3 of them took a cover), 383,799 nodes, 5.02e9 visits, 11% after the last cover, 107.0 s
+[120 s2 start] [  290.1s] cap  100M: 7.153425 -> 7.018509 (1.89% removed, 16.00% above the root bound), 10 passes to size 88, 227 subproblems, 1 covers, 36 stopped (1 of them took a cover), 496,260 nodes, 5.00e9 visits, 36% after the last cover, 87.4 s
+[120 s2 start] [  364.7s] cap  200M: 7.153425 -> 7.152905 (0.01% removed, 18.22% above the root bound), 9 passes to size 80, 206 subproblems, 1 covers, 16 stopped (1 of them took a cover), 527,239 nodes, 5.00e9 visits, 28% after the last cover, 74.5 s
+[120 s2 start] [  440.4s] cap  400M: 7.153425 -> 7.152905 (0.01% removed, 18.22% above the root bound), 9 passes to size 80, 197 subproblems, 1 covers, 6 stopped (1 of them took a cover), 577,550 nodes, 5.00e9 visits, 0% after the last cover, 75.7 s

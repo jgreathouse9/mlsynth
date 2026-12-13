@@ -1,0 +1,6 @@
+[90 s2 tree] [   14.6s] n 90 seed 2: root bound 5.522802, tree design 6.253080
+[90 s2 tree] [   73.3s] cap    0M: 6.253080 -> 6.158283 (1.52% removed, 11.51% above the root bound), 8 passes to size 72, 115 subproblems, 2 covers, 1 stopped (0 of them took a cover), 697,578 nodes, 5.00e9 visits, 21% after the last cover, 58.7 s
+[90 s2 tree] [  104.4s] cap   50M: 6.253080 -> 6.231567 (0.34% removed, 12.83% above the root bound), 10 passes to size 88, 139 subproblems, 1 covers, 38 stopped (1 of them took a cover), 308,627 nodes, 2.27e9 visits, 26% after the last cover, 31.1 s
+[90 s2 tree] [  160.4s] cap  100M: 6.253080 -> 6.053044 (3.20% removed, 9.60% above the root bound), 10 passes to size 88, 142 subproblems, 2 covers, 37 stopped (2 of them took a cover), 627,518 nodes, 4.36e9 visits, 7% after the last cover, 56.0 s
+[90 s2 tree] [  219.4s] cap  200M: 6.253080 -> 6.231567 (0.34% removed, 12.83% above the root bound), 9 passes to size 80, 129 subproblems, 1 covers, 18 stopped (1 of them took a cover), 716,796 nodes, 5.00e9 visits, 6% after the last cover, 59.0 s
+[90 s2 tree] [  275.6s] cap  400M: 6.253080 -> 6.253080 (0.00% removed, 13.22% above the root bound), 8 passes to size 72, 120 subproblems, 0 covers, 10 stopped (0 of them took a cover), 728,472 nodes, 5.00e9 visits, 100% after the last cover, 56.3 s
