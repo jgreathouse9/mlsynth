@@ -35615,3 +35615,139 @@ timeout = 900.0
   find = "            late.set()\n"
   replace = "            pass\n"
   models = "the timer's end of a run missing, so a pass it stopped reads as stopped by the proof"
+
+[[target]]
+name = "dma-weather"
+module-path = "basedata/markets/build_dma_weather.py"
+test-command = "python -m pytest mlsynth/tests/test_dma_weather.py -q -p no:cacheprovider -x"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "anchor-at-the-centroid"
+  find = '''"latitude": cities["city_latitude"].to_numpy(),
+                            "longitude": cities["city_longitude"].to_numpy()})'''
+  replace = '''"latitude": dmas["latitude"].to_numpy(),
+                            "longitude": dmas["longitude"].to_numpy()})'''
+  models = "stations chosen near each DMA's geometric centroid instead of its principal city, which put Denver's weather at Rock Springs, Wyoming, 400 km from Denver"
+
+  [[target.mutant]]
+  id = "every-us-network-is-a-candidate"
+  find = 'inventory["id"].str[:3].isin(NETWORKS)'
+  replace = 'inventory["id"].str.startswith("US")'
+  models = "SNOTEL and RAWS stations admitted as candidates, which gave Bend, Oregon a mountain snowpack site with 2.4 m of snow on the ground"
+
+  [[target.mutant]]
+  id = "alias-competes-with-the-name"
+  find = '''    if hit.empty:
+        hit = pool[np.array([city in {normalize(a) for a in alts} for alts in pool["alternatenames"]], bool)]'''
+  replace = '''    if True:
+        hit = pd.concat([hit, pool[np.array([city in {normalize(a) for a in alts} for alts in pool["alternatenames"]], bool)]])'''
+  models = "a larger place that only lists the city among its alternate names standing for the city itself"
+
+  [[target.mutant]]
+  id = "first-namesake-in-file-order"
+  find = 'return hit.sort_values(["population", "geonameid"], ascending=[False, True], kind="mergesort").iloc[0]'
+  replace = 'return hit.iloc[0]'
+  models = "the first place of the city's name in the gazetteer taken instead of the most populous, so a hamlet sharing a city's name can stand for it"
+
+  [[target.mutant]]
+  id = "namesake-in-another-state"
+  find = 'pool = places[(places["state"] == state).to_numpy(bool)]'
+  replace = 'pool = places'
+  models = "the most populous namesake in any state standing for the city, Gamma, South Carolina for Gamma, North Carolina"
+
+  [[target.mutant]]
+  id = "principal-city-is-the-last-named"
+  find = 'return normalize(re.split(r"[-(&/]", head)[0]), state.group(0)'
+  replace = 'return normalize(re.split(r"[-(&/]", head)[-1]), state.group(0)'
+  models = "a DMA placed at the last city its name lists, Canton for Cleveland-Akron (Canton)"
+
+  [[target.mutant]]
+  id = "state-of-the-last-named-city"
+  find = 'state = re.search(r"\b[A-Z]{2}\b", tail)'
+  replace = 'state = re.search(r"\b[A-Z]{2}\b(?!.*\b[A-Z]{2}\b)", tail)'
+  models = "the city's state read from the end of the DMA name, as dma_metadata.csv's state column is, which looks for Washington in Maryland and Boston in New Hampshire"
+
+  [[target.mutant]]
+  id = "a-taken-station-is-reused"
+  find = "        taken.add(s)\n"
+  replace = "        pass\n"
+  models = "two markets assigned one station, so their weather columns are copies of each other"
+
+  [[target.mutant]]
+  id = "one-element-is-enough"
+  find = "if min(coverage[s]) >= min_coverage:"
+  replace = "if max(coverage[s]) >= min_coverage:"
+  models = "a station accepted when either TMAX or PRCP meets the coverage rule, so one reporting precipitation on a quarter of the days can be chosen"
+
+  [[target.mutant]]
+  id = "failed-quality-checks-kept"
+  find = 't = t.filter(pc.and_(passed, pc.not_equal(t["DATA_VALUE"], MISSING)))'
+  replace = 't = t.filter(pc.not_equal(t["DATA_VALUE"], MISSING))'
+  models = "values that failed one of GHCN's quality checks kept, a 99.9 C maximum among them"
+
+  [[target.mutant]]
+  id = "missing-value-kept"
+  find = 't = t.filter(pc.and_(passed, pc.not_equal(t["DATA_VALUE"], MISSING)))'
+  replace = 't = t.filter(passed)'
+  models = "the format's missing value, -9999, kept as a reading of -999.9 C or -999.9 mm"
+
+  [[target.mutant]]
+  id = "blank-flag-read-as-a-failure"
+  find = 'passed = pc.fill_null(pc.equal(pc.utf8_trim_whitespace(t["Q_FLAG"]), ""), True)'
+  replace = 'passed = pc.is_null(t["Q_FLAG"])'
+  models = "a blank quality flag, which means the value passed every check, read as a failed check and the value dropped"
+
+  [[target.mutant]]
+  id = "snow-scaled-as-tenths"
+  find = 'value = t["DATA_VALUE"].to_numpy().astype(float) * SCALE[element]'
+  replace = 'value = t["DATA_VALUE"].to_numpy().astype(float) * 0.1'
+  models = "snowfall and snow depth, which GHCN stores in whole millimetres, scaled as tenths like temperature and precipitation"
+
+  [[target.mutant]]
+  id = "end-is-the-stamp-date"
+  find = "return stamp.replace(day=1) - timedelta(days=1)"
+  replace = "return stamp"
+  models = "the period running into the month of the update, whose last days are not in the archive yet"
+
+  [[target.mutant]]
+  id = "smallest-market-chooses-first"
+  find = '.sort_values(["tv_homes", "dma_code"], ascending=[False, True])'
+  replace = '.sort_values(["tv_homes", "dma_code"], ascending=[True, True])'
+  models = "the smallest market taking a station two markets share, leaving the larger one with a farther station"
+
+  [[target.mutant]]
+  id = "weeks-start-on-monday"
+  find = "offset = (6 - dates[0].weekday()) % 7"
+  replace = "offset = (7 - dates[0].weekday()) % 7"
+  models = "Monday-to-Sunday weeks, out of line with the Sunday weeks the module documents"
+
+  [[target.mutant]]
+  id = "one-day-makes-a-week"
+  find = "enough = n >= MIN_DAYS"
+  replace = "enough = n >= 1"
+  models = "a weekly value reported from a single day of data"
+
+  [[target.mutant]]
+  id = "missing-days-counted-as-zero"
+  find = "mean = np.where(ok, v, 0.0).sum(-1) / np.maximum(n, 1)"
+  replace = "mean = np.where(ok, v, 0.0).sum(-1) / 7.0"
+  models = "a missing day averaged in as zero, a dry day or a 0 C day, pulling weekly totals and temperatures toward zero"
+
+  [[target.mutant]]
+  id = "weekly-totals-left-as-daily-means"
+  find = "out[col] = np.where(enough, mean * (7.0 if col in TOTALS else 1.0), np.nan).ravel().astype(np.float32)"
+  replace = "out[col] = np.where(enough, mean, np.nan).ravel().astype(np.float32)"
+  models = "weekly precipitation and snowfall reported as daily means, a seventh of the weekly totals the columns are documented as"
+
+  [[target.mutant]]
+  id = "rain-days-not-scaled-to-the-week"
+  find = 'out["rain_days"] = np.where(enough, 7.0 * wet / np.maximum(n, 1), np.nan).ravel().astype(np.float32)'
+  replace = 'out["rain_days"] = np.where(enough, wet, np.nan).ravel().astype(np.float32)'
+  models = "rain days counted over the reported days only, so a week with missing days shows fewer rainy days than its share implies"
+
+  [[target.mutant]]
+  id = "unpinned-gazetteer-accepted"
+  find = "    if digest != sha256:\n"
+  replace = "    if False:\n"
+  models = "a GeoNames wheel other than the pinned one accepted, so a changed file changes the cities without notice"

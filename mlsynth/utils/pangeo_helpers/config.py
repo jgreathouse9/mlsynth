@@ -16,9 +16,9 @@ from .border import check_adjacency
 
 #: The exact path's default node budgets for a design run by the estimator: the capped search (the start design's
 #: search and the proof), POPMUSIC, and the iterative cutoff. Measured on the seasonal simulated arms (seed 0, 42 design
-#: periods, single-threaded): with these budgets the optimum was proved at 40 markets and Q = 3 in 60 s and at 80
-#: markets and Q = 2 in 228 s, the same as with the study budgets (200M / 12M / 12M); at 120 markets and Q = 2 the
-#: design came within a certified 9.2% in 936 s, against 6.1% in 4,717 s with the study budgets. The library
+#: periods, serial tree, the three solves side by side on four cores): with these budgets the optimum was proved at 40
+#: markets and Q = 3 in 29 s and at 80 markets and Q = 2 in 80 s; at 120 markets and Q = 2 the design came within a
+#: certified 5.11% in 454 s, and within 4.71% in 257 s with ``search_threads=4`` and the machine to itself. The library
 #: function ``columns.solve_exact`` keeps the study budgets (``cover.SEARCH_NODE_LIMIT`` and the rest) as its own
 #: defaults.
 DESIGN_SEARCH_NODE_LIMIT = 5_000_000
@@ -460,8 +460,8 @@ class PANGEOConfig(BaseModel):
                     "'certified_gap', dual_bound and proven_gap) and a "
                     "PangeoCertifiedGapWarning. Deterministic. With the "
                     "default budgets a 120-market Q = 2 seasonal arm was "
-                    "returned within a certified 9.21% of the optimum in "
-                    "936 s. 0 leaves a capped proof to the MIP loop.")
+                    "returned within a certified 5.11% of the optimum in "
+                    "454 s. 0 leaves a capped proof to the MIP loop.")
     popmusic_node_limit: int = Field(
         default=DESIGN_POPMUSIC_NODE_LIMIT, ge=0, strict=True,
         description="Nodes the exact path (groups larger than pairs) may "

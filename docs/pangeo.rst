@@ -317,11 +317,12 @@ together with a certified gap: a lower bound on the optimum that the returned
 design is within the stated percentage of. The budgets are
 ``search_node_limit``, ``popmusic_node_limit`` and ``certify_node_limit``
 (5,000,000, 1,000,000 and 500,000 nodes by default). On simulated seasonal
-panels the defaults proved the optimum at 40 geos with :math:`Q=3` in 60 s
-and at 80 geos with :math:`Q=2` in 228 s, and at 120 geos with :math:`Q=2`
-returned a design within a certified 9.21% of the optimum in 936 s. Larger
-budgets narrow the gap at a cost in time: 200,000,000, 12,000,000 and
-12,000,000 nodes took it to 6.13% in 4,717 s on the same arm.
+panels the defaults proved the optimum at 40 geos with :math:`Q=3` in 29 s
+and at 80 geos with :math:`Q=2` in 80 s, and at 120 geos with :math:`Q=2`
+returned a design within a certified 5.11% of the optimum in 454 s (the
+three solves ran side by side on four cores). With ``search_threads=4`` and
+the machine to itself, the 120-geo solve returned a design within a
+certified 4.71% in 257 s.
 A node budget does not bound a stage's time, because a node costs about as
 much as the candidate groups still open at it. On the Trimmed Match example
 data (174 geos, weekly, :math:`Q=2`) the proof ran at 16,500 nodes a second
