@@ -35875,3 +35875,105 @@ timeout = 300.0
   find = "    if digest != sha256:\n"
   replace = "    if False:\n"
   models = "a GeoNames wheel other than the pinned one accepted, so a changed file changes the cities without notice"
+
+[[target]]
+name = "pangeo-root-pricing"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_root_pricing.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-tolerance-admits-a-tie"
+  find = "        if r < ntol and r < thr:\n"
+  replace = "        if r <= ntol and r < thr:\n"
+  models = "a group whose reduced cost equals the tolerance enters, where the numpy pass's comparison is strict"
+
+  [[target.mutant]]
+  id = "the-master-is-priced-again"
+  find = "        if in_pool[j]:\n            continue\n        r = cost[j] - sigma\n"
+  replace = "        r = cost[j] - sigma\n"
+  models = "groups already in the master priced again and handed back as entering"
+
+  [[target.mutant]]
+  id = "sigma-is-not-subtracted"
+  find = "        r = cost[j] - sigma\n"
+  replace = "        r = cost[j]\n"
+  models = "the dual of the row sum(x) >= k left out of the reduced cost"
+
+  [[target.mutant]]
+  id = "padding-reads-the-last-dual"
+  find = "            if u >= 0:\n                r = r - pi[u]\n        if r < ntol"
+  replace = "            r = r - pi[u]\n        if r < ntol"
+  models = "a padded member (-1) read as the last unit's dual, where the numpy pass reads the 0 appended to the duals"
+
+  [[target.mutant]]
+  id = "the-compaction-sort-is-unstable"
+  find = "                o = np.argsort(buf_v[:nb], kind=\"mergesort\")[:keep]\n"
+  replace = "                o = np.argsort(buf_v[:nb], kind=\"quicksort\")[:keep]\n"
+  models = "the buffer compacted by an unstable sort, so a tie across the batch's boundary is not broken by row"
+
+  [[target.mutant]]
+  id = "the-final-sort-is-unstable"
+  find = "    o = np.argsort(buf_v[:nb], kind=\"mergesort\")[:keep]\n    return buf_i[o], buf_v[o]\n"
+  replace = "    o = np.argsort(buf_v[:nb], kind=\"quicksort\")[:keep]\n    return buf_i[o], buf_v[o]\n"
+  models = "the buffer's last sort unstable, so the batch and its order differ from the numpy pass's on ties"
+
+  [[target.mutant]]
+  id = "the-threshold-is-the-best-kept"
+  find = "                thr = buf_v[keep - 1]\n"
+  replace = "                thr = buf_v[0]\n"
+  models = "the threshold read at the wrong end of the kept groups, so a group that belongs in the batch is turned away"
+
+  [[target.mutant]]
+  id = "the-compaction-keeps-one-short"
+  find = "                nb = keep\n"
+  replace = "                nb = keep - 1\n"
+  models = "a compaction that drops the last of the groups it keeps"
+
+  [[target.mutant]]
+  id = "the-numpy-sort-is-unstable"
+  find = "    best = entering[np.argsort(out[entering], kind=\"stable\")[:keep]]\n"
+  replace = "    best = entering[np.argsort(out[entering])[:keep]]\n"
+  models = "the numpy pass's sort made unstable, so it no longer breaks ties by row as the loop it replaced did"
+
+  [[target.mutant]]
+  id = "the-batch-takes-every-entering-group"
+  find = "in_pool, -tol, BATCH_PER_UNIT * n)\n"
+  replace = "in_pool, -tol, len(pool))\n"
+  models = "every entering group added in one round, which changes the masters, the duals and the rounds"
+
+  [[target.mutant]]
+  id = "the-magnitude-misses-sigma"
+  find = "        mg = abs(lo[j]) + sigma\n"
+  replace = "        mg = abs(lo[j])\n"
+  models = "the rounding bound of the rigorous reduced cost left without the magnitude of sigma"
+
+  [[target.mutant]]
+  id = "the-rounding-term-misses-the-sum"
+  find = "        out[i] = r - c2 * (mg + abs(r))\n"
+  replace = "        out[i] = r - c2 * mg\n"
+  models = "the rounding bound without the computed sum's own magnitude (Rump 2010, Theorem 2.1, bounds both)"
+
+  [[target.mutant]]
+  id = "rc-padding-reads-the-last-dual"
+  find = "            if u >= 0:\n                r = r - pi[u]\n                mg = mg + abs(pi[u])\n"
+  replace = "            r = r - pi[u]\n            mg = mg + abs(pi[u])\n"
+  models = "the rigorous pass reading a padded member as the last unit's dual"
+
+  [[target.mutant]]
+  id = "the-rows-are-ignored"
+  find = "    _rc_lower_kernel(pool.members, lo, pi, float(sigma), c2, rows, False, out)\n"
+  replace = "    _rc_lower_kernel(pool.members, lo, pi, float(sigma), c2, rows, True, out)\n"
+  models = "a branch's rows computed as the pool's first rows, so its groups get other groups' reduced costs"
+
+  [[target.mutant]]
+  id = "the-shifted-costs-are-ignored"
+  find = "    lo = np.asarray(pool.cost_lo if cost_lo is None else cost_lo, dtype=float)\n"
+  replace = "    lo = np.asarray(pool.cost_lo, dtype=float)\n"
+  models = "the lower bounds on shifted costs a caller passes replaced by the pool's own"
+
+  [[target.mutant]]
+  id = "the-rounding-bound-counts-one-term-short"
+  find = "    c2 = 2.0 * _gamma(pool.members.shape[1] + 3)\n"
+  replace = "    c2 = 2.0 * _gamma(pool.members.shape[1] + 2)\n"
+  models = "the error bound's term count one short of the numpy form's, a smaller bound than the sum's rounding needs"

@@ -124,7 +124,10 @@ from .structures import PangeoCertifiedGapWarning
 
 try:  # numba is the optional ``fast`` extra; without it the same code runs as Python
     from numba import njit
+    _NUMBA = True
 except ImportError:  # pragma: no cover - the suite runs with numba installed
+    _NUMBA = False
+
     def njit(*args, **kwargs):
         if args and callable(args[0]):
             return args[0]
@@ -756,12 +759,79 @@ def score_columns(
     return ColumnPool(idx, members, cost, side_a, bool(finite.all()), cost_lo, cost_up)
 
 
-def _reduced_costs(members: np.ndarray, cost: np.ndarray, pi: np.ndarray, sigma: float) -> np.ndarray:
+def _price_numpy(members: np.ndarray, cost: np.ndarray, pi: np.ndarray, sigma: float, in_pool: np.ndarray,
+                 ntol: float, keep: int) -> Tuple[np.ndarray, np.ndarray]:
+    """The ``keep`` groups outside the master (``in_pool`` False) of least reduced cost below ``ntol`` at the duals
+    ``pi`` and ``sigma``, ties broken by row, in that order, and those reduced costs: the cost less sigma, less each
+    member's dual in the order of the members. One numpy pass a member column, then a stable sort of every entering
+    group. :func:`_price_pass` is the compiled form; this one runs without numba, and the tests hold the two equal bit
+    for bit."""
     pad = np.append(np.asarray(pi, dtype=float), 0.0)     # position -1 (padding) reads the 0
     rc = cost - sigma
     for j in range(members.shape[1]):
         rc = rc - pad[members[:, j]]
-    return rc
+    out = np.where(in_pool, np.inf, rc)
+    entering = np.flatnonzero(out < ntol)
+    best = entering[np.argsort(out[entering], kind="stable")[:keep]]
+    return best, out[best]
+
+
+@njit(cache=_CACHE)
+def _price_pass(members, cost, pi, sigma, in_pool, ntol, keep, buf_i, buf_v):  # pragma: no cover - compiled
+    """:func:`_price_numpy` in one pass over the pool, holding at most ``buf_v.size`` (twice ``keep``, ``keep`` at
+    least 1) candidates. When the buffer fills, a stable sort keeps its ``keep`` least, and a later group enters it only
+    below the largest of those, ``thr``. The rows arrive in increasing order, so every tie in the buffer stands in
+    order of row, and a group at ``thr`` or above ranks behind ``keep`` groups already seen: the buffer always holds
+    the first ``keep`` of the stable sort of every entering group so far, and its final stable sort returns them in
+    that order (the buffer of :func:`.streamed._push`). The numpy form's stable sort of every entering group took 0.88
+    of the root LP's 4.3 seconds on a 40-market Q = 3 arm, with 2.7 and 3.0 million groups entering in its first two
+    rounds for a batch of 200; the buffer's sorts take a millisecond.
+
+    A padded member (-1) is skipped where the numpy form subtracts the 0 appended to the duals; ``r - 0.0`` is ``r``
+    for every double, ``-0.0`` and NaN included, so the two agree bit for bit. numba does not contract a multiply and
+    an add into a fused multiply-add unless asked (``fastmath``), so the same operations in the same order round the
+    same way."""
+    cap = buf_v.size
+    nb = 0
+    thr = np.inf
+    for j in range(cost.size):
+        if in_pool[j]:
+            continue
+        r = cost[j] - sigma
+        for w in range(members.shape[1]):
+            u = members[j, w]
+            if u >= 0:
+                r = r - pi[u]
+        if r < ntol and r < thr:
+            buf_i[nb] = j
+            buf_v[nb] = r
+            nb += 1
+            if nb == cap:
+                o = np.argsort(buf_v[:nb], kind="mergesort")[:keep]
+                buf_i[:keep] = buf_i[o]
+                buf_v[:keep] = buf_v[o]
+                nb = keep
+                thr = buf_v[keep - 1]
+    o = np.argsort(buf_v[:nb], kind="mergesort")[:keep]
+    return buf_i[o], buf_v[o]
+
+
+#: The compiled pricing pass, or None without numba, when :func:`_price` runs :func:`_price_numpy`.
+_price_kernel = _price_pass if _NUMBA else None
+
+
+def _price(members: np.ndarray, cost: np.ndarray, pi: np.ndarray, sigma: float, in_pool: np.ndarray, ntol: float,
+           keep: int) -> Tuple[np.ndarray, np.ndarray]:
+    """:func:`_price_numpy`'s rows and reduced costs, compiled (:func:`_price_pass`) when numba is installed. Column
+    generation prices every group once a round, and on a 40-market Q = 3 arm (4.6 million groups, eleven rounds) the
+    numpy pass took 2.8 and its sort 0.88 of the root LP's 4.3 seconds, HiGHS 0.10; compiled, pricing takes 0.55 and
+    the root LP 0.84, one thread."""
+    if _price_kernel is None:
+        return _price_numpy(members, cost, pi, sigma, in_pool, ntol, keep)
+    if keep < 1:
+        return np.zeros(0, dtype=np.int64), np.zeros(0)
+    return _price_kernel(members, cost, np.asarray(pi, dtype=float), float(sigma), in_pool, float(ntol), int(keep),
+                         np.empty(2 * keep, dtype=np.int64), np.empty(2 * keep))
 
 
 @dataclass(frozen=True, init=False)
@@ -807,12 +877,10 @@ class _Rows:
         return full if dtype is None else full.astype(dtype)
 
 
-def _rc_lower(pool: ColumnPool, pi: np.ndarray, sigma: float, cost_lo: Optional[np.ndarray] = None,
-              rows: Optional[np.ndarray] = None) -> np.ndarray:
-    """Rigorous lower bounds on every group's exact reduced cost: cost_lo (the pool's, or lower bounds on shifted
-    costs) minus its duals and sigma, less the rounding of that sum of width + 1 terms (Rump 2010, Theorem 2.1).
-    With ``rows``, only those groups are computed, to the same doubles, and returned as a :class:`_Rows`, -inf on
-    every other row, a lower bound on any reduced cost: a branch's search reads only the groups its LP keeps."""
+def _rc_lower_numpy(pool: ColumnPool, pi: np.ndarray, sigma: float, cost_lo: Optional[np.ndarray] = None,
+                    rows: Optional[np.ndarray] = None) -> np.ndarray:
+    """:func:`_rc_lower` in numpy, one pass a member column; it runs without numba, and the tests hold
+    :func:`_rc_pass` to it bit for bit."""
     pad = np.append(np.asarray(pi, dtype=float), 0.0)     # position -1 (padding) reads the 0
     apad = np.abs(pad)
     lo = pool.cost_lo if cost_lo is None else cost_lo
@@ -828,6 +896,54 @@ def _rc_lower(pool: ColumnPool, pi: np.ndarray, sigma: float, cost_lo: Optional[
     if rows is None:
         return rc
     return _Rows(rows, rc, len(pool))
+
+
+@njit(cache=_CACHE)
+def _rc_pass(members, lo, pi, sigma, c2, rows, every, out):  # pragma: no cover - compiled
+    """:func:`_rc_lower_numpy` in one pass: ``out[i]`` for row i (``every``) or row ``rows[i]``. The sum and the
+    magnitude of its terms are carried in the numpy form's order, and a padded member is skipped where the numpy form
+    adds 0: ``r - 0.0`` is ``r`` for every double, and ``mg + 0.0`` is ``mg`` unless ``mg`` is ``-0.0``, which it
+    never is: in rounding to nearest a sum is ``-0.0`` only when both its terms are, and ``abs(lo)`` and every term
+    added after it are magnitudes."""
+    for i in range(out.size):
+        j = i if every else rows[i]
+        r = lo[j] - sigma
+        mg = abs(lo[j]) + sigma
+        for w in range(members.shape[1]):
+            u = members[j, w]
+            if u >= 0:
+                r = r - pi[u]
+                mg = mg + abs(pi[u])
+        out[i] = r - c2 * (mg + abs(r))
+
+
+#: The compiled rigorous reduced-cost pass, or None without numba, when :func:`_rc_lower` runs :func:`_rc_lower_numpy`.
+_rc_lower_kernel = _rc_pass if _NUMBA else None
+_NO_ROWS = np.zeros(0, dtype=np.int64)
+
+
+def _rc_lower(pool: ColumnPool, pi: np.ndarray, sigma: float, cost_lo: Optional[np.ndarray] = None,
+              rows: Optional[np.ndarray] = None) -> np.ndarray:
+    """Rigorous lower bounds on every group's exact reduced cost: cost_lo (the pool's, or lower bounds on shifted
+    costs) minus its duals and sigma, less the rounding of that sum of width + 1 terms (Rump 2010, Theorem 2.1).
+    With ``rows``, only those groups are computed, to the same doubles, and returned as a :class:`_Rows`, -inf on
+    every other row, a lower bound on any reduced cost: a branch's search reads only the groups its LP keeps.
+    Compiled (:func:`_rc_pass`) when numba is installed: on a 40-market Q = 3 arm (4.6 million groups) the
+    Lagrangian bound's pass took 0.46 s in numpy (:func:`_rc_lower_numpy`, four arrays the size of the pool a member
+    column) and takes 0.09 s compiled."""
+    if _rc_lower_kernel is None:
+        return _rc_lower_numpy(pool, pi, sigma, cost_lo, rows)
+    lo = np.asarray(pool.cost_lo if cost_lo is None else cost_lo, dtype=float)
+    pi = np.asarray(pi, dtype=float)
+    c2 = 2.0 * _gamma(pool.members.shape[1] + 3)
+    if rows is None:
+        out = np.empty(pool.members.shape[0])
+        _rc_lower_kernel(pool.members, lo, pi, float(sigma), c2, _NO_ROWS, True, out)
+        return out
+    rows = np.asarray(rows, dtype=np.int64)
+    out = np.empty(rows.size)
+    _rc_lower_kernel(pool.members, lo, pi, float(sigma), c2, rows, False, out)
+    return _Rows(rows, out, len(pool))
 
 
 def lagrangian_bound(pool: ColumnPool, pi: np.ndarray, sigma: float, k: int) -> Tuple[float, np.ndarray]:
@@ -893,13 +1009,10 @@ def root_lp(pool: ColumnPool, k: int) -> RootLP:
         cols = np.flatnonzero(in_pool)
         pi, sigma, value, x = _master(pool, cols, cost, n, k)
         rounds += 1
-        rc = _reduced_costs(pool.members, cost, pi, max(sigma, 0.0))
-        out = np.where(in_pool, np.inf, rc)
-        entering = np.flatnonzero(out < -tol)
+        entering, _ = _price(pool.members, cost, pi, max(sigma, 0.0), in_pool, -tol, BATCH_PER_UNIT * n)
         if entering.size == 0:
             break
-        take = min(entering.size, BATCH_PER_UNIT * n)
-        in_pool[entering[np.argsort(out[entering], kind="stable")[:take]]] = True
+        in_pool[entering] = True
     pi, sigma = pi / scale, sigma / scale
     bound, rc = lagrangian_bound(pool, pi, sigma, k)
     pm, px = _support(pool.members[cols], x)
