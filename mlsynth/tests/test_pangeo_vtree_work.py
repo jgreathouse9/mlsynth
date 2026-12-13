@@ -7,9 +7,10 @@ groups each bounded node's volume step prices, the groups its bound pass reads, 
 to build each child's list. ``work_limit`` stops the tree, like ``node_limit``, before it places a node once the
 count has reached the limit.
 
-The tests hold the count to a reference that replays the tree's control flow in Python over the same compiled steps
-(:func:`_reference`), and hold the stop to the node cap: a tree stopped by its work limit is the tree stopped by a
-node limit at the node count it reached, field for field.
+The tests hold the count to a reference that replays the tree's control flow in Python, each node bounded by the
+volume step written plainly (``_vtree_reference.replay_tree`` over ``dense_volume``) and the library's bound pass,
+and hold the stop to the node cap: a tree stopped by its work limit is the tree stopped by a node limit at the
+node count it reached, field for field.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from hypothesis import HealthCheck, given, settings, strategies as st
 from mlsynth.exceptions import MlsynthConfigError
 from mlsynth.utils.pangeo_helpers import columns, cover, vtree
 
-_BIG = np.iinfo(np.int64).max
+from _vtree_reference import replay_tree as _reference
 
 
 def _panel(seed, n, T=12, levels=5.0):
@@ -32,112 +33,6 @@ def _arm(seed, n, Q, min_pairs=1):
     pool = columns.score_columns(np.arange(n), _panel(seed, n), Q)
     k = columns.min_groups(n, Q, min_pairs)
     return pool, columns.root_lp(pool, k), k
-
-
-class _Stop(Exception):
-    pass
-
-
-def _reference(pool, root, keep, k, best_up, T, fix, node_limit=_BIG, work_limit=_BIG, kappa=vtree.PRICING_KAPPA):
-    """The tree's search without its covered-set table, depth first in Python, each node bounded by the kernel's own
-    volume step and bound pass; returns (stopped, best, sorted design positions, nodes, work)."""
-    n = int(pool.unit_indices.size)
-    mem = np.ascontiguousarray(pool.members[keep], dtype=np.int64)
-    clo = np.ascontiguousarray(pool.cost_lo[keep], dtype=float)
-    cup = np.ascontiguousarray(pool.cost_up[keep], dtype=float)
-    C, W = mem.shape
-    Wd = vtree._words(n)
-    gm = vtree._group_masks(mem, Wd)
-    pib, xt, xbar = np.empty(n), np.empty(C), np.empty(C)
-    v, r0, r1, pit, pf = np.empty(n), np.empty(n), np.empty(n), np.empty(n), np.empty(n)
-    rcv, act, rcl = np.empty(C), np.empty(C, dtype=np.int64), np.empty(C)
-    sup, ins, newp = np.empty(C, dtype=np.int64), np.zeros(C, dtype=np.int8), np.empty(C, dtype=np.int64)
-    s = dict(nodes=0, work=0, best=float(best_up), design=[], lowest=np.inf)
-    s["tgt"] = cover.gap_target(s["best"], 0.0, 0.0)
-
-    def has(m, u):
-        return bool((int(m[u >> 6]) >> (u & 63)) & 1)
-
-    def node(d, opn, unc, pin, s_in, flo, fab, fup, fua, chosen):
-        kk = k - d if k > d else 0
-        f_lo = vtree._low(flo, fab, d)
-        target = s["tgt"] - f_lo
-        no = opn.size
-        s_out, _, priced = vtree._volume(mem, clo, opn, 0, no, unc, n, kk, pin, s_in, target, T, pib, xt, xbar, v,
-                                         r0, r1, pit, rcv, act, pf, float(kappa), sup, ins, newp)
-        s["work"] += int(priced)
-        L = vtree._bound_at(mem, clo, opn, 0, no, pib, s_out, unc, n, kk, rcl)
-        s["work"] += no
-        tot = L + f_lo
-        tot = tot - (vtree._gam(2) * abs(tot) + vtree._ETA)
-        if tot >= s["tgt"]:
-            return
-        pis, sig = pib.copy(), s_out
-        if fix:
-            kept = []
-            for i in range(no):
-                lo = rcl[i]
-                if lo > 0.0:
-                    tj = L + lo + f_lo
-                    tj = tj - (vtree._gam(3) * (abs(L) + lo + abs(f_lo)) + vtree._ETA)
-                    if tj >= s["tgt"]:
-                        continue
-                kept.append(opn[i])
-            opn = np.asarray(kept, dtype=np.int64)
-        cnt = np.zeros(n, dtype=np.int64)
-        for j in opn:
-            for u in mem[j]:
-                if u >= 0:
-                    cnt[u] += 1
-        g0, cmin = -1, C + 1
-        for u in range(n):
-            if has(unc, u) and cnt[u] < cmin:
-                cmin, g0 = cnt[u], u
-        if cmin == 0:
-            return
-        cands = [j for j in opn if has(gm[j], g0)]
-        keys = []
-        for j in cands:
-            rcj = clo[j]
-            for u in mem[j]:
-                if u >= 0:
-                    rcj -= pis[u]
-            keys.append(rcj)
-        order = np.argsort(np.asarray(keys, dtype=float), kind="mergesort")
-        for a in (cands[i] for i in order):
-            if s["nodes"] >= node_limit or s["work"] >= work_limit:
-                raise _Stop
-            s["nodes"] += 1
-            kid = unc & ~gm[a]
-            if not kid.any():
-                if d + 1 >= k:
-                    picked = chosen + [a]
-                    us = sum(cup[e] for e in picked)
-                    ua = sum(abs(cup[e]) for e in picked)
-                    ls = sum(clo[e] for e in picked)
-                    la = sum(abs(clo[e]) for e in picked)
-                    s["lowest"] = min(s["lowest"], vtree._low(ls, la, d + 1))
-                    up = vtree._up(us, ua, d + 1)
-                    if up < s["best"]:
-                        s["best"] = up
-                        s["tgt"] = cover.gap_target(up, 0.0, 0.0)
-                        s["design"] = picked
-                continue
-            child = np.asarray([j for j in opn if not (gm[j] & gm[a]).any()], dtype=np.int64)
-            s["work"] += opn.size
-            if child.size == 0:
-                continue
-            node(d + 1, child, kid, pis, sig, flo + clo[a], fab + abs(clo[a]), fup + cup[a], fua + abs(cup[a]),
-                 chosen + [a])
-
-    unc0 = vtree._mask_of(np.arange(n), Wd)
-    pi0 = np.ascontiguousarray(root.pi, dtype=float)
-    stopped = False
-    try:
-        node(0, np.arange(C, dtype=np.int64), unc0, pi0, float(max(root.sigma, 0.0)), 0.0, 0.0, 0.0, 0.0, [])
-    except _Stop:
-        stopped = True
-    return stopped, s["best"], sorted(int(j) for j in s["design"]), s["nodes"], s["work"]
 
 
 def _search(pool, root, k, best_up=np.inf, node_limit=10**8, **kw):

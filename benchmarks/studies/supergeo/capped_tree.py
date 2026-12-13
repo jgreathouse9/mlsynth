@@ -77,7 +77,8 @@ from benchmarks.studies.supergeo import covariate_paths as cp
 from mlsynth.utils.pangeo_helpers import popmusic as pm
 from mlsynth.utils.pangeo_helpers import vtree
 from mlsynth.utils.pangeo_helpers.columns import _linprog
-from mlsynth.utils.pangeo_helpers.vtree import _bound_at, _ETA, _gam, _has, _low, _up, _volume, njit
+from mlsynth.utils.pangeo_helpers.vtree import (_bound_at, _ETA, _gam, _has, _low, _padded, _units_left, _up,
+                                                _volume, njit)
 
 ALPHA, DELTA = pm.ALPHA, pm.DELTA
 SUB_LIMIT = 50_000              # nodes one try of a cluster's search may place
@@ -132,7 +133,7 @@ def cover_duals(cost, mem, n):
 
 @njit(cache=False, nogil=True)
 def _tree(mem, gm, clo, kc, wc, pik, slack, epi, capk, mu, upper, n, pi0, T, node_limit, prog, kappa,
-          stop):  # pragma: no cover - compiled; checked through search
+          stop, lam0, green, red, nred):  # pragma: no cover - compiled; checked through search
     """The capped tree (module docstring). Returns (status, upper, design positions); the counts go to ``prog``."""
     C, Wm = mem.shape
     Wd = gm.shape[1]
@@ -159,20 +160,23 @@ def _tree(mem, gm, clo, kc, wc, pik, slack, epi, capk, mu, upper, n, pi0, T, nod
     chosen = np.empty(D + 1, dtype=np.int64)
     design = np.empty(D + 1, dtype=np.int64)
     dsize = 0
+    memp = _padded(mem, n)                    # the volume step's members and unit arrays (vtree._volume)
     xt = np.empty(C)
     xbar = np.empty(C)
     rcl = np.empty(C)
     keyb = np.empty(C)
-    v = np.empty(n)
-    r0 = np.empty(n)
-    r1 = np.empty(n)
-    pit = np.empty(n)
-    pib = np.empty(n)
+    v = np.empty(n + 1)
+    vn = np.empty(n + 1)
+    r0 = np.empty(n + 1)
+    r1 = np.empty(n + 1)
+    pit = np.empty(n + 1)
+    pib = np.empty(n + 1)
+    pf = np.empty(n + 1)
     pin = np.empty(n)
+    ul = np.empty(n, dtype=np.int64)
     cnt = np.zeros(n, dtype=np.int64)
-    rcv = np.empty(C)
     act = np.empty(C, dtype=np.int64)
-    pf = np.empty(n)
+    actj = np.empty(C, dtype=np.int64)
     sup = np.empty(C, dtype=np.int64)
     ins = np.zeros(C, dtype=np.int8)
     newp = np.empty(C, dtype=np.int64)
@@ -292,8 +296,10 @@ def _tree(mem, gm, clo, kc, wc, pik, slack, epi, capk, mu, upper, n, pi0, T, nod
                 pin[u] = pis[d - 1, u]
             s_in = sig[d - 1]
         f_lo = _low(flo[d], fab[d], d)
-        s_out, _, priced = _volume(mem, clo, buf, off[d], nopen[d], unc[d], n, 0, pin, s_in, tgt - f_lo, T,
-                                   pib, xt, xbar, v, r0, r1, pit, rcv, act, pf, kappa, sup, ins, newp)
+        nl = _units_left(unc[d], n, ul)
+        s_out, _, priced = _volume(memp, clo, buf, off[d], nopen[d], ul, nl, n, 0, pin, s_in, tgt - f_lo, T,
+                                   pib, xt, xbar, v, vn, r0, r1, pit, act, actj, pf, kappa, sup, ins, newp,
+                                   lam0, green, red, nred)
         L = _bound_at(mem, clo, buf, off[d], nopen[d], pib, s_out, unc[d], n, 0, rcl)
         prog[P_WORK] += priced + nopen[d]
         tot = L + f_lo
@@ -422,7 +428,7 @@ def search(mem, weather, kpi, n, cap, mu, upper, pi, pi_k, slack_k, node_limit=N
         epi = _gam(2 * n + 2) * 2.0 * float(np.abs(pi_k).sum())
         status, U, design = _tree(mem, vtree._group_masks(mem, vtree._words(n)), clo, kpi, weather, pi_k,
                                   float(slack_k), epi, float(cap), float(mu), float(upper), int(n), pi, int(steps),
-                                  node_limit, prog, float(vtree.PRICING_KAPPA), stop)
+                                  node_limit, prog, float(vtree.PRICING_KAPPA), stop, *vtree._step_rules())
     return {"status": _STATUS[status], "design": design, "weather": float(U),
             "lower": float(min(U, prog[P_LOWEST])) if status == 0 else -math.inf,
             "nodes": int(prog[P_NODES]), "designs": int(prog[P_DESIGNS]), "over_cap": int(prog[P_OVER]),

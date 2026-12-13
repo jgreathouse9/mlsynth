@@ -69,7 +69,8 @@ def _kernel(pool, root, keep, k, best, node_limit, path=_E, allow=_E, work_limit
                        np.ascontiguousarray(root.pi, dtype=float), float(max(root.sigma, 0.0)), float(best),
                        vtree.ITERATIONS, True, int(node_limit), cover.new_progress(), 1 << 30,
                        float(vtree.PRICING_KAPPA), 0.0, 0.0, int(vtree.TABLE_ENTRIES), int(vtree.TABLE_START),
-                       vtree._WORK_NONE if work_limit is None else int(work_limit), path, allow)
+                       vtree._WORK_NONE if work_limit is None else int(work_limit), path, allow,
+                       *vtree._step_rules())
 
 
 # --- smoke --------------------------------------------------------------------------------------------------------
@@ -174,7 +175,7 @@ def test_a_stopped_tasks_frontier_takes_its_place_in_the_queue(monkeypatch):
     kids = {(): [(1,), (2,)], (1,): [(1, 3), (1, 4)]}
 
     def fake(*a):
-        path = tuple(int(g) for g in a[-2])
+        path = tuple(int(g) for g in a[20])  # the task's path, after the 20 arguments every tree takes
         seen.append(path)
         new = kids.get(path, [])
         fpath = np.zeros((len(new), 3), dtype=np.int64)

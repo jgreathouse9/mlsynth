@@ -22,6 +22,8 @@ from hypothesis import HealthCheck, given, settings, strategies as st
 from mlsynth.exceptions import MlsynthConfigError
 from mlsynth.utils.pangeo_helpers import columns, cover, vtree
 
+from _vtree_reference import run_library
+
 
 def _panel(seed, n, T=12, levels=5.0):
     rng = np.random.default_rng(seed)
@@ -46,24 +48,16 @@ def _node(pool, root, k, rows=None):
 def _run(mem, clo, n, kk, pi0, s0, target, T, kappa, units=None):
     """One call of the volume algorithm over every group in ``mem``, the units ``units`` (all when None) left;
     returns every output and every work array it writes."""
-    C = mem.shape[0]
-    uncm = vtree._mask_of(np.arange(n) if units is None else units, vtree._words(n))
-    out = dict(pib=np.zeros(n), xt=np.zeros(C), xbar=np.zeros(C), v=np.zeros(n), r0=np.zeros(n), r1=np.zeros(n),
-               pit=np.zeros(n), rcv=np.zeros(C), act=np.zeros(C, dtype=np.int64), pf=np.zeros(n))
-    s, steps, priced = vtree._volume(mem, clo, np.arange(C, dtype=np.int64), 0, C, uncm, n, kk, pi0, s0,
-                                     float(target), int(T), out["pib"], out["xt"], out["xbar"], out["v"], out["r0"],
-                                     out["r1"], out["pit"], out["rcv"], out["act"], out["pf"], float(kappa),
-                                     np.zeros(C, dtype=np.int64), np.zeros(C, dtype=np.int8),
-                                     np.zeros(C, dtype=np.int64))
-    out.update(sigma=s, steps=steps, priced=priced)
-    return out
+    return run_library(mem, clo, n, kk, pi0, s0, target, T, kappa, units=units)
 
 
 def _same_iterates(a, b):
-    for key in ("pib", "xbar", "xt"):
+    for key in ("pib", "xt"):
         assert np.array_equal(a[key], b[key]), f"lazy pricing changed {key}"
     assert a["sigma"] == b["sigma"], "lazy pricing changed sigma"
     assert a["steps"] == b["steps"], "lazy pricing changed the number of steps"
+    if a["steps"] > 0:
+        assert np.array_equal(a["xbar"], b["xbar"]), "lazy pricing changed xbar"
 
 
 def _ill_conditioned(rng, n, C, level, spread, W):
@@ -212,39 +206,42 @@ def test_no_movement_budget_allows_no_skip():
 # ----------------------------------------------------------------------------- the passes
 
 
-def test_the_full_pass_prices_like_the_plain_pricing_and_lists_the_groups_below_delta():
+def _pass_case():
     pool, root, k = _arm(2, 11, 3)
     mem, clo, n, kk, pi, s = _node(pool, root, k)
     C = mem.shape[0]
-    uncm = vtree._mask_of(np.arange(n), vtree._words(n))
+    return mem, vtree._padded(mem, n), clo, n, kk, pi, np.append(pi, 0.0), s, C, np.arange(n, dtype=np.int64)
+
+
+def test_the_full_pass_prices_like_the_plain_pricing_and_lists_the_groups_below_delta():
+    mem, memp, clo, n, kk, pi, pid, s, C, ul = _pass_case()
     opn = np.arange(C, dtype=np.int64)
-    xt0, r0 = np.zeros(C), np.zeros(n)
-    z0 = vtree._price(mem, clo, opn, 0, C, pi, s, uncm, n, kk, xt0)
-    vs0 = vtree._resid(mem, opn, 0, C, xt0, uncm, n, kk, r0)
-    xt, r, rcv, act = np.zeros(C), np.zeros(n), np.zeros(C), np.zeros(C, dtype=np.int64)
-    pf = np.full(n, np.nan)
+    xt0, r0 = np.zeros(C), np.zeros(n + 1)
+    z0 = vtree._price(memp, clo, opn, 0, C, pid, s, ul, n, kk, xt0)
+    taken = np.flatnonzero(xt0).astype(np.int64)
+    vs0 = vtree._resid(memp, opn, 0, taken, taken.size, xt0, ul, n, kk, r0)
+    xt, r = np.zeros(C), np.zeros(n + 1)
+    act, actj = np.zeros(C, dtype=np.int64), np.zeros(C, dtype=np.int64)
+    pf = np.full(n + 1, np.nan)
     delta = 0.05
-    z, vs, na, cmax, pimax = vtree._price_full(mem, clo, opn, 0, C, pi, s, uncm, n, kk, xt, r, rcv, act, delta, pf)
+    z, vs, na, cmax, pimax, _ = vtree._price_full(memp, clo, opn, 0, C, pid, s, ul, n, kk, xt, r, act, actj, delta,
+                                                   pf, np.zeros(C, dtype=np.int8), np.zeros(C, dtype=np.int64))
     assert z == z0 and vs == vs0
-    assert np.array_equal(pf, pi), "the full pass records the point it priced at"
+    assert np.array_equal(pf[:n], pi), "the full pass records the point it priced at"
     assert cmax == np.abs(clo).max(), "the full pass reports the largest cost magnitude, for the rounding margin"
     assert pimax == np.abs(pi).max(), "the full pass reports the largest multiplier magnitude"
-    assert np.array_equal(xt, xt0) and np.array_equal(r, r0)
+    assert np.array_equal(xt, xt0) and np.array_equal(r[:n], r0[:n])
     rc = np.array([_rc(mem[j], clo[j], pi, s) for j in range(C)])
-    assert np.array_equal(rcv, rc)
     assert np.array_equal(act[:na], np.flatnonzero(rc < delta)), "the active list is every group below delta, in order"
 
 
 def test_the_active_pass_prices_only_the_listed_groups():
-    pool, root, k = _arm(2, 11, 3)
-    mem, clo, n, kk, pi, s = _node(pool, root, k)
-    C = mem.shape[0]
-    uncm = vtree._mask_of(np.arange(n), vtree._words(n))
-    opn = np.arange(C, dtype=np.int64)
+    mem, memp, clo, n, kk, pi, pid, s, C, ul = _pass_case()
     rc = np.array([_rc(mem[j], clo[j], pi, s) for j in range(C)])
     listed = np.flatnonzero(rc < 0.0)[::2].astype(np.int64)
-    xt, r = np.zeros(C), np.zeros(n)
-    z, vs = vtree._price_act(mem, clo, opn, 0, listed.size, pi, s, uncm, n, kk, xt, r, listed)
+    xt, r = np.zeros(C), np.zeros(n + 1)
+    z, vs, _ = vtree._price_act(memp, clo, listed.size, pid, s, ul, n, kk, xt, r, listed, listed.copy(),
+                                np.zeros(C, dtype=np.int8), np.zeros(C, dtype=np.int64))
     assert np.array_equal(np.flatnonzero(xt), listed)
     assert z == pytest.approx(float(pi.sum() + s * kk + rc[listed].sum()), rel=1e-12)
     assert vs == kk - listed.size

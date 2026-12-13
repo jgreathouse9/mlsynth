@@ -24964,8 +24964,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-overlap-test-reads-one-mask-word"
-  find = "                for w in range(Wd):\n                    if gm[j, w] & gm[a, w] != np.uint64(0):"
-  replace = "                for w in range(1):\n                    if gm[j, w] & gm[a, w] != np.uint64(0):"
+  find = "                    for w in range(Wd):\n                        if gm[j, w] & gm[a, w] != np.uint64(0):"
+  replace = "                    for w in range(1):\n                        if gm[j, w] & gm[a, w] != np.uint64(0):"
   models = "a child's groups filtered on the first 64 units only, so on a larger arm a child keeps groups that overlap the group chosen and returns covers that are not partitions"
 
   [[target.mutant]]
@@ -33108,8 +33108,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-support-never-grows"
-  find = "        ns = _merge_support(xt, act, na, sup, ns, ins, newp)\n"
-  replace = "        _merge_support(xt, act, na, sup, ns, ins, newp)\n"
+  find = "        ns = _merge_new(sup, ns, newp, nn)\n"
+  replace = "        _merge_new(sup, ns, newp, nn)\n"
   models = "the groups the minimiser takes after the first pricing marked but left out of the list, so the average never takes them"
 
   [[target.mutant]]
@@ -33120,8 +33120,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-marked-position-is-added-again"
-  find = "        if xt[i] != 0.0 and ins[i] == 0:\n"
-  replace = "        if xt[i] != 0.0:\n"
+  find = "            if ins[i] == 0:\n                newp[nn] = i\n                nn += 1\n                ins[i] = 1\n        else:\n            xt[i] = 0.0\n    return z, kk - tot, na, cmax, pimax, nn\n"
+  replace = "            if True:\n                newp[nn] = i\n                nn += 1\n                ins[i] = 1\n        else:\n            xt[i] = 0.0\n    return z, kk - tot, na, cmax, pimax, nn\n"
   models = "the marks not consulted when merging, so a position already in the support is listed twice and its average updated twice a step"
 
   [[target.mutant]]
@@ -33132,9 +33132,171 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-update-stops-one-short"
-  find = "        for q in range(ns):\n            i = sup[q]\n            xbar[i] = a * xt[i] + (1.0 - a) * xbar[i]\n"
-  replace = "        for q in range(ns - 1):\n            i = sup[q]\n            xbar[i] = a * xt[i] + (1.0 - a) * xbar[i]\n"
+  find = "        for q in range(ns):\n            i = sup[q]\n            xi = a * xt[i] + (1.0 - a) * xbar[i]\n"
+  replace = "        for q in range(ns - 1):\n            i = sup[q]\n            xi = a * xt[i] + (1.0 - a) * xbar[i]\n"
   models = "the average's update stopping one position short of the support's end, so the last group taken keeps a stale average"
+
+[[target]]
+name = "pangeo-vtree-fused"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_fused.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-padding-is-a-real-unit"
+  find = "            out[j, w] = u if u >= 0 else n\n"
+  replace = "            out[j, w] = u if u >= 0 else n - 1\n"
+  models = "the padding read as the last real unit, so a group's reduced cost subtracts that unit's multiplier once for each padding entry"
+
+  [[target.mutant]]
+  id = "the-dummy-multiplier-is-left-as-found"
+  find = "    for u in range(n + 1):\n        pib[u] = 0.0\n"
+  replace = "    for u in range(n):\n        pib[u] = 0.0\n"
+  models = "the dummy unit's multiplier left as the work array held it, so the first pricing subtracts whatever the last node left there for every padding entry"
+
+  [[target.mutant]]
+  id = "the-trial-dummy-is-left-as-found"
+  find = "    for u in range(n + 1):\n        pf[u] = pib[u]\n"
+  replace = "    for u in range(n):\n        pf[u] = pib[u]\n"
+  models = "the trial point's dummy entry left as the work array held it, so pricing at every trial point subtracts garbage for every padding entry"
+
+  [[target.mutant]]
+  id = "a-covered-unit-keeps-its-multiplier"
+  find = "    for q in range(m):\n        pib[ul[q]] = pi0[ul[q]]\n"
+  replace = "    for u in range(n):\n        pib[u] = pi0[u]\n"
+  models = "the parent's multipliers copied for the covered units too, which the node's bound and its children must not carry"
+
+  [[target.mutant]]
+  id = "a-unit-left-is-not-listed"
+  find = "        if _has(uncm, u):\n            ul[m] = u\n"
+  replace = "        if _has(uncm, u) and u > 0:\n            ul[m] = u\n"
+  models = "the first unit left out of the list of units left, so its multiplier never moves and its row never enters the residual"
+
+  [[target.mutant]]
+  id = "the-next-residual-is-not-restarted"
+  find = "            norm += v[u] * v[u]\n            vn[u] = 1.0            # the next residual starts from the unit rows' right-hand side\n"
+  replace = "            norm += v[u] * v[u]\n"
+  models = "the next step's residual accumulated onto the array's old contents, not started from the unit rows' right-hand side"
+
+  [[target.mutant]]
+  id = "the-residual-is-not-carried-to-the-next-step"
+  find = "        v, vn = vn, v\n        vs = kk - tot\n"
+  replace = "        vs = kk - tot\n"
+  models = "the residual of the updated average formed and dropped, so every step moves along the first step's direction"
+
+  [[target.mutant]]
+  id = "the-cardinality-residual-is-not-carried"
+  find = "        v, vn = vn, v\n        vs = kk - tot\n"
+  replace = "        v, vn = vn, v\n"
+  models = "the cardinality row's residual left at the first step's while the unit rows' moves on, so sigma moves on a stale direction"
+
+  [[target.mutant]]
+  id = "the-green-test-reads-the-wrong-product"
+  find = "            d += v[u] * r1[u]\n"
+  replace = "            d += v[u] * dd\n"
+  models = "the green step's test reading v'(r1 - v), the step length's numerator, not v'r1, so the step factor is raised on another test"
+
+  [[target.mutant]]
+  id = "a-full-pass-lists-no-new-group"
+  find = "            if ins[i] == 0:\n                newp[nn] = i\n                nn += 1\n                ins[i] = 1\n        else:\n            xt[i] = 0.0\n    return z, kk - tot, na, cmax, pimax, nn\n"
+  replace = "            if False:\n                newp[nn] = i\n                nn += 1\n                ins[i] = 1\n        else:\n            xt[i] = 0.0\n    return z, kk - tot, na, cmax, pimax, nn\n"
+  models = "the groups a full pass takes for the first time left out of the support, so the average and its residual never take them"
+
+  [[target.mutant]]
+  id = "an-active-pass-lists-no-new-group"
+  find = "            if ins[i] == 0:\n                newp[nn] = i\n                nn += 1\n                ins[i] = 1\n        else:\n            xt[i] = 0.0\n    return z, kk - tot, nn\n"
+  replace = "            if False:\n                newp[nn] = i\n                nn += 1\n                ins[i] = 1\n        else:\n            xt[i] = 0.0\n    return z, kk - tot, nn\n"
+  models = "the groups an active pass takes for the first time left out of the support"
+
+  [[target.mutant]]
+  id = "the-active-row-is-the-position"
+  find = "        j = actj[q]\n"
+  replace = "        j = act[q]\n"
+  models = "a listed group's position in the open slice read as its row, which is its row only when the slice starts at row 0 and holds every row in order"
+
+  [[target.mutant]]
+  id = "the-full-pass-records-the-position-as-the-row"
+  find = "            actj[na] = j\n"
+  replace = "            actj[na] = i\n"
+  models = "the active list's row recorded as the group's position in the open slice, so later active passes price other groups"
+
+  [[target.mutant]]
+  id = "the-one-word-child-list-keeps-clashes"
+  find = "                    m += 1 if (gm[j, 0] & ga) == np.uint64(0) else 0\n"
+  replace = "                    m += 1\n"
+  models = "a group that shares a unit with the group chosen kept in the child's list when the units fit in one word, so the tree places covers that are not partitions"
+
+  [[target.mutant]]
+  id = "the-search-runs-fixed-rules"
+  find = "    rules = _step_rules()\n"
+  replace = "    rules = (0.1, 1.1, 0.66, 20)\n"
+  models = "the search hands the tree the papers' rules whatever the constants say, so a change to them reaches no kernel and a bad value is never refused"
+
+  [[target.mutant]]
+  id = "the-rounds-run-fixed-rules"
+  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules)\n"
+  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], 0.1, 1.1, 0.66, 20)\n"
+  models = "the threaded rounds run every task under the papers' rules, so a search on threads bounds its nodes under other rules than the serial tree"
+
+  [[target.mutant]]
+  id = "the-tree-swaps-the-raise-and-the-cut"
+  find = "                                   lam0, green, red, nred)\n"
+  replace = "                                   lam0, red, green, nred)\n"
+  models = "the tree hands the step its raise as the cut and its cut as the raise, so the step factor shrinks after a green step and grows after a red run"
+
+  [[target.mutant]]
+  id = "a-first-step-of-zero-is-accepted"
+  find = "    if not (real(start) and 0.0 < start <= 2.0):\n"
+  replace = "    if not (real(start) and 0.0 <= start <= 2.0):\n"
+  models = "a first step factor of zero accepted, so no node's multipliers ever move from its parent's"
+
+  [[target.mutant]]
+  id = "a-first-step-above-two-is-accepted"
+  find = "    if not (real(start) and 0.0 < start <= 2.0):\n"
+  replace = "    if not (real(start) and 0.0 < start):\n"
+  models = "a first step factor above the cap of 2 the green steps hold it to accepted, so the first steps overshoot past any the rules allow later"
+
+  [[target.mutant]]
+  id = "a-raise-below-one-is-accepted"
+  find = "    if not (real(rise) and np.isfinite(rise) and rise >= 1.0):\n"
+  replace = "    if not (real(rise) and np.isfinite(rise) and rise >= 0.0):\n"
+  models = "a raise below 1 accepted, so a green step, one that raised the bound, shrinks the next step"
+
+  [[target.mutant]]
+  id = "an-infinite-raise-is-accepted"
+  find = "    if not (real(rise) and np.isfinite(rise) and rise >= 1.0):\n"
+  replace = "    if not (real(rise) and rise >= 1.0):\n"
+  models = "an infinite raise accepted, so one green step sends the factor to the cap and a red run then multiplies infinity"
+
+  [[target.mutant]]
+  id = "a-cut-of-one-is-accepted"
+  find = "    if not (real(cut) and 0.0 < cut < 1.0):\n"
+  replace = "    if not (real(cut) and 0.0 < cut <= 1.0):\n"
+  models = "a cut of 1 accepted, so a run of red steps never shortens the step"
+
+  [[target.mutant]]
+  id = "a-run-of-zero-is-accepted"
+  find = "    if isinstance(run, (bool, np.bool_)) or not isinstance(run, (int, np.integer)) or run < 1:\n"
+  replace = "    if isinstance(run, (bool, np.bool_)) or not isinstance(run, (int, np.integer)) or run < 0:\n"
+  models = "a red run of zero accepted, so the factor is cut after every step, green ones included"
+
+  [[target.mutant]]
+  id = "a-boolean-run-is-accepted"
+  find = "    if isinstance(run, (bool, np.bool_)) or not isinstance(run, (int, np.integer)) or run < 1:\n"
+  replace = "    if not isinstance(run, (int, np.integer)) or run < 1:\n"
+  models = "True accepted as a red run of one, a typing slip read as a rule"
+
+  [[target.mutant]]
+  id = "anything-is-a-number"
+  find = "        return not isinstance(x, (bool, np.bool_)) and isinstance(x, (int, float, np.integer, np.floating))\n"
+  replace = "        return True\n"
+  models = "a step rule that is not a number passed to the comparisons, so a string raises a TypeError instead of the configuration error naming the constant"
+
+  [[target.mutant]]
+  id = "a-boolean-is-a-number"
+  find = "        return not isinstance(x, (bool, np.bool_)) and isinstance(x, (int, float, np.integer, np.floating))\n"
+  replace = "        return isinstance(x, (int, float, np.integer, np.floating))\n"
+  models = "True accepted as a first step factor of 1, a typing slip read as a rule"
 
 [[target]]
 name = "pangeo-vtree-masks"
