@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-12T23:52:48Z",
+ "generated": "2026-12-13T23:26:15Z",
  "cases": 219,
  "files": [
   "basedata/Data.csv",
@@ -72,8 +72,12 @@
   "basedata/lang_av_laws.parquet",
   "basedata/logfemrate.txt",
   "basedata/markets/build_dma_adjacency.py",
+  "basedata/markets/build_dma_weather.py",
   "basedata/markets/dma_adjacency.csv",
   "basedata/markets/dma_metadata.csv",
+  "basedata/markets/dma_weather_daily.parquet",
+  "basedata/markets/dma_weather_stations.csv",
+  "basedata/markets/dma_weather_weekly.parquet",
   "basedata/masini_retail_sales.parquet",
   "basedata/mtgp_california.csv",
   "basedata/okano_fsc_fertility.csv",
