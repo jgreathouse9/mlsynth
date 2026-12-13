@@ -217,6 +217,23 @@ python seedsweep.py <markets> <seed>
    them unless they differ by more than about 5 points of gap. This applies to
    the cap above and to the single-seed comparisons behind the current rules.
 
+## To the end of the solve
+
+`endtoend.py` runs `columns.solve_exact` at the estimator's default budgets
+with `popmusic.SEED` set, on the 90-market seed 1 arm, which the defaults
+prove. Four runs at a time on 4 cores; logs in `endtoend/`.
+
+| generator seed | after POPMUSIC | above the root bound | end of the solve | nodes | seconds |
+|---|---|---|---|---|---|
+| 0 | 3.866090 | 10.49% | 3.735048, proved | 2,398,843 | 194.7 |
+| 1 | 4.032700 | 15.26% | 3.735048, proved | 2,722,070 | 216.2 |
+| 2 | 3.917914 | 11.98% | 3.735048, proved | 2,647,203 | 208.1 |
+| 3 | 4.149934 | 18.61% | 3.735048, proved | 2,884,074 | 222.4 |
+
+Designs 8.11 points of gap apart after POPMUSIC end at the same proved optimum,
+20% apart in nodes and 14% apart in seconds. The proof finds its own designs;
+what POPMUSIC hands it decides little of the solve.
+
 ## Limits
 
 One panel family at 90 and 120 markets, three seeds; the airport arm is a
