@@ -28405,8 +28405,8 @@ timeout = 900.0
   [[target.mutant]]
   id = "the-difference-is-summed-term-by-term"
   find = "        d = np.array([math.fsum([float(R[at[g], b]) for g in plus]"
-  replace = "        d = np.array([sum([float(R[at[g], b]) for g in plus]"
-  models = "refits that nearly cancel summed in order, losing the difference to rounding (invariant 9)"
+  replace = "        d = np.array([np.add.reduce([float(R[at[g], b]) for g in plus]"
+  models = "refits that nearly cancel summed in order, losing the difference to rounding (invariant 9); the mutant is numpy's in-order sum because Python's built-in sum is compensated from 3.12 on"
 
   [[target.mutant]]
   id = "every-restart-kicks-alike"

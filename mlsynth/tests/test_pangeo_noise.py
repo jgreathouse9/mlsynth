@@ -398,9 +398,10 @@ def test_the_order_of_the_groups_and_of_the_designs_does_not_move_the_noise():
 
 
 def test_each_difference_is_the_exact_sum_of_its_refits(monkeypatch):
-    """Refits near 1e16 that differ by units, the ill-conditioned case: a difference summed term by term loses the
-    units to rounding (the spacing of doubles at 1e16 is 2), so each block's difference is the correctly rounded
-    sum of the far design's refits less the design's, here checked against exact rational arithmetic."""
+    """Refits near 1e15 that differ by less than 1, the ill-conditioned case: summed term by term, each partial sum
+    near 3e15 rounds to the doubles' spacing there, 0.5, as large as the differences, so each block's difference is
+    the correctly rounded sum of the far design's refits less the design's, checked against exact rational
+    arithmetic."""
     from fractions import Fraction
     Y, idx, pool, rows = _design(11, n=12)
     designs = [noise.kick(rows, 12, s, np.random.default_rng(20 + s)) for s in (2, 3, 4)]
@@ -408,7 +409,7 @@ def test_each_difference_is_the_exact_sum_of_its_refits(monkeypatch):
 
     def refits(pool_, used, Y_, block, **kw):
         rng = np.random.default_rng(int(np.sum(used)) % 2**32)
-        out = 1e16 + rng.integers(-40, 40, size=(len(used), Y_.shape[1] // block)).astype(float)
+        out = 1e15 + rng.uniform(0.0, 1.0, size=(len(used), Y_.shape[1] // block))
         big.update({int(g): out[i] for i, g in enumerate(used)})
         return out
     monkeypatch.setattr(noise, "refit_costs", refits)
@@ -435,14 +436,26 @@ def test_shared_groups_leave_the_difference():
 
 # --- the stop in the exact search ---------------------------------------------------------------------------------
 
-def test_the_stop_raises_the_absolute_gap_to_two_noises_and_keeps_a_larger_one():
-    Y, idx = _panel(7, 20), np.arange(20)
-    _, d = columns.solve_exact(idx, Y, 2, noise_block=4)
+def _seeded(monkeypatch, n=20):
+    """The quick search held to the seed pairs, so POPMUSIC, the restarts and the proof run whatever gap is asked
+    for."""
+    seed = np.array([columns.column_index(g, n) for g in columns.seed_partition(n)], dtype=np.int64)
+    monkeypatch.setattr(columns, "_search", lambda *a, **k: dict(search="node_limit", rows=seed, lower=None,
+                                                               nodes=0, kept=0, seconds=0.0))
+
+
+def test_the_stop_raises_the_absolute_gap_to_two_noises_and_keeps_a_larger_one(monkeypatch):
+    """The restarts run for every gap asked for (the quick search proves nothing): the gap the proof closes is two
+    noises, or the gap asked for when it is larger."""
+    Y, idx = _panel(2, 20, T=16, levels=0.0), np.arange(20)
+    _seeded(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=2)
     se = d["noise_se"]
-    _, big = columns.solve_exact(idx, Y, 2, noise_block=4, mip_abs_gap=100 * se)
-    assert big["noise_gap"] == 100 * se
-    _, small = columns.solve_exact(idx, Y, 2, noise_block=4, mip_abs_gap=se / 100)
-    assert small["noise_gap"] == pytest.approx(2 * se)
+    assert se > 0.0 and d["noise_gap"] == pytest.approx(2 * se)
+    _, big = columns.solve_exact(idx, Y, 2, noise_block=2, mip_abs_gap=100 * se)
+    assert big["noise_restarts"] == noise.NOISE_RESTARTS and big["noise_se"] == se and big["noise_gap"] == 100 * se
+    _, small = columns.solve_exact(idx, Y, 2, noise_block=2, mip_abs_gap=se / 100)
+    assert small["noise_se"] == se and small["noise_gap"] == pytest.approx(2 * se)
 
 
 def test_the_design_is_within_the_noise_gap_of_the_optimum():
@@ -650,9 +663,7 @@ def test_a_proof_whose_root_bound_closes_the_asked_gap_was_not_stopped_by_the_no
     the root bound's distance from the design and the noise's gap, the proof under the noise's gap ends at the root
     bound, which closes the gap asked for as well: the gap asked for would have ended the run."""
     Y, idx = _panel(2, 20, T=16, levels=0.0), np.arange(20)
-    seed = np.array([columns.column_index(g, 20) for g in columns.seed_partition(20)], dtype=np.int64)
-    monkeypatch.setattr(columns, "_search", lambda *a, **k: dict(search="node_limit", rows=seed, lower=None,
-                                                               nodes=0, kept=0, seconds=0.0))
+    _seeded(monkeypatch)
     _, d = columns.solve_exact(idx, Y, 2, noise_block=2)
     width = d["objective_upper"] - d["dual_bound"]
     assert d["search"] == "proved" and d["noise_stopped"] is True and 0.0 < width < d["noise_gap"]
@@ -682,6 +693,20 @@ def test_the_log_names_the_noise_and_each_restart(caplog):
     msgs = [r.getMessage() for r in caplog.records if r.name == columns.logger.name]
     assert sum(m.startswith("noise restart") for m in msgs) == noise.NOISE_RESTARTS
     assert any(m.startswith("noise:") for m in msgs)
+
+
+def test_the_log_says_when_the_noise_was_not_measured(caplog):
+    """A design the quick search proves: with verbose on, one line says the noise was not measured and no restart
+    is logged; with it off, nothing is."""
+    Y, idx = _panel(7, 20), np.arange(20)
+    with caplog.at_level("INFO", logger=columns.logger.name):
+        columns.solve_exact(idx, Y, 2, noise_block=4, mip_abs_gap=1e9)
+    assert not [r for r in caplog.records if r.name == columns.logger.name]
+    with caplog.at_level("INFO", logger=columns.logger.name):
+        columns.solve_exact(idx, Y, 2, noise_block=4, mip_abs_gap=1e9, verbose=True)
+    msgs = [r.getMessage() for r in caplog.records if r.name == columns.logger.name]
+    assert sum(m.startswith("noise: not measured") for m in msgs) == 1
+    assert not any(m.startswith("noise restart") for m in msgs)
 
 
 # --- edge cases ---------------------------------------------------------------------------------------------------
