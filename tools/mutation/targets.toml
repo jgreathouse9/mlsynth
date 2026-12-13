@@ -21145,7 +21145,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-dual-bound-is-the-root-bound"
-  find = "        lower = min(found[\"lower\"], upper)"
+  find = "        lower = min(max(found[\"lower\"], L), upper)"
   replace = "        lower = float(L)"
   models = "the root Lagrangian bound reported as the proof's lower bound: valid, but 8 to 33% under the optimum on these panels, so a proved design reports a gap the search closed"
 
@@ -27297,6 +27297,12 @@ name = "pangeo-search-gap-columns"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_search_gap.py -q -p no:cacheprovider -x -W ignore"
 timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-report-drops-the-root-bound"
+  find = "lower = min(max(found[\"lower\"], L), upper)"
+  replace = "lower = min(found[\"lower\"], upper)"
+  models = "a gap search that proved at a target under the root bound reporting the target, a bound the root LP had already beaten"
 
   [[target.mutant]]
   id = "an-empty-reopt-reports-the-incumbent"

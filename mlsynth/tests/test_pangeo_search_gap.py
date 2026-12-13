@@ -192,15 +192,18 @@ def test_a_search_with_nothing_to_search_under_a_gap_reports_its_target(which):
     assert res.lower == cover.gap_target(B * 1.05, 0.1, 0.0) < B
 
 
-def test_a_gap_whose_target_is_under_the_root_bound_reports_a_bound_at_most_the_optimum():
+def test_a_gap_whose_target_is_under_the_root_bound_reports_the_root_bound():
     """At a 50% gap the target of any design lies under the root bound, so no group is kept and the search proves
-    at once; its dual bound is the target, under the optimum."""
+    at once. The search's own bound is the target; the root bound is rigorous too and higher, and the report
+    carries it."""
     Y, idx, pool, k, root = _arm(1, 12, 2)
     z_up, _ = _optimum(pool, root, k, 2)
     _, d = columns.solve_exact(idx, Y, 2, mip_rel_gap=0.5)
     assert d["backend"] == "search" and d["status"] == "optimal"
+    assert 0.5 * d["objective_upper"] < root.bound
+    assert d["dual_bound"] == root.bound == d["lagrangian_bound"]
     assert d["dual_bound"] <= z_up
-    assert d["dual_bound"] == pytest.approx(0.5 * d["objective_upper"], rel=1e-12)
+    assert d["mip_gap"] == pytest.approx((d["objective_upper"] - root.bound) / d["objective_value"], rel=1e-12)
 
 
 # --- solve_exact -------------------------------------------------------------------------------------------------
@@ -217,7 +220,7 @@ def test_solve_exact_reports_a_design_within_the_gap_and_a_rigorous_dual_bound(s
         warnings.simplefilter("ignore")
         _, d = columns.solve_exact(idx, Y, 2, mip_rel_gap=rel, mip_abs_gap=ab, search_node_limit=limit)
     assert d["backend"] == "search" and d["gap_enforced"]
-    assert d["dual_bound"] <= z_up
+    assert root.bound <= d["dual_bound"] <= z_up
     assert _within(d["objective_upper"], d["dual_bound"], rel, ab)
 
 
