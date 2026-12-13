@@ -84,14 +84,23 @@ def test_the_default_design_is_the_exact_design_with_no_noise_reported():
 
 
 def test_the_stop_passes_its_block_and_reports_two_noises_as_its_gap():
-    """Twenty markets, whose quick search leaves the proof to run: the restarts find far designs, and the gap is
-    two noises."""
+    """Twenty markets whose exact proof needs 3.2 times the group visits POPMUSIC took: the proof run first on those
+    visits (the probe) runs out, the restarts find far designs, and the gap is two noises."""
     from mlsynth.utils.pangeo_helpers import noise
-    Y = _walk(2, n=20)
+    Y = _walk(60, n=20)
     groups, rep = aa.design_report(Y, 24, noise_block=3)
     assert rep["noise_block"] == 3 and np.isfinite(rep["noise_se"]) and rep["noise_se"] > 0.0
     assert rep["noise_gap"] == pytest.approx(noise.NOISE_SES * rep["noise_se"])
     assert sorted(u for a, b in groups for u in a + b) == list(range(Y.shape[0]))
+
+
+def test_a_design_the_probe_proves_is_the_exact_design_with_its_block_and_no_noise():
+    """Twenty markets whose exact proof needs 0.40 times the group visits POPMUSIC took: the probe proves the design
+    before any restart, so the design is the exact one, the noise is not measured and the gap is the exact one."""
+    Y = _walk(2, n=20)
+    groups, rep = aa.design_report(Y, 24, noise_block=3)
+    assert rep["noise_block"] == 3 and np.isnan(rep["noise_se"]) and rep["noise_gap"] == 0.0
+    assert groups == aa.design(Y, 24)
 
 
 def test_a_design_the_quick_search_proves_reports_its_block_and_no_noise():
@@ -134,14 +143,29 @@ def test_each_source_has_a_block_its_design_window_splits_into_two_or_more():
 
 
 def test_a_study_records_its_design_solve():
+    """Walmart study 18, whose exact proof needs 1.46 times POPMUSIC's group visits: the probe runs out, so the
+    stopped study records a noise and a gap of two noises."""
     Y = aa.load("walmart")
-    stopped = aa.run_study("walmart", 0, 2, data=Y, noise_block=1)
-    exact = aa.run_study("walmart", 0, 2, data=Y)
+    stopped = aa.run_study("walmart", 18, 2, data=Y, noise_block=1)
+    exact = aa.run_study("walmart", 18, 2, data=Y)
     assert stopped["noise_block"] == 1 and stopped["noise_gap"] > 0.0 and exact["noise_block"] is None
     for r in (stopped, exact):
         assert r["design_seconds"] > 0.0 and r["search"] in ("proved", "certified")
         assert set(aa.DESIGN_REPORT) <= set(r) and json.loads(json.dumps(r)) == r     # one JSON line per study
     assert stopped["objective_value"] <= exact["objective_value"] + stopped["noise_gap"] * (1 + 1e-12)
+
+
+def test_a_study_whose_probe_proves_its_design_records_the_exact_study_and_no_noise():
+    """Walmart study 0, whose exact proof needs 0.42 times POPMUSIC's group visits: the probe proves the design, so
+    the stopped study is the exact study, rates included, with the noise not measured, and its record, NaN and all,
+    is one JSON line."""
+    Y = aa.load("walmart")
+    stopped = aa.run_study("walmart", 0, 2, data=Y, noise_block=1)
+    exact = aa.run_study("walmart", 0, 2, data=Y)
+    assert stopped["noise_block"] == 1 and np.isnan(stopped["noise_se"]) and stopped["noise_gap"] == 0.0
+    assert all(stopped[k] == exact[k] for k in ("objective_value", "search_nodes", "pairs", *aa.TESTS))
+    line = json.dumps(stopped)
+    assert json.dumps(json.loads(line)) == line                                   # NaN reads back as NaN
 
 
 def test_the_summary_reports_the_design_time_tail_when_the_rows_carry_it():

@@ -22,10 +22,11 @@ Tests, each as PANGEO reports it:
   adid_ts     zero outside the time-series normal interval att +- z se (the interval PANGEO reported before).
 
 The design solve can stop at the data's resolution (phase 5g, item 4): with a noise block the proof stops once the
-design is within two noises of the optimum (columns.solve_exact(noise_block=L), item 2). A design fixed before the
-coins keeps every test exact whether or not it is optimal, so the stop changes the designs and the time, not what
-the rates measure. NOISE_BLOCKS holds each source's block: a week of GeoLift's daily data, one period of the weekly
-panels. Each study's record carries its design solve (DESIGN_REPORT, and design_seconds).
+design is within two noises of the optimum (columns.solve_exact(noise_block=L), item 2). The proof runs first on the
+group visits POPMUSIC took, and a design it proves there is the optimum, with the noise not measured. A design fixed
+before the coins keeps every test exact whether or not it is optimal, so the stop changes the designs and the time,
+not what the rates measure. NOISE_BLOCKS holds each source's block: a week of GeoLift's daily data, one period of the
+weekly panels. Each study's record carries its design solve (DESIGN_REPORT, and design_seconds).
 
 python -u aa_study.py <worktree> <log> <source> <study0> <studies> [runs] [stop]
 
@@ -79,7 +80,9 @@ def study_panel(source, study, *, data=None):
 def design_report(Y, TD, *, noise_block=None):
     """PANGEO's design on the design window and its solve: groups as (side_a, side_b) index tuples, and the solve's
     DESIGN_REPORT fields (None where the solve has none: the noise fields without a block) with design_seconds.
-    With ``noise_block`` the proof stops within two noises of the optimum; without it the design is the optimum."""
+    With ``noise_block`` the proof stops within two noises of the optimum, or returns the optimum when the proof run
+    first on POPMUSIC's group visits proves it (then ``noise_se`` is NaN and ``noise_gap`` the exact gap, 0); without
+    it the design is the optimum."""
     from mlsynth.utils.pangeo_helpers import columns
     t = time.perf_counter()
     g, d = columns.solve_exact(np.arange(Y.shape[0]), Y[:, :TD], 2, noise_block=noise_block)
