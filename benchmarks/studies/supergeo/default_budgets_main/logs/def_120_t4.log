@@ -1,0 +1,9 @@
+scored 8,502,550 groups of up to 4 markets over 120 markets, 8.42 s
+root LP: bound 8.306326261, LP value 8.306326261, 14 rounds, 10.23 s
+quick search: node_limit, 200,002 nodes over 380,985 groups, design 10.03276241, 5.89 s
+POPMUSIC on the proof's start: 10.03276241 -> 9.446918374, 8 passes, 222 subproblems, 652,481 nodes
+proof from the quick_design design (9.446918374): node_limit, 1,583,398 nodes over 215,801 groups, 63.11 s
+POPMUSIC on the capped proof's design: 9.097274275 -> 9.03151246, 10 passes, 215 subproblems, 400,486 nodes
+certificate: node_limit, 4 rounds, 422,572 nodes, lower bound 8.605729079, 24.88 s
+result: design 9.03151246, lower bound 8.605729079, gap 0.0471441946, certified_gap, search certified, 3,258,939 nodes, 0 MIPs, 256.97 s
+RESULT n 120 Q 2 seed 0 threads 4: certified_gap, design 9.031512, bound 8.605729, gap 4.948%, 3,258,939 nodes, 257.0 s

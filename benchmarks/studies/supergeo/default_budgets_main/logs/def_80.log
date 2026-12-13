@@ -1,0 +1,7 @@
+scored 1,666,900 groups of up to 4 markets over 80 markets, 5.05 s
+root LP: bound 5.854112093, LP value 5.854112093, 11 rounds, 1.41 s
+quick search: node_limit, 200,002 nodes over 50,124 groups, design 7.129919329, 4.02 s
+POPMUSIC on the proof's start: 7.129919329 -> 6.260567566, 8 passes, 127 subproblems, 769,536 nodes
+proof from the quick_design design (6.260567566): proved, 144,207 nodes over 8,003 groups, 10.90 s
+result: design 6.260567566, lower bound 6.260567566, gap 1.716610957e-13, optimal, search proved, 1,113,745 nodes, 0 MIPs, 79.80 s
+RESULT n 80 Q 2 seed 0 threads None: optimal, design 6.260568, bound 6.260568, gap 0.000%, 1,113,745 nodes, 79.8 s

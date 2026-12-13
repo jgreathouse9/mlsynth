@@ -1,0 +1,8 @@
+scored 8,502,550 groups of up to 4 markets over 120 markets, 10.33 s
+root LP: bound 8.306326261, LP value 8.306326261, 14 rounds, 10.72 s
+quick search: node_limit, 200,002 nodes over 380,985 groups, design 10.03276241, 6.20 s
+POPMUSIC on the proof's start: 10.03276241 -> 9.446918374, 8 passes, 222 subproblems, 652,481 nodes
+noise: 1.24026 over the closest 696 of 6960 neighbours, 7 blocks of 6 periods; absolute gap 2.48053
+proof from the quick_design design (9.446918374): proved, 0 nodes over 0 groups, 0.01 s
+result: design 9.446918374, lower bound 6.966390784, gap 0.2625753173, optimal, search proved, 852,483 nodes, 0 MIPs, 92.44 s
+RESULT n 120 Q 2 seed 0 threads None noise 6 se 1.2402637949519164 noise_gap 2.480527589903833: optimal, design 9.446918, bound 6.966391, gap 35.607%, 852,483 nodes, 92.4 s
