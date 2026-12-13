@@ -27,9 +27,10 @@ primal :math:`v = 1 - A\\bar x`, a move only when it raises the bound, and the a
 :math:`\\lambda (T - \\bar z) / \\lVert v \\rVert^2` with :math:`T` an upper bound on the optimum, here the node's
 pruning threshold, the incumbent less the chosen groups' cost; the cardinality row's multiplier is held at zero or
 above, as their p. 388 does for an inequality row; and the steps stop as soon as the bound reaches :math:`T`. The
-remaining rules are as the same authors state them in "On some difficult linear programs coming from set
-partitioning", Discrete Applied Mathematics 118 (2002) 3-11, p. 8: :math:`\\lambda` raised by 1.1 (to at most 2)
-after a green step and cut by 0.66 after 20 red steps in a row (unless below 0.0005); :math:`\\alpha` the minimiser
+remaining rules are the same authors' in "On some difficult linear programs coming from set partitioning", Discrete
+Applied Mathematics 118 (2002) 3-11, p. 8, with two of their values changed (Step rules, below): :math:`\\lambda`
+starting at 0.1, raised by 1.3 (to at most 2) after a green step, where they raise it by 1.1, and halved after 2 red
+steps in a row, where they cut it by 0.66 after 20 (in both, unless below 0.0005); :math:`\\alpha` the minimiser
 of the unit rows' residual over :math:`[u/10, u]`, :math:`u` starting at 0.1 and halved every 100 steps in which
 :math:`\\bar z` rose less than 1%; and, with no incumbent, a target raised to :math:`1.05 \\bar z` each time
 :math:`\\bar z` passes :math:`0.95 T`. At most ``iterations`` steps are taken per node. Measured on seasonal arms,
@@ -62,6 +63,20 @@ single-threaded, on seven Q = 2 arms (four 32-market windows of 60 periods from 
 6 and 15 of ``benchmarks/studies/supergeo/aa_study.py``; seasonal panels of 40 markets with a random-walk factor and
 of 60 with AR(1) and random-walk factors, 42 periods), the tree placed the same nodes in 0.82 to 0.88 of the time,
 in medians of nine runs each.
+
+Step rules. Every choice of multipliers gives a rigorous bound, so the step rules decide only how high a node's
+bound gets in the steps it is given, and through that how many nodes are placed before the tree ends. Barahona and
+Anbil's values serve runs of thousands of steps toward the LP's optimum; a node here takes at most ``ITERATIONS``
+steps and stops when its bound reaches its threshold. Raising :math:`\\lambda` by 1.3 after a green step and halving
+it after 2 red steps (``STEP_RAISE``, ``STEP_CUT``, ``RED_RUN``), proving from the optimum on the seven arms above,
+single-threaded: 0.70 to 0.80 of the nodes and 0.56 to 0.70 of the work (group visits) of their values, the same
+optimum on every arm, and less work on every one of 24 small arms (16 to 28 units, Q = 2). At Q = 3, on five arms
+(seasonal panels of 32 and 36 markets on a random walk, 40 on a random walk and on an AR(1), and GeoLift study 4),
+they placed 0.62 to 0.83 of the nodes with 0.66 to 0.89 of the work, the same optimum on each. The setting was chosen
+on time. Timed in one interleaved run against four others (a first step of 0.05 with the same raise, cut and run;
+a first step of 0.05 with a cut of 0.7 after every red step, at caps of 50, 65 and 80), it had the lowest geometric
+mean of the time and the lowest worst arm. The last of those did less work by the count (0.619 of the papers' values
+in geometric mean, against 0.632) and took more time.
 
 Reduced-cost fixing at every node. A group with :math:`\\bar c_G > 0` enters a completion only by raising its cost
 to at least :math:`L + \\bar c_G`, so where that reaches the incumbent the group is dropped for the node's subtree
@@ -146,24 +161,29 @@ except ImportError:  # pragma: no cover - the suite runs with numba installed
 CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.vtree"
 _CACHE = __name__ == CANONICAL_NAME
 
-#: Volume steps per node at most. Proving from the optimum on seasonal arms, single-threaded: 15.7, 17.5 and 21.6 s
-#: at 20, 50 and 150 steps on a 40-geo Q = 3 arm (165, 97 and 70 thousand nodes), 0.83, 0.71 and 0.82 s on a
-#: 50-geo Q = 2 arm, 0.18, 0.25 and 0.33 s on a 36-geo Q = 3 arm. The step rules of COIN-OR Vol (the step factor
-#: doubled after a green step, raised by 1.1 after two yellow ones, cut by 0.67 after ten red ones; alpha from 0.01,
-#: halved every 80 steps; a moving target) placed 2 to 20 times the nodes on the same arms at every step count
-#: (40-geo Q = 3: 37 to 124 s), so the tree keeps the papers' rules.
+#: Volume steps per node at most. Under Barahona and Anbil's step rules, proving from the optimum on seasonal arms,
+#: single-threaded: 15.7, 17.5 and 21.6 s at 20, 50 and 150 steps on a 40-geo Q = 3 arm (165, 97 and 70 thousand
+#: nodes), 0.83, 0.71 and 0.82 s on a 50-geo Q = 2 arm, 0.18, 0.25 and 0.33 s on a 36-geo Q = 3 arm; the step rules
+#: of COIN-OR Vol (the step factor doubled after a green step, raised by 1.1 after two yellow ones, cut by 0.67 after
+#: ten red ones; alpha from 0.01, halved every 80 steps; a moving target) placed 2 to 20 times the nodes on the same
+#: arms at every step count (40-geo Q = 3: 37 to 124 s). Under the rules below, on the seven arms of the module
+#: docstring from the optimum, the work at 30, 40, 50, 65, 80 and 100 steps was 0.685, 0.645, 0.632, 0.647, 0.665
+#: and 0.702 of Barahona and Anbil's rules at 50 steps in geometric mean, and 1.109, 0.826, 0.700, 0.696, 0.761 and
+#: 0.845 on the worst arm. The GeoLift arms did least work at 30 steps and the 60-market seasonal arms at 80 and 100:
+#: fewer steps leave more nodes unpruned, and more steps spend more on each node.
 ITERATIONS = 50
 
 #: The step factor of a node's first volume step: lambda in the step lambda (T - z) / ||v||^2 (Barahona and Anbil
 #: 2000, eq. (7), p. 388), at most 2. The three constants after it are the rules that move it: multiplied by
 #: ``STEP_RAISE`` (to at most 2) after a green step, a step that raised the bound with the new residual at an acute
 #: angle to the old, and by ``STEP_CUT`` after ``RED_RUN`` red steps in a row, steps that did not raise it, while it
-#: is at least 0.0005. These are Barahona and Anbil's (Discrete Applied Mathematics 118 (2002) 3-11, p. 8): 0.1, 1.1,
-#: 0.66 and 20. Any rules give a rigorous bound; they decide how high it gets in the steps a node is given.
+#: is at least 0.0005. Barahona and Anbil (Discrete Applied Mathematics 118 (2002) 3-11, p. 8) use 0.1, 1.1, 0.66
+#: and 20; 1.3, 0.5 and 2 did less work on every arm measured (module docstring, Step rules). Any rules give a
+#: rigorous bound; they decide how high it gets in the steps a node is given.
 STEP_START = 0.1
-STEP_RAISE = 1.1
-STEP_CUT = 0.66
-RED_RUN = 20
+STEP_RAISE = 1.3
+STEP_CUT = 0.5
+RED_RUN = 2
 
 #: Pricing makes a pass over every open group when the multipliers have moved, since the last such pass, by as much as
 #: ``PRICING_KAPPA`` times the last step's move; between passes it prices only the groups that can be negative.

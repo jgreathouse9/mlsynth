@@ -33299,6 +33299,42 @@ timeout = 900.0
   models = "True accepted as a first step factor of 1, a typing slip read as a rule"
 
 [[target]]
+name = "pangeo-vtree-rules"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_rules.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-raise-is-the-papers"
+  find = "STEP_RAISE = 1.3\n"
+  replace = "STEP_RAISE = 1.1\n"
+  models = "the raise after a green step reverted to Barahona and Anbil's 1.1, which did more work on every arm measured"
+
+  [[target.mutant]]
+  id = "the-cut-is-the-papers"
+  find = "STEP_CUT = 0.5\n"
+  replace = "STEP_CUT = 0.66\n"
+  models = "the cut after a red run reverted to Barahona and Anbil's 0.66"
+
+  [[target.mutant]]
+  id = "the-red-run-is-the-papers"
+  find = "RED_RUN = 2\n"
+  replace = "RED_RUN = 20\n"
+  models = "the red run reverted to Barahona and Anbil's 20, two fifths of a node's steps before the step is cut"
+
+  [[target.mutant]]
+  id = "the-first-step-is-halved"
+  find = "STEP_START = 0.1\n"
+  replace = "STEP_START = 0.05\n"
+  models = "the first step factor halved, a setting that took more time on the bench arms"
+
+  [[target.mutant]]
+  id = "the-cap-is-thirty"
+  find = "ITERATIONS = 50\n"
+  replace = "ITERATIONS = 30\n"
+  models = "a node given 30 steps, which made the 60-market random-walk arm do 1.11 times the papers' work"
+
+[[target]]
 name = "pangeo-vtree-masks"
 module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_masks.py -q -p no:cacheprovider -x -W ignore"
