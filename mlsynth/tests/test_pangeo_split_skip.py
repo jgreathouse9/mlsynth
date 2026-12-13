@@ -21,7 +21,7 @@ from hypothesis import HealthCheck, given, settings, strategies as st
 from mlsynth.utils.pangeo_helpers import columns as C
 from mlsynth.utils.pangeo_helpers import streamed as S
 
-KINDS = ("gauss", "factor", "level", "near", "dup", "zero", "tiny", "sub", "edge", "shared")
+KINDS = ("gauss", "factor", "level", "near", "dup", "zero", "tiny", "sub", "edge", "shared", "common")
 
 
 # --- panels -----------------------------------------------------------------------------------------------------------
@@ -30,8 +30,9 @@ def _panel(kind: str, n: int = 9, T: int = 20, seed: int = 0) -> np.ndarray:
     """Panels built to break a Gram-matrix cost: a large common factor with nearly parallel markets, large levels,
     pairs of nearly equal markets, exact duplicates (ties), constant paths, paths whose squares all underflow, and
     paths whose squares and Gram entries are subnormal while the costs stay far above the underflow terms, paths
-    whose products round to multiples of the underflow unit, and markets that share one path so much larger than
-    their differences that the rounding of the centred paths is the size of the costs."""
+    whose products round to multiples of the underflow unit, markets that share one path so much larger than
+    their differences that the rounding of the centred paths is the size of the costs, and markets that share a path
+    10^9 times their differences, which the Gram matrix carries unless the markets' mean path is shifted out."""
     rng = np.random.default_rng(seed)
     t = np.arange(T)
     if kind == "gauss":
@@ -61,6 +62,9 @@ def _panel(kind: str, n: int = 9, T: int = 20, seed: int = 0) -> np.ndarray:
     if kind == "shared":
         f = 1e8 * np.sin(t * 2 * np.pi / 7 + 0.3)
         return f[None, :] + 1e-8 * rng.normal(size=(n, T))
+    if kind == "common":
+        f = np.sin(t * 2 * np.pi / 12) + 0.3 * t / max(T, 1)
+        return 1e9 * f[None, :] + rng.normal(size=(n, T))
     if kind == "huge":
         return rng.normal(size=(n, T)) * 2.0 ** 500
     raise ValueError(kind)
@@ -292,11 +296,13 @@ def _groups_of_four_or_more(n, Q):
     return sum(math.comb(n, m) for m in range(4, min(2 * Q, n) + 1))
 
 
-@pytest.mark.parametrize("kind", ["gauss", "factor"])
+@pytest.mark.parametrize("kind", ["gauss", "factor", "common"])
 def test_one_split_is_scored_per_group_when_splits_are_apart(kind):
     # on a panel whose splits' costs are far apart, the split of least estimate is the cheapest and every other
-    # split is ruled out by its bound: one split scored per group. "factor" needs the cross-sectional de-meaning:
-    # without it, the Gram matrix carries the common factor and its rounding radius swamps the costs.
+    # split is ruled out by its bound: one split scored per group. "common" needs the shift by the markets' mean
+    # path: its markets share a path 10^9 times their differences, which an unshifted Gram matrix carries, and the
+    # rounding radius of that matrix swamps the costs, so that every split is scored. The common factor of "factor"
+    # is about 70 times its markets' differences, and leaves the radius below the costs either way.
     n, Q = 10, 3
     on, _, gd = _both(_panel(kind, n=n, T=30, seed=2), Q)
     assert gd["skip"]
@@ -419,7 +425,8 @@ def _check_bound(Y, A, Nu, Q, u, k1t, g_mu, sw, shift=None, unit=None):
     return checked
 
 
-@pytest.mark.parametrize("kind", ["gauss", "factor", "level", "near", "dup", "tiny", "sub", "edge", "shared"])
+@pytest.mark.parametrize("kind", ["gauss", "factor", "level", "near", "dup", "tiny", "sub", "edge", "shared",
+                                  "common"])
 def test_the_gram_bound_is_below_every_split_s_exact_cost(kind):
     Y = _panel(kind, n=6, T=10, seed=11)
     rng = np.random.default_rng(12)
@@ -428,7 +435,8 @@ def test_the_gram_bound_is_below_every_split_s_exact_cost(kind):
     assert _check_bound(Y, k["A"], k["Nu"], 3, u, k["k1t"], k["g_mu"], k["sw"]) > 100
 
 
-@pytest.mark.parametrize("kind", ["gauss", "factor", "level", "near", "dup", "tiny", "sub", "edge", "shared"])
+@pytest.mark.parametrize("kind", ["gauss", "factor", "level", "near", "dup", "tiny", "sub", "edge", "shared",
+                                  "common"])
 @pytest.mark.parametrize("unit", [True, False])
 def test_the_gram_bound_holds_with_unit_weights_by_either_path(kind, unit):
     # unit weights take the table of the forms' weights; the block tables must hold on them too
@@ -458,10 +466,12 @@ def test_the_bound_holds_for_any_common_shift():
         assert _check_bound(Y, k["A"], k["Nu"], 3, np.ones(6), k["k1t"], k["g_mu"], k["sw"], shift) > 100
 
 
-@pytest.mark.parametrize("scale", [1e8, 2.0 ** -515])
+@pytest.mark.parametrize("scale", [1e8, 2.0 ** -515, 2.0 ** -537, 2.0 ** -540])
 def test_the_time_sums_bound_their_exact_value(scale):
     # sg_p >= |sum_t (A_pt - v_t)| and Nt_p >= ||A_p - v|| exactly, for paths whose sums cancel to far below their
-    # size, and for paths whose squares are subnormal, where the squared norm loses up to T eta / 2 to underflow
+    # size, and for paths whose squares are subnormal, where the squared norm loses up to T eta / 2 to underflow: at
+    # 2^-537 the squares round in the subnormals, and at 2^-540 they underflow to zero, where the norm without its
+    # T eta term is below the path's, and 0
     rng = np.random.default_rng(41)
     A = rng.normal(size=(20, 50)) * scale
     A -= A.mean(axis=1, keepdims=True)
@@ -784,6 +794,25 @@ def test_property_the_estimate_is_within_its_rounding(seed, n, Q, kind, weighted
     _check_estimate(G, n, Q, u, not weighted)
 
 
+@settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10 ** 6), n=st.integers(3, 12), T=st.integers(1, 40), e=st.integers(-580, 450))
+def test_property_the_norm_and_sum_bounds_hold_at_any_scale(seed, n, T, e):
+    # Nt_p >= ||A_p - v|| and sg_p >= |sum_t (A_pt - v_t)| exactly at every binary scale of the paths: squares that
+    # round in the subnormals or underflow to zero are covered by the T eta under the root, and only paths past
+    # the norm limit 2^200 turn the rule off
+    rng = np.random.default_rng(seed)
+    A = rng.normal(size=(n, T)) * 2.0 ** e
+    A -= A.mean(axis=1, keepdims=True)
+    gd = C._gram_data(np.ascontiguousarray(A), np.ones(n), 4, True)
+    if not gd["skip"]:
+        assert e > 185
+        return
+    At = A - gd["shift"]
+    for p in range(n):
+        assert Fr(float(gd["Nt"][p])) ** 2 >= sum(Fr(float(x)) ** 2 for x in At[p])
+        assert Fr(float(gd["sg"][p])) >= abs(sum(Fr(float(x)) for x in At[p]))
+
+
 @settings(max_examples=200, deadline=None)
 @given(s=st.floats(0, 1e300), ds=st.floats(0, 1e300), e_r=st.floats(0, 1e100), de=st.floats(0, 1e100),
        e_mu=st.floats(0, 1e200), dm=st.floats(0, 1e200), T=st.integers(1, 10 ** 4))
@@ -818,9 +847,12 @@ def test_the_streamed_scorer_skips_and_agrees(monkeypatch):
     stats = out[True][0][7]                         # a pass reports the splits admitted and scored
     assert 0 < stats[1] < stats[0] / 3
     assert out[False][0][7][0] == 0 and out[False][0][7][1] == 0
+    rows = out[True][2][3]                          # and so does a scoring of rows: the groups of four to six
+    assert 3 <= rows[1] < rows[0] / 3
+    assert out[False][2][3][0] == 0 and out[False][2][3][1] == 0
     for a, b in zip(out[True][0][:2], out[False][0][:2]):
         assert _same(np.asarray(a), np.asarray(b))
     assert _same(np.float64(out[True][1][3]), np.float64(out[False][1][3]))
     assert _same(np.float64(out[True][1][4]), np.float64(out[False][1][4]))
-    for a, b in zip(out[True][2], out[False][2]):
+    for a, b in zip(out[True][2][:3], out[False][2][:3]):
         assert _same(a, b)

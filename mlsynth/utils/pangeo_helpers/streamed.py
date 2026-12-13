@@ -242,7 +242,8 @@ def _collect(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot
 @njit(cache=_CACHE)
 def _score_rows(rows, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c,
                 gam, apart, sep, spend, tau, blocked, G, Nt, sg, kapt, amt, eta, unit, skip):
-    """The cost and its rigorous bounds of each group in ``rows`` (ascending positions padded with -1)."""
+    """The cost and its rigorous bounds of each group in ``rows`` (ascending positions padded with -1), and the
+    splits admitted and scored by the rule (:func:`.columns._score_group_skip`), as a pass reports them."""
     width = rows.shape[1]
     g = np.empty(width, np.int64)
     skip = skip and obj == 0 and not has_cov          # the bound is the ss_res cost's, without covariates
@@ -266,7 +267,7 @@ def _score_rows(rows, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, to
         cost[i] = s
         lo_[i] = lo
         up_[i] = up
-    return cost, lo_, up_
+    return cost, lo_, up_, sscr[8]
 
 
 class Scorer:
@@ -319,7 +320,8 @@ class Scorer:
         R = np.full((len(groups), self.width), -1, np.int64)
         for i, gr in enumerate(groups):
             R[i, :len(gr)] = gr
-        return _score_rows(R, *self.args)
+        cost, lo, up, _ = _score_rows(R, *self.args)
+        return cost, lo, up
 
 
 def _in_pool_order(rows) -> list:
