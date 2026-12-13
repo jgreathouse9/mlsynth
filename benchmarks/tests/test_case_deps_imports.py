@@ -93,6 +93,40 @@ class TestTheShippedTree:
         assert marex <= set(picked)
         assert len(picked) <= len(cases) // 4, len(picked)
 
+    def test_pr_1338_selects_the_pangeo_cases_and_no_other_estimators(self):
+        """PR 1338 changed ``pangeo_helpers/structures.py``, which no case
+        executes after import, and its suite selected 222 of 249 cases. The walk
+        went from it through ``border.py`` and PANGEO's config into
+        ``config_models``, whose table of relocated configs read as imports, and
+        from there out to every estimator that imports its config from the hub.
+
+        Every case that runs PANGEO's pipeline builds its results, so each must
+        be selected; a mapped case that runs no PANGEO module must not be.
+        """
+        path = "mlsynth/utils/pangeo_helpers/structures.py"
+        manifest = case_deps.load()
+        cases = list(registry.CASES)
+        picked = set(case_deps.select([path], cases, manifest,
+                                      swept=frozenset({path})))
+        owed = {c for c, deps in manifest.items()
+                if "mlsynth/utils/pangeo_helpers/pipeline.py" in deps}
+        assert owed, "no mapped case runs PANGEO's pipeline; the check has no power"
+        assert owed <= picked
+        pangeo = {c for c, deps in manifest.items()
+                  if any(d.startswith("mlsynth/utils/pangeo_helpers/") for d in deps)}
+        unmapped = {c for c in cases if c not in manifest}
+        assert picked - unmapped <= pangeo, sorted(picked - unmapped - pangeo)
+
+    def test_the_config_hub_imports_none_of_the_configs_it_re_exports(self, graph):
+        """``config_models`` names 80 relocated configs in a table its
+        ``__getattr__`` reads; an estimator reaches its own config by name."""
+        configs = {f for f in graph
+                   if f.startswith("mlsynth/utils/") and f.endswith("_helpers/config.py")}
+        assert len(configs) > 50, len(configs)
+        assert not graph["mlsynth/config_models.py"] & configs
+        assert "mlsynth/utils/vanillasc_helpers/config.py" in \
+            graph["mlsynth/estimators/vanillasc.py"]
+
 
 # --------------------------------------------------------------- unit: the graph
 class TestTheShippedGraphIsKeyedByItsTree:
@@ -182,8 +216,8 @@ class TestTheGraphReadsEverySpelling:
         assert "mlsynth/pkg/m.py" in g["benchmarks/cases/c.py"]
 
     def test_a_string_that_names_a_module(self, tmp_path):
-        """``config_models`` resolves relocated configs from a table of module
-        paths, and one helper calls ``__import__`` on a literal."""
+        """One helper calls ``__import__`` on a literal, and a table of module
+        paths that no ``__getattr__`` re-exports through is read the same way."""
         g = _tree(tmp_path, {
             "mlsynth/pkg/m.py": "",
             "mlsynth/table.py": '_TABLE = {"X": "mlsynth.pkg.m"}\n',
@@ -226,6 +260,165 @@ class TestTheGraphReadsEverySpelling:
     def test_a_third_party_import_is_not_an_edge(self, tmp_path):
         g = _tree(tmp_path, {"mlsynth/a.py": "import numpy\nfrom scipy import linalg\n"})
         assert g["mlsynth/a.py"] == frozenset()
+
+
+# ------------------------------------------------------ unit: a lazy re-export
+#: A hub shaped like ``config_models``: shared definitions, and relocated
+#: classes re-exported through a table its module-level ``__getattr__`` reads.
+_HUB = (
+    "class Base: ...\n"
+    "_RELOCATED = {\n"
+    "    'XConfig': 'mlsynth.utils.x_helpers.config',\n"
+    "    'YConfig': 'mlsynth.utils.y_helpers.config',\n"
+    "}\n"
+    "def __getattr__(name):\n"
+    "    path = _RELOCATED.get(name)\n"
+    "    if path is not None:\n"
+    "        import importlib\n"
+    "        return getattr(importlib.import_module(path), name)\n"
+    "    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')\n"
+)
+HUB = "mlsynth/config_models.py"
+XCFG = "mlsynth/utils/x_helpers/config.py"
+YCFG = "mlsynth/utils/y_helpers/config.py"
+YSTRUCT = "mlsynth/utils/y_helpers/structures.py"
+XEST = "mlsynth/estimators/x.py"
+YEST = "mlsynth/estimators/y.py"
+
+
+def _hub_tree(root: Path, extra: dict | None = None) -> dict | None:
+    """Two estimators whose configs the hub re-exports; ``y``'s config reads a
+    structures module, as PANGEO's reads ``border.py`` and through it
+    ``structures.py``."""
+    files = {
+        "mlsynth/__init__.py": "",
+        HUB: _HUB,
+        "mlsynth/utils/__init__.py": "",
+        "mlsynth/utils/x_helpers/__init__.py": "",
+        XCFG: "from mlsynth.config_models import Base\nclass XConfig(Base): ...\n",
+        "mlsynth/utils/y_helpers/__init__.py": "",
+        YSTRUCT: "class YResults: ...\n",
+        YCFG: ("from ...config_models import Base\n"
+               "from .structures import YResults\n"
+               "class YConfig(Base): ...\n"),
+        "mlsynth/estimators/__init__.py": "",
+        XEST: "from mlsynth.config_models import XConfig\n",
+        YEST: "from ..config_models import YConfig\n",
+    }
+    files.update(extra or {})
+    return _tree(root, files)
+
+
+class TestALazyReExport:
+    """``config_models`` keeps the shared bases and re-exports 80 relocated
+    configs through a table that a module-level ``__getattr__`` reads (PEP 562).
+    Read as imports, the table made the hub an importer of every config and
+    every estimator an importer of the hub, so a module that one estimator's
+    config reads reached the whole registry: PR 1338's change to
+    ``pangeo_helpers/structures.py`` selected 222 of 249 cases."""
+
+    def test_a_relocated_name_reaches_the_module_that_defines_it(self, tmp_path):
+        g = _hub_tree(tmp_path)
+        assert XCFG in g[XEST]
+        assert YCFG in g[YEST]                                  # spelled relatively
+
+    def test_an_importer_reaches_only_the_relocated_names_it_reads(self, tmp_path):
+        g = _hub_tree(tmp_path)
+        assert YCFG not in g[XEST]
+        assert XCFG not in g[YEST]
+
+    def test_the_table_is_not_an_import_of_the_hub(self, tmp_path):
+        """PEP 562: the hub's own lookups of a global bypass its ``__getattr__``,
+        so no code in the hub reads what the table maps."""
+        g = _hub_tree(tmp_path)
+        assert not g[HUB] & {XCFG, YCFG}
+
+    def test_a_change_behind_one_config_reaches_its_estimator_and_no_other(self, tmp_path):
+        reach = case_deps.importers_of(YSTRUCT, _hub_tree(tmp_path))
+        assert {YCFG, YEST} <= reach
+        assert not reach & {HUB, XCFG, XEST}, sorted(reach)
+
+    def test_a_change_to_the_hub_still_reaches_everything_that_reads_it(self, tmp_path):
+        reach = case_deps.importers_of(HUB, _hub_tree(tmp_path))
+        assert {XCFG, YCFG, XEST, YEST} <= reach
+
+    @pytest.mark.parametrize("src", [
+        "import mlsynth.config_models as cm\ndef f():\n    return cm.XConfig\n",
+        "import mlsynth.config_models\n",
+        "from mlsynth import config_models\n",
+        "from .. import config_models\n",
+        ("import importlib\n"
+         "def f(name):\n"
+         "    return getattr(importlib.import_module('mlsynth.config_models'), name)\n"),
+        "from mlsynth.config_models import *\n",
+    ])
+    def test_the_hub_held_as_a_module_reaches_every_relocated_name(self, tmp_path, src):
+        """With the module object in hand any name can be read, as an attribute
+        or through ``getattr`` on a string, so every relocated module is an edge."""
+        g = _hub_tree(tmp_path, {"mlsynth/estimators/z.py": src})
+        assert {XCFG, YCFG} <= g["mlsynth/estimators/z.py"]
+
+    @pytest.mark.parametrize("use", [
+        "import sys\ndef f():\n    return sys.modules[__name__].XConfig\n",
+        "import sys as _s\ndef f():\n    return _s.modules[__name__].XConfig\n",
+        "from sys import modules\ndef f():\n    return modules[__name__].XConfig\n",
+        "def f():\n    from mlsynth.config_models import XConfig\n    return XConfig\n",
+        "def f():\n    from .config_models import XConfig\n    return XConfig\n",
+        "import importlib\ndef f():\n    return importlib.import_module(__name__).XConfig\n",
+        "def f():\n    return __import__(__name__)\n",
+    ])
+    def test_a_hub_whose_code_reaches_its_own_getattr_imports_its_table(self, tmp_path, use):
+        """PEP 562 names the ways a module's own code reaches its ``__getattr__``:
+        through ``sys.modules[__name__]``, or by importing from itself. A hub
+        that does either reads its table, so the table's paths are imports."""
+        g = _hub_tree(tmp_path, {HUB: _HUB + use})
+        assert {XCFG, YCFG} <= g[HUB]
+
+    def test_a_table_the_hub_reads_outside_its_getattr_is_an_import(self, tmp_path):
+        """Only ``__getattr__`` is bypassed for the hub's own code; a loop over
+        the table elsewhere in the hub imports every module it names."""
+        loop = "def configs():\n    return [__import__(p) for p in _RELOCATED.values()]\n"
+        g = _hub_tree(tmp_path, {HUB: _HUB + loop})
+        assert {XCFG, YCFG} <= g[HUB]
+        assert YCFG not in g[XEST]                 # the names still resolve one by one
+
+    def test_a_path_the_hub_names_outside_its_table_is_still_an_import(self, tmp_path):
+        load = "def load():\n    return __import__('mlsynth.utils.x_helpers.config')\n"
+        g = _hub_tree(tmp_path, {HUB: _HUB + load})
+        assert XCFG in g[HUB]
+        assert YCFG not in g[HUB]
+
+
+class TestWhatIsNotALazyReExport:
+
+    def test_a_table_the_getattr_does_not_read(self, tmp_path):
+        hub = ("_PATHS = {'XConfig': 'mlsynth.utils.x_helpers.config'}\n"
+               "def __getattr__(name):\n"
+               "    raise AttributeError(name)\n")
+        g = _hub_tree(tmp_path, {HUB: hub})
+        assert XCFG in g[HUB]
+        assert XCFG not in g[XEST]                 # nothing re-exports the name
+
+    def test_a_getattr_that_is_a_method(self, tmp_path):
+        hub = ("_RELOCATED = {'XConfig': 'mlsynth.utils.x_helpers.config'}\n"
+               "class Lazy:\n"
+               "    def __getattr__(self, name):\n"
+               "        return _RELOCATED[name]\n")
+        g = _hub_tree(tmp_path, {HUB: hub})
+        assert XCFG in g[HUB]
+        assert XCFG not in g[XEST]
+
+    def test_an_entry_that_is_not_a_name_and_a_module_path(self, tmp_path):
+        """A key that is not a string exports nothing and its path stays an
+        import of the hub, so the estimator still reaches it through the hub; a
+        path outside the tree is no edge; a spread entry is skipped."""
+        hub = _HUB.replace(
+            "    'YConfig': 'mlsynth.utils.y_helpers.config',\n",
+            "    1: 'mlsynth.utils.y_helpers.config', 'Z': 'numpy.linalg', **{},\n")
+        g = _hub_tree(tmp_path, {HUB: hub})
+        assert YCFG in g[HUB] and XCFG not in g[HUB]
+        assert XCFG in g[XEST]
+        assert YEST in case_deps.importers_of(YSTRUCT, g)
 
 
 # ------------------------------------------------------------------- edge cases
@@ -499,6 +692,56 @@ def test_import_claims_never_select_past_the_hole_rule(world):
     after = case_deps.select(changed, cases, manifest, added=added,
                              swept=swept, imports=graph)
     assert set(after) <= set(before)
+
+
+_DEFINERS = [f"mlsynth/d{i}.py" for i in range(4)]
+_LAZY = [f"C{i}" for i in range(6)]
+_READERS = [f"mlsynth/r{i}.py" for i in range(3)]
+
+
+@st.composite
+def _lazy_hubs(draw):
+    """A hub table over some of the names (several may share a module), the
+    names each reader imports, whether it spells the import relatively, and
+    whether the hub's own code reaches its ``__getattr__``."""
+    table = {n: draw(st.sampled_from(_DEFINERS))
+             for n in draw(st.lists(st.sampled_from(_LAZY), unique=True))}
+    reads = {r: draw(st.lists(st.sampled_from(_LAZY), unique=True, max_size=3))
+             for r in _READERS}
+    relative = {r: draw(st.booleans()) for r in _READERS}
+    return table, reads, relative, draw(st.booleans())
+
+
+@given(_lazy_hubs())
+@settings(max_examples=200, deadline=None)
+def test_a_reader_reaches_exactly_the_modules_that_define_the_names_it_reads(
+        tmp_path_factory, world):
+    """Sound and narrow at once: every module behind a name a reader imports is
+    among the reader's importees, no other relocated module is, and the walk
+    back from each defining module finds exactly the readers of its names. A
+    hub whose code reaches its own ``__getattr__`` imports its whole table."""
+    table, reads, relative, self_reads = world
+    hub = ("_T = {" + ", ".join(f"{n!r}: {m[:-3].replace('/', '.')!r}"
+                                for n, m in table.items()) + "}\n"
+           "def __getattr__(name):\n"
+           "    return _T[name]\n")
+    if self_reads:
+        hub += "import sys\ndef own(name):\n    return getattr(sys.modules[__name__], name)\n"
+    files = {"mlsynth/__init__.py": "", "mlsynth/hub.py": hub,
+             **{d: "" for d in _DEFINERS}}
+    for r, names in reads.items():
+        spell = "from .hub import " if relative[r] else "from mlsynth.hub import "
+        files[r] = spell + ", ".join(names) + "\n" if names else ""
+    g = _tree(tmp_path_factory.mktemp("hub"), files)
+    for r, names in reads.items():
+        assert g[r] & set(_DEFINERS) == {table[n] for n in names if n in table}, r
+    assert g["mlsynth/hub.py"] & set(_DEFINERS) == (set(table.values()) if self_reads
+                                                     else set())
+    for d in _DEFINERS:
+        readers = {r for r, names in reads.items() if any(table.get(n) == d for n in names)}
+        if self_reads and d in table.values():
+            readers |= {r for r, names in reads.items() if names}   # through the hub
+        assert case_deps.importers_of(d, g) & set(_READERS) == readers, d
 
 
 _LAYOUT = ["mlsynth/p/__init__.py", "mlsynth/p/q/__init__.py",
