@@ -4161,11 +4161,11 @@ _shipped_graph.cache_clear = _memo.clear"""
   [[target.mutant]]
   id = "a-string-naming-a-module-is-not-an-edge"
   find = """        elif isinstance(node, ast.Constant) and isinstance(node.value, str) \\
-                and node.value in by_name:
-            out.add(by_name[node.value])"""
+                and node.value in by_name and id(node) not in exempt:
+            held(by_name[node.value])"""
   replace = """        elif False:
             pass"""
-  models = "config_models' relocated-config table and drsc's __import__ name their modules in strings, so the configs they resolve have no importer"
+  models = "a module named in a string has no importer: drsc's __import__ on a literal, and a module that names config_models to import_module and so can read any config it re-exports"
 
   [[target.mutant]]
   id = "only-the-top-level-is-read"
@@ -4200,13 +4200,137 @@ _shipped_graph.cache_clear = _memo.clear"""
   [[target.mutant]]
   id = "a-parent-package-counts-as-read"
   find = """                if found:
-                    out.add(by_name[found])"""
+                    held(by_name[found])"""
   replace = """                if found:
                     parts = found.split(".")
-                    out.update(by_name[".".join(parts[:i])]
-                               for i in range(1, len(parts) + 1)
-                               if ".".join(parts[:i]) in by_name)"""
+                    for i in range(1, len(parts) + 1):
+                        if ".".join(parts[:i]) in by_name:
+                            held(by_name[".".join(parts[:i])])"""
   models = "edges for what an import executes, not for what it reads: one config import becomes an importer of every structure its package re-exports, and a change to marex_helpers/structures.py selects 230 of 243 cases"
+
+# A table of relocated names (PR 1338). config_models re-exports 80 relocated
+# configs through a table its module-level __getattr__ reads (PEP 562). Read as
+# imports, the table routed every estimator to every config, and a PANGEO-only
+# change selected 222 of 249 cases. Each mutant reintroduces that, or one way the
+# narrower rule could lose a case: a name left unresolved, the hub held as a
+# module object, or one of the routes by which a hub's code reaches itself.
+[[target]]
+name = "case-deps-lazy-exports"
+module-path = "benchmarks/case_deps.py"
+test-command = "python -m pytest benchmarks/tests/test_case_deps_imports.py -q -x -p no:cacheprovider"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-table-is-read-as-imports"
+  find = """            if hub_reads_none:
+                exempt.add(id(path))"""
+  replace = """            pass"""
+  models = "the state before this change: config_models becomes an importer of all 80 relocated configs, every estimator reaches every config through it, and PR 1338's change to pangeo_helpers/structures.py selects 222 of 249 cases"
+
+  [[target.mutant]]
+  id = "the-exemption-is-never-applied"
+  find = """                and node.value in by_name and id(node) not in exempt:"""
+  replace = """                and node.value in by_name:"""
+  models = "the table's strings found and then read as imports all the same, the same 222 cases by another route"
+
+  [[target.mutant]]
+  id = "a-relocated-name-is-not-resolved"
+  find = """            for name, files in names.items():
+                table.setdefault(name, set()).update(files)"""
+  replace = """            pass"""
+  models = "the dangerous direction: the table stops being an import of the hub but its names are not resolved, so an estimator that imports its config from config_models reaches neither, and a change behind the config selects none of the cases that run it"
+
+  [[target.mutant]]
+  id = "the-hub-is-not-marked-lazy"
+  find = """            lazy.add(rel)
+"""
+  replace = """            pass
+"""
+  models = "a module holding config_models as a module object -- imported whole, as a submodule, or named to import_module -- reaches none of the configs it can read by attribute or getattr, so the cases behind them are silenced"
+
+  [[target.mutant]]
+  id = "a-module-object-of-the-hub-reads-nothing"
+  find = """        if path in lazy:
+            out.update(*exports[path].values())"""
+  replace = """        pass"""
+  models = "the module object of a lazy hub treated as one import of the hub, which no longer reaches the configs: every spelling except a named import silences the cases behind them"
+
+  [[target.mutant]]
+  id = "a-star-import-of-the-hub-reads-nothing"
+  find = """                if alias.name == "*":
+                    out.update(*names.values())"""
+  replace = """                if alias.name == "*":
+                    pass"""
+  models = "from config_models import * binding the relocated configs and reaching only the hub, so the cases behind them are silenced"
+
+  [[target.mutant]]
+  id = "any-dict-is-a-re-export-table"
+  find = """        if not (isinstance(target, ast.Name) and isinstance(value, ast.Dict)
+                and target.id in read_in_hook):"""
+  replace = """        if not (isinstance(target, ast.Name) and isinstance(value, ast.Dict)):"""
+  models = "a dict of module paths that __getattr__ never reads taken for a re-export table, so the modules it names stop being imports of the module that holds and uses it"
+
+  [[target.mutant]]
+  id = "a-getattr-method-makes-a-hub"
+  find = """    hook = next((n for n in tree.body
+                 if isinstance(n, ast.FunctionDef) and n.name == "__getattr__"), None)"""
+  replace = """    hook = next((n for n in ast.walk(tree)
+                 if isinstance(n, ast.FunctionDef) and n.name == "__getattr__"), None)"""
+  models = "a class's __getattr__ taken for the module's, which PEP 562 does not consult for module attributes, so a table the class reads stops being the module's import"
+
+  [[target.mutant]]
+  id = "the-hubs-own-reach-is-not-checked"
+  find = """    alone = not _reaches_own_getattr(rel, tree)"""
+  replace = """    alone = True"""
+  models = "PEP 562's routes ignored: a hub whose code reads sys.modules[__name__] or imports from itself reads its own table, and the modules it names stop being its imports"
+
+  [[target.mutant]]
+  id = "a-table-read-elsewhere-is-not-checked"
+  find = """        hub_reads_none = alone and target.id not in read_elsewhere"""
+  replace = """        hub_reads_none = alone"""
+  models = "a hub that loops over its table outside __getattr__, importing every module it names, treated as reading none of them"
+
+  [[target.mutant]]
+  id = "sys-under-another-name-is-missed"
+  find = """    sys_names = {"sys"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import)
+                           for a in n.names if a.name == "sys" and a.asname}"""
+  replace = """    sys_names = {"sys"}"""
+  models = "import sys as _s, then _s.modules[__name__], missed: PEP 562's first route under another name"
+
+  [[target.mutant]]
+  id = "modules-imported-from-sys-is-missed"
+  find = """                    and any(a.name in ("modules", "*") for a in node.names):"""
+  replace = """                    and any(a.name == "*" for a in node.names):"""
+  models = "from sys import modules, then modules[__name__], missed: PEP 562's first route imported by name"
+
+  [[target.mutant]]
+  id = "an-import-from-itself-is-missed"
+  find = """            if _from_base(rel, node) == own:
+                return True"""
+  replace = """            pass"""
+  models = "PEP 562's second route missed: the hub imports a name from itself, absolutely or relatively, and so reads its table"
+
+  [[target.mutant]]
+  id = "import-module-of-its-own-name-is-missed"
+  find = """            if (isinstance(f, ast.Name) and f.id in ("__import__", "import_module")) \\
+                    or (isinstance(f, ast.Attribute) and f.attr == "import_module"):
+                return True"""
+  replace = """            pass"""
+  models = "import_module(__name__) and __import__(__name__) missed: each returns the hub's module object to its own code"
+
+  [[target.mutant]]
+  id = "an-entry-key-need-not-be-a-name"
+  find = """            if not (isinstance(key, ast.Constant) and isinstance(key.value, str)
+                    and isinstance(path, ast.Constant)"""
+  replace = """            if not (key is not None
+                    and isinstance(path, ast.Constant)"""
+  models = "an entry whose key is not a name taken as an export, so its module stops being an import of the hub although no importer can name it"
+
+  [[target.mutant]]
+  id = "a-path-outside-the-tree-is-indexed"
+  find = """                    and isinstance(path.value, str) and path.value in by_name):"""
+  replace = """                    and isinstance(path.value, str)):"""
+  models = "a table entry naming a module outside the tree indexed as one of the tree's, which raises and leaves the graph unread"
 
 # /rca: the PR suite ran the whole registry because no inventory reached main.
 # The night after the inventory could first be committed, two mapped cases

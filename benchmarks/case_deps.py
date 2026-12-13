@@ -82,6 +82,29 @@ change, and it settles the question before the inventory is consulted. It is
 not used for claimed modules: the cases that run a module are the ones it
 reaches at run time, and adding importers there would add 124 cases to a change
 to ``accelerate.py``.
+
+A table of relocated names
+--------------------------
+``config_models`` keeps the shared bases and re-exports the per-estimator
+configs that moved next to their helpers. It does so lazily: a table maps each
+class name to the module defining it, and a module-level ``__getattr__`` imports
+that module when an importer asks for the name. Read as imports, the table's 80
+module paths made the hub an importer of every config, and since every estimator
+imports its config from the hub, every estimator reached every config. PR 1338
+changed ``pangeo_helpers/structures.py``, which PANGEO's config reads through
+``border.py``, and its suite selected 222 of 249 cases.
+
+:func:`_lazy_exports` reads such a table as the hub's exports. A name an
+importer reads from the hub is resolved to the module defining it, as the names
+``mlsynth/__init__.py`` re-exports are, and the table is not an import of the
+hub. PEP 562 is what makes the second half true: the hub's own lookups of a
+global bypass its ``__getattr__``. The two routes the PEP names for a module's
+code to reach its own ``__getattr__`` are checked for, and a hub that takes
+either, or reads its table outside ``__getattr__``, keeps the table as imports.
+A module holding the hub as a module object can read any name, so it reaches
+every module the table names. With the table read this way PR 1338's diff
+selects 45 cases, and ``structures.py`` alone the two PANGEO cases besides the
+30 that have no entry.
 """
 from __future__ import annotations
 
@@ -90,7 +113,7 @@ import json
 import warnings
 from functools import lru_cache
 from pathlib import Path
-from typing import AbstractSet, Dict, FrozenSet, Iterable, List, Mapping, Sequence
+from typing import AbstractSet, Dict, FrozenSet, Iterable, List, Mapping, Sequence, Tuple
 
 #: Prefixes a case can execute. A change outside all of them reaches no case, so
 #: it is neither a selection nor a hole in the map -- docs and prose land here.
@@ -311,9 +334,127 @@ def _exports(rel: str, tree: ast.Module, by_name: Mapping[str, str]) -> Dict[str
     return out
 
 
+def _reaches_own_getattr(rel: str, tree: ast.Module) -> bool:
+    """Whether the module's own code can reach its module-level ``__getattr__``.
+
+    PEP 562 ("Specification"): "Looking up a name as a module global will
+    bypass module ``__getattr__``." The PEP then names the routes by which a
+    module's code still reaches it: ``sys.modules[__name__].some_global`` and
+    ``from . import some_global``. Each is checked here in the spellings it
+    takes -- ``sys.modules`` under any alias of ``sys`` or imported by name, a
+    from-import whose module is this one (absolute, or relative as the PEP
+    writes it), and ``import_module(__name__)`` or ``__import__(__name__)``, which
+    return the module object.
+
+    A module importing itself whole (``import mlsynth.config_models as me``) is
+    not checked here. That import holds the module object, and :func:`_edges`
+    gives a module object of a lazy module every module its table names, the
+    same edges the table's paths would give. A check here would change no edge:
+    its mutant survived the whole suite, and the graph of the shipped tree is
+    the same with it and without it.
+    """
+    own = _module_name(rel)
+    sys_names = {"sys"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import)
+                           for a in n.names if a.name == "sys" and a.asname}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "modules" \
+                and isinstance(node.value, ast.Name) and node.value.id in sys_names:
+            return True
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "sys" and not node.level \
+                    and any(a.name in ("modules", "*") for a in node.names):
+                return True
+            if _from_base(rel, node) == own:
+                return True
+        if isinstance(node, ast.Call) and node.args \
+                and isinstance(node.args[0], ast.Name) and node.args[0].id == "__name__":
+            f = node.func
+            if (isinstance(f, ast.Name) and f.id in ("__import__", "import_module")) \
+                    or (isinstance(f, ast.Attribute) and f.attr == "import_module"):
+                return True
+    return False
+
+
+def _lazy_exports(rel: str, tree: ast.Module, by_name: Mapping[str, str]
+                  ) -> Tuple[Dict[str, set], FrozenSet[int]]:
+    """The names a module re-exports through a table its ``__getattr__`` reads.
+
+    ``config_models`` keeps the shared bases and re-exports the relocated
+    per-estimator configs lazily: ``_RELOCATED_CONFIGS`` maps each class name to
+    the module defining it, and a module-level ``__getattr__`` (PEP 562) imports
+    that module when an importer asks for the name. Two documents settle what
+    such a table is.
+
+    * The Python Language Reference (3.13), section 7.11, the ``from`` form of
+      ``import``: it checks "if the imported module has an attribute by that
+      name". PEP 562 ("Specification"): when that lookup fails, ``__getattr__``
+      is called with the name. So ``from config_models import VanillaSCConfig``
+      reads the module the table names for ``VanillaSCConfig``, and an importer
+      of the name is an importer of that module.
+    * PEP 562 ("Specification"): the module's own lookups of a global bypass
+      its ``__getattr__``. So no code in the hub reads the table's modules,
+      unless the hub reaches its own ``__getattr__`` by a route the PEP names
+      (:func:`_reaches_own_getattr`) or reads the table somewhere else.
+
+    A table here is a dict literal of string names to module paths in this
+    tree, bound at module level to a name that ``__getattr__`` reads. An entry
+    whose key is not a string or whose path is not a module of the tree
+    exports nothing.
+
+    Returns
+    -------
+    dict
+        Each re-exported name mapped to the set holding its defining file.
+    frozenset of int
+        The ``id`` of each path string in the table that is not an import of
+        the hub: all of them while the second point holds, none otherwise.
+    """
+    hook = next((n for n in tree.body
+                 if isinstance(n, ast.FunctionDef) and n.name == "__getattr__"), None)
+    if hook is None:
+        return {}, frozenset()
+    in_hook = {id(n) for n in ast.walk(hook)}
+    loads = [n for n in ast.walk(tree)
+             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)]
+    read_in_hook = {n.id for n in loads if id(n) in in_hook}
+    read_elsewhere = {n.id for n in loads if id(n) not in in_hook}
+    alone = not _reaches_own_getattr(rel, tree)
+    names: Dict[str, set] = {}
+    exempt: set = set()
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target, value = node.target, node.value
+        else:
+            continue
+        if not (isinstance(target, ast.Name) and isinstance(value, ast.Dict)
+                and target.id in read_in_hook):
+            continue
+        hub_reads_none = alone and target.id not in read_elsewhere
+        for key, path in zip(value.keys, value.values):
+            if not (isinstance(key, ast.Constant) and isinstance(key.value, str)
+                    and isinstance(path, ast.Constant)
+                    and isinstance(path.value, str) and path.value in by_name):
+                continue
+            names.setdefault(key.value, set()).add(by_name[path.value])
+            if hub_reads_none:
+                exempt.add(id(path))
+    return names, frozenset(exempt)
+
+
 def _edges(rel: str, tree: ast.Module, by_name: Mapping[str, str],
-           exports: Mapping[str, Mapping[str, set]]) -> set:
+           exports: Mapping[str, Mapping[str, set]],
+           lazy: AbstractSet[str] = frozenset(),
+           exempt: AbstractSet[int] = frozenset()) -> set:
     """The files whose names module ``rel`` reads, however it spells the import.
+
+    ``lazy`` holds the modules that re-export through a table their
+    ``__getattr__`` reads (:func:`_lazy_exports`), whose names are in
+    ``exports``. A module holding one of them as a module object -- imported
+    whole, as a submodule, or named in a string -- can read any name the table
+    maps, so it reads every module the table names. ``exempt`` holds the
+    ``id`` of each string in ``rel``'s own table that is not one of its imports.
 
     An edge is a module whose definitions ``rel`` can see, not every module
     importing it executes. ``import a.b.c`` also runs ``a/__init__.py`` and
@@ -328,12 +469,18 @@ def _edges(rel: str, tree: ast.Module, by_name: Mapping[str, str],
     """
     out: set = set()
     bound: Dict[str, str] = {}       # a local name -> the re-export module it is
+
+    def held(path: str) -> None:     # a module object in hand reads any name
+        out.add(path)
+        if path in lazy:
+            out.update(*exports[path].values())
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 found = _resolve(rel, alias.name, by_name)
                 if found:
-                    out.add(by_name[found])
+                    held(by_name[found])
                 top = alias.name if alias.asname else alias.name.split(".")[0]
                 if by_name.get(top) in exports:
                     bound[alias.asname or top] = by_name[top]
@@ -345,15 +492,15 @@ def _edges(rel: str, tree: ast.Module, by_name: Mapping[str, str],
             for alias in node.names:
                 sub = f"{base}.{alias.name}"
                 if sub in by_name:                  # a submodule
-                    out.add(by_name[sub])
+                    held(by_name[sub])
                 elif base in by_name:               # a name bound in ``base``
                     out.add(by_name[base])
                 if alias.name == "*":
                     out.update(*names.values())
                 out |= names.get(alias.name, set())
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) \
-                and node.value in by_name:
-            out.add(by_name[node.value])
+                and node.value in by_name and id(node) not in exempt:
+            held(by_name[node.value])
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
                 and node.value.id in bound:
@@ -368,10 +515,12 @@ def import_graph(root: Path | None = None) -> Dict[str, FrozenSet[str]] | None:
     Keys are every Python file under :data:`IMPORT_ROOTS` outside
     :data:`NEVER_REACHABLE`; each value is the set of those files whose names
     the module imports, at any depth of its body. Absolute, relative and
-    in-function imports count, so do a string literal that names a module (the
-    relocated-config table, ``__import__``) and a script's bare-name sibling. A
-    name imported from a :data:`RE_EXPORT_ONLY` module is resolved to the module
-    that defines it, since that module is never followed.
+    in-function imports count, so do a string literal that names a module
+    (``__import__`` on a literal) and a script's bare-name sibling. A name
+    imported from a :data:`RE_EXPORT_ONLY` module is resolved to the module
+    that defines it, since that module is never followed. So is a name a module
+    re-exports through a table its ``__getattr__`` reads, and that table is the
+    module's exports, not its imports (:func:`_lazy_exports`).
 
     Returns ``None`` when any file fails to parse: a graph with a module
     missing would read that module's imports as none.
@@ -397,7 +546,16 @@ def import_graph(root: Path | None = None) -> Dict[str, FrozenSet[str]] | None:
             return None
     exports = {rel: _exports(rel, trees[rel], by_name)
                for rel in RE_EXPORT_ONLY if rel in trees}
-    return {rel: frozenset(_edges(rel, tree, by_name, exports))
+    lazy: set = set()
+    exempt: Dict[str, FrozenSet[int]] = {}
+    for rel, tree in trees.items():
+        names, exempt[rel] = _lazy_exports(rel, tree, by_name)
+        if names:
+            lazy.add(rel)
+            table = exports.setdefault(rel, {})
+            for name, files in names.items():
+                table.setdefault(name, set()).update(files)
+    return {rel: frozenset(_edges(rel, tree, by_name, exports, lazy, exempt[rel]))
             for rel, tree in trees.items()}
 
 
