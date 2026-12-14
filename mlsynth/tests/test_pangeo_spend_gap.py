@@ -379,6 +379,25 @@ def test_the_scorer_admits_a_split_within_the_gap_whose_ratio_rounds_past_it():
     assert pool.cost[j] == pytest.approx(split_cost(Y[[0, 1]].mean(axis=0), Y[[2]].mean(axis=0)), rel=1e-12)
 
 
+
+@pytest.mark.parametrize("skip", [True, False], ids=["skipping", "every-split"])
+def test_a_group_of_four_admits_its_splits_within_the_gap_whose_ratio_rounds_past_it(skip, monkeypatch):
+    """The spends 0.1, 0.2, 0.3 and 0 at Q = 3 under tau 5e-17. The group of all four has seven splits, so the scorer
+    that skips splits scores it (:data:`columns.SKIP_MIN_SPLITS`). Its two splits within the gap, {0.1, 0.2} | {0.3, 0}
+    and {0.1, 0.2, 0} | {0.3}, compute a ratio of twice their exact gap, which only the slack admits; every other split
+    is past the gap. Either scorer takes the cheaper of the two."""
+    monkeypatch.setattr(columns, "SKIP_SPLITS", skip)
+    Y = np.random.default_rng(4).normal(size=(4, 9)).cumsum(axis=1)
+    pool = columns.score_columns(np.arange(4), Y, 3, spend_gap=(np.array([0.1, 0.2, 0.3, 0.0]), 5e-17))
+    j = columns.column_index((0, 1, 2, 3), 4)
+    (cand,) = pool.candidates([j])
+    halves = sorted([sorted(cand["side_a"].tolist()), sorted(cand["side_b"].tolist())])
+    costs = {((0, 1), (2, 3)): split_cost(Y[[0, 1]].mean(axis=0), Y[[2, 3]].mean(axis=0)),
+             ((0, 1, 3), (2,)): split_cost(Y[[0, 1, 3]].mean(axis=0), Y[[2]].mean(axis=0))}
+    best = min(costs, key=costs.get)
+    assert halves == sorted([list(best[0]), list(best[1])])
+    assert pool.cost[j] == pytest.approx(costs[best], rel=1e-12)
+
 def test_a_split_must_meet_the_gap_and_keep_bordering_markets_apart():
     """The triple again, with a border between markets 1 and 2. Only {0} | {1, 2} keeps them together, and its gap
     is 0.5: under 0.6 it is the triple's split, under 0.4 the triple has none (and the pair 1-2 none at all)."""

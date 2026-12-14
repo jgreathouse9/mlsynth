@@ -623,6 +623,26 @@ therefore reaches the optimum of :eq:`mip` in three steps
    optimum on 14 of 16 panels, by up to 154%. Each split also carries a lower
    and an upper bound on its exact cost, the cost in exact arithmetic on the
    panel's values, from the rounding error bounds of Rump (2010, Theorem 2.1).
+
+   Most splits are never scored. A group of :math:`m` geos has up to
+   :math:`\binom{2Q-1}{Q-1}` splits (10 at :math:`Q=3`, 35 at :math:`Q=4`),
+   and it needs only its cheapest split and the least of its splits' lower
+   bounds. For the in-sample objective without covariates, the scorer
+   bounds each split's exact cost from below through the Gram matrix of the
+   paths, shifted by the geos' mean path so that a factor every geo shares
+   drops out. It scores the splits from the least estimate up, and stops at
+   the first split whose bound shows it costs more than the cheapest scored
+   and cannot lower the least lower bound. The Gram form is the method of
+   normal equations above, so it decides only which splits are scored, never
+   a cost: the bound charges its rounding error in full (Rump, 2010,
+   Theorem 2.1), and on a panel where that error swamps the costs nothing is
+   skipped. The pool is the one scoring every split gives, bit for bit. A
+   group with three splits or fewer is scored whole, the cheaper way at that
+   size, so at :math:`Q=2` every split is scored. On five :math:`Q=3` arms
+   of 32 to 40 geos, one split a group was scored, of about ten admitted,
+   and scoring took 0.31 to 0.34 of its former time; on seven :math:`Q=2`
+   arms it took 0.62 to 0.66, from the stored pool's own compiled loop and
+   its cheaper calls.
 #. Bound. The LP relaxation of :eq:`mip` is solved by column generation: it
    starts from a few pairs and adds the pairs of negative reduced cost
    :math:`\bar c_G = c_G - \sum_{i\in G}\pi_i - \sigma` until none is left,

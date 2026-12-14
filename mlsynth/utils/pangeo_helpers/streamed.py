@@ -36,22 +36,11 @@ import numpy as np
 
 from ...exceptions import MlsynthConfigError
 from . import columns, cover, mip, popmusic, vtree
-from .columns import ColumnPool, RootLP, _down, _gamma, _score_group, _up
+from .columns import ColumnPool, RootLP, _down, _gamma, _up
 from .structures import PangeoCertifiedGapWarning
-
-try:  # numba is the optional ``fast`` extra; without it the same code runs as Python
-    from numba import njit
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
 
 logger = logging.getLogger(__name__)
 
-#: Compiled code is cached on disk only under this module name (see :mod:`.columns`).
-CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.streamed"
-_CACHE = __name__ == CANONICAL_NAME
 #: The cutoffs :func:`cutoff_for` tries between L and the start design's bound, in one pass.
 CUTOFF_STEPS = 1024
 
@@ -67,194 +56,37 @@ def _ensure_handler() -> None:
         logger.addHandler(h)
 
 
-@njit(cache=_CACHE)
-def _push(buf_v, buf_m, nb, cap, keep, v, g, m):
-    """Insert (v, g) into a buffer holding the ``keep`` smallest values seen, compacting when full: ``(nb, thr)``,
-    thr the value a later entry must beat (inf until the first compaction)."""
-    buf_v[nb] = v
-    for j in range(buf_m.shape[1]):
-        buf_m[nb, j] = g[j] if j < m else -1
-    nb += 1
-    thr = np.inf
-    if nb == cap:
-        o = np.argsort(buf_v[:nb], kind="mergesort")[:keep]
-        buf_v[:keep] = buf_v[o]
-        buf_m[:keep] = buf_m[o]
-        nb = keep
-        thr = buf_v[keep - 1]
-    return nb, thr
+def _pass(mode, n, *args):
+    """One pass over every group of 2 to min(2Q, n) units, in :func:`.columns.column_index` order: mode 0 to 4 of
+    :func:`.columns._score_pass`, which inlines the stored pool's scorers. ``args`` are :attr:`Scorer.args`, then pi,
+    sigma, scale, keep, tol, edges and gwidth. Returns (values, members, largest cost, negative sum, magnitude sum,
+    counts, groups, splits), splits the splits admitted and the splits scored in groups of three or more where the
+    Gram bound applies (:func:`.columns._score_group_skip`)."""
+    *scorer, pi, sigma, scale, keep, tol, edges, gwidth = args
+    o = columns._run_kernel(mode, columns._NO_SCORE_ROWS, n, *scorer, pi=pi, sigma=sigma, scale=scale, keep=keep,
+                            tol=tol, edges=edges, gwidth=gwidth)
+    order = np.lexsort((o[16], o[0]))       # by value, a tie by the place in the enumeration: a stable sort's order
+    return o[0][order], o[1][order], o[2], o[3], o[4], o[5], o[6], o[15]
 
 
-@njit(cache=_CACHE)
-def _pass(mode, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
-          apart, sep, spend, tau, blocked, pi, sigma, scale, keep, tol, edges, gwidth):
-    """One pass over every group of 2 to min(2Q, n) units, in :func:`.columns.column_index` order.
-
-    mode 0: the ``keep`` cheapest groups, and the largest cost. mode 1: the ``keep`` most negative reduced costs of
-    the costs times ``scale`` below -tol. mode 2: the sum of the negative rigorous reduced costs (the formula of
-    :func:`.columns._rc_lower`, term for term) and of their magnitudes. mode 3: for each of the ascending ``edges``,
-    the number of groups whose rigorous reduced cost is at most it. mode 4: the largest upper bound of a group with a
-    split chosen (as :func:`.columns.score_columns` reads it for :func:`.columns.blocked_cost`), in the place of the
-    largest cost. Returns (values, members, largest cost, negative sum, magnitude sum, counts, groups)."""
-    hi = min(2 * Q, n)
-    width = max(hi, 1)
-    g = np.empty(width, np.int64)
-    c = np.empty(width)
-    posA = np.empty(width, np.int64)
-    cA = np.empty(width)
-    r = np.empty(A.shape[1])
-    sel = np.empty(width, np.int64)
-    cap = max(2 * keep, 1)
-    buf_v = np.empty(cap)
-    buf_m = np.full((cap, width), -1, np.int64)
-    nb = 0
-    thr = np.inf
-    cmax = 0.0
-    s2 = 0.0
-    sabs = 0.0
-    counts = np.zeros(edges.size, np.int64)
-    total = 0
-    for m in range(2, hi + 1):
-        for j in range(m):
-            g[j] = j
-        while True:
-            s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot,
-                                         tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA,
-                                         cA, r, sel)
-            total += 1
-            if mode == 4:
-                if mk != 0 and up > cmax:
-                    cmax = up
-            elif mode == 0:
-                if s > cmax:
-                    cmax = s
-                if s < thr:
-                    nb, t2 = _push(buf_v, buf_m, nb, cap, keep, s, g, m)
-                    if t2 < np.inf:
-                        thr = t2
-            elif mode == 1:
-                rc = s * scale - sigma
-                for j in range(m):
-                    rc -= pi[g[j]]
-                if rc < -tol and rc < thr:
-                    nb, t2 = _push(buf_v, buf_m, nb, cap, keep, rc, g, m)
-                    if t2 < np.inf:
-                        thr = t2
-            else:
-                rc = lo - sigma
-                mag = abs(lo) + sigma
-                for j in range(m):
-                    rc -= pi[g[j]]
-                    mag += abs(pi[g[j]])
-                rc = rc - 2.0 * gwidth * (mag + abs(rc))
-                if mode == 2:
-                    if rc < 0.0:
-                        s2 += rc
-                        sabs += -rc
-                else:
-                    p = np.searchsorted(edges, rc)       # the first edge >= rc
-                    if p < edges.size:
-                        counts[p] += 1
-            j = m - 1
-            while j >= 0 and g[j] == n - m + j:
-                j -= 1
-            if j < 0:
-                break
-            g[j] += 1
-            for i in range(j + 1, m):
-                g[i] = g[i - 1] + 1
-    if mode == 3:
-        for p in range(1, edges.size):
-            counts[p] += counts[p - 1]
-    if mode <= 1 and nb > 0:
-        o = np.argsort(buf_v[:nb], kind="mergesort")[:min(keep, nb)]
-        return buf_v[o], buf_m[o], cmax, s2, sabs, counts, total
-    return buf_v[:0], buf_m[:0], cmax, s2, sabs, counts, total
-
-
-@njit(cache=_CACHE)
-def _collect(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
-             apart, sep, spend, tau, blocked, pi, sigma, thr, gwidth, size):
+def _collect(n, *args):
     """Every group whose rigorous reduced cost is at most ``thr`` (``size`` of them), in enumeration order, as
-    :func:`.columns._score_all` lays a pool out, with its row of the complete pool and its reduced cost."""
-    hi = min(2 * Q, n)
-    width = max(hi, 1)
-    g = np.empty(width, np.int64)
-    c = np.empty(width)
-    posA = np.empty(width, np.int64)
-    cA = np.empty(width)
-    r = np.empty(A.shape[1])
-    sel = np.empty(width, np.int64)
-    members = np.full((size, width), -1, np.int32)
-    cost = np.empty(size)
-    cost_lo = np.empty(size)
-    cost_up = np.empty(size)
-    side_a = np.zeros(size, np.int32)
-    full = np.empty(size, np.int64)
-    rcs = np.empty(size)
-    out = 0
-    total = 0
-    for m in range(2, hi + 1):
-        for j in range(m):
-            g[j] = j
-        while True:
-            s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot,
-                                         tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA,
-                                         cA, r, sel)
-            rc = lo - sigma
-            mag = abs(lo) + sigma
-            for j in range(m):
-                rc -= pi[g[j]]
-                mag += abs(pi[g[j]])
-            rc = rc - 2.0 * gwidth * (mag + abs(rc))
-            if rc <= thr and out < size:
-                for j in range(m):
-                    members[out, j] = g[j]
-                cost[out] = s
-                cost_lo[out] = lo
-                cost_up[out] = up
-                side_a[out] = mk
-                full[out] = total
-                rcs[out] = rc
-                out += 1
-            total += 1
-            j = m - 1
-            while j >= 0 and g[j] == n - m + j:
-                j -= 1
-            if j < 0:
-                break
-            g[j] += 1
-            for i in range(j + 1, m):
-                g[i] = g[i - 1] + 1
-    return members, cost, cost_lo, cost_up, side_a, full, rcs, out
+    :func:`.columns.score_columns` lays a pool out, with its row of the complete pool and its reduced cost, the count
+    collected, and the splits admitted and scored by the rule: :func:`.columns._score_pass` in its collection mode.
+    ``args`` are :attr:`Scorer.args`, then pi, sigma, thr, gwidth and size."""
+    *scorer, pi, sigma, thr, gwidth, size = args
+    o = columns._run_kernel(columns._MODE_COLLECT, columns._NO_SCORE_ROWS, n, *scorer, pi=pi, sigma=sigma,
+                            gwidth=gwidth, thr=thr, size=size)
+    return o[7], o[8], o[9], o[10], o[11], o[12], o[13], o[14], o[15]
 
 
-@njit(cache=_CACHE)
-def _score_rows(rows, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c,
-                gam, apart, sep, spend, tau, blocked):
-    """The cost and its rigorous bounds of each group in ``rows`` (ascending positions padded with -1)."""
-    width = rows.shape[1]
-    g = np.empty(width, np.int64)
-    c = np.empty(width)
-    posA = np.empty(width, np.int64)
-    cA = np.empty(width)
-    r = np.empty(A.shape[1])
-    sel = np.empty(width, np.int64)
-    cost = np.empty(rows.shape[0])
-    lo_ = np.empty(rows.shape[0])
-    up_ = np.empty(rows.shape[0])
-    for i in range(rows.shape[0]):
-        m = 0
-        while m < width and rows[i, m] >= 0:
-            g[m] = rows[i, m]
-            m += 1
-        s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err,
-                                     k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, c, posA, cA, r,
-                                     sel)
-        cost[i] = s
-        lo_[i] = lo
-        up_[i] = up
-    return cost, lo_, up_
+def _score_rows(rows, *scorer):
+    """The cost and its rigorous bounds of each group in ``rows`` (ascending positions padded with -1), and the
+    splits admitted and scored by the rule, as a pass reports them: :func:`.columns._score_pass` on the rows.
+    ``scorer`` is :attr:`Scorer.args`."""
+    rows = np.ascontiguousarray(rows, dtype=np.int64)
+    o = columns._run_kernel(columns._MODE_ROWS, rows, rows.shape[1], *scorer)
+    return o[8], o[9], o[10], o[15]
 
 
 class Scorer:
@@ -287,12 +119,15 @@ class Scorer:
         base = (self.max_size, columns._OBJECTIVES[objective], k["A"], k["Nu"], k["w"], k["use_w"], k["W"],
                 k["sw"], k["Cc"], k["sc"], k["om"], k["has_cov"], u, k["tot"], k["tot_err"], k["k1t"],
                 k["g_s"], k["g_mu"], k["g_c"], k["gam"], apart, sep, spend, tau)
+        gram = columns._gram_args(columns._gram_data(
+            k["A"], u, self.width, columns.SKIP_SPLITS and objective == "ss_res" and cov is None
+            and columns._rule_reaches(self.width, self.max_size)))
         self.gwidth = _gamma(self.width + 3)          # as columns._rc_lower: the pool's width + 3
         self.blocked = math.inf
         if sep or tau >= 0.0:
-            self.args = base + (columns._UNSPLIT,)
+            self.args = base + (columns._UNSPLIT,) + gram
             self.blocked = columns.blocked_cost(self.n, float(self.run(4, np.zeros(self.n), 0.0)[2]))
-        self.args = base + (self.blocked,)
+        self.args = base + (self.blocked,) + gram
 
     def run(self, mode, pi, sigma, scale=1.0, keep=1, tol=0.0, edges=None):
         e = np.zeros(1) if edges is None else np.asarray(edges, dtype=float)
@@ -304,7 +139,8 @@ class Scorer:
         R = np.full((len(groups), self.width), -1, np.int64)
         for i, gr in enumerate(groups):
             R[i, :len(gr)] = gr
-        return _score_rows(R, *self.args)
+        cost, lo, up, _ = _score_rows(R, *self.args)
+        return cost, lo, up
 
 
 def _in_pool_order(rows) -> list:
@@ -349,7 +185,7 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
             break
         rows |= new
     pi, sigma = pi / scale, max(sigma / scale, 0.0)
-    _, _, _, s2, sabs, _, total = scorer.run(2, pi, sigma)
+    _, _, _, s2, sabs, _, total, _ = scorer.run(2, pi, sigma)
     e2 = (_gamma(max(total, 1)) * sabs + columns._ETA) * (1.0 + _gamma(max(total, 1))) + columns._ETA
     s1 = math.fsum(float(x) for x in pi)
     L = _down(Fraction(s1) - abs(Fraction(s1)) * Fraction(columns._U) + Fraction(sigma) * k + Fraction(s2)
@@ -398,7 +234,7 @@ def survivors(scorer: Scorer, root: RootLP, thr: float) -> Tuple[ColumnPool, Roo
     """The groups whose rigorous reduced cost is at most ``thr``, as a pool (``complete`` False, ``full_rows`` their
     rows of the complete pool) and the root restricted to them (its reduced costs theirs, its bound the arm's)."""
     size = 0 if thr == -math.inf else count_at(scorer, root, thr)
-    members, cost, lo, up, side, full, rcs, out = _collect(
+    members, cost, lo, up, side, full, rcs, out, _ = _collect(
         scorer.n, *scorer.args, np.asarray(root.pi, dtype=float), float(root.sigma), float(thr), scorer.gwidth,
         size)
     side = columns._split_shape(members, side, scorer.max_size)        # a blocked group reads as its first split
