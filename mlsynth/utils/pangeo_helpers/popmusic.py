@@ -1,18 +1,34 @@
 """POPMUSIC over a PANGEO design: the incumbent improved by exact re-covers of clusters of its groups.
 
-The exact path's start design (:func:`.columns.solve_exact`) can sit far above the optimum: at 120 geos and Q = 2 it
-was 11.6% above the best design known. :func:`improve` lowers it before the proof, and lowers the proof's design
-again before the certify rounds when the proof stops at its cap with a different one. In each pass every group of
-the design seeds one cluster (:func:`cluster`): the seed and the groups nearest it by the centroid of their markets'
-centred paths, while the cluster holds at most ``dim`` markets. The seeds are drawn at random from the groups that
-have not seeded a cluster at this size. Each cluster's markets are re-covered exactly: the volume-bound tree
-(:func:`.vtree.search`) over every group inside them (:func:`subproblem`), from the arm root's duals on those markets,
-searching below the cluster's own rigorous upper bound, with as many groups as the rest of the design leaves short of
-the floor k. A cover found there replaces the cluster's groups, its upper bound is below theirs, so the design's
-bound never rises, and the groups it brings in seed clusters of their own in the same pass. A cluster searched before
-at the same floor with no cover taken is not searched again: its tree would give the same answer, in at most the
+The exact path's start design (:func:`.columns.solve_exact`) can sit far above the optimum: at 120 geos and Q = 2 it was
+11.6% above the best design known. :func:`improve` lowers it before the proof, and lowers the proof's design again
+before the certify rounds when the proof stops at its cap with a different one. In each pass every group of the design
+seeds one cluster (:func:`cluster`): the seed and the groups nearest it by the centroid of their markets' centred paths,
+while the cluster holds at most ``dim`` markets. The seeds are drawn at random from the groups that have not seeded a
+cluster at this size. Each cluster's markets are re-covered exactly: the volume-bound tree (:func:`.vtree.search`) over
+the groups inside them that a design cheaper than the current one can hold (:func:`within`), from the arm root's duals
+on those markets, searching below the cluster's own rigorous upper bound, with as many groups as the rest of the design
+leaves short of the floor k. A cover found there replaces the cluster's groups, its upper bound is below theirs, so the
+design's bound never rises, and the groups it brings in seed clusters of their own in the same pass. A cluster searched
+before at the same floor with no cover taken is not searched again: its tree would give the same answer, in at most the
 nodes it spent. ``dim`` starts at ``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size,
 and every tree draws on one node budget, so the result is the same on every machine.
+
+The groups a cheaper design can hold. Let U be the design's rigorous upper bound and L the arm root's Lagrangian
+bound. Every design with at least k groups costs at least L plus the reduced cost of any one of its groups (the
+bound of :mod:`.columns`), so a design that costs less than U holds no group whose rigorous reduced cost exceeds
+U - L: reduced-cost fixing (Conforti, Cornuejols and Zambelli, "Integer Programming", Springer GTM 271, 2014,
+section 9.2, p. 372). A cover is taken only when its upper bound is below its cluster's, and it keeps the design's
+floor of k groups, so the design it gives costs less than U and is one the bound holds for. Each subproblem
+therefore holds only the groups inside the cluster's markets whose reduced cost is at most the least double at or
+above U - L, and no cover a tree could take is lost; the design's own groups pass, at U itself. U falls as covers
+are taken, and the threshold with it. The groups are read from the arm's groups at or below the threshold (one
+list, narrowed when the design falls) when that list is shorter than the list of every group of 2 to 2Q of the
+cluster's markets, and from that list otherwise. A tree run to its end finds the same cover over these groups as
+over every group inside the markets, since the covers below the cluster's bound are the same in both; a tree
+stopped by its budget can stop at another, and a cover can come back in another order, which changes the seeds
+drawn after it. What the threshold saves is the work over the other groups: listing every group inside the
+markets, building their pool, and the tree's setup and first pricing over them.
 
 The schedule is Algorithm 1 of Bijiga, Warwicker and Rebennack ("Branch-and-Cut POPMUSIC for the Electric Vehicle
 Routing Problem With Time Windows", Networks 2026, doi:10.1002/net.70072, p. 12), with a design's groups in place of
@@ -125,19 +141,53 @@ def rows_within(units, n: int, Q: int):
     return _enumerate(U, int(n), int(Q), _binomials(int(n), top))
 
 
-def subproblem(pool, units, Q: int):
-    """The groups of ``pool`` inside the ascending positions ``units``, as a pool over positions into ``units`` with
-    the arm pool's costs, bounds and splits: ``(sub, rows)``, ``rows`` their rows of ``pool``. A pool of some of the
-    arm's groups (``pool.full_rows`` set, :func:`.streamed.survivors`) gives the groups inside ``units`` it holds."""
-    U = np.asarray(units, dtype=np.int64)
+def _inside(pool, U: np.ndarray, Q: int):
+    """The rows of ``pool`` of every group inside the ascending positions ``U``, ascending, and their members as
+    positions into ``U``: :func:`rows_within`, read through ``pool.full_rows`` for a pool of some of the arm's
+    groups."""
     rows, mem = rows_within(U, int(pool.unit_indices.size), Q)
     if pool.full_rows is not None:
         at = np.minimum(np.searchsorted(pool.full_rows, rows), max(len(pool) - 1, 0))
         hit = pool.full_rows[at] == rows if len(pool) else np.zeros(rows.size, dtype=bool)
         rows, mem = at[hit], mem[hit]
-    sub = columns.ColumnPool(np.arange(U.size), mem, pool.cost[rows], pool.side_a[rows], True,
-                             pool.cost_lo[rows], pool.cost_up[rows])
-    return sub, rows
+    return rows, mem
+
+
+def _sub(pool, U: np.ndarray, rows: np.ndarray, mem: np.ndarray):
+    """The rows ``rows`` of ``pool`` as a pool over positions into ``U`` (members ``mem``), with the arm pool's
+    costs, bounds and splits."""
+    return columns.ColumnPool(np.arange(U.size), mem, pool.cost[rows], pool.side_a[rows], True,
+                              pool.cost_lo[rows], pool.cost_up[rows])
+
+
+def subproblem(pool, units, Q: int):
+    """Every group of ``pool`` inside the ascending positions ``units``, as a pool over positions into ``units`` with
+    the arm pool's costs, bounds and splits: ``(sub, rows)``, ``rows`` their rows of ``pool``. A pool of some of the
+    arm's groups (``pool.full_rows`` set, :func:`.streamed.survivors`) gives the groups inside ``units`` it holds.
+    :func:`improve` searches the ones :func:`within` keeps."""
+    U = np.asarray(units, dtype=np.int64)
+    rows, mem = _inside(pool, U, Q)
+    return _sub(pool, U, rows, mem), rows
+
+
+def within(pool, units, Q: int, rc: np.ndarray, thr: float, cand: np.ndarray, masks: np.ndarray):
+    """The groups of ``pool`` inside the ascending positions ``units`` whose reduced cost ``rc`` (one a row of
+    ``pool``) is at most ``thr``, as :func:`subproblem` gives every group inside ``units``: ``(sub, rows)``, ``rows``
+    their rows of ``pool``, ascending. ``cand`` holds, ascending, every row of ``pool`` whose reduced cost is at most
+    ``thr`` (it may hold more), and ``masks`` their markets' bit masks (:func:`.vtree._group_masks`). The groups are
+    read from ``cand`` when it is the shorter list, and from the list of every group of 2 to min(2Q, |units|) of
+    ``units`` (:func:`rows_within`) otherwise; the two give the same pool."""
+    U = np.asarray(units, dtype=np.int64)
+    if columns.count_columns(U.size, Q) <= cand.size:
+        rows, mem = _inside(pool, U, Q)
+        hit = rc[rows] <= thr
+        return _sub(pool, U, rows[hit], mem[hit]), rows[hit]
+    rows = cand[~np.any(masks & ~vtree._mask_of(U, masks.shape[1]), axis=1)]
+    rows = rows[rc[rows] <= thr]
+    pos = np.full(int(pool.unit_indices.size), -1, dtype=np.int64)
+    pos[U] = np.arange(U.size)
+    m = pool.members[rows, :min(2 * int(Q), U.size)]
+    return _sub(pool, U, rows, np.where(m >= 0, pos[m], -1)), rows
 
 
 def cluster(centroids: np.ndarray, sizes: Sequence[int], seed: int, dim: int) -> List[int]:
@@ -192,7 +242,10 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
     ``pool.unit_indices``, centred), its trees placing at most ``node_limit`` groups in all and ``sub_limit`` each,
     and visiting at most ``work_limit`` groups in all (None for no work limit; :func:`.vtree.search` counts them),
     each tree starting with what the earlier ones left and the passes ending at whichever runs out first.
-    ``alpha``, ``delta``, ``sub_limit`` and ``seed`` are the module's constants when None.
+    ``alpha``, ``delta``, ``sub_limit`` and ``seed`` are the module's constants when None. Each tree searches the
+    groups of its cluster's markets at or below the threshold of the module docstring (:func:`within`), read from
+    ``root``: its bound and one rigorous reduced cost a group of ``pool``; a root of another pool raises
+    :class:`~mlsynth.exceptions.MlsynthConfigError`.
 
     Returns ``rows`` (the design, int64), ``upper`` (its rigorous upper bound, a Fraction, at most the start's),
     ``start_upper``, ``passes`` (one a size), ``subproblems`` (trees run), ``skipped`` (clusters not searched again),
@@ -206,10 +259,18 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
     delta = _count("delta", DELTA if delta is None else delta, 1)
     sub_limit = _count("sub_limit", SUB_LIMIT if sub_limit is None else sub_limit, 1)
     n = int(pool.unit_indices.size)
+    rc = np.asarray(root.reduced_costs, dtype=float)
+    if rc.shape != (len(pool),):
+        raise MlsynthConfigError(f"POPMUSIC reads one root reduced cost a pool group: got shape {rc.shape} for "
+                                 f"{len(pool)} groups.")
+    L = Fraction(float(root.bound))
     P = np.asarray(paths, dtype=float)
     pi = np.asarray(root.pi, dtype=float)
     design = [int(j) for j in rows]
     start = _upper(pool, design)
+    thr = columns._up(start - L)            # a design below the current one uses only groups at or below this
+    cand = np.flatnonzero(rc <= thr)
+    masks = vtree._group_masks(pool.members[cand], vtree._words(n))
     rng = np.random.default_rng(SEED if seed is None else seed)
     units = lambda j: [int(u) for u in pool.members[j] if u >= 0]  # noqa: E731
     left = int(node_limit)
@@ -238,7 +299,7 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
                 skipped += 1
                 continue
             U = sorted(u for j in groups for u in units(j))
-            sub, srows = subproblem(pool, U, Q)
+            sub, srows = within(pool, U, Q, rc, thr, cand, masks)
             old = _upper(pool, groups)
             res = vtree.search(sub, _Duals(pi[U]), np.arange(len(sub)), floor, columns._up(old),
                                min(left, sub_limit), progress=progress, work_limit=wleft)
@@ -253,6 +314,9 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
                 inside = set(part)
                 design = [j for i, j in enumerate(design) if i not in inside] + new
                 changed += 1
+                thr = columns._up(_upper(pool, design) - L)
+                kept = rc[cand] <= thr
+                cand, masks = cand[kept], masks[kept]
             else:
                 searched.add(key)
         taken += changed
