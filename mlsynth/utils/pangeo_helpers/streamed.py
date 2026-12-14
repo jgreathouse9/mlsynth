@@ -36,23 +36,11 @@ import numpy as np
 
 from ...exceptions import MlsynthConfigError
 from . import columns, cover, mip, popmusic, vtree
-from .columns import (ColumnPool, RootLP, _down, _gamma, _score_group, _score_group_skip, _scorer_scratch, _up,
-                      _uses_rule)
+from .columns import ColumnPool, RootLP, _down, _gamma, _up
 from .structures import PangeoCertifiedGapWarning
-
-try:  # numba is the optional ``fast`` extra; without it the same code runs as Python
-    from numba import njit
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
 
 logger = logging.getLogger(__name__)
 
-#: Compiled code is cached on disk only under this module name (see :mod:`.columns`).
-CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.streamed"
-_CACHE = __name__ == CANONICAL_NAME
 #: The cutoffs :func:`cutoff_for` tries between L and the start design's bound, in one pass.
 CUTOFF_STEPS = 1024
 
@@ -68,207 +56,37 @@ def _ensure_handler() -> None:
         logger.addHandler(h)
 
 
-@njit(cache=_CACHE)
-def _push(buf_v, buf_m, nb, cap, keep, v, g, m):
-    """Insert (v, g) into a buffer holding the ``keep`` smallest values seen, compacting when full: ``(nb, thr)``,
-    thr the value a later entry must beat (inf until the first compaction)."""
-    buf_v[nb] = v
-    for j in range(buf_m.shape[1]):
-        buf_m[nb, j] = g[j] if j < m else -1
-    nb += 1
-    thr = np.inf
-    if nb == cap:
-        o = np.argsort(buf_v[:nb], kind="mergesort")[:keep]
-        buf_v[:keep] = buf_v[o]
-        buf_m[:keep] = buf_m[o]
-        nb = keep
-        thr = buf_v[keep - 1]
-    return nb, thr
+def _pass(mode, n, *args):
+    """One pass over every group of 2 to min(2Q, n) units, in :func:`.columns.column_index` order: mode 0 to 4 of
+    :func:`.columns._score_pass`, the kernel that scores the stored pool. ``args`` are :attr:`Scorer.args`, then pi,
+    sigma, scale, keep, tol, edges and gwidth. Returns (values, members, largest cost, negative sum, magnitude sum,
+    counts, groups, splits), splits the splits admitted and the splits scored in groups of three or more where the
+    Gram bound applies (:func:`.columns._score_group_skip`)."""
+    *scorer, pi, sigma, scale, keep, tol, edges, gwidth = args
+    o = columns._run_kernel(mode, columns._NO_SCORE_ROWS, n, *scorer, pi=pi, sigma=sigma, scale=scale, keep=keep,
+                            tol=tol, edges=edges, gwidth=gwidth)
+    order = np.lexsort((o[16], o[0]))       # by value, a tie by the place in the enumeration: a stable sort's order
+    return o[0][order], o[1][order], o[2], o[3], o[4], o[5], o[6], o[15]
 
 
-@njit(cache=_CACHE)
-def _pass(mode, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
-          apart, sep, spend, tau, blocked, G, Nt, sg, kapt, amt, eta, unit, skip, pi, sigma, scale, keep, tol, edges,
-          gwidth):
-    """One pass over every group of 2 to min(2Q, n) units, in :func:`.columns.column_index` order.
-
-    mode 0: the ``keep`` cheapest groups, and the largest cost. mode 1: the ``keep`` most negative reduced costs of
-    the costs times ``scale`` below -tol. mode 2: the sum of the negative rigorous reduced costs (the formula of
-    :func:`.columns._rc_lower`, term for term) and of their magnitudes. mode 3: for each of the ascending ``edges``,
-    the number of groups whose rigorous reduced cost is at most it. mode 4: the largest upper bound of a group with a
-    split chosen (as :func:`.columns.score_columns` reads it for :func:`.columns.blocked_cost`), in the place of the
-    largest cost. Returns (values, members, largest cost, negative sum, magnitude sum, counts, groups, splits), splits
-    the splits admitted and the splits scored in groups of three or more where the Gram bound applies
-    (:func:`.columns._score_group_skip`)."""
-    hi = min(2 * Q, n)
-    width = max(hi, 1)
-    g = np.empty(width, np.int64)
-    skip = skip and obj == 0 and not has_cov          # the bound is the ss_res cost's, without covariates
-    scr, tabs, sscr = _scorer_scratch(width, A.shape[1], Q, skip)
-    cov = (Cc, sc, om, has_cov, g_c)
-    gram = (G, Nt, sg, kapt, amt, eta, unit)
-    cap = max(2 * keep, 1)
-    buf_v = np.empty(cap)
-    buf_m = np.full((cap, width), -1, np.int64)
-    nb = 0
-    thr = np.inf
-    cmax = 0.0
-    s2 = 0.0
-    sabs = 0.0
-    counts = np.zeros(edges.size, np.int64)
-    total = 0
-    for m in range(2, hi + 1):
-        rule = _uses_rule(skip, tabs[0], m)
-        for j in range(m):
-            g[j] = j
-        while True:
-            if rule:
-                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,
-                                                  sep, spend, tau, blocked, gram, tabs, sscr)
-            else:
-                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,
-                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)
-            total += 1
-            if mode == 4:
-                if mk != 0 and up > cmax:
-                    cmax = up
-            elif mode == 0:
-                if s > cmax:
-                    cmax = s
-                if s < thr:
-                    nb, t2 = _push(buf_v, buf_m, nb, cap, keep, s, g, m)
-                    if t2 < np.inf:
-                        thr = t2
-            elif mode == 1:
-                rc = s * scale - sigma
-                for j in range(m):
-                    rc -= pi[g[j]]
-                if rc < -tol and rc < thr:
-                    nb, t2 = _push(buf_v, buf_m, nb, cap, keep, rc, g, m)
-                    if t2 < np.inf:
-                        thr = t2
-            else:
-                rc = lo - sigma
-                mag = abs(lo) + sigma
-                for j in range(m):
-                    rc -= pi[g[j]]
-                    mag += abs(pi[g[j]])
-                rc = rc - 2.0 * gwidth * (mag + abs(rc))
-                if mode == 2:
-                    if rc < 0.0:
-                        s2 += rc
-                        sabs += -rc
-                else:
-                    p = np.searchsorted(edges, rc)       # the first edge >= rc
-                    if p < edges.size:
-                        counts[p] += 1
-            j = m - 1
-            while j >= 0 and g[j] == n - m + j:
-                j -= 1
-            if j < 0:
-                break
-            g[j] += 1
-            for i in range(j + 1, m):
-                g[i] = g[i - 1] + 1
-    if mode == 3:
-        for p in range(1, edges.size):
-            counts[p] += counts[p - 1]
-    if mode <= 1 and nb > 0:
-        o = np.argsort(buf_v[:nb], kind="mergesort")[:min(keep, nb)]
-        return buf_v[o], buf_m[o], cmax, s2, sabs, counts, total, sscr[8]
-    return buf_v[:0], buf_m[:0], cmax, s2, sabs, counts, total, sscr[8]
-
-
-@njit(cache=_CACHE)
-def _collect(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
-             apart, sep, spend, tau, blocked, G, Nt, sg, kapt, amt, eta, unit, skip, pi, sigma, thr, gwidth, size):
+def _collect(n, *args):
     """Every group whose rigorous reduced cost is at most ``thr`` (``size`` of them), in enumeration order, as
-    :func:`.columns._score_all` lays a pool out, with its row of the complete pool and its reduced cost, the count
-    collected, and the splits admitted and scored by the rule (:func:`.columns._score_group_skip`)."""
-    hi = min(2 * Q, n)
-    width = max(hi, 1)
-    g = np.empty(width, np.int64)
-    skip = skip and obj == 0 and not has_cov          # the bound is the ss_res cost's, without covariates
-    scr, tabs, sscr = _scorer_scratch(width, A.shape[1], Q, skip)
-    cov = (Cc, sc, om, has_cov, g_c)
-    gram = (G, Nt, sg, kapt, amt, eta, unit)
-    members = np.full((size, width), -1, np.int32)
-    cost = np.empty(size)
-    cost_lo = np.empty(size)
-    cost_up = np.empty(size)
-    side_a = np.zeros(size, np.int32)
-    full = np.empty(size, np.int64)
-    rcs = np.empty(size)
-    out = 0
-    total = 0
-    for m in range(2, hi + 1):
-        rule = _uses_rule(skip, tabs[0], m)
-        for j in range(m):
-            g[j] = j
-        while True:
-            if rule:
-                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,
-                                                  sep, spend, tau, blocked, gram, tabs, sscr)
-            else:
-                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,
-                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)
-            rc = lo - sigma
-            mag = abs(lo) + sigma
-            for j in range(m):
-                rc -= pi[g[j]]
-                mag += abs(pi[g[j]])
-            rc = rc - 2.0 * gwidth * (mag + abs(rc))
-            if rc <= thr and out < size:
-                for j in range(m):
-                    members[out, j] = g[j]
-                cost[out] = s
-                cost_lo[out] = lo
-                cost_up[out] = up
-                side_a[out] = mk
-                full[out] = total
-                rcs[out] = rc
-                out += 1
-            total += 1
-            j = m - 1
-            while j >= 0 and g[j] == n - m + j:
-                j -= 1
-            if j < 0:
-                break
-            g[j] += 1
-            for i in range(j + 1, m):
-                g[i] = g[i - 1] + 1
-    return members, cost, cost_lo, cost_up, side_a, full, rcs, out, sscr[8]
+    :func:`.columns.score_columns` lays a pool out, with its row of the complete pool and its reduced cost, the count
+    collected, and the splits admitted and scored by the rule: :func:`.columns._score_pass` in its collection mode.
+    ``args`` are :attr:`Scorer.args`, then pi, sigma, thr, gwidth and size."""
+    *scorer, pi, sigma, thr, gwidth, size = args
+    o = columns._run_kernel(columns._MODE_COLLECT, columns._NO_SCORE_ROWS, n, *scorer, pi=pi, sigma=sigma,
+                            gwidth=gwidth, thr=thr, size=size)
+    return o[7], o[8], o[9], o[10], o[11], o[12], o[13], o[14], o[15]
 
 
-@njit(cache=_CACHE)
-def _score_rows(rows, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c,
-                gam, apart, sep, spend, tau, blocked, G, Nt, sg, kapt, amt, eta, unit, skip):
+def _score_rows(rows, *scorer):
     """The cost and its rigorous bounds of each group in ``rows`` (ascending positions padded with -1), and the
-    splits admitted and scored by the rule (:func:`.columns._score_group_skip`), as a pass reports them."""
-    width = rows.shape[1]
-    g = np.empty(width, np.int64)
-    skip = skip and obj == 0 and not has_cov          # the bound is the ss_res cost's, without covariates
-    scr, tabs, sscr = _scorer_scratch(width, A.shape[1], Q, skip)
-    cov = (Cc, sc, om, has_cov, g_c)
-    gram = (G, Nt, sg, kapt, amt, eta, unit)
-    cost = np.empty(rows.shape[0])
-    lo_ = np.empty(rows.shape[0])
-    up_ = np.empty(rows.shape[0])
-    for i in range(rows.shape[0]):
-        m = 0
-        while m < width and rows[i, m] >= 0:
-            g[m] = rows[i, m]
-            m += 1
-        if _uses_rule(skip, tabs[0], m):
-            s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart, sep,
-                                              spend, tau, blocked, gram, tabs, sscr)
-        else:
-            s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,
-                                         gam, apart, sep, spend, tau, blocked, scr)
-        cost[i] = s
-        lo_[i] = lo
-        up_[i] = up
-    return cost, lo_, up_, sscr[8]
+    splits admitted and scored by the rule, as a pass reports them: :func:`.columns._score_pass` on the rows.
+    ``scorer`` is :attr:`Scorer.args`."""
+    rows = np.ascontiguousarray(rows, dtype=np.int64)
+    o = columns._run_kernel(columns._MODE_ROWS, rows, rows.shape[1], *scorer)
+    return o[8], o[9], o[10], o[15]
 
 
 class Scorer:

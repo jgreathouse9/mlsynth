@@ -514,7 +514,7 @@ def test_the_gram_matrix_is_of_the_shifted_paths():
 def test_the_split_table_is_the_scorer_s_order(Q):
     width = 2 * Q
     Km, MK, WT, TA, TB, TX = C._split_tables(width, Q)
-    for m in range(3, width + 1):
+    for m in range(2, width + 1):
         want = _splits(m, Q)
         assert Km[m] == len(want)
         assert list(MK[m, :Km[m]]) == want
@@ -527,7 +527,7 @@ def test_the_tables_hold_each_entry_s_weight(Q):
     # 2 off it in the block of both markets' half, and 1 in the cross block, so each block sum is the block's sum
     width = 2 * Q
     Km, MK, WT, TA, TB, TX = C._split_tables(width, Q)
-    for m in range(3, width + 1):
+    for m in range(2, width + 1):
         for k, mask in enumerate(_splits(m, Q)):
             a = bin(mask).count("1")
             b = m - a
