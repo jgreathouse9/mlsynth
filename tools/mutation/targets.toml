@@ -36554,6 +36554,54 @@ timeout = 900.0
   replace = "    if False:   "
   models = "a NaN reduced cost counted at the first edge, where numpy sorts it after every number"
 
+  [[target.mutant]]
+  id = "the-stored-loop-never-reads-the-rule"
+  find = "            if sk is not None:               # the rule's scorer, for every group where the rule can run"
+  replace = "            if False:                        # the rule's scorer, for every group where the rule can run"
+  models = "the rule's data handed to the stored pool's loop and never read: the stored pool scores every split"
+
+  [[target.mutant]]
+  id = "no-rule-data-reach-the-stored-loop"
+  find = "    sk = _skip_data(gram, max(min(2 * Q, n), 1), Q, obj, has_cov)\n"
+  replace = "    sk = None\n"
+  models = "the stored pool's loop always compiled and run without the rule, so score_columns skips no split"
+
+  [[target.mutant]]
+  id = "the-stored-loop-starts-at-three"
+  find = "    for m in range(2, hi + 1):\n        for j in range(m):\n            g[j] = j\n"
+  replace = "    for m in range(3, hi + 1):\n        for j in range(m):\n            g[j] = j\n"
+  models = "the groups of two never stored, their rows of the pool left as allocated"
+
+  [[target.mutant]]
+  id = "the-stored-row-never-advances"
+  find = "            side_a[row] = mk\n            row += 1\n"
+  replace = "            side_a[row] = mk\n"
+  models = "every group stored in the pool's first row, the rest left as allocated"
+
+  [[target.mutant]]
+  id = "the-stored-members-are-positions"
+  find = "                members[row, j] = g[j]\n"
+  replace = "                members[row, j] = j\n"
+  models = "a stored group's markets lost: each row holds the first m positions, so the design reads the wrong markets"
+
+  [[target.mutant]]
+  id = "the-stored-split-dropped"
+  find = "            side_a[row] = mk\n"
+  replace = "            side_a[row] = 0\n"
+  models = "every stored group read as one with no admitted split, so the design's halves are lost and blocked_cost reads no group"
+
+  [[target.mutant]]
+  id = "the-stored-bounds-swapped"
+  find = "            cost_lo[row] = lo\n            cost_up[row] = up\n"
+  replace = "            cost_lo[row] = up\n            cost_up[row] = lo\n"
+  models = "the stored pool's lower and upper bounds swapped, so the root LP and the proof read an upper bound as a lower"
+
+  [[target.mutant]]
+  id = "the-stored-enumeration-stops-short"
+  find = "            while j >= 0 and g[j] == n - m + j:\n                j -= 1\n            if j < 0:\n                break\n"
+  replace = "            while j >= 0 and g[j] == n - m + j - 1:\n                j -= 1\n            if j < 0:\n                break\n"
+  models = "the stored enumeration advancing a position one market before its last, so groups holding the last market are skipped and others repeated"
+
 [[target]]
 name = "pangeo-score-pass-streamed"
 module-path = "mlsynth/utils/pangeo_helpers/streamed.py"

@@ -1,12 +1,12 @@
-"""PANGEO's scorer is one compiled kernel, :func:`.columns._score_pass`: the stored pool
-(:func:`.columns.score_columns`), the streamed passes, the collection of the groups that survive a cutoff and the
-rescoring of given groups are its modes, so the per-group scorers are compiled once and every path reads the same
-scores.
+"""PANGEO's scorer is two compiled kernels that inline the same per-group scorers: the stored pool's loop
+(:func:`.columns._score_stored`, for :func:`.columns.score_columns`), and :func:`.columns._score_pass`, whose modes are
+the streamed passes, the collection of the groups that survive a cutoff and the rescoring of given groups. A design
+runs one of the two paths, so it compiles one kernel, and the two read the same scores.
 
-The kernel takes the split-skipping data as ``None`` wherever the rule cannot run (no group with four or more splits,
+Each kernel takes the split-skipping data as ``None`` wherever the rule cannot run (no group with four or more splits,
 another objective, covariates, or the rule off), and numba then compiles a specialization without the rule's code.
 The oracle for every mode is the stored pool: each pass, collection and rescoring is a function of its rows, computed
-here in Python in the kernel's order of operations, so the comparisons are bit for bit.
+here in Python in the kernel's order of operations, so the comparisons are bit for bit, across the two kernels.
 """
 from __future__ import annotations
 
@@ -87,44 +87,59 @@ def _rigorous_rc(lo, groups, pi, sigma, gwidth) -> np.ndarray:
 
 
 class _Spy:
-    """Records the numba types of every call to the kernel, and its split-skipping data."""
+    """Records the numba types of every call to a kernel, and its split-skipping data (argument ``at``)."""
 
-    def __init__(self, real):
+    def __init__(self, real, at):
         self.real = real
+        self.at = at
         self.types = set()
         self.data = []
 
     def __call__(self, *args):
         self.types.add(tuple(numba.typeof(a) for a in args))
-        self.data.append(args[28])
+        self.data.append(args[self.at])
         return self.real(*args)
 
 
-def test_the_kernel_s_skip_data_is_its_twenty_ninth_argument():
+def _spies(monkeypatch):
+    """Spies on the two kernels: (the stored pool's, the passes')."""
+    stored = _Spy(C._score_stored, 26)
+    passes = _Spy(C._score_pass, 28)
+    monkeypatch.setattr(C, "_score_stored", stored)
+    monkeypatch.setattr(C, "_score_pass", passes)
+    return stored, passes
+
+
+def test_the_kernels_skip_data_are_their_twenty_seventh_and_twenty_ninth_arguments():
     import inspect
+    assert list(inspect.signature(C._score_stored.py_func).parameters).index("sk") == 26
     assert list(inspect.signature(C._score_pass.py_func).parameters).index("sk") == 28
 
 
-# --- one kernel -------------------------------------------------------------------------------------------------------
+# --- one kernel per path ----------------------------------------------------------------------------------------------
 
-def test_one_compiled_kernel_serves_every_path(monkeypatch):
-    # the stored pool, the five streamed passes, the collection and the rescoring call the kernel with the same types:
-    # one specialization with the rule's data and one without, so the per-group scorers compile once for each
-    spy = _Spy(C._score_pass)
-    monkeypatch.setattr(C, "_score_pass", spy)
+def test_each_path_compiles_one_kernel(monkeypatch):
+    # the stored pool calls its own loop and never the passes' kernel; the five streamed passes, the collection and
+    # the rescoring call the passes' kernel and never the stored pool's, with the same types. Each kernel has one
+    # specialization with the rule's data and one without, so a path compiles the per-group scorers once for each
+    stored, passes = _spies(monkeypatch)
     Y = _panel(3, 9, 14)
     pi = np.linspace(-1.0, 1.0, 9)
     for Q in (2, 3):
         pool = C.score_columns(np.arange(9), Y, Q)
+        assert len(stored.data) == Q - 1 and not passes.data
+    for Q in (2, 3):
         sc = S.Scorer(np.arange(9), Y, Q)
         for mode in range(5):
             sc.run(mode, pi, 0.5, keep=4, edges=np.array([-1.0, 0.0, 1.0]))
         sc.score([(0, 1, 2), (3, 4), (2, 4, 6, 8)])
         S._collect(sc.n, *sc.args, pi, 0.5, np.inf, sc.gwidth, pool.members.shape[0])
-    assert len(spy.types) == 2
-    sk = {t[28] for t in spy.types}
-    assert any(isinstance(t, numba.types.NoneType) for t in sk)
-    assert any(isinstance(t, numba.types.BaseTuple) for t in sk)
+    assert len(stored.data) == 2 and len(passes.data) == 14
+    for spy in (stored, passes):
+        assert len(spy.types) == 2
+        sk = {t[spy.at] for t in spy.types}
+        assert any(isinstance(t, numba.types.NoneType) for t in sk)
+        assert any(isinstance(t, numba.types.BaseTuple) for t in sk)
 
 
 @pytest.mark.parametrize("Q, objective, cov, on, expect", [
@@ -134,9 +149,8 @@ def test_one_compiled_kernel_serves_every_path(monkeypatch):
     (3, "ss_res", True, True, False),      # without covariates
     (3, "ss_res", False, False, False),    # the rule off
 ])
-def test_the_rule_s_data_reach_the_kernel_only_where_it_runs(Q, objective, cov, on, expect, monkeypatch):
-    spy = _Spy(C._score_pass)
-    monkeypatch.setattr(C, "_score_pass", spy)
+def test_the_rule_s_data_reach_the_kernels_only_where_it_runs(Q, objective, cov, on, expect, monkeypatch):
+    stored, passes = _spies(monkeypatch)
     monkeypatch.setattr(C, "SKIP_SPLITS", on)
     Y = _panel(5, 8, 12)
     kw = dict(objective=objective)
@@ -147,18 +161,20 @@ def test_the_rule_s_data_reach_the_kernel_only_where_it_runs(Q, objective, cov, 
     sc.run(0, np.zeros(8), 0.0, keep=3)
     sc.score([(0, 1, 2, 3)])
     S._collect(sc.n, *sc.args, np.zeros(8), 0.0, np.inf, sc.gwidth, sc.groups)
-    assert len(spy.data) == 4
-    assert all((d is not None) == expect for d in spy.data)
+    assert len(stored.data) == 1 and len(passes.data) == 3
+    assert all((d is not None) == expect for d in stored.data + passes.data)
 
 
 def test_the_rule_s_data_are_the_gram_data_and_the_split_tables(monkeypatch):
-    spy = _Spy(C._score_pass)
-    monkeypatch.setattr(C, "_score_pass", spy)
+    stored, passes = _spies(monkeypatch)
     C.score_columns(np.arange(8), _panel(5, 8, 12), 3)
-    gram, tabs = spy.data[0]
-    assert len(gram) == 7 and gram[6] is True                     # unit weights
-    for a, b in zip(tabs, C._split_tables(6, 3)):
-        assert _same(a, b)
+    sc = S.Scorer(np.arange(8), _panel(5, 8, 12), 3)
+    sc.score([(0, 1, 2, 3)])
+    for gram, tabs in (stored.data[0], passes.data[0]):
+        assert len(gram) == 7 and gram[6] is True                 # unit weights
+        assert tabs is C._split_tables(6, 3)
+    for a, b in zip(stored.data[0][0][:6], passes.data[0][0][:6]):
+        assert _same(a, b)                                        # the same Gram data, built for each path
 
 
 # --- edges ------------------------------------------------------------------------------------------------------------

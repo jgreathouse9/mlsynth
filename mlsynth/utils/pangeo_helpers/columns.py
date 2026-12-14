@@ -63,8 +63,8 @@ covariates, the scorer bounds each admitted split's exact cost from below from t
 m(m + 1) / 2 products a split, scores the splits in increasing order of the bound's estimate, and stops at the first
 split the rule below rules out. The pool is the one scoring every split gives, bit for bit. The rule runs on the groups
 with at least :data:`SKIP_MIN_SPLITS` splits; the rule's scorer scores a group with three or fewer whole, the cheaper
-way at that size, and where no group has more (every group at Q = 2) the Gram data are not built and the kernel
-compiles without the rule (:func:`_rule_reaches`, :func:`_skip_data`).
+way at that size, and where no group has more (every group at Q = 2) the Gram data are not built and the kernels
+compile without the rule (:func:`_rule_reaches`, :func:`_skip_data`).
 
 The bound. Let v be any path (the scorer takes the markets' mean path) and :math:`\\tilde A_p = \\mathrm{fl}(A_p -
 v)`. A split's exact weights :math:`c^*` sum to zero, so :math:`\\sum_p c^*_p A_p = \\sum_p c^*_p (A_p - v)`: a path
@@ -547,11 +547,12 @@ def _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t
     """The group ``g[:m]``'s cheapest admitted split: (cost, least lower bound, its upper bound, its mask), every
     split scored. ``cov`` is (Cc, sc, om, has_cov, g_c) and ``scr`` the scratch (c, posA, cA, r, sel).
 
-    Inlined into :func:`_score_pass` by numba (``inline="always"``), which needs at most 30 arguments, hence the two
-    tuples. Called once a group, a call that is not inlined costs about 12 ns for each of its 18 arrays and doubles
-    past 30 arguments, where Python packs them into a tuple: on 40 seasonal markets at Q = 2 the scorer took 0.093 s
-    called and 0.054 s inlined, with the same pool. The objective r2's second :func:`_traj`, of half A's total sum of
-    squares, is a second pass through the one call, so the kernel holds one inlined copy of it."""
+    Inlined into :func:`_score_stored` and :func:`_score_pass` by numba (``inline="always"``), which needs at most 30
+    arguments, hence the two tuples. Called once a group, a call that is not inlined costs about 12 ns for each of its
+    18 arrays and doubles past 30 arguments, where Python packs them into a tuple: on 40 seasonal markets at Q = 2 the
+    scorer took 0.093 s called and 0.054 s inlined, with the same pool. The objective r2's second :func:`_traj`, of
+    half A's total sum of squares, is a second pass through the one call, so each kernel holds one inlined copy of
+    it."""
     Cc, sc, om, has_cov, g_c = cov
     c, posA, cA, r, sel = scr
     best = np.inf
@@ -903,7 +904,7 @@ def _skip_threshold(s_cur, lo_cur, e_r, e_mu, e1, R, T, g_s):
 
 def _rule_reaches(width: int, Q: int) -> bool:
     """Whether some group of 3 to ``width`` markets has at least :data:`SKIP_MIN_SPLITS` splits into halves of at most
-    ``Q`` markets, C(m - 1, a - 1) of them with half A of size a, so that the rule can run (:func:`_score_pass`).
+    ``Q`` markets, C(m - 1, a - 1) of them with half A of size a, so that the rule can run (:func:`_skip_data`).
     Without one, the Gram data are not built: at Q = 2 every group has at most three splits."""
     return any(sum(math.comb(m - 1, a - 1) for a in range(1, min(Q, m - 1) + 1) if m - a <= Q) >= SKIP_MIN_SPLITS
                for m in range(3, width + 1))
@@ -921,8 +922,8 @@ def _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, a
     A group of fewer than :data:`SKIP_MIN_SPLITS` splits is scored whole, without estimates and without counting in
     ``stats``: every admitted split is scored, in the order the scratch's last estimates give, and the order does not
     change the result, since the least cost wins with a tie to the split first in the tables' order and the least
-    lower bound is the least of all. Where the rule can run, :func:`_score_pass` calls this scorer for every group and
-    compiles no copy of :func:`_score_group`."""
+    lower bound is the least of all. Where the rule can run, :func:`_score_stored` and :func:`_score_pass` call this
+    scorer for every group and compile no copy of :func:`_score_group`."""
     G, Nt, sg, kapt, amt, eta, unit = gram
     Km, MK, WT, TA, TB, TX = tabs
     c, r, v, qv, qa, qb, qx, done, stats = scr
@@ -1002,10 +1003,10 @@ def _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, a
     return best, best_lo, best_up, best_mask
 
 
-#: The modes of :func:`_score_pass` past the streamed passes 0 to 4 (:meth:`.streamed.Scorer.run`): every group
-#: stored, as :func:`score_columns` lays a pool out; the groups at or below a rigorous reduced cost
-#: (:func:`.streamed.survivors`); and the groups of given rows (:meth:`.streamed.Scorer.score`).
-_MODE_ALL, _MODE_COLLECT, _MODE_ROWS = 5, 6, 7
+#: The modes of :func:`_score_pass` past the streamed passes 0 to 4 (:meth:`.streamed.Scorer.run`): the groups at or
+#: below a rigorous reduced cost (:func:`.streamed.survivors`), and the groups of given rows
+#: (:meth:`.streamed.Scorer.score`).
+_MODE_COLLECT, _MODE_ROWS = 5, 6
 #: The kernel's arguments that a mode does not read, typed as the modes that read them pass them, so that every mode
 #: calls one specialization.
 _NO_SCORE_ROWS = np.empty((0, 1), np.int64)
@@ -1078,26 +1079,88 @@ def _first_at_least(edges, v):
 
 
 @njit(cache=_CACHE)
+def _score_stored(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
+                  apart, sep, spend, tau, blocked, sk, N):
+    """Every group of 2 to min(2Q, n) markets, ``N`` of them, in :func:`column_index` order, scored and stored as
+    :func:`score_columns` lays a pool out: (members, cost, cost_lo, cost_up, side_a, splits), splits the splits
+    admitted and the splits scored in the groups the rule scores.
+
+    The stored pool's own loop, one group size at a time, with one call of one per-group scorer, inlined:
+    :func:`_score_group_skip` for every group where the rule can run, and :func:`_score_group` where ``sk`` is
+    ``None`` (:func:`_skip_data`). numba prunes the branch on ``sk is not None`` before typing, so each specialization
+    compiles one scorer. The streamed paths run :func:`_score_pass`, which inlines the same scorers, so the two read
+    the same scores; a design runs one path or the other, so it compiles one of the two kernels. Its own loop, not a
+    mode of :func:`_score_pass`: the stored pool compiles no pass, collection or rescoring code."""
+    hi = min(2 * Q, n)
+    width = max(hi, 1)
+    T = A.shape[1]
+    g = np.empty(width, np.int64)
+    c = np.empty(width)
+    r = np.empty(T)
+    scr = (c, np.empty(width, np.int64), np.empty(width), r, np.empty(width, np.int64))
+    cov = (Cc, sc, om, has_cov, g_c)
+    stats = np.zeros(2, np.int64)
+    if sk is not None:
+        gram, tabs = sk
+        kmax = tabs[1].shape[1]
+        sscr = (c, r, np.empty(tabs[2].shape[1]), np.empty(kmax), np.empty(kmax), np.empty(kmax), np.empty(kmax),
+                np.zeros(kmax, np.bool_), stats)
+    members = np.full((N, width), -1, np.int32)
+    cost = np.empty(N)
+    cost_lo = np.empty(N)
+    cost_up = np.empty(N)
+    side_a = np.zeros(N, np.int32)
+    row = 0
+    for m in range(2, hi + 1):
+        for j in range(m):
+            g[j] = j
+        while True:
+            if sk is not None:               # the rule's scorer, for every group where the rule can run
+                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,
+                                                  sep, spend, tau, blocked, gram, tabs, sscr)
+            else:
+                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,
+                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)
+            for j in range(m):
+                members[row, j] = g[j]
+            cost[row] = s
+            cost_lo[row] = lo
+            cost_up[row] = up
+            side_a[row] = mk
+            row += 1
+            j = m - 1                        # the next group of this size, if any
+            while j >= 0 and g[j] == n - m + j:
+                j -= 1
+            if j < 0:
+                break
+            g[j] += 1
+            for i in range(j + 1, m):
+                g[i] = g[i - 1] + 1
+    return members, cost, cost_lo, cost_up, side_a, stats
+
+
+@njit(cache=_CACHE)
 def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu,
                 g_c, gam, apart, sep, spend, tau, blocked, sk, pi, sigma, scale, keep, tol, edges, gwidth, thr, size):
     """Every group of 2 to min(2Q, n) markets in :func:`column_index` order, or in ``_MODE_ROWS`` each of ``rows``
     (ascending positions padded with -1), scored by :func:`_score_group`, or by :func:`_score_group_skip` where the
-    rule runs, and read by ``mode``.
+    rule runs, and read by ``mode``: the streamed paths' kernel (:mod:`.streamed`), as :func:`_score_stored` is the
+    stored pool's.
 
-    One loop, with one call of one per-group scorer, inlined, so the stored pool and every streamed path run one
-    compiled copy: :func:`_score_group_skip` for every group where the rule can run, and :func:`_score_group` where
-    ``sk`` is ``None`` (:func:`_skip_data`). numba prunes the branch on ``sk is not None`` before typing, so each
+    One loop, with one call of one per-group scorer, inlined, so every streamed path runs one compiled copy:
+    :func:`_score_group_skip` for every group where the rule can run, and :func:`_score_group` where ``sk`` is
+    ``None`` (:func:`_skip_data`). numba prunes the branch on ``sk is not None`` before typing, so each
     specialization compiles one scorer.
 
     mode 0: the ``keep`` cheapest groups, and the largest cost. mode 1: the ``keep`` most negative reduced costs of
     the costs times ``scale`` below -tol. Both keep the first ``keep`` of a stable sort (:func:`_heap_add`), unsorted,
-    with their positions in the enumeration to sort them by. mode 2: the sum of the negative rigorous reduced costs (the formula of
-    :func:`_rc_lower`, term for term) and of their magnitudes. mode 3: for each of the ascending ``edges``, the number
-    of groups whose rigorous reduced cost is at most it. mode 4: the largest upper bound of a group with a split
-    chosen (as :func:`score_columns` reads it for :func:`blocked_cost`), in the place of the largest cost.
-    ``_MODE_ALL``: every group, ``size`` of them, stored. ``_MODE_COLLECT``: every group whose rigorous reduced cost is
-    at most ``thr``, up to ``size``, stored with its row of the complete pool and its reduced cost. ``_MODE_ROWS``:
-    the groups of ``rows``, their scores stored.
+    with their positions in the enumeration to sort them by. mode 2: the sum of the negative rigorous reduced costs
+    (the formula of :func:`_rc_lower`, term for term) and of their magnitudes. mode 3: for each of the ascending
+    ``edges``, the number of groups whose rigorous reduced cost is at most it. mode 4: the largest upper bound of a
+    group with a split chosen (as :func:`score_columns` reads it for :func:`blocked_cost`), in the place of the
+    largest cost. ``_MODE_COLLECT``: every group whose rigorous reduced cost is at most ``thr``, up to ``size``,
+    stored with its row of the complete pool and its reduced cost. ``_MODE_ROWS``: the groups of ``rows``, their
+    scores stored.
 
     Returns (values, members, largest cost, negative sum, magnitude sum, counts, groups, stored members, cost,
     cost_lo, cost_up, side_a, rows of the complete pool, reduced costs, count stored, splits, positions): splits the
@@ -1118,10 +1181,10 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
         kmax = tabs[1].shape[1]
         sscr = (c, r, np.empty(tabs[2].shape[1]), np.empty(kmax), np.empty(kmax), np.empty(kmax), np.empty(kmax),
                 np.zeros(kmax, np.bool_), stats)
-    stored = size if mode == _MODE_ALL or mode == _MODE_COLLECT else 0
+    stored = size if mode == _MODE_COLLECT else 0
     if mode == _MODE_ROWS:
         stored = rows.shape[0]
-    members = np.full((0 if mode == _MODE_ROWS else stored, width), -1, np.int32)
+    members = np.full((stored if mode == _MODE_COLLECT else 0, width), -1, np.int32)
     cost = np.empty(stored)
     cost_lo = np.empty(stored)
     cost_up = np.empty(stored)
@@ -1160,10 +1223,7 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
         else:
             s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,
                                          gam, apart, sep, spend, tau, blocked, scr)
-        if mode == _MODE_ALL or mode == _MODE_ROWS:
-            if mode == _MODE_ALL:
-                for j in range(m):
-                    members[total, j] = g[j]
+        if mode == _MODE_ROWS:
             cost[total] = s
             cost_lo[total] = lo
             cost_up[total] = up
@@ -1235,10 +1295,10 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
 
 
 def _skip_data(gram: tuple, width: int, Q: int, obj: int, has_cov: bool):
-    """The split-skipping data :func:`_score_pass` takes, from :func:`_gram_args`'s eight values: ``None`` where the
-    rule does not run (the Gram data off, an objective other than ss_res, or covariates: the bound is the ss_res
-    cost's, without covariates), so that the kernel compiles without the rule; else the Gram data and the split
-    tables (:func:`_split_tables`) for groups of up to ``width`` markets."""
+    """The split-skipping data :func:`_score_stored` and :func:`_score_pass` take, from :func:`_gram_args`'s eight
+    values: ``None`` where the rule does not run (the Gram data off, an objective other than ss_res, or covariates:
+    the bound is the ss_res cost's, without covariates), so that the kernels compile without the rule; else the Gram
+    data and the split tables (:func:`_split_tables`) for groups of up to ``width`` markets."""
     G, Nt, sg, kapt, amt, eta, unit, skip = gram
     if not (skip and obj == 0 and not has_cov):
         return None
@@ -1249,7 +1309,7 @@ def _run_kernel(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
                 g_c, gam, apart, sep, spend, tau, blocked, G, Nt, sg, kapt, amt, eta, unit, skip, *, pi=_NO_VALUES,
                 sigma=0.0, scale=1.0, keep=1, tol=0.0, edges=_NO_VALUES, gwidth=0.0, thr=0.0, size=0):
     """:func:`_score_pass` from the scorer's arguments and :func:`_gram_args`'s eight values, each argument of the
-    type every caller passes it as, so that every path calls one specialization for each value of ``sk``."""
+    type every caller passes it as, so that every streamed path calls one specialization for each value of ``sk``."""
     rows = np.ascontiguousarray(rows, dtype=np.int64)
     sk = _skip_data((G, Nt, sg, kapt, amt, eta, unit, skip), max(min(2 * Q, n), rows.shape[1], 1), Q, obj, has_cov)
     return _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s,
@@ -1261,10 +1321,11 @@ def _run_kernel(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
 def _score_all(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
                apart, sep, spend, tau, blocked, N, *gram):
     """Every group of 2 to min(2Q, n) markets, ``N`` of them, as :func:`score_columns` lays a pool out: (members,
-    cost, cost_lo, cost_up, side_a, splits), :func:`_score_pass` in ``_MODE_ALL``. ``gram`` is :func:`_gram_args`'s."""
-    o = _run_kernel(_MODE_ALL, _NO_SCORE_ROWS, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot,
-                    tot_err, k1t, g_s, g_mu, g_c, gam, apart, sep, spend, tau, blocked, *gram, size=N)
-    return o[7], o[8], o[9], o[10], o[11], o[15]
+    cost, cost_lo, cost_up, side_a, splits), :func:`_score_stored` with the rule's data (:func:`_skip_data`).
+    ``gram`` is :func:`_gram_args`'s."""
+    sk = _skip_data(gram, max(min(2 * Q, n), 1), Q, obj, has_cov)
+    return _score_stored(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c,
+                         gam, apart, sep, spend, tau, blocked, sk, int(N))
 
 
 def _prepare(Y, objective, weights, cov, cov_scales, cov_weights, width):

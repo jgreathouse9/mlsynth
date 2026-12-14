@@ -58,7 +58,7 @@ def _ensure_handler() -> None:
 
 def _pass(mode, n, *args):
     """One pass over every group of 2 to min(2Q, n) units, in :func:`.columns.column_index` order: mode 0 to 4 of
-    :func:`.columns._score_pass`, the kernel that scores the stored pool. ``args`` are :attr:`Scorer.args`, then pi,
+    :func:`.columns._score_pass`, which inlines the stored pool's scorers. ``args`` are :attr:`Scorer.args`, then pi,
     sigma, scale, keep, tol, edges and gwidth. Returns (values, members, largest cost, negative sum, magnitude sum,
     counts, groups, splits), splits the splits admitted and the splits scored in groups of three or more where the
     Gram bound applies (:func:`.columns._score_group_skip`)."""
