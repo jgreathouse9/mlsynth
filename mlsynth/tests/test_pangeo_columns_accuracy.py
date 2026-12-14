@@ -215,12 +215,22 @@ def test_pairs_path_is_the_exact_optimum_on_near_parallel_panels(seed):
 
 # --- the bound ------------------------------------------------------------------------------------------------------
 
+def _bound(pool, pi, sigma, k, numpy_pass):
+    """The Lagrangian bound and reduced costs from the compiled pass, or from the numpy pass that runs without
+    numba (``numpy_pass``). Both are held to the exact values, so a defect in either one fails here."""
+    with pytest.MonkeyPatch.context() as mp:
+        if numpy_pass:
+            mp.setattr(columns, "_rc_lower_kernel", None)
+        return columns.lagrangian_bound(pool, pi, sigma, k)
+
+
+@pytest.mark.parametrize("numpy_pass", [False, True], ids=["compiled", "numpy"])
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10**6), n=st.integers(2, 6), Q=st.integers(1, 3), k=st.integers(1, 3),
        scale=st.sampled_from([1e-6, 1.0, 1e8]), F=st.sampled_from([0.0, 1e6]))
-def test_property_the_bound_and_the_reduced_costs_are_rigorous(seed, n, Q, k, scale, F):
+def test_property_the_bound_and_the_reduced_costs_are_rigorous(numpy_pass, seed, n, Q, k, scale, F):
     """Property: for any duals, the reduced costs returned are at most the exact ones and the Lagrangian bound is at
-    most the exact Lagrangian bound, computed in rationals from the exact costs."""
+    most the exact Lagrangian bound, computed in rationals from the exact costs, from either pass."""
     T = 8
     Y = _clustered(seed, n, T, F, 1e7 if F else 0.0, 1e-2)
     pool = columns.score_columns(np.arange(n), Y, Q)
@@ -230,7 +240,7 @@ def test_property_the_bound_and_the_reduced_costs_are_rigorous(seed, n, Q, k, sc
     med = float(np.median(pool.cost)) + 1.0
     pi = rng.normal(size=n) * scale * med
     sigma = abs(float(rng.normal())) * scale * med
-    L, rc = columns.lagrangian_bound(pool, pi, sigma, k)
+    L, rc = _bound(pool, pi, sigma, k, numpy_pass)
     P = [Fr(float(p)) for p in pi]
     S = Fr(float(sigma))
     exact_rc = []
@@ -264,16 +274,17 @@ def test_weighted_needs_valid_weights(weights):
                               weights=weights)
 
 
-def test_reduced_costs_are_bounded_below_on_a_near_parallel_panel():
+@pytest.mark.parametrize("numpy_pass", [False, True], ids=["compiled", "numpy"])
+def test_reduced_costs_are_bounded_below_on_a_near_parallel_panel(numpy_pass):
     """Unit: with small duals on a near-parallel panel, every group's reduced-cost bound is at most its exact reduced
-    cost. Reduced costs formed from the computed costs, which here lie up to 4.5e-4 above the exact ones (a common
-    factor of 1e7 against noise of 1e-6, the problem's own conditioning), would leave a group of a cheaper design out of
-    the MIP."""
+    cost, from either pass. Reduced costs formed from the computed costs, which here lie up to 4.5e-4 above the exact
+    ones (a common factor of 1e7 against noise of 1e-6, the problem's own conditioning), would leave a group of a
+    cheaper design out of the MIP."""
     n, T = 8, 24
     Y = _clustered(1, n, T, F=1e7, LEV=0.0, EPS=1e-6)
     pool = columns.score_columns(np.arange(n), Y, 2)
     pi = np.full(n, 1e-9)
-    _, rc = columns.lagrangian_bound(pool, pi, 0.0, 2)
+    _, rc = _bound(pool, pi, 0.0, 2, numpy_pass)
     P = Fr(1e-9)
     above = 0
     for r, c, lo in zip(_rows(pool), pool.cost, rc):
