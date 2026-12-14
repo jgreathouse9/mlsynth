@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import math
+from fractions import Fraction
 
 import numba
 import numpy as np
@@ -231,6 +232,61 @@ def test_a_group_scored_whole_after_one_the_rule_scored_scores_every_split():
         for x, y in zip(a[:3], b[:3]):
             assert _same(x, y), seed
         assert a[3][0] == 10 and b[3][0] == 0     # the six's ten splits are the rule's, the rest scored whole
+
+
+# --- an oracle outside the kernels -----------------------------------------------------------------------------------
+
+def _exact_cost(Y, g, Q, objective):
+    """The group's cost in exact rational arithmetic on the panel's doubles: the least over its splits (half A holds
+    the group's first unit, and each half at most Q units) of the residual sum of squares of the gap between the
+    halves' mean paths about its own mean; for ``r2`` that divided by half A's total sum of squares about its mean
+    when the total is above 1e-12; for ``supergeo_total`` the squared difference of the halves' totals."""
+    rows = {i: [Fraction(float(v)) for v in Y[i]] for i in g}
+    T = Y.shape[1]
+    best = None
+    for a in range(1, min(Q, len(g) - 1) + 1):
+        if len(g) - a > Q:
+            continue
+        for rest in itertools.combinations(g[1:], a - 1):
+            A = [g[0], *rest]
+            B = [u for u in g if u not in A]
+            if objective == "supergeo_total":
+                d = sum(sum(rows[i]) for i in A) - sum(sum(rows[i]) for i in B)
+                s = d * d
+            else:
+                ma = [sum(rows[i][t] for i in A) / len(A) for t in range(T)]
+                mb = [sum(rows[i][t] for i in B) / len(B) for t in range(T)]
+                gap = [x - y for x, y in zip(ma, mb)]
+                mid = sum(gap) / T
+                s = sum((x - mid) ** 2 for x in gap)
+                if objective == "r2":
+                    abar = sum(ma) / T
+                    tot = sum((x - abar) ** 2 for x in ma)
+                    if tot > Fraction(1e-12):
+                        s = s / tot
+            best = s if best is None or s < best else best
+    return best
+
+
+@pytest.mark.parametrize("objective", ["ss_res", "r2", "supergeo_total"])
+@pytest.mark.parametrize("Q", [2, 3])
+def test_both_kernels_score_every_group_at_its_exact_cost(objective, Q):
+    """Unit: the stored pool's cost of every group, and the streamed kernel's, are its exact cost to 1e-9 relative,
+    and its bounds hold the exact cost. The other comparisons here are between the two kernels, which inline one
+    per-group scorer, so a fault in that scorer moves both of them alike."""
+    n = 6
+    Y = _panel(11, n, 8)
+    pool = C.score_columns(np.arange(n), Y, Q, objective=objective)
+    groups = _groups(pool.members)
+    cost, lo, up = S.Scorer(np.arange(n), Y, Q, objective=objective).score(groups)
+    assert len(groups) == sum(math.comb(n, m) for m in range(2, min(2 * Q, n) + 1))
+    for g, c, c_lo, c_up, c_s in zip(groups, pool.cost, pool.cost_lo, pool.cost_up, cost):
+        ex = _exact_cost(Y, g, Q, objective)
+        tol = Fraction(1e-9) * max(abs(ex), Fraction(1e-300))
+        assert abs(Fraction(float(c)) - ex) <= tol, (g, float(c), float(ex))
+        assert abs(Fraction(float(c_s)) - ex) <= tol, (g, float(c_s), float(ex))
+        assert Fraction(float(c_lo)) <= ex <= Fraction(float(c_up)), g
+
 
 # --- every mode reads the pool's scores -------------------------------------------------------------------------------
 
