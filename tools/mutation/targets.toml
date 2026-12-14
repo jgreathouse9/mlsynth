@@ -33788,14 +33788,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-threshold-stays-at-the-start"
-  find = "                thr = columns._up(_upper(pool, design) - L)\n"
-  replace = ""
+  find = "                changed += 1\n                thr = columns._up(_upper(pool, design) - L)\n"
+  replace = "                changed += 1\n"
   models = "the threshold left at the start design's gap after a cover lowers the design"
 
   [[target.mutant]]
   id = "the-candidates-are-not-narrowed"
-  find = "                cand, masks = cand[kept], masks[kept]\n"
-  replace = ""
+  find = "                kept = rc[cand] <= thr\n                cand, masks = cand[kept], masks[kept]\n"
+  replace = "                kept = rc[cand] <= thr\n"
   models = "the candidate list kept at the start design's threshold after a cover lowers it"
 
   [[target.mutant]]
@@ -33812,8 +33812,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-scan-keeps-candidates-above-the-threshold"
-  find = "    rows = rows[rc[rows] <= thr]\n"
-  replace = ""
+  find = "    rows = rows[rc[rows] <= thr]\n    pos = np.full(int(pool.unit_indices.size), -1, dtype=np.int64)\n"
+  replace = "    pos = np.full(int(pool.unit_indices.size), -1, dtype=np.int64)\n"
   models = "a candidate above the threshold (the list may hold more) kept in the subproblem"
 
   [[target.mutant]]
