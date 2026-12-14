@@ -3,7 +3,8 @@
 After a proof stops at its cap, :func:`columns.solve_exact` hands the best design to :func:`popmusic.improve` before
 the certify rounds. In each pass every group of the design seeds one cluster, the seed and its nearest groups by the
 centroid of their markets' centred paths up to ``dim`` markets, and each cluster's markets are re-covered exactly with
-the volume tree over every group inside them, keeping the design's group floor ``k``. A cover is taken only when its
+the volume tree over the groups inside them that a design cheaper than the current one can hold (rigorous reduced cost
+at most U - L), keeping the design's group floor ``k``. A cover is taken only when its
 rigorous upper bound is below the cluster's, and the groups it brings in seed clusters of their own in the same pass.
 A cluster already searched at the same floor without a cover taken is not searched again. ``dim`` starts at
 ``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size, and the passes share one node
@@ -136,6 +137,196 @@ def test_the_subproblem_pool_holds_the_pool_rows_costs_and_splits_on_local_posit
         assert [int(U[p]) for p in sub.members[i] if p >= 0] == _units(pool, j)
 
 
+# --- unit: the groups a cheaper design can hold -------------------------------------------------------------------
+
+def _masks(pool, rows):
+    return vtree._group_masks(pool.members[rows], vtree._words(pool.unit_indices.size))
+
+
+def _brute_within(pool, U, rc, thr):
+    """Every row of ``pool`` whose markets are inside U and whose reduced cost is at most ``thr``, ascending: the
+    oracle of :func:`popmusic.within`."""
+    Us = {int(u) for u in U}
+    return [j for j in range(len(pool)) if set(_units(pool, j)) <= Us and rc[j] <= thr]
+
+
+def _check_sub(pool, U, Q, sub, rows, want):
+    """``sub`` is the pool of the rows ``want`` of ``pool`` on positions into U, as :func:`popmusic.subproblem` builds
+    one, and ``rows`` are those rows."""
+    assert rows.dtype == np.int64 and rows.tolist() == want
+    assert np.array_equal(sub.unit_indices, np.arange(len(U))) and sub.complete
+    assert sub.members.shape == (len(want), min(2 * Q, len(U)))
+    for name in ("cost", "cost_lo", "cost_up", "side_a"):
+        assert np.array_equal(getattr(sub, name), getattr(pool, name)[rows])
+    for i, j in enumerate(want):
+        g = _units(pool, j)
+        assert [int(U[p]) for p in sub.members[i] if p >= 0] == g and (sub.members[i][len(g):] == -1).all()
+
+
+def _spy_rows_within(monkeypatch):
+    calls, real = [], popmusic.rows_within
+    monkeypatch.setattr(popmusic, "rows_within", lambda *a: calls.append(a) or real(*a))
+    return calls
+
+
+def _part(pool, keep):
+    """A pool of the rows ``keep`` of the complete ``pool``, as :func:`.streamed.survivors` gives one."""
+    keep = np.asarray(keep, dtype=np.int64)
+    return columns.ColumnPool(pool.unit_indices, pool.members[keep], pool.cost[keep], pool.side_a[keep], False,
+                              pool.cost_lo[keep], pool.cost_up[keep], full_rows=keep)
+
+
+@pytest.mark.parametrize("seed,n,Q,U,q", [(1, 10, 2, [0, 1, 2, 4, 5, 7, 8, 9], 0.3),
+                                          (2, 12, 3, [0, 1, 2, 3, 5, 6, 7, 9, 10, 11], 0.3),
+                                          (3, 11, 2, list(range(11)), 0.1), (4, 10, 1, [0, 1, 3, 4, 5, 6, 8, 9], 0.4)])
+def test_within_holds_the_groups_inside_the_markets_at_or_below_the_threshold(monkeypatch, seed, n, Q, U, q):
+    """The subproblem holds the groups inside U whose reduced cost is at most the threshold, a group at it included,
+    each with the arm pool's costs, bounds and split, on positions into U, ascending by row. It reads them from the
+    candidates when those are fewer than the groups inside U, dropping a candidate above the threshold, and from the
+    list of the groups inside U otherwise; both give the same pool."""
+    _, _, pool, _, root = _arm(seed, n, Q)
+    rc = np.asarray(root.reduced_costs, dtype=float)
+    U = np.array(U)
+    inside = _brute_within(pool, U, rc, np.inf)
+    thr = float(np.sort(rc[inside])[int(q * len(inside))])               # the reduced cost of a group inside U
+    want = _brute_within(pool, U, rc, thr)
+    assert 0 < len(want) < len(inside) and any(rc[j] == thr for j in want)
+    calls = _spy_rows_within(monkeypatch)
+    short = np.flatnonzero(rc <= thr)
+    above = [j for j in inside if rc[j] > thr][:3]                       # candidates inside U above the threshold
+    wide = np.union1d(short, above)
+    assert wide.size < columns.count_columns(U.size, Q)                   # the candidates are the shorter list
+    for cand in (short, wide):
+        sub, rows = popmusic.within(pool, U, Q, rc, thr, cand, _masks(pool, cand))
+        assert not calls
+        _check_sub(pool, U, Q, sub, rows, want)
+    every = np.arange(len(pool))                                          # every row: the list inside U is shorter
+    sub, rows = popmusic.within(pool, U, Q, rc, thr, every, _masks(pool, every))
+    assert len(calls) == 1
+    _check_sub(pool, U, Q, sub, rows, want)
+
+
+def test_within_reads_markets_past_the_first_mask_word(monkeypatch):
+    """At 70 markets a group's mask spans two words: a subproblem of markets on both sides of market 64 holds the
+    same groups by either list."""
+    n, Q = 70, 1
+    Y = _panel(7, n)
+    pool = columns.score_columns(np.arange(n), Y, Q)
+    root = columns.root_lp(pool, columns.min_groups(n, Q, 1))
+    rc = np.asarray(root.reduced_costs, dtype=float)
+    U = np.array(list(range(0, 42, 3)) + list(range(58, 70)))
+    thr = float(np.quantile(rc, 0.05))
+    want = _brute_within(pool, U, rc, thr)
+    assert any(min(_units(pool, j)) < 64 <= max(_units(pool, j)) for j in want)   # a group across the two words
+    calls = _spy_rows_within(monkeypatch)
+    short = np.flatnonzero(rc <= thr)
+    assert short.size < columns.count_columns(U.size, Q)
+    sub, rows = popmusic.within(pool, U, Q, rc, thr, short, _masks(pool, short))
+    assert not calls and _masks(pool, short).shape[1] == 2
+    _check_sub(pool, U, Q, sub, rows, want)
+    every = np.arange(len(pool))
+    sub, rows = popmusic.within(pool, U, Q, rc, thr, every, _masks(pool, every))
+    assert len(calls) == 1
+    _check_sub(pool, U, Q, sub, rows, want)
+
+
+@pytest.mark.parametrize("seed", [5, 6])
+def test_within_over_a_pool_of_some_groups_holds_those_it_has(monkeypatch, seed):
+    """Over a pool of some of the arm's groups (``full_rows`` set, as the streamed path's survivors), the subproblem
+    holds that pool's groups inside U at or below the threshold, at their rows of that pool, by either list."""
+    n, Q = 11, 2
+    _, _, pool, _, root = _arm(seed, n, Q)
+    rc_all = np.asarray(root.reduced_costs, dtype=float)
+    part = _part(pool, np.flatnonzero(rc_all <= np.quantile(rc_all, 0.6)))
+    rc = rc_all[part.full_rows]
+    thr = float(np.quantile(rc, 0.3))
+    U = np.array([0, 2, 3, 4, 6, 7, 9, 10])
+    want = _brute_within(part, U, rc, thr)
+    assert 0 < len(want) < len(_brute_within(part, U, rc, np.inf))
+    calls = _spy_rows_within(monkeypatch)
+    short = np.flatnonzero(rc <= thr)
+    assert short.size < columns.count_columns(U.size, Q) <= len(part)
+    sub, rows = popmusic.within(part, U, Q, rc, thr, short, _masks(part, short))
+    assert not calls
+    _check_sub(part, U, Q, sub, rows, want)
+    every = np.arange(len(part))
+    sub, rows = popmusic.within(part, U, Q, rc, thr, every, _masks(part, every))
+    assert len(calls) == 1
+    _check_sub(part, U, Q, sub, rows, want)
+
+
+def test_within_at_no_threshold_is_the_subproblem():
+    """With no threshold, the subproblem is :func:`popmusic.subproblem`'s, every group inside U, field for field."""
+    n, Q = 10, 2
+    _, _, pool, _, root = _arm(1, n, Q)
+    rc = np.asarray(root.reduced_costs, dtype=float)
+    U = np.array([0, 2, 3, 6, 7, 9])
+    every = np.arange(len(pool))
+    sub, rows = popmusic.within(pool, U, Q, rc, np.inf, every, _masks(pool, every))
+    ref, ref_rows = popmusic.subproblem(pool, U, Q)
+    assert np.array_equal(rows, ref_rows) and sub.complete == ref.complete
+    for name in ("unit_indices", "members", "cost", "side_a", "cost_lo", "cost_up"):
+        assert np.array_equal(getattr(sub, name), getattr(ref, name))
+
+
+def test_within_is_empty_below_every_reduced_cost_and_with_one_market():
+    n, Q = 10, 2
+    _, _, pool, _, root = _arm(2, n, Q)
+    rc = np.asarray(root.reduced_costs, dtype=float)
+    none = np.zeros(0, dtype=np.int64)
+    sub, rows = popmusic.within(pool, np.arange(6), Q, rc, float(rc.min()) - 1.0, none, _masks(pool, none))
+    assert rows.size == 0 and len(sub) == 0 and sub.members.shape == (0, 4)
+    every = np.arange(len(pool))
+    sub, rows = popmusic.within(pool, np.array([4]), Q, rc, np.inf, every, _masks(pool, every))
+    assert rows.size == 0 and len(sub) == 0
+
+
+def _events(patch, pool, P):
+    """Record in order each cluster formed (the design's rows then, the cluster's rows) and each subproblem built (its
+    markets, threshold, candidates, their masks and its rows). ``patch(name, value)`` replaces a module attribute."""
+    allc = np.array([P[_units(pool, j)].mean(axis=0) for j in range(len(pool))])
+    events, real_cluster, real_within = [], popmusic.cluster, popmusic.within
+
+    def cluster(cent, sizes, seed, dim):
+        rows = [int(np.flatnonzero((allc == c).all(axis=1))[0]) for c in np.asarray(cent)]
+        part = real_cluster(cent, sizes, seed, dim)
+        events.append(("cluster", rows, [rows[i] for i in part]))
+        return part
+
+    def within(p, U, q, rc, thr, cand, masks):
+        sub, rows = real_within(p, U, q, rc, thr, cand, masks)
+        events.append(("within", [int(u) for u in U], thr, np.array(cand), np.array(masks), np.array(rows)))
+        return sub, rows
+    patch("cluster", cluster)
+    patch("within", within)
+    return events
+
+
+@pytest.mark.parametrize("seed,n,Q", [(6, 16, 2), (3, 14, 2), (2, 12, 3)])
+def test_every_subproblem_holds_the_groups_a_cheaper_design_can_use(monkeypatch, seed, n, Q):
+    """Each subproblem holds exactly the groups inside its cluster's markets whose rigorous reduced cost is at most
+    the least double at or above U - L, U the design's rigorous upper bound when the cluster formed and L the root's
+    bound. Its candidates are every group of the arm at or below that threshold, with their masks, and the cluster's
+    own groups are among its groups. Covers are taken, so the threshold falls during the passes."""
+    Y, _, pool, k, root = _arm(seed, n, Q)
+    rows = _seed_design(pool, n)
+    rc = np.asarray(root.reduced_costs, dtype=float)
+    L = Fraction(float(root.bound))
+    events = _events(lambda name, v: monkeypatch.setattr(popmusic, name, v), pool, _paths(Y))
+    out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**7, alpha=4, delta=2)
+    subs = [i for i, e in enumerate(events) if e[0] == "within"]
+    assert len(subs) == out["subproblems"] and out["improved"] >= 1
+    thrs = set()
+    for i in subs:
+        (_, design, groups), (_, U, thr, cand, masks, got) = events[i - 1], events[i]
+        assert U == sorted(u for j in groups for u in _units(pool, j))
+        assert thr == columns._up(_upper(pool, design) - L)
+        assert cand.tolist() == np.flatnonzero(rc <= thr).tolist() and np.array_equal(masks, _masks(pool, cand))
+        assert got.tolist() == _brute_within(pool, U, rc, thr) and set(groups) <= set(got.tolist())
+        thrs.add(thr)
+    assert len(thrs) > 1
+
+
 # --- unit: the clusters -------------------------------------------------------------------------------------------
 
 def test_a_cluster_is_its_seed_and_the_groups_nearest_it_by_centroid():
@@ -192,8 +383,8 @@ def test_a_cover_is_taken_only_when_its_upper_bound_is_lower(monkeypatch):
 
 def test_every_subproblem_searches_below_its_clusters_upper_bound_with_the_floor_kept(monkeypatch):
     """Each subproblem's tree searches below the least double at or above its cluster's rigorous upper bound, over
-    every group inside the cluster's markets, with the group floor the rest of the design leaves it, and with the
-    arm root's duals on those markets."""
+    every group of its subproblem, with the group floor the rest of the design leaves it, and with the arm root's
+    duals on the cluster's markets."""
     n, Q = 14, 2
     Y, _, pool, k, root = _arm(3, n, Q, min_pairs=6)
     rows = _seed_design(pool, n)
@@ -205,8 +396,8 @@ def test_every_subproblem_searches_below_its_clusters_upper_bound_with_the_floor
         return real(sub, r, keep, kk, best_up, node_limit, **kw)
     monkeypatch.setattr(vtree, "search", tree)
     seen = []
-    real_sub, real_up = popmusic.subproblem, popmusic._upper
-    monkeypatch.setattr(popmusic, "subproblem", lambda p, U, q: seen.append(np.array(U)) or real_sub(p, U, q))
+    real_sub, real_up = popmusic.within, popmusic._upper
+    monkeypatch.setattr(popmusic, "within", lambda p, U, q, *a: seen.append(np.array(U)) or real_sub(p, U, q, *a))
 
     def up(p, groups):
         v = real_up(p, groups)
@@ -334,8 +525,8 @@ def test_a_cluster_searched_before_at_its_floor_is_not_searched_again(monkeypatc
     Y, _, pool, k, root = _arm(8, n, Q)
     best = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10**9).rows
     formed = _seeds(monkeypatch, pool, _paths(Y))
-    trees, real_tree, real_sub, last = [], vtree.search, popmusic.subproblem, {}
-    monkeypatch.setattr(popmusic, "subproblem", lambda p, U, q: last.update(U=tuple(U)) or real_sub(p, U, q))
+    trees, real_tree, real_sub, last = [], vtree.search, popmusic.within, {}
+    monkeypatch.setattr(popmusic, "within", lambda p, U, q, *a: last.update(U=tuple(U)) or real_sub(p, U, q, *a))
     monkeypatch.setattr(vtree, "search", lambda sub, r, keep, kk, *a, **kw: trees.append((last["U"], kk))
                         or real_tree(sub, r, keep, kk, *a, **kw))
     out = popmusic.improve(pool, root, k, Q, best, _paths(Y), 10**7, alpha=4, delta=2)
@@ -708,6 +899,18 @@ def test_improve_refuses_invalid_settings_by_name(kw, name):
         popmusic.improve(pool, root, k, Q, _seed_design(pool, n), _paths(Y), limit, **args)
 
 
+def test_improve_refuses_reduced_costs_that_are_not_one_a_group():
+    """POPMUSIC reads one root reduced cost a pool group; a root of another pool is refused by name, not read out of
+    place."""
+    import dataclasses
+    n, Q = 10, 2
+    Y, _, pool, k, root = _arm(3, n, Q)
+    for bad in (root.reduced_costs[:-1], np.append(root.reduced_costs, 0.0), root.reduced_costs.reshape(1, -1)):
+        with pytest.raises(MlsynthConfigError, match="reduced cost"):
+            popmusic.improve(pool, dataclasses.replace(root, reduced_costs=bad), k, Q, _seed_design(pool, n),
+                             _paths(Y), 100, alpha=4, delta=2)
+
+
 def test_the_config_refuses_a_negative_popmusic_budget():
     from mlsynth.utils.pangeo_helpers import make_seasonal_sales_panel
     from mlsynth.utils.pangeo_helpers.config import PANGEOConfig
@@ -883,3 +1086,99 @@ def test_property_the_proof_starts_from_a_cover_no_worse_than_the_incumbent(seed
         assert z_up <= incumbents[0]
         if pm == 0:
             assert z_up == incumbents[0]
+
+
+def _cheaper_covers(pool, U, floor, old):
+    """Every exact cover of the markets U by groups of ``pool`` with at least ``floor`` groups and a rigorous upper
+    bound below ``old``, each a list of rows. Costs are at least 0, so a partial cover at or above ``old`` is cut;
+    the group covering the least uncovered market has it as its least member."""
+    assert float(np.min(pool.cost_up)) >= 0.0
+    Us = {int(u) for u in U}
+    first = {}
+    for j in range(len(pool)):
+        g = _units(pool, j)
+        if set(g) <= Us:
+            first.setdefault(g[0], []).append(j)
+    out = []
+
+    def go(left, chosen, up):
+        if not left:
+            if len(chosen) >= floor:
+                out.append(list(chosen))
+            return
+        for j in first.get(min(left), []):
+            g = set(_units(pool, j))
+            v = up + Fraction(float(pool.cost_up[j]))
+            if g <= left and v < old:
+                go(left - g, chosen + [j], v)
+    go(frozenset(Us), [], Fraction(0))
+    return out
+
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(6, 11), Q=st.integers(1, 3), alpha=st.integers(2, 6),
+       delta=st.integers(1, 3), pairs=st.integers(1, 5))
+def test_property_no_cover_a_subproblem_could_take_is_left_out(seed, n, Q, alpha, delta, pairs):
+    """Property: every exact cover of a cluster's markets with the cluster's floor of groups and a rigorous upper
+    bound below the cluster's uses only groups its subproblem holds, so the threshold drops no cover POPMUSIC could
+    take, whatever the arm, sizes and floor."""
+    if not columns.feasible(n, Q, pairs):
+        return
+    Y, _, pool, k, root = _arm(seed, n, Q, min_pairs=pairs)
+    start = _start(pool, root, k, Q, n)
+    if start is None:
+        return
+    saved = (popmusic.cluster, popmusic.within)
+    events = _events(lambda name, v: setattr(popmusic, name, v), pool, _paths(Y))
+    try:
+        popmusic.improve(pool, root, k, Q, start, _paths(Y), 10**8, alpha=alpha, delta=delta)
+    finally:
+        popmusic.cluster, popmusic.within = saved
+    for i, e in enumerate(events):
+        if e[0] != "within":
+            continue
+        (_, design, groups), (_, U, _, _, _, got) = events[i - 1], e
+        floor = max(k - (len(design) - len(groups)), 1)
+        held = set(got.tolist())
+        for cov in _cheaper_covers(pool, U, floor, _upper(pool, groups)):
+            assert set(cov) <= held
+
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(8, 14), Q=st.integers(1, 3), alpha=st.integers(2, 6),
+       delta=st.integers(1, 3), pairs=st.integers(1, 7))
+def test_property_each_tree_finds_the_cover_the_tree_over_every_group_finds(seed, n, Q, alpha, delta, pairs):
+    """Property: with no tree stopped by its budget, each subproblem's tree over the groups at or below the threshold
+    finds the cover (the same groups) that the tree over every group inside the cluster's markets finds from the same
+    duals, floor and bound, or both find none. The threshold changes the groups searched and nothing a tree
+    returns; a tree over fewer groups can list a cover in another order, so the passes after it may seed other
+    clusters."""
+    if not columns.feasible(n, Q, pairs):
+        return
+    Y, _, pool, k, root = _arm(seed, n, Q, min_pairs=pairs)
+    start = _start(pool, root, k, Q, n)
+    if start is None:
+        return
+    trees, last, real_tree, real_within = [], {}, vtree.search, popmusic.within
+
+    def within(p, U, q, *rest):
+        sub, rows = real_within(p, U, q, *rest)
+        last.update(U=np.array(U), rows=rows)
+        return sub, rows
+
+    def tree(sub, r, keep, kk, best_up, limit, **kw):
+        res = real_tree(sub, r, keep, kk, best_up, limit, **kw)
+        trees.append((last["U"], last["rows"], r, kk, best_up, res))
+        return res
+    popmusic.within, vtree.search = within, tree
+    try:
+        popmusic.improve(pool, root, k, Q, start, _paths(Y), 10**8, alpha=alpha, delta=delta)
+    finally:
+        popmusic.within, vtree.search = real_within, real_tree
+    assert trees
+    for U, rows, r, kk, best_up, res in trees:
+        assert res.status == "proved"
+        full, full_rows = popmusic.subproblem(pool, U, Q)
+        ref = vtree.search(full, r, np.arange(len(full)), kk, best_up, 10**8)
+        assert ref.status == "proved"
+        assert sorted(full_rows[ref.rows].tolist()) == sorted(rows[res.rows].tolist())

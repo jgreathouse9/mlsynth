@@ -33757,6 +33757,90 @@ timeout = 900.0
   models = "POPMUSIC's work left out of its report"
 
 [[target]]
+name = "pangeo-popmusic-cheaper"
+module-path = "mlsynth/utils/pangeo_helpers/popmusic.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_popmusic.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-arm-bound-is-left-out"
+  find = "    thr = columns._up(start - L)            # a design below"
+  replace = "    thr = columns._up(start)            # a design below"
+  models = "POPMUSIC's subproblems filtered at the design's upper bound instead of its gap over the root's bound, so they hold groups no cheaper design uses"
+
+  [[target.mutant]]
+  id = "the-threshold-stays-at-the-start"
+  find = "                changed += 1\n                thr = columns._up(_upper(pool, design) - L)\n"
+  replace = "                changed += 1\n"
+  models = "the threshold left at the start design's gap after a cover lowers the design"
+
+  [[target.mutant]]
+  id = "the-candidates-are-not-narrowed"
+  find = "                kept = rc[cand] <= thr\n                cand, masks = cand[kept], masks[kept]\n"
+  replace = "                kept = rc[cand] <= thr\n"
+  models = "the candidate list kept at the start design's threshold after a cover lowers it"
+
+  [[target.mutant]]
+  id = "the-masks-are-not-the-candidates"
+  find = "    masks = vtree._group_masks(pool.members[cand], vtree._words(n))\n"
+  replace = "    masks = vtree._group_masks(pool.members, vtree._words(n))\n"
+  models = "the candidates' masks built over every group of the pool, out of step with the candidates"
+
+  [[target.mutant]]
+  id = "the-scan-reads-groups-that-leave-the-markets"
+  find = "rows = cand[~np.any(masks & ~vtree._mask_of(U, masks.shape[1]), axis=1)]"
+  replace = "rows = cand[np.any(masks & vtree._mask_of(U, masks.shape[1]), axis=1)]"
+  models = "the scan of the candidates reading groups that meet the cluster's markets instead of groups inside them"
+
+  [[target.mutant]]
+  id = "the-scan-keeps-candidates-above-the-threshold"
+  find = "    rows = rows[rc[rows] <= thr]\n    pos = np.full(int(pool.unit_indices.size), -1, dtype=np.int64)\n"
+  replace = "    pos = np.full(int(pool.unit_indices.size), -1, dtype=np.int64)\n"
+  models = "a candidate above the threshold (the list may hold more) kept in the subproblem"
+
+  [[target.mutant]]
+  id = "the-scan-drops-a-group-at-the-threshold"
+  find = "    rows = rows[rc[rows] <= thr]\n"
+  replace = "    rows = rows[rc[rows] < thr]\n"
+  models = "the scan of the candidates dropping a group whose reduced cost equals the threshold"
+
+  [[target.mutant]]
+  id = "the-list-keeps-groups-above-the-threshold"
+  find = "        hit = rc[rows] <= thr\n"
+  replace = "        hit = rc[rows] <= np.inf\n"
+  models = "the list of the groups inside the markets left unfiltered, every group searched"
+
+  [[target.mutant]]
+  id = "the-list-drops-a-group-at-the-threshold"
+  find = "        hit = rc[rows] <= thr\n"
+  replace = "        hit = rc[rows] < thr\n"
+  models = "the list of the groups inside the markets dropping a group whose reduced cost equals the threshold"
+
+  [[target.mutant]]
+  id = "the-members-keep-their-arm-positions"
+  find = "np.where(m >= 0, pos[m], -1)"
+  replace = "m"
+  models = "the scanned groups' members left as positions of the arm instead of positions into the cluster's markets"
+
+  [[target.mutant]]
+  id = "the-longer-list-is-read"
+  find = "    if columns.count_columns(U.size, Q) <= cand.size:\n"
+  replace = "    if columns.count_columns(U.size, Q) > cand.size:\n"
+  models = "the subproblem read from the longer of the two lists, the candidates or the groups inside the markets"
+
+  [[target.mutant]]
+  id = "the-reduced-costs-are-not-checked"
+  find = "    if rc.shape != (len(pool),):\n"
+  replace = "    if False:\n"
+  models = "a root of another pool read out of place, its reduced costs misaligned with the pool's groups"
+
+  [[target.mutant]]
+  id = "every-group-inside-the-markets-is-searched"
+  find = "            sub, srows = within(pool, U, Q, rc, thr, cand, masks)\n"
+  replace = "            sub, srows = subproblem(pool, U, Q)\n"
+  models = "the trees given every group inside the cluster's markets, the subproblem before the threshold"
+
+[[target]]
 name = "pangeo-streamed-work"
 module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_stage_work.py -q -p no:cacheprovider -x -W ignore"
