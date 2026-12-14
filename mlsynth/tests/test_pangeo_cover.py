@@ -10,6 +10,8 @@ The oracle is the full MIP over every candidate group (``mip.solve_partition``),
 """
 from __future__ import annotations
 
+from fractions import Fraction
+
 import numpy as np
 import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
@@ -320,6 +322,24 @@ def test_search_returns_a_valid_cover_of_the_kept_groups():
     assert res.lower <= res.upper
 
 
+def test_a_proved_search_bound_lies_below_its_design_lower_bounds():
+    """Unit: a proved search's lower bound is the least of the incumbent's target and the lowest leaf's bound, so it
+    is at most the sum, in exact rationals, of the cost lower bounds of the design it returns. That design's upper
+    bound lies above the sum by the bounds' widths and the rounding allowance, so a lower bound read from the upper
+    bound would report a gap of zero that the search has not proved."""
+    Y = _panel(11, 12)
+    idx = np.arange(12)
+    pool = columns.score_columns(idx, Y, 2)
+    k = columns.min_groups(12, 2, 1)
+    root = columns.root_lp(pool, k)
+    res = cover.search(pool, root, np.arange(len(pool)), k, 2, np.inf, 10**7)
+    assert res.status == "proved" and res.rows.size >= k
+    lo_sum = sum((Fraction(float(pool.cost_lo[j])) for j in res.rows), Fraction(0))
+    up_sum = sum((Fraction(float(pool.cost_up[j])) for j in res.rows), Fraction(0))
+    assert lo_sum < up_sum                   # the bounds have width, so the check can fail
+    assert Fraction(res.lower) <= lo_sum < Fraction(res.upper)
+
+
 def test_search_with_an_unbeatable_incumbent_finds_no_design():
     """Edge: an incumbent bound below every design leaves the search with nothing better; it still proves that."""
     Y = _panel(12, 8)
@@ -399,6 +419,28 @@ def test_units_past_64_use_more_than_one_mask_word():
     assert sorted(tuple(sorted(int(u) for u in c["members"])) for c in chosen) == [(2 * i, 2 * i + 1)
                                                                                    for i in range(33)]
     assert _close(d["objective_value"], d_ref["objective_value"])
+
+
+def test_units_past_64_the_start_search_finds_the_design():
+    """Edge: the start design's search (:func:`.cover.start_design`) on a 66-unit arm of twin paths returns the 33
+    twin pairs and proves them within its window. The twins of units 0 and 1 are units 65 and 64, so the search,
+    which branches on the first unit of fewest groups, covers units of the second mask word with its first
+    placements, not its last. The exact path proves the arm of the test above with the volume tree whatever the
+    start gives, and there the twins of the second word are placed last, so that test passes with a cover search
+    that misreads the second word; this one does not."""
+    rng = np.random.default_rng(16)
+    base = rng.normal(size=(33, 8)).cumsum(axis=1) * 10.0
+    twins = [(0, 65), (1, 64)] + [(2 * i, 2 * i + 1) for i in range(1, 32)]
+    Y = np.empty((66, 8))
+    for p, (a, b) in enumerate(twins):
+        Y[a] = base[p] + rng.normal(scale=1e-3, size=8)
+        Y[b] = base[p] + rng.normal(scale=1e-3, size=8)
+    pool = columns.score_columns(np.arange(66), Y, 1)
+    k = columns.min_groups(66, 1, 1)
+    start = cover.start_design(pool, columns.root_lp(pool, k), k, 1)
+    assert start.status == "proved"
+    pairs = sorted(tuple(sorted(int(u) for u in pool.members[j] if u >= 0)) for j in start.rows)
+    assert pairs == sorted(twins)
 
 
 # --- failure --------------------------------------------------------------------------------------------------------
