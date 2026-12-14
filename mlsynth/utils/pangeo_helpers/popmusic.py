@@ -30,6 +30,12 @@ stopped by its budget can stop at another, and a cover can come back in another 
 drawn after it. What the threshold saves is the work over the other groups: listing every group inside the
 markets, building their pool, and the tree's setup and first pricing over them.
 
+Measured single-threaded, POPMUSIC alone from the start design, six runs of each alternated in one process: the median
+time was 0.03 to 0.11 of searching every group inside the markets on five Q = 3 arms (32 to 40 seasonal markets, and the
+32 GeoLift markets), 0.44 to 0.71 on three seasonal Q = 2 arms of 40 and 60 markets, and 0.91 to 0.98 on three GeoLift
+Q = 2 draws, with the same design on every arm. A threshold of each cluster's own, from its bound, the duals of its
+markets and its floor, held 30% to 50% fewer groups and saved no time.
+
 The schedule is Algorithm 1 of Bijiga, Warwicker and Rebennack ("Branch-and-Cut POPMUSIC for the Electric Vehicle
 Routing Problem With Time Windows", Networks 2026, doi:10.1002/net.70072, p. 12), with a design's groups in place of
 routes, the centroid of a group's paths in place of a route's centre of gravity (their eq. 53, p. 11), and the volume
