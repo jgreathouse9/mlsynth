@@ -23,6 +23,8 @@ unit's entries zero. The tree is held to its replay in Python over the plain ste
 """
 from __future__ import annotations
 
+import inspect
+
 import numpy as np
 import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
@@ -383,12 +385,18 @@ def test_the_tree_is_its_replay_over_the_plain_step(seed, n, Q, min_pairs):
     assert sorted(res.rows.tolist()) == design
 
 
+# The four step rules among the tree's positional arguments, found by name: arguments appended after them
+# (the path budget's three) leave the slice where it is.
+_TREE_ARGS = list(inspect.signature(getattr(vtree._tree, "py_func", vtree._tree)).parameters)
+_RULES_AT = slice(_TREE_ARGS.index("lam0"), _TREE_ARGS.index("nred") + 1)
+
+
 def test_the_tree_hands_the_rules_to_the_step(monkeypatch):
     seen = []
     real = vtree._tree
 
     def spy(*args):
-        seen.append(args[-4:])
+        seen.append(tuple(args[_RULES_AT]))
         return real(*args)
 
     monkeypatch.setattr(vtree, "_tree", spy)
@@ -408,7 +416,7 @@ def test_the_rounds_hand_the_rules_to_every_task(monkeypatch):
     real = vtree._tree
 
     def spy(*args):
-        seen.append(args[-4:])
+        seen.append(tuple(args[_RULES_AT]))
         return real(*args)
 
     monkeypatch.setattr(vtree, "_tree", spy)
