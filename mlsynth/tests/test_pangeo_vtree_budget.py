@@ -426,6 +426,55 @@ def test_property_the_budgets_comparisons_hold_the_exact_sums(seed, m, level, sp
     assert Fraction(thr) - need <= slack + 8 * _U * abs(Fraction(tgt))
 
 
+def test_a_target_far_above_the_path_keeps_the_threshold_above_the_exact_amount():
+    """Edge: one term t = 0.75 * 2**-53 under a target of 1. The exact amount a further term must reach is 1 - t, and
+    the double nearest 1 - s (s the term's lower bound) is 1 - 2**-53, below it: the difference rounds to nearest,
+    and the threshold is the bound above it."""
+    t = 0.75 * _U
+    thr = vtree._budget_cut(1.0, 0.0, t, 1)
+    assert Fraction(thr) >= 1 - Fraction(t)
+    assert Fraction(thr) - (1 - Fraction(t)) <= 16 * Fraction(_U)
+
+
+def test_a_path_whose_sum_rounded_up_at_every_step_keeps_the_threshold_above_the_exact_amount():
+    """Edge: a lead term of 1 and 79 terms of 1.5 * 2**-53, summed left to right, round up at every step, so the
+    computed sum r is 39.5 units of rounding above the exact one. With the target just above r, a threshold taken
+    from r itself would sit below the exact amount a further term must reach; the threshold takes the sum's lower
+    bound."""
+    terms = [1.0] + [1.5 * _U] * 79
+    r = _summed(terms)
+    exact = sum((Fraction(v) for v in terms), Fraction(0))
+    assert Fraction(r) - exact == Fraction(79, 2) * Fraction(_U)
+    tgt = r * (1 + 2.0**-40)
+    thr = vtree._budget_cut(tgt, 0.0, r, len(terms))
+    assert Fraction(thr) >= Fraction(tgt) - exact
+    assert Fraction(vtree._budget_low(0.0, r, len(terms))) <= exact
+
+
+@settings(max_examples=300, deadline=None)
+@given(m=st.integers(1, 120), lead=st.sampled_from([1.0, 3.0, 1e8, 1e-8, 2.0**600]),
+       frac=st.sampled_from([0.75, 1.5, 0.25]), far=st.sampled_from([0.0, 2.0**-40, 1e-9, 1.0, 1e6]),
+       base_scale=st.sampled_from([0.0, -0.5, 0.5, -1e6, 1e-6]))
+def test_property_far_targets_and_sums_rounded_up_keep_both_comparisons_exact(m, lead, frac, far, base_scale):
+    """Property: a lead term and m - 1 terms of frac units in the last place of it, summed left to right (at frac =
+    0.75 every addition rounds up), a base of either sign up to a million times the lead, and a target from the
+    computed sum to a million times above it: the skip's lower bound holds the exact sum of the base and the terms,
+    and the threshold is at or above the exact amount a further term must reach, within a few units of rounding of
+    the magnitudes involved."""
+    terms = [lead] + [frac * float(np.spacing(lead))] * (m - 1)
+    r = _summed(terms)
+    base = base_scale * lead
+    exact = Fraction(base) + sum((Fraction(v) for v in terms), Fraction(0))
+    low = vtree._budget_low(base, r, m)
+    assert Fraction(low) <= exact
+    tgt = float(Fraction(r) + Fraction(base) + Fraction(far) * (abs(Fraction(r)) + abs(Fraction(base))))
+    need = Fraction(tgt) - exact
+    thr = vtree._budget_cut(tgt, base, r, m)
+    assert Fraction(thr) >= need
+    size = abs(Fraction(tgt)) + abs(Fraction(base)) + sum((Fraction(v) for v in terms), Fraction(0))
+    assert Fraction(thr) - need <= 4 * (m + 12) * Fraction(_U) * size + Fraction(2.0**-1000)
+
+
 @pytest.mark.parametrize("tgt,base", [(np.inf, 3.0), (np.inf, -np.inf), (4.0, -np.inf)])
 def test_infinite_targets_and_bases_cut_nothing(tgt, base):
     """Edge: with no incumbent, or a base of -inf, the threshold is +inf and the skip's lower bound is below the
