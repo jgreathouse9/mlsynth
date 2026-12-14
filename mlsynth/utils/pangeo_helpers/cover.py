@@ -5,6 +5,17 @@ groups. The search enumerates covers depth first, in the order of Knuth's Algori
 *Millennial Perspectives in Computer Science*, Palgrave, 2000, 187-214): at each node it branches on the uncovered
 unit with the fewest groups that still fit, and tries those groups in order of cost.
 
+Each unit's count of the groups that still fit is kept as the search goes, as Knuth keeps the size S of each column
+of his links (arXiv:cs/0011047v1, pp. 5-6: covering a column takes each row it removes off the sizes of that row's
+other columns, and uncovering puts them back in the reverse order). Placing a group closes every open group that
+meets it and takes each closed group off its units' counts; stepping back reopens them, the last closed first. A
+node then reads the unit it branches on from the counts, where it tested the groups of each uncovered unit against
+the covered units, and a candidate is checked by one flag. The rule is the same (the fewest groups, the first unit on
+a tie), so the search visits the same nodes in the same order and returns the same design. On twelve arms (seasonal
+panels of 32 to 60 markets and four 32-market windows of the GeoLift panel, at Q = 2 and 3, one thread) the start
+search found the same designs in the same node counts in 0.10 to 0.23 of its former time, 3.0 s against 18.5 s in
+all.
+
 Pruning uses the root duals. For duals :math:`\\pi` on the cover rows and :math:`\\sigma \\ge 0` on the cardinality
 row, every group's cost is :math:`c_G = \\bar c_G + \\sum_{i \\in G} \\pi_i + \\sigma`, so a partial design with
 chosen groups :math:`P` and uncovered units :math:`U`, completed by :math:`r` more groups, costs at least
@@ -247,15 +258,45 @@ class CoverSearch:
     work: int = 0
 
 
-@njit(cache=_CACHE)
-def _fits(rows, col, Ucur):  # pragma: no cover - compiled; checked through search
+@njit(cache=_CACHE, inline="always")
+def _take(rows, col, gptr, gcols, gone, cnt, stack, top):  # pragma: no cover - compiled; tested directly
+    """Places group ``col``: every open group that shares a unit with it (``col`` among them) is marked ``gone`` and
+    pushed on ``stack`` from ``top``, and the count of each of its units drops by one, so ``cnt[u]`` stays the number
+    of open groups that hold u (the groups ``gcols[gptr[u]:gptr[u + 1]]``). Returns the new top. These are the
+    column sizes S of Knuth's Algorithm X, kept in arrays ("Dancing links", arXiv:cs/0011047v1, pp. 5-6)."""
     for t in range(rows.shape[1]):
         p = rows[col, t]
         if p < 0:
             break
-        if (Ucur[p >> 6] >> np.uint64(p & 63)) & np.uint64(1) == np.uint64(0):
-            return False
-    return True
+        for q in range(gptr[p], gptr[p + 1]):
+            h = gcols[q]
+            if gone[h]:
+                continue
+            gone[h] = True
+            stack[top] = h
+            top += 1
+            for s in range(rows.shape[1]):
+                v = rows[h, s]
+                if v < 0:
+                    break
+                cnt[v] -= 1
+    return top
+
+
+@njit(cache=_CACHE, inline="always")
+def _restore(rows, gone, cnt, stack, top, to):  # pragma: no cover - compiled; tested directly
+    """Undoes :func:`_take` down to ``to``: the groups pushed after it, the last first, are open again and each of
+    their units' counts rises by one. Returns ``to``."""
+    while top > to:
+        top -= 1
+        h = stack[top]
+        gone[h] = False
+        for s in range(rows.shape[1]):
+            v = rows[h, s]
+            if v < 0:
+                break
+            cnt[v] += 1
+    return top
 
 
 @njit(cache=_CACHE)
@@ -289,7 +330,13 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
     and the leaf reads it; summing the path again at every leaf cost 22% of the search's time on a 32-geo arm. Cliques ``kptr``/``kmem`` (local rows) with duals ``mu`` are
     credited at a node with no chosen member (``gkptr``/``gk`` list each row's cliques) and no member that fits;
     nodes are pruned at the incumbent's gap target (:func:`gap_target` with ``rel`` and ``ab``) plus ``muS``. ``prog`` receives the counts every PROGRESS_EVERY nodes
-    (:func:`new_progress`)."""
+    (:func:`new_progress`).
+
+    ``gone`` marks the groups that no longer fit (they meet a placed group or a unit covered before the search) and
+    ``cnt`` holds each unit's count of the open groups, kept by :func:`_take` at each placement and :func:`_restore`
+    on the way back; ``soff[d]`` is the stack's top when depth d was entered, so the next sibling at d first reopens
+    what the last one closed. The unit branched on is the first of the fewest open groups, as when the counts were
+    taken by testing each group, so the nodes and their order are those of that search."""
     maxd = n // 2 + 1
     base = prog[P_TOTAL]
     Ud = np.zeros((maxd + 1, W), np.uint64)
@@ -304,6 +351,26 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
     Kd = np.zeros(maxd + 1, np.int64)
     path = np.zeros(maxd + 1, np.int64)
     best_path = np.full(maxd + 1, -1, np.int64)
+    C = rows.shape[0]
+    gone = np.zeros(C, np.bool_)             # groups that no longer fit: they meet a placed group or a covered unit
+    cnt = np.zeros(n, np.int64)              # each unit's open groups, the counts the search branches on
+    stack = np.empty(max(C, 1), np.int64)    # the groups each placement closed, the deepest last
+    soff = np.zeros(maxd + 2, np.int64)      # the stack's top when each depth was entered
+    top = 0
+    for j in range(C):
+        for t in range(rows.shape[1]):
+            p = rows[j, t]
+            if p < 0:
+                break
+            if not unc[p]:
+                gone[j] = True
+                break
+        if not gone[j]:
+            for t in range(rows.shape[1]):
+                p = rows[j, t]
+                if p < 0:
+                    break
+                cnt[p] += 1
     n0 = 0
     for i in range(n):
         if unc[i]:
@@ -333,6 +400,7 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
     root_total = gptr[g0 + 1] - gptr[g0]
     depth = 0
     while depth >= 0:
+        top = _restore(rows, gone, cnt, stack, top, soff[depth])   # the groups the previous sibling closed
         if nK > 0 and last[depth] >= 0:      # the previous sibling's cliques are no longer chosen
             c0 = last[depth]
             for q in range(gkptr[c0], gkptr[c0 + 1]):
@@ -344,7 +412,7 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
             continue
         col = gcols[Kd[depth]]
         Kd[depth] += 1
-        if not _fits(rows, col, Ud[depth]):
+        if gone[col]:                        # it meets a group on the path
             continue
         nodes += 1
         if nodes > node_limit:
@@ -401,6 +469,7 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
             if p < 0:
                 break
             Ud[depth + 1, p >> 6] &= ~(np.uint64(1) << np.uint64(p & 63))
+        top = _take(rows, col, gptr, gcols, gone, cnt, stack, top)
         if nK > 0:                           # credit each clique with slack 1 in every completion
             cr = 0.0
             for K in range(nK):
@@ -408,7 +477,7 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
                     continue
                 alive = False
                 for q in range(kptr[K], kptr[K + 1]):
-                    if _fits(rows, kmem[q], Ud[depth + 1]):
+                    if not gone[kmem[q]]:
                         alive = True
                         break
                 if not alive:
@@ -427,12 +496,7 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
                     b += 1
                 x &= x - np.uint64(1)
                 i = w * 64 + b
-                c = 0
-                for q in range(gptr[i], gptr[i + 1]):
-                    if _fits(rows, gcols[q], Ud[depth + 1]):
-                        c += 1
-                        if c >= bc:
-                            break
+                c = cnt[i]
                 if c < bc:
                     bc = c
                     gb = i
@@ -443,6 +507,7 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
         if bc == 0:                          # a unit nothing fits ends the branch
             continue
         depth += 1
+        soff[depth] = top
         Pd[depth] = P1
         Rd[depth] = R1
         Sd[depth] = S1
