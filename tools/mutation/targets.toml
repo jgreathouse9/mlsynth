@@ -25084,7 +25084,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-is-the-gated-search"
-  find = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads)"
+  find = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads,\n                       budget=(root.reduced_costs, root.bound))"
   replace = "    res = _search_gated(pool, root, keep, k, Q, _up(z_up), node_limit, progress=progress, gap=gap)"
   models = "the proof run by the gated search, which bounds every node with the root's duals: 573 s against 17.5 s from the optimum on a 40-geo Q = 3 arm"
 
@@ -25102,8 +25102,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-is-not-watched"
-  find = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads)"
-  replace = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads)"
+  find = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads,\n"
+  replace = "    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),\n                       rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads,\n"
   models = "the proof not reporting through the progress array, so its nodes are missing from the total a caller reads"
 
 [[target]]
@@ -27562,7 +27562,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-is-exact"
-  find = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads)"
+  find = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads,\n                       budget=(root.reduced_costs, root.bound))"
   replace = "                       progress=progress)"
   models = "the proof from a design ignoring the gap"
 
@@ -33300,8 +33300,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-rounds-run-fixed-rules"
-  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules)\n"
-  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], 0.1, 1.1, 0.66, 20)\n"
+  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr)\n"
+  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], 0.1, 1.1, 0.66, 20, budget, rcp, Lr)\n"
   models = "the threaded rounds run every task under the papers' rules, so a search on threads bounds its nodes under other rules than the serial tree"
 
   [[target.mutant]]
@@ -33632,8 +33632,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-path-sum-is-not-carried"
-  find = "            rs[d + 1] = rnew\n"
-  replace = ""
+  find = "            fua[d + 1] = ua\n            rs[d + 1] = rnew\n"
+  replace = "            fua[d + 1] = ua\n"
   models = "the path's positive reduced costs not carried to the child, so each list is cut by the last group's alone and a path of cheap-looking groups is searched to its end"
 
   [[target.mutant]]
@@ -33662,8 +33662,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "no-skip"
-  find = "                if _budget_low(Lr, rnew, d + 1) >= tgt:\n                    continue\n"
-  replace = ""
+  find = "                rnew = rs[d] + rcp[a]\n                if _budget_low(Lr, rnew, d + 1) >= tgt:\n                    continue\n"
+  replace = "                rnew = rs[d] + rcp[a]\n"
   models = "a placement whose path alone reaches the target scanned for a child list that the budget then empties"
 
   [[target.mutant]]
@@ -33770,14 +33770,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-drops-its-threads"
-  find = "work_limit=work_limit, threads=threads)\n    found ="
-  replace = "work_limit=work_limit)\n    found ="
+  find = "work_limit=work_limit, threads=threads,\n                       budget=(root.reduced_costs, root.bound))\n    found ="
+  replace = "work_limit=work_limit,\n                       budget=(root.reduced_costs, root.bound))\n    found ="
   models = "the proof accepting a thread count and running the serial tree"
 
   [[target.mutant]]
   id = "certify-drops-its-threads"
-  find = "                           work_limit=wleft, threads=threads)\n"
-  replace = "                           work_limit=wleft)\n"
+  find = "                           work_limit=wleft, threads=threads, budget=(root.reduced_costs, root.bound))\n"
+  replace = "                           work_limit=wleft, budget=(root.reduced_costs, root.bound))\n"
   models = "the certify rounds accepting a thread count and running serial trees"
 
   [[target.mutant]]
@@ -33860,8 +33860,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "certify-rounds-ignore-the-work-limit"
-  find = "                           work_limit=wleft, threads=threads)\n"
-  replace = "                           work_limit=None)\n"
+  find = "                           work_limit=wleft, threads=threads, budget=(root.reduced_costs, root.bound))\n"
+  replace = "                           work_limit=None, threads=threads, budget=(root.reduced_costs, root.bound))\n"
   models = "the rounds' trees given no work limit, so a round on a deep frontier runs to its node cap however long it takes"
 
   [[target.mutant]]
@@ -33878,8 +33878,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-ignores-its-work-limit"
-  find = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads)\n"
-  replace = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1])\n"
+  find = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads,\n"
+  replace = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], threads=threads,\n"
   models = "the proof's tree given no work limit"
 
   [[target.mutant]]
