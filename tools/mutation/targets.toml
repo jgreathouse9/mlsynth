@@ -31776,9 +31776,15 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-enumeration-drops-the-gap"
-  find = "                                              sep, spend, tau, blocked, gram, tabs, sscr)\n        else:\n            s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,\n                                         gam, apart, sep, spend, tau, blocked, scr)\n"
-  replace = "                                              sep, spend, -1.0, blocked, gram, tabs, sscr)\n        else:\n            s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,\n                                         gam, apart, sep, spend, -1.0, blocked, scr)\n"
-  models = "every path, the stored pool and the streamed passes, collection and rescoring, scores each group without the gap"
+  find = "                                                  sep, spend, tau, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,\n                                             gam, apart, sep, spend, tau, blocked, scr)\n"
+  replace = "                                                  sep, spend, -1.0, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,\n                                             gam, apart, sep, spend, -1.0, blocked, scr)\n"
+  models = "the streamed passes, collection and rescoring score each group without the gap, so they price, count and keep groups whose halves' spend differs by more than tau, which the stored pool leaves out"
+
+  [[target.mutant]]
+  id = "the-stored-loop-drops-the-gap"
+  find = "                                                  sep, spend, tau, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,\n                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)\n"
+  replace = "                                                  sep, spend, -1.0, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,\n                                             g_mu, gam, apart, sep, spend, -1.0, blocked, scr)\n"
+  models = "the stored pool's loop scores each group without the gap, so the pool keeps groups whose halves' spend differs by more than tau and a design can hold one"
 
   [[target.mutant]]
   id = "the-spend-is-read-by-position"
@@ -36388,8 +36394,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-survivor-is-kept-on-its-rounded-reduced-cost"
-  find = "            rc = rc - 2.0 * gwidth * (mag + abs(rc))\n            if mode == _MODE_COLLECT:\n"
-  replace = "            if mode == _MODE_COLLECT:\n"
+  find = "                rc = rc - 2.0 * gwidth * (mag + abs(rc))\n                if mode == _MODE_COLLECT:\n"
+  replace = "                if mode == _MODE_COLLECT:\n"
   models = "the survivors, the negative sums and the counts read on the floating reduced cost, without the rounding bound, so the pool differs from the stored path's and a group of a cheaper design can be dropped"
 
   [[target.mutant]]
@@ -36400,8 +36406,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-kernel-never-reads-the-rule"
-  find = "        if sk is not None:                   # the rule's scorer"
-  replace = "        if False:                            # the rule's scorer"
+  find = "            if sk is not None:               # the rule's scorer, which scores a group of few splits whole"
+  replace = "            if False:                        # the rule's scorer, which scores a group of few splits whole"
   models = "the rule's data handed to the kernel and never read: every path scores every split"
 
   [[target.mutant]]
@@ -36412,21 +36418,21 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "rows-end-at-position-zero"
-  find = "            while m < rows.shape[1] and rows[total, m] >= 0:\n"
-  replace = "            while m < rows.shape[1] and rows[total, m] > 0:\n"
+  find = "            while m < rows.shape[1] and rows[seg, m] >= 0:\n"
+  replace = "            while m < rows.shape[1] and rows[seg, m] > 0:\n"
   models = "a row's market at position 0 read as the end of the row, so a group holding market 0 is rescored empty"
 
   [[target.mutant]]
   id = "one-market-enumerated"
-  find = "        live = hi >= 2\n"
-  replace = "        live = True\n"
+  find = "    nseg = rows.shape[0] if mode == _MODE_ROWS else max(hi - 1, 0)\n"
+  replace = "    nseg = rows.shape[0] if mode == _MODE_ROWS else max(hi - 1, 1)\n"
   models = "an arm with fewer than two markets enumerated as if it held a group of two"
 
   [[target.mutant]]
-  id = "the-next-size-skipped"
-  find = "            m += 1\n            if m > hi:\n"
-  replace = "            m += 2\n            if m > hi:\n"
-  models = "the enumeration past the last group of a size jumping to the size after next"
+  id = "the-largest-size-dropped"
+  find = "    nseg = rows.shape[0] if mode == _MODE_ROWS else max(hi - 1, 0)\n"
+  replace = "    nseg = rows.shape[0] if mode == _MODE_ROWS else max(hi - 2, 0)\n"
+  models = "the enumeration ending one size short, so no group of the largest size is priced, counted or collected"
 
   [[target.mutant]]
   id = "the-price-ignores-the-scale"
@@ -36490,8 +36496,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-heap-threshold-never-tightens"
-  find = "                nh = _heap_add(hv, hx, hm, nh, keep, v, total, g, m)\n                if nh == keep:\n                    bthr = hv[0]\n"
-  replace = "                nh = _heap_add(hv, hx, hm, nh, keep, v, total, g, m)\n"
+  find = "                    nh = _heap_add(hv, hx, hm, nh, keep, v, total, g, m)\n                    if nh == keep:\n                        bthr = hv[0]\n"
+  replace = "                    nh = _heap_add(hv, hx, hm, nh, keep, v, total, g, m)\n"
   models = "a group dearer than every kept one let into the full heap, so it replaces the dearest and the keep cheapest are lost"
 
   [[target.mutant]]
@@ -36598,9 +36604,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stored-enumeration-stops-short"
-  find = "            while j >= 0 and g[j] == n - m + j:\n                j -= 1\n            if j < 0:\n                break\n"
-  replace = "            while j >= 0 and g[j] == n - m + j - 1:\n                j -= 1\n            if j < 0:\n                break\n"
+  find = "            row += 1\n            j = m - 1                        # the next group of this size, if any\n            while j >= 0 and g[j] == n - m + j:\n"
+  replace = "            row += 1\n            j = m - 1                        # the next group of this size, if any\n            while j >= 0 and g[j] == n - m + j - 1:\n"
   models = "the stored enumeration advancing a position one market before its last, so groups holding the last market are skipped and others repeated"
+
+  [[target.mutant]]
+  id = "the-pass-enumeration-stops-short"
+  find = "                break\n            j = m - 1                        # the next group of this size, if any\n            while j >= 0 and g[j] == n - m + j:\n"
+  replace = "                break\n            j = m - 1                        # the next group of this size, if any\n            while j >= 0 and g[j] == n - m + j - 1:\n"
+  models = "the passes' enumeration advancing a position one market before its last, so groups holding the last market are skipped and others repeated in every pass, count and collection"
 
 [[target]]
 name = "pangeo-score-pass-streamed"

@@ -1150,7 +1150,11 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
     One loop, with one call of one per-group scorer, inlined, so every streamed path runs one compiled copy:
     :func:`_score_group_skip` for every group where the rule can run, and :func:`_score_group` where ``sk`` is
     ``None`` (:func:`_skip_data`). numba prunes the branch on ``sk is not None`` before typing, so each
-    specialization compiles one scorer.
+    specialization compiles one scorer. The groups are taken a size at a time (a row at a time for ``_MODE_ROWS``),
+    as :func:`_score_stored` takes them, so the size is fixed inside the inner loop. One loop over every size took
+    1.05 to 1.09 times as long over the streamed path's root LP, count, collection and rescoring (seasonal arms of 32
+    markets at Q = 3 and 40 at Q = 2, GeoLift study 4 at Q = 3; two processes of five rounds, the versions
+    alternated in each).
 
     mode 0: the ``keep`` cheapest groups, and the largest cost. mode 1: the ``keep`` most negative reduced costs of
     the costs times ``scale`` below -tol. Both keep the first ``keep`` of a stable sort (:func:`_heap_add`), unsorted,
@@ -1203,90 +1207,82 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
     counts = np.zeros(edges.size, np.int64)
     out = 0
     total = 0
-    m = 2
-    if mode == _MODE_ROWS:
-        live = rows.shape[0] > 0
-    else:
-        live = hi >= 2
-        if live:
-            g[0] = 0
-            g[1] = 1
-    while live:
+    nseg = rows.shape[0] if mode == _MODE_ROWS else max(hi - 1, 0)
+    for seg in range(nseg):                  # a row of ``rows``, or a group size: m is fixed inside a segment
         if mode == _MODE_ROWS:
             m = 0
-            while m < rows.shape[1] and rows[total, m] >= 0:
-                g[m] = rows[total, m]
+            while m < rows.shape[1] and rows[seg, m] >= 0:
+                g[m] = rows[seg, m]
                 m += 1
-        if sk is not None:                   # the rule's scorer, which scores a group of few splits whole
-            s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,
-                                              sep, spend, tau, blocked, gram, tabs, sscr)
         else:
-            s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,
-                                         gam, apart, sep, spend, tau, blocked, scr)
-        if mode == _MODE_ROWS:
-            cost[total] = s
-            cost_lo[total] = lo
-            cost_up[total] = up
-            side_a[total] = mk
-        elif mode == 4:
-            if mk != 0 and up > cmax:
-                cmax = up
-        elif mode <= 1:                      # one heap: the costs, or the prices below -tol
-            v = s
-            if mode == 0:
-                if s > cmax:
-                    cmax = s
-            else:
-                v = s * scale - sigma
-                for j in range(m):
-                    v -= pi[g[j]]
-            if v < bthr and keep > 0 and (mode == 0 or v < -tol):
-                nh = _heap_add(hv, hx, hm, nh, keep, v, total, g, m)
-                if nh == keep:
-                    bthr = hv[0]
-        else:                                # the rigorous reduced cost: modes 2 and 3, and the collection
-            rc = lo - sigma
-            mag = abs(lo) + sigma
-            for j in range(m):
-                rc -= pi[g[j]]
-                mag += abs(pi[g[j]])
-            rc = rc - 2.0 * gwidth * (mag + abs(rc))
-            if mode == _MODE_COLLECT:
-                if rc <= thr and out < size:
-                    for j in range(m):
-                        members[out, j] = g[j]
-                    cost[out] = s
-                    cost_lo[out] = lo
-                    cost_up[out] = up
-                    side_a[out] = mk
-                    full[out] = total
-                    rcs[out] = rc
-                    out += 1
-            elif mode == 2:
-                if rc < 0.0:
-                    s2 += rc
-                    sabs += -rc
-            else:
-                p = _first_at_least(edges, rc)
-                if p < edges.size:
-                    counts[p] += 1
-        total += 1
-        if mode == _MODE_ROWS:
-            live = total < rows.shape[0]
-            continue
-        j = m - 1                            # the next group of this size, else the first of the next size
-        while j >= 0 and g[j] == n - m + j:
-            j -= 1
-        if j < 0:
-            m += 1
-            if m > hi:
-                break
+            m = seg + 2
             for i in range(m):
                 g[i] = i
-            continue
-        g[j] += 1
-        for i in range(j + 1, m):
-            g[i] = g[i - 1] + 1
+        while True:
+            if sk is not None:               # the rule's scorer, which scores a group of few splits whole
+                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,
+                                                  sep, spend, tau, blocked, gram, tabs, sscr)
+            else:
+                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,
+                                             gam, apart, sep, spend, tau, blocked, scr)
+            if mode == _MODE_ROWS:
+                cost[total] = s
+                cost_lo[total] = lo
+                cost_up[total] = up
+                side_a[total] = mk
+            elif mode == 4:
+                if mk != 0 and up > cmax:
+                    cmax = up
+            elif mode <= 1:                  # one heap: the costs, or the prices below -tol
+                v = s
+                if mode == 0:
+                    if s > cmax:
+                        cmax = s
+                else:
+                    v = s * scale - sigma
+                    for j in range(m):
+                        v -= pi[g[j]]
+                if v < bthr and keep > 0 and (mode == 0 or v < -tol):
+                    nh = _heap_add(hv, hx, hm, nh, keep, v, total, g, m)
+                    if nh == keep:
+                        bthr = hv[0]
+            else:                            # the rigorous reduced cost: modes 2 and 3, and the collection
+                rc = lo - sigma
+                mag = abs(lo) + sigma
+                for j in range(m):
+                    rc -= pi[g[j]]
+                    mag += abs(pi[g[j]])
+                rc = rc - 2.0 * gwidth * (mag + abs(rc))
+                if mode == _MODE_COLLECT:
+                    if rc <= thr and out < size:
+                        for j in range(m):
+                            members[out, j] = g[j]
+                        cost[out] = s
+                        cost_lo[out] = lo
+                        cost_up[out] = up
+                        side_a[out] = mk
+                        full[out] = total
+                        rcs[out] = rc
+                        out += 1
+                elif mode == 2:
+                    if rc < 0.0:
+                        s2 += rc
+                        sabs += -rc
+                else:
+                    p = _first_at_least(edges, rc)
+                    if p < edges.size:
+                        counts[p] += 1
+            total += 1
+            if mode == _MODE_ROWS:
+                break
+            j = m - 1                        # the next group of this size, if any
+            while j >= 0 and g[j] == n - m + j:
+                j -= 1
+            if j < 0:
+                break
+            g[j] += 1
+            for i in range(j + 1, m):
+                g[i] = g[i - 1] + 1
     if mode == 3:
         for p in range(1, edges.size):
             counts[p] += counts[p - 1]
