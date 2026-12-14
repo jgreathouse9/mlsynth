@@ -33625,6 +33625,144 @@ timeout = 900.0
   models = "a round of zero tasks or a cap of zero nodes accepted, a search that never ends or divides by zero"
 
 [[target]]
+name = "pangeo-vtree-budget"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_budget.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-path-sum-is-not-carried"
+  find = "            rs[d + 1] = rnew\n"
+  replace = ""
+  models = "the path's positive reduced costs not carried to the child, so each list is cut by the last group's alone and a path of cheap-looking groups is searched to its end"
+
+  [[target.mutant]]
+  id = "negative-reduced-costs-enter-the-path"
+  find = "            path_budget = (True, np.ascontiguousarray(np.maximum(bud[0][keep], 0.0)), bud[1])\n"
+  replace = "            path_budget = (True, np.ascontiguousarray(bud[0][keep]), bud[1])\n"
+  models = "a negative reduced cost on the path subtracted from the budget, counting it twice since the base already holds every negative reduced cost"
+
+  [[target.mutant]]
+  id = "the-base-is-dropped"
+  find = "            path_budget = (True, np.ascontiguousarray(np.maximum(bud[0][keep], 0.0)), bud[1])\n"
+  replace = "            path_budget = (True, np.ascontiguousarray(np.maximum(bud[0][keep], 0.0)), 0.0)\n"
+  models = "the Lagrangian bound left out of the budget, so the root's multipliers cut only paths whose positive reduced costs alone reach the target"
+
+  [[target.mutant]]
+  id = "the-list-ignores-the-budget"
+  find = "                        m += np.int64((gm[j, 0] & ga) == np.uint64(0)) & np.int64(rcp[j] < thr)\n"
+  replace = "                        m += np.int64((gm[j, 0] & ga) == np.uint64(0))\n"
+  models = "the child list on one word of units built by the clash test alone, the budget computed and never applied to it"
+
+  [[target.mutant]]
+  id = "the-two-word-list-ignores-the-budget"
+  find = "                        if rcp[j] < thr:\n"
+  replace = "                        if True:\n"
+  models = "the child list on more than 64 units built by the clash test alone, the budget applied only where the units fit one word"
+
+  [[target.mutant]]
+  id = "no-skip"
+  find = "                if _budget_low(Lr, rnew, d + 1) >= tgt:\n                    continue\n"
+  replace = ""
+  models = "a placement whose path alone reaches the target scanned for a child list that the budget then empties"
+
+  [[target.mutant]]
+  id = "the-skip-tests-the-incumbent"
+  find = "                if _budget_low(Lr, rnew, d + 1) >= tgt:\n"
+  replace = "                if _budget_low(Lr, rnew, d + 1) >= best:\n"
+  models = "the skip compared with the incumbent instead of its gap target, so with a gap it skips nothing the target would"
+
+  [[target.mutant]]
+  id = "the-list-tests-the-incumbent"
+  find = "                thr = _budget_cut(tgt, Lr, rnew, d + 1)\n"
+  replace = "                thr = _budget_cut(best, Lr, rnew, d + 1)\n"
+  models = "the child list's threshold formed from the incumbent instead of its gap target, so with a gap it keeps groups that cannot reach a design below the target"
+
+  [[target.mutant]]
+  id = "the-skip-is-not-rounded"
+  find = "    return _low(base + r, abs(base) + r, m + 1)\n"
+  replace = "    return base + r\n"
+  models = "the path's computed sum taken for its exact one, which can sit above it, so a path whose exact budget is just below the target is skipped"
+
+  [[target.mutant]]
+  id = "the-threshold-is-not-rounded"
+  find = "    return _up(tgt - base - s, abs(tgt) + abs(base) + abs(s), 3)\n"
+  replace = "    return tgt - base - s\n"
+  models = "the threshold's computed difference taken for its exact one, which can sit below it, so a group whose exact budget is just below the target is dropped"
+
+  [[target.mutant]]
+  id = "the-path-sum-is-not-rounded-down"
+  find = "    s = _low(r, r, m)\n"
+  replace = "    s = r\n"
+  models = "the path's computed sum used in the threshold as if exact, which can sit above it and lower the threshold past a group whose exact budget is below the target"
+
+  [[target.mutant]]
+  id = "the-rounds-search-without-the-budget"
+  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr)\n"
+  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, False, rcp, Lr)\n"
+  models = "the budget checked and handed to the rounds but not to their tasks, so a search on threads does the work of one without it"
+
+  [[target.mutant]]
+  id = "a-list-is-a-pair"
+  find = "    if not isinstance(budget, tuple) or len(budget) != 2:\n"
+  replace = "    if len(budget) != 2:\n"
+  models = "any two-element container taken for the pair, so a list or a two-row array is read as reduced costs and a base"
+
+  [[target.mutant]]
+  id = "the-wrong-length-accepted"
+  find = "    if rc.ndim != 1 or rc.size != rows:\n"
+  replace = "    if rc.ndim != 1:\n"
+  models = "reduced costs of another pool's length accepted, so the tree reads them at the wrong rows or past the end"
+
+  [[target.mutant]]
+  id = "nan-reduced-costs-accepted"
+  find = "    if np.isnan(rc).any() or np.isposinf(rc).any():\n"
+  replace = "    if np.isposinf(rc).any():\n"
+  models = "a NaN reduced cost accepted, which fails every comparison with the threshold and so drops its group from every list"
+
+  [[target.mutant]]
+  id = "infinite-reduced-costs-accepted"
+  find = "    if np.isnan(rc).any() or np.isposinf(rc).any():\n"
+  replace = "    if np.isnan(rc).any():\n"
+  models = "a reduced cost of +inf accepted, which no exact reduced cost can be a lower bound of, so its group is dropped from every list"
+
+  [[target.mutant]]
+  id = "a-bool-base-accepted"
+  find = "    if isinstance(base, (bool, np.bool_)) or not isinstance(base, (int, float, np.integer, np.floating)):\n"
+  replace = "    if not isinstance(base, (int, float, np.integer, np.floating)):\n"
+  models = "True accepted as a base of 1"
+
+  [[target.mutant]]
+  id = "a-nan-base-accepted"
+  find = "    if np.isnan(base) or base == np.inf:\n"
+  replace = "    if base == np.inf:\n"
+  models = "a NaN base accepted, which makes every threshold NaN and so drops every group from every list"
+
+  [[target.mutant]]
+  id = "an-infinite-base-accepted"
+  find = "    if np.isnan(base) or base == np.inf:\n"
+  replace = "    if np.isnan(base):\n"
+  models = "a base of +inf accepted, a claim that no design exists, which skips every placement"
+
+[[target]]
+name = "pangeo-columns-budget"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_budget.py -q -p no:cacheprovider -x -W ignore -k roots_budget"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-proof-searches-without-the-budget"
+  find = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads,\n                       budget=(root.reduced_costs, root.bound))\n"
+  replace = "                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads)\n"
+  models = "the proof from a design searching without the root's budget, the tree the same as before it and as slow"
+
+  [[target.mutant]]
+  id = "the-certify-rounds-search-without-the-budget"
+  find = "                           work_limit=wleft, threads=threads, budget=(root.reduced_costs, root.bound))\n"
+  replace = "                           work_limit=wleft, threads=threads)\n"
+  models = "the iterative cutoff's rounds searching without the root's budget, each round's tree the same as before it"
+
+[[target]]
 name = "pangeo-search-threads"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_search_threads.py -q -p no:cacheprovider -x -W ignore"
