@@ -37161,6 +37161,48 @@ timeout = 600.0
   models = "each fold's base solve started cold, the warm start accepted and ignored"
 
 [[target]]
+name = "conformal-permutation-cache"
+module-path = "mlsynth/utils/conformal/ridge_inference.py"
+test-command = "python -m pytest mlsynth/tests/test_conformal_permutation_cache.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-seed-left-out-of-the-key"
+  find = "    idx = _draw_permutation_index(n, ns, seed)\n    idx.flags.writeable = False\n"
+  replace = "    idx = _draw_permutation_index(n, ns, 0)\n    idx.flags.writeable = False\n"
+  models = "the cached permutations drawn without the caller's seed, so every seed shares one stream"
+
+  [[target.mutant]]
+  id = "seed-none-is-cached"
+  find = "        perm = (_permutation_index(n, ns, int(seed)) if cacheable\n"
+  replace = "        perm = (_permutation_index(n, ns, seed) if (cacheable or seed is None)\n"
+  models = "a request for fresh entropy served the first call's permutations from the cache"
+
+  [[target.mutant]]
+  id = "the-cached-index-is-writable"
+  find = "    idx.flags.writeable = False\n"
+  replace = "\n"
+  models = "the cached index handed out writable, so one caller can change every later caller's permutations"
+
+  [[target.mutant]]
+  id = "the-gather-left-column-major"
+  find = "        P = np.ascontiguousarray(resids[perm[:, post_slice]])   # (ns, |post|)\n"
+  replace = "        P = resids[perm[:, post_slice]]                         # (ns, |post|)\n"
+  models = "the gathered block left in the index's layout, column-major for an index post block, so the row sums add in another order"
+
+  [[target.mutant]]
+  id = "no-size-cap-on-the-cache"
+  find = "\n                     and ns * n <= _PERMUTATION_CACHE_MAX_ENTRIES)"
+  replace = ")"
+  models = "any reference size cached, however large"
+
+  [[target.mutant]]
+  id = "the-permutations-drawn-another-way"
+  find = "        idx[i] = rng.permutation(n)\n"
+  replace = "        idx[i] = rng.permuted(np.arange(n))\n"
+  models = "the permutations drawn by another generator method, a valid permutation each but not the stream the loop drew"
+
+[[target]]
 name = "simplex-qp-compiled-verdict"
 module-path = "mlsynth/utils/solvers/fastqp.py"
 test-command = "python -m pytest mlsynth/tests/test_simplex_qp_compiled.py -q -p no:cacheprovider -x -W ignore"
