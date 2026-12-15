@@ -924,8 +924,8 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
     A's total sum of squares) a second pass through the one call. Otherwise the split-skipping rule's scorer runs
     (module docstring, "Skipping splits"), for the objective ss_res without covariates: the batch's estimates first
     (:func:`_estimates`), then each group's terms (:func:`_group_terms`) and its splits in increasing estimate, each
-    split's cost by :func:`_traj`'s operations written in the loop, and the first split the rule rules out ends the
-    group. A group of fewer than :data:`SKIP_MIN_SPLITS` splits is scored whole, in the tables' order, without
+    split's cost by :func:`_traj`'s operations written in the loop (without period weights, which ss_res does not
+    take), and the first split the rule rules out ends the group. A group of fewer than :data:`SKIP_MIN_SPLITS` splits is scored whole, in the tables' order, without
     estimates and without counting in ``stats``. Both scorers give the same results, bit for bit, as does every batch
     size: the least cost wins, a tie to the split first in the tables' order, and the least lower bound is the least
     of all, so the order in which splits are scored does not change them.
@@ -1054,22 +1054,14 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
                     for t in range(T):
                         r[t] += cp * A[ip, t]
                     abs_cn += abs(cp) * Nu[ip]
-                S = 0.0
-                if use_w:
-                    for t in range(T):
-                        S += w[t] * r[t]
-                    mu = S / W
-                else:
-                    for t in range(T):
-                        S += r[t]
-                    mu = S / T
+                S = 0.0                          # ss_res: no period weights (_skip_data)
+                for t in range(T):
+                    S += r[t]
+                mu = S / T
                 s = 0.0
                 for t in range(T):
                     d = r[t] - mu
-                    if use_w:
-                        s += w[t] * d * d
-                    else:
-                        s += d * d
+                    s += d * d
                 te_r = k1 * abs_cn * sw
                 rbar = abs_cn * (1.0 + 2.0 * k1)
                 te_mu = g_mu * g_mu * rbar * rbar * sw * sw

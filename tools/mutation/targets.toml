@@ -36988,8 +36988,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-skipping-scorer-fits-no-level"
-  find = "\n                    mu = S / T\n"
-  replace = "\n                    mu = 0.0\n"
+  find = "\n                mu = S / T\n                s = 0.0\n"
+  replace = "\n                mu = 0.0\n                s = 0.0\n"
   models = "the rule's scorer, written in the loop, fits no level to the gap, so its costs are not _traj's and the pool differs from the scorer without the rule"
 
   [[target.mutant]]
@@ -37015,12 +37015,6 @@ timeout = 900.0
   find = "\n                        c[p] = u[gs[p]] / UA\n"
   replace = "\n                        c[p] = u[gs[p]]\n"
   models = "the rule's scorer, written in the loop, gives half A its unit weights undivided, so its gap is a weighted total and its costs are not the scorer's without the rule"
-
-  [[target.mutant]]
-  id = "the-skipping-scorer-drops-the-weights"
-  find = "\n                        s += w[t] * d * d\n"
-  replace = "\n                        s += d * d\n"
-  models = "the rule's scorer sums the squared gap without the period weights, so a weighted panel's costs are not the scorer's without the rule"
 
   [[target.mutant]]
   id = "the-skipping-scorer-reads-no-border"
@@ -37069,3 +37063,9 @@ timeout = 900.0
   find = "                    caps[nb, 0] = _price_cap(S, C, min(bthr, -tol) if keep > 0 else -np.inf, scale, gam[m + 2])\n"
   replace = "                    caps[nb, 0] = _price_cap(S, C, -tol if keep > 0 else -np.inf, scale, gam[m + 2])\n"
   models = "the pricing cap taken at -tol, not the heap's bar, so a full heap rules out no group it would not take"
+
+  [[target.mutant]]
+  id = "the-skipping-scorer-s-bound-is-its-cost"
+  find = "                lo = _lo_at(s, te_r, te_mu, e_s, g_s)\n"
+  replace = "                lo = s\n"
+  models = "the rule's scorer takes a split's computed cost as its lower bound, without the rounding _traj charges, so its lower bounds are not the scorer's without the rule"
