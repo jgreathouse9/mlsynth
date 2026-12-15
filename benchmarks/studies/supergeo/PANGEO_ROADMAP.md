@@ -822,6 +822,20 @@ The open items, in order:
    cost 1.30 to 1.56 times the cluster start's, so it started no proof there
    either, and the pinned designs are those of the solve without it. It took
    5.5 to 107 s a window, against 4.4 to 14.3 s for the start search alone.
+
+   A start the lowered cutoff cuts keeps the old budget
+   (`cover.STREAMED_CUT_START_LIMIT`, 1.5 million nodes). When more groups
+   survive the start design's cost than `MAX_COLUMNS` holds, the cutoff falls
+   below it and can drop one of its groups. The proof can then start only from
+   the start search's design, and the start search found none on the seed-0
+   arms above and on five of the six Trimmed Match windows. On 64 small arms
+   whose start the cutoff cut (10 to 14 markets at Q = 2 and 3, the seed
+   partition as the start), the start search alone gave the designs the old
+   budget gave; with the start search made to fail it returned the given
+   start (152 to 436) on 43 of them, where the old budget found designs within
+   7.2% of the optimum, 37 at it. The cluster start was not cut on any arm
+   measured: at 52 markets (seed 0) it survived column limits of 400,000,
+   200,000, 100,000 and 50,000 groups, against 712,760 survivors at its cost.
 6. Threads past the column limit (open, nothing built). `search_threads`
    runs the proof and the certify rounds as rounds of 32 tasks of 5,000
    nodes; scoring, the root LP's pricing passes, the cutoff and survivor
