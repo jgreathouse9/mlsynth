@@ -85,6 +85,18 @@ class GEOXConfig(BaseMAREXConfig):
         "ceiling encodes synthesizability. Larger markets stay donors.",
     )
 
+    dtw: float = Field(
+        default=0.0,
+        description="Weight, in [0, 1], on dynamic time warping distance when "
+        "ranking each market's neighbours, which is the ranking candidate "
+        "regions are nominated from. 0 ranks by Pearson correlation alone; 1 "
+        "ranks by DTW distance alone; a value between blends the two ranks. "
+        "Correlation asks whether two markets move together period by period; "
+        "the distance, under a band of one period, also forgives a one-period "
+        "lead or lag and is sensitive to a gap in level. The same argument as "
+        "GeoLift's dtw. Ranks are formed among the markets that can be "
+        "treated.",
+    )
     run_stochastic: bool = Field(
         default=False,
         description="Sample each candidate's neighbours from adjacent "
@@ -279,6 +291,9 @@ class GEOXConfig(BaseMAREXConfig):
             raise MlsynthConfigError(
                 "n_draws must be at least 3 for a placebo standard error; got "
                 f"{self.n_draws}.")
+        if not 0.0 <= self.dtw <= 1.0:       # False for NaN too
+            raise MlsynthConfigError(
+                f"dtw must be in [0, 1]; got {self.dtw!r}.")
         if self.stochastic_mode not in ("global", "per_anchor"):
             raise MlsynthConfigError(
                 "stochastic_mode must be 'global' or 'per_anchor'; got "

@@ -2,7 +2,7 @@
 
 ``run_design`` wires the pipeline together:
 
-    geoex_dataprep -> rank_markets_by_correlation -> generate_candidate_markets
+    geoex_dataprep -> rank_markets -> generate_candidate_markets
     -> run_simulations -> compute_power -> compute_rank -> design_fit
     -> GEOXResults
 """
@@ -32,7 +32,7 @@ from .engines import resolve_engine
 from .shaping import aggregate_treated, donor_matrix
 from .simulate import simulate_backtest
 from .realize import realize_design
-from .similarity import rank_markets_by_correlation
+from .similarity import rank_markets
 from .structures import CandidateDesign, MarketSearch, GEOXResults
 
 
@@ -250,7 +250,11 @@ def run_design(config: GEOXConfig) -> GEOXResults:
             required_strata = {stratum_map[u] for u in eligible_for_treatment
                                if u in stratum_map}
 
-    ranked = rank_markets_by_correlation(Ywide)
+    # The blended ranking is taken among the markets that can be treated: a
+    # blend of two ranks moves when a market leaves the field, so a barred
+    # market leaves before the ranks are formed (GeoLift's exclude_markets).
+    ranked = rank_markets(Ywide, dtw=config.dtw,
+                          eligible=eligible_for_treatment)
     # One nomination pass per requested size, pooled into a single field. A
     # size-3 region competes with a size-2 one on the same ranking, which is
     # the point of scanning sizes together.
