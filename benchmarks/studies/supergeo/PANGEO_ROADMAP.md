@@ -686,7 +686,9 @@ scorer skips the splits a rigorous Gram bound rules out (#1343); POPMUSIC
 searches each cluster over the groups a cheaper design can hold (#1344); the
 cover search keeps each unit's count of open groups (#1345); the proof drops a
 group once the root's multipliers put every design through it at the target,
-the path budget (#1346).
+the path budget (#1346); the scorer takes 256 groups a call, and each
+streamed pass after the first rules a group out before scoring it once the
+duals put its cost past what the pass reads (#1348).
 
 Where the time goes on main at 42631fe9f, on the twelve arms these pull
 requests were measured on: `solve_exact` with its default budgets, one thread
@@ -736,7 +738,35 @@ The open items, in order:
    the gate called through numba's object mode, 11 to 13 s. The 2 to 4 s left
    are the gate's call site in the tree and its two helpers.
 2. Scoring at Q = 3, 44 to 71% of the solve on the five Q = 3 arms: score only
-   the groups the root bound can keep.
+   the groups the root bound can keep. The batch scorer (#1348) took the
+   scoring stage to 0.57 to 0.63 of its time on these arms and their solves
+   to 0.72 to 0.84; the stored pool still scores every group. Two proposals
+   were closed by their measurements:
+   - Caps for the streamed seed pass (branch `claude/pangeo-seed-caps`). A
+     split costs at most its widest pair across the halves, so once every
+     pair is read, a group whose pairs are all under a floor cannot raise the
+     largest cost, and it is out once its splits are past the heap's bar. The
+     pass took 1.10 s against 2.05 s on 40 seasonal markets at Q = 3 and
+     5.93 s against 9.56 s on 52 (medians of three processes), with the same
+     groups and largest cost. On 52 markets, the first size past the column
+     limit, a solve with the caps and one without did the same work (13 LP
+     rounds, 712,760 survivors, a proof of 453,405 nodes, the same optimum)
+     in 216 s and 246 s. Their first round, the seed pass and the first LP,
+     took 6.6 s against 12.2 s, and the other 24 s of the difference fell in
+     stages the caps do not change, so the caps save 4 to 6 s, about 2% of
+     the solve. From an empty numba cache the first stored pool took 3.82 s
+     against 3.43 s and the first streamed pass 10.79 s against 8.87 s
+     (medians of six): the caps add three compiled functions to the pass and
+     a third cap to the batch scorer that every pass compiles.
+   - Enumerating only the groups whose dual sum lets them in. Every cost is at
+     least 0, so a group enters a pricing round only if sigma plus its
+     markets' duals exceeds the negated heap bar, and with the markets sorted
+     by dual a depth-first enumeration could cut whole subtrees. At the root
+     LP's duals on 40 markets, the final bar leaves 204 to 4,848 of the 4.6
+     million groups in the first three rounds, but 96 to 99% in rounds 7 to
+     11, where the heap does not fill and the bar stays at the tolerance:
+     the rounds that read every group's estimates would still enumerate
+     nearly all of them.
 3. POPMUSIC, 56 to 66% of the solve on the two seasonal 60-market arms and
    GeoLift window 4: its subproblems' budgets, measured first by where its
    nodes go.
