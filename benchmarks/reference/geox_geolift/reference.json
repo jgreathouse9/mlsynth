@@ -1,0 +1,21 @@
+{
+  "values": {
+    "block_0_n_cells": 330.0,
+    "block_0_n_regions": 33.0,
+    "block_0_n_best": 24.0,
+    "block_0_elapsed_s": 18.744,
+    "block_1_n_cells": 110.0,
+    "block_1_n_regions": 11.0,
+    "block_1_n_best": 14.0,
+    "block_1_elapsed_s": 13.144,
+    "iid_0_n_cells": 330.0,
+    "iid_0_n_regions": 33.0,
+    "iid_0_n_best": 24.0,
+    "iid_0_elapsed_s": 22.071,
+    "iid_1_n_cells": 110.0,
+    "iid_1_n_regions": 11.0,
+    "iid_1_n_best": 15.0,
+    "iid_1_elapsed_s": 14.604
+  },
+  "weights": {}
+}

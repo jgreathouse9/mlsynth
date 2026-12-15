@@ -1,0 +1,11 @@
+{
+  "case": "geox_geolift",
+  "title": "GEOX's market selection vs GeoLift's GeoLiftMarketSelection, cell by cell, at dtw = 0 and dtw = 1 under block and iid conformal inference",
+  "paper": "GeoLift (Meta), GeoLift_Walkthrough market selection; Ben-Michael, Feller & Rothstein (2021) augmented SCM; Chernozhukov, Wuthrich & Zhu (2021) conformal inference",
+  "reference_impl": "facebookincubator/GeoLift-Legacy 2.7.5 (5ec1b6c) + cran/MarketMatching 1.2.1 (5fe368e) sourced, augsynth 0.2.0 (7a90ea4), dtw 1.23-3 (5a4aef7), live run",
+  "path_type": "cross-validation",
+  "command": "bash benchmarks/reference/geox_geolift/reference.sh",
+  "data": [
+    "basedata/geolift_market_data.csv"
+  ]
+}

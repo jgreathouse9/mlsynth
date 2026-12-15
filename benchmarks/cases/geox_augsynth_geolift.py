@@ -61,20 +61,29 @@ _CCHP = frozenset({"chicago", "cincinnati", "houston", "portland"})
 _CHP = frozenset({"chicago", "houston", "portland"})
 
 
+#: GeoLift_Walkthrough's GeoLiftMarketSelection call, in GEOXConfig's terms.
+WALKTHROUGH = dict(
+    outcome="Y", unitid="location", time="date",
+    treatment_size=[2, 3, 4, 5], to_be_treated=["chicago"],
+    not_to_be_treated=["honolulu"], durations=[10, 15],
+    effect_sizes=[0.0, 0.05, 0.10, 0.15, 0.20], n_backtests=1,
+    how="sum", engine="augsynth", augment="ridge", fixed_effects=True,
+    alpha=0.1, power_threshold=0.8, cpic=7.5, budget=1e5, ns=1000,
+    seed=0, conformal_type="iid", n_validation_backtests=0,
+)
+
+
+def walkthrough_config(df: pd.DataFrame, **overrides) -> GEOXConfig:
+    """The walkthrough's configuration over ``df``, with any field overridden."""
+    return GEOXConfig(df=df, **{**WALKTHROUGH, **overrides})
+
+
 def _shortlist() -> pd.DataFrame:
     """The pooled, ranked design table from one augsynth-engine run."""
     df = pd.read_csv(os.path.abspath(_DATA))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        res = GEOX(GEOXConfig(
-            df=df, outcome="Y", unitid="location", time="date",
-            treatment_size=[2, 3, 4, 5], to_be_treated=["chicago"],
-            not_to_be_treated=["honolulu"], durations=[10, 15],
-            effect_sizes=[0.0, 0.05, 0.10, 0.15, 0.20], n_backtests=1,
-            how="sum", engine="augsynth", augment="ridge", fixed_effects=True,
-            alpha=0.1, power_threshold=0.8, cpic=7.5, budget=1e5, ns=1000,
-            seed=0, conformal_type="iid", n_validation_backtests=0,
-        )).fit()
+        res = GEOX(walkthrough_config(df)).fit()
     out = res.power.copy()
     out["cand"] = out["candidate"].apply(frozenset)
     return out

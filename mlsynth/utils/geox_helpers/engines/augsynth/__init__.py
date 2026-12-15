@@ -119,6 +119,11 @@ def fit_once(y, Y0, n_pre: int, start: int, end: int, n_tr: int, *,
     )
 
 
+def conformal_refit(fit: EngineFit) -> Dict[str, Any]:
+    """The conformal refit's settings for ``fit`` (the shipped rule, named)."""
+    return {"refit": "ridge", "lambda_": fit.extras.get("lambda_")}
+
+
 def att(fit: EngineFit, y, start: int, end: int) -> float:
     """Mean gap over the treatment window."""
     y = np.asarray(y, dtype=float).ravel()
