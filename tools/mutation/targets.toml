@@ -16741,7 +16741,7 @@ timeout = 600.0
 
 [[target]]
 name = "tbr-bnb-fastqp"
-module-path = "mlsynth/utils/tbr_helpers/design/exact/fastqp.py"
+module-path = "mlsynth/utils/solvers/fastqp.py"
 test-command = "python -m pytest benchmarks/studies/tbr_bnb/test_fastqp.py -q -p no:cacheprovider -x -W ignore"
 timeout = 900.0
 

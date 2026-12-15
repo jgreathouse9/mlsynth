@@ -50,16 +50,18 @@ except ImportError:  # pragma: no cover - the suite runs with numba installed
             return args[0]
         return lambda f: f
 
-#: Compiled code is cached on disk only under this module name (fastfloor.CANONICAL_NAME
-#: gives the reason); under any other name the kernel compiles in memory.
-CANONICAL_NAME = "mlsynth.utils.tbr_helpers.design.exact.fastqp"
+#: Compiled code is cached on disk only under this module name: numba keys its cache
+#: files on the source file but records the module's name in them, so a cache written
+#: under one import name fails to load under another. Under any other name the kernel
+#: compiles in memory.
+CANONICAL_NAME = "mlsynth.utils.solvers.fastqp"
 _CACHE = __name__ == CANONICAL_NAME
 
 #: dgelsy as an external symbol resolved by name, so the kernel can be cached on disk
 #: (a ctypes pointer is a constant of one process and turns caching off). Registering
 #: the name with LLVM is process-wide state, so ``_link`` does it before the first
 #: compiled solve, not at import.
-_DGELSY = "mlsynth_tbr_fastqp_dgelsy"
+_DGELSY = "mlsynth_fastqp_dgelsy"
 _dgelsy = types.ExternalFunction(_DGELSY, types.void(*([types.voidptr] * 13))) if AVAILABLE else None
 _linked = []
 
