@@ -121,13 +121,16 @@ class TestMatchesTheGeoLiftFit:
     def test_matches_a_direct_bilevel_fit(self, arrays):
         from mlsynth.utils.bilevel.engine import BilevelSCM
         y, Y0, n_pre, start, end, n_tr = arrays
-        # GeoLift's default: ridge augmentation with unit fixed effects, so the
-        # fit matches shapes and not levels.
+        # Unit fixed effects, so the fit matches shapes and not levels. The
+        # default is GeoLift's model = "none" (plain SCM); "Ridge" is opt-in.
         A, B = y[:n_pre] - y[:n_pre].mean(), Y0[:n_pre] - Y0[:n_pre].mean(axis=0)
-        res = BilevelSCM(augment="ridge").fit(A, B)
-        fit = resolve_engine("augsynth").fit_once(y, Y0, n_pre, start, end, n_tr)
-        np.testing.assert_allclose(fit.donor_weights, np.asarray(res.W),
-                                   atol=1e-10)
+        for augment, kw in ((None, {}), ("ridge", {"augment": "ridge"})):
+            res = BilevelSCM(augment=augment).fit(A, B)
+            fit = resolve_engine("augsynth").fit_once(
+                y, Y0, n_pre, start, end, n_tr, **kw)
+            assert fit.extras["augment"] == augment
+            np.testing.assert_allclose(fit.donor_weights, np.asarray(res.W),
+                                       atol=1e-10)
 
     def test_intercept_aligns_the_pre_period_means(self, arrays):
         y, Y0, n_pre, start, end, n_tr = arrays

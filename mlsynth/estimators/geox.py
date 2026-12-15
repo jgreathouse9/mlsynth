@@ -16,9 +16,10 @@ Which estimator does the scoring is a setting. ``engine="sdid"`` (the default)
 is synthetic difference-in-differences (Arkhangelsky, Athey, Hirshberg, Imbens &
 Wager 2021), which reweights donor markets *and* pre-periods, so no single
 pre-period has to be matched exactly and a level gap between the test region and
-its donors is differenced out. ``engine="augsynth"`` is the ridge-augmented
-synthetic control (Ben-Michael, Feller & Rothstein 2021) GeoLift itself scores
-with. Everything around the fit -- nomination, backtests, injection, power, the
+its donors is differenced out. ``engine="augsynth"`` is the synthetic control
+of augsynth (Ben-Michael, Feller & Rothstein 2021) that GeoLift itself scores
+with: plain SCM by default, GeoLift's ``model = "none"``, and ridge-augmented
+under ``augment="ridge"``. Everything around the fit -- nomination, backtests, injection, power, the
 MDE, the rank, the constraints -- is the same either way.
 
 ``inference`` varies separately. Placebo reassignment (SDID's Algorithm 4) needs

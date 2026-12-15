@@ -51,9 +51,10 @@ and Rothstein's augsynth (2021), which is what GeoLift itself scores
 with: plain simplex SCM under ``augment=None``, GeoLift's default
 ``model = "none"``, and ridge-augmented SCM under ``augment="ridge"``,
 GeoLift's ``model = "Ridge"``. The conformal test refits whichever of
-the two was fitted, as augsynth does. Pick it, with ``augment=None``,
-to reproduce GeoLift, or when the analysis that will be reported is a
-synthetic control fit.
+the two was fitted, as augsynth does. ``augment=None`` is the default,
+so the engine reproduces GeoLift as it stands. Pick it to reproduce
+GeoLift, or when the analysis that will be reported is a synthetic
+control fit.
 
 ``engine="sdid"``, the default, is synthetic difference-in-differences
 (Arkhangelsky, Athey, Hirshberg, Imbens and Wager, 2021), which weights
@@ -185,7 +186,9 @@ pre-period imbalance those weights leave, which is what takes
 ``fixed_effects`` (its default, augsynth's ``fixedeff``) every unit is
 demeaned by its own pre-period mean before fitting and the level comes
 back as an intercept, so its counterfactual path is
-:math:`\alpha + \mathbf{Y}_{0}\omega`. Everything downstream of the path
+:math:`\alpha + \mathbf{Y}_{0}\omega`. With ``fixed_effects=False``
+(augsynth's ``fixedeff = FALSE``) the fit is on raw levels and the path is
+:math:`\mathbf{Y}_{0}\omega`. Everything downstream of the path
 is the same for both engines.
 
 An effect of size :math:`e` is injected multiplicatively,

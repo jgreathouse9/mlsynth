@@ -37237,3 +37237,39 @@ timeout = 600.0
   find = "    closeness = np.where(np.isnan(correlation), -np.inf, correlation)\n"
   replace = "    closeness = np.where(np.isnan(correlation), np.inf, correlation)\n"
   models = "a constant market, whose correlation is undefined, ranked as every anchor's closest neighbour"
+
+[[target]]
+name = "geox-augsynth-plain-scm"
+module-path = "mlsynth/utils/geox_helpers/engines/augsynth/__init__.py"
+test-command = "python -m pytest mlsynth/tests/test_geox_augsynth_plain_scm.py mlsynth/tests/test_geox_augsynth_engine.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "plain-scm-always-demeaned"
+  find = "    demean = fixed_effects\n"
+  replace = "    demean = fixed_effects or augment is None\n"
+  models = "the plain-SCM path demeaned whatever fixed_effects says, so fixed_effects=False returns the fixed-effects fit (on GeoLift's walkthrough Chicago design: weights off augsynth's fixedeff = FALSE fit by up to 0.152, ATT -64.54 against -90.26)"
+
+  [[target.mutant]]
+  id = "the-engine-defaults-to-ridge"
+  find = "             augment: Optional[str] = None, fixed_effects: bool = True,\n"
+  replace = "             augment: Optional[str] = \"ridge\", fixed_effects: bool = True,\n"
+  models = "fit_once defaulting to ridge augmentation, where GeoLift's default model = \"none\" is plain SCM"
+
+  [[target.mutant]]
+  id = "an-intercept-without-fixed-effects"
+  find = "    intercept = float(np.mean(y_pre - Y0_pre @ w)) if demean else 0.0\n"
+  replace = "    intercept = float(np.mean(y_pre - Y0_pre @ w))\n"
+  models = "the level restored by an intercept on a raw-level fit, which augsynth at fixedeff = FALSE does not add"
+
+[[target]]
+name = "geox-config-plain-scm-default"
+module-path = "mlsynth/utils/geox_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_geox_augsynth_plain_scm.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-config-defaults-to-ridge"
+  find = "    augment: Optional[str] = Field(\n        default=None,\n"
+  replace = "    augment: Optional[str] = Field(\n        default=\"ridge\",\n"
+  models = "GEOXConfig defaulting to ridge augmentation, so GEOX(engine=\"augsynth\") is not GeoLift's default model = \"none\" and its walkthrough designs differ from GeoLiftMarketSelection's"

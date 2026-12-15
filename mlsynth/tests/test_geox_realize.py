@@ -296,11 +296,13 @@ class TestFitPopulatesTheReport:
 
 _ENGINE_KWARGS = {
     "sdid": {"engine": "sdid"},
-    "augsynth": {"engine": "augsynth", "inference": "placebo"},
+    "augsynth": {"engine": "augsynth", "inference": "placebo",
+                 "augment": "ridge"},
     "augsynth-conformal": {"engine": "augsynth", "inference": "conformal",
                            "ns": 40},
-    "augsynth-plain": {"engine": "augsynth", "inference": "placebo",
-                       "augment": None},
+    # The default is plain SCM (GeoLift's model = "none"), so the plain arm
+    # passes no augment and reads the default.
+    "augsynth-plain": {"engine": "augsynth", "inference": "placebo"},
     "augsynth-nofe": {"engine": "augsynth", "inference": "placebo",
                       "fixed_effects": False},
 }

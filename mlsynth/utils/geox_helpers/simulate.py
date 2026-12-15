@@ -168,9 +168,9 @@ def simulate_backtest(
 # per cell across four stress scenarios and publishes per-tool bias, coverage
 # and false-positive rates, with GeoLift among the tools and configured as
 # augmented SC (ridge) with block conformal inference -- which is GEOX's
-# augsynth engine. Their published GeoLift row is therefore an external
-# referent for this engine's inference, which is why it is ported here instead
-# of a DGP being invented.
+# augsynth engine with augment="ridge". Their published GeoLift row is
+# therefore an external referent for this engine's inference, which is why it
+# is ported here instead of a DGP being invented.
 #
 # Scenario overrides, from their `scenarios` list:
 #     A1 textbook          defaults

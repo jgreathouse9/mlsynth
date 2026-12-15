@@ -174,14 +174,17 @@ class GEOXConfig(BaseMAREXConfig):
         description="Unit fixed effects (augsynth only). Demeans every unit by "
         "its own pre-period mean so the fit matches shapes and the donor pool "
         "cannot absorb a treated-unit level shift. Defaults to True on the "
-        "augsynth path, which is GeoLift's default.",
+        "augsynth path, which is GeoLift's default. False fits raw levels with "
+        "no intercept, augsynth's fixedeff = FALSE.",
     )
     augment: Optional[str] = Field(
-        default="ridge",
-        description="Augmentation layer (augsynth only): 'ridge' for Augmented "
-        "SCM, None for plain simplex SCM with an intercept. GeoLift's default "
-        "model = 'none' is None; its model = 'Ridge' is 'ridge'. The conformal "
-        "test refits the same estimator.",
+        default=None,
+        description="Augmentation layer (augsynth only): None for plain simplex "
+        "SCM, GeoLift's default model = 'none'; 'ridge' for Augmented SCM, "
+        "GeoLift's model = 'Ridge', which corrects the pre-period imbalance the "
+        "simplex weights leave by extrapolating past the donors' range. With "
+        "fixed_effects the level comes back as an intercept; without them the "
+        "fit is on raw levels. The conformal test refits the same estimator.",
     )
 
     # --- simulation grid ---

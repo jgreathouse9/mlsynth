@@ -9,6 +9,14 @@ now returns and the back-compat guarantee.
 ## [Unreleased]
 
 ### Added
+- `dtw` on `GEOXConfig`: the weight, in [0, 1], on dynamic time warping
+  distance when ranking each market's neighbours, GeoLift's `dtw`. The
+  ranking is a port of MarketMatching's `best_matches` (Sakoe-Chiba band of
+  one period, absolute local cost, the `symmetric2` step pattern, distance
+  scaled by the anchor's total), each market's neighbours ordered by
+  `dtw * rank(distance) + (1 - dtw) * rank(-correlation)`, ties kept in name
+  order. The distance kernel is compiled with numba, with a numpy fallback
+  that gives the same distances.
 - `g_prior_scale` on `CMBSTSConfig`: the scale `c` of the coefficient prior
   `beta ~ MN(0, c (X'X)^-1, Sigma_eps)`. `None` resolves to `100 * T0`, the slab
   of `bsts` behind Brodersen et al. (2015); `1.0` is the `CausalMBSTS` prior. It
@@ -116,6 +124,21 @@ now returns and the back-compat guarantee.
   reached is a property of the run a caller may need to act on.
 
 ### Changed
+- GEOX's augsynth engine defaults to plain SCM: `augment=None`, GeoLift's
+  default `model = "none"` (augsynth's `progfunc = "none"`). It was
+  ridge-augmented SCM, which is GeoLift's `model = "Ridge"` and stays
+  available as `augment="ridge"`. On GeoLift's walkthrough configuration at
+  `dtw = 1`, the plain fit matches `GeoLiftMarketSelection` in all 110 cells
+  (scaled L2 to 4.2e-8, detected lift to 3.8e-8); the ridge fit matched in
+  none (0.0411, 0.0208). A design that set `augment` explicitly is unchanged.
+- GEOX's augsynth engine at `fixed_effects=False` fits raw levels with no
+  intercept, as augsynth does at `fixedeff = FALSE`, on both the plain and
+  the ridge path. The plain path was demeaned whatever the flag said, so
+  `fixed_effects=False` returned the fixed-effects fit: on the walkthrough's
+  Chicago design its weights were off augsynth's by up to 0.152 and its ATT
+  was -64.54 against augsynth's -90.26; it now matches the weights to 8.4e-6
+  and the ATT to 1e-3. The conformal refit already demeaned under the flag
+  alone, so the p-values were right before and are unchanged.
 - CMBSTS's default coefficient prior is `c = 100 * T0` (see `g_prior_scale`),
   not the `CausalMBSTS` package's `c = 1`, under which the regression is a
   priori worth one observation-noise term and a single control cannot carry a
@@ -165,6 +188,19 @@ now returns and the back-compat guarantee.
   `mlsynth.utils.fscm_helpers.bilevel` is a different package and is unchanged.
 
 ### Fixed
+- GEOX augsynth: the conformal test refits the fitted estimator. augsynth
+  refits under the null with the fitted model's `progfunc` and penalty; the
+  engine's three conformal calls (the power sweep, the readout p-value and
+  its interval) refitted ridge whatever was fitted, and under `augment=None`
+  re-selected a penalty on the window holding the injected effect, which
+  absorbed it (48 of 110 block p-values matched GeoLift). `conformal_refit`
+  derives the refit from the fit: plain refits plain, ridge refits ridge at
+  the fitted penalty. All 110 now match, and the walkthrough runs in 2.4 s,
+  not 77 s.
+- GEOX's rank is formed before the budget gate, as GeoLift's is: it ranks
+  every design, then keeps those within budget and re-ranks them with ties at
+  the minimum. Gating first moved the mean of dense ranks when rows left the
+  field (2 of 24 shortlist ranks off at `dtw = 0` block, 6 of 24 at iid).
 - CMBSTS: the control regression did not reach the counterfactual (#1074).
   The sampler drew the state path from the outcome alone, as the paper's
   Algorithm 1 and `CausalMBSTS` do, so the random-walk level absorbed whatever it

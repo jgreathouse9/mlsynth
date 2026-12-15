@@ -16,7 +16,10 @@ default) every unit is demeaned by its own pre-period mean before fitting and
 the level is restored by an intercept, so the fit matches shapes and the donor
 pool cannot absorb a treated-unit level shift. Combined with a mean-of-units
 treated aggregate, that is what reproduces augsynth's effect estimate and its
-conformal p-value.
+conformal p-value. With ``fixed_effects=False`` nothing is demeaned and there is
+no intercept, on either path: augsynth's ``fixedeff = FALSE`` centres each
+period across the controls, and under the simplex constraint that centring
+cancels, so its plain SCM is the simplex fit on raw levels.
 
 Scaled imbalance. ``scaled_l2`` here is augsynth's ratio
 ``||X0 w - X1|| / ||X0 w_unif - X1||`` on the centred matching matrices, which
@@ -84,7 +87,7 @@ def _scaled_l2(A: np.ndarray, B: np.ndarray, w: np.ndarray) -> float:
 
 
 def fit_once(y, Y0, n_pre: int, start: int, end: int, n_tr: int, *,
-             augment: Optional[str] = "ridge", fixed_effects: bool = True,
+             augment: Optional[str] = None, fixed_effects: bool = True,
              **_ignored: Any) -> EngineFit:
     """Fit augmented SCM on the pre-period and predict across the panel."""
     y = np.asarray(y, dtype=float).ravel()
@@ -94,9 +97,13 @@ def fit_once(y, Y0, n_pre: int, start: int, end: int, n_tr: int, *,
             f"augment must be 'ridge' or None; got {augment!r}.")
 
     y_pre, Y0_pre = y[:n_pre], Y0[:n_pre]
-    # The simplex path is the fixed-effect SCM already, so it is always
-    # demeaned; the flag only switches the ridge path.
-    demean = fixed_effects or augment is None
+    # Fixed effects alone decide the demeaning, on both paths. augsynth at
+    # fixedeff = FALSE centres each period across the controls
+    # (fit_ridgeaug_formatted's X_cent), which the simplex constraint cancels,
+    # so its plain SCM is the simplex fit on raw levels with no intercept; and
+    # the conformal refit demeans under the flag alone, so the fit it tests is
+    # this one (tests/test_geox_augsynth_plain_scm.py).
+    demean = fixed_effects
     if demean:
         A, B = y_pre - y_pre.mean(), Y0_pre - Y0_pre.mean(axis=0)
     else:
