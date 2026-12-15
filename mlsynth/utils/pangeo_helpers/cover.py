@@ -70,8 +70,20 @@ the window at 20 million, 672 s without the window, and 443 s with caps of 200,0
 50-market Q = 2 seasonal arms the window was added for it took 2.1 to 6.2 s, against 2.8 to 16.3 s. Two arms took
 longer (1.2 to 3.4 s and 1.6 to 3.7 s): there the quick search proved the arm, and POPMUSIC now runs on a design
 already optimal. One arm whose start held no design went to the MIP loop, in 5.4 s against 73 s. On seven
-75-airport Q = 2 arms the start alone took 767 s against 1,381 s. The streamed solver keeps its quick search
-(``STREAMED_QUICK_LIMIT``): it runs the proof before POPMUSIC.
+75-airport Q = 2 arms the start alone took 767 s against 1,381 s.
+
+The streamed solver (:func:`.streamed.solve_streamed`) runs its start search alone before the proof as well
+(``STREAMED_QUICK_LIMIT`` is 0). It runs the proof before POPMUSIC, and a quick search of 1.5 million nodes past the
+start search was kept for it; measured on six seasonal arms at Q = 3 (52 markets with seeds 0, 1 and 2 and with an
+AR(1) factor, 56 and 60 markets with seed 0; one core, every library on one thread), that search never found a design
+below the better of the start search's and the start design the solver is given, so the proof started from the same
+design with the search on and off and everything after it ran the same. The search took 4.2 to 359 s, the most where
+the start search found no design: it then searched every survivor (0.7 to 2.5 million groups) with no cost to stay
+under. Without it the solves took 2.4% to 52% less time: 32%, 52% and 32% at 52, 56 and 60 markets with seed 0, where
+it was the longest stage. A full solve at 52 markets without it placed the same 453,405 proof nodes in 155.9 s,
+against 205.5 s with it. On the six windows of the Trimmed Match replication (174 geos at Q = 2, 1.7 to 7.2 million
+of 37.8 million groups surviving) the search's design cost 1.30 to 1.56 times the start design's, so it started no
+proof there either; it took 5.5 to 107 s a window, against 4.4 to 14.3 s for the start search alone.
 """
 from __future__ import annotations
 
@@ -141,8 +153,10 @@ WINDOW_NODE_LIMIT = 0
 #: The exact path's quick search places at most this many nodes past the start design (and at most the limit
 #: above); 0, the default, runs the start alone (Defaults, in the module docstring).
 SEARCH_QUICK_LIMIT = 0
-#: The streamed solver's quick search over the survivors (streamed.solve_streamed) places at most this many nodes.
-STREAMED_QUICK_LIMIT = 1_500_000
+#: The streamed solver's quick search over the survivors (streamed.solve_streamed) places at most this many nodes past
+#: the start search (and at most the search node limit); 0, the default, runs the start search alone (Defaults, in the
+#: module docstring). 1,500,000 restores the streamed path as it ran before.
+STREAMED_QUICK_LIMIT = 0
 #: The start searches the START_PER_UNIT * n groups of least reduced cost, for at most START_NODE_LIMIT nodes, and
 #: widens the window START_GROWTH-fold while it holds no design.
 START_PER_UNIT = 40
