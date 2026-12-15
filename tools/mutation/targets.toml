@@ -21196,10 +21196,10 @@ timeout = 900.0
   models = "a cover with fewer groups than the cardinality row asks for accepted as a design, so min_pairs is ignored on the search path while the MIP path honours it"
 
   [[target.mutant]]
-  id = "every-unit-read-from-the-first-mask-word"
-  find = "        if (Ucur[p >> 6] >> np.uint64(p & 63)) & np.uint64(1) == np.uint64(0):"
-  replace = "        if (Ucur[0] >> np.uint64(p & 63)) & np.uint64(1) == np.uint64(0):"
-  models = "the uncovered set read from its first 64-bit word only, so past 64 units a group is taken as fitting when its units are already covered, and the design covers some unit twice"
+  id = "every-unit-cleared-in-the-first-mask-word"
+  find = "            Ud[depth + 1, p >> 6] &= ~(np.uint64(1) << np.uint64(p & 63))\n"
+  replace = "            Ud[depth + 1, 0] &= ~(np.uint64(1) << np.uint64(p & 63))\n"
+  models = "a placed group's units cleared from the uncovered set's first 64-bit word only, so past 64 units a covered unit stays in the set, the search branches on it, finds no open group and loses the designs below"
 
   [[target.mutant]]
   id = "the-node-cap-is-ignored"
@@ -21212,6 +21212,66 @@ timeout = 900.0
   find = "                       float(min(gap_target(float(upper), rel, ab), lowest)), int(nodes))"
   replace = "                       float(upper), int(nodes))"
   models = "the lower bound taken as the design's own upper bound, which claims a zero gap and a bound above the design's computed cost, when only the least of it and the lowest leaf's lower bound is proved"
+
+[[target]]
+name = "pangeo-cover-counts"
+module-path = "mlsynth/utils/pangeo_helpers/cover.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_cover_counts.py mlsynth/tests/test_pangeo_cover.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-closed-groups-are-never-reopened"
+  find = "        top = _restore(rows, gone, cnt, stack, top, soff[depth])   # the groups the previous sibling closed\n"
+  replace = "        pass\n"
+  models = "the groups a placement closed left closed after the search backs out of it, so later siblings and branches miss every group that met an earlier choice, and designs are lost"
+
+  [[target.mutant]]
+  id = "a-reopened-group-leaves-its-units-counts-down"
+  find = "            cnt[v] += 1\n"
+  replace = "            pass\n"
+  models = "the counts not raised again on backtracking, so the search later branches on a unit whose count is too low, another order of nodes than the recounting search's"
+
+  [[target.mutant]]
+  id = "a-closed-group-counted-out-of-its-first-unit-only"
+  find = "                cnt[v] -= 1\n"
+  replace = "                cnt[v] -= 1\n                break\n"
+  models = "a closed group taken off the count of its first unit only, so its other units' counts stay too high and the search branches on another unit than the recounting search"
+
+  [[target.mutant]]
+  id = "a-placed-group-closes-the-groups-of-its-first-unit-only"
+  find = "        p = rows[col, t]\n        if p < 0:\n            break\n        for q in range(gptr[p], gptr[p + 1]):\n"
+  replace = "        p = rows[col, t]\n        if p < 0 or t > 0:\n            break\n        for q in range(gptr[p], gptr[p + 1]):\n"
+  models = "a placed group closing only the groups that hold its first unit, so a group that meets it at another unit stays open and a design covers that unit twice"
+
+  [[target.mutant]]
+  id = "the-depth-mark-not-set"
+  find = "        soff[depth] = top\n"
+  replace = "        pass\n"
+  models = "the stack's top not recorded on entering a depth, so the first sibling tried there reopens the groups its ancestors closed"
+
+  [[target.mutant]]
+  id = "ties-go-to-the-last-unit"
+  find = "                c = cnt[i]\n                if c < bc:\n"
+  replace = "                c = cnt[i]\n                if c <= bc:\n"
+  models = "the branching unit on a tie taken as the last with the fewest open groups, not the first as Knuth's rule and the recounting search take it, so the nodes come in another order"
+
+  [[target.mutant]]
+  id = "a-closed-group-is-tried"
+  find = "        if gone[col]:                        # it meets a group on the path\n            continue\n"
+  replace = "        if False:\n            continue\n"
+  models = "a group that meets a placed group tried as a child, so a design covers a unit twice"
+
+  [[target.mutant]]
+  id = "a-clique-member-always-fits"
+  find = "                    if not gone[kmem[q]]:\n"
+  replace = "                    if True:\n"
+  models = "every clique taken to keep a member that fits, so no clique's dual is credited where its slack is 1 in every completion, and the search prunes less than the recounting search"
+
+  [[target.mutant]]
+  id = "a-group-over-a-covered-unit-starts-open"
+  find = "            if not unc[p]:\n                gone[j] = True\n                break\n"
+  replace = "            if False:\n                gone[j] = True\n                break\n"
+  models = "a group over a unit covered before the search starts (a fixed group's) counted open, so the search tries it and covers that unit twice"
 
 [[target]]
 name = "pangeo-cover-in-solve-exact"
