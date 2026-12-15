@@ -310,6 +310,137 @@ class _HoldoutSplitter:
             yield self.B[keep], self.B[hold], self.A[keep], self.A[hold]
 
 
+#: Longest panel whose held-out ridge errors come from one full SVD. The
+#: closed form holds an ``m x m`` orthogonal factor (128 MiB at this size);
+#: longer panels take the per-fold form, which factors each fold's rows.
+_CV_CLOSED_MAX_ROWS = 4096
+
+
+def _cv_fold_weights(base_weights_fn, B, A, *, holdout_len, warm_start_base):
+    """Refit the base weights on every fold of augsynth's ``get_lambda_errors``.
+
+    Returns a list of ``(hold, W)``: ``hold`` is the first held-out row (the
+    fold holds out rows ``hold .. hold + holdout_len - 1``) and ``W`` the base
+    weights fitted on the other rows. There are ``m - holdout_len`` folds (see
+    :class:`_HoldoutSplitter`), so ``holdout_len`` is recoverable from the list.
+    Each fold's solve is seeded with the previous fold's weights when the base
+    solver takes ``warm_start`` and ``warm_start_base`` is set.
+    """
+    accepts_ws = False
+    if warm_start_base:
+        try:
+            accepts_ws = "warm_start" in inspect.signature(base_weights_fn).parameters
+        except (TypeError, ValueError):       # builtins / un-inspectable callables
+            accepts_ws = False
+    folds = []
+    prev_W = None
+    for hold, (B_t, _, A_t, _) in enumerate(
+            _HoldoutSplitter(B, A, holdout_len=holdout_len)):
+        if accepts_ws and prev_W is not None and prev_W.shape[0] == B_t.shape[1]:
+            W = base_weights_fn(B_t, A_t, warm_start=prev_W)
+        else:
+            W = base_weights_fn(B_t, A_t)
+        prev_W = np.asarray(W, dtype=float).ravel()
+        folds.append((hold, prev_W))
+    return folds
+
+
+def _held_out_errors_per_fold(B, A, folds, lambdas):
+    """Squared held-out errors, ``(n_folds, L)``, refitting the ridge per fold.
+
+    The general form: any holdout length, any penalty including zero. Each fold
+    factors its own training rows (:func:`solve_ridge_path`).
+    """
+    m = B.shape[0]
+    h = m - len(folds)                        # the splitter makes m - h folds
+    res = []
+    for hold, W in folds:
+        keep = np.ones(m, dtype=bool)
+        keep[hold:hold + h] = False
+        B_t, B_v, A_t, A_v = B[keep], B[hold:hold + h], A[keep], A[hold:hold + h]
+        W_aug = W[None, :] + solve_ridge_path(A_t, B_t, W, lambdas)   # (L, J)
+        resid = A_v[None, :] - W_aug @ B_v.T                          # (L, h)
+        res.append(np.sum(resid ** 2, axis=1))                        # (L,)
+    return np.asarray(res, dtype=float)
+
+
+def _held_out_errors_closed(B, A, folds, lambdas):
+    """Squared held-out errors, ``(n_folds, L)``, from one SVD of the whole ``B``.
+
+    One period is held out per fold and every penalty is positive. Fold ``v``
+    fits the ridge correction to the base residual ``r = A - B W_v`` on the
+    rows other than ``v``, so its held-out error is the ridge leave-one-out
+    prediction error of ``r``. With the hat matrix
+    ``H = B (B'B + lambda I)^{-1} B'`` of the full matrix,
+
+        r_v - b_v' beta_(-v) = (r_v - (H r)_v) / (1 - H_vv),
+
+    the PRESS identity. Golub and Van Loan, Matrix Computations, 4th ed.
+    (2013), section 6.1.4, p. 308, give it for exactly this problem, ridge
+    regression ``min ||Ax - b||^2 + lambda ||x||^2`` with no intercept: eq.
+    (6.1.16) updates the full fit to the fit without row k, (6.1.17) is the
+    held-out residual above, and (6.1.19) its form through the SVD of A, under
+    the stated condition ``lambda > 0``. (The printed (6.1.19) leads its
+    numerator with ``(U'b)_k``; (6.1.17) gives ``b_k``, the residual's own
+    component, which is what is computed here. They attribute the procedure to
+    Golub, Heath and Wahba (1979), not read.) Cheng, Garrick and Fernando
+    (2017), "Efficient strategies for leave-one-out cross validation for
+    genomic best linear unbiased prediction", J. Anim. Sci. Biotechnol. 8:38,
+    doi:10.1186/s40104-017-0164-6, derive the same residual on p. 2 for the
+    mixed model equations ``(X*'X* + D lambda) beta* = X*'y``: eq. (3) is the
+    fit without row j, eq. (4) its inverse as a rank-one downdate of the full
+    one (the matrix inversion lemma), eqs. (5)-(6) the residual. Their
+    ``X* = [1 X]`` carries an unpenalised mean (``D`` has a leading 0); without
+    it, ``X* = B`` and ``D = I``, theirs is the problem here.
+
+    It holds when the penalty does not depend on the held-out row and the
+    response is fixed across the deletion, both true here: ``lambda`` is a grid
+    point, and ``W_v`` was fitted once for fold ``v`` and enters the ridge as
+    data. The downdate needs ``1 - H_vv > 0``, which ``lambda > 0`` gives
+    (every eigenvalue of ``H`` is ``S^2 / (S^2 + lambda) < 1``). A zero penalty
+    or a longer holdout goes to :func:`_held_out_errors_per_fold`.
+
+    With the full SVD ``B = U diag(S) V'`` (``U`` is ``m x m``),
+    ``I - H = U diag(f) U'`` with ``f_k = lambda / (S_k^2 + lambda)`` on the
+    ``min(m, J)`` singular directions and ``f_k = 1`` on the complement of
+    ``B``'s column space. So
+
+        1 - H_vv      = sum_k U_vk^2 f_k,
+        (r - H r)_v   = sum_k U_vk f_k (U'r)_k.
+
+    The denominator is a sum of non-negative terms, so it carries no
+    cancellation. Golub and Van Loan's (6.1.19) writes it as
+    ``1 - sum_{k <= r} U_vk^2 S_k^2 / (S_k^2 + lambda)``, equal in exact
+    arithmetic, which subtracts two numbers near 1 to get one near
+    ``lambda / S^2`` wherever row v's leverage is near 1: on a panel with no
+    more periods than donors, where the leverage is exactly 1, at the
+    small-penalty end of the grid. ``U'r`` is an orthogonal transform of a
+    residual formed directly from the data, so nothing goes through ``B'B``.
+    Against exact rational arithmetic on centred panels whose donors share a
+    path up to 1e6 times their spread, the CV mean errs by 6.0e-10 relative,
+    against 1.5e-8 for the per-fold form, beyond the rounding of ``r``
+    itself, which both forms share (``tests/test_ridge_cv_closed_form.py``).
+
+    One ``m x m`` factorization replaces ``m - 1`` factorizations of
+    ``(m - 1) x J`` matrices; the per-fold cost drops to ``O(m^2)``.
+    """
+    m, J = B.shape
+    # A full U without a full V on a wide panel: when m <= J the economy U is
+    # already square, and when m > J the full V' is only J x J.
+    U, S, _ = np.linalg.svd(B, full_matrices=m > J)
+    hold = np.fromiter((h for h, _ in folds), dtype=np.intp, count=len(folds))
+    W = np.stack([w for _, w in folds], axis=1)                    # (J, n)
+    R = A[:, None] - B @ W                                         # (m, n)
+    C = U.T @ R                                                    # (m, n)
+    lam = lambdas[:, None]
+    F = np.ones((lambdas.shape[0], m))                             # (L, m)
+    F[:, :S.shape[0]] = lam / (S[None, :] ** 2 + lam)
+    Uh = U[hold]                                                   # (n, m)
+    num = (Uh * C.T) @ F.T                                         # (n, L)
+    den = (Uh * Uh) @ F.T                                          # (n, L)
+    return (num / den) ** 2
+
+
 def cross_validate(
     base_weights_fn,
     X0: np.ndarray,
@@ -353,27 +484,17 @@ def cross_validate(
     """
     X0 = np.asarray(X0, dtype=float)
     X1 = np.asarray(X1, dtype=float).ravel()
-    lambdas = np.asarray(lambdas, dtype=float)
-    accepts_ws = False
-    if warm_start_base:
-        try:
-            accepts_ws = "warm_start" in inspect.signature(base_weights_fn).parameters
-        except (TypeError, ValueError):       # builtins / un-inspectable callables
-            accepts_ws = False
-    res = []
-    prev_W = None
-    for B_t, B_v, A_t, A_v in _HoldoutSplitter(X0, X1, holdout_len=holdout_len):
-        if accepts_ws and prev_W is not None and prev_W.shape[0] == B_t.shape[1]:
-            W = base_weights_fn(B_t, A_t, warm_start=prev_W)
-        else:
-            W = base_weights_fn(B_t, A_t)
-        prev_W = np.asarray(W, dtype=float).ravel()
-        # All lambdas at once: one eigendecomposition of B_t B_t^T instead of
-        # one matrix inversion per lambda (see solve_ridge_path).
-        W_aug = prev_W[None, :] + solve_ridge_path(A_t, B_t, prev_W, lambdas)  # (L, J)
-        resid = A_v[None, :] - W_aug @ B_v.T                          # (L, h)
-        res.append(np.sum(resid ** 2, axis=1))                        # (L,)
-    arr = np.asarray(res, dtype=float)
+    lambdas = np.asarray(lambdas, dtype=float).ravel()
+    folds = _cv_fold_weights(base_weights_fn, X0, X1, holdout_len=holdout_len,
+                             warm_start_base=warm_start_base)
+    # The base weights have no closed form and are refitted per fold above; the
+    # ridge part does (the PRESS identity, _held_out_errors_closed) when one
+    # period is held out and every penalty is positive.
+    if (holdout_len == 1 and lambdas.size and bool(np.all(lambdas > 0))
+            and X0.shape[0] <= _CV_CLOSED_MAX_ROWS):
+        arr = _held_out_errors_closed(X0, X1, folds, lambdas)
+    else:
+        arr = _held_out_errors_per_fold(X0, X1, folds, lambdas)
     n_folds = arr.shape[0]
     errors_mean = arr.mean(axis=0)
     # augsynth ``get_lambda_errors``: ``sd(x) / sqrt(length(x))`` over the folds.

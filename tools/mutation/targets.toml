@@ -37101,6 +37101,66 @@ timeout = 900.0
   models = "the stored loop's group sizes not capped at the number of markets, so a pool of fewer than 2Q markets enumerates groups past its last market"
 
 [[target]]
+name = "ridge-cv-closed-form"
+module-path = "mlsynth/utils/solvers/ridge_augment.py"
+test-command = "python -m pytest mlsynth/tests/test_ridge_cv_closed_form.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-cancelling-denominator"
+  find = "    den = (Uh * Uh) @ F.T                                          # (n, L)\n"
+  replace = "    den = 1.0 - (Uh * Uh) @ (1.0 - F.T)\n"
+  models = "1 - H_vv formed as one minus the leverage, Golub and Van Loan's (6.1.19) form, which subtracts two numbers near 1 where a row's leverage is near 1"
+
+  [[target.mutant]]
+  id = "the-complement-dropped"
+  find = "    F = np.ones((lambdas.shape[0], m))                             # (L, m)\n"
+  replace = "    F = np.zeros((lambdas.shape[0], m))                            # (L, m)\n"
+  models = "the directions outside B's column space given no weight, as if U were the economy factor: on a panel with more periods than donors the residual's part H never touches is lost from both terms"
+
+  [[target.mutant]]
+  id = "the-held-out-row-misaligned"
+  find = "    Uh = U[hold]                                                   # (n, m)\n"
+  replace = "    Uh = U[hold + 1]                                               # (n, m)\n"
+  models = "fold v scored at the row after the one it held out"
+
+  [[target.mutant]]
+  id = "one-base-fit-for-every-fold"
+  find = "    W = np.stack([w for _, w in folds], axis=1)                    # (J, n)\n"
+  replace = "    W = np.stack([folds[0][1] for _ in folds], axis=1)             # (J, n)\n"
+  models = "the base residual formed with the first fold's simplex weights for every fold, where each fold refits its own"
+
+  [[target.mutant]]
+  id = "a-longer-holdout-takes-the-closed-form"
+  find = "    if (holdout_len == 1 and lambdas.size"
+  replace = "    if (lambdas.size"
+  models = "the leave-one-row identity applied to a block holdout, which it does not cover"
+
+  [[target.mutant]]
+  id = "a-zero-penalty-takes-the-closed-form"
+  find = "bool(np.all(lambdas > 0))"
+  replace = "bool(np.all(lambdas >= 0))"
+  models = "the closed form admitted at lambda = 0, where 1 - H_vv can be zero"
+
+  [[target.mutant]]
+  id = "no-row-cap-on-the-full-factor"
+  find = "\n            and X0.shape[0] <= _CV_CLOSED_MAX_ROWS):"
+  replace = "):"
+  models = "an m x m orthogonal factor built for any panel length"
+
+  [[target.mutant]]
+  id = "the-per-fold-form-holds-out-one-row"
+  find = "    h = m - len(folds)                        # the splitter makes m - h folds\n"
+  replace = "    h = 1\n"
+  models = "the per-fold form scoring one row of a block holdout"
+
+  [[target.mutant]]
+  id = "the-folds-are-cold-started"
+  find = "        if accepts_ws and prev_W is not None and prev_W.shape[0] == B_t.shape[1]:\n            W = base_weights_fn(B_t, A_t, warm_start=prev_W)\n"
+  replace = "        if False:\n            W = base_weights_fn(B_t, A_t, warm_start=prev_W)\n"
+  models = "each fold's base solve started cold, the warm start accepted and ignored"
+
+[[target]]
 name = "simplex-qp-compiled-verdict"
 module-path = "mlsynth/utils/solvers/fastqp.py"
 test-command = "python -m pytest mlsynth/tests/test_simplex_qp_compiled.py -q -p no:cacheprovider -x -W ignore"
