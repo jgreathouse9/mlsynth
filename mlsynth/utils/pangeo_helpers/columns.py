@@ -141,6 +141,33 @@ is out before any split is scored, since no cost or lower bound is negative; whe
 soon as the rule's threshold at the cap leaves no split that can come under it, often before its first split. The
 pass's result is the one without the caps, bit for bit (:data:`PRUNE_GROUPS`).
 
+The seed pass. The streamed path's first pass keeps the 3n cheapest groups and the largest cost, which sets the root
+LP's scale and tolerance (:func:`.mip._cost_scale`), so the largest cost must be the one reading every group gives. A
+split's exact cost is at most the exact cost of its widest pair across the halves. With half A's weights
+:math:`a_p = u_p / U_A` and half B's :math:`b_q = u_q / U_B`, nonnegative and each summing to 1, the gap on the
+panel's doubles is :math:`r = \\sum_p a_p Y_p - \\sum_q b_q Y_q = \\sum_{p \\in A, q \\in B} a_p b_q (Y_p -
+Y_q)`, a convex combination of the pairs' gaps. P is linear, so the triangle inequality gives
+:math:`\\|P r\\| \\le \\max_{p \\in A, q \\in B} \\|P(Y_p - Y_q)\\|`, and a pair's exact cost is
+:math:`\\|P(Y_p - Y_q)\\|^2` whatever the unit weights. So the largest cost is a pair's, up to rounding. The pass
+reads the pairs first, in :func:`column_index` order, and keeps each pair's upper bound. Once every pair is read,
+the floor for a group of m markets is :math:`\\mathrm{LO}(c, e_r^m, e_\\mu^m)`, with c the largest cost read so far
+and the error terms at the arm's largest norms (:func:`_seed_terms`), at least every split's. A split of computed
+cost s has a lower bound :math:`\\mathrm{LO}(s, e_r, e_\\mu)` at most its exact cost, so at most its widest pair's
+exact cost and that pair's upper bound; LO is nondecreasing in s and nonincreasing in the error terms ("The rule"),
+so a group whose pairs' upper bounds are all under its floor has no split computed at c or above
+(:func:`_seed_floors`). Such a group cannot raise the largest cost, and it is out once the rule puts every split
+left past the heap's bar. A group holding a pair at or above its floor is out only once a split it scored is past
+the bar and costs at most c, the ceiling of :func:`_score_batch`, so it raises nothing it is not read for. A market
+is near when one of its pairs is at or above the least floor. A pair with a market that is not near is under every
+floor, so a group with fewer than two near markets has every pair under its floor, and only the pairs of two near
+markets are checked (:func:`_near_pairs_under`). A group with no admitted split costs the blocked cost, which bounds
+every other cost (:func:`blocked_cost`) and which no pair bounds. Under borders such a group holds a bordering pair,
+which has no admitted split either: from that pair on, the largest cost is the blocked cost, the pair's upper bound,
+and a floor, LO at it, is below it (both infinite when the blocked cost is), so the pair is at or above every floor
+and the group is read. A spend gap blocks groups whose pairs it admits (three markets of one spend, at a gap under
+1/3), so the seed pass takes no caps with one. On 40 seasonal markets at Q = 3 the pass scored 84,010 splits,
+against 4,587,778 without the caps, in 0.89 s against 1.73 s, and gave the same cheapest groups and largest cost.
+
 Bound. Let :math:`\\pi` be duals for the cover rows and :math:`\\sigma \\ge 0` one for the row
 :math:`\\sum_G x_G \\ge k`. For every design :math:`x`, :math:`c^\\top x = \\pi^\\top \\mathbf 1 + \\sigma k +
 \\sum_G \\bar c_G x_G + \\sigma(\\mathbf 1^\\top x - k)` with reduced costs :math:`\\bar c_G = c_G - \\sum_{i \\in G}
@@ -888,12 +915,72 @@ def _rc_cap(S, C, th, g, gw):
     return (q + 4.0 * _U * q) + _ETA
 
 
+@njit(cache=_CACHE)
+def _seed_terms(Nu, Nt, sg, amt, kapt, eta, k1t, g_mu, sw, T, hi, er, emu):
+    """``er[m]`` and ``emu[m]`` for m = 3 to ``hi``: :func:`_group_terms`' e_r and e_mu at the arm's largest ``Nu``,
+    ``Nt`` and ``sg``. They are at least every group's of m markets, by the same monotone operations, and so at least
+    every split's (module docstring, "The rule")."""
+    nu = 0.0
+    nt = 0.0
+    sm = 0.0
+    for p in range(Nu.size):
+        nu = max(nu, Nu[p])
+        nt = max(nt, Nt[p])
+        sm = max(sm, sg[p])
+    for m in range(3, hi + 1):
+        e_r, e_mu, _, _ = _group_terms(nu, nt, sm, m, amt[m], kapt[m], eta[m], k1t[m], g_mu, sw, T)
+        er[m] = e_r
+        emu[m] = e_mu
+
+
+@njit(cache=_CACHE)
+def _seed_floors(cmax, er, emu, hi, T, g_s, floor, pup, near):
+    """``floor[m]`` = LO(``cmax``, er[m], emu[m]) (:func:`_lo_at`) for m = 3 to ``hi``, and ``near[p]`` for each
+    market: whether one of its pairs has an upper bound ``pup`` not under the least floor (a NaN is under none).
+    Returns the least floor. A group of m markets whose pairs' upper bounds are all under ``floor[m]`` has every
+    split's computed cost below ``cmax``, and a pair with a market that is not near is under every floor.
+
+    Let s be a split's computed cost, with its own e_r and e_mu, at most er[m] and emu[m] (:func:`_seed_terms`). Its
+    lower bound LO(s, e_r, e_mu) is at most its exact cost E*, which is at most its group's widest pair's exact cost
+    (module docstring, "The seed pass"), at most that pair's upper bound, under ``floor[m]``. LO is nondecreasing in
+    s and nonincreasing in e_r and e_mu (module docstring, "The rule"), so s >= cmax would give
+    LO(s, e_r, e_mu) >= LO(cmax, er[m], emu[m]) = floor[m] > E*, against the bound."""
+    e_s = (T * _ETA) * 2.0
+    least = np.inf
+    for m in range(3, hi + 1):
+        floor[m] = _lo_at(cmax, er[m], emu[m], e_s, g_s)
+        least = min(least, floor[m])
+    n = near.size
+    for p in range(n):
+        near[p] = False
+        for q in range(n):
+            if q != p and not pup[p, q] < least:
+                near[p] = True
+                break
+    return least
+
+
+@njit(cache=_CACHE)
+def _near_pairs_under(g, m, near, pup, fl):
+    """Whether every pair of the group ``g[:m]`` whose two markets are ``near`` has an upper bound ``pup`` under
+    ``fl``; one that is not a number is not. The seed pass reads a market as near when one of its pairs is not under
+    the least floor, so a pair with a market that is not near is under every floor."""
+    for j in range(m):
+        p = g[j]
+        if near[p]:
+            for i in range(j + 1, m):
+                q = g[i]
+                if near[q] and not pup[p, q] < fl:
+                    return False
+    return True
+
+
 def _batch_scratch(B, width, T, sk):
     """The buffers of :func:`_score_batch` for batches of ``B`` groups of up to ``width`` markets over ``T`` periods:
-    ``(batch, scratch, rule's scratch)``. The batch is (rb, ms, caps, res, mks), the caps infinite; the scratch is
-    (c, posA, cA, r, sel, gs, stats) and the rule's (c, r, v, QV, qa, qb, qx, done, want, gs, stats), or ``None``
-    where ``sk`` is None, where the scorer reads none of it. ``stats`` counts the splits admitted and scored in the
-    groups the rule scores, and the groups the caps rule out.
+    ``(batch, scratch, rule's scratch)``. The batch is (rb, ms, caps, res, mks), the caps (cap_s, cap_lo, cap_hi)
+    infinite (:func:`_score_batch`); the scratch is (c, posA, cA, r, sel, gs, stats) and the rule's (c, r, v, QV, qa,
+    qb, qx, done, want, gs, stats), or ``None`` where ``sk`` is None, where the scorer reads none of it. ``stats``
+    counts the splits admitted and scored in the groups the rule scores, and the groups the caps rule out.
 
     numpy arrays, made before a kernel runs and handed to it (:func:`_score_all`, :func:`_run_kernel`), so that no
     compiled function allocates them: each array type a compiled function allocates compiles one more numpy
@@ -904,7 +991,7 @@ def _batch_scratch(B, width, T, sk):
     processes each, every one from an empty numba cache, the three versions alternated on one core)."""
     rb = np.empty((B, width), np.int32)
     ms = np.zeros(B, np.int64)
-    caps = np.full((B, 2), np.inf)
+    caps = np.full((B, 3), np.inf)
     res = np.empty((B, 3))
     mks = np.zeros(B, np.int64)
     c = np.empty(width)
@@ -944,16 +1031,20 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
     the tables' order, and the least lower bound is the least of all, so the order in which splits are scored does
     not change them.
 
-    The caps. ``caps[b]`` is (cap_s, cap_lo): a group whose cost is at least cap_s, or whose lower bound at least
-    cap_lo, is one the pass would not read (:func:`_price_cap`, :func:`_rc_cap`); an infinite cap rules nothing out.
-    Every cost and lower bound the scorers return is at least 0 (the passes cap only without covariates and with
-    ``blocked`` at least 0), so a cap at most 0 rules the group out before any split. Otherwise the rule's scorer
-    takes t3c, the threshold :func:`_skip_threshold` gives cap_s with a lower bound of 0, or a cost of 0 with
-    cap_lo, and rules the group out once every split left has an estimate above t3c and the splits scored cost at
-    least cap_s or have lower bounds of at least cap_lo: by the rule's argument every split left then costs more than
-    cap_s and has a lower bound of at least cap_lo. Once the splits scored reach under both caps the group can no
-    longer be ruled out, and it is scored as without them. ``stats`` gains the splits admitted and scored in the
-    groups the rule scores (a group ruled out counts the splits scored before it was), and the groups ruled out."""
+    The caps. ``caps[b]`` is (cap_s, cap_lo, cap_hi): a group whose cost is at least cap_s, or whose lower bound at
+    least cap_lo, is one the pass would not read (:func:`_price_cap`, :func:`_rc_cap`, the seed pass's heap bar),
+    provided its cost is at most cap_hi, the ceiling (the seed pass's largest cost so far, :func:`_score_pass`). An
+    infinite cap_s or cap_lo rules nothing out; an infinite ceiling holds every cost, and a ceiling of -inf none, so
+    that group is scored whole. Every cost and lower bound the scorers return is at least 0 (the passes cap only
+    without covariates and with ``blocked`` at least 0), so a cap at most 0 under an infinite ceiling rules the group
+    out before any split. Otherwise the rule's scorer takes t3c, the threshold :func:`_skip_threshold` gives cap_s
+    with a lower bound of 0, or a cost of 0 with cap_lo, and rules the group out once every split left has an
+    estimate above t3c, the splits scored cost at least cap_s or have lower bounds of at least cap_lo, and the least
+    of their costs is at most cap_hi: by the rule's argument every split left then costs more than cap_s and has a
+    lower bound of at least cap_lo, and the group costs at most what its splits scored cost. Once the splits scored
+    reach under both caps the group can no longer be ruled out, and it is scored as without them. ``stats`` gains
+    the splits admitted and scored in the groups the rule scores (a group ruled out counts the splits scored before it
+    was), and the groups ruled out."""
     rb, ms, caps, res, mks = bat
     T = A.shape[1]
     if sk is not None:
@@ -961,7 +1052,8 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
         Km, MK, WT, TA, TB, TX = sk[1]
         c, r, v, QV, qa, qb, qx, done, want, gs, stats = sscr
         for b in range(nb):
-            want[b] = not (caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0) and Km[ms[b]] >= SKIP_MIN_SPLITS
+            want[b] = not ((caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0) and caps[b, 2] == np.inf) \
+                and Km[ms[b]] >= SKIP_MIN_SPLITS
         _estimates(rb, ms, nb, want, G, u, unit, Km, MK, WT, TA, TB, TX, v, QV, qa, qb, qx)
         for b in range(nb):
             m = ms[b]
@@ -969,7 +1061,8 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
                 gs[j] = rb[b, j]
             cap_s = caps[b, 0]
             cap_lo = caps[b, 1]
-            if cap_s <= 0.0 or cap_lo <= 0.0:    # every cost and lower bound is at least 0
+            cap_hi = caps[b, 2]
+            if (cap_s <= 0.0 or cap_lo <= 0.0) and cap_hi == np.inf:   # every cost and lower bound is at least 0
                 res[b, 0] = np.inf
                 res[b, 1] = np.inf
                 res[b, 2] = np.inf
@@ -1039,9 +1132,11 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
                             qmin = QV[b, i]
                 if capped and (kk < 0 or qmin > min(t3, t3c)):
                     if best >= cap_s or best_lo >= cap_lo:
-                        out = True               # every split left is past the caps, and so is every one scored
-                        break
-                    capped = False               # the group is under both caps: it can no longer be ruled out
+                        if best <= cap_hi:       # and its cost is at most the ceiling
+                            out = True           # every split left is past the caps, and so is every one scored
+                            break
+                    else:
+                        capped = False           # the group is under both caps: it can no longer be ruled out
                 if kk < 0 or qmin > t3:          # every split left is ruled out
                     break
                 done[kk] = True
@@ -1115,7 +1210,7 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
             m = ms[b]
             for j in range(m):
                 gs[j] = rb[b, j]
-            if caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0:   # every cost and lower bound is at least 0
+            if (caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0) and caps[b, 2] == np.inf:   # costs and bounds are >= 0
                 res[b, 0] = np.inf
                 res[b, 1] = np.inf
                 res[b, 2] = np.inf
@@ -1405,12 +1500,19 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
     counts fall. Not with covariates, where a lower bound can sit an underflow unit below 0, nor with ``blocked``
     below 0, the placeholder of :meth:`.streamed.Scorer`'s first pass.
 
+    With ``prune`` and the rule's data, mode 0 gives each group the heap's bar as its cost cap and a ceiling: the
+    largest cost read so far, or no ceiling once every pair is read and the group's pairs are all under its floor
+    (module docstring, "The seed pass"). Every pair is read, and so is every group until each pair has been, so the
+    cheapest groups and the largest cost are those read without the caps. Not with covariates, nor with ``blocked``
+    below 0, nor with a spend gap, which can block a group whose pairs it admits.
+
     Returns (values, members, largest cost, negative sum, magnitude sum, counts, groups, stored members, cost,
     cost_lo, cost_up, side_a, rows of the complete pool, reduced costs, count stored, splits, positions): splits the
     splits admitted and the splits scored in the groups the rule scores and the groups the caps rule out, positions
     the values' places in the enumeration; a field the mode does not fill is empty, or 0."""
     hi = min(2 * Q, n)
     width = max(hi, rows.shape[1], 1)
+    T = A.shape[1]
     rb, ms, caps, res, mks = bat
     B = rb.shape[0]
     stats = scr[6]
@@ -1441,6 +1543,20 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
     total = 0
     capped = prune and not has_cov and blocked >= 0.0 and (mode == 1 or mode == 2 or mode == 3
                                                            or mode == _MODE_COLLECT)
+    seed = False                             # the seed pass's caps: with the rule's data, past the pairs
+    if sk is not None:                       # not with a spend gap, which can block a group whose pairs it admits
+        seed = prune and mode == 0 and not has_cov and blocked >= 0.0 and hi >= 3 and tau < 0.0
+    ns = n if seed else 1
+    pup = np.full((ns, ns), -np.inf)         # each pair's upper bound, as it is read
+    near = np.zeros(ns, np.bool_)            # a market in a pair not under the least floor
+    er = np.zeros(width + 1)
+    emu = np.zeros(width + 1)
+    floor = np.full(width + 1, -np.inf)
+    if sk is not None:
+        if seed:
+            _seed_terms(Nu, sk[0][1], sk[0][2], sk[0][4], sk[0][3], sk[0][5], k1t, g_mu, sw, T, hi, er, emu)
+    pairs_left = n * (n - 1) // 2 if seed else 0
+    at = np.nan                              # the largest cost the floors were taken at
     th = 0.0                                 # the largest rigorous reduced cost the mode reads
     if mode == 3:
         th = edges[edges.size - 1] if edges.size else -np.inf
@@ -1494,6 +1610,22 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
                     caps[nb, 0] = _price_cap(S, C, min(bthr, -tol) if keep > 0 else -np.inf, scale, gam[m + 2])
                 else:
                     caps[nb, 1] = _rc_cap(S, C, th, gam[m + 2], gwidth)
+            elif seed:                           # a cost at or above the bar does not enter; the ceiling: cmax
+                caps[nb, 0] = bthr if keep > 0 else -1.0
+                caps[nb, 1] = np.inf
+                if m == 2 or pairs_left > 0:     # a pair is always read, and every group until each pair is
+                    caps[nb, 2] = -np.inf
+                else:
+                    if cmax != at:               # the floors and the near markets move with the largest cost
+                        at = cmax
+                        _seed_floors(cmax, er, emu, hi, T, g_s, floor, pup, near)
+                    k = 0
+                    for j in range(m):
+                        if near[rb[nb, j]]:
+                            k += 1
+                    caps[nb, 2] = cmax           # a split it scores must cost at most the largest cost so far
+                    if k < 2 or _near_pairs_under(rb[nb], m, near, pup, floor[m]):
+                        caps[nb, 2] = np.inf     # no split can cost cmax: out with none scored
             nb += 1
         _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,
                      spend, tau, blocked, sk, scr, sscr)
@@ -1521,6 +1653,10 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
                 if mode == 0:
                     if s > cmax:
                         cmax = s
+                    if seed and m == 2:          # the pairs come first: each upper bound for the floors' table
+                        pup[g[0], g[1]] = up
+                        pup[g[1], g[0]] = up
+                        pairs_left -= 1
                 else:
                     v = s * scale - sigma
                     for j in range(m):

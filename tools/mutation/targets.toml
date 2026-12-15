@@ -36994,8 +36994,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-whole-scorer-ignores-its-caps"
-  find = "            if caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0:   # every cost and lower bound is at least 0\n"
-  replace = "            if False:   # every cost and lower bound is at least 0\n"
+  find = "            if (caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0) and caps[b, 2] == np.inf:   # costs and bounds are >= 0\n"
+  replace = "            if False:   # costs and bounds are >= 0\n"
   models = "the scorer without the rule never reads a group's cap, so at Q = 2 no group is ruled out"
 
   [[target.mutant]]
@@ -37006,8 +37006,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-rule-s-scorer-ignores-a-cap-at-zero"
-  find = "            if cap_s <= 0.0 or cap_lo <= 0.0:    # every cost and lower bound is at least 0\n"
-  replace = "            if False:    # every cost and lower bound is at least 0\n"
+  find = "            if (cap_s <= 0.0 or cap_lo <= 0.0) and cap_hi == np.inf:   # every cost and lower bound is at least 0\n"
+  replace = "            if False:   # every cost and lower bound is at least 0\n"
   models = "the rule's scorer never rules out a group whose cap is at most 0, and scores it on estimates that were not taken for it"
 
   [[target.mutant]]
@@ -37054,7 +37054,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-estimates-are-taken-for-no-group"
-  find = "            want[b] = not (caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0) and Km[ms[b]] >= SKIP_MIN_SPLITS\n"
+  find = "            want[b] = not ((caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0) and caps[b, 2] == np.inf) \\\n                and Km[ms[b]] >= SKIP_MIN_SPLITS\n"
   replace = "            want[b] = False\n"
   models = "the batch's estimates never taken, so the rule scores and stops on whatever the scratch held"
 
@@ -37084,8 +37084,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-reduced-cost-cap-left-unfilled"
-  find = "    caps = np.full((B, 2), np.inf)\n"
-  replace = "    caps = np.empty((B, 2))\n    caps[:, 0] = np.inf\n"
+  find = "    caps = np.full((B, 3), np.inf)\n"
+  replace = "    caps = np.empty((B, 3))\n    caps[:, 0] = np.inf\n    caps[:, 2] = np.inf\n"
   models = "the caps made without the lower-bound cap's infinity, left as allocated, so a pool or pass without caps reads whatever the memory held as a cap and rules groups out"
 
   [[target.mutant]]
@@ -37099,3 +37099,129 @@ timeout = 900.0
   find = "    hi = 2 * Q if 2 * Q < n else n\n"
   replace = "    hi = 2 * Q\n"
   models = "the stored loop's group sizes not capped at the number of markets, so a pool of fewer than 2Q markets enumerates groups past its last market"
+
+  [[target.mutant]]
+  id = "the-ceiling-left-unfilled"
+  find = "    caps = np.full((B, 3), np.inf)\n"
+  replace = "    caps = np.empty((B, 3))\n    caps[:, 0] = np.inf\n    caps[:, 1] = np.inf\n"
+  models = "the caps made without the ceiling's infinity, left as allocated, so a pass that never writes a ceiling (every one but the seed pass) reads whatever the memory held: a group past its price or reduced-cost cap is never out at the top, and one whose splits are past it is out only where its least cost is under the garbage"
+
+  [[target.mutant]]
+  id = "the-seed-ceiling-ignored-after-a-split"
+  find = "                        if best <= cap_hi:       # and its cost is at most the ceiling\n"
+  replace = "                        if True:       # and its cost is at most the ceiling\n"
+  models = "a group ruled out once every split left is past its caps, whatever its ceiling, so a group whose least cost scored is above the largest cost so far is out before a split under that cost is scored, and the seed pass's largest cost can fall"
+
+  [[target.mutant]]
+  id = "the-rule-s-top-ignores-the-ceiling"
+  find = "            if (cap_s <= 0.0 or cap_lo <= 0.0) and cap_hi == np.inf:   # every cost and lower bound is at least 0\n"
+  replace = "            if cap_s <= 0.0 or cap_lo <= 0.0:   # every cost and lower bound is at least 0\n"
+  models = "the rule's scorer ruling a group out with no split scored on a cap of 0 under a finite ceiling, so a pair, or a group that may hold the largest cost, is out when the heap's bar is 0"
+
+  [[target.mutant]]
+  id = "the-whole-scorer-s-top-ignores-the-ceiling"
+  find = "            if (caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0) and caps[b, 2] == np.inf:   # costs and bounds are >= 0\n"
+  replace = "            if caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0:   # costs and bounds are >= 0\n"
+  models = "the scorer without the rule ruling a group out with no split scored on a cap of 0 under a finite ceiling"
+
+  [[target.mutant]]
+  id = "the-estimates-skipped-under-a-ceiling"
+  find = "            want[b] = not ((caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0) and caps[b, 2] == np.inf) \\\n"
+  replace = "            want[b] = not (caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0) \\\n"
+  models = "the rule's estimates not taken for a group whose cap is 0 under a finite ceiling, a group the rule then scores from the estimates another group left in its row"
+
+  [[target.mutant]]
+  id = "the-groups-beside-the-last-pairs-capped"
+  find = "                if m == 2 or pairs_left > 0:     # a pair is always read, and every group until each pair is\n"
+  replace = "                if m == 2:     # a pair is always read, and every group until each pair is\n"
+  models = "a group built in the batch that holds the last pairs given a ceiling from floors and near markets taken before those pairs' upper bounds are in the table, and from a largest cost that may not yet be the widest pair's"
+
+  [[target.mutant]]
+  id = "the-pairs-read-not-counted"
+  find = "                        pairs_left -= 1\n"
+  replace = "                        pairs_left -= 0\n"
+  models = "the pairs read never counted, so the seed pass never reaches its ceilings and rules no group out"
+
+  [[target.mutant]]
+  id = "the-pairs-recorded-at-their-cost"
+  find = "                        pup[g[0], g[1]] = up\n                        pup[g[1], g[0]] = up\n"
+  replace = "                        pup[g[0], g[1]] = s\n                        pup[g[1], g[0]] = s\n"
+  models = "a pair's computed cost put in the floors' table in place of its upper bound, so a pair whose exact cost is above its computed cost reads as under a floor it may reach"
+
+  [[target.mutant]]
+  id = "the-floors-never-taken"
+  find = "                    if cmax != at:               # the floors and the near markets move with the largest cost\n"
+  replace = "                    if False:               # the floors and the near markets move with the largest cost\n"
+  models = "the floors and the near markets never computed, so no market is near and every group past the bar is out under an infinite ceiling, the groups that hold the largest cost included"
+
+  [[target.mutant]]
+  id = "the-floors-without-the-error-terms"
+  find = "        floor[m] = _lo_at(cmax, er[m], emu[m], e_s, g_s)\n"
+  replace = "        floor[m] = _lo_at(cmax, 0.0, 0.0, e_s, g_s)\n"
+  models = "the floor taken without the arm's largest gap and mean errors, above the lower bound of a split computed at the largest cost, so a group whose pairs are all under it can still hold a split computed at or above that cost"
+
+  [[target.mutant]]
+  id = "the-error-terms-at-the-last-market"
+  find = "        nu = max(nu, Nu[p])\n        nt = max(nt, Nt[p])\n        sm = max(sm, sg[p])\n"
+  replace = "        nu = Nu[p]\n        nt = Nt[p]\n        sm = sg[p]\n"
+  models = "the seed pass's error terms taken at the last market's norms, not the largest, so the floor of a size sits above the lower bound of a split of larger markets"
+
+  [[target.mutant]]
+  id = "the-least-floor-is-the-largest"
+  find = "        least = min(least, floor[m])\n"
+  replace = "        least = max(least, floor[m]) if least < np.inf else floor[m]\n"
+  models = "the near markets read against the largest floor over the sizes, not the least, so a market whose pairs are all under it but one is above a smaller size's floor reads as not near"
+
+  [[target.mutant]]
+  id = "a-pair-at-the-least-floor-not-near"
+  find = "            if q != p and not pup[p, q] < least:\n"
+  replace = "            if q != p and not pup[p, q] <= least:\n"
+  models = "a market whose widest pair's upper bound is exactly the least floor read as not near, though the floor is a strict bound"
+
+  [[target.mutant]]
+  id = "a-nan-pair-not-near"
+  find = "            if q != p and not pup[p, q] < least:\n"
+  replace = "            if q != p and pup[p, q] >= least:\n"
+  models = "a pair whose upper bound is not a number read as under the least floor, so its markets can read as not near"
+
+  [[target.mutant]]
+  id = "a-pair-at-the-floor-under-it"
+  find = "                if near[q] and not pup[p, q] < fl:\n"
+  replace = "                if near[q] and not pup[p, q] <= fl:\n"
+  models = "a near pair whose upper bound is exactly a size's floor read as under it, though the floor is a strict bound"
+
+  [[target.mutant]]
+  id = "a-nan-pair-under-the-floor"
+  find = "                if near[q] and not pup[p, q] < fl:\n"
+  replace = "                if near[q] and pup[p, q] >= fl:\n"
+  models = "a near pair whose upper bound is not a number read as under a size's floor"
+
+  [[target.mutant]]
+  id = "two-near-markets-taken-as-under"
+  find = "                    if k < 2 or _near_pairs_under(rb[nb], m, near, pup, floor[m]):\n"
+  replace = "                    if k < 3 or _near_pairs_under(rb[nb], m, near, pup, floor[m]):\n"
+  models = "a group with two near markets given an infinite ceiling without its one near pair checked, so a group that holds the widest pair and no other near market is out with no split scored"
+
+  [[target.mutant]]
+  id = "the-near-pairs-unchecked"
+  find = "                    if k < 2 or _near_pairs_under(rb[nb], m, near, pup, floor[m]):\n"
+  replace = "                    if True:\n"
+  models = "every group given an infinite ceiling once the pairs are read, its near pairs unchecked against the floor"
+
+  [[target.mutant]]
+  id = "the-ceiling-left-from-the-last-batch"
+  find = "                    caps[nb, 2] = cmax           # a split it scores must cost at most the largest cost so far\n"
+  replace = ""
+  models = "a group with a near pair at the floor left with the ceiling its batch row held before, minus infinity from a pair or infinity from a group under its floor, not the largest cost"
+
+  [[target.mutant]]
+  id = "the-seed-pass-under-a-spend-gap"
+  find = "        seed = prune and mode == 0 and not has_cov and blocked >= 0.0 and hi >= 3 and tau < 0.0\n"
+  replace = "        seed = prune and mode == 0 and not has_cov and blocked >= 0.0 and hi >= 3\n"
+  models = "the seed pass's caps run under a spend gap, which can block every split of a group whose pairs it admits, so the blocked cost, above the widest pair's, is ruled out under an infinite ceiling"
+
+  [[target.mutant]]
+  id = "the-seed-cap-ignores-the-bar"
+  find = "                caps[nb, 0] = bthr if keep > 0 else -1.0\n"
+  replace = "                caps[nb, 0] = -1.0\n"
+  models = "the seed pass's price cap taken as below every cost whatever the heap holds, so a group under its floor that would enter the heap is out with no split scored"
