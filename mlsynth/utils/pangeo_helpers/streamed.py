@@ -60,8 +60,8 @@ def _pass(mode, n, *args):
     """One pass over every group of 2 to min(2Q, n) units, in :func:`.columns.column_index` order: mode 0 to 4 of
     :func:`.columns._score_pass`, which inlines the stored pool's scorers. ``args`` are :attr:`Scorer.args`, then pi,
     sigma, scale, keep, tol, edges and gwidth. Returns (values, members, largest cost, negative sum, magnitude sum,
-    counts, groups, splits), splits the splits admitted and the splits scored in groups of three or more where the
-    Gram bound applies (:func:`.columns._score_group_skip`)."""
+    counts, groups, splits), splits the splits admitted and the splits scored in the groups the Gram bound's rule
+    scores, and the groups the caps rule out (:func:`.columns._score_batch`)."""
     *scorer, pi, sigma, scale, keep, tol, edges, gwidth = args
     o = columns._run_kernel(mode, columns._NO_SCORE_ROWS, n, *scorer, pi=pi, sigma=sigma, scale=scale, keep=keep,
                             tol=tol, edges=edges, gwidth=gwidth)

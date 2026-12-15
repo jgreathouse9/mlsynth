@@ -353,8 +353,16 @@ def _check_modes(sc: S.Scorer, pi: np.ndarray, sigma: float, scale: float):
     assert list(p3[5]) == [int((rc <= e).sum()) for e in edges]
     p4 = S._pass(4, sc.n, *sc.args, pi, sigma, scale, keep, 0.0, np.zeros(1), sc.gwidth)
     assert p4[2] == max([0.0] + [float(u) for u, s in zip(up, side) if s != 0])
-    for p in (p1, p2, p3, p4):
-        assert p[6] == N and _same(p[7], stats)
+    assert p4[6] == N and _same(p4[7], stats)                   # the largest upper bound reads every group
+    for p in (p1, p2, p3):                                      # the caps rule groups out: the work only falls
+        assert p[6] == N and (p[7][:2] <= stats[:2]).all() and stats[2] == 0
+    old = C.PRUNE_GROUPS
+    C.PRUNE_GROUPS = False
+    try:                                                        # without them, the work is the pool's
+        for mode, e in ((1, np.zeros(1)), (2, np.zeros(1)), (3, edges)):
+            assert _same(S._pass(mode, sc.n, *sc.args, pi, sigma, scale, keep, 0.0, e, sc.gwidth)[7], stats)
+    finally:
+        C.PRUNE_GROUPS = old
 
 
 @pytest.mark.parametrize("Q, on, bordered, gapped", [

@@ -20821,14 +20821,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "half-a-not-normalised"
-  find = "                    c[p] = u[g[p]] / UA\n"
-  replace = "                    c[p] = u[g[p]]\n"
+  find = "\n                            c[p] = u[gs[p]] / UA\n"
+  replace = "\n                            c[p] = u[gs[p]]\n"
   models = "half A's unit weights not divided by their sum, so the gap is a weighted total, not a weighted mean"
 
   [[target.mutant]]
   id = "r2-not-divided"
-  find = "                        s = s / st                  # = 1 - R^2, as split_cost scores it\n"
-  replace = "                        pass\n"
+  find = "                                s = s / st              # = 1 - R^2, as split_cost scores it\n"
+  replace = "                                pass\n"
   models = "the r2 objective scored as the residual SS, without the scale of half A"
 
   [[target.mutant]]
@@ -20845,14 +20845,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-half-over-q"
-  find = "    for size_a in range(1, min(Q, m - 1) + 1):\n        if m - size_a > Q:\n            continue\n        k = size_a - 1"
-  replace = "    for size_a in range(1, min(Q, m - 1) + 1):\n        if m - size_a > Q + 1:\n            continue\n        k = size_a - 1"
+  find = "            for size_a in range(1, min(Q, m - 1) + 1):\n                if m - size_a > Q:\n                    continue\n                k = size_a - 1"
+  replace = "            for size_a in range(1, min(Q, m - 1) + 1):\n                if m - size_a > Q + 1:\n                    continue\n                k = size_a - 1"
   models = "splits admitted whose half B has Q + 1 units"
 
   [[target.mutant]]
   id = "supergeo-total-sum"
-  find = "                        d -= tot[g[p]]\n"
-  replace = "                        d += tot[g[p]]\n"
+  find = "                                d -= tot[gs[p]]\n"
+  replace = "                                d += tot[gs[p]]\n"
   models = "the supergeo_total cost taken on the sum of the halves' totals, not their difference"
 
   [[target.mutant]]
@@ -21129,8 +21129,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "weights-dropped-from-the-squares"
-  find = "            s += w[t] * d * d\n"
-  replace = "            s += d * d\n"
+  find = "\n            s += w[t] * d * d\n"
+  replace = "\n            s += d * d\n"
   models = "the weighted residual summed without its weights"
 
   [[target.mutant]]
@@ -21159,8 +21159,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "group-bound-from-the-chosen-split"
-  find = "            if lo < best_lo:\n                best_lo = lo\n"
-  replace = "            if s < best:\n                best_lo = lo\n"
+  find = "\n                    if lo < best_lo:\n                        best_lo = lo\n"
+  replace = "\n                    if s < best:\n                        best_lo = lo\n"
   models = "a group's lower bound taken from its chosen split, not the least over its splits"
   expected = "survived"
   accepted-because = "equivalent in practice: it differs only when two splits' exact costs lie closer than their computed errors and the computed order is reversed; actual rounding errors are far below the worst-case bounds, so no test draws such a pair"
@@ -27700,20 +27700,20 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-border-is-not-read"
-  find = "                            if not (mask >> q) & 1 and apart[g[p], g[q]]:"
-  replace = "                            if not (mask >> q) & 1 and False:"
+  find = "\n                                    if not (mask >> q) & 1 and apart[gs[p], gs[q]]:"
+  replace = "\n                                    if not (mask >> q) & 1 and False:"
   models = "separate_halves accepted and a split with a border between its halves scored as allowed"
 
   [[target.mutant]]
   id = "a-border-inside-a-half-is-forbidden"
-  find = "                            if not (mask >> q) & 1 and apart[g[p], g[q]]:"
-  replace = "                            if (mask >> q) & 1 and q != p and apart[g[p], g[q]]:"
+  find = "\n                                    if not (mask >> q) & 1 and apart[gs[p], gs[q]]:"
+  replace = "\n                                    if (mask >> q) & 1 and q != p and apart[gs[p], gs[q]]:"
   models = "the constraint read the wrong way round: bordering markets kept apart instead of together"
 
   [[target.mutant]]
   id = "a-blocked-group-is-dropped"
-  find = "    if not seen:                             # every split puts bordering markets apart or breaks the gap"
-  replace = "    if False:"
+  find = "            if not seen:                         # every split puts bordering markets apart or breaks the gap"
+  replace = "            if False:"
   models = "a group with no allowed split scored as overflowing and dropped, so the pool loses its rows"
 
   [[target.mutant]]
@@ -31812,38 +31812,38 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-gap-is-never-checked"
-  find = "            if ok and tau >= 0.0:                # the halves' spend within tau"
-  replace = "            if False:                # the halves' spend within tau"
+  find = "                    if ok and tau >= 0.0:        # the halves' spend within tau"
+  replace = "                    if False:        # the halves' spend within tau"
   models = "the scorer never reads the gap, so every split is admitted"
 
   [[target.mutant]]
   id = "a-gap-of-zero-is-off"
-  find = "            if ok and tau >= 0.0:"
-  replace = "            if ok and tau > 0.0:"
+  find = "\n                    if ok and tau >= 0.0:"
+  replace = "\n                    if ok and tau > 0.0:"
   models = "tau 0 read as no constraint, so halves that spend differently meet a gap of zero"
 
   [[target.mutant]]
   id = "the-scorer-reads-the-gap-without-slack"
-  find = "            if ok and tau >= 0.0:                # the halves' spend within tau of the group's\n                ok = _split_gap_ok(spend, g, m, mask, tau, 4.0 * gam[m + 2])\n"
-  replace = "            if ok and tau >= 0.0:                # the halves' spend within tau of the group's\n                ok = _split_gap_ok(spend, g, m, mask, tau, 0.0)\n"
+  find = "                    if ok and tau >= 0.0:        # the halves' spend within tau of the group's\n                        ok = _split_gap_ok(spend, gs, m, mask, tau, 4.0 * gam[m + 2])\n"
+  replace = "                    if ok and tau >= 0.0:        # the halves' spend within tau of the group's\n                        ok = _split_gap_ok(spend, gs, m, mask, tau, 0.0)\n"
   models = "the scorer's rule without the slack the design check allows, so a split within the gap can be blocked"
 
   [[target.mutant]]
   id = "the-skipping-scorer-reads-the-gap-without-slack"
-  find = "        if ok and tau >= 0.0:                # the halves' spend within tau of the group's\n            ok = _split_gap_ok(spend, g, m, mask, tau, 4.0 * gam[m + 2])\n"
-  replace = "        if ok and tau >= 0.0:                # the halves' spend within tau of the group's\n            ok = _split_gap_ok(spend, g, m, mask, tau, 0.0)\n"
+  find = "                if ok and tau >= 0.0:            # the halves' spend within tau of the group's\n                    ok = _split_gap_ok(spend, gs, m, mask, tau, 4.0 * gam[m + 2])\n"
+  replace = "                if ok and tau >= 0.0:            # the halves' spend within tau of the group's\n                    ok = _split_gap_ok(spend, gs, m, mask, tau, 0.0)\n"
   models = "the split-skipping scorer's rule without the slack the design check allows, so a split within the gap can be blocked in a group of four or more splits"
 
   [[target.mutant]]
   id = "the-enumeration-drops-the-gap"
-  find = "                                                  sep, spend, tau, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,\n                                             gam, apart, sep, spend, tau, blocked, scr)\n"
-  replace = "                                                  sep, spend, -1.0, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,\n                                             gam, apart, sep, spend, -1.0, blocked, scr)\n"
+  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, -1.0, blocked, sk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
   models = "the streamed passes, collection and rescoring score each group without the gap, so they price, count and keep groups whose halves' spend differs by more than tau, which the stored pool leaves out"
 
   [[target.mutant]]
   id = "the-stored-loop-drops-the-gap"
-  find = "                                                  sep, spend, tau, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,\n                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)\n"
-  replace = "                                                  sep, spend, -1.0, blocked, gram, tabs, sscr)\n            else:\n                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,\n                                             g_mu, gam, apart, sep, spend, -1.0, blocked, scr)\n"
+  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, -1.0, blocked, sk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
   models = "the stored pool's loop scores each group without the gap, so the pool keeps groups whose halves' spend differs by more than tau and a design can hold one"
 
   [[target.mutant]]
@@ -36472,20 +36472,20 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "no-gram-radius"
-  find = "    R = (kapt[m] * ((2.0 * nt) * (2.0 * nt)) + ((2.0 * sm) * (2.0 * sm)) / T + eta[m]) * (1.0 + 8.0 * _U) \\\n        + 4.0 * _ETA\n"
+  find = "    R = (kapt_m * ((2.0 * nt) * (2.0 * nt)) + ((2.0 * sm) * (2.0 * sm)) / T + eta_m) * (1.0 + 8.0 * _U) \\\n        + 4.0 * _ETA\n"
   replace = "    R = 0.0\n"
   models = "the Gram estimate taken for the centred cost with no radius: its rounding, the centring and underflow left out"
 
   [[target.mutant]]
   id = "no-normal-equations-error"
-  find = "    R = (kapt[m] * ((2.0 * nt) * (2.0 * nt)) + ((2.0 * sm)"
+  find = "    R = (kapt_m * ((2.0 * nt) * (2.0 * nt)) + ((2.0 * sm)"
   replace = "    R = (0.0 * ((2.0 * nt) * (2.0 * nt)) + ((2.0 * sm)"
   models = "the radius without the normal equations' error kappa_m (2 nu~)^2, the term that grows with the paths' squared norms"
 
   [[target.mutant]]
   id = "no-centring-term"
-  find = " + ((2.0 * sm) * (2.0 * sm)) / T + eta[m])"
-  replace = " + eta[m])"
+  find = " + ((2.0 * sm) * (2.0 * sm)) / T + eta_m)"
+  replace = " + eta_m)"
   models = "the uncentred estimate taken for the centred cost: the radius without (2 sigma~)^2 / T, wrong when the paths' sums over time differ"
 
   [[target.mutant]]
@@ -36514,7 +36514,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "group-error-terms-not-inflated"
-  find = "    abs_max = 2.0 * nu * amt[m] + 4.0 * m * _ETA\n"
+  find = "    abs_max = 2.0 * nu * amt_m + 4.0 * m * _ETA\n"
   replace = "    abs_max = 2.0 * nu\n"
   models = "the group's error terms at the exact 2 max Nu, below a split's computed sum, whose weights and sum round up"
 
@@ -36544,14 +36544,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "scored-in-enumeration-order"
-  find = "            if not done[i] and (kk < 0 or qv[i] < qmin):\n"
-  replace = "            if not done[i] and kk < 0:\n"
+  find = "                        if not done[i] and (kk < 0 or QV[b, i] < qmin):\n"
+  replace = "                        if not done[i] and kk < 0:\n"
   models = "splits scored in the enumeration's order while the stop assumes increasing estimates, so a split of smaller estimate after the stop is never scored"
 
   [[target.mutant]]
   id = "only-the-least-estimate-scored"
-  find = "        if kk < 0 or qmin > t3:              # every split left is ruled out\n"
-  replace = "        if kk < 0 or scored > 0:\n"
+  find = "                if kk < 0 or qmin > t3:          # every split left is ruled out\n"
+  replace = "                if kk < 0 or scored > 0:\n"
   models = "the split of least estimate taken as the cheapest, as if the estimate were the cost"
 
   [[target.mutant]]
@@ -36568,14 +36568,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "estimate-cross-block-once"
-  find = "        qv[k] = qa[k] * (iA * iA) + qb[k] * (iB * iB) - qx[k] * (2.0 * (iA * iB))\n"
-  replace = "        qv[k] = qa[k] * (iA * iA) + qb[k] * (iB * iB) - qx[k] * (iA * iB)\n"
+  find = "            QV[b, k] = qa[k] * (iA * iA) + qb[k] * (iB * iB) - qx[k] * (2.0 * (iA * iB))\n"
+  replace = "            QV[b, k] = qa[k] * (iA * iA) + qb[k] * (iB * iB) - qx[k] * (iA * iB)\n"
   models = "the estimate's cross block counted once, an estimate of no split's cost"
 
   [[target.mutant]]
   id = "gram-block-unweighted"
-  find = "            v[e] = (up * u[g[q]]) * G[gp, g[q]]\n"
-  replace = "            v[e] = G[gp, g[q]]\n"
+  find = "                v[e] = (up * u[rb[b, q]]) * G[gp, rb[b, q]]\n"
+  replace = "                v[e] = G[gp, rb[b, q]]\n"
   models = "the unit weights left out of the Gram block, an estimate of an unweighted split's cost"
 
   [[target.mutant]]
@@ -36604,8 +36604,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "unit-table-for-any-weights"
-  find = "    if unit:\n        for p in range(m):\n"
-  replace = "    if True:\n        for p in range(m):\n"
+  find = "        if unit:\n            for p in range(m):\n"
+  replace = "        if True:\n            for p in range(m):\n"
   models = "the unit-weight table used whatever the weights, an estimate of the unweighted split's form"
 
   [[target.mutant]]
@@ -36616,20 +36616,20 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "estimates-carried-over"
-  find = "        for k in range(K):\n            qv[k] = 0.0\n        for i in range(e):\n"
-  replace = "        for k in range(K):\n            qv[k] = qv[k]\n        for i in range(e):\n"
+  find = "            for k in range(K):\n                QV[b, k] = 0.0\n            for i in range(e):\n"
+  replace = "            for k in range(K):\n                QV[b, k] = QV[b, k]\n            for i in range(e):\n"
   models = "the unit-table estimates accumulated across groups, each group's sums started from the last group's"
 
   [[target.mutant]]
   id = "refused-split-scored"
-  find = "        done[k] = not ok                     # a refused split is never scored\n"
-  replace = "        done[k] = False\n"
+  find = "                done[k] = not ok                 # a refused split is never scored\n"
+  replace = "                done[k] = False\n"
   models = "a split that puts bordering markets apart or breaks the spend gap scored as admitted"
 
   [[target.mutant]]
   id = "blocked-group-scored"
-  find = "        if ok:\n            admitted += 1\n"
-  replace = "        admitted += 1\n"
+  find = "                if ok:\n                    admitted += 1\n"
+  replace = "                admitted += 1\n"
   models = "a group whose splits are all refused scored as if one were admitted, not given the blocked cost"
 
   [[target.mutant]]
@@ -36688,32 +36688,32 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-kernel-never-reads-the-rule"
-  find = "            if sk is not None:               # the rule's scorer, which scores a group of few splits whole"
-  replace = "            if False:                        # the rule's scorer, which scores a group of few splits whole"
+  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, None, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
   models = "the rule's data handed to the kernel and never read: every path scores every split"
 
   [[target.mutant]]
   id = "no-rule-data-reach-the-kernel"
-  find = "    sk = _skip_data((G, Nt, sg, kapt, amt, eta, unit, skip), max(min(2 * Q, n), rows.shape[1], 1), Q, obj, has_cov)\n"
+  find = "    sk = _skip_data((G, Nt, sg, kapt, amt, eta, unit, skip), width, Q, obj, has_cov)\n"
   replace = "    sk = None\n"
   models = "the kernel always compiled and run without the rule, so no path skips a split"
 
   [[target.mutant]]
   id = "rows-end-at-position-zero"
-  find = "            while m < rows.shape[1] and rows[seg, m] >= 0:\n"
-  replace = "            while m < rows.shape[1] and rows[seg, m] > 0:\n"
+  find = "                while m < rows.shape[1] and rows[nxt, m] >= 0:\n"
+  replace = "                while m < rows.shape[1] and rows[nxt, m] > 0:\n"
   models = "a row's market at position 0 read as the end of the row, so a group holding market 0 is rescored empty"
 
   [[target.mutant]]
   id = "one-market-enumerated"
-  find = "    nseg = rows.shape[0] if mode == _MODE_ROWS else max(hi - 1, 0)\n"
-  replace = "    nseg = rows.shape[0] if mode == _MODE_ROWS else max(hi - 1, 1)\n"
+  find = "        more = hi >= 2\n        if more:\n            ge[0] = 0\n"
+  replace = "        more = hi >= 1\n        if more:\n            ge[0] = 0\n"
   models = "an arm with fewer than two markets enumerated as if it held a group of two"
 
   [[target.mutant]]
   id = "the-largest-size-dropped"
-  find = "    nseg = rows.shape[0] if mode == _MODE_ROWS else max(hi - 1, 0)\n"
-  replace = "    nseg = rows.shape[0] if mode == _MODE_ROWS else max(hi - 2, 0)\n"
+  find = "                    more = me <= hi\n"
+  replace = "                    more = me < hi\n"
   models = "the enumeration ending one size short, so no group of the largest size is priced, counted or collected"
 
   [[target.mutant]]
@@ -36814,8 +36814,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-whole-group-counted"
-  find = "    if not whole:\n        stats[0] += admitted\n"
-  replace = "    if True:\n        stats[0] += admitted\n"
+  find = "            if not whole:\n                stats[0] += admitted\n"
+  replace = "            if True:\n                stats[0] += admitted\n"
   models = "the splits of a group scored whole counted as splits the rule saw, so the splits-scored share is understated"
 
   [[target.mutant]]
@@ -36844,56 +36844,56 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stored-loop-never-reads-the-rule"
-  find = "            if sk is not None:               # the rule's scorer, for every group where the rule can run"
-  replace = "            if False:                        # the rule's scorer, for every group where the rule can run"
+  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, None, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
   models = "the rule's data handed to the stored pool's loop and never read: the stored pool scores every split"
 
   [[target.mutant]]
   id = "no-rule-data-reach-the-stored-loop"
-  find = "    sk = _skip_data(gram, max(min(2 * Q, n), 1), Q, obj, has_cov)\n"
+  find = "    sk = _skip_data(gram, width, Q, obj, has_cov)\n"
   replace = "    sk = None\n"
   models = "the stored pool's loop always compiled and run without the rule, so score_columns skips no split"
 
   [[target.mutant]]
   id = "the-stored-loop-starts-at-three"
-  find = "    for m in range(2, hi + 1):\n        for j in range(m):\n            g[j] = j\n"
-  replace = "    for m in range(3, hi + 1):\n        for j in range(m):\n            g[j] = j\n"
+  find = "    m = 2\n    more = hi >= 2\n    if more:\n        g[0] = 0\n        g[1] = 1\n    row = 0\n"
+  replace = "    m = 3\n    more = hi >= 3\n    if more:\n        g[0] = 0\n        g[1] = 1\n        g[2] = 2\n    row = 0\n"
   models = "the groups of two never stored, their rows of the pool left as allocated"
 
   [[target.mutant]]
   id = "the-stored-row-never-advances"
-  find = "            side_a[row] = mk\n            row += 1\n"
-  replace = "            side_a[row] = mk\n"
+  find = "            side_a[row] = mks[b]\n            row += 1\n"
+  replace = "            side_a[row] = mks[b]\n"
   models = "every group stored in the pool's first row, the rest left as allocated"
 
   [[target.mutant]]
   id = "the-stored-members-are-positions"
-  find = "                members[row, j] = g[j]\n"
+  find = "                members[row, j] = rb[b, j]\n"
   replace = "                members[row, j] = j\n"
   models = "a stored group's markets lost: each row holds the first m positions, so the design reads the wrong markets"
 
   [[target.mutant]]
   id = "the-stored-split-dropped"
-  find = "            side_a[row] = mk\n"
+  find = "            side_a[row] = mks[b]\n"
   replace = "            side_a[row] = 0\n"
   models = "every stored group read as one with no admitted split, so the design's halves are lost and blocked_cost reads no group"
 
   [[target.mutant]]
   id = "the-stored-bounds-swapped"
-  find = "            cost_lo[row] = lo\n            cost_up[row] = up\n"
-  replace = "            cost_lo[row] = up\n            cost_up[row] = lo\n"
+  find = "            cost_lo[row] = res[b, 1]\n            cost_up[row] = res[b, 2]\n"
+  replace = "            cost_lo[row] = res[b, 2]\n            cost_up[row] = res[b, 1]\n"
   models = "the stored pool's lower and upper bounds swapped, so the root LP and the proof read an upper bound as a lower"
 
   [[target.mutant]]
   id = "the-stored-enumeration-stops-short"
-  find = "            row += 1\n            j = m - 1                        # the next group of this size, if any\n            while j >= 0 and g[j] == n - m + j:\n"
-  replace = "            row += 1\n            j = m - 1                        # the next group of this size, if any\n            while j >= 0 and g[j] == n - m + j - 1:\n"
+  find = "            while j >= 0 and g[j] == n - m + j:\n"
+  replace = "            while j >= 0 and g[j] == n - m + j - 1:\n"
   models = "the stored enumeration advancing a position one market before its last, so groups holding the last market are skipped and others repeated"
 
   [[target.mutant]]
   id = "the-pass-enumeration-stops-short"
-  find = "                break\n            j = m - 1                        # the next group of this size, if any\n            while j >= 0 and g[j] == n - m + j:\n"
-  replace = "                break\n            j = m - 1                        # the next group of this size, if any\n            while j >= 0 and g[j] == n - m + j - 1:\n"
+  find = "                while j >= 0 and ge[j] == n - me + j:\n"
+  replace = "                while j >= 0 and ge[j] == n - me + j - 1:\n"
   models = "the passes' enumeration advancing a position one market before its last, so groups holding the last market are skipped and others repeated in every pass, count and collection"
 
 [[target]]
@@ -36913,3 +36913,189 @@ timeout = 900.0
   find = "    order = np.lexsort((o[16], o[0]))"
   replace = "    order = np.arange(o[0].size)"
   models = "the kept groups returned in the heap's layout, so the pass's values are not ascending"
+
+[[target]]
+name = "pangeo-score-batch"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_score_batch.py mlsynth/tests/test_pangeo_score_pass.py mlsynth/tests/test_pangeo_split_skip.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-pass-drops-a-batch-s-last-group"
+  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb - 1):\n            mk = mks[b]\n"
+  models = "every batch's last group scored and never read, so a pass, count or collection loses one group a batch and the result depends on the batch size"
+
+  [[target.mutant]]
+  id = "the-stored-pool-drops-a-batch-s-last-group"
+  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb - 1):\n            for j in range(ms[b]):\n"
+  models = "every batch's last group scored and never stored, its row of the pool left as allocated"
+
+  [[target.mutant]]
+  id = "the-price-cap-charges-no-rounding"
+  find = "    G = 8.0 * g\n"
+  replace = "    G = 0.0 * g\n"
+  models = "the pricing cap without the slack for the price's own rounding, so a group whose computed price is just below the heap's bar is ruled out"
+
+  [[target.mutant]]
+  id = "the-rc-cap-charges-no-rounding"
+  find = "    G = 8.0 * g + 16.0 * gw\n"
+  replace = "    G = 0.0 * g\n"
+  models = "the reduced-cost cap without the slack for the reduced cost's rounding, so a group read at or below the threshold is ruled out"
+
+  [[target.mutant]]
+  id = "the-price-cap-forgets-the-scale"
+  find = "    q = num / (scale * (1.0 - G))\n"
+  replace = "    q = num / (1.0 - G)\n"
+  models = "the pricing cap taken in the scaled units, so with a scale above 1 groups that price below the bar are ruled out"
+
+  [[target.mutant]]
+  id = "the-caps-are-never-taken"
+  find = "    capped = prune and not has_cov"
+  replace = "    capped = False and not has_cov"
+  models = "the pruning switched on and never applied: every group of every pass scored as before"
+
+  [[target.mutant]]
+  id = "the-count-capped-at-the-first-edge"
+  find = "        th = edges[edges.size - 1] if edges.size else -np.inf\n"
+  replace = "        th = edges[0] if edges.size else -np.inf\n"
+  models = "the counts' cap taken at the first edge, so groups counted at a later edge are ruled out"
+
+  [[target.mutant]]
+  id = "the-collection-capped-at-zero"
+  find = "    elif mode == _MODE_COLLECT:\n        th = thr\n"
+  replace = "    elif mode == _MODE_COLLECT:\n        th = 0.0\n"
+  models = "the collection's cap taken at a reduced cost of 0, so with a positive cutoff the survivors above 0 are lost"
+
+  [[target.mutant]]
+  id = "a-group-under-its-cap-is-ruled-out"
+  find = "                    if best >= cap_s or best_lo >= cap_lo:\n"
+  replace = "                    if True:\n"
+  models = "a group ruled out once its splits left are past the cap, though a split scored is under it, so a cheap group is never priced"
+
+  [[target.mutant]]
+  id = "the-cap-s-threshold-at-cost-zero"
+  find = "                    t3c = _skip_threshold(cap_s, 0.0, e_r, e_mu, e1, R, T, g_s)[0]\n"
+  replace = "                    t3c = _skip_threshold(0.0, 0.0, e_r, e_mu, e1, R, T, g_s)[0]\n"
+  models = "the pricing cap's estimate threshold taken at a cost of 0, so splits that may cost less than the cap are skipped and their group ruled out"
+
+  [[target.mutant]]
+  id = "a-ruled-out-group-is-not-counted"
+  find = "            if out:\n                res[b, 0] = np.inf\n                res[b, 1] = np.inf\n                res[b, 2] = np.inf\n                mks[b] = -1\n                stats[2] += 1\n"
+  replace = "            if out:\n                res[b, 0] = np.inf\n                res[b, 1] = np.inf\n                res[b, 2] = np.inf\n                mks[b] = -1\n"
+  models = "the groups the estimates rule out left out of the count, so the reported pruning understates the work saved"
+
+  [[target.mutant]]
+  id = "the-skipping-scorer-fits-no-level"
+  find = "\n                mu = S / T\n                s = 0.0\n"
+  replace = "\n                mu = 0.0\n                s = 0.0\n"
+  models = "the rule's scorer, written in the loop, fits no level to the gap, so its costs are not _traj's and the pool differs from the scorer without the rule"
+
+  [[target.mutant]]
+  id = "the-whole-scorer-ignores-its-caps"
+  find = "            if caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0:   # every cost and lower bound is at least 0\n"
+  replace = "            if False:   # every cost and lower bound is at least 0\n"
+  models = "the scorer without the rule never reads a group's cap, so at Q = 2 no group is ruled out"
+
+  [[target.mutant]]
+  id = "the-cap-lo-threshold-at-bound-zero"
+  find = "                    t3c = min(t3c, _skip_threshold(0.0, cap_lo, e_r, e_mu, e1, R, T, g_s)[0])\n"
+  replace = "                    t3c = min(t3c, _skip_threshold(0.0, 0.0, e_r, e_mu, e1, R, T, g_s)[0])\n"
+  models = "the reduced-cost cap's estimate threshold taken at a lower bound of 0, so splits whose lower bounds may be under the cap are skipped and their group ruled out"
+
+  [[target.mutant]]
+  id = "the-rule-s-scorer-ignores-a-cap-at-zero"
+  find = "            if cap_s <= 0.0 or cap_lo <= 0.0:    # every cost and lower bound is at least 0\n"
+  replace = "            if False:    # every cost and lower bound is at least 0\n"
+  models = "the rule's scorer never rules out a group whose cap is at most 0, and scores it on estimates that were not taken for it"
+
+  [[target.mutant]]
+  id = "the-skipping-scorer-leaves-half-a-unnormalised"
+  find = "\n                        c[p] = u[gs[p]] / UA\n"
+  replace = "\n                        c[p] = u[gs[p]]\n"
+  models = "the rule's scorer, written in the loop, gives half A its unit weights undivided, so its gap is a weighted total and its costs are not the scorer's without the rule"
+
+  [[target.mutant]]
+  id = "the-skipping-scorer-reads-no-border"
+  find = "\n                                if not (mask >> q) & 1 and apart[gs[p], gs[q]]:"
+  replace = "\n                                if not (mask >> q) & 1 and False:"
+  models = "the rule's scorer admits a split with a border between its halves, so with separate_halves its groups price splits the stored pool forbids"
+
+  [[target.mutant]]
+  id = "the-rule-s-blocked-group-left-unscored"
+  find = "            if admitted == 0:                    # every split puts bordering markets apart or breaks the gap\n"
+  replace = "            if False:                    # every split puts bordering markets apart or breaks the gap\n"
+  models = "a group the rule scores with no admitted split left at an infinite cost, not the blocked cost"
+
+  [[target.mutant]]
+  id = "the-caps-sum-no-magnitudes"
+  find = "                    C += abs(pj)\n"
+  replace = "                    C += pj\n"
+  models = "the caps' magnitude sum taken over the signed multipliers, so multipliers that cancel leave the cap without the slack their rounding needs"
+
+  [[target.mutant]]
+  id = "the-caps-start-from-a-signed-sigma"
+  find = "                C = abs(sigma)\n"
+  replace = "                C = sigma\n"
+  models = "the caps' magnitude sum started from a signed sigma, so a negative sigma leaves the cap without its slack"
+
+  [[target.mutant]]
+  id = "the-cap-forgets-a-market"
+  find = "                for j in range(m):\n                    pj = pi[rb[nb, j]]\n"
+  replace = "                for j in range(m - 1):\n                    pj = pi[rb[nb, j]]\n"
+  models = "a group's cap taken without its last market's multiplier"
+
+  [[target.mutant]]
+  id = "the-ruled-out-group-is-read"
+  find = "                total += 1\n                continue\n"
+  replace = "                total += 1\n"
+  models = "a group the caps rule out read by the mode as well, its infinite score counted as a second group"
+
+  [[target.mutant]]
+  id = "the-estimates-are-taken-for-no-group"
+  find = "            want[b] = not (caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0) and Km[ms[b]] >= SKIP_MIN_SPLITS\n"
+  replace = "            want[b] = False\n"
+  models = "the batch's estimates never taken, so the rule scores and stops on whatever the scratch held"
+
+  [[target.mutant]]
+  id = "the-price-cap-ignores-the-heap-s-bar"
+  find = "                    caps[nb, 0] = _price_cap(S, C, min(bthr, -tol) if keep > 0 else -np.inf, scale, gam[m + 2])\n"
+  replace = "                    caps[nb, 0] = _price_cap(S, C, -tol if keep > 0 else -np.inf, scale, gam[m + 2])\n"
+  models = "the pricing cap taken at -tol, not the heap's bar, so a full heap rules out no group it would not take"
+
+  [[target.mutant]]
+  id = "the-skipping-scorer-s-bound-is-its-cost"
+  find = "                lo = _lo_at(s, te_r, te_mu, e_s, g_s)\n"
+  replace = "                lo = s\n"
+  models = "the rule's scorer takes a split's computed cost as its lower bound, without the rounding _traj charges, so its lower bounds are not the scorer's without the rule"
+
+  [[target.mutant]]
+  id = "the-stored-pool-builds-the-rule-s-scratch-without-the-rule"
+  find = "    if sk is None:\n        return (rb, ms, caps, res, mks), scr, None\n"
+  replace = "    if sk is None:\n        return (rb, ms, caps, res, mks), scr, (c, r, np.empty(1), np.empty((B, 1)), np.empty(1), np.empty(1), np.empty(1), np.zeros(1, np.bool_), np.zeros(B, np.bool_), gs, stats)\n"
+  models = "the rule's scratch built where the rule does not run: arrays the scorer never reads, made for every stored pool and pass at Q = 2, and a scorer specialization typed with them"
+
+  [[target.mutant]]
+  id = "the-batch-positions-are-int64"
+  find = "    rb = np.empty((B, width), np.int32)\n"
+  replace = "    rb = np.zeros((B, width), np.int64)\n"
+  models = "the batch's positions made as int64, not a pool's members' int32"
+
+  [[target.mutant]]
+  id = "the-reduced-cost-cap-left-unfilled"
+  find = "    caps = np.full((B, 2), np.inf)\n"
+  replace = "    caps = np.empty((B, 2))\n    caps[:, 0] = np.inf\n"
+  models = "the caps made without the lower-bound cap's infinity, left as allocated, so a pool or pass without caps reads whatever the memory held as a cap and rules groups out"
+
+  [[target.mutant]]
+  id = "the-stored-pool-s-members-unpadded"
+  find = "    members = np.full((N, width), -1, np.int32)\n"
+  replace = "    members = np.zeros((N, width), np.int32)\n"
+  models = "the stored pool's members made as zeros, so a group of fewer markets than the widest is padded with market 0, not -1"
+
+  [[target.mutant]]
+  id = "the-stored-pool-s-sizes-run-past-the-markets"
+  find = "    hi = 2 * Q if 2 * Q < n else n\n"
+  replace = "    hi = 2 * Q\n"
+  models = "the stored loop's group sizes not capped at the number of markets, so a pool of fewer than 2Q markets enumerates groups past its last market"
