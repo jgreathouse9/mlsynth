@@ -258,7 +258,11 @@ class TestRefitRule:
 
     @pytest.mark.parametrize("augment", [None, "ridge"])
     def test_the_readout_tests_the_fitted_estimator(self, augment):
-        y, Y0, pre = _toy(seed=5, lift=0.04)
+        """On this panel the fitted estimator's refit and conformal_pvalue's
+        default give different block p-values under both augmentations (0.025
+        against 0.2 plain, 0.15 against 0.2 ridge), so a readout that drops the
+        refit fails here; at a 4% lift the two coincided and it did not."""
+        y, Y0, pre = _toy(seed=5, lift=1.0)
         fit = ENGINE.fit_once(y, Y0, pre, pre, 39, 1, augment=augment)
         p, info = ENGINE.point_inference(fit, y, Y0, pre, pre, 39,
                                          conformal_type="block", alpha=0.1)
@@ -266,6 +270,8 @@ class TestRefitRule:
         fe = fit.extras["fixed_effects"]
         assert p == conformal_pvalue(y, Y0, pre, conformal_type="block",
                                      fixed_effects=fe, **rule)
+        assert p != conformal_pvalue(y, Y0, pre, conformal_type="block",
+                                     fixed_effects=fe)
         lo, hi = conformal_att_interval(y, Y0, pre, alpha=0.1,
                                         conformal_type="block",
                                         fixed_effects=fe, **rule)
