@@ -177,9 +177,13 @@ def _estimate(gd, g, m, u, tabs, unit=None):
     K = int(Km[m])
     kmax = MK.shape[1]
     v = np.empty(WT.shape[1])
-    qv, qa, qb, qx = (np.empty(kmax) for _ in range(4))
-    C._estimates(g, m, K, gd["G"], u, gd["unit"] if unit is None else unit, MK, WT, TA, TB, TX, v, qv, qa, qb, qx)
-    return qv[:K].copy()
+    QV = np.empty((1, kmax))
+    qa, qb, qx = (np.empty(kmax) for _ in range(3))
+    rb = np.zeros((1, MK.shape[0]), np.int64)                 # a batch of the one group
+    rb[0, :m] = g[:m]
+    C._estimates(rb, np.array([m], np.int64), 1, np.ones(1, np.bool_), gd["G"], u,
+                 gd["unit"] if unit is None else unit, Km, MK, WT, TA, TB, TX, v, QV, qa, qb, qx)
+    return QV[0, :K].copy()
 
 
 def _exact_form(G, g, m, mask, u) -> tuple:

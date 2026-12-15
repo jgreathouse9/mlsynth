@@ -131,6 +131,16 @@ every split scored, for the other objectives, with covariates, for pairs (one sp
 finite, a path's norm or time sum exceeds :math:`2^{200}`, or a unit weight lies outside :math:`[2^{-100},
 2^{100}]`: no step of the bound can then overflow, and the halves' weights and their reciprocals stay normal.
 
+Pruning groups. A streamed pass reads a group only where it could change the pass: a pricing pass keeps the groups
+whose price, the cost times the scale less the duals of the group's markets and of the row :math:`\\sum_G x_G \\ge k`,
+is below both the heap's bar and -tol; the bound sums the negative rigorous reduced costs, the counts count those at or
+below the last edge, and the collection keeps those at or below the cutoff. Each test is a cap on one number the
+scorer returns, the cost for a price and the lower bound for a reduced cost, taken from the group's duals with every
+rounding of the pass's own arithmetic charged (:func:`_price_cap`, :func:`_rc_cap`). A group whose cap is at most 0
+is out before any split is scored, since no cost or lower bound is negative; where the rule runs, a group is out as
+soon as the rule's threshold at the cap leaves no split that can come under it, often before its first split. The
+pass's result is the one without the caps, bit for bit (:data:`PRUNE_GROUPS`).
+
 Bound. Let :math:`\\pi` be duals for the cover rows and :math:`\\sigma \\ge 0` one for the row
 :math:`\\sum_G x_G \\ge k`. For every design :math:`x`, :math:`c^\\top x = \\pi^\\top \\mathbf 1 + \\sigma k +
 \\sum_G \\bar c_G x_G + \\sigma(\\mathbf 1^\\top x - k)` with reduced costs :math:`\\bar c_G = c_G - \\sum_{i \\in G}
@@ -243,6 +253,14 @@ _OBJECTIVES = {"ss_res": 0, "r2": 1, "weighted": 2, "supergeo_total": 3}
 #: The scorer skips the splits the Gram bound rules out (module docstring, "Skipping splits"); False scores every
 #: split. The pool is the same, bit for bit, either way.
 SKIP_SPLITS = True
+#: The kernels hand the scorer this many groups a call (:func:`_score_batch`); a size below 1 is 1. Every size gives
+#: the same results, bit for bit.
+SCORE_BATCH = 256
+#: The streamed passes rule a group out once its cost or lower bound reaches the cap past which the pass would not
+#: read it (module docstring, "Pruning groups"); False reads every group. The results are the same, bit for bit.
+PRUNE_GROUPS = True
+#: The pricing cap is taken only for a scale in [1 / _SCALE_LIMIT, _SCALE_LIMIT] (:func:`_price_cap`).
+_SCALE_LIMIT = 2.0 ** 1000
 #: The Gram bound is used only when every path's norm and time sum is at most this and every unit weight lies in
 #: [1 / _WEIGHT_LIMIT, _WEIGHT_LIMIT]: no product, square or quotient of the bound can then overflow, and the unit
 #: weights' sums and reciprocals stay normal.
@@ -541,135 +559,6 @@ def _split_gap_ok(spend, g, m, mask, tau, c):
     return abs(SA - SB) / T <= tau + c
 
 
-@njit(cache=_CACHE, inline="always")
-def _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep, spend,
-                 tau, blocked, scr):
-    """The group ``g[:m]``'s cheapest admitted split: (cost, least lower bound, its upper bound, its mask), every
-    split scored. ``cov`` is (Cc, sc, om, has_cov, g_c) and ``scr`` the scratch (c, posA, cA, r, sel).
-
-    Inlined into :func:`_score_stored` and :func:`_score_pass` by numba (``inline="always"``), which needs at most 30
-    arguments, hence the two tuples. Called once a group, a call that is not inlined costs about 12 ns for each of its
-    18 arrays and doubles past 30 arguments, where Python packs them into a tuple: on 40 seasonal markets at Q = 2 the
-    scorer took 0.093 s called and 0.054 s inlined, with the same pool. The objective r2's second :func:`_traj`, of
-    half A's total sum of squares, is a second pass through the one call, so each kernel holds one inlined copy of
-    it."""
-    Cc, sc, om, has_cov, g_c = cov
-    c, posA, cA, r, sel = scr
-    best = np.inf
-    best_lo = np.inf
-    best_up = np.inf
-    best_mask = 0
-    seen = False                             # a split admitted (every split without sep and without a gap)
-    for size_a in range(1, min(Q, m - 1) + 1):
-        if m - size_a > Q:
-            continue
-        k = size_a - 1                       # half A is position 0 and k of positions 1..m-1, lexicographic
-        for j in range(k):
-            sel[j] = j + 1
-        while True:
-            mask = 1
-            for j in range(k):
-                mask |= 1 << sel[j]
-            ok = True
-            if sep:                          # no border between a market of half A and one of half B
-                for p in range(m):
-                    if (mask >> p) & 1:
-                        for q in range(m):
-                            if not (mask >> q) & 1 and apart[g[p], g[q]]:
-                                ok = False
-            if ok and tau >= 0.0:                # the halves' spend within tau of the group's
-                ok = _split_gap_ok(spend, g, m, mask, tau, 4.0 * gam[m + 2])
-            if not ok:
-                j = k - 1
-                while j >= 0 and sel[j] == m - k + j:
-                    j -= 1
-                if j < 0:
-                    break
-                sel[j] += 1
-                for i in range(j + 1, k):
-                    sel[i] = sel[i - 1] + 1
-                continue
-            seen = True
-            UA = 0.0
-            UB = 0.0
-            for p in range(m):
-                if (mask >> p) & 1:
-                    UA += u[g[p]]
-                else:
-                    UB += u[g[p]]
-            for p in range(m):
-                if (mask >> p) & 1:
-                    c[p] = u[g[p]] / UA
-                else:
-                    c[p] = -u[g[p]] / UB
-            if obj == 3:
-                d = 0.0
-                a = 0.0
-                e = 0.0
-                for p in range(m):
-                    if (mask >> p) & 1:
-                        d += tot[g[p]]
-                    else:
-                        d -= tot[g[p]]
-                    a += abs(tot[g[p]])
-                    e += tot_err[g[p]]
-                e = (e + gam[m + 1] * a) * (1.0 + 4.0 * _U)
-                s = d * d
-                ad = abs(d)
-                lo = max(((ad - e) * (ad - e) - _ETA) * (1.0 - 4.0 * _U) - _ETA, 0.0) if ad > e else 0.0
-                up = ((ad + e) * (ad + e) + _ETA) * (1.0 + 4.0 * _U) + _ETA
-            else:
-                s = lo = up = 0.0
-                st = st_lo = st_up = 0.0
-                for rep in range(2 if obj == 1 else 1):  # obj 1: half A's ss_tot, a second pass of the one call
-                    if rep == 0:
-                        pos, mm, cc, uw, sww, k1 = g, m, c, use_w, sw, k1t[m]
-                    else:
-                        na = 0
-                        for p in range(m):
-                            if (mask >> p) & 1:
-                                posA[na] = g[p]
-                                cA[na] = c[p]
-                                na += 1
-                        pos, mm, cc, uw, sww, k1 = posA, na, cA, False, 1.0, k1t[na]
-                    v, v_lo, v_up = _traj(pos, mm, cc, A, Nu, w, uw, W, sww, k1, g_s, g_mu, r)
-                    if rep == 0:
-                        s, lo, up = v, v_lo, v_up
-                    else:
-                        st, st_lo, st_up = v, v_lo, v_up
-                if obj == 1:
-                    if st > 1e-12:
-                        s = s / st                  # = 1 - R^2, as split_cost scores it
-                    if st_lo > 1e-12:
-                        lo = lo / st_up * (1.0 - 4.0 * _U)
-                        up = up / st_lo * (1.0 + 4.0 * _U)
-                    elif st_up > 1e-12:            # the exact ss_tot may lie on either side of the threshold
-                        lo = min(lo / st_up * (1.0 - 4.0 * _U), lo)
-                        up = max(up / 1e-12 * (1.0 + 4.0 * _U), up)
-            if has_cov:
-                cs, clo, cup = _covterm(g, m, c, Cc, sc, om, k1t[m], g_c)
-                s += cs
-                lo = (lo + clo) * (1.0 - 2.0 * _U)
-                up = (up + cup) * (1.0 + 2.0 * _U)
-            if lo < best_lo:
-                best_lo = lo
-            if s < best:
-                best = s
-                best_up = up
-                best_mask = mask
-            j = k - 1
-            while j >= 0 and sel[j] == m - k + j:
-                j -= 1
-            if j < 0:
-                break
-            sel[j] += 1
-            for i in range(j + 1, k):
-                sel[i] = sel[i - 1] + 1
-    if not seen:                             # every split puts bordering markets apart or breaks the gap
-        return blocked, blocked, blocked, 0
-    return best, best_lo, best_up, best_mask
-
-
 @njit(cache=_CACHE)
 def _gram(A, v, g_nt, g_sg):
     """The Gram matrix of the shifted paths fl(A - v), each entry a dot product in time order; bounds on the shifted
@@ -749,9 +638,9 @@ def _gram_args(gd: dict) -> tuple:
 
 
 def _split_masks(m: int, Q: int) -> list:
-    """The masks of the splits of a group of ``m`` markets into halves of at most ``Q``, in :func:`_score_group`'s
-    order: half A holds position 0, the splits by the size of half A, then by its other positions in lexicographic
-    order."""
+    """The masks of the splits of a group of ``m`` markets into halves of at most ``Q``, in the order
+    :func:`_score_batch` tries them: half A holds position 0, the splits by the size of half A, then by its other
+    positions in lexicographic order."""
     out = []
     for size_a in range(1, min(Q, m - 1) + 1):
         if m - size_a > Q:
@@ -764,7 +653,7 @@ def _split_masks(m: int, Q: int) -> list:
 @functools.lru_cache(maxsize=None)
 def _split_tables(width: int, Q: int) -> tuple:
     """``(Km, MK, WT, TA, TB, TX)`` for groups of 2 to ``width`` markets: ``Km[m]`` splits each, their masks
-    ``MK[m, :Km[m]]`` in :func:`_score_group`'s order (:func:`_split_masks`), and for entry e = (p, q), p <= q, of the
+    ``MK[m, :Km[m]]`` in :func:`_score_batch`'s order (:func:`_split_masks`), and for entry e = (p, q), p <= q, of the
     group's block of the Gram matrix (row-major), ``WT[m, e, k]`` = c_p c_q, doubled off the diagonal, the weight of
     the entry in split k's form with unit weights (c_p = 1 / |A| on half A and -1 / |B| on half B, each rounded once,
     and their product once), and ``TA``, ``TB``, ``TX`` the entry's count in the sums of the blocks of half A, half B
@@ -806,63 +695,87 @@ def _split_tables(width: int, Q: int) -> tuple:
     return out
 
 
-@njit(cache=_CACHE, inline="always")
-def _estimates(g, m, K, G, u, unit, MK, WT, TA, TB, TX, v, qv, qa, qb, qx):
-    """The Gram estimate q of each of the group ``g[:m]``'s ``K`` splits, in the tables' order, into ``qv[:K]``
-    (module docstring, "The bound"): the split's form c' G c over the group's block of ``G``, from its entries on and
-    above the diagonal, ``v``. With unit weights (``unit``), q = sum_e WT[m, e, k] v_e. Otherwise the entries carry
-    u_p u_q, each half's block and the cross block are summed by ``TA``, ``TB`` and ``TX`` (scratch ``qa``, ``qb``,
-    ``qx``), and q = s_AA / U_A^2 + s_BB / U_B^2 - 2 s_AB / (U_A U_B) with each half's weight summed in position order.
-    The splits are a vector across the inner loops."""
-    e = 0
-    if unit:
+@njit(cache=_CACHE)
+def _estimates(rb, ms, nb, want, G, u, unit, Km, MK, WT, TA, TB, TX, v, QV, qa, qb, qx):
+    """The Gram estimate q of each split of each group ``rb[b, :ms[b]]`` of a batch with ``want[b]``, b < ``nb``, in
+    the tables' order, into ``QV[b, :Km[ms[b]]]`` (module docstring, "The bound"): the split's form c' G c over the
+    group's block of ``G``, from its entries on and above the diagonal, ``v``. With unit weights (``unit``), q =
+    sum_e WT[m, e, k] v_e. Otherwise the entries carry u_p u_q, each half's block and the cross block are summed by
+    ``TA``, ``TB`` and ``TX`` (scratch ``qa``, ``qb``, ``qx``), and q = s_AA / U_A^2 + s_BB / U_B^2 - 2 s_AB /
+    (U_A U_B) with each half's weight summed in position order. The splits are a vector across the inner loops.
+
+    One call a batch (:func:`_score_batch`): a compiled call binds each array it is given, inlined or not, and this
+    one is given fifteen."""
+    for b in range(nb):
+        if not want[b]:
+            continue
+        m = ms[b]
+        K = Km[m]
+        e = 0
+        if unit:
+            for p in range(m):
+                gp = rb[b, p]
+                for q in range(p, m):
+                    v[e] = G[gp, rb[b, q]]
+                    e += 1
+            for k in range(K):
+                QV[b, k] = 0.0
+            for i in range(e):
+                ve = v[i]
+                for k in range(K):
+                    QV[b, k] += WT[m, i, k] * ve
+            continue
         for p in range(m):
-            gp = g[p]
+            gp = rb[b, p]
+            up = u[gp]
             for q in range(p, m):
-                v[e] = G[gp, g[q]]
+                v[e] = (up * u[rb[b, q]]) * G[gp, rb[b, q]]
                 e += 1
         for k in range(K):
-            qv[k] = 0.0
+            qa[k] = 0.0
+            qb[k] = 0.0
+            qx[k] = 0.0
         for i in range(e):
             ve = v[i]
             for k in range(K):
-                qv[k] += WT[m, i, k] * ve
-        return
-    for p in range(m):
-        gp = g[p]
-        up = u[gp]
-        for q in range(p, m):
-            v[e] = (up * u[g[q]]) * G[gp, g[q]]
-            e += 1
-    for k in range(K):
-        qa[k] = 0.0
-        qb[k] = 0.0
-        qx[k] = 0.0
-    for i in range(e):
-        ve = v[i]
+                qa[k] += TA[m, i, k] * ve
+                qb[k] += TB[m, i, k] * ve
+                qx[k] += TX[m, i, k] * ve
         for k in range(K):
-            qa[k] += TA[m, i, k] * ve
-            qb[k] += TB[m, i, k] * ve
-            qx[k] += TX[m, i, k] * ve
-    for k in range(K):
-        mask = MK[m, k]
-        UA = 0.0
-        UB = 0.0
-        for p in range(m):
-            if (mask >> p) & 1:
-                UA += u[g[p]]
-            else:
-                UB += u[g[p]]
-        iA = 1.0 / UA
-        iB = 1.0 / UB
-        qv[k] = qa[k] * (iA * iA) + qb[k] * (iB * iB) - qx[k] * (2.0 * (iA * iB))
+            mask = MK[m, k]
+            UA = 0.0
+            UB = 0.0
+            for p in range(m):
+                if (mask >> p) & 1:
+                    UA += u[rb[b, p]]
+                else:
+                    UB += u[rb[b, p]]
+            iA = 1.0 / UA
+            iB = 1.0 / UB
+            QV[b, k] = qa[k] * (iA * iA) + qb[k] * (iB * iB) - qx[k] * (2.0 * (iA * iB))
 
 
-@njit(cache=_CACHE, inline="always")
+@njit(cache=_CACHE)
+def _group_terms(nu, nt, sm, m, amt_m, kapt_m, eta_m, k1, g_mu, sw, T):
+    """The group's terms of the split-skipping rule (module docstring, "Skipping splits") from its markets' largest
+    ``Nu``, ``Nt`` and ``sg``: e_r and e_mu at 2 max(Nu) (1 + gamma_{2m+8}) + 4 m eta, a bound on every split's
+    computed sum_p |c_p| Nu_p, by the operations :func:`_traj` uses, so each is at least every split's own; e_1; and
+    R. Scalars only, so the batch scorer's call binds no array (:func:`_score_batch`)."""
+    abs_max = 2.0 * nu * amt_m + 4.0 * m * _ETA
+    e_r = k1 * abs_max * sw
+    rbar = abs_max * (1.0 + 2.0 * k1)
+    e_mu = g_mu * g_mu * rbar * rbar * sw * sw
+    rho = np.sqrt(float(T)) * _TWO_ROOT_ETA
+    e1 = ((nu + nt) + rho) * (2.0 * _U1) * (1.0 + 8.0 * _U) + _ETA
+    R = (kapt_m * ((2.0 * nt) * (2.0 * nt)) + ((2.0 * sm) * (2.0 * sm)) / T + eta_m) * (1.0 + 8.0 * _U) \
+        + 4.0 * _ETA
+    return e_r, e_mu, e1, R
+
+
+@njit(cache=_CACHE)
 def _group_bounds(g, m, Nu, Nt, sg, kapt, amt, eta, k1, g_mu, sw, T):
-    """The group's terms of the split-skipping rule (module docstring, "Skipping splits"): e_r and e_mu at
-    2 max(Nu) (1 + gamma_{2m+8}) + 4 m eta, a bound on every split's computed sum_p |c_p| Nu_p, by the operations
-    :func:`_traj` uses, so each is at least every split's own; e_1; and R."""
+    """:func:`_group_terms` of the group ``g[:m]``: its markets' largest ``Nu``, ``Nt`` and ``sg``, taken as
+    :func:`_score_batch` takes them."""
     nu = 0.0
     nt = 0.0
     sm = 0.0
@@ -870,15 +783,7 @@ def _group_bounds(g, m, Nu, Nt, sg, kapt, amt, eta, k1, g_mu, sw, T):
         nu = max(nu, Nu[g[p]])
         nt = max(nt, Nt[g[p]])
         sm = max(sm, sg[g[p]])
-    abs_max = 2.0 * nu * amt[m] + 4.0 * m * _ETA
-    e_r = k1 * abs_max * sw
-    rbar = abs_max * (1.0 + 2.0 * k1)
-    e_mu = g_mu * g_mu * rbar * rbar * sw * sw
-    rho = np.sqrt(float(T)) * _TWO_ROOT_ETA
-    e1 = ((nu + nt) + rho) * (2.0 * _U1) * (1.0 + 8.0 * _U) + _ETA
-    R = (kapt[m] * ((2.0 * nt) * (2.0 * nt)) + ((2.0 * sm) * (2.0 * sm)) / T + eta[m]) * (1.0 + 8.0 * _U) \
-        + 4.0 * _ETA
-    return e_r, e_mu, e1, R
+    return _group_terms(nu, nt, sm, m, amt[m], kapt[m], eta[m], k1, g_mu, sw, T)
 
 
 @njit(cache=_CACHE)
@@ -910,97 +815,427 @@ def _rule_reaches(width: int, Q: int) -> bool:
                for m in range(3, width + 1))
 
 
-@njit(cache=_CACHE, inline="always")
-def _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart, sep, spend, tau, blocked,
-                      gram, tabs, scr):
-    """:func:`_score_group` for the objective ss_res without covariates, scoring the admitted splits in increasing
-    Gram estimate and stopping at the first the rule rules out (module docstring, "Skipping splits"). The result is
-    _score_group's, bit for bit. ``gram`` is (G, Nt, sg, kapt, amt, eta, unit) from :func:`_gram_data`, ``tabs`` the
-    split tables and ``scr`` the scratch (c, r, v, qv, qa, qb, qx, done, stats); ``stats`` gains the splits admitted
-    and the splits scored. Inlined, as :func:`_score_group` is.
+@njit(cache=_CACHE)
+def _price_cap(S, C, tv, scale, g):
+    """The cost at or above which a group of m markets cannot enter a pricing pass's heap: its computed price, the
+    kernel's fl(...fl(fl(fl(s scale) - sigma) - pi_1)... - pi_m), is then at least ``tv``, the heap's bar or -tol,
+    whichever is lower. ``S`` and ``C`` are the kernel's sums sigma + pi_1 + ... + pi_m and |sigma| + |pi_1| + ... +
+    |pi_m|, in that order, and ``g`` = gamma_{m+2} (:func:`_gamma`). -1 when no group can enter (``tv`` minus
+    infinity, or a numerator at most 0); infinity, which rules nothing out, when a value is not finite or ``scale``
+    lies outside [2^-1000, 2^1000]. For costs s >= 0, which every scorer returns without covariates.
 
-    A group of fewer than :data:`SKIP_MIN_SPLITS` splits is scored whole, without estimates and without counting in
-    ``stats``: every admitted split is scored, in the order the scratch's last estimates give, and the order does not
-    change the result, since the least cost wins with a tie to the split first in the tables' order and the least
-    lower bound is the least of all. Where the rule can run, :func:`_score_stored` and :func:`_score_pass` call this
-    scorer for every group and compile no copy of :func:`_score_group`."""
-    G, Nt, sg, kapt, amt, eta, unit = gram
-    Km, MK, WT, TA, TB, TX = tabs
-    c, r, v, qv, qa, qb, qx, done, stats = scr
-    K = Km[m]
-    whole = K < SKIP_MIN_SPLITS              # too few splits for the rule: every admitted split scored
-    if not whole:
-        _estimates(g, m, K, G, u, unit, MK, WT, TA, TB, TX, v, qv, qa, qb, qx)
-    admitted = 0
-    for k in range(K):
-        mask = MK[m, k]
-        ok = True
-        if sep:                              # no border between a market of half A and one of half B
-            for p in range(m):
-                if (mask >> p) & 1:
-                    for q in range(m):
-                        if not (mask >> q) & 1 and apart[g[p], g[q]]:
-                            ok = False
-        if ok and tau >= 0.0:                # the halves' spend within tau of the group's
-            ok = _split_gap_ok(spend, g, m, mask, tau, 4.0 * gam[m + 2])
-        done[k] = not ok                     # a refused split is never scored
-        if ok:
-            admitted += 1
-    if admitted == 0:                        # every split puts bordering markets apart or breaks the gap
-        return blocked, blocked, blocked, 0
+    Derivation. A product of k factors 1 + delta, |delta| <= u, is 1 + theta with |theta| <= gamma_k (Higham,
+    "Accuracy and Stability of Numerical Algorithms", 2nd ed., Lemma 3.1), and an addition rounds by such a factor at
+    every scale, being exact below the normal range (Rump 2010, eq. 2.4), while a product may lose eta / 2 there
+    (eq. 2.3). The price sums the m + 2 terms x = fl(s scale), -sigma, -pi_j, each through at most m + 1 roundings,
+    so it is at least x - S* - gamma_{m+1} (x + C*), with S* and C* the exact sums and x >= s scale (1 - u) -
+    eta / 2. The kernel's sums, of m + 1 terms, give S* <= S + gamma_m C* and C* <= C / (1 - gamma_m). With g at
+    least u and every gamma_k used, the price is at least s scale (1 - 2g) - S - 3gC - eta / 2, so it is at least
+    ``tv`` when s scale (1 - 2g) >= N = tv + S + 3gC + eta / 2. The numerator num = tv + S + 8g (C + |tv|) +
+    4 eta, rounded at each step, is at least N: its roundings cost at most 3.1u (C + |tv|) + eta / 2, since |S| <=
+    (1 + 3g) C, and 4u <= g. The denominator fl(scale fl(1 - 8g)) is normal and at most scale (1 - 2g). A normal
+    quotient q is at least num / den / (1 + u), since a double rounded to nearest is within half its ulp, u |q|, of
+    the exact value; q + 4uq, rounded, is then at least num / den. A subnormal quotient is within eta / 2, and the
+    sums of subnormals are exact, so adding eta restores it. So a cost at or above the cap prices at or above
+    ``tv``. A bar the heap has lowered since the cap was taken leaves the cap at least as high, ruling out no group
+    the current bar would keep."""
+    if tv == -np.inf:
+        return -1.0
+    if not (scale >= 1.0 / _SCALE_LIMIT and scale <= _SCALE_LIMIT):
+        return np.inf
+    G = 8.0 * g
+    num = ((tv + S) + G * (C + abs(tv))) + 4.0 * _ETA
+    if not num < np.inf:                     # NaN, or a sum past the largest double
+        return np.inf
+    if num <= 0.0:
+        return -1.0
+    q = num / (scale * (1.0 - G))
+    return (q + 4.0 * _U * q) + _ETA
+
+
+@njit(cache=_CACHE)
+def _rc_cap(S, C, th, g, gw):
+    """The lower bound at or above which a group of m markets has a rigorous reduced cost above ``th``, the
+    threshold a pass reads it at or below (0 for the bound, which reads the negative ones; the last edge for the
+    counts; the cutoff for the collection): the kernel's rc = fl(...fl(fl(lo - sigma) - pi_1)... - pi_m), less
+    fl(2 gw fl(mag + |rc|)) with mag the kernel's |lo| + sigma + |pi_1| + ... + |pi_m|. ``S``, ``C`` and ``g`` are
+    :func:`_price_cap`'s and ``gw`` the kernel's gamma for the reduced cost's own slack. -1 when every group is
+    above it (``th`` minus infinity, or a numerator at most 0); infinity when a value is not finite. For lower bounds
+    lo >= 0, which every scorer returns without covariates.
+
+    Derivation, by :func:`_price_cap`'s steps. The sum is at least lo - S* - gamma_{m+1} (lo + C*), mag and its
+    magnitude are at most (lo + C*)(1 + gamma_{m+1}), so the slack is at most 4 gw (1 + 2g)(lo + C*) + eta / 2, and
+    the last subtraction rounds once more. The reduced cost is then at least lo (1 - k) - S* - k C* - eta, k =
+    gamma_{m+1} + u (1 + g) + 4 gw (1 + 2g) + 5u gw <= 2g + 5 gw, which exceeds ``th`` when lo (1 - k) >= th + S +
+    (4g + 6gw) C + 2 eta. The numerator, with 8g + 16 gw in the place of 8g, is at least that, and the denominator
+    fl(1 - (8g + 16 gw)) at most 1 - k; the quotient is rounded up as in :func:`_price_cap`."""
+    if th == -np.inf:
+        return -1.0
+    G = 8.0 * g + 16.0 * gw
+    num = ((th + S) + G * (C + abs(th))) + 4.0 * _ETA
+    if not num < np.inf:
+        return np.inf
+    if num <= 0.0:
+        return -1.0
+    q = num / (1.0 - G)
+    return (q + 4.0 * _U * q) + _ETA
+
+
+@njit(cache=_CACHE)
+def _batch_scratch(B, width, T, sk):
+    """The buffers of :func:`_score_batch` for batches of ``B`` groups of up to ``width`` markets over ``T`` periods:
+    ``(batch, scratch, rule's scratch)``. The batch is (rb, ms, caps, res, mks), the caps infinite; the scratch is
+    (c, posA, cA, r, sel, gs, stats) and the rule's (c, r, v, QV, qa, qb, qx, done, want, gs, stats), of one entry
+    each where ``sk`` is None, so that the rule's scratch has one type with the rule and without it. ``stats`` counts
+    the splits admitted and scored in the groups the rule scores, and the groups the caps rule out."""
+    rb = np.zeros((B, width), np.int64)
+    ms = np.zeros(B, np.int64)
+    caps = np.full((B, 2), np.inf)
+    res = np.empty((B, 3))
+    mks = np.zeros(B, np.int64)
+    c = np.empty(width)
+    r = np.empty(T)
+    gs = np.empty(width, np.int64)
+    stats = np.zeros(3, np.int64)
+    scr = (c, np.empty(width, np.int64), np.empty(width), r, np.empty(width, np.int64), gs, stats)
+    kmax = 1
+    P = 1
+    if sk is not None:
+        kmax = sk[1][1].shape[1]
+        P = sk[1][2].shape[1]
+    sscr = (c, r, np.empty(P), np.empty((B, kmax)), np.empty(kmax), np.empty(kmax), np.empty(kmax),
+            np.zeros(kmax, np.bool_), np.zeros(B, np.bool_), gs, stats)
+    return (rb, ms, caps, res, mks), scr, sscr
+
+
+@njit(cache=_CACHE)
+def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,
+                 spend, tau, blocked, sk, scr, sscr):
+    """Score the groups ``rb[b, :ms[b]]``, b < ``nb``, into ``res[b]`` (the cheapest admitted split's cost, the
+    least lower bound over the splits, the chosen split's upper bound) and ``mks[b]`` (its mask; 0 for a group with no
+    admitted split, which costs ``blocked``; -1 for a group the caps rule out, whose ``res`` is infinite). ``bat`` is
+    (rb, ms, caps, res, mks) and the scratch :func:`_batch_scratch`'s; ``cov`` is (Cc, sc, om, has_cov, g_c).
+
+    The one scorer of both kernels (:func:`_score_stored`, :func:`_score_pass`), called once a batch. A compiled call
+    binds each array it is given with an atomic reference count, inlined or not, and the scorer reads about thirty:
+    called once a group, the binding took about 300 ns of each group's 650 ns in a pricing pass over the 4,598,438
+    groups of 40 seasonal markets at Q = 3. A batch binds them once. Where ``sk`` is ``None`` (:func:`_skip_data`),
+    every admitted split is scored, in :func:`_split_masks`'s order, the objective r2's second :func:`_traj` (half
+    A's total sum of squares) a second pass through the one call. Otherwise the split-skipping rule's scorer runs
+    (module docstring, "Skipping splits"), for the objective ss_res without covariates: the batch's estimates first
+    (:func:`_estimates`), then each group's terms (:func:`_group_terms`) and its splits in increasing estimate, each
+    split's cost by :func:`_traj`'s operations written in the loop, and the first split the rule rules out ends the
+    group. A group of fewer than :data:`SKIP_MIN_SPLITS` splits is scored whole, in the tables' order, without
+    estimates and without counting in ``stats``. Both scorers give the same results, bit for bit, as does every batch
+    size: the least cost wins, a tie to the split first in the tables' order, and the least lower bound is the least
+    of all, so the order in which splits are scored does not change them.
+
+    The caps. ``caps[b]`` is (cap_s, cap_lo): a group whose cost is at least cap_s, or whose lower bound at least
+    cap_lo, is one the pass would not read (:func:`_price_cap`, :func:`_rc_cap`); an infinite cap rules nothing out.
+    Every cost and lower bound the scorers return is at least 0 (the passes cap only without covariates and with
+    ``blocked`` at least 0), so a cap at most 0 rules the group out before any split. Otherwise the rule's scorer
+    takes t3c, the threshold :func:`_skip_threshold` gives cap_s with a lower bound of 0, or a cost of 0 with
+    cap_lo, and rules the group out once every split left has an estimate above t3c and the splits scored cost at
+    least cap_s or have lower bounds of at least cap_lo: by the rule's argument every split left then costs more than
+    cap_s and has a lower bound of at least cap_lo. Once the splits scored reach under both caps the group can no
+    longer be ruled out, and it is scored as without them. ``stats`` gains the splits admitted and scored in the
+    groups the rule scores (a group ruled out counts the splits scored before it was), and the groups ruled out."""
+    rb, ms, caps, res, mks = bat
     T = A.shape[1]
-    k1 = k1t[m]
-    e_r = e_mu = e1 = R = 0.0
-    if not whole:
-        e_r, e_mu, e1, R = _group_bounds(g, m, Nu, Nt, sg, kapt, amt, eta, k1, g_mu, sw, T)
-    best = np.inf
-    best_lo = np.inf
-    best_up = np.inf
-    best_mask = 0
-    best_k = -1
-    t3 = np.inf
-    scored = 0
-    while True:
-        kk = -1                              # the unscored split of least estimate, the first in order on a tie
-        qmin = np.inf
-        for i in range(K):
-            if not done[i] and (kk < 0 or qv[i] < qmin):
-                kk = i
-                qmin = qv[i]
-        if kk < 0 or qmin > t3:              # every split left is ruled out
-            break
-        done[kk] = True
-        scored += 1
-        mask = MK[m, kk]
-        UA = 0.0
-        UB = 0.0
-        for p in range(m):
-            if (mask >> p) & 1:
-                UA += u[g[p]]
+    if sk is not None:
+        G, Nt, sg, kapt, amt, eta, unit = sk[0]
+        Km, MK, WT, TA, TB, TX = sk[1]
+        c, r, v, QV, qa, qb, qx, done, want, gs, stats = sscr
+        for b in range(nb):
+            want[b] = not (caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0) and Km[ms[b]] >= SKIP_MIN_SPLITS
+        _estimates(rb, ms, nb, want, G, u, unit, Km, MK, WT, TA, TB, TX, v, QV, qa, qb, qx)
+        for b in range(nb):
+            m = ms[b]
+            for j in range(m):
+                gs[j] = rb[b, j]
+            cap_s = caps[b, 0]
+            cap_lo = caps[b, 1]
+            if cap_s <= 0.0 or cap_lo <= 0.0:    # every cost and lower bound is at least 0
+                res[b, 0] = np.inf
+                res[b, 1] = np.inf
+                res[b, 2] = np.inf
+                mks[b] = -1
+                stats[2] += 1
+                continue
+            K = Km[m]
+            whole = K < SKIP_MIN_SPLITS          # too few splits for the rule: every admitted split scored
+            admitted = 0
+            for k in range(K):
+                mask = MK[m, k]
+                ok = True
+                if sep:                          # no border between a market of half A and one of half B
+                    for p in range(m):
+                        if (mask >> p) & 1:
+                            for q in range(m):
+                                if not (mask >> q) & 1 and apart[gs[p], gs[q]]:
+                                    ok = False
+                if ok and tau >= 0.0:            # the halves' spend within tau of the group's
+                    ok = _split_gap_ok(spend, gs, m, mask, tau, 4.0 * gam[m + 2])
+                done[k] = not ok                 # a refused split is never scored
+                if ok:
+                    admitted += 1
+            if admitted == 0:                    # every split puts bordering markets apart or breaks the gap
+                res[b, 0] = blocked
+                res[b, 1] = blocked
+                res[b, 2] = blocked
+                mks[b] = 0
+                continue
+            k1 = k1t[m]
+            e_r = e_mu = e1 = R = 0.0
+            t3c = np.inf
+            if not whole:
+                nu = 0.0
+                nt = 0.0
+                sm = 0.0
+                for p in range(m):
+                    nu = max(nu, Nu[gs[p]])
+                    nt = max(nt, Nt[gs[p]])
+                    sm = max(sm, sg[gs[p]])
+                e_r, e_mu, e1, R = _group_terms(nu, nt, sm, m, amt[m], kapt[m], eta[m], k1, g_mu, sw, T)
+                if cap_s < np.inf:
+                    t3c = _skip_threshold(cap_s, 0.0, e_r, e_mu, e1, R, T, g_s)[0]
+                if cap_lo < np.inf:
+                    t3c = min(t3c, _skip_threshold(0.0, cap_lo, e_r, e_mu, e1, R, T, g_s)[0])
+            capped = t3c < np.inf
+            best = np.inf
+            best_lo = np.inf
+            best_up = np.inf
+            best_mask = 0
+            best_k = -1
+            t3 = np.inf
+            scored = 0
+            out = False
+            while True:
+                kk = -1                          # the unscored split of least estimate, the first in order on a tie
+                qmin = np.inf
+                if whole:
+                    for i in range(K):
+                        if not done[i]:
+                            kk = i
+                            break
+                else:
+                    for i in range(K):
+                        if not done[i] and (kk < 0 or QV[b, i] < qmin):
+                            kk = i
+                            qmin = QV[b, i]
+                if capped and (kk < 0 or qmin > min(t3, t3c)):
+                    if best >= cap_s or best_lo >= cap_lo:
+                        out = True               # every split left is past the caps, and so is every one scored
+                        break
+                    capped = False               # the group is under both caps: it can no longer be ruled out
+                if kk < 0 or qmin > t3:          # every split left is ruled out
+                    break
+                done[kk] = True
+                scored += 1
+                mask = MK[m, kk]
+                UA = 0.0
+                UB = 0.0
+                for p in range(m):
+                    if (mask >> p) & 1:
+                        UA += u[gs[p]]
+                    else:
+                        UB += u[gs[p]]
+                for p in range(m):
+                    if (mask >> p) & 1:
+                        c[p] = u[gs[p]] / UA
+                    else:
+                        c[p] = -u[gs[p]] / UB
+                for t in range(T):               # _traj's operations, in its order
+                    r[t] = 0.0
+                abs_cn = 0.0
+                for p in range(m):
+                    cp = c[p]
+                    ip = gs[p]
+                    for t in range(T):
+                        r[t] += cp * A[ip, t]
+                    abs_cn += abs(cp) * Nu[ip]
+                S = 0.0
+                if use_w:
+                    for t in range(T):
+                        S += w[t] * r[t]
+                    mu = S / W
+                else:
+                    for t in range(T):
+                        S += r[t]
+                    mu = S / T
+                s = 0.0
+                for t in range(T):
+                    d = r[t] - mu
+                    if use_w:
+                        s += w[t] * d * d
+                    else:
+                        s += d * d
+                te_r = k1 * abs_cn * sw
+                rbar = abs_cn * (1.0 + 2.0 * k1)
+                te_mu = g_mu * g_mu * rbar * rbar * sw * sw
+                e_s = (T * _ETA) * 2.0
+                lo = _lo_at(s, te_r, te_mu, e_s, g_s)
+                up = _up_at(s, te_r, e_s, g_s)
+                moved = False
+                if lo < best_lo:
+                    best_lo = lo
+                    moved = True
+                if s < best or (s == best and best_k >= 0 and kk < best_k):   # a tie keeps the split first in order
+                    best = s
+                    best_up = up
+                    best_mask = mask
+                    best_k = kk
+                    moved = True
+                if moved and not whole:
+                    t3 = _skip_threshold(best, best_lo, e_r, e_mu, e1, R, T, g_s)[0]
+            if not whole:
+                stats[0] += admitted
+                stats[1] += scored
+            if out:
+                res[b, 0] = np.inf
+                res[b, 1] = np.inf
+                res[b, 2] = np.inf
+                mks[b] = -1
+                stats[2] += 1
             else:
-                UB += u[g[p]]
-        for p in range(m):
-            if (mask >> p) & 1:
-                c[p] = u[g[p]] / UA
+                res[b, 0] = best
+                res[b, 1] = best_lo
+                res[b, 2] = best_up
+                mks[b] = best_mask
+    else:
+        Cc, sc, om, has_cov, g_c = cov
+        c, posA, cA, r, sel, gs, stats = scr
+        for b in range(nb):
+            m = ms[b]
+            for j in range(m):
+                gs[j] = rb[b, j]
+            if caps[b, 0] <= 0.0 or caps[b, 1] <= 0.0:   # every cost and lower bound is at least 0
+                res[b, 0] = np.inf
+                res[b, 1] = np.inf
+                res[b, 2] = np.inf
+                mks[b] = -1
+                stats[2] += 1
+                continue
+            best = np.inf
+            best_lo = np.inf
+            best_up = np.inf
+            best_mask = 0
+            seen = False                         # a split admitted (every split without sep and without a gap)
+            for size_a in range(1, min(Q, m - 1) + 1):
+                if m - size_a > Q:
+                    continue
+                k = size_a - 1                   # half A is position 0 and k of positions 1..m-1, lexicographic
+                for j in range(k):
+                    sel[j] = j + 1
+                while True:
+                    mask = 1
+                    for j in range(k):
+                        mask |= 1 << sel[j]
+                    ok = True
+                    if sep:                      # no border between a market of half A and one of half B
+                        for p in range(m):
+                            if (mask >> p) & 1:
+                                for q in range(m):
+                                    if not (mask >> q) & 1 and apart[gs[p], gs[q]]:
+                                        ok = False
+                    if ok and tau >= 0.0:        # the halves' spend within tau of the group's
+                        ok = _split_gap_ok(spend, gs, m, mask, tau, 4.0 * gam[m + 2])
+                    if not ok:
+                        j = k - 1
+                        while j >= 0 and sel[j] == m - k + j:
+                            j -= 1
+                        if j < 0:
+                            break
+                        sel[j] += 1
+                        for i in range(j + 1, k):
+                            sel[i] = sel[i - 1] + 1
+                        continue
+                    seen = True
+                    UA = 0.0
+                    UB = 0.0
+                    for p in range(m):
+                        if (mask >> p) & 1:
+                            UA += u[gs[p]]
+                        else:
+                            UB += u[gs[p]]
+                    for p in range(m):
+                        if (mask >> p) & 1:
+                            c[p] = u[gs[p]] / UA
+                        else:
+                            c[p] = -u[gs[p]] / UB
+                    if obj == 3:
+                        d = 0.0
+                        a = 0.0
+                        e = 0.0
+                        for p in range(m):
+                            if (mask >> p) & 1:
+                                d += tot[gs[p]]
+                            else:
+                                d -= tot[gs[p]]
+                            a += abs(tot[gs[p]])
+                            e += tot_err[gs[p]]
+                        e = (e + gam[m + 1] * a) * (1.0 + 4.0 * _U)
+                        s = d * d
+                        ad = abs(d)
+                        lo = max(((ad - e) * (ad - e) - _ETA) * (1.0 - 4.0 * _U) - _ETA, 0.0) if ad > e else 0.0
+                        up = ((ad + e) * (ad + e) + _ETA) * (1.0 + 4.0 * _U) + _ETA
+                    else:
+                        s = lo = up = 0.0
+                        st = st_lo = st_up = 0.0
+                        for rep in range(2 if obj == 1 else 1):  # obj 1: half A's ss_tot, a second pass of the call
+                            if rep == 0:
+                                pos, mm, cc, uw, sww, k1 = gs, m, c, use_w, sw, k1t[m]
+                            else:
+                                na = 0
+                                for p in range(m):
+                                    if (mask >> p) & 1:
+                                        posA[na] = gs[p]
+                                        cA[na] = c[p]
+                                        na += 1
+                                pos, mm, cc, uw, sww, k1 = posA, na, cA, False, 1.0, k1t[na]
+                            v, v_lo, v_up = _traj(pos, mm, cc, A, Nu, w, uw, W, sww, k1, g_s, g_mu, r)
+                            if rep == 0:
+                                s, lo, up = v, v_lo, v_up
+                            else:
+                                st, st_lo, st_up = v, v_lo, v_up
+                        if obj == 1:
+                            if st > 1e-12:
+                                s = s / st              # = 1 - R^2, as split_cost scores it
+                            if st_lo > 1e-12:
+                                lo = lo / st_up * (1.0 - 4.0 * _U)
+                                up = up / st_lo * (1.0 + 4.0 * _U)
+                            elif st_up > 1e-12:        # the exact ss_tot may lie on either side of the threshold
+                                lo = min(lo / st_up * (1.0 - 4.0 * _U), lo)
+                                up = max(up / 1e-12 * (1.0 + 4.0 * _U), up)
+                    if has_cov:
+                        cs, clo, cup = _covterm(gs, m, c, Cc, sc, om, k1t[m], g_c)
+                        s += cs
+                        lo = (lo + clo) * (1.0 - 2.0 * _U)
+                        up = (up + cup) * (1.0 + 2.0 * _U)
+                    if lo < best_lo:
+                        best_lo = lo
+                    if s < best:
+                        best = s
+                        best_up = up
+                        best_mask = mask
+                    j = k - 1
+                    while j >= 0 and sel[j] == m - k + j:
+                        j -= 1
+                    if j < 0:
+                        break
+                    sel[j] += 1
+                    for i in range(j + 1, k):
+                        sel[i] = sel[i - 1] + 1
+            if not seen:                         # every split puts bordering markets apart or breaks the gap
+                res[b, 0] = blocked
+                res[b, 1] = blocked
+                res[b, 2] = blocked
+                mks[b] = 0
             else:
-                c[p] = -u[g[p]] / UB
-        s, lo, up = _traj(g, m, c, A, Nu, w, use_w, W, sw, k1, g_s, g_mu, r)
-        moved = False
-        if lo < best_lo:
-            best_lo = lo
-            moved = True
-        if s < best or (s == best and best_k >= 0 and kk < best_k):   # a tie keeps the split first in order
-            best = s
-            best_up = up
-            best_mask = mask
-            best_k = kk
-            moved = True
-        if moved and not whole:
-            t3 = _skip_threshold(best, best_lo, e_r, e_mu, e1, R, T, g_s)[0]
-    if not whole:
-        stats[0] += admitted
-        stats[1] += scored
-    return best, best_lo, best_up, best_mask
+                res[b, 0] = best
+                res[b, 1] = best_lo
+                res[b, 2] = best_up
+                mks[b] = best_mask
 
 
 #: The modes of :func:`_score_pass` past the streamed passes 0 to 4 (:meth:`.streamed.Scorer.run`): the groups at or
@@ -1080,81 +1315,79 @@ def _first_at_least(edges, v):
 
 @njit(cache=_CACHE)
 def _score_stored(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
-                  apart, sep, spend, tau, blocked, sk, N):
+                  apart, sep, spend, tau, blocked, sk, N, batch):
     """Every group of 2 to min(2Q, n) markets, ``N`` of them, in :func:`column_index` order, scored and stored as
     :func:`score_columns` lays a pool out: (members, cost, cost_lo, cost_up, side_a, splits), splits the splits
-    admitted and the splits scored in the groups the rule scores.
+    admitted and the splits scored in the groups the rule scores, and the groups ruled out (none: the pool has no
+    caps).
 
-    The stored pool's own loop, one group size at a time, with one call of one per-group scorer, inlined:
-    :func:`_score_group_skip` for every group where the rule can run, and :func:`_score_group` where ``sk`` is
-    ``None`` (:func:`_skip_data`). numba prunes the branch on ``sk is not None`` before typing, so each specialization
-    compiles one scorer. The streamed paths run :func:`_score_pass`, which inlines the same scorers, so the two read
-    the same scores; a design runs one path or the other, so it compiles one of the two kernels. Its own loop, not a
-    mode of :func:`_score_pass`: the stored pool compiles no pass, collection or rescoring code."""
+    The stored pool's own loop: the groups enumerated a size at a time, ``batch`` of them (at least 1) handed to
+    :func:`_score_batch` a call, with the rule's data where it can run and ``sk`` ``None`` where it cannot
+    (:func:`_skip_data`). numba prunes the branch on ``sk is not None`` before typing, so each specialization compiles
+    one scorer. The streamed paths run :func:`_score_pass`, which calls the same batch scorer, so the two read the same
+    scores; a design runs one path or the other, so it compiles one of the two kernels. Its own loop, not a mode of
+    :func:`_score_pass`: the stored pool compiles no pass, collection or rescoring code."""
     hi = min(2 * Q, n)
     width = max(hi, 1)
     T = A.shape[1]
-    g = np.empty(width, np.int64)
-    c = np.empty(width)
-    r = np.empty(T)
-    scr = (c, np.empty(width, np.int64), np.empty(width), r, np.empty(width, np.int64))
+    B = max(min(batch, N), 1)
+    bat, scr, sscr = _batch_scratch(B, width, T, sk)
+    rb, ms, caps, res, mks = bat
+    stats = scr[6]
     cov = (Cc, sc, om, has_cov, g_c)
-    stats = np.zeros(2, np.int64)
-    if sk is not None:
-        gram, tabs = sk
-        kmax = tabs[1].shape[1]
-        sscr = (c, r, np.empty(tabs[2].shape[1]), np.empty(kmax), np.empty(kmax), np.empty(kmax), np.empty(kmax),
-                np.zeros(kmax, np.bool_), stats)
     members = np.full((N, width), -1, np.int32)
     cost = np.empty(N)
     cost_lo = np.empty(N)
     cost_up = np.empty(N)
     side_a = np.zeros(N, np.int32)
+    g = np.empty(width, np.int64)            # the enumeration's next group
+    m = 2
+    more = hi >= 2
+    if more:
+        g[0] = 0
+        g[1] = 1
     row = 0
-    for m in range(2, hi + 1):
-        for j in range(m):
-            g[j] = j
-        while True:
-            if sk is not None:               # the rule's scorer, for every group where the rule can run
-                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,
-                                                  sep, spend, tau, blocked, gram, tabs, sscr)
-            else:
-                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s,
-                                             g_mu, gam, apart, sep, spend, tau, blocked, scr)
+    while more:
+        nb = 0
+        while nb < B and more:
+            ms[nb] = m
             for j in range(m):
-                members[row, j] = g[j]
-            cost[row] = s
-            cost_lo[row] = lo
-            cost_up[row] = up
-            side_a[row] = mk
-            row += 1
-            j = m - 1                        # the next group of this size, if any
+                rb[nb, j] = g[j]
+            nb += 1
+            j = m - 1                        # the next group of this size, else the first of the next size
             while j >= 0 and g[j] == n - m + j:
                 j -= 1
             if j < 0:
-                break
-            g[j] += 1
-            for i in range(j + 1, m):
-                g[i] = g[i - 1] + 1
+                m += 1
+                more = m <= hi
+                if more:
+                    for i in range(m):
+                        g[i] = i
+            else:
+                g[j] += 1
+                for i in range(j + 1, m):
+                    g[i] = g[i - 1] + 1
+        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,
+                     spend, tau, blocked, sk, scr, sscr)
+        for b in range(nb):
+            for j in range(ms[b]):
+                members[row, j] = rb[b, j]
+            cost[row] = res[b, 0]
+            cost_lo[row] = res[b, 1]
+            cost_up[row] = res[b, 2]
+            side_a[row] = mks[b]
+            row += 1
     return members, cost, cost_lo, cost_up, side_a, stats
 
 
 @njit(cache=_CACHE)
 def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu,
-                g_c, gam, apart, sep, spend, tau, blocked, sk, pi, sigma, scale, keep, tol, edges, gwidth, thr, size):
+                g_c, gam, apart, sep, spend, tau, blocked, sk, pi, sigma, scale, keep, tol, edges, gwidth, thr, size,
+                batch, prune):
     """Every group of 2 to min(2Q, n) markets in :func:`column_index` order, or in ``_MODE_ROWS`` each of ``rows``
-    (ascending positions padded with -1), scored by :func:`_score_group`, or by :func:`_score_group_skip` where the
-    rule runs, and read by ``mode``: the streamed paths' kernel (:mod:`.streamed`), as :func:`_score_stored` is the
-    stored pool's.
-
-    One loop, with one call of one per-group scorer, inlined, so every streamed path runs one compiled copy:
-    :func:`_score_group_skip` for every group where the rule can run, and :func:`_score_group` where ``sk`` is
-    ``None`` (:func:`_skip_data`). numba prunes the branch on ``sk is not None`` before typing, so each
-    specialization compiles one scorer. The groups are taken a size at a time (a row at a time for ``_MODE_ROWS``),
-    as :func:`_score_stored` takes them, so the size is fixed inside the inner loop. One loop over every size took
-    1.05 to 1.09 times as long over the streamed path's root LP, count, collection and rescoring (seasonal arms of 32
-    markets at Q = 3 and 40 at Q = 2, GeoLift study 4 at Q = 3; two processes of five rounds, the versions
-    alternated in each).
+    (ascending positions padded with -1), scored by :func:`_score_batch` ``batch`` groups a call (at least 1) and read
+    by ``mode``: the streamed paths' kernel (:mod:`.streamed`), as :func:`_score_stored` is the stored pool's. numba
+    prunes the branch on ``sk is not None`` before typing, so each specialization compiles one scorer.
 
     mode 0: the ``keep`` cheapest groups, and the largest cost. mode 1: the ``keep`` most negative reduced costs of
     the costs times ``scale`` below -tol. Both keep the first ``keep`` of a stable sort (:func:`_heap_add`), unsorted,
@@ -1166,25 +1399,30 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
     stored with its row of the complete pool and its reduced cost. ``_MODE_ROWS``: the groups of ``rows``, their
     scores stored.
 
+    With ``prune``, modes 1, 2, 3 and the collection give each group its cap as the batch is filled, from the duals:
+    the cost at or above which it cannot enter the heap (:func:`_price_cap`, at the heap's bar then), or the lower
+    bound at or above which its rigorous reduced cost is above what the mode reads (:func:`_rc_cap`: 0, the last
+    edge, ``thr``), and the batch scorer rules out a group that reaches its cap without scoring the rest of its
+    splits. A group ruled out is one the mode would not read, so the result is the same, bit for bit; only the work
+    counts fall. Not with covariates, where a lower bound can sit an underflow unit below 0, nor with ``blocked``
+    below 0, the placeholder of :meth:`.streamed.Scorer`'s first pass.
+
     Returns (values, members, largest cost, negative sum, magnitude sum, counts, groups, stored members, cost,
     cost_lo, cost_up, side_a, rows of the complete pool, reduced costs, count stored, splits, positions): splits the
-    splits admitted and the splits scored in the groups the rule scores, positions the values' places in the
-    enumeration; a field the mode does not fill is empty, or 0."""
+    splits admitted and the splits scored in the groups the rule scores and the groups the caps rule out, positions
+    the values' places in the enumeration; a field the mode does not fill is empty, or 0."""
     hi = min(2 * Q, n)
     width = max(hi, rows.shape[1], 1)
     T = A.shape[1]
-    g = np.empty(width, np.int64)
-    c = np.empty(width)
-    r = np.empty(T)
-    scr = (c, np.empty(width, np.int64), np.empty(width), r, np.empty(width, np.int64))
+    B = max(batch, 1)
+    if mode == _MODE_ROWS:
+        B = max(min(batch, rows.shape[0]), 1)
+    bat, scr, sscr = _batch_scratch(B, width, T, sk)
+    rb, ms, caps, res, mks = bat
+    stats = scr[6]
     cov = (Cc, sc, om, has_cov, g_c)
-    stats = np.zeros(2, np.int64)
-    if sk is not None:
-        gram, tabs = sk
-        Km = tabs[0]
-        kmax = tabs[1].shape[1]
-        sscr = (c, r, np.empty(tabs[2].shape[1]), np.empty(kmax), np.empty(kmax), np.empty(kmax), np.empty(kmax),
-                np.zeros(kmax, np.bool_), stats)
+    g = np.empty(width, np.int64)            # the group the mode reads
+    ge = np.empty(width, np.int64)           # the enumeration's next group
     stored = size if mode == _MODE_COLLECT else 0
     if mode == _MODE_ROWS:
         stored = rows.shape[0]
@@ -1207,24 +1445,75 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
     counts = np.zeros(edges.size, np.int64)
     out = 0
     total = 0
-    nseg = rows.shape[0] if mode == _MODE_ROWS else max(hi - 1, 0)
-    for seg in range(nseg):                  # a row of ``rows``, or a group size: m is fixed inside a segment
-        if mode == _MODE_ROWS:
-            m = 0
-            while m < rows.shape[1] and rows[seg, m] >= 0:
-                g[m] = rows[seg, m]
-                m += 1
-        else:
-            m = seg + 2
-            for i in range(m):
-                g[i] = i
-        while True:
-            if sk is not None:               # the rule's scorer, which scores a group of few splits whole
-                s, lo, up, mk = _score_group_skip(g, m, Q, A, Nu, w, use_w, W, sw, u, k1t, g_s, g_mu, gam, apart,
-                                                  sep, spend, tau, blocked, gram, tabs, sscr)
+    capped = prune and not has_cov and blocked >= 0.0 and (mode == 1 or mode == 2 or mode == 3
+                                                           or mode == _MODE_COLLECT)
+    th = 0.0                                 # the largest rigorous reduced cost the mode reads
+    if mode == 3:
+        th = edges[edges.size - 1] if edges.size else -np.inf
+    elif mode == _MODE_COLLECT:
+        th = thr
+    me = 2
+    nxt = 0
+    if mode == _MODE_ROWS:
+        more = rows.shape[0] > 0
+    else:
+        more = hi >= 2
+        if more:
+            ge[0] = 0
+            ge[1] = 1
+    while more:
+        nb = 0
+        while nb < B and more:               # the batch: the next groups, and each one's cap
+            if mode == _MODE_ROWS:
+                m = 0
+                while m < rows.shape[1] and rows[nxt, m] >= 0:
+                    rb[nb, m] = rows[nxt, m]
+                    m += 1
+                nxt += 1
+                more = nxt < rows.shape[0]
             else:
-                s, lo, up, mk = _score_group(g, m, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu,
-                                             gam, apart, sep, spend, tau, blocked, scr)
+                m = me
+                for j in range(m):
+                    rb[nb, j] = ge[j]
+                j = me - 1                   # the next group of this size, else the first of the next size
+                while j >= 0 and ge[j] == n - me + j:
+                    j -= 1
+                if j < 0:
+                    me += 1
+                    more = me <= hi
+                    if more:
+                        for i in range(me):
+                            ge[i] = i
+                else:
+                    ge[j] += 1
+                    for i in range(j + 1, me):
+                        ge[i] = ge[i - 1] + 1
+            ms[nb] = m
+            if capped:
+                S = sigma
+                C = abs(sigma)
+                for j in range(m):
+                    pj = pi[rb[nb, j]]
+                    S += pj
+                    C += abs(pj)
+                if mode == 1:
+                    caps[nb, 0] = _price_cap(S, C, min(bthr, -tol) if keep > 0 else -np.inf, scale, gam[m + 2])
+                else:
+                    caps[nb, 1] = _rc_cap(S, C, th, gam[m + 2], gwidth)
+            nb += 1
+        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,
+                     spend, tau, blocked, sk, scr, sscr)
+        for b in range(nb):
+            mk = mks[b]
+            if mk < 0:                       # ruled out by its cap: the mode would not read it
+                total += 1
+                continue
+            m = ms[b]
+            for j in range(m):
+                g[j] = rb[b, j]
+            s = res[b, 0]
+            lo = res[b, 1]
+            up = res[b, 2]
             if mode == _MODE_ROWS:
                 cost[total] = s
                 cost_lo[total] = lo
@@ -1273,16 +1562,6 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
                     if p < edges.size:
                         counts[p] += 1
             total += 1
-            if mode == _MODE_ROWS:
-                break
-            j = m - 1                        # the next group of this size, if any
-            while j >= 0 and g[j] == n - m + j:
-                j -= 1
-            if j < 0:
-                break
-            g[j] += 1
-            for i in range(j + 1, m):
-                g[i] = g[i - 1] + 1
     if mode == 3:
         for p in range(1, edges.size):
             counts[p] += counts[p - 1]
@@ -1305,23 +1584,24 @@ def _run_kernel(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
                 g_c, gam, apart, sep, spend, tau, blocked, G, Nt, sg, kapt, amt, eta, unit, skip, *, pi=_NO_VALUES,
                 sigma=0.0, scale=1.0, keep=1, tol=0.0, edges=_NO_VALUES, gwidth=0.0, thr=0.0, size=0):
     """:func:`_score_pass` from the scorer's arguments and :func:`_gram_args`'s eight values, each argument of the
-    type every caller passes it as, so that every streamed path calls one specialization for each value of ``sk``."""
+    type every caller passes it as, so that every streamed path calls one specialization for each value of ``sk``,
+    with the batch size :data:`SCORE_BATCH` and the pruning :data:`PRUNE_GROUPS` as they are at the call."""
     rows = np.ascontiguousarray(rows, dtype=np.int64)
     sk = _skip_data((G, Nt, sg, kapt, amt, eta, unit, skip), max(min(2 * Q, n), rows.shape[1], 1), Q, obj, has_cov)
     return _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s,
                        g_mu, g_c, gam, apart, sep, spend, tau, blocked, sk, np.ascontiguousarray(pi, dtype=float),
                        float(sigma), float(scale), int(keep), float(tol), np.ascontiguousarray(edges, dtype=float),
-                       float(gwidth), float(thr), int(size))
+                       float(gwidth), float(thr), int(size), int(SCORE_BATCH), bool(PRUNE_GROUPS))
 
 
 def _score_all(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
                apart, sep, spend, tau, blocked, N, *gram):
     """Every group of 2 to min(2Q, n) markets, ``N`` of them, as :func:`score_columns` lays a pool out: (members,
-    cost, cost_lo, cost_up, side_a, splits), :func:`_score_stored` with the rule's data (:func:`_skip_data`).
-    ``gram`` is :func:`_gram_args`'s."""
+    cost, cost_lo, cost_up, side_a, splits), :func:`_score_stored` with the rule's data (:func:`_skip_data`) and the
+    batch size :data:`SCORE_BATCH`. ``gram`` is :func:`_gram_args`'s."""
     sk = _skip_data(gram, max(min(2 * Q, n), 1), Q, obj, has_cov)
     return _score_stored(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c,
-                         gam, apart, sep, spend, tau, blocked, sk, int(N))
+                         gam, apart, sep, spend, tau, blocked, sk, int(N), int(SCORE_BATCH))
 
 
 def _prepare(Y, objective, weights, cov, cov_scales, cov_weights, width):
