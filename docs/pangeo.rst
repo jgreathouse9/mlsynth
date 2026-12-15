@@ -408,8 +408,18 @@ anticlustered strata (benchmarks/studies/supergeo/PANGEO_ROADMAP.md, phase 4b).
 
 Past the column limit the automatic design is a start, not the answer
 (``certify_past_column_limit=True``, the default). The root LP is solved by
-column generation with every pricing round one pass over the groups, scored as
-they are enumerated and never stored. Its Lagrangian bound :math:`L` and
+column generation with every pricing round one pass over the groups,
+enumerated and never stored. A pricing round keeps the groups of least
+reduced cost, so before it scores a group it takes, from the duals, the cost
+at or above which the group's reduced cost cannot be kept, and the
+split-skipping bound of the scoring step (below) rules the group out as soon
+as no split can cost less. The passes that sum the bound and keep the
+surviving groups do the same with the reduced costs they read. Each threshold
+charges the rounding of the reduced cost it stands for, so a pass reads the
+groups it would read scoring all of them. On 40 geos at :math:`Q=3` the first
+pricing round scored 2,319 splits for its 4.6 million groups, and the 11
+rounds took 6.1 s, against 34.9 s scoring every group. The root LP's
+Lagrangian bound :math:`L` and
 reduced costs :math:`\bar c_g` decide which groups can matter: a design with
 at least :math:`k` pairs costs at least :math:`L + \bar c_g` for each of its
 groups :math:`g` with :math:`\bar c_g > 0`, so every design that costs at most
@@ -642,7 +652,10 @@ therefore reaches the optimum of :eq:`mip` in three steps
    of 32 to 40 geos, one split a group was scored, of about ten admitted,
    and scoring took 0.31 to 0.34 of its former time; on seven :math:`Q=2`
    arms it took 0.62 to 0.66, from the stored pool's own compiled loop and
-   its cheaper calls.
+   its cheaper calls. The scorer then took 256 groups a call, binding the
+   arrays it reads once a batch instead of once a group: scoring took 0.57 to
+   0.63 of that time on the five :math:`Q=3` arms and 0.65 to 0.69 on the two
+   60-geo :math:`Q=2` arms.
 #. Bound. The LP relaxation of :eq:`mip` is solved by column generation: it
    starts from a few pairs and adds the pairs of negative reduced cost
    :math:`\bar c_G = c_G - \sum_{i\in G}\pi_i - \sigma` until none is left,
