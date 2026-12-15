@@ -504,10 +504,13 @@ def _traj(pos, m, c, A, Nu, w, use_w, W, sw, k1, g_s, g_mu, r):
     return s, _lo_at(s, e_r, e_mu, e_s, g_s), _up_at(s, e_r, e_s, g_s)
 
 
-@njit(cache=_CACHE)
+@njit(cache=_CACHE, inline="always")
 def _covterm(pos, m, c, Cc, sc, om, k1, g_c):
     """The weighted squared standardized difference of the halves' covariate means, computed as a combination of
-    the arm-centred covariates, and rigorous bounds on its exact value."""
+    the arm-centred covariates, and rigorous bounds on its exact value.
+
+    Inlined into the batch scorer (``inline="always"``), its one caller: compiled as its own function it took 0.12
+    to 0.19 s of the first stored pool's compile from an empty numba cache, with covariates or without."""
     M = Cc.shape[1]
     s = 0.0
     lo = 0.0
@@ -532,7 +535,7 @@ def _covterm(pos, m, c, Cc, sc, om, k1, g_c):
     return s, lo * (1.0 - g_c), up * (1.0 + g_c)
 
 
-@njit(cache=_CACHE)
+@njit(cache=_CACHE, inline="always")
 def _split_gap_ok(spend, g, m, mask, tau, c):
     """Whether the split of the group ``g[:m]`` (indices into ``spend``) whose positions set in ``mask`` are half A
     keeps its halves' spend within ``tau``: |S_A - S_B| <= tau (S_A + S_B). Each half's spend is summed in the
@@ -545,7 +548,11 @@ def _split_gap_ok(spend, g, m, mask, tau, c):
     threshold's addition each round once: the computed ratio is at most (1 + u)^2 (tau + gamma_m) /
     ((1 - u)(1 - gamma_m)) for an exact gap at most tau, below (tau + c)(1 - u), and the exact gap of an admitted
     split is at most (tau + c)(1 + u)^2 (1 + gamma_m) / (1 - u)^2 + gamma_m <= tau + 2c. A quotient in the
-    subnormal range is below every threshold, so its absolute rounding does not change the answer."""
+    subnormal range is below every threshold, so its absolute rounding does not change the answer.
+
+    Inlined into the batch scorer (``inline="always"``), and called from Python by :func:`split_meets_gap`:
+    compiled as its own function it took 0.14 to 0.20 s of the first stored pool's compile from an empty numba
+    cache, with a spend gap or without."""
     SA = 0.0
     SB = 0.0
     for p in range(m):
@@ -881,16 +888,25 @@ def _rc_cap(S, C, th, g, gw):
     return (q + 4.0 * _U * q) + _ETA
 
 
-@njit(cache=_CACHE)
+@njit(cache=_CACHE, inline="always")
 def _batch_scratch(B, width, T, sk):
     """The buffers of :func:`_score_batch` for batches of ``B`` groups of up to ``width`` markets over ``T`` periods:
     ``(batch, scratch, rule's scratch)``. The batch is (rb, ms, caps, res, mks), the caps infinite; the scratch is
-    (c, posA, cA, r, sel, gs, stats) and the rule's (c, r, v, QV, qa, qb, qx, done, want, gs, stats), of one entry
-    each where ``sk`` is None, so that the rule's scratch has one type with the rule and without it. ``stats`` counts
-    the splits admitted and scored in the groups the rule scores, and the groups the caps rule out."""
-    rb = np.zeros((B, width), np.int64)
+    (c, posA, cA, r, sel, gs, stats) and the rule's (c, r, v, QV, qa, qb, qx, done, want, gs, stats), or ``None``
+    where ``sk`` is None, where the scorer reads none of it. ``stats`` counts the splits admitted and scored in the
+    groups the rule scores, and the groups the caps rule out.
+
+    Inlined into both kernels (``inline="always"``), and allocated with the array types the stored pool's own
+    arrays already compile: the positions are int32, as a pool's members are, and the caps are filled in a loop,
+    not by ``np.full``. Each new (shape, dtype) of ``np.empty``, ``np.zeros`` or ``np.full`` compiles one more
+    implementation from an empty numba cache, and the rule's scratch, built where ``sk`` is None, compiled four
+    more: on 16 markets at Q = 2 the first stored pool's compile went from 4.0 s to 3.4 s, main's 3.3 s."""
+    rb = np.empty((B, width), np.int32)
     ms = np.zeros(B, np.int64)
-    caps = np.full((B, 2), np.inf)
+    caps = np.empty((B, 2))
+    for b in range(B):
+        caps[b, 0] = np.inf
+        caps[b, 1] = np.inf
     res = np.empty((B, 3))
     mks = np.zeros(B, np.int64)
     c = np.empty(width)
@@ -898,11 +914,10 @@ def _batch_scratch(B, width, T, sk):
     gs = np.empty(width, np.int64)
     stats = np.zeros(3, np.int64)
     scr = (c, np.empty(width, np.int64), np.empty(width), r, np.empty(width, np.int64), gs, stats)
-    kmax = 1
-    P = 1
-    if sk is not None:
-        kmax = sk[1][1].shape[1]
-        P = sk[1][2].shape[1]
+    if sk is None:
+        return (rb, ms, caps, res, mks), scr, None
+    kmax = sk[1][1].shape[1]
+    P = sk[1][2].shape[1]
     sscr = (c, r, np.empty(P), np.empty((B, kmax)), np.empty(kmax), np.empty(kmax), np.empty(kmax),
             np.zeros(kmax, np.bool_), np.zeros(B, np.bool_), gs, stats)
     return (rb, ms, caps, res, mks), scr, sscr

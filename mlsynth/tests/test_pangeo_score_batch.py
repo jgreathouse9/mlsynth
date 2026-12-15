@@ -449,3 +449,23 @@ def test_a_pricing_pass_rules_out_the_groups_priced_above_the_heap_s_bar_once_it
         on = S._pass(1, sc.n, *sc.args, pi, 0.0, 1.0, 1, 0.0, np.zeros(1), sc.gwidth)
     assert _results_equal(on, off) and on[0].size == 1
     assert on[-1][2] > 0 and off[-1][2] == 0
+
+
+@pytest.mark.parametrize("Q", [2, 3])
+def test_the_rule_s_scratch_is_built_only_where_the_rule_runs(Q):
+    # without the rule's data (every group at Q = 2) the scorer reads no rule scratch, so none is built: from an
+    # empty numba cache its arrays' types compiled four more numpy implementations into every stored pool at Q = 2.
+    # The positions are int32, a pool's members' type, and the caps start infinite
+    sc = _scorer(3, 9, 7, Q)
+    gram = sc.args[25:]
+    sk = C._skip_data(gram, sc.width, Q, 0, False)
+    assert (sk is None) == (Q == 2)
+    bat, scr, sscr = C._batch_scratch(5, sc.width, 7, sk)
+    rb, ms, caps, res, mks = bat
+    assert rb.shape == (5, sc.width) and rb.dtype == np.int32
+    assert caps.shape == (5, 2) and np.isposinf(caps).all()
+    assert len(scr) == 7 and scr[6].tolist() == [0, 0, 0]
+    if sk is None:
+        assert sscr is None
+    else:
+        assert len(sscr) == 11 and sscr[3].shape == (5, sk[1][1].shape[1]) and np.shares_memory(sscr[10], scr[6])

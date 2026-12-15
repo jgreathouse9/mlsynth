@@ -37069,3 +37069,21 @@ timeout = 900.0
   find = "                lo = _lo_at(s, te_r, te_mu, e_s, g_s)\n"
   replace = "                lo = s\n"
   models = "the rule's scorer takes a split's computed cost as its lower bound, without the rounding _traj charges, so its lower bounds are not the scorer's without the rule"
+
+  [[target.mutant]]
+  id = "the-stored-pool-builds-the-rule-s-scratch-without-the-rule"
+  find = "    if sk is None:\n        return (rb, ms, caps, res, mks), scr, None\n"
+  replace = "    if sk is None:\n        return (rb, ms, caps, res, mks), scr, (c, r, np.empty(1), np.empty((B, 1)), np.empty(1), np.empty(1), np.empty(1), np.zeros(1, np.bool_), np.zeros(B, np.bool_), gs, stats)\n"
+  models = "the rule's scratch built of one entry where the rule does not run, as before the change, whose array types compiled four more numpy implementations into every stored pool at Q = 2 from an empty cache"
+
+  [[target.mutant]]
+  id = "the-batch-positions-are-int64"
+  find = "    rb = np.empty((B, width), np.int32)\n"
+  replace = "    rb = np.zeros((B, width), np.int64)\n"
+  models = "the batch's positions allocated as int64 zeros, a two-dimensional type no other array of the stored pool has, compiled from an empty cache for that alone"
+
+  [[target.mutant]]
+  id = "the-reduced-cost-cap-left-unfilled"
+  find = "        caps[b, 0] = np.inf\n        caps[b, 1] = np.inf\n"
+  replace = "        caps[b, 0] = np.inf\n"
+  models = "the caps filled in a loop that misses the lower-bound cap, left as allocated, so a pool or pass without caps reads whatever the memory held as a cap and rules groups out"
