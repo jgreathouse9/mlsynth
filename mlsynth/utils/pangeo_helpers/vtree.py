@@ -150,6 +150,53 @@ gap, the four proved took 23.9 s against 31.1 s and 2.05 million nodes against 2
 at its node cap with the same bound 13% sooner; with the noise stop, 28.1 s against 40.4 s. Every design and bound
 was unchanged.
 
+Exchange dominance. Two disjoint groups :math:`G` and :math:`H` of a design can be exchanged for another split of
+their union into two groups of the pool, :math:`G'` and :math:`H'`: the design stays an exact cover of the same units
+by as many groups. When the upper bound of :math:`c(G') + c(H')` is below the lower bound of :math:`c(G) + c(H)`, the
+exchanged design costs strictly less, so no optimal design holds :math:`G` and :math:`H` together; the pair is
+flagged (:mod:`.exchange`, which finds the flags among the pairs the path budget leaves). The tree places no path
+that holds a flagged pair: a child's list leaves out the partners of the group just placed, and each list is drawn
+from its parent's, so no list holds a partner of a group above it.
+
+The flags keep every answer the tree gives. Take a design :math:`D` that costs less than the target the tree ends
+with, which is the lowest target it has had, and that the tree did not reach. :math:`D` has one path in the tree,
+through its groups that hold the units the nodes branch on, and the path ends at a node for one of these reasons. A
+bound, fixing or the path budget drops only designs at or past the target of the moment, so none of them ends it.
+The covered-set table ends it only below a node that covers the same units as an earlier node, at no lower cost;
+the design :math:`D''` that completes the earlier node as :math:`D` completes the later one costs no more than
+:math:`D`, and its path ended before :math:`D`'s did, inside the earlier node's subtree, which closed before the
+later node was placed. A flagged pair ends it only when :math:`D` holds one, and the exchanged design :math:`D'`
+costs strictly less. Ordered by cost and then by the moment its path ended, each step goes down, and there are
+finitely many designs, so the steps end at a design the tree reached. It costs no more than :math:`D`, so less than
+the target, which is at most the incumbent, the least design the tree reached: a contradiction, and no such
+:math:`D` exists. Nothing in the argument depends on the cut at which the flags were found or on the moment they
+were made, so flags made at any cut, at any point of the search, keep every answer; and so does dropping from the
+lists already on the tree's stack, at that point, the groups that form a flagged pair with a group above them.
+
+The flags cost time in proportion to the pairs they examine, from 0.3 to 12 million on the bench arms, and save it
+only where many pairs are dominated and the tree runs long enough to use them. The tree decides while it runs. Once
+its work reaches ``EXCHANGE_PROBE`` group visits per group, it draws ``EXCHANGE_SAMPLES`` pairs evenly over the pairs
+within the cut and counts those in budget and those dominated (:func:`.exchange.estimate`), and goes on only when a
+dominated pair was drawn, the dominated share of the in-budget pairs is at least ``EXCHANGE_SHARE``, and the
+in-budget pairs estimated are at most ``EXCHANGE_PAIRS_MAX``. The flags are then made in levels, level :math:`l` over
+the pairs whose positive reduced costs sum below the fraction ``EXCHANGE_LEVELS[l]`` of the cut: pairs near the cut
+are many and seldom on one path, since they leave the rest of the path little of the budget. A level is made from
+scratch, at the target of the moment, once the tree's work reaches ``EXCHANGE_RENT`` group visits per in-budget pair
+it is estimated to hold; when several are due at once, the highest of them is made, and a level that the next would
+replace before the work doubles is folded into the next (:func:`_xskip`), so a level kept is in use until the work at
+least doubles. So a tree that ends sooner pays nothing for a level, and one that runs on has done at least
+``EXCHANGE_RENT`` group visits per pair before it pays: at :math:`c` group visits' time per pair, a level adds at
+most :math:`c` / ``EXCHANGE_RENT`` to the time spent so far. When a level is made, the lists on the tree's stack lose
+the partners of the groups above them, and a path that holds a flagged pair is left (:func:`_xretro`); the lists
+built after are built with the flags. On threads, the rounds take the same steps between rounds, and each task
+replays its path from the root with the flags of the moment, so its lists are built with them. The estimate, the
+levels and the stack's filter run outside the tree's compiled code, in a C function the tree calls with the inputs
+registered for its run (:func:`_gate_entry`): a search whose gate never fires loads none of their kernels, and the
+call compiles nothing in any process, where a block in numba's object mode is compiled in each. On three
+GeoLift windows at Q = 2 whose proofs make the flags, the proof took 0.91, 0.41 and 0.40 of the time of the same tree
+without them (paired medians of 7 runs); the seasonal and Q = 3 arms of the bench draw an estimate that does not
+pass, and make none.
+
 Rigour. Groups are bounded on the lower bounds of their exact costs and designs kept on their upper bounds
 (:class:`.columns.ColumnPool`). Each reduced cost is a sum of at most ``2Q + 2`` terms, so its computed value lies
 within :math:`\\gamma_{2Q+2}` times the sum of the terms' magnitudes of the exact one; the bound subtracts that per
@@ -160,10 +207,13 @@ out, only when that lower end reaches the incumbent. ``test_pangeo_vtree.py`` ch
 rational arithmetic on inputs with levels to :math:`10^{15}` and differences to :math:`10^{-9}` of them. The path
 budget's sum is bounded below as a design's is (:func:`_budget_low`), and its threshold for a group's reduced cost
 above (:func:`_budget_cut`), so a group is dropped only when the exact sum reaches the target;
-``test_pangeo_vtree_budget.py`` checks both the same way. A tree that
-ends under its node cap has seen every design over the groups searched that could beat the incumbent, except designs
-below a node the table cut, each of which costs at least a design it has seen or pruned; so the least of its upper
-bound and the lowest design lower bound it reached is a rigorous lower bound on the optimum over those groups.
+``test_pangeo_vtree_budget.py`` checks both the same way. A flag
+rests on the same bounds: a pair is flagged only when the upper bound of the other split's summed upper costs is below
+the lower bound of the pair's summed lower costs (:mod:`.exchange`). A tree that ends under its node cap has seen
+every design over the groups searched that could beat the incumbent, except designs below a node the table cut and
+designs that hold a flagged pair, each of which costs at least a design it has seen or pruned (Exchange dominance,
+above); so the least of its upper bound and the lowest design lower bound it reached is a rigorous lower bound on the
+optimum over those groups.
 
 Measured from the optimum (one arm, 42 estimation periods, single-threaded), against the gated cover search: 24 s
 against 573 s on a 40-geo Q = 3 arm (41 thousand nodes against 48 million), 0.98 s against 12.6 s at 50 geos and
@@ -172,17 +222,24 @@ nodes in 105 s. Units are held in 64-bit words, any number of them.
 """
 from __future__ import annotations
 
+import ctypes
+import itertools
 from typing import Optional
 
 import numpy as np
 
-from ...exceptions import MlsynthConfigError, MlsynthDataError
+from ...exceptions import MlsynthConfigError, MlsynthDataError, MlsynthEstimationError
 from . import cover
 from .cover import gap_target as _gap_target
 from .cover import CoverSearch, P_DEPTH, P_INCUMBENT, P_NODES, P_ROOT_DONE, P_ROOT_TOTAL, P_TOTAL
 
 try:  # numba is the optional ``fast`` extra, as for :mod:`.cover`
+    import numba.experimental.function_type  # noqa: F401 - the data model of a function value (_gate_fn)
     from numba import njit
+    from numba.core import cgutils
+    from numba.core import types as _nbtypes
+    from numba.core.typing import signature as _nbsig
+    from numba.extending import intrinsic
     _NUMBA = True
 except ImportError:  # pragma: no cover - the suite runs with numba installed
     _NUMBA = False
@@ -258,6 +315,70 @@ _NO_RC = np.zeros(0)
 ROUND_TASKS = 32
 ROUND_CAP = 5000
 
+#: Exchange dominance (module docstring): once a search with a path budget has done ``EXCHANGE_PROBE`` group visits
+#: per group, the tree draws this many pairs evenly over the pairs of the top level (``EXCHANGE_LEVELS``) whose
+#: reduced costs fit the budget (:func:`_xdraw`); 0 searches without the flags. On eleven bench arms, 1,024 draws
+#: estimated the share of dominated pairs within 0.03 of the share over every pair.
+EXCHANGE_SAMPLES = 1024
+
+#: The flags are made only when at least this share of the drawn pairs that fit the budget is dominated. Over the
+#: in-budget pairs of the eleven bench arms' proofs from POPMUSIC's design, the share was 0.45 to 0.54 on four
+#: 32-market GeoLift windows at Q = 2, 0.20 on one at Q = 3, and 0.016 to 0.047 on seven seasonal panels, where the
+#: flags cost more time than they saved.
+EXCHANGE_SHARE = 0.2
+
+#: The flags are made in levels: level k over the pairs whose positive reduced costs sum below this fraction of the
+#: cut (:func:`_xcut`), each level from scratch, in increasing order. Pairs near the cut are many and seldom on a
+#: path, since they leave the rest of a path no room in the budget (module docstring, Exchange dominance).
+EXCHANGE_LEVELS = (0.5, 0.75)
+
+#: The tree searches without a level of the flags until its work reaches this many group visits per in-budget pair
+#: the level is estimated to hold, and makes the level then if it is still running. A tree that ends sooner pays
+#: nothing for it, and one that runs on has spent more than its cost before it starts to pay back. 0 makes every level
+#: as soon as the estimate passes. On three GeoLift windows at Q = 2 whose proofs make the flags, the proof's time
+#: against the same tree without them, paired medians of 7 runs with a probe of 1,000: 0.91, 0.41 and 0.40 at a rent
+#: of 10; 0.91, 0.42 and 0.39 at 15; 0.94, 0.41 and 0.43 at 20. The seasonal and Q = 3 arms of the bench draw an
+#: estimate that does not pass, and make none.
+EXCHANGE_RENT = 10.0
+
+#: The tree draws its estimate once its work reaches this many group visits per group of the search, so a tree that
+#: ends sooner pays nothing for it. 0 draws it before the first placement.
+EXCHANGE_PROBE = 1000.0
+
+#: The flags are not made when the in-budget pairs estimated exceed this many: they hold each flagged pair twice, in
+#: 32-bit entries, beside the pairs of one lowest unit while they are found, so this bounds their memory. The
+#: eleven bench arms held 0.29 to 11.5 million in-budget pairs.
+EXCHANGE_PAIRS_MAX = 2.0 ** 24
+
+#: No flagged pairs (:func:`_tree`).
+_NO_X = np.zeros(0, dtype=np.int32)
+
+#: The exchange gate of each serial tree that is running (:class:`_Gate`), by the token the tree holds
+#: (:func:`_gate_entry`). :func:`search` sets an entry for the tree's run and removes it when the tree returns, so the
+#: arrays cross into the tree's compiled code once, as its arguments, and the gate's call carries a token, a cut and
+#: the address of the tree's gate array.
+_GATES: dict = {}
+_GATE_TOKENS = itertools.count()
+
+#: The serial tree's gate array (``xa`` of :func:`_tree`), the int64 entries it shares with :func:`_gate_entry`: the
+#: gate's state, the work of its next step and the next level; the tree's work, nodes and depth; the stack entries a
+#: level's filter read (:func:`_xretro`); the sizes of a level's partner pointers and partners, and the addresses of
+#: the tree's arrays for them; the size of the tree's per-depth arrays and the addresses of its groups placed, open
+#: lists' offsets and sizes, candidate lists' offsets, positions and sizes, and marks; and the address and size of
+#: its open-group stack and of its candidate stack, which the tree grows, so it writes them at each step.
+(XA_STATE, XA_NEXT, XA_LEVEL, XA_WORK, XA_NODES, XA_DEPTH, XA_SEEN, XA_NPTR, XA_NIDX, XA_PTR, XA_IDX, XA_STACK,
+ XA_CHOSEN, XA_OFF, XA_NOPEN, XA_COFF, XA_CPOS, XA_NCAND, XA_MARK, XA_BUF, XA_NBUF, XA_CBUF, XA_NCBUF) = range(23)
+XA_SIZE = 23
+
+#: The tree's exchange state (``xio`` of :func:`_tree`), one float per entry: the draws, the share, the rent per pair,
+#: the work at which to draw and the most pairs (inputs); the work at which the estimate was drawn, the share and the
+#: in-budget pairs of the top level it estimated, the work and the nodes at which the last level of flags was made,
+#: the pairs it flagged and the levels made (outputs). The levels' fractions follow (inputs), then the work at which
+#: each is to be made (outputs). The works and nodes are -1, and the share and pairs NaN, until set.
+(X_DRAWS, X_SHARE, X_RENT, X_PROBE, X_PAIRS_MAX, X_EST_AT, X_EST_SHARE, X_EST_PAIRS, X_BUY_AT, X_BUY_NODES,
+ X_FLAGGED, X_LEVELS) = range(12)
+XIO_SIZE = 12
+
 
 
 def check_work_limit(name: str, value) -> Optional[int]:
@@ -278,6 +399,190 @@ def check_threads(name: str, value) -> Optional[int]:
     if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)) or value < 1:
         raise MlsynthConfigError(f"{name} must be a positive integer, or None for the serial tree; got {value!r}.")
     return int(value)
+
+
+def _exchange_settings():
+    """(``EXCHANGE_SAMPLES``, ``EXCHANGE_SHARE``, ``EXCHANGE_RENT``, ``EXCHANGE_PROBE``, ``EXCHANGE_PAIRS_MAX``,
+    ``EXCHANGE_LEVELS``) as a search takes them. Draws that are not a whole number from 0, a share outside [0, 1], a
+    rent, a probe or a most pairs that is not a finite number from 0, and levels that are not a nonempty tuple of
+    increasing numbers in (0, 1] raise :class:`~mlsynth.exceptions.MlsynthConfigError` naming the constant."""
+    samples, share, levels = EXCHANGE_SAMPLES, EXCHANGE_SHARE, EXCHANGE_LEVELS
+
+    def real(x):
+        return not isinstance(x, (bool, np.bool_)) and isinstance(x, (int, float, np.integer, np.floating))
+
+    if isinstance(samples, (bool, np.bool_)) or not isinstance(samples, (int, np.integer)) or samples < 0:
+        raise MlsynthConfigError(f"vtree.EXCHANGE_SAMPLES must be a non-negative integer; got {samples!r}.")
+    if not (real(share) and 0.0 <= share <= 1.0):
+        raise MlsynthConfigError(f"vtree.EXCHANGE_SHARE must be in [0, 1]; got {share!r}.")
+    for name in ("EXCHANGE_RENT", "EXCHANGE_PROBE", "EXCHANGE_PAIRS_MAX"):
+        x = globals()[name]
+        if not (real(x) and np.isfinite(x) and x >= 0.0):
+            raise MlsynthConfigError(f"vtree.{name} must be finite and non-negative; got {x!r}.")
+    if (not isinstance(levels, tuple) or not levels or not all(real(a) and 0.0 < a <= 1.0 for a in levels)
+            or any(b <= a for a, b in zip(levels, levels[1:]))):
+        raise MlsynthConfigError(f"vtree.EXCHANGE_LEVELS must be a nonempty tuple of increasing numbers in (0, 1]; "
+                                 f"got {levels!r}.")
+    return (int(samples), float(share), float(EXCHANGE_RENT), float(EXCHANGE_PROBE), float(EXCHANGE_PAIRS_MAX),
+            tuple(float(a) for a in levels))
+
+
+def _exchange_cut(best: float, rel: float, ab: float, base: float) -> float:
+    """The flags' cut (:func:`_xcut`) at the gap target of the incumbent ``best`` and the path budget's ``base``."""
+    return float(_xcut(float(_gap_target(float(best), float(rel), float(ab))), float(base)))
+
+
+def _exchange_io(settings, groups: int) -> np.ndarray:
+    """The tree's exchange state (``xio`` of :func:`_tree`) for a search with a path budget over ``groups`` groups
+    under ``settings`` (:func:`_exchange_settings`): the inputs set, the outputs cleared."""
+    samples, share, rent, probe, pairs_max, levels = settings
+    xio = np.full(XIO_SIZE + 2 * len(levels), -1.0)
+    xio[X_DRAWS], xio[X_SHARE], xio[X_RENT] = float(samples), share, rent
+    xio[X_PROBE], xio[X_PAIRS_MAX] = probe * float(groups), pairs_max
+    xio[X_EST_SHARE] = xio[X_EST_PAIRS] = np.nan
+    xio[X_FLAGGED] = xio[X_LEVELS] = 0.0
+    xio[XIO_SIZE:XIO_SIZE + len(levels)] = levels
+    return xio
+
+
+def _gate_step(mem, gm, rcp, clo, cup, n: int, cut: float, xio, xrb, xs: int, xlv: int, work: int, nodes: int, xptr,
+               xidx):
+    """One step of the exchange gate (module docstring, Exchange dominance) at the work ``work`` and the cut ``cut``
+    (:func:`_xcut`), the same for the serial tree (:func:`_gate_entry`) and the round schedule (:func:`_rounds`): in
+    state ``xs`` 0 the estimate (:func:`_xplan`), and then, in state 1 with the work at the next level's due
+    (``xrb[xlv]``), the highest level due (:func:`_xmake`). Each kernel finds the groups' lowest units from ``mem``
+    itself (:func:`_xlowest`), so a search whose gate never fires never computes them, and a gate whose estimate
+    does not pass loads one compiled kernel from the cache, not two.
+
+    Returns (the state: 1 waits for a level, 3 goes no further; the work of its next step; the next level; partner
+    pointers; partners), the last two ``xptr`` and ``xidx`` when no level is made."""
+    xs, xlv, xnext = int(xs), int(xlv), _WORK_NONE
+    if xs == 0:
+        xs = 3
+        if _xplan(mem, gm, rcp, clo, cup, int(n), float(cut), xio, int(work), xrb):
+            xs = 1
+    if xs == 1:
+        xnext = int(xrb[xlv])
+        if work >= xnext:
+            xlv, xptr, xidx = _xmake(mem, gm, rcp, clo, cup, int(n), float(cut), xio, xrb, xlv, int(work),
+                                     int(nodes))
+            xs, xnext = (1, int(xrb[xlv])) if xlv < xrb.size else (3, _WORK_NONE)
+    return xs, int(xnext), int(xlv), xptr, xidx
+
+
+class _Gate:
+    """A serial tree's exchange gate while the tree runs (``_GATES``, :func:`_gate_entry`): the members, masks,
+    positive reduced costs, lower and upper costs and units of the tree's groups, its exchange state ``xio`` and its
+    levels' dues ``xrb``; the partner lists of a level made at the last step, held until the tree has made room for
+    them (``pending``); and what a step raised (``error``), which :func:`search` raises once the tree has stopped."""
+
+    __slots__ = ("mem", "gm", "rcp", "clo", "cup", "n", "xio", "xrb", "pending", "error")
+
+    def __init__(self, mem, gm, rcp, clo, cup, n: int, xio):
+        self.mem, self.gm, self.rcp, self.clo, self.cup, self.n, self.xio = mem, gm, rcp, clo, cup, int(n), xio
+        self.xrb = np.empty((xio.size - XIO_SIZE) // 2, dtype=np.int64)
+        self.pending = self.error = None
+
+
+def _at(addr, size, ctype):
+    """``size`` entries of ``ctype`` from the address ``addr``, as an array over that memory: the tree's, which it
+    keeps while it waits on the gate."""
+    return np.ctypeslib.as_array((ctype * int(size)).from_address(int(addr)))
+
+
+def _gate_run(gate: _Gate, mode: int, cut: float, addr: int) -> int:
+    """The work of :func:`_gate_entry` on the gate ``gate`` and the tree's gate array at ``addr``."""
+    xa = _at(addr, XA_SIZE, ctypes.c_int64)
+    if mode == 1:                              # the lists of the level made at the last step, into the tree's arrays
+        ptr, idx = gate.pending
+        gate.pending = None
+        _at(xa[XA_PTR], ptr.size, ctypes.c_int64)[:] = ptr
+        if idx.size:
+            _at(xa[XA_IDX], idx.size, ctypes.c_int32)[:] = idx
+        return 0
+    lv = int(xa[XA_LEVEL])
+    xs, xnext, xlv, ptr, idx = _gate_step(gate.mem, gate.gm, gate.rcp, gate.clo, gate.cup, gate.n, cut, gate.xio,
+                                          gate.xrb, int(xa[XA_STATE]), lv, int(xa[XA_WORK]), int(xa[XA_NODES]), _NONE,
+                                          _NO_X)
+    xa[XA_STATE], xa[XA_NEXT] = xs, xnext
+    if xlv == lv:
+        return 0
+    i64, D1 = ctypes.c_int64, int(xa[XA_STACK])
+    d, seen = _xretro(int(xa[XA_DEPTH]), _at(xa[XA_CHOSEN], D1, i64), _at(xa[XA_BUF], xa[XA_NBUF], i64),
+                      _at(xa[XA_OFF], D1, i64), _at(xa[XA_NOPEN], D1, i64), _at(xa[XA_CBUF], xa[XA_NCBUF], i64),
+                      _at(xa[XA_COFF], D1, i64), _at(xa[XA_CPOS], D1, i64), _at(xa[XA_NCAND], D1, i64), ptr, idx,
+                      _at(xa[XA_MARK], gate.gm.shape[0], ctypes.c_uint8))
+    xa[XA_LEVEL], xa[XA_DEPTH], xa[XA_SEEN], xa[XA_NPTR], xa[XA_NIDX] = xlv, d, seen, ptr.size, idx.size
+    gate.pending = (ptr, idx)
+    return 1
+
+
+def _gate_entry(token: int, mode: int, cut: float, addr: int) -> int:
+    """The exchange gate of a serial tree that is running (:func:`_tree`), which the tree's compiled code calls as a
+    C function (``_GATE_ADDR``, :func:`_gate_fn`) with its token, a mode, its cut (:func:`_xcut`) and the address of
+    its gate array (``XA_*``), and waits on. Mode 0 takes a step of the gate (:func:`_gate_step`) on the gate
+    registered under ``token`` (``_GATES``), at the state, level, work and nodes in the array, and writes the state,
+    the work of its next step and the level back. When the step makes a level, it brings the tree's stack under the
+    level's flags (:func:`_xretro`, on the tree's arrays at the addresses the array holds), writes the depth to go on
+    from, the entries read and the sizes of the level's partner pointers and partners, holds the two lists, and
+    returns 1: the tree then allocates arrays of those sizes and calls with mode 1, which copies the lists into
+    them. Otherwise it returns 0.
+
+    Returns -1 when nothing is registered under ``token``, and when a step raises, an interrupt included: the error
+    is kept on the gate, the tree stops, and :func:`search` raises it. An exception that left this function would
+    be printed by ctypes and lost.
+
+    The gate runs outside the tree's compiled code because numba compiles a jitted callee into its caller: the
+    gate's kernels compiled into the tree took the first search on a fresh cache from 8 to 9 s to 23 to 27 s.
+    Outside, they compile on their own, with their own cache entries, only once a gate fires, and a search whose
+    gate never fires loads none of them. The call costs microseconds, once for the estimate and at most twice per
+    level. It is a C function, not a block in numba's object mode: numba does not cache lifted code, an object-mode
+    block included (``LiftedCode.can_cache`` is False in ``numba/core/dispatcher.py``, numba 0.68.1), so such a
+    block is compiled in every process the first time it runs, on a warm cache as on a cold one: 0.106 s at the
+    first gate of each process, measured. The tree's call through the function's address compiles nothing, and is
+    cached with the tree."""
+    gate = _GATES.get(token)
+    if gate is None:
+        return -1
+    try:
+        return _gate_run(gate, mode, cut, addr)
+    except BaseException as exc:  # an interrupt included: the tree stops, and search raises it
+        gate.error = exc
+        return -1
+
+
+#: :func:`_gate_entry` as a C function of (token, mode, cut, address of the gate array) returning a code, and the
+#: address of that function, which the serial tree is handed (``gaddr`` of :func:`_tree`).
+_GATE_C = ctypes.CFUNCTYPE(ctypes.c_int64, ctypes.c_int64, ctypes.c_int64, ctypes.c_double, ctypes.c_int64)
+_GATE_ENTRY = _GATE_C(_gate_entry)
+_GATE_ADDR = ctypes.cast(_GATE_ENTRY, ctypes.c_void_p).value
+
+if _NUMBA:
+    _GATE_TYPE = _nbtypes.FunctionType(_nbsig(_nbtypes.int64, _nbtypes.int64, _nbtypes.int64, _nbtypes.float64,
+                                              _nbtypes.int64))
+
+    @intrinsic
+    def _gate_fn(typingctx, addr):  # pragma: no cover - runs when the tree compiles
+        """The gate's entry (:func:`_gate_entry`) as a function the compiled tree calls, from the address ``addr`` of
+        its C function: a function value with that C address, as numba holds one for a ``cfunc``, so the call is an
+        indirect call through the address."""
+        def codegen(context, builder, sig, args):
+            fn = cgutils.create_struct_proxy(_GATE_TYPE)(context, builder)
+            fn.c_addr = builder.inttoptr(args[0], context.get_value_type(_nbtypes.voidptr))
+            return fn._getvalue()
+        return _nbsig(_GATE_TYPE, addr), codegen
+else:  # pragma: no cover - the suite runs with numba installed
+    def _gate_fn(addr):
+        return _gate_entry
+
+
+def _exchange_off():
+    """The exchange arguments of a tree without the gate or flags (:func:`_tree`): a state with no draws, no partner
+    lists, no gate token, and the gate's address."""
+    xio = np.full(XIO_SIZE, -1.0)
+    xio[X_DRAWS] = xio[X_FLAGGED] = xio[X_LEVELS] = 0.0
+    xio[X_EST_SHARE] = xio[X_EST_PAIRS] = np.nan
+    return xio, _NONE, _NO_X, -1, _GATE_ADDR
 
 
 def _step_rules():
@@ -821,10 +1126,759 @@ def _grow(tkey, tdep, tval):  # pragma: no cover - compiled; tested directly
     return nk, nd, nv
 
 
+# Exchange dominance (module docstring). The kernels are here, not in :mod:`.exchange`, which wraps them, because
+# the tree calls them while it runs: numba keys a function's cached code on the file that defines it, so a kernel the
+# tree called from another file could be served stale after that file changed, and the tree with it.
+
+_XM = np.uint64(0x9E3779B97F4A7C15)
+_XSEED = np.uint64(0x632BE59BD9B4E019)
+
+#: Pairs of one bucket of the flags (:func:`_xflag`): the bucket's rows and its table, twice as many slots as rows,
+#: each slot a key's words and a bound, stay in cache.
+_XBUCKET = 4096
+
+
+@njit(cache=_CACHE)
+def _xwork(x):  # pragma: no cover - compiled; tested directly
+    """The work count at or above ``x``: 0 from x at or below 0, at most the largest count the kernel holds."""
+    if not x < 9.0e18:
+        return np.int64(_WORK_NONE)
+    if x <= 0.0:
+        return np.int64(0)
+    return np.int64(np.ceil(x))
+
+
+@njit(cache=_CACHE)
+def _xcut(tgt, base):  # pragma: no cover - compiled; checked through _exchange_cut
+    """A double at or above ``tgt - base``: two groups whose positive reduced costs sum to it or more put every
+    design through them at ``tgt`` or past it (module docstring, Path budget), so the flags need no pair beyond it.
+    +inf when ``tgt`` is +inf or ``base`` -inf, -inf when ``tgt`` is -inf."""
+    if tgt == np.inf or base == -np.inf:
+        return np.inf
+    if tgt == -np.inf:
+        return -np.inf
+    return (tgt - base) + 4.0 * _U * (abs(tgt) + abs(base)) + _ETA
+
+
+@njit(cache=_CACHE)
+def _xlowest(mem):  # pragma: no cover - compiled; checked through exchange.lowest_units
+    """Each group's lowest unit, from members padded with -1 (-1 for a group with no unit)."""
+    C, W = mem.shape
+    out = np.empty(C, dtype=np.int64)
+    for j in range(C):
+        lo = -1
+        for w in range(W):
+            u = mem[j, w]
+            if u >= 0 and (lo < 0 or u < lo):
+                lo = u
+        out[j] = lo
+    return out
+
+
+@njit(cache=_CACHE)
+def _xorder(r):  # pragma: no cover - compiled; tested directly
+    """The stable ascending order of ``r`` (no NaN), signed zeros equal: numpy's ``argsort(kind="stable")``. A
+    least-significant-digit radix sort of the doubles' bits, 8 bits a pass: adding +0.0 makes -0.0 +0.0, flipping a
+    negative's bits and setting a positive's sign bit makes the unsigned order the numeric one, the eight passes'
+    counts are taken in one read, and a pass whose digit every key shares is skipped, since it would only copy the
+    order. Each pass moves the keys with the order, so it reads them in sequence. On the bench arms' reduced costs it
+    took 0.2 to 0.5 of the time of numba's merge sort, which takes K log K steps."""
+    K = r.size
+    top = np.uint64(1) << np.uint64(63)
+    bits = (r + 0.0).view(np.uint64)
+    key = np.empty(K, np.uint64)
+    cnt = np.zeros((8, 257), np.int64)
+    for i in range(K):
+        b = bits[i]
+        k = ~b if b & top else b | top
+        key[i] = k
+        for d in range(8):
+            cnt[d, np.int64((k >> np.uint64(8 * d)) & np.uint64(255)) + 1] += 1
+    idx = np.arange(K)
+    k2 = np.empty(K, np.uint64)
+    i2 = np.empty(K, np.int64)
+    for d in range(8):
+        if K == 0 or cnt[d, 1:].max() == K:
+            continue
+        for v in range(256):
+            cnt[d, v + 1] += cnt[d, v]
+        sh = np.uint64(8 * d)
+        for i in range(K):
+            v = np.int64((key[i] >> sh) & np.uint64(255))
+            q = cnt[d, v]
+            cnt[d, v] += 1
+            k2[q] = key[i]
+            i2[q] = idx[i]
+        key, k2 = k2, key
+        idx, i2 = i2, idx
+    return idx
+
+
+@njit(cache=_CACHE)
+def _xhash1(k):  # pragma: no cover - compiled; checked through exchange.partners
+    """A hash of a one-word mask."""
+    h = _XSEED ^ k
+    h = (h ^ (h >> np.uint64(31))) * _XM
+    return h ^ (h >> np.uint64(29))
+
+
+@njit(cache=_CACHE)
+def _xhashw(rec, p, W):  # pragma: no cover - compiled; checked through exchange.partners
+    """A hash of the first W words of row p of ``rec``."""
+    h = _XSEED
+    for w in range(W):
+        h ^= rec[p, w]
+        h = (h ^ (h >> np.uint64(31))) * _XM
+    return h ^ (h >> np.uint64(29))
+
+
+@njit(cache=_CACHE)
+def _xbyu(rcp, lowu, n):  # pragma: no cover - compiled; checked through exchange.partners
+    """The groups by lowest unit, each unit's in ascending reduced cost: ``(start, groups)``, unit u's
+    ``groups[start[u]:start[u + 1]]``."""
+    K = rcp.size
+    order = _xorder(rcp)
+    cntu = np.zeros(n + 1, np.int64)
+    for i in range(K):
+        cntu[lowu[i] + 1] += 1
+    for u in range(n):
+        cntu[u + 1] += cntu[u]
+    byu = np.empty(K, np.int64)
+    fill = cntu[:-1].copy()
+    for t in range(K):
+        i = order[t]
+        byu[fill[lowu[i]]] = i
+        fill[lowu[i]] += 1
+    return cntu, byu
+
+
+@njit(cache=_CACHE)
+def _xreach(Br, nb, lim):  # pragma: no cover - compiled; checked through exchange.partners
+    """The first e of the ascending ``Br[:nb]`` whose entries are all below ``lim`` (all of them when ``lim`` is
+    NaN, as a scan that stops at the first entry at or above it)."""
+    lo, hi = 0, nb
+    while lo < hi:
+        mid = (lo + hi) >> 1
+        if not Br[mid] >= lim:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+
+@njit(cache=_CACHE)
+def _xflag(gm, rcp, clo, cup, lowu, n, cut):  # pragma: no cover - compiled; checked through exchange.partners
+    """The in-budget pairs, their unions and the flagged pairs (:mod:`.exchange`, Flags): ``(pairs, unions,
+    flagged, first groups, second groups)``, from :func:`_xflag1` for masks of one word and :func:`_xflagw` for
+    more, with buckets of ``_XBUCKET`` pairs."""
+    if gm.shape[1] == 1:
+        return _xflag1(gm, rcp, clo, cup, lowu, n, cut, _XBUCKET)
+    return _xflagw(gm, rcp, clo, cup, lowu, n, cut, _XBUCKET)
+
+
+@njit(cache=_CACHE)
+def _xflag1(gm, rcp, clo, cup, lowu, n, cut, bucket):  # pragma: no cover - compiled; checked through _xflag
+    """:func:`_xflag` for masks of one word, with buckets of ``bucket`` pairs (:mod:`.exchange`, Flags). The groups
+    are taken one lowest unit at a time, from the highest down, each paired with the groups whose lowest unit is
+    above, held in ascending order of reduced cost as one array per field (masks, groups, reduced and upper and
+    lower costs), so the scan reads them in sequence and ends at the cut found by bisection. Each pair is written as
+    one row of four words, union, groups, upper and lower bound of the summed costs, whether it is disjoint or not,
+    and kept by moving past it only when it is, so the scan does not branch on the test. A unit's rows are moved to
+    buckets by the top bits of their union's hash, each bucket's unions found in a table of twice its rows, emptied
+    by zeroing (a union is never zero), and the flagged pairs written the same way, kept when beaten."""
+    K = gm.shape[0]
+    cntu, byu = _xbyu(rcp, lowu, n)
+    Bi = np.empty(K, np.uint64)
+    Br = np.empty(K)
+    Bg = np.empty(K, np.uint64)
+    Bu = np.empty(K)
+    Bl = np.empty(K)
+    Ti = np.empty(K, np.uint64)
+    Tr = np.empty(K)
+    Tg = np.empty(K, np.uint64)
+    Tu = np.empty(K)
+    Tl = np.empty(K)
+    nb = 0
+    cap = 1024
+    rec = np.empty((cap, 4), np.uint64)        # a unit's pairs: union, i | j << 32, upper, lower (as doubles)
+    srec = np.empty((cap, 4), np.uint64)       # the same, by bucket
+    tk = np.zeros(2, np.uint64)
+    tv = np.empty(2)
+    slot = np.empty(2, np.int64)
+    di = np.empty(1024, np.int32)
+    dj = np.empty(1024, np.int32)
+    nd = 0
+    pairs = 0
+    unions = 0
+    m32 = np.uint64(0xFFFFFFFF)
+    for u in range(n - 1, -1, -1):
+        a0, a1 = cntu[u], cntu[u + 1]
+        if a1 > a0 and nb > 0:
+            npair = 0
+            for ai in range(a0, a1):
+                i = byu[ai]
+                e = _xreach(Br, nb, cut - rcp[i])
+                if npair + e > cap:
+                    cap = max(2 * cap, npair + e)
+                    x = np.empty((cap, 4), np.uint64)
+                    x[:npair] = rec[:npair]
+                    rec = x
+                    srec = np.empty((cap, 4), np.uint64)
+                recf = rec.view(np.float64)
+                gi = gm[i, 0]
+                ci = cup[i]
+                li = clo[i]
+                aci = abs(ci)
+                ali = abs(li)
+                iu = np.uint64(i)
+                for bt in range(e):
+                    g = Bg[bt]
+                    cj = Bu[bt]
+                    lj = Bl[bt]
+                    rec[npair, 0] = gi | g
+                    rec[npair, 1] = iu | (Bi[bt] << np.uint64(32))
+                    recf[npair, 2] = _up(ci + cj, aci + abs(cj), 2)
+                    recf[npair, 3] = _low(li + lj, ali + abs(lj), 2)
+                    npair += np.int64((gi & g) == np.uint64(0))
+            pairs += npair
+            if npair > 0:
+                bits = 0
+                while (npair >> bits) > bucket:
+                    bits += 1
+                nbk = 1 << bits
+                start = np.zeros(nbk + 1, np.int64)
+                if bits > 0:                   # buckets by the top bits of the union's hash
+                    sh = np.uint64(64 - bits)
+                    for p in range(npair):
+                        start[np.int64(_xhash1(rec[p, 0]) >> sh) + 1] += 1
+                    for b in range(nbk):
+                        start[b + 1] += start[b]
+                    pos = start[:-1].copy()
+                    for p in range(npair):
+                        bk = np.int64(_xhash1(rec[p, 0]) >> sh)
+                        q = pos[bk]
+                        pos[bk] += 1
+                        for c in range(4):
+                            srec[q, c] = rec[p, c]
+                    R = srec
+                else:
+                    start[1] = npair
+                    R = rec
+                Rf = R.view(np.float64)
+                if nd + npair > di.size:
+                    dn = max(2 * di.size, nd + npair)
+                    y1 = np.empty(dn, np.int32)
+                    y1[:nd] = di[:nd]
+                    di = y1
+                    y2 = np.empty(dn, np.int32)
+                    y2[:nd] = dj[:nd]
+                    dj = y2
+                for b in range(nbk):
+                    s0, s1 = start[b], start[b + 1]
+                    cnt = s1 - s0
+                    if cnt == 0:
+                        continue
+                    need = 2
+                    while need < 2 * cnt:
+                        need *= 2
+                    if need > tk.size:
+                        tk = np.zeros(need, np.uint64)
+                        tv = np.empty(need)
+                    else:
+                        tk[:need] = 0
+                    if slot.size < cnt:
+                        slot = np.empty(2 * cnt, np.int64)
+                    msk = np.uint64(need - 1)
+                    for p in range(s0, s1):   # each union's least upper bound over its pairs
+                        kk = R[p, 0]
+                        s = np.int64(_xhash1(kk) & msk)
+                        while tk[s] != np.uint64(0) and tk[s] != kk:
+                            s = np.int64((np.uint64(s) + np.uint64(1)) & msk)
+                        up = Rf[p, 2]
+                        if tk[s] == np.uint64(0):
+                            tk[s] = kk
+                            tv[s] = up
+                            unions += 1
+                        elif up < tv[s]:
+                            tv[s] = up
+                        slot[p - s0] = s
+                    for p in range(s0, s1):   # a pair whose lower bound is above it is beaten
+                        ij = R[p, 1]
+                        di[nd] = np.int32(ij & m32)
+                        dj[nd] = np.int32(ij >> np.uint64(32))
+                        nd += np.int64(tv[slot[p - s0]] < Rf[p, 3])
+        if a1 > a0:                            # this unit's groups join B, merged in ascending reduced cost
+            x0 = 0
+            y = a0
+            t = 0
+            while x0 < nb or y < a1:
+                if y >= a1 or (x0 < nb and Br[x0] <= rcp[byu[y]]):
+                    Ti[t] = Bi[x0]
+                    Tr[t] = Br[x0]
+                    Tg[t] = Bg[x0]
+                    Tu[t] = Bu[x0]
+                    Tl[t] = Bl[x0]
+                    x0 += 1
+                else:
+                    g2 = byu[y]
+                    Ti[t] = np.uint64(g2)
+                    Tr[t] = rcp[g2]
+                    Tg[t] = gm[g2, 0]
+                    Tu[t] = cup[g2]
+                    Tl[t] = clo[g2]
+                    y += 1
+                t += 1
+            nb = t
+            Bi, Ti = Ti, Bi
+            Br, Tr = Tr, Br
+            Bg, Tg = Tg, Bg
+            Bu, Tu = Tu, Bu
+            Bl, Tl = Tl, Bl
+    return pairs, unions, nd, di[:nd].copy(), dj[:nd].copy()
+
+
+@njit(cache=_CACHE)
+def _xflagw(gm, rcp, clo, cup, lowu, n, cut, bucket):  # pragma: no cover - compiled; checked through _xflag
+    """:func:`_xflag1` for masks of any width W: the masks held as rows of W words, a pair's row the W words of its
+    union then its groups, upper and lower bound, and a table slot empty when all its words are zero."""
+    K, W = gm.shape
+    RW = W + 3
+    cntu, byu = _xbyu(rcp, lowu, n)
+    Bi = np.empty(K, np.uint64)
+    Br = np.empty(K)
+    Bg = np.empty((K, W), np.uint64)
+    Bu = np.empty(K)
+    Bl = np.empty(K)
+    Ti = np.empty(K, np.uint64)
+    Tr = np.empty(K)
+    Tg = np.empty((K, W), np.uint64)
+    Tu = np.empty(K)
+    Tl = np.empty(K)
+    nb = 0
+    cap = 1024
+    rec = np.empty((cap, RW), np.uint64)
+    srec = np.empty((cap, RW), np.uint64)
+    tk = np.zeros((2, W), np.uint64)
+    tv = np.empty(2)
+    slot = np.empty(2, np.int64)
+    di = np.empty(1024, np.int32)
+    dj = np.empty(1024, np.int32)
+    nd = 0
+    pairs = 0
+    unions = 0
+    m32 = np.uint64(0xFFFFFFFF)
+    for u in range(n - 1, -1, -1):
+        a0, a1 = cntu[u], cntu[u + 1]
+        if a1 > a0 and nb > 0:
+            npair = 0
+            for ai in range(a0, a1):
+                i = byu[ai]
+                e = _xreach(Br, nb, cut - rcp[i])
+                if npair + e > cap:
+                    cap = max(2 * cap, npair + e)
+                    x = np.empty((cap, RW), np.uint64)
+                    x[:npair] = rec[:npair]
+                    rec = x
+                    srec = np.empty((cap, RW), np.uint64)
+                recf = rec.view(np.float64)
+                ci = cup[i]
+                li = clo[i]
+                aci = abs(ci)
+                ali = abs(li)
+                iu = np.uint64(i)
+                for bt in range(e):
+                    cj = Bu[bt]
+                    lj = Bl[bt]
+                    clash = np.uint64(0)
+                    for w in range(W):
+                        g = Bg[bt, w]
+                        rec[npair, w] = gm[i, w] | g
+                        clash |= gm[i, w] & g
+                    rec[npair, W] = iu | (Bi[bt] << np.uint64(32))
+                    recf[npair, W + 1] = _up(ci + cj, aci + abs(cj), 2)
+                    recf[npair, W + 2] = _low(li + lj, ali + abs(lj), 2)
+                    npair += np.int64(clash == np.uint64(0))
+            pairs += npair
+            if npair > 0:
+                bits = 0
+                while (npair >> bits) > bucket:
+                    bits += 1
+                nbk = 1 << bits
+                start = np.zeros(nbk + 1, np.int64)
+                if bits > 0:
+                    sh = np.uint64(64 - bits)
+                    for p in range(npair):
+                        start[np.int64(_xhashw(rec, p, W) >> sh) + 1] += 1
+                    for b in range(nbk):
+                        start[b + 1] += start[b]
+                    pos = start[:-1].copy()
+                    for p in range(npair):
+                        bk = np.int64(_xhashw(rec, p, W) >> sh)
+                        q = pos[bk]
+                        pos[bk] += 1
+                        for c in range(RW):
+                            srec[q, c] = rec[p, c]
+                    R = srec
+                else:
+                    start[1] = npair
+                    R = rec
+                Rf = R.view(np.float64)
+                if nd + npair > di.size:
+                    dn = max(2 * di.size, nd + npair)
+                    y1 = np.empty(dn, np.int32)
+                    y1[:nd] = di[:nd]
+                    di = y1
+                    y2 = np.empty(dn, np.int32)
+                    y2[:nd] = dj[:nd]
+                    dj = y2
+                for b in range(nbk):
+                    s0, s1 = start[b], start[b + 1]
+                    cnt = s1 - s0
+                    if cnt == 0:
+                        continue
+                    need = 2
+                    while need < 2 * cnt:
+                        need *= 2
+                    if need > tv.size:
+                        tk = np.zeros((need, W), np.uint64)
+                        tv = np.empty(need)
+                    else:
+                        tk[:need] = 0
+                    if slot.size < cnt:
+                        slot = np.empty(2 * cnt, np.int64)
+                    msk = np.uint64(need - 1)
+                    for p in range(s0, s1):
+                        s = np.int64(_xhashw(R, p, W) & msk)
+                        while True:
+                            empty = True
+                            same = True
+                            for w in range(W):
+                                if tk[s, w] != np.uint64(0):
+                                    empty = False
+                                if tk[s, w] != R[p, w]:
+                                    same = False
+                            if empty or same:
+                                break
+                            s = np.int64((np.uint64(s) + np.uint64(1)) & msk)
+                        up = Rf[p, W + 1]
+                        if empty:
+                            for w in range(W):
+                                tk[s, w] = R[p, w]
+                            tv[s] = up
+                            unions += 1
+                        elif up < tv[s]:
+                            tv[s] = up
+                        slot[p - s0] = s
+                    for p in range(s0, s1):
+                        ij = R[p, W]
+                        di[nd] = np.int32(ij & m32)
+                        dj[nd] = np.int32(ij >> np.uint64(32))
+                        nd += np.int64(tv[slot[p - s0]] < Rf[p, W + 2])
+        if a1 > a0:
+            x0 = 0
+            y = a0
+            t = 0
+            while x0 < nb or y < a1:
+                if y >= a1 or (x0 < nb and Br[x0] <= rcp[byu[y]]):
+                    Ti[t] = Bi[x0]
+                    Tr[t] = Br[x0]
+                    for w in range(W):
+                        Tg[t, w] = Bg[x0, w]
+                    Tu[t] = Bu[x0]
+                    Tl[t] = Bl[x0]
+                    x0 += 1
+                else:
+                    g2 = byu[y]
+                    Ti[t] = np.uint64(g2)
+                    Tr[t] = rcp[g2]
+                    for w in range(W):
+                        Tg[t, w] = gm[g2, w]
+                    Tu[t] = cup[g2]
+                    Tl[t] = clo[g2]
+                    y += 1
+                t += 1
+            nb = t
+            Bi, Ti = Ti, Bi
+            Br, Tr = Tr, Br
+            Bg, Tg = Tg, Bg
+            Bu, Tu = Tu, Bu
+            Bl, Tl = Tl, Bl
+    return pairs, unions, nd, di[:nd].copy(), dj[:nd].copy()
+
+
+@njit(cache=_CACHE)
+def _xlists(K, di, dj):  # pragma: no cover - compiled; checked through exchange.partners
+    """Each group's partners from the flagged pairs, each pair in both lists, in the order the pairs were flagged:
+    ``(ptr, idx)``, group i's partners ``idx[ptr[i]:ptr[i + 1]]``. The tree marks a placed group's partners, so a
+    list needs no order; sorting each was a quarter of the flags' time on the GeoLift arms."""
+    ptr = np.zeros(K + 1, np.int64)
+    for t in range(di.size):
+        ptr[di[t] + 1] += 1
+        ptr[dj[t] + 1] += 1
+    for i in range(K):
+        ptr[i + 1] += ptr[i]
+    idx = np.empty(ptr[K], np.int32)
+    fill = ptr[:-1].copy()
+    for t in range(di.size):
+        a, b2 = di[t], dj[t]
+        idx[fill[a]] = b2
+        fill[a] += 1
+        idx[fill[b2]] = a
+        fill[b2] += 1
+    return ptr, idx
+
+
+@njit(cache=_CACHE)
+def _xmask_hash(m):  # pragma: no cover - compiled; checked through exchange.estimate
+    """A hash of a mask's words."""
+    h = _XSEED
+    for w in range(m.size):
+        h ^= m[w]
+        h = (h ^ (h >> np.uint64(31))) * _XM
+    return h ^ (h >> np.uint64(29))
+
+
+@njit(cache=_CACHE)
+def _xmask_table(gm):  # pragma: no cover - compiled; checked through exchange.estimate
+    """An open-addressing table of the groups by mask: ``(slots, shift)``, each slot a group or -1."""
+    K = gm.shape[0]
+    size = 2
+    bits = 1
+    while size < 2 * K:
+        size *= 2
+        bits += 1
+    tab = np.full(size, -1, np.int64)
+    msk = np.uint64(size - 1)
+    sh = np.uint64(64 - bits)
+    for i in range(K):
+        s = _xmask_hash(gm[i]) >> sh
+        while tab[s] >= 0:
+            s = (s + np.uint64(1)) & msk
+        tab[s] = i
+    return tab, sh
+
+
+@njit(cache=_CACHE)
+def _xfind(tab, sh, gm, want):  # pragma: no cover - compiled; checked through exchange.estimate
+    """The group whose mask is ``want``, or -1."""
+    W = want.size
+    msk = np.uint64(tab.size - 1)
+    s = _xmask_hash(want) >> sh
+    while tab[s] >= 0:
+        g = tab[s]
+        same = True
+        for w in range(W):
+            if gm[g, w] != want[w]:
+                same = False
+                break
+        if same:
+            return g
+        s = (s + np.uint64(1)) & msk
+    return -1
+
+
+@njit(cache=_CACHE)
+def _xwithin(r, cut):  # pragma: no cover - compiled; tested directly
+    """The pairs p < q of the ascending values ``r`` with ``r[q] < cut - r[p]``."""
+    K = r.size
+    q = K - 1
+    tot = 0
+    for p in range(K):
+        while q > p and r[q] >= cut - r[p]:
+            q -= 1
+        if q <= p:
+            break
+        tot += q - p
+    return tot
+
+
+@njit(cache=_CACHE)
+def _xdraw(gm, rcp, clo, cup, lowu, n, cut, S):  # pragma: no cover - compiled; checked through exchange.estimate
+    """``(pairs within the cut, drawn, in budget, dominated, reduced costs ascending)`` over S pairs drawn evenly
+    (:mod:`.exchange`, Estimate)."""
+    K, W = gm.shape
+    order = _xorder(rcp)
+    if K < 2 or S <= 0:
+        return np.int64(0), np.int64(0), np.int64(0), np.int64(0), rcp[order]
+    r = rcp[order]
+    pre = np.zeros(K + 1, np.int64)            # pre[p]: the pairs (p', q) with p' < p, p' < q, r[q] < cut - r[p']
+    q = K - 1
+    for p in range(K):
+        while q > p and r[q] >= cut - r[p]:
+            q -= 1
+        pre[p + 1] = pre[p] + (q - p if q > p else 0)
+    N = pre[K]
+    S = min(S, N)
+    if S == 0:
+        return N, np.int64(0), np.int64(0), np.int64(0), r
+    ustart = np.zeros(n + 1, np.int64)
+    for i in range(K):
+        ustart[lowu[i] + 1] += 1
+    for u in range(n):
+        ustart[u + 1] += ustart[u]
+    byu = np.empty(K, np.int64)
+    fill = ustart[:-1].copy()
+    for i in range(K):
+        byu[fill[lowu[i]]] = i
+        fill[lowu[i]] += 1
+    tab, sh = _xmask_table(gm)
+    U = np.empty(W, np.uint64)
+    rest = np.empty(W, np.uint64)
+    took = 0
+    dom = 0
+    for s in range(S):
+        t = np.int64((s + 0.5) * N / S)
+        lo_, hi_ = 0, K                        # the p with pre[p] <= t < pre[p + 1]
+        while hi_ - lo_ > 1:
+            mid = (lo_ + hi_) // 2
+            if pre[mid] <= t:
+                lo_ = mid
+            else:
+                hi_ = mid
+        p = lo_
+        i, j = order[p], order[p + 1 + (t - pre[p])]
+        clash = False
+        for w in range(W):
+            if gm[i, w] & gm[j, w] != np.uint64(0):
+                clash = True
+            U[w] = gm[i, w] | gm[j, w]
+        if clash:
+            continue
+        own, other = (i, j) if lowu[i] < lowu[j] else (j, i)
+        if not rcp[other] < cut - rcp[own]:   # in budget as the flags take it, from the lower lowest unit
+            continue
+        took += 1
+        u0 = lowu[own]
+        lo = _low(clo[i] + clo[j], abs(clo[i]) + abs(clo[j]), 2)
+        for t2 in range(ustart[u0], ustart[u0 + 1]):
+            g = byu[t2]
+            if g == own:
+                continue
+            inside = True
+            whole = True
+            for w in range(W):
+                if gm[g, w] & ~U[w] != np.uint64(0):
+                    inside = False
+                    break
+                rest[w] = U[w] & ~gm[g, w]
+                if rest[w] != np.uint64(0):
+                    whole = False
+            if not inside or whole:
+                continue
+            h = _xfind(tab, sh, gm, rest)
+            if h < 0:
+                continue
+            if rcp[h] < cut - rcp[g] and _up(cup[g] + cup[h], abs(cup[g]) + abs(cup[h]), 2) < lo:
+                dom += 1
+                break
+    return N, np.int64(S), np.int64(took), np.int64(dom), r
+
+
+@njit(cache=_CACHE)
+def _xplan(mem, gm, rcp, clo, cup, n, cut, xio, work, xrb):  # pragma: no cover - compiled; checked through search
+    """The gate's estimate at the cut ``cut`` (:func:`_xcut`) and the work ``work``, over the groups' lowest units
+    (:func:`_xlowest` of the members ``mem``): draws ``xio[X_DRAWS]`` pairs over the top level, records the work, the
+    share and the top level's in-budget pairs in ``xio``, and returns whether the flags are to be made: a dominated
+    pair drawn, the share at ``X_SHARE`` or above and the pairs at most ``X_PAIRS_MAX``. If so, ``xrb[k]`` (and its
+    entry in ``xio``) is the work at which level k is due: ``X_RENT`` times its in-budget pairs, the pairs within its
+    fraction of the cut times the share of drawn pairs in budget, and no earlier than ``work``."""
+    L = xrb.size
+    N, drawn, took, dom, r = _xdraw(gm, rcp, clo, cup, _xlowest(mem), n, xio[XIO_SIZE + L - 1] * cut,
+                                    np.int64(xio[X_DRAWS]))
+    xio[X_EST_AT] = work
+    if took == 0:
+        return False
+    share = dom / took
+    npairs = np.float64(N) * took / drawn
+    xio[X_EST_SHARE] = share
+    xio[X_EST_PAIRS] = npairs
+    if dom == 0 or share < xio[X_SHARE] or npairs > xio[X_PAIRS_MAX]:
+        return False
+    for lv in range(L):
+        nl = np.float64(_xwithin(r, xio[XIO_SIZE + lv] * cut)) * took / drawn
+        xrb[lv] = max(work, _xwork(xio[X_RENT] * nl))
+    _xskip(xrb)
+    for lv in range(L):
+        xio[XIO_SIZE + L + lv] = xrb[lv]
+    return True
+
+
+@njit(cache=_CACHE)
+def _xskip(xrb):  # pragma: no cover - compiled; tested directly
+    """The levels' dues ``xrb`` (non-decreasing, :func:`_xplan`) with each level that the next would replace before
+    the work doubles folded into it: from the top down, a level whose next kept level is due below twice its own due
+    takes that due, so the two are made together, as the higher (:func:`_xmake`). A level kept is in use until the
+    work at least doubles; a level skipped would have served less, and would have cost its pairs' flags on top of
+    the next level's. Compared as a difference, so a due at the largest count does not overflow."""
+    for lv in range(xrb.size - 2, -1, -1):
+        if xrb[lv + 1] - xrb[lv] < xrb[lv]:
+            xrb[lv] = xrb[lv + 1]
+
+
+@njit(cache=_CACHE)
+def _xmake(mem, gm, rcp, clo, cup, n, cut, xio, xrb, lv, work, nodes):  # pragma: no cover - compiled
+    """The flags of the highest level due at the work ``work`` from level ``lv`` on (``xrb``, :func:`_xplan`), over
+    the pairs within its fraction of the cut ``cut`` and the groups' lowest units (:func:`_xlowest` of the members
+    ``mem``): ``(the next level, partner pointers, partners)`` (:func:`_xlists`). Records the work, the nodes, the
+    pairs flagged and the levels made in ``xio``."""
+    L = xrb.size
+    while lv + 1 < L and xrb[lv + 1] <= work:
+        lv += 1
+    _, _, nflag, di, dj = _xflag(gm, rcp, clo, cup, _xlowest(mem), n, xio[XIO_SIZE + lv] * cut)
+    ptr, idx = _xlists(gm.shape[0], di, dj)
+    xio[X_BUY_AT] = work
+    xio[X_BUY_NODES] = nodes
+    xio[X_FLAGGED] = nflag
+    xio[X_LEVELS] = lv + 1
+    return lv + 1, ptr, idx
+
+
+@njit(cache=_CACHE)
+def _xretro(d, chosen, buf, off, nopen, cbuf, coff, cpos, ncand, xptr, xidx, xmk):  # pragma: no cover - compiled
+    """The tree's stack brought under flags made part way (:func:`_tree`): from depth 1 to ``d``, the open groups and
+    the candidates left at each depth lose the partners of the groups placed above it (``chosen``), so each list
+    holds what a list built with the flags would hold; and a path that holds a flagged pair ends the stack: the depth
+    whose candidate completed the pair is the one the tree goes on from, the deeper ones dropped. Every design
+    either drop removes holds a flagged pair (exchange dominance, module docstring). The lists are filtered in place,
+    keeping their order; ``xmk`` is all zero on entry and on return.
+
+    Returns (the depth to go on from, the list entries read)."""
+    seen = 0
+    top = d
+    e = 1
+    while e <= d:
+        g = chosen[e - 1]
+        if xmk[g] != 0:                        # g forms a flagged pair with a group above it: the path ends at g
+            top = e - 1
+            break
+        for t in range(xptr[g], xptr[g + 1]):
+            xmk[xidx[t]] = 1
+        m = 0
+        for i in range(nopen[e]):
+            j = buf[off[e] + i]
+            buf[off[e] + m] = j
+            m += np.int64(xmk[j] == 0)
+        seen += nopen[e]
+        nopen[e] = m
+        m = cpos[e]
+        for i in range(cpos[e], ncand[e]):
+            j = cbuf[coff[e] + i]
+            cbuf[coff[e] + m] = j
+            m += np.int64(xmk[j] == 0)
+        seen += ncand[e] - cpos[e]
+        ncand[e] = m
+        e += 1
+    for f in range(e - 1):                     # the marks set: the partners of the groups above the last depth read
+        g = chosen[f]
+        for t in range(xptr[g], xptr[g + 1]):
+            xmk[xidx[t]] = 0
+    return top, seen
+
+
 @njit(cache=_CACHE, nogil=True)
 def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - compiled; checked through search
           fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart, work_limit, path, allow, lam0, green, red, nred,
-          budget, rcp, Lr):
+          budget, rcp, Lr, xio, xptr, xidx, gate, gaddr):
     """Depth-first search with a volume bound at every node, pruned at the incumbent's gap target
     (:func:`.cover.gap_target` with ``rel`` and ``ab``), and a covered-set table of at most ``tcap`` sets from
     ``tstart`` slots, stopping before it places a node once ``node_limit`` nodes are placed or its work has reached
@@ -849,15 +1903,35 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     child list is scanned, and a child list keeps only the groups that do not bring it there. Without it, ``rcp``
     and ``Lr`` are not read.
 
+    With the budget, ``xptr`` and ``xidx`` are flagged pairs (exchange dominance, module docstring): group a's
+    partners ``xidx[xptr[a]:xptr[a + 1]]``. A child list leaves out the partners of the group just placed, so no
+    path holds a flagged pair. Both empty, there are none to start with, and the tree may make them itself: with
+    ``xio`` holding draws (``X_DRAWS``), the first time the tree is about to place a node with its work at
+    ``X_PROBE`` or past it, it draws its estimate at the target of the moment (:func:`_xplan`). When a dominated
+    pair is drawn, the share reaches ``X_SHARE`` and the pairs estimated are at most ``X_PAIRS_MAX``, each level of
+    the flags (the fractions of the cut that follow the first ``XIO_SIZE`` entries of ``xio``) is due at ``X_RENT``
+    times the in-budget pairs estimated within its fraction, a level that the next would replace before the work
+    doubles folded into it (:func:`_xskip`); and the first time the tree is about to place a node with its work at a
+    level's due or past it, it makes the highest level due, at the target of that moment (:func:`_xmake`). The lists
+    on its stack then lose the partners of the groups above them, and a path that holds a flagged pair is left
+    (:func:`_xretro`, whose reads count as work); every child list it builds from then on leaves out partners. Both
+    steps run outside the compiled tree, in the C function at the address ``gaddr`` (:func:`_gate_entry`), on the
+    gate registered under the token ``gate`` and the tree's gate array (``XA_*``), which points it at the tree's
+    stack; a ``gate`` of -1 has none, and the tree then makes no flags. The tree writes what it did into the outputs
+    of ``xio`` (``X_EST_AT`` on). The table and everything else the tree holds carry on through both steps.
+
     Returns (status, best, design positions, nodes, lowest leaf lower bound, work, replayed, fdep, fpath, foff,
     fcand): ``nodes`` the nodes placed at and below the path's end and ``replayed`` those placed along it; and, when
     the tree stops at a limit, its frontier, the subtrees it has not searched, deepest first (the order the tree
     would have taken them in): entry q is the path ``fpath[q, :fdep[q]]`` and the candidates
-    ``fcand[foff[q]:foff[q + 1]]`` left at its end. The frontier is empty when the tree ends."""
+    ``fcand[foff[q]:foff[q + 1]]`` left at its end. The frontier is empty when the tree ends. The status is 1 when
+    a limit stopped the tree, 2 when its gate failed (:func:`_gate_entry` returned -1; the tree stops there), and 0
+    otherwise."""
     C, W = mem.shape
     Wd = gm.shape[1]
     D = n // 2 + 2
     base = prog[P_TOTAL]
+    nbase = prog[P_NODES]
     cap = max(4 * C, 1024)
     buf = np.empty(cap, dtype=np.int64)       # the open groups of every depth, depth d's from off[d]
     cbuf = np.empty(cap, dtype=np.int64)      # the branching candidates of every depth, depth d's from coff[d]
@@ -919,6 +1993,23 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     tn = 0
     kid = np.empty(Wd, dtype=np.uint64)
     rs = np.zeros(D + 1)                       # the path budget: rs[d] sums rcp over the groups above depth d
+    xs = 3                                     # the exchange gate: 0 waits for the estimate, 1 for a level of the
+    xnext = _WORK_NONE                         # flags, 3 goes no further; xnext the work of its next step
+    xlv = 0                                    # the next level
+    if budget and gate >= 0 and xio[X_DRAWS] > 0.0 and xptr.size == 0 and xio.size > XIO_SIZE:
+        xs = 0
+        xnext = _xwork(xio[X_PROBE])
+    xmk = np.zeros(C if xptr.size > 0 or xs == 0 else 0, dtype=np.uint8)   # the partners of the group placed
+    xa = np.zeros(XA_SIZE if xs == 0 else 0, dtype=np.int64)   # the gate array (XA_*), shared with _gate_entry:
+    if xs == 0:                                                 # the stack's arrays that never move, set here
+        xa[XA_STACK] = D + 1
+        xa[XA_CHOSEN] = chosen.ctypes.data
+        xa[XA_OFF] = off.ctypes.data
+        xa[XA_NOPEN] = nopen.ctypes.data
+        xa[XA_COFF] = coff.ctypes.data
+        xa[XA_CPOS] = cpos.ctypes.data
+        xa[XA_NCAND] = ncand.ctypes.data
+        xa[XA_MARK] = xmk.ctypes.data
     for j in range(C):
         buf[j] = j
     nopen[0] = C
@@ -935,6 +2026,34 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
             if d >= plen and (nodes >= node_limit or work >= work_limit):
                 status = 1
                 break
+            if work >= xnext:                  # the exchange gate (:func:`_gate_entry`): the estimate, then the flags
+                xa[XA_STATE] = xs
+                xa[XA_LEVEL] = xlv
+                xa[XA_WORK] = work
+                xa[XA_NODES] = nodes
+                xa[XA_DEPTH] = d
+                xa[XA_BUF] = buf.ctypes.data   # the two stacks the tree grows, where they are now
+                xa[XA_NBUF] = buf.size
+                xa[XA_CBUF] = cbuf.ctypes.data
+                xa[XA_NCBUF] = cbuf.size
+                gfn = _gate_fn(gaddr)
+                r = gfn(gate, 0, _xcut(tgt, Lr), np.int64(xa.ctypes.data))
+                if r == 1:                     # a level made and the stack filtered: room for its lists, copied in
+                    xptr = np.zeros(xa[XA_NPTR], dtype=np.int64)
+                    xidx = np.zeros(xa[XA_NIDX], dtype=np.int32)
+                    xa[XA_PTR] = xptr.ctypes.data
+                    xa[XA_IDX] = xidx.ctypes.data
+                    r = gfn(gate, 1, 0.0, np.int64(xa.ctypes.data))
+                if r < 0:                      # the gate failed: the tree stops, and search raises its error
+                    status = 2
+                    break
+                xs = xa[XA_STATE]
+                xnext = xa[XA_NEXT]
+                if xa[XA_LEVEL] != xlv:        # backed up past the depths the filter emptied
+                    xlv = xa[XA_LEVEL]
+                    d = xa[XA_DEPTH]
+                    work += xa[XA_SEEN]
+                    continue
             a = cbuf[coff[d] + cpos[d]]
             cpos[d] += 1
             if d >= plen:
@@ -942,7 +2061,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
             else:
                 replayed += 1
             if nodes % every == 0:
-                prog[P_NODES] = nodes
+                prog[P_NODES] = nbase + nodes
                 prog[P_TOTAL] = base + nodes
                 prog[P_INCUMBENT] = best
                 prog[P_DEPTH] = d
@@ -1026,6 +2145,17 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                             if not clash:
                                 buf[o1 + m] = j
                                 m += 1
+                if xptr.size > 0 and xptr[a + 1] > xptr[a]:   # and that form no flagged pair with a: a second
+                    for t in range(xptr[a], xptr[a + 1]):     # pass over the list keeps the groups a's partners
+                        xmk[xidx[t]] = 1                      # do not mark
+                    kept = 0
+                    for i in range(m):
+                        j = buf[o1 + i]
+                        buf[o1 + kept] = j
+                        kept += np.int64(xmk[j] == 0)
+                    m = kept
+                    for t in range(xptr[a], xptr[a + 1]):
+                        xmk[xidx[t]] = 0
             elif Wd == 1:                      # one word: each group is written and kept by moving past it
                 ga = gm[a, 0]
                 for i in range(nopen[d]):
@@ -1172,9 +2302,10 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
 
 
 def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_limit, prog, kappa, rel, ab, tcap,
-            tstart, work_limit, rules, budget=False, rcp=None, Lr=0.0):
+            tstart, work_limit, rules, budget=False, rcp=None, Lr=0.0, gate=None):
     """The tree of :func:`_tree` searched as a queue of tasks in rounds, on ``threads`` threads: ``(status, best,
-    design positions, nodes, lowest leaf lower bound, work)`` as :func:`_tree` returns them.
+    design positions, nodes, lowest leaf lower bound, work)`` as :func:`_tree` returns them, and the flagged pairs
+    the rounds searched with (0 for none).
 
     A task is a path of groups and the candidates left at its end; the first is the whole tree. The open tasks are
     kept in the order the serial tree would take them. Each round runs the first ``ROUND_TASKS`` of them (fewer when
@@ -1191,7 +2322,13 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
     placed at and below their paths' ends, at most ``node_limit``; the nodes replayed along the paths are in
     ``work`` alone. Every task has a progress array and a covered-set table of its own; ``prog`` is written after
     each round (nodes, total and incumbent). ``budget``, ``rcp`` and ``Lr`` are the path budget's, as :func:`_tree`
-    reads them, the same for every task."""
+    reads them, the same for every task. ``gate`` is the exchange gate's settings (:func:`_exchange_settings`), or
+    None for none: the rounds take its steps as the serial tree does (:func:`_gate_step`), between rounds, on the
+    merged work and the incumbent of the moment. Before the first round that starts with the work at the probe or
+    past it, the estimate is drawn (:func:`_xplan`); if it passes, each level of flags is made (:func:`_xmake`) before
+    the first round that starts with the work at that level's rent or past it, and every task from then on searches
+    with them. Both steps are taken between rounds, so the rounds at which they are taken are the same on any number
+    of threads."""
     from concurrent.futures import ThreadPoolExecutor
 
     tasks_max, cap_max = int(ROUND_TASKS), int(ROUND_CAP)
@@ -1205,10 +2342,18 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
     status = 0
 
     rcp = _NO_RC if rcp is None else rcp
+    xp, xi, xn = _NONE, _NO_X, 0
+    xs, xnext = 3, _WORK_NONE                  # the exchange gate's state, as the serial tree keeps it
+    if gate is not None and budget and gate[0] > 0:
+        xio = _exchange_io(gate, clo.size)
+        xL = (xio.size - XIO_SIZE) // 2
+        xrb, xlv = np.empty(xL, dtype=np.int64), 0
+        xs, xnext = 0, int(_xwork(xio[X_PROBE]))
 
-    def run(task, bound, cap, wcap):
+    def run(task, bound, cap, wcap, xp, xi):
         return _tree(mem, gm, clo, cup, n, k, pi0, s0, bound, T, fix, cap, cover.new_progress(), 1 << 62, kappa,
-                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr)
+                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr,
+                     _exchange_off()[0], xp, xi, -1, _GATE_ADDR)
 
     with ThreadPoolExecutor(max_workers=int(threads)) as pool:
         while tasks:
@@ -1216,12 +2361,16 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
             if left <= 0 or work >= work_limit:
                 status = 1
                 break
+            if work >= xnext:                  # the exchange gate, as the serial tree takes it (:func:`_gate_step`)
+                xs, xnext, xlv, xp, xi = _gate_step(mem, gm, rcp, clo, cup, n, _exchange_cut(best, rel, ab, Lr), xio,
+                                                    xrb, xs, xlv, work, nodes, xp, xi)
+                xn = int(xio[X_FLAGGED])
             wleft = work_limit - work
             count = min(tasks_max, len(tasks), left, wleft)
             cap = min(cap_max, left // count)
             wcap = wleft if work_limit == _WORK_NONE else wleft // count
             batch, tasks = tasks[:count], tasks[count:]
-            outs = list(pool.map(lambda task, b=best: run(task, b, cap, wcap), batch))
+            outs = list(pool.map(lambda task, b=best, p=xp, q=xi: run(task, b, cap, wcap, p, q), batch))
             new = []
             for st, up, pos, nd, low, wk, _, fdep, fpath, foff, fcand in outs:
                 nodes += int(nd)
@@ -1237,7 +2386,7 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
             prog[P_NODES] = nodes
             prog[P_TOTAL] = base + nodes
             prog[P_INCUMBENT] = best
-    return status, best, design, nodes, lowest, work
+    return status, best, design, nodes, lowest, work, xn
 
 
 def _check_budget(budget, rows: int):
@@ -1326,6 +2475,7 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     threads = check_threads("threads", threads)
     bud = _check_budget(budget, len(pool))
     rules = _step_rules()
+    xset = _exchange_settings()
     prog = cover.new_progress() if progress is None else progress
     base = float(prog[cover.P_TOTAL])
     prog[cover.P_SEARCHES] += 1.0
@@ -1341,23 +2491,39 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     else:
         n = int(pool.unit_indices.size)
         mem = np.ascontiguousarray(pool.members[keep], dtype=np.int64)
-        args = (mem, _group_masks(mem, _words(n)), np.ascontiguousarray(pool.cost_lo[keep], dtype=float),
-                np.ascontiguousarray(pool.cost_up[keep], dtype=float), n, int(k),
-                np.ascontiguousarray(root.pi, dtype=float), float(max(root.sigma, 0.0)), float(best_up), steps,
-                bool(fix), int(node_limit), prog)
+        gm = _group_masks(mem, _words(n))
+        clo = np.ascontiguousarray(pool.cost_lo[keep], dtype=float)
+        cup = np.ascontiguousarray(pool.cost_up[keep], dtype=float)
+        head = (mem, gm, clo, cup, n, int(k), np.ascontiguousarray(root.pi, dtype=float),
+                float(max(root.sigma, 0.0)))
+        args = head + (float(best_up), steps, bool(fix), int(node_limit), prog)
+        every = max(int(PROGRESS_EVERY), 1)
         tail = (kap, float(rel_gap), float(abs_gap), tcap, int(TABLE_START), wlim)
         if bud is None:
-            path_budget = (False, _NO_RC, 0.0)
+            path_budget, xargs = (False, _NO_RC, 0.0), _exchange_off()
         else:
             path_budget = (True, np.ascontiguousarray(np.maximum(bud[0][keep], 0.0)), bud[1])
-        if threads is None:
-            st, upper, pos, nodes, lowest, work = _tree(*args, max(int(PROGRESS_EVERY), 1), *tail, _NONE, _NONE,
-                                                        *rules, *path_budget)[:6]
+            xargs = (_exchange_io(xset, keep.size), _NONE, _NO_X, next(_GATE_TOKENS), _GATE_ADDR)
+        if threads is not None:
+            gate = xset if bud is not None else None
+            st, upper, pos, nodes, lowest, work, xn = _rounds(threads, *args, *tail, rules, *path_budget, gate=gate)
         else:
-            st, upper, pos, nodes, lowest, work = _rounds(threads, *args, *tail, rules, *path_budget)
+            gate = None
+            if bud is not None:                # the gate's inputs, for the tree's run (:func:`_gate_entry`)
+                gate = _GATES[xargs[3]] = _Gate(mem, gm, path_budget[1], clo, cup, n, xargs[0])
+            try:
+                st, upper, pos, nodes, lowest, work = _tree(*args, every, *tail, _NONE, _NONE, *rules, *path_budget,
+                                                            *xargs)[:6]
+            finally:
+                _GATES.pop(xargs[3], None)
+            if st == 2:                        # the gate stopped the tree: what it raised is raised here
+                if gate is not None and gate.error is not None:
+                    raise gate.error
+                raise MlsynthEstimationError("the tree's exchange gate has nothing registered under its token.")
+            xn = int(xargs[0][X_FLAGGED])
         res = CoverSearch("node_limit" if st else "proved", keep[pos], float(upper),
                           float(min(cover.gap_target(float(upper), float(rel_gap), float(abs_gap)), lowest)),
-                          int(nodes), stage="volume", work=int(work))
+                          int(nodes), stage="volume", work=int(work), exchange=int(xn))
     prog[cover.P_NODES] = float(res.nodes)
     prog[cover.P_TOTAL] = base + float(res.nodes)
     prog[cover.P_INCUMBENT] = res.upper

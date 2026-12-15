@@ -70,7 +70,7 @@ def _kernel(pool, root, keep, k, best, node_limit, path=_E, allow=_E, work_limit
                        vtree.ITERATIONS, True, int(node_limit), cover.new_progress(), 1 << 30,
                        float(vtree.PRICING_KAPPA), 0.0, 0.0, int(vtree.TABLE_ENTRIES), int(vtree.TABLE_START),
                        vtree._WORK_NONE if work_limit is None else int(work_limit), path, allow,
-                       *vtree._step_rules(), False, vtree._NO_RC, 0.0)
+                       *vtree._step_rules(), False, vtree._NO_RC, 0.0, *vtree._exchange_off())
 
 
 # --- smoke --------------------------------------------------------------------------------------------------------

@@ -247,6 +247,9 @@ class CoverSearch:
         For the volume tree (:func:`.vtree.search`), its work in group visits: the groups each bounded node's volume
         step priced and its bound pass read, and the open groups scanned to build each child's list. 0 for any
         other search.
+    exchange : int
+        For the volume tree, the dominated pairs it was given flags for (:mod:`.exchange`): 0 when it searched
+        without them, and for any other search.
     """
 
     status: str
@@ -256,6 +259,7 @@ class CoverSearch:
     nodes: int
     stage: Optional[str] = None
     work: int = 0
+    exchange: int = 0
 
 
 @njit(cache=_CACHE, inline="always")

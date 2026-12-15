@@ -25048,8 +25048,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stage-is-not-named"
-  find = "                          int(nodes), stage=\"volume\", work=int(work))"
-  replace = "                          int(nodes))"
+  find = "                          int(nodes), stage=\"volume\", work=int(work), exchange=int(xn))"
+  replace = "                          int(nodes), exchange=int(xn))"
   models = "the tree's result not naming its stage, so the diagnostics cannot say which search proved the design"
 
   [[target.mutant]]
@@ -33300,8 +33300,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-rounds-run-fixed-rules"
-  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr)\n"
-  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], 0.1, 1.1, 0.66, 20, budget, rcp, Lr)\n"
+  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr,\n"
+  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], 0.1, 1.1, 0.66, 20, budget, rcp, Lr,\n"
   models = "the threaded rounds run every task under the papers' rules, so a search on threads bounds its nodes under other rules than the serial tree"
 
   [[target.mutant]]
@@ -33354,14 +33354,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "anything-is-a-number"
-  find = "        return not isinstance(x, (bool, np.bool_)) and isinstance(x, (int, float, np.integer, np.floating))\n"
-  replace = "        return True\n"
+  find = "        return not isinstance(x, (bool, np.bool_)) and isinstance(x, (int, float, np.integer, np.floating))\n\n    if not (real(start) and 0.0 < start <= 2.0):\n"
+  replace = "        return True\n\n    if not (real(start) and 0.0 < start <= 2.0):\n"
   models = "a step rule that is not a number passed to the comparisons, so a string raises a TypeError instead of the configuration error naming the constant"
 
   [[target.mutant]]
   id = "a-boolean-is-a-number"
-  find = "        return not isinstance(x, (bool, np.bool_)) and isinstance(x, (int, float, np.integer, np.floating))\n"
-  replace = "        return isinstance(x, (int, float, np.integer, np.floating))\n"
+  find = "        return not isinstance(x, (bool, np.bool_)) and isinstance(x, (int, float, np.integer, np.floating))\n\n    if not (real(start) and 0.0 < start <= 2.0):\n"
+  replace = "        return isinstance(x, (int, float, np.integer, np.floating))\n\n    if not (real(start) and 0.0 < start <= 2.0):\n"
   models = "True accepted as a first step factor of 1, a typing slip read as a rule"
 
 [[target]]
@@ -33510,8 +33510,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-work-is-not-reported"
-  find = "                          int(nodes), stage=\"volume\", work=int(work))\n"
-  replace = "                          int(nodes), stage=\"volume\")\n"
+  find = "                          int(nodes), stage=\"volume\", work=int(work), exchange=int(xn))\n"
+  replace = "                          int(nodes), stage=\"volume\", exchange=int(xn))\n"
   models = "the tree's work dropped from its result, so the stages above it cannot share a limit across trees"
 
   [[target.mutant]]
@@ -33614,8 +33614,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "threads-ignored"
-  find = "        if threads is None:\n            st, upper"
-  replace = "        if True:\n            st, upper"
+  find = "        if threads is not None:\n            gate = "
+  replace = "        if False:\n            gate = "
   models = "the option validated and the serial tree run whatever it says"
 
   [[target.mutant]]
@@ -33698,8 +33698,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-rounds-search-without-the-budget"
-  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr)\n"
-  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, False, rcp, Lr)\n"
+  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr,\n"
+  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, False, rcp, Lr,\n"
   models = "the budget checked and handed to the rounds but not to their tasks, so a search on threads does the work of one without it"
 
   [[target.mutant]]
@@ -36913,3 +36913,267 @@ timeout = 900.0
   find = "    order = np.lexsort((o[16], o[0]))"
   replace = "    order = np.arange(o[0].size)"
   models = "the kept groups returned in the heap's layout, so the pass's values are not ascending"
+
+[[target]]
+name = "pangeo-vtree-exchange"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_exchange.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-child-list-ignores-the-flags"
+  find = "                        kept += np.int64(xmk[j] == 0)\n"
+  replace = "                        kept += 1\n"
+  models = "the partners of the group just placed marked and never read, so a child forms a flagged pair with its parent"
+
+  [[target.mutant]]
+  id = "the-child-list-ignores-the-flags-on-two-words"
+  find = "                if xptr.size > 0 and xptr[a + 1] > xptr[a]:   # and that form no flagged pair with a: a second\n"
+  replace = "                if Wd == 1 and xptr.size > 0 and xptr[a + 1] > xptr[a]:\n"
+  models = "the flags applied only where the units fit one word, so on more than 64 units a child forms a flagged pair with its parent"
+
+  [[target.mutant]]
+  id = "the-marks-outlive-their-list"
+  find = "                    for t in range(xptr[a], xptr[a + 1]):\n                        xmk[xidx[t]] = 0\n"
+  replace = "                    pass\n"
+  models = "the partners of a placed group left marked after its child list is built, so a later sibling's list loses groups that form no flagged pair with it"
+
+  [[target.mutant]]
+  id = "a-tie-is-flagged"
+  find = "                        nd += np.int64(tv[slot[p - s0]] < Rf[p, 3])\n"
+  replace = "                        nd += np.int64(tv[slot[p - s0]] <= Rf[p, 3])\n"
+  models = "a pair flagged when another split only ties it, or when it is itself the cheapest split with exact costs, so the optimum's pairs can be flagged"
+
+  [[target.mutant]]
+  id = "a-tie-is-flagged-on-two-words"
+  find = "                        nd += np.int64(tv[slot[p - s0]] < Rf[p, W + 2])\n"
+  replace = "                        nd += np.int64(tv[slot[p - s0]] <= Rf[p, W + 2])\n"
+  models = "on more than 64 units, a pair flagged when another split's upper bound only meets its lower bound, which certifies no exchange"
+
+  [[target.mutant]]
+  id = "the-estimate-counts-a-tie"
+  find = "            if rcp[h] < cut - rcp[g] and _up(cup[g] + cup[h], abs(cup[g]) + abs(cup[h]), 2) < lo:\n"
+  replace = "            if rcp[h] < cut - rcp[g] and _up(cup[g] + cup[h], abs(cup[g]) + abs(cup[h]), 2) <= lo:\n"
+  models = "the estimate counting a drawn pair as dominated when another split's upper bound only meets its lower bound, so its share runs above the flags'"
+
+  [[target.mutant]]
+  id = "the-union-keeps-its-dearest-split"
+  find = "                        elif up < tv[s]:\n                            tv[s] = up\n                        slot[p - s0] = s\n                    for p in range(s0, s1):   # a pair whose lower bound is above it is beaten\n                        ij = R[p, 1]\n"
+  replace = "                        elif up > tv[s]:\n                            tv[s] = up\n                        slot[p - s0] = s\n                    for p in range(s0, s1):   # a pair whose lower bound is above it is beaten\n                        ij = R[p, 1]\n"
+  models = "each union's bound kept as its dearest split's upper cost instead of its cheapest, on one word"
+
+  [[target.mutant]]
+  id = "the-bucket-table-is-not-emptied"
+  find = "                    if need > tk.size:\n                        tk = np.zeros(need, np.uint64)\n                        tv = np.empty(need)\n                    else:\n                        tk[:need] = 0\n                    if slot.size < cnt:\n                        slot = np.empty(2 * cnt, np.int64)\n                    msk = np.uint64(need - 1)\n                    for p in range(s0, s1):   # each union's least upper bound over its pairs\n                        kk = R[p, 0]\n"
+  replace = "                    if need > tk.size:\n                        tk = np.zeros(need, np.uint64)\n                        tv = np.empty(need)\n                    if slot.size < cnt:\n                        slot = np.empty(2 * cnt, np.int64)\n                    msk = np.uint64(need - 1)\n                    for p in range(s0, s1):   # each union's least upper bound over its pairs\n                        kk = R[p, 0]\n"
+  models = "a bucket's table not emptied before the next bucket, so a union of an earlier bucket or unit keeps its bound in a later one"
+
+  [[target.mutant]]
+  id = "a-slot-holds-the-first-union-hashed-to-it"
+  find = "                        s = np.int64(_xhash1(kk) & msk)\n                        while tk[s] != np.uint64(0) and tk[s] != kk:\n"
+  replace = "                        s = np.int64(_xhash1(kk) & msk)\n                        while False:\n"
+  models = "the probe stopped at the hashed slot whatever union holds it, so two unions that collide share one bound"
+
+  [[target.mutant]]
+  id = "overlapping-pairs-are-kept"
+  find = "                    npair += np.int64((gi & g) == np.uint64(0))\n"
+  replace = "                    npair += 1\n"
+  models = "every pair kept whether its groups are disjoint or not, so a pair that shares a unit counts as a split of a union it does not partition"
+
+  [[target.mutant]]
+  id = "the-reach-takes-a-pair-at-the-cut"
+  find = "        if not Br[mid] >= lim:\n"
+  replace = "        if not Br[mid] > lim:\n"
+  models = "the pairs whose reduced costs sum exactly to the cut taken as in budget, on the cut's wrong side"
+
+  [[target.mutant]]
+  id = "the-radix-keys-keep-the-sign-bit"
+  find = "        k = ~b if b & top else b | top\n"
+  replace = "        k = b\n"
+  models = "the doubles' bits sorted as unsigned numbers without the sign flip, so negatives order after positives and backwards"
+
+  [[target.mutant]]
+  id = "minus-zero-sorts-below-zero"
+  find = "    bits = (r + 0.0).view(np.uint64)\n"
+  replace = "    bits = r.view(np.uint64)\n"
+  models = "-0.0 kept apart from +0.0, so the order of equal values is not the stable order"
+
+  [[target.mutant]]
+  id = "the-estimate-counts-an-alternative-outside-the-budget"
+  find = "            if rcp[h] < cut - rcp[g] and _up(cup[g] + cup[h], abs(cup[g]) + abs(cup[h]), 2) < lo:\n"
+  replace = "            if _up(cup[g] + cup[h], abs(cup[g]) + abs(cup[h]), 2) < lo:\n"
+  models = "the estimate counting a pair dominated by a split the budget rules out, which the flags would not flag"
+
+  [[target.mutant]]
+  id = "the-share-threshold-is-ignored"
+  find = "    if dom == 0 or share < xio[X_SHARE] or npairs > xio[X_PAIRS_MAX]:\n"
+  replace = "    if dom == 0 or npairs > xio[X_PAIRS_MAX]:\n"
+  models = "the flags made whatever share of the drawn pairs is dominated"
+
+  [[target.mutant]]
+  id = "a-share-at-the-threshold-fails"
+  find = "    if dom == 0 or share < xio[X_SHARE] or npairs > xio[X_PAIRS_MAX]:\n"
+  replace = "    if dom == 0 or share <= xio[X_SHARE] or npairs > xio[X_PAIRS_MAX]:\n"
+  models = "a share equal to the threshold refused, against the setting's documented at-or-above"
+
+  [[target.mutant]]
+  id = "no-dominated-pair-passes"
+  find = "    if dom == 0 or share < xio[X_SHARE] or npairs > xio[X_PAIRS_MAX]:\n"
+  replace = "    if share < xio[X_SHARE] or npairs > xio[X_PAIRS_MAX]:\n"
+  models = "the flags made when no drawn pair is dominated, under a share threshold of 0"
+
+  [[target.mutant]]
+  id = "the-pairs-cap-is-ignored"
+  find = "    if dom == 0 or share < xio[X_SHARE] or npairs > xio[X_PAIRS_MAX]:\n"
+  replace = "    if dom == 0 or share < xio[X_SHARE]:\n"
+  models = "the flags made however many in-budget pairs are estimated, with no bound on their memory"
+
+  [[target.mutant]]
+  id = "the-rent-is-not-per-pair"
+  find = "        xrb[lv] = max(work, _xwork(xio[X_RENT] * nl))\n"
+  replace = "        xrb[lv] = max(work, _xwork(xio[X_RENT]))\n"
+  models = "a level due at the rent alone, not the rent times the pairs it holds, so a level of many pairs is made at once"
+
+  [[target.mutant]]
+  id = "every-due-level-is-made-in-turn"
+  find = "    while lv + 1 < L and xrb[lv + 1] <= work:\n        lv += 1\n"
+  replace = "    pass\n"
+  models = "levels due together made one after another, each from scratch, instead of the highest alone"
+
+  [[target.mutant]]
+  id = "the-probe-is-not-waited-for"
+  find = "        xs = 0\n        xnext = _xwork(xio[X_PROBE])\n"
+  replace = "        xs = 0\n        xnext = 0\n"
+  models = "the estimate drawn at the first placement whatever the probe, so a short tree pays for it"
+
+  [[target.mutant]]
+  id = "the-stack-keeps-its-lists"
+  find = "    d, seen = _xretro(int(xa[XA_DEPTH]), _at(xa[XA_CHOSEN], D1, i64), _at(xa[XA_BUF], xa[XA_NBUF], i64),\n"
+  replace = "    d, seen = int(xa[XA_DEPTH]), 0\n    _ = (int(xa[XA_DEPTH]), _at(xa[XA_CHOSEN], D1, i64), _at(xa[XA_BUF], xa[XA_NBUF], i64),\n"
+  models = "flags made part way applied only to lists built after them, the subtree being searched keeping its lists"
+
+  [[target.mutant]]
+  id = "the-gate-token-is-never-removed"
+  find = "                _GATES.pop(xargs[3], None)\n"
+  replace = "                pass\n"
+  models = "the gate's inputs left registered after the tree's run, so every search keeps its arrays alive in the registry"
+
+  [[target.mutant]]
+  id = "the-tree-ignores-its-gate-token"
+  find = "    if budget and gate >= 0 and xio[X_DRAWS] > 0.0 and xptr.size == 0 and xio.size > XIO_SIZE:\n"
+  replace = "    if budget and xio[X_DRAWS] > 0.0 and xptr.size == 0 and xio.size > XIO_SIZE:\n"
+  models = "a tree handed no gate (token -1) arming it all the same, so its gate looks up inputs nobody registered"
+
+  [[target.mutant]]
+  id = "the-gate-reads-another-entry"
+  find = "    gate = _GATES.get(token)\n"
+  replace = "    gate = _GATES.get(min(_GATES)) if _GATES else None\n"
+  models = "the gate reading the inputs registered for another tree, so the estimate and the flags are another search's"
+
+  [[target.mutant]]
+  id = "the-gate-error-is-dropped"
+  find = "        gate.error = exc\n"
+  replace = "        pass\n"
+  models = "an error raised in the gate dropped, so the search reports a gate with nothing registered in place of what the gate raised"
+
+  [[target.mutant]]
+  id = "an-interrupt-escapes-the-gate"
+  find = "    except BaseException as exc:  # an interrupt included: the tree stops, and search raises it\n"
+  replace = "    except Exception as exc:  # an interrupt included: the tree stops, and search raises it\n"
+  models = "an interrupt raised while the gate runs left to escape the C function, where ctypes prints it and drops it, so the tree runs on"
+
+  [[target.mutant]]
+  id = "the-tree-goes-on-after-its-gate-fails"
+  find = "                    status = 2\n                    break\n"
+  replace = "                    status = 0\n"
+  models = "a tree whose gate failed going on, calling the failed gate again at every node, and the search returning its design as if nothing failed"
+
+  [[target.mutant]]
+  id = "the-copy-is-skipped"
+  find = "                    r = gfn(gate, 1, 0.0, np.int64(xa.ctypes.data))\n"
+  replace = "                    r = 0\n"
+  models = "a level's lists never copied into the tree, so its child lists keep the partners the level flagged"
+
+  [[target.mutant]]
+  id = "the-next-due-is-not-handed-back"
+  find = "    xa[XA_STATE], xa[XA_NEXT] = xs, xnext\n"
+  replace = "    xa[XA_STATE] = xs\n"
+  models = "the gate's next due left unwritten, so the tree calls the gate again at every node"
+
+  [[target.mutant]]
+  id = "the-level-is-not-handed-back"
+  find = "    xa[XA_LEVEL], xa[XA_DEPTH], xa[XA_SEEN], xa[XA_NPTR], xa[XA_NIDX] = xlv, d, seen, ptr.size, idx.size\n"
+  replace = "    xa[XA_DEPTH], xa[XA_SEEN], xa[XA_NPTR], xa[XA_NIDX] = d, seen, ptr.size, idx.size\n"
+  models = "a level made and its stack filtered without the level written back, so the tree places from the depth it was at, past lists the filter emptied"
+
+  [[target.mutant]]
+  id = "the-filter-reads-are-not-work"
+  find = "                    work += xa[XA_SEEN]\n"
+  replace = "                    work += 0\n"
+  models = "the stack filter's reads left out of the work, so a work limit does not see them"
+
+  [[target.mutant]]
+  id = "a-stained-path-is-searched"
+  find = "        if xmk[g] != 0:                        # g forms a flagged pair with a group above it: the path ends at g\n            top = e - 1\n            break\n"
+  replace = "        pass\n"
+  models = "a path that already holds a flagged pair kept on the stack, its lists filtered and its subtree searched"
+
+  [[target.mutant]]
+  id = "the-candidates-left-are-not-filtered"
+  find = "            m += np.int64(xmk[j] == 0)\n        seen += ncand[e] - cpos[e]\n"
+  replace = "            m += 1\n        seen += ncand[e] - cpos[e]\n"
+  models = "the open lists on the stack filtered and the candidates left at each depth not, so the next sibling placed can form a flagged pair with the path"
+
+  [[target.mutant]]
+  id = "the-open-lists-are-not-filtered"
+  find = "            m += np.int64(xmk[j] == 0)\n        seen += nopen[e]\n"
+  replace = "            m += 1\n        seen += nopen[e]\n"
+  models = "the candidates left filtered and the open lists not, so the lists built below the next sibling hold partners of the path"
+
+  [[target.mutant]]
+  id = "the-filter-marks-outlive-it"
+  find = "    for f in range(e - 1):                     # the marks set: the partners of the groups above the last depth read\n        g = chosen[f]\n        for t in range(xptr[g], xptr[g + 1]):\n            xmk[xidx[t]] = 0\n"
+  replace = "    pass\n"
+  models = "the stack filter's marks left set, so every list built after it loses the partners of a path the tree has left"
+
+  [[target.mutant]]
+  id = "the-filter-starts-at-the-root"
+  find = "    seen = 0\n    top = d\n    e = 1\n"
+  replace = "    seen = 0\n    top = d\n    e = 2\n"
+  models = "the stack filter starting a depth too deep, so the first group's partners stay in the lists below it"
+
+  [[target.mutant]]
+  id = "levels-are-never-skipped"
+  find = "    _xskip(xrb)\n"
+  replace = "    pass\n"
+  models = "every level made at its own due, so a level the next replaces before the work doubles is built and thrown away"
+
+  [[target.mutant]]
+  id = "a-level-at-twice-is-skipped"
+  find = "        if xrb[lv + 1] - xrb[lv] < xrb[lv]:\n"
+  replace = "        if xrb[lv + 1] - xrb[lv] <= xrb[lv]:\n"
+  models = "a level skipped when the next is due at exactly twice its own, against the documented below-twice"
+
+  [[target.mutant]]
+  id = "the-skip-runs-bottom-up"
+  find = "    for lv in range(xrb.size - 2, -1, -1):\n"
+  replace = "    for lv in range(xrb.size - 1):\n"
+  models = "the levels compared from the bottom up, so a level is compared with the next level's own due instead of the due of the next level kept"
+
+[[target]]
+name = "pangeo-exchange"
+module-path = "mlsynth/utils/pangeo_helpers/exchange.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_exchange.py -q -p no:cacheprovider -x -W ignore"
+timeout = 1800.0
+
+  [[target.mutant]]
+  id = "the-lists-are-not-sorted"
+  find = "    return Partners(ptr, idx[np.lexsort((idx, owner))], int(pairs), int(unions), int(nd))\n"
+  replace = "    return Partners(ptr, idx, int(pairs), int(unions), int(nd))\n"
+  models = "the partner lists returned in the order the kernel flagged the pairs, not ascending as documented"
+
+  [[target.mutant]]
+  id = "the-pairs-are-not-scaled-by-the-share-in-budget"
+  find = "    return Estimate(int(drawn), int(took), int(dom), float(N) * int(took) / int(drawn))\n"
+  replace = "    return Estimate(int(drawn), int(took), int(dom), float(N))\n"
+  models = "the in-budget pairs estimated as every pair within the cut, overlapping pairs included, so a level's rent is charged on pairs the flags never examine"
