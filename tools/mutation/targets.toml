@@ -37099,3 +37099,27 @@ timeout = 900.0
   find = "    hi = 2 * Q if 2 * Q < n else n\n"
   replace = "    hi = 2 * Q\n"
   models = "the stored loop's group sizes not capped at the number of markets, so a pool of fewer than 2Q markets enumerates groups past its last market"
+
+[[target]]
+name = "simplex-qp-compiled-verdict"
+module-path = "mlsynth/utils/solvers/fastqp.py"
+test-command = "python -m pytest mlsynth/tests/test_simplex_qp_compiled.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "converged-without-the-certificate"
+  find = "\"converged\": bool(converged) and certified,"
+  replace = "\"converged\": bool(converged),"
+  models = "the verdict reporting convergence on a point the KKT certificate rejects, so simplex_qp returns it instead of falling back"
+
+  [[target.mutant]]
+  id = "one-row-to-the-kernel"
+  find = "\n            or B.shape[0] < 2):"
+  replace = "):"
+  models = "a one-row design given to the kernel, whose gemv and numpy's dot product round the KKT error differently"
+
+  [[target.mutant]]
+  id = "return-info-to-the-library"
+  find = "    if (not AVAILABLE or linear is not None or max_iter is not None or not accelerate\n"
+  replace = "    if (not AVAILABLE or return_info or linear is not None or max_iter is not None or not accelerate\n"
+  models = "calls that ask for the verdict handed to the library, so ridge_augment's simplex_qp never reaches the compiled loop"

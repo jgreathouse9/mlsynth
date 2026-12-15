@@ -330,11 +330,13 @@ def test_outcome_fits_cost_pivots_not_an_iteration_budget(german_inputs,
     The first-order solver projected onto the simplex once per iteration, 2000
     times a fit; the inclusive method on this panel made 6000 projections.
     """
-    from mlsynth.utils.solvers import active_set, simplex
+    from mlsynth.utils.solvers import fastqp, simplex
 
     projections = {"n": 0}
     solves = []
-    real_project, real_qp = simplex.project_simplex, active_set.solve_simplex_qp
+    # simplex_qp's entry point: the active set, compiled where numba is installed,
+    # with the library's verdict and pivot count to the bit.
+    real_project, real_qp = simplex.project_simplex, fastqp.solve
 
     def project(*a, **kw):
         projections["n"] += 1
@@ -347,7 +349,7 @@ def test_outcome_fits_cost_pivots_not_an_iteration_budget(german_inputs,
         return out
 
     monkeypatch.setattr(simplex, "project_simplex", project)
-    monkeypatch.setattr(active_set, "solve_simplex_qp", qp)
+    monkeypatch.setattr(fastqp, "solve", qp)
     run_iscm(german_inputs, intercept=intercept)
     run_iterative(german_inputs, intercept=intercept)
 

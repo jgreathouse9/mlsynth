@@ -326,7 +326,7 @@ def test_a_scale_at_its_rounding_boundary_goes_to_the_library(monkeypatch):
 # ---------------------------------------------------------------- what the kernel does not take
 
 
-@pytest.mark.parametrize("kw", [dict(linear=np.array([0.1, 0.0, 0.2])), dict(max_iter=5), dict(return_info=True),
+@pytest.mark.parametrize("kw", [dict(linear=np.array([0.1, 0.0, 0.2])), dict(max_iter=5),
                                 dict(accelerate=False), dict(tol=1e-6)])
 def test_other_calls_go_to_the_library(monkeypatch, kw):
     lib = _spy_library(monkeypatch)

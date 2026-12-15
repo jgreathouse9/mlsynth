@@ -51,13 +51,15 @@ def _oracle_bounds(y, Y0, pre, horizon, grid, alpha):
 def _pivots_of(call):
     """Active-set pivots spent inside ``call``.
 
-    ``simplex_qp`` imports the solver at call time, so replacing the module
-    attribute is seen by the code under test; the replacement forwards to the
-    real solver and only records its work.
+    ``simplex_qp`` reaches the solver through ``fastqp.solve`` at call time (the
+    active set, compiled where numba is installed, its pivot count the
+    library's to the bit), so replacing the module attribute is seen by the code
+    under test; the replacement forwards to the real solver and only records its
+    work.
     """
-    from mlsynth.utils.solvers import active_set
+    from mlsynth.utils.solvers import fastqp
 
-    real = active_set.solve_simplex_qp
+    real = fastqp.solve
     spent = []
 
     def counting(B, A, **kw):
@@ -66,11 +68,11 @@ def _pivots_of(call):
         spent.append(info["pivots"])
         return (w, info) if want_info else w
 
-    active_set.solve_simplex_qp = counting
+    fastqp.solve = counting
     try:
         call()
     finally:
-        active_set.solve_simplex_qp = real
+        fastqp.solve = real
     return sum(spent)
 
 

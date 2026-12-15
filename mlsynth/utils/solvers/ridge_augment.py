@@ -70,8 +70,10 @@ def simplex_qp(B: np.ndarray, A: np.ndarray, warm_start=None) -> np.ndarray:
     """Exact simplex SCM weights: ``min ||A - B @ w||^2`` s.t. ``w >= 0``,
     ``sum w = 1``.
 
-    Solved by the pure-NumPy active-set method
-    (:func:`mlsynth.utils.solvers.active_set.solve_simplex_qp`), which avoids
+    Solved by the active-set method
+    (:func:`mlsynth.utils.solvers.active_set.solve_simplex_qp`), compiled where
+    numba is installed (:func:`mlsynth.utils.solvers.fastqp.solve`, the same
+    weights and verdict bit for bit, about five times faster at 36 donors), which avoids
     cvxpy's per-call canonicalisation overhead in the hot conformal /
     market-selection loops and is warm-startable. Augmented SCM augments an
     *accurately solved* simplex SCM (augsynth uses quadprog), so the base is
@@ -100,11 +102,14 @@ def simplex_qp(B: np.ndarray, A: np.ndarray, warm_start=None) -> np.ndarray:
     -------
     numpy.ndarray, shape (J,)
     """
-    from . import active_set
+    from . import fastqp
 
     B = np.asarray(B, dtype=float)
     A = np.asarray(A, dtype=float).ravel()
-    w, info = active_set.solve_simplex_qp(B, A, warm_start=warm_start, return_info=True)
+    # The active set compiled where numba is installed, the library's weights and
+    # verdict bit for bit (fastqp; tests/test_simplex_qp_compiled.py), and the
+    # library's solver where it is not.
+    w, info = fastqp.solve(B, A, warm_start=warm_start, return_info=True)
     if info["converged"]:
         return w
     return _simplex_qp_cvxpy(B, A, reason=info.get("kkt_error"))

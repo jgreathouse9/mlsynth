@@ -1,10 +1,13 @@
-"""The hull's simplex QP in one compiled loop, when numba is installed (#1068).
+"""The library's simplex QP in one compiled loop, when numba is installed (#1068).
 
-hull.ControlBound.piece and hull.Band._at call the library's capped simplex QP,
+Two callers make the library's simplex QP,
 mlsynth.utils.solvers.active_set.solve_simplex_qp, tens of thousands of times a run,
-about 0.3 ms a call and mostly the interpreter (bed s15_k3: 33,390 calls, 47% of its
-time under cProfile). ``solve`` is that solver's loop compiled for the calls the
-hull makes, upper and warm_start, operation by operation:
+about 0.3 ms a call and mostly the interpreter: the TBR hull
+(hull.ControlBound.piece and hull.Band._at; bed s15_k3: 33,390 calls, 47% of its
+time under cProfile) and ridge_augment.simplex_qp, the base solve of every augmented
+synthetic control fit and of each fold of its penalty's cross-validation (GeoLift's
+walkthrough: 7,920 solves). ``solve`` is that solver's loop compiled for the calls
+they make, upper, warm_start and return_info, operation by operation:
 
 * the same LAPACK dgelsy (scipy's cython_lapack, the library the f2py wrapper
   reaches) on the same column-major bytes, with the same rcond and lwork;
@@ -552,15 +555,21 @@ _library = _as.solve_simplex_qp
 
 def solve(B, A, *, warm_start=None, linear=None, tol=_DEFAULT_TOL, max_iter=None, return_info=False,
           accelerate=True, upper=None):
-    """solve_simplex_qp(B, A, ...), the same weights to the bit: compiled for the
-    hull's calls (float64 arrays, B C- or F-contiguous, ``upper`` and ``warm_start``
-    only), the library's solver for any other call and wherever numba is missing."""
+    """solve_simplex_qp(B, A, ...), the same weights to the bit: compiled for float64
+    arrays with B C- or F-contiguous and ``upper``, ``warm_start`` and
+    ``return_info`` as the only options, the library's solver for any other call and
+    wherever numba is missing. With ``return_info`` the library's verdict comes back
+    with the weights, the same dict to the bit."""
     kw = dict(warm_start=warm_start, linear=linear, tol=tol, max_iter=max_iter, return_info=return_info,
               accelerate=accelerate, upper=upper)
-    if (not AVAILABLE or linear is not None or max_iter is not None or return_info or not accelerate
+    if (not AVAILABLE or linear is not None or max_iter is not None or not accelerate
             or tol != _DEFAULT_TOL or type(B) is not np.ndarray or type(A) is not np.ndarray
             or B.dtype != np.float64 or A.dtype != np.float64 or B.ndim != 2 or A.ndim != 1
-            or A.shape[0] != B.shape[0] or B.shape[1] == 0 or not A.flags.c_contiguous):
+            or A.shape[0] != B.shape[0] or B.shape[1] == 0 or not A.flags.c_contiguous
+            # One row: numpy's matmul takes a dot-product path there that the
+            # kernel's gemv does not follow, and the KKT error came back 4e-17
+            # different in its last bits (tests/test_simplex_qp_compiled.py).
+            or B.shape[0] < 2):
         return _library(B, A, **kw)
     if B.flags.c_contiguous:
         S, t = B, False
@@ -592,6 +601,13 @@ def solve(B, A, *, warm_start=None, linear=None, tol=_DEFAULT_TOL, max_iter=None
     w, pivots, converged, kkt, status = _core(S, t, A, wsa, has_ws, up, has_up, float(tol))
     if status == 2:                              # the unit scale at its rounding boundary
         return _library(B, A, **kw)
+    if return_info:
+        # The library's verdict (active_set.solve_simplex_qp's _finish): converged
+        # means certified on the caller's data, and a caller who asked for the
+        # verdict reads it instead of a warning.
+        certified = kkt <= _as.CERTIFY_TOL
+        return w, {"pivots": int(pivots), "converged": bool(converged) and certified,
+                   "certified": certified, "kkt_error": kkt}
     if not (converged and kkt <= _as.CERTIFY_TOL):
         warnings.warn(_as.SimplexQPUncertifiedWarning(
             f"solve_simplex_qp: the returned weights are not certified "
