@@ -229,8 +229,10 @@ def comparison() -> dict:
 # equality that is exact -- so it takes that case's 0.02.
 #
 # `augsynth_engine_gap` is a guard, not a match: it fails if the two engines
-# converge, which would make every row above vacuous. 0.71 packs is the observed
-# separation and 0.35 is half of it, so the row fails only if the gap halves --
+# converge, which would make every row above vacuous. 4.50 packs is the observed
+# separation under the engine's default, plain SCM (it was 0.71 under the ridge
+# augmentation, the default before), and 2.25 is half of it, so the row fails
+# only if the gap halves --
 # loose enough that ordinary augsynth solver drift does not trip it, tight
 # enough that a collapse to a single estimator does.
 EXPECTED = {
@@ -241,5 +243,5 @@ EXPECTED = {
     "counterfactual_offset_spread": (0.0, 1e-9),
     "geox_path_att_consistency": (0.0, 1e-9),
     "geox_att_vs_synthdid_R": (0.0, 0.02),
-    "augsynth_engine_gap": (0.7135, 0.35),
+    "augsynth_engine_gap": (4.4964, 2.25),
 }
