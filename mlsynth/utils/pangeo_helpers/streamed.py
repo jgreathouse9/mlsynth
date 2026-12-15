@@ -14,10 +14,10 @@ is the limit (PANGEO_ROADMAP.md, phase 4c). This module never stores the whole e
    :mod:`.columns`), so every design that costs at most U uses only groups whose rigorous reduced cost is at most
    U - L. One pass keeps those groups, in enumeration order, as a :class:`.columns.ColumnPool` whose ``full_rows``
    are their rows of the complete pool (:func:`.columns.column_index`).
-3. The exact path's search on the survivors: the quick search, the proof from the better of it and the start
-   design, POPMUSIC and the iterative cutoff (:func:`solve_streamed`). A lower bound B over the survivors bounds every
-   design that costs at most U, and every other design costs more than U, so the arm's lower bound is
-   :math:`\\max(L, \\min(B, U))`.
+3. The exact path's search on the survivors: the start search (:func:`.cover.start_design`), the proof from the
+   better of its design and the start design, POPMUSIC and the iterative cutoff (:func:`solve_streamed`). A lower
+   bound B over the survivors bounds every design that costs at most U, and every other design costs more than U, so
+   the arm's lower bound is :math:`\\max(L, \\min(B, U))`.
 
 U is the start design's rigorous upper bound. When more than ``max_columns`` groups survive it, U is lowered until
 they fit (:func:`cutoff_for`); the bound then reads U where the survivors' search cannot reach.
@@ -299,11 +299,12 @@ def solve_streamed(
     ``(chosen, diagnostics)`` as :func:`.columns.solve_exact` returns them.
 
     The steps are the module docstring's. The cutoff is ``start``'s rigorous upper bound, lowered when more than
-    ``max_columns`` groups (:data:`.columns.MAX_COLUMNS` when None) survive it. On the survivors run the quick search
-    (``cover.STREAMED_QUICK_LIMIT`` nodes at most), the proof from the better of its design and ``start`` (when every
-    group of ``start`` survives), POPMUSIC and the iterative cutoff, with the node and work limits of ``solve_exact``
-    (a node limit of 0 skips a stage; the quick search has no work limit) and its ``search_threads`` for the proof
-    and the certify rounds. ``proof_work``, ``popmusic_work`` and
+    ``max_columns`` groups (:data:`.columns.MAX_COLUMNS` when None) survive it. On the survivors run the start search
+    (:func:`.cover.start_design`, followed by a quick search of at most ``cover.STREAMED_QUICK_LIMIT`` nodes, 0 by
+    default), the proof from the better of its design and ``start`` (when every group of ``start`` survives), POPMUSIC
+    and the iterative cutoff, with the node and work limits of ``solve_exact`` (a node limit of 0 skips a stage; the
+    quick search has no work limit) and its ``search_threads`` for the proof and the certify rounds.
+    ``proof_work``, ``popmusic_work`` and
     ``certify_work`` report each stage's group visits when it ran, and ``search_work`` their total. The design returned is the best found, never worse than ``start``. ``dual_bound`` is
     :math:`\\max(L, \\min(B, U))` for the certificate's bound B over the survivors and the cutoff U; ``status`` is
     ``"optimal"`` when the survivors' proof finished at or below U, else ``"certified_gap"`` with a

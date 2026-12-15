@@ -213,9 +213,13 @@ With 174 geos and halves of up to two geos there are 37,767,976 candidate
 groups. For that many, PANGEO's default (``certify_past_column_limit=True``)
 solves the linear relaxation of the exact-cover problem over all of them in
 streamed batches, keeps the groups whose reduced cost leaves room for a design
-below the starting design's cost, and runs a quick search,
-the proof search, POPMUSIC and the iterative-cutoff certificate on those. Each
-stage stops at a node limit, so the search is deterministic. On these windows
+below the starting design's cost, and runs the proof search, POPMUSIC and the
+iterative-cutoff certificate on those. Each stage stops at a node limit, so
+the search is deterministic. The pinned designs were found with a quick search
+of 1.5 million nodes before the proof as well, since switched off by default;
+on every window its design cost 1.30 to 1.56 times the starting design's, so
+the proof started from the starting design either way and the designs are
+those of the solve without it. On these windows
 it ended with a certified gap: each design is within 13.4% to 25.4% of the least
 possible cost, the gap between its cost and the lower bound the certificate
 proves. A window took 51 to 66 minutes on one core.

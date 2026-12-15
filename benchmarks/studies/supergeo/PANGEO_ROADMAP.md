@@ -688,7 +688,9 @@ cover search keeps each unit's count of open groups (#1345); the proof drops a
 group once the root's multipliers put every design through it at the target,
 the path budget (#1346); the scorer takes 256 groups a call, and each
 streamed pass after the first rules a group out before scoring it once the
-duals put its cost past what the pass reads (#1348).
+duals put its cost past what the pass reads (#1348); past the column limit the
+streamed path runs its start search alone before the proof, as the stored path
+does (branch `claude/pangeo-streamed-quick-off`, item 5 below).
 
 Where the time goes on main at 42631fe9f, on the twelve arms these pull
 requests were measured on: `solve_exact` with its default budgets, one thread
@@ -769,13 +771,78 @@ The open items, in order:
      nearly all of them.
 3. POPMUSIC, 56 to 66% of the solve on the two seasonal 60-market arms and
    GeoLift window 4: its subproblems' budgets, measured first by where its
-   nodes go.
+   nodes go. One proposal was closed by its measurement:
+   - Dropping POPMUSIC before the proof, so that the proof starts from the
+     start search's design. On main at c6b228b6e (medians of three
+     processes, one core, every library on one thread) the solve took 5.30 s
+     against 1.18 s on GeoLift window 4 at Q = 2, 4.17 s against 3.46 s on
+     seasonal 60 with an AR(1) factor, and 5.78 s against 7.54 s on seasonal
+     60 with a random walk, with the same optimum on each. On GeoLift window 4
+     POPMUSIC's design cut the proof from 1,029,231 nodes to 365,961 and its
+     work 55-fold (528 million columns visited to 9.7 million). One arm
+     faster and two slower fails the bar.
 4. The first MIP. On GeoLift window 6 the quick search ends without a design,
    HiGHS solves the partitioning MIP over the kept groups for a start (`mip.py`,
    `_run_highs`: 58% of the solve's stack samples, about 1.1 of 1.7 s), and the
    volume tree then proves the optimum from that design in 0.3 s. A start from
    the tree itself serves this phase and the decision to drop HiGHS (Solver
    options, item 3).
+5. The streamed path's quick search (switched off, branch
+   `claude/pangeo-streamed-quick-off`). Past the column limit the streamed
+   solver searched up to 1.5 million nodes over the survivors past its start
+   search before the proof (`cover.STREAMED_QUICK_LIMIT`), kept without a
+   measurement when #1240 switched the stored path's off. On six seasonal arms
+   at Q = 3 (main at c6b228b6e, one core, every library on one thread, one arm
+   at a time on the machine) it never found a design below the better of the
+   start search's and the cluster start's, so the proof started from the same
+   design with it on and off, and every stage after it did the same work. The
+   time without it is rebuilt from the same process: the solve less the quick
+   search, plus the start search alone.
+
+   | arm, Q = 3 | solve (s) | quick search (s) | without it (s) | saved |
+   | --- | --- | --- | --- | --- |
+   | 52, random walk, seed 0 | 205.5 | 68.2 | 139.5 | 32.1% |
+   | 52, random walk, seed 1 | 180.0 | 7.2 | 173.5 | 3.6% |
+   | 52, random walk, seed 2 | 183.9 | 14.0 | 171.2 | 7.0% |
+   | 52, AR(1), seed 0 | 155.1 | 4.2 | 151.5 | 2.4% |
+   | 56, random walk, seed 0 | 678.7 | 358.7 | 322.9 | 52.4% |
+   | 60, random walk, seed 0 | 655.8 | 215.1 | 449.0 | 31.5% |
+
+   It took longest where the start search found no design (seed 0 at 52, 56
+   and 60 markets): it then searched every survivor, 0.7 to 2.5 million
+   groups, with no cost to stay under, and it was the solve's longest stage on
+   those three arms. A full solve at 52 markets with the cap at 0 placed the
+   same 453,405 proof nodes and reached the same optimum in 155.9 s; each of
+   its stages ran 5 to 20% slower than in the first process, the run-to-run
+   spread on this machine. At 60 markets the proof stopped at its work limit
+   (2e10) either way, and POPMUSIC (51.9 s) and the certify rounds (44.8 s)
+   left a certified gap of 0.96%. On the six windows of the Trimmed Match
+   replication (174 geos at Q = 2, 1.7 to 7.2 million of 37.8 million groups
+   surviving; `docs/replications/pangeo_vs_tmd.rst`) the quick search's design
+   cost 1.30 to 1.56 times the cluster start's, so it started no proof there
+   either, and the pinned designs are those of the solve without it. It took
+   5.5 to 107 s a window, against 4.4 to 14.3 s for the start search alone.
+6. Threads past the column limit (open, nothing built). `search_threads`
+   runs the proof and the certify rounds as rounds of 32 tasks of 5,000
+   nodes; scoring, the root LP's pricing passes, the cutoff and survivor
+   passes, the cluster start, the start search and POPMUSIC stay on one
+   thread. With the quick search off, on the same three seed-0 arms (every
+   library on as many threads as the tree):
+
+   | markets | proof, serial tree | rounds, 1 thread | rounds, 4 threads | solve, serial | rounds, 1 thread | rounds, 4 threads |
+   | --- | --- | --- | --- | --- | --- | --- |
+   | 52 | 55.4 s, 6.37e9 visits | 52.5 s, 4.17e9 | 30.4 s | 155.9 s | 144.9 s | 122.1 s |
+   | 56 | 196.4 s, 1.98e10 | 167.1 s, 1.09e10 | 58.4 s | 322.9 s | 295.5 s | 194.4 s |
+   | 60 | stopped at 2e10 | 188.5 s, 1.04e10, proved | 94.0 s, proved | 449.0 s, gap 0.96% | 392.0 s, proved | 294.5 s, proved |
+
+   The rounds visit fewer columns than the serial tree on one thread as well.
+   On the twelve bench arms four threads took the total from 36.6 s to
+   30.9 s with the same designs (GeoLift window 5 from 3.57 s to 1.51 s,
+   window 15 from 4.72 s to 2.55 s), and each sub-second arm about 0.07 s
+   longer. At 60 markets on four threads the single-threaded stages take 192
+   of the 294 s. Two proposals follow, neither measured against the bar yet:
+   the rounds as the streamed path's default schedule, and the streamed
+   passes on threads.
 
 The bar, for these items and for any later proposal: a change ships when a
 measured prototype saves at least 10% of the solve's time on each arm where its

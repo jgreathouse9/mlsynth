@@ -27993,10 +27993,10 @@ timeout = 900.0
   models = "the exact path runs the first window's search, by default"
 
   [[target.mutant]]
-  id = "the-streamed-quick-search-loses-its-budget"
-  find = "STREAMED_QUICK_LIMIT = 1_500_000"
-  replace = "STREAMED_QUICK_LIMIT = 0"
-  models = "the streamed solver's quick search turned off with the exact path's"
+  id = "the-streamed-quick-search-is-back-on"
+  find = "STREAMED_QUICK_LIMIT = 0"
+  replace = "STREAMED_QUICK_LIMIT = 1_500_000"
+  models = "the streamed solver searches 1.5 million nodes past its start search before the proof, by default"
 
 [[target]]
 name = "pangeo-quick-window-off-streamed"
@@ -28016,6 +28016,12 @@ timeout = 900.0
   replace = "int(cover.STREAMED_QUICK_LIMIT)"
   models = "a search_node_limit below the streamed quick budget not holding the quick search"
 
+  [[target.mutant]]
+  id = "the-streamed-proof-ignores-the-given-start"
+  find = "z_from, rows_from = columns._incumbent(pool, [start_rows, quick_rows]) if len(pool) else (None, None)"
+  replace = "z_from, rows_from = columns._incumbent(pool, [quick_rows]) if len(pool) else (None, None)"
+  models = "the streamed proof starting from the start search's design alone, the given start design dropped"
+
 [[target]]
 name = "pangeo-quick-window-off-columns"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
@@ -28027,6 +28033,12 @@ timeout = 900.0
   find = "        quick = min(int(cover.SEARCH_QUICK_LIMIT), int(search_node_limit))"
   replace = "        quick = int(search_node_limit)"
   models = "the exact path's quick search not held to its cap, so it runs to the proof's budget"
+
+  [[target.mutant]]
+  id = "the-start-searchs-design-is-dropped"
+  find = "    rows = res.rows if res.rows.size else start.rows"
+  replace = "    rows = res.rows"
+  models = "a quick search of 0 nodes returning no design, so the start search's design never reaches the proof"
 
 [[target]]
 name = "pangeo-exact-verbose"
