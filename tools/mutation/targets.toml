@@ -37178,6 +37178,12 @@ timeout = 600.0
   replace = ""
   models = "the ranks left with the gaps of the dropped designs, where GeoLift re-ranks the survivors with rank(ties.method = 'min')"
 
+  [[target.mutant]]
+  id = "an-unpriced-design-is-over-budget"
+  find = "    if budget is not None and priced:\n"
+  replace = "    if budget is not None:\n"
+  models = "the budget gate applied to a table with no cpic, where the missing investment is filled with NaN, fails every comparison, and drops every design"
+
 [[target]]
 name = "geox-dtw-nomination"
 module-path = "mlsynth/utils/geox_helpers/orchestration.py"

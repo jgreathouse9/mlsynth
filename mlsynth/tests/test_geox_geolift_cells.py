@@ -182,6 +182,21 @@ class TestRanking:
         np.testing.assert_array_equal(merged["rank_x"], merged["rank_y"])
         np.testing.assert_allclose(merged["mde"], merged["EffectSize"])
 
+    def test_an_unpriced_table_ignores_the_budget(self):
+        """Without cpic there is no investment to gate on: the budget leaves
+        every design in, and does not read the missing price as over budget."""
+        table = compute_power(_cube_from(_gold("block_1")), alpha=0.1)
+        unpriced = table.drop(columns="investment")
+        free = compute_rank(unpriced, budget=None)
+        gated = compute_rank(unpriced, budget=1.0)
+        assert len(gated) == len(free) > 0
+        assert gated["investment"].isna().all()
+        np.testing.assert_array_equal(gated["rank"], free["rank"])
+
+    def test_an_empty_table_ranks_nothing(self):
+        out = compute_rank(compute_power(pd.DataFrame()), budget=1e5)
+        assert out.empty and "rank" in out.columns
+
     @settings(max_examples=200, deadline=None)
     @given(data=st.data(), n=st.integers(3, 12),
            budget=st.floats(1.0, 100.0))
