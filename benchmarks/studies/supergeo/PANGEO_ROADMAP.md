@@ -671,6 +671,107 @@ has little room. The general-loading design of the same section 5.3 (every
 market's loading drawn on its own) was stopped by a machine restart and is not
 measured.
 
+### Phase 3c: the exact path's speed, and when it stops (added 2026-12-15)
+
+The request behind #1340 to #1346: the exact path as fast as it can be made end
+to end, with designs that cannot be optimal pruned as early as possible, so
+that the proof does less work. The rule for every change: no bench arm slower
+than main, on a warm numba cache and for the first solve on an empty one, with
+the same proved optimum.
+
+Landed: the root LP's pricing compiled, the same rounds bit for bit (#1340);
+the volume step's passes fused, with step rules for a node's fifty steps
+(#1341); a gap target at or below the root bound proves at once (#1342); the
+scorer skips the splits a rigorous Gram bound rules out (#1343); POPMUSIC
+searches each cluster over the groups a cheaper design can hold (#1344); the
+cover search keeps each unit's count of open groups (#1345); the proof drops a
+group once the root's multipliers put every design through it at the target,
+the path budget (#1346).
+
+Where the time goes on main at 42631fe9f, on the twelve arms these pull
+requests were measured on: `solve_exact` with its default budgets, one thread
+for every library, the numba cache warm, the faster of two runs, with other
+jobs on two of the machine's four cores. Every arm ends at its proved optimum.
+Shares are of the solve's time; the rest is mostly the first MIP (below).
+
+| arm | Q | solve (s) | scoring | root LP | start | POPMUSIC | proof | rest |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| seasonal 40, random walk | 2 | 0.32 | 17% | 12% | 28% | 13% | 28% | 1% |
+| GeoLift window 4 | 2 | 0.99 | 2% | 4% | 18% | 66% | 8% | 1% |
+| GeoLift window 6 | 2 | 1.71 | 1% | 2% | 13% | 1% | 18% | 65% |
+| GeoLift window 5 | 2 | 3.45 | 1% | 1% | 6% | 13% | 79% | 0% |
+| GeoLift window 15 | 2 | 3.97 | 1% | 1% | 5% | 4% | 89% | 0% |
+| seasonal 60, AR(1) | 2 | 3.36 | 9% | 3% | 4% | 56% | 27% | 0% |
+| seasonal 60, random walk | 2 | 7.09 | 4% | 2% | 3% | 58% | 33% | 0% |
+| seasonal 32, random walk | 3 | 1.19 | 64% | 18% | 11% | 0% | 6% | 1% |
+| seasonal 36, random walk | 3 | 2.30 | 69% | 19% | 7% | 1% | 3% | 1% |
+| GeoLift window 4 | 3 | 1.23 | 65% | 21% | 4% | 2% | 7% | 2% |
+| seasonal 40, random walk | 3 | 6.82 | 44% | 13% | 7% | 1% | 34% | 1% |
+| seasonal 40, AR(1) | 3 | 4.35 | 71% | 12% | 8% | 0% | 7% | 1% |
+
+Why the request has no end of its own. The proof's tree is as large as the
+column LP's gap makes it: it grows 12 to 14 times for each percentage point of
+gap (phase 3b), and no relaxation measured in phase 3b closes the gap at a cost
+a node can pay. Per-node speed and pruning rules such as the path budget are
+constant factors on that tree. A proof twice as fast reaches about 0.27 points
+more gap (log 2 / log 13), against gaps of 8 to 26% on the seasonal arms, so it
+proves the panels that prove sooner and leaves the set of panels that prove
+nearly where it was. Each constant factor can be chased further, so "as fast as
+it can be made" has no point that can be shown to be the end. The phase ends on
+the flag below instead.
+
+The open items, in order:
+
+1. Exchange dominance in the proof's tree (branch
+   `claude/pangeo-exchange-dominance`, built). Among the pairs of disjoint
+   groups whose reduced costs fit the path budget, a pair is kept off every
+   path once another split of its union is certified cheaper. Against the same
+   tree without the flags, the proof took 0.41 and 0.40 of the time on GeoLift
+   windows 5 and 15 and 0.91 on window 4 (paired medians of 7 runs); on the
+   seasonal and Q = 3 arms fewer than a fifth of the pairs the gate draws are
+   dominated, the tree makes no flags, and the time is unchanged within noise.
+   Open before the merge: the end-to-end comparison with main on the twelve
+   arms, and the first search on an empty cache, which took 23 to 27 s against
+   main's 8 to 9 s, since numba compiled the flag kernels into the tree; with
+   the gate called through numba's object mode, 11 to 13 s. The 2 to 4 s left
+   are the gate's call site in the tree and its two helpers.
+2. Scoring at Q = 3, 44 to 71% of the solve on the five Q = 3 arms: score only
+   the groups the root bound can keep.
+3. POPMUSIC, 56 to 66% of the solve on the two seasonal 60-market arms and
+   GeoLift window 4: its subproblems' budgets, measured first by where its
+   nodes go.
+4. The first MIP. On GeoLift window 6 the quick search ends without a design,
+   HiGHS solves the partitioning MIP over the kept groups for a start (`mip.py`,
+   `_run_highs`: 58% of the solve's stack samples, about 1.1 of 1.7 s), and the
+   volume tree then proves the optimum from that design in 0.3 s. A start from
+   the tree itself serves this phase and the decision to drop HiGHS (Solver
+   options, item 3).
+
+The bar, for these items and for any later proposal: a change ships when a
+measured prototype saves at least 10% of the solve's time on each arm where its
+stage takes the largest share, and leaves no arm slower, warm or cold. On
+identical work the proof's paired medians differed by up to 7% on these arms
+(seasonal 60, AR(1), 5 runs), so a smaller gain cannot be told from noise
+without many more runs, and does not repay its code, tests and mutants. An item
+whose prototype misses the bar is closed, with its measurement recorded here as
+a negative result.
+
+The flag. Phase 3c is done when:
+
+1. Each item above is merged or closed by its measurement.
+2. Each of the twelve arms solves at least as fast as on main at 42631fe9f,
+   single-threaded, with the same optimum, on a warm cache and for the first
+   solve on an empty one.
+3. The table above is measured again on the final main, alone on the machine,
+   and recorded here.
+
+After the flag the phase reopens for two things only: a bound, a relaxation
+that closes a material share of the column LP's gap at a cost a node can pay,
+since that changes which panels prove where a constant factor does not; and a
+panel shape the twelve arms do not hold whose solve is dominated by a stage they
+never show. Past about 60 markets at Q = 2 the deliverable stays the design with
+a certified gap (phase 3b).
+
 ### Note for phases 2 and 3: the trajectory cost through a Gram matrix
 
 A group's trajectory cost, the squared distance between its halves' mean paths
@@ -4573,7 +4674,7 @@ Recorded from discussion, not designed or measured.
 
 ## Order and dependencies
 
-Phase 0, then 0b (the paper's objective, solved by enumeration and the cvxpy and HiGHS MIP, the base every later phase is measured against), then 0c (the general solver against the closed form on pairs: heuristic stopping, odd-set cuts, the matching oracles), then 1 (independent, small), then 2 and 3 in sequence, then 4 (4a, then 4b, then 4c, whose z comes from 4b). Phase 3b follows 3, its items in their listed order, with threads after all of them. Phase 5's
+Phase 0, then 0b (the paper's objective, solved by enumeration and the cvxpy and HiGHS MIP, the base every later phase is measured against), then 0c (the general solver against the closed form on pairs: heuristic stopping, odd-set cuts, the matching oracles), then 1 (independent, small), then 2 and 3 in sequence, then 4 (4a, then 4b, then 4c, whose z comes from 4b). Phase 3b follows 3, its items in their listed order, with threads after all of them. Phase 3c follows the items of 3b that are built; its items go in their listed order, each through its bar, and it closes on its flag. Phase 5's
 closed form and backtest can start after phase 1 and run beside 2 to 4; its
 Trimmed Match simulations follow phase 6, and phase 6b follows phase 6. The Trimmed Match benchmark (phase 7)
 lands with phase 6. Phases 5b, 5c and 5d follow phase 5's held-out MDE, which
