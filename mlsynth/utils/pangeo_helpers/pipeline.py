@@ -586,8 +586,10 @@ def run_pangeo(
     search_node_limit : int, optional
         Nodes the exact path's proof may place, and past the column limit
         any quick search past the start design's search (at most
-        ``cover.STREAMED_QUICK_LIMIT``, 0 by default); the start design's
-        search keeps its own cap (``cover.START_NODE_LIMIT``).
+        ``cover.STREAMED_QUICK_LIMIT``, 0 by default, or
+        ``cover.STREAMED_CUT_START_LIMIT`` when the cutoff cuts a group of the
+        start design); the start design's search keeps its own cap
+        (``cover.START_NODE_LIMIT``).
         ``cover.SEARCH_NODE_LIMIT`` when None, 0 to skip the start design's
         search and the proof.
     search_work_limit, certify_work_limit, popmusic_work_limit : int, optional

@@ -84,6 +84,15 @@ it was the longest stage. A full solve at 52 markets without it placed the same 
 against 205.5 s with it. On the six windows of the Trimmed Match replication (174 geos at Q = 2, 1.7 to 7.2 million
 of 37.8 million groups surviving) the search's design cost 1.30 to 1.56 times the start design's, so it started no
 proof there either; it took 5.5 to 107 s a window, against 4.4 to 14.3 s for the start search alone.
+
+A start design can be cut: when more groups survive its cost than the column limit holds, the cutoff falls below it
+(:func:`.streamed.cutoff_for`) and can drop a group of it. The proof can then start only from the start search's
+design, and when that search finds none the arm would end at the given start with no proof, so a cut start keeps the
+quick search's old budget (``STREAMED_CUT_START_LIMIT``). On 64 small arms whose start the lowered cutoff cut (10 to 14
+markets at Q = 2 and 3, the seed partition as the start), the start search alone gave the designs that budget gave,
+with bounds equal to 3e-14 relative. With the start search made to end without a design, as it did on the seed-0 arms
+above and on five of the six Trimmed Match windows, it returned the given start (152 to 436) on 43 of them, where the
+budget found designs within 7.2% of the optimum, 37 at it; on the other 21 the survivors held no design.
 """
 from __future__ import annotations
 
@@ -157,6 +166,12 @@ SEARCH_QUICK_LIMIT = 0
 #: the start search (and at most the search node limit); 0, the default, runs the start search alone (Defaults, in the
 #: module docstring). 1,500,000 restores the streamed path as it ran before.
 STREAMED_QUICK_LIMIT = 0
+
+#: The streamed solver's quick search when the cutoff, lowered to fit its column limit, cuts a group of the start design
+#: it is given: at most this many nodes past the start search (and at most the search node limit), the budget every
+#: arm had before ``STREAMED_QUICK_LIMIT`` went to 0. When the start search finds no design, the quick search's design
+#: is then the only one the proof can start from (Defaults, in the module docstring).
+STREAMED_CUT_START_LIMIT = 1_500_000
 #: The start searches the START_PER_UNIT * n groups of least reduced cost, for at most START_NODE_LIMIT nodes, and
 #: widens the window START_GROWTH-fold while it holds no design.
 START_PER_UNIT = 40
