@@ -110,6 +110,26 @@ def test_each_fold_is_seeded_with_the_previous_folds_weights():
     assert all(np.array_equal(seen[i], folds[i - 1][1]) for i in range(1, len(folds)))
 
 
+def test_a_solver_whose_signature_cannot_be_read_is_refitted_cold():
+    """inspect.signature raises on some callables; those are called without a
+    warm start, not refused."""
+    B, A = _panel(14, 12, 4)
+
+    class Opaque:
+        __signature__ = "not a signature"        # inspect.signature raises
+
+        def __call__(self, b, a):
+            return simplex_qp(b, a)
+
+    with pytest.raises((TypeError, ValueError)):
+        __import__("inspect").signature(Opaque())
+    got = ra._cv_fold_weights(Opaque(), B, A, holdout_len=1, warm_start_base=True)
+    want = ra._cv_fold_weights(simplex_qp, B, A, holdout_len=1, warm_start_base=False)
+    assert [h for h, _ in got] == [h for h, _ in want]
+    for (_, w1), (_, w2) in zip(got, want):
+        np.testing.assert_allclose(w1, w2, atol=1e-12)
+
+
 def test_closed_form_equals_the_per_fold_form_on_a_panel():
     B, A = _panel(2, 60, 20)
     lam = generate_lambdas(B)
