@@ -453,9 +453,8 @@ def test_a_pricing_pass_rules_out_the_groups_priced_above_the_heap_s_bar_once_it
 
 @pytest.mark.parametrize("Q", [2, 3])
 def test_the_rule_s_scratch_is_built_only_where_the_rule_runs(Q):
-    # without the rule's data (every group at Q = 2) the scorer reads no rule scratch, so none is built: from an
-    # empty numba cache its arrays' types compiled four more numpy implementations into every stored pool at Q = 2.
-    # The positions are int32, a pool's members' type, and the caps start infinite
+    # without the rule's data (every group at Q = 2) the scorer reads no rule scratch, so none is built. The positions
+    # are int32, a pool's members' type, and the caps start infinite
     sc = _scorer(3, 9, 7, Q)
     gram = sc.args[25:]
     sk = C._skip_data(gram, sc.width, Q, 0, False)
@@ -469,3 +468,30 @@ def test_the_rule_s_scratch_is_built_only_where_the_rule_runs(Q):
         assert sscr is None
     else:
         assert len(sscr) == 11 and sscr[3].shape == (5, sk[1][1].shape[1]) and np.shares_memory(sscr[10], scr[6])
+
+
+def test_both_kernels_take_their_batch_buffers_from_the_one_builder(monkeypatch):
+    # the stored pool (_score_all) and every streamed pass (_run_kernel) make their batch buffers with the one numpy
+    # builder before the kernel runs, so the batch scorer sees the same argument types from either path, and a process
+    # that runs both compiles it once for each value of sk. No kernel allocates them: each array type a compiled
+    # function allocates compiles one more numpy implementation from an empty numba cache
+    import inspect
+
+    import numba
+    seen = {}
+    real = C._batch_scratch
+
+    def spy(B, width, T, sk):
+        out = real(B, width, T, sk)
+        seen.setdefault((inspect.stack()[1].function, sk is None), set()).add(numba.typeof(out))
+        return out
+
+    monkeypatch.setattr(C, "_batch_scratch", spy)
+    pi = np.linspace(-1.0, 1.0, 9)
+    for Q in (2, 3):
+        sc = _scorer(3, 9, 7, Q)
+        _pool(sc)
+        S._pass(1, sc.n, *sc.args, pi, 0.0, 1.0, 4, 0.0, np.zeros(1), sc.gwidth)
+    assert set(seen) == {(f, none) for f in ("_score_all", "_run_kernel") for none in (True, False)}
+    for none in (True, False):
+        assert len(seen["_score_all", none]) == 1 and seen["_score_all", none] == seen["_run_kernel", none]

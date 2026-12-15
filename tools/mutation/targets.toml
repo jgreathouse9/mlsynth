@@ -36694,7 +36694,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "no-rule-data-reach-the-kernel"
-  find = "    sk = _skip_data((G, Nt, sg, kapt, amt, eta, unit, skip), max(min(2 * Q, n), rows.shape[1], 1), Q, obj, has_cov)\n"
+  find = "    sk = _skip_data((G, Nt, sg, kapt, amt, eta, unit, skip), width, Q, obj, has_cov)\n"
   replace = "    sk = None\n"
   models = "the kernel always compiled and run without the rule, so no path skips a split"
 
@@ -36850,7 +36850,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "no-rule-data-reach-the-stored-loop"
-  find = "    sk = _skip_data(gram, max(min(2 * Q, n), 1), Q, obj, has_cov)\n"
+  find = "    sk = _skip_data(gram, width, Q, obj, has_cov)\n"
   replace = "    sk = None\n"
   models = "the stored pool's loop always compiled and run without the rule, so score_columns skips no split"
 
@@ -37074,16 +37074,28 @@ timeout = 900.0
   id = "the-stored-pool-builds-the-rule-s-scratch-without-the-rule"
   find = "    if sk is None:\n        return (rb, ms, caps, res, mks), scr, None\n"
   replace = "    if sk is None:\n        return (rb, ms, caps, res, mks), scr, (c, r, np.empty(1), np.empty((B, 1)), np.empty(1), np.empty(1), np.empty(1), np.zeros(1, np.bool_), np.zeros(B, np.bool_), gs, stats)\n"
-  models = "the rule's scratch built of one entry where the rule does not run, as before the change, whose array types compiled four more numpy implementations into every stored pool at Q = 2 from an empty cache"
+  models = "the rule's scratch built where the rule does not run: arrays the scorer never reads, made for every stored pool and pass at Q = 2, and a scorer specialization typed with them"
 
   [[target.mutant]]
   id = "the-batch-positions-are-int64"
   find = "    rb = np.empty((B, width), np.int32)\n"
   replace = "    rb = np.zeros((B, width), np.int64)\n"
-  models = "the batch's positions allocated as int64 zeros, a two-dimensional type no other array of the stored pool has, compiled from an empty cache for that alone"
+  models = "the batch's positions made as int64, not a pool's members' int32"
 
   [[target.mutant]]
   id = "the-reduced-cost-cap-left-unfilled"
-  find = "        caps[b, 0] = np.inf\n        caps[b, 1] = np.inf\n"
-  replace = "        caps[b, 0] = np.inf\n"
-  models = "the caps filled in a loop that misses the lower-bound cap, left as allocated, so a pool or pass without caps reads whatever the memory held as a cap and rules groups out"
+  find = "    caps = np.full((B, 2), np.inf)\n"
+  replace = "    caps = np.empty((B, 2))\n    caps[:, 0] = np.inf\n"
+  models = "the caps made without the lower-bound cap's infinity, left as allocated, so a pool or pass without caps reads whatever the memory held as a cap and rules groups out"
+
+  [[target.mutant]]
+  id = "the-stored-pool-s-members-unpadded"
+  find = "    members = np.full((N, width), -1, np.int32)\n"
+  replace = "    members = np.zeros((N, width), np.int32)\n"
+  models = "the stored pool's members made as zeros, so a group of fewer markets than the widest is padded with market 0, not -1"
+
+  [[target.mutant]]
+  id = "the-stored-pool-s-sizes-run-past-the-markets"
+  find = "    hi = 2 * Q if 2 * Q < n else n\n"
+  replace = "    hi = 2 * Q\n"
+  models = "the stored loop's group sizes not capped at the number of markets, so a pool of fewer than 2Q markets enumerates groups past its last market"

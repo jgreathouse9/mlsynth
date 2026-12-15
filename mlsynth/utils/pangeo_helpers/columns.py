@@ -888,7 +888,6 @@ def _rc_cap(S, C, th, g, gw):
     return (q + 4.0 * _U * q) + _ETA
 
 
-@njit(cache=_CACHE, inline="always")
 def _batch_scratch(B, width, T, sk):
     """The buffers of :func:`_score_batch` for batches of ``B`` groups of up to ``width`` markets over ``T`` periods:
     ``(batch, scratch, rule's scratch)``. The batch is (rb, ms, caps, res, mks), the caps infinite; the scratch is
@@ -896,17 +895,16 @@ def _batch_scratch(B, width, T, sk):
     where ``sk`` is None, where the scorer reads none of it. ``stats`` counts the splits admitted and scored in the
     groups the rule scores, and the groups the caps rule out.
 
-    Inlined into both kernels (``inline="always"``), and allocated with the array types the stored pool's own
-    arrays already compile: the positions are int32, as a pool's members are, and the caps are filled in a loop,
-    not by ``np.full``. Each new (shape, dtype) of ``np.empty``, ``np.zeros`` or ``np.full`` compiles one more
-    implementation from an empty numba cache, and the rule's scratch, built where ``sk`` is None, compiled four
-    more: on 16 markets at Q = 2 the first stored pool's compile went from 4.0 s to 3.4 s, main's 3.3 s."""
+    numpy arrays, made before a kernel runs and handed to it (:func:`_score_all`, :func:`_run_kernel`), so that no
+    compiled function allocates them: each array type a compiled function allocates compiles one more numpy
+    implementation from an empty numba cache. One builder for both kernels gives the batch scorer the same argument
+    types from either, so a process that runs both paths compiles it once for each value of ``sk``; the positions
+    are int32, a pool's members' type. On 16 markets at Q = 2 the first stored pool's compile took 3.07 s, against
+    3.48 s with these buffers and the pool's arrays allocated in the kernels and main's 3.42 s (medians of eight
+    processes each, every one from an empty numba cache, the three versions alternated on one core)."""
     rb = np.empty((B, width), np.int32)
     ms = np.zeros(B, np.int64)
-    caps = np.empty((B, 2))
-    for b in range(B):
-        caps[b, 0] = np.inf
-        caps[b, 1] = np.inf
+    caps = np.full((B, 2), np.inf)
     res = np.empty((B, 3))
     mks = np.zeros(B, np.int64)
     c = np.empty(width)
@@ -940,10 +938,11 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
     (module docstring, "Skipping splits"), for the objective ss_res without covariates: the batch's estimates first
     (:func:`_estimates`), then each group's terms (:func:`_group_terms`) and its splits in increasing estimate, each
     split's cost by :func:`_traj`'s operations written in the loop (without period weights, which ss_res does not
-    take), and the first split the rule rules out ends the group. A group of fewer than :data:`SKIP_MIN_SPLITS` splits is scored whole, in the tables' order, without
-    estimates and without counting in ``stats``. Both scorers give the same results, bit for bit, as does every batch
-    size: the least cost wins, a tie to the split first in the tables' order, and the least lower bound is the least
-    of all, so the order in which splits are scored does not change them.
+    take), and the first split the rule rules out ends the group. A group of fewer than :data:`SKIP_MIN_SPLITS`
+    splits is scored whole, in the tables' order, without estimates and without counting in ``stats``. Both scorers
+    give the same results, bit for bit, as does every batch size: the least cost wins, a tie to the split first in
+    the tables' order, and the least lower bound is the least of all, so the order in which splits are scored does
+    not change them.
 
     The caps. ``caps[b]`` is (cap_s, cap_lo): a group whose cost is at least cap_s, or whose lower bound at least
     cap_lo, is one the pass would not read (:func:`_price_cap`, :func:`_rc_cap`); an infinite cap rules nothing out.
@@ -1322,32 +1321,24 @@ def _first_at_least(edges, v):
 
 @njit(cache=_CACHE)
 def _score_stored(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
-                  apart, sep, spend, tau, blocked, sk, N, batch):
-    """Every group of 2 to min(2Q, n) markets, ``N`` of them, in :func:`column_index` order, scored and stored as
-    :func:`score_columns` lays a pool out: (members, cost, cost_lo, cost_up, side_a, splits), splits the splits
-    admitted and the splits scored in the groups the rule scores, and the groups ruled out (none: the pool has no
-    caps).
+                  apart, sep, spend, tau, blocked, sk, bat, scr, sscr, members, cost, cost_lo, cost_up, side_a, g):
+    """Every group of 2 to min(2Q, n) markets, one a row of ``members``, in :func:`column_index` order, scored into
+    the arrays of the pool :func:`_score_all` lays out: ``members`` (-1 beforehand), ``cost``, ``cost_lo``,
+    ``cost_up`` and ``side_a``. ``g`` holds the enumeration's next group, and the batch buffers are
+    :func:`_batch_scratch`'s, ``bat[0]`` a row for each group of a batch; ``scr[6]`` gains the splits admitted and the
+    splits scored in the groups the rule scores (the pool has no caps, so it rules none out).
 
-    The stored pool's own loop: the groups enumerated a size at a time, ``batch`` of them (at least 1) handed to
-    :func:`_score_batch` a call, with the rule's data where it can run and ``sk`` ``None`` where it cannot
-    (:func:`_skip_data`). numba prunes the branch on ``sk is not None`` before typing, so each specialization compiles
-    one scorer. The streamed paths run :func:`_score_pass`, which calls the same batch scorer, so the two read the same
-    scores; a design runs one path or the other, so it compiles one of the two kernels. Its own loop, not a mode of
-    :func:`_score_pass`: the stored pool compiles no pass, collection or rescoring code."""
-    hi = min(2 * Q, n)
-    width = max(hi, 1)
-    T = A.shape[1]
-    B = max(min(batch, N), 1)
-    bat, scr, sscr = _batch_scratch(B, width, T, sk)
+    The stored pool's own loop: the groups enumerated a size at a time, a batch of them handed to :func:`_score_batch`
+    a call, with the rule's data where it can run and ``sk`` ``None`` where it cannot (:func:`_skip_data`). numba
+    prunes the branch on ``sk is not None`` before typing, so each specialization compiles one scorer. The streamed
+    paths run :func:`_score_pass`, which calls the same batch scorer, so the two read the same scores; a design runs
+    one path or the other, so it compiles one of the two kernels. Its own loop, not a mode of
+    :func:`_score_pass`: the stored pool compiles no pass, collection or rescoring code, and no allocation
+    (:func:`_batch_scratch`)."""
+    hi = 2 * Q if 2 * Q < n else n
     rb, ms, caps, res, mks = bat
-    stats = scr[6]
+    B = rb.shape[0]
     cov = (Cc, sc, om, has_cov, g_c)
-    members = np.full((N, width), -1, np.int32)
-    cost = np.empty(N)
-    cost_lo = np.empty(N)
-    cost_up = np.empty(N)
-    side_a = np.zeros(N, np.int32)
-    g = np.empty(width, np.int64)            # the enumeration's next group
     m = 2
     more = hi >= 2
     if more:
@@ -1384,17 +1375,17 @@ def _score_stored(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot
             cost_up[row] = res[b, 2]
             side_a[row] = mks[b]
             row += 1
-    return members, cost, cost_lo, cost_up, side_a, stats
 
 
 @njit(cache=_CACHE)
 def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu,
                 g_c, gam, apart, sep, spend, tau, blocked, sk, pi, sigma, scale, keep, tol, edges, gwidth, thr, size,
-                batch, prune):
+                bat, scr, sscr, prune):
     """Every group of 2 to min(2Q, n) markets in :func:`column_index` order, or in ``_MODE_ROWS`` each of ``rows``
-    (ascending positions padded with -1), scored by :func:`_score_batch` ``batch`` groups a call (at least 1) and read
-    by ``mode``: the streamed paths' kernel (:mod:`.streamed`), as :func:`_score_stored` is the stored pool's. numba
-    prunes the branch on ``sk is not None`` before typing, so each specialization compiles one scorer.
+    (ascending positions padded with -1), scored by :func:`_score_batch` a batch a call (the buffers
+    :func:`_batch_scratch` makes, ``bat[0]`` a row for each group of a batch) and read by ``mode``: the streamed
+    paths' kernel (:mod:`.streamed`), as :func:`_score_stored` is the stored pool's. numba prunes the branch on
+    ``sk is not None`` before typing, so each specialization compiles one scorer.
 
     mode 0: the ``keep`` cheapest groups, and the largest cost. mode 1: the ``keep`` most negative reduced costs of
     the costs times ``scale`` below -tol. Both keep the first ``keep`` of a stable sort (:func:`_heap_add`), unsorted,
@@ -1420,12 +1411,8 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
     the values' places in the enumeration; a field the mode does not fill is empty, or 0."""
     hi = min(2 * Q, n)
     width = max(hi, rows.shape[1], 1)
-    T = A.shape[1]
-    B = max(batch, 1)
-    if mode == _MODE_ROWS:
-        B = max(min(batch, rows.shape[0]), 1)
-    bat, scr, sscr = _batch_scratch(B, width, T, sk)
     rb, ms, caps, res, mks = bat
+    B = rb.shape[0]
     stats = scr[6]
     cov = (Cc, sc, om, has_cov, g_c)
     g = np.empty(width, np.int64)            # the group the mode reads
@@ -1592,23 +1579,41 @@ def _run_kernel(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
                 sigma=0.0, scale=1.0, keep=1, tol=0.0, edges=_NO_VALUES, gwidth=0.0, thr=0.0, size=0):
     """:func:`_score_pass` from the scorer's arguments and :func:`_gram_args`'s eight values, each argument of the
     type every caller passes it as, so that every streamed path calls one specialization for each value of ``sk``,
-    with the batch size :data:`SCORE_BATCH` and the pruning :data:`PRUNE_GROUPS` as they are at the call."""
+    with batches of :data:`SCORE_BATCH` groups (of every row at most in ``_MODE_ROWS``; :func:`_batch_scratch`) and
+    the pruning :data:`PRUNE_GROUPS` as they are at the call."""
     rows = np.ascontiguousarray(rows, dtype=np.int64)
-    sk = _skip_data((G, Nt, sg, kapt, amt, eta, unit, skip), max(min(2 * Q, n), rows.shape[1], 1), Q, obj, has_cov)
+    width = max(min(2 * Q, n), rows.shape[1], 1)
+    sk = _skip_data((G, Nt, sg, kapt, amt, eta, unit, skip), width, Q, obj, has_cov)
+    B = max(int(SCORE_BATCH), 1)
+    if mode == _MODE_ROWS:
+        B = max(min(int(SCORE_BATCH), rows.shape[0]), 1)
+    bat, scr, sscr = _batch_scratch(B, width, A.shape[1], sk)
     return _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s,
                        g_mu, g_c, gam, apart, sep, spend, tau, blocked, sk, np.ascontiguousarray(pi, dtype=float),
                        float(sigma), float(scale), int(keep), float(tol), np.ascontiguousarray(edges, dtype=float),
-                       float(gwidth), float(thr), int(size), int(SCORE_BATCH), bool(PRUNE_GROUPS))
+                       float(gwidth), float(thr), int(size), bat, scr, sscr, bool(PRUNE_GROUPS))
 
 
 def _score_all(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
                apart, sep, spend, tau, blocked, N, *gram):
     """Every group of 2 to min(2Q, n) markets, ``N`` of them, as :func:`score_columns` lays a pool out: (members,
-    cost, cost_lo, cost_up, side_a, splits), :func:`_score_stored` with the rule's data (:func:`_skip_data`) and the
-    batch size :data:`SCORE_BATCH`. ``gram`` is :func:`_gram_args`'s."""
-    sk = _skip_data(gram, max(min(2 * Q, n), 1), Q, obj, has_cov)
-    return _score_stored(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c,
-                         gam, apart, sep, spend, tau, blocked, sk, int(N), int(SCORE_BATCH))
+    cost, cost_lo, cost_up, side_a, splits), splits the splits admitted and the splits scored in the groups the rule
+    scores, and the groups ruled out (none: the pool has no caps). The arrays and batches of :data:`SCORE_BATCH`
+    groups (:func:`_batch_scratch`) are made here and filled by :func:`_score_stored`, with the rule's data
+    (:func:`_skip_data`). ``gram`` is :func:`_gram_args`'s."""
+    N = int(N)
+    width = max(min(2 * Q, n), 1)
+    sk = _skip_data(gram, width, Q, obj, has_cov)
+    bat, scr, sscr = _batch_scratch(max(min(int(SCORE_BATCH), N), 1), width, A.shape[1], sk)
+    members = np.full((N, width), -1, np.int32)
+    cost = np.empty(N)
+    cost_lo = np.empty(N)
+    cost_up = np.empty(N)
+    side_a = np.zeros(N, np.int32)
+    _score_stored(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
+                  apart, sep, spend, tau, blocked, sk, bat, scr, sscr, members, cost, cost_lo, cost_up, side_a,
+                  np.empty(width, np.int64))
+    return members, cost, cost_lo, cost_up, side_a, scr[6]
 
 
 def _prepare(Y, objective, weights, cov, cov_scales, cov_weights, width):
