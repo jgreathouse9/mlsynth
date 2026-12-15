@@ -90,6 +90,31 @@ to at least :math:`L + \\bar c_G`, so where that reaches the incumbent the group
 (Nemhauser and Wolsey, "Integer and Combinatorial Optimization", Wiley, 1988, section II.1.4): the root's elimination
 of :mod:`.columns`, repeated at every node with the node's multipliers.
 
+Path budget. The root's multipliers bound every design through a path at once. At multipliers :math:`\\pi` on the
+units and :math:`\\sigma \\ge 0`, a design :math:`x` with at least :math:`k` groups costs
+:math:`\\sum_i \\pi_i + \\sigma |x| + \\sum_{G \\in x} \\bar c_G`, which is at least
+
+.. math::
+
+   L + \\sum_{G \\in x} \\max(\\bar c_G, 0), \\qquad L = \\sum_i \\pi_i + \\sigma k + \\sum_G \\min(\\bar c_G, 0),
+
+since each group of :math:`x` adds its reduced cost, each group outside it adds nothing to the sum of the negative
+ones, and :math:`|x| \\ge k` (the bound of :mod:`.columns`, stated there for one group of :math:`x`; Conforti,
+Cornuejols and Zambelli 2014, Proposition 8.1, p. 322). So every design through a path :math:`P` costs at least
+:math:`L` plus the positive reduced costs of its groups, and a group :math:`j` is dropped below :math:`P` when that
+sum with :math:`\\max(\\bar c_j, 0)` reaches the target: reduced-cost fixing at the root's multipliers (Conforti et
+al. 2014, section 9.2, p. 372), with the path's positive reduced costs added to the bound. Given the root's reduced
+costs and bound (``budget`` of :func:`search`), the tree carries the sum down the path, one addition a child; it
+builds each child's list from the groups the sum leaves, one comparison of a group's reduced cost with a threshold
+formed once a list; and it skips a group placed where the sum alone reaches the target, which an incumbent that
+fell after the parent's list was built can bring about. A node's own fixing drops a group only after the node's
+volume steps have priced it; the budget drops it from the list before they run. A placement the budget skips stays
+in the covered-set table, since every completion below it reaches the target, as below a node its bound prunes.
+Measured on the proof's tree of eleven bench arms from POPMUSIC's design, single-threaded, five rounds an arm with
+and without the budget alternated in one process: every arm proved the same optimum, with 0.1% to 4.9% fewer nodes
+and 15% to 71% less work, in 0.80 to 0.94 times its time at Q = 2 and 0.39 to 0.61 times at Q = 3 (11.5 s against
+14.9 s over the eleven).
+
 Child order. A node tries its groups in ascending order of :math:`c_G - \\sum_{i \\in G} \\pi_i` at the multipliers
 its volume steps end at (:math:`\\sigma` enters every group alike and is left out), ties in the order the groups are
 handed in. From an incumbent no design beats, a node's groups and multipliers follow from its parent's alone, so
@@ -105,9 +130,9 @@ path. With that path held fixed (covers taken in row order), one airport arm's 1
 
 Covered-set table. A node's completions are the covers of the units it leaves by the groups it may still use, with
 enough groups for the cardinality row, and a design's cost is a sum over its groups. So two nodes that cover the same
-units in the same number of groups have the same completions, except for groups reduced-cost fixing dropped along one
-path and not the other, and fixing drops a group from a path only when every completion of that path through the
-group reaches the target. A node whose lower bound on its groups' cost reaches the upper bound on the cost of an
+units in the same number of groups have the same completions, except for groups that fixing or the path budget
+dropped along one path and not the other, and each drops a group from a path only when every completion of that path
+through it reaches the target. A node whose lower bound on its groups' cost reaches the upper bound on the cost of an
 earlier node with the same units and depth therefore needs no search: each of its completions costs at least the
 same completion of the earlier node, which the tree has already searched or pruned against a target no lower than
 the current one (depth first, the earlier node's subtree is closed before the later node is placed, and the later
@@ -132,7 +157,10 @@ group and :math:`\\gamma_m` of the absolute sum for the outer sum of :math:`m` t
 Stability of Numerical Algorithms", 2nd ed., SIAM, 2002, Lemma 3.1; Rump, Acta Numerica 19 (2010) 287-449, Theorem
 2.1), with :math:`\\gamma_k` inflated past its own rounding as :mod:`.cover` does. A node is pruned, and a group fixed
 out, only when that lower end reaches the incumbent. ``test_pangeo_vtree.py`` checks the bound against exact
-rational arithmetic on inputs with levels to :math:`10^{15}` and differences to :math:`10^{-9}` of them. A tree that
+rational arithmetic on inputs with levels to :math:`10^{15}` and differences to :math:`10^{-9}` of them. The path
+budget's sum is bounded below as a design's is (:func:`_budget_low`), and its threshold for a group's reduced cost
+above (:func:`_budget_cut`), so a group is dropped only when the exact sum reaches the target;
+``test_pangeo_vtree_budget.py`` checks both the same way. A tree that
 ends under its node cap has seen every design over the groups searched that could beat the incumbent, except designs
 below a node the table cut, each of which costs at least a design it has seen or pruned; so the least of its upper
 bound and the lowest design lower bound it reached is a rigorous lower bound on the optimum over those groups.
@@ -218,6 +246,7 @@ _WORK_NONE = np.iinfo(np.int64).max
 
 #: No path and no candidate set: the whole tree (:func:`_tree`).
 _NONE = np.zeros(0, dtype=np.int64)
+_NO_RC = np.zeros(0)
 
 #: The round schedule (:func:`_rounds`, ``threads`` of :func:`search`) runs at most this many tasks a round, each for
 #: at most ROUND_CAP nodes of its own. Both are fixed, whatever the thread count, so the result is the same on any
@@ -724,6 +753,20 @@ def _up(x, ax, m):  # pragma: no cover - compiled; tested directly
 
 
 @njit(cache=_CACHE)
+def _budget_low(base, r, m):  # pragma: no cover - compiled; tested directly
+    """A lower bound on ``base`` plus the exact sum of the m non-negative terms that summed left to right to r."""
+    return _low(base + r, abs(base) + r, m + 1)
+
+
+@njit(cache=_CACHE)
+def _budget_cut(tgt, base, r, m):  # pragma: no cover - compiled; tested directly
+    """A double at or above tgt - base - s, with s the exact sum of the m non-negative terms that summed left to right
+    to r: a further term at or above it brings ``base``, the m terms and itself to ``tgt`` or past it, exactly."""
+    s = _low(r, r, m)
+    return _up(tgt - base - s, abs(tgt) + abs(base) + abs(s), 3)
+
+
+@njit(cache=_CACHE)
 def _hash(key, dd):  # pragma: no cover - compiled; checked through _slot
     """A 64-bit hash of a covered set's words and a depth: a multiply and xor-shift mix after each word."""
     h = np.uint64(dd) * np.uint64(0x9E3779B97F4A7C15)
@@ -780,7 +823,8 @@ def _grow(tkey, tdep, tval):  # pragma: no cover - compiled; tested directly
 
 @njit(cache=_CACHE, nogil=True)
 def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - compiled; checked through search
-          fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart, work_limit, path, allow, lam0, green, red, nred):
+          fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart, work_limit, path, allow, lam0, green, red, nred,
+          budget, rcp, Lr):
     """Depth-first search with a volume bound at every node, pruned at the incumbent's gap target
     (:func:`.cover.gap_target` with ``rel`` and ``ab``), and a covered-set table of at most ``tcap`` sets from
     ``tstart`` slots, stopping before it places a node once ``node_limit`` nodes are placed or its work has reached
@@ -798,6 +842,12 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     The forced steps are replayed whatever the limit: ``node_limit`` counts the nodes placed at and below the
     path's end, and both limits are checked only there. ``lam0``, ``green``, ``red`` and ``nred`` are the volume
     step's rules for its step factor (:func:`_volume`, :func:`_step_rules`).
+
+    With ``budget``, ``rcp`` holds each group's reduced cost at the root's multipliers, its positive part, and ``Lr``
+    the base: every design through a path costs at least ``Lr`` plus the sum of ``rcp`` over the path's groups (the
+    path budget of the module docstring). A group placed where that sum reaches the target is skipped before its
+    child list is scanned, and a child list keeps only the groups that do not bring it there. Without it, ``rcp``
+    and ``Lr`` are not read.
 
     Returns (status, best, design positions, nodes, lowest leaf lower bound, work, replayed, fdep, fpath, foff,
     fcand): ``nodes`` the nodes placed at and below the path's end and ``replayed`` those placed along it; and, when
@@ -868,6 +918,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     tval = np.zeros(ts)
     tn = 0
     kid = np.empty(Wd, dtype=np.uint64)
+    rs = np.zeros(D + 1)                       # the path budget: rs[d] sums rcp over the groups above depth d
     for j in range(C):
         buf[j] = j
     nopen[0] = C
@@ -942,6 +993,11 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                     tn += 1
                     if 2 * tn > tdep.size and tdep.size < tmax:
                         tkey, tdep, tval = _grow(tkey, tdep, tval)
+            rnew = 0.0
+            if budget:                         # the path budget: every design through the path and a reaches tgt
+                rnew = rs[d] + rcp[a]
+                if _budget_low(Lr, rnew, d + 1) >= tgt:
+                    continue
             need = off[d] + nopen[d] + nopen[d]
             if need > buf.size:                # grow the open-group stack for the child's list
                 nb = np.empty(2 * need, dtype=np.int64)
@@ -950,7 +1006,27 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
             o1 = off[d] + nopen[d]
             work += nopen[d]
             m = 0
-            if Wd == 1:                        # one word: each group is written and kept by moving past it
+            if budget:                         # the groups that fit and that the path's budget leaves
+                thr = _budget_cut(tgt, Lr, rnew, d + 1)
+                if Wd == 1:                    # kept by moving past it, as below, both tests without a branch
+                    ga = gm[a, 0]
+                    for i in range(nopen[d]):
+                        j = buf[off[d] + i]
+                        buf[o1 + m] = j
+                        m += np.int64((gm[j, 0] & ga) == np.uint64(0)) & np.int64(rcp[j] < thr)
+                else:
+                    for i in range(nopen[d]):
+                        j = buf[off[d] + i]
+                        if rcp[j] < thr:
+                            clash = False
+                            for w in range(Wd):
+                                if gm[j, w] & gm[a, w] != np.uint64(0):
+                                    clash = True
+                                    break
+                            if not clash:
+                                buf[o1 + m] = j
+                                m += 1
+            elif Wd == 1:                      # one word: each group is written and kept by moving past it
                 ga = gm[a, 0]
                 for i in range(nopen[d]):
                     j = buf[off[d] + i]
@@ -977,6 +1053,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
             fab[d + 1] = fab[d] + abs(clo[a])
             fup[d + 1] = us
             fua[d + 1] = ua
+            rs[d + 1] = rnew
             d += 1
         enter = False
         # bound the node at depth d
@@ -1095,7 +1172,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
 
 
 def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_limit, prog, kappa, rel, ab, tcap,
-            tstart, work_limit, rules):
+            tstart, work_limit, rules, budget=False, rcp=None, Lr=0.0):
     """The tree of :func:`_tree` searched as a queue of tasks in rounds, on ``threads`` threads: ``(status, best,
     design positions, nodes, lowest leaf lower bound, work)`` as :func:`_tree` returns them.
 
@@ -1113,7 +1190,8 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
     only run a round's tasks at once (the compiled tree releases the GIL). ``nodes`` counts the nodes the tasks
     placed at and below their paths' ends, at most ``node_limit``; the nodes replayed along the paths are in
     ``work`` alone. Every task has a progress array and a covered-set table of its own; ``prog`` is written after
-    each round (nodes, total and incumbent)."""
+    each round (nodes, total and incumbent). ``budget``, ``rcp`` and ``Lr`` are the path budget's, as :func:`_tree`
+    reads them, the same for every task."""
     from concurrent.futures import ThreadPoolExecutor
 
     tasks_max, cap_max = int(ROUND_TASKS), int(ROUND_CAP)
@@ -1126,9 +1204,11 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
     nodes = work = 0
     status = 0
 
+    rcp = _NO_RC if rcp is None else rcp
+
     def run(task, bound, cap, wcap):
         return _tree(mem, gm, clo, cup, n, k, pi0, s0, bound, T, fix, cap, cover.new_progress(), 1 << 62, kappa,
-                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules)
+                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr)
 
     with ThreadPoolExecutor(max_workers=int(threads)) as pool:
         while tasks:
@@ -1160,10 +1240,35 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
     return status, best, design, nodes, lowest, work
 
 
+def _check_budget(budget, rows: int):
+    """``budget`` checked: None, or a pair (tuple) of one lower bound per pool row, none NaN or +inf, and a base, a
+    real number that is not NaN or +inf. Returns None or the pair as a float array and a float."""
+    if budget is None:
+        return None
+    if not isinstance(budget, tuple) or len(budget) != 2:
+        raise MlsynthConfigError(f"budget must be None or a pair (reduced costs, base); got {budget!r:.80}.")
+    rc, base = budget
+    try:
+        rc = np.asarray(rc, dtype=float)
+    except (TypeError, ValueError):
+        raise MlsynthConfigError(f"budget's reduced costs must be real numbers; got {rc!r:.80}.") from None
+    if rc.ndim != 1 or rc.size != rows:
+        raise MlsynthConfigError(f"budget's reduced costs must hold one value per pool row ({rows}); got shape "
+                                 f"{rc.shape}.")
+    if np.isnan(rc).any() or np.isposinf(rc).any():
+        raise MlsynthConfigError("budget's reduced costs must be lower bounds, none NaN or +inf.")
+    if isinstance(base, (bool, np.bool_)) or not isinstance(base, (int, float, np.integer, np.floating)):
+        raise MlsynthConfigError(f"budget's base must be a real number; got {base!r:.80}.")
+    base = float(base)
+    if np.isnan(base) or base == np.inf:
+        raise MlsynthConfigError(f"budget's base must be a lower bound, not NaN or +inf; got {base}.")
+    return rc, base
+
+
 def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterations: Optional[int] = None,
            fix: bool = True, progress: Optional[np.ndarray] = None, kappa: Optional[float] = None,
            rel_gap: float = 0.0, abs_gap: float = 0.0, table_entries: Optional[int] = None,
-           work_limit: Optional[int] = None, threads: Optional[int] = None) -> CoverSearch:
+           work_limit: Optional[int] = None, threads: Optional[int] = None, budget=None) -> CoverSearch:
     """Search the exact covers of the arm by the pool rows ``keep`` for one with at least ``k`` groups whose upper
     bound is below ``best_up``, bounding every node by the volume algorithm from ``root``'s duals (``pi``,
     ``sigma``), at most ``iterations`` steps a node (``ITERATIONS`` when None), dropping groups by reduced cost at
@@ -1188,7 +1293,18 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     (:func:`_rounds`). The result is the same for every thread count, 1 included, and differs from the serial
     tree's in the order the nodes are placed: a search that ends returns a design of the same cost, and a search
     stopped by a limit can hold another design. A work limit then caps the rounds' work between rounds, so the
-    work reported can pass it by one round's."""
+    work reported can pass it by one round's.
+
+    ``budget`` (None for none) is a pair ``(reduced_costs, base)``: one number per pool row and a number, such that
+    every exact cover the search may return (by the rows ``keep``, with at least ``k`` groups) has a lower cost
+    (the sum of its groups' ``cost_lo``) of at least ``base`` plus the sum of its groups' reduced costs that are
+    positive. A :class:`.columns.RootLP`'s ``reduced_costs`` and ``bound`` are one: the Lagrangian bound at the
+    root's multipliers, with each group of the cover adding its reduced cost and each group outside it nothing
+    (path budget, module docstring). The tree then drops a group below a path when the path's positive reduced costs
+    and the group's bring ``base`` to the target, and skips a placement when the path's alone do. It changes the
+    nodes placed and the work, and no answer the tree may give: the pair is trusted to hold, and a pair that does
+    not can cut a design below the target. NaN or +inf in either part is refused, since neither is a lower
+    bound."""
     if int(node_limit) < 0:
         raise MlsynthConfigError(f"node_limit must be non-negative; got {node_limit}.")
     steps = ITERATIONS if iterations is None else int(iterations)
@@ -1208,6 +1324,7 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     lim = check_work_limit("work_limit", work_limit)
     wlim = _WORK_NONE if lim is None else min(lim, _WORK_NONE)
     threads = check_threads("threads", threads)
+    bud = _check_budget(budget, len(pool))
     rules = _step_rules()
     prog = cover.new_progress() if progress is None else progress
     base = float(prog[cover.P_TOTAL])
@@ -1229,11 +1346,15 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
                 np.ascontiguousarray(root.pi, dtype=float), float(max(root.sigma, 0.0)), float(best_up), steps,
                 bool(fix), int(node_limit), prog)
         tail = (kap, float(rel_gap), float(abs_gap), tcap, int(TABLE_START), wlim)
+        if bud is None:
+            path_budget = (False, _NO_RC, 0.0)
+        else:
+            path_budget = (True, np.ascontiguousarray(np.maximum(bud[0][keep], 0.0)), bud[1])
         if threads is None:
             st, upper, pos, nodes, lowest, work = _tree(*args, max(int(PROGRESS_EVERY), 1), *tail, _NONE, _NONE,
-                                                        *rules)[:6]
+                                                        *rules, *path_budget)[:6]
         else:
-            st, upper, pos, nodes, lowest, work = _rounds(threads, *args, *tail, rules)
+            st, upper, pos, nodes, lowest, work = _rounds(threads, *args, *tail, rules, *path_budget)
         res = CoverSearch("node_limit" if st else "proved", keep[pos], float(upper),
                           float(min(cover.gap_target(float(upper), float(rel_gap), float(abs_gap)), lowest)),
                           int(nodes), stage="volume", work=int(work))

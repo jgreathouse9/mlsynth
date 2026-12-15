@@ -2294,7 +2294,8 @@ def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int
     work_limit = vtree.check_work_limit("work_limit", work_limit)
     keep = np.flatnonzero(root.reduced_costs <= _up(_cutoff(z_up, gap) - Fraction(root.bound)))
     res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),
-                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads)
+                       progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads,
+                       budget=(root.reduced_costs, root.bound))
     found = res.rows if res.rows.size else np.asarray(rows, dtype=np.int64)
     return dict(search=res.status, rows=found, lower=res.lower, nodes=res.nodes, work=int(res.work), kept=keep.size,
                 stage=res.stage, seconds=time.perf_counter() - t)
@@ -2445,7 +2446,7 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
         keep = np.flatnonzero(root.reduced_costs <= _up(min(U, T) - L))
         rg = gap if last else (0.0, 0.0)
         res = vtree.search(pool, root, keep, k, _up(U), left, progress=progress, rel_gap=rg[0], abs_gap=rg[1],
-                           work_limit=wleft, threads=threads)
+                           work_limit=wleft, threads=threads, budget=(root.reduced_costs, root.bound))
         rounds += 1
         nodes += int(res.nodes)
         left -= int(res.nodes)
