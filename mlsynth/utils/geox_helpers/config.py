@@ -126,8 +126,8 @@ class GEOXConfig(BaseMAREXConfig):
     engine: str = Field(
         default="sdid",
         description="Estimator that scores each candidate. 'sdid' weights "
-        "donors and pre-periods together; 'augsynth' is the ridge-augmented "
-        "synthetic control GeoLift uses. The rest of the design -- nomination, "
+        "donors and pre-periods together; 'augsynth' is augsynth's synthetic "
+        "control, the estimator GeoLift scores with (see augment). The rest of the design -- nomination, "
         "backtests, power, MDE, ranking, constraints -- is the same whichever "
         "engine runs.",
     )
@@ -179,7 +179,9 @@ class GEOXConfig(BaseMAREXConfig):
     augment: Optional[str] = Field(
         default="ridge",
         description="Augmentation layer (augsynth only): 'ridge' for Augmented "
-        "SCM, None for plain simplex SCM with an intercept.",
+        "SCM, None for plain simplex SCM with an intercept. GeoLift's default "
+        "model = 'none' is None; its model = 'Ridge' is 'ridge'. The conformal "
+        "test refits the same estimator.",
     )
 
     # --- simulation grid ---

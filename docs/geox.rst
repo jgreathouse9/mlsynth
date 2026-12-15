@@ -46,10 +46,14 @@ nomination, the backtest windows, effect injection, power, the minimum
 detectable effect, the composite rank, the constraint layer, the plots
 -- is shared code and does not know which engine ran.
 
-``engine="augsynth"`` is the ridge-augmented synthetic control of
-Ben-Michael, Feller and Rothstein (2021), which is what GeoLift itself
-scores with. Pick it to reproduce GeoLift, or when the analysis that
-will be reported is a synthetic control fit.
+``engine="augsynth"`` is the synthetic control of Ben-Michael, Feller
+and Rothstein's augsynth (2021), which is what GeoLift itself scores
+with: plain simplex SCM under ``augment=None``, GeoLift's default
+``model = "none"``, and ridge-augmented SCM under ``augment="ridge"``,
+GeoLift's ``model = "Ridge"``. The conformal test refits whichever of
+the two was fitted, as augsynth does. Pick it, with ``augment=None``,
+to reproduce GeoLift, or when the analysis that will be reported is a
+synthetic control fit.
 
 ``engine="sdid"``, the default, is synthetic difference-in-differences
 (Arkhangelsky, Athey, Hirshberg, Imbens and Wager, 2021), which weights
@@ -174,9 +178,10 @@ counterfactual path is
 \mathbf{Y}_{0,\mathrm{pre}}\omega\big)`.
 
 The augsynth engine has no :math:`\lambda`. It weights donors alone, and
-every pre-period counts equally: simplex synthetic-control weights first,
-then a ridge augmentation that corrects the pre-period imbalance those
-weights leave, which is what takes :math:`\omega` off the simplex. With
+every pre-period counts equally: simplex synthetic-control weights, and
+under ``augment="ridge"`` a ridge augmentation on top that corrects the
+pre-period imbalance those weights leave, which is what takes
+:math:`\omega` off the simplex. With
 ``fixed_effects`` (its default, augsynth's ``fixedeff``) every unit is
 demeaned by its own pre-period mean before fitting and the level comes
 back as an intercept, so its counterfactual path is
@@ -742,6 +747,13 @@ same rank, minimum detectable effect, CPIC investment and
 ``abs_lift_in_zero``, fourteen quantities value for value
 (`benchmarks/cases/geox_augsynth_geolift.py
 <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/geox_augsynth_geolift.py>`_).
+Below the published table the comparison runs cell by cell against a
+live ``GeoLiftMarketSelection`` run at ``dtw = 0`` and ``dtw = 1``:
+under block conformal inference, which carries no randomness, every
+backtest cell's scaled imbalance, detected lift, investment and
+p-value, and every rank in the shortlist, match R
+(`mlsynth/tests/test_geox_geolift_cells.py
+<https://github.com/jgreathouse9/mlsynth/blob/main/mlsynth/tests/test_geox_geolift_cells.py>`_).
 This reaches further than the engine: nomination, the backtest windows,
 effect injection, the power sweep, the MDE rule and the composite rank
 are shared code, so a divergence anywhere in that stack would move a

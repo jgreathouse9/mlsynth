@@ -23,6 +23,16 @@ Two causes, each pinned here:
    absorbed it. The cause is dormant at ``augment="ridge"``, so fixing cause 1
    alone turned 4 significance disagreements into 7.
 
+A third cause sat above the engine, in the shared ranking:
+
+3. ``compute_rank`` dropped over-budget designs before forming GeoLift's
+   composite rank. GeoLift forms the rank over every design and then drops
+   the over-budget ones, compressing the survivors with ``rank(ties.method =
+   "min")`` (``GeoLiftMarketSelection`` steps 7 and 11). A mean of dense ranks
+   moves when rows leave the field, so the shipped order put two of the 24
+   walkthrough designs at dtw = 0 one place off, the "marginal rank-6 design"
+   the benchmark case had put down to augsynth versions.
+
 Gold in ``benchmarks/reference/geox_geolift/`` is R's per-cell table from a live
 ``GeoLiftMarketSelection`` run (``reference.sh``). Block conformal permutes by
 cyclic shift, so its p-values carry no randomness and are compared exactly.
@@ -38,6 +48,7 @@ from hypothesis import given, settings, strategies as st
 
 from benchmarks.cases.geox_augsynth_geolift import walkthrough_config
 from mlsynth.exceptions import MlsynthEstimationError
+from mlsynth.utils.geox_helpers.aggregate import compute_power, compute_rank
 from mlsynth.utils.conformal.ridge_inference import (
     conformal_att_interval, conformal_pvalue)
 from mlsynth.utils.datautils import geoex_dataprep
@@ -137,6 +148,74 @@ class TestWalkthroughCells:
 
 
 # ---------------------------------------------------------------------------
+# Cause 3: the composite rank is formed before the budget gate
+# ---------------------------------------------------------------------------
+
+def _cube_from(cells):
+    """R's per-cell table as GEOX's simulation cube."""
+    return pd.DataFrame({
+        "candidate": cells["location"].map(lambda s: frozenset(s.split(", "))),
+        "duration": cells["duration"].astype(int),
+        "effect_size": cells["EffectSize"],
+        "p_value": cells["pvalue"],
+        "placebo_mean_effect": cells["att_estimator"],
+        "detected_lift": cells["detected_lift"],
+        "scaled_l2": cells["ScaledL2Imbalance"],
+        "pre_rmspe": np.nan, "pre_rmspe_lambda": np.nan,
+        "investment": cells["Investment"],
+    })
+
+
+class TestRanking:
+    @pytest.mark.parametrize("tag", ["block_0", "block_1", "iid_0", "iid_1"])
+    def test_geolift_cells_rank_as_geolift_ranks_them(self, tag):
+        """The rank link alone: R's own cells in, R's BestMarkets out. Free of
+        the engine and of Monte Carlo, so it holds for the iid runs too."""
+        ranked = compute_rank(compute_power(_cube_from(_gold(tag)), alpha=0.1),
+                              power_threshold=0.8, budget=1e5)
+        ranked = ranked.assign(location=ranked["candidate"].map(
+            lambda c: ", ".join(sorted(c))))
+        best = pd.read_csv(GOLD / f"best_{tag}.csv")
+        merged = best.merge(ranked, on=["location", "duration"], how="outer",
+                            indicator=True)
+        assert (merged["_merge"] == "both").all()
+        np.testing.assert_array_equal(merged["rank_x"], merged["rank_y"])
+        np.testing.assert_allclose(merged["mde"], merged["EffectSize"])
+
+    @settings(max_examples=200, deadline=None)
+    @given(data=st.data(), n=st.integers(3, 12),
+           budget=st.floats(1.0, 100.0))
+    def test_the_budget_filters_designs_without_reordering_them(self, data, n,
+                                                               budget):
+        """Two designs that both fit the budget stand in the same order, ties
+        included, whether or not the budget is applied."""
+        grid = [0.0, 0.05, 0.1, 0.15, 0.2]
+        rows = []
+        for i in range(n):
+            volume = data.draw(st.integers(1, 100)) / 10.0
+            for es in grid:
+                rows.append({
+                    "candidate": frozenset({f"m{i}"}), "duration": 10,
+                    "effect_size": es,
+                    "power": data.draw(st.sampled_from(
+                        [0.5, 0.85, 0.9, 0.95, 1.0])),
+                    "placebo_mean_effect": 0.0,
+                    "detected_lift": es + data.draw(st.sampled_from(
+                        [-0.004, -0.002, 0.0, 0.001, 0.003, 0.006])),
+                    "scaled_l2": 0.1, "pre_rmspe": 0.1,
+                    "pre_rmspe_lambda": np.nan,
+                    "investment": 100.0 * es * volume})
+        table = pd.DataFrame(rows)
+        free = compute_rank(table, budget=None).set_index("candidate")["rank"]
+        gated = compute_rank(table, budget=budget).set_index("candidate")["rank"]
+        assert set(gated.index) <= set(free.index)
+        for a in gated.index:
+            for b in gated.index:
+                assert ((gated[a] < gated[b]) == (free[a] < free[b])
+                        and (gated[a] == gated[b]) == (free[a] == free[b]))
+
+
+# ---------------------------------------------------------------------------
 # Rung 2: the refit follows the point fit, at every call site
 # ---------------------------------------------------------------------------
 
@@ -198,24 +277,47 @@ class TestRefitRule:
 # Rung 3: the invariant the refit has to keep
 # ---------------------------------------------------------------------------
 
+def _oracle_block_p(y, Y0, pre, fixed_effects, tol=1e-6):
+    """augsynth's block conformal p-value for plain SCM, from first principles."""
+    import cvxpy as cp
+    if fixed_effects:
+        y, Y0 = y - y.mean(), Y0 - Y0.mean(axis=0)
+    w = cp.Variable(Y0.shape[1], nonneg=True)
+    cp.Problem(cp.Minimize(cp.sum_squares(y - Y0 @ w)),
+               [cp.sum(w) == 1]).solve(solver=cp.CLARABEL)
+    u = y - Y0 @ np.asarray(w.value).ravel()
+    m = u.size - pre
+    shifts = np.array([np.abs(np.roll(u, s)[pre:]).sum() for s in range(u.size)])
+    obs = shifts[0]
+    scale = tol * max(obs, 1.0)
+    return (float(np.mean(shifts >= obs + scale)),
+            float(np.mean(shifts >= obs - scale)))
+
+
 class TestProperties:
     @settings(max_examples=25, deadline=None)
     @given(seed=st.integers(0, 2 ** 31 - 1), T=st.integers(30, 60),
            J=st.integers(5, 12), post=st.integers(5, 12),
-           fixed_effects=st.booleans())
-    def test_plain_scm_rejects_a_lift_that_dwarfs_the_noise(
-            self, seed, T, J, post, fixed_effects):
-        """A 100% lift on a treated market that is a mix of donors plus noise
-        of sd 0.5 at level 50 is rejected at the block floor 1/T. The refit of
-        the shipped engine re-selected a ridge penalty on the window holding
-        the lift and absorbed it: p above 0.1 on 11 of 40 such panels."""
+           lift=st.floats(0.0, 2.0), fixed_effects=st.booleans())
+    def test_plain_scm_p_value_is_augsynths_test(
+            self, seed, T, J, post, lift, fixed_effects):
+        """The block p-value of a plain-SCM fit is augsynth's test of plain SCM
+        (``progfunc = "none"``): refit simplex weights on every period of the
+        null series, demeaned over the whole window when ``fixedeff``, and rank
+        the post block's ``S_1`` among its ``T`` cyclic shifts. The oracle
+        solves the simplex problem with cvxpy, not the library's solver, and
+        the p-value must lie between the oracle's at ``obs + tol`` and at
+        ``obs - tol``. The shipped refit (ridge, penalty re-selected on the
+        window holding the lift) left p above 0.1 against a 100% lift on 11 of
+        40 such panels, where this test rejects at 1/T."""
         pre = T - post
-        y, Y0, _ = _toy(seed=seed, T=T, J=J, pre=pre)
+        y, Y0, _ = _toy(seed=seed, T=T, J=J, pre=pre, lift=lift)
         fit = ENGINE.fit_once(y, Y0, pre, pre, T - 1, 1, augment=None,
                               fixed_effects=fixed_effects)
-        p = ENGINE.sweep_p_values(fit, y, Y0, pre, pre, T - 1, [1.0],
+        p = ENGINE.sweep_p_values(fit, y, Y0, pre, pre, T - 1, [0.0],
                                   conformal_type="block")["p_value"][0]
-        assert p == pytest.approx(1.0 / T)
+        lo, hi = _oracle_block_p(y, Y0, pre, fixed_effects)
+        assert lo - 1e-12 <= p <= hi + 1e-12
 
     @settings(max_examples=15, deadline=None)
     @given(seed=st.integers(0, 2 ** 31 - 1), power=st.integers(-6, 7),
