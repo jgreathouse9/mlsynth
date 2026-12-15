@@ -110,6 +110,10 @@ formed once a list; and it skips a group placed where the sum alone reaches the 
 fell after the parent's list was built can bring about. A node's own fixing drops a group only after the node's
 volume steps have priced it; the budget drops it from the list before they run. A placement the budget skips stays
 in the covered-set table, since every completion below it reaches the target, as below a node its bound prunes.
+Measured on the proof's tree of eleven bench arms from POPMUSIC's design, single-threaded, five rounds an arm with
+and without the budget alternated in one process: every arm proved the same optimum, with 0.1% to 4.9% fewer nodes
+and 15% to 71% less work, in 0.80 to 0.94 times its time at Q = 2 and 0.39 to 0.61 times at Q = 3 (11.5 s against
+14.9 s over the eleven).
 
 Child order. A node tries its groups in ascending order of :math:`c_G - \\sum_{i \\in G} \\pi_i` at the multipliers
 its volume steps end at (:math:`\\sigma` enters every group alike and is left out), ties in the order the groups are
