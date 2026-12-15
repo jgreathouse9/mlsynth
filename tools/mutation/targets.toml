@@ -37200,7 +37200,15 @@ timeout = 600.0
   id = "the-permutations-drawn-another-way"
   find = "        idx[i] = rng.permutation(n)\n"
   replace = "        idx[i] = rng.permuted(np.arange(n))\n"
-  models = "the permutations drawn by another generator method, a valid permutation each but not the stream the loop drew"
+  models = "the permutations drawn by another generator method"
+  expected = "survived"
+  accepted-because = "EQUIVALENT: Generator.permuted of a one-dimensional arange runs the same shuffle on the same stream as Generator.permutation(n), so the index is the same to the bit and the bit-identity property passes with it in place. Kept because it records that the two methods agree on this input, which a later change of method could otherwise be assumed to break; the-permutations-from-the-legacy-stream is the mutant that changes the stream."
+
+  [[target.mutant]]
+  id = "the-permutations-from-the-legacy-stream"
+  find = "    rng = np.random.default_rng(seed)\n    idx = np.empty((ns, n), dtype=np.intp)\n"
+  replace = "    rng = np.random.RandomState(seed)\n    idx = np.empty((ns, n), dtype=np.intp)\n"
+  models = "the index drawn from the legacy RandomState stream, a valid permutation each but not the draws the loop made from default_rng"
 
 [[target]]
 name = "simplex-qp-compiled-verdict"

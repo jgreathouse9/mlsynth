@@ -231,6 +231,43 @@ def test_no_less_accurate_than_the_per_fold_form_on_ill_conditioned_panels():
     assert worst["closed"] <= 2.0 * worst["per_fold"] + 1e-15
 
 
+@pytest.mark.parametrize("ratio", [1e-8, 1e-12])
+def test_the_denominator_keeps_its_accuracy_where_the_leverage_is_one(ratio):
+    """With no more periods than donors every row's leverage is 1, and
+    ``1 - H_vv`` is about ``lambda / S^2``: at the grid's floor (1e-8, the
+    default ``lambda_min_ratio``) and below it. Formed as a sum of non-negative
+    terms it holds full accuracy against exact rationals (measured 1e-14);
+    formed as one minus the leverage, Golub and Van Loan's (6.1.19), it loses
+    ``u / 1e-8``: 7.4e-8 relative at the floor and 1.1e-3 at 1e-12."""
+    rng = np.random.default_rng(3)
+    worst = 0.0
+    for _ in range(6):
+        m, J = int(rng.integers(4, 7)), int(rng.integers(7, 11))
+        B, A = rng.standard_normal((m, J)), rng.standard_normal(m)
+        lam = np.array([np.linalg.svd(B, compute_uv=False)[0] ** 2 * ratio])
+        folds = ra._cv_fold_weights(simplex_qp, B, A, holdout_len=1, warm_start_base=True)
+        exact = np.array([[float(_exact_held_out(B, A, W, v, lam[0]) ** 2)] for v, W in folds])
+        got = ra._held_out_errors_closed(B, A, folds, lam)
+        worst = max(worst, float(np.max(np.abs(got - exact) / exact)))
+    assert worst <= 1e-11
+
+
+def test_a_block_holdout_is_scored_on_its_whole_block():
+    """The per-fold form against the fold loop written out: hold out rows
+    ``i .. i + h - 1``, fit the ridge on the rest, sum the squared errors over
+    the block."""
+    B, A = _panel(13, 20, 6)
+    lam = generate_lambdas(B)
+    h = 3
+    folds = ra._cv_fold_weights(simplex_qp, B, A, holdout_len=h, warm_start_base=True)
+    want = []
+    for (B_t, B_v, A_t, A_v), (_, W) in zip(ra._HoldoutSplitter(B, A, holdout_len=h), folds):
+        W_aug = W[None, :] + ra.solve_ridge_path(A_t, B_t, W, lam)
+        want.append(np.sum((A_v[None, :] - W_aug @ B_v.T) ** 2, axis=1))
+    got = ra._held_out_errors_per_fold(B, A, folds, lam)
+    assert len(folds) == 17 and got.tobytes() == np.asarray(want).tobytes()
+
+
 # ---------------------------------------------------------------- dispatch
 
 @pytest.fixture
