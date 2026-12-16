@@ -80,18 +80,49 @@ All of it is in PANGEO_ROADMAP.md, phase 3b, "The relaxation, measured".
 
 Why the gap is large, measured. Under the clustering cost (within-group
 scatter) the same column LP leaves 2 to 4%. Under PANGEO's cost it leaves 15 to
-32%. A design costs `W(groups) - W(halves)`, with `W` the within-cluster sum of
-squares (checked to 1e-13). A group of four is cheap when its two pairs have
+32%. A group split into halves `a` and `b` of `p` and `q` markets costs
+`(p + q) / (pq)` times its between-halves scatter, `W(G) - W(a) - W(b) =
+(pq / (p + q)) ||m_a - m_b||^2`, with `W` the within-cluster sum of squares and
+`m` a half's mean path (checked to 1e-13 on every shape from 1|1 to 4|4). The
+factor is 1 only for 2|2 splits: 2 for pairs, 3/2 for 1|2, 2/3 for 3|3, 1/2
+for 4|4. So a design costs `W(groups) - W(halves)` only when every group is
+split 2|2; in general it is that difference with each group's term weighted by
+its shape. A group of four is cheap when its two pairs have
 nearly equal sums, however far apart its markets are. Each market lies in a
 median of 75 to 146 groups within the gap, and the root LP is fractional
 everywhere, in one piece over the arm. That is the structure of vector number
 partitioning, where no strong relaxation is known (Kojic 2010; Mertens'
 complete Karmarkar-Karp has no vector form).
 
+## What the sources rule out (round 2 reading, `BOUND_SEARCH_SOURCES.md`)
+
+- Burer's completely positive reformulation (Math. Program. 120 (2009),
+  Theorem 2.6, p. 484) is exact for PANGEO, but its doubly nonnegative
+  relaxation in the market-assignment lift holds the column LP's point at the
+  same cost (derived by hand for one group shape, not yet checked numerically;
+  mixed shapes open). In the group lift it is at least RLT-2. The gap lies
+  between the completely positive and doubly nonnegative cones.
+- Lagrangian decomposition over time blocks or directions gives nothing between
+  the column LP and the optimum: equal feasible sets give the optimum with
+  full design subproblems, LP subproblems give the column LP (Guignard and Kim,
+  Math. Program. 39 (1987), Corollaries 3.4 and 3.10, pp. 219 and 221).
+- The Ky Fan bound, OPT >= (2/Q) times the k smallest centred Gram
+  eigenvalues, is valid and dominated by the measured Peng-Wei SDP.
+  Discrepancy lower bounds are about hereditary discrepancy, not an instance's.
+  Random projections give bounds with high probability only.
+- Logic-based Benders with halves as master and Edmonds matching as
+  subproblem gives valid cuts, but its relaxed master is the column LP plus
+  odd-set rows (Hooker 2024, p. 14).
+- Usable tools: Piccialli, Sudoso and Wiegele (arXiv 2104.11542v3, Theorem
+  4.3, p. 15) turn an approximately solved SDP into a bound checkable in exact
+  arithmetic; Anstreicher's eigenvector disjunctive cuts (2022, Proposition
+  2.1, p. 3) cut a point out of the DNN at one SDP per cut.
+
 ## Directions not yet measured
 
-- Bounds that use the geometry of `W(groups) - W(halves)` directly: a
-  difference of two clustering costs, each with a tight relaxation alone.
+- Bounds that use the geometry of the shape-weighted `W(G) - W(a) - W(b)`
+  directly: a difference of two clustering costs, each with a tight relaxation
+  alone.
 - Lagrangian decompositions that dualize a different row set, such as time
   blocks of the paths or the halves' coupling, not the cover rows.
 - Bounds from the number-partitioning structure: discrepancy and

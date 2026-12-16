@@ -500,9 +500,11 @@ The relaxation, measured. Three relaxations past the column LP:
   every design splits into) closes 0.0% of the gap at 36, 40 and 50 markets and
   0.8% at 20 markets and Q = 4: the root solution already decomposes into
   disjoint pairs.
-- A group's cost is its between-halves scatter, so a design costs
-  W(groups) - W(halves), W the within-cluster sum of squares (checked on every
-  quadruple to 1e-13). With the Peng-Wei matrices of both partitions, psd,
+- A group's cost is (p + q) / (pq) times its between-halves scatter,
+  W(G) - W(a) - W(b), for halves of p and q markets, W the within-cluster sum
+  of squares (checked on every quadruple to 1e-13, where the 2|2 factor is 1,
+  and on every shape from 1|1 to 4|4 on 2026-12-16). A design of 2|2 splits
+  costs W(groups) - W(halves). With the Peng-Wei matrices of both partitions, psd,
   nonnegative, rows summing to 1, nested (Z_h - Z_g psd, Z_h <= 2 Z_g), and
   triangle cuts on both, the SDP sits 60 to 73% below the optimum at 24 to 40
   markets, against 15 to 32% for the column LP, and violates almost no cut.
