@@ -315,23 +315,14 @@ def compute_rank(power_table: pd.DataFrame, *, power_threshold: float = 0.8,
     if power_table.empty:
         return pd.DataFrame(columns=_RANK_COLUMNS)
 
-    # CPIC budget gate (GeoLift: filter abs(budget) > abs(Investment)). Drop the
-    # over-budget effect-size rows *before* the MDE, so a candidate whose
-    # cheapest detectable effect still busts the budget falls out entirely.
-    if budget is not None and "investment" in power_table.columns:
-        power_table = power_table[
-            power_table["investment"].abs() < abs(budget)
-        ].copy()
-        if power_table.empty:
-            return pd.DataFrame(columns=_RANK_COLUMNS)
-
     mde_table = compute_mde(power_table, power_threshold=power_threshold)
     merged = mde_table.merge(power_table, on=["candidate", "duration"])
     # Keep only each group's MDE row (drops NaN-MDE groups: NaN != any effect).
     at_mde = merged[merged["effect_size"] == merged["mde"]].copy()
     if at_mde.empty:
         return pd.DataFrame(columns=_RANK_COLUMNS)
-    if "investment" not in at_mde.columns:          # cpic not supplied
+    priced = "investment" in at_mde.columns
+    if not priced:                                  # cpic not supplied
         at_mde["investment"] = float("nan")
 
     at_mde["abs_lift_in_zero"] = (at_mde["detected_lift"] - at_mde["mde"]).abs().round(3)
@@ -343,5 +334,18 @@ def compute_rank(power_table: pd.DataFrame, *, power_threshold: float = 0.8,
     at_mde["rank_abszero"] = at_mde["abs_lift_in_zero"].rank(method="dense")
     mean_rank = at_mde[["rank_mde", "rank_pvalue", "rank_abszero"]].mean(axis=1)
     at_mde["rank"] = mean_rank.rank(method="min")
+
+    # CPIC budget gate, after the rank, as GeoLiftMarketSelection orders it
+    # (step 7 ranks every design, step 11 keeps abs(budget) > abs(Investment)
+    # and re-ranks with rank(ties.method = "min")). The budget filters designs
+    # and does not reorder the survivors: a mean of dense ranks formed after
+    # the gate moves when rows leave the field, and put two of GeoLift's 24
+    # walkthrough designs one place off. The gate reads the MDE row, which is
+    # the cheapest detectable effect, since investment grows with |effect|.
+    if budget is not None and priced:
+        at_mde = at_mde[at_mde["investment"].abs() < abs(budget)].copy()
+        if at_mde.empty:
+            return pd.DataFrame(columns=_RANK_COLUMNS)
+        at_mde["rank"] = at_mde["rank"].rank(method="min")
 
     return at_mde[_RANK_COLUMNS].sort_values("rank").reset_index(drop=True)

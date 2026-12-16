@@ -1,0 +1,13 @@
+{
+  "generated_at": "2026-12-15T21:26:42Z",
+  "git_sha": "c6c50ded281514a851e49b02c0a55250c5d744dd",
+  "platform": "Linux-6.18.44-fc-v1782-x86_64-with-glibc2.39",
+  "command": "bash benchmarks/reference/geox_geolift/reference.sh",
+  "data": [
+    {
+      "path": "basedata/geolift_market_data.csv",
+      "sha256": "b7744d86fbbf19f5cb7d7999cbf38a1cf95b241ecd00fc85c80284869b59d3d4"
+    }
+  ],
+  "r_version": "R version 4.3.3 (2024-02-29)"
+}

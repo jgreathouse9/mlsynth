@@ -34,10 +34,24 @@ that stack would move a rank or an investment. It is also what licenses reading
 the SDID engine's numbers as a like-for-like comparison: the same harness,
 scored differently.
 
+The call leaves ``model`` at its default, ``"none"``: augsynth's
+``progfunc = "none"``, plain SCM, which is ``augment=None`` here. Its conformal
+test refits that same estimator. An earlier version of this case fitted
+``augment="ridge"``; the top five matched anyway, because on those regions
+cross-validation picked a penalty near 1e9, where the augmentation vanishes,
+while on the walkthrough at ``dtw = 1`` the ridge fit moved scaled L2 by up to
+0.041 and detected lift by 0.021.
+
 The scan runs sizes 2 through 5 in one call and ranks them together, which is
-what ``GeoLiftMarketSelection`` does with its single ``resultsM`` table. The
-marginal rank-6 design differs from the vignette (augsynth-version scoring at the
-tail), so only the stable top five are pinned.
+what ``GeoLiftMarketSelection`` does with its single ``resultsM`` table. Below
+the top five, Monte Carlo decides the table: iid conformal draws 1,000
+permutations, and in R's own run two designs' deciding cells sit at p = 0.101
+and 0.113 against alpha = 0.1, within 1.4 Monte Carlo standard deviations, so
+whether they make the cut moves with the permutation stream and the ranks
+below them move by one. The block runs carry no randomness, and there GEOX
+matches GeoLift on every cell and every rank, at ``dtw = 0`` and ``dtw = 1``
+(``mlsynth/tests/test_geox_geolift_cells.py`` against
+``benchmarks/reference/geox_geolift``). Only the top five are pinned here.
 
 Runtime is a few seconds: ``to_be_treated=["chicago"]`` cuts the field to 33
 candidates, since GeoLift generates candidates ignoring the forced units and then
@@ -61,20 +75,29 @@ _CCHP = frozenset({"chicago", "cincinnati", "houston", "portland"})
 _CHP = frozenset({"chicago", "houston", "portland"})
 
 
+#: GeoLift_Walkthrough's GeoLiftMarketSelection call, in GEOXConfig's terms.
+WALKTHROUGH = dict(
+    outcome="Y", unitid="location", time="date",
+    treatment_size=[2, 3, 4, 5], to_be_treated=["chicago"],
+    not_to_be_treated=["honolulu"], durations=[10, 15],
+    effect_sizes=[0.0, 0.05, 0.10, 0.15, 0.20], n_backtests=1,
+    how="sum", engine="augsynth", augment=None, fixed_effects=True,
+    alpha=0.1, power_threshold=0.8, cpic=7.5, budget=1e5, ns=1000,
+    seed=0, conformal_type="iid", n_validation_backtests=0,
+)
+
+
+def walkthrough_config(df: pd.DataFrame, **overrides) -> GEOXConfig:
+    """The walkthrough's configuration over ``df``, with any field overridden."""
+    return GEOXConfig(df=df, **{**WALKTHROUGH, **overrides})
+
+
 def _shortlist() -> pd.DataFrame:
     """The pooled, ranked design table from one augsynth-engine run."""
     df = pd.read_csv(os.path.abspath(_DATA))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        res = GEOX(GEOXConfig(
-            df=df, outcome="Y", unitid="location", time="date",
-            treatment_size=[2, 3, 4, 5], to_be_treated=["chicago"],
-            not_to_be_treated=["honolulu"], durations=[10, 15],
-            effect_sizes=[0.0, 0.05, 0.10, 0.15, 0.20], n_backtests=1,
-            how="sum", engine="augsynth", augment="ridge", fixed_effects=True,
-            alpha=0.1, power_threshold=0.8, cpic=7.5, budget=1e5, ns=1000,
-            seed=0, conformal_type="iid", n_validation_backtests=0,
-        )).fit()
+        res = GEOX(walkthrough_config(df)).fit()
     out = res.power.copy()
     out["cand"] = out["candidate"].apply(frozenset)
     return out

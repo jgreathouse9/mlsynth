@@ -3,7 +3,7 @@
 GEOX — the augsynth engine against an independent simulation study
 ==================================================================
 
-:Estimator: :doc:`../geox` — :class:`mlsynth.GEOX`, ``engine="augsynth"``
+:Estimator: :doc:`../geox` — :class:`mlsynth.GEOX`, ``engine="augsynth", augment="ridge"``
 :Reference: `getrecast/geolift-simulation-study
    <https://github.com/getrecast/geolift-simulation-study>`_, whose GeoLift arm
    is augmented SC (ridge) with block conformal inference at

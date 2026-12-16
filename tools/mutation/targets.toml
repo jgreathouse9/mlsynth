@@ -37101,6 +37101,180 @@ timeout = 900.0
   models = "the stored loop's group sizes not capped at the number of markets, so a pool of fewer than 2Q markets enumerates groups past its last market"
 
 [[target]]
+name = "geox-augsynth-conformal-refit"
+module-path = "mlsynth/utils/geox_helpers/engines/augsynth/__init__.py"
+test-command = "python -m pytest mlsynth/tests/test_geox_geolift_cells.py -q -p no:cacheprovider -x -k 'Walkthrough or Refit or Properties'"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-sweep-refits-the-default"
+  find = "                finite_sample=finite_sample, **refit)))\n"
+  replace = "                finite_sample=finite_sample)))\n"
+  models = "the power sweep's conformal call without the fitted estimator's refit, so a plain-SCM design is tested by a ridge refit that re-selects its penalty on the window holding the injected effect and absorbs it (GeoLift's walkthrough cells: 48 of 110 block p-values matched)"
+
+  [[target.mutant]]
+  id = "the-readout-p-refits-the-default"
+  find = "        conformal_type=conformal_type, fixed_effects=fe,\n        finite_sample=finite_sample, **refit))\n"
+  replace = "        conformal_type=conformal_type, fixed_effects=fe,\n        finite_sample=finite_sample))\n"
+  models = "the realized readout's p-value without the fitted estimator's refit, so the readout tests an estimator the design did not fit"
+
+  [[target.mutant]]
+  id = "the-readout-interval-refits-the-default"
+  find = "        conformal_type=conformal_type, fixed_effects=fe,\n        finite_sample=finite_sample, **refit)\n"
+  replace = "        conformal_type=conformal_type, fixed_effects=fe,\n        finite_sample=finite_sample)\n"
+  models = "the readout's interval inverting a different test from the readout's p-value"
+
+  [[target.mutant]]
+  id = "plain-scm-refits-ridge"
+  find = "        return {\"refit\": \"sc\"}\n"
+  replace = "        return {\"refit\": \"ridge\", \"lambda_\": None}\n"
+  models = "the shipped rule: a plain-SCM fit tested by a ridge refit whose penalty is chosen on the window holding the effect (cause 2 of the GeoLift cell RCA)"
+
+  [[target.mutant]]
+  id = "the-ridge-refit-reselects-its-penalty"
+  find = "        return {\"refit\": \"ridge\", \"lambda_\": lam}\n"
+  replace = "        return {\"refit\": \"ridge\"}\n"
+  models = "a ridge refit that re-selects its penalty by cross-validation instead of reusing the fitted one, which augsynth does not do"
+
+  [[target.mutant]]
+  id = "a-missing-penalty-is-reselected"
+  find = "        if lam is None:\n"
+  replace = "        if False:\n"
+  models = "a ridge fit with no fitted penalty passed through to a refit that selects one on the tested window, instead of refused"
+
+  [[target.mutant]]
+  id = "plain-scm-fits-ridge"
+  find = "    res = BilevelSCM(augment=augment).fit(A, B)\n"
+  replace = "    res = BilevelSCM(augment=\"ridge\").fit(A, B)\n"
+  models = "augment=None fitted ridge-augmented SCM, so GeoLift's model = 'none' is not reachable through the engine"
+
+[[target]]
+name = "geox-geolift-walkthrough-model"
+module-path = "benchmarks/cases/geox_augsynth_geolift.py"
+test-command = "python -m pytest mlsynth/tests/test_geox_geolift_cells.py -q -p no:cacheprovider -x -k Walkthrough"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-walkthrough-fits-ridge"
+  find = "how=\"sum\", engine=\"augsynth\", augment=None, fixed_effects=True,"
+  replace = "how=\"sum\", engine=\"augsynth\", augment=\"ridge\", fixed_effects=True,"
+  models = "the walkthrough configuration fitting ridge-augmented SCM against GeoLift's model = 'none' (cause 1 of the GeoLift cell RCA: scaled L2 off by up to 0.041, detected lift by 0.021)"
+
+[[target]]
+name = "geox-rank-budget-order"
+module-path = "mlsynth/utils/geox_helpers/aggregate.py"
+test-command = "python -m pytest mlsynth/tests/test_geox_geolift_cells.py -q -p no:cacheprovider -x -k TestRanking"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-budget-gates-before-the-rank"
+  find = "    at_mde[\"abs_lift_in_zero\"] = (at_mde[\"detected_lift\"] - at_mde[\"mde\"]).abs().round(3)\n"
+  replace = "    if budget is not None and priced:\n        at_mde = at_mde[at_mde[\"investment\"].abs() < abs(budget)].copy()\n    at_mde[\"abs_lift_in_zero\"] = (at_mde[\"detected_lift\"] - at_mde[\"mde\"]).abs().round(3)\n"
+  models = "over-budget designs dropped before GeoLift's composite rank is formed, so the dense ranks move with the budget and survivors reorder (cause 3 of the GeoLift cell RCA: 2 of 24 walkthrough ranks one place off)"
+
+  [[target.mutant]]
+  id = "the-gated-ranks-keep-their-gaps"
+  find = "        at_mde[\"rank\"] = at_mde[\"rank\"].rank(method=\"min\")\n"
+  replace = "        at_mde[\"rank\"] = at_mde[\"rank\"]\n"
+  models = "the ranks left with the gaps of the dropped designs, where GeoLift re-ranks the survivors with rank(ties.method = 'min')"
+
+  [[target.mutant]]
+  id = "an-unpriced-design-is-over-budget"
+  find = "    if budget is not None and priced:\n"
+  replace = "    if budget is not None:\n"
+  models = "the budget gate applied to a table with no cpic, where the missing investment is filled with NaN, fails every comparison, and drops every design"
+
+[[target]]
+name = "geox-dtw-nomination"
+module-path = "mlsynth/utils/geox_helpers/orchestration.py"
+test-command = "python -m pytest mlsynth/tests/test_geox_dtw.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-dtw-weight-is-dropped"
+  find = "    ranked = rank_markets(Ywide, dtw=config.dtw,\n"
+  replace = "    ranked = rank_markets(Ywide,\n"
+  models = "GEOXConfig.dtw accepted, validated and recorded while nomination ranks by correlation alone"
+
+  [[target.mutant]]
+  id = "barred-markets-stay-in-the-field"
+  find = "                          eligible=eligible_for_treatment)\n"
+  replace = "                          )\n"
+  models = "the blended ranks formed with not_to_be_treated markets still in the field, where GeoLift drops exclude_markets before ranking"
+
+[[target]]
+name = "geox-dtw-kernel"
+module-path = "mlsynth/utils/geox_helpers/dtw.py"
+test-command = "python -m pytest mlsynth/tests/test_geox_dtw.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-compiled-diagonal-step-is-unweighted"
+  find = "                new_on = min(min(on + 2.0 * d, above + d), new_below + d)\n"
+  replace = "                new_on = min(min(on + d, above + d), new_below + d)\n"
+  models = "the symmetric1 step pattern in the compiled kernel, where MarketMatching's dtw call uses symmetric2 and weights the diagonal step twice"
+
+  [[target.mutant]]
+  id = "the-numpy-diagonal-step-is-unweighted"
+  find = "        new_on = np.minimum(np.minimum(on + 2.0 * d, above + d), new_below + d)\n"
+  replace = "        new_on = np.minimum(np.minimum(on + d, above + d), new_below + d)\n"
+  models = "the symmetric1 step pattern in the numpy fallback, which runs wherever numba is absent"
+
+[[target]]
+name = "geox-dtw-blend"
+module-path = "mlsynth/utils/geox_helpers/similarity.py"
+test-command = "python -m pytest mlsynth/tests/test_geox_dtw.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "ties-broken-by-quicksort"
+  find = "    return np.argsort(blend, axis=1, kind=\"stable\")\n"
+  replace = "    return np.argsort(blend, axis=1)\n"
+  models = "blend ties broken by an unstable sort, where GeoLift keeps tied neighbours in name order"
+
+  [[target.mutant]]
+  id = "an-undefined-correlation-ranks-first"
+  find = "    closeness = np.where(np.isnan(correlation), -np.inf, correlation)\n"
+  replace = "    closeness = np.where(np.isnan(correlation), np.inf, correlation)\n"
+  models = "a constant market, whose correlation is undefined, ranked as every anchor's closest neighbour"
+
+[[target]]
+name = "geox-augsynth-plain-scm"
+module-path = "mlsynth/utils/geox_helpers/engines/augsynth/__init__.py"
+test-command = "python -m pytest mlsynth/tests/test_geox_augsynth_plain_scm.py mlsynth/tests/test_geox_augsynth_engine.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "plain-scm-always-demeaned"
+  find = "    demean = fixed_effects\n"
+  replace = "    demean = fixed_effects or augment is None\n"
+  models = "the plain-SCM path demeaned whatever fixed_effects says, so fixed_effects=False returns the fixed-effects fit (on GeoLift's walkthrough Chicago design: weights off augsynth's fixedeff = FALSE fit by up to 0.152, ATT -64.54 against -90.26)"
+
+  [[target.mutant]]
+  id = "the-engine-defaults-to-ridge"
+  find = "             augment: Optional[str] = None, fixed_effects: bool = True,\n"
+  replace = "             augment: Optional[str] = \"ridge\", fixed_effects: bool = True,\n"
+  models = "fit_once defaulting to ridge augmentation, where GeoLift's default model = \"none\" is plain SCM"
+
+  [[target.mutant]]
+  id = "an-intercept-without-fixed-effects"
+  find = "    intercept = float(np.mean(y_pre - Y0_pre @ w)) if demean else 0.0\n"
+  replace = "    intercept = float(np.mean(y_pre - Y0_pre @ w))\n"
+  models = "the level restored by an intercept on a raw-level fit, which augsynth at fixedeff = FALSE does not add"
+
+[[target]]
+name = "geox-config-plain-scm-default"
+module-path = "mlsynth/utils/geox_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_geox_augsynth_plain_scm.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-config-defaults-to-ridge"
+  find = "    augment: Optional[str] = Field(\n        default=None,\n"
+  replace = "    augment: Optional[str] = Field(\n        default=\"ridge\",\n"
+  models = "GEOXConfig defaulting to ridge augmentation, so GEOX(engine=\"augsynth\") is not GeoLift's default model = \"none\" and its walkthrough designs differ from GeoLiftMarketSelection's"
+
+[[target]]
 name = "ridge-cv-closed-form"
 module-path = "mlsynth/utils/solvers/ridge_augment.py"
 test-command = "python -m pytest mlsynth/tests/test_ridge_cv_closed_form.py -q -p no:cacheprovider -x -W ignore"

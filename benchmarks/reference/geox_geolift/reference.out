@@ -1,0 +1,24 @@
+== REFERENCE VALUES ==
+block_0_n_cells	330
+block_0_n_regions	33
+block_0_n_best	24
+block_0_elapsed_s	18.744
+block_1_n_cells	110
+block_1_n_regions	11
+block_1_n_best	14
+block_1_elapsed_s	13.144
+iid_0_n_cells	330
+iid_0_n_regions	33
+iid_0_n_best	24
+iid_0_elapsed_s	22.071
+iid_1_n_cells	110
+iid_1_n_regions	11
+iid_1_n_best	15
+iid_1_elapsed_s	14.604
+== SESSION INFO ==
+R version 4.3.3 (2024-02-29) 
+augsynth 0.2.0 
+dtw 1.23.3 
+dplyr 1.1.4 
+tidyr 1.3.1 
+osqp 1.0.0 

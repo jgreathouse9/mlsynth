@@ -85,6 +85,18 @@ class GEOXConfig(BaseMAREXConfig):
         "ceiling encodes synthesizability. Larger markets stay donors.",
     )
 
+    dtw: float = Field(
+        default=0.0,
+        description="Weight, in [0, 1], on dynamic time warping distance when "
+        "ranking each market's neighbours, which is the ranking candidate "
+        "regions are nominated from. 0 ranks by Pearson correlation alone; 1 "
+        "ranks by DTW distance alone; a value between blends the two ranks. "
+        "Correlation asks whether two markets move together period by period; "
+        "the distance, under a band of one period, also forgives a one-period "
+        "lead or lag and is sensitive to a gap in level. The same argument as "
+        "GeoLift's dtw. Ranks are formed among the markets that can be "
+        "treated.",
+    )
     run_stochastic: bool = Field(
         default=False,
         description="Sample each candidate's neighbours from adjacent "
@@ -114,8 +126,8 @@ class GEOXConfig(BaseMAREXConfig):
     engine: str = Field(
         default="sdid",
         description="Estimator that scores each candidate. 'sdid' weights "
-        "donors and pre-periods together; 'augsynth' is the ridge-augmented "
-        "synthetic control GeoLift uses. The rest of the design -- nomination, "
+        "donors and pre-periods together; 'augsynth' is augsynth's synthetic "
+        "control, the estimator GeoLift scores with (see augment). The rest of the design -- nomination, "
         "backtests, power, MDE, ranking, constraints -- is the same whichever "
         "engine runs.",
     )
@@ -162,12 +174,17 @@ class GEOXConfig(BaseMAREXConfig):
         description="Unit fixed effects (augsynth only). Demeans every unit by "
         "its own pre-period mean so the fit matches shapes and the donor pool "
         "cannot absorb a treated-unit level shift. Defaults to True on the "
-        "augsynth path, which is GeoLift's default.",
+        "augsynth path, which is GeoLift's default. False fits raw levels with "
+        "no intercept, augsynth's fixedeff = FALSE.",
     )
     augment: Optional[str] = Field(
-        default="ridge",
-        description="Augmentation layer (augsynth only): 'ridge' for Augmented "
-        "SCM, None for plain simplex SCM with an intercept.",
+        default=None,
+        description="Augmentation layer (augsynth only): None for plain simplex "
+        "SCM, GeoLift's default model = 'none'; 'ridge' for Augmented SCM, "
+        "GeoLift's model = 'Ridge', which corrects the pre-period imbalance the "
+        "simplex weights leave by extrapolating past the donors' range. With "
+        "fixed_effects the level comes back as an intercept; without them the "
+        "fit is on raw levels. The conformal test refits the same estimator.",
     )
 
     # --- simulation grid ---
@@ -279,6 +296,9 @@ class GEOXConfig(BaseMAREXConfig):
             raise MlsynthConfigError(
                 "n_draws must be at least 3 for a placebo standard error; got "
                 f"{self.n_draws}.")
+        if not 0.0 <= self.dtw <= 1.0:       # False for NaN too
+            raise MlsynthConfigError(
+                f"dtw must be in [0, 1]; got {self.dtw!r}.")
         if self.stochastic_mode not in ("global", "per_anchor"):
             raise MlsynthConfigError(
                 "stochastic_mode must be 'global' or 'per_anchor'; got "

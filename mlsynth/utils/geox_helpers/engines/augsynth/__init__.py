@@ -1,8 +1,11 @@
 """Augmented SCM as an GEOX scoring engine.
 
 Augsynth (Ben-Michael, Feller & Rothstein 2021) fitted through
-:class:`~mlsynth.utils.bilevel.engine.BilevelSCM`, which is the estimator
-GeoLift scores its market selections with. Pairing it with the design harness
+:class:`~mlsynth.utils.bilevel.engine.BilevelSCM`, the estimator GeoLift
+scores its market selections with. GeoLift's default ``model = "none"`` is
+augsynth's ``progfunc = "none"``, plain SCM, which is ``augment=None`` here;
+``model = "Ridge"`` is ``augment="ridge"``. The conformal test refits whichever
+of the two was fitted (:func:`conformal_refit`). Pairing it with the design harness
 lets one panel be scored two ways, so the objective can be varied without
 varying the inference and the other way round.
 
@@ -13,7 +16,10 @@ default) every unit is demeaned by its own pre-period mean before fitting and
 the level is restored by an intercept, so the fit matches shapes and the donor
 pool cannot absorb a treated-unit level shift. Combined with a mean-of-units
 treated aggregate, that is what reproduces augsynth's effect estimate and its
-conformal p-value.
+conformal p-value. With ``fixed_effects=False`` nothing is demeaned and there is
+no intercept, on either path: augsynth's ``fixedeff = FALSE`` centres each
+period across the controls, and under the simplex constraint that centring
+cancels, so its plain SCM is the simplex fit on raw levels.
 
 Scaled imbalance. ``scaled_l2`` here is augsynth's ratio
 ``||X0 w - X1|| / ||X0 w_unif - X1||`` on the centred matching matrices, which
@@ -35,7 +41,7 @@ from typing import Any, Dict, Iterable, Optional, Tuple
 
 import numpy as np
 
-from .....exceptions import MlsynthConfigError
+from .....exceptions import MlsynthConfigError, MlsynthEstimationError
 from .....utils.bilevel.engine import BilevelSCM
 from .....utils.conformal.ridge_inference import (
     conformal_att_interval,
@@ -81,7 +87,7 @@ def _scaled_l2(A: np.ndarray, B: np.ndarray, w: np.ndarray) -> float:
 
 
 def fit_once(y, Y0, n_pre: int, start: int, end: int, n_tr: int, *,
-             augment: Optional[str] = "ridge", fixed_effects: bool = True,
+             augment: Optional[str] = None, fixed_effects: bool = True,
              **_ignored: Any) -> EngineFit:
     """Fit augmented SCM on the pre-period and predict across the panel."""
     y = np.asarray(y, dtype=float).ravel()
@@ -91,9 +97,13 @@ def fit_once(y, Y0, n_pre: int, start: int, end: int, n_tr: int, *,
             f"augment must be 'ridge' or None; got {augment!r}.")
 
     y_pre, Y0_pre = y[:n_pre], Y0[:n_pre]
-    # The simplex path is the fixed-effect SCM already, so it is always
-    # demeaned; the flag only switches the ridge path.
-    demean = fixed_effects or augment is None
+    # Fixed effects alone decide the demeaning, on both paths. augsynth at
+    # fixedeff = FALSE centres each period across the controls
+    # (fit_ridgeaug_formatted's X_cent), which the simplex constraint cancels,
+    # so its plain SCM is the simplex fit on raw levels with no intercept; and
+    # the conformal refit demeans under the flag alone, so the fit it tests is
+    # this one (tests/test_geox_augsynth_plain_scm.py).
+    demean = fixed_effects
     if demean:
         A, B = y_pre - y_pre.mean(), Y0_pre - Y0_pre.mean(axis=0)
     else:
@@ -117,6 +127,43 @@ def fit_once(y, Y0, n_pre: int, start: int, end: int, n_tr: int, *,
             "lambda_": (float(res.lambda_) if res.lambda_ is not None else None),
         },
     )
+
+
+def conformal_refit(fit: EngineFit) -> Dict[str, Any]:
+    """The conformal refit's settings for ``fit``: the fitted estimator's own.
+
+    The conformal test refits the control under the null on the series with
+    the hypothesised effect removed. augsynth refits with the fitted model's
+    ``progfunc`` and its fitted penalty (``compute_permute_test_stats`` in
+    ``inference.R``, augsynth 7a90ea4, which passes ``ascm$progfunc`` and
+    ``ascm$extra_args``), so the test is a test of the estimator that was fitted:
+
+    - plain SCM (``augment=None``, GeoLift's ``model = "none"``) refits plain
+      SCM, ``refit="sc"``;
+    - ridge-augmented SCM refits ridge at the penalty the point fit selected.
+
+    A ridge refit with no fitted penalty would re-select one by
+    cross-validation on a window that holds the hypothesised effect, and a
+    penalty chosen there absorbs the effect, so it is refused. Before this rule
+    the engine refitted ridge in every case: under ``augment=None`` a planted
+    100% lift left p above 0.1 on 11 of 40 panels, and GeoLift's block p-values
+    on its walkthrough were matched in 48 of 110 cells, against 110 of 110 under
+    this rule.
+    """
+    augment = fit.extras.get("augment")
+    if augment is None:
+        return {"refit": "sc"}
+    if augment == "ridge":
+        lam = fit.extras.get("lambda_")
+        if lam is None:
+            raise MlsynthEstimationError(
+                "A ridge-augmented fit carries no fitted penalty, so its "
+                "conformal refit would re-select one on a window holding the "
+                "effect under test.")
+        return {"refit": "ridge", "lambda_": lam}
+    raise MlsynthEstimationError(
+        f"No conformal refit for augment={augment!r}; the augsynth engine "
+        "fits augment='ridge' or None.")
 
 
 def att(fit: EngineFit, y, start: int, end: int) -> float:
@@ -146,8 +193,8 @@ def sweep_p_values(
     Y0 = np.asarray(Y0, dtype=float)
     tau0 = att(fit, y, start, end)
     baseline = float(np.mean(y[start:end + 1]))
-    lam = fit.extras.get("lambda_")
     fixed_effects = bool(fit.extras.get("fixed_effects", True))
+    refit = conformal_refit(fit) if inference == "conformal" else None
 
     sigma = None
     if inference == "placebo":
@@ -168,9 +215,9 @@ def sweep_p_values(
         else:
             y_w, Y0_w = _window(injected, Y0, end)
             ps.append(float(conformal_pvalue(
-                y_w, Y0_w, n_pre, lambda_=lam, ns=ns, seed=seed,
+                y_w, Y0_w, n_pre, ns=ns, seed=seed,
                 conformal_type=conformal_type, fixed_effects=fixed_effects,
-                finite_sample=finite_sample)))
+                finite_sample=finite_sample, **refit)))
     up, down = (placebo_detection_boundary(tau0, baseline, sigma, alpha)
                 if inference == "placebo" else (float("nan"), float("nan")))
     return {"tau": taus, "p_value": ps, "sigma": sigma, "tau0": tau0,
@@ -199,11 +246,11 @@ def point_inference(
             f"inference must be 'conformal' or 'placebo'; got {inference!r}.")
     y_w, Y0_w = _window(y, Y0, end)
     fe = bool(fit.extras.get("fixed_effects", True))
-    lam = fit.extras.get("lambda_")
+    refit = conformal_refit(fit)
     p = float(conformal_pvalue(
-        y_w, Y0_w, n_pre, lambda_=lam, ns=ns, seed=seed,
+        y_w, Y0_w, n_pre, ns=ns, seed=seed,
         conformal_type=conformal_type, fixed_effects=fe,
-        finite_sample=finite_sample))
+        finite_sample=finite_sample, **refit))
     # The interval is the set of constant effects this same test does not
     # reject, located by bracketing and bisection. A fixed grid does not work:
     # the set is narrow relative to any span wide enough to be safe, so a grid
@@ -216,9 +263,9 @@ def point_inference(
     # is small enough to resolve it against a constant null. Collapsing either
     # to `None` would make the two indistinguishable.
     lo, hi = conformal_att_interval(
-        y_w, Y0_w, n_pre, alpha=alpha, lambda_=lam, ns=ns, seed=seed,
+        y_w, Y0_w, n_pre, alpha=alpha, ns=ns, seed=seed,
         conformal_type=conformal_type, fixed_effects=fe,
-        finite_sample=finite_sample)
+        finite_sample=finite_sample, **refit)
     return p, {"method": "conformal", "att": tau, "ns": int(ns),
                "conformal_type": conformal_type,
                "ci_lower": (None if np.isnan(lo) else lo),

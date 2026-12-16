@@ -89,14 +89,14 @@ What it establishes
      - 0.00157
      - Inherited whole from :doc:`sdid`.
    * - ``engine="augsynth"`` gap
-     - 0.714
+     - 4.496
      - A guard: the engines must disagree.
 
 The last row is what keeps the rest from being vacuous. If the harness
 collapsed every engine onto one number, every zero above would still be zero
 and the case would be testing one estimator six times. Under
-``engine="augsynth"`` the same call returns −14.892 against SDID's −15.605, so
-the equality is the engine's doing.
+``engine="augsynth"`` the same call returns −11.109 against SDID's −15.605
+(−14.892 with ``augment="ridge"``), so the equality is the engine's doing.
 
 The transitivity row is the practical payoff. mlsynth's SDID sits 1.6e-3 packs
 from the authors' ``synthdid`` R estimate of −15.603829, and GEOX sits 0 from
