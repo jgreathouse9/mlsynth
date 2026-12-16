@@ -37475,3 +37475,21 @@ timeout = 600.0
   find = "        if out[\"bench\"][-1][\"check\"] == \"invalid\":\n            out[\"invalid\"] += 1"
   replace = "        pass"
   models = "a bound above a bench arm's proved optimum scored as closing more than the whole gap, not refuted"
+
+  [[target.mutant]]
+  id = "the-cache-excuses-the-check"
+  find = "    if bound != float(rec[\"root_bound\"]):"
+  replace = "    if path is None and bound != float(rec[\"root_bound\"]):"
+  models = "a record checked only when its pool is rebuilt, so a stale record is scored against through a cache made before the scorer changed"
+
+  [[target.mutant]]
+  id = "the-group-count-unchecked"
+  find = "    if len(pool) != int(rec[\"groups\"]):"
+  replace = "    if False:"
+  models = "a pool of another size accepted, its optimum then a stored number for a different problem"
+
+  [[target.mutant]]
+  id = "members-in-colex-order"
+  find = "        block = np.fromiter(itertools.chain.from_iterable(itertools.combinations(range(n), m)),"
+  replace = "        block = np.fromiter(itertools.chain.from_iterable(sorted(itertools.combinations(range(n), m), key=lambda c: c[::-1])),"
+  models = "the cached costs paired with members in another order than the scorer's, every group read with another's cost"

@@ -45,5 +45,5 @@ docs/sg_execution_times.rst
 # Study traces: every solve, step and node of a study run, kept locally for root-cause analysis
 benchmarks/studies/**/traces/
 
-# bound_search.py instance cache (pools of up to 4.6M groups; rebuilt by `bound_search build`)
+# bound_search.py per-group cache (opt-in through BOUND_SEARCH_CACHE; up to 358 MB)
 benchmarks/studies/supergeo/bound_search_results/

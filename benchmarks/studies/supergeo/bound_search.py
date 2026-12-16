@@ -20,15 +20,18 @@ A candidate is a function ``bound(inst) -> float`` of an :class:`Instance`. It i
 A candidate that passes validity is not thereby proved: the gate can only refute. A bound that is to enter the
 library still needs its proof, and a per-instance certificate the solver can check in exact arithmetic.
 
-Instances are cached under ``bound_search_results/`` (``.npz``), since a bench arm's pool, root LP and proved
-optimum take seconds to minutes to build.
+A bench arm's optimum takes a completed proof, so it is committed: one row an arm in
+``bound_search_bench.parquet`` (:func:`record`: the optimum's bracket, the group count, the root bound and the
+duals). The per-group columns rebuild in seconds and are cached locally under ``bound_search_results/``
+(gitignored) when ``BOUND_SEARCH_CACHE`` asks for it, and :func:`restore` refuses a record the current scorer or LP no longer reproduces.
 
-python -m benchmarks.studies.supergeo.bound_search build            # cache the bench instances
+python -m benchmarks.studies.supergeo.bound_search build            # prove each bench arm, write the records
 python -m benchmarks.studies.supergeo.bound_search score <file.py>  # score the file's bound(inst)
 """
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import json
 import math
 import os
@@ -42,7 +45,9 @@ import numpy as np
 from mlsynth.utils.pangeo_helpers import columns
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CACHE = os.path.join(HERE, "bound_search_results")
+#: The local per-group cache, off unless BOUND_SEARCH_CACHE names a directory: all thirteen arms load in 13 s from
+#: their records alone (scoring only; the records' duals stand in for the root LP) and in 7 s from a 358 MB cache.
+CACHE = os.environ.get("BOUND_SEARCH_CACHE") or None
 
 #: Panel kinds of the small instances: the seasonal generator's random-walk and AR(1) factors, i.i.d. noise, and
 #: a large shared level with small differences (the ill-conditioned case of CLAUDE.md's invariant 9).
@@ -184,28 +189,109 @@ def _bench_panel(arm: str):
     return np.asarray(aa.study_panel("geolift", int(kind[1])), dtype=float)[:, :60], Q
 
 
-def bench_instance(arm: str, rebuild: bool = False) -> Instance:
-    """A bench arm with the optimum bracketed by a completed proof (``columns.solve_exact`` with its defaults),
-    cached under ``bound_search_results/``. Raises when the proof does not complete."""
-    path = os.path.join(CACHE, arm.replace(":", "_") + ".npz")
-    if os.path.exists(path) and not rebuild:
-        z = np.load(path, allow_pickle=False)
-        vals = {}
-        for f in fields(Instance):
-            v = z[f.name]
-            vals[f.name] = v.item() if v.ndim == 0 else v
-        vals["name"] = str(vals["name"])
-        for f in ("n", "Q", "k"):
-            vals[f] = int(vals[f])
-        return Instance(**vals)
-    Y, Q = _bench_panel(arm)
-    _, d = columns.solve_exact(np.arange(Y.shape[0]), Y, Q)
-    if d.get("status") != "optimal":
-        raise RuntimeError(f"{arm}: the proof did not complete ({d.get('status')}); no optimum to score against")
-    inst = _instance(arm, Y, Q, 1, opt=(float(d["dual_bound"]), float(d["objective_upper"])))
-    os.makedirs(CACHE, exist_ok=True)
-    np.savez_compressed(path, **{f.name: np.asarray(getattr(inst, f.name)) for f in fields(Instance)})
-    return inst
+class StaleRecord(RuntimeError):
+    """A stored bench record the current code no longer reproduces: its pool or root LP changed."""
+
+
+#: The committed bench records (one row an arm: the scalars and duals; :func:`record`).
+RECORDS = os.path.join(HERE, "bound_search_bench.parquet")
+
+
+def enumerate_members(n: int, Q: int) -> np.ndarray:
+    """Every group of 2 to min(2Q, n) of range(n), by size and then in lexicographic order, the order of
+    ``columns.column_index`` and of a complete pool's rows, padded with -1 to width min(2Q, n)."""
+    width = min(2 * Q, n)
+    out = np.full((columns.count_columns(n, Q), width), -1, dtype=np.int64)
+    row = 0
+    for m in range(2, width + 1):
+        block = np.fromiter(itertools.chain.from_iterable(itertools.combinations(range(n), m)),
+                            dtype=np.int64, count=math.comb(n, m) * m).reshape(-1, m)
+        out[row:row + block.shape[0], :m] = block
+        row += block.shape[0]
+    return out
+
+
+def record(inst: Instance, Y: np.ndarray) -> dict:
+    """The scalars and duals that pin an instance: everything :func:`restore` cannot recompute in seconds (the
+    optimum's bracket, from a completed proof or the brute force) and what it checks the recomputation against
+    (the group count, the root bound, the duals)."""
+    return dict(name=inst.name, n=inst.n, Q=inst.Q, k=inst.k, T=int(np.asarray(Y).shape[1]),
+                groups=int(len(inst.cost)), root_bound=inst.root_bound, lp_value=inst.lp_value,
+                sigma=inst.sigma, pi=np.asarray(inst.pi, dtype=float), opt_lo=inst.opt_lo, opt_up=inst.opt_up)
+
+
+def _cache_path(cache_dir: str, name: str) -> str:
+    return os.path.join(cache_dir, name.replace(":", "_") + ".parquet")
+
+
+def restore(rec: dict, Y: np.ndarray, cache_dir: Optional[str] = CACHE) -> Instance:
+    """The instance of ``rec`` on the panel ``Y``. The per-group columns come from the local cache when it holds
+    them (parquet, float64 bit for bit, no members: :func:`enumerate_members`), else from ``columns.score_columns``,
+    and are then cached; ``cache_dir`` None caches nothing. The root LP is not solved again: the record's duals give
+    the bound and the reduced costs (``columns.lagrangian_bound``). Either way the root bound is recomputed at the record's duals and
+    must equal the record's bit for bit, and the group count must match: otherwise :class:`StaleRecord`, naming
+    the field, since the scorer or the LP has changed since the record was made."""
+    import pandas as pd
+
+    n, Q, k = int(rec["n"]), int(rec["Q"]), int(rec["k"])
+    path = None if cache_dir is None else _cache_path(cache_dir, rec["name"])
+    pi, sigma = np.asarray(rec["pi"], dtype=float), float(rec["sigma"])
+    if path is not None and os.path.exists(path):
+        df = pd.read_parquet(path)
+        pool = columns.ColumnPool(np.arange(n), enumerate_members(n, Q), df["cost"].to_numpy(),
+                                  df["side_a"].to_numpy(), True, df["cost_lo"].to_numpy(), df["cost_up"].to_numpy())
+    else:
+        pool = columns.score_columns(np.arange(n), Y, Q)
+        if path is not None and len(pool) == int(rec["groups"]):
+            os.makedirs(cache_dir, exist_ok=True)
+            pd.DataFrame(dict(cost=pool.cost, cost_lo=pool.cost_lo, cost_up=pool.cost_up,
+                              side_a=pool.side_a)).to_parquet(path, compression="zstd", index=False)
+    if len(pool) != int(rec["groups"]):
+        raise StaleRecord(f"{rec['name']}: groups {len(pool)} against the record's {rec['groups']}")
+    bound, rc = columns.lagrangian_bound(pool, pi, sigma, k)
+    if bound != float(rec["root_bound"]):
+        raise StaleRecord(f"{rec['name']}: root_bound {bound!r} at the record's duals against {rec['root_bound']!r}")
+    A = np.asarray(Y, dtype=float) - np.asarray(Y, dtype=float).mean(axis=1)[:, None]
+    return Instance(rec["name"], n, Q, k, A, pool.members, pool.cost, pool.cost_lo, pool.cost_up, pool.side_a, pi,
+                    sigma, bound, float(rec["lp_value"]), np.asarray(rc, dtype=float), float(rec["opt_lo"]),
+                    float(rec["opt_up"]))
+
+
+def write_records(recs: Sequence[dict], path: str = RECORDS) -> None:
+    import pandas as pd
+    df = pd.DataFrame([{**r, "pi": list(map(float, r["pi"]))} for r in recs])
+    df.to_parquet(path, compression="zstd", index=False)
+
+
+def read_records(path: str = RECORDS) -> dict:
+    import pandas as pd
+    out = {}
+    for r in pd.read_parquet(path).to_dict("records"):
+        r["pi"] = np.asarray(r["pi"], dtype=float)
+        out[r["name"]] = r
+    return out
+
+
+def build_bench(arms: Sequence[str] = BENCH) -> List[dict]:
+    """A record of each arm, its optimum from a completed proof (``columns.solve_exact`` with its defaults);
+    raises when a proof does not complete."""
+    recs = []
+    for arm in arms:
+        Y, Q = _bench_panel(arm)
+        _, d = columns.solve_exact(np.arange(Y.shape[0]), Y, Q)
+        if d.get("status") != "optimal":
+            raise RuntimeError(f"{arm}: the proof did not complete ({d.get('status')}); no optimum to score against")
+        inst = _instance(arm, Y, Q, 1, opt=(float(d["dual_bound"]), float(d["objective_upper"])))
+        recs.append(record(inst, Y))
+    return recs
+
+
+def bench_instance(arm: str, records: Optional[dict] = None, cache_dir: Optional[str] = CACHE) -> Instance:
+    """A bench arm from its committed record (:data:`RECORDS`), the per-group columns from the local cache or
+    rebuilt."""
+    recs = read_records() if records is None else records
+    Y, _ = _bench_panel(arm)
+    return restore(recs[arm], Y, cache_dir)
 
 
 def check(inst: Instance, value: float) -> str:
@@ -272,18 +358,19 @@ def load_candidate(path: str) -> Callable[[Instance], float]:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "build":
-        for arm in (argv[1:] or BENCH):
-            t = time.perf_counter()
-            inst = bench_instance(arm, rebuild=True)
-            json.dump(dict(arm=arm, n=inst.n, Q=inst.Q, groups=len(inst.cost), root_bound=inst.root_bound,
-                           opt_up=inst.opt_up, root_gap=(inst.opt_up - inst.root_bound) / inst.opt_up,
-                           seconds=round(time.perf_counter() - t, 1)), sys.stdout)
-            print(flush=True)
+        t = time.perf_counter()
+        recs = build_bench(argv[1:] or BENCH)
+        write_records(recs)
+        for r in recs:
+            print(json.dumps(dict(arm=r["name"], groups=r["groups"], root_bound=r["root_bound"], opt_up=r["opt_up"],
+                                  root_gap=(r["opt_up"] - r["root_bound"]) / r["opt_up"])), flush=True)
+        print(f"{time.perf_counter() - t:.1f} s", flush=True)
         return 0
     if argv and argv[0] == "score":
         bound = load_candidate(argv[1])
         small = small_suite(int(os.environ.get("BOUND_SMALL", "200")))
-        bench = [bench_instance(a) for a in BENCH]
+        recs = read_records()
+        bench = [bench_instance(a, recs) for a in BENCH]
         print(json.dumps(evaluate(bound, small, bench), indent=1, default=float))
         return 0
     print(__doc__)
