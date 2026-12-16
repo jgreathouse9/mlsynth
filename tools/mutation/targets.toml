@@ -37431,3 +37431,75 @@ timeout = 900.0
   find = "solved by cvxpy ({'; '.join(tried)})"
   replace = "solved by cvxpy ({tried[-1]})"
   models = "the fallback warning reporting only the solver that answered, so a solver that raised or failed before it goes unreported (rule 8)"
+
+[[target]]
+name = "geox-geolift-timing-case"
+module-path = "benchmarks/cases/geox_augsynth_geolift_timing.py"
+test-command = "python -m pytest benchmarks/tests/test_geox_geolift_timing.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-fastest-arm-is-pinned"
+  find = "        \"max_time_ratio\": max(ratios.values()),\n"
+  replace = "        \"max_time_ratio\": min(ratios.values()),\n"
+  models = "the pin taken over the arm where GEOX gains most, so one arm slower than GeoLift passes"
+
+  [[target.mutant]]
+  id = "the-first-call-is-timed-warm"
+  find = "        \"cold_time_ratio\": ours[\"cold\"] / ref[\"time\"][_ARMS[0]],\n"
+  replace = "        \"cold_time_ratio\": ours[\"time\"][_ARMS[0]] / ref[\"time\"][_ARMS[0]],\n"
+  models = "the first-call ratio read from a warm run, so a compilation cost that makes a user's first call slower than GeoLift goes unpinned"
+
+  [[target.mutant]]
+  id = "every-failure-is-a-skip"
+  find = "        if out.returncode == 3:\n"
+  replace = "        if out.returncode != 0:\n"
+  models = "an R error reported as a missing reference, so a GeoLift run that breaks turns the daily case to SKIP instead of FAIL"
+
+  [[target.mutant]]
+  id = "the-reference-runs-on-every-thread"
+  find = "                             env={**os.environ, **_THREADS})\n"
+  replace = "                             env=dict(os.environ))\n"
+  models = "R timed with its BLAS free to thread, against a GEOX timed on one, which is not invariant 11's comparison"
+
+  [[target.mutant]]
+  id = "the-slowest-run-is-kept"
+  find = "                    fastest = min(fastest, time.perf_counter() - t)\n"
+  replace = "                    fastest = max(fastest, time.perf_counter() - t)\n"
+  models = "GEOX's arm time taken as its slowest run while R's is its fastest"
+
+  [[target.mutant]]
+  id = "no-warm-up"
+  find = "            _fit(df, _ARMS[0])\n            cold = time.perf_counter() - t\n"
+  replace = "            cold = time.perf_counter() - t\n"
+  models = "the warm-up fit dropped, so the first timed round pays numba's compilation and the cold time measures nothing"
+
+  [[target.mutant]]
+  id = "an-added-design-agrees"
+  find = "    return matched - extra\n"
+  replace = "    return matched\n"
+  models = "a shortlist that adds designs to the reference's counted as agreeing, so the timed run need not be the reference's computation"
+
+  [[target.mutant]]
+  id = "the-gold-check-trusts-r"
+  find = "        ref_gold += rows_equal(gold_best(w), ref[\"best\"][arm])\n"
+  replace = "        ref_gold += len(gold_best(w))\n"
+  models = "R's live shortlist never checked against reference.R's gold, so a timing call that drifted from the reference call times something else"
+
+[[target]]
+name = "geox-geolift-timing-sh"
+module-path = "benchmarks/reference/geox_geolift/timing.sh"
+test-command = "python -m pytest benchmarks/tests/test_geox_geolift_timing.py -q -p no:cacheprovider -x -W ignore -k timing_sh"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "a-missing-package-runs-anyway"
+  find = "[ -z \"$missing\" ] || skip"
+  replace = "true || skip"
+  models = "timing.sh going on to run R with a package missing or at another version, so the case fails with an R error where it should skip, or times another dtw"
+
+  [[target.mutant]]
+  id = "no-r-is-a-failure"
+  find = "command -v Rscript >/dev/null 2>&1 || skip \"Rscript is not installed\""
+  replace = "command -v Rscript >/dev/null 2>&1 || exit 1"
+  models = "a machine without R reported as a failure, which would turn every pull-request benchmark shard red"

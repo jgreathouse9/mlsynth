@@ -763,6 +763,16 @@ are shared code, so a divergence anywhere in that stack would move a
 rank or an investment. It is also what licenses reading the two engines
 against each other, since the harness around them is the same.
 
+The same comparison is timed. On one machine and one thread, GEOX runs
+the walkthrough at least as fast as ``GeoLiftMarketSelection`` on all
+four arms (block and iid inference, ``dtw = 0`` and ``dtw = 1``), and
+the runs it times reproduce R's block shortlists row for row. On the
+machine that added the check, GeoLift took 12 to 19 seconds an arm and
+GEOX 0.2 to 0.6, 3.2 on its first call with numba's compilation
+included (`benchmarks/cases/geox_augsynth_geolift_timing.py
+<https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/cases/geox_augsynth_geolift_timing.py>`_).
+The check needs R and runs in the daily benchmark job.
+
 The composition is self-validated. Whether an MDE from SDID-scored
 backtests means what it claims has no external referent, so
 `benchmarks/cases/geox_mc.py
