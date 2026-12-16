@@ -821,10 +821,93 @@ def _grow(tkey, tdep, tval):  # pragma: no cover - compiled; tested directly
     return nk, nd, nv
 
 
+@njit(cache=_CACHE)
+def _complete(mem, gm, opn, o0, no, key, unc0, n, limit, wsp, cwsp, uncs, out, cnt):  # pragma: no cover
+    """Option (c) prototype: a depth-first search for an exact cover of the units ``unc0`` by the groups
+    ``opn[o0:o0 + no]`` (each within ``unc0``), the unit with the fewest groups first and its groups in increasing
+    ``key``, with no bound, for at most ``limit`` placements. Returns the groups placed (in ``out``), or -1."""
+    Wd = gm.shape[1]
+    W = mem.shape[1]
+    L = n // 2 + 2
+    loff = np.zeros(L + 1, dtype=np.int64)
+    ln = np.zeros(L + 1, dtype=np.int64)
+    coff = np.zeros(L + 1, dtype=np.int64)
+    cn = np.zeros(L + 1, dtype=np.int64)
+    cpos = np.zeros(L + 1, dtype=np.int64)
+    order = np.argsort(key[:no])
+    for i in range(no):
+        wsp[i] = opn[o0 + order[i]]
+    ln[0] = no
+    for w in range(Wd):
+        uncs[0, w] = unc0[w]
+    lv = 0
+    placed = 0
+    enter = True
+    while True:
+        if enter:
+            done = True
+            for w in range(Wd):
+                if uncs[lv, w] != np.uint64(0):
+                    done = False
+            if done:
+                return lv
+            for u in range(n):
+                cnt[u] = 0
+            for i in range(ln[lv]):
+                j = wsp[loff[lv] + i]
+                for w in range(W):
+                    u = mem[j, w]
+                    if u >= 0:
+                        cnt[u] += 1
+            g0, cmin = -1, 1 << 62
+            for u in range(n):
+                if (uncs[lv, u >> 6] >> np.uint64(u & 63)) & np.uint64(1):
+                    if cnt[u] < cmin:
+                        cmin, g0 = cnt[u], u
+            cn[lv] = 0
+            cpos[lv] = 0
+            if cmin > 0 and lv < L:
+                coff[lv] = coff[lv - 1] + cn[lv - 1] if lv > 0 else 0
+                m = 0
+                for i in range(ln[lv]):
+                    j = wsp[loff[lv] + i]
+                    if (gm[j, g0 >> 6] >> np.uint64(g0 & 63)) & np.uint64(1):
+                        cwsp[coff[lv] + m] = j
+                        m += 1
+                cn[lv] = m
+        enter = False
+        while lv >= 0 and cpos[lv] >= cn[lv]:
+            lv -= 1
+        if lv < 0 or placed >= limit:
+            return -1
+        a = cwsp[coff[lv] + cpos[lv]]
+        cpos[lv] += 1
+        placed += 1
+        out[lv] = a
+        o1 = loff[lv] + ln[lv]
+        m = 0
+        for i in range(ln[lv]):
+            j = wsp[loff[lv] + i]
+            clash = False
+            for w in range(Wd):
+                if gm[j, w] & gm[a, w] != np.uint64(0):
+                    clash = True
+                    break
+            if not clash:
+                wsp[o1 + m] = j
+                m += 1
+        loff[lv + 1] = o1
+        ln[lv + 1] = m
+        for w in range(Wd):
+            uncs[lv + 1, w] = uncs[lv, w] & ~gm[a, w]
+        lv += 1
+        enter = True
+
+
 @njit(cache=_CACHE, nogil=True)
 def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - compiled; checked through search
           fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart, work_limit, path, allow, lam0, green, red, nred,
-          budget, rcp, Lr):
+          budget, rcp, Lr, hb0=-np.inf, hdive=0):
     """Depth-first search with a volume bound at every node, pruned at the incumbent's gap target
     (:func:`.cover.gap_target` with ``rel`` and ``ab``), and a covered-set table of at most ``tcap`` sets from
     ``tstart`` slots, stopping before it places a node once ``node_limit`` nodes are placed or its work has reached
@@ -876,6 +959,17 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     chosen = np.empty(D + 1, dtype=np.int64)
     design = np.empty(D + 1, dtype=np.int64)
     dsize = 0
+    hb = hb0                                  # option (c): the best leaf above the cutoff and below hb0
+    hdesign = np.empty(n + 1, dtype=np.int64)
+    hdesign_tmp = np.empty(n + 1, dtype=np.int64)
+    hsize = 0
+    cw_w = np.empty(max(hdive, 1) * (n // 2 + 3), dtype=np.int64)    # the completion search's workspaces
+    cw_c = np.empty(max(hdive, 1) * (n // 2 + 3), dtype=np.int64)
+    cw_u = np.zeros((n // 2 + 3, Wd), dtype=np.uint64)
+    cw_cnt = np.zeros(n, dtype=np.int64)
+    ndives = 0
+    nfull = 0
+    bestfull = np.inf
     memp = _padded(mem, n)                    # the members padded with the dummy unit n, for the volume step
     xt = np.empty(C)
     xbar = np.empty(C)
@@ -971,6 +1065,11 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                         dsize = d + 1
                         for e in range(d + 1):
                             design[e] = chosen[e]
+                    elif up < hb:
+                        hb = up
+                        hsize = d + 1
+                        for e in range(d + 1):
+                            hdesign[e] = chosen[e]
                 continue
             us = fup[d] + cup[a]
             ua = fua[d] + abs(cup[a])
@@ -1079,6 +1178,27 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
         ncand[d] = 0
         cpos[d] = 0
         if tot >= tgt:
+            if hdive > 0 and d > 0 and nopen[d] <= hdive:   # option (c): a short search from the cut node
+                gs = _complete(mem, gm, buf, off[d], nopen[d], rcl, unc[d], n, HLIMIT, cw_w, cw_c, cw_u,
+                               hdesign_tmp, cw_cnt)
+                ndives += 1
+                if gs >= 0 and d + gs >= k:
+                    gu = fup[d]
+                    ga_ = fua[d]
+                    for e in range(gs):
+                        gu += cup[hdesign_tmp[e]]
+                        ga_ += abs(cup[hdesign_tmp[e]])
+                    upd = _up(gu, ga_, d + gs)
+                    nfull += 1
+                    if upd < bestfull:
+                        bestfull = upd
+                    if upd < hb:
+                        hb = upd
+                        hsize = d + gs
+                        for e in range(d):
+                            hdesign[e] = chosen[e]
+                        for e in range(gs):
+                            hdesign[d + e] = hdesign_tmp[e]
             if d == 0:
                 break
             d -= 1
@@ -1168,7 +1288,13 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                     c0 += 1
                 foff[q + 1] = c0
                 q += 1
-    return status, best, design[:dsize].copy(), nodes, lowest, work, replayed, fdep, fpath, foff, fcand
+    return (status, best, design[:dsize].copy(), nodes, lowest, work, replayed, fdep, fpath, foff, fcand, hb,
+            hdesign[:hsize].copy(), ndives, nfull, bestfull)
+
+
+HANDBACK = [np.inf, None]   # option (c) prototype: the last search's best leaf above its cutoff (cost, rows)
+HANDBACK_DIVE = 1000        # option (c): the most open groups at a cut node searched for a completion
+HLIMIT = 32                 # option (c): the completion search's placements
 
 
 def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_limit, prog, kappa, rel, ab, tcap,
@@ -1223,7 +1349,7 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
             batch, tasks = tasks[:count], tasks[count:]
             outs = list(pool.map(lambda task, b=best: run(task, b, cap, wcap), batch))
             new = []
-            for st, up, pos, nd, low, wk, _, fdep, fpath, foff, fcand in outs:
+            for st, up, pos, nd, low, wk, _, fdep, fpath, foff, fcand, _hb, _hd, _nd, _nf, _bf in outs:
                 nodes += int(nd)
                 work += int(wk)
                 if low < lowest:
@@ -1268,7 +1394,8 @@ def _check_budget(budget, rows: int):
 def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterations: Optional[int] = None,
            fix: bool = True, progress: Optional[np.ndarray] = None, kappa: Optional[float] = None,
            rel_gap: float = 0.0, abs_gap: float = 0.0, table_entries: Optional[int] = None,
-           work_limit: Optional[int] = None, threads: Optional[int] = None, budget=None) -> CoverSearch:
+           work_limit: Optional[int] = None, threads: Optional[int] = None, budget=None,
+           handback: Optional[float] = None) -> CoverSearch:
     """Search the exact covers of the arm by the pool rows ``keep`` for one with at least ``k`` groups whose upper
     bound is below ``best_up``, bounding every node by the volume algorithm from ``root``'s duals (``pi``,
     ``sigma``), at most ``iterations`` steps a node (``ITERATIONS`` when None), dropping groups by reduced cost at
@@ -1335,6 +1462,8 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     prog[cover.P_LOWEST] = np.inf
     prog[cover.P_DEPTH] = prog[cover.P_ROOT_DONE] = prog[cover.P_ROOT_TOTAL] = 0.0
     keep = np.asarray(keep, dtype=np.int64)
+    del HANDBACK[2:]
+    HANDBACK[0], HANDBACK[1] = np.inf, None
     if keep.size == 0:
         res = CoverSearch("proved", keep, float(best_up),        # no group fits under the target
                           float(cover.gap_target(float(best_up), float(rel_gap), float(abs_gap))), 0, stage="volume")
@@ -1351,8 +1480,11 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
         else:
             path_budget = (True, np.ascontiguousarray(np.maximum(bud[0][keep], 0.0)), bud[1])
         if threads is None:
-            st, upper, pos, nodes, lowest, work = _tree(*args, max(int(PROGRESS_EVERY), 1), *tail, _NONE, _NONE,
-                                                        *rules, *path_budget)[:6]
+            out = _tree(*args, max(int(PROGRESS_EVERY), 1), *tail, _NONE, _NONE, *rules, *path_budget,
+                        float(-np.inf if handback is None else handback), 0 if handback is None else int(HANDBACK_DIVE))
+            HANDBACK.append((int(out[13]), int(out[14]), float(out[15])))
+            st, upper, pos, nodes, lowest, work = out[:6]
+            HANDBACK[0], HANDBACK[1] = float(out[11]), keep[out[12]]
         else:
             st, upper, pos, nodes, lowest, work = _rounds(threads, *args, *tail, rules, *path_budget)
         res = CoverSearch("node_limit" if st else "proved", keep[pos], float(upper),

@@ -2793,6 +2793,7 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     nxt, iterations, decided = float(state["next"]), state["iterations"], bool(state["decided"])
     left, nodes, work, rounds, kept = int(node_limit), 0, 0, 0, 0
     fitted, unfit = 0, None
+    handbacks = 0
     status = "node_limit"
     T = _cutoff(best_up, gap)               # a round that changes the incumbent ends the rounds: T holds for each
     if T <= lower:
@@ -2816,10 +2817,19 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
         keep = np.flatnonzero(root.reduced_costs <= _up(min(U, T) - L))
         rg = gap if last else (0.0, 0.0)
         def tree(its):
-            nonlocal rounds, nodes, left, work, wleft
+            nonlocal rounds, nodes, left, work, wleft, best_rows, best_up, T, handbacks
             out = vtree.search(pool, root, keep, k, _up(U), left, progress=progress, rel_gap=rg[0], abs_gap=rg[1],
                                work_limit=wleft, threads=threads, budget=(root.reduced_costs, root.bound),
-                               iterations=its)
+                               iterations=its, handback=float(best_up) if HANDBACK_ON and not last else None)
+            hb, hrows = vtree.HANDBACK[:2]
+            DIVES.append(vtree.HANDBACK[2] if len(vtree.HANDBACK) > 2 else 0)
+            if HANDBACK_ON and not last and hrows is not None and hrows.size and not out.rows.size:
+                up = sum((Fraction(float(pool.cost_up[j])) for j in hrows), Fraction(0))
+                if up < best_up:
+                    best_rows, best_up = np.asarray(hrows, dtype=np.int64), up
+                    T = _cutoff(best_up, gap)
+                    handbacks += 1
+                    HANDBACK_LOG.append((rounds, float(U), float(up)))
             rounds += 1
             nodes += int(out.nodes)
             left -= int(out.nodes)
@@ -2841,6 +2851,9 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
             break
         lower = cutoff = min(U, Fraction(float(res.lower)))
         hist.append((e, (int(res.nodes), int(res.work))))
+        if T <= lower:
+            status = "proved"               # option (c): a design handed back meets the bound the rounds proved
+            break
         if (gate is not None or trial) and not decided and len(hist) >= 2 and res.nodes >= cover.CERTIFY_TRIAL_NODES:
             decided = True                  # the round the gate and the trial are read at, once
             if gate is not None and L > 0 and _gate_fits(hist, math.log(float(T / L)) / math.log(float(step)), gate):
@@ -2860,6 +2873,11 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
                 iterations=vtree.ITERATIONS if iterations is None else int(iterations), state=state,
                 seconds=time.perf_counter() - t)
 
+
+HANDBACK_ON = True
+SHARE = True
+HANDBACK_LOG = []
+DIVES = []
 
 logger = logging.getLogger(__name__)
 #: With ``verbose`` on, the seconds between two lines of a running search's counters (:class:`_Watch`).
@@ -3373,8 +3391,14 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
                 return proved(cert, 0, 0.0)
             z_from, rows_from = polish(z_from, rows_from)
             begin("proof")
-            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
-                                 progress=progress, gap=gap, work_limit=search_work, threads=threads)
+            p_nodes, p_work = int(search_node_limit), search_work
+            if SHARE and info.get("first_search") == "node_limit":   # option (c): the stage's spend leaves the proof
+                p_nodes = max(0, min(p_nodes, int(cover.VOLUME_NODE_LIMIT)) - int(info.get("first_nodes", 0)))
+                if p_work is not None:
+                    p_work = max(0, int(p_work) - int(info.get("first_work", 0)))
+                say("proof's budget after the certificate first: %s nodes, %s visits", p_nodes, p_work)
+            found = _search_from(pool, root, k, max_size, p_nodes, z_from, rows_from,
+                                 progress=progress, gap=gap, work_limit=p_work, threads=threads)
             count_work("proof_work", found["work"])
             say("proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s", start, float(z_from),
                 found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
@@ -3417,8 +3441,14 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
                 return proved(cert, solves, mip_seconds)
             z_from, rows_from = polish(z_from, rows_from)
             begin("proof")
-            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
-                                 progress=progress, gap=gap, work_limit=search_work, threads=threads)
+            p_nodes, p_work = int(search_node_limit), search_work
+            if SHARE and info.get("first_search") == "node_limit":   # option (c): the stage's spend leaves the proof
+                p_nodes = max(0, min(p_nodes, int(cover.VOLUME_NODE_LIMIT)) - int(info.get("first_nodes", 0)))
+                if p_work is not None:
+                    p_work = max(0, int(p_work) - int(info.get("first_work", 0)))
+                say("proof's budget after the certificate first: %s nodes, %s visits", p_nodes, p_work)
+            found = _search_from(pool, root, k, max_size, p_nodes, z_from, rows_from,
+                                 progress=progress, gap=gap, work_limit=p_work, threads=threads)
             count_work("proof_work", found["work"])
             say("proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s", float(z_from),
                 found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
