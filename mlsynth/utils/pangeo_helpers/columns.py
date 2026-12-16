@@ -2659,9 +2659,58 @@ def _fit_exponent(hist: Sequence[Tuple[float, Tuple[int, int]]], lefts: Tuple[in
     return (target, None) if whole or fit is None else (fit, binding)
 
 
+def _next_exponent(hist: Sequence[Tuple[float, Tuple[float, float]]], growth: Optional[float]) -> float:
+    """The exponent of the whole step after the last finished round of ``hist`` (each ``(e, (nodes, group
+    visits))``), at :math:`e_1`, the last round's.
+
+    With ``growth`` None it is :math:`e_1 + 1`, the next 1% step. With a ratio K, the step is sized so that its
+    round is predicted to place K times the nodes of the last: over the last two rounds the nodes grew from
+    :math:`a` at :math:`e_0` to :math:`b` at :math:`e_1`, a factor :math:`g = (b/a)^{1/(e_1 - e_0)}` a step, and the
+    next exponent is :math:`e_1 + \max(1, \ln K / \ln g) = e_1 + \max(1, (e_1 - e_0) \ln K / \ln(b/a))`,
+    computed in the second form, which cannot overflow. With fewer than two rounds, or nodes that did not grow
+    (:math:`b \le a`, or :math:`a = 0`), it is one whole step. The round is then fitted to what is left of the
+    budgets (:func:`_fit_exponent`) as a whole step is.
+
+    Each round restarts the tree, so the rounds below the last cost :math:`1/(g - 1)` times it under whole steps and
+    :math:`1/(K - 1)` under sized ones (``cover.CERTIFY_GROWTH``). Growing a budget geometrically between restarts
+    is the schedule of Helmert, Lattimore, Lelis, Orseau and Sturtevant (Iterative Budgeted Exponential Search,
+    IJCAI 2019; arXiv:1907.13062v1, Section 3): where their search doubles a node budget and searches for the cost
+    limit that spends it, the cutoff here is set from the growth the rounds measured, and a round is not stopped
+    by a budget it was sized to fit."""
+    e1 = hist[-1][0] if hist else 0.0
+    if growth is not None and len(hist) >= 2:
+        (e0, (a, _)), (e1, (b, _)) = hist[-2:]
+        if b > a > 0:
+            return e1 + max(1.0, math.log(growth) * (e1 - e0) / math.log(b / a))
+    return e1 + 1.0
+
+
+def _gate_fits(hist: Sequence[Tuple[float, Tuple[float, float]]], e: float,
+               gate: Tuple[int, Optional[int]]) -> bool:
+    """Whether the round at exponent ``e`` is predicted to fit ``gate``, a node budget and a work budget (None for
+    no work limit), from the last two finished rounds of ``hist``: each count is predicted by the exponential
+    through the two, :math:`b\,r^{(e - e_1)/(e_1 - e_0)}` with :math:`r = b/a` when the count grew (:math:`b > a >
+    0`) and :math:`r = 1` otherwise, the last count, so a count that fell is not predicted below it (a round
+    restarts the tree and costs at least the round below it, :func:`_fit_exponent`). A prediction past the range
+    of a double fits no budget."""
+    (e0, used0), (e1, used1) = hist[-2:]
+    for a, b, limit in zip(used0, used1, gate):
+        if limit is None:
+            continue
+        r = b / a if b > a > 0 else 1.0
+        try:
+            need = b * r ** ((e - e1) / (e1 - e0))
+        except OverflowError:                        # a steep ratio over a short span: past every budget
+            need = math.inf
+        if need > limit:
+            return False
+    return True
+
+
 def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, rows: Sequence[int], node_limit: int,
              progress=None, gap=(0.0, 0.0), work_limit: Optional[int] = None,
-             threads: Optional[int] = None) -> dict:
+             threads: Optional[int] = None, *, growth: Optional[float] = None, trial: bool = False,
+             gate: Optional[Tuple[int, Optional[int]]] = None, resume: Optional[dict] = None) -> dict:
     """The iterative cutoff after a proof stopped by its cap: each round runs the volume-bound tree
     (:func:`.vtree.search`) below a cutoff :math:`U = L (1 + s)^e` (L the root bound, s ``cover.CERTIFY_STEP``),
     capped at the incumbent's upper bound ``z_up``, over the groups U cannot exclude (:math:`\\bar c \\le U - L`),
@@ -2698,12 +2747,38 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     ends at its root, so the rounds meet one only after a proof stopped by its cap, when the design it found, or
     POPMUSIC's improvement of it, brings the target under L, under a gap the noise stop (:mod:`.noise`) widened.
 
-    Returns ``search`` (``"proved"`` or ``"node_limit"``), the best design's ``rows``, ``lower`` (a rigorous lower
-    bound on every design, rounded down; the root bound when no round finished), ``cutoff`` (the highest cutoff a
-    finished round proved, or the root bound), ``rounds``, ``fitted`` (the rounds run below a fitted cutoff),
-    ``unfit`` (``"nodes"`` or ``"work"`` when the rounds ended because less was left of that budget than the last
-    round used, else None), ``nodes``, ``work`` (the rounds' group visits), ``kept`` (the last round's groups),
-    ``stage="certify"`` and ``seconds``."""
+    Four keyword options change the schedule; each is off by default, and with all four off the rounds are the ones
+    above, every tree at the default step count (``iterations`` None, :func:`.vtree.search`).
+
+    - ``growth`` (a ratio K, ``cover.CERTIFY_GROWTH`` for the certificate first): after two finished rounds each
+      whole step is sized so that its round is predicted to place K times the nodes of the last, and at least one
+      1% step (:func:`_next_exponent`); the round is fitted to the budgets as a whole step is.
+    - ``trial``: the decision round, the first finished round past the first that places at least
+      ``cover.CERTIFY_TRIAL_NODES`` nodes, is run a second time at ``cover.CERTIFY_TRIAL_ITERATIONS`` volume steps a
+      node, below the same cutoff with what the first run left of the budgets. When the rerun finishes with fewer
+      group visits, the later rounds run at that count, and the earlier rounds' counts in the history are scaled by
+      the two runs' ratios (nodes and visits), so the growth read from them is the new setting's; otherwise (more
+      visits, a tie, or a rerun stopped by a budget) the rounds keep the default. The bound proved is the first
+      run's. A round that finds a design ends the rounds, so it is never run twice.
+    - ``gate`` (a node budget and a work budget, None for no work limit): at the decision round, before the trial,
+      the round at the incumbent's own cutoff T, the proof from the incumbent, is predicted from the decision round
+      and the one before it (:func:`_gate_fits`). When it fits both budgets, the rounds end with ``search="gated"``
+      and the bound of the last round, for the caller to run that proof: on an arm whose start is at or near the
+      optimum the proof from it is the smallest tree, and the rounds below it would be spent again.
+    - ``resume`` (the ``state`` a run returned): the rounds go on from that run's bound, cutoff, history, next step,
+      step count and decision, with this call's budgets, so its finished rounds are not searched again; the closed
+      form then holds against the bound proved, T <= lower. The bound a resumed run proves holds whatever the
+      incumbent: every round searched below its own cutoff over every design.
+
+    Returns ``search`` (``"proved"``, ``"node_limit"`` or ``"gated"``), the best design's ``rows``, ``lower`` (a
+    rigorous lower bound on every design, rounded down; the root bound when no round finished), ``cutoff`` (the
+    highest cutoff a finished round proved, or the root bound), ``rounds`` (each run of a tree, a trial's rerun
+    included), ``fitted`` (the rounds run below a fitted cutoff), ``unfit`` (``"nodes"`` or ``"work"`` when the
+    rounds ended because less was left of that budget than the last round used, else None), ``nodes``, ``work`` (the
+    rounds' group visits), ``kept`` (the last round's groups), ``iterations`` (the volume steps a node the rounds
+    ended at), ``state`` (for ``resume``: the exact bound and cutoff, the history, the next step's exponent, the
+    step count, None for the default, and whether the decision round was reached), ``stage="certify"`` and
+    ``seconds``."""
     t = time.perf_counter()
     work_limit = vtree.check_work_limit("work_limit", work_limit)
     wleft = None if work_limit is None else work_limit
@@ -2711,17 +2786,20 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     step = 1 + Fraction(cover.CERTIFY_STEP)
     best_rows = np.asarray(rows, dtype=np.int64)
     best_up = Fraction(z_up)
-    lower = cutoff = L
-    left, nodes, work, rounds, kept, i = int(node_limit), 0, 0, 0, 0, 1
-    hist: List[Tuple[float, Tuple[int, int]]] = []
+    state = resume if resume is not None else dict(lower=L, cutoff=L, hist=(), next=1.0, iterations=None,
+                                                   decided=False)
+    lower, cutoff = Fraction(state["lower"]), Fraction(state["cutoff"])
+    hist: List[Tuple[float, Tuple[float, float]]] = list(state["hist"])
+    nxt, iterations, decided = float(state["next"]), state["iterations"], bool(state["decided"])
+    left, nodes, work, rounds, kept = int(node_limit), 0, 0, 0, 0
     fitted, unfit = 0, None
     status = "node_limit"
     T = _cutoff(best_up, gap)               # a round that changes the incumbent ends the rounds: T holds for each
-    if T <= L:
-        status = "proved"                   # the closed form: the root bound closes the gap, and no round runs
+    if T <= lower:
+        status = "proved"                   # the closed form: the bound proved closes the gap, and no round runs
     while status == "node_limit" and left > 0 and (wleft is None or wleft > 0):
-        U = L * step ** i
-        e = target = float(i)
+        U = L * step ** int(nxt) if nxt.is_integer() else L * Fraction(float(step) ** nxt)
+        e = target = nxt
         if L > 0:
             if U >= T:
                 target = math.log(float(T / L)) / math.log(float(step))
@@ -2737,14 +2815,19 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
             U = best_up
         keep = np.flatnonzero(root.reduced_costs <= _up(min(U, T) - L))
         rg = gap if last else (0.0, 0.0)
-        res = vtree.search(pool, root, keep, k, _up(U), left, progress=progress, rel_gap=rg[0], abs_gap=rg[1],
-                           work_limit=wleft, threads=threads, budget=(root.reduced_costs, root.bound))
-        rounds += 1
-        nodes += int(res.nodes)
-        left -= int(res.nodes)
-        work += int(res.work)
-        if wleft is not None:
-            wleft -= int(res.work)
+        def tree(its):
+            nonlocal rounds, nodes, left, work, wleft
+            out = vtree.search(pool, root, keep, k, _up(U), left, progress=progress, rel_gap=rg[0], abs_gap=rg[1],
+                               work_limit=wleft, threads=threads, budget=(root.reduced_costs, root.bound),
+                               iterations=its)
+            rounds += 1
+            nodes += int(out.nodes)
+            left -= int(out.nodes)
+            work += int(out.work)
+            if wleft is not None:
+                wleft -= int(out.work)
+            return out
+        res = tree(iterations)
         kept = int(keep.size)
         if res.rows.size:
             best_rows = np.asarray(res.rows, dtype=np.int64)
@@ -2758,10 +2841,23 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
             break
         lower = cutoff = min(U, Fraction(float(res.lower)))
         hist.append((e, (int(res.nodes), int(res.work))))
+        if (gate is not None or trial) and not decided and len(hist) >= 2 and res.nodes >= cover.CERTIFY_TRIAL_NODES:
+            decided = True                  # the round the gate and the trial are read at, once
+            if gate is not None and L > 0 and _gate_fits(hist, math.log(float(T / L)) / math.log(float(step)), gate):
+                status = "gated"
+            elif trial:
+                again = tree(cover.CERTIFY_TRIAL_ITERATIONS)
+                if again.status == "proved" and again.work < res.work:
+                    iterations = cover.CERTIFY_TRIAL_ITERATIONS
+                    rn, rw = again.nodes / res.nodes, again.work / res.work
+                    hist = [(ej, (nj * rn, wj * rw)) for ej, (nj, wj) in hist[:-1]]
+                    hist.append((e, (int(again.nodes), int(again.work))))
         if e == target:
-            i += 1
+            nxt = _next_exponent(hist, growth)
+    state = dict(lower=lower, cutoff=cutoff, hist=tuple(hist), next=nxt, iterations=iterations, decided=decided)
     return dict(search=status, rows=best_rows, lower=_down(lower), cutoff=_down(cutoff), rounds=rounds,
                 fitted=fitted, unfit=unfit, nodes=nodes, work=work, kept=kept, stage="certify",
+                iterations=vtree.ITERATIONS if iterations is None else int(iterations), state=state,
                 seconds=time.perf_counter() - t)
 
 
@@ -2861,6 +2957,7 @@ def solve_exact(
     noise_block: Optional[int] = None, spend_gap: Optional[Tuple[np.ndarray, float]] = None,
     search_work_limit: Optional[int] = None, certify_work_limit: Optional[int] = None,
     popmusic_work_limit: Optional[int] = None, search_threads: Optional[int] = None,
+    certify_first_node_limit: Optional[int] = None, certify_first_work_limit: Optional[int] = None,
 ):
     """The exact-cover design of one arm: every group scored (:func:`score_columns`), the root bound
     (:func:`root_lp`), and the MIP (``solve``, :func:`.mip.solve_partition` by default) over the groups the bound
@@ -2901,6 +2998,27 @@ def solve_exact(
     and which of the two ended the rounds. ``certify_rounds`` and ``certify_nodes`` report the rounds, and
     ``certify_fitted`` how many of them searched below a cutoff fitted to a budget. ``certify_node_limit=0`` leaves
     a capped proof to the MIP loop.
+
+    ``certify_first_node_limit`` (``cover.CERTIFY_FIRST_NODE_LIMIT`` when None, 0: off) runs the iterative cutoff
+    first, from the proof's start design (the start's search, the window's or ``start``; the first MIP's when none
+    holds a design), before POPMUSIC and the proof: the certificate first. Its rounds are sized to a growth of
+    ``cover.CERTIFY_GROWTH``, take the step count of the trial, and hand the arm to the proof when the proof from the
+    start is predicted to fit ``search_node_limit`` (at most ``cover.VOLUME_NODE_LIMIT``) and ``search_work_limit``
+    (:func:`_certify`, ``growth``, ``trial`` and ``gate``). It places at most that many nodes and
+    ``certify_first_work_limit`` group visits (None for no limit). When a round proves a design, it is returned as
+    the proof returns one, with no POPMUSIC, proof or MIP. Otherwise the solve goes on as without it, from the
+    better of the start and any design the rounds found, and the certificate after a capped proof resumes its
+    rounds (``resume``). ``first_search`` reports it (``"off"``, ``"proved"``, ``"gated"`` or ``"node_limit"``), and
+    ``first_rounds``, ``first_nodes``, ``first_work``, ``first_fitted`` and ``first_iterations`` its rounds when it
+    ran; its nodes count in ``search_nodes`` and its visits in ``search_work``. It does not run with the noise stop,
+    whose gap is set from POPMUSIC's design (``noise_block``), and the streamed path (:mod:`.streamed`) does not run
+    it.
+
+    The order is set by where the proof's time goes. From a start 5% above the optimum, the proof on the 90-market
+    Q = 2 seasonal arms placed most of its nodes before it held the optimum, and the rounds reach the optimum from
+    below without an incumbent: they proved those four arms in 0.6 to 2.5 million nodes, where POPMUSIC, the proof,
+    a second POPMUSIC and the certificate took the default budgets. At 120 markets and Q = 2 neither the rounds
+    nor the proof reach the optimum within their budgets, and the stage's budget is spent before the proof as well.
 
     The proof, POPMUSIC and the certificate each also stop at a work limit, whichever of their two limits comes
     first: ``search_work_limit``, ``popmusic_work_limit`` and ``certify_work_limit``, in group visits (the groups the
@@ -2988,9 +3106,16 @@ def solve_exact(
             or popmusic_node_limit < 0:
         raise MlsynthConfigError(
             f"popmusic_node_limit must be a non-negative integer (0 skips POPMUSIC); got {popmusic_node_limit!r}.")
+    if certify_first_node_limit is None:
+        certify_first_node_limit = cover.CERTIFY_FIRST_NODE_LIMIT
+    if isinstance(certify_first_node_limit, bool) or not isinstance(certify_first_node_limit, (int, np.integer)) \
+            or certify_first_node_limit < 0:
+        raise MlsynthConfigError(
+            f"certify_first_node_limit must be a non-negative integer (0 skips the certificate first); "
+            f"got {certify_first_node_limit!r}.")
     works = tuple(vtree.check_work_limit(name, value) for name, value in (
         ("search_work_limit", search_work_limit), ("certify_work_limit", certify_work_limit),
-        ("popmusic_work_limit", popmusic_work_limit)))
+        ("popmusic_work_limit", popmusic_work_limit), ("certify_first_work_limit", certify_first_work_limit)))
     threads = vtree.check_threads("search_threads", search_threads)
     cover._check_progress(progress)
     if noise_block is not None:
@@ -2999,7 +3124,7 @@ def solve_exact(
         raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
     args = (unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
             backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-            start, borders, noise_block, spend_gap, works, threads)
+            start, borders, noise_block, spend_gap, works, threads, certify_first_node_limit)
     if not verbose:
         return _exact(*args, progress, None)
     t = time.perf_counter()
@@ -3020,10 +3145,12 @@ def solve_exact(
 
 def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
            backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-           start, borders, noise_block, spend_gap, works, threads, progress, watch: Optional[_Watch]):
-    """:func:`solve_exact` on its checked arguments, its budgets resolved (``works`` the proof's, the certificate's
-    and POPMUSIC's work limits, ``threads`` the proof's and the certificate's thread count); ``watch`` (a :class:`_Watch`, None when
-    silent) names each stage for the counters' lines and logs each stage's result."""
+           start, borders, noise_block, spend_gap, works, threads, certify_first_node_limit, progress,
+           watch: Optional[_Watch]):
+    """:func:`solve_exact` on its checked arguments, its budgets resolved (``works`` the proof's, the certificate's,
+    POPMUSIC's and the certificate first's work limits, ``threads`` the proof's and the certificate's thread count);
+    ``watch`` (a :class:`_Watch`, None when silent) names each stage for the counters' lines and logs each stage's
+    result."""
     say = logger.info if watch is not None else (lambda *a: None)
     begin = watch.begin if watch is not None else (lambda stage, subproblems=False: None)
     solve = mip.solve_partition if solve is None else solve
@@ -3057,8 +3184,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
     count = min(len(pool), max(FIRST_MIN, FIRST_PER_UNIT * n))        # the first window: the first MIP's groups
     delta = float(np.partition(rc, count - 1)[count - 1])
     pos = {int(u): p for p, u in enumerate(idx)}
-    info = dict(search="off", search_nodes=0, search_start=None, search_work=0)
-    search_work, certify_work, popmusic_work = works
+    info = dict(search="off", search_nodes=0, search_start=None, search_work=0, first_search="off")
+    search_work, certify_work, popmusic_work, first_work = works
 
     def count_work(key: str, work: int):
         """Adds a tree stage's group visits to ``info[key]`` and to the total, ``search_work``."""
@@ -3134,6 +3261,34 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             nz.se, nz.closest, nz.neighbours, nz.blocks, nz.block, ab)
         return (mip_rel_gap, ab)
 
+    resumed = {}                                     # the rounds the certificate first left, for the certificate
+
+    def first(z_from: Fraction, rows_from: np.ndarray):
+        """The certificate first (:func:`_certify` from the proof's start, before POPMUSIC and the proof): the
+        rounds sized to a growth of ``cover.CERTIFY_GROWTH``, the step count read off the trial, and handed to the
+        proof when the gate predicts that the round at the incumbent fits the proof's budgets. Returns
+        ``(cert, z, rows)``: ``cert`` when the rounds proved a design, else None with the better of the start and
+        any design the rounds found, the rounds' state kept for the certificate after a capped proof. Off with no
+        budget, and with the noise stop, whose gap is set from POPMUSIC's design (``stop``)."""
+        if certify_first_node_limit <= 0 or noise_block is not None:
+            return None, z_from, rows_from
+        begin("certificate first")
+        cert = _certify(pool, root, k, max_size, z_from, rows_from, int(certify_first_node_limit), progress=progress,
+                        gap=gap, work_limit=first_work, threads=threads, growth=cover.CERTIFY_GROWTH, trial=True,
+                        gate=(min(int(search_node_limit), int(cover.VOLUME_NODE_LIMIT)), search_work))
+        count_work("first_work", cert["work"])
+        say("certificate first: %s, %d rounds (%d fitted), %s nodes, lower bound %.10g, %d steps a node, %.2f s",
+            cert["search"], cert["rounds"], cert["fitted"], f"{cert['nodes']:,}", float(cert["lower"]),
+            cert["iterations"], cert["seconds"])
+        info["search_nodes"] += cert["nodes"]
+        info.update(first_search=cert["search"], first_rounds=cert["rounds"], first_nodes=cert["nodes"],
+                    first_fitted=cert["fitted"], first_iterations=cert["iterations"])
+        if cert["search"] == "proved":
+            return cert, z_from, rows_from
+        resumed.update(cert["state"])
+        z, rows = _incumbent(pool, [np.asarray(rows_from, dtype=np.int64), np.asarray(cert["rows"], dtype=np.int64)])
+        return None, z, rows
+
     def finish(found: dict, solves: int, mip_secs: float, start: str):
         """After a proof stopped by its cap: POPMUSIC on its design, then the iterative cutoff from POPMUSIC's,
         which proves the design (reported as :func:`proved` reports one) or runs out and returns it with the gap it
@@ -3154,8 +3309,9 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
                         popmusic_nodes=pm["nodes"])
             z_c, rows_c = pm["upper"], np.asarray(pm["rows"], dtype=np.int64)
         begin("certificate")
+        more = dict(growth=cover.CERTIFY_GROWTH, trial=True, resume=dict(resumed)) if resumed else {}
         cert = _certify(pool, root, k, max_size, z_c, rows_c, int(certify_node_limit), progress=progress, gap=gap,
-                        work_limit=certify_work, threads=threads)
+                        work_limit=certify_work, threads=threads, **more)
         count_work("certify_work", cert["work"])
         say("certificate: %s, %d rounds, %s nodes, lower bound %.10g, %.2f s", cert["search"], cert["rounds"],
             f"{cert['nodes']:,}", float(cert["lower"]), cert["seconds"])
@@ -3211,6 +3367,10 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         if rows_from is not None:
             start = ("first_window" if rows_from is window_rows else "quick_design" if rows_from is quick_rows
                      else "start_design")
+            cert, z_from, rows_from = first(z_from, rows_from)
+            if cert is not None:
+                info.update(search="proved", search_start=start)
+                return proved(cert, 0, 0.0)
             z_from, rows_from = polish(z_from, rows_from)
             begin("proof")
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
@@ -3251,7 +3411,11 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             # the proof from the first MIP's design, when the quick search stopped before holding any design
             mip_rows = np.asarray([column_index(tuple(sorted(pos[int(u)] for u in c["members"])), n)
                                    for c in best[0]], dtype=np.int64)
-            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))
+            cert, z_from, rows_from = first(*_incumbent(pool, [mip_rows]))
+            if cert is not None:
+                info.update(search="proved", search_start="first_mip")
+                return proved(cert, solves, mip_seconds)
+            z_from, rows_from = polish(z_from, rows_from)
             begin("proof")
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
                                  progress=progress, gap=gap, work_limit=search_work, threads=threads)

@@ -37503,3 +37503,207 @@ timeout = 300.0
   find = "command -v Rscript >/dev/null 2>&1 || skip \"Rscript is not installed\""
   replace = "command -v Rscript >/dev/null 2>&1 || exit 1"
   models = "a machine without R reported as a failure, which would turn every pull-request benchmark shard red"
+
+[[target]]
+name = "pangeo-certificate-first"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certificate_first.py -q -p no:cacheprovider -x -W ignore"
+timeout = 1200.0
+
+  [[target.mutant]]
+  id = "growth-is-ignored"
+  find = "            return e1 + max(1.0, math.log(growth) * (e1 - e0) / math.log(b / a))\n"
+  replace = "            return e1 + 1.0\n"
+  models = "the growth option accepted and the whole 1% step taken all the same, so every earlier round is redone at the old cost"
+
+  [[target.mutant]]
+  id = "growth-steps-below-a-whole-step"
+  find = "            return e1 + max(1.0, math.log(growth) * (e1 - e0) / math.log(b / a))\n"
+  replace = "            return e1 + math.log(growth) * (e1 - e0) / math.log(b / a)\n"
+  models = "a tree growing faster than K a step given rounds shorter than a whole step, so the rounds crawl and restart more often than the fixed schedule"
+
+  [[target.mutant]]
+  id = "growth-read-off-the-visits"
+  find = "        (e0, (a, _)), (e1, (b, _)) = hist[-2:]\n        if b > a > 0:\n            return"
+  replace = "        (e0, (_, a)), (e1, (_, b)) = hist[-2:]\n        if b > a > 0:\n            return"
+  models = "the step sized from the growth of the group visits, not of the nodes K is a ratio of"
+
+  [[target.mutant]]
+  id = "a-sized-step-is-truncated-to-a-whole-step"
+  find = "        U = L * step ** int(nxt) if nxt.is_integer() else L * Fraction(float(step) ** nxt)\n"
+  replace = "        U = L * step ** int(nxt)\n"
+  models = "a sized exponent such as 4.52 rounded down to 4, a round below a cutoff the history does not record"
+
+  [[target.mutant]]
+  id = "the-trial-keeps-more-steps-on-a-tie"
+  find = "                if again.status == \"proved\" and again.work < res.work:\n"
+  replace = "                if again.status == \"proved\" and again.work <= res.work:\n"
+  models = "a tie in visits switched to the dearer step count per node, which a tie gives no reason for"
+
+  [[target.mutant]]
+  id = "the-trial-compares-nodes"
+  find = "                if again.status == \"proved\" and again.work < res.work:\n"
+  replace = "                if again.status == \"proved\" and again.nodes < res.nodes:\n"
+  models = "the step count chosen by its nodes, which more steps always lower, not by the visits a node's time follows"
+
+  [[target.mutant]]
+  id = "a-stopped-rerun-decides"
+  find = "                if again.status == \"proved\" and again.work < res.work:\n"
+  replace = "                if again.work < res.work:\n"
+  models = "a rerun its budget stopped read as cheaper, its visits a part count of an unfinished tree"
+
+  [[target.mutant]]
+  id = "the-history-is-not-rescaled"
+  find = "                    hist = [(ej, (nj * rn, wj * rw)) for ej, (nj, wj) in hist[:-1]]\n"
+  replace = "                    hist = hist[:-1]\n"
+  models = "the rounds before a switch kept at the old step count's counts, so the growth read across the switch is wrong and the next step mis-sized"
+
+  [[target.mutant]]
+  id = "the-decision-is-read-every-round"
+  find = "            decided = True                  # the round the gate and the trial are read at, once\n"
+  replace = "            decided = False\n"
+  models = "the trial rerun at every round of its size and the gate read again at each, spending a round each time"
+
+  [[target.mutant]]
+  id = "the-decision-needs-no-round-before-it"
+  find = "        if (gate is not None or trial) and not decided and len(hist) >= 2 and res.nodes >= cover.CERTIFY_TRIAL_NODES:\n"
+  replace = "        if (gate is not None or trial) and not decided and res.nodes >= cover.CERTIFY_TRIAL_NODES:\n"
+  models = "the decision taken at a first round, where the gate has no growth to predict from and never hands over"
+
+  [[target.mutant]]
+  id = "the-decision-ignores-the-trial-nodes"
+  find = "        if (gate is not None or trial) and not decided and len(hist) >= 2 and res.nodes >= cover.CERTIFY_TRIAL_NODES:\n"
+  replace = "        if (gate is not None or trial) and not decided and len(hist) >= 2:\n"
+  models = "the step count read off a round of a few nodes, where both counts are noise"
+
+  [[target.mutant]]
+  id = "the-gate-never-hands-over"
+  find = "                status = \"gated\"\n"
+  replace = "                pass\n"
+  models = "the gate's prediction made and dropped, so an arm whose start is the optimum spends every round before the proof"
+
+  [[target.mutant]]
+  id = "the-gate-predicts-a-step-past-the-incumbent"
+  find = "            if gate is not None and L > 0 and _gate_fits(hist, math.log(float(T / L)) / math.log(float(step)), gate):\n"
+  replace = "            if gate is not None and L > 0 and _gate_fits(hist, 1 + math.log(float(T / L)) / math.log(float(step)), gate):\n"
+  models = "the proof predicted at a cutoff one step above the incumbent's, too dear, so arms the proof would finish keep the rounds"
+
+  [[target.mutant]]
+  id = "the-gate-reads-the-nodes-only"
+  find = "    for a, b, limit in zip(used0, used1, gate):\n"
+  replace = "    for a, b, limit in zip(used0[:1], used1[:1], gate[:1]):\n"
+  models = "the proof's work limit not checked, so an arm whose proof would run out of visits is handed to it"
+
+  [[target.mutant]]
+  id = "the-gate-extrapolates-a-fall"
+  find = "        r = b / a if b > a > 0 else 1.0\n"
+  replace = "        r = b / a if a > 0 else 1.0\n"
+  models = "a count that fell between two rounds extrapolated as a decay, a proof predicted cheaper than the round below it"
+
+  [[target.mutant]]
+  id = "resume-is-ignored"
+  find = "    state = resume if resume is not None else dict(lower=L, cutoff=L, hist=(), next=1.0, iterations=None,\n"
+  replace = "    state = dict(lower=L, cutoff=L, hist=(), next=1.0, iterations=None,\n"
+  models = "the certificate after a capped proof starting again from the root bound, redoing every round the stage finished"
+
+  [[target.mutant]]
+  id = "resume-closed-form-against-the-root"
+  find = "    if T <= lower:\n        status = \"proved\""
+  replace = "    if T <= L:\n        status = \"proved\""
+  models = "an incumbent already within the bound the resumed rounds proved searched again for nothing"
+
+  [[target.mutant]]
+  id = "resume-restarts-the-steps"
+  find = "    nxt, iterations, decided = float(state[\"next\"]), state[\"iterations\"], bool(state[\"decided\"])\n"
+  replace = "    nxt, iterations, decided = 1.0, state[\"iterations\"], bool(state[\"decided\"])\n"
+  models = "a resumed run searching below cutoffs its state already proved"
+
+  [[target.mutant]]
+  id = "the-step-count-is-not-passed"
+  find = "                               iterations=its)\n"
+  replace = "                               iterations=None)\n"
+  models = "the trial's choice recorded and every tree run at the default all the same"
+
+  [[target.mutant]]
+  id = "the-first-mip-design-skips-the-stage"
+  find = "            cert, z_from, rows_from = first(*_incumbent(pool, [mip_rows]))\n"
+  replace = "            cert, (z_from, rows_from) = None, _incumbent(pool, [mip_rows])\n"
+  models = "an arm with no design before the first MIP going to POPMUSIC and the proof without the stage"
+
+  [[target.mutant]]
+  id = "the-stages-design-is-dropped"
+  find = "        z, rows = _incumbent(pool, [np.asarray(rows_from, dtype=np.int64), np.asarray(cert[\"rows\"], dtype=np.int64)])\n"
+  replace = "        z, rows = z_from, rows_from\n"
+  models = "a design a stopped round found discarded, the proof started from the dearer start"
+
+  [[target.mutant]]
+  id = "the-certificate-does-not-resume"
+  find = "        more = dict(growth=cover.CERTIFY_GROWTH, trial=True, resume=dict(resumed)) if resumed else {}\n"
+  replace = "        more = {}\n"
+  models = "the certificate after a capped proof redoing the rounds the stage already finished"
+
+  [[target.mutant]]
+  id = "the-stage-runs-with-the-noise-stop"
+  find = "        if certify_first_node_limit <= 0 or noise_block is not None:\n"
+  replace = "        if certify_first_node_limit <= 0:\n"
+  models = "the stage run at the exact gap when the noise stop sets a wider one from POPMUSIC's design"
+
+  [[target.mutant]]
+  id = "the-gate-is-not-capped-at-the-volume-limit"
+  find = "                        gate=(min(int(search_node_limit), int(cover.VOLUME_NODE_LIMIT)), search_work))\n"
+  replace = "                        gate=(int(search_node_limit), search_work))\n"
+  models = "the proof's budget read as the study's 200 million nodes when the volume tree stops at 5 million, handing over arms the proof cannot finish"
+
+  [[target.mutant]]
+  id = "the-stages-nodes-are-not-counted"
+  find = "        info[\"search_nodes\"] += cert[\"nodes\"]\n        info.update(first_search="
+  replace = "        info.update(first_search="
+  models = "the stage's nodes missing from search_nodes, so the solve reports less work than it did"
+
+  [[target.mutant]]
+  id = "a-proved-stage-falls-through"
+  find = "            if cert is not None:\n                info.update(search=\"proved\", search_start=start)\n                return proved(cert, 0, 0.0)\n"
+  replace = "            if False:\n                info.update(search=\"proved\", search_start=start)\n                return proved(cert, 0, 0.0)\n"
+  models = "a design the stage proved passed on to POPMUSIC and the proof, which search for it again"
+
+  [[target.mutant]]
+  id = "a-negative-first-budget-is-accepted"
+  find = "            or certify_first_node_limit < 0:\n"
+  replace = "            or certify_first_node_limit < -1:\n"
+  models = "a negative node budget taken as zero instead of refused by name"
+
+[[target]]
+name = "pangeo-certificate-first-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certificate_first.py -q -p no:cacheprovider -x -W ignore -k \"config or estimator\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-config-default-is-off"
+  find = "        default=DESIGN_CERTIFY_FIRST_NODE_LIMIT, ge=0, strict=True,\n"
+  replace = "        default=0, ge=0, strict=True,\n"
+  models = "the estimator's default leaving the stage off, so no arm the docs promise it on gets it"
+
+[[target]]
+name = "pangeo-certificate-first-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certificate_first.py -q -p no:cacheprovider -x -W ignore -k estimator"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-stored-path-drops-the-stages-budgets"
+  find = "            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits, **first_limits)\n"
+  replace = "            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)\n"
+  models = "the config's budgets for the stage never reaching the exact path, which then runs with the library default, off"
+
+[[target]]
+name = "pangeo-certificate-first-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certificate_first.py -q -p no:cacheprovider -x -W ignore -k estimator"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-estimator-drops-the-stages-work-limit"
+  find = "                certify_first_work_limit=self.config.certify_first_work_limit,\n"
+  replace = ""
+  models = "the config's work limit for the stage not passed, so the stage runs with no work limit"
