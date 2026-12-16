@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-15T04:38:14Z",
+ "generated": "2026-12-16T03:46:27Z",
  "cases": 219,
  "files": [
   "basedata/Data.csv",
@@ -2953,6 +2953,7 @@
   "mlsynth/utils/solvers/accelerate.py",
   "mlsynth/utils/solvers/active_set.py",
   "mlsynth/utils/solvers/dual_simplex.py",
+  "mlsynth/utils/solvers/fastqp.py",
   "mlsynth/utils/solvers/minnorm.py",
   "mlsynth/utils/solvers/nnls.py",
   "mlsynth/utils/solvers/ridge_augment.py",
@@ -3112,7 +3113,6 @@
   "mlsynth/utils/tbr_helpers/design/exact/fastfloor.py",
   "mlsynth/utils/tbr_helpers/design/exact/fastpent.py",
   "mlsynth/utils/tbr_helpers/design/exact/fastprice.py",
-  "mlsynth/utils/tbr_helpers/design/exact/fastqp.py",
   "mlsynth/utils/tbr_helpers/design/exact/fbound.py",
   "mlsynth/utils/tbr_helpers/design/exact/gates.py",
   "mlsynth/utils/tbr_helpers/design/exact/hull.py",
