@@ -44,7 +44,7 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
-from ...exceptions import MlsynthEstimationError
+from ...exceptions import MlsynthDataError, MlsynthEstimationError
 
 _EPS = 1e-12
 
@@ -138,9 +138,11 @@ def _simplex_qp_cvxpy(B: np.ndarray, A: np.ndarray, reason=None) -> np.ndarray:
 
     CLARABEL first and SCS second, each on unit-scale data in difference form
     (the program :func:`active_set.solve_simplex_qp` solves), and each read by
-    its status: a solver that does not report an optimum has not returned one
-    (``agents_solvers.md``, rule 1). With no optimum from either, the fit
-    raises. Every use of this path, the clip of any negative weight beyond the
+    its status: a solver that does not report an optimum, or raises, has not
+    returned one (``agents_solvers.md``, rule 1), and the next is tried. With no
+    optimum from either, the fit raises. Non-finite data is refused before any
+    solver sees it: a NaN or Inf leaves the active set uncertified, and what a
+    solver then does with it differs by version. Every use of this path, the clip of any negative weight beyond the
     solvers' rounding, and the certificate of the point returned are reported
     in one :class:`SimplexFallbackWarning` (rule 8).
     """
@@ -150,12 +152,20 @@ def _simplex_qp_cvxpy(B: np.ndarray, A: np.ndarray, reason=None) -> np.ndarray:
 
     B = np.asarray(B, dtype=float)
     A = np.asarray(A, dtype=float).ravel()
+    if not (np.all(np.isfinite(B)) and np.all(np.isfinite(A))):
+        raise MlsynthDataError(
+            "simplex_qp: the design or the target contains NaN or Inf values; "
+            "the base simplex weights are not defined.")
     D, _, _ = _unit_problem(B, A, None)
     w = cp.Variable(B.shape[1], nonneg=True)
     problem = cp.Problem(cp.Minimize(cp.sum_squares(D @ w)), [cp.sum(w) == 1])
     tried = []
     for solver in (cp.CLARABEL, cp.SCS):
-        problem.solve(solver=solver, **_CVXPY_TOLERANCES[solver])
+        try:
+            problem.solve(solver=solver, **_CVXPY_TOLERANCES[solver])
+        except cp.error.SolverError as exc:
+            tried.append(f"{solver}: raised {exc}")
+            continue
         tried.append(f"{solver}: {problem.status}")
         if problem.status in _CVXPY_OPTIMAL and w.value is not None:
             break
@@ -178,7 +188,7 @@ def _simplex_qp_cvxpy(B: np.ndarray, A: np.ndarray, reason=None) -> np.ndarray:
               if clipped > _CLIP_ROUNDING else "")
     warnings.warn(SimplexFallbackWarning(
         "simplex_qp: the active set did not certify the base weights "
-        f"(KKT error {reason}); solved by cvxpy ({tried[-1]}), KKT error of "
+        f"(KKT error {reason}); solved by cvxpy ({'; '.join(tried)}), KKT error of "
         f"the returned weights {kkt:.2e}{repair}."), stacklevel=3)
     return weights
 

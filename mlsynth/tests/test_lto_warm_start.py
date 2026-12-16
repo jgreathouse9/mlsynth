@@ -69,34 +69,37 @@ def test_warm_start_parity_on_wide_and_narrow_pools(J, pre, post):
 # --- rung 2: the work the seed is there to remove ------------------------------
 
 def test_warm_start_collapses_solver_work(monkeypatch):
-    """Machine-independent proxy: LAPACK least-squares calls issued by the
-    active set. Each pivot costs one, so this counts the pivots the seed saves."""
-    from mlsynth.utils.solvers import active_set
+    """Machine-independent proxy: the active set's pivots, in the unit the
+    solver reports them. ``simplex_qp`` reaches ``fastqp.solve`` through the
+    module at call time, so the replacement sees every solve; it forwards to
+    the real solver and only records the pivots it reports."""
+    from mlsynth.utils.solvers import fastqp
 
-    calls = {"n": 0}
-    inner = active_set._gelsy_lstsq
+    spent: list[int] = []
+    real = fastqp.solve
 
-    def counting(M, b):
-        calls["n"] += 1
-        return inner(M, b)
+    def counting(B, A, **kw):
+        want_info = kw.pop("return_info", False)
+        w, info = real(B, A, return_info=True, **kw)
+        spent.append(info["pivots"])
+        return (w, info) if want_info else w
 
-    monkeypatch.setattr(active_set, "_gelsy_lstsq", counting)
+    monkeypatch.setattr(fastqp, "solve", counting)
 
     y, Y0 = _panel(3, 30, 20, 18)
-    calls["n"] = 0
     _run(y, Y0, 18, warm_start=False)
-    cold = calls["n"]
-    calls["n"] = 0
+    cold = sum(spent)
+    spent.clear()
     _run(y, Y0, 18, warm_start=True)
-    warm = calls["n"]
+    warm = sum(spent)
 
     solves = 3 * (20 * 19 // 2)
     assert warm * 3 < cold, f"seeded path did not collapse work: {warm} vs {cold}"
     # Absolute bound, not just a ratio. A seed that is merely feasible -- the
     # treated unit's base carried onto a donor's subproblem, say -- still beats
     # the uniform point by enough to pass a ratio test, while costing about
-    # twice the pivots of the right seed (4.2 vs 2.2 per solve here).
-    assert warm < 3.0 * solves, f"{warm / solves:.1f} calls/solve; the seed is wrong"
+    # twice the pivots of the right seed (3.2 vs 1.2 per solve here).
+    assert warm < 2.0 * solves, f"{warm / solves:.1f} pivots/solve; the seed is wrong"
 
 
 def test_every_subproblem_leaves_out_both_donors_of_the_pair(monkeypatch):

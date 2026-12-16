@@ -17,6 +17,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from mlsynth.exceptions import MlsynthDataError, MlsynthEstimationError
 from mlsynth.utils.solvers import active_set, fastqp
 from mlsynth.utils.solvers import ridge_augment
 from mlsynth.utils.solvers.ridge_augment import SimplexFallbackWarning, simplex_qp
@@ -189,11 +190,85 @@ def test_a_design_with_no_donors_raises_as_the_library_does():
 @pytest.mark.parametrize("compiled", [True, False])
 def test_a_nonfinite_design_is_refused_not_returned(compiled, monkeypatch):
     """A NaN in the design leaves the active set uncertified (a NaN KKT error)
-    on either path, and the fallback refuses the data: an error, never weights."""
+    on either path, and the fallback refuses the data: an error, never weights.
+
+    The refusal is the fallback's own, before any solver sees the data: what a
+    solver does with a NaN differs by version (cvxpy 1.9.4 raises ValueError
+    while canonicalising; CI's Clarabel raised SolverError), so the contract
+    cannot rest on either."""
     monkeypatch.setattr(fastqp, "AVAILABLE", compiled)
     B = np.ones((6, 3))
     B[2, 1] = np.nan
     w, info = fastqp.solve(B, np.zeros(6), return_info=True)
     assert info["converged"] is False and np.isnan(info["kkt_error"])
-    with pytest.raises(ValueError, match="NaN or Inf"):
+    with pytest.raises(MlsynthDataError, match="NaN or Inf"):
         simplex_qp(B, np.zeros(6))
+
+
+@pytest.mark.parametrize("where", ["design", "target"])
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_the_fallback_refuses_nonfinite_data_before_any_solver(where, bad,
+                                                               monkeypatch):
+    import cvxpy as cp
+    called = []
+    monkeypatch.setattr(cp.Problem, "solve",
+                        lambda self, *a, **k: called.append(k) or None)
+    B, A = np.ones((6, 3)), np.zeros(6)
+    if where == "design":
+        B[2, 1] = bad
+    else:
+        A[4] = bad
+    with pytest.raises(MlsynthDataError, match="NaN or Inf"):
+        ridge_augment._simplex_qp_cvxpy(B, A)
+    assert called == []
+
+
+def _uncertifiable(monkeypatch):
+    """Send every solve to the fallback: the active set reports no certificate."""
+    real = fastqp.solve
+
+    def never(B, A, **kw):
+        kw.pop("return_info", None)
+        w, info = real(B, A, return_info=True, **kw)
+        return w, dict(info, converged=False, certified=False)
+
+    monkeypatch.setattr(fastqp, "solve", never)
+
+
+def test_a_solver_that_raises_hands_over_to_the_next(monkeypatch):
+    """A solver that raises has not returned an optimum, so the chain moves on
+    to SCS, as it does on a non-optimal status."""
+    import cvxpy as cp
+    _uncertifiable(monkeypatch)
+    real = cp.Problem.solve
+    tried = []
+
+    def flaky(self, *a, solver=None, **k):
+        tried.append(solver)
+        if solver == cp.CLARABEL:
+            raise cp.error.SolverError("Solver 'CLARABEL' failed.")
+        return real(self, *a, solver=solver, **k)
+
+    monkeypatch.setattr(cp.Problem, "solve", flaky)
+    rng = np.random.default_rng(0)
+    B, A = rng.normal(size=(12, 4)), rng.normal(size=12)
+    with pytest.warns(SimplexFallbackWarning, match="CLARABEL: raised"):
+        w = simplex_qp(B, A)
+    assert tried == [cp.CLARABEL, cp.SCS]
+    assert w.min() >= 0.0 and abs(w.sum() - 1.0) < 1e-12
+    np.testing.assert_allclose(w, active_set.solve_simplex_qp(B, A), atol=1e-4)
+
+
+def test_when_every_solver_raises_the_fit_raises(monkeypatch):
+    import cvxpy as cp
+    _uncertifiable(monkeypatch)
+
+    def broken(self, *a, solver=None, **k):
+        raise cp.error.SolverError(f"Solver {solver!r} failed.")
+
+    monkeypatch.setattr(cp.Problem, "solve", broken)
+    rng = np.random.default_rng(1)
+    B, A = rng.normal(size=(12, 4)), rng.normal(size=12)
+    with pytest.warns(SimplexFallbackWarning, match="SCS: raised"), \
+            pytest.raises(MlsynthEstimationError, match="no solver returned"):
+        simplex_qp(B, A)

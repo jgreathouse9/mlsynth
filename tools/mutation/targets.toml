@@ -37233,3 +37233,27 @@ timeout = 900.0
   find = "    if (not AVAILABLE or linear is not None or max_iter is not None or not accelerate\n"
   replace = "    if (not AVAILABLE or return_info or linear is not None or max_iter is not None or not accelerate\n"
   models = "calls that ask for the verdict handed to the library, so ridge_augment's simplex_qp never reaches the compiled loop"
+
+[[target]]
+name = "simplex-qp-fallback-refusals"
+module-path = "mlsynth/utils/solvers/ridge_augment.py"
+test-command = "python -m pytest mlsynth/tests/test_simplex_qp_compiled.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "nonfinite-data-reaches-the-solvers"
+  find = "    if not (np.all(np.isfinite(B)) and np.all(np.isfinite(A))):\n"
+  replace = "    if False:\n"
+  models = "the fallback handing a NaN or Inf design to cvxpy, whose answer depends on its version: cvxpy 1.9.4 raises ValueError while canonicalising, CI's Clarabel raised SolverError, and neither is the translated data error"
+
+  [[target.mutant]]
+  id = "a-raising-solver-ends-the-chain"
+  find = "        except cp.error.SolverError as exc:\n"
+  replace = "        except ZeroDivisionError as exc:\n"
+  models = "a solver that raises ending the fallback with cvxpy's own error, so SCS is never tried and the fit fails untranslated"
+
+  [[target.mutant]]
+  id = "the-warning-names-only-the-last-solver"
+  find = "solved by cvxpy ({'; '.join(tried)})"
+  replace = "solved by cvxpy ({tried[-1]})"
+  models = "the fallback warning reporting only the solver that answered, so a solver that raised or failed before it goes unreported (rule 8)"
