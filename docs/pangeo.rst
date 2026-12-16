@@ -988,6 +988,40 @@ one. The per-arm diagnostics report the rounds as ``certify_rounds`` and
 ``certify_nodes``, and the rounds below a fitted cutoff as ``certify_fitted``.
 ``certify_node_limit=0`` leaves a capped proof to the MIP loop instead.
 
+The rounds also run first, before POPMUSIC and the proof: the certificate
+first (``certify_first_node_limit``, 5 million nodes by default, and
+``certify_first_work_limit``, 30 billion group visits; 0 nodes turns it off).
+A proof from a design a few percent above the optimum places most of its nodes
+before it holds the optimum, since it prunes a branch only against the design
+it has. A round needs no design: it proves that no design lies below its
+cutoff, and the first round whose cutoff passes the optimum finds the optimum
+and proves it in the same search. These rounds are sized so that each is
+predicted to place about 16 times the nodes of the one before (Helmert,
+Lattimore, Lelis, Orseau and Sturtevant, 2019, Section 3), so the rounds before
+the last cost about 1/15 of it. At the first round after the first that places
+1,000 nodes, the proof from the start design is predicted from the last two
+rounds. When it fits ``search_node_limit`` and ``search_work_limit``, the
+rounds stop and the solve goes on as without them, since a start at or near
+the optimum makes the plain proof the smallest tree. Otherwise that round is
+run again at 100 volume steps a node, and the rounds keep whichever setting
+read fewer groups. When a round proves a design, the solve returns it with no
+POPMUSIC, proof or MIP. When the rounds stop at their limits, the solve goes on
+from the better of the start and any design they found, and the certificate
+after a capped proof continues their rounds without searching again what they
+proved. On four 90-geo :math:`Q=2` seasonal arms the rounds proved the optimum
+in 76 to 300 s, where the solve without them took 155 to 470 s and returned
+designs 3.4% and 1.4% above the optimum on two of the arms. On a 120-geo arm
+each 1% step costs 12 to 17 times the nodes of the one before, the rounds stop
+at their limits after 438 s, and the solve then runs as without them: the same
+design, a higher bound (8.677 against 8.590), and 72% more time. On thirteen
+arms of 20 to 60 geos the rounds proved nine, took GeoLift window 5 from 2.8 to
+0.5 s and a 60-geo random-walk arm from 1.5 to 0.7 s, and cost 0.03 to 0.14 s on
+the four they handed on; on GeoLift window 4 they took 0.5 s more than POPMUSIC
+and the proof from POPMUSIC's design. The per-arm
+diagnostics report the stage as ``first_search`` (``"proved"``, ``"gated"``,
+``"node_limit"`` or ``"off"``), with ``first_rounds``, ``first_nodes``,
+``first_work``, ``first_fitted`` and ``first_iterations``.
+
 A certified gap has two parts: how far the design sits above the optimum, and how
 far the bound sits below it. Before the rounds, POPMUSIC (partial optimisation
 under special intensification conditions; Bijiga, Warwicker and Rebennack, 2026)

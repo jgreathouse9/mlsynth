@@ -776,6 +776,114 @@ The open items, in order:
    volume tree then proves the optimum from that design in 0.3 s. A start from
    the tree itself serves this phase and the decision to drop HiGHS (Solver
    options, item 3).
+5. The certificate first (branch `claude/pangeo-certificate-first`, built,
+   not merged). The iterative cutoff's rounds run from the start design before
+   POPMUSIC and the proof (`certify_first_node_limit`, 5 million nodes, and
+   `certify_first_work_limit`, 30 billion group visits, in the estimator; off in
+   `columns.solve_exact`). A proof from a design a few percent above the optimum
+   places most of its nodes before it holds the optimum. A round needs no
+   design: the first round whose cutoff passes the optimum finds it and proves
+   it in the same search. Three rules size the rounds. Each round is predicted
+   to place 16 times the nodes of the last (Helmert, Lattimore, Lelis, Orseau
+   and Sturtevant, IJCAI 2019, arXiv:1907.13062v1, Section 3), so the rounds
+   before the last cost about 1/15 of it. At the first round past the first
+   that places 1,000 nodes, the proof from the start is predicted from the last
+   two rounds, and when it fits the proof's budgets the rounds hand the arm to
+   POPMUSIC and the proof (the gate). Otherwise that round is rerun at 100
+   volume steps a node, and the setting that read fewer groups is kept (the
+   trial). A capped proof's certificate resumes the rounds.
+
+   Measured on four cores shared by two to four bench processes, one thread for
+   every library, numba warm, against main at 40311d208:
+
+   | arm | main | certificate first |
+   | --- | --- | --- |
+   | 90, Q = 2, seed 0 | 441.2 s, gap 1.36% | 299.7 s, optimal (same design) |
+   | 90, Q = 2, seed 1 | 154.8 s, optimal | 75.9 s, optimal |
+   | 90, Q = 2, seed 2 | 440.6 s, 6.1263, gap 4.31% | 129.4 s, optimal 5.9248 |
+   | 90, Q = 2, AR(1) | 469.8 s, 6.3008, gap 3.01% | 249.7 s, optimal 6.2131 |
+   | 52, Q = 3, seed 0 (streamed) | 254.0 s | 244.4 s (the stage does not run) |
+   | 120, Q = 2, seed 0 | 522.1 s, 8.9978, bound 8.5904 | 895.7 s, 8.9978, bound 8.6774 |
+
+   On seed 2 and AR(1) main's design is 3.4% and 1.4% above the optimum the
+   rounds prove. At 120 markets each 1% step costs 12 to 17 times the nodes of
+   the one before (4 to 5 times at 90), so the rounds spend their 30 billion
+   visits (2.15 million nodes, 438 s) without passing the optimum, and the
+   solve then runs main's POPMUSIC, proof and certificate: the same design, a
+   higher bound, and 72% more time.
+
+   On tier 1, thirteen arms of 20 to 60 markets, measured one process at a
+   time, three rotating repeats, medians, every design the same. The part is
+   the start's rounds, POPMUSIC and the proof, the stages the order changes:
+
+   | arm | main | certificate first | main, part | certificate first, part | the rounds |
+   | --- | --- | --- | --- | --- | --- |
+   | seasonal 40 | 0.27 s | 0.31 s | 0.059 s | 0.060 s | proved, 2,127 nodes |
+   | GeoLift 4 | 4.80 s | 5.14 s | 4.379 s | 4.850 s | proved, 597,940 nodes |
+   | GeoLift 6 | 1.27 s | 1.32 s | 0.006 s | 0.010 s | proved, 376 nodes |
+   | GeoLift 5 | 2.76 s | 0.45 s | 2.298 s | 0.010 s | proved, 442 nodes |
+   | GeoLift 15 | 1.77 s | 1.81 s | 0.871 s | 0.988 s | gated, 1,391 nodes |
+   | seasonal 60, AR(1) | 1.85 s | 2.36 s | 1.359 s | 1.717 s | gated, 2,221 nodes |
+   | seasonal 60 | 1.51 s | 0.70 s | 0.774 s | 0.210 s | proved, 6,691 nodes |
+   | seasonal 32, Q = 3 | 1.35 s | 1.11 s | 0.078 s | 0.060 s | proved, 2,170 nodes |
+   | seasonal 36, Q = 3 | 2.11 s | 2.21 s | 0.297 s | 0.387 s | gated, 1,862 nodes |
+   | GeoLift 4, Q = 3 | 1.10 s | 1.03 s | 0.039 s | 0.050 s | proved, 1,646 nodes |
+   | seasonal 40, Q = 3 | 3.25 s | 3.48 s | 0.158 s | 0.120 s | proved, 1,569 nodes |
+   | seasonal 40, AR(1), Q = 3 | 7.83 s | 6.86 s | 3.602 s | 3.175 s | gated, 2,963 nodes |
+   | seasonal 20, Q = 4 | 0.32 s | 0.37 s | 0.012 s | 0.020 s | proved, 1,439 nodes |
+
+   The stage misses the bar on tier 1. On GeoLift 4 the rounds prove the
+   optimum from the start design in 597,940 nodes (3.9 to 4.9 s), where main's
+   POPMUSIC reaches the optimum in 145,479 nodes (1.0 s) and the proof from it
+   takes 440,373 nodes (3.4 s): POPMUSIC finds this arm's optimum cheaply, and
+   a proof from the optimum places fewer nodes than rounds from a start 2.1%
+   above it. On the gated arms the rounds that decide the gate cost 0.03 to
+   0.14 s, and the same POPMUSIC and proof follow. The table's 28% on seasonal
+   60, AR(1) is that 0.1 s plus noise: in one tree with the stage on and off,
+   three repeats each, POPMUSIC took 1.08 to 1.18 s with the stage and 1.07 to
+   1.16 s without it, and one repeat at 1.67 s ran every stage slower. On
+   GeoLift 6 the quick search ends without a design, so the first MIP (0.90 of
+   1.21 s) still runs before rounds that need no design and prove in 376
+   nodes.
+
+   Negative results on the way:
+   - A stall rule (stop the proof after 1.1 million nodes without a better
+     design and give the nodes to the certificate): 429.6 s against 432.3 s on
+     seed 2 and 457.6 s against 454.4 s on AR(1), the same designs, smaller
+     gaps, no time saved. A rule on the share of nodes searched cannot work:
+     seed 1 went 308,000 nodes without improving before it found its optimum.
+   - 100 steps a node and growth-sized rounds inside today's order (certificate
+     after the proof): 462.5 s against 432.9 s on seed 0, 483.6 s against
+     432.3 s on seed 2, 480.9 s against 454.4 s on AR(1), slightly smaller
+     gaps. The certificate's budget counts nodes, and a node at 100 steps
+     costs more.
+   - Extra volume steps only at the nodes whose bound could still reach the
+     cutoff did worse than a flat 100 steps a node.
+
+   Open before the merge: the 120-market arm. A failed round proves a bound
+   and returns no design, so the stage's spend is lost to the design.
+   A prototype on branch `claude/pangeo-cert-first-handback`, not for merge,
+   hands designs back from failed rounds. A cut node with at most 1,000 open
+   groups starts a bounded exact-cover search (32 placements, the open market
+   with the fewest candidate groups first, groups in reduced-cost order, no
+   bound), and a completed design below the incumbent lowers the cutoff's
+   target. When the rounds stop at their limits, their nodes and visits come
+   off the proof's budgets. Two simpler forms found no design: keeping leaves
+   above a round's cutoff (failed rounds never reach a leaf) and greedy
+   completion by reduced cost (0 covers in 480,000 attempts; greedy strands
+   markets). On 120 markets, Q = 2, seed 0, with 20 billion visits for the
+   rounds: 419.8 s against main's 522.1 s, design 8.9326 against 8.9978,
+   bound 8.6560 against 8.5904, gap 3.10% against 4.53%. The rounds ran
+   310.5 s and 1,412,477 nodes and handed back 8.9396, POPMUSIC took it to
+   8.9326, and the proof spent 33.7 s of the budget left. On tier 1 the
+   completion searches cost time where the rounds prove: GeoLift 4's part
+   rose to 5.360 s (main 4.379 s) and seasonal 40, AR(1), Q = 3's to 3.917 s
+   (main 3.602 s), while seasonal 60, AR(1) fell to 0.752 s (main 1.359 s),
+   where a handed-back design was the optimum and POPMUSIC placed 5,415 nodes
+   instead of 32,362. Built properly, the handback needs a budget for its
+   completion searches. Running the rounds before the first MIP when the
+   quick search returns no design is the second change measured before the
+   merge.
 
 The bar, for these items and for any later proposal: a change ships when a
 measured prototype saves at least 10% of the solve's time on each arm where its

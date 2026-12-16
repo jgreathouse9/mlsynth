@@ -3016,9 +3016,12 @@ def solve_exact(
 
     The order is set by where the proof's time goes. From a start 5% above the optimum, the proof on the 90-market
     Q = 2 seasonal arms placed most of its nodes before it held the optimum, and the rounds reach the optimum from
-    below without an incumbent: they proved those four arms in 0.6 to 2.5 million nodes, where POPMUSIC, the proof,
-    a second POPMUSIC and the certificate took the default budgets. At 120 markets and Q = 2 neither the rounds
-    nor the proof reach the optimum within their budgets, and the stage's budget is spent before the proof as well.
+    below without an incumbent: they proved those four arms in 0.53 to 2.30 million nodes and 73 to 297 s, where
+    POPMUSIC, the proof, a second POPMUSIC and the certificate took the default budgets, 155 to 470 s, and left two
+    of the designs 1.4% and 3.4% above the optimum. At 120 markets and Q = 2 each 1% step costs 12 to 17 times the
+    nodes of the one before (4 to 5 at 90), so neither the rounds nor the proof reach the optimum within their
+    budgets: the stage spends its 30 billion visits (2.15 million nodes, 438 s) and the solve then runs as without
+    it, with the same design, a higher bound and 72% more time.
 
     The proof, POPMUSIC and the certificate each also stop at a work limit, whichever of their two limits comes
     first: ``search_work_limit``, ``popmusic_work_limit`` and ``certify_work_limit``, in group visits (the groups the
