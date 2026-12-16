@@ -10,9 +10,8 @@
 #
 #   bash benchmarks/reference/geox_geolift/reference.sh
 #
-#   GeoLift-Legacy  5ec1b6ca380b7b2632a5b1208d31a9d0a0c449c4  (2.7.5)
-#   MarketMatching  5fe368e00a5ee62ca6ef20cf33ba150200a3a713  (1.2.1)
-#   dtw             5a4aef71e14a3df0115104f58ffcdc3652859f12  (1.23-3)
+# The commits are in pins.sh: GeoLift-Legacy 2.7.5, MarketMatching 1.2.1,
+# dtw 1.23-3.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -25,9 +24,10 @@ clone() {  # clone <owner/repo> <sha> <dir>
   fi
   git -C "$WORK/$3" checkout --quiet "$2"
 }
-clone facebookincubator/GeoLift-Legacy 5ec1b6ca380b7b2632a5b1208d31a9d0a0c449c4 geolift
-clone cran/MarketMatching 5fe368e00a5ee62ca6ef20cf33ba150200a3a713 marketmatching
-clone cran/dtw 5a4aef71e14a3df0115104f58ffcdc3652859f12 dtw
+. "$HERE/pins.sh"
+clone facebookincubator/GeoLift-Legacy "$GEOLIFT_SHA" geolift
+clone cran/MarketMatching "$MARKETMATCHING_SHA" marketmatching
+clone cran/dtw "$DTW_SHA" dtw
 if ! Rscript -e 'quit(status = !(requireNamespace("dtw", quietly = TRUE) && packageVersion("dtw") == "1.23.3"))'; then
   R CMD INSTALL --no-docs --no-help "$WORK/dtw" >/dev/null
 fi

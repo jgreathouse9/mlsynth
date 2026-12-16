@@ -42,6 +42,7 @@ CASES = {
     "tbr_factor_dimension": "benchmarks.cases.tbr_factor_dimension",  # TBR is calibrated under the one-factor model its assumption is stated under and under-covers past it; the affine relation is exact at one factor to machine precision
     "tbr_montecarlo": "benchmarks.cases.tbr_montecarlo",  # Kerman section 5.2 Path B: interval coverage and iROAS bias through mlsynth.TBR, over the paper's (rho, c, pretest) grid and both geo-assignment schemes
     "geox_augsynth_geolift": "benchmarks.cases.geox_augsynth_geolift",  # cross-val vs R GeoLiftMarketSelection: the augsynth engine reproduces the published BestMarkets top five (rank, MDE, investment, abs_lift_in_zero)
+    "geox_augsynth_geolift_timing": "benchmarks.cases.geox_augsynth_geolift_timing",  # cross-val in wall time vs live R GeoLiftMarketSelection (invariant 11): GEOX at least as fast on block and iid at dtw 0 and 1, first call included, with the block shortlists equal to R's row for row; skips without R
     "tbrmm": "benchmarks.cases.tbrmm",  # cross-val vs google/matched_markets greedy_search: same treatment and control membership at every treatment size, gates and detectable impact
     "geox_mc": "benchmarks.cases.geox_mc",              # design calibration (original method, no external referent): size at the null, out-of-sample power at the reported MDE, and the winner's-curse gap on the selected region
     "geox_augsynth_recast": "benchmarks.cases.geox_augsynth_recast",  # cross-val vs getrecast/geolift-simulation-study: the augsynth engine reproduces their published GeoLift bias and false-positive rate across all four stress scenarios, including the +3.2pp outlier signature
@@ -402,6 +403,7 @@ _RAW: dict[str, tuple[str, str]] = {
     "fspda_table1":                   ("B", "simulated"),
     "rfpda_watches":                  ("X", "empirical"),
     "geox_augsynth_geolift":          ("X", "empirical"),
+    "geox_augsynth_geolift_timing":   ("X", "empirical"),
     "tbrmm":                          ("X", "empirical"),
     "geox_augsynth_recast":           ("BX", "simulated"),
     "geox_mc":                        ("C", "both"),
