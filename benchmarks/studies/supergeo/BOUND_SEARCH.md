@@ -118,6 +118,34 @@ complete Karmarkar-Karp has no vector form).
   arithmetic; Anstreicher's eigenvector disjunctive cuts (2022, Proposition
   2.1, p. 3) cut a point out of the DNN at one SDP per cut.
 
+## Definition of done
+
+The work is measured against the code as it began: origin/main at the start of
+Tuesday 2026-12-15 (UTC), commit `7c2b2e501` (#1344, the last merge before that
+day). `endpoint_bench.py` solves the same arms with that commit and with the
+endpoint through the public estimator, `PANGEO(...).fit()` with `verbose` on,
+each in its own worktree and process, one thread for every library, three
+warm repeats interleaved between the two refs, and the load average recorded
+with every run. It keeps both solver logs per run (`DIR/logs`) and writes
+`DIR/REPORT.md`.
+
+The work is done when, on a machine with nothing else running:
+
+1. Every tier-1 arm (the 13 bound-search arms) and every tier-2 arm (seasonal
+   Q = 3 at 52 to 60 markets) reads `same design` (both optimal, the same
+   supergeo pairs) or `tie` (both optimal, different pairs, costs equal to a
+   relative 1e-9). One `disagree` is a defect in one of the two refs.
+2. No arm is slower at the endpoint than the baseline by more than the spread
+   of the baseline's own repeats.
+3. On the tier-3 arms (160 and 211 markets, solved to their limits), the
+   endpoint's final design costs no more than the baseline's.
+
+The report carries, per arm, the verdict, both medians and their ratio, the
+statuses, the costs and the proof's node counts. A smoke run on two arms
+(2 repeats, machine loaded) reads `same design` on both, at ratios 0.68 on
+geolift:4 and 0.84 on seasonal:20:rw:4; that load makes these ratios
+indicative only.
+
 ## Round 1 results
 
 Six explorers, one adversarial verifier for each valid candidate that closed at
