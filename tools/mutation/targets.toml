@@ -37175,7 +37175,7 @@ timeout = 600.0
   [[target.mutant]]
   id = "the-gated-ranks-keep-their-gaps"
   find = "        at_mde[\"rank\"] = at_mde[\"rank\"].rank(method=\"min\")\n"
-  replace = ""
+  replace = "        at_mde[\"rank\"] = at_mde[\"rank\"]\n"
   models = "the ranks left with the gaps of the dropped designs, where GeoLift re-ranks the survivors with rank(ties.method = 'min')"
 
   [[target.mutant]]
