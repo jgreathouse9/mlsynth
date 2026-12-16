@@ -306,6 +306,15 @@ def test_the_gate_reads_the_work_budget_too(monkeypatch, trial_nodes):
     assert out["search"] != "gated"
 
 
+def test_a_round_whose_count_fell_is_predicted_at_that_count(monkeypatch, trial_nodes):
+    """300 nodes, then 150: the round at the incumbent is predicted at 150, not at 150 halved per step."""
+    law = dict(n1=10, ratio=2, table={1.0: 300, 2.0: 150})
+    out, tree, _ = _run(monkeypatch, law=law, up=_up_at(30), gate=(149, None), budget=2000)
+    assert out["search"] != "gated" and len(tree.calls) > 2
+    out, tree, _ = _run(monkeypatch, law=law, up=_up_at(30), gate=(150, None), budget=2000)
+    assert out["search"] == "gated" and len(tree.calls) == 2
+
+
 def test_the_decision_waits_for_a_round_with_one_before_it(monkeypatch, trial_nodes):
     """The first round places 200 nodes, past the trial's, but with no round before it there is nothing to predict
     from: the second round is the one the gate and the trial are read at."""
@@ -344,6 +353,8 @@ def test_gate_fits_is_the_exponential_through_the_last_two_rounds():
     assert not columns._gate_fits(hist, 8.0, (1279, 3840))
     assert not columns._gate_fits(hist, 8.0, (1280, 3839))
     assert columns._gate_fits(hist, 8.0, (1280, None))
+    fell = [(1.0, (300, 0)), (2.0, (150, 0))]     # a count that fell is held at its last value, not extrapolated
+    assert columns._gate_fits(fell, 30.0, (150, None)) and not columns._gate_fits(fell, 30.0, (149, None))
     assert not columns._gate_fits([(1.0, (2, 0)), (1.001, (10**9, 0))], 500.0, (10**300, None))
 
 
