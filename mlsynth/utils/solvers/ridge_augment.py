@@ -44,7 +44,7 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
-from ...exceptions import MlsynthEstimationError
+from ...exceptions import MlsynthDataError, MlsynthEstimationError
 
 _EPS = 1e-12
 
@@ -70,8 +70,10 @@ def simplex_qp(B: np.ndarray, A: np.ndarray, warm_start=None) -> np.ndarray:
     """Exact simplex SCM weights: ``min ||A - B @ w||^2`` s.t. ``w >= 0``,
     ``sum w = 1``.
 
-    Solved by the pure-NumPy active-set method
-    (:func:`mlsynth.utils.solvers.active_set.solve_simplex_qp`), which avoids
+    Solved by the active-set method
+    (:func:`mlsynth.utils.solvers.active_set.solve_simplex_qp`), compiled where
+    numba is installed (:func:`mlsynth.utils.solvers.fastqp.solve`, the same
+    weights and verdict bit for bit, about five times faster at 36 donors), which avoids
     cvxpy's per-call canonicalisation overhead in the hot conformal /
     market-selection loops and is warm-startable. Augmented SCM augments an
     *accurately solved* simplex SCM (augsynth uses quadprog), so the base is
@@ -100,11 +102,14 @@ def simplex_qp(B: np.ndarray, A: np.ndarray, warm_start=None) -> np.ndarray:
     -------
     numpy.ndarray, shape (J,)
     """
-    from . import active_set
+    from . import fastqp
 
     B = np.asarray(B, dtype=float)
     A = np.asarray(A, dtype=float).ravel()
-    w, info = active_set.solve_simplex_qp(B, A, warm_start=warm_start, return_info=True)
+    # The active set compiled where numba is installed, the library's weights and
+    # verdict bit for bit (fastqp; tests/test_simplex_qp_compiled.py), and the
+    # library's solver where it is not.
+    w, info = fastqp.solve(B, A, warm_start=warm_start, return_info=True)
     if info["converged"]:
         return w
     return _simplex_qp_cvxpy(B, A, reason=info.get("kkt_error"))
@@ -133,9 +138,11 @@ def _simplex_qp_cvxpy(B: np.ndarray, A: np.ndarray, reason=None) -> np.ndarray:
 
     CLARABEL first and SCS second, each on unit-scale data in difference form
     (the program :func:`active_set.solve_simplex_qp` solves), and each read by
-    its status: a solver that does not report an optimum has not returned one
-    (``agents_solvers.md``, rule 1). With no optimum from either, the fit
-    raises. Every use of this path, the clip of any negative weight beyond the
+    its status: a solver that does not report an optimum, or raises, has not
+    returned one (``agents_solvers.md``, rule 1), and the next is tried. With no
+    optimum from either, the fit raises. Non-finite data is refused before any
+    solver sees it: a NaN or Inf leaves the active set uncertified, and what a
+    solver then does with it differs by version. Every use of this path, the clip of any negative weight beyond the
     solvers' rounding, and the certificate of the point returned are reported
     in one :class:`SimplexFallbackWarning` (rule 8).
     """
@@ -145,12 +152,20 @@ def _simplex_qp_cvxpy(B: np.ndarray, A: np.ndarray, reason=None) -> np.ndarray:
 
     B = np.asarray(B, dtype=float)
     A = np.asarray(A, dtype=float).ravel()
+    if not (np.all(np.isfinite(B)) and np.all(np.isfinite(A))):
+        raise MlsynthDataError(
+            "simplex_qp: the design or the target contains NaN or Inf values; "
+            "the base simplex weights are not defined.")
     D, _, _ = _unit_problem(B, A, None)
     w = cp.Variable(B.shape[1], nonneg=True)
     problem = cp.Problem(cp.Minimize(cp.sum_squares(D @ w)), [cp.sum(w) == 1])
     tried = []
     for solver in (cp.CLARABEL, cp.SCS):
-        problem.solve(solver=solver, **_CVXPY_TOLERANCES[solver])
+        try:
+            problem.solve(solver=solver, **_CVXPY_TOLERANCES[solver])
+        except cp.error.SolverError as exc:
+            tried.append(f"{solver}: raised {exc}")
+            continue
         tried.append(f"{solver}: {problem.status}")
         if problem.status in _CVXPY_OPTIMAL and w.value is not None:
             break
@@ -173,7 +188,7 @@ def _simplex_qp_cvxpy(B: np.ndarray, A: np.ndarray, reason=None) -> np.ndarray:
               if clipped > _CLIP_ROUNDING else "")
     warnings.warn(SimplexFallbackWarning(
         "simplex_qp: the active set did not certify the base weights "
-        f"(KKT error {reason}); solved by cvxpy ({tried[-1]}), KKT error of "
+        f"(KKT error {reason}); solved by cvxpy ({'; '.join(tried)}), KKT error of "
         f"the returned weights {kkt:.2e}{repair}."), stacklevel=3)
     return weights
 
@@ -305,6 +320,140 @@ class _HoldoutSplitter:
             yield self.B[keep], self.B[hold], self.A[keep], self.A[hold]
 
 
+#: Longest panel whose held-out ridge errors come from one full SVD. The
+#: closed form holds an ``m x m`` orthogonal factor (128 MiB at this size);
+#: longer panels take the per-fold form, which factors each fold's rows.
+_CV_CLOSED_MAX_ROWS = 4096
+
+
+def _cv_fold_weights(base_weights_fn, B, A, *, holdout_len, warm_start_base):
+    """Refit the base weights on every fold of augsynth's ``get_lambda_errors``.
+
+    Returns a list of ``(hold, W)``: ``hold`` is the first held-out row (the
+    fold holds out rows ``hold .. hold + holdout_len - 1``) and ``W`` the base
+    weights fitted on the other rows. There are ``m - holdout_len`` folds (see
+    :class:`_HoldoutSplitter`), so ``holdout_len`` is recoverable from the list.
+    Each fold's solve is seeded with the previous fold's weights when the base
+    solver takes ``warm_start`` and ``warm_start_base`` is set.
+    """
+    accepts_ws = False
+    if warm_start_base:
+        try:
+            accepts_ws = "warm_start" in inspect.signature(base_weights_fn).parameters
+        except (TypeError, ValueError):       # builtins / un-inspectable callables
+            accepts_ws = False
+    folds = []
+    prev_W = None
+    for hold, (B_t, _, A_t, _) in enumerate(
+            _HoldoutSplitter(B, A, holdout_len=holdout_len)):
+        if accepts_ws and prev_W is not None and prev_W.shape[0] == B_t.shape[1]:
+            W = base_weights_fn(B_t, A_t, warm_start=prev_W)
+        else:
+            W = base_weights_fn(B_t, A_t)
+        prev_W = np.asarray(W, dtype=float).ravel()
+        folds.append((hold, prev_W))
+    return folds
+
+
+def _held_out_errors_per_fold(B, A, folds, lambdas):
+    """Squared held-out errors, ``(n_folds, L)``, refitting the ridge per fold.
+
+    The general form: any holdout length, any penalty including zero. Each fold
+    factors its own training rows (:func:`solve_ridge_path`).
+    """
+    m = B.shape[0]
+    h = m - len(folds)                        # the splitter makes m - h folds
+    res = []
+    for hold, W in folds:
+        keep = np.ones(m, dtype=bool)
+        keep[hold:hold + h] = False
+        B_t, B_v, A_t, A_v = B[keep], B[hold:hold + h], A[keep], A[hold:hold + h]
+        W_aug = W[None, :] + solve_ridge_path(A_t, B_t, W, lambdas)   # (L, J)
+        resid = A_v[None, :] - W_aug @ B_v.T                          # (L, h)
+        res.append(np.sum(resid ** 2, axis=1))                        # (L,)
+    return np.asarray(res, dtype=float)
+
+
+def _held_out_errors_closed(B, A, folds, lambdas):
+    """Squared held-out errors, ``(n_folds, L)``, from one SVD of the whole ``B``.
+
+    One period is held out per fold and every penalty is positive. Fold ``v``
+    fits the ridge correction to the base residual ``r = A - B W_v`` on the
+    rows other than ``v``, so its held-out error is the ridge leave-one-out
+    prediction error of ``r``. With the hat matrix
+    ``H = B (B'B + lambda I)^{-1} B'`` of the full matrix,
+
+        r_v - b_v' beta_(-v) = (r_v - (H r)_v) / (1 - H_vv),
+
+    the PRESS identity. Golub and Van Loan, Matrix Computations, 4th ed.
+    (2013), section 6.1.4, p. 308, give it for exactly this problem, ridge
+    regression ``min ||Ax - b||^2 + lambda ||x||^2`` with no intercept: eq.
+    (6.1.16) updates the full fit to the fit without row k, (6.1.17) is the
+    held-out residual above, and (6.1.19) its form through the SVD of A, under
+    the stated condition ``lambda > 0``. (The printed (6.1.19) leads its
+    numerator with ``(U'b)_k``; (6.1.17) gives ``b_k``, the residual's own
+    component, which is what is computed here. They attribute the procedure to
+    Golub, Heath and Wahba (1979), not read.) Cheng, Garrick and Fernando
+    (2017), "Efficient strategies for leave-one-out cross validation for
+    genomic best linear unbiased prediction", J. Anim. Sci. Biotechnol. 8:38,
+    doi:10.1186/s40104-017-0164-6, derive the same residual on p. 2 for the
+    mixed model equations ``(X*'X* + D lambda) beta* = X*'y``: eq. (3) is the
+    fit without row j, eq. (4) its inverse as a rank-one downdate of the full
+    one (the matrix inversion lemma), eqs. (5)-(6) the residual. Their
+    ``X* = [1 X]`` carries an unpenalised mean (``D`` has a leading 0); without
+    it, ``X* = B`` and ``D = I``, theirs is the problem here.
+
+    It holds when the penalty does not depend on the held-out row and the
+    response is fixed across the deletion, both true here: ``lambda`` is a grid
+    point, and ``W_v`` was fitted once for fold ``v`` and enters the ridge as
+    data. The downdate needs ``1 - H_vv > 0``, which ``lambda > 0`` gives
+    (every eigenvalue of ``H`` is ``S^2 / (S^2 + lambda) < 1``). A zero penalty
+    or a longer holdout goes to :func:`_held_out_errors_per_fold`.
+
+    With the full SVD ``B = U diag(S) V'`` (``U`` is ``m x m``),
+    ``I - H = U diag(f) U'`` with ``f_k = lambda / (S_k^2 + lambda)`` on the
+    ``min(m, J)`` singular directions and ``f_k = 1`` on the complement of
+    ``B``'s column space. So
+
+        1 - H_vv      = sum_k U_vk^2 f_k,
+        (r - H r)_v   = sum_k U_vk f_k (U'r)_k.
+
+    The denominator is a sum of non-negative terms, so it carries no
+    cancellation. Golub and Van Loan's (6.1.19) writes it as
+    ``1 - sum_{k <= r} U_vk^2 S_k^2 / (S_k^2 + lambda)``, equal in exact
+    arithmetic, which subtracts two numbers near 1 to get one near
+    ``lambda / S^2`` wherever row v's leverage is near 1: on a panel with no
+    more periods than donors, where the leverage is exactly 1, at the
+    small-penalty end of the grid. It loses about ``u S_max^2 / lambda``
+    relative: against exact rationals, 7.4e-8 at the default grid's floor
+    (``lambda_min_ratio = 1e-8``) and 1.1e-3 at 1e-12, where the sum keeps
+    1e-14. ``U'r`` is an orthogonal transform of a
+    residual formed directly from the data, so nothing goes through ``B'B``.
+    Against exact rational arithmetic on centred panels whose donors share a
+    path up to 1e6 times their spread, the CV mean errs by 6.0e-10 relative,
+    against 1.5e-8 for the per-fold form, beyond the rounding of ``r``
+    itself, which both forms share (``tests/test_ridge_cv_closed_form.py``).
+
+    One ``m x m`` factorization replaces ``m - 1`` factorizations of
+    ``(m - 1) x J`` matrices; the per-fold cost drops to ``O(m^2)``.
+    """
+    m, J = B.shape
+    # A full U without a full V on a wide panel: when m <= J the economy U is
+    # already square, and when m > J the full V' is only J x J.
+    U, S, _ = np.linalg.svd(B, full_matrices=m > J)
+    hold = np.fromiter((h for h, _ in folds), dtype=np.intp, count=len(folds))
+    W = np.stack([w for _, w in folds], axis=1)                    # (J, n)
+    R = A[:, None] - B @ W                                         # (m, n)
+    C = U.T @ R                                                    # (m, n)
+    lam = lambdas[:, None]
+    F = np.ones((lambdas.shape[0], m))                             # (L, m)
+    F[:, :S.shape[0]] = lam / (S[None, :] ** 2 + lam)
+    Uh = U[hold]                                                   # (n, m)
+    num = (Uh * C.T) @ F.T                                         # (n, L)
+    den = (Uh * Uh) @ F.T                                          # (n, L)
+    return (num / den) ** 2
+
+
 def cross_validate(
     base_weights_fn,
     X0: np.ndarray,
@@ -348,27 +497,17 @@ def cross_validate(
     """
     X0 = np.asarray(X0, dtype=float)
     X1 = np.asarray(X1, dtype=float).ravel()
-    lambdas = np.asarray(lambdas, dtype=float)
-    accepts_ws = False
-    if warm_start_base:
-        try:
-            accepts_ws = "warm_start" in inspect.signature(base_weights_fn).parameters
-        except (TypeError, ValueError):       # builtins / un-inspectable callables
-            accepts_ws = False
-    res = []
-    prev_W = None
-    for B_t, B_v, A_t, A_v in _HoldoutSplitter(X0, X1, holdout_len=holdout_len):
-        if accepts_ws and prev_W is not None and prev_W.shape[0] == B_t.shape[1]:
-            W = base_weights_fn(B_t, A_t, warm_start=prev_W)
-        else:
-            W = base_weights_fn(B_t, A_t)
-        prev_W = np.asarray(W, dtype=float).ravel()
-        # All lambdas at once: one eigendecomposition of B_t B_t^T instead of
-        # one matrix inversion per lambda (see solve_ridge_path).
-        W_aug = prev_W[None, :] + solve_ridge_path(A_t, B_t, prev_W, lambdas)  # (L, J)
-        resid = A_v[None, :] - W_aug @ B_v.T                          # (L, h)
-        res.append(np.sum(resid ** 2, axis=1))                        # (L,)
-    arr = np.asarray(res, dtype=float)
+    lambdas = np.asarray(lambdas, dtype=float).ravel()
+    folds = _cv_fold_weights(base_weights_fn, X0, X1, holdout_len=holdout_len,
+                             warm_start_base=warm_start_base)
+    # The base weights have no closed form and are refitted per fold above; the
+    # ridge part does (the PRESS identity, _held_out_errors_closed) when one
+    # period is held out and every penalty is positive.
+    if (holdout_len == 1 and lambdas.size and bool(np.all(lambdas > 0))
+            and X0.shape[0] <= _CV_CLOSED_MAX_ROWS):
+        arr = _held_out_errors_closed(X0, X1, folds, lambdas)
+    else:
+        arr = _held_out_errors_per_fold(X0, X1, folds, lambdas)
     n_folds = arr.shape[0]
     errors_mean = arr.mean(axis=0)
     # augsynth ``get_lambda_errors``: ``sd(x) / sqrt(length(x))`` over the folds.

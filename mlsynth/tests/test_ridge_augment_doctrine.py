@@ -26,7 +26,7 @@ from mlsynth.exceptions import MlsynthEstimationError
 from mlsynth.utils.bilevel import engine as bilevel_engine
 from mlsynth.utils.bilevel.engine import BilevelSCM
 from mlsynth.utils.geox_helpers.engines import augsynth as augsynth_engine
-from mlsynth.utils.solvers import active_set, ridge_augment
+from mlsynth.utils.solvers import active_set, fastqp, ridge_augment
 from mlsynth.utils.solvers.ridge_augment import (
     SimplexFallbackWarning,
     generate_lambdas,
@@ -124,13 +124,14 @@ def _problem(seed=2):
 
 
 def _refuse(monkeypatch):
-    """Make the active set report that it did not converge."""
-    real = active_set.solve_simplex_qp
+    """Make the active set report that it did not converge, at simplex_qp's entry
+    point (fastqp.solve: the active set, compiled where numba is installed)."""
+    real = fastqp.solve
 
     def refused(B, A, **kw):
         w, info = real(B, A, **kw)
         return w, dict(info, converged=False, certified=False)
-    monkeypatch.setattr(active_set, "solve_simplex_qp", refused)
+    monkeypatch.setattr(fastqp, "solve", refused)
 
 
 def test_clean_solve_takes_no_fallback_and_is_silent():

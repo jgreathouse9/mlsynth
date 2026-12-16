@@ -29,7 +29,7 @@ import numpy as np
 
 from mlsynth.utils.solvers.nnls import nnls
 
-from . import fastqp
+from mlsynth.utils.solvers import fastqp
 
 
 def rss_of(y, X, idx):
