@@ -286,3 +286,77 @@ the candidates' code beside it.
 - Conflict packing with the underflow fix, scored per second against the control.
 - From the reading: the ordered sweep DP with a growing hard set, and the
   completion-bounded DP.
+
+## The certificate's cost, and the certificate first (90 markets, Q = 2)
+
+Measured on the seasonal 90-market arms (seeds 0, 1 and 2 with a random-walk
+factor, seed 0 with an AR(1) factor), the tree at origin/main 40311d208, one
+thread for every library, three or four processes on four cores for every arm
+including main's. Scripts: `S/certprof/{rounds,round6,sched,verify}.py` and
+`S/certe2e/run.py` (S the session scratchpad); the proof's inputs are captured
+from `PANGEO.fit()` by a spy on `columns._search_from`, and the replay of
+`columns._certify` reproduces the library's rounds, nodes and lower bound
+exactly on all three capped arms.
+
+What a certificate round costs. Each round raises the cutoff by 1% of the root
+bound L and places about 4.5 times the nodes of the round before (seed 2: 152,
+785, 4,270, 18,052, 83,920, 373,597 nodes; the seventh step alone, 1,686,407
+nodes and 120 s). Every round restarts from the root, so the earlier rounds are
+redone: 19 to 33% of the certificate's time.
+
+The node bound. Round 6 on seed 0, alone, by volume steps per node:
+
+| steps | nodes | s | group visits per node |
+| --- | --- | --- | --- |
+| 50 (vtree.ITERATIONS) | 339,109 | 26.9 | 6.0k |
+| 100 | 161,729 | 20.4 | 8.4k |
+| 200 | 118,405 | 24.8 | 12.2k |
+| 400 | 99,490 | 29.4 | 19.1k |
+| 800 | 86,202 | 53.7 | 30.5k |
+| 3,200 | 84,412 | 165.1 | 69.4k |
+
+The tree's floor with a converged node bound is about 84k nodes, a quarter of
+today's; the growth per 1% step is the same with 100 steps (5.1 to 5.2) as with
+50 (4.6), so a tighter node bound is a constant factor on every tree and leaves
+the growth, which the relaxation sets. The adaptive extension (steps past 50 in
+windows of 25, up to 200, while the last window's rate could reach the target)
+placed 204,626 nodes in 26.4 s: worse than a flat 100. The covered-set table is
+large enough (no table: +20%; 2^22 entries: unchanged); reduced-cost fixing is
+essential (off: 10 times the nodes, 3.5 times the time).
+
+Rounds sized by growth (each predicted to place K = 16 times the nodes of the
+round before) redo less but land coarser; to a given bound they are no faster
+than the 1% steps. At the library's 500k-node certificate budget, 100 steps a
+node and K = 16 inside today's solve order give a lower bound 0.4 to 0.6 points
+higher in more time (seed 2: 483.6 s against 432.3 s; AR(1): 480.9 s against
+454.4 s), so that change misses the bar.
+
+The stall rule (option 3). Stopping the proof once 1.1M nodes pass with no
+better design and handing the nodes to the certificate: seed 2 429.6 s against
+432.3 s, the same design, gap 4.31% to 3.35%; AR(1) 457.6 s against 454.4 s,
+gap 3.01% to 2.79%; on seeds 0 and 1 the rule never fires. A rule relative to
+the nodes searched cannot work: seed 1 goes 308k nodes after its 45k-th without
+a better design before it finds its optimum.
+
+The certificate first. With the proof and POPMUSIC skipped
+(`search_node_limit=1`, `popmusic_node_limit=0`) and the 4M nodes given to the
+certificate rounds, a round whose cutoff passes the optimum finds it and proves
+it. Main's defaults against the certificate first, with main's code (public
+config only) and with 100 steps a node and K = 16 (prototype, `S/wt-cert`):
+
+| arm | main defaults | certificate first, main | certificate first, prototype |
+| --- | --- | --- | --- |
+| seed 0 | 432.9 s, 6.885385, gap 1.36% | 303.8 s, 7.884968, gap 12.97% | 311.6 s, 6.885385, optimal |
+| seed 1 | 153.8 s, 3.735048, optimal | 58.9 s, optimal | 70.8 s, optimal |
+| seed 2 | 432.3 s, 6.126329, gap 4.31% | 292.2 s, 5.924848, gap 0.06% | 121.0 s, 5.924848, optimal |
+| AR(1) | 454.4 s, 6.300787, gap 3.01% | 251.2 s, 7.054510, gap 12.08% | 275.7 s, 6.213055, optimal |
+
+On seed 2 and AR(1) main's design is 3.4% and 1.4% above the optimum; both
+optima were checked as exact covers of the 90 markets by 23 groups, proved by a
+search just above their cost and by one just below it that finds nothing. The
+proof searches every node whose bound is under the incumbent's cost, and with
+the tree growing 4.5 times per 1% a start 3.4% above the optimum makes that
+tree about 4.5^3.4, some 160 times, the one below the optimum. Where the rounds
+do not reach the optimum the certificate first returns the start design (seed 0
+and AR(1) with main's code: 13 to 15% worse than main's design), so a shipped
+order needs a guard for the design.
