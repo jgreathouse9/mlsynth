@@ -37672,6 +37672,12 @@ timeout = 1200.0
   replace = "            or certify_first_node_limit < -1:\n"
   models = "a negative node budget taken as zero instead of refused by name"
 
+  [[target.mutant]]
+  id = "a-latex-docstring-is-not-raw"
+  find = "    r\"\"\"The exponent of the whole step after the last finished round"
+  replace = "    \"\"\"The exponent of the whole step after the last finished round"
+  models = "a docstring with LaTeX backslashes in a string that is not raw, an invalid escape that warns on import and is to become an error"
+
 [[target]]
 name = "pangeo-certificate-first-config"
 module-path = "mlsynth/utils/pangeo_helpers/config.py"

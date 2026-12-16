@@ -786,9 +786,9 @@ The open items, in order:
    it in the same search. Three rules size the rounds. Each round is predicted
    to place 16 times the nodes of the last (Helmert, Lattimore, Lelis, Orseau
    and Sturtevant, IJCAI 2019, arXiv:1907.13062v1, Section 3), so the rounds
-   before the last cost about 1/15 of it. At the first round past the first
-   that places 1,000 nodes, the proof from the start is predicted from the last
-   two rounds, and when it fits the proof's budgets the rounds hand the arm to
+   before the last cost about 1/15 of it when the last is a full round. At
+   the first round past the first that places 1,000 nodes, the proof from the
+   start is predicted from the last two rounds, and when it fits the proof's budgets the rounds hand the arm to
    POPMUSIC and the proof (the gate). Otherwise that round is rerun at 100
    volume steps a node, and the setting that read fewer groups is kept (the
    trial). A capped proof's certificate resumes the rounds.
@@ -832,19 +832,85 @@ The open items, in order:
    | seasonal 40, AR(1), Q = 3 | 7.83 s | 6.86 s | 3.602 s | 3.175 s | gated, 2,963 nodes |
    | seasonal 20, Q = 4 | 0.32 s | 0.37 s | 0.012 s | 0.020 s | proved, 1,439 nodes |
 
-   The stage misses the bar on tier 1. On GeoLift 4 the rounds prove the
-   optimum from the start design in 597,940 nodes (3.9 to 4.9 s), where main's
-   POPMUSIC reaches the optimum in 145,479 nodes (1.0 s) and the proof from it
-   takes 440,373 nodes (3.4 s): POPMUSIC finds this arm's optimum cheaply, and
-   a proof from the optimum places fewer nodes than rounds from a start 2.1%
-   above it. On the gated arms the rounds that decide the gate cost 0.03 to
-   0.14 s, and the same POPMUSIC and proof follow. The table's 28% on seasonal
-   60, AR(1) is that 0.1 s plus noise: in one tree with the stage on and off,
-   three repeats each, POPMUSIC took 1.08 to 1.18 s with the stage and 1.07 to
-   1.16 s without it, and one repeat at 1.67 s ran every stage slower. On
-   GeoLift 6 the quick search ends without a design, so the first MIP (0.90 of
-   1.21 s) still runs before rounds that need no design and prove in 376
-   nodes.
+   The stage misses the bar on tier 1. A root-cause analysis (2026-12-16)
+   counted the work in group visits, which are deterministic, and timed a
+   visit apart. A visit costs the same in the rounds and in main's stages:
+   GeoLift 4's last round ran at 8.25 ns a visit and main's proof at 8.33 ns
+   (minimums of ten alternating runs in one process), and seasonal 40,
+   AR(1), Q = 3's proof replayed right after the rounds took 2.602 s against
+   2.609 s alone. So the stage costs the visits it adds, and the larger ratios
+   in the table are noise on identical work: in one process the same proof
+   took 0.65 to 1.03 s on GeoLift 15 and 2.5 to 4.4 s on seasonal 40, AR(1),
+   Q = 3. The visits, rounds against main's POPMUSIC and proof:
+
+   | arm | certificate first | main | start above the optimum |
+   | --- | --- | --- | --- |
+   | GeoLift 4 | 400.1M | 365.8M (+9.4%) | 2.1 steps |
+   | GeoLift 15 (gated) | 71.3M | 69.6M (+2.4%) | 0 |
+   | seasonal 36, Q = 3 (gated) | 43.6M | 38.7M (+12.6%) | 1.5 |
+   | seasonal 60, AR(1) (gated) | 131.5M | 125.0M (+5.2%) | 9.4 |
+   | seasonal 40, AR(1), Q = 3 (gated) | 367.5M | 360.1M (+2.1%) | 4.0 |
+   | seasonal 20, Q = 4 | 2.87M | 1.74M (+65%, 3 ms) | 4.3 |
+   | GeoLift 5 | 0.63M | 213.0M (-99.7%) | 10.7 |
+   | seasonal 60 | 18.3M | 64.8M (-72%) | 5.1 |
+
+   (A step is 1% of the root bound, `cover.CERTIFY_STEP`.) Four causes:
+
+   1. A gated arm discards the rounds that decided the gate. The gate is read
+      at the first round past the first with 1,000 nodes, 73 to 96% of the
+      rounds' visits, and POPMUSIC and the proof then do exactly the work
+      they do without the stage. That is the whole difference on the four
+      gated arms. Seasonal 20, Q = 4 has no round of 1,000 nodes before its
+      last, so its gate is never read.
+   2. The gate asks whether the proof from the start fits the budgets, not
+      whether it costs less than the rounds. On seasonal 60, AR(1) the start
+      sits 9.4 steps above the optimum: the gate hands the arm to POPMUSIC,
+      which spends 106.9 million visits reaching the optimum, and the proof
+      (18.2 million), where the rounds with the gate off prove the optimum in
+      32.5 million visits in all, 74% less. With the gate off the other three
+      gated arms lose: GeoLift 15 by 31% (its start is the optimum), seasonal
+      40, AR(1), Q = 3 by 33%, seasonal 36, Q = 3 by 2.7%.
+   3. The rounds below the last are lost, and they cost 1/15 of the last only
+      when the last is a full round, 16 times the one before. A last round
+      that finds the optimum prunes against it from then on, and one capped at
+      the start's cutoff is the proof from the start: GeoLift 4's last round
+      placed 3.4 times the visits of the one before, and the rounds below it
+      cost 34% of it; on seasonal 20, Q = 4, 67%. On GeoLift 4 main's POPMUSIC
+      (83.2 million visits) takes the start from 2.1 steps above the optimum
+      to 0.5 (24,117,754.76 against the optimum 23,995,180.36; it does not
+      reach the optimum, the proof finds it), and the proof from there
+      (282.6 million) is the size of the last round (286.9 million). The
+      +34.3 million visits are the trial's rerun (15.3 million), the rounds
+      below the optimum beyond POPMUSIC's visits (14.7 million), and the last
+      round beyond the proof (4.3 million).
+   4. The trial's rerun at 100 steps lost on every tier-1 arm where it ran
+      (GeoLift 4: 15.3 million visits against 11.1 million at 50; with the
+      gate off, all four gated arms), so the rerun is lost work there. On the
+      four 90-geo arms it halved the decision round's visits (33.9 million to
+      17.2 million on seed 0), and at 120 geos it cut the nodes from 10,797 to
+      3,011.
+
+   Eliminated: a slower visit (above); the rounds slowing the stages after
+   them (replay above, and POPMUSIC on seasonal 60, AR(1) at 1.08 to 1.18 s
+   with the stage against 1.07 to 1.16 s without it); a gate read early
+   misfiring at 90 geos (each 1% step there costs 6 to 9 times the nodes, so
+   the proof from the start is predicted past the budgets from the second
+   round on). The fixes to measure: read the gate at a round of 100 nodes,
+   which cuts the discarded visits by 92 to 96% on three of the gated arms;
+   in place of the gate's question, POPMUSIC with a budget of the rounds'
+   visits so far, back to the rounds when it runs out; the trial only where
+   the decision round is large; and the handback of option (c), with which
+   seasonal 60, AR(1)'s rounds handed back its optimum and POPMUSIC placed
+   5,415 nodes in place of 32,362. On GeoLift 6 the quick search ends
+   without a design, so the first MIP (0.91 of 1.35 s) runs before rounds
+   that need no design and prove in 376 nodes.
+
+   Reproduction: the panels are `endpoint_bench.write_panels` on the tier-1
+   slugs; one warm process, one thread for every library, numba cached; the
+   stage on and off (`certify_first_node_limit=0`) alternating six times
+   (ten on GeoLift 4), every `vtree.search` call recorded with its nodes and
+   visits; the gate off by replacing `columns._gate_fits` with a function
+   returning False; main's 40311d208 and the branch's 525635a2a.
 
    Negative results on the way:
    - A stall rule (stop the proof after 1.1 million nodes without a better

@@ -2660,7 +2660,7 @@ def _fit_exponent(hist: Sequence[Tuple[float, Tuple[int, int]]], lefts: Tuple[in
 
 
 def _next_exponent(hist: Sequence[Tuple[float, Tuple[float, float]]], growth: Optional[float]) -> float:
-    """The exponent of the whole step after the last finished round of ``hist`` (each ``(e, (nodes, group
+    r"""The exponent of the whole step after the last finished round of ``hist`` (each ``(e, (nodes, group
     visits))``), at :math:`e_1`, the last round's.
 
     With ``growth`` None it is :math:`e_1 + 1`, the next 1% step. With a ratio K, the step is sized so that its
@@ -2672,11 +2672,14 @@ def _next_exponent(hist: Sequence[Tuple[float, Tuple[float, float]]], growth: Op
     budgets (:func:`_fit_exponent`) as a whole step is.
 
     Each round restarts the tree, so the rounds below the last cost :math:`1/(g - 1)` times it under whole steps and
-    :math:`1/(K - 1)` under sized ones (``cover.CERTIFY_GROWTH``). Growing a budget geometrically between restarts
-    is the schedule of Helmert, Lattimore, Lelis, Orseau and Sturtevant (Iterative Budgeted Exponential Search,
-    IJCAI 2019; arXiv:1907.13062v1, Section 3): where their search doubles a node budget and searches for the cost
-    limit that spends it, the cutoff here is set from the growth the rounds measured, and a round is not stopped
-    by a budget it was sized to fit."""
+    :math:`1/(K - 1)` under sized ones (``cover.CERTIFY_GROWTH``) when the last round is a full one. A last round
+    that finds the optimum prunes against it from then on, and one capped at the incumbent's cutoff is the proof
+    from the incumbent; either places fewer nodes, so the rounds below it are a larger share (on GeoLift window 4,
+    34% of the last round's group visits, where that round placed 3.4 times the visits of the one before).
+    Growing a budget geometrically between restarts is the schedule of Helmert, Lattimore, Lelis, Orseau and
+    Sturtevant (Iterative Budgeted Exponential Search, IJCAI 2019; arXiv:1907.13062v1, Section 3): where their
+    search doubles a node budget and searches for the cost limit that spends it, the cutoff here is set from the
+    growth the rounds measured, and a round is not stopped by a budget it was sized to fit."""
     e1 = hist[-1][0] if hist else 0.0
     if growth is not None and len(hist) >= 2:
         (e0, (a, _)), (e1, (b, _)) = hist[-2:]
@@ -2687,7 +2690,7 @@ def _next_exponent(hist: Sequence[Tuple[float, Tuple[float, float]]], growth: Op
 
 def _gate_fits(hist: Sequence[Tuple[float, Tuple[float, float]]], e: float,
                gate: Tuple[int, Optional[int]]) -> bool:
-    """Whether the round at exponent ``e`` is predicted to fit ``gate``, a node budget and a work budget (None for
+    r"""Whether the round at exponent ``e`` is predicted to fit ``gate``, a node budget and a work budget (None for
     no work limit), from the last two finished rounds of ``hist``: each count is predicted by the exponential
     through the two, :math:`b\,r^{(e - e_1)/(e_1 - e_0)}` with :math:`r = b/a` when the count grew (:math:`b > a >
     0`) and :math:`r = 1` otherwise, the last count, so a count that fell is not predicted below it (a round

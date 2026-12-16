@@ -720,3 +720,17 @@ def test_property_the_gate_hands_over_exactly_when_the_round_at_the_incumbent_is
     assert (out["search"] == "gated") == (limit >= pred)
     if out["search"] == "gated":
         assert len(tree.calls) == 3
+
+
+@pytest.mark.parametrize("module", [columns, cover, vtree])
+def test_failure_the_solver_modules_compile_without_an_invalid_escape(module):
+    """A docstring's LaTeX (``\\max``, ``\\ln``, ``\\,``) in a string that is not raw is an invalid escape, a
+    SyntaxWarning on Python 3.12 and later and an error to come; the branch's first build shipped two, in
+    :func:`.columns._next_exponent` and :func:`.columns._gate_fits`. Compiled with warnings as errors, each module
+    compiles."""
+    import warnings
+    with open(module.__file__, encoding="utf-8") as fh:
+        src = fh.read()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        compile(src, module.__file__, "exec")

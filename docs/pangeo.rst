@@ -998,7 +998,11 @@ cutoff, and the first round whose cutoff passes the optimum finds the optimum
 and proves it in the same search. These rounds are sized so that each is
 predicted to place about 16 times the nodes of the one before (Helmert,
 Lattimore, Lelis, Orseau and Sturtevant, 2019, Section 3), so the rounds before
-the last cost about 1/15 of it. At the first round after the first that places
+the last cost about 1/15 of it when the last is a full round. A last round that
+finds the optimum prunes against it from then on, and one capped at the start
+design's cutoff is the proof from the start, so either costs less, and the
+rounds before it are a larger share: 34% of the last on GeoLift window 4. At
+the first round after the first that places
 1,000 nodes, the proof from the start design is predicted from the last two
 rounds. When it fits ``search_node_limit`` and ``search_work_limit``, the
 rounds stop and the solve goes on as without them, since a start at or near
