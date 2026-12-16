@@ -118,14 +118,89 @@ complete Karmarkar-Karp has no vector form).
   arithmetic; Anstreicher's eigenvector disjunctive cuts (2022, Proposition
   2.1, p. 3) cut a point out of the DNN at one SDP per cut.
 
-## Directions not yet measured
+## Round 1 results
 
-- Bounds that use the geometry of the shape-weighted `W(G) - W(a) - W(b)`
-  directly: a difference of two clustering costs, each with a tight relaxation
-  alone.
-- Lagrangian decompositions that dualize a different row set, such as time
-  blocks of the paths or the halves' coupling, not the cover rows.
-- Bounds from the number-partitioning structure: discrepancy and
-  balancing-vector results, or a vector analogue of the Karmarkar-Karp bound.
-- Problem-specific valid inequalities that the cancelling groups violate, and
-  that are not rank-1 roundings of the cover rows.
+Six explorers, one adversarial verifier for each valid candidate that closed at
+least 0.5% of a gap. The reports are in
+`bound_search_candidates/round1/round1_reports.json`; the two candidates the
+verifiers could not break are in `bound_search_candidates/round1/`.
+
+Share of the root gap closed (%), as scored by the harness:
+
+| arm | shape disjunction | cluster exact cover (DW) |
+| --- | --- | --- |
+| seasonal:40:rw | 0 | 23.5 |
+| seasonal:60:ar1 | 0 | 3.5 |
+| seasonal:60:rw | 0 | 3.1 |
+| seasonal:32:rw:3 | 5.4 | 36.5 |
+| seasonal:36:rw:3 | 0 | 21.1 |
+| seasonal:40:rw:3 | 6.7 | 5.0 |
+| seasonal:40:ar1:3 | 0 | 13.7 |
+| seasonal:20:rw:4 | 17.3 | 81.4 |
+| geolift:4 | 74.9 | 28.3 |
+| geolift:6 | 63.8 | 22.0 |
+| geolift:5 | 60.5 | 23.0 |
+| geolift:15 | 68.9 | 18.4 |
+| geolift:4:3 | 4.8 | 31.9 |
+| seconds, largest arm | 4.3 | 45.7 |
+
+- Shape disjunction (`shape/shape_disjunction2.py`). Every design has an
+  integer vector of group counts by split shape (|H_a|, |H_b|). The candidate
+  enumerates these vectors for each group count from k up, bounds each leaf by
+  a rigorous Lagrangian with one multiplier per shape, and takes the least
+  leaf. It closes exactly 0 wherever the root LP's shape vector is already
+  integral: every Q = 2 seasonal arm (the k row binds with every group a
+  quad), 36:rw:3 and 40:ar1:3. On GeoLift Q = 2 the LP uses 8.25 groups with
+  one lone triple; at g = 8 every group must be a quad, and that leaf alone
+  closes 75%. The dual-strengthening explorer found the same bound by group
+  size. Verifier: not refuted, 3,646 extra small panels, no invalid value.
+- Cluster exact cover (`dw/cand_dw.py`). Keep the exact-cover rows of a dense
+  subset S of the LP support (16 to 20 markets), dualize the rest, solve the
+  subproblem exactly by a bitmask DP over S's traces, and ascend the
+  multipliers by Dantzig-Wolfe. Validity holds for any multipliers. The gain
+  grows with |S|/n: a dense S at 16 markets closes 9%, a random one 0.4%, and
+  the 2^s DP caps s near 20 at Q = 2, 17 at Q = 3 and 16 at Q = 4. So at 60
+  markets it closes 3%. Verifier: not refuted, 1,920 extra small panels; the
+  verifier's rescore gave 2.4% and 1.5% on the 60-market arms and 1.8% on
+  40:rw:3. No exact-arithmetic certificate yet.
+- Subset closure cuts (every rank of cover-row cut on one subset, solved
+  exactly by a trace DP): valid values, at most the cluster bound, and
+  closures of different subsets barely add (+0.3 points for a second and a
+  third). Refuted on robustness: it raises when the root bound is near 0,
+  because it scales costs by 1/L.
+- Size profile plus a survivor-restricted cluster bound (dual
+  strengthening): 48% on 20:rw:4, 5 to 11% on the other seasonal arms.
+  Refuted on robustness: an artificial-column cost of `4U + 1` breaks HiGHS on
+  panels with costs well below 1.
+- Closed by argument, and measured at 0%:
+  - Ky Fan and every projection-type constraint on M = sum x_G X_G. For any
+    LP point, 0 <= M <= I by Cauchy-Schwarz and the cover rows, so the column
+    LP already satisfies them.
+  - Decompositions over directions of R^T, by PCA, factor or seasonal
+    basis. LP value is superadditive in the costs, so block LPs sum to at most
+    L (measured at 42 to 85% of L). An exact low-dimensional block is easy
+    number partitioning, and its optimum sits below the LP's own cost there.
+  - Partition and discrepancy theory: the instance bounds are either
+    decomposable over groups (dominated by the LP) or spectral (never above L
+    on 213 instances). The rest is typical-case or existential.
+  - The half-partition hull and odd-set cuts on halves: 0.3% on seasonal
+    Q = 2.
+
+The finding the rounds agree on: the gap is not in a low-dimensional
+projection of the panel and not in the halves' combinatorics. It sits in the
+roughly 40 noise dimensions, where the LP picks many cheap, nearly cancelling
+groups fractionally that conflict integrally. Only bounds that impose
+integrality on a large share of the markets at once move it, and the exact
+subproblem caps that share near 20 markets.
+
+## Round 2 directions
+
+- Scale the cluster bound to 60 markets and beyond: several overlapping or
+  disjoint clusters with consensus multipliers that converge, an exact pricing
+  restricted to traces of near-zero reduced cost with a rigorous completion
+  bound, or a DP over a cluster ordering that grows past 2^20 states.
+- Cuts whose coefficients depend on the paths (the near-equal-sum structure of
+  the cheap groups), not on which markets the groups cover. Every cover-row cut
+  on a subset, of any rank, is inside the closure already measured.
+- What a stronger root bound buys the proof: reduced-cost fixing survivors and
+  proof nodes, with the shape disjunction and the cluster bound at the root.

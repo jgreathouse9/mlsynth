@@ -1,0 +1,670 @@
+{
+  "summary": "Round 1: six directions for a lower bound past PANGEO root LP, scored on the harness, promising ones adversarially verified",
+  "agentCount": 10,
+  "logs": [
+    "projection: no candidate to verify (valid=true, best closed 0.00%)",
+    "partition-theory: no candidate to verify (valid=true, best closed 0.00%)"
+  ],
+  "result": [
+    {
+      "direction": "geometry",
+      "report": {
+        "direction": "geometry",
+        "best_candidate_path": "/tmp/claude-0/s/141616764323/scratchpad/bound_round1/geometry/shape_disjunction2.py",
+        "valid": true,
+        "invalid_count": 0,
+        "suspect_count": 0,
+        "max_seconds_per_arm": 4.3,
+        "closed_pct_by_arm": {
+          "seasonal:40:rw": 0,
+          "geolift:4": 74.94,
+          "geolift:6": 63.75,
+          "geolift:5": 60.54,
+          "geolift:15": 68.9,
+          "seasonal:60:ar1": 0,
+          "seasonal:60:rw": 0,
+          "seasonal:32:rw:3": 5.37,
+          "seasonal:36:rw:3": 0,
+          "geolift:4:3": 4.81,
+          "seasonal:40:rw:3": 6.67,
+          "seasonal:40:ar1:3": 0,
+          "seasonal:20:rw:4": 17.3
+        },
+        "validity_argument": "Candidate shape_disjunction2.py is a disjunction on the design's shape, with each leaf bounded by a rigorous Lagrangian. Every design D has an integer group count g(D) >= k. Read each group with its chosen split side_a, which fixes its shape (|Ha|,|Hb|). D then has an integer shape vector v with sum_s v_s = g and sum_s size(s) v_s = n. For each g the set V_g of such vectors is finite and enumerated completely. The designs are covered by the leaves {v(D)=v} for v in V_g, g = k..g_last, plus the tail {g(D) >= g_last+1}, and there are no designs with g > n/2.\n\nOn a leaf {v(D)=v}, take any pi (free) and lambda_s (free). Then cost(D) >= sum_G clo_G x_G = pi(N) + lambda.v + sum_G rc_G x_G >= pi(N) + lambda.v + sum_G min(rc_G, 0), with rc_G = clo_G - pi(G) - lambda_shape(G). This holds because x is 0/1, covers each market exactly once and has exactly v_s groups of shape s. Groups of a shape the leaf holds none of have x = 0 there and are left out. The tail uses the root's form with the row sum x >= g_last+1 and sigma >= 0. The minimum over the leaves therefore bounds every design.\n\nThe duals come from restricted HiGHS LPs plus a few pricing rounds over every group, but the bound does not depend on their optimality. A leaf whose restricted LP fails falls back to the root bound L, which is valid on every leaf. The final value is max(min over leaves, L).\n\nRounding follows columns.lagrangian_bound. clo_G is the pool's rigorous lower bound over all splits, so the side_a shape convention never touches the cost side. Each rc_G carries Rump's (2010, Thm 2.1) gamma bound, which includes |lambda|. The negative sum carries a second bound, the constants lambda_s*v_s are exact in Fractions, and the total is rounded down with _down. The candidate never reads opt_lo or opt_up. Gate: 0 invalid, 0 suspect and 0 errors on the 200 small panels. The gate can only refute; this argument is the proof sketch.",
+        "tried": [
+          {
+            "idea": "Ky Fan eigenvalue bound. A design's cost is tr(S P) with P a rank-g projection onto 1-perp (S the Gram matrix of the centred paths), so cost >= (2/Q) times the sum of the k least eigenvalues (kyfan.py).",
+            "result": "Valid but useless: 0.069 against L = 4.165 on seasonal:40:rw, 0 on seasonal:60:rw (n > rank). It is provably dominated by the column LP: for any LP point, M = sum x_G u_G u_G' satisfies 0 <= M <= I by Cauchy-Schwarz and the cover rows, tr M >= k and M1 = 0. So a projection-type constraint coupling the groups is already implied by the cover rows."
+          },
+          {
+            "idea": "Decoupling W(groups) - W(halves) into two clustering problems, each with a tight relaxation.",
+            "result": "Ruled out by argument, not measured. Both partitions live on the same polytope (set partitioning by bounded groups). The MSSC LP is tight because of its cost (cheap groups are local), not because of its polytope. Any split c = c1 + c2 gives LP(c1) + LP(c2) <= LP(c). A gain needs the exact integer minimum of one part, which is computable only for special structure (halves-only costs, shape-only costs; see the next two rows)."
+          },
+          {
+            "idea": "Root-dual halves matching: split each reduced cost equally between a group's two halves, give each half its least share, and solve the exact half-partition minimum by MIP (probe1.py).",
+            "result": "0.000% closed on seasonal:40:rw, 20:rw:4, 32:rw:3 and geolift:4. The zero-reduced-cost halves already partition the markets."
+          },
+          {
+            "idea": "LP plus cuts from the whole half-partition hull. Each design's side_a halves partition the markets, so f.y >= min_P f(P) is valid in group space. Separated by Kelley with a MIP pricer (probe2.py), plus exact odd-set cuts for Q=2 (halves_cuts.py, rigorous Lagrangian over every group).",
+            "result": "seasonal:40:rw: 0.26% of the gap after 6 rounds (restricted LP), 0.30% rigorous in 45 s, tailing. Exact 3- and 5-odd sets give 0.03%. geolift:4: 10.1% in 45 s, still rising. Its violated cuts are parity odd sets S = V minus the one singleton half (a lone triple in the LP), which is the shape effect captured better below. At Q=4 (20:rw:4), 299 Kelley iterations found no violated cut. At Q=3 (32:rw:3), one separation ran over 18 min without converging (killed). For Q=2 the family is dominated by the {0,1/2}-rank-1 CG closure, already measured at <= 9%. The 200-panel gate for halves_cuts.py was stopped before it finished, so this candidate is not gated. Its Kelley beta uses HiGHS's MIP dual bound less a tolerance, which is not certified."
+          },
+          {
+            "idea": "Aggregate shape disjunction v1 by group size counts (shape_disjunction.py): leaves are every integer size vector at g = k (best-first, tails split while least), each bounded by a rigorous Lagrangian.",
+            "result": "Valid on all 200 small panels. Closed: geolift 60.5-74.9% (4.3-5.6 points), 20:rw:4 16.6%, 40:rw:3 5.9%, 32:rw:3 5.3%, geolift:4:3 2.5%. Every Q=2 seasonal arm, 36:rw:3 and 40:ar1:3: 0%. At most 4 s per arm, 3.6 s on the 4.6M-group arm."
+          },
+          {
+            "idea": "Shape disjunction v2 by split shapes (|Ha|,|Hb|) under side_a (shape_disjunction2.py, best).",
+            "result": "Valid, 0 invalid, 0 suspect. Slightly above v1: 40:rw:3 6.67% (1.07 points), 32:rw:3 5.37% (0.92 points), 20:rw:4 17.30% (5.47 points), geolift:4:3 4.81%; geolift unchanged. At most 4.3 s per arm."
+          },
+          {
+            "idea": "Diagnosis (probe3.py, probe4.py): the root LP's group count g* and size vector per arm.",
+            "result": "Explains the pattern. Geolift Q=2: g* = 8.25 with one triple (n even forces an even triple count) and the sigma row slack. At g = 8 the design must be all quads, and LP(g=8) alone closes 75%. Seasonal Q=2 arms: g* = k with every group a quad, so no shape disjunction can move them. 36:rw:3 (all sixes) and 40:ar1:3 (2 fives, 5 sixes) are integral in shape. 32:rw:3, 40:rw:3 and 20:rw:4 have fractional size vectors."
+          }
+        ],
+        "assessment": "The geometry direction in convex form is closed by argument. Any relaxation built from the cost's quadratic geometry (Ky Fan, projection constraints, bounds that decouple W(groups) - W(halves)) is a function of M = sum x_G X_G with constraints that each group meets, so the column LP dominates it, and the cover rows already imply the coupling constraints (M <= I). The halves' own combinatorics (the hull of half partitions, odd sets) adds 0.3% on seasonal Q=2 and, at Q=2, is dominated by the rank-1 closure.\n\nOn the brief's last question, whether the LP plus a correction from splitting into exactly two halves of <= Q is stronger anywhere: yes, as a disjunction on the design's integer shape vector (group count and split shapes), not as a convex correction. It is cheap (under 4.3 s on every arm, including the 4.6M-group one), rigorous at every leaf, and gated valid on all 200 small panels. It closes 61-75% of the gap on the four geolift arms (4.3-5.6 points), whose LP uses 8.25 groups including one lone triple. It closes 17.3% (5.5 points) on seasonal:20:rw:4 and 5-7% (0.9-1.1 points) on seasonal:32:rw:3 and 40:rw:3. It closes exactly 0 wherever the root LP's shape vector is already integral, which is every Q=2 seasonal arm (g* = k forces all quads), 36:rw:3 and 40:ar1:3.\n\nSo the direction reaches the 2-point bar on one seasonal arm (20:rw:4) and on the geolift arms. It cannot reach it on the Q=2 seasonal arms, where no aggregate shape disjunction can act, or on the shape-integral Q=3 ones. The remaining refinement, branching on one market's group shape inside a leaf, is ordinary branching, measured at about 0.7 points a level. Even so, the root shape disjunction is a cheap, free addition to the proof's root and node bound. On geolift, branching on sum x (g = k against g >= k+1) is most of the gain, and the current unit-branching tree does not do it.\n\nNot certified yet. A library version needs each leaf's Lagrangian rechecked in exact arithmetic (all its terms are already exact or bounded), plus a test that the shape vectors are enumerated completely. halves_cuts.py was not gated (stopped mid-run), and its MIP-derived beta is not certified, so it is reported only as a measured negative."
+      },
+      "verdict": {
+        "refuted": false,
+        "reads_answer_key": false,
+        "rounding_rigorous": true,
+        "proof_gaps": "No gap found in the validity argument. What I checked: (a) Leaf cover. side_a is a fixed function of the group, so every design D has one shape vector v(D) over the pool's shape keys, with sum v = g and sum size*v = n. _vectors enumerates V_g completely: I checked it against a brute-force enumerator over random key subsets for Q = 2..5, n = 2..19 and every g, with 0 mismatches. The 'vec' leaves for g = k..g_last plus the tail {g >= g_last+1} cover every design. No tail is created past n//2, where no design exists. Best-first stops only when the least leaf is a vec leaf or g > n//2. Every vector of an expanded g gets a leaf even after the deadline, because solve_leaf always runs round 0. (b) Each leaf's inequality holds for any free pi and lambda, given x in {0,1}, the exact cover and x summing to exactly v_s groups of each shape. Zeroing rc for shapes with v_s = 0 is valid because x_G = 0 there. The tail uses sigma = max(-marginal, 0) >= 0 with sum x >= g. A failed restricted LP falls back to inst.root_bound, which is valid globally. The final max(min, L) is valid. (c) clo_G is cost_lo, a rigorous lower bound on the group's best-split cost, so the shape convention never touches cost. Caveats, none a flaw: (1) The argument assumes a complete pool (every group of 2..2Q markets in inst.members), as the root bound does. Under a pruned pool, as in the in-progress 'score only the groups that can matter' work, the sum over G would miss groups and the bound would not hold. (2) It is a root bound only. A tree node needs it re-derived with fixed variables, and a per-instance exact certificate would have to store every leaf's duals (pi, lambda) and the V_g enumeration. (3) linprog is called on unscaled costs. At scales of 1e-150 and 1e150, HiGHS fails or returns poor duals, the bound falls back to L and closes 0%. That is valid but weak; columns.root_lp scales by mip._cost_scale. (4) The rounding of e2 is copied from columns.lagrangian_bound term for term. Strictly, (1+gamma)(1-3u) is a hair below 1/(1-gamma), but the slack from gamma_N against gamma_{N-1} covers it while N*u << 1, so the library and the candidate share the same, adequate, argument. (5) The rc pass is the library's _rc_lower_numpy form with sigma replaced by per-shape lambda, and |lambda| is included in mag. The lambda*v constants are exact Fractions, and the total is rounded down with _down.",
+        "extra_small_count": 3646,
+        "extra_small_invalid": 0,
+        "rescored_closed_pct_by_arm": {
+          "seasonal:40:rw": 0,
+          "seasonal:60:ar1": 0,
+          "seasonal:60:rw": 0,
+          "seasonal:32:rw:3": 5.37,
+          "seasonal:36:rw:3": 0,
+          "seasonal:40:rw:3": 6.67,
+          "seasonal:40:ar1:3": 0,
+          "seasonal:20:rw:4": 17.3
+        },
+        "summary": "Not refuted. I could not break shape_disjunction2.py.\n\n1. Answer key: the candidate reads only n, k, Q, members, side_a, cost_lo, reduced_costs and root_bound, and imports only mlsynth columns, numpy, scipy and fractions. It never reads opt_lo or opt_up, and it opens no file, parquet or cache. The SD_DEBUG print is off by default.\n\n2. Math: the shape disjunction plus per-leaf Lagrangian is valid for any n, Q, k and any paths, given a complete pool. _vectors was cross-checked exhaustively (0 mismatches). The caveats are listed under proof_gaps.\n\n3. Rounding: it follows columns.lagrangian_bound and _rc_lower term for term, with |lambda| added to the magnitude, exact Fraction constants and a final _down. Every rounding is on the safe side or bounded.\n\n4. Validity runs:\n   - Fresh small_suite at seed 20261216, 1000 instances: 1000 valid, 0 suspect, 0 invalid, 0 errors. Mean closed 41%, 139 instances closed to within 1e-3 of the gap, worst (v - opt_lo)/opt_lo was -3.2e-15.\n   - 2646 adversarial instances via bs._instance: n 6..12, Q 2/3/4, T in {3, 6, 24}, min_pairs in {1, n/2, n/3}. Kinds: a shared 1e8 level with 1e-6 differences, near-duplicate pairs at large offsets, integer exact duplicates, integer quads with equal pair sums, scales of 1e-150 and 1e150, and nearly parallel 1e6 paths. All 2646 were valid, 0 suspect, 0 invalid; worst relative margin -4.1e-15.\n\n5. Seasonal bench, re-scored single-threaded (closed %, seconds):\n\n| Arm | Closed % | Seconds |\n|---|---|---|\n| seasonal:40:rw | 0.0 | 0.76 |\n| seasonal:60:ar1 | 0.0 | 1.43 |\n| seasonal:60:rw | 0.0 | 1.19 |\n| seasonal:32:rw:3 | 5.37 | 4.53 |\n| seasonal:36:rw:3 | 0.0 | 1.90 |\n| seasonal:40:rw:3 | 6.67 | 3.67 |\n| seasonal:40:ar1:3 | 0.0 | 4.69 |\n| seasonal:20:rw:4 | 17.3 | 3.15 |\n\n   All eight are valid, and they match the explorer's claims. It closes nothing on the Q = 2 seasonal arms, so it does not clear the 2-point bar on those. It does clear it on three of the five Q >= 3 seasonal arms.\n\nOn the user's question about QP books: none were needed for this check. It rests on Lagrangian duality of the set-partitioning model and on Rump (2010) for the rounding, which the repository already cites.\n\nScripts and outputs are in /tmp/claude-0/s/141616764323/scratchpad/bound_round1/verify-geometry/ (run_small.py, run_adv.py, run_bench.py, check_vectors.py, small_*.jsonl, adv_*.jsonl, bench_*.out)."
+      }
+    },
+    {
+      "direction": "projection",
+      "report": {
+        "direction": "projection",
+        "best_candidate_path": "/tmp/claude-0/s/141616764323/scratchpad/bound_round1/projection/candidate_blocks.py",
+        "valid": true,
+        "closed_pct_by_arm": {
+          "seasonal:40:rw": 0,
+          "geolift:4": 0,
+          "geolift:6": 0,
+          "geolift:5": 0,
+          "geolift:15": 0,
+          "seasonal:60:ar1": 0,
+          "seasonal:60:rw": 0,
+          "seasonal:32:rw:3": 0,
+          "seasonal:36:rw:3": 0,
+          "geolift:4:3": 0,
+          "seasonal:40:rw:3": 0,
+          "seasonal:40:ar1:3": 0,
+          "seasonal:20:rw:4": 0
+        },
+        "invalid_count": 0,
+        "suspect_count": 0,
+        "max_seconds_per_arm": 3.17,
+        "validity_argument": "The candidate (candidate_blocks.py) returns max(L, LB(c1) + LB(c2)). c1(g) is the minimum over g's splits of ||V_d^T r_split||^2, with V_d the top d = 3 right singular vectors of the centred paths. c2(g) = cost_lo(g) - c1(g), lowered by |c2|*2^-50 + 2^-1000. That makes c1(g) + c2(g) <= cost_lo(g) <= exact cost(g) in exact arithmetic, whatever rounding went into c1, because c1 is only a definition and the inequality is all the proof uses. For any design D: exact(D) >= c1(D) + c2(D) >= min_D' c1(D') + min_D' c2(D') >= LB(c1) + LB(c2). Each LB is columns.lagrangian_bound, which is rigorous for any duals, taken at the duals of that block's own root LP (a ColumnPool with cost = cost_lo = cost_up = the block's costs). The float sum of the two bounds is rounded down by a relative 2^-50, and the max of two valid bounds is valid. The candidate scored valid on all 200 small panels (0 invalid, 0 suspect, 0 errors).\n\nThe candidate never exceeds L, for two reasons. (i) LP value is superadditive in the cost vector (a minimum of linear functions), so LP(c1) + LP(c2) <= LP(c1 + c2) <= LP(c). (ii) Splitting the split minimisation across blocks only lowers the cost: c_S + c_perp <= c. Measured raw block sums are 0.42 to 0.85 of L on the bench and at most L on the small suite, never above it.",
+        "tried": [
+          {
+            "idea": "Sum of block LPs versus the LP of the sum, PCA basis, one block = top-d PCs, the other = the complement (d = 1, 3, 6)",
+            "result": "On seasonal:40:rw (L = 4.165): with d = 1, LP(top1) + LP(rest) = 2.53, and the LP of (c_top + c_rest) with splits decoupled is 3.81. The rigorous block-Lagrangian sums are 2.88 (d = 1), 2.27 (d = 3) and 2.77 (d = 6). On seasonal:60:rw: 3.70 / 2.73 / 2.99 against L = 5.23. On seasonal:40:rw:3: 0.95 / 0.67 / 0.47 against L = 1.13. On 60 small panels the block sum was never above L (median 0.71 to 0.97 of L). This matches the theory above: block LPs are always at most the LP."
+          },
+          {
+            "idea": "Where the gap lives across directions: per-PC cost of the proved optimal design D* against the LP optimum x* on seasonal:40:rw",
+            "result": "The gap (0.724) builds up in the first 5 PCs (+0.91 cumulative by PC5) and then drifts back to 0.72. The top 3 PCs hold 99.6% of the variance of A, but D* pays 0.72 / 0.41 / 0.36 in PC1-3 against x*'s 0.32 / 0.33 / 0.29. So the gap is not confined to one or two directions."
+          },
+          {
+            "idea": "A necessary condition for an exact low-dimensional block: OPT(c1) + LP(c - c1) - L <= inc(c1) - c1.x*, with inc an incumbent from a restricted MIP",
+            "result": "Negative for d <= 3 on every arm measured. seasonal:40:rw: -0.32, -0.38, -0.19 for d = 1, 2, 3 (gap 0.72). seasonal:60:rw: -0.18, -0.15, -0.05. seasonal:60:ar1: -0.32, -0.77, -0.45. seasonal:20:rw:4: -0.010, -0.033, -0.013. seasonal:32:rw:3: negative for every d up to 5. In low dimension a design cancels the few directions almost perfectly (1-D optimum about 1e-3 against x*'s 0.18 to 0.32; this is number partitioning, which is easy at n >= 20), so the exact block optimum falls below the LP's own share of that block. This condition is loose; the full bound in the next row is far worse."
+          },
+          {
+            "idea": "Exact top-d block plus LP of the exact remainder: OPT(c1) + LP(c - c1), with OPT(c1) replaced by an incumbent, which is an upper bound on what this bound can reach",
+            "result": "seasonal:40:rw, share of the gap closed at most: d = 1: -1.77, d = 2: -2.43, d = 3: -2.24, d = 5: -1.58, d = 8: -0.50, d = 12: +0.19, d = 20: +0.69, d = 30: +0.97. seasonal:60:rw: d = 1 to 12 all negative (-2.87 to -0.32). seasonal:20:rw:4: d = 1, 3, 5 negative, d = 8: +0.08, d = 12: +0.51. The remainder's LP collapses once its block is freed: LP(c - c1) at d = 4 is 1.51 against (c - c1).x* of about 2.9. Only d >= 8 to 12 can beat L at all, and then c1 is the original problem in 8 to 12 dimensions. Its LP gap is as large or larger: at d = 5, LP(c1) = 1.43 against an incumbent of 1.89 (24%, against 15% for the full problem). The block is no easier to prove than the original."
+          },
+          {
+            "idea": "HiGHS MIP for the exact 1-D and 4-D blocks over all 102k groups",
+            "result": "No incumbent within 300 to 475 s for the 1-D block and within 440 s for the 4-D block (degenerate near-zero costs). A restricted MIP over the 4000 cheapest groups gives incumbents in 1 to 60 s, used above. Not node-affordable in any case."
+          },
+          {
+            "idea": "Lagrangian decomposition with per-block design copies and consensus multipliers",
+            "result": "Not measured numerically; it collapses by the Geoffrion / Guignard-Kim theorem. Every copy has the same feasible set X (designs with splits), so the decomposition dual equals min over conv(X) of f.y, which is OPT itself. With LP-relaxed copies it equals the LP. The multipliers lambda(g,s) destroy the low-dimensional structure of each copy's cost, so a copy is a general set-partitioning problem, as hard as the original. Restricting lambda to the cover rows' span is a constant on designs and gives back the sum of block optima. Restricting it to quadratic forms in r gives the family OPT(M1) + LP(I - M1) measured above, and the rank-1 case loses for every direction because the 1-D optimum is about 0. The decomposition cannot land strictly between the LP and OPT at a cost below solving the original."
+          },
+          {
+            "idea": "Fourier / seasonal or factor bases in place of PCA",
+            "result": "Not run separately. Any orthonormal basis obeys the same two inequalities (LP superadditivity; inc(c1) - c1.x* < 0 whenever the block has few dimensions, since low-dimensional vector partitioning is easy). PCA is the most favourable basis for a low-dimensional block, because it puts the most of x*'s cost in the fewest dimensions, and it already fails for d <= 5."
+          }
+        ],
+        "assessment": "This direction does not raise the bound. I see no route from it to 2 points of gap on the seasonal arms at a cost a node can pay. The best valid candidate closes 0.0% on all 13 arms, in at most 3.2 s on the largest arm (4.6M groups).\n\n1. Any decomposition whose blocks are bounded by LPs is at most the root LP. LP value is superadditive in the costs, and decoupling the split per block only lowers each group's cost. Measured, the block sums are 42 to 85% of L.\n\n2. Solving a low-dimensional block exactly does not help either. In 1 to 3 dimensions (up to 5 on the Q = 3 arm), a design cancels the block almost perfectly. This is number partitioning, and with 20 to 60 markets it is easy. So the exact block optimum sits below even the LP's own cost in that block. Worse, once a block is freed, the LP of the rest picks a different design and its value collapses (1.51 against 2.9 at d = 4 on seasonal:40:rw).\n\n3. The decomposition can beat L only when the exact block has 8 to 12 or more dimensions. That block is the original vector-partitioning problem with an LP gap as large or larger, so proving its optimum costs at least as much as the original proof.\n\n4. Lagrangian decomposition with consensus multipliers equals OPT when the subproblems are solved exactly and the LP when they are relaxed. Its subproblems have no exploitable structure.\n\nThe obstacle is structural. The integrality gap exists only in high dimension: no low-dimensional projection of the panel carries it, so any scheme that bounds blocks separately loses the coupling that creates the gap.\n\nOn the user's question about books: this direction is closed by elementary LP duality and the Lagrangian decomposition theorem, so no further QP references are needed for it. The open directions in the brief (difference of clustering costs, vector Karmarkar-Karp or discrepancy bounds) would draw on the vector number-partitioning and discrepancy literature, not on QP methods.\n\nFiles are in /tmp/claude-0/s/141616764323/scratchpad/bound_round1/projection/:\n- common.py: compiled projected-cost kernels, LP and MIP helpers.\n- explore2.py to explore7.py: the measurements.\n- e7.txt: the d-sweep on seasonal:40:rw.\n- score_blocks.json: the full score."
+      },
+      "verdict": null
+    },
+    {
+      "direction": "lagrangian-decomp",
+      "report": {
+        "direction": "lagrangian-decomp",
+        "best_candidate_path": "/tmp/claude-0/s/141616764323/scratchpad/bound_round1/lagrangian-decomp/cand_dw.py",
+        "valid": true,
+        "invalid_count": 0,
+        "suspect_count": 0,
+        "closed_pct_by_arm": {
+          "seasonal:40:rw": 23.5,
+          "geolift:4": 28.29,
+          "geolift:6": 21.97,
+          "geolift:5": 22.99,
+          "geolift:15": 18.4,
+          "seasonal:60:ar1": 3.51,
+          "seasonal:60:rw": 3.09,
+          "seasonal:32:rw:3": 36.53,
+          "seasonal:36:rw:3": 21.05,
+          "geolift:4:3": 31.9,
+          "seasonal:40:rw:3": 4.98,
+          "seasonal:40:ar1:3": 13.71,
+          "seasonal:20:rw:4": 81.43
+        },
+        "max_seconds_per_arm": 45.7,
+        "validity_argument": "The candidate is a partial Lagrangian relaxation. It keeps the exact-cover rows of a market subset S as hard constraints and dualizes the other cover rows (pi_i for i not in S) and the row sum x >= k (sigma >= 0, clipped).\n\nClaim: for any design D (an exact cover of the markets by pool groups, |D| >= k) and any pi and sigma >= 0,\ncost(D) >= sum_{g in D} cost_lo_g\n = sum_{i notin S} pi_i + sigma k + sum_{g in D} r_g + sigma(|D| - k) - sum_{i notin S} pi_i (#{g in D : i in g} - 1),\nwhere r_g = cost_lo_g - sigma - sum_{i in g minus S} pi_i.\n- The last term is 0 because D covers each market exactly once.\n- sigma(|D| - k) >= 0.\n- Split D into D1, the groups that meet S, and D0, the groups inside the complement of S. The traces g ∩ S of D1 partition S exactly, so sum_{D1} r_g >= DP_S, the least sum of w(tau) over partitions of S into traces of size at most 2Q, where w(tau) = min r_g over groups whose trace is tau. A bitmask DP over 2^|S| computes DP_S exactly.\n- sum_{D0} r_g >= sum over all g inside the complement of S of min(0, r_g).\nSo bound(pi, sigma) = sum_{notin S} pi + sigma k + DP_S + negsum <= cost(D) for every design. It holds at any multipliers, so the column generation that picks them needs no rigour of its own.\n\nRounding: every operation that enters the value (r_g, the DP's additions and min, the negative sum, the sum of pi, sigma*k, the final total) is rounded down by dn(s) = fl(s) - (|fl(s)| 2^-51 + 2^-1074). In round to nearest the exact result is at least fl(s) - u|fl(s)|(1+u), and the subtraction's own rounding is at most u times its result; since 4u - u - u(1+4u) > 0, dn(s) <= exact. A subnormal sum is exact, and the eta term covers the underflow of the 2^-51 scaling. So the float returned is at most the exact Lagrangian value at those multipliers, which is at most opt.\n- If no cover of S exists, the DP gives inf. A NaN or inf value returns inst.root_bound.\n- The candidate returns max(L, value), and L is rigorous already.\n- It never reads opt_lo or opt_up. The S selection uses a restricted LP primal re-solved from inst.reduced_costs and cost, which bears on strength only, not on validity.\n\nGate: 0 invalid, 0 suspect and 0 errors on the 200 small panels. With S equal to every market on n <= 16, the bound there is the exact cover minimum with only sigma dualized. All 13 bench values are valid. The DP is a certificate in principle: an exact-arithmetic check needs the multipliers, the per-trace minima and the DP table. It is not yet written as a Fraction-checked certificate.",
+        "tried": [
+          {
+            "idea": "Partial Lagrangian keeping a random S's cover rows, evaluated at the root LP duals",
+            "result": "Closes exactly 0% for every S size from 8 to 20 on seasonal:40:rw (v - L is about 6e-13, rounding only). At the LP duals each S market can take its own crossing group with trace {i} at value about pi_i, so DP_S = sum pi_S. The multipliers have to move."
+          },
+          {
+            "idea": "Same relaxation, multipliers by subgradient (Polyak step with the optimum as an oracle target, exploration only), random S, seasonal:40:rw",
+            "result": "s=16 with random S at seed 1: 0.4%. s=18: 7.2%. s=20: 11.5% after 220 iterations at 1 s each, still creeping up. The result depends strongly on which S is drawn."
+          },
+          {
+            "idea": "S chosen as a dense cluster of the root LP's support (greedy on co-membership weight of positive-x groups)",
+            "result": "seasonal:40:rw by subgradient: s=16 gives 9.0% (random S: 0.4%), s=18 gives 13.2%, s=20 gives 23.2%. Choosing S well matters more than its size."
+          },
+          {
+            "idea": "Dantzig-Wolfe column generation for the same partial dual (master: convex combinations of S-cover patterns plus single groups inside the complement of S; pricing by the DP), with box stabilization and Wentges smoothing",
+            "result": "Converges to the partial dual's optimum, for example 9.89% at s=16 on seasonal:40:rw in about 60 iterations (2.9 s), against about 100 iterations unstabilized and 250 or more for the subgradient. This is the candidate's multiplier method."
+          },
+          {
+            "idea": "Soft S selection (co-membership weighted by exp(-rc/tau) over the 100n groups of smallest reduced cost, plus LP support)",
+            "result": "Worse: seasonal:40:rw:3 at s=16 gives 3.98% against 5.42% for the LP-support dense S; seasonal:60:ar1 at s=20 gives 4.1% against 5.4%."
+          },
+          {
+            "idea": "Seed market of the dense-S greedy varied, seasonal:40:rw:3, s=16",
+            "result": "5.4% (default seed), 5.65%, 7.73% and 7.73% (two seeds reach the same S). Trying several seeds is worth a couple of points of closure, but each run is about 40 to 100 s."
+          },
+          {
+            "idea": "Larger S without a time limit on the weak arms",
+            "result": "seasonal:40:rw:3: s=17 gives 6.71% (86 s), s=16 gives 5.42% (39 s). seasonal:60:ar1: s=20 gives 5.44% (77 s). The candidate's 45 s limit stops seasonal:60:* and 40:*:3 short of convergence (3.5% and 5.0% in the scored run)."
+          },
+          {
+            "idea": "Lagrangian decomposition (Guignard-Kim) over two copies keeping complementary blocks S1 and S2 = complement of S1, with a per-group cost split b_g, by sparse subgradient",
+            "result": "From the LP duals on seasonal:40:rw (s=20 each): 16.7% after 140 iterations at 2.3 s each, below the single dense-S20 bound's 23%. Started at the single-S1 optimum it never improved on it, and my parametrization coupled sigma badly to the groups inside S2. The bound is at least the stronger single bound in theory, but 1e5 to 4.6e6 multipliers do not converge at this budget."
+          },
+          {
+            "idea": "Lagrangian decomposition by DW (two convexity rows plus one coupling row per crossing group, box or big-M stabilization)",
+            "result": "geolift:4, s=16/16: the box version stalls at the single-S1 value 19.65% (master 24.8%, box-bound duals). Without the box the master runs from 3e5 down to 180 (in units of the gap) over 300 iterations without converging. Not usable at a node's budget."
+          },
+          {
+            "idea": "Time-block copies and the half-based formulation (considered, not built)",
+            "result": "Time-block copies that each keep the full design set have subproblems as hard as the original set partitioning problem (scalar cost per period). The bound is then either trivial (the integer optimum, unaffordable) or, with LP subproblems, equal to L. The half-based Lagrangian at Q=2 reduces to the matching polytope on halves, which the brief already records as odd-set cuts only. Neither was pursued."
+          },
+          {
+            "idea": "DP cost scaling (cover DP over 2^s, traces up to 2Q)",
+            "result": "Q=2: s=20 0.9 s, s=22 6.0 s. Q=3: s=16 0.19 s, s=17 0.56 s, s=18 1.5 s, s=20 14.5 s. Q=4: s=16 0.27 s, s=17 0.77 s. Per-iteration cost on the 4.6M-group arm is about 0.4 to 0.9 s (group pass plus DP plus master LP)."
+          }
+        ],
+        "assessment": "The direction works where the kept block is a large share of the arm, and it fails where it is not.\n\nScored with the official harness, one core:\n- The bound is valid on all 200 small panels and all 13 bench arms. Every arm finishes in under 46 s, so all are under 60 s.\n- The 2-point bar is met on 5 of the 9 seasonal arms:\n  - seasonal:40:rw closes 23.5% of the gap (3.48 points of 14.8)\n  - seasonal:32:rw:3 closes 36.5% (6.27 points)\n  - seasonal:36:rw:3 closes 21.1% (2.68 points)\n  - seasonal:40:ar1:3 closes 13.7% (2.72 points)\n  - seasonal:20:rw:4 closes 81.4% (25.7 points)\n- The geolift arms close 18 to 32% of their smaller gaps (1.5 to 2.1 points).\n- The bar is missed on the 60-market arms (3.5% and 3.1%, 0.43 and 0.29 points) and on seasonal:40:rw:3 (5.0%, 0.80 points).\n\nWhy it works: imposing integrality on an exact cover of a dense cluster of the LP support (16 to 20 markets) cuts off the LP's spread-out fractional weight inside that cluster. The pair LP and rank-1 cuts cannot do this. The gain depends on S: a dense S at 16 markets closes 9%, a random one 0.4%.\n\nThe limit is the 2^s DP. It caps s near 20 at Q=2, near 17 at Q=3 and near 16 at Q=4, so the kept share falls to a third at 60 markets, and closure drops to 3 to 5%. Longer runs only reach 5.4% at 60 markets and 6.7% (s=17) on 40:rw:3. Two routes might carry it to 2 points there, neither built:\n- a decomposition over several blocks whose multipliers converge, which my group-level subgradient and DW attempts did not do at this budget;\n- a cheaper exact pricing for larger S, for example a DP restricted to traces of near-zero reduced cost with a rigorous completion bound.\n\nFor the proof's tree, the bound at the root costs 25 to 45 s against a node budget well below that. Inside the tree it would need warm-started multipliers and S, and the DP rerun per node, so a per-node cost has to be measured before this gets near phase 3c.\n\nOn the user's question about books on QP methods: this direction needs none. It is LP, DP and Lagrangian duality. The references it rests on are Guignard and Kim (1987) on Lagrangian decomposition, Wentges (1997) on smoothing in column generation, Lübbecke and Desrosiers (2005) on column generation, and Frangioni on bundle methods if the decomposition multipliers are attempted again.\n\nFiles are in /tmp/claude-0/s/141616764323/scratchpad/bound_round1/lagrangian-decomp/:\n- the candidate is cand_dw.py, with kernels in pk.py, evaluation in lag.py, column generation in dw.py and S selection in lpx.py;\n- the decomposition attempts are dwdec.py and decomp.py;\n- the full score is in score_cand_dw.json."
+      },
+      "verdict": {
+        "refuted": false,
+        "reads_answer_key": false,
+        "rounding_rigorous": true,
+        "proof_gaps": "I found no gap that makes the bound invalid. The remaining weaknesses are these.\n(a) There is no exact-arithmetic certificate yet. Validity depends on the float code in pk.py, which is the step-by-step dn rounding. That code is sound, but no solver-checkable artifact is produced. I checked it myself against Fraction for 972 multiplier points.\n(b) The \"any multipliers\" claim fails at overflow. In group_pass, if r - pi[u] overflows to +inf, dn(+inf) = inf - inf = NaN. The tests `r < w[t]` and `r < 0` then quietly drop that group, and a dropped group can only raise the computed value. This needs |pi| near 1e308, which the LP duals never reach (they are on the scale of the costs), so it is unreachable in practice. A certificate checker should still reject non-finite intermediates instead of skipping them.\n(c) The proof assumes the design space is exact covers by the groups in inst.members, and that cost_lo is a rigorous lower bound per group. Both come from the harness: the pool is complete (enumerate_members) and the scorer's bounds are rigorous. If the library ever prunes the pool, this has to be restated.\n(d) A sigma of NaN becomes NaN through max(nan, 0), and a pattern with no cover gives inf. dw_bound then keeps best = inf or NaN, and the candidate falls back to L. This is safe, but one infeasible iteration silently costs all the strength.\n(e) The small gate (n <= 14) never exercises the proper-subset-S path the bench uses, because s = min(n, 20/17/16) equals n there. I tested that path separately.\nSteps I checked and found valid for every n, Q, k and any paths:\n- The cover-row identity uses exact cover.\n- sigma(|D| - k) >= 0 holds because sigma is clipped at 0 in evalS.\n- The D1 traces partition S. The cover DP fixes the lowest bit and enumerates every subset of the remaining bits of size up to 2Q-1, so it reaches every partition into traces of size <= 2Q.\n- Taking the minimum per trace and over the empty-trace groups is a valid relaxation.\n- pi on the rows of S never enters the value.\n- dn(fl(a+b)) <= a+b: 4u - u(1+4u) >= u(1+u). The scaling by 2^-51 is exact, and eta covers the subnormal case.\n- The DP min and addition are monotone in rounded-down inputs. sigma*k is rounded down.\n- Numba runs without fastmath, so there is no FMA contraction.",
+        "extra_small_count": 1920,
+        "extra_small_invalid": 0,
+        "rescored_closed_pct_by_arm": {
+          "seasonal:40:rw": 23.5,
+          "seasonal:60:ar1": 2.37,
+          "seasonal:60:rw": 1.54,
+          "seasonal:32:rw:3": 36.53,
+          "seasonal:36:rw:3": 21.05,
+          "seasonal:40:rw:3": 1.78,
+          "seasonal:40:ar1:3": 11.13,
+          "seasonal:20:rw:4": 81.43
+        },
+        "summary": "The candidate is not refuted. I found no invalid or suspect value and no error anywhere I looked.\n1. It does not read the optimum. It uses only n, Q, k, members, cost, cost_lo, pi, sigma, root_bound and reduced_costs. The last is used only to choose S. Nothing touches opt_lo or opt_up, records, the parquet file or any cache.\n2. The partial-Lagrangian argument holds step by step for general instances. The minor caveats are in proof_gaps: an unreachable overflow case, no certificate yet, and an assumption that the pool is complete.\n3. The rounding is on the safe side everywhere (dn after every add or subtract, sigma*k rounded down, monotone DP).\nTests run:\n- 1000 fresh small panels from bs.small_suite with seeds 11 and 22 (500 each): 0 invalid, 0 suspect, 0 errors.\n- 300 small instances, n 8 to 14, Q 2/3/4, k binding in about half: dw_bound run on a random proper subset S, which the standard gate never exercises, plus 900 evaluations at random multipliers perturbed by 0.01x to 1000x the cost scale. 0 invalid, 0 suspect. Of the 612 Fraction exact-arithmetic recomputations, none had the float above the exact Lagrangian value. The largest (value - opt_lo)/|opt_lo| was -2e-15, so the bound is tight but stays below opt_lo.\n- 360 adversarial instances built with bs._instance, each run through the full candidate and a partial-S dw_bound (720 evaluations): a shared level of 1e8 with differences of 1e-4, parallel paths at 1e6 levels with 1e-6 differences, a scale of 1e-150, a scale of 1e130, near-duplicate markets, and groups of four with pair sums cancelling to 1e-9. 0 invalid, 0 suspect, 0 errors, and 360 more Fraction checks all passed.\n4. Bench rescore, single-threaded. Closed % (seconds):\n- seasonal:40:rw: 23.50 (45.7)\n- seasonal:60:ar1: 2.37 (45.7)\n- seasonal:60:rw: 1.54 (45.3)\n- seasonal:32:rw:3: 36.53 (29.1)\n- seasonal:36:rw:3: 21.05 (38.5)\n- seasonal:40:rw:3: 1.78 (45.4)\n- seasonal:40:ar1:3: 11.13 (45.2)\n- seasonal:20:rw:4: 81.43 (9.5)\nThe four arms that finish before the time limit match the explorer exactly. The four that hit the 45 s wall-clock limit (CAND_TIME) come out lower than claimed: 2.37 vs 3.51, 1.54 vs 3.09, 1.78 vs 4.98, and 11.13 vs 13.71. My run shared the machine with the adversarial runs, so the claimed strength on those arms depends on the machine and is not reproducible. Each arm also costs 10 to 46 s, far beyond what a node of the proof's tree can pay. Neither point affects validity.\nOn the user's question about books: the proof needs no QP text. It rests on standard Lagrangian duality and the floating-point error model, which Higham's Accuracy and Stability of Numerical Algorithms (2nd ed.), chapter 2, already covers. Two references would help when this becomes a Fraction-checked certificate: Lübbecke and Desrosiers, \"Selected topics in column generation\" (Oper. Res. 2005), on stabilisation and valid dual bounds at any multipliers, and Neumaier and Shcherbina, \"Safe bounds in linear and mixed-integer programming\" (Math. Prog. 2004), for rigorous Lagrangian bounds.\nScripts and logs are in /tmp/claude-0/s/141616764323/scratchpad/bound_round1/verify-lagrangian-decomp/ (small.py, adv.py, scale.py, exactlag.py, bench.py, and the *.log files)."
+      }
+    },
+    {
+      "direction": "cancellation-cuts",
+      "report": {
+        "direction": "cancellation-cuts",
+        "best_candidate_path": "/tmp/claude-0/s/141616764323/scratchpad/bound_round1/cancellation-cuts/candidate_subset_closure.py",
+        "valid": true,
+        "invalid_count": 0,
+        "suspect_count": 0,
+        "max_seconds_per_arm": 83.5,
+        "closed_pct_by_arm": {
+          "seasonal:40:rw": 16.84,
+          "geolift:4": 31.85,
+          "geolift:6": 21.52,
+          "geolift:5": 20.59,
+          "geolift:15": 19.96,
+          "seasonal:60:ar1": 0,
+          "seasonal:60:rw": 2.74,
+          "seasonal:32:rw:3": 25.99,
+          "seasonal:36:rw:3": 14.47,
+          "geolift:4:3": 23.23,
+          "seasonal:40:rw:3": 4.95,
+          "seasonal:40:ar1:3": 8.31,
+          "seasonal:20:rw:4": 44.61
+        },
+        "validity_argument": "The family is the subset cut. Take a market subset S and any real weight w_G on each group G that meets S. In any design, the groups that meet S are disjoint, and their traces G∩S partition S. So for every design x, sum_{G meets S} w_G x_G >= d(S,w), where d(S,w) = min over partitions P of S into traces tau of sum_{tau in P} a_tau, and a_tau = min_{G: G∩S=tau} w_G. This holds for any w, so any rounding in w is harmless: the cut is valid for whatever doubles w holds. In the final candidate the coefficients are replaced by the trace minima a_{tau(G)}, which makes it a pure trace-polytope cut sum_tau a_tau y_tau >= d. d is computed exactly over every group of the pool by a bitmask DP over the 2^|S| subsets.\n\nThe DP rounds safely because float addition is monotone. The DP value is the minimum, over partitions, of left-to-right float sums of at most |S| terms. Each such sum is at least the exact sum minus gamma_|S| * |S| * max|a|, and that margin is subtracted, doubled for safety.\n\nThe bound is the Lagrangian of the column LP with this cut, at the LP's duals pi (cover rows, any sign), sigma >= 0 (the sum x >= k row) and mu >= 0 (the cut). It is computed over every group from cost_lo: L = sum pi + sigma k + mu d + sum_G min(0, c_lo_G - pi(G) - sigma - mu a_{tau(G)}). For any design, cost >= sum c_lo x >= this Lagrangian, because the cover rows hold with equality, sum x - k >= 0 and the cut's slack is >= 0. Each reduced cost is lowered by gamma_{W+6} times the sum of its absolute terms. The negative reduced costs are summed with Rump's bound, as in columns.lagrangian_bound. The total is formed in Fractions and rounded down. If the LP fails, the function returns inst.root_bound.\n\nThe multipliers come from a subgradient ascent of the Lagrangian that keeps S's cover rows hard. That ascent only chooses w and is not needed for validity. No opt_lo or opt_up is read; the ascent's target is best + 0.03|L|. On the small panels, |S| >= n makes the cut the exact cover DP with only the k row dualized. All 200 small panels came out valid with 0 suspect, so the margins put the bound below opt_lo.\n\nWhat the bound equals: at the ascent's optimum, the LP with the cut is at least the Lagrangian dual that keeps S's rows hard. That dual is the column LP plus every valid inequality of the trace-partition polytope of S: the full closure of cuts supported on S, of every rank, which contains subset-row and rank-1 cuts on S. It is not a certificate yet. The DP's optimal partition and the duals would have to be re-checked in rationals.",
+        "tried": [
+          {
+            "idea": "S-hard Lagrangian at the root duals, no re-optimization (pi fixed, rows of a random S kept exact)",
+            "result": "0.0% on seasonal:40:rw at |S| = 12 and 18: every market of S is covered by a support group that lies mostly outside S, with reduced cost about 0, so the trace partition costs nothing."
+          },
+          {
+            "idea": "S-hard Lagrangian with subgradient ascent on (pi outside S, sigma). This is the full closure of the cuts on S",
+            "result": "seasonal:40:rw, S grown along the root LP's support from market 0: 7.4% at |S| = 12, 14.3% at 16, 13.8% at 18, 16.8% at 20 (33 s, Polyak study run). At |S| = 16 from 8 different start markets: 0.0% to 14.2% (mostly 12 to 14%). With random S of 16: 0.0% in 4 of 4 trials. S must be nearly closed under the LP support."
+          },
+          {
+            "idea": "Size scaling of the closure (candidate code)",
+            "result": "seasonal:40:rw: 20.4% at |S| = 22 (3.02 points of gap, 79 s). seasonal:60:rw at |S| = 20: 2.7 to 2.8% (0.25 points) whatever the start market, and 0.0% with the first, weaker ascent. seasonal:60:ar1: 0.0%. The gain depends on |S|/n and is negligible below about 1/3 of the arm, so at 120 markets, with a DP limit near |S| = 22, it is about 0."
+          },
+          {
+            "idea": "Cost-shaped cuts from several subsets added to the LP together (each cut's weights from the S-hard ascent at the master's current duals, costs shifted by the earlier cuts)",
+            "result": "With group-wise weights w_G = c'_G - pi(G minus S) - sigma, cuts after the first close 0.0%: the first cut flattens the shifted cost of every group meeting S0. Subsets grown from the post-cut LP x close 0% even on their own."
+          },
+          {
+            "idea": "Trace-polytope form of the same cuts (coefficients a_tau = trace minimum), several subsets grown from the root x",
+            "result": "Second and third cuts at |S| = 16 add 0.3 points of closure (12.95% to 13.23%). At |S| = 20, three cuts give the same 16.84% as one. The closures of different subsets overlap almost entirely, so cuts on market subsets do not add up."
+          },
+          {
+            "idea": "Dantzig-Wolfe master that convexifies the partitions of each S (all-trace rows, partitions priced by DP)",
+            "result": "Abandoned. It is primal degenerate: the restricted master stuck at 4.3121 for 280 rounds, one partition added per round, while the Lagrangian bound oscillated below L. That LP value is an upper estimate, not a bound."
+          },
+          {
+            "idea": "Final candidate: one trace cut, |S| = 20 / 16 / 14 for Q = 2 / 3 / 4, master over groups with root rc < 0.3|L| plus the seed design, 300 ascent steps, rigorous Lagrangian over the full pool",
+            "result": "Official score: valid; 0 invalid, 0 suspect, 0 errors on 200 small panels; every bench arm valid. Points of gap closed: seasonal 40:rw 2.49, 60:ar1 0.00, 60:rw 0.25, 32:rw:3 4.46, 36:rw:3 1.84, 40:rw:3 0.80, 40:ar1:3 1.65, 20:rw:4 14.1; geolift 1.5 to 1.84. Time: 0.5 to 29 s on the seasonal arms (14.4 s on the 4.6M-group arm), but 72 to 84 s on the geolift arms, where the 0.3|L| threshold admits half the pool into the master LP. A row cap would fix that."
+          }
+        ],
+        "assessment": "The direction gives a valid bound, but it cannot reach the bar where it matters. The strongest cut is the full closure of the cover-row inequalities on one market subset S: every rank, cost-shaped, solved exactly by a bitmask DP. It reaches 2 points of gap on 3 of the 8 seasonal arms (40:rw 2.49, 32:rw:3 4.46, 20:rw:4 14.1). It misses on the rest (36:rw:3 1.84, 40:ar1:3 1.65, 40:rw:3 0.80, 60:rw 0.25, 60:ar1 0.00).\n\nThree findings say why this does not scale:\n1. The gain depends on S covering a large share of the arm. It is 0 for random subsets, about 3% at |S|/n = 1/3 on 60 markets, and 17 to 20% at |S|/n = 1/2 on 40 markets.\n2. Closures of different subsets barely add up: +0.3 points of closure for a second and third subset, and 0 at |S| = 20.\n3. The exact trace DP is limited to about |S| = 22 at Q = 2 and 16 at Q = 3.\n\nSo at 60 markets and above, including the 120-market target, it closes about 0. The gap is not local to any subset that a cover-row cut, of any rank, can see. That extends the rank-1 and subset-row negative result to every rank on subsets of up to half the arm.\n\nWhat remains open in this direction: cut families whose coefficients depend on the paths themselves (the near-equal-sum structure), not on which markets the groups cover. Every cover-row cut on a subset, of any rank, is in the closure measured here. This study did not measure path-dependent cuts. A per-node cost of one DP over 2^20 states would also be heavy inside the tree."
+      },
+      "verdict": {
+        "refuted": true,
+        "reads_answer_key": false,
+        "rounding_rigorous": true,
+        "proof_gaps": "The bound's mathematics holds, and so does its rounding. The candidate is refuted on robustness only: it raises on a legal class of instances, and the harness counts a raise as a failed gate (valid=False). No value it returned was invalid.\n\n(a) The crash. _Master.solve scales the costs by 1/max(|root_bound|, 1e-300) and catches only AssertionError. When the root bound is at or near 0 but the group costs are not, the scaled costs overflow to inf. That happens when some design has near-zero cost, for example two halves that are near-duplicates of each other (Y2 = Y1 + 1e-7 noise, scale 1e5). linprog then raises ValueError ('c must not contain values inf'), which escapes. The claim \"if the LP fails, the function returns inst.root_bound\" is therefore false. In my adversarial set, all 27 'parallel' instances (Q=2,3,4) crash, and zero_run.py reproduces it at n=8 with root_bound=-1e-323 and opt about 7e-14. The fix: scale by max|cost_lo| (or a nonzero norm) and catch Exception.\n\n(b) Gaps in the proof that do not break it:\n- The cut is valid only because inst.members is the complete pool of every group of size 2..2Q, and a design is an exact cover over that pool. That is true in the harness. In a solver node it would need the same premise.\n- The DP returns 1e300 when S has no trace partition. With the full pool, S always has one.\n- s1 - |s1|U under-covers fsum's half-ulp when s1 is subnormal. The ETA terms in e2 absorb that.\n- err is itself a float sum and may be rounded down. The gamma count W+4+2R exceeds the W+2+2R roundings actually performed, and that slack covers it.\n- d - margin is rounded to nearest. The doubled margin covers it.\n- The master's cut uses d over master rows only. That value can be too large, so the master LP can come out infeasible (AssertionError, then the root fallback). It never enters the bound, because _final recomputes d over every group with its rounding bounded.\n\n(c) The strength claim is not a validity issue and was not checked exactly. The claim is that the ascent optimum equals the column LP plus the full closure on S. The final value is the LP-with-cut's Lagrangian at duals from a restricted row set, so it can sit below the LP value. On seasonal:60:ar1 it falls to the root bound (0% closed).\n\n(d) The small suite never exercises |S| < n, where replacing a group's weight by the minimum over groups with the same trace matters, because n <= 12 <= s there. I covered that case separately (s=4 and 6, below).",
+        "summary": "Verdict: refuted=true, but only because the candidate crashes on one legal kind of instance. Every bound value it returned was valid, and the floating-point rounding is rigorous.\n\n1. Answer key. It does not read opt_lo or opt_up. candidate_subset_closure.py, cand_cuts.py and the parts of cand_shard.py it imports touch only these fields: members, cost_lo, reduced_costs, root_bound, n, Q, k (cand_shard's unused paths also read pi, sigma and cost). There is no getattr, vars, dataclass-fields access, parquet read or pickle read.\n\n2. Mathematics. The argument is sound. The groups of an exact cover that meet S have disjoint traces whose union is S, so sum_tau a_tau y_tau >= d for any weights. The Lagrangian holds for any x in [0,1] with the cover rows at equality, any pi, sigma >= 0 and mu >= 0. The premises are the complete pool and exact covers.\n\n3. Rounding. The DP's monotone float argument is correct: DP - err <= fl(P_exact) - err <= exact d. Every other rounding is safe or bounded.\n- I recomputed the Lagrangian in exact rationals at the candidate's own multipliers and cut coefficients: an exact bitmask DP plus Fraction reduced costs. The float bound never exceeded it: 0 of 300 cases on the fresh suite, 0 of 600 with |S| < n (s=4 and 6), and 0 of 342 non-crashing adversarial runs. The adversarial panels were 1e8 levels with 1e-6 differences, rank-1 paths with near-identical markets, scales of 1e-150 and 1e140, i.i.d. data, Q=2,3,4, and binding k.\n- The flaw: with near-duplicate halves the root bound is about 0 while the costs are not. Then c/root_bound overflows and linprog raises an uncaught ValueError, so the \"returns root_bound if the LP fails\" claim is false. The harness marks a raise as invalid. Fix: scale by max|cost_lo| and catch Exception.\n\n4. Fresh small panels, small_suite(1000, seed=12345): 0 invalid, 0 suspect, 0 errors in 43 s. Mean share of the root gap closed: 75% (with S = all markets the cut is close to exact).\n- The |S| < n check on small_suite(300, seed=99) at s=4 and 6 (600 runs): 0 invalid, 0 suspect.\n- The 495 adversarial runs (the 165 instances above, each run three ways): 0 invalid, 0 suspect, but 153 raised. Those are 81 ValueErrors (the 27 'parallel' instances times 3 modes) and 72 AssertionErrors from the s<n test modes on the 1e140 instances; the candidate itself catches the AssertionErrors.\n\n5. Seasonal re-score. My numbers reproduce the claims to 2 decimals. Closed % and seconds per arm:\n\n| Arm | Closed % | Seconds |\n|---|---|---|\n| seasonal:40:rw | 16.84 | 16.3 |\n| seasonal:60:ar1 | 0.00 | 13.8 |\n| seasonal:60:rw | 2.74 | 24.9 |\n| seasonal:32:rw:3 | 25.99 | 9.3 |\n| seasonal:36:rw:3 | 14.47 | 9.8 |\n| seasonal:40:rw:3 | 4.95 | 14.8 |\n| seasonal:40:ar1:3 | 8.31 | 8.6 |\n| seasonal:20:rw:4 | 44.61 | 0.7 |\n\n- On seasonal:60:ar1 the final bound equals the root bound. The rigorous Lagrangian at the duals falls below the root bound, so the max() returns the root bound.\n- Every arm is valid. At 9 to 25 s an arm, this is far beyond what a node of the proof's tree can pay, so it is a root-only bound for now.\n\nOn the user's question: this check needed no QP books. It rests on Higham's gamma_n summation bounds and Rump's bound, which the code already uses.\n\nAll scripts and logs are in /tmp/claude-0/s/141616764323/scratchpad/bound_round1/verify-cancellation-cuts/: common_v.py (the exact rational checker), small_run.py with small_12345.log, small_sub.py, adv_run.py with adv.log, zero_run.py (the crash), and bench_run.py with bench.log and bench_scores.json.",
+        "rescored_closed_pct_by_arm": {
+          "seasonal:40:rw": 16.84,
+          "seasonal:60:ar1": 0,
+          "seasonal:60:rw": 2.74,
+          "seasonal:32:rw:3": 25.99,
+          "seasonal:36:rw:3": 14.47,
+          "seasonal:40:rw:3": 4.95,
+          "seasonal:40:ar1:3": 8.31,
+          "seasonal:20:rw:4": 44.61
+        },
+        "extra_small_count": 1000,
+        "extra_small_invalid": 0
+      }
+    },
+    {
+      "direction": "partition-theory",
+      "report": {
+        "direction": "partition-theory",
+        "best_candidate_path": "/tmp/claude-0/s/141616764323/scratchpad/bound_round1/partition-theory/spectral_max.py",
+        "valid": true,
+        "closed_pct_by_arm": {
+          "seasonal:40:rw": 0,
+          "geolift:4": 0,
+          "geolift:6": 0,
+          "geolift:5": 0,
+          "geolift:15": 0,
+          "seasonal:60:ar1": 0,
+          "seasonal:60:rw": 0,
+          "seasonal:32:rw:3": 0,
+          "seasonal:36:rw:3": 0,
+          "geolift:4:3": 0,
+          "seasonal:40:rw:3": 0,
+          "seasonal:40:ar1:3": 0,
+          "seasonal:20:rw:4": 0
+        },
+        "invalid_count": 0,
+        "suspect_count": 0,
+        "max_seconds_per_arm": 0.001,
+        "validity_argument": "spectral.py (the bound part of spectral_max.py). A design with K groups costs sum_g ||A^T c_g||^2, where c_g is +1/p_g on half a, -1/q_g on half b and 0 elsewhere. I checked this against inst.cost to 1e-15. The c_g have disjoint supports and each sums to zero, so u_g = c_g/||c_g|| form an orthonormal set of K vectors in V = 1^perp in R^n. The cost is then sum_g w_g u_g^T G u_g, with G = AA^T and w_g = 1/p_g + 1/q_g >= wmin(m_g) = 1/floor(m/2) + 1/ceil(m/2) (p, q <= Q). For weights w >= 0, the minimum of sum_i w_i u_i^T G u_i over orthonormal sets in V is sum_i w_i(descending) lambda_i(ascending), where lambda are G's eigenvalues on V (Ky Fan / rearrangement). G is PSD on V, so replacing w_g by the smaller wmin(m_g) only lowers that value. A DP over K >= k and over the multisets of group sizes covering n takes the minimum over every design shape, so the result is <= every design's cost. Rounding: the eigenvalues come from eigvalsh(B^T A A^T B) with B the Helmert basis of V. Each one is lowered by 1e-9 ||A||_F^2 and clipped at 0. That margin is several orders above the O(n u ||A||_F^2) backward error of forming the product and of the symmetric eigensolver (Weyl), so the eigenvalues used sit below the exact ones; the final sum is also multiplied by 1 - 1e-12. spectral_max returns max(inst.root_bound, spectral), a maximum of two valid lower bounds. Gate result: 0 invalid, 0 suspect, 0 errors on 200 small panels and on all 13 bench arms. The candidate does not read opt_lo or opt_up.",
+        "tried": [
+          {
+            "idea": "Ky Fan spectral bound with size-dependent weights (spectral.py): the smallest-singular-value item of the brief. It is the only non-decomposable deterministic bound that the discrepancy and number-partitioning literature gives for one specific instance.",
+            "result": "Valid (0 invalid on 200 small panels plus 13 bench arms), under 1 ms per arm. Far below L everywhere. As a share of the optimum it is about 2% on seasonal:40:rw, 9% on geolift:4 and on seasonal:20:rw:4, and 0 on seasonal:60:* (n=60 > T=42, so G is rank-deficient on 1^perp). In gap-closed terms: -1.9 (seasonal:20:rw:4) to -14.7 (geolift:4) times the root gap. On the small suite the median bound/opt is 0.044 (rw), 0.041 (ar1), 0.661 (iid, n=6..12 against T=24: the full-rank regime with small n/T, its best case) and 0.000 (level). It exceeded L on 0 of 200 small instances and 0 of 13 bench arms. Reason: the LP point Z = sum_g x_g c_g c_g^T satisfies 0 <= Z <= 2I (v^T Z v <= sum x_g ||c_g||^2 ||v_g||^2 <= 2||v||^2), Z1 = 0 and tr(GZ) = LP value. Every spectral relaxation built on such convex eigenvalue constraints therefore admits the LP point, so it cannot exceed the LP (the same mechanism as the SDP negative in phase 3b). Spectral relaxations are weakest exactly in the low-rank regime where the panels live: seasonal arms hold 99.9% of their energy in 3 components, geolift 86-90% in one."
+          },
+          {
+            "idea": "max(L, spectral) and a spectral constraint added to the LP",
+            "result": "max = L on every arm, 0.0% closed. As a constraint, the eigenvalue inequalities v^T Z v <= 2||v||^2 and Z1 = 0 already hold at every LP point (above), so they cut nothing. The lower-side constraint (rank Z <= n/2) is nonconvex. Its convex hull is the Ky Fan set, which contains the LP point. A Lagrangian-spectral hybrid (write pi(g)+sigma <= c_g^T M c_g with diagonal M and bound sum c^T (G-M) c spectrally) needs M about 4*diag(pi) for groups of four. That makes G - M strongly indefinite, so the spectral term is very negative. Not pursued past the algebra."
+          },
+          {
+            "idea": "Split by subspace and use the vector-partitioning structure directly: cost_g >= min_s ||P_perp r_s||^2 + min_s ||P_U r_s||^2, so opt >= LP(cost on U^perp) + exact opt(cost on U), with U the top-d principal subspace. The low-dimensional number-partitioning part is solved exactly, where the LP is weakest.",
+            "result": "Small panels (n=6..12, brute force, exact HiGHS LP): beats the LP on 16 of 60. On the 'level' kind (one dominant shared factor) it reaches 0.99 of opt against L/opt = 0.54. On rw panels it gains only at n=6 (median +0.15 of opt); from n >= 7 it loses (median -0.003), and on iid it loses 0.02 to 0.15. Bench: exact opt on the top-d projection, by solve_exact on the projected data, comes out 10x to 1000x smaller than the LP mass lost from the residual part. Root bound L minus LP(residual), against opt on the projection: seasonal:20:rw:4 at d=1, 0.110 against 7e-8; at d=2, 0.248 against 0.0052; at d=3, 0.325 against 0.036. seasonal:40:rw at d=1, 1.635 against 0.00024; at d=2, 2.413 against 0.275. geolift:4 at d=1, 1.20e7 against 4.2e5; at d=2, 1.70e7 against 1.67e6. Each case took under 1 s. In 1 to 3 dimensions, 20+ markets cancel almost perfectly (the easy phase of number partitioning), so the optimum's cost lives in the noise directions, where exact solution is the original problem. The large-margin cases (n=6, one dominant factor) are small-n artefacts."
+          },
+          {
+            "idea": "Vector Karmarkar-Karp / complete-KK bound, and counting/volume arguments over the finitely many designs",
+            "result": "Not implementable as an instance bound. KK differencing is a heuristic, so it gives upper bounds. Complete KK's only pruning bound (largest >= sum of the rest) is per group: it is decomposable and dominated by the exact group costs the LP already has. Counting/volume (union bound over about 10^30 designs against a chi-square small-ball probability with K*T/2 degrees of freedom) predicts the optimum sits near the typical design cost in the noise directions. But it is a statement about random data, not a deterministic bound for a given panel: an adversarial panel can cancel exactly. Discrepancy results (Spencer, Banaszczyk, Barany-Grinberg, Steinitz) give existence of good partitions (upper bounds). The Lovasz-Spencer-Vesztergombi determinant lower bound concerns hereditary discrepancy, not the discrepancy of one fixed vector set. Any bound that is a sum of per-group or per-market lower bounds is dominated by the column LP, because the LP has every group's exact cost."
+          }
+        ],
+        "assessment": "This direction is exhausted with a negative result, and it cannot reach 2 points of gap on the seasonal arms.\n\n1. Every deterministic instance bound I found in partition and discrepancy theory is one of two kinds. Either it is decomposable over groups, and so dominated by the column LP with exact group costs. Or it is spectral (Ky Fan on 1^perp), and the LP point satisfies its convex constraints, so it is at most the LP value. Measured, the spectral bound is 0 to 9% of the optimum on the bench against 68 to 94% for L, and it never exceeded L on any of 213 instances. Its best regime is few markets per period dimension (iid, n/T <= 0.5: 66% of opt), and even there it stays below L.\n\n2. Theory on the structure that makes the LP weak (vector number partitioning) is typical-case or existential: discrepancy upper bounds, the random-NPP phase transition, counting. It yields no certificate for a given panel.\n\n3. The one non-decomposable construction that did beat the LP on some instances was the subspace split: LP on the residual plus the exact optimum on the top-d principal subspace. It wins only with very few markets (n <= 6) or one dominant shared factor (the 'level' kind, 0.99 of opt against L at 0.54). On the bench it falls 1 to 3 orders of magnitude short, because 20 to 60 markets cancel nearly perfectly in the 1 to 3 dominant dimensions. Most of the optimum's cost, and the whole LP gap, sits in the roughly 39 noise dimensions, where a lower bound is as hard as the original problem.\n\nSo the gap is a high-dimensional effect in the noise subspace: the LP picks lucky low-chi-square groups fractionally, and they conflict integrally. Bounds there have to be combinatorial (cuts, other dualized row sets), not geometric. No further books are needed for this direction: the relevant theory (Spencer; Bansal; Mertens; Borgs-Chayes-Pittel; Kojic 2010) was checked at the level of what kind of bound it can give, and none gives an instance lower bound above the LP. A QP text would not change that, because the QP/SDP relaxations are the convex objects already shown to be dominated."
+      },
+      "verdict": null
+    },
+    {
+      "direction": "dual-strengthening",
+      "report": {
+        "direction": "dual-strengthening",
+        "best_candidate_path": "/tmp/claude-0/s/141616764323/scratchpad/bound_round1/dual-strengthening/best.py",
+        "valid": true,
+        "closed_pct_by_arm": {
+          "seasonal:40:rw": 6.3,
+          "geolift:4": 74.94,
+          "geolift:6": 63.75,
+          "geolift:5": 60.54,
+          "geolift:15": 68.9,
+          "seasonal:60:ar1": 5.63,
+          "seasonal:60:rw": 11.46,
+          "seasonal:32:rw:3": 5.34,
+          "seasonal:36:rw:3": 9.05,
+          "geolift:4:3": 19.39,
+          "seasonal:40:rw:3": 5.87,
+          "seasonal:40:ar1:3": 9.72,
+          "seasonal:20:rw:4": 47.85
+        },
+        "invalid_count": 0,
+        "suspect_count": 0,
+        "max_seconds_per_arm": 40.6,
+        "validity_argument": "The candidate never reads opt_lo or opt_up. It returns max(L, min(U, B_surv)). Score JSON: /tmp/claude-0/s/141616764323/scratchpad/bound_round1/dual-strengthening/score_best.json, with 0 invalid, 0 suspect and 0 errors on 200 small panels plus 13 bench arms. In that scored run geolift:6 came out at 0% because start_design found no design there and the candidate fell back to L. I then patched surv.py to fall back to the full-pool profile bound instead. I re-checked that arm alone after the patch (63.75%, valid), but did not re-run the 200-panel gate on the patched file.\n\n(1) U and the survivors. U is the exact Fraction sum of cost_up over a design from cover.start_design, a heuristic over the root's reduced costs, so U is at least opt. Every design x satisfies c.x = sum pi + sigma*sum x + rc.x >= L + rc_G for any group G in x with rc_G > 0, because the other terms are at least the sum of the negative reduced costs. So a design containing a group with rc_G > U - L costs more than U, and the optimum uses only survivors. The kept set is rc <= up(U - L)*(1 + 1e-12); keeping too many is always safe. Any valid lower bound B on survivor-only designs is therefore at most opt. min(U_down, B) also covers B = inf, which means no survivor design exists.\n\n(2) Size-profile Lagrangian (profile_lag.py). Every design has a size profile P = (n_2..n_2Q) with sum s*n_s = n and sum n_s >= k, and the set of such P is finite and enumerated. For multipliers pi and per-size sigma_s of either sign, c.x = sum pi + sum_s sigma_s n_s + rc.x, with rc_G = c_G - pi(G) - sigma_|G|. So B_j(P) = sum pi + sigma_j.P + sum min(rc, 0) bounds every design with profile P, and min over P of max over j of B_j(P) bounds every design. The multiplier sets are the root's (sigma_s = sigma) plus the duals of LPs with the size rows fixed to the profile whose current bound is lowest. Artificial columns in the restricted master only shape the duals; they do not enter the bound.\n\n(3) Cluster trace-cover Lagrangian (cluster_lag.py). For any market subset S_j, a design's groups intersected with S_j form an exact cover of S_j by traces of at most 2Q markets that occur in the pool. With free multipliers mu_j on the traces, c.x >= sum pi + k*sigma + sum_j D_j + sum min(rc, 0), where D_j is the least mu_j-sum over exact trace covers of S_j (an exact DP over 2^|S_j| masks) and rc_G = c_G - pi(G) - sigma - sum_j mu_j[G & S_j]. This holds for any multipliers, and the clusters may overlap.\n\n(4) Rounding.\n- mu is rounded to a dyadic grid h = 2^(E-45), with E the binary exponent of max|mu|. Every DP sum (at most 14 terms) and every group's mu-sum (at most 2Q terms) is then exact in doubles. Traces that never occur are set to +inf.\n- Shifted costs cost_lo - mu_sum, and cost_lo - sigma_|G| in the profile bound, are formed with one rounding and moved down one ulp with nextafter. That gives a true lower bound, including at a binade edge.\n- The reduced costs come from columns._rc_lower on those shifted lower costs.\n- pi is summed with math.fsum less |s| times u. The negative reduced costs are summed with Rump's bound, exactly as columns.lagrangian_bound does.\n- The sigma, D and total terms are added in Fractions and rounded down with columns._down.\n\nThe gate can only refute a bound, not prove it. A library version still needs the per-instance certificate: the multipliers, the profile set and the DP values, all checkable in exact arithmetic.",
+        "tried": [
+          {
+            "idea": "(b) One bound per group count m: the LP with sum x = m, minimized over integer m >= k (the LP value is convex in m, so only floor and ceil of m* matter).",
+            "result": "Exactly 0 on every seasonal arm, provably. On all seven seasonal arms the k row binds (sigma > 0), so m* = k is already an integer and LP(=k) is the root LP. On the four geolift Q=2 arms sigma = 0 and the LP's sum x is 8.25. LP(=8) closes 74.9, 63.8, 60.5 and 68.9% of the gap (4.3 to 5.6 points), and LP(=9) is already above the optimum."
+          },
+          {
+            "idea": "(b, refined) Fix the whole size profile (n_2..n_2Q) instead of only m. The profiles are enumerated, and LPs are solved lazily for the profile whose current bound is lowest, giving min over P of max over j of B_j(P) (profile_lag.py; scored alone: /tmp/claude-0/s/141616764323/scratchpad/bound_round1/dual-strengthening/score_profile.json).",
+            "result": "Valid: 0 invalid out of 200. Closed: geolift Q=2 60.5 to 74.9%; seasonal:20:rw:4 16.6% (5.25 points); seasonal:32:rw:3 5.3%; seasonal:40:rw:3 5.9%; geolift:4:3 2.5%. Zero on seasonal Q=2 at 40 and 60 markets, where m = k = n/4 forces every group to size 4 and the root LP already holds only 4-groups. Zero on 36:rw:3 (k=6, all groups of 6) and on 40:ar1:3 (the root LP's size mass happens to match an integer profile). It takes at most 0.7 s on the 4.6M-group arms."
+          },
+          {
+            "idea": "(a) Keep each cluster's exact-cover structure in the subproblem: the column LP plus, for each market cluster, the convex hull of the cluster's exact trace covers. Solved by column generation on both groups and covers (cover pricing is an exact 3^s DP), with Wentges smoothing at alpha 0.7. Clusters come from a greedy partition by co-occurrence in the LP support.",
+            "result": "On seasonal:40:rw: 4 clusters of 10 close 9.7% (1.44 points), converged, in 12.5 s with smoothing (38 s without). Clusters of 8 close 6.2% in 1.7 s. A cluster of 14 does not converge in 600 s (master still above the optimum). Two overlapping partitions of 10 reach master 4.257 and Lagrangian 4.222 after 400 s, so they close at most 12.7% (1.9 points). Three partitions, and four partitions of 8, do not converge in 400 s. Elsewhere: seasonal:32:rw:3 4.9% in 18 s; seasonal:60:ar1 with clusters of 8, 2.7% in 6 s. On small panels, a cluster as large as the arm is exact (100% closed); clusters of 6 on n = 6 to 12 close 58%."
+          },
+          {
+            "idea": "(c) Reduced-cost fixing to a fixed point, with my own UB from cover.start_design, then re-solving the LP over the survivors with implied fixings.",
+            "result": "0, provably and as measured. Fixing removes only groups with rc > UB - L > 0. The root LP optimum's support has rc = 0, stays feasible, and is still optimal, so the LP value cannot change. Implied fixing (a group survives only if every market outside it has a surviving group disjoint from it) removed 0 groups on seasonal:40:rw (3,197 survivors of 102,050, median 337 per market) and on seasonal:32:rw:3 (6,676 of 1.15M survivors)."
+          },
+          {
+            "idea": "(c) combined with (a): run the cluster relaxation over the survivors only. Only the traces that occur among survivors are available, so the cluster covers are tighter. The bound is max(L, min(U, max(profile, cluster))) (surv.py, best.py; scored: score_best.json).",
+            "result": "Valid on all 200 small panels and 13 arms, 0 suspect. Closed (points): seasonal:20:rw:4 47.9% (15.1), the largest gain; geolift:4:3 19.4% (1.27); seasonal:40:ar1:3 9.7% (1.93); seasonal:60:rw 11.5% (1.06); seasonal:36:rw:3 9.1% (1.15); seasonal:40:rw 6.3% (0.93); seasonal:60:ar1 5.6% (0.69); seasonal:32:rw:3 5.3% (0.92); seasonal:40:rw:3 5.9% (0.94); geolift Q=2 as for the profile bound. Slowest arm 40.6 s (seasonal:40:rw:3, where the time budget stopped column generation). On seasonal:40:rw the restricted cluster run stopped at 1.7 s with 6.3%, below the 9.7% the full-pool run reached. This is unexplained: the restricted relaxation should be at least as strong, so its column generation probably stopped early."
+          },
+          {
+            "idea": "(a) The subproblem that keeps only the cardinality and size-sum knapsack rows, sum x = m and sum |G| x = n.",
+            "result": "Not built. It adds nothing beyond (b): those two rows already hold for the LP point, and the integer hull of the two-row knapsack differs from the LP only at vertices with two fractional entries."
+          }
+        ],
+        "assessment": "This direction has one real result and one structural limit.\n\nThe real result is the size-profile bound. It is cheap (under 1 s on 4.6M groups), easy to certify, and closes large shares where the root LP mixes group sizes: 61 to 75% of the gap on the four geolift Q=2 arms (4.3 to 5.6 points) and 17% on 20:rw:4. Combined with the survivor-restricted cluster bound, 20:rw:4 reaches 48% (15 points).\n\nThe structural limit is that on seasonal Q=2 arms with n divisible by 2Q, and on 36:rw:3, the k row binds with every group at size 2Q. There the profile and group-count bounds give exactly 0, and reduced-cost fixing gives exactly 0. Only the cluster trace-cover relaxation moves those arms: about 6 to 11% of the gap, 0.7 to 1.4 points with one partition. Two overlapping partitions on 40:rw are bounded above at 12.7% (1.9 points) and did not converge within 400 s.\n\nAgainst the bar of 2 points on the seasonal arms, nothing reaches it except 20:rw:4 (15.1). The best measured on the other six seasonal arms is 1.93 points (40:ar1:3), with 0.7 to 1.2 on the rest. Reaching 2 points on seasonal Q=2 would need overlapping clusters of about 12 or more with much better-converging column generation, or a tighter dual method, and those runs tail off badly already at 100k groups.\n\nRecommended next steps:\n- Put the profile bound into the root and node bound. It is free, rigorous, and decisive on the geolift and Q=4 arms, and it gives a gain on any arm whose root LP is fractional in group sizes.\n- Treat cluster trace-cover columns as a slow 5 to 10% lever, not as the gap-closer.\n- An unexplained point to follow up: the survivor-restricted cluster run on seasonal:40:rw gave less (6.3%) than the full-pool run (9.7%), so it probably stopped early.\n\nOn the user's question about books: none are needed for this direction. The methods are standard Lagrangian decomposition (Geoffrion 1974; Guignard and Kim 1987) and Wentges (1997) dual smoothing. A reference on stabilized column generation and dual-optimal inequalities would help push the cluster relaxation further. A QP text would not, because the subproblems here are combinatorial covers, not quadratic programs."
+      },
+      "verdict": {
+        "refuted": true,
+        "reads_answer_key": false,
+        "rounding_rigorous": true,
+        "proof_gaps": "No gap in the lower-bound argument. Every flaw found makes the candidate raise an exception. None makes it return a value above the optimum.\n\n(a) The artificial-column cost is not scale-invariant. surv.bound passes art_cost = 4*float(U) + 1.0. When costs are well below 1, the \"+1.0\" dominates. After mip._cost_scale it becomes about 1/cost-scale (for example 1e28 when U is about 1e-28), and HiGHS returns kUnknown or kSolveError. profile_lag and cluster_lag then raise RuntimeError (\"profile LP: ...\" or \"master: ...\"). On scaled Gaussian panels, about half of all instances raise at every scale from 1e-10 down to 1e-160 (path scale; costs scale with its square). No instance raises at scale 1 or above. Replacing \"+1.0\" with \"+max|cost|\" removes every one of these errors, and the results stay valid. The harness counts an error as a failure (valid=False). The 200-panel gate missed this because small_suite's costs are O(1) or larger.\n\n(b) Near overflow, with costs around 1e306-1e307, it raises on NaN or inf Fractions and fsum overflow. The library's own root LP also fails there, so this case is marginal.\n\n(c) Two points weaken what the gate shows, without being flaws in the bound.\n- The returned value is max(L, min(U_down, B)), and U is at least opt_up. An invalid B would therefore be capped to about opt_up, and the gate would report it as suspect, not invalid. So I checked B_profile and B_cluster against opt_up and opt_lo on their own: all valid.\n- start_design found a design on every small panel I ran, so the suite never runs the no-design fallback. I forced the fallback on 300 panels: all valid.\n\n(d) Stated assumptions the proof uses implicitly:\n- Step 1 needs sigma clipped to at least 0 and sum x >= k.\n- inst.reduced_costs and root_bound must come from the same duals, through lagrangian_bound. Both root_lp and restore guarantee this.\n- DP exactness needs cluster size times 2^45 h to stay below 2^53 h, which holds for cluster sizes up to 256. The 1e-300 floor on max|mu| stops the grid step h from underflowing to 0.\n\n(e) The result depends on a wall-clock budget. seasonal:40:rw:3 hits CL_BUDGET = 40 s, so its bound depends on machine speed. It still reproduced bit for bit here.",
+        "summary": "I found no case where the bound exceeds the optimum. I set refuted=true only because the candidate raises on small-scale panels; the validity argument itself holds.\n\n1. Answer key: the candidate does not read it. A grep of best.py, surv.py, profile_lag.py and cluster_lag.py finds no use of opt_lo or opt_up and no getattr, vars, parquet or file reads. cover.start_design and search see only the pool and the root LP. dataclasses.replace copies the opt fields into the restricted instance, but nothing reads them.\n\n2. Mathematics: every step checks out for any n, Q, k and paths.\n- Survivor restriction: any design with a group of reduced cost above U - L costs at least L + rc_G, which is more than U, which is at least opt. This needs sigma >= 0 and sum x >= k.\n- Size-profile identity: c.x = sum pi + sum_s sigma_s n_s + rc.x holds exactly, with sigma_s of either sign, because each profile fixes n_s. The profile set enumerates every design.\n- Trace cover: the traces of a design's groups on S_j form an exact cover of S_j by traces that occur in the pool. A size-1 trace is allowed only when n > |S_j|. Excluding traces that never occur is sound.\n\n3. Floating point: every rounding is on the safe side.\n- Forming a shifted cost and then taking one nextafter down is a true lower bound, including at a binade edge.\n- On the dyadic mu grid, every DP sum and every group's mu-sum is exact.\n- The pi sum uses fsum less |s|u, and the negative reduced costs use the same Rump bound as lagrangian_bound; the totals are formed in Fractions and rounded down.\n- Margins reach about 1e-16 relative on half the panels, because the cluster bound is nearly exact when n <= CL_SIZE, and none crosses opt_lo.\n\n4. Gates:\n- 1000 fresh panels (small_suite stream, seed 7): 0 invalid, 0 suspect, 0 errors.\n- I also checked the profile and cluster bounds against the optimum before the cap with U: all valid. Every heuristic design was a valid exact cover, and the survivor-only optimum always equalled opt_lo.\n- 600 adversarial panels (scales 1e-160 to 1e150, near-cancelling level 1e8 with 1e-6 differences, level 1e12, duplicate paths, a+b=c+d groups, integer paths, Q = 2, 3, 4, k binding, T = 3): 0 invalid, 0 suspect, 75 errors.\n- 84 panels in a scale sweep and 60 at subnormal cost scale: 0 invalid; the errors there are the same kind.\n- 300 panels with the no-design fallback forced: 0 invalid.\n\n5. The flaw: art_cost = 4U + 1.0 is not scale-invariant. With costs well below 1, HiGHS fails on the artificial columns and the candidate raises RuntimeError on about half of panels at path scales from 1e-10 down to 1e-160 (costs scale with its square). Replacing the 1.0 with max|cost| fixes all of them. Separately, it raises near overflow (costs about 1e307), where the library also fails.\n\n6. Bench re-score reproduces the claimed values exactly. Closed share of the root gap and seconds per arm, run beside one other job:\n- seasonal:40:rw: 6.30%, 3.1 s\n- seasonal:60:ar1: 5.63%, 14.1 s\n- seasonal:60:rw: 11.46%, 1.2 s\n- seasonal:32:rw:3: 5.34%, 1.0 s\n- seasonal:36:rw:3: 9.05%, 3.4 s\n- seasonal:40:rw:3: 5.87%, 40.6 s (hits the cluster time budget)\n- seasonal:40:ar1:3: 9.72%, 5.8 s\n- seasonal:20:rw:4: 47.85%, 4.9 s\nAll are valid. Every seasonal arm clears the 2-point bar, but seasonal:40:rw:3 and seasonal:60:ar1 take 40.6 s and 14.1 s, which is more than a node of the proof's tree can pay.\n\n7. Before anything enters the library, it still needs the fix for 5 and the per-instance exact-arithmetic certificate.\n\nScripts and outputs are in /tmp/claude-0/s/141616764323/scratchpad/bound_round1/verify-dual-strengthening/: vsmall.py, vadv.py, vscale.py, vsub.py, vbig.py, vfall.py, vart.py, vbench.py, the s7_*.jsonl and adv_*.jsonl files, scale.jsonl, sub.jsonl, big.jsonl, fall.txt and bench.jsonl.",
+        "rescored_closed_pct_by_arm": {
+          "seasonal:40:rw": 6.3,
+          "seasonal:60:ar1": 5.63,
+          "seasonal:60:rw": 11.46,
+          "seasonal:32:rw:3": 5.34,
+          "seasonal:36:rw:3": 9.05,
+          "seasonal:40:rw:3": 5.87,
+          "seasonal:40:ar1:3": 9.72,
+          "seasonal:20:rw:4": 47.85
+        },
+        "extra_small_count": 2044,
+        "extra_small_invalid": 0
+      }
+    }
+  ],
+  "workflowProgress": [
+    {
+      "type": "workflow_phase",
+      "index": 1,
+      "title": "Explore"
+    },
+    {
+      "type": "workflow_phase",
+      "index": 2,
+      "title": "Verify"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 1,
+      "label": "explore:geometry",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "a69f817427d8e67f1",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1797395896383,
+      "queuedAt": 1797395896377,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "geometry",
+      "promptPreview": "You are one session of a search for a stronger lower bound on PANGEO's exact design cost (mlsynth library).\nRead FIRST, in full: /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/BOUND_SEARCH.md (the brief: problem, interface, bar, what is\nalready ruled out). Then skim /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/bound_search.py (the harne…",
+      "promptFramed": true,
+      "lastProgressAt": 1797398136865,
+      "tokens": 221952,
+      "toolCalls": 56,
+      "durationMs": 2240481,
+      "resultPreview": "{\"direction\":\"geometry\",\"best_candidate_path\":\"/tmp/claude-0/s/141616764323/scratchpad/bound_round1/geometry/shape_disjunction2.py\",\"valid\":true,\"invalid_count\":0,\"suspect_count\":0,\"max_seconds_per_arm\":4.3,\"closed_pct_by_arm\":{\"seasonal:40:rw\":0,\"geolift:4\":74.94,\"geolift:6\":63.75,\"geolift:5\":60.54,\"geolift:15\":68.9,\"seasonal:60:ar1\":0,\"seasonal:60:rw\":0,\"seasonal:32:rw:3\":5.37,\"seasonal:36:rw:3\"…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 2,
+      "label": "explore:projection",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "a3a5f7bd96ade5787",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1797395896383,
+      "queuedAt": 1797395896377,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "projection",
+      "promptPreview": "You are one session of a search for a stronger lower bound on PANGEO's exact design cost (mlsynth library).\nRead FIRST, in full: /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/BOUND_SEARCH.md (the brief: problem, interface, bar, what is\nalready ruled out). Then skim /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/bound_search.py (the harne…",
+      "promptFramed": true,
+      "lastProgressAt": 1797401058127,
+      "tokens": 154425,
+      "toolCalls": 29,
+      "durationMs": 5158464,
+      "resultPreview": "{\"direction\":\"projection\",\"best_candidate_path\":\"/tmp/claude-0/s/141616764323/scratchpad/bound_round1/projection/candidate_blocks.py\",\"valid\":true,\"closed_pct_by_arm\":{\"seasonal:40:rw\":0,\"geolift:4\":0,\"geolift:6\":0,\"geolift:5\":0,\"geolift:15\":0,\"seasonal:60:ar1\":0,\"seasonal:60:rw\":0,\"seasonal:32:rw:3\":0,\"seasonal:36:rw:3\":0,\"geolift:4:3\":0,\"seasonal:40:rw:3\":0,\"seasonal:40:ar1:3\":0,\"seasonal:20:rw:…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 3,
+      "label": "explore:lagrangian-decomp",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "ade8434f64d9c7676",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1797398136871,
+      "queuedAt": 1797395896377,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "lagrangian-decomp",
+      "promptPreview": "You are one session of a search for a stronger lower bound on PANGEO's exact design cost (mlsynth library).\nRead FIRST, in full: /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/BOUND_SEARCH.md (the brief: problem, interface, bar, what is\nalready ruled out). Then skim /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/bound_search.py (the harne…",
+      "promptFramed": true,
+      "lastProgressAt": 1797400629124,
+      "tokens": 200102,
+      "toolCalls": 52,
+      "durationMs": 2492253,
+      "resultPreview": "{\"direction\":\"lagrangian-decomp\",\"best_candidate_path\":\"/tmp/claude-0/s/141616764323/scratchpad/bound_round1/lagrangian-decomp/cand_dw.py\",\"valid\":true,\"invalid_count\":0,\"suspect_count\":0,\"closed_pct_by_arm\":{\"seasonal:40:rw\":23.5,\"geolift:4\":28.29,\"geolift:6\":21.97,\"geolift:5\":22.99,\"geolift:15\":18.4,\"seasonal:60:ar1\":3.51,\"seasonal:60:rw\":3.09,\"seasonal:32:rw:3\":36.53,\"seasonal:36:rw:3\":21.05,\"g…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 4,
+      "label": "explore:cancellation-cuts",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "accc0034a3b921faa",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1797400629127,
+      "queuedAt": 1797395896377,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "cancellation-cuts",
+      "promptPreview": "You are one session of a search for a stronger lower bound on PANGEO's exact design cost (mlsynth library).\nRead FIRST, in full: /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/BOUND_SEARCH.md (the brief: problem, interface, bar, what is\nalready ruled out). Then skim /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/bound_search.py (the harne…",
+      "promptFramed": true,
+      "lastProgressAt": 1797402533172,
+      "tokens": 190205,
+      "toolCalls": 42,
+      "durationMs": 1904045,
+      "resultPreview": "{\"direction\":\"cancellation-cuts\",\"best_candidate_path\":\"/tmp/claude-0/s/141616764323/scratchpad/bound_round1/cancellation-cuts/candidate_subset_closure.py\",\"valid\":true,\"invalid_count\":0,\"suspect_count\":0,\"max_seconds_per_arm\":83.5,\"closed_pct_by_arm\":{\"seasonal:40:rw\":16.84,\"geolift:4\":31.85,\"geolift:6\":21.52,\"geolift:5\":20.59,\"geolift:15\":19.96,\"seasonal:60:ar1\":0,\"seasonal:60:rw\":2.74,\"seasonal…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 5,
+      "label": "explore:partition-theory",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "aa41b07d7e4d991d0",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1797401058130,
+      "queuedAt": 1797395896377,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "partition-theory",
+      "promptPreview": "You are one session of a search for a stronger lower bound on PANGEO's exact design cost (mlsynth library).\nRead FIRST, in full: /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/BOUND_SEARCH.md (the brief: problem, interface, bar, what is\nalready ruled out). Then skim /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/bound_search.py (the harne…",
+      "promptFramed": true,
+      "lastProgressAt": 1797401589708,
+      "tokens": 139142,
+      "toolCalls": 14,
+      "durationMs": 531578,
+      "resultPreview": "{\"direction\":\"partition-theory\",\"best_candidate_path\":\"/tmp/claude-0/s/141616764323/scratchpad/bound_round1/partition-theory/spectral_max.py\",\"valid\":true,\"closed_pct_by_arm\":{\"seasonal:40:rw\":0,\"geolift:4\":0,\"geolift:6\":0,\"geolift:5\":0,\"geolift:15\":0,\"seasonal:60:ar1\":0,\"seasonal:60:rw\":0,\"seasonal:32:rw:3\":0,\"seasonal:36:rw:3\":0,\"geolift:4:3\":0,\"seasonal:40:rw:3\":0,\"seasonal:40:ar1:3\":0,\"seasona…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 6,
+      "label": "explore:dual-strengthening",
+      "phaseIndex": 1,
+      "phaseTitle": "Explore",
+      "agentId": "ad36c1f2964246c27",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1797401589711,
+      "queuedAt": 1797395896377,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "dual-strengthening",
+      "promptPreview": "You are one session of a search for a stronger lower bound on PANGEO's exact design cost (mlsynth library).\nRead FIRST, in full: /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/BOUND_SEARCH.md (the brief: problem, interface, bar, what is\nalready ruled out). Then skim /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/bound_search.py (the harne…",
+      "promptFramed": true,
+      "lastProgressAt": 1797404043291,
+      "tokens": 211699,
+      "toolCalls": 56,
+      "durationMs": 2453580,
+      "resultPreview": "{\"direction\":\"dual-strengthening\",\"best_candidate_path\":\"/tmp/claude-0/s/141616764323/scratchpad/bound_round1/dual-strengthening/best.py\",\"valid\":true,\"closed_pct_by_arm\":{\"seasonal:40:rw\":6.3,\"geolift:4\":74.94,\"geolift:6\":63.75,\"geolift:5\":60.54,\"geolift:15\":68.9,\"seasonal:60:ar1\":5.63,\"seasonal:60:rw\":11.46,\"seasonal:32:rw:3\":5.34,\"seasonal:36:rw:3\":9.05,\"geolift:4:3\":19.39,\"seasonal:40:rw:3\":5.…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 7,
+      "label": "verify:geometry",
+      "phaseIndex": 2,
+      "phaseTitle": "Verify",
+      "agentId": "ab12faa62d260a4a4",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1797402533176,
+      "queuedAt": 1797398136907,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "No gap found in the validity argument. What I checked: (a) …",
+      "promptPreview": "You are an adversarial verifier. Try to REFUTE the lower-bound candidate at /tmp/claude-0/s/141616764323/scratchpad/bound_round1/geometry/shape_disjunction2.py\nfor PANGEO's exact design cost. Context: /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/BOUND_SEARCH.md and the harness\n/tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/bound_search.…",
+      "promptFramed": true,
+      "lastProgressAt": 1797403018633,
+      "tokens": 121451,
+      "toolCalls": 17,
+      "durationMs": 485457,
+      "resultPreview": "{\"refuted\":false,\"reads_answer_key\":false,\"rounding_rigorous\":true,\"proof_gaps\":\"No gap found in the validity argument. What I checked: (a) Leaf cover. side_a is a fixed function of the group, so every design D has one shape vector v(D) over the pool's shape keys, with sum v = g and sum size*v = n. _vectors enumerates V_g completely: I checked it against a brute-force enumerator over random key su…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 8,
+      "label": "verify:lagrangian-decomp",
+      "phaseIndex": 2,
+      "phaseTitle": "Verify",
+      "agentId": "ae50693753d720419",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1797403018636,
+      "queuedAt": 1797400629159,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "I found no gap that makes the bound invalid. The remaining …",
+      "promptPreview": "You are an adversarial verifier. Try to REFUTE the lower-bound candidate at /tmp/claude-0/s/141616764323/scratchpad/bound_round1/lagrangian-decomp/cand_dw.py\nfor PANGEO's exact design cost. Context: /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/BOUND_SEARCH.md and the harness\n/tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/bound_search.py…",
+      "promptFramed": true,
+      "lastProgressAt": 1797403567459,
+      "tokens": 116044,
+      "toolCalls": 13,
+      "durationMs": 548823,
+      "resultPreview": "{\"refuted\":false,\"reads_answer_key\":false,\"rounding_rigorous\":true,\"proof_gaps\":\"I found no gap that makes the bound invalid. The remaining weaknesses are these.\\n(a) There is no exact-arithmetic certificate yet. Validity depends on the float code in pk.py, which is the step-by-step dn rounding. That code is sound, but no solver-checkable artifact is produced. I checked it myself against Fraction …"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 9,
+      "label": "verify:cancellation-cuts",
+      "phaseIndex": 2,
+      "phaseTitle": "Verify",
+      "agentId": "a5e000b545deb01b0",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1797403567462,
+      "queuedAt": 1797402533223,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "The bound's mathematics holds, and so does its rounding. Th…",
+      "promptPreview": "You are an adversarial verifier. Try to REFUTE the lower-bound candidate at /tmp/claude-0/s/141616764323/scratchpad/bound_round1/cancellation-cuts/candidate_subset_closure.py\nfor PANGEO's exact design cost. Context: /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/BOUND_SEARCH.md and the harness\n/tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/superge…",
+      "promptFramed": true,
+      "lastProgressAt": 1797404010704,
+      "tokens": 126217,
+      "toolCalls": 14,
+      "durationMs": 443242,
+      "resultPreview": "{\"refuted\":true,\"reads_answer_key\":false,\"rounding_rigorous\":true,\"proof_gaps\":\"The bound's mathematics holds, and so does its rounding. The candidate is refuted on robustness only: it raises on a legal class of instances, and the harness counts a raise as a failed gate (valid=False). No value it returned was invalid.\\n\\n(a) The crash. _Master.solve scales the costs by 1/max(|root_bound|, 1e-300) …"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 10,
+      "label": "verify:dual-strengthening",
+      "phaseIndex": 2,
+      "phaseTitle": "Verify",
+      "agentId": "a99d3fc57965fcbf1",
+      "model": "claude-opus-5-5",
+      "state": "done",
+      "startedAt": 1797404043296,
+      "queuedAt": 1797404043293,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "No gap in the lower-bound argument. Every flaw found makes …",
+      "promptPreview": "You are an adversarial verifier. Try to REFUTE the lower-bound candidate at /tmp/claude-0/s/141616764323/scratchpad/bound_round1/dual-strengthening/best.py\nfor PANGEO's exact design cost. Context: /tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/BOUND_SEARCH.md and the harness\n/tmp/claude-0/s/141616764323/scratchpad/wt-bound/benchmarks/studies/supergeo/bound_search.py. …",
+      "promptFramed": true,
+      "lastProgressAt": 1797405149913,
+      "tokens": 168801,
+      "toolCalls": 32,
+      "durationMs": 1106617,
+      "resultPreview": "{\"refuted\":true,\"reads_answer_key\":false,\"rounding_rigorous\":true,\"proof_gaps\":\"No gap in the lower-bound argument. Every flaw found makes the candidate raise an exception. None makes it return a value above the optimum.\\n\\n(a) The artificial-column cost is not scale-invariant. surv.bound passes art_cost = 4*float(U) + 1.0. When costs are well below 1, the \\\"+1.0\\\" dominates. After mip._cost_scale…"
+    }
+  ],
+  "totalTokens": 1650038,
+  "totalToolCalls": 325
+}
