@@ -37431,3 +37431,47 @@ timeout = 900.0
   find = "solved by cvxpy ({'; '.join(tried)})"
   replace = "solved by cvxpy ({tried[-1]})"
   models = "the fallback warning reporting only the solver that answered, so a solver that raised or failed before it goes unreported (rule 8)"
+# The bound-search harness (benchmarks/studies/supergeo/bound_search.py): the
+# brute-force optimum candidates are scored against, and the gate that refutes
+# a bound above it.
+[[target]]
+name = "bound-search-harness"
+module-path = "benchmarks/studies/supergeo/bound_search.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_bound_search.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-gate-reads-the-lower-end"
+  find = "    if math.isnan(v) or v > inst.opt_up:"
+  replace = "    if math.isnan(v) or v > inst.opt_lo:"
+  models = "a bound inside the rounding band called wrong for certain, though the exact optimum may lie above it"
+
+  [[target.mutant]]
+  id = "nan-passes-the-gate"
+  find = "    if math.isnan(v) or v > inst.opt_up:"
+  replace = "    if v > inst.opt_up:"
+  models = "a candidate returning NaN scored valid, since every comparison with NaN is false"
+
+  [[target.mutant]]
+  id = "the-group-count-ignored"
+  find = "                    j2 = min(k, j + 1)"
+  replace = "                    j2 = k"
+  models = "the brute force counting every cover as having k groups, so a design with fewer than min_pairs groups sets the optimum"
+
+  [[target.mutant]]
+  id = "the-optimum-from-the-chosen-costs"
+  find = "        opt = (_brute(pool.members, pool.cost_lo, n, k), _brute(pool.members, pool.cost_up, n, k))"
+  replace = "        opt = (_brute(pool.members, pool.cost, n, k), _brute(pool.members, pool.cost, n, k))"
+  models = "the optimum bracketed by the floating-point costs, not their rigorous bounds, so the band the gate allows disappears"
+
+  [[target.mutant]]
+  id = "a-raising-candidate-is-valid"
+  find = "    out[\"valid\"] = out[\"invalid\"] == 0 and out[\"errors\"] == 0"
+  replace = "    out[\"valid\"] = out[\"invalid\"] == 0"
+  models = "a candidate whose code raised on every instance reported as valid, its failure swallowed"
+
+  [[target.mutant]]
+  id = "bench-values-not-checked"
+  find = "        if out[\"bench\"][-1][\"check\"] == \"invalid\":\n            out[\"invalid\"] += 1"
+  replace = "        pass"
+  models = "a bound above a bench arm's proved optimum scored as closing more than the whole gap, not refuted"
