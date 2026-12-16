@@ -16741,7 +16741,7 @@ timeout = 600.0
 
 [[target]]
 name = "tbr-bnb-fastqp"
-module-path = "mlsynth/utils/tbr_helpers/design/exact/fastqp.py"
+module-path = "mlsynth/utils/solvers/fastqp.py"
 test-command = "python -m pytest benchmarks/studies/tbr_bnb/test_fastqp.py -q -p no:cacheprovider -x -W ignore"
 timeout = 900.0
 
@@ -37273,3 +37273,161 @@ timeout = 600.0
   find = "    augment: Optional[str] = Field(\n        default=None,\n"
   replace = "    augment: Optional[str] = Field(\n        default=\"ridge\",\n"
   models = "GEOXConfig defaulting to ridge augmentation, so GEOX(engine=\"augsynth\") is not GeoLift's default model = \"none\" and its walkthrough designs differ from GeoLiftMarketSelection's"
+
+[[target]]
+name = "ridge-cv-closed-form"
+module-path = "mlsynth/utils/solvers/ridge_augment.py"
+test-command = "python -m pytest mlsynth/tests/test_ridge_cv_closed_form.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-cancelling-denominator"
+  find = "    den = (Uh * Uh) @ F.T                                          # (n, L)\n"
+  replace = "    den = 1.0 - (Uh * Uh) @ (1.0 - F.T)\n"
+  models = "1 - H_vv formed as one minus the leverage, Golub and Van Loan's (6.1.19) form, which subtracts two numbers near 1 where a row's leverage is near 1"
+
+  [[target.mutant]]
+  id = "the-complement-dropped"
+  find = "    F = np.ones((lambdas.shape[0], m))                             # (L, m)\n"
+  replace = "    F = np.zeros((lambdas.shape[0], m))                            # (L, m)\n"
+  models = "the directions outside B's column space given no weight, as if U were the economy factor: on a panel with more periods than donors the residual's part H never touches is lost from both terms"
+
+  [[target.mutant]]
+  id = "the-held-out-row-misaligned"
+  find = "    Uh = U[hold]                                                   # (n, m)\n"
+  replace = "    Uh = U[hold + 1]                                               # (n, m)\n"
+  models = "fold v scored at the row after the one it held out"
+
+  [[target.mutant]]
+  id = "one-base-fit-for-every-fold"
+  find = "    W = np.stack([w for _, w in folds], axis=1)                    # (J, n)\n"
+  replace = "    W = np.stack([folds[0][1] for _ in folds], axis=1)             # (J, n)\n"
+  models = "the base residual formed with the first fold's simplex weights for every fold, where each fold refits its own"
+
+  [[target.mutant]]
+  id = "a-longer-holdout-takes-the-closed-form"
+  find = "    if (holdout_len == 1 and lambdas.size"
+  replace = "    if (lambdas.size"
+  models = "the leave-one-row identity applied to a block holdout, which it does not cover"
+
+  [[target.mutant]]
+  id = "a-zero-penalty-takes-the-closed-form"
+  find = "bool(np.all(lambdas > 0))"
+  replace = "bool(np.all(lambdas >= 0))"
+  models = "the closed form admitted at lambda = 0, where 1 - H_vv can be zero"
+
+  [[target.mutant]]
+  id = "no-row-cap-on-the-full-factor"
+  find = "\n            and X0.shape[0] <= _CV_CLOSED_MAX_ROWS):"
+  replace = "):"
+  models = "an m x m orthogonal factor built for any panel length"
+
+  [[target.mutant]]
+  id = "the-per-fold-form-holds-out-one-row"
+  find = "    h = m - len(folds)                        # the splitter makes m - h folds\n"
+  replace = "    h = 1\n"
+  models = "the per-fold form scoring one row of a block holdout"
+
+  [[target.mutant]]
+  id = "the-folds-are-cold-started"
+  find = "        if accepts_ws and prev_W is not None and prev_W.shape[0] == B_t.shape[1]:\n            W = base_weights_fn(B_t, A_t, warm_start=prev_W)\n"
+  replace = "        if False:\n            W = base_weights_fn(B_t, A_t, warm_start=prev_W)\n"
+  models = "each fold's base solve started cold, the warm start accepted and ignored"
+
+[[target]]
+name = "conformal-permutation-cache"
+module-path = "mlsynth/utils/conformal/ridge_inference.py"
+test-command = "python -m pytest mlsynth/tests/test_conformal_permutation_cache.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-seed-left-out-of-the-key"
+  find = "    idx = _draw_permutation_index(n, ns, seed)\n    idx.flags.writeable = False\n"
+  replace = "    idx = _draw_permutation_index(n, ns, 0)\n    idx.flags.writeable = False\n"
+  models = "the cached permutations drawn without the caller's seed, so every seed shares one stream"
+
+  [[target.mutant]]
+  id = "seed-none-is-cached"
+  find = "        perm = (_permutation_index(n, ns, int(seed)) if cacheable\n"
+  replace = "        perm = (_permutation_index(n, ns, seed) if (cacheable or seed is None)\n"
+  models = "a request for fresh entropy served the first call's permutations from the cache"
+
+  [[target.mutant]]
+  id = "the-cached-index-is-writable"
+  find = "    idx.flags.writeable = False\n"
+  replace = "\n"
+  models = "the cached index handed out writable, so one caller can change every later caller's permutations"
+
+  [[target.mutant]]
+  id = "the-gather-left-column-major"
+  find = "        P = np.ascontiguousarray(resids[perm[:, post_slice]])   # (ns, |post|)\n"
+  replace = "        P = resids[perm[:, post_slice]]                         # (ns, |post|)\n"
+  models = "the gathered block left in the index's layout, column-major for an index post block, so the row sums add in another order"
+
+  [[target.mutant]]
+  id = "no-size-cap-on-the-cache"
+  find = "\n                     and ns * n <= _PERMUTATION_CACHE_MAX_ENTRIES)"
+  replace = ")"
+  models = "any reference size cached, however large"
+
+  [[target.mutant]]
+  id = "the-permutations-drawn-another-way"
+  find = "        idx[i] = rng.permutation(n)\n"
+  replace = "        idx[i] = rng.permuted(np.arange(n))\n"
+  models = "the permutations drawn by another generator method"
+  expected = "survived"
+  accepted-because = "EQUIVALENT: Generator.permuted of a one-dimensional arange runs the same shuffle on the same stream as Generator.permutation(n), so the index is the same to the bit and the bit-identity property passes with it in place. Kept because it records that the two methods agree on this input, which a later change of method could otherwise be assumed to break; the-permutations-from-the-legacy-stream is the mutant that changes the stream."
+
+  [[target.mutant]]
+  id = "the-permutations-from-the-legacy-stream"
+  find = "    rng = np.random.default_rng(seed)\n    idx = np.empty((ns, n), dtype=np.intp)\n"
+  replace = "    rng = np.random.RandomState(seed)\n    idx = np.empty((ns, n), dtype=np.intp)\n"
+  models = "the index drawn from the legacy RandomState stream, a valid permutation each but not the draws the loop made from default_rng"
+
+[[target]]
+name = "simplex-qp-compiled-verdict"
+module-path = "mlsynth/utils/solvers/fastqp.py"
+test-command = "python -m pytest mlsynth/tests/test_simplex_qp_compiled.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "converged-without-the-certificate"
+  find = "\"converged\": bool(converged) and certified,"
+  replace = "\"converged\": bool(converged),"
+  models = "the verdict reporting convergence on a point the KKT certificate rejects, so simplex_qp returns it instead of falling back"
+
+  [[target.mutant]]
+  id = "one-row-to-the-kernel"
+  find = "\n            or B.shape[0] < 2):"
+  replace = "):"
+  models = "a one-row design given to the kernel, whose gemv and numpy's dot product round the KKT error differently"
+
+  [[target.mutant]]
+  id = "return-info-to-the-library"
+  find = "    if (not AVAILABLE or linear is not None or max_iter is not None or not accelerate\n"
+  replace = "    if (not AVAILABLE or return_info or linear is not None or max_iter is not None or not accelerate\n"
+  models = "calls that ask for the verdict handed to the library, so ridge_augment's simplex_qp never reaches the compiled loop"
+
+[[target]]
+name = "simplex-qp-fallback-refusals"
+module-path = "mlsynth/utils/solvers/ridge_augment.py"
+test-command = "python -m pytest mlsynth/tests/test_simplex_qp_compiled.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "nonfinite-data-reaches-the-solvers"
+  find = "    if not (np.all(np.isfinite(B)) and np.all(np.isfinite(A))):\n"
+  replace = "    if False:\n"
+  models = "the fallback handing a NaN or Inf design to cvxpy, whose answer depends on its version: cvxpy 1.9.4 raises ValueError while canonicalising, CI's Clarabel raised SolverError, and neither is the translated data error"
+
+  [[target.mutant]]
+  id = "a-raising-solver-ends-the-chain"
+  find = "        except cp.error.SolverError as exc:\n"
+  replace = "        except ZeroDivisionError as exc:\n"
+  models = "a solver that raises ending the fallback with cvxpy's own error, so SCS is never tried and the fit fails untranslated"
+
+  [[target.mutant]]
+  id = "the-warning-names-only-the-last-solver"
+  find = "solved by cvxpy ({'; '.join(tried)})"
+  replace = "solved by cvxpy ({tried[-1]})"
+  models = "the fallback warning reporting only the solver that answered, so a solver that raised or failed before it goes unreported (rule 8)"

@@ -19,7 +19,8 @@ from hypothesis import strategies as st
 
 from mlsynth.utils.solvers import active_set
 
-from mlsynth.utils.tbr_helpers.design.exact import fastqp, hull
+from mlsynth.utils.solvers import fastqp
+from mlsynth.utils.tbr_helpers.design.exact import hull
 from . import beds
 from .brute import geo_panel
 
@@ -325,7 +326,7 @@ def test_a_scale_at_its_rounding_boundary_goes_to_the_library(monkeypatch):
 # ---------------------------------------------------------------- what the kernel does not take
 
 
-@pytest.mark.parametrize("kw", [dict(linear=np.array([0.1, 0.0, 0.2])), dict(max_iter=5), dict(return_info=True),
+@pytest.mark.parametrize("kw", [dict(linear=np.array([0.1, 0.0, 0.2])), dict(max_iter=5),
                                 dict(accelerate=False), dict(tol=1e-6)])
 def test_other_calls_go_to_the_library(monkeypatch, kw):
     lib = _spy_library(monkeypatch)
@@ -390,8 +391,8 @@ def test_importing_the_kernel_links_nothing_and_the_first_solve_links_dgelsy():
     code = (
         "import numpy as np, llvmlite.binding as llvm\n"
         "from mlsynth.utils.solvers import active_set\n"
-        "from mlsynth.utils.tbr_helpers.design.exact import fastqp\n"
-        "name = 'mlsynth_tbr_fastqp_dgelsy'\n"
+        "from mlsynth.utils.solvers import fastqp\n"
+        "name = 'mlsynth_fastqp_dgelsy'\n"
         "assert not llvm.address_of_symbol(name), 'linked at import'\n"
         "r = np.random.default_rng(3); B = r.standard_normal((20, 6)); A = r.standard_normal(20)\n"
         "w = fastqp.solve(B, A, upper=0.5)\n"

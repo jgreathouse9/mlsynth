@@ -62,6 +62,8 @@ behaviour above:
 
 from __future__ import annotations
 
+import functools
+import numbers
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -113,6 +115,36 @@ def _stat(x: np.ndarray, q: float = 1.0, statistic: str = "sq") -> float:
     return float((np.sum(np.abs(x) ** q) / np.sqrt(x.size)) ** (1.0 / q))
 
 
+#: Largest iid permutation index kept in the cache, in entries (``ns * n``):
+#: 16 MiB of indices. A larger reference draws its index on every call.
+_PERMUTATION_CACHE_MAX_ENTRIES = 1 << 21
+
+
+def _draw_permutation_index(n, ns, seed):
+    """``ns`` permutations of ``range(n)``, drawn as the iid reference draws them."""
+    rng = np.random.default_rng(seed)
+    idx = np.empty((ns, n), dtype=np.intp)
+    for i in range(ns):
+        idx[i] = rng.permutation(n)
+    return idx
+
+
+@functools.lru_cache(maxsize=4)
+def _permutation_index(n, ns, seed):
+    """The iid reference's permutations for ``(n, ns, seed)``, drawn once.
+
+    Every call of a test-inversion sweep or a design scan shares the path
+    length, the draw count and the seed, so they share the permutations: on
+    GeoLift's walkthrough 330 calls drew the same 1,000 permutations, 3.7 ms a
+    call, against 0.09 ms to gather through a cached index. Read-only, since
+    every later call reads it. ``seed`` is a Python int here (see
+    :func:`_reference_stats`).
+    """
+    idx = _draw_permutation_index(n, ns, seed)
+    idx.flags.writeable = False
+    return idx
+
+
 def _reference_stats(resids, post_slice, q, *, conformal_type, ns, seed,
                      statistic="sq"):
     """Reference statistics for the conformal test (augsynth's permutation set).
@@ -157,15 +189,25 @@ def _reference_stats(resids, post_slice, q, *, conformal_type, ns, seed,
         # Same ns permutations and draws as the per-permutation loop
         # ``[_stat(rng.permutation(resids)[post_slice], q) for _ in range(ns)]``,
         # but the statistic is computed once over the whole (ns, |post|) block
-        # instead of ns times. Bit-identical to the loop (pinned in the tests);
-        # only the per-call Python/ufunc overhead is removed.
+        # instead of ns times. ``Generator.permutation`` of an array shuffles a
+        # copy with the swaps it makes on ``arange(n)``, so
+        # ``rng.permutation(u)`` is ``u[rng.permutation(n)]`` element for
+        # element; the permutations depend on (n, ns, seed) alone and are drawn
+        # once per triple (_permutation_index). Bit-identical to the loop
+        # (tests/test_conformal_permutation_cache.py).
         resids = np.asarray(resids, dtype=float)
-        rng = np.random.default_rng(seed)
-        idx = np.arange(resids.shape[0])[post_slice]      # slice or fancy index
-        m = idx.size
-        P = np.empty((ns, m), dtype=float)
-        for i in range(ns):
-            P[i] = rng.permutation(resids)[idx]
+        n = resids.shape[0]
+        # Only an integer seed names a stream that later calls repeat: None asks
+        # for fresh entropy, and a Generator or SeedSequence carries state.
+        cacheable = (isinstance(seed, numbers.Integral) and not isinstance(seed, bool)
+                     and ns * n <= _PERMUTATION_CACHE_MAX_ENTRIES)
+        perm = (_permutation_index(n, ns, int(seed)) if cacheable
+                else _draw_permutation_index(n, ns, seed))
+        # C order, as the loop's np.empty block is: an index post block makes
+        # perm[:, post] column-major, the gather keeps that layout, and the row
+        # sum below then adds in another order (last bit, at q = 2 on 8 periods).
+        P = np.ascontiguousarray(resids[perm[:, post_slice]])   # (ns, |post|)
+        m = P.shape[1]
         if statistic == "signed":
             return np.abs(np.sum(P, axis=1)) / np.sqrt(m)
         return (np.sum(np.abs(P) ** q, axis=1) / np.sqrt(m)) ** (1.0 / q)

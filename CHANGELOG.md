@@ -139,6 +139,31 @@ now returns and the back-compat guarantee.
   was -64.54 against augsynth's -90.26; it now matches the weights to 8.4e-6
   and the ATT to 1e-3. The conformal refit already demeaned under the flag
   alone, so the p-values were right before and are unchanged.
+- Augmented synthetic control fits faster, with the same output to the bit on
+  GeoLift's walkthrough. `GEOX(engine="augsynth")` on the walkthrough
+  configuration (single-threaded, best of three) goes from 6.71 s to 1.45 s
+  with ridge and block inference, 7.70 s to 1.49 s with ridge and iid, and
+  22.8 s to 3.2 s with `augment=None`; every column of the design table is
+  unchanged. GeoLift-Legacy 2.7.5's `GeoLiftMarketSelection` (commit
+  `5ec1b6c`, augsynth 0.2.0, R 4.3.3, reference BLAS) takes 16.67 s with block
+  and 21.89 s with iid inference on the same configuration at its default
+  `model = "none"`, so `augment=None` went from slower than the reference
+  (22.80 s, 23.65 s) to 5.3 and 6.9 times faster. Three changes, each measured
+  by switching it off alone:
+  - `ridge_augment.simplex_qp`, the base solve of every fit and of each
+    cross-validation fold, runs the compiled active set
+    (`mlsynth.utils.solvers.fastqp`, moved there from the TBR helpers), which
+    now returns the library's verdict with the weights, the same to the bit.
+    Off: 3.39 s and 3.94 s on the two ridge arms.
+  - The ridge penalty's leave-one-period-out cross-validation scores every fold
+    and penalty from one SVD of the matching matrix through the PRESS identity
+    (Golub and Van Loan, Matrix Computations, 4th ed., section 6.1.4), with the
+    denominator formed as a sum of non-negative terms; the base weights are
+    still refitted per fold. A block holdout, a zero penalty, or a panel over
+    4,096 periods keeps the per-fold form. Off: 3.49 s and 3.57 s.
+  - The iid conformal reference draws its permutations once per (length,
+    draw count, seed) and gathers each call's residuals through them. Off:
+    2.46 s on the ridge iid arm; block references draw nothing.
 - CMBSTS's default coefficient prior is `c = 100 * T0` (see `g_prior_scale`),
   not the `CausalMBSTS` package's `c = 1`, under which the regression is a
   priori worth one observation-noise term and a single control cannot carry a

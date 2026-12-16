@@ -123,15 +123,16 @@ def test_asking_for_the_base_returns_simplex_weights_and_the_same_p_value():
 def _pivots_of(call):
     """Total active-set pivots spent inside ``call``.
 
-    ``simplex_qp`` imports ``solve_simplex_qp`` from :mod:`active_set` at call
-    time, so replacing the module attribute is seen by the code under test. The
-    replacement forwards to the real solver and only records its work, which is
-    what makes this a measurement of the path actually taken, not of a
+    ``simplex_qp`` calls ``fastqp.solve`` (the active set, compiled where numba
+    is installed, its pivot count the library's to the bit) through the module
+    at call time, so replacing the module attribute is seen by the code under
+    test. The replacement forwards to the real solver and only records its work,
+    which is what makes this a measurement of the path actually taken, not of a
     reimplementation of it.
     """
-    from mlsynth.utils.solvers import active_set
+    from mlsynth.utils.solvers import fastqp
 
-    real = active_set.solve_simplex_qp
+    real = fastqp.solve
     spent = []
 
     def counting(B, A, **kw):
@@ -140,11 +141,11 @@ def _pivots_of(call):
         spent.append(info["pivots"])
         return (w, info) if want_info else w
 
-    active_set.solve_simplex_qp = counting
+    fastqp.solve = counting
     try:
         call()
     finally:
-        active_set.solve_simplex_qp = real
+        fastqp.solve = real
     return sum(spent)
 
 
