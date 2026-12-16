@@ -221,14 +221,68 @@ groups fractionally that conflict integrally. Only bounds that impose
 integrality on a large share of the markets at once move it, and the exact
 subproblem caps that share near 20 markets.
 
-## Round 2 directions
+## Round 2 results
 
-- Scale the cluster bound to 60 markets and beyond: several overlapping or
-  disjoint clusters with consensus multipliers that converge, an exact pricing
-  restricted to traces of near-zero reduced cost with a rigorous completion
-  bound, or a DP over a cluster ordering that grows past 2^20 states.
-- Cuts whose coefficients depend on the paths (the near-equal-sum structure of
-  the cheap groups), not on which markets the groups cover. Every cover-row cut
-  on a subset, of any rank, is inside the closure already measured.
-- What a stronger root bound buys the proof: reduced-cost fixing survivors and
-  proof nodes, with the shape disjunction and the cluster bound at the root.
+Reports, with each verifier's findings: `bound_search_candidates/round2/round2_reports.json`;
+the candidates' code beside it.
+
+- The closed-% metric cannot tell a relaxation from a partial proof. The
+  cluster bound taken to S = every market, at the root duals, is an exact-cover
+  search with a cutoff theta on the positive reduced costs: the proof's own tree
+  cut at theta. It closes 89 to 99.9% of the gap on all 13 arms in at most 16 s,
+  and no verifier broke it, but it buys the proof nothing. Against it, every
+  cluster variant loses by one to two orders of magnitude per second: a partial
+  S gives 0 below 40 markets at the root duals, disjoint clusters 0 to 0.0006 L,
+  round 1's DW cluster 0.0076 L after 120 s (the cutoff search: 0.087 L in 9 s,
+  60:rw). A group crossing the kept set leaves a near-zero trace on it. Every
+  later candidate is scored against this control, as gap closed per second or
+  as proof nodes saved, and on panels of 90 to 120 markets where the cutoff
+  search stalls (0.038 L in 48 s at 90 markets, 0.016 L in 22 s at 120).
+- Conflict packing (path cuts): the stable-set hull of the conflict graph over
+  the groups of least root reduced cost (about 1% of groups have rc below the
+  gap), kept exact inside a Lagrangian. 31 to 100% closed on all 13 arms, 31.5%
+  and 36.2% on the 60-market arms, 12 to 48 s. Refuted on validity in the
+  subnormal range: the dyadic grid step underflows to 0 when F's reduced costs
+  are below about 1e-310, the weights become NaN and the packing value 0 (35 of
+  54 such panels invalid). Fix: fail on h == 0 or any non-finite weight. The
+  vector-valued families the direction proposed (pair-role conflicts, the split
+  minimum, convex functions of the aggregate assignment) are dominated by the
+  column LP or by round 1's closure, by argument.
+- Combined (shape disjunction with the cluster DP in each leaf): valid, not
+  refuted, robust at scales 1e-6 to 1e6, with a certificate of a few KB per arm
+  that `checker.py` verifies in exact int64 in 0.2 to 11.8 s. 5.4 and 7.5% on the
+  60-market arms; its value depends on the wall clock (budget 50 s), and under
+  load the 60-market arms fall to exactly L.
+- Tree effect (the user's goal). One branch at the proof's root on the group
+  count, exactly k groups against at least k + 1 (`split2`), proves the same
+  optimum bit for bit on every arm:
+
+  | arm | proof nodes, main -> split2 | proof time ratio |
+  | --- | --- | --- |
+  | geolift:4 | 9,461 -> 22 | 0.22 |
+  | geolift:5 | 326,037 -> 304 | 0.011 |
+  | geolift:6 | 29,168 -> 210 | 0.10 |
+  | geolift:15 | 303,951 -> 313 | 0.011 |
+  | seasonal:40:rw | 5,062 -> 4,130 | 0.93 |
+  | seasonal:60:ar1 | 30,122 -> 27,779 | 0.94 |
+  | seasonal:60:rw | 65,011 -> 61,302 | 0.95 (work) |
+  | seasonal:36:rw:3 | 3,025 -> 2,780 | 1.34 to 1.38 (a 35 ms LP) |
+  | five other arms | identical tree | 0.96 to 1.08 (noise) |
+
+  Exactly k groups at Q = 2 and n = 32 forces every group to be a quad, and the
+  tree over quads reaches the quad-only LP bound. One LP with sum x >= k + 1 over
+  the survivors closes the other side. The full shape-leaf version cuts GeoLift
+  nodes by 99.9% but its LPs cost more than main's whole proof on the Q >= 3
+  arms; the cluster bound (8 to 46 s) has no place in fixing.
+
+## Round 3 directions
+
+- Ship-path: the group-count split at the proof's root, gated so it never
+  slows an arm (run it only where the root LP's group count is fractional, or
+  warm-start the tail LP from the root basis), measured end to end by
+  `endpoint_bench.py`.
+- Re-score the bound candidates against the cutoff-search control, on 90- and
+  120-market panels.
+- Conflict packing with the underflow fix, scored per second against the control.
+- From the reading: the ordered sweep DP with a growing hard set, and the
+  completion-bounded DP.
