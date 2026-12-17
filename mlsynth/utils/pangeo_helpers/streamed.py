@@ -292,7 +292,7 @@ def solve_streamed(
     prepared: Optional[Prepared] = None, borders: Optional[np.ndarray] = None,
     spend_gap: Optional[Tuple[np.ndarray, float]] = None, search_work_limit: Optional[int] = None,
     popmusic_work_limit: Optional[int] = None, certify_work_limit: Optional[int] = None,
-    search_threads: Optional[int] = None,
+    search_threads: Optional[int] = None, count_split: bool = True,
 ):
     """The design of one arm too large to score whole, from the design ``start`` (groups as
     :meth:`.columns.ColumnPool.candidates` returns them, covering every market once), with a certified lower bound:
@@ -303,8 +303,8 @@ def solve_streamed(
     (``cover.STREAMED_QUICK_LIMIT`` nodes at most), the proof from the better of its design and ``start`` (when every
     group of ``start`` survives), POPMUSIC and the iterative cutoff, with the node and work limits of ``solve_exact``
     (a node limit of 0 skips a stage; the quick search has no work limit) and its ``search_threads`` for the proof
-    and the certify rounds. ``proof_work``, ``popmusic_work`` and
-    ``certify_work`` report each stage's group visits when it ran, and ``search_work`` their total. The design returned is the best found, never worse than ``start``. ``dual_bound`` is
+    and the certify rounds, and its ``count_split`` for the proof (:func:`.columns._count_plan`). ``proof_work``,
+    ``popmusic_work`` and ``certify_work`` report each stage's group visits when it ran, and ``search_work`` their total. The design returned is the best found, never worse than ``start``. ``dual_bound`` is
     :math:`\\max(L, \\min(B, U))` for the certificate's bound B over the survivors and the cutoff U; ``status`` is
     ``"optimal"`` when the survivors' proof finished at or below U, else ``"certified_gap"`` with a
     :class:`.structures.PangeoCertifiedGapWarning`. When the survivors hold no design, ``start`` is returned with the
@@ -323,10 +323,12 @@ def solve_streamed(
     changes nothing the solve returns (CLAUDE.md invariant 10)."""
     if not isinstance(verbose, (bool, np.bool_)):
         raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
+    if not isinstance(count_split, (bool, np.bool_)):
+        raise MlsynthConfigError(f"count_split must be True or False; got {count_split!r}.")
     args = (unit_indices, Ypre, max_size, start, min_pairs, objective, weights, cov, cov_scales, cov_weights,
             unit_weights, search_node_limit, popmusic_node_limit, certify_node_limit, max_columns, prepared, borders,
             spend_gap, (search_work_limit, popmusic_work_limit, certify_work_limit),
-            vtree.check_threads("search_threads", search_threads))
+            vtree.check_threads("search_threads", search_threads), count_split)
     if not verbose:
         return _streamed(*args, progress, None)
     cover._check_progress(progress)
@@ -343,7 +345,7 @@ def solve_streamed(
 
 def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights, cov, cov_scales, cov_weights,
               unit_weights, search_node_limit, popmusic_node_limit, certify_node_limit, max_columns, prepared, borders,
-              spend_gap, works, threads, progress, watch: Optional[columns._Watch]):
+              spend_gap, works, threads, count_split, progress, watch: Optional[columns._Watch]):
     """:func:`solve_streamed` past its ``verbose`` check, ``works`` the proof's, POPMUSIC's and the certificate's
     work limits, ``threads`` the proof's and the certificate's thread count (None, the serial tree). ``watch`` (a :class:`.columns._Watch`, None when silent)
     names each search's stage for the lines of its counters."""
@@ -383,7 +385,8 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
     if verbose:
         logger.info("survivors: %d of %d groups at cutoff %.10g (start design %.10g), %.1f s", len(pool),
                     scorer.groups, float(cut), float(z_start), time.perf_counter() - t2)
-    info = dict(search="off", search_nodes=0, search_start=None, start_upper=float(_up(z_start)), search_work=0)
+    info = dict(search="off", search_nodes=0, search_start=None, start_upper=float(_up(z_start)), search_work=0,
+                count_split="off")
     hit = np.searchsorted(pool.full_rows, start_full) if len(pool) else np.zeros(0, np.int64)
     start_in = bool(len(pool)) and bool(np.all(hit < len(pool))) and bool(
         np.all(pool.full_rows[np.minimum(hit, max(len(pool) - 1, 0))] == start_full))
@@ -411,7 +414,9 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
             if search_node_limit > 0:
                 begin("proof search")
                 found = columns._search_from(pool, sroot, k, Q, search_node_limit, z_from, rows_from,
-                                             progress=progress, work_limit=search_work, threads=threads)
+                                             progress=progress, work_limit=search_work, threads=threads,
+                                             count_split=count_split)
+                info.update({key: v for key, v in found.items() if key.startswith("count_split")})
                 info["search_nodes"] += found["nodes"]
                 info["proof_work"] = found["work"]
                 info["search_work"] += found["work"]

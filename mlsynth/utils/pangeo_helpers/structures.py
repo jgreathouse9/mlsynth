@@ -245,6 +245,11 @@ class MipSolveReport:
         neighbour. None without the stop, or when no search ran.
     noise_gap : float or None
         With the noise stop, the absolute gap the search closed: two noises, or ``requested_abs_gap`` when larger.
+    count_split : str or None
+        The group-count split at the proof's root (``count_split``, :func:`.columns._count_plan`): ``"both"`` when
+        the proof searched designs of exactly k groups and of at least k + 1 apart, ``"k_side"`` when only the
+        first could beat the cutoff, ``"no_effect"`` or ``"no_gain"`` when the gate left the proof unsplit, and
+        ``"off"`` when the option was off or no proof ran; None when the design did not come from :mod:`.columns`.
     """
 
     backend: str
@@ -267,6 +272,7 @@ class MipSolveReport:
     search_work: Optional[int] = None
     noise_se: Optional[float] = None
     noise_gap: Optional[float] = None
+    count_split: Optional[str] = None
 
     @classmethod
     def from_diagnostics(cls, d: Dict[str, Any]) -> "MipSolveReport":
@@ -289,6 +295,7 @@ class MipSolveReport:
             search_work=d.get("search_work"),
             noise_se=d.get("noise_se"),
             noise_gap=d.get("noise_gap"),
+            count_split=d.get("count_split"),
         )
 
 
