@@ -1023,6 +1023,57 @@ one. The per-arm diagnostics report the rounds as ``certify_rounds`` and
 ``certify_nodes``, and the rounds below a fitted cutoff as ``certify_fitted``.
 ``certify_node_limit=0`` leaves a capped proof to the MIP loop instead.
 
+The rounds also run first, before POPMUSIC and the proof: the certificate
+first (``certify_first_node_limit``, 5 million nodes by default, and
+``certify_first_work_limit``, 30 billion group visits; 0 nodes turns it off).
+A proof from a design a few percent above the optimum places most of its nodes
+before it holds the optimum, since it prunes a branch only against the design
+it has. A round needs no design: it proves that no design lies below its
+cutoff, and the first round whose cutoff passes the optimum finds the optimum
+and proves it in the same search. These rounds are sized so that each is
+predicted to place about 16 times the nodes of the one before (Helmert,
+Lattimore, Lelis, Orseau and Sturtevant, 2019, Section 3), so the rounds before
+the last cost about 1/15 of it when the last is a full round. A last round that
+finds the optimum prunes against it from then on, and one capped at the start
+design's cutoff is the proof from the start, so either costs less, and the
+rounds before it are a larger share: 34% of the last on GeoLift window 4. At
+the first round after the first that places 10 nodes, the proof from the start
+design is predicted from the last two rounds. When it fits
+``search_node_limit`` and ``search_work_limit``, the rounds stop and the proof
+runs from the start design with no POPMUSIC before it: on the thirteen arms of
+20 to 60 geos the proof from the start finds the optimum early, and made 1 to
+99% fewer group visits than POPMUSIC and the proof from its design. Otherwise
+that round is
+run again at 100 volume steps a node, and the rounds keep whichever setting
+read fewer groups. When a round proves a design, the solve returns it with no
+POPMUSIC, proof or MIP. When no search before the first MIP holds a design, up
+to three rounds run before it, and a round that finds a design proves it, so
+the arm needs no MIP. When the rounds stop at their limits, POPMUSIC and the
+proof run from the better of the start and any design they found. The rounds
+and the proof search the same designs, so they share the larger of their two
+budgets: the proof has what the rounds left of it, at most its own. The
+certificate after a capped proof continues their rounds without searching
+again what they proved.
+
+On four 90-geo :math:`Q=2` seasonal arms the rounds proved the optimum in 41
+to 200 s, where the solve without them took 105 to 328 s, proved one arm, and
+returned designs 3.4% and 1.4% above the optimum on two others (one thread,
+alone on the machine). On a 120-geo arm each 1% step costs 12 to 17 times the
+nodes of the one before, so neither the rounds nor the proof reach the optimum:
+the rounds stop at their limits after 299 s, and the solve returns a design of
+8.985 with a certified gap of 3.43% in 437 s, against 8.998 and 4.53% in 345 s
+without them. On thirteen arms of 20 to 60 geos every design was the same as
+without the rounds. They proved six, and took GeoLift window 5 from 1.86 to
+0.30 s, GeoLift window 6 from 1.11 to 0.33 s (with no MIP) and the two 60-geo
+seasonal arms from 1.62 to 0.77 s and from 1.12 to 0.62 s; they handed seven to
+the proof after 16 to 70 nodes. On GeoLift window 4 they took 3.37 s against
+3.05 s: the proof from its start, 2.1% above the optimum, holds the optimum
+after 5% of its visits, and the rounds below the optimum cost more than that.
+The per-arm
+diagnostics report the stage as ``first_search`` (``"proved"``, ``"gated"``,
+``"node_limit"`` or ``"off"``), with ``first_rounds``, ``first_nodes``,
+``first_work``, ``first_fitted`` and ``first_iterations``.
+
 A certified gap has two parts: how far the design sits above the optimum, and how
 far the bound sits below it. Before the rounds, POPMUSIC (partial optimisation
 under special intensification conditions; Bijiga, Warwicker and Rebennack, 2026)

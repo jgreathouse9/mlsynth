@@ -129,6 +129,42 @@ CERTIFY_STEP = 0.01
 #: step to the next once a step placed 300 nodes (a factor of 1.17), and at a share of 0.5 four fitted rounds cost
 #: between 0.92 and 1.02 times their prediction.
 CERTIFY_FIT = 0.8
+#: The certificate first (columns.solve_exact, ``certify_first_node_limit``) sizes each whole step from the two rounds
+#: before it so that its round is predicted to place about this many times the nodes of the last, and at least one
+#: step (columns._next_exponent). Each round restarts the tree, so on a tree that grows g-fold a step the rounds
+#: below the last cost 1/(g - 1) times the last together: 25 to 29% more on the 90-market Q = 2 seasonal arms, where
+#: a 1% step cost 4.5 to 5 times the one before. Steps sized to a growth of K cost 1/(K - 1) more, 7% at 16; the
+#: price is a cutoff that overshoots the optimum by up to one sized step, a round up to K times the last, which a
+#: fitted round (columns._fit_exponent) cuts short when the budget cannot hold it.
+CERTIFY_GROWTH = 16.0
+#: The first round of the certificate first, past its first, that places at least this many nodes is the decision
+#: round: the gate (columns._gate_fits) is read there, and when it does not hand the arm to the proof, the round is
+#: run a second time at CERTIFY_TRIAL_ITERATIONS volume steps a node (vtree.search), and the rounds keep the step
+#: count whose tree visited fewer groups (a tie keeps the default), since a node's time follows the groups its steps
+#: visit (vtree.search counts them). Measured round by round at both counts on ten arms, the ratio of the visits at
+#: 100 steps to those at 50 at the first round of 1,000 nodes was 0.56 and 0.61 on two 90-market Q = 2 seasonal
+#: arms, where the extra steps prune enough to pay for themselves, and 1.03 to 1.34 on the GeoLift example's arms
+#: and seasonal arms of 36 to 60 markets; on the two of those where it later crossed 1, it stayed between 0.98 and
+#: 1.01. At 1,000 nodes the decision came late on small arms, after rounds that cost more than the gate saved: the
+#: solve took more group visits than with the stage off on eight of the thirteen tier-1 arms (20 to 60 markets;
+#: PANGEO_ROADMAP.md, Phase 3c, item 5). At 50, seasonal 20, Q = 4 misses it (its fourth round places 49 nodes). At
+#: 10 the gate hands seven of the thirteen to the proof, and the four 90-market Q = 2 arms keep the rounds and the
+#: trial's 100 steps.
+CERTIFY_TRIAL_NODES = 10
+CERTIFY_TRIAL_ITERATIONS = 100
+#: With no design before the first MIP (the start's search, the quick search and the window found none), the
+#: certificate first runs at most this many rounds with no incumbent first (columns._certify, ``z_up`` None,
+#: ``max_rounds``): a round that finds a design proves it optimal, and the arm needs no MIP. Otherwise the first MIP
+#: runs, and the stage resumes from its design. No design appears until a round's cutoff passes the optimum, and
+#: that round, with no incumbent to prune against, can cost several times the proof: run with no cap, the rounds
+#: proved a 32-market GeoLift arm (window 15, Q = 2) in 219.0 million group visits, where the first MIP (0.24 s) and
+#: the proof from its design took 69.6 million. Three rounds proved GeoLift window 6 in 0.51 million visits with no
+#: MIP (0.30 million and a MIP of 0.8 to 1.1 s with the stage off), and cost window 15 1.8 million visits before its
+#: MIP (+2.6%). 0 runs none.
+CERTIFY_NO_DESIGN_ROUNDS = 3
+#: The library's default node budget for the certificate first (``certify_first_node_limit`` of
+#: columns.solve_exact): 0, off, so the exact path is the study path. The estimator's config sets its own.
+CERTIFY_FIRST_NODE_LIMIT = 0
 #: Before the proof, and after a proof stopped by its cap holding a different design, POPMUSIC (popmusic.improve)
 #: re-covers clusters of the design's groups exactly, placing at most this many nodes each time (``popmusic_node_limit``
 #: on the exact path; 0 skips it). At 120 geos and Q = 2 it took the start design from 10.033 to 8.991 with the whole

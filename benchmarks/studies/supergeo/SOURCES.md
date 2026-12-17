@@ -1437,3 +1437,66 @@ which has no page numbers.
     the grid varies the market count itself.
   - The source's Monte Carlo results (bias, coverage, false-positive rates
     by tool) were not read for this study and nothing here rests on them.
+
+## Sources of the certificate-first measurements (roadmap item 5)
+
+## korf2022jeep
+- Reference: Korf, R. E. (2022). "A Jeep Crossing a Desert of Unknown Width
+  (Extended Abstract)." Proceedings of the Fifteenth International Symposium
+  on Combinatorial Search (SoCS 2022), pp. 297-298. The full paper (American
+  Mathematical Monthly 129(5), 2022, 435-444) was not read.
+- Read: both pages of the extended abstract, from the uploaded PDF.
+- Used for:
+  - If each iteration of an iterative-deepening search costs m times the
+    last and the target lies just past the penultimate iteration, the worst
+    case is m^2/(m - 1) times the cost with the target known, least at m = 2
+    with ratio 4 (p. 298).
+- Checks: the abstract states that the full paper shows no sequence of
+  multipliers does better than 4; that proof was not read. The model charges
+  the last iteration in full, where PANGEO's last round is a branch and bound
+  whose cutoff falls once it holds the optimum, so the bound is an upper
+  envelope for the rounds.
+
+## cavalcante2016berth
+- Reference: Cavalcante, E., Oppen, J., Samer, P., & Urrutia, S. (2016). "A
+  combinatorial relaxation methodology for berth allocation problems."
+  arXiv:1606.09279v3 [cs.DS], 4 Aug 2016 (the title page dates it 30 July
+  2016). A journal version, if any, was not read.
+- Read: all 23 pages of arXiv v3, from the uploaded PDF.
+- Used for:
+  - The column-ranking matheuristic (Algorithm 1, pp. 12-13). Every column y_k
+    is ranked by Delta(k) = c(y_k) + LB_{2,k}, the probing bound of
+    Proposition 1 (p. 11). The fraction sigma of best-ranked columns is kept,
+    each vessel is topped up to at least mu columns, and the reduced model is
+    solved by Gurobi with an 1,800 s limit (p. 14). The certificate is given
+    up (p. 13).
+  - Its results: the optimum on 25 of 30 instances, the rest 0.91 to 3.52%
+    above (Table 3, p. 19), with sigma = 0.1 and mu = 2000. Smaller settings
+    left reduced models with no feasible solution (pp. 16-18).
+- Checks: the bounds of Theorems 1 to 3 (pp. 7-10) are maximum-weight
+  matchings over pairs of vessels. They rest on each column serving one
+  vessel, with conflicts only between pairs of columns. Table 1 (p. 15)
+  places them 0 to 47.5% below the LP relaxation. A PANGEO group covers 2 to
+  2Q markets, and its root bound is the Lagrangian bound of the
+  set-partitioning LP (`conforti2014ip`), so the study does not use these
+  bounds. The paper cites POPMUSIC for the berth problem (Lalla-Ruiz and
+  Voss, Ann. Math. Artif. Intell. 76 (2016) 173-189), which was not read.
+
+## vercesi_buchanan_dfj
+- Reference: Vercesi, E., & Buchanan, A. "The Dantzig-Fulkerson-Johnson TSP
+  formulation is easy to solve for few subtour constraints." Read from an
+  uploaded PDF of 33 pages; no date, venue or preprint number appears on the
+  pages read, and it cites work from 2023.
+- Read: pp. 1-30. The reference list begins on p. 30, and pp. 31-33 were not
+  read.
+- Used for:
+  - The method proves a given tour optimal and builds no tour (section 4.2,
+    pp. 16-17). The costs of the parts of a partition are estimated with
+    the LKH heuristic (p. 19). The paper has no design heuristic for the
+    study to use in place of POPMUSIC.
+- Checks: also read, not used. With a constant number of subtour
+  constraints the model is solved in polynomial time (Theorem 3 and
+  Corollary 1, p. 12). It is NP-hard with n^epsilon of them (Theorem 2,
+  p. 8). Adding one violated constraint per round, or the smallest one, can
+  add Omega(2^n) or Omega(2^(2n/3)) constraints where one suffices
+  (Propositions 3 and 4, p. 18).
