@@ -249,3 +249,78 @@ def test_a_budget_of_zero_runs_no_round_whatever_the_sign_of_the_root_bound(monk
     out = columns._certify(pool, dataclasses.replace(root, bound=-1e-323), k, 2, Fraction(1, 7),
                            np.zeros(0, np.int64), 0)
     assert calls == [] and out["search"] == "node_limit" and out["lower"] == -1e-323
+
+
+# --- rung 5: the closed form under the certificate first's options -------------------------------------------------
+# The certificate first (columns.solve_exact, ``certify_first_node_limit``) runs the same rounds with the schedule
+# options growth, trial, gate, resume and max_rounds. With L <= 0 every cutoff of that schedule is at or below L too,
+# and the gate and the trial read rounds that never finish below the target, so the closed form decides there as well.
+
+_OPTIONS = [dict(growth=16.0), dict(trial=True), dict(gate=(10**6, None)), dict(max_rounds=3),
+            dict(growth=16.0, trial=True, gate=(10**6, 10**9))]
+
+
+@pytest.mark.parametrize("opts", _OPTIONS, ids=["growth", "trial", "gate", "max_rounds", "all"])
+@pytest.mark.parametrize("L", [-1e-323, -0.0, 0.0, -1.0])
+def test_under_the_stages_options_a_nonpositive_root_bound_runs_the_last_round_alone(monkeypatch, L, opts):
+    pool, k, root = _arm(_twin_paths(noise=1e-3), 2)
+    z_up = Fraction(1, 7)
+    calls = _scripted(monkeypatch.setattr, 5)
+    out = columns._certify(pool, dataclasses.replace(root, bound=L), k, 2, z_up, np.zeros(0, np.int64), 3000, **opts)
+    assert [(c["best_up"], c["limit"]) for c in calls] == [(columns._up(z_up), 3000)]
+    assert out["search"] == "proved" and out["rounds"] == 1 and out["fitted"] == 0
+
+
+@pytest.mark.parametrize("L", [-1e-323, 0.0, -1.0])
+def test_a_run_resumed_from_rounds_with_no_design_runs_the_last_round_alone(monkeypatch, L):
+    """The stage's first call holds no design (``z_up`` None, ``max_rounds``): with L <= 0 no cutoff rises and no
+    round runs. Resumed with the first MIP's design, the last round runs alone."""
+    pool, k, root = _arm(_twin_paths(noise=1e-3), 2)
+    rootL = dataclasses.replace(root, bound=L)
+    calls = _scripted(monkeypatch.setattr, 5)
+    nd = columns._certify(pool, rootL, k, 2, None, np.zeros(0, np.int64), 3000, growth=16.0, trial=True,
+                          max_rounds=3)
+    assert calls == [] and nd["rounds"] == 0 and nd["search"] == "node_limit"
+    out = columns._certify(pool, rootL, k, 2, Fraction(1, 7), np.zeros(0, np.int64), 3000, growth=16.0, trial=True,
+                           gate=(10**6, None), resume=nd["state"])
+    assert [c["best_up"] for c in calls] == [columns._up(Fraction(1, 7))]
+    assert out["search"] == "proved" and out["rounds"] == 1
+
+
+@settings(max_examples=100, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture])
+@given(L=st.one_of(st.sampled_from([-0.0, 0.0, -5e-324, -1e-323, -8.135e-318]), st.floats(-1e3, -1e-320)),
+       growth=st.sampled_from([None, 2.5, 16.0]), trial=st.booleans(),
+       gate=st.one_of(st.none(), st.tuples(st.integers(0, 10**7), st.one_of(st.none(), st.integers(0, 10**12)))),
+       max_rounds=st.one_of(st.none(), st.integers(1, 5)), budget=st.integers(1, 10**7),
+       outcome=st.sampled_from([("proved", 0), ("proved", 9), ("node_limit", 1)]), held=st.booleans())
+def test_property_under_any_options_a_nonpositive_root_bound_runs_at_most_the_last_round(
+        monkeypatch, L, growth, trial, gate, max_rounds, budget, outcome, held):
+    """For every root bound at or below zero, every combination of the stage's options, every budget and every
+    outcome of the tree: with a design one tree runs, below the incumbent's upper bound with the whole budget, and
+    the bound proved is at least L; with none no tree runs."""
+    pool, k, root = _arm(_twin_paths(noise=1e-3), 2)
+    z_up = Fraction(1, 7) if held else None
+    calls = _scripted(monkeypatch.setattr, 2, outcome=outcome)
+    out = columns._certify(pool, dataclasses.replace(root, bound=L), k, 2, z_up, np.zeros(0, np.int64), budget,
+                           growth=growth, trial=trial, gate=gate, max_rounds=max_rounds)
+    if not held:
+        assert calls == [] and out["rounds"] == 0
+        return
+    assert [(c["best_up"], c["limit"]) for c in calls] == [(columns._up(z_up), budget)]
+    assert out["rounds"] == 1 and Fraction(out["lower"]) >= Fraction(columns._down(Fraction(L)))
+    assert out["search"] == ("proved" if outcome[0] == "proved" else "node_limit")
+
+
+@pytest.mark.parametrize("budget", [3000, 10**6])
+def test_solve_exact_with_the_stage_on_twin_markets_proves_in_one_round(monkeypatch, budget):
+    """The certificate first from the start design on the twin panel (root bound -1e-323): one round, below the
+    start's cutoff, proves the optimum, with no POPMUSIC, proof or MIP."""
+    Y = _twin_paths()
+    pool, k, root = _arm(Y, 2)
+    assert root.bound <= 0.0
+    calls = _guard(monkeypatch.setattr, 50)
+    chosen, d = columns.solve_exact(np.arange(8), Y, 2, search_node_limit=12, certify_first_node_limit=budget)
+    assert d["first_search"] == "proved" and d["first_rounds"] == 1 and d["status"] == "optimal"
+    assert Fraction(float(d["dual_bound"])) <= _least_upper(pool, 8, k)
+    assert sorted(m for c in chosen for m in c["members"]) == list(range(8))
+    assert len(calls) <= 3
