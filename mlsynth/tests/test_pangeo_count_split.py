@@ -99,6 +99,45 @@ def test_smoke_the_estimator_takes_the_option_and_reports_it_on_the_solve_report
     assert rb.objective_value == pytest.approx(ra.objective_value, rel=1e-12)
 
 
+@pytest.mark.parametrize("first", [0, None])
+@pytest.mark.parametrize("flag", [False, True])
+def test_the_estimator_hands_its_count_split_to_every_exact_solve(monkeypatch, flag, first):
+    """Every call of the exact solve receives the config's ``count_split``, with the certificate first on (its
+    default) or off. With the stage on, its rounds can prove this arm before the proof runs, and the proof's report
+    then reads "off" whatever the option, so the report alone cannot show the option reached the solve: the call
+    is read here. The domain is finite, and every point of it is run."""
+    from mlsynth.utils.pangeo_helpers import pipeline
+    seen = []
+    real = pipeline.solve_exact
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("count_split", "absent"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "solve_exact", spy)
+    df = make_seasonal_sales_panel(units_per_arm=12, arms=("A",), T=20, seed=0)
+    cfg = dict(df=df, outcome="sales", arm="arm", unitid="unit", time="time", max_supergeo_size=2,
+               compute_power=False, display_graphs=False, count_split=flag)
+    if first is not None:
+        cfg["certify_first_node_limit"] = first
+    PANGEO(cfg).fit()
+    assert seen and all(s is flag for s in seen), seen
+
+
+def test_the_estimator_with_the_stage_off_reports_the_proof_split_only_when_asked():
+    """With the certificate first off, the proof runs, and its report names the gate's decision under
+    ``count_split=True`` and reads "off" under ``count_split=False``: the option decides the proof's split."""
+    df = make_seasonal_sales_panel(units_per_arm=12, arms=("A",), T=20, seed=0)
+    cfg = dict(df=df, outcome="sales", arm="arm", unitid="unit", time="time", max_supergeo_size=2,
+               compute_power=False, display_graphs=False, certify_first_node_limit=0)
+    a = PANGEO({**cfg, "count_split": False}).fit()
+    b = PANGEO({**cfg, "count_split": True}).fit()
+    ra, rb = a.mip_reports["A"], b.mip_reports["A"]
+    assert ra.count_split == "off"
+    assert rb.count_split in columns.COUNT_SPLIT_DECISIONS and rb.count_split != "off"
+    assert rb.objective_value == pytest.approx(ra.objective_value, rel=1e-12)
+
+
 # --- unit: the sizes of a design of exactly k groups --------------------------------------------------------------
 
 def _compositions(n, Q, k):
