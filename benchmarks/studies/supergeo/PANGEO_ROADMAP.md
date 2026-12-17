@@ -1146,6 +1146,31 @@ The open items, in order:
      Seasonal 20, Q = 4, took 24 ms against 19 ms from the root LP, on
      visits within 0.6% of main's.
 
+   Equal budgets at 120 markets (2026-12-17, the same conditions):
+   - Main with its proof's work limit raised to the fold's 30 billion took
+     469.7 s and returned what it returns at 20 billion, 8.998 with a bound
+     of 8.590. Its proof placed 4.72 million nodes, 1.43 million more,
+     without leaving the first of 2,247 root branches or improving its
+     design.
+   - The fold with the rounds and the proof sharing 20 billion took 333.9 s
+     against main's 372.8 s in the same session (main's identical work took
+     344.7 s in the first session, a spread of 8%), and returned 8.985 with a
+     bound of 8.656 (a certified gap of 3.66%).
+   - At either budget the fold takes less time than main at that budget
+     (0.90 at 20 billion, 0.93 at 30 billion across sessions) and returns a
+     lower design and a higher bound. The 120-market arm's 27% is the larger
+     default budget.
+   - At 20 billion, seed 0 at 90 markets stops with its bound 0.05% below the
+     optimum, POPMUSIC and the proof have little budget left, and the design
+     is 6.939 against main's 6.885 (certified gaps 0.82% and 1.36%), in
+     310.3 s. Seeds 1 and 2 and AR(1) prove as at 30 billion, in 42.8, 92.1
+     and 169.6 s.
+
+   The default budget decides between the two arms: 30 billion proves seed 0
+   at 90 markets and costs the 120-market arm time; 20 billion keeps the
+   120-market arm inside main's time and gives seed 0 a design 0.8% above
+   main's.
+
    Rules measured for the fold and not taken (2026-12-16, group visits, one
    thread for every library):
    - The gate at 50 nodes: seasonal 20, Q = 4, misses it (its fourth round
@@ -1173,8 +1198,9 @@ The open items, in order:
      optimum, and cost 256.3 million visits for no design: 536.9 million
      (+47%).
 
-   Open before the merge: GeoLift 4 and the 120-market arm miss the bar's
-   "no arm slower". Merging is the user's call.
+   Open before the merge: GeoLift 4 misses the bar's "no arm slower" at any
+   budget, and the 120-market arm misses it at the 30-billion default only.
+   Merging is the user's call.
 
 The bar, for these items and for any later proposal: a change ships when a
 measured prototype saves at least 10% of the solve's time on each arm where its
