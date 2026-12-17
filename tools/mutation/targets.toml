@@ -33783,8 +33783,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-certify-rounds-search-without-the-budget"
-  find = "                               work_limit=wleft, threads=threads, budget=(root.reduced_costs, root.bound),\n                               iterations=its)\n"
-  replace = "                               work_limit=wleft, threads=threads,\n                               iterations=its)\n"
+  find = "                                   abs_gap=rg[1], work_limit=wleft, threads=threads,\n                                   budget=(root.reduced_costs, root.bound), iterations=its)\n"
+  replace = "                                   abs_gap=rg[1], work_limit=wleft, threads=threads,\n                                   iterations=its)\n"
   models = "the iterative cutoff's rounds searching without the root's budget, each round's tree the same as before it"
 
 [[target]]
@@ -33801,8 +33801,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "certify-drops-its-threads"
-  find = "                               work_limit=wleft, threads=threads, budget=(root.reduced_costs, root.bound),\n                               iterations=its)\n"
-  replace = "                               work_limit=wleft, budget=(root.reduced_costs, root.bound),\n                               iterations=its)\n"
+  find = "                                   abs_gap=rg[1], work_limit=wleft, threads=threads,\n                                   budget=(root.reduced_costs, root.bound), iterations=its)\n"
+  replace = "                                   abs_gap=rg[1], work_limit=wleft,\n                                   budget=(root.reduced_costs, root.bound), iterations=its)\n"
   models = "the certify rounds accepting a thread count and running serial trees"
 
   [[target.mutant]]
@@ -33813,8 +33813,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-certify-no-threads"
-  find = "                        work_limit=certify_work, threads=threads, **more)\n"
-  replace = "                        work_limit=certify_work, **more)\n"
+  find = "                        work_limit=certify_work, threads=threads, count_split=count_split, **more)\n"
+  replace = "                        work_limit=certify_work, count_split=count_split, **more)\n"
   models = "the option handed to the proof and not to the certify rounds, the stage a capped proof spends its time in"
 
   [[target.mutant]]
@@ -33885,8 +33885,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "certify-rounds-ignore-the-work-limit"
-  find = "                               work_limit=wleft, threads=threads, budget=(root.reduced_costs, root.bound),\n                               iterations=its)\n"
-  replace = "                               work_limit=None, threads=threads, budget=(root.reduced_costs, root.bound),\n                               iterations=its)\n"
+  find = "                                   abs_gap=rg[1], work_limit=wleft, threads=threads,\n                                   budget=(root.reduced_costs, root.bound), iterations=its)\n"
+  replace = "                                   abs_gap=rg[1], work_limit=None, threads=threads,\n                                   budget=(root.reduced_costs, root.bound), iterations=its)\n"
   models = "the rounds' trees given no work limit, so a round on a deep frontier runs to its node cap however long it takes"
 
   [[target.mutant]]
@@ -33915,8 +33915,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-certify-no-limit"
-  find = "                        work_limit=certify_work, threads=threads, **more)\n"
-  replace = "                        work_limit=None, **more)\n"
+  find = "                        work_limit=certify_work, threads=threads, count_split=count_split, **more)\n"
+  replace = "                        work_limit=None, threads=threads, count_split=count_split, **more)\n"
   models = "solve_exact accepting certify_work_limit and running the rounds without it"
 
   [[target.mutant]]
@@ -37567,8 +37567,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-mass-test-inverted"
-  find = "    if not mass > PRIMAL_TOL:\n"
-  replace = "    if mass > PRIMAL_TOL:\n"
+  find = "    if not _outside_mass(root, lo, hi) > PRIMAL_TOL:\n"
+  replace = "    if _outside_mass(root, lo, hi) > PRIMAL_TOL:\n"
   models = "the gate splitting where the root LP lies in the k side (the 40- and 60-market seasonal arms, where the k + 1 side's LP and tree cost more than the k side saves) and leaving the GeoLift windows unsplit"
 
   [[target.mutant]]
@@ -37579,8 +37579,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-k-side-decision-runs-unsplit"
-  find = "    if plan[0] in (\"k_side\", \"both\"):\n"
-  replace = "    if plan[0] == \"both\":\n"
+  find = "    if plan[0] in (\"k_side\", \"both\"):\n        return _split_search("
+  replace = "    if plan[0] == \"both\":\n        return _split_search("
   models = "the gate's k_side decision reported while the proof runs over every survivor, so the arms the root duals close get no smaller tree"
 
   [[target.mutant]]
@@ -37591,8 +37591,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-tail-bound-counts-k-groups"
-  find = "    duals, L = _bound_from(pool, cols, units, k + 1, [], pi, sigma, np.zeros(0), restrict=True)\n    return L, duals.reduced_costs\n"
-  replace = "    duals, L = _bound_from(pool, cols, units, k, [], pi, sigma, np.zeros(0), restrict=True)\n    return L, duals.reduced_costs\n"
+  find = "    duals, L = _bound_from(pool, cols, units, k + 1, [], pi, sigma, np.zeros(0), restrict=True)\n    if held is not None:\n"
+  replace = "    duals, L = _bound_from(pool, cols, units, k, [], pi, sigma, np.zeros(0), restrict=True)\n    if held is not None:\n"
   models = "the k + 1 side's Lagrangian bound taken with the count k, one sigma short, so the elastic LP's certificate (sigma = M) falls under the cutoff it should pass"
 
   [[target.mutant]]
@@ -37645,8 +37645,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-k-side-budget-takes-the-tail-base"
-  find = "                       work_limit=work_limit, threads=threads, budget=(rc, root.bound))\n"
-  replace = "                       work_limit=work_limit, threads=threads, budget=(rc, base))\n"
+  find = "                       work_limit=work_limit, threads=threads, budget=(rc, root.bound), iterations=iterations)\n"
+  replace = "                       work_limit=work_limit, threads=threads, budget=(rc, base), iterations=iterations)\n"
   models = "the k side's path budget starting from L + sigma, a bound valid only for designs of k + 1 or more groups, so designs of exactly k groups are cut (from the verifier's catalogue)"
 
   [[target.mutant]]
@@ -37843,8 +37843,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-step-count-is-not-passed"
-  find = "                               iterations=its)\n"
-  replace = "                               iterations=None)\n"
+  find = "                                   budget=(root.reduced_costs, root.bound), iterations=its)\n"
+  replace = "                                   budget=(root.reduced_costs, root.bound), iterations=None)\n"
   models = "the trial's choice recorded and every tree run at the default all the same"
 
   [[target.mutant]]
@@ -38059,8 +38059,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-mip-stage-does-not-resume"
-  find = "resume=dict(resumed) if resumed else None, max_rounds=rounds)"
-  replace = "resume=None, max_rounds=rounds)"
+  find = "resume=dict(resumed) if resumed else None, max_rounds=rounds,\n"
+  replace = "resume=None, max_rounds=rounds,\n"
   models = "the stage from the first MIP's design restarting at the root bound, redoing the rounds it ran with no design"
 
   [[target.mutant]]
@@ -38140,3 +38140,129 @@ timeout = 600.0
   find = "            first_search=d.get(\"first_search\"),\n"
   replace = "            first_search=None,\n"
   models = "the certificate first's outcome dropped from the solve report, so mip_reports do not say whether its rounds proved the design, handed the arm to the proof or ran out"
+
+[[target]]
+name = "pangeo-certify-count-split"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certify_count_split.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-rounds-never-split"
+  find = "        plan = _count_plan(pool, root, keep, k, Q, cut) if may_split(cut) else (\"off\", keep, None)\n"
+  replace = "        plan = (\"off\", keep, None)\n"
+  models = "count_split accepted by the rounds and every round run over every survivor, so GeoLift window 4's rounds place 586 thousand nodes where the split places 16"
+
+  [[target.mutant]]
+  id = "a-k-side-round-runs-unsplit"
+  find = "            if plan[0] in (\"k_side\", \"both\"):\n                sp_ = "
+  replace = "            if plan[0] == \"both\":\n                sp_ = "
+  models = "a round the gate runs as the k side alone run over every survivor, so the rounds below L + sigma get no smaller tree"
+
+  [[target.mutant]]
+  id = "every-round-reads-the-gate-with-the-gap"
+  find = "        cut = _cutoff(U, rg)\n"
+  replace = "        cut = _cutoff(U, gap)\n"
+  models = "the gate read below a round's cutoff by the gap in every round, not only the last, so a round with no gap can close the k + 1 side over designs between the gap target and its cutoff that it never searches"
+
+  [[target.mutant]]
+  id = "the-split-round-takes-no-step-count"
+  find = "                                    threads, iterations=its, held=held)\n"
+  replace = "                                    threads, iterations=None, held=held)\n"
+  models = "a split round run at the default step count whatever the trial chose, so the trial's rerun of a split round runs the same tree twice"
+
+  [[target.mutant]]
+  id = "the-split-round-takes-no-threads"
+  find = "                                    threads, iterations=its, held=held)\n"
+  replace = "                                    None, iterations=its, held=held)\n"
+  models = "the rounds' thread count dropped for split rounds, which then run serial trees"
+
+  [[target.mutant]]
+  id = "the-rounds-hold-no-multipliers"
+  find = "                                    threads, iterations=its, held=held)\n"
+  replace = "                                    threads, iterations=its, held=None)\n"
+  models = "each split round solving its own k + 1 side's LP, 3 to 47 ms each on the GeoLift windows, where the last round's multipliers close the side"
+
+  [[target.mutant]]
+  id = "the-split-round-takes-no-work-limit"
+  find = "                sp_ = _split_search(pool, root, k, left, U, np.zeros(0, dtype=np.int64), plan, progress, rg, wleft,\n"
+  replace = "                sp_ = _split_search(pool, root, k, left, U, np.zeros(0, dtype=np.int64), plan, progress, rg, None,\n"
+  models = "a split round's trees run without the rounds' work limit, so a split round on a deep frontier runs to its node cap however long it takes"
+
+  [[target.mutant]]
+  id = "the-split-round-takes-no-node-limit"
+  find = "                sp_ = _split_search(pool, root, k, left, U, np.zeros(0, dtype=np.int64), plan, progress, rg, wleft,\n"
+  replace = "                sp_ = _split_search(pool, root, k, 10**12, U, np.zeros(0, dtype=np.int64), plan, progress, rg, wleft,\n"
+  models = "a split round's trees run without what the rounds left of the node budget"
+
+  [[target.mutant]]
+  id = "the-stage-runs-its-rounds-unsplit"
+  find = "                        else None, resume=dict(resumed) if resumed else None, max_rounds=rounds,\n                        count_split=count_split)\n"
+  replace = "                        else None, resume=dict(resumed) if resumed else None, max_rounds=rounds,\n                        count_split=False)\n"
+  models = "solve_exact's count_split handed to the proof and not to the certificate first's rounds"
+
+  [[target.mutant]]
+  id = "the-certificate-runs-its-rounds-unsplit"
+  find = "                        work_limit=certify_work, threads=threads, count_split=count_split, **more)\n"
+  replace = "                        work_limit=certify_work, threads=threads, count_split=False, **more)\n"
+  models = "solve_exact's count_split handed to the proof and not to the certificate's rounds after a capped proof"
+
+  [[target.mutant]]
+  id = "the-precheck-ignores-the-root-weight"
+  find = "    full = k + 1 > n // 2 or _outside_mass(root, lo, hi) > PRIMAL_TOL\n"
+  replace = "    full = k + 1 > n // 2\n"
+  models = "the precheck closed on an arm whose root LP leaves the k side (the GeoLift windows), so no round there reads the gate and none splits both ways"
+
+  [[target.mutant]]
+  id = "the-precheck-opens-at-every-cutoff"
+  find = "    return lambda cut: full or base > cut\n"
+  replace = "    return lambda cut: True\n"
+  models = "every round reading its survivors for the gate, 6 ms a round at 60 geos, where the root alone says the split cannot pay"
+
+  [[target.mutant]]
+  id = "the-precheck-opens-above-the-root-bound-on-more-groups"
+  find = "    return lambda cut: full or base > cut\n"
+  replace = "    return lambda cut: full or base < cut\n"
+  models = "the precheck open above L + sigma and closed below it, so the rounds the root duals close the k + 1 side in run unsplit and the rounds above it read the gate for nothing"
+
+  [[target.mutant]]
+  id = "the-precheck-ignores-the-size-range"
+  find = "    if lo <= 2 and hi >= 2 * Q:\n        return lambda cut: False\n"
+  replace = "    if False:\n        return lambda cut: False\n"
+  models = "the precheck reading the root on an arm where a design of k groups holds groups of every size, where no cutoff can split"
+
+  [[target.mutant]]
+  id = "a-held-bound-is-never-tried"
+  find = "            if held:                                # an earlier round's multipliers, priced over these survivors\n"
+  replace = "            if False:                               # an earlier round's multipliers, priced over these survivors\n"
+  models = "the held multipliers kept and never priced, so every split round solves the k + 1 side's LP"
+
+  [[target.mutant]]
+  id = "a-held-bound-under-the-cutoff-is-kept"
+  find = "                if again[0] > cut:\n"
+  replace = "                if True:\n"
+  models = "a held bound kept when it does not pass the cutoff, so the k + 1 side is searched with stale multipliers' bound and reduced costs where a new LP's would cut more"
+
+  [[target.mutant]]
+  id = "the-lp-holds-no-multipliers"
+  find = "    if held is not None:\n        held.update(pi=pi, sigma=sigma)\n"
+  replace = "    if False:\n        held.update(pi=pi, sigma=sigma)\n"
+  models = "the k + 1 side's LP leaving nothing for the next round, so the held dict stays empty and every round solves its LP"
+
+  [[target.mutant]]
+  id = "the-held-bound-counts-k-groups"
+  find = "    duals, L = _bound_from(pool, cols, units, k + 1, [], held[\"pi\"], held[\"sigma\"], np.zeros(0), restrict=True)\n"
+  replace = "    duals, L = _bound_from(pool, cols, units, k, [], held[\"pi\"], held[\"sigma\"], np.zeros(0), restrict=True)\n"
+  models = "the held multipliers priced with the count k, one sigma short of the bound on designs of k + 1 groups, so a held bound closes fewer rounds"
+
+  [[target.mutant]]
+  id = "the-k-side-tree-takes-no-step-count"
+  find = "                       work_limit=work_limit, threads=threads, budget=(rc, root.bound), iterations=iterations)\n"
+  replace = "                       work_limit=work_limit, threads=threads, budget=(rc, root.bound))\n"
+  models = "the split's k side run at the default step count whatever the round chose"
+
+  [[target.mutant]]
+  id = "the-tail-tree-takes-no-step-count"
+  find = "                                    threads=threads, budget=(tail_rc, tail_base), iterations=iterations)\n"
+  replace = "                                    threads=threads, budget=(tail_rc, tail_base))\n"
+  models = "the split's k + 1 side run at the default step count whatever the round chose"

@@ -249,9 +249,13 @@ def test_the_last_round_reads_the_gate_at_its_gap_target(monkeypatch):
     plans = _Plans(monkeypatch)
     z, rows = _start(pool, root, k, 2)
     gap = (0.05, 0.0)
+    trees = _Spy(monkeypatch)
     out = columns._certify(pool, root, k, 2, z, rows, 10**8, gap=gap, count_split=True)
     assert out["search"] == "proved"
     assert plans.calls[-1]["cut"] == columns._cutoff(z, gap) < z
+    # every round before the last reads the gate at its own cutoff, the one its tree is handed, with no gap
+    bests = {c["best"] for c in trees.calls}
+    assert all(float(columns._up(p["cut"])) in bests for p in plans.calls[:-1])
 
 
 def test_the_split_search_hands_the_step_count_to_both_trees(monkeypatch):
@@ -290,6 +294,38 @@ def test_the_trial_reruns_its_round_through_the_split_at_the_trial_steps(monkeyp
     for c in trial:
         s_ = _sizes(pool, c["keep"])
         assert c["k"] == k and ((s_ >= lo) & (s_ <= hi)).all()
+
+
+def test_split_rounds_hand_their_trees_the_thread_count(monkeypatch):
+    pool, k, root = _setup(*FREE)
+    calls, real = [], vtree.search
+
+    def spy(*a, **kw):
+        calls.append(kw.get("threads"))
+        return real(*a, **kw)
+    monkeypatch.setattr(vtree, "search", spy)
+    out = _rounds(pool, root, k, 2, True, start=False, threads=2)
+    assert out["search"] == "proved" and calls and set(calls) == {2}
+
+
+def test_split_rounds_take_what_is_left_of_both_limits(monkeypatch):
+    """Each split round's trees are capped at what the rounds before them left of the node and work budgets."""
+    pool, k, root = _setup(*FREE)
+    calls, real = [], vtree.search
+
+    def spy(pool_, root_, keep, kk, best, limit, **kw):
+        res = real(pool_, root_, keep, kk, best, limit, **kw)
+        calls.append((int(limit), kw.get("work_limit"), int(res.nodes), int(res.work)))
+        return res
+    monkeypatch.setattr(vtree, "search", spy)
+    N, W = 10**7, 10**12
+    out = _rounds(pool, root, k, 2, True, start=False, limit=N, work_limit=W)
+    assert out["search"] == "proved"
+    nodes = work = 0
+    for limit, wl, n_, w_ in calls:
+        assert limit == N - nodes and wl == W - work
+        nodes, work = nodes + n_, work + w_
+    assert out["nodes"] == nodes and out["work"] == work
 
 
 def test_a_round_whose_range_holds_every_size_runs_the_unsplit_tree(monkeypatch):
