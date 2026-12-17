@@ -37503,3 +37503,147 @@ timeout = 300.0
   find = "command -v Rscript >/dev/null 2>&1 || skip \"Rscript is not installed\""
   replace = "command -v Rscript >/dev/null 2>&1 || exit 1"
   models = "a machine without R reported as a failure, which would turn every pull-request benchmark shard red"
+
+[[target]]
+name = "pangeo-count-split"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_count_split.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-k-side-holds-every-survivor"
+  find = "    keep_k = keep[inside]\n"
+  replace = "    keep_k = keep\n"
+  models = "the k side searching every survivor, so the split runs the unsplit proof and then the k + 1 side's LP and tree on top of it"
+
+  [[target.mutant]]
+  id = "the-k-side-drops-its-smallest-size"
+  find = "    return max(2, n - 2 * Q * (k - 1)), min(2 * Q, n - 2 * (k - 1))\n"
+  replace = "    return max(2, n - 2 * Q * (k - 1)) + 1, min(2 * Q, n - 2 * (k - 1))\n"
+  models = "the smallest size a design of exactly k groups can hold left off the k side, so such a design is searched by neither side"
+
+  [[target.mutant]]
+  id = "the-k-side-cap-counts-k-groups"
+  find = "    return max(2, n - 2 * Q * (k - 1)), min(2 * Q, n - 2 * (k - 1))\n"
+  replace = "    return max(2, n - 2 * Q * (k - 1)), min(2 * Q, n - 2 * k)\n"
+  models = "the largest group of a design of k groups bounded as if the other groups were k, not k - 1, so the k side loses the designs that hold their largest group"
+
+  [[target.mutant]]
+  id = "the-more-groups-bound-drops-sigma"
+  find = "    base = _down(Fraction(root.bound) + Fraction(float(max(root.sigma, 0.0))))\n"
+  replace = "    base = _down(Fraction(root.bound))\n"
+  models = "the k + 1 side bounded by L alone, so the root duals never close it and an arm whose cardinality row binds runs that side's LP or tree for nothing"
+
+  [[target.mutant]]
+  id = "the-more-groups-bound-counts-sigma-twice"
+  find = "    base = _down(Fraction(root.bound) + Fraction(float(max(root.sigma, 0.0))))\n"
+  replace = "    base = _down(Fraction(root.bound) + 2 * Fraction(float(max(root.sigma, 0.0))))\n"
+  models = "L + 2 sigma, past what the root duals bound, so the gate can call the k + 1 side empty with a design of more groups below the cutoff"
+
+  [[target.mutant]]
+  id = "the-mass-test-inverted"
+  find = "    if not mass > PRIMAL_TOL:\n"
+  replace = "    if mass > PRIMAL_TOL:\n"
+  models = "the gate splitting where the root LP lies in the k side (the 40- and 60-market seasonal arms, where the k + 1 side's LP and tree cost more than the k side saves) and leaving the GeoLift windows unsplit"
+
+  [[target.mutant]]
+  id = "the-gate-runs-when-off"
+  find = "    plan = _count_plan(pool, root, keep, k, Q, cut) if count_split else (\"off\", keep, None)\n"
+  replace = "    plan = _count_plan(pool, root, keep, k, Q, cut)\n"
+  models = "count_split=False ignored, so the switch that restores the unsplit proof does nothing"
+
+  [[target.mutant]]
+  id = "a-k-side-decision-runs-unsplit"
+  find = "    if plan[0] in (\"k_side\", \"both\"):\n"
+  replace = "    if plan[0] == \"both\":\n"
+  models = "the gate's k_side decision reported while the proof runs over every survivor, so the arms the root duals close get no smaller tree"
+
+  [[target.mutant]]
+  id = "the-tail-lp-asks-for-k-groups"
+  find = "    res, kept, scale = _lp(pool, cols, units, k + 1, ())\n"
+  replace = "    res, kept, scale = _lp(pool, cols, units, k, ())\n"
+  models = "the k + 1 side's LP solved with the k side's count row, so its bound is at most the root's and it closes nothing"
+
+  [[target.mutant]]
+  id = "the-tail-is-never-searched"
+  find = "    elif decision == \"both\":\n"
+  replace = "    elif False:\n"
+  models = "the k + 1 side dropped after the k side, so a design of more than k groups cheaper than every design of k is never found"
+
+  [[target.mutant]]
+  id = "the-tail-runs-after-a-capped-k-side"
+  find = "    if status != \"proved\":\n        out[\"count_split_tail\"] = \"not_run\"\n    elif"
+  replace = "    if False:\n        out[\"count_split_tail\"] = \"not_run\"\n    elif"
+  models = "the k + 1 side searched after the k side stopped at its limit, so its tree's proved status reports a proof the k side never finished"
+
+  [[target.mutant]]
+  id = "a-failed-tail-lp-closes-the-side"
+  find = "                out[\"count_split_tail\"] = \"lp_failed\"\n"
+  replace = "                out[\"count_split_tail\"] = \"lp_failed\"\n                keep_t = keep_t[:0]\n"
+  models = "an LP with no optimum read as an empty k + 1 side, when HiGHS can fail on a feasible LP, so a design of more groups is never searched"
+
+  [[target.mutant]]
+  id = "the-tail-mixes-root-costs-with-its-lp-bound"
+  find = "                bound, tail_rc = lp\n"
+  replace = "                bound, _ = lp\n"
+  models = "the k + 1 side's tree given its LP's bound as base and the root's reduced costs, a budget from two sets of multipliers that bounds nothing"
+
+  [[target.mutant]]
+  id = "the-tail-searches-k-groups"
+  find = "                tres = vtree.search(pool, root, keep_t, k + 1, _up(best_up), max(int(limit) - nodes, 0),\n"
+  replace = "                tres = vtree.search(pool, root, keep_t, k, _up(best_up), max(int(limit) - nodes, 0),\n"
+  models = "the k + 1 side's tree run with the k side's count, so it searches designs of k groups again over its survivors"
+
+  [[target.mutant]]
+  id = "the-tail-gets-the-whole-node-limit"
+  find = "                tres = vtree.search(pool, root, keep_t, k + 1, _up(best_up), max(int(limit) - nodes, 0),\n"
+  replace = "                tres = vtree.search(pool, root, keep_t, k + 1, _up(best_up), int(limit),\n"
+  models = "the k + 1 side given the whole node limit, so the split's two trees together can place twice the nodes the caller allowed"
+
+  [[target.mutant]]
+  id = "the-tail-gets-the-whole-work-limit"
+  find = "                wl = None if work_limit is None else max(int(work_limit) - work, 0)\n"
+  replace = "                wl = None if work_limit is None else int(work_limit)\n"
+  models = "the k + 1 side given the whole work limit, so the split's two trees together can visit twice the groups the caller allowed"
+
+  [[target.mutant]]
+  id = "the-tails-design-is-dropped"
+  find = "                if tres.rows.size:\n                    best = np.asarray(tres.rows, dtype=np.int64)\n"
+  replace = "                pass\n"
+  models = "the design the k + 1 side's tree finds thrown away, so the proof certifies a cost it does not return"
+
+  [[target.mutant]]
+  id = "the-decision-is-not-reported"
+  find = "        info.update({key: v for key, v in found.items() if key.startswith(\"count_split\")})\n        decision"
+  replace = "        decision"
+  models = "the gate's decision and the split's counts kept off the diagnostics, so mip_reports names every arm's split off"
+
+[[target]]
+name = "pangeo-count-split-wiring"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_count_split.py -q -p no:cacheprovider -x -W ignore -k estimator"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-stored-path-drops-the-option"
+  find = "                       popmusic_work_limit=popmusic_work_limit, search_threads=search_threads,\n                       count_split=count_split)\n"
+  replace = "                       popmusic_work_limit=popmusic_work_limit, search_threads=search_threads)\n"
+  models = "the config's count_split not passed to the exact solve, so count_split=False in PANGEOConfig still splits"
+
+[[target]]
+name = "pangeo-count-split-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_count_split.py -q -p no:cacheprovider -x -W ignore -k streamed"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-streamed-proof-always-splits"
+  find = "                                             count_split=count_split)\n"
+  replace = "                                             count_split=True)\n"
+  models = "solve_streamed's count_split not passed to its proof, so the streamed path splits with the option off"
+
+  [[target.mutant]]
+  id = "the-streamed-decision-is-not-reported"
+  find = "                info.update({key: v for key, v in found.items() if key.startswith(\"count_split\")})\n"
+  replace = ""
+  models = "the streamed proof's decision kept off its diagnostics, so an arm past the column limit reports its split off"
