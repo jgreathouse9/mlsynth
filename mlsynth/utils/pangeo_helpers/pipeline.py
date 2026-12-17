@@ -525,6 +525,7 @@ def run_pangeo(
     certify_work_limit: Optional[int] = None,
     popmusic_work_limit: Optional[int] = None,
     search_threads: Optional[int] = None,
+    count_split: bool = True,
     max_stratum_size: Optional[int] = None,
     seed_exact_search: bool = True,
     compare_unstratified: bool = False,
@@ -595,6 +596,12 @@ def run_pangeo(
         Threads for the exact path's proof and certify rounds, run as
         deterministic rounds (:func:`mlsynth.utils.pangeo_helpers.vtree.search`):
         the result is the same for every count. None for the serial tree.
+    count_split : bool
+        Split the exact path's proof at its root by the group count where
+        the root LP shows the split can pay
+        (:func:`mlsynth.utils.pangeo_helpers.columns.solve_exact`); the
+        design and its proof are those of the unsplit proof. Each arm's
+        ``mip_reports`` entry names the decision.
     noise_stop_block : int, optional
         With an integer, the exact path's proof and certify rounds stop at
         the design cost's resolution, estimated by leaving out blocks of this
@@ -760,6 +767,7 @@ def run_pangeo(
             certify_work_limit=certify_work_limit,
             popmusic_work_limit=popmusic_work_limit,
             search_threads=search_threads,
+            count_split=count_split,
             max_stratum_size=max_stratum_size,
             seed_exact_search=seed_exact_search,
             certify_past_column_limit=certify_past_column_limit,
@@ -795,7 +803,8 @@ def run_pangeo(
 
     rows_cache = []
     work_limits = dict(search_work_limit=search_work_limit, certify_work_limit=certify_work_limit,
-                       popmusic_work_limit=popmusic_work_limit, search_threads=search_threads)
+                       popmusic_work_limit=popmusic_work_limit, search_threads=search_threads,
+                       count_split=count_split)
 
     def cost_rows():
         """The rows the cost uses on the estimation window and on its two halves, built on first use."""
@@ -1152,6 +1161,7 @@ def run_pangeo(
             certify_work_limit=certify_work_limit,
             popmusic_work_limit=popmusic_work_limit,
             search_threads=search_threads,
+            count_split=count_split,
             certify_past_column_limit=certify_past_column_limit,
             verbose=verbose, borders=borders, spend_gap=spend_gap,
             budget=budget, budget_checked=True,
@@ -1340,6 +1350,7 @@ def _auto_select_q(
     certify_work_limit: Optional[int] = None,
     popmusic_work_limit: Optional[int] = None,
     search_threads: Optional[int] = None,
+    count_split: bool = True,
     max_stratum_size: Optional[int] = None,
     seed_exact_search: bool = True,
     certify_past_column_limit: bool = True,
@@ -1377,6 +1388,7 @@ def _auto_select_q(
         certify_work_limit=certify_work_limit,
         popmusic_work_limit=popmusic_work_limit,
         search_threads=search_threads,
+        count_split=count_split,
         max_stratum_size=max_stratum_size,
         seed_exact_search=seed_exact_search,
         certify_past_column_limit=certify_past_column_limit,

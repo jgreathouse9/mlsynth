@@ -2570,9 +2570,183 @@ def _ran_out(cert: dict, node_limit: int, work_limit: Optional[int]) -> str:
     return f"{names[which]} ran out"
 
 
+#: The gate's decisions for the group-count split (:func:`_count_plan`), and ``"off"`` when it was not asked for.
+COUNT_SPLIT_DECISIONS = ("off", "no_effect", "no_gain", "k_side", "both")
+
+
+def _count_sizes(n: int, Q: int, k: int) -> Tuple[int, int]:
+    """The sizes a group of a design of exactly ``k`` groups can have, as ``(lo, hi)``: from
+    :math:`\\max(2, n - 2Q(k - 1))` to :math:`\\min(2Q, n - 2(k - 1))` markets.
+
+    A design of k groups covers the n markets, so with one group of m markets the other k - 1 cover n - m, each with
+    2 to 2Q of them: :math:`2(k - 1) \\le n - m \\le 2Q(k - 1)`. Every m in the range occurs (the other k - 1 sizes
+    are then any of 2 to 2Q with the right sum, which exists since the sum lies between the least and the most they
+    can hold), so the range is exact; ``test_pangeo_count_split.py`` checks it against every composition of n into
+    k parts up to 26 markets. At 90 markets and Q = 2, k = 23 and the range is 2 to 4: a design of 23 groups is 22
+    groups of four and a pair, or 21 and two triples, and every group is admissible. At 32 markets it is 4 to 4:
+    every group of a design of 8 groups is a group of four."""
+    return max(2, n - 2 * Q * (k - 1)), min(2 * Q, n - 2 * (k - 1))
+
+
+def _count_plan(pool: ColumnPool, root: RootLP, keep: np.ndarray, k: int, Q: int, cut: Fraction):
+    """The gate of the group-count split: ``(decision, keep_k, base)``, where ``keep_k`` are the survivors ``keep``
+    a design of exactly ``k`` groups can use (:func:`_count_sizes`) and ``base`` is the root's bound on a design of
+    at least k + 1 groups, :math:`L + \\sigma` rounded down (None when not needed). Every quantity is the root LP's;
+    the gate solves nothing.
+
+    - ``"no_effect"``: every survivor fits a design of k groups, so the k side is the proof's own tree and the
+      split could only add the other side (at 90 markets and Q = 2 every group fits). The proof runs unsplit.
+    - ``"k_side"``: no design of at least k + 1 groups lies below the cutoff ``cut``, because k + 1 groups need
+      more markets than the arm has, or because :math:`L + \\sigma > U` (below). The k side's tree alone is the
+      proof. This costs nothing the proof did not: it is the proof's tree over fewer groups.
+    - ``"no_gain"``: the k + 1 side is open at the root's duals, and the root LP's optimum lies in the k side (no
+      weight on a group outside it), so the k side starts from the root's own bound and the k + 1 side would need
+      an LP or a tree of its own. The proof runs unsplit.
+    - ``"both"``: the k + 1 side is open and the root LP puts weight on groups outside the k side, so the k side's
+      relaxation is above the root's. Both sides run (:func:`_split_search`), the k + 1 side bounded by its own LP.
+
+    The k + 1 side's bound at the root's duals: a design x of g >= k + 1 groups costs
+    :math:`\\sum_i \\pi_i + \\sigma g + \\sum_{G \\in x} \\bar c_G \\ge L + \\sigma (g - k) \\ge L + \\sigma`, by the
+    path budget's argument (:mod:`.vtree`) with :math:`\\sigma \\ge 0` (Conforti, Cornuejols and Zambelli, Integer
+    Programming, Springer 2014, Proposition 8.1, p. 322). With the root's :math:`\\pi` held, no other
+    :math:`\\sigma' \\ge 0` does better once the root LP gives k + 1 or more groups a reduced cost of zero, as an
+    optimum's support at the cardinality row's bind does: the bound in :math:`\\sigma'` is concave with slope
+    :math:`k + 1 - |\\{G : \\bar c_G < \\sigma' - \\sigma\\}|`, positive below :math:`\\sigma` and at most zero
+    above it. Measured on the four 90-market seasonal Q = 2 arms, :math:`\\sigma` is 6 to 12% of L and the root
+    LP's optimum is 21 groups of four and 2.0 of three, so the k + 1 side is closed at the root's duals for every
+    cutoff below L + sigma (6.891 on seed 0, whose optimum is 6.885).
+
+    The gate decides cost, not correctness: every decision searches every design below the cutoff."""
+    n = int(pool.unit_indices.size)
+    keep = np.asarray(keep, dtype=np.int64)
+    lo, hi = _count_sizes(n, Q, k)
+    size = (pool.members[keep] >= 0).sum(axis=1)
+    inside = (size >= lo) & (size <= hi)
+    if inside.all():
+        return "no_effect", keep, None
+    keep_k = keep[inside]
+    base = _down(Fraction(root.bound) + Fraction(float(max(root.sigma, 0.0))))
+    if k + 1 > n // 2 or Fraction(base) > cut:
+        return "k_side", keep_k, base
+    mass = 0.0
+    if root.primal_members is not None and root.primal_x is not None:
+        ps = (np.asarray(root.primal_members) >= 0).sum(axis=1)
+        mass = float(np.asarray(root.primal_x)[(ps < lo) | (ps > hi)].sum())
+    if not mass > PRIMAL_TOL:
+        return "no_gain", keep, base
+    return "both", keep_k, base
+
+
+def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int):
+    """The k + 1 side's LP over the groups ``cols``: min c x with every market covered once, :math:`\\sum x \\ge
+    k + 1` and :math:`0 \\le x \\le 1` (:func:`_lp`), and its rigorous Lagrangian bound over ``cols``
+    (:func:`_bound_from`, restricted to them), valid for every design of at least k + 1 groups by ``cols`` at any
+    multipliers of the right signs. Returns ``(bound, reduced_costs)``, the bound a rational and the reduced costs
+    a :class:`_Rows` over ``cols``; None when HiGHS returns no optimum (an infeasible LP, when no design of k + 1
+    groups exists over ``cols``, among them)."""
+    n = int(pool.unit_indices.size)
+    units = np.arange(n)
+    res, kept, scale = _lp(pool, cols, units, k + 1, ())
+    if res is None:
+        return None
+    pi = np.asarray(res.eqlin.marginals, dtype=float) / scale
+    sigma = max(-float(res.ineqlin.marginals[0]) / scale, 0.0)
+    duals, L = _bound_from(pool, cols, units, k + 1, [], pi, sigma, np.zeros(0), restrict=True)
+    return L, duals.reduced_costs
+
+
+def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Fraction, rows: Sequence[int], plan,
+                  progress, gap, work_limit: Optional[int], threads: Optional[int]) -> dict:
+    """The proof over the two sides of the group-count split, ``plan`` from :func:`_count_plan` (``"k_side"`` or
+    ``"both"``): the k side's tree, then, for ``"both"``, the k + 1 side's, with what the k side left of ``limit``
+    nodes and ``work_limit`` group visits and from the incumbent the k side ends with.
+
+    Why the split is exact. Every design has at least k groups, so its count is k or at least k + 1, and the two
+    sides partition the designs: the branching constraint of Vanderbeck (Oper. Res. 48 (2000) 111-128, p. 117, eq.
+    (14)), :math:`\\sum_{q \\in \\hat Q} \\lambda_q \\le \\lfloor \\alpha \\rfloor` or
+    :math:`\\ge \\lceil \\alpha \\rceil`, with :math:`\\hat Q` every group and :math:`\\alpha \\in (k, k + 1)`; in his
+    generic scheme it is the class of the empty bound sequence, whose value is the number of columns (Math.
+    Program. 130 (2011) 249-294, Definition 2, p. 261). The k side searches the survivors of the sizes a design of k
+    groups can hold (:func:`_count_sizes`) with the root's bound and budget, valid for every design of at least k
+    groups (:func:`.vtree.search`, ``budget``), so it sees every design of exactly k groups below the cutoff (and
+    may return one of more groups, which is a design all the same). The k + 1 side searches the survivors at the
+    root's bound for designs of at least k + 1 groups, :math:`L + \\sigma` (:func:`_count_plan`), with at least
+    k + 1 groups, first bounded by its own LP (:func:`_tail_lp`): every design of at least k + 1 groups below the
+    cutoff uses only those survivors, so the LP's Lagrangian bound holds for each of them, and a bound past the
+    cutoff closes the side; otherwise the tree runs over the survivors the LP's reduced costs leave, with the LP's
+    bound and reduced costs as its budget. When the LP fails, the tree runs at the root's duals.
+
+    Why the k side is stronger. Its problem is the proof's with the groups no design of k groups can hold removed,
+    so every node's Lagrangian bound is taken over fewer columns: at the same multipliers, a minimum over a subset
+    of the columns, never lower (Conforti et al. 2014, Proposition 8.1, p. 322). Where the root LP's optimum puts
+    weight on such a group, the k side's LP value is above the root's. Vanderbeck (2011), Observation 9 (p. 280),
+    states the same for his scheme: a branching constraint enforced in the subproblem gives a Lagrangian dual bound
+    at least that of the same constraint dualized in the master. On the four 32-market GeoLift windows at Q = 2
+    (the k side holds groups of four only) the k side placed 22 to 307 nodes where the proof placed 9,461 to
+    326,037.
+
+    Returns the dict of :func:`_search_from` with ``count_split`` (the decision), ``count_split_k_nodes``,
+    ``count_split_tail`` (how the k + 1 side closed: ``"none"`` with no such design below the cutoff at the root's
+    duals, :math:`L + \\sigma` past the cutoff the k side ends with, ``"lp"`` by its LP's bound, ``"searched"`` by
+    its tree, ``"lp_failed"`` by its tree at the root's duals when its LP returned no optimum, which it does when no
+    design of k + 1 groups lies among its survivors, ``"not_run"`` when the k side stopped at a limit),
+    ``count_split_tail_nodes``,
+    ``count_split_tail_bound`` (the LP's bound, rounded down, or None) and ``count_split_lp_seconds``."""
+    t = time.perf_counter()
+    decision, keep_k, base = plan
+    rc = root.reduced_costs
+    res = vtree.search(pool, root, keep_k, k, _up(z_up), limit, progress=progress, rel_gap=gap[0], abs_gap=gap[1],
+                       work_limit=work_limit, threads=threads, budget=(rc, root.bound))
+    best_up, best = Fraction(z_up), np.asarray(rows, dtype=np.int64)
+    if res.rows.size:
+        best = np.asarray(res.rows, dtype=np.int64)
+        best_up = sum((Fraction(float(pool.cost_up[j])) for j in best), Fraction(0))
+    nodes, work, status, lower = int(res.nodes), int(res.work), res.status, float(res.lower)
+    out = dict(count_split=decision, count_split_k_nodes=nodes, count_split_tail="none", count_split_tail_nodes=0,
+               count_split_tail_bound=None, count_split_lp_seconds=0.0)
+    if status != "proved":
+        out["count_split_tail"] = "not_run"
+    elif decision == "both":
+        cut = _cutoff(best_up, gap)                 # the k side's incumbent can have lowered it under L + sigma
+        keep_t = np.flatnonzero(rc <= _up(cut - Fraction(base)))
+        tail_rc, tail_base = rc, base
+        if Fraction(base) <= cut:
+            tl = time.perf_counter()
+            lp = _tail_lp(pool, keep_t, k)
+            out["count_split_lp_seconds"] = time.perf_counter() - tl
+            if lp is None:
+                out["count_split_tail"] = "lp_failed"
+            else:
+                bound, tail_rc = lp
+                out["count_split_tail_bound"] = _down(bound)
+                if bound > cut:
+                    out["count_split_tail"] = "lp"
+                    keep_t = keep_t[:0]
+                else:
+                    tail_base = _down(bound)
+                    keep_t = keep_t[np.asarray(tail_rc[keep_t]) <= _up(cut - bound)]
+                    out["count_split_tail"] = "searched"
+                    tail_rc = np.asarray(tail_rc)
+            if keep_t.size:
+                wl = None if work_limit is None else max(int(work_limit) - work, 0)
+                tres = vtree.search(pool, root, keep_t, k + 1, _up(best_up), max(int(limit) - nodes, 0),
+                                    progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=wl,
+                                    threads=threads, budget=(tail_rc, tail_base))
+                out["count_split_tail_nodes"] = int(tres.nodes)
+                nodes += int(tres.nodes)
+                work += int(tres.work)
+                lower = min(lower, float(tres.lower))
+                status = tres.status
+                if tres.rows.size:
+                    best = np.asarray(tres.rows, dtype=np.int64)
+    out.update(search=status, rows=best, lower=lower, nodes=nodes, work=work, kept=int(keep_k.size),
+               stage=res.stage, seconds=time.perf_counter() - t)
+    return out
+
+
 def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int, z_up: Fraction,
                  rows: Sequence[int], progress=None, gap=(0.0, 0.0), work_limit: Optional[int] = None,
-                 threads: Optional[int] = None) -> dict:
+                 threads: Optional[int] = None, count_split: bool = False) -> dict:
     """The proof over the groups a design's upper bound z_up cannot exclude, with that design as the incumbent: the
     volume-bound tree (:func:`.vtree.search`, at most ``node_limit`` and ``cover.VOLUME_NODE_LIMIT`` nodes), which
     bounds every node by its own problem where the gated search (:func:`_search_gated`) bounds every node by the
@@ -2581,16 +2755,27 @@ def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int
     tree reports to ``progress``. ``threads`` runs it as deterministic rounds on that many threads (None, the serial
     tree; :func:`.vtree.search`). Measured from the optimum on seasonal arms, single-threaded, against the gated search: 17.5 s
     against 573 s at 40 geos and Q = 3, 0.71 s against 12.6 s at 50 geos and Q = 2, 0.25 s against 2.9 s at 36 geos
-    and Q = 3."""
+    and Q = 3.
+
+    ``count_split`` (False by default here) splits the proof at its root by the group count, exactly k groups
+    against at least k + 1, where the gate (:func:`_count_plan`) finds that the split can pay, and runs the two
+    sides (:func:`_split_search`); elsewhere the proof runs unsplit. The result then also reports the gate's
+    decision as ``count_split`` (``"off"`` when not asked for) and, after a split, the counts of
+    :func:`_split_search`."""
     t = time.perf_counter()
     work_limit = vtree.check_work_limit("work_limit", work_limit)
-    keep = np.flatnonzero(root.reduced_costs <= _up(_cutoff(z_up, gap) - Fraction(root.bound)))
-    res = vtree.search(pool, root, keep, k, _up(z_up), min(int(node_limit), int(cover.VOLUME_NODE_LIMIT)),
+    cut = _cutoff(z_up, gap)
+    keep = np.flatnonzero(root.reduced_costs <= _up(cut - Fraction(root.bound)))
+    limit = min(int(node_limit), int(cover.VOLUME_NODE_LIMIT))
+    plan = _count_plan(pool, root, keep, k, Q, cut) if count_split else ("off", keep, None)
+    if plan[0] in ("k_side", "both"):
+        return _split_search(pool, root, k, limit, z_up, rows, plan, progress, gap, work_limit, threads)
+    res = vtree.search(pool, root, keep, k, _up(z_up), limit,
                        progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads,
                        budget=(root.reduced_costs, root.bound))
     found = res.rows if res.rows.size else np.asarray(rows, dtype=np.int64)
     return dict(search=res.status, rows=found, lower=res.lower, nodes=res.nodes, work=int(res.work), kept=keep.size,
-                stage=res.stage, seconds=time.perf_counter() - t)
+                stage=res.stage, seconds=time.perf_counter() - t, count_split=plan[0])
 
 
 def _fit_exponent(hist: Sequence[Tuple[float, Tuple[int, int]]], lefts: Tuple[int, Optional[int]],
@@ -2860,7 +3045,7 @@ def solve_exact(
     start: Optional[Sequence[dict]] = None, borders: Optional[np.ndarray] = None, verbose: bool = False,
     noise_block: Optional[int] = None, spend_gap: Optional[Tuple[np.ndarray, float]] = None,
     search_work_limit: Optional[int] = None, certify_work_limit: Optional[int] = None,
-    popmusic_work_limit: Optional[int] = None, search_threads: Optional[int] = None,
+    popmusic_work_limit: Optional[int] = None, search_threads: Optional[int] = None, count_split: bool = True,
 ):
     """The exact-cover design of one arm: every group scored (:func:`score_columns`), the root bound
     (:func:`root_lp`), and the MIP (``solve``, :func:`.mip.solve_partition` by default) over the groups the bound
@@ -2961,6 +3146,13 @@ def solve_exact(
     anything is scored, and ``objective="supergeo_total"``, a squared difference of totals,
     :class:`~mlsynth.exceptions.MlsynthConfigError`.
 
+    ``count_split`` (True by default) splits the proof at its root by the group count, exactly k groups against at
+    least k + 1, where the root LP shows the split can pay (:func:`_count_plan`, :func:`_split_search`); elsewhere
+    the proof runs unsplit. ``count_split`` in the diagnostics reports the gate's decision (``"off"`` when the
+    option is off or no proof ran), and after a split ``count_split_tail``, ``count_split_k_nodes``,
+    ``count_split_tail_nodes``, ``count_split_tail_bound`` and ``count_split_lp_seconds`` its counts. A value that
+    is not a bool raises :class:`~mlsynth.exceptions.MlsynthConfigError`.
+
     ``progress`` (:func:`.cover.new_progress`) receives every search's counts while it runs; its total ends equal to
     ``search_nodes``. A caller that wants to watch reads the array from another thread.
 
@@ -2997,9 +3189,11 @@ def solve_exact(
         noise_block = noise.check_block(noise_block, np.asarray(Ypre).shape[1], objective)
     if not isinstance(verbose, (bool, np.bool_)):
         raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
+    if not isinstance(count_split, (bool, np.bool_)):
+        raise MlsynthConfigError(f"count_split must be True or False; got {count_split!r}.")
     args = (unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
             backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-            start, borders, noise_block, spend_gap, works, threads)
+            start, borders, noise_block, spend_gap, works, threads, bool(count_split))
     if not verbose:
         return _exact(*args, progress, None)
     t = time.perf_counter()
@@ -3020,7 +3214,7 @@ def solve_exact(
 
 def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
            backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-           start, borders, noise_block, spend_gap, works, threads, progress, watch: Optional[_Watch]):
+           start, borders, noise_block, spend_gap, works, threads, count_split, progress, watch: Optional[_Watch]):
     """:func:`solve_exact` on its checked arguments, its budgets resolved (``works`` the proof's, the certificate's
     and POPMUSIC's work limits, ``threads`` the proof's and the certificate's thread count); ``watch`` (a :class:`_Watch`, None when
     silent) names each stage for the counters' lines and logs each stage's result."""
@@ -3057,13 +3251,24 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
     count = min(len(pool), max(FIRST_MIN, FIRST_PER_UNIT * n))        # the first window: the first MIP's groups
     delta = float(np.partition(rc, count - 1)[count - 1])
     pos = {int(u): p for p, u in enumerate(idx)}
-    info = dict(search="off", search_nodes=0, search_start=None, search_work=0)
+    info = dict(search="off", search_nodes=0, search_start=None, search_work=0, count_split="off")
     search_work, certify_work, popmusic_work = works
 
     def count_work(key: str, work: int):
         """Adds a tree stage's group visits to ``info[key]`` and to the total, ``search_work``."""
         info[key] = info.get(key, 0) + int(work)
         info["search_work"] += int(work)
+
+    def split_report(found: dict):
+        """The group-count split's decision and counts on the diagnostics, and its log line when it split."""
+        info.update({key: v for key, v in found.items() if key.startswith("count_split")})
+        decision = found.get("count_split", "off")      # a proof that names no decision ran unsplit
+        if decision in ("k_side", "both"):
+            say("count split: %s, the k side %s nodes, the k + 1 side %s (%s nodes, LP %.3f s)",
+                decision, f"{found['count_split_k_nodes']:,}", found["count_split_tail"],
+                f"{found['count_split_tail_nodes']:,}", found["count_split_lp_seconds"])
+        elif decision != "off":
+            say("count split: %s, the proof unsplit", decision)
     if start_rows.size:
         info["start_upper"] = _up(sum((Fraction(float(pool.cost_up[j])) for j in start_rows), Fraction(0)))
         say("start design: upper bound %.10g", info["start_upper"])
@@ -3214,10 +3419,12 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             z_from, rows_from = polish(z_from, rows_from)
             begin("proof")
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
-                                 progress=progress, gap=gap, work_limit=search_work, threads=threads)
+                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,
+                                 count_split=count_split)
             count_work("proof_work", found["work"])
             say("proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s", start, float(z_from),
                 found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
+            split_report(found)
             info["search_nodes"] += found["nodes"]
             info["second_search"] = found["stage"]
             if found["search"] == "proved":
@@ -3254,10 +3461,12 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))
             begin("proof")
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
-                                 progress=progress, gap=gap, work_limit=search_work, threads=threads)
+                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,
+                                 count_split=count_split)
             count_work("proof_work", found["work"])
             say("proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s", float(z_from),
                 found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
+            split_report(found)
             info["search_nodes"] += found["nodes"]
             info["second_search"] = found["stage"]
             if found["search"] == "proved":

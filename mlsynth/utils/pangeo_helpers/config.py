@@ -509,6 +509,20 @@ class PANGEOConfig(BaseModel):
                     "changes. The rounds visit the tree in another order "
                     "than the serial tree, so node counts differ from the "
                     "default's, and the design can where two tie.")
+    count_split: bool = Field(
+        default=True, strict=True,
+        description="Splits the exact path's proof (groups larger than "
+                    "pairs) at its root by the number of groups: designs of "
+                    "exactly the least count k, which hold only groups of "
+                    "the sizes such a design can have, and designs of at "
+                    "least k + 1, bounded first by the root LP's duals and "
+                    "then by their own LP. The two sides hold every design, "
+                    "so the design and its proof are those of the unsplit "
+                    "proof. A gate on the root LP runs the split only where "
+                    "it can pay (the root LP's optimum weights a group no "
+                    "design of k groups holds, or its duals close the k + 1 "
+                    "side) and leaves the proof unsplit elsewhere; the "
+                    "arm's mip_reports entry names its decision.")
     noise_stop_block: Optional[int] = Field(
         default=None, ge=1, strict=True,
         description="Stops the exact path's search (groups larger than "
