@@ -974,12 +974,60 @@ The open items, in order:
 
    With the optimum as the start and both rules, the four 90-market arms cost
    0.73, 0.66, 0.92 and 0.35 times today's visits, within 11% of the proof
-   from the optimum at 100 steps a node. The start is the lever there, and
-   POPMUSIC from the quick search's design ends 3.5 to 5.1% above the optimum
-   on these arms after its full million nodes. Reproduction: `columns._exact`
+   from the optimum at 100 steps a node. POPMUSIC from the quick search's
+   design ends 3.5 to 5.1% above the optimum on these arms after its full
+   million nodes. Reproduction: `columns._exact`
    wrapped to pass the proved design as `start`; the prototypes behind
    environment flags on a detached worktree of 525635a2a's successor
    f6ced62f9 with the fold's edits; every `vtree.search` call recorded.
+
+   A start helps only when it is the optimum. Measured on the four 90-market
+   arms in group visits, with the starts taken from main (7adbc6bfe) and the
+   solves on this branch:
+   - From main's POPMUSIC design (3.5 to 5.1% above the optimum) and from
+     main's final design (1.4% above on AR(1), 3.4% on seed 2), the branch
+     with the flags off places the same nodes and visits as from its own
+     start, 13 to 21% above: 18,633, 15,142, 7,625 and 3,609 million. These
+     arms prove in the rounds. The start enters only through the incumbent's
+     cutoff, which caps the last round and feeds the gate, and a start 1.4%
+     above the optimum changed neither. From the optimum itself the branch
+     costs 0.94, 0.71, 1.00 and 0.52 times as much. With both rules on, the
+     same starts give 0.48 to 1.93 times the branch.
+   - POPMUSIC runs on none of the sixteen arms on this branch: an arm proved
+     in the rounds ends there, and a gated arm goes to the proof.
+   - The start search ranks the groups by root reduced cost and searches the
+     40n cheapest. That is the column-ranking design of Cavalcante, Oppen,
+     Samer and Urrutia (arXiv:1606.09279v3, Algorithm 1, pp. 12-13), which
+     ranks by a probing bound and solves the reduced model exactly. The
+     ranking holds the optimum:
+     - Q = 2: on nine of the ten arms every group of the proved optimum
+       ranks inside the window. GeoLift window 4 has eight of nine inside,
+       the ninth at rank 2,347 of a 1,280-group window. At 90 markets the
+       highest rank is 1,589 to 2,481 of 2.68 million groups.
+     - Q = 3 and 4: one group of the optimum falls outside the window on
+       four of the six arms.
+     At 90 markets the start ends 13 to 21% above the optimum because its
+     search stops at 200,000 nodes.
+   - The window solved exactly by the volume tree, from the start's design,
+     as the paper solves its reduced model:
+     - GeoLift windows 5 and 6, seasonal 40 and the two seasonal 60 arms:
+       the optimum in 0.4 to 23.9 million visits, about the branch's whole
+       solve there (0.5 to 26.5 million).
+     - GeoLift window 4: 169 million visits for the window's best design,
+       0.89% above the optimum.
+     - At 90 markets, more than the whole solve. Seed 1 proved in 5,829
+       million against a 3,609-million solve. Seed 2 reached the optimum by
+       the tree's 5 million nodes, at 19,073 million. AR(1) stopped there
+       1.4% above the optimum. Seed 0 reached it within a 20,000-million cap.
+     - Stopped early (the serial tree stopped at a node cap is a prefix of
+       the full run), it holds a design 1.7% above the optimum after 1,229
+       million visits on seed 0, 2.9% above after 972 million on seed 1, and
+       3.4% above after 4,109 million on seed 2. On AR(1) and seed 2, starts
+       1.4% and 3.4% above the optimum bought nothing (the first item).
+     Closed.
+   - Vercesi and Buchanan prove a given TSP tour optimal with few subtour
+     constraints, and their method builds no tour, so it offers no design
+     heuristic. Both papers are entered in `SOURCES.md`.
 
    Open before the merge: the 120-market arm. A failed round proves a bound
    and returns no design, so the stage's spend is lost to the design.
