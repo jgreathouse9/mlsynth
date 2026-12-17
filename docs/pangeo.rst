@@ -1055,24 +1055,40 @@ budgets: the proof has what the rounds left of it, at most its own. The
 certificate after a capped proof continues their rounds without searching
 again what they proved.
 
-On four 90-geo :math:`Q=2` seasonal arms the rounds proved the optimum in 41
-to 200 s, where the solve without them took 105 to 328 s, proved one arm, and
-returned designs 3.4% and 1.4% above the optimum on two others (one thread,
-alone on the machine). On a 120-geo arm each 1% step costs 12 to 17 times the
-nodes of the one before, so neither the rounds nor the proof reach the optimum:
-the rounds stop at their limits after 299 s, and the solve returns a design of
-8.985 with a certified gap of 3.43% in 437 s, against 8.998 and 4.53% in 345 s
-without them. On thirteen arms of 20 to 60 geos every design was the same as
-without the rounds. They proved six, and took GeoLift window 5 from 1.86 to
-0.30 s, GeoLift window 6 from 1.11 to 0.33 s (with no MIP) and the two 60-geo
-seasonal arms from 1.62 to 0.77 s and from 1.12 to 0.62 s; they handed seven to
-the proof after 16 to 70 nodes. On GeoLift window 4 they took 3.37 s against
-3.05 s: the proof from its start, 2.1% above the optimum, holds the optimum
-after 5% of its visits, and the rounds below the optimum cost more than that.
-The per-arm
+Each round splits by the number of groups, as the proof does (the item on
+the number of groups above), with the gate read at the round's own cutoff. The
+gate's test on the root alone runs first: when every surviving group fits a
+design of :math:`k` groups, or when the root's solution lies among the sizes
+such a design uses and its multipliers do not rule out designs of more groups,
+the split cannot pay, and the round runs unsplit without reading its groups. A
+round that searches designs of more groups bounds them first at the
+multipliers of the last round's linear program, since any multipliers with
+:math:`\sigma \ge 0` give a lower bound (Conforti, Cornuejols and Zambelli,
+2014, Proposition 8.1), and solves a new program only when that bound does not
+pass the round's cutoff. Unsplit, the rounds on GeoLift window 4 placed 586,033
+nodes and proved the optimum in 3.28 s; split, nine rounds placing 16 nodes in
+all hand the arm to the proof from its start, which proves it, and the solve
+takes 0.39 s.
+
+On four 90-geo :math:`Q=2` seasonal arms the rounds proved the optimum in 44
+to 207 s, where the solve without them took 109 to 338 s, proved one arm, and
+returned designs 3.4% and 1.4% above the optimum on two others (one thread, a
+fresh process per solve, two solves at a time on four cores). Every group
+there fits a design of :math:`k` groups, so the rounds run unsplit. On a
+120-geo arm each 1% step costs 12 to 17 times the nodes of the one before, so
+neither the rounds nor the proof reach the optimum: the rounds stop at their
+limits after 299 s, and the solve returns a design of 8.985 with a certified
+gap of 3.43% in 444 s, against 8.998 and 4.53% in 368 s without them. On
+thirteen arms of 20 to 60 geos every design was the same as without the
+rounds. They proved six, and took GeoLift window 5 from 1.80 to 0.31 s,
+GeoLift window 6 from 1.12 to 0.33 s (with no MIP) and the two 60-geo seasonal
+arms from 1.62 to 0.74 s and from 1.05 to 0.62 s; they handed seven to the
+proof after 16 to 70 nodes, GeoLift window 4 among them, which took 0.39 s
+against 0.90 s. The per-arm
 diagnostics report the stage as ``first_search`` (``"proved"``, ``"gated"``,
 ``"node_limit"`` or ``"off"``), with ``first_rounds``, ``first_nodes``,
-``first_work``, ``first_fitted`` and ``first_iterations``.
+``first_work``, ``first_fitted`` and ``first_iterations``; the solve report
+of each arm (``mip_reports``) carries ``first_search`` too.
 
 A certified gap has two parts: how far the design sits above the optimum, and how
 far the bound sits below it. Before the rounds, POPMUSIC (partial optimisation
@@ -2953,6 +2969,10 @@ Jansson, C. (2004). "Rigorous Lower and Upper Bounds in Linear Programming."
 
 Neumaier, A., & Shcherbina, O. (2004). "Safe Bounds in Linear and Mixed-Integer
 Linear Programming." *Mathematical Programming* 99:283-296.
+
+Conforti, M., Cornuejols, G., & Zambelli, G. (2014). *Integer Programming.*
+Graduate Texts in Mathematics 271. Springer (Lagrangian bound, Proposition
+8.1, p. 322).
 
 Vanderbeck, F. (2000). "On Dantzig-Wolfe Decomposition in Integer Programming
 and Ways to Perform Branching in a Branch-and-Price Algorithm." *Operations

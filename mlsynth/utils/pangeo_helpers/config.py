@@ -41,8 +41,8 @@ DESIGN_CERTIFY_WORK_LIMIT = 200_000_000_000
 #: the rounds that proved the four 90-market Q = 2 seasonal arms (seeds 0 to 2 and AR(1)) in 0.6 to 2.5 million nodes
 #: and 4e9 to 2.1e10 group visits. An arm whose rounds run out goes on to POPMUSIC and the proof, which has what the
 #: rounds left of the larger of the two budgets (``columns._proof_budgets``), and the certificate after a capped
-#: proof resumes the rounds. At 120 markets and Q = 2 the rounds and the proof both run out, and the solve takes 437 s
-#: against 345 s without the stage, for a design of 8.985 against 8.998 and a certified gap of 3.43% against 4.53%.
+#: proof resumes the rounds. At 120 markets and Q = 2 the rounds and the proof both run out, and the solve takes 444 s
+#: against 368 s without the stage, for a design of 8.985 against 8.998 and a certified gap of 3.43% against 4.53%.
 DESIGN_CERTIFY_FIRST_NODE_LIMIT = 5_000_000
 DESIGN_CERTIFY_FIRST_WORK_LIMIT = 30_000_000_000
 

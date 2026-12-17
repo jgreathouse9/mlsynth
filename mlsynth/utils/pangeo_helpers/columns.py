@@ -3409,13 +3409,17 @@ def solve_exact(
 
     The order is set by where the proof's time goes. From a start 5% above the optimum, the proof on the 90-market
     Q = 2 seasonal arms placed most of its nodes before it held the optimum, and the rounds reach the optimum from
-    below without an incumbent: they proved those four arms in 0.51 to 2.31 million nodes and 41 to 200 s, where
-    POPMUSIC, the proof, a second POPMUSIC and the certificate took 105 to 328 s, proved one arm, and left two of
-    the designs 1.4% and 3.4% above the optimum (one thread, alone on the machine). At 120 markets and Q = 2 each 1%
-    step costs 12 to 17 times the nodes of the one before (4 to 5 at 90), so neither the rounds nor the proof reach
-    the optimum within their budgets: the rounds stop after 2.15 million nodes (299 s), POPMUSIC and the proof run
-    on what they left, and the solve returns a design of 8.985 with a bound of 8.677 (a certified gap of 3.43%) in
-    437 s, where without the stage it returns 8.998 with a bound of 8.590 (4.53%) in 345 s.
+    below without an incumbent: they proved those four arms in 0.51 to 2.31 million nodes and 44 to 207 s, where
+    POPMUSIC, the proof, a second POPMUSIC and the certificate took 109 to 338 s, proved one arm, and left two of
+    the designs 1.4% and 3.4% above the optimum (one thread, a fresh process per solve, two solves at a time on four
+    cores). At 120 markets and Q = 2 each 1% step costs 12 to 17 times the nodes of the one before (4 to 5 at 90), so
+    neither the rounds nor the proof reach the optimum within their budgets: the rounds stop after 2.15 million
+    nodes (299 s), POPMUSIC and the proof run on what they left, and the solve returns a design of 8.985 with a
+    bound of 8.677 (a certified gap of 3.43%) in 444 s, where without the stage it returns 8.998 with a bound of
+    8.590 (4.53%) in 368 s. The rounds split by the group count as the proof does (``count_split``, :func:`_certify`):
+    on GeoLift window 4 (32 markets, Q = 2) the unsplit rounds placed 586,033 nodes and the solve took 3.28 s, and
+    split, nine rounds of 16 nodes in all hand the arm to the proof from its start, and the solve takes 0.39 s
+    against 0.90 s without the stage.
 
     The proof, POPMUSIC and the certificate each also stop at a work limit, whichever of their two limits comes
     first: ``search_work_limit``, ``popmusic_work_limit`` and ``certify_work_limit``, in group visits (the groups the
