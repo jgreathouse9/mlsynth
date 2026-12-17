@@ -37560,9 +37560,69 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-tail-lp-asks-for-k-groups"
-  find = "    res, kept, scale = _lp(pool, cols, units, k + 1, ())\n"
-  replace = "    res, kept, scale = _lp(pool, cols, units, k, ())\n"
+  find = "                   b_ub=[-(k + 1.0)], bounds=[(0.0, 1.0)] * cols.size + [(0.0, k + 1.0)], method=\"highs\")\n"
+  replace = "                   b_ub=[-float(k)], bounds=[(0.0, 1.0)] * cols.size + [(0.0, k + 1.0)], method=\"highs\")\n"
   models = "the k + 1 side's LP solved with the k side's count row, so its bound is at most the root's and it closes nothing"
+
+  [[target.mutant]]
+  id = "the-tail-bound-counts-k-groups"
+  find = "    duals, L = _bound_from(pool, cols, units, k + 1, [], pi, sigma, np.zeros(0), restrict=True)\n    return L, duals.reduced_costs\n"
+  replace = "    duals, L = _bound_from(pool, cols, units, k, [], pi, sigma, np.zeros(0), restrict=True)\n    return L, duals.reduced_costs\n"
+  models = "the k + 1 side's Lagrangian bound taken with the count k, one sigma short, so the elastic LP's certificate (sigma = M) falls under the cutoff it should pass"
+
+  [[target.mutant]]
+  id = "the-slack-is-fixed-at-zero"
+  find = "bounds=[(0.0, 1.0)] * cols.size + [(0.0, k + 1.0)], method=\"highs\")\n"
+  replace = "bounds=[(0.0, 1.0)] * cols.size + [(0.0, 0.0)], method=\"highs\")\n"
+  models = "the plain LP back in place of the elastic one: where no fractional cover has k + 1 groups it has no point, and the side goes to its tree at the root's duals (113 nodes on GeoLift window 6)"
+
+  [[target.mutant]]
+  id = "the-slack-is-free"
+  find = "    cost = np.append(pool.cost[cols], _slack_price(cut))\n"
+  replace = "    cost = np.append(pool.cost[cols], 0.0)\n"
+  models = "the slack priced at zero, so the count row binds nothing and the bound is the cover LP's without it, below the plain LP's"
+
+  [[target.mutant]]
+  id = "the-price-ignores-the-cutoff"
+  find = "    m = math.ldexp(float(a), SLACK_PRICE_EXP)\n"
+  replace = "    m = 1.0\n"
+  models = "the slack's price fixed in the costs' units, so on a panel whose costs run to millions (the GeoLift windows) the slack is nearly free and the certificate never reaches the cutoff"
+
+  [[target.mutant]]
+  id = "a-zero-cutoff-prices-the-slack-at-zero"
+  find = "    if not 0 < a < _PRICE_TOP:\n        return 1.0\n"
+  replace = "    if not 0 < a < _PRICE_TOP:\n        return 0.0\n"
+  models = "a zero or out-of-range cutoff pricing the slack at zero, a free slack that leaves the count row inert"
+
+  [[target.mutant]]
+  id = "the-tail-sigma-takes-the-wrong-sign"
+  find = "    sigma = max(-float(res.ineqlin.marginals[0]) / scale, 0.0)\n    duals, L = _bound_from(pool, cols, units, k + 1,"
+  replace = "    sigma = max(float(res.ineqlin.marginals[0]) / scale, 0.0)\n    duals, L = _bound_from(pool, cols, units, k + 1,"
+  models = "the count row's dual read with HiGHS's sign for a <= row, so sigma is clipped to zero and the k + 1 side's bound loses the count"
+
+  [[target.mutant]]
+  id = "the-gate-reads-every-survivor"
+  find = "    if lo <= 2 and hi >= 2 * Q:                         # every size a group can have: no survivor to read\n"
+  replace = "    if False:\n"
+  models = "the size of every survivor computed when the range alone decides no_effect (a million survivors at 90 markets and Q = 2)"
+
+  [[target.mutant]]
+  id = "the-early-exit-takes-either-end"
+  find = "    if lo <= 2 and hi >= 2 * Q:                         # every size a group can have: no survivor to read\n"
+  replace = "    if lo <= 2 or hi >= 2 * Q:\n"
+  models = "no_effect decided from one end of the range, so an arm whose k side drops its small groups (the GeoLift windows, sizes 4 to 4) runs unsplit"
+
+  [[target.mutant]]
+  id = "the-gate-calls-k-plus-one-groups-impossible-at-n-over-2"
+  find = "    if k + 1 > n // 2 or Fraction(base) > cut:\n"
+  replace = "    if k + 1 >= n // 2 or Fraction(base) > cut:\n"
+  models = "the k_side decision taken when k + 1 groups exactly fit (k + 1 == n // 2), so designs of k + 1 groups are never searched (from the verifier's catalogue)"
+
+  [[target.mutant]]
+  id = "the-k-side-budget-takes-the-tail-base"
+  find = "                       work_limit=work_limit, threads=threads, budget=(rc, root.bound))\n"
+  replace = "                       work_limit=work_limit, threads=threads, budget=(rc, base))\n"
+  models = "the k side's path budget starting from L + sigma, a bound valid only for designs of k + 1 or more groups, so designs of exactly k groups are cut (from the verifier's catalogue)"
 
   [[target.mutant]]
   id = "the-tail-is-never-searched"

@@ -2595,9 +2595,12 @@ def _count_plan(pool: ColumnPool, root: RootLP, keep: np.ndarray, k: int, Q: int
     the gate solves nothing.
 
     - ``"no_effect"``: every survivor fits a design of k groups, so the k side is the proof's own tree and the
-      split could only add the other side (at 90 markets and Q = 2 every group fits). The proof runs unsplit.
+      split could only add the other side. When the range runs from 2 to 2Q, every size a group can have, the gate
+      decides this from the range alone, without reading a survivor: at 90 markets and Q = 2, k = 23 and the range
+      is 2 to 4. The proof runs unsplit.
     - ``"k_side"``: no design of at least k + 1 groups lies below the cutoff ``cut``, because k + 1 groups need
-      more markets than the arm has, or because :math:`L + \\sigma > U` (below). The k side's tree alone is the
+      more markets than the arm has (each holds at least two, so k + 1 > n // 2), or because
+      :math:`L + \\sigma > U` (below). The k side's tree alone is the
       proof. This costs nothing the proof did not: it is the proof's tree over fewer groups.
     - ``"no_gain"``: the k + 1 side is open at the root's duals, and the root LP's optimum lies in the k side (no
       weight on a group outside it), so the k side starts from the root's own bound and the k + 1 side would need
@@ -2607,19 +2610,20 @@ def _count_plan(pool: ColumnPool, root: RootLP, keep: np.ndarray, k: int, Q: int
 
     The k + 1 side's bound at the root's duals: a design x of g >= k + 1 groups costs
     :math:`\\sum_i \\pi_i + \\sigma g + \\sum_{G \\in x} \\bar c_G \\ge L + \\sigma (g - k) \\ge L + \\sigma`, by the
-    path budget's argument (:mod:`.vtree`) with :math:`\\sigma \\ge 0` (Conforti, Cornuejols and Zambelli, Integer
-    Programming, Springer 2014, Proposition 8.1, p. 322). With the root's :math:`\\pi` held, no other
+    path budget's argument (:mod:`.vtree`) with :math:`\\sigma \\ge 0`: a lower bound at any multipliers of the
+    right signs (Neumaier and Shcherbina, Math. Program. A 99 (2004) 283-296, section 3, eqs. (2)-(5), pp. 286-287,
+    with the bounds :math:`0 \\le x \\le 1` the variable bounds there). With the root's :math:`\\pi` held, no other
     :math:`\\sigma' \\ge 0` does better once the root LP gives k + 1 or more groups a reduced cost of zero, as an
     optimum's support at the cardinality row's bind does: the bound in :math:`\\sigma'` is concave with slope
     :math:`k + 1 - |\\{G : \\bar c_G < \\sigma' - \\sigma\\}|`, positive below :math:`\\sigma` and at most zero
-    above it. Measured on the four 90-market seasonal Q = 2 arms, :math:`\\sigma` is 6 to 12% of L and the root
-    LP's optimum is 21 groups of four and 2.0 of three, so the k + 1 side is closed at the root's duals for every
-    cutoff below L + sigma (6.891 on seed 0, whose optimum is 6.885).
+    above it.
 
     The gate decides cost, not correctness: every decision searches every design below the cutoff."""
     n = int(pool.unit_indices.size)
     keep = np.asarray(keep, dtype=np.int64)
     lo, hi = _count_sizes(n, Q, k)
+    if lo <= 2 and hi >= 2 * Q:                         # every size a group can have: no survivor to read
+        return "no_effect", keep, None
     size = (pool.members[keep] >= 0).sum(axis=1)
     inside = (size >= lo) & (size <= hi)
     if inside.all():
@@ -2637,17 +2641,61 @@ def _count_plan(pool: ColumnPool, root: RootLP, keep: np.ndarray, k: int, Q: int
     return "both", keep_k, base
 
 
-def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int):
-    """The k + 1 side's LP over the groups ``cols``: min c x with every market covered once, :math:`\\sum x \\ge
-    k + 1` and :math:`0 \\le x \\le 1` (:func:`_lp`), and its rigorous Lagrangian bound over ``cols``
-    (:func:`_bound_from`, restricted to them), valid for every design of at least k + 1 groups by ``cols`` at any
-    multipliers of the right signs. Returns ``(bound, reduced_costs)``, the bound a rational and the reduced costs
-    a :class:`_Rows` over ``cols``; None when HiGHS returns no optimum (an infeasible LP, when no design of k + 1
-    groups exists over ``cols``, among them)."""
+#: The elastic count row's price in :func:`_tail_lp` is the cutoff times two to this power (:func:`_slack_price`).
+SLACK_PRICE_EXP = 6
+#: The cutoffs :func:`_slack_price` scales: past this one the price would leave the doubles.
+_PRICE_TOP = Fraction(2) ** (1023 - SLACK_PRICE_EXP)
+
+
+def _slack_price(cut) -> float:
+    """The price M of :func:`_tail_lp`'s slack: :math:`2^6 |U|` for the cutoff U, and 1 when U is zero, below the
+    doubles or so large that the product would leave them. The bound holds at any price; the price decides only
+    whether the bound reaches the cutoff when no fractional cover has k + 1 groups (:func:`_tail_lp`)."""
+    a = abs(Fraction(cut))
+    if not 0 < a < _PRICE_TOP:
+        return 1.0
+    m = math.ldexp(float(a), SLACK_PRICE_EXP)
+    return m if m > 0.0 else 1.0                        # a cutoff below the doubles rounds to zero
+
+
+def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int, cut):
+    """The k + 1 side's LP over the groups ``cols`` with an elastic count row, and its rigorous Lagrangian bound
+    over ``cols`` (:func:`_bound_from`, restricted to them), valid for every design of at least k + 1 groups by
+    ``cols``. Returns ``(bound, reduced_costs)``, the bound a rational and the reduced costs a :class:`_Rows` over
+    ``cols``; None when HiGHS returns no optimum, as it does when no fractional exact cover by ``cols`` exists (a
+    market in none of them, among other cases): then no design of any count uses only ``cols``.
+
+    The LP: min :math:`c^\top x + M s` with every market covered once, :math:`\sum x + s \ge k + 1`,
+    :math:`0 \le x \le 1` and :math:`0 \le s \le k + 1`, M from :func:`_slack_price`. With a slack, the LP has
+    a point whenever the groups cover every market, so its duals exist where the plain LP (s fixed at 0) has none.
+    The bound is taken at the duals :math:`(\pi, \sigma)` of the cover and count rows over the groups alone; any
+    multipliers with :math:`\sigma \ge 0` give a lower bound on every design that satisfies the rows (Neumaier and
+    Shcherbina, Math. Program. A 99 (2004) 283-296, section 3, eqs. (2)-(5), pp. 286-287, with the bounds
+    :math:`0 \le x \le 1` the variable bounds there). At the optimum, :math:`\sigma \le M` by the slack's reduced
+    cost, and the bound is the elastic LP's value, :math:`c^\top x^* + M s^*`.
+
+    Where a fractional cover of k + 1 groups exists and its count row's dual is below M, :math:`s^* = 0` and the
+    bound is the plain LP's (checked against it in ``test_pangeo_count_split.py``). Where none exists,
+    :math:`s^* > 0` and the multipliers are a certificate of infeasibility in the sense of Neumaier and Shcherbina,
+    section 4, eqs. (12)-(14), pp. 289-290, scaled by M: with costs at least zero the bound is at least
+    :math:`M s^*`, past the cutoff U once :math:`s^* > 2^{-6}`. The plain LP had no point on three arms measured,
+    each with every market covered: the test file's NOLP panel (20 markets, Q = 2, 154 groups of four and 4 of
+    three), the 32-market GeoLift window 6 at Q = 2 (521 and 7) and a 24-market stratum of the 52-market seasonal
+    arm at Q = 3 (537 of six, 43 of five, 4 of four). There the plain LP failed twice (:func:`_linprog` retries
+    with presolve off) and the side went to its tree at the root's duals (113 nodes on the GeoLift window, 70 more
+    than the unsplit proof on the stratum); the elastic LP closes all three in one solve each, with :math:`s^*` =
+    0.625, 0.25 and 0.16 and bounds 41, 17 and 11.5 times their cutoffs."""
     n = int(pool.unit_indices.size)
     units = np.arange(n)
-    res, kept, scale = _lp(pool, cols, units, k + 1, ())
-    if res is None:
+    cols = np.asarray(cols, dtype=np.int64)
+    rows = pool.members[cols]
+    r, c = np.nonzero(rows >= 0)
+    A = sp.csr_matrix((np.ones(r.size), (rows[r, c], r)), shape=(n, cols.size + 1))
+    cost = np.append(pool.cost[cols], _slack_price(cut))
+    scale = mip._cost_scale(cost)
+    res = _linprog(cost * scale, A_eq=A, b_eq=np.ones(n), A_ub=sp.csr_matrix(-np.ones((1, cols.size + 1))),
+                   b_ub=[-(k + 1.0)], bounds=[(0.0, 1.0)] * cols.size + [(0.0, k + 1.0)], method="highs")
+    if res.status != 0:
         return None
     pi = np.asarray(res.eqlin.marginals, dtype=float) / scale
     sigma = max(-float(res.ineqlin.marginals[0]) / scale, 0.0)
@@ -2662,34 +2710,38 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
     nodes and ``work_limit`` group visits and from the incumbent the k side ends with.
 
     Why the split is exact. Every design has at least k groups, so its count is k or at least k + 1, and the two
-    sides partition the designs: the branching constraint of Vanderbeck (Oper. Res. 48 (2000) 111-128, p. 117, eq.
-    (14)), :math:`\\sum_{q \\in \\hat Q} \\lambda_q \\le \\lfloor \\alpha \\rfloor` or
-    :math:`\\ge \\lceil \\alpha \\rceil`, with :math:`\\hat Q` every group and :math:`\\alpha \\in (k, k + 1)`; in his
-    generic scheme it is the class of the empty bound sequence, whose value is the number of columns (Math.
-    Program. 130 (2011) 249-294, Definition 2, p. 261). The k side searches the survivors of the sizes a design of k
-    groups can hold (:func:`_count_sizes`) with the root's bound and budget, valid for every design of at least k
-    groups (:func:`.vtree.search`, ``budget``), so it sees every design of exactly k groups below the cutoff (and
-    may return one of more groups, which is a design all the same). The k + 1 side searches the survivors at the
-    root's bound for designs of at least k + 1 groups, :math:`L + \\sigma` (:func:`_count_plan`), with at least
-    k + 1 groups, first bounded by its own LP (:func:`_tail_lp`): every design of at least k + 1 groups below the
-    cutoff uses only those survivors, so the LP's Lagrangian bound holds for each of them, and a bound past the
-    cutoff closes the side; otherwise the tree runs over the survivors the LP's reduced costs leave, with the LP's
-    bound and reduced costs as its budget. When the LP fails, the tree runs at the root's duals.
+    sides partition the designs, for any integer k. Vanderbeck (Oper. Res. 48 (2000) 111-128, section 2, p. 117,
+    eq. (14)) branches on this disjunction, :math:`\\sum_{q \\in \\hat Q} \\lambda_q \\le \\lfloor \\alpha \\rfloor` or
+    :math:`\\ge \\lceil \\alpha \\rceil`, for a subset :math:`\\hat Q` of the columns whose LP weight :math:`\\alpha`
+    is fractional. Here :math:`\\hat Q` is every group and the disjunction is taken at
+    :math:`\\lfloor \\alpha \\rfloor = k` whatever the root LP's count, which is fractional only on ``"both"``. The k
+    side searches the survivors of the sizes a design of k groups can hold (:func:`_count_sizes`) with the root's
+    bound and budget, valid for every design of at least k groups (:func:`.vtree.search`, ``budget``), so it sees
+    every design of exactly k groups below the cutoff (and may return one of more groups, which is a design all the
+    same). The k + 1 side searches the survivors at the root's bound for designs of at least k + 1 groups,
+    :math:`L + \\sigma` (:func:`_count_plan`), with at least k + 1 groups, first bounded by its own LP
+    (:func:`_tail_lp`): every design of at least k + 1 groups below the cutoff uses only those survivors, so the
+    LP's Lagrangian bound holds for each of them, and a bound past the cutoff closes the side; otherwise the tree
+    runs over the survivors the LP's reduced costs leave, with the LP's bound and reduced costs as its budget. The
+    LP's count row is elastic, so the LP has a point wherever a fractional exact cover by the survivors exists, and
+    where no such cover has k + 1 groups its bound passes the cutoff. When it has no point, the tree runs at the
+    root's duals.
 
     Why the k side is stronger. Its problem is the proof's with the groups no design of k groups can hold removed,
     so every node's Lagrangian bound is taken over fewer columns: at the same multipliers, a minimum over a subset
-    of the columns, never lower (Conforti et al. 2014, Proposition 8.1, p. 322). Where the root LP's optimum puts
-    weight on such a group, the k side's LP value is above the root's. Vanderbeck (2011), Observation 9 (p. 280),
-    states the same for his scheme: a branching constraint enforced in the subproblem gives a Lagrangian dual bound
-    at least that of the same constraint dualized in the master. On the four 32-market GeoLift windows at Q = 2
-    (the k side holds groups of four only) the k side placed 22 to 307 nodes where the proof placed 9,461 to
-    326,037.
+    of the columns, never lower. Where the root LP's optimum puts weight on such a group, the k side's LP value is
+    above the root's. The analogous statement in Vanderbeck's generic scheme (Math. Program. 130 (2011) 249-294,
+    Observation 9, p. 280) is that a branching constraint enforced in the subproblem gives a Lagrangian dual bound
+    at least that of the same constraint dualized in the master; here the constraint, a group's size, is enforced
+    by removing the groups that break it. Measured single-threaded on the four 32-market GeoLift windows at Q = 2,
+    where the k side holds groups of four only, the split's proof placed 305, 22, 15 and 149 nodes where the
+    unsplit proof placed 440,373, 387, 252 and 64,569 (windows 4, 5, 6 and 15).
 
     Returns the dict of :func:`_search_from` with ``count_split`` (the decision), ``count_split_k_nodes``,
     ``count_split_tail`` (how the k + 1 side closed: ``"none"`` with no such design below the cutoff at the root's
     duals, :math:`L + \\sigma` past the cutoff the k side ends with, ``"lp"`` by its LP's bound, ``"searched"`` by
     its tree, ``"lp_failed"`` by its tree at the root's duals when its LP returned no optimum, which it does when no
-    design of k + 1 groups lies among its survivors, ``"not_run"`` when the k side stopped at a limit),
+    fractional exact cover by its survivors exists, ``"not_run"`` when the k side stopped at a limit),
     ``count_split_tail_nodes``,
     ``count_split_tail_bound`` (the LP's bound, rounded down, or None) and ``count_split_lp_seconds``."""
     t = time.perf_counter()
@@ -2712,7 +2764,7 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
         tail_rc, tail_base = rc, base
         if Fraction(base) <= cut:
             tl = time.perf_counter()
-            lp = _tail_lp(pool, keep_t, k)
+            lp = _tail_lp(pool, keep_t, k, cut)
             out["count_split_lp_seconds"] = time.perf_counter() - tl
             if lp is None:
                 out["count_split_tail"] = "lp_failed"

@@ -168,6 +168,53 @@ def test_the_gate_splits_with_the_tail_lp_when_the_root_lp_leaves_the_k_side():
     assert decision == "both" and keep_k.size < keep.size
 
 
+class _Unread:
+    """Stands in for a pool's members where the gate must not read them."""
+
+    def __getitem__(self, key):
+        raise AssertionError("the gate read the survivors' members")
+
+
+def test_the_gate_decides_no_effect_from_the_size_range_alone():
+    """At 18 markets and Q = 2 a design of k groups can hold every size from 2 to 2Q, so every survivor fits and the
+    gate decides without reading one (at 90 markets and Q = 2 the same holds over a million survivors)."""
+    pool, k, root = _setup(0, 18, 2)
+    assert columns._count_sizes(18, 2, k) == (2, 4)
+    keep = np.arange(len(pool))
+    d, keep_k, base = columns._count_plan(dataclasses.replace(pool, members=_Unread()), root, keep, k, 2,
+                                          Fraction(10 ** 6))
+    assert d == "no_effect" and np.array_equal(keep_k, keep) and base is None
+
+
+def test_the_gate_reads_the_survivors_when_one_end_of_the_range_binds():
+    """SIGMA's range is 4 to 4 (the top is 2Q, the bottom is not 2): the gate must read the sizes."""
+    pool, k, root, keep, z, (decision, keep_k, base) = _plan(*SIGMA)
+    lo, hi = columns._count_sizes(SIGMA[1], SIGMA[2], k)
+    assert hi == 2 * SIGMA[2] and lo > 2 and decision == "k_side"
+    with pytest.raises(AssertionError, match="read the survivors"):
+        columns._count_plan(dataclasses.replace(pool, members=_Unread()), root, keep, k, SIGMA[2], z)
+
+
+def test_the_gate_keeps_the_tail_open_when_k_plus_one_groups_exactly_fit():
+    """At 7 markets and Q = 2, k = 2 and k + 1 = 3 = n // 2: two pairs and a triple are a design of k + 1 groups,
+    so with L + sigma under the cutoff the gate may not call the tail impossible."""
+    pool, k, root = _setup(0, 7, 2)
+    assert k == 2 and k + 1 == 7 // 2 and columns._count_sizes(7, 2, k) == (3, 4)
+    cut = Fraction(float(pool.cost_up.sum())) + 1
+    d, keep_k, base = columns._count_plan(pool, root, np.arange(len(pool)), k, 2, cut)
+    assert Fraction(base) <= cut and d in ("no_gain", "both")
+
+
+def test_a_design_of_k_plus_one_groups_at_n_over_two_is_the_optimum_the_split_returns():
+    """At 7 markets and Q = 2 with the groups of three and four priced up, the optimum is two pairs and a triple,
+    k + 1 = n // 2 groups. The split returns it."""
+    pool, k, root = _cheap_pairs(n=7, Q=2, seed=3)
+    out = _proof(pool, root, k, 2, True)
+    assert out["search"] == "proved" and out["count_split"] in ("both", "no_gain")
+    assert len(out["rows"]) == k + 1
+    assert _cost(pool, out["rows"]) == pytest.approx(_optimum(pool, root, k, 2), rel=1e-12)
+
+
 def test_the_gate_reads_a_root_without_its_primal_as_holding_no_mass_outside():
     pool, k, r0 = _setup(*FREE)
     root = dataclasses.replace(r0, primal_members=None, primal_x=None)
@@ -242,8 +289,8 @@ def test_the_searched_tail_pairs_its_lp_bound_with_its_lp_reduced_costs(monkeypa
     lps, calls = [], []
     real_lp, real_search = columns._tail_lp, vtree.search
 
-    def lp_spy(pool_, cols, kk):
-        r = real_lp(pool_, cols, kk)
+    def lp_spy(pool_, cols, kk, cut):
+        r = real_lp(pool_, cols, kk, cut)
         lps.append((np.asarray(cols).copy(), r))
         return r
 
@@ -272,12 +319,63 @@ def test_the_tail_lp_bound_is_at_least_the_root_duals_bound():
     assert out["count_split_tail_bound"] >= columns._down(Fraction(root.bound) + Fraction(root.sigma))
 
 
-def test_a_tail_lp_with_no_optimum_leaves_the_tail_to_its_tree_at_the_root_duals():
+def test_the_elastic_tail_lp_closes_a_side_whose_plain_lp_has_no_point(monkeypatch):
+    """NOLP's k + 1 survivors cover every market, but no fractional cover by them has k + 1 groups: the plain LP
+    has no point. The elastic count row's slack is positive at the optimum, its price lifts the Lagrangian bound
+    past the cutoff, and the side closes on its one LP, with no tree."""
     pool, k, root = _setup(*NOLP)
+    seen, real = [], columns._tail_lp
+
+    def spy(pool_, cols, kk, cut):
+        seen.append(np.asarray(cols).copy())
+        return real(pool_, cols, kk, cut)
+    monkeypatch.setattr(columns, "_tail_lp", spy)
     out = _proof(pool, root, k, NOLP[2], True)
-    assert out["count_split"] == "both" and out["count_split_tail"] == "lp_failed"
-    assert out["count_split_tail_bound"] is None
+    assert out["count_split"] == "both" and out["count_split_tail"] == "lp"
+    assert out["count_split_tail_nodes"] == 0 and out["nodes"] == out["count_split_k_nodes"]
+    assert out["count_split_tail_bound"] > _cost(pool, out["rows"])
     assert _cost(pool, out["rows"]) == pytest.approx(_optimum(pool, root, k, NOLP[2]), rel=1e-12)
+    res, _, _ = columns._lp(pool, seen[0], np.arange(NOLP[1]), k + 1, ())
+    assert res is None                                  # the plain LP over the same groups has no point
+
+
+def test_the_elastic_tail_lp_gives_the_plain_lps_bound_when_the_plain_lp_has_a_point():
+    """Where a fractional cover of k + 1 groups exists, the slack is zero at the optimum (its price exceeds the count
+    row's dual) and the elastic LP's bound is the plain LP's, the two computed independently."""
+    for panel in (FREE, OPEN, (2, 18, 3)):
+        pool, k, root = _setup(*panel)
+        n, cols = panel[1], np.arange(len(pool))
+        res, _, scale = columns._lp(pool, cols, np.arange(n), k + 1, ())
+        pi = np.asarray(res.eqlin.marginals) / scale
+        sigma = max(-float(res.ineqlin.marginals[0]) / scale, 0.0)
+        _, plain = columns._bound_from(pool, cols, np.arange(n), k + 1, [], pi, sigma, np.zeros(0), restrict=True)
+        cut = Fraction(float(pool.cost.sum()))
+        bound, rc = columns._tail_lp(pool, cols, k, cut)
+        assert float(bound) == pytest.approx(float(plain), rel=1e-9)
+        assert np.asarray(rc).shape[0] == len(pool)
+
+
+def test_the_elastic_price_is_sixty_four_times_the_cutoff_and_one_at_a_zero_cutoff():
+    assert columns._slack_price(Fraction(3, 2)) == 96.0
+    assert columns._slack_price(Fraction(-3, 2)) == 96.0
+    assert columns._slack_price(Fraction(0)) == 1.0
+    assert columns._slack_price(Fraction(10) ** 400) == 1.0          # past the doubles: one, the bound stays valid
+    assert columns._slack_price(Fraction(1, 10 ** 400)) == 1.0       # below them: one
+
+
+def test_the_tail_lp_returns_none_when_highs_returns_no_optimum(monkeypatch):
+    pool, k, root = _setup(*FREE)
+    fail = type("R", (), {"status": 2})()
+    monkeypatch.setattr(columns, "_linprog", lambda *a, **kw: fail)
+    assert columns._tail_lp(pool, np.arange(len(pool)), k, Fraction(1)) is None
+
+
+def test_a_market_no_tail_survivor_covers_leaves_the_tail_lp_without_a_point():
+    """The elastic row restores the count, not the cover: with a market in no group, the LP has no point and the
+    side falls back to its tree at the root's duals."""
+    pool, k, root = _setup(*FREE)
+    cols = np.flatnonzero(~(pool.members == 0).any(axis=1))
+    assert columns._tail_lp(pool, cols, k, Fraction(1)) is None
 
 
 def test_the_counts_add_up():
@@ -402,6 +500,28 @@ def test_property_the_root_bound_on_more_groups_is_below_every_such_design(seed,
         assert _cheapest_by_count(pool.members[keep_k], pool.cost_up[keep_k], n).get(k) == best[k]
 
 
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(4, 10), Q=st.integers(1, 3), share=st.floats(0.2, 1.0),
+       cut=st.sampled_from(["zero", "low", "every", "huge", "negative"]))
+def test_property_the_tail_lp_bound_is_below_every_design_of_k_plus_one_groups(seed, n, Q, share, cut):
+    """Property: over any subset of the groups and any cutoff (zero, negative and past the doubles among them), the
+    elastic LP's bound is at most the cost of each design of at least k + 1 groups by those groups (brute force over
+    every exact cover, each group at its cost's lower bound). The bound holds at any multipliers of the right signs,
+    so the slack's price and the cutoff decide its strength, not its validity."""
+    assume(columns.feasible(n, Q, 1))
+    pool, k, root = _setup(seed, n, Q)
+    cols = np.flatnonzero(np.random.default_rng(seed).random(len(pool)) < share)
+    assume(cols.size > 0)
+    c = {"zero": Fraction(0), "low": Fraction(float(pool.cost.min())), "every": Fraction(float(pool.cost.sum())),
+         "huge": Fraction(10) ** 400, "negative": -Fraction(float(pool.cost.sum()))}[cut]
+    out = columns._tail_lp(pool, cols, k, c)
+    best = _cheapest_by_count(pool.members[cols], pool.cost_lo[cols], n)
+    if out is not None:
+        assert all(Fraction(out[0]) <= v for g, v in best.items() if g >= k + 1)
+    else:                                               # no point: no exact cover by the groups, of any count
+        assert not best
+
+
 # --- the streamed path ---------------------------------------------------------------------------------------------
 
 def _streamed(Y, n, Q, **kw):
@@ -469,7 +589,7 @@ def test_no_tail_design_exists_when_k_plus_one_groups_need_more_markets():
 
 def test_a_failed_tail_lp_falls_back_to_the_root_duals(monkeypatch):
     pool, k, root = _setup(*FREE)
-    monkeypatch.setattr(columns, "_lp", lambda *a, **kw: (None, [], 1.0))
+    monkeypatch.setattr(columns, "_tail_lp", lambda *a, **kw: None)
     out = _proof(pool, root, k, FREE[2], True)
     assert out["count_split"] == "both" and out["count_split_tail"] == "lp_failed"
     assert _cost(pool, out["rows"]) == pytest.approx(_optimum(pool, root, k, FREE[2]), rel=1e-12)
@@ -492,7 +612,7 @@ def test_the_tail_gets_what_the_k_side_left_of_both_limits(monkeypatch):
         seen.append((int(kk), int(limit), kw.get("work_limit"), int(res.nodes), int(res.work)))
         return res
     monkeypatch.setattr(vtree, "search", spy)
-    monkeypatch.setattr(columns, "_lp", lambda *a, **kw: (None, [], 1.0))     # the tail is searched
+    monkeypatch.setattr(columns, "_tail_lp", lambda *a, **kw: None)         # the tail is searched
     z, rows = _start(pool, root, k, FREE[2])
     columns._search_from(pool, root, k, FREE[2], 10**6, z, rows, count_split=True, work_limit=10**9)
     assert len(seen) == 2

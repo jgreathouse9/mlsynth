@@ -303,8 +303,8 @@ def solve_streamed(
     (``cover.STREAMED_QUICK_LIMIT`` nodes at most), the proof from the better of its design and ``start`` (when every
     group of ``start`` survives), POPMUSIC and the iterative cutoff, with the node and work limits of ``solve_exact``
     (a node limit of 0 skips a stage; the quick search has no work limit) and its ``search_threads`` for the proof
-    and the certify rounds, and its ``count_split`` for the proof (:func:`.columns._count_plan`). ``proof_work``, ``popmusic_work`` and
-    ``certify_work`` report each stage's group visits when it ran, and ``search_work`` their total. The design returned is the best found, never worse than ``start``. ``dual_bound`` is
+    and the certify rounds, and its ``count_split`` for the proof (:func:`.columns._count_plan`). ``proof_work``,
+    ``popmusic_work`` and ``certify_work`` report each stage's group visits when it ran, and ``search_work`` their total. The design returned is the best found, never worse than ``start``. ``dual_bound`` is
     :math:`\\max(L, \\min(B, U))` for the certificate's bound B over the survivors and the cutoff U; ``status`` is
     ``"optimal"`` when the survivors' proof finished at or below U, else ``"certified_gap"`` with a
     :class:`.structures.PangeoCertifiedGapWarning`. When the survivors hold no design, ``start`` is returned with the
