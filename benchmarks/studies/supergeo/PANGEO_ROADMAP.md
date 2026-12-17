@@ -926,6 +926,61 @@ The open items, in order:
    - Extra volume steps only at the nodes whose bound could still reach the
      cutoff did worse than a flat 100 steps a node.
 
+   The constants and the start (2026-12-18), counted in group visits on the
+   branch with the fold's rules, then uncommitted (the trial read at a round of
+   10 nodes, no POPMUSIC after a gated certificate first, the stage's spend off
+   the proof's budgets); one thread for every library, four processes at once.
+   - A sensitivity audit set each constant to half and twice its value (stopped
+     at 146 of 357 runs; the trial, the rounds before the first MIP, the volume
+     constants, the start search and POPMUSIC's constants were not reached). The
+     budgets change nothing where the solve finishes: they bind at 120 markets,
+     and halving the stage's cap on seed 0 at 90 costs 61% more visits and a
+     worse design. The round-shaping constants change the work only on the arms
+     whose rounds prove the optimum themselves, from a start 2 to 21% above it:
+     K = 32 gives 0.36 to 2.26 times the visits, a step of 0.5% 0.75 to 1.45
+     times, every design the same.
+   - From the optimum as the start (`start` set to the proved design), every arm
+     costs 0.50 to 1.00 times its visits (median 0.73 on the nine arms above),
+     and six of the nine are handed to the proof after the two whole steps,
+     where K no longer enters. The rounds still prove seeds 0 and 2 and AR(1) at
+     90, and their last round, the round at the optimum's own cutoff, is the
+     same under K = 16 and 32: the difference is the round before it, at 1/5.6
+     to 1/2.4 of the last under K = 16, where the schedule aims at 1/16. The
+     rounds grow from the root bound and the last is capped at the incumbent's
+     cutoff, so the round before the last sits wherever the sequence leaves it.
+     For a target that is not known, Korf (SoCS 2022, p. 298) gives the worst
+     case of a sequence growing by m as m^2/(m - 1) times the cost with the
+     target known: 17.1 at m = 16, and 4 at m = 2, the least.
+   - The proof from the optimum at 100 volume steps a node places exactly the
+     certificate's last round (12,239.5, 9,099.6 and 6,986.4 million visits on
+     seed 0, AR(1) and seed 2), 0.66 to 0.85 times its visits at the default 50
+     on the four 90-market arms.
+
+   Two prototypes on those findings, both missing the bar, every design the
+   same:
+   - Rounds spaced back from the incumbent's cutoff: from the third round, the
+     span to the cutoff split into the fewest equal parts no longer than the
+     K-sized step. From the optimum it never costs more (0.77 on seed 0, 0.92
+     on AR(1), 0.99 on seed 2, 1.00 elsewhere). From today's start it gives
+     0.68 to 0.97 on five arms and 1.66 and 1.67 on GeoLift 4 and seed 2 at 90,
+     and the spread over K and the step stays as wide (median 1.68 against
+     1.56): with the start above the optimum the target is the optimum, which
+     no schedule knows.
+   - The trial read before the gate, and the proof run at the trial's step
+     count: 1.00 to 1.02 from today's start on all seventeen arms, since the
+     arms that pick 100 steps prove inside the rounds. From the optimum, 0.67
+     and 0.92 on seeds 1 and 2 at 90, and 1.09 and 1.36 on GeoLift 5 and 6
+     (0.05 and 0.13 million visits).
+
+   With the optimum as the start and both rules, the four 90-market arms cost
+   0.73, 0.66, 0.92 and 0.35 times today's visits, within 11% of the proof
+   from the optimum at 100 steps a node. The start is the lever there, and
+   POPMUSIC from the quick search's design ends 3.5 to 5.1% above the optimum
+   on these arms after its full million nodes. Reproduction: `columns._exact`
+   wrapped to pass the proved design as `start`; the prototypes behind
+   environment flags on a detached worktree of 525635a2a's successor
+   f6ced62f9 with the fold's edits; every `vtree.search` call recorded.
+
    Open before the merge: the 120-market arm. A failed round proves a bound
    and returns no design, so the stage's spend is lost to the design.
    A prototype on branch `claude/pangeo-cert-first-handback`, not for merge,
