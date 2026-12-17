@@ -1002,7 +1002,12 @@ counts (and through their group visits, for ``certify_work_limit``). A step
 predicted to fit what is left of the budget is taken. Otherwise the round
 searches below the cutoff predicted to use 0.8 of what is left, or tries the
 whole step when no cutoff fits that share; and when less is left than the last
-round used, the rounds end with budget left. If a round reaches the best
+round used, the rounds end with budget left. When :math:`L` is zero or
+negative, every cutoff :math:`L(1.01)^e` lies at or below :math:`L` and proves
+nothing the LP bound does not, so one round searches below the best design with
+the whole budget. :math:`L \le 0` is the exact bound when the optimum is zero
+(duplicate geos), and its sign is rounding noise when the optimum is too small
+for the LP to resolve next to the other groups' costs. If a round reaches the best
 design, the design is optimal; if the rounds end first (``certify_node_limit``
 is 500,000 nodes by default and 12 million in ``columns.solve_exact``), the
 best design is returned with the gap the rounds certified, and a
