@@ -25372,9 +25372,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-zero-root-bound-is-fitted"
-  find = "        if L > 0:\n"
-  replace = "        if True:\n"
-  models = "the fit run where every cutoff is zero, ending rounds over exponents that place no cutoff"
+  find = "        if L <= 0:\n"
+  replace = "        if L < 0:\n"
+  models = "a root bound of exactly zero sent through the schedule and its fit, whose every cutoff is zero: rounds at the root bound that prove nothing and spend the budget (issue 1357)"
 
   [[target.mutant]]
   id = "a-fitted-round-moves-the-grid"
@@ -25423,6 +25423,31 @@ timeout = 900.0
   find = "    while status == \"node_limit\" and left > 0"
   replace = "    while left > 0"
   models = "an incumbent the root bound proves sent through the rounds all the same"
+
+# PANGEO certify rounds with a root bound at or below zero (issue 1357): the last round runs alone
+[[target]]
+name = "pangeo-certify-root-sign"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certify_root_sign.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-nonpositive-root-bound-runs-the-schedule"
+  find = "        if L <= 0:\n"
+  replace = "        if False:\n"
+  models = "the schedule L (1 + s)^i run from a root bound at or below zero: its cutoffs never rise above the root bound, so the rounds prove nothing, and with L < 0 they fall away from the target, place no nodes and never end (issue 1357)"
+
+  [[target.mutant]]
+  id = "a-nonpositive-root-bound-runs-no-round"
+  find = "            U = T                           # the closed form: with L <= 0 the last round runs alone\n"
+  replace = "            break\n"
+  models = "a root bound at or below zero ending the rounds before the last one, so a capped proof that one round below the incumbent would finish is left uncertified"
+
+  [[target.mutant]]
+  id = "a-nonpositive-root-bound-searches-below-itself"
+  find = "            U = T                           # the closed form: with L <= 0 the last round runs alone\n"
+  replace = "            U = L\n"
+  models = "the one round from a root bound at or below zero searching below the root bound, where no design lies: a round that proves nothing in place of the one that can"
 
 [[target]]
 name = "pangeo-certify-fit-streamed"

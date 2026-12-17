@@ -542,17 +542,18 @@ def test_with_a_gap_the_last_round_is_predicted_at_the_gap_target(monkeypatch):
     assert np.array_equal(trees.calls[2]["keep"], np.flatnonzero(root.reduced_costs <= columns._up(T - L)))
 
 
-def test_a_root_bound_of_zero_keeps_the_whole_steps(monkeypatch):
-    """With a root bound of zero every cutoff of the schedule is zero and no exponent places a cutoff, so the
-    rounds run as whole steps whatever their counts: a third round runs with less left than the second used,
-    where the fit would end the rounds, and with far more left than the share needs, where it would fit one."""
+def test_a_root_bound_of_zero_runs_the_last_round_alone(monkeypatch):
+    """With a root bound of zero every cutoff L (1 + s)^e of the schedule is zero, the root bound itself, so no
+    round below the incumbent's target can prove more than it: the last round runs alone, below the incumbent's
+    upper bound, with the whole budget (issue 1357). The schedule this replaces ran whole steps at the cutoff zero
+    until the budget ran out, and a tree that placed no nodes there never spent it."""
     pool, k, root, rows, z_up, Q, _, _ = _scripted(monkeypatch.setattr)
     root0 = dataclasses.replace(root, bound=0.0)
-    for budget, third in ((80, 30), (209, 159)):
-        trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), ("none", "node_limit", 0.0, third)])
+    for budget in (80, 209):
+        trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,)])
         out = columns._certify(pool, root0, k, Q, z_up, rows, budget)
-        assert [c["best_up"] for c in trees.calls] == [0.0, 0.0, 0.0] and trees.calls[2]["limit"] == third
-        assert out["fitted"] == 0 and out["unfit"] is None and out["lower"] == 0.0 and out["rounds"] == 3
+        assert [c["best_up"] for c in trees.calls] == [columns._up(z_up)] and trees.calls[0]["limit"] == budget
+        assert out["fitted"] == 0 and out["unfit"] is None and out["search"] == "proved" and out["rounds"] == 1
 
 
 # --- unit: what the warning says ----------------------------------------------------------------------------------
