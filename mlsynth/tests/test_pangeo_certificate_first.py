@@ -934,6 +934,29 @@ def test_the_estimator_passes_the_stages_budgets_to_the_exact_path(monkeypatch):
     assert seen[-1] == (0, None)
 
 
+_REPORT = dict(backend="search", status="optimal", presolve_retry=False, mip_rel_gap_requested=0.0,
+               mip_abs_gap_requested=0.0, gap_enforced=True, objective_value=1.0, solve_seconds=0.0)
+
+
+@settings(max_examples=30, deadline=None)
+@given(value=st.sampled_from([None, "off", "proved", "gated", "node_limit"]))
+def test_property_the_solve_report_carries_the_stages_outcome(value):
+    """The report carries what the exact path reported for the stage, and None when its diagnostics have none."""
+    from mlsynth.utils.pangeo_helpers.structures import MipSolveReport
+    d = dict(_REPORT) if value is None else dict(_REPORT, first_search=value)
+    assert MipSolveReport.from_diagnostics(d).first_search == value
+
+
+def test_smoke_the_estimators_report_says_what_the_stage_did():
+    """On by default in the estimator's config, the stage reports its outcome on ``mip_reports``; off, it reports
+    ``"off"``."""
+    from mlsynth import PANGEO
+    on = PANGEO(dict(df=_df(), **_BASE, max_supergeo_size=2)).fit().mip_reports["A"]
+    off = PANGEO(dict(df=_df(), **_BASE, max_supergeo_size=2, certify_first_node_limit=0)).fit().mip_reports["A"]
+    assert on.first_search in ("proved", "gated", "node_limit") and off.first_search == "off"
+    assert on.objective_value == pytest.approx(off.objective_value, rel=1e-9)
+
+
 # --- properties -------------------------------------------------------------------------------------------------------
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
