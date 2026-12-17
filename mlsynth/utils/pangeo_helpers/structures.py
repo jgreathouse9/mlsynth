@@ -250,6 +250,13 @@ class MipSolveReport:
         the proof searched designs of exactly k groups and of at least k + 1 apart, ``"k_side"`` when only the
         first could beat the cutoff, ``"no_effect"`` or ``"no_gain"`` when the gate left the proof unsplit, and
         ``"off"`` when the option was off or no proof ran; None when the design did not come from :mod:`.columns`.
+    first_search : str or None
+        The certificate first, certify rounds from the start design before POPMUSIC and the proof
+        (``certify_first_node_limit``, :func:`.columns.solve_exact`): ``"proved"`` when its rounds proved the design
+        and no POPMUSIC, proof or MIP ran, ``"gated"`` when they handed the arm to the proof from the start,
+        ``"node_limit"`` when they ran out of a budget and the arm went on to POPMUSIC and the proof, and ``"off"``
+        when it did not run (a budget of 0, the noise stop); None when the design did not come from
+        :func:`.columns.solve_exact` (the streamed path, :mod:`.streamed`, does not run it).
     """
 
     backend: str
@@ -273,6 +280,7 @@ class MipSolveReport:
     noise_se: Optional[float] = None
     noise_gap: Optional[float] = None
     count_split: Optional[str] = None
+    first_search: Optional[str] = None
 
     @classmethod
     def from_diagnostics(cls, d: Dict[str, Any]) -> "MipSolveReport":
@@ -296,6 +304,7 @@ class MipSolveReport:
             noise_se=d.get("noise_se"),
             noise_gap=d.get("noise_gap"),
             count_split=d.get("count_split"),
+            first_search=d.get("first_search"),
         )
 
 

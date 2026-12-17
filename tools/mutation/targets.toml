@@ -38128,3 +38128,15 @@ timeout = 900.0
   find = "                certify_first_work_limit=self.config.certify_first_work_limit,\n"
   replace = ""
   models = "the config's work limit for the stage not passed, so the stage runs with no work limit"
+
+[[target]]
+name = "pangeo-certificate-first-report"
+module-path = "mlsynth/utils/pangeo_helpers/structures.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certificate_first.py -q -p no:cacheprovider -x -W ignore -k report"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-stages-outcome-is-not-reported"
+  find = "            first_search=d.get(\"first_search\"),\n"
+  replace = "            first_search=None,\n"
+  models = "the certificate first's outcome dropped from the solve report, so mip_reports do not say whether its rounds proved the design, handed the arm to the proof or ran out"
