@@ -522,7 +522,9 @@ class PANGEOConfig(BaseModel):
                     "it can pay (the root LP's optimum weights a group no "
                     "design of k groups holds, or its duals close the k + 1 "
                     "side) and leaves the proof unsplit elsewhere; the "
-                    "arm's mip_reports entry names its decision.")
+                    "arm's mip_reports entry names its decision. Set it "
+                    "off to reproduce the unsplit proof's node counts; the "
+                    "design is the same either way.")
     noise_stop_block: Optional[int] = Field(
         default=None, ge=1, strict=True,
         description="Stops the exact path's search (groups larger than "

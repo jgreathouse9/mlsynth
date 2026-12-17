@@ -777,6 +777,40 @@ The open items, in order:
    the tree itself serves this phase and the decision to drop HiGHS (Solver
    options, item 3).
 
+5. The group-count split (round 3 of the bound search, branch
+   `claude/pangeo-count-split`, built). Every design has k or at least k + 1
+   groups; a design of exactly k groups holds groups of n - 2Q(k - 1) to
+   n - 2(k - 1) markets only, so that side's tree drops the rest, and the
+   other side is bounded by L + sigma at the root's duals and then by its own
+   LP with an elastic count row. A gate reads the root LP and splits where it
+   can pay. Measured against main at 7adbc6bfe, single-threaded, alone on the
+   machine, three interleaved warm repeats, the same design on every arm:
+   GeoLift window 4 took 0.93 s against 3.10 s (proof 440,373 nodes to 305)
+   and window 15 0.61 s against 1.27 s (64,569 to 149); windows 5 and 6 placed
+   22 and 15 proof nodes against 387 and 252, where the proof is under 1% of
+   the solve. The proof stage was never slower but on window 6, where the
+   tail's LP (6 ms) replaced a proof of 252 nodes that took under 5 ms. The
+   proof is the largest stage on three of the fourteen arms: those two
+   windows, and seasonal 40 AR(1) at Q = 3 (47%), where the root LP puts no
+   weight outside the k side's sizes and the gate leaves the proof unsplit,
+   so the 10% clause holds on two of the three. On the other arms the split's
+   medians were 0.964 to 1.037 of main's, inside the spread of an A/A run
+   (main against a copy of main: 0.976 to 1.077 by median over three
+   repeats), and the stage logs put each difference in a stage that runs
+   before the split. The 52-market Q = 3 arm took 184.7 s against 184.1 s
+   (two runs each); its final proof is unsplit (no_gain) and its 46 strata
+   proofs placed 25,696 nodes against 25,994. Negative results: at 90
+   markets and Q = 2 the k side's range is 2 to 4 and holds every group, so
+   the split cannot change the proof there. Forcing the split on four arms
+   where the gate says no_gain cut 0, 271, 391 and 842 proof nodes (seasonal
+   40 AR(1) at Q = 3, 60 random walk, 40 random walk, 36 random walk at
+   Q = 3) and added an LP of 7 to 56 ms on the last three; on the first, the
+   arm where the proof takes the largest share, the proof placed 107,603
+   nodes either way. The k + 1 side's plain LP had no point on three
+   arms with every market covered (GeoLift window 6, a stratum of the
+   52-market arm, a 20-market test panel) and its tree then ran at the root's
+   duals; with the count row elastic, the LP closes all three.
+
 The bar, for these items and for any later proposal: a change ships when a
 measured prototype saves at least 10% of the solve's time on each arm where its
 stage takes the largest share, and leaves no arm slower, warm or cold. On

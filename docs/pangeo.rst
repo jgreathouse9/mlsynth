@@ -777,6 +777,36 @@ therefore reaches the optimum of :eq:`mip` in three steps
    of the next item it placed 5 to 28% fewer nodes on the four panels proved
    with no gap, which took 23.9 s against 31.1 s, with the same designs and
    bounds.
+#. The number of groups (``count_split``, on by default). Every design has at
+   least :math:`k = \lceil N/2Q \rceil` groups, so it has exactly :math:`k`
+   or at least :math:`k+1`, and the proof can search the two kinds apart
+   (the disjunction Vanderbeck, 2000, eq. 14, branches on). A design of
+   exactly :math:`k` groups can use only groups of :math:`N - 2Q(k-1)` to
+   :math:`N - 2(k-1)` geos: at 32 geos and :math:`Q=2` every group of such a
+   design has four geos, so that side's search drops every pair and triple,
+   and its bound, taken over fewer groups, is never lower. Designs of more
+   groups are bounded first at the root's multipliers, by :math:`L + \sigma`
+   for the cardinality row's multiplier :math:`\sigma`, and then by their
+   own linear program. That program's cardinality row carries a slack priced
+   at :math:`2^6` times the incumbent's cost, so it has a solution even when
+   no fractional cover reaches :math:`k+1` groups, and its multipliers then
+   bound every such design above the incumbent's cost (the certificate of
+   infeasibility of Neumaier and Shcherbina, 2004, section 4, in the form of
+   a bound). A gate reads the
+   root's linear program and splits only where it can pay: not when every
+   surviving group fits a design of :math:`k` groups (at 90 geos and
+   :math:`Q=2` sizes 2 to 4 all do, and the split cannot change the proof),
+   not when the root's solution already lies among those groups, and with
+   the :math:`k` side alone when the root's multipliers rule out every design
+   of more groups. On the four 32-geo GeoLift windows at :math:`Q=2` the
+   split's proof placed 305, 22, 15 and 149 nodes where the unsplit proof
+   placed 440,373, 387, 252 and 64,569, and on one thread the solve took
+   0.93 s against 3.10 s on window 4 and 0.61 s against 1.27 s on window 15,
+   with the same designs. On seasonal panels of 20 to 60 geos the gate left
+   the proof unsplit, searched the :math:`k` side alone or split with small
+   effect, and each solve's time stayed within the spread of repeated runs
+   of the same code. ``count_split=False`` restores the unsplit proof; the
+   solve report's ``count_split`` names the gate's decision.
 #. A stated gap. ``mip_rel_gap`` and ``mip_abs_gap`` bind these searches as
    they bind the MIP. With an incumbent of upper bound :math:`z`, every search
    prunes, eliminates and fixes against the target
@@ -2867,6 +2897,10 @@ Jansson, C. (2004). "Rigorous Lower and Upper Bounds in Linear Programming."
 
 Neumaier, A., & Shcherbina, O. (2004). "Safe Bounds in Linear and Mixed-Integer
 Linear Programming." *Mathematical Programming* 99:283-296.
+
+Vanderbeck, F. (2000). "On Dantzig-Wolfe Decomposition in Integer Programming
+and Ways to Perform Branching in a Branch-and-Price Algorithm." *Operations
+Research* 48(1):111-128 (eq. 14, p. 117).
 
 Chvatal, V. (1973). "Edmonds Polytopes and a Hierarchy of Combinatorial
 Problems." *Discrete Mathematics* 4(4):305-337.

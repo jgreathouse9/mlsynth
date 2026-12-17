@@ -2659,7 +2659,7 @@ def _slack_price(cut) -> float:
 
 
 def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int, cut):
-    """The k + 1 side's LP over the groups ``cols`` with an elastic count row, and its rigorous Lagrangian bound
+    r"""The k + 1 side's LP over the groups ``cols`` with an elastic count row, and its rigorous Lagrangian bound
     over ``cols`` (:func:`_bound_from`, restricted to them), valid for every design of at least k + 1 groups by
     ``cols``. Returns ``(bound, reduced_costs)``, the bound a rational and the reduced costs a :class:`_Rows` over
     ``cols``; None when HiGHS returns no optimum, as it does when no fractional exact cover by ``cols`` exists (a
