@@ -1028,6 +1028,36 @@ The open items, in order:
    - Vercesi and Buchanan prove a given TSP tour optimal with few subtour
      constraints, and their method builds no tour, so it offers no design
      heuristic. Both papers are entered in `SOURCES.md`.
+   - A start built from market moves, with no columns. It fixes the fewest
+     groups the cut allows, ceil(n / 2Q), the count in 15 of the 16 proved
+     optima, deals the markets into them at random, and descends by
+     re-partitioning any two groups' markets exactly, so every single swap
+     and move is a candidate. Kicks deal three random groups' markets again
+     and are kept when no worse: 1,000 kicks and five runs an arm, 2,000 and
+     three at 90 markets. Its group cost equals PANGEO's to 1e-16 on the 16
+     optima.
+     - GeoLift windows 5 and 6, GeoLift window 4 at Q = 3 and seasonal 20 at
+       Q = 4: the optimum on every run, in 0.02 to 18 s against whole solves
+       of 0.4 to 1.0 s. GeoLift window 4 at Q = 2: 4.44% above on every run.
+     - The other seasonal arms, 32 to 60 markets: 2.5 to 45% above after 1
+       to 21 s, where the whole solve takes 0.4 to 5.6 s and today's start is
+       0 to 10% above.
+     - At 90 markets: 36 to 79% above after 16 s; today's start is 13 to 21%
+       above.
+     The seasonal panels defeat it because they are 99.7 to 99.8% rank 5 over
+     the estimation window: the generator's noise is 5% of the signal's
+     standard deviation, so a group's cost is the cancellation of its markets'
+     factor loadings, and the first descent ends 63 to 199% above the optimum.
+     The GeoLift panels are 97.5 to 97.9% rank 5. On grouped-factor panels of
+     36 markets solved exactly by PANGEO, the search found the optimum on four
+     of five with independent noise (86 to 93% rank 5) and on two of five with
+     random-walk noise (97 to 99%), the misses 0.4 to 3.1% above. At 12
+     markets, where the same descent with ten restarts found the optimum on
+     90% of 1,000 panels, two groups of six admit only 462 partitions.
+     Closed. It beats today's start on three small arms and ties it on a
+     fourth. There a proof from the optimum costs 0.68 to 1.00 times the
+     visits (the oracle test), and the search alone takes from 4% to 19 times
+     the arm's whole solve.
 
    Open before the merge: the 120-market arm. A failed round proves a bound
    and returns no design, so the stage's spend is lost to the design.
