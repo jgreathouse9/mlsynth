@@ -236,9 +236,9 @@ _VALUE = st.one_of(st.just(0.0), st.floats(1e-3, 1e3), st.floats(-1e3, -1e-3))
 @st.composite
 def _batches(draw, min_rows=1, max_rows=5, min_n=1, max_n=10):
     """Y, x and the fit's arguments, valid and invalid alike."""
-    R = draw(st.integers(min_rows, max_rows), label="R")
-    n = draw(st.integers(min_n, max_n), label="n")
-    kind = draw(st.sampled_from(["int", "float", "outlying"]), label="kind")
+    R = draw(st.integers(min_rows, max_rows))
+    n = draw(st.integers(min_n, max_n))
+    kind = draw(st.sampled_from(["int", "float", "outlying"]))
     if kind == "int":
         cells = st.integers(-20, 20).map(float)
     else:
@@ -246,19 +246,18 @@ def _batches(draw, min_rows=1, max_rows=5, min_n=1, max_n=10):
     Y = np.array(draw(st.lists(st.lists(cells, min_size=n, max_size=n),
                                min_size=R, max_size=R)), dtype=float).reshape(R, n)
     if kind == "outlying" and R and n:
-        i = draw(st.integers(0, n - 1), label="outlier")
+        i = draw(st.integers(0, n - 1))
         Y[:, i] *= 1e12
-        Y *= draw(st.sampled_from([1e-12, 1.0, 1e12]), label="scale")
-    poison = draw(st.sampled_from([None] * 7 + [np.nan, np.inf, -np.inf]), label="poison")
+        Y *= draw(st.sampled_from([1e-12, 1.0, 1e12]))
+    poison = draw(st.sampled_from([None] * 7 + [np.nan, np.inf, -np.inf]))
     if poison is not None and R and n:
-        Y[draw(st.integers(0, R - 1), label="row"), draw(st.integers(0, n - 1), label="col")] = poison
+        Y[draw(st.integers(0, R - 1)), draw(st.integers(0, n - 1))] = poison
     x = draw(st.one_of(st.sampled_from([1.0, -1.0, 2.5, -0.37, 1e-3, 1e6, 0.0, 1e-11]),
-                       st.floats(1e-3, 1e3), st.floats(-1e3, -1e-3)), label="x")
-    rule = draw(st.sampled_from(["paper", "reference"]), label="rule")
-    max_trim_rate = draw(st.sampled_from([0.0, 0.1, 0.25, 0.3, 0.45, 0.5]), label="max_trim_rate")
-    trim_rate = draw(st.one_of(st.none(), st.sampled_from([0.0, 0.05, 0.1, 0.2, 0.25, 0.3, 0.35, 0.5])),
-                     label="trim_rate")
-    level = draw(st.sampled_from([0.5, 0.8, 0.9, 0.95, 0.999]), label="level")
+                       st.floats(1e-3, 1e3), st.floats(-1e3, -1e-3)))
+    rule = draw(st.sampled_from(["paper", "reference"]))
+    max_trim_rate = draw(st.sampled_from([0.0, 0.1, 0.25, 0.3, 0.45, 0.5]))
+    trim_rate = draw(st.one_of(st.none(), st.sampled_from([0.0, 0.05, 0.1, 0.2, 0.25, 0.3, 0.35, 0.5])))
+    level = draw(st.sampled_from([0.5, 0.8, 0.9, 0.95, 0.999]))
     return Y, x, dict(rule=rule, max_trim_rate=max_trim_rate, trim_rate=trim_rate, level=level)
 
 
