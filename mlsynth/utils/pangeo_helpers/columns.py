@@ -2911,8 +2911,15 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     left of both budgets; otherwise the round searches below the fitted cutoff between the last one proved and
     that step (:func:`_fit_exponent`), after which the same whole step is next again, or, when no cutoff fits
     the share of what is left, tries the whole step all the same; and when less is left of a budget than the last
-    round used, the rounds end with budget left. With a root bound of zero every cutoff is zero, and the rounds
-    are whole steps.
+    round used, the rounds end with budget left.
+
+    With a root bound L at or below zero the last round runs alone, with the whole budget (the closed form,
+    CLAUDE.md invariant 8). For L <= 0 and s > 0 every cutoff :math:`L (1 + s)^e`, e >= 0, is at or below L, and a
+    round proves at most its cutoff, so no round below the incumbent's target can prove a bound L does not; with
+    L < 0 the cutoffs fall away from the target, a round under every design places no nodes, and the node budget
+    could not end the rounds (issue 1357). A rigorous L at or below zero is the exact bound when the optimum is
+    zero (duplicate markets), and its sign is rounding noise when the optimum lies below what the root LP resolves
+    next to the other groups' costs.
 
     A round that ends with no design proves every design costs at least the lesser of U and the tree's lowest leaf
     lower bound: a pruned node's bound is at least the double at or above U, and a leaf it reached and kept no
@@ -2957,9 +2964,11 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     if T <= L:
         status = "proved"                   # the closed form: the root bound closes the gap, and no round runs
     while status == "node_limit" and left > 0 and (wleft is None or wleft > 0):
-        U = L * step ** i
         e = target = float(i)
-        if L > 0:
+        if L <= 0:
+            U = T                           # the closed form: with L <= 0 the last round runs alone
+        else:
+            U = L * step ** i
             if U >= T:
                 target = math.log(float(T / L)) / math.log(float(step))
             e, binding = _fit_exponent(hist, (left, wleft), target)

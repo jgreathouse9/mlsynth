@@ -216,17 +216,21 @@ def test_property_every_round_searches_above_the_bound_proved_and_the_rounds_end
 def test_property_the_exact_solve_on_near_twin_markets_ends_with_a_valid_bound(monkeypatch, seed, distinct, noise,
                                                                                cap, budget):
     """Eight markets on one to three distinct paths, with noise from none to 1e-3: the root bound's sign varies.
-    The solve ends within its budgets, returns an exact cover, and its dual bound is at most the optimum."""
+    The solve ends, returns an exact cover, and its dual bound is at most the optimum; with a root bound at or
+    below zero the certify rounds are one round at most. With a positive root bound the whole steps to the
+    incumbent run (135 on the twin panel at noise 1e-3), so the guard allows 2,000 trees."""
     rng = np.random.default_rng(seed)
     paths = rng.normal(size=(distinct, 10)).cumsum(axis=1)
     Y = paths[rng.integers(0, distinct, 8)] + noise * rng.normal(size=(8, 10))
-    pool, k, _ = _arm(Y, 2)
-    calls = _guard(monkeypatch.setattr, 60)
+    pool, k, root = _arm(Y, 2)
+    _guard(monkeypatch.setattr, 2000)
     opts = {} if budget is None else dict(certify_node_limit=budget)
     chosen, d = columns.solve_exact(np.arange(8), Y, 2, search_node_limit=cap, **opts)
     assert sorted(m for c in chosen for m in c["members"]) == list(range(8))
     if d.get("dual_bound") is not None:
         assert Fraction(float(d["dual_bound"])) <= _least_upper(pool, 8, k)
+    if root.bound <= 0.0:
+        assert d.get("certify_rounds", 0) <= 1
 
 
 # --- rung 4: edges --------------------------------------------------------------------------------------------------
