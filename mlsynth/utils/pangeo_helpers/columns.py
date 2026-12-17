@@ -3098,9 +3098,11 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Optional[Frac
     while status == "node_limit" and rises and left > 0 and (wleft is None or wleft > 0):
         if max_rounds is not None and len(hist) >= max_rounds:
             break
-        U = L * step ** int(nxt) if nxt.is_integer() else L * Fraction(float(step) ** nxt)
         e = target = nxt
-        if L > 0:
+        if L <= 0:
+            U = T                           # the closed form: with L <= 0 the last round runs alone
+        else:
+            U = L * step ** int(nxt) if nxt.is_integer() else L * Fraction(float(step) ** nxt)
             if T is not None and U >= T:
                 target = math.log(float(T / L)) / math.log(float(step))
             e, binding = _fit_exponent(hist, (left, wleft), target)
