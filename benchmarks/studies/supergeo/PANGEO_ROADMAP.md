@@ -1171,6 +1171,82 @@ The open items, in order:
    120-market arm inside main's time and gives seed 0 a design 0.8% above
    main's.
 
+   Onto main, and the rounds split by the group count (2026-12-17, branch
+   `claude/pangeo-certificate-first-rebased`, the fold squashed onto main at
+   b9c447376, which carries the proof's count split and the certify fix). Each
+   certify round reads the count split's gate at its own cutoff and runs the
+   k side alone, both sides, or unsplit, as the proof does (`_certify`,
+   `count_split`). A test on the root alone (`columns._count_open`) skips the
+   gate's survivor read where the decision can only be unsplit, since that
+   read cost up to 12 ms a call (270,000 survivors on seasonal 40, Q = 3). A
+   round that searches designs of more groups prices them first at the last
+   round's tail multipliers (any multipliers with sigma >= 0 bound them,
+   Conforti, Cornuejols and Zambelli 2014, Proposition 8.1, p. 322) and solves
+   a new tail LP only when that bound does not pass the cutoff: on GeoLift
+   window 15 the rounds solved 6 tail LPs, 57 ms of their 64 ms, and with the
+   held multipliers 3 (29 ms); nine paired fits each took 0.571 s against
+   0.612 s, and 0.381 s against 0.422 s on GeoLift window 4.
+
+   Timed one fresh process per solve after a warm-up fit on a 20-market
+   panel, one thread for every library, two solves at a time on four cores,
+   the estimator's default budgets; main at b9c447376, the stage unsplit at
+   dbc9b62f3, split at d7f085f31. The 90-market arms (one run each; the split
+   cannot fire there, every group of 2 to 4 markets fits a design of k
+   groups, so split and unsplit place the same nodes):
+
+   | arm | main | certificate first |
+   | --- | --- | --- |
+   | 90, seed 0 | 325.0 s, certified gap | 207.2 s, optimal (same design) |
+   | 90, seed 1 | 109.4 s, optimal | 43.7 s, optimal |
+   | 90, seed 2 | 319.5 s, 6.1263, bound 5.8626 | 93.1 s, optimal 5.9248 |
+   | 90, AR(1) | 338.4 s, 6.3008, bound 6.1111 | 197.4 s, optimal 6.2131 |
+   | 120, seed 0 | 368.4 s, 8.9978, bound 8.5904 | 467.9 s unsplit, 443.5 s split; 8.9852, bound 8.6774 |
+
+   At 120 markets the gate reads no_gain in every round (the root's solution
+   lies among the four-market groups a design of 30 groups uses), so split
+   and unsplit place the same 4,902,581 nodes and 39.9 billion visits against
+   main's 34.0 billion; the rounds stop at their limits after 299 s.
+
+   Tier 1, medians of three rotating repeats, every design the same:
+
+   | arm | main s | unsplit s | split s | split / main | visits, split / main |
+   | --- | --- | --- | --- | --- | --- |
+   | seasonal 40 | 0.217 | 0.214 | 0.215 | 0.99 | 0.97 |
+   | GeoLift 4 | 0.904 | 3.279 | 0.391 | 0.43 | 0.01 |
+   | GeoLift 6 | 1.119 | 0.323 | 0.325 | 0.29 | 0.67 |
+   | GeoLift 5 | 1.802 | 0.297 | 0.311 | 0.17 | 0.0005 |
+   | GeoLift 15 | 0.578 | 0.596 | 0.577 | 1.00 | 0.83 |
+   | seasonal 60, AR(1) | 1.624 | 0.738 | 0.739 | 0.46 | 0.20 |
+   | seasonal 60 | 1.054 | 0.648 | 0.623 | 0.59 | 0.28 |
+   | seasonal 32, Q = 3 | 0.812 | 0.824 | 0.817 | 1.01 | 0.99 |
+   | seasonal 36, Q = 3 | 1.687 | 1.564 | 1.570 | 0.93 | 0.76 |
+   | GeoLift 4, Q = 3 | 0.758 | 0.770 | 0.770 | 1.02 | 0.89 |
+   | seasonal 40, Q = 3 | 2.571 | 2.649 | 2.565 | 1.00 | 0.55 |
+   | seasonal 40, AR(1), Q = 3 | 5.336 | 5.465 | 5.380 | 1.01 | 1.00 |
+   | seasonal 20, Q = 4 | 0.257 | 0.244 | 0.251 | 0.98 | 1.01 |
+   | total | 18.72 | 17.61 | 14.53 | | |
+
+   - GeoLift window 4 was the stage's one tier-1 loss once main's proof split
+     by the group count: main's proof from POPMUSIC's design splits and took
+     83.6 million visits, and the unsplit rounds 384.9 million (586,033
+     nodes). Split, nine rounds place 16 nodes, the gate hands the arm to the
+     proof from its start, and the solve makes 1.03 million visits.
+   - GeoLift window 15 is proved by the rounds after its first MIP (154
+     nodes), where the unsplit rounds handed it to the proof.
+   - The four arms at 1.00 to 1.02 of main's time run on fewer visits than
+     main. Timed again alone on the machine, eight paired runs each in
+     alternating order, split against main: GeoLift 15 0.98 (median of the
+     paired ratios; faster in 7 of 8), GeoLift 4, Q = 3 1.005 (3 of 8; the
+     paired ratios span 0.91 to 1.05), seasonal 32, Q = 3 1.008 (4 of 8; 0.93
+     to 1.03), seasonal 40, AR(1), Q = 3 0.99 (7 of 8); the fastest of eight
+     runs was the split's on all four (0.96 to 0.98 of main's fastest).
+   - Against the bar: every arm proves the same design or a better one, and
+     no tier-1 or 90-market arm is slower beyond the spread of repeated runs.
+     The 120-market arm is 20% slower (443.5 s against 368.4 s) for a design
+     0.14% lower and a certified gap of 3.43% against 4.53%: the stage's 30
+     billion visits against the proof's 20 billion, as measured at equal
+     budgets above.
+
    Rules measured for the fold and not taken (2026-12-16, group visits, one
    thread for every library):
    - The gate at 50 nodes: seasonal 20, Q = 4, misses it (its fourth round
