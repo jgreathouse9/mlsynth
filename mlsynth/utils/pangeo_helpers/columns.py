@@ -2632,13 +2632,37 @@ def _count_plan(pool: ColumnPool, root: RootLP, keep: np.ndarray, k: int, Q: int
     base = _down(Fraction(root.bound) + Fraction(float(max(root.sigma, 0.0))))
     if k + 1 > n // 2 or Fraction(base) > cut:
         return "k_side", keep_k, base
-    mass = 0.0
-    if root.primal_members is not None and root.primal_x is not None:
-        ps = (np.asarray(root.primal_members) >= 0).sum(axis=1)
-        mass = float(np.asarray(root.primal_x)[(ps < lo) | (ps > hi)].sum())
-    if not mass > PRIMAL_TOL:
+    if not _outside_mass(root, lo, hi) > PRIMAL_TOL:
         return "no_gain", keep, base
     return "both", keep_k, base
+
+
+def _outside_mass(root: RootLP, lo: int, hi: int) -> float:
+    """The root LP's weight on groups of fewer than ``lo`` or more than ``hi`` markets; 0 for a root without its
+    primal."""
+    if root.primal_members is None or root.primal_x is None:
+        return 0.0
+    ps = (np.asarray(root.primal_members) >= 0).sum(axis=1)
+    return float(np.asarray(root.primal_x)[(ps < lo) | (ps > hi)].sum())
+
+
+def _count_open(pool: ColumnPool, root: RootLP, k: int, Q: int):
+    """The gate's part that reads the root LP alone (:func:`_count_plan`), for the rounds of :func:`_certify`, which
+    read the gate at many cutoffs: a function of the cutoff that is False where the gate decides ``"no_effect"`` or
+    ``"no_gain"`` whatever the survivors, so a round there runs the unsplit tree without reading them.
+
+    The gate splits only as ``"k_side"`` or ``"both"``. Both need a design of k groups that cannot hold groups of
+    some size (:func:`_count_sizes`), and then ``"k_side"`` needs the k + 1 side closed (k + 1 > n // 2, or
+    :math:`L + \\sigma` above the cutoff) and ``"both"`` the root LP's weight outside the k side. Each is read
+    from the root alone; the survivors decide only between a split and ``"no_effect"``. At 60 geos and Q = 2 the
+    gate's read of 234 thousand survivors took 6 ms, every round of a solve that never split."""
+    n = int(pool.unit_indices.size)
+    lo, hi = _count_sizes(n, Q, k)
+    if lo <= 2 and hi >= 2 * Q:
+        return lambda cut: False
+    base = Fraction(_down(Fraction(root.bound) + Fraction(float(max(root.sigma, 0.0)))))
+    full = k + 1 > n // 2 or _outside_mass(root, lo, hi) > PRIMAL_TOL
+    return lambda cut: full or base > cut
 
 
 #: The elastic count row's price in :func:`_tail_lp` is the cutoff times two to this power (:func:`_slack_price`).
@@ -2658,7 +2682,7 @@ def _slack_price(cut) -> float:
     return m if m > 0.0 else 1.0                        # a cutoff below the doubles rounds to zero
 
 
-def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int, cut):
+def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int, cut, held: Optional[dict] = None):
     r"""The k + 1 side's LP over the groups ``cols`` with an elastic count row, and its rigorous Lagrangian bound
     over ``cols`` (:func:`_bound_from`, restricted to them), valid for every design of at least k + 1 groups by
     ``cols``. Returns ``(bound, reduced_costs)``, the bound a rational and the reduced costs a :class:`_Rows` over
@@ -2700,11 +2724,32 @@ def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int, cut):
     pi = np.asarray(res.eqlin.marginals, dtype=float) / scale
     sigma = max(-float(res.ineqlin.marginals[0]) / scale, 0.0)
     duals, L = _bound_from(pool, cols, units, k + 1, [], pi, sigma, np.zeros(0), restrict=True)
+    if held is not None:
+        held.update(pi=pi, sigma=sigma)
+    return L, duals.reduced_costs
+
+
+def _tail_reused(pool: ColumnPool, cols: np.ndarray, k: int, held: dict):
+    """The k + 1 side's rigorous Lagrangian bound over the groups ``cols`` at the multipliers an earlier LP of
+    :func:`_tail_lp` left in ``held``, with no LP: ``(bound, reduced_costs)`` as :func:`_tail_lp` returns them.
+
+    Any multipliers with :math:`\\sigma \\ge 0` bound every design of at least k + 1 groups by ``cols``
+    (:func:`_bound_from`; Conforti, Cornuejols and Zambelli, Integer Programming, Springer 2014, Proposition 8.1,
+    p. 322), so the bound is valid over any groups, the LP's own or more. It is at most the LP's value over
+    ``cols`` whenever the held :math:`\\sigma` is at most the new LP's slack price, as it is when the cutoff has
+    risen since: the held multipliers are then a point of the new LP's dual (:func:`_tail_lp`, the slack's reduced
+    cost), and an LP's value is the greatest Lagrangian bound (LP duality). So a reused bound that passes a cutoff
+    is one the new LP's would pass too, and a round that keeps it decides as the LP would have. At the LP's own
+    groups it is the LP's bound."""
+    cols = np.asarray(cols, dtype=np.int64)
+    units = np.arange(int(pool.unit_indices.size))
+    duals, L = _bound_from(pool, cols, units, k + 1, [], held["pi"], held["sigma"], np.zeros(0), restrict=True)
     return L, duals.reduced_costs
 
 
 def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Fraction, rows: Sequence[int], plan,
-                  progress, gap, work_limit: Optional[int], threads: Optional[int]) -> dict:
+                  progress, gap, work_limit: Optional[int], threads: Optional[int],
+                  iterations: Optional[int] = None, held: Optional[dict] = None) -> dict:
     """The proof over the two sides of the group-count split, ``plan`` from :func:`_count_plan` (``"k_side"`` or
     ``"both"``): the k side's tree, then, for ``"both"``, the k + 1 side's, with what the k side left of ``limit``
     nodes and ``work_limit`` group visits and from the incumbent the k side ends with.
@@ -2737,6 +2782,14 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
     where the k side holds groups of four only, the split's proof placed 305, 22, 15 and 149 nodes where the
     unsplit proof placed 440,373, 387, 252 and 64,569 (windows 4, 5, 6 and 15).
 
+    ``iterations`` (None for the tree's default) is the volume steps a node of both trees (:func:`.vtree.search`);
+    the rounds of :func:`_certify` pass their own. ``held`` (None for none), a dict the rounds keep from one to the
+    next, holds the multipliers of the last k + 1 side's LP: the side's survivors are priced at them first
+    (:func:`_tail_reused`), and the LP is solved, and its multipliers held, only when that bound does not pass the
+    cutoff. On the GeoLift windows the rounds' LPs gave bounds within 7% of one another once their groups admitted
+    a fractional cover of k + 1 groups (1.86802e7, 1.86426e7 and 1.86426e7 on window 15, over 1,297 to 4,415
+    groups), and each took 3 to 47 ms.
+
     Returns the dict of :func:`_search_from` with ``count_split`` (the decision), ``count_split_k_nodes``,
     ``count_split_tail`` (how the k + 1 side closed: ``"none"`` with no such design below the cutoff at the root's
     duals, :math:`L + \\sigma` past the cutoff the k side ends with, ``"lp"`` by its LP's bound, ``"searched"`` by
@@ -2748,7 +2801,7 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
     decision, keep_k, base = plan
     rc = root.reduced_costs
     res = vtree.search(pool, root, keep_k, k, _up(z_up), limit, progress=progress, rel_gap=gap[0], abs_gap=gap[1],
-                       work_limit=work_limit, threads=threads, budget=(rc, root.bound))
+                       work_limit=work_limit, threads=threads, budget=(rc, root.bound), iterations=iterations)
     best_up, best = Fraction(z_up), np.asarray(rows, dtype=np.int64)
     if res.rows.size:
         best = np.asarray(res.rows, dtype=np.int64)
@@ -2764,7 +2817,14 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
         tail_rc, tail_base = rc, base
         if Fraction(base) <= cut:
             tl = time.perf_counter()
-            lp = _tail_lp(pool, keep_t, k, cut)
+            lp = None
+            if held:                                # an earlier round's multipliers, priced over these survivors
+                again = _tail_reused(pool, keep_t, k, held)
+                if again[0] > cut:
+                    lp = again
+                    out["count_split_tail_reused"] = True
+            if lp is None:
+                lp = _tail_lp(pool, keep_t, k, cut) if held is None else _tail_lp(pool, keep_t, k, cut, held)
             out["count_split_lp_seconds"] = time.perf_counter() - tl
             if lp is None:
                 out["count_split_tail"] = "lp_failed"
@@ -2783,7 +2843,7 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
                 wl = None if work_limit is None else max(int(work_limit) - work, 0)
                 tres = vtree.search(pool, root, keep_t, k + 1, _up(best_up), max(int(limit) - nodes, 0),
                                     progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=wl,
-                                    threads=threads, budget=(tail_rc, tail_base))
+                                    threads=threads, budget=(tail_rc, tail_base), iterations=iterations)
                 out["count_split_tail_nodes"] = int(tres.nodes)
                 nodes += int(tres.nodes)
                 work += int(tres.work)
@@ -2974,7 +3034,7 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Optional[Frac
              node_limit: int, progress=None, gap=(0.0, 0.0), work_limit: Optional[int] = None,
              threads: Optional[int] = None, *, growth: Optional[float] = None, trial: bool = False,
              gate: Optional[Tuple[int, Optional[int]]] = None, resume: Optional[dict] = None,
-             max_rounds: Optional[int] = None) -> dict:
+             max_rounds: Optional[int] = None, count_split: bool = False) -> dict:
     """The iterative cutoff after a proof stopped by its cap: each round runs the volume-bound tree
     (:func:`.vtree.search`) below a cutoff :math:`U = L (1 + s)^e` (L the root bound, s ``cover.CERTIFY_STEP``),
     capped at the incumbent's upper bound ``z_up``, over the groups U cannot exclude (:math:`\\bar c \\le U - L`),
@@ -3023,8 +3083,9 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Optional[Frac
     holds the cheapest design below its cutoff and every other design costs at least that cutoff. With a root bound
     at or below zero every cutoff is at most zero and the rounds cannot rise, so none runs.
 
-    Five keyword options change the schedule; each is off by default, and with all five off the rounds are the ones
-    above, every tree at the default step count (``iterations`` None, :func:`.vtree.search`).
+    Five keyword options change the schedule, and a sixth how each round searches; each is off by default, and with
+    all six off the rounds are the ones above, every tree at the default step count (``iterations`` None,
+    :func:`.vtree.search`) over every group its cutoff cannot exclude.
 
     - ``growth`` (a ratio K, ``cover.CERTIFY_GROWTH`` for the certificate first): after two finished rounds each
       whole step is sized so that its round is predicted to place K times the nodes of the last, and at least one
@@ -3051,6 +3112,18 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Optional[Frac
     - ``max_rounds``: the rounds end, with budget left, once the history holds that many finished rounds (a resumed
       history counts, and a trial's rerun is not a round of its own), for the rounds run with no design before the
       first MIP (``cover.CERTIFY_NO_DESIGN_ROUNDS``).
+    - ``count_split``: each round is split by the group count as the proof is (:func:`_split_search`), with the
+      gate (:func:`_count_plan`) read once a round at the round's own cutoff, U, or U's gap target in the last
+      round. The designs below the cutoff of exactly k groups and those of at least k + 1 partition the designs
+      below it (Vanderbeck, Oper. Res. 48 (2000) 111-128, section 2, p. 117, eq. (14), the disjunction at the
+      proof's root), so a split round searches every design the unsplit round searches. Each side's tree ends with
+      the least of its upper bound and its lowest leaf (:func:`.vtree.search`), and a side the gate or the k + 1
+      side's LP closes holds no design below the cutoff, so a round that ends with no design proves the lesser of U
+      and the lowest leaf over the sides searched, a bound on every design, and a round that finds one returns the
+      cheapest below its cutoff. The gain is in the rounds below the root's bound on a design of at least k + 1
+      groups, :math:`L + \\sigma`: there the gate closes the k + 1 side, and the round is the k side's tree
+      alone, over the groups a design of k groups can hold. A round reads the gate only where a split can pay
+      (:func:`_count_open`), and a trial's rerun is the same round, so it reuses the round's decision.
 
     Returns ``search`` (``"proved"``, ``"node_limit"`` or ``"gated"``), the best design's ``rows``, ``lower`` (a
     rigorous lower bound on every design, rounded down; the root bound when no round finished), ``cutoff`` (the
@@ -3095,6 +3168,8 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Optional[Frac
     elif gate is not None and T is not None and not gate_read and decision_round() and gated():
         status = "gated"                    # a resumed history holds the decision round: the gate before a round
     rises = T is not None or L > 0          # with neither an incumbent nor a positive bound, no cutoff rises
+    may_split = _count_open(pool, root, k, Q) if count_split else (lambda cut: False)
+    held: dict = {}                         # the last k + 1 side's LP multipliers, for the next round
     while status == "node_limit" and rises and left > 0 and (wleft is None or wleft > 0):
         if max_rounds is not None and len(hist) >= max_rounds:
             break
@@ -3117,11 +3192,22 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Optional[Frac
             U = best_up
         keep = np.flatnonzero(root.reduced_costs <= _up((U if T is None else min(U, T)) - L))
         rg = gap if last else (0.0, 0.0)
+        cut = _cutoff(U, rg)
+        plan = _count_plan(pool, root, keep, k, Q, cut) if may_split(cut) else ("off", keep, None)
+
         def tree(its):
             nonlocal rounds, nodes, left, work, wleft
-            out = vtree.search(pool, root, keep, k, _up(U), left, progress=progress, rel_gap=rg[0], abs_gap=rg[1],
-                               work_limit=wleft, threads=threads, budget=(root.reduced_costs, root.bound),
-                               iterations=its)
+            if plan[0] in ("k_side", "both"):
+                sp_ = _split_search(pool, root, k, left, U, np.zeros(0, dtype=np.int64), plan, progress, rg, wleft,
+                                    threads, iterations=its, held=held)
+                found = np.asarray(sp_["rows"], dtype=np.int64)
+                up = sum((Fraction(float(pool.cost_up[j])) for j in found), Fraction(0)) if found.size else U
+                out = cover.CoverSearch(sp_["search"], found, _up(up), float(sp_["lower"]), int(sp_["nodes"]),
+                                        stage="volume", work=int(sp_["work"]))
+            else:
+                out = vtree.search(pool, root, keep, k, _up(U), left, progress=progress, rel_gap=rg[0],
+                                   abs_gap=rg[1], work_limit=wleft, threads=threads,
+                                   budget=(root.reduced_costs, root.bound), iterations=its)
             rounds += 1
             nodes += int(out.nodes)
             left -= int(out.nodes)
@@ -3625,7 +3711,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
                         int(certify_first_node_limit) - spent, progress=progress, gap=gap, work_limit=works,
                         threads=threads, growth=cover.CERTIFY_GROWTH, trial=True,
                         gate=(min(int(search_node_limit), int(cover.VOLUME_NODE_LIMIT)), search_work) if held
-                        else None, resume=dict(resumed) if resumed else None, max_rounds=rounds)
+                        else None, resume=dict(resumed) if resumed else None, max_rounds=rounds,
+                        count_split=count_split)
         count_work("first_work", cert["work"])
         say("certificate first: %s, %d rounds (%d fitted), %s nodes, lower bound %.10g, %d steps a node, %.2f s",
             cert["search"], cert["rounds"], cert["fitted"], f"{cert['nodes']:,}", float(cert["lower"]),
@@ -3663,7 +3750,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         begin("certificate")
         more = dict(growth=cover.CERTIFY_GROWTH, trial=True, resume=dict(resumed)) if resumed else {}
         cert = _certify(pool, root, k, max_size, z_c, rows_c, int(certify_node_limit), progress=progress, gap=gap,
-                        work_limit=certify_work, threads=threads, **more)
+                        work_limit=certify_work, threads=threads, count_split=count_split, **more)
         count_work("certify_work", cert["work"])
         say("certificate: %s, %d rounds, %s nodes, lower bound %.10g, %.2f s", cert["search"], cert["rounds"],
             f"{cert['nodes']:,}", float(cert["lower"]), cert["seconds"])
