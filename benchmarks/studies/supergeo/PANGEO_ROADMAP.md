@@ -1084,6 +1084,98 @@ The open items, in order:
    quick search returns no design is the second change measured before the
    merge.
 
+   The fold, built (2026-12-17, commit f55eeb40b on this branch). The gate
+   and the trial are read at the first round past the first that places 10
+   nodes (`cover.CERTIFY_TRIAL_NODES`, from 1,000). An arm the gate hands on
+   goes to the proof from the start design with no POPMUSIC before it. With
+   no design before the first MIP, up to three rounds run first
+   (`cover.CERTIFY_NO_DESIGN_ROUNDS`). After rounds that run out, the rounds
+   and the proof share the larger of their two budgets: the proof has what
+   the rounds left of it, at most its own (`columns._proof_budgets`). The
+   rule that took the rounds' spend off the proof's own budget left the proof
+   none at 120 markets, and the design returned was 9.334 against main's
+   8.998. The handback was not carried into the fold. Timed against main at
+   40311d208 (main has no PANGEO change since), one process at a time, alone
+   on the machine, one thread for every library, each side warmed by an
+   untimed fit of the same panel; "visits" is the ratio of `search_work`,
+   the group visits of the rounds, POPMUSIC, the proof and the certificate:
+
+   | arm | main s | fold s | time | visits | design (main / fold) |
+   | --- | --- | --- | --- | --- | --- |
+   | seasonal 20, Q = 4 | 0.289 | 0.285 | 0.99 | 1.01 | same |
+   | GeoLift 4, Q = 3 | 0.867 | 0.820 | 0.95 | 0.89 | same |
+   | GeoLift 5 | 1.862 | 0.305 | 0.16 | 0.003 | same |
+   | GeoLift 6 | 1.112 | 0.334 | 0.30 | 1.69 | same |
+   | GeoLift 4 | 3.053 | 3.370 | 1.10 | 1.05 | same |
+   | GeoLift 15 | 1.252 | 1.282 | 1.02 | 1.02 | same |
+   | seasonal 32, Q = 3 | 0.877 | 0.842 | 0.96 | 0.99 | same |
+   | seasonal 36, Q = 3 | 1.799 | 1.755 | 0.98 | 0.76 | same |
+   | seasonal 40 | 0.232 | 0.234 | 1.01 | 0.97 | same |
+   | seasonal 40, Q = 3 | 2.670 | 2.847 | 1.07 | 0.55 | same |
+   | seasonal 40, AR(1), Q = 3 | 5.632 | 5.302 | 0.94 | 1.00 | same |
+   | seasonal 60, AR(1) | 1.620 | 0.770 | 0.48 | 0.21 | same |
+   | seasonal 60 | 1.121 | 0.620 | 0.55 | 0.28 | same |
+   | seasonal 52, Q = 3 (streamed) | 177.1 | 176.2 | 0.99 | 1.00 | same |
+   | 90, seed 0 | 322.7 | 202.4 | 0.63 | 0.57 | same; certified gap / optimal |
+   | 90, seed 1 | 105.0 | 42.7 | 0.41 | 0.35 | same |
+   | 90, seed 2 | 326.2 | 99.3 | 0.30 | 0.25 | 6.126 (certified gap) / 5.925 (optimal) |
+   | 90, AR(1) | 328.5 | 179.3 | 0.55 | 0.49 | 6.301 (certified gap) / 6.213 (optimal) |
+   | 120, seed 0 | 344.7 | 436.8 | 1.27 | 1.17 | 8.998 (certified gap) / 8.985 (certified gap) |
+
+   GeoLift 6's visits leave out main's MIP (0.78 s), which the fold does not
+   run: three rounds find and prove its optimum first.
+   - Every design is the same as main's or better. The four 90-market arms
+     are all proved, in 0.30 to 0.63 of main's time, where main proves one.
+     The four small arms whose rounds prove the optimum run in 0.16 to 0.55
+     of main's time.
+   - GeoLift 4 is 10% slower on 5% more visits, and the stages the fold
+     changes, timed from the root LP, take 1.11 times main's. Its start is
+     2.1% above the optimum, the proof from it holds the optimum after 5% of
+     its visits (14.7 million), and the rounds below the optimum cost 97.8
+     million. A probe of the proof that fixes it costs the 90-market arms 3
+     to 17% (the next list).
+   - The 120-market arm is 27% slower, and returns a design of 8.985 against
+     8.998 with a certified gap of 3.43% against 4.53%. The rounds stop after
+     2.15 million nodes and 299 s; POPMUSIC, the proof (682,264 nodes, 34 s)
+     and a second POPMUSIC follow. The rounds and the proof share 30 billion
+     visits where main's proof has 20 billion, so the arm spends more and
+     returns more, and the comparison at equal budgets is not yet measured.
+   - The other differences are noise in stages the fold does not change.
+     Seasonal 40, Q = 3, took 2.85 s against 2.67 s; its scoring and root LP
+     took 0.18 s more, and the stages from the root LP 0.99 times main's.
+     Seasonal 20, Q = 4, took 24 ms against 19 ms from the root LP, on
+     visits within 0.6% of main's.
+
+   Rules measured for the fold and not taken (2026-12-16, group visits, one
+   thread for every library):
+   - The gate at 50 nodes: seasonal 20, Q = 4, misses it (its fourth round
+     places 49 nodes), +65%.
+   - Rounds with no design and no cap on their count: GeoLift 15 219.0
+     million visits against 69.6 million for the first MIP (0.24 s) and the
+     proof from its design (+122%). No design appears until a round passes
+     the optimum, and that round, with no incumbent below its cutoff, costs
+     three times the proof.
+   - Designs handed back from failed rounds by dives at 10% of the tree's
+     visits: 38.6 million visits on GeoLift 4 (171,632 dives, 149 complete
+     covers, none below the start), and none on seasonal 60, AR(1).
+   - A probe of the proof from the start stopped at its first improvement:
+     GeoLift 4's first improvement is at 12.447 steps, not the optimum at
+     10.466, found 40,000 visits later, so the gate still says no (399.5
+     million).
+   - The same probe with 256 times the decision round's budget: GeoLift 4
+     -18%, and 0.29 to 0.93 billion visits on each 90-market arm (+3 to
+     +17% over the rounds alone) and 1.2 to 14 million on three tier-1 arms
+     where the rounds were cheaper. The budget that reaches GeoLift 4's
+     optimum (14.7 million) is 1.3 times short of the 256 margin, so the rule
+     is tuned to one arm.
+   - The next round jumped to the highest cutoff predicted to fit the proof's
+     budgets: GeoLift 4's jump was fitted to 10.329 steps, 0.14 below the
+     optimum, and cost 256.3 million visits for no design: 536.9 million
+     (+47%).
+
+   Open before the merge: GeoLift 4 and the 120-market arm miss the bar's
+   "no arm slower". Merging is the user's call.
+
 The bar, for these items and for any later proposal: a change ships when a
 measured prototype saves at least 10% of the solve's time on each arm where its
 stage takes the largest share, and leaves no arm slower, warm or cold. On
