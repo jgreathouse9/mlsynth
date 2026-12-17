@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -402,7 +403,7 @@ def test_the_default_options_run_every_round_at_the_default_steps_and_return_the
     assert all(c["iterations"] is None for c in tree.calls) and out["iterations"] == vtree.ITERATIONS
     st_ = out["state"]
     assert st_["hist"] == ((1.0, (10, 10)), (2.0, (20, 20)), (3.0, (40, 40)), (4.0, (80, 80)))
-    assert st_["iterations"] is None and not st_["decided"] and st_["lower"] == st_["cutoff"]
+    assert st_["iterations"] is None and st_["decided"] == (False, False) and st_["lower"] == st_["cutoff"]
 
 
 # --- solve_exact: the stage -----------------------------------------------------------------------------------------
@@ -446,15 +447,18 @@ def _spy(monkeypatch, first=None):
     return calls
 
 
-def test_a_stage_that_hands_over_leaves_the_solve_to_popmusic_and_the_proof(monkeypatch):
-    """A gated stage: POPMUSIC and the proof run as with the stage off, and return its design."""
+def test_a_stage_that_hands_over_goes_to_the_proof_with_no_popmusic_before_it(monkeypatch):
+    """A gated stage: the proof runs from the stage's design with no POPMUSIC before it, and returns the design the
+    solve with the stage off returns."""
     n, Q = 14, 3
     Y, idx, *_ = _arm(2, n, Q)
     _, off = columns.solve_exact(idx, Y, Q)
     gated = lambda out: dict(out, search="gated")
     calls = _spy(monkeypatch, gated)
+    pm, real_pm = [], columns.popmusic.improve
+    monkeypatch.setattr(columns.popmusic, "improve", lambda *a, **kw: pm.append(1) or real_pm(*a, **kw))
     _, d = columns.solve_exact(idx, Y, Q, certify_first_node_limit=10**7)
-    assert d["first_search"] == "gated" and "start_popmusic_nodes" in d and "second_search" in d
+    assert d["first_search"] == "gated" and "start_popmusic_nodes" not in d and "second_search" in d and pm == []
     assert d["objective_value"] == off["objective_value"] and d["search"] == off["search"] == "proved"
     assert calls[0]["kw"]["gate"] == (min(cover.SEARCH_NODE_LIMIT, cover.VOLUME_NODE_LIMIT), None)
     assert calls[0]["kw"]["growth"] == cover.CERTIFY_GROWTH and calls[0]["kw"]["trial"] is True
@@ -535,6 +539,7 @@ def test_the_stage_runs_from_the_first_mips_design_when_no_search_found_one(monk
     n, Q = 14, 3
     Y, idx, pool, k, root = _arm(13, n, Q)
     _first_mip_setup(monkeypatch)
+    monkeypatch.setattr(cover, "CERTIFY_NO_DESIGN_ROUNDS", 0)
     _, d = columns.solve_exact(idx, Y, Q, certify_first_node_limit=10**7)
     assert d["first_search"] == "proved" and d["search_start"] == "first_mip" and d["mip_solves"] == 1
     assert "second_search" not in d
@@ -576,6 +581,300 @@ def test_the_stage_logs_a_line_with_verbose_and_nothing_without(caplog, capsys):
         columns.solve_exact(idx, Y, Q, certify_first_node_limit=10**7, verbose=True)
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("certificate first:")]
     assert len(lines) == 1 and "proved" in lines[0] and "steps a node" in lines[0]
+
+
+# --- the decision round's size ---------------------------------------------------------------------------------------
+
+def test_by_default_the_decision_is_read_at_the_first_round_past_the_first_of_ten_nodes(monkeypatch):
+    """Rounds of 3, 6 and 12 nodes: the third is the first of at least ``cover.CERTIFY_TRIAL_NODES`` (10), and the
+    trial reruns it. At 1,000 nodes, the size the stage was first built with, a 20-market GeoLift arm placed its
+    whole proof before the decision (the root-cause analysis of the tier-1 losses, PANGEO_ROADMAP.md)."""
+    assert cover.CERTIFY_TRIAL_NODES == 10
+    _, tree, _ = _run(monkeypatch, law=dict(n1=3, ratio=2), budget=10**4, trial=True)
+    assert [c["iterations"] for c in tree.calls[:4]] == [None, None, None, cover.CERTIFY_TRIAL_ITERATIONS]
+    assert tree.exponents[2] == tree.exponents[3] == 3.0
+
+
+# --- no design: the rounds before the first MIP -----------------------------------------------------------------------
+
+def _run_nd(monkeypatch, law=None, budget=10**9, work=None, **opts):
+    """The rounds with no design held: no incumbent's bound (``z_up`` None) and no rows."""
+    pool, root, k, Q, _ = _fake_arm()
+    tree = _Law(monkeypatch.setattr, root.bound, **(law or dict(n1=10, ratio=2)))
+    out = columns._certify(pool, root, k, Q, None, np.zeros(0, dtype=np.int64), budget, work_limit=work, **opts)
+    return out, tree, root
+
+
+def test_with_no_design_the_first_round_that_finds_one_proves_it_optimal(monkeypatch):
+    """With no incumbent no round is capped at an incumbent's cutoff: each searches every design below its own, and
+    the first to find one (the fifth) holds the cheapest design below its cutoff, every other design costing at least
+    the cutoff. The rounds end with it proved and its cost as the bound."""
+    out, tree, root = _run_nd(monkeypatch, law=dict(n1=10, ratio=2, find=5))
+    assert tree.exponents == [1.0, 2.0, 3.0, 4.0, 5.0] and out["search"] == "proved"
+    pool = _fake_arm()[0]
+    rows = tree.calls[-1]["out"].rows
+    assert rows.size and np.array_equal(out["rows"], rows)
+    assert out["lower"] == columns._down(sum((Fraction(float(pool.cost_up[j])) for j in rows), Fraction(0)))
+
+
+def test_with_no_design_the_rounds_stop_after_max_rounds_with_the_bound_they_proved(monkeypatch):
+    out, tree, root = _run_nd(monkeypatch, max_rounds=3)
+    assert tree.exponents == [1.0, 2.0, 3.0] and out["search"] == "node_limit" and out["rows"].size == 0
+    assert out["lower"] == columns._down(Fraction(root.bound) * _STEP ** 3) and out["unfit"] is None
+    assert len(out["state"]["hist"]) == 3 and out["state"]["next"] == 4.0
+
+
+def test_max_rounds_counts_the_rounds_of_a_resumed_state(monkeypatch):
+    out, _, _ = _run_nd(monkeypatch, max_rounds=2)
+    again, tree, _ = _run_nd(monkeypatch, max_rounds=3, resume=out["state"])
+    assert tree.exponents == [3.0] and len(again["state"]["hist"]) == 3
+    again, tree, _ = _run_nd(monkeypatch, max_rounds=2, resume=out["state"])
+    assert tree.calls == [] and again["search"] == "node_limit" and again["rounds"] == 0
+
+
+def test_a_trial_rerun_is_not_a_finished_round_for_max_rounds(monkeypatch, trial_nodes):
+    """Rounds of 10 to 160 nodes; the fifth is the trial's and is run twice: five finished rounds, six trees."""
+    out, tree, _ = _run_nd(monkeypatch, max_rounds=5, trial=True)
+    assert len(tree.calls) == 6 and len(out["state"]["hist"]) == 5 and out["rounds"] == 6
+
+
+def test_max_rounds_of_zero_runs_no_round(monkeypatch):
+    out, tree, root = _run_nd(monkeypatch, max_rounds=0)
+    assert tree.calls == [] and out["search"] == "node_limit" and out["lower"] == columns._down(Fraction(root.bound))
+
+
+def test_with_no_design_and_a_root_bound_of_zero_no_round_runs(monkeypatch):
+    """Every cutoff above a root bound of zero is zero, so with no incumbent the rounds cannot rise: none runs, and
+    the caller goes on to the first MIP."""
+    pool, root, k, Q, _ = _fake_arm()
+    tree = _Law(monkeypatch.setattr, 1.0, n1=10, ratio=2)
+    for bound in (0.0, -1.0):
+        out = columns._certify(pool, replace(root, bound=bound), k, Q, None, np.zeros(0, dtype=np.int64), 10**6)
+        assert tree.calls == [] and out["search"] == "node_limit" and out["rounds"] == 0
+
+
+def test_with_no_design_the_gate_is_not_read(monkeypatch, trial_nodes):
+    """With no incumbent there is no round at its cutoff to predict: the gate is left unread for a resumed run."""
+    out, tree, _ = _run_nd(monkeypatch, gate=(10**12, None), max_rounds=6, trial=True)
+    assert out["search"] == "node_limit" and len(tree.calls) == 7 and out["state"]["decided"] == (False, True)
+
+
+def test_a_resumed_run_reads_the_gate_before_its_first_round(monkeypatch, trial_nodes):
+    """Five rounds of 10 to 160 nodes with no design, the trial read at the fifth; then a design at e = 9. Resumed
+    with the gate, the round at its cutoff is predicted at 160 * 2^4 = 2,560 nodes: within a gate of 2,561 the
+    rounds hand over with no tree, and past one of 2,559 they go on at e = 6, with no second trial."""
+    out, _, _ = _run_nd(monkeypatch, trial=True, max_rounds=5)
+    assert out["state"]["decided"] == (False, True)
+    again, tree, _ = _run(monkeypatch, up=_up_at(9), gate=(2561, None), trial=True, resume=out["state"])
+    assert again["search"] == "gated" and tree.calls == [] and again["state"]["decided"] == (True, True)
+    again, tree, _ = _run(monkeypatch, up=_up_at(9), gate=(2559, None), trial=True, resume=out["state"])
+    assert again["search"] != "gated" and tree.exponents[0] == 6.0
+    assert all(c["iterations"] is None for c in tree.calls) and again["state"]["decided"] == (True, True)
+
+
+def test_a_resumed_gate_waits_for_a_round_of_the_trial_nodes(monkeypatch, trial_nodes):
+    """Resumed after rounds of 10 to 80 nodes, all below the trial's 100: the gate is read after the next round."""
+    out, _, _ = _run_nd(monkeypatch, max_rounds=4)
+    again, tree, _ = _run(monkeypatch, up=_up_at(9), gate=(10**12, None), resume=out["state"])
+    assert again["search"] == "gated" and tree.exponents == [5.0]
+
+
+def test_a_resumed_run_with_no_round_before_the_last_waits_for_one(monkeypatch):
+    """One finished round is no growth to predict from: the gate waits for the second."""
+    out, _, _ = _run_nd(monkeypatch, law=dict(n1=200, ratio=2), max_rounds=1)
+    again, tree, _ = _run(monkeypatch, law=dict(n1=200, ratio=2), up=_up_at(9), gate=(10**12, None),
+                          resume=out["state"])
+    assert again["search"] == "gated" and tree.exponents == [2.0]
+
+
+def _proof_spy(monkeypatch):
+    """Records each proof's node and work limits."""
+    seen, real = [], columns._search_from
+    monkeypatch.setattr(columns, "_search_from",
+                        lambda *a, **kw: seen.append((a[4], kw.get("work_limit"))) or real(*a, **kw))
+    return seen
+
+
+@pytest.mark.parametrize("budgets, spent, expected", [
+    # the stage's budget is the larger: the proof gets what the stage left of it, at most its own
+    ((100, 1000, 100, 3000), (10, 2500), (90, 500)),
+    ((100, 1000, 100, 3000), (10, 500), (90, 1000)),
+    # the proof's budget is the larger: the stage's spend comes off it
+    ((100, 1000, 40, 500), (40, 500), (60, 500)),
+    ((100, 1000, 300, 3000), (250, 0), (50, 1000)),
+    # a stage that spent the larger budget, or more, leaves the proof nothing
+    ((100, 1000, 100, 3000), (100, 3000), (0, 0)),
+    ((100, 1000, 100, 3000), (150, 4000), (0, 0)),
+    # no limit is unbounded: the proof keeps its own work budget after a stage with none, and has none with none
+    ((100, 1000, 100, None), (10, 10**12), (90, 1000)),
+    ((100, None, 100, 3000), (10, 2500), (90, None)),
+])
+def test_the_stage_and_the_proof_share_the_larger_of_their_budgets(budgets, spent, expected):
+    assert columns._proof_budgets(*budgets, *spent) == expected
+
+
+_LIMIT = st.one_of(st.none(), st.integers(0, 10**6))
+
+
+@settings(max_examples=500, deadline=None)
+@given(node_limit=st.integers(0, 10**6), work_limit=_LIMIT, first_node_limit=st.integers(0, 10**6),
+       first_work_limit=_LIMIT, first_nodes=st.integers(0, 2 * 10**6), first_work=st.integers(0, 2 * 10**6))
+def test_property_the_proofs_budget_is_the_most_the_shared_budget_and_its_own_allow(
+        node_limit, work_limit, first_node_limit, first_work_limit, first_nodes, first_work):
+    """Over every budget, None included: the proof gets at most its own budget, the two stages together spend at
+    most the larger of their budgets (unbounded when either is None), and the proof gets all of what those two
+    bounds allow."""
+    nodes, work = columns._proof_budgets(node_limit, work_limit, first_node_limit, first_work_limit, first_nodes,
+                                         first_work)
+    for got, own, other, spent in ((nodes, node_limit, first_node_limit, first_nodes),
+                                   (work, work_limit, first_work_limit, first_work)):
+        if own is None:
+            assert got is None
+            continue
+        assert isinstance(got, int) and 0 <= got <= own
+        if other is None:
+            assert got == own                               # an unbounded stage leaves the proof its own budget
+            continue
+        shared = max(own, other)
+        assert spent + got <= shared or got == 0
+        assert got == own or spent + got == shared or (got == 0 and spent >= shared)
+
+
+def test_after_a_stage_that_ran_out_the_proof_has_what_the_stage_left_of_the_larger_budget(monkeypatch):
+    """The stage and the proof search the same designs: when the stage runs out, the two share the larger of their
+    budgets, and the proof is given what the stage left of it, at most its own."""
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(2, n, Q)
+    seen = _proof_spy(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q, certify_first_node_limit=3, search_work_limit=10**9)
+    assert d["first_search"] == "node_limit" and d["first_nodes"] > 0 and d["first_work"] > 0
+    spent = d["first_work"]
+    # no stage work limit: the shared budget is unbounded and the proof keeps its own
+    assert seen[0] == (min(cover.SEARCH_NODE_LIMIT, cover.VOLUME_NODE_LIMIT) - d["first_nodes"], 10**9)
+    for first_work in (spent + 7, 10**9 + spent // 2, 10**12):
+        seen.clear()
+        _, d = columns.solve_exact(idx, Y, Q, certify_first_node_limit=3, search_work_limit=10**9,
+                                   certify_first_work_limit=first_work)
+        assert d["first_search"] == "node_limit" and d["first_work"] == spent
+        nodes = min(cover.SEARCH_NODE_LIMIT, cover.VOLUME_NODE_LIMIT) - d["first_nodes"]
+        assert seen[0] == (nodes, min(10**9, max(10**9, first_work) - spent))
+    # the middle case is the one the two simpler rules get wrong: neither the whole budget nor the proof's less the
+    # stage's spend
+    assert 10**9 - spent < seen[0][1] < 10**9 or first_work == 10**12
+    seen.clear()
+    _, d = columns.solve_exact(idx, Y, Q, certify_first_node_limit=3, search_work_limit=10**9,
+                               certify_first_work_limit=10**9 + spent // 2)
+    assert 10**9 - spent < seen[0][1] < 10**9
+    seen.clear()
+    _, d = columns.solve_exact(idx, Y, Q, certify_first_node_limit=3)
+    assert seen[0] == (min(cover.SEARCH_NODE_LIMIT, cover.VOLUME_NODE_LIMIT) - d["first_nodes"], None)
+
+
+def test_a_stage_that_spent_the_larger_budget_leaves_the_proof_none(monkeypatch):
+    """The stage spends its 3 nodes, the larger node budget, so the proof (capped at 2) gets none; with no stage work
+    limit the proof keeps its own work budget."""
+    n, Q = 14, 3
+    Y, idx, pool, k, root = _arm(2, n, Q)
+    seen = _proof_spy(monkeypatch)
+    monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 2)
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _, d = columns.solve_exact(idx, Y, Q, certify_first_node_limit=3, search_work_limit=1)
+    assert d["first_search"] == "node_limit" and d["first_nodes"] == 3 and seen[0] == (0, 1)
+    assert d["dual_bound"] <= _optimum(pool, root, k, Q) * (1 + 1e-9)
+
+
+@pytest.mark.parametrize("how", ["gated", "off"])
+def test_a_gated_or_absent_stage_leaves_the_proof_its_whole_budget(monkeypatch, how):
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(2, n, Q)
+    seen = _proof_spy(monkeypatch)
+    _spy(monkeypatch, lambda out: dict(out, search="gated"))
+    _, d = columns.solve_exact(idx, Y, Q, search_work_limit=10**9,
+                               certify_first_node_limit=10**7 if how == "gated" else 0)
+    assert d["first_search"] == how and seen[0] == (cover.SEARCH_NODE_LIMIT, 10**9)
+
+
+def test_with_no_design_the_stage_proves_the_optimum_before_the_first_mip(monkeypatch):
+    """No search holds a design: the stage's rounds run with none, before the first MIP, and here the rounds reach
+    the optimum: it is returned with no MIP."""
+    n, Q = 14, 3
+    Y, idx, pool, k, root = _arm(13, n, Q)
+    _first_mip_setup(monkeypatch)
+    monkeypatch.setattr(cover, "CERTIFY_NO_DESIGN_ROUNDS", 10**3)
+    calls = _spy(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q, certify_first_node_limit=10**7)
+    assert d["first_search"] == "proved" and d["mip_solves"] == 0 and d["search_start"] == "certificate_first"
+    assert len(calls) == 1 and calls[0]["args"][4] is None and calls[0]["kw"]["gate"] is None
+    assert calls[0]["kw"]["max_rounds"] == 10**3 and d["status"] == "optimal"
+    assert d["objective_value"] == pytest.approx(_optimum(pool, root, k, Q), rel=1e-9)
+
+
+def test_with_no_design_rounds_that_do_not_prove_go_to_the_first_mip_and_resume_from_its_design(monkeypatch):
+    """One round with no design, then the first MIP; the stage resumes from the MIP's design with what the round
+    left of its budgets, the gate read before its next round, and its counts are the two runs' sums."""
+    n, Q = 14, 3
+    Y, idx, pool, k, root = _arm(13, n, Q)
+    _first_mip_setup(monkeypatch)
+    monkeypatch.setattr(cover, "CERTIFY_NO_DESIGN_ROUNDS", 1)
+    calls = _spy(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q, certify_first_node_limit=10**7, certify_first_work_limit=10**9)
+    nd, after = calls[0], calls[1]
+    assert nd["args"][4] is None and nd["kw"]["gate"] is None and nd["kw"]["max_rounds"] == 1
+    assert nd["out"]["search"] == "node_limit" and len(nd["out"]["state"]["hist"]) == 1
+    assert after["kw"]["resume"] == nd["out"]["state"] and after["kw"]["gate"] is not None
+    assert after["args"][4] is not None and after["kw"]["max_rounds"] is None
+    assert after["args"][6] == 10**7 - nd["out"]["nodes"] and after["kw"]["work_limit"] == 10**9 - nd["out"]["work"]
+    assert d["mip_solves"] >= 1 and d["first_nodes"] == nd["out"]["nodes"] + after["out"]["nodes"]
+    assert d["first_rounds"] == nd["out"]["rounds"] + after["out"]["rounds"]
+    assert d["first_work"] == nd["out"]["work"] + after["out"]["work"]
+    assert d["first_fitted"] == nd["out"]["fitted"] + after["out"]["fitted"]
+    assert d["objective_value"] == pytest.approx(_optimum(pool, root, k, Q), rel=1e-9)
+
+
+def test_by_default_three_rounds_run_with_no_design_before_the_first_mip(monkeypatch):
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(13, n, Q)
+    _first_mip_setup(monkeypatch)
+    calls = _spy(monkeypatch)
+    columns.solve_exact(idx, Y, Q, certify_first_node_limit=10**7)
+    assert cover.CERTIFY_NO_DESIGN_ROUNDS == 3
+    assert calls[0]["args"][4] is None and calls[0]["kw"]["max_rounds"] == 3
+
+
+def test_with_no_design_rounds_at_zero_the_stage_waits_for_the_first_mips_design(monkeypatch):
+    n, Q = 14, 3
+    Y, idx, *_ = _arm(13, n, Q)
+    _first_mip_setup(monkeypatch)
+    monkeypatch.setattr(cover, "CERTIFY_NO_DESIGN_ROUNDS", 0)
+    calls = _spy(monkeypatch)
+    _, d = columns.solve_exact(idx, Y, Q, certify_first_node_limit=10**7)
+    assert calls and all(c["args"][4] is not None for c in calls) and d["mip_solves"] >= 1
+    assert calls[0]["kw"].get("resume") is None
+
+
+def test_a_design_the_no_design_rounds_found_is_the_stages_start(monkeypatch):
+    """A round the budget stopped can hold a design: the stage then goes on from it, as from the MIP's, and the
+    solve needs no MIP to start."""
+    n, Q = 14, 3
+    Y, idx, pool, k, root = _arm(13, n, Q)
+    _first_mip_setup(monkeypatch)
+    best = np.asarray(cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10**9).rows, dtype=np.int64)
+    calls, real = [], columns._certify
+
+    def cert(*a, **kw):
+        out = real(*a, **kw)
+        if a[4] is None:
+            out = dict(out, search="node_limit", rows=best)
+        calls.append(dict(args=a, kw=kw, out=out))
+        return out
+    monkeypatch.setattr(columns, "_certify", cert)
+    _, d = columns.solve_exact(idx, Y, Q, certify_first_node_limit=10**7)
+    assert calls[0]["args"][4] is None and calls[1]["args"][4] is not None
+    assert np.array_equal(np.asarray(calls[1]["args"][5]), best) and calls[1]["kw"]["resume"] is not None
+    assert d["objective_value"] == pytest.approx(float(pool.cost[best].sum()), rel=1e-12)
+    assert d["search"] == "proved" and d["search_start"] == "certificate_first" and d["mip_solves"] == 0
 
 
 # --- failures -------------------------------------------------------------------------------------------------------
@@ -720,6 +1019,61 @@ def test_property_the_gate_hands_over_exactly_when_the_round_at_the_incumbent_is
     assert (out["search"] == "gated") == (limit >= pred)
     if out["search"] == "gated":
         assert len(tree.calls) == 3
+
+
+@settings(max_examples=300, deadline=None)
+@given(n1=st.integers(1, 50), ratio=st.sampled_from([1, 1.5, 2, 3, 8]), budget=st.integers(0, 10**5),
+       work=st.one_of(st.none(), st.integers(0, 10**6)), growth=st.sampled_from([None, 16.0]), trial=st.booleans(),
+       rounds=st.integers(0, 8), find=st.one_of(st.none(), st.integers(1, 30)), tn=st.integers(1, 500))
+def test_property_with_no_design_the_rounds_keep_their_caps_and_a_design_found_ends_them_proved(
+        n1, ratio, budget, work, growth, trial, rounds, find, tn):
+    """With no incumbent, over the scripted trees: the rounds keep both budgets and the round cap, are never gated
+    (there is no round at an incumbent's cutoff to predict), rise, and end proved exactly when a round finished with
+    a design, that design returned."""
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(cover, "CERTIFY_TRIAL_NODES", tn)
+        out, tree, root = _run_nd(mp, law=dict(n1=n1, ratio=ratio, find=find), budget=budget, work=work,
+                                  growth=growth, trial=trial, max_rounds=rounds, gate=(10**12, None))
+    finally:
+        mp.undo()
+    assert out["nodes"] == sum(c["out"].nodes for c in tree.calls) <= budget
+    assert work is None or out["work"] <= work
+    assert len(out["state"]["hist"]) <= rounds and out["state"]["decided"][0] is False
+    es = tree.exponents
+    assert all(es[i] >= es[i - 1] for i in range(1, len(es)))
+    found = [c for c in tree.calls if c["out"].rows.size and c["out"].status == "proved"]
+    if out["search"] == "proved":
+        assert found and tree.calls[-1] is found[0] and np.array_equal(out["rows"], found[0]["out"].rows)
+        assert out["lower"] <= float(_fake_arm()[0].cost_up[out["rows"]].sum()) * (1 + 1e-12)
+    else:
+        assert out["search"] == "node_limit" and not found
+
+
+@settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(8, 13), Q=st.integers(2, 3), first=st.integers(1, 3000),
+       rounds=st.integers(0, 4), budget=st.sampled_from([0, 40, 10**6]))
+def test_property_with_no_design_before_the_first_mip_the_design_and_its_bound_bracket_the_optimum(
+        seed, n, Q, first, rounds, budget):
+    Y, idx, pool, k, root = _arm(seed, n, Q)
+    z = _optimum(pool, root, k, Q)
+    mp = pytest.MonkeyPatch()
+    try:
+        _first_mip_setup(mp)
+        mp.setattr(cover, "CERTIFY_NO_DESIGN_ROUNDS", rounds)
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            _, d = columns.solve_exact(idx, Y, Q, certify_first_node_limit=first, certify_node_limit=budget)
+    finally:
+        mp.undo()
+    assert d["dual_bound"] <= z * (1 + 1e-9) + 1e-12
+    assert d["objective_value"] >= z * (1 - 1e-9) - 1e-12
+    if d["status"] == "optimal":
+        assert d["objective_value"] == pytest.approx(z, rel=1e-9, abs=1e-12)
+    if d["mip_solves"] == 0:
+        assert d["search_start"] == "certificate_first" and rounds > 0
+    assert d["first_nodes"] <= first
 
 
 @pytest.mark.parametrize("module", [columns, cover, vtree])

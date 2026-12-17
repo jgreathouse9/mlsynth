@@ -39,9 +39,10 @@ DESIGN_CERTIFY_WORK_LIMIT = 200_000_000_000
 #: The certificate first's default budgets: certify rounds from the start design, before POPMUSIC and the proof
 #: (``columns.solve_exact``, ``certify_first_node_limit``), with the proof's node budget and a work limit that held
 #: the rounds that proved the four 90-market Q = 2 seasonal arms (seeds 0 to 2 and AR(1)) in 0.6 to 2.5 million nodes
-#: and 4e9 to 2.1e10 group visits. An arm whose rounds run out goes on to POPMUSIC and the proof, and the certificate
-#: after a capped proof resumes the rounds, so the budget spent is lost only on an arm whose rounds and proof both
-#: run out: at 120 markets and Q = 2 they do, and the solve takes longer than without the stage.
+#: and 4e9 to 2.1e10 group visits. An arm whose rounds run out goes on to POPMUSIC and the proof, which has what the
+#: rounds left of the larger of the two budgets (``columns._proof_budgets``), and the certificate after a capped
+#: proof resumes the rounds. At 120 markets and Q = 2 the rounds and the proof both run out, and the solve takes 437 s
+#: against 345 s without the stage, for a design of 8.985 against 8.998 and a certified gap of 3.43% against 4.53%.
 DESIGN_CERTIFY_FIRST_NODE_LIMIT = 5_000_000
 DESIGN_CERTIFY_FIRST_WORK_LIMIT = 30_000_000_000
 
@@ -517,17 +518,21 @@ class PANGEOConfig(BaseModel):
                     "below it. A round that finds the design proves it, and "
                     "the arm is returned optimal with no POPMUSIC, proof or "
                     "MIP. When the rounds predict that the proof from the "
-                    "start fits search_node_limit and search_work_limit, or "
-                    "run out, the arm goes on to POPMUSIC and the proof, and "
-                    "the certify rounds after a capped proof resume these "
-                    "(mip_reports carry first_search). Deterministic. 0 skips "
-                    "it, as does noise_stop_block.")
+                    "start fits search_node_limit and search_work_limit, the "
+                    "arm goes to the proof with no POPMUSIC before it. When "
+                    "they run out, the arm goes on to POPMUSIC and the proof, "
+                    "whose budgets are what the rounds left of the larger of "
+                    "the two, and the certify rounds after a capped proof "
+                    "resume these (mip_reports carry first_search). "
+                    "Deterministic. 0 skips it, as does noise_stop_block.")
     certify_first_work_limit: Optional[int] = Field(
         default=DESIGN_CERTIFY_FIRST_WORK_LIMIT, ge=0, strict=True,
         description="Group visits the certificate first may make, shared "
                     "across its rounds as certify_first_node_limit is; it "
-                    "stops at whichever comes first. Deterministic. None for "
-                    "no work limit.")
+                    "stops at whichever comes first. After rounds that run "
+                    "out, the proof may make what they left of the larger of "
+                    "this and search_work_limit, up to search_work_limit. "
+                    "Deterministic. None for no work limit.")
     search_threads: Optional[int] = Field(
         default=None, ge=1, strict=True,
         description="Threads for the exact path's proof and certify rounds "
