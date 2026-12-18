@@ -45,13 +45,14 @@ seeds 0 to 4. These two substitutions were fixed before any run.
 
 Single-threaded, every library's thread count 1, one process per panel pinned
 to one core, three lanes on three cores, each lane with its own numba cache
-kept across its panels. Each process first solves a 24-market panel at the
-cell's Q, untimed, so every timed solve is warm. Then B, then K, L, G and O in
+kept across its panels. Each process first runs the three builders on a
+24-market panel and then solves the panel itself, untimed, so every timed
+solve is warm (amendment 1). Then B, then K, L, G and O in
 an order rotated by the seed. In the first stage (below) B runs again last
 (B2), an A/A control on the order.
 
 The incumbent's trajectory comes from the solve's own log (`verbose=True`, its
-counter lines every 0.05 s, `columns.LOG_INTERVAL`): every full design the log
+counter lines every 0.01 s, `columns.LOG_INTERVAL`; amendment 2): every full design the log
 names (the start, the quick search's incumbent, POPMUSIC's result, the proof's
 incumbent, the final design), each at the time its line was written. Lines of
 POPMUSIC's subproblem trees and of the certificate's cutoff rounds name no full
@@ -117,6 +118,16 @@ every remaining panel.
 3. Each arm has one of the three verdicts above.
 4. The results (`kstart_results/`), a table per cell and a roadmap entry
    (positive or negative) are committed on this branch.
+
+## Amendments before any study data
+
+1. Warm-up. The first version warmed each process on a 24-market panel. On the
+   smoke panel (rw, n = 40, Q = 2, seed 0, not study data) the timed B then took
+   0.80 s and B2, the same solve at the end of the process, 0.30 s: B ran first
+   and paid for loading code the small panel had not reached. Each process now
+   solves the panel itself once, untimed, before B.
+2. Log interval. Solves on the small cells take a few tenths of a second, so
+   the counter lines come every 0.01 s instead of 0.05 s.
 
 ## Prior evidence
 

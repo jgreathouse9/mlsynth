@@ -28,7 +28,7 @@ import time
 import numpy as np
 
 STRATUM = 20                 # the strata's size cap (DOD.md)
-LOG_INTERVAL = 0.05          # seconds between two counter lines while a search runs
+LOG_INTERVAL = 0.01          # seconds between two counter lines while a search runs (amendment 2)
 WINDOW = {"rw": 42, "ar1": 42, "planted": 52, "geolift": 60}
 ARMS = ("K", "L", "G", "O")  # B runs first; these rotate by the seed
 
@@ -268,12 +268,13 @@ def _record(d, ev, sec, build=0.0, shared=0.0):
 
 
 def run_panel(gen, n, Q, seed, stage, out_path):
-    """Every arm on one panel, B first, the rest rotated by the seed, B again last in stage 1 (DOD.md)."""
+    """Every arm on one panel after an untimed solve of it, B first, the rest rotated by the seed, B again last
+    in stage 1 (DOD.md)."""
     idx, Y = panel(gen, n, seed)
     w_idx, w_Y = panel("rw", 24, 999)
-    solve(w_idx, w_Y, Q)                                   # warm: compiled and cached before any timed solve
-    for a in ("K", "L", "G"):
+    for a in ("K", "L", "G"):                              # the builders warm on a small panel
         make_start(a, w_idx, w_Y, Q)
+    solve(idx, Y, Q)                                       # and the solve on the panel itself (DOD.md, amendment 1)
     base = dict(gen=gen, n=n, Q=Q, seed=seed, stage=stage)
 
     def emit(rec):
