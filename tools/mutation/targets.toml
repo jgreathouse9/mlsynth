@@ -37834,3 +37834,63 @@ timeout = 600.0
   find = "        m[\"T\"] = float(r[\"seconds\"]) / TB\n"
   replace = "        m[\"T\"] = TB / float(r[\"seconds\"])\n"
   models = "the time ratio taken B over the arm, so a slower arm reads as a faster one"
+
+[[target]]
+name = "supergeo-kstart-rca"
+module-path = "benchmarks/studies/supergeo/kstart_rca.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_kstart_rca.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-cut-group-counts-as-kept"
+  find = "np.unique(labels[g]).size == 1 for g in groups"
+  replace = "np.unique(labels[g]).size <= 2 for g in groups"
+  models = "a group split across two strata counted as kept, so the strata would look as if they held the optimum's groups"
+
+  [[target.mutant]]
+  id = "sim-over-every-ordered-pair"
+  find = "    allp = sq[np.triu_indices(n, 1)].mean()\n"
+  replace = "    allp = sq.mean()\n"
+  models = "SIM's denominator over every ordered pair with the zero diagonal, so a design's groups read as farther apart than random pairs"
+
+  [[target.mutant]]
+  id = "sim-counts-a-market-with-itself"
+  find = "for i, a in enumerate(g) for b in g[i + 1:]]"
+  replace = "for i, a in enumerate(g) for b in g[i:]]"
+  models = "a market's zero distance to itself counted in its group's spread, so every group reads as tighter than it is"
+
+  [[target.mutant]]
+  id = "the-strata-cost-is-the-last-stratum"
+  find = "        total += float(d[\"objective_value\"])\n"
+  replace = "        total = float(d[\"objective_value\"])\n"
+  models = "the strata's design priced as one stratum's optimum, so the penalty would fall below 1 and the strata would look cheaper than the optimum"
+
+  [[target.mutant]]
+  id = "popmusic-before-and-after-swapped"
+  find = "            out[\"pm_from\"], out[\"pm_to\"] = float(m.group(1)), float(m.group(2))\n"
+  replace = "            out[\"pm_to\"], out[\"pm_from\"] = float(m.group(1)), float(m.group(2))\n"
+  models = "POPMUSIC's start and end read in reverse, so branch A would credit the quick search with POPMUSIC's improvement"
+
+  [[target.mutant]]
+  id = "the-quick-design-read-as-the-optimum"
+  find = "            out[\"quick\"] = float(m.group(1))\n"
+  replace = "            out[\"quick\"] = out[\"z\"]\n"
+  models = "the quick search's design read as the optimum, so every panel's quick search would look optimal and branch A would find no role for POPMUSIC"
+
+  [[target.mutant]]
+  id = "groups-named-by-market-id"
+  find = "    return [np.array(sorted(pos[int(u)] for u in np.asarray(g[\"members\"]).ravel())) for g in chosen]\n"
+  replace = "    return [np.array(sorted(int(u) for u in np.asarray(g[\"members\"]).ravel())) for g in chosen]\n"
+  models = "a design's groups indexed by market id instead of position in the arm, so kept shares and SIM would read the wrong markets wherever the ids are not 0 .. n - 1"
+
+  [[target.mutant]]
+  id = "random-strata-are-one-stratum"
+  find = "    lab = np.concatenate([np.full(s, j) for j, s in enumerate(sizes)])\n"
+  replace = "    lab = np.concatenate([np.full(s, 0) for j, s in enumerate(sizes)])\n"
+  models = "the random placebo drawn as one stratum, so random strata would pay no penalty and the k-means strata would look worse than chance"
+
+  [[target.mutant]]
+  id = "the-pool-check-copies-the-strata-solves"
+  find = "    rec[\"K\"][\"pool_cost_over_z\"] = float(sum(float(pool.cost[r]) for r in rows)) / z if z else None\n"
+  replace = "    rec[\"K\"][\"pool_cost_over_z\"] = rec[\"K\"][\"penalty\"]\n"
+  models = "the pool cross-check copied from the strata solves' own objective, so a strata cost misread from the solves would pass the check"

@@ -299,7 +299,7 @@ def run_panel(gen, n, Q, seed, stage, out_path):
         emit(dict(arm="B2", **_record(d, ev, sec)))
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":   # pragma: no cover - the study's lanes run it; kstart_summary.check reads its records
     for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
         os.environ[v] = "1"
     root, gen, n, Q, seed, stage, out = sys.argv[1:8]

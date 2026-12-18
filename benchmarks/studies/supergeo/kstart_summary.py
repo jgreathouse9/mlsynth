@@ -185,7 +185,7 @@ def report(summary):
     return "\n".join(lines)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":   # pragma: no cover - the report's command line; report() and verdicts() are tested
     import os
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
     s = summarize(load(sys.argv[1:]))

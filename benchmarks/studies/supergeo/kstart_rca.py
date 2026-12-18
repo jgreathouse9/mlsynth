@@ -127,7 +127,7 @@ def _emit(out, rec):
     print(json.dumps({k: rec[k] for k in ("gen", "n", "Q", "seed", "size")}), flush=True)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":   # pragma: no cover - the RCA's lanes run it; panel_record and _emit are tested
     for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
         os.environ[v] = "1"
     root, mode = sys.argv[1:3]
