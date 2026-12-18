@@ -272,8 +272,9 @@ def run_library(mem, clo, n, kk, pi0, s0, target, T, kappa=vtree.PRICING_KAPPA, 
     hold garbage on entry (NaN, or -7 in the integer ones), as the tree's arrays do from one node to the next,
     except the support marks, which are zero (or ``marks`` when given). ``packed`` picks the layout (the library's
     choice, :func:`vtree._packs`, when None; forcing it on groups of other than four members raises, since its
-    passes read four members a group without a bounds check); in the packed layout the arrays indexed by place are
-    read back by unit, a covered unit's entry from place m."""
+    passes read four members a group without a bounds check), handed to the step as its layout tokens
+    (:func:`vtree._layout`); in the packed layout the arrays indexed by place are read back by unit, a covered
+    unit's entry from place m."""
     C = mem.shape[0]
     opn, o0, no, uncm = _opened(mem, n, units, opn, o0, no)
     memp = vtree._padded(np.ascontiguousarray(mem, dtype=np.int64), n)
@@ -292,7 +293,8 @@ def run_library(mem, clo, n, kk, pi0, s0, target, T, kappa=vtree.PRICING_KAPPA, 
     s, steps, priced = vtree._volume(memp, clo, opn, o0, no, ul, m, n, kk, np.ascontiguousarray(pi0, dtype=float),
                                      float(s0), float(target), int(T), w["pib"], xt, xbar, w["v"], w["vn"], w["r0"],
                                      w["r1"], w["pit"], act, actj, w["pf"], float(kappa), sup, supj, ins, newp, negp,
-                                     negv, cc, cm, w["pic"], pos, kp, float(rules[0]), float(rules[1]),
+                                     negv, cc, cm, w["pic"], pos, *((1, None) if kp else (None, 1)),
+                                     float(rules[0]), float(rules[1]),
                                      float(rules[2]), int(rules[3]))
     left = ul[:m].copy()
     if kp:                                     # place q holds unit ul[q]; place m every covered unit and the dummy

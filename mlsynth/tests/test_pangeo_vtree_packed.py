@@ -161,6 +161,97 @@ def test_a_tree_past_four_members_takes_the_general_layout():
     assert mem.shape[1] == 6 and not run_library(mem, clo, n, kk, pi0, s0, np.inf, 20)["packed"]
 
 
+@pytest.mark.parametrize("W,n,want", [(4, 0, True), (4, 120, True), (4, 65535, True), (4, 65536, False),
+                                      (2, 10, False), (6, 10, False)])
+def test_the_layout_tokens_name_one_layout(W, n, want):
+    assert vtree._layout(W, n) == ((1, None) if want else (None, 1))
+
+
+@settings(max_examples=300, deadline=None)
+@given(W=st.integers(0, 10), n=st.integers(0, 2**18))
+def test_property_exactly_one_layout_token_is_none_and_it_is_the_layout_not_taken(W, n):
+    pak, gen = vtree._layout(W, n)
+    assert (pak is None) != (gen is None), "one layout is compiled into the tree, never both or neither"
+    assert (pak is not None) == bool(vtree._packs(W, n))
+    assert all(type(t) is int for t in (pak, gen) if t is not None), "an integer token, typed int64, not a bool"
+
+
+# ----------------------------------------------------------------------------- one layout compiled a tree
+
+# A fresh process on an empty numba cache searches one arm and reports which layout's kernels were compiled. A
+# layout token typed None prunes its layout's code before typing, so a tree of four members compiles the packed
+# kernels alone and a tree of six the general kernels alone; a layout chosen by a runtime flag compiles both. The
+# process also reports every kernel compiled for more than one signature: an integer constant, or a counter
+# started at a constant, reaches a compiled helper as a literal type and compiles a specialization nothing calls.
+_PACKED_KERNELS = ("_price_first_packed", "_price_full_packed", "_price_act_packed", "_resid_packed",
+                   "_bound_packed")
+_GENERAL_KERNELS = ("_price_first", "_price_full", "_price_act", "_resid", "_bound_fast")
+_PROBE = r"""
+import itertools, json, sys
+import numpy as np
+from mlsynth.utils.pangeo_helpers import vtree
+
+n, Q = int(sys.argv[1]), int(sys.argv[2])
+groups = [g for size in range(2, 2 * Q + 1) for g in itertools.combinations(range(n), size)]
+members = np.full((len(groups), 2 * Q), -1, dtype=np.int64)
+for j, g in enumerate(groups):
+    members[j, :len(g)] = g
+cost = np.random.default_rng(0).uniform(1.0, 2.0, len(groups)) * np.array([len(g) for g in groups])
+
+
+class Pool:
+    unit_indices, cost_lo, cost_up = np.arange(n), cost, cost + 1e-9
+
+    def __len__(self):
+        return len(groups)
+
+
+Pool.members = members
+root = type("Root", (), {"pi": np.zeros(n), "sigma": 0.0})()
+res = vtree.search(Pool(), root, np.arange(len(groups)), 2, np.inf, 10**6)
+names = sys.argv[3].split(",")
+from numba.core.registry import CPUDispatcher
+twice = {nm: [str(t) for t in d.signatures] for nm, d in vars(vtree).items()
+         if isinstance(d, CPUDispatcher) and len(d.signatures) > 1}
+print(json.dumps({"status": res.status, "compiled": {nm: bool(getattr(vtree, nm).signatures) for nm in names},
+                  "twice": twice}))
+"""
+
+
+def _compiled(tmp_path, n, Q):
+    import json
+    import os
+    import pathlib
+    import subprocess
+    import sys
+
+    root = pathlib.Path(vtree.__file__).resolve().parents[3]          # the checkout these tests import
+    env = dict(os.environ, NUMBA_CACHE_DIR=str(tmp_path / "numba"), PYTHONPATH=str(root))
+    names = ",".join(_PACKED_KERNELS + _GENERAL_KERNELS)
+    out = subprocess.run([sys.executable, "-c", _PROBE, str(n), str(Q), names], capture_output=True, text=True,
+                         env=env, cwd=str(root), timeout=900)
+    assert out.returncode == 0, out.stderr[-3000:]
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def test_a_tree_of_four_members_compiles_the_packed_step_alone(tmp_path):
+    got = _compiled(tmp_path, 8, 2)
+    assert got["status"] == "proved"
+    assert all(got["compiled"][nm] for nm in _PACKED_KERNELS), got["compiled"]
+    assert not any(got["compiled"][nm] for nm in _GENERAL_KERNELS), \
+        f"the general step was compiled into a tree of four members: {got['compiled']}"
+    assert got["twice"] == {}, f"kernels compiled more than once by one search: {got['twice']}"
+
+
+def test_a_tree_of_six_members_compiles_the_general_step_alone(tmp_path):
+    got = _compiled(tmp_path, 8, 3)
+    assert got["status"] == "proved"
+    assert all(got["compiled"][nm] for nm in _GENERAL_KERNELS), got["compiled"]
+    assert not any(got["compiled"][nm] for nm in _PACKED_KERNELS), \
+        f"the packed step was compiled into a tree of six members: {got['compiled']}"
+    assert got["twice"] == {}, f"kernels compiled more than once by one search: {got['twice']}"
+
+
 # ----------------------------------------------------------------------------- the word
 
 
@@ -412,7 +503,7 @@ def _run_on(arrays, mem, clo, n, kk, pi0, s0, target, T, units):
     s, steps, priced = vtree._volume(memp, clo, opn, 0, C, ul, m, n, kk, pi0, float(s0), float(target), int(T),
                                      w["pib"], xt, xbar, w["v"], w["vn"], w["r0"], w["r1"], w["pit"], act, actj,
                                      w["pf"], vtree.PRICING_KAPPA, sup, supj, ins, newp, negp, negv,
-                                     arrays["cc"][:C], arrays["cm"][:C], pic, pos, True, *PAPER_RULES)
+                                     arrays["cc"][:C], arrays["cm"][:C], pic, pos, 1, None, *PAPER_RULES)
     left = ul[:m].copy()
     unit = {key: np.full(n, w[key][m]) for key in ("r1", "pit", "pf")}
     for key in unit:

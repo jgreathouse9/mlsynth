@@ -24980,8 +24980,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-bound-slack-is-dropped"
-  find = "            a2 -= lo\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(4) * abs(L) + _ETA\n    return L - slack"
-  replace = "            a2 -= lo\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(4) * abs(L) + _ETA\n    return L"
+  find = "            a2 -= lo\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA\n    return L - slack"
+  replace = "            a2 -= lo\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA\n    return L"
   models = "the plain node bound (_bound_low) returned without its rounding subtracted, above the exact Lagrangian on ill-conditioned costs, so a node holding the optimum can be pruned"
 
   [[target.mutant]]
@@ -25018,7 +25018,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-design-upper-bound-has-no-slack"
-  find = "    return x + (_gam(m + 2) * ax + _gam(2) * abs(x) + _ETA)"
+  find = "    return x + (_gam(m + 2) * ax + _gam(np.int64(2)) * abs(x) + _ETA)"
   replace = "    return x"
   models = "the upper bound on a sum (a design's, and a covered-set table entry's) taken as its computed sum, which can sit below the exact sum of the groups' upper bounds, so the reported upper bound is not one and a table cut can rest on rounding"
 
@@ -33325,14 +33325,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-rounds-run-fixed-rules"
-  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr)\n"
-  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], 0.1, 1.1, 0.66, 20, budget, rcp, Lr)\n"
+  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr, *lay)\n"
+  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], 0.1, 1.1, 0.66, 20, budget, rcp, Lr, *lay)\n"
   models = "the threaded rounds run every task under the papers' rules, so a search on threads bounds its nodes under other rules than the serial tree"
 
   [[target.mutant]]
   id = "the-tree-swaps-the-raise-and-the-cut"
-  find = "                                   negp, negv, cc, cm, pic, pos, kp, lam0, green, red, nred)\n"
-  replace = "                                   negp, negv, cc, cm, pic, pos, kp, lam0, red, green, nred)\n"
+  find = "                                   negp, negv, cc, cm, pic, pos, pak, gen, lam0, green, red, nred)\n"
+  replace = "                                   negp, negv, cc, cm, pic, pos, pak, gen, lam0, red, green, nred)\n"
   models = "the tree hands the step its raise as the cut and its cut as the raise, so the step factor shrinks after a green step and grows after a red run"
 
   [[target.mutant]]
@@ -33711,7 +33711,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-threshold-is-not-rounded"
-  find = "    return _up(tgt - base - s, abs(tgt) + abs(base) + abs(s), 3)\n"
+  find = "    return _up(tgt - base - s, abs(tgt) + abs(base) + abs(s), np.int64(3))\n"
   replace = "    return tgt - base - s\n"
   models = "the threshold's computed difference taken for its exact one, which can sit below it, so a group whose exact budget is just below the target is dropped"
 
@@ -33723,8 +33723,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-rounds-search-without-the-budget"
-  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr)\n"
-  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, False, rcp, Lr)\n"
+  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr, *lay)\n"
+  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, False, rcp, Lr, *lay)\n"
   models = "the budget checked and handed to the rounds but not to their tasks, so a search on threads does the work of one without it"
 
   [[target.mutant]]
@@ -33813,20 +33813,20 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-multipliers-are-not-written-back"
-  find = "    if kp:\n        for q in range(m):\n            pib[ul[q]] = pic[q]\n"
+  find = "    if pak is not None:\n        for q in range(m):\n            pib[ul[q]] = pic[q]\n"
   replace = "    if False:\n        for q in range(m):\n            pib[ul[q]] = pic[q]\n"
   models = "the best multipliers left by place, so the node's children start from the parent's start and the general bound reads stale multipliers"
 
   [[target.mutant]]
   id = "the-guard-refuses-the-largest-panel"
-  find = "    return W == 4 and n <= PACKED_MAX_UNITS\n"
-  replace = "    return W == 4 and n < PACKED_MAX_UNITS\n"
+  find = "    return bool(W == 4 and n <= PACKED_MAX_UNITS)\n"
+  replace = "    return bool(W == 4 and n < PACKED_MAX_UNITS)\n"
   models = "the packed layout refused at 65,535 units, where the places 0..65,535 still fit 16 bits"
 
   [[target.mutant]]
   id = "the-guard-admits-six-members"
-  find = "    return W == 4 and n <= PACKED_MAX_UNITS\n"
-  replace = "    return W >= 4 and n <= PACKED_MAX_UNITS\n"
+  find = "    return bool(W == 4 and n <= PACKED_MAX_UNITS)\n"
+  replace = "    return bool(W >= 4 and n <= PACKED_MAX_UNITS)\n"
   models = "groups of six members (Q = 3) put in the packed layout, which holds four, so two members of every group are dropped from its reduced cost"
 
   [[target.mutant]]
@@ -33855,8 +33855,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-packed-bound-drops-its-slack"
-  find = "        ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(4) * abs(L) + _ETA\n    return L - slack\n"
-  replace = "        ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(4) * abs(L) + _ETA\n    return L\n"
+  find = "        ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA\n    return L - slack\n"
+  replace = "        ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA\n    return L\n"
   models = "the tree's packed node bound returned without its rounding subtracted, above the exact Lagrangian on ill-conditioned costs"
 
   [[target.mutant]]
@@ -33879,8 +33879,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-general-bound-drops-its-slack"
-  find = "            ab += abs(pi[u])\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(4) * abs(L) + _ETA\n    return L - slack\n"
-  replace = "            ab += abs(pi[u])\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(4) * abs(L) + _ETA\n    return L\n"
+  find = "            ab += abs(pi[u])\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA\n    return L - slack\n"
+  replace = "            ab += abs(pi[u])\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA\n    return L\n"
   models = "the tree's general node bound (Q = 3) returned without its rounding subtracted"
 
   [[target.mutant]]
@@ -33975,19 +33975,45 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-tree-bounds-every-node-in-the-general-layout"
-  find = "        if kp:\n            L = _bound_packed(cc, cm, nopen[d], pic, s_out, mu, n, kk, rcl)\n"
-  replace = "        if False:\n            L = _bound_packed(cc, cm, nopen[d], pic, s_out, mu, n, kk, rcl)\n"
-  models = "the tree bounding every node of four-member groups with the general bound, the slower of two forms that give the same bound"
-  expected = "survived"
-  accepted-because = "equivalent in output: the general bound reads pib, which the packed step writes back by unit, and forms the same terms in the same order as the packed bound (place m's multiplier and the dummy's are both +0), so the bound and rcl are the same bit for bit; only the time differs, which the timing in the module docstring records"
+  find = "        if pak is not None:\n            L = _bound_packed(cc, cm, nopen[d], pic, s_out, mu, n, kk, rcl)\n        if gen is not None:\n            L = _bound_fast(memp, clo, buf, off[d], nopen[d], pib, s_out, ul, mu, n, kk, rcl)\n"
+  replace = "        L = _bound_fast(memp, clo, buf, off[d], nopen[d], pib, s_out, ul, mu, n, kk, rcl)\n"
+  models = "the tree bounding every node of four-member groups with the general bound, the slower of two forms that give the same bound bit for bit (the general bound reads pib, which the packed step writes back by unit), and compiling the general bound into the packed tree"
 
   [[target.mutant]]
   id = "the-tree-never-packs"
-  find = "    kp = _packs(W, n)                         # the packed layout (_volume) at four members\n"
-  replace = "    kp = False\n"
-  models = "the tree running every four-member step and bound in the general layout, about half as fast"
-  expected = "survived"
-  accepted-because = "equivalent in output: the two layouts give the same iterates and bounds bit for bit (test_pangeo_vtree_packed checks both on the same nodes), so only the time differs, which the timing in the module docstring records"
+  find = "    return (1, None) if _packs(W, n) else (None, 1)\n"
+  replace = "    return (None, 1)\n"
+  models = "the tree running every four-member step and bound in the general layout, about half as fast, with iterates and bounds the same bit for bit"
+
+  [[target.mutant]]
+  id = "the-tree-packs-every-width"
+  find = "    return (1, None) if _packs(W, n) else (None, 1)\n"
+  replace = "    return (1, None)\n"
+  models = "the tree handed the packed layout at any number of members, so a group of two or six members is read as four places of one word"
+
+  [[target.mutant]]
+  id = "a-layout-site-compiles-the-general-step-into-the-packed-tree"
+  find = "        vs = _resid_packed(cm, sup, ns, xbar, m, kk, v)\n    if gen is not None:\n"
+  replace = "        vs = _resid_packed(cm, sup, ns, xbar, m, kk, v)\n    else:\n"
+  models = "a layout site written as if and else on the packed token: the else is not pruned when the token is typed int, so the tree of four members compiles the general residual pass beside the packed one, with the same output"
+
+  [[target.mutant]]
+  id = "a-layout-site-compiles-the-packed-bound-into-the-general-tree"
+  find = "        if pak is not None:\n            L = _bound_packed("
+  replace = "        if gen is None:\n            L = _bound_packed("
+  models = "a layout site that tests the other token for None: the test is not pruned when that token is typed int, so the tree of six members compiles the packed bound, with the same output"
+
+  [[target.mutant]]
+  id = "a-counter-reaches-a-helper-as-a-literal"
+  find = "    ns = np.int64(0)\n"
+  replace = "    ns = 0\n"
+  models = "the support count started at the integer literal 0, so the residual and merge passes it is handed to compile a second specialization for the literal type"
+
+  [[target.mutant]]
+  id = "a-constant-reaches-gamma-as-a-literal"
+  find = "        tot = tot - (_gam(np.int64(2)) * abs(tot) + _ETA)\n"
+  replace = "        tot = tot - (_gam(2) * abs(tot) + _ETA)\n"
+  models = "a rounding constant handed to _gam as the integer literal 2, so the search compiles _gam a second time for the literal type"
 
 [[target]]
 name = "pangeo-columns-budget"
