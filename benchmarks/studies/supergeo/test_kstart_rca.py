@@ -169,3 +169,48 @@ def test_the_pool_check_is_independent_of_the_strata_solves(monkeypatch):
     monkeypatch.setattr(kr, "strata_cost", lambda *a: (1.1 * true(*a)[0], true(*a)[1]))
     rec = kr.panel_record("rw", 16, 2, 0, idx, Y, size=8, draws=1)
     assert rec["K"]["pool_cost_over_z"] == pytest.approx(rec["K"]["penalty"] / 1.1, rel=1e-9)
+
+
+def test_inside_and_cheapest_ratio_by_hand():
+    # four markets in strata {0, 1} and {2, 3}; five groups, rows padded with -1
+    members = np.array([[0, 1, -1, -1], [2, 3, -1, -1], [0, 2, -1, -1], [1, 3, -1, -1], [0, 1, 2, 3]])
+    cost = np.array([4.0, 6.0, 1.0, 2.0, 0.5])
+    lab = np.array([0, 0, 1, 1])
+    inside = kr.inside(members, lab)
+    assert inside.tolist() == [True, True, False, False, False]
+    # market 0: cheapest anywhere 0.5, inside 4.0; market 2: 0.5 and 6.0
+    assert kr.cheapest_ratio(members, cost, inside, 4).tolist() == [8.0, 8.0, 12.0, 12.0]
+
+
+@settings(max_examples=100, deadline=None)
+@given(st.integers(4, 9), st.integers(0, 10_000))
+def test_cheapest_ratio_is_at_least_one_and_one_stratum_cuts_nothing(n, seed):
+    from itertools import combinations
+    rng = np.random.default_rng(seed)
+    groups = [g for k in (2, 3, 4) for g in combinations(range(n), k)]
+    members = np.full((len(groups), 4), -1)
+    for i, g in enumerate(groups):
+        members[i, :len(g)] = g
+    cost = rng.exponential(size=len(groups))
+    lab = rng.integers(0, 2, size=n)
+    lab[:2], lab[2:4] = 0, 1                       # each stratum holds a pair, so every market has a group inside
+    ratio = kr.cheapest_ratio(members, cost, kr.inside(members, lab), n)
+    assert np.all(ratio >= 1.0)
+    one = kr.inside(members, np.zeros(n, dtype=int))
+    assert one.all() and np.all(kr.cheapest_ratio(members, cost, one, n) == 1.0)
+
+
+def test_cuts_record_on_a_small_panel():
+    from benchmarks.studies.supergeo import kstart as ks
+    idx, Y = ks.panel("rw", 16, 0)
+    rec = kr.cuts_record("rw", 16, 2, 0, idx, Y, size=8)
+    assert rec["groups"] == 2_500 and 0 < rec["share_inside"] < 1      # C(16,2) + C(16,3) + C(16,4) groups
+    assert 0 <= rec["optimum_inside"] <= 1 and rec["cheapest_ratio_median"] >= 1
+    assert 0 <= rec["optimum_rank_median"] <= rec["optimum_rank_max"] < rec["groups"]
+    # the ranks, independently: the number of groups strictly cheaper than each of the optimum's groups
+    from mlsynth.utils.pangeo_helpers import columns
+    pool = columns.score_columns(idx, Y, 2)
+    ch, _ = kr.b_trace(idx, Y, 2)
+    rows = [columns.column_index(tuple(int(p) for p in g), 16) for g in kr.groups_of(ch, idx)]
+    below = [int((pool.cost < pool.cost[r]).sum()) for r in rows]
+    assert rec["optimum_rank_max"] == max(below) and rec["optimum_rank_median"] == float(np.median(below))

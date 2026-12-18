@@ -37894,3 +37894,21 @@ timeout = 600.0
   find = "    rec[\"K\"][\"pool_cost_over_z\"] = float(sum(float(pool.cost[r]) for r in rows)) / z if z else None\n"
   replace = "    rec[\"K\"][\"pool_cost_over_z\"] = rec[\"K\"][\"penalty\"]\n"
   models = "the pool cross-check copied from the strata solves' own objective, so a strata cost misread from the solves would pass the check"
+
+  [[target.mutant]]
+  id = "inside-reads-the-padding"
+  find = "    return np.all((lab == first) | (members < 0), axis=1)\n"
+  replace = "    return np.all(lab == first, axis=1)\n"
+  models = "a group's padding (-1) read as a market of another stratum, so no group smaller than the widest would count as inside"
+
+  [[target.mutant]]
+  id = "cheapest-inside-over-every-market"
+  find = "        out[u] = cost[has & keep].min() / cost[has].min()\n"
+  replace = "        out[u] = cost[keep].min() / cost[has].min()\n"
+  models = "a market's cheapest kept group taken over every kept group, its own or not, so the strata would look as if they cost each market less"
+
+  [[target.mutant]]
+  id = "ranks-are-row-numbers"
+  find = "    rank[np.argsort(pool.cost, kind=\"stable\")] = np.arange(pool.cost.size)\n"
+  replace = "    rank[:] = np.arange(pool.cost.size)\n"
+  models = "the optimum's groups ranked by their row in the pool, not by cost, so their cheapness would not be measured"
