@@ -867,7 +867,7 @@ The open items, in order:
    0.58 s), and the first solve on an empty cache of the twelve bench arms
    took a median 0.9 s longer (48 paired runs, the builds' order alternated,
    95% bootstrap interval 0.6 to 1.6 s; 10 of the 12 arms slower, the
-   seasonal 60-market random-walk arm 2.0 s faster). The bar's cold condition
+   seasonal 60-market random-walk arm 1.7 s faster). The bar's cold condition
    fails, so the branch is held. Places read as unsigned indices, which
    numba lowers without the negative-index check, cut `_volume`'s compile to
    2.46 s and its lowering to 0.68 s (two runs; the same values index the same
