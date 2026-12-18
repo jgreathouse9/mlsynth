@@ -20774,7 +20774,7 @@ timeout = 600.0
 [[target]]
 name = "pangeo-mip-report"
 module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
-test-command = "python -m pytest mlsynth/tests/test_pangeo_mip_hardening.py -q -p no:cacheprovider -x -W ignore -k \"result or config or report or automatic\""
+test-command = "python -m pytest mlsynth/tests/test_pangeo_mip_hardening.py -q -p no:cacheprovider -x -W ignore -k \"result or config or report or automatic or sweep\""
 timeout = 600.0
 
   [[target.mutant]]
@@ -20804,7 +20804,7 @@ timeout = 600.0
 [[target]]
 name = "pangeo-mip-config"
 module-path = "mlsynth/estimators/pangeo.py"
-test-command = "python -m pytest mlsynth/tests/test_pangeo_mip_hardening.py -q -p no:cacheprovider -x -W ignore -k \"config or automatic\""
+test-command = "python -m pytest mlsynth/tests/test_pangeo_mip_hardening.py -q -p no:cacheprovider -x -W ignore -k \"config or automatic or sweep\""
 timeout = 600.0
 
   [[target.mutant]]
