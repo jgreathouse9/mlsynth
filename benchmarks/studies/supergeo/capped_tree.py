@@ -178,8 +178,16 @@ def _tree(mem, gm, clo, kc, wc, pik, slack, epi, capk, mu, upper, n, pi0, T, nod
     act = np.empty(C, dtype=np.int64)
     actj = np.empty(C, dtype=np.int64)
     sup = np.empty(C, dtype=np.int64)
+    supj = np.empty(C, dtype=np.int64)
     ins = np.zeros(C, dtype=np.int8)
     newp = np.empty(C, dtype=np.int64)
+    negp = np.empty(C, dtype=np.int64)
+    negv = np.empty(C)
+    cc = np.empty(0)                          # the packed layout's arrays, unused in the general layout
+    cm = np.empty(0, dtype=np.uint64)
+    cx = np.empty((0, 0), dtype=np.uint64)
+    pic = np.empty(0)
+    pos = np.empty(0, dtype=np.int64)
     U = upper
     tgt = U + mu * capk
     tgt = tgt + (_gam(3) * (abs(U) + abs(mu * capk)) + _ETA)
@@ -298,8 +306,8 @@ def _tree(mem, gm, clo, kc, wc, pik, slack, epi, capk, mu, upper, n, pi0, T, nod
         f_lo = _low(flo[d], fab[d], d)
         nl = _units_left(unc[d], n, ul)
         s_out, _, priced = _volume(memp, clo, buf, off[d], nopen[d], ul, nl, n, 0, pin, s_in, tgt - f_lo, T,
-                                   pib, xt, xbar, v, vn, r0, r1, pit, act, actj, pf, kappa, sup, ins, newp,
-                                   lam0, green, red, nred)
+                                   pib, xt, xbar, v, vn, r0, r1, pit, act, actj, pf, kappa, sup, supj, ins, newp,
+                                   negp, negv, cc, cm, cx, pic, pos, None, np.int64(1), lam0, green, red, nred)
         L = _bound_at(mem, clo, buf, off[d], nopen[d], pib, s_out, unc[d], n, 0, rcl)
         prog[P_WORK] += priced + nopen[d]
         tot = L + f_lo
