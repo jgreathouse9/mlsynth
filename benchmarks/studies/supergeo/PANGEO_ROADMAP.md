@@ -810,6 +810,35 @@ The open items, in order:
    arms with every market covered (GeoLift window 6, a stratum of the
    52-market arm, a 20-market test panel) and its tree then ran at the root's
    duals; with the count row elastic, the LP closes all three.
+6. The packed layout of the volume step (branch `claude/pangeo-vtree-packed`,
+   built; from the 120-market round's agent F). At Q = 2 a node's first
+   pricing copies each open group's cost to one array and its four markets,
+   as places among the markets left, to one 64-bit word; every later pass of
+   the node and its bound reads those two entries. In both layouts the pass
+   over the groups writes its reduced costs by select and adds the negative
+   ones after it, the support keeps its rows, and the bound adds its negative
+   terms by select. The steps and bounds are the same bit for bit (the tests
+   compare both layouts with the plain step on benign, ill-conditioned and
+   generated nodes). Measured single-threaded, alone on the machine but for
+   one counting job: the whole design on the 120-market seasonal arm took
+   204.6 s against 402.7 s and on the 90-market one 162.7 s against 329.2 s,
+   with every stage's nodes and work the same; at 120 markets the proof, both
+   POPMUSIC calls and the certify rounds each took 0.49 to 0.50 of main's
+   time. At Q = 3 the proof from the optimum took 0.92 to 0.98 of main's time
+   on the five Q = 3 bench arms (medians of seven interleaved runs), and the
+   52-market arm's final proof (712,760 groups, 453,405 nodes) 0.965 (four
+   runs, every pair faster). One run of the whole 52-market design read
+   197.0 s against 187.7 s, its proof 46.1 s against 39.7 s; the proof timed
+   alone on the captured inputs did not repeat it. On an empty numba cache
+   the first search compiles in main's time, 8.52 s against 8.57 s at Q = 2
+   and 9.16 s against 9.20 s at Q = 3 (medians of fifteen paired runs, the
+   paired differences' medians inside 95% intervals of about 0.5 s and 1 s
+   either side). Two changes brought it there: the layout became a pair of
+   tokens, one typed None, so numba prunes the other layout's code before
+   typing (a runtime flag compiled both layouts into every tree, 2.6 s more
+   at Q = 2); and constants handed to compiled helpers became int64, since
+   an integer literal compiles its own specialization (one search compiled
+   `_gam` five times, on main as well).
 
 The bar, for these items and for any later proposal: a change ships when a
 measured prototype saves at least 10% of the solve's time on each arm where its

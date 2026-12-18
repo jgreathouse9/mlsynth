@@ -99,7 +99,11 @@ medians of three interleaved runs: the +3% certify round at 100 steps a node, 34
 against 10.67 s. The whole design (:func:`.columns.solve_exact` through the estimator) took 204.6 s against
 402.7 s, with every stage's nodes and work the same. The layout is chosen before the tree is compiled
 (:func:`_layout`): a tree of four members is compiled with the packed passes alone and any other with the general
-passes alone, so the first search on an empty cache compiles one layout, as the step before did.
+passes alone. With that, and with constants passed to compiled helpers as int64 (:func:`_gam`), the first search on
+an empty numba cache compiles 48 functions where the step before compiled 56, in 8.52 s against 8.57 s at Q = 2 and
+9.16 s against 9.20 s at Q = 3 (medians of fifteen paired runs; the medians of the paired differences, -0.09 s and
++0.15 s, lie inside 95% bootstrap intervals of about 0.5 s and 1 s either side). Under a runtime flag both layouts
+were compiled into every tree, and the first search at Q = 2 compiled in 10.65 s against 8.04 s (medians of six).
 
 Reduced-cost fixing at every node. A group with :math:`\\bar c_G > 0` enters a completion only by raising its cost
 to at least :math:`L + \\bar c_G`, so where that reaches the incumbent the group is dropped for the node's subtree

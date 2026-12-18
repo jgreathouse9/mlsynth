@@ -745,7 +745,14 @@ therefore reaches the optimum of :eq:`mip` in three steps
    thousands of steps toward the LP optimum, and a node here has fifty. From
    the optimum, on seven :math:`Q=2` arms and five :math:`Q=3` arms, these
    rules placed 0.62 to 0.83 of the nodes with 0.56 to 0.89 of the work, and
-   with the step's passes fused the proof ran 1.30 to 2.05 times as fast. The
+   with the step's passes fused the proof ran 1.30 to 2.05 times as fast. At
+   :math:`Q=2` each partial design's groups are then read from a packed copy
+   made once per node, the group's cost in one array and its four markets in
+   one 64-bit word, which halves the time again with the same steps, bit for
+   bit: the whole design on a 120-market seasonal panel took 205 s against
+   403 s, and on a 90-market one 163 s against 329 s. On an empty numba
+   cache the first search compiles in the time it did before, 8.5 s at
+   :math:`Q=2` and 9.2 s at :math:`Q=3` (medians of fifteen runs). The
    root duals go stale with depth: on a 24-geo
    :math:`Q=4` arm they leave the bound 22% under the optimum one level down,
    where the partial design's own LP is 0.75% under it. At every node a pair
