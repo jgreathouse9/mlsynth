@@ -810,6 +810,68 @@ The open items, in order:
    arms with every market covered (GeoLift window 6, a stratum of the
    52-market arm, a 20-market test panel) and its tree then ran at the root's
    duals; with the count row elastic, the LP closes all three.
+6. The packed layout of the volume step (branch `claude/pangeo-vtree-packed`,
+   built; from the 120-market round's agent F). At Q = 2 a node's first
+   pricing copies each open group's cost to one array and its four markets,
+   as places among the markets left, to one 64-bit word; every later pass of
+   the node and its bound reads those two entries. In both layouts the pass
+   over the groups writes its reduced costs by select and adds the negative
+   ones after it, the support keeps its rows, and the bound adds its negative
+   terms by select. The steps and bounds are the same bit for bit (the tests
+   compare both layouts with the plain step on benign, ill-conditioned and
+   generated nodes). Measured single-threaded, alone on the machine but for
+   one counting job: the whole design on the 120-market seasonal arm took
+   204.6 s against 402.7 s and on the 90-market one 162.7 s against 329.2 s,
+   with every stage's nodes and work the same; at 120 markets the proof, both
+   POPMUSIC calls and the certify rounds each took 0.49 to 0.50 of main's
+   time. At Q = 3 the proof from the optimum took 0.92 to 0.98 of main's time
+   on the five Q = 3 bench arms (medians of seven interleaved runs), and the
+   52-market arm's final proof (712,760 groups, 453,405 nodes) 0.965 (four
+   runs, every pair faster). One run of the whole 52-market design read
+   197.0 s against 187.7 s, its proof 46.1 s against 39.7 s; the proof timed
+   alone on the captured inputs did not repeat it. On an empty numba cache
+   the first search compiles in main's time, 8.52 s against 8.57 s at Q = 2
+   and 9.16 s against 9.20 s at Q = 3 (medians of fifteen paired runs, the
+   paired differences' medians inside 95% intervals of about 0.5 s and 1 s
+   either side). Two changes brought it there: the layout became a pair of
+   tokens, one typed None, so numba prunes the other layout's code before
+   typing (a runtime flag compiled both layouts into every tree, 2.6 s more
+   at Q = 2); and constants handed to compiled helpers became int64, since
+   an integer literal compiles its own specialization (one search compiled
+   `_gam` five times, on main as well). The Phase 3c bench, twelve arms end
+   to end (three processes an arm, five rounds each, the builds alternating),
+   ran at 0.555 to 0.991 of main's time on the seven Q = 2 arms and 0.951 to
+   1.020 on the five Q = 3 arms, the one above 1 with equal medians (0.959 s
+   against 0.960 s). A process that solved Q = 2 and another Q, as
+   automatic Q does, compiled both layouts' trees: on an empty cache a
+   24-market Q = 2 solve followed by a 12-market Q = 3 one took 32.4 to
+   34.0 s against main's 26.1 to 26.9 s (three paired runs). One packed
+   layout for every group width closed it: the places past the fourth go four
+   to a word in a second array, a slot past a group's width holds place m
+   (multiplier +0, so it subtracts exactly), and one compiled tree serves
+   every Q. The read-back of the support's members (`_take`) is inlined in
+   numba's IR (`inline="always"`); as a plain compiled call LLVM did not
+   inline it, and Q = 2 ran 1.30 to 1.51 times as long as the four-member
+   layout. With it, the bench's twelve arms ran at 0.59 to 0.97 of
+   main's time on the Q = 2 arms and 0.90 to 0.995 on the Q = 3 arms, the
+   whole 120-market design in 241.5 s against 456.2 s and a 90-market one in
+   214.7 s against 393.4 s, and the 52-market arm's final proof in 32.3 to
+   39.9 s against 44.0 to 52.1 s. At Q = 2 the proofs from the optimum run
+   at 1.01 to 1.20 of the four-member layout's time (three sets), the price
+   of one tree for every Q. On an empty cache the first search over a
+   16-market pool compiles in main's time (10.10 s against 10.16 s at Q = 2, 10.09 s against 9.69 s at
+   Q = 3, the paired differences inside their 95% intervals), and the
+   Q = 2 then Q = 3 process compiles the tree once. A whole first solve
+   compiles more. `_volume` took 2.7 to 3.1 s against main's 2.0 to 2.1 s,
+   most of the difference in numba's lowering (1.0 to 1.2 s against 0.55 to
+   0.58 s), and the first solve on an empty cache of the twelve bench arms
+   took a median 0.9 s longer (48 paired runs, the builds' order alternated,
+   95% bootstrap interval 0.6 to 1.6 s; 10 of the 12 arms slower, the
+   seasonal 60-market random-walk arm 1.7 s faster). The bar's cold condition
+   fails, so the branch is held. Places read as unsigned indices, which
+   numba lowers without the negative-index check, cut `_volume`'s compile to
+   2.46 s and its lowering to 0.68 s (two runs; the same values index the same
+   entries), not yet timed warm.
 
 The bar, for these items and for any later proposal: a change ships when a
 measured prototype saves at least 10% of the solve's time on each arm where its

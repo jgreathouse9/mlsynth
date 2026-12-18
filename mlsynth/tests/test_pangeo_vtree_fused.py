@@ -19,7 +19,9 @@ step with every pass written out, bit for bit. The tests hold it to that claim a
 (``_vtree_reference.dense_volume``, the step before the change, compiled the same way, with the step-size rules as
 arguments): every iterate equal on benign arms, on ill-conditioned inputs, under other step-size rules and over
 properties' domains, with work arrays that hold garbage on entry; the support's marks clear on return; and the dummy
-unit's entries zero. The tree is held to its replay in Python over the plain step in ``test_pangeo_vtree_work.py``.
+unit's entries zero. The step is run in the general layout, the one these passes are; the packed layout's passes
+are held to the same plain step in ``test_pangeo_vtree_packed.py``. The tree is held to its replay in Python over the
+plain step in ``test_pangeo_vtree_work.py``.
 """
 from __future__ import annotations
 
@@ -56,8 +58,11 @@ def _node(pool, root, k, rows=None):
 
 
 def _both(mem, clo, n, kk, pi0, s0, target, T, kappa=vtree.PRICING_KAPPA, rules=PAPER_RULES, **kw):
+    """The library's step in the general layout, whose passes these tests are about (the library takes the packed
+    layout up to 65,535 units; ``test_pangeo_vtree_packed.py`` holds that layout to the same plain step), and the
+    plain step."""
     marks = kw.pop("marks", None)
-    lib = run_library(mem, clo, n, kk, pi0, s0, target, T, kappa, rules=rules, marks=marks, **kw)
+    lib = run_library(mem, clo, n, kk, pi0, s0, target, T, kappa, rules=rules, marks=marks, packed=False, **kw)
     ref = run_dense(mem, clo, n, kk, pi0, s0, target, T, kappa, rules=rules, **kw)
     return lib, ref
 
@@ -140,23 +145,30 @@ def test_property_the_units_left_are_the_masks_units_in_order(seed, n, frac):
 
 
 def test_the_merge_is_the_sorted_union():
-    sup = np.zeros(8, dtype=np.int64)
+    sup, supj = np.zeros(8, dtype=np.int64), np.full(8, -7, dtype=np.int64)
+    opn = np.arange(100, 120, dtype=np.int64)[::-1].copy()
     sup[:3] = [2, 5, 9]
-    ns = vtree._merge_new(sup, 3, np.array([0, 6, 11], dtype=np.int64), 3)
+    supj[:3] = opn[[2, 5, 9]]
+    ns = vtree._merge_new(sup, supj, 3, np.array([0, 6, 11], dtype=np.int64), 3, opn, 0)
     assert ns == 6 and np.array_equal(sup[:6], [0, 2, 5, 6, 9, 11])
+    assert np.array_equal(supj[:6], opn[sup[:6]]), "each position keeps its row"
 
 
 @settings(max_examples=200, deadline=None)
-@given(seed=st.integers(0, 10**6), size=st.integers(0, 60), a=st.floats(0.0, 1.0), b=st.floats(0.0, 1.0))
-def test_property_the_merge_is_the_sorted_union(seed, size, a, b):
+@given(seed=st.integers(0, 10**6), size=st.integers(0, 60), a=st.floats(0.0, 1.0), b=st.floats(0.0, 1.0),
+       o0=st.integers(0, 5))
+def test_property_the_merge_is_the_sorted_union(seed, size, a, b, o0):
     rng = np.random.default_rng(seed)
     draw = rng.uniform(size=size)
     old = np.flatnonzero(draw < a * 0.5)
     new = np.flatnonzero((draw >= 0.5) & (draw < 0.5 + b * 0.5))
-    sup = np.full(size + 1, -7, dtype=np.int64)
+    opn = rng.permutation(size + o0 + 3).astype(np.int64)
+    sup, supj = np.full(size + 1, -7, dtype=np.int64), np.full(size + 1, -7, dtype=np.int64)
     sup[:old.size] = old
-    ns = vtree._merge_new(sup, old.size, new.astype(np.int64), new.size)
+    supj[:old.size] = opn[o0 + old]
+    ns = vtree._merge_new(sup, supj, old.size, new.astype(np.int64), new.size, opn, o0)
     assert ns == old.size + new.size and np.array_equal(sup[:ns], np.union1d(old, new))
+    assert np.array_equal(supj[:ns], opn[o0 + sup[:ns]]), "each position keeps its row"
 
 
 def _pricing_case(seed=2, n=11, Q=3, units=None):
@@ -171,14 +183,29 @@ def _pricing_case(seed=2, n=11, Q=3, units=None):
     return mem, vtree._padded(mem, n), clo, n, kk, pi, s, C, uncm, ul, m
 
 
+def _units_part(pid, s, kk, ul, m):
+    """The units' part of z at (pid, s) as the trial loop forms it: s kk, then each unit left's multiplier."""
+    z = s * kk
+    for q in range(m):
+        z += pid[ul[q]]
+    return z
+
+
+def _scratch(C):
+    """The pricing passes' marks (clear) and work arrays (garbage), as the step hands them in."""
+    return (np.zeros(C, dtype=np.int8), np.full(C, -7, dtype=np.int64), np.full(C, -7, dtype=np.int64),
+            np.full(C, np.nan))
+
+
 def test_the_first_pricing_is_the_plain_pricing():
     mem, memp, clo, n, kk, pi, s, C, uncm, ul, m = _pricing_case()
     opn = np.arange(C, dtype=np.int64)
     xt0, xt = np.zeros(C), np.full(C, np.nan)
     pid = np.append(pi, 0.0)
-    assert vtree._price(memp, clo, opn, 0, C, pid, s, ul, m, kk, xt) == price(mem, clo, opn, 0, C, pi, s, uncm, n,
-                                                                             kk, xt0)
+    z, cmax = vtree._price_first(memp, clo, opn, 0, C, pid, s, ul, m, kk, xt, np.full(C, np.nan))
+    assert z == price(mem, clo, opn, 0, C, pi, s, uncm, n, kk, xt0)
     assert np.array_equal(xt, xt0)
+    assert cmax == np.abs(clo).max(), "the largest cost magnitude of the open groups, for every full pass"
 
 
 def test_the_full_pass_prices_like_the_plain_pass_and_lists_the_groups_it_takes_first():
@@ -187,15 +214,17 @@ def test_the_full_pass_prices_like_the_plain_pass_and_lists_the_groups_it_takes_
     delta = 0.05
     xt0, r0, rcv0, act0, pf0 = np.zeros(C), np.zeros(n), np.zeros(C), np.zeros(C, dtype=np.int64), np.zeros(n)
     want = price_full(mem, clo, opn, 0, C, pi, s, uncm, n, kk, xt0, r0, rcv0, act0, delta, pf0)
-    marks = np.zeros(C, dtype=np.int8)
+    marks, newp, negp, negv = _scratch(C)
     marked = np.flatnonzero(xt0)[::2]
     marks[marked] = 1
-    xt, r, pf = np.full(C, np.nan), np.zeros(n + 1), np.zeros(n + 1)
-    act, actj, newp = np.full(C, -7, dtype=np.int64), np.full(C, -7, dtype=np.int64), np.full(C, -7, dtype=np.int64)
-    z, vs, na, cmax, pimax, nn = vtree._price_full(memp, clo, opn, 0, C, np.append(pi, 0.0), s, ul, m, kk, xt, r,
-                                                    act, actj, delta, pf, marks, newp)
-    assert (z, vs, na, cmax, pimax) == want, "the pass's sums, list length and rounding magnitudes"
-    assert np.array_equal(xt, xt0) and np.array_equal(r[:n], r0) and np.array_equal(pf[:n], pf0)
+    xt, r = np.full(C, np.nan), np.zeros(n + 1)
+    r[ul[:m]] = 1.0
+    act, actj = np.full(C, -7, dtype=np.int64), np.full(C, -7, dtype=np.int64)
+    pid = np.append(pi, 0.0)
+    z, vs, na, nn = vtree._price_full(memp, clo, opn, 0, C, pid, s, _units_part(pid, s, kk, ul, m), kk, xt, r, act,
+                                      actj, delta, marks, newp, negp, negv)
+    assert (z, vs, na) == want[:3], "the pass's sums and list length"
+    assert np.array_equal(xt, xt0) and np.array_equal(r[:n], r0)
     assert np.array_equal(act[:na], act0[:na]), "the active list is every group below delta, in order"
     assert np.array_equal(actj[:na], opn[act[:na]]), "each listed group's row beside its position"
     first = np.setdiff1d(np.flatnonzero(xt0), marked)
@@ -210,11 +239,13 @@ def test_the_full_pass_over_an_offset_slice_lists_rows_and_positions():
     opn = np.concatenate([rng.integers(0, C, size=5), sub]).astype(np.int64)
     xt0, r0, rcv0, act0, pf0 = np.zeros(C), np.zeros(n), np.zeros(C), np.zeros(C, dtype=np.int64), np.zeros(n)
     want = price_full(mem, clo, opn, 5, sub.size, pi, s, uncm, n, kk, xt0, r0, rcv0, act0, 0.1, pf0)
-    xt, r, pf = np.zeros(C), np.zeros(n + 1), np.zeros(n + 1)
-    act, actj, newp = np.zeros(C, dtype=np.int64), np.zeros(C, dtype=np.int64), np.zeros(C, dtype=np.int64)
-    out = vtree._price_full(memp, clo, opn, 5, sub.size, np.append(pi, 0.0), s, ul, m, kk, xt, r, act, actj, 0.1, pf,
-                            np.zeros(C, dtype=np.int8), newp)
-    assert out[:5] == want
+    xt, r = np.zeros(C), np.zeros(n + 1)
+    r[ul[:m]] = 1.0
+    act, actj = np.zeros(C, dtype=np.int64), np.zeros(C, dtype=np.int64)
+    pid = np.append(pi, 0.0)
+    out = vtree._price_full(memp, clo, opn, 5, sub.size, pid, s, _units_part(pid, s, kk, ul, m), kk, xt, r, act,
+                            actj, 0.1, *_scratch(C))
+    assert out[:3] == want[:3]
     na = out[2]
     assert np.array_equal(act[:na], act0[:na]) and np.array_equal(actj[:na], sub[act[:na]])
 
@@ -227,10 +258,12 @@ def test_the_active_pass_prices_only_the_listed_groups_like_the_plain_pass():
     xt0, r0 = np.zeros(C), np.zeros(n)
     want = price_act(mem, clo, opn, 0, listed.size, pi, s, uncm, n, kk, xt0, r0, listed)
     xt, r = np.zeros(C), np.zeros(n + 1)
-    marks, newp = np.zeros(C, dtype=np.int8), np.full(C, -7, dtype=np.int64)
+    r[ul[:m]] = 1.0
+    marks, newp, negp, negv = _scratch(C)
     marks[listed[0]] = 1
-    z, vs, nn = vtree._price_act(memp, clo, listed.size, np.append(pi, 0.0), s, ul, m, kk, xt, r, listed,
-                                 opn[listed], marks, newp)
+    pid = np.append(pi, 0.0)
+    z, vs, nn = vtree._price_act(memp, clo, listed.size, pid, s, _units_part(pid, s, kk, ul, m), kk, xt, r, listed,
+                                 opn[listed], marks, newp, negp, negv)
     assert (z, vs) == want and np.array_equal(xt, xt0) and np.array_equal(r[:n], r0)
     assert nn == listed.size - 1 and np.array_equal(newp[:nn], listed[1:]), "the marked group is not listed again"
 

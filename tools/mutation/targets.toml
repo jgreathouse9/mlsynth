@@ -24974,15 +24974,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-reduced-cost-slack-is-dropped"
-  find = "        lo = rc - (gw * ab + _ETA)"
-  replace = "        lo = rc"
-  models = "each group's reduced cost taken at its computed value, which can sit above the exact one, so a node is pruned or a group fixed out on a bound that does not hold"
+  find = "                ab += abs(pi[u])\n        lo = rc - (gw * ab + _ETA)"
+  replace = "                ab += abs(pi[u])\n        lo = rc"
+  models = "each group's reduced cost taken at its computed value in the plain node bound (_bound_low, the form the tree's two bounds are tested against bit for bit), which can sit above the exact one, so a node is pruned or a group fixed out on a bound that does not hold"
 
   [[target.mutant]]
   id = "the-bound-slack-is-dropped"
-  find = "    return L - slack"
-  replace = "    return L"
-  models = "the node bound returned without its rounding subtracted, above the exact Lagrangian on ill-conditioned costs, so a node holding the optimum can be pruned"
+  find = "            a2 -= lo\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA\n    return L - slack"
+  replace = "            a2 -= lo\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA\n    return L"
+  models = "the plain node bound (_bound_low) returned without its rounding subtracted, above the exact Lagrangian on ill-conditioned costs, so a node holding the optimum can be pruned"
 
   [[target.mutant]]
   id = "covered-units-keep-their-multipliers"
@@ -24992,9 +24992,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-cardinality-term-is-dropped"
-  find = "    L = s1 + sk + s2"
-  replace = "    L = s1 + s2"
-  models = "the cardinality row's term left out of the node bound: still a bound, but below the Lagrangian the multipliers give, so the tree prunes less than it should"
+  find = "            a2 -= lo\n    sk = s * kk\n    L = s1 + sk + s2"
+  replace = "            a2 -= lo\n    sk = s * kk\n    L = s1 + s2"
+  models = "the cardinality row's term left out of the plain node bound (_bound_low): still a bound, but below the Lagrangian the multipliers give, so the tree prunes less than it should"
 
   [[target.mutant]]
   id = "groups-with-negative-reduced-cost-are-fixed-out"
@@ -25018,7 +25018,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-design-upper-bound-has-no-slack"
-  find = "    return x + (_gam(m + 2) * ax + _gam(2) * abs(x) + _ETA)"
+  find = "    return x + (_gam(m + 2) * ax + _gam(np.int64(2)) * abs(x) + _ETA)"
   replace = "    return x"
   models = "the upper bound on a sum (a design's, and a covered-set table entry's) taken as its computed sum, which can sit below the exact sum of the groups' upper bounds, so the reported upper bound is not one and a table cut can rest on rounding"
 
@@ -25026,7 +25026,25 @@ timeout = 900.0
   id = "the-overlap-test-reads-one-mask-word"
   find = "                    for w in range(Wd):\n                        if gm[j, w] & gm[a, w] != np.uint64(0):"
   replace = "                    for w in range(1):\n                        if gm[j, w] & gm[a, w] != np.uint64(0):"
-  models = "a child's groups filtered on the first 64 units only, so on a larger arm a child keeps groups that overlap the group chosen and returns covers that are not partitions"
+  models = "a child's groups filtered on the first 64 units only past 128 units, where the list is built in a loop over the words, so a child keeps groups that overlap the group chosen and returns covers that are not partitions"
+
+  [[target.mutant]]
+  id = "the-budgeted-overlap-test-reads-one-mask-word"
+  find = "                            for w in range(Wd):\n                                if gm[j, w] & gm[a, w] != np.uint64(0):"
+  replace = "                            for w in range(1):\n                                if gm[j, w] & gm[a, w] != np.uint64(0):"
+  models = "under the path budget, a child's groups filtered on the first 64 units only past 128 units, so a child keeps groups that overlap the group chosen"
+
+  [[target.mutant]]
+  id = "the-two-word-child-list-reads-one-word"
+  find = "                    m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0))\n"
+  replace = "                    m += np.int64((gm[j, 0] & ga0) == np.uint64(0))\n"
+  models = "a child's list on 65 to 128 units built from the first word's clash test alone, so a child keeps groups that overlap the group chosen in units 64 and up and returns covers that are not partitions"
+
+  [[target.mutant]]
+  id = "the-budgeted-two-word-child-list-reads-one-word"
+  find = "                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0)) & np.int64(rcp[j] < thr)\n"
+  replace = "                        m += np.int64((gm[j, 0] & ga0) == np.uint64(0)) & np.int64(rcp[j] < thr)\n"
+  models = "under the path budget, a child's list on 65 to 128 units built from the first word's clash test alone"
 
   [[target.mutant]]
   id = "the-progress-array-is-not-written"
@@ -25144,27 +25162,51 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-full-pass-does-not-record-its-point"
-  find = "        pf[u] = pi[u]"
-  replace = "        pass"
+  find = "                for q in range(m):\n                    pf[ul[q]] = pit[ul[q]]\n"
+  replace = "                pass\n"
   models = "the stored reduced costs measured at one point and the movement from another, so the skip bound does not bound the change"
 
   [[target.mutant]]
   id = "the-active-list-holds-only-negative-groups"
-  find = "        if rc < delta:\n            act[na] = i"
-  replace = "        if rc < 0.0:\n            act[na] = i"
+  find = "        actj[na] = j\n        na += np.int64(rc < delta)\n"
+  replace = "        actj[na] = j\n        na += np.int64(rc < 0.0)\n"
   models = "groups with a reduced cost between zero and delta left out of the active list, so one that turns negative before the next full pass is never priced"
 
   [[target.mutant]]
   id = "the-cost-term-of-the-rounding-is-dropped"
-  find = "        cmax = max(cmax, abs(clo[j]))"
-  replace = "        pass"
+  find = "        cmax = max(cmax, abs(c))\n        rc = c - s\n"
+  replace = "        rc = c - s\n"
   models = "the rounding margin computed without the groups' cost magnitudes, which dominate it on large levels, so rounding can still flip a skipped group"
 
   [[target.mutant]]
   id = "the-multiplier-term-of-the-rounding-is-dropped"
-  find = "        pimax = max(pimax, abs(pi[u]))"
-  replace = "        pass"
+  find = "            cmax, pfmax = cmax0, ptmax\n"
+  replace = "            cmax, pfmax = cmax0, 0.0\n"
   models = "the rounding margin computed without the multipliers' magnitudes at the full pass, so rounding of that evaluation is not covered"
+
+  [[target.mutant]]
+  id = "the-packed-full-pass-does-not-record-its-point"
+  find = "                for q in range(m):\n                    pf[q] = pit[q]\n"
+  replace = "                pass\n"
+  models = "in the packed layout, the stored reduced costs measured at one point and the movement from another, so the skip bound does not bound the change"
+
+  [[target.mutant]]
+  id = "the-full-pass-does-not-record-its-s"
+  find = "            sf = sgt\n"
+  replace = "            pass\n"
+  models = "the cardinality row's movement measured from the start's s, not from the full pass the stored reduced costs belong to"
+
+  [[target.mutant]]
+  id = "the-step-drops-the-cost-term-of-the-rounding"
+  find = "            cmax, pfmax = cmax0, ptmax\n"
+  replace = "            cmax, pfmax = 0.0, ptmax\n"
+  models = "the rounding margin computed without the open groups' largest lower cost, which the first pass measured, so rounding of the costs is not covered"
+
+  [[target.mutant]]
+  id = "the-skip-drops-the-trial-point-magnitude"
+  find = "        if _may_skip(W, mf, abs(sgt - sf), delta, cmax, pfmax, sf, ptmax, sgt):"
+  replace = "        if _may_skip(W, mf, abs(sgt - sf), delta, cmax, pfmax, sf, 0.0, sgt):"
+  models = "the rounding margin computed without the trial point's multipliers, so rounding of the evaluation the skip stands in for is not covered"
 
   [[target.mutant]]
   id = "an-invalid-kappa-is-accepted"
@@ -33193,14 +33235,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-first-minimiser-is-not-in-the-support"
-  find = "        if xt[i] != 0.0:\n            sup[ns] = i\n            ns += 1\n            ins[i] = 1\n"
-  replace = "        if False:\n            sup[ns] = i\n            ns += 1\n            ins[i] = 1\n"
+  find = "        if xt[i] != 0.0:\n            sup[ns] = i\n            supj[ns] = opn[o0 + i]\n            ns += 1\n            ins[i] = 1\n"
+  replace = "        if False:\n            sup[ns] = i\n            supj[ns] = opn[o0 + i]\n            ns += 1\n            ins[i] = 1\n"
   models = "the support started empty, so the groups the first pricing takes never enter the residual or the average's update"
 
   [[target.mutant]]
   id = "the-support-never-grows"
-  find = "        ns = _merge_new(sup, ns, newp, nn)\n"
-  replace = "        _merge_new(sup, ns, newp, nn)\n"
+  find = "        ns = _merge_new(sup, supj, ns, newp, nn, opn, o0)\n"
+  replace = "        _merge_new(sup, supj, ns, newp, nn, opn, o0)\n"
   models = "the groups the minimiser takes after the first pricing marked but left out of the list, so the average never takes them"
 
   [[target.mutant]]
@@ -33211,8 +33253,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-marked-position-is-added-again"
-  find = "            if ins[i] == 0:\n                newp[nn] = i\n                nn += 1\n                ins[i] = 1\n        else:\n            xt[i] = 0.0\n    return z, kk - tot, na, cmax, pimax, nn\n"
-  replace = "            if True:\n                newp[nn] = i\n                nn += 1\n                ins[i] = 1\n        else:\n            xt[i] = 0.0\n    return z, kk - tot, na, cmax, pimax, nn\n"
+  find = "            r[memp[j, w]] -= 1.0\n        if ins[i] == 0:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, na, nn\n"
+  replace = "            r[memp[j, w]] -= 1.0\n        if True:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, na, nn\n"
   models = "the marks not consulted when merging, so a position already in the support is listed twice and its average updated twice a step"
 
   [[target.mutant]]
@@ -33247,8 +33289,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-trial-dummy-is-left-as-found"
-  find = "    for u in range(n + 1):\n        pf[u] = pib[u]\n"
-  replace = "    for u in range(n):\n        pf[u] = pib[u]\n"
+  find = "    for u in range(n + 1):\n        pf[u] = pw[u]\n"
+  replace = "    for u in range(n):\n        pf[u] = pw[u]\n"
   models = "the trial point's dummy entry left as the work array held it, so pricing at every trial point subtracts garbage for every padding entry"
 
   [[target.mutant]]
@@ -33265,8 +33307,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-next-residual-is-not-restarted"
-  find = "            norm += v[u] * v[u]\n            vn[u] = 1.0            # the next residual starts from the unit rows' right-hand side\n"
-  replace = "            norm += v[u] * v[u]\n"
+  find = "                norm += v[u] * v[u]\n                vn[u] = 1.0\n"
+  replace = "                norm += v[u] * v[u]\n"
   models = "the next step's residual accumulated onto the array's old contents, not started from the unit rows' right-hand side"
 
   [[target.mutant]]
@@ -33289,26 +33331,26 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-full-pass-lists-no-new-group"
-  find = "            if ins[i] == 0:\n                newp[nn] = i\n                nn += 1\n                ins[i] = 1\n        else:\n            xt[i] = 0.0\n    return z, kk - tot, na, cmax, pimax, nn\n"
-  replace = "            if False:\n                newp[nn] = i\n                nn += 1\n                ins[i] = 1\n        else:\n            xt[i] = 0.0\n    return z, kk - tot, na, cmax, pimax, nn\n"
+  find = "            r[memp[j, w]] -= 1.0\n        if ins[i] == 0:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, na, nn\n"
+  replace = "            r[memp[j, w]] -= 1.0\n        if False:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, na, nn\n"
   models = "the groups a full pass takes for the first time left out of the support, so the average and its residual never take them"
 
   [[target.mutant]]
   id = "an-active-pass-lists-no-new-group"
-  find = "            if ins[i] == 0:\n                newp[nn] = i\n                nn += 1\n                ins[i] = 1\n        else:\n            xt[i] = 0.0\n    return z, kk - tot, nn\n"
-  replace = "            if False:\n                newp[nn] = i\n                nn += 1\n                ins[i] = 1\n        else:\n            xt[i] = 0.0\n    return z, kk - tot, nn\n"
+  find = "            r[memp[j, w]] -= 1.0\n        if ins[i] == 0:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, nn\n"
+  replace = "            r[memp[j, w]] -= 1.0\n        if False:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, nn\n"
   models = "the groups an active pass takes for the first time left out of the support"
 
   [[target.mutant]]
   id = "the-active-row-is-the-position"
-  find = "        j = actj[q]\n"
-  replace = "        j = act[q]\n"
+  find = "        j = actj[q]\n        rc = clo[j] - s\n"
+  replace = "        j = act[q]\n        rc = clo[j] - s\n"
   models = "a listed group's position in the open slice read as its row, which is its row only when the slice starts at row 0 and holds every row in order"
 
   [[target.mutant]]
   id = "the-full-pass-records-the-position-as-the-row"
-  find = "            actj[na] = j\n"
-  replace = "            actj[na] = i\n"
+  find = "        actj[na] = j\n"
+  replace = "        actj[na] = i\n"
   models = "the active list's row recorded as the group's position in the open slice, so later active passes price other groups"
 
   [[target.mutant]]
@@ -33325,14 +33367,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-rounds-run-fixed-rules"
-  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr)\n"
-  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], 0.1, 1.1, 0.66, 20, budget, rcp, Lr)\n"
+  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr, *lay)\n"
+  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], 0.1, 1.1, 0.66, 20, budget, rcp, Lr, *lay)\n"
   models = "the threaded rounds run every task under the papers' rules, so a search on threads bounds its nodes under other rules than the serial tree"
 
   [[target.mutant]]
   id = "the-tree-swaps-the-raise-and-the-cut"
-  find = "                                   lam0, green, red, nred)\n"
-  replace = "                                   lam0, red, green, nred)\n"
+  find = "                                   negp, negv, cc, cm, cx, pic, pos, pak, gen, lam0, green, red, nred)\n"
+  replace = "                                   negp, negv, cc, cm, cx, pic, pos, pak, gen, lam0, red, green, nred)\n"
   models = "the tree hands the step its raise as the cut and its cut as the raise, so the step factor shrinks after a green step and grows after a red run"
 
   [[target.mutant]]
@@ -33681,9 +33723,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-two-word-list-ignores-the-budget"
+  find = "                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0)) & np.int64(rcp[j] < thr)\n"
+  replace = "                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0))\n"
+  models = "the child list on 65 to 128 units built by the clash test alone, the budget computed and never applied to it"
+
+  [[target.mutant]]
+  id = "the-wide-list-ignores-the-budget"
   find = "                        if rcp[j] < thr:\n"
   replace = "                        if True:\n"
-  models = "the child list on more than 64 units built by the clash test alone, the budget applied only where the units fit one word"
+  models = "the child list on more than 128 units built by the clash test alone, the budget applied only where the units fit one or two words"
 
   [[target.mutant]]
   id = "no-skip"
@@ -33711,7 +33759,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-threshold-is-not-rounded"
-  find = "    return _up(tgt - base - s, abs(tgt) + abs(base) + abs(s), 3)\n"
+  find = "    return _up(tgt - base - s, abs(tgt) + abs(base) + abs(s), np.int64(3))\n"
   replace = "    return tgt - base - s\n"
   models = "the threshold's computed difference taken for its exact one, which can sit below it, so a group whose exact budget is just below the target is dropped"
 
@@ -33723,8 +33771,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-rounds-search-without-the-budget"
-  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr)\n"
-  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, False, rcp, Lr)\n"
+  find = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr, *lay)\n"
+  replace = "                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, False, rcp, Lr, *lay)\n"
   models = "the budget checked and handed to the rounds but not to their tasks, so a search on threads does the work of one without it"
 
   [[target.mutant]]
@@ -33768,6 +33816,373 @@ timeout = 900.0
   find = "    if np.isnan(base) or base == np.inf:\n"
   replace = "    if np.isnan(base):\n"
   models = "a base of +inf accepted, a claim that no design exists, which skips every placement"
+
+[[target]]
+name = "pangeo-vtree-packed"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_vtree_packed.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-packed-word-shifts-a-member"
+  find = "        cm[i] = (np.uint64(a0) | (np.uint64(a1) << np.uint64(16)) | (np.uint64(a2) << np.uint64(32))\n"
+  replace = "        cm[i] = (np.uint64(a0) | (np.uint64(a1) << np.uint64(17)) | (np.uint64(a2) << np.uint64(32))\n"
+  models = "a group's second member packed one bit off its field, so every later pass reads another unit's multiplier for it (or the third member's bits)"
+
+  [[target.mutant]]
+  id = "the-full-pass-reads-the-wrong-field"
+  find = "    if nx == 0:\n        for i in range(no):\n            pk = cm[i]\n            rc = (cc[i] - s - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]\n"
+  replace = "    if nx == 0:\n        for i in range(no):\n            pk = cm[i]\n            rc = (cc[i] - s - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(32)) & _M16)]\n"
+  models = "the packed full pass reading the third member's field for the second, so a group's reduced cost subtracts one multiplier twice and another never"
+
+  [[target.mutant]]
+  id = "the-active-pass-reads-the-wrong-field"
+  find = "    if nx == 0:\n        for q in range(na):\n            i = act[q]\n            pk = cm[i]\n            rc = (cc[i] - s - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]\n"
+  replace = "    if nx == 0:\n        for q in range(na):\n            i = act[q]\n            pk = cm[i]\n            rc = (cc[i] - s - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(32)) & _M16)]\n"
+  models = "the packed active pass reading the third member's field for the second"
+
+  [[target.mutant]]
+  id = "a-padded-member-is-a-unit-left"
+  find = "            pos[u] = m\n"
+  replace = "            pos[u] = 0\n"
+  models = "the dummy (and any covered unit) packed as place 0, the first unit left, so a group of fewer than four markets subtracts that unit's multiplier once for each padding entry"
+
+  [[target.mutant]]
+  id = "place-m-keeps-its-old-multiplier"
+  find = "            pos[u] = m\n            pic[u] = 0.0\n"
+  replace = "            pos[u] = m\n"
+  models = "the multipliers by place not cleared, so place m, which stands for the dummy and every covered unit, carries whatever the last node left there instead of +0"
+
+  [[target.mutant]]
+  id = "the-places-start-at-zero"
+  find = "            pic[q] = pib[ul[q]]\n"
+  replace = "            pic[q] = 0.0\n"
+  models = "the multipliers by place started at zero, not at the parent's, so each node's step restarts from the origin"
+
+  [[target.mutant]]
+  id = "the-multipliers-are-not-written-back"
+  find = "    if pak is not None:\n        for q in range(m):\n            pib[ul[q]] = pic[q]\n"
+  replace = "    if False:\n        for q in range(m):\n            pib[ul[q]] = pic[q]\n"
+  models = "the best multipliers left by place, so the node's children start from the parent's start and the general bound reads stale multipliers"
+
+  [[target.mutant]]
+  id = "the-guard-refuses-the-largest-panel"
+  find = "    return bool(n <= PACKED_MAX_UNITS)\n"
+  replace = "    return bool(n < PACKED_MAX_UNITS)\n"
+  models = "the packed layout refused at 65,535 units, where the places 0..65,535 still fit 16 bits"
+
+  [[target.mutant]]
+  id = "the-guard-packs-four-members-alone"
+  find = "    return bool(n <= PACKED_MAX_UNITS)\n"
+  replace = "    return bool(W == 4 and n <= PACKED_MAX_UNITS)\n"
+  models = "the layout of four members alone: every other width takes the general layout, whose tree is a second compile in a process that designs Q = 2 and a larger Q"
+
+  [[target.mutant]]
+  id = "the-guard-admits-17-bit-places"
+  find = "PACKED_MAX_UNITS = 0xFFFF\n"
+  replace = "PACKED_MAX_UNITS = 0x10000\n"
+  models = "a panel of 65,536 units put in the packed layout, where place 65,536 overflows its 16-bit field into the next member's"
+
+  [[target.mutant]]
+  id = "the-packed-bound-drops-a-member"
+  find = "        p3 = pic[np.int64(pk >> np.uint64(48))]\n        rc = rc - p0 - p1 - p2 - p3\n"
+  replace = "        p3 = pic[np.int64(pk >> np.uint64(48))]\n        rc = rc - p0 - p1 - p2\n"
+  models = "the packed node bound subtracting three of a group's four multipliers, so the bound and the reduced-cost fixing read another reduced cost"
+
+  [[target.mutant]]
+  id = "the-packed-bound-drops-a-magnitude"
+  find = "        ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        for k in range(nx):\n"
+  replace = "        ab = ab + abs(p0) + abs(p1) + abs(p2)\n        for k in range(nx):\n"
+  models = "the packed bound's rounding margin missing a member's magnitude, so the margin falls short of the rounding it covers"
+
+  [[target.mutant]]
+  id = "the-packed-bound-drops-the-reduced-cost-slack"
+  find = "        ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        lo = rc - (gw * ab + _ETA)\n"
+  replace = "        ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        lo = rc\n"
+  models = "each group's reduced cost taken at its computed value in the tree's packed node bound, which can sit above the exact one, so a node is pruned or a group fixed out on a bound that does not hold"
+
+  [[target.mutant]]
+  id = "the-packed-bound-drops-its-slack"
+  find = "        ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA\n    return L - slack\n"
+  replace = "        ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA\n    return L\n"
+  models = "the tree's packed node bound returned without its rounding subtracted, above the exact Lagrangian on ill-conditioned costs"
+
+  [[target.mutant]]
+  id = "the-packed-bound-drops-the-cardinality-term"
+  find = "        ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n"
+  replace = "        ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + s2\n"
+  models = "the cardinality row's term left out of the tree's packed node bound, below the Lagrangian the multipliers give"
+
+  [[target.mutant]]
+  id = "the-packed-bound-adds-every-reduced-cost"
+  find = "            ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n"
+  replace = "            ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < np.inf\n"
+  models = "the packed bound adding the positive lower ends too, which the Lagrangian's box minimiser leaves at zero, so the bound sits above the Lagrangian"
+
+  [[target.mutant]]
+  id = "the-general-bound-drops-the-reduced-cost-slack"
+  find = "            ab += abs(pi[u])\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n"
+  replace = "            ab += abs(pi[u])\n        lo = rc\n        rcl[i] = lo\n        neg = lo < 0.0\n"
+  models = "each group's reduced cost taken at its computed value in the tree's general node bound (Q = 3), which can sit above the exact one"
+
+  [[target.mutant]]
+  id = "the-general-bound-drops-its-slack"
+  find = "            ab += abs(pi[u])\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA\n    return L - slack\n"
+  replace = "            ab += abs(pi[u])\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA\n    return L\n"
+  models = "the tree's general node bound (Q = 3) returned without its rounding subtracted"
+
+  [[target.mutant]]
+  id = "the-general-bound-drops-the-cardinality-term"
+  find = "            ab += abs(pi[u])\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + sk + s2\n"
+  replace = "            ab += abs(pi[u])\n        lo = rc - (gw * ab + _ETA)\n        rcl[i] = lo\n        neg = lo < 0.0\n        s2 = s2 + lo if neg else s2\n        a2 = a2 - lo if neg else a2\n    sk = s * kk\n    L = s1 + s2\n"
+  models = "the cardinality row's term left out of the tree's general node bound (Q = 3)"
+
+  [[target.mutant]]
+  id = "the-packed-residual-drops-a-member"
+  find = "            _take(cm, cx, i, nx, r, xi)\n"
+  replace = "            _take(cm, cx, i, 0, r, xi)\n"
+  models = "the residual of the average reads a group's first word alone, so past four members it misses the fifth and later members and the step moves along a wrong direction"
+
+  [[target.mutant]]
+  id = "the-packed-average-update-drops-a-member"
+  find = "                    _take(cm, cx, i, cx.shape[1], vn, xi)\n"
+  replace = "                    _take(cm, cx, i, 0, vn, xi)\n"
+  models = "the update of the average's residual reads a group's first word alone, so past four members the residual the next step reads is wrong"
+
+  [[target.mutant]]
+  id = "the-packed-full-pass-drops-a-member-of-the-residual"
+  find = "        _take(cm, cx, i, nx, r, 1.0)\n        if ins[i] == 0:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, na, nn\n"
+  replace = "        _take(cm, cx, i, 0, r, 1.0)\n        if ins[i] == 0:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, na, nn\n"
+  models = "the full pass's residual reads a taken group's first word alone, so past four members the subgradient misses its later members"
+
+  [[target.mutant]]
+  id = "the-packed-active-pass-drops-a-member-of-the-residual"
+  find = "        _take(cm, cx, i, nx, r, 1.0)\n        if ins[i] == 0:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, nn\n"
+  replace = "        _take(cm, cx, i, 0, r, 1.0)\n        if ins[i] == 0:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, nn\n"
+  models = "the active pass's residual reads a taken group's first word alone, so past four members the subgradient misses its later members"
+
+  [[target.mutant]]
+  id = "a-packed-full-pass-lists-no-new-group"
+  find = "        _take(cm, cx, i, nx, r, 1.0)\n        if ins[i] == 0:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, na, nn\n"
+  replace = "        _take(cm, cx, i, nx, r, 1.0)\n        if False:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, na, nn\n"
+  models = "the groups a packed full pass takes for the first time left out of the support"
+
+  [[target.mutant]]
+  id = "a-packed-active-pass-lists-no-new-group"
+  find = "        _take(cm, cx, i, nx, r, 1.0)\n        if ins[i] == 0:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, nn\n"
+  replace = "        _take(cm, cx, i, nx, r, 1.0)\n        if False:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, nn\n"
+  models = "the groups a packed active pass takes for the first time left out of the support"
+
+  [[target.mutant]]
+  id = "a-packed-marked-position-is-added-again"
+  find = "        _take(cm, cx, i, nx, r, 1.0)\n        if ins[i] == 0:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, na, nn\n"
+  replace = "        _take(cm, cx, i, nx, r, 1.0)\n        if True:\n            newp[nn] = i\n            nn += 1\n            ins[i] = 1\n    return z, kk - tot, na, nn\n"
+  models = "the marks not consulted in the packed full pass, so a position already in the support is listed twice"
+
+  [[target.mutant]]
+  id = "the-packed-active-list-holds-only-negative-groups"
+  find = "    if nx == 0:\n        for i in range(no):\n            pk = cm[i]\n            rc = (cc[i] - s - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]\n                  - pi[np.int64((pk >> np.uint64(32)) & _M16)] - pi[np.int64(pk >> np.uint64(48))])\n            act[na] = i\n            na += np.int64(rc < delta)\n"
+  replace = "    if nx == 0:\n        for i in range(no):\n            pk = cm[i]\n            rc = (cc[i] - s - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]\n                  - pi[np.int64((pk >> np.uint64(32)) & _M16)] - pi[np.int64(pk >> np.uint64(48))])\n            act[na] = i\n            na += np.int64(rc < 0.0)\n"
+  models = "groups with a reduced cost between zero and delta left out of the packed active list, so one that turns negative before the next full pass is never priced"
+
+  [[target.mutant]]
+  id = "the-packed-cost-term-of-the-rounding-is-dropped"
+  find = "            cmax = max(cmax, abs(c))\n            rc = c - s - pic[a0] - pic[a1] - pic[a2] - pic[a3]\n"
+  replace = "            rc = c - s - pic[a0] - pic[a1] - pic[a2] - pic[a3]\n"
+  models = "the packed rounding margin computed without the groups' cost magnitudes, so rounding can flip a skipped group"
+
+  [[target.mutant]]
+  id = "the-packed-full-pass-does-not-record-its-point"
+  find = "                for q in range(m):\n                    pf[q] = pit[q]\n"
+  replace = "                pass\n"
+  models = "the stored reduced costs measured at one point and the movement from another in the packed layout, so the skip bound does not bound the change"
+
+  [[target.mutant]]
+  id = "the-packed-next-residual-is-not-restarted"
+  find = "                norm += v[q] * v[q]\n                vn[q] = 1.0        # the next residual starts from the unit rows' right-hand side\n"
+  replace = "                norm += v[q] * v[q]\n"
+  models = "the next step's residual accumulated onto the packed array's old contents, not started from the unit rows' right-hand side"
+
+  [[target.mutant]]
+  id = "the-packed-green-test-reads-the-wrong-product"
+  find = "                d += v[q] * r1[q]\n"
+  replace = "                d += v[q] * dd\n"
+  models = "the green step's test reading v'(r1 - v), not v'r1, in the packed layout"
+
+  [[target.mutant]]
+  id = "the-packed-trial-point-is-not-kept"
+  find = "                pic[q] = pit[q]\n"
+  replace = "                pass\n"
+  models = "a green step's trial point not kept as the best in the packed layout, so the step never moves its centre"
+
+  [[target.mutant]]
+  id = "the-general-active-row-is-the-position-when-taken"
+  find = "        j = actj[q]\n        z += negv[t]\n"
+  replace = "        j = act[q]\n        z += negv[t]\n"
+  models = "a listed group's position read as its row when the active pass takes it, so the minimiser's residual subtracts another group's members"
+
+  [[target.mutant]]
+  id = "the-tree-bounds-every-node-in-the-general-layout"
+  find = "        if pak is not None:\n            L = _bound_packed(cc, cm, cx, nopen[d], pic, s_out, mu, n, kk, rcl, memp.shape[1])\n        if gen is not None:\n            L = _bound_fast(memp, clo, buf, off[d], nopen[d], pib, s_out, ul, mu, n, kk, rcl)\n"
+  replace = "        L = _bound_fast(memp, clo, buf, off[d], nopen[d], pib, s_out, ul, mu, n, kk, rcl)\n"
+  models = "the tree bounding every node of four-member groups with the general bound, the slower of two forms that give the same bound bit for bit (the general bound reads pib, which the packed step writes back by unit), and compiling the general bound into the packed tree"
+
+  [[target.mutant]]
+  id = "the-tree-never-packs"
+  find = "    return (1, None) if _packs(W, n) else (None, 1)\n"
+  replace = "    return (None, 1)\n"
+  models = "the tree running every four-member step and bound in the general layout, about half as fast, with iterates and bounds the same bit for bit"
+
+  [[target.mutant]]
+  id = "the-tree-packs-every-width"
+  find = "    return (1, None) if _packs(W, n) else (None, 1)\n"
+  replace = "    return (1, None)\n"
+  models = "the tree handed the packed layout at any number of members, so a group of two or six members is read as four places of one word"
+
+  [[target.mutant]]
+  id = "a-layout-site-compiles-the-general-step-into-the-packed-tree"
+  find = "        vs = _resid_packed(cm, cx, sup, ns, xbar, m, kk, v)\n    if gen is not None:\n"
+  replace = "        vs = _resid_packed(cm, cx, sup, ns, xbar, m, kk, v)\n    else:\n"
+  models = "a layout site written as if and else on the packed token: the else is not pruned when the token is typed int, so the tree of four members compiles the general residual pass beside the packed one, with the same output"
+
+  [[target.mutant]]
+  id = "a-layout-site-compiles-the-packed-bound-into-the-general-tree"
+  find = "        if pak is not None:\n            L = _bound_packed("
+  replace = "        if gen is None:\n            L = _bound_packed("
+  models = "a layout site that tests the other token for None: the test is not pruned when that token is typed int, so the tree of six members compiles the packed bound, with the same output"
+
+  [[target.mutant]]
+  id = "a-counter-reaches-a-helper-as-a-literal"
+  find = "    ns = np.int64(0)\n"
+  replace = "    ns = 0\n"
+  models = "the support count started at the integer literal 0, so the residual and merge passes it is handed to compile a second specialization for the literal type"
+
+  [[target.mutant]]
+  id = "a-constant-reaches-gamma-as-a-literal"
+  find = "        tot = tot - (_gam(np.int64(2)) * abs(tot) + _ETA)\n"
+  replace = "        tot = tot - (_gam(2) * abs(tot) + _ETA)\n"
+  models = "a rounding constant handed to _gam as the integer literal 2, so the search compiles _gam a second time for the literal type"
+
+  [[target.mutant]]
+  id = "the-full-pass-skips-the-further-words"
+  find = "            for k in range(nx):\n                pk = cx[i, k]\n                rc = (rc - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]\n                      - pi[np.int64((pk >> np.uint64(32)) & _M16)] - pi[np.int64(pk >> np.uint64(48))])\n            act[na] = i\n"
+  replace = "            act[na] = i\n"
+  models = "the full pass prices a group past four members on its first four places alone, so its reduced cost leaves out the multipliers of its later members"
+
+  [[target.mutant]]
+  id = "the-active-pass-skips-the-further-words"
+  find = "            for k in range(nx):\n                pk = cx[i, k]\n                rc = (rc - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]\n                      - pi[np.int64((pk >> np.uint64(32)) & _M16)] - pi[np.int64(pk >> np.uint64(48))])\n            neg = rc < 0.0\n"
+  replace = "            neg = rc < 0.0\n"
+  models = "the active pass prices a group past four members on its first four places alone"
+
+  [[target.mutant]]
+  id = "the-full-pass-reads-a-further-word-in-the-wrong-field"
+  find = "            for k in range(nx):\n                pk = cx[i, k]\n                rc = (rc - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]\n                      - pi[np.int64((pk >> np.uint64(32)) & _M16)] - pi[np.int64(pk >> np.uint64(48))])\n            act[na] = i\n"
+  replace = "            for k in range(nx):\n                pk = cx[i, k]\n                rc = (rc - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(32)) & _M16)]\n                      - pi[np.int64((pk >> np.uint64(32)) & _M16)] - pi[np.int64(pk >> np.uint64(48))])\n            act[na] = i\n"
+  models = "the full pass reads a further word's second place from its third field, another unit's multiplier"
+
+  [[target.mutant]]
+  id = "the-read-back-drops-a-member"
+  find = "    r[np.int64(pk >> np.uint64(48))] -= x\n    for k in range(nx):\n"
+  replace = "    for k in range(nx):\n"
+  models = "the read-back skips a group's fourth place, so every residual update and the average's residual miss a member"
+
+  [[target.mutant]]
+  id = "the-read-back-skips-the-further-words"
+  find = "    for k in range(nx):\n        pk = cx[i, k]\n        r[np.int64(pk & _M16)] -= x\n"
+  replace = "    for k in range(0):\n        pk = cx[i, k]\n        r[np.int64(pk & _M16)] -= x\n"
+  models = "the read-back stops at a group's first word, so past four members every residual misses the later members"
+
+  [[target.mutant]]
+  id = "the-read-back-reads-the-first-word-again"
+  find = "        pk = cx[i, k]\n        r[np.int64(pk & _M16)] -= x\n"
+  replace = "        pk = cm[i]\n        r[np.int64(pk & _M16)] -= x\n"
+  models = "the read-back subtracts at the first word's places once for each further word, in place of the further places"
+
+  [[target.mutant]]
+  id = "the-read-back-drops-a-member-of-a-further-word"
+  find = "        r[np.int64((pk >> np.uint64(32)) & _M16)] -= x\n        r[np.int64(pk >> np.uint64(48))] -= x\n"
+  replace = "        r[np.int64((pk >> np.uint64(32)) & _M16)] -= x\n"
+  models = "the read-back skips the last place of each further word: the eighth member of a group of eight"
+
+  [[target.mutant]]
+  id = "the-first-pricing-pads-with-place-zero"
+  find = "                    a = pos[memp[j, w]] if w < W else m\n"
+  replace = "                    a = pos[memp[j, w]] if w < W else 0\n"
+  models = "a slot past the groups' width holds place 0, a unit left, so a group is priced and read back with that unit's multiplier as an extra member"
+
+  [[target.mutant]]
+  id = "the-first-pricing-builds-the-first-word-alone"
+  find = "            for k in range(nx + 1):\n"
+  replace = "            for k in range(1):\n"
+  models = "the first pricing packs a group's first four places alone and leaves the further words as the last node wrote them"
+
+  [[target.mutant]]
+  id = "the-first-pricing-shifts-a-field"
+  find = "                    pk |= np.uint64(a) << np.uint64(16 * t)\n"
+  replace = "                    pk |= np.uint64(a) << np.uint64(15 * t)\n"
+  models = "the general packing puts each place one bit per field off its field, so every later pass reads other units"
+
+  [[target.mutant]]
+  id = "the-first-pricing-writes-the-second-word-to-the-first"
+  find = "                if k == 0:\n                    cm[i] = pk\n"
+  replace = "                if k <= 1:\n                    cm[i] = pk\n"
+  models = "the first further word overwrites the first word, so the first four places are lost"
+
+  [[target.mutant]]
+  id = "the-first-pricing-prices-the-first-word-alone"
+  find = "                    rc -= pic[a]\n"
+  replace = "                    rc -= pic[a] if k == 0 else 0.0\n"
+  models = "the first pricing leaves the later members out of a wide group's reduced cost, while the words hold them"
+
+  [[target.mutant]]
+  id = "the-first-pricing-drops-the-cost-term-of-the-rounding-past-four-members"
+  find = "            cmax = max(cmax, abs(c))\n            neg = rc < 0.0\n"
+  replace = "            neg = rc < 0.0\n"
+  models = "the largest cost magnitude is not recorded for groups of other than four members, so the skip test's rounding margin leaves out the cost term"
+
+  [[target.mutant]]
+  id = "the-packed-bound-skips-the-further-words"
+  find = "        for k in range(nx):\n            pk = cx[i, k]\n            p0 = pic[np.int64(pk & _M16)]\n"
+  replace = "        for k in range(0):\n            pk = cx[i, k]\n            p0 = pic[np.int64(pk & _M16)]\n"
+  models = "the bound prices a group past four members on its first four places alone, so its lower ends are those of smaller groups and the bound is not a bound"
+
+  [[target.mutant]]
+  id = "the-packed-bound-drops-a-member-of-a-further-word"
+  find = "            rc = rc - p0 - p1 - p2 - p3\n"
+  replace = "            rc = rc - p0 - p1 - p2\n"
+  models = "the bound leaves out the last place of each further word"
+
+  [[target.mutant]]
+  id = "the-packed-bound-drops-a-magnitude-of-a-further-word"
+  find = "            ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)\n"
+  replace = "            ab = ab + abs(p0) + abs(p1) + abs(p2)\n"
+  models = "the rounding margin of a wide group leaves out the magnitude of a further word's last multiplier"
+
+  [[target.mutant]]
+  id = "the-packed-bound-takes-four-members-rounding"
+  find = "    nx = cx.shape[1]\n    gw = _gam(W + 6)\n"
+  replace = "    nx = cx.shape[1]\n    gw = _gam(np.int64(4 + 6))\n"
+  models = "the packed bound takes the rounding constant of four members at every width, so a wider group's lower end is rounded by too little and the bound can exceed the exact one's rounding guarantee"
+
+  [[target.mutant]]
+  id = "the-tree-bounds-with-four-members-rounding"
+  find = "            L = _bound_packed(cc, cm, cx, nopen[d], pic, s_out, mu, n, kk, rcl, memp.shape[1])\n"
+  replace = "            L = _bound_packed(cc, cm, cx, nopen[d], pic, s_out, mu, n, kk, rcl, np.int64(4))\n"
+  models = "the tree hands the bound the width of four members whatever the groups' width"
+
+  [[target.mutant]]
+  id = "the-tree-allocates-a-word-too-many"
+  find = "    cx = np.empty((C, max(memp.shape[1] - 1, 0) // 4), dtype=np.uint64)"
+  replace = "    cx = np.empty((C, memp.shape[1] // 4), dtype=np.uint64)"
+  models = "a further word at four (or eight, twelve) members, which the four-member pricing never writes, so later passes read whatever the memory held"
+
+  [[target.mutant]]
+  id = "the-tree-allocates-a-word-too-few"
+  find = "    cx = np.empty((C, max(memp.shape[1] - 1, 0) // 4), dtype=np.uint64)"
+  replace = "    cx = np.empty((C, max(memp.shape[1] - 2, 0) // 4), dtype=np.uint64)"
+  models = "no word for the fifth (or ninth) member: a group of five or nine members loses its last place"
+
 
 [[target]]
 name = "pangeo-columns-budget"

@@ -85,6 +85,36 @@ End to end (:func:`.columns.solve_exact`, five runs each, alternating), the same
 twelve arms, in 0.57 to 1.01 of the time in medians; the arm at 1.01 (seasonal, 36 markets, Q = 3) spends 0.1 s
 of its 9 s in the proof, which the new tree cut to 0.08 s, and the rest in code these changes leave as it was.
 
+Packed layout. A step reads each open group's cost and members at every pass. With at most 65,535 units
+(:func:`_packs`), a node's first pricing copies each open group's lower cost to one array and its members, each as
+its unit's place among the units left (16 bits; the dummy and any covered unit take place m, the count of units
+left, whose multiplier is +0), four places to a 64-bit word: the first four to one array, the places past the
+fourth to a second array of ``(W - 1) // 4`` words a group, W the groups' width. A slot past a group's last member
+holds place m, so every group is read as a full row of W places, and a member it lacks subtracts +0, which leaves
+the sum as it was. Every later pass of the node, the bound included (:func:`_bound_packed`), reads a group from
+those entries, in position order, with the multipliers and residuals indexed by place. In either layout the pass
+over the groups writes each reduced cost by select and adds the negative ones after it (:func:`_price_full`). The
+terms and their order are those of the step before, so the iterates and the bound are the same, bit for bit
+(:func:`_volume`). At Q = 2 the four places fill the first word, and each pass runs its four-member loop
+(``nx == 0``). The layout is chosen before the tree is compiled (:func:`_layout`): every width takes the packed
+passes alone, so one compiled tree serves every Q, and only a panel of more than 65,535 units compiles the general
+passes. On the twelve Phase 3c bench arms end to end (:func:`.columns.solve_exact`, warm, three processes an arm and
+five rounds each, the two builds alternating in each process), the design ran at 0.59 to 0.97 of the step before's time
+on the seven Q = 2 arms and 0.90 to 0.995 on the five Q = 3 arms (paired medians), with the same design on every arm.
+The whole design (through the estimator) took 241.5 s against 456.2 s on the 120-market seasonal arm (Q = 2,
+k = 30) and 214.7 s against 393.4 s on a 90-market one, with every stage's nodes and work the same. Proving from the
+optimum, the packed reads took 0.66 to 0.89 of the general layout's time on the five Q = 3 arms, and the 52-market
+arm's final proof (Q = 3, 453,405 nodes) 32.3 to 39.9 s against 44.0 to 52.1 s (three interleaved runs). A layout
+of four members alone ran Q = 2 proofs in 0.83 to 0.99 of this one's time and compiled a second tree for any other
+width. On an empty numba cache the first search over a 16-market pool compiled in 10.10 s against 10.16 s for the
+step before at Q = 2 and 10.09 s against 9.69 s at Q = 3 (medians of eight paired runs; the medians of the paired
+differences, +0.26 s and +0.27 s, lie inside 95% bootstrap intervals of -1.28 to +1.20 s and -0.18 to +1.66 s); in a
+process that designs Q = 2 and then a larger Q, as automatic Q does, the second search compiles nothing. A whole
+first solve compiles more: :func:`_volume` took 2.7 to 3.1 s against 2.0 to 2.1 s, most of the difference in numba's
+lowering (1.0 to 1.2 s against 0.55 to 0.58 s), and on the twelve bench arms the first solve on an empty cache took a
+median 0.9 s longer (48 paired runs, 95% bootstrap interval 0.6 to 1.6 s; 10 of the 12 arms slower). The cache keeps
+the compiled tree on disk, so a process pays this once after an install.
+
 Reduced-cost fixing at every node. A group with :math:`\\bar c_G > 0` enters a completion only by raising its cost
 to at least :math:`L + \\bar c_G`, so where that reaches the incumbent the group is dropped for the node's subtree
 (Nemhauser and Wolsey, "Integer and Combinatorial Optimization", Wiley, 1988, section II.1.4): the root's elimination
@@ -307,7 +337,13 @@ _ETA = 2.0 ** -1074
 
 @njit(cache=_CACHE)
 def _gam(m):  # pragma: no cover - compiled; checked through _bound_low
-    """gamma_m = m u / (1 - m u), inflated past its own rounding (:func:`.cover._gamma`)."""
+    """gamma_m = m u / (1 - m u), inflated past its own rounding (:func:`.cover._gamma`).
+
+    Callers pass a constant ``m`` as ``np.int64``, and start the counters they hand to compiled helpers at
+    ``np.int64(0)``: an integer literal reaches a compiled function typed as that literal, and numba compiles a
+    specialization for it beside the one for ``int64``, so one search compiled ``_gam`` five times and five other
+    helpers twice.
+    """
     return m * _U / (1.0 - m * _U) * (1.0 + 4.0 * _U)
 
 
@@ -420,24 +456,373 @@ def _units_left(uncm, n, ul):  # pragma: no cover - compiled; tested directly
 
 
 @njit(cache=_CACHE)
-def _price(memp, clo, opn, o0, no, pi, s, ul, m, kk, xt):  # pragma: no cover - compiled; tested directly
-    """z(pi, s) over the open groups ``opn[o0:o0+no]`` and the box minimiser xt (1 where the reduced cost is
-    negative), the members padded with the dummy unit (:func:`_padded`) and ``ul[:m]`` the units left."""
+def _price_first(memp, clo, opn, o0, no, pi, s, ul, m, kk, xt, negv):  # pragma: no cover - compiled
+    """z(pi, s) over the open groups ``opn[o0:o0+no]``, the box minimiser in ``xt`` (1 where the reduced cost is
+    negative), and the largest |clo| of those groups (the cmax of every full pass of the call). The pass over the
+    groups has no branch on the data: it writes each reduced cost to ``negv[ng]`` and counts it there only when it
+    is negative; the second pass adds those to z in position order, after the units' multipliers, the terms and
+    order of the pass that adds each negative reduced cost as it meets it."""
     z = s * kk
     for q in range(m):
         z += pi[ul[q]]
     W = memp.shape[1]
+    cmax = 0.0
+    ng = 0
+    for i in range(no):
+        j = opn[o0 + i]
+        c = clo[j]
+        cmax = max(cmax, abs(c))
+        rc = c - s
+        for w in range(W):
+            rc -= pi[memp[j, w]]
+        neg = rc < 0.0
+        negv[ng] = rc
+        ng += np.int64(neg)
+        xt[i] = 1.0 if neg else 0.0
+    for q in range(ng):
+        z += negv[q]
+    return z, cmax
+
+
+@njit(cache=_CACHE)
+def _price_full(memp, clo, opn, o0, no, pi, s, z0, kk, xt, r, act, actj, delta, ins, newp, negp,
+                 negv):  # pragma: no cover - compiled
+    """A full pricing pass at (pi, s): returns z, kk - sum xt, the length of the active list (the positions in
+    ``act`` and rows in ``actj`` of the groups whose reduced cost is below ``delta``) and the number of positions
+    the minimiser takes for the first time (in ``newp``, marked in ``ins``). z starts from ``z0``, the units' part
+    the trial loop formed (s kk, then each unit's multiplier in order), and ``r`` comes in at 1 on the units left;
+    each group the minimiser takes subtracts 1 at its members. Both passes over the groups write by select, the
+    second over the negative reduced costs only, in position order."""
+    W = memp.shape[1]
+    na = np.int64(0)
+    ng = 0
     for i in range(no):
         j = opn[o0 + i]
         rc = clo[j] - s
         for w in range(W):
             rc -= pi[memp[j, w]]
-        if rc < 0.0:
-            z += rc
-            xt[i] = 1.0
-        else:
-            xt[i] = 0.0
-    return z
+        act[na] = i
+        actj[na] = j
+        na += np.int64(rc < delta)
+        neg = rc < 0.0
+        negp[ng] = i
+        negv[ng] = rc
+        ng += np.int64(neg)
+        xt[i] = 1.0 if neg else 0.0
+    z = z0
+    tot = 0.0
+    nn = 0
+    for q in range(ng):
+        i = negp[q]
+        z += negv[q]
+        tot += 1.0
+        j = opn[o0 + i]
+        for w in range(W):
+            r[memp[j, w]] -= 1.0
+        if ins[i] == 0:
+            newp[nn] = i
+            nn += 1
+            ins[i] = 1
+    return z, kk - tot, na, nn
+
+
+@njit(cache=_CACHE)
+def _price_act(memp, clo, na, pi, s, z0, kk, xt, r, act, actj, ins, newp, negp,
+                negv):  # pragma: no cover - compiled
+    """A pricing pass over the active list ``act[:na]`` (rows in ``actj``), as :func:`_price_full` prices every
+    open group; returns z, kk - sum xt and the number of positions taken for the first time."""
+    W = memp.shape[1]
+    ng = 0
+    for q in range(na):
+        i = act[q]
+        j = actj[q]
+        rc = clo[j] - s
+        for w in range(W):
+            rc -= pi[memp[j, w]]
+        neg = rc < 0.0
+        negp[ng] = q
+        negv[ng] = rc
+        ng += np.int64(neg)
+        xt[i] = 1.0 if neg else 0.0
+    z = z0
+    tot = 0.0
+    nn = 0
+    for t in range(ng):
+        q = negp[t]
+        i = act[q]
+        j = actj[q]
+        z += negv[t]
+        tot += 1.0
+        for w in range(W):
+            r[memp[j, w]] -= 1.0
+        if ins[i] == 0:
+            newp[nn] = i
+            nn += 1
+            ins[i] = 1
+    return z, kk - tot, nn
+
+
+#: The most units the packed layout of the volume step holds (:func:`_packs`). A member is packed as its unit's
+#: place among the units left, at most m <= n (m is the place of every covered unit, of the dummy and of each slot
+#: past the groups' width), in 16 bits.
+PACKED_MAX_UNITS = 0xFFFF
+_M16 = np.uint64(0xFFFF)
+
+
+def _packs(W, n) -> bool:
+    """Whether the volume step runs in the packed layout (:func:`_volume`) for groups of width ``W`` over ``n``
+    units: at most :data:`PACKED_MAX_UNITS` units, so that every place fits 16 bits and four places one 64-bit word.
+    Every width packs, the first four places to one word and the rest four to a word, so the width does not decide
+    the layout and one compiled tree serves every Q (:func:`_layout`)."""
+    return bool(n <= PACKED_MAX_UNITS)
+
+
+def _layout(W, n):
+    """The layout tokens ``(pak, gen)`` that :func:`_tree` and :func:`_volume` take: ``(1, None)`` for the packed
+    layout (:func:`_packs`), ``(None, 1)`` for the general one.
+
+    The token of the layout not taken is None. Numba compiles a function once for each tuple of argument types, and
+    before typing it removes a branch whose test is ``x is not None`` on an argument typed None (its dead-branch
+    pruning, ``numba.core.analysis.dead_branch_prune``, as of numba 0.68). Each layout's code sits under
+    ``if pak is not None`` or ``if gen is not None``, so a tree of at most 65,535 units is compiled with the packed
+    passes alone and a larger one with the general passes alone. A runtime flag would compile both into every tree,
+    and the first search on an empty cache would pay for both. Every width takes the same layout and the same
+    argument types, so trees of every width share one compiled tree: a process that designs Q = 2 and a larger Q,
+    as automatic Q does, compiles the tree once."""
+    return (1, None) if _packs(W, n) else (None, 1)
+
+
+@njit(cache=_CACHE)
+def _price_full_packed(cc, cm, cx, no, pi, s, z0, kk, xt, r, act, delta, ins, newp, negp, negv):  # pragma: no cover
+    """:func:`_price_full` in the packed layout (:func:`_volume`): a group is its lower cost ``cc[i]``, its first
+    four places in the word ``cm[i]`` and any further places four to a word in ``cx[i]``, and ``pi`` and ``r`` are
+    indexed by place; the active list holds positions only. The members are subtracted in the order of the general
+    pass; a slot past the group's width holds place m, whose multiplier is +0."""
+    nx = cx.shape[1]
+    na = np.int64(0)
+    ng = 0
+    if nx == 0:
+        for i in range(no):
+            pk = cm[i]
+            rc = (cc[i] - s - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]
+                  - pi[np.int64((pk >> np.uint64(32)) & _M16)] - pi[np.int64(pk >> np.uint64(48))])
+            act[na] = i
+            na += np.int64(rc < delta)
+            neg = rc < 0.0
+            negp[ng] = i
+            negv[ng] = rc
+            ng += np.int64(neg)
+            xt[i] = 1.0 if neg else 0.0
+    else:
+        for i in range(no):
+            pk = cm[i]
+            rc = (cc[i] - s - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]
+                  - pi[np.int64((pk >> np.uint64(32)) & _M16)] - pi[np.int64(pk >> np.uint64(48))])
+            for k in range(nx):
+                pk = cx[i, k]
+                rc = (rc - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]
+                      - pi[np.int64((pk >> np.uint64(32)) & _M16)] - pi[np.int64(pk >> np.uint64(48))])
+            act[na] = i
+            na += np.int64(rc < delta)
+            neg = rc < 0.0
+            negp[ng] = i
+            negv[ng] = rc
+            ng += np.int64(neg)
+            xt[i] = 1.0 if neg else 0.0
+    z = z0
+    tot = 0.0
+    nn = 0
+    for q in range(ng):
+        i = negp[q]
+        z += negv[q]
+        tot += 1.0
+        _take(cm, cx, i, nx, r, 1.0)
+        if ins[i] == 0:
+            newp[nn] = i
+            nn += 1
+            ins[i] = 1
+    return z, kk - tot, na, nn
+
+
+@njit(cache=_CACHE)
+def _price_act_packed(cc, cm, cx, na, pi, s, z0, kk, xt, r, act, ins, newp, negp, negv):  # pragma: no cover
+    """:func:`_price_act` in the packed layout, over the positions ``act[:na]``."""
+    nx = cx.shape[1]
+    ng = 0
+    if nx == 0:
+        for q in range(na):
+            i = act[q]
+            pk = cm[i]
+            rc = (cc[i] - s - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]
+                  - pi[np.int64((pk >> np.uint64(32)) & _M16)] - pi[np.int64(pk >> np.uint64(48))])
+            neg = rc < 0.0
+            negp[ng] = i
+            negv[ng] = rc
+            ng += np.int64(neg)
+            xt[i] = 1.0 if neg else 0.0
+    else:
+        for q in range(na):
+            i = act[q]
+            pk = cm[i]
+            rc = (cc[i] - s - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]
+                  - pi[np.int64((pk >> np.uint64(32)) & _M16)] - pi[np.int64(pk >> np.uint64(48))])
+            for k in range(nx):
+                pk = cx[i, k]
+                rc = (rc - pi[np.int64(pk & _M16)] - pi[np.int64((pk >> np.uint64(16)) & _M16)]
+                      - pi[np.int64((pk >> np.uint64(32)) & _M16)] - pi[np.int64(pk >> np.uint64(48))])
+            neg = rc < 0.0
+            negp[ng] = i
+            negv[ng] = rc
+            ng += np.int64(neg)
+            xt[i] = 1.0 if neg else 0.0
+    z = z0
+    tot = 0.0
+    nn = 0
+    for t in range(ng):
+        i = negp[t]
+        z += negv[t]
+        tot += 1.0
+        _take(cm, cx, i, nx, r, 1.0)
+        if ins[i] == 0:
+            newp[nn] = i
+            nn += 1
+            ins[i] = 1
+    return z, kk - tot, nn
+
+
+@njit(cache=_CACHE, inline="always")
+def _take(cm, cx, i, nx, r, x):  # pragma: no cover - compiled
+    """Subtracts ``x`` from ``r`` at each of group ``i``'s places, in slot order, a pad slot's at place m (which
+    nothing reads). Inlined into each caller in numba's IR (``inline="always"``): as a call, which LLVM did not
+    inline, it made the Q = 2 step 1.30 to 1.51 times as slow on six arms; inlined, the step runs at the speed of
+    the subtractions written out."""
+    pk = cm[i]
+    r[np.int64(pk & _M16)] -= x
+    r[np.int64((pk >> np.uint64(16)) & _M16)] -= x
+    r[np.int64((pk >> np.uint64(32)) & _M16)] -= x
+    r[np.int64(pk >> np.uint64(48))] -= x
+    for k in range(nx):
+        pk = cx[i, k]
+        r[np.int64(pk & _M16)] -= x
+        r[np.int64((pk >> np.uint64(16)) & _M16)] -= x
+        r[np.int64((pk >> np.uint64(32)) & _M16)] -= x
+        r[np.int64(pk >> np.uint64(48))] -= x
+
+
+@njit(cache=_CACHE)
+def _price_first_packed(memp, clo, opn, o0, no, pic, s, m, kk, xt, negv, cc, cm, cx, pos):  # pragma: no cover
+    """:func:`_price_first` in the packed layout, which it builds: writes each open group's lower cost to ``cc``,
+    its members' places (``pos``, m for a covered unit and for the dummy) 16 bits each, the first four to ``cm`` and
+    the rest four to a word to ``cx`` (a slot past the width holds m), and prices at the multipliers by place
+    (``pic``, +0 at place m)."""
+    W = memp.shape[1]
+    nx = cx.shape[1]
+    z = s * kk
+    for q in range(m):
+        z += pic[q]
+    cmax = 0.0
+    ng = 0
+    if W == 4:
+        for i in range(no):
+            j = opn[o0 + i]
+            c = clo[j]
+            cc[i] = c
+            a0 = pos[memp[j, 0]]
+            a1 = pos[memp[j, 1]]
+            a2 = pos[memp[j, 2]]
+            a3 = pos[memp[j, 3]]
+            cm[i] = (np.uint64(a0) | (np.uint64(a1) << np.uint64(16)) | (np.uint64(a2) << np.uint64(32))
+                     | (np.uint64(a3) << np.uint64(48)))
+            cmax = max(cmax, abs(c))
+            rc = c - s - pic[a0] - pic[a1] - pic[a2] - pic[a3]
+            neg = rc < 0.0
+            negv[ng] = rc
+            ng += np.int64(neg)
+            xt[i] = 1.0 if neg else 0.0
+    else:
+        for i in range(no):
+            j = opn[o0 + i]
+            c = clo[j]
+            cc[i] = c
+            rc = c - s
+            for k in range(nx + 1):
+                pk = np.uint64(0)
+                for t in range(4):
+                    w = 4 * k + t
+                    a = pos[memp[j, w]] if w < W else m
+                    pk |= np.uint64(a) << np.uint64(16 * t)
+                    rc -= pic[a]
+                if k == 0:
+                    cm[i] = pk
+                else:
+                    cx[i, k - 1] = pk
+            cmax = max(cmax, abs(c))
+            neg = rc < 0.0
+            negv[ng] = rc
+            ng += np.int64(neg)
+            xt[i] = 1.0 if neg else 0.0
+    for q in range(ng):
+        z += negv[q]
+    return z, cmax
+
+
+@njit(cache=_CACHE)
+def _resid_packed(cm, cx, sup, ns, x, m, kk, r):  # pragma: no cover - compiled
+    """:func:`_resid` in the packed layout: r[q] = 1 - (A x) at the q-th unit left; returns kk - sum(x). Covered
+    members, the dummy and pad slots write place m, which nothing reads."""
+    nx = cx.shape[1]
+    for q in range(m):
+        r[q] = 1.0
+    tot = 0.0
+    for q in range(ns):
+        i = sup[q]
+        xi = x[i]
+        if xi != 0.0:
+            tot += xi
+            _take(cm, cx, i, nx, r, xi)
+    return kk - tot
+
+
+@njit(cache=_CACHE)
+def _bound_packed(cc, cm, cx, no, pic, s, m, n, kk, rcl, W):  # pragma: no cover - compiled
+    """:func:`_bound_fast` in the packed layout, at the multipliers by place (``pic``): the same bound and
+    ``rcl``, bit for bit, since place m's multiplier is +0 as a covered unit's, the dummy's and a pad slot's are.
+    ``W`` is the groups' width, whose rounding constant the general bound uses."""
+    nx = cx.shape[1]
+    gw = _gam(W + 6)
+    s1, a1 = 0.0, 0.0
+    for q in range(m):
+        s1 += pic[q]
+        a1 += abs(pic[q])
+    s2, a2 = 0.0, 0.0
+    for i in range(no):
+        pk = cm[i]
+        c = cc[i]
+        rc = c - s
+        ab = abs(c) + s
+        p0 = pic[np.int64(pk & _M16)]
+        p1 = pic[np.int64((pk >> np.uint64(16)) & _M16)]
+        p2 = pic[np.int64((pk >> np.uint64(32)) & _M16)]
+        p3 = pic[np.int64(pk >> np.uint64(48))]
+        rc = rc - p0 - p1 - p2 - p3
+        ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)
+        for k in range(nx):
+            pk = cx[i, k]
+            p0 = pic[np.int64(pk & _M16)]
+            p1 = pic[np.int64((pk >> np.uint64(16)) & _M16)]
+            p2 = pic[np.int64((pk >> np.uint64(32)) & _M16)]
+            p3 = pic[np.int64(pk >> np.uint64(48))]
+            rc = rc - p0 - p1 - p2 - p3
+            ab = ab + abs(p0) + abs(p1) + abs(p2) + abs(p3)
+        lo = rc - (gw * ab + _ETA)
+        rcl[i] = lo
+        neg = lo < 0.0
+        s2 = s2 + lo if neg else s2
+        a2 = a2 - lo if neg else a2
+    sk = s * kk
+    L = s1 + sk + s2
+    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA
+    return L - slack
 
 
 @njit(cache=_CACHE)
@@ -460,98 +845,21 @@ def _resid(memp, opn, o0, sup, ns, x, ul, m, kk, r):  # pragma: no cover - compi
 
 
 @njit(cache=_CACHE)
-def _merge_new(sup, ns, newp, nn):  # pragma: no cover - compiled; tested directly
-    """Merges the increasing positions ``newp[:nn]``, none of them in ``sup[:ns]``, into the increasing support
-    ``sup[:ns]``; returns its new length."""
+def _merge_new(sup, supj, ns, newp, nn, opn, o0):  # pragma: no cover - compiled
+    """Merges the positions ``newp[:nn]`` into the support ``sup[:ns]`` (both increasing, disjoint) in place,
+    from the end, and keeps each position's row in ``supj``; returns the new length."""
     a1, b1, k1 = ns - 1, nn - 1, ns + nn - 1
     while b1 >= 0:
         if a1 >= 0 and sup[a1] > newp[b1]:
             sup[k1] = sup[a1]
+            supj[k1] = supj[a1]
             a1 -= 1
         else:
             sup[k1] = newp[b1]
+            supj[k1] = opn[o0 + newp[b1]]
             b1 -= 1
         k1 -= 1
     return ns + nn
-
-
-@njit(cache=_CACHE)
-def _price_full(memp, clo, opn, o0, no, pi, s, ul, m, kk, xt, r, act, actj, delta, pf, ins, newp):  # pragma: no cover
-    """:func:`_price` and :func:`_resid` of its minimiser in one pass over every open group: returns
-    ``(z, kk - sum xt, count, cmax, pimax, new)``, with ``r = 1 - A xt`` on the units left, in ``act[:count]`` in
-    order the positions of the groups whose reduced cost is below ``delta`` and in ``actj[:count]`` their rows, the
-    point priced at copied into ``pf`` on the units left, and the largest cost and multiplier magnitudes, which the
-    rounding margin of :func:`_may_skip` reads. The positions the minimiser takes that ``ins`` does not mark are
-    marked and listed in ``newp[:new]``, in increasing order."""
-    z = s * kk
-    pimax = 0.0
-    for q in range(m):
-        u = ul[q]
-        pf[u] = pi[u]
-        pimax = max(pimax, abs(pi[u]))
-        z += pi[u]
-        r[u] = 1.0
-    W = memp.shape[1]
-    tot = 0.0
-    na = 0
-    nn = 0
-    cmax = 0.0
-    for i in range(no):
-        j = opn[o0 + i]
-        cmax = max(cmax, abs(clo[j]))
-        rc = clo[j] - s
-        for w in range(W):
-            rc -= pi[memp[j, w]]
-        if rc < delta:
-            act[na] = i
-            actj[na] = j
-            na += 1
-        if rc < 0.0:
-            z += rc
-            xt[i] = 1.0
-            tot += 1.0
-            for w in range(W):
-                r[memp[j, w]] -= 1.0
-            if ins[i] == 0:
-                newp[nn] = i
-                nn += 1
-                ins[i] = 1
-        else:
-            xt[i] = 0.0
-    return z, kk - tot, na, cmax, pimax, nn
-
-
-@njit(cache=_CACHE)
-def _price_act(memp, clo, na, pi, s, ul, m, kk, xt, r, act, actj, ins, newp):  # pragma: no cover - compiled
-    """:func:`_price_full` over the groups at positions ``act[:na]`` (rows ``actj[:na]``) only, the others' entries
-    of ``xt`` left as they are: ``(z, kk - sum xt, new)``, ``r``, and the new positions in ``newp[:new]``."""
-    z = s * kk
-    for q in range(m):
-        u = ul[q]
-        z += pi[u]
-        r[u] = 1.0
-    W = memp.shape[1]
-    tot = 0.0
-    nn = 0
-    for q in range(na):
-        i = act[q]
-        j = actj[q]
-        rc = clo[j] - s
-        for w in range(W):
-            rc -= pi[memp[j, w]]
-        if rc < 0.0:
-            z += rc
-            xt[i] = 1.0
-            tot += 1.0
-            for w in range(W):
-                r[memp[j, w]] -= 1.0
-            if ins[i] == 0:
-                newp[nn] = i
-                nn += 1
-                ins[i] = 1
-        else:
-            xt[i] = 0.0
-    return z, kk - tot, nn
 
 
 @njit(cache=_CACHE)
@@ -568,7 +876,8 @@ def _may_skip(W, mf, ms, delta, cmax, pfmax, sf, ptmax, st):  # pragma: no cover
 
 @njit(cache=_CACHE)
 def _volume(memp, clo, opn, o0, no, ul, m, n, kk, pi0, s0, target, T,  # pragma: no cover - compiled
-            pib, xt, xbar, v, vn, r0, r1, pit, act, actj, pf, kappa, sup, ins, newp, lam0, green, red, nred):
+            pib, xt, xbar, v, vn, r0, r1, pit, act, actj, pf, kappa, sup, supj, ins, newp, negp, negv, cc, cm, cx,
+            pic, pos, pak, gen, lam0, green, red, nred):
     """The volume algorithm over the open groups from (pi0, s0), at most T steps; the best multipliers go to pib.
     Returns (sigma, steps, groups priced). Stops once the bound reaches ``target``; an infinite target is replaced
     by the paper's moving one. Pricing skips the groups that cannot be negative (module docstring); with ``kappa``
@@ -576,41 +885,73 @@ def _volume(memp, clo, opn, o0, no, ul, m, n, kk, pi0, s0, target, T,  # pragma:
     starts at ``lam0``, is multiplied by ``green`` (to at most 2) after a green step and by ``red`` after ``nred``
     red steps in a row while it is at least 0.0005 (:data:`STEP_START` and the constants after it).
 
-    The members are padded with the dummy unit n (:func:`_padded`) and ``ul[:m]`` lists the units left in increasing
-    order; the unit arrays have n + 1 entries, the dummy's last, and its multiplier is held at zero. The residual of
-    the averaged primal and its update read only the support: the positions where ``xbar`` or ``xt`` has been
-    nonzero during the call, kept in increasing order in ``sup``, marked in ``ins`` (all zero on entry and on
-    return) and extended from the positions pricing takes for the first time (``newp``). Outside it both are exactly
-    zero. The residual of the updated average is formed while the average is updated, into ``vn``, which the next
-    step reads as ``v``; on return neither array holds a specified value.
+    The open groups hold units left only, as in the tree, where a group with a covered unit is never open below the
+    node that covered it. The members are padded with the dummy unit n (:func:`_padded`) and ``ul[:m]`` lists the
+    units left in increasing order; the unit arrays have n + 1 entries, the dummy's last, and its multiplier is held
+    at zero. The residual of the averaged primal and its update read only the support: the positions where ``xbar``
+    or ``xt`` has been nonzero during the call, kept in increasing order in ``sup`` with their rows in ``supj``,
+    marked in ``ins`` (all zero on entry and on return) and extended from the positions pricing takes for the first
+    time (``newp``).
+    Outside it both are exactly zero. The residual of the updated average is formed while the average is updated,
+    into ``vn``, which the next step reads as ``v``; on return neither array holds a specified value. Pricing
+    writes a pass's negative reduced costs to ``negv`` (and their positions to ``negp``) and adds them to z after
+    the pass, in position order, so the pass itself has no branch on the data.
+
+    With ``pak`` an integer and ``gen`` None (:func:`_layout`: at most 65,535 units) the call works in the packed
+    layout. The first pricing copies each open group's lower cost to ``cc`` and its members to 64-bit words, each
+    member as its unit's place in ``ul[:m]`` (``pos``), 16 bits a place: the first four places to ``cm[i]`` and any
+    further places four to a word to the row ``cx[i]``, which has one word for each four places past the fourth
+    (none at four members or fewer). Every later pass reads a group from those entries. The unit arrays ``pic``
+    (the multipliers), ``pit``, ``pf``, ``r0``, ``r1``, ``v`` and ``vn`` are indexed by that place; place m stands
+    for every covered unit, the dummy and each slot past the groups' width, its multiplier is +0 as theirs is, and
+    no loop reads its residual. The multipliers go back to ``pib`` by unit on return; ``pit``, ``pf`` and ``r1`` hold
+    their values by place. With ``pak`` None and ``gen`` an integer the unit arrays are indexed by unit. Each
+    layout's code is under a test of its own token, so the call is compiled with one layout's passes alone.
 
     Every pass forms the same terms in the same order as the step with each pass written out over every open group
-    and every unit, or adds terms that are exactly zero (the dummy's multiplier, a covered unit's), so the iterates
-    are that step's, bit for bit: subtracting +0 leaves every number as it is, and adding +0 does too except that
-    -0 + 0 is +0, which only the inner product a green step tests can meet, and it is only compared with zero. On the
-    174-geo Trimmed Match data the support is 0.05% of the open groups at the depth the proof works at."""
+    and every unit, or adds terms that are exactly zero (the dummy's multiplier, a covered unit's, a slot's past the
+    groups' width), so the iterates
+    are that step's, bit for bit, in either layout: subtracting +0 leaves every number as it is, and adding +0 does
+    too except that -0 + 0 is +0, which only the inner product a green step tests can meet, and it is only compared
+    with zero. A select adds the terms a branch did; the residual's updates by 1.0 are integers, exact in any
+    order; a maximum of absolute values is exact in any order; and the packed layout changes only where a value is
+    read from. On the 174-geo Trimmed Match data the support is 0.05% of the open groups at the depth the proof
+    works at."""
     W = memp.shape[1]
     for u in range(n + 1):
         pib[u] = 0.0
     for q in range(m):
         pib[ul[q]] = pi0[ul[q]]
     sb = s0 if kk > 0 else 0.0
-    zb = _price(memp, clo, opn, o0, no, pib, sb, ul, m, kk, xt)
+    if pak is not None:
+        for u in range(n + 1):
+            pos[u] = m
+            pic[u] = 0.0
+        for q in range(m):
+            pos[ul[q]] = q
+            pic[q] = pib[ul[q]]
+        zb, cmax0 = _price_first_packed(memp, clo, opn, o0, no, pic, sb, m, kk, xt, negv, cc, cm, cx, pos)
+    if gen is not None:
+        zb, cmax0 = _price_first(memp, clo, opn, o0, no, pib, sb, ul, m, kk, xt, negv)
     priced = no
     fixed_target = np.isfinite(target)
     if fixed_target and zb >= target:
         return sb, 0, priced
     tg = target if fixed_target else zb + 0.05 * abs(zb) + 1e-12
-    ns = 0
+    ns = np.int64(0)
     for i in range(no):
         xbar[i] = xt[i]
         if xt[i] != 0.0:
             sup[ns] = i
+            supj[ns] = opn[o0 + i]
             ns += 1
             ins[i] = 1
+    pw = pib
+    if pak is not None:
+        pw = pic
     for u in range(n + 1):
-        pf[u] = pib[u]
-        r0[u] = pib[u]             # the previous trial point, for the step's move
+        pf[u] = pw[u]
+        r0[u] = pw[u]             # the previous trial point, for the step's move
         pit[u] = 0.0
         r1[u] = 0.0
         v[u] = 0.0
@@ -620,50 +961,92 @@ def _volume(memp, clo, opn, o0, no, ul, m, n, kk, pi0, s0, target, T,  # pragma:
     steps = 0
     delta = 0.0                    # no pass yet: the first trial point gets one
     sf, pfmax, cmax = 0.0, 0.0, 0.0
-    na = 0
+    na = np.int64(0)
     sprev = sb
-    vs = _resid(memp, opn, o0, sup, ns, xbar, ul, m, kk, v)
+    if pak is not None:
+        vs = _resid_packed(cm, cx, sup, ns, xbar, m, kk, v)
+    if gen is not None:
+        vs = _resid(memp, opn, o0, sup, ns, xbar, ul, m, kk, v)
     for t in range(1, T + 1):
         steps = t
         if kk <= 0 or (sb <= 0.0 and vs < 0.0):
             vs = 0.0
         norm = vs * vs
-        for q in range(m):
-            u = ul[q]
-            norm += v[u] * v[u]
-            vn[u] = 1.0            # the next residual starts from the unit rows' right-hand side
+        if pak is not None:
+            for q in range(m):
+                norm += v[q] * v[q]
+                vn[q] = 1.0        # the next residual starts from the unit rows' right-hand side
+        if gen is not None:
+            for q in range(m):
+                u = ul[q]
+                norm += v[u] * v[u]
+                vn[u] = 1.0
         if norm <= 0.0:
             break
         st = lam * (tg - zb) / norm
         mv, mf, ptmax = 0.0, 0.0, 0.0
-        for q in range(m):
-            u = ul[q]
-            p = pib[u] + st * v[u]
-            pit[u] = p
-            mv = max(mv, abs(p - r0[u]))
-            mf = max(mf, abs(p - pf[u]))
-            ptmax = max(ptmax, abs(p))
-            r0[u] = p
         sgt = max(sb + st * vs, 0.0) if kk > 0 else 0.0
+        z0 = sgt * kk              # the units' part of z at the trial point, in the order pricing forms it
+        if pak is not None:
+            for q in range(m):
+                p = pic[q] + st * v[q]
+                pit[q] = p
+                mv = max(mv, abs(p - r0[q]))
+                mf = max(mf, abs(p - pf[q]))
+                ptmax = max(ptmax, abs(p))
+                r0[q] = p
+                z0 += p
+                r1[q] = 1.0
+        if gen is not None:
+            for q in range(m):
+                u = ul[q]
+                p = pib[u] + st * v[u]
+                pit[u] = p
+                mv = max(mv, abs(p - r0[u]))
+                mf = max(mf, abs(p - pf[u]))
+                ptmax = max(ptmax, abs(p))
+                r0[u] = p
+                z0 += p
+                r1[u] = 1.0
         move = W * mv + abs(sgt - sprev)
         sprev = sgt
         if _may_skip(W, mf, abs(sgt - sf), delta, cmax, pfmax, sf, ptmax, sgt):
-            zt, vt, nn = _price_act(memp, clo, na, pit, sgt, ul, m, kk, xt, r1, act, actj, ins, newp)
+            if pak is not None:
+                zt, vt, nn = _price_act_packed(cc, cm, cx, na, pit, sgt, z0, kk, xt, r1, act, ins, newp, negp, negv)
+            if gen is not None:
+                zt, vt, nn = _price_act(memp, clo, na, pit, sgt, z0, kk, xt, r1, act, actj, ins, newp, negp,
+                                        negv)
             priced += na
         else:
             delta = kappa * move
-            zt, vt, na, cmax, pfmax, nn = _price_full(memp, clo, opn, o0, no, pit, sgt, ul, m, kk, xt, r1, act,
-                                                      actj, delta, pf, ins, newp)
+            if pak is not None:
+                for q in range(m):
+                    pf[q] = pit[q]
+                zt, vt, na, nn = _price_full_packed(cc, cm, cx, no, pit, sgt, z0, kk, xt, r1, act, delta, ins, newp,
+                                                    negp, negv)
+            if gen is not None:
+                for q in range(m):
+                    pf[ul[q]] = pit[ul[q]]
+                zt, vt, na, nn = _price_full(memp, clo, opn, o0, no, pit, sgt, z0, kk, xt, r1, act, actj, delta,
+                                             ins, newp, negp, negv)
+            cmax, pfmax = cmax0, ptmax
             priced += no
             sf = sgt
-        ns = _merge_new(sup, ns, newp, nn)
+        ns = _merge_new(sup, supj, ns, newp, nn, opn, o0)
         num, den, d = 0.0, 0.0, 0.0
-        for q in range(m):
-            u = ul[q]
-            dd = r1[u] - v[u]
-            num -= v[u] * dd
-            den += dd * dd
-            d += v[u] * r1[u]
+        if pak is not None:
+            for q in range(m):
+                dd = r1[q] - v[q]
+                num -= v[q] * dd
+                den += dd * dd
+                d += v[q] * r1[q]
+        if gen is not None:
+            for q in range(m):
+                u = ul[q]
+                dd = r1[u] - v[u]
+                num -= v[u] * dd
+                den += dd * dd
+                d += v[u] * r1[u]
         a = num / den if den > 0.0 else uu
         a = min(max(a, uu / 10.0), uu)
         tot = 0.0
@@ -673,15 +1056,22 @@ def _volume(memp, clo, opn, o0, no, ul, m, n, kk, pi0, s0, target, T,  # pragma:
             xbar[i] = xi
             if xi != 0.0:
                 tot += xi
-                j = opn[o0 + i]
-                for w in range(W):
-                    vn[memp[j, w]] -= xi
+                if pak is not None:
+                    _take(cm, cx, i, cx.shape[1], vn, xi)
+                if gen is not None:
+                    j = supj[q]
+                    for w in range(W):
+                        vn[memp[j, w]] -= xi
         if zt > zb:
             if d >= 0.0:
                 lam = min(lam * green, 2.0)
-            for q in range(m):
-                u = ul[q]
-                pib[u] = pit[u]
+            if pak is not None:
+                for q in range(m):
+                    pic[q] = pit[q]
+            if gen is not None:
+                for q in range(m):
+                    u = ul[q]
+                    pib[u] = pit[u]
             sb, zb, reds = sgt, zt, 0
             if not fixed_target and zb > 0.95 * tg:
                 tg = zb + 0.05 * abs(zb) + 1e-12
@@ -698,6 +1088,9 @@ def _volume(memp, clo, opn, o0, no, ul, m, n, kk, pi0, s0, target, T,  # pragma:
             break
         v, vn = vn, v
         vs = kk - tot
+    if pak is not None:
+        for q in range(m):
+            pib[ul[q]] = pic[q]
     for q in range(ns):
         ins[sup[q]] = 0
     return sb, steps, priced
@@ -736,20 +1129,53 @@ def _bound_at(mem, clo, opn, o0, no, pi, s, uncm, n, kk, rcl):  # pragma: no cov
             a2 -= lo
     sk = s * kk
     L = s1 + sk + s2
-    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(4) * abs(L) + _ETA
+    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA
+    return L - slack
+
+
+@njit(cache=_CACHE)
+def _bound_fast(memp, clo, opn, o0, no, pi, s, ul, m, n, kk, rcl):  # pragma: no cover - compiled
+    """:func:`_bound_at` over the padded members (the dummy unit's multiplier is +0, so it subtracts and adds
+    nothing) and the units left ``ul[:m]`` (the units :func:`_bound_at`'s mask test passes, in the same order),
+    the negative lower ends added by select: the same bound and ``rcl``, bit for bit."""
+    W = memp.shape[1]
+    gw = _gam(W + 6)
+    s1, a1 = 0.0, 0.0
+    for q in range(m):
+        u = ul[q]
+        s1 += pi[u]
+        a1 += abs(pi[u])
+    s2, a2 = 0.0, 0.0
+    for i in range(no):
+        j = opn[o0 + i]
+        c = clo[j]
+        rc = c - s
+        ab = abs(c) + s
+        for w in range(W):
+            u = memp[j, w]
+            rc -= pi[u]
+            ab += abs(pi[u])
+        lo = rc - (gw * ab + _ETA)
+        rcl[i] = lo
+        neg = lo < 0.0
+        s2 = s2 + lo if neg else s2
+        a2 = a2 - lo if neg else a2
+    sk = s * kk
+    L = s1 + sk + s2
+    slack = _gam(n + no + 6) * (a1 + abs(sk) + a2) + _gam(np.int64(4)) * abs(L) + _ETA
     return L - slack
 
 
 @njit(cache=_CACHE)
 def _low(x, ax, m):  # pragma: no cover - compiled
     """A lower bound on a sum of m terms computed as x, with ax the sum of their magnitudes."""
-    return x - (_gam(m + 2) * ax + _gam(2) * abs(x) + _ETA)
+    return x - (_gam(m + 2) * ax + _gam(np.int64(2)) * abs(x) + _ETA)
 
 
 @njit(cache=_CACHE)
 def _up(x, ax, m):  # pragma: no cover - compiled; tested directly
     """An upper bound on a sum of m terms computed as x, with ax the sum of their magnitudes."""
-    return x + (_gam(m + 2) * ax + _gam(2) * abs(x) + _ETA)
+    return x + (_gam(m + 2) * ax + _gam(np.int64(2)) * abs(x) + _ETA)
 
 
 @njit(cache=_CACHE)
@@ -763,7 +1189,7 @@ def _budget_cut(tgt, base, r, m):  # pragma: no cover - compiled; tested directl
     """A double at or above tgt - base - s, with s the exact sum of the m non-negative terms that summed left to right
     to r: a further term at or above it brings ``base``, the m terms and itself to ``tgt`` or past it, exactly."""
     s = _low(r, r, m)
-    return _up(tgt - base - s, abs(tgt) + abs(base) + abs(s), 3)
+    return _up(tgt - base - s, abs(tgt) + abs(base) + abs(s), np.int64(3))
 
 
 @njit(cache=_CACHE)
@@ -824,7 +1250,7 @@ def _grow(tkey, tdep, tval):  # pragma: no cover - compiled; tested directly
 @njit(cache=_CACHE, nogil=True)
 def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - compiled; checked through search
           fix, node_limit, prog, every, kappa, rel, ab, tcap, tstart, work_limit, path, allow, lam0, green, red, nred,
-          budget, rcp, Lr):
+          budget, rcp, Lr, pak, gen):
     """Depth-first search with a volume bound at every node, pruned at the incumbent's gap target
     (:func:`.cover.gap_target` with ``rel`` and ``ab``), and a covered-set table of at most ``tcap`` sets from
     ``tstart`` slots, stopping before it places a node once ``node_limit`` nodes are placed or its work has reached
@@ -848,6 +1274,9 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     path budget of the module docstring). A group placed where that sum reaches the target is skipped before its
     child list is scanned, and a child list keeps only the groups that do not bring it there. Without it, ``rcp``
     and ``Lr`` are not read.
+
+    ``pak`` and ``gen`` are the layout tokens of :func:`_layout`, one of them None, handed to the volume step and
+    read by the bound pass; the tree is compiled with one layout's passes alone.
 
     Returns (status, best, design positions, nodes, lowest leaf lower bound, work, replayed, fdep, fpath, foff,
     fcand): ``nodes`` the nodes placed at and below the path's end and ``replayed`` those placed along it; and, when
@@ -893,9 +1322,17 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     cnt = np.zeros(n, dtype=np.int64)
     act = np.empty(C, dtype=np.int64)
     actj = np.empty(C, dtype=np.int64)
+    supj = np.empty(C, dtype=np.int64)        # the support's rows (S)
     sup = np.empty(C, dtype=np.int64)         # the volume step's support (_volume), its marks and its new entries
     ins = np.zeros(C, dtype=np.int8)
     newp = np.empty(C, dtype=np.int64)
+    negp = np.empty(C, dtype=np.int64)
+    negv = np.empty(C)
+    cc = np.empty(C)
+    cm = np.empty(C, dtype=np.uint64)
+    cx = np.empty((C, max(memp.shape[1] - 1, 0) // 4), dtype=np.uint64)  # places past the fourth, four a word
+    pic = np.empty(n + 1)
+    pos = np.empty(n + 1, dtype=np.int64)
     best = best0
     tgt = _gap_target(best, rel, ab)
     lowest = np.inf
@@ -1014,6 +1451,13 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                         j = buf[off[d] + i]
                         buf[o1 + m] = j
                         m += np.int64((gm[j, 0] & ga) == np.uint64(0)) & np.int64(rcp[j] < thr)
+                elif Wd == 2:                  # two words: the same, both tests without a branch
+                    ga0 = gm[a, 0]
+                    ga1 = gm[a, 1]
+                    for i in range(nopen[d]):
+                        j = buf[off[d] + i]
+                        buf[o1 + m] = j
+                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0)) & np.int64(rcp[j] < thr)
                 else:
                     for i in range(nopen[d]):
                         j = buf[off[d] + i]
@@ -1032,6 +1476,13 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                     j = buf[off[d] + i]
                     buf[o1 + m] = j
                     m += 1 if (gm[j, 0] & ga) == np.uint64(0) else 0
+            elif Wd == 2:
+                ga0 = gm[a, 0]
+                ga1 = gm[a, 1]
+                for i in range(nopen[d]):
+                    j = buf[off[d] + i]
+                    buf[o1 + m] = j
+                    m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0))
             else:
                 for i in range(nopen[d]):
                     j = buf[off[d] + i]
@@ -1070,12 +1521,15 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
         target = tgt - f_lo
         mu = _units_left(unc[d], n, ul)
         s_out, _, priced = _volume(memp, clo, buf, off[d], nopen[d], ul, mu, n, kk, pin, s_in, target, T,
-                                   pib, xt, xbar, v, vn, r0, r1, pit, act, actj, pf, kappa, sup, ins, newp,
-                                   lam0, green, red, nred)
-        L = _bound_at(mem, clo, buf, off[d], nopen[d], pib, s_out, unc[d], n, kk, rcl)
+                                   pib, xt, xbar, v, vn, r0, r1, pit, act, actj, pf, kappa, sup, supj, ins, newp,
+                                   negp, negv, cc, cm, cx, pic, pos, pak, gen, lam0, green, red, nred)
+        if pak is not None:
+            L = _bound_packed(cc, cm, cx, nopen[d], pic, s_out, mu, n, kk, rcl, memp.shape[1])
+        if gen is not None:
+            L = _bound_fast(memp, clo, buf, off[d], nopen[d], pib, s_out, ul, mu, n, kk, rcl)
         work += priced + nopen[d]
         tot = L + f_lo
-        tot = tot - (_gam(2) * abs(tot) + _ETA)
+        tot = tot - (_gam(np.int64(2)) * abs(tot) + _ETA)
         ncand[d] = 0
         cpos[d] = 0
         if tot >= tgt:
@@ -1092,7 +1546,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 lo = rcl[i]
                 if lo > 0.0:
                     tj = L + lo + f_lo
-                    tj = tj - (_gam(3) * (abs(L) + lo + abs(f_lo)) + _ETA)
+                    tj = tj - (_gam(np.int64(3)) * (abs(L) + lo + abs(f_lo)) + _ETA)
                     if tj >= tgt:
                         continue
                 buf[off[d] + m] = buf[off[d] + i]
@@ -1106,7 +1560,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 u = mem[j, w]
                 if u >= 0:
                     cnt[u] += 1
-        g0, cmin = -1, C + 1
+        g0, cmin = np.int64(-1), C + 1
         for u in range(n):
             if _has(unc[d], u) and cnt[u] < cmin:
                 cmin, g0 = cnt[u], u
@@ -1205,10 +1659,11 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
     status = 0
 
     rcp = _NO_RC if rcp is None else rcp
+    lay = _layout(mem.shape[1], n)
 
     def run(task, bound, cap, wcap):
         return _tree(mem, gm, clo, cup, n, k, pi0, s0, bound, T, fix, cap, cover.new_progress(), 1 << 62, kappa,
-                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr)
+                     rel, ab, tcap, tstart, wcap, task[0], task[1], *rules, budget, rcp, Lr, *lay)
 
     with ThreadPoolExecutor(max_workers=int(threads)) as pool:
         while tasks:
@@ -1352,7 +1807,7 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
             path_budget = (True, np.ascontiguousarray(np.maximum(bud[0][keep], 0.0)), bud[1])
         if threads is None:
             st, upper, pos, nodes, lowest, work = _tree(*args, max(int(PROGRESS_EVERY), 1), *tail, _NONE, _NONE,
-                                                        *rules, *path_budget)[:6]
+                                                        *rules, *path_budget, *_layout(mem.shape[1], n))[:6]
         else:
             st, upper, pos, nodes, lowest, work = _rounds(threads, *args, *tail, rules, *path_budget)
         res = CoverSearch("node_limit" if st else "proved", keep[pos], float(upper),

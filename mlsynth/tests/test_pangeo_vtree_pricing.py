@@ -203,6 +203,79 @@ def test_no_movement_budget_allows_no_skip():
     assert not vtree._may_skip(3, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0)
 
 
+# The skip test is sound only on the inputs the claim names, and the step forms them from its own state: the largest
+# lower cost of the open groups, the point (pf, sf) of the last full pass and its largest multiplier, the trial point
+# (pi, s) and its largest multiplier, the largest movement max |pi - pf| over the units left, and the movement
+# budget handed to that pass. The rounding terms decide a skip only when a step moves the multipliers by about their
+# own rounding, which no arm reaches, so a wrong input shows in no iterate; the step is run here as Python, its
+# compiled passes called as they are, and every input the skip test is handed is checked against the point each
+# pass was handed.
+
+# where a pass's trial point and its movement budget sit among its arguments (its s follows the point)
+_PASSES = {"_price_full": ("full", 5, 13), "_price_full_packed": ("full", 4, 11),
+           "_price_act": ("act", 3, None), "_price_act_packed": ("act", 4, None)}
+
+
+def _skip_inputs(monkeypatch, mem, clo, n, kk, pi0, s0, packed, kappa=vtree.PRICING_KAPPA, T=60):
+    """Every call of the skip test in one volume step, each with the pass that followed it: (the test's arguments,
+    its answer, the pass's kind, the pass's trial point over the units left, its s, its delta)."""
+    calls, events = [], []
+    real_skip = vtree._may_skip
+
+    def skip(*a):
+        r = real_skip(*a)
+        calls.append((a, bool(r)))
+        return r
+
+    def spy(name, kind, at, dat):
+        real = getattr(vtree, name)
+
+        def f(*a):
+            events.append((kind, np.array(a[at], copy=True), float(a[at + 1]), None if dat is None else float(a[dat])))
+            return real(*a)
+        monkeypatch.setattr(vtree, name, f)
+
+    for name, (kind, at, dat) in _PASSES.items():
+        spy(name, kind, at, dat)
+    monkeypatch.setattr(vtree, "_may_skip", skip)
+    monkeypatch.setattr(vtree, "_volume", vtree._volume.py_func)
+    out = run_library(mem, clo, n, kk, pi0, s0, np.inf, T, kappa, packed=packed)
+    left = out["left"]
+    m = left.size
+    kp = packed if packed is not None else bool(vtree._packs(vtree._padded(mem, n).shape[1], n))
+    pts = [(kind, p[:m] if kp else p[left], s, d) for kind, p, s, d in events]
+    assert len(pts) == len(calls), "each skip test is followed by one pass at the trial point"
+    return [(a, r) + e for (a, r), e in zip(calls, pts)], out
+
+
+@pytest.mark.parametrize("seed,n,Q,packed", [(1, 12, 2, None), (1, 12, 2, False), (5, 14, 2, None),
+                                             (2, 10, 3, None), (2, 10, 3, False), (7, 9, 4, None),
+                                             (7, 9, 4, False)])
+def test_the_skip_test_is_handed_the_last_full_pass_and_the_trial_point(monkeypatch, seed, n, Q, packed):
+    pool, root, k = _arm(seed, n, Q)
+    mem, clo, n, kk, pi0, s0 = _node(pool, root, k)
+    rows, out = _skip_inputs(monkeypatch, mem, clo, n, kk, pi0, s0, packed)
+    W = vtree._padded(mem, n).shape[1]
+    cmax = float(np.abs(clo).max())
+    last = None                                # (the full pass's point, its s, its delta)
+    for (Wa, mf, ms, delta, cm, pfmax, sf, ptmax, st_), skipped, kind, pt, s, d in rows:
+        assert Wa == W
+        assert ptmax == np.abs(pt).max() and st_ == s, "the trial point's magnitude and s are the point priced"
+        if last is None:
+            assert (delta, cm, pfmax, sf) == (0.0, 0.0, 0.0, 0.0) and not skipped, "the first trial point is priced"
+        else:
+            pf, s_f, d_f = last
+            assert mf == np.abs(pt - pf).max(), "the movement is measured from the last full pass"
+            assert ms == abs(st_ - s_f) and sf == s_f, "the cardinality row's movement is from the last full pass"
+            assert pfmax == np.abs(pf).max(), "the last full pass's largest multiplier enters the rounding margin"
+            assert cm == cmax, "the largest lower cost enters the rounding margin"
+            assert delta == d_f, "the movement budget is the one the last full pass listed its groups under"
+        assert kind == ("act" if skipped else "full")
+        if kind == "full":
+            last = (pt, s, d)
+    assert any(r[1] for r in rows) and sum(not r[1] for r in rows) >= 2, "the step skips, and passes more than once"
+
+
 # ----------------------------------------------------------------------------- the passes
 
 
@@ -213,26 +286,39 @@ def _pass_case():
     return mem, vtree._padded(mem, n), clo, n, kk, pi, np.append(pi, 0.0), s, C, np.arange(n, dtype=np.int64)
 
 
+def _units_part(pid, s, kk, ul):
+    """The units' part of z at (pid, s), formed as the trial loop forms it: s kk, then each unit's multiplier."""
+    z = s * kk
+    for u in ul:
+        z += pid[u]
+    return z
+
+
+def _scratch(C):
+    return (np.zeros(C, dtype=np.int8), np.full(C, -7, dtype=np.int64), np.full(C, -7, dtype=np.int64),
+            np.full(C, np.nan))
+
+
 def test_the_full_pass_prices_like_the_plain_pricing_and_lists_the_groups_below_delta():
     mem, memp, clo, n, kk, pi, pid, s, C, ul = _pass_case()
     opn = np.arange(C, dtype=np.int64)
     xt0, r0 = np.zeros(C), np.zeros(n + 1)
-    z0 = vtree._price(memp, clo, opn, 0, C, pid, s, ul, n, kk, xt0)
+    z0, cmax = vtree._price_first(memp, clo, opn, 0, C, pid, s, ul, n, kk, xt0, np.full(C, np.nan))
+    assert cmax == np.abs(clo).max(), "the first pricing reports the largest cost magnitude, for the rounding margin"
     taken = np.flatnonzero(xt0).astype(np.int64)
     vs0 = vtree._resid(memp, opn, 0, taken, taken.size, xt0, ul, n, kk, r0)
     xt, r = np.zeros(C), np.zeros(n + 1)
+    r[ul] = 1.0
     act, actj = np.zeros(C, dtype=np.int64), np.zeros(C, dtype=np.int64)
-    pf = np.full(n + 1, np.nan)
     delta = 0.05
-    z, vs, na, cmax, pimax, _ = vtree._price_full(memp, clo, opn, 0, C, pid, s, ul, n, kk, xt, r, act, actj, delta,
-                                                   pf, np.zeros(C, dtype=np.int8), np.zeros(C, dtype=np.int64))
+    ins, newp, negp, negv = _scratch(C)
+    z, vs, na, nn = vtree._price_full(memp, clo, opn, 0, C, pid, s, _units_part(pid, s, kk, ul), kk, xt, r, act,
+                                      actj, delta, ins, newp, negp, negv)
     assert z == z0 and vs == vs0
-    assert np.array_equal(pf[:n], pi), "the full pass records the point it priced at"
-    assert cmax == np.abs(clo).max(), "the full pass reports the largest cost magnitude, for the rounding margin"
-    assert pimax == np.abs(pi).max(), "the full pass reports the largest multiplier magnitude"
     assert np.array_equal(xt, xt0) and np.array_equal(r[:n], r0[:n])
     rc = np.array([_rc(mem[j], clo[j], pi, s) for j in range(C)])
     assert np.array_equal(act[:na], np.flatnonzero(rc < delta)), "the active list is every group below delta, in order"
+    assert nn == taken.size and np.array_equal(newp[:nn], taken), "every group taken is new to a clear support"
 
 
 def test_the_active_pass_prices_only_the_listed_groups():
@@ -240,8 +326,9 @@ def test_the_active_pass_prices_only_the_listed_groups():
     rc = np.array([_rc(mem[j], clo[j], pi, s) for j in range(C)])
     listed = np.flatnonzero(rc < 0.0)[::2].astype(np.int64)
     xt, r = np.zeros(C), np.zeros(n + 1)
-    z, vs, _ = vtree._price_act(memp, clo, listed.size, pid, s, ul, n, kk, xt, r, listed, listed.copy(),
-                                np.zeros(C, dtype=np.int8), np.zeros(C, dtype=np.int64))
+    ins, newp, negp, negv = _scratch(C)
+    z, vs, _ = vtree._price_act(memp, clo, listed.size, pid, s, _units_part(pid, s, kk, ul), kk, xt, r, listed,
+                                listed.copy(), ins, newp, negp, negv)
     assert np.array_equal(np.flatnonzero(xt), listed)
     assert z == pytest.approx(float(pi.sum() + s * kk + rc[listed].sum()), rel=1e-12)
     assert vs == kk - listed.size

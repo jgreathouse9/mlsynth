@@ -273,13 +273,15 @@ def test_a_budget_that_cuts_nothing_is_the_tree_without_it():
     assert (on.upper, on.lower) == (off.upper, off.lower)
 
 
-@pytest.mark.parametrize("pairs", [16, 32])
-def test_with_two_words_the_budget_cuts_what_it_cuts_with_one(pairs):
-    """Edge: the four-unit arm after 32 or 64 units covered by fixed pairs, one word of units and two: the pairs are
-    placed first, then the arm's four placements with the budget and five without, below the same incumbent."""
+@pytest.mark.parametrize("pairs", [16, 32, 64])
+def test_with_two_or_three_words_the_budget_cuts_what_it_cuts_with_one(pairs):
+    """Edge: the four-unit arm after 32, 64 or 128 units covered by fixed pairs, so its units sit in the first, second
+    or third word of units. The tree builds a child's list in its own pass for one word and for two, and in a loop
+    over the words past that; each places the pairs first, then the arm's four placements with the budget and five
+    without, below the same incumbent."""
     arm = _forced(_FOUR, pairs)
     groups, cost, n, rc, base = arm
-    assert (n > 64) == (pairs == 32)
+    assert vtree._words(n) == {16: 1, 32: 2, 64: 3}[pairs]
     on = _run(arm, 4.0, budget=(rc, base))
     off = _run(arm, 4.0)
     assert on.status == off.status == "proved"
