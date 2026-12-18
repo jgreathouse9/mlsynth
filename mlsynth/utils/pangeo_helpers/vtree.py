@@ -85,28 +85,31 @@ End to end (:func:`.columns.solve_exact`, five runs each, alternating), the same
 twelve arms, in 0.57 to 1.01 of the time in medians; the arm at 1.01 (seasonal, 36 markets, Q = 3) spends 0.1 s
 of its 9 s in the proof, which the new tree cut to 0.08 s, and the rest in code these changes leave as it was.
 
-Packed layout. At Q = 2 a group has four members, and a step reads each open group's cost and members at every
-pass. With four members and at most 65,535 units (:func:`_packs`), a node's first pricing copies each open group's
-lower cost to one array and its four members to one 64-bit word, each member as its unit's place among the units
-left (16 bits; the dummy and any covered unit take place m, the count of units left, whose multiplier is +0). Every
-later pass of the node, the bound included (:func:`_bound_packed`), reads a group from those two entries, in
-position order, with the multipliers and residuals indexed by place. In either layout the pass over the groups
-writes each reduced cost by select and adds the negative ones after it (:func:`_price_full`). The terms and their
-order are those of the step before, so the iterates and the bound are the same, bit for bit
-(:func:`_volume`). On the 120-market seasonal arm (Q = 2, k = 30), single-threaded and alone on the machine, in
-medians of three interleaved runs: the +3% certify round at 100 steps a node, 34,315 nodes, in 2.54 s against
-5.32 s; at 50 steps, 110,831 nodes, in 5.01 s against 11.14 s; the first 200,000 nodes of the proof in 4.59 s
-against 10.67 s. The whole design (:func:`.columns.solve_exact` through the estimator) took 204.6 s against
-402.7 s, with every stage's nodes and work the same. The layout is chosen before the tree is compiled
-(:func:`_layout`): a tree of four members is compiled with the packed passes alone and any other with the general
-passes alone. With that, and with constants passed to compiled helpers as int64 (:func:`_gam`), the first search on
-an empty numba cache compiles 48 functions where the step before compiled 56, in 8.52 s against 8.57 s at Q = 2 and
-9.16 s against 9.20 s at Q = 3 (medians of fifteen paired runs; the medians of the paired differences, -0.09 s and
-+0.15 s, lie inside 95% bootstrap intervals of about 0.5 s and 1 s either side). Under a runtime flag both layouts
-were compiled into every tree, and the first search at Q = 2 compiled in 10.65 s against 8.04 s (medians of six).
-A process that searches trees of both layouts, as automatic Q does when it designs Q = 2 and a larger Q, compiles
-both trees: on an empty cache a 24-market solve at Q = 2 followed by a 12-market one at Q = 3 took 32.4 to 34.0 s
-against 26.1 to 26.9 s for the step before (three paired runs).
+Packed layout. A step reads each open group's cost and members at every pass. With at most 65,535 units
+(:func:`_packs`), a node's first pricing copies each open group's lower cost to one array and its members, each as
+its unit's place among the units left (16 bits; the dummy and any covered unit take place m, the count of units
+left, whose multiplier is +0), four places to a 64-bit word: the first four to one array, the places past the
+fourth to a second array of ``(W - 1) // 4`` words a group, W the groups' width. A slot past a group's last member
+holds place m, so every group is read as a full row of W places, and a member it lacks subtracts +0, which leaves
+the sum as it was. Every later pass of the node, the bound included (:func:`_bound_packed`), reads a group from
+those entries, in position order, with the multipliers and residuals indexed by place. In either layout the pass
+over the groups writes each reduced cost by select and adds the negative ones after it (:func:`_price_full`). The
+terms and their order are those of the step before, so the iterates and the bound are the same, bit for bit
+(:func:`_volume`). At Q = 2 the four places fill the first word, and each pass runs its four-member loop
+(``nx == 0``). The layout is chosen before the tree is compiled (:func:`_layout`): every width takes the packed
+passes alone, so one compiled tree serves every Q, and only a panel of more than 65,535 units compiles the general
+passes. On the twelve Phase 3c bench arms end to end (:func:`.columns.solve_exact`, warm, three processes an arm and
+five rounds each, the two builds alternating in each process), the design ran at 0.59 to 0.97 of the step before's time
+on the seven Q = 2 arms and 0.90 to 0.995 on the five Q = 3 arms (paired medians), with the same design on every arm.
+The whole design (through the estimator) took 241.5 s against 456.2 s on the 120-market seasonal arm (Q = 2,
+k = 30) and 214.7 s against 393.4 s on a 90-market one, with every stage's nodes and work the same. Proving from the
+optimum, the packed reads took 0.66 to 0.89 of the general layout's time on the five Q = 3 arms, and the 52-market
+arm's final proof (Q = 3, 453,405 nodes) 32.3 to 39.9 s against 44.0 to 52.1 s (three interleaved runs). A layout
+of four members alone ran Q = 2 proofs in 0.83 to 0.99 of this one's time and compiled a second tree for any other
+width. On an empty numba cache the first search compiles in 10.10 s against 10.16 s for the step before at Q = 2 and
+10.09 s against 9.69 s at Q = 3 (medians of eight paired runs; the medians of the paired differences, +0.26 s and
++0.27 s, lie inside 95% bootstrap intervals of -1.28 to +1.20 s and -0.18 to +1.66 s); in a process that designs
+Q = 2 and then a larger Q, as automatic Q does, the second search compiles nothing.
 
 Reduced-cost fixing at every node. A group with :math:`\\bar c_G > 0` enters a completion only by raising its cost
 to at least :math:`L + \\bar c_G`, so where that reaches the incumbent the group is dropped for the node's subtree

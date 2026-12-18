@@ -745,18 +745,18 @@ therefore reaches the optimum of :eq:`mip` in three steps
    thousands of steps toward the LP optimum, and a node here has fifty. From
    the optimum, on seven :math:`Q=2` arms and five :math:`Q=3` arms, these
    rules placed 0.62 to 0.83 of the nodes with 0.56 to 0.89 of the work, and
-   with the step's passes fused the proof ran 1.30 to 2.05 times as fast. At
-   :math:`Q=2` each partial design's groups are then read from a packed copy
-   made once per node, the group's cost in one array and its four markets in
-   one 64-bit word, which halves the time again with the same steps, bit for
-   bit: the whole design on a 120-market seasonal panel took 205 s against
-   403 s, and on a 90-market one 163 s against 329 s. On an empty numba
-   cache the first search compiles in the time it did before, 8.5 s at
-   :math:`Q=2` and 9.2 s at :math:`Q=3` (medians of fifteen runs). A run
-   that designs :math:`Q=2` and a larger :math:`Q` in one process, as the
-   automatic choice of :math:`Q` does, compiles both layouts, about 7 s
-   more on an empty cache. The
-   root duals go stale with depth: on a 24-geo
+   with the step's passes fused the proof ran 1.30 to 2.05 times as fast.
+   Each partial design's groups are then read from a packed copy made once
+   per node: the group's cost in one array and its markets as 16-bit places
+   among the markets left, four to a 64-bit word. The steps are the same, bit
+   for bit, in about half the time at :math:`Q=2`: the whole design on a
+   120-market seasonal panel took 242 s against 456 s, and on a 90-market one
+   215 s against 393 s. At :math:`Q=3` the proof from the optimum takes 0.66
+   to 0.89 of the time it took before. One packed tree serves every
+   :math:`Q`, so a run that designs :math:`Q=2` and a larger :math:`Q` in one
+   process, as the automatic choice of :math:`Q` does, compiles it once, and
+   on an empty numba cache the first search compiles in the time it did
+   before, about 10 s. The root duals go stale with depth: on a 24-geo
    :math:`Q=4` arm they leave the bound 22% under the optimum one level down,
    where the partial design's own LP is 0.75% under it. At every node a pair
    whose reduced cost would lift the bound past :math:`z` is dropped for the

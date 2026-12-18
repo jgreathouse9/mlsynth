@@ -842,13 +842,26 @@ The open items, in order:
    to end (three processes an arm, five rounds each, the builds alternating),
    ran at 0.555 to 0.991 of main's time on the seven Q = 2 arms and 0.951 to
    1.020 on the five Q = 3 arms, the one above 1 with equal medians (0.959 s
-   against 0.960 s). Open: a process that solves Q = 2 and another Q, as
-   automatic Q does, compiles both layouts' trees. On an empty cache a
+   against 0.960 s). A process that solved Q = 2 and another Q, as
+   automatic Q does, compiled both layouts' trees: on an empty cache a
    24-market Q = 2 solve followed by a 12-market Q = 3 one took 32.4 to
-   34.0 s against main's 26.1 to 26.9 s (three paired runs), and on a warm
-   cache a fresh process took about 0.1 s more. One packed layout for every
-   group width (the places as a row of 16-bit integers) would compile one
-   tree for every Q.
+   34.0 s against main's 26.1 to 26.9 s (three paired runs). One packed
+   layout for every group width closed it: the places past the fourth go four
+   to a word in a second array, a slot past a group's width holds place m
+   (multiplier +0, so it subtracts exactly), and one compiled tree serves
+   every Q. The read-back of the support's members (`_take`) is inlined in
+   numba's IR (`inline="always"`); as a plain compiled call LLVM did not
+   inline it, and Q = 2 ran 1.30 to 1.51 times as long as the four-member
+   layout. With it, the bench's twelve arms ran at 0.59 to 0.97 of
+   main's time on the Q = 2 arms and 0.90 to 0.995 on the Q = 3 arms, the
+   whole 120-market design in 241.5 s against 456.2 s and a 90-market one in
+   214.7 s against 393.4 s, and the 52-market arm's final proof in 32.3 to
+   39.9 s against 44.0 to 52.1 s. At Q = 2 the proofs from the optimum run
+   at 1.01 to 1.20 of the four-member layout's time (three sets), the price
+   of one tree for every Q. On an empty cache the first search compiles in
+   main's time (10.10 s against 10.16 s at Q = 2, 10.09 s against 9.69 s at
+   Q = 3, the paired differences inside their 95% intervals), and the
+   Q = 2 then Q = 3 process compiles the tree once.
 
 The bar, for these items and for any later proposal: a change ships when a
 measured prototype saves at least 10% of the solve's time on each arm where its
