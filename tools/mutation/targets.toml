@@ -37786,3 +37786,51 @@ timeout = 600.0
   find = "events=[[t + build, z] for t, z in ev]"
   replace = "events=[[t, z] for t, z in ev]"
   models = "a clustering start's own build time left off its incumbent's clock, so a slow clustering looks free"
+
+[[target]]
+name = "supergeo-kstart-summary"
+module-path = "benchmarks/studies/supergeo/kstart_summary.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_kstart.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "disagreeing-proofs-pass-the-check"
+  find = "        return \"defect\"\n"
+  replace = "        return \"ok\"\n"
+  models = "two arms proving different optima counted as agreeing, so a defective start would enter the ratios"
+
+  [[target.mutant]]
+  id = "an-unproved-arm-passes-the-check"
+  find = " or r.get(\"status\") != \"optimal\" for r in recs):"
+  replace = " for r in recs):"
+  models = "an arm stopped short of a proof kept in the ratios, its time to a proof undefined"
+
+  [[target.mutant]]
+  id = "a-pass-needs-no-interval-below-one"
+  find = "    return med <= bar and hi < 1.0\n"
+  replace = "    return med <= bar\n"
+  models = "a median under 0.90 passing with an interval that reaches above 1, a gain the data cannot tell from none"
+
+  [[target.mutant]]
+  id = "slower-is-read-from-the-median"
+  find = "    return stat[1] > 1.0\n"
+  replace = "    return stat[0] > 1.0\n"
+  models = "a cell called slower when its median is above 1 and its interval holds 1, against the DoD's rule"
+
+  [[target.mutant]]
+  id = "no-fallback-to-the-oracle-cells"
+  find = "        qualify = [k for k, c in summary.items() if \"O\" in c and c[\"O\"][\"T\"][0] <= 0.90]\n"
+  replace = "        qualify = []\n"
+  models = "with no cell led by its start stage, no cell for the ship rule, against the DoD's fallback to the cells the oracle saves 10% on"
+
+  [[target.mutant]]
+  id = "the-stop-ignores-the-oracle"
+  find = "    return out, dict(stop=(beat == 0 and oracle_small),"
+  replace = "    return out, dict(stop=(beat == 0),"
+  models = "stage 1 stopped when no start beats B's proof start even where the oracle saves more than 10%"
+
+  [[target.mutant]]
+  id = "the-ratio-is-inverted"
+  find = "        m[\"T\"] = float(r[\"seconds\"]) / TB\n"
+  replace = "        m[\"T\"] = TB / float(r[\"seconds\"])\n"
+  models = "the time ratio taken B over the arm, so a slower arm reads as a faster one"

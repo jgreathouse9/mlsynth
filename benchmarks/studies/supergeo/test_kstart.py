@@ -167,3 +167,68 @@ def test_a_record_counts_the_build_on_the_arms_clock():
     assert rec["events"] == [[2.5, 7.0], [3.0, 6.0]]
     assert rec["seconds"] == pytest.approx(3.5) and rec["solve_seconds"] == 1.5
     assert rec["shared_seconds"] == 0.25
+
+
+# --- the summary (kstart_summary.py) --------------------------------------------------------------------------------
+
+from benchmarks.studies.supergeo import kstart_summary as kss  # noqa: E402
+
+
+def _rec(arm, seconds, events, z=6.0, status="optimal", **kw):
+    return dict(arm=arm, seconds=seconds, events=events, objective_value=z, status=status,
+                stages=dict(before_proof=0.6 * seconds, proof=0.3 * seconds, after_proof=0.1 * seconds), **kw)
+
+
+def test_the_check_names_short_and_disagreeing_panels():
+    ok = {"B": _rec("B", 1.0, []), "K": _rec("K", 1.0, [])}
+    assert kss.check(ok) == "ok"
+    assert kss.check({**ok, "K": _rec("K", 1.0, [], status="certified_gap")}) == "short"
+    assert kss.check({**ok, "L": {"arm": "L", "error": "ValueError: x"}}) == "short"
+    assert kss.check({**ok, "K": _rec("K", 1.0, [], z=6.1)}) == "defect"
+    assert kss.check({"K": _rec("K", 1.0, [])}) == "short"
+
+
+def test_metrics_are_ratios_against_b():
+    p = {"B": _rec("B", 2.0, [[0.5, 8.0], [1.5, 6.0]], proof_from_cost=7.0, search_nodes=99),
+         "K": _rec("K", 1.0, [[0.25, 6.5], [0.75, 6.0]], start_upper=6.5, build_seconds=0.1, search_nodes=49,
+                   shared_seconds=0.0)}
+    m = kss.metrics(p)["K"]
+    assert m["t0.0"] == pytest.approx(0.75 / 1.5)
+    assert m["T"] == pytest.approx(0.5) and m["nodes"] == pytest.approx(50 / 100)
+    assert m["start_over_opt"] == pytest.approx(6.5 / 6.0) and m["beats_b_at_proof"]
+
+
+def test_the_median_and_its_interval():
+    med, lo, hi = kss.median_ci([0.5, 0.5, 0.5])
+    assert med == pytest.approx(0.5) and lo == pytest.approx(0.5) and hi == pytest.approx(0.5)
+    med, lo, hi = kss.median_ci([0.8, 0.9, 1.0, 1.1, 1.2])
+    assert lo <= med <= hi and med == pytest.approx(1.0)
+    assert kss.median_ci([0.7, 0.9, 1.3], seed=0) == kss.median_ci([0.7, 0.9, 1.3], seed=0)
+
+
+def test_pass_and_slower_rules():
+    assert kss.passes((0.85, 0.7, 0.95)) and not kss.passes((0.85, 0.7, 1.01)) and not kss.passes((0.91, 0.8, 0.95))
+    assert kss.slower((1.2, 1.05, 1.3)) and not kss.slower((1.2, 0.99, 1.3))
+
+
+def _cell(t1, T, O_T=1.0, beats=0, lead=True):
+    stat = lambda v: (v, v * 0.95, v * 1.05)  # noqa: E731
+    arm = {"t0.01": stat(t1), "T": stat(T), "beats_b_at_proof": beats}
+    st = dict(before_proof=1.0, proof=0.5, after_proof=0.1) if lead else dict(before_proof=0.1, proof=1.0,
+                                                                              after_proof=0.1)
+    return {"stages": st, "K": dict(arm), "L": dict(arm), "G": dict(arm), "O": {"T": stat(O_T)}}
+
+
+def test_verdicts():
+    v, stop = kss.verdicts({(24, 2): _cell(1.0, 1.0), (40, 2): _cell(1.0, 1.0)})
+    assert v["K"] == "smoke fail" and stop["stop"]
+    v, stop = kss.verdicts({(24, 2): _cell(0.8, 1.0), (40, 2): _cell(1.0, 1.0)})
+    assert v["K"] == "smoke pass, no ship"
+    v, stop = kss.verdicts({(24, 2): _cell(0.8, 0.8), (40, 2): _cell(1.0, 0.8)})
+    assert v["K"] == "ship (warm)"
+    v, stop = kss.verdicts({(24, 2): _cell(0.8, 0.8), (40, 2): _cell(1.0, 1.3)})
+    assert v["K"] == "smoke pass, no ship"          # a slower cell
+    v, stop = kss.verdicts({(24, 2): _cell(1.0, 1.0, O_T=0.8, lead=False)})
+    assert not stop["stop"] and stop["ship_cells"] == [(24, 2)]
+    v, stop = kss.verdicts({(24, 2): _cell(1.0, 1.0, beats=1)})
+    assert not stop["stop"]
