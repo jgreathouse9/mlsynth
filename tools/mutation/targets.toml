@@ -25185,6 +25185,30 @@ timeout = 900.0
   models = "the rounding margin computed without the multipliers' magnitudes at the full pass, so rounding of that evaluation is not covered"
 
   [[target.mutant]]
+  id = "the-packed-full-pass-does-not-record-its-point"
+  find = "                for q in range(m):\n                    pf[q] = pit[q]\n"
+  replace = "                pass\n"
+  models = "in the packed layout, the stored reduced costs measured at one point and the movement from another, so the skip bound does not bound the change"
+
+  [[target.mutant]]
+  id = "the-full-pass-does-not-record-its-s"
+  find = "            sf = sgt\n"
+  replace = "            pass\n"
+  models = "the cardinality row's movement measured from the start's s, not from the full pass the stored reduced costs belong to"
+
+  [[target.mutant]]
+  id = "the-step-drops-the-cost-term-of-the-rounding"
+  find = "            cmax, pfmax = cmax0, ptmax\n"
+  replace = "            cmax, pfmax = 0.0, ptmax\n"
+  models = "the rounding margin computed without the open groups' largest lower cost, which the first pass measured, so rounding of the costs is not covered"
+
+  [[target.mutant]]
+  id = "the-skip-drops-the-trial-point-magnitude"
+  find = "        if _may_skip(W, mf, abs(sgt - sf), delta, cmax, pfmax, sf, ptmax, sgt):"
+  replace = "        if _may_skip(W, mf, abs(sgt - sf), delta, cmax, pfmax, sf, 0.0, sgt):"
+  models = "the rounding margin computed without the trial point's multipliers, so rounding of the evaluation the skip stands in for is not covered"
+
+  [[target.mutant]]
   id = "an-invalid-kappa-is-accepted"
   find = "    if not (np.isfinite(kap) and kap >= 0.0):"
   replace = "    if False:"
