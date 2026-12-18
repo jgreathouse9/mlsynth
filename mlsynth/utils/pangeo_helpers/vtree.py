@@ -104,6 +104,9 @@ an empty numba cache compiles 48 functions where the step before compiled 56, in
 9.16 s against 9.20 s at Q = 3 (medians of fifteen paired runs; the medians of the paired differences, -0.09 s and
 +0.15 s, lie inside 95% bootstrap intervals of about 0.5 s and 1 s either side). Under a runtime flag both layouts
 were compiled into every tree, and the first search at Q = 2 compiled in 10.65 s against 8.04 s (medians of six).
+A process that searches trees of both layouts, as automatic Q does when it designs Q = 2 and a larger Q, compiles
+both trees: on an empty cache a 24-market solve at Q = 2 followed by a 12-market one at Q = 3 took 32.4 to 34.0 s
+against 26.1 to 26.9 s for the step before (three paired runs).
 
 Reduced-cost fixing at every node. A group with :math:`\\bar c_G > 0` enters a completion only by raising its cost
 to at least :math:`L + \\bar c_G`, so where that reaches the incumbent the group is dropped for the node's subtree

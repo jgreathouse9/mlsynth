@@ -752,7 +752,10 @@ therefore reaches the optimum of :eq:`mip` in three steps
    bit: the whole design on a 120-market seasonal panel took 205 s against
    403 s, and on a 90-market one 163 s against 329 s. On an empty numba
    cache the first search compiles in the time it did before, 8.5 s at
-   :math:`Q=2` and 9.2 s at :math:`Q=3` (medians of fifteen runs). The
+   :math:`Q=2` and 9.2 s at :math:`Q=3` (medians of fifteen runs). A run
+   that designs :math:`Q=2` and a larger :math:`Q` in one process, as the
+   automatic choice of :math:`Q` does, compiles both layouts, about 7 s
+   more on an empty cache. The
    root duals go stale with depth: on a 24-geo
    :math:`Q=4` arm they leave the bound 22% under the optimum one level down,
    where the partial design's own LP is 0.75% under it. At every node a pair

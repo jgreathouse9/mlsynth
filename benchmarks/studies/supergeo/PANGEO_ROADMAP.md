@@ -838,7 +838,17 @@ The open items, in order:
    typing (a runtime flag compiled both layouts into every tree, 2.6 s more
    at Q = 2); and constants handed to compiled helpers became int64, since
    an integer literal compiles its own specialization (one search compiled
-   `_gam` five times, on main as well).
+   `_gam` five times, on main as well). The Phase 3c bench, twelve arms end
+   to end (three processes an arm, five rounds each, the builds alternating),
+   ran at 0.555 to 0.991 of main's time on the seven Q = 2 arms and 0.951 to
+   1.020 on the five Q = 3 arms, the one above 1 with equal medians (0.959 s
+   against 0.960 s). Open: a process that solves Q = 2 and another Q, as
+   automatic Q does, compiles both layouts' trees. On an empty cache a
+   24-market Q = 2 solve followed by a 12-market Q = 3 one took 32.4 to
+   34.0 s against main's 26.1 to 26.9 s (three paired runs), and on a warm
+   cache a fresh process took about 0.1 s more. One packed layout for every
+   group width (the places as a row of 16-bit integers) would compile one
+   tree for every Q.
 
 The bar, for these items and for any later proposal: a change ships when a
 measured prototype saves at least 10% of the solve's time on each arm where its
