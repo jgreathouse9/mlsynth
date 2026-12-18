@@ -271,16 +271,16 @@ def run_library(mem, clo, n, kk, pi0, s0, target, T, kappa=vtree.PRICING_KAPPA, 
     units, by name, with the dummy unit's entries under ``dummy`` and the units left under ``left``. The work arrays
     hold garbage on entry (NaN, or -7 in the integer ones), as the tree's arrays do from one node to the next,
     except the support marks, which are zero (or ``marks`` when given). ``packed`` picks the layout (the library's
-    choice, :func:`vtree._packs`, when None; forcing it on groups of other than four members raises, since its
-    passes read four members a group without a bounds check), handed to the step as its layout tokens
-    (:func:`vtree._layout`); in the packed layout the arrays indexed by place are read back by unit, a covered
-    unit's entry from place m."""
+    choice, :func:`vtree._packs`, when None; forcing it past :data:`vtree.PACKED_MAX_UNITS` units raises, since a
+    place would overflow its 16 bits unchecked), handed to the step as its layout tokens (:func:`vtree._layout`);
+    in the packed layout the arrays indexed by place are read back by unit, a covered unit's entry from place m, and
+    the group's places past its first four go four to a word in ``cx``."""
     C = mem.shape[0]
     opn, o0, no, uncm = _opened(mem, n, units, opn, o0, no)
     memp = vtree._padded(np.ascontiguousarray(mem, dtype=np.int64), n)
     kp = bool(vtree._packs(memp.shape[1], n)) if packed is None else bool(packed)
-    if kp and memp.shape[1] != 4:              # the packed passes read four members a group, unchecked
-        raise ValueError(f"the packed layout holds groups of four members; these have {memp.shape[1]}")
+    if kp and n > vtree.PACKED_MAX_UNITS:     # a place is 16 bits, unchecked
+        raise ValueError(f"the packed layout holds at most 65,535 units; these are {n}")
     ul = np.full(n, -1, dtype=np.int64)
     m = vtree._units_left(uncm, n, ul)
     w = {key: np.full(n + 1, np.nan) for key in ("pib", "v", "vn", "r0", "r1", "pit", "pf", "pic")}
@@ -289,11 +289,12 @@ def run_library(mem, clo, n, kk, pi0, s0, target, T, kappa=vtree.PRICING_KAPPA, 
     sup, supj = np.full(C, -7, dtype=np.int64), np.full(C, -7, dtype=np.int64)
     newp, negp = np.full(C, -7, dtype=np.int64), np.full(C, -7, dtype=np.int64)
     cm, pos = np.full(C, 7, dtype=np.uint64), np.full(n + 1, -7, dtype=np.int64)
+    cx = np.full((C, max(memp.shape[1] - 1, 0) // 4), 7, dtype=np.uint64)
     ins = np.zeros(C, dtype=np.int8) if marks is None else marks
     s, steps, priced = vtree._volume(memp, clo, opn, o0, no, ul, m, n, kk, np.ascontiguousarray(pi0, dtype=float),
                                      float(s0), float(target), int(T), w["pib"], xt, xbar, w["v"], w["vn"], w["r0"],
                                      w["r1"], w["pit"], act, actj, w["pf"], float(kappa), sup, supj, ins, newp, negp,
-                                     negv, cc, cm, w["pic"], pos, *((1, None) if kp else (None, 1)),
+                                     negv, cc, cm, cx, w["pic"], pos, *((1, None) if kp else (None, 1)),
                                      float(rules[0]), float(rules[1]),
                                      float(rules[2]), int(rules[3]))
     left = ul[:m].copy()
@@ -307,7 +308,7 @@ def run_library(mem, clo, n, kk, pi0, s0, target, T, kappa=vtree.PRICING_KAPPA, 
         dummy = {key: float(w[key][n]) for key in ("pib", "pit", "pf")}
     out = dict(pib=w["pib"][:n].copy(), **unit)
     out.update(xt=xt, xbar=xbar, act=act, actj=actj, sigma=s, steps=steps, priced=priced, ins=ins, dummy=dummy,
-               left=left, packed=kp, sup=sup, supj=supj, cc=cc, cm=cm, pos=pos, pic=w["pic"])
+               left=left, packed=kp, sup=sup, supj=supj, cc=cc, cm=cm, cx=cx, pos=pos, pic=w["pic"])
     return out
 
 

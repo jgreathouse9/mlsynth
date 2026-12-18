@@ -212,8 +212,8 @@ def test_no_movement_budget_allows_no_skip():
 # pass was handed.
 
 # where a pass's trial point and its movement budget sit among its arguments (its s follows the point)
-_PASSES = {"_price_full": ("full", 5, 13), "_price_full_packed": ("full", 3, 10),
-           "_price_act": ("act", 3, None), "_price_act_packed": ("act", 3, None)}
+_PASSES = {"_price_full": ("full", 5, 13), "_price_full_packed": ("full", 4, 11),
+           "_price_act": ("act", 3, None), "_price_act_packed": ("act", 4, None)}
 
 
 def _skip_inputs(monkeypatch, mem, clo, n, kk, pi0, s0, packed, kappa=vtree.PRICING_KAPPA, T=60):
@@ -249,7 +249,8 @@ def _skip_inputs(monkeypatch, mem, clo, n, kk, pi0, s0, packed, kappa=vtree.PRIC
 
 
 @pytest.mark.parametrize("seed,n,Q,packed", [(1, 12, 2, None), (1, 12, 2, False), (5, 14, 2, None),
-                                             (2, 10, 3, None), (7, 9, 4, None)])
+                                             (2, 10, 3, None), (2, 10, 3, False), (7, 9, 4, None),
+                                             (7, 9, 4, False)])
 def test_the_skip_test_is_handed_the_last_full_pass_and_the_trial_point(monkeypatch, seed, n, Q, packed):
     pool, root, k = _arm(seed, n, Q)
     mem, clo, n, kk, pi0, s0 = _node(pool, root, k)
