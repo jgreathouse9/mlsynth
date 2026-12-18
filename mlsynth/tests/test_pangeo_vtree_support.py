@@ -6,9 +6,9 @@ data (174 geos, Q = 2) that support is 0.05% of the open groups at the depth whe
 the support as a sorted list and passes over it alone; outside it both vectors are exactly zero, so each pass forms
 the same terms in the same order as a pass over every open group. The tests hold the step to that claim against the
 pass over every open group (``_vtree_reference.dense_volume``, the step before the change, compiled the same way):
-every iterate equal bit for bit, on benign arms, on ill-conditioned inputs and over a property's domain; and the
-marks the step uses to build the list are clear when it returns, since the tree hands the same arrays to every
-node.
+every iterate equal bit for bit, on benign arms, on ill-conditioned inputs and over a property's domain, in the
+packed layout the library runs and in the general one; and the marks the step uses to build the list are clear when
+it returns, since the tree hands the same arrays to every node.
 """
 from __future__ import annotations
 
@@ -44,10 +44,19 @@ def _node(pool, root, k, rows=None):
 
 def _both(mem, clo, n, kk, pi0, s0, target, T, kappa=vtree.PRICING_KAPPA, units=None, opn=None, o0=0, no=None,
           marks=None):
-    """The library's step and the plain one on the same input; returns both outputs (work arrays included)."""
+    """The library's step and the plain one on the same input; returns both outputs (work arrays included).
+
+    The library's layout is the packed one at every width (:func:`.vtree._layout`); the general layout, which a
+    panel of more than 65,535 units takes, builds its support in passes of its own, so the step runs in that layout
+    too, on the same marks, and is held to the plain step before the outputs return."""
     kw = dict(units=units, opn=opn, o0=o0, no=no)
-    return (run_library(mem, clo, n, kk, pi0, s0, target, T, kappa, marks=marks, **kw),
-            run_dense(mem, clo, n, kk, pi0, s0, target, T, kappa, **kw))
+    ref = run_dense(mem, clo, n, kk, pi0, s0, target, T, kappa, **kw)
+    gen = run_library(mem, clo, n, kk, pi0, s0, target, T, kappa, marks=marks, packed=False, **kw)
+    try:
+        _same(gen, ref, mem.shape[0] if no is None else no)
+    except AssertionError as err:
+        raise AssertionError(f"the general layout's step: {err}") from err
+    return run_library(mem, clo, n, kk, pi0, s0, target, T, kappa, marks=marks, **kw), ref
 
 
 def _ill_conditioned(rng, n, C, level, spread, W):
