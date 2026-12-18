@@ -217,6 +217,8 @@ import numpy as np
 from mlsynth.utils.pangeo_helpers import vtree
 
 n = int(sys.argv[1])
+if sys.argv[4] == "general":                  # past 65,535 units; forced, as an arm that large is out of reach
+    vtree._layout = lambda W, n: (None, 1)
 status = []
 for Q in map(int, sys.argv[2].split(",")):
     groups = [g for size in range(2, 2 * Q + 1) for g in itertools.combinations(range(n), size)]
@@ -243,7 +245,7 @@ print(json.dumps({"status": status, "compiled": {nm: bool(getattr(vtree, nm).sig
 """
 
 
-def _compiled(tmp_path, n, Q):
+def _compiled(tmp_path, n, Q, layout="library"):
     import json
     import os
     import pathlib
@@ -253,8 +255,8 @@ def _compiled(tmp_path, n, Q):
     root = pathlib.Path(vtree.__file__).resolve().parents[3]          # the checkout these tests import
     env = dict(os.environ, NUMBA_CACHE_DIR=str(tmp_path / "numba"), PYTHONPATH=str(root))
     names = ",".join(_PACKED_KERNELS + _GENERAL_KERNELS)
-    out = subprocess.run([sys.executable, "-c", _PROBE, str(n), ",".join(map(str, Q)), names], capture_output=True,
-                         text=True, env=env, cwd=str(root), timeout=900)
+    out = subprocess.run([sys.executable, "-c", _PROBE, str(n), ",".join(map(str, Q)), names, layout],
+                         capture_output=True, text=True, env=env, cwd=str(root), timeout=900)
     assert out.returncode == 0, out.stderr[-3000:]
     return json.loads(out.stdout.strip().splitlines()[-1])
 
@@ -278,13 +280,25 @@ def test_trees_of_two_four_and_six_members_in_one_process_compile_one_tree(tmp_p
     assert got["twice"] == {}, f"kernels compiled more than once by searches of three widths: {got['twice']}"
 
 
+def test_a_tree_in_the_general_layout_compiles_the_general_step_alone(tmp_path):
+    # The general layout's tree (past 65,535 units) carries none of the packed kernels: every packed site is
+    # pruned on its token, typed None there, as every general site is in the packed tree.
+    got = _compiled(tmp_path, 8, (2, 3), layout="general")
+    assert got["status"] == ["proved"] * 2
+    assert got["trees"] == 1
+    assert all(got["compiled"][nm] for nm in _GENERAL_KERNELS), got["compiled"]
+    assert not any(got["compiled"][nm] for nm in _PACKED_KERNELS), \
+        f"the packed step was compiled into the general layout's tree: {got['compiled']}"
+    assert got["twice"] == {}, f"kernels compiled more than once: {got['twice']}"
+
+
 # ----------------------------------------------------------------------------- the tree in either layout
 
 # Past 65,535 units the tree runs in the general layout. Searching an arm that large is out of reach of a test, so
 # the tree's choice is forced (``search`` reads :func:`vtree._layout` when it starts): the general tree's nodes,
 # work, bound and design are the packed tree's, at every width.
 @pytest.mark.parametrize("seed,n,Q,min_pairs", [(2, 12, 2, 1), (3, 11, 3, 1), (8, 14, 2, 3), (4, 9, 4, 1),
-                                                (5, 10, 1, 1)])
+                                                (5, 10, 1, 1), (6, 5, 3, 1), (7, 9, 5, 1)])
 def test_the_tree_in_the_general_layout_is_the_tree_in_the_packed_layout(monkeypatch, seed, n, Q, min_pairs):
     pool, root, k = _arm(seed, n, Q, min_pairs)
     keep = np.arange(len(pool))
@@ -296,6 +310,29 @@ def test_the_tree_in_the_general_layout_is_the_tree_in_the_packed_layout(monkeyp
     assert (packed.nodes, packed.work, packed.upper, packed.lower) == (general.nodes, general.work, general.upper,
                                                                       general.lower)
     assert np.array_equal(np.sort(packed.rows), np.sort(general.rows))
+
+
+@pytest.mark.parametrize("seed,n,Q", [(3, 11, 3), (7, 9, 5), (2, 10, 2)])
+def test_the_tree_hands_the_packed_bound_the_groups_width(monkeypatch, seed, n, Q):
+    # The bound's rounding term grows with the members a group subtracts (_bound_packed), so the tree hands it the
+    # groups' width. The tree runs here as Python over its compiled helpers, so the call can be read; its result
+    # is the compiled tree's.
+    pool, root, k = _arm(seed, n, Q)
+    keep = np.arange(len(pool))
+    compiled = vtree.search(pool, root, keep, k, np.inf, 10**8, table_entries=0)
+    widths = []
+    bound = vtree._bound_packed
+
+    def _recorded(cc, cm, cx, no, pic, s, m, n_, kk, rcl, W):
+        widths.append(int(W))
+        return bound(cc, cm, cx, no, pic, s, m, n_, kk, rcl, W)
+
+    monkeypatch.setattr(vtree, "_bound_packed", _recorded)
+    monkeypatch.setattr(vtree, "_tree", vtree._tree.py_func)
+    run = vtree.search(pool, root, keep, k, np.inf, 10**8, table_entries=0)
+    assert widths and set(widths) == {pool.members.shape[1]}, f"the bound was handed widths {sorted(set(widths))}"
+    assert (run.status, run.nodes, run.work, run.upper, run.lower) == (compiled.status, compiled.nodes,
+                                                                      compiled.work, compiled.upper, compiled.lower)
 
 
 # ----------------------------------------------------------------------------- the word
