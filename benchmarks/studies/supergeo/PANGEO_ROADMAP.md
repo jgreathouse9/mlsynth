@@ -688,7 +688,8 @@ cover search keeps each unit's count of open groups (#1345); the proof drops a
 group once the root's multipliers put every design through it at the target,
 the path budget (#1346); the scorer takes 256 groups a call, and each
 streamed pass after the first rules a group out before scoring it once the
-duals put its cost past what the pass reads (#1348).
+duals put its cost past what the pass reads (#1348); the volume step reads
+one packed layout at every group width (#1360, item 6).
 
 Where the time goes on main at 42631fe9f, on the twelve arms these pull
 requests were measured on: `solve_exact` with its default budgets, one thread
@@ -810,8 +811,8 @@ The open items, in order:
    arms with every market covered (GeoLift window 6, a stratum of the
    52-market arm, a 20-market test panel) and its tree then ran at the root's
    duals; with the count row elastic, the LP closes all three.
-6. The packed layout of the volume step (branch `claude/pangeo-vtree-packed`,
-   built; from the 120-market round's agent F). At Q = 2 a node's first
+6. The packed layout of the volume step (#1360, merged; from the 120-market
+   round's agent F). At Q = 2 a node's first
    pricing copies each open group's cost to one array and its four markets,
    as places among the markets left, to one 64-bit word; every later pass of
    the node and its bound reads those two entries. In both layouts the pass
@@ -868,10 +869,11 @@ The open items, in order:
    took a median 0.9 s longer (48 paired runs, the builds' order alternated,
    95% bootstrap interval 0.6 to 1.6 s; 10 of the 12 arms slower, the
    seasonal 60-market random-walk arm 1.7 s faster). The bar's cold condition
-   fails, so the branch is held. Places read as unsigned indices, which
-   numba lowers without the negative-index check, cut `_volume`'s compile to
-   2.46 s and its lowering to 0.68 s (two runs; the same values index the same
-   entries), not yet timed warm.
+   fails; the author merged it with that cost. Places read as unsigned
+   indices, which numba lowers without the negative-index check, cut
+   `_volume`'s compile to 2.46 s and its lowering to 0.68 s (two runs; the
+   same values index the same entries), not yet timed warm: the open lead for
+   the cold cost.
 
 The bar, for these items and for any later proposal: a change ships when a
 measured prototype saves at least 10% of the solve's time on each arm where its
