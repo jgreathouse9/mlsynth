@@ -96,6 +96,29 @@ def test_automatic_q_prices_the_q_it_selected():
         "the unstratified design was not made at the stratified design's Q"
 
 
+@pytest.mark.parametrize("q", [None, 1, 2])
+def test_the_comparison_design_is_made_at_the_q_the_stratified_design_used(monkeypatch, q):
+    """Unit, over automatic Q and every Q this panel admits: the design across all markets is run once, at the Q the
+    stratified design used, with no sweep of its own. On this panel the unstratified sweep would choose the same Q,
+    so the costs alone (test_automatic_q_prices_the_q_it_selected) cannot tell a comparison made at the selected Q
+    from one that ran a sweep of its own; the calls can."""
+    from mlsynth.utils.pangeo_helpers import pipeline
+    seen, real = [], pipeline.run_pangeo
+
+    def spy(*args, **kwargs):
+        inputs = args[0] if args else kwargs["inputs"]
+        seen.append((bool(inputs.cells), kwargs.get("max_supergeo_size", "absent"),
+                     kwargs.get("compute_q_sweep", "absent")))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "run_pangeo", spy)
+    res = _fit(_panel(), strata="region", compare_unstratified=True, max_supergeo_size=q)
+    used = res.max_supergeo_size
+    assert q is None or used == q
+    assert res.strata_price["A"].q == used
+    assert [c for c in seen if not c[0]] == [(False, used, False)], seen
+
+
 def test_run_pangeo_refuses_the_comparison_without_strata():
     from mlsynth.utils.pangeo_helpers import prepare_pangeo_inputs, run_pangeo
     inp = prepare_pangeo_inputs(_panel(), "sales", "arm", "unit", "time")
