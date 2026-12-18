@@ -19,7 +19,9 @@ step with every pass written out, bit for bit. The tests hold it to that claim a
 (``_vtree_reference.dense_volume``, the step before the change, compiled the same way, with the step-size rules as
 arguments): every iterate equal on benign arms, on ill-conditioned inputs, under other step-size rules and over
 properties' domains, with work arrays that hold garbage on entry; the support's marks clear on return; and the dummy
-unit's entries zero. The tree is held to its replay in Python over the plain step in ``test_pangeo_vtree_work.py``.
+unit's entries zero. The step is run in the general layout, the one these passes are; the packed layout's passes
+are held to the same plain step in ``test_pangeo_vtree_packed.py``. The tree is held to its replay in Python over the
+plain step in ``test_pangeo_vtree_work.py``.
 """
 from __future__ import annotations
 
@@ -56,8 +58,11 @@ def _node(pool, root, k, rows=None):
 
 
 def _both(mem, clo, n, kk, pi0, s0, target, T, kappa=vtree.PRICING_KAPPA, rules=PAPER_RULES, **kw):
+    """The library's step in the general layout, whose passes these tests are about (the library takes the packed
+    layout up to 65,535 units; ``test_pangeo_vtree_packed.py`` holds that layout to the same plain step), and the
+    plain step."""
     marks = kw.pop("marks", None)
-    lib = run_library(mem, clo, n, kk, pi0, s0, target, T, kappa, rules=rules, marks=marks, **kw)
+    lib = run_library(mem, clo, n, kk, pi0, s0, target, T, kappa, rules=rules, marks=marks, packed=False, **kw)
     ref = run_dense(mem, clo, n, kk, pi0, s0, target, T, kappa, rules=rules, **kw)
     return lib, ref
 
