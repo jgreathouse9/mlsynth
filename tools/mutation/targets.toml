@@ -37732,3 +37732,57 @@ timeout = 600.0
   find = "                info.update({key: v for key, v in found.items() if key.startswith(\"count_split\")})\n"
   replace = "                pass\n"
   models = "the streamed proof's decision kept off its diagnostics, so an arm past the column limit reports its split off"
+
+[[target]]
+name = "supergeo-kstart"
+module-path = "benchmarks/studies/supergeo/kstart.py"
+test-command = "python -m pytest benchmarks/studies/supergeo/test_kstart.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-subproblem-incumbent-is-a-design"
+  find = "            if m.group(\"sub\") is None and m.group(4) is not None"
+  replace = "            if m.group(4) is not None"
+  models = "a POPMUSIC subproblem tree's incumbent, far below any design's cost, read as the arm's incumbent, so the arm reaches the optimum's share at once"
+
+  [[target.mutant]]
+  id = "a-certificate-cutoff-is-a-design"
+  find = " and m.group(\"stage\") not in _NO_DESIGN_STAGES:"
+  replace = ":"
+  models = "the certificate's cutoff, below the incumbent, read as a design, so the curve drops below the optimum before the proof"
+
+  [[target.mutant]]
+  id = "the-curve-keeps-the-latest-design"
+  find = "        if z < best:\n"
+  replace = "        if True:\n"
+  models = "the incumbent taken as the last design named instead of the cheapest so far, so a dearer later design raises it"
+
+  [[target.mutant]]
+  id = "the-share-is-ignored"
+  find = "    return z <= zstar * (1.0 + share) + 1e-9 * abs(zstar) + 1e-12"
+  replace = "    return z <= zstar + 1e-9 * abs(zstar) + 1e-12"
+  models = "every share timed as the optimum itself, so t_1% is t_0"
+
+  [[target.mutant]]
+  id = "no-design-counts-as-no-gap"
+  find = "    if z is None:\n        return 1.0\n"
+  replace = "    if z is None:\n        return 0.0\n"
+  models = "the time before the first design counted as gap 0, so an arm that finds nothing for long scores as well as one at the optimum"
+
+  [[target.mutant]]
+  id = "opposite-signs-are-not-a-full-gap"
+  find = "    if z * zstar < 0:\n        return 1.0\n"
+  replace = ""
+  models = "a design and an optimum of opposite signs given a gap above 1"
+
+  [[target.mutant]]
+  id = "the-integral-drops-the-tail"
+  find = "    return total + primal_gap(z_prev, zstar) * max(horizon - t_prev, 0.0)"
+  replace = "    return total"
+  models = "the gap after the last improvement up to the horizon left out, so an arm that stalls above the optimum scores as one that reached it"
+
+  [[target.mutant]]
+  id = "the-build-is-not-on-the-arms-clock"
+  find = "events=[[t + build, z] for t, z in ev]"
+  replace = "events=[[t, z] for t, z in ev]"
+  models = "a clustering start's own build time left off its incumbent's clock, so a slow clustering looks free"
