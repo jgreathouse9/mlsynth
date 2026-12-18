@@ -754,9 +754,11 @@ therefore reaches the optimum of :eq:`mip` in three steps
    215 s against 393 s. At :math:`Q=3` the proof from the optimum takes 0.66
    to 0.89 of the time it took before. One packed tree serves every
    :math:`Q`, so a run that designs :math:`Q=2` and a larger :math:`Q` in one
-   process, as the automatic choice of :math:`Q` does, compiles it once, and
-   on an empty numba cache the first search compiles in the time it did
-   before, about 10 s. The root duals go stale with depth: on a 24-geo
+   process, as the automatic choice of :math:`Q` does, compiles it once.
+   The packed tree takes longer to compile: on an empty numba cache the
+   first design of a small arm takes about 1 s longer than before (a median
+   of 0.9 s over twelve test arms of 20 to 60 markets), once, since numba
+   keeps the compiled code on disk. The root duals go stale with depth: on a 24-geo
    :math:`Q=4` arm they leave the bound 22% under the optimum one level down,
    where the partial design's own LP is 0.75% under it. At every node a pair
    whose reduced cost would lift the bound past :math:`z` is dropped for the

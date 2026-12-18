@@ -858,10 +858,20 @@ The open items, in order:
    214.7 s against 393.4 s, and the 52-market arm's final proof in 32.3 to
    39.9 s against 44.0 to 52.1 s. At Q = 2 the proofs from the optimum run
    at 1.01 to 1.20 of the four-member layout's time (three sets), the price
-   of one tree for every Q. On an empty cache the first search compiles in
-   main's time (10.10 s against 10.16 s at Q = 2, 10.09 s against 9.69 s at
+   of one tree for every Q. On an empty cache the first search over a
+   16-market pool compiles in main's time (10.10 s against 10.16 s at Q = 2, 10.09 s against 9.69 s at
    Q = 3, the paired differences inside their 95% intervals), and the
-   Q = 2 then Q = 3 process compiles the tree once.
+   Q = 2 then Q = 3 process compiles the tree once. A whole first solve
+   compiles more. `_volume` took 2.7 to 3.1 s against main's 2.0 to 2.1 s,
+   most of the difference in numba's lowering (1.0 to 1.2 s against 0.55 to
+   0.58 s), and the first solve on an empty cache of the twelve bench arms
+   took a median 0.9 s longer (48 paired runs, the builds' order alternated,
+   95% bootstrap interval 0.6 to 1.6 s; 10 of the 12 arms slower, the
+   seasonal 60-market random-walk arm 2.0 s faster). The bar's cold condition
+   fails, so the branch is held. Places read as unsigned indices, which
+   numba lowers without the negative-index check, cut `_volume`'s compile to
+   2.46 s and its lowering to 0.68 s (two runs; the same values index the same
+   entries), not yet timed warm.
 
 The bar, for these items and for any later proposal: a change ships when a
 measured prototype saves at least 10% of the solve's time on each arm where its

@@ -106,10 +106,14 @@ k = 30) and 214.7 s against 393.4 s on a 90-market one, with every stage's nodes
 optimum, the packed reads took 0.66 to 0.89 of the general layout's time on the five Q = 3 arms, and the 52-market
 arm's final proof (Q = 3, 453,405 nodes) 32.3 to 39.9 s against 44.0 to 52.1 s (three interleaved runs). A layout
 of four members alone ran Q = 2 proofs in 0.83 to 0.99 of this one's time and compiled a second tree for any other
-width. On an empty numba cache the first search compiles in 10.10 s against 10.16 s for the step before at Q = 2 and
-10.09 s against 9.69 s at Q = 3 (medians of eight paired runs; the medians of the paired differences, +0.26 s and
-+0.27 s, lie inside 95% bootstrap intervals of -1.28 to +1.20 s and -0.18 to +1.66 s); in a process that designs
-Q = 2 and then a larger Q, as automatic Q does, the second search compiles nothing.
+width. On an empty numba cache the first search over a 16-market pool compiled in 10.10 s against 10.16 s for the
+step before at Q = 2 and 10.09 s against 9.69 s at Q = 3 (medians of eight paired runs; the medians of the paired
+differences, +0.26 s and +0.27 s, lie inside 95% bootstrap intervals of -1.28 to +1.20 s and -0.18 to +1.66 s); in a
+process that designs Q = 2 and then a larger Q, as automatic Q does, the second search compiles nothing. A whole
+first solve compiles more: :func:`_volume` took 2.7 to 3.1 s against 2.0 to 2.1 s, most of the difference in numba's
+lowering (1.0 to 1.2 s against 0.55 to 0.58 s), and on the twelve bench arms the first solve on an empty cache took a
+median 0.9 s longer (48 paired runs, 95% bootstrap interval 0.6 to 1.6 s; 10 of the 12 arms slower). The cache keeps
+the compiled tree on disk, so a process pays this once after an install.
 
 Reduced-cost fixing at every node. A group with :math:`\\bar c_G > 0` enters a completion only by raising its cost
 to at least :math:`L + \\bar c_G`, so where that reaches the incumbent the group is dropped for the node's subtree
