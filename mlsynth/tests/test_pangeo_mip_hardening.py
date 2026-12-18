@@ -288,17 +288,77 @@ def test_the_pairs_path_reports_nothing_and_the_default_path_reports_every_arm(p
 
 
 def test_the_automatic_q_keeps_its_design_s_reports(panel):
-    """Unit: with Q chosen automatically the gaps reach every design in the sweep, and the chosen design keeps its
-    reports (none when the chosen Q is 1, the pairs path)."""
+    """Unit: with Q chosen automatically the chosen design keeps its reports (none when the chosen Q is 1, the pairs
+    path), and a fixed Q with the diagnostic sweep beside it reports the gaps asked for. Whether the sweep's own
+    designs were solved at those gaps is asserted on the calls below: on this panel the automatic sweep chooses
+    Q = 1, so its reports are empty and cannot show it."""
     res = _fit(panel, max_supergeo_size=None, fast=False, mip_rel_gap=0.05)
     q = res.max_supergeo_size
     if q == 1:
         assert res.mip_reports == {}
-    else:
+    else:  # pragma: no cover - this panel's automatic sweep chooses Q = 1
         assert set(res.mip_reports) == {"A", "B"}
         assert all(r.requested_rel_gap == 0.05 for r in res.mip_reports.values())
     swept = _fit(panel, max_supergeo_size=2, fast=False, mip_rel_gap=0.05, compute_q_sweep=True)
     assert all(r.requested_rel_gap == 0.05 for r in swept.mip_reports.values())
+
+
+def _sweep_calls(panel, mp, stop, **kw):
+    """The keyword arguments of the designs the Q sweep runs (the pipeline's inner run_pangeo calls), recorded by a
+    spy. With ``stop`` the spy raises at the sweep's first design, which ends the fit there (the sweep's designs all
+    take the same keyword arguments, so the first one shows them); otherwise each call runs as it was made."""
+    from mlsynth.utils.pangeo_helpers import pipeline
+    seen, real = [], pipeline.run_pangeo
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs)
+        if stop:
+            raise _SweepReached
+        return real(*args, **kwargs)
+
+    mp.setattr(pipeline, "run_pangeo", spy)
+    if not stop:
+        return _fit(panel, **kw), seen
+    with pytest.raises(MlsynthEstimationError) as err:
+        _fit(panel, **kw)
+    assert isinstance(err.value.__cause__, _SweepReached), err.value
+    return None, seen
+
+
+class _SweepReached(Exception):
+    """Raised by the spy at the sweep's first design."""
+
+
+def _gaps_of(call):
+    return call.get("mip_rel_gap", "absent"), call.get("mip_abs_gap", "absent")
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+@pytest.mark.parametrize("gaps", [dict(mip_rel_gap=0.05), dict(mip_abs_gap=0.5),
+                                  dict(mip_rel_gap=0.05, mip_abs_gap=0.5)])
+def test_the_sweep_solves_every_design_at_the_gaps_asked_for(panel, monkeypatch, gaps, fixed):
+    """Unit: the gaps asked for reach every design the Q sweep runs, under automatic Q and under the diagnostic
+    sweep beside a fixed Q, and the sweep's rows are the Qs it designed."""
+    kw = dict(max_supergeo_size=2, compute_q_sweep=True) if fixed else dict(max_supergeo_size=None)
+    res, seen = _sweep_calls(panel, monkeypatch, False, fast=False, **kw, **gaps)
+    qs = sorted(c["max_supergeo_size"] for c in seen)
+    assert qs[:2] == [1, 2] and len(set(qs)) == len(qs), qs
+    want = (gaps.get("mip_rel_gap", 0.0), gaps.get("mip_abs_gap", 0.0))
+    assert all(_gaps_of(c) == want for c in seen), [_gaps_of(c) for c in seen]
+    assert [row["q"] for row in res.metadata["q_sweep"]] == qs
+
+
+@settings(max_examples=12, deadline=None)
+@given(rel=st.floats(0.0, 0.99, allow_nan=False), absolute=st.floats(0.0, 1e6, allow_nan=False),
+       fixed=st.booleans())
+def test_property_every_gap_asked_for_reaches_the_sweep(panel, rel, absolute, fixed):
+    """Property: for every admissible pair of gaps, the sweep's designs are run at exactly those gaps (the spy stops
+    the fit at the sweep's first design)."""
+    kw = dict(max_supergeo_size=2, compute_q_sweep=True) if fixed else dict(max_supergeo_size=None)
+    with pytest.MonkeyPatch.context() as mp:
+        _, seen = _sweep_calls(panel, mp, True, fast=False, mip_rel_gap=rel, mip_abs_gap=absolute, **kw)
+    assert len(seen) == 1 and seen[0]["max_supergeo_size"] == 1
+    assert _gaps_of(seen[0]) == (rel, absolute)
 
 
 @pytest.mark.parametrize("bad", [dict(mip_rel_gap=-0.1), dict(mip_rel_gap=1.0), dict(mip_rel_gap=float("nan")),
