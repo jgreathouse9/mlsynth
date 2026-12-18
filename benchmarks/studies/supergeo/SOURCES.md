@@ -1437,3 +1437,21 @@ which has no page numbers.
     the grid varies the market count itself.
   - The source's Monte Carlo results (bias, coverage, false-positive rates
     by tool) were not read for this study and nothing here rests on them.
+
+## Sources of the balanced-clustering start study (`kstart.py`)
+
+## berthold2013primal
+- Reference: Berthold, T. (2013). "Measuring the impact of primal
+  heuristics." Operations Research Letters 41(6), 611-614.
+- Read: not yet read at the source. The definitions below are the ones the
+  study uses, stated in full in `kstart_results/DOD.md`, and are attributed to
+  this paper from its use in the MIP literature; the check against the paper's
+  own definitions (the primal gap function and the primal integral) is still
+  to be made.
+- Used for: the primal gap g(t) = |z* - z(t)| / max(|z*|, |z(t)|), 1 before
+  any design (and when the signs differ), and the primal integral, the
+  integral of g over the run, as a summary of how soon a solve holds good
+  designs.
+- Checks: failed for now (source not read).
+
+The balanced k-means step is malinen2014balanced, above.
