@@ -25026,7 +25026,25 @@ timeout = 900.0
   id = "the-overlap-test-reads-one-mask-word"
   find = "                    for w in range(Wd):\n                        if gm[j, w] & gm[a, w] != np.uint64(0):"
   replace = "                    for w in range(1):\n                        if gm[j, w] & gm[a, w] != np.uint64(0):"
-  models = "a child's groups filtered on the first 64 units only, so on a larger arm a child keeps groups that overlap the group chosen and returns covers that are not partitions"
+  models = "a child's groups filtered on the first 64 units only past 128 units, where the list is built in a loop over the words, so a child keeps groups that overlap the group chosen and returns covers that are not partitions"
+
+  [[target.mutant]]
+  id = "the-budgeted-overlap-test-reads-one-mask-word"
+  find = "                            for w in range(Wd):\n                                if gm[j, w] & gm[a, w] != np.uint64(0):"
+  replace = "                            for w in range(1):\n                                if gm[j, w] & gm[a, w] != np.uint64(0):"
+  models = "under the path budget, a child's groups filtered on the first 64 units only past 128 units, so a child keeps groups that overlap the group chosen"
+
+  [[target.mutant]]
+  id = "the-two-word-child-list-reads-one-word"
+  find = "                    m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0))\n"
+  replace = "                    m += np.int64((gm[j, 0] & ga0) == np.uint64(0))\n"
+  models = "a child's list on 65 to 128 units built from the first word's clash test alone, so a child keeps groups that overlap the group chosen in units 64 and up and returns covers that are not partitions"
+
+  [[target.mutant]]
+  id = "the-budgeted-two-word-child-list-reads-one-word"
+  find = "                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0)) & np.int64(rcp[j] < thr)\n"
+  replace = "                        m += np.int64((gm[j, 0] & ga0) == np.uint64(0)) & np.int64(rcp[j] < thr)\n"
+  models = "under the path budget, a child's list on 65 to 128 units built from the first word's clash test alone"
 
   [[target.mutant]]
   id = "the-progress-array-is-not-written"
@@ -33681,9 +33699,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-two-word-list-ignores-the-budget"
+  find = "                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0)) & np.int64(rcp[j] < thr)\n"
+  replace = "                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0))\n"
+  models = "the child list on 65 to 128 units built by the clash test alone, the budget computed and never applied to it"
+
+  [[target.mutant]]
+  id = "the-wide-list-ignores-the-budget"
   find = "                        if rcp[j] < thr:\n"
   replace = "                        if True:\n"
-  models = "the child list on more than 64 units built by the clash test alone, the budget applied only where the units fit one word"
+  models = "the child list on more than 128 units built by the clash test alone, the budget applied only where the units fit one or two words"
 
   [[target.mutant]]
   id = "no-skip"

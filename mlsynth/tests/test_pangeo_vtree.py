@@ -288,13 +288,19 @@ def test_the_multipliers_sum_is_rounded_down_when_no_reduced_cost_is_negative():
     assert all(rcl > 0) and Fraction(L) <= Lx
 
 
-def test_overlapping_groups_past_the_first_word_are_never_combined():
-    """Units 64 and up sit in a second mask word. On a 66-unit pool whose only partition costs 82, two groups that
-    share unit 64, (0, 64) and (1, 64, 65), with the pairs (2, 3) ... (62, 63) would cover every unit for 31.2. The
-    tree must drop (1, 64, 65) once (0, 64) is chosen, and return the partition."""
-    n = 66
-    groups = [(2 * i, 2 * i + 1) for i in range(32)] + [(64, 65), (0, 64), (1, 64, 65)]
-    cost = [1.0] * 32 + [50.0, 0.1, 0.1]
+@pytest.mark.parametrize("budget", [False, True])
+@pytest.mark.parametrize("words", [2, 3])
+def test_overlapping_groups_past_the_first_word_are_never_combined(words, budget):
+    """Units 64 and up sit in a second mask word, units 128 and up in a third. On a pool of u + 2 units, u = 64 or
+    128, whose only partition is the pairs (0, 1) ... (u - 2, u - 1) with (u, u + 1) at 50, two groups that share unit
+    u, (0, u) and (1, u, u + 1), with the pairs (2, 3) ... would cover every unit for far less. The tree must drop
+    (1, u, u + 1) once (0, u) is chosen, and return the partition. The tree builds a child's list in its own pass for
+    two words and in a loop over the words past that, each with and without the path budget (here the costs over a
+    bound of 0, which the zero multipliers give)."""
+    u = 64 * (words - 1)
+    n = u + 2
+    groups = [(2 * i, 2 * i + 1) for i in range(u // 2)] + [(u, u + 1), (0, u), (1, u, u + 1)]
+    cost = [1.0] * (u // 2) + [50.0, 0.1, 0.1]
     w = max(len(g) for g in groups)
     members = -np.ones((len(groups), w), dtype=np.int64)
     for j, g in enumerate(groups):
@@ -305,10 +311,12 @@ def test_overlapping_groups_past_the_first_word_are_never_combined():
     class Root:
         pi, sigma = np.zeros(n), 0.0
 
-    res = vtree.search(pool, Root(), np.arange(len(pool)), 1, np.inf, 10**6)
+    assert vtree._words(n) == words
+    kw = dict(budget=(c.copy(), 0.0)) if budget else {}
+    res = vtree.search(pool, Root(), np.arange(len(pool)), 1, np.inf, 10**6, **kw)
     assert res.status == "proved"
     _assert_cover(pool, res.rows, n, 1)
-    assert _close(float(pool.cost[res.rows].sum()), 82.0)
+    assert _close(float(pool.cost[res.rows].sum()), u // 2 + 50.0)
 
 
 def test_covered_units_carry_no_multiplier_in_the_bound():
