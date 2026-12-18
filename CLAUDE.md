@@ -137,6 +137,35 @@ python benchmarks/run_benchmarks.py --all     # durable paper/reference validati
    every piece and built 22 intervals, and at 200 pairs ran 3.4 s against
    the reference's 9.5 ms. The benchmark that cross-validates a method also
    pins the timing against the reference, so a regression fails a check.
+12. **Compute once, scan once.** A quantity that does not change between two
+   uses is computed once and carried to the second use, and a pass over a
+   large set (every group, split, node, permutation or path) runs once for
+   each change in what it reads. Before writing a loop or a pass, list what it
+   reads and what changes between its calls: whatever does not change is
+   computed outside the loop, or on the first pass and stored. Two passes that
+   read the same data under the same inputs are one pass: fuse them, or have
+   the first return what the second needs (a count, a maximum, an index set).
+   A value the caller already holds is passed in, not recomputed by the
+   callee. Storage has a budget: a cache states its size as a function of the
+   problem's dimensions, and above a stated limit (a module constant or a
+   config field) the code recomputes, with both sides tested. Where nothing
+   can be stored (3.9 billion groups at 62 markets and Q = 4, 31 GB of costs),
+   the rule is fewer passes. A stored value is the value its recomputation
+   would give, bit for bit. Replacing a computation by a different formula
+   that is equal in exact arithmetic is a reformulation, which invariant 9
+   governs, and invariant 9 outranks this one: the second pass stability needs
+   (centring before a sum of squares) stays. The tests pin it: an expensive
+   pass carries a counter, and a test asserts how many passes a solve makes,
+   so a repeated scan fails a check instead of only costing time. A worked
+   example: on a 62-market, 99-week panel at Q = 3 (68,543,077 groups),
+   PANGEO's streamed root LP scored every group in its seed pass, again in
+   each of its 17 rounds, and again in its bound pass, though a group's cost
+   does not depend on the duals that change between rounds; the rounds after
+   the first and the bound pass took 135 s of the root LP's 170.6 s, and
+   storing the costs once takes 548 MB. After it, `cutoff_for` counted the
+   groups under the cutoff and `survivors` counted the same threshold again
+   before collecting them: a full pass over every group to recompute a number
+   its caller held.
 
 ## Design doctrine (the Unix rules)
 
