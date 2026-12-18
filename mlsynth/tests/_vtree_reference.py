@@ -266,28 +266,46 @@ def run_dense(mem, clo, n, kk, pi0, s0, target, T, kappa=vtree.PRICING_KAPPA, un
 
 
 def run_library(mem, clo, n, kk, pi0, s0, target, T, kappa=vtree.PRICING_KAPPA, units=None, opn=None, o0=0, no=None,
-                rules=PAPER_RULES, marks=None):
-    """:func:`vtree._volume` on the inputs of ``run_dense``; returns its outputs, and its work arrays restricted to
-    the real units, by name, with the dummy unit's entries under ``dummy``. The work arrays hold garbage on entry
-    (NaN, or -7 in the integer ones), as the tree's arrays do from one node to the next, except the support marks,
-    which are zero (or ``marks`` when given)."""
+                rules=PAPER_RULES, marks=None, packed=None):
+    """:func:`vtree._volume` on the inputs of ``run_dense``; returns its outputs, and its work arrays on the real
+    units, by name, with the dummy unit's entries under ``dummy`` and the units left under ``left``. The work arrays
+    hold garbage on entry (NaN, or -7 in the integer ones), as the tree's arrays do from one node to the next,
+    except the support marks, which are zero (or ``marks`` when given). ``packed`` picks the layout (the library's
+    choice, :func:`vtree._packs`, when None; forcing it on groups of other than four members raises, since its
+    passes read four members a group without a bounds check); in the packed layout the arrays indexed by place are
+    read back by unit, a covered unit's entry from place m."""
     C = mem.shape[0]
     opn, o0, no, uncm = _opened(mem, n, units, opn, o0, no)
     memp = vtree._padded(np.ascontiguousarray(mem, dtype=np.int64), n)
+    kp = bool(vtree._packs(memp.shape[1], n)) if packed is None else bool(packed)
+    if kp and memp.shape[1] != 4:              # the packed passes read four members a group, unchecked
+        raise ValueError(f"the packed layout holds groups of four members; these have {memp.shape[1]}")
     ul = np.full(n, -1, dtype=np.int64)
     m = vtree._units_left(uncm, n, ul)
-    w = {key: np.full(n + 1, np.nan) for key in ("pib", "v", "vn", "r0", "r1", "pit", "pf")}
-    xt, xbar = np.full(C, np.nan), np.full(C, np.nan)
+    w = {key: np.full(n + 1, np.nan) for key in ("pib", "v", "vn", "r0", "r1", "pit", "pf", "pic")}
+    xt, xbar, negv, cc = np.full(C, np.nan), np.full(C, np.nan), np.full(C, np.nan), np.full(C, np.nan)
     act, actj = np.full(C, -7, dtype=np.int64), np.full(C, -7, dtype=np.int64)
-    sup, newp = np.full(C, -7, dtype=np.int64), np.full(C, -7, dtype=np.int64)
+    sup, supj = np.full(C, -7, dtype=np.int64), np.full(C, -7, dtype=np.int64)
+    newp, negp = np.full(C, -7, dtype=np.int64), np.full(C, -7, dtype=np.int64)
+    cm, pos = np.full(C, 7, dtype=np.uint64), np.full(n + 1, -7, dtype=np.int64)
     ins = np.zeros(C, dtype=np.int8) if marks is None else marks
     s, steps, priced = vtree._volume(memp, clo, opn, o0, no, ul, m, n, kk, np.ascontiguousarray(pi0, dtype=float),
                                      float(s0), float(target), int(T), w["pib"], xt, xbar, w["v"], w["vn"], w["r0"],
-                                     w["r1"], w["pit"], act, actj, w["pf"], float(kappa), sup, ins, newp,
-                                     float(rules[0]), float(rules[1]), float(rules[2]), int(rules[3]))
-    out = {key: w[key][:n].copy() for key in ("pib", "r1", "pit", "pf")}
-    out.update(xt=xt, xbar=xbar, act=act, actj=actj, sigma=s, steps=steps, priced=priced, ins=ins,
-               dummy={key: float(w[key][n]) for key in ("pib", "pit", "pf")})
+                                     w["r1"], w["pit"], act, actj, w["pf"], float(kappa), sup, supj, ins, newp, negp,
+                                     negv, cc, cm, w["pic"], pos, kp, float(rules[0]), float(rules[1]),
+                                     float(rules[2]), int(rules[3]))
+    left = ul[:m].copy()
+    if kp:                                     # place q holds unit ul[q]; place m every covered unit and the dummy
+        unit = {key: np.full(n, w[key][m]) for key in ("r1", "pit", "pf")}
+        for key in unit:
+            unit[key][left] = w[key][:m]
+        dummy = {"pib": float(w["pib"][n]), "pit": float(w["pit"][m]), "pf": float(w["pf"][m])}
+    else:
+        unit = {key: w[key][:n].copy() for key in ("r1", "pit", "pf")}
+        dummy = {key: float(w[key][n]) for key in ("pib", "pit", "pf")}
+    out = dict(pib=w["pib"][:n].copy(), **unit)
+    out.update(xt=xt, xbar=xbar, act=act, actj=actj, sigma=s, steps=steps, priced=priced, ins=ins, dummy=dummy,
+               left=left, packed=kp, sup=sup, supj=supj, cc=cc, cm=cm, pos=pos, pic=w["pic"])
     return out
 
 
@@ -297,15 +315,19 @@ def same_step(lib, ref, no):
     of the last full pass and the average. Before a step (no steps, or a target met by the first pricing) the step
     leaves those work arrays as it found them, which differ between the two calls. The residual of the average
     (``v``) is not compared: the library's step keeps it in two arrays it swaps every step, so which of the caller's
-    arrays holds it on return depends on the parity of the steps."""
+    arrays holds it on return depends on the parity of the steps. The trial point's residual (``r1``) is compared
+    on the units left, the only entries a step reads: a covered unit's is a sum over groups a node never holds
+    open, kept per unit by the reference and at one place for every covered unit in the packed layout."""
     assert np.array_equal(lib["pib"], ref["pib"]), "the step changed pib"
     assert np.array_equal(lib["xt"][:no], ref["xt"][:no]), "the step changed xt"
     assert (lib["sigma"], lib["steps"], lib["priced"]) == (ref["sigma"], ref["steps"], ref["priced"])
     assert not lib["ins"].any(), "the support marks are clear when the step returns"
     assert lib["dummy"]["pib"] == 0.0, "the dummy unit carries no multiplier"
     if lib["steps"] > 0:
-        for key in ("pf", "r1", "pit"):
+        for key in ("pf", "pit"):
             assert np.array_equal(lib[key], ref[key]), f"the step changed {key}"
+        left = lib["left"]
+        assert np.array_equal(lib["r1"][left], ref["r1"][left]), "the step changed r1 on the units left"
         assert np.array_equal(lib["xbar"][:no], ref["xbar"][:no]), "the step changed xbar"
         assert lib["dummy"]["pit"] == lib["dummy"]["pf"] == 0.0, "the dummy unit's trial multiplier is zero"
 

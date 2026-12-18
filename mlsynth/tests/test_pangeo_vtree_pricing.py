@@ -213,26 +213,39 @@ def _pass_case():
     return mem, vtree._padded(mem, n), clo, n, kk, pi, np.append(pi, 0.0), s, C, np.arange(n, dtype=np.int64)
 
 
+def _units_part(pid, s, kk, ul):
+    """The units' part of z at (pid, s), formed as the trial loop forms it: s kk, then each unit's multiplier."""
+    z = s * kk
+    for u in ul:
+        z += pid[u]
+    return z
+
+
+def _scratch(C):
+    return (np.zeros(C, dtype=np.int8), np.full(C, -7, dtype=np.int64), np.full(C, -7, dtype=np.int64),
+            np.full(C, np.nan))
+
+
 def test_the_full_pass_prices_like_the_plain_pricing_and_lists_the_groups_below_delta():
     mem, memp, clo, n, kk, pi, pid, s, C, ul = _pass_case()
     opn = np.arange(C, dtype=np.int64)
     xt0, r0 = np.zeros(C), np.zeros(n + 1)
-    z0 = vtree._price(memp, clo, opn, 0, C, pid, s, ul, n, kk, xt0)
+    z0, cmax = vtree._price_first(memp, clo, opn, 0, C, pid, s, ul, n, kk, xt0, np.full(C, np.nan))
+    assert cmax == np.abs(clo).max(), "the first pricing reports the largest cost magnitude, for the rounding margin"
     taken = np.flatnonzero(xt0).astype(np.int64)
     vs0 = vtree._resid(memp, opn, 0, taken, taken.size, xt0, ul, n, kk, r0)
     xt, r = np.zeros(C), np.zeros(n + 1)
+    r[ul] = 1.0
     act, actj = np.zeros(C, dtype=np.int64), np.zeros(C, dtype=np.int64)
-    pf = np.full(n + 1, np.nan)
     delta = 0.05
-    z, vs, na, cmax, pimax, _ = vtree._price_full(memp, clo, opn, 0, C, pid, s, ul, n, kk, xt, r, act, actj, delta,
-                                                   pf, np.zeros(C, dtype=np.int8), np.zeros(C, dtype=np.int64))
+    ins, newp, negp, negv = _scratch(C)
+    z, vs, na, nn = vtree._price_full(memp, clo, opn, 0, C, pid, s, _units_part(pid, s, kk, ul), kk, xt, r, act,
+                                      actj, delta, ins, newp, negp, negv)
     assert z == z0 and vs == vs0
-    assert np.array_equal(pf[:n], pi), "the full pass records the point it priced at"
-    assert cmax == np.abs(clo).max(), "the full pass reports the largest cost magnitude, for the rounding margin"
-    assert pimax == np.abs(pi).max(), "the full pass reports the largest multiplier magnitude"
     assert np.array_equal(xt, xt0) and np.array_equal(r[:n], r0[:n])
     rc = np.array([_rc(mem[j], clo[j], pi, s) for j in range(C)])
     assert np.array_equal(act[:na], np.flatnonzero(rc < delta)), "the active list is every group below delta, in order"
+    assert nn == taken.size and np.array_equal(newp[:nn], taken), "every group taken is new to a clear support"
 
 
 def test_the_active_pass_prices_only_the_listed_groups():
@@ -240,8 +253,9 @@ def test_the_active_pass_prices_only_the_listed_groups():
     rc = np.array([_rc(mem[j], clo[j], pi, s) for j in range(C)])
     listed = np.flatnonzero(rc < 0.0)[::2].astype(np.int64)
     xt, r = np.zeros(C), np.zeros(n + 1)
-    z, vs, _ = vtree._price_act(memp, clo, listed.size, pid, s, ul, n, kk, xt, r, listed, listed.copy(),
-                                np.zeros(C, dtype=np.int8), np.zeros(C, dtype=np.int64))
+    ins, newp, negp, negv = _scratch(C)
+    z, vs, _ = vtree._price_act(memp, clo, listed.size, pid, s, _units_part(pid, s, kk, ul), kk, xt, r, listed,
+                                listed.copy(), ins, newp, negp, negv)
     assert np.array_equal(np.flatnonzero(xt), listed)
     assert z == pytest.approx(float(pi.sum() + s * kk + rc[listed].sum()), rel=1e-12)
     assert vs == kk - listed.size
