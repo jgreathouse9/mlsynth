@@ -153,5 +153,14 @@ Q = 2), so the oracle condition fails and the rule does not stop the study. On
 stage 1's panels K, L and G are each a smoke fail.
 
 At the author's request the study paused after stage 1 for a root-cause
-analysis of the zero (`RCA.md`). Stage 2 has not run; whether it runs as
-written is the author's decision.
+analysis of the zero (`RCA.md`). On its evidence the author stopped the study
+after stage 1: a decision made after the data, not by the rule above. The RCA
+found that each K, L and G start loses the incumbent choice to the quick
+search's design on every panel, so the solve with it is B's solve and stage 2
+would measure only the time to build the start. Per cell tables:
+`stage1/REPORT.md`.
+
+Done, as the study stopped: every arm ran on every stage-1 panel the exact
+solver reaches; O's saving is reported per cell; K, L and G are each a smoke
+fail; the results and a roadmap entry (PANGEO_ROADMAP.md, phase 3c, item 3)
+are on this branch.

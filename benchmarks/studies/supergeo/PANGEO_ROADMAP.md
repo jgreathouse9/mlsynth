@@ -770,6 +770,25 @@ The open items, in order:
 3. POPMUSIC, 56 to 66% of the solve on the two seasonal 60-market arms and
    GeoLift window 4: its subproblems' budgets, measured first by where its
    nodes go.
+
+   Closed, a negative result: balanced-clustering starts (branch
+   `claude/pangeo-kstart-study`, `kstart_results/DOD.md` and `RCA.md`). On 50
+   panels of 24, 40 and 60 markets at Q = 2 and 3, a start from balanced
+   k-means strata of 20 markets each solved exactly, the same strata moved by
+   Kernighan-Lin passes on the root LP's affinity, or k-means clusters of 2Q
+   markets as groups never cost less than the design the proof starts from.
+   The proof starts at the optimum on 35 panels and within 9.8% on the rest.
+   The strata cost 1.6 to 2.2 times the optimum: at Q of 2 or more the
+   optimum uses the largest groups, whose markets are about as far apart as
+   random markets (SIM 0.82 to 0.98), so strata built on distances keep 0 to
+   45% of its groups. At Q = 1, where a pair's cost is the squared distance
+   the strata are built on, the same strata keep 90 to 100% of the pairs.
+   Each start loses the incumbent choice, and the solve is the solve without
+   it on 50 of 50 panels. The start this stage could use: one below the quick
+   search's design (1.071 times the optimum at the median, 60 markets,
+   Q = 2) and cheaper than POPMUSIC. The optimum handed over as the start
+   saves 3%, 15% and 49% of the solve at 24, 40 and 60 markets, Q = 2, all
+   of it POPMUSIC's time.
 4. The first MIP. On GeoLift window 6 the quick search ends without a design,
    HiGHS solves the partitioning MIP over the kept groups for a start (`mip.py`,
    `_run_highs`: 58% of the solve's stack samples, about 1.1 of 1.7 s), and the
