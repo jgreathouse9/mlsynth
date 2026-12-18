@@ -137,3 +137,21 @@ the optimum and 35.6 s from a start 5% above it. On one 40-market panel
 (seasonal, rw, Q = 2) strata of 20 came in at 1.5 times the optimum and
 clusters taken as groups at 7.6 times, and the library's own start was the one
 the proof began from every time.
+
+## Stage 1 outcome
+
+Stage 1 ran on the 50 panels of the five cells the exact solver reaches (records
+in `stage1/`). Every arm proved the same optimum on every panel. The cell
+n = 60, Q = 3 is out of reach: the 7 panels tried each raised
+`MlsynthEstimationError: PANGEO: 60 units at max_supergeo_size=3 make 56,048,997
+candidate groups, more than the 20,000,000 the exact design scores`.
+
+The stop rule's two conditions. No K, L or G start was cheaper than B's
+incumbent at the start of B's proof on any panel (0 of 50). O's median ratio of
+T is at most 0.90 in two cells (0.845 at n = 40, Q = 2; 0.510 at n = 60,
+Q = 2), so the oracle condition fails and the rule does not stop the study. On
+stage 1's panels K, L and G are each a smoke fail.
+
+At the author's request the study paused after stage 1 for a root-cause
+analysis of the zero (`RCA.md`). Stage 2 has not run; whether it runs as
+written is the author's decision.

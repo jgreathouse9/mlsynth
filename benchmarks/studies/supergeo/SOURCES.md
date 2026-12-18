@@ -1455,3 +1455,14 @@ which has no page numbers.
 - Checks: failed for now (source not read).
 
 The balanced k-means step is malinen2014balanced, above.
+
+## kernighan1970efficient
+- Reference: Kernighan, B. W., & Lin, S. (1970). "An efficient heuristic
+  procedure for partitioning graphs." Bell System Technical Journal 49(2),
+  291-307.
+- Read: not read at the source in this study. The procedure is the one
+  `strata.kl_partition` implements on main and documents in its docstring.
+- Used for: arm L, the K strata moved by exchange passes between pairs of
+  strata, swaps that lose affinity allowed on the way to a larger gain, each
+  stratum keeping its size.
+- Checks: failed for now (source not read).
