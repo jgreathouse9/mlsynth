@@ -292,3 +292,29 @@ def test_reduced_costs_are_bounded_below_on_a_near_parallel_panel(numpy_pass):
         above += Fr(float(c)) > ex * (1 + Fr(1e-6))
         assert Fr(float(lo)) <= ex - len(r) * P
     assert above > 0                       # computed costs above the exact ones, so the test has power
+
+
+@pytest.mark.parametrize("objective", ["weighted", "cov"])
+def test_a_groups_lower_bound_is_the_least_over_its_splits_where_the_chosen_split_ties(objective):
+    """Unit: a group's lower bound is the least of its splits' lower bounds, not the chosen split's own. The triple
+    below has two splits of cost 16.5 in exact arithmetic, b|ac and c|ab; the tie goes to the first, c|ab, while b|ac's
+    lower bound is the smaller of the two. Each split's own bounds come from scoring the triple with a border that
+    blocks the other two. A bound read from the chosen split would sit above b|ac's, which is a split of the same
+    group a design can use."""
+    Y = np.array([[-3.0, -3.0, 3.0, 3.0], [-3.0, 0.0, -1.0, 4.0], [0.0, -1.0, 0.0, 1.0]])
+    u = np.array([3.0, 3.0, 3.0])
+    kw = dict(objective=objective, weights=np.ones(4) if objective == "weighted" else None, unit_weights=u)
+    if objective == "cov":
+        kw = dict(objective="ss_res", cov=np.zeros((3, 1)), cov_scales=np.ones(1), cov_weights=np.ones(1),
+                  unit_weights=u)
+    j = columns.column_index((0, 1, 2), 3)
+    whole = columns.score_columns(np.arange(3), Y, 2, **kw)
+    lo, side = {}, {}
+    for name, (a, b) in {"a|bc": (1, 2), "b|ac": (0, 2), "c|ab": (0, 1)}.items():
+        B = np.zeros((3, 3), bool)
+        B[a, b] = B[b, a] = True
+        one = columns.score_columns(np.arange(3), Y, 2, borders=B, **kw)
+        lo[name], side[name] = float(one.cost_lo[j]), int(one.side_a[j])
+    assert int(whole.side_a[j]) == side["c|ab"]            # the tie goes to c|ab
+    assert lo["c|ab"] > lo["b|ac"]                         # its own bound is above b|ac's: the test has power
+    assert float(whole.cost_lo[j]) == min(lo.values()) == lo["b|ac"]
