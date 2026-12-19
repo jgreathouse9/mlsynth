@@ -252,6 +252,8 @@ def _fit(n, **kw):
 def test_past_the_limit_the_strata_follow_the_root_lp_and_the_root_is_solved_once(monkeypatch):
     n = 12
     monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(n, Q) - 1)
+    from mlsynth.utils.pangeo_helpers import side_means          # the strata start, not the side-means start
+    monkeypatch.setattr(side_means, "applies", lambda *a, **kw: False)
     calls = []
     real = streamed.stream_root
 

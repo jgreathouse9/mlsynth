@@ -30,6 +30,14 @@ from mlsynth.utils.pangeo_helpers.structures import (AutomaticStrataReport, Pang
                                                      PangeoHeuristicFallbackWarning, PangeoResults)
 
 
+
+@pytest.fixture(autouse=True)
+def _strata_start(monkeypatch):
+    """These tests are about the automatic strata: past the column limit the side-means start would replace them as
+    the streamed search's start (side_means.py), so it is switched off here."""
+    from mlsynth.utils.pangeo_helpers import side_means
+    monkeypatch.setattr(side_means, "applies", lambda *a, **kw: False)
+
 def _panel(n, T=24, seed=0, arms=("A",)):
     return make_seasonal_sales_panel(units_per_arm=n, arms=arms, T=T, seed=seed)
 

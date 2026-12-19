@@ -31,6 +31,7 @@ from .power import compute_pangeo_power
 from .setup import PangeoInputs
 from . import cover as _cover
 from . import strata as _strata
+from . import side_means as _side_means
 from . import streamed as _streamed
 from .structures import (ArmDesign, AutomaticStrataReport, BudgetLimitsReport, MipSolveReport, PangeoExcludedUnitWarning,
                          PangeoNoDesignError, PangeoResults, StrataPriceReport, SupergeoPair)
@@ -863,15 +864,28 @@ def run_pangeo(
             prepared, A = None, None
             if streaming:
                 _automatic_sizes(idx, max_supergeo_size, max_stratum_size, cell_min_pairs, where)
-                # The root LP first: its optimum groups the markets the strata keep together, and the search
-                # below reuses it.
+                # The root LP first: the search below reuses it, and its duals choose the side-means start's design,
+                # or its optimum groups the markets the strata keep together.
                 prepared = _streamed.prepare(
                     idx, Y[:, e_idx], max_supergeo_size, min_pairs=cell_min_pairs, objective=objective,
                     weights=weights, cov=cov, cov_scales=cov_scales, cov_weights=cov_w, unit_weights=uw,
                     verbose=verbose, borders=borders, spend_gap=spend_gap)
-                A = _strata.affinity(prepared.root.primal_members, prepared.root.primal_x, int(idx.size))
-            start, diag, auto = _design_on_automatic_strata(
-                idx, exact, X, halves, max_supergeo_size, max_stratum_size, cell_min_pairs, where, affinity=A)
+            if streaming and max_stratum_size is None and _side_means.applies(objective, borders, spend_gap):
+                # Where a split costs the squared distance between its halves' mean rows, the cheapest groups are
+                # unions of sets of markets whose mean rows lie near each other (side_means.py): the start is
+                # searched for over those groups, with no strata. A max_stratum_size asks for the strata.
+                ia = np.asarray(idx)
+                start, start_reports[where] = _side_means.start(
+                    prepared, X[ia], np.asarray(Y[:, e_idx], dtype=float)[ia],
+                    None if uw is None else np.asarray(uw, dtype=float)[ia], popmusic_node_limit=popmusic_node_limit,
+                    popmusic_work_limit=popmusic_work_limit, verbose=verbose)
+                diag = {"strata_sizes": [], "skipped_unions": 0, "strata_method": None, "start_method": "side_means"}
+            if start is None:
+                if streaming:
+                    A = _strata.affinity(prepared.root.primal_members, prepared.root.primal_x, int(idx.size))
+                start, diag, auto = _design_on_automatic_strata(
+                    idx, exact, X, halves, max_supergeo_size, max_stratum_size, cell_min_pairs, where, affinity=A)
+                diag = dict(diag, start_method="automatic_strata")
             if streaming:
                 # The strata's design starts a search over every group the root bound cannot exclude at its cost,
                 # scored as it is enumerated and kept only when it survives (streamed.py): never worse than the
@@ -883,7 +897,8 @@ def run_pangeo(
                     popmusic_node_limit=popmusic_node_limit, certify_node_limit=certify_node_limit,
                     verbose=verbose, prepared=prepared, **work_limits)
                 sdiag = dict(sdiag, strata_sizes=diag["strata_sizes"], skipped_unions=diag["skipped_unions"],
-                             excluded_units=[], strata_method=diag["strata_method"])
+                             excluded_units=[], strata_method=diag["strata_method"],
+                             start_method=diag["start_method"])
                 streamed_where.append(where)
                 return chosen, sdiag, MipSolveReport.from_diagnostics(sdiag), auto, False
             if too_many or not seed_exact_search:
@@ -989,6 +1004,8 @@ def run_pangeo(
     heuristic_strata = []
     streamed_where = []
     automatic = {}
+    start_reports = {}                  # the side-means starts tried, by design_units' ``where``
+    start_designs = {}
     stratified = bool(inputs.cells)
     cell_min_pairs = 1 if stratified else min_pairs
     for arm, idx in inputs.arm_units.items():
@@ -1005,6 +1022,8 @@ def run_pangeo(
                               _proved(solver_diagnostics[arm], mip_rel_gap, mip_abs_gap), max_supergeo_size)
             if auto is not None:
                 automatic[arm] = auto
+            if f"arm {arm!r}" in start_reports:
+                start_designs[arm] = start_reports.pop(f"arm {arm!r}")
             if report is not None:
                 mip_reports[arm] = report
             if heuristic:
@@ -1034,6 +1053,8 @@ def run_pangeo(
                 left_out += list(by_stratum[label].get("excluded_units", []))
                 if auto is not None:
                     automatic[(arm, label)] = auto
+                if f"stratum {label!r} of arm {arm!r}" in start_reports:
+                    start_designs[(arm, label)] = start_reports.pop(f"stratum {label!r} of arm {arm!r}")
                 if report is not None:
                     reports[label] = report
                 if heuristic:
@@ -1101,8 +1122,8 @@ def run_pangeo(
         "solver": ("automatic strata, each designed exactly (more candidate groups than MAX_COLUMNS or more "
                    "markets than max_stratum_size)"
                    if fell_back else
-                   "automatic strata, then the exact-cover search over the groups the root bound keeps, scored as "
-                   "they are enumerated (more candidate groups than MAX_COLUMNS)"
+                   "the side-means start or automatic strata, then the exact-cover search over the groups the root "
+                   "bound keeps, scored as they are enumerated (more candidate groups than MAX_COLUMNS)"
                    if streamed_where else
                    "sorted pairing (closed form)" + (", and Edmonds blossom matching where its pairs break "
                                                      "max_pair_spend_gap" if gap_matched else "") if closed_form
@@ -1112,6 +1133,7 @@ def run_pangeo(
         "separate_halves": borders is not None,
         "max_pair_spend_gap": None if spend_gap is None else float(spend_gap[1]),
         "automatic_strata": {key: dataclasses.asdict(rep) for key, rep in automatic.items()},
+        "start_designs": {key: dataclasses.asdict(rep) for key, rep in start_designs.items()},
         "heuristic_arms": list(fell_back),
         "streamed": list(streamed_where),
         "strata": list(inputs.strata_names) if stratified else None,
@@ -1181,6 +1203,7 @@ def run_pangeo(
         stratum_reports=stratum_reports,
         merged_strata={arm: dict(record) for arm, record in inputs.merged_strata.items()},
         automatic_strata=dict(automatic),
+        start_designs=dict(start_designs),
         budget_limits=budget_reports,
     )
 
