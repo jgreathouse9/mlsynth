@@ -28763,8 +28763,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-paper-objective-takes-a-block"
-  find = "            if self.noise_stop_block is not None:\n                raise ValueError("
-  replace = "            if False:\n                raise ValueError("
+  find = "        if self.objective == \"supergeo_total\" and self.noise_stop_block is not None:\n            raise ValueError("
+  replace = "        if False:\n            raise ValueError("
   models = "noise_stop_block accepted with objective='supergeo_total' until the solve refuses it"
 
   [[target.mutant]]
