@@ -708,9 +708,15 @@ def run_pangeo(
         Fraction of the pre-period used as the **estimation window** E that
         the split is optimised over; the remaining tail is the **blank**
         window B, held out so its gap residuals are an honest, out-of-sample
-        estimate of the parallel-trends noise (powering the MDE and the
-        conformal CIs). Mirrors LEXSCM / SPCD. Falls back to the full pre
-        when the panel is too short to leave a usable B.
+        estimate of the parallel-trends noise. B powers the MDE (and so the
+        automatic choice of Q), and ``exclude_pairs="cv"`` and
+        ``compare_unstratified`` judge on it. The sign-flip test needs no
+        blank window: its reference distribution comes from the coins
+        (Ritzwoller, Romano and Shaikh, arXiv 2406.09521v2, Theorem 2.1), and
+        the ATT regression reads every pre-period. The split is the one
+        LEXSCM and SPCD make, whose conformal intervals rest on it; PANGEO
+        reports none. Falls back to the full pre for both windows when the
+        panel is too short to leave two periods in each (:func:`_windows`).
     covariate_weights : dict, optional
         ``{covariate_name: weight}`` on the standardized SMD^2 imbalance
         penalty (default 1.0 each). Only used when ``inputs.covariates`` is
