@@ -1104,10 +1104,21 @@ of a candidate split and :math:`\bar g` for its estimation-window mean,
   Sums over markets, no level shift and no trajectory: the level is what
   it balances, and two markets with equal totals score as a perfect match
   whatever their shapes. It is the baseline PANGEO's trajectory objectives
-  are compared against. It is available for pairs (``max_supergeo_size=1``);
-  with pairs the optimal design pairs
-  the markets in sorted order of their totals, neighbour with neighbour, and
-  PANGEO designs it that way (see Pairs, below).
+  are compared against. With pairs (``max_supergeo_size=1``) the optimal
+  design pairs the markets in sorted order of their totals, neighbour with
+  neighbour, and PANGEO designs it that way (see Pairs, below). Groups
+  (:math:`Q\ge 2`) have no such order: deciding whether markets can be
+  split into triples whose halves have equal totals is already NP-hard
+  (Chen et al. 2023, section 3.1, Theorem 5, p. 13). PANGEO designs them on
+  its exact path, the root LP, the search and its proof, as under the other
+  objectives, with each half at most :math:`Q` markets. The paper caps the
+  group instead, at :math:`u` markets split any way (section 3, p. 12, with
+  :math:`u=4` in its section 4). At :math:`Q=2` the two admit the same
+  groups, and differ on a group of four: PANGEO splits it two against two,
+  and the paper also allows one against three. The noise stop
+  (``noise_stop_block``) is refused under this objective, since it estimates
+  the cost's noise from blocks of periods, and a squared difference of
+  totals is not a sum over periods.
 
 The per-pair ``gap_variance`` and ``parallelism_r2`` reported on the result
 are always the unweighted quantities of :eq:`score`, so designs from

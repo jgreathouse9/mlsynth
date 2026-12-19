@@ -182,9 +182,12 @@ def test_pairs_are_never_routed_to_the_heuristic(monkeypatch, no_heuristic):
 
 # --- failure --------------------------------------------------------------------------------------------------------
 
-def test_supergeo_total_still_refuses_groups_larger_than_pairs():
-    with pytest.raises(Exception, match="pairs"):
-        PANGEOConfig(df=_df(), **BASE, objective="supergeo_total", max_supergeo_size=2)
+def test_supergeo_total_refuses_the_noise_stop_at_every_q():
+    """Groups are designed under the paper's objective; the noise stop, which needs a cost summed over periods, is
+    still refused."""
+    PANGEOConfig(df=_df(), **BASE, objective="supergeo_total", max_supergeo_size=2)
+    with pytest.raises(Exception, match="noise_stop_block"):
+        PANGEOConfig(df=_df(), **BASE, objective="supergeo_total", max_supergeo_size=2, noise_stop_block=4)
 
 
 # --- property: the default design never costs more than the heuristic -----------------------------------------------

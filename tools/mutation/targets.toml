@@ -19026,10 +19026,16 @@ timeout = 600.0
   models = "automatic Q selection designing every Q on the automatic backend whatever was configured"
 
   [[target.mutant]]
-  id = "groups-beyond-pairs-scored-by-the-paper-objective"
-  find = "    if objective == \"supergeo_total\" and max_supergeo_size != 1:"
-  replace = "    if False:"
-  models = "run_pangeo accepting supergeo_total with Q > 1 (a per-half cap, not the paper's group cap)"
+  id = "groups-refused-again-at-run"
+  find = "    # A stratum too small to hold a pair is merged here, where the estimation window is known and before the Q"
+  replace = "    if objective == \"supergeo_total\" and max_supergeo_size != 1:\n        from ...exceptions import MlsynthConfigError\n        raise MlsynthConfigError(\"objective='supergeo_total' supports pairs (max_supergeo_size=1) only.\")\n    # A stratum too small to hold a pair is merged here, where the estimation window is known and before the Q"
+  models = "run_pangeo refusing supergeo_total for groups (Q > 1) and automatic Q again, the pairs-only rule this change lifts"
+
+  [[target.mutant]]
+  id = "groups-sent-to-the-sorted-pairing"
+  find = "    closed_form = pairs_path and objective == \"supergeo_total\" and cov is None"
+  replace = "    closed_form = objective == \"supergeo_total\" and cov is None"
+  models = "groups under the paper's objective designed by the pairs' closed form, which holds for pairs only"
 
 [[target]]
 name = "pangeo-supergeo-total-config"
@@ -19038,16 +19044,22 @@ test-command = "python -m pytest mlsynth/tests/test_pangeo_supergeo_total.py -q 
 timeout = 600.0
 
   [[target.mutant]]
-  id = "groups-beyond-pairs-allowed"
-  find = "            if self.max_supergeo_size != 1:"
-  replace = "            if False:"
-  models = "supergeo_total accepted with Q > 1 or automatic Q at construction"
+  id = "groups-refused-again"
+  find = "        if self.objective == \"supergeo_total\" and self.noise_stop_block is not None:"
+  replace = "        if self.objective == \"supergeo_total\" and (self.noise_stop_block is not None or self.max_supergeo_size != 1):"
+  models = "supergeo_total refused at construction for groups (Q > 1) and automatic Q, the pairs-only rule this change lifts"
 
   [[target.mutant]]
-  id = "the-q-sweep-allowed"
-  find = "            if self.compute_q_sweep:"
-  replace = "            if False:"
-  models = "supergeo_total accepted with a Q sweep, which designs Q > 1"
+  id = "the-q-sweep-refused-again"
+  find = "        if self.objective == \"supergeo_total\" and self.noise_stop_block is not None:"
+  replace = "        if self.objective == \"supergeo_total\" and (self.noise_stop_block is not None or self.compute_q_sweep):"
+  models = "supergeo_total refused with the Q sweep, which now designs every Q on the paper's objective"
+
+  [[target.mutant]]
+  id = "the-noise-stop-accepted"
+  find = "        if self.objective == \"supergeo_total\" and self.noise_stop_block is not None:"
+  replace = "        if False:"
+  models = "the noise stop accepted under supergeo_total, its noise estimated from a cost that is not a sum over periods"
 
 [[target]]
 name = "supergeo-certify-limits"
@@ -28751,8 +28763,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-paper-objective-takes-a-block"
-  find = "            if self.noise_stop_block is not None:\n                raise ValueError("
-  replace = "            if False:\n                raise ValueError("
+  find = "        if self.objective == \"supergeo_total\" and self.noise_stop_block is not None:\n            raise ValueError("
+  replace = "        if False:\n            raise ValueError("
   models = "noise_stop_block accepted with objective='supergeo_total' until the solve refuses it"
 
   [[target.mutant]]
