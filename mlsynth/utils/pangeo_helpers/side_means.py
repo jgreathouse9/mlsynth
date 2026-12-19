@@ -26,11 +26,16 @@ market p's principal coordinates are (x_p - xbar) V_d, and a set's are the u-wei
 ||m_A - m_B|| is the distance between the sets' coordinates: at most n - 1 coordinates carry every distance, and the
 first ones carry the most of it.
 
-The search. A k-d tree per size class on the first :data:`TREE_DIMS` coordinates, split at the median of its widest
-coordinate until a node holds at most :data:`LEAF` sets. A query visits a node only while the squared distance from
-its point to the node's box is below its current k-th distance. That box distance sums, over the tree's coordinates
-alone, terms each no larger than the corresponding term of the distance to any set in the box, so it is a lower
-bound on all of them, and a node skipped holds no set nearer than the k-th. A set in a leaf is dropped once its
+The search. A k-d tree (Bentley, Commun. ACM 18 (1975) 509-517) per size class on the first :data:`TREE_DIMS`
+coordinates, split at the median of its widest coordinate until a node holds at most :data:`LEAF` sets: the rule of
+Friedman, Bentley and Finkel (ACM Trans. Math. Softw. 3 (1977) 209-226, p. 213), the key of largest spread as the
+discriminator and the median as the partition. A query visits a node only while the squared distance from its point
+to the node's box is below its current k-th distance: their bounds-overlap-ball test (p. 212), with the box of the
+node's sets, which lies inside the node's cell, in place of the cell. The test needs only a dissimilarity that does not
+decrease as any one coordinate difference grows and whose partial sum over a subset of the coordinates is at most the
+whole (p. 217, eqs. 14-15), and the squared Euclidean distance is one. That box distance sums, over the tree's
+coordinates alone, terms each no larger than the corresponding term of the distance to any set in the box, so it is a
+lower bound on all of them, and a node skipped holds no set nearer than the k-th. A set in a leaf is dropped once its
 partial sum reaches the k-th distance, by the same argument. So the lists are those of a search over every pair, and
 ``TREE_DIMS`` and ``LEAF`` change only the time. The sets are stored and queried in tree order, so a leaf's sets lie
 together in memory and consecutive queries walk the same leaves.
