@@ -404,6 +404,38 @@ class TestEdges:
         assert not np.array_equal(a.cost, b.cost)
         assert np.all(b.cost >= a.cost - 1e-12)
 
+    def test_the_slack_admits_a_split_within_the_gap_whose_ratio_rounds_past_it(self):
+        # The spends 0.1, 0.2, 0.3 under tau 5e-17: every pair is past the gap, and the triple's one split within it,
+        # {0.1, 0.2} | {0.3}, computes a ratio of twice its exact gap, which only the slack admits (the general
+        # scorer's case in test_pangeo_spend_gap.py, here through the totals batch scorer).
+        Y = np.random.default_rng(4).normal(size=(3, 9)).cumsum(axis=1)
+        gap = (np.array([0.1, 0.2, 0.3]), 5e-17)
+        pool, ref = _reference(Y, 2, gap=gap)
+        _assert_identical(pool, ref)
+        j = col.column_index((0, 1, 2), 3)
+        (cand,) = pool.candidates([j])
+        assert sorted([sorted(cand["side_a"].tolist()), sorted(cand["side_b"].tolist())]) == [[0, 1], [2]]
+        t = Y.sum(axis=1)
+        assert pool.cost[j] == pytest.approx((t[0] + t[1] - t[2]) ** 2, rel=1e-12)
+        M = pool.cost[col.column_index((0, 1), 3)]
+        assert all(pool.cost[col.column_index(p, 3)] == M for p in ((0, 2), (1, 2)))
+        assert pool.cost[j] < M
+
+    def test_a_group_of_four_admits_its_splits_within_the_gap_whose_ratio_rounds_past_it(self):
+        # The spends 0.1, 0.2, 0.3 and 0 at Q = 3: the group's two splits within the gap, {0.1, 0.2} | {0.3, 0} and
+        # {0.1, 0.2, 0} | {0.3}, are admitted by the slack alone, and the scorer takes the cheaper.
+        Y = np.random.default_rng(4).normal(size=(4, 9)).cumsum(axis=1)
+        pool = col.score_columns(np.arange(4), Y, 3, "supergeo_total",
+                                 spend_gap=(np.array([0.1, 0.2, 0.3, 0.0]), 5e-17))
+        j = col.column_index((0, 1, 2, 3), 4)
+        (cand,) = pool.candidates([j])
+        t = Y.sum(axis=1)
+        costs = {((0, 1), (2, 3)): (t[0] + t[1] - t[2] - t[3]) ** 2, ((0, 1, 3), (2,)): (t[0] + t[1] + t[3] - t[2]) ** 2}
+        best = min(costs, key=costs.get)
+        halves = sorted([sorted(cand["side_a"].tolist()), sorted(cand["side_b"].tolist())])
+        assert halves == sorted([list(best[0]), list(best[1])])
+        assert pool.cost[j] == pytest.approx(costs[best], rel=1e-12)
+
 
 class TestFailures:
     def test_an_unknown_objective_is_refused(self):
