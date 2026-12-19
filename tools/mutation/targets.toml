@@ -20863,8 +20863,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "supergeo-total-sum"
-  find = "                                d -= tt[gs[p]]\n                        ad = abs(d)\n"
-  replace = "                                d += tt[gs[p]]\n                        ad = abs(d)\n"
+  find = "                            d -= tt[gs[p]]\n                    ad = abs(d)\n"
+  replace = "                            d += tt[gs[p]]\n                    ad = abs(d)\n"
   models = "the supergeo_total cost taken on the sum of the halves' totals, not their difference"
 
   [[target.mutant]]
@@ -31915,14 +31915,14 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-enumeration-drops-the-gap"
-  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
-  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, -1.0, blocked, sk, tk, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  find = "            _score_totals_batch(bat, nb, Q, tk, gam, apart, sep, spend, tau, blocked, scr)\n        if sk is not None or gk is not None:     # None both only where tk is given\n            _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart,\n                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  replace = "            _score_totals_batch(bat, nb, Q, tk, gam, apart, sep, spend, -1.0, blocked, scr)\n        if sk is not None or gk is not None:     # None both only where tk is given\n            _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart,\n                         sep, spend, -1.0, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
   models = "the streamed passes, collection and rescoring score each group without the gap, so they price, count and keep groups whose halves' spend differs by more than tau, which the stored pool leaves out"
 
   [[target.mutant]]
   id = "the-stored-loop-drops-the-gap"
-  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
-  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, -1.0, blocked, sk, tk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  find = "            _score_totals_batch(bat, nb, Q, tk, gam, apart, sep, spend, tau, blocked, scr)\n        if sk is not None or gk is not None:     # None both only where tk is given\n            _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart,\n                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  replace = "            _score_totals_batch(bat, nb, Q, tk, gam, apart, sep, spend, -1.0, blocked, scr)\n        if sk is not None or gk is not None:     # None both only where tk is given\n            _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart,\n                         sep, spend, -1.0, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
   models = "the stored pool's loop scores each group without the gap, so the pool keeps groups whose halves' spend differs by more than tau and a design can hold one"
 
   [[target.mutant]]
@@ -37140,8 +37140,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-kernel-never-reads-the-rule"
-  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
-  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, None, tk, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  find = "                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  replace = "                         sep, spend, tau, blocked, None, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
   models = "the rule's data handed to the kernel and never read: every path scores every split"
 
   [[target.mutant]]
@@ -37296,8 +37296,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stored-loop-never-reads-the-rule"
-  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
-  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, None, tk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  find = "                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  replace = "                         sep, spend, tau, blocked, None, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
   models = "the rule's data handed to the stored pool's loop and never read: the stored pool scores every split"
 
   [[target.mutant]]
@@ -37374,14 +37374,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-pass-drops-a-batch-s-last-group"
-  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
-  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, gk, scr, sscr)\n        for b in range(nb - 1):\n            mk = mks[b]\n"
+  find = "                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  replace = "                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb - 1):\n            mk = mks[b]\n"
   models = "every batch's last group scored and never read, so a pass, count or collection loses one group a batch and the result depends on the batch size"
 
   [[target.mutant]]
   id = "the-stored-pool-drops-a-batch-s-last-group"
-  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
-  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, gk, scr, sscr)\n        for b in range(nb - 1):\n            for j in range(ms[b]):\n"
+  find = "                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  replace = "                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb - 1):\n            for j in range(ms[b]):\n"
   models = "every batch's last group scored and never stored, its row of the pool left as allocated"
 
   [[target.mutant]]
@@ -37470,8 +37470,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-skipping-scorer-reads-no-border"
-  find = "\n                                if not (mask >> q) & 1 and apart[gs[p], gs[q]]:"
-  replace = "\n                                if not (mask >> q) & 1 and False:"
+  find = "\n                                if not (mask >> q) & 1 and apart[gs[p], gs[q]]:\n                                    ok = False\n                if ok and tau >= 0.0:            # the halves' spend within tau of the group's\n"
+  replace = "\n                                if not (mask >> q) & 1 and False:\n                                    ok = False\n                if ok and tau >= 0.0:            # the halves' spend within tau of the group's\n"
   models = "the rule's scorer admits a split with a border between its halves, so with separate_halves its groups price splits the stored pool forbids"
 
   [[target.mutant]]
@@ -38168,33 +38168,51 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-least-bound-from-the-chosen-split"
-  find = "                    best_lo = max(((dmin - e3) * (dmin - e3) - _ETA) * (1.0 - 4.0 * _U) - _ETA,\n                                  0.0) if dmin > e3 else 0.0"
-  replace = "                    best_lo = max(((dch - e3) * (dch - e3) - _ETA) * (1.0 - 4.0 * _U) - _ETA,\n                                  0.0) if dch > e3 else 0.0"
+  find = "            res[b, 1] = max(((dmin - e3) * (dmin - e3) - _ETA) * (1.0 - 4.0 * _U) - _ETA, 0.0) if dmin > e3 else 0.0"
+  replace = "            res[b, 1] = max(((dch - e3) * (dch - e3) - _ETA) * (1.0 - 4.0 * _U) - _ETA, 0.0) if dch > e3 else 0.0"
   models = "the group's lower bound taken at the chosen split's |d|, not the least |d| over the splits"
 
   [[target.mutant]]
   id = "the-upper-bound-from-the-least-d"
-  find = "                    best_up = ((dch + e3) * (dch + e3) + _ETA) * (1.0 + 4.0 * _U) + _ETA"
-  replace = "                    best_up = ((dmin + e3) * (dmin + e3) + _ETA) * (1.0 + 4.0 * _U) + _ETA"
+  find = "            res[b, 2] = ((dch + e3) * (dch + e3) + _ETA) * (1.0 + 4.0 * _U) + _ETA"
+  replace = "            res[b, 2] = ((dmin + e3) * (dmin + e3) + _ETA) * (1.0 + 4.0 * _U) + _ETA"
   models = "the group's upper bound taken at the least |d|, not at the split chosen"
 
   [[target.mutant]]
   id = "the-rounding-of-the-totals-dropped"
-  find = "                e3 = (e3 + gam[m + 1] * a3) * (1.0 + 4.0 * _U)"
-  replace = "                e3 = e3 * (1.0 + 4.0 * _U)"
+  find = "        e3 = (e3 + gam[m + 1] * a3) * (1.0 + 4.0 * _U)"
+  replace = "        e3 = e3 * (1.0 + 4.0 * _U)"
   models = "the bound's term for the rounding of the difference of totals left out, bounds too narrow"
 
   [[target.mutant]]
   id = "a-tie-to-the-last-split"
-  find = "                        s = d * d\n                        if s < best:"
-  replace = "                        s = d * d\n                        if s <= best:"
+  find = "                    s = d * d\n                    if s < best:"
+  replace = "                    s = d * d\n                    if s <= best:"
   models = "a tie between splits going to the last in the tables' order, not the first"
 
   [[target.mutant]]
   id = "the-least-d-never-lowered"
-  find = "                        if ad < dmin:\n                            dmin = ad"
-  replace = "                        if ad > dmin:\n                            dmin = ad"
+  find = "                    if ad < dmin:\n                        dmin = ad"
+  replace = "                    if ad > dmin:\n                        dmin = ad"
   models = "the least |d| not tracked, the lower bound formed at no split's |d|"
+
+  [[target.mutant]]
+  id = "the-chosen-d-not-kept"
+  find = "                        best = s\n                        dch = ad\n                        best_mask = mask"
+  replace = "                        best = s\n                        best_mask = mask"
+  models = "the chosen split's |d| not kept with its cost, the group's upper bound formed at no split's |d|"
+
+  [[target.mutant]]
+  id = "the-totals-scorer-reads-the-gap-without-slack"
+  find = "                if ok and tau >= 0.0:            # the halves' spend within tau of the group's spend\n                    ok = _split_gap_ok(spend, gs, m, mask, tau, 4.0 * gam[m + 2])\n"
+  replace = "                if ok and tau >= 0.0:            # the halves' spend within tau of the group's spend\n                    ok = _split_gap_ok(spend, gs, m, mask, tau, 0.0)\n"
+  models = "the totals batch scorer's spend gap without the slack the design check allows, so a split within the gap can be blocked"
+
+  [[target.mutant]]
+  id = "the-totals-scorer-ignores-borders"
+  find = "                if sep:                          # no border between a market of half A and one of half B\n                    for p in range(m):\n                        if (mask >> p) & 1:\n                            for q in range(m):\n                                if not (mask >> q) & 1 and apart[gs[p], gs[q]]:\n                                    ok = False\n                if ok and tau >= 0.0:            # the halves' spend within tau of the group's spend"
+  replace = "                if False:                          # no border between a market of half A and one of half B\n                    for p in range(m):\n                        if (mask >> p) & 1:\n                            for q in range(m):\n                                if not (mask >> q) & 1 and apart[gs[p], gs[q]]:\n                                    ok = False\n                if ok and tau >= 0.0:            # the halves' spend within tau of the group's spend"
+  models = "the totals batch scorer admits a split that puts bordering markets in opposite halves"
 
   [[target.mutant]]
   id = "the-totals-pass-under-covariates"
@@ -38209,28 +38227,34 @@ timeout = 900.0
   models = "a trajectory objective (r2, weighted) scored as a difference of totals"
 
   [[target.mutant]]
-  id = "the-stored-loop-never-passes-the-totals-data"
-  find = "                     spend, tau, blocked, sk, tk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):"
-  replace = "                     spend, tau, blocked, sk, None, 0, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):"
-  models = "the stored pool's batch scorer compiled with the per-split loop under the totals, every split's weights and bounds formed again"
+  id = "the-stored-loop-calls-the-general-batch-beside-the-totals"
+  find = "        if sk is not None or gk is not None:     # None both only where tk is given\n            _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart,\n                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):"
+  replace = "        if tk is None:     # None both only where tk is given\n            _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart,\n                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):"
+  models = "the stored pool's general batch call guarded by tk is None, which numba cannot prune where the totals data are given, so the totals specialization compiles the general batch scorer it never runs"
 
   [[target.mutant]]
-  id = "the-pass-never-passes-the-totals-data"
-  find = "                     spend, tau, blocked, sk, tk, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]"
-  replace = "                     spend, tau, blocked, sk, None, 0, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]"
-  models = "the streamed passes' batch scorer compiled with the per-split loop under the totals"
+  id = "the-pass-calls-the-general-batch-beside-the-totals"
+  find = "        if sk is not None or gk is not None:     # None both only where tk is given\n            _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart,\n                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]"
+  replace = "        if tk is None:     # None both only where tk is given\n            _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart,\n                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]"
+  models = "the streamed passes' general batch call guarded by tk is None, so the totals specialization compiles the general batch scorer"
+
+  [[target.mutant]]
+  id = "the-stored-loop-runs-both-batch-scorers"
+  find = "        if sk is not None or gk is not None:     # None both only where tk is given\n            _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart,\n                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):"
+  replace = "        if True:     # None both only where tk is given\n            _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart,\n                         sep, spend, tau, blocked, sk, gk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):"
+  models = "the general batch scorer run after the totals one, its results (no scorer runs in it there) written over the totals pass's"
 
   [[target.mutant]]
   id = "the-general-key-always-given"
   find = "    if sk is not None or tk is not None:\n        return None\n    return 0"
   replace = "    return 0"
-  models = "the general per-split scorer compiled into every specialization, the totals and the rule's among them, so the first solve compiles weights, trajectories and covariate terms that never run"
+  models = "the general per-split scorer and its batch call compiled into every specialization, the totals and the rule's among them, so the first solve compiles weights, trajectories and covariate terms that never run"
 
   [[target.mutant]]
   id = "the-general-key-ignores-the-totals"
   find = "    if sk is not None or tk is not None:\n        return None\n    return 0"
   replace = "    if sk is not None:\n        return None\n    return 0"
-  models = "the totals specialization compiles the general per-split scorer beside the totals pass (the regression this key removes: +0.095 s on the first solve)"
+  models = "the totals specialization compiles the general batch scorer beside the totals one (the regression the key removes: +0.095 s on the first solve)"
 
   [[target.mutant]]
   id = "the-general-key-ignores-the-rule"
@@ -38239,7 +38263,7 @@ timeout = 900.0
   models = "the rule's specialization (ss_res) compiles the general per-split scorer beside the rule's loop"
 
   [[target.mutant]]
-  id = "the-general-scorer-behind-the-totals-data"
+  id = "the-general-scorer-behind-the-rule-data"
   find = "                    if gk is not None:           # every other objective, and the totals with covariates"
-  replace = "                    if tk is None:               # every other objective, and the totals with covariates"
-  models = "the general scorer guarded by a branch numba cannot prune where the totals data are given, so it is typed and lowered in the totals specialization"
+  replace = "                    if sk is None:               # every other objective, and the totals with covariates"
+  models = "the general scorer guarded by a branch numba cannot prune where the rule's data are given, so the ss_res specialization types and lowers it beside the rule's loop"

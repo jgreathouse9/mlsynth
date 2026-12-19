@@ -201,9 +201,15 @@ class TestTheTotalsData:
 
     def test_the_kernels_take_them_after_the_skip_data(self):
         import inspect
-        for f in (col._score_batch, col._score_stored, col._score_pass):
+        for f in (col._score_stored, col._score_pass):
             ps = list(inspect.signature(f.py_func).parameters)
             assert ps.index("tk") == ps.index("sk") + 1, f.__name__
+
+    def test_the_general_batch_scorer_does_not_take_them(self):
+        # the totals pass has its own batch function: the general one never reads the totals data
+        import inspect
+        assert "tk" not in inspect.signature(col._score_batch.py_func).parameters
+        assert "tk" in inspect.signature(col._score_totals_batch.py_func).parameters
 
     @pytest.mark.parametrize("objective, cov, expect", [
         ("supergeo_total", False, True),
@@ -245,23 +251,22 @@ class TestTheTotalsData:
 
     @pytest.mark.parametrize("path", ["stored", "streamed"])
     @pytest.mark.parametrize("objective, expect", [("supergeo_total", True), ("ss_res", False)])
-    def test_both_kernels_hand_them_to_the_batch_scorer(self, path, objective, expect, monkeypatch):
-        # each kernel's Python body (py_func) looks the batch scorer up at the call, where it can be watched; the
-        # compiled kernels call the same body
-        import inspect
-
+    def test_both_kernels_hand_them_to_the_totals_batch_scorer(self, path, objective, expect, monkeypatch):
+        # each kernel's Python body (py_func) looks the batch scorers up at the call, where they can be watched; the
+        # compiled kernels call the same body. Each batch goes to one of the two, the totals one where the data are given
         from mlsynth.utils.pangeo_helpers import streamed as S
-        real = col._score_batch
-        at = list(inspect.signature(real.py_func).parameters).index("tk")
         seen = []
 
-        def spy(*args):
-            seen.append(args[at])
-            return real(*args)
+        def spy(name, real):
+            def call(*args):
+                seen.append(name)
+                return real(*args)
+            return call
 
         Y = np.random.default_rng(5).normal(size=(6, 4))
         want = col.score_columns(np.arange(6), Y, 2, objective)
-        monkeypatch.setattr(col, "_score_batch", spy)
+        monkeypatch.setattr(col, "_score_batch", spy("general", col._score_batch))
+        monkeypatch.setattr(col, "_score_totals_batch", spy("totals", col._score_totals_batch))
         if path == "stored":
             monkeypatch.setattr(col, "_score_stored", col._score_stored.py_func)
             got = col.score_columns(np.arange(6), Y, 2, objective)
@@ -271,7 +276,7 @@ class TestTheTotalsData:
             sc = S.Scorer(np.arange(6), Y, 2, objective=objective)
             rows = [tuple(int(x) for x in g[g >= 0]) for g in want.members]
             assert np.array_equal(np.asarray(sc.score(rows)[0]).view(np.int64), want.cost.view(np.int64))
-        assert seen and all((t is not None) == expect for t in seen)
+        assert seen and set(seen) == {"totals" if expect else "general"}
 
     def test_the_streamed_scores_are_the_stored_ones(self):
         # the passes' kernel takes the totals data as the stored pool's does: the rows rescored are the pool's rows
@@ -285,21 +290,24 @@ class TestTheTotalsData:
             assert np.array_equal(np.asarray(a).view(np.int64), np.asarray(b).view(np.int64)), name
 
 
-def _pruned(sk, tk, gk):
-    """The names :func:`columns._score_batch` assigns and the globals it reads after numba's branch pruning, for
-    arguments ``sk``, ``tk`` and ``gk`` of the given kinds (``None`` or data), as the compiler prunes it before typing:
-    numba's front end, then ``dead_branch_prune`` with the arguments' types, then the blocks left unreachable."""
+def _pruned(sk, tk, gk, fn=None):
+    """The names ``fn`` (:func:`columns._score_batch` by default) assigns and the globals it reads after numba's branch
+    pruning, for arguments ``sk``, ``tk`` and ``gk`` of the given kinds (``None`` or data) where it takes them, as the
+    compiler prunes it before typing: numba's front end, then ``dead_branch_prune`` with the arguments' types, then
+    the blocks left unreachable."""
     import inspect
 
     from numba.core import compiler, ir, types
     from numba.core.analysis import compute_cfg_from_blocks, dead_branch_prune
-    f = getattr(col._score_batch, "py_func", col._score_batch)
+    fn = col._score_batch if fn is None else fn
+    f = getattr(fn, "py_func", fn)
     fir = compiler.run_frontend(f)
     names = list(inspect.signature(f).parameters)
     data = types.UniTuple(types.float64[:], 2)
     targs = [types.int64] * len(names)
     for name, kind in (("sk", sk), ("tk", tk), ("gk", gk)):
-        targs[names.index(name)] = types.none if kind is None else (types.int64 if name == "gk" else data)
+        if name in names:
+            targs[names.index(name)] = types.none if kind is None else (types.int64 if name == "gk" else data)
     dead_branch_prune(fir, targs)
     for lbl in compute_cfg_from_blocks(fir.blocks).dead_nodes():
         del fir.blocks[lbl]
@@ -337,23 +345,36 @@ class TestWhatCompiles:
         sk = col._skip_data((None,) * 6 + (True, skip), 4, 2, obj, has_cov)
         tk = col._totals_data(np.zeros(1), np.zeros(1), obj, has_cov)
         gk = col._general_key(sk, tk)
-        assigned, read = _pruned(None if sk is None else "data", None if tk is None else "data", gk)
-        rule = "_estimates" in read
-        totals = "tt" in assigned
-        general = "UA" in assigned and "_traj" in read
-        assert rule == (sk is not None)
-        assert totals == (tk is not None)
-        assert general == (sk is None and tk is None)
-        assert rule + totals + general == 1
+        kinds = (None if sk is None else "data", None if tk is None else "data", gk)
+        for kernel in (col._score_stored, col._score_pass):
+            _, kread = _pruned(*kinds, fn=kernel)
+            assert ("_score_totals_batch" in kread) == (tk is not None), kernel.__name__
+            assert ("_score_batch" in kread) == (tk is None), kernel.__name__
+        if tk is None:
+            assigned, read = _pruned(*kinds)
+            rule = "_estimates" in read
+            general = "UA" in assigned and "_traj" in read
+            assert rule == (sk is not None)
+            assert general == (sk is None)
 
-    def test_the_totals_specialization_compiles_no_trajectory_or_covariate_term(self):
-        assigned, read = _pruned(None, "data", None)
-        assert not {"_traj", "_covterm"} & read
-        assert not {"UA", "UB"} & assigned
+    def test_the_totals_batch_scorer_holds_no_trajectory_or_covariate_term(self):
+        code = col._score_totals_batch.py_func.__code__
+        assert not {"_traj", "_covterm", "_estimates"} & set(code.co_names)
+        assert not {"UA", "UB"} & set(code.co_varnames)
+
+    def test_the_general_batch_scorer_holds_no_totals_pass(self):
+        # numba's front end (bytecode translation, IR processing, closure inlining) reads a function whole before its
+        # first branch pruning, so a scorer written in the batch function is read by every specialization's compile:
+        # written there, the totals pass cost the r2 specialization's front end 0.026 s (main 0.198 s, 0.224 s), and
+        # moved into inlined helpers called there it cost the same (0.224 s), the calls as much as the code. Its own
+        # function, which the kernels call where the totals data are given, costs the others nothing (0.194 s).
+        code = col._score_batch.py_func.__code__
+        assert not {"tt", "te", "a3", "dmin", "dch", "e3"} & set(code.co_varnames)
+        assert {"tt", "te", "a3", "dmin", "dch", "e3"} <= set(col._score_totals_batch.py_func.__code__.co_varnames)
 
     def test_the_kernels_pass_the_key_after_the_totals_data(self):
         import inspect
-        for f in (col._score_batch, col._score_stored, col._score_pass):
+        for f in (col._score_stored, col._score_pass):
             ps = list(inspect.signature(getattr(f, "py_func", f)).parameters)
             assert ps.index("gk") == ps.index("tk") + 1, f.__name__
 
