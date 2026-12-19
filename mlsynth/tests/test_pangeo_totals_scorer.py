@@ -182,9 +182,8 @@ class TestBitIdentity:
 
 class TestTheTotalsData:
     """The totals pass reaches the batch scorer as its own argument, ``None`` except for the totals objective without
-    covariates, as the split-skipping data do: numba removes a branch on an argument's being ``None`` before typing,
-    so the scorer compiled for every other case compiles no totals pass, and the one for the totals compiles none of
-    the per-split weights and bounds."""
+    covariates, as the split-skipping data do, so the scorer compiled for every other case compiles no totals pass.
+    The general per-split scorer is dropped by its own key (:class:`TestWhatCompiles`)."""
 
     @pytest.mark.parametrize("obj, has_cov, expect", [
         (3, False, True),
@@ -284,6 +283,79 @@ class TestTheTotalsData:
         for name, a in zip(("cost", "cost_lo", "cost_up"), sc.score(rows)):
             b = getattr(pool, name)
             assert np.array_equal(np.asarray(a).view(np.int64), np.asarray(b).view(np.int64)), name
+
+
+def _pruned(sk, tk, gk):
+    """The names :func:`columns._score_batch` assigns and the globals it reads after numba's branch pruning, for
+    arguments ``sk``, ``tk`` and ``gk`` of the given kinds (``None`` or data), as the compiler prunes it before typing:
+    numba's front end, then ``dead_branch_prune`` with the arguments' types, then the blocks left unreachable."""
+    import inspect
+
+    from numba.core import compiler, ir, types
+    from numba.core.analysis import compute_cfg_from_blocks, dead_branch_prune
+    f = getattr(col._score_batch, "py_func", col._score_batch)
+    fir = compiler.run_frontend(f)
+    names = list(inspect.signature(f).parameters)
+    data = types.UniTuple(types.float64[:], 2)
+    targs = [types.int64] * len(names)
+    for name, kind in (("sk", sk), ("tk", tk), ("gk", gk)):
+        targs[names.index(name)] = types.none if kind is None else (types.int64 if name == "gk" else data)
+    dead_branch_prune(fir, targs)
+    for lbl in compute_cfg_from_blocks(fir.blocks).dead_nodes():
+        del fir.blocks[lbl]
+    assigned, read = set(), set()
+    for blk in fir.blocks.values():
+        for stmt in blk.body:
+            if isinstance(stmt, ir.Assign):
+                assigned.add(stmt.target.name.split(".")[0])
+                if isinstance(stmt.value, ir.Global):
+                    read.add(stmt.value.name)
+    return assigned, read
+
+
+class TestWhatCompiles:
+    """What each specialization of the batch scorer compiles. numba 0.68.1's ``dead_branch_prune``
+    (``numba/core/analysis.py``) decides ``x is not None`` on an argument before typing only where the argument is
+    typed ``None`` or carries a literal type, and resolves nothing for a tuple of arrays: a branch on data that are
+    given keeps both sides. So each per-split scorer sits behind an argument that is ``None`` wherever that scorer
+    never runs: the rule's loop behind ``sk``, the totals pass behind ``tk``, the general scorer behind ``gk``
+    (:func:`columns._general_key`). The domain is finite, every objective with and without covariates and the rule
+    on and off, and every point of it is checked."""
+
+    @pytest.mark.parametrize("sk", [None, "data"])
+    @pytest.mark.parametrize("tk", [None, "data"])
+    def test_the_general_key_is_none_where_another_scorer_runs(self, sk, tk):
+        gk = col._general_key(sk, tk)
+        assert (gk is None) == (sk is not None or tk is not None)
+        if gk is not None:
+            assert gk == 0
+
+    @pytest.mark.parametrize("obj", [0, 1, 2, 3])
+    @pytest.mark.parametrize("has_cov", [False, True])
+    @pytest.mark.parametrize("skip", [False, True])
+    def test_each_specialization_compiles_the_one_scorer_that_runs(self, obj, has_cov, skip):
+        sk = col._skip_data((None,) * 6 + (True, skip), 4, 2, obj, has_cov)
+        tk = col._totals_data(np.zeros(1), np.zeros(1), obj, has_cov)
+        gk = col._general_key(sk, tk)
+        assigned, read = _pruned(None if sk is None else "data", None if tk is None else "data", gk)
+        rule = "_estimates" in read
+        totals = "tt" in assigned
+        general = "UA" in assigned and "_traj" in read
+        assert rule == (sk is not None)
+        assert totals == (tk is not None)
+        assert general == (sk is None and tk is None)
+        assert rule + totals + general == 1
+
+    def test_the_totals_specialization_compiles_no_trajectory_or_covariate_term(self):
+        assigned, read = _pruned(None, "data", None)
+        assert not {"_traj", "_covterm"} & read
+        assert not {"UA", "UB"} & assigned
+
+    def test_the_kernels_pass_the_key_after_the_totals_data(self):
+        import inspect
+        for f in (col._score_batch, col._score_stored, col._score_pass):
+            ps = list(inspect.signature(getattr(f, "py_func", f)).parameters)
+            assert ps.index("gk") == ps.index("tk") + 1, f.__name__
 
 
 class TestEdges:
