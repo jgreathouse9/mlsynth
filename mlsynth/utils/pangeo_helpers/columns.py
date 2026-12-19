@@ -3328,9 +3328,12 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         info["search_work"] += int(work)
 
     def count_prunes(stage: str, tally):
-        """Adds a tree stage's prune counts to ``info["prune_counts"][stage]`` (:func:`.vtree.add_tally`)."""
+        """Files a tree stage's prune counts (a :class:`.vtree.Tally`) under its name; a stage that ran no tree is
+        not filed. Each stage runs at most once a solve: the proof at one of its two sites (the one after the first
+        MIP runs only when the first did not), POPMUSIC once on the proof's start and once on a capped proof's
+        design, and the certificate once."""
         if tally is not None:
-            info["prune_counts"][stage] = vtree.add_tally(info["prune_counts"].get(stage), tally)
+            info["prune_counts"][stage] = tally
 
     def split_report(found: dict):
         """The group-count split's decision and counts on the diagnostics, and its log line when it split."""

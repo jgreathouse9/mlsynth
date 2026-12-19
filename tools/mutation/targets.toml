@@ -38159,3 +38159,328 @@ timeout = 600.0
   find = "                info.update({key: v for key, v in found.items() if key.startswith(\"count_split\")})\n"
   replace = "                pass\n"
   models = "the streamed proof's decision kept off its diagnostics, so an arm past the column limit reports its split off"
+
+[[target]]
+name = "pangeo-prune-counts-tree"
+module-path = "mlsynth/utils/pangeo_helpers/vtree.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_prune_counts.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "a-replayed-placement-is-counted"
+  find = "            inc = np.int64(d >= plen)          #"
+  replace = "            inc = np.int64(1)          #"
+  models = "a task of the round schedule counting the placements along its path, which an earlier task counted, so a node is counted again by every task that replays it"
+
+  [[target.mutant]]
+  id = "the-paths-end-is-always-counted"
+  find = "        incb = np.int64(d > plen or (d == plen and own_end))\n"
+  replace = "        incb = np.int64(d >= plen)\n"
+  models = "the node at a task's path end counted when the task replays its candidates, so the node an earlier task bounded is counted twice"
+
+  [[target.mutant]]
+  id = "the-paths-end-is-never-counted"
+  find = "        incb = np.int64(d > plen or (d == plen and own_end))\n"
+  replace = "        incb = np.int64(d > plen)\n"
+  models = "the node at the path's end never counted, the serial tree's root among them, so the outcomes miss a node a tree"
+
+  [[target.mutant]]
+  id = "no-node-is-pruned-at-its-parent"
+  find = "            if steps == 0:                     #"
+  replace = "            if steps < 0:                     #"
+  models = "a node the parent's multipliers already prune filed under the volume steps, so the counts hide the share the warm start settles"
+
+  [[target.mutant]]
+  id = "every-bound-prune-is-at-the-parent"
+  find = "            if steps == 0:                     #"
+  replace = "            if steps >= 0:                     #"
+  models = "a node pruned after volume steps filed as pruned at its parent's multipliers"
+
+  [[target.mutant]]
+  id = "a-short-cover-is-a-design"
+  find = "                else:\n                    pr[d + 1, _SHORT] += inc\n"
+  replace = "                else:\n                    pr[d + 1, _DESIGN] += inc\n"
+  models = "a cover with fewer groups than the least count filed as a design, which the tree rejects"
+
+  [[target.mutant]]
+  id = "the-table-is-not-counted"
+  find = "                        pr[dk, _TABLE] += inc\n"
+  replace = "                        pass\n"
+  models = "a node the covered-set table cuts counted under no rule"
+
+  [[target.mutant]]
+  id = "the-budget-is-not-counted"
+  find = "                    pr[d + 1, _BUDGET] += inc\n"
+  replace = "                    pass\n"
+  models = "a node the path budget skips counted under no rule"
+
+  [[target.mutant]]
+  id = "an-empty-list-is-not-counted"
+  find = "                pr[d + 1, _EMPTY] += inc\n"
+  replace = "                pass\n"
+  models = "a node with no group left counted under no rule"
+
+  [[target.mutant]]
+  id = "a-stranded-node-is-not-counted"
+  find = "            pr[d, _STRANDED] += incb\n"
+  replace = "            pass\n"
+  models = "a node whose fixing strands a unit counted under no rule"
+
+  [[target.mutant]]
+  id = "a-branched-node-is-not-counted"
+  find = "        pr[d, _BRANCHED] += incb\n"
+  replace = "        pass\n"
+  models = "a node that branches counted under no rule"
+
+  [[target.mutant]]
+  id = "a-bound-prune-after-steps-is-not-counted"
+  find = "                pr[d, _STEPS] += incb\n"
+  replace = "                pass\n"
+  models = "a node the volume steps prune counted under no rule"
+
+  [[target.mutant]]
+  id = "the-fixing-is-not-counted"
+  find = "            pr[d, _FIXED] += incb * (nopen[d] - m)\n"
+  replace = "            pass\n"
+  models = "the groups reduced-cost fixing drops never counted"
+
+  [[target.mutant]]
+  id = "the-fixing-counts-what-it-keeps"
+  find = "            pr[d, _FIXED] += incb * (nopen[d] - m)\n"
+  replace = "            pr[d, _FIXED] += incb * m\n"
+  models = "the groups fixing keeps counted as the groups it drops"
+
+  [[target.mutant]]
+  id = "the-open-groups-count-replays"
+  find = "        pr[d, _OPEN] += incb * nopen[d]\n"
+  replace = "        pr[d, _OPEN] += nopen[d]\n"
+  models = "the open groups of a node a task replays counted again, so the group counts change with the thread count"
+
+  [[target.mutant]]
+  id = "the-list-counts-nodes"
+  find = "            pr[d + 1, _LISTED] += inc * nopen[d]\n"
+  replace = "            pr[d + 1, _LISTED] += inc\n"
+  models = "the list scan counted once a node, not once a group scanned"
+
+  [[target.mutant]]
+  id = "the-one-word-budget-counts-every-group"
+  find = "& ga) == np.uint64(0)) & kb\n                        nk += kb\n"
+  replace = "& ga) == np.uint64(0)) & kb\n                        nk += 1\n"
+  models = "the one-word list counting every group as left by the budget, so ruled_out is zero"
+
+  [[target.mutant]]
+  id = "the-two-word-budget-counts-every-group"
+  find = "& ga1)) == np.uint64(0)) & kb\n                        nk += kb\n"
+  replace = "& ga1)) == np.uint64(0)) & kb\n                        nk += 1\n"
+  models = "the two-word list counting every group as left by the budget"
+
+  [[target.mutant]]
+  id = "the-wide-budget-counts-nothing-left"
+  find = "                            nk += 1\n                            clash = False\n"
+  replace = "                            clash = False\n"
+  models = "the list over more than two words counting no group as left, so every scanned group reads as ruled out"
+
+  [[target.mutant]]
+  id = "the-budget-drops-are-not-counted"
+  find = "                pr[d + 1, _RULED_OUT] += inc * (nopen[d] - nk)\n"
+  replace = "                pass\n"
+  models = "the groups the path budget drops never counted"
+
+  [[target.mutant]]
+  id = "the-rounds-keep-the-last-task"
+  find = "                counts += pr\n"
+  replace = "                counts = pr\n"
+  models = "the round schedule keeping the last task's counts in place of the sum"
+
+  [[target.mutant]]
+  id = "the-serial-tree-reports-no-counts"
+  find = "counts = out[:6], out[11]\n"
+  replace = "counts = out[:6], None\n"
+  models = "the serial tree's counts dropped, so a single-thread search reports none"
+
+  [[target.mutant]]
+  id = "the-columns-are-misnamed"
+  find = "COUNT_NAMES = (\"designs\", \"short_covers\", \"table\", \"budget\","
+  replace = "COUNT_NAMES = (\"designs\", \"short_covers\", \"budget\", \"table\","
+  models = "two count names swapped, so the report files the table's cuts under the budget"
+
+  [[target.mutant]]
+  id = "a-tally-drops-its-second-trees"
+  find = "    counts[:b.counts.shape[0]] += b.counts\n"
+  replace = "    pass\n"
+  models = "two tallies added keeping only the first one's counts"
+
+  [[target.mutant]]
+  id = "a-tally-miscounts-its-trees"
+  find = "    return Tally(a.trees + b.trees, a.groups + b.groups, counts)\n"
+  replace = "    return Tally(a.trees, a.groups + b.groups, counts)\n"
+  models = "two tallies added keeping the first one's tree count, so the outcome sum is not nodes plus roots"
+
+  [[target.mutant]]
+  id = "a-tally-drops-the-groups"
+  find = "    return None if counts is None else Tally(1, int(groups), counts)\n"
+  replace = "    return None if counts is None else Tally(1, 0, counts)\n"
+  models = "a search's groups left off its tally"
+
+[[target]]
+name = "pangeo-prune-counts-stages"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_prune_counts.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-split-tail-is-not-tallied"
+  find = "                counts = vtree.add_tally(counts, vtree.tally(tres, keep_t.size))\n"
+  replace = "                pass\n"
+  models = "the count split's second tree left out of the proof's counts"
+
+  [[target.mutant]]
+  id = "the-certificate-keeps-its-last-round"
+  find = "        counts = vtree.add_tally(counts, vtree.tally(res, keep.size))\n"
+  replace = "        counts = vtree.tally(res, keep.size)\n"
+  models = "the certificate reporting its last round's tree in place of every round's"
+
+  [[target.mutant]]
+  id = "the-start-popmusic-is-filed-as-popmusic"
+  find = "        count_prunes(\"start_popmusic\", pm[\"counts\"])\n"
+  replace = "        count_prunes(\"popmusic\", pm[\"counts\"])\n"
+  models = "POPMUSIC on the proof's start filed with POPMUSIC on a capped proof's design"
+
+  [[target.mutant]]
+  id = "the-start-popmusic-is-not-filed"
+  find = "        count_prunes(\"start_popmusic\", pm[\"counts\"])\n"
+  replace = "        pass\n"
+  models = "POPMUSIC on the proof's start left off the report"
+
+  [[target.mutant]]
+  id = "the-capped-popmusic-is-not-filed"
+  find = "            count_prunes(\"popmusic\", pm[\"counts\"])\n"
+  replace = "            pass\n"
+  models = "POPMUSIC on a capped proof's design left off the report"
+
+  [[target.mutant]]
+  id = "the-certificate-is-not-filed"
+  find = "        count_prunes(\"certify\", cert[\"counts\"])\n"
+  replace = "        pass\n"
+  models = "the certificate's rounds left off the report"
+
+  [[target.mutant]]
+  id = "the-proof-is-not-filed"
+  find = "            count_prunes(\"proof\", found[\"counts\"])\n            say(\"proof from the %s design"
+  replace = "            pass\n            say(\"proof from the %s design"
+  models = "the proof from the start design left off the report"
+
+  [[target.mutant]]
+  id = "the-mip-proof-is-not-filed"
+  find = "            count_prunes(\"proof\", found[\"counts\"])\n            say(\"proof from the first_mip"
+  replace = "            pass\n            say(\"proof from the first_mip"
+  models = "the proof from the first MIP's design left off the report"
+
+  [[target.mutant]]
+  id = "a-stage-without-a-tree-is-filed"
+  find = "        if tally is not None:\n            info[\"prune_counts\"][stage] = tally\n"
+  replace = "        if True:\n            info[\"prune_counts\"][stage] = tally\n"
+  models = "a stage that ran no tree filed with no counts, so the report lists a stage it has nothing to say about"
+
+  [[target.mutant]]
+  id = "the-search-reports-no-counts"
+  find = "                counts=vtree.tally(res, keep.size))\n"
+  replace = "                counts=None)\n"
+  models = "an unsplit proof reporting no counts"
+
+[[target]]
+name = "pangeo-prune-counts-popmusic"
+module-path = "mlsynth/utils/pangeo_helpers/popmusic.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_prune_counts.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "popmusic-keeps-its-last-subproblem"
+  find = "            counts = vtree.add_tally(counts, vtree.tally(res, len(sub)))\n"
+  replace = "            counts = vtree.tally(res, len(sub))\n"
+  models = "POPMUSIC reporting its last subproblem's tree in place of every one's"
+
+[[target]]
+name = "pangeo-prune-counts-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_prune_counts.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-streamed-proof-is-not-filed"
+  find = "                count_prunes(\"proof\", found[\"counts\"])\n"
+  replace = "                pass\n"
+  models = "the streamed proof left off the report"
+
+  [[target.mutant]]
+  id = "the-streamed-popmusic-is-not-filed"
+  find = "                    count_prunes(\"popmusic\", pm[\"counts\"])\n"
+  replace = "                    pass\n"
+  models = "the streamed path's POPMUSIC left off the report"
+
+  [[target.mutant]]
+  id = "the-streamed-certificate-is-not-filed"
+  find = "                    count_prunes(\"certify\", cert[\"counts\"])\n"
+  replace = "                    pass\n"
+  models = "the streamed certificate left off the report"
+
+  [[target.mutant]]
+  id = "a-streamed-stage-without-a-tree-is-filed"
+  find = "        if tally is not None:\n            info[\"prune_counts\"][stage] = tally\n"
+  replace = "        if True:\n            info[\"prune_counts\"][stage] = tally\n"
+  models = "a streamed stage that ran no tree filed with no counts, so the report lists a stage it has nothing to say about"
+
+[[target]]
+name = "pangeo-prune-counts-report"
+module-path = "mlsynth/utils/pangeo_helpers/structures.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_prune_counts.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-report-drops-the-counts"
+  find = "            prune_counts=PruneCounts.from_stages(d.get(\"prune_counts\")),\n"
+  replace = "            prune_counts=None,\n"
+  models = "the solve report leaving the counts off"
+
+  [[target.mutant]]
+  id = "the-deepest-depth-is-cut"
+  find = "        rows = counts[:int(used[-1]) + 1] if used.size else counts[:1]\n"
+  replace = "        rows = counts[:int(used[-1])] if used.size else counts[:1]\n"
+  models = "the report trimming the deepest depth that holds a count"
+
+  [[target.mutant]]
+  id = "negative-counts-are-accepted"
+  find = "        if (counts < 0).any():\n"
+  replace = "        if False:\n"
+  models = "a negative count accepted into the report"
+
+  [[target.mutant]]
+  id = "the-columns-are-not-checked"
+  find = "        if counts.ndim != 2 or counts.shape[1] != len(COUNT_NAMES):\n"
+  replace = "        if counts.ndim != 2:\n"
+  models = "a tally with the wrong number of columns read by position"
+
+  [[target.mutant]]
+  id = "placed-keeps-the-roots"
+  find = "OUTCOMES]) - self.trees\n"
+  replace = "OUTCOMES])\n"
+  models = "the nodes placed counting each tree's root, which no group places"
+
+  [[target.mutant]]
+  id = "the-budget-share-is-over-nodes"
+  find = "        out[\"ruled_out\"] = share(tot[\"ruled_out\"], tot[\"listed\"])\n"
+  replace = "        out[\"ruled_out\"] = share(tot[\"ruled_out\"], nodes)\n"
+  models = "the budget's share of groups taken over nodes in place of the groups it was tested on"
+
+  [[target.mutant]]
+  id = "the-fixing-share-is-over-listed"
+  find = "        out[\"fixed\"] = share(tot[\"fixed\"], tot[\"open\"])\n"
+  replace = "        out[\"fixed\"] = share(tot[\"fixed\"], tot[\"listed\"])\n"
+  models = "fixing's share taken over the listed groups in place of the open ones"
+
+  [[target.mutant]]
+  id = "an-unknown-stage-is-accepted"
+  find = "        if unknown:\n"
+  replace = "        if False:\n"
+  models = "a stage of another name accepted, so a misnamed stage raises a TypeError in place of the library's error"
+

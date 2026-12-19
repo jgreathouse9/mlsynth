@@ -389,9 +389,10 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
                 count_split="off", prune_counts={})
 
     def count_prunes(stage: str, tally):
-        """Files a tree stage's prune counts under its name (:func:`.vtree.add_tally`)."""
+        """Files a tree stage's prune counts (a :class:`.vtree.Tally`) under its name; a stage that ran no tree is
+        not filed. The proof, POPMUSIC and the certificate each run at most once a solve."""
         if tally is not None:
-            info["prune_counts"][stage] = vtree.add_tally(info["prune_counts"].get(stage), tally)
+            info["prune_counts"][stage] = tally
     hit = np.searchsorted(pool.full_rows, start_full) if len(pool) else np.zeros(0, np.int64)
     start_in = bool(len(pool)) and bool(np.all(hit < len(pool))) and bool(
         np.all(pool.full_rows[np.minimum(hit, max(len(pool) - 1, 0))] == start_full))

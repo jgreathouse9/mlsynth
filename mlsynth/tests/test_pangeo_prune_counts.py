@@ -9,6 +9,7 @@ nothing the tree returns: the replay also checks the nodes, the work, the bound 
 """
 from __future__ import annotations
 
+import dataclasses
 from fractions import Fraction
 
 import numpy as np
@@ -84,10 +85,16 @@ class _Trees:
         monkeypatch.setattr(vtree, "search", tree)
 
     def tally(self):
-        total = None
-        for res, groups in self.out:
-            total = vtree.add_tally(total, vtree.tally(res, groups))
-        return total
+        """The recorded trees' tally, built here and not by :func:`.vtree.tally` and :func:`.vtree.add_tally`, so a
+        fault in those is not repeated in the reference: the searches that ran a tree, the groups each was handed,
+        and their counts added depth by depth."""
+        ran = [(res.counts, groups) for res, groups in self.out if getattr(res, "counts", None) is not None]
+        if not ran:
+            return None
+        counts = np.zeros((max(c.shape[0] for c, _ in ran), len(COUNT_NAMES)), dtype=np.int64)
+        for c, _ in ran:
+            counts[:c.shape[0]] += c
+        return vtree.Tally(len(ran), sum(g for _, g in ran), counts)
 
 
 def _same_tally(a, b):
@@ -221,6 +228,53 @@ def test_rounds_count_each_node_once_on_every_thread_count(monkeypatch, tasks, c
         assert np.array_equal(res.counts, outs[0].counts)
 
 
+def _below_the_optimum(pool, root, k, keep):
+    """An incumbent just under the optimum's upper bound: the tree accepts no design, so its cutoff never moves."""
+    opt = vtree.search(pool, root, keep, k, np.inf, 10**8, table_entries=0)
+    return float(opt.upper) * (1.0 - 1e-6) if opt.rows.size else None
+
+
+@pytest.mark.parametrize("arm,tasks,cap", [((5, 16, 2), 2, 5), ((2, 14, 3), 2, 5), ((3, 18, 2), 2, 6)])
+def test_rounds_count_what_the_serial_tree_counts_when_the_order_cannot_matter(monkeypatch, arm, tasks, cap):
+    """With an incumbent under the optimum (no design is accepted, so the cutoff is fixed) and the covered-set table
+    off, the nodes the tree settles do not depend on the order it visits them in. The rounds, whose tasks replay
+    their paths' nodes, then count exactly what the serial tree counts, in every column: a replayed node, list scan
+    or open group counted again shows here, though it is the same on every thread count."""
+    _small_rounds(monkeypatch, tasks, cap)
+    _, pool, k, root = _arm(*arm)
+    keep = np.arange(len(pool))
+    best = _below_the_optimum(pool, root, k, keep)
+    serial = vtree.search(pool, root, keep, k, best, 10**8, table_entries=0, budget=_budget(root, True))
+    for t in (1, 2):
+        rounds = vtree.search(pool, root, keep, k, best, 10**8, table_entries=0, threads=t,
+                              budget=_budget(root, True))
+        assert rounds.nodes == serial.nodes
+        assert np.array_equal(rounds.counts, serial.counts)
+
+
+@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 30), n=st.integers(6, 14), Q=st.sampled_from([1, 2, 3]), tasks=st.integers(1, 3),
+       cap=st.integers(2, 7), budget=st.booleans())
+def test_property_the_rounds_count_what_the_serial_tree_counts(seed, n, Q, tasks, cap, budget):
+    """Over arms, round schedules and the path budget on and off, under an incumbent the tree cannot improve and
+    with the table off: the rounds settle the serial tree's nodes and count them as it does."""
+    assume(not (Q == 1 and n % 2))                # pairs alone cannot cover an odd arm
+    _, pool, k, root = _arm(seed, n, Q)
+    keep = np.arange(len(pool))
+    best = _below_the_optimum(pool, root, k, keep)
+    assume(best is not None)
+    serial = vtree.search(pool, root, keep, k, best, 10**8, table_entries=0, budget=_budget(root, budget))
+    saved = vtree.ROUND_TASKS, vtree.ROUND_CAP
+    vtree.ROUND_TASKS, vtree.ROUND_CAP = tasks, cap
+    try:
+        rounds = vtree.search(pool, root, keep, k, best, 10**8, table_entries=0, threads=2,
+                              budget=_budget(root, budget))
+    finally:
+        vtree.ROUND_TASKS, vtree.ROUND_CAP = saved
+    assert rounds.nodes == serial.nodes
+    assert np.array_equal(rounds.counts, serial.counts)
+
+
 def test_a_task_counts_the_node_at_its_paths_end_only_when_it_chooses_its_candidates():
     """A task handed a path and no candidates tries every candidate at the path's end, so that node is its own; a
     task handed candidates there replays a node an earlier task bounded."""
@@ -269,52 +323,44 @@ def test_a_tally_sums_trees_of_any_depth():
     assert vtree.add_tally(None, a) is a and vtree.add_tally(a, None) is a and vtree.add_tally(None, None) is None
 
 
-def test_the_proof_reports_the_sum_of_its_trees(monkeypatch):
-    """The proof's counts are its trees' (both sides when the count split runs), each with the groups it searched."""
-    n, Q = 14, 3
-    _, pool, k, root = _arm(2, n, Q)
-    rows, z_up = _seed_design(pool, n)
-    for split in (False, True):
-        trees = _Trees(monkeypatch)
-        found = columns._search_from(pool, root, k, Q, 10**8, z_up, rows, count_split=split)
-        _same_tally(found["counts"], trees.tally())
-        assert found["counts"].trees == len(trees.out) >= 1
-        monkeypatch.undo()
+def _cheap_pairs(seed, n, Q):
+    """An arm whose groups of four cost more than their pairs (``_cheap_pairs`` of test_pangeo_count_split.py): the
+    optimum is all pairs, a design of more than k groups, which only the count split's tail can hold."""
+    _, pool, k, _ = _arm(seed, n, Q)
+    sz = (pool.members >= 0).sum(axis=1)
+    pool = dataclasses.replace(pool, **{f: np.where(sz == 2, getattr(pool, f) * 1e-3, getattr(pool, f) + 10.0)
+                                        for f in ("cost", "cost_lo", "cost_up")})
+    return pool, k, columns.root_lp(pool, k)
 
 
-def test_the_certificate_reports_the_sum_of_its_rounds(monkeypatch):
-    n, Q = 12, 2
-    _, pool, k, root = _arm(3, n, Q)
-    rows, z_up = _seed_design(pool, n)
+@pytest.mark.parametrize("arm, split, sides", [
+    ((7, 24, 2), False, ("off", None)),
+    ((7, 24, 2), True, ("both", "lp")),          # FREE of test_pangeo_count_split.py: the k side's tree
+    ((5, 12, 2), True, ("both", "searched")),    # all pairs: the k side holds no group, the tail's tree
+])
+def test_the_proof_reports_the_sum_of_its_trees(monkeypatch, arm, split, sides):
+    """The proof's counts are those of every tree it ran, each with the groups it searched: the unsplit tree, and
+    with the count split its k side's and its tail's, on an arm where each side is the one that builds a tree."""
+    seed, n, Q = arm
+    if sides[1] == "searched":
+        pool, k, root = _cheap_pairs(seed, n, Q)
+    else:
+        _, pool, k, root = _arm(seed, n, Q)
+    start = columns.cover.start_design(pool, root, k, Q)
+    rows = np.asarray(start.rows, dtype=np.int64)
+    z_up = sum((Fraction(float(pool.cost_up[j])) for j in rows), Fraction(0))
     trees = _Trees(monkeypatch)
-    cert = columns._certify(pool, root, k, Q, z_up, rows, 10**8)
-    _same_tally(cert["counts"], trees.tally())
-    ran = sum(1 for res, _ in trees.out if res.counts is not None)     # a round with no group left runs no tree
-    assert cert["counts"].trees == ran >= 1 and len(trees.out) == cert["rounds"]
-    assert int(cert["counts"].counts[:, :vtree.OUTCOMES].sum()) == cert["nodes"] + ran
+    found = columns._search_from(pool, root, k, Q, 10**8, z_up, rows, count_split=split)
+    assert (found["count_split"], found.get("count_split_tail")) == sides
+    assert found["counts"] is not None and found["counts"].trees >= 1
+    _same_tally(found["counts"], trees.tally())
 
 
-def test_popmusic_reports_the_sum_of_its_subproblems(monkeypatch):
-    n, Q = 12, 2
-    Y, pool, k, root = _arm(3, n, Q)
-    rows, _ = _seed_design(pool, n)
-    trees = _Trees(monkeypatch)
-    pm = popmusic.improve(pool, root, k, Q, rows, Y - Y.mean(axis=1, keepdims=True), 10**8, alpha=4, delta=2,
-                          sub_limit=10**6)
-    _same_tally(pm["counts"], trees.tally())
-    assert len(trees.out) == pm["subproblems"] >= 1
-    assert pm["counts"].trees == sum(1 for res, _ in trees.out if res.counts is not None)
-
-
-def test_solve_exact_reports_each_stage_by_name(monkeypatch):
-    """Each stage's counts go under its name, and they hold every tree the solve ran: the placed nodes of the
-    POPMUSIC and certificate stages are their reported nodes."""
-    Y, _, _, _ = _arm(2, 14, 3)
-    monkeypatch.setattr(columns.cover, "VOLUME_NODE_LIMIT", 1)
-    trees = _Trees(monkeypatch)
-    _, d = columns.solve_exact(np.arange(14), Y, 3)
+def _stages_hold_every_tree(d, trees, names):
+    """The solve filed exactly ``names``, their tallies add up to every tree it ran, and each POPMUSIC and
+    certificate stage placed the nodes it reported."""
     stages = d["prune_counts"]
-    assert set(stages) <= {"proof", "start_popmusic", "popmusic", "certify"} and "proof" in stages
+    assert set(stages) == set(names)
     total = None
     for tally in stages.values():
         total = vtree.add_tally(total, tally)
@@ -322,8 +368,51 @@ def test_solve_exact_reports_each_stage_by_name(monkeypatch):
     report = MipSolveReport.from_diagnostics(d).prune_counts
     for name, key in (("start_popmusic", "start_popmusic_nodes"), ("popmusic", "popmusic_nodes"),
                       ("certify", "certify_nodes")):
-        if name in stages:
-            assert getattr(report, name).placed == d[key]
+        if name in names:
+            assert getattr(report, name).placed == d[key] > 0
+
+
+def test_solve_exact_reports_each_stage_by_name(monkeypatch):
+    """Each stage's counts go under its name, and they hold every tree the solve ran. POPMUSIC's clusters of four
+    markets grown by two run trees on a 14-market arm; a proof capped at one node is certified."""
+    Y, _, _, _ = _arm(2, 14, 3)
+    monkeypatch.setattr(popmusic, "ALPHA", 4)
+    monkeypatch.setattr(popmusic, "DELTA", 2)
+    trees = _Trees(monkeypatch)
+    _, d = columns.solve_exact(np.arange(14), Y, 3, search_node_limit=1, popmusic_node_limit=10**6)
+    _stages_hold_every_tree(d, trees, ("start_popmusic", "proof", "certify"))
+
+
+def test_popmusic_on_a_capped_proofs_design_is_filed_apart_from_popmusic_on_its_start(monkeypatch):
+    """A proof stopped at its cap holding a design other than the one POPMUSIC returned on its start sends that
+    design to POPMUSIC again: those trees are filed under ``popmusic``, the first ones under ``start_popmusic``.
+    The proof is replaced by one that holds the seed design and ran no tree, so it files nothing."""
+    n, Q = 14, 3
+    Y, pool, k, root = _arm(2, n, Q)
+    monkeypatch.setattr(popmusic, "ALPHA", 4)
+    monkeypatch.setattr(popmusic, "DELTA", 2)
+    seed_rows = _seed_design(pool, n)[0]
+    monkeypatch.setattr(columns, "_search_from", lambda *a, **kw: dict(
+        search="node_limit", rows=np.asarray(seed_rows, np.int64), lower=0.0, nodes=0, work=0, kept=0,
+        stage="volume", seconds=0.0, counts=None))
+    trees = _Trees(monkeypatch)
+    _, d = columns.solve_exact(np.arange(n), Y, Q, search_node_limit=1, popmusic_node_limit=10**6)
+    _stages_hold_every_tree(d, trees, ("start_popmusic", "popmusic", "certify"))
+
+
+def test_the_proof_from_the_first_mips_design_is_filed_as_the_proof(monkeypatch):
+    """When the quick search stops at its cap with no design, the proof runs from the first MIP's design (the
+    setting of test_pangeo_cover.py's proof after the first MIP); its trees are the proof's."""
+    monkeypatch.setattr(columns.cover, "WINDOW_NODE_LIMIT", 0)
+    monkeypatch.setattr(columns.cover, "START_NODE_LIMIT", 0)
+    monkeypatch.setattr(columns.cover, "SEARCH_QUICK_LIMIT", 1)
+    monkeypatch.setattr(columns, "FIRST_PER_UNIT", 0)
+    monkeypatch.setattr(columns, "FIRST_MIN", 1)
+    Y, _, _, _ = _arm(22, 14, 3)
+    trees = _Trees(monkeypatch)
+    _, d = columns.solve_exact(np.arange(14), Y, 3, popmusic_node_limit=0)
+    assert d["search_start"] == "first_mip"
+    _stages_hold_every_tree(d, trees, ("proof",))
 
 
 def test_solve_streamed_reports_each_stage_by_name(monkeypatch):
@@ -342,6 +431,21 @@ def test_solve_streamed_reports_each_stage_by_name(monkeypatch):
         total = vtree.add_tally(total, tally)
     _same_tally(total, trees.tally())
     assert MipSolveReport.from_diagnostics(d).prune_counts.certify.placed == d["certify_nodes"]
+
+
+def test_the_streamed_popmusic_is_filed_by_name(monkeypatch):
+    """POPMUSIC after a capped streamed proof, with clusters of four markets grown by two so it runs trees on a
+    ten-market arm, files its trees under ``popmusic``; with the proof's and the certificate's, they are every tree
+    the solve ran."""
+    n, Q = 10, 2
+    Y, pool, _, _ = _arm(7, n, Q)
+    rows, _ = _seed_design(pool, n)
+    monkeypatch.setattr(popmusic, "ALPHA", 4)
+    monkeypatch.setattr(popmusic, "DELTA", 2)
+    trees = _Trees(monkeypatch)
+    _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=pool.candidates(rows), max_columns=10**6,
+                                   search_node_limit=1, popmusic_node_limit=10**6)
+    _stages_hold_every_tree(d, trees, ("proof", "popmusic", "certify"))
 
 
 # --- unit: the report -----------------------------------------------------------------------------------------------
