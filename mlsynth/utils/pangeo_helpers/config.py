@@ -556,9 +556,16 @@ class PANGEOConfig(BaseModel):
         default=0.7, gt=0.0, lt=1.0,
         description="Fraction of the pre-period used as the estimation window "
                     "the split is optimised over; the remaining tail is held "
-                    "out as a blank window whose residuals give honest, "
-                    "out-of-sample variance for the MDE and conformal CIs "
-                    "(mirrors LEXSCM / SPCD).")
+                    "out as a blank window the design never reads. Its "
+                    "residuals give honest, out-of-sample noise for the MDE "
+                    "(and so for the automatic choice of Q), and "
+                    "exclude_pairs='cv' and compare_unstratified judge on it. "
+                    "The sign-flip test needs no blank window, since its "
+                    "reference distribution comes from the coins, and the "
+                    "ATT regression reads every pre-period. The split is "
+                    "LEXSCM's and SPCD's, whose conformal intervals rest on "
+                    "it; PANGEO reports none. A panel too short to leave two "
+                    "periods on each side uses every period for both.")
     covariates: Optional[List[str]] = Field(
         default=None,
         description="Optional baseline (time-invariant) covariate columns to "

@@ -68,12 +68,15 @@ def make_seasonal_sales_panel(
         how PANGEO's ATT recovery is validated).
     factor : {"rw", "iid", "ar1"}
         Process for the unobserved common factors that drive the supergeo
-        gap. ``"rw"`` (default) is an integrated random walk -- a stress test
-        whose non-exchangeable loadings violate the conformal-inference
-        assumption (Abadie & Zhao 2026, Thm 2) and demand the
-        increment-bootstrap. ``"iid"`` and ``"ar1"`` are stationary
-        (exchangeable) factors under which the blank-window conformal CI is
-        exact.
+        gap. ``"rw"`` (default) is an integrated random walk, a stress test:
+        a gap whose loadings do not cancel drifts, its noise grows with the
+        distance from the estimation window, and the blank window's
+        residuals, the nearest held-out periods, understate the noise of
+        later test periods (the MDE models the noise as a stationary AR(1),
+        :mod:`.power`). ``"iid"`` and ``"ar1"`` are stationary factors, under
+        which that model holds. The sign-flip test's level rests on neither:
+        its reference distribution comes from the coins (Ritzwoller, Romano
+        and Shaikh, arXiv 2406.09521v2, Theorem 2.1).
 
     Returns
     -------
