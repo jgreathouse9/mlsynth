@@ -27191,8 +27191,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-strata-method-not-reported"
-  find = "excluded_units=[], strata_method=diag[\"strata_method\"])"
-  replace = "excluded_units=[], strata_method=\"kmeans\")"
+  find = "excluded_units=[], strata_method=diag[\"strata_method\"],"
+  replace = "excluded_units=[], strata_method=\"kmeans\","
   models = "the streamed diagnostics naming the wrong strata"
 
   [[target.mutant]]
@@ -32167,8 +32167,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-streamed-root-drops-the-gap"
-  find = "                    verbose=verbose, borders=borders, spend_gap=spend_gap)\n                A = _strata.affinity("
-  replace = "                    verbose=verbose, borders=borders, spend_gap=None)\n                A = _strata.affinity("
+  find = "                    verbose=verbose, borders=borders, spend_gap=spend_gap)\n            if streaming and max_stratum_size is None"
+  replace = "                    verbose=verbose, borders=borders, spend_gap=None)\n            if streaming and max_stratum_size is None"
   models = "the streamed search past the column limit prepared without the gap"
 
   [[target.mutant]]
