@@ -75,13 +75,17 @@ class SupergeoPair:
         ``{covariate_name: standardized mean difference}`` between the
         treatment and control halves (empty if no covariates were used).
     gap_level : float
-        DiD counterfactual gap level :math:`\\delta` -- the mean gap over the
-        *estimation* window E (the periods the split was optimised on).
+        The pair's gap level :math:`\\delta`: its mean gap over the held-out
+        blank window B, the pretest periods nearest the test (the whole
+        pretest when the panel is too short to hold one out). The ATT does not
+        read it; its regression fits its own level on every pretest period.
     holdout_resid : np.ndarray
-        Gap residuals on the held-out blank window B (``gap[B] - gap_level``).
-        B is excluded from the optimisation, so these residuals are an honest
-        out-of-sample estimate of the parallel-trends noise -- the reservoir
-        for conformal inference and the variance behind the MDE.
+        The residuals on the blank window B of the ATT's counterfactual model
+        (plain or augmented difference-in-differences, with or without a
+        trend: ``att_augment``, ``att_trend``) fitted on the estimation
+        window E. B is excluded from the optimisation, so these residuals are
+        an honest out-of-sample estimate of the parallel-trends noise: the
+        variance behind the MDE.
     ratio_resid : np.ndarray
         The same window's residuals of plain difference-in-differences,
         ``gap[B] - mean(gap[E])``, whatever the ATT's model. The reported
