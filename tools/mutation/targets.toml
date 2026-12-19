@@ -38159,3 +38159,45 @@ timeout = 600.0
   find = "                info.update({key: v for key, v in found.items() if key.startswith(\"count_split\")})\n"
   replace = "                pass\n"
   models = "the streamed proof's decision kept off its diagnostics, so an arm past the column limit reports its split off"
+
+[[target]]
+name = "pangeo-blank-window"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_blank_window.py -q -p no:cacheprovider -x"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "gap-level-read-on-the-estimation-window"
+  find = "    gap_level = float(gap[b_idx].mean())"
+  replace = "    gap_level = float(gap[e_idx].mean())"
+  models = "the pair's gap level taken over the estimation window E, as SupergeoPair's docstring said before it was corrected, in place of the blank window B nearest the test"
+
+  [[target.mutant]]
+  id = "holdout-residual-fitted-on-the-blank-window"
+  find = "    beta = np.linalg.lstsq(XE, y[e_idx], rcond=None)[0]"
+  replace = "    beta = np.linalg.lstsq(X[b_idx], y[b_idx], rcond=None)[0]"
+  models = "the blank window's residuals taken in sample, from a model fitted on B itself, so the noise behind the MDE shrinks to the fit's own residual and the window holds nothing out"
+
+  [[target.mutant]]
+  id = "holdout-residual-evaluated-on-the-estimation-window"
+  find = "    return y[b_idx] - X[b_idx] @ beta"
+  replace = "    return y[e_idx] - X[e_idx] @ beta"
+  models = "the residuals read on the estimation window the design was chosen on, the in-sample noise the blank window exists to avoid"
+
+  [[target.mutant]]
+  id = "holdout-residual-is-the-gap-less-its-blank-level"
+  find = "    holdout_resid = _holdout_resid(mean_a, mean_b, e_idx, b_idx,\n                                   att_augment, att_trend)"
+  replace = "    holdout_resid = gap[b_idx] - gap_level"
+  models = "the old docstring's reading, gap[B] - gap_level: the blank window's gap centred on its own mean, which drops the ATT's model and averages to zero on B by construction"
+
+  [[target.mutant]]
+  id = "blank-window-of-one-period"
+  find = "    if n_E < 2 or (T0 - n_E) < 2:"
+  replace = "    if n_E < 2 or (T0 - n_E) < 1:"
+  models = "a blank window kept at a single period, whose residual variance needs two"
+
+  [[target.mutant]]
+  id = "blank-window-overlaps-the-estimation-window"
+  find = "    return np.arange(n_E), np.arange(n_E, T0), True"
+  replace = "    return np.arange(n_E), np.arange(n_E - 1, T0), True"
+  models = "a blank window that shares its first period with the estimation window, so one held-out residual is in sample"
