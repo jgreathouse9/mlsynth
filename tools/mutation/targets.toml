@@ -38274,6 +38274,12 @@ timeout = 900.0
   replace = "    if False:\n        if verbose:\n"
   models = "a search that finds no design reported as an empty design, not as None for the strata's start"
 
+  [[target.mutant]]
+  id = "the-empty-start-not-logged"
+  find = "logger.info(\"side-means start: no design over the candidate groups"
+  replace = "logger.debug(\"side-means start: no design over the candidate groups"
+  models = "a start that finds no design leaves no line at INFO with verbose on, so the caller cannot see why the arm fell back to the strata"
+
 [[target]]
 name = "pangeo-side-means-pipeline"
 module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"

@@ -247,6 +247,29 @@ def test_ranks_refuse_a_row_that_is_not_ascending():
         sm.group_rows(np.array([[3, 1, -1]]), 5)
 
 
+# ---------------------------------------------------------------- the kernels' Python bodies
+
+@pytest.mark.parametrize("seed,n,q,k,dims,leaf", [(0, 9, 2, 3, 2, 2), (4, 8, 3, 4, 5, 1), (7, 11, 1, 2, 1, 3)])
+def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch, seed, n, q, k, dims, leaf):
+    """The tree search, its box distance, the unions, the members and the ranks, each run as its Python body
+    (``py_func``), give the compiled kernels' lists, distances, groups and rows bit for bit."""
+    X = strata.cost_rows(_paths(seed, n), "ss_res")
+    tab = sm.set_table(n, q)
+    P = sm.set_coordinates(X, tab)
+    width = max(min(2 * q, n), 1)
+
+    def run():
+        J, D = sm.nearest_sets(P, tab, k, tree_dims=dims, leaf=leaf)
+        G, rows = sm.candidate_groups(J, tab, n, width)
+        return J, D, G, rows
+
+    compiled = run()
+    for name in ("_box", "_search", "_unions", "_members", "_ranks"):
+        monkeypatch.setattr(sm, name, getattr(sm, name).py_func)
+    for a, b in zip(compiled, run()):
+        assert a.dtype == b.dtype and np.array_equal(a, b)
+
+
 # ---------------------------------------------------------------- the start
 
 Q3 = 3
@@ -305,6 +328,17 @@ def test_with_no_design_in_the_pool_the_start_reports_none(monkeypatch):
     chosen, rep = sm.start(prepared, strata.cost_rows(Y, "ss_res"), Y)
     assert chosen is None and not rep.design_found and rep.cost is None and rep.search_nodes == 12
     assert rep.found_by is None and rep.popmusic_start is None and rep.popmusic_nodes == 0
+
+
+def test_with_no_design_the_start_logs_it_when_verbose(monkeypatch, caplog):
+    n = 10
+    Y = _paths(2, n, T=12)
+    monkeypatch.setattr(sm.cover, "start_design", lambda *a, **kw: _none(7))
+    monkeypatch.setattr(sm.cover, "search", lambda *a, **kw: _none(5))
+    with caplog.at_level(logging.INFO, logger=sm.logger.name):
+        sm.start(_prepared(Y, n), strata.cost_rows(Y, "ss_res"), Y, verbose=True)
+    text = "\n".join(r.getMessage() for r in caplog.records if r.name == sm.logger.name)
+    assert "no design over the candidate groups (12 nodes)" in text
 
 
 def _none(nodes):
