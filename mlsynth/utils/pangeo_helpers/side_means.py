@@ -45,7 +45,7 @@ solves for the arm, once) give :func:`.cover.start_design` its windows, and its 
 hold no design, a search over every candidate group, capped at :data:`.cover.START_NODE_LIMIT` nodes, finds one, and
 POPMUSIC (:func:`.popmusic.improve`) lowers it with the arm's POPMUSIC budgets, its clusters by the arm's paths
 centred over time, as the streamed search does when its proof stops. POPMUSIC runs only there: on the panels of
-benchmarks/studies/supergeo/PANGEO_ROADMAP.md (phase 4c), where the windows held a design POPMUSIC changed its cost
+benchmarks/studies/supergeo/PANGEO_ROADMAP.md (phase 4d), where the windows held a design POPMUSIC changed its cost
 by at most 1.5% and took 13 to 25 s, and where they held none it took the capped search's design from 2.11, 0.91 and
 1.84 to 1.51, 0.70 and 1.27, below the automatic strata's 1.92, 1.01 and 1.64. When the capped search finds none
 too, :func:`start` returns None and the arm keeps the automatic strata's start.
