@@ -900,6 +900,130 @@ panel shape the twelve arms do not hold whose solve is dominated by a stage they
 never show. Past about 60 markets at Q = 2 the deliverable stays the design with
 a certified gap (phase 3b).
 
+#### Two regimes: what to make cheaper and what to make tighter (added 2026-12-19)
+
+A solve's time is its fixed costs, the root LP and the start design, plus the
+proof's tree, whose cost is its node count times the cost of a node. The node
+count grows 12 to 14 times for each percentage point of gap between the root
+bound L and the cutoff (phase 3b); the fixed costs do not depend on the gap.
+Which term decides a panel's time differs from panel to panel, and so does what
+to work on.
+
+Measured on nine simulated 60-market panels at Q = 3, past the column limit, so
+on the streamed path: `make_seasonal_sales_panel(units_per_arm=60, arms=("A",),
+T=60, seed=s, factor=f)` with f the random walk or AR(1) and its first 42 weeks,
+and the planted-strata panels of `strata_planted.panel(60, s, 0.25, 1.0)`, seeds
+0 to 2. Main at 77f24c15e with the default budgets (the proof's work limit 20e9
+visits, the certificate's 200e9), one thread for every library, the numba cache
+warm. Main's start is the LP-affinity automatic strata. The side-means start, a
+prototype not yet on a branch, takes each set of 1 to Q markets as a point (its
+mean path, in principal coordinates), forms the candidate groups as the unions
+of each set with its exact nearest disjoint sets of each size, builds a design
+from them by a greedy or capped search and improves it by POPMUSIC. The two
+starts share one root LP per panel. Totals include the root LP; the last two
+columns are the side-means start's.
+
+| panel | root LP (s) | main's start: total (s), outcome | side-means start: total (s), outcome | root LP share | best design / L |
+| --- | --- | --- | --- | --- | --- |
+| AR(1), seed 0 | 104.6 | 184.5, proved | 176.6, proved | 59% | 1.147 |
+| random walk, seed 0 | 101.8 | 515.5, gap 0.96% | 250.6, proved | 41% | 1.126 |
+| random walk, seed 2 | 113.7 | 294.3, proved | 297.6, proved | 38% | 1.153 |
+| AR(1), seed 1 | 86.0 | 245.8, proved | 253.2, proved | 34% | 1.210 |
+| planted, seed 0 | 99.4 | 317.4, gap 2.36% | 314.8, gap 2.36% | 32% | 1.098 |
+| planted, seed 1 | 105.7 | 376.0, gap 3.70% | 328.3, gap 1.75% | 32% | 1.091 |
+| AR(1), seed 2 | 99.1 | 508.0, gap 7.68% | 360.8, gap 5.22% | 27% | 1.201 |
+| planted, seed 2 | 105.2 | 454.8, gap 3.07% | 416.9, gap 2.88% | 25% | 1.112 |
+| random walk, seed 1 | 80.4 | 467.4, gap 5.71% | 374.9, gap 5.71% | 21% | 1.195 |
+
+Where the proof finishes (the first four rows), the bound already proves, and
+the time is the cost of computing. The root LP takes 34 to 59% of the solve and
+the stage after the start, mostly the proof, 32 to 57%; everything in the tree
+acts as a constant factor, a tighter bound included. These panels need
+cheapness, and the fixed costs are the largest single item.
+
+Where the proof stops at its budget (the other five), the budget counts work,
+not seconds. A cheaper node reaches the same certified gap sooner and leaves the
+gap where it was. Only fewer nodes per point of gap change the answer: a tighter
+bound at the root or inside the tree, or a better design closing the gap from
+above. A node twice as cheap buys a budget twice as large, about 0.27 points of
+gap (above). These panels need tightness.
+
+The regime is not known before the proof. Best design over L runs 1.126 to 1.210
+on the panels that prove and 1.091 to 1.201 on those that stop (for those, the
+best design found, not the optimum). The planted panels stop with the smallest
+gaps, their best designs 9.1 to 11.2% above L, while AR(1) seed 1 proves with
+its optimum 21.0% above L: a planted panel holds many designs of nearly equal
+cost, so the tree has more partial designs to rule out for each point of gap,
+and its lever is a tighter bound inside the tree, not at the root. The start
+also moves a panel between regimes: random walk seed 0 stops at a 0.96% gap from
+main's start and proves from the side-means start.
+
+The fixed costs fall on every panel: the root LP takes 21 to 32% of the solve
+even where the proof stops. On AR(1) seed 1 and random walk seeds 1 and 2 it
+ran 8 to 13 rounds of column generation, each a pass over all 56,048,997 groups.
+Started from the side-means candidate groups, scored once, with the column
+generation run over them in memory before the streamed rounds, the same bound
+comes out in 24.3 to 24.8 s against 77.4 to 111.9 s on those three panels
+(prototype, not on a branch).
+
+That warm root lands on another of the root LP's tied optimal duals, and the
+dual decides the survivors, the start's greedy pass and the proof's path. From
+the side-means start, AR(1) seed 1 stopped at a 3.90% gap under the warm root's
+dual where main's dual proved with 18.72e9 of its 20e9 visits, and on random
+walk seed 2 the greedy pass found no design under it (the start ended at 2.117
+against 1.153). When 2Q divides n, the count row is implied by the cover rows,
+since sum_g x_g >= sum_g |g| x_g / 2Q = n / 2Q = k, so the optimal duals are
+free along (-(k/n) t 1, t), which keeps sum(pi) + k sigma. A group of m markets
+changes reduced cost by t (m / 2Q - 1) <= 0 for t > 0, so the end of that line,
+Z = (pi + (k/n) sigma 1, 0), is where every group's reduced cost is largest: Z
+prunes every group a dual on the line prunes, by a formula and no solver. When
+2Q does not divide n, k = ceil(n / 2Q) > n / 2Q makes the count row a rounding
+cut that raises the bound, and Z does not apply. Measured from the side-means
+start, each dual with its own survivors (visits are deterministic; the seconds
+ran with one or two jobs on the machine's four cores):
+
+| panel | main's dual | Z |
+| --- | --- | --- |
+| AR(1), seed 1 | proved, 151.7 s, 18.72e9 visits, 174,543 survivors | proved, 138.2 s, 17.58e9 visits, 172,985 survivors |
+| random walk, seed 2 | proved, 167.6 s, 18.94e9 visits, 305,609 survivors | proved, 154.3 s, 18.26e9 visits, 304,914 survivors |
+| random walk, seed 1 | stopped, best design 0.66693, gap 5.71% | stopped, best design 0.65797, gap 4.42% |
+
+Both random walk seed 1 arms end at the same lower bound, 0.62887; Z's gap is
+narrower through its design. On AR(1) seed 1 and a 30-market check the tied
+duals differ only along the count-row line (the rest of the difference at most
+6e-9), so Z is the same from any of them. On random walk seed 2 they also differ
+along a second direction, sigma equal and pi up to 0.0078 apart, so Z there
+depends on the dual it starts from, and three tied duals together prune more
+than Z (302,945 survivors). Every choice of dual stays within 1.5% of the
+survivors: the dual is a small lever, and Z is its closed form. The interior
+point of the restricted master (HiGHS IPM, crossover off) is not canonical: its
+face depends on the master's columns, and from main's columns and from the warm
+root's its survivors differ by 549 to 1,681 groups.
+
+Tightness so far, all at Q = 2: the first Chvatal closure closed 26.3% of the
+root gap at 24 markets and 20.1% at 40 in 40 minutes of separation, one to ten
+minutes a cut (jgreathouse9/mlsynth#1294); subset-row and clique cuts to
+saturation at 120 markets raised L by 0.28%, and subset-row cuts dualized in the
+node bound placed 20 to 30% fewer visits at 37% more time a visit, slower
+overall at the +3% and +4% cutoffs (the 120-market round). Q = 3 is unmeasured,
+and its root LP differs: on random walk seeds 1 and 2 the interior optimum
+spreads the count row's k = 10 over 59 and 60 groups, a mean weight near 1/6,
+while the odd-set and subset-row families are built from multipliers of 1/2.
+
+The order, agreed on 2026-12-19, each item under the bar above:
+
+1. Fixed costs first, since they fall on every panel in either regime: the warm
+   root with Z duals (paired against main on the nine panels, with a first solve
+   on an empty numba cache), and the streamed cost cache of invariant 12 (each
+   group's cost stored on the first pass and read by the later ones, within a
+   memory limit).
+2. Tightness where the stopping regime needs it: the first closure at Q = 3 on
+   24- and 30-market panels decides whether root cuts can repay a separator, and
+   the planted panels need a bound inside the tree that tells near-equal designs
+   apart.
+3. The cost of a node last: a constant factor where the proof finishes, and the
+   same gap sooner where it stops.
+
 ### Note for phases 2 and 3: the trajectory cost through a Gram matrix
 
 A group's trajectory cost, the squared distance between its halves' mean paths
