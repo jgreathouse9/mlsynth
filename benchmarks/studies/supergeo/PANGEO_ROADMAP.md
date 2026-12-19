@@ -160,6 +160,16 @@ Two steps, simplest first:
   data (phase 7), the one external reference the comparison has.
 - 0b-2, groups of 2 to 4, any split: the case that contains number
   partitioning, and the base against which phases 1 to 4 are measured.
+  Status: the objective runs at every Q under PANGEO's split rule (each half
+  at most Q markets), on the exact path, tested against the exhaustive optimum
+  over partitions in exact rational arithmetic (branch
+  `claude/pangeo-totals-groups`). At Q = 2 that admits the paper's u = 4
+  groups and splits a group of four two against two; the paper's any-split
+  rule, which also allows one against three, comes next on its own branch.
+  On six simulated 20-market panels (random walk and AR(1), seeds 0 to 2) SCIP
+  10 solved the paper's covering MIP at u = 4 in 1.0 to 5.0 s, and every
+  optimal design was five groups of four split two against two, the design
+  PANGEO's rule finds; a one-off measurement, not yet a benchmark case.
 
 The comparison then has three arms: pairs (polynomial), groups of 2 to 4 by the
 MIP, groups of 2 to 4 by the study's certificate; it shows what supergeos buy

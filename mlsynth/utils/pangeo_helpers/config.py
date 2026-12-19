@@ -406,8 +406,16 @@ class PANGEOConfig(BaseModel):
                     "(2023, arXiv:2301.12044v1, section 2, p. 8): the squared "
                     "difference of the halves' totals over the estimation "
                     "window, with no level shift and no trajectory. "
-                    "'supergeo_total' is available for pairs "
-                    "(max_supergeo_size=1); reach for it to compare designs "
+                    "'supergeo_total' is available at every Q: pairs are "
+                    "paired in sorted order of their totals (a closed form), "
+                    "and groups (Q >= 2, each half at most Q markets) go to "
+                    "the exact path, since no closed form is known for them "
+                    "(the paper shows the design NP-hard for groups of three "
+                    "markets, section 3.1, Theorem 5, p. 13). The paper caps "
+                    "a group at u markets split any way (section 3, p. 12, "
+                    "with u = 4 in its section 4): at Q = 2 the groups are its "
+                    "u = 4 groups, a group of four split two against two, "
+                    "not one against three. Reach for it to compare designs "
                     "on the paper's objective.")
     mip_backend: Literal["auto", "highspy", "cvxpy"] = Field(
         default="auto",
@@ -793,17 +801,12 @@ class PANGEOConfig(BaseModel):
 
     @model_validator(mode="after")
     def _supergeo_total_scope(self) -> "PANGEOConfig":
-        """The paper's objective is wired for pairs only: PANGEO's Q caps
-        each half, while the paper caps the group at four with any split."""
-        if self.objective == "supergeo_total":
-            if self.noise_stop_block is not None:
-                raise ValueError("noise_stop_block needs a cost summed over "
-                                 "periods; objective='supergeo_total' is a "
-                                 "squared difference of totals.")
-            if self.max_supergeo_size != 1:
-                raise ValueError("objective='supergeo_total' supports pairs "
-                                 "only: set max_supergeo_size=1.")
-            if self.compute_q_sweep:
-                raise ValueError("objective='supergeo_total' supports pairs "
-                                 "only, so it has no Q sweep.")
+        """The paper's objective is designed at every Q (each half at most Q
+        markets) and under the automatic Q sweep. The noise stop is refused:
+        it estimates the cost's noise from blocks of periods, and a squared
+        difference of totals is not a sum over periods."""
+        if self.objective == "supergeo_total" and self.noise_stop_block is not None:
+            raise ValueError("noise_stop_block needs a cost summed over "
+                             "periods; objective='supergeo_total' is a "
+                             "squared difference of totals.")
         return self

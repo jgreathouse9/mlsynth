@@ -1,4 +1,4 @@
-"""PANGEO with the supergeo paper's objective, pairs only (roadmap phase 0b-1).
+"""PANGEO with the supergeo paper's objective (roadmap phase 0b).
 
 ``objective="supergeo_total"`` scores a split by the squared difference of the
 halves' totals over the estimation window (Chen, Doudchenko, Jiang, Stein and
@@ -6,14 +6,23 @@ Ying, "Supergeo design: generalized matching for geographic experiments",
 arXiv:2301.12044, the objective of their eq. 3 with sums, no level shift, no
 trajectory). With pairs (Q = 1) the design is a matching, and under this
 objective the matching that pairs neighbours in sorted order of the totals is
-optimal, which gives the MIP an exact oracle.
+optimal, which gives the MIP an exact oracle. With groups (Q >= 2, each half
+at most Q markets) the problem is NP-hard already for groups of three (their
+Theorem 5), so there is no closed form; the oracle is the exhaustive optimum
+over every partition, in exact rational arithmetic.
 
 Layers per agents/agents_tests.md: the score (unit and property), the MIP
-against the oracle (property and fixed instances), the backend routing, the
-configuration and estimation failures, and an end-to-end smoke test.
+against the oracle (property and fixed instances), the groups against the
+exhaustive oracle (property, fixed instances, edges, the streamed and
+automatic-strata paths, the Q sweep), the backend routing, the configuration
+and estimation failures, and an end-to-end smoke test.
 """
 
 from __future__ import annotations
+
+import itertools
+from fractions import Fraction as Fr
+from functools import lru_cache
 
 import numpy as np
 import pandas as pd
@@ -24,6 +33,7 @@ from hypothesis import strategies as st
 from mlsynth import PANGEO
 from mlsynth.config_models import PANGEOConfig
 from mlsynth.exceptions import MlsynthConfigError, MlsynthEstimationError
+from mlsynth.utils.pangeo_helpers import columns
 from mlsynth.utils.pangeo_helpers import mip as pmip
 from mlsynth.utils.pangeo_helpers import prepare_pangeo_inputs, run_pangeo
 from mlsynth.utils.pangeo_helpers.parallelism import best_split, enumerate_candidate_pairs
@@ -184,6 +194,205 @@ class TestAgainstTheOracle:
 
 
 # ----------------------------------------------------------------------
+# Groups (Q >= 2) against the exhaustive oracle
+# ----------------------------------------------------------------------
+
+def _exact_totals(Y, n_E):
+    """Each unit's total over the estimation window, exactly (as rationals)."""
+    return [sum((Fr(float(v)) for v in Y[i, :n_E]), Fr(0)) for i in range(Y.shape[0])]
+
+
+def _group_score(z, g, Q):
+    """The least (Z_A - Z_B)^2 over the splits of ``g`` whose halves have at
+    most Q units each, exactly."""
+    m, tot = len(g), sum((z[i] for i in g), Fr(0))
+    best = None
+    for a in range(max(1, m - Q), min(Q, m - 1) + 1):
+        for A in itertools.combinations(g, a):
+            d = 2 * sum((z[i] for i in A), Fr(0)) - tot
+            if best is None or d * d < best:
+                best = d * d
+    return best
+
+
+def _exhaustive_optimum(z, Q):
+    """The least total score over every partition of the units into groups of
+    2 to 2Q, each split into halves of at most Q: the lowest unit not yet
+    covered opens a group with every set of 1 to 2Q - 1 later units."""
+    n = len(z)
+    full = (1 << n) - 1
+
+    @lru_cache(maxsize=None)
+    def best(mask):
+        if mask == full:
+            return Fr(0)
+        i = next(j for j in range(n) if not (mask >> j) & 1)
+        rest = [j for j in range(i + 1, n) if not (mask >> j) & 1]
+        out = None
+        for k in range(1, min(2 * Q - 1, len(rest)) + 1):
+            for others in itertools.combinations(rest, k):
+                g = (i,) + others
+                tail = best(mask | sum(1 << j for j in g))
+                if tail is not None:
+                    v = _group_score(z, g, Q) + tail
+                    if out is None or v < out:
+                        out = v
+        return out
+
+    return best(0)
+
+
+def _groups_design(Y, Q, frac_E=0.7, **kw):
+    inp = prepare_pangeo_inputs(_long(Y), "sales", "arm", "unit", "time")
+    res = run_pangeo(inp, max_supergeo_size=Q, objective="supergeo_total",
+                     frac_E=frac_E, compute_power=False, **kw)
+    return inp, res
+
+
+def _design_halves(res, inp):
+    pos = {name: i for i, name in enumerate(inp.unit_names)}
+    return [([pos[u] for u in p.treatment], [pos[u] for u in p.control])
+            for p in res.arm_designs["A"].pairs]
+
+
+def _exact_cost(z, halves):
+    return sum(((sum((z[i] for i in a), Fr(0)) - sum((z[i] for i in b), Fr(0))) ** 2
+                for a, b in halves), Fr(0))
+
+
+def _rounding_slack(Y, n_E, Q):
+    """Twice the widest rigorous interval of a group's cost times the most
+    groups a design holds: the design and the optimum can each be off by at
+    most that much in floating point."""
+    n = Y.shape[0]
+    pool = columns.score_columns(np.arange(n), Y[:, :n_E], Q, objective="supergeo_total")
+    width = float(np.max(np.asarray(pool.cost_up) - np.asarray(pool.cost_lo)))
+    return Fr(2 * (n // 2) * width)
+
+
+def _panel(kind, seed, n, T):
+    rng = np.random.default_rng(seed)
+    if kind == "benign":
+        return rng.normal(100.0, 10.0, (n, T))
+    if kind == "large_level":                       # a large shared level and small differences
+        return 1e6 + rng.normal(0.0, 1e-3, (n, T))
+    return rng.integers(0, 4, (n, T)).astype(float)  # small integers: many ties and zero-cost groups
+
+
+class TestGroups:
+    @settings(max_examples=45, deadline=None,
+              suppress_health_check=[HealthCheck.too_slow])
+    @given(seed=st.integers(0, 10**9), n=st.integers(2, 9), Q=st.integers(2, 3),
+           T=st.integers(3, 9),
+           kind=st.sampled_from(["benign", "large_level", "integers"]))
+    def test_groups_reach_the_exhaustive_optimum(self, seed, n, Q, T, kind):
+        """Every unit is covered once, every half has at most Q units, and the
+        design's exact cost is the exhaustive optimum's, up to the rounding
+        the scorer's intervals bound."""
+        Y = _panel(kind, seed, n, T)
+        inp, res = _groups_design(Y, Q)
+        halves = _design_halves(res, inp)
+        assert sorted(u for a, b in halves for u in a + b) == list(range(n))
+        assert all(1 <= len(a) <= Q and 1 <= len(b) <= Q for a, b in halves)
+        n_E = res.metadata["n_estimation"]
+        z = _exact_totals(Y, n_E)
+        opt = _exhaustive_optimum(z, Q)
+        cost = _exact_cost(z, halves)
+        assert opt <= cost <= opt + _rounding_slack(Y, n_E, Q)
+        assert res.metadata["objective"] == "supergeo_total"
+
+    def test_groups_beat_pairs_on_a_planted_instance(self):
+        """Totals 1, 2, 3, 4, 6, 10 split exactly into {1, 2 | 3} and
+        {4, 6 | 10} at no cost; the best pairing costs 1 + 1 + 16 per unit
+        of the window's length squared."""
+        z = np.array([1.0, 2.0, 3.0, 4.0, 6.0, 10.0])
+        Y = np.repeat(z[:, None], 10, axis=1)
+        inp, res = _groups_design(Y, 2)
+        halves = _design_halves(res, inp)
+        assert sorted(tuple(sorted(a + b)) for a, b in halves) == [(0, 1, 2), (3, 4, 5)]
+        n_E = res.metadata["n_estimation"]
+        assert _exact_cost(_exact_totals(Y, n_E), halves) == 0
+        inp1, res1 = _design(Y)                     # pairs, the same panel
+        pairs_cost = _exact_cost(_exact_totals(Y, n_E), _design_halves(res1, inp1))
+        assert pairs_cost == 18 * n_E ** 2
+
+    def test_only_the_estimation_window_is_balanced(self):
+        """The held-out tail would make {0, 1 | 2} and {3, 4 | 5} costly; the
+        window's totals make them free, and they are the design."""
+        e = np.array([[1.0], [2.0], [3.0], [4.0], [6.0], [10.0]])
+        tail = np.array([[50.0], [0.0], [0.0], [0.0], [50.0], [0.0]])
+        Y = np.hstack([np.repeat(e, 7, axis=1), np.repeat(tail, 3, axis=1)])
+        inp, res = _groups_design(Y, 2)
+        assert res.metadata["n_estimation"] == 7
+        halves = _design_halves(res, inp)
+        assert sorted(tuple(sorted(a + b)) for a, b in halves) == [(0, 1, 2), (3, 4, 5)]
+
+    @pytest.mark.parametrize("n", [2, 3, 5])
+    def test_small_and_odd_arms(self, n):
+        """Two units make one pair, three one group split one against two,
+        five a pair and a group of three: groups cover an odd arm."""
+        Y = np.random.default_rng(n).normal(100.0, 10.0, (n, 8))
+        inp, res = _groups_design(Y, 2)
+        halves = _design_halves(res, inp)
+        assert sorted(u for a, b in halves for u in a + b) == list(range(n))
+        z = _exact_totals(Y, res.metadata["n_estimation"])
+        assert _exact_cost(z, halves) <= _exhaustive_optimum(z, 2) + _rounding_slack(
+            Y, res.metadata["n_estimation"], 2)
+
+    def test_equal_totals_cost_nothing(self):
+        Y = np.tile(np.array([2.0, 5.0, 1.0, 4.0]), (6, 1))
+        inp, res = _groups_design(Y, 2)
+        assert _exact_cost(_exact_totals(Y, res.metadata["n_estimation"]),
+                           _design_halves(res, inp)) == 0
+
+    def test_the_streamed_path_gives_the_stored_design(self, monkeypatch):
+        """Past the stored pool's limit the arm is scored as it is enumerated
+        (streamed.py); the paper's objective reaches the same optimum there."""
+        Y = np.random.default_rng(11).normal(100.0, 10.0, (9, 10))
+        inp, stored = _groups_design(Y, 2)
+        monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(9, 2) - 1)
+        inp2, streamed = _groups_design(Y, 2, certify_past_column_limit=True)
+        assert stored.metadata["solver_diagnostics"]["A"]["path"] == "exact_search"
+        assert streamed.metadata["solver_diagnostics"]["A"]["path"] == "streamed"
+        z = _exact_totals(Y, stored.metadata["n_estimation"])
+        assert _exact_cost(z, _design_halves(streamed, inp2)) == _exact_cost(z, _design_halves(stored, inp))
+
+    def test_automatic_strata_design_every_stratum_on_the_paper_objective(self, monkeypatch):
+        Y = np.random.default_rng(12).normal(100.0, 10.0, (10, 10))
+        monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(10, 2) - 1)
+        inp, res = _groups_design(Y, 2, certify_past_column_limit=False)
+        assert res.metadata["solver_diagnostics"]["A"]["path"] == "automatic_strata"
+        halves = _design_halves(res, inp)
+        assert sorted(u for a, b in halves for u in a + b) == list(range(10))
+        assert all(len(a) <= 2 and len(b) <= 2 for a, b in halves)
+        z = _exact_totals(Y, res.metadata["n_estimation"])
+        assert _exact_cost(z, halves) >= _exhaustive_optimum(z, 2)
+
+    def test_the_q_sweep_designs_every_q_on_the_paper_objective(self):
+        Y = np.random.default_rng(13).normal(100.0, 10.0, (6, 16))
+        inp = prepare_pangeo_inputs(_long(Y), "sales", "arm", "unit", "time")
+        res = run_pangeo(inp, max_supergeo_size=None, objective="supergeo_total",
+                         compute_power=True)
+        sweep = res.metadata["q_sweep"]
+        assert {r["q"] for r in sweep} >= {1, 2}
+        assert res.max_supergeo_size in {r["q"] for r in sweep}
+
+    def test_a_covariate_enters_the_group_cost(self):
+        """With a covariate the cost adds its imbalance; the design covers
+        the arm and its cost is finite."""
+        rng = np.random.default_rng(14)
+        Y = rng.normal(100.0, 10.0, (8, 10))
+        df = _long(Y)
+        df["x"] = np.repeat(rng.normal(0.0, 1.0, 8), 10)
+        inp = prepare_pangeo_inputs(df, "sales", "arm", "unit", "time", covariates=["x"])
+        res = run_pangeo(inp, max_supergeo_size=2, objective="supergeo_total",
+                         compute_power=False)
+        covered = [u for p in res.arm_designs["A"].pairs for u in p.treatment + p.control]
+        assert sorted(covered) == sorted(inp.unit_names)
+        assert np.isfinite(res.metadata["solver_diagnostics"]["A"]["objective_value"])
+
+
+# ----------------------------------------------------------------------
 # The MIP backend
 # ----------------------------------------------------------------------
 
@@ -257,23 +466,60 @@ class TestConfig:
         assert f["fast"].default is None
 
     @pytest.mark.parametrize("override", [
-        {"max_supergeo_size": 2},
-        {"max_supergeo_size": None},
-        {"compute_q_sweep": True},
         {"mip_backend": "gurobi"},
+        {"max_supergeo_size": 2, "noise_stop_block": 2},
+        {"max_supergeo_size": 1, "noise_stop_block": 2},
     ])
     def test_unsupported_combinations_are_rejected(self, override):
+        """An unknown backend, and the noise stop, which needs a cost summed
+        over periods (the squared difference of totals is not one)."""
         df = _long(np.random.default_rng(0).normal(100, 10, (4, 6)))
         with pytest.raises(MlsynthConfigError):
             PANGEO(_cfg(df, **override))
 
-    def test_run_pangeo_rejects_groups_beyond_pairs(self):
+    @pytest.mark.parametrize("override", [
+        {"max_supergeo_size": 2},
+        {"max_supergeo_size": 3},
+        {"max_supergeo_size": None},
+        {"max_supergeo_size": None, "compute_q_sweep": True},
+    ])
+    def test_groups_automatic_q_and_the_sweep_are_accepted(self, override):
+        df = _long(np.random.default_rng(0).normal(100, 10, (4, 6)))
+        cfg = PANGEO(_cfg(df, **override)).config
+        assert cfg.objective == "supergeo_total"
+
+    @settings(max_examples=60, deadline=None,
+              suppress_health_check=[HealthCheck.too_slow])
+    @given(q=st.sampled_from([None, 1, 2, 3, 4, 6]),
+           sweep=st.booleans(), noise=st.sampled_from([None, 2, 3]),
+           backend=st.sampled_from(["auto", "cvxpy", "highspy", "gurobi"]))
+    def test_totals_are_accepted_wherever_ss_res_is_but_the_noise_stop(
+            self, q, sweep, noise, backend):
+        """Over the configuration's domain the paper's objective is accepted
+        exactly where the default objective is, except with the noise stop."""
+        df = _long(np.random.default_rng(0).normal(100, 10, (4, 6)))
+        kw = dict(max_supergeo_size=q, compute_q_sweep=sweep,
+                  noise_stop_block=noise, mip_backend=backend)
+
+        def accepted(objective):
+            try:
+                PANGEOConfig(df=df, outcome="sales", arm="arm", unitid="unit",
+                             time="time", objective=objective, **kw)
+                return True
+            except Exception:
+                return False
+
+        assert accepted("supergeo_total") == (accepted("ss_res") and noise is None)
+
+    def test_run_pangeo_designs_groups(self):
         inp = prepare_pangeo_inputs(
-            _long(np.random.default_rng(0).normal(100, 10, (4, 6))),
+            _long(np.random.default_rng(0).normal(100, 10, (5, 6))),
             "sales", "arm", "unit", "time")
-        with pytest.raises(MlsynthConfigError):
-            run_pangeo(inp, max_supergeo_size=2,
-                       objective="supergeo_total", compute_power=False)
+        res = run_pangeo(inp, max_supergeo_size=2,
+                         objective="supergeo_total", compute_power=False)
+        covered = [u for p in res.arm_designs["A"].pairs
+                   for u in p.treatment + p.control]
+        assert sorted(covered) == sorted(inp.unit_names)
 
     def test_run_pangeo_rejects_an_unknown_backend(self):
         inp = prepare_pangeo_inputs(

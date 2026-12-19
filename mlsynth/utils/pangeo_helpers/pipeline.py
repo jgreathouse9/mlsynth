@@ -562,7 +562,8 @@ def run_pangeo(
         Per-pair cost minimised by the MIP (see
         :func:`mlsynth.utils.pangeo_helpers.parallelism.split_cost`, and
         :func:`mlsynth.utils.pangeo_helpers.parallelism.supergeo_total` for
-        the paper's objective, available for pairs on the exact path).
+        the paper's objective: pairs in closed form, sorted by their totals,
+        and groups, each half at most Q markets, on the exact path).
     mip_backend : {"auto", "highspy", "cvxpy"}
         Backend of the exact-cover MIP (see
         :func:`mlsynth.utils.pangeo_helpers.mip.solve_partition`).
@@ -732,10 +733,6 @@ def run_pangeo(
         from .config import _FAST_DEPRECATED
         warnings.warn(_FAST_DEPRECATED, DeprecationWarning, stacklevel=2)
         fast = None                     # the exact path runs whatever its value; inner designs do not warn again
-    if objective == "supergeo_total" and max_supergeo_size != 1:
-        from ...exceptions import MlsynthConfigError
-        raise MlsynthConfigError(
-            "objective='supergeo_total' supports pairs (max_supergeo_size=1) only.")
     # A stratum too small to hold a pair is merged here, where the estimation window is known and before the Q
     # sweep reads the strata's sizes (setup let it through only under small_strata="merge").
     inputs = _merge_small_strata(inputs, objective=objective, frac_E=frac_E, recency_decay=recency_decay,
