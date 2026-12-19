@@ -1,0 +1,212 @@
+"""The totals objective's scorer (``objective="supergeo_total"``): each group's splits read in one pass, and the
+bounds formed once a group, the same results bit for bit as the per-split arithmetic.
+
+The reference below is that arithmetic written out in Python, operation for operation: for every admitted split in
+:func:`columns._split_masks`'s order, the difference of the halves' totals ``d`` summed position by position, its
+square, the group's rounding bound ``e``, and the split's lower and upper bounds; the cheapest split wins, a tie to
+the first, and the lower bound is the least over the splits. Python's floats and numpy's float64 are IEEE doubles and
+numba does not contract a multiply and an add, so each value it forms is the value the compiled scorer must return.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+from mlsynth.utils.pangeo_helpers import columns as col
+
+
+def _reference(Y, Q, borders=None, gap=None):
+    """(members, cost, cost_lo, cost_up, side_a) of the totals pool by the per-split arithmetic."""
+    n, T = Y.shape
+    idx = np.arange(n)
+    width = max(min(2 * Q, n), 1)
+    k = col._prepare(np.asarray(Y, float), "supergeo_total", None, None, None, None, width)
+    tot, tot_err, gam = k["tot"], k["tot_err"], k["gam"]
+    apart, sep = col._borders_by_position(borders, idx, n)
+    spend, tau = col._spend_gap_by_position(gap, idx, n)
+    pool = col.score_columns(idx, Y, Q, "supergeo_total", borders=borders, spend_gap=gap)
+    members = pool.members
+    U, ETA = col._U, col._ETA
+    cost = np.empty(len(members))
+    lo_out = np.empty(len(members))
+    up_out = np.empty(len(members))
+    side = np.zeros(len(members), np.int64)
+    for r, row in enumerate(members):
+        gs = np.ascontiguousarray(row[row >= 0], dtype=np.int64)
+        m = gs.size
+        best = best_lo = best_up = np.inf
+        best_mask = 0
+        seen = False
+        for mask in col._split_masks(m, Q):
+            ok = True
+            if sep:
+                for p in range(m):
+                    if (mask >> p) & 1:
+                        for q in range(m):
+                            if not (mask >> q) & 1 and apart[gs[p], gs[q]]:
+                                ok = False
+            if ok and tau >= 0.0:
+                ok = bool(col._split_gap_ok(spend, gs, m, mask, tau, 4.0 * gam[m + 2]))
+            if not ok:
+                continue
+            seen = True
+            d = a = e = 0.0
+            for p in range(m):
+                if (mask >> p) & 1:
+                    d += tot[gs[p]]
+                else:
+                    d -= tot[gs[p]]
+                a += abs(tot[gs[p]])
+                e += tot_err[gs[p]]
+            e = (e + gam[m + 1] * a) * (1.0 + 4.0 * U)
+            s = d * d
+            ad = abs(d)
+            lo = max(((ad - e) * (ad - e) - ETA) * (1.0 - 4.0 * U) - ETA, 0.0) if ad > e else 0.0
+            up = ((ad + e) * (ad + e) + ETA) * (1.0 + 4.0 * U) + ETA
+            if lo < best_lo:
+                best_lo = lo
+            if s < best:
+                best = s
+                best_up = up
+                best_mask = mask
+        if not seen:
+            best = best_lo = best_up = col._UNSPLIT
+        cost[r], lo_out[r], up_out[r], side[r] = best, best_lo, best_up, best_mask
+    if sep or tau >= 0.0:
+        blocked = cost == col._UNSPLIT
+        split = side != 0
+        M = col.blocked_cost(n, float(up_out[split].max()) if split.any() else 0.0)
+        cost[blocked] = lo_out[blocked] = up_out[blocked] = M
+        side = col._split_shape(members, side, int(Q))
+    return pool, (members, cost, lo_out, up_out, side)
+
+
+def _assert_identical(pool, ref):
+    members, cost, lo, up, side = ref
+    assert np.array_equal(pool.members, members)
+    for name, got, want in (("cost", pool.cost, cost), ("cost_lo", pool.cost_lo, lo), ("cost_up", pool.cost_up, up)):
+        assert got.dtype == want.dtype and np.array_equal(got.view(np.int64), want.view(np.int64)), name
+    assert np.array_equal(pool.side_a, side), "side_a"
+
+
+def _panel(kind, rng, n, T):
+    if kind == "normal":
+        return rng.normal(size=(n, T))
+    if kind == "ties":                           # small integers: many splits cost the same
+        return rng.integers(-3, 4, size=(n, T)).astype(float)
+    if kind == "level":                          # a large shared level, small differences
+        return 1e7 + rng.normal(size=(n, T)) * 1e-2
+    if kind == "equal":                          # every market the same: every split ties at 0
+        return np.ones((n, T))
+    return rng.integers(0, 2, size=(n, T)).astype(float) * 10.0 ** float(rng.integers(-3, 4))
+
+
+KINDS = ("normal", "ties", "level", "equal", "sparse")
+
+
+class TestBitIdentity:
+    @pytest.mark.parametrize("kind", KINDS)
+    @pytest.mark.parametrize("Q", [1, 2, 3])
+    def test_the_pool_is_the_per_split_arithmetic(self, kind, Q):
+        rng = np.random.default_rng(7)
+        Y = _panel(kind, rng, 8, 4)
+        _assert_identical(*_reference(Y, Q))
+
+    @given(seed=st.integers(0, 2**32 - 1), n=st.integers(2, 9), T=st.integers(1, 5), Q=st.integers(1, 4),
+           kind=st.sampled_from(KINDS), borders=st.booleans(), gap=st.booleans(),
+           tau=st.floats(0.0, 0.95, allow_nan=False))
+    @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+    def test_property_the_pool_is_the_per_split_arithmetic(self, seed, n, T, Q, kind, borders, gap, tau):
+        rng = np.random.default_rng(seed)
+        Y = _panel(kind, rng, n, T)
+        B = None
+        if borders:
+            B = rng.random((n, n)) < 0.3
+            B = B | B.T
+            np.fill_diagonal(B, False)
+        G = None
+        if gap:
+            sp = rng.random(n)
+            G = (sp / sp.sum(), tau)
+        _assert_identical(*_reference(Y, Q, borders=B, gap=G))
+
+    def test_a_tie_goes_to_the_first_split(self):
+        # Four equal markets: all three 2 v 2 splits of the group cost 0, and the first in the tables' order wins.
+        pool, ref = _reference(np.ones((4, 3)), 2)
+        _assert_identical(pool, ref)
+        row = [r for r, g in enumerate(pool.members) if (g >= 0).sum() == 4][0]
+        assert pool.cost[row] == 0.0
+        assert pool.side_a[row] == col._split_masks(4, 2)[0]
+
+    def test_the_lower_bound_is_the_least_over_the_splits_not_the_chosen_ones(self):
+        # Squaring is strictly increasing on normal doubles, so the chosen split has the least |d| unless the squares
+        # fall below the normal range. Here markets 0 and 2 differ by a few units in the last place near 2**-520:
+        # splits {0} v {1, 2} and {0, 1} v {2} have |d| within 1e-172 of each other, their squares (about 1e-314,
+        # subnormal) round to one double, the first is chosen, and the second's lower bound is one step below its.
+        Y = np.array([[5.4569650970954816e-157], [2.294668112026216e-157], [5.456965097095486e-157]])
+        pool, ref = _reference(Y, 2)
+        _assert_identical(pool, ref)
+        row = [r for r, g in enumerate(pool.members) if (g >= 0).sum() == 3][0]
+        k = col._prepare(Y, "supergeo_total", None, None, None, None, 3)
+        e = (k["tot_err"].sum() + k["gam"][4] * np.abs(k["tot"]).sum()) * (1.0 + 4.0 * col._U)
+        ad = abs(k["tot"][0] - k["tot"][1] - k["tot"][2])         # the chosen split's |d|, {0} v {1, 2}
+        chosen_lo = max(((ad - e) * (ad - e) - col._ETA) * (1.0 - 4.0 * col._U) - col._ETA, 0.0)
+        assert pool.side_a[row] == 1
+        assert pool.cost_lo[row] < chosen_lo
+
+    def test_the_upper_bound_is_the_chosen_splits_not_the_least_ones(self):
+        # Four markets within a few thousand units in the last place of 2**-492: the 2 v 2 splits have |d| near
+        # 1.4e-162, two of them square to one subnormal double, and the first (chosen) has the larger |d|. With the
+        # group's rounding bound e added, (|d| + e)**2 separates them, so the upper bound at the least |d| is one
+        # step below the chosen split's and would not bracket the chosen split's cost.
+        Y = np.array([[7.820637090568374e-149], [7.82063709056179e-149], [7.820637090561787e-149],
+                      [7.820637090568235e-149]])
+        pool, ref = _reference(Y, 2)
+        _assert_identical(pool, ref)
+        row = [r for r, g in enumerate(pool.members) if (g >= 0).sum() == 4][0]
+        k = col._prepare(Y, "supergeo_total", None, None, None, None, 4)
+        tot = k["tot"]
+        e = (k["tot_err"].sum() + k["gam"][5] * np.abs(tot).sum()) * (1.0 + 4.0 * col._U)
+        least = np.inf
+        for mask in col._split_masks(4, 2):
+            d = 0.0
+            for p in range(4):
+                d = d + tot[p] if (mask >> p) & 1 else d - tot[p]
+            least = min(least, abs(d))
+        up_at_least = ((least + e) * (least + e) + col._ETA) * (1.0 + 4.0 * col._U) + col._ETA
+        assert pool.cost_up[row] > up_at_least
+
+
+class TestEdges:
+    def test_a_single_pair(self):
+        _assert_identical(*_reference(np.array([[1.0, 2.0], [3.0, 5.0]]), 1))
+
+    def test_one_period(self):
+        _assert_identical(*_reference(np.arange(6.0).reshape(6, 1), 3))
+
+    def test_every_split_blocked_by_borders(self):
+        Y = np.random.default_rng(1).normal(size=(4, 3))
+        B = ~np.eye(4, dtype=bool)                   # every pair of markets shares a border
+        pool, ref = _reference(Y, 2, borders=B)
+        _assert_identical(pool, ref)
+        assert np.all(pool.cost_lo == pool.cost) and np.all(pool.cost_up == pool.cost)
+
+    def test_a_covariate_still_reaches_the_group_cost(self):
+        # Covariates are scored by the per-split loop: the pool with one differs from the pool without.
+        rng = np.random.default_rng(2)
+        Y = rng.normal(size=(6, 4))
+        X = rng.normal(size=(6, 1)) * 10.0
+        idx = np.arange(6)
+        a = col.score_columns(idx, Y, 2, "supergeo_total")
+        b = col.score_columns(idx, Y, 2, "supergeo_total", cov=X, cov_scales=np.ones(1), cov_weights=np.ones(1))
+        assert not np.array_equal(a.cost, b.cost)
+        assert np.all(b.cost >= a.cost - 1e-12)
+
+
+class TestFailures:
+    def test_an_unknown_objective_is_refused(self):
+        with pytest.raises(ValueError, match="Unknown objective"):
+            col.score_columns(np.arange(4), np.ones((4, 2)), 2, "supergeo_totals")

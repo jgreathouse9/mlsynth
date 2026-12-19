@@ -20863,8 +20863,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "supergeo-total-sum"
-  find = "                                d -= tot[gs[p]]\n"
-  replace = "                                d += tot[gs[p]]\n"
+  find = "                                d -= tot[gs[p]]\n                        ad = abs(d)\n"
+  replace = "                                d += tot[gs[p]]\n                        ad = abs(d)\n"
   models = "the supergeo_total cost taken on the sum of the halves' totals, not their difference"
 
   [[target.mutant]]
@@ -38159,3 +38159,51 @@ timeout = 600.0
   find = "                info.update({key: v for key, v in found.items() if key.startswith(\"count_split\")})\n"
   replace = "                pass\n"
   models = "the streamed proof's decision kept off its diagnostics, so an arm past the column limit reports its split off"
+
+[[target]]
+name = "pangeo-totals-scorer"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_totals_scorer.py mlsynth/tests/test_pangeo_columns.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-least-bound-from-the-chosen-split"
+  find = "                    best_lo = max(((dmin - e3) * (dmin - e3) - _ETA) * (1.0 - 4.0 * _U) - _ETA,\n                                  0.0) if dmin > e3 else 0.0"
+  replace = "                    best_lo = max(((dch - e3) * (dch - e3) - _ETA) * (1.0 - 4.0 * _U) - _ETA,\n                                  0.0) if dch > e3 else 0.0"
+  models = "the group's lower bound taken at the chosen split's |d|, not the least |d| over the splits"
+
+  [[target.mutant]]
+  id = "the-upper-bound-from-the-least-d"
+  find = "                    best_up = ((dch + e3) * (dch + e3) + _ETA) * (1.0 + 4.0 * _U) + _ETA"
+  replace = "                    best_up = ((dmin + e3) * (dmin + e3) + _ETA) * (1.0 + 4.0 * _U) + _ETA"
+  models = "the group's upper bound taken at the least |d|, not at the split chosen"
+
+  [[target.mutant]]
+  id = "the-rounding-of-the-totals-dropped"
+  find = "                e3 = (e3 + gam[m + 1] * a3) * (1.0 + 4.0 * _U)"
+  replace = "                e3 = e3 * (1.0 + 4.0 * _U)"
+  models = "the bound's term for the rounding of the difference of totals left out, bounds too narrow"
+
+  [[target.mutant]]
+  id = "a-tie-to-the-last-split"
+  find = "                        s = d * d\n                        if s < best:"
+  replace = "                        s = d * d\n                        if s <= best:"
+  models = "a tie between splits going to the last in the tables' order, not the first"
+
+  [[target.mutant]]
+  id = "the-least-d-never-lowered"
+  find = "                        if ad < dmin:\n                            dmin = ad"
+  replace = "                        if ad > dmin:\n                            dmin = ad"
+  models = "the least |d| not tracked, the lower bound formed at no split's |d|"
+
+  [[target.mutant]]
+  id = "the-totals-pass-under-covariates"
+  find = "            tot3 = obj == 3 and not has_cov      # totals without covariates: each split's d and its square only"
+  replace = "            tot3 = obj == 3                      # totals without covariates: each split's d and its square only"
+  models = "the totals pass run with covariates, the covariate term left out of the group's cost"
+
+  [[target.mutant]]
+  id = "the-totals-pass-for-trajectories"
+  find = "            tot3 = obj == 3 and not has_cov      # totals without covariates: each split's d and its square only"
+  replace = "            tot3 = obj != 0 and not has_cov      # totals without covariates: each split's d and its square only"
+  models = "a trajectory objective (r2, weighted) scored as a difference of totals"

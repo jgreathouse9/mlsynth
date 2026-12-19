@@ -944,6 +944,18 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
     the tables' order, and the least lower bound is the least of all, so the order in which splits are scored does
     not change them.
 
+    The totals objective without covariates (``obj`` 3, ``has_cov`` False) reads each admitted split once, in the
+    same order: its cost is d * d, d the difference of the halves' totals summed position by position, and it forms
+    neither the split's weights (which only the trajectories and the covariate term read) nor its bounds. The
+    bounds take d and the group's rounding bound e (module docstring), and e sums every position's terms in one
+    order whichever the split, so it is formed once a group; the upper bound is formed once, at the chosen split's
+    |d|, and the lower bound once, at the least |d| of the admitted splits. The lower bound is nondecreasing in |d|:
+    each of its operations (a subtraction of e, a square, a subtraction and a multiplication by constants, a
+    maximum with 0) is monotone in exact arithmetic and stays so rounded to nearest, so its least over the splits is
+    its value at the least |d|. The chosen split's |d| is the least wherever the squares are normal doubles
+    (squaring is strictly increasing there), and not always below them, where two splits' squares can round to one
+    double. Each value is the per-split arithmetic's, bit for bit.
+
     The caps. ``caps[b]`` is (cap_s, cap_lo): a group whose cost is at least cap_s, or whose lower bound at least
     cap_lo, is one the pass would not read (:func:`_price_cap`, :func:`_rc_cap`); an infinite cap rules nothing out.
     Every cost and lower bound the scorers return is at least 0 (the passes cap only without covariates and with
@@ -1127,6 +1139,16 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
             best_up = np.inf
             best_mask = 0
             seen = False                         # a split admitted (every split without sep and without a gap)
+            tot3 = obj == 3 and not has_cov      # totals without covariates: each split's d and its square only
+            e3 = 0.0
+            dmin = np.inf                        # the least |d| over the admitted splits
+            dch = np.inf                         # the chosen split's |d|
+            if tot3:                             # the bound's sums run over every position, the same for each split
+                a3 = 0.0
+                for p in range(m):
+                    a3 += abs(tot[gs[p]])
+                    e3 += tot_err[gs[p]]
+                e3 = (e3 + gam[m + 1] * a3) * (1.0 + 4.0 * _U)
             for size_a in range(1, min(Q, m - 1) + 1):
                 if m - size_a > Q:
                     continue
@@ -1157,6 +1179,30 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
                             sel[i] = sel[i - 1] + 1
                         continue
                     seen = True
+                    if tot3:
+                        d = 0.0
+                        for p in range(m):
+                            if (mask >> p) & 1:
+                                d += tot[gs[p]]
+                            else:
+                                d -= tot[gs[p]]
+                        ad = abs(d)
+                        if ad < dmin:
+                            dmin = ad
+                        s = d * d
+                        if s < best:
+                            best = s
+                            dch = ad
+                            best_mask = mask
+                        j = k - 1                # the next split, as below
+                        while j >= 0 and sel[j] == m - k + j:
+                            j -= 1
+                        if j < 0:
+                            break
+                        sel[j] += 1
+                        for i in range(j + 1, k):
+                            sel[i] = sel[i - 1] + 1
+                        continue
                     UA = 0.0
                     UB = 0.0
                     for p in range(m):
@@ -1238,6 +1284,10 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
                 res[b, 2] = blocked
                 mks[b] = 0
             else:
+                if tot3:                         # lo is nondecreasing in |d|: the least is at the least |d|
+                    best_lo = max(((dmin - e3) * (dmin - e3) - _ETA) * (1.0 - 4.0 * _U) - _ETA,
+                                  0.0) if dmin > e3 else 0.0
+                    best_up = ((dch + e3) * (dch + e3) + _ETA) * (1.0 + 4.0 * _U) + _ETA
                 res[b, 0] = best
                 res[b, 1] = best_lo
                 res[b, 2] = best_up
