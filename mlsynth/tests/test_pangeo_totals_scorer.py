@@ -180,6 +180,112 @@ class TestBitIdentity:
         assert pool.cost_up[row] > up_at_least
 
 
+class TestTheTotalsData:
+    """The totals pass reaches the batch scorer as its own argument, ``None`` except for the totals objective without
+    covariates, as the split-skipping data do: numba removes a branch on an argument's being ``None`` before typing,
+    so the scorer compiled for every other case compiles no totals pass, and the one for the totals compiles none of
+    the per-split weights and bounds."""
+
+    @pytest.mark.parametrize("obj, has_cov, expect", [
+        (3, False, True),
+        (3, True, False),        # covariates: the per-split loop adds the covariate term
+        (0, False, False),
+        (1, False, False),
+        (2, False, False),
+    ])
+    def test_the_data_exist_only_for_the_totals_without_covariates(self, obj, has_cov, expect):
+        tot, err = np.arange(3.0), np.ones(3)
+        tk = col._totals_data(tot, err, obj, has_cov)
+        assert (tk is not None) == expect
+        if expect:
+            assert tk[0] is tot and tk[1] is err
+
+    def test_the_kernels_take_them_after_the_skip_data(self):
+        import inspect
+        for f in (col._score_batch, col._score_stored, col._score_pass):
+            ps = list(inspect.signature(f.py_func).parameters)
+            assert ps.index("tk") == ps.index("sk") + 1, f.__name__
+
+    @pytest.mark.parametrize("objective, cov, expect", [
+        ("supergeo_total", False, True),
+        ("supergeo_total", True, False),
+        ("ss_res", False, False),
+        ("r2", False, False),
+        ("weighted", False, False),
+    ])
+    def test_they_reach_both_kernels_only_for_the_totals_without_covariates(self, objective, cov, expect,
+                                                                            monkeypatch):
+        import inspect
+
+        from mlsynth.utils.pangeo_helpers import streamed as S
+        seen = []
+
+        def spy(real):
+            at = list(inspect.signature(real.py_func).parameters).index("tk")
+
+            def call(*args):
+                seen.append((real.__name__, args[at]))
+                return real(*args)
+            return call
+
+        monkeypatch.setattr(col, "_score_stored", spy(col._score_stored))
+        monkeypatch.setattr(col, "_score_pass", spy(col._score_pass))
+        rng = np.random.default_rng(3)
+        Y = rng.normal(size=(7, 5))
+        kw = dict(objective=objective)
+        if objective == "weighted":
+            kw.update(weights=np.ones(5))
+        if cov:
+            kw.update(cov=rng.normal(size=(7, 1)), cov_scales=np.ones(1))
+        col.score_columns(np.arange(7), Y, 2, **kw)
+        sc = S.Scorer(np.arange(7), Y, 2, **kw)
+        sc.run(0, np.zeros(7), 0.0, keep=3)
+        sc.score([(0, 1, 2, 3)])
+        assert {f for f, _ in seen} == {"_score_stored", "_score_pass"}
+        assert all((d is not None) == expect for _, d in seen)
+
+    @pytest.mark.parametrize("path", ["stored", "streamed"])
+    @pytest.mark.parametrize("objective, expect", [("supergeo_total", True), ("ss_res", False)])
+    def test_both_kernels_hand_them_to_the_batch_scorer(self, path, objective, expect, monkeypatch):
+        # each kernel's Python body (py_func) looks the batch scorer up at the call, where it can be watched; the
+        # compiled kernels call the same body
+        import inspect
+
+        from mlsynth.utils.pangeo_helpers import streamed as S
+        real = col._score_batch
+        at = list(inspect.signature(real.py_func).parameters).index("tk")
+        seen = []
+
+        def spy(*args):
+            seen.append(args[at])
+            return real(*args)
+
+        Y = np.random.default_rng(5).normal(size=(6, 4))
+        want = col.score_columns(np.arange(6), Y, 2, objective)
+        monkeypatch.setattr(col, "_score_batch", spy)
+        if path == "stored":
+            monkeypatch.setattr(col, "_score_stored", col._score_stored.py_func)
+            got = col.score_columns(np.arange(6), Y, 2, objective)
+            assert np.array_equal(got.cost.view(np.int64), want.cost.view(np.int64))
+        else:
+            monkeypatch.setattr(col, "_score_pass", col._score_pass.py_func)
+            sc = S.Scorer(np.arange(6), Y, 2, objective=objective)
+            rows = [tuple(int(x) for x in g[g >= 0]) for g in want.members]
+            assert np.array_equal(np.asarray(sc.score(rows)[0]).view(np.int64), want.cost.view(np.int64))
+        assert seen and all((t is not None) == expect for t in seen)
+
+    def test_the_streamed_scores_are_the_stored_ones(self):
+        # the passes' kernel takes the totals data as the stored pool's does: the rows rescored are the pool's rows
+        from mlsynth.utils.pangeo_helpers import streamed as S
+        Y = np.random.default_rng(4).integers(-3, 4, size=(8, 3)).astype(float)
+        pool = col.score_columns(np.arange(8), Y, 3, "supergeo_total")
+        sc = S.Scorer(np.arange(8), Y, 3, objective="supergeo_total")
+        rows = [tuple(int(x) for x in g[g >= 0]) for g in pool.members]
+        for name, a in zip(("cost", "cost_lo", "cost_up"), sc.score(rows)):
+            b = getattr(pool, name)
+            assert np.array_equal(np.asarray(a).view(np.int64), np.asarray(b).view(np.int64)), name
+
+
 class TestEdges:
     def test_a_single_pair(self):
         _assert_identical(*_reference(np.array([[1.0, 2.0], [3.0, 5.0]]), 1))

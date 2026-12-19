@@ -20863,8 +20863,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "supergeo-total-sum"
-  find = "                                d -= tot[gs[p]]\n                        ad = abs(d)\n"
-  replace = "                                d += tot[gs[p]]\n                        ad = abs(d)\n"
+  find = "                                d -= tt[gs[p]]\n                        ad = abs(d)\n"
+  replace = "                                d += tt[gs[p]]\n                        ad = abs(d)\n"
   models = "the supergeo_total cost taken on the sum of the halves' totals, not their difference"
 
   [[target.mutant]]
@@ -31915,14 +31915,14 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-enumeration-drops-the-gap"
-  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
-  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, -1.0, blocked, sk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, -1.0, blocked, sk, tk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
   models = "the streamed passes, collection and rescoring score each group without the gap, so they price, count and keep groups whose halves' spend differs by more than tau, which the stored pool leaves out"
 
   [[target.mutant]]
   id = "the-stored-loop-drops-the-gap"
-  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
-  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, -1.0, blocked, sk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, -1.0, blocked, sk, tk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
   models = "the stored pool's loop scores each group without the gap, so the pool keeps groups whose halves' spend differs by more than tau and a design can hold one"
 
   [[target.mutant]]
@@ -37140,8 +37140,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-kernel-never-reads-the-rule"
-  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
-  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, None, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, None, tk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
   models = "the rule's data handed to the kernel and never read: every path scores every split"
 
   [[target.mutant]]
@@ -37296,8 +37296,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stored-loop-never-reads-the-rule"
-  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
-  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, None, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, None, tk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
   models = "the rule's data handed to the stored pool's loop and never read: the stored pool scores every split"
 
   [[target.mutant]]
@@ -37374,14 +37374,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-pass-drops-a-batch-s-last-group"
-  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
-  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb - 1):\n            mk = mks[b]\n"
+  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]\n"
+  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, scr, sscr)\n        for b in range(nb - 1):\n            mk = mks[b]\n"
   models = "every batch's last group scored and never read, so a pass, count or collection loses one group a batch and the result depends on the batch size"
 
   [[target.mutant]]
   id = "the-stored-pool-drops-a-batch-s-last-group"
-  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
-  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, scr, sscr)\n        for b in range(nb - 1):\n            for j in range(ms[b]):\n"
+  find = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):\n"
+  replace = "        _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, k1t, g_s, g_mu, gam, apart, sep,\n                     spend, tau, blocked, sk, tk, scr, sscr)\n        for b in range(nb - 1):\n            for j in range(ms[b]):\n"
   models = "every batch's last group scored and never stored, its row of the pool left as allocated"
 
   [[target.mutant]]
@@ -38198,12 +38198,24 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-totals-pass-under-covariates"
-  find = "            tot3 = obj == 3 and not has_cov      # totals without covariates: each split's d and its square only"
-  replace = "            tot3 = obj == 3                      # totals without covariates: each split's d and its square only"
+  find = "    if not (obj == 3 and not has_cov):\n        return None\n    return tot, tot_err"
+  replace = "    if not (obj == 3):\n        return None\n    return tot, tot_err"
   models = "the totals pass run with covariates, the covariate term left out of the group's cost"
 
   [[target.mutant]]
   id = "the-totals-pass-for-trajectories"
-  find = "            tot3 = obj == 3 and not has_cov      # totals without covariates: each split's d and its square only"
-  replace = "            tot3 = obj != 0 and not has_cov      # totals without covariates: each split's d and its square only"
+  find = "    if not (obj == 3 and not has_cov):\n        return None\n    return tot, tot_err"
+  replace = "    if not (obj != 0 and not has_cov):\n        return None\n    return tot, tot_err"
   models = "a trajectory objective (r2, weighted) scored as a difference of totals"
+
+  [[target.mutant]]
+  id = "the-stored-loop-never-passes-the-totals-data"
+  find = "                     spend, tau, blocked, sk, tk, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):"
+  replace = "                     spend, tau, blocked, sk, None, scr, sscr)\n        for b in range(nb):\n            for j in range(ms[b]):"
+  models = "the stored pool's batch scorer compiled with the per-split loop under the totals, every split's weights and bounds formed again"
+
+  [[target.mutant]]
+  id = "the-pass-never-passes-the-totals-data"
+  find = "                     spend, tau, blocked, sk, tk, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]"
+  replace = "                     spend, tau, blocked, sk, None, scr, sscr)\n        for b in range(nb):\n            mk = mks[b]"
+  models = "the streamed passes' batch scorer compiled with the per-split loop under the totals"
