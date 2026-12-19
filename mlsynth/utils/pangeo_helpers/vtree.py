@@ -180,6 +180,25 @@ gap, the four proved took 23.9 s against 31.1 s and 2.05 million nodes against 2
 at its node cap with the same bound 13% sooner; with the noise stop, 28.1 s against 40.4 s. Every design and bound
 was unchanged.
 
+Prune counts. Each rule above is a test on a node or a group, so the tree counts what each rule cut, exactly, at
+each depth, and returns the counts with its result (``counts``, a row a depth and a column each of
+:data:`COUNT_NAMES`). A node is counted once, at its depth (a group placed at depth d makes a node at depth d + 1),
+under the first test that settles it, in the order the tree makes them: its group covers the units left
+(``designs``, or ``short_covers`` with fewer than k groups); the covered-set table rules it out (``table``); the path
+budget does (``budget``); no group is left for its list (``empty``); its bound reaches the target at the multipliers
+it starts from, its parent's, before any volume step (``at_parent``), or after them (``after_steps``); a unit left
+is in no open group after fixing (``stranded``); or it branches (``branched``). So the first :data:`OUTCOMES`
+counts add up to the nodes placed plus the root. The groups are counted in group visits: the open groups scanned
+for a node's list (``listed``) and those of them the path budget drops (``ruled_out``, tested before the clash with
+the placed group, as the loop over more than two mask words tests them), the groups open when a node is bounded
+(``open``) and those its fixing drops (``fixed``). Rules overlap, so a count says which rule settled a node first,
+not what the tree would place without that rule; a rule's own effect is the change in the nodes and the work when
+it alone is turned off (``table_entries=0``, ``budget=None``, ``fix=False``). A task of the round schedule
+(:func:`_rounds`) replays its path, nodes an earlier task placed and bounded, and counts only the nodes below the
+path, and the node at its end when it chooses that node's candidates itself, so the counts are each node's once
+and the same for every thread count. The counters are integer additions at each node, and one at each group
+scanned under the path budget, beside the tests they count; nothing the tree returns depends on them.
+
 Rigour. Groups are bounded on the lower bounds of their exact costs and designs kept on their upper bounds
 (:class:`.columns.ColumnPool`). Each reduced cost is a sum of at most ``2Q + 2`` terms, so its computed value lies
 within :math:`\\gamma_{2Q+2}` times the sum of the terms' magnitudes of the exact one; the bound subtracts that per
@@ -202,7 +221,7 @@ nodes in 105 s. Units are held in 64-bit words, any number of them.
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import NamedTuple, Optional
 
 import numpy as np
 
@@ -287,6 +306,16 @@ _NO_RC = np.zeros(0)
 #: subtree sooner, so it can place fewer nodes than the serial tree (0.45 of them at 80 markets, 0.88 at 90).
 ROUND_TASKS = 32
 ROUND_CAP = 5000
+
+#: The prune counts' columns (Prune counts, module docstring), in order: what became of each node the tree placed,
+#: under the first rule that settled it, then the groups its lists and bounds dealt with.
+COUNT_NAMES = ("designs", "short_covers", "table", "budget", "empty", "at_parent", "after_steps", "stranded",
+               "branched", "listed", "ruled_out", "open", "fixed")
+#: The first OUTCOMES columns are the nodes' outcomes: each node is counted in exactly one of them.
+OUTCOMES = 9
+_DESIGN, _SHORT, _TABLE, _BUDGET, _EMPTY, _PARENT, _STEPS, _STRANDED, _BRANCHED = range(OUTCOMES)
+_LISTED, _RULED_OUT, _OPEN, _FIXED = range(OUTCOMES, len(COUNT_NAMES))
+_COLUMNS = len(COUNT_NAMES)
 
 
 
@@ -1279,14 +1308,20 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
     read by the bound pass; the tree is compiled with one layout's passes alone.
 
     Returns (status, best, design positions, nodes, lowest leaf lower bound, work, replayed, fdep, fpath, foff,
-    fcand): ``nodes`` the nodes placed at and below the path's end and ``replayed`` those placed along it; and, when
-    the tree stops at a limit, its frontier, the subtrees it has not searched, deepest first (the order the tree
+    fcand, counts): ``nodes`` the nodes placed at and below the path's end and ``replayed`` those placed along it;
+    when the tree stops at a limit, its frontier, the subtrees it has not searched, deepest first (the order the tree
     would have taken them in): entry q is the path ``fpath[q, :fdep[q]]`` and the candidates
-    ``fcand[foff[q]:foff[q + 1]]`` left at its end. The frontier is empty when the tree ends."""
+    ``fcand[foff[q]:foff[q + 1]]`` left at its end, the frontier empty when the tree ends; and the prune counts
+    (module docstring), a row a depth and a column each of :data:`COUNT_NAMES`. They count the nodes placed at and
+    below the path's end and the nodes bounded below it, and the node at its end when ``allow`` is empty: the nodes
+    along the path, and the node at its end when ``allow`` holds its candidates, replay nodes an earlier task
+    counted."""
     C, W = mem.shape
     Wd = gm.shape[1]
     D = n // 2 + 2
     base = prog[P_TOTAL]
+    pr = np.zeros((D + 1, _COLUMNS), dtype=np.int64)   # the prune counts (module docstring), a row a depth
+    own_end = allow.size == 0                 # the node at the path's end chooses its own candidates
     cap = max(4 * C, 1024)
     buf = np.empty(cap, dtype=np.int64)       # the open groups of every depth, depth d's from off[d]
     cbuf = np.empty(cap, dtype=np.int64)      # the branching candidates of every depth, depth d's from coff[d]
@@ -1378,6 +1413,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 nodes += 1
             else:
                 replayed += 1
+            inc = np.int64(d >= plen)          # a forced step replays an earlier task's placement: not counted
             if nodes % every == 0:
                 prog[P_NODES] = nodes
                 prog[P_TOTAL] = base + nodes
@@ -1392,6 +1428,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                     left = True
             if not left:                       # a design
                 if d + 1 >= k:
+                    pr[d + 1, _DESIGN] += inc
                     us, ua, ls, la = 0.0, 0.0, 0.0, 0.0
                     for e in range(d + 1):
                         us += cup[chosen[e]]
@@ -1408,6 +1445,8 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                         dsize = d + 1
                         for e in range(d + 1):
                             design[e] = chosen[e]
+                else:
+                    pr[d + 1, _SHORT] += inc
                 continue
             us = fup[d] + cup[a]
             ua = fua[d] + abs(cup[a])
@@ -1418,6 +1457,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 i = _slot(tkey, tdep, kid, dk)
                 if tdep[i] != 0:
                     if tval[i] <= _low(flo[d] + clo[a], fab[d] + abs(clo[a]), dk):
+                        pr[dk, _TABLE] += inc
                         continue
                     upk = _up(us, ua, dk)
                     if upk < tval[i]:
@@ -1434,6 +1474,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
             if budget:                         # the path budget: every design through the path and a reaches tgt
                 rnew = rs[d] + rcp[a]
                 if _budget_low(Lr, rnew, d + 1) >= tgt:
+                    pr[d + 1, _BUDGET] += inc
                     continue
             need = off[d] + nopen[d] + nopen[d]
             if need > buf.size:                # grow the open-group stack for the child's list
@@ -1442,26 +1483,33 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                 buf = nb
             o1 = off[d] + nopen[d]
             work += nopen[d]
+            pr[d + 1, _LISTED] += inc * nopen[d]
             m = 0
             if budget:                         # the groups that fit and that the path's budget leaves
                 thr = _budget_cut(tgt, Lr, rnew, d + 1)
+                nk = 0                         # the groups the budget leaves, whether they fit or not
                 if Wd == 1:                    # kept by moving past it, as below, both tests without a branch
                     ga = gm[a, 0]
                     for i in range(nopen[d]):
                         j = buf[off[d] + i]
                         buf[o1 + m] = j
-                        m += np.int64((gm[j, 0] & ga) == np.uint64(0)) & np.int64(rcp[j] < thr)
+                        kb = np.int64(rcp[j] < thr)
+                        m += np.int64((gm[j, 0] & ga) == np.uint64(0)) & kb
+                        nk += kb
                 elif Wd == 2:                  # two words: the same, both tests without a branch
                     ga0 = gm[a, 0]
                     ga1 = gm[a, 1]
                     for i in range(nopen[d]):
                         j = buf[off[d] + i]
                         buf[o1 + m] = j
-                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0)) & np.int64(rcp[j] < thr)
+                        kb = np.int64(rcp[j] < thr)
+                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0)) & kb
+                        nk += kb
                 else:
                     for i in range(nopen[d]):
                         j = buf[off[d] + i]
                         if rcp[j] < thr:
+                            nk += 1
                             clash = False
                             for w in range(Wd):
                                 if gm[j, w] & gm[a, w] != np.uint64(0):
@@ -1470,6 +1518,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                             if not clash:
                                 buf[o1 + m] = j
                                 m += 1
+                pr[d + 1, _RULED_OUT] += inc * (nopen[d] - nk)
             elif Wd == 1:                      # one word: each group is written and kept by moving past it
                 ga = gm[a, 0]
                 for i in range(nopen[d]):
@@ -1495,6 +1544,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                         buf[o1 + m] = j
                         m += 1
             if m == 0:
+                pr[d + 1, _EMPTY] += inc
                 continue
             off[d + 1] = o1
             nopen[d + 1] = m
@@ -1507,7 +1557,8 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
             rs[d + 1] = rnew
             d += 1
         enter = False
-        # bound the node at depth d
+        # bound the node at depth d, counted unless it replays a node an earlier task bounded
+        incb = np.int64(d > plen or (d == plen and own_end))
         kk = k - d if k > d else 0
         if d == 0:
             for u in range(n):
@@ -1520,7 +1571,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
         f_lo = _low(flo[d], fab[d], d)
         target = tgt - f_lo
         mu = _units_left(unc[d], n, ul)
-        s_out, _, priced = _volume(memp, clo, buf, off[d], nopen[d], ul, mu, n, kk, pin, s_in, target, T,
+        s_out, steps, priced = _volume(memp, clo, buf, off[d], nopen[d], ul, mu, n, kk, pin, s_in, target, T,
                                    pib, xt, xbar, v, vn, r0, r1, pit, act, actj, pf, kappa, sup, supj, ins, newp,
                                    negp, negv, cc, cm, cx, pic, pos, pak, gen, lam0, green, red, nred)
         if pak is not None:
@@ -1528,11 +1579,16 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
         if gen is not None:
             L = _bound_fast(memp, clo, buf, off[d], nopen[d], pib, s_out, ul, mu, n, kk, rcl)
         work += priced + nopen[d]
+        pr[d, _OPEN] += incb * nopen[d]
         tot = L + f_lo
         tot = tot - (_gam(np.int64(2)) * abs(tot) + _ETA)
         ncand[d] = 0
         cpos[d] = 0
         if tot >= tgt:
+            if steps == 0:                     # pruned at the multipliers it started from, its parent's
+                pr[d, _PARENT] += incb
+            else:
+                pr[d, _STEPS] += incb
             if d == 0:
                 break
             d -= 1
@@ -1551,6 +1607,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                         continue
                 buf[off[d] + m] = buf[off[d] + i]
                 m += 1
+            pr[d, _FIXED] += incb * (nopen[d] - m)
             nopen[d] = m
         for u in range(n):
             cnt[u] = 0
@@ -1565,6 +1622,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
             if _has(unc[d], u) and cnt[u] < cmin:
                 cmin, g0 = cnt[u], u
         if cmin == 0:                          # a unit nothing fits
+            pr[d, _STRANDED] += incb
             if d == 0:
                 break
             d -= 1
@@ -1598,6 +1656,7 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
         for i in range(m):
             cbuf[coff[d] + i] = tmp[order[i]]
         ncand[d] = m
+        pr[d, _BRANCHED] += incb
     fn = 0                                     # the frontier: each depth from the stop up to the path's end that
     ftot = 0                                   # has candidates left
     if status == 1:
@@ -1622,13 +1681,14 @@ def _tree(mem, gm, clo, cup, n, k, pi0, s0, best0, T,  # pragma: no cover - comp
                     c0 += 1
                 foff[q + 1] = c0
                 q += 1
-    return status, best, design[:dsize].copy(), nodes, lowest, work, replayed, fdep, fpath, foff, fcand
+    return status, best, design[:dsize].copy(), nodes, lowest, work, replayed, fdep, fpath, foff, fcand, pr
 
 
 def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_limit, prog, kappa, rel, ab, tcap,
             tstart, work_limit, rules, budget=False, rcp=None, Lr=0.0):
     """The tree of :func:`_tree` searched as a queue of tasks in rounds, on ``threads`` threads: ``(status, best,
-    design positions, nodes, lowest leaf lower bound, work)`` as :func:`_tree` returns them.
+    design positions, nodes, lowest leaf lower bound, work, counts)`` as :func:`_tree` returns them, the counts
+    summed over the tasks.
 
     A task is a path of groups and the candidates left at its end; the first is the whole tree. The open tasks are
     kept in the order the serial tree would take them. Each round runs the first ``ROUND_TASKS`` of them (fewer when
@@ -1643,8 +1703,9 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
     So the status, the design, the bounds, the nodes and the work are the same for every ``threads``; the threads
     only run a round's tasks at once (the compiled tree releases the GIL). ``nodes`` counts the nodes the tasks
     placed at and below their paths' ends, at most ``node_limit``; the nodes replayed along the paths are in
-    ``work`` alone. Every task has a progress array and a covered-set table of its own; ``prog`` is written after
-    each round (nodes, total and incumbent). ``budget``, ``rcp`` and ``Lr`` are the path budget's, as :func:`_tree`
+    ``work`` alone, and in no count, so each node is counted once over the rounds, as in the serial tree. Every
+    task has a progress array and a covered-set table of its own; ``prog`` is written after each round (nodes,
+    total and incumbent). ``budget``, ``rcp`` and ``Lr`` are the path budget's, as :func:`_tree`
     reads them, the same for every task."""
     from concurrent.futures import ThreadPoolExecutor
 
@@ -1657,6 +1718,7 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
     best, design, lowest = float(best0), _NONE, np.inf
     nodes = work = 0
     status = 0
+    counts = np.zeros((n // 2 + 3, _COLUMNS), dtype=np.int64)
 
     rcp = _NO_RC if rcp is None else rcp
     lay = _layout(mem.shape[1], n)
@@ -1678,9 +1740,10 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
             batch, tasks = tasks[:count], tasks[count:]
             outs = list(pool.map(lambda task, b=best: run(task, b, cap, wcap), batch))
             new = []
-            for st, up, pos, nd, low, wk, _, fdep, fpath, foff, fcand in outs:
+            for st, up, pos, nd, low, wk, _, fdep, fpath, foff, fcand, pr in outs:
                 nodes += int(nd)
                 work += int(wk)
+                counts += pr
                 if low < lowest:
                     lowest = float(low)
                 if up < best:
@@ -1692,7 +1755,36 @@ def _rounds(threads: int, mem, gm, clo, cup, n, k, pi0, s0, best0, T, fix, node_
             prog[P_NODES] = nodes
             prog[P_TOTAL] = base + nodes
             prog[P_INCUMBENT] = best
-    return status, best, design, nodes, lowest, work
+    return status, best, design, nodes, lowest, work, counts
+
+
+class Tally(NamedTuple):
+    """A stage's prune counts: the trees it ran, the groups handed to them in all (each tree's ``keep``), and their
+    counts summed (:data:`COUNT_NAMES`, a row a depth, the root's first)."""
+
+    trees: int
+    groups: int
+    counts: np.ndarray
+
+
+def tally(res: CoverSearch, groups: int) -> Optional[Tally]:
+    """One search's counts as a stage's tally, the search handed ``groups`` groups; None when no tree ran."""
+    counts = getattr(res, "counts", None)
+    return None if counts is None else Tally(1, int(groups), counts)
+
+
+def add_tally(a: Optional[Tally], b: Optional[Tally]) -> Optional[Tally]:
+    """The tally of two stages' trees: trees and groups added, counts added depth by depth (a pool of more units
+    has more depths); either None for none."""
+    if b is None:
+        return a
+    if a is None:
+        return b
+    rows = max(a.counts.shape[0], b.counts.shape[0])
+    counts = np.zeros((rows, _COLUMNS), dtype=np.int64)
+    counts[:a.counts.shape[0]] += a.counts
+    counts[:b.counts.shape[0]] += b.counts
+    return Tally(a.trees + b.trees, a.groups + b.groups, counts)
 
 
 def _check_budget(budget, rows: int):
@@ -1728,7 +1820,8 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
     bound is below ``best_up``, bounding every node by the volume algorithm from ``root``'s duals (``pi``,
     ``sigma``), at most ``iterations`` steps a node (``ITERATIONS`` when None), dropping groups by reduced cost at
     every node unless ``fix`` is False, and placing at most ``node_limit`` groups. Returns a
-    :class:`.cover.CoverSearch` with ``stage="volume"``. ``progress`` (:func:`.cover.new_progress`) receives the
+    :class:`.cover.CoverSearch` with ``stage="volume"`` and the tree's prune counts in ``counts`` (module docstring;
+    None when ``keep`` is empty and no tree runs). ``progress`` (:func:`.cover.new_progress`) receives the
     tree's counts while it runs and when it ends; the result does not depend on it. ``kappa`` (``PRICING_KAPPA``
     when None) sets how far the multipliers move between passes over every open group; it changes the time taken
     and nothing else, and 0 prices every group at every step. ``rel_gap`` and ``abs_gap`` prune against the
@@ -1806,13 +1899,14 @@ def search(pool, root, keep, k: int, best_up: float, node_limit: int, *, iterati
         else:
             path_budget = (True, np.ascontiguousarray(np.maximum(bud[0][keep], 0.0)), bud[1])
         if threads is None:
-            st, upper, pos, nodes, lowest, work = _tree(*args, max(int(PROGRESS_EVERY), 1), *tail, _NONE, _NONE,
-                                                        *rules, *path_budget, *_layout(mem.shape[1], n))[:6]
+            out = _tree(*args, max(int(PROGRESS_EVERY), 1), *tail, _NONE, _NONE, *rules, *path_budget,
+                        *_layout(mem.shape[1], n))
+            (st, upper, pos, nodes, lowest, work), counts = out[:6], out[11]
         else:
-            st, upper, pos, nodes, lowest, work = _rounds(threads, *args, *tail, rules, *path_budget)
+            st, upper, pos, nodes, lowest, work, counts = _rounds(threads, *args, *tail, rules, *path_budget)
         res = CoverSearch("node_limit" if st else "proved", keep[pos], float(upper),
                           float(min(cover.gap_target(float(upper), float(rel_gap), float(abs_gap)), lowest)),
-                          int(nodes), stage="volume", work=int(work))
+                          int(nodes), stage="volume", work=int(work), counts=counts)
     prog[cover.P_NODES] = float(res.nodes)
     prog[cover.P_TOTAL] = base + float(res.nodes)
     prog[cover.P_INCUMBENT] = res.upper

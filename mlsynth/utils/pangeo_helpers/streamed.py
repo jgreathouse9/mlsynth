@@ -386,7 +386,12 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
         logger.info("survivors: %d of %d groups at cutoff %.10g (start design %.10g), %.1f s", len(pool),
                     scorer.groups, float(cut), float(z_start), time.perf_counter() - t2)
     info = dict(search="off", search_nodes=0, search_start=None, start_upper=float(_up(z_start)), search_work=0,
-                count_split="off")
+                count_split="off", prune_counts={})
+
+    def count_prunes(stage: str, tally):
+        """Files a tree stage's prune counts under its name (:func:`.vtree.add_tally`)."""
+        if tally is not None:
+            info["prune_counts"][stage] = vtree.add_tally(info["prune_counts"].get(stage), tally)
     hit = np.searchsorted(pool.full_rows, start_full) if len(pool) else np.zeros(0, np.int64)
     start_in = bool(len(pool)) and bool(np.all(hit < len(pool))) and bool(
         np.all(pool.full_rows[np.minimum(hit, max(len(pool) - 1, 0))] == start_full))
@@ -420,6 +425,7 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
                 info["search_nodes"] += found["nodes"]
                 info["proof_work"] = found["work"]
                 info["search_work"] += found["work"]
+                count_prunes("proof", found["counts"])
                 info["second_search"] = found["stage"]
                 best_rows = np.asarray(found["rows"], dtype=np.int64)
                 if verbose:
@@ -437,6 +443,7 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
                     info["search_nodes"] += pm["nodes"]
                     info["popmusic_work"] = pm["work"]
                     info["search_work"] += pm["work"]
+                    count_prunes("popmusic", pm["counts"])
                     info.update(popmusic_start=float(pm["start_upper"]), popmusic_passes=pm["passes"],
                                 popmusic_subproblems=pm["subproblems"], popmusic_improved=pm["improved"],
                                 popmusic_nodes=pm["nodes"])
@@ -452,6 +459,7 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
                     info["search_nodes"] += cert["nodes"]
                     info["certify_work"] = cert["work"]
                     info["search_work"] += cert["work"]
+                    count_prunes("certify", cert["counts"])
                     info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"],
                                 certify_fitted=cert["fitted"])
                     best_rows = np.asarray(cert["rows"], dtype=np.int64)

@@ -2754,6 +2754,7 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
         best = np.asarray(res.rows, dtype=np.int64)
         best_up = sum((Fraction(float(pool.cost_up[j])) for j in best), Fraction(0))
     nodes, work, status, lower = int(res.nodes), int(res.work), res.status, float(res.lower)
+    counts = vtree.tally(res, keep_k.size)
     out = dict(count_split=decision, count_split_k_nodes=nodes, count_split_tail="none", count_split_tail_nodes=0,
                count_split_tail_bound=None, count_split_lp_seconds=0.0)
     if status != "proved":
@@ -2787,12 +2788,13 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
                 out["count_split_tail_nodes"] = int(tres.nodes)
                 nodes += int(tres.nodes)
                 work += int(tres.work)
+                counts = vtree.add_tally(counts, vtree.tally(tres, keep_t.size))
                 lower = min(lower, float(tres.lower))
                 status = tres.status
                 if tres.rows.size:
                     best = np.asarray(tres.rows, dtype=np.int64)
     out.update(search=status, rows=best, lower=lower, nodes=nodes, work=work, kept=int(keep_k.size),
-               stage=res.stage, seconds=time.perf_counter() - t)
+               stage=res.stage, seconds=time.perf_counter() - t, counts=counts)
     return out
 
 
@@ -2813,7 +2815,8 @@ def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int
     against at least k + 1, where the gate (:func:`_count_plan`) finds that the split can pay, and runs the two
     sides (:func:`_split_search`); elsewhere the proof runs unsplit. The result then also reports the gate's
     decision as ``count_split`` (``"off"`` when not asked for) and, after a split, the counts of
-    :func:`_split_search`."""
+    :func:`_split_search`. ``counts`` holds the tree's prune counts as a stage's tally (:func:`.vtree.tally`), both
+    sides' summed after a split."""
     t = time.perf_counter()
     work_limit = vtree.check_work_limit("work_limit", work_limit)
     cut = _cutoff(z_up, gap)
@@ -2827,7 +2830,8 @@ def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int
                        budget=(root.reduced_costs, root.bound))
     found = res.rows if res.rows.size else np.asarray(rows, dtype=np.int64)
     return dict(search=res.status, rows=found, lower=res.lower, nodes=res.nodes, work=int(res.work), kept=keep.size,
-                stage=res.stage, seconds=time.perf_counter() - t, count_split=plan[0])
+                stage=res.stage, seconds=time.perf_counter() - t, count_split=plan[0],
+                counts=vtree.tally(res, keep.size))
 
 
 def _fit_exponent(hist: Sequence[Tuple[float, Tuple[int, int]]], lefts: Tuple[int, Optional[int]],
@@ -2947,7 +2951,8 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     finished round proved, or the root bound), ``rounds``, ``fitted`` (the rounds run below a fitted cutoff),
     ``unfit`` (``"nodes"`` or ``"work"`` when the rounds ended because less was left of that budget than the last
     round used, else None), ``nodes``, ``work`` (the rounds' group visits), ``kept`` (the last round's groups),
-    ``stage="certify"`` and ``seconds``."""
+    ``stage="certify"``, ``seconds`` and ``counts``, the rounds' prune counts (:func:`.vtree.add_tally`; None when
+    no round ran a tree)."""
     t = time.perf_counter()
     work_limit = vtree.check_work_limit("work_limit", work_limit)
     wleft = None if work_limit is None else work_limit
@@ -2957,6 +2962,7 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     best_up = Fraction(z_up)
     lower = cutoff = L
     left, nodes, work, rounds, kept, i = int(node_limit), 0, 0, 0, 0, 1
+    counts = None
     hist: List[Tuple[float, Tuple[int, int]]] = []
     fitted, unfit = 0, None
     status = "node_limit"
@@ -2989,6 +2995,7 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
         nodes += int(res.nodes)
         left -= int(res.nodes)
         work += int(res.work)
+        counts = vtree.add_tally(counts, vtree.tally(res, keep.size))
         if wleft is not None:
             wleft -= int(res.work)
         kept = int(keep.size)
@@ -3008,7 +3015,7 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
             i += 1
     return dict(search=status, rows=best_rows, lower=_down(lower), cutoff=_down(cutoff), rounds=rounds,
                 fitted=fitted, unfit=unfit, nodes=nodes, work=work, kept=kept, stage="certify",
-                seconds=time.perf_counter() - t)
+                seconds=time.perf_counter() - t, counts=counts)
 
 
 logger = logging.getLogger(__name__)
@@ -3312,13 +3319,18 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
     count = min(len(pool), max(FIRST_MIN, FIRST_PER_UNIT * n))        # the first window: the first MIP's groups
     delta = float(np.partition(rc, count - 1)[count - 1])
     pos = {int(u): p for p, u in enumerate(idx)}
-    info = dict(search="off", search_nodes=0, search_start=None, search_work=0, count_split="off")
+    info = dict(search="off", search_nodes=0, search_start=None, search_work=0, count_split="off", prune_counts={})
     search_work, certify_work, popmusic_work = works
 
     def count_work(key: str, work: int):
         """Adds a tree stage's group visits to ``info[key]`` and to the total, ``search_work``."""
         info[key] = info.get(key, 0) + int(work)
         info["search_work"] += int(work)
+
+    def count_prunes(stage: str, tally):
+        """Adds a tree stage's prune counts to ``info["prune_counts"][stage]`` (:func:`.vtree.add_tally`)."""
+        if tally is not None:
+            info["prune_counts"][stage] = vtree.add_tally(info["prune_counts"].get(stage), tally)
 
     def split_report(found: dict):
         """The group-count split's decision and counts on the diagnostics, and its log line when it split."""
@@ -3368,6 +3380,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         pm = popmusic.improve(pool, root, k, max_size, rows_from, paths - paths.mean(axis=1, keepdims=True),
                               int(popmusic_node_limit), progress=progress, work_limit=popmusic_work)
         count_work("start_popmusic_work", pm["work"])
+        count_prunes("start_popmusic", pm["counts"])
         say("POPMUSIC on the proof's start: %.10g -> %.10g, %d passes, %d subproblems, %s nodes",
             float(pm["start_upper"]), float(pm["upper"]), pm["passes"], pm["subproblems"], f"{pm['nodes']:,}")
         info["search_nodes"] += pm["nodes"]
@@ -3412,6 +3425,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             pm = popmusic.improve(pool, root, k, max_size, rows_c, paths - paths.mean(axis=1, keepdims=True),
                                   int(popmusic_node_limit), progress=progress, work_limit=popmusic_work)
             count_work("popmusic_work", pm["work"])
+            count_prunes("popmusic", pm["counts"])
             say("POPMUSIC on the capped proof's design: %.10g -> %.10g, %d passes, %d subproblems, %s nodes",
                 float(pm["start_upper"]), float(pm["upper"]), pm["passes"], pm["subproblems"], f"{pm['nodes']:,}")
             info["search_nodes"] += pm["nodes"]
@@ -3423,6 +3437,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         cert = _certify(pool, root, k, max_size, z_c, rows_c, int(certify_node_limit), progress=progress, gap=gap,
                         work_limit=certify_work, threads=threads)
         count_work("certify_work", cert["work"])
+        count_prunes("certify", cert["counts"])
         say("certificate: %s, %d rounds, %s nodes, lower bound %.10g, %.2f s", cert["search"], cert["rounds"],
             f"{cert['nodes']:,}", float(cert["lower"]), cert["seconds"])
         info["search_nodes"] += cert["nodes"]
@@ -3483,6 +3498,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
                                  progress=progress, gap=gap, work_limit=search_work, threads=threads,
                                  count_split=count_split)
             count_work("proof_work", found["work"])
+            count_prunes("proof", found["counts"])
             say("proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s", start, float(z_from),
                 found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
             split_report(found)
@@ -3525,6 +3541,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
                                  progress=progress, gap=gap, work_limit=search_work, threads=threads,
                                  count_split=count_split)
             count_work("proof_work", found["work"])
+            count_prunes("proof", found["counts"])
             say("proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s", float(z_from),
                 found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
             split_report(found)

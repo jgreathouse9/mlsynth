@@ -25054,8 +25054,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-budgeted-two-word-child-list-reads-one-word"
-  find = "                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0)) & np.int64(rcp[j] < thr)\n"
-  replace = "                        m += np.int64((gm[j, 0] & ga0) == np.uint64(0)) & np.int64(rcp[j] < thr)\n"
+  find = "                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0)) & kb\n"
+  replace = "                        m += np.int64((gm[j, 0] & ga0) == np.uint64(0)) & kb\n"
   models = "under the path budget, a child's list on 65 to 128 units built from the first word's clash test alone"
 
   [[target.mutant]]
@@ -25078,8 +25078,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stage-is-not-named"
-  find = "                          int(nodes), stage=\"volume\", work=int(work))"
-  replace = "                          int(nodes))"
+  find = "                          int(nodes), stage=\"volume\", work=int(work), counts=counts)"
+  replace = "                          int(nodes), counts=counts)"
   models = "the tree's result not naming its stage, so the diagnostics cannot say which search proved the design"
 
   [[target.mutant]]
@@ -28277,7 +28277,7 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "the-table-never-cuts"
-  find = "dk):\n                        continue\n"
+  find = "dk):\n                        pr[dk, _TABLE] += inc\n                        continue\n"
   replace = "dk):\n                        pass\n"
   models = "the table filled and never consulted"
 
@@ -33553,8 +33553,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-child-scan-is-not-counted"
-  find = "            work += nopen[d]\n            m = 0\n"
-  replace = "            m = 0\n"
+  find = "            work += nopen[d]\n            pr[d + 1, _LISTED] += inc * nopen[d]\n"
+  replace = "            pr[d + 1, _LISTED] += inc * nopen[d]\n"
   models = "the parent's open groups scanned to build a child's list left out of the work, so a tree that fixes and filters deep does more than its count says"
 
   [[target.mutant]]
@@ -33589,8 +33589,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-work-is-not-reported"
-  find = "                          int(nodes), stage=\"volume\", work=int(work))\n"
-  replace = "                          int(nodes), stage=\"volume\")\n"
+  find = "                          int(nodes), stage=\"volume\", work=int(work), counts=counts)\n"
+  replace = "                          int(nodes), stage=\"volume\", counts=counts)\n"
   models = "the tree's work dropped from its result, so the stages above it cannot share a limit across trees"
 
   [[target.mutant]]
@@ -33693,8 +33693,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "threads-ignored"
-  find = "        if threads is None:\n            st, upper"
-  replace = "        if True:\n            st, upper"
+  find = "        if threads is None:\n            out = _tree("
+  replace = "        if True:\n            out = _tree("
   models = "the option validated and the serial tree run whatever it says"
 
   [[target.mutant]]
@@ -33729,13 +33729,13 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-list-ignores-the-budget"
-  find = "                        m += np.int64((gm[j, 0] & ga) == np.uint64(0)) & np.int64(rcp[j] < thr)\n"
+  find = "                        m += np.int64((gm[j, 0] & ga) == np.uint64(0)) & kb\n"
   replace = "                        m += np.int64((gm[j, 0] & ga) == np.uint64(0))\n"
   models = "the child list on one word of units built by the clash test alone, the budget computed and never applied to it"
 
   [[target.mutant]]
   id = "the-two-word-list-ignores-the-budget"
-  find = "                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0)) & np.int64(rcp[j] < thr)\n"
+  find = "                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0)) & kb\n"
   replace = "                        m += np.int64(((gm[j, 0] & ga0) | (gm[j, 1] & ga1)) == np.uint64(0))\n"
   models = "the child list on 65 to 128 units built by the clash test alone, the budget computed and never applied to it"
 
@@ -33747,7 +33747,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "no-skip"
-  find = "                rnew = rs[d] + rcp[a]\n                if _budget_low(Lr, rnew, d + 1) >= tgt:\n                    continue\n"
+  find = "                rnew = rs[d] + rcp[a]\n                if _budget_low(Lr, rnew, d + 1) >= tgt:\n                    pr[d + 1, _BUDGET] += inc\n                    continue\n"
   replace = "                rnew = rs[d] + rcp[a]\n"
   models = "a placement whose path alone reaches the target scanned for a child list that the budget then empties"
 
@@ -34234,8 +34234,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-the-proof-no-threads"
-  find = "work_limit=search_work, threads=threads,\n                                 count_split=count_split)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design"
-  replace = "work_limit=search_work,\n                                 count_split=count_split)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design"
+  find = "work_limit=search_work, threads=threads,\n                                 count_split=count_split)\n            count_work(\"proof_work\", found[\"work\"])\n            count_prunes(\"proof\", found[\"counts\"])\n            say(\"proof from the %s design"
+  replace = "work_limit=search_work,\n                                 count_split=count_split)\n            count_work(\"proof_work\", found[\"work\"])\n            count_prunes(\"proof\", found[\"counts\"])\n            say(\"proof from the %s design"
   models = "the option validated by the entry point and not handed to the proof"
 
   [[target.mutant]]
@@ -34324,8 +34324,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "certify-reports-no-work"
-  find = "        work += int(res.work)\n        if wleft is not None:\n"
-  replace = "        if wleft is not None:\n"
+  find = "        work += int(res.work)\n        counts = vtree.add_tally(counts, vtree.tally(res, keep.size))\n"
+  replace = "        counts = vtree.add_tally(counts, vtree.tally(res, keep.size))\n"
   models = "the rounds' work left out of the certificate's report"
 
   [[target.mutant]]
@@ -34336,8 +34336,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-the-proof-no-limit"
-  find = "                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design"
-  replace = "                                 progress=progress, gap=gap,\n                                 count_split=count_split)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design"
+  find = "                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split)\n            count_work(\"proof_work\", found[\"work\"])\n            count_prunes(\"proof\", found[\"counts\"])\n            say(\"proof from the %s design"
+  replace = "                                 progress=progress, gap=gap,\n                                 count_split=count_split)\n            count_work(\"proof_work\", found[\"work\"])\n            count_prunes(\"proof\", found[\"counts\"])\n            say(\"proof from the %s design"
   models = "solve_exact accepting search_work_limit and running the proof without it"
 
   [[target.mutant]]
@@ -34402,8 +34402,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "popmusic-reports-no-work"
-  find = "            work += int(res.work)\n            if wleft is not None:\n"
-  replace = "            if wleft is not None:\n"
+  find = "            work += int(res.work)\n            counts = vtree.add_tally(counts, vtree.tally(res, len(sub)))\n"
+  replace = "            counts = vtree.add_tally(counts, vtree.tally(res, len(sub)))\n"
   models = "POPMUSIC's work left out of its report"
 
 [[target]]
@@ -34522,8 +34522,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "streamed-total-misses-certify"
-  find = "                    info[\"search_work\"] += cert[\"work\"]\n                    info.update(certify_rounds"
-  replace = "                    info.update(certify_rounds"
+  find = "                    info[\"search_work\"] += cert[\"work\"]\n                    count_prunes(\"certify\", cert[\"counts\"])\n"
+  replace = "                    count_prunes(\"certify\", cert[\"counts\"])\n"
   models = "the streamed report's total missing the certificate's work"
 
 [[target]]

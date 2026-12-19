@@ -117,7 +117,7 @@ def test_a_capped_tree_returns_its_frontier_deepest_first():
     unit (the one the node branched on)."""
     pool, k, root, opt = _arm(5, 20)
     keep = np.arange(len(pool))
-    st, _, _, nodes, _, _, replayed, fdep, fpath, foff, fcand = _kernel(pool, root, keep, k, opt * 1.3, 7)
+    st, _, _, nodes, _, _, replayed, fdep, fpath, foff, fcand, _ = _kernel(pool, root, keep, k, opt * 1.3, 7)
     assert st == 1 and nodes == 7 and replayed == 0 and fdep.size > 0
     assert list(fdep) == sorted(fdep, reverse=True) and foff[-1] == fcand.size
     for q in range(fdep.size):
@@ -142,11 +142,11 @@ def test_a_task_replays_its_path_whatever_its_cap():
     pool, k, root, opt = _arm(5, 20)
     keep = np.arange(len(pool))
     out = _kernel(pool, root, keep, k, opt * 1.3, 40)
-    fdep, fpath, foff, fcand = out[7:]
+    fdep, fpath, foff, fcand = out[7:11]
     q = int(np.argmax(fdep))
     assert fdep[q] >= 2
     path, allow = fpath[q, :fdep[q]].copy(), fcand[foff[q]:foff[q + 1]].copy()
-    st, _, _, nodes, _, _, replayed, fd2, _, fo2, fc2 = _kernel(pool, root, keep, k, opt * 1.3, 1, path, allow)
+    st, _, _, nodes, _, _, replayed, fd2, _, fo2, fc2, _ = _kernel(pool, root, keep, k, opt * 1.3, 1, path, allow)
     assert replayed == fdep[q] and nodes == 1
     left = [tuple(fc2[fo2[i]:fo2[i + 1]]) for i in range(fd2.size) if fd2[i] == fdep[q]]
     assert st == 0 or left != [tuple(allow)]
@@ -158,10 +158,10 @@ def test_a_work_limit_spent_on_the_path_hands_the_task_back_whole():
     pool, k, root, opt = _arm(5, 20)
     keep = np.arange(len(pool))
     out = _kernel(pool, root, keep, k, opt * 1.3, 40)
-    fdep, fpath, foff, fcand = out[7:]
+    fdep, fpath, foff, fcand = out[7:11]
     q = int(np.argmax(fdep))
     path, allow = fpath[q, :fdep[q]].copy(), fcand[foff[q]:foff[q + 1]].copy()
-    st, _, _, nodes, _, work, replayed, fd2, fp2, fo2, fc2 = _kernel(pool, root, keep, k, opt * 1.3, 10**9, path,
+    st, _, _, nodes, _, work, replayed, fd2, fp2, fo2, fc2, _ = _kernel(pool, root, keep, k, opt * 1.3, 10**9, path,
                                                                      allow, work_limit=1)
     assert st == 1 and nodes == 0 and replayed == fdep[q] and work > 1
     assert list(fd2) == [fdep[q]] and np.array_equal(fp2[0, :fd2[0]], path)
@@ -182,7 +182,8 @@ def test_a_stopped_tasks_frontier_takes_its_place_in_the_queue(monkeypatch):
         for q, child in enumerate(new):
             fpath[q, :len(child)] = child
         return (1 if new else 0, a[8], _E, 1, np.inf, 1, 0, np.array([len(c) for c in new], dtype=np.int64), fpath,
-                np.arange(len(new) + 1, dtype=np.int64), np.arange(len(new), dtype=np.int64))
+                np.arange(len(new) + 1, dtype=np.int64), np.arange(len(new), dtype=np.int64),
+                np.zeros((a[4] // 2 + 3, len(vtree.COUNT_NAMES)), dtype=np.int64))   # no counts: a[4] is n
 
     _arm(5, 12)                                # built by the real tree, before the fake stands in for it
     monkeypatch.setattr(vtree, "_tree", fake)
@@ -198,7 +199,7 @@ def test_a_task_searches_its_saved_candidates_under_a_lower_bound():
     unit than the one its candidates were saved for; the candidates are searched all the same."""
     pool, k, root, opt = _arm(5, 20)
     keep = np.arange(len(pool))
-    st, best, _, _, _, _, _, fdep, fpath, foff, fcand = _kernel(pool, root, keep, k, opt * 1.3, 25)
+    st, best, _, _, _, _, _, fdep, fpath, foff, fcand, _ = _kernel(pool, root, keep, k, opt * 1.3, 25)
     assert st == 1
     tight = float(np.nextafter(opt, np.inf))
     for q in range(fdep.size):

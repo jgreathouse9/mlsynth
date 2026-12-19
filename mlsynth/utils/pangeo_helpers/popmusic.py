@@ -255,8 +255,10 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
 
     Returns ``rows`` (the design, int64), ``upper`` (its rigorous upper bound, a Fraction, at most the start's),
     ``start_upper``, ``passes`` (one a size), ``subproblems`` (trees run), ``skipped`` (clusters not searched again),
-    ``improved`` (covers taken), ``nodes``, ``work`` (the trees' group visits), ``seconds`` and ``trace``, one ``(dim, subproblems, improved, nodes)`` a
-    pass. ``progress`` (:func:`.cover.new_progress`) receives every tree's counts."""
+    ``improved`` (covers taken), ``nodes``, ``work`` (the trees' group visits), ``seconds``, ``trace``, one
+    ``(dim, subproblems, improved, nodes)`` a pass, and ``counts``, the trees' prune counts
+    (:func:`.vtree.add_tally`; None when no tree ran). ``progress`` (:func:`.cover.new_progress`) receives every
+    tree's counts."""
     t0 = time.perf_counter()
     if isinstance(node_limit, bool) or not isinstance(node_limit, (int, np.integer)) or node_limit < 0:
         raise MlsynthConfigError(f"POPMUSIC node_limit must be a non-negative integer; got {node_limit!r}.")
@@ -281,6 +283,7 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
     units = lambda j: [int(u) for u in pool.members[j] if u >= 0]  # noqa: E731
     left = int(node_limit)
     passes = subs = skipped = taken = nodes = work = 0
+    counts = None
     more = lambda: left > 0 and (wleft is None or wleft > 0)  # noqa: E731
     dim = alpha
     trace = []
@@ -313,6 +316,7 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
             nodes += int(res.nodes)
             left -= int(res.nodes)
             work += int(res.work)
+            counts = vtree.add_tally(counts, vtree.tally(res, len(sub)))
             if wleft is not None:
                 wleft -= int(res.work)
             new = [int(j) for j in srows[res.rows]]
@@ -330,4 +334,4 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
         dim += delta
     return dict(rows=np.asarray(design, dtype=np.int64), upper=_upper(pool, design), start_upper=start,
                 passes=passes, subproblems=subs, skipped=skipped, improved=taken, nodes=nodes, work=work,
-                seconds=time.perf_counter() - t0, trace=trace)
+                seconds=time.perf_counter() - t0, trace=trace, counts=counts)

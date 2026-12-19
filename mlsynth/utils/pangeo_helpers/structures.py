@@ -18,7 +18,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...config_models import DesignResult
-from ...exceptions import MlsynthDataError
+from ...exceptions import MlsynthConfigError, MlsynthDataError
 
 
 class PangeoNoDesignError(MlsynthDataError):
@@ -172,6 +172,151 @@ class ArmDesign:
     estimand: Optional[str] = None
 
 
+#: The stages of the exact path that run the volume tree, in the order they run, as :class:`PruneCounts` names them.
+PRUNE_STAGES = ("proof", "start_popmusic", "popmusic", "certify")
+
+
+@dataclass(frozen=True)
+class TreeCounts:
+    """What one stage's volume trees (:func:`.vtree.search`) cut, rule by rule, at each depth.
+
+    Every rule the tree prunes by is a test on a node or a group, so each is counted exactly. A node the trees place
+    is counted once, at its depth (a group placed at depth d makes a node at depth d + 1; the root is at 0), under
+    the first of these that holds, in the order the tree tests them:
+
+    - ``designs``: its group covers the units left, a design; ``short_covers`` when the design would have fewer
+      groups than the arm's least count, k;
+    - ``table``: the covered-set table rules it out, an earlier node having covered the same units in as many
+      groups for no more;
+    - ``budget``: the path budget rules it out, the root's bound and the path's positive reduced costs reaching the
+      target;
+    - ``empty``: no group is left for its list (none fits, or the budget ruled out every one that fits);
+    - ``at_parent``: its Lagrangian bound reaches the target at the multipliers it starts from, its parent's
+      (the root LP's at the root), before any volume step; ``after_steps``: after the volume steps;
+    - ``stranded``: after its reduced-cost fixing, a unit left is in no open group;
+    - ``branched``: none of these, so it lists its children.
+
+    The first nine counts at a depth therefore add up to the nodes there, and over every depth to ``placed`` plus
+    the trees' roots. The groups, in group visits: ``listed`` the open groups scanned to build a node's list (its
+    parent's), ``ruled_out`` those of them the path budget dropped (tested before whether the group fits, as the
+    tree tests them), ``open`` the groups open when a node is bounded, ``fixed`` those its reduced-cost fixing
+    dropped. A node a task of the round schedule replays (``search_threads``) is counted once, by the task that
+    first placed or bounded it, so the counts are the same for every thread count.
+
+    Attributes
+    ----------
+    trees : int
+        Trees the stage ran (POPMUSIC runs one a subproblem, the certificate one a round).
+    groups : int
+        Groups handed to the trees, summed over them: the groups each tree started from, those the root's reduced
+        costs could not rule out under its target.
+    designs, short_covers, table, budget, empty, at_parent, after_steps, stranded, branched : tuple of int
+        The nodes each rule settled, one count a depth from the root to the deepest depth any count reached.
+    listed, ruled_out, open, fixed : tuple of int
+        The groups, one count a depth.
+    """
+
+    trees: int
+    groups: int
+    designs: Tuple[int, ...]
+    short_covers: Tuple[int, ...]
+    table: Tuple[int, ...]
+    budget: Tuple[int, ...]
+    empty: Tuple[int, ...]
+    at_parent: Tuple[int, ...]
+    after_steps: Tuple[int, ...]
+    stranded: Tuple[int, ...]
+    branched: Tuple[int, ...]
+    listed: Tuple[int, ...]
+    ruled_out: Tuple[int, ...]
+    open: Tuple[int, ...]
+    fixed: Tuple[int, ...]
+
+    @classmethod
+    def from_tally(cls, tally) -> "TreeCounts":
+        """From a stage's tally (:class:`.vtree.Tally`): its trees, its groups and its counts, an array of
+        non-negative integers with a row a depth and a column each of :data:`.vtree.COUNT_NAMES`."""
+        from .vtree import COUNT_NAMES
+
+        trees, groups, counts = tally
+        counts = np.asarray(counts)
+        if counts.ndim != 2 or counts.shape[1] != len(COUNT_NAMES):
+            raise MlsynthConfigError(f"prune counts need a row a depth and {len(COUNT_NAMES)} columns; got shape "
+                                     f"{counts.shape}.")
+        if not np.issubdtype(counts.dtype, np.integer):
+            raise MlsynthConfigError(f"prune counts must be integers; got dtype {counts.dtype}.")
+        if (counts < 0).any():
+            raise MlsynthConfigError("prune counts must not be negative.")
+        for name, value in (("trees", trees), ("groups", groups)):
+            if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)) or value < 0:
+                raise MlsynthConfigError(f"a stage's {name} must be a non-negative integer; got {value!r}.")
+        used = np.flatnonzero(counts.any(axis=1))
+        rows = counts[:int(used[-1]) + 1] if used.size else counts[:1]
+        return cls(trees=int(trees), groups=int(groups),
+                   **{name: tuple(int(x) for x in rows[:, c]) for c, name in enumerate(COUNT_NAMES)})
+
+    @property
+    def placed(self) -> int:
+        """The nodes the trees placed: every node counted, less the trees' roots."""
+        from .vtree import COUNT_NAMES, OUTCOMES
+
+        return sum(sum(getattr(self, name)) for name in COUNT_NAMES[:OUTCOMES]) - self.trees
+
+    def totals(self) -> Dict[str, int]:
+        """Each count summed over the depths, by name."""
+        from .vtree import COUNT_NAMES
+
+        return {name: sum(getattr(self, name)) for name in COUNT_NAMES}
+
+    def shares(self) -> Dict[str, float]:
+        """Each node rule's share of the nodes counted (the roots among them), and each group rule's share of the
+        groups it is tested on: ``ruled_out`` of ``listed`` and ``fixed`` of ``open``. NaN where nothing was
+        counted to share."""
+        from .vtree import COUNT_NAMES, OUTCOMES
+
+        tot = self.totals()
+        nodes = sum(tot[name] for name in COUNT_NAMES[:OUTCOMES])
+        share = lambda a, b: a / b if b else float("nan")  # noqa: E731
+        out = {name: share(tot[name], nodes) for name in COUNT_NAMES[:OUTCOMES]}
+        out["ruled_out"] = share(tot["ruled_out"], tot["listed"])
+        out["fixed"] = share(tot["fixed"], tot["open"])
+        return out
+
+
+@dataclass(frozen=True)
+class PruneCounts:
+    """What each stage of an arm's exact path cut in its volume trees (:class:`TreeCounts`), a stage None when it
+    ran no tree. The groups the root's bound rules out before any tree are on the report: ``columns_scored``
+    groups in all, ``columns_solved`` in the last search.
+
+    Attributes
+    ----------
+    proof : TreeCounts or None
+        The proof from the start design (both sides of a group-count split).
+    start_popmusic : TreeCounts or None
+        POPMUSIC on the proof's start.
+    popmusic : TreeCounts or None
+        POPMUSIC on a capped proof's design.
+    certify : TreeCounts or None
+        The certificate's rounds.
+    """
+
+    proof: Optional[TreeCounts] = None
+    start_popmusic: Optional[TreeCounts] = None
+    popmusic: Optional[TreeCounts] = None
+    certify: Optional[TreeCounts] = None
+
+    @classmethod
+    def from_stages(cls, stages: Optional[Dict[str, Any]]) -> Optional["PruneCounts"]:
+        """From the stages' tallies by name (the diagnostics' ``prune_counts``); None when no stage ran a tree."""
+        if not stages:
+            return None
+        unknown = sorted(set(stages) - set(PRUNE_STAGES))
+        if unknown:
+            raise MlsynthConfigError(f"prune counts name a stage of {PRUNE_STAGES}; got {unknown}.")
+        return cls(**{name: TreeCounts.from_tally(tally) for name, tally in stages.items()})
+
+
 @dataclass(frozen=True)
 class MipSolveReport:
     """How one arm's exact-cover MIP was solved.
@@ -250,6 +395,9 @@ class MipSolveReport:
         the proof searched designs of exactly k groups and of at least k + 1 apart, ``"k_side"`` when only the
         first could beat the cutoff, ``"no_effect"`` or ``"no_gain"`` when the gate left the proof unsplit, and
         ``"off"`` when the option was off or no proof ran; None when the design did not come from :mod:`.columns`.
+    prune_counts : PruneCounts or None
+        What each volume-tree stage's rules cut, by rule and depth (:class:`PruneCounts`); None when no such stage
+        ran a tree.
     """
 
     backend: str
@@ -273,6 +421,7 @@ class MipSolveReport:
     noise_se: Optional[float] = None
     noise_gap: Optional[float] = None
     count_split: Optional[str] = None
+    prune_counts: Optional[PruneCounts] = None
 
     @classmethod
     def from_diagnostics(cls, d: Dict[str, Any]) -> "MipSolveReport":
@@ -296,6 +445,7 @@ class MipSolveReport:
             noise_se=d.get("noise_se"),
             noise_gap=d.get("noise_gap"),
             count_split=d.get("count_split"),
+            prune_counts=PruneCounts.from_stages(d.get("prune_counts")),
         )
 
 
