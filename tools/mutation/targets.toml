@@ -27191,8 +27191,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-strata-method-not-reported"
-  find = "excluded_units=[], strata_method=diag[\"strata_method\"])"
-  replace = "excluded_units=[], strata_method=\"kmeans\")"
+  find = "excluded_units=[], strata_method=diag[\"strata_method\"],"
+  replace = "excluded_units=[], strata_method=\"kmeans\","
   models = "the streamed diagnostics naming the wrong strata"
 
   [[target.mutant]]
@@ -32167,8 +32167,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-streamed-root-drops-the-gap"
-  find = "                    verbose=verbose, borders=borders, spend_gap=spend_gap)\n                A = _strata.affinity("
-  replace = "                    verbose=verbose, borders=borders, spend_gap=None)\n                A = _strata.affinity("
+  find = "                    verbose=verbose, borders=borders, spend_gap=spend_gap)\n            if streaming and max_stratum_size is None"
+  replace = "                    verbose=verbose, borders=borders, spend_gap=None)\n            if streaming and max_stratum_size is None"
   models = "the streamed search past the column limit prepared without the gap"
 
   [[target.mutant]]
@@ -38159,6 +38159,174 @@ timeout = 600.0
   find = "                info.update({key: v for key, v in found.items() if key.startswith(\"count_split\")})\n"
   replace = "                pass\n"
   models = "the streamed proof's decision kept off its diagnostics, so an arm past the column limit reports its split off"
+
+[[target]]
+name = "pangeo-side-means"
+module-path = "mlsynth/utils/pangeo_helpers/side_means.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_side_means.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "verbose-leaves-the-callers-level"
+  find = "        logger.setLevel(logging.INFO)\n"
+  replace = "        pass\n"
+  models = "verbose on under a logger level that drops INFO (none set, or above INFO), so the stages are not logged"
+
+  [[target.mutant]]
+  id = "the-box-measured-from-the-far-face"
+  find = "        if x < lo[node, c]:\n            g = lo[node, c] - x\n"
+  replace = "        if x < lo[node, c]:\n            g = hi[node, c] - x\n"
+  models = "the distance to a node's box measured to its far face, which is no lower bound, so a node holding a nearer set is skipped"
+
+  [[target.mutant]]
+  id = "the-search-keeps-overlapping-sets"
+  find = "                        if hit:\n                            continue\n"
+  replace = "                        if False:\n                            continue\n"
+  models = "a set sharing a market with the query kept on its list, so a candidate group repeats a market"
+
+  [[target.mutant]]
+  id = "the-list-inserted-out-of-order"
+  find = "                            while i > 0 and bd[i - 1] > d:\n"
+  replace = "                            while i > 0 and bd[i - 1] < d:\n"
+  models = "a nearer set inserted below a farther one, so the list is not the k nearest in ascending order"
+
+  [[target.mutant]]
+  id = "the-distance-on-the-tree-coordinates-only"
+  find = "                        for c in range(dim):\n                            x = q[c] - Pp[ii, c]\n"
+  replace = "                        for c in range(r):\n                            x = q[c] - Pp[ii, c]\n"
+  models = "a leaf's sets ranked on the tree's coordinates alone, not on every coordinate, so the lists are not the nearest sets"
+
+  [[target.mutant]]
+  id = "the-coordinates-ignore-unit-weights"
+  find = "        P[ok] += u[m, None] * C[m]\n"
+  replace = "        P[ok] += C[m]\n"
+  models = "a set's coordinates an unweighted sum over a weighted count, not its members' unit-weighted mean, so the distances are not the costs"
+
+  [[target.mutant]]
+  id = "the-coordinates-drop-a-direction"
+  find = "        d = int(np.count_nonzero(sv > sv[0] * 1e-13))\n"
+  replace = "        d = max(int(np.count_nonzero(sv > sv[0] * 1e-13)) - 1, 1)\n"
+  models = "the last direction of positive singular value dropped, so a distance along it is lost"
+
+  [[target.mutant]]
+  id = "the-rank-misses-a-place"
+  find = "            r -= B[n - 1 - members[j, i], m - i]\n"
+  replace = "            r -= B[n - 1 - members[j, i], m - i - 1]\n"
+  models = "a group's rank formed from the wrong binomial, so its row is not its column_index"
+
+  [[target.mutant]]
+  id = "the-pairs-not-first"
+  find = "    for m in range(3, width + 1):\n        offset[m] = offset[m - 1] + comb(n, m - 1)\n"
+  replace = "    for m in range(2, width + 1):\n        offset[m] = offset[m - 1] + comb(n, m - 1)\n"
+  models = "every group's row shifted past n rows, not the pool's pairs first"
+
+  [[target.mutant]]
+  id = "the-halves-not-the-scorers"
+  find = "    return o[8], o[9], o[10], np.asarray(o[11], dtype=np.int32)\n"
+  replace = "    return o[8], o[9], o[10], np.zeros(o[8].shape[0], dtype=np.int32)\n"
+  models = "the scorer's chosen split not carried to the pool, so a group of the start carries halves the cost was not taken on"
+
+  [[target.mutant]]
+  id = "the-borders-taken-for-the-identity"
+  find = "    return objective in _OBJECTIVES and borders is None and spend_gap is None\n"
+  replace = "    return objective in _OBJECTIVES and spend_gap is None\n"
+  models = "the start used with borders, where the scorer admits only some splits and a group's cost is not its halves' mean distance"
+
+  [[target.mutant]]
+  id = "popmusic-never-runs"
+  find = "        if design.size and pm_nodes > 0:\n"
+  replace = "        if design.size and pm_nodes < 0:\n"
+  models = "POPMUSIC skipped on the capped search's design, so the fallback starts from a design POPMUSIC would lower"
+
+  [[target.mutant]]
+  id = "popmusic-after-the-greedy-start"
+  find = "    if not design.size:\n        # The windows hold no design"
+  replace = "    if True:\n        # The windows hold no design"
+  models = "the capped search and POPMUSIC run after the greedy start's design too, spending their time where the windows held a design"
+
+  [[target.mutant]]
+  id = "popmusic-design-discarded"
+  find = "            design, pm_spent = np.asarray(pm[\"rows\"], dtype=np.int64), int(pm[\"nodes\"])\n"
+  replace = "            pm_spent = int(pm[\"nodes\"])\n"
+  models = "POPMUSIC's lower design dropped, the capped search's kept"
+
+  [[target.mutant]]
+  id = "the-capped-search-uncapped"
+  find = "np.arange(len(pool)), k, Q, np.inf, cover.START_NODE_LIMIT)\n"
+  replace = "np.arange(len(pool)), k, Q, np.inf, cover.SEARCH_NODE_LIMIT)\n"
+  models = "the fallback's search over every candidate group run to the proof's budget, not the start's cap"
+
+  [[target.mutant]]
+  id = "popmusic-on-uncentred-paths"
+  find = "            pm = popmusic.improve(pool, sroot, k, Q, design, paths - paths.mean(axis=1, keepdims=True), pm_nodes,\n"
+  replace = "            pm = popmusic.improve(pool, sroot, k, Q, design, paths, pm_nodes,\n"
+  models = "POPMUSIC's clusters taken on the paths' levels, not on the paths centred over time as the streamed search's are"
+
+  [[target.mutant]]
+  id = "popmusic-without-its-work-limit"
+  find = "                                  work_limit=pm_work)\n"
+  replace = "                                  work_limit=None)\n"
+  models = "the config's popmusic_work_limit not applied to the start's POPMUSIC"
+
+  [[target.mutant]]
+  id = "the-capped-searchs-nodes-not-counted"
+  find = "        design, found_by, nodes = res.rows, \"capped_search\", nodes + int(res.nodes)\n"
+  replace = "        design, found_by, nodes = res.rows, \"capped_search\", nodes\n"
+  models = "the capped search's nodes left out of the report's search_nodes"
+
+  [[target.mutant]]
+  id = "an-empty-search-taken-for-a-design"
+  find = "    if not design.size:\n        if verbose:\n"
+  replace = "    if False:\n        if verbose:\n"
+  models = "a search that finds no design reported as an empty design, not as None for the strata's start"
+
+  [[target.mutant]]
+  id = "the-empty-start-not-logged"
+  find = "logger.info(\"side-means start: no design over the candidate groups"
+  replace = "logger.debug(\"side-means start: no design over the candidate groups"
+  models = "a start that finds no design leaves no line at INFO with verbose on, so the caller cannot see why the arm fell back to the strata"
+
+[[target]]
+name = "pangeo-side-means-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_side_means.py -q -p no:cacheprovider -x -W ignore -k \"limit or identity or fall or stratum or hands\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-start-without-the-configs-popmusic-budget"
+  find = "                    None if uw is None else np.asarray(uw, dtype=float)[ia], popmusic_node_limit=popmusic_node_limit,\n"
+  replace = "                    None if uw is None else np.asarray(uw, dtype=float)[ia], popmusic_node_limit=None,\n"
+  models = "the config's popmusic_node_limit not passed to the start, so its POPMUSIC runs to the default budget"
+
+  [[target.mutant]]
+  id = "the-start-under-a-stratum-size"
+  find = "            if streaming and max_stratum_size is None and _side_means.applies(objective, borders, spend_gap):\n"
+  replace = "            if streaming and _side_means.applies(objective, borders, spend_gap):\n"
+  models = "the side-means start run where max_stratum_size asks for automatic strata of that size"
+
+  [[target.mutant]]
+  id = "the-affinity-formed-for-every-start"
+  find = "                prepared = _streamed.prepare(\n                    idx, Y[:, e_idx], max_supergeo_size, min_pairs=cell_min_pairs, objective=objective,\n                    weights=weights, cov=cov, cov_scales=cov_scales, cov_weights=cov_w, unit_weights=uw,\n                    verbose=verbose, borders=borders, spend_gap=spend_gap)\n"
+  replace = "                prepared = _streamed.prepare(\n                    idx, Y[:, e_idx], max_supergeo_size, min_pairs=cell_min_pairs, objective=objective,\n                    weights=weights, cov=cov, cov_scales=cov_scales, cov_weights=cov_w, unit_weights=uw,\n                    verbose=verbose, borders=borders, spend_gap=spend_gap)\n                A = _strata.affinity(prepared.root.primal_members, prepared.root.primal_x, int(idx.size))\n"
+  models = "the root LP's affinity formed for every streamed arm, not only where the strata start it (invariant 12)"
+
+  [[target.mutant]]
+  id = "the-empty-start-kept"
+  find = "            if start is None:\n                if streaming:\n"
+  replace = "            if start is None and not streaming:\n                if streaming:\n"
+  models = "a side-means start that finds no design not replaced by the strata's, so the streamed search starts from none"
+
+  [[target.mutant]]
+  id = "the-start-not-reported"
+  find = "            if f\"arm {arm!r}\" in start_reports:\n                start_designs[arm] = start_reports.pop(f\"arm {arm!r}\")\n"
+  replace = "            if False:\n                start_designs[arm] = start_reports.pop(f\"arm {arm!r}\")\n"
+  models = "the arm's side-means start left off results.start_designs"
+
+  [[target.mutant]]
+  id = "the-start-method-not-reported"
+  find = "                             start_method=diag[\"start_method\"])\n"
+  replace = "                             start_method=\"automatic_strata\")\n"
+  models = "the streamed diagnostics report the strata's start where the side-means start ran"
 
 [[target]]
 name = "pangeo-blank-window"
