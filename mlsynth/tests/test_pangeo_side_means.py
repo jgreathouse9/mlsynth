@@ -475,6 +475,22 @@ def test_the_start_is_silent_by_default_and_logs_its_stages_when_verbose(caplog)
     assert "side-means start" in text and "nearest sets" in text and "candidate groups" in text
 
 
+@pytest.mark.parametrize("level", [logging.NOTSET, logging.WARNING])
+def test_verbose_logs_its_stages_when_the_callers_logger_level_would_drop_them(caplog, level):
+    # The caller set no level (NOTSET: the root's WARNING applies) or one above INFO; verbose still logs.
+    n = 11
+    Y = _paths(6, n, T=12)
+    old = sm.logger.level
+    sm.logger.setLevel(level)
+    try:
+        sm.start(_prepared(Y, n), strata.cost_rows(Y, "ss_res"), Y, verbose=True)
+        assert sm.logger.level == logging.INFO
+    finally:
+        sm.logger.setLevel(old)
+    text = "\n".join(r.getMessage() for r in caplog.records if r.name == sm.logger.name)
+    assert "side-means start" in text and "candidate groups" in text
+
+
 def test_the_start_refuses_rows_of_another_arm():
     n = 8
     Y = _paths(1, n)

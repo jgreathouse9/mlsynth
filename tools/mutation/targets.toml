@@ -38167,6 +38167,12 @@ test-command = "python -m pytest mlsynth/tests/test_pangeo_side_means.py -q -p n
 timeout = 900.0
 
   [[target.mutant]]
+  id = "verbose-leaves-the-callers-level"
+  find = "        logger.setLevel(logging.INFO)\n"
+  replace = "        pass\n"
+  models = "verbose on under a logger level that drops INFO (none set, or above INFO), so the stages are not logged"
+
+  [[target.mutant]]
   id = "the-box-measured-from-the-far-face"
   find = "        if x < lo[node, c]:\n            g = lo[node, c] - x\n"
   replace = "        if x < lo[node, c]:\n            g = hi[node, c] - x\n"
