@@ -1,0 +1,719 @@
+"""The set join: the streamed path's passes over every group, answered from the sets' mean rows.
+
+Past the column limit, :mod:`.streamed` reads every group of 2 to 2Q markets once per pass: the root LP's seed and
+each of its pricing rounds keep the few groups of least cost or most negative reduced cost, the bound's pass sums the
+negative reduced costs, and the survivors are the groups of reduced cost below a threshold. At 60 markets and Q = 3
+that is 56,048,997 groups a pass. Each pass asks for the groups below a line, and under ``ss_res`` the line is a
+distance.
+
+The identity. With unit weights, a group's cost is the least, over its splits into halves A and B of at most Q
+markets, of :math:`\\| m_A - m_B \\|^2`, the squared distance between the halves' mean rows of the cost
+(:mod:`.side_means`, whose principal coordinates carry every such distance). At duals :math:`\\pi, \\sigma` a group's
+reduced cost is its cost less :math:`\\sigma + \\pi(G)`, and :math:`\\pi(G) = \\pi(A) + \\pi(B)`. So a group has reduced
+cost at most :math:`\\theta` exactly when one of its splits has
+
+.. math::
+
+   \\| m_A - m_B \\|^2 \\;\\le\\; \\theta + \\sigma + w(A) + w(B), \\qquad w(S) = \\pi(S):
+
+a range join over the sets of 1 to Q markets under a power distance (each set a point with a weight). Pricing asks
+for the keep least values :math:`\\| m_A - m_B \\|^2 - w(A) - w(B)` instead, a nearest-pair query under the same
+distance.
+
+The join. One k-d tree per set size (:func:`.side_means.set_geometry`, shared with the side-means start) and a
+dual-tree walk over pairs of nodes (Gray and Moore, "N-body problems in statistical learning", NIPS 13, 2001,
+section 3): a pair of nodes is skipped when the squared distance between their boxes, less the largest weight in each
+node, exceeds the line. The box distance sums, over the tree's coordinates alone, terms each no larger than the
+corresponding term between any two of their sets, so it is a lower bound on every pair's distance (Friedman, Bentley
+and Finkel, ACM Trans. Math. Softw. 3 (1977) 209-226, p. 217, eqs. 14-15), and in floating point too: rounding is
+monotone, and a sum of fewer nonnegative terms is no larger. Within a pair of leaves each set is first tested
+against the other leaf's box, and the other leaf's sets are taken by weight, largest first (:func:`_leaf_order`), so
+the walk stops at the first set whose line falls below that box distance. Pricing walks nearest pair first and holds
+the keep least values found; its bar, the keep-th held value, prunes like the line (:func:`_topk`).
+
+What the join returns is a superset: each union of a disjoint pair within the line, named by its place in the
+enumeration (:func:`.columns.column_index`, formed from the two sets' members by the combinatorial number system,
+:func:`_place`, so the masks can span any number of words), deduplicated in enumeration order. Every one of them is
+then scored by the pass's own kernel, and kept, summed or ranked by the pass's own rule. So the join decides which
+groups are read, never a value: the root LP, its bound, the counts and the survivors are the pass's to the last bit.
+
+The margin. The join must not lose a group the pass keeps, so its line carries a margin that covers every rounding
+between the panel and its comparison (CLAUDE.md invariant 9), bounded from the magnitudes of the data before they
+are centred: a large shared factor cancels in the coordinates but not in their rounding. :class:`Bounds` gives it,
+with :math:`\\gamma_k = k u / (1 - k u)` (Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed., 2002,
+Lemma 3.1 and eq. 3.4 on p. 63) for every sum and product. For every split (A, B) of a group, with c its exact cost
+and :math:`\\tilde d` the distance the join computes,
+
+.. math::
+
+   \\tilde d \\le c + F_{\\mathrm{fwd}}, \\qquad \\tilde d \\ge c - F_{\\mathrm{rev}},
+
+and the scorer's computed cost and lower bound of a split lie within :math:`W_{sc}` of its exact cost. The first,
+with the rounding of the line and of the scorer's rigorous reduced cost, gives the collection's margin; both give
+pricing's, since its bar is a value it holds and every value in the pass's keep least lies within twice the margin of
+it (:meth:`Bounds.price`). The tests check both inequalities against exact rational arithmetic on panels built to
+break them: without the margin, every group at its own threshold is lost on the panels with a shared factor of 1e8.
+
+The largest cost. The seed's pass also reports the largest cost of any group, which sets the LP's cost scale. A
+group of m >= 3 markets costs at most 3/4 of its largest pair: averaged over the splits of one shape (p, q), the cost
+is :math:`m / (2pq)` times the mean of the group's pairwise costs (the variance of a mean drawn without replacement,
+Cochran, Sampling Techniques, 3rd ed., 1977, Theorem 2.2), and :math:`m / (2pq) \\le 3/4` for m >= 3. So the largest
+cost is the largest pair's whenever the margin separates the two (:func:`largest_cost`); otherwise the pass runs.
+
+Where it applies (:func:`applies`): ``ss_res`` with no period weights, covariates, unit weights other than one,
+borders or spend gap, and rows with at least one principal direction. Elsewhere, and where a join would hold more
+than :data:`JOIN_LIMIT` candidates, the pass runs.
+"""
+from __future__ import annotations
+
+import math
+from itertools import combinations
+from typing import Optional
+
+import numpy as np
+
+from ...exceptions import MlsynthConfigError, MlsynthDataError
+from . import side_means as sm, strata
+
+try:  # numba is the optional ``fast`` extra; without it the same code runs as Python
+    from numba import njit
+except ImportError:  # pragma: no cover - the suite runs with numba installed
+    def njit(*args, **kwargs):
+        if args and callable(args[0]):
+            return args[0]
+        return lambda f: f
+
+#: Compiled code is cached on disk only under this module name (see :mod:`.columns`).
+CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.set_join"
+_CACHE = __name__ == CANONICAL_NAME
+
+#: The most candidate pairs one join holds before the pass takes its work back (each is three 64-bit integers).
+JOIN_LIMIT = 1 << 23
+#: The candidates a join's first buffers hold; a join that finds more within the limit runs again into buffers of
+#: the size it found.
+FIRST_CAP = 1 << 20
+
+_U = 2.0 ** -53
+#: Every bound quantity below is a sum, product or square root of at most 1e9 nonnegative doubles along any one chain,
+#: so its relative rounding is below gamma_{1e9} < 1.2e-7 (Higham, Lemma 3.1); each is inflated by this factor.
+_INF = 1.0 + 1e-6
+
+
+def _gam(k: int) -> float:
+    return k * _U / (1.0 - k * _U)
+
+
+def applies(objective: str, weights, cov, unit_weights, borders, spend_gap) -> bool:
+    """Whether a group's cost is the least distance between its halves' plain mean rows, over every split: ``ss_res``
+    with no period weights, covariates, borders or spend gap, and unit weights absent or all one."""
+    plain = unit_weights is None or bool(np.all(np.asarray(unit_weights, dtype=float) == 1.0))
+    return (objective == "ss_res" and weights is None and cov is None and plain and borders is None
+            and spend_gap is None)
+
+
+def _binom(n: int, kmax: int) -> np.ndarray:
+    """C(a, b) for a <= n and b <= kmax, as int64: a group's place needs no b above its size, at most 2Q."""
+    B = np.zeros((n + 1, kmax + 1), np.int64)
+    for a in range(n + 1):
+        for b in range(min(a, kmax) + 1):
+            B[a, b] = math.comb(a, b)
+    return B
+
+
+# ------------------------------------------------------------------------------------------------- the margin
+
+class Bounds:
+    """The constants of the join's margin for one arm (none depends on the duals), from the exact arrays the
+    coordinates are computed from: the rows ``X`` (:func:`.strata.cost_rows`), their centring ``Xc``, the kept
+    singular vectors ``V`` and the markets' coordinates ``C`` (:func:`.side_means.principal_rows`).
+
+    The forward error. The difference of two sets' coordinates is ``(H g) V + Delta``, with ``H g`` the exact
+    level-removed gap of the split and ``||Delta|| <= d_err``: each market's level is computed with error at most
+    gamma_{T+1} mean|y| and enters along ``1' V``; the centring's two subtractions err by u |X| and u |Xc|; the product
+    ``Xc V`` by gamma_T |Xc| |V| (Higham, eq. 3.4) and a set's mean by gamma_Q max ||C_i||. With ``dev`` an upper bound
+    on ``||V'V - I||_F`` (so sigma_max(V)^2 <= 1 + dev), and g = gamma_{d+3} for the computed squared distance,
+
+        d~ <= (1 + g)(sigma_max sqrt(c) + d_err)^2 <= c + (g + (1 + g) dev) cmax + (1 + g)(2 s_V sqrt(cmax) d_err
+        + d_err^2) = c + f_fwd,
+
+    cmax bounding every split's exact cost (the largest pair's upper bound: a split's cost is the squared distance
+    of two convex combinations of the markets' rows).
+
+    The reverse error. ``Xc_i = (Xc_i V) V' + R_i`` for any V, with ``R_i`` holding the dropped directions and V's
+    departure from orthonormality, bounded from its computed value and that value's rounding: sqrt(c) <= s_V
+    (||dP|| + Z) + a, so d~ >= c - f_rev with f_rev = (g + dev) cmax + 2 sqrt(cmax)(a + s_V Z).
+
+    The scorer's error. :func:`.columns._lo_at` and :func:`.columns._up_at` give a split of computed cost s the bounds
+    lo <= c <= up; in real arithmetic up - lo <= 2 g_s s / (1 - g_s^2) + 2 e_s / (1 - g_s) + e_mu + 4 e_r a_s + e_r^2,
+    a_s = sqrt((s + e_s) / (1 - g_s)), each term nondecreasing in s, e_r and e_mu, plus the rounding of the two
+    evaluations (32 u (a_s + e_r)^2 + 8 eta); ``w_sc`` is that at the largest s and the largest e_r and e_mu any split
+    can have."""
+
+    def __init__(self, Y, X, Xc, V, C, Q, consts, pair_up):
+        n, T = Y.shape
+        self.Q = int(Q)
+        d = V.shape[1]
+        aV = np.abs(V)
+        G = V.T @ V
+        eG = _gam(T) * (aV.T @ aV) * (1.0 + _gam(T))
+        dev = (np.linalg.norm(G - np.eye(d)) * (1.0 + _U) + np.linalg.norm(eG)) * _INF
+        sV = math.sqrt(1.0 + dev) * (1.0 + 4.0 * _U)
+        norms = lambda M: np.sqrt(np.einsum("ij,ij->i", M, M))  # noqa: E731
+        off = _gam(T + 1) * np.abs(Y).mean(axis=1) * _INF                 # |level - computed level| per market
+        oneV = (np.linalg.norm(V.sum(axis=0)) + _gam(T) * np.linalg.norm(aV.sum(axis=0))) * _INF * _INF
+        epseta = 1.001 * _U * norms(np.abs(X) + np.abs(Xc)) * _INF       # the centring's two roundings
+        zeta = _gam(T) * norms(np.abs(Xc) @ aV) * (1.0 + _gam(T)) * _INF  # the product Xc V
+        xi = _gam(Q) * float(norms(C).max()) * _INF                       # a set's mean
+        self.d_err = 2.0 * (float(off.max()) * oneV + sV * float(epseta.max()) + float(zeta.max()) + xi) * _INF
+        F = Xc - C @ V.T
+        eF = _gam(d + 2) * (np.abs(Xc) + np.abs(C) @ aV.T) * (1.0 + _gam(d + 1))
+        rho = float(((norms(F) + norms(eF)) * _INF + sV * zeta).max()) * _INF
+        O = float((off * math.sqrt(T) + epseta).max()) * _INF
+        Z = 2.0 * (float(zeta.max()) + xi) * _INF
+        a = 2.0 * (rho + O) * _INF
+        cmax = float(pair_up) * _INF
+        g = _gam(d + 3)
+        self.cmax, self.dev, self.s_v = cmax, dev, sV
+        self.f_fwd = ((g + (1.0 + g) * dev) * cmax
+                      + (1.0 + g) * (2.0 * sV * math.sqrt(cmax) * self.d_err + self.d_err ** 2)) * _INF
+        self.f_rev = ((g + dev) * cmax + 2.0 * math.sqrt(cmax) * (a + sV * Z)) * _INF
+        self.d_max = (1.0 + g) * (sV * math.sqrt(cmax) + self.d_err) ** 2 * _INF    # every computed distance
+        Nu, sw, k1t, g_s, g_mu, eta = consts
+        k1 = float(np.max(k1t[2:])) if k1t.size > 2 else float(np.max(k1t))
+        acn = 2.0 * (1.0 + _gam(2 * Q + 2)) * float(np.max(Nu)) * _INF   # sum_p |c_p| Nu_p: the c_p sum to 1 and -1
+        e_r = k1 * acn * sw * _INF
+        rbar = acn * (1.0 + 2.0 * k1)
+        e_mu = g_mu * g_mu * rbar * rbar * sw * sw * _INF
+        e_s = 2.0 * T * eta
+        smax = (1.0 + g_s) * ((math.sqrt(cmax) + e_r) ** 2 + e_mu + e_s) * _INF
+        a_s = math.sqrt((smax + e_s) / (1.0 - g_s)) * _INF
+        self.s_max = smax
+        self.w_sc = (2.0 * g_s * smax / (1.0 - g_s * g_s) + 2.0 * e_s / (1.0 - g_s) + e_mu + 4.0 * e_r * a_s
+                     + e_r * e_r + 32.0 * _U * (a_s + e_r) ** 2 + 8.0 * eta) * _INF
+        self.g_k = _gam(4 * Q + 8)
+
+    def _pi(self, pi) -> float:
+        """The sum of the 2Q largest |pi|: the most the duals of a group's markets can add."""
+        a = np.sort(np.abs(np.asarray(pi, dtype=float)))[::-1]
+        return float(a[:2 * self.Q].sum()) * _INF
+
+    def collect(self, thr: float, sigma: float, pi, gwidth: float = _gam(9)) -> float:
+        """The margin of the join at the line fl(thr + sigma): every group whose rigorous reduced cost (the pass's,
+        :func:`.columns._rc_lower`'s formula) is at most ``thr`` has a split the join emits. The reduced cost's own
+        rounding is at most 5.01 gwidth (cmax + |sigma| + the duals' 2Q largest), and the line's, summed from at most
+        4Q + 8 terms in any order, gamma_{4Q+8} of their magnitudes."""
+        Pi = self._pi(pi)
+        e_rc = 5.01 * gwidth * (self.cmax + abs(sigma) + Pi)
+        num = self.f_fwd + e_rc + self.w_sc + self.g_k * (abs(thr) + abs(sigma) + 2.0 * Pi)
+        return num / (1.0 - self.g_k) * _INF
+
+    def price(self, sigma: float, pi, scale: float, tol: float, T: float, vmax: float) -> float:
+        """The margin of pricing, in the join's units (values divided by ``scale``). A held value is a split's
+        computed distance less its sets' weights, within E of the pass's value of its group (shifted by sigma and
+        divided by scale) in both directions; so the bar T, the keep-th held value, is at least the pass's keep-th
+        less E, and a join at T + 2 marg with margin marg >= E holds every group the pass keeps."""
+        Pis = self._pi(pi) / scale * (1.0 + 2.0 * _U)
+        s = self.d_max + self.s_max
+        E = (max(self.f_fwd, self.f_rev) + self.w_sc
+             + self.g_k * (2.0 * s + (abs(sigma) + abs(tol)) / scale + 3.0 * Pis)) * _INF
+        mag = (abs(T) if math.isfinite(T) else s) + (abs(vmax) if math.isfinite(vmax) else 0.0) + 2.0 * Pis
+        return (E + self.g_k * mag) / (1.0 - self.g_k) * _INF
+
+
+# ------------------------------------------------------------------------------------------------ the geometry
+
+class Geometry:
+    """An arm's sets, their coordinates, trees and margin constants, built once (:func:`geometry`).
+
+    ``sets`` is the :class:`.side_means.SetGeometry`; ``P``, ``masks`` and ``mem`` its coordinates, masks and members
+    in tree order; ``bounds`` the :class:`Bounds`; ``pair_max`` the largest computed cost of a pair and
+    ``cmax_bound`` an upper bound on the computed cost of any larger group (:func:`largest_cost`)."""
+
+    def __init__(self, n, Q, sets, bounds, pair_max, cmax_bound):
+        self.n, self.Q, self.sets, self.bounds = int(n), int(Q), sets, bounds
+        self.P, self.masks, self.mem = sets.P, sets.masks, sets.members
+        self.binom = _binom(self.n, 2 * self.Q)
+        self.pair_max, self.cmax_bound = float(pair_max), float(cmax_bound)
+        self.depth = int(sets.depth)
+
+    def weights(self, pi):
+        """Each set's weight pi(S) in tree order, each node's largest, and each leaf's sets by weight, largest
+        first."""
+        pi = np.asarray(pi, dtype=float)
+        W = np.zeros(self.mem.shape[0])
+        for c in range(self.mem.shape[1]):
+            ok = self.mem[:, c] >= 0
+            W[ok] += pi[self.mem[ok, c]]
+        s = self.sets
+        return W, _node_max(W, s.ns, s.ne), _leaf_order(W, s.ns, s.ne, s.left)
+
+
+def geometry(Y: np.ndarray, Q: int, scorer) -> Optional[Geometry]:
+    """The :class:`Geometry` of the arm whose rows are ``Y`` (one per market, the scorer's) and whose scorer is
+    ``scorer``, or None when the rows have no principal direction (every cost zero), where the pass runs."""
+    Y = np.asarray(Y, dtype=float)
+    if Y.ndim != 2 or Y.shape[0] != scorer.n:
+        raise MlsynthConfigError(f"The set join needs one row per market of the scorer's arm: got "
+                                 f"{Y.shape[0] if Y.ndim else 0} rows for {scorer.n} markets.")
+    if not np.all(np.isfinite(Y)):
+        raise MlsynthDataError("The set join needs finite rows.")
+    n = Y.shape[0]
+    X = strata.cost_rows(Y, "ss_res")
+    Xc, V, C = sm.principal_rows(X)
+    if V is None or n < 2:
+        return None
+    table = sm.set_table(n, Q)
+    sets = sm.set_geometry(sm.set_means(C, table, np.ones(n)), table)
+    pairs = np.array(list(combinations(range(n), 2)), dtype=np.int64)
+    R = np.full((pairs.shape[0], scorer.width), -1, np.int64)
+    R[:, :2] = pairs
+    cost, _, up, _ = scorer.score_rows(R)
+    bounds = Bounds(Y, X, Xc, V, C, Q, scorer.bound_constants, float(np.max(up)))
+    pair_max = float(np.max(cost))
+    cmax_bound = 0.75 * bounds.cmax * (1.0 + 4.0 * _U) + bounds.w_sc
+    return Geometry(n, Q, sets, bounds, pair_max, cmax_bound)
+
+
+def largest_cost(geo: Geometry) -> Optional[float]:
+    """The largest computed cost of any group, the seed pass's: the largest pair's, when every larger group's
+    computed cost is certainly below it (at most 3/4 of the largest exact pair cost plus the scorer's error, the
+    module docstring); None otherwise."""
+    return geo.pair_max if geo.cmax_bound < geo.pair_max else None
+
+
+# ------------------------------------------------------------------------------------------------- the kernels
+
+@njit(cache=_CACHE)
+def _node_max(W, ns, ne):
+    out = np.empty(ns.size)
+    for k in range(ns.size):
+        m = -np.inf
+        for p in range(ns[k], ne[k]):
+            if W[p] > m:
+                m = W[p]
+        out[k] = m
+    return out
+
+
+@njit(cache=_CACHE)
+def _leaf_order(W, ns, ne, left):
+    """Each leaf's sets by weight, largest first (a stable sort): within a pair of leaves the line th + W[p] + W[q]
+    falls along the order, so the inner loop stops at the first q whose line is below p's distance to the box."""
+    od = np.arange(W.size)
+    for k in range(ns.size):
+        if left[k] < 0:
+            o = np.argsort(-W[ns[k]:ne[k]], kind="mergesort")
+            for i in range(o.size):
+                od[ns[k] + i] = ns[k] + o[i]
+    return od
+
+
+@njit(cache=_CACHE, inline="always")
+def _pointbox(P, p, lo, hi, b, r):
+    """The squared distance from set p to node b's box on the first r coordinates: at most the computed distance to
+    any set in the box (each term at most that coordinate's, rounding monotone, fewer nonnegative terms)."""
+    s = 0.0
+    for c in range(r):
+        x = P[p, c]
+        g = 0.0
+        if x < lo[b, c]:
+            g = lo[b, c] - x
+        elif x > hi[b, c]:
+            g = x - hi[b, c]
+        s += g * g
+    return s
+
+
+@njit(cache=_CACHE, inline="always")
+def _boxgap(lo, hi, a, b, r):
+    """The squared distance between nodes a's and b's boxes on the first r coordinates (as :func:`_pointbox`)."""
+    s = 0.0
+    for c in range(r):
+        g = 0.0
+        if lo[a, c] > hi[b, c]:
+            g = lo[a, c] - hi[b, c]
+        elif lo[b, c] > hi[a, c]:
+            g = lo[b, c] - hi[a, c]
+        s += g * g
+    return s
+
+
+@njit(cache=_CACHE, inline="always")
+def _overlap(masks, p, q):
+    for w in range(masks.shape[1]):
+        if masks[p, w] & masks[q, w]:
+            return True
+    return False
+
+
+@njit(cache=_CACHE)
+def _dist(P, p, q):
+    """The squared distance between sets p and q as the join computes it: coordinate differences, squared, summed in
+    order."""
+    s = 0.0
+    for c in range(P.shape[1]):
+        x = P[p, c] - P[q, c]
+        s += x * x
+    return s
+
+
+@njit(cache=_CACHE)
+def _merge(mem, p, q, buf):
+    """The members of the disjoint sets p and q (each ascending, padded with -1), ascending into buf; their count."""
+    w = mem.shape[1]
+    i = 0
+    j = 0
+    m = 0
+    while True:
+        a = mem[p, i] if i < w else -1
+        b = mem[q, j] if j < w else -1
+        if a < 0 and b < 0:
+            break
+        if b < 0 or (a >= 0 and a < b):
+            buf[m] = a
+            i += 1
+        else:
+            buf[m] = b
+            j += 1
+        m += 1
+    return m
+
+
+@njit(cache=_CACHE)
+def _place(buf, m, n, binom):
+    """:func:`.columns.column_index` of the group buf[:m] (ascending): the groups of fewer markets, then its
+    lexicographic rank among the groups of its size (the combinatorial number system: Knuth, The Art of Computer
+    Programming 4A, 2011, section 7.2.1.3, eq. (20), with the ranks counted from the first group)."""
+    idx = 0
+    for k in range(2, m):
+        idx += binom[n, k]
+    prev = -1
+    for t in range(m):
+        g = buf[t]
+        for j in range(prev + 1, g):
+            idx += binom[n - 1 - j, m - 1 - t]
+        prev = g
+    return idx
+
+
+@njit(cache=_CACHE)
+def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra, rb, th, marg, oi, op, oq, nout,
+          stack):
+    """The disjoint set pairs (p in tree ra, q in tree rb, p before q when ra == rb) with computed distance at most
+    th + W[p] + marg + W[q]: each union's place in ``oi`` and the pair in ``op``, ``oq``, appended from ``nout`` and
+    counted past the arrays' end. ``stack`` bounds the walk: each step pops one node pair and pushes at most three,
+    descending one level of one tree, so at most 4 depth + 3 are pending."""
+    d = P.shape[1]
+    cap = oi.size
+    buf = np.empty(2 * mem.shape[1], np.int64)
+    s1 = np.empty(stack, np.int64)
+    s2 = np.empty(stack, np.int64)
+    sf = np.empty(stack, np.bool_)
+    s1[0] = ra
+    s2[0] = rb
+    sf[0] = ra == rb
+    top = 1
+    while top > 0:
+        top -= 1
+        a = s1[top]
+        b = s2[top]
+        same = sf[top]
+        if _boxgap(lo, hi, a, b, r) > th + Wn[a] + Wn[b] + marg:
+            continue
+        la = left[a] < 0
+        lb = left[b] < 0
+        if la and lb:
+            for i in range(ns[a], ne[a]):
+                p = od[i]
+                wp = th + W[p] + marg
+                pb = _pointbox(P, p, lo, hi, b, r)
+                if pb > wp + Wn[b]:              # every line of the leaf is below p's distance to its box
+                    continue
+                j0 = i + 1 if same else ns[b]
+                for j in range(j0, ne[b]):
+                    q = od[j]
+                    bound = wp + W[q]
+                    if bound < pb:               # and so is every later one: the leaf's weights fall
+                        break
+                    if _overlap(masks, p, q):
+                        continue
+                    s = 0.0
+                    c = 0
+                    while c < d:
+                        x = P[p, c] - P[q, c]
+                        s += x * x
+                        c += 1
+                        if s > bound:
+                            break
+                    if s <= bound:
+                        if nout < cap:
+                            oi[nout] = _place(buf, _merge(mem, p, q, buf), n, binom)
+                            op[nout] = p
+                            oq[nout] = q
+                        nout += 1
+            continue
+        if same:
+            l, rr = left[a], right[a]
+            s1[top], s2[top], sf[top] = l, l, True
+            s1[top + 1], s2[top + 1], sf[top + 1] = l, rr, False
+            s1[top + 2], s2[top + 2], sf[top + 2] = rr, rr, True
+            top += 3
+        elif (not la) and (lb or (ne[a] - ns[a]) >= (ne[b] - ns[b])):
+            s1[top], s2[top], sf[top] = left[a], b, False
+            s1[top + 1], s2[top + 1], sf[top + 1] = right[a], b, False
+            top += 2
+        else:
+            s1[top], s2[top], sf[top] = a, left[b], False
+            s1[top + 1], s2[top + 1], sf[top + 1] = a, right[b], False
+            top += 2
+    return nout
+
+
+@njit(cache=_CACHE)
+def _rows(mem, op, oq, width):
+    R = np.full((op.size, width), -1, np.int64)
+    buf = np.empty(2 * mem.shape[1], np.int64)
+    for i in range(op.size):
+        m = _merge(mem, op[i], oq[i], buf)
+        for t in range(m):
+            R[i, t] = buf[t]
+    return R
+
+
+@njit(cache=_CACHE)
+def _hmax(hv, nh):
+    m = -np.inf
+    for i in range(nh):
+        if hv[i] > m:
+            m = hv[i]
+    return m
+
+
+@njit(cache=_CACHE)
+def _topk(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra, rb, vmax, marg, hv, hm, nh, keep,
+          stack):
+    """The keep distinct unions of least value s - W[p] - W[q] below vmax, held in (hv, hm = places, nh) across calls,
+    by a walk nearest pair first whose bar is the held keep-th value. Any bar is safe (:meth:`Bounds.price` needs only
+    that the held values are values of distinct groups); a tighter one finds a lower bar sooner."""
+    d = P.shape[1]
+    buf = np.empty(2 * mem.shape[1], np.int64)
+    T = vmax if nh < keep else min(vmax, _hmax(hv, nh))
+    s1 = np.empty(stack, np.int64)
+    s2 = np.empty(stack, np.int64)
+    sf = np.empty(stack, np.bool_)
+    s1[0] = ra
+    s2[0] = rb
+    sf[0] = ra == rb
+    top = 1
+    while top > 0:
+        top -= 1
+        a = s1[top]
+        b = s2[top]
+        same = sf[top]
+        if _boxgap(lo, hi, a, b, r) - Wn[a] - Wn[b] > T + marg:
+            continue
+        la = left[a] < 0
+        lb = left[b] < 0
+        if la and lb:
+            for i in range(ns[a], ne[a]):
+                p = od[i]
+                pb = _pointbox(P, p, lo, hi, b, r)
+                if pb > T + W[p] + Wn[b] + marg:
+                    continue
+                j0 = i + 1 if same else ns[b]
+                for j in range(j0, ne[b]):
+                    q = od[j]
+                    bound = T + W[p] + W[q] + marg
+                    if bound < pb:
+                        break
+                    if _overlap(masks, p, q):
+                        continue
+                    s = 0.0
+                    c = 0
+                    while c < d:
+                        x = P[p, c] - P[q, c]
+                        s += x * x
+                        c += 1
+                        if s > bound:
+                            break
+                    if s > bound:
+                        continue
+                    val = s - W[p] - W[q]
+                    if val >= T:
+                        continue
+                    mk = _place(buf, _merge(mem, p, q, buf), n, binom)
+                    found = -1
+                    for h in range(nh):
+                        if hm[h] == mk:
+                            found = h
+                            break
+                    if found >= 0:
+                        if val < hv[found]:
+                            hv[found] = val
+                            if nh == keep:
+                                T = min(vmax, _hmax(hv, nh))
+                    elif nh < keep:
+                        hv[nh] = val
+                        hm[nh] = mk
+                        nh += 1
+                        if nh == keep:
+                            T = min(vmax, _hmax(hv, nh))
+                    else:
+                        jj = 0
+                        for h in range(1, nh):
+                            if hv[h] > hv[jj]:
+                                jj = h
+                        hv[jj] = val
+                        hm[jj] = mk
+                        T = min(vmax, _hmax(hv, nh))
+            continue
+        if same:
+            l, rr = left[a], right[a]
+            s1[top], s2[top], sf[top] = l, rr, False
+            s1[top + 1], s2[top + 1], sf[top + 1] = rr, rr, True
+            s1[top + 2], s2[top + 2], sf[top + 2] = l, l, True
+            top += 3
+        else:
+            if (not la) and (lb or (ne[a] - ns[a]) >= (ne[b] - ns[b])):
+                c1a, c1b, c2a, c2b = left[a], b, right[a], b
+            else:
+                c1a, c1b, c2a, c2b = a, left[b], a, right[b]
+            g1 = _boxgap(lo, hi, c1a, c1b, r) - Wn[c1a] - Wn[c1b]
+            g2 = _boxgap(lo, hi, c2a, c2b, r) - Wn[c2a] - Wn[c2b]
+            if g1 <= g2:                         # the nearer pair on top: walked first
+                s1[top], s2[top], sf[top] = c2a, c2b, False
+                s1[top + 1], s2[top + 1], sf[top + 1] = c1a, c1b, False
+            else:
+                s1[top], s2[top], sf[top] = c1a, c1b, False
+                s1[top + 1], s2[top + 1], sf[top + 1] = c2a, c2b, False
+            top += 2
+    return nh
+
+
+@njit(cache=_CACHE)
+def _neg_sums(rc):
+    """The bound pass's two sums, in enumeration order: the negative reduced costs and their magnitudes."""
+    s2 = 0.0
+    sabs = 0.0
+    for i in range(rc.size):
+        x = rc[i]
+        if x < 0.0:
+            s2 += x
+            sabs += -x
+    return s2, sabs
+
+
+# ------------------------------------------------------------------------------------------------ the queries
+
+def _stack(geo: Geometry) -> int:
+    return 4 * geo.depth + 8
+
+
+def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int):
+    """Every union of a disjoint set pair within the line, once, in enumeration order: (places, rows), or None past
+    ``limit`` candidate pairs."""
+    s = geo.sets
+    cap = min(FIRST_CAP, max(int(limit), 1))
+    while True:
+        oi = np.empty(cap, np.int64)
+        op = np.empty(cap, np.int64)
+        oq = np.empty(cap, np.int64)
+        nout = 0
+        for a in range(s.roots.size):
+            for b in range(a, s.roots.size):
+                nout = _join(geo.P, W, Wn, od, geo.masks, geo.mem, geo.binom, geo.n, s.lo, s.hi, s.ns, s.ne,
+                             s.left, s.right, s.r, s.roots[a], s.roots[b], float(th), float(marg), oi, op, oq, nout,
+                             _stack(geo))
+        if nout <= cap:
+            break
+        if nout > limit:
+            return None
+        cap = int(nout)
+    full, first = np.unique(oi[:nout], return_index=True)
+    width = max(min(2 * geo.Q, geo.n), 1)
+    return full, _rows(geo.mem, op[:nout][first], oq[:nout][first], width)
+
+
+def _rigorous_rc(R, lo, pi, sigma, gwidth):
+    """The pass's rigorous reduced cost of each row, its operations in its order (:func:`.columns._score_pass`)."""
+    rc = lo - sigma
+    mag = np.abs(lo) + sigma
+    for j in range(R.shape[1]):
+        ok = R[:, j] >= 0
+        rc[ok] = rc[ok] - pi[R[ok, j]]
+        mag[ok] = mag[ok] + np.abs(pi[R[ok, j]])
+    return rc - 2.0 * gwidth * (mag + np.abs(rc))
+
+
+def collect(geo: Geometry, scorer, pi, sigma: float, thr: float, limit: Optional[int] = None):
+    """The groups whose rigorous reduced cost at ``pi``, ``sigma`` is at most ``thr``, as the pass's collection
+    returns them (:func:`.streamed.survivors`): ``(members int32, cost, lo, up, side, full rows, reduced costs)`` in
+    enumeration order; None past ``limit`` (:data:`JOIN_LIMIT` when None) candidate pairs."""
+    limit = JOIN_LIMIT if limit is None else int(limit)
+    pi = np.asarray(pi, dtype=float)
+    W, Wn, od = geo.weights(pi)
+    th = float(thr) + float(sigma)
+    marg = geo.bounds.collect(float(thr), float(sigma), pi, scorer.gwidth)
+    got = _join_all(geo, W, Wn, od, th, marg, limit)
+    if got is None:
+        return None
+    full, R = got
+    cost, lo, up, side = scorer.score_rows(R)
+    rc = _rigorous_rc(R, lo, pi, sigma, scorer.gwidth)
+    keep = rc <= thr
+    return (np.ascontiguousarray(R[keep], dtype=np.int32), cost[keep], lo[keep], up[keep],
+            side[keep].astype(np.int32), full[keep], rc[keep])
+
+
+def bound_terms(geo: Geometry, scorer, pi, sigma: float, limit: Optional[int] = None):
+    """The bound pass's sums (``(s2, sabs)``: the negative rigorous reduced costs and their magnitudes, summed in
+    enumeration order, as the pass sums them), or None past ``limit``."""
+    got = collect(geo, scorer, pi, sigma, 0.0, limit)
+    if got is None:
+        return None
+    return _neg_sums(got[6])
+
+
+def price(geo: Geometry, scorer, pi, sigma: float, scale: float, keep: int, tol: float, mode: int,
+          limit: Optional[int] = None):
+    """The groups a pricing pass keeps, as rows (ascending members padded with -1): mode 0, the ``keep`` cheapest by
+    computed cost; mode 1, the ``keep`` of most negative value s scale - sigma - pi(G) below -``tol``; ties to the
+    earlier group, as the pass's heap keeps them (:func:`.columns._heap_add`). None past ``limit``."""
+    limit = JOIN_LIMIT if limit is None else int(limit)
+    pi = np.asarray(pi, dtype=float)
+    if mode == 1:
+        sc, sg, tl, pz = float(scale), float(sigma), float(tol), pi
+        W, Wn, od = geo.weights(pi / sc)
+        vmax = (sg - tl) / sc
+    else:
+        sc, sg, tl, pz = 1.0, 0.0, 0.0, np.zeros(geo.n)
+        W, Wn, od = geo.weights(pz)
+        vmax = np.inf
+    b = geo.bounds
+    s = geo.sets
+    hv = np.empty(max(int(keep), 1))
+    hm = np.zeros(max(int(keep), 1), np.int64)
+    nh = 0
+    m0 = b.price(sg, pz, sc, tl, vmax, vmax)
+    for a in range(s.roots.size):
+        for c in range(a, s.roots.size):
+            nh = _topk(geo.P, W, Wn, od, geo.masks, geo.mem, geo.binom, geo.n, s.lo, s.hi, s.ns, s.ne, s.left,
+                       s.right, s.r, s.roots[a], s.roots[c], float(vmax), m0, hv, hm, nh, int(keep), _stack(geo))
+    T = vmax if nh < keep else min(vmax, float(hv[:nh].max()))
+    marg = b.price(sg, pz, sc, tl, T, vmax)
+    got = _join_all(geo, W, Wn, od, T + 2.0 * marg, marg, limit)
+    if got is None:
+        return None
+    full, R = got
+    cost, _, _, _ = scorer.score_rows(R)
+    if mode == 1:
+        v = cost * sc - sg
+        for j in range(R.shape[1]):
+            ok = R[:, j] >= 0
+            v[ok] = v[ok] - pi[R[ok, j]]
+        ok = v < -tl
+        R, v, full = R[ok], v[ok], full[ok]
+    else:
+        v = cost
+    o = np.lexsort((full, v))[:int(keep)]
+    return R[o]

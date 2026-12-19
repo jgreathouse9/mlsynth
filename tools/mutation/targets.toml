@@ -26867,8 +26867,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "pricing-forgets-sigma"
-  find = "scorer.run(1, pi, max(sigma, 0.0),"
-  replace = "scorer.run(1, pi, 0.0,"
+  find = "_priced(scorer, 1, pi, max(sigma, 0.0),"
+  replace = "_priced(scorer, 1, pi, 0.0,"
   models = "the pricing pass ignoring the dual of sum(x) >= k, so column generation stops before the LP optimum"
 
   [[target.mutant]]
@@ -38369,3 +38369,165 @@ timeout = 600.0
   find = "    return np.arange(n_E), np.arange(n_E, T0), True"
   replace = "    return np.arange(n_E), np.arange(n_E - 1, T0), True"
   models = "a blank window that shares its first period with the estimation window, so one held-out residual is in sample"
+
+[[target]]
+name = "pangeo-set-join"
+module-path = "mlsynth/utils/pangeo_helpers/set_join.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_set_join.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "collect-without-a-margin"
+  find = "    marg = geo.bounds.collect(float(thr), float(sigma), pi, scorer.gwidth)\n"
+  replace = "    marg = 0.0\n"
+  models = "the collection's line without its margin, so a group at its own threshold is lost to rounding on ill-conditioned panels"
+
+  [[target.mutant]]
+  id = "collect-margin-without-the-scorers-error"
+  find = "        num = self.f_fwd + e_rc + self.w_sc + self.g_k"
+  replace = "        num = self.f_fwd + e_rc + self.g_k"
+  models = "the collection's margin without the scorer's error W_sc, so a group whose lower bound sits below its computed distance is lost"
+
+  [[target.mutant]]
+  id = "forward-error-without-the-coordinates-rounding"
+  find = "                      + (1.0 + g) * (2.0 * sV * math.sqrt(cmax) * self.d_err + self.d_err ** 2)) * _INF\n"
+  replace = "                      ) * _INF\n"
+  models = "F_fwd without the rounding of the coordinates (d_err), which a shared factor makes dominant"
+
+  [[target.mutant]]
+  id = "pricing-join-without-a-margin"
+  find = "    got = _join_all(geo, W, Wn, od, T + 2.0 * marg, marg, limit)\n"
+  replace = "    got = _join_all(geo, W, Wn, od, T, 0.0, limit)\n"
+  models = "pricing's range join at the walk's bar without margins, so a group the pass keeps whose computed value rounds above the bar is lost"
+
+  [[target.mutant]]
+  id = "pricing-keeps-values-at-or-above-minus-tol"
+  find = "        ok = v < -tl\n"
+  replace = "        ok = v < np.inf\n"
+  models = "pricing keeping groups whose value is not below -tol, so the last round enters groups the pass does not and the LP takes other rounds"
+
+  [[target.mutant]]
+  id = "pricing-ties-to-the-later-group"
+  find = "    o = np.lexsort((full, v))[:int(keep)]\n"
+  replace = "    o = np.lexsort((-full, v))[:int(keep)]\n"
+  models = "a tie at the last kept place broken toward the later group, where the pass's heap keeps the earlier"
+
+  [[target.mutant]]
+  id = "the-join-repeats-a-group"
+  find = "    full, first = np.unique(oi[:nout], return_index=True)\n"
+  replace = "    full, first = oi[:nout], np.arange(nout)\n"
+  models = "a group emitted once per split within the line and in walk order, not once and in enumeration order"
+
+  [[target.mutant]]
+  id = "a-place-counted-from-the-previous-member"
+  find = "        for j in range(prev + 1, g):\n"
+  replace = "        for j in range(prev, g):\n"
+  models = "a union's place counted from its previous member instead of the one after, so it is not its column index"
+
+  [[target.mutant]]
+  id = "the-node-gap-measured-to-the-far-face"
+  find = "            g = lo[b, c] - hi[a, c]\n"
+  replace = "            g = hi[b, c] - lo[a, c]\n"
+  models = "the gap between two boxes measured between their far faces, no lower bound on their sets' distances, so node pairs holding kept groups are skipped"
+
+  [[target.mutant]]
+  id = "the-point-gap-measured-to-the-far-face"
+  find = "            g = lo[b, c] - x\n"
+  replace = "            g = hi[b, c] - x\n"
+  models = "a set's distance to a leaf's box measured to its far face, no lower bound, so sets with kept partners are skipped"
+
+  [[target.mutant]]
+  id = "the-node-prune-ignores-the-weights"
+  find = "        if _boxgap(lo, hi, a, b, r) > th + Wn[a] + Wn[b] + marg:\n"
+  replace = "        if _boxgap(lo, hi, a, b, r) > th + marg:\n"
+  models = "a node pair pruned against the line without its sets' weights, so groups with positive duals are skipped"
+
+  [[target.mutant]]
+  id = "the-leaf-prune-ignores-the-weights"
+  find = "                if pb > wp + Wn[b]:"
+  replace = "                if pb > wp:"
+  models = "a set skipped against a leaf without the leaf's largest weight, so a partner with a positive dual is missed"
+
+  [[target.mutant]]
+  id = "the-leaf-taken-lightest-first"
+  find = "            o = np.argsort(-W[ns[k]:ne[k]], kind=\"mergesort\")\n"
+  replace = "            o = np.argsort(W[ns[k]:ne[k]], kind=\"mergesort\")\n"
+  models = "a leaf's sets in ascending weight, so the inner loop's break stops before heavier partners within the line"
+
+  [[target.mutant]]
+  id = "the-join-unites-overlapping-sets"
+  find = "the leaf's weights fall\n                        break\n                    if _overlap(masks, p, q):\n                        continue\n"
+  replace = "the leaf's weights fall\n                        break\n                    if False:\n                        continue\n"
+  models = "two sets sharing a market united by the range join, so a row repeats a market"
+
+  [[target.mutant]]
+  id = "the-walk-unites-overlapping-sets"
+  find = "                    if bound < pb:\n                        break\n                    if _overlap(masks, p, q):\n                        continue\n"
+  replace = "                    if bound < pb:\n                        break\n                    if False:\n                        continue\n"
+  models = "two sets sharing a market held by the top-k walk, so its bar is the value of no group and pricing keeps too few"
+
+  [[target.mutant]]
+  id = "the-largest-cost-always-the-largest-pairs"
+  find = "    return geo.pair_max if geo.cmax_bound < geo.pair_max else None\n"
+  replace = "    return geo.pair_max\n"
+  models = "the largest pair's cost taken as the largest of any group where rounding could put a larger group above it"
+
+  [[target.mutant]]
+  id = "the-magnitude-sum-subtracts"
+  find = "            sabs += -x\n"
+  replace = "            sabs += x\n"
+  models = "the bound pass's magnitude sum formed with the wrong sign, so the bound's rounding term and L differ from the pass's"
+
+  [[target.mutant]]
+  id = "no-direction-is-joined"
+  find = "    if V is None or n < 2:\n"
+  replace = "    if n < 2:\n"
+  models = "rows with no principal direction (every cost zero) given a geometry, which has no coordinates to join"
+
+  [[target.mutant]]
+  id = "the-join-applies-under-unit-weights"
+  find = "    plain = unit_weights is None or bool(np.all(np.asarray(unit_weights, dtype=float) == 1.0))\n"
+  replace = "    plain = True\n"
+  models = "the join applied under unit weights other than one, where a split's cost is not the distance of plain means"
+
+  [[target.mutant]]
+  id = "the-collection-drops-groups-at-the-threshold"
+  find = "    keep = rc <= thr\n"
+  replace = "    keep = rc < thr\n"
+  models = "a group whose rigorous reduced cost equals the threshold dropped, where the pass keeps it"
+
+[[target]]
+name = "pangeo-set-join-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_set_join.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-kept-collection-ignores-the-threshold"
+  find = "    if scorer._collected is not None and scorer._collected[0] == key:\n"
+  replace = "    if scorer._collected is not None and scorer._collected[0][:2] == key[:2]:\n"
+  models = "the collection kept for the next query read at another threshold, so a count or the survivors are another threshold's"
+
+  [[target.mutant]]
+  id = "the-bound-reads-the-collected-count"
+  find = "            return got[0], got[1], scorer.groups\n"
+  replace = "            return got[0], got[1], 1\n"
+  models = "the bound's rounding term over one group instead of every group enumerated, so L is not the pass's"
+
+  [[target.mutant]]
+  id = "the-scorer-keeps-the-survivors"
+  find = "        scorer._collected = None                              # the pool holds them now\n"
+  replace = "        pass\n"
+  models = "the scorer holding the survivors' arrays after the pool takes them, so an arm's largest collection stays in memory for the solve"
+
+  [[target.mutant]]
+  id = "an-edge-count-drops-its-own-value"
+  find = "side=\"right\")\n"
+  replace = "side=\"left\")\n"
+  models = "a reduced cost equal to a cutoff's edge left out of its count, where the counting pass counts it"
+
+  [[target.mutant]]
+  id = "the-seed-pass-always-runs"
+  find = "        if mode == 1 or cmax is not None:\n"
+  replace = "        if mode == 1:\n"
+  models = "the seed's pass run over every group where the join and the closed form for the largest cost answer it"

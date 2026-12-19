@@ -7,6 +7,7 @@ numpy search for the tree's lists, :func:`.columns.column_index` for the ranks, 
 """
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import logging
 import warnings
@@ -305,6 +306,24 @@ def test_the_start_is_a_design_of_the_arm_with_its_report():
         assert sorted(a.tolist() + b.tolist()) == sorted(int(v) for v in g["members"])
         gap = X[a].mean(axis=0) - X[b].mean(axis=0)
         assert float(gap @ gap) == pytest.approx(float(g["score"]), rel=1e-9, abs=1e-12)
+
+
+def test_the_start_builds_its_own_sets_where_the_scorer_keeps_no_join():
+    """A scorer without the set join (``join=False``) leaves the start to build the same sets and tree: the same
+    design and report."""
+    n = 12
+    Y = _paths(21, n, T=12)
+    prepared = _prepared(Y, n)
+    assert prepared.scorer.join() is not None
+    off = streamed.Prepared(streamed.Scorer(np.arange(n), Y, Q3, join=False), prepared.root, prepared.k,
+                            prepared.seconds)
+    X = strata.cost_rows(Y, "ss_res")
+    a, ra = sm.start(prepared, X, Y)
+    b, rb = sm.start(off, X, Y)
+    assert [sorted(g["members"]) for g in a] == [sorted(g["members"]) for g in b]
+    da, db = dataclasses.asdict(ra), dataclasses.asdict(rb)
+    da.pop("seconds"), db.pop("seconds")
+    assert da == db
 
 
 def test_the_start_is_never_worse_than_the_seed_partition_on_easy_arms():
