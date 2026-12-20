@@ -231,7 +231,8 @@ def _negative_sums(scorer: Scorer, pi, sigma: float):
 def _joined(scorer: Scorer, root: RootLP, thr: float):
     """The groups of rigorous reduced cost at most ``thr`` at ``root``'s duals, from the set join
     (:func:`.set_join.collect`), kept for the next query at the same duals and threshold (a count and then the
-    collection join once); None where the pass runs."""
+    collection join once); None where the pass runs. A join past its limit is kept too, as None, so the queries
+    after it at the same duals and threshold go to the pass without joining again."""
     geo = scorer.join()
     if geo is None:
         return None
@@ -239,10 +240,10 @@ def _joined(scorer: Scorer, root: RootLP, thr: float):
     if scorer._collected is not None and scorer._collected[0] == key:
         return scorer._collected[1]
     got = set_join.collect(geo, scorer, root.pi, root.sigma, thr)
+    scorer._collected = (key, got)
     if got is None:
         return None
     scorer._answered(True)
-    scorer._collected = (key, got)
     return got
 
 

@@ -342,6 +342,18 @@ def test_the_joins_limit_counts_groups_not_the_splits_that_reach_them():
     assert set_join.collect(geo, sc, np.zeros(n), 0.0, 1e12, limit=groups - 1) is None
 
 
+def test_a_join_stops_at_the_first_group_past_its_limit(monkeypatch):
+    """The walk returns as soon as it meets one group more than the limit holds: the first tree pair already holds
+    more than two, so the join walks it alone, and stops there with three."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    walks = []
+    real = set_join._join
+    monkeypatch.setattr(set_join, "_join", lambda *a: walks.append(real(*a)[0]) or real(*a))
+    assert set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=2) is None
+    assert walks == [3]
+
+
 @settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10_000), n=st.integers(4, 11), Q=st.integers(1, 3), frac=st.floats(0.0, 1.0),
        off=st.integers(-3, 3))
@@ -585,7 +597,7 @@ def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch):
 
     compiled = run()
     for name in ("_join", "_topk", "_merge", "_place", "_rows", "_pointbox", "_boxgap", "_overlap", "_leaf_order",
-                 "_node_max", "_neg_sums", "_dist", "_hmax"):
+                 "_node_max", "_neg_sums", "_dist", "_hmax", "_slot", "_rehash", "_grow"):
         monkeypatch.setattr(set_join, name, getattr(set_join, name).py_func)
     for a, b in zip(compiled, run()):
         assert np.array_equal(np.asarray(a), np.asarray(b))

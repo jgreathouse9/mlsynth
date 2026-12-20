@@ -486,7 +486,8 @@ distance that grows with each set's duals. The sets number far fewer than the
 groups (36,050 sets of one to three of 60 geos, against 56.0 million groups),
 and a walk over pairs of nodes of the k-d trees discards every pair between two
 nodes whose boxes lie too far apart, so it reads the groups near the line and
-no others. Each group it finds is scored by the arm's own scorer, and kept or
+no others. A group met through several of its splits is held once. Each group
+it finds is scored by the arm's own scorer, and kept or
 summed by the pass's rule, so the root LP, its bound, the counts and the
 survivors are the passes' to the last bit. The join's distance carries a
 margin that bounds every rounding between the panel and the comparison, so no
@@ -494,7 +495,7 @@ group the pass keeps is lost. The largest cost of any group, which sets the
 LP's cost scale, is its largest pair's: averaged over the splits of one shape
 :math:`(p, q)`, a group of :math:`m \ge 3` geos costs :math:`m / (2pq)` of the
 mean cost of its pairs, at most 3/4 of the largest. Where these conditions fail,
-or a join would hold more than 8.4 million candidates, the pass runs, and
+or a join would hold more than 16.8 million groups, the pass runs, and
 ``verbose=True`` names which priced each round. On 70 geos at :math:`Q=3` the
 root LP took 3.6 s with the join against 290 s with the passes.
 

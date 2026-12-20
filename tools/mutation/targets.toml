@@ -38496,6 +38496,36 @@ timeout = 900.0
   replace = "    keep = rc < thr\n"
   models = "a group whose rigorous reduced cost equals the threshold dropped, where the pass keeps it"
 
+  [[target.mutant]]
+  id = "the-limit-counts-the-splits"
+  find = "                        if tab[h] == pl:             # met before, through another split\n"
+  replace = "                        if False:\n"
+  models = "each split that passes held as its own group, so the limit counts split pairs and a collection whose groups fit it goes to the pass"
+
+  [[target.mutant]]
+  id = "a-grown-buffer-forgets-its-groups"
+  find = "                            tab = _rehash(oi, nout, 2 * oi.size)\n"
+  replace = "                            tab = np.full(2 * oi.size, -1, np.int64)\n"
+  models = "the hash set rebuilt empty when the buffers double, so a group met before the growth is held again"
+
+  [[target.mutant]]
+  id = "the-join-answers-one-group-past-its-limit"
+  find = "            if nout > limit:\n"
+  replace = "            if nout > limit + 1:\n"
+  models = "a join holding one group more than its limit answering, where it hands the work to the pass"
+
+  [[target.mutant]]
+  id = "collect-drops-its-limit"
+  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit)\n"
+  replace = "    got = _join_all(geo, W, Wn, od, th, marg, JOIN_LIMIT)\n"
+  models = "the collection's limit not passed on to the join, which then holds up to the module's limit whatever the caller asked"
+
+  [[target.mutant]]
+  id = "the-walk-runs-past-its-limit"
+  find = "                        if nout == limit:\n                            return limit + 1, oi, op, oq, tab\n"
+  replace = "                        if False:\n                            return limit + 1, oi, op, oq, tab\n"
+  models = "the walk going on past the first group over the limit, so a join that cannot answer costs its whole walk"
+
 [[target]]
 name = "pangeo-set-join-streamed"
 module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
@@ -38507,6 +38537,12 @@ timeout = 900.0
   find = "    if scorer._collected is not None and scorer._collected[0] == key:\n"
   replace = "    if scorer._collected is not None and scorer._collected[0][:2] == key[:2]:\n"
   models = "the collection kept for the next query read at another threshold, so a count or the survivors are another threshold's"
+
+  [[target.mutant]]
+  id = "a-join-past-its-limit-is-forgotten"
+  find = "    scorer._collected = (key, got)\n    if got is None:\n        return None\n"
+  replace = "    if got is None:\n        return None\n    scorer._collected = (key, got)\n"
+  models = "a join that did not answer not kept, so the count, the survivors and their count each run it again at the same duals and threshold"
 
   [[target.mutant]]
   id = "the-bound-reads-the-collected-count"

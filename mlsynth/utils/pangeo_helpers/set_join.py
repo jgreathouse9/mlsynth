@@ -33,8 +33,11 @@ the keep least values found; its bar, the keep-th held value, prunes like the li
 
 What the join returns is a superset: each union of a disjoint pair within the line, named by its place in the
 enumeration (:func:`.columns.column_index`, formed from the two sets' members by the combinatorial number system,
-:func:`_place`, so the masks can span any number of words), deduplicated in enumeration order. Every one of them is
-then scored by the pass's own kernel, and kept, summed or ranked by the pass's own rule. So the join decides which
+:func:`_place`, so the masks can span any number of words). A group whose halves can be drawn several ways is met
+once for each split that passes, so the walk holds each place once, in a hash set of the places it has met (open
+addressing, linear probing, at least half the slots empty), and the limit counts groups, not the splits that reach
+them; the places are then put in enumeration order. Every one of them is then scored by the pass's own kernel, and
+kept, summed or ranked by the pass's own rule. So the join decides which
 groups are read, never a value: the root LP, its bound, the counts and the survivors are the pass's to the last bit.
 
 The margin. The join must not lose a group the pass keeps, so its line carries a margin that covers every rounding
@@ -62,7 +65,7 @@ cost is the largest pair's whenever the margin separates the two (:func:`largest
 
 Where it applies (:func:`applies`): ``ss_res`` with no period weights, covariates, unit weights other than one,
 borders or spend gap, and rows with at least one principal direction. Elsewhere, and where a join would hold more
-than :data:`JOIN_LIMIT` candidates, the pass runs.
+than :data:`JOIN_LIMIT` groups, the pass runs.
 """
 from __future__ import annotations
 
@@ -87,11 +90,13 @@ except ImportError:  # pragma: no cover - the suite runs with numba installed
 CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.set_join"
 _CACHE = __name__ == CANONICAL_NAME
 
-#: The most candidate pairs one join holds before the pass takes its work back (each is three 64-bit integers).
-JOIN_LIMIT = 1 << 23
-#: The candidates a join's first buffers hold; a join that finds more within the limit runs again into buffers of
-#: the size it found.
-FIRST_CAP = 1 << 20
+#: The most groups one join holds before the pass takes its work back. Each held group costs three 64-bit integers
+#: in the buffers and two to four slots of the hash set (the buffers double as they fill, the set is twice their
+#: size), at most 80 bytes, so a join at the limit holds under 1.4 GB.
+JOIN_LIMIT = 1 << 24
+#: The groups a join's first buffers hold (rounded up to a power of two); they double, within the walk, as it finds
+#: more.
+FIRST_CAP = 1 << 16
 
 _U = 2.0 ** -53
 #: Every bound quantity below is a sum, product or square root of at most 1e9 nonnegative doubles along any one chain,
@@ -396,15 +401,47 @@ def _place(buf, m, n, binom):
     return idx
 
 
+@njit(cache=_CACHE, inline="always")
+def _slot(key, mask):
+    """The first slot of a place in a hash set of mask + 1 slots: its bits folded onto the low ones (xor and shift,
+    which keep every intermediate below the place), so places that share their low bits start apart."""
+    h = key ^ (key >> 31)
+    h = h ^ (h >> 15)
+    return h & mask
+
+
 @njit(cache=_CACHE)
-def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra, rb, th, marg, oi, op, oq, nout,
-          stack):
+def _rehash(oi, nout, size):
+    """A hash set of ``size`` slots (a power of two, -1 empty) holding the places ``oi[:nout]``."""
+    tab = np.full(size, -1, np.int64)
+    mask = size - 1
+    for i in range(nout):
+        h = _slot(oi[i], mask)
+        while tab[h] >= 0:
+            h = (h + 1) & mask
+        tab[h] = oi[i]
+    return tab
+
+
+@njit(cache=_CACHE)
+def _grow(a):
+    """``a`` copied into an array twice its size."""
+    b = np.empty(2 * a.size, np.int64)
+    b[:a.size] = a
+    return b
+
+
+@njit(cache=_CACHE)
+def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra, rb, th, marg, oi, op, oq, tab,
+          nout, limit, stack):
     """The disjoint set pairs (p in tree ra, q in tree rb, p before q when ra == rb) with computed distance at most
-    th + W[p] + marg + W[q]: each union's place in ``oi`` and the pair in ``op``, ``oq``, appended from ``nout`` and
-    counted past the arrays' end. ``stack`` bounds the walk: each step pops one node pair and pushes at most three,
-    descending one level of one tree, so at most 4 depth + 3 are pending."""
+    th + W[p] + marg + W[q]: each union's place, the first time the walk meets it, appended to ``oi`` from ``nout``
+    with the pair in ``op``, ``oq``, and entered in the hash set ``tab`` (twice the buffers' size, so at least half
+    its slots are empty). Full buffers double, and the set with them. Returns ``(nout, oi, op, oq, tab)``, with
+    ``nout`` = ``limit + 1`` as soon as one more union than the limit is met. ``stack`` bounds the walk: each step
+    pops one node pair and pushes at most three, descending one level of one tree, so at most 4 depth + 3 are
+    pending."""
     d = P.shape[1]
-    cap = oi.size
     buf = np.empty(2 * mem.shape[1], np.int64)
     s1 = np.empty(stack, np.int64)
     s2 = np.empty(stack, np.int64)
@@ -446,10 +483,28 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
                         if s > bound:
                             break
                     if s <= bound:
-                        if nout < cap:
-                            oi[nout] = _place(buf, _merge(mem, p, q, buf), n, binom)
-                            op[nout] = p
-                            oq[nout] = q
+                        pl = _place(buf, _merge(mem, p, q, buf), n, binom)
+                        mask = tab.size - 1
+                        h = _slot(pl, mask)
+                        while tab[h] >= 0 and tab[h] != pl:
+                            h = (h + 1) & mask
+                        if tab[h] == pl:             # met before, through another split
+                            continue
+                        if nout == limit:
+                            return limit + 1, oi, op, oq, tab
+                        if nout == oi.size:
+                            oi = _grow(oi)
+                            op = _grow(op)
+                            oq = _grow(oq)
+                            tab = _rehash(oi, nout, 2 * oi.size)
+                            mask = tab.size - 1
+                            h = _slot(pl, mask)
+                            while tab[h] >= 0:
+                                h = (h + 1) & mask
+                        tab[h] = pl
+                        oi[nout] = pl
+                        op[nout] = p
+                        oq[nout] = q
                         nout += 1
             continue
         if same:
@@ -466,7 +521,7 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
             s1[top], s2[top], sf[top] = a, left[b], False
             s1[top + 1], s2[top + 1], sf[top + 1] = a, right[b], False
             top += 2
-    return nout
+    return nout, oi, op, oq, tab
 
 
 @njit(cache=_CACHE)
@@ -610,28 +665,27 @@ def _stack(geo: Geometry) -> int:
 
 
 def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int):
-    """Every union of a disjoint set pair within the line, once, in enumeration order: (places, rows), or None past
-    ``limit`` candidate pairs."""
+    """Every union of a disjoint set pair within the line, once, in enumeration order: (places, rows), or None when
+    the unions number more than ``limit``. One walk of each tree pair: the buffers grow within it (:func:`_join`),
+    and it stops at the first union past the limit."""
     s = geo.sets
-    cap = min(FIRST_CAP, max(int(limit), 1))
-    while True:
-        oi = np.empty(cap, np.int64)
-        op = np.empty(cap, np.int64)
-        oq = np.empty(cap, np.int64)
-        nout = 0
-        for a in range(s.roots.size):
-            for b in range(a, s.roots.size):
-                nout = _join(geo.P, W, Wn, od, geo.masks, geo.mem, geo.binom, geo.n, s.lo, s.hi, s.ns, s.ne,
-                             s.left, s.right, s.r, s.roots[a], s.roots[b], float(th), float(marg), oi, op, oq, nout,
-                             _stack(geo))
-        if nout <= cap:
-            break
-        if nout > limit:
-            return None
-        cap = int(nout)
-    full, first = np.unique(oi[:nout], return_index=True)
+    limit = max(int(limit), 0)
+    cap = 1 << max(int(FIRST_CAP) - 1, 0).bit_length()
+    oi = np.empty(cap, np.int64)
+    op = np.empty(cap, np.int64)
+    oq = np.empty(cap, np.int64)
+    tab = np.full(2 * cap, -1, np.int64)
+    nout = 0
+    for a in range(s.roots.size):
+        for b in range(a, s.roots.size):
+            nout, oi, op, oq, tab = _join(geo.P, W, Wn, od, geo.masks, geo.mem, geo.binom, geo.n, s.lo, s.hi, s.ns,
+                                          s.ne, s.left, s.right, s.r, s.roots[a], s.roots[b], float(th), float(marg),
+                                          oi, op, oq, tab, nout, limit, _stack(geo))
+            if nout > limit:
+                return None
+    o = np.argsort(oi[:nout], kind="stable")
     width = max(min(2 * geo.Q, geo.n), 1)
-    return full, _rows(geo.mem, op[:nout][first], oq[:nout][first], width)
+    return oi[:nout][o], _rows(geo.mem, op[:nout][o], oq[:nout][o], width)
 
 
 def _rigorous_rc(R, lo, pi, sigma, gwidth):
@@ -648,7 +702,7 @@ def _rigorous_rc(R, lo, pi, sigma, gwidth):
 def collect(geo: Geometry, scorer, pi, sigma: float, thr: float, limit: Optional[int] = None):
     """The groups whose rigorous reduced cost at ``pi``, ``sigma`` is at most ``thr``, as the pass's collection
     returns them (:func:`.streamed.survivors`): ``(members int32, cost, lo, up, side, full rows, reduced costs)`` in
-    enumeration order; None past ``limit`` (:data:`JOIN_LIMIT` when None) candidate pairs."""
+    enumeration order; None past ``limit`` (:data:`JOIN_LIMIT` when None) groups."""
     limit = JOIN_LIMIT if limit is None else int(limit)
     pi = np.asarray(pi, dtype=float)
     W, Wn, od = geo.weights(pi)
