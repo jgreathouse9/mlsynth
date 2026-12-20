@@ -38787,7 +38787,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "the-cut-root-keeps-the-scheduler-it-sized"
   find = "    M.release()\n"
-  replace = ""
+  replace = "    pass\n"
   models = "the cut root never releases its master, so a scheduler of one thread its first run sized stays for the process and every later HiGHS model runs on it, or is refused at another count"
 
   [[target.mutant]]
