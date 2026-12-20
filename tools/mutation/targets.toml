@@ -24574,6 +24574,12 @@ timeout = 1500.0
   replace = "    if engine == \"numba\":"
   models = "engine='auto' running the NumPy reference even with numba installed"
 
+  [[target.mutant]]
+  id = "kernel-the-basis-inverse-stays-in-fortran-order"
+  find = "    Binv = np.ascontiguousarray(np.linalg.inv(B))   # numba's inv is in Fortran order: C keeps the products on BLAS"
+  replace = "    Binv = np.linalg.inv(B)"
+  models = "the compiled factorization handing back LAPACK's Fortran-order inverse, so the kernel types its inverse as an array of any layout and numba copies it to a contiguous one before every product with a vector: the same pivots and optimum, 10% slower per pivot on PANGEO's cut masters (the RCA of the boxed master against HiGHS)"
+
 [[target]]
 name = "pangeo-cost-range"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
