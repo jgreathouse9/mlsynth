@@ -38510,8 +38510,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-probe-stops-at-a-taken-slot"
-  find = "                        while tab[h] >= 0 and tab[h] != pl:\n                            h = (h + 1) & mask\n"
-  replace = ""
+  find = "                        while tab[h] >= 0 and tab[h] != pl:\n"
+  replace = "                        while False:\n"
   models = "the walk's probe takes the first slot of a place, so a place sharing it overwrites the one held there and that group is held again"
 
   [[target.mutant]]
