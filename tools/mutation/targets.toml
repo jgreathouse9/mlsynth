@@ -38718,6 +38718,54 @@ timeout = 900.0
   replace = "        if False:\n            return None\n"
   models = "a cut root handed to an incumbent above the one it was formed at, whose designs need not lie in its scope"
 
+  [[target.mutant]]
+  id = "the-prefilter-has-no-rounding-margin"
+  find = "        if r - mbar >= lim + g * (abs(r) + mbar + abs(lim)):\n            continue\n        full += 1\n"
+  replace = "        if r - mbar >= lim:\n            continue\n        full += 1\n"
+  models = "the prefilter's test without its rounding margin, so a group whose doubles end below the threshold while its exact reduced cost does not is skipped, and the pass no longer returns what the pass without the test returns"
+
+  [[target.mutant]]
+  id = "the-prefilter-ignores-the-cut-duals"
+  find = "        if r - mbar >= lim + g * (abs(r) + mbar + abs(lim)):\n"
+  replace = "        if r >= lim + g * (abs(r) + mbar + abs(lim)):\n"
+  models = "a group skipped on its reduced cost before the cuts, so one that the cut duals bring below the threshold never enters"
+
+  [[target.mutant]]
+  id = "the-prefilter-is-off"
+  find = "        if r - mbar >= lim + g * (abs(r) + mbar + abs(lim)):\n            continue\n"
+  replace = "        if False:\n            continue\n"
+  models = "the prefilter switched off: the pass returns the same groups and sums every group's cut duals, a cost the count of groups priced in full reports"
+
+  [[target.mutant]]
+  id = "the-cut-duals-bound-is-the-largest"
+  find = "    return math.fsum(mu.tolist()), 5.0 * columns._gamma(mu.size + 5)\n"
+  replace = "    return (float(mu.max()) if mu.size else 0.0), 5.0 * columns._gamma(mu.size + 5)\n"
+  models = "the prefilter's bound on the duals a group can meet taken as the largest dual, not their sum, so a group meeting several cuts is skipped though they bring it below the threshold"
+
+  [[target.mutant]]
+  id = "the-pricing-walks-the-words-from-the-last"
+  find = "        for w in range(W):\n            x = par[w]\n            while x:\n                r = r - mu["
+  replace = "        for w in range(W - 1, -1, -1):\n            x = par[w]\n            while x:\n                r = r - mu["
+  models = "the cut duals of a later word subtracted first in the pricing pass, the same sum in another order, so its reduced costs round differently from the pass it replaces"
+
+  [[target.mutant]]
+  id = "the-bound-pass-walks-the-words-from-the-last"
+  find = "        for w in range(W):\n            x = par[w]\n            while x:\n                c = 64 * w"
+  replace = "        for w in range(W - 1, -1, -1):\n            x = par[w]\n            while x:\n                c = 64 * w"
+  models = "the cut duals of a later word subtracted first in the rigorous reduced-cost pass, the same sum in another order, so the bound's reduced costs round differently from the pass it replaces"
+
+  [[target.mutant]]
+  id = "the-master-keeps-only-the-last-words"
+  find = "        self._gw = np.vstack([self._gw, gw])\n"
+  replace = "        self._gw = gw\n"
+  models = "the HiGHS master's kept group words replaced at each addition of columns, so a cut added later reads the parities of the last columns alone and its row is wrong for the others"
+
+  [[target.mutant]]
+  id = "the-cut-words-shift-by-the-cut"
+  find = "    placed = bit << (np.arange(count) & 63).astype(np.uint64)[:, None]\n"
+  replace = "    placed = bit << np.arange(count).astype(np.uint64)[:, None]\n"
+  models = "a cut past the 64th shifted by its index, not by its place in its word, so its bit falls out of the word and no group meets it"
+
 [[target]]
 name = "pangeo-oddset-wiring"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"

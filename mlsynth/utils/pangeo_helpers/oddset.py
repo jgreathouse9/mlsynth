@@ -107,6 +107,13 @@ _M1 = np.uint64(0x5555555555555555)
 _M2 = np.uint64(0x3333333333333333)
 _M4 = np.uint64(0x0F0F0F0F0F0F0F0F)
 _H01 = np.uint64(0x0101010101010101)
+#: The index of a word's lowest set bit b = x & -x: the top six bits of b times this multiplier (mod 2^64) are a slot
+#: of their own for each of the 64 single bits, and the table gives the bit's index at its slot. The tests check
+#: all 64.
+_DB_MUL = np.uint64(0x03F79D71B4CB0A89)
+_DB_INDEX = np.array([0, 1, 48, 2, 57, 49, 28, 3, 61, 58, 50, 42, 38, 29, 17, 4, 62, 55, 59, 36, 53, 51, 43, 22, 45,
+                      39, 33, 30, 24, 18, 12, 5, 63, 47, 56, 27, 60, 41, 37, 16, 54, 35, 52, 21, 44, 32, 23, 11, 46,
+                      26, 40, 15, 34, 20, 31, 10, 25, 14, 19, 9, 13, 8, 7, 6], dtype=np.int64)
 
 
 def words(n: int) -> int:
@@ -213,44 +220,78 @@ def parities(gwords: np.ndarray, sets: np.ndarray) -> np.ndarray:
 
 def cut_words(sets: np.ndarray, n: int) -> np.ndarray:
     """(n, words(count)) uint64: bit c of market u's words is set when u is in set c, so that a group's parity in
-    every set at once is the XOR of its members' words."""
+    every set at once is the XOR of its members' words. The (count, n) membership bits are shifted to their place in
+    their word and ORed down each block of 64 cuts, one reduction a word."""
     sets = np.asarray(sets, dtype=np.uint64)
-    out = np.zeros((int(n), words(sets.shape[0])), dtype=np.uint64)
+    count = sets.shape[0]
     u = np.arange(int(n))
-    for c in range(sets.shape[0]):
-        bit = (sets[c, u >> 6] >> (u & 63).astype(np.uint64)) & _ONE
-        out[:, c >> 6] |= bit << np.uint64(c & 63)
+    bit = (sets[:, u >> 6] >> (u & 63).astype(np.uint64)) & _ONE
+    placed = bit << (np.arange(count) & 63).astype(np.uint64)[:, None]
+    out = np.zeros((int(n), words(count)), dtype=np.uint64)
+    for w in range(out.shape[1]):
+        out[:, w] = np.bitwise_or.reduce(placed[64 * w:64 * w + 64], axis=0)
     return out
 
 
+def _prefilter_args(mu) -> tuple:
+    """(M, g) for the prefilter of :func:`_price_cut_pass`: M the sum of the K cut duals ``mu`` (each positive),
+    correctly rounded (``math.fsum``), and g = 5 gamma_{K+5} (:func:`.columns._gamma`, rounded up)."""
+    mu = np.asarray(mu, dtype=float).reshape(-1)
+    return math.fsum(mu.tolist()), 5.0 * columns._gamma(mu.size + 5)
+
+
 @njit(cache=_CACHE)
-def _price_cut_pass(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep, buf_i, buf_v):  # pragma: no cover
+def _price_cut_pass(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep, buf_i, buf_v, mbar,
+                    g):  # pragma: no cover - compiled
     """:func:`.columns._price_pass` at the cut duals: each group's cost (times the power of two ``scale``, an exact
     product) less sigma and its members' duals, less the mu of every cut whose set it meets oddly, the parities of
-    every cut at once from the XOR of its members' cut words (:func:`cut_words`). The same buffer keeps the ``keep``
-    least below ``ntol`` in order of row."""
+    every cut at once from the XOR of its members' cut words (:func:`cut_words`) and the mu subtracted over the set
+    bits alone, in increasing order of cut. The same buffer keeps the ``keep`` least below ``ntol`` in order of row.
+    Returns the rows, their reduced costs, and how many groups were priced past the prefilter.
+
+    The prefilter skips a group before its parities. Let r_0 be its reduced cost before the cuts as computed here,
+    S the exact sum of the duals of the cuts it meets oddly, M the exact sum of all K duals (S <= M, each positive),
+    ``mbar`` the correctly rounded M (:func:`_prefilter_args`), and lambda = min(ntol, threshold) the value its
+    reduced cost must fall below to enter. Subtracting j <= K duals from r_0 in turn is a recursive sum of j + 1
+    terms, so the computed result r satisfies r >= r_0 - S - gamma_K (|r_0| + S) >= r_0 - M - gamma_K (|r_0| + M)
+    (Rump 2010, Theorem 2.1). The test r_0 - mbar >= lambda + g T, with T = |r_0| + mbar + |lambda| and
+    g = 5 gamma_{K+5}, holds in floating point only when, exactly, r_0 - mbar - lambda >= (g - gamma_5 (1 + g)) T: each
+    side is at most four operations on terms of magnitude at most T. With M <= mbar (1 + 2u) that gives
+    r_0 - M - gamma_K (|r_0| + M) - lambda >= (g - gamma_5 (1 + g) - 2u - gamma_K (1 + 2u)) T >= 0, as gamma_5,
+    gamma_K and 2u are each at most gamma_{K+5}. So r >= lambda: a skipped group would not have entered, and the pass
+    returns what the pass without the test returns, to the bit. The suite checks both statements, the second
+    against exact rationals on groups a few ulps from the boundary."""
     cap = buf_v.size
     nb = 0
+    full = 0
     thr = np.inf
     W = bits.shape[1]
-    K = mu.size
     par = np.zeros(W, dtype=np.uint64)
     one = np.uint64(1)
     for j in range(cost.size):
         if skip[j]:
             continue
         r = cost[j] * scale - sigma
+        for t in range(members.shape[1]):
+            u = members[j, t]
+            if u >= 0:
+                r = r - pi[u]
+        lim = ntol if ntol < thr else thr
+        if r - mbar >= lim + g * (abs(r) + mbar + abs(lim)):
+            continue
+        full += 1
         for w in range(W):
             par[w] = np.uint64(0)
         for t in range(members.shape[1]):
             u = members[j, t]
             if u >= 0:
-                r = r - pi[u]
                 for w in range(W):
                     par[w] ^= bits[u, w]
-        for c in range(K):
-            if (par[c >> 6] >> np.uint64(c & 63)) & one:
-                r = r - mu[c]
+        for w in range(W):
+            x = par[w]
+            while x:
+                r = r - mu[64 * w + _DB_INDEX[np.int64(((x & (~x + one)) * _DB_MUL) >> np.uint64(58))]]
+                x = x & (x - one)
         if r < ntol and r < thr:
             buf_i[nb] = j
             buf_v[nb] = r
@@ -262,7 +303,7 @@ def _price_cut_pass(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep,
                 nb = keep
                 thr = buf_v[keep - 1]
     o = np.argsort(buf_v[:nb], kind="mergesort")[:keep]
-    return buf_i[o], buf_v[o]
+    return buf_i[o], buf_v[o], full
 
 
 @njit(cache=_CACHE)
@@ -270,9 +311,10 @@ def _rc_cut_pass(members, lo, pi, sigma, bits, mu, c2, rows, every, out):  # pra
     """:func:`.columns._rc_pass` at the cut duals: ``out[i]`` for row i (``every``) or row ``rows[i]``, the cut mu
     a group meets oddly subtracted after its members' duals as further terms of the same recursive sum, each adding
     its magnitude to the sum the rounding bound reads, so ``c2`` is 2 gamma of width + count + 3 (Rump 2010,
-    Theorem 2.1). With no cut, the operations and their order are :func:`.columns._rc_pass`'s."""
+    Theorem 2.1). The mu are walked over the set parity bits alone, in increasing order of cut (the lowest set bit
+    of each word in turn, :data:`_DB_INDEX`). With no cut, the operations and their order are
+    :func:`.columns._rc_pass`'s."""
     W = bits.shape[1]
-    K = mu.size
     par = np.zeros(W, dtype=np.uint64)
     one = np.uint64(1)
     for i in range(out.size):
@@ -288,10 +330,13 @@ def _rc_cut_pass(members, lo, pi, sigma, bits, mu, c2, rows, every, out):  # pra
                 mg = mg + abs(pi[u])
                 for w in range(W):
                     par[w] ^= bits[u, w]
-        for c in range(K):
-            if (par[c >> 6] >> np.uint64(c & 63)) & one:
+        for w in range(W):
+            x = par[w]
+            while x:
+                c = 64 * w + _DB_INDEX[np.int64(((x & (~x + one)) * _DB_MUL) >> np.uint64(58))]
                 r = r - mu[c]
                 mg = mg + mu[c]
+                x = x & (x - one)
         out[i] = r - c2 * (mg + abs(r))
 
 
@@ -444,17 +489,21 @@ class _HighsMaster:
         self.h, self._inf = h, inf
         self.cols = np.zeros(0, dtype=np.int64)
         self.sets = np.zeros((0, words(n)), dtype=np.uint64)
+        self._gw = np.zeros((0, words(n)), dtype=np.uint64)
 
     def add_cols(self, new) -> None:
+        """Append columns, each with its cover rows, the count row and the cut rows whose sets it meets oddly; its
+        group words are formed once here and kept for the cuts added later."""
         new = np.asarray(new, dtype=np.int64)
         mem = self.pool.members[new]
+        gw = group_words(mem, self.n)
         m, width = mem.shape
         K = self.sets.shape[0]
         E = np.full((m, width + 1 + K), -1, dtype=np.int64)
         E[:, :width] = mem
         E[:, width] = self.n
         if K:
-            par = parities(group_words(mem, self.n), self.sets).T
+            par = parities(gw, self.sets).T
             E[:, width + 1:] = np.where(par, self.n + 1 + np.arange(K), -1)
         ok = E >= 0
         cnt = ok.sum(axis=1)
@@ -464,10 +513,12 @@ class _HighsMaster:
         self.h.addCols(m, self.pool.cost[new] * self.scale, np.zeros(m), np.ones(m), idx.size, starts, idx,
                        np.ones(idx.size))
         self.cols = np.concatenate([self.cols, new])
+        self._gw = np.vstack([self._gw, gw])
 
     def add_cuts(self, sets) -> None:
+        """Append cut rows (each at least 1) over the columns that meet their sets oddly, from the kept words."""
         sets = np.asarray(sets, dtype=np.uint64)
-        par = parities(group_words(self.pool.members[self.cols], self.n), sets)
+        par = parities(self._gw, sets)
         r, c = np.nonzero(par)
         starts = np.searchsorted(r, np.arange(sets.shape[0])).astype(np.int32)
         self.h.addRows(sets.shape[0], np.ones(sets.shape[0]), np.full(sets.shape[0], self._inf), c.size, starts,
@@ -593,9 +644,10 @@ def cut_root(pool, k: int, root, z_up=None, rows: Sequence[int] = (), log: Optio
             pi, sigma, mu = last[0], max(last[1], 0.0), last[2]
             act = mu > 0
             bits = cut_words(M.sets[:mu.size][act], n)
-            entering, _ = _price_cut_pass(pool.members, pool.cost, scale, pi, sigma, bits,
-                                          np.ascontiguousarray(mu[act]), skip, -tol, keep,
-                                          np.empty(2 * keep, dtype=np.int64), np.empty(2 * keep))
+            mua = np.ascontiguousarray(mu[act])
+            mbar, g = _prefilter_args(mua)
+            entering, _, _ = _price_cut_pass(pool.members, pool.cost, scale, pi, sigma, bits, mua, skip, -tol, keep,
+                                             np.empty(2 * keep, dtype=np.int64), np.empty(2 * keep), mbar, g)
             passes += 1
             if entering.size == 0:
                 break

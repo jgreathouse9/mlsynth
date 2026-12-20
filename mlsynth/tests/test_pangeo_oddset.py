@@ -308,6 +308,253 @@ def test_the_separation_refuses_a_cap_below_one():
         oddset.odd_sets(np.array([[0, 1]]), 2, cap=0)
 
 
+# --- unit: the pricing and reduced-cost passes -------------------------------------------------------------------
+
+def _price_reference(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep):
+    """The pricing pass without its prefilter, in Python doubles: each group's cost times ``scale`` less sigma and its
+    members' duals, less the mu of every cut it meets oddly in increasing order of cut (the same operations in the
+    same order as the compiled pass, so the same doubles); a buffer of 2 keep entries, compacted to its keep least by
+    a stable sort each time it fills, the compacted buffer's last value the threshold from then on."""
+    cap, buf, thr = 2 * keep, [], math.inf
+    W = bits.shape[1]
+    for j in range(cost.size):
+        if skip[j]:
+            continue
+        r = float(cost[j]) * float(scale) - float(sigma)
+        par = [0] * W
+        for u in members[j]:
+            if u >= 0:
+                r = r - float(pi[u])
+                for w in range(W):
+                    par[w] ^= int(bits[u, w])
+        for c in range(mu.size):
+            if (par[c >> 6] >> (c & 63)) & 1:
+                r = r - float(mu[c])
+        if r < ntol and r < thr:
+            buf.append((j, r))
+            if len(buf) == cap:
+                buf = sorted(buf, key=lambda e: e[1])[:keep]
+                thr = buf[-1][1]
+    buf = sorted(buf, key=lambda e: e[1])[:keep]
+    return [j for j, _ in buf], [v for _, v in buf]
+
+
+def _rc_reference(members, lo, pi, sigma, bits, mu, c2, rows):
+    """The rigorous reduced-cost pass in Python doubles, its cut duals subtracted in increasing order of cut."""
+    out = []
+    W = bits.shape[1]
+    for j in rows:
+        r, mg = float(lo[j]) - sigma, abs(float(lo[j])) + sigma
+        par = [0] * W
+        for u in members[j]:
+            if u >= 0:
+                r, mg = r - float(pi[u]), mg + abs(float(pi[u]))
+                for w in range(W):
+                    par[w] ^= int(bits[u, w])
+        for c in range(mu.size):
+            if (par[c >> 6] >> (c & 63)) & 1:
+                r, mg = r - float(mu[c]), mg + float(mu[c])
+        out.append(r - c2 * (mg + abs(r)))
+    return out
+
+
+def _price(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep):
+    """The compiled pass as :func:`oddset.cut_root` calls it: (rows, values, groups priced past the prefilter)."""
+    mbar, g = oddset._prefilter_args(mu)
+    i, v, full = oddset._price_cut_pass(members, cost, float(scale), pi, float(sigma), bits, mu, skip, ntol, keep,
+                                        np.empty(2 * keep, dtype=np.int64), np.empty(2 * keep), mbar, g)
+    return i.tolist(), v.tolist(), int(full)
+
+
+def _random_cut_words(rng, n, K):
+    """(n, words(K)) cut words of K random sets of the n markets, and the sets."""
+    sets = np.zeros((K, oddset.words(n)), dtype=np.uint64)
+    for c in range(K):
+        for u in np.flatnonzero(rng.random(n) < rng.uniform(0.1, 0.9)):
+            sets[c, u >> 6] |= np.uint64(1) << np.uint64(u & 63)
+    return oddset.cut_words(sets, n), sets
+
+
+def _priced_instance(seed, n, m, width, K, level, keep, scale, spread):
+    """A pricing instance with a large shared level: each group's cost is its members' duals plus sigma plus a
+    small difference, so its reduced cost is a small number formed from large ones; cut duals of mixed sizes."""
+    rng = np.random.default_rng(seed)
+    members = _members(rng, n, m, width)
+    pi = rng.normal(size=n) * spread + level / max(width, 1)
+    sigma = abs(float(rng.normal())) * level
+    exact = np.array([sum(pi[u] for u in g if u >= 0) for g in members]) + sigma
+    cost = (exact + rng.normal(size=m) * spread) / scale
+    bits, _ = _random_cut_words(rng, n, K)
+    mu = rng.exponential(size=K) * spread * rng.choice([1e-9, 1e-3, 1.0, 1e3], size=K)
+    mu[rng.random(K) < 0.1] += level
+    skip = rng.random(m) < 0.2
+    ntol = -float(rng.choice([1e-12, 1e-9, 1e-6 * spread, spread]))
+    return members, cost, pi, sigma, bits, mu, skip, ntol
+
+
+@settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(1, 140), m=st.integers(1, 40), width=st.integers(1, 6),
+       K=st.integers(0, 140), level=st.sampled_from([0.0, 1.0, 1e8, 2.0**53, 1e16]), keep=st.integers(1, 6),
+       scale=st.sampled_from([1.0, 2.0**-20, 2.0**10]), spread=st.sampled_from([1e-6, 1.0, 1e4]))
+def test_property_the_pricing_pass_is_the_pass_without_its_prefilter(seed, n, m, width, K, level, keep, scale,
+                                                                     spread):
+    """Property: the pricing pass returns the rows and the values, to the bit, of the pass that sums every group's
+    cut duals (no prefilter), on groups whose reduced costs are small differences of large numbers, cut duals of
+    every size from 1e-9 to the level, one or several words of markets and of cuts, and buffers that fill."""
+    members, cost, pi, sigma, bits, mu, skip, ntol = _priced_instance(seed, n, m, width, K, level, keep, scale,
+                                                                      spread)
+    got = _price(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep)
+    assert got[:2] == _price_reference(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep)
+
+
+@settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(1, 140), m=st.integers(1, 40), width=st.integers(1, 6),
+       K=st.integers(0, 140), level=st.sampled_from([0.0, 1.0, 1e8, 2.0**53, 1e16]))
+def test_property_the_reduced_cost_pass_subtracts_the_cut_duals_in_order_of_cut(seed, n, m, width, K, level):
+    """Property: the rigorous reduced-cost pass returns, to the bit, the pass that walks every cut in increasing
+    order, over every row and over a subset of rows."""
+    members, cost, pi, sigma, bits, mu, _, _ = _priced_instance(seed, n, m, width, K, level, 1, 1.0, 1.0)
+    c2 = 2.0 * columns._gamma(width + K + 3)
+    out = np.empty(m)
+    oddset._rc_cut_pass(members, cost, pi, sigma, bits, mu, c2, oddset._NO_ROWS, True, out)
+    assert out.tolist() == _rc_reference(members, cost, pi, sigma, bits, mu, c2, range(m))
+    rows = np.arange(0, m, 2, dtype=np.int64)
+    out = np.empty(rows.size)
+    oddset._rc_cut_pass(members, cost, pi, sigma, bits, mu, c2, rows, False, out)
+    assert out.tolist() == _rc_reference(members, cost, pi, sigma, bits, mu, c2, rows.tolist())
+
+
+def _rounding_case(K=3, big=None):
+    """One group {0, 1} costing 2^53 + 2 with zero duals, market 0 in cuts 0 and 1 (duals 1 and 1) and in cut
+    ``big`` (dual 2^53), market 1 in none. Subtracted in order of cut, 2^53 + 2 - 1 rounds to 2^53 (a tie, to
+    even), then 2^53 - 1 is exact and the reduced cost ends at -1, though the exact value is 0."""
+    big = K - 1 if big is None else big
+    mu = np.ones(K)
+    mu[big] = 2.0 ** 53
+    sets = np.zeros((K, 1), dtype=np.uint64)
+    for c in (0, 1, big):
+        sets[c, 0] = np.uint64(1)
+    return (np.array([[0, 1]], dtype=np.int64), np.array([2.0 ** 53 + 2.0]), np.zeros(2), oddset.cut_words(sets, 2),
+            mu)
+
+
+def test_the_prefilter_keeps_a_group_its_rounding_brings_below_the_threshold():
+    """Edge: the exact reduced cost (0) clears the threshold (-0.5) by the cut duals' sum, but the pass's own
+    doubles end at -1, below it; the prefilter's margin keeps the group, so the pass returns it as the pass
+    without a prefilter does. With no margin the prefilter would skip it."""
+    members, cost, pi, bits, mu = _rounding_case()
+    args = (members, cost, 1.0, pi, 0.0, bits, mu, np.zeros(1, dtype=bool), -0.5, 1)
+    assert _price_reference(*args) == ([0], [-1.0])
+    assert _price(*args)[:2] == ([0], [-1.0])
+
+
+def test_the_cut_duals_are_subtracted_in_order_of_cut_across_words():
+    """Edge: with 65 cuts the big dual is cut 64, in the second word; subtracted in order of cut the group's
+    reduced cost ends at -1 (as in the case above), and from the second word first it would end at 0."""
+    members, cost, pi, bits, mu = _rounding_case(K=65, big=64)
+    assert bits.shape == (2, 2)
+    args = (members, cost, 1.0, pi, 0.0, bits, mu, np.zeros(1, dtype=bool), -0.5, 1)
+    assert _price(*args)[:2] == _price_reference(*args) == ([0], [-1.0])
+    c2 = 2.0 * columns._gamma(2 + 65 + 3)
+    out = np.empty(1)
+    oddset._rc_cut_pass(members, cost, pi, 0.0, bits, mu, c2, oddset._NO_ROWS, True, out)
+    assert out.tolist() == _rc_reference(members, cost, pi, 0.0, bits, mu, c2, [0])
+    assert out[0] < -1.0
+
+
+def test_the_prefilter_prices_only_the_groups_the_cut_duals_can_bring_below_the_threshold():
+    """Unit: three groups meeting both cuts (duals 1 and 1). A reduced cost of 100 before the cuts clears the
+    threshold by more than the duals' sum, so its cuts are not summed; one of -100 is priced in full and enters at
+    -102; the skipped row is never priced."""
+    members = np.array([[0, 1], [0, 1], [0, 1]], dtype=np.int64)
+    sets = np.array([[0b01], [0b01]], dtype=np.uint64)
+    bits = oddset.cut_words(sets, 2)
+    cost = np.array([100.0, -100.0, 100.0])
+    skip = np.array([False, False, True])
+    rows, vals, full = _price(members, cost, 1.0, np.zeros(2), 0.0, bits, np.ones(2), skip, -1e-9, 4)
+    assert (rows, vals, full) == ([1], [-102.0], 1)
+
+
+_FINITE = st.floats(-1e17, 1e17, allow_nan=False, allow_infinity=False)
+
+
+@settings(max_examples=400, deadline=None)
+@given(mu=st.lists(st.floats(2.0 ** -60, 1e17, allow_nan=False, allow_infinity=False), min_size=0, max_size=12),
+       lim=st.floats(-1e17, -2.0 ** -60, allow_nan=False, allow_infinity=False), ulps=st.integers(-8, 64),
+       r_free=_FINITE, near=st.booleans(), data=st.data())
+def test_property_a_group_the_prefilter_skips_cannot_enter(mu, lim, ulps, r_free, near, data):
+    """Property: when the prefilter's test holds (in the doubles the compiled pass evaluates it in), the exact
+    reduced cost less the duals' full sum clears the threshold by the sum's rounding bound, in rational arithmetic,
+    and every subset of the duals subtracted in order of cut, in doubles, ends at or above the threshold. Reduced
+    costs are drawn anywhere and a few ulps from the boundary lim + sum(mu), where the rounding decides."""
+    mu = np.array(mu, dtype=float)
+    mbar, g = oddset._prefilter_args(mu)
+    if near:
+        r0 = lim + mbar
+        for _ in range(abs(ulps)):
+            r0 = math.nextafter(r0, math.inf if ulps > 0 else -math.inf)
+    else:
+        r0 = r_free
+    assume(math.isfinite(r0))
+    if not r0 - mbar >= lim + g * (abs(r0) + mbar + abs(lim)):
+        return
+    F = Fraction
+    M = sum((F(float(x)) for x in mu), F(0))
+    assert F(r0) - M - F(columns._gamma(max(mu.size, 1))) * (abs(F(r0)) + M) >= F(lim)
+    picks = data.draw(st.lists(st.lists(st.booleans(), min_size=mu.size, max_size=mu.size), min_size=1,
+                               max_size=6))
+    for keep in picks + [[True] * mu.size]:
+        r = r0
+        for c in range(mu.size):
+            if keep[c]:
+                r = r - float(mu[c])
+        assert r >= lim
+
+
+def test_the_trailing_bit_index_is_each_words_lowest_set_bit():
+    """Unit: the de Bruijn multiply and table give the index of each of the 64 single bits, so the index of a
+    word's lowest set bit (the word ANDed with its two's complement), and no two bits share a slot."""
+    mask = (1 << 64) - 1
+    slots = [(((1 << c) * int(oddset._DB_MUL)) & mask) >> 58 for c in range(64)]
+    assert sorted(slots) == list(range(64))
+    assert [int(oddset._DB_INDEX[s]) for s in slots] == list(range(64))
+
+
+@pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
+def test_the_highs_masters_cut_rows_are_the_parities_of_every_column():
+    """Unit: columns added before a cut, the cut, and columns added after it: the model's cut row holds exactly the
+    columns that meet the cut's set oddly, in the order the columns were added."""
+    pool, k, root = _setup(*CUT)
+    n = int(pool.unit_indices.size)
+    cols = np.asarray(root.master_columns, dtype=np.int64)
+    sets = oddset.odd_sets(root.primal_members, n)
+    M = oddset._HighsMaster(pool, 1.0, n, k)
+    M.add_cols(cols[:3])
+    M.add_cuts(sets[:1])
+    M.add_cols(cols[3:])
+    M.add_cuts(sets[1:])
+    a = M.h.getLp().a_matrix_
+    A = np.zeros((n + 1 + sets.shape[0], cols.size))
+    for j in range(cols.size):
+        for e in range(a.start_[j], a.start_[j + 1]):
+            A[a.index_[e], j] = a.value_[e]
+    want = oddset.parities(oddset.group_words(pool.members[cols], n), sets)
+    assert np.array_equal(A[n + 1:].astype(bool), want)
+
+
+@settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(1, 140), K=st.integers(0, 140))
+def test_property_the_cut_words_hold_bit_c_of_market_u_when_u_is_in_set_c(seed, n, K):
+    """Property: for one or several words of markets and of cuts (none included), bit c of market u's cut words is
+    set exactly when market u is in set c."""
+    words, sets = _random_cut_words(np.random.default_rng(seed), n, K)
+    assert words.shape == (n, oddset.words(K)) and words.dtype == np.uint64
+    for u in range(n):
+        got = sum(int(x) << (64 * w) for w, x in enumerate(words[u]))
+        want = sum(1 << c for c in range(K) if (int(sets[c, u >> 6]) >> (u & 63)) & 1)
+        assert got == want
+
+
 # --- unit: the bound ----------------------------------------------------------------------------------------------
 
 def _random_sets(rng, n, count):
