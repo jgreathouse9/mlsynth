@@ -173,13 +173,26 @@ def set_coordinates(X: np.ndarray, table: SetTable, unit_weights: Optional[np.nd
     u = np.ones(table.n) if unit_weights is None else np.asarray(unit_weights, dtype=float)
     if u.shape != (table.n,) or not np.all(np.isfinite(u)) or not np.all(u > 0):
         raise MlsynthDataError("The side-means start needs unit weights that are positive and finite, one per market.")
+    return set_means(principal_rows(X)[2], table, u)
+
+
+def principal_rows(X: np.ndarray):
+    """``(Xc, V, C)``: the rows centred over the markets, the right singular vectors of the directions kept (a view of
+    numpy's ``Vt``, columns; None when every direction is dropped) and each market's principal coordinates
+    ``C = Xc V`` (one column of zeros when none is kept). The product is taken on the view: its layout decides the
+    order BLAS sums in, and :mod:`.set_join` bounds the rounding of these exact arrays."""
+    X = np.asarray(X, dtype=float)
     Xc = X - X.mean(axis=0)
     if Xc.shape[1] and np.any(Xc):
         _, sv, Vt = np.linalg.svd(Xc, full_matrices=False)
         d = int(np.count_nonzero(sv > sv[0] * 1e-13))
-        C = Xc @ Vt[:d].T
-    else:
-        C = np.zeros((table.n, 1))
+        V = Vt[:d].T
+        return Xc, V, Xc @ V
+    return Xc, None, np.zeros((X.shape[0], 1))
+
+
+def set_means(C: np.ndarray, table: SetTable, u: np.ndarray) -> np.ndarray:
+    """Each set's ``u``-weighted mean of the markets' coordinates ``C``, summed over its members in order."""
     P = np.zeros((table.members.shape[0], C.shape[1]))
     W = np.zeros(table.members.shape[0])
     for c in range(table.members.shape[1]):
@@ -245,17 +258,17 @@ def _box(q, lo, hi, node, r):
 
 
 @njit(cache=_CACHE)
-def _search(P, Pp, masks, maskp, perm, k, r, lo, hi, ns, ne, left, right, roots, stack_size, D, J):
+def _search(Pp, maskp, perm, k, r, lo, hi, ns, ne, left, right, roots, stack_size, D, J):
     """Fill ``D`` and ``J`` (rows of the sets, ``(N, classes, k)``) with each set's k nearest disjoint sets of each
     class and their squared distances, ascending, padded with inf and -1. ``Pp`` and ``maskp`` are the coordinates and
     masks in tree order (``perm``), the order the queries are taken in."""
-    dim = P.shape[1]
-    words = masks.shape[1]
+    dim = Pp.shape[1]
+    words = maskp.shape[1]
     st = np.empty(stack_size, np.int64)
     sl = np.empty(stack_size)
     for oi in range(perm.size):
         a = perm[oi]
-        q = P[a]
+        q = Pp[oi]
         for t in range(roots.size):
             bd = D[a, t]
             bj = J[a, t]
@@ -271,7 +284,7 @@ def _search(P, Pp, masks, maskp, perm, k, r, lo, hi, ns, ne, left, right, roots,
                     for ii in range(ns[node], ne[node]):
                         hit = False
                         for w in range(words):
-                            if maskp[ii, w] & masks[a, w]:
+                            if maskp[ii, w] & maskp[oi, w]:
                                 hit = True
                                 break
                         if hit:
@@ -301,24 +314,63 @@ def _search(P, Pp, masks, maskp, perm, k, r, lo, hi, ns, ne, left, right, roots,
                     sp += 2
 
 
+class SetGeometry(NamedTuple):
+    """An arm's sets, their coordinates and one k-d tree per size class, built once (:func:`set_geometry`) and read
+    by the side-means start and by :mod:`.set_join` (CLAUDE.md invariant 12).
+
+    ``perm`` takes tree order to rows of ``table``; ``P``, ``masks`` and ``members`` are the sets' coordinates, bit
+    masks and members in tree order; ``lo``, ``hi``, ``ns``, ``ne``, ``left``, ``right``, ``roots`` and ``depth`` are
+    :func:`_build_tree`'s; ``r`` the coordinates the tree splits on and ``leaf`` its leaf size."""
+
+    table: SetTable
+    perm: np.ndarray
+    P: np.ndarray
+    masks: np.ndarray
+    members: np.ndarray
+    lo: np.ndarray
+    hi: np.ndarray
+    ns: np.ndarray
+    ne: np.ndarray
+    left: np.ndarray
+    right: np.ndarray
+    roots: np.ndarray
+    depth: int
+    r: int
+    leaf: int
+
+
+def set_geometry(P: np.ndarray, table: SetTable, *, tree_dims: int = TREE_DIMS, leaf: int = LEAF) -> SetGeometry:
+    """The sets of ``table`` at coordinates ``P`` (:func:`set_coordinates`) in tree order, with their trees."""
+    for name, v in (("tree_dims", tree_dims), ("leaf", leaf)):
+        if isinstance(v, bool) or int(v) != v or v < 1:
+            raise MlsynthConfigError(f"The side-means search needs {name} of at least 1; got {v!r}.")
+    P = np.ascontiguousarray(P, dtype=float)
+    r = min(int(tree_dims), P.shape[1])
+    perm, lo, hi, ns, ne, left, right, roots, depth = _build_tree(P, table.bounds, r, int(leaf))
+    return SetGeometry(table, perm, np.ascontiguousarray(P[perm]), np.ascontiguousarray(table.masks[perm]),
+                       np.ascontiguousarray(table.members[perm].astype(np.int64)), lo, hi, ns, ne, left, right, roots,
+                       int(depth), r, int(leaf))
+
+
+def nearest_sets_of(geo: SetGeometry, k: int) -> Tuple[np.ndarray, np.ndarray]:
+    """:func:`nearest_sets` over a :class:`SetGeometry` already built."""
+    if isinstance(k, bool) or int(k) != k or k < 1:
+        raise MlsynthConfigError(f"The side-means search needs k of at least 1; got {k!r}.")
+    N, classes = geo.table.members.shape[0], geo.table.bounds.size - 1
+    D = np.full((N, classes, int(k)), np.inf)
+    J = np.full((N, classes, int(k)), -1, dtype=np.int64)
+    _search(geo.P, geo.masks, geo.perm, int(k), geo.r, geo.lo, geo.hi, geo.ns, geo.ne, geo.left, geo.right,
+            geo.roots, 2 * geo.depth + 2, D, J)
+    return J, D
+
+
 def nearest_sets(P: np.ndarray, table: SetTable, k: int, *, tree_dims: int = TREE_DIMS,
                  leaf: int = LEAF) -> Tuple[np.ndarray, np.ndarray]:
     """Each set's ``k`` nearest sets of each size disjoint from it, by the squared distance between rows of ``P``
     (:func:`set_coordinates`): ``(J, D)``, rows of ``table`` and their squared distances, each ``(sets, sizes, k)``,
     ascending, padded with -1 and inf where a size has fewer than ``k`` disjoint sets. Exact: the module docstring
     gives the argument; ``tree_dims`` and ``leaf`` change only the time."""
-    for name, v in (("k", k), ("tree_dims", tree_dims), ("leaf", leaf)):
-        if isinstance(v, bool) or int(v) != v or v < 1:
-            raise MlsynthConfigError(f"The side-means search needs {name} of at least 1; got {v!r}.")
-    P = np.ascontiguousarray(P, dtype=float)
-    N, classes = table.members.shape[0], table.bounds.size - 1
-    r = min(int(tree_dims), P.shape[1])
-    perm, lo, hi, ns, ne, left, right, roots, depth = _build_tree(P, table.bounds, r, int(leaf))
-    D = np.full((N, classes, int(k)), np.inf)
-    J = np.full((N, classes, int(k)), -1, dtype=np.int64)
-    _search(P, np.ascontiguousarray(P[perm]), table.masks, np.ascontiguousarray(table.masks[perm]), perm, int(k), r,
-            lo, hi, ns, ne, left, right, roots, 2 * depth + 2, D, J)
-    return J, D
+    return nearest_sets_of(set_geometry(P, table, tree_dims=tree_dims, leaf=leaf), k)
 
 
 # ------------------------------------------------------------------------------------------------ the candidate groups
@@ -458,12 +510,20 @@ def start(prepared, X: np.ndarray, paths: np.ndarray, unit_weights: Optional[np.
         raise MlsynthDataError("The side-means start needs finite paths.")
     pm_nodes = _limit("popmusic_node_limit", popmusic_node_limit, cover.POPMUSIC_NODE_LIMIT)
     pm_work = vtree.check_work_limit("popmusic_work_limit", popmusic_work_limit)
-    table = set_table(n, Q)
-    P = set_coordinates(X, table, unit_weights)
+    # The set join (set_join.py) builds these sets, coordinates and trees from the same rows when it prices the
+    # arm's root LP; they are read here, not built twice (CLAUDE.md invariant 12).
+    joined = scorer.join() if unit_weights is None else None
+    if joined is not None:
+        sets = joined.sets
+    else:
+        table = set_table(n, Q)
+        sets = set_geometry(set_coordinates(X, table, unit_weights), table)
+    table = sets.table
     if verbose:
-        logger.info("side-means start: %d sets of 1 to %d markets, %d coordinates, %.2f s", table.members.shape[0],
-                    table.members.shape[1], P.shape[1], time.perf_counter() - t0)
-    J, _ = nearest_sets(P, table, NEIGHBOURS)
+        logger.info("side-means start: %d sets of 1 to %d markets, %d coordinates%s, %.2f s", table.members.shape[0],
+                    table.members.shape[1], sets.P.shape[1], ", the set join's" if joined is not None else "",
+                    time.perf_counter() - t0)
+    J, _ = nearest_sets_of(sets, NEIGHBOURS)
     if verbose:
         logger.info("side-means start: nearest sets, %d of each size per set, %.2f s", NEIGHBOURS,
                     time.perf_counter() - t0)
@@ -492,7 +552,7 @@ def start(prepared, X: np.ndarray, paths: np.ndarray, unit_weights: Optional[np.
             if verbose:
                 logger.info("side-means start: POPMUSIC %.10g -> %.10g, %d nodes, %.2f s", pm_start,
                             math.fsum(float(pool.cost[j]) for j in design), pm_spent, time.perf_counter() - t0)
-    report = dict(sets=int(table.members.shape[0]), coordinates=int(P.shape[1]), neighbours=int(NEIGHBOURS),
+    report = dict(sets=int(table.members.shape[0]), coordinates=int(sets.P.shape[1]), neighbours=int(NEIGHBOURS),
                   groups=int(len(pool)), search_nodes=nodes, popmusic_start=pm_start, popmusic_nodes=pm_spent)
     if not design.size:
         if verbose:

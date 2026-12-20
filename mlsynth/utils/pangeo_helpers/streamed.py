@@ -21,6 +21,12 @@ is the limit (PANGEO_ROADMAP.md, phase 4c). This module never stores the whole e
 
 U is the start design's rigorous upper bound. When more than ``max_columns`` groups survive it, U is lowered until
 they fit (:func:`cutoff_for`); the bound then reads U where the survivors' search cannot reach.
+
+Where a group's cost is the least distance between its halves' plain mean rows (:func:`.set_join.applies`), the
+passes of steps 1 and 2 are answered by the set join (:mod:`.set_join`): a range join over the sets of 1 to Q
+markets finds the few groups a pass keeps, and the pass's own kernel scores each of them, so every result is the
+pass's to the last bit. Elsewhere, and where a join would hold too many candidates, the pass runs.
+:attr:`Scorer.join_counts` counts which answered.
 """
 from __future__ import annotations
 
@@ -35,7 +41,7 @@ from typing import Optional, Sequence, Tuple
 import numpy as np
 
 from ...exceptions import MlsynthConfigError
-from . import columns, cover, mip, popmusic, vtree
+from . import columns, cover, mip, popmusic, set_join, vtree
 from .columns import ColumnPool, RootLP, _down, _gamma, _up
 from .structures import PangeoCertifiedGapWarning
 
@@ -93,13 +99,19 @@ class Scorer:
     """An arm's groups as :func:`.columns.score_columns` scores them, without storing them: the compiled scorer's
     inputs, built once. The arguments are ``score_columns``'s. With ``borders`` or ``spend_gap``, one pass finds the
     largest upper bound of a group that splits, and ``blocked`` is :func:`.columns.blocked_cost` of it, the cost every
-    pass then gives a group that does not (infinite without either, where every group splits)."""
+    pass then gives a group that does not (infinite without either, where every group splits).
+
+    ``join`` (True by default) answers the passes by the set join where it applies (:meth:`join`); False runs every
+    pass. ``join_counts`` counts the queries the join answered (``"join"``), the passes run where it does not apply
+    (``"pass"``) and the passes run where it applies but could not answer (``"fallback"``)."""
 
     def __init__(self, unit_indices, Ypre: np.ndarray, max_size: int, *, objective: str = "ss_res",
                  weights: Optional[np.ndarray] = None, cov: Optional[np.ndarray] = None,
                  cov_scales: Optional[np.ndarray] = None, cov_weights: Optional[np.ndarray] = None,
                  unit_weights: Optional[np.ndarray] = None, borders: Optional[np.ndarray] = None,
-                 spend_gap: Optional[Tuple[np.ndarray, float]] = None):
+                 spend_gap: Optional[Tuple[np.ndarray, float]] = None, join: bool = True):
+        if not isinstance(join, (bool, np.bool_)):
+            raise MlsynthConfigError(f"join must be True or False; got {join!r}.")
         if objective not in columns._OBJECTIVES:
             raise ValueError(f"Unknown objective {objective!r}; expected one of {sorted(columns._OBJECTIVES)}.")
         if objective == "weighted" and weights is None:
@@ -111,6 +123,12 @@ class Scorer:
         self.width = max(min(2 * self.max_size, self.n), 1)
         self.groups = columns.count_columns(self.n, self.max_size)
         Y = np.asarray(Ypre, dtype=float)[idx]
+        self._rows = Y
+        self._join_on = bool(join) and set_join.applies(objective, weights, cov, unit_weights, borders, spend_gap)
+        self._geometry = None
+        self._built = False
+        self._collected = None
+        self.join_counts = {"join": 0, "pass": 0, "fallback": 0}
         k = columns._prepare(Y, objective, weights, None if cov is None else np.asarray(cov, float)[idx],
                              cov_scales, cov_weights, self.width)
         u = np.ones(self.n) if unit_weights is None else np.asarray(unit_weights, dtype=float)[idx]
@@ -142,6 +160,36 @@ class Scorer:
         cost, lo, up, _ = _score_rows(R, *self.args)
         return cost, lo, up
 
+    def score_rows(self, rows: np.ndarray):
+        """The cost, cost_lo, cost_up and split shape of each group in ``rows`` (ascending positions padded with -1),
+        as a pass scores it."""
+        rows = np.ascontiguousarray(rows, dtype=np.int64)
+        o = columns._run_kernel(columns._MODE_ROWS, rows, rows.shape[1], *self.args)
+        return o[8], o[9], o[10], o[11]
+
+    @property
+    def bound_constants(self):
+        """The constants of the scorer's split bounds (:func:`.columns._lo_at`, :func:`.columns._up_at`) that the
+        join's margin reads: Nu, sw, k1t, g_s, g_mu and eta."""
+        a = self.args
+        return (np.asarray(a[3]), float(a[7]), np.asarray(a[15]), float(a[16]), float(a[17]), columns._ETA)
+
+    def join(self) -> Optional[set_join.Geometry]:
+        """The arm's :class:`.set_join.Geometry`, built on the first call and kept; None where the join does not
+        apply (``join`` off, :func:`.set_join.applies` false, or rows with no principal direction)."""
+        if not self._built:
+            self._built = True
+            if self._join_on:
+                self._geometry = set_join.geometry(self._rows, self.max_size, self)
+        return self._geometry
+
+    def _answered(self, by_join: bool) -> str:
+        if by_join:
+            self.join_counts["join"] += 1
+            return "the set join"
+        self.join_counts["pass" if self.join() is None else "fallback"] += 1
+        return "the pass"
+
 
 def _in_pool_order(rows) -> list:
     """The groups (ascending tuples) in the stored pool's order, :func:`.columns.column_index`'s: groups of fewer
@@ -151,17 +199,66 @@ def _in_pool_order(rows) -> list:
     return sorted(rows, key=lambda g: (len(g), g))
 
 
+def _priced(scorer: Scorer, mode: int, pi, sigma: float, scale: float = 1.0, keep: int = 1, tol: float = 0.0):
+    """The rows a pricing pass keeps (mode 0, the ``keep`` cheapest, and the largest cost of any group; mode 1, the
+    ``keep`` of most negative scaled reduced cost below -``tol``, and None), and which answered: the set join
+    (:func:`.set_join.price`, :func:`.set_join.largest_cost`) or the pass."""
+    geo = scorer.join()
+    if geo is not None:
+        cmax = set_join.largest_cost(geo) if mode == 0 else None
+        if mode == 1 or cmax is not None:
+            rows = set_join.price(geo, scorer, pi, sigma, scale, keep, tol, mode)
+            if rows is not None:
+                return rows, cmax, scorer._answered(True)
+    _, rows, cmax, *_ = scorer.run(mode, pi, sigma, scale=scale, keep=keep, tol=tol)
+    return rows, (cmax if mode == 0 else None), scorer._answered(False)
+
+
+def _negative_sums(scorer: Scorer, pi, sigma: float):
+    """The bound pass's sums of the negative rigorous reduced costs and of their magnitudes, in enumeration order,
+    and the groups enumerated: from the set join where it answers (:func:`.set_join.bound_terms`), else the pass."""
+    geo = scorer.join()
+    if geo is not None:
+        got = set_join.bound_terms(geo, scorer, pi, sigma)
+        if got is not None:
+            scorer._answered(True)
+            return got[0], got[1], scorer.groups
+    _, _, _, s2, sabs, _, total, _ = scorer.run(2, pi, sigma)
+    scorer._answered(False)
+    return s2, sabs, total
+
+
+def _joined(scorer: Scorer, root: RootLP, thr: float):
+    """The groups of rigorous reduced cost at most ``thr`` at ``root``'s duals, from the set join
+    (:func:`.set_join.collect`), kept for the next query at the same duals and threshold (a count and then the
+    collection join once); None where the pass runs. A join past its limit is kept too, as None, so the queries
+    after it at the same duals and threshold go to the pass without joining again."""
+    geo = scorer.join()
+    if geo is None:
+        return None
+    key = (np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma), float(thr))
+    if scorer._collected is not None and scorer._collected[0] == key:
+        return scorer._collected[1]
+    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr)
+    scorer._collected = (key, got)
+    if got is None:
+        return None
+    scorer._answered(True)
+    return got
+
+
 def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
     """The root LP over every group with the row ``sum(x) >= k``, by column generation as :func:`.columns.root_lp`
     runs it (the seed design and the ``SEED_PER_UNIT * n`` cheapest groups, then at most ``BATCH_PER_UNIT * n`` groups
     of most negative reduced cost a round until none enters, costs scaled by :func:`.mip._cost_scale`), with every
     pricing round one streamed pass. The bound is :func:`.columns.lagrangian_bound`'s formula at the final duals,
     summed in enumeration order. ``reduced_costs`` is empty: nothing is stored. The last LP's optimum is kept
-    (``primal_members``, ``primal_x``): no group enters it, so it is an optimum over every group."""
+    (``primal_members``, ``primal_x``): no group enters it, so it is an optimum over every group. Each pass is
+    answered by the set join where it applies (:func:`_priced`, :func:`_negative_sums`), with the pass's result."""
     n = scorer.n
     t0 = time.perf_counter()
     zero = np.zeros(n)
-    _, seed_m, cmax, *_ = scorer.run(0, zero, 0.0, keep=min(columns.SEED_PER_UNIT * n, scorer.groups))
+    seed_m, cmax, _ = _priced(scorer, 0, zero, 0.0, keep=min(columns.SEED_PER_UNIT * n, scorer.groups))
     scale = mip._cost_scale(np.array([cmax]))
     tol = columns._RTOL * max(1.0, cmax * scale)
     rows = {tuple(int(x) for x in rr if x >= 0) for rr in seed_m}
@@ -176,16 +273,16 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
         master = ColumnPool(scorer.unit_indices, R, cost, np.zeros(len(listed), np.int32), True, lo, up)
         pi, sigma, value, x = columns._master(master, np.arange(len(listed)), cost * scale, n, k)
         rounds += 1
-        ent_v, ent_m, *_ = scorer.run(1, pi, max(sigma, 0.0), scale=scale, keep=columns.BATCH_PER_UNIT * n, tol=tol)
+        ent_m, _, by = _priced(scorer, 1, pi, max(sigma, 0.0), scale=scale, keep=columns.BATCH_PER_UNIT * n, tol=tol)
         new = {tuple(int(x) for x in rr if x >= 0) for rr in ent_m} - rows
         if verbose:
-            logger.info("streamed root: round %d, LP over %d groups, value %.10g, %d entering, %.1f s", rounds,
-                        len(listed), value / scale, len(new), time.perf_counter() - t0)
+            logger.info("streamed root: round %d, LP over %d groups, value %.10g, %d entering, priced by %s, %.1f s",
+                        rounds, len(listed), value / scale, len(new), by, time.perf_counter() - t0)
         if not new:
             break
         rows |= new
     pi, sigma = pi / scale, max(sigma / scale, 0.0)
-    _, _, _, s2, sabs, _, total, _ = scorer.run(2, pi, sigma)
+    s2, sabs, total = _negative_sums(scorer, pi, sigma)
     e2 = (_gamma(max(total, 1)) * sabs + columns._ETA) * (1.0 + _gamma(max(total, 1))) + columns._ETA
     s1 = math.fsum(float(x) for x in pi)
     L = _down(Fraction(s1) - abs(Fraction(s1)) * Fraction(columns._U) + Fraction(sigma) * k + Fraction(s2)
@@ -205,8 +302,21 @@ def threshold(root: RootLP, cut) -> float:
 
 
 def count_at(scorer: Scorer, root: RootLP, thr: float) -> int:
-    """The groups whose rigorous reduced cost at ``root``'s duals is at most ``thr``."""
-    return int(scorer.run(3, root.pi, root.sigma, edges=[thr])[5][0])
+    """The groups whose rigorous reduced cost at ``root``'s duals is at most ``thr``: the set join's collection
+    (:func:`_joined`, kept for :func:`survivors` at the same threshold) where it answers, else a counting pass."""
+    if thr != -math.inf:
+        got = _joined(scorer, root, thr)
+        if got is not None:
+            return int(got[0].shape[0])
+    count = int(scorer.run(3, root.pi, root.sigma, edges=[thr])[5][0])
+    scorer._answered(False)
+    return count
+
+
+def _counts_at(rcs: np.ndarray, edges: np.ndarray) -> np.ndarray:
+    """How many of ``rcs`` are at most each edge, as the counting pass counts them (a reduced cost equal to an edge
+    is counted at it)."""
+    return np.searchsorted(np.sort(np.asarray(rcs, dtype=float)), np.asarray(edges, dtype=float), side="right")
 
 
 def cutoff_for(scorer: Scorer, root: RootLP, z, cap: int) -> Tuple[Fraction, int]:
@@ -222,7 +332,13 @@ def cutoff_for(scorer: Scorer, root: RootLP, z, cap: int) -> Tuple[Fraction, int
         return z, count
     cuts = [L + (z - L) * Fraction(j, CUTOFF_STEPS) for j in range(CUTOFF_STEPS + 1)]
     edges = np.array([threshold(root, c) for c in cuts])
-    counts = scorer.run(3, root.pi, root.sigma, edges=edges)[5]
+    # Every edge is at most z's threshold, so the groups each counts are among those collected at it.
+    got = _joined(scorer, root, threshold(root, z)) if threshold(root, z) != -math.inf else None
+    if got is not None:
+        counts = _counts_at(got[6], edges)
+    else:
+        counts = scorer.run(3, root.pi, root.sigma, edges=edges)[5]
+        scorer._answered(False)
     fit = np.flatnonzero(counts <= cap)
     if fit.size == 0:
         return L, 0
@@ -233,10 +349,22 @@ def cutoff_for(scorer: Scorer, root: RootLP, z, cap: int) -> Tuple[Fraction, int
 def survivors(scorer: Scorer, root: RootLP, thr: float) -> Tuple[ColumnPool, RootLP]:
     """The groups whose rigorous reduced cost is at most ``thr``, as a pool (``complete`` False, ``full_rows`` their
     rows of the complete pool) and the root restricted to them (its reduced costs theirs, its bound the arm's)."""
-    size = 0 if thr == -math.inf else count_at(scorer, root, thr)
-    members, cost, lo, up, side, full, rcs, out, _ = _collect(
-        scorer.n, *scorer.args, np.asarray(root.pi, dtype=float), float(root.sigma), float(thr), scorer.gwidth,
-        size)
+    got = None
+    if scorer.join() is not None and thr == -math.inf:     # no group: nothing to join
+        w = scorer.width
+        got = (np.full((0, w), -1, np.int32), np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0, np.int32),
+               np.zeros(0, np.int64), np.zeros(0))
+    elif thr != -math.inf:
+        got = _joined(scorer, root, thr)
+    if got is not None:
+        members, cost, lo, up, side, full, rcs = got
+        scorer._collected = None                              # the pool holds them now
+    else:
+        size = 0 if thr == -math.inf else count_at(scorer, root, thr)
+        members, cost, lo, up, side, full, rcs, out, _ = _collect(
+            scorer.n, *scorer.args, np.asarray(root.pi, dtype=float), float(root.sigma), float(thr), scorer.gwidth,
+            size)
+        scorer._answered(False)
     side = columns._split_shape(members, side, scorer.max_size)        # a blocked group reads as its first split
     pool = ColumnPool(scorer.unit_indices, members, cost, side, False, lo, up, full_rows=full)
     return pool, RootLP(root.pi, root.sigma, rcs, root.bound, root.lp_value, root.rounds, root.pool_size)
