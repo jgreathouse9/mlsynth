@@ -2728,8 +2728,8 @@ def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int, cut):
 
 
 def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Fraction, rows: Sequence[int], plan,
-                  progress, gap, work_limit: Optional[int], threads: Optional[int], pair=None,
-                  keep: Optional[np.ndarray] = None) -> dict:
+                  progress, gap, work_limit: Optional[int], threads: Optional[int], pair=None, *,
+                  keep: np.ndarray) -> dict:
     """The proof over the two sides of the group-count split, ``plan`` from :func:`_count_plan` (``"k_side"`` or
     ``"both"``): the k side's tree, then, for ``"both"``, the k + 1 side's, with what the k side left of ``limit``
     nodes and ``work_limit`` group visits and from the incumbent the k side ends with.
@@ -2771,9 +2771,8 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
     ``count_split_tail_bound`` (the LP's bound, rounded down, or None) and ``count_split_lp_seconds``.
 
     ``pair`` (a :class:`.oddset.CutRoot`, None for the root) gives both sides' path budget and the k + 1 side's
-    root bound; ``keep`` (the proof's survivors, None for those of the root's reduced costs) bounds the k + 1 side's
-    survivors, which are a subset of them: the k side's incumbent only lowers the cutoff, and the base is at least
-    the bound."""
+    root bound; ``keep`` (the proof's survivors) bounds the k + 1 side's survivors, which are a subset of them: the
+    k side's incumbent only lowers the cutoff, and the base is at least the bound."""
     t = time.perf_counter()
     decision, keep_k, base = plan
     duals = root if pair is None else pair
@@ -2791,10 +2790,7 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
         out["count_split_tail"] = "not_run"
     elif decision == "both":
         cut = _cutoff(best_up, gap)                 # the k side's incumbent can have lowered it under L + sigma
-        if keep is None:
-            keep_t = np.flatnonzero(rc <= _up(cut - Fraction(base)))
-        else:
-            keep_t = keep[np.asarray(rc[keep]) <= _up(cut - Fraction(base))]
+        keep_t = keep[np.asarray(rc[keep]) <= _up(cut - Fraction(base))]
         tail_rc, tail_base = rc, base
         if Fraction(base) <= cut:
             tl = time.perf_counter()

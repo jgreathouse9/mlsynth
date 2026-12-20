@@ -735,6 +735,45 @@ def test_the_split_proof_with_cuts_proves_the_unsplit_optimum(panel):
     assert float(pool.cost[cut["rows"]].sum()) == pytest.approx(float(pool.cost[plain["rows"]].sum()), rel=1e-12)
 
 
+def test_the_tail_searches_only_the_groups_the_proofs_filter_keeps(monkeypatch):
+    """The k + 1 side's survivors are a subset of the proof's: a group the root's reduced costs exclude stays out of
+    the tail where the cut pair's reduced costs admit it. Lowering a cut reduced cost to 0 only weakens the pair's
+    budget, so the weakened pair is still a bound, and the proof's optimum is unchanged."""
+    panel = (7, 24, 2)
+    pool, k, root = _setup(*panel)
+    z, rows = _start(pool, root, k, panel[2])
+    c = oddset.cut_root(pool, k, root, z, rows)
+    cutoff = columns._cutoff(z)
+    out = np.asarray(root.reduced_costs) > columns._up(cutoff - Fraction(root.bound))
+    assert out.any()
+    weak = dataclasses.replace(c, reduced_costs=np.where(out, 0.0, c.reduced_costs))
+    seen = _spy_vtree(monkeypatch)
+    monkeypatch.setattr(columns, "_tail_lp", lambda *a, **kw: None)         # the tail is searched at the pair
+    res = columns._search_from(pool, root, k, panel[2], 10**8, z, rows, count_split=True, cut=weak)
+    assert res["count_split"] == "both" and res["count_split_tail"] == "lp_failed" and len(seen) == 2
+    keep = np.flatnonzero(weak.filter <= columns._up(cutoff - Fraction(root.bound)))
+    assert set(seen[1]["keep"].tolist()) <= set(keep.tolist())
+    plain = columns._search_from(pool, root, k, panel[2], 10**8, z, rows, count_split=False)
+    assert res["search"] == plain["search"] == "proved"
+    assert float(pool.cost[res["rows"]].sum()) == pytest.approx(float(pool.cost[plain["rows"]].sum()), rel=1e-12)
+
+
+def test_the_start_reads_the_plain_root_when_the_cuts_form_nothing(monkeypatch):
+    """A first window that holds no design asks for the cuts; where none forms, the rerank gives the start search no
+    vector and the start is reported as plain."""
+    pool, k, root = _setup(*NOCUT)
+    got, real = [], cover.start_design
+
+    def spy(*a, rerank=None, **kw):
+        got.append(rerank())
+        return real(*a, **kw)
+    monkeypatch.setattr(cover, "start_design", spy)
+    cuts = oddset.LazyCuts(pool, k, root)
+    out = columns._search(pool, root, k, NOCUT[2], 10**6, cuts=cuts)
+    assert got == [None] and cuts.start == "plain"
+    assert cuts.report()["odd_set_status"] == "none" and out["rows"].size
+
+
 def test_the_certificate_steps_from_the_cut_bound_and_keeps_what_the_filter_keeps(monkeypatch):
     pool, k, root = _setup(*CUT)
     z, rows = _start(pool, root, k, CUT[2])
@@ -908,3 +947,78 @@ def test_a_root_without_its_lp_point_separates_nothing():
     pool, k, root = _setup(*CUT)
     bare = dataclasses.replace(root, primal_members=None, primal_x=None)
     assert oddset.cut_root(pool, k, bare) is None
+
+
+# --- the masters' failure paths -----------------------------------------------------------------------------------
+
+class _Statuses:
+    """A HiGHS model whose runs end in the given statuses in turn (the last repeated), recording each run's presolve
+    option; everything else is the real model's."""
+
+    def __init__(self, h, statuses):
+        self._h, self._statuses, self.runs, self.presolve = h, list(statuses), 0, []
+
+    def option(self, name):
+        v = self._h.getOptionValue(name)              # (status, value) in recent highspy, the value in older ones
+        return v[1] if isinstance(v, tuple) else v
+
+    def run(self):
+        self.presolve.append(self.option("presolve"))
+        self.runs += 1
+        return self._h.run()
+
+    def getModelStatus(self):
+        import highspy
+        s = self._statuses[min(self.runs, len(self._statuses)) - 1]
+        return highspy.HighsModelStatus.kOptimal if s == "optimal" else highspy.HighsModelStatus.kInfeasible
+
+    def __getattr__(self, name):
+        return getattr(self._h, name)
+
+
+def _highs_master():
+    pool, k, root = _setup(*CUT)
+    n = int(pool.unit_indices.size)
+    M = oddset._HighsMaster(pool, 1.0, n, k)
+    M.add_cols(np.asarray(root.master_columns, dtype=np.int64))
+    return M
+
+
+@pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
+def test_the_highs_master_retries_from_scratch_and_then_with_presolve_before_it_gives_up():
+    """Failure: a model that never ends optimal is run three times, the third with presolve on, presolve is off
+    again afterwards, and the solve returns None (the cut root then reports ``lp_failed``)."""
+    M = _highs_master()
+    M.h = fake = _Statuses(M.h, ["infeasible"])
+    assert M.solve() is None
+    assert fake.runs == 3 and fake.presolve == ["off", "off", "on"]
+    assert fake.option("presolve") == "off"
+
+
+@pytest.mark.parametrize("statuses, runs", [(["infeasible", "optimal"], 2), (["infeasible", "infeasible", "optimal"], 3)])
+@pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
+def test_the_highs_master_returns_the_retry_that_ends_optimal(statuses, runs):
+    """Edge: a run that fails once (or twice) and then ends optimal returns that run's duals and value, the same as
+    a master that never failed."""
+    good = _highs_master().solve()
+    M = _highs_master()
+    M.h = fake = _Statuses(M.h, statuses)
+    got = M.solve()
+    assert fake.runs == runs and got is not None
+    assert got[3] == pytest.approx(good[3], rel=1e-12)
+    assert np.allclose(got[0], good[0])
+
+
+def test_the_linprog_master_returns_none_when_linprog_finds_no_optimum(monkeypatch):
+    """Failure: linprog's non-zero status is reported as no solution, not read as duals."""
+    pool, k, root = _setup(*CUT)
+    n = int(pool.unit_indices.size)
+    M = oddset._LinprogMaster(pool, 1.0, n, k)
+    M.add_cols(np.asarray(root.master_columns, dtype=np.int64))
+    assert M.solve() is not None
+
+    class Failed:
+        status = 2
+
+    monkeypatch.setattr(columns, "_linprog", lambda *a, **k: Failed())
+    assert M.solve() is None

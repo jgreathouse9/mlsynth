@@ -38772,6 +38772,18 @@ timeout = 900.0
   replace = "    cuts = oddset.LazyCuts(pool, k, root, log=say if watch is not None else None)\n"
   models = "odd_set_cuts=False ignored, so the off switch no longer reproduces the root LP's filter alone"
 
+  [[target.mutant]]
+  id = "the-tail-ignores-the-proofs-filter"
+  find = "        keep_t = keep[np.asarray(rc[keep]) <= _up(cut - Fraction(base))]\n"
+  replace = "        keep_t = np.flatnonzero(rc <= _up(cut - Fraction(base)))\n"
+  models = "the k + 1 side's survivors read from the cut pair's reduced costs over every group, so the tail searches groups the root LP's reduced costs already exclude"
+
+  [[target.mutant]]
+  id = "the-start-is-reported-reranked-with-no-cuts"
+  find = "        made = cuts.at()\n        if made is None:\n            return None\n        cuts.start = \"reranked\"\n"
+  replace = "        made = cuts.at()\n        cuts.start = \"reranked\"\n        if made is None:\n            return None\n"
+  models = "a start reported as reranked by the cuts' filter when no cut root formed and the start search ran on the root LP alone"
+
 [[target]]
 name = "pangeo-oddset-start"
 module-path = "mlsynth/utils/pangeo_helpers/cover.py"
