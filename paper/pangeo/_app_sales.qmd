@@ -1,0 +1,50 @@
+# Semi-Synthetic Sales {#sec-app-sales}
+
+The example of @sec-intro and @sec-supergeo uses one draw of weekly sales for the 206 DMAs whose
+TV-household counts are in the public `simzou/nielsen-dma` repository. The draw is semi-synthetic:
+the markets, their boundaries and their sizes are real and public, and the weekly sales are
+simulated from the factor model below. One panel is drawn for all 206 DMAs at once, so the United
+States, the East North Central region and Michigan in @sec-supergeo are subsets of the same draw.
+
+With $\mathbf{Y}\in\mathbb{R}^{N\times T}$ the weekly sales and the logarithm taken entrywise,
+$$
+\log\mathbf{Y} = \log(\boldsymbol\mu)\,\mathbf{1}_T^\top + \mathbf{b}\,\mathbf{s}^\top
++ \boldsymbol\tau\,\mathbf{t}^\top + \boldsymbol\Lambda\mathbf{F}^\top + c\,\mathbf{E}\mathbf{R}^\top + \mathbf{U},
+$$ {#eq-salesgen}
+where $\boldsymbol\mu$ holds the markets' mean weekly sales, one dollar per TV home; $\mathbf{s}$
+is a common weekly path, the sum of a linear trend, four annual harmonics, a slow first-order
+autoregression and event weeks, in which a heavy-tailed shock lands with a fixed probability;
+$\mathbf{b}$ holds each market's response to it, drawn around one; $\boldsymbol\tau$ each market's
+own trend over the centred weeks $\mathbf{t}$, in years; the two columns of $\mathbf{F}$ are national
+first-order autoregressive factors with loadings $\boldsymbol\Lambda$; $\mathbf{E}\in\{0,1\}^{N\times 9}$
+assigns each market to its Census division and the columns of $\mathbf{R}$ are one autoregressive
+factor per division; and each row of $\mathbf{U}$ is a first-order autoregression with Student-$t$
+shocks, whose scale falls slowly with the market's size and varies across markets.
+
+@tbl-salesgen gives the parameters. Every autoregression is stationary with unit variance unless
+its standard deviation is given, and every $t$ draw is scaled to unit variance. The common path is
+centred over the $T$ weeks after it is drawn. Mean sales follow TV homes, so every market size in
+the example rests on public data.
+
+| Term | Distribution or value |
+|:---|:---|
+| Common path $s_t$ | $0.066\,t/52 + \sum_{k=1}^{4}\big(a_k\cos(2\pi k t/P) + b_k\sin(2\pi k t/P)\big) + 0.097\,m_t + v_t$, with $P = 52.1775$ weeks |
+| Harmonics $(a_k, b_k)$ | $(-0.0144, 0.0423)$, $(-0.0023, 0.0823)$, $(-0.0786, -0.0562)$, $(-0.0159, -0.0435)$ for $k = 1, \dots, 4$ |
+| Slow autoregression $m_t$ | AR(1), $\rho = 0.78$ |
+| Event weeks $v_t$ | with probability 0.30, $0.31$ times a $t_4$ draw; otherwise $N(0, 0.027^2)$ |
+| Response $b_g$ | $N(1, 0.17^2)$ |
+| Own trend $\tau_g$ | $N(0, 0.016^2)$ a year |
+| National factors $\mathbf{F}$ | two AR(1) columns, $\rho = 0.41$; loadings $N(0, 0.027^2)$ and $N(0, 0.013^2)$ |
+| Division factors $\mathbf{R}$ | one AR(1) column a division, $\rho = 0.33$; $c = 0.018$ |
+| Market noise $\mathbf{U}$ | AR(1) rows, $\rho = 0.10$, $t_8$ shocks, stationary standard deviation $0.049\,(\mu_g/\mathrm{median}\,\mu)^{-0.09}\exp(\eta_g)$, $\eta_g \sim N(0, 0.28^2)$ |
+
+: Parameters of @eq-salesgen, in log sales; $t$ counts weeks from zero. {#tbl-salesgen}
+
+The draw used in the paper is one replication of @eq-salesgen, with seed 20261220, over 112 weeks;
+@sec-supergeo reads the first 104, the pretest period. Each market's $z_g$ there is its mean weekly
+sales over those weeks. Because the common path does not average to exactly zero over them, and
+because of the noise, the $z_g$ of the East North Central DMAs run 0.9% to 5.8% above their TV homes,
+by 3.2% at the median, and the order of the DMAs by size is that of their TV homes, except where
+two DMAs' TV homes differ by less than that. The generator (`example/salesgen.py`), the script that
+builds the figures of @sec-supergeo (`example/figures.py`) and the draw itself (`example/sales.csv`,
+all 112 weeks) are kept with this paper's sources.

@@ -1,0 +1,134 @@
+## Design of the Study
+
+*Processes.* Each panel has $N$ geos observed for $T_0 = 52$ pretest weeks and $P = 8$ test weeks.
+Geo sizes are $\mu_g = 100\exp(0.8\,z_g)$ with $z_g$ standard normal, so the largest of 50 geos is
+typically six times the median and 35 times the smallest, and $\varepsilon_{gt}$ is standard normal
+noise. The four processes
+for the uninfluenced response are:
+
+(i) *Stationary factors*: $Z_{gt} = \mu_g + \lambda_g^\top f_t + \varepsilon_{gt}$ with three AR(1)
+   factors ($\rho = 0.5$, unit innovations) and loadings $\lambda_g \sim N(0, 1.5^2 I)$;
+(ii) *Random-walk factors*: the same form with two random-walk factors (innovation s.d. 0.5) and one
+   AR(1) factor, loadings $N(0, I)$;
+(iii) *Seasonal phases*: $Z_{gt} = \mu_g + a_g\sin(2\pi t/52 + \phi_g) + b_g t + \varepsilon_{gt}$ with
+   $a_g\sim U(2,6)$, $\phi_g\sim U(0,2\pi)$ and $b_g\sim N(0,0.05^2)$;
+(iv) *Multiplicative*: $Z_{gt} = \mu_g(1 + \lambda_g^\top f_t) + 0.1\sqrt{\mu_g}\,\varepsilon_{gt}$ with two
+   AR(1) factors ($\rho = 0.7$) and loadings $N(0, 0.02^2 I)$, so a geo's fluctuations scale with its
+   size.
+
+In the first three, levels and shapes are drawn independently; in the fourth, they are tied.
+
+*Designs.* Each panel is designed five ways on its pretest weeks: random pairs; the totals objective
+at $Q=1$ (the sorted pairing) and at $Q=2$; and the trajectory objective at $Q=1$ (the
+blossom matcher) and at $Q=2$ (the exact path). Every PANGEO design uses the solver's defaults,
+including the estimation window of the first 70% of the pretest weeks, and every $Q=2$ design was
+proved optimal. Each group is then oriented by a fresh fair coin, and a constant effect $\tau$ is
+added to every treated geo in every test week.
+
+*Estimators and metrics.* Each design is analysed by the design-based difference-in-differences
+estimator of @prp-var with its inverted interval and its leave-one-out interval, by the augmented
+difference-in-differences estimate with its sign-flip interval (@sec-inference), and by the totals
+ratio estimator of @chen2023supergeo with one unit of spend per treated geo,
+$\hat\theta = (\mathbf{1}_{\mathcal{T}} - \mathbf{1}_{\mathcal{C}})^\top\bar{\mathbf{y}}^{\text{test}}/(\mathbf{1}^\top\mathbf{1}_{\mathcal{T}})$,
+where $\mathcal{T}$ and $\mathcal{C}$ are the treated and the control geos and
+$\bar{\mathbf{y}}^{\text{test}}$ holds the geos' test-week means. The *design SD* is
+$\sqrt{\E\Var(\hat\tau\mid \mathbf{Z})}$, computed for each panel
+exactly from @eq-var and averaged over panels, so it carries no coin noise. Size is the rejection
+rate at the 5% level with $\tau = 0$; coverage, power and error are measured at $\tau = 1$ ($\tau =
+5$ under the multiplicative process). The power analysis is checked by setting $\tau$ to each
+PANGEO design's own planned minimum detectable effect for $P=8$ weeks and recording how often the
+test rejects; the target is 0.80. There are 400 panels per process at $N = 50$, and the same at
+$N = 20$ in @sec-app-mc. The harness is `mc.py` beside the paper's source.
+
+## Results
+
+\input{mc/tab_precision_n50.tex}
+
+*Each objective serves its own estimator* (Table \ref{tab:mc-precision-n50}). Under the
+difference-in-differences estimator, the trajectory design's design SD is 0.44, 0.45, 0.63 and 0.51
+times that of random pairs at $Q=1$ in the four processes, and 0.26, 0.27, 0.59 and 0.15 times at
+$Q=2$. The totals designs give no gain under this estimator, 0.98 to 1.04 times random pairs, because
+in these processes a geo's total says nothing about its shape. Under the totals ratio estimator the
+order reverses: the totals designs cut its error from 35--37 to 11--13 at $Q=1$ and to 4.9--5.9 at
+$Q=2$, and the trajectory designs leave it between 28 and 37. This is @lem-decomp at work: each
+objective controls the part of the distance between halves that its estimator does not remove. With
+geo sizes spread over more than an order of magnitude, the error of the totals estimator on the
+totals design at $Q=2$ is still 9 to 40 times that of the difference-in-differences estimator on the
+trajectory design at $Q=2$, since it carries every group's remaining level mismatch.
+
+Supergeos help the trajectory objective most where shapes are low-dimensional. Going from $Q=1$ to
+$Q=2$ lowers the design SD by 41% and 39% under the two factor processes and by 70% under the
+multiplicative one, where a geo's fluctuations scale with its size and a group can combine small and
+large geos to match a mid-sized complement. Under seasonal phases it lowers the design SD by 6%, and
+what is left there is mostly the geos' own linear trends: on 150 of the same panels with each $b_g$
+set to zero (@sec-app-mc), the trajectory design SD falls from 0.57 to 0.18 at $Q=1$ and from 0.53 to
+0.13 at $Q=2$, and going to $Q=2$ lowers it by 26%. Every trajectory design at $Q=2$ had 13 groups, the fewest that 50 geos allow (eleven groups of
+four and two of three in 1,480 of the 1,600 panels, twelve of four and a pair in the rest), which is
+the preference for large groups of Remark \ref{rem:weights}.
+
+The augmented estimate repairs part of a poor design. On random pairs its error is 0.40, 0.42, 0.85
+and 0.98 against 0.49, 0.98, 0.91 and 1.65 for the plain contrast, because its regression on the
+control aggregate absorbs part of what the halves do not share. On the trajectory designs of the
+factor processes the two are close (0.15 against 0.14, 0.21 against 0.26 and 0.25 against 0.24 at
+$Q=2$). Under seasonal phases the augmented estimate's error is 0.65 times the plain contrast's at
+$Q=1$ and 0.56 times at $Q=2$. This process gives each geo its own linear trend $b_g$, so Assumption
+\ref{ass:pt} (@sec-pt) fails for every group whose halves' trends differ; the augmented estimate fits
+a trend on the pretest weeks, and the plain contrast does not. With the trends set to zero the order
+reverses: on the same 150 panels the augmented estimate's error is 1.64 and 1.72 times the plain
+contrast's at $Q=1$ and $Q=2$ (0.33 against 0.20, and 0.22 against 0.13). Where the assumption holds,
+the plain contrast is the more precise of the two.
+
+\input{mc/tab_inference_n50.tex}
+
+*Inference holds its level on every design* (Table \ref{tab:mc-inference-n50}). Both sign-flip tests
+are exact for a constant effect (@sec-inference), and the study agrees. Pooled over the 8,000 panels,
+the augmented test rejected a true null at the 1%, 5%, 10%, 25% and 50% levels in 1.0%, 5.0%, 9.8%,
+25.0% and 49.7% of panels, and the design-based test in 1.1%, 5.3%, 10.2%, 25.3% and 49.3%. Per
+design and process the size at 5% ranges from 1.8% to 7.8% over 400 panels each; four of the 40
+cells fall outside the 95% binomial band of 3.0% to 7.25%, against two expected, and no cell's null
+p-values reject uniformity on a Kolmogorov--Smirnov test at the 5% level. The design-based interval
+is always an interval, so with a constant effect its coverage is one minus the size. The augmented
+estimate's accepted set was not an interval in 9.5% to 38% of panels on random pairs and totals
+designs, and on none of the trajectory designs except the multiplicative process's pairs (11%). The
+reported interval is then the set's hull, so its coverage exceeds one minus the size, up to 0.995
+against 0.95. The leave-one-out $t$ interval covered in 93.5% to 97.8% of panels.
+
+\input{mc/tab_power_n50.tex}
+
+*Power at a fixed effect* (Table \ref{tab:mc-power-n50}). The trajectory design at $Q=2$ has the
+highest power of both tests in every process: for the augmented test 1.00, 0.98, 0.84 and 0.995,
+against 0.37, 0.39, 0.12 and 0.09 for random pairs. The augmented test's power depends on the design
+more than its error does. Under the multiplicative process, on random pairs, it rejected an effect
+of five in 9% of panels against 87% for the design-based test, though its error was the smaller of
+the two. Each pattern's estimate moves with the hypothesised effect at the rate $b_s$ of
+@sec-inference. On random pairs the regression refitted under a swapped pattern puts its coefficient
+$\delta_2$ on the control aggregate near zero (median $-0.17$ over the patterns of six regenerated
+panels), so
+the median $|b_s|$ is 0.61 and the reference distribution moves with the effect. On the trajectory
+design at $Q=2$ it stays near 0.73 and the median $|b_s|$ is 0.25.
+
+*Power at the planned MDE.* The design-time analysis of @sec-power reports, for each design, the
+effect it can detect with probability 0.80. Setting $\tau$ to that effect, the design-based test
+rejected in 84% and 87% of panels on the trajectory designs under stationary factors, 61% and 65%
+under random-walk factors, 93% and 56% under seasonal phases, and 67% and 85% under the
+multiplicative process ($Q=1$ and $Q=2$). The test itself behaves as normal theory predicts given
+each panel's true design SD: the mean over panels of $\Phi(\mathrm{MDE}/\sigma - t_{K-1,0.975}) +
+\Phi(-\mathrm{MDE}/\sigma - t_{K-1,0.975})$, with $\sigma$ the exact SD of @eq-var, is within 0.03 of
+the observed rate in every one of the 16 planned cells. The shortfalls come from the planned
+standard error, estimated from the 16 held-out weeks, in two ways. It is biased where the gap is
+not stationary: its median ratio to the panel's true SD is 0.77 and 0.82 under random-walk factors, where
+the held-out residuals of an integrated gap understate how far it drifts by the test weeks, and 0.77
+on the seasonal design at $Q=2$, whose 16 held-out weeks see a different part of each geo's cycle
+from the test weeks. It is noisy everywhere: on the multiplicative process's pairs the ratio's 10th
+and 90th percentiles are 0.36 and 2.76 about a median of 0.94, and since power is concave in the
+ratio above it, panels whose plan understates the SD lose more power than overstated ones gain. The
+planning formula of @eq-power treats each group's gap as stationary with AR(1) correlation and
+estimates its variance from few weeks; where the gap is integrated or periodic over a horizon
+longer than the held-out window, the minimum detectable effect it reports is a lower bound, not an
+estimate.
+
+*Design time.* All 3,200 designs at $Q=2$ were proved optimal. With four processes running at once,
+one per core, a trajectory design at $Q=2$ took 1.1 to 1.3 seconds on average (0.5 under the
+multiplicative process) and at most 7.9 seconds; a totals design at $Q=2$ took 0.35 to 0.38
+seconds on average, but five of its 1,600 took between 20 and 72 seconds. The $Q=1$ designs took
+0.01 to 0.02 seconds.

@@ -1,0 +1,5 @@
+# Render intermediates; pangeo.pdf is kept.
+/.quarto/
+/pangeo.tex
+/pangeo_files/
+__pycache__/

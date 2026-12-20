@@ -1,0 +1,95 @@
+# Claims Inventory {#sec-app-claims}
+
+Each claim of the main text, with its status and where it rests. *Proved*: a proof in
+@sec-app-proofs or in the cited source at the place given. *Tested*: pinned by a test in the
+implementation's suite. *Measured*: a number from a run, with the run named. *Cited*: taken from a source
+read at the place given. *Open*: stated without a durable source yet; these are to be re-measured
+before the paper leaves internal circulation. The study record and the documentation are those of
+the implementation.
+
+| Claim | Status | Source |
+|:---|:---|:---|
+| Design variance @eq-var | Proved | @prp-var |
+| Factor-model moments and bound | Proved | @prp-factor, @cor-bound |
+| Totals and trajectory costs are orthogonal parts | Proved | @lem-decomp |
+| Parallel trends assumption | Cited | @li2024forward, Assumption 2.1 |
+| ADiD identifying assumption, rescaled control | Cited | @li2023augmented, Section 3.1, Table 1, Web Appendix D.1 |
+| The $R^2$ objective is one minus the FDID $R^2$ | Proved | @li2024forward, Eq. 2.7, with the trajectory cost as the residual |
+| Supergeo variance $B^{-2}\|\mathbf{J}^\top\mathbf{z}\|_2^2$ | Cited | @chen2023supergeo, Eq. 3 |
+| Randomization is unbiased before the draw; the bias of the one assignment run can be large when units differ at baseline | Cited | @abadie2021synthetic, pp. 2--3, version of February 2026 |
+| Six geos in pairs: no randomization p-value below 1/8 | Proved | $2^3$ equally likely assignments |
+| Canada has 46 television markets (43 provincial, 3 territorial) | Cited | @wikipedia2026tvmarkets, Canada section, page text of 19 December 2026; the page is tagged as resting on one source (TV Radio World), not checked at that origin |
+| Stratified design variance @eq-strat; supergeo variance as $\mathbf{z}^\top\mathbf{J}\mathbf{J}^\top\mathbf{z}$ | Proved | @sec-supergeo |
+| Holdout of 2 million against 10 million: SD of the relative difference in means $\mathrm{CV}\sqrt{1/n_1+1/n_0}$ | Proved | the footnote's covariance of $\mathbf{a}$ |
+| One-draw spreads, Michigan shares, East North Central design SDs and shares, group gaps (@sec-supergeo) | Measured | one draw of @eq-salesgen; the figure script kept with the paper's sources |
+| Supergeo design is NP-hard for groups of three | Cited | @chen2023supergeo, Theorem 5 |
+| Design is all work done before any outcome is seen, including the analysis plan; any analysis needing final outcome data is not design | Cited | @rubin2008objective, Section 1.3 (arXiv:0811.1640v1 reprint, p. 4) |
+| Randomized experiments are designed without access to outcome data; under a proper protocol no answer systematically favors either arm | Cited | @rubin2008objective, Section 1.2 (reprint p. 3) |
+| Covariates are values determined before treatment is assigned | Cited | @rubin2008objective, Section 2.1 (reprint p. 5) |
+| Sample size and power are settled in the design, before outcome data are used | Cited | @rubin2008objective, Section 3.3 (reprint pp. 9--10) |
+| For randomized experiments, model-based adjustments not fully specified a priori compromise objectivity | Cited | @rubin2008objective, Section 6 (reprint p. 32) |
+| Design includes the conceptualization of the study | Cited | @rubin2008objective, Section 1.3 (reprint p. 4) |
+| Blocks of fixed size, fixed treated share, randomized within: the unadjusted estimate attains the efficiency bound otherwise reached by ex post covariate adjustment | Cited | @bai2026efficiency, Theorem 3.1 (p. 1987) and Theorem 4.1 (p. 1994) |
+| The result needs within-block covariate distances to vanish as n grows; the rate slows with the covariates' dimension | Cited | @bai2026efficiency, Assumption 3.2 and the bound below it (p. 1986) |
+| Pairs and blocks of four are asymptotically equivalent and may differ in finite samples | Cited | @bai2026efficiency, Remark 3.1 (p. 1986) and Section 5 (p. 2001) |
+| Their assignment is uniform over all within-block permutations; units are i.i.d. from a superpopulation; clusters may be units | Cited | @bai2026efficiency, Assumption 3.1 (p. 1985), p. 1980, Example 2.4 (p. 1983) |
+| Ex post adjustment involves choices pre-analysis plans often leave open | Cited | @bai2026efficiency, Section 1 (p. 1980) |
+| Block on the most predictive covariates (typically the pretreatment outcome); with many covariates relative to n, correct adjustment can beat blocking | Cited | @bai2026efficiency, Section 6 (p. 2001) |
+| Blank periods: pretest periods not used to fit the design; 100 and 28 weeks in the Walmart illustration | Cited | @abadie2021synthetic, Section 3 (p. 19) and Section 4 (p. 23), version of February 2026 |
+| Reassigning treatment across units is not appropriate for designs that select units by optimization | Cited | @abadie2021synthetic, pp. 21--22 |
+| Blank-period permutation test exact under exchangeable factors; split-conformal intervals from blank periods | Cited | @abadie2021synthetic, Eq. 17, Theorem 2, Eqs. 18--19, Theorem 3 |
+| Estimation window is the first 70% of the pretest periods; blank window used for the MDE, automatic $Q$ and held-out exclusion; the analysis regression uses all pretest periods | Cited | the implementation's window rule, its held-out residuals and its analysis regression, read in the code |
+| Noise term of a split with equal weights and a common variance is $\sigma^2(1/m_+ + 1/m_-)$, largest for a pair | Proved | @prp-factor with $\mathbf{u}_S = \mathbf{1}_S/\lvert S\rvert$ |
+| A supergeo design's optimum is never worse than the best pairing's under the same objective | Proved | every pairing is feasible for any $Q\ge1$ |
+| Pairs to halves of up to two: design SD lower by 41, 39, 70 and 6%; ADiD power 0.91, 0.89, 0.74, 0.77 to 1.00, 0.98, 0.84, 0.995; 13 groups at 50 geos | Measured | @sec-mc, Tables \ref{tab:mc-precision-n50} and \ref{tab:mc-power-n50} |
+| $m_K$ is 2.92 at 25 pairs and 3.05 at 13 groups | Proved | $t_{K-1,0.975} + t_{K-1,0.8}$ |
+| Sorted pairs, odd scan, exclusion recursion | Proved, tested | @prp-sorted; against every pairing in the test suite |
+| Blossom $O(N^3)$, dual certificate in rationals | Cited, tested | @lawler1976combinatorial Ch. 6; @galil1986efficient Sec. 3; the test suite |
+| Blocked cost keeps blocked groups out of the optimum | Proved | @prp-blocked |
+| Lagrangian bound and elimination | Proved | @lem-lagr; @geoffrion1974lagrangean |
+| Rounding bounds on split costs | Cited, tested | @rump2010verification Theorem 2.1; @higham2002accuracy Lemma 3.1; the test suite, on panels scaled by $2^{-505}$ to $2^{-570}$ |
+| Leave-one-out variance is conservative | Proved | @prp-loo |
+| Sign-flip test has level $\alpha$ | Cited | @ritzwoller2024randomization, Theorem 2.1, Remark 2.1 |
+| Spend-gap test: never refuses within $\tau$, admits none past $\tau+7.1\times10^{-15}$ (six geos) | Tested | the test suite |
+| Pool sizes 4.6 million ($N=40$, $Q=3$), 18 million ($N=50$) | Proved | $\sum_{s=2}^{2Q}\binom{N}{s}$ |
+| Column limit reached at 148, 50, 33 geos for $Q=2,3,4$ | Proved | the same sum against 20 million |
+| Selection on the design window: residuals 20--31% below held-out | Measured | the study record |
+| ADiD normal interval over-rejects at 7--13% | Measured | the documentation, inference section |
+| Sign-flip null p-values uniform; size 1.8--7.8% per cell, 5.0% pooled | Measured | this paper's @sec-mc |
+| LOO interval coverage 0.914--0.939 at 8--16 effective pairs | Measured | the documentation, inference section |
+| Planned return spread 1.13 times the exact, 2.3 without serial correlation | Measured | the documentation; the study record |
+| MDE multiplier within 5% from 7 pairs, 1.5% from 10 | Measured | the documentation's power replication |
+| Proved arms: 40 geos at $Q=3$ in about 29 s, 80 at $Q=2$ in about 80 s | Measured | the documentation, scale section |
+| 120 geos, $Q=2$: certified gap near 5% after about 450 s | Open | session measurement (5.11% on the seasonal arm); to be pinned in the study record |
+| Each point of gap costs 12--14 times the nodes | Measured | the study record |
+| Twelve benchmark arms of 32--60 geos proved in 0.3--7.1 s | Measured | the study record, stage table |
+| Node bound @eq-node valid for any multipliers; fixing, path budget, table and count split prune no design below the incumbent | Proved, tested | @conforti2014integer Proposition 8.1; @lem-lagr; the test suite |
+| Prune counts: each node counted once, the same at any thread count (@tbl-prune) | Tested | the test suite of the prune-count change (not yet merged) |
+| Elimination keeps 0.60--0.92% of groups; outcome shares of @tbl-prune | Measured | the count script kept with the paper's sources |
+| Split cost as a distance of mean rows, @eq-sidemeans; exact neighbours | Proved, tested | the derivation of @eq-sidemeans; the neighbour lists against a scan of every pair in the test suite |
+| Side-means start: 1,828 s against 2,360 s on nine 60-geo panels; one proof, three lower designs | Open | session runs of the side-means start against the strata start, to be re-timed |
+| Strata start on the same panels: 3 proved in 79--177 s, 6 at 0.96--7.68% | Open | the same session runs |
+| Strata start 8--52% above the best design found on those panels; side-means start 0--7% | Open | the same session runs |
+| Balanced $k$-means: the assignment step as an assignment to size slots, solved exactly | Cited, tested | @malinen2014balanced, Section 2 (p. 35); checked against brute force in the study record |
+| Within-stratum sum of squares equals each stratum's pair costs over its size, @eq-kmeans | Proved | the centring identity |
+| Which start an arm gets, @tbl-starts | Cited | the solver's dispatch, read in the code |
+| Kept affinity as $\tfrac12\operatorname{tr}(\mathbf{Z}^\top\mathbf{A}\mathbf{Z})$, @eq-affinity | Proved | $\mathbf{A}$ has a zero diagonal, since $(\mathbf{H}\operatorname{Diag}(\hat{\mathbf{x}})\mathbf{H}^\top)_{gg} = (\mathbf{H}\hat{\mathbf{x}})_g$ for a 0--1 $\mathbf{H}$ |
+| Factorial $k$-means, @eq-ffkm; a variance-chosen projection can lose the clusters; 93 of 1,000 starts reach the optimum | Cited | @yamamoto2014functional, Eq. 4 (p. 136), Section 2.2 (pp. 135--136), p. 140 |
+| A split $\{a\}\mid\{b,c\}$ with $\mathbf{r}_{b,c} = \mathbf{r}_a \pm \mathbf{d}$ costs zero while $b$, $c$ lie $2\|\mathbf{d}\|_2$ apart | Proved | @eq-sidemeans |
+| Running both starts lowers no cutoff on the nine 60-geo panels; strata start 10--21 s | Open | the same session runs as the side-means timings |
+| Neither $k$-means step raises $W$; Kernighan--Lin keeps the sizes, never lowers the kept affinity, and rejoins a group split two and two | Proved, tested | the two steps' minimisations; the test suite |
+| $k$-means strata after re-solves 1.06--1.16 times the exact design in sample, 1.03--1.13 held out; random strata within 1--3 points at 177 s against 5.0 s | Measured | the study record, phase 4b, the twin test |
+| Neighbourhoods 1.160 to 1.113 at about 1.3 times the time; 160 and 212 geos in 77 and 195 s | Measured | the study record, phase 4b |
+| Strata from the root linear program keep every planted group and give the exact design (sigma 0.5, s = 2); within 0.02 of the cheapest elsewhere | Measured | the study record, phase 4b, LP-guided strata on the planted design |
+| Clustering starts never beat the proof's start on 50 solves; strata 1.6--2.2 times the optimum; 0--45% of the optimum's groups kept at $Q\ge2$, 90--100% of its pairs at $Q=1$ | Measured | the clustering-start study and its entry in the study record |
+| Chvátal--Gomory row example (0.796 to 1.086 against 1.393) | Open | session measurement; script to be committed with the study |
+| TMD benchmark: 0.118 against 0.149; $Q=2$ gaps 13.4--25.4% | Measured | the documentation's TMD replication |
+| Held-out MDE ratio of trajectory to totals pairs, 0.68 | Measured | the documentation's TMD replication |
+| Held-out error up to 1.38 times a planted design | Measured | the documentation |
+| Monte Carlo tables | Measured | the simulation scripts kept with the paper's sources; @sec-app-mc |
+| Every design satisfies @eq-oddset for every odd set of geos | Proved | the intersections of a design's groups with $S$ sum to the odd number $\lvert S\rvert$ |
+| At $Q=1$ these are the odd-set constraints of the perfect matching polytope | Cited | @edmonds1965maximum; the page was not checked |
+| The most violated sets are the odd vectors of the support's null space over the two-element field, each violated by 1 | Proved | a support group meeting $S$ evenly contributes nothing to the row's left side |
+| @eq-cutbound is a lower bound at any multipliers of the right signs | Cited | @neumaier2004safe, Section 3, Eqs. 2--5 (pp. 286--287) |
+| Elimination by both bounds and the scope $K$ keep every design below $U$ | Proved | each group of such a design has reduced cost at most its cost less the bound, under either pair |
+| Cuts on the 28-geo generator: ten slowest of 40 fits 913 s to 5.8 s, all proved; trajectory gaps closed 3--37%; phase 1.5--8 ms; no odd set at $Q=3$ or at 90 geos | Measured | runs of the solver with and without the cuts, each alone on one thread (the cut change, not yet merged) |

@@ -1,0 +1,497 @@
+# The Solvers in Detail {#sec-app-solver}
+
+This appendix states every rule, bound and default of PANGEO's design solvers. Each
+rule that prunes or bounds is rigorous: it holds in exact arithmetic on the panel's floating-point
+values, with every rounding error bounded, so a design reported as optimal is optimal for the data
+as stored.
+
+## Dispatch
+
+An experiment may have several arms (disjoint pools of geos, for example regions); each arm is
+designed alone. Within an arm:
+
+- $Q=1$ under the totals objective, with no covariates and no border constraint: the sorted closed form (@sec-pairs); with a spend gap, the sorted pairing is kept only if every
+  pair meets the gap, and the matcher runs otherwise.
+- $Q=1$ otherwise: the blossom matcher (@sec-app-blossom).
+- $Q\ge2$ with at most 20 million groups (the column limit): the stored exact path
+  (@sec-app-stored to @sec-app-certify).
+- $Q\ge2$ past that, or past a stratum cap the user sets: strata (@sec-app-strata) and the streamed
+  path (@sec-app-streamed).
+
+When the user does not fix $Q$, a sweep designs the arm at $Q=1,\dots,\min(\lceil N_{\min}/2\rceil,6)$
+and chooses by the least minimum detectable effect or by a one-standard-error rule on the Pareto
+front of effect and group count.
+
+## The Blossom Matcher {#sec-app-blossom}
+
+The matcher solves maximum-weight perfect matching on the negated cost matrix of an even number $m$
+of vertices (a dummy is added when the count is odd). Its state is a set of integer arrays (mate,
+blossom membership, parent, base, label, the labelling edge, children, least-slack edges) and one
+dual per vertex and per blossom slot, $2m$ in all. With the edge weights $\mathbf{w} = -\mathbf{c}$
+and the incidence matrices $\mathbf{H}$ and $\mathbf{O}$ of @sec-pairs, the duals are stored doubled,
+$\mathbf{H}^\top\mathbf{y} + \mathbf{O}^\top\mathbf{z} \ge 2\mathbf{w}$, so with integer weights every
+quantity stays an integer. A dual step of size $\delta$ lowers the $S$-labelled vertices' $y$ by $\delta$,
+raises the $T$-labelled vertices' by $\delta$, raises $S$-blossoms' $z$ by $2\delta$ and lowers
+$T$-blossoms' by $2\delta$, which keeps every tight edge of the forest tight. The algorithm is the
+$O(m^3)$ primal-dual method of @lawler1976combinatorial [Ch. 6] and @galil1986efficient [Section 3]:
+grow alternating trees from every exposed vertex along tight edges; on an edge between two
+$S$-vertices of one tree, shrink the odd cycle into a blossom; between two trees, augment; when no
+tight edge extends the forest, take the dual step; expand a $T$-blossom whose dual reaches zero.
+
+When every off-diagonal cost is an integer and every sum of them is exact in floating point, the
+tolerance is zero and the certificate is exact. Otherwise the solver runs with a tolerance of
+$10^{-13}$ times the largest cost, and the certificate is checked to $10^{-9}$ times the largest
+cost times $m$. The check computes, in rational arithmetic, the largest violation of: the matching
+covers every vertex once (all but one when the count is odd), $\mathbf{H}\mathbf{x} = \mathbf{1}$;
+$\mathbf{q}\ge\mathbf{0}$; $\mathbf{c} - \mathbf{H}^\top\mathbf{p} + \mathbf{O}^\top\mathbf{q}\ge\mathbf{0}$;
+and $\mathbf{1}^\top\mathbf{p} - \mathbf{b}^\top\mathbf{q} = \mathbf{c}^\top\mathbf{x}$. The family of
+odd sets is laminar, so its sets can be laid out as runs of consecutive positions in one vertex
+order; over that layout the pairs' entries of $\mathbf{c} - \mathbf{H}^\top\mathbf{p} + \mathbf{O}^\top\mathbf{q}$
+are screened in floating point and only the entries the screen cannot clear are evaluated exactly. If the layout
+fails, every pair is evaluated exactly.
+
+## Scoring the Pool {#sec-app-stored}
+
+*Groups and splits.* $\F$ holds every subset of 2 to $\min(2Q,N)$ geos of the arm. The split's
+first half $A$ always holds the group's first geo in arm order; sizes of $A$ run from 1 to
+$\min(Q,m-1)$, skipping those that leave $|B|>Q$, and within a size the masks are lexicographic.
+A group of $m$ geos has at most $\binom{2Q-1}{Q-1}$ splits: 3 at $Q=2$, 10 at $Q=3$ and 35 at $Q=4$.
+The cheapest admitted split wins, a tie to the first in this order.
+
+*Centring.* The trajectory costs are invariant to adding a constant to a geo's path, so each path is
+centred on its own mean over the window first (two passes, @chan1983algorithms), giving
+$\widetilde{\mathbf{Y}} = \mathbf{Y}_E\mathbf{C}_T$, and the scorer forms each split's centred gap as
+$\widetilde{\mathbf{Y}}_G^\top\boldsymbol\psi_G$ over the group's $m$ rows, a signed weighted sum of
+centred paths. The normal-equations form, a split's cost as $\boldsymbol\psi_G^\top\mathbf{G}\boldsymbol\psi_G$
+from the Gram matrix $\mathbf{G} = \widetilde{\mathbf{Y}}_G\widetilde{\mathbf{Y}}_G^\top$, is $O(m^2)$ per split
+instead of $O(mT)$, but squares the conditioning [@golub2013matrix, Sections 5.3.2 and 5.3.7;
+@bjorck1996numerical, Section 2.2.1]: on panels whose markets share a large common factor and run
+nearly parallel it gave costs with relative errors near 0.4, some negative, and designs above the
+optimum on 14 of 16 panels, and it is used only inside a rigorous skip rule (below).
+
+*Rounding bounds.* Let $u = 2^{-53}$, $\eta = 2^{-1074}$ and $\gamma_k = ku/(1-ku)$ rounded up. For
+a trajectory cost with computed value $s$, the scorer bounds the gap's error in norm,
+$e_r = k_1\,s_w\,|\boldsymbol\psi_G|^\top\boldsymbol\nu$, with $k_1(m) = \big(\gamma_m + (\gamma_{m+1}+u')/(1-\gamma_{m+1})\big)(1+\gamma_{2m+4})$,
+$|\boldsymbol\psi_G|$ the entrywise absolute value, $\boldsymbol\nu$ the vector of the centred paths'
+norms $\|\widetilde{\mathbf{y}}_p\|_2(1+\gamma_{T+3})$, and $s_w$ the root of the largest
+recency weight; the mean's error $e_\mu$; and the underflow term $e_s = 2T\eta$. Then
+$$
+\begin{aligned}
+\overline c &= \Big(\big(\sqrt{(s+e_s)/(1-g_s)} + e_r\big)^2 + \eta\Big)(1+8u)+\eta,\\
+\underline c &= \max\Big\{\Big(\big(\sqrt{s/(1+g_s) - e_\mu - e_s} - e_r\big)^2 - \eta\Big)(1-8u) - \eta,\ 0\Big\},
+\end{aligned}
+$$
+with $g_s = \gamma_{T+6}$, and $\underline c = 0$ when the root does not exceed $e_r$. The gap's
+error comes from Rump's bound on dot products [@rump2010verification, Theorem 2.1], and the level
+fit is an orthogonal projection, which does not lengthen it. For the totals cost, with $\mathbf{s}$
+the computed totals, $\boldsymbol\epsilon$ the bounds on their errors,
+$d = (\mathbf{1}_A - \mathbf{1}_B)^\top\mathbf{s}$ and
+$e = \big(\mathbf{1}_G^\top\boldsymbol\epsilon + \gamma_{m+1}\mathbf{1}_G^\top|\mathbf{s}|\big)(1+4u)$,
+$\underline c = \max\{((|d|-e)^2-\eta)(1-4u)-\eta,0\}$ if $|d|>e$ and 0 otherwise, and
+$\overline c = ((|d|+e)^2+\eta)(1+4u)+\eta$. Three squares carry an extra $\eta$, from Rump's model
+of underflow, $a\circ b = \mathrm{fl}(a\circ b)(1+\epsilon)+\delta$ with $|\delta|\le\eta/2$
+[@rump2010verification, Eq. 2.3]; without them, 6,343 groups failed to bracket their exact cost on
+panels scaled by $2^{-505}$ to $2^{-570}$, and none with them. A group's $\underline c$ is the least
+over its admitted splits and its $\overline c$ is the chosen split's, so
+$\underline c_G \le c_G^{\text{exact}} \le \overline c_G$.
+
+*Skipping splits.* Under the trajectory objective without covariates, at groups with at least four splits, the
+scorer estimates each split's cost as $\hat q = \boldsymbol\psi_G^\top\widehat{\mathbf{G}}\boldsymbol\psi_G$
+from the $m(m+1)/2$ entries of a computed Gram matrix $\widehat{\mathbf{G}}$ of the paths shifted by
+the arm's mean path (the shift leaves every cost unchanged because $\mathbf{1}^\top\boldsymbol\psi_G = 0$),
+and bounds the estimate's error by
+$E^\ast \ge (\sqrt{\hat q - R} - e_1)^2$, with $e_1$ and $R$ formed from $\gamma_J$,
+$J = m^2+2m+8$, the paths' norms and the weights. Splits are scored in increasing $\hat q$, and
+scoring stops at the first split whose bound shows it can neither beat the best split nor lower
+the least lower bound. The rule runs only on finite data with norms and time sums at most $2^{200}$
+and weights in $[2^{-100},2^{100}]$. The pool is the same bit for bit with or without it.
+
+*Admitted splits.* Under the border rule a split is admitted only if no border joins its halves.
+Under a spend gap $\tau$, with the halves' spend $S_A = \mathbf{1}_A^\top\boldsymbol\varsigma$ and
+$S_B = \mathbf{1}_B^\top\boldsymbol\varsigma$, the test
+$\mathrm{fl}(|S_A-S_B|/(S_A+S_B)) \le \mathrm{fl}(\tau + c)$ with $c = 4\gamma_{m+2}$ and each half summed in ascending order never refuses a split whose exact gap is
+at most $\tau$ and admits none past $\tau + 2c$, for total spend up to $2^{1020}$. A group with no
+admitted split is priced at the blocked cost of @prp-blocked, with both bounds equal to it. A group
+whose cost is not finite is dropped, and the pool is marked incomplete.
+
+## The Root Bound {#sec-app-root}
+
+The root linear program is the relaxation of @eq-sp over a restricted set of groups. It starts from
+a seed partition and the $3N$ cheapest groups, adds at most $5N$ groups of negative reduced cost per
+round, and stops when no group prices below $-10^{-9}\|\mathbf{c}\|_\infty$. Costs are scaled into
+$[2^{29},2^{30})$ for the LP solver (HiGHS's dual simplex), and a solve that fails is retried with
+presolve off. The duals are then used in @eq-lagr over the whole pool, with every sum formed by
+compensated summation and its rounding bounded, so the bound is valid whatever the LP solver's
+accuracy [@neumaier2004safe; @jansson2004rigorous].
+
+The row $\mathbf{1}^\top\mathbf{x}\ge\kappa$ with $\kappa = \lceil N/2Q\rceil$ is the
+Chv\'atal--Gomory rounding of $(2Q)^{-1}\mathbf{1}_N^\top\mathbf{H}\mathbf{x} = N/2Q$, valid because
+every column of $\mathbf{H}$ sums to at most $2Q$
+[@chvatal1973edmonds]. Its multiplier $\sigma\ge0$ enters @eq-lagr as $\sigma\kappa$. Root gaps,
+the optimum's excess over $L$, were 8% to 33% on simulated seasonal panels and 1.4% to 4.6% on
+panels whose markets come in latent groups.
+
+## The Start Design and Elimination {#sec-app-start}
+
+The start design is found by an exact-cover search in the order of Knuth's Algorithm X
+[@knuth2000dancing]: choose the uncovered geo with the fewest candidate groups, try its groups in
+order of reduced cost, and backtrack. It runs over the $40N$ groups of least reduced cost, with a
+limit of 200,000 nodes, and widens the window fourfold if it finds no cover. Its cost $U$ gives the
+elimination rule: a group is kept only if its reduced cost is at most $U - L$, with $U$ computed in
+rational arithmetic and the comparison rounded upward. Since a design containing $G$ costs at least
+$L+\max\{\bar c_G,0\}$ (@lem-lagr), no eliminated group is in a design cheaper than $U$. In the
+measured arms the search stops at its cap and its best design is the start: on the three arms of
+@tbl-prune and on the GeoLift arm it placed its full 200,000 nodes. Past the column limit the start comes from @sec-app-sidemeans.
+
+## Odd-Set Cuts {#sec-app-oddset}
+
+*Separation.* The rows of the support's incidence vectors are reduced to row echelon form over the
+two-element field, each row's pivot its lowest geo, and the null space's basis is read off the free
+columns. The odd basis vectors are kept, each even one is made odd by adding the odd one with fewest
+geos, and at most 32 sets are returned, smallest first. A set that every group of the support meets
+evenly is violated by exactly 1, the most a cut of the form @eq-oddset can be.
+
+*The cut problem.* The restricted master starts from the root's last columns that lie in the scope
+$K$ and from the incumbent's groups, which keep it feasible. Separation and re-solving alternate for
+at most 20 rounds, then the groups of negative reduced cost under @eq-cutbound are priced in; the
+two alternate at most 20 times, until neither finds anything. On the 40 draws of the 28-geo
+generator and on the twelve trajectory arms neither limit was reached. The master is one HiGHS
+model whose columns and cut rows are added in place, each solve warm-started from the last basis.
+Its duals need not be exact: @eq-cutbound is a lower bound at any multipliers of the right signs,
+so a master that fails ends the phase at the last duals it returned.
+
+*The rigorous bound.* Each reduced cost of @eq-cutbound is formed from the group's lower cost
+$\underline c_G$ and lowered by the rounding bound of its sum of at most $2Q + c + 2$ terms, with
+$c$ the number of cuts [@rump2010verification, Theorem 2.1]; the negative reduced costs are summed
+under the same bound, the cut multipliers are summed exactly in rational arithmetic, and the total
+is rounded down. With every cut multiplier zero the value is the root's bound to the bit.
+
+*Elimination and budgets.* A group of a design below a cutoff $T$ has $\bar c_G \le T - L$ and
+$\bar c^K_G \le T - L_K$, so it is kept only when
+$\max(\bar c_G,\ \bar c^K_G + L_K - L) \le T - L$, one vector compared at the root's bound, with
+$L_K - L$ and the sum rounded down so that a group both admit passes. The shift $L_K - L$ is the
+bound's and is counted once along a path, so the vector filters groups and is not a path budget;
+the proof and the certificate budget their paths with the pair $(L_K, \bar{\mathbf{c}}^K)$ and start
+the tree's volume steps from the root's multipliers.
+
+*When it runs.* The cuts are formed when the first stage that can use them asks, at that stage's
+incumbent; an ask at a higher cutoff gets no cut bound, since its designs may use groups outside
+$K$. The phase ends without a cut bound when no odd set separates the root's solution, when the cut
+bound does not exceed $L$, or when the master fails at its first solve, and the solver reports
+which.
+
+## POPMUSIC {#sec-app-popmusic}
+
+POPMUSIC [@taillard2002popmusic] improves the incumbent by re-optimising parts of it. Each group of
+the incumbent is represented by the centroid of its markets' centred paths, the full vectors of
+$T$ entries with no reduction of dimension. In each pass every group seeds one cluster: the seed,
+then the other groups in increasing squared Euclidean distance of their centroids from the seed's,
+each joining while the cluster holds at most $d$ markets. The limit $d$ starts at 16 markets and
+grows by 8 after each pass while it is below the number of geos. Each cluster's markets are
+re-covered exactly by the proof tree below, over the groups inside them whose reduced cost is at
+most $U-L$, with a limit of 2 million nodes per subproblem. A re-solved cover replaces the
+cluster's groups only when its rigorous upper bound is below theirs. Seeds are drawn in a random
+order from a fixed seed, and every tree draws on one node budget, so the result is the same on
+every machine.
+
+## The Proof Tree {#sec-app-tree}
+
+The proof is a depth-first search over partial designs. A node is a set of chosen groups covering
+some geos. The search branches on the uncovered geo with the fewest open groups (groups that cover
+it and no covered geo), and tries its children in increasing order of their entries of
+$\mathbf{c} - \mathbf{H}^\top\boldsymbol\pi$.
+Each node is bounded by a Lagrangian bound of the partitioning problem on the uncovered geos,
+computed by the volume algorithm [@barahona2000volume; @barahona2002difficult]: a subgradient
+method that also averages the primal points, warm-started from the parent's multipliers, run for at
+most 50 steps, with a step factor that starts at 0.1, is multiplied by 1.3 after an improving step
+up to 2, and is halved after two non-improving steps, stopping as soon as the bound reaches the
+node's target. A node is pruned when the bound plus the chosen groups' lower costs reaches the
+incumbent's cost. The rules that prune further are:
+
+(a) root elimination, above;
+(b) reduced-cost fixing at the node: a group whose reduced cost at the node's multipliers exceeds the
+node's slack is closed for the subtree;
+(c) a path budget: at the root's multipliers every design through a path $\mathcal{P}$ costs at
+least $L + \mathbf{1}_{\mathcal{P}}^\top\max\{\bar{\mathbf{c}},\mathbf{0}\}$ (@lem-lagr), so the tree
+carries that sum down the path and drops a group below $\mathcal{P}$ when the sum with the group's own positive reduced cost reaches the target;
+(d) a covered-set table: two nodes that cover the same geos with the same number of groups have the
+same completions, so the tree keeps, for each covered set and depth, the least upper bound on the
+cost of a path that reached it, and cuts a later node whose lower bound reaches that entry, before
+it is bounded. This is the state of a dynamic program that records the pieces used and not their
+order, because the objective so far is a sum. The table holds at most $2^{19}$ sets, open-addressed;
+a set placed once it is full is not kept, which loses cuts and nothing else;
+(e) the count split (@sec-app-count);
+(f) lazy pricing of the groups at each node, with the same result bit for bit.
+
+The tests are made in the order of Algorithm \ref{alg:node}, and each node is counted under the
+first that settles it: the placed group covers the geos left (counted apart when the cover has
+fewer than $\kappa$ groups); the covered-set table rules it out; the path budget does (possible when
+the incumbent fell after the parent's list was built); no group is left for its list; its bound
+reaches the target at the parent's multipliers, before any step, or after the volume steps; a geo
+left is in no open group after fixing; or it branches. The nine counts sum to the nodes placed plus
+the root. Four more count group visits: the open groups scanned for a child's list and those of them
+the path budget drops, the groups open when a node is bounded and those its fixing closes. The
+solver reports the thirteen counts per depth for each tree stage that ran (the proof, the start's
+POPMUSIC, POPMUSIC after the proof, certification), each stage summed over its trees; a stage runs at most once per solve. In the rounds below, a task that
+replays a path an earlier task placed counts only the nodes below the path, so every node is counted
+once and the counts are the same at any thread count. The counters are integer additions beside the
+tests they count, and nothing the tree returns depends on them.
+
+With threads, the tree runs in rounds of at most 32 tasks of 5,000 nodes, so it gives the same
+result at any thread count. Its limits are 5 million nodes and a work budget, counted in group visits (the groups each
+bounded node prices and reads, and the open groups scanned to build each child's list), of
+$2\times10^{10}$ for the proof, $5\times10^{9}$ for POPMUSIC and $2\times10^{11}$ for
+certification. A tree that ends under its limits has seen every design over its groups that could
+beat the incumbent, except designs below a node the table cut, each of which costs at least a
+design it has seen or pruned; so the least of its upper bound and the lowest bound it reached on an
+open leaf is a rigorous lower bound on the optimum.
+
+## The Count Split {#sec-app-count}
+
+Let $k = \kappa$. Designs with exactly $k$ groups must use groups whose sizes allow $k$ groups to
+cover $N$ geos: each size lies in $[\max(2, N-2Q(k-1)),\ \min(2Q, N-2(k-1))]$. The tree first
+proves the $k$-group side with the groups outside that range closed. Designs with at least $k+1$
+groups are bounded by $L$ raised by $\sigma$ (the count row's multiplier), and, when that does not
+reach the target, by an elastic linear program whose count row is $\ge k+1$ with slack priced at
+$2^6|U|$. The side whose bound reaches the target is closed without a search.
+
+## Stopping and Certification {#sec-app-certify}
+
+If the proof closes, the design is optimal. If it stops at a budget, POPMUSIC runs again from the
+best design, and certification rounds follow. Round $e$ tries to prove that no design costs less
+than $U_e = L\cdot1.01^{e}$; from the third round the next exponent is predicted from a fit of the
+rounds' work, as the exponent whose predicted work is 0.8 of the budget left. When $L\le 0$, or the target is at or below $L$, the round is
+closed in closed form. The reported lower bound is the least of the last target proved and the
+lowest open leaf's bound; the dual bound is $\min(\max(\text{lower}, L), \text{upper})$; the
+certified gap is $(\text{upper} - \text{lower})/|\text{upper}|$. An optional noise stop
+ends the search once the gap is below twice the standard error of the design's
+held-out cost, since a smaller improvement cannot be distinguished from noise.
+
+## Floating Point in the Tree {#sec-app-fp}
+
+Every comparison that prunes is made with slack. Group costs enter the tree at their lower bounds
+less $\gamma_{w+3}$ of their magnitude; partial sums are formed by compensated summation; the cover
+check carries the margin $2\gamma_{2N+8} + 4u$; and the node bound carries slacks of
+$\gamma_{W+6}$ and $\gamma_{N+n_o+6}$, with $W$ the number of terms in the bound and $n_o$ the open
+groups. The design's cost is reported from the group costs, and its bound from @eq-lagr evaluated in
+rational arithmetic.
+
+## The Streamed Path {#sec-app-streamed}
+
+Past the column limit the pool is not stored. The root bound is computed by streamed pricing; a
+start design comes from the side-means start (@sec-app-sidemeans) under the trajectory and weighted trajectory objectives
+without borders or a spend gap, and from strata (@sec-app-strata) otherwise; a cutoff on reduced
+cost, searched over 1,024 steps, keeps at most 20 million groups; a quick search of at most
+1,500,000 nodes, the proof from the better of its design and the start, POPMUSIC on a capped
+proof's design, and certification run over those. The reported bound is $\max(L, \min(B, U))$,
+where $B$ is the tree's bound over the kept groups and $U$ the cutoff (a design below $U$ uses no
+group above it), and the design is never worse than the start.
+
+On nine simulated 60-geo panels at $Q=3$ (random-walk, AR(1) and planted-group factors, three
+seeds each, 42 design periods), with the strata start, three were proved in 79 to 177 seconds and
+six stopped at certified gaps of 0.96% to 7.68%. With the side-means start, four were proved in 73
+to 186 seconds and five stopped at certified gaps of 1.75% to 5.71%; the nine took 1,828 seconds
+against 2,360. On the random-walk panel of seed 0 the side-means start, after POPMUSIC, was the
+optimum and the proof closed; the strata start's solve reached the same design and stopped at a
+certified gap of 0.96%; on the three
+panels where the designs differ, the side-means start's were lower and their gaps 1.75% against
+3.70%, 5.22% against 7.68% and 2.88% against 3.07%.
+
+## The Side-means Start {#sec-app-sidemeans}
+
+Under the trajectory and weighted trajectory objectives, with or without covariates, a split's cost is the squared distance
+between its halves' weighted mean rows of a matrix $\mathbf{R}$, as in @eq-sidemeans: the centred paths,
+weighted by $\mathbf{V}^{1/2}$ under the weighted objective, with each covariate's standardized and weighted
+column appended. Under the $R^2$ objective the cost is a ratio and under totals a difference of sums,
+so neither is a distance between means, and with borders or a spend gap only some splits are
+admitted; those arms keep the strata start.
+
+*Sets and coordinates.* The start lists every set of 1 to $Q$ geos and forms each set's mean row in
+the principal coordinates of $\mathbf{R}$ centred over the geos, keeping the directions of singular
+value above $10^{-13}$ of the largest. Every difference of mean rows lies in their span, so the
+distances are those of @eq-sidemeans.
+
+*Neighbours.* For every set and every size $t$ it lists the 10 sets of $t$ geos disjoint from it
+whose mean rows lie nearest. A $k$-d tree per size, split at the median of its widest coordinate
+until a leaf holds at most 16 sets, is built on the first 4 coordinates. A query visits a node only
+while the squared distance from its point to the node's box, a lower bound on its distance to every
+set in the box, is below its current tenth distance, and drops a set in a leaf once its partial sum
+reaches that distance, so the lists are those of a scan over every pair; the tree's two constants
+change only the time. Distances are summed from coordinate differences, not from the expansion
+$\|\mathbf{a}\|^2 + \|\mathbf{b}\|^2 - 2\mathbf{a}^\top\mathbf{b}$. They decide only which
+groups enter the start's pool, so no bound or certificate rests on them.
+
+*The design.* The candidate groups are the unions of each set with each set on its lists, scored by
+the arm's scorer with rigorous bounds. Over them, the reduced costs at the streamed root's duals give
+the start search of @sec-app-start its windows, and its design is the start. When the windows hold
+no design, a search over every candidate, capped at 200,000 nodes, finds one, and POPMUSIC lowers
+it with the arm's POPMUSIC budgets. When that search finds none either, the arm keeps the strata
+start. The start sets only the cutoff $U$ of the streamed path, and the cutoff keeps every group of
+every design at or below $U$, so no start removes the optimum.
+
+## Strata {#sec-app-strata}
+
+*When they run.* An arm is cut into strata in two cases: when it has more candidate groups than
+the column limit (past 148 geos at $Q=2$, 50 at $Q=3$ and 33 at $Q=4$) and the side-means start does
+not apply or finds no design (@sec-app-sidemeans), and when the user sets a stratum cap below the arm's size. The
+strata's design carries no certificate of its own. Past the column limit it is the start of the
+streamed path (@sec-app-streamed), whose certificate covers the design returned. Below the limit it
+seeds the exact search of the whole arm, which returns the better of the two with the search's
+certificate. With the certificate past the column limit turned off, the strata's design is the
+design returned.
+
+*Sizes.* An arm of $N$ geos under a cap $\bar s$ is cut into the fewest strata that hold it,
+$k = \lceil N/\bar s\rceil$, as equal as they can be: with $N = qk + r$ and $0 \le r < k$, $r$ strata
+of $q+1$ geos and $k-r$ of $q$. The cap is the user's, or 16 when none is set, lowered to the largest size whose union with a
+second stratum of the same size has at most 20 million groups, so
+that every pair of strata can be designed exactly as one; it is never below 2.
+
+*Rows.* Each geo $g$ has a row $\mathbf{r}_g$, the $g$-th row of a matrix $\mathbf{R}$, such that the
+cost of the pair $\{g,h\}$ is the squared distance between their rows,
+$c(\{g\}\mid\{h\}) = \|\mathbf{r}_g - \mathbf{r}_h\|_2^2$, the case $A=\{g\}$, $B=\{h\}$ of
+@eq-sidemeans. Under the trajectory objective (and the numerator of the $R^2$ objective) the rows are the centred paths,
+$\mathbf{R} = \mathbf{Y}_E\mathbf{C}_T$; under the weighted objective they are
+$\mathbf{R} = \mathbf{Y}_E\mathbf{C}_{\mathbf{v}}^\top\mathbf{V}^{1/2}$; under totals the
+row is the geo's total, $\mathbf{R} = \mathbf{Y}_E\mathbf{1}_T$. With covariates, each covariate's
+column, centred over the geos, is appended, multiplied by $\sqrt{\omega_c}/\sigma_c$, the square root of its weight over its scale. The
+paths' levels are removed in a pass of their own before the rows are formed, and every distance is
+summed from differences of rows, not from the expansion of a square.
+
+*Balanced $k$-means.* For sizes $s_1,\dots,s_k$ the strata $S_1,\dots,S_k$ solve @eq-kmeans,
+whose objective is the within-stratum sum of squares
+$$
+W(S_1,\dots,S_k) = \sum_{j=1}^k \big\|\mathbf{C}_{s_j}\mathbf{R}_{S_j}\big\|_F^2
+  = \sum_{j=1}^k \frac{1}{s_j}\sum_{\{g,h\}\subseteq S_j} c(\{g\}\mid\{h\}),
+\qquad |S_j| = s_j ,
+$$
+with $\mathbf{R}_{S_j}$ the rows of the stratum's geos. The second form follows from
+$\sum_{g\in S}\|\mathbf{r}_g - \mathbf{m}_S\|_2^2 = |S|^{-1}\sum_{\{g,h\}\subseteq S}\|\mathbf{r}_g - \mathbf{r}_h\|_2^2$:
+a stratum of low $W$ is one whose geos pair cheaply with one another. The algorithm alternates two
+steps. In the assignment step the centres $\boldsymbol\mu_1,\dots,\boldsymbol\mu_k$ are fixed and
+the labels solve
+$$
+\min_{\ell}\ \sum_{g=1}^N \|\mathbf{r}_g - \boldsymbol\mu_{\ell(g)}\|_2^2
+\quad\text{subject to}\quad |\{g : \ell(g) = j\}| = s_j ,
+$$
+an assignment problem between the $N$ geos and $N$ slots, $s_j$ of them owned by centre $j$, with
+the cost of geo $g$ in a slot of centre $j$ equal to $\|\mathbf{r}_g - \boldsymbol\mu_j\|_2^2$,
+solved exactly [@malinen2014balanced, Section 2, p. 35]. In the update step each centre becomes its
+stratum's mean row $\mathbf{m}_{S_j} = \mathbf{R}^\top\mathbf{u}_{S_j}$. Neither step raises $W$:
+the first minimises over the labels at fixed centres, and the mean minimises the sum of squared
+distances at fixed labels. A run stops when the labels repeat, or after 200 steps; it reaches a
+local minimum of @eq-kmeans, not necessarily the global one. Twenty runs start from the rows of $k$
+distinct geos drawn from one generator with seed 0, and the run of least $W$ is kept (the first
+among equals), so the strata depend on the data alone. The strata's stability is the Rand
+agreement between the strata fitted the same way on the rows of the two halves of the estimation
+window: the share of the $N(N-1)/2$ pairs of geos that both place together or both apart.
+
+*Designs and re-solves.* Each stratum is designed exactly. Two kinds of exact re-solve then let the
+design cross the strata; each keeps a change only when it lowers the in-sample cost and leaves the
+arm with at least the fewest groups the user allows.
+
+- Pairs of strata. A pass takes every pair $(S_i, S_j)$ in turn and designs $S_i \cup S_j$ as one
+  arm. A cheaper design replaces the two, and its groups go back to two strata: each group to the
+  stratum that held most of its geos, then the smallest groups move from the larger side while the
+  two sizes differ by more than 2 and the move narrows the difference. Passes stop after one that
+  lowers the cost by less than 0.1%, or after six.
+- Neighbourhoods. A sweep takes each group in turn and gathers the groups whose mean rows lie
+  nearest its own, itself first, while their geos number at most $\min(32, 2\bar s)$ (lowered until
+  the exact path can score that many). The gathered geos are designed exactly, and a cheaper design
+  replaces the gathered groups. A neighbourhood can join geos that the strata placed apart, as
+  POPMUSIC does with the subproblems of a design (@sec-app-popmusic). Sweeps stop after one that
+  replaces nothing, or after ten.
+
+*Strata from the root linear program.* @sec-starts shows why $k$-means strata split cheap groups
+and states the problem these strata solve, @eq-affinity. Past the column limit, where the streamed
+path solves the root linear program before the strata are needed, its primal $\hat{\mathbf{x}}$
+gives the affinity $\mathbf{A}$ of @eq-affinity, the clique expansion of the linear program's
+hypergraph, with $\mathbf{h}_G$ the column of $\mathbf{H}$ for group $G$ and
+$\mathbf{A} = \sum_{G\in\mathcal{F}} \hat x_G(\mathbf{h}_G\mathbf{h}_G^\top - \operatorname{Diag}(\mathbf{h}_G))$.
+Kernighan--Lin passes [@kernighan1970efficient] move geos between strata, with
+every size fixed, to raise the affinity kept inside them,
+$\kappa(\ell) = \sum_{i<j,\ \ell(i)=\ell(j)} A_{ij}$. With $A_v(S) = \sum_{u\in S}A_{vu}$, a pass
+between strata $a$ and $b$ gives each geo the gain $D_v = A_v(\text{other}) - A_v(\text{own})$,
+swaps in turn the unlocked pair $p\in a$, $r\in b$ of largest gain $D_p + D_r - 2A_{pr}$ (the exact
+change in $\kappa$ from that swap), locks both and updates the gains. Swaps that lose affinity are
+taken, so a group split two and two between strata, which no single swap can reunite, can be
+reunited, and the prefix of swaps with the largest positive total gain is kept. Passes run over every pair of
+strata until none gains, so $\kappa$ never falls below the $k$-means strata's. The report gives the
+share kept, $\kappa(\ell)/\tfrac12\mathbf{1}^\top\mathbf{A}\mathbf{1}$, in place of the stability.
+
+*Measurements.* On 20 simulated 64-geo panels with grouped factor structure (four strata of 16,
+$Q=2$, four levels of masking of the groups), the $k$-means strata after the re-solves cost 1.06 to
+1.16 times the exact whole-arm design in sample and 1.03 to 1.13 times it held out. Random strata of
+the same sizes ended within 1 to 3 points in sample and 1 to 2 held out, so the clustering buys time
+more than cost: the clustered start took 5.0 seconds on average, a random one 177. At the heaviest
+masking the neighbourhoods lowered the cost from 1.160 to 1.113 times the exact design, at about 1.3
+times the time. With strata of 16, an arm of 160 geos at $Q=2$ took 77 seconds and one of 212 geos
+195 seconds, the neighbourhoods lowering the in-sample cost by 2.9% and 5.3%. On 64-geo panels with
+planted groups whose geos lie far apart, the strata from the root linear program kept every planted
+group (the $k$-means strata kept 1%), and their design was the exact design before any re-solve,
+against 1.75 to 1.84 times it for three other kinds of strata after their re-solves; elsewhere on
+that grid they were, after the re-solves, the cheapest kind or within 0.02 of it.
+
+*Not the default.* Below the column limit, unless the user caps the stratum size, the arm is
+designed whole: the strata's design costs 6 to 16%
+more than the optimum in sample (the measurements above), and as the start of the exact search it does
+not help. On 50
+solves of simulated and public panels (24 and 40 geos at $Q=2$ and 3, 60 geos at $Q=2$), strata of at most 20 geos built
+by @eq-kmeans and each designed exactly, the same strata moved by the affinity, and $k$-means
+clusters of $2Q$ geos taken as groups never cost less than the design the proof starts from; the
+proof starts at the optimum on 35 of the 50 panels and within 9.8% of it on the rest. The strata
+cost 1.6 to 2.2 times the optimum, because at $Q\ge2$ the optimum's groups join geos about as far
+apart as geos drawn at random, and strata built on distances kept 0 to 45% of those groups. At
+$Q=1$, where a pair's cost is the distance @eq-kmeans works with, the same strata kept 90 to 100% of
+the optimum's pairs. Clustering geos by their rows serves pairs and fails for groups; the
+side-means start clusters the sets that form the halves of a group (@sec-app-sidemeans), and where
+it applies it replaces the strata past the column limit. On the nine 60-geo panels of
+@sec-app-streamed the strata's start design sat 8 to 52% above the best design either solve found,
+and the side-means start 0 to 7% above it.
+
+## Defaults {#sec-app-defaults}
+
+\begin{table}[H]
+\centering\small
+\caption{Solver limits and defaults.}\label{tab:defaults}
+\begin{tabular}{lll}
+\toprule
+Setting & Default & Role \\
+\midrule
+per-iteration log & off & one line per iteration or node batch \\
+proof nodes & 5,000,000 & the proof's tree (at most 5,000,000) \\
+POPMUSIC nodes & 1,000,000 & each POPMUSIC search \\
+certification nodes & 500,000 & each certification round \\
+work limits & $2\times10^{10}$, $5\times10^9$, $2\times10^{11}$ & proof, POPMUSIC, certification \\
+threads & one & the tree's rounds \\
+stop gaps, absolute and relative & 0, 0 & 0 proves optimality \\
+count split & on & Appendix \ref{sec-app-count} \\
+odd-set cuts & on & Appendix \ref{sec-app-oddset} \\
+noise stop & off & Appendix \ref{sec-app-certify} \\
+solver & by the dispatch & closed form, matcher or exact path \\
+stratum cap & none & most geos in one exact solve \\
+strata start the exact search & on & below the column limit \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+## Scale {#sec-app-scale}
+
+\begin{table}[H]
+\centering\small
+\caption{Measured solve times at the defaults, before the odd-set cuts.}\label{tab:scale}
+\begin{tabular}{rrll}
+\toprule
+Geos & $Q$ & Outcome & Time \\
+\midrule
+32--60 & 2--3 & 12 benchmark arms proved & 0.3--7.1 s \\
+40 & 3 & proved & 29 s \\
+80 & 2 & proved & 80 s \\
+60 & 3 & strata start: 3 of 9 proved; 6 at 0.96--7.7\% (streamed) & 79--177 s (proved) \\
+60 & 3 & side-means start: 4 of 9 proved; 5 at 1.75--5.7\% (streamed) & 73--186 s (proved) \\
+120 & 2 & certified gap 5.1\% & 454 s \\
+120 & 2 & proved (latent-group panels) & 8,248 and 10,306 s \\
+160 & 2 & certified gap 14.4\% & 31 min \\
+211 & 2 & certified gap 17.1\% & 97 min \\
+\bottomrule
+\end{tabular}
+\end{table}

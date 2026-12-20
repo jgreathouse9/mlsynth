@@ -1,0 +1,187 @@
+# Proofs {#sec-app-proofs}
+
+## The Design Variance and the Factor Model
+
+*Proof of @prp-var.* Fix $\mathbf{Z}$, and let
+$\mathbf{1}_{\text{post}} = (\mathbf{0}_{T_0}^\top,\ \mathbf{1}_P^\top)^\top$ mark the test periods.
+Under Assumption \ref{ass:const} a treated half $S$ has observed mean path
+$\mathbf{Y}^\top\mathbf{u}_S = \mathbf{Z}^\top\mathbf{u}_S + \tau\,\mathbf{1}_{\text{post}}$, since
+$\mathbf{1}_N^\top\mathbf{u}_S = 1$, and a control half has $\mathbf{Y}^\top\mathbf{u}_S = \mathbf{Z}^\top\mathbf{u}_S$.
+The treated half's averaging vector minus the control half's is $A_k\boldsymbol\psi_k$, so
+$\mathbf{Y}^\top(\mathbf{u}_{\text{treated}_k} - \mathbf{u}_{\text{control}_k}) = A_k\boldsymbol\gamma_k + \tau\,\mathbf{1}_{\text{post}}$,
+and $\boldsymbol\ell^\top\mathbf{1}_{\text{post}} = 1$ gives $d_k = \tau + A_k\Delta_k$, that is
+$\mathbf{d} = \tau\mathbf{1}_K + \operatorname{diag}(\boldsymbol\Delta)\,\mathbf{a}$. The weights
+depend only on the groups, which are fixed before the coins, and $\boldsymbol\omega^\top\mathbf{1}_K = 1$,
+so $\hat\tau - \tau = \boldsymbol\omega^\top\operatorname{diag}(\boldsymbol\Delta)\,\mathbf{a} = \mathbf{a}^\top\boldsymbol\Omega\boldsymbol\Delta$.
+The coins have $\E[\mathbf{a}] = \mathbf{0}$ and $\E[\mathbf{a}\mathbf{a}^\top] = \mathbf{I}_K$, which
+gives the mean and
+$\Var(\hat\tau\mid\mathbf{Z}) = \boldsymbol\Delta^\top\boldsymbol\Omega\,\E[\mathbf{a}\mathbf{a}^\top]\,\boldsymbol\Omega\boldsymbol\Delta = \|\boldsymbol\Omega\boldsymbol\Delta\|_2^2$. $\square$
+
+*Proof of @prp-factor.* For a design that does not depend on the realization of $\mathbf{F}$ and
+$\mathbf{E}$, the gap is $\boldsymbol\gamma_k = \delta\mu_k\mathbf{1} + \mathbf{F}\,\delta\boldsymbol\lambda_k + \boldsymbol\eta_k$
+with $\boldsymbol\eta_k = \mathbf{E}^\top\boldsymbol\psi_k$. The columns of $\mathbf{E}$ are
+independent with covariance $\boldsymbol\Sigma_\varepsilon$, so
+$\E[\boldsymbol\eta_k\boldsymbol\eta_k^\top] = (\boldsymbol\psi_k^\top\boldsymbol\Sigma_\varepsilon\boldsymbol\psi_k)\,\mathbf{I} = v_k\mathbf{I}$,
+and $\boldsymbol\eta_k$ is independent of $\mathbf{F}$ with mean zero. The level cancels from both
+quantities, since $\boldsymbol\ell^\top\mathbf{1} = 0$ and $\mathbf{C}_{T_0}\mathbf{1}_{T_0} = \mathbf{0}$:
+$\Delta_k = \boldsymbol\ell^\top\mathbf{F}\,\delta\boldsymbol\lambda_k + \boldsymbol\ell^\top\boldsymbol\eta_k$
+and $\mathbf{C}_{T_0}\boldsymbol\gamma_k^{\text{pre}} = \mathbf{C}_{T_0}\mathbf{F}_{\text{pre}}\,\delta\boldsymbol\lambda_k + \mathbf{C}_{T_0}\boldsymbol\eta_k^{\text{pre}}$.
+In both the cross term has expectation zero by independence. The first gives
+$\E[\Delta_k^2] = \delta\boldsymbol\lambda_k^\top\mathbf{M}\,\delta\boldsymbol\lambda_k + v_k\,\boldsymbol\ell^\top\boldsymbol\ell$.
+The centring matrix is symmetric and idempotent, $\mathbf{C}_{T_0}^\top\mathbf{C}_{T_0} = \mathbf{C}_{T_0}$,
+with trace $T_0-1$, so the second gives
+$\E[\SSR_k] = \delta\boldsymbol\lambda_k^\top\mathbf{S}\,\delta\boldsymbol\lambda_k + v_k\operatorname{tr}(\mathbf{C}_{T_0}) = \delta\boldsymbol\lambda_k^\top\mathbf{S}\,\delta\boldsymbol\lambda_k + (T_0-1)\,v_k$. $\square$
+
+The expectation is over $\mathbf{F}$ and $\mathbf{E}$ for a design fixed in advance. PANGEO chooses its
+design on the realized pretest data, so the chosen groups' realized costs are biased downward
+(Remark \ref{rem:selection}); the proposition describes the population a design is drawn toward,
+and the held-out window of @sec-power is what protects the power analysis from the selection.
+
+*Proof of @cor-bound.* Write $\widetilde{\mathbf{M}} = \mathbf{S}^{-1/2}\mathbf{M}\mathbf{S}^{-1/2}$
+and $\mathbf{x} = \mathbf{S}^{1/2}\delta\boldsymbol\lambda_k$. By the Rayleigh quotient,
+$\delta\boldsymbol\lambda_k^\top\mathbf{M}\,\delta\boldsymbol\lambda_k = \mathbf{x}^\top\widetilde{\mathbf{M}}\mathbf{x} \le \lambda_{\max}(\widetilde{\mathbf{M}})\,\mathbf{x}^\top\mathbf{x} = \lambda_{\max}(\widetilde{\mathbf{M}})\,\delta\boldsymbol\lambda_k^\top\mathbf{S}\,\delta\boldsymbol\lambda_k$,
+and $v_k\|\boldsymbol\ell\|_2^2 = \frac{\|\boldsymbol\ell\|_2^2}{T_0-1}\,(T_0-1)v_k$. Both terms of
+$\E[\Delta_k^2]$ are at most $c$ times the matching terms of $\E[\SSR_k]$, which proves the first
+inequality for $T_0\ge2$. The weights are fixed with the design, so by @eq-var
+$\E\|\boldsymbol\Omega\boldsymbol\Delta\|_2^2 = (\boldsymbol\omega\circ\boldsymbol\omega)^\top\E[\boldsymbol\Delta\circ\boldsymbol\Delta] \le c\,(\boldsymbol\omega\circ\boldsymbol\omega)^\top\E[\mathbf{r}]$,
+the inequality holding term by term because $\boldsymbol\omega\circ\boldsymbol\omega\ge\mathbf{0}$. $\square$
+
+*Proof of @lem-decomp.* With unit weights and halves of $h$ geos,
+$\boldsymbol\psi_k = h^{-1}(\mathbf{1}_{G_{k,+}} - \mathbf{1}_{G_{k,-}})$, so
+$\mathbf{1}_{T_0}^\top\boldsymbol\gamma_k^{\text{pre}} = \boldsymbol\psi_k^\top\mathbf{Z}_{\text{pre}}\mathbf{1}_{T_0} = h^{-1}(\mathbf{1}_{G_{k,+}} - \mathbf{1}_{G_{k,-}})^\top\mathbf{z}^{\text{tot}}$
+and $(\mathbf{1}_{T_0}^\top\boldsymbol\gamma_k^{\text{pre}})^2 = C^{\text{tot}}_k/h^2$. The centring
+matrix $\mathbf{C}_{T_0}$ and its complement $\mathbf{I} - \mathbf{C}_{T_0} = T_0^{-1}\mathbf{1}_{T_0}\mathbf{1}_{T_0}^\top$
+are orthogonal projectors onto orthogonal subspaces, so by Pythagoras
+$\|\boldsymbol\gamma_k^{\text{pre}}\|_2^2 = \|\mathbf{C}_{T_0}\boldsymbol\gamma_k^{\text{pre}}\|_2^2 + T_0^{-1}(\mathbf{1}_{T_0}^\top\boldsymbol\gamma_k^{\text{pre}})^2 = \SSR_k + C^{\text{tot}}_k/(h^2T_0)$. $\square$
+
+## Pairs under the Totals Objective
+
+::: {#prp-sorted}
+## Sorted Neighbours
+Let the entries of $\mathbf{s}\in\mathbb{R}^N$ be sorted, $s_1\le s_2\le\dots\le s_N$, and let a set
+$\mathcal{M}$ of disjoint pairs cost $\|\mathbf{D}_{\mathcal{M}}\mathbf{s}\|_2^2$, with
+$\mathbf{D}_{\mathcal{M}}$ as in @sec-pairs, so that pair $\{i,j\}$ contributes $(s_i - s_j)^2$.
+
+(i) For $N$ even, the pairing $\{1,2\},\{3,4\},\dots,\{N-1,N\}$ is a least-cost perfect matching.
+
+(ii) For $N$ odd, some least-cost matching of $N-1$ geos leaves out a geo preceded by an even
+number of geos and pairs the rest as neighbours in sorted order.
+
+(iii) For every $k$, some least-cost selection of $k$ disjoint pairs consists of pairs
+$\{i-1, i\}$ that are adjacent in the full sorted order, and its cost is $f(N,k)$ for
+$f(i,j) = \min\{f(i-1,j),\ f(i-2,j-1) + (s_i - s_{i-1})^2\}$, $f(i,0) = 0$, $f(i,j) = \infty$ for
+$2j > i$.
+:::
+
+*Proof.* Index the geos by their sorted positions, breaking ties arbitrarily. Take two pairs on
+positions $i<k<j<l$, either crossing, $\{i,j\},\{k,l\}$, or nested, $\{i,l\},\{k,j\}$, and write
+$a\le b\le c\le d$ for $s_i,s_k,s_j,s_l$, $x=b-a$, $y=c-b$, $z=d-c$, all nonnegative. Replacing them by
+$\{i,k\},\{j,l\}$ costs $x^2+z^2$, against $(x+y)^2+(y+z)^2$ for the crossing pairs and
+$(x+y+z)^2+y^2$ for the nested ones; the differences are $2y^2+2xy+2yz\ge0$ and
+$2y^2+2xy+2xz+2yz\ge0$. The total span $\sum|i-j|$ over the pairs falls by $2(j-k)>0$ with each
+replacement, so repeated replacement ends, at no greater cost, in a matching whose pairs occupy
+disjoint intervals of positions. For a perfect matching of $N$ positions those are
+$\{1,2\},\{3,4\},\dots$, which proves (i).
+
+For (ii), apply (i) to the $N-1$ geos left after removing the one left out, at position $i$. If
+$i-1$ geos precede it and $i-1$ is odd, the pairing of the rest has a pair $\{i-1,i+1\}$ straddling
+it; leaving out $i-1$ and pairing $\{i,i+1\}$ instead costs $(s_{i+1}-s_i)^2\le(s_{i+1}-s_{i-1})^2$
+and changes nothing else, and $i-2$ geos, an even number, precede the new one left out. The cost of
+leaving out the geo at an admissible position is a prefix sum of neighbour costs plus a suffix sum,
+so one scan finds the best.
+
+For (iii), uncross the selected pairs as above, so that they occupy disjoint intervals of
+positions. If a selected pair $\{i,j\}$ has an unselected geo $m$ between them, replacing it by
+$\{i,m\}$ costs no more, $(s_m-s_i)^2\le(s_j-s_i)^2$, and lowers the total span. At the end every
+selected pair is adjacent in the full order, and the recursion chooses, for each prefix, whether its
+last geo ends a selected pair. $\square$
+
+## The Blocked Cost
+
+::: {#prp-blocked}
+## Blocked Groups Are a Last Resort
+Let $\mathbf{c}\ge\mathbf{0}$, let $c_{\max}$ be the largest rigorous upper bound on the cost of a
+group that has an admitted split, and price every group with no admitted split at
+$\beta > \lfloor N/2\rfloor\,c_{\max}$. If some design uses only groups with an admitted split, every
+optimal design does, and its cost is unchanged by the blocked groups.
+:::
+
+*Proof.* Every group holds at least two geos, so a design has at most $\lfloor N/2\rfloor$ groups,
+and a design of groups with admitted splits costs at most $\lfloor N/2\rfloor\,c_{\max}<\beta$. A
+design that holds a blocked group costs at least $\beta$, since the other costs are nonnegative.
+$\square$
+
+PANGEO's $\beta$ is the least power of two above $2(\lfloor N/2\rfloor+1)\,c_{\max}$, between two and
+four times $(\lfloor N/2\rfloor+1)\,c_{\max}$, which meets the condition. The power of two is taken
+above the exact product, so a floating-point product that rounds up onto a power of two is already
+above it.
+
+## The Leave-one-out Variance
+
+::: {#prp-loo}
+## A Conservative Variance
+Let each group have a constant effect, collected in $\boldsymbol\tau\in\mathbb{R}^K$, so that
+$\mathbf{d} = \boldsymbol\tau + \operatorname{diag}(\boldsymbol\Delta)\,\mathbf{a}$, let $K\ge2$, and
+let $\boldsymbol\omega$ be fixed before the coins. With $\boldsymbol\Pi$ the leave-one-out averaging
+matrix of @sec-inference, $\Pi_{kj} = \omega_j/(1-\omega_k)$ for $j\ne k$ and $\Pi_{kk} = 0$, and
+$\hat V = \|\boldsymbol\Omega(\mathbf{I}-\boldsymbol\Pi)\mathbf{d}\|_2^2$, entrywise
+$$
+\E\big[((\mathbf{I}-\boldsymbol\Pi)\mathbf{d})^{\circ2}\mid \mathbf{Z}\big]
+= \boldsymbol\Delta^{\circ2} + (\boldsymbol\Pi\circ\boldsymbol\Pi)\,\boldsymbol\Delta^{\circ2} + \big((\mathbf{I}-\boldsymbol\Pi)\boldsymbol\tau\big)^{\circ2}
+\;\ge\; \boldsymbol\Delta^{\circ2},
+$$
+where $\mathbf{v}^{\circ2} = \mathbf{v}\circ\mathbf{v}$. The middle term is the variance of the
+other groups' weighted mean contrast, $\boldsymbol\Pi\mathbf{d}$, and the last is the spread of the
+groups' effects about the others' weighted mean. Hence
+$\E[\hat V\mid \mathbf{Z}]\ge(\boldsymbol\omega\circ\boldsymbol\omega)^\top\boldsymbol\Delta^{\circ2} = \Var(\hat\tau\mid \mathbf{Z})$.
+:::
+
+*Proof.* $(\mathbf{I}-\boldsymbol\Pi)\mathbf{d} = (\mathbf{I}-\boldsymbol\Pi)\boldsymbol\tau + (\mathbf{I}-\boldsymbol\Pi)\operatorname{diag}(\boldsymbol\Delta)\,\mathbf{a}$.
+The coins have $\E[\mathbf{a}] = \mathbf{0}$ and $\E[\mathbf{a}\mathbf{a}^\top] = \mathbf{I}$, so its
+mean is $(\mathbf{I}-\boldsymbol\Pi)\boldsymbol\tau$ and its covariance is
+$(\mathbf{I}-\boldsymbol\Pi)\operatorname{diag}(\boldsymbol\Delta)^2(\mathbf{I}-\boldsymbol\Pi)^\top$,
+whose diagonal is $\boldsymbol\Delta^{\circ2} + (\boldsymbol\Pi\circ\boldsymbol\Pi)\,\boldsymbol\Delta^{\circ2}$
+because $\boldsymbol\Pi$ has a zero diagonal. The variance of $\hat\tau = \boldsymbol\omega^\top\mathbf{d}$
+is that of @prp-var, since $\boldsymbol\omega^\top\boldsymbol\tau$ does not depend on the coins. $\square$
+
+The estimator is biased upward by the variance of the other groups' mean and by any spread in the
+groups' effects, which is the price of estimating a variance from one contrast per group.
+
+## The Lagrangian Bound
+
+::: {#lem-lagr}
+## Lagrangian Bound and Elimination
+Let $\kappa = \lceil N/(2Q)\rceil$. For any $\boldsymbol\pi\in\mathbb{R}^N$, $\sigma\ge0$, any
+design $\mathbf{x}\in\{0,1\}^{|\F|}$ with $\mathbf{H}\mathbf{x} = \mathbf{1}_N$, and any set
+$\mathcal{P}$ of groups that $\mathbf{x}$ contains, with indicator $\mathbf{1}_{\mathcal{P}}\le\mathbf{x}$,
+$$
+\mathbf{c}^\top\mathbf{x} \;\ge\; L(\boldsymbol\pi,\sigma) + \mathbf{1}_{\mathcal{P}}^\top\max\{\bar{\mathbf{c}}, \mathbf{0}\},
+$$
+with $L$ and $\bar{\mathbf{c}}$ as in @eq-lagr and the maximum taken entrywise. In particular a
+design that contains $G$ costs at least $L + \max\{\bar c_G,0\}$, and with an incumbent of cost $U$,
+no design that contains a group with $\bar c_G > U-L$ costs less than $U$.
+:::
+
+*Proof.* The column sums of $\mathbf{H}$ are the group sizes, at most $2Q$, so
+$N = \mathbf{1}_N^\top\mathbf{H}\mathbf{x} \le 2Q\,\mathbf{1}^\top\mathbf{x}$, and
+$\mathbf{1}^\top\mathbf{x}$, an integer, is at least $\kappa$. Substituting
+$\mathbf{c} = \bar{\mathbf{c}} + \mathbf{H}^\top\boldsymbol\pi + \sigma\mathbf{1}$,
+$$
+\mathbf{c}^\top\mathbf{x} = \bar{\mathbf{c}}^\top\mathbf{x} + \boldsymbol\pi^\top\mathbf{H}\mathbf{x} + \sigma\,\mathbf{1}^\top\mathbf{x}
+\;\ge\; \bar{\mathbf{c}}^\top\mathbf{x} + \mathbf{1}_N^\top\boldsymbol\pi + \sigma\kappa,
+$$
+using $\mathbf{H}\mathbf{x} = \mathbf{1}_N$ and $\sigma\ge0$. Write
+$\bar{\mathbf{c}}^\top\mathbf{x} = \bar{\mathbf{c}}^\top\mathbf{1}_{\mathcal{P}} + \bar{\mathbf{c}}^\top(\mathbf{x} - \mathbf{1}_{\mathcal{P}})$.
+The vector $\mathbf{x} - \mathbf{1}_{\mathcal{P}}$ is a 0/1 vector that vanishes on $\mathcal{P}$, so
+the second term is at least $(\mathbf{1} - \mathbf{1}_{\mathcal{P}})^\top\min\{\bar{\mathbf{c}},\mathbf{0}\}$,
+and the entrywise identity $\bar{\mathbf{c}} = \min\{\bar{\mathbf{c}},\mathbf{0}\} + \max\{\bar{\mathbf{c}},\mathbf{0}\}$
+turns the first into
+$\mathbf{1}_{\mathcal{P}}^\top\min\{\bar{\mathbf{c}},\mathbf{0}\} + \mathbf{1}_{\mathcal{P}}^\top\max\{\bar{\mathbf{c}},\mathbf{0}\}$.
+Together, $\bar{\mathbf{c}}^\top\mathbf{x} \ge \mathbf{1}^\top\min\{\bar{\mathbf{c}},\mathbf{0}\} + \mathbf{1}_{\mathcal{P}}^\top\max\{\bar{\mathbf{c}},\mathbf{0}\}$. $\square$
+
+The multipliers need not be optimal, or even come from a solved linear program: any
+$\boldsymbol\pi$ and $\sigma\ge0$ give a valid bound. PANGEO evaluates $L$ from the groups' rigorous
+lower cost bounds $\underline{\mathbf{c}}$, which can only lower each entry of $\bar{\mathbf{c}}$, and
+bounds the rounding of the sums [@neumaier2004safe], so the bound it uses is at most the exact $L$.
+The same inequality, with $\mathcal{P}$ the groups chosen on a path of the proof tree, is the path
+budget of @sec-app-tree.

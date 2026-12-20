@@ -1,0 +1,116 @@
+% Page layout and typography of Liao, Shi and Zheng, "A Relaxation Approach to Synthetic
+% Control", arXiv:2508.01793v3, draft_style.sty. Quarto loads geometry (margin=1in), natbib
+% (authoryear, chicago.bst), hyperref (hidelinks), amsmath, amssymb, graphicx, xcolor,
+% booktabs, caption, float and etoolbox itself; the rest of that style follows here. Not
+% carried over: fnpct, mleftright and the mathx font (not installed), rotfloat (no rotated
+% floats here), cleveref (Quarto writes the reference names), and the italic-math kerning
+% hook (Pandoc writes inline math as \( \), which the hook does not see).
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{indentfirst}
+
+\usepackage{mathrsfs}
+\usepackage{amsfonts}
+\usepackage{amsthm}
+\usepackage{bm}
+\allowdisplaybreaks
+
+\binoppenalty=10
+\relpenalty=10
+\emergencystretch=1em
+
+\usepackage{placeins}
+\setcounter{totalnumber}{6}
+\setcounter{topnumber}{4}
+\setcounter{bottomnumber}{4}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.9}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.8}
+
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{caption}
+\captionsetup[table]{skip=.5\baselineskip}
+
+\usepackage{enumitem}
+\setlist[enumerate]{itemsep=0pt}
+\usepackage{upref}
+
+\usepackage[bottom]{footmisc}
+\addtolength{\footnotesep}{1.2mm}
+\setlength{\skip\footins}{1.5pc plus 2pt}
+
+% Theorem-like environments. Quarto defines lemma, proposition and corollary itself, numbered
+% within sections; they are renumbered consecutively at the start of the document below.
+\theoremstyle{plain}
+\newtheorem{assumption}{Assumption}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem{pgremark}{Remark}
+\theoremstyle{plain}
+\AtBeginDocument{%
+  \counterwithout{lemma}{section}%
+  \counterwithout{proposition}{section}%
+  \counterwithout{corollary}{section}}
+
+\let\hat\widehat
+\let\tilde\widetilde
+
+\makeatletter
+\def\thm@space@setup{%
+  \thm@preskip=12pt plus 4pt minus 3pt
+  \thm@postskip=1.05\thm@preskip
+}
+\def\th@remark{%
+  \thm@headfont{\scshape}
+  \normalfont
+  \thm@preskip=12pt plus 4pt minus 3pt
+  \thm@postskip\thm@preskip
+}
+\renewenvironment{proof}[1][\proofname]{\par
+    \pushQED{\qed}%
+    \normalfont \topsep12\p@\@plus4\p@\@minus3\p@\relax
+    \trivlist
+    \item\relax
+          {\bfseries
+      #1\@addpunct{.}}\hspace\labelsep\ignorespaces
+  }{%
+    \popQED\endtrivlist\@endpefalse
+    \addvspace{13pt plus 4pt minus 3pt}
+  }
+
+\DefineFNsymbols*{noasterisk}{
+   {\TextOrMath \textdagger \dagger}%
+   {\TextOrMath \textdaggerdbl \ddagger}%
+   {\TextOrMath \textsection  \mathsection}%
+   {\TextOrMath \textparagraph \mathparagraph}%
+   {\TextOrMath \textbardbl \|}%
+   {\TextOrMath {\textdagger\textdagger}{\dagger\dagger}}%
+   {\TextOrMath {\textdaggerdbl\textdaggerdbl}{\ddagger\ddagger}}%
+}
+\setfnsymbol{noasterisk}
+
+\g@addto@macro\normalsize{%
+ \abovedisplayskip=7.5pt plus 1pt minus 2pt
+ \abovedisplayshortskip=5.5pt plus 1pt minus 2pt
+ \belowdisplayskip=7.5pt plus 1pt minus 2pt
+ \belowdisplayshortskip=6.5pt plus 1pt minus 2pt
+}
+\makeatother
+
+% PANGEO's own notation and the algorithm environment.
+\usepackage{nicefrac}
+\usepackage{mathtools}
+\usepackage{xspace}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\renewcommand{\algorithmicrequire}{\textbf{Input:}}
+\renewcommand{\algorithmicensure}{\textbf{Output:}}
+\newcommand{\E}{{\mathbb{E}\,}}
+\newcommand{\Var}{\mathrm{Var}}
+\newcommand{\G}{\mathcal{G}}
+\newcommand{\F}{\mathcal{F}}
+\newcommand{\Cov}{\mathrm{Cov}}
+\newcommand{\SSR}{\mathrm{SSR}}
+\newcommand{\pangeo}{PANGEO\xspace}

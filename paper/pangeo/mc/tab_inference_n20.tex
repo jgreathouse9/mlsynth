@@ -1,0 +1,38 @@
+\begin{table}[!tbp]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Size and coverage at the 5\% level. Size is the rejection rate of the sign-flip test with no effect; coverage is the share of intervals containing the true effect. ADiD: augmented DiD with its sign-flip interval; DiD: design-based DiD with its inverted interval; LOO: the leave-one-out $t$ interval. Non-interval: the share of panels whose ADiD accepted set is not an interval, reported as its hull.}
+\label{tab:mc-inference-n20}
+\begin{tabular}{lrrrrrr}
+\toprule
+Design & Size ADiD & Size DiD & Cover ADiD & Cover DiD & Cover LOO & Non-interval \\
+\midrule
+\multicolumn{7}{l}{\textit{Stationary factors}} \\
+\quad Random pairs & 0.035 & 0.045 & 0.983 & 0.955 & 0.968 & 0.237 \\
+\quad Totals, $Q=1$ & 0.035 & 0.050 & 0.973 & 0.950 & 0.958 & 0.235 \\
+\quad Totals, $Q=2$ & 0.043 & 0.018 & 0.983 & 0.983 & 0.968 & 0.255 \\
+\quad Trajectory, $Q=1$ & 0.048 & 0.050 & 0.953 & 0.950 & 0.958 & 0.007 \\
+\quad Trajectory, $Q=2$ & 0.030 & 0.000 & 0.970 & 1.000 & 0.960 & 0.045 \\
+\midrule
+\multicolumn{7}{l}{\textit{Random-walk factors}} \\
+\quad Random pairs & 0.037 & 0.043 & 0.963 & 0.958 & 0.968 & 0.130 \\
+\quad Totals, $Q=1$ & 0.040 & 0.040 & 0.963 & 0.960 & 0.963 & 0.125 \\
+\quad Totals, $Q=2$ & 0.040 & 0.010 & 0.968 & 0.990 & 0.978 & 0.160 \\
+\quad Trajectory, $Q=1$ & 0.065 & 0.052 & 0.935 & 0.948 & 0.955 & 0.000 \\
+\quad Trajectory, $Q=2$ & 0.035 & 0.000 & 0.965 & 1.000 & 0.945 & 0.020 \\
+\midrule
+\multicolumn{7}{l}{\textit{Seasonal phases}} \\
+\quad Random pairs & 0.062 & 0.055 & 0.975 & 0.945 & 0.950 & 0.340 \\
+\quad Totals, $Q=1$ & 0.048 & 0.033 & 0.978 & 0.968 & 0.973 & 0.335 \\
+\quad Totals, $Q=2$ & 0.045 & 0.013 & 0.978 & 0.988 & 0.968 & 0.273 \\
+\quad Trajectory, $Q=1$ & 0.052 & 0.035 & 0.948 & 0.965 & 0.973 & 0.005 \\
+\quad Trajectory, $Q=2$ & 0.037 & 0.000 & 0.963 & 1.000 & 0.955 & 0.068 \\
+\midrule
+\multicolumn{7}{l}{\textit{Multiplicative}} \\
+\quad Random pairs & 0.058 & 0.060 & 0.985 & 0.940 & 0.958 & 0.215 \\
+\quad Totals, $Q=1$ & 0.048 & 0.048 & 0.985 & 0.953 & 0.985 & 0.253 \\
+\quad Totals, $Q=2$ & 0.052 & 0.020 & 0.978 & 0.980 & 0.975 & 0.195 \\
+\quad Trajectory, $Q=1$ & 0.035 & 0.055 & 0.983 & 0.945 & 0.973 & 0.145 \\
+\quad Trajectory, $Q=2$ & 0.052 & 0.003 & 0.953 & 0.998 & 0.965 & 0.125 \\
+\bottomrule
+\end{tabular}
+\end{table}

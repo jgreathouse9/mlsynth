@@ -1,0 +1,1540 @@
+---
+format:
+  pdf:
+    documentclass: article
+    classoption: [12pt]
+    geometry: margin=1in
+    indent: true
+    pdf-engine: pdflatex
+    number-sections: true
+    cite-method: natbib
+    biblio-style: chicago
+    natbiboptions: authoryear
+    include-in-header: preamble.tex
+    keep-tex: true
+    colorlinks: false
+filters:
+  - eqref.lua
+# bibliography: placed by hand before the appendix (\bibliography{refs})
+crossref:
+  sec-prefix: "Section"
+---
+
+```{=latex}
+\title{PANGEO: Supergeo Design for Panel Data\thanks{Internal draft, December 2026. Not for
+circulation.}}
+\author{Jared Greathouse}
+\date{}
+\maketitle
+\vspace{-1.5cm}
+\begin{center}
+\itshape\large
+Georgia State University
+\end{center}
+\bigskip
+\begin{abstract}
+\onehalfspacing
+
+Geo experiments randomize a treatment over a few dozen markets, so the design decides most of
+their precision. The supergeo design of \citet{chen2023supergeo} groups markets into pairs of
+supergeos whose pretest totals match and randomizes treatment within each pair. Geo experiments
+are now analysed with difference-in-differences and its variants, under which a market's level
+cancels and what matters is whether two halves move together over time. Two markets can have
+equal totals for different reasons, and the totals objective cannot tell parallel paths from
+crossing ones. We extend the supergeo design to panel data (hence PANGEO): each pair is scored
+by the residual of the gap between its halves' mean paths after its mean is removed, the
+quantity the design variance of the difference-in-differences estimator depends on. Following
+\citet{rubin2008objective}, the design is kept apart from the analysis: the groups, the coins, the
+estimate, its test and its minimum detectable effect are fixed from pretest data before any
+test-period outcome is seen. We show
+that this variance is an exact quadratic in the pairs' gap changes and bound its expectation
+under a linear factor model. Pairs are solved in closed form or by a certified blossom algorithm,
+and supergeos by set partitioning with rigorous Lagrangian bounds tightened by odd-set cuts, so
+the solver proves its
+design optimal or reports a certified gap. In a Monte Carlo study of 50 geos, the trajectory
+design had 0.15 to 0.59 times the design standard deviation of random pairs, against 0.98 to
+1.04 for the totals design; the sign-flip tests held their level, and the design-time power
+analysis fell short where the gap between halves was not stationary.
+
+\bigskip
+
+\noindent\textbf{Key words}: difference-in-differences, experimental design, geo experiments,
+randomization inference, set partitioning, supergeo
+
+\medskip
+\noindent\textbf{JEL classification}: C23, C61, C93, M37
+\end{abstract}
+
+\newpage
+```
+
+# Introduction {#sec-intro}
+
+Advertisers, retailers and platforms measure the effect of a campaign by turning it on in some
+markets and off in others. When individual-level randomization is not possible, the units are
+geographic regions, or *geos*: television markets, states, cities. Suppose a client advertises on
+YouTube across the Midwest and is considering cutting that spend. Before it does, it wants to know
+what the ads earn: how much lower would its sales be in a market where the ads stop? Its own history
+cannot answer this, because its spend rose and fell with the seasons and promotions that also moved
+its sales. An experiment can. Ad platforms let a campaign be targeted by designated market area
+(DMA), the television markets into which Nielsen divides the United States, so the client can switch
+its ads off in some DMAs for a few weeks, leave them on in the rest, and compare sales between the
+two sets. Its region is the 34 DMAs whose principal state is Illinois, Indiana, Michigan, Ohio or
+Wisconsin, the Census Bureau's East North Central division.
+
+The client's problem is which DMAs to switch off. The comparison measures the ads' effect plus $D$,
+the difference between the two sets' sales that would have appeared with the ads left on everywhere,
+and the choice of DMAs is all that decides how large $D$ can be. The markets differ in size by more
+than an order of magnitude: Chicago has 3.48 million television households (Nielsen's estimate, as
+compiled by TVB, a public measure of market size), 1.9 times Detroit, the next largest, and 11.9
+times the median DMA's 0.29 million. This paper's example uses semi-synthetic sales: each DMA's
+weekly sales are drawn once from a factor model whose parameters are given in @sec-app-sales, with
+mean sales of one dollar per TV home per week.[^tvdata] Chicago then sells \$3.6 million a week. If
+the client picks 17 of the 34 DMAs at random, the standard deviation of $D$, in mean weekly sales
+over the pretest period, is \$4.0 million a week, more than Chicago's whole market: the side Chicago
+lands on outweighs the other by a margin no effect of the ads could match, and the test reads a
+difference in market size as a difference in sales.
+
+[^tvdata]: The DMA boundaries and TV-household counts are those of the public `simzou/nielsen-dma`
+repository (`nielsentopo.json`, `tv.json`), joined to a public table of the DMAs' names, principal
+states and centroids. The scripts that build @fig-one-draw, @fig-michigan-map and @fig-region-map
+and compute the figures quoted for these DMAs are kept with this paper's sources, with the draw
+itself (`example/sales.csv`).
+
+The client's case is the general one. Assigning geos to treatment and control completely at random
+has two problems, and both come from there being few of them. The first is inference. The United
+States has 210 designated market areas, and a national experiment elsewhere can have far fewer
+units: Canada has 46 television markets, 43 in its provinces and 3 in its territories
+[@wikipedia2026tvmarkets, Canada section], and an experiment run over Australia's six states has
+six. Paired, six geos allow only $2^3 = 8$ assignments, so a randomization test over them cannot
+reach a p-value below 1/8, and no such test rejects at the 5% level.
+
+The second is balance, the client's problem. Randomization makes the assignment independent of the
+potential outcomes and of every characteristic fixed before it, but it balances the treated and
+control groups only in expectation, over repeated draws of the assignment. An experiment is run
+once. Geos differ in size by orders of magnitude, as the client's do, and nearby or similar markets
+share shocks, so with few geos one draw can leave the largest market among the controls for treated
+markets a tenth its size, or most of one region's markets on the same side. The difference in means
+is unbiased before the assignment is drawn, but its bias after it, for the one assignment that is
+run, can be large when the treated and control geos differ at baseline [@abadie2021synthetic, pp.
+2--3]. That the biases would average out over other assignments "is of little comfort to a
+researcher who, in practice, is limited to one assignment only" [@abadie2021synthetic, p. 3]. The
+design of the assignment therefore decides most of the experiment's precision [@vaver2011measuring;
+@chen2021trimmed].
+
+That is the thesis of @rubin2008objective: for objective causal inference, design trumps analysis.
+Design is everything done before any outcome is seen, including the analyses of covariates that
+form matched groups and the specification of the analysis plan, and a randomized experiment is
+designed "without access to any outcome data of any kind" [@rubin2008objective, Sections
+1.2--1.3]. PANGEO is built on that separation. From the pretest data alone, before the test
+begins, it chooses the groups, their splits and the coins, fixes the estimate and the test, and
+computes the test's minimum detectable effect; when the test ends, the analysis runs that plan and
+changes none of it (@sec-rubin).
+
+The standard remedy is the matched pairs design: pair similar geos, and flip a fair coin within
+each pair [@imbens2015causal; @bai2022optimality]. @chen2023supergeo observed that pairing single
+geos leaves poorly matched pairs whenever a geo has no good partner, and proposed *supergeos*:
+groups of geos merged into a larger unit, paired with another such group, and randomized as a
+pair. With the empirical (ratio) estimator of the incremental return on ad spend and a fixed
+budget, the variance of the estimate is $B^{-2}\|\mathbf{J}^\top\mathbf{z}\|_2^2$, where
+$\mathbf{z}$ holds the geos' total uninfluenced responses and column $k$ of $\mathbf{J}$ is the
+indicator of pair $k$'s first supergeo minus that of its second [@chen2023supergeo, Eq. 3]. The design
+problem is to partition the geos into supergeo pairs whose pretest totals match. They formulate
+it as a covering integer program over candidate groups, each at its best split, and show it is
+NP-hard even for groups of three [@chen2023supergeo, Theorem 5]. @sec-supergeo builds the
+case on the client's markets, from one state to the region: in Michigan, Detroit outweighs the other
+six DMAs together, so no stratification balances it; in the region, stratifying by size leaves
+nearly all of $\Var(D)$ in Chicago's stratum, and the supergeo design PANGEO proves optimal matches
+Chicago against Cleveland and Detroit together and cuts the standard deviation of $D$ to \$181
+thousand a week.
+
+That objective matches each supergeo pair on one number per supergeo: its total over the pretest
+period. Two markets with equal pretest totals can move very differently over time: one peaks in
+summer and the other in winter, one grows and the other declines. If the experiment is analysed
+by comparing test-period totals, as in @chen2023supergeo, the totals match is the right target.
+Geo experiments are now routinely analysed with panel estimators: difference-in-differences,
+its augmented form [@li2023augmented], and synthetic controls [@abadie2010synthetic;
+@abadie2021synthetic]. Under a difference-in-differences estimator a market's level cancels, and
+the error of each pair's contrast is the change, from the pretest period to the test period, in
+the gap between its two halves. A pair of markets with very different levels but parallel paths is
+an excellent pair for such an estimator and a poor one for the totals objective; a pair with equal
+totals and crossing seasonal paths is the reverse. Two geos can have the same totals for different
+reasons, and only some of those reasons leave their paths parallel (@fig-paths). A
+difference-in-differences estimator rests on parallel trends (Assumption \ref{ass:pt}); the totals
+objective presumes that no time-varying dimension of the outcome matters, and so cannot see a
+violation of it.
+
+This paper describes PANGEO, a supergeo design for panel data, and its exact solvers; an
+implementation is in the open-source `mlsynth` library. Its contributions are the following.
+
+(i) *An objective for panel estimators* (@sec-model). Each supergeo pair is scored by the residual
+   sum of squares of the gap between its halves' mean paths after the gap's mean is removed.
+   @prp-var states the design-based variance of the difference-in-differences estimator exactly;
+   @prp-factor and @cor-bound bound its expectation under a linear factor model by a multiple of
+   the expected trajectory cost, and show that the totals cost constrains one linear combination
+   of the loading gap and the level; @lem-decomp shows the two costs are the orthogonal parts of
+   the squared distance between mean paths.
+(ii) *Exact solvers with certificates* (@sec-solvers and @sec-app-solver). Pairs are solved in
+   closed form for the totals objective and by Edmonds' blossom algorithm otherwise,
+   with the dual certificate checked in exact arithmetic. Supergeos are solved as a set
+   partitioning problem by column generation, a rigorous Lagrangian bound, reduced-cost
+   elimination and a depth-first proof tree bounded by the volume algorithm. The solver proves its
+   design optimal, or returns the best design found with a gap it has certified.
+(iii) *Constraints* (@sec-constraints) that practitioners impose: excluded pairs, borders between
+   halves, the balance of treated spend, and budget limits, each with its effect on the
+   optimization stated.
+(iv) *Inference and power* (@sec-inference): an augmented difference-in-differences estimate with a
+   sign-flip randomization test and its inverted interval, a design-based companion whose interval
+   is exact for a constant effect, and a design-time minimum detectable effect computed for the
+   test that will be reported, all fixed before any test-period outcome exists (@sec-rubin).
+(v) *A Monte Carlo study* (@sec-mc) of random pairs, the totals design at $Q=1$ and $Q=2$, and the
+   trajectory design at $Q=1$ and $Q=2$ on four data-generating processes with 50 geos, with an arm
+   of 20 geos in @sec-app-mc.
+
+Related work. Optimal nonbipartite matching for experiments goes back to @lu2011optimal;
+@bai2022optimality shows that pairs of neighbours in the order of $\E[Y(1)+Y(0)\mid X]$ minimise
+the mean squared error of the difference in means among stratified designs, and
+@bai2026efficiency show that blocks of a fixed size, a fixed share of each treated at random, make
+the unadjusted estimate asymptotically efficient for a broad class of parameters. Mixed-integer
+programming for matching appears in @zubizarreta2012using. Synthetic design
+[@doudchenko2021synthetic; @abadie2021synthetic] chooses treated units and weights jointly by
+optimization, without randomization within pairs. Forward difference-in-differences
+[@li2024forward] chooses, for one treated unit, the controls whose mean path is most nearly
+parallel to it, by forward selection on the pretreatment $R^2$ of the difference-in-differences
+fit, a greedy approximation of the best subset; PANGEO makes the corresponding choice for every
+group at once, before treatment is assigned, and solves it exactly. Trimmed Match [@chen2022robust;
+@chen2021trimmed] trims poorly matched pairs at the analysis or the design stage. PANGEO keeps the
+supergeo design's randomization and covering formulation, and changes what each pair is matched
+on, how the covering problem is solved, and how the experiment is analysed.
+
+# Choosing the Treated and Control Markets {#sec-supergeo}
+
+This section builds the case for a supergeo design from the smallest case up. @sec-strat starts
+from the randomized holdouts run on individuals, shows why the same design fails with a few
+markets, first in one state, Michigan, and then in the client's region, and names the step that
+geo experiments add before they randomize. @sec-pairs-limits sets out what matched pairs, the
+finest stratification, cannot do; @sec-sg gives the supergeo design; and @sec-rubin closes the
+section with what the design fixes before any outcome is seen. Each DMA's sales without the
+change, $z_g$, are its mean weekly sales over 104 pretest weeks of the semi-synthetic panel, in
+thousands of dollars, and every standard deviation and range quoted for the DMAs is exact, over
+all assignments, from @eq-strat or @eq-sgvar or by enumeration.
+
+## Stratified Randomization {#sec-strat}
+
+Stratified randomized assignment is the standard design for experiments on individuals. A
+platform measuring an advertising campaign might take 14 million customers, leave 10 million at
+business-as-usual exposure, cap 2 million at one exposure, and hold out 2 million who see no ads
+at all. It first sorts the customers into strata, by region, past spend or tenure, and then assigns
+the three arms at random within each stratum, so every stratum contributes to each arm in the same
+proportions. The comparison of the holdout with the business-as-usual arm then measures what the
+ads earn.
+
+Randomization makes the assignment independent of the potential outcomes and of every
+characteristic fixed before it, and so balances the arms, in expectation: averaged over every
+assignment the design could have drawn, the arms differ by nothing. That holds at any sample size.
+The experiment, however, draws one assignment, and what the millions of individuals buy is that the
+one it draws lies close to that average. Under a complete randomization of $n$ units, $n_1$ to one
+arm and $n_0$ to the other, with no effect, the difference between the two arms' mean outcomes has
+standard deviation $\mathrm{CV}\sqrt{1/n_1+1/n_0}$ times the overall mean, where $\mathrm{CV}$ is the
+units' coefficient of variation.[^sdmean] For the holdout of 2 million against the 10 million at
+business as usual this is $0.077\%$ of the mean times $\mathrm{CV}$: even for an outcome as skewed as
+spending, with a coefficient of variation of 3, the one draw leaves the arms within a quarter of a
+percent of each other (top row of @fig-one-draw), and stratifying narrows it further.
+
+[^sdmean]: With $\mathbf{a}\in\{0,1\}^n$ the indicator of the $n_1$ units in the first arm,
+$\Cov(\mathbf{a}) = n_1n_0\{n(n-1)\}^{-1}\mathbf{C}_n$, and the difference of the arms' means is
+$n(n_1n_0)^{-1}\mathbf{a}^\top\mathbf{z}$ less a constant, so its variance is
+$n\{n_1n_0(n-1)\}^{-1}\|\mathbf{C}_n\mathbf{z}\|_2^2 = s^2(1/n_1+1/n_0)$, with $s^2$ the units'
+variance taken with divisor $n-1$.
+
+With a few units nothing makes the one draw close to its expectation. The guarantee in expectation
+is unchanged, but the spread around it grows as the units fall in number and grow unequal in size.
+Assigned completely at random, half of the 206 DMAs of the United States leave the arms' mean sizes
+apart by 21% of the mean in a typical draw; half of the client's 34 East North Central DMAs, by 44%;
+three of Michigan's seven, by 93% (@fig-one-draw). An experiment on 34 markets cannot count on its
+draw to balance the arms.
+
+![How far one draw of a complete randomization leaves its arms apart, by the number of units. Each
+dot is one draw, placed at the paused (held-out) arm's mean outcome minus the other arm's, as a
+percentage of the overall mean, with no effect. Top row: 14 million simulated individuals with a
+lognormal outcome of coefficient of variation 3, 2 million held out against 10 million at business
+as usual, 100 draws. Other rows: DMAs, with simulated mean weekly sales as the outcome; 400 draws for the United States
+(the 206 DMAs with TV-home counts in the public data) and for the East North Central division, and
+all 35 assignments for Michigan. At right, the exact standard deviation over all assignments,
+$\mathrm{CV}\sqrt{1/n_1+1/n_0}$. Data: semi-synthetic sales (@sec-app-sales) on Nielsen TV
+households (TVB), public `simzou/nielsen-dma` repository.](fig/one_draw.pdf){#fig-one-draw width=100% fig-pos="!htb"}
+
+Geo experiments therefore add a step before the coins are flipped. The design first finds which
+markets are most similar to which, by optimizing an objective over the pretest data, and only then
+randomizes, within the groups it has formed. Stratification is the simplest form of the step, with
+strata fixed by a rule; a supergeo design (@sec-sg) is the form in which the groups are chosen by
+optimization.
+
+Let $\mathcal{S}_1,\dots,\mathcal{S}_m$ partition $\G$ into strata of even sizes $n_1,\dots,n_m$,
+fixed before assignment by a rule on pretest data: size classes, regions, or blocks of consecutive
+geos in the order of a covariate [@imbens2015causal]. Within each stratum a complete randomization
+treats $n_h/2$ geos, independently across strata. Write the assignment as a sign vector
+$\boldsymbol\xi\in\{-1,1\}^N$, with $\xi_g = 1$ if geo $g$ is treated, ordered by stratum, and
+$\boldsymbol\xi_h$ for its block in stratum $h$. With $\mathbf{z}\in\mathbb{R}^N$ the geos' total
+uninfluenced responses, as in @sec-intro, and $\mathbf{z}_h$ its block in stratum $h$, the treated
+total minus the control total is $D = \boldsymbol\xi^\top\mathbf{z}$. Each $\boldsymbol\xi_h$ is
+uniform over the sign vectors with $n_h/2$ entries equal to one, so $\E\boldsymbol\xi_h=\mathbf{0}$,
+each entry has $\E\xi_g^2 = 1$, and two distinct entries agree with probability
+$(n_h-2)/\{2(n_h-1)\}$, which gives $\E\xi_g\xi_{g'} = -1/(n_h-1)$ and
+$\Cov(\boldsymbol\xi_h) = n_h(n_h-1)^{-1}\mathbf{C}_{n_h}$. The strata are independent, so
+$\Cov(\boldsymbol\xi)$ is block diagonal and
+$$
+\Var(D) = \mathbf{z}^\top\Cov(\boldsymbol\xi)\,\mathbf{z}
+        = \sum_{h=1}^m \frac{n_h}{n_h-1}\,\|\mathbf{C}_{n_h}\mathbf{z}_h\|_2^2 .
+$$ {#eq-strat}
+A complete randomization is the case $m=1$. The matched pairs design is the case $n_h=2$ for every
+$h$: then $2\|\mathbf{C}_2\mathbf{z}_h\|_2^2$ is the squared difference of the pair's two totals,
+and @eq-strat is $\|\mathbf{J}^\top\mathbf{z}\|_2^2$, with column $k$ of $\mathbf{J}$ the
+difference of the indicator vectors of pair $k$'s two geos.
+
+The partition is the design's only choice, and @eq-strat bounds what it can reach: each stratum
+contributes the spread of its own geos, and no choice of strata makes a stratum more alike than the
+geos in it. A geo with no peer of similar size adds its distance from its stratum's other geos to
+every design in this family.
+
+*Michigan.* Start with one state. Michigan has seven DMAs, and Detroit sells \$1.90 million of the
+state's \$3.72 million a week, 51%: more than the other six together, which sell \$1.82 million.
+Suppose the client pauses its ads in three of the seven. A balanced design would pause half the
+state's sales. Drawn completely at random, the paused DMAs hold anywhere from 9.4% to 83.6% of
+them, over the 35 possible draws.
+
+Stratify by size, as the holdout stratifies its customers: Detroit with Grand Rapids, Flint with
+Lansing, and Traverse City, Marquette and Alpena together, with one DMA paused in each (panel (a)
+of @fig-michigan-map). The paused share now runs from 27.6% to 70.1% over the 12 possible draws,
+and none of them comes within 8.5 points of half, because the first stratum alone sets the two sides
+\$1.15 million a week apart, 31% of the state, whichever of its two DMAs is paused. The draw in
+panel (a) pauses Detroit, Flint and Alpena, 64% of the state. No choice of strata does better for
+Detroit: stratification compares a market with the other markets of its stratum, and Detroit has no
+other market near its size.
+
+The step before randomization can choose its groups instead of fixing them by a rule. The one
+balanced split of Michigan sets Detroit against the other six DMAs together, \$1.90 million against
+\$1.82 million a week, a difference of \$77 thousand, 2.1% of the state (panel (b)). PANGEO finds it
+and proves it optimal under the totals objective, with halves of up to six DMAs, in under 30 ms. It is a
+supergeo design with a single group, and one coin decides whether Detroit or the rest goes dark,
+which is its weakness. One coin gives two assignments, so no randomization test over them can reach
+a p-value below 1/2, and a shock that touches Detroit alone, a storm or a competitor's promotion,
+enters the contrast in full. With halves of at most three DMAs Detroit has no match at all: the
+three largest of the others sell \$1.47 million a week, \$427 thousand short. Michigan is too small to
+balance Detroit and still leave room to randomize.
+
+![Two designs on Michigan's seven DMAs, coloured by arm, each DMA labelled with its simulated mean
+weekly sales in thousands of dollars. Below each map, each stratum's or group's paused and unpaused totals under the drawn
+assignment. (a) Strata of two consecutive DMAs in order of size, the smallest three together, one
+DMA paused in each, one draw. (b) PANGEO's optimal design under the totals objective with halves of
+up to six DMAs: Detroit against the rest, one coin. Data: semi-synthetic sales (@sec-app-sales);
+DMA boundaries and TV households from the public `simzou/nielsen-dma` repository.](fig/michigan_map.pdf){#fig-michigan-map width=100% fig-pos="!htb"}
+
+*The region.* The client's region adds the markets Michigan lacks. Among its 34 DMAs Chicago plays
+Detroit's part, with \$3.60 million of sales a week, 1.9 times Detroit, the next largest. Paused
+completely at random, 17 of the 34, the standard deviation of $D$ is \$4.0 million a week, and the
+draw in panel (a) of @fig-region-map pauses \$9.81 million against \$8.44 million, with Chicago
+unpaused. Strata of four consecutive DMAs in order of size (the last holds two), two paused in each,
+take the standard deviation to \$2.2 million, 0.55 of a complete randomization's, and matched pairs
+of neighbours in that order take it to \$1.8 million, 0.44 of it. In both, nearly all of what remains
+comes from Chicago: the stratum of the four largest DMAs carries 99% of $\Var(D)$, and the pair of
+Chicago and Detroit 93%. Finer strata cannot remove it, because Chicago has no peer to be
+stratified with. Panel (b) draws one assignment of the strata design. The region does hold what
+Michigan did not: enough markets of the right sizes to match Chicago with two others together, and
+enough groups left over to randomize. That is the supergeo design of @sec-sg, in panel (c).
+
+![Three designs on the 34 East North Central DMAs, coloured by arm. The numbers name each DMA's
+stratum (b) or supergeo pair (c), numbered in decreasing order of size. Below each map, the paused
+and unpaused mean weekly sales under the drawn assignment, for the whole region (a) or each stratum
+or pair. (a) Complete randomization, 17 of 34 paused, one draw. (b) Strata of four consecutive DMAs
+in order of size, two paused in each, one draw. (c) PANGEO's optimal supergeo design under the
+totals objective, halves of at most two DMAs, with PANGEO's own draw of its coins. Data:
+semi-synthetic sales (@sec-app-sales); DMA boundaries and TV households from the public
+`simzou/nielsen-dma` repository.](fig/region_map.pdf){#fig-region-map width=100% fig-pos="!htb"}
+
+## The Limits of Matched Pairs {#sec-pairs-limits}
+
+Matched pairs are the finest stratification, @eq-strat with every $n_h = 2$, and the usual remedy
+for an unbalanced draw. In a pair, each market's counterfactual is one other market, and three
+limits follow.
+
+The first is balance. A pair is no better matched than its first market's closest partner.
+Chicago's is Detroit, about half its size, and their pair carries 93% of the best pairing's
+$\Var(D)$ (@sec-strat). For one number per market, pairing neighbours in sorted order is the best
+pairing there is (@sec-pairs), so no choice of pairs removes Chicago's mismatch.
+
+The second is noise. The control market's path stands in for the treated market's whole
+counterfactual, so a shock that touches only one of the two markets, a store opening, a storm, a
+competitor's promotion in one city, enters the pair's contrast in full. A half of several markets
+averages such shocks. If each market's own noise has variance $\sigma^2$, independent of the
+others', the noise in the gap between equally weighted halves of $m_+$ and $m_-$ markets has
+variance $\sigma^2(1/m_+ + 1/m_-)$, the term $v_k$ of @prp-factor: $2\sigma^2$ for a pair, the
+largest of any split, $\sigma^2$ for halves of two and $2\sigma^2/3$ for halves of three. The term
+enters the expected squared change of every group's gap (@prp-factor), whatever the design matches
+on.
+
+The third is power. The minimum detectable effect is a multiple of the estimate's planned standard
+deviation (@sec-power), so whatever a pairing leaves in the variance it takes from power. On the
+client's DMAs the best pairing's standard deviation, \$1.8 million a week, is 9.8 times that of the
+best design with halves of up to two (@sec-sg). In the Monte Carlo study (@sec-mc), moving the
+trajectory design from pairs to halves of up to two lowers its exact design standard deviation by
+41%, 39% and 70% under the stationary-factor, random-walk-factor and multiplicative processes and by
+6% under seasonal phases, and raises the augmented test's power at a fixed effect from 0.91, 0.89,
+0.74 and 0.77 to 1.00, 0.98, 0.84 and 0.995 (Table \ref{tab:mc-power-n50}).
+
+The case for matched pairs in the literature is asymptotic. @bai2026efficiency show that when units
+are grouped by their covariates into blocks of a fixed size and a fixed share of each block is
+treated at random, the unadjusted difference in means reaches the efficiency bound, the lowest
+asymptotic variance of a regular estimator under a broad class of assignments, which under other
+assignments typically only an adjustment for the covariates after the outcomes are seen can reach [@bai2026efficiency, Theorems 3.1 and 4.1]. The result
+holds as the number of units grows, and it needs the units of each block to grow alike in their
+covariates [@bai2026efficiency, Assumption 3.2], at a rate that slows as the number of covariates
+grows [@bai2026efficiency, p. 1986]. In that limit pairs and blocks of four are equally efficient;
+in finite samples they may differ [@bai2026efficiency, Remark 3.1 and Section 5]. A geo experiment is
+far from the limit: 34 DMAs, one with no partner near its size, matched on pretest paths of many
+weeks. The three limits above are those of a design that small, and the asymptotic result does not
+speak to them.
+
+A supergeo design keeps every pairing among its choices, since a pair is a group whose halves hold
+one market each, and adds groups whose halves hold more, so its optimum is never worse than the best
+pairing's under the same objective. Groups have costs. They are fewer than pairs: 50 geos make 25
+pairs but, in the Monte Carlo study, 13 groups with halves of up to two, so the sign-flip test has
+$2^{13}$ assignments instead of $2^{25}$ and the multiplier $m_K$ of @sec-power rises from 2.92 to
+3.05, a cost the power figures above already carry. Larger groups also give the design more room to
+fit the noise of its window, and out of sample supergeos are not uniformly better than pairs
+(@sec-discussion).
+
+## Supergeos {#sec-sg}
+
+A supergeo design is a stratified randomized experiment changed in two respects: its strata
+are chosen by optimization, and the units it randomizes are groups of geos. It partitions the
+geos into groups $G_1,\dots,G_K$, splits each into halves $G_{k,+}$ and $G_{k,-}$, and flips one fair coin per group
+(@sec-model). The geos' signs are then $\boldsymbol\xi = \mathbf{J}\mathbf{a}$, where column $k$ of
+$\mathbf{J}$ is $\mathbf{1}_{G_{k,+}}-\mathbf{1}_{G_{k,-}}$ and $\mathbf{a}\in\{-1,1\}^K$ holds the
+coins, so $\Cov(\boldsymbol\xi) = \mathbf{J}\mathbf{J}^\top$ and
+$$
+\Var(D) = \mathbf{z}^\top\mathbf{J}\mathbf{J}^\top\mathbf{z} = \|\mathbf{J}^\top\mathbf{z}\|_2^2 ,
+$$ {#eq-sgvar}
+the variance of @chen2023supergeo [Eq. 3] without the factor $B^{-2}$ of their ratio estimator.
+Against @eq-strat, the two designs differ in three ways.
+
+(i) What is chosen. A stratified design fixes its strata by a rule, and the form of each block of
+   $\Cov(\boldsymbol\xi)$ is fixed: every geo of a stratum is exchangeable with every other. A
+   supergeo design chooses $\mathbf{J}$, the groups and their splits, by minimizing @eq-sgvar over
+   all partitions, a problem that is NP-hard for groups of three [@chen2023supergeo, Theorem 5].
+(ii) What is randomized. Stratified randomization treats a fixed number of geos in each stratum, over
+   $\prod_h\binom{n_h}{n_h/2}$ assignments. A supergeo design randomizes halves of groups, over
+   $2^K$ assignments, and a half may hold more geos than its partner: the design balances each
+   half's total, not its count, and the number of treated geos varies with the coins.
+(iii) What a geo is matched with. Under @eq-strat a geo is compared with the other geos of its
+   stratum. Under @eq-sgvar it is compared with a sum of geos, so a large geo without a peer is
+   matched by two or three smaller ones.
+
+The two families meet at matched pairs, which are both a stratified design with strata of two and
+a supergeo design with $Q=1$. With larger groups a supergeo design leaves the framework of
+@bai2026efficiency. Their blocks hold units that grow alike, and every assignment that treats the
+block's fixed share is equally likely [@bai2026efficiency, Assumptions 3.1--3.2]; a supergeo
+group holds unlike markets, Chicago beside two smaller DMAs, fixes its split, and flips one coin. The
+units it randomizes are its halves, clusters of markets that the design itself forms. Their
+framework admits clusters as units [@bai2026efficiency, Example 2.4], but drawn independently from
+a population [@bai2026efficiency, p. 1980], and PANGEO's test is exact over the coins for the
+markets at hand (@sec-inference).
+
+For the client, a supergeo design groups the DMAs so that the two halves of each group have
+nearly the same total size, then flips one coin per group to decide which half goes dark. Chicago
+is matched against two smaller DMAs whose sizes add up to nearly its own, so whichever way its coin
+falls, the paused and unpaused sides of its group are nearly the same size, and the same holds for
+every other group. Panel (c) of @fig-region-map is the design PANGEO returns under the totals
+objective with halves of at most two DMAs, proved optimal in 5 ms of solver time; its coins are
+PANGEO's own draw. Its nine groups give $2^9 = 512$ assignments, where Michigan's single group
+gave two.
+
+The design matches Chicago against Cleveland and Detroit together, \$3.60 million against \$3.42
+million a week, and each of its other eight pairs to within \$1.1 thousand. The standard deviation
+of $D$ falls to \$181 thousand a week, 4.5% of a complete randomization's \$4.0 million, and the
+pair that holds Chicago carries all but 0.01% of it. With halves of up to three DMAs, also proved
+optimal, the totals match to within \$196 a week in all.
+
+The design with halves of three shows what matching sizes leaves out, and what the client still
+needs. With one number per geo and groups of six, many partitions match the totals almost exactly,
+and the objective does not prefer any of them: the pair that sets Chicago, Wheeling and Zanesville
+against Cincinnati, Columbus and Detroit, matched to within \$40 a week, carries no information on
+whether those halves' sales move together from week to week, which is what a
+difference-in-differences analysis rests on (@sec-pt). The client's comparison is credible only if
+the paused and unpaused DMAs' sales moved together before the ads stopped.
+
+Panel (a) of @fig-region-gaps draws, for each of the nine groups of the totals design with halves of
+up to two, the gap between its halves' weekly sales over the 104 pretest weeks, centred on its
+pretest mean. The halves match in total, but their gaps swing from week to week: the root mean
+square of the centred gaps is 9.9%, and 17.6% in the worst group. Panel (b) is the design PANGEO
+chooses from the same pretest weeks (on their first 70%, its estimation window) under the trajectory
+objective of @sec-model, also with halves of up to
+two; its centred gaps have a root mean square of 6.1%, and 7.9% in the worst group. It matches the
+halves' mean paths, not their totals, so it is free to set Chicago and Alpena against Detroit, a
+group a totals design would never form: the mean of Chicago's and Alpena's sales tracks Detroit's.
+
+![The gap between the halves of each group, the logarithm of one half's weekly sales less the
+other's, centred on its pretest mean, in percent, over 104 pretest weeks of the semi-synthetic
+panel (@sec-app-sales). (a) PANGEO's optimal design under the totals objective, halves of at most
+two DMAs (panel (c) of @fig-region-map). (b) PANGEO's optimal design under the trajectory objective
+on the same weeks, halves of at most two DMAs. Gray: the other eight groups.](fig/region_gaps.pdf){#fig-region-gaps width=100% fig-pos="!htb"}
+
+## Design Before Analysis {#sec-rubin}
+
+@rubin2008objective argues that for objective causal inference, design trumps analysis. Design is
+"all contemplating, collecting, organizing, and analyzing of data that takes place prior to seeing
+any outcome data": the conception of the study, the analyses of covariates that form matched
+samples or subclasses, and "the specification of the primary analysis plan for the outcome data",
+while "any analysis that requires final outcome data to implement is not part of design"
+[@rubin2008objective, Section 1.3]. A randomized experiment is designed without access to outcome
+data, and when it is implemented according to a proper protocol, "there is no way to obtain an
+answer that systematically favors treatment over control, or vice versa" [@rubin2008objective,
+Section 1.2]. Whether the sample is large enough to learn anything of interest is also settled in
+the design, before the outcomes are touched [@rubin2008objective, Section 3.3].
+
+A geo experiment's outcomes are its test-period sales. Its pretest sales are covariates in Rubin's
+sense, values determined before the assignment [@rubin2008objective, Section 2.1], and PANGEO's
+design reads nothing else. Before the test begins, three kinds of decision are fixed.
+
+The first are the client's. Rubin counts the conception of the study as design
+[@rubin2008objective, Section 1.3], and for a geo experiment it comes down to questions only the
+client can answer: whether it accepts a randomized assignment at all; which markets may be treated,
+in which arm, and which may not; whether two markets that share a border may sit on opposite sides;
+how much spend it is willing to cut, at most and at least; how many groups it needs, and how large a
+group may be; and how long the test will run. PANGEO takes each answer as an input: the eligible
+markets of each arm, design-time exclusion, the border rule and the spend and budget limits of
+@sec-constraints, the least number of groups, the group-size limit $Q$, and the planned test length.
+A client who will not accept randomization needs a design that chooses the treated markets
+outright, a synthetic control design [@abadie2021synthetic], whose inference then rests on held-out
+pretest periods in place of coins (@sec-blank).
+
+The second are the design's own, chosen by PANGEO:
+
+(i) the groups, their splits and the group weights $\boldsymbol\omega$, chosen on the estimation
+   window of the pretest period by the objective of @sec-objectives;
+(ii) the coins, drawn once the design is chosen.
+
+The third is the analysis plan:
+
+(iii) the augmented difference-in-differences estimate of @eq-adid, its
+   sign-flip test and interval, and the design-based companion (@sec-inference);
+(iv) the minimum detectable effect of that test at the planned test length, computed on the blank
+   window, a held-out part of the pretest period the design was not chosen on (@sec-blank,
+   @sec-power).
+
+When the test ends, the analysis runs the plan on the test-period sales and changes none of it. The
+design therefore sets the precision the analysis works with. The augmented estimate, being part of
+the plan, recovers part of what a poor design loses (@sec-mc); an adjustment chosen after the
+test-period sales are seen is outside the plan, and Rubin's conclusion for randomized experiments
+applies to it: model-based adjustments, "unless fully specified a priori, would compromise that
+objectivity" [@rubin2008objective, Section 6].
+
+@bai2026efficiency give the separation an efficiency form. In a finely stratified experiment the
+unadjusted estimate already reaches the variance that adjusting for the design's covariates could
+reach, so the analysis needs no adjustment chosen once the outcomes are in, and avoids the choices
+of estimator and tuning parameters that such adjustment involves and that pre-analysis plans often
+leave open [@bai2026efficiency, Section 1]. They recommend blocking on the covariates that best
+predict the outcome, typically including its pretreatment measure, and find that when the
+covariates are many relative to the number of units, a correctly specified adjustment can be more
+precise than blocking alone [@bai2026efficiency, Section 6]. PANGEO blocks on the pretest paths,
+and for the second case keeps an adjustment in the plan: the augmented estimate, specified before
+the coins are flipped.
+
+The rest of the paper keeps the supergeo design's groups, splits and coins, and replaces the totals
+in @eq-sgvar by the halves' paths.
+
+# Model {#sec-model}
+
+## Setup
+
+Let $\G$ be a set of $N$ geos (markets), observed in periods $t = 1,\dots,T_0$ before the test
+(the *pretest* period) and $t = T_0+1, \dots, T_0+P$ during it. Following @chen2023supergeo we write
+$Z_{gt}$ for the *uninfluenced* response of geo $g$ in period $t$, the outcome it would have under
+control, and $Y_{gt} = Z_{gt} + \tau_{gt} D_{gt}$ for the observed outcome, where $D_{gt}=1$ if
+$g$ is treated in period $t$. Treatment starts at $T_0+1$, so $D_{gt}=0$ for $t \le T_0$. The
+responses form matrices $\mathbf{Z}, \mathbf{Y} \in \mathbb{R}^{N\times(T_0+P)}$, one row per geo, and
+$\mathbf{Z}_{\text{pre}} \in \mathbb{R}^{N\times T_0}$ is the pretest block of $\mathbf{Z}$. Each geo
+carries a weight $u_g > 0$ (its population or sales base; $u_g \equiv 1$ by default), collected in
+$\mathbf{u}\in\mathbb{R}^N$. For a set of geos $S$ with indicator vector $\mathbf{1}_S\in\{0,1\}^N$,
+the averaging vector $\mathbf{u}_S = (\mathbf{u}\circ\mathbf{1}_S)/(\mathbf{u}^\top\mathbf{1}_S)$ gives
+the weighted mean path $\bar{\mathbf{z}}_S = \mathbf{Z}^\top\mathbf{u}_S \in\mathbb{R}^{T_0+P}$.
+Throughout, $\mathbf{1}_n$ is the vector of $n$ ones, $\circ$ the entrywise product, and
+$\mathbf{C}_n = \mathbf{I}_n - n^{-1}\mathbf{1}_n\mathbf{1}_n^\top$ the centring matrix, the orthogonal
+projector that removes a vector's mean.
+
+A *supergeo design* with group-size limit $Q$ is a collection of $K$ disjoint pairs
+$\{(G_{k,+}, G_{k,-})\}_{k=1}^K$ that together cover $\G$, with $1 \le |G_{k,\pm}| \le Q$. We call
+$G_k = G_{k,+}\cup G_{k,-}$ the $k$-th group and $(G_{k,+},G_{k,-})$ its split. With $Q=1$ the
+design is a matched pairs design. As in @chen2023supergeo, $A_1,\dots,A_K$ are independent fair
+signs, collected in $\mathbf{a}\in\{-1,1\}^K$: $A_k = 1$ treats $G_{k,+}$ and $A_k=-1$ treats $G_{k,-}$. The design is chosen from pretest
+data only, before the coins are flipped: its costs on the first 70% of the pretest periods,
+the rest held out (@sec-blank).
+
+The two costs we compare are defined on the pretest path of each group's gap. With the split's
+contrast vector $\boldsymbol\psi_k = \mathbf{u}_{G_{k,+}} - \mathbf{u}_{G_{k,-}}\in\mathbb{R}^N$, whose
+entries sum to zero, the gap is
+$$
+\boldsymbol\gamma_k = \bar{\mathbf{z}}_{G_{k,+}} - \bar{\mathbf{z}}_{G_{k,-}} = \mathbf{Z}^\top\boldsymbol\psi_k \in\mathbb{R}^{T_0+P},
+$$ {#eq-gap}
+the difference between the mean paths of the group's two halves at the "$+$" orientation, with
+entries $\gamma_{k,t}$ and pretest block $\boldsymbol\gamma_k^{\text{pre}} = \mathbf{Z}_{\text{pre}}^\top\boldsymbol\psi_k$.
+
+## The Difference-in-Differences Estimator and Its Design Variance
+
+Let $\boldsymbol\omega\in\mathbb{R}^K$ hold the groups' shares of the design's total weight,
+$\omega_k = \mathbf{u}^\top\mathbf{1}_{G_k}/\mathbf{u}^\top\mathbf{1}_N$ (the groups partition the
+geos), fixed before the coins, and $\boldsymbol\Omega = \operatorname{diag}(\boldsymbol\omega)$. The difference-in-differences
+contrast is the linear functional
+$\boldsymbol\ell = (-T_0^{-1}\mathbf{1}_{T_0}^\top,\ P^{-1}\mathbf{1}_P^\top)^\top \in\mathbb{R}^{T_0+P}$,
+the test-period mean minus the pretest mean, with $\boldsymbol\ell^\top\mathbf{1}_{T_0+P} = 0$ and
+$\|\boldsymbol\ell\|_2^2 = 1/T_0 + 1/P$. Group $k$'s contrast between its treated and its control
+half is
+$$
+d_k = \boldsymbol\ell^\top\mathbf{Y}^\top\big(\mathbf{u}_{\text{treated}_k} - \mathbf{u}_{\text{control}_k}\big),
+$$
+and the design-based estimator is $\hat\tau = \boldsymbol\omega^\top\mathbf{d}$, with
+$\mathbf{d} = (d_1,\dots,d_K)^\top$. Write $\Delta_k = \boldsymbol\ell^\top\boldsymbol\gamma_k$ for the
+change in group $k$'s gap from the pretest mean to the test mean, and
+$\boldsymbol\Delta = (\Delta_1,\dots,\Delta_K)^\top$.
+
+\begin{assumption}[Constant additive effect]\label{ass:const}
+$\tau_{gt} = \tau$ for every geo and every test period.
+\end{assumption}
+
+::: {#prp-var}
+## Design Variance
+Under Assumption \ref{ass:const}, conditional on the uninfluenced responses $\mathbf{Z}$ and over
+the coins, $\hat\tau - \tau = \mathbf{a}^\top\boldsymbol\Omega\boldsymbol\Delta$, so
+$\E[\hat\tau \mid \mathbf{Z}] = \tau$ and
+$$
+\Var(\hat\tau \mid \mathbf{Z}) = \boldsymbol\Delta^\top\boldsymbol\Omega^2\boldsymbol\Delta = \|\boldsymbol\Omega\boldsymbol\Delta\|_2^2 .
+$$ {#eq-var}
+:::
+
+The proof is in @sec-app-proofs. @eq-var is the panel counterpart of @chen2023supergeo [Eq. 3].
+There the contribution of a pair is the squared difference of its halves' test-period totals; here
+it is the squared change of its gap. A constant difference in level between the two halves,
+however large, contributes nothing, and a gap that drifts or oscillates contributes its full
+change. The design cannot see $\Delta_k$, which involves the test period; it must choose groups
+whose gaps are predictably stable.
+
+## Parallel Trends {#sec-pt}
+
+\begin{assumption}[Parallel trends within groups]\label{ass:pt}
+For each group $k$ there is a constant $\alpha_k$ such that
+$\boldsymbol\gamma_k = \alpha_k\mathbf{1}_{T_0+P} + \boldsymbol\eta_k$, where the entries of
+$\boldsymbol\eta_k$ have mean zero and the same distribution in the pretest and the test periods.
+\end{assumption}
+
+In words: without the campaign, the mean paths of a group's two halves would move in parallel,
+apart by a fixed amount $\alpha_k$ and by noise. Their levels may differ by any amount; their shapes
+over time must agree. This is the parallel trends assumption of the forward
+difference-in-differences method [@li2024forward, Assumption 2.1], which states it for one treated
+unit and the mean of a selected set of controls, applied here to each group's two halves.
+Assumption \ref{ass:pt} has two roles in this paper.
+
+For the design-based estimator, unbiasedness comes from the coins and holds without it
+(@prp-var). Parallel trends governs precision. Under it $\E[\Delta_k] = 0$ and $\E[\Delta_k^2]$ is
+the variance of the noise alone, and every departure from it enters @eq-var as variance over the
+coins. A group whose halves are not parallel does not bias the estimate, because the coin decides
+which half the departure favours; it adds variance, and the design's task is to choose groups for
+which Assumption \ref{ass:pt} is as nearly true as the pretest data can show.
+
+For the augmented difference-in-differences estimate of @sec-inference, computed conditional on
+the realised assignment, the identifying assumption is that the linear projection of the treated
+aggregate on a constant and the control aggregate is the same in the test period as before it
+[@li2023augmented, Section 3.1]: the treated path is parallel to a rescaled control path
+[@li2023augmented, Table 1]. Under a one-factor model the scale is the ratio of the two aggregates'
+loadings [@li2023augmented, Web Appendix D.1]; under the $r$-factor model of
+Assumption \ref{ass:factor} the assumption holds when the treated aggregate's loading vector is a
+multiple of the control aggregate's. The difference between the aggregates is
+$\boldsymbol\Gamma\boldsymbol\Omega\mathbf{a}$, with $\boldsymbol\Gamma = [\boldsymbol\gamma_1,\dots,\boldsymbol\gamma_K]$,
+so a design whose groups satisfy Assumption \ref{ass:pt}
+satisfies the aggregate version with unit scale under every assignment.
+
+The trajectory cost $\SSR_k$ of @eq-ssr below is the pretest measure of a departure from
+Assumption \ref{ass:pt}: it is zero exactly when the gap is constant over the pretest period. The
+assumption also concerns the test period, which the design cannot see; the factor model below
+states when parallel paths before the test predict parallel paths during it.
+
+## A Factor Model
+
+\begin{assumption}[Linear factor model]\label{ass:factor}
+$\mathbf{Z} = \boldsymbol\mu\mathbf{1}_{T_0+P}^\top + \boldsymbol\Lambda\mathbf{F}^\top + \mathbf{E}$,
+where the rows $\mathbf{f}_t^\top$ of $\mathbf{F}\in\mathbb{R}^{(T_0+P)\times r}$ are a latent factor
+process with finite second moments, the loadings $\boldsymbol\Lambda\in\mathbb{R}^{N\times r}$ (rows
+$\boldsymbol\lambda_g^\top$) and the levels $\boldsymbol\mu\in\mathbb{R}^N$ are fixed, and the entries
+$\varepsilon_{gt}$ of $\mathbf{E}$ are independent across $g$ and $t$, independent of $\mathbf{F}$,
+with mean zero and variance $\sigma_g^2$; $\boldsymbol\Sigma_\varepsilon = \operatorname{diag}(\sigma_1^2,\dots,\sigma_N^2)$.
+\end{assumption}
+
+Under Assumption \ref{ass:factor} a group's gap is
+$$
+\boldsymbol\gamma_k = \mathbf{Z}^\top\boldsymbol\psi_k = \delta\mu_k\,\mathbf{1}_{T_0+P} + \mathbf{F}\,\delta\boldsymbol\lambda_k + \boldsymbol\eta_k,
+$$
+with the level gap $\delta\mu_k = \boldsymbol\mu^\top\boldsymbol\psi_k$, the loading gap
+$\delta\boldsymbol\lambda_k = \boldsymbol\Lambda^\top\boldsymbol\psi_k\in\mathbb{R}^r$ (the difference of
+the halves' weighted mean loadings), and the noise $\boldsymbol\eta_k = \mathbf{E}^\top\boldsymbol\psi_k$,
+with mean zero and covariance $v_k\mathbf{I}$, $v_k = \boldsymbol\psi_k^\top\boldsymbol\Sigma_\varepsilon\boldsymbol\psi_k$.
+Define the pretest residual sum of squares of the gap,
+$$
+\SSR_k = \big\|\mathbf{C}_{T_0}\boldsymbol\gamma_k^{\text{pre}}\big\|_2^2
+       = \big\|\mathbf{C}_{T_0}\mathbf{Z}_{\text{pre}}^\top\boldsymbol\psi_k\big\|_2^2 ,
+$$ {#eq-ssr}
+and, with $\mathbf{F}_{\text{pre}}$ the first $T_0$ rows of $\mathbf{F}$, the two factor moments
+$\mathbf{M} = \E\big[\mathbf{F}^\top\boldsymbol\ell\,\boldsymbol\ell^\top\mathbf{F}\big]$, the second
+moment of the factors' change in mean between the periods, and
+$\mathbf{S} = \E\big[\mathbf{F}_{\text{pre}}^\top\mathbf{C}_{T_0}\mathbf{F}_{\text{pre}}\big]$, their
+pretest scatter about the pretest mean.
+
+::: {#prp-factor}
+## Expected Change and Expected Cost
+Under Assumption \ref{ass:factor}, for a fixed design,
+$$
+\E[\Delta_k^2] = \delta\boldsymbol\lambda_k^\top \mathbf{M}\, \delta\boldsymbol\lambda_k + v_k\,\|\boldsymbol\ell\|_2^2,
+\qquad
+\E[\SSR_k] = \delta\boldsymbol\lambda_k^\top \mathbf{S}\, \delta\boldsymbol\lambda_k + (T_0-1)\,v_k .
+$$
+Both are free of the level gap $\delta\mu_k$.
+:::
+
+Under Assumption \ref{ass:factor}, group $k$ satisfies Assumption \ref{ass:pt} exactly when
+$\mathbf{F}\,\delta\boldsymbol\lambda_k$ is a constant vector; when every factor varies over the
+pretest period ($\mathbf{S}\succ0$), that is $\delta\boldsymbol\lambda_k = \mathbf{0}$. Its expected
+trajectory cost is then the noise floor $(T_0-1)v_k$, and the excess
+$\E[\SSR_k] - (T_0-1)v_k = \delta\boldsymbol\lambda_k^\top \mathbf{S}\,\delta\boldsymbol\lambda_k$
+measures its departure from parallel trends.
+
+::: {#cor-bound}
+If $\mathbf{S}$ is positive definite, let
+$c = \max\{\lambda_{\max}(\mathbf{S}^{-1/2}\mathbf{M}\mathbf{S}^{-1/2}),\ \|\boldsymbol\ell\|_2^2/(T_0-1)\}$.
+Then for any fixed design $\E[\Delta_k^2] \le c\, \E[\SSR_k]$ for every group, and, with
+$\mathbf{r} = (\SSR_1,\dots,\SSR_K)^\top$,
+$\E[\Var(\hat\tau\mid \mathbf{Z})] \le c\,(\boldsymbol\omega\circ\boldsymbol\omega)^\top\E[\mathbf{r}]$.
+:::
+
+@prp-factor and @cor-bound say that the trajectory cost is, in expectation, a quadratic form in
+the same loading gaps that drive the variance of the difference-in-differences estimator, with
+the same noise term, and that $\mathbf{S} \succ 0$ makes it a coercive one: a design whose groups have small
+expected trajectory cost has small loading gaps in every direction, and so a small factor term in
+@eq-var whatever the factors do between the two periods. The constant $c$ depends on how the
+factors move between the periods: for stationary factors $\mathbf{M}$ is of order
+$\|\boldsymbol\ell\|_2^2\,\mathbf{S}/T_0$, and for factors with unit roots $\mathbf{M}$ grows with the
+gap between the periods. The condition $\mathbf{S}\succ 0$ requires every factor to vary within the pretest window; a factor that is constant over
+the pretest period is absorbed in the level and invisible to any pretest objective.
+
+The totals objective of @chen2023supergeo scores a split by the squared difference of its halves'
+pretest totals. With $\mathbf{z}^{\text{tot}} = \mathbf{Z}_{\text{pre}}\mathbf{1}_{T_0}$ the vector of
+the geos' totals,
+$$
+C^{\text{tot}}_k = \big((\mathbf{1}_{G_{k,+}} - \mathbf{1}_{G_{k,-}})^\top\mathbf{z}^{\text{tot}}\big)^2 .
+$$
+
+::: {#lem-decomp}
+## Two Orthogonal Parts
+With $\mathbf{u} = \mathbf{1}_N$ and $|G_{k,+}| = |G_{k,-}| = h$,
+$$
+\big\|\boldsymbol\gamma_k^{\text{pre}}\big\|_2^2 \;=\; \SSR_k \;+\; \frac{C^{\text{tot}}_k}{h^2\,T_0}.
+$$
+:::
+
+The squared distance between the halves' mean paths splits into the part the trajectory cost
+measures (the variation of the gap about its mean) and the part the totals cost measures (the mean
+of the gap). Under Assumption \ref{ass:factor},
+$C^{\text{tot}}_k = h^2T_0^2(\delta\mu_k + \delta\boldsymbol\lambda_k^\top\bar{\mathbf{f}}^{\text{pre}} + \bar\eta_k^{\text{pre}})^2$,
+with $\bar{\mathbf{f}}^{\text{pre}} = T_0^{-1}\mathbf{F}_{\text{pre}}^\top\mathbf{1}_{T_0}$ and
+$\bar\eta_k^{\text{pre}} = T_0^{-1}\mathbf{1}_{T_0}^\top\boldsymbol\eta_k^{\text{pre}}$: the totals cost
+constrains one linear combination of the level gap and the loading gap, and leaves the loading gap
+free in the $r-1$ directions orthogonal to $\bar{\mathbf{f}}^{\text{pre}}$, where the factor
+term of @eq-var is uncontrolled. Conversely the trajectory cost ignores $\delta\mu_k$. The two
+objectives are matched to two estimators: the totals cost to estimators that compare test-period
+totals, the trajectory cost to estimators that difference out each pair's level.
+
+## What the Totals Objective Assumes {#sec-totals-assume}
+
+The totals objective reduces each geo's pretest period to one number, its entry of
+$\mathbf{z}^{\text{tot}}$, so
+two geos with the same total are interchangeable to it whatever their paths. It presumes that no
+time-varying dimension of the outcome matters: in the factor model, that
+$\mathbf{Z} = \boldsymbol\mu\mathbf{1}^\top + \mathbf{E}$, with no common time-varying component, or with loadings equal
+across geos. Under that model every split satisfies Assumption \ref{ass:pt},
+$\E[\SSR_k] = (T_0-1)v_k$ for every design, and what remains for a design to balance is the level:
+the quantity the totals cost measures, and the one an estimator that compares test-period totals
+needs balanced.
+
+When the outcome has a time-varying component, the same total can arise for different reasons.
+Equal totals require $\delta\mu_k + \delta\boldsymbol\lambda_k^\top\bar{\mathbf{f}}^{\text{pre}} \approx 0$, one equation
+that many loading gaps satisfy, including those whose paths cross. @fig-paths shows two pairs built
+on the same geo. Geos $a$ and $b$ have equal pretest totals, so the pair's totals cost is zero, the
+least possible. Their paths are opposite seasonal cycles: the gap swings by $\pm20$,
+$\SSR = 10{,}400$, and over an eight-week test the gap moves by $\Delta = 10.0$, so the pair's
+difference-in-differences contrast is off by 10 in whichever direction the coin picks. Geos $a$ and
+$c$ differ in total by 2,600, and the totals cost charges the pair $2{,}600^2$. Their paths are
+parallel: the gap is constant at 50, $\SSR = 0$ and $\Delta = 0$, and the contrast is exact under
+either coin. The totals objective prefers the first pair, which violates Assumption \ref{ass:pt},
+to the second, which satisfies it exactly.
+
+![Equal totals for different reasons. Constructed paths without noise:
+$Z_{a,t} = 100 + 10\sin(2\pi t/52)$, $Z_{b,t} = 100 - 10\sin(2\pi t/52)$ and
+$Z_{c,t} = 50 + 10\sin(2\pi t/52)$, with a 52-week pretest period and an 8-week test (shaded). Top:
+the uninfluenced paths of each pair. Bottom: the gap $\gamma_t$ of @eq-gap and its pretest mean
+(grey), with the totals cost $C^{\text{tot}}$, the trajectory cost $\SSR$ of @eq-ssr and the change
+$\Delta$ of @eq-var.](fig/three_paths.pdf){#fig-paths width=90% fig-pos="!htb"}
+
+This is the reason we recommend the trajectory objective whenever the experiment is analysed with a
+panel estimator. Two geos can have the same totals for different reasons, a seasonal peak in one
+offset by a trough in the other, or a higher level offset by a declining trend, and only the
+reasons that leave the paths parallel help the estimate. The totals objective remains the right
+choice when the analysis compares test-period totals without differencing out levels, as in
+@chen2023supergeo, or when the outcome has no time-varying component to match on.
+
+\begin{pgremark}[Selection on the design window]\label{rem:selection}
+\pangeo chooses the design that minimises the realized $\mathbf{1}^\top\mathbf{r}$, the sum of its
+groups' $\SSR_k$, so the minimised cost is
+an optimistic estimate of the noise the design will face: in internal studies the pretest
+residual variance of the chosen pairs was 20--31\% below the error measured afterwards. For this
+reason the costs are computed on the first 70\% of the pretest period (the estimation window $E$),
+and the power analysis uses residuals from the held-out remainder, the blank window of Section~\ref{sec-blank}.
+\end{pgremark}
+
+## The Objective Family {#sec-objectives}
+
+\pangeo scores the split $(A,B)$ of a group by one of four costs computed on the estimation
+window $E$ of $T$ periods, from the block $\mathbf{Y}_E\in\mathbb{R}^{N\times T}$ of the panel. With
+the split's contrast vector $\boldsymbol\psi = \mathbf{u}_A - \mathbf{u}_B$ and its gap on the window,
+$\boldsymbol\gamma_E = \mathbf{Y}_E^\top\boldsymbol\psi\in\mathbb{R}^T$:
+
+- *trajectory* (the default): $\|\mathbf{C}_T\boldsymbol\gamma_E\|_2^2$, the trajectory cost of @eq-ssr;
+- *weighted trajectory*: $\|\mathbf{V}^{1/2}\mathbf{C}_{\mathbf{v}}\boldsymbol\gamma_E\|_2^2$ with recency weights
+  $\mathbf{v}\propto(\rho^{T-1},\dots,\rho,1)^\top$, $0<\rho\le1$, scaled so that
+  $\mathbf{1}_T^\top\mathbf{v} = T$, $\mathbf{V} = \operatorname{diag}(\mathbf{v})$, and the weighted
+  centring $\mathbf{C}_{\mathbf{v}} = \mathbf{I}_T - T^{-1}\mathbf{1}_T\mathbf{v}^\top$; $\rho=1$ is the trajectory cost;
+- *$R^2$*: $\|\mathbf{C}_T\boldsymbol\gamma_E\|_2^2/\|\mathbf{C}_T\mathbf{Y}_E^\top\mathbf{u}_A\|_2^2$,
+  the trajectory cost divided by the variation of the "$+$" half's own mean path, a scale-free version; it is
+  one minus the $R^2$ of @li2024forward [Eq. 2.7] with the "$+$" half as the treated unit;
+- *totals*: $\big((\mathbf{1}_A - \mathbf{1}_B)^\top\mathbf{Y}_E\mathbf{1}_T\big)^2$, the
+  objective of @chen2023supergeo, with sums, not means, and no level removed.
+
+Any of them can carry a covariate penalty
+$\|\boldsymbol\Xi^{1/2}\mathbf{D}_X^{-1}\mathbf{X}^\top\boldsymbol\psi\|_2^2$, where the columns of
+$\mathbf{X}\in\mathbb{R}^{N\times p}$ are the arm-centred covariates, $\mathbf{D}_X$ is the diagonal
+matrix of their standard deviations and $\boldsymbol\Xi$ the diagonal matrix of their weights. A
+group's cost is the least cost over its admitted splits, where every split with
+$1\le |A|,|B| \le Q$ is admitted unless a constraint of @sec-constraints forbids it. The costs of
+the groups in the pool $\F$ of @sec-problem form a vector $\mathbf{c}$, and a design
+$\mathbf{x}\in\{0,1\}^{|\F|}$, the indicator of the groups it uses, costs $\mathbf{c}^\top\mathbf{x}$.
+Because each group is scored once at its best split, the design problem is linear in the groups
+chosen.
+
+\begin{pgremark}[Group weights in the objective]\label{rem:weights}
+The design's cost sums the groups' costs without weights, while Corollary~\ref{cor-bound} weights group $k$ by
+$\omega_k^2$. With unit geo weights, $\omega_k = |G_k|/N$ for every design that covers all $N$ geos,
+so the bound's objective is $N^{-2}\,(\mathbf{n}\circ\mathbf{n}\circ\mathbf{c})^\top\mathbf{x}$, with
+$\mathbf{n}$ the vector of group sizes, also linear in the groups. The two rank
+designs alike when all groups have the same size. Otherwise the unweighted sum favours larger
+groups: with noise alone, and halves of $h$ geos, the design variance does not depend on $h$, while
+the unweighted cost falls as $1/h^2$. A weighted cost is a per-group multiplier and leaves \eqref{eq-sp} a
+set partitioning problem. It is not PANGEO's default objective, and the Monte Carlo study measures the
+unweighted one. At $N=50$ and $Q=2$ every trajectory design had the fewest groups 50 geos allow
+(Section~\ref{sec-mc}), and at $N=20$ it chose groups of four in almost every panel (Appendix~\ref{sec-app-mc}).
+\end{pgremark}
+
+# The Design Problem {#sec-problem}
+
+Let $\F$ be the set of groups of $2$ to $\min(2Q,N)$ geos, $\mathbf{c}\in\mathbb{R}^{|\F|}$ the
+vector of their costs at their best splits, and $\mathbf{H}\in\{0,1\}^{N\times|\F|}$ the incidence
+matrix, $H_{gG} = 1$ when geo $g$ is in group $G$. The design problem is the set partitioning
+program of @chen2023supergeo [Section 3.2]:
+$$
+\min_{\mathbf{x}\in\{0,1\}^{|\F|}} \mathbf{c}^\top\mathbf{x}
+\quad\text{subject to}\quad \mathbf{H}\mathbf{x} = \mathbf{1}_N, \qquad \mathbf{1}^\top\mathbf{x} \ge \kappa,
+$$ {#eq-sp}
+with $\kappa = \max(\kappa_{\min}, \lceil N/2Q\rceil)$. The second row is redundant for integer
+$\mathbf{x}$, since each group covers at most $2Q$ geos; it is a Chv\'atal--Gomory rounding of the sum of
+the covering rows [@chvatal1973edmonds] and tightens the linear relaxation (on one 20-market
+panel at $Q=3$, the root bound rose from 0.796 to 1.086 against an optimum of 1.393).
+
+For $Q=1$, @eq-sp is the minimum-weight perfect matching problem on the complete graph of geos,
+solvable in polynomial time [@edmonds1965paths; @edmonds1965maximum; @lu2011optimal]. For $Q\ge2$
+no polynomial algorithm is known. @chen2023supergeo [Theorem 5] prove that deciding whether $3m$
+integers split into $m$ triples of totals score zero is NP-hard; their reduction concerns triples
+under the totals objective with any split, and PANGEO's family, which also admits pairs and
+quadruples and caps each half at $Q$, is not covered by it directly. Set partitioning is NP-hard in
+general [@garey1979computers]. Two special cases have closed forms (@sec-pairs). The size of $\F$
+is $\sum_{s=2}^{2Q}\binom{N}{s}$: 4.6 million groups at $N=40$, $Q=3$, and 18 million at $N=50$.
+
+# Solvers {#sec-solvers}
+
+## Pairs: A Closed Form and a Certified Blossom Algorithm {#sec-pairs}
+
+With $Q=1$ every supergeo is one geo, and a design is a perfect matching. Following the rule that a
+case with a closed form is solved in closed form, PANGEO separates two cases.
+
+*The totals objective.* With $\mathbf{s} = \mathbf{Y}_E\mathbf{1}_T$ the geos' totals, a pairing
+$\mathcal{M}$ costs $\|\mathbf{D}_{\mathcal{M}}\mathbf{s}\|_2^2$, where $\mathbf{D}_{\mathcal{M}}$ has
+one row $(\mathbf{e}_i - \mathbf{e}_j)^\top$ per pair $\{i,j\}$ and $\mathbf{e}_i$ is the $i$-th unit
+vector; each pair's term is a convex function of the difference of two entries of $\mathbf{s}$.
+Pairing neighbours in sorted order is optimal (@prp-sorted): for $a\le b\le c\le d$ the crossing and nested pairings cost
+$2y^2+2xy+2yz$ and $2y^2+2xy+2xz+2yz$ more than the neighbour pairing, with $x=b-a$, $y=c-b$,
+$z=d-c$, so uncrossing never raises the cost. The design is one sort, $O(N\log N)$. With an odd
+count, one geo is left out, and it sits at an even position of the sorted order, found by one scan
+of prefix and suffix sums. The same exchange argument makes the best design of $k$ pairs a
+selection of sorted neighbours, given for every $k$ at once, over the entries of $\mathbf{s}$ in
+sorted order, by the dynamic program
+$f(i,j) = \min\{f(i-1,j),\ f(i-2,j-1) + (s_i-s_{i-1})^2\}$ in $O(N^2)$. Under these conditions the
+design is also the one @bai2022optimality proves optimal when the totals order the geos'
+expected outcomes.
+
+*Every other cost.* A trajectory cost is not a function of one scalar per geo, and the
+matching is solved by Edmonds' primal-dual blossom algorithm. PANGEO's implementation is the
+$O(N^3)$ form of @lawler1976combinatorial [Ch. 6, Sections 8--10] and @galil1986efficient
+[Section 3]. It keeps the duals doubled, so integer weights keep every dual
+integral, maintains an alternating forest of tight edges, shrinks odd cycles into blossoms, and
+alternates between augmenting along a tight path and a dual step that tightens one more edge. It
+returns, with the matching's indicator $\mathbf{x}$ over the pairs, a dual vector
+$\mathbf{p}\in\mathbb{R}^N$ over the geos and a dual vector $\mathbf{q}\ge\mathbf{0}$ over a family
+$\mathcal{B}$ of odd sets. With $\mathbf{H}$ and $\mathbf{c}$ the incidence matrix and the costs of
+the pairs (the program of @eq-sp at $Q=1$), $\mathbf{O}\in\{0,1\}^{|\mathcal{B}|\times|\F|}$ the matrix whose entry
+for set $B$ and pair $\{i,j\}$ is 1 when both $i$ and $j$ lie in $B$, and $\mathbf{b}$ the vector of
+$\lfloor|B|/2\rfloor$, linear programming duality on Edmonds' matching polytope
+[@edmonds1965maximum] makes the matching optimal when
+$$
+\mathbf{H}^\top\mathbf{p} - \mathbf{O}^\top\mathbf{q} \le \mathbf{c}, \qquad
+\mathbf{1}_N^\top\mathbf{p} - \mathbf{b}^\top\mathbf{q} = \mathbf{c}^\top\mathbf{x} .
+$$
+PANGEO checks both conditions before it returns. The pair conditions are screened in floating point
+over an interval layout of the laminar family of odd sets, and the pairs the screen cannot clear
+are evaluated in rational arithmetic, so the check is exact at about the cost of one floating
+pass. A matching whose certificate fails raises an error: it signals a defect in the solver, never
+in the data. With an odd count, a dummy geo joined to every geo at cost zero makes the count even;
+the geo matched to it is the one left out, and the rest is the least-cost matching of $(N-1)/2$
+pairs by the cardinality-optimality of Edmonds' intermediate matchings [@kaibel2017note]. Design-time
+exclusion of $k$ pairs uses $N - 2(\lfloor N/2\rfloor - k)$ such dummies, with dummy-to-dummy edges
+priced above any saving.
+
+## Supergeos: Set Partitioning with a Certificate {#sec-groups}
+
+For $Q\ge 2$ PANGEO solves @eq-sp directly. A general-purpose mixed-integer solver proves
+optimality on small instances but has no knowledge of the structure: every column is a group
+covering at most $2Q$ geos, every geo has the same row, and the costs are rigorous intervals. PANGEO's
+exact path is built around that structure. One inequality, the Lagrangian bound of @eq-lagr below,
+is used at every stage: at the root it removes the groups no good design can use, and at each node
+of a search tree it removes the partial designs that cannot be completed below the best design
+found so far. Algorithm \ref{alg:exact} lists the stages in the order they run, and Algorithm
+\ref{alg:node} lists the tests the proof's tree makes at each node. This section explains each
+stage; @sec-app-solver states every rule, bound and constant.
+
+\begin{algorithm}[t]
+\caption{PANGEO's exact path for $Q \ge 2$, with the pool stored.}\label{alg:exact}
+\begin{algorithmic}[1]
+\Require pretest panel on the estimation window; group-size limit $Q$; objective; node and work budgets
+\State Score every group in $\F$ at its best admitted split, with rigorous bounds $\underline{\mathbf{c}} \le \mathbf{c} \le \overline{\mathbf{c}}$
+\State Solve the linear relaxation of \eqref{eq-sp} by column generation; form the rigorous bound $L$ and the reduced costs $\bar{\mathbf{c}}$ of \eqref{eq-lagr}
+\State Start design $\mathbf{x}^0$: a capped exact-cover search over the $40N$ groups of least reduced cost; let $U$ be the upper bound of its design
+\State Odd-set cuts: separate the odd sets that no group of the relaxation's support meets oddly, re-solve with their rows over the groups with $\bar c_G \le U - L$, and form the cut bound $L_K$ and reduced costs $\bar{\mathbf{c}}^K$ of \eqref{eq-cutbound}
+\State Improve $\mathbf{x}^0$ by POPMUSIC and lower $U$ to its design's upper bound
+\State Eliminate every group with $\max\{\bar c_G,\ \bar c^K_G + L_K - L\} > U - L$
+\State Prove: branch and bound over the surviving groups (Algorithm \ref{alg:node}), its path budget at $(L_K, \bar{\mathbf{c}}^K)$, split by the number of groups where the root shows the split pays
+\If{the tree ends inside its budgets} \State \Return the incumbent, proved optimal
+\EndIf
+\State Improve the tree's best design by POPMUSIC; run certification rounds at targets $L\cdot1.01^{e}$ until a budget ends them
+\Ensure a design, its cost, a certified lower bound, and a proof of optimality or a certified gap
+\end{algorithmic}
+\end{algorithm}
+
+*Scoring.* Every group is scored once, by enumerating its splits; the cost of
+each split is formed from centred data (two passes) and carries rigorous lower and upper bounds on
+its exact value, derived from the floating-point error bounds of @rump2010verification [Theorem 2.1]
+and @higham2002accuracy [Lemma 3.1]. Under the trajectory objective at $Q\ge3$ a rigorous lower
+bound on each split's cost, formed from a Gram matrix of the centred paths, lets the scorer skip the
+splits that cannot be the best; the scored pool is the same bit for bit with or without skipping.
+Every later stage works with the lower bounds $\underline{\mathbf{c}}$ when it bounds and with the
+upper bounds $\overline{\mathbf{c}}$ when it reports a design's cost, so no comparison that discards
+a group or a node rests on a rounded value.
+
+*The root bound.* Column generation [@lubbecke2005selected] solves the linear relaxation of @eq-sp
+with HiGHS [@huangfu2018parallelizing] over a growing subset of groups, pricing the rest from the
+duals. The bound PANGEO reports does not rely on the solver's optimality: for any multipliers
+$\boldsymbol\pi\in\mathbb{R}^N$ and $\sigma\ge0$,
+$$
+L(\boldsymbol\pi,\sigma) = \mathbf{1}_N^\top\boldsymbol\pi + \sigma\kappa + \mathbf{1}^\top\min\{\bar{\mathbf{c}}, \mathbf{0}\},
+\qquad \bar{\mathbf{c}} = \mathbf{c} - \mathbf{H}^\top\boldsymbol\pi - \sigma\mathbf{1},
+$$ {#eq-lagr}
+with the minimum taken entrywise, is a lower bound on the optimum of \eqref{eq-sp}
+[@geoffrion1974lagrangean; @conforti2014integer, Proposition 8.1], evaluated over every group with
+rounding bounded [@neumaier2004safe]. The linear program's duals serve only as good multipliers. A
+group's reduced cost $\bar c_G$ measures how much more than $L$ a design must cost if it uses $G$:
+a design that contains $G$ costs at least $L + \max\{\bar c_G,0\}$ (@lem-lagr), and more generally a
+design that contains every group of a set $\mathcal{P}$ costs at least
+$L + \mathbf{1}_{\mathcal{P}}^\top\max\{\bar{\mathbf{c}},\mathbf{0}\}$. The first form is the
+elimination rule: with an incumbent of cost $U$, a group with $\bar c_G > U - L$ cannot be in a
+better design and is removed before the search begins. The second is the path budget of the proof
+below.
+
+*The start design.* Every later stage prunes against the incumbent's cost $U$, so the solver looks
+for a good design before it proves anything. A depth-first exact-cover search in the order of
+Knuth's Algorithm X [@knuth2000dancing] runs over the $40N$ groups of least reduced cost, the groups
+the root's relaxation favours, with a cap of 200,000 nodes. POPMUSIC [@taillard2002popmusic] then
+improves its design by local exact re-optimisation: each group of the design seeds a cluster, the
+seed and the groups whose markets' mean centred paths lie nearest its own, while the cluster holds
+at most 16 markets; the cluster's markets are re-covered exactly by the proof's tree over the
+groups inside them with $\bar c_G \le U - L$, and a cheaper cover replaces the cluster's groups.
+After each pass the clusters grow by 8 markets. The proof starts from POPMUSIC's design, and
+elimination at its upper bound $U$ leaves the groups the proof searches.
+
+*Odd-set cuts.* The root bound rises when the relaxation gains a row that every design satisfies
+and the relaxation's solution violates. Parity gives a family of such rows. Let $S$ be a set of an
+odd number of geos. The groups of a design partition the geos, so the sizes of their intersections
+with $S$ sum to $|S|$, an odd number, and at least one of them is odd: every design satisfies
+$$
+\sum_{G\in\F:\ |G\cap S|\ \text{odd}} x_G \;\ge\; 1 .
+$$ {#eq-oddset}
+For pairs a group meets $S$ oddly when it has one geo in $S$, and @eq-oddset is Edmonds' odd-set
+constraint, the inequality that, with the covering rows, describes the perfect matching polytope
+[@edmonds1965maximum] and whose duals the blossom algorithm keeps (@sec-pairs). The parity argument
+holds for groups of any size. A solution $\mathbf{x}^\ast$ of the relaxation violates @eq-oddset by
+the most it can, 1, when no group of its support meets $S$ oddly: when
+$\mathbf{h}_G^\top\mathbf{s}\equiv 0 \pmod 2$ for every group with $x^\ast_G>0$, where $\mathbf{h}_G$
+is $G$'s column of $\mathbf{H}$ and $\mathbf{s}$ the indicator of $S$, and $\mathbf{1}^\top\mathbf{s}$
+is odd. Those $\mathbf{s}$ are the odd vectors of the null space, over the two-element field, of the
+matrix whose rows are the support's $\mathbf{h}_G^\top$, so separating the cuts is one Gaussian
+elimination modulo 2. A basic solution has at most $N+1$ groups in its support, plus one per cut,
+and with each row held as an integer of one bit per geo a row operation is one exclusive or. The
+solver adds up to 32 violated sets a round, re-solves, prices the groups the new multipliers take
+below zero, and repeats until neither step finds anything. With a multiplier $\mu_S\ge0$ per cut,
+the bound of @eq-lagr becomes
+$$
+L_K = \mathbf{1}_N^\top\boldsymbol\pi + \sigma\kappa + \mathbf{1}^\top\boldsymbol\mu
++ \mathbf{1}_K^\top\min\{\bar{\mathbf{c}}^K,\mathbf{0}\},
+\qquad
+\bar c^K_G = c_G - \mathbf{h}_G^\top\boldsymbol\pi - \sigma - \sum_{S:\ |G\cap S|\ \text{odd}}\mu_S ,
+$$ {#eq-cutbound}
+a lower bound at any multipliers of the right signs, by the same weak duality as @eq-lagr
+[@neumaier2004safe], evaluated with its rounding bounded. The sum runs over the scope
+$K = \{G : \bar c_G \le U - L\}$, with the incumbent's groups: a design cheaper than $U$ uses only
+groups in $K$, so @eq-cutbound bounds every design the later stages look for, and the cut problem
+never prices the rest. Each group then has two lower bounds on any design that uses it, $L + \bar c_G$
+and $L_K + \bar c^K_G$, and elimination keeps a group only when both are below $U$. The proof and the
+certificate carry their path budgets at $(L_K, \bar{\mathbf{c}}^K)$, and when the start search's first
+window holds no design, the window is ranked again by $\bar{\mathbf{c}}^K$. The cuts are formed once,
+when the first stage that can use them asks.
+
+The cuts help most where the root bound is weakest. On the 28-geo synthetic generator of
+@shaw2025optimized under the totals objective at $Q=2$, the ten slowest of 40 fits took 913 seconds
+in all without them, and four of the ten ended at their budgets with certified gaps of 9% to
+100%; with them the ten took 5.8 seconds, all were proved optimal, and two of the designs were 0.03%
+and 0.41% cheaper. On the trajectory arms at $Q=2$ the cuts closed 3% to 37% of the gap between the
+root bound and the optimum, and one 32-geo arm went from 1.81 to 0.72 seconds because its start search
+found a design in the ranked window. The phase costs 1.5 to 8 ms where cuts form, which on the other
+30 fits of the generator, each under 50 ms, made 21 of them slower, though the 30 took 5.16 seconds
+in all with the cuts against 6.56 without. At $Q=3$, and on the four 90-geo arms at $Q=2$, the relaxation's solution admits no odd set,
+and the phase ends after one elimination in under a millisecond. The cuts are the newest part of
+the solver: the measurements above are of that version, against the version without them, each run
+alone on one thread.
+
+\begin{algorithm}[t]
+\caption{One node of the proof's tree, with its tests in the order the tree makes them.}\label{alg:node}
+\begin{algorithmic}[1]
+\Require chosen groups $\mathcal{P}$ at depth $d = |\mathcal{P}|$, geos left $R$, open groups $O$; the parent's multipliers $(\boldsymbol\pi,\sigma)$; the incumbent's upper bound $U$
+\State $T \gets U - \underline{\mathbf{c}}^\top\mathbf{1}_{\mathcal{P}}$ \Comment{what a completion must undercut}
+\If{$R = \emptyset$} \State record a design when $d\ge\kappa$, and stop
+\EndIf
+\If{the table's entry for $R$ at depth $d$ is at or below this path's lower bound} \State cut
+\EndIf
+\If{$L + \mathbf{1}_{\mathcal{P}}^\top\max\{\bar{\mathbf{c}},\mathbf{0}\} \ge U$, at the root's multipliers} \State cut
+\EndIf
+\If{$O = \emptyset$} \State cut
+\EndIf
+\If{$L_{\mathcal{P}}(\boldsymbol\pi,\sigma) \ge T$} \State prune
+\EndIf
+\State take volume steps from $(\boldsymbol\pi,\sigma)$ until $L_{\mathcal{P}} \ge T$, at most 50
+\If{$L_{\mathcal{P}} \ge T$} \State prune
+\EndIf
+\State close every $G \in O$ with $\bar c_G(\boldsymbol\pi,\sigma) \ge T - L_{\mathcal{P}}$ \Comment{reduced-cost fixing}
+\If{a geo of $R$ lies in no open group} \State prune
+\EndIf
+\State branch on the geo of $R$ in the fewest open groups, children by reduced cost
+\end{algorithmic}
+\end{algorithm}
+
+*The proof: a branch and bound.* A node of the proof's tree is a partial design: the groups
+$\mathcal{P}$ chosen on the path from the root, the geos $R$ they leave uncovered, and the open
+groups $O$, those that avoid every covered geo and have not been ruled out on the path. Below the
+node lies a smaller instance of @eq-sp: cover $R$ with open groups, using at least $\kappa - d$ of
+them. The tree branches on the geo of $R$ that lies in the fewest open groups, as Algorithm X does:
+every completion covers that geo with exactly one of them, so these children cover every completion
+once, and the fewest children make the narrowest tree. The children are tried in increasing order
+of the groups' reduced costs at the node's multipliers, so the groups the bound favours come first
+and a cheaper design, when one exists, tends to be found early, which lowers $U$ for the rest of
+the search.
+
+Each node is bounded by @eq-lagr restricted to its own instance,
+$$
+L_{\mathcal{P}}(\boldsymbol\pi,\sigma) = \mathbf{1}_R^\top\boldsymbol\pi + \sigma\,(\kappa-d)^+
++ \mathbf{1}_O^\top\min\{\bar{\mathbf{c}}(\boldsymbol\pi,\sigma),\mathbf{0}\},
+\qquad \bar{\mathbf{c}}(\boldsymbol\pi,\sigma) = \mathbf{c} - \mathbf{H}_R^\top\boldsymbol\pi - \sigma\mathbf{1},
+$$ {#eq-node}
+where $\boldsymbol\pi$ now has one entry per geo left, $\mathbf{H}_R$ holds the rows of
+$\mathbf{H}$ for those geos, and $\mathbf{1}_O$ is the indicator of the open groups. For every
+$\boldsymbol\pi$ and every $\sigma \ge 0$ it is a lower bound on the cost of every completion
+[@conforti2014integer, Proposition 8.1], so a node whose bound reaches $T$, the incumbent's cost
+less the chosen groups' lower costs, holds no design cheaper than the incumbent and is pruned. The
+multipliers come from the volume algorithm of @barahona2000volume, a subgradient method that also
+averages primal points. It starts from the parent's multipliers (the root's duals at the root);
+each step moves them along the residual $\mathbf{v} = \mathbf{1}_R - \mathbf{H}_R\bar{\mathbf{x}}$
+of a running average $\bar{\mathbf{x}}$ of the groups the bound takes, by the step
+$\lambda(T - \bar z)/\|\mathbf{v}\|_2^2$ of their Equation 7, with $\bar z$ the bound at the current
+multipliers, keeps a move only when it raises the
+bound, and stops as soon as the bound reaches $T$, or after 50 steps. Since every choice of
+multipliers gives a valid bound, the steps decide how soon a node is pruned, never whether a pruned
+node could have held a better design. A node that the bound does not prune is not wasted: its final
+multipliers order its children and warm-start their bounds.
+
+Four further rules follow from the same inequality, and each removes work before the bound is
+computed. *Reduced-cost fixing*: at the node's final multipliers, a completion that uses an open
+group $G$ costs at least $L_{\mathcal{P}} + \bar c_G$, so a group with $\bar c_G \ge T - L_{\mathcal{P}}$
+is closed for the node's subtree [@nemhauser1988integer, Section II.1.4], and a node left with a geo
+that no open group covers is pruned. *The path budget*: at the root's multipliers every design
+through the path costs at least $L + \mathbf{1}_{\mathcal{P}}^\top\max\{\bar{\mathbf{c}},\mathbf{0}\}$,
+so the tree carries that sum down the path, one addition per child, and builds each child's list
+without the groups whose own positive reduced cost would carry the sum to $U$; the root's fixing,
+applied along a path, at the cost of one comparison per group. *The covered-set table*: the objective
+is a sum over groups, so two nodes that cover the same geos with the same number of groups have the
+same completions, and the tree keeps, for each covered set and depth, the least upper bound on the
+cost of a path that reached it; a later node whose lower bound reaches that entry is cut before it
+is bounded. *The count split*: designs with exactly $\kappa$ groups can use only groups of the sizes
+that let $\kappa$ groups cover $N$ geos, and designs with more groups are bounded by $L + \sigma$, or by a linear program when that falls
+short; the proof treats the two as separate trees, and a side whose bound reaches $U$ is closed without a search
+(@sec-app-count).
+
+A node is counted once, under the first test in Algorithm \ref{alg:node} that settles it, and the
+solver returns these counts with its result, for each tree stage and each depth, beside the groups
+each rule removed from the lists and the bounds. @tbl-prune gives them for the proof on three
+simulated seasonal arms. Elimination at the root does the most: it keeps under 1% of the scored
+groups. Inside the tree, 70% to 86% of the nodes are pruned by their bound after volume steps, and
+3% to 5% at their parent's multipliers before any step; fixing closes 26% to 29% of the groups open
+at the nodes it bounds; and the path budget keeps 37% to 75% of the groups scanned out of the
+children's lists. The table settles few nodes in these proofs, but in POPMUSIC's subproblem trees
+on a 32-market GeoLift arm it cut two thirds of their 156,498 nodes, and the proof from POPMUSIC's design then
+closed in 22 nodes. The counts say which rule settled a node first, not what the tree would place
+without that rule, since the rules overlap.
+
+: Where the proof's work ends on three simulated seasonal arms (60 periods, the first 42 for the design, seed 0, random-walk factor), with PANGEO's defaults. Node shares are of the nodes placed and the root; group counts are visits, a group counted at each node that lists or bounds it. {#tbl-prune}
+
+|                                              | 50 geos, $Q=2$ | 60 geos, $Q=2$ | 40 geos, $Q=3$ |
+|:---------------------------------------------|---------------:|---------------:|---------------:|
+| groups scored                                |        251,125 |        523,625 |      4,598,438 |
+| kept by elimination                          |          1,803 |          4,818 |         27,726 |
+| share kept                                   |          0.72% |          0.92% |          0.60% |
+| root gap, $(z^\ast - L)/z^\ast$              |           8.4% |           9.2% |          16.1% |
+| nodes placed by the proof                    |          9,255 |         65,011 |         64,332 |
+| settled by a design or the table             |           0.4% |           0.3% |           0.5% |
+| by the path budget or an empty list          |              0 |           0.1% |           0.2% |
+| by the bound at the parent's multipliers     |           3.2% |           3.1% |           5.3% |
+| by the bound after volume steps              |          70.3% |          71.6% |          86.3% |
+| by fixing (a geo left uncovered)             |           0.7% |           1.0% |           0.3% |
+| branched                                     |          25.4% |          24.0% |           7.3% |
+| groups scanned for children's lists          |      2,191,904 |     23,589,981 |    128,259,218 |
+| of them dropped by the path budget           |          38.4% |          37.4% |          75.1% |
+| groups open at a bounded node                |        944,553 |     10,960,131 |      9,810,826 |
+| of them closed by fixing                     |          25.6% |          29.0% |          29.4% |
+
+Every rule is applied with its rounding bounded: costs enter the tree at their lower bounds,
+partial sums are compensated, and each comparison that prunes carries a slack for its own rounding
+(@sec-app-fp). A tree that ends inside its budgets has therefore seen every design over the
+surviving groups that could beat the incumbent, except designs below a node the table cut, each of
+which costs at least a design the tree has seen or pruned, and the incumbent is optimal. With threads the
+tree runs in rounds of a fixed schedule, so it returns the same design, bound and counts whatever
+the thread count.
+
+*The certificate.* The proof either closes, and the design is optimal, or stops at its node or work
+budget. In that case PANGEO does not report the tree's open bound as a gap. POPMUSIC first improves
+the tree's best design, then certification rounds try to prove that no design costs less than the
+targets $L\cdot1.01^e$, each a tree like the proof's searching below its target. PANGEO reports the
+highest target proved as the lower bound (@sec-app-certify), with the design found so far; the outcome is a proof or a certified gap, and
+a warning names the gap.
+
+*Beyond the column limit.* The pool is stored while it holds at most 20 million groups: up to 148
+geos at $Q=2$, 50 at $Q=3$ and 33 at $Q=4$. Past that, nothing is stored whole. Column generation
+prices every group in streamed passes that keep only the most negative reduced costs, one further
+pass forms $L$, and one more keeps the groups whose reduced cost is at most $U - L$ for the start
+design's upper bound $U$, lowering $U$ until at most 20 million remain; the proof, POPMUSIC and the
+certificate then run over those. A design cheaper than $U$ uses only kept groups, so the arm's lower
+bound is $\max\{L,\min\{B,U\}\}$, with $B$ the bound proved over the kept groups.
+
+Here the start design decides more than on the stored path: its upper bound $U$ is the cutoff, so it
+decides which groups are kept at all. @sec-starts gives the three ways PANGEO builds it, the
+optimization problem each solves, and when each is used.
+
+*Scale.* With PANGEO's defaults, arms of 40 geos at $Q=3$ are proved optimal in about 29
+seconds and arms of 80 geos at $Q=2$ in about 80 seconds; at 120 geos and $Q=2$ the proof stops with
+a certified gap near 5% after about 450 seconds (the three solves ran side by side on four cores).
+Twelve benchmark arms of 32 to 60 geos are proved in 0.3 to 7.1 seconds. Where the proof finishes,
+its time follows the cost of a node, which is about the number of open groups its volume steps
+price. Where it stops at its budget, each further percentage point of gap closed costs 12 to 14
+times as many nodes, so the bound's tightness, not the speed of a node, decides the largest arm
+that can be proved.
+
+## Start Designs {#sec-starts}
+
+Past the column limit the start design's upper bound $U$ is the cutoff of the elimination: the
+streamed path keeps the groups with $\bar c_G \le U - L$, so a lower $U$ keeps fewer groups and
+leaves the proof less to do. No start can cut the optimum. $U$ is the rigorous upper bound of a
+design that exists, and a design containing $G$ costs at least $L + \max\{\bar c_G, 0\}$
+(@lem-lagr), so every group of every design that costs at most $U$ is kept, the optimum's among
+them. A poorer start makes the proof slower, never wrong. PANGEO builds the start past the limit in
+one of three ways, each from an optimization problem stated below, and @tbl-starts gives which arm
+gets which. Two further formulations, tandem clustering and factorial $k$-means, are not used, for
+the reason given after the three.
+
+*The rows of the cost.* All three work with a matrix $\mathbf{R}\in\mathbb{R}^{N\times r}$ whose
+$g$-th row $\mathbf{r}_g^\top$ belongs to geo $g$, chosen so that a split's cost is a distance.
+Under the trajectory cost, $\mathbf{R} = \mathbf{Y}_E\mathbf{C}_T$; under the weighted one,
+$\mathbf{R} = \mathbf{Y}_E\mathbf{C}_{\mathbf{v}}^\top\mathbf{V}^{1/2}$; with covariates, their
+centred and weighted columns are appended. With $\mathbf{u}_S = \mathbf{1}_S/|S|$ the averaging
+vector of a set $S$ of geos, a split's cost is
+$$
+c(A\mid B) = \|\mathbf{R}^\top(\mathbf{u}_A - \mathbf{u}_B)\|_2^2 = \|\mathbf{m}_A - \mathbf{m}_B\|_2^2,
+\qquad \mathbf{m}_S = \mathbf{R}^\top\mathbf{u}_S,
+$$ {#eq-sidemeans}
+the squared distance between the halves' mean rows. For a pair it is the squared distance between
+the two geos' rows, $c(\{g\}\mid\{h\}) = \|\mathbf{r}_g - \mathbf{r}_h\|_2^2$. Under the $R^2$ cost the
+cost is a ratio and under the totals cost a squared difference of sums, so neither is a distance between
+mean rows; for them the strata below use the rows of the $R^2$ cost's numerator, which are the trajectory cost's, and the
+geos' totals, $\mathbf{R} = \mathbf{Y}_E\mathbf{1}_T$.
+
+*Balanced $k$-means strata.* Let
+$$
+\mathcal{Z}_{\mathbf{s}} = \big\{\mathbf{Z}\in\{0,1\}^{N\times k} : \mathbf{Z}\mathbf{1}_k = \mathbf{1}_N,\ \mathbf{Z}^\top\mathbf{1}_N = \mathbf{s}\big\}
+$$
+be the assignments of the $N$ geos to $k$ strata of sizes $\mathbf{s} = (s_1,\dots,s_k)^\top$, the
+fewest strata of at most 16 geos (or of a smaller cap the user sets), as equal as they can be, and
+$\mathbf{P}_{\mathbf{Z}} = \mathbf{Z}(\mathbf{Z}^\top\mathbf{Z})^{-1}\mathbf{Z}^\top$ the projection
+that replaces each row of $\mathbf{R}$ by its stratum's mean row. The strata solve the balanced
+$k$-means problem [@malinen2014balanced]
+$$
+\min_{\mathbf{Z}\in\mathcal{Z}_{\mathbf{s}}} \big\|(\mathbf{I}_N - \mathbf{P}_{\mathbf{Z}})\mathbf{R}\big\|_F^2
+\;=\; \min_{\mathbf{Z}\in\mathcal{Z}_{\mathbf{s}}} \sum_{j=1}^k \frac{1}{s_j}\sum_{\{g,h\}\subseteq S_j} c(\{g\}\mid\{h\}),
+$$ {#eq-kmeans}
+with $S_j$ the geos of stratum $j$. The second form writes the within-stratum sum of squares as pair
+costs: a stratum scores well when its geos pair cheaply with one another. PANGEO finds a local
+minimum by Lloyd's alternation from 20 starts, each assignment step solved exactly as an assignment
+of geos to size slots; it then designs each stratum exactly as its own @eq-sp and lets the design
+cross the strata by exact re-solves of pairs of strata and of neighbourhoods of up to 32 geos
+(@sec-app-strata).
+
+*Strata from the root linear program.* The primal $\hat{\mathbf{x}}$ of the root linear program
+puts its weight on the groups the relaxation of @eq-sp favours. Its affinity between geos, the
+weight of the groups that hold both, is the matrix
+$\mathbf{A} = \mathbf{H}\operatorname{Diag}(\hat{\mathbf{x}})\mathbf{H}^\top - \operatorname{Diag}(\mathbf{H}\hat{\mathbf{x}})$,
+whose diagonal term removes each geo's weight with itself. These strata keep the most of it inside
+them:
+$$
+\max_{\mathbf{Z}\in\mathcal{Z}_{\mathbf{s}}} \tfrac12\operatorname{tr}\big(\mathbf{Z}^\top\mathbf{A}\mathbf{Z}\big)
+= \max_{\mathbf{Z}\in\mathcal{Z}_{\mathbf{s}}} \sum_{j=1}^k\ \sum_{\{g,h\}\subseteq S_j} A_{gh},
+$$ {#eq-affinity}
+a graph partitioning problem with the sizes fixed. PANGEO starts from its local solution of
+@eq-kmeans and improves it by Kernighan--Lin passes [@kernighan1970efficient], which keep the sizes
+and never lower the objective; the strata are then designed and re-solved as above.
+
+*The side-means start.* The first two cluster geos. This one clusters the sets that form the halves
+of a group. With $\mathcal{S}$ the sets of 1 to $Q$ geos, it solves, for every $A\in\mathcal{S}$
+and every size $t\le Q$, the nearest-neighbour problem
+$$
+\mathcal{N}_t(A) = \text{the ten minimisers of } \|\mathbf{m}_A - \mathbf{m}_B\|_2^2
+\ \text{ over } B\in\mathcal{S},\ |B| = t,\ B\cap A = \varnothing ,
+$$ {#eq-knn}
+exactly. The unions $A\cup B$ with $B\in\mathcal{N}_t(A)$ form a pool $\mathcal{C}\subseteq\F$,
+each group scored by the arm's own scorer with rigorous bounds, and the start is a feasible point of
+@eq-sp restricted to the pool,
+$$
+\min_{\mathbf{x}\in\{0,1\}^{|\mathcal{C}|}} \mathbf{c}_{\mathcal{C}}^\top\mathbf{x}
+\quad\text{subject to}\quad \mathbf{H}_{\mathcal{C}}\mathbf{x} = \mathbf{1}_N, \qquad \mathbf{1}^\top\mathbf{x} \ge \kappa,
+$$ {#eq-restricted}
+sought by the stored path's start search at the streamed root's reduced costs. When that search
+finds no design, a search over all of $\mathcal{C}$, capped at 200,000 nodes, finds one and POPMUSIC
+lowers it. The neighbours are found in the principal coordinates of the centred rows,
+$(\mathbf{R} - \mathbf{1}_N\bar{\mathbf{r}}^\top)\boldsymbol\Phi_d$, with $\bar{\mathbf{r}}$ the
+geos' mean row and $\boldsymbol\Phi_d$ the right singular vectors of nonzero singular value. They
+preserve every distance of @eq-knn, because $\mathbf{1}_N^\top(\mathbf{u}_A - \mathbf{u}_B) = 0$,
+and a $k$-d tree on the leading four coordinates skips only the sets that a lower bound on their
+distance shows cannot be among the ten. On nine simulated 60-geo panels at $Q=3$, the side-means
+start took 1,828 seconds in all against 2,360 for the strata from the root linear program; it
+proved one panel that the strata left at a certified gap of 0.96%, returned lower designs on three
+more, and the same design on the other five, two of them slower, by 0.5% and 5.1%
+(@sec-app-streamed).
+
+*Why geos are the wrong points.* By @eq-sidemeans a group is cheap when its halves' mean rows are
+close, not when its geos' rows are. If $\mathbf{r}_b = \mathbf{r}_a + \mathbf{d}$ and
+$\mathbf{r}_c = \mathbf{r}_a - \mathbf{d}$, the group $\{a,b,c\}$ split $\{a\}\mid\{b,c\}$ costs zero
+for every $\mathbf{d}$, while $b$ and $c$ lie $2\|\mathbf{d}\|_2$ apart; a large geo and two smaller
+ones on either side of its path are this case. @eq-kmeans charges a stratum for that spread, so for
+large $\mathbf{d}$ it puts $b$ and $c$ in different strata, and no exact solve of a stratum can then
+form the group. In @eq-knn, $\mathbf{m}_{\{b,c\}} = \mathbf{r}_a$, so $\{b,c\}$ is the nearest set
+of two to $\{a\}$. On 50 solves of 24 to 60 geos, $k$-means strata kept 0 to 45% of the optimum's
+groups at $Q\ge2$ and 90 to 100% of its pairs at $Q=1$, where @eq-kmeans scores exactly the pair
+costs.
+
+A subspace does not repair this. Tandem clustering projects the centred rows on their $L$ leading
+principal directions $\boldsymbol\Phi_L$ and then solves @eq-kmeans for $\mathbf{R}\boldsymbol\Phi_L$;
+factorial $k$-means chooses the projection and the clusters together
+[@yamamoto2014functional, Eq. 4, p. 136], here with the sizes fixed:
+$$
+\min_{\mathbf{Z}\in\mathcal{Z}_{\mathbf{s}},\ \boldsymbol\Phi^\top\boldsymbol\Phi = \mathbf{I}_L}
+\big\|(\mathbf{I}_N - \mathbf{P}_{\mathbf{Z}})\mathbf{R}\boldsymbol\Phi\big\|_F^2 .
+$$ {#eq-ffkm}
+@yamamoto2014functional [Section 2.2, pp. 135--136] show that a projection chosen by variance can
+discard the directions that carry the clusters, and that choosing it with the clusters recovers
+them. Both problems still charge a stratum for the spread of its geos' projected rows, here
+$2\|\boldsymbol\Phi^\top\mathbf{d}\|_2$ between $b$ and $c$, which vanishes only when the projection
+removes $\mathbf{d}$. The groups of a design differ along different directions, so no one projection
+keeps them whole, and removing those directions discards the variation the design is meant to
+balance. The joint problem also has many local minima: in one of the authors' easiest settings, 93
+of 1,000 random starts reached the global optimum [@yamamoto2014functional, p. 140]. The side-means
+start's principal coordinates are not a tandem step: $\boldsymbol\Phi_d$ keeps every direction of
+nonzero singular value, so its distances are exact, and @eq-knn is solved exactly, with no local
+minima to fall into.
+
+*Running two starts.* Since a start only sets $U$, running two and keeping the cheaper is valid,
+with cutoff $\min(U_1, U_2)$. On the nine panels above the strata's start was above the side-means
+start on every panel, 8 to 52% above the best design found against 0 to 7%, the three panels with
+planted groups included, so running both would add the strata's 10 to 21 seconds and lower no
+cutoff. PANGEO runs one start.
+
+: Which start an arm gets. The column limit is 20 million groups: 148 geos at $Q=2$, 50 at $Q=3$, 33 at $Q=4$. {#tbl-starts}
+
+| Arm | Start | Reason |
+|:----------------------------|:----------------------|:----------------------------------|
+| Within the column limit | the start search over the $40N$ groups of least reduced cost (@sec-app-start) | every group is scored; on 50 solves no strata start cost less than its design |
+| Past the limit, trajectory or weighted trajectory cost, no borders or spend gap | the side-means start, @eq-knn and @eq-restricted | exact neighbours in the cost's own geometry; 0 to 7% above the best design found, against 8 to 52% for the strata |
+| Past the limit, $R^2$ or totals cost, or with borders or a spend gap; or when the side-means search finds no design | strata from the root linear program, @eq-affinity, started from @eq-kmeans | covers every objective and constraint; on planted designs it kept every planted group where $k$-means kept 1% |
+| Larger than a stratum cap the user sets, within the limit, or past it with the streamed path off | balanced $k$-means strata, @eq-kmeans | no root linear program to draw an affinity from; the streamed path is off when the user turns off the certificate past the column limit |
+
+*When to prefer which.* By default the choice is automatic and follows @tbl-starts. A user
+chooses in two places. Turning off the certificate past the column limit trades the certificate for
+time: it returns the strata's design alone, which took 77 and 195 seconds at 160 and 212 geos
+with $Q=2$, and on 64-geo panels cost 6 to 16% more than the optimum in sample. A stratum cap
+below the column limit bounds each exact solve; when the strata's design is set to seed the exact
+search, it only seeds the search of the whole arm, and on the 50 solves above it never cost less than the
+design that search starts from. Under the totals cost a split's cost is a squared difference of
+totals, a one-dimensional problem in which sorted totals give exact neighbours, and the side-means
+pool can be scored by any objective and filtered to the admitted splits; whether such starts beat
+the strata for the $R^2$ cost, the totals and the constraints is open.
+
+# Constraints {#sec-constraints}
+
+Each constraint is either a filter on the admitted splits, which keeps @eq-sp a set partitioning
+problem, or a linear row added to it.
+
+*Design-time exclusion* (pairs only). Trimmed Match Design leaves out the worst pairs before the
+experiment [@chen2021trimmed]. PANGEO offers the nested rule (the full optimal pairing less its $k$
+costliest pairs) and the optimal rule (the least-cost matching of $\lfloor N/2\rfloor - k$ pairs),
+which differ because an augmenting path changes pairs already formed. The count $k$ can be chosen
+on held-out data by Trimmed Match Design's cost-adjusted error, capped at a quarter of the pairs.
+Exclusion changes the estimand to the effect on the markets kept, and the result says so.
+
+*Borders.* Spillover across a border between a treated and a control market biases the contrast.
+The border share $\eta$ of a design is the length-weighted mean, over borders, of the probability
+that the coins place the two sides in different arms: 1 across the halves of one pair, 0 inside a
+half, and $1/2$ between different pairs, so a fair coin per market gives $1/2$. Under
+the border rule, a split is admitted only if no border crosses between its halves. A group with no
+such split is priced at the least power of two above $2(\lfloor N/2\rfloor+1)\,\|\overline{\mathbf{c}}\|_\infty$,
+so the optimum contains one only when no design avoids it (@prp-blocked); then $\eta\le 1/2$ for
+every design.
+
+*Spend balance.* For a go-dark test the treated spend is random: with the vector $\mathbf{g}$ of
+the groups' spend gaps, the treated share is $B_0 + \tfrac12\mathbf{a}^\top\mathbf{g}$, with standard
+deviation $\tfrac12\|\mathbf{g}\|_2$,
+which is why a fixed budget [@chen2023supergeo, Assumption 2] fails for such tests. The spend-gap
+rule admits a split $(A,B)$ only if
+$|(\mathbf{1}_A-\mathbf{1}_B)^\top\boldsymbol\varsigma| \le \tau\,(\mathbf{1}_A+\mathbf{1}_B)^\top\boldsymbol\varsigma$,
+with $\boldsymbol\varsigma$ the geos' spend, which bounds the treated share in
+$[(1-\tau)/2, (1+\tau)/2]$ under every assignment. Its test in floating point never refuses a split
+within the gap and admits none beyond $\tau + 7.1\times10^{-15}$ for groups of six or fewer.
+
+*Budget limits.* A cap on the largest possible treated spend, a floor on the smallest, and a cap on
+its standard deviation are each one linear row. PANGEO designs each arm without them and keeps the
+design if it meets them; otherwise it re-solves with the rows, keeping each group's Pareto front of
+splits on cost and spend gap, which leaves the optimum unchanged. A cap below half the total spend
+is infeasible, since $\max(a,b) \ge (a+b)/2$, and is refused at configuration.
+
+# Estimation, Inference and Power {#sec-inference}
+
+Everything in this section belongs to the design in the sense of @sec-rubin: the estimate, the
+tests and the power analysis are fixed before the test begins, and only their input, the
+test-period sales, arrives later.
+
+## The Augmented Difference-in-Differences Estimate
+
+For each level of aggregation (an arm, or the whole program), PANGEO forms the group-weighted
+treated and control aggregates $\mathbf{y}^T, \mathbf{y}^C\in\mathbb{R}^{T_0+P}$, stacks the
+regressors $\mathbf{R} = [\mathbf{1},\ \mathbf{y}^C,\ \mathbf{t}]$ with $\mathbf{t} = (1,\dots,T_0+P)^\top$,
+and fits, on the pretest rows,
+$$
+\hat{\boldsymbol\beta} = \operatorname*{argmin}_{\boldsymbol\beta\in\mathbb{R}^3}
+\big\|\mathbf{y}^T_{\text{pre}} - \mathbf{R}_{\text{pre}}\boldsymbol\beta\big\|_2^2,
+\qquad \boldsymbol\beta = (\delta_1, \delta_2, \delta_3)^\top,
+$$ {#eq-adid}
+by a QR factorisation of $\mathbf{R}_{\text{pre}}$. Without the trend column this is the augmented
+difference-in-differences regression of @li2023augmented [Eq. 2.4]; the linear trend, on by default,
+is PANGEO's addition, for a gap that drifts. The estimate is
+$\hat\tau = \bar{\boldsymbol\ell}^\top(\mathbf{y}^T - \mathbf{R}\hat{\boldsymbol\beta})$, the
+test-period mean of the residual, with
+$\bar{\boldsymbol\ell} = (\mathbf{0}_{T_0}^\top,\ P^{-1}\mathbf{1}_P^\top)^\top$. Fixing $\delta_2=1$
+and $\delta_3 = 0$ gives the plain difference-in-differences estimate. The group weights
+$\boldsymbol\omega$ are fixed before the coins, so neither the estimand nor the weights move with
+the assignment [@wing2024stacked].
+
+## The Sign-flip Test and Its Interval
+
+Under the hypothesis that every group's effect is $\theta$, the coins are exchangeable: each of the
+$2^K$ sign patterns is equally likely, so a test that compares $|\hat\tau-\theta|$ with its
+distribution over the sign patterns has level $\alpha$ for any statistic [@ritzwoller2024randomization,
+Theorem 2.1]. PANGEO refits the regression under each pattern, enumerating all $2^K$ up to $K=14$
+and drawing 19,999 beyond, with the observed pattern included [@ritzwoller2024randomization,
+Remark 2.1]. Each pattern's estimate is affine in $\theta$, $a_s + b_s\theta$, so each pattern
+contributes a quadratic inequality and the accepted set is found exactly by sorting the roots. The
+set can have a hole when some $|b_s|>1$, and the result reports when it is not an interval. The
+asymptotic normal interval of @li2023augmented [Proposition 3.1] over-rejected at 7% to 13% in our
+simulations, for three measured reasons: a normal critical value at few periods (for which
+@li2023augmented [Section 3.1] suggest the $t_{T_0-2}$ distribution), residuals 20--31% smaller on the
+window the design was chosen on (Remark \ref{rem:selection}), and serial correlation left by
+loadings the halves do not share. In the Monte Carlo study of @sec-mc the sign-flip test's null
+p-values were uniform over 8,000 panels.
+
+## A Design-based Companion
+
+The design-based estimator $\hat\tau = \boldsymbol\omega^\top\mathbf{d}$ of @prp-var has its own sign-flip test.
+Its inverted interval is a single interval whose ends are order statistics of the patterns' roots,
+exact at any weights and any $K$ for a constant effect. Its p-value is at least $2/2^K$, so with
+five groups or fewer at the 5% level the interval is the whole line. The leave-one-out variance
+$\hat V = \|\boldsymbol\Omega(\mathbf{I} - \boldsymbol\Pi)\mathbf{d}\|_2^2$, where
+$\Pi_{kj} = \omega_j/(1-\omega_k)$ for $j\ne k$ and $\Pi_{kk} = 0$, so that $(\boldsymbol\Pi\mathbf{d})_k$
+is the weighted mean of the other groups' contrasts, satisfies
+$\E[\hat V\mid\mathbf{Z}] \ge \Var(\hat\tau\mid \mathbf{Z})$ for any weights fixed before the coins
+(@prp-loo); its $t_{K-1}$ interval covered 0.914 to 0.939 at 8 to 16 effective pairs and at least
+0.942 from 21. The matched-pairs variance estimator [@pashley2021insights] can fall far below the
+variance under unequal weights.
+
+## The Blank Window {#sec-blank}
+
+PANGEO divides the pretest period in two. The design is chosen on its first 70%, the estimation
+window $E$, and the remaining periods, the blank window $B$, are held out from it. The name and the
+division follow the synthetic control designs of @abadie2021synthetic, who fit their weights on the
+first $T_E$ pretest periods and keep the remaining $T_0 - T_E$ as blank periods, "pre-experimental
+periods whose outcomes ... have not been used" to fit them [@abadie2021synthetic, Section 3,
+p. 19]; their illustration uses 100 and 28 weeks [@abadie2021synthetic, Section 4].
+
+The two designs need the blank window for different things. Abadie and Zhao choose the treated
+markets by optimization, without randomization, so the assignment cannot supply a reference
+distribution: methods "that reassign treatment across units ... are not appropriate for the designs
+of Section 2, which explicitly select treated and control units to satisfy an optimality
+criterion" [@abadie2021synthetic, pp. 21--22]. Their test permutes the effects estimated in the
+experimental periods with placebo effects estimated in the blank periods, and is exact when the
+time-varying factors are exchangeable over those periods [@abadie2021synthetic, Eq. 17 and
+Theorem 2]; their confidence intervals are split-conformal intervals built from the blank periods'
+placebo effects [@abadie2021synthetic, Eqs. 18--19 and Theorem 3]. In their design the blank
+periods carry the inference.
+
+A supergeo design randomizes, and its test takes its reference distribution from the coins: under
+the hypothesis that every group's effect is $\theta$, the $2^K$ sign patterns are equally likely,
+and the sign-flip test has level $\alpha$ for any statistic, whatever the factors do between the
+periods [@ritzwoller2024randomization, Theorem 2.1]. Its validity needs no blank window. PANGEO
+holds one out for the design's own sake.
+
+(i) Honest noise. The design is chosen to make its window's residuals small, so those residuals
+   understate the noise the test period will bring, by 20--31% in our studies
+   (Remark \ref{rem:selection}). The minimum detectable effect is computed from the blank window's
+   residuals, under the estimate's own model fitted on $E$ (@sec-power).
+(ii) Choices made out of sample. The automatic choice of $Q$ compares the candidate designs'
+   minimum detectable effects, so it rests on the blank window too, and so does the number of
+   excluded pairs when it is chosen by held-out error (@sec-constraints).
+
+The blank window is pretest data, so holding it out keeps the separation of @sec-rubin: the design
+reads it, and the test-period outcomes are still unseen. Once the design is fixed, the analysis uses
+the whole pretest period: the regression of @eq-adid is fitted on all $T_0$ pretest periods, the
+blank window included.
+
+## Power {#sec-power}
+
+The minimum detectable effect (MDE) is computed at design time, for the test that will be reported,
+from residuals the design was not chosen on. Each group's noise $\sigma_k^2$ is the residual
+variance of its gap on the blank window of @sec-blank, under the estimate's own model. The
+variance of the test-period estimate after $X$ periods is
+$$
+\Var(\hat\tau) = \big[f(X,\rho) + f(T_0,\rho)\big]\,\|\boldsymbol\Omega\boldsymbol\sigma\|_2^2,
+\qquad \boldsymbol\sigma = (\sigma_1,\dots,\sigma_K)^\top,
+$$ {#eq-power}
+where $f(n,\rho)$ is the variance of the mean of $n$ periods of an AR(1) process with unit variance
+and autocorrelation $\rho$, pooled over the groups. Consecutive periods are correlated, so $X$
+test periods carry less information than $X$ independent ones. The MDE is
+$m_K\sqrt{\Var(\hat\tau)}$, with $m_K$ chosen for the sign-flip test's discreteness:
+
+- *undetectable* when $\alpha 2^K < 2$: no assignment can reject, and the MDE is infinite;
+- *same sign* when $2\le\alpha2^K<4$: the test rejects only when every group's contrast has one sign,
+  and for independent Gaussian contrasts with standard deviations $s_k$ its power at $\tau$ is
+  $\prod_k\Phi(\tau/s_k) + \prod_k\Phi(-\tau/s_k)$, solved for the target power exactly;
+- otherwise $m_K = t_{K-1,1-\alpha/2} + t_{K-1,\beta}$, within 5% of the test's own multiplier from
+  7 pairs and 1.5% from 10 on Gaussian contrasts.
+
+With a budget $B$ spent over $X$ periods, the minimum detectable incremental return on ad spend is
+the MDE of the outcome contrast divided by $C = Bg/X$, where $g$ is the design's spend per unit of
+budget; this is the closed form $\Var(\hat\theta) = B^{-2}\|\mathbf{J}^\top\mathbf{z}\|_2^2$ of
+@chen2023supergeo [Eq. 3] (@sec-intro), in this estimator's units. In a calibration on held-out windows the predicted spread of the return
+was 1.13 times the exact one at the median, and 2.3 times without the serial-correlation factor.
+The design also reports the number of groups that carry the variance,
+$K_c = \|\boldsymbol\Omega\boldsymbol\sigma\|_2^4/\|(\boldsymbol\Omega\boldsymbol\sigma)\circ(\boldsymbol\Omega\boldsymbol\sigma)\|_2^2$; designs with $K_c$ below about
+two are those whose interval coverage can fall short when effects vary.
+
+# Monte Carlo Study {#sec-mc}
+
+{{< include _mc.qmd >}}
+
+\FloatBarrier
+
+# Discussion {#sec-discussion}
+
+PANGEO matches each supergeo pair on the path of the gap between its halves, the quantity the
+variance of a difference-in-differences estimate depends on, and solves the resulting partitioning
+problem to proved optimality, or to a certified gap, for the arm sizes geo experiments use. Four
+limits bound what the paper shows.
+
+First, which objective is better depends on the estimator and the data. The trajectory objective
+is matched to estimators that difference out each pair's level, and the totals objective to
+estimators that compare totals; the Monte Carlo study measures each design under both. On public
+data the evidence is mixed: on the Trimmed Match benchmark of 174 geos, PANGEO's pairs had the
+least cost-adjusted error, but Trimmed Match Design with its chosen exclusion had the smaller error
+in levels (0.118 against 0.149), and PANGEO's $Q=2$ design, stopped at certified gaps of 13--25%,
+had the largest. A held-out comparison of the trajectory and totals objectives for pairs found a
+median ratio of minimum detectable effects of 0.68 on that benchmark and about 1.0 on two others.
+Supergeos are not uniformly better than pairs out of sample.
+
+Second, the exact design overfits the design window: its held-out error was up to 1.38 times that of
+a planted design in one study. The held-out window protects the power analysis from this, but not
+the design itself; the group-size limit $Q$ and the window length are not yet chosen by
+cross-validation in this paper.
+
+Third, the solver's reach is set by the bound. Arms of up to 80 geos at $Q=2$ and 40 at $Q=3$ are
+proved; past that the solver returns certified gaps that grow with the arm. Strata keep the design
+tractable at any size, at the cost of the guarantee across strata.
+
+Fourth, the inference assumes no interference between markets beyond what the border constraint
+controls, and the power analysis treats groups as independent, ignoring common shocks within an
+arm.
+
+```{=latex}
+\clearpage
+\bibliography{refs}
+\clearpage
+\appendix
+```
+
+{{< include _app_solver.qmd >}}
+
+{{< include _app_proofs.qmd >}}
+
+{{< include _app_mc.qmd >}}
+
+{{< include _app_sales.qmd >}}
+
+{{< include _app_claims.qmd >}}

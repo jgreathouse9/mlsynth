@@ -1,0 +1,79 @@
+# The Monte Carlo Study in Detail {#sec-app-mc}
+
+## Harness
+
+The study is `mc/mc.py` beside the paper's source, run with every library's thread count set to
+one, one process per core. Panel $r$ of process $d$ is drawn from NumPy's
+`default_rng([20261219, crc32(d), r])`, so every panel can be redrawn alone. Each panel is designed
+five ways (@sec-mc), and every group of a design is oriented by its own fair coin from the
+same stream. The augmented test's sign patterns are drawn with seed 1 and the design-based test's
+with seed 0; both enumerate all $2^K$ patterns up to $K=14$ and draw 19,999 beyond, with the
+observed pattern included. Under each scenario, null ($\tau=0$), fixed effect ($\tau=1$, or 5 under
+the multiplicative process) and planned MDE, the effect is added to every treated geo in each of
+the $P=8$ test weeks. `mc/summarize.py` turns the records, one line per panel and design, into the
+tables. At $N=50$ one panel takes about three to four seconds on one core, all five designs and all three
+scenarios included; every $Q=2$ design at both sizes was proved optimal.
+
+## Trends Removed
+
+`diag/season_trend.py` beside the paper's source redraws panels 0 to 149 of the seasonal process
+with each geo's trend $b_g$ multiplied by $k$, for $k=1$ (the study's process) and $k=0$, and
+designs each panel three ways (random pairs and the trajectory objective at $Q=1$ and $Q=2$). The
+random draws are the same at both values of $k$, so the random pairs and the coins are too; the
+trajectory designs are chosen anew on each panel.
+
+The augmented estimate with its trend term does not change when a linear trend is added to every
+geo. The aggregates gain trends, $\mathbf{y}^T + \beta_T\mathbf{t}$ and $\mathbf{y}^C + \beta_C\mathbf{t}$,
+so the regressors of @eq-adid become $[\mathbf{1},\ \mathbf{y}^C + \beta_C\mathbf{t},\ \mathbf{t}]$,
+which span the same column space as $\mathbf{R}$, and the response gains $\beta_T\mathbf{t}$, which
+lies in it. The fit becomes $\hat{\boldsymbol\beta} + (0,\ 0,\ \beta_T - \hat\delta_2\beta_C)^\top$,
+the fitted values gain $\beta_T\mathbf{t}$ in every period, as the treated aggregate does, and the
+residual vector, and with it $\hat\tau$, is unchanged. The same holds under every sign
+pattern, so the sign-flip test does not change either. On random pairs, whose design does not depend
+on the outcomes, the augmented estimate's error is 0.930 at both values of $k$. On the trajectory
+designs it differs only because the designs do.
+
+| $k$ | Design | Design SD | RMSE DiD | RMSE ADiD |
+|---|---|---|---|---|
+| 1 | Random pairs | 0.916 | 0.916 | 0.930 |
+| 1 | Trajectory, $Q=1$ | 0.573 | 0.599 | 0.400 |
+| 1 | Trajectory, $Q=2$ | 0.525 | 0.461 | 0.266 |
+| 0 | Random pairs | 0.808 | 0.809 | 0.930 |
+| 0 | Trajectory, $Q=1$ | 0.182 | 0.200 | 0.328 |
+| 0 | Trajectory, $Q=2$ | 0.134 | 0.130 | 0.223 |
+
+: The seasonal process with and without each geo's trend, 150 panels. {#tbl-trend}
+
+## A Small Arm: $N = 20$
+
+Tables \ref{tab:mc-precision-n20} to \ref{tab:mc-power-n20} give the results at $N=20$, 400 panels
+per process, with the same processes, designs and estimators as the main study.
+
+\input{mc/tab_precision_n20.tex}
+\input{mc/tab_inference_n20.tex}
+\input{mc/tab_power_n20.tex}
+
+*Precision* (Table \ref{tab:mc-precision-n20}) is ordered as at $N=50$. The trajectory design's
+design SD is 0.55, 0.55, 0.66 and 0.67 times that of random pairs at $Q=1$ and 0.30, 0.31, 0.61
+and 0.30 times at $Q=2$; the totals designs are 0.99 to 1.13 times random pairs under the
+difference-in-differences estimator and cut the totals estimator's error from 54--60 to 25--28 at
+$Q=1$ and 13--15 at $Q=2$.
+
+*Few groups.* The trajectory objective at $Q=2$ chose five groups of four geos in every panel of
+the first three processes and in 319 of 400 under the multiplicative one (Remark \ref{rem:weights}).
+With five groups the design-based sign-flip test cannot reject at the 5% level: its statistic is
+symmetric under flipping every coin, so its p-value is at least $2/2^5 = 0.0625$. It rejected in
+0 to 0.3% of panels under the null and, outside the multiplicative process, never at the fixed
+effect, and its interval covered in 99.8% to 100%. PANGEO's power analysis reported each of these
+designs as undetectable at design time, before any outcome was seen (@sec-power): all 1,200 panels
+of the first three processes and 319 of the multiplicative one. The augmented estimate's test,
+whose statistic is not symmetric under a global flip because $\delta_2$ is refitted, can reach
+$p = 1/32$; it kept its size (3.0% to 5.2%) and had the highest power of any design, 0.68, 0.58,
+0.22 and 0.76, against 0.22, 0.28, 0.07 and 0.12 for random pairs. The totals design at $Q=2$
+chose between five and six groups, and its plan was undetectable in 172 to 188 of 400 panels per
+process.
+
+For small arms the lesson is a trade-off: merging geos into supergeos lowers the variance of the
+estimate and lowers the number of randomization units, and below $2/\alpha$ sign patterns the
+design-based test has no power at any effect. The design-time power analysis detects this, and at $N=20$ the choice of $Q$
+should be made with it.

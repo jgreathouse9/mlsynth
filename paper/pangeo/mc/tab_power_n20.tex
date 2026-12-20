@@ -1,0 +1,38 @@
+\begin{table}[!tbp]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Power. Columns 2--3: rejection rates of the two sign-flip tests at a fixed effect (1, or 5 under the multiplicative process). Columns 4--7: the design-time analysis of Section~\ref{sec-power}: the median planned MDE, the ratio of the planned standard error (root mean square over panels) to the design SD of Table~\ref{tab:mc-precision-n20}, and the rejection rate of the design-based test when the effect equals the design's own planned MDE (target 0.80), with the augmented DiD test beside it.}
+\label{tab:mc-power-n20}
+\begin{tabular}{lrrrrrr}
+\toprule
+Design & Power ADiD & Power DiD & MDE & SE ratio & At MDE, DiD & At MDE, ADiD \\
+\midrule
+\multicolumn{7}{l}{\textit{Stationary factors}} \\
+\quad Random pairs & 0.217 & 0.333 & -- & -- & -- & -- \\
+\quad Totals, $Q=1$ & 0.237 & 0.350 & 1.998 & 0.89 & 0.690 & 0.372 \\
+\quad Totals, $Q=2$ & 0.172 & 0.110 & 3.063 & 0.93 & 0.641 & 0.399 \\
+\quad Trajectory, $Q=1$ & 0.575 & 0.640 & 1.325 & 1.11 & 0.787 & 0.743 \\
+\quad Trajectory, $Q=2$ & 0.675 & 0.000 & -- & -- & -- & -- \\
+\midrule
+\multicolumn{7}{l}{\textit{Random-walk factors}} \\
+\quad Random pairs & 0.282 & 0.158 & -- & -- & -- & -- \\
+\quad Totals, $Q=1$ & 0.270 & 0.175 & 2.220 & 0.57 & 0.427 & 0.568 \\
+\quad Totals, $Q=2$ & 0.182 & 0.043 & 3.213 & 0.57 & 0.453 & 0.561 \\
+\quad Trajectory, $Q=1$ & 0.520 & 0.357 & 1.558 & 0.74 & 0.547 & 0.755 \\
+\quad Trajectory, $Q=2$ & 0.580 & 0.000 & -- & -- & -- & -- \\
+\midrule
+\multicolumn{7}{l}{\textit{Seasonal phases}} \\
+\quad Random pairs & 0.070 & 0.105 & -- & -- & -- & -- \\
+\quad Totals, $Q=1$ & 0.090 & 0.070 & 6.798 & 1.55 & 0.988 & 0.333 \\
+\quad Totals, $Q=2$ & 0.062 & 0.030 & 10.793 & 1.61 & 0.969 & 0.355 \\
+\quad Trajectory, $Q=1$ & 0.188 & 0.125 & 4.225 & 1.46 & 0.955 & 0.990 \\
+\quad Trajectory, $Q=2$ & 0.220 & 0.000 & -- & -- & -- & -- \\
+\midrule
+\multicolumn{7}{l}{\textit{Multiplicative}} \\
+\quad Random pairs & 0.117 & 0.677 & -- & -- & -- & -- \\
+\quad Totals, $Q=1$ & 0.215 & 0.685 & 3.709 & 0.83 & 0.635 & 0.195 \\
+\quad Totals, $Q=2$ & 0.147 & 0.278 & 6.000 & 1.04 & 0.598 & 0.137 \\
+\quad Trajectory, $Q=1$ & 0.613 & 0.892 & 2.321 & 1.06 & 0.700 & 0.440 \\
+\quad Trajectory, $Q=2$ & 0.760 & 0.172 & 1.641 & 1.38 & 0.642 & 0.593 \\
+\bottomrule
+\end{tabular}
+\end{table}

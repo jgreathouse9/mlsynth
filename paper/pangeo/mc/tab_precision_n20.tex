@@ -1,0 +1,38 @@
+\begin{table}[!tbp]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Precision of each design, 400 panels per process, $N=20$, $T_0=52$, $P=8$. Design SD is $\sqrt{\E\Var(\hat\tau\mid \mathbf{Z})}$ from Eq.~\eqref{eq-var}, exact over the coins and averaged over panels; the last three columns are root mean squared errors of the design-based DiD, the augmented DiD and the totals ratio estimator. Ratio is the design SD over that of random pairs.}
+\label{tab:mc-precision-n20}
+\begin{tabular}{lrrrrrr}
+\toprule
+Design & Groups & Design SD & Ratio & RMSE DiD & RMSE ADiD & RMSE totals \\
+\midrule
+\multicolumn{7}{l}{\textit{Stationary factors}} \\
+\quad Random pairs & 10.0 & 0.803 & 1.00 & 0.800 & 0.575 & 59.91 \\
+\quad Totals, $Q=1$ & 10.0 & 0.822 & 1.02 & 0.796 & 0.539 & 28.20 \\
+\quad Totals, $Q=2$ & 5.6 & 0.822 & 1.02 & 0.779 & 0.615 & 15.10 \\
+\quad Trajectory, $Q=1$ & 10.0 & 0.442 & 0.55 & 0.455 & 0.402 & 57.39 \\
+\quad Trajectory, $Q=2$ & 5.0 & 0.240 & 0.30 & 0.237 & 0.248 & 59.10 \\
+\midrule
+\multicolumn{7}{l}{\textit{Random-walk factors}} \\
+\quad Random pairs & 10.0 & 1.526 & 1.00 & 1.588 & 0.683 & 54.45 \\
+\quad Totals, $Q=1$ & 10.0 & 1.507 & 0.99 & 1.500 & 0.635 & 25.01 \\
+\quad Totals, $Q=2$ & 5.5 & 1.557 & 1.02 & 1.569 & 0.708 & 13.07 \\
+\quad Trajectory, $Q=1$ & 10.0 & 0.833 & 0.55 & 0.756 & 0.509 & 56.13 \\
+\quad Trajectory, $Q=2$ & 5.0 & 0.477 & 0.31 & 0.514 & 0.355 & 54.42 \\
+\midrule
+\multicolumn{7}{l}{\textit{Seasonal phases}} \\
+\quad Random pairs & 10.0 & 1.443 & 1.00 & 1.505 & 1.471 & 58.47 \\
+\quad Totals, $Q=1$ & 10.0 & 1.422 & 0.99 & 1.346 & 1.439 & 25.48 \\
+\quad Totals, $Q=2$ & 5.6 & 1.458 & 1.01 & 1.439 & 1.534 & 13.37 \\
+\quad Trajectory, $Q=1$ & 10.0 & 0.953 & 0.66 & 0.886 & 0.725 & 55.44 \\
+\quad Trajectory, $Q=2$ & 5.0 & 0.882 & 0.61 & 0.896 & 0.521 & 55.43 \\
+\midrule
+\multicolumn{7}{l}{\textit{Multiplicative}} \\
+\quad Random pairs & 10.0 & 2.352 & 1.00 & 2.286 & 1.562 & 56.73 \\
+\quad Totals, $Q=1$ & 10.0 & 2.350 & 1.00 & 2.343 & 1.382 & 25.64 \\
+\quad Totals, $Q=2$ & 5.5 & 2.649 & 1.13 & 2.805 & 1.825 & 13.85 \\
+\quad Trajectory, $Q=1$ & 10.0 & 1.565 & 0.67 & 1.611 & 1.121 & 45.38 \\
+\quad Trajectory, $Q=2$ & 5.2 & 0.709 & 0.30 & 0.714 & 0.620 & 59.71 \\
+\bottomrule
+\end{tabular}
+\end{table}
