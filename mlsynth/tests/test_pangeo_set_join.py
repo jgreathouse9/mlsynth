@@ -382,6 +382,24 @@ def test_every_group_at_its_own_threshold_is_collected(kind):
             assert columns.column_index(tuple(int(x) for x in rows[i] if x >= 0), n) in set(got[5].tolist())
 
 
+@settings(max_examples=40, deadline=None)
+@given(kind=st.sampled_from(("benign",) + ILL), thr=st.floats(-10.0, 10.0), sigma=st.floats(0.0, 10.0),
+       scale=st.floats(1e-3, 1e3), seed=st.integers(0, 1000))
+def test_each_margin_covers_every_error_its_derivation_names(kind, thr, sigma, scale, seed):
+    """The collection's margin holds a split's forward error, the scorer's error (its lower bound below the exact
+    cost) and the reduced cost's rounding; pricing's the larger of the two coordinate errors and the scorer's. The
+    exact-arithmetic tests show each term bounds its error; this one, that each is charged."""
+    n, Q = 8, 2
+    Y = _panel(6, n, T=16) if kind == "benign" else _ill(kind, 6, n)
+    sc = streamed.Scorer(np.arange(n), Y, Q)
+    b = sc.join().bounds
+    pi = np.random.default_rng(seed).normal(size=n) * b.cmax
+    Pi = float(np.sort(np.abs(pi))[::-1][:2 * Q].sum())
+    e_rc = 5.01 * sc.gwidth * (b.cmax + sigma + Pi)
+    assert b.collect(thr, sigma, pi, sc.gwidth) >= b.f_fwd + b.w_sc + e_rc
+    assert b.price(sigma, pi, scale, 1e-9, thr, thr) >= max(b.f_fwd, b.f_rev) + b.w_sc
+
+
 def test_the_margin_grows_with_the_rounding_of_the_data_not_with_its_spread():
     """A shared path of size 1e8 cancels in the coordinates and multiplies the rounding of the centring, so the
     margin grows a thousandfold and more while the costs stay as they were. A level of 1e9 is removed from each row
