@@ -624,21 +624,25 @@ def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch):
 
 
 
-def test_places_that_all_share_one_slot_give_the_same_collection(monkeypatch):
+@pytest.mark.parametrize("p, thr, sizes", [(0.0, 1e12, (2, 3, 4, 5, 6)), (1e3, -3e3, (4, 5, 6))])
+def test_places_that_all_share_one_slot_give_the_same_collection(monkeypatch, p, thr, sizes):
     """With every place sent to the hash set's first slot, each probe walks the run of slots before it, in the walk,
     after a growth and in a rehash, and the walk holds every group once all the same (the Python bodies, where the
-    slot can be replaced)."""
+    slot can be replaced). At duals of 1e3 a market and a threshold of -3e3 only groups of four or more pass, so the
+    first group held is one the walk meets again through another split."""
     n, Q = 9, 3
     sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
-    want = set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
+    pi = np.full(n, p)
+    want = set_join.collect(sc.join(), sc, pi, 0.0, thr, limit=10 ** 9)
     for name in ("_join", "_merge", "_place", "_rows", "_pointbox", "_boxgap", "_overlap", "_rehash", "_grow"):
         monkeypatch.setattr(set_join, name, getattr(set_join, name).py_func)
     monkeypatch.setattr(set_join, "_slot", lambda key, mask: 0)
     monkeypatch.setattr(set_join, "FIRST_CAP", 1)
-    got = set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
-    assert got[0].shape[0] == len(_groups(n, Q))
+    got = set_join.collect(sc.join(), sc, pi, 0.0, thr, limit=10 ** 9)
+    assert got[0].shape[0] == sum(len(list(itertools.combinations(range(n), m))) for m in sizes)
     for a, b in zip(want, got):
         assert a.dtype == b.dtype and np.array_equal(a, b)
+
 
 # ---------------------------------------------------------------- sharing with the side-means start
 
