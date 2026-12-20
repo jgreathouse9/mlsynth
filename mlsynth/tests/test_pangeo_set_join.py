@@ -588,7 +588,8 @@ def test_a_group_met_again_after_the_buffers_grow_is_held_once(monkeypatch, firs
 
 def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch):
     """Every kernel's Python body gives its compiled answer, on queries that reach each branch: duals of both signs,
-    thresholds below zero, three trees, groups found through more than one split."""
+    thresholds below zero, three trees, groups found through more than one split, buffers that grow, a probe that
+    collides and a join past its limit."""
     n, Q = 9, 3
     Y = _panel(11, n)
     sc = streamed.Scorer(np.arange(n), Y, Q)
@@ -600,6 +601,10 @@ def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch):
         out = ()
         for pi, sigma, thr in ((root.pi, root.sigma, 0.3), (mixed, 0.0, -0.5), (mixed, 0.2, 1.0)):
             out += set_join.collect(geo, sc, pi, sigma, thr)
+        with monkeypatch.context() as m:       # buffers of one group, every split passing: growth and collisions
+            m.setattr(set_join, "FIRST_CAP", 1)
+            out += set_join.collect(geo, sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
+            out += (set_join.collect(geo, sc, np.zeros(n), 0.0, 1e12, limit=5),)
         with monkeypatch.context() as m:       # a walk margin wide enough to admit values above the bar
             m.setattr(set_join.Bounds, "price", lambda self, *a: 10.0)
             out += (set_join.price(geo, sc, np.zeros(n), 0.0, 1.0, 30, 0.0, 0),)
@@ -617,6 +622,23 @@ def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch):
     for a, b in zip(compiled, run()):
         assert np.array_equal(np.asarray(a), np.asarray(b))
 
+
+
+def test_places_that_all_share_one_slot_give_the_same_collection(monkeypatch):
+    """With every place sent to the hash set's first slot, each probe walks the run of slots before it, in the walk,
+    after a growth and in a rehash, and the walk holds every group once all the same (the Python bodies, where the
+    slot can be replaced)."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    want = set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
+    for name in ("_join", "_merge", "_place", "_rows", "_pointbox", "_boxgap", "_overlap", "_rehash", "_grow"):
+        monkeypatch.setattr(set_join, name, getattr(set_join, name).py_func)
+    monkeypatch.setattr(set_join, "_slot", lambda key, mask: 0)
+    monkeypatch.setattr(set_join, "FIRST_CAP", 1)
+    got = set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
+    assert got[0].shape[0] == len(_groups(n, Q))
+    for a, b in zip(want, got):
+        assert a.dtype == b.dtype and np.array_equal(a, b)
 
 # ---------------------------------------------------------------- sharing with the side-means start
 

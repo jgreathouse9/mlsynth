@@ -38509,6 +38509,24 @@ timeout = 900.0
   models = "the hash set rebuilt empty when the buffers double, so a group met before the growth is held again"
 
   [[target.mutant]]
+  id = "the-probe-stops-at-a-taken-slot"
+  find = "                        while tab[h] >= 0 and tab[h] != pl:\n                            h = (h + 1) & mask\n"
+  replace = ""
+  models = "the walk's probe takes the first slot of a place, so a place sharing it overwrites the one held there and that group is held again"
+
+  [[target.mutant]]
+  id = "a-rehash-overwrites-a-taken-slot"
+  find = "        while tab[h] >= 0:\n            h = (h + 1) & mask\n        tab[h] = oi[i]\n"
+  replace = "        tab[h] = oi[i]\n"
+  models = "the grown set built without probing, so places sharing a slot keep only the last and the others are held again"
+
+  [[target.mutant]]
+  id = "a-grown-set-overwrites-a-taken-slot"
+  find = "                            h = _slot(pl, mask)\n                            while tab[h] >= 0:\n                                h = (h + 1) & mask\n"
+  replace = "                            h = _slot(pl, mask)\n"
+  models = "the place met at a growth written to its first slot in the grown set, over a place already held there"
+
+  [[target.mutant]]
   id = "the-join-answers-one-group-past-its-limit"
   find = "            if nout > limit:\n"
   replace = "            if nout > limit + 1:\n"
