@@ -1034,6 +1034,68 @@ The order, agreed on 2026-12-19, each item under the bar above:
 3. The cost of a node last: a constant factor where the proof finishes, and the
    same gap sooner where it stops.
 
+The set join (item 1's fixed costs, on `claude/pangeo-geometric-pricing`,
+2026-12-20). Under `ss_res` with plain means, a split's cost is the squared
+distance between its halves' mean rows, so at duals (pi, sigma) a group has
+rigorous reduced cost at most theta exactly when one of its splits has
+||m_A - m_B||^2 <= theta + sigma + pi(A) + pi(B). Every streamed pass of the
+root LP, the cutoff and the survivors asks for the groups below such a line, so
+each is a range join over the sets of 1 to Q markets under a power distance:
+36,050 sets at 60 markets against 56,048,997 groups. `set_join.py` keeps one k-d
+tree per set size (the side-means start's, built once), walks pairs of nodes and
+skips a pair whose boxes lie beyond the line (Gray and Moore 2001), holds each
+group once however many of its splits reach the line, and scores it with the
+pass's own kernel, so the root LP, its bound, the cutoff's counts and the
+survivors are the pass's bit for bit. Its line carries a margin that bounds
+every rounding from the panel to the comparison (invariant 9), checked against
+exact rational arithmetic on panels with a shared factor of 1e8, a level of 1e9,
+markets parallel to 1e-7 and mixed sizes; the heuristic margin of the first
+prototype (1e-9 relative) lost every group at its own threshold on three of
+those panels. The seed pass's largest cost is the largest pair's: a group of
+m >= 3 markets costs at most 3/4 of its largest pair (the mean over a shape's
+splits is m / (2pq) of the mean pairwise cost, Cochran Theorem 2.2), checked
+against the margin before it is used. Past 2^24 groups (under 1.4 GB) the join
+stops at the first group over, and the pass runs.
+
+The first build compared its limit to the splits the walk emitted, not the
+groups, forgot a join that did not answer, and walked the trees a second time
+when its buffers filled. Where a cutoff's groups pass through many of their
+splits, a collection that fit the limit was walked three times and then handed
+to the pass, and the build ran slower than the prototype it came from; the
+survivors also counted again what the cutoff had counted, which main does too
+(fixed on `claude/pangeo-survivors-count-once`). On random walk seed 1 with
+noise 0.6, whose cutoff keeps 5,112,692 groups, the one walk takes 13.1 s
+against the two walks' 21.3 s.
+
+Measured on the nine panels above and two first solves on an empty numba cache,
+the full fit with one thread for every library, each arm alone on its core,
+main against the branch, the same designs, bounds, gaps and node counts on every
+panel:
+
+| panel | main | set join |
+| --- | --- | --- |
+| random walk, seed 0 | 248.9 s | 109.5 s |
+| random walk, seed 1 | 379.8 s | 236.9 s |
+| random walk, seed 2 | 289.6 s | 144.4 s |
+| AR(1), seed 0 | 160.2 s | 21.8 s |
+| AR(1), seed 1 | 233.7 s | 112.5 s |
+| AR(1), seed 2 | 371.5 s | 230.3 s |
+| planted, seed 0 | 299.8 s | 169.5 s |
+| planted, seed 1 | 384.4 s | 252.0 s |
+| planted, seed 2 | 351.2 s | 221.9 s |
+| AR(1), seed 0, empty cache | 181.5 s | 40.6 s |
+
+The root LP alone at 70 markets, Q = 3: 3.6 s against 289.6 s (random walk,
+seed 0) and 2.6 s against 255.6 s (AR(1), seed 0), the same duals, bound, LP
+value, rounds, pool and primal.
+
+Where it does not apply yet: period weights, covariates, unit weights other
+than one, borders and spend gap run the pass. Under period weights and unit
+weights the cost is still a distance between weighted means, so the identity
+holds with weighted coordinates; borders and spend gap give a group that cannot
+split the blocked cost, which a join over pairs does not see. The proof's tree
+is untouched, so the panels that stop at their budget gain only the fixed costs.
+
 ### Note for phases 2 and 3: the trajectory cost through a Gram matrix
 
 A group's trajectory cost, the squared distance between its halves' mean paths
