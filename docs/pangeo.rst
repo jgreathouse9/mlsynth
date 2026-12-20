@@ -1139,6 +1139,26 @@ the MIPs solved, and the seconds spent scoring, on the LP and in the MIPs. An
 arm with more than 20 million admissible pairs is designed by the clustering
 heuristic instead, with a warning (see Forming the supergeos).
 
+Each report also carries ``prune_counts``
+(:class:`~mlsynth.utils.pangeo_helpers.structures.PruneCounts`): for each stage
+that ran the volume tree (the proof, POPMUSIC on the proof's start, POPMUSIC
+on a capped proof's design, and the certificate), what each of the tree's
+rules cut, depth by depth. A partial design the tree reaches is counted once,
+under the first rule that ends it: it completes a design; the covered-set
+table rules it out (an earlier partial design covered the same markets in as
+many groups for no more); the path budget rules it out; no candidate group is
+left for it; its Lagrangian bound reaches the incumbent at its parent's
+multipliers, before any volume step, or after the steps; reduced-cost fixing
+leaves a market that no candidate group covers; or it branches. The groups are
+counted as well: those the path budget drops from a node's list and those
+reduced-cost fixing drops at a node. ``columns_scored`` and ``columns_solved``
+count the groups the root bound rules out before any tree, so together the
+counts show where in the solve each rule prunes and how early.
+``TreeCounts.shares()`` gives each rule's share of the partial designs it
+was tested on. The rules overlap, so a rule's count is the partial designs
+it settled first; what the tree places without a rule is measured by turning
+that rule off.
+
 Per-pair objectives
 ^^^^^^^^^^^^^^^^^^^^
 

@@ -442,3 +442,160 @@ def replay_tree(pool, root, keep, k, best_up, T, fix, node_limit=BIG, work_limit
     except _Stop:
         stopped = True
     return stopped, s["best"], sorted(int(j) for j in s["design"]), s["nodes"], s["work"]
+
+
+#: The prune counts' columns by name, as ``vtree.search`` reports them in ``counts`` (``vtree.COUNT_NAMES``): what
+#: became of each node, by the first rule that settled it, then the groups each list and bound dealt with.
+COUNT_NAMES = ("designs", "short_covers", "table", "budget", "empty", "at_parent", "after_steps", "stranded",
+               "branched", "listed", "ruled_out", "open", "fixed")
+
+
+def count_tree(pool, root, keep, k, best_up, T, fix, table=True, budget=None, node_limit=BIG, rules=None):
+    """The volume tree's search depth first in Python, as ``replay_tree`` runs it, with the covered-set table
+    (``table``, held in a dict with no capacity limit) and the path budget (``budget``: a pair of one reduced cost a
+    pool row and a base, or None), tallying by depth each node under the rule that settled it and the groups each
+    rule removed. Returns (stopped, best, sorted design positions, nodes, work, counts), ``counts`` a dict from each
+    of ``COUNT_NAMES`` to one count a depth, the root's first.
+
+    A node is counted at its depth, a group placed at depth d making a node at depth d + 1, under the first of these
+    that holds, in the order the tree tests them: the group covers the units left (``designs``, or ``short_covers``
+    when the design would have fewer than k groups); the covered-set table rules it out (``table``); the path budget
+    rules it out (``budget``); no group is left for its list (``empty``); its bound prunes it at the multipliers it
+    starts from (``at_parent``) or after volume steps (``after_steps``); a unit left is held by no open group after
+    fixing (``stranded``); or it branches (``branched``). The groups: ``listed`` those scanned for a node's list (the
+    parent's open groups), ``ruled_out`` those of them the path budget dropped, tested before the unit clash,
+    ``open`` those open when a node is bounded and ``fixed`` those its reduced-cost fixing dropped."""
+    rules = library_rules() if rules is None else rules
+    keep = np.asarray(keep, dtype=np.int64)
+    n = int(pool.unit_indices.size)
+    mem = np.ascontiguousarray(pool.members[keep], dtype=np.int64)
+    clo = np.ascontiguousarray(pool.cost_lo[keep], dtype=float)
+    cup = np.ascontiguousarray(pool.cost_up[keep], dtype=float)
+    C, W = mem.shape
+    Wd = vtree._words(n)
+    gm = vtree._group_masks(mem, Wd)
+    pib, xt, xbar = np.empty(n), np.empty(C), np.empty(C)
+    v, r0, r1, pit, pf = np.empty(n), np.empty(n), np.empty(n), np.empty(n), np.empty(n)
+    rcv, act, rcl = np.empty(C), np.empty(C, dtype=np.int64), np.empty(C)
+    counts = {name: np.zeros(n // 2 + 3, dtype=np.int64) for name in COUNT_NAMES}
+    rcp, Lr = None, 0.0
+    if budget is not None:
+        rcp, Lr = np.maximum(np.asarray(budget[0], dtype=float)[keep], 0.0), float(budget[1])
+    seen = {}
+    s = dict(nodes=0, work=0, best=float(best_up), design=[], lowest=np.inf)
+    s["tgt"] = cover.gap_target(s["best"], 0.0, 0.0)
+
+    def has(m, u):
+        return bool((int(m[u >> 6]) >> (u & 63)) & 1)
+
+    def node(d, opn, unc, pin, s_in, flo, fab, fup, fua, rs, chosen):
+        kk = k - d if k > d else 0
+        f_lo = vtree._low(flo, fab, d)
+        target = s["tgt"] - f_lo
+        no = opn.size
+        counts["open"][d] += no
+        s_out, steps, priced = dense_volume(mem, clo, opn, 0, no, unc, n, kk, pin, s_in, target, T, pib, xt, xbar,
+                                            v, r0, r1, pit, rcv, act, pf, float(vtree.PRICING_KAPPA),
+                                            float(rules[0]), float(rules[1]), float(rules[2]), int(rules[3]))
+        s["work"] += int(priced)
+        L = vtree._bound_at(mem, clo, opn, 0, no, pib, s_out, unc, n, kk, rcl)
+        s["work"] += no
+        tot = L + f_lo
+        tot = tot - (vtree._gam(2) * abs(tot) + vtree._ETA)
+        if tot >= s["tgt"]:
+            counts["at_parent" if steps == 0 else "after_steps"][d] += 1
+            return
+        pis, sig = pib.copy(), s_out
+        if fix:
+            kept = []
+            for i in range(no):
+                lo = rcl[i]
+                if lo > 0.0:
+                    tj = L + lo + f_lo
+                    tj = tj - (vtree._gam(3) * (abs(L) + lo + abs(f_lo)) + vtree._ETA)
+                    if tj >= s["tgt"]:
+                        continue
+                kept.append(opn[i])
+            counts["fixed"][d] += no - len(kept)
+            opn = np.asarray(kept, dtype=np.int64)
+        cnt = np.zeros(n, dtype=np.int64)
+        for j in opn:
+            for u in mem[j]:
+                if u >= 0:
+                    cnt[u] += 1
+        g0, cmin = -1, C + 1
+        for u in range(n):
+            if has(unc, u) and cnt[u] < cmin:
+                cmin, g0 = cnt[u], u
+        if cmin == 0:
+            counts["stranded"][d] += 1
+            return
+        counts["branched"][d] += 1
+        cands = [j for j in opn if has(gm[j], g0)]
+        keys = []
+        for j in cands:
+            rcj = clo[j]
+            for u in mem[j]:
+                if u >= 0:
+                    rcj -= pis[u]
+            keys.append(rcj)
+        order = np.argsort(np.asarray(keys, dtype=float), kind="mergesort")
+        for a in (cands[i] for i in order):
+            if s["nodes"] >= node_limit:
+                raise _Stop
+            s["nodes"] += 1
+            kid = unc & ~gm[a]
+            if not kid.any():
+                if d + 1 >= k:
+                    counts["designs"][d + 1] += 1
+                    picked = chosen + [a]
+                    us = sum(cup[e] for e in picked)
+                    ua = sum(abs(cup[e]) for e in picked)
+                    ls = sum(clo[e] for e in picked)
+                    la = sum(abs(clo[e]) for e in picked)
+                    s["lowest"] = min(s["lowest"], vtree._low(ls, la, d + 1))
+                    up = vtree._up(us, ua, d + 1)
+                    if up < s["best"]:
+                        s["best"] = up
+                        s["tgt"] = cover.gap_target(up, 0.0, 0.0)
+                        s["design"] = picked
+                else:
+                    counts["short_covers"][d + 1] += 1
+                continue
+            us, ua = fup + cup[a], fua + abs(cup[a])
+            if table:
+                key = (kid.tobytes(), d + 1)
+                if key in seen:
+                    if seen[key] <= vtree._low(flo + clo[a], fab + abs(clo[a]), d + 1):
+                        counts["table"][d + 1] += 1
+                        continue
+                    seen[key] = min(seen[key], vtree._up(us, ua, d + 1))
+                else:
+                    seen[key] = vtree._up(us, ua, d + 1)
+            rnew = 0.0
+            if rcp is not None:
+                rnew = rs + rcp[a]
+                if vtree._budget_low(Lr, rnew, d + 1) >= s["tgt"]:
+                    counts["budget"][d + 1] += 1
+                    continue
+            s["work"] += opn.size
+            counts["listed"][d + 1] += opn.size
+            fits = [j for j in opn if not (gm[j] & gm[a]).any()]
+            if rcp is not None:
+                thr = vtree._budget_cut(s["tgt"], Lr, rnew, d + 1)
+                counts["ruled_out"][d + 1] += sum(1 for j in opn if not rcp[j] < thr)
+                fits = [j for j in fits if rcp[j] < thr]
+            if not fits:
+                counts["empty"][d + 1] += 1
+                continue
+            node(d + 1, np.asarray(fits, dtype=np.int64), kid, pis, sig, flo + clo[a], fab + abs(clo[a]), us, ua,
+                 rnew, chosen + [a])
+
+    unc0 = vtree._mask_of(np.arange(n), Wd)
+    pi0 = np.ascontiguousarray(root.pi, dtype=float)
+    stopped = False
+    try:
+        node(0, np.arange(C, dtype=np.int64), unc0, pi0, float(max(root.sigma, 0.0)), 0.0, 0.0, 0.0, 0.0, 0.0, [])
+    except _Stop:
+        stopped = True
+    return stopped, s["best"], sorted(int(j) for j in s["design"]), s["nodes"], s["work"], counts

@@ -285,6 +285,9 @@ class CoverSearch:
         For the volume tree (:func:`.vtree.search`), its work in group visits: the groups each bounded node's volume
         step priced and its bound pass read, and the open groups scanned to build each child's list. 0 for any
         other search.
+    counts : np.ndarray or None
+        For the volume tree, its prune counts (:mod:`.vtree`, Prune counts): a row a depth and a column each of
+        :data:`.vtree.COUNT_NAMES`. None for any other search, and when no tree ran.
     """
 
     status: str
@@ -294,6 +297,7 @@ class CoverSearch:
     nodes: int
     stage: Optional[str] = None
     work: int = 0
+    counts: Optional[np.ndarray] = None
 
 
 @njit(cache=_CACHE, inline="always")
