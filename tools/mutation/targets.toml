@@ -38720,8 +38720,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-prefilter-has-no-rounding-margin"
-  find = "        if r - mbar >= lim + g * (abs(r) + mbar + abs(lim)):\n            continue\n        full += 1\n"
-  replace = "        if r - mbar >= lim:\n            continue\n        full += 1\n"
+  find = "            if r - mbar >= lim + g * (abs(r) + mbar + abs(lim)):\n                continue\n            full += 1\n"
+  replace = "            if r - mbar >= lim:\n                continue\n            full += 1\n"
   models = "the prefilter's test without its rounding margin, so a group whose doubles end below the threshold while its exact reduced cost does not is skipped, and the pass no longer returns what the pass without the test returns"
 
   [[target.mutant]]
@@ -38732,20 +38732,68 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-prefilter-is-off"
-  find = "        if r - mbar >= lim + g * (abs(r) + mbar + abs(lim)):\n            continue\n"
-  replace = "        if False:\n            continue\n"
+  find = "            if r - mbar >= lim + g * (abs(r) + mbar + abs(lim)):\n                continue\n"
+  replace = "            if False:\n                continue\n"
   models = "the prefilter switched off: the pass returns the same groups and sums every group's cut duals, a cost the count of groups priced in full reports"
 
   [[target.mutant]]
   id = "the-cut-duals-bound-is-the-largest"
-  find = "    return math.fsum(mu.tolist()), 5.0 * columns._gamma(mu.size + 5)\n"
-  replace = "    return (float(mu.max()) if mu.size else 0.0), 5.0 * columns._gamma(mu.size + 5)\n"
+  find = "    return math.fsum(mu.tolist()), _prefilter_slack(mu.size)\n"
+  replace = "    return (float(mu.max()) if mu.size else 0.0), _prefilter_slack(mu.size)\n"
   models = "the prefilter's bound on the duals a group can meet taken as the largest dual, not their sum, so a group meeting several cuts is skipped though they bring it below the threshold"
 
   [[target.mutant]]
+  id = "the-scan-passes-a-word-holding-a-live-group"
+  find = "        if b < flags.size and flags[b] == _EIGHT_SKIPPED:\n"
+  replace = "        if b < flags.size and flags[b] != 0:\n"
+  models = "a word of eight skip flags passed when any of its groups is skipped, not all eight, so the live groups beside a skipped one are never priced"
+
+  [[target.mutant]]
+  id = "the-scan-drops-the-tail"
+  find = "    for b in range((n + 7) // 8):\n"
+  replace = "    for b in range(n // 8):\n"
+  models = "the groups past the last whole word of eight flags never priced"
+
+  [[target.mutant]]
+  id = "the-skipped-word-is-one-flag"
+  find = "_EIGHT_SKIPPED = np.uint64(0x0101010101010101)\n"
+  replace = "_EIGHT_SKIPPED = np.uint64(0x0000000000000001)\n"
+  models = "the word of eight skipped flags taken as the first flag alone, so a word whose other seven groups are live is passed"
+
+  [[target.mutant]]
+  id = "the-lowest-set-bit-is-the-highest"
+  find = "            return builder.cttz(args[0], _ir.Constant(_ir.IntType(1), 1))\n"
+  replace = "            return builder.ctlz(args[0], _ir.Constant(_ir.IntType(1), 1))\n"
+  models = "the count of leading zeros in place of trailing zeros, so the walk over a parity word reads the cut 63 - c for cut c and subtracts the wrong duals"
+
+  [[target.mutant]]
+  id = "the-prefilter-slack-is-formed-at-every-pass"
+  find = "@functools.lru_cache(maxsize=None)\ndef _prefilter_slack"
+  replace = "@functools.lru_cache(maxsize=0)\ndef _prefilter_slack"
+  models = "the prefilter's slack 5 gamma_{K+5} formed in exact rationals at every pricing pass, 4 microseconds each, a cost that left the cut phase of an easy fit slower than the phase without the prefilter"
+
+  [[target.mutant]]
+  id = "the-words-are-formed-before-any-cut"
+  find = "        if K:\n            gw = group_words(mem, self.n)\n"
+  replace = "        gw = group_words(mem, self.n)\n        if K:\n"
+  models = "each batch of columns worded as it is added, before any cut needs the words: the cost the kept words moved into every column addition, which made the easy fits' column additions 0.07-0.09 ms slower than before the words were kept"
+
+  [[target.mutant]]
+  id = "the-words-formed-at-an-addition-are-not-counted"
+  find = "            self._words.append(gw)\n            self._worded = self.cols.size\n"
+  replace = "            self._words.append(gw)\n"
+  models = "the columns worded at an addition left uncounted, so the next cut words them again and the kept words run past the columns, misaligning every later cut row"
+
+  [[target.mutant]]
+  id = "the-words-formed-at-an-addition-are-dropped"
+  find = "            self._words.append(gw)\n            self._worded = self.cols.size\n"
+  replace = "            self._worded = self.cols.size\n"
+  models = "the words of columns added after a cut counted but not kept, so a later cut reads a word block shorter than the columns and its row misses them"
+
+  [[target.mutant]]
   id = "the-pricing-walks-the-words-from-the-last"
-  find = "        for w in range(W):\n            x = par[w]\n            while x:\n                r = r - mu["
-  replace = "        for w in range(W - 1, -1, -1):\n            x = par[w]\n            while x:\n                r = r - mu["
+  find = "            for w in range(W):\n                x = par[w]\n                while x:\n                    r = r - mu["
+  replace = "            for w in range(W - 1, -1, -1):\n                x = par[w]\n                while x:\n                    r = r - mu["
   models = "the cut duals of a later word subtracted first in the pricing pass, the same sum in another order, so its reduced costs round differently from the pass it replaces"
 
   [[target.mutant]]
@@ -38756,9 +38804,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-master-keeps-only-the-last-words"
-  find = "        self._gw = np.vstack([self._gw, gw])\n"
-  replace = "        self._gw = gw\n"
-  models = "the HiGHS master's kept group words replaced at each addition of columns, so a cut added later reads the parities of the last columns alone and its row is wrong for the others"
+  find = "            self._words = [np.concatenate(self._words)]\n"
+  replace = "            self._words = [self._words[-1]]\n"
+  models = "the HiGHS master's kept group words cut to the last block when the blocks are joined, so a cut added later reads the parities of the last columns alone and its row is wrong for the others"
 
   [[target.mutant]]
   id = "the-cut-words-shift-by-the-cut"

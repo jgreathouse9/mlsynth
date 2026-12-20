@@ -904,7 +904,15 @@ therefore reaches the optimum of :eq:`mip` in three steps
    take below zero enter it; the two steps alternate until neither finds
    anything, at most 20 times. The bound is the Lagrangian bound at the new
    multipliers, by the same weak duality as the root's, with its rounding
-   bounded the same way. The cut program is formed once, when the first stage
+   bounded the same way. A cut's multiplier is never negative, so the cuts
+   can lower a group's reduced cost by at most the sum of their multipliers.
+   The pricing of each round first forms a group's reduced cost without the
+   cut rows; a group for which that, less the sum, still clears the entry
+   threshold by more than the rounding of the terms involved (Rump, 2010,
+   Theorem 2.1) is skipped, and only the groups kept have their parities
+   formed and the cut multipliers subtracted. A skipped group could not have
+   entered, so the rounds return what they would without the test.
+   The cut program is formed once, when the first stage
    asks for it (the start search, POPMUSIC, the proof or the certificate),
    over the groups whose root reduced cost leaves them below that stage's
    incumbent, so its bound holds for every design below that incumbent. A
@@ -921,9 +929,10 @@ therefore reaches the optimum of :eq:`mip` in three steps
    solves took 5.8 s against 913 s, every one proved optimal where
    four had stopped at certified gaps of 9% to 100%, and two of those four
    returned designs 0.03% and 0.41% cheaper. On the other 30 fits the
-   designs were the same and the solves took 5.16 s against 6.56 s with the
+   designs were the same and the solves took 5.85 s against 7.33 s with the
    cuts off, in one process; where cuts form at :math:`Q=2` the phase itself
-   costs 1.5 to 8 ms on a solve that takes 30 to 50 ms without it. On the six
+   costs 1.4 to 8.6 ms of a solve of 30 to 60 ms, 40% to 50% of it in
+   HiGHS's solves of the cut program. On the six
    trajectory panels at :math:`Q=2` (the four 32-geo GeoLift windows and
    seasonal panels of 40 and 60 geos) the cuts closed 3% to 37% of the gap
    between the root bound and the optimum, at a phase of 4 to 18 ms; the

@@ -475,7 +475,81 @@ def test_the_prefilter_prices_only_the_groups_the_cut_duals_can_bring_below_the_
     assert (rows, vals, full) == ([1], [-102.0], 1)
 
 
+@pytest.mark.parametrize("m", [1, 5, 8, 16, 21, 24])
+def test_the_pricing_pass_reads_its_skip_flags_a_word_of_eight_at_a_time(m):
+    """Unit: the pass reads the skip flags eight at a time and passes a word of eight skipped groups in one test,
+    so it must price every live group of a word that holds a skipped one, of a word that holds none, and of the
+    tail past the last whole word (none, three, five or all of the groups). Every live group enters here, with
+    reduced cost -1 - j, and the skipped ones would too: the rows are exactly the live ones, least first."""
+    members = np.zeros((m, 1), dtype=np.int64)
+    cost = -1.0 - np.arange(m, dtype=float)
+    bits = np.zeros((1, 1), dtype=np.uint64)
+    skip = np.ones(m, dtype=bool)
+    skip[7::8] = False  # one live group closing each whole word (a word that holds skipped groups)
+    skip[8:16] = False  # a word with no skipped group
+    skip[m - m % 8 + 1:] = False  # the tail past the last whole word, but its first group
+    live = np.flatnonzero(~skip)
+    rows, vals, full = _price(members, cost, 1.0, np.zeros(1), 0.0, bits, np.zeros(0), skip, -0.5, m)
+    assert rows == live[::-1].tolist()
+    assert vals == (-1.0 - live[::-1]).tolist()
+    assert full == live.size
+    # every flag set: nothing is priced
+    assert _price(members, cost, 1.0, np.zeros(1), 0.0, bits, np.zeros(0), np.ones(m, dtype=bool), -0.5, m) == (
+        [], [], 0)
+
+
+@settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(1, 70), m=st.integers(0, 90), width=st.integers(1, 6),
+       K=st.integers(0, 70), keep=st.integers(1, 6), density=st.sampled_from([0.0, 0.5, 0.9, 0.99, 1.0]),
+       runs=st.booleans())
+def test_property_the_pricing_pass_prices_every_live_group_at_every_density_of_skips(seed, n, m, width, K, keep,
+                                                                                    density, runs):
+    """Property: at every share of skipped groups, from none to all, scattered or in runs that fill whole words of
+    eight flags, and at every count of groups, with or without a tail past the last whole word, the pass returns
+    the rows and values, to the bit, of the pass that tests one flag at a time and sums every cut dual."""
+    members, cost, pi, sigma, bits, mu, _, ntol = _priced_instance(seed, n, max(m, 1), width, K, 1.0, keep, 1.0, 1.0)
+    members, cost = members[:m], cost[:m]
+    rng = np.random.default_rng(seed + 1)
+    if runs:
+        skip = np.repeat(rng.random((m + 7) // 8) < density, 8)[:m]
+        skip ^= rng.random(m) < (1.0 - density) / 8
+    else:
+        skip = rng.random(m) < density
+    got = _price(members, cost, 1.0, pi, sigma, bits, mu, skip, ntol, keep)
+    assert got[:2] == _price_reference(members, cost, 1.0, pi, sigma, bits, mu, skip, ntol, keep)
+    assert got[2] <= int((~skip).sum())
+
+
 _FINITE = st.floats(-1e17, 1e17, allow_nan=False, allow_infinity=False)
+
+
+def test_the_prefilter_slack_is_formed_once_for_each_count_of_cuts(monkeypatch):
+    """Unit: g = 5 gamma_{K+5} is formed in exact rationals once for each count of cuts K, and a later pass at the
+    same K reads it back; the sum is formed afresh at every call."""
+    oddset._prefilter_slack.cache_clear()
+    real, calls = columns._gamma, []
+    monkeypatch.setattr(columns, "_gamma", lambda k: calls.append(k) or real(k))
+    try:
+        mu = np.array([0.5, 0.25, 0.125])
+        assert oddset._prefilter_args(mu) == (0.875, 5.0 * real(8))
+        assert oddset._prefilter_args(np.array([1.0, 2.0, 4.0])) == (7.0, 5.0 * real(8))
+        assert calls == [8]
+        assert oddset._prefilter_args(mu[:2]) == (0.75, 5.0 * real(7))
+        assert calls == [8, 7]
+    finally:
+        oddset._prefilter_slack.cache_clear()
+
+
+@settings(max_examples=200, deadline=None)
+@given(seq=st.lists(st.lists(st.floats(2.0 ** -60, 1e17, allow_nan=False, allow_infinity=False), max_size=70),
+                    min_size=1, max_size=6))
+def test_property_the_prefilter_args_are_the_correctly_rounded_sum_and_5_gamma_at_every_call(seq):
+    """Property: over any sequence of passes (counts of cuts repeated or not, none included), each call returns the
+    correctly rounded sum of its duals and 5 gamma_{K+5} for its own count K, whatever the earlier calls were."""
+    for mu in seq:
+        mbar, g = oddset._prefilter_args(np.array(mu, dtype=float))
+        assert mbar == math.fsum(mu)
+        assert g == 5.0 * columns._gamma(len(mu) + 5)
 
 
 @settings(max_examples=400, deadline=None)
@@ -511,13 +585,27 @@ def test_property_a_group_the_prefilter_skips_cannot_enter(mu, lim, ulps, r_free
         assert r >= lim
 
 
+def _lowest_bits(xs):
+    """The index of each word's lowest set bit, as the compiled passes compute it (:func:`oddset._cttz`)."""
+    xs = np.asarray(xs, dtype=np.uint64)
+    out = np.empty(xs.size, dtype=np.int64)
+    oddset._lowest_set_bits(xs, out)
+    return out.tolist()
+
+
 def test_the_trailing_bit_index_is_each_words_lowest_set_bit():
-    """Unit: the de Bruijn multiply and table give the index of each of the 64 single bits, so the index of a
-    word's lowest set bit (the word ANDed with its two's complement), and no two bits share a slot."""
-    mask = (1 << 64) - 1
-    slots = [(((1 << c) * int(oddset._DB_MUL)) & mask) >> 58 for c in range(64)]
-    assert sorted(slots) == list(range(64))
-    assert [int(oddset._DB_INDEX[s]) for s in slots] == list(range(64))
+    """Unit: the count of trailing zeros of each of the 64 single bits is its index, and of a word with several set
+    bits, the index of the lowest."""
+    assert _lowest_bits([1 << c for c in range(64)]) == list(range(64))
+    assert _lowest_bits([0b1100, (1 << 63) | (1 << 5), (1 << 64) - 1, 0xF0F0F0F0F0F0F0F0]) == [2, 5, 0, 4]
+
+
+@settings(max_examples=300, deadline=None)
+@given(x=st.integers(1, (1 << 64) - 1))
+def test_property_the_trailing_bit_index_is_the_lowest_set_bit_of_every_word(x):
+    """Property: for every nonzero 64-bit word, the count of trailing zeros is the bit length of the word ANDed with
+    its two's complement, less one."""
+    assert _lowest_bits([x]) == [(x & -x).bit_length() - 1]
 
 
 @pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
@@ -540,6 +628,76 @@ def test_the_highs_masters_cut_rows_are_the_parities_of_every_column():
             A[a.index_[e], j] = a.value_[e]
     want = oddset.parities(oddset.group_words(pool.members[cols], n), sets)
     assert np.array_equal(A[n + 1:].astype(bool), want)
+
+
+def _cut_rows(M, n):
+    """The cut rows of a HiGHS master's model, as a boolean matrix over its columns in the order they were added. The
+    model may hold its matrix by columns or by rows (HiGHS changes it as rows and columns are added)."""
+    lp = M.h.getLp()
+    a = lp.a_matrix_
+    A = np.zeros((lp.num_row_, lp.num_col_), dtype=bool)
+    by_rows = a.format_ != highspy.MatrixFormat.kColwise
+    for j in range(len(a.start_) - 1):
+        for e in range(a.start_[j], a.start_[j + 1]):
+            A[(j, a.index_[e]) if by_rows else (a.index_[e], j)] = a.value_[e] != 0
+    return A[n + 1:]
+
+
+@pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
+def test_the_highs_master_forms_each_columns_words_once_and_only_when_a_cut_needs_them(monkeypatch):
+    """Unit: columns added before any cut form no group words; the first cut forms them once for every column; a
+    column added after a cut forms its own once, and a later cut forms none."""
+    pool, k, root = _setup(*CUT)
+    n = int(pool.unit_indices.size)
+    cols = np.asarray(root.master_columns, dtype=np.int64)
+    sets = oddset.odd_sets(root.primal_members, n)
+    assert cols.size > 3 and sets.shape[0] > 1
+    real, worded = oddset.group_words, []
+    monkeypatch.setattr(oddset, "group_words", lambda mem, nn: worded.append(len(mem)) or real(mem, nn))
+    M = oddset._HighsMaster(pool, 1.0, n, k)
+    M.add_cols(cols[:2])
+    M.add_cols(cols[2:3])
+    assert worded == []
+    M.add_cuts(sets[:1])
+    assert sum(worded) == 3
+    M.add_cols(cols[3:])
+    assert sum(worded) == cols.size
+    M.add_cuts(sets[1:])
+    assert sum(worded) == cols.size
+    assert np.array_equal(_cut_rows(M, n), oddset.parities(real(pool.members[cols], n), sets))
+
+
+@pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
+@settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(3, 9), Q=st.integers(1, 3),
+       ops=st.lists(st.tuples(st.booleans(), st.integers(1, 6)), max_size=8))
+def test_property_the_highs_masters_cut_rows_are_the_parities_after_any_sequence_of_additions(seed, n, Q, ops):
+    """Property: after every step of any sequence of column and cut additions, each cut row of the model holds
+    exactly the columns that meet its set oddly, no column's group words have been formed twice, and none have been
+    formed before the first cut."""
+    if not columns.feasible(n, Q, 1):
+        return
+    pool = columns.score_columns(np.arange(n), _panel(seed, n, 8), Q)
+    k = columns.min_groups(n, Q, 1)
+    rng = np.random.default_rng(seed)
+    real, worded = oddset.group_words, []
+    cols, sets = np.zeros(0, dtype=np.int64), np.zeros((0, 1), dtype=np.uint64)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(oddset, "group_words", lambda mem, nn: worded.append(len(mem)) or real(mem, nn))
+        M = oddset._HighsMaster(pool, 1.0, n, k)
+        for is_cols, m in ops:
+            if is_cols:
+                new = rng.choice(pool.cost.size, size=m)
+                M.add_cols(new)
+                cols = np.concatenate([cols, new])
+            else:
+                new = _random_sets(rng, n, m)
+                M.add_cuts(new)
+                sets = np.vstack([sets, new])
+            assert np.array_equal(_cut_rows(M, n), oddset.parities(real(pool.members[cols], n), sets))
+            assert sum(worded) <= cols.size
+            if sets.shape[0] == 0:
+                assert worded == []
 
 
 @settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.too_slow])

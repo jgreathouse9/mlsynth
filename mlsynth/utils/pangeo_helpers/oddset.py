@@ -58,6 +58,7 @@ master that fails to solve ends the phase at the last duals it returned.
 """
 from __future__ import annotations
 
+import functools
 import math
 import time
 from dataclasses import dataclass
@@ -71,12 +72,26 @@ from ...exceptions import MlsynthConfigError
 from . import columns, mip
 
 try:  # numba is the optional ``fast`` extra; without it the same code runs as Python
-    from numba import njit
+    from llvmlite import ir as _ir
+    from numba import njit, types as _types
+    from numba.extending import intrinsic as _intrinsic
+
+    @_intrinsic
+    def _cttz(typingctx, x):
+        """The count of trailing zeros of a nonzero uint64, the index of its lowest set bit: one instruction (LLVM's
+        ``cttz``, flagged as never given zero, since the passes call it only on a nonzero word)."""
+        def codegen(context, builder, signature, args):  # pragma: no cover - runs at compile time, cached after
+            return builder.cttz(args[0], _ir.Constant(_ir.IntType(1), 1))
+        return _types.uint64(_types.uint64), codegen
 except ImportError:  # pragma: no cover - the suite runs with numba installed
     def njit(*args, **kwargs):
         if args and callable(args[0]):
             return args[0]
         return lambda f: f
+
+    def _cttz(x):
+        x = int(x)
+        return (x & -x).bit_length() - 1
 
 try:
     import highspy
@@ -107,13 +122,8 @@ _M1 = np.uint64(0x5555555555555555)
 _M2 = np.uint64(0x3333333333333333)
 _M4 = np.uint64(0x0F0F0F0F0F0F0F0F)
 _H01 = np.uint64(0x0101010101010101)
-#: The index of a word's lowest set bit b = x & -x: the top six bits of b times this multiplier (mod 2^64) are a slot
-#: of their own for each of the 64 single bits, and the table gives the bit's index at its slot. The tests check
-#: all 64.
-_DB_MUL = np.uint64(0x03F79D71B4CB0A89)
-_DB_INDEX = np.array([0, 1, 48, 2, 57, 49, 28, 3, 61, 58, 50, 42, 38, 29, 17, 4, 62, 55, 59, 36, 53, 51, 43, 22, 45,
-                      39, 33, 30, 24, 18, 12, 5, 63, 47, 56, 27, 60, 41, 37, 16, 54, 35, 52, 21, 44, 32, 23, 11, 46,
-                      26, 40, 15, 34, 20, 31, 10, 25, 14, 19, 9, 13, 8, 7, 6], dtype=np.int64)
+#: Eight skip flags, all set, read as one 64-bit word: a numpy bool is one byte holding 0 or 1.
+_EIGHT_SKIPPED = np.uint64(0x0101010101010101)
 
 
 def words(n: int) -> int:
@@ -233,11 +243,19 @@ def cut_words(sets: np.ndarray, n: int) -> np.ndarray:
     return out
 
 
+@functools.lru_cache(maxsize=None)
+def _prefilter_slack(K: int) -> float:
+    """g = 5 gamma_{K+5} of the prefilter of :func:`_price_cut_pass` at K cuts (:func:`.columns._gamma`, rounded up).
+    It is formed in exact rationals (4 microseconds) once for each K, since a fit prices at the same few counts of
+    cuts pass after pass."""
+    return 5.0 * columns._gamma(K + 5)
+
+
 def _prefilter_args(mu) -> tuple:
     """(M, g) for the prefilter of :func:`_price_cut_pass`: M the sum of the K cut duals ``mu`` (each positive),
-    correctly rounded (``math.fsum``), and g = 5 gamma_{K+5} (:func:`.columns._gamma`, rounded up)."""
+    correctly rounded (``math.fsum``), and g = 5 gamma_{K+5} (:func:`_prefilter_slack`)."""
     mu = np.asarray(mu, dtype=float).reshape(-1)
-    return math.fsum(mu.tolist()), 5.0 * columns._gamma(mu.size + 5)
+    return math.fsum(mu.tolist()), _prefilter_slack(mu.size)
 
 
 @njit(cache=_CACHE)
@@ -248,6 +266,13 @@ def _price_cut_pass(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep,
     every cut at once from the XOR of its members' cut words (:func:`cut_words`) and the mu subtracted over the set
     bits alone, in increasing order of cut. The same buffer keeps the ``keep`` least below ``ntol`` in order of row.
     Returns the rows, their reduced costs, and how many groups were priced past the prefilter.
+
+    The skip flags are read eight at a time, as one 64-bit word (:data:`_EIGHT_SKIPPED`), and a word of eight
+    skipped groups is passed in one test; the groups of any other word, and of the tail past the last whole word,
+    are tested one flag at a time, in order of row, so the groups priced and their order are those of a scan of
+    one flag at a time. Where the scope leaves a few hundred of half a million groups to price, the scan of one
+    flag at a time was the pass's whole cost (0.19 ms a call before the prefilter, 1.0 ms with its count carried
+    through that loop), and the words take it to 0.05 ms.
 
     The prefilter skips a group before its parities. Let r_0 be its reduced cost before the cuts as computed here,
     S the exact sum of the duals of the cuts it meets oddly, M the exact sum of all K duals (S <= M, each positive),
@@ -268,40 +293,45 @@ def _price_cut_pass(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep,
     W = bits.shape[1]
     par = np.zeros(W, dtype=np.uint64)
     one = np.uint64(1)
-    for j in range(cost.size):
-        if skip[j]:
+    n = cost.size
+    flags = skip[:n - n % 8].view(np.uint64)
+    for b in range((n + 7) // 8):
+        if b < flags.size and flags[b] == _EIGHT_SKIPPED:
             continue
-        r = cost[j] * scale - sigma
-        for t in range(members.shape[1]):
-            u = members[j, t]
-            if u >= 0:
-                r = r - pi[u]
-        lim = ntol if ntol < thr else thr
-        if r - mbar >= lim + g * (abs(r) + mbar + abs(lim)):
-            continue
-        full += 1
-        for w in range(W):
-            par[w] = np.uint64(0)
-        for t in range(members.shape[1]):
-            u = members[j, t]
-            if u >= 0:
-                for w in range(W):
-                    par[w] ^= bits[u, w]
-        for w in range(W):
-            x = par[w]
-            while x:
-                r = r - mu[64 * w + _DB_INDEX[np.int64(((x & (~x + one)) * _DB_MUL) >> np.uint64(58))]]
-                x = x & (x - one)
-        if r < ntol and r < thr:
-            buf_i[nb] = j
-            buf_v[nb] = r
-            nb += 1
-            if nb == cap:
-                o = np.argsort(buf_v[:nb], kind="mergesort")[:keep]
-                buf_i[:keep] = buf_i[o]
-                buf_v[:keep] = buf_v[o]
-                nb = keep
-                thr = buf_v[keep - 1]
+        for j in range(8 * b, min(8 * b + 8, n)):
+            if skip[j]:
+                continue
+            r = cost[j] * scale - sigma
+            for t in range(members.shape[1]):
+                u = members[j, t]
+                if u >= 0:
+                    r = r - pi[u]
+            lim = ntol if ntol < thr else thr
+            if r - mbar >= lim + g * (abs(r) + mbar + abs(lim)):
+                continue
+            full += 1
+            for w in range(W):
+                par[w] = np.uint64(0)
+            for t in range(members.shape[1]):
+                u = members[j, t]
+                if u >= 0:
+                    for w in range(W):
+                        par[w] ^= bits[u, w]
+            for w in range(W):
+                x = par[w]
+                while x:
+                    r = r - mu[64 * w + np.int64(_cttz(x))]
+                    x = x & (x - one)
+            if r < ntol and r < thr:
+                buf_i[nb] = j
+                buf_v[nb] = r
+                nb += 1
+                if nb == cap:
+                    o = np.argsort(buf_v[:nb], kind="mergesort")[:keep]
+                    buf_i[:keep] = buf_i[o]
+                    buf_v[:keep] = buf_v[o]
+                    nb = keep
+                    thr = buf_v[keep - 1]
     o = np.argsort(buf_v[:nb], kind="mergesort")[:keep]
     return buf_i[o], buf_v[o], full
 
@@ -312,7 +342,7 @@ def _rc_cut_pass(members, lo, pi, sigma, bits, mu, c2, rows, every, out):  # pra
     a group meets oddly subtracted after its members' duals as further terms of the same recursive sum, each adding
     its magnitude to the sum the rounding bound reads, so ``c2`` is 2 gamma of width + count + 3 (Rump 2010,
     Theorem 2.1). The mu are walked over the set parity bits alone, in increasing order of cut (the lowest set bit
-    of each word in turn, :data:`_DB_INDEX`). With no cut, the operations and their order are
+    of each word in turn, :func:`_cttz`). With no cut, the operations and their order are
     :func:`.columns._rc_pass`'s."""
     W = bits.shape[1]
     par = np.zeros(W, dtype=np.uint64)
@@ -333,11 +363,19 @@ def _rc_cut_pass(members, lo, pi, sigma, bits, mu, c2, rows, every, out):  # pra
         for w in range(W):
             x = par[w]
             while x:
-                c = 64 * w + _DB_INDEX[np.int64(((x & (~x + one)) * _DB_MUL) >> np.uint64(58))]
+                c = 64 * w + np.int64(_cttz(x))
                 r = r - mu[c]
                 mg = mg + mu[c]
                 x = x & (x - one)
         out[i] = r - c2 * (mg + abs(r))
+
+
+@njit(cache=_CACHE)
+def _lowest_set_bits(xs, out):  # pragma: no cover - compiled
+    """``out[i]`` the index of the lowest set bit of the nonzero word ``xs[i]``, as the passes find it
+    (:func:`_cttz`)."""
+    for i in range(xs.size):
+        out[i] = np.int64(_cttz(xs[i]))
 
 
 _NO_ROWS = np.zeros(0, dtype=np.int64)
@@ -489,20 +527,32 @@ class _HighsMaster:
         self.h, self._inf = h, inf
         self.cols = np.zeros(0, dtype=np.int64)
         self.sets = np.zeros((0, words(n)), dtype=np.uint64)
-        self._gw = np.zeros((0, words(n)), dtype=np.uint64)
+        self._words, self._worded = [np.zeros((0, words(n)), dtype=np.uint64)], 0
+
+    def _kept_words(self):
+        """The group words of every column, in the order the columns were added. Each column is worded once: the
+        columns added since the last call are worded here, and the kept blocks are joined into one."""
+        if self._worded < self.cols.size:
+            self._words.append(group_words(self.pool.members[self.cols[self._worded:]], self.n))
+            self._worded = self.cols.size
+        if len(self._words) > 1:
+            self._words = [np.concatenate(self._words)]
+        return self._words[0]
 
     def add_cols(self, new) -> None:
-        """Append columns, each with its cover rows, the count row and the cut rows whose sets it meets oddly; its
-        group words are formed once here and kept for the cuts added later."""
+        """Append columns, each with its cover rows, the count row and the cut rows whose sets it meets oddly. With
+        a cut in the model the parities need the columns' group words, which are formed here and kept; before the
+        first cut none are formed, and that cut forms them (:meth:`_kept_words`). No column is worded twice, and a
+        master that never takes a cut words none."""
         new = np.asarray(new, dtype=np.int64)
         mem = self.pool.members[new]
-        gw = group_words(mem, self.n)
         m, width = mem.shape
         K = self.sets.shape[0]
         E = np.full((m, width + 1 + K), -1, dtype=np.int64)
         E[:, :width] = mem
         E[:, width] = self.n
         if K:
+            gw = group_words(mem, self.n)
             par = parities(gw, self.sets).T
             E[:, width + 1:] = np.where(par, self.n + 1 + np.arange(K), -1)
         ok = E >= 0
@@ -513,12 +563,14 @@ class _HighsMaster:
         self.h.addCols(m, self.pool.cost[new] * self.scale, np.zeros(m), np.ones(m), idx.size, starts, idx,
                        np.ones(idx.size))
         self.cols = np.concatenate([self.cols, new])
-        self._gw = np.vstack([self._gw, gw])
+        if K:  # a cut was added, so every earlier column is worded (_kept_words) and these follow them in order
+            self._words.append(gw)
+            self._worded = self.cols.size
 
     def add_cuts(self, sets) -> None:
         """Append cut rows (each at least 1) over the columns that meet their sets oddly, from the kept words."""
         sets = np.asarray(sets, dtype=np.uint64)
-        par = parities(self._gw, sets)
+        par = parities(self._kept_words(), sets)
         r, c = np.nonzero(par)
         starts = np.searchsorted(r, np.arange(sets.shape[0])).astype(np.int32)
         self.h.addRows(sets.shape[0], np.ones(sets.shape[0]), np.full(sets.shape[0], self._inf), c.size, starts,
