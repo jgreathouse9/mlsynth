@@ -486,9 +486,15 @@ def test_the_scope_takes_the_incumbents_rows_above_the_threshold(monkeypatch):
         m.add_cols = add_cols
         return m
     monkeypatch.setattr(oddset, "_new_master", spy)
-    oddset.cut_root(pool, k, root, Fraction(root.bound), rows)
+    rep = {}
+    c = oddset.cut_root(pool, k, root, Fraction(root.bound), rows, report=rep)
     assert first and set(rows.tolist()) <= set(first[0].tolist())
     assert (root.reduced_costs[first[0]] <= 0.0)[~np.isin(first[0], rows)].all()
+    below = root.reduced_costs <= c.threshold
+    assert c.threshold == 0.0 and not below[rows].all()      # the threshold leaves some of the incumbent's rows out
+    below[rows] = True
+    assert rep["status"] == "raised" and c.scope == int(below.sum())
+    assert c.bound <= float(pool.cost[rows].sum())            # the bound holds for the incumbent, a design in scope
 
 
 def test_the_cut_roots_count_dual_is_the_cut_lps(master):
