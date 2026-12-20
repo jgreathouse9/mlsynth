@@ -26964,7 +26964,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "the-cutoffs-edge-counts-are-not-kept"
   find = "        _counts(scorer, root).update((float(e), int(c)) for e, c in zip(edges, counts))\n"
-  replace = ""
+  replace = "        pass\n"
   models = "the counts at the evenly spaced cutoffs dropped, so the survivors at a cutoff below z count it again"
 
   [[target.mutant]]
