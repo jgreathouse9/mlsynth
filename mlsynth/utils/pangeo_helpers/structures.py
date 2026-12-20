@@ -509,6 +509,56 @@ class AutomaticStrataReport:
 
 
 @dataclass(frozen=True)
+class SideMeansStartReport:
+    """How the streamed search's first design for an arm past ``columns.MAX_COLUMNS`` was found by the side-means
+    start (:mod:`.side_means`): the exact nearest neighbours of every set of 1 to Q markets by the distance between
+    their mean rows, the unions as candidate groups, and a search over those groups at the root LP's duals; where its
+    windows hold no design, a capped search over every candidate group and POPMUSIC on its design.
+
+    Attributes
+    ----------
+    sets : int
+        The sets of 1 to Q markets searched.
+    coordinates : int
+        The principal coordinates the distances were taken in, the numerical rank of the arm's rows.
+    neighbours : int
+        The nearest sets listed for each set and each size.
+    groups : int
+        The candidate groups scored: the distinct unions of a set with a set on its lists.
+    design_found : bool
+        Whether a search over the candidate groups found a design. When none did, the arm started from the
+        automatic strata (``PangeoResults.automatic_strata``).
+    found_by : str or None
+        ``"start_design"`` when the windows of :func:`.cover.start_design` held the design; ``"capped_search"`` when
+        they held none and the search over every candidate group, capped at ``cover.START_NODE_LIMIT`` nodes, found
+        it (then POPMUSIC lowered it); None without a design.
+    cost : float or None
+        The start's in-sample cost, the sum of its groups' costs; None without a design. The streamed search that
+        starts from it is never worse.
+    seconds : float
+        The start's time, from the set table to the design.
+    search_nodes : int
+        The nodes of the searches over the candidate groups, POPMUSIC's excluded.
+    popmusic_start : float or None
+        The capped search's design cost, from which POPMUSIC started; None where POPMUSIC did not run.
+    popmusic_nodes : int
+        The nodes POPMUSIC placed (0 where it did not run).
+    """
+
+    sets: int
+    coordinates: int
+    neighbours: int
+    groups: int
+    design_found: bool
+    cost: Optional[float]
+    seconds: float
+    search_nodes: int = 0
+    found_by: Optional[str] = None
+    popmusic_start: Optional[float] = None
+    popmusic_nodes: int = 0
+
+
+@dataclass(frozen=True)
 class StrataPriceReport:
     """One arm's stratified design beside its design across all markets, from ``compare_unstratified=True``.
 
@@ -871,6 +921,14 @@ class PangeoResults(DesignResult):
         An arm the exact path could design whole, split by
         ``max_stratum_size``, has a report here and its exact search's in
         ``mip_reports``: the split started the search.
+    start_designs : dict
+        ``{arm_label or (arm_label, stratum_label): SideMeansStartReport}``
+        for every arm or imposed stratum past ``MAX_COLUMNS`` whose streamed
+        search the side-means start was tried for (objectives ``ss_res`` and
+        ``weighted``, with no ``adjacency`` and no spend gap). When it found
+        a design, the search started from it and the arm has no
+        ``automatic_strata`` report; when it found none, the arm started
+        from the automatic strata as before.
     strata_price : dict
         ``{arm_label: StrataPriceReport}`` under ``compare_unstratified=True``:
         the stratified design beside the same arm designed across all its
@@ -900,6 +958,7 @@ class PangeoResults(DesignResult):
     stratum_reports: Dict[Any, Dict[Any, MipSolveReport]] = Field(default_factory=dict)
     merged_strata: Dict[Any, Dict[Any, List[Any]]] = Field(default_factory=dict)
     automatic_strata: Dict[Any, AutomaticStrataReport] = Field(default_factory=dict)
+    start_designs: Dict[Any, SideMeansStartReport] = Field(default_factory=dict)
     strata_price: Dict[Any, StrataPriceReport] = Field(default_factory=dict)
     border_share: Dict[Any, BorderShareReport] = Field(default_factory=dict)
     spend_balance: Optional[SpendBalance] = None

@@ -245,8 +245,9 @@ The concrete failure / stall modes:
   the default budgets); raising ``search_node_limit``,
   ``popmusic_node_limit`` and ``certify_node_limit`` narrows it. Past 148
   geos at :math:`Q=2` (50 at :math:`Q=3`, 33 at :math:`Q=4`) the search
-  cannot hold every candidate group: the arm starts from automatic strata
-  and the search runs over the groups a cheaper design could use, with a
+  cannot hold every candidate group: the arm starts from a first design
+  found without scoring every group (the side-means start, or automatic
+  strata) and the search runs over the groups a cheaper design could use, with a
   certified gap that is wider than within the limit (14.4% at 160 geos,
   17.1% at 211).
   A smaller :math:`Q` keeps a larger arm on the full exact search.
@@ -444,6 +445,36 @@ returns the automatic design alone, with no certificate, and ``verbose=True``
 logs each column-generation round, each stage of the search as it ends and,
 every two seconds while a search runs, its nodes, its rate, its incumbent and
 its depth.
+
+Under ``objective="ss_res"`` and ``"weighted"``, with ``separate_halves`` off
+and no ``max_pair_spend_gap``, the search past the column limit starts from a
+design found without strata, the side-means start. Write :math:`x_i` for geo :math:`i`'s row of the
+cost (its estimation-window path with its level removed, each period carrying
+its recency weight under ``"weighted"``, and the covariate terms when there are
+covariates) and :math:`\bar x_S` for the unit-weighted mean
+of the rows of a set :math:`S` of geos. Under these objectives a group split
+into halves :math:`A` and :math:`B` costs
+:math:`\lVert \bar x_A - \bar x_B \rVert^2`, the squared distance between the
+halves' mean rows, so a cheap group is two sets of at most :math:`Q` geos whose
+mean rows lie close together, and such sets can be found directly. Every set of
+one to :math:`Q` geos gets its mean row, written in principal coordinates (the
+centred mean rows rotated onto their principal axes, which keeps every distance
+and drops only the directions with no spread). A k-d tree, a search tree over
+boxes in those coordinates, finds each set's ten nearest sets of each size that
+share no geo with it, exactly, and the unions of each set with its neighbours
+are the candidate groups, each scored by the arm's own scorer with the bounds
+the search uses. From the root LP's reduced costs over these groups, the
+search's start step picks a first design. When it finds none, a search over
+every candidate group, capped at 200,000 nodes, finds one, and POPMUSIC lowers
+it with the arm's POPMUSIC budgets. That design's cost is :math:`U` above, in
+place of the automatic design's, and the design returned is never worse than
+it. The strata are formed only when neither step finds a design.
+``results.start_designs`` reports, for the arm (or the imposed stratum), the
+sets and their coordinates, the candidate groups, the nodes searched, which
+step found the design (``found_by``), POPMUSIC's starting cost and nodes where
+it ran, the design's cost and the seconds taken; an arm that started from it
+has no ``automatic_strata`` report. A ``max_stratum_size`` asks for the strata
+and keeps them.
 
 An arm the search can design whole may be split as well, with
 ``max_stratum_size``. Its automatic design then starts the exact search, which

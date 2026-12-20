@@ -17,7 +17,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings, strategies as st
 
 from mlsynth.exceptions import MlsynthConfigError
-from mlsynth.utils.pangeo_helpers import columns, cover, popmusic, streamed
+from mlsynth.utils.pangeo_helpers import columns, cover, popmusic, side_means, streamed
 from mlsynth.utils.pangeo_helpers.structures import PangeoCertifiedGapWarning
 
 Q = 2
@@ -307,6 +307,9 @@ def test_config_certifies_past_the_limit_by_default():
 def test_past_the_limit_the_arm_is_certified_from_its_strata_design(monkeypatch):
     n = 12
     monkeypatch.setattr(columns, "MAX_COLUMNS", columns.count_columns(n, Q) - 1)
+    # The strata's start: the side-means start, which takes its place under ss_res, has its own tests
+    # (test_pangeo_side_means.py).
+    monkeypatch.setattr(side_means, "applies", lambda *a, **kw: False)
     res = _fit(n)
     d = res.metadata["solver_diagnostics"]["A"]
     assert d["path"] == "streamed"
