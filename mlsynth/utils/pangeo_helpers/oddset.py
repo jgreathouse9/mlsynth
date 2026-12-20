@@ -251,6 +251,13 @@ def _prefilter_slack(K: int) -> float:
     return 5.0 * columns._gamma(K + 5)
 
 
+def _skip_words(skip: np.ndarray) -> np.ndarray:
+    """The skip flags of every whole word of eight groups, read as one 64-bit word each (:data:`_EIGHT_SKIPPED`):
+    a view, so flags set in place in ``skip`` reach it. The caller forms it once and :func:`_price_cut_pass` reads
+    it; a view formed inside the compiled pass costs 0.13 s more to compile in a fresh numba cache."""
+    return skip[:skip.size - skip.size % 8].view(np.uint64)
+
+
 def _prefilter_args(mu) -> tuple:
     """(M, g) for the prefilter of :func:`_price_cut_pass`: M the sum of the K cut duals ``mu`` (each positive),
     correctly rounded (``math.fsum``), and g = 5 gamma_{K+5} (:func:`_prefilter_slack`)."""
@@ -259,7 +266,7 @@ def _prefilter_args(mu) -> tuple:
 
 
 @njit(cache=_CACHE)
-def _price_cut_pass(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep, buf_i, buf_v, mbar,
+def _price_cut_pass(members, cost, scale, pi, sigma, bits, mu, skip, flags, ntol, keep, buf_i, buf_v, mbar,
                     g):  # pragma: no cover - compiled
     """:func:`.columns._price_pass` at the cut duals: each group's cost (times the power of two ``scale``, an exact
     product) less sigma and its members' duals, less the mu of every cut whose set it meets oddly, the parities of
@@ -267,12 +274,13 @@ def _price_cut_pass(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep,
     bits alone, in increasing order of cut. The same buffer keeps the ``keep`` least below ``ntol`` in order of row.
     Returns the rows, their reduced costs, and how many groups were priced past the prefilter.
 
-    The skip flags are read eight at a time, as one 64-bit word (:data:`_EIGHT_SKIPPED`), and a word of eight
-    skipped groups is passed in one test; the groups of any other word, and of the tail past the last whole word,
-    are tested one flag at a time, in order of row, so the groups priced and their order are those of a scan of
-    one flag at a time. Where the scope leaves a few hundred of half a million groups to price, the scan of one
-    flag at a time was the pass's whole cost (0.19 ms a call before the prefilter, 1.0 ms with its count carried
-    through that loop), and the words take it to 0.05 ms.
+    The skip flags are read eight at a time, as one 64-bit word (``flags``, the view :func:`_skip_words` forms of
+    ``skip``, against :data:`_EIGHT_SKIPPED`), and a word of eight skipped groups is passed in one test; the
+    groups of any other word, and of the tail past the last whole word, are tested one flag at a time, in order of
+    row, so the groups priced and their order are those of a scan of one flag at a time. Where the scope leaves a
+    few hundred of half a million groups to price, the scan of one flag at a time was the pass's whole cost
+    (0.19 ms a call before the prefilter, 1.0 ms with its count carried through that loop), and the words take it
+    to 0.05 ms.
 
     The prefilter skips a group before its parities. Let r_0 be its reduced cost before the cuts as computed here,
     S the exact sum of the duals of the cuts it meets oddly, M the exact sum of all K duals (S <= M, each positive),
@@ -294,7 +302,6 @@ def _price_cut_pass(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep,
     par = np.zeros(W, dtype=np.uint64)
     one = np.uint64(1)
     n = cost.size
-    flags = skip[:n - n % 8].view(np.uint64)
     for b in range((n + 7) // 8):
         if b < flags.size and flags[b] == _EIGHT_SKIPPED:
             continue
@@ -656,6 +663,7 @@ def cut_root(pool, k: int, root, z_up=None, rows: Sequence[int] = (), log: Optio
         start = start[~skip[start]]
     start = np.union1d(start, rows)
     skip[start] = True
+    flags = _skip_words(skip)
     M = _new_master(pool, scale, n, k)
     M.add_cols(start)
     keep = columns.BATCH_PER_UNIT * n
@@ -698,8 +706,8 @@ def cut_root(pool, k: int, root, z_up=None, rows: Sequence[int] = (), log: Optio
             bits = cut_words(M.sets[:mu.size][act], n)
             mua = np.ascontiguousarray(mu[act])
             mbar, g = _prefilter_args(mua)
-            entering, _, _ = _price_cut_pass(pool.members, pool.cost, scale, pi, sigma, bits, mua, skip, -tol, keep,
-                                             np.empty(2 * keep, dtype=np.int64), np.empty(2 * keep), mbar, g)
+            entering, _, _ = _price_cut_pass(pool.members, pool.cost, scale, pi, sigma, bits, mua, skip, flags, -tol,
+                                             keep, np.empty(2 * keep, dtype=np.int64), np.empty(2 * keep), mbar, g)
             passes += 1
             if entering.size == 0:
                 break

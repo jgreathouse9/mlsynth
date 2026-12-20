@@ -38767,6 +38767,12 @@ timeout = 900.0
   models = "the count of leading zeros in place of trailing zeros, so the walk over a parity word reads the cut 63 - c for cut c and subtracts the wrong duals"
 
   [[target.mutant]]
+  id = "the-skip-words-are-a-copy"
+  find = "    return skip[:skip.size - skip.size % 8].view(np.uint64)\n"
+  replace = "    return skip[:skip.size - skip.size % 8].view(np.uint64).copy()\n"
+  models = "the skip words formed as a copy of the flags, so the groups the cut root marks entered after the words were formed are not seen by the word test and the scan of a later pass reads their words flag by flag"
+
+  [[target.mutant]]
   id = "the-prefilter-slack-is-formed-at-every-pass"
   find = "@functools.lru_cache(maxsize=None)\ndef _prefilter_slack"
   replace = "@functools.lru_cache(maxsize=0)\ndef _prefilter_slack"

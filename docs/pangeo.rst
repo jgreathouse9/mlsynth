@@ -926,7 +926,7 @@ therefore reaches the optimum of :eq:`mip` in three steps
    on the ten slowest of 40 fits to draws 15 to 24 of the 28-geo synthetic
    generator of the OSD package (https://github.com/shawcharles/osd), with
    total outcomes, at :math:`Q=2` and 3, with and without covariates, the ten
-   solves took 5.8 s against 913 s, every one proved optimal where
+   solves took 4.5 s against 820 s in one process, every one proved optimal where
    four had stopped at certified gaps of 9% to 100%, and two of those four
    returned designs 0.03% and 0.41% cheaper. On the other 30 fits the
    designs were the same and the solves took 5.85 s against 7.33 s with the

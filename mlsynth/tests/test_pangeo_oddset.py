@@ -361,7 +361,8 @@ def _rc_reference(members, lo, pi, sigma, bits, mu, c2, rows):
 def _price(members, cost, scale, pi, sigma, bits, mu, skip, ntol, keep):
     """The compiled pass as :func:`oddset.cut_root` calls it: (rows, values, groups priced past the prefilter)."""
     mbar, g = oddset._prefilter_args(mu)
-    i, v, full = oddset._price_cut_pass(members, cost, float(scale), pi, float(sigma), bits, mu, skip, ntol, keep,
+    i, v, full = oddset._price_cut_pass(members, cost, float(scale), pi, float(sigma), bits, mu, skip,
+                                        oddset._skip_words(skip), ntol, keep,
                                         np.empty(2 * keep, dtype=np.int64), np.empty(2 * keep), mbar, g)
     return i.tolist(), v.tolist(), int(full)
 
@@ -473,6 +474,50 @@ def test_the_prefilter_prices_only_the_groups_the_cut_duals_can_bring_below_the_
     skip = np.array([False, False, True])
     rows, vals, full = _price(members, cost, 1.0, np.zeros(2), 0.0, bits, np.ones(2), skip, -1e-9, 4)
     assert (rows, vals, full) == ([1], [-102.0], 1)
+
+
+@pytest.mark.parametrize("n", [0, 1, 7, 8, 9, 16, 23])
+def test_the_skip_words_are_a_view_of_the_flags_eight_to_a_word(n):
+    """Unit: the words hold the whole words of eight flags (none past the last), share the flags' memory, and a word
+    reads as all skipped exactly when its eight flags are set, before and after flags are set in place."""
+    skip = np.zeros(n, dtype=bool)
+    w = oddset._skip_words(skip)
+    assert w.dtype == np.uint64 and w.size == n // 8 and (w.size == 0 or np.shares_memory(w, skip))
+    assert not (w == oddset._EIGHT_SKIPPED).any()
+    skip[:8] = True
+    assert (w == oddset._EIGHT_SKIPPED).tolist() == [b == 0 for b in range(n // 8)]
+
+
+@settings(max_examples=200, deadline=None)
+@given(flags=st.lists(st.booleans(), max_size=80), marks=st.lists(st.integers(0, 79), max_size=20))
+def test_property_a_skip_word_reads_as_all_skipped_exactly_when_its_eight_flags_are(flags, marks):
+    """Property: for any flags, and after any of them are set in place, word b reads as eight skipped groups exactly
+    when flags 8b to 8b + 7 are all set, and the words cover the whole words of eight and nothing past them."""
+    skip = np.array(flags, dtype=bool)
+    w = oddset._skip_words(skip)
+    for step in [None] + [m for m in marks if m < skip.size]:
+        if step is not None:
+            skip[step] = True
+        assert w.size == skip.size // 8
+        assert (w == oddset._EIGHT_SKIPPED).tolist() == [bool(skip[8 * b:8 * b + 8].all()) for b in range(w.size)]
+
+
+def test_the_cut_root_prices_with_a_view_of_its_skip_flags(monkeypatch):
+    """Unit: every pricing pass of the cut root reads the words of the same skip flags the root marks its entered
+    groups in, so a group marked in place is seen by the next pass's word test."""
+    pool, k, root = _setup(*CUT)
+    real, seen = oddset._price_cut_pass, []
+
+    def spy(members, cost, scale, pi, sigma, bits, mu, skip, words, *rest):
+        seen.append((skip, isinstance(words, np.ndarray) and np.shares_memory(words, skip),
+                     isinstance(words, np.ndarray) and np.array_equal(words, skip[:skip.size - skip.size % 8]
+                                                                     .view(np.uint64))))
+        return real(members, cost, scale, pi, sigma, bits, mu, skip, words, *rest)
+
+    monkeypatch.setattr(oddset, "_price_cut_pass", spy)
+    assert oddset.cut_root(pool, k, root) is not None
+    assert len(seen) > 1 and all(s is seen[0][0] for s, _, _ in seen)
+    assert all(view and equal for _, view, equal in seen)
 
 
 @pytest.mark.parametrize("m", [1, 5, 8, 16, 21, 24])

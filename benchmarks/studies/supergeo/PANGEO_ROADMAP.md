@@ -1237,6 +1237,10 @@ one before it.
 - The prefilter's slack 5 gamma_{K+5}, formed in exact rationals (4 µs), is
   formed once for each count of cuts K.
 - The cut words are formed with one OR-reduction per word of 64 cuts.
+- The skip flags' words are a view the cut root forms once and passes to the
+  pricing pass. Formed inside the compiled pass, numba's `ndarray.view` cost
+  0.13 s more to compile from an empty cache (0.19 to 0.21 s against 0.06 to
+  0.08 s for the same loop over a slice).
 
 Tried and dropped, each measured in one process against the same code:
 
@@ -1284,6 +1288,12 @@ A first cold Q=3 fit read 0.4 s slower after the shave in one run. One
 generation-2 garbage collection (0.44 s, timed with `gc.callbacks`) fell in
 its window; no numba function compiles at Q=3 in either build, and with a warm
 cache both take about 0.2 s.
+
+From an empty numba cache, each build alone, the pricing pass compiled in
+0.77, 1.09 and 0.77 s against 0.63, 0.75 and 0.73 s before the shave, and
+the first Q=2 fit, compiles included, took 19.0, 17.4 and 17.6 s against
+18.6, 17.7 and 17.2 s. The compile is paid once per install; with the disk
+cache warm the first Q=2 fit takes 0.34 to 0.49 s in both builds.
 
 What remains of the phase on easy fits is the HiGHS solves. On those fits the
 root's linear program, solved cold by scipy's `linprog` in each round of the
