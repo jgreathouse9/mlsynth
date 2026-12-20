@@ -880,6 +880,62 @@ therefore reaches the optimum of :eq:`mip` in three steps
    effect, and each solve's time stayed within the spread of repeated runs
    of the same code. ``count_split=False`` restores the unsplit proof; the
    solve report's ``count_split`` names the gate's decision.
+#. Odd-set cuts (``odd_set_cuts``, on by default). Every geo lies in exactly
+   one group of a design, so for a set :math:`S` of an odd number of geos the
+   groups' intersections with :math:`S` sum to :math:`|S|`, and at least one
+   group meets :math:`S` in an odd number of geos. Every design satisfies
+
+   .. math::
+
+      \sum_{G \,:\, |G \cap S| \text{ odd}} x_G \ge 1,
+
+   and the root's linear program need not. With three geos A, B and C and the
+   pairs {A,B}, {B,C} and {A,C} each at one half, the program covers every geo
+   once, while each pair meets {A,B,C} in two geos, so the cut of that set
+   reads 0 on the left. For pairs these are the odd-set constraints of
+   Edmonds' (1965) description of the matching polytope. The stored path
+   separates them from the root's solution over the integers modulo 2: a set
+   that every group of the solution's support meets in an even number of geos
+   is a vector of the null space of the support's incidence rows, and one with
+   an odd number of geos is violated by 1, the most a cut can be. The rows are
+   reduced to echelon form as integers of one bit a geo, so a row operation is
+   one exclusive or. The sets are added as rows and the program re-solved, for
+   up to 20 rounds, and then the groups whose reduced cost the new multipliers
+   take below zero enter it; the two steps alternate until neither finds
+   anything, at most 20 times. The bound is the Lagrangian bound at the new
+   multipliers, by the same weak duality as the root's, with its rounding
+   bounded the same way. The cut program is formed once, when the first stage
+   asks for it (the start search, POPMUSIC, the proof or the certificate),
+   over the groups whose root reduced cost leaves them below that stage's
+   incumbent, so its bound holds for every design below that incumbent. A
+   group is then kept only when both the root's reduced costs and the cut
+   program's admit it; the proof and the certificate bound each path by the
+   cut program's reduced costs and bound; and the number-of-groups split
+   bases its second side on the cut program's bound and cardinality
+   multiplier. When the start search's first window holds no design, the
+   window is searched again ranked by the cut program's reduced costs.
+   Measured on one thread for every library, each version alone on one core:
+   on the ten slowest of 40 fits to draws 15 to 24 of the 28-geo synthetic
+   generator of the OSD package (https://github.com/shawcharles/osd), with
+   total outcomes, at :math:`Q=2` and 3, with and without covariates, the ten
+   solves took 5.8 s against 913 s, every one proved optimal where
+   four had stopped at certified gaps of 9% to 100%, and two of those four
+   returned designs 0.03% and 0.41% cheaper. On the other 30 fits the
+   designs were the same and the solves took 5.16 s against 6.56 s with the
+   cuts off, in one process; where cuts form at :math:`Q=2` the phase itself
+   costs 1.5 to 8 ms on a solve that takes 30 to 50 ms without it. On the six
+   trajectory panels at :math:`Q=2` (the four 32-geo GeoLift windows and
+   seasonal panels of 40 and 60 geos) the cuts closed 3% to 37% of the gap
+   between the root bound and the optimum, at a phase of 4 to 18 ms; the
+   solve took 0.72 s against 1.81 s on window 6, where the start search now
+   finds a design without the first MIP, and on the other five the design
+   was the same, the proof placed within 0.2% of main's nodes, and the times
+   lay within the spread of repeated runs. At 90 geos and :math:`Q=2`, and at
+   :math:`Q=3` on the seasonal and GeoLift trajectory panels, the root's
+   solution admits no odd set, and the phase ends after one elimination,
+   before any program is solved, in 0.1 to 0.3 ms. ``odd_set_cuts=False``
+   restores the root's program alone; the solve report's ``odd_set_status``,
+   ``odd_set_cuts`` and ``odd_set_bound`` give what the phase did.
 #. A stated gap. ``mip_rel_gap`` and ``mip_abs_gap`` bind these searches as
    they bind the MIP. With an incumbent of upper bound :math:`z`, every search
    prunes, eliminates and fixes against the target

@@ -1144,6 +1144,66 @@ against 5.71%) and planted seed 1 (168.67 against 172.89, gap 1.29% against
 the design, which makes the order a lead for the stopping regime (item 2 of the
 order above), not a default.
 
+#### Odd-set cuts at the root (added 2026-12-20, branch `claude/pangeo-cut-root`)
+
+Item 2 of phase 0c, built for the stored exact path. For an odd set S of geos,
+the groups meeting S in an odd number of geos carry weight at least 1 in every
+design, by parity. `oddset.cut_root` separates these sets from the root's
+solution as the odd vectors of the null space, over GF(2), of the support's
+incidence rows, each violated by 1. The rows are integers of one bit a geo,
+so a row operation is one exclusive or. It adds them as rows, re-solves, and
+prices the groups the new multipliers take below zero. It forms once, when the
+first stage asks, over the groups whose root reduced cost leaves them below
+that stage's incumbent. A group is kept only when both pairs of reduced costs
+admit it; the proof and the certificate budget by the cut pair; the count
+split's second side bases on the cut bound. The start search reranks its
+window by the cut reduced costs when the first window holds no design.
+`odd_set_cuts=False` gives main's path: on twelve arms the design, the cost
+and every diagnostic but the times and the odd-set fields were the same.
+
+Measured on one thread for every library (Python 3.13, numpy 2.5.3, scipy
+1.18.1, numba 0.68.1, highspy 1.16.1), each version alone on its core:
+
+| arm | main | branch | notes |
+| --- | --- | --- | --- |
+| OSD 28 geos, totals, the ten slowest of 40 fits | 913.3 s | 5.8 s | all ten proved; main had certified gaps of 0.09, 0.88, 1.00 and 1.00 on four, and two of those designs were 0.03% and 0.41% dearer |
+| OSD, the other 30 fits, cuts on against off in one process | 6.56 s | 5.16 s | same designs; slower on 21 of 30 by the phase's cost |
+| GeoLift window 6, Q=2, trajectories | 1.809 s | 0.716 s | the start finds a design without the first MIP |
+| GeoLift windows 4, 5 and 15, Q=2 | 0.835, 0.718, 0.532 s | 0.781, 0.628, 0.442 s | same design, nodes within 0.1% |
+| seasonal 40 and 60 geos, Q=2 | 0.332, 2.363 s | 0.264, 2.719 s | same design; the 60-geo minima are 1.900 and 1.850 s |
+| 90 geos, Q=2, four arms | 196.6, 76.4, 209.0, 196.0 s | 193.5, 58.2, 192.6, 227.6 s | no odd set; designs, bounds, gaps and nodes the same |
+| GeoLift window 4, empty numba cache, three runs | 28.6, 22.7, 23.7 s | 27.5, 22.7, 24.1 s | |
+
+Trajectory times are medians of ten. Where the 90-geo arms differ, the work
+was the same and the phase ended in under 1 ms, so the difference is the
+machine's; a rerun would settle the AR(1) arm's 16%.
+
+On the trajectory panels at Q=2 the cuts closed 3% to 37% of the gap between
+the root bound and the optimum, at a phase of 4 to 18 ms. At Q=3, on every
+trajectory arm, and at 90 geos and Q=2, the root's solution admits no odd set,
+and the phase ends after one elimination in 0.1 to 0.3 ms.
+
+Against the ship bar it fails only by the phase's own cost on easy fits. Where
+cuts form at Q=2 on a fit of 30 to 50 ms, the phase adds 1.5 to 8 ms: about
+2 ms is visible to cProfile (odd-set elimination 0.4 ms over five calls, the
+cut words and the bound 0.3 ms, HiGHS start-up 0.17 ms), and the rest is the
+HiGHS re-solves in highspy's thread. Three courses, not chosen:
+
+1. Ship as is: the gains on hard fits are orders of magnitude, and the cost is
+   milliseconds.
+2. Gate the phase on work: ask for cuts once the search has visited as many
+   nodes as the pool has groups. That keeps most easy Q=3 fits on main's path
+   (search work 0.1 to 1.4 pool passes); the easy Q=2 fits still pay, since
+   they visit 1.5 to 16 passes (582 on one). A gate on time would make the path
+   depend on the machine.
+3. Shave the phase: solve on the calling thread and separate fewer times,
+   about 1 to 2 ms of the 3.7 ms an easy Q=2 fit pays.
+
+Open: the tree bounds paths by both pairs of reduced costs only through the
+filter, not with both budgets at once; and Q=3 needs a cut family that
+separates there, since odd-set cuts find nothing on the root's solution of a
+large Q=3 trajectory arm.
+
 ### Note for phases 2 and 3: the trajectory cost through a Gram matrix
 
 A group's trajectory cost, the squared distance between its halves' mean paths
