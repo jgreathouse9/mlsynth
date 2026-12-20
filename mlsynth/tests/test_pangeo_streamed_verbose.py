@@ -190,6 +190,7 @@ def test_verbose_sets_the_watch_logger_to_info_when_it_has_no_level():
 # --- edge cases ---------------------------------------------------------------------------------------------------
 
 def test_an_arm_the_quick_search_proves_names_no_later_stage(monkeypatch):
+    monkeypatch.setattr(cover, "STREAMED_QUICK_LIMIT", 1_500_000)      # the quick search, on: 0 by default
     seen = _record_stages(monkeypatch)
     _, d = _solve(8, 2, verbose=True)
     assert d["search"] == "proved" and d["search_start"] == "staged"
@@ -211,7 +212,7 @@ def test_survivors_that_hold_no_design_name_no_stage(monkeypatch):
 def test_a_numpy_bool_is_a_bool(monkeypatch):
     seen = _record_stages(monkeypatch)
     _solve(8, 2, verbose=np.bool_(True))
-    assert seen == [("quick search", False)]
+    assert seen == [("quick search", False), ("proof search", False)]
 
 
 # --- failure ------------------------------------------------------------------------------------------------------

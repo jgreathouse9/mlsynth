@@ -70,8 +70,38 @@ the window at 20 million, 672 s without the window, and 443 s with caps of 200,0
 50-market Q = 2 seasonal arms the window was added for it took 2.1 to 6.2 s, against 2.8 to 16.3 s. Two arms took
 longer (1.2 to 3.4 s and 1.6 to 3.7 s): there the quick search proved the arm, and POPMUSIC now runs on a design
 already optimal. One arm whose start held no design went to the MIP loop, in 5.4 s against 73 s. On seven
-75-airport Q = 2 arms the start alone took 767 s against 1,381 s. The streamed solver keeps its quick search
-(``STREAMED_QUICK_LIMIT``): it runs the proof before POPMUSIC.
+75-airport Q = 2 arms the start alone took 767 s against 1,381 s.
+
+The streamed solver (:func:`.streamed.solve_streamed`) runs its start search alone before the proof as well
+(``STREAMED_QUICK_LIMIT`` is 0). It runs the proof before POPMUSIC, and a quick search of 1.5 million nodes past the
+start search was kept for it; measured on six seasonal arms at Q = 3 (52 markets with seeds 0, 1 and 2 and with an
+AR(1) factor, 56 and 60 markets with seed 0; one core, every library on one thread), that search never found a design
+below the better of the start search's and the start design the solver is given, so the proof started from the same
+design with the search on and off and everything after it ran the same. The search took 4.2 to 359 s, the most where
+the start search found no design: it then searched every survivor (0.7 to 2.5 million groups) with no cost to stay
+under. Without it the solves took 2.4% to 52% less time: 32%, 52% and 32% at 52, 56 and 60 markets with seed 0, where
+it was the longest stage. A full solve at 52 markets without it placed the same 453,405 proof nodes in 155.9 s,
+against 205.5 s with it. On the six windows of the Trimmed Match replication (174 geos at Q = 2, 1.7 to 7.2 million
+of 37.8 million groups surviving) the search's design cost 1.30 to 1.56 times the start design's, so it started no
+proof there either; it took 5.5 to 107 s a window, against 4.4 to 14.3 s for the start search alone.
+
+Measured again once the solver started from the side-means design (:mod:`.side_means`) and found its survivors by the
+set join (:mod:`.set_join`), on nine arms of 60 markets at Q = 3 (the seasonal panel with a random-walk and an AR(1)
+factor, and the planted panel, seeds 0 to 2; one core, every library on one thread, both versions of an arm in the
+same window), the search again found no design below the proof's start. Without it every arm gave the same design,
+bound and gap with 1.5 million fewer nodes, in 1% to 31% less time; at seed 0 with the AR(1) factor, on an empty numba
+cache, 6% to 8% less. At 160 and 211 markets at Q = 2 (seasonal, seed 0), where the search's design (13.08 and 16.85)
+had been below the automatic strata's start (14.50 and 20.31), the side-means start costs 12.02 and 14.74 and the
+search's design, after 1.7 million nodes over 1.4 and 5.8 million survivors, 12.07 and 17.11.
+
+A start design can be cut: when more groups survive its cost than the column limit holds, the cutoff falls below it
+(:func:`.streamed.cutoff_for`) and can drop a group of it. The proof can then start only from the start search's
+design, and when that search finds none the arm would end at the given start with no proof, so a cut start keeps the
+quick search's old budget (``STREAMED_CUT_START_LIMIT``). On 64 small arms whose start the lowered cutoff cut (10 to 14
+markets at Q = 2 and 3, the seed partition as the start), the start search alone gave the designs that budget gave,
+with bounds equal to 3e-14 relative. With the start search made to end without a design, as it did on the seed-0 arms
+above and on five of the six Trimmed Match windows, it returned the given start (152 to 436) on 43 of them, where the
+budget found designs within 7.2% of the optimum, 37 at it; on the other 21 the survivors held no design.
 """
 from __future__ import annotations
 
@@ -141,8 +171,16 @@ WINDOW_NODE_LIMIT = 0
 #: The exact path's quick search places at most this many nodes past the start design (and at most the limit
 #: above); 0, the default, runs the start alone (Defaults, in the module docstring).
 SEARCH_QUICK_LIMIT = 0
-#: The streamed solver's quick search over the survivors (streamed.solve_streamed) places at most this many nodes.
-STREAMED_QUICK_LIMIT = 1_500_000
+#: The streamed solver's quick search over the survivors (streamed.solve_streamed) places at most this many nodes past
+#: the start search (and at most the search node limit); 0, the default, runs the start search alone (Defaults, in the
+#: module docstring). 1,500,000 restores the streamed path as it ran before.
+STREAMED_QUICK_LIMIT = 0
+
+#: The streamed solver's quick search when the cutoff, lowered to fit its column limit, cuts a group of the start design
+#: it is given: at most this many nodes past the start search (and at most the search node limit), the budget every
+#: arm had before ``STREAMED_QUICK_LIMIT`` went to 0. When the start search finds no design, the quick search's design
+#: is then the only one the proof can start from (Defaults, in the module docstring).
+STREAMED_CUT_START_LIMIT = 1_500_000
 #: The start searches the START_PER_UNIT * n groups of least reduced cost, for at most START_NODE_LIMIT nodes, and
 #: widens the window START_GROWTH-fold while it holds no design.
 START_PER_UNIT = 40
