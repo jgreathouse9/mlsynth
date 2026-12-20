@@ -157,6 +157,84 @@ def test_cutoff_refuses_a_cap_below_one():
         streamed.cutoff_for(sc, sr, Fraction(sr.bound) + 1, 0)
 
 
+def _counting_passes(monkeypatch, sc):
+    seen = []
+    real = sc.run
+
+    def run(mode, *a, **k):
+        if mode == 3:
+            seen.append(len(k["edges"]))
+        return real(mode, *a, **k)
+
+    monkeypatch.setattr(sc, "run", run)
+    return seen
+
+
+@pytest.mark.parametrize("cap", [10 ** 9, 100])
+def test_the_survivors_at_the_cutoff_are_collected_with_its_count(monkeypatch, cap):
+    """Where the counting pass answers (the set join off), the survivors at the cutoff's threshold take the count
+    the cutoff found: one counting pass at z when its survivors fit the cap, and one more over the evenly spaced
+    cutoffs when they do not, and none after."""
+    n = 10
+    Y = _panel(4, n)
+    sc = streamed.Scorer(np.arange(n), Y, Q, join=False)
+    sr = streamed.stream_root(sc, columns.min_groups(n, Q, 1))
+    z = Fraction(sr.bound) + 5
+    seen = _counting_passes(monkeypatch, sc)
+    cut, count = streamed.cutoff_for(sc, sr, z, cap)
+    assert (cut == z) == (cap == 10 ** 9) and count > 0
+    sp, _ = streamed.survivors(sc, sr, streamed.threshold(sr, cut))
+    assert len(sp) == count
+    assert seen == ([1] if cut == z else [1, streamed.CUTOFF_STEPS + 1])
+
+
+def test_a_count_at_other_duals_is_counted_again():
+    """Where the counting pass answers (the set join off), the counts are kept for the duals they were found at: the
+    same threshold at other duals is counted afresh."""
+    n = 9
+    Y = _panel(6, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, _ = _stored(Y, n, k)
+    sc = streamed.Scorer(np.arange(n), Y, Q, join=False)
+    sr = streamed.stream_root(sc, k)
+    other = streamed.RootLP(sr.pi * 0.5, sr.sigma, sr.reduced_costs, sr.bound, sr.lp_value, sr.rounds, sr.pool_size)
+    thr = float(np.median(columns._rc_lower(pool, sr.pi, sr.sigma)))
+    assert streamed.count_at(sc, sr, thr) == int(np.sum(columns._rc_lower(pool, sr.pi, sr.sigma) <= thr))
+    want = int(np.sum(columns._rc_lower(pool, other.pi, other.sigma) <= thr))
+    assert want != streamed.count_at(streamed.Scorer(np.arange(n), Y, Q, join=False), sr, thr)
+    assert streamed.count_at(sc, other, thr) == want
+    sp, _ = streamed.survivors(sc, other, thr)
+    assert len(sp) == want
+
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), qs=st.lists(st.tuples(st.sampled_from(["count", "survivors", "cutoff"]),
+                                                         st.floats(0.0, 1.0)), min_size=1, max_size=6),
+       join=st.booleans())
+def test_counts_cutoffs_and_survivors_in_any_order_are_the_stored_answers(seed, qs, join):
+    """The scorer keeps the counts it has found between calls: whatever the order of the queries and their
+    thresholds, with the set join on or off, each count and each survivor pool is the stored pool's at the
+    threshold it asks."""
+    n = 9
+    Y = _panel(seed, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, _ = _stored(Y, n, k)
+    sc = streamed.Scorer(np.arange(n), Y, Q, join=join)
+    sr = streamed.stream_root(sc, k)
+    rc_all = columns._rc_lower(pool, sr.pi, sr.sigma)
+    for kind, frac in qs:
+        thr = float(np.quantile(rc_all, frac))
+        if kind == "count":
+            assert streamed.count_at(sc, sr, thr) == int(np.sum(rc_all <= thr))
+        elif kind == "cutoff":
+            z = Fraction(sr.bound) + Fraction(thr)
+            cut, count = streamed.cutoff_for(sc, sr, z, 40)
+            assert count == int(np.sum(rc_all <= streamed.threshold(sr, cut))) if count else cut == Fraction(sr.bound)
+        else:
+            sp, _ = streamed.survivors(sc, sr, thr)
+            np.testing.assert_array_equal(sp.full_rows, np.flatnonzero(rc_all <= thr))
+
+
 # ---------------------------------------------------------------- POPMUSIC on a survivor pool
 
 def test_popmusic_subproblem_keeps_only_survivors():
