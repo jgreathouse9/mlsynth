@@ -537,6 +537,25 @@ class PANGEOConfig(BaseModel):
                     "arm's mip_reports entry names its decision. Set it "
                     "off to reproduce the unsplit proof's node counts; the "
                     "design is the same either way.")
+    odd_set_cuts: bool = Field(
+        default=True, strict=True,
+        description="Tightens the stored exact path's root bound with "
+                    "odd-set cuts: for a set S of an odd number of markets, "
+                    "every design holds a group meeting S in an odd number "
+                    "of markets. The cuts are formed once, by the first "
+                    "stage that asks with an incumbent, over the groups "
+                    "that incumbent cannot exclude; POPMUSIC, the proof and "
+                    "the certificate then keep only the groups both the "
+                    "root LP and the cut LP admit, and the proof and the "
+                    "certificate budget their paths with the cut LP's "
+                    "bound. Every design below the incumbent is kept, so "
+                    "the proved design is the one the root LP alone "
+                    "proves; the cuts change the work, not the answer. "
+                    "Where no odd set separates (often at Q = 3) none are "
+                    "formed. The arm's mip_reports entry carries "
+                    "odd_set_status, odd_set_cuts and odd_set_bound. Set it "
+                    "off to reproduce the root LP's filter alone. The "
+                    "streamed path reads the root LP alone either way.")
     noise_stop_block: Optional[int] = Field(
         default=None, ge=1, strict=True,
         description="Stops the exact path's search (groups larger than "

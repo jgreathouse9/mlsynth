@@ -1,0 +1,857 @@
+"""Odd-set cuts at PANGEO's root LP (:mod:`.oddset`).
+
+For a set S of markets with |S| odd, every exact cover x holds a group meeting S in an odd number of markets, since
+the groups' intersections with S sum to |S|: sum over the groups G with |G n S| odd of x_G is at least 1. For pairs
+these are Edmonds' blossom inequalities x(delta(S)) >= 1. A fractional LP point whose support meets S evenly in every
+group violates the cut by 1. The cut LP's Lagrangian bound holds for any multipliers of the right signs, over every
+design whose groups lie in its scope; its filter keeps every group of every design below the scope's incumbent.
+"""
+from __future__ import annotations
+
+import dataclasses
+import itertools
+import logging
+import math
+from fractions import Fraction
+
+import numpy as np
+import pytest
+from hypothesis import HealthCheck, assume, given, settings, strategies as st
+
+from mlsynth import PANGEO
+from mlsynth.exceptions import MlsynthConfigError
+from mlsynth.utils.pangeo_helpers import columns, cover, oddset, popmusic, vtree
+from mlsynth.utils.pangeo_helpers.simulation import make_seasonal_sales_panel
+from mlsynth.utils.pangeo_helpers.structures import MipSolveReport
+
+try:
+    import highspy  # noqa: F401
+    _HIGHSPY = True
+except ImportError:  # pragma: no cover - the extra is installed where the HiGHS master is tested
+    _HIGHSPY = False
+
+MASTERS = ["linprog", pytest.param("highspy", marks=pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed"))]
+
+
+def _panel(seed, n, T=12, levels=5.0):
+    rng = np.random.default_rng(seed)
+    return rng.normal(size=(n, T)).cumsum(axis=1) + rng.normal(size=(n, 1)) * levels
+
+
+def _setup(seed, n, Q):
+    pool = columns.score_columns(np.arange(n), _panel(seed, n), Q)
+    k = columns.min_groups(n, Q, 1)
+    return pool, k, columns.root_lp(pool, k)
+
+
+# (seed, markets, Q). CUT's root LP point is fractional and admits odd sets: the cut bound rises from 8.29 to 10.63.
+# CUT3 is a Q = 3 panel whose point admits them too. NOCUT's point admits none.
+CUT = (3, 8, 2)
+CUT3 = (0, 9, 3)
+NOCUT = (0, 8, 2)
+
+
+def _designs(pool, n, k):
+    """Every exact cover of the n markets by pool groups with at least k groups: (rows, exact cost upper bound)."""
+    rows = [tuple(int(p) for p in r if p >= 0) for r in pool.members]
+    by_first = {}
+    for j, r in enumerate(rows):
+        by_first.setdefault(r[0], []).append(j)
+    out = []
+
+    def go(left, acc):
+        if not left:
+            if len(acc) >= k:
+                out.append(list(acc))
+            return
+        for j in by_first.get(min(left), []):
+            if set(rows[j]) <= left:
+                go(left - set(rows[j]), acc + [j])
+
+    go(set(range(n)), [])
+    return [(d, sum((Fraction(float(pool.cost_up[j])) for j in d), Fraction(0))) for d in out]
+
+
+def _opt(pool, n, k):
+    return min(float(sum(pool.cost[j] for j in d)) for d, _ in _designs(pool, n, k))
+
+
+def _start(pool, root, k, Q):
+    s = cover.start_design(pool, root, k, Q)
+    rows = np.asarray(s.rows, dtype=np.int64)
+    return sum((Fraction(float(pool.cost_up[j])) for j in rows), Fraction(0)), rows
+
+
+# --- the reference separation -------------------------------------------------------------------------------------
+
+def _reference(members, n, cap):
+    """The odd sets of :func:`oddset.odd_sets`, in Python integers: the reduced row echelon form of the rows' market
+    masks over GF(2) (pivot each row's lowest set bit), the null space basis from its free columns in increasing
+    order, the odd ones kept and each even one made odd by adding the odd one of fewest markets (the first such in
+    the basis), that one first and the others in basis order up to ``cap`` in all, then sorted by size, stably."""
+    piv = {}
+    for g in members:
+        r = 0
+        for u in g:
+            if u >= 0:
+                r ^= 1 << int(u)
+        for c, pr in piv.items():
+            if (r >> c) & 1:
+                r ^= pr
+        if r:
+            c = (r & -r).bit_length() - 1
+            for c2 in list(piv):
+                if (piv[c2] >> c) & 1:
+                    piv[c2] ^= r
+            piv[c] = r
+    basis = []
+    for f in range(n):
+        if f in piv:
+            continue
+        s = 1 << f
+        for c, pr in piv.items():
+            if (pr >> f) & 1:
+                s |= 1 << c
+        basis.append(s)
+    pop = lambda s: bin(s).count("1")  # noqa: E731
+    odd = [s for s in basis if pop(s) % 2 == 1]
+    if not odd:
+        return []
+    s0 = min(odd, key=pop)
+    out = [s0]
+    for s in basis:
+        if len(out) >= cap:
+            break
+        if s != s0:
+            out.append(s if pop(s) % 2 == 1 else s ^ s0)
+    return sorted(out, key=pop)
+
+
+def _ints(words):
+    """The rows of a (c, W) uint64 array as Python integers."""
+    return [sum(int(w) << (64 * i) for i, w in enumerate(row)) for row in np.asarray(words)]
+
+
+def _members(rng, n, m, width):
+    out = np.full((m, width), -1, dtype=np.int64)
+    for i in range(m):
+        size = int(rng.integers(1, min(width, n) + 1))
+        out[i, :size] = np.sort(rng.choice(n, size=size, replace=False))
+    return out
+
+
+# --- smoke --------------------------------------------------------------------------------------------------------
+
+def test_smoke_the_cut_root_raises_the_bound_and_stays_below_the_optimum():
+    pool, k, root = _setup(*CUT)
+    c = oddset.cut_root(pool, k, root)
+    assert isinstance(c, oddset.CutRoot)
+    assert c.cuts > 0 and c.bound > root.bound
+    assert c.bound <= _opt(pool, CUT[1], k) + 1e-12
+    assert c.reduced_costs.shape == c.filter.shape == (len(pool),)
+    assert np.isfinite(c.reduced_costs).all() and np.isfinite(c.filter).all()
+
+
+def test_smoke_solve_exact_with_cuts_returns_the_optimum_and_reports_them():
+    n, Q = CUT[1], CUT[2]
+    Y = _panel(CUT[0], n)
+    _, off = columns.solve_exact(np.arange(n), Y, Q, odd_set_cuts=False)
+    _, on = columns.solve_exact(np.arange(n), Y, Q, odd_set_cuts=True)
+    assert off["status"] == on["status"] == "optimal"
+    assert on["objective_value"] == pytest.approx(off["objective_value"], rel=1e-12)
+    assert off["odd_set_status"] == "off" and off["odd_set_cuts"] is None
+    assert on["odd_set_status"] in oddset.STATUSES
+
+
+def test_smoke_the_estimator_takes_the_option_and_reports_it_on_the_solve_report():
+    df = make_seasonal_sales_panel(units_per_arm=12, arms=("A",), T=20, seed=0)
+    cfg = dict(df=df, outcome="sales", arm="arm", unitid="unit", time="time", max_supergeo_size=2,
+               compute_power=False, display_graphs=False)
+    a = PANGEO({**cfg, "odd_set_cuts": False}).fit()
+    b = PANGEO({**cfg, "odd_set_cuts": True}).fit()
+    ra, rb = a.mip_reports["A"], b.mip_reports["A"]
+    assert ra.odd_set_status == "off" and ra.odd_set_cuts is None and ra.odd_set_bound is None
+    assert rb.odd_set_status in oddset.STATUSES and isinstance(rb.odd_set_cuts, int)
+    assert rb.objective_value == pytest.approx(ra.objective_value, rel=1e-12)
+
+
+# --- unit: separation ---------------------------------------------------------------------------------------------
+
+def test_the_triangle_of_pairs_gives_its_blossom():
+    members = np.array([[0, 1], [1, 2], [0, 2]])
+    assert _ints(oddset.odd_sets(members, 3)) == [0b111]
+
+
+def test_a_perfect_matching_admits_no_odd_set():
+    members = np.array([[0, 1], [2, 3], [4, 5]])
+    assert oddset.odd_sets(members, 6).shape == (0, 1)
+
+
+def test_no_rows_admit_every_single_market_up_to_the_cap():
+    assert _ints(oddset.odd_sets(np.zeros((0, 2), dtype=np.int64), 5, cap=3)) == [1, 2, 4]
+
+
+def test_the_sets_of_more_than_sixty_four_markets_take_more_words():
+    """Pairs on markets 0 to 65, a triangle of pairs on 66 to 68, and market 69 in no row: the single market 69 is
+    the smallest odd set, and the triangle's blossom is among the sets once the cap reaches past the 33 pair blocks."""
+    members = np.array([[u, u + 1] for u in range(0, 66, 2)] + [[66, 67], [67, 68], [66, 68]])
+    sets = _ints(oddset.odd_sets(members, 70, cap=40))
+    assert oddset.odd_sets(members, 70).shape[1] == 2
+    assert sets[0] == 1 << 69
+    assert (1 << 66 | 1 << 67 | 1 << 68) in sets
+
+
+def test_the_group_words_hold_each_rows_markets():
+    members = np.array([[0, 65, -1], [3, -1, -1]])
+    w = oddset.group_words(members, 70)
+    assert _ints(w) == [1 | 1 << 65, 1 << 3]
+
+
+def test_the_parities_are_those_of_each_intersection():
+    members = np.array([[0, 1, -1], [1, 2, 3], [4, -1, -1]])
+    sets = oddset.odd_sets(np.zeros((0, 3), dtype=np.int64), 5, cap=5)        # the five single markets
+    par = oddset.parities(oddset.group_words(members, 5), sets)
+    want = np.array([[len({0, 1} & {u}) % 2, len({1, 2, 3} & {u}) % 2, len({4} & {u}) % 2] for u in range(5)])
+    assert par.dtype == bool and (par == want.astype(bool)).all()
+
+
+def test_the_cut_words_give_each_market_the_cuts_that_hold_it():
+    sets = np.array([[0b011], [0b110]], dtype=np.uint64)
+    w = oddset.cut_words(sets, 3)
+    assert w.shape == (3, 1)
+    assert [int(x) for x in w[:, 0]] == [0b01, 0b11, 0b10]
+
+
+@settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(1, 140), m=st.integers(0, 60), width=st.integers(1, 6),
+       cap=st.integers(1, 40))
+def test_property_the_odd_sets_are_the_references(seed, n, m, width, cap):
+    """Property: the separation returns the reference's sets in the reference's order, for any rows, any number of
+    markets (one word or several) and any cap."""
+    members = _members(np.random.default_rng(seed), n, m, width)
+    got = oddset.odd_sets(members, n, cap=cap)
+    assert got.shape[1] == max(1, -(-n // 64))
+    assert _ints(got) == _reference(members, n, cap)
+
+
+@settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(1, 140), m=st.integers(0, 60), width=st.integers(1, 6),
+       cap=st.integers(1, 40))
+def test_property_each_odd_set_is_odd_and_meets_every_row_evenly(seed, n, m, width, cap):
+    """Property: every set returned is odd, distinct from the others, and meets every row in an even number of
+    markets, so an LP point supported on the rows violates its cut by 1."""
+    members = _members(np.random.default_rng(seed), n, m, width)
+    sets = _ints(oddset.odd_sets(members, n, cap=cap))
+    assert len(sets) <= cap and len(set(sets)) == len(sets)
+    rows = [{int(u) for u in g if u >= 0} for g in members]
+    for s in sets:
+        S = {u for u in range(n) if (s >> u) & 1}
+        assert len(S) % 2 == 1
+        assert all(len(S & r) % 2 == 0 for r in rows)
+
+
+def test_the_separation_refuses_a_cap_below_one():
+    with pytest.raises(MlsynthConfigError, match="cap"):
+        oddset.odd_sets(np.array([[0, 1]]), 2, cap=0)
+
+
+# --- unit: the bound ----------------------------------------------------------------------------------------------
+
+def _random_sets(rng, n, count):
+    out = []
+    for _ in range(count):
+        size = int(rng.integers(0, (n - 1) // 2 + 1)) * 2 + 1
+        out.append(sum(1 << int(u) for u in rng.choice(n, size=min(size, n - (n % 2 == 0)), replace=False)))
+    return np.array([[s] for s in out], dtype=np.uint64).reshape(-1, 1)
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(3, 8), Q=st.integers(1, 3), spread=st.floats(0.0, 3.0),
+       count=st.integers(1, 4))
+def test_property_the_cut_bound_holds_for_any_multipliers(seed, n, Q, spread, count):
+    """Property: at any market duals, any count dual (clipped at 0) and any cut duals (clipped at 0), over odd
+    sets of any markets, the cut bound is at most the cost of every design. The bound is what licenses leaving a
+    group out, so it must hold off the LP optimum too."""
+    if not columns.feasible(n, Q, 1):
+        return
+    pool = columns.score_columns(np.arange(n), _panel(seed, n, 8), Q)
+    k = columns.min_groups(n, Q, 1)
+    rng = np.random.default_rng(seed)
+    scale = spread * float(np.median(pool.cost))
+    pi = rng.normal(size=n) * scale
+    sigma = float(rng.normal() * scale)
+    sets = _random_sets(rng, n, count)
+    mu = rng.normal(size=count) * scale
+    bound, rc = oddset.cut_bound(pool, None, pi, sigma, k, sets, mu)
+    assert bound <= _opt(pool, n, k)
+    par = oddset.parities(oddset.group_words(pool.members, n), sets)
+    exact = (pool.cost - pi[pool.members].sum(axis=1, where=pool.members >= 0) - max(sigma, 0.0)
+             - (np.maximum(mu, 0.0)[:, None] * par).sum(axis=0))
+    assert (rc <= exact + 1e-12 * max(1.0, abs(pool.cost).max())).all()
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(4, 8), Q=st.integers(1, 3), share=st.floats(0.0, 1.0),
+       count=st.integers(1, 4))
+def test_property_the_scoped_cut_bound_holds_for_every_design_in_its_scope(seed, n, Q, share, count):
+    """Property: over a scope of rows, the cut bound is at most the cost of every design whose groups all lie in
+    the scope, at any multipliers."""
+    if not columns.feasible(n, Q, 1):
+        return
+    pool = columns.score_columns(np.arange(n), _panel(seed, n, 8), Q)
+    k = columns.min_groups(n, Q, 1)
+    rng = np.random.default_rng(seed)
+    designs = _designs(pool, n, k)
+    inside = rng.random(len(pool)) < share
+    for j in designs[int(rng.integers(len(designs)))][0]:
+        inside[j] = True                                       # at least one design lies in the scope
+    rows = np.flatnonzero(inside)
+    scale = float(np.median(pool.cost))
+    sets = _random_sets(rng, n, count)
+    bound, rc = oddset.cut_bound(pool, rows, rng.normal(size=n) * scale, abs(rng.normal()) * scale, k, sets,
+                                 np.abs(rng.normal(size=count)) * scale)
+    assert rc.shape == rows.shape
+    best = min(float(sum(pool.cost[j] for j in d)) for d, _ in designs if inside[d].all())
+    assert bound <= best
+
+
+def test_the_cut_bound_sums_its_cut_duals_and_reads_only_the_positive_ones():
+    pool, k, root = _setup(*NOCUT)
+    n = NOCUT[1]
+    sets = np.array([[0b111], [0b11111]], dtype=np.uint64)
+    plain, _ = columns.lagrangian_bound(pool, root.pi, root.sigma, k)
+    with_zero, _ = oddset.cut_bound(pool, None, root.pi, root.sigma, k, sets, np.zeros(2))
+    assert with_zero == plain
+    neg, _ = oddset.cut_bound(pool, None, root.pi, root.sigma, k, sets, np.array([-1.0, -2.0]))
+    assert neg == plain
+
+
+# --- unit: the combined filter ------------------------------------------------------------------------------------
+
+_F = st.floats(-1e12, 1e12, allow_nan=False, allow_infinity=False)
+
+
+@settings(max_examples=400, deadline=None)
+@given(rp=st.lists(_F, min_size=1, max_size=8), rcut=st.lists(_F, min_size=8, max_size=8), lp=_F,
+       up=st.floats(0.0, 1e6, allow_nan=False), tiny=st.booleans())
+def test_property_the_filter_is_at_most_the_exact_maximum_and_at_least_the_plain(rp, rcut, lp, up, tiny):
+    """Property, in exact rationals, on levels up to 1e12 with differences down to an ulp: the filter of a group is
+    at least its plain reduced cost and at most max(rc_p, rc_c + L_c - L_p), so a group of a design below the
+    threshold passes it whenever both pairs admit it."""
+    lc = np.nextafter(lp, np.inf) if tiny else lp + up
+    assume(lc > lp)
+    rc_p = np.asarray(rp, dtype=float)
+    rows = np.arange(rc_p.size)
+    rc_c = np.asarray(rcut[:rc_p.size], dtype=float)
+    f = oddset.combined_filter(rc_p, lp, rc_c, lc, rows)
+    for j in range(rc_p.size):
+        assert f[j] >= rc_p[j]
+        exact = max(Fraction(rc_p[j]), Fraction(rc_c[j]) + Fraction(lc) - Fraction(lp))
+        assert Fraction(f[j]) <= exact
+
+
+def test_the_filter_leaves_rows_outside_the_scope_at_their_plain_reduced_cost():
+    rc_p = np.array([0.0, 1.0, 2.0, 3.0])
+    f = oddset.combined_filter(rc_p, 1.0, np.array([5.0, 6.0]), 2.0, np.array([1, 3]))
+    assert f[0] == 0.0 and f[2] == 2.0
+    # rc_cut is aligned with rows: row 1 reads 5 + d and row 3 reads 6 + d, each a step below the exact sum
+    assert 6.0 - 1e-12 < f[1] < 6.0 and 7.0 - 1e-12 < f[3] < 7.0
+
+
+def test_property_the_filter_keeps_every_group_of_every_design_below_the_threshold():
+    """On every small panel where the cuts raise the bound, at the start design's cutoff and at random cutoffs
+    between the optimum and the start's: every group of every design whose cost upper bound is below the cutoff
+    passes the filter at the plain bound, and so does every group of the optimum."""
+    rng = np.random.default_rng(0)
+    for seed, n, Q in [CUT, CUT3, (5, 8, 2), (11, 8, 2), (3, 9, 3)]:
+        pool, k, root = _setup(seed, n, Q)
+        z, rows = _start(pool, root, k, Q)
+        designs = _designs(pool, n, k)
+        c = oddset.cut_root(pool, k, root, z, rows)
+        assert c is not None
+        opt = min(u for _, u in designs)
+        for U in [z] + [opt + (z - opt) * Fraction(float(rng.random())) for _ in range(4)]:
+            keep = c.filter <= columns._up(U - Fraction(root.bound))
+            for d, u in designs:
+                if u <= U:
+                    assert keep[d].all()
+
+
+# --- unit: the cut root -------------------------------------------------------------------------------------------
+
+@pytest.fixture(params=MASTERS)
+def master(request, monkeypatch):
+    monkeypatch.setattr(oddset, "MASTER", request.param)
+    return request.param
+
+
+def test_no_odd_set_separates_an_integral_point(master):
+    pool, k, root = _setup(*NOCUT)
+    assert oddset.odd_sets(root.primal_members, NOCUT[1]).shape[0] == 0
+    assert oddset.cut_root(pool, k, root) is None
+
+
+@pytest.mark.parametrize("panel", [CUT, CUT3])
+def test_the_cut_root_raises_the_bound_on_a_fractional_point(master, panel):
+    pool, k, root = _setup(*panel)
+    c = oddset.cut_root(pool, k, root)
+    assert c.bound > root.bound and c.bound <= _opt(pool, panel[1], k)
+    assert c.scope == len(pool) and c.threshold == np.inf
+    assert c.sigma >= 0 and c.cuts > 0 and 0 < c.active <= c.cuts and c.rounds >= 1
+    assert (c.filter >= root.reduced_costs).all()
+
+
+def test_the_scope_is_the_rows_below_the_threshold_and_the_incumbents(master):
+    pool, k, root = _setup(*CUT)
+    z, rows = _start(pool, root, k, CUT[2])
+    c = oddset.cut_root(pool, k, root, z, rows)
+    thr = columns._up(z - Fraction(root.bound))
+    inside = root.reduced_costs <= thr
+    inside[rows] = True
+    assert c.threshold == thr and c.scope == int(inside.sum())
+    assert (c.reduced_costs[~inside] == root.reduced_costs[~inside]).all()
+    assert (c.filter[~inside] == root.reduced_costs[~inside]).all()
+    assert c.bound <= _opt(pool, CUT[1], k)
+
+
+def test_the_scope_takes_the_incumbents_rows_above_the_threshold(monkeypatch):
+    """The incumbent's rows start the master and lie in the scope even where the threshold leaves them out: at the
+    root bound's own cutoff the threshold is 0, and the master needs a design."""
+    pool, k, root = _setup(*CUT)
+    _, rows = _start(pool, root, k, CUT[2])
+    first = []
+    real = oddset._new_master
+
+    def spy(*a):
+        m = real(*a)
+        add = m.add_cols
+
+        def add_cols(cols):
+            if not first:
+                first.append(np.asarray(cols).copy())
+            return add(cols)
+        m.add_cols = add_cols
+        return m
+    monkeypatch.setattr(oddset, "_new_master", spy)
+    oddset.cut_root(pool, k, root, Fraction(root.bound), rows)
+    assert first and set(rows.tolist()) <= set(first[0].tolist())
+    assert (root.reduced_costs[first[0]] <= 0.0)[~np.isin(first[0], rows)].all()
+
+
+def test_the_cut_roots_count_dual_is_the_cut_lps(master):
+    """The cut root's sigma is the cut LP's own count dual, the one its bound is formed with."""
+    pool, k, root = _setup(*CUT)
+    c = oddset.cut_root(pool, k, root)
+    assert c.sigma >= 0.0
+    again, _ = oddset.cut_bound(pool, None, c.pi, c.sigma, k, c.sets, c.mu)
+    assert again == c.bound
+
+
+def test_a_master_that_fails_at_once_gives_no_cut_root(monkeypatch):
+    pool, k, root = _setup(*CUT)
+    real = oddset._new_master
+
+    def failing(*a):
+        m = real(*a)
+        m.solve = lambda: None
+        return m
+    monkeypatch.setattr(oddset, "_new_master", failing)
+    holder = oddset.LazyCuts(pool, k, root)
+    assert holder.at() is None
+    assert holder.report()["odd_set_status"] == "lp_failed"
+
+
+def test_a_master_that_fails_later_keeps_the_last_duals_and_a_valid_bound(monkeypatch):
+    pool, k, root = _setup(*CUT)
+    real = oddset._new_master
+
+    def later(*a):
+        m = real(*a)
+        solve, calls = m.solve, [0]
+
+        def once():
+            calls[0] += 1
+            return solve() if calls[0] == 1 else None
+        m.solve = once
+        return m
+    monkeypatch.setattr(oddset, "_new_master", later)
+    c = oddset.cut_root(pool, k, root)
+    assert c is None or c.bound <= _opt(pool, CUT[1], k)
+
+
+def test_the_cut_root_refuses_a_root_of_another_pool():
+    pool, k, root = _setup(*CUT)
+    other = dataclasses.replace(root, reduced_costs=root.reduced_costs[:-1])
+    with pytest.raises(MlsynthConfigError, match="reduced cost"):
+        oddset.cut_root(pool, k, other)
+
+
+def test_the_cut_root_refuses_an_incumbent_without_its_rows():
+    pool, k, root = _setup(*CUT)
+    z, _ = _start(pool, root, k, CUT[2])
+    with pytest.raises(MlsynthConfigError, match="rows"):
+        oddset.cut_root(pool, k, root, z, np.zeros(0, dtype=np.int64))
+
+
+def test_a_root_without_its_master_columns_starts_the_master_from_the_seed_design():
+    pool, k, root = _setup(*CUT)
+    bare = dataclasses.replace(root, master_columns=None, cost_scale=None, price_tol=None)
+    c = oddset.cut_root(pool, k, bare)
+    assert c is not None and root.bound < c.bound <= _opt(pool, CUT[1], k)
+
+
+@pytest.mark.parametrize("panel", [CUT, CUT3])
+def test_the_masters_agree_on_the_cut_lp(monkeypatch, panel):
+    pytest.importorskip("highspy")
+    pool, k, root = _setup(*panel)
+    got = {}
+    for name in ("linprog", "highspy"):
+        monkeypatch.setattr(oddset, "MASTER", name)
+        got[name] = oddset.cut_root(pool, k, root)
+    assert got["linprog"].lp_value == pytest.approx(got["highspy"].lp_value, rel=1e-9)
+
+
+# --- unit: the lazy holder ----------------------------------------------------------------------------------------
+
+def _count_calls(monkeypatch):
+    calls = []
+    real = oddset.cut_root
+
+    def spy(*a, **kw):
+        calls.append(a)
+        return real(*a, **kw)
+    monkeypatch.setattr(oddset, "cut_root", spy)
+    return calls
+
+
+def test_the_holder_computes_once_and_serves_every_ask_at_or_below_its_scope(monkeypatch):
+    pool, k, root = _setup(*CUT)
+    z, rows = _start(pool, root, k, CUT[2])
+    calls = _count_calls(monkeypatch)
+    holder = oddset.LazyCuts(pool, k, root)
+    first = holder.at(z, rows)
+    assert first is not None and holder.at(z, rows) is first
+    assert holder.at(Fraction(root.bound), rows) is first
+    assert holder.at(z + 1, rows) is None                    # above the scope: the plain root
+    assert len(calls) == 1
+    rep = holder.report()
+    assert rep["odd_set_status"] == "raised" and rep["odd_set_cuts"] == first.cuts
+    assert rep["odd_set_bound"] == first.bound and rep["odd_set_scope"] == first.scope
+
+
+def test_the_holder_asked_with_no_incumbent_scopes_every_row(monkeypatch):
+    pool, k, root = _setup(*CUT)
+    z, rows = _start(pool, root, k, CUT[2])
+    holder = oddset.LazyCuts(pool, k, root)
+    c = holder.at()
+    assert c.scope == len(pool) and holder.at(z, rows) is c
+
+
+def test_the_holder_reports_when_nothing_was_asked_and_when_nothing_separates():
+    pool, k, root = _setup(*CUT)
+    rep = oddset.LazyCuts(pool, k, root).report()
+    assert rep["odd_set_status"] == "not_run" and rep["odd_set_cuts"] == 0 and rep["odd_set_bound"] is None
+    pool, k, root = _setup(*NOCUT)
+    holder = oddset.LazyCuts(pool, k, root)
+    assert holder.at() is None
+    assert holder.report()["odd_set_status"] == "none"
+
+
+def test_the_holder_reports_a_cut_bound_that_does_not_beat_the_root(monkeypatch):
+    pool, k, root = _setup(*CUT)
+    monkeypatch.setattr(oddset, "cut_bound", lambda *a: (root.bound, np.asarray(a[1], dtype=float) * 0.0))
+    holder = oddset.LazyCuts(pool, k, root)
+    assert holder.at() is None
+    assert holder.report()["odd_set_status"] == "no_gain"
+
+
+# --- unit: rule C, the start ----------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("panel", [CUT, CUT3, NOCUT, (5, 12, 2), (2, 10, 3)])
+def test_the_start_is_mains_when_the_first_window_holds_a_design(panel):
+    pool, k, root = _setup(*panel)
+    asked = []
+    plain = cover.start_design(pool, root, k, panel[2])
+    got = cover.start_design(pool, root, k, panel[2], rerank=lambda: asked.append(1))
+    assert plain.rows.size and not asked
+    assert np.array_equal(got.rows, plain.rows) and got.nodes == plain.nodes and got.status == plain.status
+
+
+def _spy_windows(monkeypatch):
+    seen = []
+    real = cover.search
+
+    def spy(pool, root, keep, *a, **kw):
+        seen.append(np.asarray(keep).copy())
+        return real(pool, root, keep, *a, **kw)
+    monkeypatch.setattr(cover, "search", spy)
+    return seen
+
+
+def test_a_capped_first_window_is_searched_again_ranked_by_the_rerank_vector(monkeypatch):
+    pool, k, root = _setup(*CUT)
+    monkeypatch.setattr(cover, "START_NODE_LIMIT", 1)
+    seen = _spy_windows(monkeypatch)
+    v = np.random.default_rng(0).random(len(pool))
+    count = min(len(pool), cover.START_PER_UNIT * CUT[1])
+    out = cover.start_design(pool, root, k, CUT[2], rerank=lambda: v)
+    assert len(seen) == 2
+    assert np.array_equal(seen[1], np.flatnonzero(v <= np.partition(v, count - 1)[count - 1]))
+    assert out.status != "proved" or out.rows.size
+
+
+def test_a_capped_first_window_with_no_rerank_vector_returns_as_main_does(monkeypatch):
+    pool, k, root = _setup(*CUT)
+    monkeypatch.setattr(cover, "START_NODE_LIMIT", 1)
+    seen = _spy_windows(monkeypatch)
+    out = cover.start_design(pool, root, k, CUT[2], rerank=lambda: None)
+    assert len(seen) == 1 and out.rows.size == 0
+
+
+def test_an_empty_first_window_is_searched_again_at_its_count_then_widened(monkeypatch):
+    """A first window proved to hold no design: the same count again by the rerank vector, then main's widening."""
+    pool, k, root = _setup(5, 12, 2)
+    monkeypatch.setattr(cover, "START_PER_UNIT", 1)            # twelve groups: no exact cover of twelve markets
+    count = 12
+    first = cover.search(pool, root, np.flatnonzero(root.reduced_costs <= np.partition(root.reduced_costs,
+                         count - 1)[count - 1]), k, 2, np.inf, cover.START_NODE_LIMIT)
+    assert first.status == "proved" and first.rows.size == 0
+    seen = _spy_windows(monkeypatch)
+    v = -root.reduced_costs
+    cover.start_design(pool, root, k, 2, rerank=lambda: v)
+    assert np.array_equal(seen[1], np.flatnonzero(v <= np.partition(v, count - 1)[count - 1]))
+    assert seen[0].size == seen[1].size == count
+    assert all(a.size < b.size for a, b in zip(seen[1:], seen[2:]))
+
+
+def test_the_rerank_is_asked_once(monkeypatch):
+    pool, k, root = _setup(5, 12, 2)
+    asked = []
+    monkeypatch.setattr(cover, "START_PER_UNIT", 1)
+    cover.start_design(pool, root, k, 2, rerank=lambda: asked.append(1))
+    assert len(asked) == 1
+
+
+# --- unit: the proof and the certificate read the cut pair ---------------------------------------------------------
+
+def _spy_vtree(monkeypatch):
+    seen = []
+    real = vtree.search
+
+    def spy(pool, root, keep, *a, budget=None, **kw):
+        seen.append(dict(root=root, keep=np.asarray(keep).copy(), budget=budget))
+        return real(pool, root, keep, *a, budget=budget, **kw)
+    monkeypatch.setattr(vtree, "search", spy)
+    return seen
+
+
+def test_the_proof_keeps_what_the_filter_keeps_and_budgets_with_the_cut_pair(monkeypatch):
+    pool, k, root = _setup(*CUT)
+    z, rows = _start(pool, root, k, CUT[2])
+    c = oddset.cut_root(pool, k, root, z, rows)
+    seen = _spy_vtree(monkeypatch)
+    out = columns._search_from(pool, root, k, CUT[2], 10**8, z, rows, cut=c)
+    assert out["search"] == "proved"
+    first = seen[0]
+    assert first["root"] is root                                  # the volume start reads the plain duals
+    assert first["budget"][0] is c.reduced_costs and first["budget"][1] == c.bound
+    want = np.flatnonzero(c.filter <= columns._up(columns._cutoff(z) - Fraction(root.bound)))
+    assert np.array_equal(first["keep"], want)
+
+
+def test_the_count_split_reads_the_cut_pairs_bound_and_sigma():
+    pool, k, root = _setup(*CUT)
+    c = oddset.cut_root(pool, k, root)
+    keep = np.arange(len(pool))
+    plan = columns._count_plan(pool, root, keep, k, CUT[2], Fraction(10**9), pair=c)
+    if plan[2] is not None:
+        assert plan[2] == columns._down(Fraction(c.bound) + Fraction(c.sigma))
+    plain = columns._count_plan(pool, root, keep, k, CUT[2], Fraction(10**9))
+    if plain[2] is not None:
+        assert plain[2] == columns._down(Fraction(root.bound) + Fraction(root.sigma))
+
+
+@pytest.mark.parametrize("panel", [(7, 24, 2), (0, 20, 2), (1, 20, 2)])
+def test_the_split_proof_with_cuts_proves_the_unsplit_optimum(panel):
+    pool, k, root = _setup(*panel)
+    z, rows = _start(pool, root, k, panel[2])
+    c = oddset.cut_root(pool, k, root, z, rows)
+    plain = columns._search_from(pool, root, k, panel[2], 10**8, z, rows, count_split=False)
+    cut = columns._search_from(pool, root, k, panel[2], 10**8, z, rows, count_split=True, cut=c)
+    assert plain["search"] == cut["search"] == "proved"
+    assert float(pool.cost[cut["rows"]].sum()) == pytest.approx(float(pool.cost[plain["rows"]].sum()), rel=1e-12)
+
+
+def test_the_certificate_steps_from_the_cut_bound_and_keeps_what_the_filter_keeps(monkeypatch):
+    pool, k, root = _setup(*CUT)
+    z, rows = _start(pool, root, k, CUT[2])
+    c = oddset.cut_root(pool, k, root, z, rows)
+    seen = _spy_vtree(monkeypatch)
+    out = columns._certify(pool, root, k, CUT[2], z, rows, 10**8, cut=c)
+    assert out["search"] == "proved"
+    first = seen[0]
+    U = Fraction(c.bound) * (1 + Fraction(cover.CERTIFY_STEP))
+    T = columns._cutoff(z)
+    want = np.flatnonzero(c.filter <= columns._up(min(U, T) - Fraction(root.bound)))
+    assert np.array_equal(first["keep"], want)
+    assert first["budget"][0] is c.reduced_costs and first["budget"][1] == c.bound and first["root"] is root
+    assert out["lower"] >= c.bound or out["rows"].size
+
+
+def test_the_certificate_closes_in_closed_form_when_the_cut_bound_reaches_the_target():
+    pool, k, root = _setup(*CUT)
+    z, rows = _start(pool, root, k, CUT[2])
+    c = oddset.cut_root(pool, k, root, z, rows)
+    high = dataclasses.replace(c, bound=float(z) + 1.0)
+    out = columns._certify(pool, root, k, CUT[2], z, rows, 10**8, cut=high)
+    assert out["search"] == "proved" and out["rounds"] == 0
+
+
+# --- integration: solve_exact ----------------------------------------------------------------------------------------
+
+@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**5), n=st.integers(6, 10), Q=st.integers(2, 3))
+def test_property_solve_exact_with_cuts_returns_the_optimum(seed, n, Q):
+    """Property: with the cuts, the exact path returns an optimal design on every small panel."""
+    Y = _panel(seed, n)
+    chosen, d = columns.solve_exact(np.arange(n), Y, Q, odd_set_cuts=True)
+    pool = columns.score_columns(np.arange(n), Y, Q)
+    k = columns.min_groups(n, Q, 1)
+    assert d["status"] == "optimal"
+    assert d["objective_value"] == pytest.approx(_opt(pool, n, k), rel=1e-9, abs=1e-12)
+    assert d["dual_bound"] <= d["objective_upper"]
+
+
+def test_popmusic_reads_the_filter_and_the_plain_bound(monkeypatch):
+    seen = []
+    real = popmusic.improve
+
+    def spy(pool, root, *a, **kw):
+        seen.append(root)
+        return real(pool, root, *a, **kw)
+    monkeypatch.setattr(popmusic, "improve", spy)
+    made = []
+    real_root = oddset.cut_root
+
+    def spy_root(*a, **kw):
+        c = real_root(*a, **kw)
+        made.append(c)
+        return c
+    monkeypatch.setattr(oddset, "cut_root", spy_root)
+    n, Q = CUT[1], CUT[2]
+    columns.solve_exact(np.arange(n), _panel(CUT[0], n), Q, odd_set_cuts=True)
+    assert seen and made and made[0] is not None
+    assert seen[0].reduced_costs is made[0].filter
+    pool, k, root = _setup(*CUT)
+    assert seen[0].bound == root.bound and np.array_equal(seen[0].pi, root.pi)
+
+
+def test_the_off_switch_never_forms_the_cut_root(monkeypatch):
+    calls = _count_calls(monkeypatch)
+    starts = []
+    real = cover.start_design
+
+    def spy(*a, rerank=None, **kw):
+        starts.append(rerank)
+        return real(*a, rerank=rerank, **kw)
+    monkeypatch.setattr(cover, "start_design", spy)
+    n, Q = CUT[1], CUT[2]
+    _, d = columns.solve_exact(np.arange(n), _panel(CUT[0], n), Q, odd_set_cuts=False)
+    assert not calls and starts == [None]
+    assert d["odd_set_status"] == "off" and d["odd_set_bound"] is None
+
+
+def test_the_proof_and_the_certificate_are_handed_the_cut_root(monkeypatch):
+    """Wiring: on an arm whose cuts raise the bound, solve_exact hands the proof the cut root the holder formed, and
+    hands it to the certificate too when the proof stops at its cap."""
+    made = []
+    real_root = oddset.cut_root
+
+    def spy_root(*a, **kw):
+        c = real_root(*a, **kw)
+        made.append(c)
+        return c
+    proofs, certs = [], []
+    real_from, real_cert = columns._search_from, columns._certify
+
+    def spy_from(*a, cut=None, **kw):
+        proofs.append(cut)
+        return real_from(*a, cut=cut, **kw)
+
+    def spy_cert(*a, cut=None, **kw):
+        certs.append(cut)
+        return real_cert(*a, cut=cut, **kw)
+    monkeypatch.setattr(oddset, "cut_root", spy_root)
+    monkeypatch.setattr(columns, "_search_from", spy_from)
+    monkeypatch.setattr(columns, "_certify", spy_cert)
+    n, Q = CUT[1], CUT[2]
+    Y = _panel(CUT[0], n)
+    columns.solve_exact(np.arange(n), Y, Q)
+    assert len(made) == 1 and made[0] is not None and proofs and all(p is made[0] for p in proofs)
+    _, d = columns.solve_exact(np.arange(n), Y, Q, search_node_limit=1)
+    assert len(made) == 2 and certs and all(c is made[1] for c in certs)
+    assert d["status"] == "optimal"
+
+
+def test_the_mip_path_reads_the_plain_root(monkeypatch):
+    calls = _count_calls(monkeypatch)
+    n, Q = CUT[1], CUT[2]
+    _, d = columns.solve_exact(np.arange(n), _panel(CUT[0], n), Q, search_node_limit=0)
+    assert not calls and d["odd_set_status"] == "not_run"
+
+
+def test_the_solve_report_carries_the_cuts():
+    d = dict(backend="search", status="optimal", presolve_retry=False, mip_rel_gap_requested=0.0,
+             mip_abs_gap_requested=0.0, gap_enforced=True, objective_value=1.0, solve_seconds=0.0,
+             odd_set_cuts=3, odd_set_bound=0.5, odd_set_status="raised")
+    r = MipSolveReport.from_diagnostics(d)
+    assert (r.odd_set_cuts, r.odd_set_bound, r.odd_set_status) == (3, 0.5, "raised")
+
+
+# --- logging ---------------------------------------------------------------------------------------------------------
+
+def test_the_cut_phase_is_silent_by_default_and_logs_each_round_with_verbose(caplog):
+    """Off, nothing is logged; on, each round of the cut LP and its bound are logged through the exact path's logger
+    (CLAUDE.md invariant 10)."""
+    n, Q = CUT[1], CUT[2]
+    Y = _panel(CUT[0], n)
+    name = columns.__name__
+    with caplog.at_level(logging.DEBUG, logger=name):
+        columns.solve_exact(np.arange(n), Y, Q, odd_set_cuts=True)
+    assert not [r for r in caplog.records if r.name.startswith("mlsynth")]
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger=name):
+        columns.solve_exact(np.arange(n), Y, Q, odd_set_cuts=True, verbose=True)
+    lines = [r.getMessage() for r in caplog.records if r.name == name]
+    assert any(line.startswith("odd-set cuts: round") for line in lines)
+    assert any(line.startswith("odd-set cuts: bound") for line in lines)
+
+
+# --- failure -----------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("bad", [1, 0, "yes", None, 1.0])
+def test_solve_exact_refuses_odd_set_cuts_that_is_not_a_bool(bad):
+    with pytest.raises(MlsynthConfigError, match="odd_set_cuts"):
+        columns.solve_exact(np.arange(8), _panel(0, 8), 2, odd_set_cuts=bad)
+
+
+@pytest.mark.parametrize("bad", [1, "yes", None])
+def test_the_config_refuses_odd_set_cuts_that_is_not_a_bool(bad):
+    df = make_seasonal_sales_panel(units_per_arm=6, arms=("A",), T=20, seed=0)
+    cfg = dict(df=df, outcome="sales", arm="arm", unitid="unit", time="time", max_supergeo_size=1,
+               compute_power=False, display_graphs=False, odd_set_cuts=bad)
+    with pytest.raises(MlsynthConfigError, match="odd_set_cuts"):
+        PANGEO(cfg)
+
+
+# --- edge --------------------------------------------------------------------------------------------------------------
+
+def test_one_group_arm_admits_no_cut():
+    pool, k, root = _setup(0, 2, 1)
+    assert oddset.cut_root(pool, k, root) is None
+
+
+def test_a_root_without_its_lp_point_separates_nothing():
+    pool, k, root = _setup(*CUT)
+    bare = dataclasses.replace(root, primal_members=None, primal_x=None)
+    assert oddset.cut_root(pool, k, bare) is None

@@ -420,14 +420,15 @@ def test_property_the_split_returns_the_optimal_cost_on_every_small_panel(seed, 
     if force is not None:
         real = columns._count_plan
 
-        def forced(pool_, root_, keep, k_, Q_, cut):
-            d, keep_k, base = real(pool_, root_, keep, k_, Q_, cut)
+        def forced(pool_, root_, keep, k_, Q_, cut, pair=None):
+            d, keep_k, base = real(pool_, root_, keep, k_, Q_, cut, pair=pair)
             lo, hi = columns._count_sizes(pool_.unit_indices.size, Q_, k_)
             s = (pool_.members[keep] >= 0).sum(axis=1)
             inside = keep[(s >= lo) & (s <= hi)]
             if force == "k_side" and d != "k_side":       # the k side alone is exact only when no tail design fits
                 return d, keep_k, base
-            return force, inside, columns._down(Fraction(root_.bound) + Fraction(float(root_.sigma)))
+            duals = root_ if pair is None else pair       # the bound and sigma of one LP (the cut LP's with cuts)
+            return force, inside, columns._down(Fraction(duals.bound) + Fraction(float(duals.sigma)))
         columns._count_plan, saved = forced, real
     try:
         out = _proof(pool, root, k, Q, True)
@@ -678,12 +679,14 @@ def test_the_solve_report_carries_the_decision():
 
 
 def test_verbose_logs_the_split_and_silence_emits_nothing(caplog):
+    """On the root LP alone, where this arm's gate splits both ways; its odd-set cuts raise the bound to the
+    optimum, and the gate then searches the k side alone (test_pangeo_oddset.py)."""
     n, Q = 16, 2
     Y = _panel(FREE[0], n)
     with caplog.at_level(logging.INFO, logger=columns.logger.name):
-        columns.solve_exact(np.arange(n), Y, Q, count_split=True, verbose=False)
+        columns.solve_exact(np.arange(n), Y, Q, count_split=True, verbose=False, odd_set_cuts=False)
     assert not [r for r in caplog.records if r.name == columns.logger.name]
     with caplog.at_level(logging.INFO, logger=columns.logger.name):
-        columns.solve_exact(np.arange(n), Y, Q, count_split=True, verbose=True)
+        columns.solve_exact(np.arange(n), Y, Q, count_split=True, verbose=True, odd_set_cuts=False)
     lines = [r.getMessage() for r in caplog.records if r.name == columns.logger.name]
     assert any(m.startswith("count split: both") for m in lines)

@@ -70,8 +70,8 @@ def _failing_start_search(monkeypatch):
     """The start search made to end without a design, as it does on the seasonal arms of 52 to 60 markets at Q = 3
     and on five of the six Trimmed Match windows."""
     real = cover.start_design
-    monkeypatch.setattr(cover, "start_design", lambda pool, root, k, Q, progress=None: replace(
-        real(pool, root, k, Q, progress=progress), rows=np.zeros(0, dtype=np.int64), status="node_limit"))
+    monkeypatch.setattr(cover, "start_design", lambda pool, root, k, Q, progress=None, rerank=None: replace(
+        real(pool, root, k, Q, progress=progress, rerank=rerank), rows=np.zeros(0, dtype=np.int64), status="node_limit"))
 
 
 def _start_survives(start, pool, n, Q):
@@ -224,8 +224,8 @@ def test_a_start_with_no_design_goes_to_the_mip_loop(monkeypatch):
     n, Q = 14, 3
     Y = _panel(2, n)
     real = cover.start_design
-    monkeypatch.setattr(cover, "start_design", lambda pool, root, k, Q, progress=None: replace(
-        real(pool, root, k, Q, progress=progress), rows=np.zeros(0, dtype=np.int64), status="node_limit"))
+    monkeypatch.setattr(cover, "start_design", lambda pool, root, k, Q, progress=None, rerank=None: replace(
+        real(pool, root, k, Q, progress=progress, rerank=rerank), rows=np.zeros(0, dtype=np.int64), status="node_limit"))
     _, d = columns.solve_exact(np.arange(n), Y, Q)
     assert d["search_start"] == "first_mip" and d["mip_solves"] >= 1
     assert d["status"] == "optimal" and _close(d["objective_value"], _optimum(np.arange(n), Y, Q))
@@ -238,8 +238,8 @@ def test_a_streamed_start_search_with_no_design_leaves_the_proof_to_the_given_st
     n, Q = 12, 3
     Y = _panel(2, n)
     real = cover.start_design
-    monkeypatch.setattr(cover, "start_design", lambda pool, root, k, Q, progress=None: replace(
-        real(pool, root, k, Q, progress=progress), rows=np.zeros(0, dtype=np.int64), status="node_limit"))
+    monkeypatch.setattr(cover, "start_design", lambda pool, root, k, Q, progress=None, rerank=None: replace(
+        real(pool, root, k, Q, progress=progress, rerank=rerank), rows=np.zeros(0, dtype=np.int64), status="node_limit"))
     calls = _spy(monkeypatch)
     chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_start(Y, n, Q))
     assert calls["quick"] == [0]
@@ -361,8 +361,8 @@ def test_the_streamed_cap_changes_the_path_not_the_optimum(seed, n, Q, cap, cut,
         pools.append(real_surv(*a))
         return pools[-1]
 
-    def nothing(pool, root, k, Q_, progress=None):
-        return replace(real_start(pool, root, k, Q_, progress=progress), rows=np.zeros(0, dtype=np.int64),
+    def nothing(pool, root, k, Q_, progress=None, rerank=None):
+        return replace(real_start(pool, root, k, Q_, progress=progress, rerank=rerank), rows=np.zeros(0, dtype=np.int64),
                        status="node_limit")
     columns._search, streamed.survivors = spy, surv
     cover.STREAMED_QUICK_LIMIT, cover.STREAMED_CUT_START_LIMIT = cap, cut

@@ -69,11 +69,13 @@ def test_smoke_a_capped_quick_search_is_proved_by_the_volume_tree(monkeypatch):
 # --- unit ---------------------------------------------------------------------------------------------------------
 
 def test_the_tree_searches_the_groups_the_incumbent_cannot_exclude(monkeypatch):
+    """On the root LP's filter alone; with the odd-set cuts the tree keeps what their filter keeps, a subset
+    (test_pangeo_oddset.py)."""
     n, Q = 14, 3
     Y, idx = _panel(2, n), np.arange(n)
     monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 30)
     spy = _Spy(monkeypatch.setattr)
-    columns.solve_exact(idx, Y, Q, solve=spy.solve)
+    columns.solve_exact(idx, Y, Q, solve=spy.solve, odd_set_cuts=False)
     pool = columns.score_columns(idx, Y, Q)
     root = columns.root_lp(pool, columns.min_groups(n, Q, 1))
     t, = spy.trees

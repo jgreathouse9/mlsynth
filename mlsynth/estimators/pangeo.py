@@ -186,6 +186,7 @@ class PANGEO:
                 popmusic_work_limit=self.config.popmusic_work_limit,
                 search_threads=self.config.search_threads,
                 count_split=self.config.count_split,
+                odd_set_cuts=self.config.odd_set_cuts,
                 max_stratum_size=self.config.max_stratum_size,
                 seed_exact_search=self.config.seed_exact_search,
                 compare_unstratified=self.config.compare_unstratified,
