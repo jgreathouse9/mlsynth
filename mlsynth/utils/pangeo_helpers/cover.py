@@ -85,6 +85,15 @@ against 205.5 s with it. On the six windows of the Trimmed Match replication (17
 of 37.8 million groups surviving) the search's design cost 1.30 to 1.56 times the start design's, so it started no
 proof there either; it took 5.5 to 107 s a window, against 4.4 to 14.3 s for the start search alone.
 
+Measured again once the solver started from the side-means design (:mod:`.side_means`) and found its survivors by the
+set join (:mod:`.set_join`), on nine arms of 60 markets at Q = 3 (the seasonal panel with a random-walk and an AR(1)
+factor, and the planted panel, seeds 0 to 2; one core, every library on one thread, both versions of an arm in the
+same window), the search again found no design below the proof's start. Without it every arm gave the same design,
+bound and gap with 1.5 million fewer nodes, in 1% to 31% less time; at seed 0 with the AR(1) factor, on an empty numba
+cache, 6% to 8% less. At 160 and 211 markets at Q = 2 (seasonal, seed 0), where the search's design (13.08 and 16.85)
+had been below the automatic strata's start (14.50 and 20.31), the side-means start costs 12.02 and 14.74 and the
+search's design, after 1.7 million nodes over 1.4 and 5.8 million survivors, 12.07 and 17.11.
+
 A start design can be cut: when more groups survive its cost than the column limit holds, the cutoff falls below it
 (:func:`.streamed.cutoff_for`) and can drop a group of it. The proof can then start only from the start search's
 design, and when that search finds none the arm would end at the given start with no proof, so a cut start keeps the

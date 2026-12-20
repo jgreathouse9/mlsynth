@@ -1096,6 +1096,54 @@ holds with weighted coordinates; borders and spend gap give a group that cannot
 split the blocked cost, which a join over pairs does not see. The proof's tree
 is untouched, so the panels that stop at their budget gain only the fixed costs.
 
+The streamed quick search off (the tree's fixed cost, on
+`claude/pangeo-streamed-start-alone`, 2026-12-20). The streamed path ran a
+quick search of 1.5 million nodes past its start search before the proof.
+jgreathouse9/mlsynth#1350 turned it off and was closed: at 160 and 211 markets
+(Q = 2, seasonal seed 0) the search's design (13.08 and 16.85) was below the
+automatic strata's start (14.50 and 20.31). The side-means start removes that
+case: there it costs 12.02 and 14.74, and the search's design 12.07 and 17.11.
+With the set join and the side-means start in, the search found no design below
+the proof's start on any of the nine panels, so the proof started from the same
+design and placed the same nodes. Without the search each panel gave the same
+design, bound and gap with 1.5 million fewer nodes (the full fit, one thread for
+every library, the two versions one after the other on one core):
+
+| panel | search on | off |
+| --- | --- | --- |
+| random walk, seed 0 | 99.5 s | 68.9 s |
+| random walk, seed 1 | 268.8 s | 223.1 s |
+| random walk, seed 2 | 114.5 s | 113.1 s |
+| AR(1), seed 0 | 19.9 s | 18.0 s |
+| AR(1), seed 1 | 99.0 s | 98.1 s |
+| AR(1), seed 2 | 217.8 s | 184.3 s |
+| planted, seed 0 | 161.4 s | 157.4 s |
+| planted, seed 1 | 243.0 s | 215.1 s |
+| planted, seed 2 | 248.8 and 221.8 s | 235.2 and 200.5 s |
+| AR(1), seed 0, empty cache | 46.8 and 43.2 s | 43.1 and 40.5 s |
+
+Planted seed 2 ran the two versions side by side on two cores and then swapped
+them; each cell gives the first core, then the second, and each version is
+compared on the same core (the two cores differ by about 27 s on this panel).
+On the empty cache the two rows are two runs.
+
+A start the lowered cutoff cuts keeps the search's old budget
+(`cover.STREAMED_CUT_START_LIMIT`), since the proof can then start only from
+the start search's design, and that search can end with none.
+
+The proof's round schedule on one thread (`search_threads=1`: rounds of 32
+tasks of 5,000 nodes in place of the serial tree), measured on the same panels
+with the search off, is not shipped. It was slower on six of the nine panels, by
+3% to 60% (planted seed 0: 251.8 s against 157.4 s), and on AR(1) seed 1 it did
+not finish the proof the serial tree finishes, ending at a certified gap of
+3.65% after 151.3 s against 98.1 s; it was 4% to 6% faster on the three random
+walk panels. Its visiting order found better designs on two of the panels that
+stop at their budget: random walk seed 1 (0.6496 against 0.6669, gap 3.19%
+against 5.71%) and planted seed 1 (168.67 against 172.89, gap 1.29% against
+3.70%). Where the proof stops, the order the tree visits its children decides
+the design, which makes the order a lead for the stopping regime (item 2 of the
+order above), not a default.
+
 ### Note for phases 2 and 3: the trajectory cost through a Gram matrix
 
 A group's trajectory cost, the squared distance between its halves' mean paths
