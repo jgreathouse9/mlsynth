@@ -107,7 +107,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 
@@ -683,18 +683,35 @@ def _search(pool, root, keep, k, Q, best_up, node_limit, fixed, prog, rel=0.0, a
                        float(min(gap_target(float(upper), rel, ab), lowest)), int(nodes))
 
 
-def start_design(pool, root, k: int, Q: int, progress: Optional[np.ndarray] = None) -> CoverSearch:
+def start_design(pool, root, k: int, Q: int, progress: Optional[np.ndarray] = None,
+                 rerank: Optional[Callable[[], Optional[np.ndarray]]] = None) -> CoverSearch:
     """A first design: a search capped at ``START_NODE_LIMIT`` nodes over the ``START_PER_UNIT`` n groups of least
     reduced cost, repeated over ``START_GROWTH`` times as many groups while a window is proved to hold no design, up
     to the whole pool. A window whose search stopped at its cap without a design is not widened: a wider window
-    under the same cap is no likelier to finish. Each search reports to ``progress`` as :func:`search` does; the result's nodes are all the searches'."""
+    under the same cap is no likelier to finish. Each search reports to ``progress`` as :func:`search` does; the
+    result's nodes are all the searches'.
+
+    ``rerank`` (None by default) is asked once, when the first window holds no design (proved empty, or stopped at
+    its cap), for another ranking of the groups (the odd-set cuts' filter, :mod:`.oddset`). Given one, the window of
+    the same count is searched again ranked by it, and widened from there as above; given None, the search goes on
+    as without it. Where the first window holds a design the result is the one without ``rerank``, which is never
+    asked. Every search reads ``root``'s duals; the ranking chooses only the window."""
     rc = np.asarray(root.reduced_costs, dtype=float)
     count = min(rc.size, START_PER_UNIT * int(pool.unit_indices.size))
     nodes = 0
+    asked = rerank is None
     while True:
         small = np.flatnonzero(rc <= np.partition(rc, count - 1)[count - 1])
         res = search(pool, root, small, k, Q, np.inf, START_NODE_LIMIT, progress=progress)
         nodes += res.nodes
-        if res.rows.size or res.status != "proved" or count >= rc.size:
+        if res.rows.size or (res.status == "proved" and count >= rc.size):
+            return replace(res, nodes=nodes)
+        if not asked:
+            asked = True
+            other = rerank()
+            if other is not None:
+                rc = np.asarray(other, dtype=float)
+                continue
+        if res.status != "proved" or count >= rc.size:
             return replace(res, nodes=nodes)
         count = min(rc.size, count * START_GROWTH)

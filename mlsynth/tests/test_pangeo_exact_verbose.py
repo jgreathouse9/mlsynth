@@ -286,13 +286,13 @@ def test_the_counters_are_logged_while_a_search_runs(monkeypatch, caplog):
 
     real = columns._search
 
-    def slow(pool, root, k, Q, node_limit, progress=None, gap=(0.0, 0.0)):
+    def slow(pool, root, k, Q, node_limit, progress=None, gap=(0.0, 0.0), cuts=None):
         assert progress is not None                    # verbose supplies an array when the caller passes none
         progress[cover.P_NODES] = 123
         progress[cover.P_TOTAL] += 123
         assert seen.wait(10.0), "no progress line while the stage ran"
         progress[cover.P_TOTAL] -= 123
-        return real(pool, root, k, Q, node_limit, progress=progress, gap=gap)
+        return real(pool, root, k, Q, node_limit, progress=progress, gap=gap, cuts=cuts)
 
     monkeypatch.setattr(columns, "_search", slow)
     h = Seen()

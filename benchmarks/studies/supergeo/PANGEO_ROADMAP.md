@@ -1144,6 +1144,187 @@ against 5.71%) and planted seed 1 (168.67 against 172.89, gap 1.29% against
 the design, which makes the order a lead for the stopping regime (item 2 of the
 order above), not a default.
 
+#### Odd-set cuts at the root (added 2026-12-20, branch `claude/pangeo-cut-root`)
+
+Item 2 of phase 0c, built for the stored exact path. For an odd set S of geos,
+the groups meeting S in an odd number of geos carry weight at least 1 in every
+design, by parity. `oddset.cut_root` separates these sets from the root's
+solution as the odd vectors of the null space, over GF(2), of the support's
+incidence rows, each violated by 1. The rows are integers of one bit a geo,
+so a row operation is one exclusive or. It adds them as rows, re-solves, and
+prices the groups the new multipliers take below zero. It forms once, when the
+first stage asks, over the groups whose root reduced cost leaves them below
+that stage's incumbent. A group is kept only when both pairs of reduced costs
+admit it; the proof and the certificate budget by the cut pair; the count
+split's second side bases on the cut bound. The start search reranks its
+window by the cut reduced costs when the first window holds no design.
+`odd_set_cuts=False` gives main's path: on twelve arms the design, the cost
+and every diagnostic but the times and the odd-set fields were the same.
+
+Measured on one thread for every library (Python 3.13, numpy 2.5.3, scipy
+1.18.1, numba 0.68.1, highspy 1.16.1), each version alone on its core:
+
+| arm | main | branch | notes |
+| --- | --- | --- | --- |
+| OSD 28 geos, totals, the ten slowest of 40 fits | 913.3 s | 5.8 s | all ten proved; main had certified gaps of 0.09, 0.88, 1.00 and 1.00 on four, and two of those designs were 0.03% and 0.41% dearer |
+| OSD, the other 30 fits, cuts on against off in one process | 6.56 s | 5.16 s | same designs; slower on 21 of 30 by the phase's cost |
+| GeoLift window 6, Q=2, trajectories | 1.809 s | 0.716 s | the start finds a design without the first MIP |
+| GeoLift windows 4, 5 and 15, Q=2 | 0.835, 0.718, 0.532 s | 0.781, 0.628, 0.442 s | same design, nodes within 0.1% |
+| seasonal 40 and 60 geos, Q=2 | 0.332, 2.363 s | 0.264, 2.719 s | same design; the 60-geo minima are 1.900 and 1.850 s |
+| 90 geos, Q=2, four arms | 196.6, 76.4, 209.0, 196.0 s | 193.5, 58.2, 192.6, 227.6 s | no odd set; designs, bounds, gaps and nodes the same |
+| GeoLift window 4, empty numba cache, three runs | 28.6, 22.7, 23.7 s | 27.5, 22.7, 24.1 s | |
+
+Trajectory times are medians of ten. Where the 90-geo arms differ, the work
+was the same and the phase ended in under 1 ms, so the difference is the
+machine's; a rerun would settle the AR(1) arm's 16%.
+
+On the trajectory panels at Q=2 the cuts closed 3% to 37% of the gap between
+the root bound and the optimum, at a phase of 4 to 18 ms. At Q=3, on every
+trajectory arm, and at 90 geos and Q=2, the root's solution admits no odd set,
+and the phase ends after one elimination in 0.1 to 0.3 ms.
+
+Against the ship bar it failed only by the phase's own cost on easy fits.
+Where cuts form at Q=2 on a fit of 30 to 50 ms, the phase added 1.5 to 8 ms:
+about 2 ms visible to cProfile as Python (odd-set elimination 0.4 ms over five
+calls, the cut words and the bound 0.3 ms, HiGHS start-up 0.17 ms), and the
+rest the HiGHS solves themselves. An earlier draft of this record put those in
+a thread of highspy's; `Highs.run` runs on the calling thread (only
+`Highs.solve` starts one), and a timer around each call puts the cold first
+solve at 0.4 to 1.6 ms, followed by re-solves of 1 to 45 iterations. Three
+courses were open:
+
+1. Ship as is: the gains on hard fits are orders of magnitude, and the cost is
+   milliseconds.
+2. Gate the phase on work: ask for cuts once the search has visited as many
+   nodes as the pool has groups. That keeps most easy Q=3 fits on main's path
+   (search work 0.1 to 1.4 pool passes); the easy Q=2 fits still pay, since
+   they visit 1.5 to 16 passes (582 on one). A gate on time would make the path
+   depend on the machine.
+3. Shave the phase.
+
+The third was taken; the branch's second and third commits are the shave.
+Every part of it returns the same rows, values and bound, so the path is the
+one before it.
+
+- The pricing pass after each round of cuts skips a group the cut multipliers
+  cannot bring in. A group's reduced cost is r = r0 - sum over the cuts it
+  meets oddly of mu_c, with r0 its cost less sigma and its members'
+  multipliers. Every mu_c is positive, so r >= r0 - M with M the sum of all
+  K of them. The pass forms r0 in one loop over the members and skips the
+  group when r0 - M exceeds the entry threshold by g(|r0| + M + |threshold|),
+  g = 5 gamma_{K+5}; M is formed once per pass by `math.fsum`, so it is within
+  2u of the exact sum, and the margin covers that, the rounding of r0, and the
+  test's own (Rump 2010, Theorem 2.1). A skipped group therefore could not have
+  entered. Only a kept group has its parity formed, in a second loop over its
+  members, and the multipliers of its odd cuts subtracted.
+- The pricing pass reads the skip flags eight at a time, as one 64-bit word,
+  and passes a word of eight skipped groups in one test. Where the scope leaves
+  a few hundred of half a million groups to price, the scan over the flags was
+  the pass's whole cost: 0.19 ms a call before the prefilter, and 1.0 ms once
+  the prefilter's count of groups priced was carried through the same loop.
+  The first commit of the shave read 0.6 to 0.8 ms a call slower than the
+  branch before it on seven easy Q=3 fits for that reason. The words take the
+  scan to 0.05 ms.
+- The parity words' set bits are walked by their lowest set bit, found by
+  LLVM's count of trailing zeros (`cttz`, through a numba intrinsic), in the
+  pricing pass and the bound's reduced-cost pass alike, in increasing order of
+  cut as before.
+- The persistent HiGHS master forms each column's group words once: at the
+  first round of cuts for the columns already in, and as a column enters after
+  that, so a round of cuts forms only its own rows. Forming them as each column
+  entered, before any cut needed them, made the column additions 0.07 to
+  0.09 ms slower on easy Q=2 fits.
+- The prefilter's slack 5 gamma_{K+5}, formed in exact rationals (4 µs), is
+  formed once for each count of cuts K.
+- The cut words are formed with one OR-reduction per word of 64 cuts.
+- The skip flags' words are a view the cut root forms once and passes to the
+  pricing pass. Formed inside the compiled pass, numba's `ndarray.view` cost
+  0.13 s more to compile from an empty cache (0.19 to 0.21 s against 0.06 to
+  0.08 s for the same loop over a slice).
+
+Tried and dropped, each measured in one process against the same code:
+
+- Warm starts for the master. HiGHS's crossover from the root's optimum costs
+  0.3 to 1.1 ms, about the cold solve it replaces (the phase went 40.4 to
+  43.0 ms on four fits). A dual-feasible basis built from the root's
+  multipliers cut the first solve's iterations from 40-100 to 17-32 and left
+  its time at 0.44 to 1.66 ms: on a master of 20 to 30 rows HiGHS's cost is
+  per solve, not per iteration.
+- Primal simplex after columns enter. It changes the path (nodes 610 to 457 on
+  one fit, 1501 to 1521 on another) and gains nothing beyond the shave.
+- Compiled separation and cut words. Sixteen times faster per call (about
+  34 µs to 2 µs, no mismatch on 4000 random cases), but a first call from
+  numba's disk cache costs 2 to 4 ms per function per process, and 3.5 s from
+  an empty cache, against 0.3 ms saved per fit.
+- One loop over the members that always forms the parity: the pricing on the
+  slowest easy fit (seed 20, Q=3, with covariates) went 188 to 147 ms, against
+  171 to 92 ms with the prefilter's two loops.
+- Other walks over the set bits. A shift loop was slower than the plain loop
+  over every cut in the bound pass. A de Bruijn table for the lowest set bit
+  was slower than `cttz` at every count of cuts measured: on captured calls,
+  0.56 against 0.50 ms at K = 4, 0.67 against 0.61 ms at K = 6, and 18.3
+  against 16.4 ms at K = 10 over 499k rows. The plain loop is branch-free and
+  stays 0.1 ms faster than `cttz` on the captured call at K = 4 (0.40 ms). The
+  bound's time per fit is still lower after the shave on every easy fit timed,
+  and choosing the walk by K would be a threshold, so the walk is `cttz` at
+  every K.
+
+Measured on one core, one thread for every library, the shave's code
+against the branch before it, both loaded in one process and alternated fit
+by fit (medians over the repeats). On the 30 easy OSD fits (9 repeats, two
+runs) the cut phase went 280.3 to 189.1 ms and 277.6 to 188.8 ms in all, and
+100.1 to 98.3 ms and 101.1 to 93.4 ms without the slowest of them (seed 20,
+Q=3, with covariates, 176-180 to 91-95 ms). On the ten hard fits (3 repeats) it went
+1360 to 944 ms, and the fits 6.21 to 5.27 s. Designs, bounds, rounds, cuts,
+filters and multipliers were the same on all 40. One easy fit (seed 22, Q=2,
+with covariates) read 0.06 to 0.09 ms slower in both runs; timed part by part
+over 31 repeats, every part the shave changed was equal or faster there, and
+the 0.05 ms lay in HiGHS's solves of the same model. The column additions and
+the prefilter's slack, two of the items above, were found this way: before
+them, the column additions read 0.04 to 0.09 ms slower on easy Q=2 fits, and
+the slack cost 4 µs a pass.
+
+A first cold Q=3 fit read 0.4 s slower after the shave in one run. One
+generation-2 garbage collection (0.44 s, timed with `gc.callbacks`) fell in
+its window; no numba function compiles at Q=3 in either build, and with a warm
+cache both take about 0.2 s.
+
+From an empty numba cache, each build alone, the pricing pass compiled in
+0.77, 1.09 and 0.77 s against 0.63, 0.75 and 0.73 s before the shave, and
+the first Q=2 fit, compiles included, took 19.0, 17.4 and 17.6 s against
+18.6, 17.7 and 17.2 s. The compile is paid once per install; with the disk
+cache warm the first Q=2 fit takes 0.34 to 0.49 s in both builds.
+
+What remains of the phase on easy fits is the HiGHS solves. On those fits the
+root's linear program, solved cold by scipy's `linprog` in each round of the
+root's column generation, costs more than the phase (5 to 28 ms at Q=2, 120 to
+160 ms at Q=3); the warm root of "Two regimes" above is its own item.
+
+HiGHS's task scheduler. HiGHS keeps one task scheduler a process, sized by the
+threads option of the first run in it, and refuses a run whose option names
+another count: `Highs::run` returns `kError` before any work and leaves no model
+status (HiGHS 1.7.2 and 1.16.1). The cut master asks for one thread. In one CI
+worker a test that solved the partition MIP at HiGHS's default ran first, every
+run of the master was refused, and five odd-set tests read `lp_failed`; one such
+MIP before the odd-set tests in one process fails 24 of them. A caller's own
+HiGHS model does the same, and the solve then goes on without its cuts (on the
+ten hard fits, 4.5 s against 820 s). Refused, the master now takes the scheduler
+as it is (threads 0) and runs again, once. Where it ran first, its scheduler of
+one thread stayed for the process: the 22-market partition MIP took 1.88 to
+2.14 s on it against 1.63 to 1.73 s at HiGHS's default of four threads (three
+processes each; a 24-market MIP was even at 3.60 against 3.61 s, and an
+18-market Q=3 MIP faster at one thread, 10.9 against 12.1 s), and a later model
+asking for more threads was refused. The master now resets a scheduler its own
+first run sized when the cut root is done, 7.6 µs. Leaving the threads option at
+HiGHS's default instead was slower: on the 30 easy fits, at a scheduler of one
+thread, the cut phase took 194 to 210 ms at 0 against 189 to 193 ms at 1, three
+processes each.
+
+Open: the tree bounds paths by both pairs of reduced costs only through the
+filter, not with both budgets at once; and Q=3 needs a cut family that
+separates there, since odd-set cuts find nothing on the root's solution of a
+large Q=3 trajectory arm.
+
 ### Note for phases 2 and 3: the trajectory cost through a Gram matrix
 
 A group's trajectory cost, the squared distance between its halves' mean paths

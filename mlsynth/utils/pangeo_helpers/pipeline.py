@@ -527,6 +527,7 @@ def run_pangeo(
     popmusic_work_limit: Optional[int] = None,
     search_threads: Optional[int] = None,
     count_split: bool = True,
+    odd_set_cuts: bool = True,
     max_stratum_size: Optional[int] = None,
     seed_exact_search: bool = True,
     compare_unstratified: bool = False,
@@ -607,6 +608,13 @@ def run_pangeo(
         (:func:`mlsynth.utils.pangeo_helpers.columns.solve_exact`); the
         design and its proof are those of the unsplit proof. Each arm's
         ``mip_reports`` entry names the decision.
+    odd_set_cuts : bool
+        Tighten the stored exact path's root bound with odd-set cuts
+        (:mod:`mlsynth.utils.pangeo_helpers.oddset`) for POPMUSIC, the proof
+        and the certificate; the design and its proof are those of the root
+        LP alone, and the streamed path reads the root LP alone. Each arm's
+        ``mip_reports`` entry carries ``odd_set_status``, ``odd_set_cuts``
+        and ``odd_set_bound``.
     noise_stop_block : int, optional
         With an integer, the exact path's proof and certify rounds stop at
         the design cost's resolution, estimated by leaving out blocks of this
@@ -775,6 +783,7 @@ def run_pangeo(
             popmusic_work_limit=popmusic_work_limit,
             search_threads=search_threads,
             count_split=count_split,
+            odd_set_cuts=odd_set_cuts,
             max_stratum_size=max_stratum_size,
             seed_exact_search=seed_exact_search,
             certify_past_column_limit=certify_past_column_limit,
@@ -866,7 +875,8 @@ def run_pangeo(
                     mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
                     solve=solve_partition, certify_node_limit=certify_node_limit,
                     popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit,
-                    borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)[0]
+                    borders=borders, spend_gap=spend_gap, verbose=verbose, odd_set_cuts=odd_set_cuts,
+                    **work_limits)[0]
 
             X, halves = cost_rows()
             streaming = too_many and certify_past_column_limit and _cover._NUMBA
@@ -923,7 +933,7 @@ def run_pangeo(
             mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap,
             solve=solve_partition, certify_node_limit=certify_node_limit,
             popmusic_node_limit=popmusic_node_limit, search_node_limit=search_node_limit, start=start,
-            borders=borders, spend_gap=spend_gap, verbose=verbose, **work_limits)
+            borders=borders, spend_gap=spend_gap, verbose=verbose, odd_set_cuts=odd_set_cuts, **work_limits)
         if start is not None:
             # The search can only improve on its start; a path that does not use it (a MIP backend named, the
             # search switched off) is held to it here, so the split never returns more than it found.
@@ -1190,6 +1200,7 @@ def run_pangeo(
             popmusic_work_limit=popmusic_work_limit,
             search_threads=search_threads,
             count_split=count_split,
+            odd_set_cuts=odd_set_cuts,
             certify_past_column_limit=certify_past_column_limit,
             verbose=verbose, borders=borders, spend_gap=spend_gap,
             budget=budget, budget_checked=True,
@@ -1380,6 +1391,7 @@ def _auto_select_q(
     popmusic_work_limit: Optional[int] = None,
     search_threads: Optional[int] = None,
     count_split: bool = True,
+    odd_set_cuts: bool = True,
     max_stratum_size: Optional[int] = None,
     seed_exact_search: bool = True,
     certify_past_column_limit: bool = True,
@@ -1418,6 +1430,7 @@ def _auto_select_q(
         popmusic_work_limit=popmusic_work_limit,
         search_threads=search_threads,
         count_split=count_split,
+        odd_set_cuts=odd_set_cuts,
         max_stratum_size=max_stratum_size,
         seed_exact_search=seed_exact_search,
         certify_past_column_limit=certify_past_column_limit,

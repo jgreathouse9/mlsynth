@@ -254,6 +254,16 @@ class MipSolveReport:
         the proof searched designs of exactly k groups and of at least k + 1 apart, ``"k_side"`` when only the
         first could beat the cutoff, ``"no_effect"`` or ``"no_gain"`` when the gate left the proof unsplit, and
         ``"off"`` when the option was off or no proof ran; None when the design did not come from :mod:`.columns`.
+    odd_set_status : str or None
+        The odd-set cuts on the root bound (``odd_set_cuts``, :mod:`.oddset`): ``"off"`` when the option was off,
+        ``"not_run"`` when no stage asked for them, ``"none"`` when no odd set separates the root LP's optimum,
+        ``"raised"`` when the cuts raised the bound, ``"no_gain"`` when they did not, and ``"lp_failed"`` when the
+        first master LP failed; None when the design did not come from :mod:`.columns` or came from its streamed path.
+    odd_set_cuts : int or None
+        Odd-set cuts in the last master LP, when they were formed.
+    odd_set_bound : float or None
+        The cut LP's Lagrangian bound over the groups its incumbent cannot exclude, a lower bound on every design
+        below that incumbent, when the cuts were formed (``lagrangian_bound`` stays the root LP's).
     """
 
     backend: str
@@ -277,6 +287,9 @@ class MipSolveReport:
     noise_se: Optional[float] = None
     noise_gap: Optional[float] = None
     count_split: Optional[str] = None
+    odd_set_status: Optional[str] = None
+    odd_set_cuts: Optional[int] = None
+    odd_set_bound: Optional[float] = None
 
     @classmethod
     def from_diagnostics(cls, d: Dict[str, Any]) -> "MipSolveReport":
@@ -300,6 +313,9 @@ class MipSolveReport:
             noise_se=d.get("noise_se"),
             noise_gap=d.get("noise_gap"),
             count_split=d.get("count_split"),
+            odd_set_status=d.get("odd_set_status"),
+            odd_set_cuts=d.get("odd_set_cuts"),
+            odd_set_bound=d.get("odd_set_bound"),
         )
 
 

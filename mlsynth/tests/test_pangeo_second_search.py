@@ -79,14 +79,16 @@ def _spy_quick(monkeypatch):
 def test_smoke_a_poor_first_mip_does_not_set_the_second_searchs_incumbent(monkeypatch):
     """Smoke: on a 14-unit Q = 3 arm the quick search stops at its cap holding a design of cost about 4.5, and a
     first MIP held to one group and the seed groups returns a design ten times dearer. The second search starts from the quick search's design,
-    keeps only the groups its margin admits, and the solve returns the optimum."""
+    keeps only the groups its margin admits, and the solve returns the optimum. On the root LP's filter alone: with
+    the odd-set cuts the first proof finishes inside its cap and no MIP runs (test_pangeo_oddset.py)."""
     n, Q = 14, 3
     Y, idx = _panel(2, n), np.arange(n)
     _poor_first_window(monkeypatch.setattr)
     monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)       # the window search is test_pangeo_first_window.py's
     solve, designs = _recording_mip()
     gated, quick = _spy_proof(monkeypatch), _spy_quick(monkeypatch)
-    chosen, d = columns.solve_exact(idx, Y, Q, search_node_limit=30, solve=solve, certify_node_limit=0)
+    chosen, d = columns.solve_exact(idx, Y, Q, search_node_limit=30, solve=solve, certify_node_limit=0,
+                                    odd_set_cuts=False)
     pool = columns.score_columns(idx, Y, Q)
     root = columns.root_lp(pool, columns.min_groups(n, Q, 1))
     q_up = _rows_up(pool, quick[0]["rows"])

@@ -350,6 +350,12 @@ class RootLP:
         The last LP's optimum: the members of the groups it gives positive weight (one row each, padded with -1, in
         the arm's positions) and their weights. Column generation stops when no group has negative reduced cost, so
         this is an optimum of the LP over every group. The LP-guided strata read it (:func:`.strata.affinity`).
+        The odd-set cuts separate from it (:mod:`.oddset`).
+    master_columns : np.ndarray or None
+        The pool rows of the last LP's columns. The cut LP starts from those in its scope (:func:`.oddset.cut_root`).
+    cost_scale, price_tol : float or None
+        The power of two the LP's costs were scaled by (:func:`.mip._cost_scale`) and the pricing tolerance in the
+        scaled costs, so the cut LP prices at the same scale without another pass over the pool.
     """
 
     pi: np.ndarray
@@ -361,6 +367,9 @@ class RootLP:
     pool_size: int
     primal_members: Optional[np.ndarray] = None
     primal_x: Optional[np.ndarray] = None
+    master_columns: Optional[np.ndarray] = None
+    cost_scale: Optional[float] = None
+    price_tol: Optional[float] = None
 
 
 def count_columns(n: int, max_size: int) -> int:
@@ -2055,16 +2064,28 @@ def root_lp(pool: ColumnPool, k: int) -> RootLP:
     pi, sigma = pi / scale, sigma / scale
     bound, rc = lagrangian_bound(pool, pi, sigma, k)
     pm, px = _support(pool.members[cols], x)
-    return RootLP(pi, max(sigma, 0.0), rc, bound, value / scale, rounds, int(cols.size), pm, px)
+    return RootLP(pi, max(sigma, 0.0), rc, bound, value / scale, rounds, int(cols.size), pm, px, cols, scale, tol)
 
 
 def _search(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int, progress=None,
-            gap=(0.0, 0.0)) -> dict:
+            gap=(0.0, 0.0), cuts=None) -> dict:
     """The start design, then the proof search over the groups its upper bound z cannot exclude (reduced cost at
-    most z - L, or T - L for the gap target T of ``gap``, the relative and absolute gaps the search may stop at). Returns the status, the best design's rows, the lower bound when proved, the nodes, the groups
-    searched and the seconds. Both searches report to ``progress`` (:func:`.cover.new_progress`)."""
+    most z - L, or T - L for the gap target T of ``gap``, the relative and absolute gaps the search may stop at).
+    Returns the status, the best design's rows, the lower bound when proved, the nodes, the groups searched and the
+    seconds. Both searches report to ``progress`` (:func:`.cover.new_progress`).
+
+    With ``cuts`` (an :class:`.oddset.LazyCuts`), a first start window that holds no design is searched again ranked
+    by the odd-set cuts' filter over every group (:func:`.cover.start_design`, ``rerank``): the cuts are formed only
+    then, and where the first window holds a design the start is the one without them."""
     t = time.perf_counter()
-    start = cover.start_design(pool, root, k, Q, progress=progress)
+
+    def rerank():
+        made = cuts.at()
+        if made is None:
+            return None
+        cuts.start = "reranked"
+        return made.filter
+    start = cover.start_design(pool, root, k, Q, progress=progress, rerank=None if cuts is None else rerank)
     if start.rows.size:
         z_up = sum((Fraction(float(pool.cost_up[j])) for j in start.rows), Fraction(0))
         best = _up(z_up)
@@ -2588,11 +2609,13 @@ def _count_sizes(n: int, Q: int, k: int) -> Tuple[int, int]:
     return max(2, n - 2 * Q * (k - 1)), min(2 * Q, n - 2 * (k - 1))
 
 
-def _count_plan(pool: ColumnPool, root: RootLP, keep: np.ndarray, k: int, Q: int, cut: Fraction):
+def _count_plan(pool: ColumnPool, root: RootLP, keep: np.ndarray, k: int, Q: int, cut: Fraction, pair=None):
     """The gate of the group-count split: ``(decision, keep_k, base)``, where ``keep_k`` are the survivors ``keep``
     a design of exactly ``k`` groups can use (:func:`_count_sizes`) and ``base`` is the root's bound on a design of
     at least k + 1 groups, :math:`L + \\sigma` rounded down (None when not needed). Every quantity is the root LP's;
-    the gate solves nothing.
+    the gate solves nothing. With ``pair`` (a :class:`.oddset.CutRoot`), L and sigma are the pair's: the bound on
+    k + 1 or more groups is a bound and the count dual of one LP, since the argument below adds sigma to the very
+    bound it was formed with; the primal the gate reads stays the root LP's.
 
     - ``"no_effect"``: every survivor fits a design of k groups, so the k side is the proof's own tree and the
       split could only add the other side. When the range runs from 2 to 2Q, every size a group can have, the gate
@@ -2629,7 +2652,8 @@ def _count_plan(pool: ColumnPool, root: RootLP, keep: np.ndarray, k: int, Q: int
     if inside.all():
         return "no_effect", keep, None
     keep_k = keep[inside]
-    base = _down(Fraction(root.bound) + Fraction(float(max(root.sigma, 0.0))))
+    duals = root if pair is None else pair
+    base = _down(Fraction(duals.bound) + Fraction(float(max(duals.sigma, 0.0))))
     if k + 1 > n // 2 or Fraction(base) > cut:
         return "k_side", keep_k, base
     mass = 0.0
@@ -2704,7 +2728,8 @@ def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int, cut):
 
 
 def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Fraction, rows: Sequence[int], plan,
-                  progress, gap, work_limit: Optional[int], threads: Optional[int]) -> dict:
+                  progress, gap, work_limit: Optional[int], threads: Optional[int], pair=None, *,
+                  keep: np.ndarray) -> dict:
     """The proof over the two sides of the group-count split, ``plan`` from :func:`_count_plan` (``"k_side"`` or
     ``"both"``): the k side's tree, then, for ``"both"``, the k + 1 side's, with what the k side left of ``limit``
     nodes and ``work_limit`` group visits and from the incumbent the k side ends with.
@@ -2743,12 +2768,17 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
     its tree, ``"lp_failed"`` by its tree at the root's duals when its LP returned no optimum, which it does when no
     fractional exact cover by its survivors exists, ``"not_run"`` when the k side stopped at a limit),
     ``count_split_tail_nodes``,
-    ``count_split_tail_bound`` (the LP's bound, rounded down, or None) and ``count_split_lp_seconds``."""
+    ``count_split_tail_bound`` (the LP's bound, rounded down, or None) and ``count_split_lp_seconds``.
+
+    ``pair`` (a :class:`.oddset.CutRoot`, None for the root) gives both sides' path budget and the k + 1 side's
+    root bound; ``keep`` (the proof's survivors) bounds the k + 1 side's survivors, which are a subset of them: the
+    k side's incumbent only lowers the cutoff, and the base is at least the bound."""
     t = time.perf_counter()
     decision, keep_k, base = plan
-    rc = root.reduced_costs
+    duals = root if pair is None else pair
+    rc = duals.reduced_costs
     res = vtree.search(pool, root, keep_k, k, _up(z_up), limit, progress=progress, rel_gap=gap[0], abs_gap=gap[1],
-                       work_limit=work_limit, threads=threads, budget=(rc, root.bound))
+                       work_limit=work_limit, threads=threads, budget=(rc, duals.bound))
     best_up, best = Fraction(z_up), np.asarray(rows, dtype=np.int64)
     if res.rows.size:
         best = np.asarray(res.rows, dtype=np.int64)
@@ -2760,7 +2790,7 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
         out["count_split_tail"] = "not_run"
     elif decision == "both":
         cut = _cutoff(best_up, gap)                 # the k side's incumbent can have lowered it under L + sigma
-        keep_t = np.flatnonzero(rc <= _up(cut - Fraction(base)))
+        keep_t = keep[np.asarray(rc[keep]) <= _up(cut - Fraction(base))]
         tail_rc, tail_base = rc, base
         if Fraction(base) <= cut:
             tl = time.perf_counter()
@@ -2798,7 +2828,7 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
 
 def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int, z_up: Fraction,
                  rows: Sequence[int], progress=None, gap=(0.0, 0.0), work_limit: Optional[int] = None,
-                 threads: Optional[int] = None, count_split: bool = False) -> dict:
+                 threads: Optional[int] = None, count_split: bool = False, cut=None) -> dict:
     """The proof over the groups a design's upper bound z_up cannot exclude, with that design as the incumbent: the
     volume-bound tree (:func:`.vtree.search`, at most ``node_limit`` and ``cover.VOLUME_NODE_LIMIT`` nodes), which
     bounds every node by its own problem where the gated search (:func:`_search_gated`) bounds every node by the
@@ -2813,18 +2843,25 @@ def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int
     against at least k + 1, where the gate (:func:`_count_plan`) finds that the split can pay, and runs the two
     sides (:func:`_split_search`); elsewhere the proof runs unsplit. The result then also reports the gate's
     decision as ``count_split`` (``"off"`` when not asked for) and, after a split, the counts of
-    :func:`_split_search`."""
+    :func:`_split_search`.
+
+    ``cut`` (a :class:`.oddset.CutRoot` whose scope holds every design below ``z_up``; None for the root alone)
+    keeps the groups both the root's pair and the cut pair admit (its ``filter`` at the root's bound), budgets the
+    tree's paths with the cut pair, which is a bound and the reduced costs of one LP, and bases the count split's
+    k + 1 side on the cut LP's bound and sigma. The tree's volume start reads the root's duals."""
     t = time.perf_counter()
     work_limit = vtree.check_work_limit("work_limit", work_limit)
-    cut = _cutoff(z_up, gap)
-    keep = np.flatnonzero(root.reduced_costs <= _up(cut - Fraction(root.bound)))
+    cutoff = _cutoff(z_up, gap)
+    pair = root if cut is None else cut
+    keep = np.flatnonzero((root.reduced_costs if cut is None else cut.filter) <= _up(cutoff - Fraction(root.bound)))
     limit = min(int(node_limit), int(cover.VOLUME_NODE_LIMIT))
-    plan = _count_plan(pool, root, keep, k, Q, cut) if count_split else ("off", keep, None)
+    plan = _count_plan(pool, root, keep, k, Q, cutoff, pair=cut) if count_split else ("off", keep, None)
     if plan[0] in ("k_side", "both"):
-        return _split_search(pool, root, k, limit, z_up, rows, plan, progress, gap, work_limit, threads)
+        return _split_search(pool, root, k, limit, z_up, rows, plan, progress, gap, work_limit, threads, pair=cut,
+                             keep=keep)
     res = vtree.search(pool, root, keep, k, _up(z_up), limit,
                        progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads,
-                       budget=(root.reduced_costs, root.bound))
+                       budget=(pair.reduced_costs, pair.bound))
     found = res.rows if res.rows.size else np.asarray(rows, dtype=np.int64)
     return dict(search=res.status, rows=found, lower=res.lower, nodes=res.nodes, work=int(res.work), kept=keep.size,
                 stage=res.stage, seconds=time.perf_counter() - t, count_split=plan[0])
@@ -2898,7 +2935,7 @@ def _fit_exponent(hist: Sequence[Tuple[float, Tuple[int, int]]], lefts: Tuple[in
 
 def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, rows: Sequence[int], node_limit: int,
              progress=None, gap=(0.0, 0.0), work_limit: Optional[int] = None,
-             threads: Optional[int] = None) -> dict:
+             threads: Optional[int] = None, cut=None) -> dict:
     """The iterative cutoff after a proof stopped by its cap: each round runs the volume-bound tree
     (:func:`.vtree.search`) below a cutoff :math:`U = L (1 + s)^e` (L the root bound, s ``cover.CERTIFY_STEP``),
     capped at the incumbent's upper bound ``z_up``, over the groups U cannot exclude (:math:`\\bar c \\le U - L`),
@@ -2947,11 +2984,19 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     finished round proved, or the root bound), ``rounds``, ``fitted`` (the rounds run below a fitted cutoff),
     ``unfit`` (``"nodes"`` or ``"work"`` when the rounds ended because less was left of that budget than the last
     round used, else None), ``nodes``, ``work`` (the rounds' group visits), ``kept`` (the last round's groups),
-    ``stage="certify"`` and ``seconds``."""
+    ``stage="certify"`` and ``seconds``.
+
+    With ``cut`` (a :class:`.oddset.CutRoot` whose scope holds every design below ``z_up``), L is the cut bound: the
+    rounds' cutoffs, the closed form T <= L and the bound a round starts from are the cut LP's, each round keeps the
+    groups both pairs admit at its cutoff (the cut root's ``filter`` at the root's bound) and budgets its paths with
+    the cut pair, and the volume start reads the root's duals."""
     t = time.perf_counter()
     work_limit = vtree.check_work_limit("work_limit", work_limit)
     wleft = None if work_limit is None else work_limit
-    L = Fraction(root.bound)
+    pair = root if cut is None else cut
+    filt = root.reduced_costs if cut is None else cut.filter
+    L = Fraction(pair.bound)
+    L_root = Fraction(root.bound)
     step = 1 + Fraction(cover.CERTIFY_STEP)
     best_rows = np.asarray(rows, dtype=np.int64)
     best_up = Fraction(z_up)
@@ -2981,10 +3026,10 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
         last = U >= T
         if last:
             U = best_up
-        keep = np.flatnonzero(root.reduced_costs <= _up(min(U, T) - L))
+        keep = np.flatnonzero(filt <= _up(min(U, T) - L_root))
         rg = gap if last else (0.0, 0.0)
         res = vtree.search(pool, root, keep, k, _up(U), left, progress=progress, rel_gap=rg[0], abs_gap=rg[1],
-                           work_limit=wleft, threads=threads, budget=(root.reduced_costs, root.bound))
+                           work_limit=wleft, threads=threads, budget=(pair.reduced_costs, pair.bound))
         rounds += 1
         nodes += int(res.nodes)
         left -= int(res.nodes)
@@ -3107,6 +3152,7 @@ def solve_exact(
     noise_block: Optional[int] = None, spend_gap: Optional[Tuple[np.ndarray, float]] = None,
     search_work_limit: Optional[int] = None, certify_work_limit: Optional[int] = None,
     popmusic_work_limit: Optional[int] = None, search_threads: Optional[int] = None, count_split: bool = True,
+    odd_set_cuts: bool = True,
 ):
     """The exact-cover design of one arm: every group scored (:func:`score_columns`), the root bound
     (:func:`root_lp`), and the MIP (``solve``, :func:`.mip.solve_partition` by default) over the groups the bound
@@ -3214,6 +3260,17 @@ def solve_exact(
     ``count_split_tail_nodes``, ``count_split_tail_bound`` and ``count_split_lp_seconds`` its counts. A value that
     is not a bool raises :class:`~mlsynth.exceptions.MlsynthConfigError`.
 
+    ``odd_set_cuts`` (True by default) tightens the root bound the search stages read with odd-set cuts
+    (:mod:`.oddset`), formed once, at the first stage that asks with an incumbent (POPMUSIC on the proof's start,
+    or the proof), over the groups that incumbent cannot exclude, or over every group when the first start window
+    holds no design and the start is searched again by their filter (:func:`.cover.start_design`). POPMUSIC, the
+    proof and the certificate then keep only the groups both the root and the cut LP admit, and the proof and the
+    certificate budget their paths with the cut LP's bound; the MIP window and the quick search read the root LP
+    alone. The diagnostics report ``odd_set_status`` (``"off"`` with the option off, else one of
+    :data:`.oddset.STATUSES`), ``odd_set_cuts``, ``odd_set_bound``, ``odd_set_scope``, ``odd_set_seconds`` and
+    ``odd_set_start``; ``lagrangian_bound`` stays the root LP's. A value that is not a bool raises
+    :class:`~mlsynth.exceptions.MlsynthConfigError`.
+
     ``progress`` (:func:`.cover.new_progress`) receives every search's counts while it runs; its total ends equal to
     ``search_nodes``. A caller that wants to watch reads the array from another thread.
 
@@ -3252,9 +3309,11 @@ def solve_exact(
         raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
     if not isinstance(count_split, (bool, np.bool_)):
         raise MlsynthConfigError(f"count_split must be True or False; got {count_split!r}.")
+    if not isinstance(odd_set_cuts, (bool, np.bool_)):
+        raise MlsynthConfigError(f"odd_set_cuts must be True or False; got {odd_set_cuts!r}.")
     args = (unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
             backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-            start, borders, noise_block, spend_gap, works, threads, bool(count_split))
+            start, borders, noise_block, spend_gap, works, threads, bool(count_split), bool(odd_set_cuts))
     if not verbose:
         return _exact(*args, progress, None)
     t = time.perf_counter()
@@ -3275,10 +3334,12 @@ def solve_exact(
 
 def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
            backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-           start, borders, noise_block, spend_gap, works, threads, count_split, progress, watch: Optional[_Watch]):
+           start, borders, noise_block, spend_gap, works, threads, count_split, odd_set_cuts, progress,
+           watch: Optional[_Watch]):
     """:func:`solve_exact` on its checked arguments, its budgets resolved (``works`` the proof's, the certificate's
     and POPMUSIC's work limits, ``threads`` the proof's and the certificate's thread count); ``watch`` (a :class:`_Watch`, None when
     silent) names each stage for the counters' lines and logs each stage's result."""
+    from . import oddset
     say = logger.info if watch is not None else (lambda *a: None)
     begin = watch.begin if watch is not None else (lambda stage, subproblems=False: None)
     solve = mip.solve_partition if solve is None else solve
@@ -3297,7 +3358,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         # Not covered: a non-finite group holds a unit with a NaN path, which no design covers, so the
         # MIP above raises; a panel whose groups overflow only in part would reach here.
         d.update(extra, columns_solved=len(pool), lagrangian_bound=None,  # pragma: no cover
-                 lp_value=None, lp_rounds=0, mip_solves=1, lp_seconds=0.0)
+                 lp_value=None, lp_rounds=0, mip_solves=1, lp_seconds=0.0,
+                 odd_set_status="off" if not odd_set_cuts else "not_run", odd_set_cuts=None, odd_set_bound=None)
         return chosen, d  # pragma: no cover
     k = min_groups(n, max_size, min_pairs)
     start_rows = np.zeros(0, dtype=np.int64)
@@ -3308,6 +3370,25 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
     lp_seconds = time.perf_counter() - t1
     L, rc = root.bound, root.reduced_costs               # rigorous lower bounds
     say("root LP: bound %.10g, LP value %.10g, %d rounds, %.2f s", L, root.lp_value, root.rounds, lp_seconds)
+    # the odd-set cuts, formed at the first stage that asks (oddset.LazyCuts); the MIP window reads the root alone
+    cuts = oddset.LazyCuts(pool, k, root, log=say if watch is not None else None) if odd_set_cuts else None
+
+    def cut_at(z_up, rows):
+        """The cut root at the incumbent z_up with rows ``rows``, or None (no cuts, or an ask above its scope)."""
+        return None if cuts is None else cuts.at(z_up, rows)
+
+    def cut_view(z_up, rows) -> RootLP:
+        """The root POPMUSIC reads: the root LP with the cut root's filter as its reduced costs, a filter at the
+        root's bound (POPMUSIC keeps a group at rc <= z - L and budgets no path), or the root LP alone."""
+        made = cut_at(z_up, rows)
+        return root if made is None else replace(root, reduced_costs=made.filter)
+
+    def cut_report() -> dict:
+        """The cuts' diagnostics (oddset.LazyCuts.report), or their absence with the option off."""
+        if cuts is None:
+            return dict(odd_set_status="off", odd_set_cuts=None, odd_set_bound=None, odd_set_scope=None,
+                        odd_set_seconds=0.0, odd_set_start="plain")
+        return cuts.report()
     seed = np.array([column_index(g, n) for g in seed_partition(n)])
     count = min(len(pool), max(FIRST_MIN, FIRST_PER_UNIT * n))        # the first window: the first MIP's groups
     delta = float(np.partition(rc, count - 1)[count - 1])
@@ -3351,7 +3432,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
                  mip_abs_gap_requested=float(mip_abs_gap), gap_enforced=True,
                  mip_gap=(upper - lower) / abs(z) if z != 0 else upper - lower, dual_bound=float(lower),
                  node_count=float(info["search_nodes"]), solve_seconds=mip_secs + found["seconds"])
-        d.update({**extra, **info}, columns_solved=int(found["kept"]), lagrangian_bound=float(L),
+        d.update({**extra, **info, **cut_report()}, columns_solved=int(found["kept"]), lagrangian_bound=float(L),
                  lp_value=root.lp_value, lp_rounds=root.rounds, mip_solves=solves, lp_seconds=lp_seconds,
                  objective_value=z, objective_upper=upper, n_selected_pairs=len(chosen))
         return chosen, d
@@ -3365,8 +3446,9 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             return z_from, rows_from
         paths = np.asarray(Ypre, dtype=float)[idx]
         begin("POPMUSIC on the proof's start", subproblems=True)
-        pm = popmusic.improve(pool, root, k, max_size, rows_from, paths - paths.mean(axis=1, keepdims=True),
-                              int(popmusic_node_limit), progress=progress, work_limit=popmusic_work)
+        pm = popmusic.improve(pool, cut_view(z_from, rows_from), k, max_size, rows_from,
+                              paths - paths.mean(axis=1, keepdims=True), int(popmusic_node_limit), progress=progress,
+                              work_limit=popmusic_work)
         count_work("start_popmusic_work", pm["work"])
         say("POPMUSIC on the proof's start: %.10g -> %.10g, %d passes, %d subproblems, %s nodes",
             float(pm["start_upper"]), float(pm["upper"]), pm["passes"], pm["subproblems"], f"{pm['nodes']:,}")
@@ -3409,8 +3491,9 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         if popmusic_node_limit > 0 and sorted(np.asarray(rows_c).tolist()) != polished.get("rows"):
             paths = np.asarray(Ypre, dtype=float)[idx]
             begin("POPMUSIC on the capped proof's design", subproblems=True)
-            pm = popmusic.improve(pool, root, k, max_size, rows_c, paths - paths.mean(axis=1, keepdims=True),
-                                  int(popmusic_node_limit), progress=progress, work_limit=popmusic_work)
+            pm = popmusic.improve(pool, cut_view(z_c, rows_c), k, max_size, rows_c,
+                                  paths - paths.mean(axis=1, keepdims=True), int(popmusic_node_limit),
+                                  progress=progress, work_limit=popmusic_work)
             count_work("popmusic_work", pm["work"])
             say("POPMUSIC on the capped proof's design: %.10g -> %.10g, %d passes, %d subproblems, %s nodes",
                 float(pm["start_upper"]), float(pm["upper"]), pm["passes"], pm["subproblems"], f"{pm['nodes']:,}")
@@ -3421,7 +3504,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             z_c, rows_c = pm["upper"], np.asarray(pm["rows"], dtype=np.int64)
         begin("certificate")
         cert = _certify(pool, root, k, max_size, z_c, rows_c, int(certify_node_limit), progress=progress, gap=gap,
-                        work_limit=certify_work, threads=threads)
+                        work_limit=certify_work, threads=threads, cut=cut_at(z_c, rows_c))
         count_work("certify_work", cert["work"])
         say("certificate: %s, %d rounds, %s nodes, lower bound %.10g, %.2f s", cert["search"], cert["rounds"],
             f"{cert['nodes']:,}", float(cert["lower"]), cert["seconds"])
@@ -3448,7 +3531,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         cover.check_gap(mip_rel_gap, mip_abs_gap)
         quick = min(int(cover.SEARCH_QUICK_LIMIT), int(search_node_limit))
         begin("quick search")
-        found = _search(pool, root, k, max_size, quick, progress=progress, gap=gap)
+        found = _search(pool, root, k, max_size, quick, progress=progress, gap=gap, cuts=cuts)
         say("quick search: %s, %s nodes over %s groups, %s, %.2f s", found["search"], f"{found['nodes']:,}",
             f"{found['kept']:,}", _design(pool, found["rows"]), found["seconds"])
         info.update(search=found["search"], search_nodes=found["nodes"])
@@ -3481,7 +3564,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             begin("proof")
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
                                  progress=progress, gap=gap, work_limit=search_work, threads=threads,
-                                 count_split=count_split)
+                                 count_split=count_split, cut=cut_at(z_from, rows_from))
             count_work("proof_work", found["work"])
             say("proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s", start, float(z_from),
                 found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
@@ -3523,7 +3606,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             begin("proof")
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
                                  progress=progress, gap=gap, work_limit=search_work, threads=threads,
-                                 count_split=count_split)
+                                 count_split=count_split, cut=cut_at(z_from, rows_from))
             count_work("proof_work", found["work"])
             say("proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s", float(z_from),
                 found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
@@ -3549,7 +3632,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         # the last MIP held every design cheaper than this one, so its bound bounds the optimum
         d["dual_bound"] = last["dual_bound"]
         d["mip_gap"] = (abs(z - last["dual_bound"]) / abs(z)) if z != 0 else last.get("mip_gap")
-    d.update({**extra, **info}, columns_solved=int(keep.size), lagrangian_bound=float(L), lp_value=root.lp_value,
+    d.update({**extra, **info, **cut_report()}, columns_solved=int(keep.size), lagrangian_bound=float(L),
+             lp_value=root.lp_value,
              lp_rounds=root.rounds, mip_solves=solves, solve_seconds=mip_seconds, lp_seconds=lp_seconds,
              objective_value=float(z), objective_upper=_up(z_up), n_selected_pairs=len(chosen))
     return chosen, d

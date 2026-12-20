@@ -285,7 +285,8 @@ def test_the_proof_from_the_first_mips_design_stops_at_its_noise(monkeypatch):
 
 
 def test_the_certificate_stops_at_the_noise_too(monkeypatch):
-    """A proof capped at one node: the certify rounds run, and close the gap the noise set."""
+    """A proof capped at one node: the certify rounds run, and close the gap the noise set. On the root LP alone:
+    with its odd-set cuts this arm's proof ends at its root, and no certificate runs."""
     Y, idx = _panel(1, 16), np.arange(16)
     seen, real = [], columns._certify
 
@@ -293,7 +294,8 @@ def test_the_certificate_stops_at_the_noise_too(monkeypatch):
         seen.append(kw["gap"])
         return real(*a, **kw)
     monkeypatch.setattr(columns, "_certify", rec)
-    _, d = columns.solve_exact(idx, Y, 2, noise_block=12, search_node_limit=1, popmusic_node_limit=0)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=12, search_node_limit=1, popmusic_node_limit=0,
+                               odd_set_cuts=False)
     assert d["certify_nodes"] > 0 and seen == [(0.0, d["noise_gap"])]
     assert np.isfinite(d["noise_se"]) and d["noise_gap"] == pytest.approx(2 * d["noise_se"])
 
@@ -590,18 +592,24 @@ def test_the_config_refuses_the_stop_with_the_paper_objective():
         PANGEO(_seasonal_config(noise_stop_block=4, objective="supergeo_total", max_supergeo_size=1))
 
 
-def test_a_capped_proof_under_a_noise_past_the_design_is_certified_by_the_root_bound(monkeypatch):
+@pytest.mark.parametrize("cuts", [False, True])
+def test_a_capped_proof_under_a_noise_past_the_design_is_certified_by_the_root_bound(monkeypatch, cuts):
     """A proof stopped by its cap hands its design to the certificate at the noise's gap. With a noise past the
     design's cost the gap's target is under zero, and the certificate proves the design by the root bound alone,
     with no round (:func:`columns._certify`, the closed form), where it raised a math domain error taking the log
     of the target over the root bound. The proof is held to its cap here: a proof that starts under that target
     ends at its root, so the certificate meets one only when a capped proof's design, or POPMUSIC's improvement of
-    it, brings the target under the root bound."""
+    it, brings the target under the root bound. With odd-set cuts that raise it, the bound is the cut LP's, which
+    holds for every design below the incumbent the cuts were formed at, and so for every design."""
     Y, idx = _panel(0, 20), np.arange(20)
     real = noise.design_noise
     monkeypatch.setattr(noise, "design_noise", lambda *a, **kw: dataclasses.replace(real(*a, **kw), se=1e12))
     real_s = columns._search_from
     monkeypatch.setattr(columns, "_search_from", lambda *a, **kw: {**real_s(*a, **kw), "search": "node_limit"})
-    _, d = columns.solve_exact(idx, Y, 2, noise_block=4)
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4, odd_set_cuts=cuts)
     assert d["search"] == "proved" and d["certify_rounds"] == 0 and d["certify_nodes"] == 0
-    assert d["dual_bound"] == d["lagrangian_bound"] and d["noise_gap"] == noise.NOISE_SES * 1e12
+    if cuts:
+        assert d["odd_set_status"] == "raised" and d["dual_bound"] == d["odd_set_bound"] > d["lagrangian_bound"]
+    else:
+        assert d["dual_bound"] == d["lagrangian_bound"]
+    assert d["noise_gap"] == noise.NOISE_SES * 1e12
