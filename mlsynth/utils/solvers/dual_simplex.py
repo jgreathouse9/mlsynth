@@ -28,9 +28,12 @@ Two consequences of every variable being boxed shape the module, and they are wh
 
 The basis inverse is held dense, updated by the product-form rule (Koberstein, equations 3.27-3.28) and refactored
 every ``REFACTOR_EVERY`` iterations (the constant frequency phi = 100 of section 6.2.3.1) and whenever the pivot
-element computed from the row and from the column disagree (the pivot element test, equations 6.27-6.29). The
-bases met in PANGEO's cover LPs have a few hundred rows at most and 0/1 entries, the numerically easy case of
-section 6.2.3.2. The multipliers, reduced costs and basic values are recomputed from the inverse at every
+element computed from the row and from the column disagree (the pivot element test, equations 6.27-6.29). It is
+kept C-contiguous. Numba's ``np.linalg.inv`` returns LAPACK's Fortran order, and an inverse that can arrive in either
+order is typed as an array of any layout, which numba copies to a contiguous one before every product with a vector
+(``make_contiguous`` in ``numba/np/linalg.py``): on PANGEO's cut masters of 30 to 95 rows those copies were 10% of
+each pivot. The bases met in PANGEO's cover LPs have a few hundred rows at most and 0/1 entries, the numerically easy
+case of section 6.2.3.2. The multipliers, reduced costs and basic values are recomputed from the inverse at every
 iteration (the variant of Koberstein's Algorithm 3), which costs one product with ``A`` and keeps them consistent
 with the basis.
 """
@@ -291,7 +294,7 @@ def _factor_nb(Ap, Ai, Ax, n, m, basic):  # pragma: no cover - compiled; checked
     for r in range(m):
         _col_into(Ap, Ai, Ax, n, basic[r], col)
         B[:, r] = col
-    Binv = np.linalg.inv(B)
+    Binv = np.ascontiguousarray(np.linalg.inv(B))   # numba's inv is in Fortran order: C keeps the products on BLAS
     beta = np.empty(m)
     for i in range(m):
         beta[i] = Binv[i] @ Binv[i]

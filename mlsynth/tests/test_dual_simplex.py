@@ -733,3 +733,88 @@ def test_property_bound_fixed_children_warm_started_from_the_parent_agree_with_h
         assert res.status == "infeasible"
     else:
         assert res.status == "optimal" and res.objective == pytest.approx(ref, abs=1e-7 * (1 + abs(ref)))
+
+
+# --- the basis inverse's memory layout ------------------------------------------------------------------------------
+
+def _inverse_residual(A, basis):
+    """max |B B^-1 - I| for the basis matrix B of the computational form [A, -I]."""
+    m = A.shape[0]
+    F = np.hstack([np.asarray(A, dtype=float), -np.eye(m)])
+    return float(np.max(np.abs(F[:, basis.basic] @ basis.inverse - np.eye(m)))) if m else 0.0
+
+
+def test_a_solve_returns_its_basis_inverse_c_contiguous_cold_warm_and_refactored(monkeypatch):
+    """Unit: the inverse a solve hands back is C-contiguous and inverts its basis matrix, whether the solve factored
+    the slack basis, started from a parent's inverse, or refactored every iteration. The compiled factorization's
+    ``np.linalg.inv`` returns LAPACK's Fortran order; left so, the kernel's inverse unified to numba's
+    any-layout type, which numba copies to a contiguous array before every product with it (10% of each pivot on
+    PANGEO's cut masters)."""
+    rng = np.random.default_rng(11)
+    lp = _set_partitioning(rng, 9, 40, 3, 2, cliques=3)
+    cold = ds.solve_boxed_lp(*lp)
+    warm = ds.solve_boxed_lp(*_bound_fixed_child(lp, cold), basis=cold.basis)
+    monkeypatch.setattr(ds, "REFACTOR_EVERY", 1)
+    refactored = ds.solve_boxed_lp(*lp)
+    assert warm.warm_inverse_used and refactored.iterations > 1
+    for res in (cold, warm, refactored):
+        assert res.basis.inverse.flags["C_CONTIGUOUS"]
+        assert _inverse_residual(lp[1], res.basis) <= 1e-9
+
+
+def test_the_compiled_kernel_types_the_basis_inverse_c_contiguous():
+    """Unit: every specialization of the compiled kernel returns its inverse as a C-contiguous array, the type that
+    keeps the products inside the kernel on BLAS. The type is decided where the warm copy and the factorization's
+    result meet, so one cold and one warm solve compile both paths."""
+    if not ds._NUMBA:  # pragma: no cover - the suite runs with numba installed
+        pytest.skip("numba is not installed")
+    rng = np.random.default_rng(5)
+    lp = _set_partitioning(rng, 8, 30, 3, 2)
+    cold = ds.solve_boxed_lp(*lp, engine="numba")
+    ds.solve_boxed_lp(*lp, basis=cold.basis, engine="numba")
+    sigs = ds._kernel.nopython_signatures
+    assert sigs and all(s.return_type[-1].layout == "C" for s in sigs)
+
+
+def test_a_single_row_lp_returns_a_one_by_one_inverse():
+    """Edge: one row gives a 1 x 1 inverse, C-contiguous and the reciprocal of the basic column's entry."""
+    c, A = np.array([1.0, 2.0]), np.array([[1.0, 1.0]])
+    res = ds.solve_boxed_lp(c, A, [1.0], [1.0], np.zeros(2), np.ones(2))
+    assert res.status == "optimal" and res.basis.inverse.shape == (1, 1)
+    assert res.basis.inverse.flags["C_CONTIGUOUS"] and _inverse_residual(A, res.basis) <= 1e-12
+
+
+def test_a_fortran_ordered_warm_inverse_is_accepted_and_returned_c_contiguous():
+    """Edge: a caller's basis carrying its inverse in Fortran order is checked and used like any other, and the
+    solve's own basis comes back C-contiguous."""
+    rng = np.random.default_rng(11)
+    lp = _set_partitioning(rng, 9, 40, 3, 2, cliques=3)
+    cold = ds.solve_boxed_lp(*lp)
+    f = ds.BoxedBasis(cold.basis.basic, cold.basis.at_upper, np.asfortranarray(cold.basis.inverse))
+    res = ds.solve_boxed_lp(*_bound_fixed_child(lp, cold), basis=f)
+    assert res.warm_inverse_used and res.basis.inverse.flags["C_CONTIGUOUS"]
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), cover=st.booleans(), every=st.sampled_from([1, 2, 7, 100]), warm=st.booleans())
+def test_property_every_returned_inverse_is_c_contiguous_and_inverts_its_basis(seed, cover, every, warm):
+    """Property: over cover LPs and general boxed LPs, cold and warm starts, and refactoring every 1, 2, 7 or 100
+    iterations, the basis a solve returns carries a C-contiguous inverse of its basis matrix."""
+    rng = np.random.default_rng(seed)
+    if cover:
+        units = int(rng.integers(3, 12))
+        lp = _set_partitioning(rng, units, int(rng.integers(units, 50)), 3, int(rng.integers(0, 3)),
+                               int(rng.integers(0, 4)))
+    else:
+        lp = _random_lp(rng, int(rng.integers(1, 9)), int(rng.integers(1, 20)))
+    old = ds.REFACTOR_EVERY
+    ds.REFACTOR_EVERY = every
+    try:
+        res = ds.solve_boxed_lp(*lp)
+        if warm and res.status != "infeasible":
+            res = ds.solve_boxed_lp(*lp, basis=res.basis)
+    finally:
+        ds.REFACTOR_EVERY = old
+    inv = res.basis.inverse
+    assert inv is not None and inv.flags["C_CONTIGUOUS"]
+    assert _inverse_residual(lp[1], res.basis) <= 1e-7 * (1.0 + float(np.max(np.abs(inv))))
