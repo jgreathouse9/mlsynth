@@ -38678,9 +38678,21 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-even-vectors-stay-even"
-  find = "    out[1:][~odd[rest]] ^= B[first]\n"
-  replace = "    pass\n"
+  find = "    out = [B[first]] + [B[i] if size[i] % 2 == 1 else B[i] ^ B[first] for i in rest]\n"
+  replace = "    out = [B[first]] + [B[i] for i in rest]\n"
   models = "an even null-space vector kept as a set, which is no odd-set cut: a design can meet it evenly in every group"
+
+  [[target.mutant]]
+  id = "the-echelon-form-is-not-reduced"
+  find = "            if (piv[p] >> q) & 1:\n                piv[p] ^= rq\n"
+  replace = "            if (piv[p] >> q) & 1:\n                pass\n"
+  models = "the back substitution skipped, so a row holds a higher pivot and the vector read off for a free market it holds is not in the null space"
+
+  [[target.mutant]]
+  id = "the-pivot-row-is-reduced-once"
+  find = "            r ^= p\n"
+  replace = "            r ^= p\n            break\n"
+  models = "a row whose lowest market is a pivot dropped after one reduction, so the echelon form loses a row of the support and a vector read off it need not lie in the null space"
 
   [[target.mutant]]
   id = "the-scope-drops-the-incumbents-rows"

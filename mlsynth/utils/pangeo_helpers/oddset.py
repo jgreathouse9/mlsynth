@@ -17,7 +17,7 @@ the matrix whose rows are the support's :math:`a_G`. :func:`odd_sets` reduces th
 echelon form over GF(2) (a row's pivot its lowest market), reads the null space's basis off its free columns, keeps
 the odd basis vectors and makes each even one odd by adding the odd one of fewest markets, and returns at most
 ``cap`` of them, smallest first. The support of a basic LP point has at most n + 1 + c groups (n markets, the count
-row, c cuts), so the elimination is a few microseconds of numpy per market.
+row, c cuts), and the elimination holds each row as a Python integer, so that a row operation is one XOR.
 
 The bound. With multipliers :math:`\\pi` on the cover rows, :math:`\\sigma \\ge 0` on the count row
 :math:`\\sum_G x_G \\ge k` and :math:`\\mu_S \\ge 0` on the cuts, every exact cover x of at least k groups costs
@@ -145,45 +145,64 @@ def _odd_bits(x: np.ndarray) -> np.ndarray:
 def odd_sets(members: np.ndarray, n: int, cap: int = PER_ROUND) -> np.ndarray:
     """The odd sets of markets that no row of ``members`` (an LP point's support, padded -1) meets oddly, at most
     ``cap``, as a (count, words(n)) uint64 array smallest first: the null space over GF(2) of the rows' 0/1 market
-    vectors, from their reduced row echelon form (a row's pivot its lowest market, columns taken in increasing
-    order, each pivot cleared from every other row), its basis one vector a free market f (f, and each pivot market
-    whose row holds f); the odd basis vectors, and each even one plus the odd one of fewest markets (the first in
-    the basis), that one first and the others in basis order up to ``cap`` in all, sorted by size, stably."""
+    vectors, from their reduced row echelon form (a row's pivot its lowest market, each pivot cleared from every
+    other row), its basis one vector a free market f (f, and each pivot market whose row holds f); the odd basis
+    vectors, and each even one plus the odd one of fewest markets (the first in the basis), that one first and the
+    others in basis order up to ``cap`` in all, sorted by size, stably."""
     if isinstance(cap, bool) or not isinstance(cap, (int, np.integer)) or cap < 1:
         raise MlsynthConfigError(f"odd_sets: cap must be a positive integer; got {cap!r}.")
     n = int(n)
     W = words(n)
-    A = group_words(members, n)
-    used = np.zeros(A.shape[0], dtype=bool)
-    piv = np.full(n, -1, dtype=np.int64)
-    for c in range(n):
-        col = ((A[:, c >> 6] >> np.uint64(c & 63)) & _ONE).astype(bool)
-        cand = col & ~used
-        if not cand.any():
-            continue
-        r = int(np.argmax(cand))
-        used[r] = True
-        piv[c] = r
-        col[r] = False
-        A[col] ^= A[r]
-    free = np.flatnonzero(piv < 0)
-    if free.size == 0:
+    # Each row is a Python integer, bit u its market u, so a row operation is one XOR of two integers. The rows are
+    # reduced as they arrive (Gaussian elimination over GF(2)): a row's lowest market that is a pivot is cleared by
+    # that pivot's row until its lowest market is new, which becomes its pivot. Back substitution, pivots in
+    # decreasing order, then clears each pivot from the rows of lower pivots (only they can hold it: a row holds no
+    # market below its pivot), and leaves the reduced row echelon form: each row holds its pivot and no other. Any
+    # elimination that reaches that form gives the same pivots and the same basis. The pivots are the markets that
+    # are the lowest market of some nonzero vector of the row space (such a vector's lowest market is the lowest
+    # pivot among the rows it sums), which depends on the rows' span alone. For a free market f the basis vector is
+    # the only vector of the null space that meets the free markets in f alone: a null-space vector d meeting no
+    # free market has d_p = d . r_p = 0 for the row r_p of each pivot p.
+    piv: dict = {}
+    for g in np.asarray(members, dtype=np.int64).tolist():
+        r = 0
+        for u in g:
+            if u >= 0:
+                r |= 1 << u
+        while r:
+            c = (r & -r).bit_length() - 1
+            p = piv.get(c)
+            if p is None:
+                piv[c] = r
+                break
+            r ^= p
+    order = sorted(piv)
+    for i in range(len(order) - 1, 0, -1):
+        q = order[i]
+        rq = piv[q]
+        for p in order[:i]:
+            if (piv[p] >> q) & 1:
+                piv[p] ^= rq
+    free = [f for f in range(n) if f not in piv]
+    if not free:
         return np.zeros((0, W), dtype=np.uint64)
-    B = np.zeros((free.size, W), dtype=np.uint64)
-    B[np.arange(free.size), free >> 6] = np.left_shift(_ONE, (free & 63).astype(np.uint64))
-    fw, fb = free >> 6, (free & 63).astype(np.uint64)
-    for c in np.flatnonzero(piv >= 0):
-        holds = ((A[piv[c], fw] >> fb) & _ONE).astype(bool)
-        B[holds, c >> 6] |= np.left_shift(_ONE, np.uint64(c & 63))
-    size = _popcount(B).sum(axis=1)
-    odd = size % 2 == 1
-    if not odd.any():
+    B = []
+    for f in free:
+        s = 1 << f
+        for c in order:
+            if (piv[c] >> f) & 1:
+                s |= 1 << c
+        B.append(s)
+    size = [s.bit_count() for s in B]
+    odd = [i for i in range(len(B)) if size[i] % 2 == 1]
+    if not odd:
         return np.zeros((0, W), dtype=np.uint64)
-    first = int(np.flatnonzero(odd)[np.argmin(size[odd])])
-    rest = np.delete(np.arange(free.size), first)[:cap - 1]
-    out = np.vstack([B[first:first + 1], B[rest]])
-    out[1:][~odd[rest]] ^= B[first]
-    return out[np.argsort(_popcount(out).sum(axis=1), kind="stable")]
+    first = min(odd, key=size.__getitem__)
+    rest = [i for i in range(len(B)) if i != first][:cap - 1]
+    out = [B[first]] + [B[i] if size[i] % 2 == 1 else B[i] ^ B[first] for i in rest]
+    out.sort(key=int.bit_count)
+    mask = (1 << 64) - 1
+    return np.array([[(s >> (64 * w)) & mask for w in range(W)] for s in out], dtype=np.uint64).reshape(-1, W)
 
 
 def parities(gwords: np.ndarray, sets: np.ndarray) -> np.ndarray:

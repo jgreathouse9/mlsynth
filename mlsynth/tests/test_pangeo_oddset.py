@@ -127,6 +127,45 @@ def _reference(members, n, cap):
     return sorted(out, key=pop)
 
 
+def _numpy_reference(members, n, cap):
+    """The same sets by a column-by-column elimination in numpy words (the separation before rows were held as
+    Python integers): for each market in increasing order, the first unused row holding it becomes its pivot row
+    and is XORed into every other row holding it; the basis is read off the free columns as in :func:`_reference`."""
+    W = oddset.words(n)
+    A = oddset.group_words(members, n)
+    one = np.uint64(1)
+    used = np.zeros(A.shape[0], dtype=bool)
+    piv = np.full(n, -1, dtype=np.int64)
+    for c in range(n):
+        col = ((A[:, c >> 6] >> np.uint64(c & 63)) & one).astype(bool)
+        cand = col & ~used
+        if not cand.any():
+            continue
+        r = int(np.argmax(cand))
+        used[r] = True
+        piv[c] = r
+        col[r] = False
+        A[col] ^= A[r]
+    free = np.flatnonzero(piv < 0)
+    if free.size == 0:
+        return []
+    B = np.zeros((free.size, W), dtype=np.uint64)
+    B[np.arange(free.size), free >> 6] = np.left_shift(one, (free & 63).astype(np.uint64))
+    fw, fb = free >> 6, (free & 63).astype(np.uint64)
+    for c in np.flatnonzero(piv >= 0):
+        holds = ((A[piv[c], fw] >> fb) & one).astype(bool)
+        B[holds, c >> 6] |= np.left_shift(one, np.uint64(c & 63))
+    size = oddset._popcount(B).sum(axis=1)
+    odd = size % 2 == 1
+    if not odd.any():
+        return []
+    first = int(np.flatnonzero(odd)[np.argmin(size[odd])])
+    rest = np.delete(np.arange(free.size), first)[:cap - 1]
+    out = np.vstack([B[first:first + 1], B[rest]])
+    out[1:][~odd[rest]] ^= B[first]
+    return _ints(out[np.argsort(oddset._popcount(out).sum(axis=1), kind="stable")])
+
+
 def _ints(words):
     """The rows of a (c, W) uint64 array as Python integers."""
     return [sum(int(w) << (64 * i) for i, w in enumerate(row)) for row in np.asarray(words)]
@@ -232,6 +271,20 @@ def test_property_the_odd_sets_are_the_references(seed, n, m, width, cap):
     got = oddset.odd_sets(members, n, cap=cap)
     assert got.shape[1] == max(1, -(-n // 64))
     assert _ints(got) == _reference(members, n, cap)
+
+
+@settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(1, 140), m=st.integers(0, 60), width=st.integers(1, 6),
+       cap=st.integers(1, 40), dup=st.integers(0, 8))
+def test_property_the_odd_sets_do_not_depend_on_the_elimination(seed, n, m, width, cap, dup):
+    """Property: the separation returns the sets of a column-by-column elimination, which reaches the same reduced
+    row echelon form by another order of row operations, for any rows, repeated rows (``dup`` copies of rows
+    already given, which reduce to zero) and any cap."""
+    rng = np.random.default_rng(seed)
+    members = _members(rng, n, m, width)
+    if dup and members.shape[0]:
+        members = np.vstack([members, members[rng.integers(0, members.shape[0], size=dup)]])
+    assert _ints(oddset.odd_sets(members, n, cap=cap)) == _numpy_reference(members, n, cap)
 
 
 @settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.too_slow])
