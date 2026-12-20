@@ -320,6 +320,103 @@ def test_a_count_and_a_collection_at_one_threshold_join_once():
     assert sc.join_counts["join"] == before + 1
 
 
+def _split_count(n, Q):
+    return sum(sum(1 for _ in _splits(G, Q)) for G in _groups(n, Q))
+
+
+def test_the_joins_limit_counts_groups_not_the_splits_that_reach_them():
+    """Every split of every group passes a threshold above every cost, so the join meets each group once per split;
+    it holds each group once, and answers at a limit of the groups' number, not the splits'."""
+    n, Q = 9, 3
+    Y = _panel(5, n)
+    sc = streamed.Scorer(np.arange(n), Y, Q)
+    geo = sc.join()
+    groups = len(_groups(n, Q))
+    assert _split_count(n, Q) > 2 * groups                  # the splits outnumber the groups
+    want = set_join.collect(geo, sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
+    assert want[0].shape[0] == groups
+    got = set_join.collect(geo, sc, np.zeros(n), 0.0, 1e12, limit=groups)
+    assert got is not None
+    for a, b in zip(want, got):
+        assert a.dtype == b.dtype and np.array_equal(a, b)
+    assert set_join.collect(geo, sc, np.zeros(n), 0.0, 1e12, limit=groups - 1) is None
+
+
+@settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(4, 11), Q=st.integers(1, 3), frac=st.floats(0.0, 1.0),
+       off=st.integers(-3, 3))
+def test_a_join_answers_exactly_when_its_groups_fit_its_limit(seed, n, Q, frac, off):
+    """At any duals, threshold and limit, the collection answers when its groups number at most the limit, with the
+    collection an unlimited join gives, and returns None otherwise."""
+    Y = _panel(seed, n)
+    sc, off_sc = _scorers(Y, Q)
+    rng = np.random.default_rng(seed)
+    pi = rng.normal(size=n)
+    sigma = float(abs(rng.normal()))
+    rc, _ = _rc_all(off_sc, pi, sigma)
+    thr = float(np.quantile(rc, frac))
+    want = set_join.collect(sc.join(), sc, pi, sigma, thr, limit=10 ** 9)
+    assert want[0].shape[0] == int(np.sum(rc <= thr))
+    limit = max(want[0].shape[0] + off, 0)
+    got = set_join.collect(sc.join(), sc, pi, sigma, thr, limit=limit)
+    if limit < want[0].shape[0]:
+        assert got is None
+    else:
+        for a, b in zip(want, got):
+            assert a.dtype == b.dtype and np.array_equal(a, b)
+
+
+def test_a_join_past_its_limit_runs_once_for_a_count_and_its_survivors(monkeypatch):
+    """A join that does not answer at some duals and threshold is not run again there: the count and the survivors
+    after it go to the pass, with one join between them."""
+    Y = _panel(3, 10)
+    sc, off = _scorers(Y, 2)
+    root = streamed.stream_root(off, columns.min_groups(10, 2, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    thr = float(np.quantile(rc, 0.5))
+    monkeypatch.setattr(set_join, "JOIN_LIMIT", 1)
+    calls = []
+    real = set_join._join_all
+    monkeypatch.setattr(set_join, "_join_all", lambda *a: calls.append(a[4]) or real(*a))
+    count = streamed.count_at(sc, root, thr)
+    a, _ = streamed.survivors(sc, root, thr)
+    b, _ = streamed.survivors(off, root, thr)
+    assert len(calls) == 1
+    assert count == len(a) == int(np.sum(rc <= thr))
+    assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), qs=st.lists(st.tuples(st.sampled_from(["count", "survivors"]),
+                                                         st.sampled_from([0.1, 0.5, 0.9])), min_size=1, max_size=6))
+def test_joins_past_their_limit_in_any_order_give_the_pass_answers_and_run_once_a_threshold(seed, qs):
+    """Queries in any order at thresholds where the join does not answer: each answer is the pass's, and the join
+    runs once for each query whose threshold is not the one before it."""
+    n = 9
+    Y = _panel(seed, n)
+    sc, off = _scorers(Y, 2)
+    root = streamed.stream_root(off, columns.min_groups(n, 2, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    calls = []
+    real = set_join._join_all
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(set_join, "JOIN_LIMIT", 0)
+        m.setattr(set_join, "_join_all", lambda *a: calls.append(a[4]) or real(*a))
+        prev, fresh = None, 0
+        for kind, frac in qs:
+            thr = float(np.quantile(rc, frac))
+            want = int(np.sum(rc <= thr))
+            fresh += thr != prev
+            prev = thr
+            if kind == "count":
+                assert streamed.count_at(sc, root, thr) == want
+            else:
+                a, _ = streamed.survivors(sc, root, thr)
+                b, _ = streamed.survivors(off, root, thr)
+                assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+    assert len(calls) <= fresh
+
+
 # ---------------------------------------------------------------- the margin, in exact arithmetic
 
 def _exact_cost(Yf, A, B):
@@ -443,14 +540,21 @@ def test_a_margin_wider_than_the_rigorous_one_changes_no_answer(monkeypatch, wid
     assert np.array_equal(want[1], got[1]) and np.array_equal(want[2], got[2])
 
 
-def test_a_join_that_outgrows_its_first_buffers_runs_again_into_larger_ones(monkeypatch):
+@pytest.mark.parametrize("Q", [2, 3])
+def test_a_join_that_outgrows_its_first_buffers_grows_them_in_one_walk(monkeypatch, Q):
+    """Buffers of four groups grow as the walk finds more, in the walk itself: each tree pair is walked once, and
+    the collection is the one large buffers give, its groups found through several splits held once."""
     Y = _panel(18, 9)
-    sc = streamed.Scorer(np.arange(9), Y, 2)
-    root = streamed.stream_root(streamed.Scorer(np.arange(9), Y, 2, join=False), columns.min_groups(9, 2, 1))
+    sc = streamed.Scorer(np.arange(9), Y, Q)
+    root = streamed.stream_root(streamed.Scorer(np.arange(9), Y, Q, join=False), columns.min_groups(9, Q, 1))
     want = set_join.collect(sc.join(), sc, root.pi, root.sigma, 0.5)
     monkeypatch.setattr(set_join, "FIRST_CAP", 4)
+    walks = []
+    real = set_join._join
+    monkeypatch.setattr(set_join, "_join", lambda *a: walks.append(1) or real(*a))
     got = set_join.collect(sc.join(), sc, root.pi, root.sigma, 0.5)
-    assert want[0].shape[0] > 4
+    roots = sc.join().sets.roots.size
+    assert want[0].shape[0] > 4 and len(walks) == roots * (roots + 1) // 2
     for a, b in zip(want, got):
         assert a.dtype == b.dtype and np.array_equal(a, b)
 
