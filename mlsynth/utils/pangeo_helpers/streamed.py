@@ -142,6 +142,7 @@ class Scorer:
             and columns._rule_reaches(self.width, self.max_size)))
         self.gwidth = _gamma(self.width + 3)          # as columns._rc_lower: the pool's width + 3
         self.blocked = math.inf
+        self._counted = None        # (duals, {threshold: count}): the counts found at the last duals asked
         if sep or tau >= 0.0:
             self.args = base + (columns._UNSPLIT,) + gram
             self.blocked = columns.blocked_cost(self.n, float(self.run(4, np.zeros(self.n), 0.0)[2]))
@@ -301,16 +302,29 @@ def threshold(root: RootLP, cut) -> float:
     return _up(Fraction(cut) - Fraction(root.bound))
 
 
+def _counts(scorer: Scorer, root: RootLP) -> dict:
+    """The counts the scorer has found at ``root``'s duals, by threshold (:func:`count_at`, :func:`cutoff_for`); a
+    new dict when the duals are others."""
+    key = (np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma))
+    if scorer._counted is None or scorer._counted[0] != key:
+        scorer._counted = (key, {})
+    return scorer._counted[1]
+
+
 def count_at(scorer: Scorer, root: RootLP, thr: float) -> int:
     """The groups whose rigorous reduced cost at ``root``'s duals is at most ``thr``: the set join's collection
-    (:func:`_joined`, kept for :func:`survivors` at the same threshold) where it answers, else a counting pass."""
+    (:func:`_joined`, kept for :func:`survivors` at the same threshold) where it answers, else a counting pass, kept
+    for the next query at the same duals and threshold, so the survivors at the cutoff's threshold take the cutoff's
+    count."""
     if thr != -math.inf:
         got = _joined(scorer, root, thr)
         if got is not None:
             return int(got[0].shape[0])
-    count = int(scorer.run(3, root.pi, root.sigma, edges=[thr])[5][0])
-    scorer._answered(False)
-    return count
+    found = _counts(scorer, root)
+    if float(thr) not in found:
+        found[float(thr)] = int(scorer.run(3, root.pi, root.sigma, edges=[thr])[5][0])
+        scorer._answered(False)
+    return found[float(thr)]
 
 
 def _counts_at(rcs: np.ndarray, edges: np.ndarray) -> np.ndarray:
@@ -339,6 +353,7 @@ def cutoff_for(scorer: Scorer, root: RootLP, z, cap: int) -> Tuple[Fraction, int
     else:
         counts = scorer.run(3, root.pi, root.sigma, edges=edges)[5]
         scorer._answered(False)
+        _counts(scorer, root).update((float(e), int(c)) for e, c in zip(edges, counts))
     fit = np.flatnonzero(counts <= cap)
     if fit.size == 0:
         return L, 0

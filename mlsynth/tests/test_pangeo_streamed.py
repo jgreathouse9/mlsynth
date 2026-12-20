@@ -188,6 +188,25 @@ def test_the_survivors_at_the_cutoff_are_collected_with_its_count(monkeypatch, c
     assert seen == ([1] if cut == z else [1, streamed.CUTOFF_STEPS + 1])
 
 
+def test_a_count_at_other_duals_is_counted_again():
+    """Where the counting pass answers (the set join off), the counts are kept for the duals they were found at: the
+    same threshold at other duals is counted afresh."""
+    n = 9
+    Y = _panel(6, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, _ = _stored(Y, n, k)
+    sc = streamed.Scorer(np.arange(n), Y, Q, join=False)
+    sr = streamed.stream_root(sc, k)
+    other = streamed.RootLP(sr.pi * 0.5, sr.sigma, sr.reduced_costs, sr.bound, sr.lp_value, sr.rounds, sr.pool_size)
+    thr = float(np.median(columns._rc_lower(pool, sr.pi, sr.sigma)))
+    assert streamed.count_at(sc, sr, thr) == int(np.sum(columns._rc_lower(pool, sr.pi, sr.sigma) <= thr))
+    want = int(np.sum(columns._rc_lower(pool, other.pi, other.sigma) <= thr))
+    assert want != streamed.count_at(streamed.Scorer(np.arange(n), Y, Q, join=False), sr, thr)
+    assert streamed.count_at(sc, other, thr) == want
+    sp, _ = streamed.survivors(sc, other, thr)
+    assert len(sp) == want
+
+
 @settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10_000), qs=st.lists(st.tuples(st.sampled_from(["count", "survivors", "cutoff"]),
                                                          st.floats(0.0, 1.0)), min_size=1, max_size=6),

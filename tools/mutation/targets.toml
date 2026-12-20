@@ -26950,6 +26950,30 @@ timeout = 900.0
   models = "certify_past_column_limit=False still running the streamed search"
 
 [[target]]
+name = "pangeo-streamed-counts"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_streamed.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-survivors-count-again"
+  find = "    if float(thr) not in found:\n"
+  replace = "    if True:\n"
+  models = "every count a fresh pass, so the survivors at the cutoff's threshold count again what the cutoff counted"
+
+  [[target.mutant]]
+  id = "the-cutoffs-edge-counts-are-not-kept"
+  find = "        _counts(scorer, root).update((float(e), int(c)) for e, c in zip(edges, counts))\n"
+  replace = ""
+  models = "the counts at the evenly spaced cutoffs dropped, so the survivors at a cutoff below z count it again"
+
+  [[target.mutant]]
+  id = "the-kept-counts-ignore-the-duals"
+  find = "    if scorer._counted is None or scorer._counted[0] != key:\n"
+  replace = "    if scorer._counted is None:\n"
+  models = "a count kept at one duals read at others, so the survivors at the new duals are sized by the old count"
+
+[[target]]
 name = "pangeo-streamed-verbose"
 module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_streamed_verbose.py -q -p no:cacheprovider -x -W ignore"
