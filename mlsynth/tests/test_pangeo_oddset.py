@@ -1020,6 +1020,160 @@ def test_the_masters_agree_on_the_cut_lp(monkeypatch, panel):
     assert got["linprog"].lp_value == pytest.approx(got["highspy"].lp_value, rel=1e-9)
 
 
+def _tiny_highs_run(threads):
+    """Run a two-column LP in a fresh HiGHS model at the threads option ``threads``; returns its model status."""
+    import highspy
+    h = highspy.Highs()
+    h.setOptionValue("output_flag", False)
+    h.setOptionValue("threads", int(threads))
+    inf = highspy.kHighsInf
+    h.addCols(2, np.array([1.0, 2.0]), np.zeros(2), np.full(2, inf), 0, np.zeros(2, np.int32), np.zeros(0, np.int32),
+              np.zeros(0))
+    h.addRows(1, np.array([1.0]), np.array([inf]), 2, np.array([0], np.int32), np.array([0, 1], np.int32), np.ones(2))
+    h.run()
+    return h.getModelStatus()
+
+
+@pytest.fixture
+def scheduler_reset():
+    """HiGHS keeps one task scheduler a process, sized by the first run's threads option. The scheduler is reset
+    before and after, so the test neither reads nor leaves the order in which the suite ran HiGHS."""
+    highspy = pytest.importorskip("highspy")
+    if not hasattr(highspy.Highs, "resetGlobalScheduler"):  # pragma: no cover - every supported highspy has it
+        pytest.skip("this highspy cannot reset HiGHS's scheduler")
+    highspy.Highs.resetGlobalScheduler(True)
+    yield highspy
+    highspy.Highs.resetGlobalScheduler(True)
+
+
+def test_the_tiny_run_sizes_the_scheduler_and_a_run_at_another_count_is_refused(scheduler_reset):
+    """The premise of the two tests below, pinned against HiGHS itself: a run at a threads option other than the
+    scheduler's returns before any work, with no model status (Highs::run, HiGHS 1.7.2 to 1.16.1)."""
+    highspy = scheduler_reset
+    assert _tiny_highs_run(2) == highspy.HighsModelStatus.kOptimal
+    assert _tiny_highs_run(1) == highspy.HighsModelStatus.kNotset
+    assert _tiny_highs_run(0) == highspy.HighsModelStatus.kOptimal
+
+
+@pytest.mark.parametrize("panel", [CUT, CUT3])
+def test_the_highs_master_solves_after_another_model_sized_hiGHS_scheduler(monkeypatch, scheduler_reset, panel):
+    """Regression: a HiGHS model run earlier in the process at another threads option (a caller's model, or the
+    partition MIP at HiGHS's default) sized the scheduler, and the master's every run was refused, so the cut root
+    ended ``lp_failed`` and the solve went on without its cuts. The master solves the cut LP all the same, to the
+    linprog master's value."""
+    highspy = scheduler_reset
+    pool, k, root = _setup(*panel)
+    monkeypatch.setattr(oddset, "MASTER", "linprog")
+    want = oddset.cut_root(pool, k, root)
+    assert _tiny_highs_run(2) == highspy.HighsModelStatus.kOptimal
+    monkeypatch.setattr(oddset, "MASTER", "highspy")
+    rep = {}
+    got = oddset.cut_root(pool, k, root, report=rep)
+    assert rep["status"] == "raised" and got is not None
+    assert got.lp_value == pytest.approx(want.lp_value, rel=1e-9) and got.bound == pytest.approx(want.bound, rel=1e-9)
+
+
+def test_the_highs_master_asks_for_one_thread_and_releases_the_scheduler_it_sized(scheduler_reset):
+    """Unit: the master asks HiGHS for one thread (the faster option, :meth:`.oddset._HighsMaster._run`); a master
+    whose run sized the scheduler, at one thread, resets it on release, and a second release does nothing."""
+    highspy = scheduler_reset
+    pool, k, _ = _setup(*CUT)
+    m = oddset._HighsMaster(pool, 1.0, CUT[1], k)
+    assert m.h.getOptionValue("threads")[1] == 1 and m._threads == 1 and m._owns is None
+    m.solve()                                                  # no columns: no optimum, and the run sizes it
+    assert m._owns and highspy.Highs.getThreadSchedulerNumThreads() == 1
+    m.release()
+    assert highspy.Highs.getThreadSchedulerNumThreads() == 0 and not m._owns
+    assert _tiny_highs_run(2) == highspy.HighsModelStatus.kOptimal
+    m.release()
+    assert highspy.Highs.getThreadSchedulerNumThreads() == 2
+
+
+def test_a_cut_root_that_runs_first_leaves_no_scheduler_behind(monkeypatch, scheduler_reset):
+    """Regression: a cut root run first in the process sized HiGHS's scheduler at one thread and left it, so every
+    later HiGHS model in the process ran on one thread (the 22-market partition MIP 1.88 to 2.14 s against 1.63 to
+    1.73 s at HiGHS's default of four) and one asking for more threads was refused. It leaves none, and a later
+    model sizes the scheduler as if the cuts had not run."""
+    highspy = scheduler_reset
+    pool, k, root = _setup(*CUT)
+    monkeypatch.setattr(oddset, "MASTER", "highspy")
+    assert oddset.cut_root(pool, k, root) is not None
+    assert highspy.Highs.getThreadSchedulerNumThreads() == 0
+    assert _tiny_highs_run(2) == highspy.HighsModelStatus.kOptimal
+
+
+@pytest.mark.parametrize("first", [1, 2])
+def test_a_master_made_before_another_model_ran_leaves_that_models_scheduler(scheduler_reset, first):
+    """Edge: whether the master sized the scheduler is decided at its first run, not when it was made: a model run
+    in between sized it, so the master does not own it and its release leaves it."""
+    highspy = scheduler_reset
+    pool, k, _ = _setup(*CUT)
+    m = oddset._HighsMaster(pool, 1.0, CUT[1], k)
+    assert _tiny_highs_run(first) == highspy.HighsModelStatus.kOptimal
+    m.solve()
+    m.release()
+    assert m._owns is False and highspy.Highs.getThreadSchedulerNumThreads() == first
+
+
+@pytest.mark.parametrize("first", [1, 2])
+def test_a_cut_root_leaves_a_scheduler_another_model_sized(monkeypatch, scheduler_reset, first):
+    """Unit: a scheduler another model sized, at one thread or at more, is the caller's, and the cut root leaves
+    it as it found it."""
+    highspy = scheduler_reset
+    assert _tiny_highs_run(first) == highspy.HighsModelStatus.kOptimal
+    pool, k, root = _setup(*CUT)
+    monkeypatch.setattr(oddset, "MASTER", "highspy")
+    assert oddset.cut_root(pool, k, root) is not None
+    assert highspy.Highs.getThreadSchedulerNumThreads() == first
+
+
+def test_the_highs_master_keeps_the_adopted_option_for_its_later_runs(monkeypatch, scheduler_reset):
+    """Unit: a master refused once takes the scheduler as it is and keeps threads 0 for every later run, so it is
+    refused at most once (one run more than a master at a scheduler of its own)."""
+    highspy = scheduler_reset
+    assert _tiny_highs_run(2) == highspy.HighsModelStatus.kOptimal
+    pool, k, root = _setup(*CUT)
+    made, runs = [], []
+    real_new, real_run = oddset._new_master, highspy.Highs.run
+
+    def new(*a):
+        made.append(real_new(*a))
+        return made[-1]
+
+    def run(self):
+        runs.append(self.getOptionValue("threads")[1])  # highspy returns (status, value)
+        return real_run(self)
+    monkeypatch.setattr(oddset, "_new_master", new)
+    monkeypatch.setattr(highspy.Highs, "run", run)
+    monkeypatch.setattr(oddset, "MASTER", "highspy")
+    c = oddset.cut_root(pool, k, root)
+    assert c is not None and len(made) == 1 and made[0]._threads == 0
+    assert runs[:2] == [1, 0] and all(t == 0 for t in runs[1:]) and c.rounds + 1 <= len(runs)
+
+
+@settings(max_examples=12, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(first=st.sampled_from([None, 0, 1, 2, 3, 4]), runs=st.integers(min_value=1, max_value=3))
+def test_property_the_cut_root_is_the_same_whatever_sized_hiGHS_scheduler_before_it(monkeypatch, scheduler_reset,
+                                                                                    first, runs):
+    """Property: the cut root's status and bound do not depend on HiGHS's scheduler, whether no model ran before it
+    (``None``) or one ran at threads option ``first``, and stay so over ``runs`` cut roots in a row; each leaves
+    the scheduler as it found it."""
+    highspy = scheduler_reset
+    highspy.Highs.resetGlobalScheduler(True)
+    pool, k, root = _setup(*CUT)
+    monkeypatch.setattr(oddset, "MASTER", "linprog")
+    want = oddset.cut_root(pool, k, root)
+    if first is not None:
+        assert _tiny_highs_run(first) == highspy.HighsModelStatus.kOptimal
+    before = highspy.Highs.getThreadSchedulerNumThreads()
+    monkeypatch.setattr(oddset, "MASTER", "highspy")
+    for _ in range(runs):
+        rep = {}
+        got = oddset.cut_root(pool, k, root, report=rep)
+        assert rep["status"] == "raised" and got.bound == pytest.approx(want.bound, rel=1e-9)
+        assert highspy.Highs.getThreadSchedulerNumThreads() == before
+
+
 # --- unit: the lazy holder ----------------------------------------------------------------------------------------
 
 def _count_calls(monkeypatch):
@@ -1409,7 +1563,8 @@ def test_a_root_without_its_lp_point_separates_nothing():
 
 class _Statuses:
     """A HiGHS model whose runs end in the given statuses in turn (the last repeated), recording each run's presolve
-    option; everything else is the real model's."""
+    option; everything else is the real model's. Its statuses hide a run HiGHS refused for the scheduler's size,
+    so the tests that use it start from a scheduler of their own (``scheduler_reset``)."""
 
     def __init__(self, h, statuses):
         self._h, self._statuses, self.runs, self.presolve = h, list(statuses), 0, []
@@ -1441,7 +1596,7 @@ def _highs_master():
 
 
 @pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
-def test_the_highs_master_retries_from_scratch_and_then_with_presolve_before_it_gives_up():
+def test_the_highs_master_retries_from_scratch_and_then_with_presolve_before_it_gives_up(scheduler_reset):
     """Failure: a model that never ends optimal is run three times, the third with presolve on, presolve is off
     again afterwards, and the solve returns None (the cut root then reports ``lp_failed``)."""
     M = _highs_master()
@@ -1453,7 +1608,7 @@ def test_the_highs_master_retries_from_scratch_and_then_with_presolve_before_it_
 
 @pytest.mark.parametrize("statuses, runs", [(["infeasible", "optimal"], 2), (["infeasible", "infeasible", "optimal"], 3)])
 @pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
-def test_the_highs_master_returns_the_retry_that_ends_optimal(statuses, runs):
+def test_the_highs_master_returns_the_retry_that_ends_optimal(scheduler_reset, statuses, runs):
     """Edge: a run that fails once (or twice) and then ends optimal returns that run's duals and value, the same as
     a master that never failed."""
     good = _highs_master().solve()

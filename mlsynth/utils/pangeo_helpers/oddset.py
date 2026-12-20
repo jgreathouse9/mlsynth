@@ -500,6 +500,9 @@ class _LinprogMaster:
     def add_cuts(self, sets) -> None:
         self.sets = np.vstack([self.sets, np.asarray(sets, dtype=np.uint64)])
 
+    def release(self) -> None:
+        """Nothing to release: scipy's HiGHS is its own copy, with a scheduler of its own."""
+
     def solve(self):
         """(pi, sigma, mu, value, x) at a basic optimum in the scaled costs, or None when HiGHS returns none."""
         rows = self.pool.members[self.cols]
@@ -520,7 +523,9 @@ class _LinprogMaster:
 class _HighsMaster:
     """The restricted master in one HiGHS model (highspy): columns and cut rows are added in place and each solve
     starts from the last basis. A solve that does not end optimal is repeated from scratch, then with presolve on;
-    a third failure returns None."""
+    a third failure returns None. Each run asks HiGHS for one thread, and takes the process's scheduler as it is
+    where another model sized it first (:meth:`_run`); a scheduler the master's own run sized is reset when the
+    master is done (:meth:`release`)."""
 
     def __init__(self, pool, scale: float, n: int, k: int):
         self.pool, self.scale, self.n = pool, float(scale), int(n)
@@ -528,6 +533,7 @@ class _HighsMaster:
         h.setOptionValue("output_flag", False)
         h.setOptionValue("presolve", "off")
         h.setOptionValue("threads", 1)
+        self._threads, self._owns = 1, None
         inf = highspy.kHighsInf
         h.addRows(n + 1, np.r_[np.ones(n), float(k)], np.r_[np.ones(n), inf], 0, np.zeros(n + 1, np.int32),
                   np.zeros(0, np.int32), np.zeros(0))
@@ -584,17 +590,49 @@ class _HighsMaster:
                        c.astype(np.int32), np.ones(c.size))
         self.sets = np.vstack([self.sets, sets])
 
+    def _run(self) -> None:
+        """One HiGHS run of the model. HiGHS keeps one task scheduler a process, sized by the threads option of the
+        first run in the process, and refuses a run whose option names another count: ``Highs::run`` returns
+        ``kError`` before any work and leaves no model status (HiGHS 1.7.2 and 1.16.1). The master asks for one
+        thread, the faster of 1 and HiGHS's default 0: on the 30 easy OSD fits, at a scheduler of one thread, the
+        cut phase took 189 to 193 ms at 1 against 194 to 210 ms at 0, three processes each. Where another model sized
+        the scheduler first (a caller's, or the partition MIP's at HiGHS's default), every run at 1 was refused and
+        the cut root ended ``lp_failed``; the master then takes the scheduler as it is (threads 0) and runs again,
+        once, and keeps that option for the model's later runs. Before its first run the master notes whether any
+        scheduler exists; where none does, its run sizes one, and :meth:`release` resets it."""
+        if self._owns is None:
+            count = getattr(highspy.Highs, "getThreadSchedulerNumThreads", None)  # not bound in highspy 1.7.2
+            self._owns = count is not None and count() == 0
+        status = self.h.run()
+        if (self._threads == 1 and status == highspy.HighsStatus.kError
+                and self.h.getModelStatus() == highspy.HighsModelStatus.kNotset):
+            self._threads = 0
+            self.h.setOptionValue("threads", 0)
+            self.h.run()
+
+    def release(self) -> None:
+        """Leave HiGHS's scheduler as the master found it. Where no scheduler existed at the master's first run, that
+        run sized one at one thread, and every later HiGHS model in the process would run on it: the
+        22-market partition MIP took 1.88 to 2.14 s there against 1.63 to 1.73 s at HiGHS's default of four
+        threads, three processes each, and a model asking for more threads is refused (:meth:`_run`). That
+        scheduler is reset (``Highs::resetGlobalScheduler``, blocking), so the next model sizes it as it would have
+        without the cuts. A scheduler another model sized is left alone; so is every scheduler where highspy cannot
+        report its size."""
+        if self._owns:
+            highspy.Highs.resetGlobalScheduler(True)
+        self._owns = False
+
     def solve(self):
         """(pi, sigma, mu, value, x) at a basic optimum in the scaled costs, or None."""
         ok = highspy.HighsModelStatus.kOptimal
-        self.h.run()
+        self._run()
         if self.h.getModelStatus() != ok:
             self.h.clearSolver()
-            self.h.run()
+            self._run()
             if self.h.getModelStatus() != ok:
                 self.h.setOptionValue("presolve", "on")
                 self.h.clearSolver()
-                self.h.run()
+                self._run()
                 self.h.setOptionValue("presolve", "off")
         if self.h.getModelStatus() != ok:
             return None
@@ -724,6 +762,7 @@ def cut_root(pool, k: int, root, z_up=None, rows: Sequence[int] = (), log: Optio
         new = support()
         if all(new[i].tobytes() in seen for i in range(new.shape[0])):
             break
+    M.release()
     rep["cuts"] = int(M.sets.shape[0])
     if last is None:
         rep.update(status="lp_failed", seconds=time.perf_counter() - t0)

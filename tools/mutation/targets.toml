@@ -38767,6 +38767,42 @@ timeout = 900.0
   models = "the count of leading zeros in place of trailing zeros, so the walk over a parity word reads the cut 63 - c for cut c and subtracts the wrong duals"
 
   [[target.mutant]]
+  id = "the-master-never-takes-the-scheduler"
+  find = "        if (self._threads == 1 and status == highspy.HighsStatus.kError\n"
+  replace = "        if (self._threads == 2 and status == highspy.HighsStatus.kError\n"
+  models = "the HiGHS master never takes a scheduler another model sized, so after a caller's model or the partition MIP ran HiGHS at another threads option every run of the master is refused and the cut root ends lp_failed"
+
+  [[target.mutant]]
+  id = "the-master-retries-at-the-refused-option"
+  find = "            self.h.setOptionValue(\"threads\", 0)\n"
+  replace = "            pass\n"
+  models = "the master runs again after HiGHS refuses it but at the same threads option, so the retry is refused too"
+
+  [[target.mutant]]
+  id = "the-master-asks-for-the-default-threads"
+  find = "        h.setOptionValue(\"threads\", 1)\n        self._threads, self._owns = 1, None\n"
+  replace = "        h.setOptionValue(\"threads\", 0)\n        self._threads, self._owns = 1, None\n"
+  models = "the master leaves HiGHS's threads option at its default 0, slower on the easy fits and sizing a fresh scheduler at the machine's count"
+
+  [[target.mutant]]
+  id = "the-cut-root-keeps-the-scheduler-it-sized"
+  find = "    M.release()\n"
+  replace = ""
+  models = "the cut root never releases its master, so a scheduler of one thread its first run sized stays for the process and every later HiGHS model runs on it, or is refused at another count"
+
+  [[target.mutant]]
+  id = "the-master-claims-a-scheduler-it-found"
+  find = "            self._owns = count is not None and count() == 0\n"
+  replace = "            self._owns = count is not None\n"
+  models = "the master takes a scheduler another model sized for its own and resets it on release, out from under the caller"
+
+  [[target.mutant]]
+  id = "the-ownership-is-read-at-every-run"
+  find = "        if self._owns is None:\n"
+  replace = "        if True:\n"
+  models = "whether the master sized the scheduler is read again before every run, so after its first run it reads the scheduler it made as another's and never resets it"
+
+  [[target.mutant]]
   id = "the-skip-words-are-a-copy"
   find = "    return skip[:skip.size - skip.size % 8].view(np.uint64)\n"
   replace = "    return skip[:skip.size - skip.size % 8].view(np.uint64).copy()\n"

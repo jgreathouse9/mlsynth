@@ -1300,6 +1300,26 @@ root's linear program, solved cold by scipy's `linprog` in each round of the
 root's column generation, costs more than the phase (5 to 28 ms at Q=2, 120 to
 160 ms at Q=3); the warm root of "Two regimes" above is its own item.
 
+HiGHS's task scheduler. HiGHS keeps one task scheduler a process, sized by the
+threads option of the first run in it, and refuses a run whose option names
+another count: `Highs::run` returns `kError` before any work and leaves no model
+status (HiGHS 1.7.2 and 1.16.1). The cut master asks for one thread. In one CI
+worker a test that solved the partition MIP at HiGHS's default ran first, every
+run of the master was refused, and five odd-set tests read `lp_failed`; one such
+MIP before the odd-set tests in one process fails 24 of them. A caller's own
+HiGHS model does the same, and the solve then goes on without its cuts (on the
+ten hard fits, 4.5 s against 820 s). Refused, the master now takes the scheduler
+as it is (threads 0) and runs again, once. Where it ran first, its scheduler of
+one thread stayed for the process: the 22-market partition MIP took 1.88 to
+2.14 s on it against 1.63 to 1.73 s at HiGHS's default of four threads (three
+processes each; a 24-market MIP was even at 3.60 against 3.61 s, and an
+18-market Q=3 MIP faster at one thread, 10.9 against 12.1 s), and a later model
+asking for more threads was refused. The master now resets a scheduler its own
+first run sized when the cut root is done, 7.6 µs. Leaving the threads option at
+HiGHS's default instead was slower: on the 30 easy fits, at a scheduler of one
+thread, the cut phase took 194 to 210 ms at 0 against 189 to 193 ms at 1, three
+processes each.
+
 Open: the tree bounds paths by both pairs of reduced costs only through the
 filter, not with both budgets at once; and Q=3 needs a cut family that
 separates there, since odd-set cuts find nothing on the root's solution of a
