@@ -4730,6 +4730,102 @@ Trimmed Match is a different mechanism: its estimator trims the pairs with
 extreme effects after the test, and its design's pair exclusion chooses how many
 pairs to keep. Neither repairs a design after a market is lost.
 
+### Phase 9: the supergeo paper's future work (added 2026-12-20)
+
+Chen, Doudchenko, Jiang, Stein and Ying list three extensions in their section 5,
+"Future work" (arXiv:2301.12044v1, 28 January 2023, pp. 18-19). Each is recorded
+here with what PANGEO has today and what it would take. None is designed or
+measured, and the two derivations below are this roadmap's, not the paper's.
+
+1. A smaller treated share. In their words: "Running experiments on half of the
+   entire population is expensive. If the treatment fraction could be reduced,
+   the cost savings would often surpass the potential loss in statistical power.
+   This can be achieved, for example, by constructing supergeo triplets,
+   quadruplets, etc. and assigning only one supergeo in each group to treatment."
+   (pp. 18-19)
+
+   Today every PANGEO group has two halves and one fair coin, so every market is
+   treated with probability 1/2. `budget_cap` and `budget_floor` bound the spend
+   the treated halves cut, and a cap below half an arm's spend raises;
+   `max_pair_spend_gap` keeps a group's halves near equal in spend. Nothing lowers
+   the treated share below a half.
+
+   The extension: a group of r parts, one of them treated, chosen uniformly. With
+   a_1, ..., a_r the parts' centred mean paths and a-bar their mean, choosing part
+   j gives the treated-minus-control difference
+   a_j - (1/(r-1)) sum_{i != j} a_i = (r/(r-1)) (a_j - a-bar). Its mean over the r
+   choices is zero, and its second moment is
+   r/(r-1)^2 sum_j ||a_j - a-bar||^2, which for r = 2 is ||a_1 - a_2||^2, the pair
+   cost PANGEO uses now. The design variance stays a sum over groups, so the
+   exact-cover program, its Lagrangian bound, the odd-set cuts and the certificate
+   carry over. What changes:
+   - scoring: a group of m markets has S(m, r) partitions into r parts (Stirling
+     numbers of the second kind) in place of 2^(m-1) - 1 splits, and groups grow
+     to r times the part cap;
+   - inference: the randomization test permutes the treated part within each
+     group, r^K assignments in place of 2^K, and the sign-flip test of phase 5f
+     needs its r-part form;
+   - power and the estimate: the treated side of a group is 1/r of it, so the MDE
+     and the program ATT's weights change; the open question on weights for
+     halves of unequal size (under "Later" below) applies to every group;
+   - the claim that the saving outweighs the power lost is the authors'. A
+     measurement would set the MDE at r = 2, 3 and 4 against the spend the go-dark
+     cuts, on phase 5's Monte Carlo.
+
+2. More matching variables. In their words: "The current MIP formulation can be
+   extended to include additional matching variables such as: socio-demographic
+   characteristics, distance between geos, etc. Geo aggregation will need to be
+   adjusted accordingly." (p. 19)
+
+   Built: `covariates`, with `covariate_weights` and `standardize_covariates`,
+   adds to each group's cost the weighted squared standardized difference of its
+   halves' covariate means, and phase 5c chooses covariates by permutation. Open:
+   - aggregation: a half's covariate is the mean of its markets' values for every
+     covariate. Counts (population, households) aggregate by sum and rates
+     (median income, share over 65) by a population-weighted mean, so the rule
+     would be set per covariate;
+   - distance between geos belongs to a pair of markets, not to one market, so it
+     does not enter as a covariate. A term on the distance between a group's
+     halves, or within each half, is a sum over groups and carries over as the
+     border rule does; a cap on it restricts which splits are admitted.
+
+3. Proximity and travel. In their words: "The current design does not explicitly
+   account for proximity of the regions, or travel patterns introducing
+   additional interference/contamination. These considerations can be taken
+   into account when constructing supergeos." (p. 19)
+
+   Built: `adjacency` (border lengths) with `separate_halves` keeps two markets
+   that share a border out of opposite halves of one group, and every arm
+   reports `border_share`, the share of its border between a treated and a
+   control market. Open:
+   - borders between groups: `separate_halves` rules only within a group. A
+     treated market can border a control market of another group, since the
+     groups' coins are independent;
+   - travel: commuting or shopping flows between markets, a weighted matrix in
+     place of border lengths.
+
+   Both fit the exact path. Let b_uv be the border (or the flow) between markets
+   u and v, and give each group an independent fair coin. Two markets are always
+   on opposite sides when they lie in opposite halves of one group, never when
+   they share a half, and with probability 1/2 when they lie in different groups.
+   The expected treated-control border of a design is then
+
+       (1/2) B + (1/2) sum_k (B_k^opp - B_k^same),
+
+   with B the arm's total border, and B_k^opp and B_k^same the border between and
+   within the halves of group k. The first term does not depend on the design, so
+   the expected contamination is a sum over groups and enters the cost as a
+   weighted term, as covariates do; `separate_halves` is the hard form of its
+   B_k^opp part. A flow matrix in place of border lengths gives the same form.
+   Phase 5f's randomization test assumes no spillover between markets
+   (Ritzwoller et al., Remark 5.1); a design that lowers the expected border
+   makes a violation smaller and does not remove the assumption.
+
+Order: the three items are independent of each other and of phases 3c to 8.
+Item 1 is the largest: it changes the scorer, the test and the power analysis
+together, and needs phase 5f's inference first. Items 2 and 3 add terms to a
+group's cost, which the exact path accepts as it accepts covariates.
+
 ### Later: weighting, covariates and size (planned near the end of the roadmap)
 
 Recorded from discussion, not designed or measured.
@@ -5053,7 +5149,7 @@ lands with phase 6. Phases 5b, 5c and 5d follow phase 5's held-out MDE, which
 is their measurement, and 5d uses 5c's test on its clusters. Phase 5e follows phase 5's
 closed form and backtest, needs a spend column, and adds its row to the exact paths of phases 2 and 3 as they land. Both halves of 5b are measured and not built, and Bai (2022) is read and its
 citations checked. Phase 5f's items go in their listed order; item 4 (the RCA)
-can run beside 1 to 3, and phase 6's interval is compared against item 2's. Phase 5g's items 1 and 2 go in order, item 3 after 2, item 4 after 2 or with a node budget any time; items 5 and 6 are independent of the rest. The rest of phase 7 after each phase lands. Phase 8 is measured and closed as a note.
+can run beside 1 to 3, and phase 6's interval is compared against item 2's. Phase 5g's items 1 and 2 go in order, item 3 after 2, item 4 after 2 or with a node budget any time; items 5 and 6 are independent of the rest. The rest of phase 7 after each phase lands. Phase 8 is measured and closed as a note. Phase 9's three items are independent; item 1 needs phase 5f's inference first.
 
 ## Risks
 
