@@ -571,6 +571,21 @@ def test_a_join_that_outgrows_its_first_buffers_grows_them_in_one_walk(monkeypat
         assert a.dtype == b.dtype and np.array_equal(a, b)
 
 
+@pytest.mark.parametrize("first", [1, 2, 4])
+def test_a_group_met_again_after_the_buffers_grow_is_held_once(monkeypatch, first):
+    """Every split of every group passes, so each group is met again after buffers of one, two or four groups have
+    doubled past its first meeting: the grown set still holds it, and the join holds every group once."""
+    n, Q = 9, 3
+    Y = _panel(5, n)
+    sc = streamed.Scorer(np.arange(n), Y, Q)
+    want = set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
+    monkeypatch.setattr(set_join, "FIRST_CAP", first)
+    got = set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
+    assert np.unique(got[0], axis=0).shape[0] == got[0].shape[0] == len(_groups(n, Q))
+    for a, b in zip(want, got):
+        assert a.dtype == b.dtype and np.array_equal(a, b)
+
+
 def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch):
     """Every kernel's Python body gives its compiled answer, on queries that reach each branch: duals of both signs,
     thresholds below zero, three trees, groups found through more than one split."""

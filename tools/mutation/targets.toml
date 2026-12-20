@@ -38414,9 +38414,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-join-repeats-a-group"
-  find = "    full, first = np.unique(oi[:nout], return_index=True)\n"
-  replace = "    full, first = oi[:nout], np.arange(nout)\n"
-  models = "a group emitted once per split within the line and in walk order, not once and in enumeration order"
+  find = "                        if tab[h] == pl:             # met before, through another split\n"
+  replace = "                        if False:\n"
+  models = "a group held once per split within the line that reaches it, not once"
 
   [[target.mutant]]
   id = "a-place-counted-from-the-previous-member"
