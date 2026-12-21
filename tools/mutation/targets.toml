@@ -39310,7 +39310,7 @@ timeout = 900.0
   id = "a-batch-is-not-marked-as-in-the-lp"
   find = "        entering = np.sort(entering)\n        in_pool[entering] = True\n"
   replace = "        entering = np.sort(entering)\n        in_pool[entering[:-1]] = True\n"
-  models = "a group added to the LP and left out of the list of its columns: it prices again next round and enters the LP twice"
+  models = "a group added to the LP and left out of the list of its columns: the round's line reports one group fewer than the LP holds, and without numba the master never holds the group, so it prices again every round and the generation does not end"
 
 [[target]]
 name = "pangeo-streamed-root-own-lp"
@@ -39377,3 +39377,9 @@ timeout = 900.0
   find = "    R = np.full((len(groups), width), -1, np.int32)\n"
   replace = "    R = np.full((len(groups), width), 0, np.int32)\n"
   models = "a short group's padding read as market 0: every group of fewer than 2Q markets covers market 0 again"
+
+  [[target.mutant]]
+  id = "the-streamed-rounds-forget-their-groups"
+  find = "        rows |= new\n"
+  replace = "        rows |= set()\n"
+  models = "a round's entering groups added to the LP and left out of the set of its groups: the root reports the first round's count as its LP's size, and a group that prices again enters the LP twice"
