@@ -1125,10 +1125,14 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
             ints[I_TN] = k + 1
 
 
-@njit(cache=_CACHE)
 def _iterate(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, rup, rstat, basic, Binv, xB, y,
-             dc, work, beta, ray, cand, ints, flts, pars, trace):  # pragma: no cover - compiled; checked through tests
-    """Run the iteration ``ints[I_MODE]`` names until it stops, handing over to the other when it asks."""
+             dc, work, beta, ray, cand, ints, flts, pars, trace):
+    """Run the iteration ``ints[I_MODE]`` names until it stops, handing over to the other when it asks.
+
+    This loop is plain Python and the two iterations it calls are compiled. It runs once a solve and calls an
+    iteration once, or once more for each hand-over, so compiling it saves nothing at run time; compiled, it
+    linked both iterations into one more library, and the first solve on a machine (an empty numba cache) took
+    11.2 s to compile against 9.2 s without it (three runs each, alternating, one thread)."""
     while True:
         if ints[I_MODE] == 0:
             code = _primal(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, rup, rstat, basic,
@@ -1149,7 +1153,7 @@ def _iterate(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo,
 #: on those to check the compiled code against its source.
 KERNELS = ("_dot", "_axpy_col", "_ftran", "_refactor", "_multipliers", "_basic_solution", "_objective",
            "_basic_bounds", "_dual_tolerance", "_boxmin", "_lagrangian", "_append", "_fill", "_consistent",
-           "_pivot_inverse", "_primal", "_dual_reset", "_row_norms", "_sift_down", "_dual", "_iterate")
+           "_pivot_inverse", "_primal", "_dual_reset", "_row_norms", "_sift_down", "_dual")
 
 
 # --- the engine -----------------------------------------------------------------------------------------------------
