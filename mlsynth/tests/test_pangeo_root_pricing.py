@@ -231,10 +231,13 @@ def test_root_lp_is_the_numpy_root_lp(monkeypatch, seed, n, Q):
 
 
 @pytest.mark.parametrize("seed,n,Q", [(0, 12, 2), (1, 16, 2), (2, 10, 3), (5, 18, 2)])
-def test_each_round_adds_the_least_reduced_costs(seed, n, Q):
+def test_each_round_adds_the_least_reduced_costs(monkeypatch, seed, n, Q):
     """The rounds, the duals and the last master are those of the numpy loop as it stood: each round adds the
     BATCH_PER_UNIT * n entering groups of least reduced cost, ties by row. Each arm has a round with more entering
-    groups than its batch, so the choice is seen."""
+    groups than its batch, so the choice is seen. The loop solves its masters with ``scipy``, as the root LP does
+    without numba, so the comparison runs there; with numba the root LP runs on the library's simplex, another
+    optimal vertex, and ``test_pangeo_root_engine`` checks each batch at that solver's multipliers."""
+    monkeypatch.setattr(columns, "_NUMBA", False)
     pool, k = _arm(seed, n, Q)
     pi, rounds, size, chose = _rounds_by_hand(pool, k)
     root = columns.root_lp(pool, k)
@@ -283,7 +286,9 @@ def test_property_rc_lower_is_the_numpy_pass(seed, n, width, N, level, spread, s
 # --- failure ---------------------------------------------------------------------------------------------------------
 
 def test_root_lp_reports_a_master_that_does_not_solve(monkeypatch):
-    """A master HiGHS does not solve is raised as an estimation error, with the compiled pricing as before."""
+    """Without numba the masters are ``scipy``'s: one HiGHS does not solve is raised as an estimation error, with
+    the compiled pricing as before. (With numba: ``test_pangeo_root_engine``.)"""
+    monkeypatch.setattr(columns, "_NUMBA", False)
     rng = np.random.default_rng(4)
     Y = rng.normal(size=(10, 16)).cumsum(axis=1)
     pool = columns.score_columns(np.arange(10), Y, 2)

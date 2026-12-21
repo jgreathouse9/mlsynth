@@ -27449,8 +27449,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-streamed-primal-misaligned"
-  find = "    pm, px = columns._support(R, x)"
-  replace = "    pm, px = columns._support(R[::-1], x)"
+  find = "    pm, px = columns._support(_padded(listed, scorer.width)[by_row], np.asarray(x, dtype=float)[by_row])"
+  replace = "    pm, px = columns._support(_padded(listed, scorer.width)[by_row][::-1], np.asarray(x, dtype=float)[by_row])"
   models = "the streamed root's weights attached to other groups, so the affinity joins the wrong markets"
 
   [[target.mutant]]
@@ -28475,14 +28475,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-string-turns-the-log-on"
-  find = "    if not isinstance(verbose, (bool, np.bool_)):"
-  replace = "    if False:"
+  find = "    if not isinstance(verbose, (bool, np.bool_)):\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    if not isinstance(count_split"
+  replace = "    if False:\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    if not isinstance(count_split"
   models = "verbose='yes' accepted and read as True"
 
   [[target.mutant]]
   id = "a-numpy-bool-is-refused"
-  find = "    if not isinstance(verbose, (bool, np.bool_)):"
-  replace = "    if not isinstance(verbose, bool):"
+  find = "    if not isinstance(verbose, (bool, np.bool_)):\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    if not isinstance(count_split"
+  replace = "    if not isinstance(verbose, bool):\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    if not isinstance(count_split"
   models = "verbose=np.bool_(True), as a config or array read hands it, refused"
 
   [[target.mutant]]
@@ -39245,6 +39245,174 @@ timeout = 900.0
   find = "                count_split=self.config.count_split,\n                odd_set_cuts=self.config.odd_set_cuts,\n"
   replace = "                count_split=self.config.count_split,\n"
   models = "the estimator's odd_set_cuts not passed to the design, so the config's switch does nothing"
+
+[[target]]
+name = "pangeo-root-own-lp"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_root_engine.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-root-lp-is-rebuilt-every-round"
+  find = "            lp.add_columns(pool.members[entering], cost[entering])\n"
+  replace = "            lp = CoverLP(n, float(k), pool.members.shape[1], verbose=bool(verbose), name=\"root LP\")\n            lp.add_columns(pool.members[order], cost[order])\n"
+  models = "a new LP every round, solved from the slack basis over every column so far: the reference's cost, which the one LP removes (invariant 12)"
+
+  [[target.mutant]]
+  id = "every-round-adds-the-columns-the-lp-holds"
+  find = "            lp.add_columns(pool.members[entering], cost[entering])\n"
+  replace = "            lp.add_columns(pool.members[order], cost[order])\n"
+  models = "a round that adds every column so far, not its entering batch: the LP holds each early column once a round, and its point no longer lines up with the pool rows"
+
+  [[target.mutant]]
+  id = "the-lp-is-solved-at-unscaled-costs"
+  find = "            lp.add_columns(pool.members[entering], cost[entering])\n"
+  replace = "            lp.add_columns(pool.members[entering], pool.cost[entering])\n"
+  models = "the LP solved at the pool's costs while the pricing and the returned value run at the scaled ones"
+
+  [[target.mutant]]
+  id = "a-root-lp-that-stops-short-is-returned"
+  find = "            if res.status != \"optimal\":\n                raise MlsynthEstimationError(f\"PANGEO: the root LP did not solve ({res.status}).\")\n"
+  replace = "            if False:\n                raise MlsynthEstimationError(f\"PANGEO: the root LP did not solve ({res.status}).\")\n"
+  models = "an infeasible or unfinished LP's multipliers passed on as the root's, the bound of a problem that was never solved"
+
+  [[target.mutant]]
+  id = "the-error-does-not-name-the-status"
+  find = "raise MlsynthEstimationError(f\"PANGEO: the root LP did not solve ({res.status}).\")\n            pi, sigma, value, x = res.pi, res.sigma, res.objective, res.x\n        rounds += 1\n        entering, _ = _price("
+  replace = "raise MlsynthEstimationError(\"PANGEO: the root LP did not solve.\")\n            pi, sigma, value, x = res.pi, res.sigma, res.objective, res.x\n        rounds += 1\n        entering, _ = _price("
+  models = "a failure that does not say whether the LP had no point or ran out of iterations"
+
+  [[target.mutant]]
+  id = "the-weights-are-left-in-entering-order"
+  find = "        cols, x = order[by_row], x[by_row]\n"
+  replace = "        cols, x = order[by_row], x\n"
+  models = "the LP's weights, in the order the columns entered, paired with the pool rows in ascending order: each weight on another group"
+
+  [[target.mutant]]
+  id = "the-columns-are-left-in-entering-order"
+  find = "        cols, x = order[by_row], x[by_row]\n"
+  replace = "        cols, x = order, x\n"
+  models = "master_columns in the order the groups entered, where the cut root and the stored master list them by pool row"
+
+  [[target.mutant]]
+  id = "verbose-does-not-reach-the-lp"
+  find = "verbose=bool(verbose), name=\"root LP\") if _NUMBA else None\n"
+  replace = "verbose=False, name=\"root LP\") if _NUMBA else None\n"
+  models = "a verbose root that logs its rounds and none of the LP's iterations (invariant 10)"
+
+  [[target.mutant]]
+  id = "the-round-line-is-dropped"
+  find = "        if verbose:\n            logger.info(\"root LP: round %d"
+  replace = "        if False:\n            logger.info(\"root LP: round %d"
+  models = "a verbose root with no line a round: which round the iterations belong to is not in the log"
+
+  [[target.mutant]]
+  id = "the-root-logs-unasked"
+  find = "        if verbose:\n            logger.info(\"root LP: round %d"
+  replace = "        if True:\n            logger.info(\"root LP: round %d"
+  models = "a root that emits a line a round by default (invariant 10: silent unless asked)"
+
+  [[target.mutant]]
+  id = "any-verbose-is-taken"
+  find = "    if not isinstance(verbose, (bool, np.bool_)):\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    if verbose:\n        _ensure_handler()\n    n = pool.unit_indices.size\n"
+  replace = "    if verbose:\n        _ensure_handler()\n    n = pool.unit_indices.size\n"
+  models = "verbose=\"no\" read as true, a log nobody asked for"
+
+  [[target.mutant]]
+  id = "the-exact-solve-keeps-the-root-quiet"
+  find = "    root = root_lp(pool, k, verbose=watch is not None)\n"
+  replace = "    root = root_lp(pool, k)\n"
+  models = "solve_exact(verbose=True) that logs every stage but the root LP's iterations"
+
+  [[target.mutant]]
+  id = "the-engine-runs-without-numba"
+  find = "verbose=bool(verbose), name=\"root LP\") if _NUMBA else None\n"
+  replace = "verbose=bool(verbose), name=\"root LP\")\n"
+  models = "the root solved by the engine as plain Python where numba is missing, minutes where the scipy master takes seconds"
+
+  [[target.mutant]]
+  id = "the-count-row-asks-for-one-group-fewer"
+  find = "    lp = CoverLP(n, float(k), pool.members.shape[1]"
+  replace = "    lp = CoverLP(n, float(k - 1), pool.members.shape[1]"
+  models = "the LP of k - 1 groups, a bound for another problem wherever the count row binds"
+
+  [[target.mutant]]
+  id = "a-batch-is-not-marked-as-in-the-lp"
+  find = "        entering = np.sort(entering)\n        in_pool[entering] = True\n"
+  replace = "        entering = np.sort(entering)\n        in_pool[entering[:-1]] = True\n"
+  models = "a group added to the LP and left out of the list of its columns: the round's line reports one group fewer than the LP holds, and without numba the master never holds the group, so it prices again every round and the generation does not end"
+
+[[target]]
+name = "pangeo-streamed-root-own-lp"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_root_engine.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-streamed-lp-is-rebuilt-every-round"
+  find = "            lp.add_columns(_padded(batch, scorer.width), cost * scale)\n            listed += batch\n"
+  replace = "            listed += batch\n            lp = CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n            lp.add_columns(_padded(listed, scorer.width), scorer.score(listed)[0] * scale)\n"
+  models = "a new LP every round over every group listed so far, each scored again: the reference's cost (invariant 12)"
+
+  [[target.mutant]]
+  id = "the-listed-groups-are-scored-again"
+  find = "            batch = _in_pool_order(new)\n            cost, _, _ = scorer.score(batch)\n"
+  replace = "            batch = _in_pool_order(new)\n            scorer.score(listed)\n            cost, _, _ = scorer.score(batch)\n"
+  models = "every group of the LP scored again each round, the cost the streamed path exists to avoid (invariant 12)"
+
+  [[target.mutant]]
+  id = "the-streamed-lp-is-solved-at-unscaled-costs"
+  find = "            lp.add_columns(_padded(batch, scorer.width), cost * scale)\n"
+  replace = "            lp.add_columns(_padded(batch, scorer.width), cost)\n"
+  models = "the streamed LP solved at the scorer's costs while the pricing and the returned value run at the scaled ones"
+
+  [[target.mutant]]
+  id = "a-streamed-lp-that-stops-short-is-returned"
+  find = "            if res.status != \"optimal\":\n"
+  replace = "            if False:\n"
+  models = "an infeasible or unfinished streamed LP's multipliers passed on as the root's"
+
+  [[target.mutant]]
+  id = "streamed-verbose-does-not-reach-the-lp"
+  find = "    lp = (CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n          if columns._NUMBA else None)\n"
+  replace = "    lp = (CoverLP(n, float(k), scorer.width, verbose=False, name=\"streamed root LP\")\n          if columns._NUMBA else None)\n"
+  models = "a verbose streamed root that logs its rounds and none of the LP's iterations (invariant 10)"
+
+  [[target.mutant]]
+  id = "the-streamed-engine-runs-without-numba"
+  find = "    lp = (CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n          if columns._NUMBA else None)\n"
+  replace = "    lp = (CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n          if True else None)\n"
+  models = "the streamed root solved by the engine as plain Python where numba is missing"
+
+  [[target.mutant]]
+  id = "the-streamed-count-row-asks-for-one-group-fewer"
+  find = "    lp = (CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n"
+  replace = "    lp = (CoverLP(n, float(k - 1), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n"
+  models = "the streamed LP of k - 1 groups, a bound for another problem wherever the count row binds"
+
+  [[target.mutant]]
+  id = "the-streamed-weights-are-left-in-entering-order"
+  find = "np.asarray(x, dtype=float)[by_row])\n"
+  replace = "np.asarray(x, dtype=float))\n"
+  models = "the streamed LP's weights, in the order the groups entered, paired with the groups in pool order: each weight on another group, the point the strata and the cuts read"
+
+  [[target.mutant]]
+  id = "the-streamed-point-is-left-in-entering-order"
+  find = "    by_row = sorted(range(len(listed)), key=lambda i: (len(listed[i]), listed[i]))\n"
+  replace = "    by_row = list(range(len(listed)))\n"
+  models = "the streamed point listed in the order its groups entered, where the stored root lists its support by pool row"
+
+  [[target.mutant]]
+  id = "padding-reads-as-market-zero"
+  find = "    R = np.full((len(groups), width), -1, np.int32)\n"
+  replace = "    R = np.full((len(groups), width), 0, np.int32)\n"
+  models = "a short group's padding read as market 0: every group of fewer than 2Q markets covers market 0 again"
+
+  [[target.mutant]]
+  id = "the-streamed-rounds-forget-their-groups"
+  find = "        rows |= new\n"
+  replace = "        rows |= set()\n"
+  models = "a round's entering groups added to the LP and left out of the set of its groups: the root reports the first round's count as its LP's size, and a group that prices again enters the LP twice"
 
 [[target]]
 name = "cover-simplex-factor"

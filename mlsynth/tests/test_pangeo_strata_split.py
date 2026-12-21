@@ -727,8 +727,10 @@ def _twin(seed, n, mask, TD=52):
 
 
 def test_the_neighbourhoods_lower_what_the_pair_passes_left():
-    # seed 3: the pair passes end at 427.05, two neighbourhood moves take the design to 396.30
-    res = _fit(_twin(3, 32, 2.0), max_stratum_size=8, seed_exact_search=False)
+    # seed 14: the pair passes end at 456.95, three neighbourhood moves take the design to 391.02. The strata read
+    # the root LP's point, which another optimal vertex changes; this panel gives the same passes under the
+    # library's simplex and under scipy's master.
+    res = _fit(_twin(14, 32, 2.0), max_stratum_size=8, seed_exact_search=False)
     rep = res.automatic_strata["A"]
     assert rep.neighbourhood_moves >= 1
     assert rep.cost < rep.cost_after_pairs * (1 - 1e-3), "the neighbourhoods moved nothing"
