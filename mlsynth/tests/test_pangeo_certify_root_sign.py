@@ -22,7 +22,7 @@ from fractions import Fraction
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import HealthCheck, given, settings, strategies as st
+from hypothesis import HealthCheck, example, given, settings, strategies as st
 
 from mlsynth import PANGEO
 from mlsynth.utils.pangeo_helpers import columns, cover, vtree
@@ -213,12 +213,23 @@ def test_property_every_round_searches_above_the_bound_proved_and_the_rounds_end
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture])
 @given(seed=st.integers(0, 10**6), distinct=st.integers(1, 3), noise=st.sampled_from([0.0, 1e-13, 1e-11, 1e-3]),
        cap=st.integers(1, 30), budget=st.sampled_from([5, 300, 10_000, None]))
+@example(seed=27, distinct=3, noise=1e-11, cap=1, budget=300)
+@example(seed=48688, distinct=3, noise=1e-11, cap=1, budget=300)
 def test_property_the_exact_solve_on_near_twin_markets_ends_with_a_valid_bound(monkeypatch, seed, distinct, noise,
                                                                                cap, budget):
     """Eight markets on one to three distinct paths, with noise from none to 1e-3: the root bound's sign varies.
-    The solve ends, returns an exact cover, and its dual bound is at most the optimum; with a root bound at or
-    below zero the certify rounds are one round at most. With a positive root bound the whole steps to the
-    incumbent run (135 on the twin panel at noise 1e-3), so the guard allows 2,000 trees."""
+    The solve ends, returns an exact cover, and its dual bound is at most the optimum; with every bound the rounds
+    can start from at or below zero the certify rounds are one round at most. With a positive bound the whole steps
+    to the incumbent run (135 on the twin panel at noise 1e-3), so the guard allows 2,000 trees.
+
+    The rounds start from the root bound, or from the odd-set cut bound when a cut root was formed and its scope
+    holds the incumbent (:func:`columns._certify`, ``cut``; :class:`oddset.LazyCuts`). Both are rigorous, and at
+    noise 1e-11, where the optimum is near 1e-21 and below what an LP solver resolves, the cuts raise a root bound
+    at or below zero to a positive one on some panels. The rounds there are the whole steps from the cut bound:
+    the bound they start from is positive, and ``test_pangeo_oddset.py`` pins that they step from it. The two
+    pinned examples are such panels, the first under the root LP's vertex from HiGHS and the second under another
+    optimal vertex of the same LP. Which panels they are depends on the vertex the LP solver returns, so the claim
+    is stated on the solve's own bounds (``lagrangian_bound`` and ``odd_set_bound``), not on a panel."""
     rng = np.random.default_rng(seed)
     paths = rng.normal(size=(distinct, 10)).cumsum(axis=1)
     Y = paths[rng.integers(0, distinct, 8)] + noise * rng.normal(size=(8, 10))
@@ -229,8 +240,11 @@ def test_property_the_exact_solve_on_near_twin_markets_ends_with_a_valid_bound(m
     assert sorted(m for c in chosen for m in c["members"]) == list(range(8))
     if d.get("dual_bound") is not None:
         assert Fraction(float(d["dual_bound"])) <= _least_upper(pool, 8, k)
-    if root.bound <= 0.0:
-        assert d.get("certify_rounds", 0) <= 1
+    starts = [d.get("lagrangian_bound", root.bound)]
+    if d.get("odd_set_bound") is not None:
+        starts.append(d["odd_set_bound"])
+    if max(starts) <= 0.0:
+        assert d.get("certify_rounds", 0) <= 1, f"more than one round from bounds at or below zero: {starts}"
 
 
 # --- rung 4: edges --------------------------------------------------------------------------------------------------
