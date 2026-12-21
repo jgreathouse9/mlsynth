@@ -54,7 +54,18 @@ it, and a step that lands the leaving variable on its bound keeps the basic valu
 between refactorizations.
 
 The basis inverse is dense, updated at each basis change by the elementary row transformation (Pan, equation
-(3.21), p. 76) and refactored every ``REFACTOR_EVERY`` changes. Rows are appended by bordering it: with ``a_B``
+(3.21), p. 76) and refactored every ``REFACTOR_EVERY`` changes. The refactorization inverts the basis by Gaussian
+elimination with partial pivoting, rows exchanged so that each pivot is the largest entry left in its column (Pan,
+sect. 4.3, pp. 101-102: the factorization of a basis exists once its rows are rearranged, a zero pivot being the
+case that calls for it; Bjorck, Numerical Methods for Least Squares Problems, SIAM 1996, sect. 2.5, p. 73, and
+p. 78 for the bound ``2^(m-1)`` on the growth of the entries under that choice of pivot). It runs in compiled
+loops (:func:`_invert`), and no BLAS or LAPACK routine is called anywhere in this module. Such a routine rounds as
+the machine's kernel does (OpenBLAS selects one by the CPU), the optimal face of a cover program often holds more
+than one vertex, and the vertex the iteration ends at follows that rounding: with ``numpy.linalg.inv`` in this
+place the root program of one 20-market arm took 22 iterations in its third round under one OpenBLAS kernel and 23
+under another, and ended at different multipliers of the same value. The loops give the same bits under every
+kernel and compiled for a generic CPU, which the tests check in fresh processes. Rows are appended by bordering
+the inverse: with ``a_B``
 the new row's coefficients on the basic variables, the inverse of the bordered basis has ``a_B B^-1`` as its new
 row and ``-1`` on the diagonal, the elimination that produces tableau (7.10). Between refactorizations the
 basic values, the multipliers and (in the dual iteration) the reduced costs are carried by recurrences, so
@@ -206,6 +217,76 @@ def _ftran(mem, cnt, side, n, nside, width, code, Binv, out):  # pragma: no cove
 
 
 @njit(cache=_CACHE)
+def _invert(B, inv):  # pragma: no cover - compiled; checked through the engine tests
+    # inv = B^-1 by Gaussian elimination with partial pivoting on [B | I], then back substitution. B is
+    # overwritten. False when a column has no nonzero pivot left (or holds a NaN where the pivot would be).
+    m = B.shape[0]
+    for i in range(m):
+        for j in range(m):
+            inv[i, j] = 0.0
+        inv[i, i] = 1.0
+    for k in range(m):
+        p = k
+        big = abs(B[k, k])
+        for i in range(k + 1, m):
+            a = abs(B[i, k])
+            if a > big:
+                big = a
+                p = i
+        if not (big > 0.0):
+            return False
+        if p != k:
+            for j in range(m):
+                t = B[k, j]
+                B[k, j] = B[p, j]
+                B[p, j] = t
+                t = inv[k, j]
+                inv[k, j] = inv[p, j]
+                inv[p, j] = t
+        piv = B[k, k]
+        for i in range(k + 1, m):
+            f = B[i, k]
+            if f != 0.0:
+                f /= piv
+                for j in range(k + 1, m):
+                    B[i, j] -= f * B[k, j]
+                for j in range(m):
+                    inv[i, j] -= f * inv[k, j]
+    for k in range(m - 1, -1, -1):
+        piv = B[k, k]
+        for j in range(m):
+            inv[k, j] /= piv
+        for i in range(k):
+            f = B[i, k]
+            if f != 0.0:
+                for j in range(m):
+                    inv[i, j] -= f * inv[k, j]
+    return True
+
+
+@njit(cache=_CACHE)
+def _border(on_basis, Binv, out):  # pragma: no cover - compiled; checked through the engine tests
+    # Rows m0.. of out, columns ..m0: on_basis times Binv, each entry summed in the order of the basis rows.
+    k, m0 = on_basis.shape
+    for r in range(k):
+        for c in range(m0):
+            out[m0 + r, c] = 0.0
+        for i in range(m0):
+            a = on_basis[r, i]
+            if a != 0.0:
+                for c in range(m0):
+                    out[m0 + r, c] += a * Binv[i, c]
+
+
+@njit(cache=_CACHE)
+def _inner(a, b, n):  # pragma: no cover - compiled; checked through the engine tests
+    s = 0.0
+    for j in range(n):
+        s += a[j] * b[j]
+    return s
+
+
+@njit(cache=_CACHE)
 def _refactor(mem, cnt, side, n, nside, width, basic, Binv):  # pragma: no cover - compiled; checked through tests
     m = basic.shape[0]
     B = np.zeros((m, m))
@@ -222,9 +303,8 @@ def _refactor(mem, cnt, side, n, nside, width, basic, Binv):  # pragma: no cover
                 B[i, r] = 1.0
             for t in range(nside):
                 B[n + 1 + t, r] = side[code, t]
-    try:
-        inv = np.linalg.inv(B)
-    except Exception:
+    inv = np.empty((m, m))
+    if not _invert(B, inv):
         return False
     for i in range(m):
         for k in range(m):
@@ -1151,9 +1231,9 @@ def _iterate(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo,
 
 #: The compiled functions, by name: each is one Python function (numba's ``py_func``), and the tests run the engine
 #: on those to check the compiled code against its source.
-KERNELS = ("_dot", "_axpy_col", "_ftran", "_refactor", "_multipliers", "_basic_solution", "_objective",
-           "_basic_bounds", "_dual_tolerance", "_boxmin", "_lagrangian", "_append", "_fill", "_consistent",
-           "_pivot_inverse", "_primal", "_dual_reset", "_row_norms", "_sift_down", "_dual")
+KERNELS = ("_dot", "_axpy_col", "_ftran", "_invert", "_border", "_inner", "_refactor", "_multipliers",
+           "_basic_solution", "_objective", "_basic_bounds", "_dual_tolerance", "_boxmin", "_lagrangian", "_append",
+           "_fill", "_consistent", "_pivot_inverse", "_primal", "_dual_reset", "_row_norms", "_sift_down", "_dual")
 
 
 # --- the engine -----------------------------------------------------------------------------------------------------
@@ -1464,7 +1544,7 @@ class CoverLP:
         on_basis[:, structural] = coef[:, self._basic[structural]]
         Binv = np.zeros((m0 + k, m0 + k))
         Binv[:m0, :m0] = self._Binv
-        Binv[m0:, :m0] = on_basis @ self._Binv
+        _border(on_basis, self._Binv, Binv)
         Binv[m0:, m0:] = -np.eye(k)
         self._Binv = Binv
         self._basic = np.concatenate([self._basic, -(m0 + np.arange(k, dtype=np.int64)) - 1])
@@ -1625,7 +1705,7 @@ class CoverLP:
         n = self._n
         result = CoverLPResult(
             status=status, x=x, pi=y[:n].copy(), sigma=float(y[n]), mu=y[n + 1:].copy(),
-            objective=float(self._cost[:nc] @ x), bound=bound, iterations=int(ints[I_PIT] + ints[I_DIT]),
+            objective=float(_inner(self._cost, x, nc)), bound=bound, iterations=int(ints[I_PIT] + ints[I_DIT]),
             primal_iterations=int(ints[I_PIT]), dual_iterations=int(ints[I_DIT]),
             refactorizations=int(ints[I_REFAC]), pricing_passes=int(ints[I_FULL]), method=method, cold=bool(cold),
             ray=self._ray.copy() if status == "infeasible" else None)
