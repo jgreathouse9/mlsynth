@@ -352,7 +352,10 @@ serial tree's, and where two designs tie they can return the other.
 ``verbose=True`` logs the search as it runs: a line as each stage ends (the
 scoring, the root LP, the quick and window searches, POPMUSIC, the proof, the
 certify rounds, each MIP) and, every two seconds while a search runs, its
-nodes, its rate, its incumbent and its depth.
+nodes, its rate, its incumbent and its depth. The root LP also logs a line
+for each round of its column generation and a line for each iteration of its
+simplex (the iteration, the objective or the dual bound, the step, the
+entering and leaving variables and the pivot).
 
 The search scores every admissible pair before it starts, so an arm with more
 admissible pairs than it can hold (``columns.MAX_COLUMNS``, 20 million: past
@@ -725,7 +728,13 @@ therefore reaches the optimum of :eq:`mip` in three steps
    :math:`\mathbf 1^{\top}\mathbf{x}\ge k`. Here
    :math:`k=\max(\kappa_{\min},\lceil N/2Q\rceil)`, the fewest pairs a design
    can have, since no pair holds more than :math:`2Q` geos (a Chvatal-Gomory
-   cut). For every design :math:`\mathbf{x}` and every pair :math:`H` in it,
+   cut). One LP serves every round, on the library's own simplex
+   (``mlsynth.utils.solvers.cover_simplex``): a round's pairs are added to the
+   LP as it stands, its point stays feasible with the new pairs at zero, and
+   the primal iteration continues from the basis the round before ended at.
+   An LP has more than one optimal set of duals when it is degenerate, and
+   another solver stops at another of them; the bound below holds at each.
+   For every design :math:`\mathbf{x}` and every pair :math:`H` in it,
 
    .. math::
 
