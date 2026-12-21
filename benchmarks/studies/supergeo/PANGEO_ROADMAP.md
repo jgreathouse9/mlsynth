@@ -5098,8 +5098,9 @@ pairs to keep. Neither repairs a design after a market is lost.
 
 Chen, Doudchenko, Jiang, Stein and Ying list three extensions in their section 5,
 "Future work" (arXiv:2301.12044v1, 28 January 2023, pp. 18-19). Each is recorded
-here with what PANGEO has today and what it would take. None is designed or
-measured, and the two derivations below are this roadmap's, not the paper's.
+here with what PANGEO has today and what it would take. None is built. Items 1
+and 3 were measured on 2026-12-21 (below each), and the two derivations below
+are this roadmap's, not the paper's.
 
 1. A smaller treated share. In their words: "Running experiments on half of the
    entire population is expensive. If the treatment fraction could be reduced,
@@ -5135,6 +5136,52 @@ measured, and the two derivations below are this roadmap's, not the paper's.
    - the claim that the saving outweighs the power lost is the authors'. A
      measurement would set the MDE at r = 2, 3 and 4 against the spend the go-dark
      cuts, on phase 5's Monte Carlo.
+
+   Measured (2026-12-21), not built. Panels:
+   `make_seasonal_sales_panel(units_per_arm=60, arms=("A",), T=60, seed=s,
+   factor=f)` for f in "rw" and "ar1" and s = 0 to 19, the design on the 42
+   pretest weeks and two statistics on weeks 42 to 59: the post mean, and the
+   post mean minus the pretest mean. Every r-set of the 60 markets is a column
+   (1,770 at r = 2, 34,220 at r = 3, 487,635 at r = 4), costed as above from
+   paths centred within the set. The root LP is HiGHS's (scipy `linprog`), its
+   rigorous bound `columns.lagrangian_bound`, and the cover `vtree.search` from
+   a greedy start. All 120 solves were proved optimal on one thread: at r = 3
+   the LP took 0.14 s (median) and the tree at most 1.1 s, at r = 4 the LP took
+   3.3 s and the tree at most 14.8 s. Each design's variance is exact over its
+   r^K assignments: (1/K^2) sum_k r/(r-1)^2 sum_{j in k} (s_j - s-bar_k)^2 for
+   the statistic s.
+
+   With noise alone (independent, variance sigma^2), a random partition into
+   r-sets has expected variance r^2 sigma^2 / ((r - 1) n): +12.5% at r = 3 and
+   +33% at r = 4 against pairs. The optimal designs lose more, because three or
+   four markets match less closely than two. Medians over the 20 panels of each
+   family, of a design's variance over the pair design's on the same panel:
+
+   | statistic | r | random walk | AR(1) | noise alone |
+   | --- | --- | --- | --- | --- |
+   | post mean | 3 | 1.45 | 1.17 | 1.125 |
+   | post minus pre | 3 | 1.36 | 1.20 | 1.125 |
+   | post mean | 4 | 2.12 | 1.62 | 1.333 |
+   | post minus pre | 4 | 1.84 | 1.48 | 1.333 |
+
+   Pairs had the lower post-mean variance on 19 of 20 random-walk panels and 14
+   of 20 AR(1) panels at r = 3, and on all 40 at r = 4.
+
+   At an equal treated count, the comparison is with a pair design that drops a
+   third of the markets: the 20 disjoint pairs of least total cost among the 60
+   (a packing, scipy's `milp` at zero gap) against the triplet cover, both
+   treating 20 markets. Scaled by the squared mean level of the markets each
+   covers, the triplets' post-mean variance was 2.34 times the packing's on the
+   random-walk panels (lower on none of 20) and 1.38 times on the AR(1) panels
+   (lower on 3). The dropped markets are not the large ones: their mean level is
+   1.03 times the kept markets' (median; range 0.80 to 1.30). They are the
+   markets whose paths match no other. The packing estimates the effect on the
+   40 markets it keeps, the trade `exclude_pairs` already makes.
+
+   So triplets serve one case: the effect is wanted on every market of the arm
+   and at most a third may be treated. There they cost 17% to 45% more variance
+   than pairs on the same markets (r = 3, post mean, the two panel families),
+   for a third less treated spend.
 
 2. More matching variables. In their words: "The current MIP formulation can be
    extended to include additional matching variables such as: socio-demographic
@@ -5184,6 +5231,81 @@ measured, and the two derivations below are this roadmap's, not the paper's.
    Phase 5f's randomization test assumes no spillover between markets
    (Ritzwoller et al., Remark 5.1); a design that lowers the expected border
    makes a violation smaller and does not remove the assumption.
+
+   Measured (2026-12-21), not built. Commuting flows: the Census Bureau's
+   county-to-county flows from the 2011-2015 ACS five-year file, table 1,
+   https://www2.census.gov/programs-surveys/demo/tables/metro-micro/2015/commuting-flows-2015/table1.xlsx
+   (135,760 county pairs, 143.5 million workers), mapped to DMAs by a list of
+   the counties in each 2016 Nielsen DMA, GitHub gist
+   soodoku/f0f92abcf48218993d28db61a7377e5f, revision 828b8e9b. The list was
+   corrected where it misspells Albemarle County, VA and Northampton County, NC,
+   uses the names Dade County, FL, Suffolk County, VA and Jeff Davis County, MS
+   for Miami-Dade, the city of Suffolk and Jefferson Davis, drops a comma
+   (JACKSON, MS), writes a colon for a semicolon (OMAHA, NE), lists the South
+   Dakota counties of SIOUX FALLS under Nebraska, and omits Warren County, MS
+   (JACKSON, MS) and Northampton County, VA (NORFOLK). Two counties it gives two
+   DMAs are split evenly. After that, 0.11% of workers live or work in a county
+   the list lacks, nearly all in Alaska, and 4.65% of the nation's workers work
+   in another DMA. Neither file is committed.
+
+   Region: the 120 Census South and Midwest DMAs with the most TV homes, with
+   202 borders among them in `basedata/markets/dma_adjacency.csv` and 81.9
+   million resident workers, 4.02% of whom work in another of the 120. Weekly
+   sales are simulated on each DMA's observed weather (one GHCN-Daily station a
+   DMA; T the week's mean daily maximum in F, R its rainy days):
+
+       log y_it = a_i + b_i max(0, T_it - 60) / 10 + g R_it
+                  + l1_i F1_t + l2_i F2_t + D_div(i),t + e_it,
+
+   with a_i = log 50 + 0.25 z_i + 0.012 (C_i - 75), C_i the DMA's 2000-2011
+   mean daily maximum, b_i = 0.45 exp(0.15 u_i), g = -0.03, l1_i ~ N(1, 0.2^2),
+   l2_i ~ N(0, 0.5^2), F1 and F2 national random walks with steps of sd 0.01, D
+   a random walk per census division with steps of sd 0.008, and e AR(1) with
+   rho 0.4 and innovations of sd 0.06 (median H / H_i)^(1/2) clipped to [0.03,
+   0.15], H the DMA's TV homes; one world, numpy `default_rng(1000)`, weeks from
+   2012. Each summer from 2013 to 2024 the design window is the 52 weeks before
+   the first Sunday of June and the test the 13 weeks from it. The A/A error is
+   sqrt(sum_g w_g^2 d_g^2) over the mean test sales, with w_g a group's share of
+   the markets and d_g its halves' mean gap over the test minus that over the
+   same 13 weeks a year earlier. Designs: Q = 2, `columns.solve_exact` with the
+   estimator's default budgets, on all 120 markets and within each census
+   division (5 cells). Means over the 12 summers, as shares of the borders and
+   of the commuters among the 120:
+
+   | design | across halves | within halves | expected T-C, borders | expected T-C, commuters |
+   | --- | --- | --- | --- | --- |
+   | all 120 | 0.127 | 0.006 | 0.560 | 0.563 |
+   | within divisions | 0.144 | 0.016 | 0.564 | 0.571 |
+   | complete randomisation | | | 0.504 | 0.504 |
+
+   Matching on trajectories pairs neighbours, which share weather and regional
+   demand: about one border in eight lies between a group's halves, against one
+   in a hundred or fewer within a half. Three other partitions (balanced k-means
+   on climate normals, on weather co-movement and on the window's paths) gave
+   0.550 to 0.572 for the borders and 0.556 to 0.580 for the commuters. In
+   workers, 2.26% of the region's workers commute between a treated and a
+   control DMA under the design on all 120, against 2.03% under complete
+   randomisation.
+
+   `separate_halves` (borders where the adjacency entry is positive), against the
+   same design without it:
+
+   | design | summers | window cost | A/A error | expected T-C, borders | expected T-C, commuters |
+   | --- | --- | --- | --- | --- | --- |
+   | within divisions | 12 | +30% (median; +20% to +50%) | x1.067 (geometric mean; lower in 6) | 0.495 | 0.510 |
+   | all 120 | 2015, 2018, 2021, 2024 | +23% (median; +9% to +31%) | x1.04 (lower in 3) | 0.498 | 0.507 |
+
+   On all 120 markets the separated solves were smaller: all four proved
+   optimal in 38 to 184 s, against 191 to 286 s with three of four stopped at a
+   certified gap (one thread; other jobs shared the machine). The A/A errors
+   moved within their noise. Here, where neighbours match best, keeping them
+   apart raises the in-window cost by 23% and 30% (medians) and takes the
+   commuting exposure from 0.563 to 0.507 of its scale, about 0.2% of the
+   region's workers. The soft term derived above would trade between the two.
+   `border_share` accepts a commuting matrix as its weights today (symmetric,
+   F + F'). `separate_halves` reads any positive entry as a border, so a flow
+   matrix would keep almost every pair apart; a threshold on flows would come
+   before that use.
 
 Order: the three items are independent of each other and of phases 3c to 8.
 Item 1 is the largest: it changes the scorer, the test and the power analysis
