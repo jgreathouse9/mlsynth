@@ -1459,3 +1459,314 @@ def test_property_the_log_is_one_line_an_iteration_for_any_buffer(seed, rows):
         cs.TRACE_ROWS = old_rows
         logger.setLevel(old_level)
         logger.removeHandler(handler)
+
+
+# ---------------------------------------------------------------- the factorization, and no BLAS under it
+
+def _exact_inverse(B):
+    """The inverse of a float matrix in rational arithmetic (None when it is singular), by Gauss-Jordan
+    elimination on Fractions: the oracle the compiled inverse is held to."""
+    m = len(B)
+    A = [[Fraction(float(v)) for v in row] + [Fraction(int(i == j)) for j in range(m)] for i, row in enumerate(B)]
+    for k in range(m):
+        p = next((i for i in range(k, m) if A[i][k] != 0), None)
+        if p is None:
+            return None
+        A[k], A[p] = A[p], A[k]
+        A[k] = [v / A[k][k] for v in A[k]]
+        for i in range(m):
+            if i != k and A[i][k] != 0:
+                A[i] = [a - A[i][k] * b for a, b in zip(A[i], A[k])]
+    return [row[m:] for row in A]
+
+
+def _inverse_error(B, inv, exact):
+    """The largest entry of ``inv - B^-1`` over the largest entry of ``B^-1``, and the condition number of ``B``
+    in the infinity norm, both exact."""
+    m = len(B)
+    err = max(abs(Fraction(float(inv[i, j])) - exact[i][j]) for i in range(m) for j in range(m))
+    top = max(abs(v) for row in exact for v in row)
+    cond = (max(sum(abs(Fraction(float(v))) for v in row) for row in B) * max(sum(abs(v) for v in row) for row in exact))
+    return float(err / top), float(cond)
+
+
+def _inverted(B, kernel=None):
+    B = np.array(B, dtype=float)
+    inv = np.full(B.shape, np.nan)                         # whatever the caller's buffer held is overwritten
+    ok = (kernel or cs._invert)(B.copy(), inv)
+    return ok, inv
+
+
+def _cover_basis(rng, n, width, logicals):
+    """A square matrix in the layout of a cover basis: ``logicals`` columns ``-e_i`` on distinct rows, the others
+    a group's column (ones on its rows and on the count row ``n``)."""
+    m = n + 1
+    B = np.zeros((m, m))
+    logicals = min(logicals, m)
+    rows = rng.choice(m, logicals, replace=False)
+    for c in range(m):
+        if c < logicals:
+            B[rows[c], c] = -1.0
+        else:
+            B[rng.choice(n, int(rng.integers(1, min(width, n) + 1)), replace=False), c] = 1.0
+            B[n, c] = 1.0
+    return B
+
+
+def test_the_inverse_of_a_cover_basis_is_the_exact_one_to_rounding():
+    rng, seen = np.random.default_rng(5), 0
+    while seen < 25:
+        B = _cover_basis(rng, int(rng.integers(3, 12)), 4, int(rng.integers(0, 6)))
+        exact = _exact_inverse(B)
+        if exact is None:
+            continue
+        seen += 1
+        ok, inv = _inverted(B)
+        err, cond = _inverse_error(B, inv, exact)
+        assert ok and err <= 8 * len(B) * np.finfo(float).eps * cond
+
+
+@pytest.mark.parametrize("name", ["hilbert", "shared level", "small differences", "graded"])
+def test_the_inverse_of_an_ill_conditioned_matrix_is_within_its_condition_of_the_exact_one(name):
+    """CLAUDE.md invariant 9: the inverse is checked in rational arithmetic where the matrix is ill conditioned (a
+    Hilbert matrix, columns that share a level of 1e8, columns 1e-9 apart, rows graded over 12 decades), not only
+    on benign bases. The bound is the forward error of Gaussian elimination with partial pivoting, a small
+    multiple of the unit roundoff times the condition number."""
+    rng, m = np.random.default_rng(17), 7
+    B = {"hilbert": np.array([[1.0 / (i + j + 1) for j in range(m)] for i in range(m)]),
+         "shared level": 1e8 + rng.integers(-3, 4, (m, m)).astype(float),
+         "small differences": np.ones((m, m)) + 1e-9 * rng.integers(-5, 6, (m, m)),
+         "graded": rng.integers(-4, 5, (m, m)) * (10.0 ** -np.arange(0, 2 * m, 2))[:, None]}[name]
+    exact = _exact_inverse(B)
+    assert exact is not None
+    ok, inv = _inverted(B)
+    err, cond = _inverse_error(B, inv, exact)
+    assert ok and cond > 1e6 and err <= 8 * m * np.finfo(float).eps * cond
+
+
+def test_a_zero_leading_pivot_is_met_by_exchanging_rows():
+    """Pan's example of a nonsingular matrix with no LU factorization as it stands (Linear Programming
+    Computation, 2nd ed., sect. 4.3, p. 102), and a cyclic shift, which needs an exchange at every step."""
+    ok, inv = _inverted([[0.0, 1.0], [1.0, 1.0]])
+    assert ok and np.array_equal(inv, [[-1.0, 1.0], [1.0, 0.0]])
+    shift = np.roll(np.eye(6), 1, axis=0)
+    ok, inv = _inverted(shift)
+    assert ok and np.array_equal(inv, shift.T)
+
+
+def test_the_pivot_is_the_largest_entry_of_its_column():
+    """Without the choice of the largest pivot the multiplier is 1e20 and the second row's own entries are lost to
+    rounding: the computed inverse then has a zero where the exact one has -1."""
+    B = [[1e-20, 1.0], [1.0, 1.0]]
+    ok, inv = _inverted(B)
+    err, cond = _inverse_error(B, inv, _exact_inverse(B))
+    assert ok and err <= 16 * np.finfo(float).eps * cond
+
+
+@pytest.mark.parametrize("B", [[[0.0]], [[1.0, 1.0], [1.0, 1.0]], [[1.0, 0.0, 2.0], [0.0, 0.0, 0.0], [3.0, 0.0, 1.0]],
+                               [[2.0, 4.0, 1.0], [1.0, 2.0, 3.0], [1.0, 2.0, 5.0]],
+                               [[1.0, float("nan")], [float("nan"), float("nan")]]])
+def test_a_matrix_with_no_pivot_left_in_a_column_has_no_inverse(B):
+    ok, _ = _inverted(B)
+    assert not ok
+
+
+def test_the_inverse_of_one_entry_and_of_nothing():
+    ok, inv = _inverted([[-4.0]])
+    assert ok and inv[0, 0] == -0.25
+    ok, inv = _inverted(np.zeros((0, 0)))
+    assert ok and inv.shape == (0, 0)
+
+
+def test_the_inverse_overwrites_whatever_its_buffer_held():
+    B = np.array([[2.0, 1.0], [1.0, 1.0]])
+    inv = np.full((2, 2), 7.0)
+    assert cs._invert(B.copy(), inv) and np.array_equal(inv, [[1.0, -1.0], [-1.0, 2.0]])
+
+
+def test_a_basis_whose_inverse_is_out_of_scale_is_refused_by_the_factorization():
+    """A basis that is singular to rounding leaves a pivot of rounding's size, not zero: the factorization
+    refuses it by the size of the inverse's entries."""
+    n, width = 2, 2
+    mem = np.array([[0, 1], [0, 1]], dtype=np.int64)
+    side = np.array([[1.0], [1.0 + 1e-15]])                # two columns that differ in the last place of one entry
+    basic = np.array([0, 1, -3, -1], dtype=np.int64)       # both, with the count row's logical and row 0's
+    assert not cs._refactor(mem, np.ones(2), side, n, 1, width, basic, np.zeros((4, 4)))
+
+
+def test_the_bordered_rows_are_the_new_rows_times_the_inverse():
+    rng = np.random.default_rng(3)
+    on_basis = rng.integers(-2, 3, (3, 5)).astype(float)
+    Binv = rng.integers(-3, 4, (5, 5)).astype(float)
+    out = np.zeros((8, 8))
+    out[5:, :5] = 9.0                                      # whatever the caller's buffer held is overwritten
+    cs._border(on_basis, Binv, out)
+    assert np.array_equal(out[5:, :5], on_basis @ Binv)    # integers: the product is exact in any order
+    assert not out[:5].any() and not out[:, 5:].any()
+
+
+def test_the_reported_objective_is_the_costs_times_the_point_summed_in_order():
+    """One sum in the columns' order, whatever the machine: a BLAS dot product sums in as many strands as its
+    kernel's vectors are wide, and on this program its last places are not this sum's."""
+    rng = np.random.default_rng(8)
+    m, seed, more, _ = random_model(rng, 15, 3, 150)
+    m.add(seed, rng.uniform(5, 9, len(seed))).add(more, rng.uniform(0.5, 6, len(more)))
+    res = m.lp.solve()
+    in_order = 0.0
+    for c, v in zip(m.cost, res.x):
+        in_order += c * v
+    assert res.status == "optimal" and np.count_nonzero(res.x) > 6 and res.objective == in_order
+
+
+_BLAS_CALLS = {"dot", "vdot", "inner", "matmul", "tensordot", "einsum", "kron"}
+
+
+def _blas_uses(source):
+    """What in a module's source reaches BLAS or LAPACK: the ``@`` operator, anything under ``linalg``, and the
+    numpy products that are BLAS calls."""
+    import ast
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.BinOp, ast.AugAssign)) and isinstance(node.op, ast.MatMult):
+            found.append((node.lineno, "@"))
+        elif isinstance(node, ast.Attribute) and (node.attr == "linalg" or node.attr in _BLAS_CALLS):
+            found.append((node.lineno, node.attr))
+        elif isinstance(node, (ast.Import, ast.ImportFrom)) and "linalg" in ast.dump(node):
+            found.append((node.lineno, "linalg"))
+    return sorted(found)
+
+
+def test_the_engine_calls_no_blas_or_lapack_routine():
+    """A BLAS or LAPACK routine rounds as the machine's kernel does (OpenBLAS picks one by the CPU), and the
+    engine's choice among optimal vertices follows that rounding: the same program then ends at another vertex on
+    another machine. Every product and the inverse are compiled loops here."""
+    import inspect
+    assert _blas_uses("a = b @ c\nd = np.linalg.inv(a)\ne = x.dot(y)\nfrom numpy import linalg\n") == [
+        (1, "@"), (2, "linalg"), (3, "dot"), (4, "linalg")]                        # the check sees each kind
+    assert _blas_uses(inspect.getsource(cs)) == []
+
+
+_BITS = r"""
+import hashlib, json, sys
+import numpy as np
+import numba
+from mlsynth.utils.solvers import cover_simplex as cs
+
+cs.REFACTOR_EVERY = 3                                       # so that most steps follow a refactorization
+rng = np.random.default_rng(11)
+n, width = 12, 4
+digest, refs = hashlib.sha256(), 0
+
+
+def groups(count):
+    out = np.full((count, width), -1, dtype=np.int64)
+    for r in range(count):
+        size = int(rng.integers(2, width + 1))
+        out[r, :size] = np.sort(rng.choice(n, size, replace=False))
+    return out
+
+
+def take(res):
+    global refs
+    refs += res.refactorizations
+    digest.update(res.status.encode())
+    digest.update(np.int64([res.iterations, res.refactorizations]).tobytes())
+    for v in (res.x, res.pi, [res.sigma], res.mu, [res.objective], [res.bound]):
+        digest.update(np.ascontiguousarray(np.asarray(v, dtype=float)).tobytes())
+    return res
+
+
+lp = cs.CoverLP(n, 3.0, width)
+lp.add_columns(np.arange(n, dtype=np.int64).reshape(-1, width), rng.uniform(5, 9, n // width))
+take(lp.solve())
+for _ in range(4):
+    g = groups(40)
+    side = (rng.random((lp.n_rows - n - 1, len(g))) < 0.3).astype(float)
+    lp.add_columns(g, rng.uniform(0.5, 6, len(g)), side=side if len(side) else None)
+    res = take(lp.solve())
+    coef = (rng.random((2, lp.n_columns)) < 0.3).astype(float)
+    lp.add_rows(coef, np.full(2, -np.inf), np.maximum(0.25, 0.75 * (coef @ res.x)))
+    take(lp.solve())
+H = rng.normal(size=(60, 60))
+control = hashlib.sha256(np.linalg.inv(H).tobytes() + (H @ H).tobytes()).hexdigest()
+print(json.dumps({"engine": digest.hexdigest(), "control": control, "refs": refs, "cpu": numba.config.CPU_NAME}))
+"""
+
+
+def _bits(**env):
+    import json
+    import os
+    import subprocess
+    import sys
+    out = subprocess.run([sys.executable, "-c", _BITS], env={**os.environ, **env}, capture_output=True, text=True,
+                         timeout=600)
+    assert out.returncode == 0, out.stderr[-2000:]
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def _together(envs):
+    """One fresh process for each environment, run side by side."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max(1, len(envs))) as pool:
+        return list(pool.map(lambda env: _bits(**env), envs))
+
+
+def _openblas_kernels():
+    """The OpenBLAS kernels this CPU can run, by its flags (x86-64 Linux; none elsewhere)."""
+    import platform
+    import sys
+    if not sys.platform.startswith("linux") or platform.machine() not in ("x86_64", "AMD64"):
+        return []                                          # pragma: no cover - the suite runs on x86-64 Linux
+    with open("/proc/cpuinfo") as f:
+        flags = set(next((line for line in f if line.startswith("flags")), "").split())
+    need = {"Nehalem": {"sse4_2"}, "Sandybridge": {"avx"}, "Haswell": {"avx2", "fma"},
+            "SkylakeX": {"avx512f", "avx512vl", "avx512bw", "avx512dq"}}
+    return [name for name, has in need.items() if has <= flags]
+
+
+def test_the_engine_ends_at_the_same_bits_under_every_blas_kernel():
+    """A sequence of solves with columns and rows added, refactoring every third step, run in a fresh process
+    under each OpenBLAS kernel the CPU supports (``OPENBLAS_CORETYPE``): every status, iteration count, point,
+    multiplier, objective and bound is the same bit for bit. A LAPACK inverse and a BLAS product computed beside
+    them are the control: they differ between the kernels, or the comparison says nothing and the test skips."""
+    if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
+        pytest.skip("numba is not installed")
+    kernels = _openblas_kernels()
+    runs = dict(zip(kernels, _together([dict(OPENBLAS_CORETYPE=name) for name in kernels])))
+    if len({r["control"] for r in runs.values()}) < 2:     # pragma: no cover - one kernel, or no OpenBLAS
+        pytest.skip(f"the BLAS kernels {kernels} give one result on this machine")
+    assert all(r["refs"] > 10 for r in runs.values())
+    assert len({r["engine"] for r in runs.values()}) == 1, runs
+
+
+def test_the_engine_ends_at_the_same_bits_compiled_for_a_generic_cpu():
+    """The compiled loops themselves are the other way a machine could enter: numba compiles for the host CPU.
+    Compiled for the generic x86-64 target (no AVX, no FMA), the same sequence ends at the same bits, so no step
+    was fused or reordered for the host's instruction set."""
+    if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
+        pytest.skip("numba is not installed")
+    host, generic = _together([{}, dict(NUMBA_CPU_NAME="generic", NUMBA_CPU_FEATURES="")])
+    assert generic["cpu"] == "generic" != host["cpu"]
+    assert generic["refs"] == host["refs"] > 10 and generic["engine"] == host["engine"]
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(1, 9), width=st.integers(1, 4), logicals=st.integers(0, 10),
+       scale=st.sampled_from([1.0, 1e-6, 1e6]))
+def test_property_the_factorization_inverts_what_is_nonsingular_and_refuses_what_is_not(seed, n, width, logicals,
+                                                                                        scale):
+    """Over cover bases of every shape, singular ones included: a nonsingular basis is inverted to within its
+    condition of the exact inverse, compiled and uncompiled to the same bits, and a singular one is refused, by a
+    zero pivot or by the size of what came out."""
+    rng = np.random.default_rng(seed)
+    B = _cover_basis(rng, n, width, logicals) * scale
+    exact = _exact_inverse(B)
+    ok, inv = _inverted(B)
+    if exact is None:
+        assert not ok or not np.all(np.abs(inv) * scale <= 1e12)
+        return
+    err, cond = _inverse_error(B, inv, exact)
+    assert ok and err <= 8 * len(B) * np.finfo(float).eps * cond
+    if cs._NUMBA:
+        ok_py, inv_py = _inverted(B, cs._invert.py_func)
+        assert ok_py and inv_py.tobytes() == inv.tobytes()
