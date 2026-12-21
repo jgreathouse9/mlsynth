@@ -30,10 +30,26 @@ def _panel(seed, n, T=12, levels=5.0):
     return rng.normal(size=(n, T)).cumsum(axis=1) + rng.normal(size=(n, 1)) * levels
 
 
-def _setup(seed, n, Q, T=12):
+def _count_end(pool, root, k, Q):
+    """The root at the multipliers ``pi - d / (2Q)``, ``sigma + d``, with ``d`` the most that leaves no group of
+    fewer than 2Q markets a negative reduced cost. At n = 2Qk the cover rows imply the count row (the group sizes
+    sum to n and none passes 2Q, so the weights sum to at least k), a full group's reduced cost does not move
+    with ``d``, and the dual value moves by ``d (k - n / (2Q)) = 0``: every ``d`` from zero to that one is an
+    optimal root. Which one a solver returns is its own, so the gate's tests fix it."""
+    assert pool.unit_indices.size == 2 * Q * k, "the count row is implied only at n = 2Qk"
+    size = (pool.members >= 0).sum(axis=1)
+    short = size < 2 * Q
+    d = max(float((root.reduced_costs[short] / (1.0 - size[short] / (2.0 * Q))).min()), 0.0)
+    pi, sigma = root.pi - d / (2 * Q), root.sigma + d
+    bound, rc = columns.lagrangian_bound(pool, pi, sigma, k)
+    return dataclasses.replace(root, pi=pi, sigma=sigma, reduced_costs=rc, bound=bound)
+
+
+def _setup(seed, n, Q, T=12, count_end=False):
     pool = columns.score_columns(np.arange(n), _panel(seed, n, T), Q)
     k = columns.min_groups(n, Q, 1)
-    return pool, k, columns.root_lp(pool, k)
+    root = columns.root_lp(pool, k)
+    return pool, k, _count_end(pool, root, k, Q) if count_end else root
 
 
 def _optimum(pool, root, k, Q):
@@ -64,13 +80,14 @@ def _sizes(pool, rows):
     return (pool.members[np.asarray(rows, dtype=np.int64)] >= 0).sum(axis=1)
 
 
-# Panels (seed, markets, Q) picked by what the gate decides from the start design's cutoff. SIGMA's cardinality
-# row binds (sigma > 0, every LP group of four) and L + sigma passes the cutoff: the k side alone. OPEN's binds too,
-# but L + sigma is under the cutoff: the proof unsplit. FREE's does not bind (sigma = 0, the LP holds groups of
-# three, as the 32-market GeoLift windows' LPs do): both sides, the k + 1 side closed by its LP's bound. NOLP is a
-# FREE panel whose k + 1 side's LP has no optimum (no design of k + 1 groups among its survivors).
+# Panels (seed, markets, Q) picked by what the gate decides from the start design's cutoff. SIGMA and OPEN hold
+# n = 2Qk markets, where the count multiplier is any value on a segment of optimal roots; both are read at its
+# far end (``_count_end``: sigma > 0, every LP group of four). SIGMA's L + sigma passes the cutoff: the k side
+# alone. OPEN's is under the cutoff: the proof unsplit. FREE's count row does not bind (sigma = 0, the LP holds
+# groups of three, as the 32-market GeoLift windows' LPs do): both sides, the k + 1 side closed by its LP's
+# bound. NOLP is a FREE panel whose k + 1 side's LP has no optimum (no design of k + 1 groups among its survivors).
 SIGMA = (1, 20, 2)
-OPEN = (0, 20, 2)
+OPEN = (4, 20, 2)
 FREE = (7, 24, 2)
 NOLP = (10, 20, 2)
 
@@ -129,8 +146,8 @@ def test_the_k_side_sizes_at_ninety_markets_admit_every_size():
 
 # --- unit: the gate -----------------------------------------------------------------------------------------------
 
-def _plan(seed, n, Q):
-    pool, k, root = _setup(seed, n, Q)
+def _plan(seed, n, Q, count_end=False):
+    pool, k, root = _setup(seed, n, Q, count_end=count_end)
     z, rows = _start(pool, root, k, Q)
     keep = np.flatnonzero(root.reduced_costs <= columns._up(z - Fraction(root.bound)))
     return pool, k, root, keep, z, columns._count_plan(pool, root, keep, k, Q, z)
@@ -143,7 +160,7 @@ def test_the_gate_leaves_the_proof_alone_when_the_k_side_holds_every_survivor():
 
 
 def test_the_gate_runs_the_k_side_alone_when_the_root_duals_close_the_other():
-    pool, k, root, keep, z, (decision, keep_k, base) = _plan(*SIGMA)
+    pool, k, root, keep, z, (decision, keep_k, base) = _plan(*SIGMA, count_end=True)
     assert root.sigma > 0 and Fraction(base) > z
     assert base == columns._down(Fraction(root.bound) + Fraction(root.sigma))
     assert decision == "k_side"
@@ -153,7 +170,7 @@ def test_the_gate_runs_the_k_side_alone_when_the_root_duals_close_the_other():
 
 
 def test_the_gate_skips_the_split_when_the_root_lp_lies_in_the_k_side_and_the_other_side_is_open():
-    pool, k, root, keep, z, (decision, keep_k, base) = _plan(*OPEN)
+    pool, k, root, keep, z, (decision, keep_k, base) = _plan(*OPEN, count_end=True)
     assert root.sigma > 0 and Fraction(base) <= z
     sz = (root.primal_members >= 0).sum(axis=1)
     assert (sz == 4).all()
@@ -188,7 +205,7 @@ def test_the_gate_decides_no_effect_from_the_size_range_alone():
 
 def test_the_gate_reads_the_survivors_when_one_end_of_the_range_binds():
     """SIGMA's range is 4 to 4 (the top is 2Q, the bottom is not 2): the gate must read the sizes."""
-    pool, k, root, keep, z, (decision, keep_k, base) = _plan(*SIGMA)
+    pool, k, root, keep, z, (decision, keep_k, base) = _plan(*SIGMA, count_end=True)
     lo, hi = columns._count_sizes(SIGMA[1], SIGMA[2], k)
     assert hi == 2 * SIGMA[2] and lo > 2 and decision == "k_side"
     with pytest.raises(AssertionError, match="read the survivors"):
@@ -225,9 +242,14 @@ def test_the_gate_reads_a_root_without_its_primal_as_holding_no_mass_outside():
 
 # --- unit: the proof over the two sides ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("panel", [SIGMA, OPEN, FREE, NOLP, (7, 16, 2), (0, 12, 3), (2, 18, 3)])
-def test_the_split_proves_the_optimum_the_unsplit_proof_proves(panel):
-    pool, k, root = _setup(*panel)
+@pytest.mark.parametrize("panel,count_end", [(SIGMA, False), (SIGMA, True), (OPEN, False), (OPEN, True),
+                                             (FREE, False), (NOLP, False), (NOLP, True), ((7, 16, 2), False),
+                                             ((7, 16, 2), True), ((0, 12, 3), False), ((0, 12, 3), True),
+                                             ((2, 18, 3), False), ((2, 18, 3), True)])
+def test_the_split_proves_the_optimum_the_unsplit_proof_proves(panel, count_end):
+    """At the root the solver returns and, on the arms of n = 2Qk markets, at the far end of its segment of optimal
+    roots (where SIGMA's gate runs the k side alone): the same optimum."""
+    pool, k, root = _setup(*panel, count_end=count_end)
     a = _proof(pool, root, k, panel[2], False)
     b = _proof(pool, root, k, panel[2], True)
     assert a["search"] == b["search"] == "proved"
@@ -255,7 +277,7 @@ def test_the_k_side_searches_only_its_groups_and_the_tail_searches_k_plus_one(mo
 def test_the_k_side_alone_runs_one_tree_over_its_groups(monkeypatch):
     """On SIGMA's arm the gate runs the k side alone: one tree, over the groups a design of k groups can hold, at
     the root's budget, and its nodes are the proof's."""
-    pool, k, root = _setup(*SIGMA)
+    pool, k, root = _setup(*SIGMA, count_end=True)
     calls, real = [], vtree.search
 
     def spy(pool_, root_, keep, kk, best, limit, **kw):

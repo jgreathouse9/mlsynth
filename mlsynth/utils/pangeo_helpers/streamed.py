@@ -41,7 +41,8 @@ from typing import Optional, Sequence, Tuple
 
 import numpy as np
 
-from ...exceptions import MlsynthConfigError
+from ...exceptions import MlsynthConfigError, MlsynthEstimationError
+from ..solvers.cover_simplex import CoverLP
 from . import columns, cover, mip, popmusic, set_join, vtree
 from .columns import ColumnPool, RootLP, _down, _gamma, _up
 from .structures import PangeoCertifiedGapWarning
@@ -193,6 +194,14 @@ class Scorer:
         return "the pass"
 
 
+def _padded(groups, width: int) -> np.ndarray:
+    """The groups (ascending tuples) as rows of ``width`` members, padded with -1: the pool's layout."""
+    R = np.full((len(groups), width), -1, np.int32)
+    for i, gr in enumerate(groups):
+        R[i, :len(gr)] = gr
+    return R
+
+
 def _in_pool_order(rows) -> list:
     """The groups (ascending tuples) in the stored pool's order, :func:`.columns.column_index`'s: groups of fewer
     units first, then lexicographic within a size. The master LP's duals need not be unique, and the solver's answer
@@ -255,8 +264,18 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
     of most negative reduced cost a round until none enters, costs scaled by :func:`.mip._cost_scale`), with every
     pricing round one streamed pass. The bound is :func:`.columns.lagrangian_bound`'s formula at the final duals,
     summed in enumeration order. ``reduced_costs`` is empty: nothing is stored. The last LP's optimum is kept
-    (``primal_members``, ``primal_x``): no group enters it, so it is an optimum over every group. Each pass is
-    answered by the set join where it applies (:func:`_priced`, :func:`_negative_sums`), with the pass's result."""
+    (``primal_members``, ``primal_x``, listed in the stored pool's order): no group enters it, so it is an optimum
+    over every group. Each pass is answered by the set join where it applies (:func:`_priced`,
+    :func:`_negative_sums`), with the pass's result.
+
+    One LP serves every round, as in :func:`.columns.root_lp`
+    (:class:`~mlsynth.utils.solvers.cover_simplex.CoverLP`): a round scores its entering groups, each group once,
+    and adds them to the LP as it stands, and the primal iteration continues from the basis the last round ended
+    at. Without numba each round's master is the ``scipy`` one over every group listed so far, as before.
+
+    ``verbose`` logs one line a round through this module's logger and, with the engine, one line an iteration of
+    the LP through the engine's. An LP that does not reach an optimum raises
+    :class:`~mlsynth.exceptions.MlsynthEstimationError` naming its status."""
     n = scorer.n
     t0 = time.perf_counter()
     zero = np.zeros(n)
@@ -265,15 +284,26 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
     tol = columns._RTOL * max(1.0, cmax * scale)
     rows = {tuple(int(x) for x in rr if x >= 0) for rr in seed_m}
     rows |= {tuple(int(x) for x in g) for g in columns.seed_partition(n)}
+    lp = (CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name="streamed root LP")
+          if columns._NUMBA else None)
+    listed, new = [], rows                              # the LP's groups in the order they entered it
     rounds = 0
     while True:
-        listed = _in_pool_order(rows)
-        cost, lo, up = scorer.score(listed)
-        R = np.full((len(listed), scorer.width), -1, np.int32)
-        for i, gr in enumerate(listed):
-            R[i, :len(gr)] = gr
-        master = ColumnPool(scorer.unit_indices, R, cost, np.zeros(len(listed), np.int32), True, lo, up)
-        pi, sigma, value, x = columns._master(master, np.arange(len(listed)), cost * scale, n, k)
+        if lp is None:
+            listed = _in_pool_order(rows)
+            cost, lo, up = scorer.score(listed)
+            master = ColumnPool(scorer.unit_indices, _padded(listed, scorer.width), cost,
+                                np.zeros(len(listed), np.int32), True, lo, up)
+            pi, sigma, value, x = columns._master(master, np.arange(len(listed)), cost * scale, n, k)
+        else:
+            batch = _in_pool_order(new)
+            cost, _, _ = scorer.score(batch)
+            lp.add_columns(_padded(batch, scorer.width), cost * scale)
+            listed += batch
+            res = lp.solve()
+            if res.status != "optimal":
+                raise MlsynthEstimationError(f"PANGEO: the root LP did not solve ({res.status}).")
+            pi, sigma, value, x = res.pi, res.sigma, res.objective, res.x
         rounds += 1
         ent_m, _, by = _priced(scorer, 1, pi, max(sigma, 0.0), scale=scale, keep=columns.BATCH_PER_UNIT * n, tol=tol)
         new = {tuple(int(x) for x in rr if x >= 0) for rr in ent_m} - rows
@@ -292,7 +322,8 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
     if verbose:
         logger.info("streamed root: bound L %.10g over %d groups, LP value %.10g, %d rounds, %.1f s", L, total,
                     value / scale, rounds, time.perf_counter() - t0)
-    pm, px = columns._support(R, x)
+    by_row = sorted(range(len(listed)), key=lambda i: (len(listed[i]), listed[i]))
+    pm, px = columns._support(_padded(listed, scorer.width)[by_row], np.asarray(x, dtype=float)[by_row])
     return RootLP(pi, sigma, np.zeros(0), L, value / scale, rounds, len(rows), pm, px)
 
 
