@@ -330,8 +330,8 @@ def test_the_searched_tail_pairs_its_lp_bound_with_its_lp_reduced_costs(monkeypa
     lps, calls = [], []
     real_lp, real_search = columns._tail_lp, vtree.search
 
-    def lp_spy(pool_, cols, kk, cut):
-        r = real_lp(pool_, cols, kk, cut)
+    def lp_spy(pool_, cols, kk, cut, **kw):
+        r = real_lp(pool_, cols, kk, cut, **kw)
         lps.append((np.asarray(cols).copy(), r))
         return r
 
@@ -367,9 +367,9 @@ def test_the_elastic_tail_lp_closes_a_side_whose_plain_lp_has_no_point(monkeypat
     pool, k, root = _setup(*NOLP)
     seen, real = [], columns._tail_lp
 
-    def spy(pool_, cols, kk, cut):
+    def spy(pool_, cols, kk, cut, **kw):
         seen.append(np.asarray(cols).copy())
-        return real(pool_, cols, kk, cut)
+        return real(pool_, cols, kk, cut, **kw)
     monkeypatch.setattr(columns, "_tail_lp", spy)
     out = _proof(pool, root, k, NOLP[2], True)
     assert out["count_split"] == "both" and out["count_split_tail"] == "lp"
@@ -396,6 +396,37 @@ def test_the_elastic_tail_lp_gives_the_plain_lps_bound_when_the_plain_lp_has_a_p
         assert np.asarray(rc).shape[0] == len(pool)
 
 
+def test_without_numba_the_scipy_tail_lp_gives_the_engines_bound(monkeypatch):
+    """A numba-less install solves the tail LP by scipy, and the program is the same one. On FREE the count row
+    asks for k + 1 groups and its dual enters the bound, which sits well above the root's; on the survivors NOLP's
+    proof hands the tail, the plain LP has no point and the bound comes from the slack of the elastic row. On
+    both the scipy bound is the engine's to rounding."""
+    pool, k, root = _setup(*FREE)
+    cases = [(pool, k, np.arange(len(pool)), Fraction(float(pool.cost.sum())), float(root.bound))]
+    pool, k, root = _setup(*NOLP)
+    seen, real = [], columns._tail_lp
+
+    def spy(pool_, cols, kk, cut, **kw):
+        seen.append((np.asarray(cols).copy(), cut))
+        return real(pool_, cols, kk, cut, **kw)
+    with monkeypatch.context() as patch:
+        patch.setattr(columns, "_tail_lp", spy)
+        _proof(pool, root, k, NOLP[2], True)
+    assert columns._lp(pool, seen[0][0], np.arange(NOLP[1]), k + 1, ())[0] is None
+    cases.append((pool, k) + seen[0] + (float(root.bound),))
+    for pool, k, cols, cut, root_bound in cases:
+        engine = columns._tail_lp(pool, cols, k, cut)
+        with monkeypatch.context() as patch:
+            patch.setattr(columns, "_NUMBA", False)
+            made = []
+            patch.setattr(columns, "CoverLP", lambda *a, **kw: made.append(1))
+            plain = columns._tail_lp(pool, cols, k, cut)
+        assert made == []                                   # the scipy path made no engine LP
+        assert engine is not None and plain is not None
+        assert float(plain[0]) == pytest.approx(float(engine[0]), rel=1e-9)
+        assert float(plain[0]) > 1.2 * root_bound           # the k + 1 groups cost something the root's k do not
+
+
 def test_the_elastic_price_is_sixty_four_times_the_cutoff_and_one_at_a_zero_cutoff():
     assert columns._slack_price(Fraction(3, 2)) == 96.0
     assert columns._slack_price(Fraction(-3, 2)) == 96.0
@@ -405,7 +436,10 @@ def test_the_elastic_price_is_sixty_four_times_the_cutoff_and_one_at_a_zero_cuto
 
 
 def test_the_tail_lp_returns_none_when_highs_returns_no_optimum(monkeypatch):
+    """Without numba the tail LP is the scipy call; the engine's statuses are in
+    ``test_pangeo_tail_clique_engine.py``."""
     pool, k, root = _setup(*FREE)
+    monkeypatch.setattr(columns, "_NUMBA", False)
     fail = type("R", (), {"status": 2})()
     monkeypatch.setattr(columns, "_linprog", lambda *a, **kw: fail)
     assert columns._tail_lp(pool, np.arange(len(pool)), k, Fraction(1)) is None

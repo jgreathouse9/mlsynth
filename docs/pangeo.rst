@@ -356,7 +356,11 @@ nodes, its rate, its incumbent and its depth. The root LP also logs a line
 for each round of its column generation and a line for each iteration of its
 simplex (the iteration, the objective or the dual bound, the step, the
 entering and leaving variables and the pivot). The odd-set cut program logs
-its simplex iterations in the same form, under the name ``cut LP``.
+its simplex iterations in the same form, under the name ``cut LP``, and the
+count split's program for designs of more groups under the name ``tail LP``.
+With the window search on, the linear program of its clique rounds logs its
+iterations under the name ``clique LP``, and each round a line with the
+program's value, the cliques the round found and the count so far.
 
 The search scores every admissible pair before it starts, so an arm with more
 admissible pairs than it can hold (``columns.MAX_COLUMNS``, 20 million: past
@@ -802,7 +806,10 @@ therefore reaches the optimum of :eq:`mip` in three steps
    per vertex, since listing every maximal clique is prohibitive (Atamturk,
    Nemhauser and Savelsbergh, 2000): a graph on :math:`m` vertices can have
    :math:`3^{m/3}` of them (Moon and Moser, 1965, Theorem 1). A clique with no
-   chosen pair and no pair that still fits adds its dual to the bound.
+   chosen pair and no pair that still fits adds its dual to the bound. The
+   rounds that separate them keep one LP on the library's simplex: a round's
+   cliques are rows added to it, and the dual iteration goes on from the
+   basis the last round ended at.
 #. The proof. The better design's upper bound :math:`z` is the incumbent of the
    proof, run before any MIP over the pairs that bound keeps
    (``mlsynth.utils.pangeo_helpers.vtree``). It enumerates exact covers as the
@@ -875,7 +882,10 @@ therefore reaches the optimum of :eq:`mip` in three steps
    no fractional cover reaches :math:`k+1` groups, and its multipliers then
    bound every such design above the incumbent's cost (the certificate of
    infeasibility of Neumaier and Shcherbina, 2004, section 4, in the form of
-   a bound). A gate reads the
+   a bound). The program is solved on the library's own simplex, the slack a
+   column of no geo: on 39 arms of 24 to 32 geos where both kinds are
+   searched it took 72.2 ms in all against 257.7 ms for the ``scipy`` call
+   it replaced, with bounds equal to 1.4e-10 of their size. A gate reads the
    root's linear program and splits only where it can pay: not when every
    surviving group fits a design of :math:`k` groups (at 90 geos and
    :math:`Q=2` sizes 2 to 4 all do, and the split cannot change the proof),

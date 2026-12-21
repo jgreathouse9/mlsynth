@@ -385,9 +385,9 @@ def test_a_fixed_group_in_a_clique_counts_as_hitting_it_against_a_tight_incumben
 @pytest.mark.parametrize("seed,n", [(7, 14), (2, 16)])
 def test_the_credited_search_places_no_more_nodes_than_the_clique_free_search(seed, n):
     """Unit: from the optimum, the search on the clique LP's duals places no more nodes than the search on the
-    clique-free LP's duals over the same groups. Measured: 2,133 against 5,320 nodes (14 geos) and 3,172 against
+    clique-free LP's duals over the same groups. Measured: 1,318 against 5,320 nodes (14 geos) and 4,066 against
     11,950 (16 geos). A node bound over the unshifted costs against the threshold raised by the clique duals is
-    valid but weaker, and placed 24,045 and 40,531."""
+    valid but weaker, and placed 24,045 and 40,531 on the cliques of HiGHS's vertex."""
     Y, idx, pool, k, root = _setup(seed, n, 2)
     _, d = _reference(idx, Y, 2)
     best = d["objective_value"] * (1 + 1e-9)
@@ -403,16 +403,17 @@ def test_the_credited_search_places_no_more_nodes_than_the_clique_free_search(se
 
 def test_the_slack_credit_holds_the_node_count_on_a_pinned_arm():
     """Unit: a node-count regression pin. On the 16-geo arm of seed 2 at Q = 2, from the optimum, the credited
-    search places 3,172 nodes; with the clique slack never credited (the shifted costs and the raised threshold
-    alone) it placed 5,139. The bound stays valid either way, so only the count shows the credit. The ceiling sits
-    between the two."""
+    search places 4,066 nodes; with the clique slack never credited (the shifted costs and the raised threshold
+    alone) it placed 5,930. The bound stays valid either way, so only the count shows the credit. The ceiling sits
+    between the two. The counts are for the cliques of the engine's vertex; on those of HiGHS's they were 3,193
+    and 4,635."""
     Y, idx, pool, k, root = _setup(2, 16, 2)
     _, d = _reference(idx, Y, 2)
     keep = np.arange(len(pool))
     cliques = columns._separate_cliques(pool, keep, k)
     duals, _, _ = columns._residual_lp(pool, keep, np.arange(16), k, cliques)
     res = cover.search(pool, duals, keep, k, 2, d["objective_value"] * (1 + 1e-9), 10**8)
-    assert res.status == "proved" and res.nodes <= 4000
+    assert res.status == "proved" and res.nodes <= 5000
 
 
 def test_a_fixed_group_in_a_clique_counts_as_hitting_it():
@@ -503,9 +504,9 @@ def test_the_reoptimised_search_separates_cliques_over_the_kept_groups(monkeypat
     Y, idx, pool, k, root = _setup(4, 12, 2)
     seen, real = [], columns._separate_cliques
 
-    def rec(pool_, keep_, k_, rounds=None):
+    def rec(pool_, keep_, k_, rounds=None, **kw):
         seen.append(np.asarray(keep_).copy())
-        return real(pool_, keep_, k_, rounds=rounds)
+        return real(pool_, keep_, k_, rounds=rounds, **kw)
 
     monkeypatch.setattr(columns, "_separate_cliques", rec)
     keep = np.arange(0, len(pool))
