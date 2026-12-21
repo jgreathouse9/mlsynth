@@ -24606,7 +24606,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-new-rows-of-the-inverse-are-left-zero"
-  find = "        Binv[m0:, :m0] = on_basis @ self._Binv\n"
+  find = "        _border(on_basis, self._Binv, Binv)\n"
   replace = "        Binv[m0:, :m0] = 0.0\n"
   models = "the inverse bordered by the identity alone, right only when no basic column has a coefficient in the new row (Pan, Linear Programming Computation, 2nd ed., section 7.3.4, tableau (7.10): the new row is eliminated against the basic columns)"
 
@@ -24663,6 +24663,36 @@ timeout = 900.0
   find = "        self._side[a:b, :self._nside] = side.T\n"
   replace = "        self._side[a:b, :self._nside] = 0.0\n"
   models = "columns added after a side row enter with zero coefficients in it, so the row does not bind them"
+
+  [[target.mutant]]
+  id = "the-driver-is-compiled"
+  find = "\n\ndef _iterate(n, nside, width, ncols,"
+  replace = "\n\n@njit(cache=_CACHE)\ndef _iterate(n, nside, width, ncols,"
+  models = "the loop over the two iterations compiled again: one more library linking both, 2 s more on the first solve of a machine, and no time saved in a solve"
+
+  [[target.mutant]]
+  id = "the-driver-keeps-its-iteration"
+  find = "        ints[I_MODE] = 1 - ints[I_MODE]\n"
+  replace = "        ints[I_MODE] = ints[I_MODE]\n"
+  models = "an iteration that asks for the other is run again itself: the dual iteration that found the point feasible never reaches the primal"
+
+  [[target.mutant]]
+  id = "the-other-iteration-is-not-entered-afresh"
+  find = "        ints[I_MODE] = 1 - ints[I_MODE]\n        ints[I_ENTRY] = 1\n"
+  replace = "        ints[I_MODE] = 1 - ints[I_MODE]\n        ints[I_ENTRY] = 0\n"
+  models = "the iteration handed to starts as if it were continuing: its reduced costs and reference weights are those of the iteration that left"
+
+  [[target.mutant]]
+  id = "one-more-hand-over-is-allowed"
+  find = "        if ints[I_SWITCH] > MAX_SWITCHES:\n"
+  replace = "        if ints[I_SWITCH] > MAX_SWITCHES + 1:\n"
+  models = "the limit on hand-overs between the two iterations is one past MAX_SWITCHES"
+
+  [[target.mutant]]
+  id = "hand-overs-are-not-counted"
+  find = "        ints[I_SWITCH] += 1\n"
+  replace = "        ints[I_SWITCH] += 0\n"
+  models = "the count of hand-overs never rises: the solve reports none, and two iterations that keep handing over never stop"
 
 [[target]]
 name = "cover-simplex-kernel"
@@ -39383,3 +39413,105 @@ timeout = 900.0
   find = "        rows |= new\n"
   replace = "        rows |= set()\n"
   models = "a round's entering groups added to the LP and left out of the set of its groups: the root reports the first round's count as its LP's size, and a group that prices again enters the LP twice"
+
+[[target]]
+name = "cover-simplex-factor"
+module-path = "mlsynth/utils/solvers/cover_simplex.py"
+test-command = "python -m pytest mlsynth/tests/test_cover_simplex.py -q -p no:cacheprovider -x -W ignore -k \"inverse or pivot or bordered or objective_is or blas or bits or factorization or out_of_scale or singular or refactor\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-pivot-is-the-first-nonzero"
+  find = "            if a > big:\n                big = a\n                p = i\n"
+  replace = "            if a > big and big == 0.0:\n                big = a\n                p = i\n"
+  models = "a row exchange only when the diagonal entry is zero: the pivot is the first nonzero whatever its size, the elimination without partial pivoting whose multipliers are unbounded (Bjorck, Numerical Methods for Least Squares Problems, sect. 2.5, p. 78: the growth bound 2^(m-1) holds for partial pivoting)"
+
+  [[target.mutant]]
+  id = "the-largest-entry-is-found-and-the-rows-stay"
+  find = "        if p != k:\n            for j in range(m):\n                t = B[k, j]\n"
+  replace = "        if p != k and k < 0:\n            for j in range(m):\n                t = B[k, j]\n"
+  models = "the pivot row chosen and never exchanged, so the step divides by the diagonal entry, which may be zero (Pan, Linear Programming Computation, 2nd ed., sect. 4.3, p. 102: a nonsingular matrix with a zero leading entry has no factorization until its rows are rearranged)"
+
+  [[target.mutant]]
+  id = "the-exchange-leaves-the-right-hand-side"
+  find = "                t = inv[k, j]\n                inv[k, j] = inv[p, j]\n                inv[p, j] = t\n"
+  replace = "                t = inv[k, j]\n"
+  models = "the rows of the basis exchanged and the rows of the identity beside it left: the result is the inverse with two of its columns exchanged"
+
+  [[target.mutant]]
+  id = "a-zero-pivot-is-divided-by"
+  find = "        if not (big > 0.0):\n            return False\n"
+  replace = "        if big < 0.0:\n            return False\n"
+  models = "a singular basis not refused: the division by the zero pivot fills the inverse with infinities, and the call reports an inverse"
+
+  [[target.mutant]]
+  id = "a-pivot-that-is-not-a-number-passes"
+  find = "        if not (big > 0.0):\n            return False\n"
+  replace = "        if big == 0.0:\n            return False\n"
+  models = "the zero test written so that a NaN passes it: a basis holding a NaN where the pivot would be is reported as inverted"
+
+  [[target.mutant]]
+  id = "the-right-hand-side-is-eliminated-with-the-wrong-sign"
+  find = "                    B[i, j] -= f * B[k, j]\n                for j in range(m):\n                    inv[i, j] -= f * inv[k, j]\n"
+  replace = "                    B[i, j] -= f * B[k, j]\n                for j in range(m):\n                    inv[i, j] += f * inv[k, j]\n"
+  models = "the row operations applied to the basis and their negatives to the identity beside it"
+
+  [[target.mutant]]
+  id = "back-substitution-does-not-divide-by-the-pivot"
+  find = "        for j in range(m):\n            inv[k, j] /= piv\n"
+  replace = "        for j in range(m):\n            inv[k, j] /= 1.0\n"
+  models = "the back substitution of a unit upper triangle applied to one whose diagonal holds the pivots"
+
+  [[target.mutant]]
+  id = "back-substitution-stops-short-of-the-first-row"
+  find = "        for i in range(k):\n            f = B[i, k]\n"
+  replace = "        for i in range(1, k):\n            f = B[i, k]\n"
+  models = "the first row never cleared above the pivots, so the first row of the inverse is that of the triangular factor's"
+
+  [[target.mutant]]
+  id = "the-inverse-is-built-on-the-buffers-contents"
+  find = "        for j in range(m):\n            inv[i, j] = 0.0\n        inv[i, i] = 1.0\n"
+  replace = "        inv[i, i] = 1.0\n"
+  models = "the identity written on the diagonal of a buffer that was not cleared, so the result depends on what the caller's array held"
+
+  [[target.mutant]]
+  id = "the-refactorization-calls-lapack"
+  find = "    inv = np.empty((m, m))\n    if not _invert(B, inv):\n        return False\n"
+  replace = "    inv = np.linalg.inv(B)\n"
+  models = "the inverse handed back to LAPACK, whose rounding follows the BLAS kernel the machine's CPU selects: the same program then ends at another optimal vertex on another machine (PR 1379's shard failed on one runner only)"
+
+  [[target.mutant]]
+  id = "the-bordered-rows-are-a-blas-product"
+  find = "        _border(on_basis, self._Binv, Binv)\n"
+  replace = "        Binv[m0:, :m0] = on_basis @ self._Binv\n"
+  models = "the new rows of the inverse by a BLAS matrix product, summed in the order the machine's kernel uses"
+
+  [[target.mutant]]
+  id = "the-objective-is-a-blas-dot-product"
+  find = "objective=float(_inner(self._cost, x, nc))"
+  replace = "objective=float(self._cost[:nc] @ x)"
+  models = "the reported objective by a BLAS dot product, whose last places follow the width of the kernel's vectors"
+
+  [[target.mutant]]
+  id = "the-border-adds-to-its-buffer"
+  find = "        for c in range(m0):\n            out[m0 + r, c] = 0.0\n"
+  replace = "        for c in range(0):\n            out[m0 + r, c] = 0.0\n"
+  models = "the product accumulated on whatever the output rows held"
+
+  [[target.mutant]]
+  id = "the-border-reads-the-inverse-transposed"
+  find = "                    out[m0 + r, c] += a * Binv[i, c]\n"
+  replace = "                    out[m0 + r, c] += a * Binv[c, i]\n"
+  models = "the new rows times the transpose of the inverse (Pan, sect. 7.3.4, tableau (7.10): the new row is eliminated against the basic columns, which is a_B B^-1)"
+
+  [[target.mutant]]
+  id = "the-elimination-is-compiled-with-fast-math"
+  find = "@njit(cache=_CACHE)\ndef _invert(B, inv):"
+  replace = "@njit(cache=_CACHE, fastmath=True)\ndef _invert(B, inv):"
+  models = "the elimination compiled with fast-math, which lets the compiler fuse a multiply and an add where the host CPU has the instruction and reorder sums: the inverse's last places then follow the CPU the code was compiled on"
+
+  [[target.mutant]]
+  id = "the-size-of-the-inverse-is-not-checked"
+  find = "            if not (abs(inv[i, k]) <= 1e12):\n                return False\n"
+  replace = "            if not (abs(inv[i, k]) <= 1e300):\n                return False\n"
+  models = "a basis singular to rounding accepted: its pivot is rounding's size, not zero, and only the size of the inverse's entries shows it"
