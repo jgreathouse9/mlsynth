@@ -24664,6 +24664,36 @@ timeout = 900.0
   replace = "        self._side[a:b, :self._nside] = 0.0\n"
   models = "columns added after a side row enter with zero coefficients in it, so the row does not bind them"
 
+  [[target.mutant]]
+  id = "the-driver-is-compiled"
+  find = "\n\ndef _iterate(n, nside, width, ncols,"
+  replace = "\n\n@njit(cache=_CACHE)\ndef _iterate(n, nside, width, ncols,"
+  models = "the loop over the two iterations compiled again: one more library linking both, 2 s more on the first solve of a machine, and no time saved in a solve"
+
+  [[target.mutant]]
+  id = "the-driver-keeps-its-iteration"
+  find = "        ints[I_MODE] = 1 - ints[I_MODE]\n"
+  replace = "        ints[I_MODE] = ints[I_MODE]\n"
+  models = "an iteration that asks for the other is run again itself: the dual iteration that found the point feasible never reaches the primal"
+
+  [[target.mutant]]
+  id = "the-other-iteration-is-not-entered-afresh"
+  find = "        ints[I_MODE] = 1 - ints[I_MODE]\n        ints[I_ENTRY] = 1\n"
+  replace = "        ints[I_MODE] = 1 - ints[I_MODE]\n        ints[I_ENTRY] = 0\n"
+  models = "the iteration handed to starts as if it were continuing: its reduced costs and reference weights are those of the iteration that left"
+
+  [[target.mutant]]
+  id = "one-more-hand-over-is-allowed"
+  find = "        if ints[I_SWITCH] > MAX_SWITCHES:\n"
+  replace = "        if ints[I_SWITCH] > MAX_SWITCHES + 1:\n"
+  models = "the limit on hand-overs between the two iterations is one past MAX_SWITCHES"
+
+  [[target.mutant]]
+  id = "hand-overs-are-not-counted"
+  find = "        ints[I_SWITCH] += 1\n"
+  replace = "        ints[I_SWITCH] += 0\n"
+  models = "the count of hand-overs never rises: the solve reports none, and two iterations that keep handing over never stop"
+
 [[target]]
 name = "cover-simplex-kernel"
 module-path = "mlsynth/utils/solvers/cover_simplex.py"
