@@ -24581,6 +24581,264 @@ timeout = 1500.0
   models = "the compiled factorization handing back LAPACK's Fortran-order inverse, so the kernel types its inverse as an array of any layout and numba copies it to a contiguous one before every product with a vector: the same pivots and optimum, 10% slower per pivot on PANGEO's cut masters (the RCA of the boxed master against HiGHS)"
 
 [[target]]
+name = "cover-simplex"
+module-path = "mlsynth/utils/solvers/cover_simplex.py"
+test-command = "python -m pytest mlsynth/tests/test_cover_simplex.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "a-row-is-added-and-the-solve-stays-primal"
+  find = "        self._nside = t1\n        self._primal_feasible = False\n"
+  replace = "        self._nside = t1\n"
+  models = "a solve after a cutting row left to the primal iteration from the old optimum, where the new row's activity was never computed: the old point comes back as optimal with the row violated"
+
+  [[target.mutant]]
+  id = "a-bound-change-and-the-solve-stays-primal"
+  find = "        self._cup[columns] = upper\n        self._primal_feasible = False\n"
+  replace = "        self._cup[columns] = upper\n"
+  models = "a branch's bound change left to the primal iteration, which does not move the basic values for a nonbasic variable whose bound moved"
+
+  [[target.mutant]]
+  id = "a-count-change-and-the-solve-stays-primal"
+  find = "        self._rlo[self._n] = count\n        self._primal_feasible = False\n"
+  replace = "        self._rlo[self._n] = count\n"
+  models = "a raised count met by no step: the old optimum returned with the count row violated"
+
+  [[target.mutant]]
+  id = "the-new-rows-of-the-inverse-are-left-zero"
+  find = "        Binv[m0:, :m0] = on_basis @ self._Binv\n"
+  replace = "        Binv[m0:, :m0] = 0.0\n"
+  models = "the inverse bordered by the identity alone, right only when no basic column has a coefficient in the new row (Pan, Linear Programming Computation, 2nd ed., section 7.3.4, tableau (7.10): the new row is eliminated against the basic columns)"
+
+  [[target.mutant]]
+  id = "added-columns-are-left-off-the-candidate-list"
+  find = "        self._ints[I_NCAND] = nc + k\n"
+  replace = "        self._ints[I_NCAND] = nc\n"
+  models = "new columns found only by a pass over every column, the pass the candidate list exists to save (Pan, section 12.1 (B))"
+
+  [[target.mutant]]
+  id = "every-dual-solve-starts-cold"
+  find = "        cold = not (self._primal_feasible or self._dual_feasible)\n"
+  replace = "        cold = not self._primal_feasible\n"
+  models = "the basis thrown away at every re-solve after a row, a bound or the count changes, so each cut round and each branch pays a solve from the slack basis"
+
+  [[target.mutant]]
+  id = "a-primal-stop-is-read-as-dual-feasible"
+  find = "            self._primal_feasible, self._dual_feasible = True, False\n"
+  replace = "            self._primal_feasible, self._dual_feasible = True, True\n"
+  models = "a primal solve stopped at its limit recorded as an optimum's basis, so a row added next is handed to the dual iteration from reduced costs of the wrong sign and the result reports a kept basis"
+
+  [[target.mutant]]
+  id = "an-infeasible-program-has-a-finite-bound"
+  find = "            bound = np.inf\n        else:\n"
+  replace = "            bound = float(self._flts[F_BEST])\n        else:\n"
+  models = "an infeasible program reported with the last dual objective as its bound: finite, so a branch and bound keeps the node open"
+
+  [[target.mutant]]
+  id = "wrong-sign-multipliers-on-one-sided-rows-are-returned"
+  find = "        y[(np.isposinf(self._rup) & (y < 0)) | (np.isneginf(self._rlo) & (y > 0))] = 0.0\n"
+  replace = "        pass\n"
+  models = "a multiplier with a rounding-sized wrong sign on a row bounded on one side only left in the result, where its Lagrangian term is unbounded and the bound returned is minus infinity"
+
+  [[target.mutant]]
+  id = "the-last-records-are-never-logged"
+  find = "        if self._verbose:\n            self._log(trace)\n        dual_stop"
+  replace = "        dual_stop"
+  models = "the records still in the buffer when the solve returns are dropped, so the log is short by up to a buffer of iterations"
+
+  [[target.mutant]]
+  id = "the-trace-is-kept-with-verbose-off"
+  find = "        trace = np.zeros((TRACE_ROWS if self._verbose else 0, TRACE_COLS))\n"
+  replace = "        trace = np.zeros((TRACE_ROWS, TRACE_COLS))\n"
+  models = "iteration records kept and written to the log whether or not the caller asked: a solver that is not silent by default (CLAUDE.md invariant 10)"
+
+  [[target.mutant]]
+  id = "a-silent-engine-attaches-a-handler"
+  find = "        if self._verbose:\n            _ensure_handler()\n"
+  replace = "        if True:\n            _ensure_handler()\n"
+  models = "a stderr handler attached to the module's logger by every engine, verbose or not: the library configuring logging for a caller who did not ask"
+
+  [[target.mutant]]
+  id = "side-coefficients-of-new-columns-are-dropped"
+  find = "        self._side[a:b, :self._nside] = side.T\n"
+  replace = "        self._side[a:b, :self._nside] = 0.0\n"
+  models = "columns added after a side row enter with zero coefficients in it, so the row does not bind them"
+
+[[target]]
+name = "cover-simplex-kernel"
+module-path = "mlsynth/utils/solvers/cover_simplex.py"
+test-command = "python -m pytest mlsynth/tests/test_cover_simplex.py -q -p no:cacheprovider -x -W ignore"
+timeout = 1500.0
+
+  [[target.mutant]]
+  id = "kernel-the-entering-variable-moves-the-wrong-way"
+  find = "        sig = 1.0 if dq < 0.0 else -1.0\n"
+  replace = "        sig = -1.0 if dq < 0.0 else 1.0\n"
+  models = "the entering variable falling from its lower bound or rising from its upper (Pan, Linear Programming Computation, 2nd ed., (8.15)), so the step raises the objective"
+
+  [[target.mutant]]
+  id = "kernel-the-primal-ratio-test-ignores-upper-bounds"
+  find = "            elif a < -pivot_tol:\n                if bup[i] == _INF:\n"
+  replace = "            elif a < -pivot_tol:\n                if bup[i] <= _INF:\n"
+  models = "a ratio test for variables bounded below only: a basic variable rising to its upper bound never blocks the step (Pan, (8.16), the second case)"
+
+  [[target.mutant]]
+  id = "kernel-the-primal-leaving-variable-takes-the-wrong-bound"
+  find = "            leaves_at = 0 if sig * pivot > 0.0 else 1\n"
+  replace = "            leaves_at = 1 if sig * pivot > 0.0 else 0\n"
+  models = "the leaving variable recorded at the bound opposite the one it reached, so the statuses describe a point the basic values were not computed for"
+
+  [[target.mutant]]
+  id = "kernel-the-multipliers-are-stepped-the-wrong-way"
+  find = "                y[i] += theta * Binv[r, i]\n"
+  replace = "                y[i] -= theta * Binv[r, i]\n"
+  models = "the multiplier update of Pan (4.34)-(4.36) with its sign reversed: every reduced cost priced after a pivot is wrong until a refactorization"
+
+  [[target.mutant]]
+  id = "kernel-the-entering-variable-cannot-stop-at-its-own-bound"
+  find = "        if r < 0 or wq <= rat[r]:\n"
+  replace = "        if r < 0:\n"
+  models = "an entering variable carried past its opposite bound to the first blocking basic variable (Pan, Algorithm 8.1.1: the step is the smaller of the two)"
+
+  [[target.mutant]]
+  id = "kernel-an-empty-candidate-list-is-read-as-optimal"
+  find = "            if not bland:\n                ints[I_FULL] += 1\n"
+  replace = "            if bland:\n                ints[I_FULL] += 1\n"
+  models = "optimality declared when the candidate list empties, without the pass over every column that proves it (Pan, section 12.1 (B))"
+
+  [[target.mutant]]
+  id = "kernel-the-primal-never-prices-the-rows"
+  find = "            ints[I_NCAND] = keep\n            for i in range(m):\n"
+  replace = "            ints[I_NCAND] = keep\n            for i in range(0):\n"
+  models = "the logical variables left out of the pricing: a row whose multiplier has the wrong sign, as the count row's once it is slack, stays tight"
+
+  [[target.mutant]]
+  id = "kernel-bland-never-takes-over-in-the-primal"
+  find = "            if ints[I_DEGEN] >= stall_after:\n                ints[I_PBLAND] = 1\n"
+  replace = "            if ints[I_DEGEN] >= stall_after:\n                ints[I_PBLAND] = 0\n"
+  models = "no anti-cycling rule in the primal iteration: a stalled solve keeps the rule that stalled it (Dantzig and Thapa, Linear Programming 2, Rule 5.2 and Theorem 5.2)"
+
+  [[target.mutant]]
+  id = "kernel-the-primal-optimum-is-not-checked"
+  find = "            if ints[I_SINCE] > 0 and not _consistent(mem, cnt, side, n, nside, width, ncols, cost, clo, cup, cstat,\n"
+  replace = "            if ints[I_SINCE] < 0 and not _consistent(mem, cnt, side, n, nside, width, ncols, cost, clo, cup, cstat,\n"
+  models = "a primal optimum declared on basic values carried by a recurrence, never checked against the rows they are meant to satisfy"
+
+  [[target.mutant]]
+  id = "kernel-the-dual-optimum-is-not-checked"
+  find = "            if ints[I_SINCE] > 0 and not _consistent(mem, cnt, side, n, nside, width, ncols, work, clo, cup, cstat,\n"
+  replace = "            if ints[I_SINCE] < 0 and not _consistent(mem, cnt, side, n, nside, width, ncols, work, clo, cup, cstat,\n"
+  models = "a dual optimum declared on multipliers carried by a recurrence, never checked against the basic columns' costs"
+
+  [[target.mutant]]
+  id = "kernel-the-dual-check-skips-the-reduced-cost-signs"
+  find = "                                                     primal_tol, True):\n"
+  replace = "                                                     primal_tol, False):\n"
+  models = "a dual optimum checked for its rows and its basic columns only, while the nonbasic reduced costs it carried by a recurrence may have the wrong sign: a point that satisfies every row and is not optimal"
+
+  [[target.mutant]]
+  id = "kernel-a-zero-slope-is-read-as-infeasible"
+  find = "                    if slope <= primal_tol:\n"
+  replace = "                    if slope < 0.0:\n"
+  models = "the bound flipping ratio test passing a breakpoint that brings the slope to exactly zero, where on 0/1 rows the leaving row is met: it runs out of breakpoints on a feasible program (Pan, section 8.4)"
+
+  [[target.mutant]]
+  id = "kernel-the-slope-is-not-spent-at-breakpoints"
+  find = "                    slope -= cwid[top] * cmag[top]\n"
+  replace = "                    slope -= 0.0 * cwid[top] * cmag[top]\n"
+  models = "a ratio test that never charges a passed breakpoint's bound change against the slope, so it passes them all"
+
+  [[target.mutant]]
+  id = "kernel-a-one-sided-row-is-passed-as-a-breakpoint"
+  find = "                cwid[nc] = rup[i] - rlo[i]\n"
+  replace = "                cwid[nc] = 0.0\n"
+  models = "a logical that cannot change bound (its row has one bound) passed by the ratio test as if the change were free, so its multiplier ends with the wrong sign"
+
+  [[target.mutant]]
+  id = "kernel-the-flips-leave-the-basic-values"
+  find = "                    s += Binv[i, k] * abar[k]\n                xB[i] -= s\n"
+  replace = "                    s += Binv[i, k] * abar[k]\n                xB[i] -= 0.0 * s\n"
+  models = "bound changes of the ratio test recorded in the statuses while the basic values stay where they were (Pan, section 8.4: the basic solution moves by the flipped columns)"
+
+  [[target.mutant]]
+  id = "kernel-the-dual-leaving-variable-takes-the-wrong-bound"
+  find = "        leaves_at = 1 if delta[r] > 0.0 else 0\n"
+  replace = "        leaves_at = 0 if delta[r] > 0.0 else 1\n"
+  models = "the leaving variable set to the bound opposite the one it violated"
+
+  [[target.mutant]]
+  id = "kernel-the-dual-step-has-the-wrong-sign"
+  find = "        tstep = dq / aq[r]\n"
+  replace = "        tstep = -dq / aq[r]\n"
+  models = "the dual step taken backward, so the reduced costs move away from the entering variable's zero and the dual objective falls"
+
+  [[target.mutant]]
+  id = "kernel-an-unverified-ray-is-trusted"
+  find = "            if s > pars[P_MARGIN] * sa:\n"
+  replace = "            if s > -_INF:\n"
+  models = "infeasibility claimed whenever the ratio test finds no entering variable, with no check that the row's ray proves it past rounding"
+
+  [[target.mutant]]
+  id = "kernel-the-cutoff-is-ignored"
+  find = "            if zt >= cutoff:\n"
+  replace = "            if zt >= _INF:\n"
+  models = "a dual solve that runs to its optimum although its bound passed the cutoff, the work a branch whose bound reaches the incumbent does not need"
+
+  [[target.mutant]]
+  id = "kernel-the-cutoff-reads-the-perturbed-bound"
+  find = "            if stage == 1:\n                zt = 0.0\n"
+  replace = "            if stage == 7:\n                zt = 0.0\n"
+  models = "the cutoff compared with the dual objective of the perturbed costs, which passes it before the program's own bound does: a branch cut off that may hold a better design"
+
+  [[target.mutant]]
+  id = "kernel-the-perturbed-optimum-is-returned"
+  find = "                _multipliers(cost, basic, Binv, y)\n                return _SWITCH\n"
+  replace = "                _multipliers(cost, basic, Binv, y)\n                return _OPTIMAL\n"
+  models = "the optimum of the perturbed costs returned as the program's, without the primal steps that finish it under the true costs"
+
+  [[target.mutant]]
+  id = "kernel-a-stall-goes-straight-to-bland"
+  find = "            if stage == 0:\n                # Perturb"
+  replace = "            if stage == 7:\n                # Perturb"
+  models = "no cost perturbation on a dual stall: Bland's rule alone, which leaves the ties in place"
+
+  [[target.mutant]]
+  id = "kernel-the-steepest-edge-cross-term-is-dropped"
+  find = "                beta[i] = max(beta[i] - 2.0 * rq * tau + rq * rq * beta_r, 1e-12)\n"
+  replace = "                beta[i] = max(beta[i] + rq * rq * beta_r, 1e-12)\n"
+  models = "the dual steepest edge recurrence without its cross term, so the weights drift from the squared row norms of the inverse they are meant to be"
+
+  [[target.mutant]]
+  id = "kernel-the-primal-is-never-refactored"
+  find = "            ints[I_PBLAND] = 0\n        if ints[I_SINCE] >= every:\n"
+  replace = "            ints[I_PBLAND] = 0\n        if ints[I_SINCE] >= every + 1000000000:\n"
+  models = "an inverse updated without limit in the primal iteration"
+
+  [[target.mutant]]
+  id = "kernel-the-dual-is-never-refactored"
+  find = "        flags = (2.0 if bland else 0.0) + (8.0 if stage == 1 else 0.0)\n        if ints[I_SINCE] >= every:\n"
+  replace = "        flags = (2.0 if bland else 0.0) + (8.0 if stage == 1 else 0.0)\n        if ints[I_SINCE] >= every + 1000000000:\n"
+  models = "an inverse updated without limit in the dual iteration"
+
+  [[target.mutant]]
+  id = "kernel-the-dual-tolerance-is-absolute"
+  find = "    return pars[P_DTOL] + pars[P_DREL] * (pars[P_CMAX] + pars[P_COLNORM] * ymax)\n"
+  replace = "    return pars[P_DTOL]\n"
+  models = "a reduced cost compared with a fixed tolerance whatever the size of the costs: at a shared level of 1e9 its rounding, about 1e-7, is read as a column that prices out (CLAUDE.md invariant 9)"
+
+  [[target.mutant]]
+  id = "kernel-the-logged-objective-skips-columns-at-their-upper-bound"
+  find = "        if st == 1:\n            s += cost[j] * cup[j]\n"
+  replace = "        if st == 1:\n            s += 0.0\n"
+  models = "the objective the primal lines log computed without the columns that sit at their upper bound, so the log disagrees with the result"
+
+  [[target.mutant]]
+  id = "kernel-a-unit-listed-twice-is-accepted"
+  find = "                if mem[start + r, u] == i:\n                    return 2\n"
+  replace = "                if mem[start + r, u] == i:\n                    break\n"
+  models = "a column that lists a unit twice stored as given, its cover coefficient counted twice in every product with the column"
+
+[[target]]
 name = "pangeo-cost-range"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
 test-command = "python -m pytest mlsynth/tests/test_pangeo_cost_range.py mlsynth/tests/test_pangeo_columns_accuracy.py -q -p no:cacheprovider -x -W ignore"
