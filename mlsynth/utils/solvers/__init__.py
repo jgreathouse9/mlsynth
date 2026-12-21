@@ -27,6 +27,11 @@ them knows what an estimator is:
   solves, the primal iteration with partial pricing after columns are added,
   the dual iteration after rows or bounds change, and a log line an iteration
   on request.
+* :mod:`~mlsynth.utils.solvers.cover_bnb` -- branch and bound for the cover
+  program (an exact cover at least cost under a count row and side rows) on
+  that simplex: branching on pairs of units, odd-set cuts at the root,
+  reduced-cost fixing, a dual bound with its rounding bounded, and a log line
+  a node on request.
 
 They lived under ``bilevel`` because the bilevel V-optimisation was the first
 caller. It was never the only one, and the gap has widened: at the time of this
