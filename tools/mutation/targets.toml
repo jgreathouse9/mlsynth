@@ -27419,8 +27419,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-streamed-primal-misaligned"
-  find = "    pm, px = columns._support(R, x)"
-  replace = "    pm, px = columns._support(R[::-1], x)"
+  find = "    pm, px = columns._support(_padded(listed, scorer.width)[by_row], np.asarray(x, dtype=float)[by_row])"
+  replace = "    pm, px = columns._support(_padded(listed, scorer.width)[by_row][::-1], np.asarray(x, dtype=float)[by_row])"
   models = "the streamed root's weights attached to other groups, so the affinity joins the wrong markets"
 
   [[target.mutant]]
@@ -28445,14 +28445,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-string-turns-the-log-on"
-  find = "    if not isinstance(verbose, (bool, np.bool_)):"
-  replace = "    if False:"
+  find = "    if not isinstance(verbose, (bool, np.bool_)):\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    if not isinstance(count_split"
+  replace = "    if False:\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    if not isinstance(count_split"
   models = "verbose='yes' accepted and read as True"
 
   [[target.mutant]]
   id = "a-numpy-bool-is-refused"
-  find = "    if not isinstance(verbose, (bool, np.bool_)):"
-  replace = "    if not isinstance(verbose, bool):"
+  find = "    if not isinstance(verbose, (bool, np.bool_)):\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    if not isinstance(count_split"
+  replace = "    if not isinstance(verbose, bool):\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    if not isinstance(count_split"
   models = "verbose=np.bool_(True), as a config or array read hands it, refused"
 
   [[target.mutant]]
