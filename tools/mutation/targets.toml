@@ -24630,15 +24630,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "an-infeasible-program-has-a-finite-bound"
-  find = "            bound = np.inf\n        else:\n"
-  replace = "            bound = float(self._flts[F_BEST])\n        else:\n"
+  find = "        if infeasible:\n            bound = np.inf\n"
+  replace = "        if infeasible:\n            bound = float(self._flts[F_BEST])\n"
   models = "an infeasible program reported with the last dual objective as its bound: finite, so a branch and bound keeps the node open"
 
   [[target.mutant]]
-  id = "wrong-sign-multipliers-on-one-sided-rows-are-returned"
-  find = "        y[(np.isposinf(self._rup) & (y < 0)) | (np.isneginf(self._rlo) & (y > 0))] = 0.0\n"
-  replace = "        pass\n"
-  models = "a multiplier with a rounding-sized wrong sign on a row bounded on one side only left in the result, where its Lagrangian term is unbounded and the bound returned is minus infinity"
+  id = "an-infeasible-program-reports-its-row-terms-as-a-bound"
+  find = "        if infeasible:\n            bound = np.inf\n"
+  replace = "        if infeasible:\n            pass\n"
+  models = "the bound of an infeasible program left as what the kernel returned when called for the multipliers alone, the row terms of the last multipliers: finite, so a branch and bound keeps the node open"
 
   [[target.mutant]]
   id = "the-last-records-are-never-logged"
@@ -24693,6 +24693,174 @@ timeout = 900.0
   find = "        ints[I_SWITCH] += 1\n"
   replace = "        ints[I_SWITCH] += 0\n"
   models = "the count of hand-overs never rises: the solve reports none, and two iterations that keep handing over never stop"
+
+  [[target.mutant]]
+  id = "a-pressed-row-is-deleted"
+  find = "        pressed = rows[self._rstat[n + 1 + rows] != 2]\n"
+  replace = "        pressed = rows[self._rstat[n + 1 + rows] > 2]\n"
+  models = "a side row whose logical is nonbasic deleted like a slack one: the row that holds the optimum goes with its multiplier, and the basis keeps a position for every row it had"
+
+  [[target.mutant]]
+  id = "a-row-named-twice-is-deleted-once"
+  find = "        if t0 - t1 != rows.size:\n"
+  replace = "        if t0 - t1 > rows.size:\n"
+  models = "a position listed twice accepted: one row goes and the arrays are cut for two"
+
+  [[target.mutant]]
+  id = "a-position-one-past-the-last-side-row-is-accepted"
+  find = "        if np.any(rows < 0) or np.any(rows >= t0):\n"
+  replace = "        if np.any(rows < 0) or np.any(rows > t0):\n"
+  models = "the position equal to the number of side rows let through the check: the caller gets numpy's index error in place of the configuration error"
+
+  [[target.mutant]]
+  id = "a-negative-position-counts-from-the-end"
+  find = "        if np.any(rows < 0) or np.any(rows >= t0):\n"
+  replace = "        if np.any(rows >= t0):\n"
+  models = "a negative position read from the end as numpy indexes: -1 deletes the last side row, which the caller did not name"
+
+  [[target.mutant]]
+  id = "the-basis-position-dropped-is-the-one-numbered-like-the-row"
+  find = "        keep_pos[logical] = keep_row[-self._basic[logical] - 1]\n"
+  replace = "        keep_pos[:] = keep_row\n"
+  models = "the deleted row's logical taken to sit at the basis position numbered like the row, which holds only until the logical leaves the basis and comes back at the position of the variable that left"
+
+  [[target.mutant]]
+  id = "the-logicals-after-a-deleted-row-keep-their-numbers"
+  find = "        basic[logical] = -(row - np.cumsum(~keep_row)[row]) - 1    # numbered lower by the deleted rows before it\n"
+  replace = "        basic[logical] = -row - 1\n"
+  models = "a basic logical of a row after a deleted one still coded by the row's old number, which now names the next row or none"
+
+  [[target.mutant]]
+  id = "the-side-coefficients-are-not-closed-up"
+  find = "        _close_side(self._side, self._ncols, t0, keep_side)\n"
+  replace = "        pass\n"
+  models = "the side rows that stay reading the coefficients of the rows deleted ahead of them"
+
+  [[target.mutant]]
+  id = "the-side-maxima-are-not-closed-up"
+  find = "        self._sidemax[:t1] = self._sidemax[:t0][keep_side]\n"
+  replace = "        self._sidemax[:t1] = self._sidemax[:t1]\n"
+  models = "a side row that stays scaled by the largest coefficient of a row deleted ahead of it"
+
+  [[target.mutant]]
+  id = "the-maxima-of-deleted-rows-stay-behind"
+  find = "        self._sidemax[t1:t0] = 0.0\n"
+  replace = "        self._sidemax[t1:t0] = self._sidemax[t1:t0]\n"
+  models = "the places a deletion vacates keeping the largest coefficients of the rows that were there"
+
+  [[target.mutant]]
+  id = "the-edge-weights-keep-the-size-before-the-deletion"
+  find = "        self._beta = np.ones(m0 - rows.size)\n"
+  replace = "        self._beta = np.ones(m0)\n"
+  models = "the dual steepest-edge weights sized for the rows before the deletion"
+
+  [[target.mutant]]
+  id = "the-ray-keeps-the-size-before-the-deletion"
+  find = "        self._ray = np.zeros(m0 - rows.size)\n"
+  replace = "        self._ray = np.zeros(m0)\n"
+  models = "the infeasibility ray sized for the rows before the deletion: an infeasible solve that follows returns an entry for a row that is gone"
+
+  [[target.mutant]]
+  id = "a-deletion-sends-the-next-solve-to-the-dual-iteration"
+  find = "        self._sidemax[t1:t0] = 0.0\n        self._nside = t1\n"
+  replace = "        self._sidemax[t1:t0] = 0.0\n        self._nside = t1\n        self._primal_feasible = False\n"
+  models = "a deletion treated like an added row: the next solve recomputes the point from the inverse by the dual iteration, where the kept point was already optimal and is returned bit for bit by the primal"
+
+  [[target.mutant]]
+  id = "a-deletion-forgets-that-the-basis-is-dual-feasible"
+  find = "        self._sidemax[t1:t0] = 0.0\n        self._nside = t1\n"
+  replace = "        self._sidemax[t1:t0] = 0.0\n        self._nside = t1\n        self._dual_feasible = False\n"
+  models = "a deletion after added rows leaving neither side feasible on record: the next solve throws the basis away and starts from the slack one"
+
+  [[target.mutant]]
+  id = "a-ragged-list-of-rows-is-not-translated"
+  find = "            raise MlsynthConfigError(f\"rows must be a list of integers; got {rows!r}.\") from exc\n"
+  replace = "            raise\n"
+  models = "numpy's own error for a ragged nested list reaching the caller of delete_rows"
+
+  [[target.mutant]]
+  id = "a-ragged-list-of-columns-is-not-translated"
+  find = "            raise MlsynthConfigError(f\"columns must be integers; got {columns!r}.\") from exc\n"
+  replace = "            raise\n"
+  models = "numpy's own error for a ragged nested list reaching the caller of set_bounds"
+
+  [[target.mutant]]
+  id = "a-nested-list-names-rows"
+  find = "        if rows.ndim != 1 or (rows.size and rows.dtype.kind not in \"iu\"):\n"
+  replace = "        if rows.size and rows.dtype.kind not in \"iu\":\n"
+  models = "a list of lists of positions accepted and flattened, where the argument is one list of positions"
+
+  [[target.mutant]]
+  id = "a-list-of-booleans-names-rows"
+  find = "        if rows.ndim != 1 or (rows.size and rows.dtype.kind not in \"iu\"):\n"
+  replace = "        if rows.ndim != 1 or (rows.size and rows.dtype.kind not in \"iub\"):\n"
+  models = "booleans read as the positions 0 and 1: a mask handed in by mistake deletes the first two side rows"
+
+  [[target.mutant]]
+  id = "the-visit-count-is-not-reported"
+  find = "            columns_scanned=int(ints[I_SCAN]), method=method, cold=bool(cold),\n"
+  replace = "            columns_scanned=0, method=method, cold=bool(cold),\n"
+  models = "the result carrying no count of the dual iteration's column visits"
+
+  [[target.mutant]]
+  id = "the-visit-count-runs-on-from-the-solve-before"
+  find = "ints[I_SWITCH] = ints[I_FULL] = ints[I_SCAN] = 0\n"
+  replace = "ints[I_SWITCH] = ints[I_FULL] = 0\n"
+  models = "the count of column visits not cleared at entry: each solve reports its own visits and those of every solve before it"
+
+  [[target.mutant]]
+  id = "the-solve-line-reports-every-column-as-live"
+  find = "                        result.pricing_passes, m, nc, nlive, result.columns_scanned)\n"
+  replace = "                        result.pricing_passes, m, nc, nc, result.columns_scanned)\n"
+  models = "the log's solve line giving the number of columns where it says live"
+
+  [[target.mutant]]
+  id = "the-solve-line-of-a-primal-solve-reports-the-live-count-of-an-earlier-solve"
+  find = "            nlive = int(ints[I_NLIVE]) if ints[I_NRUN] >= 0 else int(_live_runs(nc, self._clo, self._cup, runs)[1])\n"
+  replace = "            nlive = int(ints[I_NLIVE])\n"
+  models = "the line of a solve the primal iteration did alone giving the live count the last dual solve left behind, whatever columns were added or bounds changed since"
+
+  [[target.mutant]]
+  id = "the-live-runs-are-kept-from-the-first-dual-solve"
+  find = "        ints[I_NRUN] = -1                         # the live runs are not read yet: the dual iteration reads them\n"
+  replace = "        ints[I_NRUN] = -1 if ints[I_NRUN] <= 0 else ints[I_NRUN]\n"
+  models = "the live runs read by the first dual solve and used by every solve after it: a column freed since is never priced, and one fixed since is still visited"
+
+  [[target.mutant]]
+  id = "the-bounds-are-read-by-a-solve-the-primal-iteration-does-alone"
+  find = "        ints[I_NRUN] = -1                         # the live runs are not read yet: the dual iteration reads them\n"
+  replace = "        ints[I_NRUN], ints[I_NLIVE] = _live_runs(nc, self._clo, self._cup, self._runs)\n"
+  models = "the bounds read into runs at the start of every solve, the ones the primal iteration does alone included, which make no pass that uses them"
+
+  [[target.mutant]]
+  id = "the-count-of-runs-is-clipped-at-zero-on-its-way-to-the-bound"
+  find = "                                  0 if infeasible else int(ints[I_NRUN]), self._cost, self._clo, self._cup,\n"
+  replace = "                                  0 if infeasible else max(int(ints[I_NRUN]), 0), self._cost, self._clo, self._cup,\n"
+  models = "the count of runs handed to the bound's kernel without its negative value, which says no bounds were read: a solve the primal iteration did alone sums no column"
+
+  [[target.mutant]]
+  id = "every-solve-asks-for-the-multipliers-alone"
+  find = "                                  0 if infeasible else int(ints[I_NRUN]), self._cost, self._clo, self._cup,\n"
+  replace = "                                  0, self._cost, self._clo, self._cup,\n"
+  models = "every solve calls the bound's kernel with no run, as the solve of an infeasible program does: the bound has no column term, and is above the optimum whenever a column at its upper bound has a negative reduced cost"
+
+  [[target.mutant]]
+  id = "the-runs-have-no-room-for-the-columns-added"
+  find = "        self._runs = np.zeros((cap // 2 + 1, 2), dtype=np.uint64)       # nothing to carry: read afresh each solve\n"
+  replace = "        self._runs = self._runs\n"
+  models = "the array of runs left at its first size while the columns grow past it"
+
+  [[target.mutant]]
+  id = "the-runs-are-signed-at-first"
+  find = "        self._runs = np.zeros((ccap // 2 + 1, 2), dtype=np.uint64)       # the live runs of the solve in hand\n"
+  replace = "        self._runs = np.zeros((ccap // 2 + 1, 2), dtype=np.int64)\n"
+  models = "the ends of the runs held as signed integers: every number comes out the same, and each array access of each pass pays for the adjustment of a signed index that the unsigned ends remove"
+
+  [[target.mutant]]
+  id = "the-runs-are-signed-after-the-columns-grow"
+  find = "        self._runs = np.zeros((cap // 2 + 1, 2), dtype=np.uint64)       # nothing to carry: read afresh each solve\n"
+  replace = "        self._runs = np.zeros((cap // 2 + 1, 2), dtype=np.int64)\n"
+  models = "the ends of the runs signed once the columns have outgrown the first allocation, which is every program of any size"
 
 [[target]]
 name = "cover-simplex-kernel"
@@ -24762,8 +24930,8 @@ timeout = 1500.0
 
   [[target.mutant]]
   id = "kernel-the-dual-check-skips-the-reduced-cost-signs"
-  find = "                                                     primal_tol, True):\n"
-  replace = "                                                     primal_tol, False):\n"
+  find = "                                                     primal_tol, np.bool_(True)):\n"
+  replace = "                                                     primal_tol, np.bool_(False)):\n"
   models = "a dual optimum checked for its rows and its basic columns only, while the nonbasic reduced costs it carried by a recurrence may have the wrong sign: a point that satisfies every row and is not optimal"
 
   [[target.mutant]]
@@ -24867,6 +25035,270 @@ timeout = 1500.0
   find = "                if mem[start + r, u] == i:\n                    return 2\n"
   replace = "                if mem[start + r, u] == i:\n                    break\n"
   models = "a column that lists a unit twice stored as given, its cover coefficient counted twice in every product with the column"
+
+  [[target.mutant]]
+  id = "kernel-live-a-column-that-may-only-go-below-zero-is-left-out"
+  find = "        if clo[j] != 0.0 or cup[j] != 0.0:\n"
+  replace = "        if cup[j] != 0.0:\n"
+  models = "a column boxed in [l, 0] with l below zero taken for fixed at zero: it is never priced and its term of the bound is lost"
+
+  [[target.mutant]]
+  id = "kernel-live-a-column-fixed-away-from-zero-is-left-out"
+  find = "        if clo[j] != 0.0 or cup[j] != 0.0:\n"
+  replace = "        if clo[j] != cup[j]:\n"
+  models = "every fixed column left out, the one fixed at one included, whose term l d of the bound is not zero"
+
+  [[target.mutant]]
+  id = "kernel-live-every-column-is-live"
+  find = "        if clo[j] != 0.0 or cup[j] != 0.0:\n"
+  replace = "        if True:\n"
+  models = "one run holding every column, so each pass of the dual iteration visits the columns fixed at zero again"
+
+  [[target.mutant]]
+  id = "kernel-live-only-the-lower-bound-is-read"
+  find = "        if clo[j] != 0.0 or cup[j] != 0.0:\n"
+  replace = "        if clo[j] != 0.0:\n"
+  models = "the rule reading one bound: a column free between zero and one counted as fixed at zero"
+
+  [[target.mutant]]
+  id = "kernel-runs-a-run-starts-one-column-late"
+  find = "                runs[nr, 0] = j\n"
+  replace = "                runs[nr, 0] = j + 1\n"
+  models = "the first column of every run left out of the dual iteration's passes"
+
+  [[target.mutant]]
+  id = "kernel-runs-a-run-takes-in-the-fixed-column-after-it"
+  find = "            runs[nr, 1] = j\n"
+  replace = "            runs[nr, 1] = j + 1\n"
+  models = "a run closed one column late: the fixed column that ends it is visited by every pass"
+
+  [[target.mutant]]
+  id = "kernel-runs-a-run-stops-one-column-early"
+  find = "            runs[nr, 1] = j\n"
+  replace = "            runs[nr, 1] = j - 1\n"
+  models = "the last column of every run that a fixed column ends left out of the passes"
+
+  [[target.mutant]]
+  id = "kernel-runs-a-run-that-reaches-the-last-column-is-not-counted"
+  find = "        runs[nr, 1] = ncols\n        nr += 1\n"
+  replace = "        runs[nr, 1] = ncols\n"
+  models = "the run still open at the last column written and not counted: with nothing fixed, no column is live"
+
+  [[target.mutant]]
+  id = "kernel-runs-the-last-run-stops-short-of-the-last-column"
+  find = "        runs[nr, 1] = ncols\n"
+  replace = "        runs[nr, 1] = ncols - 1\n"
+  models = "a run that reaches the last column closed one short of it: the last column is never priced"
+
+  [[target.mutant]]
+  id = "kernel-runs-every-column-is-counted-live"
+  find = "    return nr, nl\n"
+  replace = "    return nr, ncols\n"
+  models = "the number of live columns returned as the number of columns"
+
+  [[target.mutant]]
+  id = "kernel-the-reset-pass-is-not-counted"
+  find = "                    cstat[ju] = 1\n    ints[I_SCAN] += scan\n    bad = False\n"
+  replace = "                    cstat[ju] = 1\n    bad = False\n"
+  models = "the pass that rebuilds the reduced costs missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-bound-pass-is-not-counted"
+  find = "                z += _boxmin(clo[ju], cup[ju], dc[ju], dtol)\n        ints[I_SCAN] += scan\n"
+  replace = "                z += _boxmin(clo[ju], cup[ju], dc[ju], dtol)\n"
+  models = "the pass that sums the dual objective missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-true-cost-bound-pass-is-not-counted"
+  find = "                        zt += _boxmin(clo[ju], cup[ju], dc[ju] - (work[ju] - cost[ju]), dtol)\n                ints[I_SCAN] += scan\n"
+  replace = "                        zt += _boxmin(clo[ju], cup[ju], dc[ju] - (work[ju] - cost[ju]), dtol)\n"
+  models = "the pass that sums the bound of the true costs under a cutoff, made while the costs are perturbed, missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-perturbation-pass-is-not-counted"
+  find = "                            dc[ju] += xi\n                ints[I_SCAN] += scan\n"
+  replace = "                            dc[ju] += xi\n"
+  models = "the pass that perturbs the costs missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-pivot-row-pass-is-not-counted"
+  find = "                        nc += 1\n        ints[I_SCAN] += scan\n"
+  replace = "                        nc += 1\n"
+  models = "the pass that forms the pivot row missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-ray-pass-is-not-counted"
+  find = "                    sa += abs(t1)\n            ints[I_SCAN] += scan\n"
+  replace = "                    sa += abs(t1)\n"
+  models = "the pass that values the infeasibility ray missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-update-pass-is-not-counted"
+  find = "                        nflip += 1\n        ints[I_SCAN] += scan\n"
+  replace = "                        nflip += 1\n"
+  models = "the pass that updates the reduced costs missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-reset-pass-visits-every-column"
+  find = "    for blk in range(ints[I_NRUN]):\n        for ju in range(runs[blk, 0], runs[blk, 1]):\n            scan += 1\n            if cstat[ju] == 2:\n"
+  replace = "    for blk in range(1):\n        for ju in range(np.uint64(0), np.uint64(ncols)):\n            scan += 1\n            if cstat[ju] == 2:\n"
+  models = "the reduced costs rebuilt for every column, the ones fixed at zero included"
+
+  [[target.mutant]]
+  id = "kernel-the-bound-pass-visits-every-column"
+  find = "        for blk in range(nr):\n            for ju in range(runs[blk, 0], runs[blk, 1]):\n                scan += 1\n                z += _boxmin(clo[ju], cup[ju], dc[ju], dtol)\n"
+  replace = "        for blk in range(1):\n            for ju in range(np.uint64(0), np.uint64(ncols)):\n                scan += 1\n                z += _boxmin(clo[ju], cup[ju], dc[ju], dtol)\n"
+  models = "the dual objective summed over every column, where a column fixed at zero adds a zero"
+
+  [[target.mutant]]
+  id = "kernel-the-true-cost-bound-pass-visits-every-column"
+  find = "                for blk in range(nr):\n                    for ju in range(runs[blk, 0], runs[blk, 1]):\n                        scan += 1\n                        zt += _boxmin(clo[ju], cup[ju], dc[ju] - (work[ju] - cost[ju]), dtol)\n"
+  replace = "                for blk in range(1):\n                    for ju in range(np.uint64(0), np.uint64(ncols)):\n                        scan += 1\n                        zt += _boxmin(clo[ju], cup[ju], dc[ju] - (work[ju] - cost[ju]), dtol)\n"
+  models = "the bound of the true costs summed over every column, where a column fixed at zero adds a zero"
+
+  [[target.mutant]]
+  id = "kernel-the-perturbation-pass-visits-every-column"
+  find = "                for blk in range(nr):\n                    for ju in range(runs[blk, 0], runs[blk, 1]):\n                        scan += 1\n                        u = (np.int64(ju) + 1) * 0.6180339887498949"
+  replace = "                for blk in range(1):\n                    for ju in range(np.uint64(0), np.uint64(ncols)):\n                        scan += 1\n                        u = (np.int64(ju) + 1) * 0.6180339887498949"
+  models = "the perturbation pass walking every column, where a fixed column is never perturbed"
+
+  [[target.mutant]]
+  id = "kernel-the-pivot-row-pass-visits-every-column"
+  find = "        for blk in range(nr):\n            for ju in range(runs[blk, 0], runs[blk, 1]):\n                scan += 1\n                st = cstat[ju]\n                if st == 2:\n"
+  replace = "        for blk in range(1):\n            for ju in range(np.uint64(0), np.uint64(ncols)):\n                scan += 1\n                st = cstat[ju]\n                if st == 2:\n"
+  models = "the pivot row formed for every column, where a column fixed at zero is no candidate to enter"
+
+  [[target.mutant]]
+  id = "kernel-the-ray-pass-visits-every-column"
+  find = "            for blk in range(nr):\n                for ju in range(runs[blk, 0], runs[blk, 1]):\n                    scan += 1\n                    t1 = _boxmin(clo[ju], cup[ju], -_dot(mem, cnt, side, n, nside, width, np.int64(ju), ray),\n"
+  replace = "            for blk in range(1):\n                for ju in range(np.uint64(0), np.uint64(ncols)):\n                    scan += 1\n                    t1 = _boxmin(clo[ju], cup[ju], -_dot(mem, cnt, side, n, nside, width, np.int64(ju), ray),\n"
+  models = "the infeasibility ray valued over every column, where a column fixed at zero adds a zero"
+
+  [[target.mutant]]
+  id = "kernel-the-update-pass-visits-every-column"
+  find = "        for blk in range(nr):\n            for ju in range(runs[blk, 0], runs[blk, 1]):\n                scan += 1\n                st = cstat[ju]\n                if st == 2 or np.int64(ju) == q:\n"
+  replace = "        for blk in range(1):\n            for ju in range(np.uint64(0), np.uint64(ncols)):\n                scan += 1\n                st = cstat[ju]\n                if st == 2 or np.int64(ju) == q:\n"
+  models = "the reduced costs updated for every column, where one fixed at zero has none kept"
+
+  [[target.mutant]]
+  id = "kernel-the-bound-of-a-primal-solve-leaves-the-last-column-out"
+  find = "        runs[0, 1] = ncols\n        nruns = 1\n"
+  replace = "        runs[0, 1] = ncols - 1\n        nruns = 1\n"
+  models = "the bound of a solve the primal iteration did alone summed over every column but the last, whose term is its reduced cost when it is forced in"
+
+  [[target.mutant]]
+  id = "kernel-the-bound-of-a-primal-solve-leaves-the-first-column-out"
+  find = "        runs[0, 0] = 0\n"
+  replace = "        runs[0, 0] = 1\n"
+  models = "the bound of a solve the primal iteration did alone summed from the second column"
+
+  [[target.mutant]]
+  id = "kernel-the-bound-of-a-primal-solve-sums-no-column"
+  find = "        runs[0, 1] = ncols\n        nruns = 1\n"
+  replace = "        runs[0, 1] = ncols\n        nruns = 0\n"
+  models = "the bound of a solve the primal iteration did alone summed over the rows only"
+
+  [[target.mutant]]
+  id = "kernel-wrong-sign-multipliers-on-one-sided-rows-are-returned"
+  find = "        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n            y[i] = 0.0\n"
+  replace = "        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n            pass\n"
+  models = "a multiplier with a rounding-sized wrong sign on a row bounded on one side only left in the result, where its Lagrangian term is unbounded and the bound returned is minus infinity"
+
+  [[target.mutant]]
+  id = "kernel-a-negative-multiplier-on-a-row-with-no-upper-bound-is-returned"
+  find = "        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n"
+  replace = "        if rlo[i] == -_INF and y[i] > 0.0:\n"
+  models = "only the rows with no lower bound are read: a count multiplier negative within the dual tolerance is returned, and the bound is minus infinity"
+
+  [[target.mutant]]
+  id = "kernel-a-positive-multiplier-on-a-row-with-no-lower-bound-is-returned"
+  find = "        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n"
+  replace = "        if rup[i] == _INF and y[i] < 0.0:\n"
+  models = "only the rows with no upper bound are read: the multiplier of a cut row with no lower bound, positive within the dual tolerance, is returned, and the bound is minus infinity"
+
+  [[target.mutant]]
+  id = "kernel-the-multipliers-a-row-with-no-upper-bound-should-have-are-zeroed"
+  find = "        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n"
+  replace = "        if (rup[i] == _INF and y[i] > 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n"
+  models = "the sign test of the rows with no upper bound reversed: a positive count multiplier is returned as zero, the reduced costs the result implies are wrong, and the bound falls below the optimum"
+
+  [[target.mutant]]
+  id = "kernel-a-row-with-an-upper-bound-loses-its-negative-multiplier"
+  find = "        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n"
+  replace = "        if (rup[i] != _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n"
+  models = "the test for no upper bound inverted: a cover row, bounded on both sides, has its negative multiplier returned as zero"
+
+  [[target.mutant]]
+  id = "kernel-once-a-dual-pass-hands-the-dot-product-an-unsigned-column"
+  find = "                a = _dot(mem, cnt, side, n, nside, width, np.int64(ju), rho)\n"
+  replace = "                a = _dot(mem, cnt, side, n, nside, width, ju, rho)\n"
+  models = "the pivot-row pass passing its unsigned loop variable where every other caller passes a signed column: the dot product is compiled a second time, and the first solve of a process waits for both"
+
+  [[target.mutant]]
+  id = "kernel-once-a-dual-pass-hands-the-column-update-an-unsigned-column"
+  find = "                        _axpy_col(mem, cnt, side, n, nside, width, np.int64(ju), cup[ju] - clo[ju], abar)\n"
+  replace = "                        _axpy_col(mem, cnt, side, n, nside, width, ju, cup[ju] - clo[ju], abar)\n"
+  models = "the update pass passing its unsigned loop variable to the column update, which is then compiled twice"
+
+  [[target.mutant]]
+  id = "kernel-once-the-dual-check-is-asked-for-with-a-constant"
+  find = "                                                     primal_tol, np.bool_(True)):\n"
+  replace = "                                                     primal_tol, True):\n"
+  models = "the dual iteration asking for the sign check with the constant True, a type of its own to the compiler: the consistency check is compiled once for it and once for the primal iteration's flag"
+
+  [[target.mutant]]
+  id = "kernel-once-the-primal-check-is-asked-for-with-a-constant"
+  find = "                                                     np.bool_(False)):\n"
+  replace = "                                                     False):\n"
+  models = "the primal iteration asking for the check with the constant False: a second copy of the consistency check"
+
+  [[target.mutant]]
+  id = "kernel-once-the-primal-leaving-row-starts-as-a-constant"
+  find = "                tmin = rat[i]\n        r = np.int64(-1)\n"
+  replace = "                tmin = rat[i]\n        r = -1\n"
+  models = "the primal iteration's leaving row starting as the constant -1, which reaches the update of the inverse as a type of its own and compiles it a second time"
+
+  [[target.mutant]]
+  id = "kernel-once-the-dual-leaving-row-starts-as-a-constant"
+  find = "        bland = ints[I_DBLAND] == 1\n        r = np.int64(-1)\n"
+  replace = "        bland = ints[I_DBLAND] == 1\n        r = -1\n"
+  models = "the dual iteration's leaving row starting as the constant -1: a second copy of the update of the inverse"
+
+  [[target.mutant]]
+  id = "kernel-once-the-heap-is-sifted-from-a-constant-root"
+  find = "                    _sift_down(heap, hn, np.int64(0), ratio)\n"
+  replace = "                    _sift_down(heap, hn, 0, ratio)\n"
+  models = "the ratio test's heap sifted from the constant 0: a second copy of the sift"
+
+  [[target.mutant]]
+  id = "kernel-once-the-candidate-count-starts-as-a-constant"
+  find = "        nc = np.int64(0)\n"
+  replace = "        nc = 0\n"
+  models = "the count of ratio-test candidates starting as the constant 0, which reaches the sift as the heap's size and compiles it a second time"
+
+  [[target.mutant]]
+  id = "kernel-once-the-entering-variable-starts-as-a-constant"
+  find = "        q = np.int64(0)\n"
+  replace = "        q = 0\n"
+  models = "the entering variable starting as the constant 0 on its way to the column solve. Numba 0.68.1 types that call after the variable is an integer and compiles one copy; the rule read off the source does not depend on that order"
+
+  [[target.mutant]]
+  id = "kernel-closing-up-moves-the-deleted-rows-forward"
+  find = "            if keep[t]:\n                side[j, w] = side[j, t]\n"
+  replace = "            if not keep[t]:\n                side[j, w] = side[j, t]\n"
+  models = "the coefficients of the deleted rows moved to the front and those of the rows that stay zeroed"
+
+  [[target.mutant]]
+  id = "kernel-closing-up-writes-from-the-first-place"
+  find = "        w = first\n        for t in range(first + 1, nside):\n"
+  replace = "        w = 0\n        for t in range(first + 1, nside):\n"
+  models = "the rows after the first deleted one written from the front, over the rows that stay ahead of it"
+
+  [[target.mutant]]
+  id = "kernel-closing-up-leaves-the-old-coefficients-behind"
+  find = "            side[j, t] = 0.0\n"
+  replace = "            side[j, t] = side[j, t]\n"
+  models = "the places a deletion vacates keeping the coefficients of the rows that were there, against the rule that the store is zero past the rows that exist"
 
 [[target]]
 name = "pangeo-cost-range"
