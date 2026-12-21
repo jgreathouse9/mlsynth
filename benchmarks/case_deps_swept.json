@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-20T13:58:09Z",
+ "generated": "2026-12-21T17:33:46Z",
  "cases": 219,
  "files": [
   "basedata/Data.csv",
@@ -2748,6 +2748,7 @@
   "mlsynth/utils/pangeo_helpers/matching.py",
   "mlsynth/utils/pangeo_helpers/mip.py",
   "mlsynth/utils/pangeo_helpers/noise.py",
+  "mlsynth/utils/pangeo_helpers/oddset.py",
   "mlsynth/utils/pangeo_helpers/pairs.py",
   "mlsynth/utils/pangeo_helpers/parallelism.py",
   "mlsynth/utils/pangeo_helpers/pipeline.py",
@@ -2990,6 +2991,7 @@
   "mlsynth/utils/solvers/__init__.py",
   "mlsynth/utils/solvers/accelerate.py",
   "mlsynth/utils/solvers/active_set.py",
+  "mlsynth/utils/solvers/cover_simplex.py",
   "mlsynth/utils/solvers/dual_simplex.py",
   "mlsynth/utils/solvers/fastqp.py",
   "mlsynth/utils/solvers/minnorm.py",
