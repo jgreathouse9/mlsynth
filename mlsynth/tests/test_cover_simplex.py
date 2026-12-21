@@ -255,9 +255,11 @@ def test_bounds_changed_after_a_solve_are_resolved():
     down = m.lp.solve()
     assert_optimal(m, down)
     assert down.objective >= first.objective - TOL and down.x[used] == 0.0
+    assert (down.method, down.cold, down.primal_iterations) == ("dual", False, 0)    # reduced costs did not move
     idle = int(np.argmin(down.x + (np.arange(down.x.size) == used)))
     m.bounds([used, idle], [0.0, 1.0], [1.0, 1.0])                         # and another: a group is forced in
     up = m.lp.solve()
+    assert (up.method, up.cold) == ("dual", False)
     if m.reference() is None:
         assert up.status == "infeasible"
     else:
@@ -272,6 +274,22 @@ def test_the_count_row_can_be_raised_between_solves():
     res = m.lp.solve()
     assert_optimal(m, res)
     assert res.objective == pytest.approx(6.0) and res.sigma > 0
+    assert (res.method, res.cold, res.primal_iterations) == ("dual", False, 0) and res.dual_iterations > 0
+
+
+def test_a_count_multiplier_within_rounding_below_zero_is_returned_as_zero():
+    """One unit and two columns that cover it: one counts once at cost 1, the other counts twice and is cheaper
+    by less than the dual tolerance, and the count must reach 1.5. The solve stops at a half of each with the
+    count row tight, where the row's multiplier is the cost difference: negative, and inside the tolerance. A
+    negative multiplier on a row with no upper bound has no finite Lagrangian, so it is returned as zero and
+    the bound stays a bound."""
+    m = Model(1, 1.5, 1).add([(0,), (0,)], [1.0, 1.0 - 5e-8], count=[1.0, 2.0])
+    res = m.lp.solve()
+    assert res.status == "optimal" and np.allclose(res.x, [0.5, 0.5])
+    assert m.lp._y[1] == pytest.approx(-5e-8, rel=1e-6)                    # the basis's own multiplier
+    assert res.sigma == 0.0
+    assert np.isfinite(res.bound) and res.bound <= m.reference() + 1e-12
+    assert res.objective == pytest.approx(m.reference(), abs=1e-7)
 
 
 def test_columns_can_carry_their_own_count_and_side_coefficients():
@@ -636,6 +654,54 @@ def test_added_columns_are_priced_from_the_list_before_any_pass_over_every_colum
     assert_optimal(m, res)
     assert (res.primal_iterations, res.pricing_passes) == (1, 1) and res.objective == pytest.approx(1.0)
     assert m.lp.solve().pricing_passes == 1                                # and a solve with nothing to do: one
+
+
+@pytest.mark.parametrize("bound", ["column", "row"])
+def test_a_basic_variable_that_rises_to_its_upper_bound_ends_the_primal_step(bound):
+    """The ratio test has a case for each bound (Pan, Linear Programming Computation, 2nd ed., (8.15)-(8.16),
+    p. 202): a basic variable the step lowers stops it at its lower bound, one the step raises stops it at its
+    upper. Unit 0 is covered by a pair at cost 3 or alone at cost 1, unit 1 by the pair or alone at cost 0 up to
+    0.4, so the optimum uses the pair 0.6 and the single on unit 0 at 0.4. A second single on unit 1 at cost 0.5
+    then enters: the pair falls and the single on unit 0 rises, and that single may be used 0.7 at most, as its
+    own upper bound or as a side row. It reaches 0.7 at a step of 0.3, before the pair reaches zero at 0.6, and
+    leaves there. A ratio test without the upper case steps to 0.6, and a dual step has to bring the single back."""
+    m = Model(2, 0, 2).add([(0, 1), (0,), (1,)], [3.0, 1.0, 0.0], upper=[1.0, 0.7 if bound == "column" else 1.0, 0.4])
+    if bound == "row":
+        m.cut([0.0, 1.0, 0.0], -np.inf, 0.7)
+    first = m.lp.solve()
+    assert_optimal(m, first)
+    assert np.allclose(first.x, [0.6, 0.4, 0.4]) and first.objective == pytest.approx(2.2)
+    m.add([(1,)], [0.5], side=None if bound == "column" else [[0.0]])
+    res = m.lp.solve()
+    assert_optimal(m, res)
+    assert np.allclose(res.x, [0.3, 0.7, 0.4, 0.3]) and res.objective == pytest.approx(1.75)
+    assert (res.method, res.primal_iterations, res.dual_iterations) == ("primal", 1, 0)
+    cstat, rstat = m.lp.basis()[1:3]
+    assert (cstat[1] == 1) if bound == "column" else (rstat[3] == 1 and res.mu[0] == pytest.approx(-1.5))
+
+
+@pytest.mark.parametrize("row", ["count", "side"])
+def test_a_row_that_goes_slack_enters_the_basis_in_the_primal_iteration(row):
+    """The primal iteration prices the rows with the columns. Two units, each covered alone at cost 2 or
+    together at cost 1, and a row asking for a total of 1.5: the pair is used a half, the row is tight and its
+    multiplier is 3. Two singles at cost 0.1 are then added. They enter, the optimum uses them alone, the total
+    is 2 and the row is slack, so its logical variable has to enter too. With the rows left out of the pricing
+    the solve stops at the vertex where the row is still tight, at 0.6, and calls it optimal; the optimum is
+    0.2."""
+    m = Model(2, 1.5 if row == "count" else 0, 2).add([(0,), (1,), (0, 1)], [2.0, 2.0, 1.0])
+    if row == "side":
+        m.cut([1.0, 1.0, 1.0], 1.5, np.inf)
+    first = m.lp.solve()
+    assert_optimal(m, first)
+    assert first.objective == pytest.approx(2.5) and np.allclose(first.x, 0.5)
+    assert (first.sigma if row == "count" else first.mu[0]) == pytest.approx(3.0)
+    m.add([(0,), (1,)], [0.1, 0.1], side=None if row == "count" else [[1.0, 1.0]])
+    res = m.lp.solve()
+    assert_optimal(m, res)
+    assert np.allclose(res.x, [0.0, 0.0, 0.0, 1.0, 1.0]) and res.objective == pytest.approx(0.2)
+    assert (res.method, res.primal_iterations, res.dual_iterations) == ("primal", 3, 0)
+    assert (res.sigma if row == "count" else res.mu[0]) == 0.0
+    assert m.lp.basis()[2][2] == 2                                         # the row's logical variable is basic
 
 
 def test_a_dual_optimum_is_declared_on_numbers_that_satisfy_the_program(monkeypatch):
@@ -1198,6 +1264,32 @@ def test_the_basis_is_exactly_optimal_under_a_large_shared_cost_level(level):
         objective, primal, dual = _exact_basis_check(m, m.lp.basis())
         assert primal and dual
         assert abs(Fraction(res.objective) - objective) <= Fraction(1e-9) * (1 + abs(objective))
+
+
+@pytest.mark.parametrize("seed", [3, 14, 15, 22, 37])
+def test_tied_costs_at_a_large_shared_level_do_not_price_out_on_their_rounding(seed):
+    """Costs that share a level of 1e9 and take three values above it leave many reduced costs at exactly zero.
+    A reduced cost is a cost less a sum of multipliers, each near the level, so its rounding is near 1e-6, above
+    the absolute tolerance of 1e-7. The tolerance therefore grows with the size of the costs and multipliers
+    (``DUAL_REL_TOL``): the solve ends in about as many steps as the same program without the level, at a basis
+    that is optimal in rational arithmetic. Under the absolute tolerance alone these five programs run to the
+    iteration limit, entering columns on their rounding."""
+    def solve(level):
+        rng = np.random.default_rng(seed)
+        first = partition_of(rng, 12, 3)
+        more = [g for g in groups_of(rng, 12, 3, 120) if g not in set(first)]
+        m = Model(12, int(rng.integers(0, len(first) + 1)), 3)
+        m.add(first, level + rng.integers(20, 23, len(first)).astype(float))
+        m.lp.solve()
+        m.add(more, level + rng.integers(1, 4, len(more)).astype(float))
+        return m, m.lp.solve()
+
+    (_, plain), (m, res) = solve(0.0), solve(1e9)
+    assert plain.status == res.status == "optimal"
+    assert res.iterations <= 4 * plain.iterations
+    objective, primal, dual = _exact_basis_check(m, m.lp.basis())
+    assert primal and dual
+    assert abs(Fraction(res.objective) - objective) <= Fraction(1e-9) * (1 + abs(objective))
 
 
 # ---------------------------------------------------------------- properties over the domain

@@ -24680,7 +24680,7 @@ timeout = 1500.0
   id = "kernel-the-primal-ratio-test-ignores-upper-bounds"
   find = "            elif a < -pivot_tol:\n                if bup[i] == _INF:\n"
   replace = "            elif a < -pivot_tol:\n                if bup[i] <= _INF:\n"
-  models = "a ratio test for variables bounded below only: a basic variable rising to its upper bound never blocks the step (Pan, (8.16), the second case)"
+  models = "a ratio test for variables bounded below only: a basic variable the step raises never stops it at its upper bound (Pan, (8.16), the case of a negative direction, p. 202)"
 
   [[target.mutant]]
   id = "kernel-the-primal-leaving-variable-takes-the-wrong-bound"
@@ -24824,7 +24824,7 @@ timeout = 1500.0
   id = "kernel-the-dual-tolerance-is-absolute"
   find = "    return pars[P_DTOL] + pars[P_DREL] * (pars[P_CMAX] + pars[P_COLNORM] * ymax)\n"
   replace = "    return pars[P_DTOL]\n"
-  models = "a reduced cost compared with a fixed tolerance whatever the size of the costs: at a shared level of 1e9 its rounding, about 1e-7, is read as a column that prices out (CLAUDE.md invariant 9)"
+  models = "a reduced cost compared with a fixed tolerance whatever the size of the costs: at a shared level of 1e9 its rounding, near 1e-6, is read as a column that prices out, and a program with tied costs runs to its iteration limit (CLAUDE.md invariant 9)"
 
   [[target.mutant]]
   id = "kernel-the-logged-objective-skips-columns-at-their-upper-bound"
