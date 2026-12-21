@@ -51,10 +51,13 @@ The vector is a filter, not a path budget: the shift :math:`L_K - L` is the boun
 summing it a group would overcount. The proof and the certificate budget their paths with the cut pair
 (:math:`\\bar c^{\\text{cut}}`, :math:`L_K`) and start the volume tree from the root's duals.
 
-The master. One HiGHS model (``highspy``), its columns and cut rows added in place and each solve warm-started from
-the last basis, when highspy is installed (``MASTER``); otherwise the restricted master is solved afresh by
-``scipy.optimize.linprog`` each time. Both return a basic optimum; any of their duals give a valid bound, so a
-master that fails to solve ends the phase at the last duals it returned.
+The master. One LP on the library's simplex (:class:`~mlsynth.utils.solvers.cover_simplex.CoverLP`), kept through the
+phase: a cut is a side row added to the LP as it stands, which leaves its basis dual feasible, and the dual iteration
+continues from it; priced groups are columns added to it, which leave its point primal feasible, and the primal
+iteration continues from it (CLAUDE.md invariant 12). Without numba the engine would run as plain Python, and the
+restricted master is solved afresh by ``scipy.optimize.linprog`` each time (``MASTER``). Both return a basic
+optimum; any of their duals give a valid bound, so a master that fails to solve ends the phase at the last duals
+it returned.
 """
 from __future__ import annotations
 
@@ -69,6 +72,7 @@ import numpy as np
 import scipy.sparse as sp
 
 from ...exceptions import MlsynthConfigError
+from ..solvers.cover_simplex import CoverLP
 from . import columns, mip
 
 try:  # numba is the optional ``fast`` extra; without it the same code runs as Python
@@ -93,12 +97,6 @@ except ImportError:  # pragma: no cover - the suite runs with numba installed
         x = int(x)
         return (x & -x).bit_length() - 1
 
-try:
-    import highspy
-    _HIGHSPY = True
-except ImportError:  # pragma: no cover - the extra is installed where the HiGHS master is tested
-    _HIGHSPY = False
-
 #: Compiled code is cached on disk only under this module name (as in :mod:`.columns`).
 CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.oddset"
 _CACHE = __name__ == CANONICAL_NAME
@@ -109,8 +107,9 @@ PER_ROUND = 32
 #: They bound the phase's LPs; on the 40 OSD draws at 28 markets and the 12 trajectory arms none was reached.
 ROUNDS = 20
 OUTER = 20
-#: The restricted master: "highspy" (one model, warm-started) when highspy is installed, else "linprog".
-MASTER = "highspy" if _HIGHSPY else "linprog"
+#: The restricted master: "cover" (one LP on the library's simplex, kept through the phase; scipy's without numba,
+#: where the engine is not compiled) or "linprog" (scipy's, solved afresh at every solve).
+MASTER = "cover"
 #: What :meth:`LazyCuts.report` can say of the cuts on the stored path: never asked for (``"not_run"``), no odd set
 #: separates the root's LP point (``"none"``), the cut bound does not beat the root's (``"no_gain"``), the master
 #: returned no optimum at its first solve (``"lp_failed"``), or the cut root raised the bound (``"raised"``).
@@ -500,9 +499,6 @@ class _LinprogMaster:
     def add_cuts(self, sets) -> None:
         self.sets = np.vstack([self.sets, np.asarray(sets, dtype=np.uint64)])
 
-    def release(self) -> None:
-        """Nothing to release: scipy's HiGHS is its own copy, with a scheduler of its own."""
-
     def solve(self):
         """(pi, sigma, mu, value, x) at a basic optimum in the scaled costs, or None when HiGHS returns none."""
         rows = self.pool.members[self.cols]
@@ -520,24 +516,30 @@ class _LinprogMaster:
                 float(res.fun), np.asarray(res.x, dtype=float))
 
 
-class _HighsMaster:
-    """The restricted master in one HiGHS model (highspy): columns and cut rows are added in place and each solve
-    starts from the last basis. A solve that does not end optimal is repeated from scratch, then with presolve on;
-    a third failure returns None. Each run asks HiGHS for one thread, and takes the process's scheduler as it is
-    where another model sized it first (:meth:`_run`); a scheduler the master's own run sized is reset when the
-    master is done (:meth:`release`)."""
+class _CoverMaster:
+    """The restricted master as one LP on the library's simplex
+    (:class:`~mlsynth.utils.solvers.cover_simplex.CoverLP`), kept through the phase: n cover rows equal to 1, the
+    count row at least k, one side row a set at least 1, columns in [0, 1]. Columns and cut rows are added to the LP
+    as it stands and each solve continues from the basis the last one ended at: by the dual iteration after cuts, by
+    the primal iteration after columns, and from the slack basis only at the first solve.
 
-    def __init__(self, pool, scale: float, n: int, k: int):
+    The reference is one HiGHS model warm-started the same way (highspy 1.16.1, the master before this one). Replaying
+    the first cut root of each arm under both, in one process on one thread, alternating: on 75 arms where cuts form
+    (the 32-geo GeoLift windows and simulated panels of 24 and 28 markets, Q = 2 and 3, trajectories and totals) the
+    phase took 0.81 of its time under HiGHS and less on every arm, and on 6 more of 40 and 60 markets 0.93 and less
+    on 5, where one pass over the groups is most of the phase. The bound agreed to 1e-10 and the cuts were the same
+    on every arm. Another solver ends at another optimal vertex, and POPMUSIC and the proof prune with the cut
+    program's multipliers: over 84 whole solves the design and its cost were the same on every arm, and the seconds
+    summed to 1.03 and 0.98 of the reference's on two passes. The search's work summed to 1.093 of the reference's,
+    more on 15 arms and less on 14: on one 32-geo GeoLift window POPMUSIC's work doubled, and without that arm the
+    sum is 0.979.
+
+    ``verbose`` logs one line an iteration of the LP through the engine's logger, as it runs (CLAUDE.md invariant
+    10)."""
+
+    def __init__(self, pool, scale: float, n: int, k: int, verbose: bool = False):
         self.pool, self.scale, self.n = pool, float(scale), int(n)
-        h = highspy.Highs()
-        h.setOptionValue("output_flag", False)
-        h.setOptionValue("presolve", "off")
-        h.setOptionValue("threads", 1)
-        self._threads, self._owns = 1, None
-        inf = highspy.kHighsInf
-        h.addRows(n + 1, np.r_[np.ones(n), float(k)], np.r_[np.ones(n), inf], 0, np.zeros(n + 1, np.int32),
-                  np.zeros(0, np.int32), np.zeros(0))
-        self.h, self._inf = h, inf
+        self.lp = CoverLP(self.n, float(k), int(pool.members.shape[1]), verbose=bool(verbose), name="cut LP")
         self.cols = np.zeros(0, dtype=np.int64)
         self.sets = np.zeros((0, words(n)), dtype=np.uint64)
         self._words, self._worded = [np.zeros((0, words(n)), dtype=np.uint64)], 0
@@ -554,27 +556,17 @@ class _HighsMaster:
 
     def add_cols(self, new) -> None:
         """Append columns, each with its cover rows, the count row and the cut rows whose sets it meets oddly. With
-        a cut in the model the parities need the columns' group words, which are formed here and kept; before the
+        a cut in the LP the parities need the columns' group words, which are formed here and kept; before the
         first cut none are formed, and that cut forms them (:meth:`_kept_words`). No column is worded twice, and a
         master that never takes a cut words none."""
         new = np.asarray(new, dtype=np.int64)
         mem = self.pool.members[new]
-        m, width = mem.shape
         K = self.sets.shape[0]
-        E = np.full((m, width + 1 + K), -1, dtype=np.int64)
-        E[:, :width] = mem
-        E[:, width] = self.n
+        side = None
         if K:
             gw = group_words(mem, self.n)
-            par = parities(gw, self.sets).T
-            E[:, width + 1:] = np.where(par, self.n + 1 + np.arange(K), -1)
-        ok = E >= 0
-        cnt = ok.sum(axis=1)
-        starts = np.zeros(m, np.int32)
-        starts[1:] = np.cumsum(cnt)[:-1]
-        idx = E[ok].astype(np.int32)
-        self.h.addCols(m, self.pool.cost[new] * self.scale, np.zeros(m), np.ones(m), idx.size, starts, idx,
-                       np.ones(idx.size))
+            side = parities(gw, self.sets).astype(float)
+        self.lp.add_columns(mem, self.pool.cost[new] * self.scale, side=side)
         self.cols = np.concatenate([self.cols, new])
         if K:  # a cut was added, so every earlier column is worded (_kept_words) and these follow them in order
             self._words.append(gw)
@@ -584,69 +576,23 @@ class _HighsMaster:
         """Append cut rows (each at least 1) over the columns that meet their sets oddly, from the kept words."""
         sets = np.asarray(sets, dtype=np.uint64)
         par = parities(self._kept_words(), sets)
-        r, c = np.nonzero(par)
-        starts = np.searchsorted(r, np.arange(sets.shape[0])).astype(np.int32)
-        self.h.addRows(sets.shape[0], np.ones(sets.shape[0]), np.full(sets.shape[0], self._inf), c.size, starts,
-                       c.astype(np.int32), np.ones(c.size))
+        self.lp.add_rows(par.astype(float), np.ones(sets.shape[0]), np.full(sets.shape[0], np.inf))
         self.sets = np.vstack([self.sets, sets])
 
-    def _run(self) -> None:
-        """One HiGHS run of the model. HiGHS keeps one task scheduler a process, sized by the threads option of the
-        first run in the process, and refuses a run whose option names another count: ``Highs::run`` returns
-        ``kError`` before any work and leaves no model status (HiGHS 1.7.2 and 1.16.1). The master asks for one
-        thread, the faster of 1 and HiGHS's default 0: on the 30 easy OSD fits, at a scheduler of one thread, the
-        cut phase took 189 to 193 ms at 1 against 194 to 210 ms at 0, three processes each. Where another model sized
-        the scheduler first (a caller's, or the partition MIP's at HiGHS's default), every run at 1 was refused and
-        the cut root ended ``lp_failed``; the master then takes the scheduler as it is (threads 0) and runs again,
-        once, and keeps that option for the model's later runs. Before its first run the master notes whether any
-        scheduler exists; where none does, its run sizes one, and :meth:`release` resets it."""
-        if self._owns is None:
-            count = getattr(highspy.Highs, "getThreadSchedulerNumThreads", None)  # not bound in highspy 1.7.2
-            self._owns = count is not None and count() == 0
-        status = self.h.run()
-        if (self._threads == 1 and status == highspy.HighsStatus.kError
-                and self.h.getModelStatus() == highspy.HighsModelStatus.kNotset):
-            self._threads = 0
-            self.h.setOptionValue("threads", 0)
-            self.h.run()
-
-    def release(self) -> None:
-        """Leave HiGHS's scheduler as the master found it. Where no scheduler existed at the master's first run, that
-        run sized one at one thread, and every later HiGHS model in the process would run on it: the
-        22-market partition MIP took 1.88 to 2.14 s there against 1.63 to 1.73 s at HiGHS's default of four
-        threads, three processes each, and a model asking for more threads is refused (:meth:`_run`). That
-        scheduler is reset (``Highs::resetGlobalScheduler``, blocking), so the next model sizes it as it would have
-        without the cuts. A scheduler another model sized is left alone; so is every scheduler where highspy cannot
-        report its size."""
-        if self._owns:
-            highspy.Highs.resetGlobalScheduler(True)
-        self._owns = False
-
     def solve(self):
-        """(pi, sigma, mu, value, x) at a basic optimum in the scaled costs, or None."""
-        ok = highspy.HighsModelStatus.kOptimal
-        self._run()
-        if self.h.getModelStatus() != ok:
-            self.h.clearSolver()
-            self._run()
-            if self.h.getModelStatus() != ok:
-                self.h.setOptionValue("presolve", "on")
-                self.h.clearSolver()
-                self._run()
-                self.h.setOptionValue("presolve", "off")
-        if self.h.getModelStatus() != ok:
+        """(pi, sigma, mu, value, x) at a basic optimum in the scaled costs, or None when the LP stops anywhere
+        else (infeasible over its columns, or at its iteration limit). The engine returns no negative multiplier on
+        a row with no upper bound, as the count row and every cut row are."""
+        res = self.lp.solve()
+        if res.status != "optimal":
             return None
-        s = self.h.getSolution()
-        y = np.asarray(s.row_dual, dtype=float)
-        n = self.n
-        return (y[:n].copy(), float(y[n]), np.maximum(y[n + 1:], 0.0),
-                float(self.h.getInfo().objective_function_value), np.asarray(s.col_value, dtype=float))
+        return res.pi, float(res.sigma), res.mu, float(res.objective), res.x
 
 
-def _new_master(pool, scale: float, n: int, k: int):
-    """The restricted master ``MASTER`` names."""
-    if MASTER == "highspy":
-        return _HighsMaster(pool, scale, n, k)
+def _new_master(pool, scale: float, n: int, k: int, verbose: bool = False):
+    """The restricted master ``MASTER`` names: the engine's where it is compiled, scipy's otherwise."""
+    if MASTER == "cover" and columns._NUMBA:
+        return _CoverMaster(pool, scale, n, k, verbose)
     return _LinprogMaster(pool, scale, n, k)
 
 
@@ -655,7 +601,7 @@ def _quiet(*args) -> None:
 
 
 def cut_root(pool, k: int, root, z_up=None, rows: Sequence[int] = (), log: Optional[Callable] = None,
-             report: Optional[dict] = None) -> Optional[CutRoot]:
+             report: Optional[dict] = None, verbose: bool = False) -> Optional[CutRoot]:
     """The cut LP of the module docstring over the scope of ``root`` (the stored path's root LP of ``pool``, at k
     groups) at the incumbent ``z_up`` with rows ``rows`` (None: no incumbent, every row in the scope), started from
     the root's last master (its columns in the scope) and the incumbent's rows, or from the seed design when the
@@ -663,7 +609,11 @@ def cut_root(pool, k: int, root, z_up=None, rows: Sequence[int] = (), log: Optio
     the groups of negative cut reduced cost priced in, alternated at most ``OUTER`` times until neither finds
     anything. None when no odd set separates the root's LP point, when the cut bound does not beat the root's, or
     when the master fails at its first solve; ``report`` (a dict) receives the outcome (``status``, one of
-    :data:`STATUSES`), the sets and the seconds. ``log`` receives a line a round."""
+    :data:`STATUSES`), the sets and the seconds. ``log`` receives a line a round, and with ``verbose`` (False by
+    default, when nothing is emitted) the cut LP logs a line an iteration through the engine's logger (CLAUDE.md
+    invariant 10); a ``verbose`` that is not a bool raises :class:`~mlsynth.exceptions.MlsynthConfigError`."""
+    if not isinstance(verbose, (bool, np.bool_)):
+        raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
     t0 = time.perf_counter()
     say = _quiet if log is None else log
     rep = {} if report is None else report
@@ -702,7 +652,7 @@ def cut_root(pool, k: int, root, z_up=None, rows: Sequence[int] = (), log: Optio
     start = np.union1d(start, rows)
     skip[start] = True
     flags = _skip_words(skip)
-    M = _new_master(pool, scale, n, k)
+    M = _new_master(pool, scale, n, k, bool(verbose))
     M.add_cols(start)
     keep = columns.BATCH_PER_UNIT * n
     seen = set()
@@ -762,7 +712,6 @@ def cut_root(pool, k: int, root, z_up=None, rows: Sequence[int] = (), log: Optio
         new = support()
         if all(new[i].tobytes() in seen for i in range(new.shape[0])):
             break
-    M.release()
     rep["cuts"] = int(M.sets.shape[0])
     if last is None:
         rep.update(status="lp_failed", seconds=time.perf_counter() - t0)
@@ -797,10 +746,13 @@ class LazyCuts:
     """The cut root of one arm, formed on the first ask (:func:`cut_root`) at that ask's incumbent, and served to
     every later ask at or below it: the stored path's incumbent only falls, so the first asker's scope holds every
     later one's designs. An ask above the scope, or any ask when no cut root was formed, gets None, and the asker
-    reads the root LP."""
+    reads the root LP. ``log`` and ``verbose`` are :func:`cut_root`'s; a ``verbose`` that is not a bool raises
+    :class:`~mlsynth.exceptions.MlsynthConfigError` here, before any ask."""
 
-    def __init__(self, pool, k: int, root, log: Optional[Callable] = None):
-        self._pool, self._k, self._root, self._log = pool, int(k), root, log
+    def __init__(self, pool, k: int, root, log: Optional[Callable] = None, verbose: bool = False):
+        if not isinstance(verbose, (bool, np.bool_)):
+            raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
+        self._pool, self._k, self._root, self._log, self._verbose = pool, int(k), root, log, bool(verbose)
         self._asked = False
         self._made: Optional[CutRoot] = None
         self._report: dict = {}
@@ -810,7 +762,8 @@ class LazyCuts:
         """The cut root at the incumbent ``z_up`` with rows ``rows`` (None: no incumbent), or None."""
         if not self._asked:
             self._asked = True
-            self._made = cut_root(self._pool, self._k, self._root, z_up, rows, log=self._log, report=self._report)
+            self._made = cut_root(self._pool, self._k, self._root, z_up, rows, log=self._log, report=self._report,
+                                  verbose=self._verbose)
         if self._made is None:
             return None
         if z_up is not None and columns._up(Fraction(z_up) - Fraction(float(self._root.bound))) > self._made.threshold:

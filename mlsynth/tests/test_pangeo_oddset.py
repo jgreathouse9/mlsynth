@@ -23,14 +23,13 @@ from mlsynth.exceptions import MlsynthConfigError
 from mlsynth.utils.pangeo_helpers import columns, cover, oddset, popmusic, vtree
 from mlsynth.utils.pangeo_helpers.simulation import make_seasonal_sales_panel
 from mlsynth.utils.pangeo_helpers.structures import MipSolveReport
+from mlsynth.utils.solvers import cover_simplex
+from mlsynth.utils.solvers.cover_simplex import CoverLP
 
-try:
-    import highspy  # noqa: F401
-    _HIGHSPY = True
-except ImportError:  # pragma: no cover - the extra is installed where the HiGHS master is tested
-    _HIGHSPY = False
-
-MASTERS = ["linprog", pytest.param("highspy", marks=pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed"))]
+ENGINE = cover_simplex.__name__
+needs_numba = pytest.mark.skipif(not columns._NUMBA, reason="numba not installed")
+# "cover" is the library's simplex, the cut LP's master with numba; "linprog" is scipy's, the master without it.
+MASTERS = ["linprog", pytest.param("cover", marks=needs_numba)]
 
 
 def _panel(seed, n, T=12, levels=5.0):
@@ -653,43 +652,94 @@ def test_property_the_trailing_bit_index_is_the_lowest_set_bit_of_every_word(x):
     assert _lowest_bits([x]) == [(x & -x).bit_length() - 1]
 
 
-@pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
-def test_the_highs_masters_cut_rows_are_the_parities_of_every_column():
-    """Unit: columns added before a cut, the cut, and columns added after it: the model's cut row holds exactly the
-    columns that meet the cut's set oddly, in the order the columns were added."""
+def _recording(monkeypatch):
+    """Replace ``oddset.CoverLP`` by a subclass that records every LP made: its keyword arguments, each solve's
+    result, and the side rows it was handed as one matrix over its columns (``rows``), with their bounds."""
+    made = []
+
+    class Recording(CoverLP):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            self.kwargs, self.results, self.bounds = kw, [], []
+            self.rows = np.zeros((0, 0))
+            made.append(self)
+
+        def add_columns(self, members, cost, **kw):
+            super().add_columns(members, cost, **kw)      # refuses columns without their side coefficients
+            side = kw.get("side")
+            block = np.zeros((self.rows.shape[0], len(members))) if side is None else np.asarray(side, dtype=float)
+            self.rows = np.hstack([self.rows, block])
+
+        def add_rows(self, coef, lower, upper):
+            super().add_rows(coef, lower, upper)
+            coef = np.atleast_2d(np.asarray(coef, dtype=float))
+            held = self.rows if self.rows.shape[0] else np.zeros((0, coef.shape[1]))
+            self.rows = np.vstack([held, coef])
+            self.bounds += list(zip(np.broadcast_to(lower, coef.shape[0]).tolist(),
+                                    np.broadcast_to(upper, coef.shape[0]).tolist()))
+
+        def solve(self, **kw):
+            res = super().solve(**kw)
+            self.results.append(res)
+            return res
+
+    monkeypatch.setattr(oddset, "CoverLP", Recording)
+    return made
+
+
+@needs_numba
+def test_the_cover_masters_cut_rows_are_the_parities_of_every_column(monkeypatch):
+    """Unit: columns added before a cut, the cut, and columns added after it: the LP's cut row holds exactly the
+    columns that meet the cut's set oddly, in the order the columns were added, and each row is at least 1 with no
+    upper bound."""
     pool, k, root = _setup(*CUT)
     n = int(pool.unit_indices.size)
     cols = np.asarray(root.master_columns, dtype=np.int64)
     sets = oddset.odd_sets(root.primal_members, n)
-    M = oddset._HighsMaster(pool, 1.0, n, k)
+    made = _recording(monkeypatch)
+    M = oddset._CoverMaster(pool, 1.0, n, k)
     M.add_cols(cols[:3])
     M.add_cuts(sets[:1])
     M.add_cols(cols[3:])
     M.add_cuts(sets[1:])
-    a = M.h.getLp().a_matrix_
-    A = np.zeros((n + 1 + sets.shape[0], cols.size))
-    for j in range(cols.size):
-        for e in range(a.start_[j], a.start_[j + 1]):
-            A[a.index_[e], j] = a.value_[e]
     want = oddset.parities(oddset.group_words(pool.members[cols], n), sets)
-    assert np.array_equal(A[n + 1:].astype(bool), want)
+    assert np.array_equal(made[0].rows, want.astype(float))
+    assert made[0].bounds == [(1.0, np.inf)] * sets.shape[0]
+    assert np.array_equal(M.cols, cols) and np.array_equal(M.sets, sets)
+    assert (made[0].n_columns, made[0].n_rows) == (cols.size, n + 1 + sets.shape[0])
 
 
-def _cut_rows(M, n):
-    """The cut rows of a HiGHS master's model, as a boolean matrix over its columns in the order they were added. The
-    model may hold its matrix by columns or by rows (HiGHS changes it as rows and columns are added)."""
-    lp = M.h.getLp()
-    a = lp.a_matrix_
-    A = np.zeros((lp.num_row_, lp.num_col_), dtype=bool)
-    by_rows = a.format_ != highspy.MatrixFormat.kColwise
-    for j in range(len(a.start_) - 1):
-        for e in range(a.start_[j], a.start_[j + 1]):
-            A[(j, a.index_[e]) if by_rows else (a.index_[e], j)] = a.value_[e] != 0
-    return A[n + 1:]
+@needs_numba
+def test_the_cover_masters_columns_carry_the_scaled_costs_and_the_groups_markets(monkeypatch):
+    """Unit: each column of the LP is its group's markets and its cost times the scale."""
+    pool, k, root = _setup(*CUT)
+    n = int(pool.unit_indices.size)
+    cols = np.asarray(root.master_columns, dtype=np.int64)
+    seen = []
+
+    class Seeing(CoverLP):
+        def add_columns(self, members, cost, **kw):
+            seen.append((np.array(members, copy=True), np.array(cost, copy=True)))
+            return super().add_columns(members, cost, **kw)
+
+    monkeypatch.setattr(oddset, "CoverLP", Seeing)
+    M = oddset._CoverMaster(pool, 4.0, n, k)
+    M.add_cols(cols[:2])
+    M.add_cols(cols[2:])
+    assert np.array_equal(np.vstack([m for m, _ in seen]), pool.members[cols])
+    assert np.array_equal(np.concatenate([c for _, c in seen]), pool.cost[cols] * 4.0)
+    assert M.solve()[3] == pytest.approx(4.0 * _value(pool, cols, n, k), rel=1e-9)
 
 
-@pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
-def test_the_highs_master_forms_each_columns_words_once_and_only_when_a_cut_needs_them(monkeypatch):
+def _value(pool, cols, n, k):
+    """The LP value over the columns ``cols`` with no cut, by scipy's master."""
+    M = oddset._LinprogMaster(pool, 1.0, n, k)
+    M.add_cols(cols)
+    return M.solve()[3]
+
+
+@needs_numba
+def test_the_cover_master_forms_each_columns_words_once_and_only_when_a_cut_needs_them(monkeypatch):
     """Unit: columns added before any cut form no group words; the first cut forms them once for every column; a
     column added after a cut forms its own once, and a later cut forms none."""
     pool, k, root = _setup(*CUT)
@@ -697,9 +747,10 @@ def test_the_highs_master_forms_each_columns_words_once_and_only_when_a_cut_need
     cols = np.asarray(root.master_columns, dtype=np.int64)
     sets = oddset.odd_sets(root.primal_members, n)
     assert cols.size > 3 and sets.shape[0] > 1
+    made = _recording(monkeypatch)
     real, worded = oddset.group_words, []
     monkeypatch.setattr(oddset, "group_words", lambda mem, nn: worded.append(len(mem)) or real(mem, nn))
-    M = oddset._HighsMaster(pool, 1.0, n, k)
+    M = oddset._CoverMaster(pool, 1.0, n, k)
     M.add_cols(cols[:2])
     M.add_cols(cols[2:3])
     assert worded == []
@@ -709,15 +760,15 @@ def test_the_highs_master_forms_each_columns_words_once_and_only_when_a_cut_need
     assert sum(worded) == cols.size
     M.add_cuts(sets[1:])
     assert sum(worded) == cols.size
-    assert np.array_equal(_cut_rows(M, n), oddset.parities(real(pool.members[cols], n), sets))
+    assert np.array_equal(made[0].rows, oddset.parities(real(pool.members[cols], n), sets).astype(float))
 
 
-@pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
+@needs_numba
 @settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10**6), n=st.integers(3, 9), Q=st.integers(1, 3),
        ops=st.lists(st.tuples(st.booleans(), st.integers(1, 6)), max_size=8))
-def test_property_the_highs_masters_cut_rows_are_the_parities_after_any_sequence_of_additions(seed, n, Q, ops):
-    """Property: after every step of any sequence of column and cut additions, each cut row of the model holds
+def test_property_the_cover_masters_cut_rows_are_the_parities_after_any_sequence_of_additions(seed, n, Q, ops):
+    """Property: after every step of any sequence of column and cut additions, each cut row of the LP holds
     exactly the columns that meet its set oddly, no column's group words have been formed twice, and none have been
     formed before the first cut."""
     if not columns.feasible(n, Q, 1):
@@ -728,8 +779,9 @@ def test_property_the_highs_masters_cut_rows_are_the_parities_after_any_sequence
     real, worded = oddset.group_words, []
     cols, sets = np.zeros(0, dtype=np.int64), np.zeros((0, 1), dtype=np.uint64)
     with pytest.MonkeyPatch.context() as mp:
+        made = _recording(mp)
         mp.setattr(oddset, "group_words", lambda mem, nn: worded.append(len(mem)) or real(mem, nn))
-        M = oddset._HighsMaster(pool, 1.0, n, k)
+        M = oddset._CoverMaster(pool, 1.0, n, k)
         for is_cols, m in ops:
             if is_cols:
                 new = rng.choice(pool.cost.size, size=m)
@@ -739,7 +791,8 @@ def test_property_the_highs_masters_cut_rows_are_the_parities_after_any_sequence
                 new = _random_sets(rng, n, m)
                 M.add_cuts(new)
                 sets = np.vstack([sets, new])
-            assert np.array_equal(_cut_rows(M, n), oddset.parities(real(pool.members[cols], n), sets))
+            want = oddset.parities(real(pool.members[cols], n), sets).astype(float)
+            assert made[0].rows.shape == want.shape and np.array_equal(made[0].rows, want)
             assert sum(worded) <= cols.size
             if sets.shape[0] == 0:
                 assert worded == []
@@ -1009,169 +1062,113 @@ def test_a_root_without_its_master_columns_starts_the_master_from_the_seed_desig
     assert c is not None and root.bound < c.bound <= _opt(pool, CUT[1], k)
 
 
+def _refuse_scipy(monkeypatch):
+    def refuse(*a, **kw):
+        raise AssertionError("the cut LP called scipy.optimize.linprog")
+
+    monkeypatch.setattr(columns, "_linprog", refuse)
+
+
+@needs_numba
 @pytest.mark.parametrize("panel", [CUT, CUT3])
-def test_the_masters_agree_on_the_cut_lp(monkeypatch, panel):
-    pytest.importorskip("highspy")
+def test_the_cut_root_is_one_lp_on_the_engine_and_calls_no_other_solver(monkeypatch, panel):
+    """Unit: by default the whole cut phase is one LP on the library's simplex, its cuts and columns added to the LP
+    as it stands, so that only the first solve starts from the slack basis (CLAUDE.md invariant 12); scipy's
+    ``linprog`` is not called."""
     pool, k, root = _setup(*panel)
-    got = {}
-    for name in ("linprog", "highspy"):
-        monkeypatch.setattr(oddset, "MASTER", name)
-        got[name] = oddset.cut_root(pool, k, root)
-    assert got["linprog"].lp_value == pytest.approx(got["highspy"].lp_value, rel=1e-9)
-
-
-def _tiny_highs_run(threads):
-    """Run a two-column LP in a fresh HiGHS model at the threads option ``threads``; returns its model status."""
-    import highspy
-    h = highspy.Highs()
-    h.setOptionValue("output_flag", False)
-    h.setOptionValue("threads", int(threads))
-    inf = highspy.kHighsInf
-    h.addCols(2, np.array([1.0, 2.0]), np.zeros(2), np.full(2, inf), 0, np.zeros(2, np.int32), np.zeros(0, np.int32),
-              np.zeros(0))
-    h.addRows(1, np.array([1.0]), np.array([inf]), 2, np.array([0], np.int32), np.array([0, 1], np.int32), np.ones(2))
-    h.run()
-    return h.getModelStatus()
-
-
-@pytest.fixture
-def scheduler_reset():
-    """HiGHS keeps one task scheduler a process, sized by the first run's threads option. The scheduler is reset
-    before and after, so the test neither reads nor leaves the order in which the suite ran HiGHS."""
-    highspy = pytest.importorskip("highspy")
-    if not hasattr(highspy.Highs, "resetGlobalScheduler"):  # pragma: no cover - every supported highspy has it
-        pytest.skip("this highspy cannot reset HiGHS's scheduler")
-    highspy.Highs.resetGlobalScheduler(True)
-    yield highspy
-    highspy.Highs.resetGlobalScheduler(True)
-
-
-def test_the_tiny_run_sizes_the_scheduler_and_a_run_at_another_count_is_refused(scheduler_reset):
-    """The premise of the two tests below, pinned against HiGHS itself: a run at a threads option other than the
-    scheduler's returns before any work, with no model status (Highs::run, HiGHS 1.7.2 to 1.16.1)."""
-    highspy = scheduler_reset
-    assert _tiny_highs_run(2) == highspy.HighsModelStatus.kOptimal
-    assert _tiny_highs_run(1) == highspy.HighsModelStatus.kNotset
-    assert _tiny_highs_run(0) == highspy.HighsModelStatus.kOptimal
-
-
-@pytest.mark.parametrize("panel", [CUT, CUT3])
-def test_the_highs_master_solves_after_another_model_sized_hiGHS_scheduler(monkeypatch, scheduler_reset, panel):
-    """Regression: a HiGHS model run earlier in the process at another threads option (a caller's model, or the
-    partition MIP at HiGHS's default) sized the scheduler, and the master's every run was refused, so the cut root
-    ended ``lp_failed`` and the solve went on without its cuts. The master solves the cut LP all the same, to the
-    linprog master's value."""
-    highspy = scheduler_reset
-    pool, k, root = _setup(*panel)
-    monkeypatch.setattr(oddset, "MASTER", "linprog")
-    want = oddset.cut_root(pool, k, root)
-    assert _tiny_highs_run(2) == highspy.HighsModelStatus.kOptimal
-    monkeypatch.setattr(oddset, "MASTER", "highspy")
-    rep = {}
-    got = oddset.cut_root(pool, k, root, report=rep)
-    assert rep["status"] == "raised" and got is not None
-    assert got.lp_value == pytest.approx(want.lp_value, rel=1e-9) and got.bound == pytest.approx(want.bound, rel=1e-9)
-
-
-def test_the_highs_master_asks_for_one_thread_and_releases_the_scheduler_it_sized(scheduler_reset):
-    """Unit: the master asks HiGHS for one thread (the faster option, :meth:`.oddset._HighsMaster._run`); a master
-    whose run sized the scheduler, at one thread, resets it on release, and a second release does nothing."""
-    highspy = scheduler_reset
-    pool, k, _ = _setup(*CUT)
-    m = oddset._HighsMaster(pool, 1.0, CUT[1], k)
-    assert m.h.getOptionValue("threads")[1] == 1 and m._threads == 1 and m._owns is None
-    m.solve()                                                  # no columns: no optimum, and the run sizes it
-    assert m._owns and highspy.Highs.getThreadSchedulerNumThreads() == 1
-    m.release()
-    assert highspy.Highs.getThreadSchedulerNumThreads() == 0 and not m._owns
-    assert _tiny_highs_run(2) == highspy.HighsModelStatus.kOptimal
-    m.release()
-    assert highspy.Highs.getThreadSchedulerNumThreads() == 2
-
-
-def test_a_cut_root_that_runs_first_leaves_no_scheduler_behind(monkeypatch, scheduler_reset):
-    """Regression: a cut root run first in the process sized HiGHS's scheduler at one thread and left it, so every
-    later HiGHS model in the process ran on one thread (the 22-market partition MIP 1.88 to 2.14 s against 1.63 to
-    1.73 s at HiGHS's default of four) and one asking for more threads was refused. It leaves none, and a later
-    model sizes the scheduler as if the cuts had not run."""
-    highspy = scheduler_reset
-    pool, k, root = _setup(*CUT)
-    monkeypatch.setattr(oddset, "MASTER", "highspy")
-    assert oddset.cut_root(pool, k, root) is not None
-    assert highspy.Highs.getThreadSchedulerNumThreads() == 0
-    assert _tiny_highs_run(2) == highspy.HighsModelStatus.kOptimal
-
-
-@pytest.mark.parametrize("first", [1, 2])
-def test_a_master_made_before_another_model_ran_leaves_that_models_scheduler(scheduler_reset, first):
-    """Edge: whether the master sized the scheduler is decided at its first run, not when it was made: a model run
-    in between sized it, so the master does not own it and its release leaves it."""
-    highspy = scheduler_reset
-    pool, k, _ = _setup(*CUT)
-    m = oddset._HighsMaster(pool, 1.0, CUT[1], k)
-    assert _tiny_highs_run(first) == highspy.HighsModelStatus.kOptimal
-    m.solve()
-    m.release()
-    assert m._owns is False and highspy.Highs.getThreadSchedulerNumThreads() == first
-
-
-@pytest.mark.parametrize("first", [1, 2])
-def test_a_cut_root_leaves_a_scheduler_another_model_sized(monkeypatch, scheduler_reset, first):
-    """Unit: a scheduler another model sized, at one thread or at more, is the caller's, and the cut root leaves
-    it as it found it."""
-    highspy = scheduler_reset
-    assert _tiny_highs_run(first) == highspy.HighsModelStatus.kOptimal
-    pool, k, root = _setup(*CUT)
-    monkeypatch.setattr(oddset, "MASTER", "highspy")
-    assert oddset.cut_root(pool, k, root) is not None
-    assert highspy.Highs.getThreadSchedulerNumThreads() == first
-
-
-def test_the_highs_master_keeps_the_adopted_option_for_its_later_runs(monkeypatch, scheduler_reset):
-    """Unit: a master refused once takes the scheduler as it is and keeps threads 0 for every later run, so it is
-    refused at most once (one run more than a master at a scheduler of its own)."""
-    highspy = scheduler_reset
-    assert _tiny_highs_run(2) == highspy.HighsModelStatus.kOptimal
-    pool, k, root = _setup(*CUT)
-    made, runs = [], []
-    real_new, real_run = oddset._new_master, highspy.Highs.run
-
-    def new(*a):
-        made.append(real_new(*a))
-        return made[-1]
-
-    def run(self):
-        runs.append(self.getOptionValue("threads")[1])  # highspy returns (status, value)
-        return real_run(self)
-    monkeypatch.setattr(oddset, "_new_master", new)
-    monkeypatch.setattr(highspy.Highs, "run", run)
-    monkeypatch.setattr(oddset, "MASTER", "highspy")
+    made = _recording(monkeypatch)
+    _refuse_scipy(monkeypatch)
     c = oddset.cut_root(pool, k, root)
-    assert c is not None and len(made) == 1 and made[0]._threads == 0
-    assert runs[:2] == [1, 0] and all(t == 0 for t in runs[1:]) and c.rounds + 1 <= len(runs)
+    assert c is not None and len(made) == 1
+    lp = made[0]
+    assert lp.kwargs == dict(verbose=False, name="cut LP")
+    assert len(lp.results) == c.rounds and lp.rows.shape[0] == c.cuts
+    assert [r.cold for r in lp.results] == [True] + [False] * (c.rounds - 1)
+    assert all(r.status == "optimal" for r in lp.results)
 
 
-@settings(max_examples=12, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(first=st.sampled_from([None, 0, 1, 2, 3, 4]), runs=st.integers(min_value=1, max_value=3))
-def test_property_the_cut_root_is_the_same_whatever_sized_hiGHS_scheduler_before_it(monkeypatch, scheduler_reset,
-                                                                                    first, runs):
-    """Property: the cut root's status and bound do not depend on HiGHS's scheduler, whether no model ran before it
-    (``None``) or one ran at threads option ``first``, and stay so over ``runs`` cut roots in a row; each leaves
-    the scheduler as it found it."""
-    highspy = scheduler_reset
-    highspy.Highs.resetGlobalScheduler(True)
+def test_without_numba_the_scipy_master_solves_the_cut_lp(monkeypatch):
+    """Edge: without numba the engine would run as plain Python, so the cut LP stays on scipy's master: no engine LP
+    is made, and the bound is a valid one above the root's."""
     pool, k, root = _setup(*CUT)
-    monkeypatch.setattr(oddset, "MASTER", "linprog")
-    want = oddset.cut_root(pool, k, root)
-    if first is not None:
-        assert _tiny_highs_run(first) == highspy.HighsModelStatus.kOptimal
-    before = highspy.Highs.getThreadSchedulerNumThreads()
-    monkeypatch.setattr(oddset, "MASTER", "highspy")
-    for _ in range(runs):
-        rep = {}
-        got = oddset.cut_root(pool, k, root, report=rep)
-        assert rep["status"] == "raised" and got.bound == pytest.approx(want.bound, rel=1e-9)
-        assert highspy.Highs.getThreadSchedulerNumThreads() == before
+    made = _recording(monkeypatch)
+    monkeypatch.setattr(columns, "_NUMBA", False)
+    c = oddset.cut_root(pool, k, root)
+    assert not made
+    assert c is not None and root.bound < c.bound <= _opt(pool, CUT[1], k)
+
+
+def test_the_cut_module_holds_no_highs_model():
+    """The cut LP has no HiGHS model of its own: nothing here sizes HiGHS's thread scheduler, which a model of the
+    cut phase once sized at one thread for the whole process."""
+    assert not hasattr(oddset, "highspy") and not hasattr(oddset, "_HighsMaster")
+
+
+def _same_program(panel):
+    """The two masters holding one program: the root's columns and the odd sets of its point, columns and cuts
+    added in turn, so that columns precede cuts and follow them."""
+    pool, k, root = _setup(*panel)
+    n = panel[1]
+    cols = np.asarray(root.master_columns, dtype=np.int64)
+    sets = oddset.odd_sets(root.primal_members, n)
+    assert cols.size > 3 and sets.shape[0] >= 1
+    masters = [oddset._LinprogMaster(pool, 1.0, n, k), oddset._CoverMaster(pool, 1.0, n, k)]
+    for M in masters:
+        M.add_cols(cols[:3])
+        M.add_cuts(sets[:1])
+        M.add_cols(cols[3:])
+        M.add_cuts(sets[1:])
+    return pool, k, n, cols, sets, masters
+
+
+@needs_numba
+@pytest.mark.parametrize("panel", [CUT, CUT3])
+def test_the_cover_master_solves_the_program_scipy_solves(panel):
+    """Unit: on one program the engine's value is scipy's (scipy the oracle); its point covers each market once
+    with at least k groups and satisfies each cut; its multipliers have the right signs and give the value back
+    (strong duality), so they are the program's duals and not another's."""
+    pool, k, n, cols, sets, (reference, M) = _same_program(panel)
+    want = reference.solve()
+    pi, sigma, mu, value, x = M.solve()
+    assert value == pytest.approx(want[3], rel=1e-9)
+    mem = pool.members[cols]
+    cover_ = np.zeros(n)
+    for j, row in enumerate(mem):
+        cover_[row[row >= 0]] += x[j]
+    par = oddset.parities(oddset.group_words(mem, n), sets).astype(float)
+    assert x.shape == (cols.size,) and (x >= -1e-9).all() and (x <= 1 + 1e-9).all()
+    assert np.allclose(cover_, 1.0, atol=1e-8) and x.sum() >= k - 1e-8 and (par @ x >= 1 - 1e-8).all()
+    assert pi.shape == (n,) and mu.shape == (sets.shape[0],) and sigma >= 0.0 and (mu >= 0.0).all()
+    rc = pool.cost[cols] - np.array([pi[row[row >= 0]].sum() for row in mem]) - sigma - par.T @ mu
+    dual = pi.sum() + sigma * k + mu.sum() + np.minimum(rc, 0.0).sum()
+    assert dual == pytest.approx(value, rel=1e-9, abs=1e-9)
+
+
+@needs_numba
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10**6), n=st.integers(4, 9), Q=st.integers(1, 3),
+       ops=st.lists(st.tuples(st.booleans(), st.integers(1, 6)), min_size=1, max_size=6))
+def test_property_the_cover_master_has_scipys_value_after_any_sequence_of_additions(seed, n, Q, ops):
+    """Property: from a design's columns, after every step of any sequence of column additions and cuts of odd
+    sets (which every design satisfies, so the program stays feasible), the engine's LP, continued from the basis
+    its last solve ended at, has the value scipy finds from nothing, and multipliers of the right signs."""
+    if not columns.feasible(n, Q, 1):
+        return
+    pool = columns.score_columns(np.arange(n), _panel(seed, n, 8), Q)
+    k = columns.min_groups(n, Q, 1)
+    rng = np.random.default_rng(seed)
+    design = np.array([columns.column_index(g, n) for g in columns.seed_partition(n)], dtype=np.int64)
+    masters = [oddset._LinprogMaster(pool, 1.0, n, k), oddset._CoverMaster(pool, 1.0, n, k)]
+    for M in masters:
+        M.add_cols(design)
+    for is_cols, m in ops:
+        new = rng.choice(pool.cost.size, size=m) if is_cols else _random_sets(rng, n, m)
+        for M in masters:
+            (M.add_cols if is_cols else M.add_cuts)(new)
+        want, got = (M.solve() for M in masters)
+        assert want is not None and got is not None
+        assert got[3] == pytest.approx(want[3], rel=1e-8, abs=1e-8)
+        assert got[1] >= 0.0 and (got[2] >= 0.0).all() and got[2].shape == (masters[1].sets.shape[0],)
 
 
 # --- unit: the lazy holder ----------------------------------------------------------------------------------------
@@ -1529,7 +1526,66 @@ def test_the_cut_phase_is_silent_by_default_and_logs_each_round_with_verbose(cap
     assert any(line.startswith("odd-set cuts: bound") for line in lines)
 
 
+def _cut_lp_lines(caplog):
+    """The cut LP's iteration lines: the engine's logger, the LP's name first."""
+    return [r for r in caplog.records if r.name == ENGINE and r.getMessage().startswith("cut LP: ")
+            and (" primal it " in r.getMessage() or " dual it " in r.getMessage())]
+
+
+@needs_numba
+def test_the_cut_lp_logs_one_line_an_iteration_with_verbose_and_nothing_without(monkeypatch, caplog):
+    """Off, the cut root emits nothing through any of the library's loggers; on, the cut LP logs one INFO line an
+    iteration through the engine's logger while it runs, as many lines as the iterations its solves report
+    (CLAUDE.md invariant 10). The log changes nothing the cut root returns."""
+    pool, k, root = _setup(*CUT)
+    made = _recording(monkeypatch)
+    with caplog.at_level(logging.DEBUG):
+        quiet = oddset.cut_root(pool, k, root)
+    assert quiet is not None and not [r for r in caplog.records if r.name.startswith("mlsynth")]
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        loud = oddset.cut_root(pool, k, root, verbose=True)
+    assert [m.kwargs for m in made] == [dict(verbose=False, name="cut LP"), dict(verbose=True, name="cut LP")]
+    lines = _cut_lp_lines(caplog)
+    iterations = sum(r.iterations for r in made[1].results)
+    assert iterations > 0 and len(lines) == iterations
+    assert all(r.levelno == logging.INFO for r in lines)
+    assert (loud.bound, loud.cuts, loud.rounds, loud.lp_value) == (quiet.bound, quiet.cuts, quiet.rounds, quiet.lp_value)
+
+
+@needs_numba
+def test_the_exact_solve_passes_verbose_to_the_cut_lp(caplog):
+    """With ``verbose`` the exact solve's log holds the cut LP's iteration lines; without it, nothing."""
+    n, Q = CUT[1], CUT[2]
+    Y = _panel(CUT[0], n)
+    with caplog.at_level(logging.INFO):
+        columns.solve_exact(np.arange(n), Y, Q, verbose=True)
+    assert _cut_lp_lines(caplog)
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG):
+        columns.solve_exact(np.arange(n), Y, Q)
+    assert not [r for r in caplog.records if r.name.startswith("mlsynth")]
+
+
+@needs_numba
+def test_the_holder_passes_verbose_to_the_cut_lp(monkeypatch):
+    pool, k, root = _setup(*CUT)
+    made = _recording(monkeypatch)
+    assert oddset.LazyCuts(pool, k, root, verbose=True).at() is not None
+    assert oddset.LazyCuts(pool, k, root).at() is not None
+    assert [m.kwargs["verbose"] for m in made] == [True, False]
+
+
 # --- failure -----------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("bad", [1, 0, "yes", None, 1.0])
+def test_the_cut_root_and_its_holder_refuse_a_verbose_that_is_not_a_bool(bad):
+    pool, k, root = _setup(*CUT)
+    with pytest.raises(MlsynthConfigError, match="verbose"):
+        oddset.cut_root(pool, k, root, verbose=bad)
+    with pytest.raises(MlsynthConfigError, match="verbose"):
+        oddset.LazyCuts(pool, k, root, verbose=bad)
+
 
 @pytest.mark.parametrize("bad", [1, 0, "yes", None, 1.0])
 def test_solve_exact_refuses_odd_set_cuts_that_is_not_a_bool(bad):
@@ -1561,63 +1617,58 @@ def test_a_root_without_its_lp_point_separates_nothing():
 
 # --- the masters' failure paths -----------------------------------------------------------------------------------
 
-class _Statuses:
-    """A HiGHS model whose runs end in the given statuses in turn (the last repeated), recording each run's presolve
-    option; everything else is the real model's. Its statuses hide a run HiGHS refused for the scheduler's size,
-    so the tests that use it start from a scheduler of their own (``scheduler_reset``)."""
-
-    def __init__(self, h, statuses):
-        self._h, self._statuses, self.runs, self.presolve = h, list(statuses), 0, []
-
-    def option(self, name):
-        v = self._h.getOptionValue(name)              # (status, value) in recent highspy, the value in older ones
-        return v[1] if isinstance(v, tuple) else v
-
-    def run(self):
-        self.presolve.append(self.option("presolve"))
-        self.runs += 1
-        return self._h.run()
-
-    def getModelStatus(self):
-        import highspy
-        s = self._statuses[min(self.runs, len(self._statuses)) - 1]
-        return highspy.HighsModelStatus.kOptimal if s == "optimal" else highspy.HighsModelStatus.kInfeasible
-
-    def __getattr__(self, name):
-        return getattr(self._h, name)
-
-
-def _highs_master():
+def _cover_master():
     pool, k, root = _setup(*CUT)
     n = int(pool.unit_indices.size)
-    M = oddset._HighsMaster(pool, 1.0, n, k)
+    M = oddset._CoverMaster(pool, 1.0, n, k)
     M.add_cols(np.asarray(root.master_columns, dtype=np.int64))
     return M
 
 
-@pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
-def test_the_highs_master_retries_from_scratch_and_then_with_presolve_before_it_gives_up(scheduler_reset):
-    """Failure: a model that never ends optimal is run three times, the third with presolve on, presolve is off
-    again afterwards, and the solve returns None (the cut root then reports ``lp_failed``)."""
-    M = _highs_master()
-    M.h = fake = _Statuses(M.h, ["infeasible"])
+@needs_numba
+@pytest.mark.parametrize("status", ["infeasible", "iteration_limit", "cutoff"])
+def test_the_cover_master_returns_none_when_the_lp_reaches_no_optimum(monkeypatch, status):
+    """Failure: an LP that stops anywhere but at an optimum is reported as no solution, and its multipliers are not
+    read as duals (the cut root then ends at the last duals, or reports ``lp_failed``)."""
+    M = _cover_master()
+    assert M.solve() is not None
+    real = M.lp.solve
+    monkeypatch.setattr(M.lp, "solve", lambda **kw: dataclasses.replace(real(**kw), status=status))
     assert M.solve() is None
-    assert fake.runs == 3 and fake.presolve == ["off", "off", "on"]
-    assert fake.option("presolve") == "off"
 
 
-@pytest.mark.parametrize("statuses, runs", [(["infeasible", "optimal"], 2), (["infeasible", "infeasible", "optimal"], 3)])
-@pytest.mark.skipif(not _HIGHSPY, reason="highspy not installed")
-def test_the_highs_master_returns_the_retry_that_ends_optimal(scheduler_reset, statuses, runs):
-    """Edge: a run that fails once (or twice) and then ends optimal returns that run's duals and value, the same as
-    a master that never failed."""
-    good = _highs_master().solve()
-    M = _highs_master()
-    M.h = fake = _Statuses(M.h, statuses)
-    got = M.solve()
-    assert fake.runs == runs and got is not None
-    assert got[3] == pytest.approx(good[3], rel=1e-12)
-    assert np.allclose(got[0], good[0])
+@needs_numba
+def test_the_cover_master_returns_none_on_a_cut_no_column_meets():
+    """Failure: over one design's groups, the row of a set that is one whole group of even size holds no column
+    (that group meets the set evenly and every other group not at all), so the LP is infeasible: the engine says
+    so, and the master returns None."""
+    pool, k, _ = _setup(*CUT)
+    n = CUT[1]
+    design = np.array([columns.column_index(g, n) for g in columns.seed_partition(n)], dtype=np.int64)
+    M = oddset._CoverMaster(pool, 1.0, n, k)
+    M.add_cols(design)
+    assert M.solve() is not None
+    group = [int(u) for u in pool.members[design[0]] if u >= 0]
+    assert len(group) % 2 == 0
+    M.add_cuts(np.array([[sum(1 << u for u in group)]], dtype=np.uint64))
+    assert M.solve() is None
+    assert M.lp.solve().status == "infeasible"
+
+
+@needs_numba
+def test_a_cut_lp_the_engine_cannot_solve_gives_no_cut_root(monkeypatch):
+    """Failure: an engine LP that is infeasible at its first solve leaves the cut root with no duals, and the
+    holder reports ``lp_failed``, not a bound."""
+    pool, k, root = _setup(*CUT)
+
+    class Infeasible(CoverLP):
+        def solve(self, **kw):
+            return dataclasses.replace(super().solve(**kw), status="infeasible")
+
+    monkeypatch.setattr(oddset, "CoverLP", Infeasible)
+    holder = oddset.LazyCuts(pool, k, root)
+    assert holder.at() is None
+    assert holder.report()["odd_set_status"] == "lp_failed"
 
 
 def test_the_linprog_master_returns_none_when_linprog_finds_no_optimum(monkeypatch):

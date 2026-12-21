@@ -3317,7 +3317,9 @@ def solve_exact(
     to stderr when no handler is configured (CLAUDE.md invariant 10): a line as each stage ends (the scoring, the
     root LP, the quick and window searches, POPMUSIC, the proof, the certificate, each MIP) and one for the result,
     and while a search runs, a line of its counters every ``LOG_INTERVAL`` seconds (:class:`_Watch`), read from
-    ``progress`` or from an array of its own. The log changes nothing the solve returns."""
+    ``progress`` or from an array of its own. The root LP and the odd-set cut program log one line an iteration of
+    their simplex through its own logger (:mod:`mlsynth.utils.solvers.cover_simplex`), each line beginning with the
+    LP's name (``root LP``, ``cut LP``). The log changes nothing the solve returns."""
     if search_node_limit is None:
         search_node_limit = cover.SEARCH_NODE_LIMIT
     if isinstance(search_node_limit, bool) or not isinstance(search_node_limit, (int, np.integer)) \
@@ -3410,7 +3412,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
     L, rc = root.bound, root.reduced_costs               # rigorous lower bounds
     say("root LP: bound %.10g, LP value %.10g, %d rounds, %.2f s", L, root.lp_value, root.rounds, lp_seconds)
     # the odd-set cuts, formed at the first stage that asks (oddset.LazyCuts); the MIP window reads the root alone
-    cuts = oddset.LazyCuts(pool, k, root, log=say if watch is not None else None) if odd_set_cuts else None
+    cuts = (oddset.LazyCuts(pool, k, root, log=say if watch is not None else None, verbose=watch is not None)
+            if odd_set_cuts else None)
 
     def cut_at(z_up, rows):
         """The cut root at the incumbent z_up with rows ``rows``, or None (no cuts, or an ask above its scope)."""

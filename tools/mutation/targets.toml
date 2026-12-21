@@ -39055,42 +39055,6 @@ timeout = 900.0
   models = "the count of leading zeros in place of trailing zeros, so the walk over a parity word reads the cut 63 - c for cut c and subtracts the wrong duals"
 
   [[target.mutant]]
-  id = "the-master-never-takes-the-scheduler"
-  find = "        if (self._threads == 1 and status == highspy.HighsStatus.kError\n"
-  replace = "        if (self._threads == 2 and status == highspy.HighsStatus.kError\n"
-  models = "the HiGHS master never takes a scheduler another model sized, so after a caller's model or the partition MIP ran HiGHS at another threads option every run of the master is refused and the cut root ends lp_failed"
-
-  [[target.mutant]]
-  id = "the-master-retries-at-the-refused-option"
-  find = "            self.h.setOptionValue(\"threads\", 0)\n"
-  replace = "            pass\n"
-  models = "the master runs again after HiGHS refuses it but at the same threads option, so the retry is refused too"
-
-  [[target.mutant]]
-  id = "the-master-asks-for-the-default-threads"
-  find = "        h.setOptionValue(\"threads\", 1)\n        self._threads, self._owns = 1, None\n"
-  replace = "        h.setOptionValue(\"threads\", 0)\n        self._threads, self._owns = 1, None\n"
-  models = "the master leaves HiGHS's threads option at its default 0, slower on the easy fits and sizing a fresh scheduler at the machine's count"
-
-  [[target.mutant]]
-  id = "the-cut-root-keeps-the-scheduler-it-sized"
-  find = "    M.release()\n"
-  replace = "    pass\n"
-  models = "the cut root never releases its master, so a scheduler of one thread its first run sized stays for the process and every later HiGHS model runs on it, or is refused at another count"
-
-  [[target.mutant]]
-  id = "the-master-claims-a-scheduler-it-found"
-  find = "            self._owns = count is not None and count() == 0\n"
-  replace = "            self._owns = count is not None\n"
-  models = "the master takes a scheduler another model sized for its own and resets it on release, out from under the caller"
-
-  [[target.mutant]]
-  id = "the-ownership-is-read-at-every-run"
-  find = "        if self._owns is None:\n"
-  replace = "        if True:\n"
-  models = "whether the master sized the scheduler is read again before every run, so after its first run it reads the scheduler it made as another's and never resets it"
-
-  [[target.mutant]]
   id = "the-skip-words-are-a-copy"
   find = "    return skip[:skip.size - skip.size % 8].view(np.uint64)\n"
   replace = "    return skip[:skip.size - skip.size % 8].view(np.uint64).copy()\n"
@@ -39136,13 +39100,91 @@ timeout = 900.0
   id = "the-master-keeps-only-the-last-words"
   find = "            self._words = [np.concatenate(self._words)]\n"
   replace = "            self._words = [self._words[-1]]\n"
-  models = "the HiGHS master's kept group words cut to the last block when the blocks are joined, so a cut added later reads the parities of the last columns alone and its row is wrong for the others"
+  models = "the master's kept group words cut to the last block when the blocks are joined, so a cut added later reads the parities of the last columns alone and its row is wrong for the others"
 
   [[target.mutant]]
   id = "the-cut-words-shift-by-the-cut"
   find = "    placed = bit << (np.arange(count) & 63).astype(np.uint64)[:, None]\n"
   replace = "    placed = bit << np.arange(count).astype(np.uint64)[:, None]\n"
   models = "a cut past the 64th shifted by its index, not by its place in its word, so its bit falls out of the word and no group meets it"
+
+  [[target.mutant]]
+  id = "the-columns-after-a-cut-are-left-out-of-its-row"
+  find = "            side = parities(gw, self.sets).astype(float)\n"
+  replace = "            side = np.zeros((K, mem.shape[0]))\n"
+  models = "columns priced in after a cut enter the LP with zeros in the cut rows, so a cut's row misses the later groups that meet its set oddly and the LP's value is no lower bound on the designs that use them"
+
+  [[target.mutant]]
+  id = "the-cut-rows-have-no-right-hand-side"
+  find = "        self.lp.add_rows(par.astype(float), np.ones(sets.shape[0]), np.full(sets.shape[0], np.inf))\n"
+  replace = "        self.lp.add_rows(par.astype(float), np.zeros(sets.shape[0]), np.full(sets.shape[0], np.inf))\n"
+  models = "the cut rows entered as at least 0, which every point satisfies, so the cut phase solves the root LP again and raises nothing"
+
+  [[target.mutant]]
+  id = "the-cut-rows-are-equalities"
+  find = "        self.lp.add_rows(par.astype(float), np.ones(sets.shape[0]), np.full(sets.shape[0], np.inf))\n"
+  replace = "        self.lp.add_rows(par.astype(float), np.ones(sets.shape[0]), np.ones(sets.shape[0]))\n"
+  models = "the cut rows entered as equal to 1, while a design may meet an odd set oddly in three groups: the LP excludes designs and its bound can pass the optimum"
+
+  [[target.mutant]]
+  id = "a-stopped-lp-is-read-as-an-optimum"
+  find = "        if res.status != \"optimal\":\n"
+  replace = "        if res.status == \"cutoff\":\n"
+  models = "the multipliers of an LP that stopped infeasible or at its iteration limit returned as the cut LP's duals, where the master is to report no solution"
+
+  [[target.mutant]]
+  id = "the-cut-lp-is-never-verbose"
+  find = "verbose=bool(verbose), name=\"cut LP\")\n"
+  replace = "verbose=False, name=\"cut LP\")\n"
+  models = "the cut LP made silent whatever the caller asked, so verbose shows the phase's rounds and none of its LP's iterations"
+
+  [[target.mutant]]
+  id = "the-cut-lp-logs-under-the-root-lps-name"
+  find = "verbose=bool(verbose), name=\"cut LP\")\n"
+  replace = "verbose=bool(verbose), name=\"root LP\")\n"
+  models = "the cut LP's iteration lines start with the root LP's name, so a reader of the log cannot tell the two LPs' iterations apart"
+
+  [[target.mutant]]
+  id = "the-engine-master-is-never-chosen"
+  find = "    if MASTER == \"cover\" and columns._NUMBA:\n"
+  replace = "    if MASTER == \"cover\" and not columns._NUMBA:\n"
+  models = "the cut LP left on scipy's master with numba installed, each solve from nothing, and the engine run as plain Python without it"
+
+  [[target.mutant]]
+  id = "the-engine-master-runs-without-numba"
+  find = "    if MASTER == \"cover\" and columns._NUMBA:\n"
+  replace = "    if MASTER == \"cover\":\n"
+  models = "the engine chosen where it is not compiled, so without numba the cut LP's simplex runs as plain Python"
+
+  [[target.mutant]]
+  id = "the-master-is-not-told-of-verbose"
+  find = "    M = _new_master(pool, scale, n, k, bool(verbose))\n"
+  replace = "    M = _new_master(pool, scale, n, k)\n"
+  models = "the cut root drops verbose before making its master, so the cut LP never logs"
+
+  [[target.mutant]]
+  id = "the-holder-drops-verbose"
+  find = "                                  verbose=self._verbose)\n"
+  replace = "                                  verbose=False)\n"
+  models = "the holder forms its cut root silent whatever it was told, so the exact solve's verbose never reaches the cut LP"
+
+  [[target.mutant]]
+  id = "the-cut-lps-costs-are-not-scaled"
+  find = "        self.lp.add_columns(mem, self.pool.cost[new] * self.scale, side=side)\n"
+  replace = "        self.lp.add_columns(mem, self.pool.cost[new], side=side)\n"
+  models = "the cut LP solved in the costs' own units while its duals are read as scaled, so the bound is formed from multipliers off by the scale"
+
+  [[target.mutant]]
+  id = "the-cut-root-takes-a-verbose-that-is-not-a-bool"
+  find = "        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    t0 = time.perf_counter()\n"
+  replace = "        verbose = bool(verbose)\n    t0 = time.perf_counter()\n"
+  models = "a verbose of 1 or of a string read as on, where the cut root is to refuse what is not a bool"
+
+  [[target.mutant]]
+  id = "the-holder-takes-a-verbose-that-is-not-a-bool"
+  find = "            raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n        self._pool"
+  replace = "            verbose = bool(verbose)\n        self._pool"
+  models = "the holder accepts a verbose that is not a bool and fails only at its first ask, in the middle of a solve"
 
 [[target]]
 name = "pangeo-oddset-wiring"
@@ -39194,8 +39236,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-off-switch-is-ignored"
-  find = "    cuts = oddset.LazyCuts(pool, k, root, log=say if watch is not None else None) if odd_set_cuts else None\n"
-  replace = "    cuts = oddset.LazyCuts(pool, k, root, log=say if watch is not None else None)\n"
+  find = "    cuts = (oddset.LazyCuts(pool, k, root, log=say if watch is not None else None, verbose=watch is not None)\n            if odd_set_cuts else None)\n"
+  replace = "    cuts = (oddset.LazyCuts(pool, k, root, log=say if watch is not None else None, verbose=watch is not None)\n            if True else None)\n"
   models = "odd_set_cuts=False ignored, so the off switch no longer reproduces the root LP's filter alone"
 
   [[target.mutant]]
@@ -39209,6 +39251,12 @@ timeout = 900.0
   find = "        made = cuts.at()\n        if made is None:\n            return None\n        cuts.start = \"reranked\"\n"
   replace = "        made = cuts.at()\n        cuts.start = \"reranked\"\n        if made is None:\n            return None\n"
   models = "a start reported as reranked by the cuts' filter when no cut root formed and the start search ran on the root LP alone"
+
+  [[target.mutant]]
+  id = "the-exact-solve-keeps-verbose-from-the-cuts"
+  find = "verbose=watch is not None)\n            if odd_set_cuts else None)\n"
+  replace = "verbose=False)\n            if odd_set_cuts else None)\n"
+  models = "the exact solve's verbose reaches the root LP and not the cut LP, so the log shows the cut phase's rounds with no iteration of its LP"
 
 [[target]]
 name = "pangeo-oddset-start"

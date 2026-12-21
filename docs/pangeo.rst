@@ -355,7 +355,8 @@ certify rounds, each MIP) and, every two seconds while a search runs, its
 nodes, its rate, its incumbent and its depth. The root LP also logs a line
 for each round of its column generation and a line for each iteration of its
 simplex (the iteration, the objective or the dual bound, the step, the
-entering and leaving variables and the pivot).
+entering and leaving variables and the pivot). The odd-set cut program logs
+its simplex iterations in the same form, under the name ``cut LP``.
 
 The search scores every admissible pair before it starts, so an arm with more
 admissible pairs than it can hold (``columns.MAX_COLUMNS``, 20 million: past
@@ -940,8 +941,15 @@ therefore reaches the optimum of :eq:`mip` in three steps
    returned designs 0.03% and 0.41% cheaper. On the other 30 fits the
    designs were the same and the solves took 5.85 s against 7.33 s with the
    cuts off, in one process; where cuts form at :math:`Q=2` the phase itself
-   costs 1.4 to 8.6 ms of a solve of 30 to 60 ms, 40% to 50% of it in
-   HiGHS's solves of the cut program. On the six
+   costs 1.3 to 9.5 ms of a solve of 20 to 390 ms, 19% to 48% of it in
+   the solves of the cut program. That program is solved as the root's is,
+   on the library's own simplex, as one LP kept through the phase: a cut is
+   a row added to the LP as it stands, after which the dual iteration
+   continues from the basis the last solve ended at, and the groups priced
+   in are columns added to it, after which the primal iteration does. On
+   the 30 fits the phase took 0.83 of its time under one HiGHS model
+   started from its last basis the same way, and the program's solves 0.60,
+   with the same optimum on every fit. On the six
    trajectory panels at :math:`Q=2` (the four 32-geo GeoLift windows and
    seasonal panels of 40 and 60 geos) the cuts closed 3% to 37% of the gap
    between the root bound and the optimum, at a phase of 4 to 18 ms; the
