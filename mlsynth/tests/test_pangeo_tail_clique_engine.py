@@ -23,7 +23,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 import scipy.sparse as sp
-from hypothesis import HealthCheck, assume, given, settings, strategies as st
+from hypothesis import HealthCheck, assume, example, given, settings, strategies as st
 from scipy.optimize import linprog
 
 from mlsynth.exceptions import MlsynthConfigError, MlsynthEstimationError
@@ -768,11 +768,15 @@ def test_without_numba_a_scipy_clique_lp_with_no_optimum_ends_the_rounds(monkeyp
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10**6), n=st.integers(4, 12), Q=st.integers(1, 3), share=st.floats(0.5, 1.0),
        rounds=st.integers(0, 4), levels=st.sampled_from([0.0, 5.0, 1e6]), numba=st.booleans())
+@example(seed=45, n=4, Q=1, share=0.5, rounds=0, levels=0.0, numba=False)       # none of the six groups is kept
+@example(seed=45, n=4, Q=1, share=0.5, rounds=3, levels=0.0, numba=True)
 def test_property_the_cliques_are_valid_and_tighten_the_lp(seed, n, Q, share, rounds, levels, numba):
     """Property: over arms, subsets of the groups, round limits and panel levels, with the engine and without it,
     every clique returned is a set of two or more kept groups that meet pairwise, no clique is returned twice,
     and the LP with the cliques (scipy, from nothing) is at least the LP without them and at most the cost of
-    every design by the kept groups; where the cliques leave that LP no point, the kept groups hold no design."""
+    every design by the kept groups; where the cliques leave that LP no point, the kept groups hold no design.
+    A subset that keeps no group has no clique and no design, and no LP to compare: scipy refuses a program with
+    no variable, and the rounds return before they build one."""
     assume(columns.feasible(n, Q, 1))
     pool, k = _arm(seed, n, Q, levels=levels)
     keep = np.flatnonzero(np.random.default_rng(seed).random(len(pool)) < share)
@@ -784,6 +788,9 @@ def test_property_the_cliques_are_valid_and_tighten_the_lp(seed, n, Q, share, ro
         columns._NUMBA = saved
     if rounds == 0 or keep.size == 0:
         assert cliques == ()
+    if keep.size == 0:
+        assert not _by_count(pool.members[keep], pool.cost[keep], n)
+        return
     kept = set(keep.tolist())
     keys = [tuple(K.tolist()) for K in cliques]
     assert len(set(keys)) == len(keys)
