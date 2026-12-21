@@ -1172,6 +1172,71 @@ def test_the_kernels_run_uncompiled_to_the_same_numbers(monkeypatch):
     assert run() == compiled
 
 
+# ---------------------------------------------------------------- the driver
+
+def _driver_args(ints):
+    """The driver's arguments with ``ints`` in place and nothing else: the scripted iterations read nothing."""
+    return (0, 0, 0, 0) + (None,) * 19 + (ints, None, None, None)
+
+
+def _scripted(monkeypatch, ints, codes):
+    """Replace both iterations by fakes that return the next of ``codes`` and record which ran, with the mode and
+    the entry flag it was called under."""
+    calls, left = [], list(codes)
+
+    def fake(name):
+        def run(*args):
+            calls.append((name, int(ints[cs.I_MODE]), int(ints[cs.I_ENTRY])))
+            return left.pop(0)
+        return run
+
+    monkeypatch.setattr(cs, "_primal", fake("primal"))
+    monkeypatch.setattr(cs, "_dual", fake("dual"))
+    return calls
+
+
+def test_the_driver_is_a_python_loop():
+    """Unit: the loop that hands over between the two iterations is plain Python, and every kernel it calls is
+    compiled. Compiled, the loop linked both iterations into one more library and added 2 s to the first solve on
+    a machine for nothing at run time (one call a solve either way)."""
+    assert "_iterate" not in cs.KERNELS
+    assert not hasattr(cs._iterate, "py_func")
+    if cs._NUMBA:  # pragma: no branch - the suite runs with numba installed
+        assert all(hasattr(getattr(cs, name), "py_func") for name in cs.KERNELS)
+
+
+@pytest.mark.parametrize("mode,name", [(0, "primal"), (1, "dual")])
+def test_the_driver_runs_the_iteration_the_mode_names(monkeypatch, mode, name):
+    """Unit: mode 0 runs the primal iteration and mode 1 the dual, once, and its code is returned."""
+    ints = np.zeros(cs._NI, dtype=np.int64)
+    ints[cs.I_MODE] = mode
+    calls = _scripted(monkeypatch, ints, [cs._CUTOFF])
+    assert cs._iterate(*_driver_args(ints)) == cs._CUTOFF
+    assert calls == [(name, mode, 0)]
+    assert ints[cs.I_SWITCH] == 0 and ints[cs.I_MODE] == mode
+
+
+def test_the_driver_hands_over_when_an_iteration_asks(monkeypatch):
+    """Unit: an iteration that asks for the other gets it, entered afresh (the entry flag set), and each
+    hand-over is counted."""
+    ints = np.zeros(cs._NI, dtype=np.int64)
+    ints[cs.I_MODE] = 1
+    calls = _scripted(monkeypatch, ints, [cs._SWITCH, cs._SWITCH, cs._INFEASIBLE])
+    assert cs._iterate(*_driver_args(ints)) == cs._INFEASIBLE
+    assert calls == [("dual", 1, 0), ("primal", 0, 1), ("dual", 1, 1)]
+    assert ints[cs.I_SWITCH] == 2
+
+
+def test_the_driver_gives_up_after_max_switches(monkeypatch):
+    """Edge: two iterations that keep handing over to each other end as trouble after ``MAX_SWITCHES``
+    hand-overs, not in a loop."""
+    ints = np.zeros(cs._NI, dtype=np.int64)
+    calls = _scripted(monkeypatch, ints, [cs._SWITCH] * (cs.MAX_SWITCHES + 5))
+    assert cs._iterate(*_driver_args(ints)) == cs._TROUBLE
+    assert [c[0] for c in calls] == ["primal", "dual"] * (cs.MAX_SWITCHES // 2) + ["primal"]
+    assert ints[cs.I_SWITCH] == cs.MAX_SWITCHES + 1
+
+
 # ---------------------------------------------------------------- exact arithmetic (invariant 9)
 
 def _exact_basis_check(model, basis):
