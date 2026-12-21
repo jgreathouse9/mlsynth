@@ -496,8 +496,10 @@ def solve_streamed(
     counters every ``columns.LOG_INTERVAL`` seconds from the exact path's watch thread (:class:`.columns._Watch`,
     through :mod:`.columns`' logger), naming its stage: the quick search, the proof search, POPMUSIC (whose counters
     are a subproblem tree's) and the certificate. The counters are read from ``progress``, or from an array of the
-    solve's own. A ``verbose`` that is not a bool raises :class:`~mlsynth.exceptions.MlsynthConfigError`. The log
-    changes nothing the solve returns (CLAUDE.md invariant 10)."""
+    solve's own. The proof's count split logs one line an iteration of its LP through the engine's logger, each
+    beginning ``tail LP``. A ``verbose`` that is not a bool raises
+    :class:`~mlsynth.exceptions.MlsynthConfigError`. The log changes nothing the solve returns (CLAUDE.md invariant
+    10)."""
     if not isinstance(verbose, (bool, np.bool_)):
         raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
     if not isinstance(count_split, (bool, np.bool_)):
@@ -592,7 +594,7 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
                 begin("proof search")
                 found = columns._search_from(pool, sroot, k, Q, search_node_limit, z_from, rows_from,
                                              progress=progress, work_limit=search_work, threads=threads,
-                                             count_split=count_split)
+                                             count_split=count_split, verbose=verbose)
                 info.update({key: v for key, v in found.items() if key.startswith("count_split")})
                 info["search_nodes"] += found["nodes"]
                 info["proof_work"] = found["work"]

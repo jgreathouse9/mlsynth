@@ -2327,12 +2327,29 @@ def _bound_from(pool: ColumnPool, cols: np.ndarray, units: np.ndarray, kk: int, 
     return _Duals(pi, sigma, rc, tuple(kept), mu if len(kept) else np.zeros(0), lo), L
 
 
-def _separate_cliques(pool: ColumnPool, keep: np.ndarray, k: int, rounds: Optional[int] = None) -> tuple:
+def _separate_cliques(pool: ColumnPool, keep: np.ndarray, k: int, rounds: Optional[int] = None, *,
+                      verbose: bool = False) -> tuple:
     """Clique cuts for the LP over the groups ``keep`` (:func:`_lp` with ``sum(x) >= k``): each round solves the LP
     with the cuts so far, takes the violated cliques of its support (:func:`_clique_rows`) and lifts each over the
     kept groups in order of LP value, then cost (:func:`_lift`). At most ``rounds`` LPs (``CLIQUE_ROUNDS`` when
-    None); it stops when a round adds no new clique. Returns the cliques as arrays of pool rows; empty when the
-    groups cannot cover the arm."""
+    None); it stops when a round adds no new clique, or when its LP has no optimum. Returns the cliques as arrays
+    of pool rows; empty when the groups cannot cover the arm.
+
+    The rounds keep one LP on the library's simplex (:class:`~mlsynth.utils.solvers.cover_simplex.CoverLP`, named
+    ``clique LP``): the kept groups enter once, each round's cliques are added as rows ``sum of the clique <= 1``,
+    and the next round goes on by the dual iteration from the basis the last one stopped at, which the new rows
+    leave dual feasible. Rebuilding the LP and solving it from nothing every round, as the ``scipy`` call did,
+    cost 3 to 10 times the LP time over 20 calls on ten arms of 24 and 32 markets at Q = 2 and 3 (0.10 to 0.31
+    of it remained, 2.62 s against 12.76 s in all), with gains in the LP's value from the cliques of 0.89 to
+    1.13 of those rounds'. The engine stops at its own optimal vertex, so the
+    cliques are not the ones HiGHS's vertex gave; each is a clique of the kept groups either way. Without numba
+    the engine would run as plain Python, and the ``scipy`` LP stays (:func:`_lp`).
+
+    ``verbose`` (False by default, when nothing is emitted) logs one line an iteration of the LP through the
+    engine's logger and one line a round through this module's, at INFO. A ``verbose`` that is not a bool raises
+    :class:`~mlsynth.exceptions.MlsynthConfigError`."""
+    if not isinstance(verbose, (bool, np.bool_)):
+        raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
     rounds = CLIQUE_ROUNDS if rounds is None else int(rounds)
     keep = np.asarray(keep, dtype=np.int64)
     n = int(pool.unit_indices.size)
@@ -2343,20 +2360,38 @@ def _separate_cliques(pool: ColumnPool, keep: np.ndarray, k: int, rounds: Option
     if not inc.any(axis=0).all():
         return ()
     cliques, seen = [], set()
-    for _ in range(rounds):
-        res, _, _ = _lp(pool, keep, np.arange(n), k, [keep[K] for K in cliques])
-        if res is None:
+    scale = mip._cost_scale(pool.cost[keep])
+    lp = None
+    if _NUMBA:
+        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name="clique LP")
+        lp.add_columns(mem, pool.cost[keep] * scale)
+    for r in range(rounds):
+        if lp is not None:
+            got = lp.solve()
+            x, value = (got.x, got.objective) if got.status == "optimal" else (None, None)
+        else:
+            res, _, _ = _lp(pool, keep, np.arange(n), k, [keep[K] for K in cliques])
+            x, value = (res.x, float(res.fun)) if res is not None else (None, None)
+        if x is None:
             break
-        order = np.lexsort((pool.cost_lo[keep], -res.x))
+        order = np.lexsort((pool.cost_lo[keep], -x))
         new = []
-        for K in _clique_rows(res.x, mem):
+        for K in _clique_rows(x, mem):
             lifted = np.sort(_lift(K, mem, order, inc))
             key = tuple(lifted.tolist())
             if key not in seen:
                 seen.add(key)
                 new.append(lifted)
+        if verbose:
+            logger.info("clique LP: round %d over %s groups: value %.12g, %d new cliques, %d in all",
+                        r + 1, f"{keep.size:,}", value / scale, len(new), len(cliques) + len(new))
         if not new:
             break
+        if lp is not None:
+            coef = np.zeros((len(new), keep.size))
+            for i, K in enumerate(new):
+                coef[i, K] = 1.0
+            lp.add_rows(coef, np.full(len(new), -np.inf), np.ones(len(new)))
         cliques += new
     return tuple(keep[K] for K in cliques)
 
@@ -2496,7 +2531,7 @@ def _branch_bounds(pool: ColumnPool, root: RootLP, keep: np.ndarray, k: int, Q: 
 
 
 def _search_reopt(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up: float,
-                  node_limit: int, progress=None, gap=(0.0, 0.0)) -> "cover.CoverSearch":
+                  node_limit: int, progress=None, gap=(0.0, 0.0), *, verbose: bool = False) -> "cover.CoverSearch":
     """The proof search with duals re-optimised one level down: a branch whose residual bound reaches the
     incumbent is pruned, and each other branch is searched with its residual LP's duals (:func:`_branches`), the
     incumbent and the node budget carried from branch to branch. Measured from the optimum at Q = 2, it placed
@@ -2505,7 +2540,8 @@ def _search_reopt(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up:
     lower bound holds for every design over ``keep``. Each branch's search reports to ``progress``, whose total
     also counts each branch's fixed group, as the node count does. With a ``gap`` (relative, absolute), branches
     and nodes are pruned against the incumbent's gap target (:func:`.cover.gap_target`), and the lower bound is the
-    least of the last incumbent's target and the branches' bounds."""
+    least of the last incumbent's target and the branches' bounds. ``verbose`` goes to the clique rounds
+    (:func:`_separate_cliques`)."""
     keep = np.asarray(keep, dtype=np.int64)
     if keep.size == 0:                       # no group fits under the target, so no design lies below it
         return cover.CoverSearch("proved", keep, float(best_up),
@@ -2517,7 +2553,7 @@ def _search_reopt(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up:
     if not held.all():                                # a unit no kept group covers: no design over keep
         return cover.CoverSearch("proved", np.zeros(0, np.int64), float(best_up), float(best_up), 0)
     best, rows_best, lowest, nodes, status = float(best_up), np.zeros(0, np.int64), np.inf, 0, "proved"
-    cliques = _separate_cliques(pool, keep, k)
+    cliques = _separate_cliques(pool, keep, k, verbose=verbose)
     rel, ab = float(gap[0]), float(gap[1])
     for j, bound, left, duals in _iter_branches(pool, root, keep, k, cliques, best_up=cover.gap_target(best, rel, ab)):
         if bound >= cover.gap_target(best, rel, ab):
@@ -2540,7 +2576,7 @@ def _search_reopt(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up:
 
 
 def _search_gated(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up: float,
-                  node_limit: int, progress=None, gap=(0.0, 0.0)) -> "cover.CoverSearch":
+                  node_limit: int, progress=None, gap=(0.0, 0.0), *, verbose: bool = False) -> "cover.CoverSearch":
     """The second proof search: the plain search (:func:`.cover.search` with the root's duals) for at most
     :func:`_reopt_budget` nodes and at most ``cover.PLAIN_STAGE_LIMIT``, then, if that does not prove, the re-optimised search (:func:`_search_reopt`) with
     the rest of the node limit and the better incumbent. Re-optimisation solves one LP per branch, so it pays when
@@ -2552,7 +2588,7 @@ def _search_gated(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up:
     columns grow with the arm: 16.6 million on a 40-geo Q = 3 arm, where the plain stage spent 273 s and
     proved nothing, so the plain stage stops at ``cover.PLAIN_STAGE_LIMIT``. Returns a
     :class:`.cover.CoverSearch` whose ``stage`` says which stage ended it. Both stages report to ``progress`` and
-    prune against the ``gap`` target."""
+    prune against the ``gap`` target. ``verbose`` goes to the re-optimised search."""
     keep = np.asarray(keep, dtype=np.int64)
     budget = min(_reopt_budget(pool, keep, cap=int(node_limit)), int(node_limit), int(cover.PLAIN_STAGE_LIMIT))
     best, rows, nodes = float(best_up), np.zeros(0, np.int64), 0
@@ -2563,7 +2599,8 @@ def _search_gated(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up:
         nodes = first.nodes
         if first.rows.size and first.upper < best:
             best, rows = first.upper, first.rows
-    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress, gap=gap)
+    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress, gap=gap,
+                         verbose=verbose)
     if rest.rows.size:
         rows = rest.rows
     return cover.CoverSearch(rest.status, rows, rest.upper, rest.lower, nodes + rest.nodes, stage="reoptimised")
@@ -2607,14 +2644,14 @@ def _start_rows(start: Sequence[dict], idx: np.ndarray, max_size: int, k: int) -
 
 
 def _search_window(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up: float, node_limit: int,
-                   progress=None, gap=(0.0, 0.0)) -> "cover.CoverSearch":
+                   progress=None, gap=(0.0, 0.0), *, verbose: bool = False) -> "cover.CoverSearch":
     """The best design over the first window, the groups ``keep`` that the first MIP would hold (the groups of least
     reduced cost and the seed partition), by the gated search (:func:`_search_gated`), cheaper than ``best_up``: its
     rows when it finds one, none when it proves the window holds nothing cheaper. Measured against HiGHS on the same
     window, single-threaded, it found the same designs: 3.4 s against 11.6 s on a 50-geo Q = 2 seasonal arm, 0.43 s
     against 5.8 s at 40 geos, and under 0.01 s against 4.1 and 7.1 s on 36- and 40-geo Q = 3 arms, where it proved
-    from the quick search's design that the window held nothing cheaper."""
-    return _search_gated(pool, root, keep, k, Q, best_up, node_limit, progress=progress, gap=gap)
+    from the quick search's design that the window held nothing cheaper. ``verbose`` goes to the gated search."""
+    return _search_gated(pool, root, keep, k, Q, best_up, node_limit, progress=progress, gap=gap, verbose=verbose)
 
 
 def _ran_out(cert: dict, node_limit: int, work_limit: Optional[int]) -> str:
@@ -2721,12 +2758,12 @@ def _slack_price(cut) -> float:
     return m if m > 0.0 else 1.0                        # a cutoff below the doubles rounds to zero
 
 
-def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int, cut):
+def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int, cut, *, verbose: bool = False):
     r"""The k + 1 side's LP over the groups ``cols`` with an elastic count row, and its rigorous Lagrangian bound
     over ``cols`` (:func:`_bound_from`, restricted to them), valid for every design of at least k + 1 groups by
     ``cols``. Returns ``(bound, reduced_costs)``, the bound a rational and the reduced costs a :class:`_Rows` over
-    ``cols``; None when HiGHS returns no optimum, as it does when no fractional exact cover by ``cols`` exists (a
-    market in none of them, among other cases): then no design of any count uses only ``cols``.
+    ``cols``; None when the LP has no optimum, as when no fractional exact cover by ``cols`` exists (a market in
+    none of them, among other cases): then no design of any count uses only ``cols``.
 
     The LP: min :math:`c^\top x + M s` with every market covered once, :math:`\sum x + s \ge k + 1`,
     :math:`0 \le x \le 1` and :math:`0 \le s \le k + 1`, M from :func:`_slack_price`. With a slack, the LP has
@@ -2747,28 +2784,54 @@ def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int, cut):
     arm at Q = 3 (537 of six, 43 of five, 4 of four). There the plain LP failed twice (:func:`_linprog` retries
     with presolve off) and the side went to its tree at the root's duals (113 nodes on the GeoLift window, 70 more
     than the unsplit proof on the stratum); the elastic LP closes all three in one solve each, with :math:`s^*` =
-    0.625, 0.25 and 0.16 and bounds 41, 17 and 11.5 times their cutoffs."""
+    0.625, 0.25 and 0.16 and bounds 41, 17 and 11.5 times their cutoffs.
+
+    The LP runs on the library's simplex (:class:`~mlsynth.utils.solvers.cover_simplex.CoverLP`, named
+    ``tail LP``): the groups, then the slack as a column of no market, in the count row alone, with bound k + 1,
+    solved once from the slack basis by the dual iteration. It returns its own optimal vertex; the bound is the
+    LP's value at any of them, since :math:`\sigma \le M` at each. On the 39 arms of an 84-arm set whose proof
+    reaches this LP (24 to 32 markets, Q = 2 and 3, 42 to 142 dual iterations each), single-threaded, it took
+    72.2 ms in all against 257.7 ms for the ``scipy`` call on the same programs (0.28), faster on every one, the
+    bounds equal to 1.4e-10 of their size; the whole solves returned the same designs at the same costs in 14.35 s
+    against 14.55 s (0.987). The engine's LP at the root holds other columns, so the tail starts from nothing: a
+    start from the root's basis is not built, the tail being about 1 ms of a solve of 18 ms or more. Without
+    numba the engine would run as plain Python, and the ``scipy`` LP stays.
+
+    ``verbose`` (False by default, when nothing is emitted) logs one line an iteration of the LP through the
+    engine's logger, at INFO. A ``verbose`` that is not a bool raises
+    :class:`~mlsynth.exceptions.MlsynthConfigError`."""
+    if not isinstance(verbose, (bool, np.bool_)):
+        raise MlsynthConfigError(f"verbose must be True or False; got {verbose!r}.")
     n = int(pool.unit_indices.size)
     units = np.arange(n)
     cols = np.asarray(cols, dtype=np.int64)
     rows = pool.members[cols]
-    r, c = np.nonzero(rows >= 0)
-    A = sp.csr_matrix((np.ones(r.size), (rows[r, c], r)), shape=(n, cols.size + 1))
     cost = np.append(pool.cost[cols], _slack_price(cut))
     scale = mip._cost_scale(cost)
-    res = _linprog(cost * scale, A_eq=A, b_eq=np.ones(n), A_ub=sp.csr_matrix(-np.ones((1, cols.size + 1))),
-                   b_ub=[-(k + 1.0)], bounds=[(0.0, 1.0)] * cols.size + [(0.0, k + 1.0)], method="highs")
-    if res.status != 0:
-        return None
-    pi = np.asarray(res.eqlin.marginals, dtype=float) / scale
-    sigma = max(-float(res.ineqlin.marginals[0]) / scale, 0.0)
+    if _NUMBA:
+        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name="tail LP")
+        lp.add_columns(rows, cost[:-1] * scale)
+        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])
+        got = lp.solve()
+        if got.status != "optimal":
+            return None
+        pi, sigma = got.pi / scale, float(got.sigma) / scale
+    else:
+        r, c = np.nonzero(rows >= 0)
+        A = sp.csr_matrix((np.ones(r.size), (rows[r, c], r)), shape=(n, cols.size + 1))
+        res = _linprog(cost * scale, A_eq=A, b_eq=np.ones(n), A_ub=sp.csr_matrix(-np.ones((1, cols.size + 1))),
+                       b_ub=[-(k + 1.0)], bounds=[(0.0, 1.0)] * cols.size + [(0.0, k + 1.0)], method="highs")
+        if res.status != 0:
+            return None
+        pi = np.asarray(res.eqlin.marginals, dtype=float) / scale
+        sigma = max(-float(res.ineqlin.marginals[0]) / scale, 0.0)
     duals, L = _bound_from(pool, cols, units, k + 1, [], pi, sigma, np.zeros(0), restrict=True)
     return L, duals.reduced_costs
 
 
 def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Fraction, rows: Sequence[int], plan,
                   progress, gap, work_limit: Optional[int], threads: Optional[int], pair=None, *,
-                  keep: np.ndarray) -> dict:
+                  keep: np.ndarray, verbose: bool = False) -> dict:
     """The proof over the two sides of the group-count split, ``plan`` from :func:`_count_plan` (``"k_side"`` or
     ``"both"``): the k side's tree, then, for ``"both"``, the k + 1 side's, with what the k side left of ``limit``
     nodes and ``work_limit`` group visits and from the incumbent the k side ends with.
@@ -2811,7 +2874,8 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
 
     ``pair`` (a :class:`.oddset.CutRoot`, None for the root) gives both sides' path budget and the k + 1 side's
     root bound; ``keep`` (the proof's survivors) bounds the k + 1 side's survivors, which are a subset of them: the
-    k side's incumbent only lowers the cutoff, and the base is at least the bound."""
+    k side's incumbent only lowers the cutoff, and the base is at least the bound. ``verbose`` goes to the
+    k + 1 side's LP (:func:`_tail_lp`)."""
     t = time.perf_counter()
     decision, keep_k, base = plan
     duals = root if pair is None else pair
@@ -2833,7 +2897,7 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
         tail_rc, tail_base = rc, base
         if Fraction(base) <= cut:
             tl = time.perf_counter()
-            lp = _tail_lp(pool, keep_t, k, cut)
+            lp = _tail_lp(pool, keep_t, k, cut, verbose=verbose)
             out["count_split_lp_seconds"] = time.perf_counter() - tl
             if lp is None:
                 out["count_split_tail"] = "lp_failed"
@@ -2867,7 +2931,8 @@ def _split_search(pool: ColumnPool, root: RootLP, k: int, limit: int, z_up: Frac
 
 def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int, z_up: Fraction,
                  rows: Sequence[int], progress=None, gap=(0.0, 0.0), work_limit: Optional[int] = None,
-                 threads: Optional[int] = None, count_split: bool = False, cut=None) -> dict:
+                 threads: Optional[int] = None, count_split: bool = False, cut=None,
+                 verbose: bool = False) -> dict:
     """The proof over the groups a design's upper bound z_up cannot exclude, with that design as the incumbent: the
     volume-bound tree (:func:`.vtree.search`, at most ``node_limit`` and ``cover.VOLUME_NODE_LIMIT`` nodes), which
     bounds every node by its own problem where the gated search (:func:`_search_gated`) bounds every node by the
@@ -2887,7 +2952,9 @@ def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int
     ``cut`` (a :class:`.oddset.CutRoot` whose scope holds every design below ``z_up``; None for the root alone)
     keeps the groups both the root's pair and the cut pair admit (its ``filter`` at the root's bound), budgets the
     tree's paths with the cut pair, which is a bound and the reduced costs of one LP, and bases the count split's
-    k + 1 side on the cut LP's bound and sigma. The tree's volume start reads the root's duals."""
+    k + 1 side on the cut LP's bound and sigma. The tree's volume start reads the root's duals.
+
+    ``verbose`` goes to the count split's LP (:func:`_split_search`), which logs its iterations."""
     t = time.perf_counter()
     work_limit = vtree.check_work_limit("work_limit", work_limit)
     cutoff = _cutoff(z_up, gap)
@@ -2897,7 +2964,7 @@ def _search_from(pool: ColumnPool, root: RootLP, k: int, Q: int, node_limit: int
     plan = _count_plan(pool, root, keep, k, Q, cutoff, pair=cut) if count_split else ("off", keep, None)
     if plan[0] in ("k_side", "both"):
         return _split_search(pool, root, k, limit, z_up, rows, plan, progress, gap, work_limit, threads, pair=cut,
-                             keep=keep)
+                             keep=keep, verbose=verbose)
     res = vtree.search(pool, root, keep, k, _up(z_up), limit,
                        progress=progress, rel_gap=gap[0], abs_gap=gap[1], work_limit=work_limit, threads=threads,
                        budget=(pair.reduced_costs, pair.bound))
@@ -3317,9 +3384,10 @@ def solve_exact(
     to stderr when no handler is configured (CLAUDE.md invariant 10): a line as each stage ends (the scoring, the
     root LP, the quick and window searches, POPMUSIC, the proof, the certificate, each MIP) and one for the result,
     and while a search runs, a line of its counters every ``LOG_INTERVAL`` seconds (:class:`_Watch`), read from
-    ``progress`` or from an array of its own. The root LP and the odd-set cut program log one line an iteration of
-    their simplex through its own logger (:mod:`mlsynth.utils.solvers.cover_simplex`), each line beginning with the
-    LP's name (``root LP``, ``cut LP``). The log changes nothing the solve returns."""
+    ``progress`` or from an array of its own. The root LP, the odd-set cut program, the count split's LP and the
+    clique rounds' LP log one line an iteration of their simplex through its own logger
+    (:mod:`mlsynth.utils.solvers.cover_simplex`), each line beginning with the LP's name (``root LP``, ``cut LP``,
+    ``tail LP``, ``clique LP``). The log changes nothing the solve returns."""
     if search_node_limit is None:
         search_node_limit = cover.SEARCH_NODE_LIMIT
     if isinstance(search_node_limit, bool) or not isinstance(search_node_limit, (int, np.integer)) \
@@ -3593,7 +3661,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             begin("window search")
             found_w = _search_window(pool, root, window, k, max_size, _up(z_q) if z_q is not None else np.inf,
                                      min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)), progress=progress,
-                                     gap=gap)
+                                     gap=gap, verbose=watch is not None)
             say("window search over %s groups: %s, %s nodes, %s", f"{window.size:,}", found_w.status,
                 f"{found_w.nodes:,}", _design(pool, found_w.rows))
             info.update(search_nodes=info["search_nodes"] + found_w.nodes, window_search=found_w.status)
@@ -3606,7 +3674,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             begin("proof")
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
                                  progress=progress, gap=gap, work_limit=search_work, threads=threads,
-                                 count_split=count_split, cut=cut_at(z_from, rows_from))
+                                 count_split=count_split, cut=cut_at(z_from, rows_from),
+                                 verbose=watch is not None)
             count_work("proof_work", found["work"])
             say("proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s", start, float(z_from),
                 found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
@@ -3648,7 +3717,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             begin("proof")
             found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
                                  progress=progress, gap=gap, work_limit=search_work, threads=threads,
-                                 count_split=count_split, cut=cut_at(z_from, rows_from))
+                                 count_split=count_split, cut=cut_at(z_from, rows_from),
+                                 verbose=watch is not None)
             count_work("proof_work", found["work"])
             say("proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s", float(z_from),
                 found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])

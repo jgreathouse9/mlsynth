@@ -24177,8 +24177,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-reoptimised-stage-gets-the-whole-limit"
-  find = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress, gap=gap)"
-  replace = "    rest = _search_reopt(pool, root, keep, k, Q, best, int(node_limit), progress=progress, gap=gap)"
+  find = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress, gap=gap,\n                         verbose=verbose)"
+  replace = "    rest = _search_reopt(pool, root, keep, k, Q, best, int(node_limit), progress=progress, gap=gap,\n                         verbose=verbose)"
   models = "the node limit given to each stage in full, so the gated search may place twice it"
 
   [[target.mutant]]
@@ -24303,7 +24303,7 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "no-cliques-in-the-proof"
-  find = "    cliques = _separate_cliques(pool, keep, k)\n"
+  find = "    cliques = _separate_cliques(pool, keep, k, verbose=verbose)\n"
   replace = "    cliques = ()\n"
   models = "the re-optimised proof search with no clique separation, stage 2 alone"
 
@@ -25040,14 +25040,14 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-proof-after-the-first-mip-is-not-watched"
-  find = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n"
-  replace = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=None, gap=gap,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n"
+  find = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n"
+  replace = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=None, gap=gap,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n"
   models = "the second search run without the array, so its nodes, often most of a solve's, never show"
 
   [[target.mutant]]
   id = "the-reoptimised-stage-is-not-watched"
-  find = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress, gap=gap)"
-  replace = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), gap=gap)"
+  find = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress, gap=gap,\n                         verbose=verbose)"
+  replace = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), gap=gap,\n                         verbose=verbose)"
   models = "the re-optimised stage run without the array, so a gated search's total shows only its plain stage"
 
   [[target.mutant]]
@@ -27941,8 +27941,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-gated-reoptimised-stage-is-exact"
-  find = "max(int(node_limit) - nodes, 0), progress=progress, gap=gap)"
-  replace = "max(int(node_limit) - nodes, 0), progress=progress)"
+  find = "max(int(node_limit) - nodes, 0), progress=progress, gap=gap,\n                         verbose=verbose)"
+  replace = "max(int(node_limit) - nodes, 0), progress=progress,\n                         verbose=verbose)"
   models = "the gated search's re-optimised stage run without the gap"
 
   [[target.mutant]]
@@ -34588,8 +34588,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-the-proof-no-threads"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
   models = "the option validated by the entry point and not handed to the proof"
 
   [[target.mutant]]
@@ -34612,8 +34612,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-streamed-proof-drops-its-threads"
-  find = "progress=progress, work_limit=search_work, threads=threads,\n                                             count_split=count_split)"
-  replace = "progress=progress, work_limit=search_work,\n                                             count_split=count_split)"
+  find = "progress=progress, work_limit=search_work, threads=threads,\n                                             count_split=count_split, verbose=verbose)"
+  replace = "progress=progress, work_limit=search_work,\n                                             count_split=count_split, verbose=verbose)"
   models = "the streamed path's proof running the serial tree whatever the option says"
 
   [[target.mutant]]
@@ -34690,8 +34690,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-the-proof-no-limit"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
   models = "solve_exact accepting search_work_limit and running the proof without it"
 
   [[target.mutant]]
@@ -34852,8 +34852,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "streamed-proof-has-no-limit"
-  find = "                                             progress=progress, work_limit=search_work, threads=threads,\n                                             count_split=count_split)\n"
-  replace = "                                             progress=progress,\n                                             count_split=count_split)\n"
+  find = "                                             progress=progress, work_limit=search_work, threads=threads,\n                                             count_split=count_split, verbose=verbose)\n"
+  replace = "                                             progress=progress,\n                                             count_split=count_split, verbose=verbose)\n"
   models = "the streamed proof run without its work limit, the stage the Trimmed Match windows spent hours in"
 
   [[target.mutant]]
@@ -38504,8 +38504,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-streamed-proof-always-splits"
-  find = "                                             count_split=count_split)\n"
-  replace = "                                             count_split=True)\n"
+  find = "                                             count_split=count_split, verbose=verbose)\n"
+  replace = "                                             count_split=True, verbose=verbose)\n"
   models = "solve_streamed's count_split not passed to its proof, so the streamed path splits with the option off"
 
   [[target.mutant]]
@@ -39224,8 +39224,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-first-proof-is-not-given-the-cuts"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split)\n"
+  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n"
+  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split,\n                                 verbose=watch is not None)\n"
   models = "the proof searched on the root LP alone while POPMUSIC read the cuts, so the cut phase's cost buys the proof nothing"
 
   [[target.mutant]]
@@ -39563,3 +39563,279 @@ timeout = 900.0
   find = "            if not (abs(inv[i, k]) <= 1e12):\n                return False\n"
   replace = "            if not (abs(inv[i, k]) <= 1e300):\n                return False\n"
   models = "a basis singular to rounding accepted: its pivot is rounding's size, not zero, and only the size of the inverse's entries shows it"
+
+[[target]]
+name = "pangeo-tail-clique-engine"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_tail_clique_engine.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-tail-count-row-asks-for-k-groups"
+  find = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  replace = "        lp = CoverLP(n, k + 0.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  models = "the tail LP with the count row at k, the LP of the other side of the split: its bound is no bound on designs of k + 1 groups priced with the slack"
+
+  [[target.mutant]]
+  id = "the-tail-slack-cannot-move"
+  find = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
+  replace = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[0.0])\n"
+  models = "the elastic slack bounded at zero: the LP is the hard count row again, infeasible where no fractional cover has k + 1 groups, and the side falls back to the tree"
+
+  [[target.mutant]]
+  id = "the-tail-slack-is-bounded-like-a-group"
+  find = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
+  replace = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[1.0])\n"
+  models = "the slack bounded at one like a group, where the program lets it stand in for all k + 1 groups"
+
+  [[target.mutant]]
+  id = "the-tail-slack-is-free-of-charge"
+  find = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
+  replace = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * 0.0, upper=[k + 1.0])\n"
+  models = "the slack at no cost: the count row is met for nothing and the LP is the LP without it"
+
+  [[target.mutant]]
+  id = "the-tail-slack-price-is-left-unscaled"
+  find = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
+  replace = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:], upper=[k + 1.0])\n"
+  models = "the slack priced in the costs' own units beside groups priced in scaled units: another LP wherever the scale is not one"
+
+  [[target.mutant]]
+  id = "the-tail-slack-covers-market-zero"
+  find = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
+  replace = "        lp.add_columns(np.full((1, rows.shape[1]), 0, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
+  models = "the slack entered as a column of market 0 instead of a column of no market"
+
+  [[target.mutant]]
+  id = "the-tail-group-costs-are-left-unscaled"
+  find = "        lp.add_columns(rows, cost[:-1] * scale)\n"
+  replace = "        lp.add_columns(rows, cost[:-1])\n"
+  models = "the tail's groups priced unscaled while its multipliers are divided by the scale: multipliers of another LP"
+
+  [[target.mutant]]
+  id = "a-tail-lp-without-an-optimum-is-used"
+  find = "        if got.status != \"optimal\":\n            return None\n        pi, sigma = got.pi / scale"
+  replace = "        if False:\n            return None\n        pi, sigma = got.pi / scale"
+  models = "an infeasible or unfinished tail LP read as solved: its multipliers are no optimum's"
+
+  [[target.mutant]]
+  id = "the-tail-cover-multipliers-are-left-scaled"
+  find = "        pi, sigma = got.pi / scale, float(got.sigma) / scale\n"
+  replace = "        pi, sigma = got.pi, float(got.sigma) / scale\n"
+  models = "the tail's cover multipliers left in the scaled LP's units"
+
+  [[target.mutant]]
+  id = "the-tail-count-multiplier-is-left-scaled"
+  find = "        pi, sigma = got.pi / scale, float(got.sigma) / scale\n"
+  replace = "        pi, sigma = got.pi / scale, float(got.sigma)\n"
+  models = "the tail's count multiplier left in the scaled LP's units"
+
+  [[target.mutant]]
+  id = "the-tail-lp-is-never-logged"
+  find = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  replace = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=False, name=\"tail LP\")\n"
+  models = "a verbose solve whose tail LP writes no iteration line"
+
+  [[target.mutant]]
+  id = "the-tail-lp-is-always-logged"
+  find = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  replace = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=True, name=\"tail LP\")\n"
+  models = "a silent solve whose tail LP writes its iteration lines"
+
+  [[target.mutant]]
+  id = "the-tail-lp-logs-under-another-name"
+  find = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  replace = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"cover LP\")\n"
+  models = "the tail LP's lines under the engine's default name, which no reader of the log can tell from another LP's"
+
+  [[target.mutant]]
+  id = "the-tail-takes-any-verbose"
+  find = "    if not isinstance(verbose, (bool, np.bool_)):\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    n = int(pool.unit_indices.size)\n    units = np.arange(n)\n"
+  replace = "    if False:\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    n = int(pool.unit_indices.size)\n    units = np.arange(n)\n"
+  models = "a verbose that is no bool accepted by the tail LP and read by its truth value"
+
+  [[target.mutant]]
+  id = "the-tail-rebuilds-with-scipy"
+  find = "    if _NUMBA:\n        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  replace = "    if False:\n        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  models = "the tail LP sent to scipy with numba present, the cold solve the engine replaced"
+
+  [[target.mutant]]
+  id = "the-tail-runs-the-engine-without-numba"
+  find = "    if _NUMBA:\n        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  replace = "    if True:\n        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  models = "the engine run as plain Python where numba is absent"
+
+  [[target.mutant]]
+  id = "the-split-gives-the-tail-lp-no-verbose"
+  find = "            lp = _tail_lp(pool, keep_t, k, cut, verbose=verbose)\n"
+  replace = "            lp = _tail_lp(pool, keep_t, k, cut)\n"
+  models = "the count split calling the tail LP without the proof's verbose"
+
+  [[target.mutant]]
+  id = "the-proof-gives-the-split-no-verbose"
+  find = "                             keep=keep, verbose=verbose)\n"
+  replace = "                             keep=keep)\n"
+  models = "the proof calling the count split without its verbose"
+
+  [[target.mutant]]
+  id = "the-proof-from-the-start-is-given-no-verbose"
+  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n"
+  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n"
+  models = "the exact solve's first proof run without the solve's verbose"
+
+  [[target.mutant]]
+  id = "the-proof-after-the-first-mip-is-given-no-verbose"
+  find = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n"
+  replace = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n"
+  models = "the proof from the first MIP's design run without the solve's verbose"
+
+  [[target.mutant]]
+  id = "a-clique-row-allows-two-groups"
+  find = "            lp.add_rows(coef, np.full(len(new), -np.inf), np.ones(len(new)))\n"
+  replace = "            lp.add_rows(coef, np.full(len(new), -np.inf), np.full(len(new), 2.0))\n"
+  models = "a clique row with bound two: no clique cuts off the point it was separated from"
+
+  [[target.mutant]]
+  id = "a-clique-row-is-an-equation"
+  find = "            lp.add_rows(coef, np.full(len(new), -np.inf), np.ones(len(new)))\n"
+  replace = "            lp.add_rows(coef, np.full(len(new), 1.0), np.ones(len(new)))\n"
+  models = "a clique row as an equation: exactly one of the clique's groups, which cuts off designs that take none"
+
+  [[target.mutant]]
+  id = "the-round-cliques-are-not-added"
+  find = "            lp.add_rows(coef, np.full(len(new), -np.inf), np.ones(len(new)))\n"
+  replace = "            coef.sum()\n"
+  models = "a round's cliques found and left out of the LP: the next round solves the same LP"
+
+  [[target.mutant]]
+  id = "a-clique-row-is-indexed-by-pool-row"
+  find = "                coef[i, K] = 1.0\n"
+  replace = "                coef[i, keep[K]] = 1.0\n"
+  models = "a clique's row written at the groups' pool rows where the LP's columns are the kept groups in order"
+
+  [[target.mutant]]
+  id = "a-clique-row-holds-one-group"
+  find = "                coef[i, K] = 1.0\n"
+  replace = "                coef[i, K[:1]] = 1.0\n"
+  models = "a clique row holding the clique's first group alone, the bound x <= 1 the LP already has"
+
+  [[target.mutant]]
+  id = "the-clique-lp-has-no-count-row"
+  find = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  replace = "        lp = CoverLP(n, 0.0, int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  models = "the clique rounds' LP without the count row, another LP wherever that row binds"
+
+  [[target.mutant]]
+  id = "the-clique-costs-are-left-unscaled"
+  find = "        lp.add_columns(mem, pool.cost[keep] * scale)\n"
+  replace = "        lp.add_columns(mem, pool.cost[keep])\n"
+  models = "the clique LP at unscaled costs while its value is divided by the scale"
+
+  [[target.mutant]]
+  id = "a-clique-round-without-an-optimum-is-used"
+  find = "            x, value = (got.x, got.objective) if got.status == \"optimal\" else (None, None)\n"
+  replace = "            x, value = (got.x, got.objective) if True else (None, None)\n"
+  models = "an infeasible or unfinished round read as solved, and cliques separated from a point that is no optimum"
+
+  [[target.mutant]]
+  id = "the-clique-lp-is-never-logged"
+  find = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  replace = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=False, name=\"clique LP\")\n"
+  models = "a verbose solve whose clique LP writes no iteration line"
+
+  [[target.mutant]]
+  id = "the-clique-lp-is-always-logged"
+  find = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  replace = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=True, name=\"clique LP\")\n"
+  models = "a silent solve whose clique LP writes its iteration lines"
+
+  [[target.mutant]]
+  id = "the-clique-lp-logs-under-another-name"
+  find = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  replace = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"cover LP\")\n"
+  models = "the clique LP's lines under the engine's default name"
+
+  [[target.mutant]]
+  id = "the-round-line-is-never-written"
+  find = "        if verbose:\n            logger.info(\"clique LP: round %d over %s groups: value %.12g, %d new cliques, %d in all\",\n"
+  replace = "        if False:\n            logger.info(\"clique LP: round %d over %s groups: value %.12g, %d new cliques, %d in all\",\n"
+  models = "a verbose solve with no line a clique round"
+
+  [[target.mutant]]
+  id = "the-round-line-is-written-when-silent"
+  find = "        if verbose:\n            logger.info(\"clique LP: round %d over %s groups: value %.12g, %d new cliques, %d in all\",\n"
+  replace = "        if True:\n            logger.info(\"clique LP: round %d over %s groups: value %.12g, %d new cliques, %d in all\",\n"
+  models = "a silent solve that writes a line a clique round"
+
+  [[target.mutant]]
+  id = "the-round-line-counts-from-zero"
+  find = "                        r + 1, f\"{keep.size:,}\", value / scale, len(new), len(cliques) + len(new))\n"
+  replace = "                        r, f\"{keep.size:,}\", value / scale, len(new), len(cliques) + len(new))\n"
+  models = "the round line numbering the first round 0"
+
+  [[target.mutant]]
+  id = "the-round-line-reports-the-scaled-value"
+  find = "                        r + 1, f\"{keep.size:,}\", value / scale, len(new), len(cliques) + len(new))\n"
+  replace = "                        r + 1, f\"{keep.size:,}\", value, len(new), len(cliques) + len(new))\n"
+  models = "the round line reporting the scaled LP's value, not the value in the costs' units"
+
+  [[target.mutant]]
+  id = "the-round-line-totals-only-the-new"
+  find = "                        r + 1, f\"{keep.size:,}\", value / scale, len(new), len(cliques) + len(new))\n"
+  replace = "                        r + 1, f\"{keep.size:,}\", value / scale, len(new), len(new))\n"
+  models = "the round line's running total counting only that round's cliques"
+
+  [[target.mutant]]
+  id = "the-clique-rounds-take-any-verbose"
+  find = "    if not isinstance(verbose, (bool, np.bool_)):\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    rounds = CLIQUE_ROUNDS if rounds is None else int(rounds)\n"
+  replace = "    if False:\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    rounds = CLIQUE_ROUNDS if rounds is None else int(rounds)\n"
+  models = "a verbose that is no bool accepted by the clique rounds and read by its truth value"
+
+  [[target.mutant]]
+  id = "the-clique-rounds-rebuild-with-scipy"
+  find = "    if _NUMBA:\n        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  replace = "    if False:\n        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  models = "the clique rounds' LP rebuilt and solved from nothing by scipy every round with numba present"
+
+  [[target.mutant]]
+  id = "the-clique-rounds-run-the-engine-without-numba"
+  find = "    if _NUMBA:\n        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  replace = "    if True:\n        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  models = "the engine run as plain Python in the clique rounds where numba is absent"
+
+  [[target.mutant]]
+  id = "the-reoptimised-search-gives-the-rounds-no-verbose"
+  find = "    cliques = _separate_cliques(pool, keep, k, verbose=verbose)\n"
+  replace = "    cliques = _separate_cliques(pool, keep, k)\n"
+  models = "the re-optimised search separating cliques without its verbose"
+
+  [[target.mutant]]
+  id = "the-gated-search-gives-the-reoptimised-stage-no-verbose"
+  find = "progress=progress, gap=gap,\n                         verbose=verbose)\n"
+  replace = "progress=progress, gap=gap)\n"
+  models = "the gated search calling the re-optimised stage without its verbose"
+
+  [[target.mutant]]
+  id = "the-window-search-gives-the-gated-search-no-verbose"
+  find = "node_limit, progress=progress, gap=gap, verbose=verbose)\n"
+  replace = "node_limit, progress=progress, gap=gap)\n"
+  models = "the window search calling the gated search without its verbose"
+
+  [[target.mutant]]
+  id = "the-exact-solve-gives-the-window-search-no-verbose"
+  find = "                                     gap=gap, verbose=watch is not None)\n"
+  replace = "                                     gap=gap)\n"
+  models = "the exact solve running the window search without the solve's verbose"
+
+[[target]]
+name = "pangeo-tail-clique-engine-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_tail_clique_engine.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-streamed-proof-is-given-no-verbose"
+  find = "                                             count_split=count_split, verbose=verbose)\n"
+  replace = "                                             count_split=count_split)\n"
+  models = "the streamed solve's proof run without the solve's verbose"
