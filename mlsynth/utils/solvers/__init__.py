@@ -22,6 +22,11 @@ them knows what an estimator is:
   programs whose every variable is boxed (Koberstein 2005): multipliers and a
   Lagrangian lower bound at every iterate, iteration limits, and warm starts
   from a related LP's basis.
+* :mod:`~mlsynth.utils.solvers.cover_simplex` -- a persistent simplex for cover
+  linear programs that grow by columns and by rows: one basis kept across
+  solves, the primal iteration with partial pricing after columns are added,
+  the dual iteration after rows or bounds change, and a log line an iteration
+  on request.
 
 They lived under ``bilevel`` because the bilevel V-optimisation was the first
 caller. It was never the only one, and the gap has widened: at the time of this
