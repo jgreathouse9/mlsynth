@@ -16,7 +16,9 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
+import scipy.sparse as sp
 from hypothesis import HealthCheck, assume, given, settings, strategies as st
+from scipy.optimize import linprog
 
 from mlsynth import PANGEO
 from mlsynth.exceptions import MlsynthConfigError
@@ -30,26 +32,42 @@ def _panel(seed, n, T=12, levels=5.0):
     return rng.normal(size=(n, T)).cumsum(axis=1) + rng.normal(size=(n, 1)) * levels
 
 
-def _count_end(pool, root, k, Q):
-    """The root at the multipliers ``pi - d / (2Q)``, ``sigma + d``, with ``d`` the most that leaves no group of
-    fewer than 2Q markets a negative reduced cost. At n = 2Qk the cover rows imply the count row (the group sizes
-    sum to n and none passes 2Q, so the weights sum to at least k), a full group's reduced cost does not move
-    with ``d``, and the dual value moves by ``d (k - n / (2Q)) = 0``: every ``d`` from zero to that one is an
-    optimal root. Which one a solver returns is its own, so the gate's tests fix it."""
-    assert pool.unit_indices.size == 2 * Q * k, "the count row is implied only at n = 2Qk"
-    size = (pool.members >= 0).sum(axis=1)
-    short = size < 2 * Q
-    d = max(float((root.reduced_costs[short] / (1.0 - size[short] / (2.0 * Q))).min()), 0.0)
-    pi, sigma = root.pi - d / (2 * Q), root.sigma + d
+def _count_end(pool, root, k, Q, room=None):
+    """The root at optimal multipliers whose count multiplier is the largest any optimal root has, or ``room``
+    where that is less. It is the program
+
+        max sigma   s.t.   sum_{i in g} pi_i + sigma <= c_g for every group g,   sum(pi) + k sigma >= L,
+                           0 <= sigma <= room,
+
+    solved by HiGHS as an oracle: its value is a number of the arm, whichever optimal vertex the root's own solver
+    ended at. (A shift from the solver's multipliers to the first small group they price out is not: on one arm it
+    gave 1.26, 3.69 or 0 as the vertex moved, and a gate test built on it passed on one machine and failed on
+    another.) At n = 2Qk the cover rows imply the count row, so the root's own solver may return sigma = 0 where
+    this one is positive, and the gate's cases need a positive one."""
+    n, m = int(pool.unit_indices.size), len(pool)
+    r, c = np.nonzero(pool.members >= 0)
+    groups = sp.csr_matrix((np.ones(r.size), (r, pool.members[r, c])), shape=(m, n))
+    rows = sp.vstack([sp.hstack([groups, np.ones((m, 1))]), -np.append(np.ones(n), float(k))[None, :]]).tocsr()
+    value = float(root.bound)
+    res = linprog(-np.append(np.zeros(n), 1.0), A_ub=rows, b_ub=np.append(pool.cost, -(value - 1e-9 * abs(value))),
+                  bounds=[(None, None)] * n + [(0.0, room)], method="highs")
+    assert res.status == 0, res.message
+    pi, sigma = res.x[:n], float(res.x[n])
     bound, rc = columns.lagrangian_bound(pool, pi, sigma, k)
     return dataclasses.replace(root, pi=pi, sigma=sigma, reduced_costs=rc, bound=bound)
 
 
 def _setup(seed, n, Q, T=12, count_end=False):
+    """``count_end``: False for the root as solved, True for the largest count multiplier an optimal root has, and
+    "open" for half the gap from the bound to the optimum where that is less, so that the bound plus the
+    multiplier stays under any design's cost."""
     pool = columns.score_columns(np.arange(n), _panel(seed, n, T), Q)
     k = columns.min_groups(n, Q, 1)
     root = columns.root_lp(pool, k)
-    return pool, k, _count_end(pool, root, k, Q) if count_end else root
+    if not count_end:
+        return pool, k, root
+    room = (_optimum(pool, root, k, Q) - float(root.bound)) / 2 if count_end == "open" else None
+    return pool, k, _count_end(pool, root, k, Q, room)
 
 
 def _optimum(pool, root, k, Q):
@@ -81,11 +99,12 @@ def _sizes(pool, rows):
 
 
 # Panels (seed, markets, Q) picked by what the gate decides from the start design's cutoff. SIGMA and OPEN hold
-# n = 2Qk markets, where the count multiplier is any value on a segment of optimal roots; both are read at its
-# far end (``_count_end``: sigma > 0, every LP group of four). SIGMA's L + sigma passes the cutoff: the k side
-# alone. OPEN's is under the cutoff: the proof unsplit. FREE's count row does not bind (sigma = 0, the LP holds
-# groups of three, as the 32-market GeoLift windows' LPs do): both sides, the k + 1 side closed by its LP's
-# bound. NOLP is a FREE panel whose k + 1 side's LP has no optimum (no design of k + 1 groups among its survivors).
+# n = 2Qk markets, where the count multiplier takes a range of values over the optimal roots (``_count_end``:
+# sigma > 0, every LP group of four). SIGMA is read at the largest, and its L + sigma passes the cutoff: the k
+# side alone. OPEN is read halfway to the optimum, under any cutoff: the proof unsplit. FREE's count row does not
+# bind (sigma = 0, the LP holds groups of three, as the 32-market GeoLift windows' LPs do): both sides, the k + 1
+# side closed by its LP's bound. NOLP is a FREE panel whose k + 1 side's LP has no optimum (no design of k + 1
+# groups among its survivors).
 SIGMA = (1, 20, 2)
 OPEN = (4, 20, 2)
 FREE = (7, 24, 2)
@@ -170,7 +189,7 @@ def test_the_gate_runs_the_k_side_alone_when_the_root_duals_close_the_other():
 
 
 def test_the_gate_skips_the_split_when_the_root_lp_lies_in_the_k_side_and_the_other_side_is_open():
-    pool, k, root, keep, z, (decision, keep_k, base) = _plan(*OPEN, count_end=True)
+    pool, k, root, keep, z, (decision, keep_k, base) = _plan(*OPEN, count_end="open")
     assert root.sigma > 0 and Fraction(base) <= z
     sz = (root.primal_members >= 0).sum(axis=1)
     assert (sz == 4).all()

@@ -2051,11 +2051,12 @@ def root_lp(pool: ColumnPool, k: int, *, verbose: bool = False) -> RootLP:
     it stands: the point it holds stays feasible with the new columns at zero, so the primal iteration continues from
     the basis the last round ended at, and no matrix is rebuilt. The reference solved each round's master from nothing
     (``scipy.optimize.linprog``, HiGHS). On nine stored arms of 20 to 60 markets (6 thousand to 4.6 million groups),
-    timed in one process on one thread, the LP takes 0.08 to 0.14 of the reference's time (10.9 ms against 122.3 ms
-    over the eleven rounds of the largest), and the column generation with its pricing passes, which are the same,
-    0.16 to 0.82. Another solver ends at another optimal vertex, so the multipliers are not HiGHS's; the bound does
-    not rest on them, since :func:`lagrangian_bound` evaluates it at whatever multipliers it is given. Without numba
-    the engine would run as plain Python, and the ``scipy`` master (:func:`_master`) solves each round as before.
+    timed in one process on one thread, the LP takes 0.07 to 0.14 of the reference's time (on the largest, 7.4 ms
+    over nine rounds against 90.9 ms over eleven), and the column generation with its pricing passes, which are the
+    same code, 0.13 to 0.88. Another solver ends at another optimal vertex, so the multipliers and the number of rounds
+    are not HiGHS's; the bound does not rest on them, since :func:`lagrangian_bound` evaluates it at whatever
+    multipliers it is given. Without numba the engine would run as plain Python, and the ``scipy`` master
+    (:func:`_master`) solves each round as before.
 
     ``verbose`` (False by default, when nothing is emitted) logs at INFO one line an iteration of the LP, through the
     engine's logger while it runs, and one line a round through this module's (CLAUDE.md invariant 10). A
