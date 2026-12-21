@@ -39839,3 +39839,351 @@ timeout = 900.0
   find = "                                             count_split=count_split, verbose=verbose)\n"
   replace = "                                             count_split=count_split)\n"
   models = "the streamed solve's proof run without the solve's verbose"
+
+[[target]]
+name = "cover-bnb"
+module-path = "mlsynth/utils/solvers/cover_bnb.py"
+test-command = "python -m pytest mlsynth/tests/test_cover_bnb.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-reduced-costs-allowance-is-dropped"
+  find = "        e = gc * a + _TINY\n"
+  replace = "        e = 0.0 * a\n"
+  models = "a reduced cost taken at its computed value, with no bound on its rounding: a column's term in the Lagrangian can sit above its exact value, and the bound a node is closed on with it"
+
+  [[target.mutant]]
+  id = "the-sums-allowance-is-dropped"
+  find = "    return safe - (gr * size + _TINY), plain\n"
+  replace = "    return safe, plain\n"
+  models = "the Lagrangian sum returned as computed: the rounding of adding the rows' and columns' terms is left in the value that enters the dual bound"
+
+  [[target.mutant]]
+  id = "the-allowance-leaves-out-the-multipliers"
+  find = "                a += abs(y[u])\n"
+  replace = "                a += 0.0\n"
+  models = "a reduced cost's rounding bound built from the cost's size alone, missing the multipliers that carry most of the error when they cancel the cost (Higham 2002, eq. (3.5): the bound is on the sum of every term's magnitude)"
+
+  [[target.mutant]]
+  id = "the-count-multiplier-of-the-wrong-sign-is-kept"
+  find = "    sig = y[n] if y[n] > 0.0 else 0.0       # the count row has a lower bound only\n"
+  replace = "    sig = y[n]                              # the count row has a lower bound only\n"
+  models = "a negative multiplier on the count row, which has no upper bound: its term is minus infinity, and using it as finite gives a number that is no bound"
+
+  [[target.mutant]]
+  id = "a-side-multiplier-of-the-wrong-sign-is-kept"
+  find = "            if rlo[n + 1 + t] == -np.inf:\n                v = 0.0\n"
+  replace = "            if rlo[n + 1 + t] == -np.inf:\n                v = 1.0 * v\n"
+  models = "a positive multiplier on a row with no lower bound kept in the reduced costs while its row term is dropped"
+
+  [[target.mutant]]
+  id = "a-held-column-is-given-its-cheaper-end"
+  find = "        if lo[j] == 1.0:\n            plain += d\n"
+  replace = "        if lo[j] == 2.0:\n            plain += d\n"
+  models = "a column the path holds at 1 priced at min(0, d) as if it were free: the node's bound loses every positive reduced cost on its path"
+
+  [[target.mutant]]
+  id = "a-banned-column-is-counted"
+  find = "        if up[j] == 0.0:\n            continue\n        if lo[j] == 1.0:\n"
+  replace = "        if up[j] == 2.0:\n            continue\n        if lo[j] == 1.0:\n"
+  models = "a column held at 0 still priced at min(0, d): the bound of a node, and the value of a ray, ignore the node's bans"
+
+  [[target.mutant]]
+  id = "the-ray-is-read-with-no-allowance"
+  find = "    return _safe_bound(mem, side, zero, lo, up, rlo, rup, ray, n, scratch)[0] > 0.0\n"
+  replace = "    return _safe_bound(mem, side, zero, lo, up, rlo, rup, ray, n, scratch)[1] > 0.0\n"
+  models = "a certificate of infeasibility accepted on its plain value: a ray whose value is positive only by rounding closes a node that holds a cover (Neumaier and Shcherbina 2004, sect. 4)"
+
+  [[target.mutant]]
+  id = "the-gap-is-ignored"
+  find = "        return self.inc - max(self.abs_gap, self.rel_gap * abs(self.inc))\n"
+  replace = "        return self.inc\n"
+  models = "a search that runs to gap zero whatever gap was asked for"
+
+  [[target.mutant]]
+  id = "a-cutoff-is-taken-on-trust"
+  find = "            if plain + (plain - safe) >= self._threshold():\n                self.dual = min(self.dual, max(safe, safe_in))\n"
+  replace = "            if True:\n                self.dual = min(self.dual, max(safe, safe_in))\n"
+  models = "a node closed because the linear program said its bound reached the cutoff, with no evaluation of the multipliers it stopped at"
+
+  [[target.mutant]]
+  id = "a-ray-is-taken-on-trust"
+  find = "            if _ray_proves(self.mem, self.side, boxes.lo, boxes.up, self.rlo, self.rup, res.ray, self.n, self.zero,\n                           self.dlo):\n"
+  replace = "            if True or _ray_proves(self.mem, self.side, boxes.lo, boxes.up, self.rlo, self.rup, res.ray, self.n, self.zero,\n                           self.dlo):\n"
+  models = "a node closed as infeasible on the linear program's word, its ray never evaluated"
+
+  [[target.mutant]]
+  id = "no-cutoff-is-given-to-the-relaxation"
+  find = "        res = self.lp.solve(cutoff=self._threshold()) if cutoff and self.best is not None else self.lp.solve()\n"
+  replace = "        res = self.lp.solve()\n"
+  models = "every node's relaxation solved to its optimum when the incumbent already rules the node out part-way"
+
+  [[target.mutant]]
+  id = "a-node-holding-a-fixed-column-is-solved"
+  find = "        if boxes.conflicts:\n"
+  replace = "        if boxes.conflicts < 0:\n"
+  models = "a node whose path holds at 1 a column fixed at 0 handed to the relaxation, which reads the column at 0 and searches covers the node does not hold"
+
+  [[target.mutant]]
+  id = "an-integral-point-is-taken-without-the-rows"
+  find = "            if not (self.ulo[t] <= v <= self.uup[t]):\n                return False\n"
+  replace = "            if not (self.ulo[t] <= v <= self.uup[t]):\n                return True\n"
+  models = "the relaxation's integral point returned as a cover when it misses a side row by more than row_tol and less than the simplex's own tolerance"
+
+  [[target.mutant]]
+  id = "the-row-check-reads-the-relaxations-rows"
+  find = "            if not (self.ulo[t] <= v <= self.uup[t]):\n"
+  replace = "            if not (self.slo[t] <= v <= self.sup[t]):\n"
+  models = "a cover checked against the rows as the relaxation has them, one float wider than the caller's: a cover inside that sliver is admitted"
+
+  [[target.mutant]]
+  id = "the-relaxation-gets-the-rows-unwidened"
+  find = "        lp.add_rows(coef, wlo, wup)\n"
+  replace = "        lp.add_rows(coef, slo, sup)\n"
+  models = "the relaxation given the caller's bounds as they are: a cover whose rounded row sum meets a bound and whose exact sum is just past it is not a point of the program the bounds are computed for"
+
+  [[target.mutant]]
+  id = "the-bounds-read-the-rows-unwidened"
+  find = "    search = _Search(lp, mem, cs, scale, c, n, k, coef, slo, sup, wlo, wup, rel_gap, abs_gap, separator, rounds,\n"
+  replace = "    search = _Search(lp, mem, cs, scale, c, n, k, coef, slo, sup, slo, sup, rel_gap, abs_gap, separator, rounds,\n"
+  models = "the Lagrangian's row terms, and the program rebuilt after the cut rounds, taken at the caller's bounds and not the widened ones"
+
+  [[target.mutant]]
+  id = "the-points-count-is-not-checked"
+  find = "        if units.size != self.n or np.unique(units).size != self.n or sel.size < self.k:\n"
+  replace = "        if units.size != self.n or np.unique(units).size != self.n:\n"
+  models = "a decided point accepted as a cover with fewer columns than min_columns"
+
+  [[target.mutant]]
+  id = "a-point-covering-a-unit-twice-is-a-cover"
+  find = "        if units.size != self.n or np.unique(units).size != self.n or sel.size < self.k:\n"
+  replace = "        if np.unique(units).size != self.n or sel.size < self.k:\n"
+  models = "a decided point accepted when its columns reach every unit and some unit twice"
+
+  [[target.mutant]]
+  id = "a-refused-point-closes-its-node"
+  find = "            loose = sel[boxes.lo[sel] == 0.0]\n"
+  replace = "            loose = sel[:0]\n"
+  models = "a node closed when the rows refuse its relaxation's point: the covers of the node that do meet the rows are lost"
+
+  [[target.mutant]]
+  id = "a-refused-point-ignores-the-columns-of-no-unit"
+  find = "                loose = np.flatnonzero(self.empty & (boxes.lo < boxes.up))\n"
+  replace = "                loose = sel[:0]\n"
+  models = "a node closed once the path holds every column of its refused point, when a column of no unit still free could join that point and meet the row"
+
+  [[target.mutant]]
+  id = "a-point-cover-is-not-counted-in-the-bound"
+  find = "            self.dual = min(self.dual, z - (4.0 * _U * abs(z) + _TINY))\n            self._take(sel, k)\n"
+  replace = "            self._take(sel, k)\n"
+  models = "a cover found at a decided point made the incumbent with nothing entered in the dual bound for its node"
+
+  [[target.mutant]]
+  id = "a-point-covers-rounding-is-left-out"
+  find = "            self.dual = min(self.dual, z - (4.0 * _U * abs(z) + _TINY))\n            self._take(sel, k)\n"
+  replace = "            self.dual = min(self.dual, z)\n            self._take(sel, k)\n"
+  models = "a point cover's cost entered in the dual bound as summed, when the sum can round above the exact cost"
+
+  [[target.mutant]]
+  id = "fixing-needs-a-strictly-larger-reduced-cost"
+  find = "        if v >= gap:\n            glob[j] = True\n"
+  replace = "        if v > gap:\n            glob[j] = True\n"
+  models = "a column whose reduced cost puts its covers exactly at the incumbent left free (Atamturk, Nemhauser and Savelsbergh 1995, sect. 4: fixed when the bound reaches the incumbent)"
+
+  [[target.mutant]]
+  id = "a-negative-reduced-cost-fixes"
+  find = "        v = dhi[j] if dhi[j] > 0.0 else 0.0\n"
+  replace = "        v = abs(dhi[j])\n"
+  models = "a column fixed at 0 on the size of a negative reduced cost, which says the relaxation wants the column, not that its covers are dear"
+
+  [[target.mutant]]
+  id = "fixed-columns-are-not-sent-to-the-relaxation"
+  find = "            self.fixed += int(fixed.size)\n            self._set(changed)\n"
+  replace = "            self.fixed += int(fixed.size)\n"
+  models = "columns fixed in the tree's books and left free in the linear program, which goes on using them"
+
+  [[target.mutant]]
+  id = "the-fixing-is-not-counted-in-the-bound"
+  find = "            self.dual = min(self.dual, v - (4.0 * _U * abs(v) + _TINY))\n            self.fixed += int(fixed.size)\n"
+  replace = "            self.fixed += int(fixed.size)\n"
+  models = "covers set aside by fixing left out of the dual bound: with a gap they can be cheaper than the incumbent, and the bound then passes the optimum"
+
+  [[target.mutant]]
+  id = "a-fixed-column-is-reopened-by-a-move"
+  find = "        newup = 0.0 if (ban[j] > 0 or glob[j]) else 1.0\n"
+  replace = "        newup = 0.0 if ban[j] > 0 else 1.0\n"
+  models = "a column fixed for good given its upper bound back when a move undoes a decision that also banned it"
+
+  [[target.mutant]]
+  id = "an-undo-that-adds"
+  find = "    while depth[c] > depth[t]:\n        nt = _apply(kind[c], na[c], nb[c], -1,"
+  replace = "    while depth[c] > depth[t]:\n        nt = _apply(kind[c], na[c], nb[c], 1,"
+  models = "a move up the tree that applies the decisions it should undo, so a column's ban count grows with every visit"
+
+  [[target.mutant]]
+  id = "the-conflict-count-is-not-updated"
+  find = "        dconf += cf - conf[j]\n        conf[j] = cf\n"
+  replace = "        conf[j] = cf\n"
+  models = "the count of held columns that are fixed at 0 never moved by a move, so a node with one is not seen"
+
+  [[target.mutant]]
+  id = "together-and-apart-ban-each-others-columns"
+  find = "            if _holds(mem, j, b) == (kind == APART):\n"
+  replace = "            if _holds(mem, j, b) != (kind == APART):\n"
+  models = "the together child banning the columns with both units and the apart child those with one: each child keeps what the other should"
+
+  [[target.mutant]]
+  id = "together-forgets-the-second-units-columns"
+  find = "        if kind == TOGETHER:\n            for p in range(start[b], start[b + 1]):\n"
+  replace = "        if kind == APART:\n            for p in range(start[b], start[b + 1]):\n"
+  models = "the together child banning the columns with the first unit alone and not those with the second alone"
+
+  [[target.mutant]]
+  id = "the-smallest-fractional-pair-is-branched-on"
+  find = "            if v > best or (v == best and (a < br or (a == br and b < bs))):\n"
+  replace = "            if best < 0.0 or v < best or (v == best and (a < br or (a == br and b < bs))):\n"
+  models = "the pair of least fractional total branched on in place of the greatest"
+
+  [[target.mutant]]
+  id = "a-pair-of-total-one-is-branched-on"
+  find = "        if nfrac > 0 and v > FRAC_TOL and v < 1.0 - FRAC_TOL:\n"
+  replace = "        if nfrac > 0 and v > FRAC_TOL:\n"
+  models = "a pair whose columns total 1 taken for a fractional one: its apart child is empty and its together child is the node again"
+
+  [[target.mutant]]
+  id = "the-apart-child-is-taken-first"
+  find = "            return safe, plain, hi, (TOGETHER, a, b), (APART, a, b)\n"
+  replace = "            return safe, plain, hi, (APART, a, b), (TOGETHER, a, b)\n"
+  models = "the dive going into the apart child, which bans few columns and seldom ends at a cover"
+
+  [[target.mutant]]
+  id = "the-column-branch-holds-at-zero-first"
+  find = "        return safe, plain, hi, (ONE, a, -1), (ZERO, a, -1)\n\n    # ---- the search"
+  replace = "        return safe, plain, hi, (ZERO, a, -1), (ONE, a, -1)\n\n    # ---- the search"
+  models = "the dive going into the child that holds the column at 0"
+
+  [[target.mutant]]
+  id = "the-open-node-of-greatest-bound-is-taken"
+  find = "                    plain, _, node, safe, hi = heapq.heappop(heap)\n"
+  replace = "                    plain, _, node, safe, hi = heap.pop(max(range(len(heap)), key=heap.__getitem__))\n"
+  models = "the open node of greatest bound taken when a node closes, the order that proves least for the nodes it spends"
+
+  [[target.mutant]]
+  id = "an-even-set-is-accepted"
+  find = "    if sets.shape[0] and np.any(sets.sum(axis=1) % 2 == 0):\n"
+  replace = "    if sets.shape[0] and np.any(sets.sum(axis=1) % 2 == 2):\n"
+  models = "a separator's even set made into a row: a cover can meet an even set in even numbers only, and the row cuts it off"
+
+  [[target.mutant]]
+  id = "a-cut-the-point-meets-is-added"
+  find = "            par = par[act < 1.0 - CUT_VIOLATION]\n"
+  replace = "            par = par[act < 2.0 - CUT_VIOLATION]\n"
+  models = "rows the point already meets added to the program, each one more row for every later iteration to carry"
+
+  [[target.mutant]]
+  id = "slack-cuts-are-kept"
+  find = "        keep[self.nuser:] = np.abs(res.mu[self.nuser:]) > CUT_KEEP\n"
+  replace = "        keep[self.nuser:] = np.abs(res.mu[self.nuser:]) >= 0.0\n"
+  models = "every cut row kept after the root's rounds, the ones with no multiplier included"
+
+  [[target.mutant]]
+  id = "a-callers-row-is-dropped-with-the-cuts"
+  find = "        keep[self.nuser:] = np.abs(res.mu[self.nuser:]) > CUT_KEEP\n"
+  replace = "        keep[:] = np.abs(res.mu) > CUT_KEEP\n"
+  models = "a caller's side row dropped from the program because it is slack at the root: a cover that breaks it below the root is then returned"
+
+  [[target.mutant]]
+  id = "parity-counts-padding"
+  find = "                if u >= 0 and sets[r, u]:\n"
+  replace = "                if sets[r, u]:\n"
+  models = "a column's padding read as its last unit, so a padded column's parity against a set holding that unit is wrong"
+
+  [[target.mutant]]
+  id = "the-cuts-are-separated-at-every-node"
+  find = "        if node == 0 and res.status == \"optimal\" and self.separator is not None and self.rounds:\n"
+  replace = "        if res.status == \"optimal\" and self.separator is not None and self.rounds:\n"
+  models = "cut rounds run at every node, where the rows dropped and rebuilt belong to the root's program"
+
+  [[target.mutant]]
+  id = "the-objective-is-left-in-scaled-units"
+  find = "            objective = math.fsum(self.cost[columns].tolist())\n"
+  replace = "            objective = math.fsum(self.cs[columns].tolist())\n"
+  models = "the objective returned in the solver's scaled costs"
+
+  [[target.mutant]]
+  id = "the-dual-bound-is-left-in-scaled-units"
+  find = "        dual = dual / self.scale if math.isfinite(dual) else dual\n"
+  replace = "        dual = dual * 1.0 if math.isfinite(dual) else dual\n"
+  models = "the dual bound returned in the solver's scaled costs"
+
+  [[target.mutant]]
+  id = "open-nodes-are-left-out-of-the-bound"
+  find = "        for entry in self.heap:\n            dual = min(dual, entry[3])\n"
+  replace = "        for entry in self.heap:\n            dual = min(dual, math.inf)\n"
+  models = "a search stopped at its node limit reporting the bound of what it closed, as if the open nodes held nothing cheaper"
+
+  [[target.mutant]]
+  id = "the-node-limit-is-checked-one-node-late"
+  find = "                heapq.heappush(heap, (plain, self.tick, other, safe, hi))\n                if self.limit is not None and self.nodes >= self.limit:\n"
+  replace = "                heapq.heappush(heap, (plain, self.tick, other, safe, hi))\n                if self.limit is not None and self.nodes > self.limit:\n"
+  models = "a search that examines one node more than its limit after a branch"
+
+  [[target.mutant]]
+  id = "the-node-limit-is-not-checked-after-a-close"
+  find = "                if nxt < 0:\n                    break\n                if self.limit is not None and self.nodes >= self.limit:\n"
+  replace = "                if nxt < 0:\n                    break\n                if self.limit is not None and self.nodes > self.limit:\n"
+  models = "a search that examines one node more than its limit when the limit falls after a node that closed"
+
+  [[target.mutant]]
+  id = "the-cost-scales-cap-is-removed"
+  find = "    return math.ldexp(1.0, min(30 - e, 1023))\n"
+  replace = "    return math.ldexp(1.0, 30 - e)\n"
+  models = "a scale past the largest power of two for costs below 2^-994, which overflows (issue 1170)"
+
+  [[target.mutant]]
+  id = "a-node-line-is-written-with-verbose-off"
+  find = "                if self.verbose:\n                    self._log(k, depth, status, safe, \"integral\")\n"
+  replace = "                if True:\n                    self._log(k, depth, status, safe, \"integral\")\n"
+  models = "a log line written by a solver that was not asked for one (CLAUDE.md invariant 10)"
+
+  [[target.mutant]]
+  id = "verbose-attaches-no-handler"
+  find = "    if verbose:\n        _ensure_handler()\n"
+  replace = "    if verbose:\n        logger.getChild(\"none\")\n"
+  models = "a verbose solve whose lines go nowhere when the caller has configured no logging"
+
+  [[target.mutant]]
+  id = "a-relative-gap-of-one-is-accepted"
+  find = "    if not (0.0 <= rel_gap < 1.0):\n"
+  replace = "    if not (0.0 <= rel_gap <= 1.0):\n"
+  models = "a relative gap of 1, under which a threshold of zero closes every node of a program with positive costs, accepted"
+
+  [[target.mutant]]
+  id = "the-overflow-guard-is-dropped"
+  find = "    if finite and nc and not math.isfinite(float(np.max(np.abs(c))) * most):\n"
+  replace = "    if finite and nc < 0:\n"
+  models = "costs whose sum over a cover is not finite passed to the search, which then compares infinities"
+
+  [[target.mutant]]
+  id = "the-overflow-guard-counts-a-column-a-unit"
+  find = "    most = min(nc, n + int(np.count_nonzero(np.all(mem < 0, axis=1))))   # a column for each unit, and those of none\n"
+  replace = "    most = min(nc, n)   # a column for each unit, and those of none\n"
+  models = "the guard sized for covers of at most one column a unit, when columns of no unit can each join a cover"
+
+  [[target.mutant]]
+  id = "the-allowance-factor-is-gamma"
+  find = "    return (m + 3.0) * _U / (1.0 - (2.0 * m + 6.0) * _U)\n"
+  replace = "    return (m + 2.0) * _U / (1.0 - (m + 2.0) * _U)\n"
+  models = "the factor gamma_{m+2} in place of the one the lemma asks for: it meets the requirement only up to about 2^26 terms, and past that a sum's allowance falls short of its rounding"
+
+  [[target.mutant]]
+  id = "a-reduced-costs-factor-leaves-out-the-side-rows"
+  find = "    gc = _gamma(width + nside + 2.0)"
+  replace = "    gc = _gamma(width + 2.0)"
+  models = "a reduced cost's allowance sized for fewer terms than the sum has: the side rows' products round too, and the bound on the reduced cost no longer covers them"
+
+  [[target.mutant]]
+  id = "the-values-factor-counts-the-columns-alone"
+  find = "    gr = _gamma(nc + n + nside + 1.0)"
+  replace = "    gr = _gamma(nc + 1.0)"
+  models = "the value's allowance sized for the columns' terms and not the rows': the safe value can sit above the exact Lagrangian by the rows' share of the rounding"
