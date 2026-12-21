@@ -282,7 +282,8 @@ def test_the_stored_root_is_silent_by_default(caplog):
 
 
 def test_the_stored_root_logs_every_iteration(caplog, monkeypatch):
-    """Unit: with ``verbose`` the engine logs one INFO line an iteration, and the column generation one a round."""
+    """Unit: with ``verbose`` the engine logs one INFO line an iteration, and the column generation one a round,
+    carrying the round, the groups the LP held at its solve and the groups entering after it."""
     made = _counting(monkeypatch, columns)
     caplog.set_level(logging.INFO)
     pool, k, _ = _arm(0, 24, 2)
@@ -292,8 +293,12 @@ def test_the_stored_root_logs_every_iteration(caplog, monkeypatch):
     assert len(lines) == sum(r.iterations for r in lp.results) > 0
     assert all(r.levelno == logging.INFO and r.getMessage().startswith("root LP: ") for r in lines)
     rounds = [r for r in caplog.records if r.name == columns.__name__ and "root LP: round " in r.getMessage()]
-    assert len(rounds) == root.rounds
+    assert len(rounds) == root.rounds >= 2
     assert all(r.levelno == logging.INFO for r in rounds)
+    held = np.cumsum([len(b) for b in lp.added])            # the LP's groups at each round's solve
+    entering = [len(b) for b in lp.added[1:]] + [0]
+    assert [(r.args[0], r.args[1], r.args[3]) for r in rounds] == [
+        (i + 1, int(held[i]), entering[i]) for i in range(root.rounds)]
 
 
 def test_the_log_changes_nothing_the_stored_root_returns(caplog):
@@ -306,7 +311,8 @@ def test_the_log_changes_nothing_the_stored_root_returns(caplog):
 
 
 def test_the_streamed_root_logs_every_iteration(caplog, monkeypatch):
-    """Unit: the streamed root is silent by default, and with ``verbose`` logs one INFO line an iteration."""
+    """Unit: the streamed root is silent by default, and with ``verbose`` logs one INFO line an iteration and one a
+    round, carrying the round, the groups the LP held at its solve and the groups entering after it."""
     made = _counting(monkeypatch, streamed)
     caplog.set_level(logging.DEBUG)
     Y = _panel(0, 24)
@@ -317,6 +323,12 @@ def test_the_streamed_root_logs_every_iteration(caplog, monkeypatch):
     lines = _iteration_lines(caplog)
     assert len(lines) == sum(r.iterations for r in made[1].results) > 0
     assert all(r.getMessage().startswith("streamed root LP: ") for r in lines)
+    rounds = [r for r in caplog.records if r.name == streamed.__name__ and "streamed root: round " in r.getMessage()]
+    held = np.cumsum([len(b) for b in made[1].added])       # the LP's groups at each round's solve
+    entering = [len(b) for b in made[1].added[1:]] + [0]
+    assert len(rounds) == len(held) >= 2
+    assert [(r.args[0], r.args[1], r.args[3]) for r in rounds] == [
+        (i + 1, int(held[i]), entering[i]) for i in range(len(held))]
 
 
 def test_the_exact_solve_passes_its_verbose_to_the_root(caplog):
