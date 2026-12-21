@@ -1325,6 +1325,189 @@ filter, not with both budgets at once; and Q=3 needs a cut family that
 separates there, since odd-set cuts find nothing on the root's solution of a
 large Q=3 trajectory arm.
 
+#### Clique cuts at Q=3, and relax-and-cut in the volume tree (added 2026-12-21; measured, not built)
+
+Clique cuts separate at Q=3, on the root's solution of every arm tried. Draw a
+graph with one node for each group and an edge wherever two groups share a
+market.
+A design picks groups that share no market, so it meets a clique of that graph
+(a family of pairwise overlapping groups) in at most one group: the sum of x_G
+over the clique is at most 1 (Cavalcante, de Souza and Lucena, Comput. Oper.
+Res. 35 (2008) 1963-1981, Sect. 3, p. 1966, read in the journal version). A
+clique whose groups share one market is that market's cover row, so a violated
+clique has no common market. A clique of three groups is an odd-set cut on
+three markets; cliques of four or more groups are new. Separation here grows
+a clique from each group of the solution's support, adding the heaviest group
+adjacent to every group chosen, and keeps one of weight above 1. The paper's
+heuristic is a greedy one of the same kind on the support of its Lagrangian
+solution, ordered by degree (p. 1966); the order here is by weight, since the
+support is fractional. A root clique is then extended to a maximal clique over
+the kept groups, in increasing reduced cost. Every root cut was checked against
+the proved optimal design; a node's cut is a clique by construction, each pair
+of its groups checked to share a market.
+
+The prototype scripts are scratch, not on a branch. Every run used main at
+c41a41128, one thread for every library (Python 3.13.18, numpy 2.5.3, scipy
+1.18.1, numba 0.68.1, highspy 1.16.1), each run on its own core of four
+beside one other job. The stored arms are
+`make_seasonal_sales_panel(units_per_arm=n, arms=("A",), T=60, seed=s,
+factor=f)`, first 42 weeks, written f:s:n below. The 60-market panels are the
+random walk, seed 1, and the planted strata, seed 1, of "Two regimes" above,
+with their groups kept at the best design known (cost 0.649566, root bound
+0.558087, 120,085 groups; and 168.667261, 155.289932, 347,580 groups).
+
+Root closure, as the share of the gap between the root bound and the optimum
+that the cuts' LP closes, against two other families. The odd-set column
+separates over the support with its smallest values dropped one at a time until
+an odd set appears, which finds odd sets at Q=3 where the shipped separation
+over the whole support finds none; the last column is the mod-p closure for
+every prime p up to 97:
+
+| arm | cliques | cliques and odd-set cuts | odd-set cuts (threshold rule) | mod-p cuts, every prime to 97 |
+| --- | --- | --- | --- | --- |
+| rw:0:24, Q=3 | 0.334 (1.6 s) | 0.451 (5.5 s) | 0.429 | 0.507 (33 s) |
+| ar1:1:30, Q=3 | 0.293 (2.8 s) | 0.356 (8.8 s) | 0.336 | 0.337 (80 s) |
+| rw:1:30, Q=3 | 0.232 (4.8 s) | 0.301 (16.6 s) | 0.343 | 0.336 (101 s) |
+| rw:0:24, Q=2 | 0.111 (0.04 s) | 0.273 (0.2 s) | 0.279 | 0.372 (31 s) |
+
+Both separators are heuristics, and on rw:1:30 the two together stopped below
+the odd-set cuts alone. On the 60-market panels the cliques were the cheaper
+family by two orders of magnitude: at the root, 0.064 of the gap in 2 s on the
+random walk (odd-set cuts 0.071 in 484 to 500 s) and 0.082 in 8 s on the
+planted panel (0.072 in 607 s). At depth 1 they closed a mean 0.120 of each
+child's gap against 0.069 for odd-set cuts (the 20 children of least reduced
+cost, random walk) and 0.187 against 0.076 (7 matched children, planted). Along
+a dive that fixes the child with the largest x, the cliques' share of the
+node's gap grew with depth: 0.067, 0.099, 0.267 and 0.566 at depths 1 to 4 on
+the random walk, and 0.142, 0.169, 0.422 and 0.978 on the planted panel. At
+depth 5 both nodes were pruned with the cliques where the LP alone did not
+prune them (0.64965 against 0.649566, the LP alone 0.64488; 170.64 against
+168.667, the LP alone 168.579).
+
+In an LP-bounded tree, proving from the optimum with each node's LP solved by
+HiGHS and children pruned at the parent by their reduced costs, the cliques
+cut the nodes by constant factors:
+
+| arm | no cuts | root cliques as rows | cliques from every node, kept | main's volume tree |
+| --- | --- | --- | --- | --- |
+| rw:0:24 | 558 | 362 | 201 | 513 |
+| rw:0:32 | 3,057 | 2,310 | 1,603 | 3,235 |
+| rw:0:36 | 1,554 | 1,386 | 916 | 1,789 |
+| ar1:0:40 | 9,154 (104.5 s) | 7,841 (140.9 s) | 5,014 (470.1 s) | 12,600 (0.224 s) |
+
+An LP node cost 5 to 85 ms (at 40 markets, 10 ms without cuts and 85 ms with
+the cliques from every node); a node of main's tree costs about 15 to 18 µs.
+The cliques therefore had to enter the volume tree's own bound, the
+relax-and-cut scheme. With a multiplier lambda_C >= 0 on each
+clique, the node's Lagrangian becomes
+
+    L(pi, sigma, lambda) = sum_{i in U} pi_i + sigma kk - sum_C lambda_C
+                           + sum_G min(cbar_G, 0),
+    cbar_G = c_G - sigma - sum_{i in G} pi_i + sum_{C containing G} lambda_C,
+
+a lower bound on every design below the node. The volume step moves lambda
+along sum_{G in C} xbar_G - 1, projected at zero; a clique with fewer than two
+open groups at a node is dropped there; reduced-cost fixing and the path budget
+hold with cbar as written. The prototype is a numba copy of `vtree._tree`'s
+rules on the generic layout, every open group priced at every step, which
+gives the same iterates as main's pricing skip. Without cliques it proves the
+four stored arms from the optimum in main's node counts exactly (513, 3,235,
+1,789 and 12,600), at 1.3 to 2 times main's time per node.
+
+Stage 1 dualized the root's clique pool (69 to 123 lifted cliques of 56 to
+1,236 groups, closing 0.177 to 0.334 of the root gap) at every node, with the
+multipliers re-optimized per node from the parent's:
+
+| arm | no cuts, 50 steps | root cliques, 50 steps | no cuts, 200 steps | root cliques, 200 steps |
+| --- | --- | --- | --- | --- |
+| rw:0:24 | 513 | 730 | 420 | 381 |
+| rw:0:32 | 3,235 | 9,686 | 2,217 | 2,636 |
+| rw:0:36 | 1,789 | 3,384 | 1,332 | 1,344 |
+| ar1:0:40 | 12,600 | 20,962 | 8,055 | 7,718 |
+
+At 50 steps a node, main's setting, the tree grew 1.4 to 3 times. On the 47
+depth-1 nodes both arms bounded on rw:0:24, the cliques started each node's
+bound a median 0.0216 higher, and after 50 steps the two bounds were level
+(median difference 0.00005): the volume without cliques climbs fast from its
+lower start, and the one with cliques barely moves from its higher one.
+Converged, at 1,000 steps, the cliques added a median 0.0019, and the tree
+took 361 nodes, the LP tree's 362 with root cliques. Five other rules for
+lambda were tried on rw:0:24, and every one was worse than 513: lambda held at
+the root's values (1,181 nodes), lambda allowed only to rise (1,190), cliques
+not lifted (928), lambda set at every step by its closed-form best response
+for the step's pi (900; for a clique alone, lambda_C = max(0, -m2), with m2 the
+second least cbar_G over its open groups without lambda_C), and the cliques
+left out of the volume's averaging weight (682).
+
+Stage 2 separated cliques at the nodes, the non-delayed relax-and-cut that
+Cavalcante, de Souza and Lucena use (Sect. 2.2, p. 1965): cuts separated from
+the relaxation's solutions as they arise and dualized at once, not after the
+dual is solved. After a node's 50 steps miss the target, a greedy clique is
+grown from each group of the support of the volume's averaged primal xbar (the
+64 heaviest at 60 markets); one of weight above 1 + 10^-3 with no common market
+is pushed, at most 10 a round, and a further volume phase runs with the new
+multipliers at zero. Children inherit the cliques and backtracking pops them.
+The node counts fell and the times rose:
+
+| arm | no cuts | 1 round | 2 rounds | 2 rounds, 100-step phases | no cuts, 200 steps |
+| --- | --- | --- | --- | --- | --- |
+| rw:0:24 | 513, 0.006 s | 394, 0.009 s | 338, 0.014 s | | 420, 0.010 s |
+| rw:0:32 | 3,235, 0.089 s | 2,775, 0.128 s | 2,402, 0.165 s | 2,178, 0.214 s | 2,217, 0.166 s |
+| rw:0:36 | 1,789, 0.048 s | 1,425, 0.066 s | 1,327, 0.086 s | 1,162, 0.106 s | 1,332, 0.080 s |
+| ar1:0:40 | 12,600, 0.456 s | 9,511, 0.586 s | 8,258, 0.962 s | 7,224, 1.108 s | 8,055, 0.780 s |
+
+At 60 markets the workload was a certify round: prove that no design costs less
+than L + f (z_up - L), with that cutoff as the incumbent. One round of
+separation against none, at 50 steps a node:
+
+| panel, f | no cuts | 1 round |
+| --- | --- | --- |
+| random walk, 0.4 | 2,168 nodes, 0.20 s | 1,227, 0.25 s |
+| random walk, 0.5 | 7,147, 0.65 s | 4,257, 0.74 s |
+| random walk, 0.6 | 22,997, 2.45 s | 13,981, 2.75 s |
+| random walk, 0.7 | 72,645, 8.55 s | 45,112, 10.25 s |
+| random walk, 0.8 | 221,831, 29.05 s | 143,096, 32.49 s |
+| planted, 0.5 | 4,899, 0.59 s | 3,042, 0.78 s |
+| planted, 0.6 | 15,339, 2.08 s | 9,424, 2.40 s |
+
+The cliques removed a nearly fixed 35 to 43% of the nodes at every cutoff, and
+the node count grew 3.0 to 3.5 times for each tenth of the gap in both arms: the
+cuts shift the bound and leave its growth with the cutoff as it was. Against
+more volume steps without cuts, at the same cutoffs:
+
+| panel, f | arm | nodes | time |
+| --- | --- | --- | --- |
+| random walk, 0.7 | no cuts, 50 steps | 72,645 | 8.55 s |
+| | no cuts, 100 steps | 44,496 | 9.51 s |
+| | no cuts, 200 steps | 36,727 | 12.53 s |
+| | 1 round, separating to depth 3 | 50,172 | 8.82 s |
+| | 1 round | 45,112 | 10.25 s |
+| | 2 rounds | 37,797 | 12.43 s |
+| | 2 rounds, 100-step phases | 32,511 | 14.65 s |
+| planted, 0.6 | no cuts, 50 steps | 15,339 | 2.08 s |
+| | no cuts, 100 steps | 9,140 | 1.94 s |
+| | 1 round | 9,424 | 2.40 s |
+
+Separation lies on the curve of nodes against time that more steps trace: one
+round takes about the nodes of 100 steps, two rounds those of 200, in as much
+time or more. The volume pays for the cliques' bound in steps at the rate it
+pays for converging pi, so the cuts move the tree along that curve and not
+below it; the fastest arms were those without cuts, at 50 or 100 steps a node.
+The SCIP 9.0 report records the same of relax-and-cut in a full tree
+(Bolusani et al., arXiv:2402.17702v2, 26 February 2024, Sect. 3.4.1): the
+relax-and-cut separation of Fischetti and Salvagnin (Math. Program. Comput. 3
+(2011) 79-102) "was proven to improve the dual bound at a given single node"
+but "turned out to be ineffective in the context of the entire branch-and-cut
+tree"; SCIP's version, with its multipliers stabilized, speeds up instances
+that need 1,000 s or more, slows easier ones, and is off by default.
+
+Closed as a negative result for the exact path: clique cuts, at the root or at
+the nodes, do not make the proof faster on these arms. Open: the LP dives'
+shares grow with depth (0.07 at depth 1 to 0.57 and 0.98 at depth 4), and the
+volume tree did not turn that growth into a growing node reduction at these
+cutoffs. A bound that changes the tree has to cost less per unit of tightness
+than the volume's steps, or close a share of the gap that grows with depth.
+
 ### Note for phases 2 and 3: the trajectory cost through a Gram matrix
 
 A group's trajectory cost, the squared distance between its halves' mean paths
