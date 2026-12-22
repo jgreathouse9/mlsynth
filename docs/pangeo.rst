@@ -481,6 +481,13 @@ it with the arm's POPMUSIC budgets. That design's cost is :math:`U` above, in
 place of the automatic design's, and the design returned is never worse than
 it. The strata are formed only when neither step finds a design.
 
+A start from the strata has not been through the start step, so the search
+over the groups that survive :math:`U` begins with it. The side-means start is
+the start step's design already. While every group of it survives :math:`U`,
+the search goes from it to the proof and the start step is not run a second
+time; when the lowered :math:`U` cuts a group of it, the start step runs over
+the surviving groups as it does for a start from the strata.
+
 The start step searches a window of the groups of least reduced cost, 40 for
 each geo, and a design's cost is the root LP's value plus the reduced costs of
 its groups, so a design found in that window lies near the bound. When the
@@ -495,7 +502,11 @@ median), four windows held no design and the fifth gave one 33.0% above the
 root bound, where the optimum is 4.22% above it. The passes took it to 4.62%
 above the bound in 1.5 s, and the search then proved the optimum in 174 s
 where it had taken 595 s. Passes over larger clusters are left to the search:
-past half the arm one cluster's problem is most of the arm's.
+past half the arm one cluster's problem is most of the arm's. Of those 174 s,
+107 were the start step run a second time, over the 4.5 million groups that
+survive the start's cost. It returned a design 0.21% below the start, which
+saved the proof about 15 s. With the start step run once the fit takes 77 to
+87 s and proves the same optimum.
 
 Under ``objective="ss_res"`` with no covariates, no ``unit_weights`` other
 than one, ``separate_halves`` off and no ``max_pair_spend_gap``, the same sets

@@ -16,7 +16,9 @@ is the limit (PANGEO_ROADMAP.md, phase 4c). This module never stores the whole e
    are their rows of the complete pool (:func:`.columns.column_index`).
 3. The exact path's search on the survivors: the start search (:func:`.cover.start_design`, with a quick search past
    it when the cutoff below cuts a group of the start design), the proof from the better of its design and the start
-   design, POPMUSIC and the iterative cutoff (:func:`solve_streamed`). A lower bound B over the survivors bounds every
+   design, POPMUSIC and the iterative cutoff (:func:`solve_streamed`). A start design the start search has been
+   run for already (the side-means start, :mod:`.side_means`) and that the cutoff keeps goes to the proof with no
+   second start search. A lower bound B over the survivors bounds every
    design that costs at most U, and every other design costs more than U, so the arm's lower bound is
    :math:`\\max(L, \\min(B, U))`. Survivors that a finished search shows to hold no design are the case of no
    such design at all: every design costs more than U, and the bound is U.
@@ -532,13 +534,27 @@ def solve_streamed(
     opposite halves and each group's halves' spend within its tau when the root LP is solved here; a ``prepared``
     root carries its own.
 
+    ``start_searched`` (False by default) states that the start search has been run for ``start`` already. It has
+    for the side-means start: :func:`.side_means.start` runs :func:`.cover.start_design` over its candidate groups at
+    this root's duals, and a capped search where that finds no design. The estimator passes True for it alone. While
+    the cutoff keeps every group of such a start and the quick search past the start search is off
+    (``cover.STREAMED_QUICK_LIMIT`` at 0, the default), the start search is not run a second time, over the survivors
+    (CLAUDE.md invariant 12): the proof starts from ``start``, and ``search`` reports the proof's status
+    (``"proved"``, or ``"node_limit"`` when its limit stopped it) until the certificate reports its own. A second
+    start search looks for another first design, in windows of least reduced cost with no cost to stay under. The
+    proof needs a design below the start, and its tree finds those under its bound in less time than the second
+    search takes; the measurements are in :mod:`.cover`'s docstring. A start of another origin (the automatic
+    strata's design, a caller's), a start the cutoff cuts, and a quick budget above 0 keep the start search. A value
+    that is not a bool raises :class:`~mlsynth.exceptions.MlsynthConfigError`.
+
     ``verbose`` (False by default, when nothing is emitted and no thread starts) logs, through this module's logger,
     each column-generation round, each stage as it ends and the result; and while a search runs, a line of its
     counters every ``columns.LOG_INTERVAL`` seconds from the exact path's watch thread (:class:`.columns._Watch`,
     through :mod:`.columns`' logger), naming its stage: the quick search, the proof search, POPMUSIC (whose counters
     are a subproblem tree's) and the certificate. The counters are read from ``progress``, or from an array of the
     solve's own. The proof's count split logs one line an iteration of its LP through the engine's logger, each
-    beginning ``tail LP``. A ``verbose`` that is not a bool raises
+    beginning ``tail LP``. Where a searched start goes to the proof with no second start search, one line says
+    so. A ``verbose`` that is not a bool raises
     :class:`~mlsynth.exceptions.MlsynthConfigError`. The log changes nothing the solve returns (CLAUDE.md invariant
     10)."""
     if not isinstance(verbose, (bool, np.bool_)):
@@ -618,11 +634,11 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
     holds_none = False                                    # a finished search found no design among the survivors
     quick_rows = np.zeros(0, dtype=np.int64)
     quick_cap = cover.STREAMED_QUICK_LIMIT if start_in else cover.STREAMED_CUT_START_LIMIT
-    # A start that is the start search's design already, kept by the cutoff, with no quick search past it: the stage
+    # A start the start search has been run for already, kept by the cutoff, with no quick search past it: the stage
     # below would be that start search a second time (CLAUDE.md invariant 12), so the proof starts from the start.
     once = start_searched and start_in and int(quick_cap) < 1
     if once and verbose and search_node_limit > 0:
-        logger.info("start search: not run again, the start design is its design and survives the cutoff")
+        logger.info("start search: not run again, it has been run for the start design, which survives the cutoff")
     if len(pool) and search_node_limit > 0 and not once:
         begin("quick search")
         quick = columns._search(pool, sroot, k, Q, min(int(quick_cap), search_node_limit), progress=progress)

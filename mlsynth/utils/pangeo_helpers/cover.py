@@ -94,6 +94,26 @@ cache, 6% to 8% less. At 160 and 211 markets at Q = 2 (seasonal, seed 0), where 
 had been below the automatic strata's start (14.50 and 20.31), the side-means start costs 12.02 and 14.74 and the
 search's design, after 1.7 million nodes over 1.4 and 5.8 million survivors, 12.07 and 17.11.
 
+The streamed solver was handed the side-means start with nothing saying where it came from, and ran the start search a
+second time, over the survivors of that start's cutoff. The survivors hold groups the start's candidate groups lack,
+so the second search can return another design. Measured on nine arms at Q = 3 whose markets' levels are spread by a
+lognormal factor (52 and 60 markets of the seasonal panel, the largest market 6.2 to 24.3 times the median; one core,
+every library on one thread, the two versions of an arm run alternately in both orders), it returned the start's own
+design on five arms, the start's design from before its POPMUSIC passes on one, and a design below the start on three,
+by 0.015%, 0.21% and 1.76%. From the start itself the proof placed the same nodes on the six, and on the three 2,207
+against 191, 8,860 against 3,155 and 7,570 against 3,484: 0.2, 15.0 and 0.8 s more of proof, against 6.4, 103.7 and
+2.7 s for the searches that would have saved them. Eight of the arms took 519 s in all without the second search, over
+four runs each, against 592 s with it. The ninth, whose start came from a widened window and whose 4.5 million
+survivors the second search covered up to its node cap, took 77 and 87 s against 169 and 175 s, at a peak of 1.8 GB
+against 2.9 GB. Every arm was proved at the same optimum both ways. On twelve arms with no spread in levels (52 and 60
+markets, the start 14.5% to 31.3% above the bound) the second search took 0.9 to 2.3 s and returned the start's own
+cost on six and no design on six. Two cheaper forms of it were measured and neither is used. One window of the 40 n
+survivors of least reduced cost, searched for a design below the start, found none on any of the 21 arms. The windows
+grown as the start search grows them, each searched under the start's cost, took 17.7 s on the eight arms where the
+second search took 15.9 s, and on the ninth 23 s for no design. So a start the start search has been run for
+(``start_searched`` of :func:`.streamed.solve_streamed`) and that the cutoff keeps goes to the proof, and the start
+search runs over the survivors only for a start of another origin or one the cutoff cut.
+
 A start design can be cut: when more groups survive its cost than the column limit holds, the cutoff falls below it
 (:func:`.streamed.cutoff_for`) and can drop a group of it. The proof can then start only from the start search's
 design, and when that search finds none the arm would end at the given start with no proof, so a cut start keeps the
