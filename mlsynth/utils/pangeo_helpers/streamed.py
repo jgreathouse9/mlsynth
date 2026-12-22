@@ -425,14 +425,17 @@ def cutoff_for(scorer: Scorer, root: RootLP, z, cap: int, verbose: bool = False)
 def survivors(scorer: Scorer, root: RootLP, thr: float, verbose: bool = False) -> Tuple[ColumnPool, RootLP]:
     """The groups whose rigorous reduced cost is at most ``thr``, as a pool (``complete`` False, ``full_rows`` their
     rows of the complete pool) and the root restricted to them (its reduced costs theirs, its bound the arm's).
-    ``verbose`` logs the join's walk."""
-    got = None
-    if scorer.join() is not None and thr == -math.inf:     # no group: nothing to join
+    ``verbose`` logs the join's walk. This collection is a solve's last walk, so the stage gives back the join's
+    bit array (:meth:`.set_join.Geometry.release`): the pool built here and the search after it do not carry it."""
+    got, geo = None, scorer.join()
+    if geo is not None and thr == -math.inf:               # no group: nothing to join
         w = scorer.width
         got = (np.full((0, w), -1, np.int32), np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0, np.int32),
                np.zeros(0, np.int64), np.zeros(0))
     elif thr != -math.inf:
         got = _joined(scorer, root, thr, verbose)
+    if geo is not None:
+        geo.release()
     if got is not None:
         members, cost, lo, up, side, full, rcs = got
         scorer._collected = None                              # the pool holds them now

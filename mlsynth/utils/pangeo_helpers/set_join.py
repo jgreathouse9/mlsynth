@@ -43,7 +43,9 @@ One bit a place. A place is its group's rank among the arm's groups: below their
 groups. An array with a bit for each place therefore answers whether a place was met by reading one word, with no
 slot to share, nothing to probe, and nothing to move when the buffers grow. The geometry keeps that array
 (:func:`_borrow`): allocated at the first walk, lent to one walk at a time, and clear between walks, a walk that
-ended clearing the words of the places it held and one that stopped past its limit the whole array. It is kept
+ended clearing the words of the places it held and one that stopped past its limit the whole array. A caller whose
+walks are done gives it back (:meth:`Geometry.release`; the survivors' collection is a solve's last walk), so the
+pool and the search that follow do not carry it. It is kept
 where it is no larger than the hash set of a walk at its limit (:func:`_one_bit_fits`): at the default limit, arms
 of up to 476, 108 and 57 markets in halves of at most two, three and four (254 MB at 108 markets, 78 MB at 89,
 7 MB at 60). Timed against the walk with the low-bit hash set it replaced, the two interleaved on one core, a walk
@@ -300,8 +302,8 @@ class Geometry:
     arm's groups of 2 to 2Q markets, the length of the enumeration a place indexes.
 
     The geometry also keeps the walks' bit array (:func:`_borrow`): one bit a place, allocated at the first walk
-    that uses it, every bit clear between walks, and lent to one walk at a time. It is scratch space, not content:
-    a pickled or copied geometry starts without it."""
+    that uses it, every bit clear between walks, lent to one walk at a time, and given up on :meth:`release`. It is
+    scratch space, not content: a pickled or copied geometry starts without it."""
 
     def __init__(self, n, Q, sets, bounds, pair_max, cmax_bound):
         self.n, self.Q, self.sets, self.bounds = int(n), int(Q), sets, bounds
@@ -322,6 +324,13 @@ class Geometry:
     def __setstate__(self, state):
         self.__dict__.update(state)
         self._walking = threading.Lock()
+
+    def release(self) -> None:
+        """Lets go of the walks' bit array, for a caller whose walks are done: its memory (78 MB on an 89-market
+        arm in halves of three, at most 268 MB at the default limit) goes back, and the next walk to borrow
+        allocates a new one. A walk that holds the array keeps it to its end: the geometry forgets the array, the
+        walk does not."""
+        self._bits = None
 
     def weights(self, pi):
         """Each set's weight pi(S) in tree order, each node's largest, and each leaf's sets by weight, largest
@@ -872,12 +881,15 @@ def _borrow(geo: Geometry, limit: int) -> Optional[np.ndarray]:
     """The arm's bit array for one walk, every bit clear, or None for a walk that keeps a hash set: where a bit a
     place does not fit (:func:`_one_bit_fits`), or while another walk on this geometry holds the array. The array
     is allocated at the first walk that borrows it and kept for the next (CLAUDE.md invariant 12): zeroed memory
-    is paid for once, where a new array for each walk cost 15 ms of a 0.34 s walk on an 89-market arm (78 MB)."""
+    is paid for once, where a new array for each walk cost 15 ms of a 0.34 s walk on an 89-market arm (78 MB).
+    The borrower gets the array read or made here, not what the geometry holds a moment later: a release from
+    another thread in between leaves this walk its array, and the lock taken here is given back with it."""
     if not _one_bit_fits(geo.places, limit) or not geo._walking.acquire(blocking=False):
         return None
-    if geo._bits is None:
-        geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)
-    return geo._bits
+    bits = geo._bits
+    if bits is None:
+        bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)
+    return bits
 
 
 def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,

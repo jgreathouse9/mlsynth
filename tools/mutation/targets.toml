@@ -39662,14 +39662,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-bit-array-is-a-word-short"
-  find = "        geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)\n"
-  replace = "        geo._bits = np.zeros(geo.places >> 6, np.uint64)\n"
+  find = "        bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)\n"
+  replace = "        bits = geo._bits = np.zeros(geo.places >> 6, np.uint64)\n"
   models = "the bit array without its last, partly used word, so the enumeration's last places are read and written past its end"
 
   [[target.mutant]]
   id = "a-new-bit-array-for-every-walk"
-  find = "    if geo._bits is None:\n        geo._bits = np.zeros("
-  replace = "    if True:\n        geo._bits = np.zeros("
+  find = "    if bits is None:\n        bits = geo._bits = np.zeros("
+  replace = "    if True:\n        bits = geo._bits = np.zeros("
   models = "an array allocated and zeroed for every walk, not kept on the geometry: 15 ms of a 0.34 s walk on an 89-market arm"
 
   [[target.mutant]]
@@ -39689,6 +39689,18 @@ timeout = 900.0
   find = "    tab = None if bits is not None else np.full(2 * cap, -1, np.int64)\n"
   replace = "    tab = np.full(2 * cap, -1, np.int64)\n"
   models = "a hash set allocated beside the bit array and never read"
+
+  [[target.mutant]]
+  id = "a-release-keeps-the-bit-array"
+  find = "        walk does not.\"\"\"\n        self._bits = None\n"
+  replace = "        walk does not.\"\"\"\n        self._bits = self._bits\n"
+  models = "a release that lets go of nothing, so the bit array stays allocated through the pool and the search: 78 MB at 89 markets, up to 268 MB at the default limit"
+
+  [[target.mutant]]
+  id = "a-borrower-reads-its-array-back-from-the-geometry"
+  find = "        bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)\n    return bits\n"
+  replace = "        bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)\n    return geo._bits\n"
+  models = "the borrowed array read back from the geometry after it is stored: a release from another thread in between hands the walk None with the lock taken, so the walk keeps a hash set and the lock is never given back"
 
 [[target]]
 name = "pangeo-set-join-streamed"
@@ -39806,9 +39818,21 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-survivors-do-not-pass-verbose-on"
-  find = "        got = _joined(scorer, root, thr, verbose)\n    if got is not None:\n        members, cost, lo, up, side, full, rcs = got\n"
-  replace = "        got = _joined(scorer, root, thr)\n    if got is not None:\n        members, cost, lo, up, side, full, rcs = got\n"
+  find = "        got = _joined(scorer, root, thr, verbose)\n    if geo is not None:\n        geo.release()\n"
+  replace = "        got = _joined(scorer, root, thr)\n    if geo is not None:\n        geo.release()\n"
   models = "verbose survivors whose join stays silent"
+
+  [[target.mutant]]
+  id = "the-survivors-keep-the-bit-array-through-the-search"
+  find = "    if geo is not None:\n        geo.release()\n"
+  replace = "    if geo is not None:\n        geo.release\n"
+  models = "the survivors' stage naming the release and not calling it, so the join's bit array stays allocated through the pool and the search"
+
+  [[target.mutant]]
+  id = "the-survivors-give-the-bit-array-back-only-where-the-join-answered"
+  find = "    if geo is not None:\n        geo.release()\n"
+  replace = "    if geo is not None and got is not None:\n        geo.release()\n"
+  models = "the bit array kept where the pass collects the survivors (the join past its limit), which is where the pool is largest"
 
 [[target]]
 name = "pangeo-oddset"

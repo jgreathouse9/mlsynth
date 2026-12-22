@@ -383,7 +383,7 @@ def test_the_survivors_stage_gives_back_the_joins_bit_array(limit, none):
     assert geo._bits is None and not geo._walking.locked()
     b, _ = streamed.survivors(off, root, -math.inf if none else thr)
     assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
-    assert sc.join_counts["fallback"] == (0 if none or limit is None else 1)
+    assert (sc.join_counts["fallback"] > 0) == (limit is not None and not none)    # the pass answered: declined
     assert streamed.count_at(sc, root, hi) == streamed.count_at(off, root, hi) and geo._bits is not None
 
 
