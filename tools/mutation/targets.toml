@@ -27671,14 +27671,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-cutoff-ignores-the-cap"
-  find = "    if count <= cap:\n        return z, count"
-  replace = "    if True:\n        return z, count"
+  find = "    fit = np.flatnonzero(np.asarray(counts) <= cap)\n"
+  replace = "    fit = np.arange(len(counts))\n"
   models = "max_columns not binding: every group that survives the start design's cutoff is kept, past the memory limit"
 
   [[target.mutant]]
   id = "the-cutoff-is-the-lowest-that-fits"
-  find = "j = int(fit[-1])"
-  replace = "j = int(fit[0])"
+  find = "    return (cuts[int(fit[-1])], int(counts[fit[-1]])) if fit.size"
+  replace = "    return (cuts[int(fit[0])], int(counts[fit[0]])) if fit.size"
   models = "the guessed cutoff taken at L when a larger one fits, keeping almost nothing and leaving the bound at L"
 
   [[target.mutant]]
@@ -40076,9 +40076,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-cutoff-does-not-pass-verbose-on"
-  find = "    count = count_at(scorer, root, threshold(root, z), verbose)\n"
-  replace = "    count = count_at(scorer, root, threshold(root, z))\n"
-  models = "a verbose cutoff whose count stays silent"
+  find = "    found, by = _cutoff_joined(scorer, root, z, cap, verbose), \"the set join\"\n"
+  replace = "    found, by = _cutoff_joined(scorer, root, z, cap, False), \"the set join\"\n"
+  models = "a verbose cutoff whose sample and walk stay silent"
 
   [[target.mutant]]
   id = "the-survivors-do-not-pass-verbose-on"
@@ -41477,3 +41477,111 @@ timeout = 600.0
   find = "    popmusic_nodes: int = 0\n    widened: int = 0\n"
   replace = "    popmusic_nodes: int = 0\n    widened: int = 1\n"
   models = "a start report built without the count saying its window was widened once"
+
+[[target]]
+name = "pangeo-cutoff-one-join"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_set_join.py -q -p no:cacheprovider -x -W ignore -k \"cutoff or draw or sample or bound or answered\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "a-short-collection-is-taken"
+  find = "    if got is None or (got[0].shape[0] <= cap and thr < top):\n"
+  replace = "    if got is None:\n"
+  models = "a collection that stopped below the cap at a threshold estimated too low taken as the answer: z is reported with the count of a lower threshold"
+
+  [[target.mutant]]
+  id = "the-collection-past-the-cap-is-kept"
+  find = "    if count > cap:   "
+  replace = "    if count > limit:   "
+  models = "the join's room past the cap kept as survivors: a pool over max_columns, reported at the start design's cutoff"
+
+  [[target.mutant]]
+  id = "the-cutoffs-survivors-are-not-filtered"
+  find = "            got = tuple(a[keep] for a in got)\n"
+  replace = "            pass\n"
+  models = "the whole collection handed to the survivors, with the groups between the cutoff and the walk's threshold"
+
+  [[target.mutant]]
+  id = "the-cutoffs-collection-is-dropped"
+  find = "        scorer._collected = ((np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma), threshold(root, cut)),\n                             got)\n"
+  replace = "        pass\n"
+  models = "the survivors collected by a second walk, after the cutoff's walk held them"
+
+  [[target.mutant]]
+  id = "the-cutoffs-join-has-the-shared-limit"
+  find = "    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr, limit=limit, verbose=verbose)\n"
+  replace = "    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr, verbose=verbose)\n"
+  models = "JOIN_LIMIT below max_columns: the walk gives up before it reaches the cap and three passes follow, as before the fix"
+
+  [[target.mutant]]
+  id = "a-join-answered-cutoff-is-not-counted"
+  find = "    scorer._answered(True)\n    cut, count = z"
+  replace = "    cut, count = z"
+  models = "join_counts silent on the cutoff's query"
+
+  [[target.mutant]]
+  id = "a-drawn-group-repeats-a-market"
+  find = "        R[:, i] = np.where((R[:, :i] == u[:, None]).any(axis=1), j, u)\n"
+  replace = "        R[:, i] = u\n"
+  models = "draws with repeated markets, which are no group of the arm"
+
+  [[target.mutant]]
+  id = "a-repeated-market-gives-way-to-the-lowest"
+  find = "        R[:, i] = np.where((R[:, :i] == u[:, None]).any(axis=1), j, u)\n"
+  replace = "        R[:, i] = np.where((R[:, :i] == j).any(axis=1), j, np.where((R[:, :i] == u[:, None]).any(axis=1), j, np.minimum(u, j - 1 if j else 0)))\n"
+  models = "market j drawn only on a repeat: distinct markets, but the groups are not equally likely"
+
+  [[target.mutant]]
+  id = "a-drawn-group-is-unsorted"
+  find = "    return np.sort(R, axis=1)\n"
+  replace = "    return R\n"
+  models = "members in drawing order, which the scorer's kernels take as ascending"
+
+  [[target.mutant]]
+  id = "every-draw-counts-for-one-group"
+  find = "        counts.append(np.full(rows, size / rows))\n"
+  replace = "        counts.append(np.ones(rows))\n"
+  models = "the sample's count read as the arm's, so the walk goes where almost every group is below"
+
+  [[target.mutant]]
+  id = "the-first-draws-always-settle"
+  find = "    if (hits + d * math.sqrt(hits) + d * d) * scorer.groups / drawn > limit:\n"
+  replace = "    if False:\n"
+  models = "the join always walks at the start design's threshold: past the limit it gives up and a pass follows"
+
+  [[target.mutant]]
+  id = "the-first-draws-never-settle"
+  find = "    if (hits + d * math.sqrt(hits) + d * d) * scorer.groups / drawn > limit:\n"
+  replace = "    if True:\n"
+  models = "every draw taken on an arm whose start design's groups plainly fit"
+
+  [[target.mutant]]
+  id = "the-first-draws-carry-no-deviation"
+  find = "    if (hits + d * math.sqrt(hits) + d * d) * scorer.groups / drawn > limit:\n"
+  replace = "    if hits * scorer.groups / drawn > limit:\n"
+  models = "a small sample a hair under the limit trusted, though its count is known only to within its deviation"
+
+  [[target.mutant]]
+  id = "the-walk-passes-the-start-designs-threshold"
+  find = "        thr = min(top, float(rc[at])) if at < rc.size else top\n"
+  replace = "        thr = float(rc[at]) if at < rc.size else top\n"
+  models = "a walk above z's threshold: groups above the cutoff counted at z"
+
+  [[target.mutant]]
+  id = "the-draws-forget-the-square"
+  find = "    return max(math.ceil((CUTOFF_DEVIATIONS * middle / half) ** 2 * groups / middle), 1)\n"
+  replace = "    return max(math.ceil((CUTOFF_DEVIATIONS * middle / half) * groups / middle), 1)\n"
+  models = "too few draws for the room: the walk misses the cap or the limit about half the time"
+
+  [[target.mutant]]
+  id = "the-draws-change-with-every-call"
+  find = "    rng = np.random.default_rng(0)\n"
+  replace = "    rng = np.random.default_rng()\n"
+  models = "an unseeded sample: two fits of one arm walk at different thresholds"
+
+  [[target.mutant]]
+  id = "a-cost-at-the-bound-is-stepped"
+  find = "for j in range(CUTOFF_STEPS + 1)] if z > L else [z]\n"
+  replace = "for j in range(CUTOFF_STEPS + 1)]\n"
+  models = "descending cutoffs when the start design's cost is at or below L, binned as if ascending"

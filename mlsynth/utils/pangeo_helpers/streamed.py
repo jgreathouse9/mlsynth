@@ -29,8 +29,9 @@ they fit (:func:`cutoff_for`); the bound then reads U where the survivors' searc
 Where a group's cost is the least distance between its halves' plain mean rows (:func:`.set_join.applies`), the
 passes of steps 1 and 2 are answered by the set join (:mod:`.set_join`): a range join over the sets of 1 to Q
 markets finds the few groups a pass keeps, and the pass's own kernel scores each of them, so every result is the
-pass's to the last bit. Elsewhere, and where a join would hold too many candidates, the pass runs; a join is not
-started where a count already taken at the same duals shows its collection past the join's limit
+pass's to the last bit. The cutoff, its count and its survivors come from one join, at a threshold a random sample
+of the groups chooses (:func:`cutoff_for`). Elsewhere, and where a join would hold too many candidates, the pass
+runs; a join is not started where a count already taken at the same duals shows its collection past the join's limit
 (:func:`_past_limit`). :attr:`Scorer.join_counts` counts which answered. With ``verbose`` each collection the join
 makes (the bound's, a count's, the cutoff's, the survivors') logs its walk, one line a tree pair
 (:func:`.set_join.collect`); a pricing round's join logs nothing of its own, and its round's line says which
@@ -56,8 +57,17 @@ from .structures import PangeoCertifiedGapWarning
 
 logger = logging.getLogger(__name__)
 
-#: The cutoffs :func:`cutoff_for` tries between L and the start design's bound, in one pass.
+#: The cutoffs :func:`cutoff_for` tries between L and the start design's bound.
 CUTOFF_STEPS = 1024
+#: The groups past the column cap that the cutoff's join may hold (:func:`cutoff_for`), as a share of the cap and at
+#: the least. The join has to return more groups than the cap to show that the next cutoff does not fit, so its
+#: threshold is aimed at the middle of this room.
+CUTOFF_ROOM = 0.05
+CUTOFF_ROOM_LEAST = 1 << 17
+#: The standard deviations of the sampled count that half the room has to hold (:func:`_draws`).
+CUTOFF_DEVIATIONS = 4.0
+#: The share of those draws taken first, to see whether the start design's cutoff fits (:func:`_walk_at`).
+CUTOFF_FIRST = 1.0 / 16.0
 
 
 def _ensure_handler() -> None:
@@ -397,34 +407,148 @@ def _counts_at(rcs: np.ndarray, edges: np.ndarray) -> np.ndarray:
     return np.searchsorted(np.sort(np.asarray(rcs, dtype=float)), np.asarray(edges, dtype=float), side="right")
 
 
+def _draw_groups(rng, n: int, m: int, rows: int) -> np.ndarray:
+    """``rows`` groups of ``m`` of ``n`` markets (ascending), independent and each uniform over the C(n, m) groups.
+
+    Market by market: with j = n - m, ..., n - 1 in turn, a market u uniform on 0, ..., j joins the group, or j does
+    where u is in it already. After step j the group is uniform over the groups of its size on 0, ..., j, by
+    induction: a group of i markets holding j arises when the i - 1 others were drawn and u is one of them or j,
+    i of j + 1 values; one without j arises from each of its i markets drawn last. Either has probability
+    1 / C(j, i - 1) * i / (j + 1) = 1 / C(j + 1, i)."""
+    R = np.empty((rows, m), np.int64)
+    for i, j in enumerate(range(n - m, n)):
+        u = rng.integers(0, j + 1, size=rows)
+        R[:, i] = np.where((R[:, :i] == u[:, None]).any(axis=1), j, u)
+    return np.sort(R, axis=1)
+
+
+def _draws(groups: int, cap: int, limit: int) -> int:
+    """The groups to draw so that the sampled count at the middle of (cap, limit] has ``CUTOFF_DEVIATIONS`` standard
+    deviations within half its width. Of N draws, N c / groups fall at or below a threshold that c groups do, with a
+    standard deviation of at most the square root of that (binomial; less when drawn by size), so the count's
+    relative error is 1 / sqrt(N c / groups)."""
+    middle, half = 0.5 * (cap + limit), 0.5 * (limit - cap)
+    return max(math.ceil((CUTOFF_DEVIATIONS * middle / half) ** 2 * groups / middle), 1)
+
+
+def _sampled(scorer: Scorer, root: RootLP, rng, share: float) -> Tuple[np.ndarray, np.ndarray]:
+    """The rigorous reduced costs at ``root``'s duals of groups drawn at random (:func:`_draw_groups`), ascending,
+    and the groups of the arm estimated at or below each: ``share`` of the groups of every size, rounded up, each
+    standing for its size's groups over its draws."""
+    rcs, counts = [], []
+    for m in range(2, scorer.width + 1):
+        size = math.comb(scorer.n, m)
+        rows = math.ceil(size * share)
+        R = np.full((rows, scorer.width), -1, np.int64)
+        R[:, :m] = _draw_groups(rng, scorer.n, m, rows)
+        rcs.append(set_join._rigorous_rc(R, scorer.score_rows(R)[1], np.asarray(root.pi, dtype=float),
+                                         float(root.sigma), scorer.gwidth))
+        counts.append(np.full(rows, size / rows))
+    rc = np.concatenate(rcs)
+    order = np.argsort(rc)
+    return rc[order], np.cumsum(np.concatenate(counts)[order])
+
+
+def _walk_at(scorer: Scorer, root: RootLP, z: Fraction, cap: int, limit: int, verbose: bool = False) -> float:
+    """The threshold at which the cutoff's join walks: ``z``'s, or, where more groups than ``limit`` are likely to
+    lie at or below it, one at which about (cap + limit) / 2 do. The second is the matching quantile of the reduced
+    costs of groups drawn at random from a fixed seed (:func:`_sampled`, :func:`_draws` groups). A first
+    ``CUTOFF_FIRST`` of the draws settles the easy case: h of them at or below ``z``'s threshold, with
+    ``CUTOFF_DEVIATIONS`` d, put its count under h + d sqrt(h) + d^2 draws' worth of groups, and the join walks at
+    ``z``'s when that is within the limit. The choice decides only what the join walks: :func:`cutoff_for` takes
+    nothing else from it."""
+    top = threshold(root, z)
+    if scorer.groups <= limit:
+        return top
+    t0 = time.perf_counter()
+    rng = np.random.default_rng(0)
+    share = _draws(scorer.groups, cap, limit) / scorer.groups
+    d = CUTOFF_DEVIATIONS
+    rc, below = _sampled(scorer, root, rng, CUTOFF_FIRST * share)
+    hits, drawn, thr = int(np.searchsorted(rc, top, "right")), rc.size, top
+    if (hits + d * math.sqrt(hits) + d * d) * scorer.groups / drawn > limit:
+        rc, below = _sampled(scorer, root, rng, share)
+        hits, drawn = int(np.searchsorted(rc, top, "right")), rc.size
+        at = int(np.searchsorted(below, 0.5 * (cap + limit)))
+        thr = min(top, float(rc[at])) if at < rc.size else top
+    if verbose:
+        _ensure_handler()
+        logger.info("cutoff: %d groups drawn of %d, %d of them at or below the start design's threshold %.10g; the "
+                    "set join walks at %.10g, %.2f s", drawn, scorer.groups, hits, top, thr,
+                    time.perf_counter() - t0)
+    return thr
+
+
+def _cutoffs(root: RootLP, z: Fraction) -> Tuple[list, np.ndarray]:
+    """The evenly spaced cutoffs between L and ``z``, both included (``z`` alone at or below L, where nothing lies
+    between the two), and the threshold of each."""
+    L = Fraction(root.bound)
+    cuts = [L + (z - L) * Fraction(j, CUTOFF_STEPS) for j in range(CUTOFF_STEPS + 1)] if z > L else [z]
+    return cuts, np.array([threshold(root, c) for c in cuts])
+
+
+def _largest_fit(root: RootLP, cuts, counts, cap: int) -> Tuple[Fraction, int]:
+    """The last of the ascending ``cuts`` with at most ``cap`` groups, and its count; ``(L, 0)`` when none has."""
+    fit = np.flatnonzero(np.asarray(counts) <= cap)
+    return (cuts[int(fit[-1])], int(counts[fit[-1]])) if fit.size else (Fraction(root.bound), 0)
+
+
+def _cutoff_joined(scorer: Scorer, root: RootLP, z: Fraction, cap: int, verbose: bool):
+    """:func:`cutoff_for`'s answer from one walk of the set join, its survivors kept for :func:`survivors`; None
+    where the join does not apply or its collection does not settle the cutoff."""
+    geo = scorer.join()
+    if geo is None:
+        return None
+    top = threshold(root, z)
+    limit = cap + max(int(CUTOFF_ROOM * cap), CUTOFF_ROOM_LEAST)
+    thr = _walk_at(scorer, root, z, cap, limit, verbose)
+    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr, limit=limit, verbose=verbose)
+    if got is None or (got[0].shape[0] <= cap and thr < top):
+        return None
+    scorer._answered(True)
+    cut, count = z, got[0].shape[0]
+    if count > cap:             # a cutoff below thr is counted exactly here; one at thr or more has over cap, as here
+        cuts, edges = _cutoffs(root, z)
+        cut, count = _largest_fit(root, cuts, _counts_at(got[6], edges), cap)
+        if count:
+            keep = got[6] <= threshold(root, cut)
+            got = tuple(a[keep] for a in got)
+    if count:
+        scorer._collected = ((np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma), threshold(root, cut)),
+                             got)
+    return cut, count
+
+
 def cutoff_for(scorer: Scorer, root: RootLP, z, cap: int, verbose: bool = False) -> Tuple[Fraction, int]:
     """The cutoff and its survivors: ``z`` when at most ``cap`` groups survive it, else the largest of
-    ``CUTOFF_STEPS`` evenly spaced cutoffs between L and ``z`` whose survivors fit, found in one pass. When none fits,
-    ``(L, 0)``: no design costs less than L, so an empty pool and the bound L lose nothing. ``verbose`` logs the
-    join's walk."""
+    ``CUTOFF_STEPS`` evenly spaced cutoffs between L and ``z`` whose survivors fit. When none fits, ``(L, 0)``: no
+    design costs less than L, so an empty pool and the bound L lose nothing.
+
+    Where the set join applies, one walk finds the cutoff, its count and its survivors (CLAUDE.md invariant 12). A
+    sample of the groups chooses the walk's threshold (:func:`_walk_at`): ``z``'s when its groups fit, else a little
+    past the cap's. The walk returns every group at or below that threshold, so counting its reduced costs at the
+    evenly spaced cutoffs is exact, and more groups than the cap show that no higher cutoff fits; the survivors are
+    the ones at or below the cutoff's, kept for :func:`survivors`. The join may hold ``CUTOFF_ROOM`` more groups than
+    the cap (at least ``CUTOFF_ROOM_LEAST`` more), whatever :data:`.set_join.JOIN_LIMIT` is: the caller has asked for
+    a pool of up to ``cap`` groups. Elsewhere, and where the sample missed (the join returned no more than the cap
+    below ``z``'s threshold, or walked past its limit), one counting pass over all the cutoffs finds it, ``z`` the
+    last of them. ``verbose`` logs the sample, the join's walk and the cutoff."""
     if isinstance(cap, bool) or not isinstance(cap, (int, np.integer)) or cap < 1:
         raise MlsynthConfigError(f"max_columns must be a positive integer; got {cap!r}.")
-    z = Fraction(z)
-    L = Fraction(root.bound)
-    count = count_at(scorer, root, threshold(root, z), verbose)
-    if count <= cap:
-        return z, count
-    cuts = [L + (z - L) * Fraction(j, CUTOFF_STEPS) for j in range(CUTOFF_STEPS + 1)]
-    edges = np.array([threshold(root, c) for c in cuts])
-    # Every edge is at most z's threshold, so the groups each counts are among those collected at it.
-    # The count above asked the join at this threshold, so this takes what it kept and walks nothing.
-    got = _joined(scorer, root, threshold(root, z)) if threshold(root, z) != -math.inf else None
-    if got is not None:
-        counts = _counts_at(got[6], edges)
-    else:
+    t0 = time.perf_counter()
+    z, cap = Fraction(z), int(cap)
+    found, by = _cutoff_joined(scorer, root, z, cap, verbose), "the set join"
+    if found is None:
+        cuts, edges = _cutoffs(root, z)
         counts = scorer.run(3, root.pi, root.sigma, edges=edges)[5]
-        scorer._answered(False)
+        by = scorer._answered(False)
         _counts(scorer, root).update((float(e), int(c)) for e, c in zip(edges, counts))
-    fit = np.flatnonzero(counts <= cap)
-    if fit.size == 0:
-        return L, 0
-    j = int(fit[-1])
-    return cuts[j], int(counts[j])
+        found = _largest_fit(root, cuts, counts, cap)
+    if verbose:
+        _ensure_handler()
+        logger.info("cutoff: %.10g keeps %d groups of a cap of %d (start design %.10g), by %s, %.2f s",
+                    float(found[0]), found[1], cap, float(z), by, time.perf_counter() - t0)
+    return found
 
 
 def survivors(scorer: Scorer, root: RootLP, thr: float, verbose: bool = False) -> Tuple[ColumnPool, RootLP]:

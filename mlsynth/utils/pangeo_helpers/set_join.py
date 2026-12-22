@@ -84,7 +84,8 @@ walks keep no counts (:func:`_join`). The counts show what a threshold costs: at
 
 The limit. A walk learns that its collection is past :data:`JOIN_LIMIT` only by holding that many groups: it stops
 at the first group over (:func:`_join`), and the pass then answers. Where a count the streamed path already holds
-shows the collection past the limit, no walk starts (:func:`.streamed._past_limit`).
+shows the collection past the limit, no walk starts (:func:`.streamed._past_limit`). The streamed path's cutoff
+gives its walk a limit of its own, a little past the column cap (:func:`.streamed.cutoff_for`).
 
 The margin. The join must not lose a group the pass keeps, so its line carries a margin that covers every rounding
 between the panel and its comparison (CLAUDE.md invariant 9), bounded from the magnitudes of the data before they
@@ -111,7 +112,7 @@ cost is the largest pair's whenever the margin separates the two (:func:`largest
 
 Where it applies (:func:`applies`): ``ss_res`` with no period weights, covariates, unit weights other than one,
 borders or spend gap, and rows with at least one principal direction. Elsewhere, and where a join would hold more
-than :data:`JOIN_LIMIT` groups, the pass runs.
+than its limit of groups (:data:`JOIN_LIMIT` unless the caller gives another), the pass runs.
 """
 from __future__ import annotations
 
@@ -142,7 +143,8 @@ _CACHE = __name__ == CANONICAL_NAME
 #: The most groups one join holds before the pass takes its work back. Each held group costs three 64-bit integers
 #: in the buffers (they double as they fill) and, for the places met, two to four slots of the hash set (the set is
 #: twice the buffers' size) or the arm's bit array, used only where it is no larger (:data:`SET_BITS`): at most 80
-#: bytes a group, so a join at the limit holds under 1.4 GB.
+#: bytes a group, so a join at the limit holds under 1.4 GB. The cutoff's join has a limit of its own
+#: (:func:`.streamed.cutoff_for`).
 JOIN_LIMIT = 1 << 24
 #: The bits of a hash set a walk spends on each group it holds at its limit, at the least: two slots of 64, the set
 #: being twice the buffers' size. An arm with at most this many places for each group of the limit keeps one bit a
