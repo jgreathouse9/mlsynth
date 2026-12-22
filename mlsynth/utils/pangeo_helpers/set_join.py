@@ -40,6 +40,25 @@ them; the places are then put in enumeration order. Every one of them is then sc
 kept, summed or ranked by the pass's own rule. So the join decides which
 groups are read, never a value: the root LP, its bound, the counts and the survivors are the pass's to the last bit.
 
+The hash set's slot. The places a walk meets are not scattered: groups that share their first markets are
+consecutive in the enumeration, so they arrive as runs of consecutive integers, and once the groups of five and six
+markets are met those runs span many times the set's slots. A slot that keeps consecutive places in consecutive
+slots then sends runs a table size apart to one block of slots, and each lookup reads to the end of what they
+filled. :func:`_slot` mixes every bit of the place (two rounds of xor-shift and multiply, a last xor-shift) before
+cutting it to the table, which leaves a place where random slots would: on a simulated 89-market arm with market
+levels a factor of 7 apart and 60% of the groups within the line, the walk to its limit read 30 million slots past
+the first for 49 million lookups, where low-bit slots read 69.5 billion and took 2.7 times as long.
+
+What a walk reports. Each tree pair's walk counts its work (:class:`TreeWalk`): the node pairs popped and those cut
+by their boxes, the set pairs compared, those within the line, the groups new and met before, and the slots its
+lookups read past their first. With ``verbose``, :func:`collect` logs one line a tree pair as its walk ends and one
+line with its answer (CLAUDE.md invariant 10); silent, it emits nothing. The counts show at a glance what a
+threshold costs: at a loose one the boxes cut nothing and nine pairs in ten reach a group met before.
+
+The limit. A walk learns that its collection is past :data:`JOIN_LIMIT` only by holding that many groups: it stops
+at the first group over (:func:`_join`), and the pass then answers. Where a count the streamed path already holds
+shows the collection past the limit, no walk starts (:func:`.streamed._past_limit`).
+
 The margin. The join must not lose a group the pass keeps, so its line carries a margin that covers every rounding
 between the panel and its comparison (CLAUDE.md invariant 9), bounded from the magnitudes of the data before they
 are centred: a large shared factor cancels in the coordinates but not in their rounding. :class:`Bounds` gives it,
@@ -69,9 +88,11 @@ than :data:`JOIN_LIMIT` groups, the pass runs.
 """
 from __future__ import annotations
 
+import logging
 import math
+import time
 from itertools import combinations
-from typing import Optional
+from typing import Callable, NamedTuple, Optional, Tuple
 
 import numpy as np
 
@@ -97,6 +118,22 @@ JOIN_LIMIT = 1 << 24
 #: The groups a join's first buffers hold (rounded up to a power of two); they double, within the walk, as it finds
 #: more.
 FIRST_CAP = 1 << 16
+#: What a tree pair's walk counts (:func:`_join`), in the order of its work array.
+WORK = ("node_pairs", "cut", "compared", "within", "repeats", "probes")
+
+logger = logging.getLogger(__name__)
+
+
+def _ensure_handler() -> None:
+    """With ``verbose`` on and no handler anywhere on the logger's path, a stderr handler on this module's logger, so
+    the log appears without logging set up (CLAUDE.md invariant 10)."""
+    if logger.level == logging.NOTSET or logger.level > logging.INFO:
+        logger.setLevel(logging.INFO)
+    if not logger.hasHandlers():  # pragma: no cover - pytest's caplog installs a handler
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(message)s"))
+        logger.addHandler(h)
+
 
 _U = 2.0 ** -53
 #: Every bound quantity below is a sum, product or square root of at most 1e9 nonnegative doubles along any one chain,
@@ -403,11 +440,26 @@ def _place(buf, m, n, binom):
 
 @njit(cache=_CACHE, inline="always")
 def _slot(key, mask):
-    """The first slot of a place in a hash set of mask + 1 slots: its bits folded onto the low ones (xor and shift,
-    which keep every intermediate below the place), so places that share their low bits start apart."""
-    h = key ^ (key >> 31)
-    h = h ^ (h >> 15)
-    return h & mask
+    """The first slot of a place in a hash set of mask + 1 slots: the low bits of the place after two rounds of
+    xor-shift and multiply and a last xor-shift (the constants of :func:`.vtree._hash`).
+
+    The places a walk holds are not scattered. Groups that share their first markets are consecutive in the
+    enumeration, so they arrive in runs of consecutive integers, and the groups of five and six markets fill
+    stretches of the enumeration many times the set's size. A slot that kept consecutive places in consecutive
+    slots (the place's high bits folded onto its low ones) is a perfect hash while every place is below the set's
+    size, and fails once they are not: runs a table size apart land in the same block of slots, and each lookup
+    reads on to the end of what they filled. Two such runs, a quarter of the slots each, left a place an eighth of
+    the table from its first slot on average (16,384 slots at 2^17), where random slots leave it 0.5 and this mix
+    0.49; on a 30-market arm with every group within the line a lookup read 988 slots past its first, 0.89 with a
+    mix. The tests hold the slot to what random slots give, on runs of consecutive places in any arrangement.
+
+    Every operation wraps modulo 2^64, in the Python body as in the compiled one: ``np.multiply`` on unsigned
+    scalars wraps without the warning their ``*`` raises."""
+    h = np.uint64(key)
+    h = np.multiply(h ^ (h >> np.uint64(30)), np.uint64(0xBF58476D1CE4E5B9))
+    h = np.multiply(h ^ (h >> np.uint64(27)), np.uint64(0x94D049BB133111EB))
+    h = h ^ (h >> np.uint64(31))
+    return np.int64(h & np.uint64(mask))
 
 
 @njit(cache=_CACHE)
@@ -431,17 +483,39 @@ def _grow(a):
     return b
 
 
+@njit(cache=_CACHE, inline="always")
+def _tally(work, npairs, ncut, ncmp, nin, nrep, npr):
+    """Adds a walk's counts to its work array, in :data:`WORK`'s order: both of :func:`_join`'s returns report
+    through it."""
+    work[0] += npairs
+    work[1] += ncut
+    work[2] += ncmp
+    work[3] += nin
+    work[4] += nrep
+    work[5] += npr
+
+
 @njit(cache=_CACHE)
 def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra, rb, th, marg, oi, op, oq, tab,
-          nout, limit, stack):
+          nout, limit, stack, work):
     """The disjoint set pairs (p in tree ra, q in tree rb, p before q when ra == rb) with computed distance at most
     th + W[p] + marg + W[q]: each union's place, the first time the walk meets it, appended to ``oi`` from ``nout``
     with the pair in ``op``, ``oq``, and entered in the hash set ``tab`` (twice the buffers' size, so at least half
     its slots are empty). Full buffers double, and the set with them. Returns ``(nout, oi, op, oq, tab)``, with
     ``nout`` = ``limit + 1`` as soon as one more union than the limit is met. ``stack`` bounds the walk: each step
     pops one node pair and pushes at most three, descending one level of one tree, so at most 4 depth + 3 are
-    pending."""
+    pending.
+
+    The walk adds what it did to ``work`` (:data:`WORK`): the node pairs it popped and those cut by their boxes,
+    the set pairs whose distance it began, those within the line, those whose union it had met before, and the
+    slots its lookups read past their first, the placing after a growth included."""
     d = P.shape[1]
+    npairs = 0
+    ncut = 0
+    ncmp = 0
+    nin = 0
+    nrep = 0
+    npr = 0
     buf = np.empty(2 * mem.shape[1], np.int64)
     s1 = np.empty(stack, np.int64)
     s2 = np.empty(stack, np.int64)
@@ -455,7 +529,9 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
         a = s1[top]
         b = s2[top]
         same = sf[top]
+        npairs += 1
         if _boxgap(lo, hi, a, b, r) > th + Wn[a] + Wn[b] + marg:
+            ncut += 1
             continue
         la = left[a] < 0
         lb = left[b] < 0
@@ -474,6 +550,7 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
                         break
                     if _overlap(masks, p, q):
                         continue
+                    ncmp += 1
                     s = 0.0
                     c = 0
                     while c < d:
@@ -483,14 +560,18 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
                         if s > bound:
                             break
                     if s <= bound:
+                        nin += 1
                         pl = _place(buf, _merge(mem, p, q, buf), n, binom)
                         mask = tab.size - 1
                         h = _slot(pl, mask)
                         while tab[h] >= 0 and tab[h] != pl:
                             h = (h + 1) & mask
+                            npr += 1
                         if tab[h] == pl:             # met before, through another split
+                            nrep += 1
                             continue
                         if nout == limit:
+                            _tally(work, npairs, ncut, ncmp, nin, nrep, npr)
                             return limit + 1, oi, op, oq, tab
                         if nout == oi.size:
                             oi = _grow(oi)
@@ -501,6 +582,7 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
                             h = _slot(pl, mask)
                             while tab[h] >= 0:
                                 h = (h + 1) & mask
+                                npr += 1
                         tab[h] = pl
                         oi[nout] = pl
                         op[nout] = p
@@ -521,6 +603,7 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
             s1[top], s2[top], sf[top] = a, left[b], False
             s1[top + 1], s2[top + 1], sf[top + 1] = a, right[b], False
             top += 2
+    _tally(work, npairs, ncut, ncmp, nin, nrep, npr)
     return nout, oi, op, oq, tab
 
 
@@ -664,10 +747,40 @@ def _stack(geo: Geometry) -> int:
     return 4 * geo.depth + 8
 
 
-def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int):
+class TreeWalk(NamedTuple):
+    """One tree pair's walk, as :func:`_join_all` reports it when the walk ends: ``sizes``, the markets in a set of
+    each tree; the kernel's counts (:data:`WORK`); ``new``, the groups it found that no walk before it had;
+    ``held``, the groups held after it; ``stopped``, whether it met one group more than the limit; and its
+    ``seconds``. A set pair within the line is new, met before, or (once, where the walk stopped) the one that did
+    not fit: ``within == new + repeats + stopped``."""
+
+    sizes: Tuple[int, int]
+    node_pairs: int
+    cut: int
+    compared: int
+    within: int
+    repeats: int
+    probes: int
+    new: int
+    held: int
+    stopped: bool
+    seconds: float
+
+
+def _walk_line(w: TreeWalk) -> str:
+    """The log line of one tree pair's walk."""
+    return (f"set join: sets of {w.sizes[0]} and {w.sizes[1]} markets, {w.node_pairs} node pairs, {w.cut} cut by "
+            f"their boxes, {w.compared} set pairs compared, {w.within} within the line, {w.new} groups new, "
+            f"{w.repeats} met before, {w.probes} slots read past the first, {w.held} held"
+            f"{', stopped past its limit' if w.stopped else ''}, {w.seconds:.2f} s")
+
+
+def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
+              report: Optional[Callable[[TreeWalk], None]] = None):
     """Every union of a disjoint set pair within the line, once, in enumeration order: (places, rows), or None when
     the unions number more than ``limit``. One walk of each tree pair: the buffers grow within it (:func:`_join`),
-    and it stops at the first union past the limit."""
+    and it stops at the first union past the limit. ``report`` is called with each tree pair's :class:`TreeWalk` as
+    its walk ends, the one that stopped included."""
     s = geo.sets
     limit = max(int(limit), 0)
     cap = 1 << max(int(FIRST_CAP) - 1, 0).bit_length()
@@ -678,9 +791,16 @@ def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int):
     nout = 0
     for a in range(s.roots.size):
         for b in range(a, s.roots.size):
+            work = np.zeros(len(WORK), np.int64)
+            before, t0 = nout, time.perf_counter()
             nout, oi, op, oq, tab = _join(geo.P, W, Wn, od, geo.masks, geo.mem, geo.binom, geo.n, s.lo, s.hi, s.ns,
                                           s.ne, s.left, s.right, s.r, s.roots[a], s.roots[b], float(th), float(marg),
-                                          oi, op, oq, tab, nout, limit, _stack(geo))
+                                          oi, op, oq, tab, nout, limit, _stack(geo), work)
+            if report is not None:
+                held = min(int(nout), limit)
+                sizes = tuple(int(np.count_nonzero(geo.mem[s.ns[s.roots[t]]] >= 0)) for t in (a, b))
+                report(TreeWalk(sizes, *(int(x) for x in work), held - int(before), held, bool(nout > limit),
+                                time.perf_counter() - t0))
             if nout > limit:
                 return None
     o = np.argsort(oi[:nout], kind="stable")
@@ -699,30 +819,51 @@ def _rigorous_rc(R, lo, pi, sigma, gwidth):
     return rc - 2.0 * gwidth * (mag + np.abs(rc))
 
 
-def collect(geo: Geometry, scorer, pi, sigma: float, thr: float, limit: Optional[int] = None):
+def collect(geo: Geometry, scorer, pi, sigma: float, thr: float, limit: Optional[int] = None,
+            verbose: bool = False):
     """The groups whose rigorous reduced cost at ``pi``, ``sigma`` is at most ``thr``, as the pass's collection
     returns them (:func:`.streamed.survivors`): ``(members int32, cost, lo, up, side, full rows, reduced costs)`` in
-    enumeration order; None past ``limit`` (:data:`JOIN_LIMIT` when None) groups."""
+    enumeration order; None past ``limit`` (:data:`JOIN_LIMIT` when None) groups.
+
+    ``verbose`` (off by default, when nothing is emitted) logs through this module's logger, at INFO, one line a
+    tree pair as its walk ends (:func:`_walk_line`: the node pairs popped and cut, the set pairs compared and within
+    the line, the groups new and met before, the slots the hash set's lookups read past their first, the groups
+    held, the seconds), then one line with the answer: the groups kept, or that the walk stopped past its limit and
+    the pass answers."""
     limit = JOIN_LIMIT if limit is None else int(limit)
     pi = np.asarray(pi, dtype=float)
     W, Wn, od = geo.weights(pi)
     th = float(thr) + float(sigma)
     marg = geo.bounds.collect(float(thr), float(sigma), pi, scorer.gwidth)
-    got = _join_all(geo, W, Wn, od, th, marg, limit)
+    report = None
+    if verbose:
+        _ensure_handler()
+        t0 = time.perf_counter()
+
+        def report(w: TreeWalk) -> None:
+            logger.info(_walk_line(w))
+    got = _join_all(geo, W, Wn, od, th, marg, limit, report)
     if got is None:
+        if verbose:
+            logger.info("set join: more than %d groups within the line at threshold %.10g: the pass answers, %.2f s",
+                        limit, float(thr), time.perf_counter() - t0)
         return None
     full, R = got
     cost, lo, up, side = scorer.score_rows(R)
     rc = _rigorous_rc(R, lo, pi, sigma, scorer.gwidth)
     keep = rc <= thr
+    if verbose:
+        logger.info("set join: %d groups at or below threshold %.10g, %.2f s", int(np.count_nonzero(keep)),
+                    float(thr), time.perf_counter() - t0)
     return (np.ascontiguousarray(R[keep], dtype=np.int32), cost[keep], lo[keep], up[keep],
             side[keep].astype(np.int32), full[keep], rc[keep])
 
 
-def bound_terms(geo: Geometry, scorer, pi, sigma: float, limit: Optional[int] = None):
+def bound_terms(geo: Geometry, scorer, pi, sigma: float, limit: Optional[int] = None, verbose: bool = False):
     """The bound pass's sums (``(s2, sabs)``: the negative rigorous reduced costs and their magnitudes, summed in
-    enumeration order, as the pass sums them), or None past ``limit``."""
-    got = collect(geo, scorer, pi, sigma, 0.0, limit)
+    enumeration order, as the pass sums them), or None past ``limit``. ``verbose`` logs the collection's walk
+    (:func:`collect`)."""
+    got = collect(geo, scorer, pi, sigma, 0.0, limit, verbose)
     if got is None:
         return None
     return _neg_sums(got[6])

@@ -27783,6 +27783,18 @@ timeout = 600.0
   replace = "PangeoCertifiedGapWarning, stacklevel=2)"
   models = "the certified-gap warning attributed to solve_streamed's own line once the body moved into _streamed, not to the caller's"
 
+  [[target.mutant]]
+  id = "the-search-does-not-pass-verbose-to-the-cutoff"
+  find = "    cut, count = cutoff_for(scorer, root, z_start, int(cap), verbose)\n"
+  replace = "    cut, count = cutoff_for(scorer, root, z_start, int(cap))\n"
+  models = "a verbose streamed solve whose cutoff stage logs no join"
+
+  [[target.mutant]]
+  id = "the-search-does-not-pass-verbose-to-the-survivors"
+  find = "    pool, sroot = survivors(scorer, root, threshold(root, cut) if count else -math.inf, verbose)\n"
+  replace = "    pool, sroot = survivors(scorer, root, threshold(root, cut) if count else -math.inf)\n"
+  models = "a verbose streamed solve whose survivors' collection logs no join"
+
 [[target]]
 name = "pangeo-popmusic-survivors"
 module-path = "mlsynth/utils/pangeo_helpers/popmusic.py"
@@ -39308,7 +39320,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-grown-set-overwrites-a-taken-slot"
-  find = "                            h = _slot(pl, mask)\n                            while tab[h] >= 0:\n                                h = (h + 1) & mask\n"
+  find = "                            h = _slot(pl, mask)\n                            while tab[h] >= 0:\n                                h = (h + 1) & mask\n                                npr += 1\n"
   replace = "                            h = _slot(pl, mask)\n"
   models = "the place met at a growth written to its first slot in the grown set, over a place already held there"
 
@@ -39320,15 +39332,183 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "collect-drops-its-limit"
-  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit)\n"
-  replace = "    got = _join_all(geo, W, Wn, od, th, marg, JOIN_LIMIT)\n"
+  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit, report)\n"
+  replace = "    got = _join_all(geo, W, Wn, od, th, marg, JOIN_LIMIT, report)\n"
   models = "the collection's limit not passed on to the join, which then holds up to the module's limit whatever the caller asked"
 
   [[target.mutant]]
   id = "the-walk-runs-past-its-limit"
-  find = "                        if nout == limit:\n                            return limit + 1, oi, op, oq, tab\n"
-  replace = "                        if False:\n                            return limit + 1, oi, op, oq, tab\n"
+  find = "                        if nout == limit:\n                            _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
+  replace = "                        if False:\n                            _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
   models = "the walk going on past the first group over the limit, so a join that cannot answer costs its whole walk"
+
+  [[target.mutant]]
+  id = "the-slot-keeps-consecutive-places-in-consecutive-slots"
+  find = "    h = np.uint64(key)\n    h = np.multiply(h ^ (h >> np.uint64(30)), np.uint64(0xBF58476D1CE4E5B9))\n    h = np.multiply(h ^ (h >> np.uint64(27)), np.uint64(0x94D049BB133111EB))\n    h = h ^ (h >> np.uint64(31))\n    return np.int64(h & np.uint64(mask))\n"
+  replace = "    h = key ^ (key >> 31)\n    h = h ^ (h >> 15)\n    return h & mask\n"
+  models = "the hash set's slot as the place's low bits with the high ones folded in: runs of consecutive places a table size apart fill one block of slots, and a lookup reads to the end of it (988 slots a lookup on a 30-market arm with every group within the line)"
+
+  [[target.mutant]]
+  id = "the-slot-cuts-the-place-to-the-tables-bits-before-it-mixes"
+  find = "    h = np.uint64(key)\n"
+  replace = "    h = np.uint64(key) & np.uint64(mask)\n"
+  models = "the mask applied before the mix, so places that share their low bits share a first slot at any distance"
+
+  [[target.mutant]]
+  id = "a-walk-counts-pairs-that-share-a-market-as-compared"
+  find = "                    if _overlap(masks, p, q):\n                        continue\n                    ncmp += 1\n"
+  replace = "                    ncmp += 1\n                    if _overlap(masks, p, q):\n                        continue\n"
+  models = "the set pairs compared counted before the overlap test, so the walk's line reports distances it never began"
+
+  [[target.mutant]]
+  id = "a-walk-does-not-count-its-pairs-within-the-line"
+  find = "                        nin += 1\n"
+  replace = "                        nin += 0\n"
+  models = "the set pairs within the line not counted, so a walk's line cannot show how many lookups its hash set served"
+
+  [[target.mutant]]
+  id = "a-walk-does-not-count-the-groups-it-met-before"
+  find = "                            nrep += 1\n"
+  replace = "                            nrep += 0\n"
+  models = "the groups met again through another split not counted, so within the line no longer splits into new and met before"
+
+  [[target.mutant]]
+  id = "a-lookups-reads-past-its-first-slot-are-not-counted"
+  find = "                            h = (h + 1) & mask\n                            npr += 1\n                        if tab[h] == pl:"
+  replace = "                            h = (h + 1) & mask\n                        if tab[h] == pl:"
+  models = "the slots a lookup reads past its first not counted: the count that shows a hash set whose places pile up"
+
+  [[target.mutant]]
+  id = "the-placing-after-a-growth-is-not-counted"
+  find = "                                h = (h + 1) & mask\n                                npr += 1\n"
+  replace = "                                h = (h + 1) & mask\n"
+  models = "the slots read when a group is placed again after the buffers grow left out of the walk's count"
+
+  [[target.mutant]]
+  id = "a-walk-does-not-count-the-node-pairs-its-boxes-cut"
+  find = "            ncut += 1\n            continue\n"
+  replace = "            ncut += 0\n            continue\n"
+  models = "the node pairs cut by their boxes not counted, so the line cannot show whether the box test prunes at this threshold"
+
+  [[target.mutant]]
+  id = "a-walk-does-not-count-its-node-pairs"
+  find = "        npairs += 1\n"
+  replace = "        npairs += 0\n"
+  models = "the node pairs popped not counted"
+
+  [[target.mutant]]
+  id = "a-walk-that-stops-reports-no-work"
+  find = "                            _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
+  replace = "                            return limit + 1, oi, op, oq, tab\n"
+  models = "the walk that stops past its limit returning without its counts: the walk whose cost needed explaining reports none"
+
+  [[target.mutant]]
+  id = "the-tally-swaps-within-and-met-before"
+  find = "    work[3] += nin\n    work[4] += nrep\n"
+  replace = "    work[3] += nrep\n    work[4] += nin\n"
+  models = "the counts written in another order than WORK names them"
+
+  [[target.mutant]]
+  id = "the-tally-swaps-node-pairs-and-cut"
+  find = "    work[0] += npairs\n    work[1] += ncut\n"
+  replace = "    work[0] += ncut\n    work[1] += npairs\n"
+  models = "the node pairs and those cut written in each other's place"
+
+  [[target.mutant]]
+  id = "the-tally-leaves-out-the-slots-read"
+  find = "    work[5] += npr\n"
+  replace = "    work[5] += 0\n"
+  models = "the slots read left out of the tally"
+
+  [[target.mutant]]
+  id = "a-tree-pairs-new-groups-reported-as-all-it-holds"
+  find = "held - int(before), held, bool(nout > limit),\n"
+  replace = "held, held, bool(nout > limit),\n"
+  models = "a tree pair's new groups reported as every group held so far"
+
+  [[target.mutant]]
+  id = "a-stopped-walk-reports-a-group-it-does-not-hold"
+  find = "                held = min(int(nout), limit)\n"
+  replace = "                held = int(nout)\n"
+  models = "the walk that stops reporting limit + 1 groups held, the kernel's stop signal, where it holds limit"
+
+  [[target.mutant]]
+  id = "a-stopped-walk-is-not-marked"
+  find = "held - int(before), held, bool(nout > limit),\n"
+  replace = "held - int(before), held, False,\n"
+  models = "the tree pair in which the walk stopped reported as one that ran to its end"
+
+  [[target.mutant]]
+  id = "a-stopped-walk-is-not-reported"
+  find = "            if report is not None:\n                held = min(int(nout), limit)\n"
+  replace = "            if report is not None and nout <= limit:\n                held = min(int(nout), limit)\n"
+  models = "the tree pair in which the walk stopped left out of the report: the log ends before the walk that mattered"
+
+  [[target.mutant]]
+  id = "both-trees-reported-at-the-first-ones-size"
+  find = "for t in (a, b))\n"
+  replace = "for t in (a, a))\n"
+  models = "a tree pair's line naming the first tree's set size twice"
+
+  [[target.mutant]]
+  id = "a-tree-pairs-counts-carried-into-the-next"
+  find = "            work = np.zeros(len(WORK), np.int64)\n            before, t0 = nout, time.perf_counter()\n"
+  replace = "            work = np.zeros(len(WORK), np.int64) if a == b == 0 else work\n            before, t0 = nout, time.perf_counter()\n"
+  models = "one work array for the whole walk, so each tree pair's line reports the walk so far, not its own"
+
+  [[target.mutant]]
+  id = "the-tree-pairs-lines-are-not-logged"
+  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit, report)\n"
+  replace = "    got = _join_all(geo, W, Wn, od, th, marg, limit, None)\n"
+  models = "a verbose collection that logs its answer and none of the walks behind it"
+
+  [[target.mutant]]
+  id = "a-silent-collection-logs-its-walk"
+  find = "    report = None\n    if verbose:\n        _ensure_handler()\n"
+  replace = "    report = None\n    if True:\n        _ensure_handler()\n"
+  models = "the walk's lines emitted with verbose off"
+
+  [[target.mutant]]
+  id = "a-give-up-logs-no-answer"
+  find = "        if verbose:\n            logger.info(\"set join: more than %d groups"
+  replace = "        if False:\n            logger.info(\"set join: more than %d groups"
+  models = "a join past its limit ending its log without saying it stopped and that the pass answers"
+
+  [[target.mutant]]
+  id = "an-answer-is-not-logged"
+  find = "    if verbose:\n        logger.info(\"set join: %d groups at or below threshold"
+  replace = "    if False:\n        logger.info(\"set join: %d groups at or below threshold"
+  models = "a join that answers ending its log without its answer"
+
+  [[target.mutant]]
+  id = "the-answer-line-counts-the-groups-within-the-line"
+  find = "int(np.count_nonzero(keep)),\n                    float(thr), time.perf_counter() - t0)\n"
+  replace = "int(keep.size),\n                    float(thr), time.perf_counter() - t0)\n"
+  models = "the answer line reporting the groups the walk held, some of which the pass's reduced cost drops, as the groups kept"
+
+  [[target.mutant]]
+  id = "the-bounds-sums-do-not-pass-verbose-on"
+  find = "    got = collect(geo, scorer, pi, sigma, 0.0, limit, verbose)\n"
+  replace = "    got = collect(geo, scorer, pi, sigma, 0.0, limit)\n"
+  models = "the root LP's bound query not logging its walk when the root is verbose"
+
+  [[target.mutant]]
+  id = "verbose-leaves-a-logger-with-no-level-as-it-was"
+  find = "    if logger.level == logging.NOTSET or logger.level > logging.INFO:\n"
+  replace = "    if logger.level > logging.INFO:\n"
+  models = "a logger with no level left unset, so with the root logger at WARNING the lines asked for do not appear"
+
+  [[target.mutant]]
+  id = "verbose-leaves-a-logger-above-info-as-it-was"
+  find = "    if logger.level == logging.NOTSET or logger.level > logging.INFO:\n"
+  replace = "    if logger.level == logging.NOTSET:\n"
+  models = "a logger set above INFO left there, so the lines asked for are filtered out"
+
+  [[target.mutant]]
+  id = "verbose-does-not-ready-the-logger"
+  find = "        _ensure_handler()\n        t0 = time.perf_counter()\n"
+  replace = "        t0 = time.perf_counter()\n"
+  models = "a verbose collection that never sets its logger's level, so its lines are dropped unless the caller configured logging"
 
 [[target]]
 name = "pangeo-set-join-streamed"
@@ -39371,6 +39551,84 @@ timeout = 900.0
   find = "        if mode == 1 or cmax is not None:\n"
   replace = "        if mode == 1:\n"
   models = "the seed's pass run over every group where the join and the closed form for the largest cost answer it"
+
+  [[target.mutant]]
+  id = "a-count-past-the-limit-does-not-spare-the-walk"
+  find = "    past = _past_limit(scorer, root, thr)\n    if past is not None:\n"
+  replace = "    past = _past_limit(scorer, root, thr)\n    if False:\n"
+  models = "the join walked at a threshold whose survivors a count already put past its limit: the walk the survivors' collection made after the cutoff's counts"
+
+  [[target.mutant]]
+  id = "a-count-above-the-threshold-spares-the-walk"
+  find = "if e <= float(thr) and c > set_join.JOIN_LIMIT]"
+  replace = "if e >= float(thr) and c > set_join.JOIN_LIMIT]"
+  models = "a count at a higher threshold read as a bound at a lower one, so a join that would answer is not asked"
+
+  [[target.mutant]]
+  id = "a-count-at-the-limit-spares-the-walk"
+  find = "if e <= float(thr) and c > set_join.JOIN_LIMIT]"
+  replace = "if e <= float(thr) and c >= set_join.JOIN_LIMIT]"
+  models = "a count equal to the join's limit read as past it"
+
+  [[target.mutant]]
+  id = "counts-at-other-duals-spare-the-walk"
+  find = "    if kept is None or kept[0] != (np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma)):\n        return None\n    past ="
+  replace = "    if kept is None:\n        return None\n    past ="
+  models = "counts kept at other duals read as counts at these"
+
+  [[target.mutant]]
+  id = "the-spared-walk-cites-the-highest-count"
+  find = "    return min(past) if past else None\n"
+  replace = "    return max(past) if past else None\n"
+  models = "the log line of a spared walk citing another count than the lowest threshold that settles it"
+
+  [[target.mutant]]
+  id = "a-spared-walk-logs-when-silent"
+  find = "        if verbose:\n            logger.info(\"set join: not walked"
+  replace = "        if True:\n            logger.info(\"set join: not walked"
+  models = "the spared walk's line emitted with verbose off"
+
+  [[target.mutant]]
+  id = "a-spared-walk-logs-nothing"
+  find = "        if verbose:\n            logger.info(\"set join: not walked"
+  replace = "        if False:\n            logger.info(\"set join: not walked"
+  models = "a verbose run that says nothing where a count spared the join's walk, so the log shows a pass with no reason"
+
+  [[target.mutant]]
+  id = "the-collection-does-not-pass-verbose-on"
+  find = "    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr, verbose=verbose)\n"
+  replace = "    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr)\n"
+  models = "the join's walk not logged for the streamed path's counts and survivors"
+
+  [[target.mutant]]
+  id = "the-bound-does-not-pass-verbose-on"
+  find = "        got = set_join.bound_terms(geo, scorer, pi, sigma, verbose=verbose)\n"
+  replace = "        got = set_join.bound_terms(geo, scorer, pi, sigma)\n"
+  models = "the join's walk not logged for the root LP's bound"
+
+  [[target.mutant]]
+  id = "the-roots-rounds-do-not-pass-verbose-on"
+  find = "    s2, sabs, total = _negative_sums(scorer, pi, sigma, verbose)\n"
+  replace = "    s2, sabs, total = _negative_sums(scorer, pi, sigma)\n"
+  models = "a verbose root LP whose bound queries stay silent"
+
+  [[target.mutant]]
+  id = "the-count-does-not-pass-verbose-on"
+  find = "        got = _joined(scorer, root, thr, verbose)\n        if got is not None:\n            return int(got[0].shape[0])\n"
+  replace = "        got = _joined(scorer, root, thr)\n        if got is not None:\n            return int(got[0].shape[0])\n"
+  models = "a verbose count whose join stays silent"
+
+  [[target.mutant]]
+  id = "the-cutoff-does-not-pass-verbose-on"
+  find = "    count = count_at(scorer, root, threshold(root, z), verbose)\n"
+  replace = "    count = count_at(scorer, root, threshold(root, z))\n"
+  models = "a verbose cutoff whose count stays silent"
+
+  [[target.mutant]]
+  id = "the-survivors-do-not-pass-verbose-on"
+  find = "        got = _joined(scorer, root, thr, verbose)\n    if got is not None:\n        members, cost, lo, up, side, full, rcs = got\n"
+  replace = "        got = _joined(scorer, root, thr)\n    if got is not None:\n        members, cost, lo, up, side, full, rcs = got\n"
+  models = "verbose survivors whose join stays silent"
 
 [[target]]
 name = "pangeo-oddset"

@@ -9,6 +9,7 @@ to defeat it: a large shared factor, a large level, markets parallel to 1e-7, an
 from __future__ import annotations
 
 import itertools
+import dataclasses
 import logging
 import math
 import warnings
@@ -432,6 +433,140 @@ def test_joins_past_their_limit_in_any_order_give_the_pass_answers_and_run_once_
 
 # ---------------------------------------------------------------- the margin, in exact arithmetic
 
+def _walk_counter(monkeypatch):
+    calls = []
+    real = set_join._join_all
+    monkeypatch.setattr(set_join, "_join_all", lambda *a: calls.append(a[4]) or real(*a))
+    return calls
+
+
+def test_a_count_past_the_joins_limit_sends_the_thresholds_above_it_to_the_pass_without_a_walk(monkeypatch):
+    """A count taken at these duals bounds every collection at a higher threshold from below. Past the join's
+    limit, a join there would walk to its limit and return nothing, so the pass answers without it; below the
+    counted threshold nothing is known, and the join walks."""
+    n = 10
+    sc, off = _scorers(_panel(3, n), 2)
+    root = streamed.stream_root(off, columns.min_groups(n, 2, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    lo, mid, hi = (float(np.quantile(rc, q)) for q in (0.2, 0.5, 0.8))
+    monkeypatch.setattr(set_join, "JOIN_LIMIT", int(np.sum(rc <= mid)) - 1)
+    calls = _walk_counter(monkeypatch)
+    assert streamed.count_at(sc, root, mid) == int(np.sum(rc <= mid)) and len(calls) == 1     # walked, gave up
+    assert streamed.count_at(sc, root, hi) == int(np.sum(rc <= hi)) and len(calls) == 1
+    a, _ = streamed.survivors(sc, root, hi)
+    b, _ = streamed.survivors(off, root, hi)
+    assert len(calls) == 1 and np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+    joined = sc.join_counts["join"]
+    a, _ = streamed.survivors(sc, root, lo)
+    b, _ = streamed.survivors(off, root, lo)
+    assert len(calls) == 2 and sc.join_counts["join"] == joined + 1
+    assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+
+
+def test_the_survivors_at_a_cutoff_counted_past_the_joins_limit_come_from_the_pass_without_a_walk(monkeypatch):
+    """The streamed path's own sequence, with the join's limit below the cap as :data:`.set_join.JOIN_LIMIT` is
+    below ``max_columns``: the cutoff's counts say its survivors outnumber the join's limit, so collecting them
+    starts no walk. One walk in all, the first count's."""
+    n = 10
+    sc, off = _scorers(_panel(3, n), 2)
+    root = streamed.stream_root(off, columns.min_groups(n, 2, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    z = Fraction(root.bound) + Fraction(float(np.quantile(rc, 0.9)))
+    cap, limit = int(np.sum(rc <= np.quantile(rc, 0.6))), int(np.sum(rc <= np.quantile(rc, 0.3)))
+    monkeypatch.setattr(set_join, "JOIN_LIMIT", limit)
+    calls = _walk_counter(monkeypatch)
+    cut, count = streamed.cutoff_for(sc, root, z, cap)
+    assert limit < count <= cap and len(calls) == 1
+    a, _ = streamed.survivors(sc, root, streamed.threshold(root, cut))
+    assert len(calls) == 1 and len(a) == count
+    b, _ = streamed.survivors(off, root, streamed.threshold(root, cut))
+    assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+    assert streamed.cutoff_for(off, root, z, cap) == (cut, count)
+
+
+def test_a_count_shows_a_collection_past_the_limit_only_from_a_threshold_at_or_below_it(monkeypatch):
+    """The counts kept at the root's duals: one above the limit, at the threshold asked or below it, shows the
+    collection past the limit; a count equal to the limit, a count at a higher threshold, and counts kept at other
+    duals show nothing."""
+    n = 8
+    sc = streamed.Scorer(np.arange(n), _panel(7, n), 2)
+    root = streamed.stream_root(sc, columns.min_groups(n, 2, 1))
+    monkeypatch.setattr(set_join, "JOIN_LIMIT", 5)
+    assert streamed._past_limit(sc, root, 9.0) is None                       # no count kept at all
+    streamed._counts(sc, root).update({2.5: 11, 1.0: 5, 2.0: 9})
+    assert [streamed._past_limit(sc, root, t) for t in (0.5, 1.0, 1.5, 2.0, 3.0)] == \
+        [None, None, None, (2.0, 9), (2.0, 9)]
+    kept = sc._counted
+    other = dataclasses.replace(root, sigma=root.sigma + 1.0)
+    assert streamed._past_limit(sc, other, 3.0) is None and sc._counted is kept
+
+
+@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), share=st.floats(0.0, 1.0),
+       qs=st.lists(st.tuples(st.sampled_from(["count", "survivors"]), st.sampled_from([0.1, 0.3, 0.5, 0.7, 0.9])),
+                   min_size=1, max_size=8))
+def test_queries_in_any_order_at_any_limit_walk_only_where_no_count_or_kept_answer_settles_it(seed, share, qs):
+    """Counts and survivors in any order at any limit: each answer is the pass's, and the join walks exactly at the
+    queries that neither the answer kept from the query before nor a count at or below their threshold settles."""
+    n = 9
+    sc, off = _scorers(_panel(seed, n), 2)
+    geo = sc.join()
+    root = streamed.stream_root(off, columns.min_groups(n, 2, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    limit = int(share * rc.size)
+    within = {f: int(_walk_rows(geo, sc, root.pi, root.sigma, float(np.quantile(rc, f)))[0][0].size)
+              for f in {f for _, f in qs}}
+    calls = []
+    real = set_join._join_all
+    walks, counted, kept = 0, {}, None            # the model: walks so far, the pass's counts, the answer kept
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(set_join, "JOIN_LIMIT", limit)
+        m.setattr(set_join, "_join_all", lambda *a: calls.append(a[4]) or real(*a))
+        for kind, f in qs:
+            thr = float(np.quantile(rc, f))
+            want = int(np.sum(rc <= thr))
+            if kept is not None and kept[0] == thr:
+                answered = kept[1]
+            elif any(c > limit for e, c in counted.items() if e <= thr):
+                answered = False
+            else:
+                walks += 1
+                answered = within[f] <= limit
+                kept = (thr, answered)
+            if not answered:
+                counted[thr] = want
+            if kind == "count":
+                assert streamed.count_at(sc, root, thr) == want
+            else:
+                a, _ = streamed.survivors(sc, root, thr)
+                b, _ = streamed.survivors(off, root, thr)
+                assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+                if answered:
+                    kept = None                    # the pool took the collection
+            assert len(calls) == walks, (kind, f)
+
+
+def test_a_join_not_walked_logs_the_count_that_settled_it(caplog, monkeypatch):
+    n = 10
+    sc, off = _scorers(_panel(3, n), 2)
+    root = streamed.stream_root(off, columns.min_groups(n, 2, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    mid, hi = (float(np.quantile(rc, q)) for q in (0.5, 0.8))
+    limit = int(np.sum(rc <= mid)) - 1
+    monkeypatch.setattr(set_join, "JOIN_LIMIT", limit)
+    streamed.count_at(sc, root, mid)
+    with caplog.at_level(logging.DEBUG):
+        streamed.count_at(sc, root, hi)
+    assert not caplog.records
+    hi2 = float(np.quantile(rc, 0.9))
+    with caplog.at_level(logging.INFO):
+        streamed.count_at(sc, root, hi2, verbose=True)
+    lines = [r.getMessage() for r in caplog.records if r.name == streamed.__name__]
+    assert len(lines) == 1 and lines[0].startswith("set join: not walked")
+    assert f"{limit + 1} groups" in lines[0] and f"limit of {limit}" in lines[0] and "the pass answers" in lines[0]
+    assert not [r for r in caplog.records if r.name == set_join.logger.name]
+
+
 def _exact_cost(Yf, A, B):
     T = len(Yf[0])
     g = [sum(Yf[i][t] for i in A) / len(A) - sum(Yf[i][t] for i in B) / len(B) for t in range(T)]
@@ -590,7 +725,7 @@ def test_a_group_met_again_after_the_buffers_grow_is_held_once(monkeypatch, firs
 def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch):
     """Every kernel's Python body gives its compiled answer, on queries that reach each branch: duals of both signs,
     thresholds below zero, three trees, groups found through more than one split, buffers that grow, a probe that
-    collides and a join past its limit."""
+    collides, a join past its limit, and each tree pair's counts."""
     n, Q = 9, 3
     Y = _panel(11, n)
     sc = streamed.Scorer(np.arange(n), Y, Q)
@@ -609,6 +744,8 @@ def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch):
         with monkeypatch.context() as m:       # a walk margin wide enough to admit values above the bar
             m.setattr(set_join.Bounds, "price", lambda self, *a: 10.0)
             out += (set_join.price(geo, sc, np.zeros(n), 0.0, 1.0, 30, 0.0, 0),)
+        for thr, limit in ((0.3, 10 ** 9), (1e12, 40)):   # each tree pair's counts, to the walk's end and to its stop
+            out += (np.array([_counts(w) for w in _walk_rows(geo, sc, root.pi, root.sigma, thr, limit)[1]]),)
         out += (set_join.price(geo, sc, root.pi * 3.0, 0.1, 1.0, 20, 1e-9, 1),
                 set_join.price(geo, sc, mixed, 0.0, 1.0, 40, 1e-9, 1),
                 set_join.price(geo, sc, np.zeros(n), 0.0, 1.0, 7, 0.0, 0),
@@ -618,7 +755,7 @@ def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch):
 
     compiled = run()
     for name in ("_join", "_topk", "_merge", "_place", "_rows", "_pointbox", "_boxgap", "_overlap", "_leaf_order",
-                 "_node_max", "_neg_sums", "_dist", "_hmax", "_slot", "_rehash", "_grow"):
+                 "_node_max", "_neg_sums", "_dist", "_hmax", "_slot", "_rehash", "_grow", "_tally"):
         monkeypatch.setattr(set_join, name, getattr(set_join, name).py_func)
     for a, b in zip(compiled, run()):
         assert np.array_equal(np.asarray(a), np.asarray(b))
@@ -699,6 +836,17 @@ def test_runs_of_consecutive_places_rest_near_their_first_slots(bits, base, runs
     keys = np.unique(np.concatenate([base + b * size + o + np.arange(m) for b, o, m in runs]))[:size // 2]
     assume(keys.size >= 64)
     assert _rests(keys, size).mean() <= 2.0
+
+
+@pytest.mark.parametrize("bits", [8, 16, 24])
+def test_places_that_share_their_low_bits_start_in_different_slots(bits):
+    """A place and the places a whole number of table sizes above it share their low bits; 4,096 such pairs share a
+    first slot about as often as two random slots would (16 times in 4,096 slots of 256, 0.06 in the larger
+    tables), not every time."""
+    size = 1 << bits
+    k = np.arange(4096, dtype=np.int64) * 7919
+    first = np.array([[set_join._slot(int(x + j * size), size - 1) for x in k] for j in (0, 1, 2, 5, 1 << 20)])
+    assert int(np.sum(first[1:] == first[0])) <= 4 * 4 * 4096 // size + 8
 
 
 @settings(max_examples=300, deadline=None)
@@ -822,7 +970,8 @@ def test_a_walk_counts_the_slots_its_lookups_read_past_their_first(monkeypatch):
     n, Q = 7, 2
     sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
     geo = sc.join()
-    for name in ("_join", "_merge", "_place", "_rows", "_pointbox", "_boxgap", "_overlap", "_rehash", "_grow"):
+    for name in ("_join", "_merge", "_place", "_rows", "_pointbox", "_boxgap", "_overlap", "_rehash", "_grow",
+                 "_tally"):
         monkeypatch.setattr(set_join, name, getattr(set_join, name).py_func)
     monkeypatch.setattr(set_join, "_slot", lambda key, mask: 0)
     monkeypatch.setattr(set_join, "FIRST_CAP", 1)
@@ -875,8 +1024,24 @@ def test_a_collection_logs_each_tree_pair_and_its_answer_when_verbose(caplog):
                      f"{w.within} within the line", f"{w.new} groups new", f"{w.repeats} met before",
                      f"{w.probes} slots read past the first", f"{w.held} held"):
             assert part in s
-    assert f"{got[0].shape[0]} groups" in lines[-1] and "the pass answers" not in lines[-1]
+    assert lines[-1].startswith(f"set join: {got[0].shape[0]} groups at or below threshold 1e+12")
     assert all(r.levelno == logging.INFO for r in caplog.records if r.name == set_join.logger.name)
+
+
+def test_the_answer_line_counts_the_groups_kept_not_those_within_the_line(caplog):
+    """On a panel whose rounding widens the line, the walk holds groups the pass's reduced cost then drops: the
+    answer line reports the groups kept."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _ill("shared_and_level", 2, n), Q)
+    geo = sc.join()
+    rc, _ = _rc_all(sc, np.zeros(n), 0.0)
+    thr = float(np.quantile(rc, 0.1))
+    within = int(_walk_rows(geo, sc, np.zeros(n), 0.0, thr)[0][0].size)
+    with caplog.at_level(logging.INFO, logger=set_join.logger.name):
+        kept = int(set_join.collect(geo, sc, np.zeros(n), 0.0, thr, verbose=True)[0].shape[0])
+    last = [r.getMessage() for r in caplog.records if r.name == set_join.logger.name][-1]
+    assert kept == int(np.sum(rc <= thr)) < within
+    assert last.startswith(f"set join: {kept} groups at or below threshold ")
 
 
 def test_a_collection_past_its_limit_logs_where_it_stopped(caplog):
@@ -923,14 +1088,18 @@ def test_verbose_reaches_the_joins_of_the_bound_the_counts_the_cutoff_and_the_su
     assert 0 < after_root < after_count == kept < after_cutoff < after_survivors
 
 
-def test_verbose_sets_the_joins_logger_to_info_when_it_has_no_level():
+@pytest.mark.parametrize("level, after", [(logging.NOTSET, logging.INFO), (logging.WARNING, logging.INFO),
+                                          (logging.DEBUG, logging.DEBUG), (logging.INFO, logging.INFO)])
+def test_verbose_sets_the_joins_logger_to_info_when_its_level_would_hide_the_lines(level, after):
     old = set_join.logger.level
     try:
-        set_join.logger.setLevel(logging.NOTSET)
+        set_join.logger.setLevel(level)
         n, Q = 9, 3
         sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+        set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=5)
+        assert set_join.logger.level == level                         # silent: the logger is left alone
         set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=5, verbose=True)
-        assert set_join.logger.level == logging.INFO
+        assert set_join.logger.level == after
     finally:
         set_join.logger.setLevel(old)
         for h in list(set_join.logger.handlers):

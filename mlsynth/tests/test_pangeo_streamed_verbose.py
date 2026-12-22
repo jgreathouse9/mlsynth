@@ -18,7 +18,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
 
 from mlsynth.exceptions import MlsynthConfigError
-from mlsynth.utils.pangeo_helpers import columns, cover, streamed
+from mlsynth.utils.pangeo_helpers import columns, cover, set_join, streamed
 from mlsynth.utils.pangeo_helpers.structures import PangeoCertifiedGapWarning
 
 Q = 2
@@ -188,6 +188,33 @@ def test_verbose_sets_the_watch_logger_to_info_when_it_has_no_level():
 
 
 # --- edge cases ---------------------------------------------------------------------------------------------------
+
+def test_streamed_logs_the_set_joins_walks_when_verbose(caplog):
+    """Each query the set join answers logs its walk through the join's own logger: the root LP's bound in each
+    round, then the cutoff's count, and, where the column limit lowers the cutoff, the survivors at the lower
+    threshold; all before the survivors' stage line. Silent, the join logs none."""
+    n = 8
+    Y = _panel(2, n)
+
+    def answers(**kw):
+        caplog.clear()
+        with caplog.at_level(logging.DEBUG):
+            streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), **kw)
+        lines = [(r.name, r.getMessage()) for r in caplog.records]
+        got = [i for i, (name, s) in enumerate(lines) if name == set_join.logger.name and "at or below" in s]
+        stage = [i for i, (name, s) in enumerate(lines) if name == streamed.__name__ and s.startswith("survivors:")]
+        assert not got or (len(stage) == 1 and got[-1] < stage[0])
+        return len(got)
+
+    sc = streamed.Scorer(np.arange(n), Y, Q)
+    with caplog.at_level(logging.INFO):
+        streamed.stream_root(sc, columns.min_groups(n, Q, 1), verbose=True)
+    root = sum(1 for r in caplog.records if r.name == set_join.logger.name and "at or below" in r.getMessage())
+    assert root >= 1
+    assert answers(verbose=True) == root + 1                      # the cutoff's count; its survivors are kept
+    assert answers(verbose=True, max_columns=40) == root + 2      # and the survivors at the lowered cutoff
+    assert answers() == answers(max_columns=40) == 0
+
 
 def test_an_arm_the_quick_search_proves_names_no_later_stage(monkeypatch):
     monkeypatch.setattr(cover, "STREAMED_QUICK_LIMIT", 1_500_000)      # the quick search, on: 0 by default
