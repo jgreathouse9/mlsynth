@@ -39338,8 +39338,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-walk-runs-past-its-limit"
-  find = "                        if nout == limit:\n                            _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
-  replace = "                        if False:\n                            _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
+  find = "                        if nout == limit:\n                            if work is not None:\n                                _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
+  replace = "                        if False:\n                            if work is not None:\n                                _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
   models = "the walk going on past the first group over the limit, so a join that cannot answer costs its whole walk"
 
   [[target.mutant]]
@@ -39398,9 +39398,21 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-walk-that-stops-reports-no-work"
-  find = "                            _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
+  find = "                            if work is not None:\n                                _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
   replace = "                            return limit + 1, oi, op, oq, tab\n"
   models = "the walk that stops past its limit returning without its counts: the walk whose cost needed explaining reports none"
+
+  [[target.mutant]]
+  id = "a-walk-that-ends-reports-no-work"
+  find = "    if work is not None:\n        _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n    return nout, oi, op, oq, tab\n"
+  replace = "    return nout, oi, op, oq, tab\n"
+  models = "the walk that runs to its end returning without its counts, so every tree pair's line reads zero"
+
+  [[target.mutant]]
+  id = "the-test-on-the-work-array-is-inverted"
+  find = "    if work is not None:\n        _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n    return nout, oi, op, oq, tab\n"
+  replace = "    if work is None:\n        _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n    return nout, oi, op, oq, tab\n"
+  models = "the tally asked of the walk given no array and withheld from the one given one"
 
   [[target.mutant]]
   id = "the-tally-swaps-within-and-met-before"
@@ -39452,9 +39464,21 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-tree-pairs-counts-carried-into-the-next"
-  find = "            work = np.zeros(len(WORK), np.int64)\n            before, t0 = nout, time.perf_counter()\n"
-  replace = "            work = np.zeros(len(WORK), np.int64) if a == b == 0 else work\n            before, t0 = nout, time.perf_counter()\n"
+  find = "            work = np.zeros(len(WORK), np.int64) if report is not None else None\n            before, t0 = nout, time.perf_counter()\n"
+  replace = "            work = (np.zeros(len(WORK), np.int64) if a == b == 0 else work) if report is not None else None\n            before, t0 = nout, time.perf_counter()\n"
   models = "one work array for the whole walk, so each tree pair's line reports the walk so far, not its own"
+
+  [[target.mutant]]
+  id = "a-walk-nobody-asked-to-report-keeps-its-counts"
+  find = "            work = np.zeros(len(WORK), np.int64) if report is not None else None\n"
+  replace = "            work = np.zeros(len(WORK), np.int64)\n"
+  models = "every walk counting, asked or not: a silent collection pays for counts nobody reads (1.01 to 1.02 of a short walk's seconds on a 60-market arm, against 1.00 to 1.01 without)"
+
+  [[target.mutant]]
+  id = "a-walk-asked-to-report-is-given-no-work-array"
+  find = "            work = np.zeros(len(WORK), np.int64) if report is not None else None\n"
+  replace = "            work = np.zeros(len(WORK), np.int64) if report is None else None\n"
+  models = "the work array handed to the walks nobody reports and withheld from those reported"
 
   [[target.mutant]]
   id = "the-tree-pairs-lines-are-not-logged"

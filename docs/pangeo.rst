@@ -513,7 +513,9 @@ starts. With ``verbose=True`` each walk logs one line per pair of trees as it
 ends: the pairs of nodes visited and those cut by their boxes, the pairs of
 sets compared and those within the line, the groups new and met before, and
 the slots its hash set read past the first. A last line gives the groups kept,
-or says that the walk stopped at its limit and the pass answers. Where a count
+or says that the walk stopped at its limit and the pass answers. The counts
+are kept only with ``verbose=True``: they cost one to two percent of a short
+walk's time. Where a count
 already taken shows the groups past the limit, as the cutoff's counts do for
 its survivors, no walk starts, and the log says which count settled it.
 

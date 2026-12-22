@@ -47,13 +47,15 @@ slots then sends runs a table size apart to one block of slots, and each lookup 
 filled. :func:`_slot` mixes every bit of the place (two rounds of xor-shift and multiply, a last xor-shift) before
 cutting it to the table, which leaves a place where random slots would: on a simulated 89-market arm with market
 levels a factor of 7 apart and 60% of the groups within the line, the walk to its limit read 30 million slots past
-the first for 49 million lookups, where low-bit slots read 69.5 billion and took 2.7 times as long.
+the first for 49 million lookups, where low-bit slots read 69.5 billion and took about four times as long (89 to
+110 s against 26 to 27 s, four runs each, back to back on one core).
 
-What a walk reports. Each tree pair's walk counts its work (:class:`TreeWalk`): the node pairs popped and those cut
-by their boxes, the set pairs compared, those within the line, the groups new and met before, and the slots its
-lookups read past their first. With ``verbose``, :func:`collect` logs one line a tree pair as its walk ends and one
-line with its answer (CLAUDE.md invariant 10); silent, it emits nothing. The counts show at a glance what a
-threshold costs: at a loose one the boxes cut nothing and nine pairs in ten reach a group met before.
+What a walk reports. Asked to report, each tree pair's walk counts its work (:class:`TreeWalk`): the node pairs
+popped and those cut by their boxes, the set pairs compared, those within the line, the groups new and met before,
+and the slots its lookups read past their first. With ``verbose``, :func:`collect` logs one line a tree pair as its
+walk ends and one line with its answer (CLAUDE.md invariant 10); silent, it emits nothing and its walks keep no
+counts (:func:`_join`). The counts show what a threshold costs: at one every group passes, on a 30-market arm, the
+boxes cut no node pair and nine set pairs in ten reach a group met before.
 
 The limit. A walk learns that its collection is past :data:`JOIN_LIMIT` only by holding that many groups: it stops
 at the first group over (:func:`_join`), and the pass then answers. Where a count the streamed path already holds
@@ -450,8 +452,8 @@ def _slot(key, mask):
     size, and fails once they are not: runs a table size apart land in the same block of slots, and each lookup
     reads on to the end of what they filled. Two such runs, a quarter of the slots each, left a place an eighth of
     the table from its first slot on average (16,384 slots at 2^17), where random slots leave it 0.5 and this mix
-    0.49; on a 30-market arm with every group within the line a lookup read 988 slots past its first, 0.89 with a
-    mix. The tests hold the slot to what random slots give, on runs of consecutive places in any arrangement.
+    0.49; on a 30-market arm with every group within the line a lookup read 988 slots past its first, 0.49 with
+    this one. The tests hold the slot to what random slots give, on runs of consecutive places in any arrangement.
 
     Every operation wraps modulo 2^64, in the Python body as in the compiled one: ``np.multiply`` on unsigned
     scalars wraps without the warning their ``*`` raises."""
@@ -486,7 +488,7 @@ def _grow(a):
 @njit(cache=_CACHE, inline="always")
 def _tally(work, npairs, ncut, ncmp, nin, nrep, npr):
     """Adds a walk's counts to its work array, in :data:`WORK`'s order: both of :func:`_join`'s returns report
-    through it."""
+    through it when the walk was given one."""
     work[0] += npairs
     work[1] += ncut
     work[2] += ncmp
@@ -508,7 +510,13 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
 
     The walk adds what it did to ``work`` (:data:`WORK`): the node pairs it popped and those cut by their boxes,
     the set pairs whose distance it began, those within the line, those whose union it had met before, and the
-    slots its lookups read past their first, the placing after a growth included."""
+    slots its lookups read past their first, the placing after a growth included. With ``work`` None it keeps no
+    counts, and the kernel compiled for that call has none in it: numba decides the two tests on ``work`` when it
+    compiles the call, and the counters, then read by nothing, are removed. The counts cost time where a walk is
+    short: on a 60-market arm at its root's duals, walks of 0.2 and 0.5 s (54 and 570 thousand groups) took 1.01 to
+    1.02 of their seconds with the counts kept and 1.00 to 1.01 without, over runs of 200 to 300 rounds, each paired
+    in one process with the kernel as it was before it counted (a second compiled copy of that kernel read 0.99 to
+    1.00 of the first)."""
     d = P.shape[1]
     npairs = 0
     ncut = 0
@@ -571,7 +579,8 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
                             nrep += 1
                             continue
                         if nout == limit:
-                            _tally(work, npairs, ncut, ncmp, nin, nrep, npr)
+                            if work is not None:
+                                _tally(work, npairs, ncut, ncmp, nin, nrep, npr)
                             return limit + 1, oi, op, oq, tab
                         if nout == oi.size:
                             oi = _grow(oi)
@@ -603,7 +612,8 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
             s1[top], s2[top], sf[top] = a, left[b], False
             s1[top + 1], s2[top + 1], sf[top + 1] = a, right[b], False
             top += 2
-    _tally(work, npairs, ncut, ncmp, nin, nrep, npr)
+    if work is not None:
+        _tally(work, npairs, ncut, ncmp, nin, nrep, npr)
     return nout, oi, op, oq, tab
 
 
@@ -780,7 +790,7 @@ def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
     """Every union of a disjoint set pair within the line, once, in enumeration order: (places, rows), or None when
     the unions number more than ``limit``. One walk of each tree pair: the buffers grow within it (:func:`_join`),
     and it stops at the first union past the limit. ``report`` is called with each tree pair's :class:`TreeWalk` as
-    its walk ends, the one that stopped included."""
+    its walk ends, the one that stopped included; with no report a walk keeps no counts (:func:`_join`)."""
     s = geo.sets
     limit = max(int(limit), 0)
     cap = 1 << max(int(FIRST_CAP) - 1, 0).bit_length()
@@ -791,7 +801,7 @@ def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
     nout = 0
     for a in range(s.roots.size):
         for b in range(a, s.roots.size):
-            work = np.zeros(len(WORK), np.int64)
+            work = np.zeros(len(WORK), np.int64) if report is not None else None
             before, t0 = nout, time.perf_counter()
             nout, oi, op, oq, tab = _join(geo.P, W, Wn, od, geo.masks, geo.mem, geo.binom, geo.n, s.lo, s.hi, s.ns,
                                           s.ne, s.left, s.right, s.r, s.roots[a], s.roots[b], float(th), float(marg),
