@@ -24363,8 +24363,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "a-fixed-groups-clique-is-credited"
-  find = "        if fx & set(int(j) for j in K):\n            continue\n"
-  replace = "\n"
+  find = "for K, m in zip(cliques, mu)\n                if not (fx & set(int(j) for j in K))]\n"
+  replace = "for K, m in zip(cliques, mu)]\n"
   models = "a clique holding a fixed group credited once its other members stop fitting, though the fixed group fills it in every completion"
 
   [[target.mutant]]
@@ -25400,8 +25400,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-gil-is-held"
-  find = "@njit(cache=_CACHE, nogil=True)"
-  replace = "@njit(cache=_CACHE)"
+  find = "@njit(cache=_CACHE, nogil=True)\ndef _cover("
+  replace = "@njit(cache=_CACHE)\ndef _cover("
   models = "the search compiled holding the GIL, so a thread watching the counters sees nothing until the search returns"
 
   [[target.mutant]]
@@ -40355,6 +40355,96 @@ timeout = 900.0
   find = "                rc = np.asarray(other, dtype=float)\n                continue\n"
   replace = "                rc = np.asarray(other, dtype=float)\n"
   models = "the reranked ranking searched first at a wider window, so the first window's count is skipped under the new ranking"
+
+[[target]]
+name = "pangeo-cover-setup"
+module-path = "mlsynth/utils/pangeo_helpers/cover.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_cover_setup.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-lists-are-in-row-order"
+  find = "    for q in range(C):\n        j = by_cost[q]\n"
+  replace = "    for q in range(C):\n        j = q\n"
+  models = "each unit's groups listed in the order of their rows, not cheapest first: the search branches on its costliest groups as readily as its cheapest and its first designs are poor"
+
+  [[target.mutant]]
+  id = "the-costs-are-sorted-unstably"
+  find = '    gptr, gcols = _lists(rows, np.argsort(lo, kind="stable"), n)'
+  replace = "    gptr, gcols = _lists(rows, np.argsort(lo), n)"
+  models = "groups of equal cost listed in whatever order the sort leaves them, so the search's path among tied groups, and the design it returns first, changes with the sort"
+
+  [[target.mutant]]
+  id = "a-search-without-a-node-runs-its-set-up"
+  find = "    if int(node_limit) < 1:                  # no node to place"
+  replace = "    if False and int(node_limit) < 1:        # no node to place"
+  models = "the search that may place no node gathering its rows, building its lists and entering the kernel to stop at the first node: 16 s over the 4.4 million groups of a 60-market arm, for an answer the units' counts give"
+
+  [[target.mutant]]
+  id = "the-closed-form-answers-a-search-of-one-node"
+  find = "    if int(node_limit) < 1:                  # no node to place"
+  replace = "    if int(node_limit) < 2:                  # no node to place"
+  models = "a search allowed one node answered as if it had none: it reports the first node as the limit's stop and never places it, so a one-node search can find no design"
+
+  [[target.mutant]]
+  id = "the-first-unit-is-the-last-of-the-fewest"
+  find = "        if unc[i] and cnt[i] < bc:\n            bc = cnt[i]\n            g0 = i\n    if g0 < 0 or bc == 0:"
+  replace = "        if unc[i] and cnt[i] <= bc:\n            bc = cnt[i]\n            g0 = i\n    if g0 < 0 or bc == 0:"
+  models = "the closed form branching on the last unit of the fewest groups where the kernel takes the first, so the two disagree whenever the tied units differ in whether a group fits"
+
+  [[target.mutant]]
+  id = "the-first-unit-counts-only-the-groups-that-fit"
+  find = "    for q in range(keep.size):\n        j = keep[q]\n        for t in range(W):\n            p = members[j, t]\n            if p >= 0:\n                cnt[p] += 1\n"
+  replace = "    for q in range(keep.size):\n        j = keep[q]\n        fit = True\n        for t in range(W):\n            p = members[j, t]\n            if p >= 0 and not unc[p]:\n                fit = False\n        for t in range(W):\n            p = members[j, t]\n            if p >= 0 and fit:\n                cnt[p] += 1\n"
+  models = "the first unit chosen by its count of groups that fit, as the kernel's later nodes choose, where its root counts every kept group: a unit whose groups all meet a covered unit is taken first and the search called proved"
+
+  [[target.mutant]]
+  id = "a-covered-unit-is-branched-on"
+  find = "        if unc[i] and cnt[i] < bc:\n            bc = cnt[i]\n            g0 = i\n    if g0 < 0 or bc == 0:"
+  replace = "        if cnt[i] < bc:\n            bc = cnt[i]\n            g0 = i\n    if g0 < 0 or bc == 0:"
+  models = "a unit a fixed group covers taken as the first to branch on: none of its groups fits, so the search is called proved with no node where the kernel places one"
+
+  [[target.mutant]]
+  id = "a-group-over-a-covered-unit-is-placed"
+  find = "            if not unc[p]:\n                fits = False\n                break\n        if fits:\n            return 1"
+  replace = "            if not unc[p]:\n                break\n        if fits:\n            return 1"
+  models = "a group that meets a covered unit counted as the first node, so a search whose first unit has no group that fits reports the limit's stop where the kernel proves"
+
+  [[target.mutant]]
+  id = "the-answer-without-a-node-drops-the-gap"
+  find = "        return CoverSearch(\"node_limit\" if placed else \"proved\", np.zeros(0, np.int64), float(best_up),\n                           float(gap_target(float(best_up), rel, ab)), placed)"
+  replace = "        return CoverSearch(\"node_limit\" if placed else \"proved\", np.zeros(0, np.int64), float(best_up),\n                           float(best_up), placed)"
+  models = "a search proved at its root under a gap returning the incumbent as its lower bound, not the incumbent's gap target, so the bound claims more than the gap search proved"
+
+  [[target.mutant]]
+  id = "the-stopped-node-is-not-counted"
+  find = "                           float(gap_target(float(best_up), rel, ab)), placed)"
+  replace = "                           float(gap_target(float(best_up), rel, ab)), 0)"
+  models = "the node the limit stopped left out of the count, so the callers' node totals and budgets differ by one from the kernel's for every search given no node"
+
+  [[target.mutant]]
+  id = "a-repeated-kept-row-is-placed-at-its-first-position"
+  find = "        order = np.argsort(keep, kind=\"stable\")\n        rows = keep[order]"
+  replace = "        order = np.argsort(-keep, kind=\"stable\")[::-1]\n        rows = keep[order]"
+  models = "a row kept twice credited at its first position where the loop's dictionary kept the last, so a clique's member list names another local row than before"
+
+  [[target.mutant]]
+  id = "a-member-not-kept-is-placed-at-its-neighbour"
+  find = "        ok = at >= 0\n        ok[ok] = rows[at[ok]] == K[ok]\n"
+  replace = "        ok = at >= 0\n"
+  models = "a clique member that is not among the kept rows placed at the kept row just below it: a group outside the clique counted as one of its members, and the clique credited or withheld on that group's fit"
+
+  [[target.mutant]]
+  id = "the-kept-rows-are-walked-again"
+  find = "    C = int(keep.size)\n    fx = set(int(j) for j in fixed)\n    credited = "
+  replace = "    C = int(keep.size)\n    pos = {int(j): t for t, j in enumerate(keep)}\n    fx = set(int(j) for j in fixed)\n    credited = "
+  models = "the dictionary of every kept row's position built again for every search, cliques or none: 2 microseconds a kept group, 9 s over the 4.6 million groups of a 40-market arm"
+
+  [[target.mutant]]
+  id = "unsorted-kept-rows-are-searched-as-sorted"
+  find = "    if C > 1 and not bool(np.all(keep[1:] > keep[:-1])):"
+  replace = "    if False:"
+  models = "the binary search run over kept rows that do not ascend, so clique members are missed or misplaced whenever a caller keeps its rows in another order"
 
 [[target]]
 name = "pangeo-oddset-estimator"

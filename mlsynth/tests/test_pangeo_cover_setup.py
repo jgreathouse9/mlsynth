@@ -361,6 +361,17 @@ def test_no_node_counts_every_kept_group_of_a_unit_not_only_those_that_fit():
     assert (new.status, new.nodes, new.rows.size) == ("node_limit", 1, 0)
 
 
+def test_no_node_and_a_covered_unit_in_the_fewest_groups_is_passed_over():
+    """Units 4 and 5 are covered by the fixed group and in no kept group, so their counts are 0, the lowest of all.
+    The first unit is chosen among the uncovered ones, each of which has a group that fits: a node is placed and
+    the limit stops the search. A choice over every unit would take unit 4, find no group and call it proved."""
+    groups = [(4, 5), (0, 1), (0, 2), (1, 2), (2, 3), (0, 3), (1, 3)]
+    pool, duals = _by_hand(6, groups)
+    new, old, p_new, p_old = _both(pool, duals, np.arange(1, 7), 2, 2, np.inf, 0, fixed=(0,))
+    _same(new, old, p_new, p_old)
+    assert (new.status, new.nodes, new.rows.size) == ("node_limit", 1, 0)
+
+
 def test_no_node_under_a_gap_returns_the_incumbents_target():
     """The lower bound a proved search with no design returns is the incumbent's gap target, with the relative and
     the absolute gap, as the kernel's is."""
