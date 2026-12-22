@@ -25550,8 +25550,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-start-reports-only-its-last-search"
-  find = "        if res.rows.size or (res.status == \"proved\" and count >= rc.size):\n            return replace(res, nodes=nodes)\n        if not asked:\n            asked = True\n            other = rerank()\n            if other is not None:\n                rc = np.asarray(other, dtype=float)\n                continue\n        if res.status != \"proved\" or count >= rc.size:\n            return replace(res, nodes=nodes)\n"
-  replace = "        if res.rows.size or (res.status == \"proved\" and count >= rc.size):\n            return res\n        if not asked:\n            asked = True\n            other = rerank()\n            if other is not None:\n                rc = np.asarray(other, dtype=float)\n                continue\n        if res.status != \"proved\" or count >= rc.size:\n            return res\n"
+  find = "        if res.rows.size or (res.status == \"proved\" and count >= rc.size):\n            return replace(res, nodes=nodes, widened=widened)\n        if not asked:\n            asked = True\n            other = rerank()\n            if other is not None:\n                rc = np.asarray(other, dtype=float)\n                continue\n        if res.status != \"proved\" or count >= rc.size:\n            return replace(res, nodes=nodes, widened=widened)\n"
+  replace = "        if res.rows.size or (res.status == \"proved\" and count >= rc.size):\n            return replace(res, widened=widened)\n        if not asked:\n            asked = True\n            other = rerank()\n            if other is not None:\n                rc = np.asarray(other, dtype=float)\n                continue\n        if res.status != \"proved\" or count >= rc.size:\n            return replace(res, widened=widened)\n"
   models = "the start's node count taken from its last window only, so search_nodes and the progress total disagree"
 
   [[target.mutant]]
@@ -25565,6 +25565,42 @@ timeout = 600.0
   find = "        if res.status != \"proved\" or count >= rc.size:\n"
   replace = "        if count >= rc.size:\n"
   models = "a window whose search stopped at its cap widened anyway, repeating a capped search over ever more groups up to the whole pool"
+
+  [[target.mutant]]
+  id = "the-growths-of-the-window-are-not-counted"
+  find = "        count = min(rc.size, count * START_GROWTH)\n        widened += 1\n"
+  replace = "        count = min(rc.size, count * START_GROWTH)\n        widened += 0\n"
+  models = "a design from a widened window reported as the first window's, so the side-means start leaves it as the capped search met it"
+
+  [[target.mutant]]
+  id = "the-second-ranking-is-counted-as-a-growth"
+  find = "                rc = np.asarray(other, dtype=float)\n                continue\n"
+  replace = "                rc = np.asarray(other, dtype=float)\n                widened += 1\n                continue\n"
+  models = "the first count of groups searched again under the other ranking counted as a growth of the window, so a design the first window held reads as widened"
+
+  [[target.mutant]]
+  id = "a-found-design-loses-its-growth-count"
+  find = "        if res.rows.size or (res.status == \"proved\" and count >= rc.size):\n            return replace(res, nodes=nodes, widened=widened)\n"
+  replace = "        if res.rows.size or (res.status == \"proved\" and count >= rc.size):\n            return replace(res, nodes=nodes)\n"
+  models = "the start's design returned without the count of its window's growths"
+
+  [[target.mutant]]
+  id = "a-capped-window-loses-its-growth-count"
+  find = "        if res.status != \"proved\" or count >= rc.size:\n            return replace(res, nodes=nodes, widened=widened)\n"
+  replace = "        if res.status != \"proved\" or count >= rc.size:\n            return replace(res, nodes=nodes)\n"
+  models = "a start that stops at a capped window with no design reports no growth, so the start report says the first window was the last"
+
+  [[target.mutant]]
+  id = "the-growth-count-starts-at-one"
+  find = "    nodes = widened = 0\n"
+  replace = "    nodes, widened = 0, 1\n"
+  models = "every start read as widened once, so POPMUSIC's passes run on designs the first window held"
+
+  [[target.mutant]]
+  id = "a-search-reads-as-widened-by-default"
+  find = "    work: int = 0\n    widened: int = 0\n"
+  replace = "    work: int = 0\n    widened: int = 1\n"
+  models = "every search result built without the count reads as widened once"
 
 [[target]]
 name = "pangeo-reopt-lazy"
@@ -26345,9 +26381,39 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-cluster-is-the-whole-arm"
-  find = "    while dim < n and more():"
-  replace = "    while dim < n + delta and left > 0:"
+  find = "    while dim <= top and more():"
+  replace = "    while dim <= top + delta and left > 0:"
   models = "a last pass over the whole arm, the capped proof run again from inside POPMUSIC"
+
+  [[target.mutant]]
+  id = "the-bound-on-the-clusters-is-not-read"
+  find = "    while dim <= top and more():"
+  replace = "    while dim < n and more():"
+  models = "POPMUSIC's passes run at every size below the arm's whatever bound the caller gave: after widened windows, the passes at 48 and 56 of 60 markets that took 93 s to lower a start by 1.4 points"
+
+  [[target.mutant]]
+  id = "the-pass-at-the-bound-is-left-out"
+  find = "    while dim <= top and more():"
+  replace = "    while dim < top and more():"
+  models = "the pass at exactly the bound skipped: with clusters of at most half a 20-market arm, the pass at 10 markets, where that arm's cover is taken"
+
+  [[target.mutant]]
+  id = "the-bound-may-pass-the-arm"
+  find = "min(_count(\"largest\", largest, 0), n - 1)"
+  replace = "_count(\"largest\", largest, 0)"
+  models = "a bound at or above the arm's size admitting a pass over the whole arm, the capped proof run again from inside POPMUSIC"
+
+  [[target.mutant]]
+  id = "the-bound-is-not-checked"
+  find = "min(_count(\"largest\", largest, 0), n - 1)"
+  replace = "min(largest, n - 1)"
+  models = "a negative, boolean or fractional bound on the clusters accepted, a caller's mistake read as a count of markets"
+
+  [[target.mutant]]
+  id = "a-bound-of-zero-is-refused"
+  find = "min(_count(\"largest\", largest, 0), n - 1)"
+  replace = "min(_count(\"largest\", largest, 1), n - 1)"
+  models = "a bound of 0, which asks for no pass, raising in place of returning the design as given"
 
   [[target.mutant]]
   id = "the-farthest-groups-join"
@@ -39032,9 +39098,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "popmusic-never-runs"
-  find = "        if design.size and pm_nodes > 0:\n"
-  replace = "        if design.size and pm_nodes < 0:\n"
-  models = "POPMUSIC skipped on the capped search's design, so the fallback starts from a design POPMUSIC would lower"
+  find = "    if run_pm and design.size and pm_nodes > 0:\n"
+  replace = "    if run_pm and design.size and pm_nodes < 0:\n"
+  models = "POPMUSIC skipped on the capped search's design and on a widened window's, so the search starts from a design POPMUSIC would lower"
 
   [[target.mutant]]
   id = "popmusic-after-the-greedy-start"
@@ -39044,9 +39110,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "popmusic-design-discarded"
-  find = "            design, pm_spent = np.asarray(pm[\"rows\"], dtype=np.int64), int(pm[\"nodes\"])\n"
-  replace = "            pm_spent = int(pm[\"nodes\"])\n"
-  models = "POPMUSIC's lower design dropped, the capped search's kept"
+  find = "        design, pm_spent = np.asarray(pm[\"rows\"], dtype=np.int64), int(pm[\"nodes\"])\n"
+  replace = "        pm_spent = int(pm[\"nodes\"])\n"
+  models = "POPMUSIC's lower design dropped, the capped search's or the widened window's kept"
 
   [[target.mutant]]
   id = "the-capped-search-uncapped"
@@ -39056,15 +39122,75 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "popmusic-on-uncentred-paths"
-  find = "            pm = popmusic.improve(pool, sroot, k, Q, design, paths - paths.mean(axis=1, keepdims=True), pm_nodes,\n"
-  replace = "            pm = popmusic.improve(pool, sroot, k, Q, design, paths, pm_nodes,\n"
+  find = "        pm = popmusic.improve(pool, sroot, k, Q, design, paths - paths.mean(axis=1, keepdims=True), pm_nodes,\n"
+  replace = "        pm = popmusic.improve(pool, sroot, k, Q, design, paths, pm_nodes,\n"
   models = "POPMUSIC's clusters taken on the paths' levels, not on the paths centred over time as the streamed search's are"
 
   [[target.mutant]]
   id = "popmusic-without-its-work-limit"
-  find = "                                  work_limit=pm_work)\n"
-  replace = "                                  work_limit=None)\n"
+  find = "                              work_limit=pm_work, largest=largest)\n"
+  replace = "                              work_limit=None, largest=largest)\n"
   models = "the config's popmusic_work_limit not applied to the start's POPMUSIC"
+
+  [[target.mutant]]
+  id = "a-widened-windows-design-is-left-as-found"
+  find = "    run_pm, largest = widened > 0, n // 2\n"
+  replace = "    run_pm, largest = False, n // 2\n"
+  models = "the incident: a design from a widened window handed to the search as the capped depth-first search met it, 29.1% above the root bound on a 32-market arm whose optimum is 1.25% above it"
+
+  [[target.mutant]]
+  id = "popmusic-on-a-first-windows-design"
+  find = "    run_pm, largest = widened > 0, n // 2\n"
+  replace = "    run_pm, largest = True, n // 2\n"
+  models = "POPMUSIC's passes run on a design the first window held, which already lies near the bound"
+
+  [[target.mutant]]
+  id = "a-widened-design-gets-every-cluster-size"
+  find = "    run_pm, largest = widened > 0, n // 2\n"
+  replace = "    run_pm, largest = widened > 0, None\n"
+  models = "POPMUSIC at every cluster size on a widened window's design: the passes near the arm's size re-solve most of the arm before the proof does, 126 s in place of 77 s on a 60-market arm"
+
+  [[target.mutant]]
+  id = "the-clusters-stop-short-of-half-the-arm"
+  find = "    run_pm, largest = widened > 0, n // 2\n"
+  replace = "    run_pm, largest = widened > 0, n // 2 - 1\n"
+  models = "the pass at exactly half the arm left out, where a 20-market arm's cover is taken"
+
+  [[target.mutant]]
+  id = "half-an-odd-arm-rounds-up"
+  find = "    run_pm, largest = widened > 0, n // 2\n"
+  replace = "    run_pm, largest = widened > 0, (n + 1) // 2\n"
+  models = "on an arm of an odd number of markets the clusters reaching one market past half of it"
+
+  [[target.mutant]]
+  id = "the-capped-searchs-design-gets-half-the-arm"
+  find = "        run_pm, largest = True, None\n"
+  replace = "        run_pm, largest = True, n // 2\n"
+  models = "the capped search's design given only the passes up to half the arm, so on a 20-market arm no pass runs and the fallback starts from the design the capped search met"
+
+  [[target.mutant]]
+  id = "a-zero-budget-still-runs-popmusic"
+  find = "    if run_pm and design.size and pm_nodes > 0:\n"
+  replace = "    if run_pm and design.size:\n"
+  models = "popmusic_node_limit=0 not switching the start's POPMUSIC off"
+
+  [[target.mutant]]
+  id = "the-report-drops-the-growth-count"
+  find = "                  widened=widened)\n"
+  replace = "                  widened=0)\n"
+  models = "the start report saying the first window held the design when a wider one did"
+
+  [[target.mutant]]
+  id = "the-windows-are-not-logged"
+  find = "        logger.info(\"side-means start: windows, %s, %d nodes, window growths: %d, %.2f s\", found.status, nodes,\n"
+  replace = "        logger.debug(\"side-means start: windows, %s, %d nodes, window growths: %d, %.2f s\", found.status, nodes,\n"
+  models = "the windows' outcome and the count of their growths missing from the verbose log, so the reader cannot see why POPMUSIC ran"
+
+  [[target.mutant]]
+  id = "the-log-names-the-wrong-passes"
+  find = "\"of every size below the arm's\" if largest is None else"
+  replace = "\"of every size below the arm's\" if largest is not None else"
+  models = "the verbose line naming every size where the clusters were bounded, and a bound of None where they were not"
 
   [[target.mutant]]
   id = "the-capped-searchs-nodes-not-counted"
@@ -41165,3 +41291,15 @@ timeout = 900.0
   find = "    holds_none = False                                    # a finished search found no design among the survivors\n"
   replace = "    holds_none = True                                    # a finished search found no design among the survivors\n"
   models = "the flag set before any search: with the quick search off, survivors nobody looked at bound the arm at the cutoff"
+
+[[target]]
+name = "pangeo-start-report"
+module-path = "mlsynth/utils/pangeo_helpers/structures.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_side_means.py -q -p no:cacheprovider -x -W ignore -k \"report\""
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-report-reads-as-widened-by-default"
+  find = "    popmusic_nodes: int = 0\n    widened: int = 0\n"
+  replace = "    popmusic_nodes: int = 0\n    widened: int = 1\n"
+  models = "a start report built without the count saying its window was widened once"

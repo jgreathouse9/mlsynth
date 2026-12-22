@@ -90,6 +90,56 @@ def test_the_start_reports_the_nodes_of_every_window_it_searched(monkeypatch):
     assert res.nodes == sum(out.nodes for _, out in seen)
 
 
+def test_the_start_counts_the_times_its_window_was_widened(monkeypatch):
+    """Unit: ``widened`` is the number of windows proved to hold no design before the one the result came from."""
+    n, Q = 12, 3
+    pool, k, root = _setup(1, n, Q)
+    monkeypatch.setattr(cover, "START_PER_UNIT", 1)
+    seen = _spy(monkeypatch)
+    res = cover.start_design(pool, root, k, Q)
+    assert len(seen) >= 2 and res.rows.size and res.widened == len(seen) - 1
+
+
+def test_a_widened_window_stopped_by_its_cap_reports_the_growths_before_it(monkeypatch):
+    """Unit: two windows proved to hold no design, then one stopped at its cap without a design. The result has no
+    design, and ``widened`` is 2, the growths before the search it came from."""
+    n, Q = 12, 3
+    pool, k, root = _setup(0, n, Q)
+    monkeypatch.setattr(cover, "START_PER_UNIT", 1)
+    monkeypatch.setattr(cover, "START_NODE_LIMIT", 12)
+    seen = _spy(monkeypatch)
+    res = cover.start_design(pool, root, k, Q)
+    assert [s[0] for s in seen] == [12, 48, 192] and [s[1].status for s in seen] == ["proved", "proved", "node_limit"]
+    assert not res.rows.size and res.status == "node_limit" and res.widened == 2
+
+
+def test_a_design_from_the_first_window_was_not_widened():
+    """Unit: where the first window holds the design, ``widened`` is 0."""
+    n, Q = 12, 2
+    pool, k, root = _setup(2, n, Q)
+    res = cover.start_design(pool, root, k, Q)
+    assert res.rows.size and res.widened == 0
+
+
+def test_the_first_window_searched_again_by_another_ranking_is_not_a_widening(monkeypatch):
+    """Unit: asked for another ranking, the start searches the same count of groups again. ``widened`` counts the
+    growths of the count, so the two searches of the first count leave it at 0 and each wider window adds one."""
+    n, Q = 12, 2
+    pool, k, root = _setup(5, n, Q)
+    monkeypatch.setattr(cover, "START_PER_UNIT", 1)
+    seen = _spy(monkeypatch)
+    res = cover.start_design(pool, root, k, Q, rerank=lambda: -np.asarray(root.reduced_costs, dtype=float))
+    assert len(seen) >= 3 and seen[0][0] == seen[1][0] and res.rows.size
+    assert res.widened == len(seen) - 2
+
+
+def test_any_other_search_reports_no_widening():
+    """Unit: ``widened`` belongs to the start design; a plain search leaves it at 0."""
+    n, Q = 12, 2
+    pool, k, root = _setup(2, n, Q)
+    assert cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10**6).widened == 0
+
+
 def test_the_start_reports_every_window_through_the_progress_array(monkeypatch):
     n, Q = 12, 3
     pool, k, root = _setup(1, n, Q)
@@ -109,7 +159,7 @@ def test_a_window_stopped_by_its_cap_without_a_design_is_not_widened(monkeypatch
     monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
     seen = _spy(monkeypatch)
     res = cover.start_design(pool, root, k, Q)
-    assert len(seen) == 1 and seen[0][1].status == "node_limit" and res.rows.size == 0
+    assert len(seen) == 1 and seen[0][1].status == "node_limit" and res.rows.size == 0 and res.widened == 0
 
 
 # --- edge cases ---------------------------------------------------------------------------------------------------
@@ -123,7 +173,7 @@ def test_with_no_design_in_the_pool_the_last_window_is_the_whole_pool(monkeypatc
     seen = _spy(monkeypatch)
     res = cover.start_design(pool, root, n // 2 + 1, Q)
     assert res.rows.size == 0
-    assert seen[-1][0] == len(pool) and len(seen) >= 2
+    assert seen[-1][0] == len(pool) and len(seen) >= 2 and res.widened == len(seen) - 1
 
 
 # --- property -----------------------------------------------------------------------------------------------------
@@ -132,8 +182,8 @@ def test_with_no_design_in_the_pool_the_last_window_is_the_whole_pool(monkeypatc
 @given(seed=st.integers(0, 10**6), n=st.integers(4, 12), Q=st.integers(1, 4), per=st.integers(1, 40))
 def test_property_the_start_finds_a_design_whenever_the_pool_holds_one(seed, n, Q, per):
     """Property: over panels, sizes and first windows, the start returns an exact cover with at least k groups
-    whenever the arm has one (columns.feasible), its windows grow START_GROWTH-fold up to the pool, and its node
-    count is the sum of its searches'."""
+    whenever the arm has one (columns.feasible), its windows grow START_GROWTH-fold up to the pool, its node
+    count is the sum of its searches', and ``widened`` is the number of growths."""
     if not columns.feasible(n, Q, 1):
         return
     pool, k, root = _setup(seed, n, Q)
@@ -153,3 +203,4 @@ def test_property_the_start_finds_a_design_whenever_the_pool_holds_one(seed, n, 
     want = [min(len(pool), per * n * cover.START_GROWTH ** i) for i in range(len(seen))]
     assert all(w <= s <= len(pool) for (s, _), w in zip(seen, want))
     assert res.nodes == sum(out.nodes for _, out in seen)
+    assert res.widened == len(seen) - 1                    # one growth of the window a search after the first
