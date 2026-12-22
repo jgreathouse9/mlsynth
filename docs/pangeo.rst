@@ -512,7 +512,10 @@ threshold loose enough to pass most groups costs a walk before the pass
 starts. With ``verbose=True`` each walk logs one line per pair of trees as it
 ends: the pairs of nodes visited and those cut by their boxes, the pairs of
 sets compared and those within the line, the groups new and met before, and
-the slots its hash set read past the first. A last line gives the groups kept,
+what kept the groups met: one bit for each group of the arm where that array
+is no larger than a hash set of the join's limit (arms of up to 108 geos at
+:math:`Q=3`), or the hash set and the slots it read past the first. A last
+line gives the groups kept,
 or says that the walk stopped at its limit and the pass answers. The counts
 are kept only with ``verbose=True``: they cost one to two percent of a short
 walk's time. Where a count

@@ -39212,7 +39212,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-join-repeats-a-group"
-  find = "                        if tab[h] == pl:             # met before, through another split\n"
+  find = "                        if met:                      # met before, through another split\n"
   replace = "                        if False:\n"
   models = "a group held once per split within the line that reaches it, not once"
 
@@ -39296,7 +39296,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-limit-counts-the-splits"
-  find = "                        if tab[h] == pl:             # met before, through another split\n"
+  find = "                        if met:                      # met before, through another split\n"
   replace = "                        if False:\n"
   models = "each split that passes held as its own group, so the limit counts split pairs and a collection whose groups fit it goes to the pass"
 
@@ -39320,8 +39320,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-grown-set-overwrites-a-taken-slot"
-  find = "                            h = _slot(pl, mask)\n                            while tab[h] >= 0:\n                                h = (h + 1) & mask\n                                npr += 1\n"
-  replace = "                            h = _slot(pl, mask)\n"
+  find = "                                h = _slot(pl, mask)\n                                while tab[h] >= 0:\n                                    h = (h + 1) & mask\n                                    npr += 1\n"
+  replace = "                                h = _slot(pl, mask)\n"
   models = "the place met at a growth written to its first slot in the grown set, over a place already held there"
 
   [[target.mutant]]
@@ -39374,14 +39374,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-lookups-reads-past-its-first-slot-are-not-counted"
-  find = "                            h = (h + 1) & mask\n                            npr += 1\n                        if tab[h] == pl:"
-  replace = "                            h = (h + 1) & mask\n                        if tab[h] == pl:"
+  find = "                                h = (h + 1) & mask\n                                npr += 1\n                            met = tab[h] == pl\n"
+  replace = "                                h = (h + 1) & mask\n                            met = tab[h] == pl\n"
   models = "the slots a lookup reads past its first not counted: the count that shows a hash set whose places pile up"
 
   [[target.mutant]]
   id = "the-placing-after-a-growth-is-not-counted"
-  find = "                                h = (h + 1) & mask\n                                npr += 1\n"
-  replace = "                                h = (h + 1) & mask\n"
+  find = "                                    h = (h + 1) & mask\n                                    npr += 1\n"
+  replace = "                                    h = (h + 1) & mask\n"
   models = "the slots read when a group is placed again after the buffers grow left out of the walk's count"
 
   [[target.mutant]]
@@ -39533,6 +39533,162 @@ timeout = 900.0
   find = "        _ensure_handler()\n        t0 = time.perf_counter()\n"
   replace = "        t0 = time.perf_counter()\n"
   models = "a verbose collection that never sets its logger's level, so its lines are dropped unless the caller configured logging"
+
+  [[target.mutant]]
+  id = "a-place-kept-in-the-word-of-its-neighbours"
+  find = "                            word = pl >> 6\n"
+  replace = "                            word = pl >> 7\n"
+  models = "a place's bit kept in a word shared by 128 places, so two places 64 apart have one bit and the second group is taken as met before and lost"
+
+  [[target.mutant]]
+  id = "a-places-bit-chosen-by-five-bits-of-its-place"
+  find = "bit = np.uint64(1) << np.uint64(pl & 63)\n"
+  replace = "bit = np.uint64(1) << np.uint64(pl & 31)\n"
+  models = "a place's bit chosen by five bits of its place, so two places 32 apart in a word have one bit and the second group is lost"
+
+  [[target.mutant]]
+  id = "any-place-met-in-a-word-stands-for-all-of-it"
+  find = "                            met = (bits[word] & bit) != 0\n"
+  replace = "                            met = bits[word] != 0\n"
+  models = "a place taken as met before as soon as any place of its word was met, so up to 63 groups of a word are lost"
+
+  [[target.mutant]]
+  id = "a-new-place-written-over-its-word"
+  find = "                            bits[word] |= bit\n"
+  replace = "                            bits[word] = bit\n"
+  models = "a new place's bit written over its word, so the other places met in the word are forgotten and a group met again through another split is held twice"
+
+  [[target.mutant]]
+  id = "a-held-group-is-never-marked"
+  find = "                            bits[word] |= bit\n"
+  replace = "                            bits[word] |= np.uint64(0)\n"
+  models = "no bit set for a held group, so each split within the line holds its group again and the limit counts splits"
+
+  [[target.mutant]]
+  id = "the-clear-reads-the-wrong-word"
+  find = "        bits[places[i] >> 6] = 0\n"
+  replace = "        bits[places[i] >> 7] = 0\n"
+  models = "a walk's bits cleared in the wrong words, so the next walk on the geometry takes groups as met before that it never met"
+
+  [[target.mutant]]
+  id = "the-clear-skips-the-last-place"
+  find = "    for i in range(places.size):\n        bits[places[i] >> 6] = 0\n"
+  replace = "    for i in range(places.size - 1):\n        bits[places[i] >> 6] = 0\n"
+  models = "the word of the last place a walk held left set when the array is handed back"
+
+  [[target.mutant]]
+  id = "a-walk-that-ended-leaves-its-bits-set"
+  find = "    if bits is not None:\n        _clear(bits, places)\n"
+  replace = "    if False:\n        _clear(bits, places)\n"
+  models = "the bit array handed back with a walk's bits set, so the next walk on the geometry loses every group this one held"
+
+  [[target.mutant]]
+  id = "a-walk-that-stopped-leaves-its-bits-set"
+  find = "                if bits is not None:\n                    bits.fill(0)\n"
+  replace = "                if False:\n                    bits.fill(0)\n"
+  models = "the bit array handed back with bits set after a walk that stopped past its limit: the next walk, usually the same collection at a tighter line, loses the groups the stopped one had met"
+
+  [[target.mutant]]
+  id = "the-bit-array-is-never-given-back"
+  find = "    finally:\n        if bits is not None:\n            geo._walking.release()\n"
+  replace = "    finally:\n        if False:\n            geo._walking.release()\n"
+  models = "the geometry's bit array lent to its first walk and never given back, so every later walk keeps a hash set"
+
+  [[target.mutant]]
+  id = "the-bit-array-stays-lent-after-a-walk-that-raised"
+  find = "        if bits is not None:\n            geo._walking.release()\n"
+  replace = "        if bits is not None and geo._bits is not None:\n            geo._walking.release()\n"
+  models = "the array not given back by a walk that raised, so every later walk on the geometry keeps a hash set"
+
+  [[target.mutant]]
+  id = "a-walk-that-raised-leaves-its-bits-to-the-next"
+  find = "        if bits is not None:\n            geo._bits = None\n        raise\n"
+  replace = "        raise\n"
+  models = "the array kept after a walk that did not end, with bits set that no list names: the next walk on the geometry takes those groups as met before and loses them"
+
+  [[target.mutant]]
+  id = "a-walk-inside-another-shares-its-bits"
+  find = "        self._bits: Optional[np.ndarray] = None\n        self._walking = threading.Lock()\n"
+  replace = "        self._bits: Optional[np.ndarray] = None\n        self._walking = threading.RLock()\n"
+  models = "the array lent again to a walk begun on the same thread while another holds it: the inner walk takes the outer's groups as met before, and clears the outer's bits when it ends"
+
+  [[target.mutant]]
+  id = "a-restored-geometry-has-no-lock"
+  find = "        self.__dict__.update(state)\n        self._walking = threading.Lock()\n"
+  replace = "        self.__dict__.update(state)\n"
+  models = "an unpickled or copied geometry without the lock its walks take, so its first walk raises"
+
+  [[target.mutant]]
+  id = "a-copied-geometry-carries-the-bit-array"
+  find = "        state[\"_bits\"] = None\n"
+  replace = "        state[\"_bits\"] = self._bits\n"
+  models = "the walks' scratch array written with every pickle and copied with every deep copy of a geometry: 74.5 MB at 89 markets"
+
+  [[target.mutant]]
+  id = "one-bit-a-place-refused-at-the-hash-sets-own-size"
+  find = "    return places <= SET_BITS * max(int(limit), _first_cap())\n"
+  replace = "    return places < SET_BITS * max(int(limit), _first_cap())\n"
+  models = "one bit a place refused where the bit array is exactly the hash set's size"
+
+  [[target.mutant]]
+  id = "the-fit-forgets-the-first-buffers"
+  find = "    return places <= SET_BITS * max(int(limit), _first_cap())\n"
+  replace = "    return places <= SET_BITS * int(limit)\n"
+  models = "the fit measured against the limit alone, so a walk with a small limit keeps a hash set on an arm whose bit array is smaller than that set's first table"
+
+  [[target.mutant]]
+  id = "a-bit-array-twice-the-hash-set"
+  find = "SET_BITS = 128\n"
+  replace = "SET_BITS = 256\n"
+  models = "one bit a place kept up to twice the hash set's memory at the limit: 512 MB at the default limit"
+
+  [[target.mutant]]
+  id = "a-hash-set-kept-where-the-bit-array-is-smaller"
+  find = "SET_BITS = 128\n"
+  replace = "SET_BITS = 64\n"
+  models = "a hash set kept on arms whose bit array is half its size or more: the arms of 86 to 108 markets in halves of three"
+
+  [[target.mutant]]
+  id = "one-bit-a-place-whatever-the-arms-size"
+  find = "    if not _one_bit_fits(geo.places, limit) or not geo._walking.acquire(blocking=False):\n"
+  replace = "    if not geo._walking.acquire(blocking=False):\n"
+  models = "a bit for every place of any arm, 459 MB at 120 markets in halves of three, where a walk's hash set is a fraction of it"
+
+  [[target.mutant]]
+  id = "the-arms-places-miss-its-largest-groups"
+  find = "for k in range(2, min(2 * self.Q, self.n) + 1))\n"
+  replace = "for k in range(2, min(2 * self.Q, self.n)))\n"
+  models = "an arm's places counted without its largest groups, so the bit array is too short for their places"
+
+  [[target.mutant]]
+  id = "the-bit-array-is-a-word-short"
+  find = "        geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)\n"
+  replace = "        geo._bits = np.zeros(geo.places >> 6, np.uint64)\n"
+  models = "the bit array without its last, partly used word, so the enumeration's last places are read and written past its end"
+
+  [[target.mutant]]
+  id = "a-new-bit-array-for-every-walk"
+  find = "    if geo._bits is None:\n        geo._bits = np.zeros("
+  replace = "    if True:\n        geo._bits = np.zeros("
+  models = "an array allocated and zeroed for every walk, not kept on the geometry: 15 ms of a 0.34 s walk on an 89-market arm"
+
+  [[target.mutant]]
+  id = "a-bit-walk-reports-slots-it-never-read"
+  find = "                if bits is not None:\n                    counts[WORK.index(\"probes\")] = None\n"
+  replace = "                if False:\n                    counts[WORK.index(\"probes\")] = None\n"
+  models = "a walk that kept one bit a place reporting 0 slots read past the first, which reads as a hash set no two places shared a slot of"
+
+  [[target.mutant]]
+  id = "the-line-names-the-structure-the-walk-did-not-keep"
+  find = "    kept = \"one bit a place\" if w.probes is None else"
+  replace = "    kept = \"one bit a place\" if w.probes is not None else"
+  models = "a tree pair's log line saying one bit a place for a hash set's walk and a slot count for a bit walk"
+
+  [[target.mutant]]
+  id = "a-walk-with-one-bit-a-place-also-builds-a-hash-set"
+  find = "    tab = None if bits is not None else np.full(2 * cap, -1, np.int64)\n"
+  replace = "    tab = np.full(2 * cap, -1, np.int64)\n"
+  models = "a hash set allocated beside the bit array and never read"
 
 [[target]]
 name = "pangeo-set-join-streamed"

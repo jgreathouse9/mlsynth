@@ -117,6 +117,35 @@ def test_a_scorer_builds_its_join_once_and_only_where_it_applies():
     assert streamed.Scorer(np.arange(8), Y, 2, objective="r2").join() is None
 
 
+def _places(n, Q):
+    return sum(math.comb(n, k) for k in range(2, min(2 * Q, n) + 1))
+
+
+@pytest.mark.parametrize("n, Q", [(2, 1), (2, 3), (5, 1), (6, 2), (9, 3), (7, 4), (12, 3)])
+def test_a_geometry_counts_its_arms_places(n, Q):
+    """The places of an arm are its groups of 2 to 2Q markets, the scorer's count."""
+    sc = streamed.Scorer(np.arange(n), _panel(3, n), Q)
+    assert sc.join().places == len(_groups(n, Q)) == sc.groups == _places(n, Q)
+
+
+@pytest.mark.parametrize("n, Q", [(2, 1), (9, 3), (12, 2), (11, 3)])
+def test_a_geometry_lends_one_clear_bit_array_of_a_bit_a_place_to_one_walk_at_a_time(monkeypatch, n, Q):
+    """The array has a 64-bit word for every 64 places, the last one partly used, and every bit clear; it is made at
+    the first borrowing and lent again once given back. While it is lent, and where a bit a place does not fit,
+    a borrower gets nothing."""
+    geo = streamed.Scorer(np.arange(n), _panel(3, n), Q).join()
+    assert geo._bits is None
+    bits = set_join._borrow(geo, 10 ** 9)
+    assert bits is geo._bits and bits.dtype == np.uint64 and bits.shape == (-(-_places(n, Q) // 64),)
+    assert not bits.any() and set_join._borrow(geo, 10 ** 9) is None            # lent: the next borrower gets none
+    geo._walking.release()
+    assert set_join._borrow(geo, 10 ** 9) is bits                                # given back: the same array
+    geo._walking.release()
+    _hash_set(monkeypatch)
+    assert set_join._borrow(geo, 10 ** 9) is None and geo._walking.acquire(blocking=False)   # no fit: nothing lent
+    geo._walking.release()
+
+
 @pytest.mark.parametrize("Y", [np.ones((6, 10)), np.ones((6, 1)) * np.arange(6.0)[:, None]])
 def test_rows_without_a_direction_leave_the_pass(Y):
     """Equal rows (every cost zero) have no principal direction: no geometry, and the pass runs."""
@@ -1054,7 +1083,7 @@ def test_a_walk_nobody_asked_to_report_keeps_no_counts(monkeypatch, force):
                                   for w in seen)
     assert [tuple(int(x) for x in w) for w in seen] == [(r.node_pairs, r.cut, r.compared, r.within, r.repeats,
                                                           r.probes or 0) for r in rows]
-    assert all(r.probes is None for r in rows) if force is _one_bit else sum(r.probes for r in rows) > 0
+    assert all((r.probes is None) == (force is _one_bit) for r in rows)
     assert np.array_equal(silent[0], told[0]) and np.array_equal(silent[1], told[1])
 
 
@@ -1084,10 +1113,6 @@ def test_a_walk_holds_the_same_groups_whether_or_not_it_reports(seed, n, Q, frac
 
 # ---------------------------------------------------------------- the places a walk has met: one bit each
 
-def _places(n, Q):
-    return sum(math.comb(n, k) for k in range(2, min(2 * Q, n) + 1))
-
-
 def _structures(monkeypatch):
     """What each call of the walk's kernel was handed to keep the places it meets: (hash set, bit array), one of
     them None."""
@@ -1095,13 +1120,6 @@ def _structures(monkeypatch):
     real = set_join._join
     monkeypatch.setattr(set_join, "_join", lambda *a: seen.append((a[22], a[23])) or real(*a))
     return seen
-
-
-@pytest.mark.parametrize("n, Q", [(2, 1), (2, 3), (5, 1), (6, 2), (9, 3), (7, 4), (12, 3)])
-def test_a_geometry_counts_its_arms_places(n, Q):
-    """The places of an arm are its groups of 2 to 2Q markets, the scorer's count."""
-    sc = streamed.Scorer(np.arange(n), _panel(3, n), Q)
-    assert sc.join().places == len(_groups(n, Q)) == sc.groups == _places(n, Q)
 
 
 @settings(max_examples=300, deadline=None)
@@ -1225,6 +1243,18 @@ def test_the_bit_array_is_clear_after_a_walk_that_ended_and_after_one_that_stopp
                              lambda w: during.append((w.held, int(sum(bin(int(x)).count("1") for x in geo._bits)))))
     assert (got is None) == (limit == 40) and during and all(held == bits for held, bits in during)
     assert during[-1][0] == min(limit, len(_groups(n, Q))) and not geo._bits.any()
+
+
+@pytest.mark.parametrize("clear", [set_join._clear, set_join._clear.py_func])
+def test_clearing_the_places_a_walk_held_clears_each_ones_word_and_no_other(clear):
+    """The words of the places given go to zero, the first and the last place's included, whichever bit of the
+    word a place has; every other word keeps what it held."""
+    full = np.uint64(2 ** 64 - 1)
+    bits = np.full(9, full)
+    clear(bits, np.array([0, 63, 64, 130, 449, 575], np.int64))
+    assert [int(b) for b in bits] == [0, 0, 0, int(full), int(full), int(full), int(full), 0, 0]
+    clear(bits, np.empty(0, np.int64))
+    assert int(bits[3]) == int(full) and int(bits[0]) == 0
 
 
 def test_a_walk_that_does_not_end_gives_up_its_bit_array():
