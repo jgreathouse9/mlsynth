@@ -914,7 +914,8 @@ def run_pangeo(
                     objective=objective, weights=weights, cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
                     unit_weights=uw, search_node_limit=search_node_limit,
                     popmusic_node_limit=popmusic_node_limit, certify_node_limit=certify_node_limit,
-                    verbose=verbose, prepared=prepared, **work_limits)
+                    verbose=verbose, prepared=prepared, start_searched=diag["start_method"] == "side_means",
+                    **work_limits)
                 sdiag = dict(sdiag, strata_sizes=diag["strata_sizes"], skipped_unions=diag["skipped_unions"],
                              excluded_units=[], strata_method=diag["strata_method"],
                              start_method=diag["start_method"])

@@ -234,6 +234,21 @@ def test_a_searched_start_names_the_proof_search_first(monkeypatch, caplog):
     lines = [r.getMessage() for r in caplog.records if r.name == streamed.__name__]
     assert not any(s.startswith("quick search:") for s in lines)
     assert sum(s.startswith("proof search:") for s in lines) == 1
+    said = [i for i, s in enumerate(lines) if s.startswith("start search: not run again")]
+    assert len(said) == 1 and said[0] < [i for i, s in enumerate(lines) if s.startswith("proof search:")][0]
+
+
+def test_a_searched_start_is_silent_by_default_and_says_nothing_of_a_stage_that_ran(caplog):
+    """Silent, the solve of a searched start logs nothing; and the line that says the start search is not run again
+    is logged only when it is not: with a quick budget turned back on, or no search budget at all, it is absent."""
+    with caplog.at_level(logging.DEBUG):
+        _solve(8, 2, start_searched=True)
+    assert not [r for r in caplog.records if r.name in (streamed.__name__, NAME)]
+    for kw in (dict(), dict(start_searched=True, search_node_limit=0, popmusic_node_limit=0, certify_node_limit=0)):
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            _solve(8, 2, verbose=True, **kw)
+        assert not any(r.getMessage().startswith("start search: not run again") for r in caplog.records)
 
 
 def test_a_searched_starts_capped_proof_names_the_later_stages(monkeypatch):
