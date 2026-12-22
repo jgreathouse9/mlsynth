@@ -21,7 +21,7 @@ from hypothesis import HealthCheck, given, settings, strategies as st
 
 from mlsynth import PANGEO
 from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
-from mlsynth.utils.pangeo_helpers import columns, side_means as sm, strata, streamed
+from mlsynth.utils.pangeo_helpers import columns, cover, side_means as sm, strata, streamed
 from mlsynth.utils.pangeo_helpers.simulation import make_seasonal_sales_panel
 from mlsynth.utils.pangeo_helpers.structures import PangeoCertifiedGapWarning, SideMeansStartReport
 
@@ -757,6 +757,63 @@ def test_past_the_limit_the_streamed_search_starts_from_the_side_means_start(mon
     assert res.metadata["start_designs"]["A"]["design_found"] is True
     assert res.metadata["start_designs"]["A"]["widened"] == rep.widened >= 0
     assert d["objective_value"] <= rep.cost + 1e-9                  # never worse than its start
+
+
+def test_regression_past_the_limit_the_start_search_runs_once(monkeypatch):
+    """The reproduction of the repeated stage, small. The side-means start is the start search's design
+    (:func:`.cover.start_design` over its candidate groups). The streamed search then ran the start search again, over
+    the survivors of that design's cutoff, before its proof: two start searches a fit, and on the 21 arms measured
+    the second never gave the proof a design that saved it the search's own time. One runs, the start's, and the
+    proof starts from its design."""
+    searches, quick = [], []
+    real, real_quick = cover.start_design, columns._search
+    monkeypatch.setattr(cover, "start_design", lambda *a, **kw: searches.append(len(a[0])) or real(*a, **kw))
+    monkeypatch.setattr(columns, "_search", lambda *a, **kw: quick.append(1) or real_quick(*a, **kw))
+    res = _fit(12, monkeypatch)
+    d = res.metadata["solver_diagnostics"]["A"]
+    assert d["path"] == "streamed" and d["start_method"] == "side_means"
+    assert len(searches) == 1 and quick == []
+    assert d["search_start"] == "start_design" and d["search"] == "proved" and d["status"] == "optimal"
+    assert d["objective_value"] <= res.start_designs["A"].cost + 1e-9
+
+
+def _solve_calls(monkeypatch):
+    """The keyword arguments of every streamed solve a fit runs."""
+    seen = []
+    real = streamed.solve_streamed
+
+    def spy(*a, **kw):
+        seen.append(kw)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(streamed, "solve_streamed", spy)
+    return seen
+
+
+@pytest.mark.parametrize("kw, method, searched", [
+    (dict(), "side_means", True), (dict(objective="r2"), "automatic_strata", False),
+    (dict(max_stratum_size=8), "automatic_strata", False)], ids=["side-means", "identity-fails", "strata-asked"])
+def test_the_estimator_says_of_the_side_means_start_alone_that_it_was_searched(monkeypatch, kw, method, searched):
+    """Only the side-means start is the start search's design: the automatic strata's design has been through no
+    start search, so the streamed solve is told to run its own."""
+    seen = _solve_calls(monkeypatch)
+    res = _fit(12, monkeypatch, **kw)
+    (call,) = seen
+    assert res.metadata["solver_diagnostics"]["A"]["start_method"] == method
+    assert call["start_searched"] is searched
+
+
+def test_a_side_means_start_with_no_design_leaves_the_strata_start_unsearched(monkeypatch):
+    def none(prepared, X, paths, unit_weights=None, **kw):
+        return None, SideMeansStartReport(sets=0, coordinates=0, neighbours=sm.NEIGHBOURS, groups=0,
+                                          design_found=False, cost=None, seconds=0.0)
+
+    monkeypatch.setattr(sm, "start", none)
+    seen = _solve_calls(monkeypatch)
+    res = _fit(12, monkeypatch)
+    (call,) = seen
+    assert res.metadata["solver_diagnostics"]["A"]["start_method"] == "automatic_strata"
+    assert call["start_searched"] is False
 
 
 def test_the_estimator_hands_the_start_the_arms_paths_and_its_popmusic_budgets(monkeypatch):

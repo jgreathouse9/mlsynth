@@ -224,6 +224,24 @@ def test_an_arm_the_quick_search_proves_names_no_later_stage(monkeypatch):
     assert seen == [("quick search", False)]
 
 
+def test_a_searched_start_names_the_proof_search_first(monkeypatch, caplog):
+    """A start that is the start search's design already (``start_searched``) gets no second start search, so no
+    quick search stage is named and none is logged: the proof search is the first stage."""
+    seen = _record_stages(monkeypatch)
+    with caplog.at_level(logging.INFO):
+        _, d = _solve(8, 2, verbose=True, start_searched=True)
+    assert seen == [("proof search", False)] and d["search"] == "proved"
+    lines = [r.getMessage() for r in caplog.records if r.name == streamed.__name__]
+    assert not any(s.startswith("quick search:") for s in lines)
+    assert sum(s.startswith("proof search:") for s in lines) == 1
+
+
+def test_a_searched_starts_capped_proof_names_the_later_stages(monkeypatch):
+    seen = _record_stages(monkeypatch)
+    _, d = _solve(12, 11, verbose=True, start_searched=True, **CAPPED)
+    assert seen == [(s, s == "POPMUSIC") for s in STAGES[1:]] and d["certify_rounds"] >= 1
+
+
 def test_with_no_search_budget_only_popmusic_and_the_certificate_are_named(monkeypatch):
     seen = _record_stages(monkeypatch)
     _solve(12, 11, verbose=True, search_node_limit=0, popmusic_node_limit=10 ** 5, certify_node_limit=10 ** 6)
@@ -275,9 +293,10 @@ def test_a_progress_that_is_not_the_array_is_refused_before_the_thread_starts(mo
 @settings(max_examples=12, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10_000), n=st.integers(5, 12), search=st.sampled_from([0, 2, 10 ** 6]),
        pm=st.sampled_from([0, 10 ** 4]), cert=st.sampled_from([0, 10 ** 5]),
-       cap=st.sampled_from([None, 40]))
-def test_the_log_changes_nothing_the_solve_returns(seed, n, search, pm, cert, cap):
-    kw = dict(search_node_limit=search, popmusic_node_limit=pm, certify_node_limit=cert, max_columns=cap)
+       cap=st.sampled_from([None, 40]), searched=st.booleans())
+def test_the_log_changes_nothing_the_solve_returns(seed, n, search, pm, cert, cap, searched):
+    kw = dict(search_node_limit=search, popmusic_node_limit=pm, certify_node_limit=cert, max_columns=cap,
+              start_searched=searched)
     quiet, loud = _solve(n, seed, **kw), _solve(n, seed, verbose=True, **kw)
     assert _members(quiet[0]) == _members(loud[0])
     for key in ("objective_value", "objective_upper", "dual_bound", "status", "search", "search_nodes",
