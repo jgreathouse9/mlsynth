@@ -11,6 +11,7 @@ from __future__ import annotations
 import itertools
 import logging
 import math
+import warnings
 from fractions import Fraction
 
 import numpy as np
@@ -659,6 +660,185 @@ def test_the_side_means_start_reads_the_joins_sets_and_tree():
     assert np.array_equal(J1, J2) and np.array_equal(D1, D2)
 
 
+# ---------------------------------------------------------------- the hash set: where a place rests, the walk's work
+
+def _rests(keys, size):
+    """How many slots past its first each of ``keys`` rests in a hash set of ``size`` slots that holds them all
+    (:func:`.set_join._rehash`): what a lookup of it reads beyond its first slot."""
+    keys = np.asarray(keys, np.int64)
+    tab = set_join._rehash(keys, keys.size, size)
+    at = np.flatnonzero(tab >= 0)
+    assert at.size == keys.size and set(tab[at].tolist()) == set(keys.tolist())
+    home = np.array([set_join._slot(int(k), size - 1) for k in tab[at]], np.int64)
+    return (at - home) % size
+
+
+@pytest.mark.parametrize("bits", [10, 14, 17])
+def test_places_a_table_size_apart_rest_near_their_first_slots(bits):
+    """Two runs of consecutive places a table size apart, a quarter of the slots each: what the set holds once a
+    walk's places span more than its slots (an arm's 5- and 6-market groups fill stretches of the enumeration many
+    times the set's size). Slots drawn at random leave a place 0.5 slots from its first at this load; a slot that
+    kept consecutive places in consecutive slots left each an eighth of the table from it, 16,384 slots at 2^17."""
+    size = 1 << bits
+    run = np.arange(size // 4)
+    rest = _rests(np.concatenate([run, size + run]), size)
+    assert rest.mean() <= 1.0 and rest.max() <= 64
+
+
+@settings(max_examples=150, deadline=None)
+@given(bits=st.integers(10, 13), base=st.integers(0, 2 ** 45),
+       runs=st.lists(st.tuples(st.integers(0, 7), st.integers(0, 2 ** 13), st.integers(1, 2 ** 11)),
+                     min_size=1, max_size=6))
+@example(bits=10, base=0, runs=[(0, 0, 256), (1, 0, 256)])        # two runs a table size apart
+@example(bits=12, base=2 ** 40, runs=[(j, 0, 300) for j in range(6)])
+def test_runs_of_consecutive_places_rest_near_their_first_slots(bits, base, runs):
+    """A set at most half full of runs of consecutive places, wherever they start and however many table sizes
+    apart: a place rests two slots from its first at most on average (random slots give 0.5 at half full, and never
+    more than 0.96 in 50,000 draws of 512 places in 1,024 slots)."""
+    size = 1 << bits
+    keys = np.unique(np.concatenate([base + b * size + o + np.arange(m) for b, o, m in runs]))[:size // 2]
+    assume(keys.size >= 64)
+    assert _rests(keys, size).mean() <= 2.0
+
+
+@settings(max_examples=300, deadline=None)
+@given(key=st.integers(0, 2 ** 63 - 1), bits=st.integers(0, 40))
+def test_a_slot_lies_in_its_table_and_the_python_body_gives_the_compiled_one(key, bits):
+    """A place's first slot is one of the table's, the same from the Python body as from the compiled one, and the
+    Python body raises no overflow warning on the way (its products wrap as the compiled ones do)."""
+    mask = (1 << bits) - 1
+    a = set_join._slot(key, mask)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        b = set_join._slot.py_func(key, mask)
+    assert 0 <= int(a) <= mask and int(a) == int(b)
+
+
+def _walk_rows(geo, sc, pi, sigma, thr, limit=10 ** 9):
+    """:func:`.set_join.collect`'s walk at these duals and threshold: what it returns, and each tree pair's work."""
+    pi = np.asarray(pi, dtype=float)
+    W, Wn, od = geo.weights(pi)
+    marg = geo.bounds.collect(float(thr), float(sigma), pi, sc.gwidth)
+    rows = []
+    got = set_join._join_all(geo, W, Wn, od, float(thr) + float(sigma), marg, limit, rows.append)
+    return got, rows
+
+
+def _counts(w):
+    return (w.node_pairs, w.cut, w.compared, w.within, w.new, w.repeats, w.probes, w.held, int(w.stopped))
+
+
+def test_a_walk_whose_places_outgrow_its_hash_set_reads_about_a_slot_a_lookup(monkeypatch):
+    """24 markets in halves of at most two (12,926 groups), every split within the line, first buffers of four
+    groups: the set is rebuilt at each doubling, and until the last its slots number fewer than the places it draws
+    from. A lookup reads under two slots past its first (0.6 measured; 29 when consecutive places kept consecutive
+    slots)."""
+    n, Q = 24, 2
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    monkeypatch.setattr(set_join, "FIRST_CAP", 4)
+    got, rows = _walk_rows(sc.join(), sc, np.zeros(n), 0.0, 1e12)
+    within = sum(w.within for w in rows)
+    assert got[0].size == len(_groups(n, Q)) and within == _split_count(n, Q)
+    assert sum(w.probes for w in rows) <= 2 * within
+
+
+def test_a_walk_counts_its_node_pairs_its_set_pairs_and_its_groups():
+    """A line above every cost: each tree pair's walk compares every disjoint pair of its sets and finds each
+    within the line, a group is new once and met before at each further split, and no box is cut. A line below
+    every cost: each walk pops its two roots, cuts them, and compares nothing."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    got, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert [w.sizes for w in rows] == [(1, 1), (1, 2), (1, 3), (2, 2), (2, 3), (3, 3)]
+    by = {}
+    for G in _groups(n, Q):
+        for A, B in _splits(G, Q):
+            key = tuple(sorted((len(A), len(B))))
+            by[key] = by.get(key, 0) + 1
+    assert [w.compared for w in rows] == [w.within for w in rows] == [by[w.sizes] for w in rows]
+    assert sum(w.new for w in rows) == got[0].size == len(_groups(n, Q))
+    assert all(w.within == w.new + w.repeats and w.cut == 0 and w.node_pairs >= 1 and not w.stopped for w in rows)
+    assert [w.held for w in rows] == np.cumsum([w.new for w in rows]).tolist()
+    assert rows[0].repeats == 0 and rows[1].repeats == 2 * math.comb(n, 3)      # a triple has three splits
+    assert all(w.seconds >= 0.0 for w in rows)
+    none, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, -1e12)
+    assert none[0].size == 0 and len(rows) == 6
+    assert all(_counts(w) == (1, 1, 0, 0, 0, 0, 0, 0, 0) for w in rows)
+
+
+@pytest.mark.parametrize("limit, sizes", [(5, (1, 1)), (455, (3, 3))])
+def test_a_walk_past_its_limit_reports_the_tree_pair_it_stopped_in(limit, sizes):
+    """Past its limit the walk ends in the tree pair that met one group too many: that row is the last, it holds
+    the limit's groups, and the pair that did not fit is within the line without being new or met before."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    got, rows = _walk_rows(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit)
+    assert got is None and rows[-1].sizes == sizes and rows[-1].stopped and rows[-1].held == limit
+    assert not any(w.stopped for w in rows[:-1]) and sum(w.new for w in rows) == limit
+    assert rows[-1].within == rows[-1].new + rows[-1].repeats + 1
+    assert all(w.within == w.new + w.repeats for w in rows[:-1])
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(2, 11), Q=st.integers(1, 3), frac=st.floats(-0.2, 1.2),
+       first=st.sampled_from([1, 2, 4, 64, 1 << 16]), off=st.integers(-3, 3))
+def test_a_walks_counts_add_up_at_any_line_first_buffers_and_limit(seed, n, Q, frac, first, off):
+    """Whatever the line, the first buffers and the limit: a tree pair's set pairs within the line are its new
+    groups and those met before (and, where it stopped, the one that did not fit), it compares at least those, cuts
+    at most the node pairs it pops, and holds what the walks so far found new; the walk stops exactly when the
+    groups within the line outnumber the limit, and otherwise returns as many places as it found new."""
+    sc = streamed.Scorer(np.arange(n), _panel(seed, n), Q)
+    geo = sc.join()
+    rc, _ = _rc_all(sc, np.zeros(n), 0.0)
+    thr = float(rc.min() - 1.0 if frac < 0 else rc.max() + 1.0 if frac > 1 else np.quantile(rc, frac))
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(set_join, "FIRST_CAP", first)
+        whole, every = _walk_rows(geo, sc, np.zeros(n), 0.0, thr)
+        total = int(whole[0].size)
+        limit = max(total + off, 0)
+        got, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, thr, limit)
+    trees = geo.sets.roots.size
+    assert len(every) == trees * (trees + 1) // 2 and sum(w.new for w in every) == total >= int(np.sum(rc <= thr))
+    assert (got is None) == (total > limit) == rows[-1].stopped
+    assert not any(w.stopped for w in rows[:-1]) and not any(w.stopped for w in every)
+    for walked in (every, rows):
+        held = 0
+        for w in walked:
+            held += w.new
+            assert w.within == w.new + w.repeats + int(w.stopped) and w.compared >= w.within
+            assert 1 <= w.node_pairs and 0 <= w.cut <= w.node_pairs and w.probes >= 0 and w.held == held
+    if got is None:
+        assert rows[-1].held == limit and [_counts(w) for w in rows[:-1]] == [_counts(w) for w in every[:len(rows) - 1]]
+    else:
+        assert [_counts(w) for w in rows] == [_counts(w) for w in every] and np.array_equal(got[0], whole[0])
+
+
+def test_a_walk_counts_the_slots_its_lookups_read_past_their_first(monkeypatch):
+    """With every place sent to the first slot (the Python bodies, where the slot can be replaced) the set holds
+    its places in the order the walk met them. A lookup of a group reads the slots before its own, at its first
+    meeting and at each split after it, and a group that arrives at full buffers is placed again after they grow,
+    past every slot held."""
+    n, Q = 7, 2
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    for name in ("_join", "_merge", "_place", "_rows", "_pointbox", "_boxgap", "_overlap", "_rehash", "_grow"):
+        monkeypatch.setattr(set_join, name, getattr(set_join, name).py_func)
+    monkeypatch.setattr(set_join, "_slot", lambda key, mask: 0)
+    monkeypatch.setattr(set_join, "FIRST_CAP", 1)
+    met = []
+    real = set_join._join
+    monkeypatch.setattr(set_join, "_join", lambda *a: met.append(real(*a)) or met[-1])
+    got, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, 1e12)
+    nout, oi = met[-1][0], met[-1][1]
+    groups = _groups(n, Q)
+    assert nout == len(groups) == got[0].size
+    order = {int(place): i for i, place in enumerate(oi[:nout])}
+    lookups = sum(order[place] * sum(1 for _ in _splits(G, Q)) for place, G in enumerate(groups))
+    regrown = sum(1 << j for j in range(nout.bit_length()) if (1 << j) < nout)
+    assert sum(w.probes for w in rows) == lookups + regrown
+
+
 # ---------------------------------------------------------------- logging and failures
 
 def test_the_root_logs_how_each_round_was_priced_when_verbose(caplog):
@@ -677,6 +857,84 @@ def test_the_join_is_silent_by_default(caplog):
         root = streamed.stream_root(sc, columns.min_groups(9, 2, 1))
         streamed.survivors(sc, root, 0.1)
     assert not caplog.records
+
+
+def test_a_collection_logs_each_tree_pair_and_its_answer_when_verbose(caplog):
+    """One line a tree pair as its walk ends, carrying the walk's counts, then the answer."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    _, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, 1e12)
+    with caplog.at_level(logging.INFO, logger=set_join.logger.name):
+        got = set_join.collect(geo, sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9, verbose=True)
+    lines = [r.getMessage() for r in caplog.records if r.name == set_join.logger.name]
+    assert len(lines) == len(rows) + 1 and all(s.startswith("set join: ") for s in lines)
+    for s, w in zip(lines, rows):
+        assert f"sets of {w.sizes[0]} and {w.sizes[1]} markets" in s
+        for part in (f"{w.node_pairs} node pairs", f"{w.cut} cut by their boxes", f"{w.compared} set pairs compared",
+                     f"{w.within} within the line", f"{w.new} groups new", f"{w.repeats} met before",
+                     f"{w.probes} slots read past the first", f"{w.held} held"):
+            assert part in s
+    assert f"{got[0].shape[0]} groups" in lines[-1] and "the pass answers" not in lines[-1]
+    assert all(r.levelno == logging.INFO for r in caplog.records if r.name == set_join.logger.name)
+
+
+def test_a_collection_past_its_limit_logs_where_it_stopped(caplog):
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    with caplog.at_level(logging.INFO, logger=set_join.logger.name):
+        assert set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=5, verbose=True) is None
+    lines = [r.getMessage() for r in caplog.records if r.name == set_join.logger.name]
+    assert len(lines) == 2 and "sets of 1 and 1 markets" in lines[0] and "stopped past its limit" in lines[0]
+    assert "more than 5 groups" in lines[1] and "the pass answers" in lines[1]
+
+
+def test_a_collection_and_the_bounds_sums_are_silent_by_default(caplog):
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    with caplog.at_level(logging.DEBUG):
+        set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
+        set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=5)
+        set_join.bound_terms(sc.join(), sc, np.zeros(n), 0.0)
+    assert not caplog.records
+
+
+def test_verbose_reaches_the_joins_of_the_bound_the_counts_the_cutoff_and_the_survivors(caplog):
+    """Each query the join answers logs its walk when the streamed path is verbose: the root LP's bound, a count, a
+    cutoff's count and the survivors at another threshold; a query answered from the collection kept logs none."""
+    n = 9
+    Y = _panel(14, n)
+    sc = streamed.Scorer(np.arange(n), Y, 2)
+
+    def walks():
+        return sum(1 for r in caplog.records if r.name == set_join.logger.name and "sets of" in r.getMessage())
+
+    with caplog.at_level(logging.INFO):
+        root = streamed.stream_root(sc, columns.min_groups(n, 2, 1), verbose=True)
+        after_root = walks()
+        streamed.count_at(sc, root, 0.1, verbose=True)
+        after_count = walks()
+        streamed.count_at(sc, root, 0.1, verbose=True)              # kept: no walk
+        kept = walks()
+        streamed.cutoff_for(sc, root, Fraction(root.bound) + Fraction(3, 10), 10 ** 6, verbose=True)
+        after_cutoff = walks()
+        streamed.survivors(sc, root, 0.2, verbose=True)
+        after_survivors = walks()
+    assert 0 < after_root < after_count == kept < after_cutoff < after_survivors
+
+
+def test_verbose_sets_the_joins_logger_to_info_when_it_has_no_level():
+    old = set_join.logger.level
+    try:
+        set_join.logger.setLevel(logging.NOTSET)
+        n, Q = 9, 3
+        sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+        set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=5, verbose=True)
+        assert set_join.logger.level == logging.INFO
+    finally:
+        set_join.logger.setLevel(old)
+        for h in list(set_join.logger.handlers):
+            set_join.logger.removeHandler(h)
 
 
 def test_the_geometry_refuses_rows_that_are_not_finite():
