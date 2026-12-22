@@ -543,6 +543,44 @@ def test_a_repeat_is_keyed_by_its_groups_and_its_floor():
     assert popmusic._key([5, 3, 9], 2) != popmusic._key([5, 3, 8], 2)
 
 
+@pytest.mark.parametrize("seed", [3, 6, 9])
+def test_largest_ends_the_passes_at_that_cluster_size(seed):
+    """With ``largest`` the passes run at alpha, alpha + delta, ... up to the last size at or below it. They are the
+    first passes of the run with no ``largest``, pass for pass, and the passes left out could only have lowered the
+    bound."""
+    n, Q, alpha, delta = 16, 2, 4, 3
+    Y, _, pool, k, root = _arm(seed, n, Q)
+    rows = _seed_design(pool, n)
+    full = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**7, alpha=alpha, delta=delta)
+    assert full["improved"] > 0                                    # the arm has covers to take: the test has power
+    for largest in (3, 4, 6, 7, 10, 13, 15, 16, 40):
+        out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**7, alpha=alpha, delta=delta, largest=largest)
+        dims = [d for d in range(alpha, n, delta) if d <= largest]
+        assert [t[0] for t in out["trace"]] == dims and out["passes"] == len(dims)
+        assert out["trace"] == full["trace"][:len(dims)]
+        assert _is_cover(pool, out["rows"], n, k) and full["upper"] <= out["upper"] <= _upper(pool, rows)
+    whole = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**7, alpha=alpha, delta=delta, largest=n - 1)
+    assert whole["rows"].tolist() == full["rows"].tolist() and whole["trace"] == full["trace"]
+
+
+def test_a_largest_below_alpha_runs_no_pass():
+    n, Q = 12, 2
+    Y, _, pool, k, root = _arm(3, n, Q)
+    rows = _seed_design(pool, n)
+    out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**6, alpha=4, delta=2, largest=3)
+    assert out["rows"].tolist() == rows.tolist() and out["passes"] == 0 and out["nodes"] == 0 and out["trace"] == []
+    assert popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**6, alpha=4, delta=2, largest=0)["passes"] == 0
+
+
+def test_a_pass_at_exactly_largest_runs():
+    """The bound is inclusive: a pass whose clusters hold ``largest`` markets runs, and the next size does not."""
+    n, Q = 12, 2
+    Y, _, pool, k, root = _arm(3, n, Q)
+    rows = _seed_design(pool, n)
+    out = popmusic.improve(pool, root, k, Q, rows, _paths(Y), 10**6, alpha=4, delta=2, largest=6)
+    assert [t[0] for t in out["trace"]] == [4, 6]
+
+
 def test_a_seed_larger_than_dim_runs_no_tree():
     """With every group larger than the first size, the pass at it forms only lone seeds and runs no tree."""
     n, Q = 12, 3
@@ -888,7 +926,8 @@ def test_an_invalid_popmusic_budget_is_refused_by_name(bad):
 
 @pytest.mark.parametrize("kw,name", [(dict(node_limit=-1), "node_limit"), (dict(node_limit=True), "node_limit"),
                                      (dict(alpha=1), "alpha"), (dict(alpha=2.0), "alpha"), (dict(delta=0), "delta"),
-                                     (dict(sub_limit=0), "sub_limit")])
+                                     (dict(sub_limit=0), "sub_limit"), (dict(largest=-1), "largest"),
+                                     (dict(largest=True), "largest"), (dict(largest=6.0), "largest")])
 def test_improve_refuses_invalid_settings_by_name(kw, name):
     n, Q = 10, 2
     Y, _, pool, k, root = _arm(3, n, Q)
@@ -938,11 +977,13 @@ def test_the_estimator_passes_its_popmusic_budget_to_the_exact_path(monkeypatch)
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10**6), n=st.integers(6, 14), Q=st.integers(1, 3), budget=st.integers(0, 3000),
-       alpha=st.integers(2, 8), delta=st.integers(1, 4), sub=st.integers(1, 500), pairs=st.integers(1, 7))
+       alpha=st.integers(2, 8), delta=st.integers(1, 4), sub=st.integers(1, 500), pairs=st.integers(1, 7),
+       largest=st.one_of(st.none(), st.integers(0, 16)))
 def test_property_improve_returns_a_cover_between_the_optimum_and_its_start(seed, n, Q, budget, alpha, delta, sub,
-                                                                            pairs):
+                                                                            pairs, largest):
     """Property: over arms, sizes, floors and every setting, the design returned is an exact cover with at least k
-    groups, its upper bound at least the optimum's and at most the start's, and its nodes within the budget."""
+    groups, its upper bound at least the optimum's and at most the start's, its nodes within the budget, and no
+    pass at a cluster size above ``largest`` or at the arm's size."""
     if not columns.feasible(n, Q, pairs):
         return
     Y, _, pool, k, root = _arm(seed, n, Q, min_pairs=pairs)
@@ -951,9 +992,14 @@ def test_property_improve_returns_a_cover_between_the_optimum_and_its_start(seed
         start = _seed_design(pool, n)
     if not _is_cover(pool, start, n, k):
         return
-    out = popmusic.improve(pool, root, k, Q, start, _paths(Y), budget, alpha=alpha, delta=delta, sub_limit=sub)
+    out = popmusic.improve(pool, root, k, Q, start, _paths(Y), budget, alpha=alpha, delta=delta, sub_limit=sub,
+                           largest=largest)
     assert _is_cover(pool, out["rows"], n, k)
     assert _optimum(pool, root, k, Q) <= out["upper"] <= _upper(pool, start) and out["nodes"] <= budget
+    top = n - 1 if largest is None else min(n - 1, largest)
+    assert all(alpha <= t[0] <= top for t in out["trace"])
+    if budget > 0:                                             # with budget left, every size up to the top has its pass
+        assert [t[0] for t in out["trace"]][:1] == [alpha][:int(alpha <= top)]
 
 
 @settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.too_slow])

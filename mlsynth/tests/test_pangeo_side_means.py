@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import logging
+import math
 import warnings
 from math import comb
 
@@ -366,16 +367,177 @@ def _none(nodes):
 
 
 def _no_popmusic(*a, **kw):
-    raise AssertionError("POPMUSIC runs only on the capped search's design")
+    raise AssertionError("POPMUSIC runs only on the capped search's design or a widened window's")
 
 
-def test_where_the_greedy_start_finds_a_design_popmusic_does_not_run(monkeypatch):
+def test_where_the_first_window_holds_the_design_popmusic_does_not_run(monkeypatch):
     n = 13
     Y = _paths(11, n, T=12)
     monkeypatch.setattr(sm.popmusic, "improve", _no_popmusic)
     chosen, rep = sm.start(_prepared(Y, n), strata.cost_rows(Y, "ss_res"), Y)
-    assert chosen is not None and rep.found_by == "start_design"
+    assert chosen is not None and rep.found_by == "start_design" and rep.widened == 0
     assert rep.popmusic_start is None and rep.popmusic_nodes == 0
+
+
+def _windows_widen(monkeypatch, alpha=4, delta=2):
+    """A start whose first window, one group a market, holds no design, so its windows widen. POPMUSIC's first
+    cluster is set to ``alpha`` markets and its growth to ``delta`` (None leaves the module's), so that its passes
+    fit a small arm. The start design's result and POPMUSIC's calls are recorded."""
+    calls = {"windows": [], "popmusic": []}
+    real_start, real_improve = sm.cover.start_design, sm.popmusic.improve
+    monkeypatch.setattr(sm.cover, "START_PER_UNIT", 1)
+    if alpha is not None:
+        monkeypatch.setattr(sm.popmusic, "ALPHA", alpha)
+        monkeypatch.setattr(sm.popmusic, "DELTA", delta)
+
+    def start_design(pool, root, k, Q, **kw):
+        res = real_start(pool, root, k, Q, **kw)
+        calls["windows"].append(dict(pool=pool, res=res))
+        return res
+
+    def improve(pool, root, k, Q, rows, paths, node_limit, **kw):
+        pm = real_improve(pool, root, k, Q, rows, paths, node_limit, **kw)
+        calls["popmusic"].append(dict(rows=np.asarray(rows), paths=np.asarray(paths), node_limit=node_limit,
+                                      kw=dict(kw), pm=pm,
+                                      groups={tuple(int(u) for u in pool.members[j] if u >= 0) for j in pm["rows"]}))
+        return pm
+
+    monkeypatch.setattr(sm.cover, "start_design", start_design)
+    monkeypatch.setattr(sm.popmusic, "improve", improve)
+    return calls
+
+
+def _groups(chosen):
+    return {tuple(sorted(int(u) for u in g["members"])) for g in chosen}
+
+
+def test_a_design_from_a_widened_window_gets_popmusics_passes_up_to_half_the_arm(monkeypatch):
+    # 20 markets and a first window of one group a market: the first two windows are proved to hold no design and the
+    # third gives it. With POPMUSIC's first cluster at 4 markets, the pass at 10 markets, half the arm, takes a cover:
+    # the test sees the passes run, the bound on their clusters, and POPMUSIC's design kept.
+    n = 20
+    Y = _paths(7, n, T=12)
+    calls = _windows_widen(monkeypatch)
+    chosen, rep = sm.start(_prepared(Y, n), strata.cost_rows(Y, "ss_res"), Y, popmusic_node_limit=50_000,
+                           popmusic_work_limit=10 ** 9)
+    (w,), (p,) = calls["windows"], calls["popmusic"]
+    res, pool = w["res"], w["pool"]
+    windows_cost = math.fsum(float(pool.cost[j]) for j in res.rows)
+    assert res.rows.size and res.widened == 2
+    # POPMUSIC from the windows' design, clustering on the paths centred over time, with the budgets given and no
+    # cluster above half the arm
+    assert np.array_equal(np.sort(p["rows"]), np.sort(res.rows))
+    assert np.allclose(p["paths"], Y - Y.mean(axis=1, keepdims=True), rtol=0, atol=0)
+    assert p["node_limit"] == 50_000 and p["kw"] == dict(work_limit=10 ** 9, largest=n // 2)
+    assert [t[0] for t in p["pm"]["trace"]] == [4, 6, 8, 10]
+    assert p["pm"]["improved"] > 0 and rep.cost < 0.97 * windows_cost
+    assert _groups(chosen) == p["groups"]                                                   # POPMUSIC's design
+    assert sorted(int(u) for g in chosen for u in g["members"]) == list(range(n))
+    assert rep.cost == pytest.approx(sum(float(g["score"]) for g in chosen), rel=1e-12)
+    # the report: the windows found it, widened twice; POPMUSIC's start and nodes; the searches' nodes without them
+    assert rep.design_found and rep.found_by == "start_design" and rep.widened == 2
+    assert rep.popmusic_start == windows_cost and rep.popmusic_nodes == p["pm"]["nodes"] > 0
+    assert rep.search_nodes == res.nodes
+
+
+def test_a_popmusic_budget_of_zero_keeps_the_widened_windows_design(monkeypatch):
+    n = 20
+    Y = _paths(7, n, T=12)
+    calls = _windows_widen(monkeypatch)
+    monkeypatch.setattr(sm.popmusic, "improve", _no_popmusic)
+    chosen, rep = sm.start(_prepared(Y, n), strata.cost_rows(Y, "ss_res"), Y, popmusic_node_limit=0)
+    (w,) = calls["windows"]
+    assert rep.found_by == "start_design" and rep.widened == 2
+    assert rep.popmusic_start is None and rep.popmusic_nodes == 0
+    assert _groups(chosen) == {tuple(int(u) for u in w["pool"].members[j] if u >= 0) for j in w["res"].rows}
+
+
+def test_on_an_arm_below_two_first_clusters_no_pass_fits_half_the_arm(monkeypatch):
+    # POPMUSIC's first cluster holds popmusic.ALPHA markets: an arm of fewer than twice that has no pass at or below
+    # half of it, and the windows' design stands.
+    n = 20
+    Y = _paths(7, n, T=12)
+    calls = _windows_widen(monkeypatch, alpha=None)
+    assert n // 2 < sm.popmusic.ALPHA
+    chosen, rep = sm.start(_prepared(Y, n), strata.cost_rows(Y, "ss_res"), Y)
+    (w,), (p,) = calls["windows"], calls["popmusic"]
+    assert p["kw"]["largest"] == n // 2 and p["pm"]["passes"] == 0 and rep.popmusic_nodes == 0
+    assert p["node_limit"] == sm.cover.POPMUSIC_NODE_LIMIT and p["kw"]["work_limit"] is None
+    assert rep.widened == 2 and rep.cost == rep.popmusic_start
+    assert _groups(chosen) == {tuple(int(u) for u in w["pool"].members[j] if u >= 0) for j in w["res"].rows}
+
+
+def _level_spread_walk(seed, n, sigma, T=12):
+    """A random-walk panel whose markets' levels are spread by a lognormal factor exp(sigma z) of median 1."""
+    Y = 10.0 + np.random.default_rng(seed).normal(size=(n, T)).cumsum(axis=1)
+    scale = np.exp(sigma * np.random.default_rng(1000 + seed).standard_normal(n))
+    return Y * (scale / np.median(scale))[:, None]
+
+
+def test_regression_on_a_level_spread_arm_the_widened_windows_design_is_lowered():
+    """The reproduction, with every constant the library's. 32 markets whose levels spread over a lognormal factor,
+    the largest 96 times the median. The start's first three windows are proved to hold no design; the fourth, of
+    81,920 groups, gives one when its search stops at its node cap, 29.1% above the root bound on an arm whose
+    optimum is 1.25% above it. POPMUSIC's pass at 16 markets, half the arm, takes that design to 5.2% above the
+    bound."""
+    n = 32
+    Y = _level_spread_walk(11, n, 2.0)
+    assert 90 < Y.mean(axis=1).max() / np.median(Y.mean(axis=1)) < 100
+    prepared = _prepared(Y, n)
+    chosen, rep = sm.start(prepared, strata.cost_rows(Y, "ss_res"), Y)
+    L = float(prepared.root.bound)
+    assert rep.cost < 1.07 * L                                  # 1.29 L without the pass
+    assert rep.found_by == "start_design" and rep.widened == 3
+    assert rep.popmusic_start > 1.25 * L and rep.popmusic_nodes > 0
+    assert sorted(int(u) for g in chosen for u in g["members"]) == list(range(n)) and len(chosen) >= prepared.k
+
+
+def test_the_widened_start_is_silent_by_default_and_logs_its_popmusic_when_verbose(monkeypatch, caplog):
+    n = 20
+    Y = _paths(7, n, T=12)
+    _windows_widen(monkeypatch)
+    prepared, X = _prepared(Y, n), strata.cost_rows(Y, "ss_res")
+    with caplog.at_level(logging.DEBUG, logger=sm.logger.name):
+        sm.start(prepared, X, Y)
+    assert not [r for r in caplog.records if r.name == sm.logger.name]
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger=sm.logger.name):
+        _, rep = sm.start(prepared, X, Y, verbose=True)
+    text = "\n".join(r.getMessage() for r in caplog.records if r.name == sm.logger.name)
+    assert "window widened 2 times" in text
+    assert "POPMUSIC over clusters of at most 10 markets" in text
+    assert f"{rep.popmusic_start:.10g} -> {rep.cost:.10g}, {rep.popmusic_nodes} nodes" in text
+
+
+@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(8, 18), per=st.sampled_from([1, 2, 40]),
+       cap=st.sampled_from([5, 60, 200_000]), budget=st.sampled_from([0, 3, 5_000]), alpha=st.integers(2, 6))
+def test_property_popmusic_runs_on_a_widened_or_capped_design_and_never_raises_it(seed, n, per, cap, budget, alpha):
+    """Property: over arms, first windows, node caps, POPMUSIC budgets and first cluster sizes. The start with
+    POPMUSIC returns a design exactly when the start without it does, a design of the arm at a cost no higher.
+    POPMUSIC runs exactly where its budget is above 0 and the design came from a widened window or from the capped
+    search, and it starts from the design the start without it returns; elsewhere the two starts are one design."""
+    Y = _paths(seed, n, T=12)
+    prepared = _prepared(Y, n)
+    X = strata.cost_rows(Y, "ss_res")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sm.cover, "START_PER_UNIT", per)
+        mp.setattr(sm.cover, "START_NODE_LIMIT", cap)
+        mp.setattr(sm.popmusic, "ALPHA", alpha)
+        mp.setattr(sm.popmusic, "DELTA", 2)
+        plain, r0 = sm.start(prepared, X, Y, popmusic_node_limit=0)
+        chosen, rep = sm.start(prepared, X, Y, popmusic_node_limit=budget)
+    assert r0.popmusic_start is None and r0.popmusic_nodes == 0
+    assert (chosen is None) == (plain is None) and rep.found_by == r0.found_by and rep.widened == r0.widened >= 0
+    if plain is None:
+        return
+    assert sorted(int(u) for g in chosen for u in g["members"]) == list(range(n)) and len(chosen) >= prepared.k
+    assert rep.cost <= r0.cost * (1 + 1e-9)
+    if budget > 0 and (rep.found_by == "capped_search" or rep.widened > 0):
+        assert rep.popmusic_start == r0.cost and rep.popmusic_nodes <= budget
+    else:
+        assert rep.popmusic_start is None and rep.popmusic_nodes == 0
+        assert _groups(chosen) == _groups(plain)
 
 
 def _greedy_finds_none(monkeypatch):
@@ -569,6 +731,7 @@ def test_past_the_limit_the_streamed_search_starts_from_the_side_means_start(mon
     assert isinstance(rep, SideMeansStartReport) and rep.design_found
     assert "A" not in res.automatic_strata
     assert res.metadata["start_designs"]["A"]["design_found"] is True
+    assert res.metadata["start_designs"]["A"]["widened"] == rep.widened >= 0
     assert d["objective_value"] <= rep.cost + 1e-9                  # never worse than its start
 
 
