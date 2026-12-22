@@ -285,6 +285,9 @@ class CoverSearch:
         For the volume tree (:func:`.vtree.search`), its work in group visits: the groups each bounded node's volume
         step priced and its bound pass read, and the open groups scanned to build each child's list. 0 for any
         other search.
+    widened : int
+        For the start design (:func:`start_design`), the times its window grew before the search this result came
+        from: 0 where the first count of groups gave it, under either ranking. 0 for any other search.
     """
 
     status: str
@@ -294,6 +297,7 @@ class CoverSearch:
     nodes: int
     stage: Optional[str] = None
     work: int = 0
+    widened: int = 0
 
 
 @njit(cache=_CACHE, inline="always")
@@ -689,7 +693,15 @@ def start_design(pool, root, k: int, Q: int, progress: Optional[np.ndarray] = No
     reduced cost, repeated over ``START_GROWTH`` times as many groups while a window is proved to hold no design, up
     to the whole pool. A window whose search stopped at its cap without a design is not widened: a wider window
     under the same cap is no likelier to finish. Each search reports to ``progress`` as :func:`search` does; the
-    result's nodes are all the searches'.
+    result's nodes are all the searches', and its ``widened`` counts the growths of the window.
+
+    What a window promises. With pi and sigma the root LP's duals, a design D with at least k groups costs the LP's
+    value plus the reduced costs of its groups plus (|D| - k) sigma: sum the identity
+    c_g = rc_g + pi(g) + sigma over an exact cover. A window holds the groups whose reduced cost is at most its
+    largest, so the first window bounds how far above the LP its designs lie, and each growth raises that largest
+    reduced cost. A design from a widened window, the first one a capped depth-first search meets there, can sit far
+    above the arm's optimum; ``widened`` lets the caller tell (:func:`.side_means.start` lowers such a design with
+    POPMUSIC's passes over small clusters).
 
     ``rerank`` (None by default) is asked once, when the first window holds no design (proved empty, or stopped at
     its cap), for another ranking of the groups (the odd-set cuts' filter, :mod:`.oddset`). Given one, the window of
@@ -698,14 +710,14 @@ def start_design(pool, root, k: int, Q: int, progress: Optional[np.ndarray] = No
     asked. Every search reads ``root``'s duals; the ranking chooses only the window."""
     rc = np.asarray(root.reduced_costs, dtype=float)
     count = min(rc.size, START_PER_UNIT * int(pool.unit_indices.size))
-    nodes = 0
+    nodes = widened = 0
     asked = rerank is None
     while True:
         small = np.flatnonzero(rc <= np.partition(rc, count - 1)[count - 1])
         res = search(pool, root, small, k, Q, np.inf, START_NODE_LIMIT, progress=progress)
         nodes += res.nodes
         if res.rows.size or (res.status == "proved" and count >= rc.size):
-            return replace(res, nodes=nodes)
+            return replace(res, nodes=nodes, widened=widened)
         if not asked:
             asked = True
             other = rerank()
@@ -713,5 +725,6 @@ def start_design(pool, root, k: int, Q: int, progress: Optional[np.ndarray] = No
                 rc = np.asarray(other, dtype=float)
                 continue
         if res.status != "proved" or count >= rc.size:
-            return replace(res, nodes=nodes)
+            return replace(res, nodes=nodes, widened=widened)
         count = min(rc.size, count * START_GROWTH)
+        widened += 1

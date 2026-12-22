@@ -49,11 +49,34 @@ The design. Over the candidate pool, the reduced costs at the streamed root LP's
 solves for the arm, once) give :func:`.cover.start_design` its windows, and its design is the start. When its windows
 hold no design, a search over every candidate group, capped at :data:`.cover.START_NODE_LIMIT` nodes, finds one, and
 POPMUSIC (:func:`.popmusic.improve`) lowers it with the arm's POPMUSIC budgets, its clusters by the arm's paths
-centred over time, as the streamed search does when its proof stops. POPMUSIC runs only there: on the panels of
-benchmarks/studies/supergeo/PANGEO_ROADMAP.md (phase 4d), where the windows held a design POPMUSIC changed its cost
-by at most 1.5% and took 13 to 25 s, and where they held none it took the capped search's design from 2.11, 0.91 and
-1.84 to 1.51, 0.70 and 1.27, below the automatic strata's 1.92, 1.01 and 1.64. When the capped search finds none
-too, :func:`start` returns None and the arm keeps the automatic strata's start.
+centred over time, as the streamed search does when its proof stops. On the panels of
+benchmarks/studies/supergeo/PANGEO_ROADMAP.md (phase 4d), where the first window held a design POPMUSIC changed its
+cost by at most 1.5% and took 13 to 25 s, so it does not run there; where the windows held none it took the capped
+search's design from 2.11, 0.91 and 1.84 to 1.51, 0.70 and 1.27, below the automatic strata's 1.92, 1.01 and 1.64.
+When the capped search finds none too, :func:`start` returns None and the arm keeps the automatic strata's start.
+
+A design from a widened window. The first window holds the groups of least reduced cost, and a design's cost is the
+root LP's value plus its groups' reduced costs (:func:`.cover.start_design`), so a design found there lies near the
+bound. When that window is proved to hold no design the window grows 4-fold at a time, and on arms whose markets
+differ much in level it grows to hundreds of thousands of groups before one holds a design; the capped search then
+returns the first design its depth-first order meets, with nothing tying it to the bound. On a simulated 60-market
+arm at Q = 3 (a seasonal panel with AR(1) factors, seed 1, each market's level multiplied by a lognormal factor
+exp(1.5 z), the largest 17.6 times the median), four windows are proved to hold none and the fifth, of 614,400
+groups, gives a design 33.0% above the root bound where the optimum is 4.22% above it. So where
+:func:`.cover.start_design` reports ``widened`` above 0, POPMUSIC's passes run on its design over clusters of at most
+half the arm (``largest``), with the same budgets. On that arm the passes at 16 and 24 markets take the design to 4.62%
+above the bound in 0.9 s, and the fit that follows proves the optimum in 134 s where it took 597 s.
+
+Why half the arm. POPMUSIC's passes at every size below the arm's reach that arm's optimum, in 10 s more, and the fit
+is then slower (181 s): past half the arm any two clusters share markets and one cluster's re-cover is most of the
+arm's problem, which the streamed proof that follows solves over the survivors with the arm's bound. On another arm
+of that panel (seed 2, exp(1.0 z)) the passes at 48 and 56 of the 60 markets took 93 s to lower the start from 9.5%
+to 8.1% above the bound, and the fit took 126 s in place of 77 s; with the passes ended at half the arm the start
+costs that arm 0.03 s. Over nine such arms of 52 and 60 markets the passes up to half the arm took 0.02 to 0.9 s.
+Three other remedies were measured and left out. A window balanced over the markets (each market's groups of least
+reduced cost) in place of the 4-fold growth gave better designs on some arms and none within the node cap on
+others, on arms of 52 to 89 markets. Trying each market's groups in order of reduced cost in the capped search gave
+worse designs on the arms tried. POPMUSIC on every start, widened or not, is the 13 to 25 s above.
 """
 
 from __future__ import annotations
@@ -491,8 +514,9 @@ def start(prepared, X: np.ndarray, paths: np.ndarray, unit_weights: Optional[np.
     ``X`` holds the arm's rows of the cost (:func:`.strata.cost_rows`) and ``paths`` its pretest paths, one row per
     market in the arm's order, and ``unit_weights`` the markets' weights in that order, as the scorer uses them.
     ``popmusic_node_limit`` and ``popmusic_work_limit`` are POPMUSIC's budgets where it runs
-    (:data:`.cover.POPMUSIC_NODE_LIMIT` and no work limit when None; a node limit of 0 skips it). The module docstring
-    gives the method; ``verbose`` logs each stage through this module's logger."""
+    (:data:`.cover.POPMUSIC_NODE_LIMIT` and no work limit when None; a node limit of 0 skips it): on the capped
+    search's design at every cluster size, and on a design from a widened window at clusters of at most half the
+    arm. The module docstring gives the method; ``verbose`` logs each stage through this module's logger."""
     if verbose:
         _ensure_handler()
     t0 = time.perf_counter()
@@ -535,25 +559,34 @@ def start(prepared, X: np.ndarray, paths: np.ndarray, unit_weights: Optional[np.
     if verbose:
         logger.info("side-means start: %d candidate groups scored, %.2f s", len(pool), time.perf_counter() - t0)
     found = cover.start_design(pool, sroot, k, Q)
-    design, found_by, nodes = found.rows, "start_design", int(found.nodes)
-    pm_start, pm_spent = None, 0
+    design, found_by, nodes, widened = found.rows, "start_design", int(found.nodes), int(found.widened)
+    if verbose:
+        logger.info("side-means start: windows, %s, %d nodes, window growths: %d, %.2f s", found.status, nodes,
+                    widened, time.perf_counter() - t0)
+    # POPMUSIC runs on a design from a widened window, over clusters of at most half the arm, and on the capped
+    # search's design, at every cluster size.
+    run_pm, largest = widened > 0, n // 2
     if not design.size:
         # The windows hold no design: one search over every candidate group, capped as the start's searches are.
         res = cover.search(pool, sroot, np.arange(len(pool)), k, Q, np.inf, cover.START_NODE_LIMIT)
         design, found_by, nodes = res.rows, "capped_search", nodes + int(res.nodes)
+        run_pm, largest = True, None
         if verbose:
             logger.info("side-means start: capped search, %s, %d nodes, %.2f s", res.status, res.nodes,
                         time.perf_counter() - t0)
-        if design.size and pm_nodes > 0:
-            pm = popmusic.improve(pool, sroot, k, Q, design, paths - paths.mean(axis=1, keepdims=True), pm_nodes,
-                                  work_limit=pm_work)
-            pm_start = math.fsum(float(pool.cost[j]) for j in design)
-            design, pm_spent = np.asarray(pm["rows"], dtype=np.int64), int(pm["nodes"])
-            if verbose:
-                logger.info("side-means start: POPMUSIC %.10g -> %.10g, %d nodes, %.2f s", pm_start,
-                            math.fsum(float(pool.cost[j]) for j in design), pm_spent, time.perf_counter() - t0)
+    pm_start, pm_spent = None, 0
+    if run_pm and design.size and pm_nodes > 0:
+        pm = popmusic.improve(pool, sroot, k, Q, design, paths - paths.mean(axis=1, keepdims=True), pm_nodes,
+                              work_limit=pm_work, largest=largest)
+        pm_start = math.fsum(float(pool.cost[j]) for j in design)
+        design, pm_spent = np.asarray(pm["rows"], dtype=np.int64), int(pm["nodes"])
+        if verbose:
+            logger.info("side-means start: POPMUSIC over clusters %s, %.10g -> %.10g, %d nodes, %.2f s",
+                        "of every size below the arm's" if largest is None else f"of at most {largest} markets",
+                        pm_start, math.fsum(float(pool.cost[j]) for j in design), pm_spent, time.perf_counter() - t0)
     report = dict(sets=int(table.members.shape[0]), coordinates=int(sets.P.shape[1]), neighbours=int(NEIGHBOURS),
-                  groups=int(len(pool)), search_nodes=nodes, popmusic_start=pm_start, popmusic_nodes=pm_spent)
+                  groups=int(len(pool)), search_nodes=nodes, popmusic_start=pm_start, popmusic_nodes=pm_spent,
+                  widened=widened)
     if not design.size:
         if verbose:
             logger.info("side-means start: no design over the candidate groups (%d nodes), %.2f s", nodes,

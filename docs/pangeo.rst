@@ -481,6 +481,22 @@ it with the arm's POPMUSIC budgets. That design's cost is :math:`U` above, in
 place of the automatic design's, and the design returned is never worse than
 it. The strata are formed only when neither step finds a design.
 
+The start step searches a window of the groups of least reduced cost, 40 for
+each geo, and a design's cost is the root LP's value plus the reduced costs of
+its groups, so a design found in that window lies near the bound. When the
+window is proved to hold no design it grows 4-fold at a time until one does.
+On arms whose geos differ much in level the window can grow to hundreds of
+thousands of groups, and the design a capped search meets first in so wide a
+window can sit far above the optimum. A design from a widened window is
+therefore lowered by POPMUSIC's passes over clusters of at most half the arm,
+with the arm's POPMUSIC budgets. On a simulated arm of 60 geos at :math:`Q=3`
+whose levels spread over a lognormal factor (the largest 17.6 times the
+median), four windows held no design and the fifth gave one 33.0% above the
+root bound, where the optimum is 4.22% above it. The passes took it to 4.62%
+above the bound in 0.9 s, and the search then proved the optimum in 134 s
+where it had taken 597 s. Passes over larger clusters are left to the search:
+past half the arm one cluster's problem is most of the arm's.
+
 Under ``objective="ss_res"`` with no covariates, no ``unit_weights`` other
 than one, ``separate_halves`` off and no ``max_pair_spend_gap``, the same sets
 answer the root LP's passes. At duals :math:`\pi` and :math:`\sigma`, a group
@@ -531,8 +547,9 @@ priced it.
 
 ``results.start_designs`` reports, for the arm (or the imposed stratum), the
 sets and their coordinates, the candidate groups, the nodes searched, which
-step found the design (``found_by``), POPMUSIC's starting cost and nodes where
-it ran, the design's cost and the seconds taken; an arm that started from it
+step found the design (``found_by``), how often the start step's window grew
+(``widened``), POPMUSIC's starting cost and nodes where it ran, the design's
+cost and the seconds taken; an arm that started from it
 has no ``automatic_strata`` report. A ``max_stratum_size`` asks for the strata
 and keeps them.
 

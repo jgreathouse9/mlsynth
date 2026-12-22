@@ -12,6 +12,7 @@ import itertools
 import logging
 import math
 import warnings
+from dataclasses import replace
 from math import comb
 
 import numpy as np
@@ -379,6 +380,14 @@ def test_where_the_first_window_holds_the_design_popmusic_does_not_run(monkeypat
     assert rep.popmusic_start is None and rep.popmusic_nodes == 0
 
 
+def test_a_start_report_built_without_its_counts_reads_that_nothing_ran():
+    """Unit: the report's optional fields default to the step not having run: no search nodes, no step named, no
+    POPMUSIC, and a window that was not widened."""
+    rep = SideMeansStartReport(sets=1, coordinates=1, neighbours=1, groups=1, design_found=False, cost=None,
+                               seconds=0.0)
+    assert (rep.search_nodes, rep.found_by, rep.popmusic_start, rep.popmusic_nodes, rep.widened) == (0, None, None, 0, 0)
+
+
 def _windows_widen(monkeypatch, alpha=4, delta=2):
     """A start whose first window, one group a market, holds no design, so its windows widen. POPMUSIC's first
     cluster is set to ``alpha`` markets and its growth to ``delta`` (None leaves the module's), so that its passes
@@ -467,6 +476,17 @@ def test_on_an_arm_below_two_first_clusters_no_pass_fits_half_the_arm(monkeypatc
     assert _groups(chosen) == {tuple(int(u) for u in w["pool"].members[j] if u >= 0) for j in w["res"].rows}
 
 
+def test_half_an_arm_of_an_odd_number_of_markets_rounds_down(monkeypatch):
+    # 19 markets: the clusters hold at most 9. With a first cluster of 4 growing by 2 the passes are at 4, 6 and 8,
+    # and none at 10.
+    n = 19
+    Y = _paths(0, n, T=12)
+    calls = _windows_widen(monkeypatch)
+    _, rep = sm.start(_prepared(Y, n), strata.cost_rows(Y, "ss_res"), Y)
+    (p,) = calls["popmusic"]
+    assert rep.widened == 2 and p["kw"]["largest"] == 9 and [t[0] for t in p["pm"]["trace"]] == [4, 6, 8]
+
+
 def _level_spread_walk(seed, n, sigma, T=12):
     """A random-walk panel whose markets' levels are spread by a lognormal factor exp(sigma z) of median 1."""
     Y = 10.0 + np.random.default_rng(seed).normal(size=(n, T)).cumsum(axis=1)
@@ -504,7 +524,7 @@ def test_the_widened_start_is_silent_by_default_and_logs_its_popmusic_when_verbo
     with caplog.at_level(logging.INFO, logger=sm.logger.name):
         _, rep = sm.start(prepared, X, Y, verbose=True)
     text = "\n".join(r.getMessage() for r in caplog.records if r.name == sm.logger.name)
-    assert "window widened 2 times" in text
+    assert "windows, proved, " in text and "window growths: 2" in text
     assert "POPMUSIC over clusters of at most 10 markets" in text
     assert f"{rep.popmusic_start:.10g} -> {rep.cost:.10g}, {rep.popmusic_nodes} nodes" in text
 
@@ -540,11 +560,12 @@ def test_property_popmusic_runs_on_a_widened_or_capped_design_and_never_raises_i
         assert _groups(chosen) == _groups(plain)
 
 
-def _greedy_finds_none(monkeypatch):
-    """The greedy start finds no design; the capped search and POPMUSIC run, their calls recorded."""
+def _greedy_finds_none(monkeypatch, widened=0):
+    """The greedy start finds no design, after ``widened`` growths of its window; the capped search and POPMUSIC run,
+    their calls recorded."""
     calls = {"search": [], "popmusic": []}
     real_search, real_improve = sm.cover.search, sm.popmusic.improve
-    monkeypatch.setattr(sm.cover, "start_design", lambda *a, **kw: _none(7))
+    monkeypatch.setattr(sm.cover, "start_design", lambda *a, **kw: replace(_none(7), widened=widened))
 
     def search(pool, root, keep, k, Q, upper, node_limit, **kw):
         res = real_search(pool, root, keep, k, Q, upper, node_limit, **kw)
@@ -555,7 +576,7 @@ def _greedy_finds_none(monkeypatch):
     def improve(pool, root, k, Q, rows, paths, node_limit, **kw):
         pm = real_improve(pool, root, k, Q, rows, paths, node_limit, **kw)
         calls["popmusic"].append(dict(rows=np.asarray(rows), paths=np.asarray(paths), node_limit=node_limit,
-                                      work_limit=kw.get("work_limit"), pm=pm,
+                                      work_limit=kw.get("work_limit"), largest=kw.get("largest", "not given"), pm=pm,
                                       groups={tuple(int(u) for u in pool.members[j] if u >= 0) for j in pm["rows"]}))
         return pm
 
@@ -564,12 +585,14 @@ def _greedy_finds_none(monkeypatch):
     return calls
 
 
-def test_where_the_greedy_start_finds_none_popmusic_improves_the_capped_searchs_design(monkeypatch):
+@pytest.mark.parametrize("widened", [0, 3])
+def test_where_the_greedy_start_finds_none_popmusic_improves_the_capped_searchs_design(monkeypatch, widened):
     # 20 markets, more than POPMUSIC's first cluster (popmusic.ALPHA), and the capped search cut to 50 nodes, so its
-    # design is one POPMUSIC lowers: the test has power to see POPMUSIC's design kept.
+    # design is one POPMUSIC lowers: the test has power to see POPMUSIC's design kept. Whether or not the windows
+    # were widened before they stopped with no design, POPMUSIC runs at every cluster size, here 16 of the 20 markets.
     n = 20
     Y = _paths(0, n, T=12)
-    calls = _greedy_finds_none(monkeypatch)
+    calls = _greedy_finds_none(monkeypatch, widened)
     monkeypatch.setattr(sm.cover, "START_NODE_LIMIT", 50)
     prepared = _prepared(Y, n)
     chosen, rep = sm.start(prepared, strata.cost_rows(Y, "ss_res"), Y, popmusic_node_limit=50_000,
@@ -582,7 +605,8 @@ def test_where_the_greedy_start_finds_none_popmusic_improves_the_capped_searchs_
     assert np.array_equal(np.sort(p["rows"]), np.sort(s["rows"]))
     assert np.allclose(p["paths"], Y - Y.mean(axis=1, keepdims=True), rtol=0, atol=0)
     assert p["node_limit"] == 50_000 and p["work_limit"] == 10 ** 9
-    assert chosen is not None and rep.design_found and rep.found_by == "capped_search"
+    assert p["largest"] is None and [t[0] for t in p["pm"]["trace"]] == [sm.popmusic.ALPHA] == [16]
+    assert chosen is not None and rep.design_found and rep.found_by == "capped_search" and rep.widened == widened
     assert sorted(int(u) for g in chosen for u in g["members"]) == list(range(n))
     assert rep.popmusic_nodes == p["pm"]["nodes"] and rep.search_nodes == 7 + s["nodes"]
     assert rep.cost <= rep.popmusic_start + 1e-12 * abs(rep.popmusic_start)
@@ -609,7 +633,7 @@ def test_popmusic_takes_the_default_budgets_when_none_are_given(monkeypatch):
     calls = _greedy_finds_none(monkeypatch)
     sm.start(_prepared(Y, n), strata.cost_rows(Y, "ss_res"), Y)
     (p,) = calls["popmusic"]
-    assert p["node_limit"] == sm.cover.POPMUSIC_NODE_LIMIT and p["work_limit"] is None
+    assert p["node_limit"] == sm.cover.POPMUSIC_NODE_LIMIT and p["work_limit"] is None and p["largest"] is None
 
 
 @pytest.mark.parametrize("kw, match", [
@@ -638,7 +662,7 @@ def test_the_fallback_logs_its_search_and_popmusic_when_verbose(monkeypatch, cap
     with caplog.at_level(logging.INFO, logger=sm.logger.name):
         sm.start(_prepared(Y, n), strata.cost_rows(Y, "ss_res"), Y, verbose=True)
     text = "\n".join(r.getMessage() for r in caplog.records if r.name == sm.logger.name)
-    assert "capped search" in text and "POPMUSIC" in text
+    assert "capped search" in text and "POPMUSIC over clusters of every size below the arm's" in text
 
 
 def test_the_start_is_silent_by_default_and_logs_its_stages_when_verbose(caplog):

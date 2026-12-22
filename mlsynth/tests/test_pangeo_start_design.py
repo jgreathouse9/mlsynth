@@ -100,6 +100,19 @@ def test_the_start_counts_the_times_its_window_was_widened(monkeypatch):
     assert len(seen) >= 2 and res.rows.size and res.widened == len(seen) - 1
 
 
+def test_a_widened_window_stopped_by_its_cap_reports_the_growths_before_it(monkeypatch):
+    """Unit: two windows proved to hold no design, then one stopped at its cap without a design. The result has no
+    design, and ``widened`` is 2, the growths before the search it came from."""
+    n, Q = 12, 3
+    pool, k, root = _setup(0, n, Q)
+    monkeypatch.setattr(cover, "START_PER_UNIT", 1)
+    monkeypatch.setattr(cover, "START_NODE_LIMIT", 12)
+    seen = _spy(monkeypatch)
+    res = cover.start_design(pool, root, k, Q)
+    assert [s[0] for s in seen] == [12, 48, 192] and [s[1].status for s in seen] == ["proved", "proved", "node_limit"]
+    assert not res.rows.size and res.status == "node_limit" and res.widened == 2
+
+
 def test_a_design_from_the_first_window_was_not_widened():
     """Unit: where the first window holds the design, ``widened`` is 0."""
     n, Q = 12, 2
