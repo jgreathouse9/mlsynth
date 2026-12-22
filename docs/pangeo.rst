@@ -439,7 +439,10 @@ lower bound :math:`B` they prove holds for every design that costs at most
 :math:`U`, and every other design costs more than :math:`U`, so the arm's
 bound is :math:`\max(L, \min(B, U))`. When more groups survive than the
 limit holds, :math:`U` is lowered until they fit and the bound reads the lower
-:math:`U` where the search cannot reach. The design returned is never worse
+:math:`U` where the search cannot reach. When a search of the groups that
+survive the lowered :math:`U` ends having found no design among them, every
+design has a group above it and costs more than :math:`U`, which is then the
+bound. The design returned is never worse
 than the automatic one. On a 160-geo :math:`Q=2` seasonal arm the automatic
 design cost 15.23; 4.16 million of the 27.0 million groups survived it, and the
 search found a design costing 11.86 with a certified gap of 14.4%, in about 31

@@ -18,7 +18,8 @@ is the limit (PANGEO_ROADMAP.md, phase 4c). This module never stores the whole e
    it when the cutoff below cuts a group of the start design), the proof from the better of its design and the start
    design, POPMUSIC and the iterative cutoff (:func:`solve_streamed`). A lower bound B over the survivors bounds every
    design that costs at most U, and every other design costs more than U, so the arm's lower bound is
-   :math:`\\max(L, \\min(B, U))`.
+   :math:`\\max(L, \\min(B, U))`. Survivors that a finished search shows to hold no design are the case of no
+   such design at all: every design costs more than U, and the bound is U.
 
 U is the start design's rigorous upper bound. When more than ``max_columns`` groups survive it, U is lowered until
 they fit (:func:`cutoff_for`); the bound then reads U where the survivors' search cannot reach.
@@ -520,8 +521,12 @@ def solve_streamed(
     ``certify_work`` report each stage's group visits when it ran, and ``search_work`` their total. The design returned is the best found, never worse than ``start``. ``dual_bound`` is
     :math:`\\max(L, \\min(B, U))` for the certificate's bound B over the survivors and the cutoff U; ``status`` is
     ``"optimal"`` when the survivors' proof finished at or below U, else ``"certified_gap"`` with a
-    :class:`.structures.PangeoCertifiedGapWarning`. When the survivors hold no design, ``start`` is returned with the
-    bound L (``search`` is ``"no_survivor_design"``). ``prepared`` (:func:`prepare`, on the same markets and
+    :class:`.structures.PangeoCertifiedGapWarning`. When the survivors give no design, ``start`` is returned
+    (``search`` is ``"no_survivor_design"``). Its bound is U where the quick search ended having found none: every
+    design of the arm then has a group above the cutoff, and by step 2 of the module docstring costs more than U
+    (U is at least L, so this is the formula above with no B to take the least with). Where that search was off or
+    stopped at its node limit, a design may lie among the survivors and the bound is L. ``prepared``
+    (:func:`prepare`, on the same markets and
     settings) supplies the scorer and root LP instead of solving them again; its seconds are reported as
     ``lp_seconds``. ``borders`` and ``spend_gap`` (:func:`.columns.score_columns`) keep bordering markets out of
     opposite halves and each group's halves' spend within its tau when the root LP is solved here; a ``prepared``
@@ -607,6 +612,7 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
         np.all(pool.full_rows[np.minimum(hit, max(len(pool) - 1, 0))] == start_full))
     start_rows = hit.astype(np.int64) if start_in else np.zeros(0, dtype=np.int64)
     best_rows, lower_surv, proved = None, None, False
+    holds_none = False                                    # a finished search found no design among the survivors
     quick_rows = np.zeros(0, dtype=np.int64)
     if len(pool) and search_node_limit > 0:
         begin("quick search")
@@ -616,6 +622,7 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
         quick_rows = np.asarray(quick["rows"], dtype=np.int64)
         if verbose:
             logger.info("quick search: %s, %d nodes", quick["search"], quick["nodes"])
+        holds_none = quick["search"] == "proved" and not quick_rows.size
         if quick["search"] == "proved" and quick_rows.size:
             best_rows, lower_surv, proved = quick_rows, Fraction(quick["lower"]), True
             info["search_start"] = "staged"
@@ -680,7 +687,7 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
         chosen = list(start)
         upper = z_start
         z = math.fsum(float(g["score"]) for g in start)
-        lower = L
+        lower = cut if holds_none else L                  # every design has a group above the cutoff, or none known
     else:
         chosen = pool.candidates(best_rows)
         upper = sum((Fraction(float(pool.cost_up[j])) for j in best_rows), Fraction(0))
