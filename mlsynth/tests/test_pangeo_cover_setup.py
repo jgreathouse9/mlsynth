@@ -10,10 +10,15 @@ groups: the kernel branches on the first uncovered unit with the fewest groups, 
 stops at its limit on the first group of that unit that meets no covered unit, and ends with no node when every
 group of it does.
 
-Both are the same computation by another route, so the oracle is the search as it was: :func:`_search_before` below
-is the body of ``cover._search`` before the change (the lexicographic sort, then the kernel whatever the limit). Every
-test compares the search with it exactly, in every field of the result and in the progress array, over the arguments
-the callers pass: windows, node limits at and below 0, incumbents, gaps, fixed groups, clique duals and shifted costs.
+The clique arrays (``cover._clique_arrays``) were built by a Python loop over every kept group, cliques or none: a
+dictionary of the kept rows' positions and one list a row. They are now built from the cliques alone: each clique's
+members are looked up in the kept rows by binary search, and with no clique to credit the arrays are the empty ones.
+
+All three are the same computation by another route, so the oracle is the code as it was: :func:`_search_before`
+below is the body of ``cover._search`` before the change (the lexicographic sort, then the kernel whatever the
+limit), and :func:`_clique_arrays_before` the clique arrays' loop. Every test compares the search with it exactly, in
+every field of the result and in the progress array, over the arguments the callers pass: windows, node limits at
+and below 0, incumbents, gaps, fixed groups, clique duals and shifted costs.
 """
 from __future__ import annotations
 
@@ -41,6 +46,28 @@ def _lex(rows, lo, n):
     gptr = np.zeros(n + 1, dtype=np.int64)
     gptr[1:] = np.cumsum(np.bincount(unit, minlength=n))
     return gptr, gcols
+
+
+def _clique_arrays_before(keep, fixed, cliques, mu):
+    """``cover._clique_arrays`` as it was: a dictionary over the kept rows and a list a row."""
+    pos = {int(j): t for t, j in enumerate(keep)}
+    fx = set(int(j) for j in fixed)
+    kmem, kptr, mus = [], [0], []
+    per = [[] for _ in range(keep.size)]
+    for K, m in zip(cliques, mu):
+        if fx & set(int(j) for j in K):
+            continue
+        local = [pos[int(j)] for j in K if int(j) in pos]
+        for t in local:
+            per[t].append(len(mus))
+        kmem += local
+        kptr.append(len(kmem))
+        mus.append(float(m))
+    gkptr = np.zeros(keep.size + 1, dtype=np.int64)
+    gkptr[1:] = np.cumsum([len(p) for p in per])
+    gk = np.array([K for p in per for K in p], dtype=np.int64)
+    return (np.asarray(kptr, dtype=np.int64), np.asarray(kmem, dtype=np.int64), np.asarray(mus, dtype=float),
+            gkptr, gk)
 
 
 def _search_before(pool, root, keep, k, Q, best_up, node_limit, fixed, prog, rel=0.0, ab=0.0) -> CoverSearch:
@@ -80,7 +107,7 @@ def _search_before(pool, root, keep, k, Q, best_up, node_limit, fixed, prog, rel
     pi_unc = np.asarray(root.pi, dtype=float)[unc]
     S0 = math.fsum(float(x) for x in pi_unc)
     absA0 = float(np.abs(pi_unc).sum()) * (1.0 + cover._gamma(n))
-    kptr, kmem, mu, gkptr, gk = cover._clique_arrays(keep, fixed, cliques, mu_all)
+    kptr, kmem, mu, gkptr, gk = _clique_arrays_before(keep, fixed, cliques, mu_all)
     muS = math.fsum(float(m) for m in mu_all)
     muS = muS * (1.0 + 2.0 * cover._U) if muS > 0 else 0.0
     gK = cover._gamma(int(mu.size) + 4)
@@ -471,6 +498,129 @@ def test_property_the_search_is_the_search_as_it_was(seed, Q, n, window, cap, in
     if cap < 1 and rows.size and len(units):
         assert new.rows.size == 0 and new.nodes in (0, 1) and new.upper == best
         assert (new.status == "node_limit") == (new.nodes == 1)
+
+
+# --- the clique arrays -----------------------------------------------------------------------------------------------
+
+class _NoWalk(np.ndarray):
+    """Kept rows that refuse to be read one by one from Python."""
+
+    def __iter__(self):
+        raise AssertionError("the kept rows were walked one by one")
+
+
+def _same_arrays(new, old):
+    assert len(new) == len(old) == 5
+    for a, b in zip(new, old):
+        assert a.dtype == b.dtype and a.shape == b.shape and np.array_equal(a, b), (new, old)
+
+
+_NONE = np.zeros(0, dtype=np.int64)
+
+
+def test_smoke_the_clique_arrays_of_an_arm_are_the_loops():
+    """The cliques an arm's LP separates, with and without a fixed group: the five arrays are the loop's."""
+    pool, k, root = _setup(7, 16, 2, T=20)
+    keep = np.arange(len(pool))
+    cliques = columns._separate_cliques(pool, keep, k)
+    duals, _, _ = columns._residual_lp(pool, keep, np.arange(16), k, cliques)
+    assert len(duals.cliques) > 0
+    member = int(np.asarray(duals.cliques[0]).ravel()[0])
+    for fixed in (_NONE, np.array([member], dtype=np.int64)):
+        new = cover._clique_arrays(keep, fixed, duals.cliques, duals.mu)
+        _same_arrays(new, _clique_arrays_before(keep, fixed, duals.cliques, duals.mu))
+    assert new[0].size - 1 < len(duals.cliques)             # the clique holding the fixed group is not credited
+
+
+def test_with_no_clique_the_arrays_are_the_empty_ones_and_the_kept_rows_are_not_walked():
+    """Edge: no clique, or every clique holding a fixed group. The arrays are the empty ones, each row's list of
+    cliques is empty, and the kept rows are not read one by one: a search over millions of groups pays nothing for
+    cliques it does not have."""
+    keep = np.arange(50, dtype=np.int64)
+    for fixed, cliques, mu in ((_NONE, (), np.zeros(0)), (np.array([3], dtype=np.int64), ((3, 4), (9, 3)),
+                                                          np.array([0.5, 0.25]))):
+        kptr, kmem, mus, gkptr, gk = cover._clique_arrays(keep.view(_NoWalk), fixed, cliques, mu)
+        assert kptr.tolist() == [0] and kmem.size == 0 and mus.size == 0 and gk.size == 0
+        assert gkptr.shape == (51,) and not gkptr.any()
+        _same_arrays((kptr, kmem, mus, gkptr, gk), _clique_arrays_before(keep, fixed, cliques, mu))
+
+
+def test_credited_cliques_are_placed_without_walking_the_kept_rows():
+    """With cliques to credit the members are looked up in the kept rows, which are still not read one by one."""
+    keep = np.arange(0, 400, 2, dtype=np.int64)
+    cliques = ((10, 20, 31, 398), (0, 2, 4), (7, 9), ())
+    mu = np.array([0.5, 0.125, 2.0, 1.0])
+    new = cover._clique_arrays(keep.view(_NoWalk), _NONE, cliques, mu)
+    _same_arrays(new, _clique_arrays_before(keep, _NONE, cliques, mu))
+    kptr, kmem, mus, gkptr, gk = new
+    assert kptr.tolist() == [0, 3, 6, 6, 6] and kmem.tolist() == [5, 10, 199, 0, 1, 2]
+    assert mus.tolist() == [0.5, 0.125, 2.0, 1.0]           # a clique with no kept member keeps its dual
+    assert gk.tolist() == [1, 1, 1, 0, 0, 0] and gkptr[1] == 1 and gkptr[-1] == 6
+
+
+def test_kept_rows_out_of_order_and_repeated_are_placed_as_the_loop_placed_them():
+    """Edge: the kept rows in no order, one of them twice. A member is placed at its row's last position, as the
+    loop's dictionary had it, and a clique that names a row twice lists it twice."""
+    keep = np.array([9, 3, 7, 3, 12, 0], dtype=np.int64)
+    cliques = ((3, 12, 5), (0, 9), (3, 3), (), (12, 7, 9, 0))
+    mu = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    new = cover._clique_arrays(keep, _NONE, cliques, mu)
+    _same_arrays(new, _clique_arrays_before(keep, _NONE, cliques, mu))
+    assert new[1].tolist() == [3, 4, 5, 0, 3, 3, 4, 2, 0, 5]
+
+
+def test_more_duals_than_cliques_and_fewer():
+    """Edge: the cliques and their duals are read in pairs, to the end of the shorter, as the loop read them."""
+    keep = np.arange(12, dtype=np.int64)
+    cliques = ((0, 1), (2, 3), (4, 5))
+    for mu in (np.array([1.0]), np.array([1.0, 2.0, 3.0, 4.0, 5.0]), np.zeros(0)):
+        _same_arrays(cover._clique_arrays(keep, _NONE, cliques, mu), _clique_arrays_before(keep, _NONE, cliques, mu))
+
+
+def test_no_kept_row():
+    """Edge: no kept row. The search answers before it asks for the arrays; asked directly, they are the loop's."""
+    for cliques, mu in (((), np.zeros(0)), (((1, 2), (3,)), np.array([1.0, 2.0]))):
+        _same_arrays(cover._clique_arrays(_NONE, _NONE, cliques, mu), _clique_arrays_before(_NONE, _NONE, cliques, mu))
+
+
+@settings(max_examples=300, deadline=None)
+@given(seed=st.integers(0, 10**6), rows=st.integers(0, 60), span=st.integers(1, 80), count=st.integers(0, 8),
+       order=st.sampled_from(["ascending", "shuffled", "repeats"]), fix=st.integers(0, 3),
+       duals=st.sampled_from(["as many", "fewer", "more"]))
+def test_property_the_clique_arrays_are_the_loops(seed, rows, span, count, order, fix, duals):
+    """Property: over kept rows ascending, shuffled and with repeats (none included), cliques of rows kept and not
+    kept, empty and with a row named twice, fixed groups inside and outside the cliques, and duals fewer and more
+    than the cliques, the five arrays are the loop's, with its dtypes and shapes."""
+    rng = np.random.default_rng(seed)
+    if order == "repeats":
+        keep = rng.integers(0, span, size=rows)
+    else:
+        keep = np.sort(rng.choice(span, size=min(rows, span), replace=False))
+        if order == "shuffled":
+            rng.shuffle(keep)
+    keep = keep.astype(np.int64)
+    cliques = tuple(tuple(int(j) for j in rng.integers(0, span + 5, size=int(rng.integers(0, 6))))
+                    for _ in range(count))
+    fixed = rng.integers(0, span + 5, size=fix).astype(np.int64)
+    m = {"as many": count, "fewer": max(count - 2, 0), "more": count + 2}[duals]
+    mu = rng.uniform(0.0, 3.0, size=m)
+    _same_arrays(cover._clique_arrays(keep, fixed, cliques, mu), _clique_arrays_before(keep, fixed, cliques, mu))
+
+
+# --- the first node, read off the counts ----------------------------------------------------------------------------
+
+def test_the_first_node_of_a_few_groups():
+    """Unit: the step itself. Units 0..3, nothing covered: every unit has a group, so a node is placed. Without the
+    groups of unit 3 the search ends at its root. With unit 1 covered, unit 0's one group meets it and unit 0 is the
+    first of the fewest, so no node is placed. With every unit covered there is nothing to branch on."""
+    members = np.array([[0, 1, -1], [1, 2, -1], [2, 3, -1], [1, 2, 3]], dtype=np.int64)
+    every = np.arange(4, dtype=np.int64)
+    open_all = np.ones(4, dtype=np.bool_)
+    assert cover._first_node(members, every, open_all) == 1
+    assert cover._first_node(members, np.array([0, 1], dtype=np.int64), open_all) == 0
+    assert cover._first_node(members, every, np.array([True, False, True, True])) == 0
+    assert cover._first_node(members, every, np.zeros(4, dtype=np.bool_)) == 0
+    assert cover._first_node(members, np.array([2, 2, 0, 1], dtype=np.int64), open_all) == 1     # rows in any order
 
 
 # --- the callers ----------------------------------------------------------------------------------------------------
