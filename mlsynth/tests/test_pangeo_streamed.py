@@ -173,8 +173,8 @@ def _counting_passes(monkeypatch, sc):
 @pytest.mark.parametrize("cap", [10 ** 9, 100])
 def test_the_survivors_at_the_cutoff_are_collected_with_its_count(monkeypatch, cap):
     """Where the counting pass answers (the set join off), the survivors at the cutoff's threshold take the count
-    the cutoff found: one counting pass at z when its survivors fit the cap, and one more over the evenly spaced
-    cutoffs when they do not, and none after."""
+    the cutoff found: one counting pass over the evenly spaced cutoffs, the last of them z, whether z's survivors
+    fit the cap or not, and none after."""
     n = 10
     Y = _panel(4, n)
     sc = streamed.Scorer(np.arange(n), Y, Q, join=False)
@@ -185,7 +185,7 @@ def test_the_survivors_at_the_cutoff_are_collected_with_its_count(monkeypatch, c
     assert (cut == z) == (cap == 10 ** 9) and count > 0
     sp, _ = streamed.survivors(sc, sr, streamed.threshold(sr, cut))
     assert len(sp) == count
-    assert seen == ([1] if cut == z else [1, streamed.CUTOFF_STEPS + 1])
+    assert seen == [streamed.CUTOFF_STEPS + 1]
 
 
 def test_a_count_at_other_duals_is_counted_again():

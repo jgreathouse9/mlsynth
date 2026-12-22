@@ -8,6 +8,7 @@ to defeat it: a large shared factor, a large level, markets parallel to 1e-7, an
 """
 from __future__ import annotations
 
+import collections
 import copy
 import itertools
 import dataclasses
@@ -23,6 +24,11 @@ from hypothesis import HealthCheck, assume, example, given, settings, strategies
 
 from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
 from mlsynth.utils.pangeo_helpers import columns, mip, set_join, side_means as sm, strata, streamed
+
+
+def _own_records(caplog):
+    """mlsynth's log records: with an empty cache numba logs its own compilation at DEBUG."""
+    return [r for r in caplog.records if r.name.startswith("mlsynth")]
 
 
 def _panel(seed, n, T=12, levels=5.0):
@@ -540,25 +546,231 @@ def test_a_count_past_the_joins_limit_sends_the_thresholds_above_it_to_the_pass_
     assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
 
 
-def test_the_survivors_at_a_cutoff_counted_past_the_joins_limit_come_from_the_pass_without_a_walk(monkeypatch):
-    """The streamed path's own sequence, with the join's limit below the cap as :data:`.set_join.JOIN_LIMIT` is
-    below ``max_columns``: the cutoff's counts say its survivors outnumber the join's limit, so collecting them
-    starts no walk. One walk in all, the first count's."""
-    n = 10
-    sc, off = _scorers(_panel(3, n), 2)
-    root = streamed.stream_root(off, columns.min_groups(n, 2, 1))
+def _same_pool(a, b):
+    for name in ("members", "cost", "cost_lo", "cost_up", "side_a", "full_rows"):
+        x, y = getattr(a, name), getattr(b, name)
+        assert x.dtype == y.dtype and np.array_equal(x, y), name
+
+
+def _cutoff_case(n=12, seed=3, q=0.9, Q=3):
+    sc, off = _scorers(_panel(seed, n), Q)
+    root = streamed.stream_root(off, columns.min_groups(n, Q, 1))
     rc, _ = _rc_all(off, root.pi, root.sigma)
-    z = Fraction(root.bound) + Fraction(float(np.quantile(rc, 0.9)))
-    cap, limit = int(np.sum(rc <= np.quantile(rc, 0.6))), int(np.sum(rc <= np.quantile(rc, 0.3)))
-    monkeypatch.setattr(set_join, "JOIN_LIMIT", limit)
-    calls = _walk_counter(monkeypatch)
+    return sc, off, root, rc, Fraction(root.bound) + Fraction(float(np.quantile(rc, q)))
+
+
+def _tight_room(m, least=60):
+    m.setattr(streamed, "CUTOFF_ROOM_LEAST", least)
+
+
+def _modes(monkeypatch, sc):
+    seen = []
+    real = sc.run
+    monkeypatch.setattr(sc, "run", lambda mode, *a, **k: seen.append(mode) or real(mode, *a, **k))
+    return seen
+
+
+@pytest.mark.parametrize("q", [0.05, 0.9])
+def test_the_cutoff_and_its_survivors_take_one_walk_and_no_pass(monkeypatch, q):
+    """The streamed path's own sequence, with the join's own limit below the cap as :data:`.set_join.JOIN_LIMIT` is
+    below ``max_columns``. One walk, at a threshold a sample of the groups chose, gives the cutoff, its count and its
+    survivors, whether the start design's cutoff fits (q = 0.05) or a lower one has to be found (q = 0.9)."""
+    sc, off, root, rc, z = _cutoff_case(q=q)
+    cap = int(np.sum(rc <= np.quantile(rc, 0.3)))
+    _tight_room(monkeypatch)
+    monkeypatch.setattr(set_join, "JOIN_LIMIT", 1)
+    calls, passes = _walk_counter(monkeypatch), _modes(monkeypatch, sc)
+    answered = sc.join_counts["join"]
     cut, count = streamed.cutoff_for(sc, root, z, cap)
-    assert limit < count <= cap and len(calls) == 1
-    a, _ = streamed.survivors(sc, root, streamed.threshold(root, cut))
-    assert len(calls) == 1 and len(a) == count
-    b, _ = streamed.survivors(off, root, streamed.threshold(root, cut))
-    assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+    assert sc.join_counts["join"] == answered + 1
+    a, ra = streamed.survivors(sc, root, streamed.threshold(root, cut))
+    assert len(calls) == 1 and passes == []
+    assert (cut == z) == (q == 0.05) and 0 < count == len(a) <= cap
     assert streamed.cutoff_for(off, root, z, cap) == (cut, count)
+    b, rb = streamed.survivors(off, root, streamed.threshold(root, cut))
+    _same_pool(a, b)
+    assert np.array_equal(ra.reduced_costs, rb.reduced_costs)
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(6, 12), Q=st.integers(1, 3), cap=st.integers(1, 1500),
+       least=st.integers(1, 400), sds=st.sampled_from([0.01, 1.0, 4.0]), at=st.floats(-0.2, 1.2), twins=st.booleans())
+def test_the_sampled_cutoff_is_the_pass_cutoff_whatever_the_sample_says(seed, n, Q, cap, least, sds, at, twins):
+    """The sample only chooses where the join walks: at any room, any sample size (0.01 deviations: a draw or so),
+    any start design cost and with twin markets (equal reduced costs), the cutoff, its count and its survivors are
+    the counting pass's."""
+    assume(columns.feasible(n, Q, 1))
+    Y = _panel(seed, n)
+    if twins:
+        Y[1::2] = Y[0::2][: Y[1::2].shape[0]]
+    sc, off = _scorers(Y, Q)
+    root = streamed.stream_root(off, columns.min_groups(n, Q, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    z = Fraction(root.bound) + Fraction(float(np.quantile(rc, min(max(at, 0.0), 1.0)))) + (at > 1.0)
+    with pytest.MonkeyPatch.context() as m:
+        _tight_room(m, least)
+        m.setattr(streamed, "CUTOFF_DEVIATIONS", sds)
+        cut, count = streamed.cutoff_for(sc, root, z, cap)
+    assert (cut, count) == streamed.cutoff_for(off, root, z, cap)
+    thr = streamed.threshold(root, cut) if count else -np.inf
+    a, _ = streamed.survivors(sc, root, thr)
+    b, _ = streamed.survivors(off, root, thr)
+    _same_pool(a, b)
+
+
+@pytest.mark.parametrize("share", [0.0, 1.0])
+def test_a_sample_that_misses_sends_the_cutoff_to_one_pass(monkeypatch, share):
+    """A threshold estimated too low (the join returns no more groups than the cap) or too high (it walks past its
+    limit) settles nothing: one counting pass gives the cutoff."""
+    sc, off, root, rc, z = _cutoff_case()
+    cap = int(np.sum(rc <= np.quantile(rc, 0.3)))
+    _tight_room(monkeypatch)
+    monkeypatch.setattr(streamed, "_walk_at", lambda *a, **k: float(np.quantile(rc, 0.85 * share)))
+    passes = _modes(monkeypatch, sc)
+    got = streamed.cutoff_for(sc, root, z, cap)
+    assert passes == [3] and got == streamed.cutoff_for(off, root, z, cap)
+
+
+def test_no_cutoff_fits_when_more_groups_than_the_cap_lie_at_the_bound(monkeypatch):
+    """Twin markets give more groups at reduced cost zero or below than the cap: (L, 0), from the join alone."""
+    Y = _panel(5, 10)
+    Y[1::2] = Y[0::2]
+    sc, off = _scorers(Y, 2)
+    root = streamed.stream_root(off, columns.min_groups(10, 2, 1))
+    z = Fraction(root.bound) + 5
+    _tight_room(monkeypatch, 10 ** 6)
+    passes = _modes(monkeypatch, sc)
+    assert streamed.cutoff_for(sc, root, z, 3) == (Fraction(root.bound), 0) == streamed.cutoff_for(off, root, z, 3)
+    assert passes == []
+
+
+@settings(max_examples=30, deadline=None)
+@given(n=st.integers(2, 14), m=st.integers(2, 8), rows=st.integers(0, 60), seed=st.integers(0, 10_000))
+def test_the_drawn_groups_are_ascending_distinct_markets(n, m, rows, seed):
+    assume(m <= n)
+    R = streamed._draw_groups(np.random.default_rng(seed), n, m, rows)
+    assert R.shape == (rows, m) and np.all(np.diff(R, axis=1) > 0)
+    assert rows == 0 or (R.min() >= 0 and R.max() < n)
+
+
+@pytest.mark.parametrize("n, m", [(6, 2), (6, 3), (6, 5), (5, 5)])
+def test_the_drawn_groups_are_uniform_over_the_groups_of_a_size(n, m):
+    """Pearson's chi-square over the C(n, m) groups, below the mean by no less and above it by no more than six
+    standard deviations."""
+    N = 40_000
+    R = streamed._draw_groups(np.random.default_rng(0), n, m, N)
+    cells = math.comb(n, m)
+    got = np.array(list(collections.Counter(map(tuple, R)).values()))
+    assert got.size == cells
+    chi2 = float(np.sum((got - N / cells) ** 2) / (N / cells))
+    assert chi2 <= cells - 1 + 6 * math.sqrt(2 * (cells - 1))
+
+
+def test_the_sample_estimates_the_count_within_its_deviations():
+    """At the draws :func:`.streamed._draws` asks for, the estimated count at the threshold chosen is within the
+    join's room on each of 20 panels: above the cap, at most the limit."""
+    for seed in range(20):
+        sc, _, root, rc, z = _cutoff_case(n=14, seed=seed)
+        cap, limit = rc.size // 3, rc.size // 3 + rc.size // 5
+        thr = streamed._walk_at(sc, root, z, cap, limit)
+        assert cap < int(np.sum(rc <= thr)) <= limit
+
+
+def test_the_cutoff_draws_from_its_own_stream(monkeypatch):
+    """The sample touches no global random state, and two calls choose the same threshold."""
+    sc, _, root, rc, z = _cutoff_case()
+    np.random.seed(7)
+    want = np.random.random()
+    np.random.seed(7)
+    a = streamed._walk_at(sc, root, z, 100, 160)
+    assert np.random.random() == want and streamed._walk_at(sc, root, z, 100, 160) == a
+
+
+@pytest.mark.parametrize("below", [Fraction(0), Fraction(1, 10)])
+def test_a_start_design_at_or_below_the_bound_has_its_own_cutoff_alone(below):
+    """Rounding can put the start design's cost at L or under it: its cutoff is kept when its groups fit the cap."""
+    sc, off, root, rc, _ = _cutoff_case()
+    z = Fraction(root.bound) - below
+    want = int(np.sum(rc <= streamed.threshold(root, z)))
+    for s in (sc, off):
+        assert streamed.cutoff_for(s, root, z, 10 ** 6) == (z, want)
+
+
+def test_a_first_draw_settles_a_start_design_whose_groups_fit(monkeypatch):
+    """Far under the limit, a sixteenth of the draws is enough and the join walks at the start design's threshold;
+    past it, every draw is taken."""
+    sc, _, root, rc, z = _cutoff_case(n=14)
+    low = Fraction(root.bound) + Fraction(float(np.quantile(rc, 0.01)))
+    shares = []
+    real = streamed._sampled
+    monkeypatch.setattr(streamed, "_sampled", lambda s, r, g, share: shares.append(share) or real(s, r, g, share))
+    cap, limit = rc.size // 2, rc.size // 2 + rc.size // 20
+    assert streamed._walk_at(sc, root, low, cap, limit) == streamed.threshold(root, low)
+    full = streamed._draws(rc.size, cap, limit) / rc.size
+    assert shares == [streamed.CUTOFF_FIRST * full]
+    assert streamed._walk_at(sc, root, z, cap, limit) < streamed.threshold(root, z)
+    assert shares[1:] == [streamed.CUTOFF_FIRST * full, full]
+
+
+@pytest.mark.parametrize("groups, cap, limit", [(625_173_736, 20_000_000, 21_000_000), (56_048_997, 20_000_000,
+                                                 21_000_000), (10_000, 100, 101), (500, 3, 400)])
+def test_the_draws_hold_the_count_inside_the_room(groups, cap, limit):
+    """At the middle of the room, CUTOFF_DEVIATIONS deviations of the draws expected at or below the threshold are
+    at most half the room's share of them; one draw in a hundred fewer would not be enough."""
+    middle, half, d = 0.5 * (cap + limit), 0.5 * (limit - cap), streamed.CUTOFF_DEVIATIONS
+    N = streamed._draws(groups, cap, limit)
+    for draws, ok in ((N, True), (0.99 * N - 1, False)):
+        hits = max(draws, 0.0) * middle / groups
+        assert (d * math.sqrt(hits) <= hits * half / middle * (1 + 1e-12)) == ok or (not ok and hits == 0.0)
+
+
+@pytest.mark.parametrize("share, calls, clipped", [(0.5, 1, True), (0.97, 2, True), (1.5, 2, False)])
+def test_what_a_sample_says_decides_where_the_join_walks(monkeypatch, share, calls, clipped):
+    """A sample whose count at the start design's threshold is a clear half of the limit settles it at once; one
+    within its own deviations of the limit asks for every draw; and the walk never passes the start design's
+    threshold, whatever quantile the sample gives."""
+    sc, _, root, rc, z = _cutoff_case()
+    top, cap, limit = streamed.threshold(root, z), rc.size // 2, rc.size // 2 + 20
+    N = 4000
+    hits = int(share * limit / sc.groups * N)
+    fake = np.concatenate([np.linspace(top - 2.0, top, hits), np.linspace(top + 1.0, top + 2.0, N - hits)])
+    seen = []
+    monkeypatch.setattr(streamed, "_sampled",
+                        lambda *a: seen.append(1) or (fake, np.arange(1, N + 1) * (sc.groups / N)))
+    thr = streamed._walk_at(sc, root, z, cap, limit)
+    assert len(seen) == calls and (thr == top if share == 0.5 or share < 0.97 else thr <= top)
+    assert clipped or thr < top
+
+
+def test_a_draw_stands_for_its_sizes_groups():
+    """The estimated counts end at the arm's groups, and each size's draws stand for that size's groups."""
+    sc, _, root, rc, _ = _cutoff_case()
+    got, below = streamed._sampled(sc, root, np.random.default_rng(0), 0.05)
+    assert np.all(np.diff(got) >= 0) and below[-1] == pytest.approx(sc.groups)
+    assert np.isin(got, rc).all()
+
+
+def test_no_group_is_drawn_where_the_join_can_hold_them_all(monkeypatch):
+    sc, _, root, rc, z = _cutoff_case()
+    monkeypatch.setattr(streamed, "_draw_groups", lambda *a: pytest.fail("drawn"))
+    assert streamed._walk_at(sc, root, z, 10, rc.size) == streamed.threshold(root, z)
+
+
+def test_the_cutoffs_sample_is_logged_only_when_verbose(caplog, monkeypatch):
+    sc, off, root, rc, z = _cutoff_case()
+    cap = int(np.sum(rc <= np.quantile(rc, 0.3)))
+    _tight_room(monkeypatch)
+    with caplog.at_level(logging.DEBUG):
+        streamed.cutoff_for(sc, root, z, cap)
+    assert not _own_records(caplog)
+    with caplog.at_level(logging.INFO):
+        cut, count = streamed.cutoff_for(sc, root, z, cap, verbose=True)
+        streamed.cutoff_for(off, root, z, cap, verbose=True)
+    lines = [r.getMessage() for r in caplog.records if r.name == streamed.__name__]
+    assert lines[0].startswith("cutoff: ") and "groups drawn" in lines[0]
+    assert lines[1].startswith("cutoff: ") and f"{count} groups" in lines[1] and "the set join" in lines[1]
+    assert lines[2].startswith("cutoff: ") and f"{count} groups" in lines[2] and "the pass" in lines[2]
+    assert len(lines) == 3
 
 
 def test_a_count_shows_a_collection_past_the_limit_only_from_a_threshold_at_or_below_it(monkeypatch):
@@ -634,7 +846,7 @@ def test_a_join_not_walked_logs_the_count_that_settled_it(caplog, monkeypatch):
     streamed.count_at(sc, root, mid)
     with caplog.at_level(logging.DEBUG):
         streamed.count_at(sc, root, hi)
-    assert not caplog.records
+    assert not _own_records(caplog)
     hi2 = float(np.quantile(rc, 0.9))
     with caplog.at_level(logging.INFO):
         streamed.count_at(sc, root, hi2, verbose=True)
@@ -1587,7 +1799,7 @@ def test_the_join_is_silent_by_default(caplog):
         sc = streamed.Scorer(np.arange(9), Y, 2)
         root = streamed.stream_root(sc, columns.min_groups(9, 2, 1))
         streamed.survivors(sc, root, 0.1)
-    assert not caplog.records
+    assert not _own_records(caplog)
 
 
 @pytest.mark.parametrize("force", [_hash_set, _one_bit])
@@ -1648,7 +1860,7 @@ def test_a_collection_and_the_bounds_sums_are_silent_by_default(caplog):
         set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
         set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=5)
         set_join.bound_terms(sc.join(), sc, np.zeros(n), 0.0)
-    assert not caplog.records
+    assert not _own_records(caplog)
 
 
 def test_verbose_reaches_the_joins_of_the_bound_the_counts_the_cutoff_and_the_survivors(caplog):

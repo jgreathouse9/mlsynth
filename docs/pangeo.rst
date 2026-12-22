@@ -537,6 +537,18 @@ or a join would hold more than 16.8 million groups, the pass runs, and
 ``verbose=True`` names which priced each round. On 70 geos at :math:`Q=3` the
 root LP took 3.6 s with the join against 290 s with the passes.
 
+The cutoff, its count and the groups that survive it come from one join. A
+random sample of the groups, scored at the LP's prices, estimates where the
+count passes the column limit, and the join collects every group up to a
+threshold a little past it. The count at each candidate cutoff is then exact,
+since the collection holds every group below them, and the survivors are the
+part of the collection at or below the cutoff chosen. The sample decides only
+where the join stops: when it misses, one pass over the groups finds the same
+cutoff. The join may here hold up to 5% more groups than the column limit. On
+an 89-geo arm at :math:`Q=3` (625 million groups, of which 64.1 million survive
+the start design and 20.0 million the lowered cutoff) the step took 32 s
+against 638 s for three passes.
+
 A join learns that it would hold too many groups by holding that many, so a
 threshold loose enough to pass most groups costs a walk before the pass
 starts. With ``verbose=True`` each join that collects the groups below a
@@ -551,8 +563,7 @@ line gives the groups kept,
 or says that the walk stopped at its limit and the pass answers. The counts
 are kept only with ``verbose=True``: they cost one to two percent of a short
 walk's time. Where a count
-already taken shows the groups past the limit, as the cutoff's counts do for
-its survivors, no walk starts, and the log says which count settled it. A
+already taken shows the groups past the limit, no walk starts, and the log says which count settled it. A
 pricing round's join logs no lines of its own; the round's line names which
 priced it.
 

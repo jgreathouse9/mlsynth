@@ -1067,6 +1067,26 @@ survivors also counted again what the cutoff had counted, which main does too
 noise 0.6, whose cutoff keeps 5,112,692 groups, the one walk takes 13.1 s
 against the two walks' 21.3 s.
 
+One join for the cutoff (added 2026-12-22, branch
+`claude/pangeo-cutoff-one-join`). Where more groups survive the start design
+than the column cap, the stage joined to its limit, gave up, and made three
+passes over every group: a count at the start design's threshold, a count at the
+1,024 cutoffs, and the survivors. On an 89-market random walk panel (seed 0,
+each market scaled by exp(1.25 z) over the median, T = 60, Q = 3, 625,173,736
+groups) that took 8.5 s, 233 s, 210 s and 187 s. The stage now draws 820,231
+groups at random, takes from their reduced costs the threshold at which about
+20.5 million groups lie, and joins once there with a limit of 21 million. The
+collection counts every cutoff below that threshold exactly and holds the
+survivors, so the cutoff (37.76233204) and the 19,956,290 survivors are the
+passes' bit for bit, in 32 s against 638 s, each alone on its core with the
+other cores in use. The draws are the number that puts four standard deviations
+of the sampled count inside half the room between the cap and the limit, so they
+shrink with the share of the groups the cap is; a first sixteenth of them
+settles a start design whose groups fit. A sample that misses costs one pass
+over the groups, which gives the same answer. The join's peak memory here was
+3.9 GB for the process. The whole fit took 3,373 s before the change, 1,693 s of
+it in the certify rounds and 598 s in the start search over the survivors.
+
 Measured on the nine panels above and two first solves on an empty numba cache,
 the full fit with one thread for every library, each arm alone on its core,
 main against the branch, the same designs, bounds, gaps and node counts on every
