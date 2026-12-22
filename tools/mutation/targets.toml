@@ -39590,27 +39590,27 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-bit-array-is-never-given-back"
-  find = "    finally:\n        if bits is not None:\n            geo._walking.release()\n"
-  replace = "    finally:\n        if False:\n            geo._walking.release()\n"
+  find = "    finally:\n        if bits is not None:\n            _return(geo, clear)\n"
+  replace = "    finally:\n        if False:\n            _return(geo, clear)\n"
   models = "the geometry's bit array lent to its first walk and never given back, so every later walk keeps a hash set"
 
   [[target.mutant]]
   id = "the-bit-array-stays-lent-after-a-walk-that-raised"
-  find = "        if bits is not None:\n            geo._walking.release()\n"
-  replace = "        if bits is not None and geo._bits is not None:\n            geo._walking.release()\n"
-  models = "the array not given back by a walk that raised, so every later walk on the geometry keeps a hash set"
+  find = "    else:\n        geo._bits = None\n    geo._walking.release()\n"
+  replace = "    else:\n        geo._bits = None\n    if clear:\n        geo._walking.release()\n"
+  models = "the lock given back only by a walk that ended: after one that raised, every later walk on the geometry keeps a hash set"
 
   [[target.mutant]]
   id = "a-walk-that-raised-leaves-its-bits-to-the-next"
-  find = "        if bits is not None:\n            geo._bits = None\n        raise\n"
-  replace = "        raise\n"
-  models = "the array kept after a walk that did not end, with bits set that no list names: the next walk on the geometry takes those groups as met before and loses them"
+  find = "    clear = False\n    try:\n"
+  replace = "    clear = True\n    try:\n"
+  models = "a walk that did not end handed back as clear: the array kept, unmarked, with bits set that no list names, so the next walk on the geometry takes those groups as met before and loses them"
 
   [[target.mutant]]
   id = "a-walk-inside-another-shares-its-bits"
   find = "        self._bits: Optional[np.ndarray] = None\n        self._walking = threading.Lock()\n"
   replace = "        self._bits: Optional[np.ndarray] = None\n        self._walking = threading.RLock()\n"
-  models = "the array lent again to a walk begun on the same thread while another holds it: the inner walk takes the outer's groups as met before, and clears the outer's bits when it ends"
+  models = "the array's lock taken again by a walk begun on the same thread while another holds it: the inner walk finds the array marked, lets go of it and allocates a second one, where one array serves one walk and the walk inside keeps a hash set"
 
   [[target.mutant]]
   id = "a-restored-geometry-has-no-lock"
@@ -39662,14 +39662,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-bit-array-is-a-word-short"
-  find = "        bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)\n"
-  replace = "        bits = geo._bits = np.zeros(geo.places >> 6, np.uint64)\n"
+  find = "            bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)\n"
+  replace = "            bits = geo._bits = np.zeros(geo.places >> 6, np.uint64)\n"
   models = "the bit array without its last, partly used word, so the enumeration's last places are read and written past its end"
 
   [[target.mutant]]
   id = "a-new-bit-array-for-every-walk"
-  find = "    if bits is None:\n        bits = geo._bits = np.zeros("
-  replace = "    if True:\n        bits = geo._bits = np.zeros("
+  find = "        if bits is None or geo._lent:\n"
+  replace = "        if True:\n"
   models = "an array allocated and zeroed for every walk, not kept on the geometry: 15 ms of a 0.34 s walk on an 89-market arm"
 
   [[target.mutant]]
@@ -39698,9 +39698,63 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-borrower-reads-its-array-back-from-the-geometry"
-  find = "        bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)\n    return bits\n"
-  replace = "        bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)\n    return geo._bits\n"
+  find = "        geo._lent = True\n        return bits\n"
+  replace = "        geo._lent = True\n        return geo._bits\n"
   models = "the borrowed array read back from the geometry after it is stored: a release from another thread in between hands the walk None with the lock taken, so the walk keeps a hash set and the lock is never given back"
+
+[[target.mutant]]
+  id = "a-marked-array-is-lent-again"
+  find = "        if bits is None or geo._lent:\n"
+  replace = "        if bits is None:\n"
+  models = "the mark not read when an array is borrowed: one whose walk never handed it back clear is lent again, with bits set that no list names, and the next walk takes those groups as met before and loses them"
+
+[[target.mutant]]
+  id = "an-array-is-lent-unmarked"
+  find = "        geo._lent = True\n        return bits\n"
+  replace = "        geo._lent = False\n        return bits\n"
+  models = "an array lent without its mark: where its walk's hand-back never runs, nothing says it holds bits, and it is lent again as clear"
+
+[[target.mutant]]
+  id = "a-walk-that-ended-leaves-its-array-marked"
+  find = "    if clear:\n        geo._lent = False\n"
+  replace = "    if clear:\n        geo._lent = True\n"
+  models = "the mark left on an array handed back clear, so every walk allocates and zeroes a new one: 15 ms of a 0.34 s walk on an 89-market arm"
+
+[[target.mutant]]
+  id = "a-walk-that-ended-hands-its-array-back-as-not-clear"
+  find = "        clear = True\n        return got\n"
+  replace = "        clear = False\n        return got\n"
+  models = "every walk's array let go of as it ends, the ones left clear included, and a new one allocated and zeroed for the next walk"
+
+[[target.mutant]]
+  id = "an-array-with-bits-set-stays-on-the-geometry"
+  find = "    else:\n        geo._bits = None\n    geo._walking.release()\n"
+  replace = "    else:\n        geo._bits = geo._bits\n    geo._walking.release()\n"
+  models = "the array of a walk that did not end kept on the geometry until the next walk borrows: its memory (78 MB at 89 markets, up to 268 MB) held through whatever follows the failure"
+
+[[target.mutant]]
+  id = "a-marked-array-is-held-while-its-successor-is-made"
+  find = "            geo._bits = None\n            bits = geo._bits = np.zeros("
+  replace = "            bits = geo._bits = np.zeros("
+  models = "the marked array still held while the next is allocated: two arrays at once (up to 536 MB at the default limit), and the old one kept where the new one cannot be made"
+
+[[target.mutant]]
+  id = "a-borrowing-that-fails-keeps-the-lock"
+  find = "    except BaseException as error:\n        geo._walking.release()\n"
+  replace = "    except BaseException as error:\n        geo._lent = geo._lent\n"
+  models = "the lock kept by a borrowing whose array could not be made, so every later walk on the geometry keeps a hash set"
+
+[[target.mutant]]
+  id = "no-room-for-the-bit-array-stops-the-walk"
+  find = "        if isinstance(error, MemoryError):\n            return None\n        raise\n"
+  replace = "        raise\n"
+  models = "a walk that raises MemoryError where its bit array cannot be allocated, though a hash set, which grows with the groups held, would have served it"
+
+[[target.mutant]]
+  id = "a-borrowing-that-fails-is-taken-for-no-room"
+  find = "        if isinstance(error, MemoryError):\n"
+  replace = "        if isinstance(error, BaseException):\n"
+  models = "any failure while the array is made, an interruption included, swallowed as if memory had run out, the walk going on with a hash set"
 
 [[target]]
 name = "pangeo-set-join-streamed"

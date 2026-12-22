@@ -28,8 +28,10 @@ passes of steps 1 and 2 are answered by the set join (:mod:`.set_join`): a range
 markets finds the few groups a pass keeps, and the pass's own kernel scores each of them, so every result is the
 pass's to the last bit. Elsewhere, and where a join would hold too many candidates, the pass runs; a join is not
 started where a count already taken at the same duals shows its collection past the join's limit
-(:func:`_past_limit`). :attr:`Scorer.join_counts` counts which answered, and with ``verbose`` each walk the join
-makes logs its work, one line a tree pair (:func:`.set_join.collect`).
+(:func:`_past_limit`). :attr:`Scorer.join_counts` counts which answered. With ``verbose`` each collection the join
+makes (the bound's, a count's, the cutoff's, the survivors') logs its walk, one line a tree pair
+(:func:`.set_join.collect`); a pricing round's join logs nothing of its own, and its round's line says which
+priced.
 """
 from __future__ import annotations
 

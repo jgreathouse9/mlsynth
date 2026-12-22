@@ -43,7 +43,10 @@ One bit a place. A place is its group's rank among the arm's groups: below their
 groups. An array with a bit for each place therefore answers whether a place was met by reading one word, with no
 slot to share, nothing to probe, and nothing to move when the buffers grow. The geometry keeps that array
 (:func:`_borrow`): allocated at the first walk, lent to one walk at a time, and clear between walks, a walk that
-ended clearing the words of the places it held and one that stopped past its limit the whole array. A caller whose
+ended clearing the words of the places it held and one that stopped past its limit the whole array. A walk that
+does not end (its report raised, it was interrupted) leaves bits set that nothing lists: the array is marked from
+the moment it is lent until its walk hands it back clear (:func:`_return`), and a marked array is never lent
+again. A caller whose
 walks are done gives it back (:meth:`Geometry.release`; the survivors' collection is a solve's last walk), so the
 pool and the search that follow do not carry it. It is kept
 where it is no larger than the hash set of a walk at its limit (:func:`_one_bit_fits`): at the default limit, arms
@@ -56,7 +59,8 @@ and shorter as it holds more (0.951 +/- 0.010 at 0.57 million and 0.826 +/- 0.00
 where a hash set cost 0.82 to 0.88 s (6.4 million held).
 
 The hash set. An arm with more places keeps the places a walk has met in a hash set (open addressing, linear
-probing, at least half the slots empty), as does a walk begun while another holds the geometry's bits. The places a
+probing, at least half the slots empty), as does a walk begun while another holds the geometry's bits, and one
+whose bit array cannot be allocated. The places a
 walk meets are not scattered: groups that share their first markets are consecutive in the enumeration, so they
 arrive as runs of consecutive integers, and once the groups of five and six markets are met those runs span many
 times the set's slots. A slot that keeps consecutive places in consecutive slots then sends runs a table size apart
@@ -302,8 +306,10 @@ class Geometry:
     arm's groups of 2 to 2Q markets, the length of the enumeration a place indexes.
 
     The geometry also keeps the walks' bit array (:func:`_borrow`): one bit a place, allocated at the first walk
-    that uses it, every bit clear between walks, lent to one walk at a time, and given up on :meth:`release`. It is
-    scratch space, not content: a pickled or copied geometry starts without it."""
+    that uses it, every bit clear between walks, lent to one walk at a time, and given up on :meth:`release`.
+    ``_lent`` marks the array from the moment a walk is lent it until that walk hands it back clear
+    (:func:`_return`); an array still marked is never lent again. The array is scratch space, not content: a
+    pickled or copied geometry starts without it."""
 
     def __init__(self, n, Q, sets, bounds, pair_max, cmax_bound):
         self.n, self.Q, self.sets, self.bounds = int(n), int(Q), sets, bounds
@@ -314,6 +320,7 @@ class Geometry:
         self.places = sum(math.comb(self.n, k) for k in range(2, min(2 * self.Q, self.n) + 1))
         self._bits: Optional[np.ndarray] = None
         self._walking = threading.Lock()
+        self._lent = False
 
     def __getstate__(self):
         state = dict(self.__dict__)
@@ -879,17 +886,46 @@ def _one_bit_fits(places: int, limit: int) -> bool:
 
 def _borrow(geo: Geometry, limit: int) -> Optional[np.ndarray]:
     """The arm's bit array for one walk, every bit clear, or None for a walk that keeps a hash set: where a bit a
-    place does not fit (:func:`_one_bit_fits`), or while another walk on this geometry holds the array. The array
-    is allocated at the first walk that borrows it and kept for the next (CLAUDE.md invariant 12): zeroed memory
-    is paid for once, where a new array for each walk cost 15 ms of a 0.34 s walk on an 89-market arm (78 MB).
-    The borrower gets the array read or made here, not what the geometry holds a moment later: a release from
-    another thread in between leaves this walk its array, and the lock taken here is given back with it."""
+    place does not fit (:func:`_one_bit_fits`), while another walk on this geometry holds the array, or where the
+    array cannot be allocated (``MemoryError``; a hash set grows with the groups a walk holds, so the walk can
+    still answer). The array is allocated at the first walk that borrows it and kept for the next (CLAUDE.md
+    invariant 12): zeroed memory is paid for once, where a new array for each walk cost 15 ms of a 0.34 s walk on
+    an 89-market arm (78 MB).
+
+    The array is marked (``geo._lent``) before its walk can set a bit, and only :func:`_return`, after a walk that
+    left every bit clear, takes the mark off. Bits set therefore imply the mark, whatever stops a walk and
+    wherever: an array found marked here was left by a walk that did not hand it back clear, and the geometry lets
+    go of it before the next one is made, so the two are never held together. The borrower gets the array read or
+    made here, not what the geometry holds a moment later: a release from another thread in between leaves this
+    walk its array. The lock taken here goes back with the array (:func:`_return`), or at once where none is
+    lent."""
     if not _one_bit_fits(geo.places, limit) or not geo._walking.acquire(blocking=False):
         return None
-    bits = geo._bits
-    if bits is None:
-        bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)
-    return bits
+    try:
+        bits = geo._bits
+        if bits is None or geo._lent:
+            geo._bits = None
+            bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)
+        geo._lent = True
+        return bits
+    except BaseException as error:
+        geo._walking.release()
+        if isinstance(error, MemoryError):
+            return None
+        raise
+
+
+def _return(geo: Geometry, clear: bool) -> None:
+    """Hands back the array :func:`_borrow` lent, and the lock taken with it. ``clear`` says the walk ended with
+    every bit clear again: the mark comes off, and the array stays for the next walk. Otherwise the walk did not
+    end (its report raised, it was interrupted, memory ran out) and bits are set that nothing lists: the geometry
+    lets go of the array, and the mark stays on, so that array is not lent again even where this call is itself
+    interrupted."""
+    if clear:
+        geo._lent = False
+    else:
+        geo._bits = None
+    geo._walking.release()
 
 
 def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
@@ -899,20 +935,21 @@ def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
     and it stops at the first union past the limit. ``report`` is called with each tree pair's :class:`TreeWalk` as
     its walk ends, the one that stopped included; with no report a walk keeps no counts (:func:`_join`).
 
-    The walk borrows the geometry's bit array where a bit a place fits (:func:`_borrow`) and returns it clear. A
-    walk that does not end (its report raised, or memory ran out) leaves bits set that nothing lists, so the
-    geometry lets go of the array and the next walk allocates one."""
+    The walk borrows the geometry's bit array where a bit a place fits (:func:`_borrow`) and hands it back as it
+    ends (:func:`_return`): clear after a walk that returned, with groups or stopped past its limit; let go of
+    after one that did not return, and the next walk then allocates one. An interruption between two of these
+    steps can at worst leave the lock taken, after which every walk on the geometry keeps a hash set: on no path
+    is an array lent with a bit set."""
     limit = max(int(limit), 0)
     bits = _borrow(geo, limit)
+    clear = False
     try:
-        return _walk(geo, W, Wn, od, th, marg, limit, report, bits)
-    except BaseException:
-        if bits is not None:
-            geo._bits = None
-        raise
+        got = _walk(geo, W, Wn, od, th, marg, limit, report, bits)
+        clear = True
+        return got
     finally:
         if bits is not None:
-            geo._walking.release()
+            _return(geo, clear)
 
 
 def _walk(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
