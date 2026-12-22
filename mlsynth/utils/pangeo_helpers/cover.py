@@ -644,25 +644,38 @@ def _clique_arrays(keep, fixed, cliques, mu):
     """The cliques the kernel credits, in its index: those with no fixed member (a fixed member hits its cliques
     in every completion), each over its members in ``keep`` as positions in ``keep``, with its dual, and each kept
     row's list of those cliques. A clique with no kept member is credited at every node: its slack is 1 in every
-    design over ``keep``."""
-    pos = {int(j): t for t, j in enumerate(keep)}
+    design over ``keep``.
+
+    The work is in the cliques, not the kept rows: each member is found in ``keep`` by binary search (in ``keep``
+    itself when it ascends, as a window's rows do, and in one sorted copy otherwise, where a row kept twice is
+    placed at its last position), and the rows' lists come from one stable sort of the members placed. With no
+    clique to credit, which is every search at the root's duals, the arrays are the empty ones and ``keep`` is not
+    read. The arrays are those of the loop this replaced, which built a dictionary of every kept row's position and
+    one list a row."""
+    C = int(keep.size)
     fx = set(int(j) for j in fixed)
-    kmem, kptr, mus = [], [0], []
-    per = [[] for _ in range(keep.size)]
-    for K, m in zip(cliques, mu):
-        if fx & set(int(j) for j in K):
-            continue
-        local = [pos[int(j)] for j in K if int(j) in pos]
-        for t in local:
-            per[t].append(len(mus))
-        kmem += local
-        kptr.append(len(kmem))
-        mus.append(float(m))
-    gkptr = np.zeros(keep.size + 1, dtype=np.int64)
-    gkptr[1:] = np.cumsum([len(p) for p in per])
-    gk = np.array([K for p in per for K in p], dtype=np.int64)
-    return (np.asarray(kptr, dtype=np.int64), np.asarray(kmem, dtype=np.int64), np.asarray(mus, dtype=float),
-            gkptr, gk)
+    credited = [(np.asarray(K, dtype=np.int64).ravel(), float(m)) for K, m in zip(cliques, mu)
+                if not (fx & set(int(j) for j in K))]
+    gkptr = np.zeros(C + 1, dtype=np.int64)
+    if not credited:
+        return np.zeros(1, np.int64), np.zeros(0, np.int64), np.zeros(0, float), gkptr, np.zeros(0, np.int64)
+    order, rows = None, keep
+    if C > 1 and not bool(np.all(keep[1:] > keep[:-1])):
+        order = np.argsort(keep, kind="stable")
+        rows = keep[order]
+    placed = []
+    for K, _ in credited:
+        at = np.searchsorted(rows, K, side="right") - 1
+        ok = at >= 0
+        ok[ok] = rows[at[ok]] == K[ok]
+        placed.append(at[ok] if order is None else order[at[ok]])
+    kmem = np.concatenate(placed).astype(np.int64)
+    counts = np.array([t.size for t in placed], dtype=np.int64)
+    kptr = np.zeros(len(placed) + 1, dtype=np.int64)
+    kptr[1:] = np.cumsum(counts)
+    gkptr[1:] = np.cumsum(np.bincount(kmem, minlength=C))
+    gk = np.repeat(np.arange(len(placed), dtype=np.int64), counts)[np.argsort(kmem, kind="stable")]
+    return kptr, kmem, np.array([m for _, m in credited], dtype=float), gkptr, gk
 
 
 def search(pool, root, keep, k: int, Q: int, best_up: float, node_limit: int, fixed=(),
