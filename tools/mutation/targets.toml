@@ -27989,8 +27989,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-root-is-solved-twice"
-  find = "                    verbose=verbose, prepared=prepared, **work_limits)"
-  replace = "                    verbose=verbose, prepared=None)"
+  find = "                    verbose=verbose, prepared=prepared, start_searched=diag[\"start_method\"] == \"side_means\",\n"
+  replace = "                    verbose=verbose, prepared=None, start_searched=diag[\"start_method\"] == \"side_means\",\n"
   models = "the search solving the root LP again after the strata used it"
 
   [[target.mutant]]
@@ -28952,6 +28952,78 @@ timeout = 900.0
   find = "z_from, rows_from = columns._incumbent(pool, [start_rows, quick_rows]) if len(pool) else (None, None)"
   replace = "z_from, rows_from = columns._incumbent(pool, [quick_rows]) if len(pool) else (None, None)"
   models = "the streamed proof starting from the start search's design alone, the given start design dropped"
+
+[[target]]
+name = "pangeo-streamed-start-searched"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_exact_stages.py mlsynth/tests/test_pangeo_streamed_verbose.py -q -p no:cacheprovider -x -W ignore -k \"searched or streamed\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-start-search-runs-a-second-time"
+  find = "    if len(pool) and search_node_limit > 0 and not once:"
+  replace = "    if len(pool) and search_node_limit > 0:"
+  models = "the start search run over the survivors for a start that is its design already: the repeated stage"
+
+  [[target.mutant]]
+  id = "every-start-is-taken-as-searched"
+  find = "    once = start_searched and start_in and int(quick_cap) < 1"
+  replace = "    once = start_in and int(quick_cap) < 1"
+  models = "a start of any origin sent to the proof with no start search, the caller's word not read"
+
+  [[target.mutant]]
+  id = "a-cut-searched-start-gets-no-start-search"
+  find = "    once = start_searched and start_in and int(quick_cap) < 1"
+  replace = "    once = start_searched and int(quick_cap) < 1"
+  models = "a searched start the cutoff cut skipping the one search that can give the proof a design below the cutoff"
+
+  [[target.mutant]]
+  id = "the-quick-budget-no-longer-switches-the-stage-on"
+  find = "    once = start_searched and start_in and int(quick_cap) < 1"
+  replace = "    once = start_searched and start_in"
+  models = "cover.STREAMED_QUICK_LIMIT set above 0 and ignored for a searched start, so the cap is no longer the switch"
+
+  [[target.mutant]]
+  id = "a-stopped-proofs-status-is-not-reported"
+  find = "                info[\"search\"] = found[\"search\"]          # the proof's own outcome: \"proved\", or \"node_limit\"\n"
+  replace = "                info[\"search\"] = \"proved\" if found[\"search\"] == \"proved\" else info[\"search\"]\n"
+  models = "a proof stopped at its limit with no start search before it leaving search at off, as if no search had run"
+
+  [[target.mutant]]
+  id = "a-start-searched-that-is-not-a-bool-is-read-for-its-truth"
+  find = "    if not isinstance(start_searched, (bool, np.bool_)):"
+  replace = "    if False:"
+  models = "start_searched=1 or a string deciding whether a search runs, with no error naming the option"
+
+  [[target.mutant]]
+  id = "a-numpy-bool-is-refused-as-start-searched"
+  find = "    if not isinstance(start_searched, (bool, np.bool_)):"
+  replace = "    if not isinstance(start_searched, bool):"
+  models = "a numpy bool, what a comparison of arrays gives, refused where verbose and count_split accept one"
+
+  [[target.mutant]]
+  id = "the-skipped-start-search-is-not-logged"
+  find = "    if once and verbose and search_node_limit > 0:"
+  replace = "    if False:"
+  models = "a verbose log with no quick search line and nothing to say why"
+
+  [[target.mutant]]
+  id = "the-skip-is-logged-when-the-stage-ran"
+  find = "    if once and verbose and search_node_limit > 0:"
+  replace = "    if verbose and search_node_limit > 0:"
+  models = "the log saying the start search is not run again on a solve that ran it"
+
+  [[target.mutant]]
+  id = "the-skip-is-logged-with-no-search-budget"
+  find = "    if once and verbose and search_node_limit > 0:"
+  replace = "    if once and verbose:"
+  models = "the log saying the proof starts from the start on a solve whose search budget is 0 and runs no proof"
+
+  [[target.mutant]]
+  id = "the-skip-is-logged-when-silent"
+  find = "    if once and verbose and search_node_limit > 0:"
+  replace = "    if once and search_node_limit > 0:"
+  models = "a line emitted with verbose off (CLAUDE.md invariant 10: silent by default)"
 
 [[target]]
 name = "pangeo-quick-window-off-columns"
@@ -35134,8 +35206,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-streamed-path-does-not-check-the-count"
-  find = "            vtree.check_threads(\"search_threads\", search_threads), count_split)"
-  replace = "            search_threads, count_split)"
+  find = "            vtree.check_threads(\"search_threads\", search_threads), count_split, bool(start_searched))"
+  replace = "            search_threads, count_split, bool(start_searched))"
   models = "a bad count accepted at the streamed entry point"
 
 [[target]]
@@ -35380,8 +35452,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "streamed-limits-in-the-wrong-order"
-  find = "            spend_gap, (search_work_limit, popmusic_work_limit, certify_work_limit),\n            vtree.check_threads(\"search_threads\", search_threads), count_split)\n"
-  replace = "            spend_gap, (certify_work_limit, popmusic_work_limit, search_work_limit))\n"
+  find = "            spend_gap, (search_work_limit, popmusic_work_limit, certify_work_limit),\n"
+  replace = "            spend_gap, (certify_work_limit, popmusic_work_limit, search_work_limit),\n"
   models = "the proof's and the certificate's limits handed to each other's stage on the streamed path"
 
   [[target.mutant]]
@@ -39213,7 +39285,7 @@ timeout = 900.0
 [[target]]
 name = "pangeo-side-means-pipeline"
 module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
-test-command = "python -m pytest mlsynth/tests/test_pangeo_side_means.py -q -p no:cacheprovider -x -W ignore -k \"limit or identity or fall or stratum or hands\""
+test-command = "python -m pytest mlsynth/tests/test_pangeo_side_means.py -q -p no:cacheprovider -x -W ignore -k \"limit or identity or fall or stratum or hands or searched\""
 timeout = 900.0
 
   [[target.mutant]]
@@ -39251,6 +39323,18 @@ timeout = 900.0
   find = "                             start_method=diag[\"start_method\"])\n"
   replace = "                             start_method=\"automatic_strata\")\n"
   models = "the streamed diagnostics report the strata's start where the side-means start ran"
+
+  [[target.mutant]]
+  id = "the-estimator-never-says-the-start-was-searched"
+  find = "start_searched=diag[\"start_method\"] == \"side_means\","
+  replace = "start_searched=False,"
+  models = "the side-means start handed on as a start of unknown origin, so the start search runs a second time over the survivors (107 s of a 174 s fit on the 60-market level-spread arm)"
+
+  [[target.mutant]]
+  id = "the-estimator-says-every-start-was-searched"
+  find = "start_searched=diag[\"start_method\"] == \"side_means\","
+  replace = "start_searched=True,"
+  models = "the automatic strata's design, which no start search has seen, sent to the proof as if one had"
 
 [[target]]
 name = "pangeo-blank-window"
