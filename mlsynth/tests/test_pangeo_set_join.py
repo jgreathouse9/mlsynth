@@ -131,16 +131,28 @@ def test_a_geometry_counts_its_arms_places(n, Q):
 @pytest.mark.parametrize("n, Q", [(2, 1), (9, 3), (12, 2), (11, 3)])
 def test_a_geometry_lends_one_clear_bit_array_of_a_bit_a_place_to_one_walk_at_a_time(monkeypatch, n, Q):
     """The array has a 64-bit word for every 64 places, the last one partly used, and every bit clear; it is made at
-    the first borrowing and lent again once given back. While it is lent, and where a bit a place does not fit,
-    a borrower gets nothing."""
+    the first borrowing and lent again once handed back clear. While it is lent, and where a bit a place does not
+    fit, a borrower gets nothing. An array handed back with bits set is let go of, and one whose hand-back never
+    ran is not lent again either: the next borrower gets a new one, every bit clear."""
     geo = streamed.Scorer(np.arange(n), _panel(3, n), Q).join()
     assert geo._bits is None
     bits = set_join._borrow(geo, 10 ** 9)
     assert bits is geo._bits and bits.dtype == np.uint64 and bits.shape == (-(-_places(n, Q) // 64),)
     assert not bits.any() and set_join._borrow(geo, 10 ** 9) is None            # lent: the next borrower gets none
-    geo._walking.release()
-    assert set_join._borrow(geo, 10 ** 9) is bits                                # given back: the same array
-    geo._walking.release()
+    set_join._return(geo, True)
+    assert not geo._walking.locked() and set_join._borrow(geo, 10 ** 9) is bits  # handed back clear: the same array
+    bits[0] = 1
+    set_join._return(geo, False)                                                 # handed back with a bit set
+    assert geo._bits is None and not geo._walking.locked()
+    second = set_join._borrow(geo, 10 ** 9)
+    assert second is geo._bits and second is not bits and second.shape == bits.shape and not second.any()
+    second[-1] = 1
+    geo._walking.release()                                                       # the hand-back never ran
+    third = set_join._borrow(geo, 10 ** 9)
+    assert third is geo._bits and third is not second and third.shape == bits.shape and not third.any()
+    set_join._return(geo, True)
+    assert set_join._borrow(geo, 10 ** 9) is third
+    set_join._return(geo, True)
     _hash_set(monkeypatch)
     assert set_join._borrow(geo, 10 ** 9) is None and geo._walking.acquire(blocking=False)   # no fit: nothing lent
     geo._walking.release()
@@ -1227,18 +1239,28 @@ def test_a_walk_holds_the_same_groups_with_one_bit_a_place_as_with_a_hash_set(se
             assert a.dtype == b.dtype and np.array_equal(a, b) and np.array_equal(a, c)
 
 
-@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+def _raising(calls):
+    def report(w):
+        calls.append(w)
+        raise RuntimeError("the report failed")
+    return report
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10_000), n=st.integers(3, 10), Q=st.integers(1, 3),
-       qs=st.lists(st.tuples(st.floats(-0.2, 1.2), st.one_of(st.none(), st.integers(-3, 2)), st.booleans()),
-                   min_size=2, max_size=6))
+       qs=st.lists(st.tuples(st.floats(-0.2, 1.2), st.one_of(st.none(), st.integers(-3, 2)), st.booleans(),
+                             st.sampled_from(["ends", "ends", "raises", "no room"])),
+                   min_size=2, max_size=7))
 def test_walks_in_sequence_on_one_geometry_each_hold_their_own_groups(seed, n, Q, qs):
-    """The bit array outlives a walk. Whatever walks came before on the geometry, at whatever lines and limits,
-    ended or stopped past their limit, and whether or not the array was released between them, a walk holds exactly
-    the groups a new hash set holds, and leaves every bit clear for the next."""
+    """The bit array outlives a walk. Whatever came before on the geometry (walks at whatever lines and limits,
+    ended or stopped past their limit; walks whose report raised with bits set; walks whose array could not be
+    allocated; releases between them), a walk holds exactly the groups a new hash set holds, gives the lock back,
+    and leaves every bit clear for the next."""
     sc = streamed.Scorer(np.arange(n), _panel(seed, n), Q)
     geo = sc.join()
+    places = geo.places
     rc, _ = _rc_all(sc, np.zeros(n), 0.0)
-    for frac, off, release in qs:
+    for frac, off, release, kind in qs:
         thr = float(rc.min() - 1.0 if frac < 0 else rc.max() + 1.0 if frac > 1 else np.quantile(rc, frac))
         with pytest.MonkeyPatch.context() as m:
             _hash_set(m)
@@ -1247,10 +1269,27 @@ def test_walks_in_sequence_on_one_geometry_each_hold_their_own_groups(seed, n, Q
             want = _walk_silent(geo, sc, np.zeros(n), 0.0, thr, limit)
         with pytest.MonkeyPatch.context() as m:
             _one_bit(m)
-            got = _walk_silent(geo, sc, np.zeros(n), 0.0, thr, limit)
-        assert (got is None) == (want is None)
+            if kind == "raises":                     # ends at its first tree pair's report, that pair's bits set
+                W, Wn, od = geo.weights(np.zeros(n))
+                marg = geo.bounds.collect(thr, 0.0, np.zeros(n), sc.gwidth)
+                calls = []
+                with pytest.raises(RuntimeError, match="the report failed"):
+                    set_join._join_all(geo, W, Wn, od, thr, marg, limit, _raising(calls))
+                assert len(calls) == 1 and geo._bits is None and not geo._walking.locked()
+                continue
+            if kind == "no room":                    # the geometry holds no array, and none can be allocated
+                geo.release()
+                geo.places = 2 ** 62
+            try:
+                got = _walk_silent(geo, sc, np.zeros(n), 0.0, thr, limit)
+            finally:
+                geo.places = places
+        assert (got is None) == (want is None) and not geo._walking.locked()
         assert got is None or all(np.array_equal(a, b) for a, b in zip(got, want))
-        assert geo._bits is not None and not geo._bits.any()
+        if kind == "no room":
+            assert geo._bits is None
+        else:
+            assert geo._bits.shape == (-(-places // 64),) and not geo._bits.any()
         if release:
             geo.release()
             assert geo._bits is None and not geo._walking.locked()
@@ -1313,6 +1352,100 @@ def test_a_walk_that_does_not_end_gives_up_its_bit_array():
     assert geo._bits is second and all(np.array_equal(a, b) for a, b in zip(again, want))
 
 
+def test_a_walk_whose_bit_array_cannot_be_allocated_keeps_a_hash_set():
+    """Where the array cannot be allocated the walk keeps a hash set, as an arm beyond the rule does, and holds
+    what it should; the lock taken for the array is given back, so the next walk is lent one. Here the arm's places
+    are overstated to a count whose array no machine can allocate (2^59 bytes), under a limit the rule passes."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    W, Wn, od = geo.weights(np.zeros(n))
+    marg = geo.bounds.collect(1e12, 0.0, np.zeros(n), sc.gwidth)
+    first = []
+    want = set_join._join_all(geo, W, Wn, od, 1e12, marg, 2 ** 60, first.append)
+    assert first and all(r.probes is None for r in first) and geo._bits is not None
+    geo.release()
+    places, geo.places = geo.places, 2 ** 62
+    rows = []
+    try:
+        assert set_join._one_bit_fits(geo.places, 2 ** 60)
+        got = set_join._join_all(geo, W, Wn, od, 1e12, marg, 2 ** 60, rows.append)
+    finally:
+        geo.places = places
+    assert all(np.array_equal(a, b) for a, b in zip(got, want))
+    assert len(rows) == len(first) and all(r.probes is not None for r in rows)      # a hash set kept the places
+    assert geo._bits is None and not geo._walking.locked()
+    del rows[:]
+    again = set_join._join_all(geo, W, Wn, od, 1e12, marg, 2 ** 60, rows.append)
+    assert all(r.probes is None for r in rows) and geo._bits is not None and not geo._bits.any()
+    assert all(np.array_equal(a, b) for a, b in zip(again, want))
+
+
+def test_an_array_a_walk_left_marked_is_let_go_of_before_its_successor_is_made():
+    """An array whose hand-back never ran is not held while the next one is made: where that one cannot be
+    allocated either, the geometry holds none, and the walk keeps a hash set and holds what it should."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    want = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12, 2 ** 60)
+    geo.release()
+    bits = set_join._borrow(geo, 2 ** 60)
+    bits[0] = 1
+    geo._walking.release()                           # the hand-back never ran: the array stays, marked
+    assert geo._bits is bits
+    places, geo.places = geo.places, 2 ** 62
+    try:
+        got = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12, 2 ** 60)
+    finally:
+        geo.places = places
+    assert all(np.array_equal(a, b) for a, b in zip(got, want))
+    assert geo._bits is None and not geo._walking.locked()
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, RuntimeError])
+def test_a_borrowing_that_fails_gives_the_lock_back(error):
+    """Whatever stops the array from being made, other than want of room, reaches the caller, and the lock taken
+    for the array is given back first: the next borrower is lent one."""
+    class Failing(int):
+        def __add__(self, other):
+            raise error("stopped while the array was made")
+
+    geo = streamed.Scorer(np.arange(9), _panel(5, 9), 3).join()
+    places, geo.places = geo.places, Failing(geo.places)
+    try:
+        with pytest.raises(error, match="stopped while the array was made"):
+            set_join._borrow(geo, 10 ** 9)
+    finally:
+        geo.places = places
+    assert geo._bits is None and not geo._walking.locked()
+    bits = set_join._borrow(geo, 10 ** 9)
+    assert bits is not None and bits is geo._bits and not bits.any()
+    set_join._return(geo, True)
+
+
+def test_a_bit_walk_over_thousands_of_words_holds_what_a_hash_walk_holds():
+    """24 markets in halves of at most three: 190,026 places in 2,970 words. At a line that takes a third of the
+    groups and at one that takes all, a walk with one bit a place returns the places and rows a hash walk returns,
+    in enumeration order, and leaves every word zero."""
+    n, Q = 24, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    rc, _ = _rc_all(sc, np.zeros(n), 0.0)
+    assert geo.places == rc.size == 190_026
+    third = float(np.quantile(rc, 1 / 3))
+    sizes = []
+    for thr in (third, 1e12):
+        with pytest.MonkeyPatch.context() as m:
+            _hash_set(m)
+            want = _walk_silent(geo, sc, np.zeros(n), 0.0, thr)
+        got = _walk_silent(geo, sc, np.zeros(n), 0.0, thr)
+        assert geo._bits.shape == (2_970,) and not geo._bits.any()
+        assert np.all(np.diff(got[0]) > 0)
+        assert all(a.dtype == b.dtype and np.array_equal(a, b) for a, b in zip(got, want))
+        sizes.append(int(got[0].size))
+    assert int(np.count_nonzero(rc <= third)) <= sizes[0] < geo.places // 2 and sizes[1] == geo.places
+
+
 def test_a_geometry_that_releases_its_bit_array_walks_on_a_new_one():
     """A caller whose walks are done releases the array: the geometry holds none and its lock is free, and the next
     walk, on a new array, holds what it should. A release where there is no array changes nothing."""
@@ -1373,7 +1506,7 @@ def test_a_release_as_the_array_is_made_leaves_the_borrower_its_array():
     geo.__class__ = Forgetful
     bits = set_join._borrow(geo, 10 ** 9)
     assert bits is not None and bits.shape == (-(-geo.places // 64),) and not bits.any() and geo._walking.locked()
-    geo._walking.release()
+    set_join._return(geo, True)
     rows = []
     W, Wn, od = geo.weights(np.zeros(n))
     marg = geo.bounds.collect(1e12, 0.0, np.zeros(n), sc.gwidth)
