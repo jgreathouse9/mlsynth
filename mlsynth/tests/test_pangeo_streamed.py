@@ -317,6 +317,106 @@ def test_streamed_keeps_the_start_when_no_survivor_design_exists():
     assert d["dual_bound"] == pytest.approx(d["lagrangian_bound"])
 
 
+def _quick_spy(mp):
+    """Record what each quick search over the survivors returned: its status, how many rows, and its node limit."""
+    seen = []
+    real = columns._search
+
+    def spy(pool, root, k, Q_, limit, **kw):
+        out = real(pool, root, k, Q_, limit, **kw)
+        seen.append((out["search"], int(np.asarray(out["rows"]).size), int(limit)))
+        return out
+    mp.setattr(columns, "_search", spy)
+    return seen
+
+
+def _same_groups(a, b):
+    def key(design):
+        return sorted(tuple(sorted(int(u) for u in g["members"])) for g in design)
+    return key(a) == key(b)
+
+
+def test_survivors_proved_to_hold_no_design_put_the_bound_at_the_cutoff(monkeypatch):
+    """A cap below the count at the start's threshold lowers the cutoff under every design, and the quick search
+    proves that the survivors hold none. Every design then has a group above the cutoff, so it costs more than the
+    cutoff: that is the arm's bound, not the root's L, which is what a search that proved less already gives
+    (``test_a_proof_over_the_survivors_above_the_cutoff_is_not_an_optimum``)."""
+    n = 12
+    Y = _panel(0, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, root = _stored(Y, n, k)
+    _, opt_lo = _optimum(pool, root, k)
+    start = _seed_start(Y, n)
+    seen = _quick_spy(monkeypatch)
+    with pytest.warns(PangeoCertifiedGapWarning):
+        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, max_columns=40)
+    assert d["search"] == "no_survivor_design" and d["columns_kept"] > 0
+    assert seen[0][:2] == ("proved", 0)                          # the search of the survivors ended, with no design
+    assert d["lagrangian_bound"] < d["cutoff"] < d["start_upper"]
+    assert d["dual_bound"] == d["cutoff"]
+    assert Fraction(d["dual_bound"]) <= opt_lo                    # and the cutoff is below the arm's optimum
+    assert d["status"] == "certified_gap" and _same_groups(chosen, start)
+    assert d["mip_gap"] == pytest.approx((d["objective_upper"] - d["cutoff"]) / d["objective_value"], rel=1e-9)
+
+
+@pytest.mark.parametrize("limit, status", [(0, None), (1, "node_limit")])
+def test_survivors_not_searched_to_the_end_leave_the_bound_at_the_root(monkeypatch, limit, status):
+    """The same arm with the quick search off, or stopped at its first node: nothing says the survivors hold no
+    design, so a design may still cost less than the cutoff and the bound stays the root's."""
+    n = 12
+    Y = _panel(0, n)
+    start = _seed_start(Y, n)
+    seen = _quick_spy(monkeypatch)
+    with pytest.warns(PangeoCertifiedGapWarning):
+        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, max_columns=40, search_node_limit=limit)
+    assert d["search"] == "no_survivor_design" and d["columns_kept"] > 0
+    assert [s[0] for s in seen] == ([] if status is None else [status])
+    assert d["lagrangian_bound"] < d["cutoff"]
+    assert d["dual_bound"] == d["lagrangian_bound"]
+    assert _same_groups(chosen, start)
+
+
+def test_a_quick_search_cut_short_by_the_cut_start_switch_leaves_the_bound_at_the_root(monkeypatch):
+    n = 12
+    Y = _panel(0, n)
+    monkeypatch.setattr(cover, "STREAMED_CUT_START_LIMIT", 1)
+    seen = _quick_spy(monkeypatch)
+    with pytest.warns(PangeoCertifiedGapWarning):
+        _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_seed_start(Y, n), max_columns=40)
+    assert seen == [("node_limit", 0, 1)] and d["search"] == "no_survivor_design"
+    assert d["dual_bound"] == d["lagrangian_bound"] < d["cutoff"]
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(6, 12), cap=st.integers(1, 200),
+       limit=st.sampled_from([None, None, 0, 1, 2, 5]))
+@example(seed=0, n=12, cap=40, limit=None)        # proved to hold none: the cutoff
+@example(seed=0, n=12, cap=40, limit=1)           # stopped at its first node: the root's bound
+@example(seed=5, n=10, cap=1, limit=None)         # no survivor at all: the cutoff is the root's bound
+def test_with_no_survivor_design_the_bound_is_the_cutoff_exactly_when_the_search_proved_it(seed, n, cap, limit):
+    """Over arms, caps and quick-search budgets: the bound never passes the arm's optimum; and where the survivors
+    give no design, it is the cutoff when the quick search ended having found none, and the root's bound when the
+    search was off or stopped at its limit."""
+    Y = _panel(seed, n)
+    k = columns.min_groups(n, Q, 1)
+    pool, root = _stored(Y, n, k)
+    _, opt_lo = _optimum(pool, root, k)
+    start = _seed_start(Y, n)
+    kw = {} if limit is None else dict(search_node_limit=limit)
+    with pytest.MonkeyPatch.context() as mp, warnings.catch_warnings():
+        warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+        seen = _quick_spy(mp)
+        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, max_columns=cap, **kw)
+    assert Fraction(d["dual_bound"]) <= opt_lo
+    assert d["lagrangian_bound"] <= d["dual_bound"] <= d["cutoff"]
+    if d["search"] == "no_survivor_design":
+        proved = bool(seen) and seen[0][:2] == ("proved", 0)
+        assert d["dual_bound"] == (d["cutoff"] if proved else d["lagrangian_bound"])
+        assert _same_groups(chosen, start)
+        if not d["columns_kept"]:
+            assert not seen and d["cutoff"] == d["lagrangian_bound"]
+
+
 @pytest.mark.parametrize("bad, match", [
     (lambda s: s[:-1], "cover every market"),
     (lambda s: s + [{"members": np.array([99, 98]), "score": 0.0, "side_a": np.array([99]),
