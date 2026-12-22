@@ -988,6 +988,58 @@ def test_a_walk_counts_the_slots_its_lookups_read_past_their_first(monkeypatch):
     assert sum(w.probes for w in rows) == lookups + regrown
 
 
+def _walk_silent(geo, sc, pi, sigma, thr, limit=10 ** 9):
+    """:func:`.set_join.collect`'s walk at these duals and threshold with no report asked."""
+    pi = np.asarray(pi, dtype=float)
+    W, Wn, od = geo.weights(pi)
+    marg = geo.bounds.collect(float(thr), float(sigma), pi, sc.gwidth)
+    return set_join._join_all(geo, W, Wn, od, float(thr) + float(sigma), marg, limit)
+
+
+def test_a_walk_nobody_asked_to_report_keeps_no_counts(monkeypatch):
+    """With no report a walk hands its kernel no work array: the kernel compiled for that call has no counter in
+    it, so a silent collection costs what it cost before a walk could report (1.000 of the seconds, against 1.02
+    with the counts kept, on a 60-market arm's walks of 0.2 and 0.5 s). With a report each tree pair's walk gets
+    an array of its own."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    seen = []
+    real = set_join._join
+    monkeypatch.setattr(set_join, "_join", lambda *a: seen.append(a[-1]) or real(*a))
+    silent = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert len(seen) == 6 and all(w is None for w in seen)
+    del seen[:]
+    told, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert len(seen) == 6 and all(isinstance(w, np.ndarray) and w.dtype == np.int64 and w.shape == (len(set_join.WORK),)
+                                  for w in seen)
+    assert [tuple(int(x) for x in w) for w in seen] == [(r.node_pairs, r.cut, r.compared, r.within, r.repeats, r.probes)
+                                                         for r in rows]
+    assert np.array_equal(silent[0], told[0]) and np.array_equal(silent[1], told[1])
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(2, 11), Q=st.integers(1, 3), frac=st.floats(-0.2, 1.2),
+       first=st.sampled_from([1, 2, 4, 64, 1 << 16]), off=st.integers(-3, 3))
+def test_a_walk_holds_the_same_groups_whether_or_not_it_reports(seed, n, Q, frac, first, off):
+    """Whatever the line, the first buffers and the limit, a walk that keeps no counts returns what the walk that
+    reports returns: the same places and rows, and nothing exactly when the other returns nothing."""
+    sc = streamed.Scorer(np.arange(n), _panel(seed, n), Q)
+    geo = sc.join()
+    rc, _ = _rc_all(sc, np.zeros(n), 0.0)
+    thr = float(rc.min() - 1.0 if frac < 0 else rc.max() + 1.0 if frac > 1 else np.quantile(rc, frac))
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(set_join, "FIRST_CAP", first)
+        whole = _walk_silent(geo, sc, np.zeros(n), 0.0, thr)
+        limit = max(int(whole[0].size) + off, 0)
+        quiet = _walk_silent(geo, sc, np.zeros(n), 0.0, thr, limit)
+        told, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, thr, limit)
+    assert (quiet is None) == (told is None) == rows[-1].stopped
+    if quiet is not None:
+        assert all(a.dtype == b.dtype and np.array_equal(a, b) for a, b in zip(quiet, told))
+        assert np.array_equal(quiet[0], whole[0])
+
+
 # ---------------------------------------------------------------- logging and failures
 
 def test_the_root_logs_how_each_round_was_priced_when_verbose(caplog):
