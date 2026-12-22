@@ -363,6 +363,30 @@ def test_a_count_and_a_collection_at_one_threshold_join_once():
     assert sc.join_counts["join"] == before + 1
 
 
+@pytest.mark.parametrize("limit", [None, 1])
+@pytest.mark.parametrize("none", [False, True])
+def test_the_survivors_stage_gives_back_the_joins_bit_array(limit, none):
+    """The survivors' collection is a solve's last walk, so the stage gives the bit array back whichever way it is
+    answered: by the join, by the pass where the join is past its limit, or with no threshold at all. A query
+    after it walks on a new array and gives the pass's answer."""
+    Y = _panel(3, 10)
+    sc, off = _scorers(Y, 2)
+    root = streamed.stream_root(off, columns.min_groups(10, 2, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    lo, thr, hi = (float(np.quantile(rc, q)) for q in (0.2, 0.5, 0.7))
+    geo = sc.join()
+    assert streamed.count_at(sc, root, lo) == streamed.count_at(off, root, lo) and geo._bits is not None
+    with pytest.MonkeyPatch.context() as m:
+        if limit is not None:
+            m.setattr(set_join, "JOIN_LIMIT", limit)
+        a, _ = streamed.survivors(sc, root, -math.inf if none else thr)
+    assert geo._bits is None and not geo._walking.locked()
+    b, _ = streamed.survivors(off, root, -math.inf if none else thr)
+    assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+    assert sc.join_counts["fallback"] == (0 if none or limit is None else 1)
+    assert streamed.count_at(sc, root, hi) == streamed.count_at(off, root, hi) and geo._bits is not None
+
+
 def _split_count(n, Q):
     return sum(sum(1 for _ in _splits(G, Q)) for G in _groups(n, Q))
 
@@ -1205,16 +1229,16 @@ def test_a_walk_holds_the_same_groups_with_one_bit_a_place_as_with_a_hash_set(se
 
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10_000), n=st.integers(3, 10), Q=st.integers(1, 3),
-       qs=st.lists(st.tuples(st.floats(-0.2, 1.2), st.one_of(st.none(), st.integers(-3, 2))), min_size=2,
-                   max_size=6))
+       qs=st.lists(st.tuples(st.floats(-0.2, 1.2), st.one_of(st.none(), st.integers(-3, 2)), st.booleans()),
+                   min_size=2, max_size=6))
 def test_walks_in_sequence_on_one_geometry_each_hold_their_own_groups(seed, n, Q, qs):
     """The bit array outlives a walk. Whatever walks came before on the geometry, at whatever lines and limits,
-    ended or stopped past their limit, a walk holds exactly the groups a new hash set holds, and leaves every bit
-    clear for the next."""
+    ended or stopped past their limit, and whether or not the array was released between them, a walk holds exactly
+    the groups a new hash set holds, and leaves every bit clear for the next."""
     sc = streamed.Scorer(np.arange(n), _panel(seed, n), Q)
     geo = sc.join()
     rc, _ = _rc_all(sc, np.zeros(n), 0.0)
-    for frac, off in qs:
+    for frac, off, release in qs:
         thr = float(rc.min() - 1.0 if frac < 0 else rc.max() + 1.0 if frac > 1 else np.quantile(rc, frac))
         with pytest.MonkeyPatch.context() as m:
             _hash_set(m)
@@ -1227,6 +1251,9 @@ def test_walks_in_sequence_on_one_geometry_each_hold_their_own_groups(seed, n, Q
         assert (got is None) == (want is None)
         assert got is None or all(np.array_equal(a, b) for a, b in zip(got, want))
         assert geo._bits is not None and not geo._bits.any()
+        if release:
+            geo.release()
+            assert geo._bits is None and not geo._walking.locked()
 
 
 @pytest.mark.parametrize("limit", [10 ** 9, 40])
@@ -1284,6 +1311,75 @@ def test_a_walk_that_does_not_end_gives_up_its_bit_array():
     assert all(np.array_equal(a, b) for a, b in zip(got, want))
     again = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
     assert geo._bits is second and all(np.array_equal(a, b) for a, b in zip(again, want))
+
+
+def test_a_geometry_that_releases_its_bit_array_walks_on_a_new_one():
+    """A caller whose walks are done releases the array: the geometry holds none and its lock is free, and the next
+    walk, on a new array, holds what it should. A release where there is no array changes nothing."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    geo.release()
+    assert geo._bits is None and not geo._walking.locked()
+    want = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    first = geo._bits
+    assert first is not None
+    geo.release()
+    assert geo._bits is None and not geo._walking.locked()
+    got = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert geo._bits is not None and geo._bits is not first and not geo._bits.any()
+    assert all(np.array_equal(a, b) for a, b in zip(got, want))
+
+
+def test_a_release_during_a_walk_leaves_the_walk_its_array():
+    """A release that lands while a walk holds the array (here from the walk's report, between two tree pairs) takes
+    it from the geometry, not from the walk: the walk ends on the array it borrowed, clears it and holds what it
+    should, the lock comes back free, and the next walk allocates its own."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    want = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    lent = geo._bits
+    W, Wn, od = geo.weights(np.zeros(n))
+    marg = geo.bounds.collect(1e12, 0.0, np.zeros(n), sc.gwidth)
+    seen = []
+
+    def report(w):
+        if w.sizes == (1, 2):                       # two tree pairs walked: their groups' bits are set
+            seen.append(bool(lent.any()))
+            geo.release()
+
+    got = set_join._join_all(geo, W, Wn, od, 1e12, marg, 10 ** 9, report)
+    assert seen == [True] and geo._bits is None and not geo._walking.locked()
+    assert all(np.array_equal(a, b) for a, b in zip(got, want)) and not lent.any()
+    again = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert geo._bits is not None and geo._bits is not lent
+    assert all(np.array_equal(a, b) for a, b in zip(again, want))
+
+
+def test_a_release_as_the_array_is_made_leaves_the_borrower_its_array():
+    """The borrower gets the array it made, not what the geometry holds a moment later. Here the geometry forgets
+    the array the moment it is stored, as a release from another thread at the worst time would have it: the
+    borrower still gets an array with the lock, and a walk keeps one bit a place, holds what it should and gives
+    the lock back."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    want = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+
+    class Forgetful(set_join.Geometry):
+        _bits = property(lambda self: None, lambda self, value: None)
+
+    geo.__class__ = Forgetful
+    bits = set_join._borrow(geo, 10 ** 9)
+    assert bits is not None and bits.shape == (-(-geo.places // 64),) and not bits.any() and geo._walking.locked()
+    geo._walking.release()
+    rows = []
+    W, Wn, od = geo.weights(np.zeros(n))
+    marg = geo.bounds.collect(1e12, 0.0, np.zeros(n), sc.gwidth)
+    got = set_join._join_all(geo, W, Wn, od, 1e12, marg, 10 ** 9, rows.append)
+    assert rows and all(r.probes is None for r in rows) and not geo._walking.locked()
+    assert all(np.array_equal(a, b) for a, b in zip(got, want))
 
 
 def test_a_walk_begun_inside_another_on_the_same_geometry_keeps_a_hash_set(monkeypatch):
