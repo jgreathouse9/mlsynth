@@ -8,9 +8,13 @@ to defeat it: a large shared factor, a large level, markets parallel to 1e-7, an
 """
 from __future__ import annotations
 
+import copy
 import itertools
+import dataclasses
 import logging
 import math
+import pickle
+import warnings
 from fractions import Fraction
 
 import numpy as np
@@ -75,6 +79,16 @@ def _rc_all(scorer, pi, sigma):
     return rc - 2.0 * scorer.gwidth * (mag + np.abs(rc)), rows
 
 
+def _hash_set(m):
+    """Every walk keeps a hash set of the places it has met: no arm's places are few enough for a bit each."""
+    m.setattr(set_join, "SET_BITS", 0)
+
+
+def _one_bit(m):
+    """Every walk keeps one bit a place, whatever its limit."""
+    m.setattr(set_join, "SET_BITS", 1 << 62)
+
+
 # ---------------------------------------------------------------- where the join applies
 
 @pytest.mark.parametrize("kw, ok", [
@@ -101,6 +115,47 @@ def test_a_scorer_builds_its_join_once_and_only_where_it_applies():
     assert isinstance(g, set_join.Geometry) and sc.join() is g
     assert off.join() is None
     assert streamed.Scorer(np.arange(8), Y, 2, objective="r2").join() is None
+
+
+def _places(n, Q):
+    return sum(math.comb(n, k) for k in range(2, min(2 * Q, n) + 1))
+
+
+@pytest.mark.parametrize("n, Q", [(2, 1), (2, 3), (5, 1), (6, 2), (9, 3), (7, 4), (12, 3)])
+def test_a_geometry_counts_its_arms_places(n, Q):
+    """The places of an arm are its groups of 2 to 2Q markets, the scorer's count."""
+    sc = streamed.Scorer(np.arange(n), _panel(3, n), Q)
+    assert sc.join().places == len(_groups(n, Q)) == sc.groups == _places(n, Q)
+
+
+@pytest.mark.parametrize("n, Q", [(2, 1), (9, 3), (12, 2), (11, 3)])
+def test_a_geometry_lends_one_clear_bit_array_of_a_bit_a_place_to_one_walk_at_a_time(monkeypatch, n, Q):
+    """The array has a 64-bit word for every 64 places, the last one partly used, and every bit clear; it is made at
+    the first borrowing and lent again once handed back clear. While it is lent, and where a bit a place does not
+    fit, a borrower gets nothing. An array handed back with bits set is let go of, and one whose hand-back never
+    ran is not lent again either: the next borrower gets a new one, every bit clear."""
+    geo = streamed.Scorer(np.arange(n), _panel(3, n), Q).join()
+    assert geo._bits is None
+    bits = set_join._borrow(geo, 10 ** 9)
+    assert bits is geo._bits and bits.dtype == np.uint64 and bits.shape == (-(-_places(n, Q) // 64),)
+    assert not bits.any() and set_join._borrow(geo, 10 ** 9) is None            # lent: the next borrower gets none
+    set_join._return(geo, True)
+    assert not geo._walking.locked() and set_join._borrow(geo, 10 ** 9) is bits  # handed back clear: the same array
+    bits[0] = 1
+    set_join._return(geo, False)                                                 # handed back with a bit set
+    assert geo._bits is None and not geo._walking.locked()
+    second = set_join._borrow(geo, 10 ** 9)
+    assert second is geo._bits and second is not bits and second.shape == bits.shape and not second.any()
+    second[-1] = 1
+    geo._walking.release()                                                       # the hand-back never ran
+    third = set_join._borrow(geo, 10 ** 9)
+    assert third is geo._bits and third is not second and third.shape == bits.shape and not third.any()
+    set_join._return(geo, True)
+    assert set_join._borrow(geo, 10 ** 9) is third
+    set_join._return(geo, True)
+    _hash_set(monkeypatch)
+    assert set_join._borrow(geo, 10 ** 9) is None and geo._walking.acquire(blocking=False)   # no fit: nothing lent
+    geo._walking.release()
 
 
 @pytest.mark.parametrize("Y", [np.ones((6, 10)), np.ones((6, 1)) * np.arange(6.0)[:, None]])
@@ -320,6 +375,30 @@ def test_a_count_and_a_collection_at_one_threshold_join_once():
     assert sc.join_counts["join"] == before + 1
 
 
+@pytest.mark.parametrize("limit", [None, 1])
+@pytest.mark.parametrize("none", [False, True])
+def test_the_survivors_stage_gives_back_the_joins_bit_array(limit, none):
+    """The survivors' collection is a solve's last walk, so the stage gives the bit array back whichever way it is
+    answered: by the join, by the pass where the join is past its limit, or with no threshold at all. A query
+    after it walks on a new array and gives the pass's answer."""
+    Y = _panel(3, 10)
+    sc, off = _scorers(Y, 2)
+    root = streamed.stream_root(off, columns.min_groups(10, 2, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    lo, thr, hi = (float(np.quantile(rc, q)) for q in (0.2, 0.5, 0.7))
+    geo = sc.join()
+    assert streamed.count_at(sc, root, lo) == streamed.count_at(off, root, lo) and geo._bits is not None
+    with pytest.MonkeyPatch.context() as m:
+        if limit is not None:
+            m.setattr(set_join, "JOIN_LIMIT", limit)
+        a, _ = streamed.survivors(sc, root, -math.inf if none else thr)
+    assert geo._bits is None and not geo._walking.locked()
+    b, _ = streamed.survivors(off, root, -math.inf if none else thr)
+    assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+    assert (sc.join_counts["fallback"] > 0) == (limit is not None and not none)    # the pass answered: declined
+    assert streamed.count_at(sc, root, hi) == streamed.count_at(off, root, hi) and geo._bits is not None
+
+
 def _split_count(n, Q):
     return sum(sum(1 for _ in _splits(G, Q)) for G in _groups(n, Q))
 
@@ -430,6 +509,140 @@ def test_joins_past_their_limit_in_any_order_give_the_pass_answers_and_run_once_
 
 
 # ---------------------------------------------------------------- the margin, in exact arithmetic
+
+def _walk_counter(monkeypatch):
+    calls = []
+    real = set_join._join_all
+    monkeypatch.setattr(set_join, "_join_all", lambda *a: calls.append(a[4]) or real(*a))
+    return calls
+
+
+def test_a_count_past_the_joins_limit_sends_the_thresholds_above_it_to_the_pass_without_a_walk(monkeypatch):
+    """A count taken at these duals bounds every collection at a higher threshold from below. Past the join's
+    limit, a join there would walk to its limit and return nothing, so the pass answers without it; below the
+    counted threshold nothing is known, and the join walks."""
+    n = 10
+    sc, off = _scorers(_panel(3, n), 2)
+    root = streamed.stream_root(off, columns.min_groups(n, 2, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    lo, mid, hi = (float(np.quantile(rc, q)) for q in (0.2, 0.5, 0.8))
+    monkeypatch.setattr(set_join, "JOIN_LIMIT", int(np.sum(rc <= mid)) - 1)
+    calls = _walk_counter(monkeypatch)
+    assert streamed.count_at(sc, root, mid) == int(np.sum(rc <= mid)) and len(calls) == 1     # walked, gave up
+    assert streamed.count_at(sc, root, hi) == int(np.sum(rc <= hi)) and len(calls) == 1
+    a, _ = streamed.survivors(sc, root, hi)
+    b, _ = streamed.survivors(off, root, hi)
+    assert len(calls) == 1 and np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+    joined = sc.join_counts["join"]
+    a, _ = streamed.survivors(sc, root, lo)
+    b, _ = streamed.survivors(off, root, lo)
+    assert len(calls) == 2 and sc.join_counts["join"] == joined + 1
+    assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+
+
+def test_the_survivors_at_a_cutoff_counted_past_the_joins_limit_come_from_the_pass_without_a_walk(monkeypatch):
+    """The streamed path's own sequence, with the join's limit below the cap as :data:`.set_join.JOIN_LIMIT` is
+    below ``max_columns``: the cutoff's counts say its survivors outnumber the join's limit, so collecting them
+    starts no walk. One walk in all, the first count's."""
+    n = 10
+    sc, off = _scorers(_panel(3, n), 2)
+    root = streamed.stream_root(off, columns.min_groups(n, 2, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    z = Fraction(root.bound) + Fraction(float(np.quantile(rc, 0.9)))
+    cap, limit = int(np.sum(rc <= np.quantile(rc, 0.6))), int(np.sum(rc <= np.quantile(rc, 0.3)))
+    monkeypatch.setattr(set_join, "JOIN_LIMIT", limit)
+    calls = _walk_counter(monkeypatch)
+    cut, count = streamed.cutoff_for(sc, root, z, cap)
+    assert limit < count <= cap and len(calls) == 1
+    a, _ = streamed.survivors(sc, root, streamed.threshold(root, cut))
+    assert len(calls) == 1 and len(a) == count
+    b, _ = streamed.survivors(off, root, streamed.threshold(root, cut))
+    assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+    assert streamed.cutoff_for(off, root, z, cap) == (cut, count)
+
+
+def test_a_count_shows_a_collection_past_the_limit_only_from_a_threshold_at_or_below_it(monkeypatch):
+    """The counts kept at the root's duals: one above the limit, at the threshold asked or below it, shows the
+    collection past the limit; a count equal to the limit, a count at a higher threshold, and counts kept at other
+    duals show nothing."""
+    n = 8
+    sc = streamed.Scorer(np.arange(n), _panel(7, n), 2)
+    root = streamed.stream_root(sc, columns.min_groups(n, 2, 1))
+    monkeypatch.setattr(set_join, "JOIN_LIMIT", 5)
+    assert streamed._past_limit(sc, root, 9.0) is None                       # no count kept at all
+    streamed._counts(sc, root).update({2.5: 11, 1.0: 5, 2.0: 9})
+    assert [streamed._past_limit(sc, root, t) for t in (0.5, 1.0, 1.5, 2.0, 3.0)] == \
+        [None, None, None, (2.0, 9), (2.0, 9)]
+    kept = sc._counted
+    other = dataclasses.replace(root, sigma=root.sigma + 1.0)
+    assert streamed._past_limit(sc, other, 3.0) is None and sc._counted is kept
+
+
+@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), share=st.floats(0.0, 1.0),
+       qs=st.lists(st.tuples(st.sampled_from(["count", "survivors"]), st.sampled_from([0.1, 0.3, 0.5, 0.7, 0.9])),
+                   min_size=1, max_size=8))
+def test_queries_in_any_order_at_any_limit_walk_only_where_no_count_or_kept_answer_settles_it(seed, share, qs):
+    """Counts and survivors in any order at any limit: each answer is the pass's, and the join walks exactly at the
+    queries that neither the answer kept from the query before nor a count at or below their threshold settles."""
+    n = 9
+    sc, off = _scorers(_panel(seed, n), 2)
+    geo = sc.join()
+    root = streamed.stream_root(off, columns.min_groups(n, 2, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    limit = int(share * rc.size)
+    within = {f: int(_walk_rows(geo, sc, root.pi, root.sigma, float(np.quantile(rc, f)))[0][0].size)
+              for f in {f for _, f in qs}}
+    calls = []
+    real = set_join._join_all
+    walks, counted, kept = 0, {}, None            # the model: walks so far, the pass's counts, the answer kept
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(set_join, "JOIN_LIMIT", limit)
+        m.setattr(set_join, "_join_all", lambda *a: calls.append(a[4]) or real(*a))
+        for kind, f in qs:
+            thr = float(np.quantile(rc, f))
+            want = int(np.sum(rc <= thr))
+            if kept is not None and kept[0] == thr:
+                answered = kept[1]
+            elif any(c > limit for e, c in counted.items() if e <= thr):
+                answered = False
+            else:
+                walks += 1
+                answered = within[f] <= limit
+                kept = (thr, answered)
+            if not answered:
+                counted[thr] = want
+            if kind == "count":
+                assert streamed.count_at(sc, root, thr) == want
+            else:
+                a, _ = streamed.survivors(sc, root, thr)
+                b, _ = streamed.survivors(off, root, thr)
+                assert np.array_equal(a.full_rows, b.full_rows) and np.array_equal(a.cost, b.cost)
+                if answered:
+                    kept = None                    # the pool took the collection
+            assert len(calls) == walks, (kind, f)
+
+
+def test_a_join_not_walked_logs_the_count_that_settled_it(caplog, monkeypatch):
+    n = 10
+    sc, off = _scorers(_panel(3, n), 2)
+    root = streamed.stream_root(off, columns.min_groups(n, 2, 1))
+    rc, _ = _rc_all(off, root.pi, root.sigma)
+    mid, hi = (float(np.quantile(rc, q)) for q in (0.5, 0.8))
+    limit = int(np.sum(rc <= mid)) - 1
+    monkeypatch.setattr(set_join, "JOIN_LIMIT", limit)
+    streamed.count_at(sc, root, mid)
+    with caplog.at_level(logging.DEBUG):
+        streamed.count_at(sc, root, hi)
+    assert not caplog.records
+    hi2 = float(np.quantile(rc, 0.9))
+    with caplog.at_level(logging.INFO):
+        streamed.count_at(sc, root, hi2, verbose=True)
+    lines = [r.getMessage() for r in caplog.records if r.name == streamed.__name__]
+    assert len(lines) == 1 and lines[0].startswith("set join: not walked")
+    assert f"{limit + 1} groups" in lines[0] and f"limit of {limit}" in lines[0] and "the pass answers" in lines[0]
+    assert not [r for r in caplog.records if r.name == set_join.logger.name]
+
 
 def _exact_cost(Yf, A, B):
     T = len(Yf[0])
@@ -552,8 +765,9 @@ def test_a_margin_wider_than_the_rigorous_one_changes_no_answer(monkeypatch, wid
     assert np.array_equal(want[1], got[1]) and np.array_equal(want[2], got[2])
 
 
+@pytest.mark.parametrize("force", [_hash_set, _one_bit])
 @pytest.mark.parametrize("Q", [2, 3])
-def test_a_join_that_outgrows_its_first_buffers_grows_them_in_one_walk(monkeypatch, Q):
+def test_a_join_that_outgrows_its_first_buffers_grows_them_in_one_walk(monkeypatch, Q, force):
     """Buffers of four groups grow as the walk finds more, in the walk itself: each tree pair is walked once, and
     the collection is the one large buffers give, its groups found through several splits held once."""
     Y = _panel(18, 9)
@@ -561,6 +775,7 @@ def test_a_join_that_outgrows_its_first_buffers_grows_them_in_one_walk(monkeypat
     root = streamed.stream_root(streamed.Scorer(np.arange(9), Y, Q, join=False), columns.min_groups(9, Q, 1))
     want = set_join.collect(sc.join(), sc, root.pi, root.sigma, 0.5)
     monkeypatch.setattr(set_join, "FIRST_CAP", 4)
+    force(monkeypatch)
     walks = []
     real = set_join._join
     monkeypatch.setattr(set_join, "_join", lambda *a: walks.append(1) or real(*a))
@@ -571,15 +786,18 @@ def test_a_join_that_outgrows_its_first_buffers_grows_them_in_one_walk(monkeypat
         assert a.dtype == b.dtype and np.array_equal(a, b)
 
 
+@pytest.mark.parametrize("force", [_hash_set, _one_bit])
 @pytest.mark.parametrize("first", [1, 2, 4])
-def test_a_group_met_again_after_the_buffers_grow_is_held_once(monkeypatch, first):
+def test_a_group_met_again_after_the_buffers_grow_is_held_once(monkeypatch, first, force):
     """Every split of every group passes, so each group is met again after buffers of one, two or four groups have
-    doubled past its first meeting: the grown set still holds it, and the join holds every group once."""
+    doubled past its first meeting: the grown hash set still holds it, as its bit does, and the join holds every
+    group once."""
     n, Q = 9, 3
     Y = _panel(5, n)
     sc = streamed.Scorer(np.arange(n), Y, Q)
     want = set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
     monkeypatch.setattr(set_join, "FIRST_CAP", first)
+    force(monkeypatch)
     got = set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
     assert np.unique(got[0], axis=0).shape[0] == got[0].shape[0] == len(_groups(n, Q))
     for a, b in zip(want, got):
@@ -587,9 +805,10 @@ def test_a_group_met_again_after_the_buffers_grow_is_held_once(monkeypatch, firs
 
 
 def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch):
-    """Every kernel's Python body gives its compiled answer, on queries that reach each branch: duals of both signs,
-    thresholds below zero, three trees, groups found through more than one split, buffers that grow, a probe that
-    collides and a join past its limit."""
+    """Every kernel's Python body gives its compiled answer, on queries that reach each branch, with a hash set of
+    the places met and with one bit a place: duals of both signs, thresholds below zero, three trees, groups found
+    through more than one split, buffers that grow, a probe that collides, a join past its limit, and each tree
+    pair's counts."""
     n, Q = 9, 3
     Y = _panel(11, n)
     sc = streamed.Scorer(np.arange(n), Y, Q)
@@ -608,6 +827,9 @@ def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch):
         with monkeypatch.context() as m:       # a walk margin wide enough to admit values above the bar
             m.setattr(set_join.Bounds, "price", lambda self, *a: 10.0)
             out += (set_join.price(geo, sc, np.zeros(n), 0.0, 1.0, 30, 0.0, 0),)
+        for thr, limit in ((0.3, 10 ** 9), (1e12, 40)):   # each tree pair's counts, to the walk's end and to its stop
+            out += (np.array([_counts(w) + (-1 if w.probes is None else w.probes,)
+                              for w in _walk_rows(geo, sc, root.pi, root.sigma, thr, limit)[1]]),)
         out += (set_join.price(geo, sc, root.pi * 3.0, 0.1, 1.0, 20, 1e-9, 1),
                 set_join.price(geo, sc, mixed, 0.0, 1.0, 40, 1e-9, 1),
                 set_join.price(geo, sc, np.zeros(n), 0.0, 1.0, 7, 0.0, 0),
@@ -615,11 +837,19 @@ def test_each_kernels_python_body_gives_its_compiled_answer(monkeypatch):
                 set_join.bound_terms(geo, sc, root.pi, root.sigma), set_join._dist(geo.P, 0, 5))
         return out
 
-    compiled = run()
+    def both():
+        out = ()
+        for force in (_hash_set, _one_bit):
+            with monkeypatch.context() as m:
+                force(m)
+                out += run()
+        return out
+
+    compiled = both()
     for name in ("_join", "_topk", "_merge", "_place", "_rows", "_pointbox", "_boxgap", "_overlap", "_leaf_order",
-                 "_node_max", "_neg_sums", "_dist", "_hmax", "_slot", "_rehash", "_grow"):
+                 "_node_max", "_neg_sums", "_dist", "_hmax", "_slot", "_rehash", "_grow", "_tally", "_clear"):
         monkeypatch.setattr(set_join, name, getattr(set_join, name).py_func)
-    for a, b in zip(compiled, run()):
+    for a, b in zip(compiled, both()):
         assert np.array_equal(np.asarray(a), np.asarray(b))
 
 
@@ -638,6 +868,7 @@ def test_places_that_all_share_one_slot_give_the_same_collection(monkeypatch, p,
         monkeypatch.setattr(set_join, name, getattr(set_join, name).py_func)
     monkeypatch.setattr(set_join, "_slot", lambda key, mask: 0)
     monkeypatch.setattr(set_join, "FIRST_CAP", 1)
+    _hash_set(monkeypatch)
     got = set_join.collect(sc.join(), sc, pi, 0.0, thr, limit=10 ** 9)
     assert got[0].shape[0] == sum(len(list(itertools.combinations(range(n), m))) for m in sizes)
     for a, b in zip(want, got):
@@ -659,6 +890,686 @@ def test_the_side_means_start_reads_the_joins_sets_and_tree():
     assert np.array_equal(J1, J2) and np.array_equal(D1, D2)
 
 
+# ---------------------------------------------------------------- the hash set: where a place rests, the walk's work
+
+def _rests(keys, size):
+    """How many slots past its first each of ``keys`` rests in a hash set of ``size`` slots that holds them all
+    (:func:`.set_join._rehash`): what a lookup of it reads beyond its first slot."""
+    keys = np.asarray(keys, np.int64)
+    tab = set_join._rehash(keys, keys.size, size)
+    at = np.flatnonzero(tab >= 0)
+    assert at.size == keys.size and set(tab[at].tolist()) == set(keys.tolist())
+    home = np.array([set_join._slot(int(k), size - 1) for k in tab[at]], np.int64)
+    return (at - home) % size
+
+
+@pytest.mark.parametrize("bits", [10, 14, 17])
+def test_places_a_table_size_apart_rest_near_their_first_slots(bits):
+    """Two runs of consecutive places a table size apart, a quarter of the slots each: what the set holds once a
+    walk's places span more than its slots (an arm's 5- and 6-market groups fill stretches of the enumeration many
+    times the set's size). Slots drawn at random leave a place 0.5 slots from its first at this load; a slot that
+    kept consecutive places in consecutive slots left each an eighth of the table from it, 16,384 slots at 2^17."""
+    size = 1 << bits
+    run = np.arange(size // 4)
+    rest = _rests(np.concatenate([run, size + run]), size)
+    assert rest.mean() <= 1.0 and rest.max() <= 64
+
+
+@settings(max_examples=150, deadline=None)
+@given(bits=st.integers(10, 13), base=st.integers(0, 2 ** 45),
+       runs=st.lists(st.tuples(st.integers(0, 7), st.integers(0, 2 ** 13), st.integers(1, 2 ** 11)),
+                     min_size=1, max_size=6))
+@example(bits=10, base=0, runs=[(0, 0, 256), (1, 0, 256)])        # two runs a table size apart
+@example(bits=12, base=2 ** 40, runs=[(j, 0, 300) for j in range(6)])
+def test_runs_of_consecutive_places_rest_near_their_first_slots(bits, base, runs):
+    """A set at most half full of runs of consecutive places, wherever they start and however many table sizes
+    apart: a place rests two slots from its first at most on average (random slots give 0.5 at half full, and never
+    more than 0.96 in 50,000 draws of 512 places in 1,024 slots)."""
+    size = 1 << bits
+    keys = np.unique(np.concatenate([base + b * size + o + np.arange(m) for b, o, m in runs]))[:size // 2]
+    assume(keys.size >= 64)
+    assert _rests(keys, size).mean() <= 2.0
+
+
+@pytest.mark.parametrize("bits", [8, 16, 24])
+def test_places_that_share_their_low_bits_start_in_different_slots(bits):
+    """A place and the places a whole number of table sizes above it share their low bits; 4,096 such pairs share a
+    first slot about as often as two random slots would (16 times in 4,096 slots of 256, 0.06 in the larger
+    tables), not every time."""
+    size = 1 << bits
+    k = np.arange(4096, dtype=np.int64) * 7919
+    first = np.array([[set_join._slot(int(x + j * size), size - 1) for x in k] for j in (0, 1, 2, 5, 1 << 20)])
+    assert int(np.sum(first[1:] == first[0])) <= 4 * 4 * 4096 // size + 8
+
+
+@settings(max_examples=300, deadline=None)
+@given(key=st.integers(0, 2 ** 63 - 1), bits=st.integers(0, 40))
+def test_a_slot_lies_in_its_table_and_the_python_body_gives_the_compiled_one(key, bits):
+    """A place's first slot is one of the table's, the same from the Python body as from the compiled one, and the
+    Python body raises no overflow warning on the way (its products wrap as the compiled ones do)."""
+    mask = (1 << bits) - 1
+    a = set_join._slot(key, mask)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        b = set_join._slot.py_func(key, mask)
+    assert 0 <= int(a) <= mask and int(a) == int(b)
+
+
+def _walk_rows(geo, sc, pi, sigma, thr, limit=10 ** 9):
+    """:func:`.set_join.collect`'s walk at these duals and threshold: what it returns, and each tree pair's work."""
+    pi = np.asarray(pi, dtype=float)
+    W, Wn, od = geo.weights(pi)
+    marg = geo.bounds.collect(float(thr), float(sigma), pi, sc.gwidth)
+    rows = []
+    got = set_join._join_all(geo, W, Wn, od, float(thr) + float(sigma), marg, limit, rows.append)
+    return got, rows
+
+
+def _counts(w):
+    """A tree pair's counts apart from the slots its hash set read (None with one bit a place)."""
+    return (w.node_pairs, w.cut, w.compared, w.within, w.new, w.repeats, w.held, int(w.stopped))
+
+
+def test_a_walk_whose_places_outgrow_its_hash_set_reads_about_a_slot_a_lookup(monkeypatch):
+    """24 markets in halves of at most two (12,926 groups), every split within the line, first buffers of four
+    groups: the set is rebuilt at each doubling, and until the last its slots number fewer than the places it draws
+    from. A lookup reads under two slots past its first (0.6 measured; 29 when consecutive places kept consecutive
+    slots)."""
+    n, Q = 24, 2
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    monkeypatch.setattr(set_join, "FIRST_CAP", 4)
+    _hash_set(monkeypatch)
+    got, rows = _walk_rows(sc.join(), sc, np.zeros(n), 0.0, 1e12)
+    within = sum(w.within for w in rows)
+    assert got[0].size == len(_groups(n, Q)) and within == _split_count(n, Q)
+    assert sum(w.probes for w in rows) <= 2 * within
+
+
+def test_a_walk_counts_its_node_pairs_its_set_pairs_and_its_groups():
+    """A line above every cost: each tree pair's walk compares every disjoint pair of its sets and finds each
+    within the line, a group is new once and met before at each further split, and no box is cut. A line below
+    every cost: each walk pops its two roots, cuts them, and compares nothing."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    got, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert [w.sizes for w in rows] == [(1, 1), (1, 2), (1, 3), (2, 2), (2, 3), (3, 3)]
+    by = {}
+    for G in _groups(n, Q):
+        for A, B in _splits(G, Q):
+            key = tuple(sorted((len(A), len(B))))
+            by[key] = by.get(key, 0) + 1
+    assert [w.compared for w in rows] == [w.within for w in rows] == [by[w.sizes] for w in rows]
+    assert sum(w.new for w in rows) == got[0].size == len(_groups(n, Q))
+    assert all(w.within == w.new + w.repeats and w.cut == 0 and w.node_pairs >= 1 and not w.stopped for w in rows)
+    assert [w.held for w in rows] == np.cumsum([w.new for w in rows]).tolist()
+    assert rows[0].repeats == 0 and rows[1].repeats == 2 * math.comb(n, 3)      # a triple has three splits
+    assert all(w.seconds >= 0.0 for w in rows)
+    none, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, -1e12)
+    assert none[0].size == 0 and len(rows) == 6
+    assert all(_counts(w) == (1, 1, 0, 0, 0, 0, 0, 0) for w in rows)
+
+
+@pytest.mark.parametrize("limit, sizes", [(5, (1, 1)), (455, (3, 3))])
+def test_a_walk_past_its_limit_reports_the_tree_pair_it_stopped_in(limit, sizes):
+    """Past its limit the walk ends in the tree pair that met one group too many: that row is the last, it holds
+    the limit's groups, and the pair that did not fit is within the line without being new or met before."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    got, rows = _walk_rows(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit)
+    assert got is None and rows[-1].sizes == sizes and rows[-1].stopped and rows[-1].held == limit
+    assert not any(w.stopped for w in rows[:-1]) and sum(w.new for w in rows) == limit
+    assert rows[-1].within == rows[-1].new + rows[-1].repeats + 1
+    assert all(w.within == w.new + w.repeats for w in rows[:-1])
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(2, 11), Q=st.integers(1, 3), frac=st.floats(-0.2, 1.2),
+       first=st.sampled_from([1, 2, 4, 64, 1 << 16]), off=st.integers(-3, 3), bit=st.booleans())
+def test_a_walks_counts_add_up_at_any_line_first_buffers_and_limit(seed, n, Q, frac, first, off, bit):
+    """Whatever the line, the first buffers, the limit and what the walk keeps of the places it has met (a hash set
+    or one bit each): a tree pair's set pairs within the line are its new
+    groups and those met before (and, where it stopped, the one that did not fit), it compares at least those, cuts
+    at most the node pairs it pops, and holds what the walks so far found new; the walk stops exactly when the
+    groups within the line outnumber the limit, and otherwise returns as many places as it found new."""
+    sc = streamed.Scorer(np.arange(n), _panel(seed, n), Q)
+    geo = sc.join()
+    rc, _ = _rc_all(sc, np.zeros(n), 0.0)
+    thr = float(rc.min() - 1.0 if frac < 0 else rc.max() + 1.0 if frac > 1 else np.quantile(rc, frac))
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(set_join, "FIRST_CAP", first)
+        (_one_bit if bit else _hash_set)(m)
+        whole, every = _walk_rows(geo, sc, np.zeros(n), 0.0, thr)
+        total = int(whole[0].size)
+        limit = max(total + off, 0)
+        got, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, thr, limit)
+    trees = geo.sets.roots.size
+    assert len(every) == trees * (trees + 1) // 2 and sum(w.new for w in every) == total >= int(np.sum(rc <= thr))
+    assert (got is None) == (total > limit) == rows[-1].stopped
+    assert not any(w.stopped for w in rows[:-1]) and not any(w.stopped for w in every)
+    for walked in (every, rows):
+        held = 0
+        for w in walked:
+            held += w.new
+            assert w.within == w.new + w.repeats + int(w.stopped) and w.compared >= w.within
+            assert 1 <= w.node_pairs and 0 <= w.cut <= w.node_pairs and w.held == held
+            assert w.probes is None if bit else w.probes >= 0
+    same = len(rows) - 1 if got is None else len(rows)
+    assert [_counts(w) for w in rows[:same]] == [_counts(w) for w in every[:same]]
+    assert [w.probes for w in rows[:same]] == [w.probes for w in every[:same]]
+    if got is None:
+        assert rows[-1].held == limit
+    else:
+        assert len(rows) == len(every) and np.array_equal(got[0], whole[0])
+
+
+def test_a_walk_counts_the_slots_its_lookups_read_past_their_first(monkeypatch):
+    """With every place sent to the first slot (the Python bodies, where the slot can be replaced) the set holds
+    its places in the order the walk met them. A lookup of a group reads the slots before its own, at its first
+    meeting and at each split after it, and a group that arrives at full buffers is placed again after they grow,
+    past every slot held."""
+    n, Q = 7, 2
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    for name in ("_join", "_merge", "_place", "_rows", "_pointbox", "_boxgap", "_overlap", "_rehash", "_grow",
+                 "_tally"):
+        monkeypatch.setattr(set_join, name, getattr(set_join, name).py_func)
+    monkeypatch.setattr(set_join, "_slot", lambda key, mask: 0)
+    monkeypatch.setattr(set_join, "FIRST_CAP", 1)
+    _hash_set(monkeypatch)
+    met = []
+    real = set_join._join
+    monkeypatch.setattr(set_join, "_join", lambda *a: met.append(real(*a)) or met[-1])
+    got, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, 1e12)
+    nout, oi = met[-1][0], met[-1][1]
+    groups = _groups(n, Q)
+    assert nout == len(groups) == got[0].size
+    order = {int(place): i for i, place in enumerate(oi[:nout])}
+    lookups = sum(order[place] * sum(1 for _ in _splits(G, Q)) for place, G in enumerate(groups))
+    regrown = sum(1 << j for j in range(nout.bit_length()) if (1 << j) < nout)
+    assert sum(w.probes for w in rows) == lookups + regrown
+
+
+def _walk_silent(geo, sc, pi, sigma, thr, limit=10 ** 9):
+    """:func:`.set_join.collect`'s walk at these duals and threshold with no report asked."""
+    pi = np.asarray(pi, dtype=float)
+    W, Wn, od = geo.weights(pi)
+    marg = geo.bounds.collect(float(thr), float(sigma), pi, sc.gwidth)
+    return set_join._join_all(geo, W, Wn, od, float(thr) + float(sigma), marg, limit)
+
+
+@pytest.mark.parametrize("force", [_hash_set, _one_bit])
+def test_a_walk_nobody_asked_to_report_keeps_no_counts(monkeypatch, force):
+    """With no report a walk hands its kernel no work array: the kernel compiled for that call has no counter in
+    it, so a silent collection costs what it cost before a walk could report (1.000 of the seconds, against 1.02
+    with the counts kept, on a 60-market arm's walks of 0.2 and 0.5 s). With a report each tree pair's walk gets
+    an array of its own."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    force(monkeypatch)
+    seen = []
+    real = set_join._join
+    monkeypatch.setattr(set_join, "_join", lambda *a: seen.append(a[-1]) or real(*a))
+    silent = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert len(seen) == 6 and all(w is None for w in seen)
+    del seen[:]
+    told, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert len(seen) == 6 and all(isinstance(w, np.ndarray) and w.dtype == np.int64 and w.shape == (len(set_join.WORK),)
+                                  for w in seen)
+    assert [tuple(int(x) for x in w) for w in seen] == [(r.node_pairs, r.cut, r.compared, r.within, r.repeats,
+                                                          r.probes or 0) for r in rows]
+    assert all((r.probes is None) == (force is _one_bit) for r in rows)
+    assert np.array_equal(silent[0], told[0]) and np.array_equal(silent[1], told[1])
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(2, 11), Q=st.integers(1, 3), frac=st.floats(-0.2, 1.2),
+       first=st.sampled_from([1, 2, 4, 64, 1 << 16]), off=st.integers(-3, 3), bit=st.booleans())
+def test_a_walk_holds_the_same_groups_whether_or_not_it_reports(seed, n, Q, frac, first, off, bit):
+    """Whatever the line, the first buffers, the limit and what the walk keeps of the places it has met, a walk that
+    keeps no counts returns what the walk that reports returns: the same places and rows, and nothing exactly when
+    the other returns nothing."""
+    sc = streamed.Scorer(np.arange(n), _panel(seed, n), Q)
+    geo = sc.join()
+    rc, _ = _rc_all(sc, np.zeros(n), 0.0)
+    thr = float(rc.min() - 1.0 if frac < 0 else rc.max() + 1.0 if frac > 1 else np.quantile(rc, frac))
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(set_join, "FIRST_CAP", first)
+        (_one_bit if bit else _hash_set)(m)
+        whole = _walk_silent(geo, sc, np.zeros(n), 0.0, thr)
+        limit = max(int(whole[0].size) + off, 0)
+        quiet = _walk_silent(geo, sc, np.zeros(n), 0.0, thr, limit)
+        told, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, thr, limit)
+    assert (quiet is None) == (told is None) == rows[-1].stopped
+    if quiet is not None:
+        assert all(a.dtype == b.dtype and np.array_equal(a, b) for a, b in zip(quiet, told))
+        assert np.array_equal(quiet[0], whole[0])
+
+
+# ---------------------------------------------------------------- the places a walk has met: one bit each
+
+def _structures(monkeypatch):
+    """What each call of the walk's kernel was handed to keep the places it meets: (hash set, bit array), one of
+    them None."""
+    seen = []
+    real = set_join._join
+    monkeypatch.setattr(set_join, "_join", lambda *a: seen.append((a[22], a[23])) or real(*a))
+    return seen
+
+
+@settings(max_examples=300, deadline=None)
+@given(places=st.integers(1, 2 ** 40), limit=st.integers(0, 2 ** 26), first=st.sampled_from([1, 3, 4, 1 << 16]))
+@example(places=2 ** 31, limit=1 << 24, first=1 << 16)
+@example(places=2 ** 31 + 1, limit=1 << 24, first=1 << 16)
+@example(places=128 * 4, limit=0, first=3)
+@example(places=128 * 4 + 1, limit=0, first=3)
+def test_one_bit_a_place_fits_exactly_where_its_words_do_not_outnumber_the_hash_sets_slots(places, limit, first):
+    """A hash set that holds a walk's limit of groups has two slots a group at the least, and never fewer than
+    twice the first buffers: one bit a place fits exactly when its 64-bit words number no more than those slots."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(set_join, "FIRST_CAP", first)
+        fits = set_join._one_bit_fits(places, limit)
+    cap = 1 << max(first - 1, 0).bit_length()
+    assert fits == ((places + 63) // 64 <= 2 * max(limit, cap))
+
+
+@pytest.mark.parametrize("Q, n", [(2, 476), (3, 108), (4, 57)])
+def test_the_default_limit_keeps_one_bit_a_place_up_to_108_markets_in_halves_of_three(Q, n):
+    """At the default limit a bit array is at most 268 MB (2^28 bytes), the hash set's size there: arms of up to
+    476, 108 and 57 markets in halves of at most two, three and four."""
+    assert set_join._one_bit_fits(_places(n, Q), set_join.JOIN_LIMIT)
+    assert not set_join._one_bit_fits(_places(n + 1, Q), set_join.JOIN_LIMIT)
+    assert _places(n, Q) <= 2 ** 31 < _places(n + 1, Q)
+
+
+def test_a_walk_keeps_one_bit_a_place_where_they_fit_and_a_hash_set_where_they_do_not(monkeypatch):
+    """On a small arm every walk is handed the geometry's bit array, one bit for each place and no hash set, and
+    reports no slots; with the places counted as too many, a hash set and no bits. Both hold the same groups, and
+    count the same work."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    assert geo._bits is None                                   # no walk yet, no array
+    seen = _structures(monkeypatch)
+    got, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, 1e12)
+    again, _ = _walk_rows(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert len(seen) == 12 and all(tab is None and bits is geo._bits for tab, bits in seen)
+    assert geo._bits.dtype == np.uint64 and geo._bits.shape == ((geo.places + 63) // 64,)
+    assert all(w.probes is None for w in rows)
+    del seen[:]
+    _hash_set(monkeypatch)
+    want, hashed = _walk_rows(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert len(seen) == 6 and all(bits is None and tab.dtype == np.int64 for tab, bits in seen)
+    assert all(w.probes is not None and w.probes >= 0 for w in hashed)
+    assert [_counts(w) for w in rows] == [_counts(w) for w in hashed]
+    for a, b, c in zip(got, want, again):
+        assert a.dtype == b.dtype and np.array_equal(a, b) and np.array_equal(a, c)
+    assert got[0].size == len(_groups(n, Q))
+
+
+@settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(2, 11), Q=st.integers(1, 3), frac=st.floats(-0.2, 1.2),
+       first=st.sampled_from([1, 2, 4, 64, 1 << 16]), off=st.integers(-3, 3))
+def test_a_walk_holds_the_same_groups_with_one_bit_a_place_as_with_a_hash_set(seed, n, Q, frac, first, off):
+    """Whatever the line, the first buffers and the limit, a walk that keeps one bit a place returns what a walk
+    with a hash set returns, the places and the rows, stops exactly when that one stops, counts the same work, and
+    leaves every bit clear."""
+    sc = streamed.Scorer(np.arange(n), _panel(seed, n), Q)
+    geo = sc.join()
+    rc, _ = _rc_all(sc, np.zeros(n), 0.0)
+    thr = float(rc.min() - 1.0 if frac < 0 else rc.max() + 1.0 if frac > 1 else np.quantile(rc, frac))
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(set_join, "FIRST_CAP", first)
+        _hash_set(m)
+        whole = _walk_silent(geo, sc, np.zeros(n), 0.0, thr)
+        limit = max(int(whole[0].size) + off, 0)
+        want, hashed = _walk_rows(geo, sc, np.zeros(n), 0.0, thr, limit)
+        assert geo._bits is None
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(set_join, "FIRST_CAP", first)
+        _one_bit(m)
+        got, bitted = _walk_rows(geo, sc, np.zeros(n), 0.0, thr, limit)
+        quiet = _walk_silent(geo, sc, np.zeros(n), 0.0, thr, limit)
+    assert geo._bits.shape == ((geo.places + 63) // 64,) and not geo._bits.any()
+    assert (got is None) == (want is None) == (quiet is None) == (int(whole[0].size) > limit)
+    assert [_counts(w) for w in bitted] == [_counts(w) for w in hashed]
+    if got is not None:
+        for a, b, c in zip(got, want, quiet):
+            assert a.dtype == b.dtype and np.array_equal(a, b) and np.array_equal(a, c)
+
+
+def _raising(calls):
+    def report(w):
+        calls.append(w)
+        raise RuntimeError("the report failed")
+    return report
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(3, 10), Q=st.integers(1, 3),
+       qs=st.lists(st.tuples(st.floats(-0.2, 1.2), st.one_of(st.none(), st.integers(-3, 2)), st.booleans(),
+                             st.sampled_from(["ends", "ends", "raises", "no room"])),
+                   min_size=2, max_size=7))
+def test_walks_in_sequence_on_one_geometry_each_hold_their_own_groups(seed, n, Q, qs):
+    """The bit array outlives a walk. Whatever came before on the geometry (walks at whatever lines and limits,
+    ended or stopped past their limit; walks whose report raised with bits set; walks whose array could not be
+    allocated; releases between them), a walk holds exactly the groups a new hash set holds, gives the lock back,
+    and leaves every bit clear for the next."""
+    sc = streamed.Scorer(np.arange(n), _panel(seed, n), Q)
+    geo = sc.join()
+    places = geo.places
+    rc, _ = _rc_all(sc, np.zeros(n), 0.0)
+    for frac, off, release, kind in qs:
+        thr = float(rc.min() - 1.0 if frac < 0 else rc.max() + 1.0 if frac > 1 else np.quantile(rc, frac))
+        with pytest.MonkeyPatch.context() as m:
+            _hash_set(m)
+            whole = _walk_silent(geo, sc, np.zeros(n), 0.0, thr)
+            limit = 10 ** 9 if off is None else max(int(whole[0].size) + off, 0)
+            want = _walk_silent(geo, sc, np.zeros(n), 0.0, thr, limit)
+        with pytest.MonkeyPatch.context() as m:
+            _one_bit(m)
+            if kind == "raises":                     # ends at its first tree pair's report, that pair's bits set
+                W, Wn, od = geo.weights(np.zeros(n))
+                marg = geo.bounds.collect(thr, 0.0, np.zeros(n), sc.gwidth)
+                calls = []
+                with pytest.raises(RuntimeError, match="the report failed"):
+                    set_join._join_all(geo, W, Wn, od, thr, marg, limit, _raising(calls))
+                assert len(calls) == 1 and geo._bits is None and not geo._walking.locked()
+                continue
+            if kind == "no room":                    # the geometry holds no array, and none can be allocated
+                geo.release()
+                geo.places = 2 ** 62
+            try:
+                got = _walk_silent(geo, sc, np.zeros(n), 0.0, thr, limit)
+            finally:
+                geo.places = places
+        assert (got is None) == (want is None) and not geo._walking.locked()
+        assert got is None or all(np.array_equal(a, b) for a, b in zip(got, want))
+        if kind == "no room":
+            assert geo._bits is None
+        else:
+            assert geo._bits.shape == (-(-places // 64),) and not geo._bits.any()
+        if release:
+            geo.release()
+            assert geo._bits is None and not geo._walking.locked()
+
+
+@pytest.mark.parametrize("limit", [10 ** 9, 40])
+def test_the_bit_array_is_clear_after_a_walk_that_ended_and_after_one_that_stopped(limit):
+    """While the walk runs the array holds a bit for each group met (seen from the walk's report); after it, ended
+    or stopped past its limit, none."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    W, Wn, od = geo.weights(np.zeros(n))
+    marg = geo.bounds.collect(1e12, 0.0, np.zeros(n), sc.gwidth)
+    during = []
+    got = set_join._join_all(geo, W, Wn, od, 1e12, marg, limit,
+                             lambda w: during.append((w.held, int(sum(bin(int(x)).count("1") for x in geo._bits)))))
+    assert (got is None) == (limit == 40) and during and all(held == bits for held, bits in during)
+    assert during[-1][0] == min(limit, len(_groups(n, Q))) and not geo._bits.any()
+
+
+@pytest.mark.parametrize("clear", [set_join._clear, set_join._clear.py_func])
+def test_clearing_the_places_a_walk_held_clears_each_ones_word_and_no_other(clear):
+    """The words of the places given go to zero, the first and the last place's included, whichever bit of the
+    word a place has; every other word keeps what it held."""
+    full = np.uint64(2 ** 64 - 1)
+    bits = np.full(9, full)
+    clear(bits, np.array([0, 63, 64, 130, 449, 575], np.int64))
+    assert [int(b) for b in bits] == [0, 0, 0, int(full), int(full), int(full), int(full), 0, 0]
+    clear(bits, np.empty(0, np.int64))
+    assert int(bits[3]) == int(full) and int(bits[0]) == 0
+
+
+def test_a_walk_that_does_not_end_gives_up_its_bit_array():
+    """A report that raises ends the walk between two tree pairs, with bits set. The error reaches the caller, the
+    geometry lets go of the array, and the next walk, on a new one, holds what it should; the walk after that keeps
+    the new array."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    want = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    first = geo._bits
+    W, Wn, od = geo.weights(np.zeros(n))
+    marg = geo.bounds.collect(1e12, 0.0, np.zeros(n), sc.gwidth)
+    calls = []
+
+    def report(w):
+        calls.append(w)
+        if len(calls) == 3:
+            raise RuntimeError("the report failed")
+
+    with pytest.raises(RuntimeError, match="the report failed"):
+        set_join._join_all(geo, W, Wn, od, 1e12, marg, 10 ** 9, report)
+    assert len(calls) == 3 and first.any() and geo._bits is None
+    got = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    second = geo._bits
+    assert second is not None and second is not first and not second.any()
+    assert all(np.array_equal(a, b) for a, b in zip(got, want))
+    again = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert geo._bits is second and all(np.array_equal(a, b) for a, b in zip(again, want))
+
+
+def test_a_walk_whose_bit_array_cannot_be_allocated_keeps_a_hash_set():
+    """Where the array cannot be allocated the walk keeps a hash set, as an arm beyond the rule does, and holds
+    what it should; the lock taken for the array is given back, so the next walk is lent one. Here the arm's places
+    are overstated to a count whose array no machine can allocate (2^59 bytes), under a limit the rule passes."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    W, Wn, od = geo.weights(np.zeros(n))
+    marg = geo.bounds.collect(1e12, 0.0, np.zeros(n), sc.gwidth)
+    first = []
+    want = set_join._join_all(geo, W, Wn, od, 1e12, marg, 2 ** 60, first.append)
+    assert first and all(r.probes is None for r in first) and geo._bits is not None
+    geo.release()
+    places, geo.places = geo.places, 2 ** 62
+    rows = []
+    try:
+        assert set_join._one_bit_fits(geo.places, 2 ** 60)
+        got = set_join._join_all(geo, W, Wn, od, 1e12, marg, 2 ** 60, rows.append)
+    finally:
+        geo.places = places
+    assert all(np.array_equal(a, b) for a, b in zip(got, want))
+    assert len(rows) == len(first) and all(r.probes is not None for r in rows)      # a hash set kept the places
+    assert geo._bits is None and not geo._walking.locked()
+    del rows[:]
+    again = set_join._join_all(geo, W, Wn, od, 1e12, marg, 2 ** 60, rows.append)
+    assert all(r.probes is None for r in rows) and geo._bits is not None and not geo._bits.any()
+    assert all(np.array_equal(a, b) for a, b in zip(again, want))
+
+
+def test_an_array_a_walk_left_marked_is_let_go_of_before_its_successor_is_made():
+    """An array whose hand-back never ran is not held while the next one is made: where that one cannot be
+    allocated either, the geometry holds none, and the walk keeps a hash set and holds what it should."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    want = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12, 2 ** 60)
+    geo.release()
+    bits = set_join._borrow(geo, 2 ** 60)
+    bits[0] = 1
+    geo._walking.release()                           # the hand-back never ran: the array stays, marked
+    assert geo._bits is bits
+    places, geo.places = geo.places, 2 ** 62
+    try:
+        got = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12, 2 ** 60)
+    finally:
+        geo.places = places
+    assert all(np.array_equal(a, b) for a, b in zip(got, want))
+    assert geo._bits is None and not geo._walking.locked()
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, RuntimeError])
+def test_a_borrowing_that_fails_gives_the_lock_back(error):
+    """Whatever stops the array from being made, other than want of room, reaches the caller, and the lock taken
+    for the array is given back first: the next borrower is lent one."""
+    class Failing(int):
+        def __add__(self, other):
+            raise error("stopped while the array was made")
+
+    geo = streamed.Scorer(np.arange(9), _panel(5, 9), 3).join()
+    places, geo.places = geo.places, Failing(geo.places)
+    try:
+        with pytest.raises(error, match="stopped while the array was made"):
+            set_join._borrow(geo, 10 ** 9)
+    finally:
+        geo.places = places
+    assert geo._bits is None and not geo._walking.locked()
+    bits = set_join._borrow(geo, 10 ** 9)
+    assert bits is not None and bits is geo._bits and not bits.any()
+    set_join._return(geo, True)
+
+
+def test_a_bit_walk_over_thousands_of_words_holds_what_a_hash_walk_holds():
+    """24 markets in halves of at most three: 190,026 places in 2,970 words. At a line that takes a third of the
+    groups and at one that takes all, a walk with one bit a place returns the places and rows a hash walk returns,
+    in enumeration order, and leaves every word zero."""
+    n, Q = 24, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    rc, _ = _rc_all(sc, np.zeros(n), 0.0)
+    assert geo.places == rc.size == 190_026
+    third = float(np.quantile(rc, 1 / 3))
+    sizes = []
+    for thr in (third, 1e12):
+        with pytest.MonkeyPatch.context() as m:
+            _hash_set(m)
+            want = _walk_silent(geo, sc, np.zeros(n), 0.0, thr)
+        got = _walk_silent(geo, sc, np.zeros(n), 0.0, thr)
+        assert geo._bits.shape == (2_970,) and not geo._bits.any()
+        assert np.all(np.diff(got[0]) > 0)
+        assert all(a.dtype == b.dtype and np.array_equal(a, b) for a, b in zip(got, want))
+        sizes.append(int(got[0].size))
+    assert int(np.count_nonzero(rc <= third)) <= sizes[0] < geo.places // 2 and sizes[1] == geo.places
+
+
+def test_a_geometry_that_releases_its_bit_array_walks_on_a_new_one():
+    """A caller whose walks are done releases the array: the geometry holds none and its lock is free, and the next
+    walk, on a new array, holds what it should. A release where there is no array changes nothing."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    geo.release()
+    assert geo._bits is None and not geo._walking.locked()
+    want = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    first = geo._bits
+    assert first is not None
+    geo.release()
+    assert geo._bits is None and not geo._walking.locked()
+    got = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert geo._bits is not None and geo._bits is not first and not geo._bits.any()
+    assert all(np.array_equal(a, b) for a, b in zip(got, want))
+
+
+def test_a_release_during_a_walk_leaves_the_walk_its_array():
+    """A release that lands while a walk holds the array (here from the walk's report, between two tree pairs) takes
+    it from the geometry, not from the walk: the walk ends on the array it borrowed, clears it and holds what it
+    should, the lock comes back free, and the next walk allocates its own."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    want = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    lent = geo._bits
+    W, Wn, od = geo.weights(np.zeros(n))
+    marg = geo.bounds.collect(1e12, 0.0, np.zeros(n), sc.gwidth)
+    seen = []
+
+    def report(w):
+        if w.sizes == (1, 2):                       # two tree pairs walked: their groups' bits are set
+            seen.append(bool(lent.any()))
+            geo.release()
+
+    got = set_join._join_all(geo, W, Wn, od, 1e12, marg, 10 ** 9, report)
+    assert seen == [True] and geo._bits is None and not geo._walking.locked()
+    assert all(np.array_equal(a, b) for a, b in zip(got, want)) and not lent.any()
+    again = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert geo._bits is not None and geo._bits is not lent
+    assert all(np.array_equal(a, b) for a, b in zip(again, want))
+
+
+def test_a_release_as_the_array_is_made_leaves_the_borrower_its_array():
+    """The borrower gets the array it made, not what the geometry holds a moment later. Here the geometry forgets
+    the array the moment it is stored, as a release from another thread at the worst time would have it: the
+    borrower still gets an array with the lock, and a walk keeps one bit a place, holds what it should and gives
+    the lock back."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    want = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+
+    class Forgetful(set_join.Geometry):
+        _bits = property(lambda self: None, lambda self, value: None)
+
+    geo.__class__ = Forgetful
+    bits = set_join._borrow(geo, 10 ** 9)
+    assert bits is not None and bits.shape == (-(-geo.places // 64),) and not bits.any() and geo._walking.locked()
+    set_join._return(geo, True)
+    rows = []
+    W, Wn, od = geo.weights(np.zeros(n))
+    marg = geo.bounds.collect(1e12, 0.0, np.zeros(n), sc.gwidth)
+    got = set_join._join_all(geo, W, Wn, od, 1e12, marg, 10 ** 9, rows.append)
+    assert rows and all(r.probes is None for r in rows) and not geo._walking.locked()
+    assert all(np.array_equal(a, b) for a, b in zip(got, want))
+
+
+def test_a_walk_begun_inside_another_on_the_same_geometry_keeps_a_hash_set(monkeypatch):
+    """One bit array serves one walk at a time. A walk begun while another holds it (here from the first walk's
+    report, between two tree pairs, at another line) keeps a hash set, and each holds what it holds alone."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    rc, _ = _rc_all(sc, np.zeros(n), 0.0)
+    low = float(np.quantile(rc, 0.4))
+    want_out = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    want_in = _walk_silent(geo, sc, np.zeros(n), 0.0, low)
+    assert 0 < want_in[0].size < want_out[0].size
+    seen = _structures(monkeypatch)
+    W, Wn, od = geo.weights(np.zeros(n))
+    marg = geo.bounds.collect(1e12, 0.0, np.zeros(n), sc.gwidth)
+    inner = []
+
+    def report(w):
+        if w.sizes == (1, 2):                       # two tree pairs walked: their groups' bits are set
+            inner.append(_walk_silent(geo, sc, np.zeros(n), 0.0, low))
+
+    got = set_join._join_all(geo, W, Wn, od, 1e12, marg, 10 ** 9, report)
+    assert [bits is not None for _, bits in seen] == [True] * 2 + [False] * 6 + [True] * 4
+    assert [tab is None for tab, _ in seen] == [True] * 2 + [False] * 6 + [True] * 4
+    assert len(inner) == 1 and all(np.array_equal(a, b) for a, b in zip(inner[0], want_in))
+    assert all(np.array_equal(a, b) for a, b in zip(got, want_out)) and not geo._bits.any()
+    del seen[:]
+    after = _walk_silent(geo, sc, np.zeros(n), 0.0, low)          # the array is free again
+    assert all(bits is geo._bits for _, bits in seen) and all(np.array_equal(a, b) for a, b in zip(after, want_in))
+
+
+def test_a_geometry_that_has_walked_pickles_and_copies_without_its_bit_array():
+    """The bit array is scratch space of the walks, not the geometry's content: a pickled or copied geometry starts
+    without one, and its walks hold what the original's hold."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    want = _walk_silent(geo, sc, np.zeros(n), 0.0, 1e12)
+    assert geo._bits is not None
+    for other in (pickle.loads(pickle.dumps(geo)), copy.deepcopy(geo)):
+        assert other is not geo and other._bits is None and other.places == geo.places
+        got = _walk_silent(other, sc, np.zeros(n), 0.0, 1e12)
+        assert other._bits is not None and other._bits is not geo._bits and not other._bits.any()
+        assert all(np.array_equal(a, b) for a, b in zip(got, want))
+    with_walk = pickle.loads(pickle.dumps(sc))                   # a scorer carries its geometry
+    assert with_walk.join()._bits is None and with_walk.join().places == geo.places
+
+
+@pytest.mark.parametrize("probes, part", [(None, "3 met before, one bit a place, 7 held"),
+                                          (11, "3 met before, 11 slots read past the first, 7 held"),
+                                          (0, "3 met before, 0 slots read past the first, 7 held")])
+def test_a_tree_pairs_line_says_what_the_walk_kept_of_the_places_it_met(probes, part):
+    line = set_join._walk_line(set_join.TreeWalk((2, 3), 10, 1, 9, 8, 3, probes, 4, 7, False, 0.5))
+    assert part in line and ("one bit a place" in line) == (probes is None) == ("slots read" not in line)
+
+
 # ---------------------------------------------------------------- logging and failures
 
 def test_the_root_logs_how_each_round_was_priced_when_verbose(caplog):
@@ -677,6 +1588,109 @@ def test_the_join_is_silent_by_default(caplog):
         root = streamed.stream_root(sc, columns.min_groups(9, 2, 1))
         streamed.survivors(sc, root, 0.1)
     assert not caplog.records
+
+
+@pytest.mark.parametrize("force", [_hash_set, _one_bit])
+def test_a_collection_logs_each_tree_pair_and_its_answer_when_verbose(caplog, monkeypatch, force):
+    """One line a tree pair as its walk ends, carrying the walk's counts and what it kept of the places it met (the
+    slots its hash set read past the first, or one bit a place), then the answer."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    geo = sc.join()
+    force(monkeypatch)
+    _, rows = _walk_rows(geo, sc, np.zeros(n), 0.0, 1e12)
+    with caplog.at_level(logging.INFO, logger=set_join.logger.name):
+        got = set_join.collect(geo, sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9, verbose=True)
+    lines = [r.getMessage() for r in caplog.records if r.name == set_join.logger.name]
+    assert len(lines) == len(rows) + 1 and all(s.startswith("set join: ") for s in lines)
+    for s, w in zip(lines, rows):
+        assert f"sets of {w.sizes[0]} and {w.sizes[1]} markets" in s
+        for part in (f"{w.node_pairs} node pairs", f"{w.cut} cut by their boxes", f"{w.compared} set pairs compared",
+                     f"{w.within} within the line", f"{w.new} groups new", f"{w.repeats} met before",
+                     "one bit a place" if force is _one_bit else f"{w.probes} slots read past the first",
+                     f"{w.held} held"):
+            assert part in s
+        assert ("slots read past the first" in s) == (force is _hash_set) == ("one bit a place" not in s)
+    assert lines[-1].startswith(f"set join: {got[0].shape[0]} groups at or below threshold 1e+12")
+    assert all(r.levelno == logging.INFO for r in caplog.records if r.name == set_join.logger.name)
+
+
+def test_the_answer_line_counts_the_groups_kept_not_those_within_the_line(caplog):
+    """On a panel whose rounding widens the line, the walk holds groups the pass's reduced cost then drops: the
+    answer line reports the groups kept."""
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _ill("shared_and_level", 2, n), Q)
+    geo = sc.join()
+    rc, _ = _rc_all(sc, np.zeros(n), 0.0)
+    thr = float(np.quantile(rc, 0.1))
+    within = int(_walk_rows(geo, sc, np.zeros(n), 0.0, thr)[0][0].size)
+    with caplog.at_level(logging.INFO, logger=set_join.logger.name):
+        kept = int(set_join.collect(geo, sc, np.zeros(n), 0.0, thr, verbose=True)[0].shape[0])
+    last = [r.getMessage() for r in caplog.records if r.name == set_join.logger.name][-1]
+    assert kept == int(np.sum(rc <= thr)) < within
+    assert last.startswith(f"set join: {kept} groups at or below threshold ")
+
+
+def test_a_collection_past_its_limit_logs_where_it_stopped(caplog):
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    with caplog.at_level(logging.INFO, logger=set_join.logger.name):
+        assert set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=5, verbose=True) is None
+    lines = [r.getMessage() for r in caplog.records if r.name == set_join.logger.name]
+    assert len(lines) == 2 and "sets of 1 and 1 markets" in lines[0] and "stopped past its limit" in lines[0]
+    assert "more than 5 groups" in lines[1] and "the pass answers" in lines[1]
+
+
+def test_a_collection_and_the_bounds_sums_are_silent_by_default(caplog):
+    n, Q = 9, 3
+    sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+    with caplog.at_level(logging.DEBUG):
+        set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
+        set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=5)
+        set_join.bound_terms(sc.join(), sc, np.zeros(n), 0.0)
+    assert not caplog.records
+
+
+def test_verbose_reaches_the_joins_of_the_bound_the_counts_the_cutoff_and_the_survivors(caplog):
+    """Each query the join answers logs its walk when the streamed path is verbose: the root LP's bound, a count, a
+    cutoff's count and the survivors at another threshold; a query answered from the collection kept logs none."""
+    n = 9
+    Y = _panel(14, n)
+    sc = streamed.Scorer(np.arange(n), Y, 2)
+
+    def walks():
+        return sum(1 for r in caplog.records if r.name == set_join.logger.name and "sets of" in r.getMessage())
+
+    with caplog.at_level(logging.INFO):
+        root = streamed.stream_root(sc, columns.min_groups(n, 2, 1), verbose=True)
+        after_root = walks()
+        streamed.count_at(sc, root, 0.1, verbose=True)
+        after_count = walks()
+        streamed.count_at(sc, root, 0.1, verbose=True)              # kept: no walk
+        kept = walks()
+        streamed.cutoff_for(sc, root, Fraction(root.bound) + Fraction(3, 10), 10 ** 6, verbose=True)
+        after_cutoff = walks()
+        streamed.survivors(sc, root, 0.2, verbose=True)
+        after_survivors = walks()
+    assert 0 < after_root < after_count == kept < after_cutoff < after_survivors
+
+
+@pytest.mark.parametrize("level, after", [(logging.NOTSET, logging.INFO), (logging.WARNING, logging.INFO),
+                                          (logging.DEBUG, logging.DEBUG), (logging.INFO, logging.INFO)])
+def test_verbose_sets_the_joins_logger_to_info_when_its_level_would_hide_the_lines(level, after):
+    old = set_join.logger.level
+    try:
+        set_join.logger.setLevel(level)
+        n, Q = 9, 3
+        sc = streamed.Scorer(np.arange(n), _panel(5, n), Q)
+        set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=5)
+        assert set_join.logger.level == level                         # silent: the logger is left alone
+        set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=5, verbose=True)
+        assert set_join.logger.level == after
+    finally:
+        set_join.logger.setLevel(old)
+        for h in list(set_join.logger.handlers):
+            set_join.logger.removeHandler(h)
 
 
 def test_the_geometry_refuses_rows_that_are_not_finite():

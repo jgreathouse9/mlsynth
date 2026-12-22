@@ -507,6 +507,25 @@ or a join would hold more than 16.8 million groups, the pass runs, and
 ``verbose=True`` names which priced each round. On 70 geos at :math:`Q=3` the
 root LP took 3.6 s with the join against 290 s with the passes.
 
+A join learns that it would hold too many groups by holding that many, so a
+threshold loose enough to pass most groups costs a walk before the pass
+starts. With ``verbose=True`` each join that collects the groups below a
+threshold (for the bound, a count, the cutoff or the survivors) logs one line
+per pair of trees as its walk of that pair
+ends: the pairs of nodes visited and those cut by their boxes, the pairs of
+sets compared and those within the line, the groups new and met before, and
+what kept the groups met: one bit for each group of the arm where that array
+is no larger than a hash set of the join's limit (arms of up to 108 geos at
+:math:`Q=3`), or the hash set and the slots it read past the first. A last
+line gives the groups kept,
+or says that the walk stopped at its limit and the pass answers. The counts
+are kept only with ``verbose=True``: they cost one to two percent of a short
+walk's time. Where a count
+already taken shows the groups past the limit, as the cutoff's counts do for
+its survivors, no walk starts, and the log says which count settled it. A
+pricing round's join logs no lines of its own; the round's line names which
+priced it.
+
 ``results.start_designs`` reports, for the arm (or the imposed stratum), the
 sets and their coordinates, the candidate groups, the nodes searched, which
 step found the design (``found_by``), POPMUSIC's starting cost and nodes where

@@ -27783,6 +27783,18 @@ timeout = 600.0
   replace = "PangeoCertifiedGapWarning, stacklevel=2)"
   models = "the certified-gap warning attributed to solve_streamed's own line once the body moved into _streamed, not to the caller's"
 
+  [[target.mutant]]
+  id = "the-search-does-not-pass-verbose-to-the-cutoff"
+  find = "    cut, count = cutoff_for(scorer, root, z_start, int(cap), verbose)\n"
+  replace = "    cut, count = cutoff_for(scorer, root, z_start, int(cap))\n"
+  models = "a verbose streamed solve whose cutoff stage logs no join"
+
+  [[target.mutant]]
+  id = "the-search-does-not-pass-verbose-to-the-survivors"
+  find = "    pool, sroot = survivors(scorer, root, threshold(root, cut) if count else -math.inf, verbose)\n"
+  replace = "    pool, sroot = survivors(scorer, root, threshold(root, cut) if count else -math.inf)\n"
+  models = "a verbose streamed solve whose survivors' collection logs no join"
+
 [[target]]
 name = "pangeo-popmusic-survivors"
 module-path = "mlsynth/utils/pangeo_helpers/popmusic.py"
@@ -39200,7 +39212,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-join-repeats-a-group"
-  find = "                        if tab[h] == pl:             # met before, through another split\n"
+  find = "                        if met:                      # met before, through another split\n"
   replace = "                        if False:\n"
   models = "a group held once per split within the line that reaches it, not once"
 
@@ -39284,7 +39296,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-limit-counts-the-splits"
-  find = "                        if tab[h] == pl:             # met before, through another split\n"
+  find = "                        if met:                      # met before, through another split\n"
   replace = "                        if False:\n"
   models = "each split that passes held as its own group, so the limit counts split pairs and a collection whose groups fit it goes to the pass"
 
@@ -39308,8 +39320,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-grown-set-overwrites-a-taken-slot"
-  find = "                            h = _slot(pl, mask)\n                            while tab[h] >= 0:\n                                h = (h + 1) & mask\n"
-  replace = "                            h = _slot(pl, mask)\n"
+  find = "                                h = _slot(pl, mask)\n                                while tab[h] >= 0:\n                                    h = (h + 1) & mask\n                                    npr += 1\n"
+  replace = "                                h = _slot(pl, mask)\n"
   models = "the place met at a growth written to its first slot in the grown set, over a place already held there"
 
   [[target.mutant]]
@@ -39320,15 +39332,429 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "collect-drops-its-limit"
-  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit)\n"
-  replace = "    got = _join_all(geo, W, Wn, od, th, marg, JOIN_LIMIT)\n"
+  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit, report)\n"
+  replace = "    got = _join_all(geo, W, Wn, od, th, marg, JOIN_LIMIT, report)\n"
   models = "the collection's limit not passed on to the join, which then holds up to the module's limit whatever the caller asked"
 
   [[target.mutant]]
   id = "the-walk-runs-past-its-limit"
-  find = "                        if nout == limit:\n                            return limit + 1, oi, op, oq, tab\n"
-  replace = "                        if False:\n                            return limit + 1, oi, op, oq, tab\n"
+  find = "                        if nout == limit:\n                            if work is not None:\n                                _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
+  replace = "                        if False:\n                            if work is not None:\n                                _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
   models = "the walk going on past the first group over the limit, so a join that cannot answer costs its whole walk"
+
+  [[target.mutant]]
+  id = "the-slot-keeps-consecutive-places-in-consecutive-slots"
+  find = "    h = np.uint64(key)\n    h = np.multiply(h ^ (h >> np.uint64(30)), np.uint64(0xBF58476D1CE4E5B9))\n    h = np.multiply(h ^ (h >> np.uint64(27)), np.uint64(0x94D049BB133111EB))\n    h = h ^ (h >> np.uint64(31))\n    return np.int64(h & np.uint64(mask))\n"
+  replace = "    h = key ^ (key >> 31)\n    h = h ^ (h >> 15)\n    return h & mask\n"
+  models = "the hash set's slot as the place's low bits with the high ones folded in: runs of consecutive places a table size apart fill one block of slots, and a lookup reads to the end of it (988 slots a lookup on a 30-market arm with every group within the line)"
+
+  [[target.mutant]]
+  id = "the-slot-cuts-the-place-to-the-tables-bits-before-it-mixes"
+  find = "    h = np.uint64(key)\n"
+  replace = "    h = np.uint64(key) & np.uint64(mask)\n"
+  models = "the mask applied before the mix, so places that share their low bits share a first slot at any distance"
+
+  [[target.mutant]]
+  id = "a-walk-counts-pairs-that-share-a-market-as-compared"
+  find = "                    if _overlap(masks, p, q):\n                        continue\n                    ncmp += 1\n"
+  replace = "                    ncmp += 1\n                    if _overlap(masks, p, q):\n                        continue\n"
+  models = "the set pairs compared counted before the overlap test, so the walk's line reports distances it never began"
+
+  [[target.mutant]]
+  id = "a-walk-does-not-count-its-pairs-within-the-line"
+  find = "                        nin += 1\n"
+  replace = "                        nin += 0\n"
+  models = "the set pairs within the line not counted, so a walk's line cannot show how many lookups its hash set served"
+
+  [[target.mutant]]
+  id = "a-walk-does-not-count-the-groups-it-met-before"
+  find = "                            nrep += 1\n"
+  replace = "                            nrep += 0\n"
+  models = "the groups met again through another split not counted, so within the line no longer splits into new and met before"
+
+  [[target.mutant]]
+  id = "a-lookups-reads-past-its-first-slot-are-not-counted"
+  find = "                                h = (h + 1) & mask\n                                npr += 1\n                            met = tab[h] == pl\n"
+  replace = "                                h = (h + 1) & mask\n                            met = tab[h] == pl\n"
+  models = "the slots a lookup reads past its first not counted: the count that shows a hash set whose places pile up"
+
+  [[target.mutant]]
+  id = "the-placing-after-a-growth-is-not-counted"
+  find = "                                    h = (h + 1) & mask\n                                    npr += 1\n"
+  replace = "                                    h = (h + 1) & mask\n"
+  models = "the slots read when a group is placed again after the buffers grow left out of the walk's count"
+
+  [[target.mutant]]
+  id = "a-walk-does-not-count-the-node-pairs-its-boxes-cut"
+  find = "            ncut += 1\n            continue\n"
+  replace = "            ncut += 0\n            continue\n"
+  models = "the node pairs cut by their boxes not counted, so the line cannot show whether the box test prunes at this threshold"
+
+  [[target.mutant]]
+  id = "a-walk-does-not-count-its-node-pairs"
+  find = "        npairs += 1\n"
+  replace = "        npairs += 0\n"
+  models = "the node pairs popped not counted"
+
+  [[target.mutant]]
+  id = "a-walk-that-stops-reports-no-work"
+  find = "                            if work is not None:\n                                _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
+  replace = "                            return limit + 1, oi, op, oq, tab\n"
+  models = "the walk that stops past its limit returning without its counts: the walk whose cost needed explaining reports none"
+
+  [[target.mutant]]
+  id = "a-walk-that-ends-reports-no-work"
+  find = "    if work is not None:\n        _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n    return nout, oi, op, oq, tab\n"
+  replace = "    return nout, oi, op, oq, tab\n"
+  models = "the walk that runs to its end returning without its counts, so every tree pair's line reads zero"
+
+  [[target.mutant]]
+  id = "the-test-on-the-work-array-is-inverted"
+  find = "    if work is not None:\n        _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n    return nout, oi, op, oq, tab\n"
+  replace = "    if work is None:\n        _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n    return nout, oi, op, oq, tab\n"
+  models = "the tally asked of the walk given no array and withheld from the one given one"
+
+  [[target.mutant]]
+  id = "the-tally-swaps-within-and-met-before"
+  find = "    work[3] += nin\n    work[4] += nrep\n"
+  replace = "    work[3] += nrep\n    work[4] += nin\n"
+  models = "the counts written in another order than WORK names them"
+
+  [[target.mutant]]
+  id = "the-tally-swaps-node-pairs-and-cut"
+  find = "    work[0] += npairs\n    work[1] += ncut\n"
+  replace = "    work[0] += ncut\n    work[1] += npairs\n"
+  models = "the node pairs and those cut written in each other's place"
+
+  [[target.mutant]]
+  id = "the-tally-leaves-out-the-slots-read"
+  find = "    work[5] += npr\n"
+  replace = "    work[5] += 0\n"
+  models = "the slots read left out of the tally"
+
+  [[target.mutant]]
+  id = "a-tree-pairs-new-groups-reported-as-all-it-holds"
+  find = "held - int(before), held, bool(nout > limit),\n"
+  replace = "held, held, bool(nout > limit),\n"
+  models = "a tree pair's new groups reported as every group held so far"
+
+  [[target.mutant]]
+  id = "a-stopped-walk-reports-a-group-it-does-not-hold"
+  find = "                held = min(int(nout), limit)\n"
+  replace = "                held = int(nout)\n"
+  models = "the walk that stops reporting limit + 1 groups held, the kernel's stop signal, where it holds limit"
+
+  [[target.mutant]]
+  id = "a-stopped-walk-is-not-marked"
+  find = "held - int(before), held, bool(nout > limit),\n"
+  replace = "held - int(before), held, False,\n"
+  models = "the tree pair in which the walk stopped reported as one that ran to its end"
+
+  [[target.mutant]]
+  id = "a-stopped-walk-is-not-reported"
+  find = "            if report is not None:\n                held = min(int(nout), limit)\n"
+  replace = "            if report is not None and nout <= limit:\n                held = min(int(nout), limit)\n"
+  models = "the tree pair in which the walk stopped left out of the report: the log ends before the walk that mattered"
+
+  [[target.mutant]]
+  id = "both-trees-reported-at-the-first-ones-size"
+  find = "for t in (a, b))\n"
+  replace = "for t in (a, a))\n"
+  models = "a tree pair's line naming the first tree's set size twice"
+
+  [[target.mutant]]
+  id = "a-tree-pairs-counts-carried-into-the-next"
+  find = "            work = np.zeros(len(WORK), np.int64) if report is not None else None\n            before, t0 = nout, time.perf_counter()\n"
+  replace = "            work = (np.zeros(len(WORK), np.int64) if a == b == 0 else work) if report is not None else None\n            before, t0 = nout, time.perf_counter()\n"
+  models = "one work array for the whole walk, so each tree pair's line reports the walk so far, not its own"
+
+  [[target.mutant]]
+  id = "a-walk-nobody-asked-to-report-keeps-its-counts"
+  find = "            work = np.zeros(len(WORK), np.int64) if report is not None else None\n"
+  replace = "            work = np.zeros(len(WORK), np.int64)\n"
+  models = "every walk counting, asked or not: a silent collection pays for counts nobody reads (1.01 to 1.02 of a short walk's seconds on a 60-market arm, against 1.00 to 1.01 without)"
+
+  [[target.mutant]]
+  id = "a-walk-asked-to-report-is-given-no-work-array"
+  find = "            work = np.zeros(len(WORK), np.int64) if report is not None else None\n"
+  replace = "            work = np.zeros(len(WORK), np.int64) if report is None else None\n"
+  models = "the work array handed to the walks nobody reports and withheld from those reported"
+
+  [[target.mutant]]
+  id = "the-tree-pairs-lines-are-not-logged"
+  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit, report)\n"
+  replace = "    got = _join_all(geo, W, Wn, od, th, marg, limit, None)\n"
+  models = "a verbose collection that logs its answer and none of the walks behind it"
+
+  [[target.mutant]]
+  id = "a-silent-collection-logs-its-walk"
+  find = "    report = None\n    if verbose:\n        _ensure_handler()\n"
+  replace = "    report = None\n    if True:\n        _ensure_handler()\n"
+  models = "the walk's lines emitted with verbose off"
+
+  [[target.mutant]]
+  id = "a-give-up-logs-no-answer"
+  find = "        if verbose:\n            logger.info(\"set join: more than %d groups"
+  replace = "        if False:\n            logger.info(\"set join: more than %d groups"
+  models = "a join past its limit ending its log without saying it stopped and that the pass answers"
+
+  [[target.mutant]]
+  id = "an-answer-is-not-logged"
+  find = "    if verbose:\n        logger.info(\"set join: %d groups at or below threshold"
+  replace = "    if False:\n        logger.info(\"set join: %d groups at or below threshold"
+  models = "a join that answers ending its log without its answer"
+
+  [[target.mutant]]
+  id = "the-answer-line-counts-the-groups-within-the-line"
+  find = "int(np.count_nonzero(keep)),\n                    float(thr), time.perf_counter() - t0)\n"
+  replace = "int(keep.size),\n                    float(thr), time.perf_counter() - t0)\n"
+  models = "the answer line reporting the groups the walk held, some of which the pass's reduced cost drops, as the groups kept"
+
+  [[target.mutant]]
+  id = "the-bounds-sums-do-not-pass-verbose-on"
+  find = "    got = collect(geo, scorer, pi, sigma, 0.0, limit, verbose)\n"
+  replace = "    got = collect(geo, scorer, pi, sigma, 0.0, limit)\n"
+  models = "the root LP's bound query not logging its walk when the root is verbose"
+
+  [[target.mutant]]
+  id = "verbose-leaves-a-logger-with-no-level-as-it-was"
+  find = "    if logger.level == logging.NOTSET or logger.level > logging.INFO:\n"
+  replace = "    if logger.level > logging.INFO:\n"
+  models = "a logger with no level left unset, so with the root logger at WARNING the lines asked for do not appear"
+
+  [[target.mutant]]
+  id = "verbose-leaves-a-logger-above-info-as-it-was"
+  find = "    if logger.level == logging.NOTSET or logger.level > logging.INFO:\n"
+  replace = "    if logger.level == logging.NOTSET:\n"
+  models = "a logger set above INFO left there, so the lines asked for are filtered out"
+
+  [[target.mutant]]
+  id = "verbose-does-not-ready-the-logger"
+  find = "        _ensure_handler()\n        t0 = time.perf_counter()\n"
+  replace = "        t0 = time.perf_counter()\n"
+  models = "a verbose collection that never sets its logger's level, so its lines are dropped unless the caller configured logging"
+
+  [[target.mutant]]
+  id = "a-place-kept-in-the-word-of-its-neighbours"
+  find = "                            word = pl >> 6\n"
+  replace = "                            word = pl >> 7\n"
+  models = "a place's bit kept in a word shared by 128 places, so two places 64 apart have one bit and the second group is taken as met before and lost"
+
+  [[target.mutant]]
+  id = "a-places-bit-chosen-by-five-bits-of-its-place"
+  find = "bit = np.uint64(1) << np.uint64(pl & 63)\n"
+  replace = "bit = np.uint64(1) << np.uint64(pl & 31)\n"
+  models = "a place's bit chosen by five bits of its place, so two places 32 apart in a word have one bit and the second group is lost"
+
+  [[target.mutant]]
+  id = "any-place-met-in-a-word-stands-for-all-of-it"
+  find = "                            met = (bits[word] & bit) != 0\n"
+  replace = "                            met = bits[word] != 0\n"
+  models = "a place taken as met before as soon as any place of its word was met, so up to 63 groups of a word are lost"
+
+  [[target.mutant]]
+  id = "a-new-place-written-over-its-word"
+  find = "                            bits[word] |= bit\n"
+  replace = "                            bits[word] = bit\n"
+  models = "a new place's bit written over its word, so the other places met in the word are forgotten and a group met again through another split is held twice"
+
+  [[target.mutant]]
+  id = "a-held-group-is-never-marked"
+  find = "                            bits[word] |= bit\n"
+  replace = "                            bits[word] |= np.uint64(0)\n"
+  models = "no bit set for a held group, so each split within the line holds its group again and the limit counts splits"
+
+  [[target.mutant]]
+  id = "the-clear-reads-the-wrong-word"
+  find = "        bits[places[i] >> 6] = 0\n"
+  replace = "        bits[places[i] >> 7] = 0\n"
+  models = "a walk's bits cleared in the wrong words, so the next walk on the geometry takes groups as met before that it never met"
+
+  [[target.mutant]]
+  id = "the-clear-skips-the-last-place"
+  find = "    for i in range(places.size):\n        bits[places[i] >> 6] = 0\n"
+  replace = "    for i in range(places.size - 1):\n        bits[places[i] >> 6] = 0\n"
+  models = "the word of the last place a walk held left set when the array is handed back"
+
+  [[target.mutant]]
+  id = "a-walk-that-ended-leaves-its-bits-set"
+  find = "    if bits is not None:\n        _clear(bits, places)\n"
+  replace = "    if False:\n        _clear(bits, places)\n"
+  models = "the bit array handed back with a walk's bits set, so the next walk on the geometry loses every group this one held"
+
+  [[target.mutant]]
+  id = "a-walk-that-stopped-leaves-its-bits-set"
+  find = "                if bits is not None:\n                    bits.fill(0)\n"
+  replace = "                if False:\n                    bits.fill(0)\n"
+  models = "the bit array handed back with bits set after a walk that stopped past its limit: the next walk, usually the same collection at a tighter line, loses the groups the stopped one had met"
+
+  [[target.mutant]]
+  id = "the-bit-array-is-never-given-back"
+  find = "    finally:\n        if bits is not None:\n            _return(geo, clear)\n"
+  replace = "    finally:\n        if False:\n            _return(geo, clear)\n"
+  models = "the geometry's bit array lent to its first walk and never given back, so every later walk keeps a hash set"
+
+  [[target.mutant]]
+  id = "the-bit-array-stays-lent-after-a-walk-that-raised"
+  find = "    else:\n        geo._bits = None\n    geo._walking.release()\n"
+  replace = "    else:\n        geo._bits = None\n    if clear:\n        geo._walking.release()\n"
+  models = "the lock given back only by a walk that ended: after one that raised, every later walk on the geometry keeps a hash set"
+
+  [[target.mutant]]
+  id = "a-walk-that-raised-leaves-its-bits-to-the-next"
+  find = "    clear = False\n    try:\n"
+  replace = "    clear = True\n    try:\n"
+  models = "a walk that did not end handed back as clear: the array kept, unmarked, with bits set that no list names, so the next walk on the geometry takes those groups as met before and loses them"
+
+  [[target.mutant]]
+  id = "a-walk-inside-another-shares-its-bits"
+  find = "        self._bits: Optional[np.ndarray] = None\n        self._walking = threading.Lock()\n"
+  replace = "        self._bits: Optional[np.ndarray] = None\n        self._walking = threading.RLock()\n"
+  models = "the array's lock taken again by a walk begun on the same thread while another holds it: the inner walk finds the array marked, lets go of it and allocates a second one, where one array serves one walk and the walk inside keeps a hash set"
+
+  [[target.mutant]]
+  id = "a-restored-geometry-has-no-lock"
+  find = "        self.__dict__.update(state)\n        self._walking = threading.Lock()\n"
+  replace = "        self.__dict__.update(state)\n"
+  models = "an unpickled or copied geometry without the lock its walks take, so its first walk raises"
+
+  [[target.mutant]]
+  id = "a-copied-geometry-carries-the-bit-array"
+  find = "        state[\"_bits\"] = None\n"
+  replace = "        state[\"_bits\"] = self._bits\n"
+  models = "the walks' scratch array written with every pickle and copied with every deep copy of a geometry: 78 MB at 89 markets"
+
+  [[target.mutant]]
+  id = "one-bit-a-place-refused-at-the-hash-sets-own-size"
+  find = "    return places <= SET_BITS * max(int(limit), _first_cap())\n"
+  replace = "    return places < SET_BITS * max(int(limit), _first_cap())\n"
+  models = "one bit a place refused where the bit array is exactly the hash set's size"
+
+  [[target.mutant]]
+  id = "the-fit-forgets-the-first-buffers"
+  find = "    return places <= SET_BITS * max(int(limit), _first_cap())\n"
+  replace = "    return places <= SET_BITS * int(limit)\n"
+  models = "the fit measured against the limit alone, so a walk with a small limit keeps a hash set on an arm whose bit array is smaller than that set's first table"
+
+  [[target.mutant]]
+  id = "a-bit-array-twice-the-hash-set"
+  find = "SET_BITS = 128\n"
+  replace = "SET_BITS = 256\n"
+  models = "one bit a place kept up to twice the hash set's memory at the limit: 537 MB at the default limit"
+
+  [[target.mutant]]
+  id = "a-hash-set-kept-where-the-bit-array-is-smaller"
+  find = "SET_BITS = 128\n"
+  replace = "SET_BITS = 64\n"
+  models = "a hash set kept on arms whose bit array is half its size or more: the arms of 86 to 108 markets in halves of three"
+
+  [[target.mutant]]
+  id = "one-bit-a-place-whatever-the-arms-size"
+  find = "    if not _one_bit_fits(geo.places, limit) or not geo._walking.acquire(blocking=False):\n"
+  replace = "    if not geo._walking.acquire(blocking=False):\n"
+  models = "a bit for every place of any arm, 481 MB at 120 markets in halves of three, where a walk's hash set is a fraction of it"
+
+  [[target.mutant]]
+  id = "the-arms-places-miss-its-largest-groups"
+  find = "for k in range(2, min(2 * self.Q, self.n) + 1))\n"
+  replace = "for k in range(2, min(2 * self.Q, self.n)))\n"
+  models = "an arm's places counted without its largest groups, so the bit array is too short for their places"
+
+  [[target.mutant]]
+  id = "the-bit-array-is-a-word-short"
+  find = "            bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)\n"
+  replace = "            bits = geo._bits = np.zeros(geo.places >> 6, np.uint64)\n"
+  models = "the bit array without its last, partly used word, so the enumeration's last places are read and written past its end"
+
+  [[target.mutant]]
+  id = "a-new-bit-array-for-every-walk"
+  find = "        if bits is None or geo._lent:\n"
+  replace = "        if True:\n"
+  models = "an array allocated and zeroed for every walk, not kept on the geometry: 15 ms of a 0.34 s walk on an 89-market arm"
+
+  [[target.mutant]]
+  id = "a-bit-walk-reports-slots-it-never-read"
+  find = "                if bits is not None:\n                    counts[WORK.index(\"probes\")] = None\n"
+  replace = "                if False:\n                    counts[WORK.index(\"probes\")] = None\n"
+  models = "a walk that kept one bit a place reporting 0 slots read past the first, which reads as a hash set no two places shared a slot of"
+
+  [[target.mutant]]
+  id = "the-line-names-the-structure-the-walk-did-not-keep"
+  find = "    kept = \"one bit a place\" if w.probes is None else"
+  replace = "    kept = \"one bit a place\" if w.probes is not None else"
+  models = "a tree pair's log line saying one bit a place for a hash set's walk and a slot count for a bit walk"
+
+  [[target.mutant]]
+  id = "a-walk-with-one-bit-a-place-also-builds-a-hash-set"
+  find = "    tab = None if bits is not None else np.full(2 * cap, -1, np.int64)\n"
+  replace = "    tab = np.full(2 * cap, -1, np.int64)\n"
+  models = "a hash set allocated beside the bit array and never read"
+
+  [[target.mutant]]
+  id = "a-release-keeps-the-bit-array"
+  find = "        walk does not.\"\"\"\n        self._bits = None\n"
+  replace = "        walk does not.\"\"\"\n        self._bits = self._bits\n"
+  models = "a release that lets go of nothing, so the bit array stays allocated through the pool and the search: 78 MB at 89 markets, up to 268 MB at the default limit"
+
+  [[target.mutant]]
+  id = "a-borrower-reads-its-array-back-from-the-geometry"
+  find = "        geo._lent = True\n        return bits\n"
+  replace = "        geo._lent = True\n        return geo._bits\n"
+  models = "the borrowed array read back from the geometry after it is stored: a release from another thread in between hands the walk None with the lock taken, so the walk keeps a hash set and the lock is never given back"
+
+[[target.mutant]]
+  id = "a-marked-array-is-lent-again"
+  find = "        if bits is None or geo._lent:\n"
+  replace = "        if bits is None:\n"
+  models = "the mark not read when an array is borrowed: one whose walk never handed it back clear is lent again, with bits set that no list names, and the next walk takes those groups as met before and loses them"
+
+[[target.mutant]]
+  id = "an-array-is-lent-unmarked"
+  find = "        geo._lent = True\n        return bits\n"
+  replace = "        geo._lent = False\n        return bits\n"
+  models = "an array lent without its mark: where its walk's hand-back never runs, nothing says it holds bits, and it is lent again as clear"
+
+[[target.mutant]]
+  id = "a-walk-that-ended-leaves-its-array-marked"
+  find = "    if clear:\n        geo._lent = False\n"
+  replace = "    if clear:\n        geo._lent = True\n"
+  models = "the mark left on an array handed back clear, so every walk allocates and zeroes a new one: 15 ms of a 0.34 s walk on an 89-market arm"
+
+[[target.mutant]]
+  id = "a-walk-that-ended-hands-its-array-back-as-not-clear"
+  find = "        clear = True\n        return got\n"
+  replace = "        clear = False\n        return got\n"
+  models = "every walk's array let go of as it ends, the ones left clear included, and a new one allocated and zeroed for the next walk"
+
+[[target.mutant]]
+  id = "an-array-with-bits-set-stays-on-the-geometry"
+  find = "    else:\n        geo._bits = None\n    geo._walking.release()\n"
+  replace = "    else:\n        geo._bits = geo._bits\n    geo._walking.release()\n"
+  models = "the array of a walk that did not end kept on the geometry until the next walk borrows: its memory (78 MB at 89 markets, up to 268 MB) held through whatever follows the failure"
+
+[[target.mutant]]
+  id = "a-marked-array-is-held-while-its-successor-is-made"
+  find = "            geo._bits = None\n            bits = geo._bits = np.zeros("
+  replace = "            bits = geo._bits = np.zeros("
+  models = "the marked array still held while the next is allocated: two arrays at once (up to 536 MB at the default limit), and the old one kept where the new one cannot be made"
+
+[[target.mutant]]
+  id = "a-borrowing-that-fails-keeps-the-lock"
+  find = "    except BaseException as error:\n        geo._walking.release()\n"
+  replace = "    except BaseException as error:\n        geo._lent = geo._lent\n"
+  models = "the lock kept by a borrowing whose array could not be made, so every later walk on the geometry keeps a hash set"
+
+[[target.mutant]]
+  id = "no-room-for-the-bit-array-stops-the-walk"
+  find = "        if isinstance(error, MemoryError):\n            return None\n        raise\n"
+  replace = "        raise\n"
+  models = "a walk that raises MemoryError where its bit array cannot be allocated, though a hash set, which grows with the groups held, would have served it"
+
+[[target.mutant]]
+  id = "a-borrowing-that-fails-is-taken-for-no-room"
+  find = "        if isinstance(error, MemoryError):\n"
+  replace = "        if isinstance(error, BaseException):\n"
+  models = "any failure while the array is made, an interruption included, swallowed as if memory had run out, the walk going on with a hash set"
 
 [[target]]
 name = "pangeo-set-join-streamed"
@@ -39371,6 +39797,96 @@ timeout = 900.0
   find = "        if mode == 1 or cmax is not None:\n"
   replace = "        if mode == 1:\n"
   models = "the seed's pass run over every group where the join and the closed form for the largest cost answer it"
+
+  [[target.mutant]]
+  id = "a-count-past-the-limit-does-not-spare-the-walk"
+  find = "    past = _past_limit(scorer, root, thr)\n    if past is not None:\n"
+  replace = "    past = _past_limit(scorer, root, thr)\n    if False:\n"
+  models = "the join walked at a threshold whose survivors a count already put past its limit: the walk the survivors' collection made after the cutoff's counts"
+
+  [[target.mutant]]
+  id = "a-count-above-the-threshold-spares-the-walk"
+  find = "if e <= float(thr) and c > set_join.JOIN_LIMIT]"
+  replace = "if e >= float(thr) and c > set_join.JOIN_LIMIT]"
+  models = "a count at a higher threshold read as a bound at a lower one, so a join that would answer is not asked"
+
+  [[target.mutant]]
+  id = "a-count-at-the-limit-spares-the-walk"
+  find = "if e <= float(thr) and c > set_join.JOIN_LIMIT]"
+  replace = "if e <= float(thr) and c >= set_join.JOIN_LIMIT]"
+  models = "a count equal to the join's limit read as past it"
+
+  [[target.mutant]]
+  id = "counts-at-other-duals-spare-the-walk"
+  find = "    if kept is None or kept[0] != (np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma)):\n        return None\n    past ="
+  replace = "    if kept is None:\n        return None\n    past ="
+  models = "counts kept at other duals read as counts at these"
+
+  [[target.mutant]]
+  id = "the-spared-walk-cites-the-highest-count"
+  find = "    return min(past) if past else None\n"
+  replace = "    return max(past) if past else None\n"
+  models = "the log line of a spared walk citing another count than the lowest threshold that settles it"
+
+  [[target.mutant]]
+  id = "a-spared-walk-logs-when-silent"
+  find = "        if verbose:\n            logger.info(\"set join: not walked"
+  replace = "        if True:\n            logger.info(\"set join: not walked"
+  models = "the spared walk's line emitted with verbose off"
+
+  [[target.mutant]]
+  id = "a-spared-walk-logs-nothing"
+  find = "        if verbose:\n            logger.info(\"set join: not walked"
+  replace = "        if False:\n            logger.info(\"set join: not walked"
+  models = "a verbose run that says nothing where a count spared the join's walk, so the log shows a pass with no reason"
+
+  [[target.mutant]]
+  id = "the-collection-does-not-pass-verbose-on"
+  find = "    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr, verbose=verbose)\n"
+  replace = "    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr)\n"
+  models = "the join's walk not logged for the streamed path's counts and survivors"
+
+  [[target.mutant]]
+  id = "the-bound-does-not-pass-verbose-on"
+  find = "        got = set_join.bound_terms(geo, scorer, pi, sigma, verbose=verbose)\n"
+  replace = "        got = set_join.bound_terms(geo, scorer, pi, sigma)\n"
+  models = "the join's walk not logged for the root LP's bound"
+
+  [[target.mutant]]
+  id = "the-roots-rounds-do-not-pass-verbose-on"
+  find = "    s2, sabs, total = _negative_sums(scorer, pi, sigma, verbose)\n"
+  replace = "    s2, sabs, total = _negative_sums(scorer, pi, sigma)\n"
+  models = "a verbose root LP whose bound queries stay silent"
+
+  [[target.mutant]]
+  id = "the-count-does-not-pass-verbose-on"
+  find = "        got = _joined(scorer, root, thr, verbose)\n        if got is not None:\n            return int(got[0].shape[0])\n"
+  replace = "        got = _joined(scorer, root, thr)\n        if got is not None:\n            return int(got[0].shape[0])\n"
+  models = "a verbose count whose join stays silent"
+
+  [[target.mutant]]
+  id = "the-cutoff-does-not-pass-verbose-on"
+  find = "    count = count_at(scorer, root, threshold(root, z), verbose)\n"
+  replace = "    count = count_at(scorer, root, threshold(root, z))\n"
+  models = "a verbose cutoff whose count stays silent"
+
+  [[target.mutant]]
+  id = "the-survivors-do-not-pass-verbose-on"
+  find = "        got = _joined(scorer, root, thr, verbose)\n    if geo is not None:\n        geo.release()\n"
+  replace = "        got = _joined(scorer, root, thr)\n    if geo is not None:\n        geo.release()\n"
+  models = "verbose survivors whose join stays silent"
+
+  [[target.mutant]]
+  id = "the-survivors-keep-the-bit-array-through-the-search"
+  find = "    if geo is not None:\n        geo.release()\n"
+  replace = "    if geo is not None:\n        geo.release\n"
+  models = "the survivors' stage naming the release and not calling it, so the join's bit array stays allocated through the pool and the search"
+
+  [[target.mutant]]
+  id = "the-survivors-give-the-bit-array-back-only-where-the-join-answered"
+  find = "    if geo is not None:\n        geo.release()\n"
+  replace = "    if geo is not None and got is not None:\n        geo.release()\n"
+  models = "the bit array kept where the pass collects the survivors (the join past its limit), which is where the pool is largest"
 
 [[target]]
 name = "pangeo-oddset"

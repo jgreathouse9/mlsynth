@@ -26,8 +26,12 @@ they fit (:func:`cutoff_for`); the bound then reads U where the survivors' searc
 Where a group's cost is the least distance between its halves' plain mean rows (:func:`.set_join.applies`), the
 passes of steps 1 and 2 are answered by the set join (:mod:`.set_join`): a range join over the sets of 1 to Q
 markets finds the few groups a pass keeps, and the pass's own kernel scores each of them, so every result is the
-pass's to the last bit. Elsewhere, and where a join would hold too many candidates, the pass runs.
-:attr:`Scorer.join_counts` counts which answered.
+pass's to the last bit. Elsewhere, and where a join would hold too many candidates, the pass runs; a join is not
+started where a count already taken at the same duals shows its collection past the join's limit
+(:func:`_past_limit`). :attr:`Scorer.join_counts` counts which answered. With ``verbose`` each collection the join
+makes (the bound's, a count's, the cutoff's, the survivors') logs its walk, one line a tree pair
+(:func:`.set_join.collect`); a pricing round's join logs nothing of its own, and its round's line says which
+priced.
 """
 from __future__ import annotations
 
@@ -225,12 +229,13 @@ def _priced(scorer: Scorer, mode: int, pi, sigma: float, scale: float = 1.0, kee
     return rows, (cmax if mode == 0 else None), scorer._answered(False)
 
 
-def _negative_sums(scorer: Scorer, pi, sigma: float):
+def _negative_sums(scorer: Scorer, pi, sigma: float, verbose: bool = False):
     """The bound pass's sums of the negative rigorous reduced costs and of their magnitudes, in enumeration order,
-    and the groups enumerated: from the set join where it answers (:func:`.set_join.bound_terms`), else the pass."""
+    and the groups enumerated: from the set join where it answers (:func:`.set_join.bound_terms`, which logs its
+    walk when ``verbose``), else the pass."""
     geo = scorer.join()
     if geo is not None:
-        got = set_join.bound_terms(geo, scorer, pi, sigma)
+        got = set_join.bound_terms(geo, scorer, pi, sigma, verbose=verbose)
         if got is not None:
             scorer._answered(True)
             return got[0], got[1], scorer.groups
@@ -239,18 +244,42 @@ def _negative_sums(scorer: Scorer, pi, sigma: float):
     return s2, sabs, total
 
 
-def _joined(scorer: Scorer, root: RootLP, thr: float):
+def _past_limit(scorer: Scorer, root: RootLP, thr: float) -> Optional[Tuple[float, int]]:
+    """The count kept at ``root``'s duals that shows the collection at ``thr`` past the join's limit
+    (:data:`.set_join.JOIN_LIMIT`): the lowest threshold at or below ``thr`` counted above the limit, with its
+    count; None when no count kept shows it. The groups at or below a threshold are among those at or below any
+    higher one, and the join holds every group it returns, so at such a threshold it walks to its limit and returns
+    nothing."""
+    kept = scorer._counted
+    if kept is None or kept[0] != (np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma)):
+        return None
+    past = [(e, c) for e, c in kept[1].items() if e <= float(thr) and c > set_join.JOIN_LIMIT]
+    return min(past) if past else None
+
+
+def _joined(scorer: Scorer, root: RootLP, thr: float, verbose: bool = False):
     """The groups of rigorous reduced cost at most ``thr`` at ``root``'s duals, from the set join
     (:func:`.set_join.collect`), kept for the next query at the same duals and threshold (a count and then the
     collection join once); None where the pass runs. A join past its limit is kept too, as None, so the queries
-    after it at the same duals and threshold go to the pass without joining again."""
+    after it at the same duals and threshold go to the pass without joining again. Where a count already taken at
+    these duals shows the collection past the join's limit (:func:`_past_limit`: the cutoff's counts, when the
+    survivors are collected), the join is not walked at all. ``verbose`` logs each walk the join makes (one line a
+    tree pair, through :mod:`.set_join`'s logger) and each walk a count spared; a query answered from what was kept
+    walks nothing and logs nothing."""
     geo = scorer.join()
     if geo is None:
         return None
     key = (np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma), float(thr))
     if scorer._collected is not None and scorer._collected[0] == key:
         return scorer._collected[1]
-    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr)
+    past = _past_limit(scorer, root, thr)
+    if past is not None:
+        if verbose:
+            logger.info("set join: not walked at threshold %.10g, %d groups counted at or below threshold %.10g, "
+                        "more than its limit of %d: the pass answers", float(thr), past[1], past[0],
+                        set_join.JOIN_LIMIT)
+        return None
+    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr, verbose=verbose)
     scorer._collected = (key, got)
     if got is None:
         return None
@@ -314,7 +343,7 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
             break
         rows |= new
     pi, sigma = pi / scale, max(sigma / scale, 0.0)
-    s2, sabs, total = _negative_sums(scorer, pi, sigma)
+    s2, sabs, total = _negative_sums(scorer, pi, sigma, verbose)
     e2 = (_gamma(max(total, 1)) * sabs + columns._ETA) * (1.0 + _gamma(max(total, 1))) + columns._ETA
     s1 = math.fsum(float(x) for x in pi)
     L = _down(Fraction(s1) - abs(Fraction(s1)) * Fraction(columns._U) + Fraction(sigma) * k + Fraction(s2)
@@ -343,13 +372,13 @@ def _counts(scorer: Scorer, root: RootLP) -> dict:
     return scorer._counted[1]
 
 
-def count_at(scorer: Scorer, root: RootLP, thr: float) -> int:
+def count_at(scorer: Scorer, root: RootLP, thr: float, verbose: bool = False) -> int:
     """The groups whose rigorous reduced cost at ``root``'s duals is at most ``thr``: the set join's collection
     (:func:`_joined`, kept for :func:`survivors` at the same threshold) where it answers, else a counting pass, kept
     for the next query at the same duals and threshold, so the survivors at the cutoff's threshold take the cutoff's
-    count."""
+    count. ``verbose`` logs the join's walk."""
     if thr != -math.inf:
-        got = _joined(scorer, root, thr)
+        got = _joined(scorer, root, thr, verbose)
         if got is not None:
             return int(got[0].shape[0])
     found = _counts(scorer, root)
@@ -365,20 +394,22 @@ def _counts_at(rcs: np.ndarray, edges: np.ndarray) -> np.ndarray:
     return np.searchsorted(np.sort(np.asarray(rcs, dtype=float)), np.asarray(edges, dtype=float), side="right")
 
 
-def cutoff_for(scorer: Scorer, root: RootLP, z, cap: int) -> Tuple[Fraction, int]:
+def cutoff_for(scorer: Scorer, root: RootLP, z, cap: int, verbose: bool = False) -> Tuple[Fraction, int]:
     """The cutoff and its survivors: ``z`` when at most ``cap`` groups survive it, else the largest of
     ``CUTOFF_STEPS`` evenly spaced cutoffs between L and ``z`` whose survivors fit, found in one pass. When none fits,
-    ``(L, 0)``: no design costs less than L, so an empty pool and the bound L lose nothing."""
+    ``(L, 0)``: no design costs less than L, so an empty pool and the bound L lose nothing. ``verbose`` logs the
+    join's walk."""
     if isinstance(cap, bool) or not isinstance(cap, (int, np.integer)) or cap < 1:
         raise MlsynthConfigError(f"max_columns must be a positive integer; got {cap!r}.")
     z = Fraction(z)
     L = Fraction(root.bound)
-    count = count_at(scorer, root, threshold(root, z))
+    count = count_at(scorer, root, threshold(root, z), verbose)
     if count <= cap:
         return z, count
     cuts = [L + (z - L) * Fraction(j, CUTOFF_STEPS) for j in range(CUTOFF_STEPS + 1)]
     edges = np.array([threshold(root, c) for c in cuts])
     # Every edge is at most z's threshold, so the groups each counts are among those collected at it.
+    # The count above asked the join at this threshold, so this takes what it kept and walks nothing.
     got = _joined(scorer, root, threshold(root, z)) if threshold(root, z) != -math.inf else None
     if got is not None:
         counts = _counts_at(got[6], edges)
@@ -393,20 +424,25 @@ def cutoff_for(scorer: Scorer, root: RootLP, z, cap: int) -> Tuple[Fraction, int
     return cuts[j], int(counts[j])
 
 
-def survivors(scorer: Scorer, root: RootLP, thr: float) -> Tuple[ColumnPool, RootLP]:
+def survivors(scorer: Scorer, root: RootLP, thr: float, verbose: bool = False) -> Tuple[ColumnPool, RootLP]:
     """The groups whose rigorous reduced cost is at most ``thr``, as a pool (``complete`` False, ``full_rows`` their
-    rows of the complete pool) and the root restricted to them (its reduced costs theirs, its bound the arm's)."""
-    got = None
-    if scorer.join() is not None and thr == -math.inf:     # no group: nothing to join
+    rows of the complete pool) and the root restricted to them (its reduced costs theirs, its bound the arm's).
+    ``verbose`` logs the join's walk. This collection is a solve's last walk, so the stage gives back the join's
+    bit array (:meth:`.set_join.Geometry.release`): the pool built here and the search after it do not carry it."""
+    got, geo = None, scorer.join()
+    if geo is not None and thr == -math.inf:               # no group: nothing to join
         w = scorer.width
         got = (np.full((0, w), -1, np.int32), np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0, np.int32),
                np.zeros(0, np.int64), np.zeros(0))
     elif thr != -math.inf:
-        got = _joined(scorer, root, thr)
+        got = _joined(scorer, root, thr, verbose)
+    if geo is not None:
+        geo.release()
     if got is not None:
         members, cost, lo, up, side, full, rcs = got
         scorer._collected = None                              # the pool holds them now
     else:
+        # The join has just declined this threshold, so the count walks nothing and has nothing to log.
         size = 0 if thr == -math.inf else count_at(scorer, root, thr)
         members, cost, lo, up, side, full, rcs, out, _ = _collect(
             scorer.n, *scorer.args, np.asarray(root.pi, dtype=float), float(root.sigma), float(thr), scorer.gwidth,
@@ -558,9 +594,9 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
     _, _, start_up = scorer.score(start_groups)
     z_start = sum((Fraction(float(x)) for x in start_up), Fraction(0))
     L = Fraction(root.bound)
-    cut, count = cutoff_for(scorer, root, z_start, int(cap))
+    cut, count = cutoff_for(scorer, root, z_start, int(cap), verbose)
     t2 = time.perf_counter()
-    pool, sroot = survivors(scorer, root, threshold(root, cut) if count else -math.inf)
+    pool, sroot = survivors(scorer, root, threshold(root, cut) if count else -math.inf, verbose)
     if verbose:
         logger.info("survivors: %d of %d groups at cutoff %.10g (start design %.10g), %.1f s", len(pool),
                     scorer.groups, float(cut), float(z_start), time.perf_counter() - t2)
