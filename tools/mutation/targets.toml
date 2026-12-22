@@ -41135,3 +41135,33 @@ timeout = 900.0
   find = "    gr = _gamma(nc + n + nside + 1.0)"
   replace = "    gr = _gamma(nc + 1.0)"
   models = "the value's allowance sized for the columns' terms and not the rows': the safe value can sit above the exact Lagrangian by the rows' share of the rounding"
+
+[[target]]
+name = "pangeo-streamed-empty-bound"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_streamed.py -q -p no:cacheprovider -x -W ignore -k \"bound or no_survivor\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "survivors-searched-to-the-end-keep-the-roots-bound"
+  find = "        lower = cut if holds_none else L                  # every design has a group above the cutoff, or none known\n"
+  replace = "        lower = L                  # every design has a group above the cutoff, or none known\n"
+  models = "survivors that a finished search showed to hold no design still bound the arm by the root's L: the proof that every design costs more than the cutoff is made and thrown away"
+
+  [[target.mutant]]
+  id = "a-search-that-stopped-counts-as-proof-of-no-design"
+  find = "        holds_none = quick[\"search\"] == \"proved\" and not quick_rows.size\n"
+  replace = "        holds_none = not quick_rows.size\n"
+  models = "a quick search stopped at its node limit with no design in hand taken for a proof that the survivors hold none: the bound rises to a cutoff a design may lie below"
+
+  [[target.mutant]]
+  id = "no-survivor-design-always-bounds-at-the-cutoff"
+  find = "        lower = cut if holds_none else L                  # every design has a group above the cutoff, or none known\n"
+  replace = "        lower = cut                  # every design has a group above the cutoff, or none known\n"
+  models = "the cutoff as the bound whenever the survivors gave no design, whether or not anything searched them"
+
+  [[target.mutant]]
+  id = "the-survivors-hold-no-design-until-a-search-says-otherwise"
+  find = "    holds_none = False                                    # a finished search found no design among the survivors\n"
+  replace = "    holds_none = True                                    # a finished search found no design among the survivors\n"
+  models = "the flag set before any search: with the quick search off, survivors nobody looked at bound the arm at the cutoff"
