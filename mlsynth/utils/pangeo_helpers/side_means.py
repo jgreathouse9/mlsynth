@@ -65,18 +65,24 @@ exp(1.5 z), the largest 17.6 times the median), four windows are proved to hold 
 groups, gives a design 33.0% above the root bound where the optimum is 4.22% above it. So where
 :func:`.cover.start_design` reports ``widened`` above 0, POPMUSIC's passes run on its design over clusters of at most
 half the arm (``largest``), with the same budgets. On that arm the passes at 16 and 24 markets take the design to 4.62%
-above the bound in 0.9 s, and the fit that follows proves the optimum in 134 s where it took 597 s.
+above the bound in 1.5 s, and the fit that follows proves the optimum in 174 s where it took 595 s (one core, the two
+timed in turn).
 
-Why half the arm. POPMUSIC's passes at every size below the arm's reach that arm's optimum, in 10 s more, and the fit
-is then slower (181 s): past half the arm any two clusters share markets and one cluster's re-cover is most of the
-arm's problem, which the streamed proof that follows solves over the survivors with the arm's bound. On another arm
-of that panel (seed 2, exp(1.0 z)) the passes at 48 and 56 of the 60 markets took 93 s to lower the start from 9.5%
-to 8.1% above the bound, and the fit took 126 s in place of 77 s; with the passes ended at half the arm the start
-costs that arm 0.03 s. Over nine such arms of 52 and 60 markets the passes up to half the arm took 0.02 to 0.9 s.
-Three other remedies were measured and left out. A window balanced over the markets (each market's groups of least
-reduced cost) in place of the 4-fold growth gave better designs on some arms and none within the node cap on
-others, on arms of 52 to 89 markets. Trying each market's groups in order of reduced cost in the capped search gave
-worse designs on the arms tried. POPMUSIC on every start, widened or not, is the 13 to 25 s above.
+Why half the arm. Past half the arm any two clusters share markets, and one cluster's re-cover is most of the arm's
+problem, which the streamed proof that follows solves over the survivors with the arm's bound. On the arm above the
+passes at every size below the arm's reach the optimum for 9 s more, and the fit that follows is no faster: its
+stages cost by the count of survivors, which the last 0.4% of the bound lowers from 4.5 to 4.2 million. On another
+arm of that panel (seed 2, exp(1.0 z)) the passes above half the arm took 95.8 s to lower the start from 9.5% to
+8.1% above the bound, that arm's optimum, and the fit took 126 s where it took 77 s without them. Over nine such
+arms of 52 and 60 markets the passes up to half the arm took 0.05 to 0.12 s on eight, whose designs they left as
+found or lowered by 0.01% of the bound, and the 1.5 s above on the ninth; on three simulated arms of 89 markets
+they took 5 to 57 s and lowered the start by 2 to 10% of the bound. Three other remedies were measured and left
+out. A window balanced over the markets (the groups that rank first among their markets' groups by reduced cost,
+alone or joined to the window of least reduced cost) in place of the 4-fold growth gave a better design on some
+arms and none within the node cap on others, among them two of the three arms of 89 markets. Trying each market's
+groups in order of reduced cost in the capped search, in place of cost, gave a better design on two of the nine
+arms and a worse one on two, 107% above the bound on the arm above. POPMUSIC on every start, widened or not, is the
+13 to 25 s above.
 """
 
 from __future__ import annotations

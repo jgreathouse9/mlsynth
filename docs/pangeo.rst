@@ -493,8 +493,8 @@ with the arm's POPMUSIC budgets. On a simulated arm of 60 geos at :math:`Q=3`
 whose levels spread over a lognormal factor (the largest 17.6 times the
 median), four windows held no design and the fifth gave one 33.0% above the
 root bound, where the optimum is 4.22% above it. The passes took it to 4.62%
-above the bound in 0.9 s, and the search then proved the optimum in 134 s
-where it had taken 597 s. Passes over larger clusters are left to the search:
+above the bound in 1.5 s, and the search then proved the optimum in 174 s
+where it had taken 595 s. Passes over larger clusters are left to the search:
 past half the arm one cluster's problem is most of the arm's.
 
 Under ``objective="ss_res"`` with no covariates, no ``unit_weights`` other
