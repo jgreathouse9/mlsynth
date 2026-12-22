@@ -39622,7 +39622,7 @@ timeout = 900.0
   id = "a-copied-geometry-carries-the-bit-array"
   find = "        state[\"_bits\"] = None\n"
   replace = "        state[\"_bits\"] = self._bits\n"
-  models = "the walks' scratch array written with every pickle and copied with every deep copy of a geometry: 74.5 MB at 89 markets"
+  models = "the walks' scratch array written with every pickle and copied with every deep copy of a geometry: 78 MB at 89 markets"
 
   [[target.mutant]]
   id = "one-bit-a-place-refused-at-the-hash-sets-own-size"
@@ -39640,7 +39640,7 @@ timeout = 900.0
   id = "a-bit-array-twice-the-hash-set"
   find = "SET_BITS = 128\n"
   replace = "SET_BITS = 256\n"
-  models = "one bit a place kept up to twice the hash set's memory at the limit: 512 MB at the default limit"
+  models = "one bit a place kept up to twice the hash set's memory at the limit: 537 MB at the default limit"
 
   [[target.mutant]]
   id = "a-hash-set-kept-where-the-bit-array-is-smaller"
@@ -39652,7 +39652,7 @@ timeout = 900.0
   id = "one-bit-a-place-whatever-the-arms-size"
   find = "    if not _one_bit_fits(geo.places, limit) or not geo._walking.acquire(blocking=False):\n"
   replace = "    if not geo._walking.acquire(blocking=False):\n"
-  models = "a bit for every place of any arm, 459 MB at 120 markets in halves of three, where a walk's hash set is a fraction of it"
+  models = "a bit for every place of any arm, 481 MB at 120 markets in halves of three, where a walk's hash set is a fraction of it"
 
   [[target.mutant]]
   id = "the-arms-places-miss-its-largest-groups"

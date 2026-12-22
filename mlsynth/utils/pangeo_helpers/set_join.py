@@ -45,13 +45,13 @@ slot to share, nothing to probe, and nothing to move when the buffers grow. The 
 (:func:`_borrow`): allocated at the first walk, lent to one walk at a time, and clear between walks, a walk that
 ended clearing the words of the places it held and one that stopped past its limit the whole array. It is kept
 where it is no larger than the hash set of a walk at its limit (:func:`_one_bit_fits`): at the default limit, arms
-of up to 476, 108 and 57 markets in halves of at most two, three and four (242 MB at 108 markets, 74.5 MB at 89,
-6.7 MB at 60). Timed against a hash set on the same walks, interleaved on one core, a walk is level with it while
-it holds few groups (0.998 +/- 0.003 and 0.999 +/- 0.003 of the seconds at 5 and 54 thousand groups held, 60
-markets; 0.995 +/- 0.005 at 54 thousand, 89 markets, the caches emptied before each walk) and shorter as it holds
-more (0.951 +/- 0.010 at 0.57 million and 0.826 +/- 0.006 at 2.8 million, 60 markets; 0.873 +/- 0.016 at 6.4
-million, 89 markets): on a walk's recorded lookups replayed alone, the bits cost 0.25 s where a hash set cost 0.82
-to 0.88 s (6.4 million held).
+of up to 476, 108 and 57 markets in halves of at most two, three and four (254 MB at 108 markets, 78 MB at 89,
+7 MB at 60). Timed against the walk with the low-bit hash set it replaced, the two interleaved on one core, a walk
+is level with it while it holds few groups (0.998 +/- 0.003 and 0.999 +/- 0.003 of its seconds at 5 and 54
+thousand groups held, 60 markets; 0.995 +/- 0.005 at 54 thousand, 89 markets, the caches emptied before each walk)
+and shorter as it holds more (0.951 +/- 0.010 at 0.57 million and 0.826 +/- 0.006 at 2.8 million, 60 markets;
+0.873 +/- 0.016 at 6.4 million, 89 markets): on a walk's recorded lookups replayed alone, the bits cost 0.25 s
+where a hash set cost 0.82 to 0.88 s (6.4 million held).
 
 The hash set. An arm with more places keeps the places a walk has met in a hash set (open addressing, linear
 probing, at least half the slots empty), as does a walk begun while another holds the geometry's bits. The places a
@@ -65,16 +65,16 @@ within the line, a walk to its limit with the hash set read 30 million slots pas
 where low-bit slots read 69.5 billion and took about four times as long (89 to 110 s against 26 to 27 s, four runs
 each, back to back on one core; on a quieter machine the hash set's walk took 21 to 22 s and the same walk with
 one bit a place 13.6 to 13.8 s, three runs each). The mix gives up the low-bit slot's one advantage, that places
-near each other in the enumeration read slots near each other: where the low-bit slot did
-not pile up, the mixed one costs 0.07% and 0.70% more of a walk's seconds on a 120-market arm at 0.5 and 3.6
-million groups held (2.9 +/- 1.3 ms of 4.2 s and 58 +/- 21 ms of 8.2 s, the hash set's lookups replayed alone).
+near each other in the enumeration read slots near each other: where the low-bit slot did not pile up, the mixed
+one costs 0.07% and 0.70% more of a walk's seconds on a 120-market arm at 0.5 and 3.6 million groups held (2.9 +/-
+1.3 ms of 4.2 s and 58 +/- 21 ms of 8.2 s, the hash set's lookups replayed alone).
 
 What a walk reports. Asked to report, each tree pair's walk counts its work (:class:`TreeWalk`): the node pairs
 popped and those cut by their boxes, the set pairs compared, those within the line, the groups new and met before,
-and, for a hash set, the slots its lookups read past their first. With ``verbose``, :func:`collect` logs one line a tree pair as its
-walk ends and one line with its answer (CLAUDE.md invariant 10); silent, it emits nothing and its walks keep no
-counts (:func:`_join`). The counts show what a threshold costs: at one every group passes, on a 30-market arm, the
-boxes cut no node pair and nine set pairs in ten reach a group met before.
+and, for a hash set, the slots its lookups read past their first. With ``verbose``, :func:`collect` logs one line a
+tree pair as its walk ends and one line with its answer (CLAUDE.md invariant 10); silent, it emits nothing and its
+walks keep no counts (:func:`_join`). The counts show what a threshold costs: at one every group passes, on a
+30-market arm, the boxes cut no node pair and nine set pairs in ten reach a group met before.
 
 The limit. A walk learns that its collection is past :data:`JOIN_LIMIT` only by holding that many groups: it stops
 at the first group over (:func:`_join`), and the pass then answers. Where a count the streamed path already holds
@@ -566,13 +566,12 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
     The walk adds what it did to ``work`` (:data:`WORK`): the node pairs it popped and those cut by their boxes,
     the set pairs whose distance it began, those within the line, those whose union it had met before, and the
     slots its hash set's lookups read past their first, the placing after a growth included (none with ``bits``).
-    With ``work`` None it keeps no
-    counts, and the kernel compiled for that call has none in it: numba decides the two tests on ``work`` when it
-    compiles the call, and the counters, then read by nothing, are removed. The counts cost time where a walk is
-    short: on a 60-market arm at its root's duals, walks of 0.2 and 0.5 s (54 and 570 thousand groups) took 1.01 to
-    1.02 of their seconds with the counts kept and 1.00 to 1.01 without, over runs of 200 to 300 rounds, each paired
-    in one process with the kernel as it was before it counted (a second compiled copy of that kernel read 0.99 to
-    1.00 of the first)."""
+    With ``work`` None it keeps no counts, and the kernel compiled for that call has none in it: numba decides the
+    two tests on ``work`` when it compiles the call, and the counters, then read by nothing, are removed. The
+    counts cost time where a walk is short: on a 60-market arm at its root's duals, walks of 0.2 and 0.5 s (54 and
+    570 thousand groups) took 1.01 to 1.02 of their seconds with the counts kept and 1.00 to 1.01 without, over
+    runs of 200 to 300 rounds, each paired in one process with the kernel as it was before it counted (a second
+    compiled copy of that kernel read 0.99 to 1.00 of the first)."""
     d = P.shape[1]
     npairs = 0
     ncut = 0
@@ -861,8 +860,11 @@ def _first_cap() -> int:
 def _one_bit_fits(places: int, limit: int) -> bool:
     """Whether a bit for each of an arm's ``places`` takes no more memory than the hash set of a walk that holds
     ``limit`` groups: that set has two 64-bit slots a group at the least (:data:`SET_BITS`), and never fewer than
-    twice the first buffers. At the default limit the bit array is then at most 256 MB, which covers arms of up to
-    476, 108 and 57 markets in halves of at most two, three and four."""
+    twice the first buffers. At the default limit the bit array is then at most 268 MB (2^28 bytes, that set's own
+    size), which covers arms of up to 476, 108 and 57 markets in halves of at most two, three and four. The rule
+    also bounds the one thing a bit walk does that is not counted in groups, zeroing the array after a walk that
+    stopped: the array has no more words than that hash set has slots, each of which the set's walk had to write
+    empty before using."""
     return places <= SET_BITS * max(int(limit), _first_cap())
 
 
@@ -870,7 +872,7 @@ def _borrow(geo: Geometry, limit: int) -> Optional[np.ndarray]:
     """The arm's bit array for one walk, every bit clear, or None for a walk that keeps a hash set: where a bit a
     place does not fit (:func:`_one_bit_fits`), or while another walk on this geometry holds the array. The array
     is allocated at the first walk that borrows it and kept for the next (CLAUDE.md invariant 12): zeroed memory
-    is paid for once, where a new array for each walk cost 15 ms of a 0.34 s walk on an 89-market arm (74.5 MB)."""
+    is paid for once, where a new array for each walk cost 15 ms of a 0.34 s walk on an 89-market arm (78 MB)."""
     if not _one_bit_fits(geo.places, limit) or not geo._walking.acquire(blocking=False):
         return None
     if geo._bits is None:
@@ -958,8 +960,8 @@ def collect(geo: Geometry, scorer, pi, sigma: float, thr: float, limit: Optional
     ``verbose`` (off by default, when nothing is emitted) logs through this module's logger, at INFO, one line a
     tree pair as its walk ends (:func:`_walk_line`: the node pairs popped and cut, the set pairs compared and within
     the line, the groups new and met before, what kept the places met (one bit a place, or a hash set and the
-    slots its lookups read past their first), the groups held, the seconds), then one line with the answer: the groups kept, or that the walk stopped past its limit and
-    the pass answers."""
+    slots its lookups read past their first), the groups held, the seconds), then one line with the answer: the
+    groups kept, or that the walk stopped past its limit and the pass answers."""
     limit = JOIN_LIMIT if limit is None else int(limit)
     pi = np.asarray(pi, dtype=float)
     W, Wn, od = geo.weights(pi)

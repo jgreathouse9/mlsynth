@@ -1140,8 +1140,8 @@ def test_one_bit_a_place_fits_exactly_where_its_words_do_not_outnumber_the_hash_
 
 @pytest.mark.parametrize("Q, n", [(2, 476), (3, 108), (4, 57)])
 def test_the_default_limit_keeps_one_bit_a_place_up_to_108_markets_in_halves_of_three(Q, n):
-    """At the default limit a bit array is at most 256 MB, the hash set's size there: arms of up to 476, 108 and 57
-    markets in halves of at most two, three and four."""
+    """At the default limit a bit array is at most 268 MB (2^28 bytes), the hash set's size there: arms of up to
+    476, 108 and 57 markets in halves of at most two, three and four."""
     assert set_join._one_bit_fits(_places(n, Q), set_join.JOIN_LIMIT)
     assert not set_join._one_bit_fits(_places(n + 1, Q), set_join.JOIN_LIMIT)
     assert _places(n, Q) <= 2 ** 31 < _places(n + 1, Q)
