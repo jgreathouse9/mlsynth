@@ -46,6 +46,15 @@ pool: at Q = 4 the first window can cover
 every unit and hold no exact cover (a 24-geo seasonal arm's 960 groups, proved empty in 614 nodes), and a proof
 search with no incumbent keeps every group (1.27 million there, 666 s).
 
+Set-up. Before its first node a search lists each unit's groups by cost and indexes its cliques. The lists come from
+one stable sort of the groups' costs and one counting pass over their units (:func:`_lists`), where they took a sort
+of every (unit, group) pair; the clique arrays are built from the cliques' members and not from every group searched
+(:func:`_clique_arrays`). A search given no node to place, which is what the exact path asks for between the start
+search and the proof by default, is answered from the units' counts, with no list and no kernel
+(:func:`_first_node`). The results are the same in every field. On the groups of one simulated 40-market arm at Q = 3,
+one thread, best of three on one core, the seconds before and after were, over 409,600 groups, 1.15 and 0.014 for a
+search of no node and 1.11 and 0.17 for a search of one; over all 4,598,438 groups, 11.8 and 0.031, and 13.2 and 2.3.
+
 Measured on simulated seasonal panels (one arm, 42 estimation periods, single-threaded), the search proved the optimum
 in 1.6 s against 21.3 s for the MIP loop at 24 markets and Q = 3, 2.9 s against 47.7 s at 28 and 10.9 s against
 76.6 s at 32; at Q = 2, 0.10 s against 5.4 s at 30 markets. At Q = 2 with 50 markets the proof needed 10 million
