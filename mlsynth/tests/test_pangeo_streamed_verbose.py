@@ -191,8 +191,8 @@ def test_verbose_sets_the_watch_logger_to_info_when_it_has_no_level():
 
 def test_streamed_logs_the_set_joins_walks_when_verbose(caplog):
     """Each query the set join answers logs its walk through the join's own logger: the root LP's bound in each
-    round, then the cutoff's count, and, where the column limit lowers the cutoff, the survivors at the lower
-    threshold; all before the survivors' stage line. Silent, the join logs none."""
+    round, then the cutoff's, whose walk also holds the survivors, whether or not the column limit lowers the cutoff;
+    all before the survivors' stage line. Silent, the join logs none."""
     n = 8
     Y = _panel(2, n)
 
@@ -211,8 +211,8 @@ def test_streamed_logs_the_set_joins_walks_when_verbose(caplog):
         streamed.stream_root(sc, columns.min_groups(n, Q, 1), verbose=True)
     root = sum(1 for r in caplog.records if r.name == set_join.logger.name and "at or below" in r.getMessage())
     assert root >= 1
-    assert answers(verbose=True) == root + 1                      # the cutoff's count; its survivors are kept
-    assert answers(verbose=True, max_columns=40) == root + 2      # and the survivors at the lowered cutoff
+    assert answers(verbose=True) == root + 1
+    assert answers(verbose=True, max_columns=40) == root + 1
     assert answers() == answers(max_columns=40) == 0
 
 

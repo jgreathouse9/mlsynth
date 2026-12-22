@@ -26,6 +26,11 @@ from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
 from mlsynth.utils.pangeo_helpers import columns, mip, set_join, side_means as sm, strata, streamed
 
 
+def _own_records(caplog):
+    """mlsynth's log records: with an empty cache numba logs its own compilation at DEBUG."""
+    return [r for r in caplog.records if r.name.startswith("mlsynth")]
+
+
 def _panel(seed, n, T=12, levels=5.0):
     rng = np.random.default_rng(seed)
     return rng.normal(size=(n, T)).cumsum(axis=1) + rng.normal(size=(n, 1)) * levels
@@ -757,7 +762,7 @@ def test_the_cutoffs_sample_is_logged_only_when_verbose(caplog, monkeypatch):
     _tight_room(monkeypatch)
     with caplog.at_level(logging.DEBUG):
         streamed.cutoff_for(sc, root, z, cap)
-    assert not caplog.records
+    assert not _own_records(caplog)
     with caplog.at_level(logging.INFO):
         cut, count = streamed.cutoff_for(sc, root, z, cap, verbose=True)
         streamed.cutoff_for(off, root, z, cap, verbose=True)
@@ -841,7 +846,7 @@ def test_a_join_not_walked_logs_the_count_that_settled_it(caplog, monkeypatch):
     streamed.count_at(sc, root, mid)
     with caplog.at_level(logging.DEBUG):
         streamed.count_at(sc, root, hi)
-    assert not caplog.records
+    assert not _own_records(caplog)
     hi2 = float(np.quantile(rc, 0.9))
     with caplog.at_level(logging.INFO):
         streamed.count_at(sc, root, hi2, verbose=True)
@@ -1794,7 +1799,7 @@ def test_the_join_is_silent_by_default(caplog):
         sc = streamed.Scorer(np.arange(9), Y, 2)
         root = streamed.stream_root(sc, columns.min_groups(9, 2, 1))
         streamed.survivors(sc, root, 0.1)
-    assert not caplog.records
+    assert not _own_records(caplog)
 
 
 @pytest.mark.parametrize("force", [_hash_set, _one_bit])
@@ -1855,7 +1860,7 @@ def test_a_collection_and_the_bounds_sums_are_silent_by_default(caplog):
         set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=10 ** 9)
         set_join.collect(sc.join(), sc, np.zeros(n), 0.0, 1e12, limit=5)
         set_join.bound_terms(sc.join(), sc, np.zeros(n), 0.0)
-    assert not caplog.records
+    assert not _own_records(caplog)
 
 
 def test_verbose_reaches_the_joins_of_the_bound_the_counts_the_cutoff_and_the_survivors(caplog):
