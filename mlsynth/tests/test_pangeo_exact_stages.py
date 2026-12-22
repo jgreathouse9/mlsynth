@@ -270,6 +270,19 @@ def test_a_searched_start_the_cutoff_cuts_keeps_the_start_search(monkeypatch):
     assert d["status"] == "optimal" and _close(_cost(chosen), _optimum(np.arange(n), Y, Q))
 
 
+def test_a_cut_searched_start_keeps_the_start_search_with_its_switch_at_zero(monkeypatch):
+    """What decides is whether the cutoff keeps the start, not the budget that applies: with the cut start's switch at
+    0 the start search over the survivors is the one source of a design below the cutoff, and it runs."""
+    n, Q = 12, 3
+    Y = _panel(2, n)
+    monkeypatch.setattr(cover, "STREAMED_CUT_START_LIMIT", 0)
+    calls, searches = _spy(monkeypatch), _start_searches(monkeypatch)
+    chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_start(Y, n, Q), max_columns=83,
+                                        start_searched=True)
+    assert calls == dict(quick=[0], window=0) and searches == [1]
+    assert d["search_start"] == "quick_design" and _close(_cost(chosen), _optimum(np.arange(n), Y, Q))
+
+
 def test_the_streamed_cap_turned_back_on_searches_past_a_searched_start(monkeypatch):
     """The cap stays the switch: set, the quick search runs with its budget for a searched start as well."""
     n, Q = 12, 3
@@ -492,15 +505,16 @@ def test_the_defaults_change_the_path_not_the_optimum(seed, n, Q):
 @given(seed=st.integers(0, 10_000), n=st.integers(4, 11), Q=st.integers(1, 3),
        cap=st.sampled_from([0, 1, 50, 1_500_000]), cut=st.sampled_from([0, 7, 1_500_000]),
        limit=st.sampled_from([None, 0, 3, -1, True, 2.5]), max_columns=st.sampled_from([None, 4, 25, 120]),
-       fail=st.booleans(), searched=st.booleans())
+       fail=st.booleans(), searched=st.sampled_from([False, True, np.bool_(True), np.bool_(False), 1, 0, "yes", None]))
 def test_the_streamed_cap_changes_the_path_not_the_optimum(seed, n, Q, cap, cut, limit, max_columns, fail, searched):
     """Over random arms, the streamed quick search's two caps (``cap`` while the given start survives the cutoff, 0 by
     default; ``cut`` once the lowered cutoff cuts it, 1.5 million by default), the search limit, the column limit, a
-    start search that finds nothing, and a start said to be searched already or not. An invalid limit raises before
-    any search starts. A valid one asks the quick search, when any group survives and the limit is positive, for the
-    lesser of the limit and the cap that applies, except for a searched start the cutoff keeps while its cap is 0,
-    which gets no start search at all; the design is never above the start, its bound at or below the oracle's
-    optimum, and with every group kept and no limit given the oracle's optimum, proved."""
+    start search that finds nothing, and a start said to be searched already or not. A ``start_searched`` that is not
+    a bool raises, then an invalid limit, each by name and before any search starts. Valid ones ask the quick search,
+    when any group survives and the limit is positive, for the lesser of the limit and the cap that applies, except
+    for a searched start the cutoff keeps while its cap is 0, which gets no start search at all; the design is never
+    above the start, its bound at or below the oracle's optimum, and with every group kept and no limit given the
+    oracle's optimum, proved."""
     if Q == 1:
         n -= n % 2
     Y = _panel(seed, n)
@@ -525,8 +539,9 @@ def test_the_streamed_cap_changes_the_path_not_the_optimum(seed, n, Q, cap, cut,
     if fail:
         cover.start_design = nothing
     try:
-        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0):
-            with pytest.raises(MlsynthConfigError, match="search_node_limit"):
+        bad_flag = not isinstance(searched, (bool, np.bool_))
+        if bad_flag or (limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0)):
+            with pytest.raises(MlsynthConfigError, match="start_searched" if bad_flag else "search_node_limit"):
                 streamed.solve_streamed(np.arange(n), Y, Q, start=start, search_node_limit=limit,
                                         max_columns=max_columns, start_searched=searched)
             assert seen == []
@@ -543,7 +558,7 @@ def test_the_streamed_cap_changes_the_path_not_the_optimum(seed, n, Q, cap, cut,
     pool = pools[-1][0]
     kept = _start_survives(start, pool, n, Q)
     applies = cap if kept else cut
-    once = searched and kept and cap == 0               # the start search ran already: none over the survivors
+    once = bool(searched) and kept and cap == 0         # the start search ran already: none over the survivors
     assert seen == ([min(applies, budget)] if budget > 0 and len(pool) and not once else [])
     tol = 1e-9 * max(1.0, abs(opt))
     assert _cost(chosen) <= _cost(start) + tol
