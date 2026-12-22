@@ -559,6 +559,87 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
     return status, nodes, best_up, lowest, best_path
 
 
+@njit(cache=_CACHE, nogil=True)
+def _lists(rows, by_cost, n):  # pragma: no cover - compiled
+    """Each unit's groups, in the order ``by_cost`` lists the groups: ``gptr`` (the n + 1 offsets of the units'
+    lists) and ``gcols`` (the lists, rows of ``rows``, one unit after another).
+
+    One counting pass by unit. The first loop counts each unit's groups, the running sum of the counts is each
+    unit's first slot, and the second loop takes the groups in the order given and writes each into the next free
+    slot of each of its units. A unit's groups therefore keep the order they are read in. Read in the stable order
+    of their costs (``numpy.argsort(cost, kind="stable")``), they come out cheapest first with groups of equal cost
+    in row order, which is the order one lexicographic sort of every (unit, cost) pair gives, and the order the
+    search branched in when it built its lists that way."""
+    C, W = rows.shape
+    gptr = np.zeros(n + 1, np.int64)
+    for j in range(C):
+        for t in range(W):
+            p = rows[j, t]
+            if p >= 0:
+                gptr[p + 1] += 1
+    for i in range(n):
+        gptr[i + 1] += gptr[i]
+    fill = gptr[:n].copy()
+    gcols = np.empty(gptr[n], np.int64)
+    for q in range(C):
+        j = by_cost[q]
+        for t in range(W):
+            p = rows[j, t]
+            if p >= 0:
+                gcols[fill[p]] = j
+                fill[p] += 1
+    return gptr, gcols
+
+
+@njit(cache=_CACHE, nogil=True)
+def _first_node(members, keep, unc):  # pragma: no cover - compiled
+    """Whether a search over the pool rows ``keep`` places a first node: 1 when it does, 0 when it ends at its root.
+    ``members`` are the pool's groups and ``unc`` marks the units not covered before the search.
+
+    This is the kernel's first step (:func:`_cover`) read off the units' counts. The kernel branches first on the
+    uncovered unit that the fewest kept groups hold, the first such unit on a tie, counting every kept group that
+    holds it. With a count of 0 it ends at once. Otherwise it reads that unit's groups, passes over each one that
+    meets a covered unit, and places the first that meets none; when every one of them meets a covered unit it ends
+    with no node. Which of the unit's groups is read first does not enter, so no list is built."""
+    n = unc.size
+    W = members.shape[1]
+    cnt = np.zeros(n, np.int64)
+    for q in range(keep.size):
+        j = keep[q]
+        for t in range(W):
+            p = members[j, t]
+            if p >= 0:
+                cnt[p] += 1
+    bc = 1 << 60
+    g0 = -1
+    for i in range(n):
+        if unc[i] and cnt[i] < bc:
+            bc = cnt[i]
+            g0 = i
+    if g0 < 0 or bc == 0:
+        return 0
+    for q in range(keep.size):
+        j = keep[q]
+        holds = False
+        for t in range(W):
+            if members[j, t] == g0:
+                holds = True
+                break
+        if not holds:
+            continue
+        fits = True
+        for t in range(W):
+            p = members[j, t]
+            if p < 0:
+                break
+            if not unc[p]:
+                fits = False
+                break
+        if fits:
+            return 1
+    return 0
+
+
 def _clique_arrays(keep, fixed, cliques, mu):
     """The cliques the kernel credits, in its index: those with no fixed member (a fixed member hits its cliques
     in every completion), each over its members in ``keep`` as positions in ``keep``, with its dual, and each kept
@@ -651,23 +732,19 @@ def _search(pool, root, keep, k, Q, best_up, node_limit, fixed, prog, rel=0.0, a
         return CoverSearch("proved", fixed, float(upper), float(min(upper, T0 - g2 * T0)), 0)
     if keep.size == 0:                       # no group fits under the target, so no design lies below it
         return CoverSearch("proved", keep, float(best_up), float(gap_target(float(best_up), rel, ab)), 0)
+    if int(node_limit) < 1:                  # no node to place: the kernel's first step, from the units' counts
+        placed = int(_first_node(np.asarray(pool.members), keep, unc))
+        return CoverSearch("node_limit" if placed else "proved", np.zeros(0, np.int64), float(best_up),
+                           float(gap_target(float(best_up), rel, ab)), placed)
     rows = np.ascontiguousarray(pool.members[keep], dtype=np.int64)
     lo = np.ascontiguousarray(shifted[keep], dtype=float)
     tlo = np.ascontiguousarray(pool.cost_lo[keep], dtype=float)
     up = np.ascontiguousarray(pool.cost_up[keep], dtype=float)
     rc = np.asarray(root.reduced_costs[keep], dtype=float)           # index first: a branch's is a row lookup
-    C = rows.shape[0]
     size = (rows >= 0).sum(axis=1).astype(np.int64)
     pad = np.append(np.asarray(root.pi, dtype=float), 0.0)
     pisum = pad[rows].sum(axis=1)
-    unit = rows.ravel()
-    col = np.repeat(np.arange(C), rows.shape[1])
-    ok = unit >= 0
-    unit, col = unit[ok], col[ok]
-    order = np.lexsort((lo[col], unit))      # each unit's groups, cheapest first
-    gcols = col[order].astype(np.int64)
-    gptr = np.zeros(n + 1, dtype=np.int64)
-    gptr[1:] = np.cumsum(np.bincount(unit, minlength=n))
+    gptr, gcols = _lists(rows, np.argsort(lo, kind="stable"), n)    # each unit's groups, cheapest first
     sm = float(root.sigma) + float(rc.min())
     pi_unc = np.asarray(root.pi, dtype=float)[unc]
     S0 = math.fsum(float(x) for x in pi_unc)
