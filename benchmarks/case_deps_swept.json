@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-21T17:33:46Z",
+ "generated": "2026-12-22T16:08:13Z",
  "cases": 219,
  "files": [
   "basedata/Data.csv",
@@ -2991,6 +2991,7 @@
   "mlsynth/utils/solvers/__init__.py",
   "mlsynth/utils/solvers/accelerate.py",
   "mlsynth/utils/solvers/active_set.py",
+  "mlsynth/utils/solvers/cover_bnb.py",
   "mlsynth/utils/solvers/cover_simplex.py",
   "mlsynth/utils/solvers/dual_simplex.py",
   "mlsynth/utils/solvers/fastqp.py",
