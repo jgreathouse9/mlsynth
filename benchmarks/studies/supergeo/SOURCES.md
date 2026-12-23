@@ -1437,3 +1437,20 @@ which has no page numbers.
     the grid varies the market count itself.
   - The source's Monte Carlo results (bias, coverage, false-positive rates
     by tool) were not read for this study and nothing here rests on them.
+
+## cifuentes2025
+- Reference: Cifuentes, D., Dey, S. S., & Xu, J. (2025). "Lagrangian Dual for
+  Integer Optimization with Zero Duality Gap that Admits Decomposition."
+  In IPCO 2025, LNCS 15620, pp. 184-198. doi:10.1007/978-3-031-93112-3_14.
+- Read: pp. 184-196, from the PDF's extracted text, page numbers from the
+  printed headers.
+- Used for:
+  - Pricing the agreement of products of copied binaries, and the zero gap when
+    every product is priced (section 2.2, Theorem 1, p. 189).
+  - A zero gap over several blocks through a tree decomposition (Theorem 5,
+    p. 193), and the example where the plain construction leaves a gap (eq. (17),
+    p. 192).
+  - The gaps after 1,200 s (Tables 1 and 2, p. 195).
+- What is this study's and not the source's: the two ways of cutting the cover
+  into blocks, and the bounds derived for them.
+- Checks: the proofs were not worked through.
