@@ -259,9 +259,12 @@ def test_the_certify_rounds_honour_the_gap(seed, rel, ab):
     assert _within(upper, res["lower"], rel, ab)
 
 
-def test_the_certify_rounds_stop_once_the_cutoff_reaches_the_target():
+@pytest.mark.parametrize("growth", [1.0, cover.CERTIFY_GROWTH])
+def test_the_certify_rounds_stop_once_the_cutoff_reaches_the_target(growth, monkeypatch):
     """From the optimum, the exact rounds climb to its upper bound; a gap of half the root gap ends them at the
-    first cutoff that reaches the target, in fewer rounds, with the optimum returned."""
+    first cutoff that reaches the target, on fewer visits, with the optimum returned. Where each round is one whole
+    step (a growth of 1) they are fewer rounds too; rounds sized by their cost can reach either end in as many."""
+    monkeypatch.setattr(cover, "CERTIFY_GROWTH", growth)
     n = 14
     _, _, pool, k, root = _arm(11, n, 2)
     full = cover.search(pool, root, np.arange(len(pool)), k, 2, np.inf, 10**9)
@@ -270,7 +273,8 @@ def test_the_certify_rounds_stop_once_the_cutoff_reaches_the_target():
     assert rel > 0.02
     exact = columns._certify(pool, root, k, 2, z_up, full.rows, 10**8)
     loose = columns._certify(pool, root, k, 2, z_up, full.rows, 10**8, gap=(rel, 0.0))
-    assert loose["rounds"] < exact["rounds"]
+    assert loose["work"] < exact["work"] and loose["rounds"] <= exact["rounds"]
+    assert growth > 1.0 or loose["rounds"] < exact["rounds"]
     assert loose["search"] == "proved" and np.array_equal(np.sort(loose["rows"]), np.sort(full.rows))
     assert _within(float(z_up), loose["lower"], rel, 0.0)
 
