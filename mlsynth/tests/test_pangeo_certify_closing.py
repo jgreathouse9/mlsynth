@@ -16,7 +16,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
 
 from mlsynth.exceptions import MlsynthConfigError
-from mlsynth.tests.test_pangeo_certify import _Trees, _arm, _far, _optimum, _panel, _seed_design
+from mlsynth.tests.test_pangeo_certify import _Trees, _arm, _exponent, _far, _optimum, _panel, _seed_design
 from mlsynth.utils.pangeo_helpers import columns, cover, streamed
 
 _STOP = ("none", "node_limit", 0.0)
@@ -99,6 +99,27 @@ def test_the_rounds_that_end_with_budget_left_are_followed_by_the_kept_share_alo
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (500,), _STOP + (100,)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 1000)
     assert out["unfit"] == "nodes" and trees.calls[-1]["limit"] == 100 and len(trees.calls) == 3
+
+
+@pytest.mark.parametrize("work", [False, True])
+@pytest.mark.parametrize("second, runs", [(429, True), (460, True), (495, True), (496, False)])
+def test_a_round_only_the_kept_share_is_short_for_still_runs(monkeypatch, second, runs, work):
+    """The 120-market arm of seed 1: its last finished round used 8.46e10 visits and 1.04e11 were left, 8.4e10 of them
+    not kept back. With no share kept the next whole step ran and found a design 3.2% better; the rounds ended before
+    it once a share was kept. After rounds of 10 and ``second``, with ``second`` at most what is left of the whole
+    limit, the third step runs on what is not kept and the closing search still has its 100."""
+    pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr)
+    used = (lambda x: (1, x)) if work else (lambda x: (x, 0))
+    rest = 990 - second - 100
+    third = [_STOP + used(rest)] if runs else []
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + used(10), _DONE + used(second)] + third + [_STOP + used(100)])
+    limits = dict(work_limit=1000) if work else {}
+    out = columns._certify(pool, root, k, Q, z_up, rows, 10**6 if work else 1000, **limits)
+    given = [c["work_limit" if work else "limit"] for c in trees.calls]
+    assert given == [900, 890] + ([rest] if runs else []) + [100]
+    assert out["rounds"] == 2 + runs and out["unfit"] == (None if runs else "work" if work else "nodes")
+    if runs:
+        assert _exponent(root.bound, trees.calls[2]["best_up"]) == pytest.approx(3.0)
 
 
 # --- edge --------------------------------------------------------------------------------------------------------
