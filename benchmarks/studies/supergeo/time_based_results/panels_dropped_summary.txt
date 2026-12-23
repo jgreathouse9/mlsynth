@@ -1,0 +1,5 @@
+                              false_positives  power     mde  sign_flip_mde  sign_flip_false_positives  starts  worst_start
+panel         pre post pairs                                                                                               
+geolift daily 60  7    3                0.017  0.830  10.185            inf                      0.000      24        0.062
+                       5                0.028  0.823   7.238            inf                      0.000      24        0.156
+                       10               0.045  0.815   4.541          4.996                      0.049      24        0.212
