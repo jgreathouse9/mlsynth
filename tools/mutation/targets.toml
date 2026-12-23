@@ -25972,8 +25972,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-leaf-bound-is-dropped"
-  find = "        lower = cutoff = min(U, Fraction(float(res.lower)))"
-  replace = "        lower = cutoff = U"
+  find = "        lower = cutoff = min(U, Fraction(float(res.lower)))\n        hist"
+  replace = "        lower = cutoff = U\n        hist"
   models = "a round's cutoff reported as proved when the tree reached a leaf below it, a dual bound above a design the tree saw"
 
   [[target.mutant]]
@@ -26110,8 +26110,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-work-budget-is-not-fitted"
-  find = "    for name, a, b, left in zip((\"nodes\", \"work\"), used0, used1, lefts):\n"
-  replace = "    for name, a, b, left in zip((\"nodes\",), used0, used1, lefts):\n"
+  find = "    for name, a, b, left in zip((\"nodes\", \"work\"), used0, used1, lefts):\n        if left is None"
+  replace = "    for name, a, b, left in zip((\"nodes\",), used0, used1, lefts):\n        if left is None"
   models = "only the node budget fitted, so a round the work limit cannot finish is started and stopped"
 
   [[target.mutant]]
@@ -26170,8 +26170,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "fitted-rounds-missing-from-the-diagnostics"
-  find = "certify_fitted=cert[\"fitted\"],\n                    certify_closing="
-  replace = "\n                    certify_closing="
+  find = "certify_fitted=cert[\"fitted\"],\n                    certify_scout="
+  replace = "\n                    certify_scout="
   models = "solve_exact dropping the count of fitted rounds from the arm's diagnostics"
 
   [[target.mutant]]
@@ -26332,6 +26332,12 @@ test-command = "python -m pytest mlsynth/tests/test_pangeo_certify_closing.py -q
 timeout = 900.0
 
   [[target.mutant]]
+  id = "the-streamed-scout-is-not-reported"
+  find = " certify_scout=cert[\"scout\"],\n"
+  replace = "\n"
+  models = "a scout run on the streamed path missing from its diagnostics"
+
+  [[target.mutant]]
   id = "the-streamed-certificate-hands-no-searched-cutoff"
   find = "searched=z_from if search_node_limit > 0 else None)"
   replace = "searched=None)"
@@ -26339,7 +26345,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-streamed-closing-search-is-not-reported"
-  find = ", certify_closing=cert[\"closing\"])\n"
+  find = ",\n                                certify_closing=cert[\"closing\"])\n"
   replace = ")\n"
   models = "the closing search missing from a streamed arm's diagnostics"
 
@@ -26437,8 +26443,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "streamed-fitted-rounds-missing-from-the-diagnostics"
-  find = "                                certify_fitted=cert[\"fitted\"], certify_closing="
-  replace = "                                certify_closing="
+  find = "certify_fitted=cert[\"fitted\"], certify_scout="
+  replace = "certify_scout="
   models = "the streamed path dropping the count of fitted rounds from the arm's diagnostics"
 
 [[target]]
@@ -35304,8 +35310,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-certify-rounds-search-without-the-budget"
-  find = "                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
-  replace = "                            work_limit=visits_left, threads=threads)\n"
+  find = "                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound),\n"
+  replace = "                            work_limit=visits_left, threads=threads,\n"
   models = "the iterative cutoff's rounds searching without the root's budget, each round's tree the same as before it"
 
 [[target]]
@@ -35322,8 +35328,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "certify-drops-its-threads"
-  find = "                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
-  replace = "                            work_limit=visits_left, budget=(pair.reduced_costs, pair.bound))\n"
+  find = "                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound),\n"
+  replace = "                            work_limit=visits_left, budget=(pair.reduced_costs, pair.bound),\n"
   models = "the certify rounds accepting a thread count and running serial trees"
 
   [[target.mutant]]
@@ -35406,8 +35412,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "certify-rounds-ignore-the-work-limit"
-  find = "                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
-  replace = "                            work_limit=None, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
+  find = "                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound),\n"
+  replace = "                            work_limit=None, threads=threads, budget=(pair.reduced_costs, pair.bound),\n"
   models = "the rounds' trees given no work limit, so a round on a deep frontier runs to its node cap however long it takes"
 
   [[target.mutant]]
@@ -40534,8 +40540,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-certificate-budgets-with-the-roots-costs"
-  find = "                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
-  replace = "                            work_limit=visits_left, threads=threads, budget=(root.reduced_costs, pair.bound))\n"
+  find = "                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound),\n"
+  replace = "                            work_limit=visits_left, threads=threads, budget=(root.reduced_costs, pair.bound),\n"
   models = "the certificate's path budget pairing the root LP's reduced costs with the cut LP's bound, which is no bound on a path's cost"
 
   [[target.mutant]]

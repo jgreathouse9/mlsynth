@@ -3138,8 +3138,8 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
 
     The rounds below the incumbent's target run on all but the share ``cover.CERTIFY_CLOSING`` of each limit
     (rounded down), the scout included. When they end with the incumbent unproved, the share kept back pays for
-    the closing search: one tree below the incumbent's own cutoff, over the groups that cutoff admits. It returns any better design it
-    meets, and proves the best one when it finishes, as the last round does, since it is that round with a smaller
+    the closing search: one tree below the incumbent's own cutoff, over the groups that cutoff admits. It returns
+    any better design it meets, and proves the best one when it finishes, as the last round does, since it is that round with a smaller
     budget; stopped, it proves nothing, and the bound stays the rounds'. The round capped at the incumbent takes the
     whole of what is left, the kept share included, and no closing search follows it. Nothing is kept back, and none
     runs, when ``searched``, a cutoff an earlier search was stopped below, is at or under ``z_up``: the tree visits
@@ -3164,7 +3164,8 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     left of that budget, else None), ``scout`` (``"off"`` when none ran, else ``"none"``, ``"better"`` or
     ``"proved"``, which it is when the scout finished, whether or not that proves the design), ``closing`` (the
     closing search: ``"off"`` when none ran, else ``"none"``, ``"better"`` or ``"proved"``), ``nodes`` and ``work``
-    (the group visits), the scout's and the closing search's included, ``kept`` (the last search's groups), ``stage="certify"`` and ``seconds``.
+    (the group visits), the scout's and the closing search's included, ``kept`` (the last search's groups),
+    ``stage="certify"`` and ``seconds``.
 
     With ``cut`` (a :class:`.oddset.CutRoot` whose scope holds every design below ``z_up``), L is the cut bound: the
     rounds' cutoffs, the closed form T <= L and the bound a round starts from are the cut LP's, each round keeps the
@@ -3751,8 +3752,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         cert = _certify(pool, root, k, max_size, z_c, rows_c, int(certify_node_limit), progress=progress, gap=gap,
                         work_limit=certify_work, threads=threads, cut=cut_at(z_c, rows_c), searched=z_from)
         count_work("certify_work", cert["work"])
-        say("certificate: %s, %d rounds, %s nodes, lower bound %.10g, scout %s, closing search %s, %.2f s", cert["search"],
-            cert["rounds"], f"{cert['nodes']:,}", float(cert["lower"]), cert["scout"], cert["closing"], cert["seconds"])
+        say("certificate: %s, %d rounds, %s nodes, lower bound %.10g, scout %s, closing search %s, %.2f s",
+            cert["search"], cert["rounds"], f"{cert['nodes']:,}", float(cert["lower"]), cert["scout"], cert["closing"], cert["seconds"])
         info["search_nodes"] += cert["nodes"]
         info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"], certify_fitted=cert["fitted"],
                     certify_scout=cert["scout"], certify_closing=cert["closing"])
