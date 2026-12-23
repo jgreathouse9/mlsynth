@@ -1162,7 +1162,8 @@ stop at their budget: random walk seed 1 (0.6496 against 0.6669, gap 3.19%
 against 5.71%) and planted seed 1 (168.67 against 172.89, gap 1.29% against
 3.70%). Where the proof stops, the order the tree visits its children decides
 the design, which makes the order a lead for the stopping regime (item 2 of the
-order above), not a default.
+order above), not a default. The lead was followed and closed: at an equal cutoff
+the serial tree finds the same designs sooner ("Around the certify rounds").
 
 #### Odd-set cuts at the root (added 2026-12-20, branch `claude/pangeo-cut-root`)
 
@@ -2984,6 +2985,119 @@ The time to beat for the relaxation is PDLP's 681 s at 40 markets, not HiGHS's
 8,392 s, and at 120 markets it has of order 10^9 pairs, one price each. A root
 bound at that value would not shorten the proofs measured either: at 24 markets
 the relaxation's duals took the volume tree from 612 nodes to 598.
+
+#### Around the certify rounds (added 2026-12-23, measured at 120 markets)
+
+The arms are simulated seasonal sales panels of 120 markets at Q = 2 (42 design
+periods), whose proofs stop at their limits. The certify rounds then search
+below cutoffs that rise from the root bound L by factors of 1.01. One change
+came out of this work, the closing search
+(jgreathouse9/mlsynth#1400, `cover.CERTIFY_CLOSING`): a tenth of the limits is
+kept for one search below the best design's own cost once the rounds end
+unproved. Its first version ended the rounds of seed 1 before the round that
+finds its best design, and took that arm from 0.29% to 3.45%;
+jgreathouse9/mlsynth#1401 repairs it. The rest is recorded so that it is not
+tried again without new evidence.
+
+A stop that adapts to the arm. The idea was to end the rounds early on an arm
+they cannot finish. The designs of seeds 1 and 2 enter the rounds 11.46 and
+11.28 steps above L, and the limits afford 6 to 7. A rule of that kind stops
+both arms, and on seed 1 the rounds it would skip took the gap from 6.91% to
+0.29%. Not built.
+
+A last round at full size. On seed 2 the last round is fitted to the work left,
+at 6.152 steps, and proves 5.955422. Run at 7 steps with the same work left, it
+stopped after 773 s with no design, and the bound stayed at 5.946393: a gap of
+5.07% against 4.92%. The fitted round stays.
+
+The visiting order. The one-thread round schedule was the lead for the stopping
+regime in the search-budget measurements above. With both orders given the same
+cutoff (the best design's cost) and 6e10 group visits, they ended with the same
+designs:
+4.702301 on seed 1, after about 250 s for the rounds and 135 s for the serial
+tree; 6.197438 on seed 2, after about 90 s and 70 s; none on seed 3. The gain
+once credited to the order came from the wider cutoff, and the closing search
+takes that gain with the serial tree. The lead is closed.
+
+Repeated restarts. After the full solve, one search of 2e10 visits below the
+final design improved seeds 2, 4, 5 and 6 by 1.1% to 1.6% and seeds 1 and 3 by
+nothing. A second search, from the improved design, found nothing on any arm
+where it ran, so one is kept.
+
+Cyclic exchange. The multi-exchange neighbourhood of Ahuja, Orlin and Sharma
+(2000), after the cyclic transfers of Thompson and Psaraftis (1993), was
+prototyped at Q = 2: every group's cost in a table, an improvement graph with a
+dummy market for a free place, negative subset-disjoint cycles up to length 6 by
+label correction, and random kicks at a local optimum. A brute-force check
+found no improving cycle of two or three markets left at a local optimum. From
+the polished designs of seeds 1 and 2 (5.003255 and 4.793544; 6.896216 and
+6.263686) it found no improving cycle, and 30 s of kicks (1,250 to 1,480 an arm)
+found nothing. From random designs it ended after 45 s at 9.60 and 15.37, where
+the quick search reaches 5.27 and 6.92. At 24 and 40 markets it ended after 20 s
+at 7.672 and 9.151, against optima of 5.548 and 5.324. Not built.
+
+A dominating node bound. Boschetti, Mingozzi and Ricciardelli (2008) share each
+group's reduced cost equally, or by weights, among its members and raise each
+market's multiplier by the least share offered to it. Their Theorem 2 (p. 738)
+puts that bound at or above the Lagrangian bound at the same multipliers, which
+is the tree's node bound. Both have the same maximum (Corollary 2, p. 739), so
+the root bound cannot rise, but a node takes few volume steps and stops short of
+it. A prototype with equal weights was run on one saved arm (a random-walk panel
+of 120 markets, Q = 2) at `vtree.ITERATIONS` = 50 volume steps a node, proving a
+fixed cutoff, with the two passes' multipliers used for the bound and the fixing
+and not handed to the children:
+
+| cutoff above L | nodes, tree as it is | nodes, two passes | group visits, tree as it is | group visits, two passes |
+|---|---|---|---|---|
+| 1.5% | 3,131 | 2,601 | 2.17e7 | 2.09e7 |
+| 2% | 10,589 | 9,263 | 8.43e7 | 8.47e7 |
+| 3% | 110,831 | 94,906 | 1.025e9 | 1.012e9 |
+
+At 3% that is 14% fewer nodes and 1% fewer visits, since the prototype reads
+every open group three more times at each node it tries. Handing the raised
+multipliers to the children made the tree larger (134,114 nodes at 3%). On four
+panels of 30 to 60 markets the nodes fell by less than 3%. Not built: more
+volume steps a node do more, as the next item measures.
+
+Volume steps a node. On the same saved arm, with no passes, the three settings
+side by side on one thread each:
+
+| cutoff above L | visits, 50 steps (main) | 100 steps | 200 steps | seconds, 50 | 100 | 200 |
+|---|---|---|---|---|---|---|
+| 2% | 8.43e7 | 3.85e7 | 2.77e7 | 0.9 | 0.5 | 0.6 |
+| 3% | 1.025e9 | 4.48e8 | 3.53e8 | 8.5 | 3.2 | 2.8 |
+| 4% | 1.175e10 | 5.33e9 | 4.68e9 | 101.7 | 49.1 | 43.1 |
+
+`vtree.ITERATIONS` was set on proofs from the optimum at up to 60 markets, where
+50 did the least work. In full solves under the shipped limits, 200 steps in
+every certify search, the closing one included, against 50:
+
+| seed | bound, 50 | bound, 200 | design, 50 | design, 200 | gap, 50 | gap, 200 |
+|---|---|---|---|---|---|---|
+| 2 | 5.9495 | 5.9771 | 6.1974 | 6.1974 | 4.00% | 3.56% |
+| 4 | 6.2240 | 6.2620 | 6.6159 | 6.5965 | 5.92% | 5.07% |
+| 5 | 8.0556 | 8.0808 | 8.3830 | 8.4216 | 3.91% | 4.05% |
+| 6 | 5.8211 | 5.8211 | 5.8961 | 5.9080 | 1.27% | 1.47% |
+
+The bound rises by 0.3% to 0.6% on three arms and stays on the fourth, whose
+last round stopped unproved. The closing search finds a worse design on two arms:
+at the same visits it reaches fewer nodes. The seconds of these solves are not
+compared, since the two versions ran at different times on a machine whose speed
+had changed.
+
+With 200 steps in the rounds and 50 in the closing search, on the two seeds left:
+
+| seed | bound, 50 | bound, 200 and 50 | design, 50 | design, 200 and 50 | gap, 50 | gap, 200 and 50 |
+|---|---|---|---|---|---|---|
+| 1 | 4.5400 | 4.5510 | 4.5533 | 4.7023 | 0.29% | 3.22% |
+| 3 | 5.5213 | 5.5292 | 5.8400 | 5.8400 | 5.46% | 5.32% |
+
+Seed 1 at 50 steps is the solve with the repair of the kept share's round
+(jgreathouse9/mlsynth#1401). There the last round, stopped unproved, finds the
+design at 4.5533; at 200 steps the rounds prove more, end before such a round,
+and the closing search does not find it. Not shipped: the bound is higher on five
+of six arms and one arm loses its design. A version to ship keeps the design as
+well, since a quarter of a percent of bound does not pay for 3% of design.
 
 ### Phase 5: power analysis
 

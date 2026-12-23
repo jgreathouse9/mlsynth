@@ -1454,3 +1454,30 @@ which has no page numbers.
 - What is this study's and not the source's: the two ways of cutting the cover
   into blocks, and the bounds derived for them.
 - Checks: the proofs were not worked through.
+
+## boschetti2008
+- Reference: Boschetti, M. A., Mingozzi, A., & Ricciardelli, S. (2008). "A dual
+  ascent procedure for the set partitioning problem." Discrete Optimization 5,
+  pp. 735-747.
+- Read: pp. 735-739, from the PDF's extracted text.
+- Used for: the multipliers of the prototype's node bound (Theorem 1, p. 737),
+  their bound against the Lagrangian bound at the same multipliers (Theorem 2,
+  p. 738), and the two bounds' common maximum (Corollary 2, p. 739).
+- What is this study's and not the source's: the use at the nodes of a tree, and
+  the counts.
+
+## ahuja2000
+- Reference: Ahuja, R. K., Orlin, J. B., & Sharma, D. (2000). "Very large-scale
+  neighborhood search." International Transactions in Operational Research 7,
+  pp. 301-317.
+- Read: section 3, from the PDF's extracted text.
+- Used for: the improvement graph of the cyclic exchange, and the equivalence of
+  improving exchanges and negative subset-disjoint cycles (Theorem 1, p. 306,
+  which the source credits to Thompson and Orlin 1989; that report was not seen).
+
+## thompson1993
+- Reference: Thompson, P. M., & Psaraftis, H. N. (1993). "Cyclic transfer
+  algorithms for multivehicle routing and scheduling problems." Operations
+  Research 41(5), from p. 935.
+- Read: pp. 935-936 only.
+- Used for: the origin of the cyclic transfer. No result is taken from it.
