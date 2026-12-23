@@ -137,6 +137,18 @@ def test_the_power_analysis_weights_pairs_by_their_markets_and_splits_arms():
     assert p.arms["arm1"].points[0].time_based.se == pytest.approx(_direct(G[1::2], sizes[1::2], 16, 4)[0], rel=1e-9)
 
 
+def test_each_arm_is_tested_on_its_own_estimate_and_noise():
+    a, b = _panel(3, seed=0), _panel(3, seed=1)
+    b["unit"], b["arm"] = "v" + b["unit"], "b"
+    res = _fit(pd.concat([a, b]))
+    e, r = res.effects.time_based, res.effects.randomization
+    assert set(e) == {"program", "a", "b"}
+    assert all(e[k].att == r[k].att for k in e) and len({e[k].att for k in e}) == 3
+    for k in ("a", "b"):
+        assert e[k].se == pytest.approx(res.power.arms[k].points[1].time_based.se, rel=1e-12)
+    assert e["a"].se != e["b"].se
+
+
 def test_the_summaries_carry_it():
     res = _fit(_panel(3))
     s = res.power.summary()
@@ -302,7 +314,7 @@ def test_a_panel_too_short_to_hold_out_reports_no_number():
 @pytest.mark.parametrize("G, w, n_B, X, match", [
     (np.zeros(5), [1.0], 2, 1, "pairs by periods"),
     (np.zeros((2, 5)), [1.0], 2, 1, "weights"),
-    (np.zeros((2, 5)), [1.0, -1.0], 2, 1, "weights"),
+    (np.zeros((2, 5)), [3.0, -1.0], 2, 1, "weights"),
     (np.zeros((2, 5)), [0.0, 0.0], 2, 1, "weights"),
     (np.zeros((2, 5)), [1.0, np.nan], 2, 1, "weights"),
     (np.array([[1.0, np.nan, 1.0]]), [1.0], 1, 1, "finite"),

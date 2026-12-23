@@ -373,7 +373,8 @@ class PangeoPower:
     def summary(self) -> pd.DataFrame:
         """Tidy table of MDE (% of baseline) by horizon: program + each arm, the program's contributing pairs
         (``MDEPoint.contributing_pairs``), the time-based MDE of each level
-        (``MDEPoint.time_based``), and the minimum detectable return on spend beside each when the analysis has a budget. With the Trimmed Match simulation, the program's
+        (``MDEPoint.time_based``), and the minimum detectable return on spend beside each when the
+        analysis has a budget. With the Trimmed Match simulation, the program's
         simulated root mean square error, minimum detectable effect and rejection rate with no effect and, with a
         budget, each level's Trimmed Match minimum detectable return."""
         trimmed = self._simulated()
