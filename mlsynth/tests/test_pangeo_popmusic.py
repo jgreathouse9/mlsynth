@@ -740,19 +740,17 @@ def test_the_default_popmusic_budget_is_the_module_constant(monkeypatch):
     assert seen == [cover.POPMUSIC_NODE_LIMIT]
 
 
-def test_a_capped_proof_from_the_first_mips_design_runs_popmusic_too(monkeypatch):
+def test_a_capped_proof_from_the_seed_design_runs_popmusic_too(monkeypatch):
     n, Q = 14, 3
     Y, idx, *_ = _arm(13, n, Q)
     monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
     monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 1)
-    monkeypatch.setattr(columns, "FIRST_PER_UNIT", 0)
-    monkeypatch.setattr(columns, "FIRST_MIN", 1)
     seen, real = [], popmusic.improve
     monkeypatch.setattr(popmusic, "improve", lambda *a, **kw: seen.append(1) or real(*a, **kw))
     _, d = columns.solve_exact(idx, Y, Q)
-    assert seen == [1] and d["search_start"] == "first_mip" and d["start_popmusic_passes"] >= 0
+    assert seen == [1] and d["search_start"] == "seed_design" and d["start_popmusic_passes"] >= 0
 
 
 # --- unit: POPMUSIC on the proof's start ------------------------------------------------------------------------
@@ -838,18 +836,16 @@ def test_the_starts_popmusic_is_reported_and_counted_in_the_search_nodes(monkeyp
     assert d["search_nodes"] >= d["start_popmusic_nodes"] + d.get("popmusic_nodes", 0)
 
 
-def test_the_proof_from_the_first_mips_design_starts_from_popmusics_design_too(monkeypatch):
+def test_the_proof_from_the_seed_design_starts_from_popmusics_design_too(monkeypatch):
     n, Q = 14, 3
     Y, idx, *_ = _arm(13, n, Q)
     monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
     monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 1)
-    monkeypatch.setattr(columns, "FIRST_PER_UNIT", 0)
-    monkeypatch.setattr(columns, "FIRST_MIN", 1)
     proofs, calls = _record_proofs(monkeypatch), _record_improve(monkeypatch)
     _, d = columns.solve_exact(idx, Y, Q)
-    assert d["search_start"] == "first_mip"
+    assert d["search_start"] == "seed_design"
     out = calls[0]["out"]
     assert proofs[0] == (out["upper"], sorted(np.asarray(out["rows"]).tolist()))
     assert d["start_popmusic_nodes"] == out["nodes"]

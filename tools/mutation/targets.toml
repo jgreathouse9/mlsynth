@@ -21292,28 +21292,10 @@ test-command = "python -m pytest mlsynth/tests/test_pangeo_cover.py -q -p no:cac
 timeout = 900.0
 
   [[target.mutant]]
-  id = "no-proof-from-the-first-mips-design"
-  find = "        if solves == 1 and info[\"search\"] == \"node_limit\" and \"second_search\" not in info:"
-  replace = "        if False:"
-  models = "the MIP loop running on after its first MIP without trying the proof search from that MIP's design (the quick search holding none), so an arm pays for MIPs the search proves without"
-
-  [[target.mutant]]
   id = "the-quick-search-takes-the-whole-limit"
   find = "        quick = min(int(cover.SEARCH_QUICK_LIMIT), int(search_node_limit))"
   replace = "        quick = int(search_node_limit)"
   models = "the quick search from the staged start running to the full node limit, which is the cost every capped arm pays before the MIP loop starts"
-
-  [[target.mutant]]
-  id = "the-second-search-forgets-its-incumbent"
-  find = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,"
-  replace = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from * 2, rows_from,"
-  models = "the proof after the first MIP started from twice that design's upper bound, so its margin keeps groups the design already excludes and the search has to rediscover the design"
-
-  [[target.mutant]]
-  id = "a-first-mip-proof-is-reported-as-a-staged-one"
-  find = "                info.update(search=\"proved\", search_start=\"first_mip\")"
-  replace = "                info.update(search=\"proved\", search_start=\"staged\")"
-  models = "the report not saying which start the proof came from, so a design the MIP found reads as one the search found"
 
   [[target.mutant]]
   id = "the-capped-search-hands-its-design-to-the-mip"
@@ -24225,12 +24207,6 @@ timeout = 1200.0
   replace = "        total = int(keep.size)\n"
   models = "the plain stage's budget taken as the kept groups, not the children's columns"
 
-  [[target.mutant]]
-  id = "the-stage-is-not-reported"
-  find = "            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            split_report(found)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            split_report(found)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
-  models = "the diagnostics naming re-optimisation whatever stage proved"
-
 [[target]]
 name = "pangeo-cover-cliques"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
@@ -25471,12 +25447,6 @@ timeout = 600.0
   models = "each re-optimised branch's fixed group left out of the array's total, so it falls short of search_nodes"
 
   [[target.mutant]]
-  id = "the-proof-after-the-first-mip-is-not-watched"
-  find = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n"
-  replace = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=None, gap=gap,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n"
-  models = "the second search run without the array, so its nodes, often most of a solve's, never show"
-
-  [[target.mutant]]
   id = "the-reoptimised-stage-is-not-watched"
   find = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), progress=progress, gap=gap,\n                         verbose=verbose)"
   replace = "    rest = _search_reopt(pool, root, keep, k, Q, best, max(int(node_limit) - nodes, 0), gap=gap,\n                         verbose=verbose)"
@@ -25705,21 +25675,15 @@ timeout = 1200.0
   models = "the proof started from the quick search's design whatever the window held: a 50-geo Q = 2 arm whose quick design is 8.7% above the optimum took 335 s against 34 s"
 
   [[target.mutant]]
-  id = "the-proof-runs-again-after-the-first-mip"
-  find = " and \"second_search\" not in info:"
-  replace = ":"
-  models = "a proof capped at its budget run a second time after the first MIP, doubling the worst case"
-
-  [[target.mutant]]
   id = "the-start-is-mislabelled"
-  find = "            start = (\"first_window\" if rows_from is window_rows else \"quick_design\" if rows_from is quick_rows"
-  replace = "            start = (\"quick_design\" if rows_from is window_rows else \"first_window\" if rows_from is quick_rows"
+  find = "        start = (\"first_window\" if rows_from is window_rows else \"quick_design\" if rows_from is quick_rows"
+  replace = "        start = (\"quick_design\" if rows_from is window_rows else \"first_window\" if rows_from is quick_rows"
   models = "the diagnostics naming the wrong design as the one the proof started from"
 
   [[target.mutant]]
   id = "the-window-proofs-stage-is-not-reported"
-  find = "            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            split_report(found)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            split_report(found)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
+  find = "        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n            found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n        split_report(found)\n        info[\"search_nodes\"] += found[\"nodes\"]\n        info[\"second_search\"] = found[\"stage\"]\n"
+  replace = "        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n            found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n        split_report(found)\n        info[\"search_nodes\"] += found[\"nodes\"]\n        info[\"second_search\"] = \"reoptimised\"\n"
   models = "the diagnostics naming re-optimisation whatever stage proved the design from the window"
 
   [[target.mutant]]
@@ -26050,15 +26014,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-certified-gap-falls-to-the-mip-loop"
-  find = "            if certify_node_limit > 0:\n                return finish(found, 0, 0.0, start)\n"
-  replace = "            if False:\n                return finish(found, 0, 0.0, start)\n"
+  find = "        if certify_node_limit > 0:\n            return finish(found, 0, 0.0, start)\n"
+  replace = "        if False:\n            return finish(found, 0, 0.0, start)\n"
   models = "a capped proof after the quick search going to the MIP loop despite a certify budget, the 120-geo arm never returning"
-
-  [[target.mutant]]
-  id = "a-capped-proof-from-the-first-mip-goes-uncertified"
-  find = "            if certify_node_limit > 0:\n                return finish(found, solves, mip_seconds, \"first_mip\")\n"
-  replace = "            if False:\n                return finish(found, solves, mip_seconds, \"first_mip\")\n"
-  models = "a capped proof from the first MIP's design left to the MIP loop despite a certify budget"
 
   [[target.mutant]]
   id = "no-warning-for-a-certified-gap"
@@ -26571,12 +26529,6 @@ timeout = 900.0
   find = "start_popmusic_upper=float(pm[\"upper\"])"
   replace = "start_popmusic_upper=float(pm[\"start_upper\"])"
   models = "the diagnostics hiding what POPMUSIC gained on the start"
-
-  [[target.mutant]]
-  id = "the-first-mips-design-is-not-improved"
-  find = "polish(*_incumbent(pool, [mip_rows]))"
-  replace = "_incumbent(pool, [mip_rows])"
-  models = "the proof from the first MIP's design starting unimproved"
 
   [[target.mutant]]
   id = "popmusic-reruns-on-the-design-it-returned"
@@ -27330,8 +27282,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-start-is-not-named"
-  find = "                     else \"start_design\")\n"
-  replace = "                     else \"quick_design\")\n"
+  find = " else \"start_design\")\n"
+  replace = " else \"quick_design\")\n"
   models = "a proof from the start design reported as from the quick search"
 
   [[target.mutant]]
@@ -35231,8 +35183,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-the-proof-no-threads"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  find = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  replace = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
   models = "the option validated by the entry point and not handed to the proof"
 
   [[target.mutant]]
@@ -35333,8 +35285,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-the-proof-no-limit"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  find = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  replace = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
   models = "solve_exact accepting search_work_limit and running the proof without it"
 
   [[target.mutant]]
@@ -40443,8 +40395,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-first-proof-is-not-given-the-cuts"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split,\n                                 verbose=watch is not None)\n"
+  find = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n"
+  replace = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split,\n                             verbose=watch is not None)\n"
   models = "the proof searched on the root LP alone while POPMUSIC read the cuts, so the cut phase's cost buys the proof nothing"
 
   [[target.mutant]]
@@ -40989,15 +40941,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-from-the-start-is-given-no-verbose"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n"
+  find = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n"
+  replace = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from))\n"
   models = "the exact solve's first proof run without the solve's verbose"
-
-  [[target.mutant]]
-  id = "the-proof-after-the-first-mip-is-given-no-verbose"
-  find = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n"
-  replace = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n"
-  models = "the proof from the first MIP's design run without the solve's verbose"
 
   [[target.mutant]]
   id = "a-clique-row-allows-two-groups"
@@ -41815,3 +41761,33 @@ timeout = 600.0
   find = "time_based_inference(level, randomization[level].att,"
   replace = "time_based_inference(level, randomization[\"program\"].att,"
   models = "every arm tested on the program's estimate"
+
+[[target]]
+name = "pangeo-empty-start"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_empty_start.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "an-empty-start-asks-a-mip"
+  find = "            z_from, rows_from = _incumbent(pool, [seed])\n"
+  replace = "            window = np.union1d(np.flatnonzero(rc <= delta), seed)\n            z_from, rows_from = _incumbent(pool, [np.asarray([column_index(tuple(sorted(pos[int(u)] for u in c[\"members\"])), n) for c in solve(pool.candidates(window), idx, min_pairs=k, **kw)[0]])])\n"
+  models = "the start taken from a partition MIP solved to its optimum with no limit when the start search holds no design, which had not returned after 80 minutes on a 120-market arm"
+
+  [[target.mutant]]
+  id = "the-seed-replaces-a-design-found"
+  find = "        if rows_from is None:\n            # every search"
+  replace = "        if True:\n            # every search"
+  models = "the proof started from consecutive pairs on every arm, so the start search's design is thrown away"
+
+  [[target.mutant]]
+  id = "the-seed-start-is-not-named"
+  find = " else \"seed_design\" if rows_from is seed"
+  replace = " else \"start_design\" if rows_from is seed"
+  models = "a proof from the seed partition reported as one from the design the caller gave"
+
+  [[target.mutant]]
+  id = "a-min-pairs-seed-drops-a-group"
+  find = "            z_from, rows_from = _incumbent(pool, [seed])\n"
+  replace = "            z_from, rows_from = _incumbent(pool, [seed[1:]])\n"
+  models = "a start that leaves markets uncovered, so its cost is below every design's and the proof is of no design"

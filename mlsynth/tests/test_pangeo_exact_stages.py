@@ -344,19 +344,6 @@ def test_no_search_budget_runs_neither_stage(monkeypatch):
     assert calls == dict(quick=[], window=0) and d["search"] == "off"
 
 
-def test_a_start_with_no_design_goes_to_the_mip_loop(monkeypatch):
-    """With the quick search off, a start search that ends without a design leaves the proof to start from the
-    first MIP's design, the path an arm took before when both searches held nothing."""
-    n, Q = 14, 3
-    Y = _panel(2, n)
-    real = cover.start_design
-    monkeypatch.setattr(cover, "start_design", lambda pool, root, k, Q, progress=None, rerank=None: replace(
-        real(pool, root, k, Q, progress=progress, rerank=rerank), rows=np.zeros(0, dtype=np.int64), status="node_limit"))
-    _, d = columns.solve_exact(np.arange(n), Y, Q)
-    assert d["search_start"] == "first_mip" and d["mip_solves"] >= 1
-    assert d["status"] == "optimal" and _close(d["objective_value"], _optimum(np.arange(n), Y, Q))
-
-
 def test_a_streamed_start_search_with_no_design_leaves_the_proof_to_the_given_start(monkeypatch):
     """With the quick search off, a start search that ends without a design leaves the proof to start from the design
     the streamed solver was given: the case in which the quick search used to search every survivor with no cost to

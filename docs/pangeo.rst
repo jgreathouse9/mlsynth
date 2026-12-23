@@ -844,8 +844,12 @@ therefore reaches the optimum of :eq:`mip` in three steps
    proof, and POPMUSIC (below) improves its design first: on 59 arms of 24 to
    64 geos a longer search over every pair kept (1.5 million pairs placed)
    and the window search below proved the same optima in 802 s, against
-   333 s for the short search alone. When it holds no design, the MIPs run as
-   they would without it. The search runs with
+   333 s for the short search alone. The short search is capped,
+   so it can end with no design on an arm that has one (two of 40 simulated
+   seasonal panels of 80 geos at :math:`Q=2`, none of 120 panels of 24 to 60).
+   The proof then starts from consecutive pairs of geos, a design of every
+   arm, after POPMUSIC has improved it: on a 120-geo panel this returned a
+   design within a certified 5.17% in 283 s. The search runs with
    ``mip_backend="auto"``; naming ``"highspy"`` or ``"cvxpy"`` asks for that
    MIP and skips it.
 #. Window (off by default). With the window's budget set

@@ -296,18 +296,16 @@ def test_the_exact_solve_passes_its_verbose_to_the_first_proof(monkeypatch, verb
 
 
 @pytest.mark.parametrize("verbose", [False, True])
-def test_the_exact_solve_passes_its_verbose_to_the_proof_after_the_first_mip(monkeypatch, verbose):
-    """Unit: the proof from the first MIP's design, reached when the searches before it hold no design, takes the
+def test_the_exact_solve_passes_its_verbose_to_the_proof_from_the_seed_design(monkeypatch, verbose):
+    """Unit: the proof from the seed design, reached when the searches before it hold no design, takes the
     solve's ``verbose`` too."""
     monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
     monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 1)
-    monkeypatch.setattr(columns, "FIRST_PER_UNIT", 0)
-    monkeypatch.setattr(columns, "FIRST_MIN", 1)
     seen = _proof_spy(monkeypatch)
     _, d = columns.solve_exact(np.arange(14), _panel(13, 14), 3, verbose=verbose)
-    assert d["search_start"] == "first_mip" and seen == [verbose]
+    assert d["search_start"] == "seed_design" and seen == [verbose]
 
 
 @pytest.mark.parametrize("verbose", [False, True])
