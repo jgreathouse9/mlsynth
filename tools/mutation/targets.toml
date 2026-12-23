@@ -26268,7 +26268,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "a-stretched-round-ignores-the-budget"
   find = "    if any(left is not None and cover.CERTIFY_FIT * left <= b for left, b in zip(lefts, used1)):\n        return i\n"
-  replace = ""
+  replace = "    if False:\n        return i\n"
   models = "a round several steps up started with less left than its share needs, and stopped with nothing proved"
 
   [[target.mutant]]
