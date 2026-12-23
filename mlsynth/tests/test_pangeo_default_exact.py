@@ -104,9 +104,15 @@ def test_fast_rejects_a_non_boolean():
 
 def test_the_default_budgets_are_the_small_ones():
     cfg = PANGEOConfig(df=_df(), **BASE)
-    assert (cfg.search_node_limit, cfg.popmusic_node_limit, cfg.certify_node_limit) == (5_000_000, 1_000_000, 500_000)
+    assert (cfg.search_node_limit, cfg.popmusic_node_limit, cfg.certify_node_limit) == (5_000_000, 1_000_000, 1_000_000_000)
     assert (pconfig.DESIGN_SEARCH_NODE_LIMIT, pconfig.DESIGN_POPMUSIC_NODE_LIMIT,
-            pconfig.DESIGN_CERTIFY_NODE_LIMIT) == (5_000_000, 1_000_000, 500_000)
+            pconfig.DESIGN_CERTIFY_NODE_LIMIT) == (5_000_000, 1_000_000, 1_000_000_000)
+
+
+def test_the_certify_rounds_are_stopped_by_their_work_limit_by_default():
+    """A certify node reads thousands of groups on the arms measured (7,500 to 29,000), so the default node cap stands
+    where a node would have to read 200 for it to stop the rounds before the work limit."""
+    assert pconfig.DESIGN_CERTIFY_WORK_LIMIT / pconfig.DESIGN_CERTIFY_NODE_LIMIT == 200
 
 
 def test_the_estimator_passes_all_three_budgets_to_the_exact_path(monkeypatch):
@@ -118,7 +124,7 @@ def test_the_estimator_passes_all_three_budgets_to_the_exact_path(monkeypatch):
     monkeypatch.setattr(pipeline, "solve_exact", spy)
     _fit(_df(), max_supergeo_size=2)
     _fit(_df(), max_supergeo_size=2, search_node_limit=777, popmusic_node_limit=55, certify_node_limit=33)
-    assert seen[0] == (5_000_000, 1_000_000, 500_000)
+    assert seen[0] == (5_000_000, 1_000_000, 1_000_000_000)
     assert seen[-1] == (777, 55, 33)
 
 
