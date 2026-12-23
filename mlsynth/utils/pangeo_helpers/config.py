@@ -23,7 +23,10 @@ from .border import check_adjacency
 #: defaults.
 DESIGN_SEARCH_NODE_LIMIT = 5_000_000
 DESIGN_POPMUSIC_NODE_LIMIT = 1_000_000
-DESIGN_CERTIFY_NODE_LIMIT = 500_000
+#: The certify rounds are stopped by their work limit (below): a node there read 7,500 to 29,000 groups on the 60-market
+#: arms at Q = 3 that a cap of 500,000 nodes had stopped with 1 to 3% of the work limit used, and all three are proved
+#: optimal without it. This cap binds only where a node reads fewer than 200 groups.
+DESIGN_CERTIFY_NODE_LIMIT = 1_000_000_000
 
 #: The same stages' default work limits, in group visits (the groups the volume tree's steps read,
 #: ``vtree.search``): a node costs about as many visits as the groups still open at it, so a node budget alone does not

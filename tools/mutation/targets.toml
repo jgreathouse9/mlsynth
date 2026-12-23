@@ -26735,9 +26735,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-certify-budget-reverts"
-  find = "DESIGN_CERTIFY_NODE_LIMIT = 500_000\n"
-  replace = "DESIGN_CERTIFY_NODE_LIMIT = 12_000_000\n"
-  models = "the default certify budget back at the module constant"
+  find = "DESIGN_CERTIFY_NODE_LIMIT = 1_000_000_000\n"
+  replace = "DESIGN_CERTIFY_NODE_LIMIT = 500_000\n"
+  models = "the certify rounds stopped by a node count with 1 to 3% of their work limit used, a gap left on arms they prove"
 
   [[target.mutant]]
   id = "the-config-takes-fast-without-warning"
