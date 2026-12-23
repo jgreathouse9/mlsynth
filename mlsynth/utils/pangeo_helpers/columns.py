@@ -173,7 +173,13 @@ in it.
 Search. Before any MIP, the exact-cover search of :mod:`.cover` enumerates designs depth first, pruned by the same
 Lagrangian bound, and a search that ends under its node cap proves its design optimal with a certified gap; no MIP
 runs. A search stopped by the cap is followed by the search of the first MIP's window and the proof from the
-better design (:func:`solve_exact`). A proof stopped by its cap is followed by the iterative cutoff
+better design (:func:`solve_exact`). When no search holds a design by its cap, the proof starts from the seed partition
+(:func:`seed_partition`, consecutive pairs), improved by POPMUSIC: :func:`feasible` holds, so the arm has at least
+2k markets and its n // 2 consecutive pairs (the last three markets one group when n is odd) are at least k groups
+that cover it, each a group of the complete pool. Three seasonal arms at Q = 2 whose start search held no design (two
+of 80 markets, one of 120) started 900 to 1,500 times above the root bound, and POPMUSIC under the default budgets
+brought them to 13.3%, 8.2% and 14.3% above it; from the side-means design (:func:`.side_means.start`), 47% to 81%
+above it, it reached 11.7%, 8.6% and 15.1%. A proof stopped by its cap is followed by the iterative cutoff
 (:func:`_certify`), which proves the design or, when its node budget runs out, returns it with the gap it certified;
 only with that budget at 0 does a capped proof leave the work to the MIP loop below, which runs as it would without
 the search.
@@ -3319,11 +3325,11 @@ def solve_exact(
     measurement is :mod:`.cover`'s, Defaults). With those caps set, a quick search stopped by its cap is followed by
     the search of the first window (:func:`_search_window`: the groups the first MIP would hold, searched from the
     quick search's design), and the proof runs from the best of the three designs. When none holds a design, the
-    proof runs from the first MIP's, improved the same way. A proof stopped by the cap
+    proof runs from the seed partition (:func:`seed_partition`), improved the same way. A proof stopped by the cap
     leaves the MIP loop to run as without it, and is not run again.
     ``window_search`` reports the window search's status (``"off"`` with no window budget), and ``search_start``
     where a proved design's proof began: ``"staged"`` (the quick search), ``"first_window"``, ``"quick_design"``
-    (the start's search, and the quick search's when it has a budget) or ``"first_mip"``. ``search`` reports which
+    (the start's search, and the quick search's when it has a budget) or ``"seed_design"``. ``search`` reports which
     happened
     (``"proved"``, ``"node_limit"``, ``"certified"``, ``"off"``, or ``"unavailable"`` without numba) and
     ``search_nodes`` the groups the search placed.
@@ -3391,7 +3397,7 @@ def solve_exact(
     :data:`.noise.NOISE_SES` noises (a larger ``mip_abs_gap`` is kept). ``noise_se``, ``noise_gap`` (that absolute
     gap: the design returned is within it of the optimum), ``noise_block``, ``noise_blocks`` and ``noise_neighbours``
     report it; with no neighbours (one group) or no estimate, ``noise_se`` is NaN and the gap is the one asked for.
-    A design proved before the proof began (by the quick search, or the first MIP) has its noise estimated for the
+    A design proved before the proof began (by the quick search) has its noise estimated for the
     report. With no search (a MIP backend named explicitly, or ``search_node_limit=0``) there is no noise. A block
     that leaves fewer than two blocks of the window raises :class:`~mlsynth.exceptions.MlsynthDataError` before
     anything is scored, and ``objective="supergeo_total"``, a squared difference of totals,
@@ -3705,26 +3711,29 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             info.update(search_nodes=info["search_nodes"] + found_w.nodes, window_search=found_w.status)
             window_rows = np.asarray(found_w.rows, dtype=np.int64)
         z_from, rows_from = _incumbent(pool, [start_rows, window_rows, quick_rows])   # a tie keeps the start
-        if rows_from is not None:
-            start = ("first_window" if rows_from is window_rows else "quick_design" if rows_from is quick_rows
-                     else "start_design")
-            z_from, rows_from = polish(z_from, rows_from)
-            begin("proof")
-            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
-                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,
-                                 count_split=count_split, cut=cut_at(z_from, rows_from),
-                                 verbose=watch is not None)
-            count_work("proof_work", found["work"])
-            say("proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s", start, float(z_from),
-                found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
-            split_report(found)
-            info["search_nodes"] += found["nodes"]
-            info["second_search"] = found["stage"]
-            if found["search"] == "proved":
-                info.update(search="proved", search_start=start)
-                return proved(found, 0, 0.0)
-            if certify_node_limit > 0:
-                return finish(found, 0, 0.0, start)
+        if rows_from is None:
+            # every search so far was capped and holds no design: the seed partition is one, and POPMUSIC lowers it.
+            # A MIP is not asked for a start: it has no limit, and 80 minutes did not return one at 120 markets
+            z_from, rows_from = _incumbent(pool, [seed])
+        start = ("first_window" if rows_from is window_rows else "quick_design" if rows_from is quick_rows
+                 else "seed_design" if rows_from is seed else "start_design")
+        z_from, rows_from = polish(z_from, rows_from)
+        begin("proof")
+        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
+                             progress=progress, gap=gap, work_limit=search_work, threads=threads,
+                             count_split=count_split, cut=cut_at(z_from, rows_from),
+                             verbose=watch is not None)
+        count_work("proof_work", found["work"])
+        say("proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s", start, float(z_from),
+            found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
+        split_report(found)
+        info["search_nodes"] += found["nodes"]
+        info["second_search"] = found["stage"]
+        if found["search"] == "proved":
+            info.update(search="proved", search_start=start)
+            return proved(found, 0, 0.0)
+        if certify_node_limit > 0:
+            return finish(found, 0, 0.0, start)
 
     def upper(chosen) -> Fraction:
         """A rigorous upper bound on a design's exact cost: the sum of its groups' cost_up, in rationals."""
@@ -3747,27 +3756,6 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         margin = best[2] - Fraction(L)                 # exact: every group left out has rc_lo > delta
         if margin <= Fraction(delta) or keep.size >= len(pool):
             break
-        if solves == 1 and info["search"] == "node_limit" and "second_search" not in info:
-            # the proof from the first MIP's design, when the quick search stopped before holding any design
-            mip_rows = np.asarray([column_index(tuple(sorted(pos[int(u)] for u in c["members"])), n)
-                                   for c in best[0]], dtype=np.int64)
-            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))
-            begin("proof")
-            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
-                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,
-                                 count_split=count_split, cut=cut_at(z_from, rows_from),
-                                 verbose=watch is not None)
-            count_work("proof_work", found["work"])
-            say("proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s", float(z_from),
-                found["search"], f"{found['nodes']:,}", f"{found['kept']:,}", found["seconds"])
-            split_report(found)
-            info["search_nodes"] += found["nodes"]
-            info["second_search"] = found["stage"]
-            if found["search"] == "proved":
-                info.update(search="proved", search_start="first_mip")
-                return proved(found, solves, mip_seconds)
-            if certify_node_limit > 0:
-                return finish(found, solves, mip_seconds, "first_mip")
         # at most GROWTH times the groups, and never past z - L: a first design far above the optimum would
         # otherwise admit almost every group at once
         count = min(len(pool), count * GROWTH)
