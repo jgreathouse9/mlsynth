@@ -36108,14 +36108,14 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "contributing-pairs-not-reported"
-  find = "                               contributing_pairs=_contributing_pairs(w, pair_sd)))"
-  replace = "                               ))"
+  find = "                               contributing_pairs=_contributing_pairs(w, pair_sd),\n"
+  replace = ""
   models = "the count computed nowhere, the result field left at its nan default"
 
   [[target.mutant]]
   id = "contributing-pairs-at-equal-weights"
-  find = "                               contributing_pairs=_contributing_pairs(w, pair_sd)))"
-  replace = "                               contributing_pairs=_contributing_pairs(np.ones_like(w), pair_sd)))"
+  find = "                               contributing_pairs=_contributing_pairs(w, pair_sd),\n"
+  replace = "                               contributing_pairs=_contributing_pairs(np.ones_like(w), pair_sd),\n"
   models = "the reported count ignoring the pair weights the ATT uses"
 
   [[target.mutant]]
@@ -41585,3 +41585,172 @@ timeout = 900.0
   find = "for j in range(CUTOFF_STEPS + 1)] if z > L else [z]\n"
   replace = "for j in range(CUTOFF_STEPS + 1)]\n"
   models = "descending cutoffs when the start design's cost is at or below L, binned as if ascending"
+
+# The time-based MDE and test: noise from held-out runs as long as the experiment, not from the coins.
+[[target]]
+name = "pangeo-time-based"
+module-path = "mlsynth/utils/pangeo_helpers/time_based.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_time_based.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "time-based-df-counts-overlapping-runs"
+  find = "    df = float((n_B // X) *"
+  replace = "    df = float(starts.size *"
+  models = "overlapping runs counted as independent evidence, so the degrees of freedom are too many"
+
+  [[target.mutant]]
+  id = "time-based-df-at-equal-pairs"
+  find = "* total ** 2 / np.sum(v ** 2))"
+  replace = "* v.size)"
+  models = "every pair counted in full, though one may carry the variance"
+
+  [[target.mutant]]
+  id = "time-based-weights-not-squared"
+  find = "    v = (w / w.sum()) ** 2 *"
+  replace = "    v = (w / w.sum()) *"
+  models = "the pairs' weights left unsquared in the variance of their weighted mean"
+
+  [[target.mutant]]
+  id = "time-based-weights-ignored"
+  find = "    v = (w / w.sum()) ** 2 *"
+  replace = "    v = (1.0 / w.size) ** 2 *"
+  models = "the noise of an equal-weighted estimate reported for a weighted one"
+
+  [[target.mutant]]
+  id = "time-based-runs-read-the-design-window"
+  find = "    errors = sliding_window_view(D[:, first:], X, axis=1).mean(axis=2) - before"
+  replace = "    errors = sliding_window_view(D[:, 1:], X, axis=1).mean(axis=2)[:, :starts.size] - before"
+  models = "runs taken from the periods the design was fitted on"
+
+  [[target.mutant]]
+  id = "time-based-run-reads-its-own-start"
+  find = "[:, starts - 1] / starts"
+  replace = "[:, starts] / (starts + 1)"
+  models = "a run's first period used in the pre-period it is compared with"
+
+  [[target.mutant]]
+  id = "time-based-pre-period-ignored"
+  find = "axis=1).mean(axis=2) - before"
+  replace = "axis=1).mean(axis=2)"
+  models = "the run's level taken for its error, the difference-in-differences baseline dropped"
+
+  [[target.mutant]]
+  id = "time-based-last-run-dropped"
+  find = "np.arange(first, T0 - X + 1)"
+  replace = "np.arange(first, max(T0 - X, first + 1))"
+  models = "the most recent run left out of the noise"
+
+  [[target.mutant]]
+  id = "time-based-level-in-the-rounding"
+  find = "    D = G - G[:, :1]\n"
+  replace = "    D = G\n"
+  models = "the gaps' level carried into the sums, so constant gaps show noise and large levels cost digits"
+
+  [[target.mutant]]
+  id = "time-based-unscaled-squares"
+  find = "np.mean((errors / size) ** 2, axis=1)"
+  replace = "np.mean(errors ** 2, axis=1) / 1.0"
+  models = "squares formed at the data's scale, so the fourth powers overflow or underflow"
+
+  [[target.mutant]]
+  id = "time-based-no-gap-movement-is-certainty"
+  find = "        return TimeBasedNoise(0.0, _NAN,"
+  replace = "        return TimeBasedNoise(0.0, 1.0,"
+  models = "gaps that never moved given degrees of freedom, so any estimate is judged"
+
+  [[target.mutant]]
+  id = "time-based-short-window-not-refused"
+  find = "not 1 <= X <= n_B:"
+  replace = "not 1 <= X:"
+  models = "a horizon longer than the held-out window let through to an empty set of runs"
+
+  [[target.mutant]]
+  id = "time-based-mde-without-power"
+  find = "    mult = float(tdist.ppf(1.0 - alpha / 2.0, noise.df) + tdist.ppf(power_target, noise.df))"
+  replace = "    mult = float(tdist.ppf(1.0 - alpha / 2.0, noise.df))"
+  models = "the effect at which the test rejects half the time reported as detectable at the target power"
+
+  [[target.mutant]]
+  id = "time-based-mde-one-sided"
+  find = "    mult = float(tdist.ppf(1.0 - alpha / 2.0,"
+  replace = "    mult = float(tdist.ppf(1.0 - alpha,"
+  models = "a one-sided multiplier for a two-sided test"
+
+  [[target.mutant]]
+  id = "time-based-pct-signed"
+  find = "100.0 * mde / abs(baseline)"
+  replace = "100.0 * mde / baseline"
+  models = "a negative percentage MDE on a negative baseline"
+
+  [[target.mutant]]
+  id = "time-based-p-value-one-sided"
+  find = "        p = float(2.0 * tdist.sf("
+  replace = "        p = float(1.0 * tdist.sf("
+  models = "half the two-sided p-value"
+
+  [[target.mutant]]
+  id = "time-based-interval-one-sided"
+  find = "        half = float(tdist.ppf(1.0 - alpha / 2.0,"
+  replace = "        half = float(tdist.ppf(1.0 - alpha,"
+  models = "an interval that disagrees with its p-value"
+
+  [[target.mutant]]
+  id = "time-based-every-period-held-out"
+  find = "min(gaps.shape[1], *(int(np.asarray(p.ratio_resid).size) for p in pairs))"
+  replace = "gaps.shape[1] // 3"
+  models = "the held-out window guessed instead of read from the design, so runs can come from periods it was fitted on"
+
+  [[target.mutant]]
+  id = "time-based-negative-weights"
+  find = "np.all(w >= 0.0) and "
+  replace = ""
+  models = "a negative pair weight accepted"
+
+[[target]]
+name = "pangeo-time-based-power"
+module-path = "mlsynth/utils/pangeo_helpers/power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_time_based.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "time-based-mde-not-attached"
+  find = "                               time_based=time_based_mde(window_noise(gaps, w, n_held_out, int(X)), alpha=alpha,\n                                                         power_target=power_target, baseline=baseline)))"
+  replace = "                               ))"
+  models = "the time-based MDE computed nowhere"
+
+  [[target.mutant]]
+  id = "time-based-mde-at-equal-weights"
+  find = "window_noise(gaps, w, n_held_out"
+  replace = "window_noise(gaps, np.ones_like(w), n_held_out"
+  models = "planning noise that ignores the weights the estimate uses"
+
+  [[target.mutant]]
+  id = "time-based-mde-missing-from-summary"
+  find = "            \"program_time_based_mde_pct\": [_time_based_pct(pt) for pt in self.program.points],\n"
+  replace = ""
+  models = "the summary table without the time-based MDE"
+
+[[target]]
+name = "pangeo-time-based-effects"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_time_based.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "time-based-test-on-the-pre-period-horizon"
+  find = "n_held_out, n_post)"
+  replace = "n_held_out, 1)"
+  models = "the estimate over the whole experiment judged by single periods' noise"
+
+  [[target.mutant]]
+  id = "time-based-test-not-attached"
+  find = "        time_based=time_based,\n"
+  replace = ""
+  models = "the time-based test computed and dropped"
+
+  [[target.mutant]]
+  id = "time-based-arm-reads-the-program"
+  find = "time_based_inference(level, randomization[level].att,"
+  replace = "time_based_inference(level, randomization[\"program\"].att,"
+  models = "every arm tested on the program's estimate"

@@ -124,6 +124,13 @@ zero; its minimum detectable effect is the least common effect at which the
 simulated intervals exclude zero in ``power_target`` of the windows and draws,
 and its minimum detectable return is that effect over the same denominator
 :math:`C`.
+
+Each point also carries a minimum detectable effect that does not come from the
+coins (``MDEPoint.time_based``, :mod:`.time_based`). It takes its noise and its
+degrees of freedom from runs of held-out periods as long as the experiment, so
+it is finite at any number of pairs, and it assumes the experiment's periods
+are no noisier than those. It changes none of the numbers above, and the
+automatic choice of Q does not read it.
 """
 
 from __future__ import annotations
@@ -138,6 +145,7 @@ from scipy.stats import norm, t as tdist
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
 from .effects import EXACT_SIGN_PATTERNS
+from .time_based import TimeBasedMDE, held_out_gaps, time_based_mde, window_noise
 
 
 @dataclass(frozen=True)
@@ -254,6 +262,11 @@ class MDEPoint:
         at 2 to 2.5, 0.17 at 2.5 to 3, 0.11 at 3 to 4, 0.06 at 4 to 6 and
         0.02 at 6 or more (docs/pangeo.rst, "Inference";
         benchmarks/studies/supergeo/inference_signflip_warning.py).
+    time_based : TimeBasedMDE or None
+        The minimum detectable effect of the time-based test
+        (:mod:`.time_based`), finite at any number of pairs, under the
+        assumption that the experiment's periods are no noisier than the
+        held-out ones; ``None`` for a level with no treated market.
     """
 
     post_periods: int
@@ -268,6 +281,7 @@ class MDEPoint:
     ratio_multiplier: float = float("nan")
     pair_sd: Tuple[float, ...] = ()
     contributing_pairs: float = float("nan")
+    time_based: Optional[TimeBasedMDE] = None
 
 
 @dataclass(frozen=True)
@@ -358,8 +372,8 @@ class PangeoPower:
 
     def summary(self) -> pd.DataFrame:
         """Tidy table of MDE (% of baseline) by horizon: program + each arm, the program's contributing pairs
-        (``MDEPoint.contributing_pairs``), and the minimum detectable return on
-        spend beside each when the analysis has a budget. With the Trimmed Match simulation, the program's
+        (``MDEPoint.contributing_pairs``), the time-based MDE of each level
+        (``MDEPoint.time_based``), and the minimum detectable return on spend beside each when the analysis has a budget. With the Trimmed Match simulation, the program's
         simulated root mean square error, minimum detectable effect and rejection rate with no effect and, with a
         budget, each level's Trimmed Match minimum detectable return."""
         trimmed = self._simulated()
@@ -369,6 +383,9 @@ class PangeoPower:
             "program_mde_abs": [pt.mde_absolute for pt in self.program.points],
             "program_se": [pt.se for pt in self.program.points],
             "program_contributing_pairs": [pt.contributing_pairs for pt in self.program.points],
+            "program_time_based_mde_pct": [_time_based_pct(pt) for pt in self.program.points],
+            "program_time_based_mde_abs": [float("nan") if pt.time_based is None else pt.time_based.mde_absolute
+                                           for pt in self.program.points],
         }
         if trimmed:
             data["program_trimmed_rmse"] = [pt.trimmed.rmse for pt in self.program.points]
@@ -381,6 +398,7 @@ class PangeoPower:
                 data["program_trimmed_mde_iroas"] = [pt.trimmed.mde_iroas for pt in self.program.points]
         for arm, curve in self.arms.items():
             data[f"arm_{arm}_mde_pct"] = [pt.mde_pct for pt in curve.points]
+            data[f"arm_{arm}_time_based_mde_pct"] = [_time_based_pct(pt) for pt in curve.points]
             if self.budget is not None:
                 data[f"arm_{arm}_mde_iroas"] = [pt.mde_iroas for pt in curve.points]
                 if trimmed:
@@ -440,6 +458,11 @@ class PangeoPower:
             return float("nan")
         effect_abs = abs(effect_pct) / 100.0 * curve.baseline
         return _flip_power(effect_abs, curve.n_pairs, self.alpha, pt.pair_sd, pt.se)
+
+
+def _time_based_pct(pt: MDEPoint) -> float:
+    """The point's time-based MDE as a percentage of baseline, ``nan`` for a level with no treated market."""
+    return float("nan") if pt.time_based is None else pt.time_based.mde_pct
 
 
 def _contributing_pairs(w: np.ndarray, sd: np.ndarray) -> float:
@@ -607,6 +630,7 @@ def _build_curve(
     ratio_sigma2 = np.array([p["ratio_sigma2"] for p in pairs], dtype=float)
     pre_factor = np.array([_variance_inflation(int(t), rho) for t in T0])
     ratio_pre_factor = np.array([_variance_inflation(int(t), ratio_rho) for t in T0])
+    gaps, n_held_out = held_out_gaps([p["pair"] for p in pairs])
     points: List[MDEPoint] = []
     for X in post_periods:
         post_factor = _variance_inflation(int(X), rho)
@@ -624,7 +648,9 @@ def _build_curve(
         points.append(MDEPoint(int(X), mde_abs, mde_pct, se, ratio_se=ratio_se,
                                ratio_mde_absolute=_times(ratio_mult, ratio_se), multiplier=mult,
                                ratio_multiplier=ratio_mult, pair_sd=tuple(float(v) for v in pair_sd),
-                               contributing_pairs=_contributing_pairs(w, pair_sd)))
+                               contributing_pairs=_contributing_pairs(w, pair_sd),
+                               time_based=time_based_mde(window_noise(gaps, w, n_held_out, int(X)), alpha=alpha,
+                                                         power_target=power_target, baseline=baseline)))
     return PowerCurve(level, baseline, n_treated, K, points, spend_per_budget, power_model=_flip_regime(K, alpha))
 
 
@@ -767,6 +793,7 @@ def compute_pangeo_power(
             sigma2 = float(resid @ resid) / max(resid.size - 1, 1)
             rows.append({
                 "arm": arm,
+                "pair": p,
                 "sigma2": sigma2,
                 "ratio_sigma2": float(ratio @ ratio) / max(ratio.size - 1, 1),
                 "n_t": len(p.treatment),
