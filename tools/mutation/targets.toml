@@ -26044,8 +26044,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-cutoff-steps-from-the-incumbent"
-  find = "        U = L * step ** i\n"
-  replace = "        U = L * step ** (i + 1)\n"
+  find = "                U, target = L * step ** j, float(j)\n"
+  replace = "                U, target = L * step ** (j + 1), float(j)\n"
   models = "the first round skipped, the cutoffs one step higher than documented"
 
   [[target.mutant]]
