@@ -502,3 +502,21 @@ def test_property_every_node_cap_gives_the_full_mips_optimum(seed, n, Q, min_pai
         assert d["dual_bound"] <= z + tol and d["objective_upper"] >= z - tol and d["mip_solves"] == 0
     else:
         assert d["mip_solves"] >= 1
+
+
+@pytest.mark.parametrize("seed", [27, 31, 35])
+def test_the_quick_search_keeps_every_group_a_cheaper_design_can_hold(monkeypatch, seed):
+    """Unit: from a start far above the optimum (consecutive pairs), the quick search run to its proof returns the
+    optimum: it searched the groups up to the margin z - L, not only those the root LP uses."""
+    n, Q = 12, 3
+    Y = _panel(seed, n)
+    pool = columns.score_columns(np.arange(n), Y, Q)
+    k = columns.min_groups(n, Q, 1)
+    root = columns.root_lp(pool, k)
+    pairs = np.array([columns.column_index(g, n) for g in columns.seed_partition(n)])
+    monkeypatch.setattr(cover, "start_design", lambda *a, **kw: cover.CoverSearch("node_limit", pairs, 0.0, None, 0))
+    found = columns._search(pool, root, k, Q, 50_000_000)
+    whole = cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 50_000_000)
+    assert found["search"] == whole.status == "proved"
+    assert pool.cost[found["rows"]].sum() == pytest.approx(pool.cost[whole.rows].sum(), rel=1e-12)
+    assert (root.reduced_costs[whole.rows] > 0.0).any()             # else the check has no power
