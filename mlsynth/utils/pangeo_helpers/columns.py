@@ -3139,8 +3139,8 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     The rounds below the incumbent's target run on all but the share ``cover.CERTIFY_CLOSING`` of each limit
     (rounded down), the scout included. When they end with the incumbent unproved, the share kept back pays for
     the closing search: one tree below the incumbent's own cutoff, over the groups that cutoff admits. It returns
-    any better design it meets, and proves the best one when it finishes, as the last round does, since it is that round with a smaller
-    budget; stopped, it proves nothing, and the bound stays the rounds'. The round capped at the incumbent takes the
+    any better design it meets, and proves the best one when it finishes, as the last round does, since it is that
+    round with a smaller budget; stopped, it proves nothing, and the bound stays the rounds'. The round capped at the incumbent takes the
     whole of what is left, the kept share included, and no closing search follows it. Nothing is kept back, and none
     runs, when ``searched``, a cutoff an earlier search was stopped below, is at or under ``z_up``: the tree visits
     its children in a fixed order, so the closing search would repeat that one (CLAUDE.md invariant 12).
@@ -3753,7 +3753,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
                         work_limit=certify_work, threads=threads, cut=cut_at(z_c, rows_c), searched=z_from)
         count_work("certify_work", cert["work"])
         say("certificate: %s, %d rounds, %s nodes, lower bound %.10g, scout %s, closing search %s, %.2f s",
-            cert["search"], cert["rounds"], f"{cert['nodes']:,}", float(cert["lower"]), cert["scout"], cert["closing"], cert["seconds"])
+            cert["search"], cert["rounds"], f"{cert['nodes']:,}", float(cert["lower"]), cert["scout"], cert["closing"],
+            cert["seconds"])
         info["search_nodes"] += cert["nodes"]
         info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"], certify_fitted=cert["fitted"],
                     certify_scout=cert["scout"], certify_closing=cert["closing"])

@@ -201,8 +201,7 @@ CERTIFY_GROWTH = 16.0
 #: visits below the design returned found a better one on seeds 2, 4, 5 and 6, by 1.1% to 1.6%, each within 100 s
 #: of its start, and none on seeds 1 and 3; 2e10 is this share of the default work limit. The limits hold rounds and
 #: search together: with the share kept, the certified gaps went from 4.92% to 4.00% (seed 2), 7.19% to 5.92% (4),
-#: 5.17% to 3.91% (5) and 2.87% to 1.27% (6). 0 runs the rounds
-#: alone, with the whole limits, and no scout.
+#: 5.17% to 3.91% (5) and 2.87% to 1.27% (6). 0 runs the rounds alone, with the whole limits, and no scout.
 CERTIFY_CLOSING = 0.1
 #: Volume steps a node in the certify rounds (columns._certify); the scout and the closing search, which look for a
 #: design, take vtree.ITERATIONS (50). A round is run to finish, and on one 120-market arm at Q = 2 proving 4% above L

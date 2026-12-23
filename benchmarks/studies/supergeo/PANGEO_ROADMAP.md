@@ -3095,9 +3095,32 @@ With 200 steps in the rounds and 50 in the closing search, on the two seeds left
 Seed 1 at 50 steps is the solve with the repair of the kept share's round
 (jgreathouse9/mlsynth#1401). There the last round, stopped unproved, finds the
 design at 4.5533; at 200 steps the rounds prove more, end before such a round,
-and the closing search does not find it. Not shipped: the bound is higher on five
-of six arms and one arm loses its design. A version to ship keeps the design as
-well, since a quarter of a percent of bound does not pay for 3% of design.
+and the closing search does not find it. In this form the bound is higher on five
+of six arms and one arm loses its design, so it did not ship.
+
+The form that shipped adds a capped search for that design. When the next whole
+step of the cutoff is predicted not to finish within what is left, it is not run
+as a round. A tree at 50 steps (the scout) searches below that step's cutoff in
+its place, for at most the share kept for the closing search
+(`cover.CERTIFY_CLOSING`), and the closing search follows from the better of the
+two designs. The finished code under the default limits, against 50 steps with
+the repair of jgreathouse9/mlsynth#1401:
+
+| seed | bound, before | bound, after | design, before | design, after | gap, before | gap, after | certify visits, before | after |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 4.5400 | 4.5510 | 4.5533 | 4.5619 | 0.29% | 0.24% | 2.00e11 | 1.95e11 |
+| 2 | 5.9495 | 5.9771 | 6.1974 | 6.1974 | 4.00% | 3.56% | 1.81e11 | 1.91e11 |
+| 3 | 5.5213 | 5.5292 | 5.8400 | 5.8400 | 5.46% | 5.32% | 1.76e11 | 1.57e11 |
+| 4 | 6.2240 | 6.2620 | 6.6159 | 6.6159 | 5.92% | 5.35% | 1.81e11 | 1.92e11 |
+| 5 | 8.0556 | 8.0808 | 8.3830 | 8.3830 | 3.91% | 3.61% | 1.79e11 | 1.91e11 |
+| 6 | 5.8211 | 5.8211 | 5.8961 | 5.8961 | 1.27% | 1.27% | 1.63e11 | 1.32e11 |
+
+Seeds 3 and 6 were timed beside the version before, one core each: 1,490 s
+against 1,532 s, and 1,310 s against 1,396 s. On seed 1 the design costs 0.19%
+more than before and the bound is 0.24% higher; the round that found the cheaper
+design no longer runs. A prototype of the same rule on two arms outside the six
+took the gap from 3.87% to 3.52% (seed 7) and from 2.80% to 2.48% (seed 8), with
+the same designs, at 1.93e11 visits against 2.00e11 and 1.85e11 against 1.72e11.
 
 ### Phase 5: power analysis
 

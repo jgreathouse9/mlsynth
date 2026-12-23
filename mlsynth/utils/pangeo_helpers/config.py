@@ -26,7 +26,8 @@ DESIGN_POPMUSIC_NODE_LIMIT = 1_000_000
 #: optimal without it. This cap binds only where a node reads fewer than 200 groups. The certified gap at 120 markets and
 #: Q = 2 (seasonal arms, 42 design periods, serial tree, one core each, four solves side by side), at a cap of 500,000
 #: nodes and at this one: 6.91% in 240 s and 0.29% in 1,557 s on seed 1; 6.89% in 246 s and 4.92% in 1,422 s on seed 2.
-#: The closing search (``cover.CERTIFY_CLOSING``), added since, brings the latter to 4.00%.
+#: The closing search (``cover.CERTIFY_CLOSING``), added since, brings the latter to 4.00%, and 200 volume steps a node
+#: in the rounds (``cover.CERTIFY_ITERATIONS``) bring the two to 0.24% and 3.56%.
 DESIGN_CERTIFY_NODE_LIMIT = 1_000_000_000
 
 #: The same stages' default work limits, in group visits (the groups the volume tree's steps read,
