@@ -1269,9 +1269,17 @@ it proves the best one. On six simulated 120-geo arms at :math:`Q=2` it improved
 four of the designs, by 1.1% to 1.6%. A round that itself reaches the best
 design's cost takes the whole of what is left, and no closing search follows it;
 none follows either when the proof before the rounds had already searched below
-that cost and stopped. When the kept tenth is all that puts the next round out of
-reach, that round runs on what is not kept. The diagnostics report it as ``certify_closing``: ``off``,
+that cost and stopped. The diagnostics report it as ``certify_closing``: ``off``,
 ``none`` (nothing better met), ``better`` or ``proved``.
+
+A 1% step that is not predicted to finish is not run as a round. A search for a
+design below its cutoff, the scout, takes its place, stopped after a tenth of the
+limits at most. That cutoff is the lowest one not yet proved, so few groups
+are admitted, and a design found there is within 1% of the bound. It is reported
+as ``certify_scout``, with the same four values. The rounds and the two searches
+differ in the bound each node gets: a round is run to finish and takes 200 steps
+of the volume method a node, which leaves fewer nodes to visit, while the scout and the
+closing search take 50 and reach more nodes on the same work.
 
 A certified gap has two parts: how far the design sits above the optimum, and how
 far the bound sits below it. Before the rounds, POPMUSIC (partial optimisation

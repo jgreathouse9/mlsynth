@@ -824,14 +824,15 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
                     info["certify_work"] = cert["work"]
                     info["search_work"] += cert["work"]
                     info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"],
-                                certify_fitted=cert["fitted"], certify_closing=cert["closing"])
+                                certify_fitted=cert["fitted"], certify_scout=cert["scout"],
+                                certify_closing=cert["closing"])
                     best_rows = np.asarray(cert["rows"], dtype=np.int64)
                     lower_surv = Fraction(cert["lower"])
                     proved = cert["search"] == "proved"
                     info["search"] = "proved" if proved else "certified"
                     if verbose:
-                        logger.info("certificate: %s, %d rounds, %d nodes, closing search %s", cert["search"],
-                                    cert["rounds"], cert["nodes"], cert["closing"])
+                        logger.info("certificate: %s, %d rounds, %d nodes, scout %s, closing search %s", cert["search"],
+                                    cert["rounds"], cert["nodes"], cert["scout"], cert["closing"])
     if best_rows is None:
         chosen = list(start)
         upper = z_start

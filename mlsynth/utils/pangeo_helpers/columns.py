@@ -2662,7 +2662,7 @@ def _search_window(pool: ColumnPool, root: RootLP, keep, k: int, Q: int, best_up
 
 def _ran_out(cert: dict, node_limit: int, work_limit: Optional[int]) -> str:
     """Which of the certificate's limits ended its rounds, and how, for its warning. When the rounds ended because
-    less was left of a limit than the last round used (``cert["unfit"]``, :func:`_fit_exponent`), that limit is
+    no further one was predicted to fit what was left of a limit (``cert["unfit"]``, :func:`_certify`), that limit is
     named; else a round was stopped, by the work limit when the rounds reached it and by the node limit
     otherwise."""
     names = {"nodes": f"certify_node_limit ({int(node_limit):,} nodes)",
@@ -3045,6 +3045,20 @@ def _fit_exponent(hist: Sequence[Tuple[float, Tuple[int, int]]], lefts: Tuple[in
     return (target, None) if whole or fit is None else (fit, binding)
 
 
+def _short_of(hist: Sequence[Tuple[float, Tuple[int, int]]], lefts: Tuple[int, Optional[int]],
+              e: float) -> Optional[str]:
+    """The first budget of ``lefts`` (``"nodes"`` or ``"work"``) that a round at the exponent ``e`` is predicted to
+    pass, by :func:`_fit_exponent`'s exponential through the last two rounds; None when it is predicted to fit both,
+    or when fewer than two rounds or no growth leave nothing to predict from."""
+    if len(hist) < 2:
+        return None
+    (e0, used0), (e1, used1) = hist[-2:]
+    for name, a, b, left in zip(("nodes", "work"), used0, used1, lefts):
+        if left is not None and b > a > 0 and math.log(b) + math.log(b / a) * (e - e1) / (e1 - e0) > math.log(left):
+            return name
+    return None
+
+
 def _stretched(hist: Sequence[Tuple[float, Tuple[int, int]]], lefts: Tuple[int, Optional[int]], i: int) -> int:
     """The whole step of the next certify round: the last one predicted to cost at most ``cover.CERTIFY_GROWTH``
     times the round before it, and never less than ``i``, the first whole step above the last cutoff.
@@ -3093,10 +3107,17 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     (:func:`_fit_exponent`), or, when the fitted cutoff lies below the first whole step above the last one proved,
     takes that step if it fits; and, when no cutoff fits the share of what is left, tries that step all the same.
     The whole steps go on from the cutoff proved, and when less is left of a budget than the last round used, the
-    rounds end with budget left. The share kept for the closing search below does not count as spent there: when the
-    whole of what is left could hold the round and only the kept share takes it out of reach, the round runs, stopped
-    at what is not kept. It is unlikely to finish, but a design below its cutoff costs less than any the closing
-    search has found so far, and the closing search still has its share.
+    rounds end with budget left.
+
+    The rounds take ``cover.CERTIFY_ITERATIONS`` volume steps a node, since they are run to finish: more steps a
+    node cost visits at each and leave fewer nodes unpruned, and near the root bound the second counts for more.
+
+    With a share kept back (below), the whole step a budget is predicted not to hold (:func:`_short_of`) is not run
+    as a round. One search takes its place, the scout: the tree below that step's cutoff, at the tree's own step
+    count (``vtree.ITERATIONS``), for at most as much of each limit as is kept back. It is there for a design and is
+    not expected to finish. Its cutoff is the lowest not yet proved, so it admits fewer groups than the closing
+    search, and any design it finds is within one step of the bound. When it finishes it proves what the round would
+    have.
 
     With a root bound L at or below zero the last round runs alone, with the whole budget (the closed form,
     CLAUDE.md invariant 8). For L <= 0 and s > 0 every cutoff :math:`L (1 + s)^e`, e >= 0, is at or below L, and a
@@ -3116,10 +3137,10 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     and a whole step started with too little left would spend it all and prove nothing.
 
     The rounds below the incumbent's target run on all but the share ``cover.CERTIFY_CLOSING`` of each limit
-    (rounded down). When they end with the incumbent unproved, the share kept back pays for the closing search: one
-    tree below the incumbent's own cutoff, over the groups that cutoff admits. It returns any better design it
-    meets, and proves the best one when it finishes, as the last round does, since it is that round with a smaller
-    budget; stopped, it proves nothing, and the bound stays the rounds'. The round capped at the incumbent takes the
+    (rounded down), the scout included. When they end with the incumbent unproved, the share kept back pays for
+    the closing search: one tree below the incumbent's own cutoff, over the groups that cutoff admits. It returns
+    any better design it meets, and proves the best one when it finishes, as the last round does, since it is that
+    round with a smaller budget; stopped, it proves nothing, and the bound stays the rounds'. The round capped at the incumbent takes the
     whole of what is left, the kept share included, and no closing search follows it. Nothing is kept back, and none
     runs, when ``searched``, a cutoff an earlier search was stopped below, is at or under ``z_up``: the tree visits
     its children in a fixed order, so the closing search would repeat that one (CLAUDE.md invariant 12).
@@ -3139,10 +3160,12 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     Returns ``search`` (``"proved"`` or ``"node_limit"``), the best design's ``rows``, ``lower`` (a rigorous lower
     bound on every design, rounded down; the root bound when no round finished), ``cutoff`` (the highest cutoff a
     finished round proved, or the root bound), ``rounds``, ``fitted`` (the rounds run below a fitted cutoff),
-    ``unfit`` (``"nodes"`` or ``"work"`` when the rounds ended because less was left of that budget than the last
-    round used, else None), ``closing`` (the closing search: ``"off"`` when none ran, else ``"none"``, ``"better"`` or
-    ``"proved"``), ``nodes`` and ``work`` (the group visits), the closing search's included, ``kept`` (the last
-    search's groups), ``stage="certify"`` and ``seconds``.
+    ``unfit`` (``"nodes"`` or ``"work"`` when the rounds ended because no further one was predicted to fit what was
+    left of that budget, else None), ``scout`` (``"off"`` when none ran, else ``"none"``, ``"better"`` or
+    ``"proved"``, which it is when the scout finished, whether or not that proves the design), ``closing`` (the
+    closing search: ``"off"`` when none ran, else ``"none"``, ``"better"`` or ``"proved"``), ``nodes`` and ``work``
+    (the group visits), the scout's and the closing search's included, ``kept`` (the last search's groups),
+    ``stage="certify"`` and ``seconds``.
 
     With ``cut`` (a :class:`.oddset.CutRoot` whose scope holds every design below ``z_up``), L is the cut bound: the
     rounds' cutoffs, the closed form T <= L and the bound a round starts from are the cut LP's, each round keeps the
@@ -3159,6 +3182,9 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     share = cover.CERTIFY_CLOSING
     if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0.0 <= share < 1.0:
         raise MlsynthConfigError(f"cover.CERTIFY_CLOSING must be at least 0 and below 1; got {share!r}.")
+    steps = cover.CERTIFY_ITERATIONS
+    if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
+        raise MlsynthConfigError(f"cover.CERTIFY_ITERATIONS must be a positive integer; got {steps!r}.")
     aside = int(share * int(node_limit))
     waside = None if work_limit is None else int(share * work_limit)
     if aside < 1 or (waside is not None and waside < 1) or (searched is not None and Fraction(z_up) >= searched):
@@ -3168,15 +3194,16 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     lower = cutoff = L
     left, nodes, work, rounds, kept, i = int(node_limit), 0, 0, 0, 0, 1
     hist: List[Tuple[float, Tuple[int, int]]] = []
-    fitted, unfit, last, closing = 0, None, False, "off"
+    fitted, unfit, last, scout, closing = 0, None, False, "off", "off"
     status = "node_limit"
 
-    def tree(below: Fraction, U: Fraction, rg, nodes_left: int, visits_left: Optional[int]):
+    def tree(below: Fraction, U: Fraction, rg, nodes_left: int, visits_left: Optional[int], steps=None):
         nonlocal kept
         keep = np.flatnonzero(filt <= _up(below - L_root))
         kept = int(keep.size)
         return vtree.search(pool, root, keep, k, _up(U), nodes_left, progress=progress, rel_gap=rg[0], abs_gap=rg[1],
-                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound))
+                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound),
+                            iterations=steps)
 
     def design(res) -> Tuple[np.ndarray, Fraction]:
         """The best design after a search: the one it found, with its exact upper bound, or the one it began with."""
@@ -3202,10 +3229,25 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
                     if e == target:
                         break
                 e, binding = _fit_exponent(hist, lefts, target)
-                if e is None and _fit_exponent(hist, (left, wleft), target)[0] is not None:
-                    e = target              # only the kept share is short: the step runs, on what is not kept
                 if e is None or e >= i or j == i:
                     break                   # else the next whole step, when it fits, is above the fitted cutoff
+            if aside and U < T and e in (None, target):
+                short = _short_of(hist, lefts, target)
+                if short is not None:       # the whole step will not finish: a design is looked for below it instead
+                    unfit = short
+                    res = tree(U, U, (0.0, 0.0), min(lefts[0], aside),
+                               None if waside is None else min(lefts[1], waside))
+                    nodes += int(res.nodes)
+                    work += int(res.work)
+                    scout = "better" if res.rows.size else "none"
+                    best_rows, best_up = design(res)
+                    if res.status == "proved":
+                        scout = "proved"
+                        lower = cutoff = min(U, Fraction(float(res.lower)))
+                        if res.rows.size:
+                            status = "proved"
+                            lower = min(Fraction(float(res.lower)), best_up)
+                    break
             if e is None:
                 unfit = binding
                 break
@@ -3218,7 +3260,8 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
         last = U >= T
         if last:
             U = best_up
-        res = tree(min(U, T), U, gap if last else (0.0, 0.0), *((left, wleft) if last else lefts))
+        res = tree(min(U, T), U, gap if last else (0.0, 0.0), *((left, wleft) if last else lefts),
+                   steps=None if L <= 0 else steps)
         rounds += 1
         nodes += int(res.nodes)
         left -= int(res.nodes)
@@ -3247,8 +3290,8 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
             status = closing = "proved"
             lower = cutoff = min(Fraction(float(res.lower)), best_up)
     return dict(search=status, rows=best_rows, lower=_down(lower), cutoff=_down(cutoff), rounds=rounds,
-                fitted=fitted, unfit=unfit, closing=closing, nodes=nodes, work=work, kept=kept, stage="certify",
-                seconds=time.perf_counter() - t)
+                fitted=fitted, unfit=unfit, scout=scout, closing=closing, nodes=nodes, work=work,
+                kept=kept, stage="certify", seconds=time.perf_counter() - t)
 
 
 logger = logging.getLogger(__name__)
@@ -3386,7 +3429,8 @@ def solve_exact(
     ``"certified_gap"``, ``dual_bound`` the highest bound the rounds proved and ``mip_gap`` the gap from the
     design's upper bound to it, and a :class:`.structures.PangeoCertifiedGapWarning` names the arm's gap, the limit
     and which of the two ended the rounds. ``certify_rounds`` and ``certify_nodes`` report the rounds, and
-    ``certify_fitted`` how many of them searched below a cutoff fitted to a budget. ``certify_closing`` reports the
+    ``certify_fitted`` how many of them searched below a cutoff fitted to a budget. ``certify_scout`` reports the search
+    for a design below the first cutoff out of the rounds' reach, and ``certify_closing`` the
     closing search below the best design that follows rounds ended with it unproved: ``"off"`` (none ran), ``"none"``
     (no better design met), ``"better"`` or ``"proved"``. ``certify_node_limit=0`` leaves a capped proof to the MIP
     loop.
@@ -3708,11 +3752,12 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         cert = _certify(pool, root, k, max_size, z_c, rows_c, int(certify_node_limit), progress=progress, gap=gap,
                         work_limit=certify_work, threads=threads, cut=cut_at(z_c, rows_c), searched=z_from)
         count_work("certify_work", cert["work"])
-        say("certificate: %s, %d rounds, %s nodes, lower bound %.10g, closing search %s, %.2f s", cert["search"],
-            cert["rounds"], f"{cert['nodes']:,}", float(cert["lower"]), cert["closing"], cert["seconds"])
+        say("certificate: %s, %d rounds, %s nodes, lower bound %.10g, scout %s, closing search %s, %.2f s",
+            cert["search"], cert["rounds"], f"{cert['nodes']:,}", float(cert["lower"]), cert["scout"], cert["closing"],
+            cert["seconds"])
         info["search_nodes"] += cert["nodes"]
         info.update(certify_rounds=cert["rounds"], certify_nodes=cert["nodes"], certify_fitted=cert["fitted"],
-                    certify_closing=cert["closing"])
+                    certify_scout=cert["scout"], certify_closing=cert["closing"])
         if cert["search"] == "proved":
             info.update(search="proved", search_start=start)
             return proved(cert, solves, mip_secs)
