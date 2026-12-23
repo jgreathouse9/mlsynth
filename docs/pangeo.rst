@@ -1260,6 +1260,18 @@ one. The per-arm diagnostics report the rounds as ``certify_rounds`` and
 ``certify_nodes``, and the rounds below a fitted cutoff as ``certify_fitted``.
 ``certify_node_limit=0`` leaves a capped proof to the MIP loop instead.
 
+The rounds run on nine tenths of their two limits. Their cutoffs start from the
+LP bound, so when the limits end them the costs between the last cutoff and the
+best design have not been searched from that design. The remaining tenth pays for
+one closing search there: the same tree, below the best design's own cost, over
+the groups that cost admits. It can only improve the design, and when it finishes
+it proves the best one. On six simulated 120-geo arms at :math:`Q=2` it improved
+four of the designs, by 1.1% to 1.6%. A round that itself reaches the best
+design's cost takes the whole of what is left, and no closing search follows it;
+none follows either when the proof before the rounds had already searched below
+that cost and stopped. The diagnostics report it as ``certify_closing``: ``off``,
+``none`` (nothing better met), ``better`` or ``proved``.
+
 A certified gap has two parts: how far the design sits above the optimum, and how
 far the bound sits below it. Before the rounds, POPMUSIC (partial optimisation
 under special intensification conditions; Bijiga, Warwicker and Rebennack, 2026)

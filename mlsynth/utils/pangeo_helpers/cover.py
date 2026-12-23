@@ -194,6 +194,15 @@ CERTIFY_FIT = 0.8
 #: series), 7% at 16. At 89 markets and Q = 3, where a whole step cost 1.3 to 2 times the one before, whole steps
 #: spent three quarters of the rounds' time below the last. 1 takes one whole step a round.
 CERTIFY_GROWTH = 16.0
+#: The share of the certify rounds' node and work limits kept for one search below the best design's own cutoff, run
+#: when the rounds end with the design unproved (columns._certify). The rounds search near the root bound, so between
+#: their last cutoff and the design nothing is searched from the design found last, and a better design there was
+#: missed. On seasonal arms of 120 markets, Q = 2, 42 design periods (seeds 1 to 6, one core each), a search of 2e10
+#: visits below the design returned found a better one on seeds 2, 4, 5 and 6, by 1.1% to 1.6%, each within 100 s
+#: of its start, and none on seeds 1 and 3; 2e10 is this share of the default work limit. The limits hold rounds and
+#: search together: with the share kept, the certified gaps went from 4.92% to 4.00% (seed 2), 7.19% to 5.92% (4),
+#: 5.17% to 3.91% (5) and 2.87% to 1.27% (6). 0 runs the rounds alone, with the whole limits.
+CERTIFY_CLOSING = 0.1
 #: Before the proof, and after a proof stopped by its cap holding a different design, POPMUSIC (popmusic.improve)
 #: re-covers clusters of the design's groups exactly, placing at most this many nodes each time (``popmusic_node_limit``
 #: on the exact path; 0 skips it). At 120 geos and Q = 2 it took the start design from 10.033 to 8.991 with the whole

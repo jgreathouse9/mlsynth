@@ -30,6 +30,16 @@ from mlsynth.utils.pangeo_helpers import columns, cover, mip, vtree
 from mlsynth.utils.pangeo_helpers.structures import MipSolveReport, PangeoCertifiedGapWarning
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _rounds_alone():
+    """The budgets here are counted for the rounds alone: no share is kept for the closing search
+    (``cover.CERTIFY_CLOSING``), which ``test_pangeo_certify_closing.py`` tests."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(cover, "CERTIFY_CLOSING", 0.0)
+        yield
+
+
+
 def _panel(seed, n, T=12, levels=5.0):
     rng = np.random.default_rng(seed)
     return rng.normal(size=(n, T)).cumsum(axis=1) + rng.normal(size=(n, 1)) * levels
@@ -78,7 +88,8 @@ class _Trees:
                 up = float(pool.cost_up[rows].sum()) if rows.size else float(best_up)
                 out = cover.CoverSearch(status, rows, up, float(lower), int(nodes), stage="volume", work=int(work))
             self.calls.append(dict(keep=np.asarray(keep), best_up=best_up, limit=int(node_limit),
-                                   work_limit=kw.get("work_limit"), out=out))
+                                   work_limit=kw.get("work_limit"), out=out,
+                                   gap=(kw.get("rel_gap", 0.0), kw.get("abs_gap", 0.0))))
             return out
         set_attr(vtree, "search", tree)
 

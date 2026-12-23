@@ -193,6 +193,7 @@ def test_property_every_round_searches_above_the_bound_proved_and_the_rounds_end
 
     The cutoffs rise only weakly: below about 6e-322 a step of 1% is under the spacing of the doubles, so two
     whole steps from a positive subnormal L can hand the tree the same double."""
+    monkeypatch.setattr(cover, "CERTIFY_CLOSING", 0.0)      # the budget is counted for the rounds alone
     pool, k, root = _arm(_twin_paths(noise=1e-3), 2)
     rootL = dataclasses.replace(root, bound=L)
     z_up = Fraction(L) * Fraction(ratio) if L > 0 else Fraction(ratio)
