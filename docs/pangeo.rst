@@ -1269,7 +1269,8 @@ it proves the best one. On six simulated 120-geo arms at :math:`Q=2` it improved
 four of the designs, by 1.1% to 1.6%. A round that itself reaches the best
 design's cost takes the whole of what is left, and no closing search follows it;
 none follows either when the proof before the rounds had already searched below
-that cost and stopped. The diagnostics report it as ``certify_closing``: ``off``,
+that cost and stopped. When the kept tenth is all that puts the next round out of
+reach, that round runs on what is not kept. The diagnostics report it as ``certify_closing``: ``off``,
 ``none`` (nothing better met), ``better`` or ``proved``.
 
 A certified gap has two parts: how far the design sits above the optimum, and how

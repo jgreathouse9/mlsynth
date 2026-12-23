@@ -3093,7 +3093,10 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     (:func:`_fit_exponent`), or, when the fitted cutoff lies below the first whole step above the last one proved,
     takes that step if it fits; and, when no cutoff fits the share of what is left, tries that step all the same.
     The whole steps go on from the cutoff proved, and when less is left of a budget than the last round used, the
-    rounds end with budget left.
+    rounds end with budget left. The share kept for the closing search below does not count as spent there: when the
+    whole of what is left could hold the round and only the kept share takes it out of reach, the round runs, stopped
+    at what is not kept. It is unlikely to finish, but a design below its cutoff costs less than any the closing
+    search has found so far, and the closing search still has its share.
 
     With a root bound L at or below zero the last round runs alone, with the whole budget (the closed form,
     CLAUDE.md invariant 8). For L <= 0 and s > 0 every cutoff :math:`L (1 + s)^e`, e >= 0, is at or below L, and a
@@ -3199,6 +3202,8 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
                     if e == target:
                         break
                 e, binding = _fit_exponent(hist, lefts, target)
+                if e is None and _fit_exponent(hist, (left, wleft), target)[0] is not None:
+                    e = target              # only the kept share is short: the step runs, on what is not kept
                 if e is None or e >= i or j == i:
                     break                   # else the next whole step, when it fits, is above the fitted cutoff
             if e is None:

@@ -26224,6 +26224,18 @@ timeout = 900.0
   models = "rounds sized to, and stopped at, the whole limits, so rounds and closing search together pass them"
 
   [[target.mutant]]
+  id = "the-kept-share-ends-the-rounds-early"
+  find = "                if e is None and _fit_exponent(hist, (left, wleft), target)[0] is not None:\n"
+  replace = "                if False:\n"
+  models = "rounds that end with 42% of the work limit unspent because the kept share alone puts the next step out of reach, where that step found a design 3.2% better on a 120-market arm"
+
+  [[target.mutant]]
+  id = "every-round-out-of-reach-is-run"
+  find = "                if e is None and _fit_exponent(hist, (left, wleft), target)[0] is not None:\n"
+  replace = "                if e is None:\n"
+  models = "a round started with less than the last one used even with the kept share counted, which can prove nothing"
+
+  [[target.mutant]]
   id = "the-last-round-is-denied-the-kept-share"
   find = "*((left, wleft) if last else lefts))"
   replace = "*lefts)"
