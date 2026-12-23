@@ -3042,6 +3042,27 @@ is evaluated on decides whether the number means anything.
     Trimmed Match kept the normal multiplier; its interval has its own critical
     values (t with n - 2m - 1 degrees of freedom under the paper's rule, the
     normal under the reference's), measured in the next item.
+- Few pairs, from time (measured and built 2026-12-23; `time_based.py`, records in
+  `time_based_results/`; alpha 0.05, power 0.80). The sign-flip MDE is infinite at
+  five pairs or fewer, so each power point also carries a time-based MDE
+  (`MDEPoint.time_based`) and the effects the matching test (`effects.time_based`):
+  the noise is each pair's root mean square plain-DiD error over held-out runs as
+  long as the experiment, on floor(n_B / X) Welch-Satterthwaite degrees of freedom
+  a pair.
+  - Simulated, 1 to 10 pairs, two or more runs held out: false positives 0.015 to
+    0.064 and power 0.76 to 0.83 under AR(1) up to 0.9, unequal noise or weights,
+    shared shocks and drift. It fails where its assumption does: 0.06 to 0.19 with
+    the experiment 1.5 times noisier than the past, 0.29 to 0.99 with a 3 sd shock
+    to one half of one pair.
+  - Panels with no treatment, PANGEO's own pairs: weekly store sales 0.034 to 0.058;
+    GeoLift daily 0.125, 0.138, 0.221 at 3, 5, 10 pairs, from two markets that
+    collapse for part of the dates (0.017, 0.028, 0.045 without them).
+  - Leave-two-out (Lei and Sudijono) does not transfer: a pair's contrast has no
+    donor pool to refit, so the tournament between coin patterns holds the
+    information of the sign-flip test, and at K = 3, 4, 5 it rejected 0.25, 0.12
+    and 0.063 of nulls at a nominal 0.05 (scratch simulation, Gaussian contrasts).
+  - Not built: correcting for a shock to one half. On a treated market it cannot
+    be told from the effect.
 - Trimmed Match's test (measured 2026-12-08; `power_trimmed.py`, logs in
   `power_trimmed_results/`; alpha 0.05, power 0.80). The power analysis states
   Trimmed Match's MDE as the normal multiplier times the simulated RMSE of its

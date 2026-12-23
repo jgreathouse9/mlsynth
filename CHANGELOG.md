@@ -9,6 +9,14 @@ now returns and the back-compat guarantee.
 ## [Unreleased]
 
 ### Added
+- PANGEO reports a time-based MDE beside the sign-flip one
+  (`MDEPoint.time_based`, and `*_time_based_mde_*` columns in
+  `power.summary()`), and the matching test after the experiment
+  (`effects.time_based`, `effects.time_based_summary()`). Both take their noise
+  from held-out runs as long as the experiment, so they are finite at any number
+  of pairs, where the sign-flip MDE is infinite at five or fewer (alpha 0.05).
+  They assume the experiment's periods are no noisier than the held-out ones.
+  Every existing number is unchanged.
 - `dtw` on `GEOXConfig`: the weight, in [0, 1], on dynamic time warping
   distance when ranking each market's neighbours, GeoLift's `dtw`. The
   ranking is a port of MarketMatching's `best_matches` (Sakoe-Chiba band of

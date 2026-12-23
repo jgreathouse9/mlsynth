@@ -1620,7 +1620,8 @@ mirror image, every coin flipped, always tie with it, so its p-value is at
 least :math:`2/2^K`, and:
 
 - with :math:`\alpha 2^K < 2` the test cannot reject, and the MDE is infinite
-  (``"undetectable"``: five pairs or fewer at :math:`\alpha = 0.05`);
+  (``"undetectable"``: five pairs or fewer at :math:`\alpha = 0.05`; the
+  time-based MDE below is finite there);
 - with :math:`2 \le \alpha 2^K < 4` it rejects exactly when every pair's
   contrast has the same sign (``"same_sign"``: six pairs at
   :math:`\alpha = 0.05`). With pair :math:`p`'s contrast Gaussian with
@@ -1801,6 +1802,115 @@ weight and a noisy contrast.
    print(pw.program.mde_pct_by_horizon()[8]) # detectable % lift after 8 weeks
    print(pw.power_for_effect(effect_pct=5.0, post_periods=8))  # invert: power
    print(pw.budget_for_iroas(2.0, post_periods=8))  # budget to detect an iROAS of 2
+
+Time-based MDE with few pairs
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The MDE above is infinite with five pairs or fewer at :math:`\alpha=0.05`,
+because the sign-flip test takes its evidence from the pairs' coins and five
+coins cannot make a result rare enough. Each point of the power analysis also
+carries a second MDE that takes its evidence from time,
+``MDEPoint.time_based``, and is finite at any number of pairs.
+
+The held-out window :math:`\mathcal B` holds many short stretches in which
+nothing was treated. Take every run of :math:`X` consecutive held-out periods,
+as long as the planned experiment, and treat it as an experiment with no
+effect. For pair :math:`p` and the run starting at period :math:`s`, with
+:math:`g_{p,t}` the gap between the pair's halves,
+
+.. math::
+
+   e_{p,s} = \frac{1}{X}\sum_{t=s}^{s+X-1} g_{p,t}
+             - \frac{1}{s-1}\sum_{t=1}^{s-1} g_{p,t}
+
+is how far the pair's plain difference-in-differences contrast lands from
+zero. Its mean square over the runs is the pair's noise at that horizon, and
+
+.. math::
+
+   v_p = w_p^2\,\overline{e_{p,s}^2},
+   \qquad
+   \mathrm{se} = \sqrt{\textstyle\sum_p v_p},
+   \qquad
+   \nu = \Big\lfloor \frac{|\mathcal B|}{X} \Big\rfloor
+         \frac{\big(\sum_p v_p\big)^2}{\sum_p v_p^2},
+   \qquad
+   \mathrm{MDE}_{\mathrm{time}}(X)
+     = \big(t_{\nu,1-\alpha/2}+t_{\nu,1-\beta}\big)\,\mathrm{se}.
+
+The runs are as long as the experiment, so correlation between neighbouring
+weeks is already in :math:`e_{p,s}` and no autocorrelation is estimated. The
+degrees of freedom :math:`\nu` count runs that do not overlap, summed over the
+pairs that carry the variance (the Welch-Satterthwaite approximation).
+
+After the experiment, ``results.effects.time_based`` compares the pairs'
+weighted contrast, the same one ``results.effects.randomization`` reports, with
+the same standard error on the same degrees of freedom, and gives a p-value and
+an interval per level.
+
+*Assumption (time-based results only).* Without the treatment, the gaps during
+the experiment would have moved about as much as they did over the held-out
+periods, and the pairs' gaps move independently given the coins.
+
+*Remark.* A shock that reaches both halves of a pair equally cancels. The
+assumption fails when a shock reaches one half and not the other and is larger
+than any in the held-out periods. The time-based test then rejects too often,
+as any method that forecasts from the pre-period does. The sign-flip test keeps
+its level, since the shock was as likely to fall on either half, though it loses
+power, and the estimate is off by the shock in both. PANGEO does not correct for
+it: on a treated market the shock cannot be told from the effect.
+
+Measured false-positive rates at a nominal 5%, and power at the reported MDE
+against a nominal 80%
+(``benchmarks/studies/supergeo/time_based.py``; simulated gaps, 1 to 10 pairs,
+52 or 104 pre-periods, experiments of 4 or 8 periods):
+
+==============================================  ===============  =============
+Simulated gaps                                  false positives  power
+==============================================  ===============  =============
+independent or correlated weeks (AR up to 0.9)  0.02 to 0.06     0.78 to 0.82
+unequal noise or weights, shared shocks         0.02 to 0.05     0.79 to 0.83
+slow drift                                      0.03 to 0.06     0.76 to 0.80
+experiment 1.5 times noisier than the past      0.06 to 0.19     0.71 to 0.74
+a 3 sd shock to one half of one pair            0.29 to 0.99     0.53 to 0.71
+==============================================  ===============  =============
+
+On two public panels with no treatment, PANGEO's own pairs of single markets
+gave, at 3, 5 and 10 pairs, false-positive rates of 0.04, 0.04 and 0.03 on
+weekly store sales with 52 weeks of history, and 0.04, 0.04 and 0.06 with 104.
+On GeoLift's daily panel they were 0.13, 0.14 and 0.22. Two of its markets fall
+to a small fraction of their usual level for part of the experiment dates, the
+shock the assumption rules out; without those two markets the rates were 0.02,
+0.03 and 0.05. The markets were left out after the failure was seen, so the
+last figures locate the cause and are not a remedy. The rates are averages over
+start dates: on the store panel single start dates reached 0.27.
+
+Reading it:
+
+- With enough pairs for the sign-flip test (six at :math:`\alpha=0.05`), that
+  test is the primary one, since it does not need the assumption. Choose the
+  primary test before the experiment; reporting whichever is significant
+  raises the false-positive rate of both.
+- The held-out window should hold at least two runs that do not overlap. With
+  one, the MDE is large and the test rejects less often than its level: at 52
+  pre-periods and a 12-period experiment, the MDE at three pairs was 5.0 standard
+  deviations of the estimate, against 3.1 for a 4-period one. ``frac_E`` sets the
+  window's length. Shorter than the experiment, it gives no number (``nan``).
+- A finite MDE is not a small one. On the store panel the median at three pairs
+  was a lift of about 13%.
+- The automatic choice of :math:`Q` and ``exclude_pairs="cv"`` read the
+  held-out window to choose among designs, so the noise measured there is the
+  chosen design's and can be flattered. A fixed ``max_supergeo_size`` without
+  ``"cv"`` keeps the window unread.
+
+.. code-block:: python
+
+   pt = res.power.program.points[2]          # one horizon
+   print(pt.mde_pct)                         # from the coins: inf at 5 pairs
+   print(pt.time_based.mde_pct)              # from the held-out weeks
+   print(pt.time_based.independent_windows)  # runs that do not overlap
+   # after the experiment, on a fit with post_col:
+   print(res.effects.time_based_summary())
 
 Trimmed Match power by simulation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2901,6 +3011,10 @@ Helper Modules
    :undoc-members:
 
 .. automodule:: mlsynth.utils.pangeo_helpers.power
+   :members:
+   :undoc-members:
+
+.. automodule:: mlsynth.utils.pangeo_helpers.time_based
    :members:
    :undoc-members:
 
