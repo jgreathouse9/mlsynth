@@ -2937,6 +2937,54 @@ at 40. The hundred cuts raise the root bound by 0.60% of the design's cost
 there, so the most they could save is under one level of a tree whose nodes
 close near depth 11 to 12.
 
+#### Prices on pairs of decisions, by blocks (added 2026-12-23; measured, not built)
+
+Cifuentes, Dey and Xu (IPCO 2025, LNCS 15620, pp. 184-198) close the gap of a
+Lagrangian dual by giving each block its own copy of the shared binaries and
+pricing the agreement of products of copies as well as of single copies
+(section 2.2, Theorem 1, p. 189). With prices on products of two, their gap
+after 1,200 s fell from 6.0% to 4.4% on one set of coupled stable-set problems
+and from 3.5% to 1.2% on another (Tables 1 and 2, p. 195). The question was
+whether this gives the pair relaxation's bound (86.8% of the root gap at 24
+markets, 63.3% at 40) at a lower cost. It does not.
+
+Two ways to cut the cover into blocks apply here.
+
+- One block a group: the block Lagrangian of `rlt_lag.py`, with a price on every
+  pair's two copies. Its maximum is the pair relaxation, and the solvers tried
+  on it above (subgradient, volume, monotone ascent, two bundles) did not move
+  its bound off the column LP's.
+- One block a pair of markets (i, j): the group covering i and the group
+  covering j, one group or a compatible pair. With a pair's price shared by
+  every block that holds it, agreement reads sum_{G ni j} w_GH = x_H for every
+  market j outside H, which are the relaxation's own cover rows, so the bound is
+  at most the relaxation's. With prices on single groups only, a block that
+  cannot be satisfied gives a clique inequality (derivation in
+  `rlt_ipm/market_pair_blocks.py`), so the bound is at most the clique bound.
+
+Theorem 5 (p. 193) reaches a zero gap over several blocks through a tree
+decomposition, and example (17) (p. 192) shows that the plain construction can
+leave a gap when the blocks' links form a cycle, as they do between pairs of
+markets.
+
+Prices on single groups only, solved by separation (seasonal panel seed 0,
+Q = 2, the four runs side by side, single-threaded; seconds include the solve
+of the design):
+
+| markets | root gap | gap closed | rows | seconds | pair relaxation |
+|---|---|---|---|---|---|
+| 24 | 46.47% | 12.06% | 66 | 1.4 | 86.8% |
+| 40 | 17.37% | 13.49% | 50 | 3.8 | 63.3% |
+
+Counting as conflicts the disjoint pairs that do not fit in the root gap
+changes neither number. The root clique cuts closed 14%, and their rows did
+not shorten the proof.
+
+The time to beat for the relaxation is PDLP's 681 s at 40 markets, not HiGHS's
+8,392 s, and at 120 markets it has of order 10^9 pairs, one price each. A root
+bound at that value would not shorten the proofs measured either: at 24 markets
+the relaxation's duals took the volume tree from 612 nodes to 598.
+
 ### Phase 5: power analysis
 
 The variance of the design's iROAS estimate has a closed form, and the window it
