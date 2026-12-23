@@ -188,6 +188,12 @@ CERTIFY_STEP = 0.01
 #: step to the next once a step placed 300 nodes (a factor of 1.17), and at a share of 0.5 four fitted rounds cost
 #: between 0.92 and 1.02 times their prediction.
 CERTIFY_FIT = 0.8
+#: Each round restarts the tree, so from the third on a round takes as many whole steps as its predicted cost allows
+#: within this many times the last round's (columns._stretched). With every round at least this many times as dear as
+#: the one before, the rounds below the last cost at most 1 / (CERTIFY_GROWTH - 1) of it in all (the geometric
+#: series), 7% at 16. At 89 markets and Q = 3, where a whole step cost 1.3 to 2 times the one before, whole steps
+#: spent three quarters of the rounds' time below the last. 1 takes one whole step a round.
+CERTIFY_GROWTH = 16.0
 #: Before the proof, and after a proof stopped by its cap holding a different design, POPMUSIC (popmusic.improve)
 #: re-covers clusters of the design's groups exactly, placing at most this many nodes each time (``popmusic_node_limit``
 #: on the exact path; 0 skips it). At 120 geos and Q = 2 it took the start design from 10.033 to 8.991 with the whole

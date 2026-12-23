@@ -3039,6 +3039,37 @@ def _fit_exponent(hist: Sequence[Tuple[float, Tuple[int, int]]], lefts: Tuple[in
     return (target, None) if whole or fit is None else (fit, binding)
 
 
+def _stretched(hist: Sequence[Tuple[float, Tuple[int, int]]], lefts: Tuple[int, Optional[int]], i: int) -> int:
+    """The whole step of the next certify round: the last one predicted to cost at most ``cover.CERTIFY_GROWTH``
+    times the round before it, and never less than ``i``, the first whole step above the last cutoff.
+
+    ``hist`` and ``lefts`` are :func:`_fit_exponent`'s. A round restarts the tree, so a schedule of rounds pays for
+    every round below the last. When each costs at least :math:`g` times the one before, those below cost at most
+    :math:`\\sum_{j \\ge 1} g^{-j} = 1 / (g - 1)` of the last in all (the geometric series), where whole steps whose
+    cost grows by a ratio :math:`r < g` pay :math:`1 / (r - 1)`. The cost is the round's group visits, which track its
+    time, or its nodes where no visits grew; from :math:`a` at :math:`e_0` to :math:`b` at :math:`e_1` it is
+    predicted by the exponential through the two, so the last step within the growth is
+    :math:`\\lfloor e_1 + (e_1 - e_0) \\ln g / \\ln(b / a) \\rfloor`. Helmert, Lattimore, Lelis, Orseau and
+    Sturtevant (IJCAI 2019; arXiv:1907.13062v1, Section 3, p. 3) bound the same overhead by budgets growing
+    geometrically; here the budget's cutoff is read off two finished rounds.
+
+    The result is ``i`` with fewer than two rounds, when no count grew, and when the share ``cover.CERTIFY_FIT`` of
+    what is left of a budget is at most what the last round used of it: no round dearer than the last is then sized
+    to finish, and :func:`_fit_exponent` decides whether the next whole step runs."""
+    g = cover.CERTIFY_GROWTH
+    if isinstance(g, bool) or not isinstance(g, (int, float)) or not 1.0 <= g < math.inf:
+        raise MlsynthConfigError(f"cover.CERTIFY_GROWTH must be finite and at least 1; got {g!r}.")
+    if len(hist) < 2:
+        return i
+    (e0, used0), (e1, used1) = hist[-2:]
+    if any(left is not None and cover.CERTIFY_FIT * left <= b for left, b in zip(lefts, used1)):
+        return i
+    for a, b in zip(used0[::-1], used1[::-1]):
+        if b > a > 0:
+            return max(i, math.floor(e1 + (e1 - e0) * math.log(g) / math.log(b / a) + 1e-9))
+    return i
+
+
 def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, rows: Sequence[int], node_limit: int,
              progress=None, gap=(0.0, 0.0), work_limit: Optional[int] = None,
              threads: Optional[int] = None, cut=None) -> dict:
@@ -3049,12 +3080,14 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     no work limit; :func:`.vtree.search`) (Lichau, Dupas and Francois, Ann. Oper. Res. 366 (2026), p. 1196, raise a
     cutoff the same way).
 
-    The first two rounds are the whole steps e = 1 and e = 2. From the third on, the next whole step i (or the
-    incumbent's cutoff, when that is nearer) is taken when the two rounds before it predict that it fits what is
-    left of both budgets; otherwise the round searches below the fitted cutoff between the last one proved and
-    that step (:func:`_fit_exponent`), after which the same whole step is next again, or, when no cutoff fits
-    the share of what is left, tries the whole step all the same; and when less is left of a budget than the last
-    round used, the rounds end with budget left.
+    The first two rounds are the whole steps e = 1 and e = 2. From the third on, the next round takes the last whole
+    step predicted to cost at most ``cover.CERTIFY_GROWTH`` times the round before it (:func:`_stretched`), or the
+    incumbent's cutoff when that is nearer, when the two rounds before it predict that it fits what is left of both
+    budgets; otherwise the round searches below the fitted cutoff between the last one proved and that step
+    (:func:`_fit_exponent`), or, when the fitted cutoff lies below the first whole step above the last one proved,
+    takes that step if it fits; and, when no cutoff fits the share of what is left, tries that step all the same.
+    The whole steps go on from the cutoff proved, and when less is left of a budget than the last round used, the
+    rounds end with budget left.
 
     With a root bound L at or below zero the last round runs alone, with the whole budget (the closed form,
     CLAUDE.md invariant 8). For L <= 0 and s > 0 every cutoff :math:`L (1 + s)^e`, e >= 0, is at or below L, and a
@@ -3119,13 +3152,19 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
         if L <= 0:
             U = T                           # the closed form: with L <= 0 the last round runs alone
         else:
-            U = L * step ** i
-            if U >= T:
-                target = math.log(float(T / L)) / math.log(float(step))
-            e, binding = _fit_exponent(hist, (left, wleft), target)
+            for j in (_stretched(hist, (left, wleft), i), i):
+                U, target = L * step ** j, float(j)
+                if U >= T:
+                    target = math.log(float(T / L)) / math.log(float(step))
+                e, binding = _fit_exponent(hist, (left, wleft), target)
+                if e is None or e >= i or j == i:
+                    break                   # else the next whole step, when it fits, is above the fitted cutoff
             if e is None:
                 unfit = binding
                 break
+            if e < target and i <= round(e) and abs(e - round(e)) < 1e-9:
+                e = target = float(round(e))    # a fitted cutoff on a whole step is that step, formed exactly
+                U = L * step ** round(e)
             if e < target:
                 U = L * Fraction(float(step) ** e)
                 fitted += 1
@@ -3155,8 +3194,7 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
             break
         lower = cutoff = min(U, Fraction(float(res.lower)))
         hist.append((e, (int(res.nodes), int(res.work))))
-        if e == target:
-            i += 1
+        i = math.floor(e) + 1               # the first whole step above the cutoff just proved
     return dict(search=status, rows=best_rows, lower=_down(lower), cutoff=_down(cutoff), rounds=rounds,
                 fitted=fitted, unfit=unfit, nodes=nodes, work=work, kept=kept, stage="certify",
                 seconds=time.perf_counter() - t)

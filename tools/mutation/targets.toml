@@ -26086,8 +26086,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-fit-reads-the-first-two-rounds"
-  find = "    (e0, used0), (e1, used1) = hist[-2:]\n"
-  replace = "    (e0, used0), (e1, used1) = hist[:2]\n"
+  find = "    (e0, used0), (e1, used1) = hist[-2:]\n    span"
+  replace = "    (e0, used0), (e1, used1) = hist[:2]\n    span"
   models = "the growth read from the first two rounds, where the counts are smallest and say least about the next round"
 
   [[target.mutant]]
@@ -26158,14 +26158,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-fit-is-ignored"
-  find = "            e, binding = _fit_exponent(hist, (left, wleft), target)\n"
-  replace = "            e, binding = target, None\n"
+  find = "                e, binding = _fit_exponent(hist, (left, wleft), target)\n"
+  replace = "                e, binding = target, None\n"
   models = "the whole step taken though predicted not to fit, the rest of the budget spent on a round that certifies nothing (the 120-geo arm's fifth round)"
 
   [[target.mutant]]
   id = "the-last-round-is-predicted-as-a-whole-step"
-  find = "                target = math.log(float(T / L)) / math.log(float(step))\n"
-  replace = "                target = float(i)\n"
+  find = "                    target = math.log(float(T / L)) / math.log(float(step))\n"
+  replace = "                    target = float(j)\n"
   models = "the round below the incumbent predicted at a whole step's cost, so a proof that fits is replaced by a lower cutoff"
 
   [[target.mutant]]
@@ -26194,8 +26194,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-fitted-round-moves-the-grid"
-  find = "        if e == target:\n            i += 1\n"
-  replace = "        if True:\n            i += 1\n"
+  find = "        i = math.floor(e) + 1               # the first"
+  replace = "        i += 1               # the first"
   models = "the whole step a fitted round stood in for skipped, the next target a step further than the rounds reached"
 
   [[target.mutant]]
@@ -26239,6 +26239,67 @@ timeout = 900.0
   find = "    while status == \"node_limit\" and left > 0"
   replace = "    while left > 0"
   models = "an incumbent the root bound proves sent through the rounds all the same"
+
+# PANGEO certify rounds sized by their cost: a round takes the last whole step within CERTIFY_GROWTH of the last round
+[[target]]
+name = "pangeo-certify-growth"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certify.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "every-round-is-one-whole-step"
+  find = "            for j in (_stretched(hist, (left, wleft), i), i):\n"
+  replace = "            for j in (i, i):\n"
+  models = "the tree restarted at every 1% though the rounds cost little more each time, three quarters of the time at 89 markets"
+
+  [[target.mutant]]
+  id = "the-growth-is-read-from-the-first-rounds"
+  find = "    (e0, used0), (e1, used1) = hist[-2:]\n    if any("
+  replace = "    (e0, used0), (e1, used1) = hist[:2]\n    if any("
+  models = "the next round sized from the two smallest rounds, whose growth says least about it"
+
+  [[target.mutant]]
+  id = "nodes-size-the-round-before-visits"
+  find = "    for a, b in zip(used0[::-1], used1[::-1]):\n"
+  replace = "    for a, b in zip(used0, used1):\n"
+  models = "the round sized by its node count where the visits, which track its time, grew at another rate"
+
+  [[target.mutant]]
+  id = "a-stretched-round-ignores-the-budget"
+  find = "    if any(left is not None and cover.CERTIFY_FIT * left <= b for left, b in zip(lefts, used1)):\n        return i\n"
+  replace = ""
+  models = "a round several steps up started with less left than its share needs, and stopped with nothing proved"
+
+  [[target.mutant]]
+  id = "a-stretched-round-can-fall-back"
+  find = "            return max(i, math.floor("
+  replace = "            return min(i, math.floor("
+  models = "a round at or below the cutoff already proved when a step costs more than the growth"
+
+  [[target.mutant]]
+  id = "the-step-past-the-growth-is-taken"
+  find = "math.log(g) / math.log(b / a) + 1e-9))"
+  replace = "math.log(g) / math.log(b / a) + 1.0))"
+  models = "the round one step past its predicted cost, dearer than the growth allows"
+
+  [[target.mutant]]
+  id = "a-fit-below-the-next-whole-step-is-run"
+  find = "                if e is None or e >= i or j == i:\n"
+  replace = "                if True:\n"
+  models = "a cutoff below the next whole step searched where that step fits, a bound below the whole steps' schedule"
+
+  [[target.mutant]]
+  id = "a-fitted-whole-step-is-formed-by-a-power"
+  find = "            if e < target and i <= round(e) and abs(e - round(e)) < 1e-9:\n"
+  replace = "            if False:\n"
+  models = "a fitted cutoff an ulp under the whole step it stands on, so the bound is under the whole steps' schedule"
+
+  [[target.mutant]]
+  id = "the-growth-is-not-checked"
+  find = "    if isinstance(g, bool) or not isinstance(g, (int, float)) or not 1.0 <= g < math.inf:\n"
+  replace = "    if False:\n"
+  models = "a growth below 1, infinite or not a number taken as a size for a round"
 
 # PANGEO certify rounds with a root bound at or below zero (issue 1357): the last round runs alone
 [[target]]

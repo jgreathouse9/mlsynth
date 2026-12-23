@@ -1221,14 +1221,19 @@ costs about 13 times the nodes of the one before. A proof stopped by its cap is
 therefore followed by the iterative cutoff (Lichau, Dupas and Francois, 2026):
 each round searches for a design below a cutoff :math:`L(1.01)^e`, and a round
 that finds none proves that every design costs at least that much. The first
-two rounds take :math:`e = 1` and :math:`e = 2`. A round stopped by its budget
-proves nothing, so from the third round on the cost of the next whole step is
-predicted from the two rounds before it, as the exponential through their node
-counts (and through their group visits, for ``certify_work_limit``). A step
-predicted to fit what is left of the budget is taken. Otherwise the round
-searches below the cutoff predicted to use 0.8 of what is left, or tries the
-whole step when no cutoff fits that share; and when less is left than the last
-round used, the rounds end with budget left. When :math:`L` is zero or
+two rounds take :math:`e = 1` and :math:`e = 2`. Each round starts its search
+again, and a round stopped by its budget proves nothing, so from the third
+round on the cost of a step is predicted from the two rounds before it, as the
+exponential through their group visits (or their node counts). The round goes to
+the last whole step predicted to cost at most 16 times the round before it, or
+to the best design's cost when that is nearer. When the rounds each cost 16
+times the one before, those below the last cost 7% of it in all; at 1% steps
+whose cost doubles they would cost as much as it. The step is taken when it is
+predicted to fit what is left of the budgets. Otherwise the round
+searches below the cutoff predicted to use 0.8 of what is left, or takes the
+next 1% step when that fits and is higher, or when no cutoff fits that share;
+and when less is left than the last round used, the rounds end with budget left.
+When :math:`L` is zero or
 negative, every cutoff :math:`L(1.01)^e` lies at or below :math:`L` and proves
 nothing the LP bound does not, so one round searches below the best design with
 the whole budget. :math:`L \le 0` is the exact bound when the optimum is zero
