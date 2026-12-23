@@ -317,13 +317,15 @@ a proved optimum, or, when its node budgets run out, the best design it found
 together with a certified gap: a lower bound on the optimum that the returned
 design is within the stated percentage of. The budgets are
 ``search_node_limit``, ``popmusic_node_limit`` and ``certify_node_limit``
-(5,000,000, 1,000,000 and 500,000 nodes by default). On simulated seasonal
-panels the defaults proved the optimum at 40 geos with :math:`Q=3` in 29 s
-and at 80 geos with :math:`Q=2` in 80 s, and at 120 geos with :math:`Q=2`
-returned a design within a certified 5.11% of the optimum in 454 s (the
-three solves ran side by side on four cores). With ``search_threads=4`` and
-the machine to itself, the 120-geo solve returned a design within a
-certified 4.71% in 257 s.
+(5,000,000, 1,000,000 and 1,000,000,000 nodes by default), each beside a work
+limit in group visits (``search_work_limit``, ``popmusic_work_limit`` and
+``certify_work_limit``), and a stage ends at whichever comes first. On simulated
+seasonal panels the optimum was proved at 40 geos with :math:`Q=3` in 29 s and
+at 80 geos with :math:`Q=2` in 80 s. At 120 geos with :math:`Q=2` two panels
+took 1,557 s and 1,422 s, one core each, and returned designs within a
+certified 0.29% and 4.92% of the optimum. With ``certify_node_limit=500000``
+the same two took 240 s and 246 s and certified 6.91% and 6.89%, so a lower
+limit is the way to a sooner answer with a wider gap.
 A node budget does not bound a stage's time, because a node costs about as
 much as the candidate groups still open at it. On the Trimmed Match example
 data (174 geos, weekly, :math:`Q=2`) the proof ran at 16,500 nodes a second
@@ -1239,9 +1241,9 @@ nothing the LP bound does not, so one round searches below the best design with
 the whole budget. :math:`L \le 0` is the exact bound when the optimum is zero
 (duplicate geos), and its sign is rounding noise when the optimum is too small
 for the LP to resolve next to the other groups' costs. If a round reaches the best
-design, the design is optimal; if the rounds end first (``certify_node_limit``
-is 500,000 nodes by default and 12 million in ``columns.solve_exact``), the
-best design is returned with the gap the rounds certified, and a
+design, the design is optimal; if the rounds end first (at ``certify_node_limit``,
+1,000,000,000 nodes by default and 12 million in ``columns.solve_exact``, or at
+``certify_work_limit``, 200 billion group visits by default), the best design is returned with the gap the rounds certified, and a
 ``PangeoCertifiedGapWarning`` says so and names the limit. On a 120-geo
 :math:`Q=2` arm with 500,000 nodes, three whole steps proved every design at
 least 3.03% above :math:`L` within 83,000 nodes; the fourth step was predicted
