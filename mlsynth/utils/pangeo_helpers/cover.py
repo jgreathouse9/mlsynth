@@ -201,7 +201,9 @@ CERTIFY_GROWTH = 16.0
 #: visits below the design returned found a better one on seeds 2, 4, 5 and 6, by 1.1% to 1.6%, each within 100 s
 #: of its start, and none on seeds 1 and 3; 2e10 is this share of the default work limit. The limits hold rounds and
 #: search together: with the share kept, the certified gaps went from 4.92% to 4.00% (seed 2), 7.19% to 5.92% (4),
-#: 5.17% to 3.91% (5) and 2.87% to 1.27% (6). 0 runs the rounds alone, with the whole limits.
+#: 5.17% to 3.91% (5) and 2.87% to 1.27% (6). On seed 1 the share kept put the round that finds the best design known
+#: just out of reach, and the gap went from 0.29% to 3.45% until such a round was run on what is not kept, which
+#: brings back that design and 0.29%. 0 runs the rounds alone, with the whole limits.
 CERTIFY_CLOSING = 0.1
 #: Before the proof, and after a proof stopped by its cap holding a different design, POPMUSIC (popmusic.improve)
 #: re-covers clusters of the design's groups exactly, placing at most this many nodes each time (``popmusic_node_limit``
