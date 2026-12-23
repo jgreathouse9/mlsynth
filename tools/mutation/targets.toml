@@ -41942,3 +41942,351 @@ timeout = 900.0
   find = "            z_from, rows_from = _incumbent(pool, [seed])\n"
   replace = "            z_from, rows_from = _incumbent(pool, [seed[1:]])\n"
   models = "a start that leaves markets uncovered, so its cost is below every design's and the proof is of no design"
+
+[[target]]
+name = "odd-cut"
+module-path = "mlsynth/utils/solvers/odd_cut.py"
+test-command = "python -m pytest mlsynth/tests/test_odd_cut.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "every-flow-goes-to-the-first-node"
+  find = "        t = parent[s]\n"
+  replace = "        t = parent[0]\n"
+  models = "every flow sent to the first node whatever the tree says by then: a node moved under another keeps its old sink, and its edge of the tree weighs a cut between the wrong pair"
+
+  [[target.mutant]]
+  id = "the-sinks-children-on-the-sources-side-stay"
+  find = "            if v != s and seen[v] == stamp and parent[v] == t:\n                parent[v] = s\n"
+  replace = "            if v != s and seen[v] == stamp and parent[v] == t:\n                parent[v] = t\n"
+  models = "the sink's other children on the source's side left under the sink: their own flows then go to the sink, and their edges weigh a cut that is not the lightest between the edge's ends"
+
+  [[target.mutant]]
+  id = "the-places-are-never-traded"
+  find = "        if seen[parent[t]] == stamp:\n"
+  replace = "        if seen[parent[t]] == stamp + 1:\n"
+  models = "the source hung under its sink when the sink's parent is on the source's side: the sink's edge to that parent then separates parts the flow did not"
+
+  [[target.mutant]]
+  id = "a-traded-place-takes-the-new-flows-value"
+  find = "            weight[s] = weight[t]\n            weight[t] = flow\n"
+  replace = "            weight[s] = flow\n            weight[t] = flow\n"
+  models = "the edge the source takes over from its sink given the new flow's value in place of the weight that edge had"
+
+  [[target.mutant]]
+  id = "a-path-returns-nothing-to-the-opposite-direction"
+  find = "                left[a ^ 1] += room\n"
+  replace = "                left[a ^ 1] += 0.0\n"
+  models = "an augmenting path that does not add its flow to what the opposite direction can carry: a later path cannot turn it back, and the flow stops below the maximum (Bazaraa, Jarvis and Sherali 2010, sect. 12.1: the labelling runs on forward and reverse arcs)"
+
+  [[target.mutant]]
+  id = "a-path-is-filled-to-its-widest-edge"
+  find = "                if left[a] < room:\n                    room = left[a]\n"
+  replace = "                if left[a] > room or room == np.inf:\n                    room = left[a]\n"
+  models = "a path filled to the most one of its edges can carry, not the least: edges carry more than their weight and the flow exceeds every cut"
+
+  [[target.mutant]]
+  id = "an-edge-at-the-threshold-is-open"
+  find = "                    if seen[w] != stamp and left[a] > eps:\n"
+  replace = "                    if seen[w] != stamp and left[a] >= eps:\n"
+  models = "an edge that can carry exactly the threshold searched through: the threshold is the most that counts as full"
+
+  [[target.mutant]]
+  id = "the-extra-node-is-in-t-whatever-the-count"
+  find = "    odd[n] = n & 1\n"
+  replace = "    odd[n] = 1\n"
+  models = "the extra node counted in T when the units are even in number: T is then odd and an edge with an even number of units on the side returned is read as odd"
+
+  [[target.mutant]]
+  id = "the-extra-node-is-never-in-t"
+  find = "    odd[n] = n & 1\n"
+  replace = "    odd[n] = 0\n"
+  models = "the extra node left out of T when the units are odd in number: the set of every unit, cut off by the columns of one unit alone, is never found"
+
+  [[target.mutant]]
+  id = "an-edges-parity-is-its-lower-nodes"
+  find = "        odd[parent[v]] += odd[v]\n"
+  replace = "        odd[parent[v]] += 0\n"
+  models = "an edge's parity read from the node below it alone, not from the whole part below: parts of an even number of units are returned as odd sets"
+
+  [[target.mutant]]
+  id = "the-part-below-an-edge-is-its-lower-node"
+  find = "        size[parent[v]] += size[v]\n"
+  replace = "        size[parent[v]] += 0\n"
+  models = "the set of an edge taken as the node below it alone: the row returned is not the one whose value the edge's weight is"
+
+  [[target.mutant]]
+  id = "every-edge-of-the-tree-counts-as-odd"
+  find = "        if odd[v] & 1:\n"
+  replace = "        if odd[v] >= 0:\n"
+  models = "the tree's even edges read as odd: sets of an even number of units, whose rows a cover need not meet, are returned as cuts"
+
+  [[target.mutant]]
+  id = "the-side-below-is-returned-with-the-extra-node"
+  find = "            sets[i, u] = (lo <= place[u] and place[u] < hi) != extra\n"
+  replace = "            sets[i, u] = lo <= place[u] and place[u] < hi\n"
+  models = "the units on the extra node's side returned as the set: with an odd number of units it is an even set, and with an even number its row is not the cut the edge weighs"
+
+  [[target.mutant]]
+  id = "the-sets-come-in-node-order"
+  find = "    ranked = light[np.argsort(weight[light], kind=\"mergesort\")]\n"
+  replace = "    ranked = light\n"
+  models = "the sets returned in the order of the tree's nodes, not lightest first: the first is not the most violated row, and a cap keeps the wrong ones"
+
+  [[target.mutant]]
+  id = "the-cap-is-ignored"
+  find = "    k = min(most, npick)\n"
+  replace = "    k = npick\n"
+  models = "every violated set returned whatever ``most`` says"
+
+  [[target.mutant]]
+  id = "a-row-at-the-limit-is-returned"
+  find = "            if weight[v] < limit:\n"
+  replace = "            if weight[v] <= limit:\n"
+  models = "a set whose row is exactly at the limit returned as violated: with a violation of zero, a row every cover meets with equality"
+
+  [[target.mutant]]
+  id = "the-lightest-is-taken-over-the-sets-returned"
+  find = "            if weight[v] < least:\n                least = weight[v]\n"
+  replace = "            if weight[v] < least and weight[v] < limit:\n                least = weight[v]\n"
+  models = "the log's lightest odd cut taken over the returned sets alone: with none below the limit it reads infinity and no longer says how far the point is from a violated row"
+
+  [[target.mutant]]
+  id = "the-limit-ignores-the-violation"
+  find = "    limit = 1.0 - violation\n"
+  replace = "    limit = 1.0\n"
+  models = "every row below 1 returned whatever violation was asked for: rows violated by rounding alone become cuts"
+
+  [[target.mutant]]
+  id = "a-bool-is-a-number-of-units"
+  find = "    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < least:\n"
+  replace = "    if not isinstance(value, (int, np.integer)) or value < least:\n"
+  models = "``True`` accepted as one unit, or as a cap of one set"
+
+  [[target.mutant]]
+  id = "a-violation-of-one-passes"
+  find = "    if not (0.0 <= violation < 1.0):\n"
+  replace = "    if not (0.0 <= violation <= 1.0):\n"
+  models = "a violation of 1 accepted: the limit is then zero and no row can be below it"
+
+  [[target.mutant]]
+  id = "a-negative-violation-passes"
+  find = "    if not (0.0 <= violation < 1.0):\n"
+  replace = "    if not (violation < 1.0):\n"
+  models = "a negative violation accepted: rows above 1, which no cover violates, are then returned"
+
+  [[target.mutant]]
+  id = "columns-of-three-units-are-read-as-pairs"
+  find = "    if mem.shape[1] > 2:\n"
+  replace = "    if mem.shape[1] > 3:\n"
+  models = "a column of three units read by its first two: the graph the cut is found on is not the program's"
+
+  [[target.mutant]]
+  id = "rows-of-different-lengths-raise-numpys-error"
+  find = "        mem = np.asarray(members)\n    except (TypeError, ValueError) as exc:\n"
+  replace = "        mem = np.asarray(members)\n    except TypeError as exc:\n"
+  models = "columns given as rows of different lengths reported with numpy's ValueError in place of the library's error: a caller that handles a refused argument does not see this one"
+
+  [[target.mutant]]
+  id = "the-log-is-on-by-default"
+  find = "                 verbose: bool = False, name: str = \"odd cuts\") -> np.ndarray:\n"
+  replace = "                 verbose: bool = True, name: str = \"odd cuts\") -> np.ndarray:\n"
+  models = "a separator that writes a line a flow without being asked (CLAUDE.md invariant 10)"
+
+  [[target.mutant]]
+  id = "a-handler-is-added-on-every-call"
+  find = "    if not logger.hasHandlers():\n"
+  replace = "    if logger.hasHandlers() or not logger.hasHandlers():\n"
+  models = "a second stderr handler on each verbose call: every line is then written once per call made so far"
+
+  [[target.mutant]]
+  id = "the-loggers-level-is-left-as-found"
+  find = "        logger.setLevel(logging.INFO)\n"
+  replace = "        logger.setLevel(logger.level)\n"
+  models = "``verbose`` with a logger whose level filters INFO out: the handler is attached and no line reaches it"
+
+  [[target.mutant]]
+  id = "a-column-of-one-unit-is-tied-to-the-first-unit"
+  find = "            ev[ne] = b if b >= 0 else n\n"
+  replace = "            ev[ne] = b if b >= 0 else 0\n"
+  models = "a column of one unit joined to unit 0 in place of the extra node: its value counts as a pair's with unit 0"
+
+  [[target.mutant]]
+  id = "a-unit-in-the-second-place-alone-is-no-column"
+  find = "        if a < 0:\n            a = b\n            b = -1\n"
+  replace = "        if a < 0:\n            a = -1\n            b = -1\n"
+  models = "a column that names its one unit in the second place read as a column of no unit"
+
+  [[target.mutant]]
+  id = "a-value-of-zero-is-an-edge"
+  find = "        if a >= 0 and v > eps:\n"
+  replace = "        if a >= 0 and v >= 0.0:\n"
+  models = "columns at zero kept as edges: the flows search through edges that carry nothing, on a support the caller may not have trimmed"
+
+  [[target.mutant]]
+  id = "a-value-at-the-threshold-is-an-edge"
+  find = "        if a >= 0 and v > eps:\n"
+  replace = "        if a >= 0 and v >= eps:\n"
+  models = "a column exactly at the threshold kept as an edge, when the threshold is the most that counts as absent"
+
+  [[target.mutant]]
+  id = "the-unit-past-the-last-passes-in-the-first-place"
+  find = "        if a < -1 or a >= n or b < -1 or b >= n or (a >= 0 and a == b) or not (v >= 0.0) or v == np.inf:\n"
+  replace = "        if a < -1 or a > n or b < -1 or b >= n or (a >= 0 and a == b) or not (v >= 0.0) or v == np.inf:\n"
+  models = "the number one past the last unit accepted in a column's first place: it is the extra node's number, and the column becomes an edge from the extra node"
+
+  [[target.mutant]]
+  id = "the-unit-past-the-last-passes-in-the-second-place"
+  find = "        if a < -1 or a >= n or b < -1 or b >= n or (a >= 0 and a == b) or not (v >= 0.0) or v == np.inf:\n"
+  replace = "        if a < -1 or a >= n or b < -1 or b > n or (a >= 0 and a == b) or not (v >= 0.0) or v == np.inf:\n"
+  models = "the number one past the last unit accepted in a column's second place: the column becomes an edge to the extra node, as if it held one unit"
+
+  [[target.mutant]]
+  id = "a-unit-below-the-empty-mark-passes-in-the-first-place"
+  find = "        if a < -1 or a >= n or b < -1 or b >= n or (a >= 0 and a == b) or not (v >= 0.0) or v == np.inf:\n"
+  replace = "        if a >= n or b < -1 or b >= n or (a >= 0 and a == b) or not (v >= 0.0) or v == np.inf:\n"
+  models = "a negative number other than the empty mark, in the first place, read as an empty place"
+
+  [[target.mutant]]
+  id = "a-unit-below-the-empty-mark-passes-in-the-second-place"
+  find = "        if a < -1 or a >= n or b < -1 or b >= n or (a >= 0 and a == b) or not (v >= 0.0) or v == np.inf:\n"
+  replace = "        if a < -1 or a >= n or b >= n or (a >= 0 and a == b) or not (v >= 0.0) or v == np.inf:\n"
+  models = "a negative number other than the empty mark, in the second place, read as an empty place"
+
+  [[target.mutant]]
+  id = "a-unit-listed-twice-passes"
+  find = "        if a < -1 or a >= n or b < -1 or b >= n or (a >= 0 and a == b) or not (v >= 0.0) or v == np.inf:\n"
+  replace = "        if a < -1 or a >= n or b < -1 or b >= n or (a >= 0 and a == b and a < 0) or not (v >= 0.0) or v == np.inf:\n"
+  models = "a column that lists one unit twice accepted: it becomes an edge from the unit to itself"
+
+  [[target.mutant]]
+  id = "a-negative-value-passes"
+  find = "        if a < -1 or a >= n or b < -1 or b >= n or (a >= 0 and a == b) or not (v >= 0.0) or v == np.inf:\n"
+  replace = "        if a < -1 or a >= n or b < -1 or b >= n or (a >= 0 and a == b) or v != v or v == np.inf:\n"
+  models = "a negative value passed on as if it were no column"
+
+  [[target.mutant]]
+  id = "a-value-that-is-no-number-passes"
+  find = "        if a < -1 or a >= n or b < -1 or b >= n or (a >= 0 and a == b) or not (v >= 0.0) or v == np.inf:\n"
+  replace = "        if a < -1 or a >= n or b < -1 or b >= n or (a >= 0 and a == b) or v < 0.0 or v == np.inf:\n"
+  models = "a NaN passed on as if it were no column: every comparison with it is false, the threshold's included"
+
+  [[target.mutant]]
+  id = "an-infinite-value-passes"
+  find = "        if a < -1 or a >= n or b < -1 or b >= n or (a >= 0 and a == b) or not (v >= 0.0) or v == np.inf:\n"
+  replace = "        if a < -1 or a >= n or b < -1 or b >= n or (a >= 0 and a == b) or not (v >= 0.0) or v == -np.inf:\n"
+  models = "an infinite value passed to the flows as a capacity"
+
+  [[target.mutant]]
+  id = "a-negative-value-is-reported-under-another-rule"
+  find = "    if not np.all(np.isfinite(x)) or np.any(x < 0.0):\n"
+  replace = "    if not np.all(np.isfinite(x)):\n"
+  models = "a negative value refused with the message of a unit listed twice: the caller is told to look at the wrong argument"
+
+  [[target.mutant]]
+  id = "a-value-that-is-not-finite-is-reported-under-another-rule"
+  find = "    if not np.all(np.isfinite(x)) or np.any(x < 0.0):\n"
+  replace = "    if np.any(x < 0.0):\n"
+  models = "a NaN or an infinite value refused with the message of a unit listed twice"
+
+  [[target.mutant]]
+  id = "the-unit-past-the-last-is-reported-as-a-unit-twice"
+  find = "    if int(mem.min()) < -1 or int(mem.max()) >= n:\n"
+  replace = "    if int(mem.min()) < -1 or int(mem.max()) > n:\n"
+  models = "the number one past the last unit refused with the message of a unit listed twice"
+
+  [[target.mutant]]
+  id = "a-unit-below-the-empty-mark-is-reported-as-a-unit-twice"
+  find = "    if int(mem.min()) < -1 or int(mem.max()) >= n:\n"
+  replace = "    if int(mem.max()) >= n:\n"
+  models = "a negative number other than the empty mark refused with the message of a unit listed twice"
+
+  [[target.mutant]]
+  id = "the-units-range-is-reported-before-the-values"
+  find = "    if not np.all(np.isfinite(x)) or np.any(x < 0.0):\n        raise MlsynthDataError(\"values: each value must be finite and not negative.\")\n    if int(mem.min()) < -1 or int(mem.max()) >= n:\n"
+  replace = "    if (not np.all(np.isfinite(x)) or np.any(x < 0.0)) and not (int(mem.min()) < -1 or int(mem.max()) >= n):\n        raise MlsynthDataError(\"values: each value must be finite and not negative.\")\n    if int(mem.min()) < -1 or int(mem.max()) >= n:\n"
+  models = "columns that break the values' rule and the units' range reported under the range: the order of the rules is part of what the function documents"
+
+  [[target.mutant]]
+  id = "an-unsigned-unit-above-the-signed-range-wraps"
+  find = "        mem = np.minimum(mem.astype(np.uint64, copy=False), np.uint64(n))   # would wrap: n is past the last unit too\n"
+  replace = "        mem = mem.astype(np.uint64, copy=False)   # would wrap: n is past the last unit too\n"
+  models = "the largest 64-bit unsigned number read as the empty mark, and the others above the signed range as negative numbers: a unit that does not exist is accepted as no unit"
+
+  [[target.mutant]]
+  id = "columns-stored-another-way-reach-the-compiled-pieces"
+  find = "    mem = np.ascontiguousarray(mem, dtype=np.int64)\n"
+  replace = "    mem = mem.astype(np.int64, copy=False)\n"
+  models = "column-major or strided columns handed to the compiled pieces as they are: each layout is compiled as its own signature, about a second each at the first call that meets it"
+
+  [[target.mutant]]
+  id = "strided-values-reach-the-compiled-pieces"
+  find = "    x = np.ascontiguousarray(x)\n"
+  replace = "    x = np.asarray(x)\n"
+  models = "a strided view of the values handed to the compiled pieces as it is: a second signature of each piece"
+
+  [[target.mutant]]
+  id = "a-quiet-call-takes-the-logged-path"
+  find = "    if not verbose:\n        sets, ne = _separate("
+  replace = "    if not verbose and k < 0:\n        sets, ne = _separate("
+  models = "a quiet call that sets up the logger and writes a line a flow (CLAUDE.md invariant 10: off means no output of any kind)"
+
+  [[target.mutant]]
+  id = "a-verbose-call-takes-the-quiet-path"
+  find = "    if not verbose:\n        sets, ne = _separate("
+  replace = "    if not verbose or k >= 0:\n        sets, ne = _separate("
+  models = "``verbose`` accepted and ignored: the sets come back and no line is written"
+
+  [[target.mutant]]
+  id = "the-quiet-path-returns-no-set-for-refused-columns"
+  find = "        sets, ne = _separate(mem, x, n, EPS, limit, cap)\n        if ne < 0:\n"
+  replace = "        sets, ne = _separate(mem, x, n, EPS, limit, cap)\n        if ne < -1:\n"
+  models = "columns a rule refuses answered with no set and no error: the caller reads it as a point that violates no row"
+
+  [[target.mutant]]
+  id = "the-logged-path-goes-on-with-refused-columns"
+  find = "    ne = int(_edges(mem, x, n, EPS, eu, ev, ew))\n    if ne < 0:\n"
+  replace = "    ne = int(_edges(mem, x, n, EPS, eu, ev, ew))\n    if ne < -1:\n"
+  models = "with ``verbose``, columns a rule refuses run through the flows on whatever edges were written before the refusal"
+
+  [[target.mutant]]
+  id = "the-one-piece-hides-a-refusal"
+  find = "        return np.zeros((0, n), dtype=np.bool_), ne\n"
+  replace = "        return np.zeros((0, n), dtype=np.bool_), 0\n"
+  models = "the compiled quiet call reporting refused columns as a graph of no edge"
+
+  [[target.mutant]]
+  id = "the-one-piece-skips-the-first-flow"
+  find = "parent, weight, sink, value, paths, np.int64(1), nv)\n"
+  replace = "parent, weight, sink, value, paths, np.int64(2), nv)\n"
+  models = "the quiet call's tree built without node 1's flow: its edge keeps weight zero, and the sets are not those of the logged call"
+
+  [[target.mutant]]
+  id = "the-one-piece-stops-before-the-last-flow"
+  find = "parent, weight, sink, value, paths, np.int64(1), nv)\n"
+  replace = "parent, weight, sink, value, paths, np.int64(1), n)\n"
+  models = "the quiet call's tree built without the extra node's flow: the columns of one unit are cut by an edge of weight zero"
+
+  [[target.mutant]]
+  id = "the-flows-lines-are-not-written"
+  find = "        for s in range(start, stop):\n            logger.info(\"%s flow"
+  replace = "        for s in range(start, start):\n            logger.info(\"%s flow"
+  models = "``verbose`` that reports the call and none of its flows"
+
+  [[target.mutant]]
+  id = "verbose-runs-the-flows-in-one-batch"
+  find = "    for start in range(1, nv, LOG_FLOWS):\n        stop = min(nv, start + LOG_FLOWS)\n"
+  replace = "    for start in range(1, nv, nv):\n        stop = min(nv, start + nv)\n"
+  models = "with ``verbose`` every flow run in one compiled call and the lines written after the last: the log of a long call cannot be read while it runs (CLAUDE.md invariant 10)"
+
+  [[target.mutant]]
+  id = "a-batch-runs-to-the-last-node"
+  find = "        stop = min(nv, start + LOG_FLOWS)\n"
+  replace = "        stop = nv\n"
+  models = "each batch running every flow that is left: the first writes its lines after all of them, and the later ones run flows again on a tree already built"
+
+  [[target.mutant]]
+  id = "the-log-reports-the-columns-as-the-edges"
+  find = "                n + 1, ne, n, int(paths.sum())"
+  replace = "                n + 1, k, n, int(paths.sum())"
+  models = "the call's line giving the number of columns passed where it says edges: columns of no unit and columns at zero are counted as edges of the graph"
