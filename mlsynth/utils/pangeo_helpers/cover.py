@@ -201,10 +201,14 @@ CERTIFY_GROWTH = 16.0
 #: visits below the design returned found a better one on seeds 2, 4, 5 and 6, by 1.1% to 1.6%, each within 100 s
 #: of its start, and none on seeds 1 and 3; 2e10 is this share of the default work limit. The limits hold rounds and
 #: search together: with the share kept, the certified gaps went from 4.92% to 4.00% (seed 2), 7.19% to 5.92% (4),
-#: 5.17% to 3.91% (5) and 2.87% to 1.27% (6). On seed 1 the share kept put the round that finds the best design known
-#: just out of reach, and the gap went from 0.29% to 3.45% until such a round was run on what is not kept, which
-#: brings back that design and 0.29%. 0 runs the rounds alone, with the whole limits.
+#: 5.17% to 3.91% (5) and 2.87% to 1.27% (6). 0 runs the rounds
+#: alone, with the whole limits, and no scout.
 CERTIFY_CLOSING = 0.1
+#: Volume steps a node in the certify rounds (columns._certify); the scout and the closing search, which look for a
+#: design, take vtree.ITERATIONS (50). A round is run to finish, and on one 120-market arm at Q = 2 proving 4% above L
+#: took 1.18e10 group visits at 50 steps, 5.3e9 at 100 and 4.7e9 at 200. In the searches for a design the order is
+#: the other way: at the same visits, 200 steps reach fewer nodes and found a worse design on two of four arms.
+CERTIFY_ITERATIONS = 200
 #: Before the proof, and after a proof stopped by its cap holding a different design, POPMUSIC (popmusic.improve)
 #: re-covers clusters of the design's groups exactly, placing at most this many nodes each time (``popmusic_node_limit``
 #: on the exact path; 0 skips it). At 120 geos and Q = 2 it took the start design from 10.033 to 8.991 with the whole

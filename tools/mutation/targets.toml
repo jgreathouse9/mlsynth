@@ -26224,21 +26224,57 @@ timeout = 900.0
   models = "rounds sized to, and stopped at, the whole limits, so rounds and closing search together pass them"
 
   [[target.mutant]]
-  id = "the-kept-share-ends-the-rounds-early"
-  find = "                if e is None and _fit_exponent(hist, (left, wleft), target)[0] is not None:\n"
-  replace = "                if False:\n"
-  models = "rounds that end with 42% of the work limit unspent because the kept share alone puts the next step out of reach, where that step found a design 3.2% better on a 120-market arm"
+  id = "no-scout-runs"
+  find = "                if short is not None:       #"
+  replace = "                if False:       #"
+  models = "the first cutoff out of the rounds' reach left unsearched, which held a design 3.2% better on a 120-market arm"
 
   [[target.mutant]]
-  id = "every-round-out-of-reach-is-run"
-  find = "                if e is None and _fit_exponent(hist, (left, wleft), target)[0] is not None:\n"
-  replace = "                if e is None:\n"
-  models = "a round started with less than the last one used even with the kept share counted, which can prove nothing"
+  id = "the-scout-spends-all-that-is-left"
+  find = "min(lefts[0], aside),\n                               None if waside is None else min(lefts[1], waside))"
+  replace = "lefts[0], lefts[1])"
+  models = "a scout as long as the round it replaces, 250 to 770 s more on five of six 120-market arms with no design found"
+
+  [[target.mutant]]
+  id = "the-scout-passes-what-the-rounds-left"
+  find = "min(lefts[0], aside),\n                               None if waside is None else min(lefts[1], waside))"
+  replace = "aside, waside)"
+  models = "a scout that eats the closing search's share, so the limits are passed"
+
+  [[target.mutant]]
+  id = "the-scouts-design-is-dropped"
+  find = "                    best_rows, best_up = design(res)\n                    if res.status"
+  replace = "                    if res.status"
+  models = "a better design found by the scout reported and not returned"
+
+  [[target.mutant]]
+  id = "a-finished-scout-proves-nothing"
+  find = "                        lower = cutoff = min(U, Fraction(float(res.lower)))\n                        if"
+  replace = "                        if"
+  models = "a bound the scout proved lost"
+
+  [[target.mutant]]
+  id = "the-scout-ignores-the-work-limit"
+  find = "    for name, a, b, left in zip((\"nodes\", \"work\"), used0, used1, lefts):\n        if left is not None and b > a > 0 and"
+  replace = "    for name, a, b, left in zip((\"nodes\",), used0, used1, lefts):\n        if left is not None and b > a > 0 and"
+  models = "a round the work limit cannot finish run in place of the scout"
+
+  [[target.mutant]]
+  id = "the-rounds-take-the-trees-own-steps"
+  find = "steps=None if L <= 0 else steps)"
+  replace = "steps=None)"
+  models = "rounds at 50 volume steps a node, which prove 0.1 to 0.6 points less on seven of eight 120-market arms"
+
+  [[target.mutant]]
+  id = "every-search-takes-the-rounds-steps"
+  find = "iterations=steps)"
+  replace = "iterations=cover.CERTIFY_ITERATIONS)"
+  models = "the searches for a design at the rounds' step count, which returned worse designs on two of four arms"
 
   [[target.mutant]]
   id = "the-last-round-is-denied-the-kept-share"
-  find = "*((left, wleft) if last else lefts))"
-  replace = "*lefts)"
+  find = "*((left, wleft) if last else lefts),"
+  replace = "*lefts,"
   models = "a proof at the best design stopped with a tenth of the limits unspent"
 
   [[target.mutant]]

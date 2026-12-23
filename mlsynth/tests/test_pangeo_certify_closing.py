@@ -8,6 +8,7 @@ best design takes the whole budget, since it is that search. The oracle is the p
 from __future__ import annotations
 
 import dataclasses
+import math
 import warnings
 from fractions import Fraction
 
@@ -92,34 +93,97 @@ def test_a_closing_search_that_finishes_proves_the_design(monkeypatch, kind):
 
 
 def test_the_rounds_that_end_with_budget_left_are_followed_by_the_kept_share_alone(monkeypatch):
-    """Rounds of 10 and 400 nodes leave 490 of the rounds' 900, more than the last used but the third is predicted
-    at 16,000 with no cutoff in reach of the share: it is tried and stopped, or the rounds end; either way the
-    closing search is handed the kept 100 nodes and no more."""
+    """Rounds of 10 and 500 nodes leave 390 of the rounds' 900, less than the last used, and the third is predicted
+    at 25,000: it is not run as a round, and a scout and the closing search are each handed 100 nodes and no
+    more."""
     pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr)
-    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (500,), _STOP + (100,)])
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (500,), _STOP + (100,), _STOP + (100,)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 1000)
-    assert out["unfit"] == "nodes" and trees.calls[-1]["limit"] == 100 and len(trees.calls) == 3
+    assert out["unfit"] == "nodes" and [c["limit"] for c in trees.calls] == [900, 890, 100, 100]
 
 
 @pytest.mark.parametrize("work", [False, True])
-@pytest.mark.parametrize("second, runs", [(429, True), (460, True), (495, True), (496, False)])
-def test_a_round_only_the_kept_share_is_short_for_still_runs(monkeypatch, second, runs, work):
-    """The 120-market arm of seed 1: its last finished round used 8.46e10 visits and 1.04e11 were left, 8.4e10 of them
-    not kept back. With no share kept the next whole step ran and found a design 3.2% better; the rounds ended before
-    it once a share was kept. After rounds of 10 and ``second``, with ``second`` at most what is left of the whole
-    limit, the third step runs on what is not kept and the closing search still has its 100."""
+@pytest.mark.parametrize("second, scouted", [(429, 100), (460, 100), (496, 100), (850, 40), (890, 0)])
+def test_a_step_out_of_reach_is_scouted_for_a_design(monkeypatch, second, scouted, work):
+    """On the 120-market arm of seed 1 the first step out of the rounds' reach held the best design known, 3.2% under
+    what the closing search found. After rounds of 10 and ``second`` the third step is predicted far past what is
+    left, whether that is above or below the last round's use; the scout searches below it, for at most the kept
+    share and at most what the rounds left, and the closing search still has its 100."""
     pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr)
     used = (lambda x: (1, x)) if work else (lambda x: (x, 0))
-    rest = 990 - second - 100
-    third = [_STOP + used(rest)] if runs else []
-    trees = _Trees(monkeypatch.setattr, script=[_DONE + used(10), _DONE + used(second)] + third + [_STOP + used(100)])
+    script = [_DONE + used(10), _DONE + used(second)] + ([_STOP + used(scouted)] if scouted else [])
+    trees = _Trees(monkeypatch.setattr, script=script + [_STOP + used(100)])
     limits = dict(work_limit=1000) if work else {}
     out = columns._certify(pool, root, k, Q, z_up, rows, 10**6 if work else 1000, **limits)
     given = [c["work_limit" if work else "limit"] for c in trees.calls]
-    assert given == [900, 890] + ([rest] if runs else []) + [100]
-    assert out["rounds"] == 2 + runs and out["unfit"] == (None if runs else "work" if work else "nodes")
-    if runs:
+    assert given == [900, 890] + ([scouted] if scouted else []) + [100]
+    assert out["rounds"] == 2 and out["scout"] == ("none" if scouted else "off") and out["closing"] == "none"
+    assert out["unfit"] == (("work" if work else "nodes") if scouted else None)
+    assert out["work" if work else "nodes"] == 110 + second + scouted
+    if scouted:
         assert _exponent(root.bound, trees.calls[2]["best_up"]) == pytest.approx(3.0)
+        assert np.array_equal(trees.calls[2]["keep"], np.flatnonzero(root.reduced_costs <= columns._up(
+            Fraction(root.bound) * (1 + Fraction(cover.CERTIFY_STEP)) ** 3 - Fraction(root.bound))))
+
+
+def test_the_rounds_take_the_certify_steps_and_the_searches_for_a_design_the_trees_own(monkeypatch):
+    pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr)
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (500,), _STOP + (100,), _STOP + (100,)])
+    columns._certify(pool, root, k, Q, z_up, rows, 1000)
+    assert [c["iterations"] for c in trees.calls] == [cover.CERTIFY_ITERATIONS] * 2 + [None] * 2
+
+
+def test_the_closing_search_starts_from_the_scouts_design(monkeypatch):
+    pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr)
+    monkeypatch.setattr(columns, "_cutoff", lambda z, gap=(0.0, 0.0): Fraction(root.bound) * 2)
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (500,), ("found", "node_limit", 0.0, 100),
+                                                _STOP + (100,)])
+    out = columns._certify(pool, root, k, Q, z_up, rows, 1000)
+    found = trees.calls[2]["out"].rows
+    assert out["scout"] == "better" and np.array_equal(out["rows"], found) and out["search"] == "node_limit"
+    assert trees.calls[3]["best_up"] == columns._up(Fraction(float(pool.cost_up[found[0]])))
+    assert out["lower"] == out["cutoff"] == columns._down(
+        Fraction(root.bound) * (1 + Fraction(cover.CERTIFY_STEP)) ** 2)
+
+
+@pytest.mark.parametrize("kind", ["none", "found"])
+def test_a_scout_that_finishes_proves_what_its_round_would(monkeypatch, kind):
+    """With no design the bound rises to its cutoff and the closing search follows; with one, the design is proved."""
+    pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr)
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (500,), (kind, "proved", 1e300, 7),
+                                                _STOP + (100,)])
+    out = columns._certify(pool, root, k, Q, z_up, rows, 1000)
+    assert out["scout"] == "proved"
+    if kind == "found":
+        up = columns._down(Fraction(float(pool.cost_up[trees.calls[2]["out"].rows[0]])))
+        assert out["search"] == "proved" and len(trees.calls) == 3 and out["closing"] == "off" and out["lower"] == up
+    else:
+        U = columns._down(Fraction(root.bound) * (1 + Fraction(cover.CERTIFY_STEP)) ** 3)
+        assert out["search"] == "node_limit" and len(trees.calls) == 4 and out["lower"] == out["cutoff"] == U
+
+
+def test_no_share_kept_back_runs_no_scout(monkeypatch):
+    pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr, share=0.0)
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (600,)])
+    out = columns._certify(pool, root, k, Q, z_up, rows, 1000)
+    assert len(trees.calls) == 2 and out["scout"] == "off" and out["unfit"] == "nodes"
+
+
+@settings(max_examples=300, deadline=None)
+@given(a=st.integers(0, 10**6), b=st.integers(0, 10**6), c=st.integers(0, 10**6), d=st.integers(0, 10**6),
+       left=st.integers(1, 10**9), wleft=st.none() | st.integers(1, 10**9), step=st.integers(1, 5))
+def test_property_a_step_is_short_exactly_when_the_exponential_through_two_rounds_passes_a_budget(
+        a, b, c, d, left, wleft, step):
+    """Against the prediction in exact integers, b (b / a)^step > left, at whole steps one apart."""
+    hist = [(1.0, (a, c)), (2.0, (b, d))]
+    over = lambda x, y, m: m is not None and y > x > 0 and y ** (step + 1) > m * x ** step        # noqa: E731
+    near = lambda x, y, m: m is not None and y > x > 0 and math.isclose(                          # noqa: E731
+        y ** (step + 1) / x ** step, m, rel_tol=1e-9)
+    if near(a, b, left) or near(c, d, wleft):
+        return
+    want = "nodes" if over(a, b, left) else "work" if over(c, d, wleft) else None
+    assert columns._short_of(hist, (left, wleft), 2.0 + step) == want
+    assert columns._short_of(hist[:1], (left, wleft), 2.0 + step) is None
 
 
 # --- edge --------------------------------------------------------------------------------------------------------
@@ -167,6 +231,14 @@ def test_with_nothing_to_keep_back_the_rounds_run_as_without_a_closing_search(mo
 
 # --- failure -----------------------------------------------------------------------------------------------------
 
+@pytest.mark.parametrize("bad", [0, -1, 1.5, True, "200", None])
+def test_failure_a_step_count_that_is_no_positive_integer_is_refused(monkeypatch, bad):
+    pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr)
+    monkeypatch.setattr(cover, "CERTIFY_ITERATIONS", bad)
+    with pytest.raises(MlsynthConfigError, match="CERTIFY_ITERATIONS"):
+        columns._certify(pool, root, k, Q, z_up, rows, 100)
+
+
 @pytest.mark.parametrize("bad", [1.0, -0.1, float("nan"), True, "0.1", None])
 def test_failure_a_share_outside_zero_to_one_is_refused(monkeypatch, bad):
     pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr, share=bad)
@@ -197,6 +269,7 @@ def test_solve_exact_reports_the_closing_search_and_the_cutoff_its_proof_started
         warnings.simplefilter("ignore")
         _, d = columns.solve_exact(np.arange(n), _panel(1, n), 2, certify_node_limit=12, popmusic_node_limit=0)
     assert len(seen) == 1 and d["certify_closing"] == seen[0][1]["closing"]
+    assert d["certify_scout"] == seen[0][1]["scout"]
     assert isinstance(seen[0][0], Fraction) and float(seen[0][0]) >= d["objective_value"] * (1 - 1e-12)
 
 
@@ -208,12 +281,12 @@ def test_the_streamed_path_reports_the_closing_search_and_its_proofs_cutoff(monk
 
     def spy(*a, **kw):
         seen.append(kw["searched"])
-        return {**real(*a, **kw), "closing": "better"}
+        return {**real(*a, **kw), "closing": "better", "scout": "none"}
     monkeypatch.setattr(columns, "_certify", spy)
     monkeypatch.setattr(columns, "_search_from", _stopped(columns._search_from))
     kw = dict(start=start, popmusic_node_limit=0, certify_node_limit=50)
     _, d = streamed.solve_streamed(idx, Y, 2, search_node_limit=5, **kw)
-    assert d["certify_closing"] == "better" and isinstance(seen[0], Fraction)
+    assert d["certify_closing"] == "better" and d["certify_scout"] == "none" and isinstance(seen[0], Fraction)
     streamed.solve_streamed(idx, Y, 2, search_node_limit=0, **kw)
     assert seen[1] is None                                  # no proof ran, so no cutoff was searched
 
