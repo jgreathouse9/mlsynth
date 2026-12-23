@@ -3117,9 +3117,9 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     tree below the incumbent's own cutoff, over the groups that cutoff admits. It returns any better design it
     meets, and proves the best one when it finishes, as the last round does, since it is that round with a smaller
     budget; stopped, it proves nothing, and the bound stays the rounds'. The round capped at the incumbent takes the
-    whole of what is left, the kept share included, and no closing search follows it. None runs either when
-    ``searched``, a cutoff an earlier search was stopped at, is at or below the incumbent's: the tree visits its
-    children in a fixed order, so the search would repeat that one (CLAUDE.md invariant 12).
+    whole of what is left, the kept share included, and no closing search follows it. Nothing is kept back, and none
+    runs, when ``searched``, a cutoff an earlier search was stopped below, is at or under ``z_up``: the tree visits
+    its children in a fixed order, so the closing search would repeat that one (CLAUDE.md invariant 12).
 
     With a ``gap`` (relative, absolute), the last round is the one whose cutoff reaches the incumbent's gap target
     T (:func:`_cutoff`): it searches below T with the gap (:func:`.vtree.search`), so a design within the gap
@@ -3139,8 +3139,7 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     ``unfit`` (``"nodes"`` or ``"work"`` when the rounds ended because less was left of that budget than the last
     round used, else None), ``closing`` (the closing search: ``"off"`` when none ran, else ``"none"``, ``"better"`` or
     ``"proved"``), ``nodes`` and ``work`` (the group visits), the closing search's included, ``kept`` (the last
-    search's groups),
-    ``stage="certify"`` and ``seconds``.
+    search's groups), ``stage="certify"`` and ``seconds``.
 
     With ``cut`` (a :class:`.oddset.CutRoot` whose scope holds every design below ``z_up``), L is the cut bound: the
     rounds' cutoffs, the closed form T <= L and the bound a round starts from are the cut LP's, each round keeps the
@@ -3159,7 +3158,7 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
         raise MlsynthConfigError(f"cover.CERTIFY_CLOSING must be at least 0 and below 1; got {share!r}.")
     aside = int(share * int(node_limit))
     waside = None if work_limit is None else int(share * work_limit)
-    if aside < 1 or (waside is not None and waside < 1):
+    if aside < 1 or (waside is not None and waside < 1) or (searched is not None and Fraction(z_up) >= searched):
         aside, waside = 0, None if work_limit is None else 0      # no closing search: nothing is kept back
     best_rows = np.asarray(rows, dtype=np.int64)
     best_up = Fraction(z_up)
@@ -3233,7 +3232,7 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
         hist.append((e, (int(res.nodes), int(res.work))))
         i = math.floor(e) + 1               # the first whole step above the cutoff just proved
     T = _cutoff(best_up, gap)
-    if status == "node_limit" and aside and not last and T > L and (searched is None or best_up < searched):
+    if status == "node_limit" and aside and not last and T > L:
         res = tree(T, best_up, gap, aside, waside)
         nodes += int(res.nodes)
         work += int(res.work)
@@ -3682,8 +3681,9 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
     def finish(found: dict, solves: int, mip_secs: float, start: str, z_from: Fraction):
         """After a proof stopped by its cap: POPMUSIC on its design, then the iterative cutoff from POPMUSIC's,
         which proves the design (reported as :func:`proved` reports one) or runs out and returns it with the gap it
-        certified, warning. ``z_from`` is the cutoff the stopped proof searched below. POPMUSIC is deterministic, so it is skipped when the proof kept the design POPMUSIC
-        returned on its start: it would return that design again."""
+        certified, warning. ``z_from`` is the cutoff the stopped proof searched below. POPMUSIC is deterministic, so
+        it is skipped when the proof kept the design POPMUSIC returned on its start: it would return that design
+        again."""
         z_c, rows_c = _incumbent(pool, [np.asarray(found["rows"], dtype=np.int64)])
         if popmusic_node_limit > 0 and sorted(np.asarray(rows_c).tolist()) != polished.get("rows"):
             paths = np.asarray(Ypre, dtype=float)[idx]

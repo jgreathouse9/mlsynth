@@ -111,9 +111,9 @@ def test_a_root_bound_at_zero_runs_its_one_round_with_the_whole_budget(monkeypat
 
 def test_a_cutoff_an_earlier_search_was_stopped_at_is_not_searched_again(monkeypatch):
     pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr)
-    trees = _Trees(monkeypatch.setattr, script=[_STOP + (90,)])
-    out = columns._certify(pool, root, k, Q, z_up, rows, 100, searched=z_up)
-    assert len(trees.calls) == 1 and out["closing"] == "off"
+    trees = _Trees(monkeypatch.setattr, script=[_STOP + (100, 1000)])
+    out = columns._certify(pool, root, k, Q, z_up, rows, 100, work_limit=1000, searched=z_up)
+    assert [(c["limit"], c["work_limit"]) for c in trees.calls] == [(100, 1000)] and out["closing"] == "off"
     trees = _Trees(monkeypatch.setattr, script=[_STOP + (90,), _STOP + (10,)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 100, searched=z_up * 2)
     assert len(trees.calls) == 2 and out["closing"] == "none"
