@@ -21292,28 +21292,10 @@ test-command = "python -m pytest mlsynth/tests/test_pangeo_cover.py -q -p no:cac
 timeout = 900.0
 
   [[target.mutant]]
-  id = "no-proof-from-the-first-mips-design"
-  find = "        if solves == 1 and info[\"search\"] == \"node_limit\" and \"second_search\" not in info:"
-  replace = "        if False:"
-  models = "the MIP loop running on after its first MIP without trying the proof search from that MIP's design (the quick search holding none), so an arm pays for MIPs the search proves without"
-
-  [[target.mutant]]
   id = "the-quick-search-takes-the-whole-limit"
   find = "        quick = min(int(cover.SEARCH_QUICK_LIMIT), int(search_node_limit))"
   replace = "        quick = int(search_node_limit)"
   models = "the quick search from the staged start running to the full node limit, which is the cost every capped arm pays before the MIP loop starts"
-
-  [[target.mutant]]
-  id = "the-second-search-forgets-its-incumbent"
-  find = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,"
-  replace = "_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from * 2, rows_from,"
-  models = "the proof after the first MIP started from twice that design's upper bound, so its margin keeps groups the design already excludes and the search has to rediscover the design"
-
-  [[target.mutant]]
-  id = "a-first-mip-proof-is-reported-as-a-staged-one"
-  find = "                info.update(search=\"proved\", search_start=\"first_mip\")"
-  replace = "                info.update(search=\"proved\", search_start=\"staged\")"
-  models = "the report not saying which start the proof came from, so a design the MIP found reads as one the search found"
 
   [[target.mutant]]
   id = "the-capped-search-hands-its-design-to-the-mip"
@@ -24225,12 +24207,6 @@ timeout = 1200.0
   replace = "        total = int(keep.size)\n"
   models = "the plain stage's budget taken as the kept groups, not the children's columns"
 
-  [[target.mutant]]
-  id = "the-stage-is-not-reported"
-  find = "            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            split_report(found)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            split_report(found)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
-  models = "the diagnostics naming re-optimisation whatever stage proved"
-
 [[target]]
 name = "pangeo-cover-cliques"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
@@ -24363,8 +24339,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "a-fixed-groups-clique-is-credited"
-  find = "        if fx & set(int(j) for j in K):\n            continue\n"
-  replace = "\n"
+  find = "for K, m in zip(cliques, mu)\n                if not (fx & set(int(j) for j in K))]\n"
+  replace = "for K, m in zip(cliques, mu)]\n"
   models = "a clique holding a fixed group credited once its other members stop fitting, though the fixed group fills it in every completion"
 
   [[target.mutant]]
@@ -24630,15 +24606,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "an-infeasible-program-has-a-finite-bound"
-  find = "            bound = np.inf\n        else:\n"
-  replace = "            bound = float(self._flts[F_BEST])\n        else:\n"
+  find = "        if infeasible:\n            bound = np.inf\n"
+  replace = "        if infeasible:\n            bound = float(self._flts[F_BEST])\n"
   models = "an infeasible program reported with the last dual objective as its bound: finite, so a branch and bound keeps the node open"
 
   [[target.mutant]]
-  id = "wrong-sign-multipliers-on-one-sided-rows-are-returned"
-  find = "        y[(np.isposinf(self._rup) & (y < 0)) | (np.isneginf(self._rlo) & (y > 0))] = 0.0\n"
-  replace = "        pass\n"
-  models = "a multiplier with a rounding-sized wrong sign on a row bounded on one side only left in the result, where its Lagrangian term is unbounded and the bound returned is minus infinity"
+  id = "an-infeasible-program-reports-its-row-terms-as-a-bound"
+  find = "        if infeasible:\n            bound = np.inf\n"
+  replace = "        if infeasible:\n            pass\n"
+  models = "the bound of an infeasible program left as what the kernel returned when called for the multipliers alone, the row terms of the last multipliers: finite, so a branch and bound keeps the node open"
 
   [[target.mutant]]
   id = "the-last-records-are-never-logged"
@@ -24693,6 +24669,174 @@ timeout = 900.0
   find = "        ints[I_SWITCH] += 1\n"
   replace = "        ints[I_SWITCH] += 0\n"
   models = "the count of hand-overs never rises: the solve reports none, and two iterations that keep handing over never stop"
+
+  [[target.mutant]]
+  id = "a-pressed-row-is-deleted"
+  find = "        pressed = rows[self._rstat[n + 1 + rows] != 2]\n"
+  replace = "        pressed = rows[self._rstat[n + 1 + rows] > 2]\n"
+  models = "a side row whose logical is nonbasic deleted like a slack one: the row that holds the optimum goes with its multiplier, and the basis keeps a position for every row it had"
+
+  [[target.mutant]]
+  id = "a-row-named-twice-is-deleted-once"
+  find = "        if t0 - t1 != rows.size:\n"
+  replace = "        if t0 - t1 > rows.size:\n"
+  models = "a position listed twice accepted: one row goes and the arrays are cut for two"
+
+  [[target.mutant]]
+  id = "a-position-one-past-the-last-side-row-is-accepted"
+  find = "        if np.any(rows < 0) or np.any(rows >= t0):\n"
+  replace = "        if np.any(rows < 0) or np.any(rows > t0):\n"
+  models = "the position equal to the number of side rows let through the check: the caller gets numpy's index error in place of the configuration error"
+
+  [[target.mutant]]
+  id = "a-negative-position-counts-from-the-end"
+  find = "        if np.any(rows < 0) or np.any(rows >= t0):\n"
+  replace = "        if np.any(rows >= t0):\n"
+  models = "a negative position read from the end as numpy indexes: -1 deletes the last side row, which the caller did not name"
+
+  [[target.mutant]]
+  id = "the-basis-position-dropped-is-the-one-numbered-like-the-row"
+  find = "        keep_pos[logical] = keep_row[-self._basic[logical] - 1]\n"
+  replace = "        keep_pos[:] = keep_row\n"
+  models = "the deleted row's logical taken to sit at the basis position numbered like the row, which holds only until the logical leaves the basis and comes back at the position of the variable that left"
+
+  [[target.mutant]]
+  id = "the-logicals-after-a-deleted-row-keep-their-numbers"
+  find = "        basic[logical] = -(row - np.cumsum(~keep_row)[row]) - 1    # numbered lower by the deleted rows before it\n"
+  replace = "        basic[logical] = -row - 1\n"
+  models = "a basic logical of a row after a deleted one still coded by the row's old number, which now names the next row or none"
+
+  [[target.mutant]]
+  id = "the-side-coefficients-are-not-closed-up"
+  find = "        _close_side(self._side, self._ncols, t0, keep_side)\n"
+  replace = "        pass\n"
+  models = "the side rows that stay reading the coefficients of the rows deleted ahead of them"
+
+  [[target.mutant]]
+  id = "the-side-maxima-are-not-closed-up"
+  find = "        self._sidemax[:t1] = self._sidemax[:t0][keep_side]\n"
+  replace = "        self._sidemax[:t1] = self._sidemax[:t1]\n"
+  models = "a side row that stays scaled by the largest coefficient of a row deleted ahead of it"
+
+  [[target.mutant]]
+  id = "the-maxima-of-deleted-rows-stay-behind"
+  find = "        self._sidemax[t1:t0] = 0.0\n"
+  replace = "        self._sidemax[t1:t0] = self._sidemax[t1:t0]\n"
+  models = "the places a deletion vacates keeping the largest coefficients of the rows that were there"
+
+  [[target.mutant]]
+  id = "the-edge-weights-keep-the-size-before-the-deletion"
+  find = "        self._beta = np.ones(m0 - rows.size)\n"
+  replace = "        self._beta = np.ones(m0)\n"
+  models = "the dual steepest-edge weights sized for the rows before the deletion"
+
+  [[target.mutant]]
+  id = "the-ray-keeps-the-size-before-the-deletion"
+  find = "        self._ray = np.zeros(m0 - rows.size)\n"
+  replace = "        self._ray = np.zeros(m0)\n"
+  models = "the infeasibility ray sized for the rows before the deletion: an infeasible solve that follows returns an entry for a row that is gone"
+
+  [[target.mutant]]
+  id = "a-deletion-sends-the-next-solve-to-the-dual-iteration"
+  find = "        self._sidemax[t1:t0] = 0.0\n        self._nside = t1\n"
+  replace = "        self._sidemax[t1:t0] = 0.0\n        self._nside = t1\n        self._primal_feasible = False\n"
+  models = "a deletion treated like an added row: the next solve recomputes the point from the inverse by the dual iteration, where the kept point was already optimal and is returned bit for bit by the primal"
+
+  [[target.mutant]]
+  id = "a-deletion-forgets-that-the-basis-is-dual-feasible"
+  find = "        self._sidemax[t1:t0] = 0.0\n        self._nside = t1\n"
+  replace = "        self._sidemax[t1:t0] = 0.0\n        self._nside = t1\n        self._dual_feasible = False\n"
+  models = "a deletion after added rows leaving neither side feasible on record: the next solve throws the basis away and starts from the slack one"
+
+  [[target.mutant]]
+  id = "a-ragged-list-of-rows-is-not-translated"
+  find = "            raise MlsynthConfigError(f\"rows must be a list of integers; got {rows!r}.\") from exc\n"
+  replace = "            raise\n"
+  models = "numpy's own error for a ragged nested list reaching the caller of delete_rows"
+
+  [[target.mutant]]
+  id = "a-ragged-list-of-columns-is-not-translated"
+  find = "            raise MlsynthConfigError(f\"columns must be integers; got {columns!r}.\") from exc\n"
+  replace = "            raise\n"
+  models = "numpy's own error for a ragged nested list reaching the caller of set_bounds"
+
+  [[target.mutant]]
+  id = "a-nested-list-names-rows"
+  find = "        if rows.ndim != 1 or (rows.size and rows.dtype.kind not in \"iu\"):\n"
+  replace = "        if rows.size and rows.dtype.kind not in \"iu\":\n"
+  models = "a list of lists of positions accepted and flattened, where the argument is one list of positions"
+
+  [[target.mutant]]
+  id = "a-list-of-booleans-names-rows"
+  find = "        if rows.ndim != 1 or (rows.size and rows.dtype.kind not in \"iu\"):\n"
+  replace = "        if rows.ndim != 1 or (rows.size and rows.dtype.kind not in \"iub\"):\n"
+  models = "booleans read as the positions 0 and 1: a mask handed in by mistake deletes the first two side rows"
+
+  [[target.mutant]]
+  id = "the-visit-count-is-not-reported"
+  find = "            columns_scanned=int(ints[I_SCAN]), method=method, cold=bool(cold),\n"
+  replace = "            columns_scanned=0, method=method, cold=bool(cold),\n"
+  models = "the result carrying no count of the dual iteration's column visits"
+
+  [[target.mutant]]
+  id = "the-visit-count-runs-on-from-the-solve-before"
+  find = "ints[I_SWITCH] = ints[I_FULL] = ints[I_SCAN] = 0\n"
+  replace = "ints[I_SWITCH] = ints[I_FULL] = 0\n"
+  models = "the count of column visits not cleared at entry: each solve reports its own visits and those of every solve before it"
+
+  [[target.mutant]]
+  id = "the-solve-line-reports-every-column-as-live"
+  find = "                        result.pricing_passes, m, nc, nlive, result.columns_scanned)\n"
+  replace = "                        result.pricing_passes, m, nc, nc, result.columns_scanned)\n"
+  models = "the log's solve line giving the number of columns where it says live"
+
+  [[target.mutant]]
+  id = "the-solve-line-of-a-primal-solve-reports-the-live-count-of-an-earlier-solve"
+  find = "            nlive = int(ints[I_NLIVE]) if ints[I_NRUN] >= 0 else int(_live_runs(nc, self._clo, self._cup, runs)[1])\n"
+  replace = "            nlive = int(ints[I_NLIVE])\n"
+  models = "the line of a solve the primal iteration did alone giving the live count the last dual solve left behind, whatever columns were added or bounds changed since"
+
+  [[target.mutant]]
+  id = "the-live-runs-are-kept-from-the-first-dual-solve"
+  find = "        ints[I_NRUN] = -1                         # the live runs are not read yet: the dual iteration reads them\n"
+  replace = "        ints[I_NRUN] = -1 if ints[I_NRUN] <= 0 else ints[I_NRUN]\n"
+  models = "the live runs read by the first dual solve and used by every solve after it: a column freed since is never priced, and one fixed since is still visited"
+
+  [[target.mutant]]
+  id = "the-bounds-are-read-by-a-solve-the-primal-iteration-does-alone"
+  find = "        ints[I_NRUN] = -1                         # the live runs are not read yet: the dual iteration reads them\n"
+  replace = "        ints[I_NRUN], ints[I_NLIVE] = _live_runs(nc, self._clo, self._cup, self._runs)\n"
+  models = "the bounds read into runs at the start of every solve, the ones the primal iteration does alone included, which make no pass that uses them"
+
+  [[target.mutant]]
+  id = "the-count-of-runs-is-clipped-at-zero-on-its-way-to-the-bound"
+  find = "                                  0 if infeasible else int(ints[I_NRUN]), self._cost, self._clo, self._cup,\n"
+  replace = "                                  0 if infeasible else max(int(ints[I_NRUN]), 0), self._cost, self._clo, self._cup,\n"
+  models = "the count of runs handed to the bound's kernel without its negative value, which says no bounds were read: a solve the primal iteration did alone sums no column"
+
+  [[target.mutant]]
+  id = "every-solve-asks-for-the-multipliers-alone"
+  find = "                                  0 if infeasible else int(ints[I_NRUN]), self._cost, self._clo, self._cup,\n"
+  replace = "                                  0, self._cost, self._clo, self._cup,\n"
+  models = "every solve calls the bound's kernel with no run, as the solve of an infeasible program does: the bound has no column term, and is above the optimum whenever a column at its upper bound has a negative reduced cost"
+
+  [[target.mutant]]
+  id = "the-runs-have-no-room-for-the-columns-added"
+  find = "        self._runs = np.zeros((cap // 2 + 1, 2), dtype=np.uint64)       # nothing to carry: read afresh each solve\n"
+  replace = "        self._runs = self._runs\n"
+  models = "the array of runs left at its first size while the columns grow past it"
+
+  [[target.mutant]]
+  id = "the-runs-are-signed-at-first"
+  find = "        self._runs = np.zeros((ccap // 2 + 1, 2), dtype=np.uint64)       # the live runs of the solve in hand\n"
+  replace = "        self._runs = np.zeros((ccap // 2 + 1, 2), dtype=np.int64)\n"
+  models = "the ends of the runs held as signed integers: every number comes out the same, and each array access of each pass pays for the adjustment of a signed index that the unsigned ends remove"
+
+  [[target.mutant]]
+  id = "the-runs-are-signed-after-the-columns-grow"
+  find = "        self._runs = np.zeros((cap // 2 + 1, 2), dtype=np.uint64)       # nothing to carry: read afresh each solve\n"
+  replace = "        self._runs = np.zeros((cap // 2 + 1, 2), dtype=np.int64)\n"
+  models = "the ends of the runs signed once the columns have outgrown the first allocation, which is every program of any size"
 
 [[target]]
 name = "cover-simplex-kernel"
@@ -24762,8 +24906,8 @@ timeout = 1500.0
 
   [[target.mutant]]
   id = "kernel-the-dual-check-skips-the-reduced-cost-signs"
-  find = "                                                     primal_tol, True):\n"
-  replace = "                                                     primal_tol, False):\n"
+  find = "                                                     primal_tol, np.bool_(True)):\n"
+  replace = "                                                     primal_tol, np.bool_(False)):\n"
   models = "a dual optimum checked for its rows and its basic columns only, while the nonbasic reduced costs it carried by a recurrence may have the wrong sign: a point that satisfies every row and is not optimal"
 
   [[target.mutant]]
@@ -24868,6 +25012,270 @@ timeout = 1500.0
   replace = "                if mem[start + r, u] == i:\n                    break\n"
   models = "a column that lists a unit twice stored as given, its cover coefficient counted twice in every product with the column"
 
+  [[target.mutant]]
+  id = "kernel-live-a-column-that-may-only-go-below-zero-is-left-out"
+  find = "        if clo[j] != 0.0 or cup[j] != 0.0:\n"
+  replace = "        if cup[j] != 0.0:\n"
+  models = "a column boxed in [l, 0] with l below zero taken for fixed at zero: it is never priced and its term of the bound is lost"
+
+  [[target.mutant]]
+  id = "kernel-live-a-column-fixed-away-from-zero-is-left-out"
+  find = "        if clo[j] != 0.0 or cup[j] != 0.0:\n"
+  replace = "        if clo[j] != cup[j]:\n"
+  models = "every fixed column left out, the one fixed at one included, whose term l d of the bound is not zero"
+
+  [[target.mutant]]
+  id = "kernel-live-every-column-is-live"
+  find = "        if clo[j] != 0.0 or cup[j] != 0.0:\n"
+  replace = "        if True:\n"
+  models = "one run holding every column, so each pass of the dual iteration visits the columns fixed at zero again"
+
+  [[target.mutant]]
+  id = "kernel-live-only-the-lower-bound-is-read"
+  find = "        if clo[j] != 0.0 or cup[j] != 0.0:\n"
+  replace = "        if clo[j] != 0.0:\n"
+  models = "the rule reading one bound: a column free between zero and one counted as fixed at zero"
+
+  [[target.mutant]]
+  id = "kernel-runs-a-run-starts-one-column-late"
+  find = "                runs[nr, 0] = j\n"
+  replace = "                runs[nr, 0] = j + 1\n"
+  models = "the first column of every run left out of the dual iteration's passes"
+
+  [[target.mutant]]
+  id = "kernel-runs-a-run-takes-in-the-fixed-column-after-it"
+  find = "            runs[nr, 1] = j\n"
+  replace = "            runs[nr, 1] = j + 1\n"
+  models = "a run closed one column late: the fixed column that ends it is visited by every pass"
+
+  [[target.mutant]]
+  id = "kernel-runs-a-run-stops-one-column-early"
+  find = "            runs[nr, 1] = j\n"
+  replace = "            runs[nr, 1] = j - 1\n"
+  models = "the last column of every run that a fixed column ends left out of the passes"
+
+  [[target.mutant]]
+  id = "kernel-runs-a-run-that-reaches-the-last-column-is-not-counted"
+  find = "        runs[nr, 1] = ncols\n        nr += 1\n"
+  replace = "        runs[nr, 1] = ncols\n"
+  models = "the run still open at the last column written and not counted: with nothing fixed, no column is live"
+
+  [[target.mutant]]
+  id = "kernel-runs-the-last-run-stops-short-of-the-last-column"
+  find = "        runs[nr, 1] = ncols\n"
+  replace = "        runs[nr, 1] = ncols - 1\n"
+  models = "a run that reaches the last column closed one short of it: the last column is never priced"
+
+  [[target.mutant]]
+  id = "kernel-runs-every-column-is-counted-live"
+  find = "    return nr, nl\n"
+  replace = "    return nr, ncols\n"
+  models = "the number of live columns returned as the number of columns"
+
+  [[target.mutant]]
+  id = "kernel-the-reset-pass-is-not-counted"
+  find = "                    cstat[ju] = 1\n    ints[I_SCAN] += scan\n    bad = False\n"
+  replace = "                    cstat[ju] = 1\n    bad = False\n"
+  models = "the pass that rebuilds the reduced costs missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-bound-pass-is-not-counted"
+  find = "                z += _boxmin(clo[ju], cup[ju], dc[ju], dtol)\n        ints[I_SCAN] += scan\n"
+  replace = "                z += _boxmin(clo[ju], cup[ju], dc[ju], dtol)\n"
+  models = "the pass that sums the dual objective missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-true-cost-bound-pass-is-not-counted"
+  find = "                        zt += _boxmin(clo[ju], cup[ju], dc[ju] - (work[ju] - cost[ju]), dtol)\n                ints[I_SCAN] += scan\n"
+  replace = "                        zt += _boxmin(clo[ju], cup[ju], dc[ju] - (work[ju] - cost[ju]), dtol)\n"
+  models = "the pass that sums the bound of the true costs under a cutoff, made while the costs are perturbed, missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-perturbation-pass-is-not-counted"
+  find = "                            dc[ju] += xi\n                ints[I_SCAN] += scan\n"
+  replace = "                            dc[ju] += xi\n"
+  models = "the pass that perturbs the costs missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-pivot-row-pass-is-not-counted"
+  find = "                        nc += 1\n        ints[I_SCAN] += scan\n"
+  replace = "                        nc += 1\n"
+  models = "the pass that forms the pivot row missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-ray-pass-is-not-counted"
+  find = "                    sa += abs(t1)\n            ints[I_SCAN] += scan\n"
+  replace = "                    sa += abs(t1)\n"
+  models = "the pass that values the infeasibility ray missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-update-pass-is-not-counted"
+  find = "                        nflip += 1\n        ints[I_SCAN] += scan\n"
+  replace = "                        nflip += 1\n"
+  models = "the pass that updates the reduced costs missing from the count of column visits"
+
+  [[target.mutant]]
+  id = "kernel-the-reset-pass-visits-every-column"
+  find = "    for blk in range(ints[I_NRUN]):\n        for ju in range(runs[blk, 0], runs[blk, 1]):\n            scan += 1\n            if cstat[ju] == 2:\n"
+  replace = "    for blk in range(1):\n        for ju in range(np.uint64(0), np.uint64(ncols)):\n            scan += 1\n            if cstat[ju] == 2:\n"
+  models = "the reduced costs rebuilt for every column, the ones fixed at zero included"
+
+  [[target.mutant]]
+  id = "kernel-the-bound-pass-visits-every-column"
+  find = "        for blk in range(nr):\n            for ju in range(runs[blk, 0], runs[blk, 1]):\n                scan += 1\n                z += _boxmin(clo[ju], cup[ju], dc[ju], dtol)\n"
+  replace = "        for blk in range(1):\n            for ju in range(np.uint64(0), np.uint64(ncols)):\n                scan += 1\n                z += _boxmin(clo[ju], cup[ju], dc[ju], dtol)\n"
+  models = "the dual objective summed over every column, where a column fixed at zero adds a zero"
+
+  [[target.mutant]]
+  id = "kernel-the-true-cost-bound-pass-visits-every-column"
+  find = "                for blk in range(nr):\n                    for ju in range(runs[blk, 0], runs[blk, 1]):\n                        scan += 1\n                        zt += _boxmin(clo[ju], cup[ju], dc[ju] - (work[ju] - cost[ju]), dtol)\n"
+  replace = "                for blk in range(1):\n                    for ju in range(np.uint64(0), np.uint64(ncols)):\n                        scan += 1\n                        zt += _boxmin(clo[ju], cup[ju], dc[ju] - (work[ju] - cost[ju]), dtol)\n"
+  models = "the bound of the true costs summed over every column, where a column fixed at zero adds a zero"
+
+  [[target.mutant]]
+  id = "kernel-the-perturbation-pass-visits-every-column"
+  find = "                for blk in range(nr):\n                    for ju in range(runs[blk, 0], runs[blk, 1]):\n                        scan += 1\n                        u = (np.int64(ju) + 1) * 0.6180339887498949"
+  replace = "                for blk in range(1):\n                    for ju in range(np.uint64(0), np.uint64(ncols)):\n                        scan += 1\n                        u = (np.int64(ju) + 1) * 0.6180339887498949"
+  models = "the perturbation pass walking every column, where a fixed column is never perturbed"
+
+  [[target.mutant]]
+  id = "kernel-the-pivot-row-pass-visits-every-column"
+  find = "        for blk in range(nr):\n            for ju in range(runs[blk, 0], runs[blk, 1]):\n                scan += 1\n                st = cstat[ju]\n                if st == 2:\n"
+  replace = "        for blk in range(1):\n            for ju in range(np.uint64(0), np.uint64(ncols)):\n                scan += 1\n                st = cstat[ju]\n                if st == 2:\n"
+  models = "the pivot row formed for every column, where a column fixed at zero is no candidate to enter"
+
+  [[target.mutant]]
+  id = "kernel-the-ray-pass-visits-every-column"
+  find = "            for blk in range(nr):\n                for ju in range(runs[blk, 0], runs[blk, 1]):\n                    scan += 1\n                    t1 = _boxmin(clo[ju], cup[ju], -_dot(mem, cnt, side, n, nside, width, np.int64(ju), ray),\n"
+  replace = "            for blk in range(1):\n                for ju in range(np.uint64(0), np.uint64(ncols)):\n                    scan += 1\n                    t1 = _boxmin(clo[ju], cup[ju], -_dot(mem, cnt, side, n, nside, width, np.int64(ju), ray),\n"
+  models = "the infeasibility ray valued over every column, where a column fixed at zero adds a zero"
+
+  [[target.mutant]]
+  id = "kernel-the-update-pass-visits-every-column"
+  find = "        for blk in range(nr):\n            for ju in range(runs[blk, 0], runs[blk, 1]):\n                scan += 1\n                st = cstat[ju]\n                if st == 2 or np.int64(ju) == q:\n"
+  replace = "        for blk in range(1):\n            for ju in range(np.uint64(0), np.uint64(ncols)):\n                scan += 1\n                st = cstat[ju]\n                if st == 2 or np.int64(ju) == q:\n"
+  models = "the reduced costs updated for every column, where one fixed at zero has none kept"
+
+  [[target.mutant]]
+  id = "kernel-the-bound-of-a-primal-solve-leaves-the-last-column-out"
+  find = "        runs[0, 1] = ncols\n        nruns = 1\n"
+  replace = "        runs[0, 1] = ncols - 1\n        nruns = 1\n"
+  models = "the bound of a solve the primal iteration did alone summed over every column but the last, whose term is its reduced cost when it is forced in"
+
+  [[target.mutant]]
+  id = "kernel-the-bound-of-a-primal-solve-leaves-the-first-column-out"
+  find = "        runs[0, 0] = 0\n"
+  replace = "        runs[0, 0] = 1\n"
+  models = "the bound of a solve the primal iteration did alone summed from the second column"
+
+  [[target.mutant]]
+  id = "kernel-the-bound-of-a-primal-solve-sums-no-column"
+  find = "        runs[0, 1] = ncols\n        nruns = 1\n"
+  replace = "        runs[0, 1] = ncols\n        nruns = 0\n"
+  models = "the bound of a solve the primal iteration did alone summed over the rows only"
+
+  [[target.mutant]]
+  id = "kernel-wrong-sign-multipliers-on-one-sided-rows-are-returned"
+  find = "        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n            y[i] = 0.0\n"
+  replace = "        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n            pass\n"
+  models = "a multiplier with a rounding-sized wrong sign on a row bounded on one side only left in the result, where its Lagrangian term is unbounded and the bound returned is minus infinity"
+
+  [[target.mutant]]
+  id = "kernel-a-negative-multiplier-on-a-row-with-no-upper-bound-is-returned"
+  find = "        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n"
+  replace = "        if rlo[i] == -_INF and y[i] > 0.0:\n"
+  models = "only the rows with no lower bound are read: a count multiplier negative within the dual tolerance is returned, and the bound is minus infinity"
+
+  [[target.mutant]]
+  id = "kernel-a-positive-multiplier-on-a-row-with-no-lower-bound-is-returned"
+  find = "        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n"
+  replace = "        if rup[i] == _INF and y[i] < 0.0:\n"
+  models = "only the rows with no upper bound are read: the multiplier of a cut row with no lower bound, positive within the dual tolerance, is returned, and the bound is minus infinity"
+
+  [[target.mutant]]
+  id = "kernel-the-multipliers-a-row-with-no-upper-bound-should-have-are-zeroed"
+  find = "        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n"
+  replace = "        if (rup[i] == _INF and y[i] > 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n"
+  models = "the sign test of the rows with no upper bound reversed: a positive count multiplier is returned as zero, the reduced costs the result implies are wrong, and the bound falls below the optimum"
+
+  [[target.mutant]]
+  id = "kernel-a-row-with-an-upper-bound-loses-its-negative-multiplier"
+  find = "        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n"
+  replace = "        if (rup[i] != _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):\n"
+  models = "the test for no upper bound inverted: a cover row, bounded on both sides, has its negative multiplier returned as zero"
+
+  [[target.mutant]]
+  id = "kernel-once-a-dual-pass-hands-the-dot-product-an-unsigned-column"
+  find = "                a = _dot(mem, cnt, side, n, nside, width, np.int64(ju), rho)\n"
+  replace = "                a = _dot(mem, cnt, side, n, nside, width, ju, rho)\n"
+  models = "the pivot-row pass passing its unsigned loop variable where every other caller passes a signed column: the dot product is compiled a second time, and the first solve of a process waits for both"
+
+  [[target.mutant]]
+  id = "kernel-once-a-dual-pass-hands-the-column-update-an-unsigned-column"
+  find = "                        _axpy_col(mem, cnt, side, n, nside, width, np.int64(ju), cup[ju] - clo[ju], abar)\n"
+  replace = "                        _axpy_col(mem, cnt, side, n, nside, width, ju, cup[ju] - clo[ju], abar)\n"
+  models = "the update pass passing its unsigned loop variable to the column update, which is then compiled twice"
+
+  [[target.mutant]]
+  id = "kernel-once-the-dual-check-is-asked-for-with-a-constant"
+  find = "                                                     primal_tol, np.bool_(True)):\n"
+  replace = "                                                     primal_tol, True):\n"
+  models = "the dual iteration asking for the sign check with the constant True, a type of its own to the compiler: the consistency check is compiled once for it and once for the primal iteration's flag"
+
+  [[target.mutant]]
+  id = "kernel-once-the-primal-check-is-asked-for-with-a-constant"
+  find = "                                                     np.bool_(False)):\n"
+  replace = "                                                     False):\n"
+  models = "the primal iteration asking for the check with the constant False: a second copy of the consistency check"
+
+  [[target.mutant]]
+  id = "kernel-once-the-primal-leaving-row-starts-as-a-constant"
+  find = "                tmin = rat[i]\n        r = np.int64(-1)\n"
+  replace = "                tmin = rat[i]\n        r = -1\n"
+  models = "the primal iteration's leaving row starting as the constant -1, which reaches the update of the inverse as a type of its own and compiles it a second time"
+
+  [[target.mutant]]
+  id = "kernel-once-the-dual-leaving-row-starts-as-a-constant"
+  find = "        bland = ints[I_DBLAND] == 1\n        r = np.int64(-1)\n"
+  replace = "        bland = ints[I_DBLAND] == 1\n        r = -1\n"
+  models = "the dual iteration's leaving row starting as the constant -1: a second copy of the update of the inverse"
+
+  [[target.mutant]]
+  id = "kernel-once-the-heap-is-sifted-from-a-constant-root"
+  find = "                    _sift_down(heap, hn, np.int64(0), ratio)\n"
+  replace = "                    _sift_down(heap, hn, 0, ratio)\n"
+  models = "the ratio test's heap sifted from the constant 0: a second copy of the sift"
+
+  [[target.mutant]]
+  id = "kernel-once-the-candidate-count-starts-as-a-constant"
+  find = "        nc = np.int64(0)\n"
+  replace = "        nc = 0\n"
+  models = "the count of ratio-test candidates starting as the constant 0, which reaches the sift as the heap's size and compiles it a second time"
+
+  [[target.mutant]]
+  id = "kernel-once-the-entering-variable-starts-as-a-constant"
+  find = "        q = np.int64(0)\n"
+  replace = "        q = 0\n"
+  models = "the entering variable starting as the constant 0 on its way to the column solve. Numba 0.68.1 types that call after the variable is an integer and compiles one copy; the rule read off the source does not depend on that order"
+
+  [[target.mutant]]
+  id = "kernel-closing-up-moves-the-deleted-rows-forward"
+  find = "            if keep[t]:\n                side[j, w] = side[j, t]\n"
+  replace = "            if not keep[t]:\n                side[j, w] = side[j, t]\n"
+  models = "the coefficients of the deleted rows moved to the front and those of the rows that stay zeroed"
+
+  [[target.mutant]]
+  id = "kernel-closing-up-writes-from-the-first-place"
+  find = "        w = first\n        for t in range(first + 1, nside):\n"
+  replace = "        w = 0\n        for t in range(first + 1, nside):\n"
+  models = "the rows after the first deleted one written from the front, over the rows that stay ahead of it"
+
+  [[target.mutant]]
+  id = "kernel-closing-up-leaves-the-old-coefficients-behind"
+  find = "            side[j, t] = 0.0\n"
+  replace = "            side[j, t] = side[j, t]\n"
+  models = "the places a deletion vacates keeping the coefficients of the rows that were there, against the rule that the store is zero past the rows that exist"
+
 [[target]]
 name = "pangeo-cost-range"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
@@ -24968,8 +25376,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-gil-is-held"
-  find = "@njit(cache=_CACHE, nogil=True)"
-  replace = "@njit(cache=_CACHE)"
+  find = "@njit(cache=_CACHE, nogil=True)\ndef _cover("
+  replace = "@njit(cache=_CACHE)\ndef _cover("
   models = "the search compiled holding the GIL, so a thread watching the counters sees nothing until the search returns"
 
   [[target.mutant]]
@@ -25037,12 +25445,6 @@ timeout = 600.0
   find = "            progress[cover.P_TOTAL] += 1.0\n"
   replace = "            pass\n"
   models = "each re-optimised branch's fixed group left out of the array's total, so it falls short of search_nodes"
-
-  [[target.mutant]]
-  id = "the-proof-after-the-first-mip-is-not-watched"
-  find = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n"
-  replace = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=None, gap=gap,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the first_mip design (%.10g): %s, %s nodes over %s groups, %.2f s\", float(z_from),\n"
-  models = "the second search run without the array, so its nodes, often most of a solve's, never show"
 
   [[target.mutant]]
   id = "the-reoptimised-stage-is-not-watched"
@@ -25118,8 +25520,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-start-reports-only-its-last-search"
-  find = "        if res.rows.size or (res.status == \"proved\" and count >= rc.size):\n            return replace(res, nodes=nodes)\n        if not asked:\n            asked = True\n            other = rerank()\n            if other is not None:\n                rc = np.asarray(other, dtype=float)\n                continue\n        if res.status != \"proved\" or count >= rc.size:\n            return replace(res, nodes=nodes)\n"
-  replace = "        if res.rows.size or (res.status == \"proved\" and count >= rc.size):\n            return res\n        if not asked:\n            asked = True\n            other = rerank()\n            if other is not None:\n                rc = np.asarray(other, dtype=float)\n                continue\n        if res.status != \"proved\" or count >= rc.size:\n            return res\n"
+  find = "        if res.rows.size or (res.status == \"proved\" and count >= rc.size):\n            return replace(res, nodes=nodes, widened=widened)\n        if not asked:\n            asked = True\n            other = rerank()\n            if other is not None:\n                rc = np.asarray(other, dtype=float)\n                continue\n        if res.status != \"proved\" or count >= rc.size:\n            return replace(res, nodes=nodes, widened=widened)\n"
+  replace = "        if res.rows.size or (res.status == \"proved\" and count >= rc.size):\n            return replace(res, widened=widened)\n        if not asked:\n            asked = True\n            other = rerank()\n            if other is not None:\n                rc = np.asarray(other, dtype=float)\n                continue\n        if res.status != \"proved\" or count >= rc.size:\n            return replace(res, widened=widened)\n"
   models = "the start's node count taken from its last window only, so search_nodes and the progress total disagree"
 
   [[target.mutant]]
@@ -25133,6 +25535,42 @@ timeout = 600.0
   find = "        if res.status != \"proved\" or count >= rc.size:\n"
   replace = "        if count >= rc.size:\n"
   models = "a window whose search stopped at its cap widened anyway, repeating a capped search over ever more groups up to the whole pool"
+
+  [[target.mutant]]
+  id = "the-growths-of-the-window-are-not-counted"
+  find = "        count = min(rc.size, count * START_GROWTH)\n        widened += 1\n"
+  replace = "        count = min(rc.size, count * START_GROWTH)\n        widened += 0\n"
+  models = "a design from a widened window reported as the first window's, so the side-means start leaves it as the capped search met it"
+
+  [[target.mutant]]
+  id = "the-second-ranking-is-counted-as-a-growth"
+  find = "                rc = np.asarray(other, dtype=float)\n                continue\n"
+  replace = "                rc = np.asarray(other, dtype=float)\n                widened += 1\n                continue\n"
+  models = "the first count of groups searched again under the other ranking counted as a growth of the window, so a design the first window held reads as widened"
+
+  [[target.mutant]]
+  id = "a-found-design-loses-its-growth-count"
+  find = "        if res.rows.size or (res.status == \"proved\" and count >= rc.size):\n            return replace(res, nodes=nodes, widened=widened)\n"
+  replace = "        if res.rows.size or (res.status == \"proved\" and count >= rc.size):\n            return replace(res, nodes=nodes)\n"
+  models = "the start's design returned without the count of its window's growths"
+
+  [[target.mutant]]
+  id = "a-capped-window-loses-its-growth-count"
+  find = "        if res.status != \"proved\" or count >= rc.size:\n            return replace(res, nodes=nodes, widened=widened)\n"
+  replace = "        if res.status != \"proved\" or count >= rc.size:\n            return replace(res, nodes=nodes)\n"
+  models = "a start that stops at a capped window with no design reports no growth, so the start report says the first window was the last"
+
+  [[target.mutant]]
+  id = "the-growth-count-starts-at-one"
+  find = "    nodes = widened = 0\n"
+  replace = "    nodes, widened = 0, 1\n"
+  models = "every start read as widened once, so POPMUSIC's passes run on designs the first window held"
+
+  [[target.mutant]]
+  id = "a-search-reads-as-widened-by-default"
+  find = "    work: int = 0\n    widened: int = 0\n"
+  replace = "    work: int = 0\n    widened: int = 1\n"
+  models = "every search result built without the count reads as widened once"
 
 [[target]]
 name = "pangeo-reopt-lazy"
@@ -25237,21 +25675,15 @@ timeout = 1200.0
   models = "the proof started from the quick search's design whatever the window held: a 50-geo Q = 2 arm whose quick design is 8.7% above the optimum took 335 s against 34 s"
 
   [[target.mutant]]
-  id = "the-proof-runs-again-after-the-first-mip"
-  find = " and \"second_search\" not in info:"
-  replace = ":"
-  models = "a proof capped at its budget run a second time after the first MIP, doubling the worst case"
-
-  [[target.mutant]]
   id = "the-start-is-mislabelled"
-  find = "            start = (\"first_window\" if rows_from is window_rows else \"quick_design\" if rows_from is quick_rows"
-  replace = "            start = (\"quick_design\" if rows_from is window_rows else \"first_window\" if rows_from is quick_rows"
+  find = "        start = (\"first_window\" if rows_from is window_rows else \"quick_design\" if rows_from is quick_rows"
+  replace = "        start = (\"quick_design\" if rows_from is window_rows else \"first_window\" if rows_from is quick_rows"
   models = "the diagnostics naming the wrong design as the one the proof started from"
 
   [[target.mutant]]
   id = "the-window-proofs-stage-is-not-reported"
-  find = "            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            split_report(found)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = found[\"stage\"]\n"
-  replace = "            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n                found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n            split_report(found)\n            info[\"search_nodes\"] += found[\"nodes\"]\n            info[\"second_search\"] = \"reoptimised\"\n"
+  find = "        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n            found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n        split_report(found)\n        info[\"search_nodes\"] += found[\"nodes\"]\n        info[\"second_search\"] = found[\"stage\"]\n"
+  replace = "        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n            found[\"search\"], f\"{found['nodes']:,}\", f\"{found['kept']:,}\", found[\"seconds\"])\n        split_report(found)\n        info[\"search_nodes\"] += found[\"nodes\"]\n        info[\"second_search\"] = \"reoptimised\"\n"
   models = "the diagnostics naming re-optimisation whatever stage proved the design from the window"
 
   [[target.mutant]]
@@ -25552,8 +25984,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-found-design-is-thrown-away"
-  find = "        if res.rows.size:\n            best_rows = np.asarray(res.rows, dtype=np.int64)"
-  replace = "        if False:\n            best_rows = np.asarray(res.rows, dtype=np.int64)"
+  find = "        if not res.rows.size:\n            return best_rows, best_up\n"
+  replace = "        if True:\n            return best_rows, best_up\n"
   models = "the rounds keeping the incumbent when a round found a cheaper design"
 
   [[target.mutant]]
@@ -25570,27 +26002,21 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-groups-kept-are-the-incumbents"
-  find = "        keep = np.flatnonzero(filt <= _up(min(U, T) - L_root))\n"
+  find = "        keep = np.flatnonzero(filt <= _up(below - L_root))\n"
   replace = "        keep = np.flatnonzero(filt <= _up(best_up - L_root))\n"
   models = "every round searching the groups the incumbent keeps, so a low cutoff saves nothing"
 
   [[target.mutant]]
   id = "the-cutoff-steps-from-the-incumbent"
-  find = "        U = L * step ** i\n"
-  replace = "        U = L * step ** (i + 1)\n"
+  find = "                U, target = L * step ** j, float(j)\n"
+  replace = "                U, target = L * step ** (j + 1), float(j)\n"
   models = "the first round skipped, the cutoffs one step higher than documented"
 
   [[target.mutant]]
   id = "a-certified-gap-falls-to-the-mip-loop"
-  find = "            if certify_node_limit > 0:\n                return finish(found, 0, 0.0, start)\n"
-  replace = "            if False:\n                return finish(found, 0, 0.0, start)\n"
+  find = "        if certify_node_limit > 0:\n            return finish(found, 0, 0.0, start, z_from)\n"
+  replace = "        if False:\n            return finish(found, 0, 0.0, start, z_from)\n"
   models = "a capped proof after the quick search going to the MIP loop despite a certify budget, the 120-geo arm never returning"
-
-  [[target.mutant]]
-  id = "a-capped-proof-from-the-first-mip-goes-uncertified"
-  find = "            if certify_node_limit > 0:\n                return finish(found, solves, mip_seconds, \"first_mip\")\n"
-  replace = "            if False:\n                return finish(found, solves, mip_seconds, \"first_mip\")\n"
-  models = "a capped proof from the first MIP's design left to the MIP loop despite a certify budget"
 
   [[target.mutant]]
   id = "no-warning-for-a-certified-gap"
@@ -25618,8 +26044,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-fit-reads-the-first-two-rounds"
-  find = "    (e0, used0), (e1, used1) = hist[-2:]\n"
-  replace = "    (e0, used0), (e1, used1) = hist[:2]\n"
+  find = "    (e0, used0), (e1, used1) = hist[-2:]\n    span"
+  replace = "    (e0, used0), (e1, used1) = hist[:2]\n    span"
   models = "the growth read from the first two rounds, where the counts are smallest and say least about the next round"
 
   [[target.mutant]]
@@ -25690,14 +26116,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-fit-is-ignored"
-  find = "            e, binding = _fit_exponent(hist, (left, wleft), target)\n"
-  replace = "            e, binding = target, None\n"
+  find = "                e, binding = _fit_exponent(hist, lefts, target)\n"
+  replace = "                e, binding = target, None\n"
   models = "the whole step taken though predicted not to fit, the rest of the budget spent on a round that certifies nothing (the 120-geo arm's fifth round)"
 
   [[target.mutant]]
   id = "the-last-round-is-predicted-as-a-whole-step"
-  find = "                target = math.log(float(T / L)) / math.log(float(step))\n"
-  replace = "                target = float(i)\n"
+  find = "                    target = math.log(float(T / L)) / math.log(float(step))\n"
+  replace = "                    target = float(j)\n"
   models = "the round below the incumbent predicted at a whole step's cost, so a proof that fits is replaced by a lower cutoff"
 
   [[target.mutant]]
@@ -25726,8 +26152,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-fitted-round-moves-the-grid"
-  find = "        if e == target:\n            i += 1\n"
-  replace = "        if True:\n            i += 1\n"
+  find = "        i = math.floor(e) + 1               # the first"
+  replace = "        i += 1               # the first"
   models = "the whole step a fitted round stood in for skipped, the next target a step further than the rounds reached"
 
   [[target.mutant]]
@@ -25744,8 +26170,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "fitted-rounds-missing-from-the-diagnostics"
-  find = "certify_nodes=cert[\"nodes\"], certify_fitted=cert[\"fitted\"])\n"
-  replace = "certify_nodes=cert[\"nodes\"])\n"
+  find = "certify_fitted=cert[\"fitted\"],\n                    certify_closing="
+  replace = "\n                    certify_closing="
   models = "solve_exact dropping the count of fitted rounds from the arm's diagnostics"
 
   [[target.mutant]]
@@ -25768,9 +26194,179 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-closed-form-does-not-end-the-rounds"
-  find = "    while status == \"node_limit\" and left > 0"
-  replace = "    while left > 0"
+  find = "    while status == \"node_limit\" and left > aside"
+  replace = "    while left > aside"
   models = "an incumbent the root bound proves sent through the rounds all the same"
+
+# PANGEO certify rounds: the share of the limits kept for a closing search below the best design
+[[target]]
+name = "pangeo-certify-closing"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certify_closing.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-closing-search-never-runs"
+  find = "    if status == \"node_limit\" and aside and not last and T > L:\n"
+  replace = "    if False:\n"
+  models = "the range between the last round's cutoff and the best design left unsearched, where four of six 120-market arms had a better design"
+
+  [[target.mutant]]
+  id = "the-closing-search-repeats-the-last-round"
+  find = " and aside and not last and T > L:\n"
+  replace = " and aside and T > L:\n"
+  models = "the round at the best design, stopped by the limits, run a second time from its start"
+
+  [[target.mutant]]
+  id = "the-rounds-spend-the-kept-share"
+  find = "        lefts = (left - aside, None if wleft is None else wleft - waside) "
+  replace = "        lefts = (left, wleft) "
+  models = "rounds sized to, and stopped at, the whole limits, so rounds and closing search together pass them"
+
+  [[target.mutant]]
+  id = "the-kept-share-ends-the-rounds-early"
+  find = "                if e is None and _fit_exponent(hist, (left, wleft), target)[0] is not None:\n"
+  replace = "                if False:\n"
+  models = "rounds that end with 42% of the work limit unspent because the kept share alone puts the next step out of reach, where that step found a design 3.2% better on a 120-market arm"
+
+  [[target.mutant]]
+  id = "every-round-out-of-reach-is-run"
+  find = "                if e is None and _fit_exponent(hist, (left, wleft), target)[0] is not None:\n"
+  replace = "                if e is None:\n"
+  models = "a round started with less than the last one used even with the kept share counted, which can prove nothing"
+
+  [[target.mutant]]
+  id = "the-last-round-is-denied-the-kept-share"
+  find = "*((left, wleft) if last else lefts))"
+  replace = "*lefts)"
+  models = "a proof at the best design stopped with a tenth of the limits unspent"
+
+  [[target.mutant]]
+  id = "a-searched-cutoff-is-searched-again"
+  find = " or (searched is not None and Fraction(z_up) >= searched):\n"
+  replace = "):\n"
+  models = "the stopped proof's own search repeated from its start when nothing improved on its design"
+
+  [[target.mutant]]
+  id = "the-closing-search-is-given-no-work-limit"
+  find = "        res = tree(T, best_up, gap, aside, waside)\n"
+  replace = "        res = tree(T, best_up, gap, aside, None)\n"
+  models = "a closing search bounded by its nodes alone, which do not bound its time"
+
+  [[target.mutant]]
+  id = "the-closing-searchs-design-is-dropped"
+  find = "        best_rows, best_up = design(res)\n        closing ="
+  replace = "        closing ="
+  models = "a better design found by the closing search reported and not returned"
+
+  [[target.mutant]]
+  id = "a-finished-closing-search-proves-nothing"
+  find = "            status = closing = \"proved\"\n"
+  replace = "            closing = \"proved\"\n"
+  models = "a design proved optimal by the closing search returned as a certified gap"
+
+  [[target.mutant]]
+  id = "a-stopped-closing-search-raises-the-bound"
+  find = "        if res.status == \"proved\":\n            status = closing"
+  replace = "        if True:\n            status = closing"
+  models = "a closing search stopped by its limit read as a proof"
+
+  [[target.mutant]]
+  id = "the-closing-search-ignores-the-gap"
+  find = "        res = tree(T, best_up, gap, aside, waside)\n"
+  replace = "        res = tree(T, best_up, (0.0, 0.0), aside, waside)\n"
+  models = "the closing search asked to prove more than the gap the caller accepts"
+
+  [[target.mutant]]
+  id = "any-closing-share-is-taken"
+  find = " or not 0.0 <= share < 1.0:\n"
+  replace = ":\n"
+  models = "a share of one or more, which leaves the rounds no budget, or below zero, which gives them more than the limits"
+
+  [[target.mutant]]
+  id = "solve-exact-hands-no-searched-cutoff"
+  find = "cut=cut_at(z_c, rows_c), searched=z_from)\n"
+  replace = "cut=cut_at(z_c, rows_c))\n"
+  models = "the stopped proof repeated by the closing search on every arm whose start design was not improved"
+
+[[target]]
+name = "pangeo-certify-closing-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certify_closing.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-streamed-certificate-hands-no-searched-cutoff"
+  find = "searched=z_from if search_node_limit > 0 else None)"
+  replace = "searched=None)"
+  models = "the streamed proof repeated by the closing search when its start design was not improved"
+
+  [[target.mutant]]
+  id = "the-streamed-closing-search-is-not-reported"
+  find = ", certify_closing=cert[\"closing\"])\n"
+  replace = ")\n"
+  models = "the closing search missing from a streamed arm's diagnostics"
+
+# PANGEO certify rounds sized by their cost: a round takes the last whole step within CERTIFY_GROWTH of the last round
+[[target]]
+name = "pangeo-certify-growth"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certify.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "every-round-is-one-whole-step"
+  find = "            for j in (_stretched(hist, lefts, i), i):\n"
+  replace = "            for j in (i, i):\n"
+  models = "the tree restarted at every 1% though the rounds cost little more each time, three quarters of the time at 89 markets"
+
+  [[target.mutant]]
+  id = "the-growth-is-read-from-the-first-rounds"
+  find = "    (e0, used0), (e1, used1) = hist[-2:]\n    if any("
+  replace = "    (e0, used0), (e1, used1) = hist[:2]\n    if any("
+  models = "the next round sized from the two smallest rounds, whose growth says least about it"
+
+  [[target.mutant]]
+  id = "nodes-size-the-round-before-visits"
+  find = "    for a, b in zip(used0[::-1], used1[::-1]):\n"
+  replace = "    for a, b in zip(used0, used1):\n"
+  models = "the round sized by its node count where the visits, which track its time, grew at another rate"
+
+  [[target.mutant]]
+  id = "a-stretched-round-ignores-the-budget"
+  find = "    if any(left is not None and cover.CERTIFY_FIT * left <= b for left, b in zip(lefts, used1)):\n        return i\n"
+  replace = "    if False:\n        return i\n"
+  models = "a round several steps up started with less left than its share needs, and stopped with nothing proved"
+
+  [[target.mutant]]
+  id = "a-stretched-round-can-fall-back"
+  find = "            return max(i, math.floor("
+  replace = "            return min(i, math.floor("
+  models = "a round at or below the cutoff already proved when a step costs more than the growth"
+
+  [[target.mutant]]
+  id = "the-step-past-the-growth-is-taken"
+  find = "math.log(g) / math.log(b / a) + 1e-9))"
+  replace = "math.log(g) / math.log(b / a) + 1.0))"
+  models = "the round one step past its predicted cost, dearer than the growth allows"
+
+  [[target.mutant]]
+  id = "a-fit-below-the-next-whole-step-is-run"
+  find = "                if e is None or e >= i or j == i:\n"
+  replace = "                if True:\n"
+  models = "a cutoff below the next whole step searched where that step fits, a bound below the whole steps' schedule"
+
+  [[target.mutant]]
+  id = "a-fitted-whole-step-is-formed-by-a-power"
+  find = "            if e < target and i <= round(e) and abs(e - round(e)) < 1e-9:\n"
+  replace = "            if False:\n"
+  models = "a fitted cutoff an ulp under the whole step it stands on, so the bound is under the whole steps' schedule"
+
+  [[target.mutant]]
+  id = "the-growth-is-not-checked"
+  find = "    if isinstance(g, bool) or not isinstance(g, (int, float)) or not 1.0 <= g < math.inf:\n"
+  replace = "    if False:\n"
+  models = "a growth below 1, infinite or not a number taken as a size for a round"
 
 # PANGEO certify rounds with a root bound at or below zero (issue 1357): the last round runs alone
 [[target]]
@@ -25805,8 +26401,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "streamed-fitted-rounds-missing-from-the-diagnostics"
-  find = "                    info.update(certify_rounds=cert[\"rounds\"], certify_nodes=cert[\"nodes\"],\n                                certify_fitted=cert[\"fitted\"])\n"
-  replace = "                    info.update(certify_rounds=cert[\"rounds\"], certify_nodes=cert[\"nodes\"])\n"
+  find = "                                certify_fitted=cert[\"fitted\"], certify_closing="
+  replace = "                                certify_closing="
   models = "the streamed path dropping the count of fitted rounds from the arm's diagnostics"
 
 [[target]]
@@ -25913,9 +26509,39 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-cluster-is-the-whole-arm"
-  find = "    while dim < n and more():"
-  replace = "    while dim < n + delta and left > 0:"
+  find = "    while dim <= top and more():"
+  replace = "    while dim <= top + delta and left > 0:"
   models = "a last pass over the whole arm, the capped proof run again from inside POPMUSIC"
+
+  [[target.mutant]]
+  id = "the-bound-on-the-clusters-is-not-read"
+  find = "    while dim <= top and more():"
+  replace = "    while dim < n and more():"
+  models = "POPMUSIC's passes run at every size below the arm's whatever bound the caller gave: after widened windows, the passes at 48 and 56 of 60 markets that took 93 s to lower a start by 1.4 points"
+
+  [[target.mutant]]
+  id = "the-pass-at-the-bound-is-left-out"
+  find = "    while dim <= top and more():"
+  replace = "    while dim < top and more():"
+  models = "the pass at exactly the bound skipped: with clusters of at most half a 20-market arm, the pass at 10 markets, where that arm's cover is taken"
+
+  [[target.mutant]]
+  id = "the-bound-may-pass-the-arm"
+  find = "min(_count(\"largest\", largest, 0), n - 1)"
+  replace = "_count(\"largest\", largest, 0)"
+  models = "a bound at or above the arm's size admitting a pass over the whole arm, the capped proof run again from inside POPMUSIC"
+
+  [[target.mutant]]
+  id = "the-bound-is-not-checked"
+  find = "min(_count(\"largest\", largest, 0), n - 1)"
+  replace = "min(largest, n - 1)"
+  models = "a negative, boolean or fractional bound on the clusters accepted, a caller's mistake read as a count of markets"
+
+  [[target.mutant]]
+  id = "a-bound-of-zero-is-refused"
+  find = "min(_count(\"largest\", largest, 0), n - 1)"
+  replace = "min(_count(\"largest\", largest, 1), n - 1)"
+  models = "a bound of 0, which asks for no pass, raising in place of returning the design as given"
 
   [[target.mutant]]
   id = "the-farthest-groups-join"
@@ -26012,12 +26638,6 @@ timeout = 900.0
   find = "start_popmusic_upper=float(pm[\"upper\"])"
   replace = "start_popmusic_upper=float(pm[\"start_upper\"])"
   models = "the diagnostics hiding what POPMUSIC gained on the start"
-
-  [[target.mutant]]
-  id = "the-first-mips-design-is-not-improved"
-  find = "polish(*_incumbent(pool, [mip_rows]))"
-  replace = "_incumbent(pool, [mip_rows])"
-  models = "the proof from the first MIP's design starting unimproved"
 
   [[target.mutant]]
   id = "popmusic-reruns-on-the-design-it-returned"
@@ -26176,9 +26796,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-certify-budget-reverts"
-  find = "DESIGN_CERTIFY_NODE_LIMIT = 500_000\n"
-  replace = "DESIGN_CERTIFY_NODE_LIMIT = 12_000_000\n"
-  models = "the default certify budget back at the module constant"
+  find = "DESIGN_CERTIFY_NODE_LIMIT = 1_000_000_000\n"
+  replace = "DESIGN_CERTIFY_NODE_LIMIT = 500_000\n"
+  models = "the certify rounds stopped by a node count with 1 to 3% of their work limit used, a gap left on arms they prove"
 
   [[target.mutant]]
   id = "the-config-takes-fast-without-warning"
@@ -26771,8 +27391,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-start-is-not-named"
-  find = "                     else \"start_design\")\n"
-  replace = "                     else \"quick_design\")\n"
+  find = " else \"start_design\")\n"
+  replace = " else \"quick_design\")\n"
   models = "a proof from the start design reported as from the quick search"
 
   [[target.mutant]]
@@ -27173,14 +27793,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-cutoff-ignores-the-cap"
-  find = "    if count <= cap:\n        return z, count"
-  replace = "    if True:\n        return z, count"
+  find = "    fit = np.flatnonzero(np.asarray(counts) <= cap)\n"
+  replace = "    fit = np.arange(len(counts))\n"
   models = "max_columns not binding: every group that survives the start design's cutoff is kept, past the memory limit"
 
   [[target.mutant]]
   id = "the-cutoff-is-the-lowest-that-fits"
-  find = "j = int(fit[-1])"
-  replace = "j = int(fit[0])"
+  find = "    return (cuts[int(fit[-1])], int(counts[fit[-1]])) if fit.size"
+  replace = "    return (cuts[int(fit[0])], int(counts[fit[0]])) if fit.size"
   models = "the guessed cutoff taken at L when a larger one fits, keeping almost nothing and leaving the bound at L"
 
   [[target.mutant]]
@@ -27351,6 +27971,18 @@ timeout = 600.0
   replace = "PangeoCertifiedGapWarning, stacklevel=2)"
   models = "the certified-gap warning attributed to solve_streamed's own line once the body moved into _streamed, not to the caller's"
 
+  [[target.mutant]]
+  id = "the-search-does-not-pass-verbose-to-the-cutoff"
+  find = "    cut, count = cutoff_for(scorer, root, z_start, int(cap), verbose)\n"
+  replace = "    cut, count = cutoff_for(scorer, root, z_start, int(cap))\n"
+  models = "a verbose streamed solve whose cutoff stage logs no join"
+
+  [[target.mutant]]
+  id = "the-search-does-not-pass-verbose-to-the-survivors"
+  find = "    pool, sroot = survivors(scorer, root, threshold(root, cut) if count else -math.inf, verbose)\n"
+  replace = "    pool, sroot = survivors(scorer, root, threshold(root, cut) if count else -math.inf)\n"
+  models = "a verbose streamed solve whose survivors' collection logs no join"
+
 [[target]]
 name = "pangeo-popmusic-survivors"
 module-path = "mlsynth/utils/pangeo_helpers/popmusic.py"
@@ -27479,8 +28111,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-root-is-solved-twice"
-  find = "                    verbose=verbose, prepared=prepared, **work_limits)"
-  replace = "                    verbose=verbose, prepared=None)"
+  find = "                    verbose=verbose, prepared=prepared, start_searched=diag[\"start_method\"] == \"side_means\",\n"
+  replace = "                    verbose=verbose, prepared=None, start_searched=diag[\"start_method\"] == \"side_means\",\n"
   models = "the search solving the root LP again after the strata used it"
 
   [[target.mutant]]
@@ -27971,8 +28603,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "every-round-takes-the-gap"
-  find = "        rg = gap if last else (0.0, 0.0)"
-  replace = "        rg = gap"
+  find = "gap if last else (0.0, 0.0)"
+  replace = "gap"
   models = "a round below the target pruned at its cutoff's target, certifying less than its cutoff"
 
   [[target.mutant]]
@@ -28442,6 +29074,78 @@ timeout = 900.0
   find = "z_from, rows_from = columns._incumbent(pool, [start_rows, quick_rows]) if len(pool) else (None, None)"
   replace = "z_from, rows_from = columns._incumbent(pool, [quick_rows]) if len(pool) else (None, None)"
   models = "the streamed proof starting from the start search's design alone, the given start design dropped"
+
+[[target]]
+name = "pangeo-streamed-start-searched"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_exact_stages.py mlsynth/tests/test_pangeo_streamed_verbose.py -q -p no:cacheprovider -x -W ignore -k \"searched or streamed\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-start-search-runs-a-second-time"
+  find = "    if len(pool) and search_node_limit > 0 and not once:"
+  replace = "    if len(pool) and search_node_limit > 0:"
+  models = "the start search run over the survivors for a start that is its design already: the repeated stage"
+
+  [[target.mutant]]
+  id = "every-start-is-taken-as-searched"
+  find = "    once = start_searched and start_in and int(quick_cap) < 1"
+  replace = "    once = start_in and int(quick_cap) < 1"
+  models = "a start of any origin sent to the proof with no start search, the caller's word not read"
+
+  [[target.mutant]]
+  id = "a-cut-searched-start-gets-no-start-search"
+  find = "    once = start_searched and start_in and int(quick_cap) < 1"
+  replace = "    once = start_searched and int(quick_cap) < 1"
+  models = "a searched start the cutoff cut skipping the one search that can give the proof a design below the cutoff"
+
+  [[target.mutant]]
+  id = "the-quick-budget-no-longer-switches-the-stage-on"
+  find = "    once = start_searched and start_in and int(quick_cap) < 1"
+  replace = "    once = start_searched and start_in"
+  models = "cover.STREAMED_QUICK_LIMIT set above 0 and ignored for a searched start, so the cap is no longer the switch"
+
+  [[target.mutant]]
+  id = "a-stopped-proofs-status-is-not-reported"
+  find = "                info[\"search\"] = found[\"search\"]          # the proof's own outcome: \"proved\", or \"node_limit\"\n"
+  replace = "                info[\"search\"] = \"proved\" if found[\"search\"] == \"proved\" else info[\"search\"]\n"
+  models = "a proof stopped at its limit with no start search before it leaving search at off, as if no search had run"
+
+  [[target.mutant]]
+  id = "a-start-searched-that-is-not-a-bool-is-read-for-its-truth"
+  find = "    if not isinstance(start_searched, (bool, np.bool_)):"
+  replace = "    if False:"
+  models = "start_searched=1 or a string deciding whether a search runs, with no error naming the option"
+
+  [[target.mutant]]
+  id = "a-numpy-bool-is-refused-as-start-searched"
+  find = "    if not isinstance(start_searched, (bool, np.bool_)):"
+  replace = "    if not isinstance(start_searched, bool):"
+  models = "a numpy bool, what a comparison of arrays gives, refused where verbose and count_split accept one"
+
+  [[target.mutant]]
+  id = "the-skipped-start-search-is-not-logged"
+  find = "    if once and verbose and search_node_limit > 0:"
+  replace = "    if False:"
+  models = "a verbose log with no quick search line and nothing to say why"
+
+  [[target.mutant]]
+  id = "the-skip-is-logged-when-the-stage-ran"
+  find = "    if once and verbose and search_node_limit > 0:"
+  replace = "    if verbose and search_node_limit > 0:"
+  models = "the log saying the start search is not run again on a solve that ran it"
+
+  [[target.mutant]]
+  id = "the-skip-is-logged-with-no-search-budget"
+  find = "    if once and verbose and search_node_limit > 0:"
+  replace = "    if once and verbose:"
+  models = "the log saying the proof starts from the start on a solve whose search budget is 0 and runs no proof"
+
+  [[target.mutant]]
+  id = "the-skip-is-logged-when-silent"
+  find = "    if once and verbose and search_node_limit > 0:"
+  replace = "    if once and search_node_limit > 0:"
+  models = "a line emitted with verbose off (CLAUDE.md invariant 10: silent by default)"
 
 [[target]]
 name = "pangeo-quick-window-off-columns"
@@ -34564,8 +35268,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-certify-rounds-search-without-the-budget"
-  find = "                           work_limit=wleft, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
-  replace = "                           work_limit=wleft, threads=threads)\n"
+  find = "                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
+  replace = "                            work_limit=visits_left, threads=threads)\n"
   models = "the iterative cutoff's rounds searching without the root's budget, each round's tree the same as before it"
 
 [[target]]
@@ -34582,20 +35286,20 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "certify-drops-its-threads"
-  find = "                           work_limit=wleft, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
-  replace = "                           work_limit=wleft, budget=(pair.reduced_costs, pair.bound))\n"
+  find = "                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
+  replace = "                            work_limit=visits_left, budget=(pair.reduced_costs, pair.bound))\n"
   models = "the certify rounds accepting a thread count and running serial trees"
 
   [[target.mutant]]
   id = "solve-exact-gives-the-proof-no-threads"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  find = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  replace = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
   models = "the option validated by the entry point and not handed to the proof"
 
   [[target.mutant]]
   id = "solve-exact-gives-certify-no-threads"
-  find = "                        work_limit=certify_work, threads=threads, cut=cut_at(z_c, rows_c))\n"
-  replace = "                        work_limit=certify_work, cut=cut_at(z_c, rows_c))\n"
+  find = "                        work_limit=certify_work, threads=threads, cut=cut_at(z_c, rows_c), searched=z_from)\n"
+  replace = "                        work_limit=certify_work, cut=cut_at(z_c, rows_c), searched=z_from)\n"
   models = "the option handed to the proof and not to the certify rounds, the stage a capped proof spends its time in"
 
   [[target.mutant]]
@@ -34618,14 +35322,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-streamed-certificate-drops-its-threads"
-  find = "work_limit=certify_work, threads=threads)"
-  replace = "work_limit=certify_work)"
+  find = "work_limit=certify_work, threads=threads,\n"
+  replace = "work_limit=certify_work,\n"
   models = "the streamed path's certify rounds running serial trees whatever the option says"
 
   [[target.mutant]]
   id = "the-streamed-path-does-not-check-the-count"
-  find = "            vtree.check_threads(\"search_threads\", search_threads), count_split)"
-  replace = "            search_threads, count_split)"
+  find = "            vtree.check_threads(\"search_threads\", search_threads), count_split, bool(start_searched))"
+  replace = "            search_threads, count_split, bool(start_searched))"
   models = "a bad count accepted at the streamed entry point"
 
 [[target]]
@@ -34660,20 +35364,20 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "certify-gives-every-round-the-whole-limit"
-  find = "        if wleft is not None:\n            wleft -= int(res.work)\n        kept = int(keep.size)\n"
-  replace = "        kept = int(keep.size)\n"
+  find = "            wleft -= int(res.work)\n        best_rows"
+  replace = "            wleft -= 0\n        best_rows"
   models = "the certificate's rounds each given the whole work limit instead of what the earlier rounds left, so the stage does up to a round's count times its limit"
 
   [[target.mutant]]
   id = "certify-rounds-ignore-the-work-limit"
-  find = "                           work_limit=wleft, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
-  replace = "                           work_limit=None, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
+  find = "                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
+  replace = "                            work_limit=None, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
   models = "the rounds' trees given no work limit, so a round on a deep frontier runs to its node cap however long it takes"
 
   [[target.mutant]]
   id = "certify-starts-a-round-with-no-work-left"
-  find = "    while status == \"node_limit\" and left > 0 and (wleft is None or wleft > 0):\n"
-  replace = "    while status == \"node_limit\" and left > 0:\n"
+  find = "left > aside and (wleft is None or wleft > waside):\n"
+  replace = "left > aside:\n"
   models = "a round started after the work limit is spent, bounding its root and reporting one more round"
 
   [[target.mutant]]
@@ -34690,14 +35394,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-the-proof-no-limit"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n            count_work(\"proof_work\", found[\"work\"])\n            say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  find = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  replace = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
   models = "solve_exact accepting search_work_limit and running the proof without it"
 
   [[target.mutant]]
   id = "solve-exact-gives-certify-no-limit"
-  find = "                        work_limit=certify_work, threads=threads, cut=cut_at(z_c, rows_c))\n"
-  replace = "                        work_limit=None, cut=cut_at(z_c, rows_c))\n"
+  find = "                        work_limit=certify_work, threads=threads, cut=cut_at(z_c, rows_c), searched=z_from)\n"
+  replace = "                        work_limit=None, threads=threads, cut=cut_at(z_c, rows_c), searched=z_from)\n"
   models = "solve_exact accepting certify_work_limit and running the rounds without it"
 
   [[target.mutant]]
@@ -34858,8 +35562,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "streamed-certify-has-no-limit"
-  find = "                                            work_limit=certify_work, threads=threads)\n"
-  replace = "                                            work_limit=None)\n"
+  find = "work_limit=certify_work, threads=threads,\n"
+  replace = "work_limit=None, threads=threads,\n"
   models = "the streamed certificate run without its work limit"
 
   [[target.mutant]]
@@ -34870,8 +35574,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "streamed-limits-in-the-wrong-order"
-  find = "            spend_gap, (search_work_limit, popmusic_work_limit, certify_work_limit),\n            vtree.check_threads(\"search_threads\", search_threads), count_split)\n"
-  replace = "            spend_gap, (certify_work_limit, popmusic_work_limit, search_work_limit))\n"
+  find = "            spend_gap, (search_work_limit, popmusic_work_limit, certify_work_limit),\n"
+  replace = "            spend_gap, (certify_work_limit, popmusic_work_limit, search_work_limit),\n"
   models = "the proof's and the certificate's limits handed to each other's stage on the streamed path"
 
   [[target.mutant]]
@@ -35526,14 +36230,14 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "contributing-pairs-not-reported"
-  find = "                               contributing_pairs=_contributing_pairs(w, pair_sd)))"
-  replace = "                               ))"
+  find = "                               contributing_pairs=_contributing_pairs(w, pair_sd),\n"
+  replace = "                               contributing_pairs=float(\"nan\"),\n"
   models = "the count computed nowhere, the result field left at its nan default"
 
   [[target.mutant]]
   id = "contributing-pairs-at-equal-weights"
-  find = "                               contributing_pairs=_contributing_pairs(w, pair_sd)))"
-  replace = "                               contributing_pairs=_contributing_pairs(np.ones_like(w), pair_sd)))"
+  find = "                               contributing_pairs=_contributing_pairs(w, pair_sd),\n"
+  replace = "                               contributing_pairs=_contributing_pairs(np.ones_like(w), pair_sd),\n"
   models = "the reported count ignoring the pair weights the ATT uses"
 
   [[target.mutant]]
@@ -38588,9 +39292,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "popmusic-never-runs"
-  find = "        if design.size and pm_nodes > 0:\n"
-  replace = "        if design.size and pm_nodes < 0:\n"
-  models = "POPMUSIC skipped on the capped search's design, so the fallback starts from a design POPMUSIC would lower"
+  find = "    if run_pm and design.size and pm_nodes > 0:\n"
+  replace = "    if run_pm and design.size and pm_nodes < 0:\n"
+  models = "POPMUSIC skipped on the capped search's design and on a widened window's, so the search starts from a design POPMUSIC would lower"
 
   [[target.mutant]]
   id = "popmusic-after-the-greedy-start"
@@ -38600,9 +39304,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "popmusic-design-discarded"
-  find = "            design, pm_spent = np.asarray(pm[\"rows\"], dtype=np.int64), int(pm[\"nodes\"])\n"
-  replace = "            pm_spent = int(pm[\"nodes\"])\n"
-  models = "POPMUSIC's lower design dropped, the capped search's kept"
+  find = "        design, pm_spent = np.asarray(pm[\"rows\"], dtype=np.int64), int(pm[\"nodes\"])\n"
+  replace = "        pm_spent = int(pm[\"nodes\"])\n"
+  models = "POPMUSIC's lower design dropped, the capped search's or the widened window's kept"
 
   [[target.mutant]]
   id = "the-capped-search-uncapped"
@@ -38612,15 +39316,75 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "popmusic-on-uncentred-paths"
-  find = "            pm = popmusic.improve(pool, sroot, k, Q, design, paths - paths.mean(axis=1, keepdims=True), pm_nodes,\n"
-  replace = "            pm = popmusic.improve(pool, sroot, k, Q, design, paths, pm_nodes,\n"
+  find = "        pm = popmusic.improve(pool, sroot, k, Q, design, paths - paths.mean(axis=1, keepdims=True), pm_nodes,\n"
+  replace = "        pm = popmusic.improve(pool, sroot, k, Q, design, paths, pm_nodes,\n"
   models = "POPMUSIC's clusters taken on the paths' levels, not on the paths centred over time as the streamed search's are"
 
   [[target.mutant]]
   id = "popmusic-without-its-work-limit"
-  find = "                                  work_limit=pm_work)\n"
-  replace = "                                  work_limit=None)\n"
+  find = "                              work_limit=pm_work, largest=largest)\n"
+  replace = "                              work_limit=None, largest=largest)\n"
   models = "the config's popmusic_work_limit not applied to the start's POPMUSIC"
+
+  [[target.mutant]]
+  id = "a-widened-windows-design-is-left-as-found"
+  find = "    run_pm, largest = widened > 0, n // 2\n"
+  replace = "    run_pm, largest = False, n // 2\n"
+  models = "the incident: a design from a widened window handed to the search as the capped depth-first search met it, 29.1% above the root bound on a 32-market arm whose optimum is 1.25% above it"
+
+  [[target.mutant]]
+  id = "popmusic-on-a-first-windows-design"
+  find = "    run_pm, largest = widened > 0, n // 2\n"
+  replace = "    run_pm, largest = True, n // 2\n"
+  models = "POPMUSIC's passes run on a design the first window held, which already lies near the bound"
+
+  [[target.mutant]]
+  id = "a-widened-design-gets-every-cluster-size"
+  find = "    run_pm, largest = widened > 0, n // 2\n"
+  replace = "    run_pm, largest = widened > 0, None\n"
+  models = "POPMUSIC at every cluster size on a widened window's design: the passes near the arm's size re-solve most of the arm before the proof does, 126 s in place of 77 s on a 60-market arm"
+
+  [[target.mutant]]
+  id = "the-clusters-stop-short-of-half-the-arm"
+  find = "    run_pm, largest = widened > 0, n // 2\n"
+  replace = "    run_pm, largest = widened > 0, n // 2 - 1\n"
+  models = "the pass at exactly half the arm left out, where a 20-market arm's cover is taken"
+
+  [[target.mutant]]
+  id = "half-an-odd-arm-rounds-up"
+  find = "    run_pm, largest = widened > 0, n // 2\n"
+  replace = "    run_pm, largest = widened > 0, (n + 1) // 2\n"
+  models = "on an arm of an odd number of markets the clusters reaching one market past half of it"
+
+  [[target.mutant]]
+  id = "the-capped-searchs-design-gets-half-the-arm"
+  find = "        run_pm, largest = True, None\n"
+  replace = "        run_pm, largest = True, n // 2\n"
+  models = "the capped search's design given only the passes up to half the arm, so on a 20-market arm no pass runs and the fallback starts from the design the capped search met"
+
+  [[target.mutant]]
+  id = "a-zero-budget-still-runs-popmusic"
+  find = "    if run_pm and design.size and pm_nodes > 0:\n"
+  replace = "    if run_pm and design.size:\n"
+  models = "popmusic_node_limit=0 not switching the start's POPMUSIC off"
+
+  [[target.mutant]]
+  id = "the-report-drops-the-growth-count"
+  find = "                  widened=widened)\n"
+  replace = "                  widened=0)\n"
+  models = "the start report saying the first window held the design when a wider one did"
+
+  [[target.mutant]]
+  id = "the-windows-are-not-logged"
+  find = "        logger.info(\"side-means start: windows, %s, %d nodes, window growths: %d, %.2f s\", found.status, nodes,\n"
+  replace = "        logger.debug(\"side-means start: windows, %s, %d nodes, window growths: %d, %.2f s\", found.status, nodes,\n"
+  models = "the windows' outcome and the count of their growths missing from the verbose log, so the reader cannot see why POPMUSIC ran"
+
+  [[target.mutant]]
+  id = "the-log-names-the-wrong-passes"
+  find = "\"of every size below the arm's\" if largest is None else"
+  replace = "\"of every size below the arm's\" if largest is not None else"
+  models = "the verbose line naming every size where the clusters were bounded, and a bound of None where they were not"
 
   [[target.mutant]]
   id = "the-capped-searchs-nodes-not-counted"
@@ -38643,7 +39407,7 @@ timeout = 900.0
 [[target]]
 name = "pangeo-side-means-pipeline"
 module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
-test-command = "python -m pytest mlsynth/tests/test_pangeo_side_means.py -q -p no:cacheprovider -x -W ignore -k \"limit or identity or fall or stratum or hands\""
+test-command = "python -m pytest mlsynth/tests/test_pangeo_side_means.py -q -p no:cacheprovider -x -W ignore -k \"limit or identity or fall or stratum or hands or searched\""
 timeout = 900.0
 
   [[target.mutant]]
@@ -38681,6 +39445,18 @@ timeout = 900.0
   find = "                             start_method=diag[\"start_method\"])\n"
   replace = "                             start_method=\"automatic_strata\")\n"
   models = "the streamed diagnostics report the strata's start where the side-means start ran"
+
+  [[target.mutant]]
+  id = "the-estimator-never-says-the-start-was-searched"
+  find = "start_searched=diag[\"start_method\"] == \"side_means\","
+  replace = "start_searched=False,"
+  models = "the side-means start handed on as a start of unknown origin, so the start search runs a second time over the survivors (107 s of a 174 s fit on the 60-market level-spread arm)"
+
+  [[target.mutant]]
+  id = "the-estimator-says-every-start-was-searched"
+  find = "start_searched=diag[\"start_method\"] == \"side_means\","
+  replace = "start_searched=True,"
+  models = "the automatic strata's design, which no start search has seen, sent to the proof as if one had"
 
 [[target]]
 name = "pangeo-blank-window"
@@ -38768,7 +39544,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-join-repeats-a-group"
-  find = "                        if tab[h] == pl:             # met before, through another split\n"
+  find = "                        if met:                      # met before, through another split\n"
   replace = "                        if False:\n"
   models = "a group held once per split within the line that reaches it, not once"
 
@@ -38852,7 +39628,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-limit-counts-the-splits"
-  find = "                        if tab[h] == pl:             # met before, through another split\n"
+  find = "                        if met:                      # met before, through another split\n"
   replace = "                        if False:\n"
   models = "each split that passes held as its own group, so the limit counts split pairs and a collection whose groups fit it goes to the pass"
 
@@ -38876,8 +39652,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-grown-set-overwrites-a-taken-slot"
-  find = "                            h = _slot(pl, mask)\n                            while tab[h] >= 0:\n                                h = (h + 1) & mask\n"
-  replace = "                            h = _slot(pl, mask)\n"
+  find = "                                h = _slot(pl, mask)\n                                while tab[h] >= 0:\n                                    h = (h + 1) & mask\n                                    npr += 1\n"
+  replace = "                                h = _slot(pl, mask)\n"
   models = "the place met at a growth written to its first slot in the grown set, over a place already held there"
 
   [[target.mutant]]
@@ -38888,15 +39664,429 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "collect-drops-its-limit"
-  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit)\n"
-  replace = "    got = _join_all(geo, W, Wn, od, th, marg, JOIN_LIMIT)\n"
+  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit, report)\n"
+  replace = "    got = _join_all(geo, W, Wn, od, th, marg, JOIN_LIMIT, report)\n"
   models = "the collection's limit not passed on to the join, which then holds up to the module's limit whatever the caller asked"
 
   [[target.mutant]]
   id = "the-walk-runs-past-its-limit"
-  find = "                        if nout == limit:\n                            return limit + 1, oi, op, oq, tab\n"
-  replace = "                        if False:\n                            return limit + 1, oi, op, oq, tab\n"
+  find = "                        if nout == limit:\n                            if work is not None:\n                                _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
+  replace = "                        if False:\n                            if work is not None:\n                                _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
   models = "the walk going on past the first group over the limit, so a join that cannot answer costs its whole walk"
+
+  [[target.mutant]]
+  id = "the-slot-keeps-consecutive-places-in-consecutive-slots"
+  find = "    h = np.uint64(key)\n    h = np.multiply(h ^ (h >> np.uint64(30)), np.uint64(0xBF58476D1CE4E5B9))\n    h = np.multiply(h ^ (h >> np.uint64(27)), np.uint64(0x94D049BB133111EB))\n    h = h ^ (h >> np.uint64(31))\n    return np.int64(h & np.uint64(mask))\n"
+  replace = "    h = key ^ (key >> 31)\n    h = h ^ (h >> 15)\n    return h & mask\n"
+  models = "the hash set's slot as the place's low bits with the high ones folded in: runs of consecutive places a table size apart fill one block of slots, and a lookup reads to the end of it (988 slots a lookup on a 30-market arm with every group within the line)"
+
+  [[target.mutant]]
+  id = "the-slot-cuts-the-place-to-the-tables-bits-before-it-mixes"
+  find = "    h = np.uint64(key)\n"
+  replace = "    h = np.uint64(key) & np.uint64(mask)\n"
+  models = "the mask applied before the mix, so places that share their low bits share a first slot at any distance"
+
+  [[target.mutant]]
+  id = "a-walk-counts-pairs-that-share-a-market-as-compared"
+  find = "                    if _overlap(masks, p, q):\n                        continue\n                    ncmp += 1\n"
+  replace = "                    ncmp += 1\n                    if _overlap(masks, p, q):\n                        continue\n"
+  models = "the set pairs compared counted before the overlap test, so the walk's line reports distances it never began"
+
+  [[target.mutant]]
+  id = "a-walk-does-not-count-its-pairs-within-the-line"
+  find = "                        nin += 1\n"
+  replace = "                        nin += 0\n"
+  models = "the set pairs within the line not counted, so a walk's line cannot show how many lookups its hash set served"
+
+  [[target.mutant]]
+  id = "a-walk-does-not-count-the-groups-it-met-before"
+  find = "                            nrep += 1\n"
+  replace = "                            nrep += 0\n"
+  models = "the groups met again through another split not counted, so within the line no longer splits into new and met before"
+
+  [[target.mutant]]
+  id = "a-lookups-reads-past-its-first-slot-are-not-counted"
+  find = "                                h = (h + 1) & mask\n                                npr += 1\n                            met = tab[h] == pl\n"
+  replace = "                                h = (h + 1) & mask\n                            met = tab[h] == pl\n"
+  models = "the slots a lookup reads past its first not counted: the count that shows a hash set whose places pile up"
+
+  [[target.mutant]]
+  id = "the-placing-after-a-growth-is-not-counted"
+  find = "                                    h = (h + 1) & mask\n                                    npr += 1\n"
+  replace = "                                    h = (h + 1) & mask\n"
+  models = "the slots read when a group is placed again after the buffers grow left out of the walk's count"
+
+  [[target.mutant]]
+  id = "a-walk-does-not-count-the-node-pairs-its-boxes-cut"
+  find = "            ncut += 1\n            continue\n"
+  replace = "            ncut += 0\n            continue\n"
+  models = "the node pairs cut by their boxes not counted, so the line cannot show whether the box test prunes at this threshold"
+
+  [[target.mutant]]
+  id = "a-walk-does-not-count-its-node-pairs"
+  find = "        npairs += 1\n"
+  replace = "        npairs += 0\n"
+  models = "the node pairs popped not counted"
+
+  [[target.mutant]]
+  id = "a-walk-that-stops-reports-no-work"
+  find = "                            if work is not None:\n                                _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n                            return limit + 1, oi, op, oq, tab\n"
+  replace = "                            return limit + 1, oi, op, oq, tab\n"
+  models = "the walk that stops past its limit returning without its counts: the walk whose cost needed explaining reports none"
+
+  [[target.mutant]]
+  id = "a-walk-that-ends-reports-no-work"
+  find = "    if work is not None:\n        _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n    return nout, oi, op, oq, tab\n"
+  replace = "    return nout, oi, op, oq, tab\n"
+  models = "the walk that runs to its end returning without its counts, so every tree pair's line reads zero"
+
+  [[target.mutant]]
+  id = "the-test-on-the-work-array-is-inverted"
+  find = "    if work is not None:\n        _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n    return nout, oi, op, oq, tab\n"
+  replace = "    if work is None:\n        _tally(work, npairs, ncut, ncmp, nin, nrep, npr)\n    return nout, oi, op, oq, tab\n"
+  models = "the tally asked of the walk given no array and withheld from the one given one"
+
+  [[target.mutant]]
+  id = "the-tally-swaps-within-and-met-before"
+  find = "    work[3] += nin\n    work[4] += nrep\n"
+  replace = "    work[3] += nrep\n    work[4] += nin\n"
+  models = "the counts written in another order than WORK names them"
+
+  [[target.mutant]]
+  id = "the-tally-swaps-node-pairs-and-cut"
+  find = "    work[0] += npairs\n    work[1] += ncut\n"
+  replace = "    work[0] += ncut\n    work[1] += npairs\n"
+  models = "the node pairs and those cut written in each other's place"
+
+  [[target.mutant]]
+  id = "the-tally-leaves-out-the-slots-read"
+  find = "    work[5] += npr\n"
+  replace = "    work[5] += 0\n"
+  models = "the slots read left out of the tally"
+
+  [[target.mutant]]
+  id = "a-tree-pairs-new-groups-reported-as-all-it-holds"
+  find = "held - int(before), held, bool(nout > limit),\n"
+  replace = "held, held, bool(nout > limit),\n"
+  models = "a tree pair's new groups reported as every group held so far"
+
+  [[target.mutant]]
+  id = "a-stopped-walk-reports-a-group-it-does-not-hold"
+  find = "                held = min(int(nout), limit)\n"
+  replace = "                held = int(nout)\n"
+  models = "the walk that stops reporting limit + 1 groups held, the kernel's stop signal, where it holds limit"
+
+  [[target.mutant]]
+  id = "a-stopped-walk-is-not-marked"
+  find = "held - int(before), held, bool(nout > limit),\n"
+  replace = "held - int(before), held, False,\n"
+  models = "the tree pair in which the walk stopped reported as one that ran to its end"
+
+  [[target.mutant]]
+  id = "a-stopped-walk-is-not-reported"
+  find = "            if report is not None:\n                held = min(int(nout), limit)\n"
+  replace = "            if report is not None and nout <= limit:\n                held = min(int(nout), limit)\n"
+  models = "the tree pair in which the walk stopped left out of the report: the log ends before the walk that mattered"
+
+  [[target.mutant]]
+  id = "both-trees-reported-at-the-first-ones-size"
+  find = "for t in (a, b))\n"
+  replace = "for t in (a, a))\n"
+  models = "a tree pair's line naming the first tree's set size twice"
+
+  [[target.mutant]]
+  id = "a-tree-pairs-counts-carried-into-the-next"
+  find = "            work = np.zeros(len(WORK), np.int64) if report is not None else None\n            before, t0 = nout, time.perf_counter()\n"
+  replace = "            work = (np.zeros(len(WORK), np.int64) if a == b == 0 else work) if report is not None else None\n            before, t0 = nout, time.perf_counter()\n"
+  models = "one work array for the whole walk, so each tree pair's line reports the walk so far, not its own"
+
+  [[target.mutant]]
+  id = "a-walk-nobody-asked-to-report-keeps-its-counts"
+  find = "            work = np.zeros(len(WORK), np.int64) if report is not None else None\n"
+  replace = "            work = np.zeros(len(WORK), np.int64)\n"
+  models = "every walk counting, asked or not: a silent collection pays for counts nobody reads (1.01 to 1.02 of a short walk's seconds on a 60-market arm, against 1.00 to 1.01 without)"
+
+  [[target.mutant]]
+  id = "a-walk-asked-to-report-is-given-no-work-array"
+  find = "            work = np.zeros(len(WORK), np.int64) if report is not None else None\n"
+  replace = "            work = np.zeros(len(WORK), np.int64) if report is None else None\n"
+  models = "the work array handed to the walks nobody reports and withheld from those reported"
+
+  [[target.mutant]]
+  id = "the-tree-pairs-lines-are-not-logged"
+  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit, report)\n"
+  replace = "    got = _join_all(geo, W, Wn, od, th, marg, limit, None)\n"
+  models = "a verbose collection that logs its answer and none of the walks behind it"
+
+  [[target.mutant]]
+  id = "a-silent-collection-logs-its-walk"
+  find = "    report = None\n    if verbose:\n        _ensure_handler()\n"
+  replace = "    report = None\n    if True:\n        _ensure_handler()\n"
+  models = "the walk's lines emitted with verbose off"
+
+  [[target.mutant]]
+  id = "a-give-up-logs-no-answer"
+  find = "        if verbose:\n            logger.info(\"set join: more than %d groups"
+  replace = "        if False:\n            logger.info(\"set join: more than %d groups"
+  models = "a join past its limit ending its log without saying it stopped and that the pass answers"
+
+  [[target.mutant]]
+  id = "an-answer-is-not-logged"
+  find = "    if verbose:\n        logger.info(\"set join: %d groups at or below threshold"
+  replace = "    if False:\n        logger.info(\"set join: %d groups at or below threshold"
+  models = "a join that answers ending its log without its answer"
+
+  [[target.mutant]]
+  id = "the-answer-line-counts-the-groups-within-the-line"
+  find = "int(np.count_nonzero(keep)),\n                    float(thr), time.perf_counter() - t0)\n"
+  replace = "int(keep.size),\n                    float(thr), time.perf_counter() - t0)\n"
+  models = "the answer line reporting the groups the walk held, some of which the pass's reduced cost drops, as the groups kept"
+
+  [[target.mutant]]
+  id = "the-bounds-sums-do-not-pass-verbose-on"
+  find = "    got = collect(geo, scorer, pi, sigma, 0.0, limit, verbose)\n"
+  replace = "    got = collect(geo, scorer, pi, sigma, 0.0, limit)\n"
+  models = "the root LP's bound query not logging its walk when the root is verbose"
+
+  [[target.mutant]]
+  id = "verbose-leaves-a-logger-with-no-level-as-it-was"
+  find = "    if logger.level == logging.NOTSET or logger.level > logging.INFO:\n"
+  replace = "    if logger.level > logging.INFO:\n"
+  models = "a logger with no level left unset, so with the root logger at WARNING the lines asked for do not appear"
+
+  [[target.mutant]]
+  id = "verbose-leaves-a-logger-above-info-as-it-was"
+  find = "    if logger.level == logging.NOTSET or logger.level > logging.INFO:\n"
+  replace = "    if logger.level == logging.NOTSET:\n"
+  models = "a logger set above INFO left there, so the lines asked for are filtered out"
+
+  [[target.mutant]]
+  id = "verbose-does-not-ready-the-logger"
+  find = "        _ensure_handler()\n        t0 = time.perf_counter()\n"
+  replace = "        t0 = time.perf_counter()\n"
+  models = "a verbose collection that never sets its logger's level, so its lines are dropped unless the caller configured logging"
+
+  [[target.mutant]]
+  id = "a-place-kept-in-the-word-of-its-neighbours"
+  find = "                            word = pl >> 6\n"
+  replace = "                            word = pl >> 7\n"
+  models = "a place's bit kept in a word shared by 128 places, so two places 64 apart have one bit and the second group is taken as met before and lost"
+
+  [[target.mutant]]
+  id = "a-places-bit-chosen-by-five-bits-of-its-place"
+  find = "bit = np.uint64(1) << np.uint64(pl & 63)\n"
+  replace = "bit = np.uint64(1) << np.uint64(pl & 31)\n"
+  models = "a place's bit chosen by five bits of its place, so two places 32 apart in a word have one bit and the second group is lost"
+
+  [[target.mutant]]
+  id = "any-place-met-in-a-word-stands-for-all-of-it"
+  find = "                            met = (bits[word] & bit) != 0\n"
+  replace = "                            met = bits[word] != 0\n"
+  models = "a place taken as met before as soon as any place of its word was met, so up to 63 groups of a word are lost"
+
+  [[target.mutant]]
+  id = "a-new-place-written-over-its-word"
+  find = "                            bits[word] |= bit\n"
+  replace = "                            bits[word] = bit\n"
+  models = "a new place's bit written over its word, so the other places met in the word are forgotten and a group met again through another split is held twice"
+
+  [[target.mutant]]
+  id = "a-held-group-is-never-marked"
+  find = "                            bits[word] |= bit\n"
+  replace = "                            bits[word] |= np.uint64(0)\n"
+  models = "no bit set for a held group, so each split within the line holds its group again and the limit counts splits"
+
+  [[target.mutant]]
+  id = "the-clear-reads-the-wrong-word"
+  find = "        bits[places[i] >> 6] = 0\n"
+  replace = "        bits[places[i] >> 7] = 0\n"
+  models = "a walk's bits cleared in the wrong words, so the next walk on the geometry takes groups as met before that it never met"
+
+  [[target.mutant]]
+  id = "the-clear-skips-the-last-place"
+  find = "    for i in range(places.size):\n        bits[places[i] >> 6] = 0\n"
+  replace = "    for i in range(places.size - 1):\n        bits[places[i] >> 6] = 0\n"
+  models = "the word of the last place a walk held left set when the array is handed back"
+
+  [[target.mutant]]
+  id = "a-walk-that-ended-leaves-its-bits-set"
+  find = "    if bits is not None:\n        _clear(bits, places)\n"
+  replace = "    if False:\n        _clear(bits, places)\n"
+  models = "the bit array handed back with a walk's bits set, so the next walk on the geometry loses every group this one held"
+
+  [[target.mutant]]
+  id = "a-walk-that-stopped-leaves-its-bits-set"
+  find = "                if bits is not None:\n                    bits.fill(0)\n"
+  replace = "                if False:\n                    bits.fill(0)\n"
+  models = "the bit array handed back with bits set after a walk that stopped past its limit: the next walk, usually the same collection at a tighter line, loses the groups the stopped one had met"
+
+  [[target.mutant]]
+  id = "the-bit-array-is-never-given-back"
+  find = "    finally:\n        if bits is not None:\n            _return(geo, clear)\n"
+  replace = "    finally:\n        if False:\n            _return(geo, clear)\n"
+  models = "the geometry's bit array lent to its first walk and never given back, so every later walk keeps a hash set"
+
+  [[target.mutant]]
+  id = "the-bit-array-stays-lent-after-a-walk-that-raised"
+  find = "    else:\n        geo._bits = None\n    geo._walking.release()\n"
+  replace = "    else:\n        geo._bits = None\n    if clear:\n        geo._walking.release()\n"
+  models = "the lock given back only by a walk that ended: after one that raised, every later walk on the geometry keeps a hash set"
+
+  [[target.mutant]]
+  id = "a-walk-that-raised-leaves-its-bits-to-the-next"
+  find = "    clear = False\n    try:\n"
+  replace = "    clear = True\n    try:\n"
+  models = "a walk that did not end handed back as clear: the array kept, unmarked, with bits set that no list names, so the next walk on the geometry takes those groups as met before and loses them"
+
+  [[target.mutant]]
+  id = "a-walk-inside-another-shares-its-bits"
+  find = "        self._bits: Optional[np.ndarray] = None\n        self._walking = threading.Lock()\n"
+  replace = "        self._bits: Optional[np.ndarray] = None\n        self._walking = threading.RLock()\n"
+  models = "the array's lock taken again by a walk begun on the same thread while another holds it: the inner walk finds the array marked, lets go of it and allocates a second one, where one array serves one walk and the walk inside keeps a hash set"
+
+  [[target.mutant]]
+  id = "a-restored-geometry-has-no-lock"
+  find = "        self.__dict__.update(state)\n        self._walking = threading.Lock()\n"
+  replace = "        self.__dict__.update(state)\n"
+  models = "an unpickled or copied geometry without the lock its walks take, so its first walk raises"
+
+  [[target.mutant]]
+  id = "a-copied-geometry-carries-the-bit-array"
+  find = "        state[\"_bits\"] = None\n"
+  replace = "        state[\"_bits\"] = self._bits\n"
+  models = "the walks' scratch array written with every pickle and copied with every deep copy of a geometry: 78 MB at 89 markets"
+
+  [[target.mutant]]
+  id = "one-bit-a-place-refused-at-the-hash-sets-own-size"
+  find = "    return places <= SET_BITS * max(int(limit), _first_cap())\n"
+  replace = "    return places < SET_BITS * max(int(limit), _first_cap())\n"
+  models = "one bit a place refused where the bit array is exactly the hash set's size"
+
+  [[target.mutant]]
+  id = "the-fit-forgets-the-first-buffers"
+  find = "    return places <= SET_BITS * max(int(limit), _first_cap())\n"
+  replace = "    return places <= SET_BITS * int(limit)\n"
+  models = "the fit measured against the limit alone, so a walk with a small limit keeps a hash set on an arm whose bit array is smaller than that set's first table"
+
+  [[target.mutant]]
+  id = "a-bit-array-twice-the-hash-set"
+  find = "SET_BITS = 128\n"
+  replace = "SET_BITS = 256\n"
+  models = "one bit a place kept up to twice the hash set's memory at the limit: 537 MB at the default limit"
+
+  [[target.mutant]]
+  id = "a-hash-set-kept-where-the-bit-array-is-smaller"
+  find = "SET_BITS = 128\n"
+  replace = "SET_BITS = 64\n"
+  models = "a hash set kept on arms whose bit array is half its size or more: the arms of 86 to 108 markets in halves of three"
+
+  [[target.mutant]]
+  id = "one-bit-a-place-whatever-the-arms-size"
+  find = "    if not _one_bit_fits(geo.places, limit) or not geo._walking.acquire(blocking=False):\n"
+  replace = "    if not geo._walking.acquire(blocking=False):\n"
+  models = "a bit for every place of any arm, 481 MB at 120 markets in halves of three, where a walk's hash set is a fraction of it"
+
+  [[target.mutant]]
+  id = "the-arms-places-miss-its-largest-groups"
+  find = "for k in range(2, min(2 * self.Q, self.n) + 1))\n"
+  replace = "for k in range(2, min(2 * self.Q, self.n)))\n"
+  models = "an arm's places counted without its largest groups, so the bit array is too short for their places"
+
+  [[target.mutant]]
+  id = "the-bit-array-is-a-word-short"
+  find = "            bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)\n"
+  replace = "            bits = geo._bits = np.zeros(geo.places >> 6, np.uint64)\n"
+  models = "the bit array without its last, partly used word, so the enumeration's last places are read and written past its end"
+
+  [[target.mutant]]
+  id = "a-new-bit-array-for-every-walk"
+  find = "        if bits is None or geo._lent:\n"
+  replace = "        if True:\n"
+  models = "an array allocated and zeroed for every walk, not kept on the geometry: 15 ms of a 0.34 s walk on an 89-market arm"
+
+  [[target.mutant]]
+  id = "a-bit-walk-reports-slots-it-never-read"
+  find = "                if bits is not None:\n                    counts[WORK.index(\"probes\")] = None\n"
+  replace = "                if False:\n                    counts[WORK.index(\"probes\")] = None\n"
+  models = "a walk that kept one bit a place reporting 0 slots read past the first, which reads as a hash set no two places shared a slot of"
+
+  [[target.mutant]]
+  id = "the-line-names-the-structure-the-walk-did-not-keep"
+  find = "    kept = \"one bit a place\" if w.probes is None else"
+  replace = "    kept = \"one bit a place\" if w.probes is not None else"
+  models = "a tree pair's log line saying one bit a place for a hash set's walk and a slot count for a bit walk"
+
+  [[target.mutant]]
+  id = "a-walk-with-one-bit-a-place-also-builds-a-hash-set"
+  find = "    tab = None if bits is not None else np.full(2 * cap, -1, np.int64)\n"
+  replace = "    tab = np.full(2 * cap, -1, np.int64)\n"
+  models = "a hash set allocated beside the bit array and never read"
+
+  [[target.mutant]]
+  id = "a-release-keeps-the-bit-array"
+  find = "        walk does not.\"\"\"\n        self._bits = None\n"
+  replace = "        walk does not.\"\"\"\n        self._bits = self._bits\n"
+  models = "a release that lets go of nothing, so the bit array stays allocated through the pool and the search: 78 MB at 89 markets, up to 268 MB at the default limit"
+
+  [[target.mutant]]
+  id = "a-borrower-reads-its-array-back-from-the-geometry"
+  find = "        geo._lent = True\n        return bits\n"
+  replace = "        geo._lent = True\n        return geo._bits\n"
+  models = "the borrowed array read back from the geometry after it is stored: a release from another thread in between hands the walk None with the lock taken, so the walk keeps a hash set and the lock is never given back"
+
+[[target.mutant]]
+  id = "a-marked-array-is-lent-again"
+  find = "        if bits is None or geo._lent:\n"
+  replace = "        if bits is None:\n"
+  models = "the mark not read when an array is borrowed: one whose walk never handed it back clear is lent again, with bits set that no list names, and the next walk takes those groups as met before and loses them"
+
+[[target.mutant]]
+  id = "an-array-is-lent-unmarked"
+  find = "        geo._lent = True\n        return bits\n"
+  replace = "        geo._lent = False\n        return bits\n"
+  models = "an array lent without its mark: where its walk's hand-back never runs, nothing says it holds bits, and it is lent again as clear"
+
+[[target.mutant]]
+  id = "a-walk-that-ended-leaves-its-array-marked"
+  find = "    if clear:\n        geo._lent = False\n"
+  replace = "    if clear:\n        geo._lent = True\n"
+  models = "the mark left on an array handed back clear, so every walk allocates and zeroes a new one: 15 ms of a 0.34 s walk on an 89-market arm"
+
+[[target.mutant]]
+  id = "a-walk-that-ended-hands-its-array-back-as-not-clear"
+  find = "        clear = True\n        return got\n"
+  replace = "        clear = False\n        return got\n"
+  models = "every walk's array let go of as it ends, the ones left clear included, and a new one allocated and zeroed for the next walk"
+
+[[target.mutant]]
+  id = "an-array-with-bits-set-stays-on-the-geometry"
+  find = "    else:\n        geo._bits = None\n    geo._walking.release()\n"
+  replace = "    else:\n        geo._bits = geo._bits\n    geo._walking.release()\n"
+  models = "the array of a walk that did not end kept on the geometry until the next walk borrows: its memory (78 MB at 89 markets, up to 268 MB) held through whatever follows the failure"
+
+[[target.mutant]]
+  id = "a-marked-array-is-held-while-its-successor-is-made"
+  find = "            geo._bits = None\n            bits = geo._bits = np.zeros("
+  replace = "            bits = geo._bits = np.zeros("
+  models = "the marked array still held while the next is allocated: two arrays at once (up to 536 MB at the default limit), and the old one kept where the new one cannot be made"
+
+[[target.mutant]]
+  id = "a-borrowing-that-fails-keeps-the-lock"
+  find = "    except BaseException as error:\n        geo._walking.release()\n"
+  replace = "    except BaseException as error:\n        geo._lent = geo._lent\n"
+  models = "the lock kept by a borrowing whose array could not be made, so every later walk on the geometry keeps a hash set"
+
+[[target.mutant]]
+  id = "no-room-for-the-bit-array-stops-the-walk"
+  find = "        if isinstance(error, MemoryError):\n            return None\n        raise\n"
+  replace = "        raise\n"
+  models = "a walk that raises MemoryError where its bit array cannot be allocated, though a hash set, which grows with the groups held, would have served it"
+
+[[target.mutant]]
+  id = "a-borrowing-that-fails-is-taken-for-no-room"
+  find = "        if isinstance(error, MemoryError):\n"
+  replace = "        if isinstance(error, BaseException):\n"
+  models = "any failure while the array is made, an interruption included, swallowed as if memory had run out, the walk going on with a hash set"
 
 [[target]]
 name = "pangeo-set-join-streamed"
@@ -38939,6 +40129,96 @@ timeout = 900.0
   find = "        if mode == 1 or cmax is not None:\n"
   replace = "        if mode == 1:\n"
   models = "the seed's pass run over every group where the join and the closed form for the largest cost answer it"
+
+  [[target.mutant]]
+  id = "a-count-past-the-limit-does-not-spare-the-walk"
+  find = "    past = _past_limit(scorer, root, thr)\n    if past is not None:\n"
+  replace = "    past = _past_limit(scorer, root, thr)\n    if False:\n"
+  models = "the join walked at a threshold whose survivors a count already put past its limit: the walk the survivors' collection made after the cutoff's counts"
+
+  [[target.mutant]]
+  id = "a-count-above-the-threshold-spares-the-walk"
+  find = "if e <= float(thr) and c > set_join.JOIN_LIMIT]"
+  replace = "if e >= float(thr) and c > set_join.JOIN_LIMIT]"
+  models = "a count at a higher threshold read as a bound at a lower one, so a join that would answer is not asked"
+
+  [[target.mutant]]
+  id = "a-count-at-the-limit-spares-the-walk"
+  find = "if e <= float(thr) and c > set_join.JOIN_LIMIT]"
+  replace = "if e <= float(thr) and c >= set_join.JOIN_LIMIT]"
+  models = "a count equal to the join's limit read as past it"
+
+  [[target.mutant]]
+  id = "counts-at-other-duals-spare-the-walk"
+  find = "    if kept is None or kept[0] != (np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma)):\n        return None\n    past ="
+  replace = "    if kept is None:\n        return None\n    past ="
+  models = "counts kept at other duals read as counts at these"
+
+  [[target.mutant]]
+  id = "the-spared-walk-cites-the-highest-count"
+  find = "    return min(past) if past else None\n"
+  replace = "    return max(past) if past else None\n"
+  models = "the log line of a spared walk citing another count than the lowest threshold that settles it"
+
+  [[target.mutant]]
+  id = "a-spared-walk-logs-when-silent"
+  find = "        if verbose:\n            logger.info(\"set join: not walked"
+  replace = "        if True:\n            logger.info(\"set join: not walked"
+  models = "the spared walk's line emitted with verbose off"
+
+  [[target.mutant]]
+  id = "a-spared-walk-logs-nothing"
+  find = "        if verbose:\n            logger.info(\"set join: not walked"
+  replace = "        if False:\n            logger.info(\"set join: not walked"
+  models = "a verbose run that says nothing where a count spared the join's walk, so the log shows a pass with no reason"
+
+  [[target.mutant]]
+  id = "the-collection-does-not-pass-verbose-on"
+  find = "    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr, verbose=verbose)\n"
+  replace = "    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr)\n"
+  models = "the join's walk not logged for the streamed path's counts and survivors"
+
+  [[target.mutant]]
+  id = "the-bound-does-not-pass-verbose-on"
+  find = "        got = set_join.bound_terms(geo, scorer, pi, sigma, verbose=verbose)\n"
+  replace = "        got = set_join.bound_terms(geo, scorer, pi, sigma)\n"
+  models = "the join's walk not logged for the root LP's bound"
+
+  [[target.mutant]]
+  id = "the-roots-rounds-do-not-pass-verbose-on"
+  find = "    s2, sabs, total = _negative_sums(scorer, pi, sigma, verbose)\n"
+  replace = "    s2, sabs, total = _negative_sums(scorer, pi, sigma)\n"
+  models = "a verbose root LP whose bound queries stay silent"
+
+  [[target.mutant]]
+  id = "the-count-does-not-pass-verbose-on"
+  find = "        got = _joined(scorer, root, thr, verbose)\n        if got is not None:\n            return int(got[0].shape[0])\n"
+  replace = "        got = _joined(scorer, root, thr)\n        if got is not None:\n            return int(got[0].shape[0])\n"
+  models = "a verbose count whose join stays silent"
+
+  [[target.mutant]]
+  id = "the-cutoff-does-not-pass-verbose-on"
+  find = "    found, by = _cutoff_joined(scorer, root, z, cap, verbose), \"the set join\"\n"
+  replace = "    found, by = _cutoff_joined(scorer, root, z, cap, False), \"the set join\"\n"
+  models = "a verbose cutoff whose sample and walk stay silent"
+
+  [[target.mutant]]
+  id = "the-survivors-do-not-pass-verbose-on"
+  find = "        got = _joined(scorer, root, thr, verbose)\n    if geo is not None:\n        geo.release()\n"
+  replace = "        got = _joined(scorer, root, thr)\n    if geo is not None:\n        geo.release()\n"
+  models = "verbose survivors whose join stays silent"
+
+  [[target.mutant]]
+  id = "the-survivors-keep-the-bit-array-through-the-search"
+  find = "    if geo is not None:\n        geo.release()\n"
+  replace = "    if geo is not None:\n        geo.release\n"
+  models = "the survivors' stage naming the release and not calling it, so the join's bit array stays allocated through the pool and the search"
+
+  [[target.mutant]]
+  id = "the-survivors-give-the-bit-array-back-only-where-the-join-answered"
+  find = "    if geo is not None:\n        geo.release()\n"
+  replace = "    if geo is not None and got is not None:\n        geo.release()\n"
+  models = "the bit array kept where the pass collects the survivors (the join past its limit), which is where the pool is largest"
 
 [[target]]
 name = "pangeo-oddset"
@@ -39212,26 +40492,26 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-certificate-keeps-by-the-cut-bound"
-  find = "        keep = np.flatnonzero(filt <= _up(min(U, T) - L_root))\n"
-  replace = "        keep = np.flatnonzero(filt <= _up(min(U, T) - L))\n"
+  find = "        keep = np.flatnonzero(filt <= _up(below - L_root))\n"
+  replace = "        keep = np.flatnonzero(filt <= _up(below - L))\n"
   models = "the certificate reading the filter at the cut LP's bound, so a round can prove a lower bound its kept groups do not support"
 
   [[target.mutant]]
   id = "the-certificate-budgets-with-the-roots-costs"
-  find = "                           work_limit=wleft, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
-  replace = "                           work_limit=wleft, threads=threads, budget=(root.reduced_costs, pair.bound))\n"
+  find = "                            work_limit=visits_left, threads=threads, budget=(pair.reduced_costs, pair.bound))\n"
+  replace = "                            work_limit=visits_left, threads=threads, budget=(root.reduced_costs, pair.bound))\n"
   models = "the certificate's path budget pairing the root LP's reduced costs with the cut LP's bound, which is no bound on a path's cost"
 
   [[target.mutant]]
   id = "the-first-proof-is-not-given-the-cuts"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split,\n                                 verbose=watch is not None)\n"
+  find = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n"
+  replace = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split,\n                             verbose=watch is not None)\n"
   models = "the proof searched on the root LP alone while POPMUSIC read the cuts, so the cut phase's cost buys the proof nothing"
 
   [[target.mutant]]
   id = "the-certificate-is-not-given-the-cuts"
-  find = "                        work_limit=certify_work, threads=threads, cut=cut_at(z_c, rows_c))\n"
-  replace = "                        work_limit=certify_work, threads=threads)\n"
+  find = "                        work_limit=certify_work, threads=threads, cut=cut_at(z_c, rows_c), searched=z_from)\n"
+  replace = "                        work_limit=certify_work, threads=threads, searched=z_from)\n"
   models = "the certificate stepped from the root LP's bound alone after a capped proof, so it redoes the gap the cuts closed"
 
   [[target.mutant]]
@@ -39281,6 +40561,96 @@ timeout = 900.0
   find = "                rc = np.asarray(other, dtype=float)\n                continue\n"
   replace = "                rc = np.asarray(other, dtype=float)\n"
   models = "the reranked ranking searched first at a wider window, so the first window's count is skipped under the new ranking"
+
+[[target]]
+name = "pangeo-cover-setup"
+module-path = "mlsynth/utils/pangeo_helpers/cover.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_cover_setup.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-lists-are-in-row-order"
+  find = "    for q in range(C):\n        j = by_cost[q]\n"
+  replace = "    for q in range(C):\n        j = q\n"
+  models = "each unit's groups listed in the order of their rows, not cheapest first: the search branches on its costliest groups as readily as its cheapest and its first designs are poor"
+
+  [[target.mutant]]
+  id = "the-costs-are-sorted-unstably"
+  find = '    gptr, gcols = _lists(rows, np.argsort(lo, kind="stable"), n)'
+  replace = "    gptr, gcols = _lists(rows, np.argsort(lo), n)"
+  models = "groups of equal cost listed in whatever order the sort leaves them, so the search's path among tied groups, and the design it returns first, changes with the sort"
+
+  [[target.mutant]]
+  id = "a-search-without-a-node-runs-its-set-up"
+  find = "    if int(node_limit) < 1:                  # no node to place"
+  replace = "    if False and int(node_limit) < 1:        # no node to place"
+  models = "the search that may place no node gathering its rows, building its lists and entering the kernel to stop at the first node: 16 s over the 4.4 million groups of a 60-market arm, for an answer the units' counts give"
+
+  [[target.mutant]]
+  id = "the-closed-form-answers-a-search-of-one-node"
+  find = "    if int(node_limit) < 1:                  # no node to place"
+  replace = "    if int(node_limit) < 2:                  # no node to place"
+  models = "a search allowed one node answered as if it had none: it reports the first node as the limit's stop and never places it, so a one-node search can find no design"
+
+  [[target.mutant]]
+  id = "the-first-unit-is-the-last-of-the-fewest"
+  find = "        if unc[i] and cnt[i] < bc:\n            bc = cnt[i]\n            g0 = i\n    if g0 < 0 or bc == 0:"
+  replace = "        if unc[i] and cnt[i] <= bc:\n            bc = cnt[i]\n            g0 = i\n    if g0 < 0 or bc == 0:"
+  models = "the closed form branching on the last unit of the fewest groups where the kernel takes the first, so the two disagree whenever the tied units differ in whether a group fits"
+
+  [[target.mutant]]
+  id = "the-first-unit-counts-only-the-groups-that-fit"
+  find = "    for q in range(keep.size):\n        j = keep[q]\n        for t in range(W):\n            p = members[j, t]\n            if p >= 0:\n                cnt[p] += 1\n"
+  replace = "    for q in range(keep.size):\n        j = keep[q]\n        fit = True\n        for t in range(W):\n            p = members[j, t]\n            if p >= 0 and not unc[p]:\n                fit = False\n        for t in range(W):\n            p = members[j, t]\n            if p >= 0 and fit:\n                cnt[p] += 1\n"
+  models = "the first unit chosen by its count of groups that fit, as the kernel's later nodes choose, where its root counts every kept group: a unit whose groups all meet a covered unit is taken first and the search called proved"
+
+  [[target.mutant]]
+  id = "a-covered-unit-is-branched-on"
+  find = "        if unc[i] and cnt[i] < bc:\n            bc = cnt[i]\n            g0 = i\n    if g0 < 0 or bc == 0:"
+  replace = "        if cnt[i] < bc:\n            bc = cnt[i]\n            g0 = i\n    if g0 < 0 or bc == 0:"
+  models = "a unit a fixed group covers taken as the first to branch on: none of its groups fits, so the search is called proved with no node where the kernel places one"
+
+  [[target.mutant]]
+  id = "a-group-over-a-covered-unit-is-placed"
+  find = "            if not unc[p]:\n                fits = False\n                break\n        if fits:\n            return 1"
+  replace = "            if not unc[p]:\n                break\n        if fits:\n            return 1"
+  models = "a group that meets a covered unit counted as the first node, so a search whose first unit has no group that fits reports the limit's stop where the kernel proves"
+
+  [[target.mutant]]
+  id = "the-answer-without-a-node-drops-the-gap"
+  find = "        return CoverSearch(\"node_limit\" if placed else \"proved\", np.zeros(0, np.int64), float(best_up),\n                           float(gap_target(float(best_up), rel, ab)), placed)"
+  replace = "        return CoverSearch(\"node_limit\" if placed else \"proved\", np.zeros(0, np.int64), float(best_up),\n                           float(best_up), placed)"
+  models = "a search proved at its root under a gap returning the incumbent as its lower bound, not the incumbent's gap target, so the bound claims more than the gap search proved"
+
+  [[target.mutant]]
+  id = "the-stopped-node-is-not-counted"
+  find = "                           float(gap_target(float(best_up), rel, ab)), placed)"
+  replace = "                           float(gap_target(float(best_up), rel, ab)), 0)"
+  models = "the node the limit stopped left out of the count, so the callers' node totals and budgets differ by one from the kernel's for every search given no node"
+
+  [[target.mutant]]
+  id = "a-repeated-kept-row-is-placed-at-its-first-position"
+  find = "        order = np.argsort(keep, kind=\"stable\")\n        rows = keep[order]"
+  replace = "        order = np.argsort(-keep, kind=\"stable\")[::-1]\n        rows = keep[order]"
+  models = "a row kept twice credited at its first position where the loop's dictionary kept the last, so a clique's member list names another local row than before"
+
+  [[target.mutant]]
+  id = "a-member-not-kept-is-placed-at-its-neighbour"
+  find = "        ok = at >= 0\n        ok[ok] = rows[at[ok]] == K[ok]\n"
+  replace = "        ok = at >= 0\n"
+  models = "a clique member that is not among the kept rows placed at the kept row just below it: a group outside the clique counted as one of its members, and the clique credited or withheld on that group's fit"
+
+  [[target.mutant]]
+  id = "the-kept-rows-are-walked-again"
+  find = "    C = int(keep.size)\n    fx = set(int(j) for j in fixed)\n    credited = "
+  replace = "    C = int(keep.size)\n    pos = {int(j): t for t, j in enumerate(keep)}\n    fx = set(int(j) for j in fixed)\n    credited = "
+  models = "the dictionary of every kept row's position built again for every search, cliques or none: 2 microseconds a kept group, 9 s over the 4.6 million groups of a 40-market arm"
+
+  [[target.mutant]]
+  id = "unsorted-kept-rows-are-searched-as-sorted"
+  find = "    if C > 1 and not bool(np.all(keep[1:] > keep[:-1])):"
+  replace = "    if False:"
+  models = "the binary search run over kept rows that do not ascend, so clique members are missed or misplaced whenever a caller keeps its rows in another order"
 
 [[target]]
 name = "pangeo-oddset-estimator"
@@ -39680,15 +41050,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-from-the-start-is-given-no-verbose"
-  find = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n"
-  replace = "            z_from, rows_from = polish(z_from, rows_from)\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n"
+  find = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n"
+  replace = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from))\n"
   models = "the exact solve's first proof run without the solve's verbose"
-
-  [[target.mutant]]
-  id = "the-proof-after-the-first-mip-is-given-no-verbose"
-  find = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from),\n                                 verbose=watch is not None)\n"
-  replace = "            z_from, rows_from = polish(*_incumbent(pool, [mip_rows]))\n            begin(\"proof\")\n            found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                                 progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                                 count_split=count_split, cut=cut_at(z_from, rows_from))\n"
-  models = "the proof from the first MIP's design run without the solve's verbose"
 
   [[target.mutant]]
   id = "a-clique-row-allows-two-groups"
@@ -40187,6 +41551,355 @@ timeout = 900.0
   find = "    gr = _gamma(nc + n + nside + 1.0)"
   replace = "    gr = _gamma(nc + 1.0)"
   models = "the value's allowance sized for the columns' terms and not the rows': the safe value can sit above the exact Lagrangian by the rows' share of the rounding"
+
+[[target]]
+name = "pangeo-streamed-empty-bound"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_streamed.py -q -p no:cacheprovider -x -W ignore -k \"bound or no_survivor\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "survivors-searched-to-the-end-keep-the-roots-bound"
+  find = "        lower = cut if holds_none else L                  # every design has a group above the cutoff, or none known\n"
+  replace = "        lower = L                  # every design has a group above the cutoff, or none known\n"
+  models = "survivors that a finished search showed to hold no design still bound the arm by the root's L: the proof that every design costs more than the cutoff is made and thrown away"
+
+  [[target.mutant]]
+  id = "a-search-that-stopped-counts-as-proof-of-no-design"
+  find = "        holds_none = quick[\"search\"] == \"proved\" and not quick_rows.size\n"
+  replace = "        holds_none = not quick_rows.size\n"
+  models = "a quick search stopped at its node limit with no design in hand taken for a proof that the survivors hold none: the bound rises to a cutoff a design may lie below"
+
+  [[target.mutant]]
+  id = "no-survivor-design-always-bounds-at-the-cutoff"
+  find = "        lower = cut if holds_none else L                  # every design has a group above the cutoff, or none known\n"
+  replace = "        lower = cut                  # every design has a group above the cutoff, or none known\n"
+  models = "the cutoff as the bound whenever the survivors gave no design, whether or not anything searched them"
+
+  [[target.mutant]]
+  id = "the-survivors-hold-no-design-until-a-search-says-otherwise"
+  find = "    holds_none = False                                    # a finished search found no design among the survivors\n"
+  replace = "    holds_none = True                                    # a finished search found no design among the survivors\n"
+  models = "the flag set before any search: with the quick search off, survivors nobody looked at bound the arm at the cutoff"
+
+[[target]]
+name = "pangeo-start-report"
+module-path = "mlsynth/utils/pangeo_helpers/structures.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_side_means.py -q -p no:cacheprovider -x -W ignore -k \"report\""
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-report-reads-as-widened-by-default"
+  find = "    popmusic_nodes: int = 0\n    widened: int = 0\n"
+  replace = "    popmusic_nodes: int = 0\n    widened: int = 1\n"
+  models = "a start report built without the count saying its window was widened once"
+
+[[target]]
+name = "pangeo-cutoff-one-join"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_set_join.py -q -p no:cacheprovider -x -W ignore -k \"cutoff or draw or sample or bound or answered\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "a-short-collection-is-taken"
+  find = "    if got is None or (got[0].shape[0] <= cap and thr < top):\n"
+  replace = "    if got is None:\n"
+  models = "a collection that stopped below the cap at a threshold estimated too low taken as the answer: z is reported with the count of a lower threshold"
+
+  [[target.mutant]]
+  id = "the-collection-past-the-cap-is-kept"
+  find = "    if count > cap:   "
+  replace = "    if count > limit:   "
+  models = "the join's room past the cap kept as survivors: a pool over max_columns, reported at the start design's cutoff"
+
+  [[target.mutant]]
+  id = "the-cutoffs-survivors-are-not-filtered"
+  find = "            got = tuple(a[keep] for a in got)\n"
+  replace = "            pass\n"
+  models = "the whole collection handed to the survivors, with the groups between the cutoff and the walk's threshold"
+
+  [[target.mutant]]
+  id = "the-cutoffs-collection-is-dropped"
+  find = "        scorer._collected = ((np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma), threshold(root, cut)),\n                             got)\n"
+  replace = "        pass\n"
+  models = "the survivors collected by a second walk, after the cutoff's walk held them"
+
+  [[target.mutant]]
+  id = "the-cutoffs-join-has-the-shared-limit"
+  find = "    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr, limit=limit, verbose=verbose)\n"
+  replace = "    got = set_join.collect(geo, scorer, root.pi, root.sigma, thr, verbose=verbose)\n"
+  models = "JOIN_LIMIT below max_columns: the walk gives up before it reaches the cap and three passes follow, as before the fix"
+
+  [[target.mutant]]
+  id = "a-join-answered-cutoff-is-not-counted"
+  find = "    scorer._answered(True)\n    cut, count = z"
+  replace = "    cut, count = z"
+  models = "join_counts silent on the cutoff's query"
+
+  [[target.mutant]]
+  id = "a-drawn-group-repeats-a-market"
+  find = "        R[:, i] = np.where((R[:, :i] == u[:, None]).any(axis=1), j, u)\n"
+  replace = "        R[:, i] = u\n"
+  models = "draws with repeated markets, which are no group of the arm"
+
+  [[target.mutant]]
+  id = "a-repeated-market-gives-way-to-the-lowest"
+  find = "        R[:, i] = np.where((R[:, :i] == u[:, None]).any(axis=1), j, u)\n"
+  replace = "        R[:, i] = np.where((R[:, :i] == j).any(axis=1), j, np.where((R[:, :i] == u[:, None]).any(axis=1), j, np.minimum(u, j - 1 if j else 0)))\n"
+  models = "market j drawn only on a repeat: distinct markets, but the groups are not equally likely"
+
+  [[target.mutant]]
+  id = "a-drawn-group-is-unsorted"
+  find = "    return np.sort(R, axis=1)\n"
+  replace = "    return R\n"
+  models = "members in drawing order, which the scorer's kernels take as ascending"
+
+  [[target.mutant]]
+  id = "every-draw-counts-for-one-group"
+  find = "        counts.append(np.full(rows, size / rows))\n"
+  replace = "        counts.append(np.ones(rows))\n"
+  models = "the sample's count read as the arm's, so the walk goes where almost every group is below"
+
+  [[target.mutant]]
+  id = "the-first-draws-always-settle"
+  find = "    if (hits + d * math.sqrt(hits) + d * d) * scorer.groups / drawn > limit:\n"
+  replace = "    if False:\n"
+  models = "the join always walks at the start design's threshold: past the limit it gives up and a pass follows"
+
+  [[target.mutant]]
+  id = "the-first-draws-never-settle"
+  find = "    if (hits + d * math.sqrt(hits) + d * d) * scorer.groups / drawn > limit:\n"
+  replace = "    if True:\n"
+  models = "every draw taken on an arm whose start design's groups plainly fit"
+
+  [[target.mutant]]
+  id = "the-first-draws-carry-no-deviation"
+  find = "    if (hits + d * math.sqrt(hits) + d * d) * scorer.groups / drawn > limit:\n"
+  replace = "    if hits * scorer.groups / drawn > limit:\n"
+  models = "a small sample a hair under the limit trusted, though its count is known only to within its deviation"
+
+  [[target.mutant]]
+  id = "the-walk-passes-the-start-designs-threshold"
+  find = "        thr = min(top, float(rc[at])) if at < rc.size else top\n"
+  replace = "        thr = float(rc[at]) if at < rc.size else top\n"
+  models = "a walk above z's threshold: groups above the cutoff counted at z"
+
+  [[target.mutant]]
+  id = "the-draws-forget-the-square"
+  find = "    return max(math.ceil((CUTOFF_DEVIATIONS * middle / half) ** 2 * groups / middle), 1)\n"
+  replace = "    return max(math.ceil((CUTOFF_DEVIATIONS * middle / half) * groups / middle), 1)\n"
+  models = "too few draws for the room: the walk misses the cap or the limit about half the time"
+
+  [[target.mutant]]
+  id = "the-draws-change-with-every-call"
+  find = "    rng = np.random.default_rng(0)\n"
+  replace = "    rng = np.random.default_rng()\n"
+  models = "an unseeded sample: two fits of one arm walk at different thresholds"
+
+  [[target.mutant]]
+  id = "a-cost-at-the-bound-is-stepped"
+  find = "for j in range(CUTOFF_STEPS + 1)] if z > L else [z]\n"
+  replace = "for j in range(CUTOFF_STEPS + 1)]\n"
+  models = "descending cutoffs when the start design's cost is at or below L, binned as if ascending"
+
+# The time-based MDE and test: noise from held-out runs as long as the experiment, not from the coins.
+[[target]]
+name = "pangeo-time-based"
+module-path = "mlsynth/utils/pangeo_helpers/time_based.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_time_based.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "time-based-df-counts-overlapping-runs"
+  find = "    df = float((n_B // X) *"
+  replace = "    df = float(starts.size *"
+  models = "overlapping runs counted as independent evidence, so the degrees of freedom are too many"
+
+  [[target.mutant]]
+  id = "time-based-df-at-equal-pairs"
+  find = "* total ** 2 / np.sum(v ** 2))"
+  replace = "* v.size)"
+  models = "every pair counted in full, though one may carry the variance"
+
+  [[target.mutant]]
+  id = "time-based-weights-not-squared"
+  find = "    v = (w / w.sum()) ** 2 *"
+  replace = "    v = (w / w.sum()) *"
+  models = "the pairs' weights left unsquared in the variance of their weighted mean"
+
+  [[target.mutant]]
+  id = "time-based-weights-ignored"
+  find = "    v = (w / w.sum()) ** 2 *"
+  replace = "    v = (1.0 / w.size) ** 2 *"
+  models = "the noise of an equal-weighted estimate reported for a weighted one"
+
+  [[target.mutant]]
+  id = "time-based-runs-read-the-design-window"
+  find = "    errors = sliding_window_view(D[:, first:], X, axis=1).mean(axis=2) - before"
+  replace = "    errors = sliding_window_view(D[:, 1:], X, axis=1).mean(axis=2)[:, :starts.size] - before"
+  models = "runs taken from the periods the design was fitted on"
+
+  [[target.mutant]]
+  id = "time-based-run-reads-its-own-start"
+  find = "[:, starts - 1] / starts"
+  replace = "[:, starts] / (starts + 1)"
+  models = "a run's first period used in the pre-period it is compared with"
+
+  [[target.mutant]]
+  id = "time-based-pre-period-ignored"
+  find = "axis=1).mean(axis=2) - before"
+  replace = "axis=1).mean(axis=2)"
+  models = "the run's level taken for its error, the difference-in-differences baseline dropped"
+
+  [[target.mutant]]
+  id = "time-based-last-run-dropped"
+  find = "np.arange(first, T0 - X + 1)"
+  replace = "np.arange(first, max(T0 - X, first + 1))"
+  models = "the most recent run left out of the noise"
+
+  [[target.mutant]]
+  id = "time-based-level-in-the-rounding"
+  find = "    D = G - G[:, :1]\n"
+  replace = "    D = G\n"
+  models = "the gaps' level carried into the sums, so constant gaps show noise and large levels cost digits"
+
+  [[target.mutant]]
+  id = "time-based-unscaled-squares"
+  find = "np.mean((errors / size) ** 2, axis=1)"
+  replace = "np.mean(errors ** 2, axis=1) / 1.0"
+  models = "squares formed at the data's scale, so the fourth powers overflow or underflow"
+
+  [[target.mutant]]
+  id = "time-based-no-gap-movement-is-certainty"
+  find = "        return TimeBasedNoise(0.0, _NAN,"
+  replace = "        return TimeBasedNoise(0.0, 1.0,"
+  models = "gaps that never moved given degrees of freedom, so any estimate is judged"
+
+  [[target.mutant]]
+  id = "time-based-short-window-not-refused"
+  find = "not 1 <= X <= n_B:"
+  replace = "not 1 <= X:"
+  models = "a horizon longer than the held-out window let through to an empty set of runs"
+
+  [[target.mutant]]
+  id = "time-based-mde-without-power"
+  find = "    mult = float(tdist.ppf(1.0 - alpha / 2.0, noise.df) + tdist.ppf(power_target, noise.df))"
+  replace = "    mult = float(tdist.ppf(1.0 - alpha / 2.0, noise.df))"
+  models = "the effect at which the test rejects half the time reported as detectable at the target power"
+
+  [[target.mutant]]
+  id = "time-based-mde-one-sided"
+  find = "    mult = float(tdist.ppf(1.0 - alpha / 2.0,"
+  replace = "    mult = float(tdist.ppf(1.0 - alpha,"
+  models = "a one-sided multiplier for a two-sided test"
+
+  [[target.mutant]]
+  id = "time-based-pct-signed"
+  find = "100.0 * mde / abs(baseline)"
+  replace = "100.0 * mde / baseline"
+  models = "a negative percentage MDE on a negative baseline"
+
+  [[target.mutant]]
+  id = "time-based-p-value-one-sided"
+  find = "        p = float(2.0 * tdist.sf("
+  replace = "        p = float(1.0 * tdist.sf("
+  models = "half the two-sided p-value"
+
+  [[target.mutant]]
+  id = "time-based-interval-one-sided"
+  find = "        half = float(tdist.ppf(1.0 - alpha / 2.0,"
+  replace = "        half = float(tdist.ppf(1.0 - alpha,"
+  models = "an interval that disagrees with its p-value"
+
+  [[target.mutant]]
+  id = "time-based-every-period-held-out"
+  find = "min(gaps.shape[1], *(int(np.asarray(p.ratio_resid).size) for p in pairs))"
+  replace = "gaps.shape[1] // 3"
+  models = "the held-out window guessed instead of read from the design, so runs can come from periods it was fitted on"
+
+  [[target.mutant]]
+  id = "time-based-negative-weights"
+  find = "np.all(w >= 0.0) and "
+  replace = "True and "
+  models = "a negative pair weight accepted"
+
+[[target]]
+name = "pangeo-time-based-power"
+module-path = "mlsynth/utils/pangeo_helpers/power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_time_based.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "time-based-mde-not-attached"
+  find = "                               time_based=time_based_mde(window_noise(gaps, w, n_held_out, int(X)), alpha=alpha,\n                                                         power_target=power_target, baseline=baseline)))"
+  replace = "                               ))"
+  models = "the time-based MDE computed nowhere"
+
+  [[target.mutant]]
+  id = "time-based-mde-at-equal-weights"
+  find = "window_noise(gaps, w, n_held_out"
+  replace = "window_noise(gaps, np.ones_like(w), n_held_out"
+  models = "planning noise that ignores the weights the estimate uses"
+
+  [[target.mutant]]
+  id = "time-based-mde-missing-from-summary"
+  find = "            \"program_time_based_mde_pct\": [_time_based_pct(pt) for pt in self.program.points],\n"
+  replace = "            # the time-based MDE left out\n"
+  models = "the summary table without the time-based MDE"
+
+[[target]]
+name = "pangeo-time-based-effects"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_time_based.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "time-based-test-on-the-pre-period-horizon"
+  find = "n_held_out, n_post)"
+  replace = "n_held_out, 1)"
+  models = "the estimate over the whole experiment judged by single periods' noise"
+
+  [[target.mutant]]
+  id = "time-based-test-not-attached"
+  find = "        time_based=time_based,\n"
+  replace = "        time_based={},\n"
+  models = "the time-based test computed and dropped"
+
+  [[target.mutant]]
+  id = "time-based-arm-reads-the-program"
+  find = "time_based_inference(level, randomization[level].att,"
+  replace = "time_based_inference(level, randomization[\"program\"].att,"
+  models = "every arm tested on the program's estimate"
+
+[[target]]
+name = "pangeo-empty-start"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_empty_start.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "an-empty-start-asks-a-mip"
+  find = "            z_from, rows_from = _incumbent(pool, [seed])\n"
+  replace = "            window = np.union1d(np.flatnonzero(rc <= delta), seed)\n            z_from, rows_from = _incumbent(pool, [np.asarray([column_index(tuple(sorted(pos[int(u)] for u in c[\"members\"])), n) for c in solve(pool.candidates(window), idx, min_pairs=k, **kw)[0]])])\n"
+  models = "the start taken from a partition MIP solved to its optimum with no limit when the start search holds no design, which had not returned after 80 minutes on a 120-market arm"
+
+  [[target.mutant]]
+  id = "the-seed-replaces-a-design-found"
+  find = "        if rows_from is None:\n            # every search"
+  replace = "        if True:\n            # every search"
+  models = "the proof started from consecutive pairs on every arm, so the start search's design is thrown away"
+
+  [[target.mutant]]
+  id = "the-seed-start-is-not-named"
+  find = " else \"seed_design\" if rows_from is seed"
+  replace = " else \"start_design\" if rows_from is seed"
+  models = "a proof from the seed partition reported as one from the design the caller gave"
+
+  [[target.mutant]]
+  id = "a-min-pairs-seed-drops-a-group"
+  find = "            z_from, rows_from = _incumbent(pool, [seed])\n"
+  replace = "            z_from, rows_from = _incumbent(pool, [seed[1:]])\n"
+  models = "a start that leaves markets uncovered, so its cost is below every design's and the proof is of no design"
 
 [[target]]
 name = "odd-cut"

@@ -11,8 +11,9 @@ on those markets, searching below the cluster's own rigorous upper bound, with a
 leaves short of the floor k. A cover found there replaces the cluster's groups, its upper bound is below theirs, so the
 design's bound never rises, and the groups it brings in seed clusters of their own in the same pass. A cluster searched
 before at the same floor with no cover taken is not searched again: its tree would give the same answer, in at most the
-nodes it spent. ``dim`` starts at ``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size,
-and every tree draws on one node budget, so the result is the same on every machine.
+nodes it spent. ``dim`` starts at ``alpha`` and grows by ``delta`` after each pass, while it is below the arm's size
+(and at most ``largest``, where the caller bounds the clusters), and every tree draws on one node budget, so the
+result is the same on every machine.
 
 The groups a cheaper design can hold. Let U be the design's rigorous upper bound and L the arm root's Lagrangian
 bound. Every design with at least k groups costs at least L plus the reduced cost of any one of its groups (the
@@ -242,13 +243,17 @@ def _upper(pool, rows) -> Fraction:
 def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, node_limit: int, *,
             alpha: Optional[int] = None, delta: Optional[int] = None, sub_limit: Optional[int] = None,
             seed: Optional[int] = None, progress: Optional[np.ndarray] = None,
-            work_limit: Optional[int] = None) -> dict:
+            work_limit: Optional[int] = None, largest: Optional[int] = None) -> dict:
     """POPMUSIC from the design ``rows`` (rows of the complete ``pool``, an exact cover with at least ``k`` groups),
     as in the module docstring, its clusters by the centroids of ``paths`` (the arm's paths, one row a position of
     ``pool.unit_indices``, centred), its trees placing at most ``node_limit`` groups in all and ``sub_limit`` each,
     and visiting at most ``work_limit`` groups in all (None for no work limit; :func:`.vtree.search` counts them),
     each tree starting with what the earlier ones left and the passes ending at whichever runs out first.
-    ``alpha``, ``delta``, ``sub_limit`` and ``seed`` are the module's constants when None. Each tree searches the
+    ``alpha``, ``delta``, ``sub_limit`` and ``seed`` are the module's constants when None. ``largest`` ends the
+    passes at clusters of that many markets: a pass runs at each size alpha, alpha + delta, ... that is below the
+    arm's size and at most ``largest`` (None for every size below the arm's). The passes it leaves out are the ones
+    that would have run last, so the passes it runs, their trees and their covers are those of the run without it,
+    while the budgets last. Each tree searches the
     groups of its cluster's markets at or below the threshold of the module docstring (:func:`within`), read from
     ``root``: its bound and one rigorous reduced cost a group of ``pool``; a root of another pool raises
     :class:`~mlsynth.exceptions.MlsynthConfigError`.
@@ -265,6 +270,7 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
     delta = _count("delta", DELTA if delta is None else delta, 1)
     sub_limit = _count("sub_limit", SUB_LIMIT if sub_limit is None else sub_limit, 1)
     n = int(pool.unit_indices.size)
+    top = n - 1 if largest is None else min(_count("largest", largest, 0), n - 1)    # the last size a pass may run at
     rc = np.asarray(root.reduced_costs, dtype=float)
     if rc.shape != (len(pool),):
         raise MlsynthConfigError(f"POPMUSIC reads one root reduced cost a pool group: got shape {rc.shape} for "
@@ -285,7 +291,7 @@ def improve(pool, root, k: int, Q: int, rows: Sequence[int], paths: np.ndarray, 
     dim = alpha
     trace = []
     searched = set()            # clusters searched at a floor with no cover taken: the same search finds none again
-    while dim < n and more():
+    while dim <= top and more():
         passes += 1
         tried, changed, subs0, nodes0 = set(), 0, subs, nodes
         while more():

@@ -23,7 +23,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
 
 from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
-from mlsynth.utils.pangeo_helpers import columns, noise
+from mlsynth.utils.pangeo_helpers import columns, cover, noise
 from mlsynth.utils.pangeo_helpers.parallelism import split_cost
 from mlsynth.utils.pangeo_helpers.structures import MipSolveReport
 
@@ -252,11 +252,10 @@ def test_a_design_proved_before_the_proof_still_reports_its_noise():
 
 
 def test_a_design_the_first_mip_proved_still_reports_its_noise(monkeypatch):
-    """The quick search holding no design and the first MIP holding every group: the MIP proves the design, no proof
-    runs, and the noise is estimated on the MIP's design."""
+    """Without numba no search runs, and the first MIP, holding every group, proves the design: the noise is estimated
+    on the MIP's design."""
     Y, idx = _panel(3, 10), np.arange(10)
-    monkeypatch.setattr(columns, "_search", lambda *a, **k: dict(search="node_limit", rows=np.zeros(0, np.int64),
-                                                               lower=None, nodes=0, kept=0, seconds=0.0))
+    monkeypatch.setattr(cover, "_NUMBA", False)
     monkeypatch.setattr(columns, "FIRST_MIN", 10**9)
     chosen, d = columns.solve_exact(idx, Y, 2, noise_block=4)
     assert d["mip_solves"] == 1 and "second_search" not in d

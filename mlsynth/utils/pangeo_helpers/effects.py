@@ -63,7 +63,7 @@ pair weighted by its markets' total weight (a weight fixed before its coin); the
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 import itertools
 from typing import Any, Dict, List, Optional
 
@@ -78,6 +78,7 @@ from .parallelism import _wavg
 from .strata_effects import (NationalLift, StrataEffects, StrataLift, combine_strata, stratum_df,
                              stratum_std_error)
 from .structures import PangeoFewPairsWarning, PangeoStrataWarning, TrimmedMatchFit
+from .time_based import TimeBasedInference, held_out_gaps, time_based_inference, window_noise
 from .trimmed_match import _wilcoxon, fit_trimmed_match
 
 
@@ -395,6 +396,10 @@ class PangeoEffects:
         The lift on each stratum's pairs, weighted by the strata's counterfactual response and, with
         ``trimmed_match``, Trimmed Match on them and the national lift. ``None`` unless the design was given
         ``strata``.
+    time_based : dict
+        ``{"program"|arm_label: TimeBasedInference}``, the test of no effect against the pairs' own movement over
+        held-out runs as long as the experiment (:mod:`.time_based`), on the same contrast as ``randomization``. It can
+        reject at any number of pairs, and assumes the experiment's periods are no noisier than the held-out ones.
     """
 
     program: AttEstimate
@@ -411,6 +416,7 @@ class PangeoEffects:
     lift: Dict[str, LiftInference] = field(default_factory=dict)
     trimmed_lift: Dict[str, TrimmedMatchFit] = field(default_factory=dict)
     strata_lift: Optional[StrataLift] = None
+    time_based: Dict[str, TimeBasedInference] = field(default_factory=dict)
 
     def summary(self) -> pd.DataFrame:
         """Tidy table of the program and per-arm ATT estimates."""
@@ -453,6 +459,12 @@ class PangeoEffects:
                  "trimmed_per_side": f.trimmed_per_side, "n_pairs": f.n_pairs, "wilcoxon_p": f.wilcoxon_p}
                 for key in ["program"] + [str(a) for a in self.arms]
                 if (f := self.trimmed_lift.get(key)) is not None]
+        return pd.DataFrame(rows).set_index("level") if rows else pd.DataFrame()
+
+    def time_based_summary(self) -> pd.DataFrame:
+        """Tidy table of the time-based test per level, under the assumption :mod:`.time_based` states."""
+        rows = [asdict(r) for key in ["program"] + [str(a) for a in self.arms]
+                if (r := self.time_based.get(key)) is not None]
         return pd.DataFrame(rows).set_index("level") if rows else pd.DataFrame()
 
     def randomization_summary(self) -> pd.DataFrame:
@@ -1216,6 +1228,15 @@ def compute_pangeo_effects(
         randomization[str(arm)] = _randomization_inference(
             str(arm), recs, alpha, rng=rng)
 
+    # The same contrasts against the pairs' own movement over held-out runs as long as the experiment.
+    time_based: Dict[str, TimeBasedInference] = {}
+    for level, recs, pairs in (
+            [("program", all_recs, [p for d in results.arm_designs.values() for p in d.pairs])]
+            + [(str(arm), recs, results.arm_designs[arm].pairs) for arm, recs in by_arm.items()]):
+        gaps, n_held_out = held_out_gaps(pairs)
+        noise = window_noise(gaps, np.array([r["weight"] for r in recs]), n_held_out, n_post)
+        time_based[level] = time_based_inference(level, randomization[level].att, noise, alpha=alpha)
+
     # The lift: the treated halves' response over their counterfactual, on the same pairs as everything above.
     lift: Dict[str, LiftInference] = {}
     trimmed_lift: Dict[str, TrimmedMatchFit] = {}
@@ -1282,4 +1303,5 @@ def compute_pangeo_effects(
             "augment": augment, "trend": trend,
         },
         randomization=randomization,
+        time_based=time_based,
     )

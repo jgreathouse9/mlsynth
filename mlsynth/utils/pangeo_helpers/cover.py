@@ -46,6 +46,15 @@ pool: at Q = 4 the first window can cover
 every unit and hold no exact cover (a 24-geo seasonal arm's 960 groups, proved empty in 614 nodes), and a proof
 search with no incumbent keeps every group (1.27 million there, 666 s).
 
+Set-up. Before its first node a search lists each unit's groups by cost and indexes its cliques. The lists come from
+one stable sort of the groups' costs and one counting pass over their units (:func:`_lists`), where they took a sort
+of every (unit, group) pair; the clique arrays are built from the cliques' members and not from every group searched
+(:func:`_clique_arrays`). A search given no node to place, which is what the exact path asks for between the start
+search and the proof by default, is answered from the units' counts, with no list and no kernel
+(:func:`_first_node`). The results are the same in every field. On the groups of one simulated 40-market arm at Q = 3,
+one thread, best of three on one core, the seconds before and after were, over 409,600 groups, 1.15 and 0.014 for a
+search of no node and 1.11 and 0.17 for a search of one; over all 4,598,438 groups, 11.8 and 0.031, and 13.2 and 2.3.
+
 Measured on simulated seasonal panels (one arm, 42 estimation periods, single-threaded), the search proved the optimum
 in 1.6 s against 21.3 s for the MIP loop at 24 markets and Q = 3, 2.9 s against 47.7 s at 28 and 10.9 s against
 76.6 s at 32; at Q = 2, 0.10 s against 5.4 s at 30 markets. At Q = 2 with 50 markets the proof needed 10 million
@@ -93,6 +102,26 @@ bound and gap with 1.5 million fewer nodes, in 1% to 31% less time; at seed 0 wi
 cache, 6% to 8% less. At 160 and 211 markets at Q = 2 (seasonal, seed 0), where the search's design (13.08 and 16.85)
 had been below the automatic strata's start (14.50 and 20.31), the side-means start costs 12.02 and 14.74 and the
 search's design, after 1.7 million nodes over 1.4 and 5.8 million survivors, 12.07 and 17.11.
+
+The streamed solver was handed the side-means start with nothing saying where it came from, and ran the start search a
+second time, over the survivors of that start's cutoff. The survivors hold groups the start's candidate groups lack,
+so the second search can return another design. Measured on nine arms at Q = 3 whose markets' levels are spread by a
+lognormal factor (52 and 60 markets of the seasonal panel, the largest market 6.2 to 24.3 times the median; one core,
+every library on one thread, the two versions of an arm run alternately in both orders), it returned the start's own
+design on five arms, the start's design from before its POPMUSIC passes on one, and a design below the start on three,
+by 0.015%, 0.21% and 1.76%. From the start itself the proof placed the same nodes on the six, and on the three 2,207
+against 191, 8,860 against 3,155 and 7,570 against 3,484: 0.2, 15.0 and 0.8 s more of proof, against 6.4, 103.7 and
+2.7 s for the searches that would have saved them. Eight of the arms took 519 s in all without the second search, over
+four runs each, against 592 s with it. The ninth, whose start came from a widened window and whose 4.5 million
+survivors the second search covered up to its node cap, took 77 and 87 s against 169 and 175 s, at a peak of 1.8 GB
+against 2.9 GB. Every arm was proved at the same optimum both ways. On twelve arms with no spread in levels (52 and 60
+markets, the start 14.5% to 31.3% above the bound) the second search took 0.9 to 2.3 s and returned the start's own
+cost on six and no design on six. Two cheaper forms of it were measured and neither is used. One window of the 40 n
+survivors of least reduced cost, searched for a design below the start, found none on any of the 21 arms. The windows
+grown as the start search grows them, each searched under the start's cost, took 17.7 s on the eight arms where the
+second search took 15.9 s, and on the ninth 23 s for no design. So a start the start search has been run for
+(``start_searched`` of :func:`.streamed.solve_streamed`) and that the cutoff keeps goes to the proof, and the start
+search runs over the survivors only for a start of another origin or one the cutoff cut.
 
 A start design can be cut: when more groups survive its cost than the column limit holds, the cutoff falls below it
 (:func:`.streamed.cutoff_for`) and can drop a group of it. The proof can then start only from the start search's
@@ -159,6 +188,23 @@ CERTIFY_STEP = 0.01
 #: step to the next once a step placed 300 nodes (a factor of 1.17), and at a share of 0.5 four fitted rounds cost
 #: between 0.92 and 1.02 times their prediction.
 CERTIFY_FIT = 0.8
+#: Each round restarts the tree, so from the third on a round takes as many whole steps as its predicted cost allows
+#: within this many times the last round's (columns._stretched). With every round at least this many times as dear as
+#: the one before, the rounds below the last cost at most 1 / (CERTIFY_GROWTH - 1) of it in all (the geometric
+#: series), 7% at 16. At 89 markets and Q = 3, where a whole step cost 1.3 to 2 times the one before, whole steps
+#: spent three quarters of the rounds' time below the last. 1 takes one whole step a round.
+CERTIFY_GROWTH = 16.0
+#: The share of the certify rounds' node and work limits kept for one search below the best design's own cutoff, run
+#: when the rounds end with the design unproved (columns._certify). The rounds search near the root bound, so between
+#: their last cutoff and the design nothing is searched from the design found last, and a better design there was
+#: missed. On seasonal arms of 120 markets, Q = 2, 42 design periods (seeds 1 to 6, one core each), a search of 2e10
+#: visits below the design returned found a better one on seeds 2, 4, 5 and 6, by 1.1% to 1.6%, each within 100 s
+#: of its start, and none on seeds 1 and 3; 2e10 is this share of the default work limit. The limits hold rounds and
+#: search together: with the share kept, the certified gaps went from 4.92% to 4.00% (seed 2), 7.19% to 5.92% (4),
+#: 5.17% to 3.91% (5) and 2.87% to 1.27% (6). On seed 1 the share kept put the round that finds the best design known
+#: just out of reach, and the gap went from 0.29% to 3.45% until such a round was run on what is not kept, which
+#: brings back that design and 0.29%. 0 runs the rounds alone, with the whole limits.
+CERTIFY_CLOSING = 0.1
 #: Before the proof, and after a proof stopped by its cap holding a different design, POPMUSIC (popmusic.improve)
 #: re-covers clusters of the design's groups exactly, placing at most this many nodes each time (``popmusic_node_limit``
 #: on the exact path; 0 skips it). At 120 geos and Q = 2 it took the start design from 10.033 to 8.991 with the whole
@@ -285,6 +331,9 @@ class CoverSearch:
         For the volume tree (:func:`.vtree.search`), its work in group visits: the groups each bounded node's volume
         step priced and its bound pass read, and the open groups scanned to build each child's list. 0 for any
         other search.
+    widened : int
+        For the start design (:func:`start_design`), the times its window grew before the search this result came
+        from: 0 where the first count of groups gave it, under either ranking. 0 for any other search.
     """
 
     status: str
@@ -294,6 +343,7 @@ class CoverSearch:
     nodes: int
     stage: Optional[str] = None
     work: int = 0
+    widened: int = 0
 
 
 @njit(cache=_CACHE, inline="always")
@@ -555,29 +605,123 @@ def _cover(n, W, rows, size, lo, up, tlo, pisum, gptr, gcols, S0, absA0, sm, k, 
     return status, nodes, best_up, lowest, best_path
 
 
+@njit(cache=_CACHE, nogil=True)
+def _lists(rows, by_cost, n):  # pragma: no cover - compiled
+    """Each unit's groups, in the order ``by_cost`` lists the groups: ``gptr`` (the n + 1 offsets of the units'
+    lists) and ``gcols`` (the lists, rows of ``rows``, one unit after another).
+
+    One counting pass by unit. The first loop counts each unit's groups, the running sum of the counts is each
+    unit's first slot, and the second loop takes the groups in the order given and writes each into the next free
+    slot of each of its units. A unit's groups therefore keep the order they are read in. Read in the stable order
+    of their costs (``numpy.argsort(cost, kind="stable")``), they come out cheapest first with groups of equal cost
+    in row order, which is the order one lexicographic sort of every (unit, cost) pair gives, and the order the
+    search branched in when it built its lists that way."""
+    C, W = rows.shape
+    gptr = np.zeros(n + 1, np.int64)
+    for j in range(C):
+        for t in range(W):
+            p = rows[j, t]
+            if p >= 0:
+                gptr[p + 1] += 1
+    for i in range(n):
+        gptr[i + 1] += gptr[i]
+    fill = gptr[:n].copy()
+    gcols = np.empty(gptr[n], np.int64)
+    for q in range(C):
+        j = by_cost[q]
+        for t in range(W):
+            p = rows[j, t]
+            if p >= 0:
+                gcols[fill[p]] = j
+                fill[p] += 1
+    return gptr, gcols
+
+
+@njit(cache=_CACHE, nogil=True)
+def _first_node(members, keep, unc):  # pragma: no cover - compiled
+    """Whether a search over the pool rows ``keep`` places a first node: 1 when it does, 0 when it ends at its root.
+    ``members`` are the pool's groups and ``unc`` marks the units not covered before the search.
+
+    This is the kernel's first step (:func:`_cover`) read off the units' counts. The kernel branches first on the
+    uncovered unit that the fewest kept groups hold, the first such unit on a tie, counting every kept group that
+    holds it. With a count of 0 it ends at once. Otherwise it reads that unit's groups, passes over each one that
+    meets a covered unit, and places the first that meets none; when every one of them meets a covered unit it ends
+    with no node. Which of the unit's groups is read first does not enter, so no list is built."""
+    n = unc.size
+    W = members.shape[1]
+    cnt = np.zeros(n, np.int64)
+    for q in range(keep.size):
+        j = keep[q]
+        for t in range(W):
+            p = members[j, t]
+            if p >= 0:
+                cnt[p] += 1
+    bc = 1 << 60
+    g0 = -1
+    for i in range(n):
+        if unc[i] and cnt[i] < bc:
+            bc = cnt[i]
+            g0 = i
+    if g0 < 0 or bc == 0:
+        return 0
+    for q in range(keep.size):
+        j = keep[q]
+        holds = False
+        for t in range(W):
+            if members[j, t] == g0:
+                holds = True
+                break
+        if not holds:
+            continue
+        fits = True
+        for t in range(W):
+            p = members[j, t]
+            if p < 0:
+                break
+            if not unc[p]:
+                fits = False
+                break
+        if fits:
+            return 1
+    return 0
+
+
 def _clique_arrays(keep, fixed, cliques, mu):
     """The cliques the kernel credits, in its index: those with no fixed member (a fixed member hits its cliques
     in every completion), each over its members in ``keep`` as positions in ``keep``, with its dual, and each kept
     row's list of those cliques. A clique with no kept member is credited at every node: its slack is 1 in every
-    design over ``keep``."""
-    pos = {int(j): t for t, j in enumerate(keep)}
+    design over ``keep``.
+
+    The work is in the cliques, not the kept rows: each member is found in ``keep`` by binary search (in ``keep``
+    itself when it ascends, as a window's rows do, and in one sorted copy otherwise, where a row kept twice is
+    placed at its last position), and the rows' lists come from one stable sort of the members placed. With no
+    clique to credit, which is every search at the root's duals, the arrays are the empty ones and ``keep`` is not
+    read. The arrays are those of the loop this replaced, which built a dictionary of every kept row's position and
+    one list a row."""
+    C = int(keep.size)
     fx = set(int(j) for j in fixed)
-    kmem, kptr, mus = [], [0], []
-    per = [[] for _ in range(keep.size)]
-    for K, m in zip(cliques, mu):
-        if fx & set(int(j) for j in K):
-            continue
-        local = [pos[int(j)] for j in K if int(j) in pos]
-        for t in local:
-            per[t].append(len(mus))
-        kmem += local
-        kptr.append(len(kmem))
-        mus.append(float(m))
-    gkptr = np.zeros(keep.size + 1, dtype=np.int64)
-    gkptr[1:] = np.cumsum([len(p) for p in per])
-    gk = np.array([K for p in per for K in p], dtype=np.int64)
-    return (np.asarray(kptr, dtype=np.int64), np.asarray(kmem, dtype=np.int64), np.asarray(mus, dtype=float),
-            gkptr, gk)
+    credited = [(np.asarray(K, dtype=np.int64).ravel(), float(m)) for K, m in zip(cliques, mu)
+                if not (fx & set(int(j) for j in K))]
+    gkptr = np.zeros(C + 1, dtype=np.int64)
+    if not credited:
+        return np.zeros(1, np.int64), np.zeros(0, np.int64), np.zeros(0, float), gkptr, np.zeros(0, np.int64)
+    order, rows = None, keep
+    if C > 1 and not bool(np.all(keep[1:] > keep[:-1])):
+        order = np.argsort(keep, kind="stable")
+        rows = keep[order]
+    placed = []
+    for K, _ in credited:
+        at = np.searchsorted(rows, K, side="right") - 1
+        ok = at >= 0
+        ok[ok] = rows[at[ok]] == K[ok]
+        placed.append(at[ok] if order is None else order[at[ok]])
+    kmem = np.concatenate(placed).astype(np.int64)
+    counts = np.array([t.size for t in placed], dtype=np.int64)
+    kptr = np.zeros(len(placed) + 1, dtype=np.int64)
+    kptr[1:] = np.cumsum(counts)
+    gkptr[1:] = np.cumsum(np.bincount(kmem, minlength=C))
+    gk = np.repeat(np.arange(len(placed), dtype=np.int64), counts)[np.argsort(kmem, kind="stable")]
+    return kptr, kmem, np.array([m for _, m in credited], dtype=float), gkptr, gk
 
 
 def search(pool, root, keep, k: int, Q: int, best_up: float, node_limit: int, fixed=(),
@@ -647,23 +791,19 @@ def _search(pool, root, keep, k, Q, best_up, node_limit, fixed, prog, rel=0.0, a
         return CoverSearch("proved", fixed, float(upper), float(min(upper, T0 - g2 * T0)), 0)
     if keep.size == 0:                       # no group fits under the target, so no design lies below it
         return CoverSearch("proved", keep, float(best_up), float(gap_target(float(best_up), rel, ab)), 0)
+    if int(node_limit) < 1:                  # no node to place: the kernel's first step, from the units' counts
+        placed = int(_first_node(np.asarray(pool.members), keep, unc))
+        return CoverSearch("node_limit" if placed else "proved", np.zeros(0, np.int64), float(best_up),
+                           float(gap_target(float(best_up), rel, ab)), placed)
     rows = np.ascontiguousarray(pool.members[keep], dtype=np.int64)
     lo = np.ascontiguousarray(shifted[keep], dtype=float)
     tlo = np.ascontiguousarray(pool.cost_lo[keep], dtype=float)
     up = np.ascontiguousarray(pool.cost_up[keep], dtype=float)
     rc = np.asarray(root.reduced_costs[keep], dtype=float)           # index first: a branch's is a row lookup
-    C = rows.shape[0]
     size = (rows >= 0).sum(axis=1).astype(np.int64)
     pad = np.append(np.asarray(root.pi, dtype=float), 0.0)
     pisum = pad[rows].sum(axis=1)
-    unit = rows.ravel()
-    col = np.repeat(np.arange(C), rows.shape[1])
-    ok = unit >= 0
-    unit, col = unit[ok], col[ok]
-    order = np.lexsort((lo[col], unit))      # each unit's groups, cheapest first
-    gcols = col[order].astype(np.int64)
-    gptr = np.zeros(n + 1, dtype=np.int64)
-    gptr[1:] = np.cumsum(np.bincount(unit, minlength=n))
+    gptr, gcols = _lists(rows, np.argsort(lo, kind="stable"), n)    # each unit's groups, cheapest first
     sm = float(root.sigma) + float(rc.min())
     pi_unc = np.asarray(root.pi, dtype=float)[unc]
     S0 = math.fsum(float(x) for x in pi_unc)
@@ -689,7 +829,15 @@ def start_design(pool, root, k: int, Q: int, progress: Optional[np.ndarray] = No
     reduced cost, repeated over ``START_GROWTH`` times as many groups while a window is proved to hold no design, up
     to the whole pool. A window whose search stopped at its cap without a design is not widened: a wider window
     under the same cap is no likelier to finish. Each search reports to ``progress`` as :func:`search` does; the
-    result's nodes are all the searches'.
+    result's nodes are all the searches', and its ``widened`` counts the growths of the window.
+
+    What a window promises. With pi and sigma the root LP's duals, a design D with at least k groups costs the LP's
+    value plus the reduced costs of its groups plus (|D| - k) sigma: sum the identity
+    c_g = rc_g + pi(g) + sigma over an exact cover. A window holds the groups whose reduced cost is at most its
+    largest, so the first window bounds how far above the LP its designs lie, and each growth raises that largest
+    reduced cost. A design from a widened window, the first one a capped depth-first search meets there, can sit far
+    above the arm's optimum; ``widened`` lets the caller tell (:func:`.side_means.start` lowers such a design with
+    POPMUSIC's passes over small clusters).
 
     ``rerank`` (None by default) is asked once, when the first window holds no design (proved empty, or stopped at
     its cap), for another ranking of the groups (the odd-set cuts' filter, :mod:`.oddset`). Given one, the window of
@@ -698,14 +846,14 @@ def start_design(pool, root, k: int, Q: int, progress: Optional[np.ndarray] = No
     asked. Every search reads ``root``'s duals; the ranking chooses only the window."""
     rc = np.asarray(root.reduced_costs, dtype=float)
     count = min(rc.size, START_PER_UNIT * int(pool.unit_indices.size))
-    nodes = 0
+    nodes = widened = 0
     asked = rerank is None
     while True:
         small = np.flatnonzero(rc <= np.partition(rc, count - 1)[count - 1])
         res = search(pool, root, small, k, Q, np.inf, START_NODE_LIMIT, progress=progress)
         nodes += res.nodes
         if res.rows.size or (res.status == "proved" and count >= rc.size):
-            return replace(res, nodes=nodes)
+            return replace(res, nodes=nodes, widened=widened)
         if not asked:
             asked = True
             other = rerank()
@@ -713,5 +861,6 @@ def start_design(pool, root, k: int, Q: int, progress: Optional[np.ndarray] = No
                 rc = np.asarray(other, dtype=float)
                 continue
         if res.status != "proved" or count >= rc.size:
-            return replace(res, nodes=nodes)
+            return replace(res, nodes=nodes, widened=widened)
         count = min(rc.size, count * START_GROWTH)
+        widened += 1

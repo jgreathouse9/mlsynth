@@ -30,6 +30,16 @@ from mlsynth.utils.pangeo_helpers import columns, cover, mip, vtree
 from mlsynth.utils.pangeo_helpers.structures import MipSolveReport, PangeoCertifiedGapWarning
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _rounds_alone():
+    """The budgets here are counted for the rounds alone: no share is kept for the closing search
+    (``cover.CERTIFY_CLOSING``), which ``test_pangeo_certify_closing.py`` tests."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(cover, "CERTIFY_CLOSING", 0.0)
+        yield
+
+
+
 def _panel(seed, n, T=12, levels=5.0):
     rng = np.random.default_rng(seed)
     return rng.normal(size=(n, T)).cumsum(axis=1) + rng.normal(size=(n, 1)) * levels
@@ -78,7 +88,8 @@ class _Trees:
                 up = float(pool.cost_up[rows].sum()) if rows.size else float(best_up)
                 out = cover.CoverSearch(status, rows, up, float(lower), int(nodes), stage="volume", work=int(work))
             self.calls.append(dict(keep=np.asarray(keep), best_up=best_up, limit=int(node_limit),
-                                   work_limit=kw.get("work_limit"), out=out))
+                                   work_limit=kw.get("work_limit"), out=out,
+                                   gap=(kw.get("rel_gap", 0.0), kw.get("abs_gap", 0.0))))
             return out
         set_attr(vtree, "search", tree)
 
@@ -381,9 +392,11 @@ def test_property_the_fit_returns_the_whole_step_a_cutoff_inside_it_or_no_round_
 # --- unit: the fitted round in the rounds -------------------------------------------------------------------------
 
 def _scripted(set_attr):
-    """The arm the scripted rounds run on. Their node and visit counts are written for a share of one half, which
-    this sets, so the scenarios do not move with ``cover.CERTIFY_FIT``."""
+    """The arm the scripted rounds run on. Their node and visit counts are written for a share of one half and for
+    rounds one whole step apart, which this sets, so the scenarios do not move with ``cover.CERTIFY_FIT`` or
+    ``cover.CERTIFY_GROWTH``."""
     set_attr(cover, "CERTIFY_FIT", 0.5)
+    set_attr(cover, "CERTIFY_GROWTH", 1.0)
     n, Q = 12, 2
     _, _, pool, k, root = _arm(3, n, Q)
     rows, z_up = _seed_design(pool, n)
@@ -556,6 +569,160 @@ def test_a_root_bound_of_zero_runs_the_last_round_alone(monkeypatch):
         assert out["fitted"] == 0 and out["unfit"] is None and out["search"] == "proved" and out["rounds"] == 1
 
 
+# --- unit: the round sized by its cost (columns._stretched) --------------------------------------------------------
+
+_FREE = (10**12, None)
+
+
+def test_a_round_is_stretched_to_the_last_whole_step_within_the_growth(monkeypatch):
+    """Visits doubling a step and a growth of 16: four steps past the last round. At 15.9 the fourth step is past
+    the growth, so three."""
+    hist = [(1.0, (5, 100)), (2.0, (9, 200))]
+    monkeypatch.setattr(cover, "CERTIFY_GROWTH", 16.0)
+    assert columns._stretched(hist, _FREE, 3) == 6
+    monkeypatch.setattr(cover, "CERTIFY_GROWTH", 15.9)
+    assert columns._stretched(hist, _FREE, 3) == 5
+
+
+def test_the_growth_is_read_from_the_last_two_rounds_over_the_steps_between_them(monkeypatch):
+    monkeypatch.setattr(cover, "CERTIFY_GROWTH", 16.0)
+    hist = [(1.0, (1, 1)), (2.0, (9, 100)), (4.0, (9, 400))]       # doubling a step, not quadrupling
+    assert columns._stretched(hist, _FREE, 5) == 8
+
+
+def test_nodes_size_the_round_where_no_visits_are_counted(monkeypatch):
+    monkeypatch.setattr(cover, "CERTIFY_GROWTH", 16.0)
+    assert columns._stretched([(1.0, (10, 0)), (2.0, (40, 0))], _FREE, 3) == 4
+
+
+def test_no_round_is_stretched_without_two_rounds_growth_or_room(monkeypatch):
+    """Fewer than two rounds, a cost that did not grow, a growth above the limit, and a budget whose share is used
+    up by a round as dear as the last each leave the next whole step."""
+    monkeypatch.setattr(cover, "CERTIFY_GROWTH", 16.0)
+    monkeypatch.setattr(cover, "CERTIFY_FIT", 0.5)
+    hist = [(1.0, (5, 100)), (2.0, (10, 200))]
+    assert columns._stretched([], _FREE, 1) == 1 and columns._stretched(hist[:1], _FREE, 2) == 2
+    assert columns._stretched([(1.0, (5, 100)), (2.0, (5, 100))], _FREE, 3) == 3
+    assert columns._stretched([(1.0, (5, 100)), (2.0, (4, 90))], _FREE, 3) == 3
+    assert columns._stretched([(1.0, (5, 100)), (2.0, (500, 10000))], _FREE, 3) == 3
+    assert columns._stretched(hist, (20, None), 3) == 3 and columns._stretched(hist, (21, None), 3) == 6
+    assert columns._stretched(hist, (10**6, 400), 3) == 3 and columns._stretched(hist, (10**6, 401), 3) == 6
+
+
+@settings(max_examples=300, deadline=None)
+@given(a=st.integers(0, 10**6), b=st.integers(0, 10**9), na=st.integers(0, 10**6), nb=st.integers(0, 10**6),
+       e0=st.floats(1.0, 20.0), d=st.floats(1e-6, 5.0), left=st.integers(1, 10**9),
+       wleft=st.one_of(st.none(), st.integers(1, 10**12)), growth=st.floats(1.0, 1e6))
+def test_property_a_stretched_round_is_a_whole_step_past_the_last_predicted_within_the_growth(
+        a, b, na, nb, e0, d, left, wleft, growth):
+    """Property: over histories, budgets and growths the result is a whole step, never before the next one; when it
+    is past the next one, the round is predicted to cost at most the growth times the last."""
+    e1 = e0 + d
+    i = math.floor(e1) + 1
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(cover, "CERTIFY_GROWTH", growth)
+        j = columns._stretched([(e0, (na, a)), (e1, (nb, b))], (left, wleft), i)
+    finally:
+        mp.undo()
+    assert isinstance(j, int) and j >= i
+    if j > i:
+        x, y = (a, b) if b > a > 0 else (na, nb)
+        assert y > x > 0 and (j - e1) / (e1 - e0) * math.log(y / x) <= math.log(growth) * (1 + 1e-9) + 1e-9
+
+
+def _stretching(set_attr, growth=16.0):
+    out = _scripted(set_attr)
+    set_attr(cover, "CERTIFY_GROWTH", growth)
+    return out
+
+
+def test_the_rounds_skip_the_whole_steps_a_stretched_round_covers(monkeypatch):
+    """Rounds of 10 and 20 nodes, doubling a step: the third round is step 6 at a growth of 16, over the groups its
+    cutoff keeps, and it proves that cutoff."""
+    pool, k, root, rows, _, Q, L, step = _stretching(monkeypatch.setattr)
+    z_up = L * step ** 30
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (20,), _DONE + (320,),
+                                                ("none", "node_limit", 0.0)])
+    out = columns._certify(pool, root, k, Q, z_up, rows, 10**6)
+    U = L * step ** 6
+    assert trees.calls[2]["best_up"] == columns._up(U)
+    assert np.array_equal(trees.calls[2]["keep"], np.flatnonzero(root.reduced_costs <= columns._up(U - L)))
+    assert trees.calls[3]["best_up"] == columns._up(L * step ** 10)          # the grid goes on from step 6
+    assert out["lower"] == columns._down(U) and out["fitted"] == 0 and out["rounds"] == 4
+
+
+def test_a_stretched_round_past_the_incumbent_is_the_last_round(monkeypatch):
+    pool, k, root, rows, _, Q, L, step = _stretching(monkeypatch.setattr)
+    z_up = _at(L, 5.4)
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (20,), _DONE + (200,)])
+    out = columns._certify(pool, root, k, Q, z_up, rows, 10**6)
+    assert trees.calls[2]["best_up"] == columns._up(z_up) and out["search"] == "proved" and out["rounds"] == 3
+
+
+def test_a_stretched_round_past_the_budget_is_fitted_and_the_grid_goes_on_from_it(monkeypatch):
+    """170 left after 10 and 20: step 6 is predicted at 320, the share (85) at e = 2 + log2(4.25), above step 4. The
+    fitted round uses 21, and the next whole step after it is step 5, not one past step 6."""
+    pool, k, root, rows, _, Q, L, step = _stretching(monkeypatch.setattr)
+    z_up = L * step ** 30
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (20,), _DONE + (81,),
+                                                ("none", "node_limit", 0.0, 89)])
+    out = columns._certify(pool, root, k, Q, z_up, rows, 200)
+    e = 2.0 + math.log(0.5 * 170 / 20) / math.log(2)
+    assert _exponent(L, trees.calls[2]["best_up"]) == pytest.approx(e, abs=1e-9)
+    assert trees.calls[3]["best_up"] == columns._up(L * step ** 5) and out["fitted"] == 1
+
+
+def test_a_fit_below_the_next_whole_step_gives_way_to_it_when_it_fits(monkeypatch):
+    """62 left after 10 and 20: step 6 does not fit and the share (31) is reached below step 3, which is predicted
+    at 40 and fits, so step 3 runs, as it would with no stretching."""
+    pool, k, root, rows, _, Q, L, step = _stretching(monkeypatch.setattr)
+    z_up = L * step ** 30
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (20,), ("none", "node_limit", 0.0)])
+    out = columns._certify(pool, root, k, Q, z_up, rows, 92)
+    assert trees.calls[2]["best_up"] == columns._up(L * step ** 3) and out["fitted"] == 0
+
+
+def test_a_fitted_cutoff_on_a_whole_step_is_that_step_exactly(monkeypatch):
+    """80 left after 10 and 20: step 6 does not fit and the share (40) is predicted at step 3 to rounding, so step 3
+    runs at its exact cutoff and is not counted as fitted."""
+    pool, k, root, rows, _, Q, L, step = _stretching(monkeypatch.setattr)
+    z_up = L * step ** 30
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (20,), ("none", "node_limit", 0.0)])
+    monkeypatch.setattr(columns, "_fit_exponent",
+                        lambda hist, lefts, target: (target, None) if len(hist) < 2 else (3.0 + 1e-13, "nodes"))
+    out = columns._certify(pool, root, k, Q, z_up, rows, 110)
+    assert trees.calls[2]["best_up"] == columns._up(L * step ** 3) and out["fitted"] == 0
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(ratio=st.floats(1.05, 60.0), n1=st.integers(1, 50), steps=st.floats(2.0, 60.0), budget=st.integers(10**5, 10**9))
+def test_property_with_steady_growth_the_stretched_rounds_prove_what_the_whole_steps_prove_for_no_more(
+        ratio, n1, steps, budget):
+    """Property: on a tree whose count grows by a fixed ratio a step, a proof the whole steps finish is finished by
+    the stretched rounds, with at most as many nodes and rounds (a node a round for the counts' rounding)."""
+    mp = pytest.MonkeyPatch()
+    try:
+        pool, k, root, rows, _, Q, L, _ = _scripted(mp.setattr)
+        z_up = _at(L, steps)
+        mp.setattr(vtree, "search", _growing(L, n1, ratio))
+        plain = columns._certify(pool, root, k, Q, z_up, rows, budget)
+        mp.setattr(cover, "CERTIFY_GROWTH", 16.0)
+        out = columns._certify(pool, root, k, Q, z_up, rows, budget)
+    finally:
+        mp.undo()
+    if plain["search"] == "proved":
+        assert out["search"] == "proved" and out["rounds"] <= plain["rounds"]
+        assert out["nodes"] <= plain["nodes"] + plain["rounds"]
+
+
+@pytest.mark.parametrize("bad", [0.5, math.inf, math.nan, True, "16"])
+def test_failure_a_growth_that_sizes_no_round_is_refused(monkeypatch, bad):
+    monkeypatch.setattr(cover, "CERTIFY_GROWTH", bad)
+    with pytest.raises(MlsynthConfigError, match="CERTIFY_GROWTH"):
+        columns._stretched([(1.0, (1, 1)), (2.0, (2, 2))], _FREE, 3)
+
+
 # --- unit: what the warning says ----------------------------------------------------------------------------------
 
 def test_the_warning_names_the_budget_and_how_it_ended_the_rounds():
@@ -658,7 +825,7 @@ def test_the_default_certify_budget_is_the_module_constant(monkeypatch):
     assert seen == [cover.CERTIFY_NODE_LIMIT]
 
 
-def _first_mip_setup(monkeypatch):
+def _seed_start_setup(monkeypatch):
     """No quick or window design, so the proof starts from the first MIP's design, and the proof is capped."""
     monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)
@@ -668,25 +835,25 @@ def _first_mip_setup(monkeypatch):
     monkeypatch.setattr(columns, "FIRST_MIN", 1)
 
 
-def test_a_capped_proof_from_the_first_mips_design_is_certified_too(monkeypatch):
-    """When the proof starts from the first MIP's design and stops at its cap, the rounds follow it, prove the
-    optimum, and the MIP loop stops at that one MIP."""
+def test_a_capped_proof_from_the_seed_design_is_certified_too(monkeypatch):
+    """When the proof starts from the seed design and stops at its cap, the rounds follow it, prove the
+    optimum, and no MIP runs."""
     n, Q = 14, 3
     Y, idx, pool, k, root = _arm(13, n, Q)
-    _first_mip_setup(monkeypatch)
+    _seed_start_setup(monkeypatch)
     _, d = columns.solve_exact(idx, Y, Q)
-    assert d["search_start"] == "first_mip" and d["search"] == "proved" and d["mip_solves"] == 1
+    assert d["search_start"] == "seed_design" and d["search"] == "proved" and d["mip_solves"] == 0
     assert d["certify_rounds"] >= 1
     assert d["objective_value"] == pytest.approx(_optimum(pool, root, k, Q), rel=1e-9)
 
 
-def test_a_certified_gap_from_the_first_mips_design_counts_that_mip(monkeypatch):
+def test_a_certified_gap_from_the_seed_design_runs_no_mip(monkeypatch):
     n, Q = 14, 3
     Y, idx, pool, k, root = _arm(13, n, Q)
-    _first_mip_setup(monkeypatch)
+    _seed_start_setup(monkeypatch)
     with pytest.warns(PangeoCertifiedGapWarning):
         _, d = columns.solve_exact(idx, Y, Q, certify_node_limit=1)
-    assert d["search"] == "certified" and d["status"] == "certified_gap" and d["mip_solves"] == 1
+    assert d["search"] == "certified" and d["status"] == "certified_gap" and d["mip_solves"] == 0
     assert d["dual_bound"] <= _optimum(pool, root, k, Q) * (1 + 1e-12)
 
 
@@ -809,7 +976,13 @@ def test_property_on_a_tree_of_constant_growth_the_rounds_prove_at_least_the_fix
     m = _fixed_steps(n1, ratio, budget, per, work)
     assert out["lower"] >= columns._down(L * step ** m)
     assert out["nodes"] <= budget and (work is None or out["work"] <= work)
-    assert out["rounds"] - out["fitted"] >= m
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(cover, "CERTIFY_GROWTH", 1.0)                       # one whole step a round: each of the m is run
+        plain = _grown(n1, ratio, budget, per, work)
+    finally:
+        mp.undo()
+    assert plain["rounds"] - plain["fitted"] >= m and plain["lower"] >= columns._down(L * step ** m)
 
 
 @settings(max_examples=300, deadline=None)

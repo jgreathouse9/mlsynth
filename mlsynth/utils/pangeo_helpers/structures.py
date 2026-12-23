@@ -379,7 +379,8 @@ class SideMeansStartReport:
     """How the streamed search's first design for an arm past ``columns.MAX_COLUMNS`` was found by the side-means
     start (:mod:`.side_means`): the exact nearest neighbours of every set of 1 to Q markets by the distance between
     their mean rows, the unions as candidate groups, and a search over those groups at the root LP's duals; where its
-    windows hold no design, a capped search over every candidate group and POPMUSIC on its design.
+    windows hold a design only once widened, POPMUSIC's passes over clusters of at most half the arm on that design;
+    where they hold none, a capped search over every candidate group and POPMUSIC on its design.
 
     Attributes
     ----------
@@ -395,7 +396,8 @@ class SideMeansStartReport:
         Whether a search over the candidate groups found a design. When none did, the arm started from the
         automatic strata (``PangeoResults.automatic_strata``).
     found_by : str or None
-        ``"start_design"`` when the windows of :func:`.cover.start_design` held the design; ``"capped_search"`` when
+        ``"start_design"`` when the windows of :func:`.cover.start_design` held the design (POPMUSIC's passes over
+        clusters of at most half the arm then lowered it where ``widened`` is above 0); ``"capped_search"`` when
         they held none and the search over every candidate group, capped at ``cover.START_NODE_LIMIT`` nodes, found
         it (then POPMUSIC lowered it); None without a design.
     cost : float or None
@@ -406,9 +408,13 @@ class SideMeansStartReport:
     search_nodes : int
         The nodes of the searches over the candidate groups, POPMUSIC's excluded.
     popmusic_start : float or None
-        The capped search's design cost, from which POPMUSIC started; None where POPMUSIC did not run.
+        The cost of the design POPMUSIC started from, the capped search's or the widened windows'; None where
+        POPMUSIC did not run.
     popmusic_nodes : int
         The nodes POPMUSIC placed (0 where it did not run).
+    widened : int
+        The times :func:`.cover.start_design` grew its window: 0 where the first window, the groups of least
+        reduced cost, held the design. Above 0 the design came from a wider window.
     """
 
     sets: int
@@ -422,6 +428,7 @@ class SideMeansStartReport:
     found_by: Optional[str] = None
     popmusic_start: Optional[float] = None
     popmusic_nodes: int = 0
+    widened: int = 0
 
 
 @dataclass(frozen=True)

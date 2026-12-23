@@ -373,8 +373,8 @@ def _second_search_setup(monkeypatch):
     monkeypatch.setattr(columns, "FIRST_MIN", 1)
 
 
-def test_the_proof_after_the_first_mip_is_the_volume_tree(monkeypatch):
-    """Integration: the second search, from the first MIP's design, is the volume tree (:mod:`.vtree`), and the
+def test_the_proof_from_the_seed_design_is_the_volume_tree(monkeypatch):
+    """Integration: the second search, from the seed design, is the volume tree (:mod:`.vtree`), and the
     diagnostics name its stage."""
     _second_search_setup(monkeypatch)
     calls, real = [], vtree.search
@@ -387,7 +387,7 @@ def test_the_proof_after_the_first_mip_is_the_volume_tree(monkeypatch):
     monkeypatch.setattr(vtree, "search", rec)
     Y = _panel(13, 14)
     _, d = columns.solve_exact(np.arange(14), Y, 3)
-    assert len(calls) == 1 and d["search_start"] == "first_mip" and calls[0].status == "proved"
+    assert len(calls) == 1 and d["search_start"] == "seed_design" and calls[0].status == "proved"
     assert d["second_search"] == calls[0].stage
     assert d["objective_value"] == pytest.approx(_plain_optimum(Y, 3), rel=1e-9)
 

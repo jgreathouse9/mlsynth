@@ -317,13 +317,15 @@ a proved optimum, or, when its node budgets run out, the best design it found
 together with a certified gap: a lower bound on the optimum that the returned
 design is within the stated percentage of. The budgets are
 ``search_node_limit``, ``popmusic_node_limit`` and ``certify_node_limit``
-(5,000,000, 1,000,000 and 500,000 nodes by default). On simulated seasonal
-panels the defaults proved the optimum at 40 geos with :math:`Q=3` in 29 s
-and at 80 geos with :math:`Q=2` in 80 s, and at 120 geos with :math:`Q=2`
-returned a design within a certified 5.11% of the optimum in 454 s (the
-three solves ran side by side on four cores). With ``search_threads=4`` and
-the machine to itself, the 120-geo solve returned a design within a
-certified 4.71% in 257 s.
+(5,000,000, 1,000,000 and 1,000,000,000 nodes by default), each beside a work
+limit in group visits (``search_work_limit``, ``popmusic_work_limit`` and
+``certify_work_limit``), and a stage ends at whichever comes first. On simulated
+seasonal panels the optimum was proved at 40 geos with :math:`Q=3` in 29 s and
+at 80 geos with :math:`Q=2` in 80 s. At 120 geos with :math:`Q=2` two panels
+took 1,557 s and 1,422 s, one core each, and returned designs within a
+certified 0.29% and 4.92% of the optimum. With ``certify_node_limit=500000``
+the same two took 240 s and 246 s and certified 6.91% and 6.89%, so a lower
+limit is the way to a sooner answer with a wider gap.
 A node budget does not bound a stage's time, because a node costs about as
 much as the candidate groups still open at it. On the Trimmed Match example
 data (174 geos, weekly, :math:`Q=2`) the proof ran at 16,500 nodes a second
@@ -439,7 +441,10 @@ lower bound :math:`B` they prove holds for every design that costs at most
 :math:`U`, and every other design costs more than :math:`U`, so the arm's
 bound is :math:`\max(L, \min(B, U))`. When more groups survive than the
 limit holds, :math:`U` is lowered until they fit and the bound reads the lower
-:math:`U` where the search cannot reach. The design returned is never worse
+:math:`U` where the search cannot reach. When a search of the groups that
+survive the lowered :math:`U` ends having found no design among them, every
+design has a group above it and costs more than :math:`U`, which is then the
+bound. The design returned is never worse
 than the automatic one. On a 160-geo :math:`Q=2` seasonal arm the automatic
 design cost 15.23; 4.16 million of the 27.0 million groups survived it, and the
 search found a design costing 11.86 with a certified gap of 14.4%, in about 31
@@ -478,6 +483,33 @@ it with the arm's POPMUSIC budgets. That design's cost is :math:`U` above, in
 place of the automatic design's, and the design returned is never worse than
 it. The strata are formed only when neither step finds a design.
 
+A start from the strata has not been through the start step, so the search
+over the groups that survive :math:`U` begins with it. The side-means start is
+the start step's design already. While every group of it survives :math:`U`,
+the search goes from it to the proof and the start step is not run a second
+time; when the lowered :math:`U` cuts a group of it, the start step runs over
+the surviving groups as it does for a start from the strata.
+
+The start step searches a window of the groups of least reduced cost, 40 for
+each geo, and a design's cost is the root LP's value plus the reduced costs of
+its groups, so a design found in that window lies near the bound. When the
+window is proved to hold no design it grows 4-fold at a time until one does.
+On arms whose geos differ much in level the window can grow to hundreds of
+thousands of groups, and the design a capped search meets first in so wide a
+window can sit far above the optimum. A design from a widened window is
+therefore lowered by POPMUSIC's passes over clusters of at most half the arm,
+with the arm's POPMUSIC budgets. On a simulated arm of 60 geos at :math:`Q=3`
+whose levels spread over a lognormal factor (the largest 17.6 times the
+median), four windows held no design and the fifth gave one 33.0% above the
+root bound, where the optimum is 4.22% above it. The passes took it to 4.62%
+above the bound in 1.5 s, and the search then proved the optimum in 174 s
+where it had taken 595 s. Passes over larger clusters are left to the search:
+past half the arm one cluster's problem is most of the arm's. Of those 174 s,
+107 were the start step run a second time, over the 4.5 million groups that
+survive the start's cost. It returned a design 0.21% below the start, which
+saved the proof about 15 s. With the start step run once the fit takes 77 to
+87 s and proves the same optimum.
+
 Under ``objective="ss_res"`` with no covariates, no ``unit_weights`` other
 than one, ``separate_halves`` off and no ``max_pair_spend_gap``, the same sets
 answer the root LP's passes. At duals :math:`\pi` and :math:`\sigma`, a group
@@ -507,10 +539,41 @@ or a join would hold more than 16.8 million groups, the pass runs, and
 ``verbose=True`` names which priced each round. On 70 geos at :math:`Q=3` the
 root LP took 3.6 s with the join against 290 s with the passes.
 
+The cutoff, its count and the groups that survive it come from one join. A
+random sample of the groups, scored at the LP's prices, estimates where the
+count passes the column limit, and the join collects every group up to a
+threshold a little past it. The count at each candidate cutoff is then exact,
+since the collection holds every group below them, and the survivors are the
+part of the collection at or below the cutoff chosen. The sample decides only
+where the join stops: when it misses, one pass over the groups finds the same
+cutoff. The join may here hold up to 5% more groups than the column limit. On
+an 89-geo arm at :math:`Q=3` (625 million groups, of which 64.1 million survive
+the start design and 20.0 million the lowered cutoff) the step took 32 s
+against 638 s for three passes.
+
+A join learns that it would hold too many groups by holding that many, so a
+threshold loose enough to pass most groups costs a walk before the pass
+starts. With ``verbose=True`` each join that collects the groups below a
+threshold (for the bound, a count, the cutoff or the survivors) logs one line
+per pair of trees as its walk of that pair
+ends: the pairs of nodes visited and those cut by their boxes, the pairs of
+sets compared and those within the line, the groups new and met before, and
+what kept the groups met: one bit for each group of the arm where that array
+is no larger than a hash set of the join's limit (arms of up to 108 geos at
+:math:`Q=3`), or the hash set and the slots it read past the first. A last
+line gives the groups kept,
+or says that the walk stopped at its limit and the pass answers. The counts
+are kept only with ``verbose=True``: they cost one to two percent of a short
+walk's time. Where a count
+already taken shows the groups past the limit, no walk starts, and the log says which count settled it. A
+pricing round's join logs no lines of its own; the round's line names which
+priced it.
+
 ``results.start_designs`` reports, for the arm (or the imposed stratum), the
 sets and their coordinates, the candidate groups, the nodes searched, which
-step found the design (``found_by``), POPMUSIC's starting cost and nodes where
-it ran, the design's cost and the seconds taken; an arm that started from it
+step found the design (``found_by``), how often the start step's window grew
+(``widened``), POPMUSIC's starting cost and nodes where it ran, the design's
+cost and the seconds taken; an arm that started from it
 has no ``automatic_strata`` report. A ``max_stratum_size`` asks for the strata
 and keeps them.
 
@@ -781,8 +844,12 @@ therefore reaches the optimum of :eq:`mip` in three steps
    proof, and POPMUSIC (below) improves its design first: on 59 arms of 24 to
    64 geos a longer search over every pair kept (1.5 million pairs placed)
    and the window search below proved the same optima in 802 s, against
-   333 s for the short search alone. When it holds no design, the MIPs run as
-   they would without it. The search runs with
+   333 s for the short search alone. The short search is capped,
+   so it can end with no design on an arm that has one (two of 40 simulated
+   seasonal panels of 80 geos at :math:`Q=2`, none of 120 panels of 24 to 60).
+   The proof then starts from consecutive pairs of geos, a design of every
+   arm, after POPMUSIC has improved it: on a 120-geo panel this returned a
+   design within a certified 5.17% in 283 s. The search runs with
    ``mip_backend="auto"``; naming ``"highspy"`` or ``"cvxpy"`` asks for that
    MIP and skips it.
 #. Window (off by default). With the window's budget set
@@ -1160,22 +1227,27 @@ costs about 13 times the nodes of the one before. A proof stopped by its cap is
 therefore followed by the iterative cutoff (Lichau, Dupas and Francois, 2026):
 each round searches for a design below a cutoff :math:`L(1.01)^e`, and a round
 that finds none proves that every design costs at least that much. The first
-two rounds take :math:`e = 1` and :math:`e = 2`. A round stopped by its budget
-proves nothing, so from the third round on the cost of the next whole step is
-predicted from the two rounds before it, as the exponential through their node
-counts (and through their group visits, for ``certify_work_limit``). A step
-predicted to fit what is left of the budget is taken. Otherwise the round
-searches below the cutoff predicted to use 0.8 of what is left, or tries the
-whole step when no cutoff fits that share; and when less is left than the last
-round used, the rounds end with budget left. When :math:`L` is zero or
+two rounds take :math:`e = 1` and :math:`e = 2`. Each round starts its search
+again, and a round stopped by its budget proves nothing, so from the third
+round on the cost of a step is predicted from the two rounds before it, as the
+exponential through their group visits (or their node counts). The round goes to
+the last whole step predicted to cost at most 16 times the round before it, or
+to the best design's cost when that is nearer. When the rounds each cost 16
+times the one before, those below the last cost 7% of it in all; at 1% steps
+whose cost doubles they would cost as much as it. The step is taken when it is
+predicted to fit what is left of the budgets. Otherwise the round
+searches below the cutoff predicted to use 0.8 of what is left, or takes the
+next 1% step when that fits and is higher, or when no cutoff fits that share;
+and when less is left than the last round used, the rounds end with budget left.
+When :math:`L` is zero or
 negative, every cutoff :math:`L(1.01)^e` lies at or below :math:`L` and proves
 nothing the LP bound does not, so one round searches below the best design with
 the whole budget. :math:`L \le 0` is the exact bound when the optimum is zero
 (duplicate geos), and its sign is rounding noise when the optimum is too small
 for the LP to resolve next to the other groups' costs. If a round reaches the best
-design, the design is optimal; if the rounds end first (``certify_node_limit``
-is 500,000 nodes by default and 12 million in ``columns.solve_exact``), the
-best design is returned with the gap the rounds certified, and a
+design, the design is optimal; if the rounds end first (at ``certify_node_limit``,
+1,000,000,000 nodes by default and 12 million in ``columns.solve_exact``, or at
+``certify_work_limit``, 200 billion group visits by default), the best design is returned with the gap the rounds certified, and a
 ``PangeoCertifiedGapWarning`` says so and names the limit. On a 120-geo
 :math:`Q=2` arm with 500,000 nodes, three whole steps proved every design at
 least 3.03% above :math:`L` within 83,000 nodes; the fourth step was predicted
@@ -1187,6 +1259,19 @@ may try a higher cutoff and be stopped where a smaller budget finished a lower
 one. The per-arm diagnostics report the rounds as ``certify_rounds`` and
 ``certify_nodes``, and the rounds below a fitted cutoff as ``certify_fitted``.
 ``certify_node_limit=0`` leaves a capped proof to the MIP loop instead.
+
+The rounds run on nine tenths of their two limits. Their cutoffs start from the
+LP bound, so when the limits end them the costs between the last cutoff and the
+best design have not been searched from that design. The remaining tenth pays for
+one closing search there: the same tree, below the best design's own cost, over
+the groups that cost admits. It can only improve the design, and when it finishes
+it proves the best one. On six simulated 120-geo arms at :math:`Q=2` it improved
+four of the designs, by 1.1% to 1.6%. A round that itself reaches the best
+design's cost takes the whole of what is left, and no closing search follows it;
+none follows either when the proof before the rounds had already searched below
+that cost and stopped. When the kept tenth is all that puts the next round out of
+reach, that round runs on what is not kept. The diagnostics report it as ``certify_closing``: ``off``,
+``none`` (nothing better met), ``better`` or ``proved``.
 
 A certified gap has two parts: how far the design sits above the optimum, and how
 far the bound sits below it. Before the rounds, POPMUSIC (partial optimisation
@@ -1554,7 +1639,8 @@ mirror image, every coin flipped, always tie with it, so its p-value is at
 least :math:`2/2^K`, and:
 
 - with :math:`\alpha 2^K < 2` the test cannot reject, and the MDE is infinite
-  (``"undetectable"``: five pairs or fewer at :math:`\alpha = 0.05`);
+  (``"undetectable"``: five pairs or fewer at :math:`\alpha = 0.05`; the
+  time-based MDE below is finite there);
 - with :math:`2 \le \alpha 2^K < 4` it rejects exactly when every pair's
   contrast has the same sign (``"same_sign"``: six pairs at
   :math:`\alpha = 0.05`). With pair :math:`p`'s contrast Gaussian with
@@ -1735,6 +1821,115 @@ weight and a noisy contrast.
    print(pw.program.mde_pct_by_horizon()[8]) # detectable % lift after 8 weeks
    print(pw.power_for_effect(effect_pct=5.0, post_periods=8))  # invert: power
    print(pw.budget_for_iroas(2.0, post_periods=8))  # budget to detect an iROAS of 2
+
+Time-based MDE with few pairs
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The MDE above is infinite with five pairs or fewer at :math:`\alpha=0.05`,
+because the sign-flip test takes its evidence from the pairs' coins and five
+coins cannot make a result rare enough. Each point of the power analysis also
+carries a second MDE that takes its evidence from time,
+``MDEPoint.time_based``, and is finite at any number of pairs.
+
+The held-out window :math:`\mathcal B` holds many short stretches in which
+nothing was treated. Take every run of :math:`X` consecutive held-out periods,
+as long as the planned experiment, and treat it as an experiment with no
+effect. For pair :math:`p` and the run starting at period :math:`s`, with
+:math:`g_{p,t}` the gap between the pair's halves,
+
+.. math::
+
+   e_{p,s} = \frac{1}{X}\sum_{t=s}^{s+X-1} g_{p,t}
+             - \frac{1}{s-1}\sum_{t=1}^{s-1} g_{p,t}
+
+is how far the pair's plain difference-in-differences contrast lands from
+zero. Its mean square over the runs is the pair's noise at that horizon, and
+
+.. math::
+
+   v_p = w_p^2\,\overline{e_{p,s}^2},
+   \qquad
+   \mathrm{se} = \sqrt{\textstyle\sum_p v_p},
+   \qquad
+   \nu = \Big\lfloor \frac{|\mathcal B|}{X} \Big\rfloor
+         \frac{\big(\sum_p v_p\big)^2}{\sum_p v_p^2},
+   \qquad
+   \mathrm{MDE}_{\mathrm{time}}(X)
+     = \big(t_{\nu,1-\alpha/2}+t_{\nu,1-\beta}\big)\,\mathrm{se}.
+
+The runs are as long as the experiment, so correlation between neighbouring
+weeks is already in :math:`e_{p,s}` and no autocorrelation is estimated. The
+degrees of freedom :math:`\nu` count runs that do not overlap, summed over the
+pairs that carry the variance (the Welch-Satterthwaite approximation).
+
+After the experiment, ``results.effects.time_based`` compares the pairs'
+weighted contrast, the same one ``results.effects.randomization`` reports, with
+the same standard error on the same degrees of freedom, and gives a p-value and
+an interval per level.
+
+*Assumption (time-based results only).* Without the treatment, the gaps during
+the experiment would have moved about as much as they did over the held-out
+periods, and the pairs' gaps move independently given the coins.
+
+*Remark.* A shock that reaches both halves of a pair equally cancels. The
+assumption fails when a shock reaches one half and not the other and is larger
+than any in the held-out periods. The time-based test then rejects too often,
+as any method that forecasts from the pre-period does. The sign-flip test keeps
+its level, since the shock was as likely to fall on either half, though it loses
+power, and the estimate is off by the shock in both. PANGEO does not correct for
+it: on a treated market the shock cannot be told from the effect.
+
+Measured false-positive rates at a nominal 5%, and power at the reported MDE
+against a nominal 80%
+(``benchmarks/studies/supergeo/time_based.py``; simulated gaps, 1 to 10 pairs,
+52 or 104 pre-periods, experiments of 4 or 8 periods):
+
+==============================================  ===============  =============
+Simulated gaps                                  false positives  power
+==============================================  ===============  =============
+independent or correlated weeks (AR up to 0.9)  0.02 to 0.06     0.78 to 0.82
+unequal noise or weights, shared shocks         0.02 to 0.05     0.79 to 0.83
+slow drift                                      0.03 to 0.06     0.76 to 0.80
+experiment 1.5 times noisier than the past      0.06 to 0.19     0.71 to 0.74
+a 3 sd shock to one half of one pair            0.29 to 0.99     0.53 to 0.71
+==============================================  ===============  =============
+
+On two public panels with no treatment, PANGEO's own pairs of single markets
+gave, at 3, 5 and 10 pairs, false-positive rates of 0.04, 0.04 and 0.03 on
+weekly store sales with 52 weeks of history, and 0.04, 0.04 and 0.06 with 104.
+On GeoLift's daily panel they were 0.13, 0.14 and 0.22. Two of its markets fall
+to a small fraction of their usual level for part of the experiment dates, the
+shock the assumption rules out; without those two markets the rates were 0.02,
+0.03 and 0.05. The markets were left out after the failure was seen, so the
+last figures locate the cause and are not a remedy. The rates are averages over
+start dates: on the store panel single start dates reached 0.27.
+
+Reading it:
+
+- With enough pairs for the sign-flip test (six at :math:`\alpha=0.05`), that
+  test is the primary one, since it does not need the assumption. Choose the
+  primary test before the experiment; reporting whichever is significant
+  raises the false-positive rate of both.
+- The held-out window should hold at least two runs that do not overlap. With
+  one, the MDE is large and the test rejects less often than its level: at 52
+  pre-periods and a 12-period experiment, the MDE at three pairs was 5.0 standard
+  deviations of the estimate, against 3.1 for a 4-period one. ``frac_E`` sets the
+  window's length. Shorter than the experiment, it gives no number (``nan``).
+- A finite MDE is not a small one. On the store panel the median at three pairs
+  was a lift of about 13%.
+- The automatic choice of :math:`Q` and ``exclude_pairs="cv"`` read the
+  held-out window to choose among designs, so the noise measured there is the
+  chosen design's and can be flattered. A fixed ``max_supergeo_size`` without
+  ``"cv"`` keeps the window unread.
+
+.. code-block:: python
+
+   pt = res.power.program.points[2]          # one horizon
+   print(pt.mde_pct)                         # from the coins: inf at 5 pairs
+   print(pt.time_based.mde_pct)              # from the held-out weeks
+   print(pt.time_based.independent_windows)  # runs that do not overlap
+   # after the experiment, on a fit with post_col:
+   print(res.effects.time_based_summary())
 
 Trimmed Match power by simulation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2835,6 +3030,10 @@ Helper Modules
    :undoc-members:
 
 .. automodule:: mlsynth.utils.pangeo_helpers.power
+   :members:
+   :undoc-members:
+
+.. automodule:: mlsynth.utils.pangeo_helpers.time_based
    :members:
    :undoc-members:
 

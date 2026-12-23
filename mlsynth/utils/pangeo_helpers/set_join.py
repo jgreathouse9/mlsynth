@@ -34,11 +34,58 @@ the keep least values found; its bar, the keep-th held value, prunes like the li
 What the join returns is a superset: each union of a disjoint pair within the line, named by its place in the
 enumeration (:func:`.columns.column_index`, formed from the two sets' members by the combinatorial number system,
 :func:`_place`, so the masks can span any number of words). A group whose halves can be drawn several ways is met
-once for each split that passes, so the walk holds each place once, in a hash set of the places it has met (open
-addressing, linear probing, at least half the slots empty), and the limit counts groups, not the splits that reach
-them; the places are then put in enumeration order. Every one of them is then scored by the pass's own kernel, and
-kept, summed or ranked by the pass's own rule. So the join decides which
+once for each split that passes, so the walk keeps the places it has met and holds each once, and the limit counts
+groups, not the splits that reach them; the places are then put in enumeration order. Every one of them is then
+scored by the pass's own kernel, and kept, summed or ranked by the pass's own rule. So the join decides which
 groups are read, never a value: the root LP, its bound, the counts and the survivors are the pass's to the last bit.
+
+One bit a place. A place is its group's rank among the arm's groups: below their count, and shared by no two
+groups. An array with a bit for each place therefore answers whether a place was met by reading one word, with no
+slot to share, nothing to probe, and nothing to move when the buffers grow. The geometry keeps that array
+(:func:`_borrow`): allocated at the first walk, lent to one walk at a time, and clear between walks, a walk that
+ended clearing the words of the places it held and one that stopped past its limit the whole array. A walk that
+does not end (its report raised, it was interrupted) leaves bits set that nothing lists: the array is marked from
+the moment it is lent until its walk hands it back clear (:func:`_return`), and a marked array is never lent
+again. A caller whose
+walks are done gives it back (:meth:`Geometry.release`; the survivors' collection is a solve's last walk), so the
+pool and the search that follow do not carry it. It is kept
+where it is no larger than the hash set of a walk at its limit (:func:`_one_bit_fits`): at the default limit, arms
+of up to 476, 108 and 57 markets in halves of at most two, three and four (254 MB at 108 markets, 78 MB at 89,
+7 MB at 60). Timed against the walk with the low-bit hash set it replaced, the two interleaved on one core, a walk
+is level with it while it holds few groups (0.998 +/- 0.003 and 0.999 +/- 0.003 of its seconds at 5 and 54
+thousand groups held, 60 markets; 0.995 +/- 0.005 at 54 thousand, 89 markets, the caches emptied before each walk)
+and shorter as it holds more (0.951 +/- 0.010 at 0.57 million and 0.826 +/- 0.006 at 2.8 million, 60 markets;
+0.873 +/- 0.016 at 6.4 million, 89 markets): on a walk's recorded lookups replayed alone, the bits cost 0.25 s
+where a hash set cost 0.82 to 0.88 s (6.4 million held).
+
+The hash set. An arm with more places keeps the places a walk has met in a hash set (open addressing, linear
+probing, at least half the slots empty), as does a walk begun while another holds the geometry's bits, and one
+whose bit array cannot be allocated. The places a
+walk meets are not scattered: groups that share their first markets are consecutive in the enumeration, so they
+arrive as runs of consecutive integers, and once the groups of five and six markets are met those runs span many
+times the set's slots. A slot that keeps consecutive places in consecutive slots then sends runs a table size apart
+to one block of slots, and each lookup reads to the end of what they filled. :func:`_slot` mixes every bit of the
+place (two rounds of xor-shift and multiply, a last xor-shift) before cutting it to the table, which leaves a place
+where random slots would: on a simulated 89-market arm with market levels a factor of 7 apart and 60% of the groups
+within the line, a walk to its limit with the hash set read 30 million slots past the first for 49 million lookups,
+where low-bit slots read 69.5 billion and took about four times as long (89 to 110 s against 26 to 27 s, four runs
+each, back to back on one core; on a quieter machine the hash set's walk took 21 to 22 s and the same walk with
+one bit a place 13.6 to 13.8 s, three runs each). The mix gives up the low-bit slot's one advantage, that places
+near each other in the enumeration read slots near each other: where the low-bit slot did not pile up, the mixed
+one costs 0.07% and 0.70% more of a walk's seconds on a 120-market arm at 0.5 and 3.6 million groups held (2.9 +/-
+1.3 ms of 4.2 s and 58 +/- 21 ms of 8.2 s, the hash set's lookups replayed alone).
+
+What a walk reports. Asked to report, each tree pair's walk counts its work (:class:`TreeWalk`): the node pairs
+popped and those cut by their boxes, the set pairs compared, those within the line, the groups new and met before,
+and, for a hash set, the slots its lookups read past their first. With ``verbose``, :func:`collect` logs one line a
+tree pair as its walk ends and one line with its answer (CLAUDE.md invariant 10); silent, it emits nothing and its
+walks keep no counts (:func:`_join`). The counts show what a threshold costs: at one every group passes, on a
+30-market arm, the boxes cut no node pair and nine set pairs in ten reach a group met before.
+
+The limit. A walk learns that its collection is past :data:`JOIN_LIMIT` only by holding that many groups: it stops
+at the first group over (:func:`_join`), and the pass then answers. Where a count the streamed path already holds
+shows the collection past the limit, no walk starts (:func:`.streamed._past_limit`). The streamed path's cutoff
+gives its walk a limit of its own, a little past the column cap (:func:`.streamed.cutoff_for`).
 
 The margin. The join must not lose a group the pass keeps, so its line carries a margin that covers every rounding
 between the panel and its comparison (CLAUDE.md invariant 9), bounded from the magnitudes of the data before they
@@ -65,13 +112,16 @@ cost is the largest pair's whenever the margin separates the two (:func:`largest
 
 Where it applies (:func:`applies`): ``ss_res`` with no period weights, covariates, unit weights other than one,
 borders or spend gap, and rows with at least one principal direction. Elsewhere, and where a join would hold more
-than :data:`JOIN_LIMIT` groups, the pass runs.
+than its limit of groups (:data:`JOIN_LIMIT` unless the caller gives another), the pass runs.
 """
 from __future__ import annotations
 
+import logging
 import math
+import threading
+import time
 from itertools import combinations
-from typing import Optional
+from typing import Callable, NamedTuple, Optional, Tuple
 
 import numpy as np
 
@@ -91,12 +141,34 @@ CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.set_join"
 _CACHE = __name__ == CANONICAL_NAME
 
 #: The most groups one join holds before the pass takes its work back. Each held group costs three 64-bit integers
-#: in the buffers and two to four slots of the hash set (the buffers double as they fill, the set is twice their
-#: size), at most 80 bytes, so a join at the limit holds under 1.4 GB.
+#: in the buffers (they double as they fill) and, for the places met, two to four slots of the hash set (the set is
+#: twice the buffers' size) or the arm's bit array, used only where it is no larger (:data:`SET_BITS`): at most 80
+#: bytes a group, so a join at the limit holds under 1.4 GB. The cutoff's join has a limit of its own
+#: (:func:`.streamed.cutoff_for`).
 JOIN_LIMIT = 1 << 24
+#: The bits of a hash set a walk spends on each group it holds at its limit, at the least: two slots of 64, the set
+#: being twice the buffers' size. An arm with at most this many places for each group of the limit keeps one bit a
+#: place in the set's stead (:func:`_one_bit_fits`), so the bit array is never the larger of the two.
+SET_BITS = 128
 #: The groups a join's first buffers hold (rounded up to a power of two); they double, within the walk, as it finds
 #: more.
 FIRST_CAP = 1 << 16
+#: What a tree pair's walk counts (:func:`_join`), in the order of its work array.
+WORK = ("node_pairs", "cut", "compared", "within", "repeats", "probes")
+
+logger = logging.getLogger(__name__)
+
+
+def _ensure_handler() -> None:
+    """With ``verbose`` on and no handler anywhere on the logger's path, a stderr handler on this module's logger, so
+    the log appears without logging set up (CLAUDE.md invariant 10)."""
+    if logger.level == logging.NOTSET or logger.level > logging.INFO:
+        logger.setLevel(logging.INFO)
+    if not logger.hasHandlers():  # pragma: no cover - pytest's caplog installs a handler
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(message)s"))
+        logger.addHandler(h)
+
 
 _U = 2.0 ** -53
 #: Every bound quantity below is a sum, product or square root of at most 1e9 nonnegative doubles along any one chain,
@@ -232,7 +304,14 @@ class Geometry:
 
     ``sets`` is the :class:`.side_means.SetGeometry`; ``P``, ``masks`` and ``mem`` its coordinates, masks and members
     in tree order; ``bounds`` the :class:`Bounds`; ``pair_max`` the largest computed cost of a pair and
-    ``cmax_bound`` an upper bound on the computed cost of any larger group (:func:`largest_cost`)."""
+    ``cmax_bound`` an upper bound on the computed cost of any larger group (:func:`largest_cost`); ``places`` the
+    arm's groups of 2 to 2Q markets, the length of the enumeration a place indexes.
+
+    The geometry also keeps the walks' bit array (:func:`_borrow`): one bit a place, allocated at the first walk
+    that uses it, every bit clear between walks, lent to one walk at a time, and given up on :meth:`release`.
+    ``_lent`` marks the array from the moment a walk is lent it until that walk hands it back clear
+    (:func:`_return`); an array still marked is never lent again. The array is scratch space, not content: a
+    pickled or copied geometry starts without it."""
 
     def __init__(self, n, Q, sets, bounds, pair_max, cmax_bound):
         self.n, self.Q, self.sets, self.bounds = int(n), int(Q), sets, bounds
@@ -240,6 +319,27 @@ class Geometry:
         self.binom = _binom(self.n, 2 * self.Q)
         self.pair_max, self.cmax_bound = float(pair_max), float(cmax_bound)
         self.depth = int(sets.depth)
+        self.places = sum(math.comb(self.n, k) for k in range(2, min(2 * self.Q, self.n) + 1))
+        self._bits: Optional[np.ndarray] = None
+        self._walking = threading.Lock()
+        self._lent = False
+
+    def __getstate__(self):
+        state = dict(self.__dict__)
+        state["_bits"] = None
+        del state["_walking"]
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._walking = threading.Lock()
+
+    def release(self) -> None:
+        """Lets go of the walks' bit array, for a caller whose walks are done: its memory (78 MB on an 89-market
+        arm in halves of three, at most 268 MB at the default limit) goes back, and the next walk to borrow
+        allocates a new one. A walk that holds the array keeps it to its end: the geometry forgets the array, the
+        walk does not."""
+        self._bits = None
 
     def weights(self, pi):
         """Each set's weight pi(S) in tree order, each node's largest, and each leaf's sets by weight, largest
@@ -403,11 +503,26 @@ def _place(buf, m, n, binom):
 
 @njit(cache=_CACHE, inline="always")
 def _slot(key, mask):
-    """The first slot of a place in a hash set of mask + 1 slots: its bits folded onto the low ones (xor and shift,
-    which keep every intermediate below the place), so places that share their low bits start apart."""
-    h = key ^ (key >> 31)
-    h = h ^ (h >> 15)
-    return h & mask
+    """The first slot of a place in a hash set of mask + 1 slots: the low bits of the place after two rounds of
+    xor-shift and multiply and a last xor-shift (the constants of :func:`.vtree._hash`).
+
+    The places a walk holds are not scattered. Groups that share their first markets are consecutive in the
+    enumeration, so they arrive in runs of consecutive integers, and the groups of five and six markets fill
+    stretches of the enumeration many times the set's size. A slot that kept consecutive places in consecutive
+    slots (the place's high bits folded onto its low ones) is a perfect hash while every place is below the set's
+    size, and fails once they are not: runs a table size apart land in the same block of slots, and each lookup
+    reads on to the end of what they filled. Two such runs, a quarter of the slots each, left a place an eighth of
+    the table from its first slot on average (16,384 slots at 2^17), where random slots leave it 0.5 and this mix
+    0.49; on a 30-market arm with every group within the line a lookup read 988 slots past its first, 0.49 with
+    this one. The tests hold the slot to what random slots give, on runs of consecutive places in any arrangement.
+
+    Every operation wraps modulo 2^64, in the Python body as in the compiled one: ``np.multiply`` on unsigned
+    scalars wraps without the warning their ``*`` raises."""
+    h = np.uint64(key)
+    h = np.multiply(h ^ (h >> np.uint64(30)), np.uint64(0xBF58476D1CE4E5B9))
+    h = np.multiply(h ^ (h >> np.uint64(27)), np.uint64(0x94D049BB133111EB))
+    h = h ^ (h >> np.uint64(31))
+    return np.int64(h & np.uint64(mask))
 
 
 @njit(cache=_CACHE)
@@ -432,16 +547,56 @@ def _grow(a):
 
 
 @njit(cache=_CACHE)
+def _clear(bits, places):
+    """Clears the word of each of ``places`` in the bit array: every bit a walk set, given the places it held."""
+    for i in range(places.size):
+        bits[places[i] >> 6] = 0
+
+
+@njit(cache=_CACHE, inline="always")
+def _tally(work, npairs, ncut, ncmp, nin, nrep, npr):
+    """Adds a walk's counts to its work array, in :data:`WORK`'s order: both of :func:`_join`'s returns report
+    through it when the walk was given one."""
+    work[0] += npairs
+    work[1] += ncut
+    work[2] += ncmp
+    work[3] += nin
+    work[4] += nrep
+    work[5] += npr
+
+
+@njit(cache=_CACHE)
 def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra, rb, th, marg, oi, op, oq, tab,
-          nout, limit, stack):
+          bits, nout, limit, stack, work):
     """The disjoint set pairs (p in tree ra, q in tree rb, p before q when ra == rb) with computed distance at most
     th + W[p] + marg + W[q]: each union's place, the first time the walk meets it, appended to ``oi`` from ``nout``
-    with the pair in ``op``, ``oq``, and entered in the hash set ``tab`` (twice the buffers' size, so at least half
-    its slots are empty). Full buffers double, and the set with them. Returns ``(nout, oi, op, oq, tab)``, with
-    ``nout`` = ``limit + 1`` as soon as one more union than the limit is met. ``stack`` bounds the walk: each step
-    pops one node pair and pushes at most three, descending one level of one tree, so at most 4 depth + 3 are
-    pending."""
+    with the pair in ``op``, ``oq``. Full buffers double. Returns ``(nout, oi, op, oq, tab)``, with ``nout`` =
+    ``limit + 1`` as soon as one more union than the limit is met. ``stack`` bounds the walk: each step pops one
+    node pair and pushes at most three, descending one level of one tree, so at most 4 depth + 3 are pending.
+
+    The places met are kept in one of two ways, and the caller hands the walk one and None for the other. ``bits``
+    is the arm's bit array, a bit for each place: a place is its group's rank in the enumeration, so no two groups
+    share a bit, a lookup reads one word and nothing is ever moved. ``tab`` is a hash set of the places (twice the
+    buffers' size, so at least half its slots are empty; it doubles with them), for arms whose places are too many
+    for a bit each (:func:`_one_bit_fits`). The kernel compiled for each has only its own code: numba decides the
+    tests on ``bits`` when it compiles the call.
+
+    The walk adds what it did to ``work`` (:data:`WORK`): the node pairs it popped and those cut by their boxes,
+    the set pairs whose distance it began, those within the line, those whose union it had met before, and the
+    slots its hash set's lookups read past their first, the placing after a growth included (none with ``bits``).
+    With ``work`` None it keeps no counts, and the kernel compiled for that call has none in it: numba decides the
+    two tests on ``work`` when it compiles the call, and the counters, then read by nothing, are removed. The
+    counts cost time where a walk is short: on a 60-market arm at its root's duals, walks of 0.2 and 0.5 s (54 and
+    570 thousand groups) took 1.01 to 1.02 of their seconds with the counts kept and 1.00 to 1.01 without, over
+    runs of 200 to 300 rounds, each paired in one process with the kernel as it was before it counted (a second
+    compiled copy of that kernel read 0.99 to 1.00 of the first)."""
     d = P.shape[1]
+    npairs = 0
+    ncut = 0
+    ncmp = 0
+    nin = 0
+    nrep = 0
+    npr = 0
     buf = np.empty(2 * mem.shape[1], np.int64)
     s1 = np.empty(stack, np.int64)
     s2 = np.empty(stack, np.int64)
@@ -455,7 +610,9 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
         a = s1[top]
         b = s2[top]
         same = sf[top]
+        npairs += 1
         if _boxgap(lo, hi, a, b, r) > th + Wn[a] + Wn[b] + marg:
+            ncut += 1
             continue
         la = left[a] < 0
         lb = left[b] < 0
@@ -474,6 +631,7 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
                         break
                     if _overlap(masks, p, q):
                         continue
+                    ncmp += 1
                     s = 0.0
                     c = 0
                     while c < d:
@@ -483,25 +641,41 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
                         if s > bound:
                             break
                     if s <= bound:
+                        nin += 1
                         pl = _place(buf, _merge(mem, p, q, buf), n, binom)
-                        mask = tab.size - 1
-                        h = _slot(pl, mask)
-                        while tab[h] >= 0 and tab[h] != pl:
-                            h = (h + 1) & mask
-                        if tab[h] == pl:             # met before, through another split
+                        if bits is not None:
+                            word = pl >> 6
+                            bit = np.uint64(1) << np.uint64(pl & 63)
+                            met = (bits[word] & bit) != 0
+                        else:
+                            mask = tab.size - 1
+                            h = _slot(pl, mask)
+                            while tab[h] >= 0 and tab[h] != pl:
+                                h = (h + 1) & mask
+                                npr += 1
+                            met = tab[h] == pl
+                        if met:                      # met before, through another split
+                            nrep += 1
                             continue
                         if nout == limit:
+                            if work is not None:
+                                _tally(work, npairs, ncut, ncmp, nin, nrep, npr)
                             return limit + 1, oi, op, oq, tab
                         if nout == oi.size:
                             oi = _grow(oi)
                             op = _grow(op)
                             oq = _grow(oq)
-                            tab = _rehash(oi, nout, 2 * oi.size)
-                            mask = tab.size - 1
-                            h = _slot(pl, mask)
-                            while tab[h] >= 0:
-                                h = (h + 1) & mask
-                        tab[h] = pl
+                            if bits is None:
+                                tab = _rehash(oi, nout, 2 * oi.size)
+                                mask = tab.size - 1
+                                h = _slot(pl, mask)
+                                while tab[h] >= 0:
+                                    h = (h + 1) & mask
+                                    npr += 1
+                        if bits is not None:
+                            bits[word] |= bit
+                        else:
+                            tab[h] = pl
                         oi[nout] = pl
                         op[nout] = p
                         oq[nout] = q
@@ -521,6 +695,8 @@ def _join(P, W, Wn, od, masks, mem, binom, n, lo, hi, ns, ne, left, right, r, ra
             s1[top], s2[top], sf[top] = a, left[b], False
             s1[top + 1], s2[top + 1], sf[top + 1] = a, right[b], False
             top += 2
+    if work is not None:
+        _tally(work, npairs, ncut, ncmp, nin, nrep, npr)
     return nout, oi, op, oq, tab
 
 
@@ -664,28 +840,155 @@ def _stack(geo: Geometry) -> int:
     return 4 * geo.depth + 8
 
 
-def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int):
+class TreeWalk(NamedTuple):
+    """One tree pair's walk, as :func:`_join_all` reports it when the walk ends: ``sizes``, the markets in a set of
+    each tree; the kernel's counts (:data:`WORK`); ``new``, the groups it found that no walk before it had;
+    ``held``, the groups held after it; ``stopped``, whether it met one group more than the limit; and its
+    ``seconds``. A set pair within the line is new, met before, or (once, where the walk stopped) the one that did
+    not fit: ``within == new + repeats + stopped``. ``probes`` is None for a walk that kept one bit a place, which
+    has no slots to read."""
+
+    sizes: Tuple[int, int]
+    node_pairs: int
+    cut: int
+    compared: int
+    within: int
+    repeats: int
+    probes: Optional[int]
+    new: int
+    held: int
+    stopped: bool
+    seconds: float
+
+
+def _walk_line(w: TreeWalk) -> str:
+    """The log line of one tree pair's walk."""
+    kept = "one bit a place" if w.probes is None else f"{w.probes} slots read past the first"
+    return (f"set join: sets of {w.sizes[0]} and {w.sizes[1]} markets, {w.node_pairs} node pairs, {w.cut} cut by "
+            f"their boxes, {w.compared} set pairs compared, {w.within} within the line, {w.new} groups new, "
+            f"{w.repeats} met before, {kept}, {w.held} held"
+            f"{', stopped past its limit' if w.stopped else ''}, {w.seconds:.2f} s")
+
+
+def _first_cap() -> int:
+    """The first buffers' size: :data:`FIRST_CAP` rounded up to a power of two."""
+    return 1 << max(int(FIRST_CAP) - 1, 0).bit_length()
+
+
+def _one_bit_fits(places: int, limit: int) -> bool:
+    """Whether a bit for each of an arm's ``places`` takes no more memory than the hash set of a walk that holds
+    ``limit`` groups: that set has two 64-bit slots a group at the least (:data:`SET_BITS`), and never fewer than
+    twice the first buffers. At the default limit the bit array is then at most 268 MB (2^28 bytes, that set's own
+    size), which covers arms of up to 476, 108 and 57 markets in halves of at most two, three and four. The rule
+    also bounds the one thing a bit walk does that is not counted in groups, zeroing the array after a walk that
+    stopped: the array has no more words than that hash set has slots, each of which the set's walk had to write
+    empty before using."""
+    return places <= SET_BITS * max(int(limit), _first_cap())
+
+
+def _borrow(geo: Geometry, limit: int) -> Optional[np.ndarray]:
+    """The arm's bit array for one walk, every bit clear, or None for a walk that keeps a hash set: where a bit a
+    place does not fit (:func:`_one_bit_fits`), while another walk on this geometry holds the array, or where the
+    array cannot be allocated (``MemoryError``; a hash set grows with the groups a walk holds, so the walk can
+    still answer). The array is allocated at the first walk that borrows it and kept for the next (CLAUDE.md
+    invariant 12): zeroed memory is paid for once, where a new array for each walk cost 15 ms of a 0.34 s walk on
+    an 89-market arm (78 MB).
+
+    The array is marked (``geo._lent``) before its walk can set a bit, and only :func:`_return`, after a walk that
+    left every bit clear, takes the mark off. Bits set therefore imply the mark, whatever stops a walk and
+    wherever: an array found marked here was left by a walk that did not hand it back clear, and the geometry lets
+    go of it before the next one is made, so the two are never held together. The borrower gets the array read or
+    made here, not what the geometry holds a moment later: a release from another thread in between leaves this
+    walk its array. The lock taken here goes back with the array (:func:`_return`), or at once where none is
+    lent."""
+    if not _one_bit_fits(geo.places, limit) or not geo._walking.acquire(blocking=False):
+        return None
+    try:
+        bits = geo._bits
+        if bits is None or geo._lent:
+            geo._bits = None
+            bits = geo._bits = np.zeros((geo.places + 63) >> 6, np.uint64)
+        geo._lent = True
+        return bits
+    except BaseException as error:
+        geo._walking.release()
+        if isinstance(error, MemoryError):
+            return None
+        raise
+
+
+def _return(geo: Geometry, clear: bool) -> None:
+    """Hands back the array :func:`_borrow` lent, and the lock taken with it. ``clear`` says the walk ended with
+    every bit clear again: the mark comes off, and the array stays for the next walk. Otherwise the walk did not
+    end (its report raised, it was interrupted, memory ran out) and bits are set that nothing lists: the geometry
+    lets go of the array, and the mark stays on, so that array is not lent again even where this call is itself
+    interrupted."""
+    if clear:
+        geo._lent = False
+    else:
+        geo._bits = None
+    geo._walking.release()
+
+
+def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
+              report: Optional[Callable[[TreeWalk], None]] = None):
     """Every union of a disjoint set pair within the line, once, in enumeration order: (places, rows), or None when
     the unions number more than ``limit``. One walk of each tree pair: the buffers grow within it (:func:`_join`),
-    and it stops at the first union past the limit."""
-    s = geo.sets
+    and it stops at the first union past the limit. ``report`` is called with each tree pair's :class:`TreeWalk` as
+    its walk ends, the one that stopped included; with no report a walk keeps no counts (:func:`_join`).
+
+    The walk borrows the geometry's bit array where a bit a place fits (:func:`_borrow`) and hands it back as it
+    ends (:func:`_return`): clear after a walk that returned, with groups or stopped past its limit; let go of
+    after one that did not return, and the next walk then allocates one. An interruption between two of these
+    steps can at worst leave the lock taken, after which every walk on the geometry keeps a hash set: on no path
+    is an array lent with a bit set."""
     limit = max(int(limit), 0)
-    cap = 1 << max(int(FIRST_CAP) - 1, 0).bit_length()
+    bits = _borrow(geo, limit)
+    clear = False
+    try:
+        got = _walk(geo, W, Wn, od, th, marg, limit, report, bits)
+        clear = True
+        return got
+    finally:
+        if bits is not None:
+            _return(geo, clear)
+
+
+def _walk(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
+          report: Optional[Callable[[TreeWalk], None]], bits: Optional[np.ndarray]):
+    """:func:`_join_all`'s walks, with ``bits`` the borrowed bit array (returned clear) or None for a hash set."""
+    s = geo.sets
+    cap = _first_cap()
     oi = np.empty(cap, np.int64)
     op = np.empty(cap, np.int64)
     oq = np.empty(cap, np.int64)
-    tab = np.full(2 * cap, -1, np.int64)
+    tab = None if bits is not None else np.full(2 * cap, -1, np.int64)
     nout = 0
     for a in range(s.roots.size):
         for b in range(a, s.roots.size):
+            work = np.zeros(len(WORK), np.int64) if report is not None else None
+            before, t0 = nout, time.perf_counter()
             nout, oi, op, oq, tab = _join(geo.P, W, Wn, od, geo.masks, geo.mem, geo.binom, geo.n, s.lo, s.hi, s.ns,
                                           s.ne, s.left, s.right, s.r, s.roots[a], s.roots[b], float(th), float(marg),
-                                          oi, op, oq, tab, nout, limit, _stack(geo))
+                                          oi, op, oq, tab, bits, nout, limit, _stack(geo), work)
+            if report is not None:
+                held = min(int(nout), limit)
+                sizes = tuple(int(np.count_nonzero(geo.mem[s.ns[s.roots[t]]] >= 0)) for t in (a, b))
+                counts = [int(x) for x in work]
+                if bits is not None:
+                    counts[WORK.index("probes")] = None
+                report(TreeWalk(sizes, *counts, held - int(before), held, bool(nout > limit),
+                                time.perf_counter() - t0))
             if nout > limit:
+                if bits is not None:
+                    bits.fill(0)
                 return None
     o = np.argsort(oi[:nout], kind="stable")
+    places = oi[:nout][o]
+    if bits is not None:
+        _clear(bits, places)
     width = max(min(2 * geo.Q, geo.n), 1)
-    return oi[:nout][o], _rows(geo.mem, op[:nout][o], oq[:nout][o], width)
+    return places, _rows(geo.mem, op[:nout][o], oq[:nout][o], width)
 
 
 def _rigorous_rc(R, lo, pi, sigma, gwidth):
@@ -699,30 +1002,51 @@ def _rigorous_rc(R, lo, pi, sigma, gwidth):
     return rc - 2.0 * gwidth * (mag + np.abs(rc))
 
 
-def collect(geo: Geometry, scorer, pi, sigma: float, thr: float, limit: Optional[int] = None):
+def collect(geo: Geometry, scorer, pi, sigma: float, thr: float, limit: Optional[int] = None,
+            verbose: bool = False):
     """The groups whose rigorous reduced cost at ``pi``, ``sigma`` is at most ``thr``, as the pass's collection
     returns them (:func:`.streamed.survivors`): ``(members int32, cost, lo, up, side, full rows, reduced costs)`` in
-    enumeration order; None past ``limit`` (:data:`JOIN_LIMIT` when None) groups."""
+    enumeration order; None past ``limit`` (:data:`JOIN_LIMIT` when None) groups.
+
+    ``verbose`` (off by default, when nothing is emitted) logs through this module's logger, at INFO, one line a
+    tree pair as its walk ends (:func:`_walk_line`: the node pairs popped and cut, the set pairs compared and within
+    the line, the groups new and met before, what kept the places met (one bit a place, or a hash set and the
+    slots its lookups read past their first), the groups held, the seconds), then one line with the answer: the
+    groups kept, or that the walk stopped past its limit and the pass answers."""
     limit = JOIN_LIMIT if limit is None else int(limit)
     pi = np.asarray(pi, dtype=float)
     W, Wn, od = geo.weights(pi)
     th = float(thr) + float(sigma)
     marg = geo.bounds.collect(float(thr), float(sigma), pi, scorer.gwidth)
-    got = _join_all(geo, W, Wn, od, th, marg, limit)
+    report = None
+    if verbose:
+        _ensure_handler()
+        t0 = time.perf_counter()
+
+        def report(w: TreeWalk) -> None:
+            logger.info(_walk_line(w))
+    got = _join_all(geo, W, Wn, od, th, marg, limit, report)
     if got is None:
+        if verbose:
+            logger.info("set join: more than %d groups within the line at threshold %.10g: the pass answers, %.2f s",
+                        limit, float(thr), time.perf_counter() - t0)
         return None
     full, R = got
     cost, lo, up, side = scorer.score_rows(R)
     rc = _rigorous_rc(R, lo, pi, sigma, scorer.gwidth)
     keep = rc <= thr
+    if verbose:
+        logger.info("set join: %d groups at or below threshold %.10g, %.2f s", int(np.count_nonzero(keep)),
+                    float(thr), time.perf_counter() - t0)
     return (np.ascontiguousarray(R[keep], dtype=np.int32), cost[keep], lo[keep], up[keep],
             side[keep].astype(np.int32), full[keep], rc[keep])
 
 
-def bound_terms(geo: Geometry, scorer, pi, sigma: float, limit: Optional[int] = None):
+def bound_terms(geo: Geometry, scorer, pi, sigma: float, limit: Optional[int] = None, verbose: bool = False):
     """The bound pass's sums (``(s2, sabs)``: the negative rigorous reduced costs and their magnitudes, summed in
-    enumeration order, as the pass sums them), or None past ``limit``."""
-    got = collect(geo, scorer, pi, sigma, 0.0, limit)
+    enumeration order, as the pass sums them), or None past ``limit``. ``verbose`` logs the collection's walk
+    (:func:`collect`)."""
+    got = collect(geo, scorer, pi, sigma, 0.0, limit, verbose)
     if got is None:
         return None
     return _neg_sums(got[6])

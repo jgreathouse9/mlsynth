@@ -1,4 +1,4 @@
-"""A persistent simplex for cover linear programs that grow by columns and by rows.
+"""A persistent simplex for cover linear programs whose columns are added and whose rows come and go.
 
 The programs are
 
@@ -15,8 +15,9 @@ branched on.
 
 :class:`CoverLP` holds one such program and one basis across those solves. Its matrix lives in the engine's own
 arrays (a fixed-width member list, a count coefficient and a dense block of side coefficients for each column,
-grown by doubling), so a change to the program is an append and a solve starts from the basis the last one ended
-at. Two iterations run over that one state, each where its feasibility survives the change:
+grown by doubling), so a change to the program is an append, or for a deleted row a closing up, and a solve starts
+from the basis the last one ended at. Two iterations run over that one state, each where its feasibility survives
+the change:
 
 * The primal simplex after columns are added. The old basis stays primal feasible with the new columns nonbasic
   at zero (Pan, Linear Programming Computation, 2nd ed., Springer 2023, section 7.3.2, p. 180), so the bounded
@@ -42,6 +43,17 @@ at. Two iterations run over that one state, each where its feasibility survives 
   and the primal iteration finishes from that basis, which is primal feasible. And that module's pivot element
   test, which compares the pivot as its row solve and as its column solve give it, has nothing to compare here:
   with the inverse held explicitly both are the same row of the same matrix, summed in the same order.
+  The dual iteration's passes over the columns (the reduced costs when it starts or refactors, and at each step
+  the bound, the pivot row and the update) run over the live columns only, those whose bounds are not both zero.
+  A column fixed at zero adds a zero to the bound, cannot enter and cannot change bound, so leaving it out moves
+  no number; a branch and bound that has fixed most of its columns at zero then pays, at each step, for the
+  columns that are left. The live columns are held as maximal runs of consecutive columns, read from the bounds
+  when the dual iteration first runs in a solve, and a run's two ends are unsigned integers. A pass then indexes
+  every array by a loop variable that cannot be negative, as a pass over every column does. Numba adjusts a
+  signed index it cannot show to be non-negative at each array access (``numba.np.arrayobj.fix_integer_index``,
+  numba 0.68.1), which a column number read from a list is: a dual solve of 1,089 columns with none fixed, 49
+  steps from the slack basis, took 1.19 times as long over a list of the live columns and 1.00 times over runs
+  (the medians of 40 rounds of 15 solves, one process, one thread).
 
 Degeneracy in the primal iteration is met by Bland's smallest-index choices, used only while steps leave the
 objective where it was: after ``STALL_AFTER`` such steps in a row and until a step moves it (Dantzig and Thapa,
@@ -67,7 +79,9 @@ under another, and ended at different multipliers of the same value. The loops g
 kernel and compiled for a generic CPU, which the tests check in fresh processes. Rows are appended by bordering
 the inverse: with ``a_B``
 the new row's coefficients on the basic variables, the inverse of the bordered basis has ``a_B B^-1`` as its new
-row and ``-1`` on the diagonal, the elimination that produces tableau (7.10). Between refactorizations the
+row and ``-1`` on the diagonal, the elimination that produces tableau (7.10). A row whose logical is basic is
+deleted by the same step undone (:meth:`CoverLP.delete_rows`): the inverse loses that logical's row and the row's
+column, and no entry is recomputed. Between refactorizations the
 basic values, the multipliers and (in the dual iteration) the reduced costs are carried by recurrences, so
 before either iteration declares an optimum it checks them against the program itself, without the inverse: the
 rows of ``A x - s = 0``, zero reduced costs on the basic variables, and the signs of the nonbasic reduced costs.
@@ -155,7 +169,7 @@ TRACE_COLS = 12
 _OPTIMAL, _LIMIT, _INFEASIBLE, _CUTOFF, _TRACE, _SWITCH, _TROUBLE, _UNPROVEN = 0, 1, 2, 3, 4, 5, 6, 7
 # Slots of the integer state.
 (I_MODE, I_ENTRY, I_PIT, I_DIT, I_SINCE, I_REFAC, I_NCAND, I_DEGEN, I_PBLAND, I_STAGE, I_DBLAND, I_LASTRISE, I_TN,
- I_SWITCH, I_LIMIT, I_EVERY, I_STALL, I_K, I_USECUT, I_FULL, _NI) = range(21)
+ I_SWITCH, I_LIMIT, I_EVERY, I_STALL, I_K, I_USECUT, I_FULL, I_NLIVE, I_SCAN, I_NRUN, _NI) = range(24)
 # Slots of the float state and of the parameters.
 F_OBJ, F_BEST, _NF = range(3)
 (P_PTOL, P_PREL, P_DTOL, P_DREL, P_PIV, P_TIE, P_DEGEN, P_PABS, P_PRELC, P_MARGIN, P_CMAX, P_COLNORM, P_CUTOFF,
@@ -168,31 +182,44 @@ _INF = np.inf
 # the n cover rows, then the count row n, then the side rows n + 1 + t. The form is A x - s = 0 with the row
 # activities s as logical variables boxed by the row bounds, so the logical of row i has column -e_i and reduced
 # cost y_i. A status is 0 (nonbasic at lower), 1 (nonbasic at upper) or 2 (basic).
+#
+# Every kernel is compiled for one signature, which the tests count in a fresh process. Numba compiles a kernel
+# again for each new type an argument arrives with, and a Python constant has a type of its own there
+# (``Literal[int](0)``, ``Literal[bool](True)``), which a variable that starts as a constant carries into the first
+# typing of a call. So no argument of a kernel is a constant or a variable that starts as one: those values are
+# written ``np.int64(...)`` and ``np.bool_(...)``. A column number is passed signed for the same reason, by the
+# dual passes too, whose loop variables are unsigned. What a second copy costs is the first solve of a process
+# with an empty cache, which waits for every copy to compile: 0.64 s for two copies of ``_consistent`` (a flag
+# passed as ``True`` and as ``False``) against 0.34 s for one, 0.23 s for three copies of ``_sift_down`` against
+# 0.08 s, and 0.19 s for two of ``_pivot_inverse`` against 0.09 s (the least of 12 rounds, the two forms compiled
+# back to back in each, numba 0.68.1, one thread).
 
 
 @njit(cache=_CACHE)
 def _dot(mem, cnt, side, n, nside, width, j, v):  # pragma: no cover - compiled; checked through the engine tests
-    s = cnt[j] * v[n]
+    ju = np.uint64(j)                                      # a column, never negative: indexed with no adjustment
+    s = cnt[ju] * v[n]
     for t in range(width):
-        i = mem[j, t]
+        i = mem[ju, t]
         if i < 0:
             break
         s += v[i]
     for t in range(nside):
-        s += side[j, t] * v[n + 1 + t]
+        s += side[ju, t] * v[n + 1 + t]
     return s
 
 
 @njit(cache=_CACHE)
 def _axpy_col(mem, cnt, side, n, nside, width, j, w, out):  # pragma: no cover - compiled; checked through tests
-    out[n] += w * cnt[j]
+    ju = np.uint64(j)                                      # as in _dot
+    out[n] += w * cnt[ju]
     for t in range(width):
-        i = mem[j, t]
+        i = mem[ju, t]
         if i < 0:
             break
         out[i] += w
     for t in range(nside):
-        out[n + 1 + t] += w * side[j, t]
+        out[n + 1 + t] += w * side[ju, t]
 
 
 @njit(cache=_CACHE)
@@ -409,14 +436,78 @@ def _boxmin(lo, up, d, tol):  # pragma: no cover - compiled; checked through the
 
 
 @njit(cache=_CACHE)
-def _lagrangian(mem, cnt, side, n, nside, width, ncols, cost, clo, cup, rlo, rup,
-                y):  # pragma: no cover - compiled; checked through the engine tests
-    s = 0.0
+def _live_runs(ncols, clo, cup, runs):  # pragma: no cover - compiled; checked through the engine tests
+    """The live columns, those whose bounds are not both zero, as maximal runs of consecutive columns, in order:
+    run ``k`` is the columns from ``runs[k, 0]`` up to and not including ``runs[k, 1]``. Returns the number of runs
+    and the number of live columns. A column fixed at zero is in no run: its term ``min(l d, u d)`` of the bound
+    is zero whatever its reduced cost ``d``, its value is zero whatever its status, and with ``l = u`` it is no
+    candidate to enter or to change bound. ``runs`` needs a row for every second column and one more, and is
+    unsigned (see the module docstring)."""
+    nr = 0
+    nl = 0
+    inside = False
     for j in range(ncols):
-        s += _boxmin(clo[j], cup[j], cost[j] - _dot(mem, cnt, side, n, nside, width, j, y), 0.0)
+        if clo[j] != 0.0 or cup[j] != 0.0:
+            if not inside:
+                runs[nr, 0] = j
+                inside = True
+            nl += 1
+        elif inside:
+            runs[nr, 1] = j
+            nr += 1
+            inside = False
+    if inside:
+        runs[nr, 1] = ncols
+        nr += 1
+    return nr, nl
+
+
+@njit(cache=_CACHE)
+def _lagrangian(mem, cnt, side, n, nside, width, ncols, runs, nruns, cost, clo, cup, rlo, rup,
+                y):  # pragma: no cover - compiled; checked through the engine tests
+    """The multipliers a solve returns and the bound ``L(y)`` of the module docstring they give.
+
+    First, in the caller's ``y``, a multiplier that is negative on a row with no upper bound, or positive on a row
+    with no lower bound, is set to zero. The term of such a row is unbounded below, and a solve stops with one
+    inside its dual tolerance, so without this the bound would be minus infinity.
+
+    Then the bound, its column terms summed over the first ``nruns`` runs of ``runs``. A negative ``nruns`` says
+    the bounds were not read into runs (no dual iteration ran in the solve): the one run of every column is
+    written to ``runs`` and summed. With no run the sum has no column term, which is how the solve of an
+    infeasible program, whose bound is infinite, calls this for its multipliers alone. The sum starts at a
+    positive zero and a column fixed at zero adds a zero of either sign, so it is the same float over the live
+    runs and over every column."""
+    for i in range(y.shape[0]):
+        if (rup[i] == _INF and y[i] < 0.0) or (rlo[i] == -_INF and y[i] > 0.0):
+            y[i] = 0.0
+    if nruns < 0:
+        runs[0, 0] = 0
+        runs[0, 1] = ncols
+        nruns = 1
+    s = 0.0
+    for blk in range(nruns):
+        for ju in range(runs[blk, 0], runs[blk, 1]):
+            s += _boxmin(clo[ju], cup[ju], cost[ju] - _dot(mem, cnt, side, n, nside, width, np.int64(ju), y), 0.0)
     for i in range(y.shape[0]):
         s += _boxmin(rlo[i], rup[i], y[i], 0.0)
     return s
+
+
+@njit(cache=_CACHE)
+def _close_side(side, ncols, nside, keep):  # pragma: no cover - compiled; checked through the engine tests
+    """Move each column's coefficients on the side rows ``keep`` marks to the front, in order, and zero what is
+    left behind them."""
+    first = 0
+    while first < nside and keep[first]:
+        first += 1
+    for j in range(ncols):
+        w = first
+        for t in range(first + 1, nside):
+            if keep[t]:
+                side[j, w] = side[j, t]
+                w += 1
+        for t in range(w, nside):
+            side[j, t] = 0.0
 
 
 @njit(cache=_CACHE)
@@ -582,7 +673,7 @@ def _primal(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, 
         dtol = _dual_tolerance(y, pars)
         bland = ints[I_PBLAND] == 1
         found = False
-        q = 0
+        q = np.int64(0)
         dq = 0.0
         best = 0.0
         if bland:
@@ -641,7 +732,8 @@ def _primal(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, 
                     continue
             # No column and no row prices out: optimal once the numbers are those of the basis.
             if ints[I_SINCE] > 0 and not _consistent(mem, cnt, side, n, nside, width, ncols, cost, clo, cup, cstat,
-                                                     rlo, rup, rstat, basic, xB, y, dtol, primal_tol, False):
+                                                     rlo, rup, rstat, basic, xB, y, dtol, primal_tol,
+                                                     np.bool_(False)):
                 if not _refactor(mem, cnt, side, n, nside, width, basic, Binv):
                     return _TROUBLE
                 ints[I_SINCE] = 0
@@ -689,7 +781,7 @@ def _primal(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, 
             rat[i] = s / a
             if rat[i] < tmin:
                 tmin = rat[i]
-        r = -1
+        r = np.int64(-1)
         if tmin < _INF:
             edge = tmin + tie * (1.0 + tmin)
             if bland:
@@ -789,24 +881,29 @@ def _primal(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, 
 
 @njit(cache=_CACHE)
 def _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic, Binv, xB, y,
-                dc, pars):  # pragma: no cover - compiled; checked through the engine tests
+                dc, runs, ints, pars):  # pragma: no cover - compiled; checked through the engine tests
     """Everything the dual iteration carries, from the basis: the multipliers of the working costs, the reduced
-    costs, each boxed nonbasic variable at the bound its reduced cost calls for, and the basic values. Returns
-    whether a row bounded on one side only has a multiplier of the wrong sign, which no bound change repairs."""
+    costs of the live columns, each boxed nonbasic variable at the bound its reduced cost calls for, and the basic
+    values. Returns whether a row bounded on one side only has a multiplier of the wrong sign, which no bound
+    change repairs."""
     m = xB.shape[0]
     _multipliers(work, basic, Binv, y)
     dtol = _dual_tolerance(y, pars)
-    for j in range(ncols):
-        if cstat[j] == 2:
-            dc[j] = 0.0
-            continue
-        dj = work[j] - _dot(mem, cnt, side, n, nside, width, j, y)
-        dc[j] = dj
-        if clo[j] < cup[j]:
-            if dj > dtol:
-                cstat[j] = 0
-            elif dj < -dtol:
-                cstat[j] = 1
+    scan = 0
+    for blk in range(ints[I_NRUN]):
+        for ju in range(runs[blk, 0], runs[blk, 1]):
+            scan += 1
+            if cstat[ju] == 2:
+                dc[ju] = 0.0
+                continue
+            dj = work[ju] - _dot(mem, cnt, side, n, nside, width, np.int64(ju), y)
+            dc[ju] = dj
+            if clo[ju] < cup[ju]:
+                if dj > dtol:
+                    cstat[ju] = 0
+                elif dj < -dtol:
+                    cstat[ju] = 1
+    ints[I_SCAN] += scan
     bad = False
     for i in range(m):
         st = rstat[i]
@@ -856,8 +953,20 @@ def _sift_down(heap, hn, pos, key):  # pragma: no cover - compiled; checked thro
 
 @njit(cache=_CACHE)
 def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, rup, rstat, basic, Binv, xB, y, dc,
-          work, beta, ray, ints, flts, pars, trace):  # pragma: no cover - compiled; checked through the engine tests
+          work, beta, ray, runs, ints, flts, pars,
+          trace):  # pragma: no cover - compiled; checked through the engine tests
+    # Every pass over the columns runs over the live ones, run by run (see _live_runs), and adds its visits to
+    # ints[I_SCAN]. A column in no run has no reduced cost kept in ``dc``. The loop variable ``ju`` of a pass is
+    # unsigned and indexes every array; where the column is used as a number (kept as a candidate, compared with
+    # the entering variable's code, which is negative for a logical) or handed to another kernel it is
+    # ``np.int64(ju)``.
     m = xB.shape[0]
+    if ints[I_NRUN] < 0:                                  # the first entry of this solve: read the bounds
+        nr, nl = _live_runs(ncols, clo, cup, runs)
+        ints[I_NRUN] = nr
+        ints[I_NLIVE] = nl
+    nr = ints[I_NRUN]
+    nl = ints[I_NLIVE]
     primal_tol = pars[P_PTOL]
     primal_rel = pars[P_PREL]
     pivot_tol = pars[P_PIV]
@@ -867,7 +976,7 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
     use_cut = ints[I_USECUT] == 1
     cutoff = pars[P_CUTOFF]
     tcap = trace.shape[0]
-    N = ncols + m
+    N = nl + m
     blo = np.empty(m)
     bup = np.empty(m)
     delta = np.zeros(m)
@@ -891,7 +1000,7 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
             work[j] = cost[j]
         _row_norms(Binv, beta)
         if _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic, Binv,
-                       xB, y, dc, pars):
+                       xB, y, dc, runs, ints, pars):
             return _TROUBLE
     _basic_bounds(basic, clo, cup, rlo, rup, blo, bup)
     while True:
@@ -910,14 +1019,14 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
             # the basis.
             if ints[I_SINCE] > 0 and not _consistent(mem, cnt, side, n, nside, width, ncols, work, clo, cup, cstat,
                                                      rlo, rup, rstat, basic, xB, y, _dual_tolerance(y, pars),
-                                                     primal_tol, True):
+                                                     primal_tol, np.bool_(True)):
                 if not _refactor(mem, cnt, side, n, nside, width, basic, Binv):
                     return _TROUBLE
                 ints[I_SINCE] = 0
                 ints[I_REFAC] += 1
                 _row_norms(Binv, beta)
                 if _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic,
-                               Binv, xB, y, dc, pars):
+                               Binv, xB, y, dc, runs, ints, pars):
                     return _TROUBLE
                 continue
             if ints[I_STAGE] == 1:
@@ -933,16 +1042,24 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
         dtol = _dual_tolerance(y, pars)
         stage = ints[I_STAGE]
         z = 0.0
-        for j in range(ncols):
-            z += _boxmin(clo[j], cup[j], dc[j], dtol)
+        scan = 0
+        for blk in range(nr):
+            for ju in range(runs[blk, 0], runs[blk, 1]):
+                scan += 1
+                z += _boxmin(clo[ju], cup[ju], dc[ju], dtol)
+        ints[I_SCAN] += scan
         for i in range(m):
             z += _boxmin(rlo[i], rup[i], y[i], dtol)
         if use_cut:
             zt = z
             if stage == 1:
                 zt = 0.0
-                for j in range(ncols):
-                    zt += _boxmin(clo[j], cup[j], dc[j] - (work[j] - cost[j]), dtol)
+                scan = 0
+                for blk in range(nr):
+                    for ju in range(runs[blk, 0], runs[blk, 1]):
+                        scan += 1
+                        zt += _boxmin(clo[ju], cup[ju], dc[ju] - (work[ju] - cost[ju]), dtol)
+                ints[I_SCAN] += scan
                 for i in range(m):
                     zt += _boxmin(rlo[i], rup[i], y[i], dtol)
             if zt >= cutoff:
@@ -954,22 +1071,26 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
         elif ints[I_DIT] - ints[I_LASTRISE] >= stall_after:
             if stage == 0:
                 # Perturb the nonbasic columns away from a zero reduced cost; the multipliers do not move.
-                for j in range(ncols):
-                    u = (j + 1) * 0.6180339887498949          # a Weyl sequence: no generator state to carry
-                    u -= math.floor(u)
-                    if cstat[j] != 2 and clo[j] < cup[j]:
-                        xi = (pars[P_PABS] + pars[P_PRELC] * abs(cost[j])) * 0.5 * (1.0 + u)
-                        if cstat[j] == 1:
-                            xi = -xi
-                        work[j] = cost[j] + xi
-                        dc[j] += xi
+                scan = 0
+                for blk in range(nr):
+                    for ju in range(runs[blk, 0], runs[blk, 1]):
+                        scan += 1
+                        u = (np.int64(ju) + 1) * 0.6180339887498949   # a Weyl sequence: no generator state to carry
+                        u -= math.floor(u)
+                        if cstat[ju] != 2 and clo[ju] < cup[ju]:
+                            xi = (pars[P_PABS] + pars[P_PRELC] * abs(cost[ju])) * 0.5 * (1.0 + u)
+                            if cstat[ju] == 1:
+                                xi = -xi
+                            work[ju] = cost[ju] + xi
+                            dc[ju] += xi
+                ints[I_SCAN] += scan
                 ints[I_STAGE] = 1
                 flts[F_BEST] = -_INF
                 ints[I_LASTRISE] = ints[I_DIT]
                 continue
             ints[I_DBLAND] = 1
         bland = ints[I_DBLAND] == 1
-        r = -1
+        r = np.int64(-1)
         if bland:
             bi = -1
             for i in range(m):
@@ -990,22 +1111,26 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
         for k in range(m):
             rho[k] = Binv[r, k]
         sgn = 1.0 if delta[r] > 0.0 else -1.0
-        nc = 0
-        for j in range(ncols):
-            st = cstat[j]
-            if st == 2:
-                alc[j] = 0.0
-                continue
-            a = _dot(mem, cnt, side, n, nside, width, j, rho)
-            alc[j] = a
-            if clo[j] < cup[j]:
-                at = sgn * a
-                if (st == 0 and at > pivot_tol) or (st == 1 and at < -pivot_tol):
-                    cidx[nc] = j
-                    cmag[nc] = abs(a)
-                    cwid[nc] = cup[j] - clo[j]
-                    cd[nc] = dc[j]
-                    nc += 1
+        nc = np.int64(0)
+        scan = 0
+        for blk in range(nr):
+            for ju in range(runs[blk, 0], runs[blk, 1]):
+                scan += 1
+                st = cstat[ju]
+                if st == 2:
+                    alc[ju] = 0.0
+                    continue
+                a = _dot(mem, cnt, side, n, nside, width, np.int64(ju), rho)
+                alc[ju] = a
+                if clo[ju] < cup[ju]:
+                    at = sgn * a
+                    if (st == 0 and at > pivot_tol) or (st == 1 and at < -pivot_tol):
+                        cidx[nc] = np.int64(ju)
+                        cmag[nc] = abs(a)
+                        cwid[nc] = cup[ju] - clo[ju]
+                        cd[nc] = dc[ju]
+                        nc += 1
+        ints[I_SCAN] += scan
         for i in range(m):
             st = rstat[i]
             if st == 2 or rlo[i] == rup[i]:
@@ -1047,7 +1172,7 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
                         break
                     hn -= 1
                     heap[0] = heap[hn]
-                    _sift_down(heap, hn, 0, ratio)
+                    _sift_down(heap, hn, np.int64(0), ratio)
                 if stop:
                     tmax = _INF
                     for h in range(hn):
@@ -1071,10 +1196,15 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
                 ray[i] = v
             s = 0.0
             sa = 0.0
-            for j in range(ncols):
-                t1 = _boxmin(clo[j], cup[j], -_dot(mem, cnt, side, n, nside, width, j, ray), 0.0)
-                s += t1
-                sa += abs(t1)
+            scan = 0
+            for blk in range(nr):
+                for ju in range(runs[blk, 0], runs[blk, 1]):
+                    scan += 1
+                    t1 = _boxmin(clo[ju], cup[ju], -_dot(mem, cnt, side, n, nside, width, np.int64(ju), ray),
+                                 0.0)
+                    s += t1
+                    sa += abs(t1)
+            ints[I_SCAN] += scan
             for i in range(m):
                 t1 = _boxmin(rlo[i], rup[i], ray[i], 0.0)
                 s += t1
@@ -1088,7 +1218,7 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
                 ints[I_REFAC] += 1
                 _row_norms(Binv, beta)
                 if _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic,
-                               Binv, xB, y, dc, pars):
+                               Binv, xB, y, dc, runs, ints, pars):
                     return _TROUBLE
                 continue
             return _UNPROVEN
@@ -1099,22 +1229,26 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
         nflip = 0
         for k in range(m):
             abar[k] = 0.0
-        for j in range(ncols):
-            st = cstat[j]
-            if st == 2 or j == q:
-                continue
-            a = alc[j]
-            if a != 0.0:
-                dc[j] -= tstep * a
-            if clo[j] < cup[j]:
-                if st == 0 and dc[j] < -dtol:
-                    cstat[j] = 1
-                    _axpy_col(mem, cnt, side, n, nside, width, j, cup[j] - clo[j], abar)
-                    nflip += 1
-                elif st == 1 and dc[j] > dtol:
-                    cstat[j] = 0
-                    _axpy_col(mem, cnt, side, n, nside, width, j, clo[j] - cup[j], abar)
-                    nflip += 1
+        scan = 0
+        for blk in range(nr):
+            for ju in range(runs[blk, 0], runs[blk, 1]):
+                scan += 1
+                st = cstat[ju]
+                if st == 2 or np.int64(ju) == q:
+                    continue
+                a = alc[ju]
+                if a != 0.0:
+                    dc[ju] -= tstep * a
+                if clo[ju] < cup[ju]:
+                    if st == 0 and dc[ju] < -dtol:
+                        cstat[ju] = 1
+                        _axpy_col(mem, cnt, side, n, nside, width, np.int64(ju), cup[ju] - clo[ju], abar)
+                        nflip += 1
+                    elif st == 1 and dc[ju] > dtol:
+                        cstat[ju] = 0
+                        _axpy_col(mem, cnt, side, n, nside, width, np.int64(ju), clo[ju] - cup[ju], abar)
+                        nflip += 1
+        ints[I_SCAN] += scan
         for i in range(m):
             st = rstat[i]
             if st == 2 or -i - 1 == q:
@@ -1185,7 +1319,7 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
             ints[I_REFAC] += 1
             _row_norms(Binv, beta)
             if _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic,
-                           Binv, xB, y, dc, pars):
+                           Binv, xB, y, dc, runs, ints, pars):
                 return _TROUBLE
             flags += 4.0
         if tcap > 0:
@@ -1206,7 +1340,7 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
 
 
 def _iterate(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, rup, rstat, basic, Binv, xB, y,
-             dc, work, beta, ray, cand, ints, flts, pars, trace):
+             dc, work, beta, ray, cand, runs, ints, flts, pars, trace):
     """Run the iteration ``ints[I_MODE]`` names until it stops, handing over to the other when it asks.
 
     This loop is plain Python and the two iterations it calls are compiled. It runs once a solve and calls an
@@ -1219,7 +1353,7 @@ def _iterate(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo,
                            Binv, xB, y, cand, ints, flts, pars, trace)
         else:
             code = _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, rup, rstat, basic, Binv,
-                         xB, y, dc, work, beta, ray, ints, flts, pars, trace)
+                         xB, y, dc, work, beta, ray, runs, ints, flts, pars, trace)
         if code != _SWITCH:
             return code
         ints[I_SWITCH] += 1
@@ -1232,8 +1366,9 @@ def _iterate(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo,
 #: The compiled functions, by name: each is one Python function (numba's ``py_func``), and the tests run the engine
 #: on those to check the compiled code against its source.
 KERNELS = ("_dot", "_axpy_col", "_ftran", "_invert", "_border", "_inner", "_refactor", "_multipliers",
-           "_basic_solution", "_objective", "_basic_bounds", "_dual_tolerance", "_boxmin", "_lagrangian", "_append",
-           "_fill", "_consistent", "_pivot_inverse", "_primal", "_dual_reset", "_row_norms", "_sift_down", "_dual")
+           "_basic_solution", "_objective", "_basic_bounds", "_dual_tolerance", "_boxmin", "_live_runs",
+           "_lagrangian", "_close_side", "_append", "_fill", "_consistent", "_pivot_inverse", "_primal",
+           "_dual_reset", "_row_norms", "_sift_down", "_dual")
 
 
 # --- the engine -----------------------------------------------------------------------------------------------------
@@ -1256,8 +1391,12 @@ class CoverLPResult:
     ``primal_iterations`` and ``dual_iterations`` its two parts. ``pricing_passes`` counts the passes over
     every column that refill the primal iteration's candidate list (the last of them is the one that found
     nothing to price; a step under Bland's rule scans the columns in order and is not counted);
-    ``refactorizations`` the times the basis was inverted afresh. ``method`` is the iteration the solve began
-    with and ``cold`` whether it began from the slack basis."""
+    ``refactorizations`` the times the basis was inverted afresh. ``columns_scanned`` counts the columns the dual
+    iteration's passes visited: one pass each time it starts or refactors (the reduced costs), three a step (the
+    bound, the pivot row and the update), and one more for a perturbation, for the bound of the true costs at a
+    step taken under a cutoff with the costs perturbed, and for a ray; a pass visits the columns whose bounds are
+    not both zero. ``method`` is the iteration the solve began with and ``cold`` whether it began from the slack
+    basis."""
 
     status: str
     x: np.ndarray
@@ -1271,6 +1410,7 @@ class CoverLPResult:
     dual_iterations: int
     refactorizations: int
     pricing_passes: int
+    columns_scanned: int
     method: str
     cold: bool
     ray: Optional[np.ndarray] = None
@@ -1316,8 +1456,9 @@ class CoverLP:
 
     ``rows`` is the number of units, each covered exactly once; ``count`` the right-hand side of the count row
     ``sum_j count_j x_j >= count``; ``width`` the most units a column covers. Columns are added with
-    :meth:`add_columns`, side rows with :meth:`add_rows`; :meth:`set_bounds` and :meth:`set_count` change bounds;
-    :meth:`solve` solves the program as it stands, from the basis the last solve ended at.
+    :meth:`add_columns`, side rows with :meth:`add_rows` and deleted with :meth:`delete_rows`; :meth:`set_bounds`
+    and :meth:`set_count` change bounds; :meth:`solve` solves the program as it stands, from the basis the last
+    solve ended at.
 
     With ``verbose`` (off by default) every iteration logs one INFO line through :mod:`logging` as it runs, and
     every solve one more; ``name`` starts each line.
@@ -1350,6 +1491,7 @@ class CoverLP:
         self._dc = np.zeros(ccap)
         self._work = np.zeros(ccap)
         self._cand = np.zeros(max(ccap, CANDIDATES), dtype=np.int64)
+        self._runs = np.zeros((ccap // 2 + 1, 2), dtype=np.uint64)       # the live runs of the solve in hand
         m = n + 1
         self._rlo = np.ones(m)
         self._rup = np.ones(m)
@@ -1497,6 +1639,7 @@ class CoverLP:
         cand = np.zeros(max(cap, CANDIDATES), dtype=np.int64)
         cand[:self._ints[I_NCAND]] = self._cand[:self._ints[I_NCAND]]
         self._cand = cand
+        self._runs = np.zeros((cap // 2 + 1, 2), dtype=np.uint64)       # nothing to carry: read afresh each solve
 
     def add_rows(self, coef, lower, upper) -> None:
         """Append side rows ``lower <= coef @ x <= upper``, one row of ``coef`` for each, with a coefficient for
@@ -1558,6 +1701,69 @@ class CoverLP:
         self._nside = t1
         self._primal_feasible = False
 
+    def delete_rows(self, rows) -> None:
+        """Delete side rows whose logicals are basic. ``rows`` names them by position among the side rows as they
+        stand (``0`` is the first one added that is still there; the rows after a deleted one move down), each
+        once. A row can go whenever its logical is basic, which :meth:`basis` shows as status 2; a row that is
+        slack at the point the last solve returned is one of them. The point, the multipliers and the reduced
+        costs of what remains are those of before, so the basis stays as feasible as it was on both sides: after
+        an optimal solve, the next one takes no iteration.
+
+        The reason is the shape of the basis. With the deleted row and its logical's basis position moved last,
+        the basis matrix is ``[[B', 0], [b, -1]]``: the logical's column is minus a unit vector on that row, and
+        ``B'`` is the basis of the program without the row. Its inverse is ``[[B'^-1, 0], [b B'^-1, -1]]``, as
+        multiplying the two shows, so ``B'^-1`` is the inverse held with that position's row and that row's
+        column removed: the bordering of :meth:`add_rows` undone, with no entry recomputed. A basic logical has a
+        zero multiplier, so no reduced cost moves, and the basic values that remain solve the equations they
+        solved before. For a row that is slack at an optimum this is the theorem that dropping a constraint
+        inactive at an optimal solution leaves that solution optimal (Pan, Linear Programming Computation, 2nd
+        ed., Springer 2023, Definition 5.3.3 and Theorem 5.3.6, p. 128, and section 7.3.3, p. 182); the condition
+        used here, a basic logical, holds for every such row and at any basis, optimal or not.
+
+        Raises :class:`MlsynthConfigError` when ``rows`` is not a list of distinct positions of side rows, or
+        names a row whose logical is not basic. A refused call changes nothing."""
+        try:
+            rows = np.atleast_1d(np.asarray(rows))
+        except (TypeError, ValueError) as exc:               # a ragged nested list, which numpy will not shape
+            raise MlsynthConfigError(f"rows must be a list of integers; got {rows!r}.") from exc
+        if rows.ndim != 1 or (rows.size and rows.dtype.kind not in "iu"):
+            raise MlsynthConfigError(f"rows must be a list of integers; got {rows!r}.")
+        if rows.size == 0:
+            return
+        n, t0, m0 = self._n, self._nside, self.n_rows
+        if np.any(rows < 0) or np.any(rows >= t0):
+            raise MlsynthConfigError(f"rows must be positions among the {t0} side rows, from 0; got {rows!r}.")
+        rows = rows.astype(np.int64)
+        keep_side = np.ones(t0, dtype=np.bool_)
+        keep_side[rows] = False
+        t1 = int(keep_side.sum())
+        if t0 - t1 != rows.size:
+            raise MlsynthConfigError(f"rows lists a side row twice; got {rows!r}.")
+        pressed = rows[self._rstat[n + 1 + rows] != 2]
+        if pressed.size:
+            raise MlsynthConfigError(f"rows may name only side rows whose logical is basic; side row "
+                                     f"{int(pressed[0])} is not.")
+        keep_row = np.ones(m0, dtype=np.bool_)
+        keep_row[n + 1:] = keep_side
+        logical = self._basic < 0
+        keep_pos = np.ones(m0, dtype=np.bool_)
+        keep_pos[logical] = keep_row[-self._basic[logical] - 1]
+        self._Binv = np.ascontiguousarray(self._Binv[keep_pos][:, keep_row])
+        basic = self._basic[keep_pos]
+        logical = basic < 0
+        row = -basic[logical] - 1
+        basic[logical] = -(row - np.cumsum(~keep_row)[row]) - 1    # numbered lower by the deleted rows before it
+        self._basic = basic
+        self._xB = self._xB[keep_pos]
+        self._y, self._rlo, self._rup = self._y[keep_row], self._rlo[keep_row], self._rup[keep_row]
+        self._rstat = self._rstat[keep_row]
+        self._beta = np.ones(m0 - rows.size)
+        self._ray = np.zeros(m0 - rows.size)
+        _close_side(self._side, self._ncols, t0, keep_side)
+        self._sidemax[:t1] = self._sidemax[:t0][keep_side]
+        self._sidemax[t1:t0] = 0.0
+        self._nside = t1
+
     def set_bounds(self, columns, lower, upper) -> None:
         """Set the bounds of ``columns`` to ``[lower, upper]``, finite, as a branch does. The reduced costs are
         unchanged, so the next solve is a dual one.
@@ -1566,7 +1772,7 @@ class CoverLP:
         :class:`MlsynthDataError` for bounds that are not finite or a ``lower`` above its ``upper``."""
         try:
             columns = np.atleast_1d(np.asarray(columns))
-        except (TypeError, ValueError) as exc:  # pragma: no cover - numpy accepts any nested sequence
+        except (TypeError, ValueError) as exc:               # a ragged nested list, which numpy will not shape
             raise MlsynthConfigError(f"columns must be integers; got {columns!r}.") from exc
         if columns.ndim != 1 or (columns.size and columns.dtype.kind not in "iu") or \
                 np.any(columns < 0) or np.any(columns >= self._ncols):
@@ -1598,7 +1804,7 @@ class CoverLP:
         return int(_iterate(self._n, self._nside, self._width, self._ncols, self._mem, self._cnt, self._side,
                             self._cost, self._clo, self._cup, self._cstat, self._rlo, self._rup, self._rstat,
                             self._basic, self._Binv, self._xB, self._y, self._dc, self._work, self._beta, self._ray,
-                            self._cand, self._ints, self._flts, self._pars, trace))
+                            self._cand, self._runs, self._ints, self._flts, self._pars, trace))
 
     def _log(self, trace: np.ndarray) -> None:
         for k in range(int(self._ints[I_TN])):
@@ -1645,11 +1851,12 @@ class CoverLP:
         cold = not (self._primal_feasible or self._dual_feasible)
         if cold:
             self._reset_basis()
-        cold = cold or bool(np.all(self._basic < 0) and ints[I_SINCE] == 0 and not self._primal_feasible)
+        cold = cold or bool(not self._primal_feasible and ints[I_SINCE] == 0 and np.all(self._basic < 0))
         ints[I_MODE] = 0 if self._primal_feasible else 1
         method = "primal" if self._primal_feasible else "dual"
         ints[I_ENTRY] = 1
-        ints[I_PIT] = ints[I_DIT] = ints[I_REFAC] = ints[I_TN] = ints[I_SWITCH] = ints[I_FULL] = 0
+        ints[I_PIT] = ints[I_DIT] = ints[I_REFAC] = ints[I_TN] = ints[I_SWITCH] = ints[I_FULL] = ints[I_SCAN] = 0
+        ints[I_NRUN] = -1                         # the live runs are not read yet: the dual iteration reads them
         ints[I_LIMIT] = 100 * (m + nc) + 1000 if max_iterations is None else int(max_iterations)
         ints[I_EVERY], ints[I_STALL], ints[I_K] = REFACTOR_EVERY, STALL_AFTER, CANDIDATES
         ints[I_USECUT] = cutoff is not None
@@ -1696,23 +1903,30 @@ class CoverLP:
                   _UNPROVEN: "iteration_limit"}[code]
         x = self._point()
         y = self._y.copy()
-        y[(np.isposinf(self._rup) & (y < 0)) | (np.isneginf(self._rlo) & (y > 0))] = 0.0
-        if status == "infeasible":
+        runs = self._runs
+        infeasible = status == "infeasible"
+        # One call zeroes in ``y`` the multipliers no bound can carry and sums the bound, over the runs the dual
+        # iteration read, or over every column (-1) when it did not run. An infeasible program has no sum to make.
+        bound = float(_lagrangian(self._mem, self._cnt, self._side, self._n, self._nside, self._width, nc, runs,
+                                  0 if infeasible else int(ints[I_NRUN]), self._cost, self._clo, self._cup,
+                                  self._rlo, self._rup, y))
+        if infeasible:
             bound = np.inf
-        else:
-            bound = float(_lagrangian(self._mem, self._cnt, self._side, self._n, self._nside, self._width, nc,
-                                      self._cost, self._clo, self._cup, self._rlo, self._rup, y))
         n = self._n
         result = CoverLPResult(
             status=status, x=x, pi=y[:n].copy(), sigma=float(y[n]), mu=y[n + 1:].copy(),
             objective=float(_inner(self._cost, x, nc)), bound=bound, iterations=int(ints[I_PIT] + ints[I_DIT]),
             primal_iterations=int(ints[I_PIT]), dual_iterations=int(ints[I_DIT]),
-            refactorizations=int(ints[I_REFAC]), pricing_passes=int(ints[I_FULL]), method=method, cold=bool(cold),
+            refactorizations=int(ints[I_REFAC]), pricing_passes=int(ints[I_FULL]),
+            columns_scanned=int(ints[I_SCAN]), method=method, cold=bool(cold),
             ray=self._ray.copy() if status == "infeasible" else None)
         if self._verbose:
+            # The live count is the dual iteration's when it ran, and read for the line when it did not.
+            nlive = int(ints[I_NLIVE]) if ints[I_NRUN] >= 0 else int(_live_runs(nc, self._clo, self._cup, runs)[1])
             logger.info("%s: solve %s from a %s basis by the %s method: objective %.12g, bound %.12g, %d primal and "
-                        "%d dual steps, %d refactorizations, %d full pricing passes, %d rows, %d columns",
+                        "%d dual steps, %d refactorizations, %d full pricing passes, %d rows, %d columns, %d live, "
+                        "%d dual column visits",
                         self._name, status, "slack" if cold else "kept", method, result.objective, bound,
                         result.primal_iterations, result.dual_iterations, result.refactorizations,
-                        result.pricing_passes, m, nc)
+                        result.pricing_passes, m, nc, nlive, result.columns_scanned)
         return result

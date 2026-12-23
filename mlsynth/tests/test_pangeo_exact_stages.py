@@ -4,7 +4,9 @@ streamed solver (:func:`streamed.solve_streamed`) runs its start search alone as
 is 0): its proof runs from the better of that search's design and the start design it is given. When the cutoff,
 lowered to fit ``max_columns``, cuts a group of that start design, the quick search keeps its old budget
 (``cover.STREAMED_CUT_START_LIMIT``): the start search may then leave the proof nothing to start from. The caps stay the
-switches. The measurements behind the defaults are in :mod:`.cover`'s docstring."""
+switches. A start said to be the start search's design already (``start_searched``, the side-means start) and kept by
+the cutoff goes to the proof with no second start search. The measurements behind the defaults are in :mod:`.cover`'s
+docstring."""
 from __future__ import annotations
 
 import warnings
@@ -200,6 +202,130 @@ def test_the_streamed_proof_starts_from_the_start_searchs_design_when_it_is_chea
     assert _cost(chosen) < _cost(start) and _close(_cost(chosen), _optimum(np.arange(n), Y, Q))
 
 
+# --- a start that is the start search's design already ------------------------------------------------------------
+
+def _start_searches(monkeypatch):
+    """Counts the start searches (:func:`.cover.start_design`) a solve runs."""
+    seen = []
+    real = cover.start_design
+
+    def counted(*a, **kw):
+        seen.append(1)
+        return real(*a, **kw)
+    monkeypatch.setattr(cover, "start_design", counted)
+    return seen
+
+
+def test_smoke_a_searched_start_goes_to_the_proof_with_no_second_start_search(monkeypatch):
+    """``start_searched`` states that the given start is the start search's design already, as the estimator states
+    of the side-means start. While the cutoff keeps that start, the start search is not run again over the survivors:
+    the proof starts from the start and proves the optimum."""
+    n, Q = 12, 3
+    Y = _panel(2, n)
+    calls, searches = _spy(monkeypatch), _start_searches(monkeypatch)
+    chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_start(Y, n, Q), start_searched=True)
+    assert calls == dict(quick=[], window=0) and searches == []
+    assert d["status"] == "optimal" and d["search"] == "proved" and d["search_start"] == "start_design"
+    assert _close(_cost(chosen), _optimum(np.arange(n), Y, Q))
+    assert sorted(int(u) for g in chosen for u in g["members"]) == list(range(n))
+
+
+def test_a_start_not_said_to_be_searched_gets_the_start_search_once(monkeypatch):
+    """The default: a start of any other origin (the automatic strata's design, a caller's) gets the start search
+    over the survivors, once."""
+    n, Q = 12, 3
+    Y = _panel(2, n)
+    calls, searches = _spy(monkeypatch), _start_searches(monkeypatch)
+    _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_start(Y, n, Q), start_searched=False)
+    assert calls == dict(quick=[0], window=0) and searches == [1]
+    assert d["search_start"] == "quick_design" and d["status"] == "optimal"
+
+
+def test_a_searched_starts_nodes_and_work_are_the_proofs_alone(monkeypatch):
+    """With no start search before the proof, the nodes and the work reported are the proof's."""
+    n, Q = 12, 3
+    Y = _panel(2, n)
+    proofs = []
+    real = columns._search_from
+    monkeypatch.setattr(columns, "_search_from", lambda *a, **kw: proofs.append(real(*a, **kw)) or proofs[-1])
+    _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_start(Y, n, Q), start_searched=True)
+    (proof,) = proofs
+    assert d["search_nodes"] == proof["nodes"] > 0 and d["node_count"] == float(proof["nodes"])
+    assert d["proof_work"] == d["search_work"] == proof["work"] > 0
+
+
+def test_a_searched_start_the_cutoff_cuts_keeps_the_start_search(monkeypatch):
+    """A start the lowered cutoff cuts (checked here) cannot start the proof, searched or not: the start search runs
+    over the survivors with the cut start's budget, and the arm keeps its proved optimum."""
+    n, Q, cap = 12, 3, 83
+    Y = _panel(2, n)
+    start = _start(Y, n, Q)
+    pools = []
+    real = streamed.survivors
+    monkeypatch.setattr(streamed, "survivors", lambda *a: pools.append(real(*a)) or pools[-1])
+    calls = _spy(monkeypatch)
+    chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, max_columns=cap, start_searched=True)
+    assert not _start_survives(start, pools[-1][0], n, Q)
+    assert calls == dict(quick=[1_500_000], window=0)
+    assert d["status"] == "optimal" and _close(_cost(chosen), _optimum(np.arange(n), Y, Q))
+
+
+def test_a_cut_searched_start_keeps_the_start_search_with_its_switch_at_zero(monkeypatch):
+    """What decides is whether the cutoff keeps the start, not the budget that applies: with the cut start's switch at
+    0 the start search over the survivors is the one source of a design below the cutoff, and it runs."""
+    n, Q = 12, 3
+    Y = _panel(2, n)
+    monkeypatch.setattr(cover, "STREAMED_CUT_START_LIMIT", 0)
+    calls, searches = _spy(monkeypatch), _start_searches(monkeypatch)
+    chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_start(Y, n, Q), max_columns=83,
+                                        start_searched=True)
+    assert calls == dict(quick=[0], window=0) and searches == [1]
+    assert d["search_start"] == "quick_design" and _close(_cost(chosen), _optimum(np.arange(n), Y, Q))
+
+
+def test_the_streamed_cap_turned_back_on_searches_past_a_searched_start(monkeypatch):
+    """The cap stays the switch: set, the quick search runs with its budget for a searched start as well."""
+    n, Q = 12, 3
+    Y = _panel(2, n)
+    monkeypatch.setattr(cover, "STREAMED_QUICK_LIMIT", 1_500_000)
+    calls = _spy(monkeypatch)
+    chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_start(Y, n, Q), start_searched=True)
+    assert calls == dict(quick=[1_500_000], window=0)
+    assert d["status"] == "optimal" and _close(_cost(chosen), _optimum(np.arange(n), Y, Q))
+
+
+def test_a_searched_starts_proof_stopped_at_its_limit_is_what_search_reports(monkeypatch):
+    """With no start search before it, the proof's own status is what ``search`` reports when no later stage runs: a
+    proof stopped at its node limit reads ``node_limit`` (it read the start search's status before), and the design
+    returned is never above the start, with a bound at or below the optimum."""
+    n, Q = 12, 3
+    Y = _panel(2, n)
+    start = _start(Y, n, Q)
+    calls = _spy(monkeypatch)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, start_searched=True,
+                                            search_node_limit=2, popmusic_node_limit=0, certify_node_limit=0)
+    opt = _optimum(np.arange(n), Y, Q)
+    assert calls == dict(quick=[], window=0)
+    assert d["search"] == "node_limit" and d["status"] == "certified_gap" and d["search_start"] == "start_design"
+    assert d["search_nodes"] > 0 and d["second_search"] is not None
+    assert opt - 1e-9 <= _cost(chosen) <= _cost(start) + 1e-9 and float(d["dual_bound"]) <= opt + 1e-9
+
+
+def test_a_searched_starts_stopped_proof_is_followed_by_the_certificate(monkeypatch):
+    """A proof stopped at its limit hands on to POPMUSIC and the certificate as before, and ``search`` then reports
+    the certificate's outcome."""
+    n, Q = 12, 3
+    Y = _panel(2, n)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_start(Y, n, Q), start_searched=True,
+                                            search_node_limit=2)
+    assert d["search"] in ("proved", "certified") and d["certify_rounds"] >= 1
+    assert d["status"] == "optimal" and _close(_cost(chosen), _optimum(np.arange(n), Y, Q))
+
+
 # --- edge cases ---------------------------------------------------------------------------------------------------
 
 def test_the_smallest_arm_is_proved_with_both_stages_off(monkeypatch):
@@ -216,19 +342,6 @@ def test_no_search_budget_runs_neither_stage(monkeypatch):
     calls = _spy(monkeypatch)
     _, d = columns.solve_exact(np.arange(n), _panel(3, n), Q, search_node_limit=0)
     assert calls == dict(quick=[], window=0) and d["search"] == "off"
-
-
-def test_a_start_with_no_design_goes_to_the_mip_loop(monkeypatch):
-    """With the quick search off, a start search that ends without a design leaves the proof to start from the
-    first MIP's design, the path an arm took before when both searches held nothing."""
-    n, Q = 14, 3
-    Y = _panel(2, n)
-    real = cover.start_design
-    monkeypatch.setattr(cover, "start_design", lambda pool, root, k, Q, progress=None, rerank=None: replace(
-        real(pool, root, k, Q, progress=progress, rerank=rerank), rows=np.zeros(0, dtype=np.int64), status="node_limit"))
-    _, d = columns.solve_exact(np.arange(n), Y, Q)
-    assert d["search_start"] == "first_mip" and d["mip_solves"] >= 1
-    assert d["status"] == "optimal" and _close(d["objective_value"], _optimum(np.arange(n), Y, Q))
 
 
 def test_a_streamed_start_search_with_no_design_leaves_the_proof_to_the_given_start(monkeypatch):
@@ -299,7 +412,49 @@ def test_the_smallest_streamed_arm_is_proved_with_the_quick_search_off(monkeypat
     assert calls["window"] == 0 and calls["quick"] in ([], [0])
 
 
+def test_the_smallest_streamed_arm_is_proved_from_a_searched_start(monkeypatch):
+    n, Q = 4, 2
+    Y = _panel(1, n)
+    calls = _spy(monkeypatch)
+    chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_start(Y, n, Q), start_searched=True)
+    assert d["status"] == "optimal" and _close(_cost(chosen), _optimum(np.arange(n), Y, Q))
+    assert calls == dict(quick=[], window=0)
+
+
+def test_with_no_search_budget_a_searched_start_runs_no_search(monkeypatch):
+    n, Q = 10, 2
+    Y = _panel(3, n)
+    start = _start(Y, n, Q)
+    calls = _spy(monkeypatch)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, start_searched=True,
+                                            search_node_limit=0, popmusic_node_limit=0, certify_node_limit=0)
+    assert calls == dict(quick=[], window=0) and d["search"] == "off" and d["search_nodes"] == 0
+    assert d["search_start"] == "start_design" and _close(_cost(chosen), _cost(start))
+
+
+def test_a_numpy_bool_says_the_start_was_searched(monkeypatch):
+    n, Q = 10, 2
+    Y = _panel(7, n)
+    calls = _spy(monkeypatch)
+    _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=_start(Y, n, Q), start_searched=np.bool_(True))
+    assert calls == dict(quick=[], window=0) and d["status"] == "optimal"
+
+
 # --- failure ------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("bad", ["yes", 1, 0, None, 1.0])
+def test_a_start_searched_that_is_not_a_bool_raises_before_any_search(monkeypatch, bad):
+    """``start_searched`` decides whether a search runs, so a value that is not a bool is refused by name before any
+    search starts instead of being read for its truth."""
+    n, Q = 10, 2
+    Y = _panel(7, n)
+    calls = _spy(monkeypatch)
+    with pytest.raises(MlsynthConfigError, match="start_searched must be True or False"):
+        streamed.solve_streamed(np.arange(n), Y, Q, start=_start(Y, n, Q), start_searched=bad)
+    assert calls == dict(quick=[], window=0)
+
 
 @pytest.mark.parametrize("limit", [-1, True, 2.5, "5"])
 def test_an_invalid_search_limit_raises_before_the_streamed_start_search(monkeypatch, limit):
@@ -337,14 +492,16 @@ def test_the_defaults_change_the_path_not_the_optimum(seed, n, Q):
 @given(seed=st.integers(0, 10_000), n=st.integers(4, 11), Q=st.integers(1, 3),
        cap=st.sampled_from([0, 1, 50, 1_500_000]), cut=st.sampled_from([0, 7, 1_500_000]),
        limit=st.sampled_from([None, 0, 3, -1, True, 2.5]), max_columns=st.sampled_from([None, 4, 25, 120]),
-       fail=st.booleans())
-def test_the_streamed_cap_changes_the_path_not_the_optimum(seed, n, Q, cap, cut, limit, max_columns, fail):
+       fail=st.booleans(), searched=st.sampled_from([False, True, np.bool_(True), np.bool_(False), 1, 0, "yes", None]))
+def test_the_streamed_cap_changes_the_path_not_the_optimum(seed, n, Q, cap, cut, limit, max_columns, fail, searched):
     """Over random arms, the streamed quick search's two caps (``cap`` while the given start survives the cutoff, 0 by
-    default; ``cut`` once the lowered cutoff cuts it, 1.5 million by default), the search limit, the column limit and
-    a start search that finds nothing. An invalid limit raises before any search starts. A valid one asks the quick
-    search, when any group survives and the limit is positive, for the lesser of the limit and the cap that applies;
-    the design is never above the start, its bound at or below the oracle's optimum, and with every group kept and no
-    limit given the oracle's optimum, proved."""
+    default; ``cut`` once the lowered cutoff cuts it, 1.5 million by default), the search limit, the column limit, a
+    start search that finds nothing, and a start said to be searched already or not. A ``start_searched`` that is not
+    a bool raises, then an invalid limit, each by name and before any search starts. Valid ones ask the quick search,
+    when any group survives and the limit is positive, for the lesser of the limit and the cap that applies, except
+    for a searched start the cutoff keeps while its cap is 0, which gets no start search at all; the design is never
+    above the start, its bound at or below the oracle's optimum, and with every group kept and no limit given the
+    oracle's optimum, proved."""
     if Q == 1:
         n -= n % 2
     Y = _panel(seed, n)
@@ -369,24 +526,27 @@ def test_the_streamed_cap_changes_the_path_not_the_optimum(seed, n, Q, cap, cut,
     if fail:
         cover.start_design = nothing
     try:
-        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0):
-            with pytest.raises(MlsynthConfigError, match="search_node_limit"):
+        bad_flag = not isinstance(searched, (bool, np.bool_))
+        if bad_flag or (limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0)):
+            with pytest.raises(MlsynthConfigError, match="start_searched" if bad_flag else "search_node_limit"):
                 streamed.solve_streamed(np.arange(n), Y, Q, start=start, search_node_limit=limit,
-                                        max_columns=max_columns)
+                                        max_columns=max_columns, start_searched=searched)
             assert seen == []
             return
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
             chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, search_node_limit=limit,
-                                                max_columns=max_columns)
+                                                max_columns=max_columns, start_searched=searched)
     finally:
         columns._search, streamed.survivors, cover.start_design = real, real_surv, real_start
         cover.STREAMED_QUICK_LIMIT, cover.STREAMED_CUT_START_LIMIT = old
     opt = _optimum(np.arange(n), Y, Q)
     budget = cover.SEARCH_NODE_LIMIT if limit is None else limit
     pool = pools[-1][0]
-    applies = cap if _start_survives(start, pool, n, Q) else cut
-    assert seen == ([min(applies, budget)] if budget > 0 and len(pool) else [])
+    kept = _start_survives(start, pool, n, Q)
+    applies = cap if kept else cut
+    once = bool(searched) and kept and cap == 0         # the start search ran already: none over the survivors
+    assert seen == ([min(applies, budget)] if budget > 0 and len(pool) and not once else [])
     tol = 1e-9 * max(1.0, abs(opt))
     assert _cost(chosen) <= _cost(start) + tol
     assert float(d["dual_bound"]) <= opt + tol and opt <= _cost(chosen) + tol

@@ -75,6 +75,12 @@ class Model:
         self.k = float(k)
         return self
 
+    def drop(self, rows):
+        self.lp.delete_rows(rows)
+        gone = {int(t) for t in np.atleast_1d(rows)}
+        self.rows = [row for t, row in enumerate(self.rows) if t not in gone]
+        return self
+
     def matrix(self):
         A = np.zeros((self.n, len(self.members)))
         for j, g in enumerate(self.members):
@@ -136,6 +142,16 @@ def support_cut(x):
     return on, -np.inf, float(on @ x) - 0.5
 
 
+def quarter_cut(x):
+    """``support_cut`` with its right-hand side moved to the nearest quarter, so ``x`` violates the row by three
+    eighths at least. The row then carries none of the rounding of the solve that gave ``x``: with whole-number
+    costs, a basis the engine accepts to its tolerance is feasible in rational arithmetic too. With the rounding
+    kept, the exact vertex of that basis sits off a bound by the rounding (a right-hand side of
+    ``3.4999999999999996`` puts a basic value at ``-2**-51``)."""
+    on, lower, upper = support_cut(x)
+    return on, lower, round(4.0 * upper) / 4.0
+
+
 def _lines(caplog, kind):
     return [r.getMessage() for r in caplog.records if r.name == LOGGER and f" {kind} it " in r.getMessage()]
 
@@ -165,6 +181,47 @@ def random_model(rng, n, width, extra, **kw):
     k = int(rng.integers(0, len(seed) + 1))
     model = Model(n, k, width, **kw)
     return model, seed, more, k
+
+
+def slack_rows(model):
+    """The side rows whose logical is basic in the engine's basis: the ones a deletion accepts."""
+    return np.flatnonzero(model.lp.basis()[2][model.n + 1:] == 2)
+
+
+def live_columns(model):
+    """How many of the model's columns have a box other than [0, 0]."""
+    return sum(1 for lo, up in zip(model.lo, model.up) if (lo, up) != (0.0, 0.0))
+
+
+def basis_matrix(model):
+    """The basis matrix of the engine's basis from the model's own lists, a column for each basis position, in
+    the form ``A x - s = 0`` (the column of a row's logical is minus a unit vector)."""
+    rows = model.n + 1 + len(model.rows)
+    B = np.zeros((rows, rows))
+    for p, code in enumerate(model.lp.basis()[0].tolist()):
+        if code < 0:
+            B[-code - 1, p] = -1.0
+        else:
+            B[list(model.members[code]), p] = 1.0
+            B[model.n, p] = model.cnt[code]
+            for t, row in enumerate(model.rows):
+                B[model.n + 1 + t, p] = row[0][code]
+    return B
+
+
+def loose_and_tight(seed, n=10, width=3, extra=50, **kw):
+    """A program with three side rows, solved: one no point reaches, one that cuts the row-free optimum off, and
+    another no point reaches, in that order. Every column covers a unit, so the weights of a point total between
+    ``n / width`` and ``n``."""
+    rng = np.random.default_rng(seed)
+    m, base, more, _ = random_model(rng, n, width, extra, **kw)
+    m.add(base, rng.uniform(5, 9, len(base))).add(more, rng.uniform(0.5, 6, len(more)))
+    free = m.lp.solve()
+    nc = len(m.members)
+    m.cut(np.ones(nc), -np.inf, float(n + 1))
+    m.cut(*support_cut(free.x))
+    m.cut(np.ones(nc), 0.5, np.inf)
+    return m, m.lp.solve()
 
 
 # ---------------------------------------------------------------- smoke
@@ -292,6 +349,21 @@ def test_a_count_multiplier_within_rounding_below_zero_is_returned_as_zero():
     assert res.objective == pytest.approx(m.reference(), abs=1e-7)
 
 
+def test_a_side_multiplier_within_rounding_above_zero_is_returned_as_zero():
+    """The mirror, on a side row with no lower bound: the count requirement of the test above written as
+    ``-x0 - 2 x1 <= -1.5``, with no count asked for. The solve stops at the same point with the row tight and a
+    multiplier of the cost difference: positive, and inside the tolerance. A positive multiplier on a row with no
+    lower bound has no finite Lagrangian either, so it is returned as zero."""
+    m = Model(1, 0, 1).add([(0,), (0,)], [1.0, 1.0 - 5e-8])
+    m.cut([-1.0, -2.0], -np.inf, -1.5)
+    res = m.lp.solve()
+    assert res.status == "optimal" and np.allclose(res.x, [0.5, 0.5])
+    assert m.lp._y[2] == pytest.approx(5e-8, rel=1e-6)                     # the basis's own multiplier
+    assert res.mu[0] == 0.0
+    assert np.isfinite(res.bound) and res.bound <= m.reference() + 1e-12
+    assert res.objective == pytest.approx(m.reference(), abs=1e-7)
+
+
 def test_columns_can_carry_their_own_count_and_side_coefficients():
     m = Model(4, 2, 2).add([(0, 1), (2, 3)], [1.0, 1.0])
     m.cut([1.0, 0.0], -np.inf, 5.0)
@@ -371,6 +443,7 @@ def test_empty_changes_change_nothing():
     m.lp.add_columns(np.zeros((0, 2), dtype=np.int64), [])
     m.lp.add_rows(np.zeros((0, 4)), [], [])
     m.lp.set_bounds([], [], [])
+    m.lp.delete_rows([])
     again = m.lp.solve()
     assert (m.lp.n_columns, m.lp.n_rows) == (4, 5)
     assert again.iterations == 0 and again.objective == first.objective
@@ -964,6 +1037,725 @@ def test_a_cutoff_stops_a_dual_solve_once_its_bound_reaches_it():
     assert_optimal(m, m.lp.solve())                                        # and the solve goes on from there
 
 
+# ---------------------------------------------------------------- rows deleted
+
+def test_a_slack_row_is_deleted_and_the_next_solve_takes_no_iteration():
+    """Smoke: four units and their six pairs, a row no point reaches and the row that cuts the optimum off. The
+    slack row is deleted; the point, the multipliers of the rows that stay and the optimum are what they were bit
+    for bit, and the solve that follows has nothing to do."""
+    m = Model(4, 1, 2).add([(0, 1), (2, 3), (0, 2), (1, 3), (0, 3), (1, 2)], [3.0, 3.0, 1.0, 1.5, 2.0, 2.0])
+    m.lp.solve()
+    m.cut(np.ones(6), -np.inf, 5.0)                                        # no point reaches it
+    m.cut([0, 0, 1, 1, 0, 0], -np.inf, 1.0)                                # the optimum uses both: now at most one
+    before = m.lp.solve()
+    assert before.objective == pytest.approx(3.25) and before.mu[0] == 0.0 and before.mu[1] < 0
+    assert slack_rows(m).tolist() == [0]
+    m.drop([0])
+    assert m.lp.n_rows == 6 and len(m.rows) == 1
+    after = m.lp.solve()
+    assert_optimal(m, after)
+    assert after.iterations == 0 and after.objective == before.objective
+    assert after.mu.shape == (1,) and after.mu[0] == before.mu[1]
+    assert np.array_equal(after.x, before.x) and np.array_equal(after.pi, before.pi)
+
+
+def test_the_inverse_after_a_deletion_is_the_inverse_of_the_basis_that_remains():
+    """Unit: with a deleted row and its logical's basis position moved last, the basis is ``[[B', 0], [b, -1]]``
+    and its inverse ``[[B'^-1, 0], [b B'^-1, -1]]``, so the inverse of what remains is the old one without that
+    position's row and that row's column: entries are dropped and none is recomputed. Two slack rows on either
+    side of a tight one go in one call, and the inverse kept is checked against the basis matrix built from the
+    program's own lists."""
+    m, res = loose_and_tight(127)
+    n = m.n
+    assert slack_rows(m).tolist() == [0, 2] and res.mu[1] < 0
+    old, basic = m.lp._Binv.copy(), m.lp.basis()[0]
+    m.drop([0, 2])
+    B = basis_matrix(m)
+    assert m.lp._Binv.shape == B.shape == (n + 2, n + 2)
+    assert np.allclose(m.lp._Binv @ B, np.eye(n + 2), atol=1e-9)
+    keep_pos = ~np.isin(basic, [-(n + 2), -(n + 4)])
+    keep_row = ~np.isin(np.arange(n + 4), [n + 1, n + 3])
+    assert np.array_equal(m.lp._Binv, old[keep_pos][:, keep_row])
+    assert m.lp._Binv.flags.c_contiguous                                   # the layout the kernels are compiled for
+    again = m.lp.solve()
+    assert_optimal(m, again)
+    assert again.iterations == 0 and again.mu.shape == (1,) and again.mu[0] == res.mu[1]
+
+
+def test_a_deletion_takes_the_logical_from_wherever_it_sits_in_the_basis():
+    """Unit: a row's logical starts at the basis position numbered like the row and stays there only until it
+    leaves the basis. Here the row that cut the optimum off goes slack when cheaper columns arrive, and its
+    logical comes back at the position of the variable that left. The deletion drops that position, not the one
+    numbered like the row, and the inverse kept is the inverse of the basis that remains."""
+    m, _ = loose_and_tight(127)
+    n = m.n
+    rng = np.random.default_rng(10_127)
+    extra = [g for g in groups_of(rng, n, 3, 80) if g not in set(m.members)][:20]
+    side = np.zeros((3, len(extra)))
+    side[0] = side[2] = 1.0                                                # in the two totals, not in the cut
+    m.add(extra, rng.uniform(0.05, 0.5, len(extra)), side=side)
+    res = m.lp.solve()
+    basic = m.lp.basis()[0]
+    at = int(np.flatnonzero(basic == -(n + 3))[0])
+    assert slack_rows(m).tolist() == [0, 1, 2] and at != n + 2             # basic again, away from its own position
+    old = m.lp._Binv.copy()
+    m.drop([1])
+    keep_pos, keep_row = np.arange(n + 4) != at, np.arange(n + 4) != n + 2
+    assert np.array_equal(m.lp._Binv, old[keep_pos][:, keep_row])
+    assert np.allclose(m.lp._Binv @ basis_matrix(m), np.eye(n + 3), atol=1e-9)
+    left = basic[keep_pos]
+    assert np.array_equal(m.lp._basic, np.where(left < -(n + 3), left + 1, left))
+    again = m.lp.solve()
+    assert_optimal(m, again)
+    assert again.iterations == 0 and again.objective == res.objective and np.array_equal(again.x, res.x)
+
+
+def test_a_deletion_shortens_every_array_a_row_or_a_basis_position_owns():
+    """Unit: the bounds, statuses and multipliers of the rows that stay, and the basic variables and their values
+    at the positions that stay, are carried over in order; the rows after a deleted one are numbered one lower,
+    and so are their logicals in the basis."""
+    m, _ = loose_and_tight(131)
+    lp, n = m.lp, m.n
+    basic, _, rstat = lp.basis()
+    y, xB, rlo, rup = lp._y.copy(), lp._xB.copy(), lp._rlo.copy(), lp._rup.copy()
+    assert -(n + 4) in basic.tolist()                                      # the last row's logical is basic too
+    m.drop([0])
+    rows = n + 3
+    assert lp.n_rows == rows and lp._Binv.shape == (rows, rows)
+    for name in ("_xB", "_y", "_beta", "_ray", "_rlo", "_rup", "_rstat", "_basic"):
+        assert getattr(lp, name).shape == (rows,), name
+    keep_row, keep_pos = np.arange(n + 4) != n + 1, basic != -(n + 2)
+    assert np.array_equal(lp._y, y[keep_row]) and np.array_equal(lp._xB, xB[keep_pos])
+    assert np.array_equal(lp._rlo, rlo[keep_row]) and np.array_equal(lp._rup, rup[keep_row])
+    assert np.array_equal(lp._rstat, rstat[keep_row]) and np.array_equal(lp.basis()[2], rstat[keep_row])
+    old = basic[keep_pos]
+    assert np.array_equal(lp._basic, np.where(old < -(n + 2), old + 1, old))
+    assert -(n + 3) in lp._basic.tolist() and -(n + 4) not in lp._basic.tolist()
+    assert not lp._ray.any()
+
+
+def test_a_deletion_closes_up_the_side_coefficients_and_their_maxima():
+    """Unit: the side coefficients are stored by column. A deletion moves the later rows' coefficients down and
+    leaves zeros behind, the rows' largest coefficients move with them, and columns added afterwards bring one
+    coefficient for each row that remains."""
+    rng = np.random.default_rng(137)
+    m, base, more, _ = random_model(rng, 9, 3, 40)
+    m.add(base, rng.uniform(5, 9, len(base))).add(more, rng.uniform(0.5, 6, len(more)))
+    nc = len(m.members)
+    coef = rng.uniform(-3, 3, (5, nc)) * rng.integers(0, 2, (5, nc))
+    m.cut(coef, np.full(5, -np.inf), np.full(5, 1e3))                      # five rows no point reaches
+    first = m.lp.solve()
+    lp = m.lp
+    assert lp._side.shape[1] == 8 and slack_rows(m).tolist() == [0, 1, 2, 3, 4]
+    m.drop([1, 3])
+    kept = coef[[0, 2, 4]]
+    assert lp.n_rows == m.n + 4
+    assert np.array_equal(lp._side[:nc, :3], kept.T)
+    assert not lp._side[:, 3:].any() and not lp._side[nc:].any()
+    assert np.array_equal(lp._sidemax[:3], np.abs(kept).max(axis=1)) and not lp._sidemax[3:].any()
+    extra = [g for g in groups_of(rng, 9, 3, 60) if g not in set(m.members)][:12]
+    mem = -np.ones((len(extra), 3), dtype=np.int64)
+    with pytest.raises(MlsynthConfigError, match="side"):
+        lp.add_columns(mem, np.ones(len(extra)), side=np.zeros((5, len(extra))))   # the old count of rows
+    m.add(extra, rng.uniform(0.5, 6, len(extra)), side=rng.uniform(-3, 3, (3, len(extra))))
+    res = m.lp.solve()
+    assert_optimal(m, res)
+    assert res.objective <= first.objective + TOL
+    m.drop([0, 1, 2])                                                      # and the first row can go like any other
+    assert not lp._side.any() and not lp._sidemax.any() and lp.n_rows == m.n + 1
+    assert_optimal(m, m.lp.solve())
+
+
+def test_rows_come_and_go_and_every_solve_agrees_with_the_reference():
+    """A cut loop: each round adds a row that cuts the point off, re-solves by the dual iteration and deletes the
+    rows that have gone slack. A deletion costs the solve after it no iteration and moves no number, and the next
+    row is bordered onto the smaller inverse."""
+    rng = np.random.default_rng(139)
+    m, base, more, _ = random_model(rng, 12, 3, 70)
+    m.add(base, rng.uniform(5, 9, len(base))).add(more, rng.uniform(0.5, 6, len(more)))
+    res = m.lp.solve()
+    dropped, most = 0, 0
+    for _ in range(8):
+        m.cut(*support_cut(res.x))
+        assert m.reference() is not None
+        res = m.lp.solve()
+        assert_optimal(m, res)
+        assert (res.method, res.primal_iterations) == ("dual", 0)
+        most = max(most, len(m.rows))
+        gone = slack_rows(m)
+        if gone.size:
+            m.drop(gone)
+            dropped += int(gone.size)
+            again = m.lp.solve()
+            assert_optimal(m, again)
+            assert again.iterations == 0 and again.objective == res.objective and np.array_equal(again.x, res.x)
+            assert slack_rows(m).size == 0
+    assert dropped >= 3 and len(m.rows) == 8 - dropped and most < 8      # the program never held all eight
+    assert m.lp.n_rows == m.n + 1 + len(m.rows)
+
+
+def test_the_dual_steepest_edge_weights_follow_the_inverse_after_a_deletion():
+    """The weights are sized for the rows that remain and are those of the smaller inverse through the dual
+    solve that follows."""
+    m, _ = loose_and_tight(149, n=12, extra=60)
+    m.drop([0, 2])
+    m.cut(*support_cut(m.lp.solve().x))
+    res = m.lp.solve()
+    assert (res.method, res.primal_iterations, res.refactorizations) == ("dual", 0, 0) and res.dual_iterations > 0
+    assert_optimal(m, res)
+    assert m.lp._beta.shape == (m.lp.n_rows,)
+    assert np.allclose(m.lp._beta, (m.lp._Binv ** 2).sum(axis=1), rtol=1e-9, atol=0.0)
+
+
+@pytest.mark.parametrize("level", [0.0, 1e9])
+def test_the_basis_left_by_a_deletion_is_exactly_optimal(level):
+    """Invariant 9: the basis a deletion leaves is the optimum's in rational arithmetic, for the program without
+    the rows, at a large shared cost level too, and it stays so through a dual solve that starts from it."""
+    rng = np.random.default_rng(167)
+    checked = 0
+    for _ in range(8):
+        base = partition_of(rng, 9, 3)
+        more = [g for g in groups_of(rng, 9, 3, 40) if g not in set(base)]
+        m = Model(9, int(rng.integers(0, len(base) + 1)), 3)
+        m.add(base, level + rng.integers(20, 40, len(base)).astype(float))
+        m.add(more, level + rng.integers(1, 30, len(more)).astype(float))
+        free = m.lp.solve()
+        nc = len(m.members)
+        m.cut(np.ones(nc), -np.inf, 10.0)
+        m.cut(*quarter_cut(free.x))
+        m.cut(rng.integers(0, 2, nc).astype(float), -1.0, np.inf)
+        res = m.lp.solve()
+        if res.status != "optimal":
+            assert m.reference() is None
+            continue
+        gone = slack_rows(m)
+        assert {0, 2} <= set(gone.tolist())
+        m.drop(gone)
+        objective, primal, dual = _exact_basis_check(m, m.lp.basis())
+        assert primal and dual
+        assert abs(Fraction(res.objective) - objective) <= Fraction(1e-9) * (1 + abs(objective))
+        m.cut(*quarter_cut(m.lp.solve().x))
+        res = m.lp.solve()
+        if res.status == "optimal":
+            objective, primal, dual = _exact_basis_check(m, m.lp.basis())
+            assert primal and dual
+            assert abs(Fraction(res.objective) - objective) <= Fraction(1e-9) * (1 + abs(objective))
+            checked += 1
+    assert checked >= 4
+
+
+def test_every_side_row_can_go_and_rows_can_be_added_again():
+    """Edge: with every side row slack they all go at once, in any order of naming, and the program is the one it
+    was before any was added; rows added afterwards start from no side row."""
+    rng = np.random.default_rng(173)
+    m, base, more, _ = random_model(rng, 10, 3, 50)
+    m.add(base, rng.uniform(5, 9, len(base))).add(more, rng.uniform(0.5, 6, len(more)))
+    first = m.lp.solve()
+    nc = len(m.members)
+    m.cut(rng.integers(0, 2, (6, nc)).astype(float), np.full(6, -np.inf), np.full(6, 99.0))
+    held = m.lp.solve()                                                    # a dual solve: it recomputes the point
+    assert held.iterations == 0 and not held.mu.any()
+    m.drop([5, 0, 3, 1, 4, 2])
+    assert m.lp.n_rows == m.n + 1 and m.rows == []
+    again = m.lp.solve()
+    assert again.iterations == 0 and again.objective == held.objective and np.array_equal(again.x, held.x)
+    assert np.array_equal(again.pi, held.pi) and again.sigma == held.sigma and again.bound == held.bound
+    assert again.objective == pytest.approx(first.objective, rel=1e-13)
+    assert again.x == pytest.approx(first.x, abs=1e-12) and again.mu.shape == (0,)
+    m.cut(*support_cut(first.x))
+    assert_optimal(m, m.lp.solve())
+
+
+def test_rows_added_and_deleted_before_any_solve():
+    """Edge: a row's logical is basic from the moment the row is added, so rows can go before the program was
+    ever solved; the first solve then starts from the slack basis of the rows that remain."""
+    rng = np.random.default_rng(179)
+    m, base, more, _ = random_model(rng, 8, 3, 30)
+    m.add(base, rng.uniform(5, 9, len(base))).add(more, rng.uniform(0.5, 6, len(more)))
+    nc = len(m.members)
+    m.cut(np.ones((3, nc)) * np.array([[1.0], [2.0], [3.0]]), np.full(3, -np.inf), np.array([50.0, 4.0, 150.0]))
+    m.drop([1])                                                            # the one that would have pressed
+    assert m.lp.n_rows == m.n + 3 and [row[2] for row in m.rows] == [50.0, 150.0]
+    res = m.lp.solve()
+    assert res.cold and res.method == "dual"
+    assert_optimal(m, res)
+    assert res.mu.tolist() == [0.0, 0.0]
+
+
+def test_a_deletion_between_added_rows_and_their_solve_keeps_the_basis_for_the_dual():
+    """Edge: after an optimal solve, added rows leave the basis dual feasible and not primal feasible. A deletion
+    before the next solve changes neither, so that solve goes on from the kept basis by the dual iteration; it
+    does not start over from the slack basis."""
+    m, res = loose_and_tight(151)
+    nc = len(m.members)
+    m.cut(*quarter_cut(res.x))                                             # cuts the optimum off: the dual has work
+    m.cut(np.ones(nc), -np.inf, float(m.n + 2))                            # no point reaches it
+    m.drop([4])                                                            # and it goes before any solve saw it
+    assert m.lp.n_rows == m.n + 5
+    again = m.lp.solve()
+    assert_optimal(m, again)
+    assert (again.method, again.cold) == ("dual", False) and again.dual_iterations > 0
+    assert again.objective > res.objective
+    fresh = Model(m.n, m.k, 3).add(m.members, m.cost)
+    fresh.cut(np.array([row[0] for row in m.rows]), [row[1] for row in m.rows], [row[2] for row in m.rows])
+    scratch = fresh.lp.solve()
+    assert scratch.cold and scratch.iterations > again.iterations          # the kept basis is the shorter way
+
+
+def test_a_deletion_ahead_of_a_cold_solve_leaves_the_slack_basis_its_size(monkeypatch):
+    """Edge: a dual solve stopped while its costs were perturbed is followed by a solve from the slack basis.
+    Rows deleted in between are gone from that basis too."""
+    monkeypatch.setattr(cs, "STALL_AFTER", 1)
+    groups, cost = _near_ties(200, 2e-5)
+    full = Model(12, 1, 3).add(groups, cost).lp.solve()
+    m = Model(12, 1, 3).add(groups, cost)
+    m.cut(np.ones((2, len(groups))), np.full(2, -np.inf), np.array([40.0, 60.0]))
+    part = m.lp.solve(max_iterations=full.dual_iterations - 3)
+    assert part.status == "iteration_limit" and slack_rows(m).tolist() == [0, 1]
+    m.drop([0])
+    rest = m.lp.solve()
+    assert rest.cold and rest.method == "dual" and m.lp.n_rows == 14
+    assert_optimal(m, rest)
+
+
+def test_a_deletion_after_a_primal_stop_is_followed_by_the_primal_iteration():
+    """Edge: a deletion leaves the basis as feasible as it was. After a primal solve stopped at its limit the
+    basis is primal feasible and not dual feasible, and the solve after the deletion goes on by the primal
+    iteration from where the last one stopped."""
+    rng = np.random.default_rng(181)
+    m, base, more, _ = random_model(rng, 12, 3, 70)
+    m.add(base, rng.uniform(5, 9, len(base)))
+    m.lp.solve()
+    m.cut(np.ones((2, len(base))), np.full(2, -np.inf), np.full(2, 99.0))
+    m.lp.solve()
+    m.add(more, rng.uniform(0.5, 6, len(more)), side=np.ones((2, len(more))))
+    part = m.lp.solve(max_iterations=2)
+    assert (part.status, part.method, part.primal_iterations) == ("iteration_limit", "primal", 2)
+    m.drop([0, 1])
+    rest = m.lp.solve()
+    assert (rest.method, rest.cold, rest.dual_iterations) == ("primal", False, 0) and rest.primal_iterations > 0
+    assert_optimal(m, rest)
+    assert rest.objective < part.objective
+
+
+# ---------------------------------------------------------------- columns fixed at zero
+
+def live_runs(lo, up):
+    """The maximal runs of consecutive columns whose box is not [0, 0], as ``[first, one past the last]`` pairs:
+    the oracle for ``_live_runs``, from the definition."""
+    on = [not (a == 0.0 and b == 0.0) for a, b in zip(lo, up)]
+    edges = [j for j in range(len(on) + 1) if (j > 0 and on[j - 1]) != (j < len(on) and on[j])]
+    return [list(pair) for pair in zip(edges[::2], edges[1::2])]
+
+
+def test_the_live_columns_are_those_whose_bounds_are_not_both_zero():
+    """Unit: a column takes part in the dual iteration's passes unless both its bounds are zero. One fixed at
+    another value, one that may only go below zero and one whose lower bound is not zero all stay; a zero that
+    carries a sign is a zero. The live columns come back as maximal runs of consecutive columns, in order, with
+    the number of runs and the number of live columns."""
+    clo = np.array([0.0, 0.0, 1.0, -1.0, 0.0, -2.0, 0.0, -0.0, 0.0])
+    cup = np.array([0.0, 1.0, 1.0, 0.0, 0.5, -1.0, 0.0, 0.0, 9.0])
+    runs = np.full((6, 2), 77, dtype=np.uint64)
+    assert cs._live_runs(8, clo, cup, runs) == (1, 5)                      # the ninth is past the columns in use
+    assert runs.tolist() == [[1, 6]] + [[77, 77]] * 5                      # one run, and nothing written after it
+    assert cs._live_runs(9, clo, cup, runs) == (2, 6)
+    assert runs[:2].tolist() == [[1, 6], [8, 9]] == live_runs(clo, cup)    # the second ends at the last column
+    assert cs._live_runs(0, clo, cup, runs) == (0, 0)
+    assert cs._live_runs(1, clo, cup, runs) == (0, 0)                      # one column, fixed at zero: no run
+    assert cs._live_runs(2, clo, cup, runs) == (1, 1) and runs[0].tolist() == [1, 2]
+
+
+@pytest.mark.parametrize("pattern,expected", [
+    ("1111111", [[0, 7]]),                                                 # nothing fixed: one run of every column
+    ("0000000", []),
+    ("1010101", [[0, 1], [2, 3], [4, 5], [6, 7]]),                         # the most runs seven columns can make
+    ("0101010", [[1, 2], [3, 4], [5, 6]]),
+    ("1100011", [[0, 2], [5, 7]]),
+    ("0111110", [[1, 6]]),
+    ("1", [[0, 1]]),
+    ("", []),
+])
+def test_the_live_runs_are_maximal_and_fit_a_row_for_every_second_column(pattern, expected):
+    """Edge: a run starts where a live column follows a fixed one or opens the columns, and ends where a fixed
+    one follows or the columns end, so two runs never touch. Alternating columns make the most runs there can be,
+    which the array of ``columns // 2 + 1`` rows the engine keeps has room for."""
+    up = np.array([float(c) for c in pattern])
+    runs = np.full((len(pattern) // 2 + 1, 2), 77, dtype=np.uint64)
+    assert cs._live_runs(len(pattern), np.zeros(len(pattern)), up, runs) == (len(expected), pattern.count("1"))
+    assert runs[:len(expected)].tolist() == expected == live_runs(np.zeros(len(pattern)), up)
+    assert np.all(runs[len(expected):] == 77)
+
+
+_BOUND = st.sampled_from([0.0, -0.0, 1.0, -1.0, 0.5, -2.0, math.inf, -math.inf, math.nan])
+
+
+@settings(max_examples=300, deadline=None)
+@given(st.lists(st.tuples(_BOUND, _BOUND), max_size=30), st.integers(0, 3))
+def test_property_the_live_runs_hold_the_live_columns_and_no_others(boxes, spare):
+    """Property, over any pair of bounds a column can be handed (a box whose lower bound is above its upper, an
+    infinite bound and a NaN among them): the runs are in order, none is empty, no two touch, and together they
+    hold the columns whose bounds are not both zero and no other; the counts returned are theirs; and nothing is
+    read past the columns in use or written past the runs."""
+    nc = len(boxes)
+    lo = np.array([a for a, _ in boxes] + [1.0] * spare)
+    up = np.array([b for _, b in boxes] + [1.0] * spare)
+    runs = np.full((nc // 2 + 1, 2), 77, dtype=np.uint64)
+    nr, nl = cs._live_runs(nc, lo, up, runs)
+    got = runs[:nr].tolist()
+    assert got == live_runs(lo[:nc], up[:nc])
+    assert all(a < b for a, b in got) and all(got[k][1] < got[k + 1][0] for k in range(nr - 1))
+    inside = {j for a, b in got for j in range(a, b)}
+    assert inside == {j for j, (a, b) in enumerate(boxes) if not (a == 0.0 and b == 0.0)} and nl == len(inside)
+    assert np.all(runs[nr:] == 77)
+
+
+def test_the_runs_have_room_when_the_columns_outgrow_the_first_allocation():
+    """Edge: the engine keeps a row of runs for every second column it has room for, and one more, so the most
+    runs a program can have fit however many columns are added. Here every second column of a program near four
+    times the first allocation is fixed at zero, and the solve agrees with the reference."""
+    rng = np.random.default_rng(223)
+    m, base, more, _ = random_model(rng, 14, 3, 4 * cs.FIRST_COLUMNS)
+    m.add(base, rng.uniform(5, 9, len(base)))
+    lp = m.lp
+    assert lp._runs.shape == (cs.FIRST_COLUMNS // 2 + 1, 2) and lp._runs.dtype == np.uint64
+    m.add(more, rng.uniform(0.5, 6, len(more)))
+    nc = len(m.members)
+    assert nc > 3 * cs.FIRST_COLUMNS and lp._cost.shape[0] >= 4 * cs.FIRST_COLUMNS
+    assert lp._runs.shape == (lp._cost.shape[0] // 2 + 1, 2) and lp._runs.dtype == np.uint64
+    dead = np.arange(len(base), nc, 2)
+    m.bounds(dead, np.zeros(dead.size), np.zeros(dead.size))
+    res = lp.solve()
+    assert_optimal(m, res)
+    assert (res.method, res.refactorizations, res.primal_iterations) == ("dual", 0, 0)
+    assert lp._ints[cs.I_NRUN] == len(live_runs(m.lo, m.up)) > cs.FIRST_COLUMNS
+    assert res.columns_scanned == (nc - dead.size) * (1 + 3 * res.dual_iterations)
+
+
+def test_the_dual_iteration_visits_the_live_columns_and_no_others():
+    """Unit: the dual iteration passes over the columns once when it starts (the reduced costs) and three times
+    a step (the bound, the pivot row, the update), and each pass visits the live columns only.
+    ``columns_scanned`` counts the visits. The primal iteration prices from its list and makes none."""
+    rng = np.random.default_rng(157)
+    m, base, more, _ = random_model(rng, 12, 3, 70)
+    m.add(base, rng.uniform(5, 9, len(base)))
+    cold = m.lp.solve()
+    assert (cold.method, cold.refactorizations, cold.primal_iterations) == ("dual", 0, 0)
+    assert cold.columns_scanned == len(base) * (1 + 3 * cold.dual_iterations) > len(base)
+    m.add(more, rng.uniform(0.5, 6, len(more)))
+    priced = m.lp.solve()
+    assert (priced.method, priced.dual_iterations, priced.columns_scanned) == ("primal", 0, 0)
+    nc = len(m.members)
+    idle = np.flatnonzero(priced.x == 0.0)[:nc // 2]
+    m.bounds(idle, np.zeros(idle.size), np.zeros(idle.size))               # half the columns are fixed at zero
+    m.cut(*support_cut(priced.x))
+    cut = m.lp.solve()
+    assert_optimal(m, cut)
+    assert (cut.method, cut.refactorizations, cut.primal_iterations) == ("dual", 0, 0) and cut.dual_iterations > 1
+    assert idle.size == nc // 2 == nc - live_columns(m)
+    assert cut.columns_scanned == (nc - idle.size) * (1 + 3 * cut.dual_iterations)
+
+
+def test_a_solve_with_no_point_counts_its_last_round_and_the_ray():
+    """Unit: a dual solve that ends with no variable to enter has made, past its steps, one more pass for the
+    bound, one for the pivot row and one for the ray whose value proves there is no point: with the pass that
+    starts it, ``4 + 3 * steps`` visits of each live column."""
+    rng = np.random.default_rng(203)
+    m, base, more, _ = random_model(rng, 10, 3, 40)
+    m.add(base, rng.uniform(5, 9, len(base))).add(more, rng.uniform(0.5, 6, len(more)))
+    first = m.lp.solve()
+    idle = np.flatnonzero(first.x == 0.0)[::3]
+    m.bounds(idle, np.zeros(idle.size), np.zeros(idle.size))
+    m.count(11)                                                            # ten units: no cover has eleven groups
+    res = m.lp.solve()
+    assert m.reference() is None
+    assert (res.status, res.method, res.refactorizations) == ("infeasible", "dual", 0) and res.dual_iterations > 2
+    assert 0 < live_columns(m) == len(m.members) - idle.size
+    assert res.columns_scanned == live_columns(m) * (4 + 3 * res.dual_iterations)
+
+
+@pytest.mark.parametrize("cutoff", [None, 1e9])
+def test_a_perturbed_solve_counts_the_perturbation_and_the_bound_of_the_true_costs(monkeypatch, caplog, cutoff):
+    """Unit: the round that perturbs the costs computes the bound, perturbs and starts over, two passes more than
+    its steps account for: ``3 + 3 * steps`` visits of each live column. Under a cutoff every perturbed step also
+    computes the bound of the true costs, the one a cutoff is compared with: one more visit for each such step."""
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    monkeypatch.setattr(cs, "STALL_AFTER", 1)
+    rng = np.random.default_rng(153)
+    base = partition_of(rng, 12, 3)
+    more = [g for g in groups_of(rng, 12, 3, 70) if g not in set(base)]
+    cost = np.concatenate([rng.integers(5, 9, len(base)), rng.integers(1, 4, len(more))]).astype(float)
+    m = Model(12, 2, 3, verbose=True).add(base + more, cost)
+    idle = np.arange(len(cost))[5::4]
+    m.bounds(idle, np.zeros(idle.size), np.zeros(idle.size))
+    res = m.lp.solve(cutoff=cutoff)
+    assert_optimal(m, res)
+    perturbed = sum(" perturbed" in line for line in _lines(caplog, "dual"))
+    assert (res.method, res.refactorizations, res.primal_iterations, res.pricing_passes) == ("dual", 0, 0, 1)
+    assert 2 < perturbed < res.dual_iterations
+    under_cutoff = perturbed if cutoff is not None else 0
+    assert res.columns_scanned == live_columns(m) * (3 + 3 * res.dual_iterations + under_cutoff)
+
+
+def test_a_basic_column_fixed_at_zero_leaves_the_basis_and_is_visited_no_more():
+    """Unit: whether a column is live is read from its bounds and not from its status. A basic column fixed at
+    zero is chosen to leave by its row, like any basic variable out of its bounds, and is in no pass before or
+    after."""
+    rng = np.random.default_rng(163)
+    m, base, more, _ = random_model(rng, 10, 3, 40)
+    m.add(base, rng.uniform(5, 9, len(base))).add(more, rng.uniform(0.5, 6, len(more)))
+    first = m.lp.solve()
+    used, nc = int(np.argmax(first.x)), len(m.members)
+    assert m.lp.basis()[1][used] == 2 and first.x[used] > 0.5
+    m.bounds([used], [0.0], [0.0])
+    down = m.lp.solve()
+    assert_optimal(m, down)
+    assert m.lp.basis()[1][used] != 2 and down.x[used] == 0.0
+    assert (down.method, down.refactorizations, down.primal_iterations) == ("dual", 0, 0)
+    assert down.columns_scanned == (nc - 1) * (1 + 3 * down.dual_iterations) > 0
+
+
+def _with_and_without(seed, dead_count, cutoff=None, tied=False, verbose=False):
+    """One program twice, the second time with ``dead_count`` more columns whose bounds are both zero, taken
+    through the same changes: a cold solve, three rows that each cut the point off, a column forbidden, a column
+    forced in, and a count no cover reaches. The dead columns come last, cost no more than the others and have no
+    side coefficient, so no index and no tolerance differs. ``tied`` draws whole-number costs, many of them
+    equal, so that dual steps come without a rise in the bound. Returns the number of shared columns and, for
+    each run, the results and the bases after each solve."""
+    rng = np.random.default_rng(seed)
+    base = partition_of(rng, 12, 3)
+    more = [g for g in groups_of(rng, 12, 3, 70) if g not in set(base)]
+    dead = groups_of(rng, 12, 3, dead_count)
+    if tied:
+        cost = np.concatenate([rng.integers(5, 9, len(base)), rng.integers(1, 4, len(more))]).astype(float)
+        dead_cost = rng.integers(1, 4, len(dead)).astype(float)
+    else:
+        cost = np.concatenate([rng.uniform(5, 9, len(base)), rng.uniform(0.5, 6, len(more))])
+        dead_cost = rng.uniform(0.5, 4, len(dead))
+    shared, runs = len(cost), []
+    for with_dead in (False, True):
+        m = Model(12, 2, 3, verbose=verbose).add(base + more, cost)
+        if with_dead:
+            m.add(dead, dead_cost, upper=0.0)
+        pad = np.zeros(len(m.members) - shared)
+        out, bases = [], []
+
+        def solve():
+            out.append(m.lp.solve(cutoff=cutoff))
+            bases.append(m.lp.basis())
+            return out[-1].x[:shared]
+
+        x = solve()
+        for _ in range(3):
+            on, lower, upper = support_cut(x)
+            m.cut(np.concatenate([on, pad]), lower, upper)
+            x = solve()
+        m.bounds([int(np.argmax(x))], [0.0], [0.0])
+        x = solve()
+        m.bounds([int(np.argmin(x + (x > 0)))], [1.0], [1.0])
+        solve()
+        m.count(13)
+        solve()
+        runs.append((out, bases))
+    return shared, runs
+
+
+@pytest.mark.parametrize("stall,every,cutoff", [(None, None, None), (1, None, 1e9), (None, 2, None), (1, 3, 1e9)])
+def test_columns_fixed_at_zero_are_as_good_as_absent(monkeypatch, caplog, stall, every, cutoff):
+    """A column whose bounds are both zero has a zero term in the bound, cannot enter and cannot change bound,
+    so the dual iteration leaves it out of every pass: with such columns appended, each solve ends at the same
+    status, counts, point, multipliers and basis bit for bit, after the same number of column visits. The cases
+    run every pass there is: the plain ones, the perturbation and the bound of the true costs under a cutoff
+    (``stall``, on costs with ties), the reduced costs after a refactorization (``every``) and the ray of a
+    program with no point."""
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    if stall is not None:
+        monkeypatch.setattr(cs, "STALL_AFTER", stall)
+    if every is not None:
+        monkeypatch.setattr(cs, "REFACTOR_EVERY", every)
+    shared, ((bare, bare_bases), (padded, padded_bases)) = _with_and_without(
+        151, 33, cutoff, tied=stall is not None, verbose=stall is not None)
+    assert [r.status for r in bare] == ["optimal"] * 6 + ["infeasible"]
+    assert sum(r.dual_iterations for r in bare) > 12 and all(r.columns_scanned > 0 for r in bare)
+    if stall is not None:
+        perturbed = [line for line in _lines(caplog, "dual") if " perturbed" in line]
+        assert len(perturbed) >= 8 and len(perturbed) % 2 == 0             # the same steps in both runs
+        assert sum(r.pricing_passes for r in bare) > 0                     # and a perturbed solve handed over
+    if every is not None:
+        assert sum(r.refactorizations for r in bare) > 3
+    for a, b in zip(bare, padded):
+        assert (a.status, a.method, a.cold, a.iterations, a.primal_iterations, a.dual_iterations,
+                a.refactorizations, a.pricing_passes) == \
+               (b.status, b.method, b.cold, b.iterations, b.primal_iterations, b.dual_iterations,
+                b.refactorizations, b.pricing_passes)
+        assert a.columns_scanned == b.columns_scanned
+        assert a.objective == b.objective and a.bound == b.bound and a.sigma == b.sigma
+        assert a.x.tobytes() == b.x[:shared].tobytes() and not b.x[shared:].any()
+        assert a.pi.tobytes() == b.pi.tobytes() and a.mu.tobytes() == b.mu.tobytes()
+        assert (a.ray is None) == (b.ray is None) and (a.ray is None or a.ray.tobytes() == b.ray.tobytes())
+    for (basic_a, cols_a, rows_a), (basic_b, cols_b, rows_b) in zip(bare_bases, padded_bases):
+        assert np.array_equal(basic_a, basic_b) and np.array_equal(rows_a, rows_b)
+        assert np.array_equal(cols_a, cols_b[:shared]) and not np.any(cols_b[shared:] == 2)
+
+
+def test_a_column_that_may_only_go_below_zero_still_takes_part():
+    """Edge: a column boxed [-1, 0] has a zero upper bound and is not fixed. Here it starts at its lower bound
+    and its reduced cost sends it to its upper, zero: left out of the passes it would stay at -1 and the solve
+    would end eleven above the optimum."""
+    m = Model(2, 0, 1).add([(0,), (1,), (0,)], [1.0, 1.0, -10.0], upper=[2.0, 1.0, 1.0])
+    m.bounds([2], [-1.0], [0.0])
+    res = m.lp.solve()
+    assert_optimal(m, res)
+    assert res.objective == pytest.approx(2.0) and res.x.tolist() == [1.0, 1.0, 0.0]
+    assert res.columns_scanned % 3 == 0 and res.columns_scanned >= 3
+    m.bounds([2], [-1.0], [-1.0])                                          # and fixed below zero it is still there
+    low = m.lp.solve()
+    assert_optimal(m, low)
+    assert low.objective == pytest.approx(13.0) and low.x.tolist() == [2.0, 1.0, -1.0]
+
+
+def test_a_column_fixed_at_one_keeps_its_term_in_the_bound_and_under_a_cutoff():
+    """Edge: a column forced in is fixed, and not at zero: its reduced cost is a term of the bound the solve
+    returns and of the dual objective a cutoff is compared with. Under the first optimum's multipliers the forced
+    column's reduced cost is a half, so the dual objective starts at 2.5 + 0.5 and a cutoff of 2.75 stops the
+    solve before any step; without the term it would start at 2.5 and go on."""
+    def forced():
+        m = Model(4, 1, 2).add([(0, 1), (2, 3), (0, 2), (1, 3), (0, 3), (1, 2)], [3.0, 3.0, 1.0, 1.5, 2.0, 2.0])
+        assert m.lp.solve().objective == pytest.approx(2.5)
+        return m.bounds([0], [1.0], [1.0])                                 # with it, only (2, 3) completes a cover
+
+    m = forced()
+    res = m.lp.solve()
+    assert_optimal(m, res)
+    assert res.objective == pytest.approx(6.0) and res.bound == pytest.approx(6.0)
+    assert res.pi[0] + res.pi[1] + res.sigma < 3.0 - 0.1                   # the forced column's reduced cost: positive
+    cut = forced().lp.solve(cutoff=2.75)
+    assert (cut.status, cut.dual_iterations) == ("cutoff", 0) and cut.bound == pytest.approx(3.0)
+
+
+def test_a_column_freed_after_it_was_fixed_at_zero_is_priced_again():
+    """State across solves: the live columns are read from the bounds at each solve. A column the optimum uses
+    is fixed at zero, left out of that solve's passes, then freed: the next solve computes its reduced cost
+    afresh and brings it back."""
+    rng = np.random.default_rng(191)
+    m, base, more, _ = random_model(rng, 10, 3, 40)
+    m.add(base, rng.uniform(5, 9, len(base))).add(more, rng.uniform(0.5, 6, len(more)))
+    first = m.lp.solve()
+    used, nc = int(np.argmax(first.x)), len(m.members)
+    m.bounds([used], [0.0], [0.0])
+    down = m.lp.solve()
+    assert_optimal(m, down)
+    assert down.objective > first.objective + 1e-6 and down.columns_scanned % (nc - 1) == 0
+    m.bounds([used], [0.0], [1.0])
+    back = m.lp.solve()
+    assert_optimal(m, back)
+    assert back.objective == pytest.approx(first.objective, abs=1e-9) and back.x[used] > 0.5
+    assert back.method == "dual" and back.columns_scanned % nc == 0 and back.columns_scanned >= nc
+
+
+def _ends_forced(seed):
+    """A program whose first and last columns are groups of one cover, solved, then solved again with those two
+    forced in and every second idle column between them fixed at zero. Returns the model, the columns fixed at
+    zero and the second solve."""
+    rng = np.random.default_rng(seed)
+    base = partition_of(rng, 12, 3)
+    more = [g for g in groups_of(rng, 12, 3, 60) if g not in set(base)]
+    cost = np.concatenate([rng.uniform(5, 9, 1), rng.uniform(0.5, 6, len(more)), rng.uniform(5, 9, len(base) - 1)])
+    m = Model(12, 0, 3).add(base[:1] + more + base[1:], cost)
+    first = m.lp.solve()
+    nc = len(m.members)
+    assert first.method == "dual" and first.x[0] == 0.0 and first.x[nc - 1] == 0.0
+    assert (m.lp._ints[cs.I_NRUN], m.lp._ints[cs.I_NLIVE]) == (1, nc)      # nothing fixed: one run of every column
+    idle = np.flatnonzero(first.x[:1 + len(more)] == 0.0)[1::2]            # never the first, never a cover's group
+    m.bounds(idle, np.zeros(idle.size), np.zeros(idle.size))
+    m.bounds([0, nc - 1], [1.0, 1.0], [1.0, 1.0])
+    return m, idle, m.lp.solve()
+
+
+def test_the_bounds_are_read_into_runs_by_the_dual_iteration_and_by_no_other_solve():
+    """State: the live runs are read when the dual iteration first runs in a solve, and kept on the engine for
+    that solve. A solve the primal iteration does alone reads no bounds and sums its bound over every column:
+    the columns fixed at zero add zeros, and the first and the last column, both forced in, add reduced costs
+    that are far from zero."""
+    m, idle, forced = _ends_forced(197)
+    nc, lp = len(m.members), m.lp
+    assert_optimal(m, forced)
+    assert forced.method == "dual" and forced.dual_iterations > 0
+    assert lp._runs[:lp._ints[cs.I_NRUN]].tolist() == live_runs(m.lo, m.up)
+    assert lp._ints[cs.I_NRUN] > 5 and lp._ints[cs.I_NLIVE] == live_columns(m) == nc - idle.size
+    d = np.asarray(m.cost) - m.matrix().T @ forced.pi - np.asarray(m.cnt) * forced.sigma
+    assert min(abs(d[0]), abs(d[nc - 1])) > 0.1 and not np.any(lp.basis()[1][[0, nc - 1]] == 2)
+    again = lp.solve()                                                     # nothing changed: the primal, no step
+    assert (again.method, again.iterations, again.columns_scanned) == ("primal", 0, 0)
+    assert lp._ints[cs.I_NRUN] == -1
+    assert again.bound == pytest.approx(forced.bound, abs=1e-9)
+    assert again.bound == pytest.approx(again.objective, abs=1e-7)
+    m.cut(*support_cut(again.x))                                           # and a dual solve reads them again
+    cut = lp.solve()
+    assert cut.method == "dual" and lp._runs[:lp._ints[cs.I_NRUN]].tolist() == live_runs(m.lo, m.up)
+
+
+def test_the_bound_is_the_same_float_over_every_column_and_over_the_live_runs():
+    """Unit: the bound's sum starts from a positive zero, and a column fixed at zero adds a zero of either sign,
+    which moves no partial sum. So the sum over every column and the sum over the live runs are one float, for
+    any multipliers, and a positive zero both ways when every column is fixed. A negative number of runs asks
+    the kernel for the sum over every column: it writes the one run of all of them and sums that."""
+    m, idle, _ = _ends_forced(197)
+    nc, lp, rng = len(m.members), m.lp, np.random.default_rng(199)
+    m.cut(rng.uniform(0, 1, nc), -np.inf, 4.0)
+    head = (lp._mem, lp._cnt, lp._side, lp._n, lp._nside, lp._width)
+    tail = (lp._cost, lp._clo, lp._cup, lp._rlo, lp._rup)
+
+    def both(y):
+        runs = np.zeros((nc // 2 + 1, 2), dtype=np.uint64)
+        nr, _ = cs._live_runs(nc, lp._clo, lp._cup, runs)
+        whole = np.full((nc // 2 + 1, 2), 7, dtype=np.uint64)
+        live = np.float64(cs._lagrangian(*head, nc, runs, nr, *tail, y)).tobytes()
+        every = np.float64(cs._lagrangian(*head, nc, whole, -1, *tail, y)).tobytes()
+        assert whole[0].tolist() == [0, nc] and np.all(whole[1:] == 7)   # one run of every column, written there
+        return live, every, nr
+
+    signs = set()
+    for _ in range(25):
+        y = rng.normal(0.0, 3.0, lp.n_rows)
+        y[lp._n], y[-1] = abs(y[lp._n]), -abs(y[-1])                       # the signs a row bounded on one side allows
+        d = (np.asarray(m.cost) - m.matrix().T @ y[:lp._n] - np.asarray(m.cnt) * y[lp._n]
+             - np.asarray(m.rows[0][0]) * y[-1])
+        signs |= set(np.sign(d[idle]).tolist())
+        live, every, nr = both(y)
+        assert live == every and nr > 5 and np.isfinite(np.frombuffer(live)[0])
+    assert signs == {-1.0, 1.0}                                            # zeros of both signs were added
+    m.bounds(np.arange(nc), np.zeros(nc), np.zeros(nc))
+    y = np.zeros(lp.n_rows)
+    y[:2] = 3.0, -3.0                                                      # two cover rows whose terms cancel
+    live, every, nr = both(y)
+    assert nr == 0 and live == every == np.float64(0.0).tobytes()
+
+
+def test_the_solve_line_reports_the_live_columns_and_the_dual_visits(caplog):
+    """Invariant 10: the line a solve logs carries how many columns its dual passes ran over and how many
+    visits they made. A solve the primal iteration does alone made none, and its line still counts the live
+    columns of the program as it stands."""
+    import re
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    rng = np.random.default_rng(193)
+    m, base, more, _ = random_model(rng, 10, 3, 40, verbose=True)
+    m.add(base, rng.uniform(5, 9, len(base))).add(more, rng.uniform(0.5, 6, len(more)))
+    first = m.lp.solve()
+    nc = len(m.members)
+    idle = np.flatnonzero(first.x == 0.0)[:7]
+    m.bounds(idle, np.zeros(7), np.zeros(7))
+    m.cut(*support_cut(first.x))
+    second = m.lp.solve()
+    m.add([(0,), (1,)], [50.0, 50.0], side=[[0.0, 0.0]])                   # two columns too dear to enter
+    third = m.lp.solve()
+    assert (third.method, third.dual_iterations, third.columns_scanned) == ("primal", 0, 0)
+    lines = [r.getMessage() for r in caplog.records if r.name == LOGGER and " solve " in r.getMessage()]
+    got = [tuple(map(int, re.search(r"(\d+) columns, (\d+) live, (\d+) dual column visits$", line).groups()))
+           for line in lines]
+    assert got == [(nc, nc, first.columns_scanned), (nc, nc - 7, second.columns_scanned), (nc + 2, nc - 5, 0)]
+    assert second.columns_scanned > 0
+
+
 # ---------------------------------------------------------------- failures
 
 def test_arguments_of_the_wrong_kind_raise_config_errors():
@@ -1009,6 +1801,8 @@ def test_arguments_of_the_wrong_kind_raise_config_errors():
         lp.add_rows(np.ones((1, 2)), [0.0, 0.0], [1.0])
     with pytest.raises(MlsynthConfigError, match="columns"):
         lp.set_bounds([0.5], [0.0], [1.0])
+    with pytest.raises(MlsynthConfigError, match="columns must be integers"):
+        lp.set_bounds([[0], [0, 1]], [0.0], [1.0])                         # a ragged list, which numpy will not shape
     lp.add_rows([1.0, 1.0], 0.0, 2.0)                                      # one row given flat, scalar bounds
     with pytest.raises(MlsynthConfigError, match="side"):
         lp.add_columns(np.array([[0, 2]]), [1.0])                          # a side row exists: its coefficient is owed
@@ -1048,6 +1842,36 @@ def test_bad_numbers_raise_data_errors():
         CoverLP(3, np.inf, 2)
     assert lp.n_columns == 2 and lp.n_rows == 4                            # a refused call changed nothing
     assert lp.solve().status == "optimal"
+
+
+def test_a_deletion_is_refused_for_rows_that_do_not_exist_or_still_press():
+    """Failure: rows are named by position among the side rows, each once, and only a row whose logical is basic
+    can go. A refused call changes nothing, whichever of its rows was at fault."""
+    m, res = loose_and_tight(127)
+    lp = m.lp
+    assert slack_rows(m).tolist() == [0, 2]
+    for bad in ("0", [0.0], [[0]], [True], None, 1.5, [2**70], [[0], [0, 2]]):     # the last is ragged
+        with pytest.raises(MlsynthConfigError, match="rows must be a list of integers"):
+            lp.delete_rows(bad)
+    for bad in ([-1], [3], [0, 7], [-3], [2, -1], -1, 3):                  # -1 is no row: positions count from 0
+        with pytest.raises(MlsynthConfigError, match="positions among the 3 side rows"):
+            lp.delete_rows(bad)
+    for bad in ([0, 0], [2, 0, 2], [1, 1]):
+        with pytest.raises(MlsynthConfigError, match="lists a side row twice"):
+            lp.delete_rows(bad)
+    for pressed in ([1], [0, 1], [1, 2], [2, 1, 0], 1):                    # the tight row, alone and among others
+        with pytest.raises(MlsynthConfigError, match="whose logical is basic; side row 1 is not"):
+            lp.delete_rows(pressed)
+    assert lp.n_rows == m.n + 4 and lp._Binv.shape == (m.n + 4, m.n + 4) and lp._side[:, :3].any(axis=0).all()
+    again = lp.solve()
+    assert_optimal(m, again)
+    assert again.iterations == 0 and again.objective == res.objective and np.array_equal(again.mu, res.mu)
+    bare = CoverLP(3, 1, 2)                                                # a program with no side row has none to name
+    with pytest.raises(MlsynthConfigError, match="positions among the 0 side rows"):
+        bare.delete_rows([0])
+    bare.delete_rows([])
+    lp.delete_rows(2)                                                      # one position, bare, names one row
+    assert lp.n_rows == m.n + 3 and slack_rows(m.drop([])).tolist() == [0]
 
 
 # ---------------------------------------------------------------- the log (invariant 10)
@@ -1147,7 +1971,8 @@ def test_verbose_attaches_a_handler_when_none_is_configured():
 
 def test_the_kernels_run_uncompiled_to_the_same_numbers(monkeypatch):
     """Each compiled kernel is one Python function (numba's ``py_func``): run uncompiled, the engine returns the
-    compiled engine's statuses, iteration counts and points bit for bit."""
+    compiled engine's statuses, iteration counts, column visits and points bit for bit, through a row deletion and
+    a solve with columns fixed at zero."""
     if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
         pytest.skip("numba is not installed")
     rng = np.random.default_rng(43)
@@ -1160,12 +1985,19 @@ def test_the_kernels_run_uncompiled_to_the_same_numbers(monkeypatch):
         r1 = m.lp.solve()
         m.add(more, cost[len(seed):])
         r2 = m.lp.solve()
+        m.cut(np.ones(len(m.members)), -np.inf, 99.0)                      # a row no point reaches
         m.cut(*support_cut(r2.x))
         r3 = m.lp.solve()
         m.bounds([int(np.argmax(r3.x))], [0.0], [0.0])
         r4 = m.lp.solve()
-        return [(r.status, r.iterations, r.primal_iterations, r.objective, r.x.tobytes(), r.pi.tobytes())
-                for r in (r1, r2, r3, r4)]
+        m.drop([0])
+        idle = np.flatnonzero(r4.x == 0.0)[:9]
+        m.bounds(idle, np.zeros(idle.size), np.zeros(idle.size))
+        m.cut(*support_cut(r4.x))
+        r5 = m.lp.solve()
+        assert r5.dual_iterations > 0 and r5.mu.shape == (2,)
+        return [(r.status, r.iterations, r.primal_iterations, r.columns_scanned, r.objective, r.x.tobytes(),
+                 r.pi.tobytes(), r.mu.tobytes()) for r in (r1, r2, r3, r4, r5)]
 
     compiled = run()
     _uncompiled(monkeypatch)
@@ -1176,7 +2008,7 @@ def test_the_kernels_run_uncompiled_to_the_same_numbers(monkeypatch):
 
 def _driver_args(ints):
     """The driver's arguments with ``ints`` in place and nothing else: the scripted iterations read nothing."""
-    return (0, 0, 0, 0) + (None,) * 19 + (ints, None, None, None)
+    return (0, 0, 0, 0) + (None,) * 20 + (ints, None, None, None)
 
 
 def _scripted(monkeypatch, ints, codes):
@@ -1382,11 +2214,16 @@ def test_property_a_cold_solve_agrees_with_the_reference(seed, n, width, extra, 
 
 @_SETTINGS
 @given(seed=st.integers(0, 2**32 - 1), n=st.integers(2, 9), width=st.integers(1, 3),
-       steps=st.lists(st.sampled_from(["columns", "row", "bounds", "count", "solve"]), min_size=1, max_size=9))
+       steps=st.lists(st.sampled_from(["columns", "row", "bounds", "count", "drop", "solve"]), min_size=1,
+                      max_size=9))
 def test_property_any_sequence_of_changes_ends_at_the_reference(seed, n, width, steps):
     """State persists across calls, so the invariant is over sequences: after any mix of column additions, row
-    additions, bound changes and count changes, each solve agrees with a fresh reference of the program as it
-    then stands, and a bound returned at any stop is a lower bound on that program."""
+    additions and deletions, bound changes and count changes, each solve agrees with a fresh reference of the
+    program as it then stands, a bound returned at any stop is a lower bound on that program, and no multiplier
+    returned at any stop has a sign the one bound of its row cannot carry. A deletion takes
+    any of the rows whose logical is basic, wherever the last solve stopped, and is refused for any other row.
+    Every pass of the dual iteration visits the live columns and no others, so its visits are a multiple of their
+    number."""
     rng = np.random.default_rng(seed)
     base = partition_of(rng, n, width)
     m = Model(n, int(rng.integers(0, len(base) + 1)), width).add(base, rng.uniform(3, 8, len(base)))
@@ -1408,9 +2245,25 @@ def test_property_any_sequence_of_changes_ends_at_the_reference(seed, n, width, 
             m.bounds([j], [v if rng.random() < 0.5 else 0.0], [v if rng.random() < 0.7 else 1.0])
         elif step == "count":
             m.count(int(rng.integers(0, len(base) + 2)))
+        elif step == "drop":
+            gone = slack_rows(m)
+            m.drop(gone[rng.random(gone.size) < 0.7])
+            assert m.lp.n_rows == n + 1 + len(m.rows)
+            pressed = np.setdiff1d(np.arange(len(m.rows)), slack_rows(m))
+            if pressed.size:
+                with pytest.raises(MlsynthConfigError, match="basic"):
+                    m.lp.delete_rows(pressed[:1])
+                assert m.lp.n_rows == n + 1 + len(m.rows)
         else:
             limit = None if rng.random() < 0.7 else int(rng.integers(0, 4))
             res = m.lp.solve(max_iterations=limit)
+            live = live_columns(m)
+            assert res.columns_scanned % live == 0 if live else res.columns_scanned == 0
+            assert res.columns_scanned >= live * res.dual_iterations
+            assert res.sigma >= 0.0                                        # at any stop, and exactly
+            for t, (_, lower, upper) in enumerate(m.rows):
+                assert not (np.isposinf(upper) and res.mu[t] < 0.0)
+                assert not (np.isneginf(lower) and res.mu[t] > 0.0)
             ref = m.reference()
             if res.status == "optimal":
                 assert_optimal(m, res)
@@ -1426,6 +2279,167 @@ def test_property_any_sequence_of_changes_ends_at_the_reference(seed, n, width, 
         assert final.status == "infeasible"
     else:
         assert_optimal(m, final)
+
+
+_ROW = st.tuples(st.sampled_from([-np.inf, -2.0, 0.0, 1.5]), st.sampled_from([np.inf, 3.0, 1.5, 0.0]),
+                 st.sampled_from([-4.0, -5e-8, -0.0, 0.0, 5e-8, 2.5, np.nan]))
+
+
+@_SETTINGS
+@given(rows=st.lists(_ROW, max_size=12))
+def test_property_the_bound_kernel_zeroes_the_multipliers_no_bound_can_carry(rows):
+    """Invariant: before it sums, the bound kernel sets to zero, in the caller's array, each multiplier that is
+    negative on a row with no upper bound or positive on a row with no lower bound, and no other: any other
+    multiplier, a zero of either sign and a NaN stay as they are, bit for bit. Every row term is then finite when
+    the multipliers are. Checked against the array expression the kernel replaces, over every mix of bounds (a
+    row with no bound at all, and a lower bound above the upper one, included), with no column summed."""
+    lp = cs.CoverLP(1, 0, 1)
+    head = (lp._mem, lp._cnt, lp._side, lp._n, lp._nside, lp._width)
+    rlo, rup, y = (np.array([r[k] for r in rows], dtype=float) for k in range(3))
+    want = y.copy()
+    want[(np.isposinf(rup) & (y < 0)) | (np.isneginf(rlo) & (y > 0))] = 0.0
+    got = y.copy()
+    total = cs._lagrangian(*head, 0, lp._runs, 0, lp._cost, lp._clo, lp._cup, rlo, rup, got)
+    assert got.tobytes() == want.tobytes()
+    if not np.isnan(y).any():
+        terms = 0.0
+        for lo, up, v in zip(rlo.tolist(), rup.tolist(), want.tolist()):
+            terms += lo * v if v > 0.0 else up * v if v < 0.0 else 0.0
+        assert np.isfinite(total) and total == terms
+
+
+@_SETTINGS
+@given(seed=st.integers(0, 2**32 - 1), n=st.integers(2, 9), width=st.integers(1, 3), rows=st.integers(1, 7),
+       share=st.floats(0.0, 1.0), level=st.sampled_from([0.0, 1e6]))
+def test_property_deleting_slack_rows_moves_no_number(seed, n, width, rows, share, level):
+    """Over programs with any mix of tight and slack rows, and any subset of the slack ones: after the deletion
+    the inverse is the inverse of the basis that remains, the solve that follows takes no iteration and returns
+    the same point, the same multipliers on the rows that stay and the same value, and that value is the
+    reference's for the program without the rows."""
+    rng = np.random.default_rng(seed)
+    m, base, more, _ = random_model(rng, n, width, int(rng.integers(0, 30)))
+    m.add(base, level + rng.uniform(3, 8, len(base)))
+    if more:
+        m.add(more, level + rng.uniform(0, 6, len(more)))
+    nc = len(m.members)
+    for _ in range(rows):
+        coef = rng.integers(0, 2, nc).astype(float)
+        if rng.random() < 0.5:
+            m.cut(coef, float(rng.integers(0, 2)), np.inf)
+        else:
+            m.cut(coef, -np.inf, float(rng.integers(1, n + 1)))
+    before = m.lp.solve()
+    if before.status != "optimal":
+        assert m.reference() is None
+        return
+    gone = slack_rows(m)
+    gone = gone[rng.random(gone.size) <= share]
+    stay = np.setdiff1d(np.arange(rows), gone)
+    m.drop(gone)
+    B = basis_matrix(m)
+    assert m.lp._Binv.shape == B.shape and np.allclose(m.lp._Binv @ B, np.eye(len(B)), atol=1e-7)
+    after = m.lp.solve()
+    assert_optimal(m, after)
+    assert after.iterations == 0 and after.objective == before.objective
+    assert np.array_equal(after.x, before.x) and np.array_equal(after.pi, before.pi)
+    assert after.sigma == before.sigma and np.array_equal(after.mu, before.mu[stay])
+
+
+_ROWS_ARGUMENT = st.one_of(
+    st.none(), st.booleans(), st.integers(-4, 6), st.integers(2**64, 2**70), st.floats(allow_nan=True),
+    st.text(max_size=3), st.lists(st.integers(-4, 6), max_size=5),
+    st.lists(st.floats(allow_nan=True), min_size=1, max_size=3), st.lists(st.booleans(), min_size=1, max_size=3),
+    st.lists(st.lists(st.integers(0, 2), max_size=2), min_size=1, max_size=2))    # nested, ragged ones included
+
+
+_SLACK_ROWS = st.one_of(st.sampled_from([0, 2]), st.lists(st.sampled_from([0, 2]), unique=True, max_size=2))
+
+
+@_SETTINGS
+@given(seed=st.integers(120, 144),
+       rows=st.booleans().flatmap(lambda good: _SLACK_ROWS if good else _ROWS_ARGUMENT))     # half of them deletions
+def test_property_a_deletion_takes_distinct_slack_rows_or_raises(seed, rows):
+    """Over every kind of argument: a whole number, or a list of them, that names distinct side rows whose
+    logicals are basic deletes exactly those rows, and the solve that follows takes no iteration and returns the
+    optimum it had; any other argument raises the configuration error and leaves every array as it was."""
+    m, res = loose_and_tight(seed)
+    lp = m.lp
+    slack = set(slack_rows(m).tolist())
+    assert slack == {0, 2}                                                 # the row that cuts the optimum off presses
+    named = [rows] if type(rows) is int else rows
+    valid = isinstance(named, list) and all(type(v) is int for v in named) and len(set(named)) == len(named) \
+        and set(named) <= slack
+    state = (lp.n_rows, lp._Binv.copy(), lp._basic.copy(), lp._xB.copy(), lp._side[:lp.n_columns, :3].copy(),
+             lp._sidemax[:3].copy(), lp._rstat.copy(), lp._rlo.copy(), lp._rup.copy())
+    if not valid:
+        with pytest.raises(MlsynthConfigError, match="rows"):
+            lp.delete_rows(rows)
+        now = (lp.n_rows, lp._Binv, lp._basic, lp._xB, lp._side[:lp.n_columns, :3], lp._sidemax[:3], lp._rstat,
+               lp._rlo, lp._rup)
+        assert state[0] == now[0] and all(np.array_equal(a, b, equal_nan=True) for a, b in zip(state[1:], now[1:]))
+        return
+    m.drop(named)
+    assert lp.n_rows == state[0] - len(named) == m.n + 1 + len(m.rows)
+    after = lp.solve()
+    assert_optimal(m, after)
+    assert after.iterations == 0 and after.objective == res.objective and np.array_equal(after.x, res.x)
+
+
+@_SETTINGS
+@given(seed=st.integers(0, 2**32 - 1), n=st.integers(2, 9), width=st.integers(1, 3), dead=st.integers(1, 40),
+       steps=st.lists(st.sampled_from(["row", "bounds", "count", "free"]), min_size=0, max_size=6),
+       stall=st.sampled_from([1, cs.STALL_AFTER]), every=st.sampled_from([2, cs.REFACTOR_EVERY]))
+def test_property_columns_fixed_at_zero_change_no_bit(seed, n, width, dead, steps, stall, every):
+    """Over programs, sequences of changes and both anti-stalling rules: the engine run with any number of
+    columns whose bounds are both zero appended ends each solve at the bits of the engine run without them,
+    after the same number of column visits. A change may also fix a shared column at zero or free it again in
+    both runs, so columns join and leave the live ones between solves."""
+    old = cs.STALL_AFTER, cs.REFACTOR_EVERY
+    cs.STALL_AFTER, cs.REFACTOR_EVERY = stall, every
+    try:
+        rng = np.random.default_rng(seed)
+        base = partition_of(rng, n, width)
+        more = [g for g in groups_of(rng, n, width, int(rng.integers(0, 30))) if g not in set(base)]
+        cost = np.concatenate([rng.uniform(5, 9, len(base)), rng.uniform(0.5, 6, len(more))])
+        extra = groups_of(rng, n, width, dead)
+        extra_cost = rng.uniform(0.5, 4, len(extra))
+        shared, k = len(cost), int(rng.integers(0, len(base) + 1))
+        bare = Model(n, k, width).add(base + more, cost)
+        padded = Model(n, k, width).add(base + more, cost).add(extra, extra_cost, upper=0.0)
+        pad = np.zeros(len(extra))
+        for step in ["solve"] + steps:
+            if step == "row":
+                coef = rng.integers(0, 2, shared).astype(float)
+                lower, upper = (float(rng.integers(0, 2)), np.inf) if rng.random() < 0.5 else \
+                    (-np.inf, float(rng.integers(1, n + 1)))
+                bare.cut(coef, lower, upper)
+                padded.cut(np.concatenate([coef, pad]), lower, upper)
+            elif step == "bounds":
+                j, v = int(rng.integers(0, shared)), float(rng.integers(0, 2))
+                for model in (bare, padded):
+                    model.bounds([j], [v], [v])
+            elif step == "free":
+                j = int(rng.integers(0, shared))
+                for model in (bare, padded):
+                    model.bounds([j], [0.0], [1.0])
+            elif step == "count":
+                k = int(rng.integers(0, len(base) + 2))
+                bare.count(k)
+                padded.count(k)
+            a, b = bare.lp.solve(), padded.lp.solve()
+            assert (a.status, a.method, a.cold, a.primal_iterations, a.dual_iterations, a.refactorizations,
+                    a.pricing_passes, a.columns_scanned) == \
+                   (b.status, b.method, b.cold, b.primal_iterations, b.dual_iterations, b.refactorizations,
+                    b.pricing_passes, b.columns_scanned)
+            assert a.objective == b.objective and a.bound == b.bound and a.sigma == b.sigma
+            assert a.x.tobytes() == b.x[:shared].tobytes() and not b.x[shared:].any()
+            assert a.pi.tobytes() == b.pi.tobytes() and a.mu.tobytes() == b.mu.tobytes()
+            assert np.array_equal(bare.lp.basis()[0], padded.lp.basis()[0])
+            assert a.columns_scanned % live_columns(bare) == 0 if live_columns(bare) else a.columns_scanned == 0
+            if a.status == "optimal":
+                assert_optimal(padded, b)
+    finally:
+        cs.STALL_AFTER, cs.REFACTOR_EVERY = old
 
 
 @_SETTINGS
@@ -1679,6 +2693,7 @@ def take(res):
 lp = cs.CoverLP(n, 3.0, width)
 lp.add_columns(np.arange(n, dtype=np.int64).reshape(-1, width), rng.uniform(5, 9, n // width))
 take(lp.solve())
+deleted = 0
 for _ in range(4):
     g = groups(40)
     side = (rng.random((lp.n_rows - n - 1, len(g))) < 0.3).astype(float)
@@ -1687,9 +2702,16 @@ for _ in range(4):
     coef = (rng.random((2, lp.n_columns)) < 0.3).astype(float)
     lp.add_rows(coef, np.full(2, -np.inf), np.maximum(0.25, 0.75 * (coef @ res.x)))
     take(lp.solve())
+    slack = np.flatnonzero(lp.basis()[2][n + 1:] == 2)      # side rows whose logicals are basic
+    if slack.size:
+        lp.delete_rows(slack[:1])
+        deleted += 1
+        take(lp.solve())
 H = rng.normal(size=(60, 60))
 control = hashlib.sha256(np.linalg.inv(H).tobytes() + (H @ H).tobytes()).hexdigest()
-print(json.dumps({"engine": digest.hexdigest(), "control": control, "refs": refs, "cpu": numba.config.CPU_NAME}))
+compiled = {name: len(getattr(cs, name).signatures) for name in cs.KERNELS}
+print(json.dumps({"engine": digest.hexdigest(), "control": control, "refs": refs, "deleted": deleted,
+                  "compiled": compiled, "cpu": numba.config.CPU_NAME}))
 """
 
 
@@ -1725,29 +2747,98 @@ def _openblas_kernels():
 
 
 def test_the_engine_ends_at_the_same_bits_under_every_blas_kernel():
-    """A sequence of solves with columns and rows added, refactoring every third step, run in a fresh process
-    under each OpenBLAS kernel the CPU supports (``OPENBLAS_CORETYPE``): every status, iteration count, point,
-    multiplier, objective and bound is the same bit for bit. A LAPACK inverse and a BLAS product computed beside
-    them are the control: they differ between the kernels, or the comparison says nothing and the test skips."""
+    """A sequence of solves with columns added and rows added and deleted, refactoring every third step, run in a
+    fresh process under each OpenBLAS kernel the CPU supports (``OPENBLAS_CORETYPE``): every status, iteration
+    count, point, multiplier, objective and bound is the same bit for bit. A LAPACK inverse and a BLAS product
+    computed beside them are the control: they differ between the kernels, or the comparison says nothing and
+    the test skips."""
     if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
         pytest.skip("numba is not installed")
     kernels = _openblas_kernels()
     runs = dict(zip(kernels, _together([dict(OPENBLAS_CORETYPE=name) for name in kernels])))
     if len({r["control"] for r in runs.values()}) < 2:     # pragma: no cover - one kernel, or no OpenBLAS
         pytest.skip(f"the BLAS kernels {kernels} give one result on this machine")
-    assert all(r["refs"] > 10 for r in runs.values())
+    assert all(r["refs"] > 10 and r["deleted"] > 0 for r in runs.values())
     assert len({r["engine"] for r in runs.values()}) == 1, runs
 
 
-def test_the_engine_ends_at_the_same_bits_compiled_for_a_generic_cpu():
-    """The compiled loops themselves are the other way a machine could enter: numba compiles for the host CPU.
-    Compiled for the generic x86-64 target (no AVX, no FMA), the same sequence ends at the same bits, so no step
-    was fused or reordered for the host's instruction set."""
+@pytest.fixture(scope="module")
+def fresh_runs(tmp_path_factory):
+    """The sequence in two fresh processes side by side: compiled for the host, and compiled for the generic
+    x86-64 target (no AVX, no FMA) into an empty cache directory, so that process compiles every kernel it
+    reaches itself."""
     if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
         pytest.skip("numba is not installed")
-    host, generic = _together([{}, dict(NUMBA_CPU_NAME="generic", NUMBA_CPU_FEATURES="")])
+    cache = tmp_path_factory.mktemp("numba_cache")
+    return _together([{}, dict(NUMBA_CPU_NAME="generic", NUMBA_CPU_FEATURES="", NUMBA_CACHE_DIR=str(cache))])
+
+
+def test_the_engine_ends_at_the_same_bits_compiled_for_a_generic_cpu(fresh_runs):
+    """The compiled loops themselves are the other way a machine could enter: numba compiles for the host CPU.
+    Compiled for the generic x86-64 target, the same sequence ends at the same bits, so no step was fused or
+    reordered for the host's instruction set."""
+    host, generic = fresh_runs
     assert generic["cpu"] == "generic" != host["cpu"]
-    assert generic["refs"] == host["refs"] > 10 and generic["engine"] == host["engine"]
+    assert generic["refs"] == host["refs"] > 10 and generic["deleted"] == host["deleted"] > 0
+    assert generic["engine"] == host["engine"]
+
+
+def test_every_kernel_is_compiled_for_one_signature(fresh_runs):
+    """Numba compiles a kernel again for every new type an argument arrives with, and a Python constant is a type
+    of its own: a kernel handed ``0`` or ``True``, a variable that starts as one, or a column number that is
+    signed from one caller and unsigned from another, is compiled once for each. The first solve of a process
+    waits for every copy. The sequence reaches every kernel (the pricing pass, both iterations, a
+    refactorization, bordering, a deletion), and in a process that starts from an empty cache each one has
+    exactly one compiled signature."""
+    _, generic = fresh_runs
+    assert sorted(generic["compiled"]) == sorted(cs.KERNELS)
+    assert {name: count for name, count in generic["compiled"].items() if count != 1} == {}
+
+
+def _constants_into_kernels(source, kernels):
+    """Arguments that start as Python constants in calls one of the named functions makes to another: an integer
+    or a bool written in the call, or a variable some statement of the caller sets to one. Each as (line, callee,
+    argument)."""
+    import ast
+
+    def constant(node):
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            node = node.operand
+        return isinstance(node, ast.Constant) and isinstance(node.value, (bool, int))
+
+    found = []
+    for func in ast.walk(ast.parse(source)):
+        if not isinstance(func, ast.FunctionDef) or func.name not in kernels:
+            continue
+        starts = set()
+        for node in ast.walk(func):
+            if not isinstance(node, ast.Assign):
+                continue
+            for target in node.targets:
+                pairs = [(target, node.value)]
+                if isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple):
+                    pairs = list(zip(target.elts, node.value.elts))
+                starts |= {name.id for name, value in pairs if isinstance(name, ast.Name) and constant(value)}
+        for node in ast.walk(func):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in kernels:
+                found += [(node.lineno, node.func.id, ast.unparse(arg)) for arg in node.args
+                          if constant(arg) or (isinstance(arg, ast.Name) and arg.id in starts)]
+    return sorted(found)
+
+
+def test_no_kernel_hands_another_a_python_constant():
+    """The rule that keeps each kernel at one signature, read off the source so that it holds under any numba:
+    to the compiler ``0`` and ``True`` are types of their own, and a variable that some statement sets to a
+    constant carries that type into the first typing of a call. No call from one kernel to another passes
+    either; such values are written ``np.int64(...)`` and ``np.bool_(...)``. A float has no constant type, and a
+    call from plain Python is typed by the value."""
+    import inspect
+    sample = ("def _a(x, n):\n    r = -1\n    k = 0.0\n    lo, hi = 0, n\n    for i in range(n):\n        r = i\n"
+              "    _b(x, r)\n    _b(x, 0)\n    _b(x, True)\n    _b(x, k)\n    _b(x, lo)\n    _b(x, hi)\n"
+              "    _b(x, np.int64(0))\n    _b(x, n - 1)\n\n\ndef solve(x):\n    _b(x, 0)\n")
+    assert _constants_into_kernels(sample, {"_a", "_b"}) == [
+        (7, "_b", "r"), (8, "_b", "0"), (9, "_b", "True"), (11, "_b", "lo")]       # the check sees each kind
+    assert _constants_into_kernels(inspect.getsource(cs), set(cs.KERNELS)) == []
 
 
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])

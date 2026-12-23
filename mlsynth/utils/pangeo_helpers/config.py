@@ -16,14 +16,18 @@ from .border import check_adjacency
 
 #: The exact path's default node budgets for a design run by the estimator: the capped search (the start design's
 #: search and the proof), POPMUSIC, and the iterative cutoff. Measured on the seasonal simulated arms (seed 0, 42 design
-#: periods, serial tree, the three solves side by side on four cores): with these budgets the optimum was proved at 40
-#: markets and Q = 3 in 29 s and at 80 markets and Q = 2 in 80 s; at 120 markets and Q = 2 the design came within a
-#: certified 5.11% in 454 s, and within 4.71% in 257 s with ``search_threads=4`` and the machine to itself. The library
-#: function ``columns.solve_exact`` keeps the study budgets (``cover.SEARCH_NODE_LIMIT`` and the rest) as its own
-#: defaults.
+#: periods, serial tree, three solves side by side on four cores): the optimum was proved at 40 markets and Q = 3 in
+#: 29 s and at 80 markets and Q = 2 in 80 s. The library function ``columns.solve_exact`` keeps the study budgets
+#: (``cover.SEARCH_NODE_LIMIT`` and the rest) as its own defaults.
 DESIGN_SEARCH_NODE_LIMIT = 5_000_000
 DESIGN_POPMUSIC_NODE_LIMIT = 1_000_000
-DESIGN_CERTIFY_NODE_LIMIT = 500_000
+#: The certify rounds are stopped by their work limit (below): a node there read 7,500 to 29,000 groups on the 60-market
+#: arms at Q = 3 that a cap of 500,000 nodes had stopped with 1 to 3% of the work limit used, and all three are proved
+#: optimal without it. This cap binds only where a node reads fewer than 200 groups. The certified gap at 120 markets and
+#: Q = 2 (seasonal arms, 42 design periods, serial tree, one core each, four solves side by side), at a cap of 500,000
+#: nodes and at this one: 6.91% in 240 s and 0.29% in 1,557 s on seed 1; 6.89% in 246 s and 4.92% in 1,422 s on seed 2.
+#: The closing search (``cover.CERTIFY_CLOSING``), added since, brings the latter to 4.00%.
+DESIGN_CERTIFY_NODE_LIMIT = 1_000_000_000
 
 #: The same stages' default work limits, in group visits (the groups the volume tree's steps read,
 #: ``vtree.search``): a node costs about as many visits as the groups still open at it, so a node budget alone does not
@@ -453,6 +457,10 @@ class PANGEOConfig(BaseModel):
                     "column limit, cuts a group of the automatic design: then "
                     "a quick search of up to 1,500,000 nodes runs first "
                     "(cover.STREAMED_CUT_START_LIMIT), capped by this limit. "
+                    "The side-means start has been through the start "
+                    "design's search already: while the cutoff keeps it, that "
+                    "search is not run a second time and the proof starts "
+                    "from it. "
                     "The start design's search keeps its own cap of 200,000 "
                     "nodes (cover.START_NODE_LIMIT), and POPMUSIC and the "
                     "certify rounds theirs (popmusic_node_limit, "
@@ -465,8 +473,9 @@ class PANGEOConfig(BaseModel):
         description="Nodes the exact path (groups larger than pairs) may "
                     "place after its proof stops at its cap, raising a proved "
                     "lower bound by the iterative cutoff (rounds below the "
-                    "root bound times 1.01^i). If the rounds prove the design, "
-                    "it is optimal; if the budget runs out first, the best "
+                    "root bound times 1.01^i, i chosen by predicted cost). If "
+                    "the rounds prove the design, it is optimal; if the "
+                    "budget runs out first, the best "
                     "design is returned with the gap it certified "
                     "(mip_reports: search 'certified', status "
                     "'certified_gap', dual_bound and proven_gap) and a "

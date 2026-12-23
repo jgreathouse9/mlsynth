@@ -131,18 +131,16 @@ def test_each_mip_logs_its_groups_and_value_when_verbose(caplog):
     assert f"{d['objective_value']:.10g}" in mips[-1]
 
 
-def test_a_proof_from_the_first_mips_design_names_its_start(monkeypatch, caplog):
+def test_a_proof_from_the_seed_design_names_its_start(monkeypatch, caplog):
     monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
     monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 1)
-    monkeypatch.setattr(columns, "FIRST_PER_UNIT", 0)
-    monkeypatch.setattr(columns, "FIRST_MIN", 1)
     n, Q = 14, 3
     with caplog.at_level(logging.INFO, logger=NAME):
         _, d = columns.solve_exact(np.arange(n), _panel(13, n), Q, verbose=True)
-    assert d["search_start"] == "first_mip"
-    assert any(m.startswith("proof from the first_mip design") for m in _lines(caplog))
+    assert d["search_start"] == "seed_design"
+    assert any(m.startswith("proof from the seed_design design") for m in _lines(caplog))
 
 
 def test_a_certified_gap_is_logged_as_the_result(monkeypatch, caplog):
