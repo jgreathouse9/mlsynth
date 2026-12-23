@@ -58,6 +58,18 @@ def test_the_closing_search_takes_the_kept_share_the_designs_cutoff_and_the_grou
     assert sorted(out["rows"]) == sorted(rows)
 
 
+@pytest.mark.parametrize("gap", [(0.0, 0.0), (0.01, 0.0), (0.0, 1e-3)])
+def test_the_closing_search_proves_no_more_than_the_callers_gap(monkeypatch, gap):
+    """The rounds are capped below the gap's target and take no gap; the closing search starts from the design's own
+    bound, so it is handed the gap, and the groups it admits stop at the same target."""
+    pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr)
+    trees = _Trees(monkeypatch.setattr, script=[_STOP + (90,), _STOP + (10,)])
+    out = columns._certify(pool, root, k, Q, z_up, rows, 100, gap=gap)
+    assert out["closing"] == "none" and trees.calls[1]["gap"] == gap and trees.calls[0]["gap"] == (0.0, 0.0)
+    assert np.array_equal(trees.calls[1]["keep"], np.flatnonzero(
+        root.reduced_costs <= columns._up(columns._cutoff(z_up, gap) - Fraction(root.bound))))
+
+
 def test_the_closing_search_runs_below_a_design_a_stopped_round_found(monkeypatch):
     pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr)
     monkeypatch.setattr(columns, "_cutoff", lambda z, gap=(0.0, 0.0): Fraction(root.bound) * 2)

@@ -88,7 +88,8 @@ class _Trees:
                 up = float(pool.cost_up[rows].sum()) if rows.size else float(best_up)
                 out = cover.CoverSearch(status, rows, up, float(lower), int(nodes), stage="volume", work=int(work))
             self.calls.append(dict(keep=np.asarray(keep), best_up=best_up, limit=int(node_limit),
-                                   work_limit=kw.get("work_limit"), out=out))
+                                   work_limit=kw.get("work_limit"), out=out,
+                                   gap=(kw.get("rel_gap", 0.0), kw.get("abs_gap", 0.0))))
             return out
         set_attr(vtree, "search", tree)
 
