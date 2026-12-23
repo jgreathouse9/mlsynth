@@ -305,9 +305,10 @@ def test_the_proof_keeps_only_the_groups_below_the_target():
     assert f_loose["search"] == "proved" and f_loose["lower"] <= float(pool.cost_up[exact["rows"]].sum())
 
 
-def test_the_rounds_below_the_target_search_exactly():
+def test_the_rounds_below_the_target_search_exactly(monkeypatch):
     """A round below the target is not an incumbent's search: it proves its whole cutoff. Stopped by the budget
     in a later round, the rounds under a small gap certify the same cutoff as the exact rounds."""
+    monkeypatch.setattr(cover, "CERTIFY_CLOSING", 0.0)      # the budget is counted for the rounds alone
     n = 14
     _, _, pool, k, root = _arm(11, n, 2)
     rows = np.array([columns.column_index(g, n) for g in columns.seed_partition(n)], dtype=np.int64)

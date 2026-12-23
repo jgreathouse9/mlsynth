@@ -118,6 +118,7 @@ def test_smoke_each_stage_reports_its_work():
 def test_certify_gives_each_round_what_the_earlier_ones_left(monkeypatch):
     """Each round's tree gets the work limit less the work of the rounds before it, and the reported work is their
     sum."""
+    monkeypatch.setattr(cover, "CERTIFY_CLOSING", 0.0)      # the budget is counted for the rounds alone
     n, Q = 12, 2
     _, pool, k, root = _arm(6, n, Q)
     rows, z_up = _seed_design(pool, n)
@@ -323,9 +324,17 @@ def test_the_entry_points_refuse_a_bad_work_limit_by_name(name, bad):
 
 # --- properties ----------------------------------------------------------------------------------------------------
 
+@pytest.fixture(scope="module")
+def rounds_alone():
+    """No share of the limits kept for the closing search: what the two limits stop is then the same rounds."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(cover, "CERTIFY_CLOSING", 0.0)
+        yield
+
+
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10**6), n=st.integers(8, 13), Q=st.integers(2, 3), frac=st.floats(0.0, 1.2))
-def test_property_certify_stopped_by_work_is_certify_stopped_by_nodes(seed, n, Q, frac):
+def test_property_certify_stopped_by_work_is_certify_stopped_by_nodes(rounds_alone, seed, n, Q, frac):
     """Property: over panels, sizes and limits, the certificate under a work limit proves at most what the finished
     proof does; and where the rounds took whole steps only (no round fitted to a budget and none
     declined, :func:`columns._fit_exponent`), it equals the certificate given the node count it reached, and a
