@@ -130,18 +130,16 @@ def test_solve_exact_reports_every_search_it_ran_through_one_array(monkeypatch):
     assert prog[P.P_SEARCHES] >= 2
 
 
-def test_the_proof_after_the_first_mip_reports_through_the_array(monkeypatch):
-    """Unit: with no quick design and no window search, the proof runs after the first MIP, and its nodes reach the
+def test_the_proof_from_the_seed_design_reports_through_the_array(monkeypatch):
+    """Unit: with no quick design and no window search, the proof runs from the seed design, and its nodes reach the
     array: the total is the solve's ``search_nodes``."""
     monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
     monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)
-    monkeypatch.setattr(columns, "FIRST_PER_UNIT", 0)
-    monkeypatch.setattr(columns, "FIRST_MIN", 1)
     Y, idx, _, _, _ = _setup(4, 12, 3)
     prog = cover.new_progress()
     _, d = columns.solve_exact(idx, Y, 3, search_node_limit=20, progress=prog)
-    assert d["window_search"] == "off" and "second_search" in d and d["mip_solves"] >= 1
+    assert d["window_search"] == "off" and "second_search" in d and d["mip_solves"] == 0
     assert prog[P.P_TOTAL] == d["search_nodes"] > 0
 
 

@@ -177,16 +177,13 @@ def test_without_numba_the_search_is_skipped(monkeypatch):
 
 # --- unit: the proof from the first MIP's design --------------------------------------------------------------------
 
-def test_a_capped_quick_search_is_followed_by_a_proof_from_the_first_mips_design(monkeypatch):
+def test_a_capped_quick_search_is_followed_by_a_proof_from_the_seed_design(monkeypatch):
     """Unit: when the quick search from the staged start stops at its cap, the proof search runs again from the
-    first MIP's design, and a proof there ends the loop after one MIP. The staged start is cut to nothing, so the
-    quick search has no incumbent and stops at its cap of one node; the first MIP's window is cut to the seed
-    design and one group, so that MIP does not prove its design by itself and the loop would go on."""
-    monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)            # no window search: the MIP supplies the design
+    seed design, and a proof there ends the solve with no MIP. The staged start is cut to nothing, so the
+    quick search has no incumbent and stops at its cap of one node."""
+    monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)            # no window search: the seed supplies the design
     monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
-    monkeypatch.setattr(columns, "FIRST_PER_UNIT", 0)
-    monkeypatch.setattr(columns, "FIRST_MIN", 1)
     Y = _panel(22, 14)
     idx = np.arange(14)
     calls = []
@@ -197,22 +194,21 @@ def test_a_capped_quick_search_is_followed_by_a_proof_from_the_first_mips_design
 
     chosen, d = columns.solve_exact(idx, Y, 3, solve=spy)
     _, d_ref = _reference(idx, Y, 3)
-    assert d["search"] == "proved" and d["search_start"] == "first_mip"
-    assert d["mip_solves"] == len(calls) == 1 and d["backend"] == "search"
+    assert d["search"] == "proved" and d["search_start"] == "seed_design"
+    assert d["mip_solves"] == len(calls) == 0 and d["backend"] == "search"
     assert _close(d["objective_value"], d_ref["objective_value"])
     z = d_ref["objective_value"]
     tol = 1e-9 * max(1.0, abs(z))
     assert d["dual_bound"] <= z + tol and d["objective_upper"] >= z - tol and d["mip_gap"] <= 1e-12
 
 
-def test_the_proof_after_the_first_mip_starts_from_its_design(monkeypatch):
-    """Unit: the second search's incumbent bound is the first MIP's design's upper bound, so it searches only the
-    groups that design's margin keeps. The first MIP's window is cut so that MIP does not prove its design."""
-    monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)            # no window search: the MIP supplies the design
+def test_the_proof_from_the_seed_design_starts_from_its_design(monkeypatch):
+    """Unit: the second search's incumbent bound is the seed design's upper bound (POPMUSIC off), so it searches only the
+    groups that design's margin keeps."""
+    monkeypatch.setattr(cover, "POPMUSIC_NODE_LIMIT", 0)
+    monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)            # no window search: the seed supplies the design
     monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
-    monkeypatch.setattr(columns, "FIRST_PER_UNIT", 0)
-    monkeypatch.setattr(columns, "FIRST_MIN", 1)
     Y = _panel(23, 14)
     idx = np.arange(14)
     seen, real, real_tree = [], cover.search, vtree.search
@@ -222,25 +218,18 @@ def test_the_proof_after_the_first_mip_starts_from_its_design(monkeypatch):
             seen.append((len(keep), best_up, node_limit))
         return real(pool, root, keep, k, Q, best_up, node_limit, fixed=fixed, **kw)
 
-    def rec_tree(pool, root, keep, k, best_up, node_limit, **kw):  # the proof after the first MIP
+    def rec_tree(pool, root, keep, k, best_up, node_limit, **kw):  # the proof from the seed design
         seen.append((len(keep), best_up, node_limit))
         return real_tree(pool, root, keep, k, best_up, node_limit, **kw)
 
     monkeypatch.setattr(cover, "search", rec)
     monkeypatch.setattr(vtree, "search", rec_tree)
-    first = []
-
-    def spy(cands, ix, **kw):
-        out = mip.solve_partition(cands, ix, **kw)
-        first.append(out)
-        return out
-
-    columns.solve_exact(idx, Y, 3, solve=spy)
-    chosen0, _ = first[0]
+    columns.solve_exact(idx, Y, 3)
+    chosen0 = [dict(members=g) for g in columns.seed_partition(14)]
     pool = columns.score_columns(idx, Y, 3)
     z_up = sum(float(pool.cost_up[columns.column_index(tuple(sorted(int(u) for u in c["members"])), 14)])
                for c in chosen0)
-    assert len(seen) == 3                                            # start, quick proof, proof after the MIP
+    assert len(seen) == 3                                            # start, quick proof, proof from the seed
     assert seen[1][2] == 1 and seen[2][2] == min(cover.SEARCH_NODE_LIMIT, cover.VOLUME_NODE_LIMIT)
     assert seen[2][1] == pytest.approx(z_up, rel=1e-12) and seen[2][1] >= z_up
     from fractions import Fraction
@@ -287,23 +276,6 @@ def test_the_quick_search_is_capped_by_the_smaller_limit(monkeypatch):
     columns.solve_exact(np.arange(10), _panel(26, 10), 2, search_node_limit=7)
     assert seen[1] == 5
 
-
-def test_the_loop_ends_at_the_first_mip_without_a_second_search_when_that_mip_proves_it(monkeypatch):
-    """Edge: a first MIP that holds every group needs no proof search after it. The start is held to no node, so the
-    quick search holds no design and the proof does not run before the MIP either."""
-    monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)            # no window search: the MIP supplies the design
-    monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
-    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
-    monkeypatch.setattr(columns, "FIRST_MIN", 10**6)               # the first MIP holds every group
-    seen, real = [], cover.search
-
-    def rec(*a, **kw):
-        seen.append(1)
-        return real(*a, **kw)
-
-    monkeypatch.setattr(cover, "search", rec)
-    _, d = columns.solve_exact(np.arange(8), _panel(27, 8), 2, search_node_limit=1)
-    assert d["mip_solves"] == 1 and len(seen) == 2                  # the start and the quick search only
 
 # --- unit: the search alone -----------------------------------------------------------------------------------------
 

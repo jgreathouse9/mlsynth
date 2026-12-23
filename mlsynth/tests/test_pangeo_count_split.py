@@ -721,19 +721,17 @@ def test_the_config_refuses_a_count_split_that_is_not_a_bool(bad):
         PANGEO(cfg)
 
 
-def test_the_proof_from_the_first_mips_design_reports_the_decision(monkeypatch):
-    """The proof that runs from the first MIP's design, when the quick search stops with no design (the setup of
-    test_pangeo_cover's first-MIP test), takes the option and reports its decision too."""
+def test_the_proof_from_the_seed_design_reports_the_decision(monkeypatch):
+    """The proof that runs from the seed design, when the quick search stops with no design (the setup of
+    test_pangeo_cover's seed-design test), takes the option and reports its decision too."""
     monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
     monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
-    monkeypatch.setattr(columns, "FIRST_PER_UNIT", 0)
-    monkeypatch.setattr(columns, "FIRST_MIN", 1)
     n, Q = 16, 2
     Y = _panel(FREE[0], n)
     _, on = columns.solve_exact(np.arange(n), Y, Q, count_split=True)
     _, off = columns.solve_exact(np.arange(n), Y, Q, count_split=False)
-    assert on["search_start"] == off["search_start"] == "first_mip"
+    assert on["search_start"] == off["search_start"] == "seed_design"
     assert on["count_split"] in columns.COUNT_SPLIT_DECISIONS and on["count_split"] != "off"
     assert off["count_split"] == "off"
     assert on["objective_value"] == pytest.approx(off["objective_value"], rel=1e-12)
