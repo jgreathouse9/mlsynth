@@ -3334,14 +3334,29 @@ The stage alone on the two saved arms, from the cutoff each cap gives
 bound's distance below the incumbent, before the stage (the cutoff's) and
 after it.
 
-| seed | cap | gap before | main (bcc3aec43) | walks | groups collected | cases | nodes | stage | gap after | peak |
+| seed | cap | gap before | main (f99a6d8e3) | walks | groups collected | cases | nodes | stage | gap after | peak |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 20,000,000 | 0.69% | proved, 24 s | 1 (20.9 s) | 4,777,911 | 1 | 10 | 24 s | 0, optimal | 3.89 GB |
-| 1 | 5,000,000 | 3.09% | `not_collected` | 3 (18.9, 14.2, 8.6 s) | 11,287,952 | 13 | 65 | 70 s | 1.24% | 2.86 GB |
-| 0 | 10,000,000 | 6.00% | `not_collected` | 2 (31.1, 15.1 s) | 11,686,800 | 10 | 569 | 380 s | 3.20% | 5.01 GB |
+| 1 | 20,000,000 | 0.69% | proved, 18.5 and 24.7 s | 1 (15.8 and 23.2 s) | 4,777,911 | 1 | 10 | 18.4 and 26.8 s | 0, optimal | 3.85 GB |
+| 1 | 5,000,000 | 3.09% | `not_collected` | 3 (15.2, 13.7, 7.8 s) | 11,287,952 | 13 | 65 | 67 s | 1.24% | 2.78 GB |
+| 0 | 10,000,000 | 6.00% | `not_collected` | 2 (24.4, 13.9 s) | 11,686,800 | 10 | 569 | 369 s | 3.20% | 4.91 GB |
 
-The first row is the path one walk covers, unchanged: the same walk, case and
-time as before. The seed-0 row was timed while other jobs ran on the machine.
+The first row is the path one walk covers: the same walk, case, nodes and
+group visits as main, run in turn with it twice, each pair in the order run.
+The machine's speed moved between the pairs by more than the two differ within
+one. Main's peak there is 3.83 GB; the 0.02 GB more is the cutoff's draws
+(13.9 MB), kept for the stage.
+
+Memory. Timing that row against main found two costs, both removed. The stage
+held the join's bit array (78 MB at 89 markets) to its end, through every
+case's tree, where main gave it back before its case: it now goes back after
+each walk, and a later walk is lent a new one. And the draws the scorer kept
+were the arrays the sampler sorted into, allocated while its scratch (the
+drawn rows and their scores) was live, so the freed scratch stayed resident
+beneath them: 46.6 MB for 13.9 MB of draws at a cap of 20 million, 186.6 MB
+for 55.8 MB at 5 million, and nothing on main, which frees the sample. The
+scorer now keeps copies made after the sampler returns, and the resident
+growth is the draws' size (13.9 MB and 54.7 MB). Before the two the row's peak
+was 3.92 GB.
 
 At both lower caps 2 w_0 < T, so the target is L + 2 w_0 (`bands.first_target`)
 and the proof ends there: the bound's distance from L doubles and the design is
@@ -3352,8 +3367,8 @@ cases are in its first walk.
 
 Walking in pieces has a cost. A walk at a threshold compares every set pair
 within it, those of the groups held included (they are met as held and not
-scored), so seed 1's third walk takes 8.6 s for 969,196 groups where its first
-takes 18.9 s for 5,155,659. A join that delivers groups in ascending reduced
+scored), so seed 1's third walk takes 7.8 s for 969,196 groups where its first
+takes 15.2 s for 5,155,659. A join that delivers groups in ascending reduced
 cost would not repeat those comparisons. Not built.
 
 Remainders. (1) Where the design's allowance is more than twice the cutoff's
@@ -3363,7 +3378,10 @@ At caps well under the groups below the incumbent this is what binds (the two
 lower rows above). (2) An arm whose lowest admissible case, the groups with
 reduced cost at most T - a for the first band, exceeds the cap by itself
 reports `no_room`. (3) The stage is a keyword of `solve_streamed` and has no
-`PANGEOConfig` field.
+`PANGEOConfig` field. (4) Every draw is kept. The stage's walks stop at the
+target's threshold, so a draw above the threshold of the design the cutoff was
+made for is not read again; those at or below it are about 4% of the draws on
+these arms.
 
 ### Phase 5: power analysis
 

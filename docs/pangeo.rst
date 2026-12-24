@@ -496,8 +496,8 @@ bound 3.1% below the design, and 19.8 million groups lie between it and the
 design's cost, more than a walk holds. The design's cost is then more than
 :math:`L + 2(U - L)`, so that value is the target: the stage collected the
 11.3 million groups up to it in three walks, searched them in 13 cases and 65
-nodes, and raised the bound to 1.2% below the design in 70 s with a peak of
-2.9 GB. On the second arm at a limit of 10 million, two walks and 10 cases (569
+nodes, and raised the bound to 1.2% below the design in 67 s with a peak of
+2.8 GB. On the second arm at a limit of 10 million, two walks and 10 cases (569
 nodes, about six minutes) raised the bound from 6.0% to 3.2% below the design.
 
 On a 160-geo :math:`Q=2` seasonal arm the automatic
