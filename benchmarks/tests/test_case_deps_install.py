@@ -333,6 +333,19 @@ def test_a_file_the_base_did_not_hold_is_not_settled(repo):
                                          root=repo) == frozenset()
 
 
+@pytest.mark.parametrize("rev", ["HEAD~7", "HEAD"])
+def test_a_pins_file_with_no_pin_is_not_settled_against_a_base_git_cannot_show(repo, rev):
+    """A constraints file that holds no pin, only a comment, installs what an
+    empty file installs. A base git cannot show is not an empty file: at a
+    revision the checkout does not hold, and at one that did not hold the file,
+    the base was never read, so nothing says the two install the same."""
+    _git(repo, "rm", "-q", "--cached", PINS)
+    _git(repo, "commit", "-q", "-m", "the pins are untracked at the new base")
+    (repo / PINS).write_text("# no pin yet\n")
+    assert case_deps.installs_the_same(PINS, "", "# no pin yet\n")
+    assert case_deps.settled_environment([PINS], rev, root=repo) == frozenset()
+
+
 def test_a_file_the_head_deleted_is_not_settled(repo):
     (repo / PYPROJECT).unlink()
     assert case_deps.settled_environment([PYPROJECT], "HEAD",
