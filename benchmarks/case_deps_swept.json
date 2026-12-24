@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-23T15:15:06Z",
+ "generated": "2026-12-24T15:57:59Z",
  "cases": 219,
  "files": [
   "basedata/Data.csv",
@@ -3006,6 +3006,7 @@
   "mlsynth/utils/solvers/fastqp.py",
   "mlsynth/utils/solvers/minnorm.py",
   "mlsynth/utils/solvers/nnls.py",
+  "mlsynth/utils/solvers/odd_cut.py",
   "mlsynth/utils/solvers/ridge_augment.py",
   "mlsynth/utils/solvers/simplex.py",
   "mlsynth/utils/solvers/sunny.py",
