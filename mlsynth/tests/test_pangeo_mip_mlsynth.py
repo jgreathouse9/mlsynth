@@ -160,3 +160,12 @@ def test_it_agrees_with_highs_on_larger_programs(seed):
     _, a = _solve(cands, np.arange(n))
     _, b = mip.solve_partition(cands, np.arange(n), return_diagnostics=True, backend="highspy")
     assert a["objective_value"] == pytest.approx(b["objective_value"], rel=1e-9)
+
+
+@pytest.mark.parametrize("width, asked", [(1, "pairs"), (2, "pairs"), (3, "wide"), (4, "wide")])
+def test_pairs_get_the_exact_separator_and_wider_groups_the_null_space_one(monkeypatch, width, asked):
+    called = []
+    monkeypatch.setattr(mip, "odd_cut_sets", lambda m, v, n: called.append("pairs") or np.zeros((0, n), dtype=bool))
+    monkeypatch.setattr(mip, "odd_sets", lambda m, n: called.append("wide") or np.zeros((0, 1), dtype=np.uint64))
+    out = mip._separator(6, width)(np.zeros((1, width), dtype=np.int64), np.ones(1))
+    assert called == [asked] and out.shape == (0, 6)
