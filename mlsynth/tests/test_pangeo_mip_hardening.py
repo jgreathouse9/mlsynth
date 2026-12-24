@@ -71,9 +71,9 @@ def _objective(chosen):
 
 # --- the gap -------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("backend", ["highspy", "cvxpy"])
+@pytest.mark.parametrize("backend", ["mlsynth", "highspy", "cvxpy"])
 def test_the_default_gap_instance_is_solved_to_its_optimum(backend):
-    """Smoke and unit: with the default gaps (0) both backends return the optimum, and the diagnostics say the gap
+    """Smoke and unit: with the default gaps (0) every backend returns the optimum, and the diagnostics say the gap
     asked for was 0 and was enforced."""
     cands = _candidates(DEFAULT_GAP_Z)
     chosen, d = mip.solve_partition(cands, np.arange(20), return_diagnostics=True, backend=backend)
@@ -84,7 +84,7 @@ def test_the_default_gap_instance_is_solved_to_its_optimum(backend):
     assert d["presolve_retry"] is False
 
 
-@pytest.mark.parametrize("backend", ["highspy", "cvxpy"])
+@pytest.mark.parametrize("backend", ["mlsynth", "highspy", "cvxpy"])
 def test_a_stated_gap_is_applied_and_reported(backend):
     """Unit: a stated relative gap is passed to the solver and echoed; the design costs no more than the optimum
     times (1 + gap) and the proven gap reported is within it."""
@@ -98,10 +98,10 @@ def test_a_stated_gap_is_applied_and_reported(backend):
 
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10**9), n=st.integers(4, 9), spread=st.sampled_from([1.0, 1e3, 1e6]),
-       backend=st.sampled_from(["highspy", "cvxpy"]))
+       backend=st.sampled_from(["mlsynth", "highspy", "cvxpy"]))
 def test_the_partition_is_the_brute_force_optimum(seed, n, spread, backend):
     """Property: over random panels with costs spread over up to six decades, the partition's objective equals the
-    least exact cover by brute force, on either backend, with the proven gap at most the requested 0."""
+    least exact cover by brute force, on every backend, with the proven gap at most the requested 0."""
     rng = np.random.default_rng(seed)
     z = rng.normal(100.0, 20.0, n) * rng.choice([1.0, spread], n, p=[0.8, 0.2])
     cands = _candidates(z)
@@ -380,7 +380,7 @@ def test_an_infeasible_cover_on_cvxpy_names_the_retry():
 
 # --- the cost scale ------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("backend", ["highspy", "cvxpy"])
+@pytest.mark.parametrize("backend", ["mlsynth", "highspy", "cvxpy"])
 @pytest.mark.parametrize("scale", [1e-14, 1e-12, 1e-6, 1e3, 1e6])
 def test_the_optimum_is_found_at_any_cost_scale(backend, scale):
     """Unit: HiGHS's tolerances are absolute, so multiplying the default-gap instance's costs by 1e-12 made it return

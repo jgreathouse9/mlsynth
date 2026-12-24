@@ -398,12 +398,12 @@ class TestGroups:
 
 class TestBackend:
     @pytest.mark.parametrize("backend, used", [
-        ("cvxpy", "cvxpy"),
+        ("cvxpy", "cvxpy"), ("mlsynth", "mlsynth"),
         pytest.param("highspy", "highspy", marks=needs_highspy)])
     def test_the_backend_asked_for_is_the_one_used(self, backend, used,
                                                    monkeypatch):
         calls = []
-        for name in ("_solve_partition_cvxpy", "_solve_partition_highspy"):
+        for name in ("_solve_partition_cvxpy", "_solve_partition_highspy", "_solve_partition_mlsynth"):
             real = getattr(pmip, name)
             monkeypatch.setattr(pmip, name, (lambda real, name: lambda *a, **k:
                                              calls.append(name) or real(*a, **k))(real, name))
@@ -413,16 +413,26 @@ class TestBackend:
         assert res.metadata["solver_diagnostics"]["A"]["backend"] == used
         assert res.metadata["mip_backend"] == backend
 
-    def test_the_mips_auto_backend_is_highspy_where_installed(self):
+    def test_the_mips_auto_backend_is_the_librarys(self):
         """With pairs, PANGEO's auto path is the closed form (test_pangeo_pairs.py); the MIP's own auto rule
         is pinned here, on solve_partition, where it lives."""
         Y = np.random.default_rng(1).normal(100, 10, (6, 8))
         idx = np.arange(6)
         cands = enumerate_candidate_pairs(idx, Y, 1, objective="supergeo_total")
         _, diag = pmip.solve_partition(cands, idx, return_diagnostics=True, backend="auto")
+        assert diag["backend"] == "mlsynth" and diag["solver_name"] == "mlsynth"
+
+    def test_auto_is_highspy_where_installed_without_numba(self, monkeypatch):
+        """Without numba the library's solver runs as plain Python, so ``auto`` keeps the reference solvers."""
+        monkeypatch.setattr(pmip, "_COMPILED", False)
+        Y = np.random.default_rng(1).normal(100, 10, (6, 8))
+        idx = np.arange(6)
+        cands = enumerate_candidate_pairs(idx, Y, 1, objective="supergeo_total")
+        _, diag = pmip.solve_partition(cands, idx, return_diagnostics=True, backend="auto")
         assert diag["backend"] == ("highspy" if HAS_HIGHSPY else "cvxpy")
 
-    def test_auto_falls_back_to_cvxpy_without_highspy(self, monkeypatch):
+    def test_auto_falls_back_to_cvxpy_without_numba_and_highspy(self, monkeypatch):
+        monkeypatch.setattr(pmip, "_COMPILED", False)
         monkeypatch.setattr(pmip, "_highspy_available", lambda: False)
         Y = np.random.default_rng(2).normal(100, 10, (4, 6))
         idx = np.arange(4)

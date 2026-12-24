@@ -18991,9 +18991,9 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-backend-asked-for-ignored"
-  find = "    solve = _solve_partition_highspy if use == \"highspy\" else _solve_partition_cvxpy"
-  replace = "    solve = _solve_partition_highspy if _highspy_available() else _solve_partition_cvxpy"
-  models = "mip_backend='cvxpy' still solved by highspy whenever it is installed, so the base comparison is not the cvxpy route"
+  find = "    use = backend\n    if backend == \"auto\":\n"
+  replace = "    use = backend\n    if backend:\n"
+  models = "a named backend still solved by the library's own solver, so a comparison against a reference compares it with itself"
 
   [[target.mutant]]
   id = "a-missing-highspy-not-reported"
@@ -20644,6 +20644,84 @@ timeout = 900.0
   find = "    if not (isinstance(construct, bool) or (isinstance(construct, str) and construct == \"auto\")):"
   replace = "    if not (isinstance(construct, (bool, int)) or isinstance(construct, str)):"
   models = "1 or 'yes' read as a setting"
+
+[[target]]
+name = "pangeo-mip-mlsynth"
+module-path = "mlsynth/utils/pangeo_helpers/mip.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_mip_mlsynth.py mlsynth/tests/test_pangeo_mip_exact_cover.py mlsynth/tests/test_pangeo_supergeo_total.py -q -p no:cacheprovider -x -W ignore -k 'mlsynth or Backend or refused'"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "auto-keeps-the-reference-solver"
+  find = "        use = \"mlsynth\" if _COMPILED else"
+  replace = "        use = \"mlsynth\" if not _COMPILED else"
+  models = "the default left on HiGHS where the compiled solver is available, and moved to plain Python where it is not"
+
+  [[target.mutant]]
+  id = "the-units-are-read-as-positions"
+  find = "    members = [[pos[int(u)] for u in pair"
+  replace = "    members = [[int(u) for u in pair"
+  models = "an arm's unit indices handed to the solver as positions: an arm that is not the panel's first block"
+
+  [[target.mutant]]
+  id = "pairs-get-the-wide-separator"
+  find = "    if width <= 2:\n        return lambda"
+  replace = "    if width < 0:\n        return lambda"
+  models = "pairs cut by the support's null space, which is not an exact separator"
+
+  [[target.mutant]]
+  id = "the-second-word-is-read-as-the-first"
+  find = "[:, word] >> shift"
+  replace = "[:, 0 * word] >> shift"
+  models = "units past the 63rd given the first word's bits"
+
+  [[target.mutant]]
+  id = "the-minimum-of-pairs-is-dropped"
+  find = "min_columns=int(min_pairs), rows=side"
+  replace = "min_columns=1, rows=side"
+  models = "min_pairs accepted and not applied"
+
+  [[target.mutant]]
+  id = "the-rows-are-dropped"
+  find = "rows=side, row_tol=_ROW_TOL,"
+  replace = "rows=None, row_tol=_ROW_TOL,"
+  models = "the budget rows built and not handed to the solver"
+
+  [[target.mutant]]
+  id = "the-relative-gap-is-dropped"
+  find = "                      rel_gap=float(mip_rel_gap), abs_gap"
+  replace = "                      rel_gap=0.0, abs_gap"
+  models = "a stated relative gap ignored"
+
+  [[target.mutant]]
+  id = "the-absolute-gap-is-dropped"
+  find = "abs_gap=float(mip_abs_gap),\n                      separator"
+  replace = "abs_gap=0.0,\n                      separator"
+  models = "a stated absolute gap ignored"
+
+  [[target.mutant]]
+  id = "infeasible-rows-are-the-general-error"
+  find = "    if res.status == \"infeasible\":\n        if rows:"
+  replace = "    if res.status == \"infeasible\":\n        if not rows:"
+  models = "a limit no design meets reported as a missing exact cover, so the caller cannot name the limit"
+
+  [[target.mutant]]
+  id = "the-solvers-design-is-not-checked"
+  find = "    chosen = [candidate_pairs[int(c)] for c in res.columns]\n    _check_exact_cover(chosen, unit_indices)\n"
+  replace = "    chosen = [candidate_pairs[int(c)] for c in res.columns]\n"
+  models = "the library's own solver trusted without the check its references get"
+
+  [[target.mutant]]
+  id = "the-gap-is-reported-in-cost-units"
+  find = "short / abs(value) if value else short"
+  replace = "short"
+  models = "an absolute gap reported as the relative one"
+
+  [[target.mutant]]
+  id = "the-wide-separator-is-left-out"
+  find = "                      separator=_separator(n_units, members.shape[1]),"
+  replace = "                      separator=None,"
+  models = "no cuts at the root, the slow case the solver was tuned with cuts for"
 
 [[target]]
 name = "pangeo-mip-hardening"

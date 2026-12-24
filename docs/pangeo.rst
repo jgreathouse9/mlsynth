@@ -704,15 +704,21 @@ set-partitioning program
    \mathbf{M}\mathbf{x} = \mathbf 1 \ \ (\text{exact cover}),\qquad
    \mathbf 1^{\top} \mathbf{x} \ge \kappa_{\min}\ \ (\text{minimum pairs}),
 
-solved with HiGHS, through the standalone ``highspy`` interface when it is
-installed and through ``cvxpy`` otherwise (``mip_backend``: ``"auto"``,
-``"highspy"`` or ``"cvxpy"``; the solver diagnostics record which one ran).
-Both state the same program and solve it to the optimum: the relative and
-absolute MIP gaps are 0 unless ``mip_rel_gap`` or ``mip_abs_gap`` states
-others. HiGHS's own default relative gap, :math:`10^{-4}`, stops at any design
+solved with the library's own branch and bound
+(``mlsynth.utils.solvers.cover_bnb``), a compiled simplex with odd-set cuts at
+the root, whose dual bound holds against rounding. ``mip_backend="highspy"``
+and ``"cvxpy"`` solve the same program with a reference solver, which the
+default also uses where numba is not installed. The solver diagnostics record
+which one ran.
+On 82 programs PANGEO produced (pairs up to 9,730 candidates and groups of up
+to four geos), both reached the same optimum, and the library's solver took
+9.5 s in all against 626 s for HiGHS. Every backend solves to the optimum: the
+relative and absolute MIP gaps are 0 unless ``mip_rel_gap`` or ``mip_abs_gap``
+states others. HiGHS's own default relative gap, :math:`10^{-4}`, stops at any design
 within 0.01% of its dual bound and reports it optimal; on 20 markets with one
 outlying market it returned a design costing 281,977,490 against the optimum
-281,971,264. Two more steps keep the answer the solver's best. The costs are
+281,971,264. With the reference solvers, two more steps keep the answer the
+solver's best. The costs are
 multiplied by a power of two that puts the largest in
 :math:`[2^{29}, 2^{30})`, since HiGHS's tolerances are absolute: the same
 instance with its costs multiplied by :math:`10^{-12}` gave a design 368
@@ -826,8 +832,8 @@ therefore reaches the optimum of :eq:`mip` in three steps
    search ends when every pair left out has :math:`\bar c_G > z - L`, or the MIP
    has every pair. With :math:`z` the sum of the design's upper bounds and the
    margin compared exactly, every design whose exact cost is at most the
-   returned design's is in the last MIP; that MIP's optimum is HiGHS's, on the
-   computed costs, to its tolerances.
+   returned design's is in the last MIP; that MIP's optimum is on the computed
+   costs, to the solver's tolerances.
 #. Search before the MIP. Before any MIP, a depth-first search over exact
    covers (Knuth, 2000) looks for the design and its proof together
    (``mlsynth.utils.pangeo_helpers.cover``). It branches on the geo with the
@@ -850,8 +856,8 @@ therefore reaches the optimum of :eq:`mip` in three steps
    The proof then starts from consecutive pairs of geos, a design of every
    arm, after POPMUSIC has improved it: on a 120-geo panel this returned a
    design within a certified 5.17% in 283 s. The search runs with
-   ``mip_backend="auto"``; naming ``"highspy"`` or ``"cvxpy"`` asks for that
-   MIP and skips it.
+   ``mip_backend="auto"``; naming ``"mlsynth"``, ``"highspy"`` or ``"cvxpy"``
+   asks for that MIP and skips it.
 #. Window (off by default). With the window's budget set
    (``cover.WINDOW_NODE_LIMIT``, 0 by default) and the longer search's cap
    (``cover.SEARCH_QUICK_LIMIT``, 0 by default) stopping it, the window the first
@@ -1397,8 +1403,8 @@ it directly, in one of two ways.
   arithmetic before it returns, and records it in the solver diagnostics
   (``proved_optimal``, ``certificate_violation``, ``certificate_tolerance``).
 
-An explicit ``mip_backend="highspy"`` or ``"cvxpy"`` solves :eq:`mip`
-instead. The solver diagnostics' ``path`` records which route ran:
+An explicit ``mip_backend`` (``"mlsynth"``, ``"highspy"`` or ``"cvxpy"``)
+solves :eq:`mip` instead. The solver diagnostics' ``path`` records which route ran:
 ``closed_form_sorted_pairs``, ``blossom_matching`` or ``exact_mip``. On the
 174 geos of google/trimmed_match's example, the sorted design takes 40 to
 57 ms against 0.71 to 0.93 s for the MIP, at the same objective value.
@@ -2438,8 +2444,8 @@ require. A design that is cheapest without the limits and meets them is
 cheapest with them, since the rows only remove designs. So each arm is
 designed without the limits first, its cut is checked, and the design is
 kept when it meets them. Only an arm whose design breaks a limit is
-re-designed through the program with the rows, which HiGHS solves to a gap
-of zero.
+re-designed through the program with the rows, which the branch and bound
+solves to a gap of zero.
 
 The rows read a split's halves, so the program holds more than each group's
 cheapest split: a dearer split of the same group can have halves that spend
