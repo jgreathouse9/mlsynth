@@ -534,3 +534,69 @@ class TestTheInstallIsWhatEveryCaseRunsOn:
     ])
     def test_the_reader_reads_install_lines(self, line, reads):
         assert _install_reads(line) == reads
+
+
+def _installed_extras(run: str) -> set:
+    """The extras a ``pip install`` of the project itself names in ``run``:
+    the ``a`` and ``b`` of ``.[a,b]``."""
+    import shlex
+
+    extras = set()
+    for line in run.replace("\\\n", " ").splitlines():
+        words = shlex.split(line) if "pip" in line and "install" in line else []
+        if words[:2] != ["pip", "install"] and words[1:4] != ["-m", "pip", "install"]:
+            continue
+        for arg in words[words.index("install") + 1:]:
+            if arg.startswith(".[") and arg.endswith("]"):
+                extras |= {e.strip() for e in arg[2:-1].split(",")}
+    return extras
+
+
+def _runner_words(job: dict) -> list:
+    """The words of the job's call to ``run_benchmarks.py``, in order."""
+    import shlex
+
+    (run,) = [step["run"] for step in job["steps"]
+              if "benchmarks/run_benchmarks.py" in step.get("run", "")]
+    return shlex.split(run.replace("\\\n", " "), comments=True)
+
+
+class TestAChangeThatInstallsTheSameIsReadAgainstItsBase:
+    """``pr-suite`` hands the runner the revision the pull request is measured
+    from, so ``case_deps.settled_environment`` can compare what pip is asked
+    for. Three things in the YAML have to agree with the Python, and a
+    disagreement in any of them fails toward running every case or, for the
+    extras, toward comparing the wrong requirement set.
+    """
+
+    def test_the_runner_is_given_the_merge_commits_first_parent(self, jobs):
+        """On a pull request the checkout is the merge of the head into the
+        base, whose first parent is the base."""
+        words = _runner_words(jobs["pr-suite"])
+        assert "--base-rev" in words
+        assert words[words.index("--base-rev") + 1] == "HEAD^1"
+
+    def test_the_checkout_fetches_the_parent_it_names(self, jobs):
+        """The default depth of 1 holds no parent, ``git show HEAD^1:...``
+        fails, nothing is settled and every case runs."""
+        checkout = next(s for s in jobs["pr-suite"]["steps"]
+                        if str(s.get("uses", "")).startswith("actions/checkout@"))
+        assert int(checkout["with"]["fetch-depth"]) == 2
+
+    def test_the_extras_compared_are_the_extras_installed(self, jobs):
+        from benchmarks import case_deps
+
+        extras = set()
+        for step in jobs["pr-suite"]["steps"]:
+            extras |= _installed_extras(step.get("run", ""))
+        assert extras == set(case_deps.INSTALLED_EXTRAS)
+
+    @pytest.mark.parametrize("line, extras", [
+        ("pip install -e '.[all]' -c benchmarks/constraints.txt", {"all"}),
+        ('pip install -e ".[design, bayes]" coverage', {"design", "bayes"}),
+        ("pip install -e .", set()),
+        ("pip install 'jax[cpu]'", set()),
+        ("echo pip install '.[all]'", set()),
+    ])
+    def test_the_reader_reads_the_extras(self, line, extras):
+        assert _installed_extras(line) == extras

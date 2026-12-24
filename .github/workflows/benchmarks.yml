@@ -259,8 +259,17 @@ jobs:
       NUMEXPR_NUM_THREADS: "1"
       VECLIB_MAXIMUM_THREADS: "1"
     steps:
+      # Depth 2, for the merge commit's first parent. On a pull request the
+      # checkout is the merge of the head into the base, so HEAD^1 is the base,
+      # and the benchmark step reads the base's pyproject.toml and constraints
+      # from it (--base-rev below). At the default depth of 1 there is no
+      # parent, nothing is compared, and a change to either file runs the whole
+      # registry, as every such change did until #1408 ran 250 of 250 cases for
+      # a move of one requirement between two tables pip reads together.
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -318,12 +327,13 @@ jobs:
 
       # The filter above decides whether the shards run at all; this decides
       # which cases they run. case_deps widens on any doubt -- a change to a
-      # file the install step reads runs everything, an unmapped case
-      # runs, a changed module no entry claims runs the cases claiming its
-      # importers, and any other changed file no entry claims runs everything
-      # unless a complete sweep recorded it as covered by nothing -- so it can
-      # cost time and cannot silence a case. The map is refreshed nightly by the
-      # case-deps job below.
+      # file the install step reads runs everything unless it asks pip for
+      # what the base asked, an unmapped case runs when the diff holds a file a
+      # case can read, a changed module no entry claims runs the cases claiming
+      # its importers, and any other changed file no entry claims runs
+      # everything unless a complete sweep recorded it as covered by nothing --
+      # so it can cost time and cannot silence a case. The map is refreshed
+      # nightly by the case-deps job below.
       - name: Collect the changed files
         if: steps.filter.outputs.benchmarked == 'true'
         env:
@@ -348,6 +358,7 @@ jobs:
         run: |
           python -u benchmarks/run_benchmarks.py --all --report \
             --changed-from /tmp/changed.txt --added-from /tmp/added.txt \
+            --base-rev 'HEAD^1' \
             --shard "${{ matrix.shard }}" --num-shards "${NUM_SHARDS}"
 
       - name: Upload benchmark report
@@ -571,7 +582,8 @@ jobs:
   #
   # always() so a shard that died costs its own slice and not the other three:
   # --combine leaves a case no slice measured on its existing entry, and a case
-  # that loses its entry goes back to always running, which is the safe
+  # that loses its entry goes back to running on every change a case can
+  # read, which is the safe
   # direction. A cancelled shard therefore delays part of the map by a day
   # instead of discarding the rest of it.
   # ---------------------------------------------------------------------------

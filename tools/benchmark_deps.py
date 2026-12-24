@@ -18,7 +18,8 @@ import (its ``EXPECTED`` and the reference bundle it reads), ``run()``, and
 ``compare()``. Both Python trees a diff can name are measured, ``mlsynth`` and
 ``benchmarks``. File reads are captured too, through an audit hook, so a case is
 selected when the panel it reads from ``basedata`` or the reference it compares
-against changes. A case that skips or raises is left unmapped, and always runs.
+against changes. A case that skips or raises is left unmapped, and runs on any
+change a case can read.
 
 On Python 3.12 and later coverage runs on its ``sysmon`` core. Under the
 pure-Python tracer the four shards ran 4.8 times the untraced time and one or
@@ -38,7 +39,7 @@ heavy cases spread; each shard writes its own slice with ``--out`` and one
 
 A slice also lists, under :data:`UNMEASURED`, the cases its shard ran and could
 not measure, and the merge drops their shipped entries, so each is unmapped and
-always runs. Without the list the merge restored them from the shipped map, and
+runs on any change a case can read. Without the list the merge restored them from the shipped map, and
 one such entry kept the inventory from being written: on 22 October two cases
 raised under pandas 3.1, the night's merge refused the inventory, and every pull
 request that changed a module no case runs ran the whole registry.
@@ -57,7 +58,8 @@ sys.path.insert(0, str(ROOT))
 class Unmeasured(Exception):
     """A case the runner skipped or that raised, so what it reaches is unknown.
 
-    Its entry is dropped, which leaves it unmapped and always run. A partial
+    Its entry is dropped, which leaves it unmapped, and it runs on any change a
+    case can read. A partial
     measurement would claim less than the case reaches.
     """
 
@@ -214,7 +216,8 @@ def combine(slices, base: dict) -> dict:
     everyone else's cases mapped instead of un-mapping them. A case a slice did
     measure takes the new value, including an empty list, which is a finding. A
     case a slice ran and could not measure loses its base entry, unless another
-    slice measured it: unmapped, it always runs, as the shard intended.
+    slice measured it: unmapped, it runs on any change a case can read, as the
+    shard intended.
     """
     out = dict(base)
     failed: set = set()
@@ -306,7 +309,8 @@ def main() -> int:
             deps, secs = _trace(name)
         except Unmeasured as exc:
             # A case that skipped or raised here was not measured. Dropping its
-            # entry leaves it unmapped, which makes it always run -- the safe side.
+            # entry leaves it unmapped, so any change a case can read runs it --
+            # the safe side.
             out.pop(name, None)
             skipped.append(name)
             print(f"  skip {name}: {exc}", flush=True)
@@ -320,7 +324,8 @@ def main() -> int:
         out[UNMEASURED] = skipped
     case_deps.save(out, path)
     print(f"\n{len(out) - (UNMEASURED in out)} case(s) mapped"
-          + (f", {len(skipped)} left unmapped (they will always run)" if skipped else ""))
+          + (f", {len(skipped)} left unmapped (each runs on any change a case can read)"
+             if skipped else ""))
     return 0
 
 
