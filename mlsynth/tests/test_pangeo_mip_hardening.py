@@ -106,8 +106,11 @@ def test_the_partition_is_the_brute_force_optimum(seed, n, spread, backend):
     z = rng.normal(100.0, 20.0, n) * rng.choice([1.0, spread], n, p=[0.8, 0.2])
     cands = _candidates(z)
     chosen, d = mip.solve_partition(cands, np.arange(n), return_diagnostics=True, backend=backend)
-    want = _brute(cands, n)
-    assert _objective(chosen) == pytest.approx(want, rel=1e-9, abs=1e-9)
+    want, got = _brute(cands, n), _objective(chosen)
+    # The proven gap covers the distance from the optimum. It is 0, except that the library's solver can stop within
+    # the rounding of the largest cost and says so.
+    assert want * (1 - 1e-9) - 1e-9 <= got <= want * (1 + 1e-9) + d["mip_gap"] * got + 1e-9
+    assert d["mip_gap"] * got <= 1e-13 * max(c["score"] for c in cands) + 1e-9 * want + 1e-9
     assert sorted(u for c in chosen for u in c["members"]) == list(range(n))
 
 
