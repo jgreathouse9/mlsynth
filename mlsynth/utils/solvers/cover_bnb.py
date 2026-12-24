@@ -20,21 +20,42 @@ changes the boxes of the columns that differ and the dual iteration goes on from
   columns over one member set and side rows, and a fractional point with no fractional pair is branched on its
   largest fractional column (held at 1, held at 0). Both rules split a node's covers between its children and
   lose none.
-* The pair with the largest fractional total is taken, the together child first, and the search dives: it goes on
-  from that child, and when a node closes it takes the open node of least bound.
+* Among the fractional pairs the one taken holds the unit that the fewest columns still free can cover (every
+  cover has one of those columns, so few of them means few ways on), and among equals the pair with the largest
+  total. The together child comes first, and the search dives: it goes on from that child, and when a node closes
+  it takes the open node of least bound.
 * At the root, a caller's ``separator`` may name odd sets of units. For an odd set S every exact cover has a column
   meeting S in an odd number of units (the columns of a cover split S, and an odd number is not a sum of even
   ones), so the row "the columns meeting S oddly sum to at least 1" holds for every cover. The rows the point
   violates are added and the program re-solved, round after round; the solver checks each set is odd, so a
   separator can cost time and cannot cost the optimum. A cut row has an entry for about half the columns, and each
-  one the basis holds slows every later iteration, so after the last round the rows whose multiplier is zero are
-  dropped and the program is rebuilt with the rest.
+  one the basis holds slows every later iteration, so the slack ones are deleted in place, which moves neither the
+  point nor the bound, each time the bound has risen since the last deletion, and once at the end. The rounds go on
+  until the separator names no set the point violates. A set deleted and named again can come back only at a
+  higher bound, so the rounds do not cycle.
 * When a cover is found, every column whose reduced cost at the root puts a cover holding it at or above the
   incumbent is held at 0 for the rest of the search. With multipliers y, root value L(y) and reduced cost d_j, a
   cover with x_j = 1 costs at least L(y) + max(0, d_j) (the Lagrangian with x_j at 1 in place of its cheaper
   end); Atamturk, Nemhauser and Savelsbergh state the rule for the optimal multipliers of the relaxation ("A
   combined Lagrangian, linear programming, and implication heuristic for large-scale set partitioning problems",
   J. Heuristics 1 (1995) 247-259, sect. 4, p. 251), and the Lagrangian form holds for any multipliers.
+
+Large programs. Most columns of a large program are in no cover near the cheapest, and every pass reads them all.
+A program with more than ``2 * START_COLUMNS`` columns a unit is therefore solved on few columns at a time, with
+nothing given up:
+
+* The relaxation without cuts is solved over every column, once. The cut rounds then run on the
+  ``START_COLUMNS * units`` columns of least reduced cost. The multipliers they end on price every other column
+  (each cut row's entries are the parities of its set, so they are known for any column); those with a negative
+  reduced cost join and the rounds go on until none does. The multipliers are then as good for the whole program
+  as for the few columns, and L(y) below is a bound for any multipliers.
+* The search runs in rounds. With root value L and m columns, a round looks for covers that cost less than L + d,
+  d the m-th least reduced cost. A cover holding a column of reduced cost at least d costs at least L + d, by the
+  rule in the last point above, so the round needs only the other columns: at most m of them, and L + d closes nodes
+  from the first one on, with no cover known. The cheapest cover a round finds is the cheapest there is. A round
+  that finds none has proved that every cover costs at least L + d; m doubles, and once 2m reaches the number of
+  columns the round takes them all and no cap. The rounds before the last therefore hold fewer columns than it
+  does, all together.
 
 Bounds a decision rests on. A node is closed, a column fixed or a branch called infeasible on a number computed in
 floating point, so each such number carries a bound on its rounding (CLAUDE.md invariant 9). For any multipliers
@@ -95,7 +116,8 @@ tree is the same on every machine (CLAUDE.md invariant 9; ``cover_simplex`` foll
 
 Log. With ``verbose`` the solver writes a line for each node as the node closes or branches (its number, depth,
 the relaxation's status, bound, the incumbent, the gap to the least open bound, pivots, what was decided, open
-nodes, seconds), a line for each cut round and each new cover, and one at the end, at INFO through this module's
+nodes, seconds), a line for each cut round, each pricing of the columns left out, each round of a large program
+and each new cover, and one at the end, at INFO through this module's
 logger (CLAUDE.md invariant 10). Off, it writes nothing.
 """
 
@@ -136,10 +158,9 @@ INT_TOL = 1e-9
 FRAC_TOL = 1e-7
 #: A cut is added when the point misses it by more than this.
 CUT_VIOLATION = 1e-9
-#: A cut whose multiplier is at most this in magnitude is dropped after the root's rounds.
-CUT_KEEP = 1e-12
-#: Rounds of cuts at the root.
-CUT_ROUNDS = 30
+#: Columns a unit in the first restricted program of a large one (module docstring, "Large programs"). A program with
+#: at most twice as many is searched whole.
+START_COLUMNS = 2
 #: The unit roundoff of IEEE double precision, and the constant that covers an underflow (module docstring).
 _U = 2.0 ** -53
 _TINY = 2.0 ** -1000
@@ -297,18 +318,25 @@ def _fix(dhi, gap, glob, one, lo, up, conf, fixed,
 
 
 @njit(cache=_CACHE)
-def _assess(x, mem, f, pairs, out):  # pragma: no cover - compiled; checked through its own tests
+def _assess(x, mem, lo, up, count, f, pairs, out):  # pragma: no cover - compiled; checked through its own tests
     """What to do at the point ``x``. ``out`` becomes (INTEGRAL, -1, -1) when every value is within INT_TOL of 0 or
-    1; (PAIR, r, s) for the pair of units r < s whose columns holding both total the most strictly inside
-    (FRAC_TOL, 1 - FRAC_TOL), the lowest pair among equals; and (COLUMN, j, -1), the largest fractional column and
-    the lowest among equals, when no pair is fractional. The totals are summed over the columns in increasing
-    order. ``f`` (units by units) and ``pairs`` are scratch, ``f`` zero on entry and on return."""
+    1; (PAIR, r, s) for a pair of units r < s whose columns holding both total strictly inside
+    (FRAC_TOL, 1 - FRAC_TOL): the pair holding the unit that the fewest columns still free (``lo`` below ``up``)
+    can cover, the largest total among equals, then the lowest pair; and (COLUMN, j, -1), the largest fractional
+    column and the lowest among equals, when no pair is fractional. The totals are summed over the columns in
+    increasing order. ``count`` (units), ``f`` (units by units) and ``pairs`` are scratch, ``f`` zero on entry and
+    on return."""
     nc, width = mem.shape
     npairs = 0
     nfrac = 0
     bestj = -1
     bestx = -1.0
+    count[:] = 0
     for j in range(nc):
+        if lo[j] < up[j]:
+            for s in range(width):
+                if mem[j, s] >= 0:
+                    count[mem[j, s]] += 1
         v = x[j]
         if v <= INT_TOL:
             continue
@@ -332,6 +360,7 @@ def _assess(x, mem, f, pairs, out):  # pragma: no cover - compiled; checked thro
                     pairs[npairs, 1] = b
                     npairs += 1
                 f[a, b] += v
+    fewest = nc + 1
     best = -1.0
     br = -1
     bs = -1
@@ -341,7 +370,9 @@ def _assess(x, mem, f, pairs, out):  # pragma: no cover - compiled; checked thro
         v = f[a, b]
         f[a, b] = 0.0
         if nfrac > 0 and v > FRAC_TOL and v < 1.0 - FRAC_TOL:
-            if v > best or (v == best and (a < br or (a == br and b < bs))):
+            c = min(count[a], count[b])
+            if c < fewest or (c == fewest and (v > best or (v == best and (a < br or (a == br and b < bs))))):
+                fewest = c
                 best = v
                 br = a
                 bs = b
@@ -553,9 +584,9 @@ class CoverBnBResult:
     end of a search it trails ``objective`` by at most the gap asked for plus the rounding of the bounds.
     ``nodes`` counts the nodes examined, ``lp_iterations`` the simplex iterations over all of them,
     ``max_depth`` the deepest node, ``incumbent_node`` the node that found the returned cover (0 when none),
-    ``cuts_added`` and ``cuts_kept`` the root's cut rows before and after the ones with no multiplier were
-    dropped, ``columns_fixed`` the columns held at 0 by reduced cost, ``variable_branches`` the branches on a
-    column, and ``open_nodes`` the nodes left open by a node limit."""
+    ``cuts_added`` the root's cut rows and ``cuts_kept`` those left once the slack ones were deleted,
+    ``columns_fixed`` the columns held at 0 by reduced cost or left out of a large program's last round,
+    ``variable_branches`` the branches on a column, and ``open_nodes`` the nodes left open by a node limit."""
 
     status: str
     columns: Optional[np.ndarray]
@@ -650,7 +681,7 @@ def _check_sets(sets, n: int) -> np.ndarray:
 
 def solve_cover(members, cost, units: int, *, min_columns: int = 1, rows=None, row_tol: float = 1e-9,
                 rel_gap: float = 0.0, abs_gap: float = 0.0, separator: Optional[Callable] = None,
-                cut_rounds: int = CUT_ROUNDS, node_limit: Optional[int] = None, verbose: bool = False,
+                cut_rounds: Optional[int] = None, node_limit: Optional[int] = None, verbose: bool = False,
                 name: str = "cover B&B") -> CoverBnBResult:
     """The cheapest exact cover of ``units`` units by the columns ``members`` that uses at least ``min_columns``
     columns and meets ``rows``, by branch and bound on the cover simplex (module docstring).
@@ -661,8 +692,9 @@ def solve_cover(members, cost, units: int, *, min_columns: int = 1, rows=None, r
     for each side row, either of which may be infinite; a row is met within ``row_tol``. The search stops when no
     cover can cost less than the incumbent by more than
     ``max(abs_gap, rel_gap * |incumbent|)`` (both 0 by default), or at ``node_limit`` nodes. ``separator``, when
-    given, is called at the root with the members of the columns in the point's support and their values, up to
-    ``cut_rounds`` times, and returns a boolean array with a row for each odd set of units to cut on. ``verbose``
+    given, is called at the root with the members of the columns in the point's support and their values, until it
+    names no set the point violates or ``cut_rounds`` times (None, the default, for no such limit), and returns a
+    boolean array with a row for each odd set of units to cut on. ``verbose``
     logs a line a node under ``name``.
 
     Raises :class:`MlsynthConfigError` for an argument of the wrong type or shape, or a separator that returns
@@ -671,7 +703,7 @@ def solve_cover(members, cost, units: int, *, min_columns: int = 1, rows=None, r
     order, or a tolerance or gap out of its range."""
     n = _integer(units, "units", 1)
     k = _integer(min_columns, "min_columns", 0)
-    rounds = _integer(cut_rounds, "cut_rounds", 0)
+    rounds = None if cut_rounds is None else _integer(cut_rounds, "cut_rounds", 0)
     limit = None if node_limit is None else _integer(node_limit, "node_limit", 1)
     if not isinstance(verbose, (bool, np.bool_)):
         raise MlsynthConfigError(f"verbose must be a bool; got {verbose!r}.")
@@ -722,13 +754,15 @@ class _Search:
     """One run of the branch and bound: the linear program, the tree, the boxes and the incumbent."""
 
     def __init__(self, lp, mem, cs, scale, cost, n, k, coef, ulo, uup, slo, sup, rel_gap, abs_gap, separator, rounds,
-                 limit, verbose, name):
+                 limit, verbose, name, cap=math.inf):
         self.lp, self.mem, self.cs, self.scale, self.cost = lp, mem, cs, scale, cost
         self.n, self.k, self.nc, self.width = n, k, mem.shape[0], mem.shape[1]
         self.empty = np.all(mem < 0, axis=1)                         # the columns with no unit
         self.nuser = coef.shape[0]                                   # the caller's rows come first among the side rows
         self.ulo, self.uup = ulo, uup                                # the bounds a cover is checked against
         self.srows, self.slo, self.sup = coef, slo, sup              # every side row, by row, as the relaxation has it
+        self.sets = np.zeros((0, n), dtype=np.bool_)                 # the odd set of each cut row, in the rows' order
+        self.cap = cap                                               # only covers that cost less than this are wanted
         self._sync()
         self.rel_gap, self.abs_gap = rel_gap, abs_gap * scale
         self.separator, self.rounds, self.limit = separator, rounds, limit
@@ -744,6 +778,7 @@ class _Search:
         self._pivots = 0
         self.dlo, self.dhi = np.zeros(self.nc), np.zeros(self.nc)
         self.f = np.zeros((n, n))
+        self.count = np.zeros(n, dtype=np.int64)
         self.pairs = np.zeros((n * (n - 1) // 2 + 1, 2), dtype=np.int64)
         self.out = np.zeros(3, dtype=np.int64)
         self.t0 = time.perf_counter() if verbose else 0.0
@@ -758,9 +793,10 @@ class _Search:
         self.y = np.zeros(self.n + 1 + self.srows.shape[0])
 
     def _threshold(self) -> float:
-        """What a bound must reach for its node to hold nothing the search still wants; infinite with no cover."""
+        """What a bound must reach for its node to hold nothing the search still wants: the incumbent less the gap,
+        or with no cover yet the cap (infinite unless the search is one round of a larger one)."""
         if self.best is None:
-            return math.inf
+            return self.cap
         return self.inc - max(self.abs_gap, self.rel_gap * abs(self.inc))
 
     def _bound(self, res, dlo=None, dhi=None):
@@ -773,7 +809,8 @@ class _Search:
                            self.dlo if dlo is None else dlo, self.dhi if dhi is None else dhi)
 
     def _solve(self, cutoff: bool):
-        res = self.lp.solve(cutoff=self._threshold()) if cutoff and self.best is not None else self.lp.solve()
+        threshold = self._threshold()
+        res = self.lp.solve(cutoff=threshold) if cutoff and threshold < math.inf else self.lp.solve()
         self.iters += res.iterations
         self._pivots += res.iterations
         return res
@@ -795,10 +832,10 @@ class _Search:
         return True
 
     def _take(self, sel: np.ndarray, node: int) -> None:
-        """Make the cover ``sel`` the incumbent if it is cheaper, and fix what the root's reduced costs then rule
-        out."""
+        """Make the cover ``sel`` the incumbent if it is cheaper (and below the cap), and fix what the root's reduced
+        costs then rule out."""
         z = math.fsum(self.cs[sel].tolist())
-        if z >= self.inc:
+        if z >= min(self.inc, self.cap):
             return
         self.inc, self.best, self.inc_node = z, sel, node
         newly = self._refix()
@@ -833,49 +870,194 @@ class _Search:
 
     # ---- the root's cuts --------------------------------------------------------------------------------------
 
+    def _purge(self) -> bool:
+        """Delete the cut rows whose logical is basic: slack at the point, so deleting them moves neither the point
+        nor the bound (:meth:`~.cover_simplex.CoverLP.delete_rows`). Whether there were any."""
+        u, t = self.nuser, self.srows.shape[0]
+        if t == u:
+            return False
+        slack = np.flatnonzero(np.asarray(self.lp.basis()[2])[self.n + 1:] == 2)
+        slack = slack[slack >= u]
+        if slack.size == 0:
+            return False
+        self.lp.delete_rows(slack)
+        keep = np.ones(t, dtype=np.bool_)
+        keep[slack] = False
+        self.srows, self.slo, self.sup = self.srows[keep], self.slo[keep], self.sup[keep]
+        self.sets = self.sets[keep[u:]]
+        return True
+
     def _cut(self, res):
-        """Rounds of the separator's cuts at the root, then the rows with no multiplier dropped. Returns the last
-        solve, which is optimal unless a cut left the program with no point."""
-        n, nc = self.n, self.nc
-        for r in range(self.rounds):
+        """Rounds of the separator's cuts, until it names no set the point violates, a solve leaves the point where
+        it was, or ``cut_rounds`` are spent. Whenever the bound has risen since the last purge the slack cut rows
+        are deleted. Returns the last solve, which is optimal unless a cut left the program with no point."""
+        purged = -math.inf
+        r = 0
+        while self.rounds is None or self.rounds > 0:
             x = res.x
             supp = np.flatnonzero(x > INT_TOL)
             if not np.any(x[supp] < 1.0 - INT_TOL):
                 break
-            sets = _check_sets(self.separator(self.mem[supp].copy(), x[supp].copy()), n)
-            par, act = np.zeros((sets.shape[0], nc)), np.zeros(sets.shape[0])
+            sets = _check_sets(self.separator(self.mem[supp].copy(), x[supp].copy()), self.n)
+            par, act = np.zeros((sets.shape[0], self.nc)), np.zeros(sets.shape[0])
             _parity_rows(self.mem, sets, x, par, act)
-            par = par[act < 1.0 - CUT_VIOLATION]
-            if par.shape[0] == 0:
+            missed = act < 1.0 - CUT_VIOLATION
+            k = int(missed.sum())
+            if k == 0:
                 break
-            self.lp.add_rows(par, np.ones(par.shape[0]), np.full(par.shape[0], np.inf))
+            if res.bound > purged:
+                self._purge()
+                purged = res.bound
+            if self.rounds is not None:
+                self.rounds -= 1
+            r += 1
+            par = par[missed]
+            self.lp.add_rows(par, np.ones(k), np.full(k, np.inf))
             self.srows = np.vstack([self.srows, par])
-            self.slo = np.concatenate([self.slo, np.ones(par.shape[0])])
-            self.sup = np.concatenate([self.sup, np.full(par.shape[0], np.inf)])
-            self._sync()
-            self.cuts_added += par.shape[0]
-            self.cuts_kept = self.cuts_added
+            self.slo = np.concatenate([self.slo, np.ones(k)])
+            self.sup = np.concatenate([self.sup, np.full(k, np.inf)])
+            self.sets = np.vstack([self.sets, sets[missed]])
+            self.cuts_added += k
             res = self._solve(False)
             if self.verbose:
-                logger.info("%s cuts round %d added %d bound %.12g", self.name, r + 1, par.shape[0],
-                            res.bound / self.scale)
-            if res.status != "optimal":
-                return res
-        keep = np.ones(self.srows.shape[0], dtype=bool)
-        keep[self.nuser:] = np.abs(res.mu[self.nuser:]) > CUT_KEEP
-        if not keep.all():
-            self.srows, self.slo, self.sup = self.srows[keep], self.slo[keep], self.sup[keep]
-            self._sync()
-            self.cuts_kept = self.srows.shape[0] - self.nuser
-            self.lp = CoverLP(n, float(self.k), self.width)
-            self.lp.add_columns(self.mem, self.cs)
-            if self.srows.shape[0]:
-                self.lp.add_rows(self.srows, self.slo, self.sup)
-            res = self._solve(False)
+                logger.info("%s cuts round %d added %d rows %d pivots %d bound %.12g", self.name, r, k,
+                            self.sets.shape[0], res.iterations, res.bound / self.scale)
+            if res.status != "optimal" or res.iterations == 0:
+                break
+        if res.status == "optimal" and self._purge():
+            res = self._solve(False)                                 # no iteration: the multipliers of the rows left
+        self._sync()
+        self.cuts_kept = self.sets.shape[0]
         if self.verbose and self.cuts_added:
             logger.info("%s cuts kept %d of %d bound %.12g", self.name, self.cuts_kept, self.cuts_added,
                         res.bound / self.scale)
         return res
+
+    # ---- a large program --------------------------------------------------------------------------------------
+
+    def _part(self, keep: np.ndarray, cap: float, name: str) -> "_Search":
+        """The search of the columns ``keep`` alone, under this one's rows, for covers that cost less than
+        ``cap``."""
+        mem, cs, rows = self.mem[keep], self.cs[keep], self.srows[:, keep]
+        lp = CoverLP(self.n, float(self.k), self.width)
+        lp.add_columns(mem, cs)
+        if rows.shape[0]:
+            lp.add_rows(rows, self.slo, self.sup)
+        part = _Search(lp, mem, cs, self.scale, self.cost[keep], self.n, self.k, rows, self.ulo, self.uup, self.slo,
+                       self.sup, self.rel_gap, self.abs_gap / self.scale, None, 0, None, self.verbose, name, cap)
+        part.nuser, part.sets, part.t0 = self.nuser, self.sets, self.t0
+        return part
+
+    def _sift(self) -> bool:
+        """Whether the root's cuts leave the program a point, found on few columns: the separator's rounds on the
+        columns of least reduced cost, then every column outside whose reduced cost at the multipliers they end on
+        is negative (past its rounding) joins, and the rounds go on, until none does. The rows, and the root's bound
+        and reduced costs over every column, are then those of the last multipliers. When the few columns have no
+        point under the rows, every column joins; when all of them have none the rows stay and the bound is the one
+        from before the cuts."""
+        base = self.srows
+        order = np.argsort(self.root[3], kind="stable")
+        keep = np.sort(order[:START_COLUMNS * self.n])
+        inside = np.zeros(self.nc, dtype=np.bool_)
+        inside[keep] = True
+        part = self._part(keep, math.inf, self.name)
+        part.separator, part.rounds = self.separator, self.rounds
+        res = part._solve(False)
+        while True:
+            if res.status == "optimal":
+                res = part._cut(res)
+            par = np.zeros((part.sets.shape[0], self.nc))
+            _parity_rows(self.mem, part.sets, self.zero, par, np.zeros(part.sets.shape[0]))
+            self.srows = np.vstack([base, par])
+            self.slo, self.sup, self.sets = part.slo, part.sup, part.sets
+            self._sync()
+            if res.status == "optimal":
+                dlo, dhi = np.zeros(self.nc), np.zeros(self.nc)
+                safe, plain = self._bound(res, dlo, dhi)
+                new = np.flatnonzero(~inside & (dhi < 0.0))
+            else:
+                new = np.flatnonzero(~inside)
+            if self.verbose:
+                logger.info("%s columns %d lp %s bound %.12g joining %d", self.name, keep.size, res.status,
+                            res.bound / self.scale, new.size)
+            if new.size == 0:
+                break
+            part.lp.add_columns(self.mem[new], self.cs[new], side=self.srows[:, new])
+            inside[new] = True
+            keep = np.concatenate([keep, new])
+            part.mem, part.cs, part.nc, part.srows = self.mem[keep], self.cs[keep], keep.size, self.srows[:, keep]
+            res = part._solve(False)
+        self.iters += part.iters
+        self.cuts_added, self.cuts_kept = part.cuts_added, self.sets.shape[0]
+        if res.status != "optimal":
+            return False
+        self.root = (safe, plain + (plain - safe), dlo, dhi)
+        x = res.x
+        if not np.any((x > INT_TOL) & (x < 1.0 - INT_TOL)):
+            sel = np.sort(keep[x > 0.5])
+            if self._is_cover(sel):
+                self._take(sel, self.nodes)
+        return True
+
+    def _rounds(self):
+        """The search of a large program (module docstring, "Large programs"). Returns the status and the number of
+        open nodes."""
+        separator, self.separator = self.separator, None
+        out = self._evaluate(0, -math.inf, -math.inf, -math.inf)
+        self.separator = separator
+        if out is None:
+            return ("infeasible" if self.best is None else "optimal"), 0
+        if self.root is None:                                        # no multipliers to choose columns by
+            return self._tree(out)
+        # With no point under the cuts the one round is the whole program, whose root proves it.
+        m = START_COLUMNS * self.n
+        if separator is not None and self.rounds != 0 and not self._sift():
+            m = self.nc
+        safe, hi, dlo, _ = self.root
+        d = np.maximum(dlo, 0.0)
+        ranked = np.sort(d)
+        r = 0
+        self.dual = safe                                             # from here on, what is proved of every cover
+        while True:
+            threshold = self._threshold()
+            if hi >= threshold:                                      # the cuts' point is a cover, and the cheapest
+                return "optimal", 0
+            if self.limit is not None and self.nodes >= self.limit:
+                return "node_limit", 1
+            while 2 * m < self.nc and ranked[m] == 0.0:              # a cap at the root value holds no cover
+                m *= 2
+            reach = float(ranked[m]) if 2 * m < self.nc else math.inf
+            last = hi + reach >= threshold
+            if last:
+                reach = threshold - hi
+            cap = hi + reach
+            keep = np.flatnonzero(d < reach)
+            r += 1
+            if self.verbose:
+                logger.info("%s round %d columns %d of %d cap %.12g", self.name, r, keep.size, self.nc,
+                            cap / self.scale)
+            part = self._part(keep, cap, "%s round %d" % (self.name, r))
+            part.limit = None if self.limit is None else self.limit - self.nodes
+            status, left = part._tree()
+            # A cover the round left out holds a column outside it, and costs at least the root's safe value plus
+            # that column's safe reduced cost when positive; the sum is rounded once, and 4u of its size covers it.
+            rest = np.ones(self.nc, dtype=np.bool_)
+            rest[keep] = False
+            bound = part._least()
+            if keep.size < self.nc:
+                v = safe + max(0.0, float(dlo[rest].min()))
+                bound = min(bound, v - (4.0 * _U * abs(v) + _TINY))
+            self.dual = max(self.dual, bound)
+            if part.best is not None:
+                self.inc, self.best, self.inc_node = part.inc, keep[part.best], self.nodes + part.inc_node
+            self.nodes += part.nodes
+            self.iters += part.iters
+            self.varbr += part.varbr
+            self.tree.deepest = max(self.tree.deepest, part.tree.deepest)
+            self.fixed = self.nc - keep.size + part.fixed
+            if status == "node_limit" or last or part.best is not None:
+                return (status if status == "node_limit" or self.best is None else "optimal"), left
+            m *= 2
 
     # ---- one node ---------------------------------------------------------------------------------------------
 
@@ -923,7 +1105,7 @@ class _Search:
                     self._log(k, depth, "cutoff", safe, "cutoff")
                 return None
             res = self._solve(False)                       # the safe evaluation does not confirm the stop: go on
-        if node == 0 and res.status == "optimal" and self.separator is not None and self.rounds:
+        if node == 0 and res.status == "optimal" and self.separator is not None and self.rounds != 0:
             res = self._cut(res)
         status = res.status
         if status == "infeasible":
@@ -947,7 +1129,7 @@ class _Search:
             return None
         if status != "optimal":
             return self._unsolved(k, depth, status, safe, plain, hi)
-        _assess(res.x, self.mem, self.f, self.pairs, self.out)
+        _assess(res.x, self.mem, boxes.lo, boxes.up, self.count, self.f, self.pairs, self.out)
         code, a, b = int(self.out[0]), int(self.out[1]), int(self.out[2])
         if code == INTEGRAL:
             sel = np.flatnonzero(res.x > 0.5)
@@ -983,9 +1165,16 @@ class _Search:
     def run(self) -> CoverBnBResult:
         if self.nc == 0:
             return self._result("infeasible", 0)
+        if self.nc <= 2 * START_COLUMNS * self.n:
+            return self._result(*self._tree())
+        return self._result(*self._rounds())
+
+    def _tree(self, root=None):
+        """The branch and bound over this search's columns, from ``root``, what :meth:`_evaluate` returned for node
+        0, or from the start (None). Returns the status and the number of open nodes."""
         tree, heap = self.tree, self.heap
         cur = 0
-        out = self._evaluate(0, -math.inf, -math.inf, -math.inf)
+        out = self._evaluate(0, -math.inf, -math.inf, -math.inf) if root is None else root
         while True:
             if out is not None:
                 safe, plain, hi, first, second = out
@@ -996,7 +1185,7 @@ class _Search:
                 if self.limit is not None and self.nodes >= self.limit:
                     self.tick += 1
                     heapq.heappush(heap, (plain, self.tick, nxt, safe, hi))
-                    return self._result("node_limit", len(heap))
+                    return "node_limit", len(heap)
                 bounds = (safe, plain, hi)
             else:
                 nxt = -1
@@ -1012,11 +1201,16 @@ class _Search:
                 if self.limit is not None and self.nodes >= self.limit:
                     self.tick += 1
                     heapq.heappush(heap, (plain, self.tick, nxt, safe, hi))
-                    return self._result("node_limit", len(heap))
+                    return "node_limit", len(heap)
             self._set(self.boxes.move(tree, cur, nxt))
             cur = nxt
             out = self._evaluate(cur, *bounds)
-        return self._result("optimal" if self.best is not None else "infeasible", 0)
+        return ("optimal" if self.best is not None else "infeasible"), 0
+
+    def _least(self) -> float:
+        """The least a cover the search still allows for can cost: over what it closed, what it found and what is
+        open."""
+        return min([self.dual, self.inc] + [entry[3] for entry in self.heap])
 
     def _result(self, status: str, open_nodes: int) -> CoverBnBResult:
         if self.best is None:
@@ -1024,9 +1218,7 @@ class _Search:
         else:
             columns = np.sort(self.best).astype(np.int64)
             objective = math.fsum(self.cost[columns].tolist())
-        dual = min(self.dual, self.inc)
-        for entry in self.heap:
-            dual = min(dual, entry[3])
+        dual = self._least()
         dual = dual / self.scale if math.isfinite(dual) else dual
         if self.verbose:
             logger.info("%s done status %s nodes %d pivots %d objective %.12g bound %.12g cuts %d kept %d fixed %d "

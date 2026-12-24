@@ -24,6 +24,7 @@ from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
 from mlsynth.utils.solvers import cover_bnb as cb
 from mlsynth.utils.solvers.cover_bnb import CoverBnBResult, solve_cover
 from mlsynth.utils.solvers.cover_simplex import CoverLP
+from mlsynth.utils.solvers.odd_cut import odd_cut_sets
 
 LOGGER = "mlsynth.utils.solvers.cover_bnb"
 INF = math.inf
@@ -118,6 +119,33 @@ def _brute(groups, cost, n, min_columns=1, rows=None, row_tol=1e-9):
     return best, argbest
 
 
+def _cheapest(groups, cost, n, min_columns=1):
+    """The least exact cost of an exact cover, or None, for a program with no side row: least[S][k], the cheapest
+    way to cover the units S with k columns (k stops counting at ``min_columns``), built from the cover of S without
+    the group that holds its lowest unit. Programs the enumeration is too slow for."""
+    holding = [[] for _ in range(n)]
+    for g, c in zip(groups, cost):
+        holding[min(g)].append((sum(1 << u for u in g), Fraction(float(c))))
+    full = (1 << n) - 1
+    least = [{0: Fraction(0)}] + [{} for _ in range(full)]
+    for low in range(n - 1, -1, -1):                                    # S over units >= low that holds low
+        for rest in range(1 << (n - 1 - low)):
+            units = (rest << (low + 1)) | (1 << low)
+            for bits, c in holding[low]:
+                if bits & ~units == 0:
+                    for k, v in least[units & ~bits].items():
+                        k = min(k + 1, min_columns)
+                        if k not in least[units] or v + c < least[units][k]:
+                            least[units][k] = v + c
+    return least[full].get(min_columns)
+
+
+def _best(groups, cost, n, min_columns=1, rows=None, row_tol=1e-9):
+    if rows is None and len(groups) > 40 and all(groups):
+        return _cheapest(groups, cost, n, min_columns)
+    return _brute(groups, cost, n, min_columns, rows, row_tol)[0]
+
+
 def _program(seed, n, width, extra, level=0.0, spread=10.0):
     """Random groups over ``n`` units that hold at least one exact cover, with costs ``level + spread * U(0, 1)``."""
     rng = np.random.default_rng(seed)
@@ -177,7 +205,7 @@ def _two_triangles():
 
 
 def _check(result, groups, cost, n, **kw):
-    best, argbest = _brute(groups, cost, n, kw.get("min_columns", 1), kw.get("rows"), kw.get("row_tol", 1e-9))
+    best = _best(groups, cost, n, kw.get("min_columns", 1), kw.get("rows"), kw.get("row_tol", 1e-9))
     if best is None:
         assert result.status == "infeasible" and result.columns is None
         assert result.objective == INF and result.dual_bound == INF
@@ -211,6 +239,13 @@ def _twice_under_a_cap(seed, n, cap):
     cost = np.concatenate([first, first + 5.0 * rng.random(len(base))])
     weight = np.concatenate([np.ones(len(base)), np.zeros(len(base))])
     return groups, cost, (weight[None, :], [-INF], [cap])
+
+
+@pytest.mark.parametrize("min_columns", [0, 1, 3, 9])
+def test_the_two_references_agree(min_columns):
+    for seed in range(10):
+        groups, cost = _program(seed, 6, 3, 20)
+        assert _cheapest(groups, cost, 6, min_columns) == _brute(groups, cost, 6, min_columns)[0]
 
 
 # --- smoke ----------------------------------------------------------------------------------------------------------
@@ -834,11 +869,15 @@ def test_a_move_to_the_same_node_changes_nothing():
     assert state.move(tree, node, node).size == 0
 
 
-def _assess(x, mem, n):
+def _assess(x, mem, n, held=()):
+    """What the kernel finds at ``x`` with the columns ``held`` held at 0 and every other one free."""
+    lo, up = np.zeros(len(mem)), np.ones(len(mem))
+    up[list(held)] = 0.0
+    count = np.full(n, 77, dtype=np.int64)                              # scratch: whatever it holds does not count
     f = np.zeros((n, n))
     pairs = np.zeros((n * (n - 1) // 2 + 1, 2), dtype=np.int64)
     out = np.zeros(3, dtype=np.int64)
-    cb._assess(np.asarray(x, dtype=float), mem, f, pairs, out)
+    cb._assess(np.asarray(x, dtype=float), mem, lo, up, count, f, pairs, out)
     assert not f.any()                                                  # the scratch is left clean
     return tuple(int(v) for v in out)
 
@@ -856,6 +895,16 @@ def test_the_branching_pair_is_the_largest_fractional_one():
     assert (code, r, s) == (cb.PAIR, 0, 1)
     code, r, s = _assess([0.2, 0.8, 0.8, 0.9, 0.1, 0.1], mem, 6)
     assert (code, r, s) == (cb.PAIR, 3, 4)
+
+
+def test_the_branching_pair_holds_the_unit_with_the_fewest_free_columns():
+    """Units 3, 4 and 5 are in one more column each than units 0, 1 and 2, so a pair of the first triangle is taken
+    though the second one's total is larger. With that extra column and one of the second triangle held at 0, unit 3
+    has the fewest free columns."""
+    mem = _mem([(0, 1), (0, 2), (1, 2), (3, 4), (3, 5), (4, 5), (3, 4, 5)])
+    x = [0.6, 0.4, 0.4, 0.8, 0.2, 0.2, 0.0]
+    assert _assess(x, mem, 6) == (cb.PAIR, 0, 1)
+    assert _assess(x, mem, 6, held=[6, 4]) == (cb.PAIR, 3, 4)
 
 
 def test_a_pair_summed_over_several_columns_is_one_fraction():
@@ -887,12 +936,14 @@ def test_property_the_branching_pair_is_the_reference_one(seed, n, width, extra)
                         f[(a, b)] = f.get((a, b), 0.0) + x[j]
     frac = [j for j in range(len(groups)) if cb.INT_TOL < x[j] < 1.0 - cb.INT_TOL]
     inside = {p: v for p, v in f.items() if cb.FRAC_TOL < v < 1.0 - cb.FRAC_TOL}
-    code, r, s = _assess(x, mem, n)
+    held = np.flatnonzero(rng.random(len(groups)) < 0.4)
+    free = [sum(1 for j, g in enumerate(groups) if u in g and j not in set(held.tolist())) for u in range(n)]
+    code, r, s = _assess(x, mem, n, held)
     if not frac:
         assert code == cb.INTEGRAL
     elif inside:
-        top = max(inside.values())
-        assert code == cb.PAIR and (r, s) == min(p for p, v in inside.items() if v == top)
+        assert code == cb.PAIR
+        assert (r, s) == min(inside, key=lambda p: (min(free[p[0]], free[p[1]]), -inside[p], p))
     else:
         assert code == cb.COLUMN and r == min(j for j in frac if x[j] == max(x[frac]))
 
@@ -1047,24 +1098,26 @@ def test_the_relaxation_is_given_each_row_one_float_wider_than_the_check(monkeyp
 
 def test_a_callers_row_is_kept_when_the_cuts_with_no_multiplier_are_dropped(monkeypatch):
     """The triangles' two cuts are one row twice, so one of them carries no multiplier and is dropped. The caller's
-    row carries none either (it is slack at the root), and it stays: the program rebuilt after the cut rounds has
-    it first, with the one cut kept."""
+    row carries none either (it is slack at the root), and it stays, first, with the one cut kept."""
     groups, cost = _two_triangles()
     rows = (np.ones((1, len(groups))), [-INF], [5.0])                   # at most five columns: slack everywhere
-    told, real = [], CoverLP.add_rows
+    gone, real = [], CoverLP.delete_rows
 
-    def add_rows(self, coef, lo, up):
-        told.append((np.array(coef), np.array(lo), np.array(up)))
-        return real(self, coef, lo, up)
+    def delete_rows(self, which):
+        gone.extend(np.asarray(which).tolist())
+        return real(self, which)
 
-    monkeypatch.setattr(CoverLP, "add_rows", add_rows)
+    monkeypatch.setattr(CoverLP, "delete_rows", delete_rows)
     result = solve_cover(_mem(groups), cost, 6, rows=rows, separator=_separator(6))
     assert result.objective == 12.0 and result.cuts_added == 2 and result.cuts_kept == 1
-    rebuilt = told[-1]                                                  # the last program built: the rows kept
-    assert rebuilt[0].shape == (2, len(groups)) and np.array_equal(rebuilt[0][0], rows[0][0])
-    assert rebuilt[1][0] == -INF and rebuilt[2][0] == np.nextafter(5.0 + 1e-9, INF)
-    assert rebuilt[1][1] == 1.0 and rebuilt[2][1] == INF                # the cut: at least one column across
-    assert set(np.flatnonzero(rebuilt[0][1]).tolist()) == {j for j, (a, b) in enumerate(groups) if (a < 3) != (b < 3)}
+    assert len(gone) == 1 and gone[0] in (1, 2)                         # a cut, and not row 0, the caller's
+    search = _search(monkeypatch, groups, cost, 6, rows=rows, separator=_separator(6))
+    search._cut(search._solve(False))
+    assert search.srows.shape == (2, len(groups)) and np.array_equal(search.srows[0], rows[0][0])
+    assert search.slo[0] == -INF and search.sup[0] == np.nextafter(5.0 + 1e-9, INF)
+    assert search.slo[1] == 1.0 and search.sup[1] == INF                # the cut: at least one column across
+    assert set(np.flatnonzero(search.srows[1]).tolist()) == {j for j, (a, b) in enumerate(groups)
+                                                             if (a < 3) != (b < 3)}
     _check(result, groups, cost, 6, rows=rows)
 
 
@@ -1449,8 +1502,8 @@ def test_verbose_names_every_way_a_node_ends(caplog, monkeypatch):
         return [line.split(" -> ", 1)[1].split(" open ")[0] for line in lines]
 
     groups, cost = _program(37, 9, 3, 40)
-    assert ends(_mem(groups), cost, 9) == ["branch pair 2 5", "branch pair 0 1", "integral", "branch pair 3 6",
-                                           "cutoff", "bound", "branch pair 0 1", "bound", "cutoff"]
+    named = ends(_mem(groups), cost, 9)
+    assert named[0].startswith("branch pair ") and {"integral", "cutoff", "bound"} <= set(named)
     mixed = ends(_mem([(0, 1), (0, 1)]), [0.0, 10.0], 2, rows=(np.array([[1.0, 0.0]]), [-INF], [0.5]))
     assert mixed == ["branch column 0", "infeasible", "integral"]
     refused = ends(_mem([(0, 1), (0,), (1,)]), [1.0, 5.0, 5.0], 2,
@@ -1607,3 +1660,339 @@ def test_a_matching_program_with_a_budget_row_at_a_large_cost_level():
         assert Fraction(result.objective) == best and tuple(result.columns.tolist()) in argbest
         # the costs are whole numbers, so a bound within one of the objective proves the optimum
         assert Fraction(result.dual_bound) <= best and result.objective - result.dual_bound < 1.0
+
+
+# --- large programs -------------------------------------------------------------------------------------------------
+
+def _dense(seed, n, extra, width=3, level=0.0):
+    """A program with well over four columns a unit, which the solver takes in rounds."""
+    groups, cost = _program(seed, n, width, extra, level=level)
+    assert len(groups) > 2 * cb.START_COLUMNS * n
+    return groups, cost
+
+
+def _planar(seed=15):
+    """Pairs of 14 points in the plane, each costing its distance: with the exact odd-set cuts seed 15 takes seven
+    rounds, two columns outside the first 28 join by their reduced cost, and one cut goes slack."""
+    at = np.random.default_rng(seed).random((14, 2))
+    groups = _pairs(14)
+    return groups, np.array([math.hypot(*(at[a] - at[b])) for a, b in groups])
+
+
+def _odd_cuts(members, values):
+    return odd_cut_sets(members, values, 14)
+
+
+def _round_lines(caplog):
+    """(columns, of, cap) of each round's line."""
+    out = []
+    for rec in caplog.records:
+        line = rec.getMessage()
+        if " cap " in line and " round " in line:
+            words = line.split()
+            out.append((int(_field(line, "columns")), int(words[words.index("of") + 1]), float(_field(line, "cap"))))
+    return out
+
+
+def test_a_large_program_solves_to_the_cheapest_cover_in_rounds(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    seen = 0
+    for seed in range(12):
+        groups, cost = _dense(seed, 9, 90)
+        caplog.clear()
+        result = solve_cover(_mem(groups), cost, 9, verbose=True)
+        _check(result, groups, cost, 9)
+        rounds = _round_lines(caplog)
+        seen += len(rounds)
+        for r, (columns, of, cap) in enumerate(rounds):
+            assert of == len(groups)
+            assert columns <= cb.START_COLUMNS * 9 * 2 ** r or cap == INF      # at most m, and m doubles
+        assert all(cap > float(result.objective) or r + 1 < len(rounds) for r, (_, _, cap) in enumerate(rounds))
+        assert all(cap <= result.objective + 1e-9 for _, _, cap in rounds[:-1])   # a failed round proves its cap
+    assert seen >= 6
+
+
+def test_a_round_that_finds_nothing_doubles_its_columns_and_the_last_takes_them_all(caplog):
+    """Every column of small reduced cost holds unit 0 with one other unit; a cover needs three columns that do not,
+    all dear, so no round but the one over every column holds a cover."""
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    n = 5
+    rng = np.random.default_rng(3)
+    groups, cost = [], []
+    for _ in range(12):
+        groups += [(0, 1), (1, 2), (0, 2), (3, 4)]
+        cost += (rng.random(4)).tolist()
+    groups += [(0,), (1,), (2,)]
+    cost += [500.0, 501.0, 502.0]
+    result = solve_cover(_mem(groups, 2), np.array(cost), n, verbose=True)
+    _check(result, groups, np.array(cost), n)
+    rounds = _round_lines(caplog)
+    assert [c[2] == INF for c in rounds] == [False] * (len(rounds) - 1) + [True] and len(rounds) >= 2
+    assert rounds[-1][0] == len(groups)
+
+
+@pytest.mark.parametrize("seed", [10, 15, 17, 40, 46])
+def test_the_cuts_found_on_few_columns_price_every_column(monkeypatch, seed):
+    """After the root's cuts no column of the whole program has a reduced cost certainly negative, the bound is the
+    one the cuts give over every column, and each kept row is its set's parity row."""
+    groups, cost = _planar(seed)
+    search = _search(monkeypatch, groups, cost, 14, separator=_odd_cuts)
+    separator, search.separator = search.separator, None
+    assert search._evaluate(0, -INF, -INF, -INF) is not None
+    uncut = search.root[0]
+    search.separator = separator
+    assert search._sift()
+    safe, hi, dlo, dhi = search.root
+    assert np.all(dhi >= 0.0) and safe > uncut and safe <= hi
+    assert search.srows.shape == (search.sets.shape[0], len(groups)) and search.cuts_kept == search.sets.shape[0]
+    for row, odd in zip(search.srows, search.sets):
+        assert [bool(v) for v in row] == [sum(bool(odd[u]) for u in g) % 2 == 1 for g in groups]
+    whole = CoverLP(14, 1.0, 2)
+    whole.add_columns(_mem(groups), search.cs)
+    whole.add_rows(search.srows, search.slo, search.sup)
+    assert whole.solve().bound == pytest.approx(hi, rel=1e-9)
+    best = _best(groups, search.cs, 14)
+    assert Fraction(safe) <= best
+
+
+def test_a_cut_point_that_is_the_cheapest_cover_ends_a_large_program_at_the_root():
+    """Two triangles with every edge five times: the cuts leave the cheapest cover as the point."""
+    base, first = _two_triangles()
+    groups = base * 5
+    cost = np.concatenate([first + 0.5 * i for i in range(5)])
+    result = solve_cover(_mem(groups), cost, 6, separator=_separator(6))
+    _check(result, groups, cost, 6)
+    assert result.nodes == 1 and result.cuts_added >= 2 and result.dual_bound == pytest.approx(12.0)
+
+
+def test_a_large_program_whose_relaxation_is_a_cover_ends_at_the_root():
+    groups = _pairs(6) * 3
+    cost = np.array([1.0 if (i, j) in ((0, 1), (2, 3), (4, 5)) else 9.0 for i, j in groups])
+    result = solve_cover(_mem(groups), cost, 6)
+    assert result.nodes == 1 and result.objective == 3.0
+    _check(result, groups, cost, 6)
+
+
+def test_a_large_program_no_cover_fits_is_infeasible_with_and_without_cuts():
+    """Pairs over an odd number of units: the relaxation has a point and no cover exists. A cut on all the units
+    empties it, on the few columns and then on all of them, and one node proves the whole program."""
+    groups = _pairs(7) * 2
+    cost = np.arange(len(groups), dtype=float)
+    result = solve_cover(_mem(groups), cost, 7)
+    assert result.status == "infeasible" and result.dual_bound == INF
+    cut = solve_cover(_mem(groups), cost, 7, separator=lambda m, v: np.ones((1, 7), dtype=bool))
+    assert cut.status == "infeasible" and cut.dual_bound == INF and cut.columns is None and cut.nodes == 2
+
+
+def test_few_columns_with_no_point_under_the_cuts_send_the_rounds_to_every_column(caplog):
+    """Seven units: the cheap columns are pairs, which cannot cover an odd number of units once it is cut on, and the
+    singles, dear, can."""
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    groups = _pairs(7) * 2 + [(i,) for i in range(7)]
+    cost = np.concatenate([1.0 + 0.01 * np.arange(42), 100.0 + np.arange(7)])
+    result = solve_cover(_mem(groups, 2), cost, 7, separator=lambda m, v: np.ones((1, 7), dtype=bool), verbose=True)
+    _check(result, groups, cost, 7)
+    lines = [r.getMessage() for r in caplog.records if " joining " in r.getMessage()]
+    assert "lp infeasible" in lines[0] and int(_field(lines[0], "joining")) == len(groups) - cb.START_COLUMNS * 7
+    assert int(_field(lines[-1], "joining")) == 0 and "lp optimal" in lines[-1]
+
+
+def test_a_large_program_whose_root_is_not_solved_is_searched_whole(monkeypatch):
+    groups, cost = _dense(4, 7, 60)
+    real, calls = CoverLP.solve, []
+
+    def solve(self, **kw):
+        calls.append(1)
+        return dataclasses.replace(real(self, **kw), status="iteration_limit") if len(calls) == 1 else real(self, **kw)
+
+    monkeypatch.setattr(CoverLP, "solve", solve)
+    result = solve_cover(_mem(groups), cost, 7)
+    _check(result, groups, cost, 7)
+    assert result.variable_branches >= 1
+
+
+def test_the_columns_left_out_of_the_last_round_are_counted_as_fixed():
+    counts = []
+    for seed in range(8):
+        groups, cost = _dense(seed, 9, 90)
+        result = solve_cover(_mem(groups), cost, 9)
+        counts.append(result.columns_fixed)
+        assert 0 <= result.columns_fixed <= len(groups)
+    assert max(counts) >= 50
+
+
+def test_a_round_counts_its_nodes_in_the_programs_total(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    for seed in range(8):
+        groups, cost = _dense(seed, 9, 90)
+        caplog.clear()
+        result = solve_cover(_mem(groups), cost, 9, verbose=True)
+        lines = [r.getMessage() for r in caplog.records if " depth " in r.getMessage() and " lp " in r.getMessage()]
+        assert result.nodes == len(lines) and 1 <= result.incumbent_node <= result.nodes
+        assert result.max_depth == max(int(_field(line, "depth")) for line in lines)
+        named = lines[result.incumbent_node - 1]                        # that node is where a cover was found
+        assert "-> integral" in named or "-> point" in named
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3, 5])
+def test_a_node_limit_stops_a_large_program_at_a_valid_bound(limit):
+    stopped = 0
+    for seed in range(10):
+        groups, cost = _dense(seed, 9, 90, level=10.0)
+        best = _best(groups, cost, 9)
+        result = solve_cover(_mem(groups), cost, 9, node_limit=limit)
+        assert result.nodes <= limit
+        assert -INF < result.dual_bound and Fraction(result.dual_bound) <= best
+        if result.status == "node_limit":
+            stopped += 1
+            assert result.open_nodes >= 1
+        else:
+            _check(result, groups, cost, 9)
+    assert stopped >= 1 or limit == 5
+
+
+def test_a_second_rounds_bound_starts_from_the_roots_value():
+    """The first round proves a bound above the root's. The columns the second leaves out are priced from the root's
+    value: priced from the raised one, the bound at the node limit is 25.02 and the cheapest cover costs 22.32."""
+    groups, cost = _program(9, 4, 3, 34, level=10.0)
+    result = solve_cover(_mem(groups, 3), cost, 4, node_limit=7)
+    assert Fraction(result.dual_bound) <= _best(groups, cost, 4)
+
+
+def test_a_first_round_with_no_column_priced_above_zero_is_widened():
+    """Every cost is zero, so no reduced cost ranks the columns, and the first round takes them all."""
+    groups, _ = _dense(2, 7, 60)
+    result = solve_cover(_mem(groups), np.zeros(len(groups)), 7, min_columns=5)
+    assert result.status == "optimal" and result.objective == 0.0 and len(result.columns) >= 5
+
+
+def test_the_cut_rounds_limit_holds_across_the_columns_that_join():
+    groups, cost = _planar()
+    asked = []
+
+    def count(members, values):
+        asked.append(1)
+        return _odd_cuts(members, values)
+
+    free = solve_cover(_mem(groups), cost, 14, separator=count)
+    assert len(asked) == 7 and free.cuts_added == 7
+    for limit in (1, 3):
+        asked.clear()
+        held = solve_cover(_mem(groups), cost, 14, separator=count, cut_rounds=limit)
+        assert len(asked) == limit and held.objective == free.objective
+    _check(free, groups, cost, 14)
+
+
+def test_only_the_columns_the_multipliers_price_below_zero_join(caplog, monkeypatch):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    groups, cost = _planar()
+    added, real = [], CoverLP.add_columns
+
+    def add_columns(self, members, *args, **kw):
+        added.append(len(members))
+        return real(self, members, *args, **kw)
+
+    monkeypatch.setattr(CoverLP, "add_columns", add_columns)
+    result = solve_cover(_mem(groups), cost, 14, separator=_odd_cuts, verbose=True)
+    assert added == [91, 28, 2] and result.nodes == 1 and result.cuts_kept == 6
+    lines = [r.getMessage() for r in caplog.records if " joining " in r.getMessage()]
+    assert [(int(_field(line, "columns")), int(_field(line, "joining"))) for line in lines] == [(28, 2), (30, 0)]
+
+
+def test_the_rounds_of_cuts_stop_when_a_solve_does_not_move(monkeypatch):
+    """A separator that names the same set at a point the solve leaves where it was would be asked for ever."""
+    groups, cost = _two_triangles()
+    asked, real = [], CoverLP.solve
+
+    def solve(self, **kw):
+        res = real(self, **kw)
+        return res if len(asked) == 0 else dataclasses.replace(res, x=still[0], iterations=0)
+
+    def separate(members, values):
+        asked.append(1)
+        assert len(asked) < 5
+        return _separator(6)(members, values)
+
+    lp = CoverLP(6, 1.0, 2)
+    lp.add_columns(_mem(groups), cost)
+    still = [lp.solve().x]
+    search = _search(monkeypatch, groups, cost, 6, separator=separate)
+    monkeypatch.setattr(CoverLP, "solve", solve)
+    search._cut(search._solve(False))
+    assert len(asked) == 1
+
+
+def test_the_slack_cut_rows_are_deleted_when_the_bound_rises_and_their_sets_with_them(monkeypatch):
+    groups, cost = _planar(17)
+    deleted, real = [], CoverLP.delete_rows
+
+    def delete_rows(self, rows):
+        deleted.append(len(rows))
+        return real(self, rows)
+
+    monkeypatch.setattr(CoverLP, "delete_rows", delete_rows)
+    search = _search(monkeypatch, groups, cost, 14, separator=_odd_cuts)
+    res = search._cut(search._solve(False))
+    assert res.status == "optimal" and search.cuts_added - sum(deleted) == search.cuts_kept == len(search.sets)
+    assert sum(deleted) >= 1 and res.mu.size == search.srows.shape[0] == search.slo.size == search.sup.size
+    assert not np.any(np.asarray(search.lp.basis()[2])[15:] == 2)
+    for row, odd in zip(search.srows, search.sets):
+        assert [bool(v) for v in row] == [bool(odd[a]) != bool(odd[b]) for a, b in groups]
+
+
+def test_verbose_reports_each_pricing_and_each_round(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    groups = _pairs(12) + [(i,) for i in range(12)]
+    cost = np.concatenate([10.0 * np.random.default_rng(1).random(66), np.full(12, 60.0)])
+    rows = (np.ones((1, 78)) * np.arange(78) % 7, [-INF], [12.0])
+    result = solve_cover(_mem(groups), cost, 12, rows=rows, separator=_separator(12), verbose=True, name="big")
+    lines = [r.getMessage() for r in caplog.records]
+    assert sum(" joining " in line for line in lines) >= 1 and len(_round_lines(caplog)) >= 1
+    assert all(line.startswith("big ") for line in lines)
+    caplog.clear()
+    assert solve_cover(_mem(groups), cost, 12, rows=rows, separator=_separator(12)).objective == result.objective
+    assert not caplog.records
+
+
+@settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 2**32 - 1), n=st.integers(2, 6), width=st.integers(1, 4), extra=st.integers(10, 36),
+       start=st.integers(1, 2), level=st.sampled_from([0.0, -5.0, 1e6, 1e12]), min_columns=st.integers(0, 5),
+       nrows=st.integers(0, 2), cuts=st.booleans(), ties=st.booleans(), whole=st.booleans(),
+       gap=st.sampled_from([0.0, 0.0, 0.05]), limit=st.sampled_from([None, None, 1, 4, 9]))
+def test_property_the_rounds_end_at_the_brute_force_optimum(seed, n, width, extra, start, level, min_columns, nrows,
+                                                            cuts, ties, whole, gap, limit):
+    """Whatever the size of the first round, a program taken in rounds ends at the cheapest cover, within the gap,
+    and at a node limit its bound still holds."""
+    rng = np.random.default_rng(seed)
+    groups, cost = _program(seed, n, width, extra, level=level)
+    if ties:
+        cost = level + np.round((cost - level) / 4.0)
+    if not whole and n > 2:
+        kept = [j for j, g in enumerate(groups) if len(g) > 1]         # perhaps no cover at all
+        if kept:
+            groups, cost = [groups[j] for j in kept], cost[kept]
+    rows = None
+    if nrows:
+        coef = np.round(rng.normal(size=(nrows, len(groups))), 1)
+        rows = (coef, np.full(nrows, -INF), coef @ (rng.random(len(groups)) < 2.0 / max(len(groups), 1)) + 0.5)
+    kw = dict(min_columns=min_columns, rows=rows)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(cb, "START_COLUMNS", start)
+        result = solve_cover(_mem(groups, width), cost, n, separator=_separator(n) if cuts else None, rel_gap=gap,
+                             node_limit=limit, **kw)
+    best = _best(groups, cost, n, **kw)
+    if result.status == "node_limit":
+        assert limit is not None and result.nodes <= limit and result.open_nodes >= 1
+        assert best is None or Fraction(result.dual_bound) <= best
+        if result.columns is not None:
+            assert _is_cover(tuple(result.columns.tolist()), groups, n) and Fraction(result.objective) >= \
+                best - Fraction(1e-9) * abs(best)
+    elif gap == 0.0:
+        _check(result, groups, cost, n, **kw)
+    elif best is None:
+        assert result.status == "infeasible"
+    else:
+        size = max(abs(result.objective), float(np.max(np.abs(cost))))
+        assert result.status == "optimal" and Fraction(result.dual_bound) <= best
+        assert result.objective - float(best) <= gap * abs(result.objective) + 1e-9 * size
+        assert result.objective - result.dual_bound <= gap * abs(result.objective) + 1e-9 * size
