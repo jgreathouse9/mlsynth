@@ -25104,8 +25104,8 @@ timeout = 1500.0
 
   [[target.mutant]]
   id = "kernel-the-reset-pass-is-not-counted"
-  find = "                    cstat[ju] = 1\n    ints[I_SCAN] += scan\n    bad = False\n"
-  replace = "                    cstat[ju] = 1\n    bad = False\n"
+  find = "                    cstat[ju] = 1\n    ints[I_SCAN] += scan\n"
+  replace = "                    cstat[ju] = 1\n"
   models = "the pass that rebuilds the reduced costs missing from the count of column visits"
 
   [[target.mutant]]
