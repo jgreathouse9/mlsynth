@@ -3260,8 +3260,63 @@ to 40 million the same groups come back in 46.2 s (seed 1, peak 4.51 GB) and
 72.1 s (seed 0, 6.08 GB). A build collects one band at a time with a lower edge
 on the join, since the low part of every case is already held.
 
-Not built. The open point is an arm whose lowest admissible case, the groups
-with reduced cost at most T/2, exceeds the cap by itself.
+Built (2026-12-24, `pangeo_helpers/bands.py`, branch
+`claude/pangeo-banded-proof`). The streamed solve runs the cases after its own
+stages when the cap lowered the cutoff and the search of the surviving groups
+ended (`solve_streamed(band_proof=True)`, the default; the solve report's
+`band_proof`, `band_cases` and `band_groups` carry the outcome). Four points
+differ from the prototype.
+
+- One walk, seeded. The set join collects the groups with reduced cost in
+  (w_0, T] once, given the places of the groups already held
+  (`set_join.collect(seen=...)`): with one bit a place those bits are set
+  before the walk, so a held group is met as a repeat and is neither stored
+  nor scored again. The walk is capped at the column cap.
+- Edges from the data. Each case's upper edge is the largest stored reduced
+  cost for which the case fits the cap (`bands.next_edge`), so the number of
+  cases is the least the cap allows and no edge is a tuning constant.
+- The target when T > 2 w_0. A band (a, b] needs 2a >= T for a design to hold
+  one band group only. When the design in hand costs more than L + 2 w_0 the
+  cases prove the bound L + 2 w_0 instead, and a design a case finds below
+  that value becomes the target (`bands.first_target`).
+- Limits. The stage is the certificate past the cap and spends what the
+  certify rounds left of `certify_node_limit` and `certify_work_limit`, so the
+  solve's total stays inside limits it already had. The proof search's work
+  limit (20e9 group visits by default) would have ended seed 0's first case,
+  which needs 21.5e9; the certificate's is 200e9.
+
+The library's stage on the two arms, from the saved root and the fit's
+incumbent, single-threaded:
+
+| seed | groups collected | walk | case | pool | nodes | tree seconds | stage | peak |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 4,780,026 | 21 s | (0.8975, 1.0433] | 5,418,323 | 10 | 3 | 24 s | 3.91 GB |
+| 0 | 14,456,100 | 45 s | (2.0333, 2.6681] | 20,000,000 | 243 | 243 | | |
+| 0 | | | (2.6681, 3.4468] | 14,360,594 | 288 | 103 | 391 s | 8.79 GB |
+
+No design below z in any case: both arms are proved optimal, with the same
+pools and node counts as the prototype. The peak on seed 0 is 1.5 GB above the
+prototype's, since the stage holds the survivors, the collected groups and one
+case's pool together.
+
+The whole fit on seed 1 (`PANGEO(...).fit()` at the defaults, one thread,
+commit 009b77722, whose stage this arm takes through the same cases under
+either choice of limits): status `optimal`, gap 1.9e-13, 746 s, peak 6.45 GB.
+The certify rounds proved the survivors (19,990,070 groups) in 4 rounds and
+312,196 nodes; the stage then took 26 s: the walk 23 s for 4,777,748 groups,
+one case of 5,415,382 groups, 10 nodes, 2.7 s. The fit on main at d2a38d5a8
+(the first table of this section) ended at `certified_gap`, 0.69%, in 853 s;
+that run was on another day and an earlier main, so the two times are not a
+paired comparison.
+
+Remainders. (1) The stage has no fallback when more groups lie between the
+cutoff and the target than the cap holds: it reports `not_collected` and the
+bound stays at the cutoff. Small test arms reach this when the start is far
+from the optimum; a walk per band, each with a lower edge on the join, would
+remove it. (2) An arm whose lowest admissible case, the groups with reduced
+cost at most T - a for the first band, exceeds the cap by itself reports
+`no_room`. (3) The stage is a keyword of `solve_streamed` and has no
+`PANGEOConfig` field.
 
 ### Phase 5: power analysis
 
