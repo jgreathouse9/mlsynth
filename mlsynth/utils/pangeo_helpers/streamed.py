@@ -402,6 +402,14 @@ def _counts_at(rcs: np.ndarray, edges: np.ndarray) -> np.ndarray:
     return np.searchsorted(np.sort(np.asarray(rcs, dtype=float)), np.asarray(edges, dtype=float), side="right")
 
 
+def join_limit(cap: int) -> int:
+    """The groups a join made for a pool of ``cap`` groups may hold: ``CUTOFF_ROOM`` more than the cap, and at least
+    ``CUTOFF_ROOM_LEAST`` more. The cutoff's walk (:func:`cutoff_for`) and the walks past the cutoff
+    (:func:`.bands.prove`) are both given this limit, and the draws that aim them are sized by it
+    (:func:`_draws`)."""
+    return int(cap) + max(int(CUTOFF_ROOM * int(cap)), CUTOFF_ROOM_LEAST)
+
+
 def _draw_groups(rng, n: int, m: int, rows: int) -> np.ndarray:
     """``rows`` groups of ``m`` of ``n`` markets (ascending), independent and each uniform over the C(n, m) groups.
 
@@ -495,7 +503,7 @@ def _cutoff_joined(scorer: Scorer, root: RootLP, z: Fraction, cap: int, verbose:
     if geo is None:
         return None
     top = threshold(root, z)
-    limit = cap + max(int(CUTOFF_ROOM * cap), CUTOFF_ROOM_LEAST)
+    limit = join_limit(cap)
     thr = _walk_at(scorer, root, z, cap, limit, verbose)
     got = set_join.collect(geo, scorer, root.pi, root.sigma, thr, limit=limit, verbose=verbose)
     if got is None or (got[0].shape[0] <= cap and thr < top):
@@ -681,8 +689,8 @@ def solve_streamed(
     the end, since a design below the cutoff may then remain, or when the certificate left no node or no group
     visit (a ``certify_node_limit`` of 0 switches both off). The
     diagnostics carry ``band_proof`` (the stage's status, :class:`.bands.BandProof`; ``"off"`` when it did not
-    run), ``band_cases``, ``band_groups``, ``band_nodes`` and ``band_work``, the last two also counted in
-    ``search_nodes`` and ``search_work``. False leaves the solve as it is without the stage. A value that is not
+    run), ``band_cases``, ``band_groups``, ``band_walks`` (the walks of the set join that collected those groups),
+    ``band_nodes`` and ``band_work``, the last two also counted in ``search_nodes`` and ``search_work``. False leaves the solve as it is without the stage. A value that is not
     a bool raises :class:`~mlsynth.exceptions.MlsynthConfigError`.
 
     ``verbose`` (False by default, when nothing is emitted and no thread starts) logs, through this module's logger,
@@ -767,7 +775,8 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
         logger.info("survivors: %d of %d groups at cutoff %.10g (start design %.10g), %.1f s", len(pool),
                     scorer.groups, float(cut), float(z_start), time.perf_counter() - t2)
     info = dict(search="off", search_nodes=0, search_start=None, start_upper=float(_up(z_start)), search_work=0,
-                count_split="off", band_proof="off", band_cases=0, band_groups=0, band_nodes=0, band_work=0)
+                count_split="off", band_proof="off", band_cases=0, band_groups=0, band_walks=0, band_nodes=0,
+                band_work=0)
     hit = np.searchsorted(pool.full_rows, start_full) if len(pool) else np.zeros(0, np.int64)
     start_in = bool(len(pool)) and bool(np.all(hit < len(pool))) and bool(
         np.all(pool.full_rows[np.minimum(hit, max(len(pool) - 1, 0))] == start_full))
@@ -876,7 +885,8 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
         begin("band proof")
         band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), int(cap), nodes_left,
                            work_limit=work_left, threads=threads, progress=progress, verbose=verbose)
-        info.update(band_proof=band.status, band_cases=band.cases, band_groups=band.groups, band_nodes=band.nodes,
+        info.update(band_proof=band.status, band_cases=band.cases, band_groups=band.groups, band_walks=band.walks,
+                    band_nodes=band.nodes,
                     band_work=band.work)
         info["search_nodes"] += band.nodes
         info["search_work"] += band.work
