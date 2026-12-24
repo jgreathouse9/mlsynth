@@ -111,6 +111,7 @@ class _Arm:
         """The band stage past the threshold w0, from the best design among the survivors (any design's bound
         ``upper`` when given), with the survivors' pool, its root and that bound."""
         pool, sroot, inside = self.pool_at(w0)
+        self.scorer._drawn = None                                    # as on a scorer no walk has been aimed on
         start = max(self.d_up) if inside is None else inside
         start = start if upper is None else upper
         kw.setdefault("node_limit", 10 ** 7)
@@ -212,6 +213,7 @@ class _Wide:
 
     def prove(self, w0, cap, upper, **kw):
         pool, sroot = streamed.survivors(self.scorer, self.root, w0)
+        self.scorer._drawn = None                                    # as on a scorer no walk has been aimed on
         kw.setdefault("node_limit", 10 ** 7)
         return bands.prove(self.scorer, self.root, pool, sroot, self.k, upper, w0, cap, **kw), pool
 
@@ -692,7 +694,8 @@ def test_a_walk_goes_to_the_top_first_when_the_first_draws_put_its_groups_within
     got = bands.thresholds(kept, 90.5, 200.0, cap=150, limit=210, left=10 ** 6)
     assert next(got) == 200.0 and kept.asked == ["first"]
     rest = list(got)
-    assert kept.asked == ["first", "full"] and rest == sorted(rest, reverse=True) and all(90.5 < t < 200.0 for t in rest)
+    assert kept.asked == ["first", "full"] and rest == sorted(rest, reverse=True)
+    assert all(90.5 < t < 200.0 for t in rest)
     kept = _Kept(full[9::10], full)                        # all the draws are made first, and find ten groups there
     assert next(bands.thresholds(kept, 90.5, 200.0, cap=150, limit=209, left=10 ** 6)) == 200.0
     assert kept.asked == ["first", "full"]
@@ -739,10 +742,10 @@ def test_a_walks_thresholds_fall_from_at_most_the_top_to_the_lowest_draw_above_t
         assert len(got) <= 3 + int(math.log2(full.size + 1))
 
 
-def test_the_stage_draws_as_the_cutoff_does_and_once(monkeypatch):
-    """The stage's draws are the cutoff's own: the first share and then all of them, from one stream seeded as the
-    cutoff's is, sized by the cap and the join's limit. Each is drawn when first asked for and kept, and the
-    interpreter's global stream is not read."""
+def test_the_draws_are_the_cutoffs_and_each_is_made_once(monkeypatch):
+    """The draws that aim a walk: the first share and then all of them, from one stream seeded 0, sized by the cap
+    and the join's limit. Each is drawn when first asked for and kept, and the interpreter's global stream is not
+    read."""
     arm = _arm(0, 10, 3)
     cap, limit = 40, 50
     share = streamed._draws(arm.scorer.groups, cap, limit) / arm.scorer.groups
@@ -755,14 +758,51 @@ def test_the_stage_draws_as_the_cutoff_does_and_once(monkeypatch):
     np.random.seed(7)
     after = np.random.random()
     np.random.seed(7)
-    kept = bands.Draws(arm.scorer, arm.root, cap, limit)
+    kept = streamed.Draws(arm.scorer, arm.root, cap, limit)
     assert kept.groups == arm.scorer.groups and shares == []
     for _ in range(2):
         for got, (rc, below) in zip((kept.first(), kept.full()), want):
             assert np.array_equal(got[0], rc) and np.array_equal(got[1], below)
     assert shares == [streamed.CUTOFF_FIRST * share, share] and np.random.random() == after
-    alone = bands.Draws(arm.scorer, arm.root, cap, limit).full()           # asked for first, it follows the first share
+    alone = streamed.Draws(arm.scorer, arm.root, cap, limit).full()        # asked for first, it follows the first share
     assert np.array_equal(alone[0], want[1][0]) and np.array_equal(alone[1], want[1][1])
+
+
+def test_a_scorer_keeps_its_draws_for_the_same_duals_cap_and_limit():
+    """The draws are the scorer's while the duals, the cap and the limit are the ones they were made for; any other
+    of the three gets draws of its own, which take their place."""
+    arm = _arm(0, 10, 3)
+    sc = streamed.Scorer(arm.idx, arm.Y, arm.Q)
+    kept = streamed.draws_for(sc, arm.root, 40, 50)
+    assert isinstance(kept, streamed.Draws) and streamed.draws_for(sc, arm.root, 40, 50) is kept
+    moved = columns.RootLP(np.asarray(arm.root.pi, float) + 1.0, arm.root.sigma, arm.root.reduced_costs,
+                           arm.root.bound, arm.root.bound, 0, 0)
+    lifted = columns.RootLP(arm.root.pi, float(arm.root.sigma) + 1.0, arm.root.reduced_costs, arm.root.bound,
+                            arm.root.bound, 0, 0)
+    for root, cap, limit in ((arm.root, 41, 50), (arm.root, 40, 51), (moved, 40, 50), (lifted, 40, 50)):
+        other = streamed.draws_for(sc, root, cap, limit)
+        assert other is not kept and streamed.draws_for(sc, root, cap, limit) is other
+        kept = other
+    assert streamed.draws_for(streamed.Scorer(arm.idx, arm.Y, arm.Q), arm.root, 40, 50) is not kept
+
+
+def test_the_stage_reads_the_draws_the_cutoff_made(monkeypatch):
+    """The cutoff's walk and the walks past it are aimed by one sample (CLAUDE.md invariant 12): a stage on the
+    scorer the cutoff was found on draws nothing, though its walks are several and aimed by all the draws; on a
+    scorer with no draws kept it makes the same draws itself."""
+    arm = _wide()
+    _tight(monkeypatch)
+    shares, real = [], streamed._sampled
+    monkeypatch.setattr(streamed, "_sampled", lambda s, r, g, sh: shares.append(sh) or real(s, r, g, sh))
+    sc = streamed.Scorer(arm.idx, arm.Y, arm.Q)
+    cut, count = streamed.cutoff_for(sc, arm.root, arm.best, 170)
+    assert count <= 170 and len(shares) == 2 and shares[0] == streamed.CUTOFF_FIRST * shares[1]
+    w0 = streamed.threshold(arm.root, cut)
+    pool, sroot = streamed.survivors(sc, arm.root, w0)
+    proof = bands.prove(sc, arm.root, pool, sroot, arm.k, arm.best, w0, 170, 10 ** 7)
+    assert (proof.status, proof.closed) == ("proved", True) and proof.walks >= 2 and len(shares) == 2
+    alone, _ = arm.prove(w0, 170, arm.best)
+    assert alone == proof and shares[2:] == shares[:2]
 
 
 @pytest.mark.parametrize("cap, drawn", [(660, False), (600, True)])
@@ -870,7 +910,8 @@ def test_groups_no_threshold_fits_are_not_collected_and_the_cases_before_them_st
     assert len(tried) >= 4 and all(x > y for x, y in zip(tried[1:], tried[2:]))     # the second walk's, falling
     assert (proof.status, proof.walks, proof.closed) == ("not_collected", 1, False)
     assert proof.cases >= 1 and math.isfinite(proof.lower) and proof.reach == tried[0] < tried[-1]
-    assert proof.lower >= float(arm.root.bound) + w0 and proof.groups == int(np.sum((arm.rc > w0) & (arm.rc <= tried[0])))
+    assert proof.lower >= float(arm.root.bound) + w0
+    assert proof.groups == int(np.sum((arm.rc > w0) & (arm.rc <= tried[0])))
 
 
 @pytest.mark.parametrize("spent", ["nodes", "work"])
@@ -1037,7 +1078,8 @@ def test_a_solve_whose_groups_past_the_cutoff_fit_no_walk_is_proved_a_walk_at_a_
     assert (d["status"], d["band_proof"]) == ("optimal", "proved") and d["mip_gap"] < 1e-9 < d0["mip_gap"]
     assert _groups_of(chosen) == _groups_of(chosen0) == _groups_of(arm.optimum)
     w0 = streamed.threshold(arm.root, Fraction(d["cutoff"]))
-    assert d["band_groups"] == int(np.sum((arm.rc > w0) & (arm.rc <= arm.threshold(1.0)))) > streamed.join_limit(170) * tight
+    between = int(np.sum((arm.rc > w0) & (arm.rc <= arm.threshold(1.0))))
+    assert d["band_groups"] == between > streamed.join_limit(170) * tight
     assert (d["band_walks"] >= 2) == tight and d["band_walks"] >= 1 and d["band_cases"] >= d["band_walks"]
 
 

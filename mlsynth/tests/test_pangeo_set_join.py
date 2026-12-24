@@ -698,7 +698,7 @@ def test_a_start_design_at_or_below_the_bound_has_its_own_cutoff_alone(below):
 
 def test_a_first_draw_settles_a_start_design_whose_groups_fit(monkeypatch):
     """Far under the limit, a sixteenth of the draws is enough and the join walks at the start design's threshold;
-    past it, every draw is taken."""
+    past it, every draw is taken. The scorer keeps what it drew, so the second walk draws the rest alone."""
     sc, _, root, rc, z = _cutoff_case(n=14)
     low = Fraction(root.bound) + Fraction(float(np.quantile(rc, 0.01)))
     shares = []
@@ -709,7 +709,7 @@ def test_a_first_draw_settles_a_start_design_whose_groups_fit(monkeypatch):
     full = streamed._draws(rc.size, cap, limit) / rc.size
     assert shares == [streamed.CUTOFF_FIRST * full]
     assert streamed._walk_at(sc, root, z, cap, limit) < streamed.threshold(root, z)
-    assert shares[1:] == [streamed.CUTOFF_FIRST * full, full]
+    assert shares[1:] == [full]
 
 
 @pytest.mark.parametrize("groups, cap, limit", [(625_173_736, 20_000_000, 21_000_000), (56_048_997, 20_000_000,

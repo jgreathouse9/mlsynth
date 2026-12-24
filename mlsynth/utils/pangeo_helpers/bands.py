@@ -49,17 +49,17 @@ do not, a walk goes as high as the limit allows, its cases are searched, and the
 threshold: the bound rises a walk at a time, and the number of groups between the cutoff and the target does not
 stop the stage.
 
-A walk's threshold is aimed by the sample that aims the cutoff's walk (:func:`thresholds`, :class:`Draws`,
-:func:`.streamed._walk_at`): the reduced costs of groups drawn at random, each standing for its size's groups over
-its draws, estimate the groups in any range of reduced costs. The walk goes to the target's threshold when every
+A walk's threshold is aimed by the sample that aims the cutoff's walk (:func:`thresholds`,
+:class:`.streamed.Draws`): the reduced costs of groups drawn at random, each standing for its size's groups over
+its draws, estimate the groups in any range of reduced costs. The scorer keeps the draws the cutoff's walk made
+(:func:`.streamed.draws_for`), and the stage reads those. The walk goes to the target's threshold when every
 group not held fits the limit, or when a first share of the draws puts the groups up to it within the limit at
 ``CUTOFF_DEVIATIONS`` standard deviations. Otherwise it goes to the sampled reduced cost at which the groups
 estimated above the reach number the middle of the room between the cap and the limit, where the draws are enough
 for the count to stay inside that room at the same deviations (:func:`.streamed._draws`). The sample only aims. A
 walk returns every group at or below its threshold or nothing, so the cases are exact whatever the draws say, and a
 walk the join stops past its limit is made again at half the draws above the reach, down to the lowest draw above
-it; when that walk is stopped too the stage ends with what the walks before proved. The draws are made once a
-stage.
+it; when that walk is stopped too the stage ends with what the walks before proved.
 
 Each case takes the highest upper edge, among the groups its walk holds, whose pool (the stored groups at or below
 :math:`T - a` and the band's) holds at most ``cap`` groups (:func:`next_edge`). The base shrinks as a rises, so the
@@ -200,53 +200,19 @@ def _streamed():
     return streamed
 
 
-class Draws:
-    """The reduced costs of groups drawn at random at the root's duals, for the thresholds of a stage's walks
-    (:func:`thresholds`): the first ``CUTOFF_FIRST`` of the draws, then all of them, as the cutoff's walk draws
-    them (:func:`.streamed._walk_at`: one stream seeded 0, :func:`.streamed._draws` draws for the cap and the
-    join's limit, each draw standing for its size's groups over its draws, :func:`.streamed._sampled`). Each is
-    drawn when first asked for and kept for the walks after it (CLAUDE.md invariant 12); a stage whose first walk
-    holds every group left draws nothing. ``groups`` is the arm's number of groups."""
-
-    def __init__(self, scorer, root: RootLP, cap: int, limit: int):
-        self.groups = int(scorer.groups)
-        self._scorer, self._root, self._cap, self._limit = scorer, root, int(cap), int(limit)
-        self._rng = self._first = self._full = None
-
-    def _draw(self, part: float):
-        st = _streamed()
-        if self._rng is None:
-            self._rng = np.random.default_rng(0)
-        share = st._draws(self.groups, self._cap, self._limit) / self.groups
-        return st._sampled(self._scorer, self._root, self._rng, part * share)
-
-    def first(self) -> Tuple[np.ndarray, np.ndarray]:
-        """The first share's reduced costs, ascending, and the groups of the arm estimated at or below each."""
-        if self._first is None:
-            self._first = self._draw(_streamed().CUTOFF_FIRST)
-        return self._first
-
-    def full(self) -> Tuple[np.ndarray, np.ndarray]:
-        """The same of all the draws, which follow the first share in the stream."""
-        if self._full is None:
-            self.first()
-            self._full = self._draw(1.0)
-        return self._full
-
-
 def thresholds(draws, a: float, top: float, cap: int, limit: int, left: int) -> Iterator[float]:
     """The thresholds a walk for the groups above ``a`` tries, highest first, each above ``a`` and at most ``top``:
     the caller walks at each in turn until the join returns its groups (module docstring, "Walks, edges and
     storage").
 
-    ``left`` is the number of the arm's groups not held, ``draws`` the sampled reduced costs (:class:`Draws`), and
-    ``cap`` and ``limit`` the room they were sized for. With ``left`` at most ``limit`` the one threshold is
-    ``top``, and nothing is drawn. Else ``top`` comes first when the first draws' h hits in (a, top] put the count
-    there within the limit: the groups that h + d sqrt(h) + d^2 draws stand for, d ``CUTOFF_DEVIATIONS``, the
-    binomial bound of :func:`.streamed._walk_at`. Then, from all the draws: the reduced cost at which the groups estimated
-    above ``a`` reach the middle of (cap, limit]; then the draw halfway, counted in draws, between ``a`` and the
-    one before; and so on down to the lowest draw above ``a``. A threshold that does not fall below the one before
-    it is left out."""
+    ``left`` is the number of the arm's groups not held, ``draws`` the sampled reduced costs
+    (:class:`.streamed.Draws`), and ``cap`` and ``limit`` the room they were sized for. With ``left`` at most
+    ``limit`` the one threshold is ``top``, and nothing is drawn. Else ``top`` comes first when the first draws' h
+    hits in (a, top] put the count there within the limit: the groups that h + d sqrt(h) + d^2 draws stand for, d
+    ``CUTOFF_DEVIATIONS``, the binomial bound of :func:`.streamed._walk_at`. Then, from all the draws: the reduced
+    cost at which the groups estimated above ``a`` reach the middle of (cap, limit]; then the draw halfway, counted
+    in draws, between ``a`` and the one before; and so on down to the lowest draw above ``a``. A threshold that
+    does not fall below the one before it is left out."""
     if left <= limit:
         yield float(top)
         return
@@ -377,7 +343,7 @@ def prove(scorer, root: RootLP, pool: ColumnPool, sroot: RootLP, k: int, upper: 
                         "arm")
         return done("not_collected", False, target)
     limit = _streamed().join_limit(cap)
-    draws = Draws(scorer, root, cap, limit)
+    draws = _streamed().draws_for(scorer, root, cap, limit)
     pool_rc = np.sort(np.asarray(sroot.reduced_costs, dtype=float))
     held = np.asarray(pool.full_rows, dtype=np.int64)
     if verbose:

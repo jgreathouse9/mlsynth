@@ -42077,8 +42077,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-draws-change-with-every-call"
-  find = "    rng = np.random.default_rng(0)\n"
-  replace = "    rng = np.random.default_rng()\n"
+  find = "            self._rng = np.random.default_rng(0)\n"
+  replace = "            self._rng = np.random.default_rng()\n"
   models = "an unseeded sample: two fits of one arm walk at different thresholds"
 
   [[target.mutant]]
@@ -43133,46 +43133,10 @@ timeout = 900.0
   models = "a walk aimed past the target's threshold, collecting groups no case can use"
 
   [[target.mutant]]
-  id = "the-first-share-is-drawn-again"
-  find = "        if self._first is None:\n"
-  replace = "        if True:\n"
-  models = "the first share drawn at every walk"
-
-  [[target.mutant]]
-  id = "the-draws-are-made-again"
-  find = "        if self._full is None:\n"
-  replace = "        if True:\n"
-  models = "the whole sample drawn at every walk"
-
-  [[target.mutant]]
-  id = "the-whole-is-drawn-without-the-first-share"
-  find = "        if self._full is None:\n            self.first()\n"
-  replace = "        if self._full is None:\n"
-  models = "the whole sample read from the head of the stream, not after the first share as the cutoff's is"
-
-  [[target.mutant]]
-  id = "the-stage-draws-from-another-stream"
-  find = "np.random.default_rng(0)\n"
-  replace = "np.random.default_rng(1)\n"
-  models = "a sample other than the cutoff's"
-
-  [[target.mutant]]
-  id = "each-draw-starts-the-stream-again"
-  find = "        if self._rng is None:\n"
-  replace = "        if True:\n"
-  models = "the whole sample repeats the first share's draws"
-
-  [[target.mutant]]
-  id = "the-first-share-is-the-whole"
-  find = "            self._first = self._draw(_streamed().CUTOFF_FIRST)\n"
-  replace = "            self._first = self._draw(1.0)\n"
-  models = "the first share as large as the whole sample, so no stage is spared its cost"
-
-  [[target.mutant]]
-  id = "the-draws-are-sized-for-the-cap-alone"
-  find = "st._draws(self.groups, self._cap, self._limit)"
-  replace = "st._draws(self.groups, self._cap, self._cap)"
-  models = "a sample sized as if the walk had no room past the cap"
+  id = "the-stage-makes-draws-of-its-own"
+  find = "    draws = _streamed().draws_for(scorer, root, cap, limit)\n"
+  replace = "    draws = _streamed().Draws(scorer, root, cap, limit)\n"
+  models = "the sample the cutoff's walk drew is drawn again by the stage (CLAUDE.md invariant 12)"
 
 [[target]]
 name = "pangeo-bands-streamed"
@@ -43317,6 +43281,78 @@ timeout = 900.0
   find = "band_walks=band.walks,"
   replace = "band_walks=0,"
   models = "the solve reports no walk for a stage that made one"
+
+  [[target.mutant]]
+  id = "the-first-share-is-drawn-again"
+  find = "        if self._first is None:\n"
+  replace = "        if True:\n"
+  models = "the first share drawn at every walk"
+
+  [[target.mutant]]
+  id = "the-draws-are-made-again"
+  find = "        if self._full is None:\n"
+  replace = "        if True:\n"
+  models = "the whole sample drawn at every walk"
+
+  [[target.mutant]]
+  id = "the-whole-is-drawn-without-the-first-share"
+  find = "        if self._full is None:\n            self.first()\n"
+  replace = "        if self._full is None:\n"
+  models = "the whole sample read from the head of the stream, so its values depend on whether the first share was asked for"
+
+  [[target.mutant]]
+  id = "the-walks-draw-from-another-stream"
+  find = "            self._rng = np.random.default_rng(0)\n"
+  replace = "            self._rng = np.random.default_rng(1)\n"
+  models = "a sample other than the one the cutoff has always drawn"
+
+  [[target.mutant]]
+  id = "each-draw-starts-the-stream-again"
+  find = "        if self._rng is None:\n"
+  replace = "        if True:\n"
+  models = "the whole sample repeats the first share's draws"
+
+  [[target.mutant]]
+  id = "the-first-share-is-the-whole"
+  find = "            self._first = self._draw(CUTOFF_FIRST)\n"
+  replace = "            self._first = self._draw(1.0)\n"
+  models = "the first share as large as the whole sample, so no walk is spared its cost"
+
+  [[target.mutant]]
+  id = "the-draws-are-sized-for-the-cap-alone"
+  find = "_draws(self.groups, int(cap), int(limit))"
+  replace = "_draws(self.groups, int(cap), int(cap))"
+  models = "a sample sized as if the walk had no room past the cap"
+
+  [[target.mutant]]
+  id = "a-scorer-keeps-no-draws"
+  find = "    if scorer._drawn is None or scorer._drawn[0] != key:\n"
+  replace = "    if True:\n"
+  models = "every walk's aim draws its sample again, the cutoff's and each of the stage's"
+
+  [[target.mutant]]
+  id = "the-draws-of-other-duals-are-read"
+  find = "    if scorer._drawn is None or scorer._drawn[0] != key:\n"
+  replace = "    if scorer._drawn is None:\n"
+  models = "a walk aimed by draws priced at other duals, or sized for another cap or limit"
+
+  [[target.mutant]]
+  id = "the-draws-key-leaves-out-the-cap"
+  find = "float(root.sigma), int(cap), int(limit))\n    if scorer._drawn"
+  replace = "float(root.sigma), int(limit))\n    if scorer._drawn"
+  models = "draws sized for another cap read as this one's"
+
+  [[target.mutant]]
+  id = "the-draws-key-leaves-out-the-limit"
+  find = "float(root.sigma), int(cap), int(limit))\n    if scorer._drawn"
+  replace = "float(root.sigma), int(cap))\n    if scorer._drawn"
+  models = "draws sized for another limit read as this one's"
+
+  [[target.mutant]]
+  id = "the-draws-key-leaves-out-the-duals"
+  find = "    key = (np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma), int(cap), int(limit))\n    if scorer._drawn"
+  replace = "    key = (int(cap), int(limit))\n    if scorer._drawn"
+  models = "reduced costs priced at other duals read as this root's"
 
 [[target]]
 name = "pangeo-set-join-seeded"

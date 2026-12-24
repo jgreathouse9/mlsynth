@@ -150,6 +150,7 @@ class Scorer:
         self._geometry = None
         self._built = False
         self._collected = None
+        self._drawn = None
         self.join_counts = {"join": 0, "pass": 0, "fallback": 0}
         k = columns._prepare(Y, objective, weights, None if cov is None else np.asarray(cov, float)[idx],
                              cov_scales, cov_weights, self.width)
@@ -406,7 +407,7 @@ def join_limit(cap: int) -> int:
     """The groups a join made for a pool of ``cap`` groups may hold: ``CUTOFF_ROOM`` more than the cap, and at least
     ``CUTOFF_ROOM_LEAST`` more. The cutoff's walk (:func:`cutoff_for`) and the walks past the cutoff
     (:func:`.bands.prove`) are both given this limit, and the draws that aim them are sized by it
-    (:func:`_draws`)."""
+    (:func:`_draws`, :class:`Draws`)."""
     return int(cap) + max(int(CUTOFF_ROOM * int(cap)), CUTOFF_ROOM_LEAST)
 
 
@@ -452,11 +453,53 @@ def _sampled(scorer: Scorer, root: RootLP, rng, share: float) -> Tuple[np.ndarra
     return rc[order], np.cumsum(np.concatenate(counts)[order])
 
 
+class Draws:
+    """The reduced costs at ``root``'s duals of groups drawn at random, which aim the set join's walks: the cutoff's
+    (:func:`_walk_at`) and those past the cutoff (:func:`.bands.thresholds`). One stream seeded 0 gives the first
+    ``CUTOFF_FIRST`` of the draws and then all of them (:func:`_draws` draws for the cap and the join's limit, each
+    draw standing for its size's groups over its draws, :func:`_sampled`). Each is drawn when first asked for and
+    kept (CLAUDE.md invariant 12); a walk that needs neither draws nothing. ``groups`` is the arm's number of
+    groups."""
+
+    def __init__(self, scorer: Scorer, root: RootLP, cap: int, limit: int):
+        self.groups = int(scorer.groups)
+        self._scorer, self._root = scorer, root
+        self._share = _draws(self.groups, int(cap), int(limit)) / self.groups
+        self._rng = self._first = self._full = None
+
+    def _draw(self, part: float) -> Tuple[np.ndarray, np.ndarray]:
+        if self._rng is None:
+            self._rng = np.random.default_rng(0)
+        return _sampled(self._scorer, self._root, self._rng, part * self._share)
+
+    def first(self) -> Tuple[np.ndarray, np.ndarray]:
+        """The first share's reduced costs, ascending, and the groups of the arm estimated at or below each."""
+        if self._first is None:
+            self._first = self._draw(CUTOFF_FIRST)
+        return self._first
+
+    def full(self) -> Tuple[np.ndarray, np.ndarray]:
+        """The same of all the draws, which follow the first share in the stream."""
+        if self._full is None:
+            self.first()
+            self._full = self._draw(1.0)
+        return self._full
+
+
+def draws_for(scorer: Scorer, root: RootLP, cap: int, limit: int) -> Draws:
+    """The scorer's draws at ``root``'s duals for a cap and its limit: the ones it has when all three are the same,
+    so the walks past the cutoff read what the cutoff's walk drew, else new ones, kept in their place."""
+    key = (np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma), int(cap), int(limit))
+    if scorer._drawn is None or scorer._drawn[0] != key:
+        scorer._drawn = (key, Draws(scorer, root, cap, limit))
+    return scorer._drawn[1]
+
+
 def _walk_at(scorer: Scorer, root: RootLP, z: Fraction, cap: int, limit: int, verbose: bool = False) -> float:
     """The threshold at which the cutoff's join walks: ``z``'s, or, where more groups than ``limit`` are likely to
     lie at or below it, one at which about (cap + limit) / 2 do. The second is the matching quantile of the reduced
-    costs of groups drawn at random from a fixed seed (:func:`_sampled`, :func:`_draws` groups). A first
-    ``CUTOFF_FIRST`` of the draws settles the easy case: h of them at or below ``z``'s threshold, with
+    costs of groups drawn at random from a fixed seed (:class:`Draws`, kept on the scorer by :func:`draws_for`). A
+    first ``CUTOFF_FIRST`` of the draws settles the easy case: h of them at or below ``z``'s threshold, with
     ``CUTOFF_DEVIATIONS`` d, put its count under h + d sqrt(h) + d^2 draws' worth of groups, and the join walks at
     ``z``'s when that is within the limit. The choice decides only what the join walks: :func:`cutoff_for` takes
     nothing else from it."""
@@ -464,13 +507,12 @@ def _walk_at(scorer: Scorer, root: RootLP, z: Fraction, cap: int, limit: int, ve
     if scorer.groups <= limit:
         return top
     t0 = time.perf_counter()
-    rng = np.random.default_rng(0)
-    share = _draws(scorer.groups, cap, limit) / scorer.groups
+    kept = draws_for(scorer, root, cap, limit)
     d = CUTOFF_DEVIATIONS
-    rc, below = _sampled(scorer, root, rng, CUTOFF_FIRST * share)
+    rc, below = kept.first()
     hits, drawn, thr = int(np.searchsorted(rc, top, "right")), rc.size, top
     if (hits + d * math.sqrt(hits) + d * d) * scorer.groups / drawn > limit:
-        rc, below = _sampled(scorer, root, rng, share)
+        rc, below = kept.full()
         hits, drawn = int(np.searchsorted(rc, top, "right")), rc.size
         at = int(np.searchsorted(below, 0.5 * (cap + limit)))
         thr = min(top, float(rc[at])) if at < rc.size else top
