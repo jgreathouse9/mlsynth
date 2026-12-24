@@ -671,13 +671,15 @@ def solve_streamed(
     proof: the cutoff was lowered, a search of the survivors ended (the proof, the certificate, or a quick search
     that found no design), and the result is not optimal yet, which is when its bound is the cutoff. The designs
     with a group above the cutoff are then searched in cases of at most ``max_columns`` groups each, from the
-    design in hand, with the proof's own limits over again (``search_node_limit``, at most
-    ``cover.VOLUME_NODE_LIMIT``, and ``search_work_limit``) and its ``search_threads``. A design a case finds
+    design in hand. The stage is the certificate past the cap and spends what the certificate left of its two
+    limits: ``certify_node_limit`` less the nodes its rounds used, and ``certify_work_limit`` less their group
+    visits (the whole of each when no round ran), on ``search_threads``. A design a case finds
     replaces the one in hand. With B the bound over the survivors (none when they hold no design), :math:`B'`
     the least bound of the cases searched to their end and r the reduced cost they reached, ``dual_bound`` is
     :math:`\\min(B, B', L + r)`, never below the value above; ``status`` is ``"optimal"`` when the cases reached
     the threshold of the design returned. The stage does not run on a solve whose survivors were not searched to
-    the end, since a design below the cutoff may then remain, or with a ``search_node_limit`` of 0. The
+    the end, since a design below the cutoff may then remain, or when the certificate left no node or no group
+    visit (a ``certify_node_limit`` of 0 switches both off). The
     diagnostics carry ``band_proof`` (the stage's status, :class:`.bands.BandProof`; ``"off"`` when it did not
     run), ``band_cases``, ``band_groups``, ``band_nodes`` and ``band_work``, the last two also counted in
     ``search_nodes`` and ``search_work``. False leaves the solve as it is without the stage. A value that is not
@@ -867,11 +869,13 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
     # No design made of the survivors alone is below ``upper`` (none exists, or the search ended on the best), so
     # what is left is the designs with a group above the cutoff, searched one band of reduced costs at a time.
     settled = holds_none if best_rows is None else (proved and lower_surv is not None)
-    if band_proof and settled and not optimal and count and search_node_limit > 0:
+    # The stage is the certificate past the cap, and spends what the certificate left of its two limits.
+    nodes_left = certify_node_limit - info.get("certify_nodes", 0)
+    work_left = None if certify_work is None else certify_work - info.get("certify_work", 0)
+    if band_proof and settled and not optimal and count and nodes_left > 0 and (work_left is None or work_left > 0):
         begin("band proof")
-        band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), int(cap),
-                           min(search_node_limit, cover.VOLUME_NODE_LIMIT), work_limit=search_work, threads=threads,
-                           progress=progress, verbose=verbose)
+        band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), int(cap), nodes_left,
+                           work_limit=work_left, threads=threads, progress=progress, verbose=verbose)
         info.update(band_proof=band.status, band_cases=band.cases, band_groups=band.groups, band_nodes=band.nodes,
                     band_work=band.work)
         info["search_nodes"] += band.nodes

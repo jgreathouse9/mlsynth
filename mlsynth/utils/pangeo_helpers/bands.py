@@ -232,7 +232,8 @@ def prove(scorer, root: RootLP, pool: ColumnPool, sroot: RootLP, k: int, upper: 
 
     ``cap`` bounds the groups collected past the cutoff and each case's pool. ``node_limit`` and ``work_limit``
     (None for no work limit) are shared by the cases in turn: each is given what the ones before left, and a case's
-    own groups count as that many visits when it is built, so a work limit also bounds the cases built. ``threads``
+    own groups count as that many visits when it is built, so a work limit also bounds the cases built. With no
+    node or no group visit to spend, nothing is collected and the status is ``"node_limit"``. ``threads``
     and ``progress`` go to each case's tree (:func:`.vtree.search`). ``verbose`` (off by default, when nothing is
     emitted) logs the collection (the set join's walk, through its own logger), then one line a case as its search
     ends, then the outcome."""
@@ -268,7 +269,7 @@ def prove(scorer, root: RootLP, pool: ColumnPool, sroot: RootLP, k: int, upper: 
     top = _up(Fraction(target) - L)
     if top <= w0:
         return done("off", False, target, w0, math.inf, None, 0, 0, 0, 0)
-    if nodes_left < 1:
+    if nodes_left < 1 or (work_left is not None and work_left < 1):
         return done("node_limit", False, target, w0, math.inf, None, 0, 0, 0, 0)
     geo = scorer.join()
     store = None

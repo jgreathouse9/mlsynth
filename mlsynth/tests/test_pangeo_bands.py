@@ -19,7 +19,7 @@ import pytest
 from hypothesis import HealthCheck, assume, example, given, settings, strategies as st
 
 from mlsynth.exceptions import MlsynthConfigError
-from mlsynth.utils.pangeo_helpers import bands, columns, cover, set_join, streamed, vtree
+from mlsynth.utils.pangeo_helpers import bands, columns, set_join, streamed, vtree
 from mlsynth.utils.pangeo_helpers.columns import _down, _up
 from mlsynth.utils.pangeo_helpers.structures import MipSolveReport, PangeoCertifiedGapWarning
 
@@ -492,16 +492,20 @@ def test_a_case_with_no_room_stops_the_stage_at_its_lower_edge(monkeypatch):
     assert moved.cases >= 1 and moved.reach > w0
 
 
-@pytest.mark.parametrize("nodes, work", [(0, None), (10 ** 6, 0), (10 ** 6, 1)])
-def test_a_spent_budget_stops_the_stage_before_a_case(nodes, work):
-    """No node left, or no group visit left for a case's own groups: the stage builds no case."""
+@pytest.mark.parametrize("nodes, work, walks", [(0, None, 0), (10 ** 6, 0, 0), (10 ** 6, 1, 1)])
+def test_a_spent_budget_stops_the_stage_before_a_case(nodes, work, walks):
+    """No node left, or no group visit left for a case's own groups: the stage builds no case. With no node or no
+    visit at all it does not collect the groups either."""
     arm = _arm(3, 10, 2)
     w0 = arm.threshold(0.8)
+    pool, sroot, _ = arm.pool_at(w0)
     calls, real = [], vtree.search
+    walked, collect = [], set_join.collect
     with pytest.MonkeyPatch.context() as m:
         m.setattr(vtree, "search", lambda *a, **k: calls.append(1) or real(*a, **k))
-        proof, *_ = arm.prove(w0, 10 ** 6, upper=arm.best, node_limit=nodes, work_limit=work)
-    assert not calls
+        m.setattr(set_join, "collect", lambda *a, **k: walked.append(1) or collect(*a, **k))
+        proof = bands.prove(arm.scorer, arm.root, pool, sroot, arm.k, arm.best, w0, 10 ** 6, nodes, work_limit=work)
+    assert not calls and len(walked) == walks
     assert (proof.status, proof.cases, proof.nodes, proof.reach, proof.closed) == ("node_limit", 0, 0, w0, False)
 
 
@@ -674,30 +678,61 @@ def _stage_calls(mp):
     return calls
 
 
-def test_the_stage_gets_the_cap_the_cutoffs_threshold_and_the_proofs_limits(monkeypatch):
+def test_the_stage_gets_the_cap_the_cutoffs_threshold_and_the_certificates_limits(monkeypatch):
     arm = _arm(0, 10, 3)
     calls = _stage_calls(monkeypatch)
-    _, d, z = arm.solve(0.0, 39, search_node_limit=10 ** 5, search_work_limit=10 ** 8, search_threads=2)
+    _, d, z = arm.solve(0.0, 39, certify_node_limit=10 ** 5, certify_work_limit=10 ** 8, search_node_limit=50,
+                        search_work_limit=10 ** 6, search_threads=2)
     (a, k, out), = calls
     scorer, root, pool, sroot, kk, upper, w0, cap, nodes = a
-    assert (kk, cap, nodes, upper) == (arm.k, 39, 10 ** 5, z) and len(pool) == d["columns_kept"] <= 39
+    assert (kk, cap, upper) == (arm.k, 39, z) and len(pool) == d["columns_kept"] <= 39
     assert float(np.max(sroot.reduced_costs)) <= w0         # the cutoff's threshold: what the survivors were kept at
     assert w0 == pytest.approx(d["cutoff"] - d["lagrangian_bound"], rel=1e-9)
+    assert "certify_nodes" not in d and nodes == 10 ** 5    # no certificate ran: its limits are the stage's, whole
     assert (k["work_limit"], k["threads"], k["verbose"]) == (10 ** 8, 2, False)
     assert (d["band_proof"], d["band_cases"], d["band_groups"]) == (out.status, out.cases, out.groups)
 
 
-def test_the_stages_nodes_are_capped_at_the_volume_trees(monkeypatch):
-    arm = _arm(0, 10, 3)
-    monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 7)
+@pytest.mark.parametrize("work", [10 ** 8, None])
+def test_the_stage_has_what_the_certificate_left_of_its_limits(monkeypatch, work):
+    """Here the proof search is off and the certificate searches the survivors to the end: the stage is given the
+    certificate's node limit less the nodes it used, and its work limit less its group visits (no limit stays
+    none), not the proof search's."""
+    arm = _arm(0, 9, 3)
     calls = _stage_calls(monkeypatch)
-    arm.solve(0.0, 39)
-    assert [a[8] for a, _, _ in calls] == [7]
+    _, d, _ = arm.solve(0.0, 25, search_node_limit=0, search_work_limit=5, certify_node_limit=10 ** 5,
+                        certify_work_limit=work)
+    assert d["search"] == "proved" and d["certify_nodes"] > 0 and d["certify_work"] > 0
+    (a, k, out), = calls
+    assert a[8] == 10 ** 5 - d["certify_nodes"]
+    assert k["work_limit"] == (None if work is None else work - d["certify_work"])
+    assert (d["band_proof"], d["status"]) == ("proved", "optimal")
+    assert d["search_nodes"] == d["certify_nodes"] + d["band_nodes"]
+    assert d["search_work"] == d["certify_work"] + d["band_work"]
+
+
+@pytest.mark.parametrize("spent", ["nodes", "work"])
+def test_the_stage_does_not_run_when_the_certificate_left_nothing(monkeypatch, spent):
+    """A certificate that ended on the survivors with its last node, or its last group visit: the stage is off."""
+    arm = _arm(0, 9, 3)
+    calls = _stage_calls(monkeypatch)
+    real = columns._certify
+
+    def used_up(*a, **k):
+        out = dict(real(*a, **k))
+        out["nodes" if spent == "nodes" else "work"] = 10 ** 5 if spent == "nodes" else 10 ** 8
+        return out
+
+    monkeypatch.setattr(columns, "_certify", used_up)
+    _, d, _ = arm.solve(0.0, 25, search_node_limit=0, certify_node_limit=10 ** 5, certify_work_limit=10 ** 8)
+    assert d["search"] == "proved" and not calls
+    assert (d["band_proof"], d["status"]) == ("off", "certified_gap") and d["dual_bound"] == d["cutoff"]
 
 
 @pytest.mark.parametrize("kw, why", [
-    (dict(search_node_limit=0), "no search ran"),
+    (dict(search_node_limit=0), "no search ran on survivors that hold no design"),
     (dict(search_node_limit=1), "the survivors' search stopped at its limit"),
+    (dict(certify_node_limit=0), "the certificate is off, and the stage spends its limits"),
     (dict(band_proof=False), "switched off"),
 ])
 def test_the_stage_does_not_run_unless_the_survivors_were_searched_to_the_end(monkeypatch, kw, why):
@@ -706,18 +741,6 @@ def test_the_stage_does_not_run_unless_the_survivors_were_searched_to_the_end(mo
     _, d, _ = arm.solve(0.0, 39, **kw)
     assert not calls, why
     assert (d["band_proof"], d["band_cases"], d["band_groups"], d["status"]) == ("off", 0, 0, "certified_gap")
-
-
-def test_the_stage_does_not_run_without_nodes_for_it_though_the_certificate_settled_the_survivors(monkeypatch):
-    """With the proof's node limit at 0 the certificate still searches the survivors to the end here, and the cap
-    keeps the bound at the cutoff: the stage has the proof's limits, so no node is its to spend and it stays off."""
-    arm = _arm(0, 9, 3)
-    calls = _stage_calls(monkeypatch)
-    _, d, _ = arm.solve(0.0, 25, search_node_limit=0)
-    assert d["search"] == "proved" and d["status"] == "certified_gap" and d["dual_bound"] == d["cutoff"]
-    assert not calls and d["band_proof"] == "off"
-    _, on, _ = arm.solve(0.0, 25)
-    assert len(calls) == 1 and (on["band_proof"], on["status"]) == ("proved", "optimal")
 
 
 def test_the_stage_does_not_run_on_a_solve_that_is_optimal_already(monkeypatch):

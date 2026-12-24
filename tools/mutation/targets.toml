@@ -42757,6 +42757,12 @@ timeout = 900.0
   replace = "    cap = _count(\"cap\", cap, 0)\n"
   models = "a cap of 0 accepted, which no case fits"
 
+  [[target.mutant]]
+  id = "a-spent-work-limit-still-walks"
+  find = "    if nodes_left < 1 or (work_left is not None and work_left < 1):\n"
+  replace = "    if nodes_left < 1:\n"
+  models = "the groups past the cutoff collected though no group visit is left to search a case with"
+
 [[target]]
 name = "pangeo-bands-streamed"
 module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
@@ -42771,20 +42777,20 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stage-runs-on-an-optimal-solve"
-  find = "    if band_proof and settled and not optimal and count and search_node_limit > 0:\n"
-  replace = "    if band_proof and settled and count and search_node_limit > 0:\n"
+  find = "    if band_proof and settled and not optimal and count and nodes_left > 0 and (work_left is None or work_left > 0):\n"
+  replace = "    if band_proof and settled and count and nodes_left > 0 and (work_left is None or work_left > 0):\n"
   models = "the cases run on a solve the survivors' proof already closed"
 
   [[target.mutant]]
   id = "the-stage-runs-with-no-node-of-its-own"
-  find = "    if band_proof and settled and not optimal and count and search_node_limit > 0:\n"
-  replace = "    if band_proof and settled and not optimal and count:\n"
-  models = "the stage entered with a node limit of 0, reported as stopped instead of off"
+  find = "    if band_proof and settled and not optimal and count and nodes_left > 0 and (work_left is None or work_left > 0):\n"
+  replace = "    if band_proof and settled and not optimal and count and (work_left is None or work_left > 0):\n"
+  models = "the stage entered though the certificate left it no node, reported as stopped instead of off"
 
   [[target.mutant]]
   id = "the-switch-is-ignored"
-  find = "    if band_proof and settled and not optimal and count and search_node_limit > 0:\n"
-  replace = "    if settled and not optimal and count and search_node_limit > 0:\n"
+  find = "    if band_proof and settled and not optimal and count and nodes_left > 0 and (work_left is None or work_left > 0):\n"
+  replace = "    if settled and not optimal and count and nodes_left > 0 and (work_left is None or work_left > 0):\n"
   models = "band_proof=False not honoured"
 
   [[target.mutant]]
@@ -42819,14 +42825,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stage-has-the-whole-node-limit"
-  find = "                           min(search_node_limit, cover.VOLUME_NODE_LIMIT), work_limit=search_work, threads=threads,\n"
-  replace = "                           search_node_limit, work_limit=search_work, threads=threads,\n"
-  models = "the cases given the cover search's node limit, 40 times the volume tree's"
+  find = "    nodes_left = certify_node_limit - info.get(\"certify_nodes\", 0)\n"
+  replace = "    nodes_left = certify_node_limit\n"
+  models = "the cases given the certificate's whole node limit after its rounds spent part of it"
 
   [[target.mutant]]
   id = "the-stage-has-another-cap"
-  find = "        band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), int(cap),\n"
-  replace = "        band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), columns.MAX_COLUMNS,\n"
+  find = "        band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), int(cap), nodes_left,\n"
+  replace = "        band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), columns.MAX_COLUMNS, nodes_left,\n"
   models = "the cases sized by the default cap instead of the solve's max_columns"
 
   [[target.mutant]]
@@ -42852,6 +42858,24 @@ timeout = 900.0
   find = "        begin(\"band proof\")\n"
   replace = "        begin(\"certificate\")\n"
   models = "the watch's counter lines during the cases named for another stage"
+
+  [[target.mutant]]
+  id = "the-stage-runs-with-no-visit-left"
+  find = "    if band_proof and settled and not optimal and count and nodes_left > 0 and (work_left is None or work_left > 0):\n"
+  replace = "    if band_proof and settled and not optimal and count and nodes_left > 0:\n"
+  models = "the stage entered though the certificate left it no group visit, reported as stopped instead of off"
+
+  [[target.mutant]]
+  id = "the-stage-has-the-certificates-whole-work-limit"
+  find = "    work_left = None if certify_work is None else certify_work - info.get(\"certify_work\", 0)\n"
+  replace = "    work_left = certify_work\n"
+  models = "the cases given the certificate's whole work limit after its rounds spent part of it, so the solve can pass that limit"
+
+  [[target.mutant]]
+  id = "the-stage-has-the-proofs-limits"
+  find = "        band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), int(cap), nodes_left,\n                           work_limit=work_left, threads=threads, progress=progress, verbose=verbose)\n"
+  replace = "        band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), int(cap), search_node_limit,\n                           work_limit=search_work, threads=threads, progress=progress, verbose=verbose)\n"
+  models = "the cases on the proof search's limits: its default work limit of 20e9 group visits ends the first case of an 89-market arm that needs 21.5e9"
 
 [[target]]
 name = "pangeo-set-join-seeded"
