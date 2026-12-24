@@ -220,7 +220,7 @@ def test_the_bounds_have_power_on_an_ill_conditioned_step():
 
 @pytest.mark.parametrize("fused", [True, False])
 def test_both_paths_select_exactly(monkeypatch, fused):
-    """Smoke: the search makes the exact selection with the fused kernel and without it, as when numba is absent."""
+    """Smoke: the search makes the exact selection with the fused kernel and with the switch off."""
     monkeypatch.setattr(est, "_FUSED", fused)
     y, X = _pairs(0, 12, 30, 1e8, 1e9, 1e-3, 1e-11)
     seq, out = _run(y, X, 24)

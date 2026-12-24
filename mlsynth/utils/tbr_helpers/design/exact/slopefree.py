@@ -617,8 +617,8 @@ def _hopeless_settings() -> Optional[Tuple[float, int]]:
     return float(ratio), start
 
 
-#: Whether separate_pentagons runs its local search compiled (fastpent.search) when
-#: numba is installed, read at the call. The compiled search takes the Python search's
+#: Whether separate_pentagons runs its local search compiled (fastpent.search), read at
+#: the call. The compiled search takes the Python search's
 #: steps (fastpent's module docstring) and releases the interpreter lock. Sizes on threads
 #: separate at once only since the starts are built once (_pentagon_starts) and the rows
 #: collected in arrays (_violated_rows): before, the rest of the call held the lock, and four
@@ -710,7 +710,7 @@ def separate_pentagons(u, U, k=400, restarts=None, tol=1e-6, seed=0):
         return []
     Y, d = _sign_matrix(u, U)
     S0, B0 = _pentagon_starts(n, restarts, seed)
-    run = fastpent.search if (PENTAGON_KERNEL and fastpent.AVAILABLE) else _pentagon_search
+    run = fastpent.search if PENTAGON_KERNEL else _pentagon_search
     S, B, val = run(Y, d, S0, B0)
     return _violated_rows(S, B, val, k, tol)
 
@@ -1480,8 +1480,8 @@ BOUND_SECONDS = 1.5
 PRICE_SECONDS = 2e-6
 PRICE_LIMIT = int(BOUND_SECONDS / PRICE_SECONDS)
 
-#: Whether price_subtree runs its bound pass compiled (fastprice.bound_pass) when numba
-#: is installed, read at the call. The compiled pass keeps every design the Python pass
+#: Whether price_subtree runs its bound pass compiled (fastprice.bound_pass), read at
+#: the call. The compiled pass keeps every design the Python pass
 #: keeps whose exact ratio exceeds the incumbent's, and at dyadic data the same designs
 #: at the same bounds (fastprice's module docstring); it releases the interpreter lock.
 #: On a quiet machine, one BLAS thread, n_jobs=4, two pairs in opposite orders, each run
@@ -1561,7 +1561,7 @@ def price_subtree(c, G, out, m, fixes, inc, excluded):
     cands = []
     out.priced_nodes += 1
     t0, priced0, exact0 = time.perf_counter(), out.priced, out.exact
-    if PRICE_KERNEL and fastprice.AVAILABLE:
+    if PRICE_KERNEL:
         C, ubs, total = fastprice.bound_pass(fixed, cfF, GfF, k, float(lam_lo))
         out.priced += int(total)
         cands = [(float(u), tuple(int(x) for x in row)) for row, u in zip(C, ubs)]

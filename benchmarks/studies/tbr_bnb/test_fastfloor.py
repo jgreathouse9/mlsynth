@@ -31,7 +31,6 @@ from mlsynth.utils.tbr_helpers.design.exact import certificate
 from mlsynth.utils.tbr_helpers.design.exact.certificate import ExactData, add_down, hull_bound
 from mlsynth.utils.tbr_helpers.design.exact.treatment import _split, certify_treatment, gram_floor, rss_floor, square_sum
 
-needs_numba = pytest.mark.skipif(not fastfloor.AVAILABLE, reason="numba is not installed")
 
 SETTINGS = settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 N_TEST = 8
@@ -54,7 +53,6 @@ def _parts(M, T):
 # ---------------------------------------------------------------- smoke
 
 
-@needs_numba
 def test_smoke_the_kernel_gives_a_floor_and_a_bracket_for_every_group():
     M = geo_panel(5)
     groups = np.array(list(combinations(range(M.shape[1]), 2)), np.int64)
@@ -67,7 +65,6 @@ def test_smoke_the_kernel_gives_a_floor_and_a_bracket_for_every_group():
 # ---------------------------------------------------------------- the kernel
 
 
-@needs_numba
 @SETTINGS
 @given(seed=st.integers(0, 10_000), n=st.integers(5, 60), p=st.integers(9, 14), k=st.integers(1, 7))
 def test_property_the_series_is_splits_bit_for_bit(seed, n, p, k):
@@ -78,7 +75,6 @@ def test_property_the_series_is_splits_bit_for_bit(seed, n, p, k):
     assert np.array_equal(y, _split(M, T)[0])
 
 
-@needs_numba
 @SETTINGS
 @given(seed=st.integers(0, 10_000), n=st.integers(5, 60), e=st.integers(-400, 400))
 @example(seed=1, n=33, e=0)                  # the sum rounds up by more than one step: the bottom needs its margin
@@ -89,7 +85,6 @@ def test_property_the_bracket_holds_the_exact_sum_of_squares(seed, n, e):
     assert Q(lo) <= yy <= Q(hi)
 
 
-@needs_numba
 @SETTINGS
 @given(seed=st.integers(0, 10_000), k=st.integers(1, 3), e=st.integers(-30, 30))
 @example(seed=0, k=2, e=30)
@@ -107,7 +102,6 @@ def test_property_the_floor_never_exceeds_the_exact_certificate_at_its_point(see
     assert Q(fl) <= hull_bound(ExactData(y, X), w, 0.0, cap, X.shape[1])
 
 
-@needs_numba
 @SETTINGS
 @given(seed=st.integers(0, 10_000), k=st.integers(1, 3))
 def test_property_the_point_is_as_good_as_scipys(seed, k):
@@ -121,7 +115,6 @@ def test_property_the_point_is_as_good_as_scipys(seed, k):
     assert ours <= theirs * (1 + 1e-9) + 1e-12 * float(y @ y)
 
 
-@needs_numba
 def test_the_floors_are_rss_floors_to_rounding_on_every_geo_group():
     M = geo_panel(5)
     lam = gram_floor(M)
@@ -133,7 +126,6 @@ def test_the_floors_are_rss_floors_to_rounding_on_every_geo_group():
         assert abs(max(f, 0.0) - old) <= 1e-9 * max(1.0, abs(old))
 
 
-@needs_numba
 def test_the_order_of_the_groups_does_not_change_a_floor():
     """The warm start changes where the solve begins, not where it ends."""
     M = geo_panel(5)
@@ -145,7 +137,6 @@ def test_the_order_of_the_groups_does_not_change_a_floor():
     assert np.allclose(a, b, rtol=1e-9, atol=0)
 
 
-@needs_numba
 def test_a_script_loads_the_kernel_after_the_suite_compiled_it():
     """numba records the module's name in its disk cache, so a cache written under one
     import name fails to load under another. The kernel lives in the library and is
@@ -165,7 +156,6 @@ def test_a_script_loads_the_kernel_after_the_suite_compiled_it():
         assert r.returncode == 0, r.stderr[-3000:]
 
 
-@needs_numba
 @SETTINGS
 @given(seed=st.integers(0, 10_000), k=st.integers(1, 3), e=st.integers(-20, 20))
 def test_property_the_certificates_pieces_are_box_bound_floats(seed, k, e):
@@ -195,7 +185,6 @@ def test_property_the_certificates_pieces_are_box_bound_floats(seed, k, e):
     assert err == pytest.approx(err0, rel=1e-9, abs=1e-300)
 
 
-@needs_numba
 def test_the_floor_is_the_pieces_each_addition_rounded_down():
     M = geo_panel(5)
     (fl, lo, hi, w, y, cap), _ = _parts(M, (0, 3))
@@ -203,7 +192,6 @@ def test_the_floor_is_the_pieces_each_addition_rounded_down():
     assert fl == add_down(add_down(add_down(f, kn), -gw), -err)
 
 
-@needs_numba
 @SETTINGS
 @given(seed=st.integers(0, 10_000), e=st.integers(-200, 200), lam_e=st.integers(-60, 60))
 def test_property_the_cap_covers_the_brackets_top(seed, e, lam_e):
@@ -223,7 +211,7 @@ def test_a_kernel_floor_at_or_below_zero_is_a_floor_of_zero(monkeypatch):
     """The kernel's raw bound below zero, or -inf, is 0 in the row, on either sign."""
     M = geo_panel(5)
     groups = [(0, 1), (0, 2), (1, 2)]
-    monkeypatch.setattr(fastfloor, "AVAILABLE", True)
+    monkeypatch.setattr(treatment, "FLOOR_KERNEL", True)
     monkeypatch.setattr(fastfloor, "floors", lambda *a: (np.array([-1.0, -np.inf, 0.0]),
                                                           np.array([1.0, 1.0, 1.0]), np.array([2.0, 2.0, 2.0])))
     rows = treatment._floor_chunk(M, gram_floor(M), groups)
@@ -233,7 +221,6 @@ def test_a_kernel_floor_at_or_below_zero_is_a_floor_of_zero(monkeypatch):
 # ---------------------------------------------------------------- edges
 
 
-@needs_numba
 @pytest.mark.parametrize("bad", [2.0 ** -520, 2.0 ** 520])
 def test_a_series_entry_off_the_brackets_range_is_left_to_the_exact_path(bad):
     """The range is the series', as yy_bracket's is: one treated geo carries the entry."""
@@ -244,7 +231,6 @@ def test_a_series_entry_off_the_brackets_range_is_left_to_the_exact_path(bad):
     assert math.isnan(fl) and math.isnan(lo) and math.isnan(hi)
 
 
-@needs_numba
 def test_a_tiny_entry_another_column_absorbs_keeps_the_kernel():
     M = geo_panel(5).copy()
     M[2, 0] = 2.0 ** -520
@@ -252,7 +238,6 @@ def test_a_tiny_entry_another_column_absorbs_keeps_the_kernel():
     assert y[2] == M[2, 1] and math.isfinite(fl)
 
 
-@needs_numba
 def test_eight_treated_geos_are_left_to_the_exact_path():
     """numpy sums eight or more columns pairwise, not left to right."""
     M = _panel(1, 30, 12)
@@ -260,7 +245,6 @@ def test_eight_treated_geos_are_left_to_the_exact_path():
     assert math.isnan(fl)
 
 
-@needs_numba
 def test_a_cap_off_the_range_is_left_to_the_exact_path():
     M = geo_panel(5)
     (fl, lo, hi, w, y, cap) = fastfloor.floor_parts(np.ascontiguousarray(M), np.ascontiguousarray(M.T @ M),
@@ -268,7 +252,6 @@ def test_a_cap_off_the_range_is_left_to_the_exact_path():
     assert math.isnan(fl) and math.isfinite(hi)
 
 
-@needs_numba
 @pytest.mark.parametrize("lamf", [0.0, -1.0, float("nan")])
 def test_no_positive_gram_floor_leaves_the_floor_to_the_exact_path(lamf):
     """Without a positive Gram floor there is no slope cap: the kernel leaves the
@@ -280,7 +263,6 @@ def test_no_positive_gram_floor_leaves_the_floor_to_the_exact_path(lamf):
     assert Q(lo) <= square_sum(y) <= Q(hi)
 
 
-@needs_numba
 def test_a_zero_series_has_a_zero_cap_and_a_floor_at_or_below_zero():
     M = geo_panel(5).copy()
     M[:, 0] = 0.0; M[:, 1] = 0.0
@@ -293,11 +275,10 @@ def test_a_zero_series_has_a_zero_cap_and_a_floor_at_or_below_zero():
 
 def _rows(M, groups, monkeypatch=None, fast=True):
     if monkeypatch is not None:
-        monkeypatch.setattr(fastfloor, "AVAILABLE", fast)
+        monkeypatch.setattr(treatment, "FLOOR_KERNEL", fast)
     return treatment._floor_chunk(M, gram_floor(M), groups)
 
 
-@needs_numba
 def test_the_rows_with_the_kernel_are_the_rows_without_it(monkeypatch):
     M = geo_panel(5)
     groups = list(combinations(range(M.shape[1]), 2))
@@ -309,19 +290,17 @@ def test_the_rows_with_the_kernel_are_the_rows_without_it(monkeypatch):
         assert abs(float(ga) - float(gs)) <= 1e-9 * max(1.0, abs(float(gs)))
 
 
-@needs_numba
 @pytest.mark.parametrize("k", [2, 3])
 def test_the_search_with_the_kernel_certifies_the_same_design(monkeypatch, k):
     from .brute import raw_panel
     M = raw_panel(5, p=7)
-    monkeypatch.setattr(fastfloor, "AVAILABLE", False)
+    monkeypatch.setattr(treatment, "FLOOR_KERNEL", False)
     want = certify_treatment(M, k, n_test=N_TEST, restarts=3, blank_periods=0)
-    monkeypatch.setattr(fastfloor, "AVAILABLE", True)
+    monkeypatch.setattr(treatment, "FLOOR_KERNEL", True)
     got = certify_treatment(M, k, n_test=N_TEST, restarts=3, blank_periods=0)
     assert (got.treatment, got.key, got.rss, got.certified) == (want.treatment, want.key, want.rss, want.certified)
 
 
-@needs_numba
 def test_a_group_the_kernel_cannot_do_takes_the_exact_path(monkeypatch):
     """An entry off the bracket's range: that group's floors on both signs are
     rss_floor's, and the other groups keep the kernel's."""
@@ -337,9 +316,9 @@ def test_a_group_the_kernel_cannot_do_takes_the_exact_path(monkeypatch):
     assert [r[2] for r in rows] == groups
 
 
-def test_without_numba_the_floors_are_rss_floors(monkeypatch):
-    """The fallback is the whole of the old path."""
-    monkeypatch.setattr(fastfloor, "AVAILABLE", False)
+def test_with_the_kernel_off_the_floors_are_rss_floors(monkeypatch):
+    """Off, the path is the whole of the old one."""
+    monkeypatch.setattr(treatment, "FLOOR_KERNEL", False)
     M = geo_panel(5)
     lam = gram_floor(M)
     rows = treatment._floor_chunk(M, lam, [(0, 1), (2, 3)])
@@ -348,7 +327,6 @@ def test_without_numba_the_floors_are_rss_floors(monkeypatch):
         assert (fp, fm) == (rss_floor(M, T, lam, yy=top, sign=1), rss_floor(M, T, lam, yy=top, sign=-1))
 
 
-@needs_numba
 def test_no_gram_floor_takes_the_old_path():
     """A singular panel with a negative Gram entry has no Gram floor: every floor
     is 0, as before."""
@@ -364,8 +342,8 @@ def test_no_gram_floor_takes_the_old_path():
 
 @pytest.mark.parametrize("bad", [np.nan, np.inf])
 def test_a_non_finite_series_is_refused_with_or_without_the_kernel(monkeypatch, bad):
-    for fast in (False, True) if fastfloor.AVAILABLE else (False,):
-        monkeypatch.setattr(fastfloor, "AVAILABLE", fast)
+    for fast in (False, True):
+        monkeypatch.setattr(treatment, "FLOOR_KERNEL", fast)
         M = geo_panel(5).copy()
         M[3, 2] = bad
         with pytest.raises(MlsynthDataError, match="finite"):
@@ -393,7 +371,6 @@ def _scratch(m, fill):
             np.zeros(m), np.full(m, fill))
 
 
-@needs_numba
 def test_a_singular_active_set_ends_the_solve():
     """From w = (1/2, 0, 1/2) the solve adds column 1 to {2, 0} (the Gram is singular).
     The lean solve extends the factor in that order, so the last pivot rounds to
@@ -413,7 +390,6 @@ def test_a_singular_active_set_ends_the_solve():
     assert np.array_equal(v, w) and passive.tolist() == [True, False, True]   # column 1 was the one added
 
 
-@needs_numba
 def test_the_cholesky_reports_a_matrix_that_is_not_positive_definite():
     """_factor refuses a singular set; _extend refuses a column in the set's span and
     leaves the set as it was."""
@@ -430,7 +406,6 @@ def test_the_cholesky_reports_a_matrix_that_is_not_positive_definite():
     assert fastfloor._extend(np.eye(2), rest, idx, 1, 1, L) and idx.tolist() == [0, 1]
 
 
-@needs_numba
 def test_extending_the_factor_is_factoring_the_extended_set():
     """_extend's row is _factor's row for the same ordered set, bit for bit."""
     rng = np.random.default_rng(3)
@@ -446,7 +421,6 @@ def test_extending_the_factor_is_factoring_the_extended_set():
     assert np.array_equal(np.tril(L1[:5, :5]), np.tril(L2[:5, :5])) and idx2[:5].tolist() == order.tolist()
 
 
-@needs_numba
 @SETTINGS
 @given(seed=st.integers(0, 10_000), m=st.integers(2, 7), r=st.integers(1, 6), fill=st.floats(-5, 5))
 def test_property_the_active_set_ends_feasible_and_below_its_start(seed, m, r, fill):
@@ -464,7 +438,6 @@ def test_property_the_active_set_ends_feasible_and_below_its_start(seed, m, r, f
     assert float(w @ G @ w - 2 * c @ w) <= 1e-9 * (1 + float(np.abs(G).sum() + np.abs(c).sum()))
 
 
-@needs_numba
 def test_an_addition_past_the_doubles_is_minus_infinity():
     """_add_down rounds down; a sum that is not finite is no floor, so it is -inf."""
     assert fastfloor._add_down(1e308, 1e308) == -np.inf
@@ -472,7 +445,6 @@ def test_an_addition_past_the_doubles_is_minus_infinity():
     assert fastfloor._add_down(1.0, 2.0) == np.nextafter(3.0, -np.inf)
 
 
-@needs_numba
 def test_a_group_out_of_order_is_the_group_in_order():
     M = geo_panel(5)
     lam = float(gram_floor(M))

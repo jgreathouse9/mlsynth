@@ -1,4 +1,4 @@
-"""The library's simplex QP in one compiled loop, when numba is installed (#1068).
+"""The library's simplex QP in one compiled loop (#1068).
 
 Two callers make the library's simplex QP,
 mlsynth.utils.solvers.active_set.solve_simplex_qp, tens of thousands of times a run,
@@ -23,8 +23,7 @@ and every decision on them are the same. Two steps stay outside: the FISTA seed 
 cold solve on 80 or more donors is the library's, computed in Python, and the
 einsum that picks the power-of-two unit scale is not reproduced to the bit, so a
 call whose scale lies within 1e-12 of its rounding boundary goes to the library.
-So does every other call (a linear term, other options or storage), and every call
-on a machine without numba.
+So does every other call (a linear term, other options or storage).
 
 The loop is the library's (active_set.solve_simplex_qp): a change there needs the
 same change here, and the bit-for-bit property in test_fastqp.py fails until it is
@@ -35,23 +34,13 @@ from __future__ import annotations
 import math
 import warnings
 
+import llvmlite.binding as _llvm
 import numpy as np
+from numba import njit, types
+from numba.extending import get_cython_function_address
 
 from mlsynth.utils.solvers import active_set as _as
 from mlsynth.utils.solvers.accelerate import ACCEL_MIN_DONORS, fista_warm_start
-
-try:  # numba is the optional ``fast`` extra
-    import llvmlite.binding as _llvm
-    from numba import njit, types
-    from numba.extending import get_cython_function_address
-    AVAILABLE = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    AVAILABLE = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
 
 #: Compiled code is cached on disk only under this module name: numba keys its cache
 #: files on the source file but records the module's name in them, so a cache written
@@ -60,12 +49,17 @@ except ImportError:  # pragma: no cover - the suite runs with numba installed
 CANONICAL_NAME = "mlsynth.utils.solvers.fastqp"
 _CACHE = __name__ == CANONICAL_NAME
 
+#: Whether ``solve`` runs the compiled loop, read at the call. Off, every call goes to
+#: the library's solver (active_set.solve_simplex_qp), the form the tests hold the
+#: compiled loop's bits to.
+KERNEL = True
+
 #: dgelsy as an external symbol resolved by name, so the kernel can be cached on disk
 #: (a ctypes pointer is a constant of one process and turns caching off). Registering
 #: the name with LLVM is process-wide state, so ``_link`` does it before the first
 #: compiled solve, not at import.
 _DGELSY = "mlsynth_fastqp_dgelsy"
-_dgelsy = types.ExternalFunction(_DGELSY, types.void(*([types.voidptr] * 13))) if AVAILABLE else None
+_dgelsy = types.ExternalFunction(_DGELSY, types.void(*([types.voidptr] * 13)))
 _linked = []
 
 
@@ -557,12 +551,12 @@ def solve(B, A, *, warm_start=None, linear=None, tol=_DEFAULT_TOL, max_iter=None
           accelerate=True, upper=None):
     """solve_simplex_qp(B, A, ...), the same weights to the bit: compiled for float64
     arrays with B C- or F-contiguous and ``upper``, ``warm_start`` and
-    ``return_info`` as the only options, the library's solver for any other call and
-    wherever numba is missing. With ``return_info`` the library's verdict comes back
+    ``return_info`` as the only options, the library's solver for any other call.
+    With ``return_info`` the library's verdict comes back
     with the weights, the same dict to the bit."""
     kw = dict(warm_start=warm_start, linear=linear, tol=tol, max_iter=max_iter, return_info=return_info,
               accelerate=accelerate, upper=upper)
-    if (not AVAILABLE or linear is not None or max_iter is not None or not accelerate
+    if (not KERNEL or linear is not None or max_iter is not None or not accelerate
             or tol != _DEFAULT_TOL or type(B) is not np.ndarray or type(A) is not np.ndarray
             or B.dtype != np.float64 or A.dtype != np.float64 or B.ndim != 2 or A.ndim != 1
             or A.shape[0] != B.shape[0] or B.shape[1] == 0 or not A.flags.c_contiguous

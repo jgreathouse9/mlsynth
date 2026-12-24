@@ -95,21 +95,11 @@ from math import comb
 from typing import NamedTuple, Optional, Tuple
 
 import numpy as np
+from numba import njit
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
 from . import columns, cover, popmusic, vtree
 from .structures import SideMeansStartReport
-
-try:  # numba is the optional ``fast`` extra; without it the same code runs as Python
-    from numba import njit
-    _NUMBA = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    _NUMBA = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
 
 #: Compiled code is cached on disk only under this module name (see :mod:`.columns`).
 CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.side_means"

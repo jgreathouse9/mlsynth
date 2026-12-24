@@ -205,22 +205,12 @@ from __future__ import annotations
 from typing import Optional
 
 import numpy as np
+from numba import njit
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
 from . import cover
 from .cover import gap_target as _gap_target
 from .cover import CoverSearch, P_DEPTH, P_INCUMBENT, P_NODES, P_ROOT_DONE, P_ROOT_TOTAL, P_TOTAL
-
-try:  # numba is the optional ``fast`` extra, as for :mod:`.cover`
-    from numba import njit
-    _NUMBA = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    _NUMBA = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
 
 #: Compiled code is cached on disk only under this module name (see :mod:`.columns`).
 CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.vtree"
@@ -391,7 +381,8 @@ def _check_words(words) -> int:
 
 
 def _group_masks_numpy(members: np.ndarray, words: int) -> np.ndarray:
-    """:func:`_group_masks` with numpy's unbuffered ``bitwise_or.at``, the form used without numba."""
+    """:func:`_group_masks` with numpy's unbuffered ``bitwise_or.at``, the form the tests hold the compiled pass
+    to."""
     words = _check_words(words)
     members = np.asarray(members)
     if members.size and members.max() >= 64 * words:
@@ -409,15 +400,12 @@ def _group_masks(members: np.ndarray, words: int) -> np.ndarray:
     """``(C, words)`` bit masks of the groups' units (rows of ``members``, padded with -1): bit ``u & 63`` of word
     ``u >> 6`` is set for each unit u of a row.
 
-    With numba the masks come from one compiled pass (:func:`_group_masks_kernel`); without it, from
-    :func:`_group_masks_numpy`, because the loop run as Python is about 40 times slower than ``bitwise_or.at``
-    (0.14 s against 3.5 ms on 50,000 groups). The two give the same masks, word for word. Every
+    The masks come from one compiled pass (:func:`_group_masks_kernel`), the same masks, word for word, as
+    :func:`_group_masks_numpy` gives. Every
     :func:`search` builds its groups' masks, so POPMUSIC builds them once per subproblem; single-threaded, the
     compiled pass takes 0.10 ms against 2.29 ms on 13,000 groups of 60 units, 0.42 against 6.49 ms on 69,000 of 75
     and 4.27 against 61.9 ms on 500,000 of 120. A unit at or past ``64 * words``, or ``words`` below 1, raises
     :class:`~mlsynth.exceptions.MlsynthDataError`."""
-    if not _NUMBA:
-        return _group_masks_numpy(members, words)
     words = _check_words(words)
     out, bad = _group_masks_kernel(np.ascontiguousarray(members, dtype=np.int64), words)
     if bad >= 0:

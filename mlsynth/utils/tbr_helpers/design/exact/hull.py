@@ -58,7 +58,7 @@ class ControlBound:
 
     One call of the library's capped simplex QP,
     mlsynth.utils.solvers.active_set.solve_simplex_qp(..., upper=...) (compiled by
-    fastqp.solve where numba is installed, the same weights to the bit), an
+    fastqp.solve, the same weights to the bit), an
     active-set method with bounds on the variables (Nocedal and Wright 2006,
     Sect. 16.5). Derived here: a slack weight w0 with a zero column, capped at
     B - A, makes the band an equality, sum w + w0 = B, since then sum w lies in

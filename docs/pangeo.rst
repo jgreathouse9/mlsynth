@@ -707,9 +707,8 @@ set-partitioning program
 solved with the library's own branch and bound
 (``mlsynth.utils.solvers.cover_bnb``), a compiled simplex with odd-set cuts at
 the root, whose dual bound holds against rounding. ``mip_backend="highspy"``
-and ``"cvxpy"`` solve the same program with a reference solver, which the
-default also uses where numba is not installed. The solver diagnostics record
-which one ran.
+and ``"cvxpy"`` solve the same program with a reference solver. The solver
+diagnostics record which one ran.
 On 82 programs PANGEO produced (pairs up to 9,730 candidates and groups of up
 to four geos), both reached the same optimum, and the library's solver took
 9.5 s in all against 626 s for HiGHS. Every backend solves to the optimum: the
@@ -1319,8 +1318,8 @@ The run on the proof's start is reported as ``start_popmusic_start``,
 ``results.mip_reports`` records the pairs scored (``columns_scored``), the
 pairs in the last MIP or the search (``columns_solved``), the bound :math:`L`
 (``lagrangian_bound``), and what the search did (``search``: ``"proved"``,
-``"node_limit"``, ``"certified"``, ``"off"``, or ``"unavailable"`` without
-numba) with the pairs it placed (``search_nodes``). When it proved the design,
+``"node_limit"``, ``"certified"`` or ``"off"``)
+with the pairs it placed (``search_nodes``). When it proved the design,
 ``backend`` is ``"search"``, ``dual_bound`` a lower bound on the optimum and
 ``proven_gap`` the certified gap. When the certify rounds ended first, ``search``
 is ``"certified"``, ``status`` is ``"certified_gap"``, and ``dual_bound`` and

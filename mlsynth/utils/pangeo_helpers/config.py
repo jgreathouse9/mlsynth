@@ -235,7 +235,7 @@ class PANGEOConfig(BaseModel):
                     "certified gap of 14.4%; a 211-market arm took 97 minutes "
                     "and found one 28% cheaper, within 17.1%. False returns "
                     "the strata's design "
-                    "uncertified. Needs numba.")
+                    "uncertified.")
     verbose: bool = Field(
         default=False,
         description="Log the exact solver's progress through the logging "
@@ -425,9 +425,8 @@ class PANGEOConfig(BaseModel):
     mip_backend: Literal["auto", "mlsynth", "highspy", "cvxpy"] = Field(
         default="auto",
         description="Backend for the exact-cover MIP: 'auto' "
-                    "solves it with the library's own branch and bound "
-                    "(without numba, with highspy when it is installed and "
-                    "cvxpy otherwise). Naming a backend asks for that MIP in "
+                    "solves it with the library's own branch and bound. "
+                    "Naming a backend asks for that MIP in "
                     "place of the exact path's search: 'mlsynth' is the "
                     "library's; 'highspy' (which must be installed) and "
                     "'cvxpy' (its first installed MILP solver, HiGHS by "

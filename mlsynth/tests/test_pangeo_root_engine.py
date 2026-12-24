@@ -11,7 +11,6 @@ line a round (invariant 10); without it nothing is emitted.
 Another solver stops at another optimal vertex, so the multipliers are not HiGHS's. What does not depend on the vertex
 is checked here: the LP value against ``scipy`` on the same columns (``scipy`` is the oracle, not the solver), the
 bound against the brute-force optimum, optimality over every group, and the returned point against the rows.
-Without numba the engine would run as plain Python, so there the ``scipy`` master stays.
 """
 from __future__ import annotations
 
@@ -444,32 +443,6 @@ def test_an_engine_error_propagates(monkeypatch):
         columns.root_lp(pool, k)
     with pytest.raises(MlsynthEstimationError, match="could not be refactored"):
         streamed.stream_root(streamed.Scorer(np.arange(8), Y, 2), k)
-
-
-# --- without numba ------------------------------------------------------------------------------------------------
-
-def test_without_numba_the_scipy_master_runs(monkeypatch):
-    """Unit: without numba the engine is plain Python, so the root keeps the scipy master: no engine LP is made and
-    the value is the full LP's."""
-    monkeypatch.setattr(columns, "_NUMBA", False)
-    made_c, made_s = _counting(monkeypatch, columns), _counting(monkeypatch, streamed)
-    pool, k, Y = _arm(1, 12, 2)
-    want = _full_lp(pool.members, pool.cost, 12, k).fun
-    root = columns.root_lp(pool, k)
-    sroot = streamed.stream_root(streamed.Scorer(np.arange(12), Y, 2), k)
-    assert made_c == [] and made_s == []
-    assert root.lp_value == pytest.approx(want, rel=1e-9, abs=1e-9)
-    assert sroot.lp_value == pytest.approx(want, rel=1e-9, abs=1e-9)
-
-
-def test_without_numba_verbose_still_logs_the_rounds(caplog, monkeypatch):
-    """Unit: the scipy master has no iterations to log; the round lines still appear with ``verbose``."""
-    monkeypatch.setattr(columns, "_NUMBA", False)
-    caplog.set_level(logging.INFO)
-    pool, k, _ = _arm(0, 24, 2)
-    root = columns.root_lp(pool, k, verbose=True)
-    rounds = [r for r in caplog.records if r.name == columns.__name__ and "root LP: round " in r.getMessage()]
-    assert len(rounds) == root.rounds and _iteration_lines(caplog) == []
 
 
 # --- properties ---------------------------------------------------------------------------------------------------

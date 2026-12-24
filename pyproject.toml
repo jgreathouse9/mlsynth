@@ -38,11 +38,14 @@ classifiers = [
 # `highspy` (a reference solver for PANGEO's exact-cover partition MIP), and `numpyro`
 # (JAX-based, needed only by SPOTSYNTH's Bayesian mode). All are imported
 # lazily, so the base install imports and runs every other estimator without
-# them.
+# them. `numba` compiles the library's own solvers and kernels (the cover
+# simplex and branch and bound, PANGEO's search, the TBR floors, FDID's
+# selection, GEOX's time warping); the package does not import without it.
 dependencies = [
     "pandas>=2.0.0",
     "numpy>=1.24.0",
     "matplotlib>=3.7.0",
+    "numba>=0.60",
     "scipy>=1.10.0",
     "scikit-learn>=1.3.0",
     "threadpoolctl>=3.0.0",
@@ -63,9 +66,6 @@ design = ["pyscipopt>=4.4.0", "highspy>=1.7.0"]
 scip = ["pyscipopt>=4.4.0"]
 # SPOTSYNTH Bayesian synthetic control (NumPyro / JAX).
 bayes = ["numpyro"]
-# Compiled kernels (numba), used where installed and replaced by the NumPy / SciPy
-# path where not: the TBR branch and bound study's floors (benchmarks/studies/tbr_bnb).
-fast = ["numba>=0.60"]
 # The test suite. Not needed to use the library -- the suite is a development
 # artifact and is not shipped in the wheel -- so this exists to make
 # ``pip install -e ".[test]"`` reproduce a working local test environment. The
@@ -81,7 +81,7 @@ test = [
     "hypothesis>=6.100",
 ]
 # Everything optional, for the full feature set.
-all = ["pyscipopt>=4.4.0", "highspy>=1.7.0", "numpyro", "numba>=0.60"]
+all = ["pyscipopt>=4.4.0", "highspy>=1.7.0", "numpyro"]
 
 [project.urls]
 Homepage = "https://github.com/jgreathouse9/mlsynth"

@@ -5,8 +5,8 @@ Column generation prices every group once a round and adds the BATCH_PER_UNIT * 
 (:func:`columns._rc_lower`). On a 40-market Q = 3 arm (4.6 million groups, eleven rounds) the numpy forms took 4.1 of
 the root LP's 4.3 seconds, HiGHS 0.10, and the root LP takes 0.84 seconds compiled. The compiled passes compute the same doubles in the same order and keep the same
 groups, so the root LP's duals, bound, reduced costs and rounds are those of the numpy forms, which stay in the library
-for a Python without numba and serve here as the oracle; the rounds are also checked against the numpy loop as it
-stood, copied here. Equality is checked on the bits (``-0.0`` and ``0.0`` told apart), on random pools, on pools whose
+as the reference and serve here as the oracle (``test_pangeo_root_engine`` checks each round's batch at the
+engine's multipliers). Equality is checked on the bits (``-0.0`` and ``0.0`` told apart), on random pools, on pools whose
 reduced costs tie exactly, and on pools built to round badly: costs at levels to 1e15 with differences to 1e-9 of them,
 multipliers of both signs and of every size.
 """
@@ -51,36 +51,6 @@ def _arm(seed, n, Q):
     rng = np.random.default_rng(seed)
     Y = rng.normal(size=(n, 24)).cumsum(axis=1) + 50.0 * rng.normal(size=(n, 1))
     return columns.score_columns(np.arange(n), Y, Q), columns.min_groups(n, Q, 1)
-
-
-def _rounds_by_hand(pool, k):
-    """Column generation as :func:`columns.root_lp` ran it before the compiled pass, line for line: every group priced
-    in numpy, the entering groups sorted stably by reduced cost, the BATCH_PER_UNIT * n least added. Returns the
-    duals, the rounds, the last master's size, and whether some round had more entering groups than its batch."""
-    n = pool.unit_indices.size
-    scale = columns.mip._cost_scale(pool.cost)
-    cost = pool.cost * scale
-    tol = columns._RTOL * max(1.0, float(np.abs(cost).max()))
-    in_pool = np.zeros(len(pool), dtype=bool)
-    in_pool[[columns.column_index(g, n) for g in columns.seed_partition(n)]] = True
-    first = min(len(pool), columns.SEED_PER_UNIT * n)
-    in_pool[np.argpartition(cost, first - 1)[:first]] = True
-    rounds, chose = 0, False
-    while True:
-        cols = np.flatnonzero(in_pool)
-        pi, sigma, _, _ = columns._master(pool, cols, cost, n, k)
-        rounds += 1
-        pad = np.append(pi, 0.0)
-        rc = cost - max(sigma, 0.0)
-        for j in range(pool.members.shape[1]):
-            rc = rc - pad[pool.members[:, j]]
-        out = np.where(in_pool, np.inf, rc)
-        entering = np.flatnonzero(out < -tol)
-        if entering.size == 0:
-            return pi / scale, rounds, cols.size, chose
-        take = min(entering.size, columns.BATCH_PER_UNIT * n)
-        chose |= entering.size > take
-        in_pool[entering[np.argsort(out[entering], kind="stable")[:take]]] = True
 
 
 # --- smoke -----------------------------------------------------------------------------------------------------------
@@ -230,21 +200,6 @@ def test_root_lp_is_the_numpy_root_lp(monkeypatch, seed, n, Q):
         assert getattr(got, f) == getattr(want, f), f
 
 
-@pytest.mark.parametrize("seed,n,Q", [(0, 12, 2), (1, 16, 2), (2, 10, 3), (5, 18, 2)])
-def test_each_round_adds_the_least_reduced_costs(monkeypatch, seed, n, Q):
-    """The rounds, the duals and the last master are those of the numpy loop as it stood: each round adds the
-    BATCH_PER_UNIT * n entering groups of least reduced cost, ties by row. Each arm has a round with more entering
-    groups than its batch, so the choice is seen. The loop solves its masters with ``scipy``, as the root LP does
-    without numba, so the comparison runs there; with numba the root LP runs on the library's simplex, another
-    optimal vertex, and ``test_pangeo_root_engine`` checks each batch at that solver's multipliers."""
-    monkeypatch.setattr(columns, "_NUMBA", False)
-    pool, k = _arm(seed, n, Q)
-    pi, rounds, size, chose = _rounds_by_hand(pool, k)
-    root = columns.root_lp(pool, k)
-    assert chose
-    assert _same(root.pi, pi) and root.rounds == rounds and root.pool_size == size
-
-
 # --- properties over the domain --------------------------------------------------------------------------------------
 
 @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
@@ -281,21 +236,3 @@ def test_property_rc_lower_is_the_numpy_pass(seed, n, width, N, level, spread, s
         assert _same(got, want)
     else:
         assert _same(got.rows, want.rows) and _same(got.values, want.values)
-
-
-# --- failure ---------------------------------------------------------------------------------------------------------
-
-def test_root_lp_reports_a_master_that_does_not_solve(monkeypatch):
-    """Without numba the masters are ``scipy``'s: one HiGHS does not solve is raised as an estimation error, with
-    the compiled pricing as before. (With numba: ``test_pangeo_root_engine``.)"""
-    monkeypatch.setattr(columns, "_NUMBA", False)
-    rng = np.random.default_rng(4)
-    Y = rng.normal(size=(10, 16)).cumsum(axis=1)
-    pool = columns.score_columns(np.arange(10), Y, 2)
-
-    class Failed:
-        status, message = 2, "infeasible (forced)"
-
-    monkeypatch.setattr(columns, "_linprog", lambda *a, **kw: Failed())
-    with pytest.raises(columns.MlsynthEstimationError, match="root LP did not solve"):
-        columns.root_lp(pool, columns.min_groups(10, 2, 1))

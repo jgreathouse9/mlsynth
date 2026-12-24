@@ -1,9 +1,10 @@
-"""PANGEO's column-generation LPs retry once with presolve off when HiGHS does not return an optimum.
+"""PANGEO's ``scipy`` LPs retry once with presolve off when HiGHS does not return an optimum.
 
 The supergeo study's branch and bound built a 98-column, 28-market root master (fixture
 root_master_solve_error.json) on which HiGHS with presolve on returns status 4, "Solve error", in every repeat and at
 any thread count, and with presolve off solves it to 500943768.66096747. The MIP path already retried (mip._run_highs);
-the root master and the clique LP raised or gave up. Both now go through columns._linprog, which retries.
+the root master and the clique LP raised or gave up. Every ``scipy`` LP goes through columns._linprog, which retries.
+The root master is now the library's own simplex (:class:`CoverLP`), held here to the captured LP's optimum.
 """
 from __future__ import annotations
 
@@ -17,8 +18,8 @@ import scipy.sparse as sp
 from hypothesis import HealthCheck, given, settings, strategies as st
 from scipy.optimize import linprog
 
-from mlsynth.exceptions import MlsynthEstimationError
 from mlsynth.utils.pangeo_helpers import columns
+from mlsynth.utils.solvers.cover_simplex import CoverLP
 
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "pangeo" / "root_master_solve_error.json"
 OPT = 500943768.66096747
@@ -55,9 +56,14 @@ def test_fixture_reproduces_the_presolve_failure():
 
 
 def test_master_solves_the_fixture():
-    """Smoke: the root master solves the captured LP, and its solution is a feasible cover of value OPT."""
+    """Smoke: the root master, the library's simplex, solves the captured LP, and its solution is a feasible cover
+    of value OPT."""
     pool, cost, n, k = _fixture()
-    pi, sigma, value, x = columns._master(pool, np.arange(cost.size), cost, n, k)
+    lp = CoverLP(n, float(k), pool.members.shape[1])
+    lp.add_columns(pool.members, cost)
+    got = lp.solve()
+    assert got.status == "optimal"
+    pi, sigma, value, x = got.pi, float(got.sigma), got.objective, got.x
     assert value == pytest.approx(OPT, rel=1e-9)
     assert np.allclose(_matrix(pool, n) @ x, 1.0, atol=1e-7)
     assert x.sum() >= k - 1e-7 and np.all(x >= -1e-9) and np.all(x <= 1 + 1e-9)
@@ -106,23 +112,6 @@ def test_linprog_does_not_retry_an_optimum(monkeypatch):
     monkeypatch.setattr(columns, "linprog", spy)
     res = columns._linprog(np.array([1.0, 2.0]), A_eq=np.ones((1, 2)), b_eq=[1.0], bounds=(0, 1), method="highs")
     assert res.status == 0 and calls == [None]
-
-
-def test_master_retries(monkeypatch):
-    pool, cost = _small()
-    flaky = _Flaky()
-    monkeypatch.setattr(columns, "linprog", flaky)
-    _, _, value, x = columns._master(pool, np.arange(3), cost, 2, 1)
-    assert value == pytest.approx(1.0) and np.allclose(x, [0, 0, 1])
-    assert flaky.calls[-1] == {"presolve": False}
-
-
-def test_master_reports_a_failed_retry(monkeypatch):
-    """Failure: when the retry fails too, the master raises with HiGHS's message, it does not return garbage."""
-    pool, cost = _small()
-    monkeypatch.setattr(columns, "linprog", _Flaky(fail_always=True))
-    with pytest.raises(MlsynthEstimationError, match="root LP did not solve.*Solve error"):
-        columns._master(pool, np.arange(3), cost, 2, 1)
 
 
 def test_clique_lp_retries(monkeypatch):

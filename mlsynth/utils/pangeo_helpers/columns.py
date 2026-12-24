@@ -206,6 +206,7 @@ from math import comb
 from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
+from numba import njit
 import scipy.sparse as sp
 from scipy.optimize import linprog
 
@@ -214,17 +215,6 @@ from ..solvers.cover_simplex import CoverLP
 from ..solvers.dual_simplex import solve_boxed_lp
 from . import cover, mip, noise, popmusic, vtree
 from .structures import PangeoCertifiedGapWarning
-
-try:  # numba is the optional ``fast`` extra; without it the same code runs as Python
-    from numba import njit
-    _NUMBA = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    _NUMBA = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
 
 #: Compiled code is cached on disk only under this module name: a cache written under one
 #: import name fails to load under another (see tbr_helpers.design.exact.fastfloor).
@@ -1819,7 +1809,7 @@ def _price_numpy(members: np.ndarray, cost: np.ndarray, pi: np.ndarray, sigma: f
     """The ``keep`` groups outside the master (``in_pool`` False) of least reduced cost below ``ntol`` at the duals
     ``pi`` and ``sigma``, ties broken by row, in that order, and those reduced costs: the cost less sigma, less each
     member's dual in the order of the members. One numpy pass a member column, then a stable sort of every entering
-    group. :func:`_price_pass` is the compiled form; this one runs without numba, and the tests hold the two equal bit
+    group. :func:`_price_pass` is the compiled form, the one :func:`_price` runs; the tests hold the two equal bit
     for bit."""
     pad = np.append(np.asarray(pi, dtype=float), 0.0)     # position -1 (padding) reads the 0
     rc = cost - sigma
@@ -1871,13 +1861,13 @@ def _price_pass(members, cost, pi, sigma, in_pool, ntol, keep, buf_i, buf_v):  #
     return buf_i[o], buf_v[o]
 
 
-#: The compiled pricing pass, or None without numba, when :func:`_price` runs :func:`_price_numpy`.
-_price_kernel = _price_pass if _NUMBA else None
+#: The compiled pricing pass. With None, :func:`_price` runs :func:`_price_numpy`, the form the tests hold it to.
+_price_kernel = _price_pass
 
 
 def _price(members: np.ndarray, cost: np.ndarray, pi: np.ndarray, sigma: float, in_pool: np.ndarray, ntol: float,
            keep: int) -> Tuple[np.ndarray, np.ndarray]:
-    """:func:`_price_numpy`'s rows and reduced costs, compiled (:func:`_price_pass`) when numba is installed. Column
+    """:func:`_price_numpy`'s rows and reduced costs, compiled (:func:`_price_pass`). Column
     generation prices every group once a round, and on a 40-market Q = 3 arm (4.6 million groups, eleven rounds) the
     numpy pass took 2.8 and its sort 0.88 of the root LP's 4.3 seconds, HiGHS 0.10; compiled, pricing takes 0.55 and
     the root LP 0.84, one thread."""
@@ -1934,8 +1924,8 @@ class _Rows:
 
 def _rc_lower_numpy(pool: ColumnPool, pi: np.ndarray, sigma: float, cost_lo: Optional[np.ndarray] = None,
                     rows: Optional[np.ndarray] = None) -> np.ndarray:
-    """:func:`_rc_lower` in numpy, one pass a member column; it runs without numba, and the tests hold
-    :func:`_rc_pass` to it bit for bit."""
+    """:func:`_rc_lower` in numpy, one pass a member column: the form the tests hold :func:`_rc_pass` to, bit for
+    bit."""
     pad = np.append(np.asarray(pi, dtype=float), 0.0)     # position -1 (padding) reads the 0
     apad = np.abs(pad)
     lo = pool.cost_lo if cost_lo is None else cost_lo
@@ -1972,8 +1962,9 @@ def _rc_pass(members, lo, pi, sigma, c2, rows, every, out):  # pragma: no cover 
         out[i] = r - c2 * (mg + abs(r))
 
 
-#: The compiled rigorous reduced-cost pass, or None without numba, when :func:`_rc_lower` runs :func:`_rc_lower_numpy`.
-_rc_lower_kernel = _rc_pass if _NUMBA else None
+#: The compiled rigorous reduced-cost pass. With None, :func:`_rc_lower` runs :func:`_rc_lower_numpy`, the form the
+#: tests hold it to.
+_rc_lower_kernel = _rc_pass
 _NO_ROWS = np.zeros(0, dtype=np.int64)
 
 
@@ -1983,7 +1974,7 @@ def _rc_lower(pool: ColumnPool, pi: np.ndarray, sigma: float, cost_lo: Optional[
     costs) minus its duals and sigma, less the rounding of that sum of width + 1 terms (Rump 2010, Theorem 2.1).
     With ``rows``, only those groups are computed, to the same doubles, and returned as a :class:`_Rows`, -inf on
     every other row, a lower bound on any reduced cost: a branch's search reads only the groups its LP keeps.
-    Compiled (:func:`_rc_pass`) when numba is installed: on a 40-market Q = 3 arm (4.6 million groups) the
+    Compiled (:func:`_rc_pass`): on a 40-market Q = 3 arm (4.6 million groups) the
     Lagrangian bound's pass took 0.46 s in numpy (:func:`_rc_lower_numpy`, four arrays the size of the pool a member
     column) and takes 0.09 s compiled."""
     if _rc_lower_kernel is None:
@@ -2028,18 +2019,6 @@ def _linprog(c: np.ndarray, **kw):
     return linprog(c, options={"presolve": False}, **kw)
 
 
-def _master(pool: ColumnPool, cols: np.ndarray, cost: np.ndarray, n: int, k: int):
-    rows = pool.members[cols]
-    r, c = np.nonzero(rows >= 0)
-    A = sp.csr_matrix((np.ones(r.size), (rows[r, c], r)), shape=(n, cols.size))
-    res = _linprog(cost[cols], A_eq=A, b_eq=np.ones(n), A_ub=-np.ones((1, cols.size)), b_ub=[-float(k)],
-                   bounds=(0, 1), method="highs")
-    if res.status != 0:  # the seed design is in every master, so it is feasible and bounded: a failure is HiGHS's
-        raise MlsynthEstimationError(f"PANGEO: the root LP did not solve ({res.message}).")
-    return (np.asarray(res.eqlin.marginals, dtype=float), -float(res.ineqlin.marginals[0]), float(res.fun),
-            np.asarray(res.x, dtype=float))
-
-
 def _support(members: np.ndarray, x: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """The groups an LP optimum gives positive weight, and their weights."""
     keep = x > PRIMAL_TOL
@@ -2061,8 +2040,7 @@ def root_lp(pool: ColumnPool, k: int, *, verbose: bool = False) -> RootLP:
     over nine rounds against 90.9 ms over eleven), and the column generation with its pricing passes, which are the
     same code, 0.13 to 0.88. Another solver ends at another optimal vertex, so the multipliers and the number of rounds
     are not HiGHS's; the bound does not rest on them, since :func:`lagrangian_bound` evaluates it at whatever
-    multipliers it is given. Without numba the engine would run as plain Python, and the ``scipy`` master
-    (:func:`_master`) solves each round as before.
+    multipliers it is given.
 
     ``verbose`` (False by default, when nothing is emitted) logs at INFO one line an iteration of the LP, through the
     engine's logger while it runs, and one line a round through this module's (CLAUDE.md invariant 10). A
@@ -2080,19 +2058,15 @@ def root_lp(pool: ColumnPool, k: int, *, verbose: bool = False) -> RootLP:
     in_pool[[column_index(g, n) for g in seed_partition(n)]] = True
     first = min(len(pool), SEED_PER_UNIT * n)
     in_pool[np.argpartition(cost, first - 1)[:first]] = True
-    lp = CoverLP(n, float(k), pool.members.shape[1], verbose=bool(verbose), name="root LP") if _NUMBA else None
+    lp = CoverLP(n, float(k), pool.members.shape[1], verbose=bool(verbose), name="root LP")
     order = entering = np.flatnonzero(in_pool)          # the LP's columns in the order they entered it
     rounds = 0
     while True:
-        if lp is None:
-            cols = np.flatnonzero(in_pool)
-            pi, sigma, value, x = _master(pool, cols, cost, n, k)
-        else:
-            lp.add_columns(pool.members[entering], cost[entering])
-            res = lp.solve()
-            if res.status != "optimal":
-                raise MlsynthEstimationError(f"PANGEO: the root LP did not solve ({res.status}).")
-            pi, sigma, value, x = res.pi, res.sigma, res.objective, res.x
+        lp.add_columns(pool.members[entering], cost[entering])
+        res = lp.solve()
+        if res.status != "optimal":
+            raise MlsynthEstimationError(f"PANGEO: the root LP did not solve ({res.status}).")
+        pi, sigma, value, x = res.pi, res.sigma, res.objective, res.x
         rounds += 1
         entering, _ = _price(pool.members, cost, pi, max(sigma, 0.0), in_pool, -tol, BATCH_PER_UNIT * n)
         if verbose:
@@ -2103,9 +2077,8 @@ def root_lp(pool: ColumnPool, k: int, *, verbose: bool = False) -> RootLP:
         entering = np.sort(entering)
         in_pool[entering] = True
         order = np.concatenate([order, entering])
-    if lp is not None:                                   # the LP's point, listed by pool row as the master's is
-        by_row = np.argsort(order, kind="stable")
-        cols, x = order[by_row], x[by_row]
+    by_row = np.argsort(order, kind="stable")           # the LP's point, listed by pool row
+    cols, x = order[by_row], x[by_row]
     pi, sigma = pi / scale, sigma / scale
     bound, rc = lagrangian_bound(pool, pi, sigma, k)
     pm, px = _support(pool.members[cols], x)
@@ -2348,8 +2321,7 @@ def _separate_cliques(pool: ColumnPool, keep: np.ndarray, k: int, rounds: Option
     cost 3 to 10 times the LP time over 20 calls on ten arms of 24 and 32 markets at Q = 2 and 3 (0.10 to 0.31
     of it remained, 2.62 s against 12.76 s in all), with gains in the LP's value from the cliques of 0.89 to
     1.13 of those rounds'. The engine stops at its own optimal vertex, so the
-    cliques are not the ones HiGHS's vertex gave; each is a clique of the kept groups either way. Without numba
-    the engine would run as plain Python, and the ``scipy`` LP stays (:func:`_lp`).
+    cliques are not the ones HiGHS's vertex gave; each is a clique of the kept groups either way.
 
     ``verbose`` (False by default, when nothing is emitted) logs one line an iteration of the LP through the
     engine's logger and one line a round through this module's, at INFO. A ``verbose`` that is not a bool raises
@@ -2367,19 +2339,13 @@ def _separate_cliques(pool: ColumnPool, keep: np.ndarray, k: int, rounds: Option
         return ()
     cliques, seen = [], set()
     scale = mip._cost_scale(pool.cost[keep])
-    lp = None
-    if _NUMBA:
-        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name="clique LP")
-        lp.add_columns(mem, pool.cost[keep] * scale)
+    lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name="clique LP")
+    lp.add_columns(mem, pool.cost[keep] * scale)
     for r in range(rounds):
-        if lp is not None:
-            got = lp.solve()
-            x, value = (got.x, got.objective) if got.status == "optimal" else (None, None)
-        else:
-            res, _, _ = _lp(pool, keep, np.arange(n), k, [keep[K] for K in cliques])
-            x, value = (res.x, float(res.fun)) if res is not None else (None, None)
-        if x is None:
+        got = lp.solve()
+        if got.status != "optimal":
             break
+        x, value = got.x, got.objective
         order = np.lexsort((pool.cost_lo[keep], -x))
         new = []
         for K in _clique_rows(x, mem):
@@ -2393,11 +2359,10 @@ def _separate_cliques(pool: ColumnPool, keep: np.ndarray, k: int, rounds: Option
                         r + 1, f"{keep.size:,}", value / scale, len(new), len(cliques) + len(new))
         if not new:
             break
-        if lp is not None:
-            coef = np.zeros((len(new), keep.size))
-            for i, K in enumerate(new):
-                coef[i, K] = 1.0
-            lp.add_rows(coef, np.full(len(new), -np.inf), np.ones(len(new)))
+        coef = np.zeros((len(new), keep.size))
+        for i, K in enumerate(new):
+            coef[i, K] = 1.0
+        lp.add_rows(coef, np.full(len(new), -np.inf), np.ones(len(new)))
         cliques += new
     return tuple(keep[K] for K in cliques)
 
@@ -2800,8 +2765,7 @@ def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int, cut, *, verbose: bool =
     72.2 ms in all against 257.7 ms for the ``scipy`` call on the same programs (0.28), faster on every one, the
     bounds equal to 1.4e-10 of their size; the whole solves returned the same designs at the same costs in 14.35 s
     against 14.55 s (0.987). The engine's LP at the root holds other columns, so the tail starts from nothing: a
-    start from the root's basis is not built, the tail being about 1 ms of a solve of 18 ms or more. Without
-    numba the engine would run as plain Python, and the ``scipy`` LP stays.
+    start from the root's basis is not built, the tail being about 1 ms of a solve of 18 ms or more.
 
     ``verbose`` (False by default, when nothing is emitted) logs one line an iteration of the LP through the
     engine's logger, at INFO. A ``verbose`` that is not a bool raises
@@ -2814,23 +2778,13 @@ def _tail_lp(pool: ColumnPool, cols: np.ndarray, k: int, cut, *, verbose: bool =
     rows = pool.members[cols]
     cost = np.append(pool.cost[cols], _slack_price(cut))
     scale = mip._cost_scale(cost)
-    if _NUMBA:
-        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name="tail LP")
-        lp.add_columns(rows, cost[:-1] * scale)
-        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])
-        got = lp.solve()
-        if got.status != "optimal":
-            return None
-        pi, sigma = got.pi / scale, float(got.sigma) / scale
-    else:
-        r, c = np.nonzero(rows >= 0)
-        A = sp.csr_matrix((np.ones(r.size), (rows[r, c], r)), shape=(n, cols.size + 1))
-        res = _linprog(cost * scale, A_eq=A, b_eq=np.ones(n), A_ub=sp.csr_matrix(-np.ones((1, cols.size + 1))),
-                       b_ub=[-(k + 1.0)], bounds=[(0.0, 1.0)] * cols.size + [(0.0, k + 1.0)], method="highs")
-        if res.status != 0:
-            return None
-        pi = np.asarray(res.eqlin.marginals, dtype=float) / scale
-        sigma = max(-float(res.ineqlin.marginals[0]) / scale, 0.0)
+    lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name="tail LP")
+    lp.add_columns(rows, cost[:-1] * scale)
+    lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])
+    got = lp.solve()
+    if got.status != "optimal":
+        return None
+    pi, sigma = got.pi / scale, float(got.sigma) / scale
     duals, L = _bound_from(pool, cols, units, k + 1, [], pi, sigma, np.zeros(0), restrict=True)
     return L, duals.reduced_costs
 
@@ -3419,7 +3373,7 @@ def solve_exact(
     where a proved design's proof began: ``"staged"`` (the quick search), ``"first_window"``, ``"quick_design"``
     (the start's search, and the quick search's when it has a budget) or ``"seed_design"``. ``search`` reports which
     happened
-    (``"proved"``, ``"node_limit"``, ``"certified"``, ``"off"``, or ``"unavailable"`` without numba) and
+    (``"proved"``, ``"node_limit"``, ``"certified"`` or ``"off"``) and
     ``search_nodes`` the groups the search placed.
 
     A proof stopped by its cap is followed by the iterative cutoff (:func:`_certify`), placing at most
@@ -3773,8 +3727,6 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         return chosen, d
     if backend != "auto":
         pass                                          # a MIP backend asked for by name
-    elif search_node_limit > 0 and not cover._NUMBA:
-        info["search"] = "unavailable"   # pragma: no cover - the suite runs with numba installed
     elif search_node_limit > 0:
         cover.check_gap(mip_rel_gap, mip_abs_gap)
         quick = min(int(cover.SEARCH_QUICK_LIMIT), int(search_node_limit))
@@ -3855,9 +3807,6 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         count = min(len(pool), count * GROWTH)
         delta = min(_up(margin), float(np.partition(rc, count - 1)[count - 1]))
     chosen, d, z_up = best
-    if noise_block is not None and info["search"] != "off" and "noise_se" not in info:
-        # a search ran and the first MIP proved its design before any proof: the noise is reported
-        stop(np.asarray([column_index(tuple(sorted(pos[int(u)] for u in c["members"])), n) for c in chosen]))
     z = d["objective_value"]
     d = dict(d)
     if d is not last and last.get("dual_bound") is not None:

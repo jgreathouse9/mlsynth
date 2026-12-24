@@ -148,7 +148,7 @@ def test_without_the_kernel_the_same_rows_are_dropped(monkeypatch):
     M = raw_panel(5, p=7)
     scr = _scr(M, 3)
     groups, rows, keep = _unscreened(M, 3, scr)
-    monkeypatch.setattr(fastfloor, "AVAILABLE", False)
+    monkeypatch.setattr(treatment, "FLOOR_KERNEL", False)
     got, dropped = treatment._screened_floor_rows(_centred(M), groups, gram_floor(_centred(M)), None, 1, scr)
     assert [r[2] for r in got] == [r[2] for r in keep] and dropped == len(rows) - len(keep)
 
@@ -211,8 +211,8 @@ def test_a_non_finite_series_is_refused_through_the_screened_floors(monkeypatch,
     """With or without the kernel, a group whose series is not finite raises, it is not
     dropped as unable to compete: the screen reads only finite rows."""
     scr = _scr(raw_panel(5, p=7), 2)
-    for fast in (False, True) if fastfloor.AVAILABLE else (False,):
-        monkeypatch.setattr(fastfloor, "AVAILABLE", fast)
+    for fast in (False, True):
+        monkeypatch.setattr(treatment, "FLOOR_KERNEL", fast)
         M = geo_panel(5).copy()
         M[3, 2] = bad
         with pytest.raises(MlsynthDataError, match="finite"):

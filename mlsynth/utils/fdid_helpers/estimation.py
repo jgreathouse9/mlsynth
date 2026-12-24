@@ -20,21 +20,15 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+from numba import njit
 
 from ...exceptions import MlsynthEstimationError
 from ..groupfit import MIN_WINDOW, fit_two_group
 from .inference import adid_inference, did_inference, hac_lag
 
-try:  # numba is the optional ``fast`` extra; without it each step runs the same arithmetic in numpy
-    from numba import njit
-    _FUSED = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    _FUSED = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
+#: Whether :func:`_candidate_costs` forms a step's costs in its fused compiled pass (:func:`_costs`), read at the
+#: call. Off, three numpy passes form them, the form the tests hold the pass's selection to.
+_FUSED = True
 
 #: Compiled code is cached on disk only under this module name: a cache written under one import name fails to load
 #: under another (see tbr_helpers.design.exact.fastfloor).
@@ -213,9 +207,9 @@ def _candidate_costs(y_c, S_c, xc, nx, mx, n, c, ny, s_norm, k, fused=None):
 
     b = y_c - c S_c is formed and re-centred once; each candidate's residual is b - c x_j. Both parts are centred,
     so the residual's own mean is of the order of its rounding, and is bounded, not removed: sqrt(T0) |mean(E_j)|
-    is at most sqrt(T0) (|mean b| + c |mean x_j|) plus E's own rounding, gamma_2 (||b|| + c ||x_j||). With numba the
-    work is one fused pass (:func:`_costs`); without it, three numpy passes over the block (scale, add, sum of
-    squares) and the same bounds."""
+    is at most sqrt(T0) (|mean b| + c |mean x_j|) plus E's own rounding, gamma_2 (||b|| + c ||x_j||). The
+    work is one fused pass (:func:`_costs`); with ``fused`` False (``_FUSED`` when None), three numpy passes over
+    the block (scale, add, sum of squares) and the same bounds."""
     if fused is None:
         fused = _FUSED
     T0 = y_c.size
@@ -572,7 +566,7 @@ def forward_did_select(
     # b - x_j / (k + 1) and its sum of squares. Donors are columns, the remaining ones kept in front, so a step reads
     # (N - k) T0 doubles, the work of the one matrix-vector product the expanded form needed. The parts are centred
     # by the corrected two-pass algorithm, so each residual's own mean is of the order of its rounding and is bounded
-    # (:func:`_candidate_costs`), not removed by another pass. With numba the residual is squared as it is read.
+    # (:func:`_candidate_costs`), not removed by another pass. The fused pass squares the residual as it is read.
     xc, ids, nx, mx = _donor_columns(X_pre)                      # (T0, n) centred donors
     ny = float(np.sqrt(y_c @ y_c)) * (1.0 + _gamma(T0 + 3))
     exact = _ExactPool(treated_pre, X_pre)

@@ -217,7 +217,6 @@ def test_the_negative_floor_bounds_every_negative_slope_design(seed):
                     assert f <= float(((y - b * x) ** 2).sum()) * (1 + 1e-12)
 
 
-@pytest.mark.skipif(not fastfloor.AVAILABLE, reason="numba is not installed")
 def test_the_kernel_floors_each_sign_as_rss_floor_does():
     M = raw_panel(4, p=7)
     Mc = M - M.mean(axis=0)

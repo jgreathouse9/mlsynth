@@ -31,14 +31,7 @@ import math
 from functools import lru_cache
 
 import numpy as np
-
-try:
-    from numba import njit
-except ImportError:  # pragma: no cover - the suite runs with numba installed; its absence is tested in a subprocess
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
+from numba import njit
 
 EXACT_MAX = 50
 FLIP_MAX = 13

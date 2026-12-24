@@ -25,7 +25,6 @@ from mlsynth.utils.tbr_helpers.design.exact import fastpent, slopefree
 from mlsynth.utils.tbr_helpers.design.exact.slopefree import _pentagon_search, _pentagon_starts, _sign_matrix, separate_pentagons, separate_triangles
 from .test_pentagons import _design, _many_pentagons, _pentagon_point
 
-needs_numba = pytest.mark.skipif(not fastpent.AVAILABLE, reason="numba is not installed")
 
 SETTINGS = settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 
@@ -66,7 +65,6 @@ def _local_minimum(Y, d, S, b, val):
 # ---------------------------------------------------------------- smoke
 
 
-@needs_numba
 def test_smoke_the_compiled_search_reports_the_python_searchs_rows(monkeypatch):
     Z = _many_pentagons()
     fast = separate_pentagons(Z[0, 1:], Z[1:, 1:], k=400)
@@ -78,7 +76,6 @@ def test_smoke_the_compiled_search_reports_the_python_searchs_rows(monkeypatch):
 # ---------------------------------------------------------------- unit
 
 
-@needs_numba
 def test_the_compiled_search_stops_every_start_at_a_local_minimum():
     """On a grid of 1/128 a step can gain as little as 1/128^2, so a search that stops on
     small gains stops short here."""
@@ -93,7 +90,6 @@ def test_the_compiled_search_stops_every_start_at_a_local_minimum():
         assert _local_minimum(Y, d, S[i], B[i], val[i])
 
 
-@needs_numba
 @pytest.mark.parametrize("den", [16, 128])
 def test_the_compiled_and_python_searches_take_the_same_steps(den):
     u, U = _dyadic_point(2, 13, den)
@@ -105,7 +101,6 @@ def test_the_compiled_and_python_searches_take_the_same_steps(den):
         assert np.array_equal(x, y)
 
 
-@needs_numba
 def test_a_move_that_gains_little_is_taken():
     """Y = I with Y_05 = Y_50 = eps / 2: from the start (0, 1, 2, 3, 4), all signs +,
     replacing member 1 by index 5 at sign -1 lowers b'Y_SS b from 5 to 5 - eps, and no
@@ -121,7 +116,6 @@ def test_a_move_that_gains_little_is_taken():
         assert np.array_equal(x, y)
 
 
-@needs_numba
 def test_the_search_leaves_its_starts_untouched():
     u, U = _dyadic_point(3, 9)
     Y, d = _sign_matrix(u, U)
@@ -131,7 +125,6 @@ def test_the_search_leaves_its_starts_untouched():
     assert np.array_equal(S0, keep[0]) and np.array_equal(B0, keep[1])
 
 
-@needs_numba
 def test_separate_pentagons_runs_the_kernel_when_numba_is_installed(monkeypatch):
     calls, real = [], fastpent.search
 
@@ -144,12 +137,8 @@ def test_separate_pentagons_runs_the_kernel_when_numba_is_installed(monkeypatch)
     assert calls == [1]
 
 
-@pytest.mark.parametrize("switch", ["kernel-off", "numba-missing"])
-def test_separate_pentagons_runs_the_python_search_otherwise(monkeypatch, switch):
-    if switch == "kernel-off":
-        monkeypatch.setattr(slopefree, "PENTAGON_KERNEL", False)
-    else:
-        monkeypatch.setattr(fastpent, "AVAILABLE", False)
+def test_separate_pentagons_runs_the_python_search_with_the_kernel_off(monkeypatch):
+    monkeypatch.setattr(slopefree, "PENTAGON_KERNEL", False)
 
     def boom(*a):
         raise AssertionError("the kernel ran")
@@ -159,7 +148,6 @@ def test_separate_pentagons_runs_the_python_search_otherwise(monkeypatch, switch
     assert out and out[0][2] == ((0, 1, 2, 3, 4), (1, 1, 1, 1, 1))
 
 
-@needs_numba
 def test_the_kernel_releases_the_interpreter_lock():
     assert fastpent._search.targetoptions.get("nogil") is True
 
@@ -207,7 +195,6 @@ def test_the_cached_index_finds_the_same_triangles(seed):
 # ---------------------------------------------------------------- edges
 
 
-@needs_numba
 def test_one_start(monkeypatch):
     Z = _many_pentagons()
     fast = separate_pentagons(Z[0, 1:], Z[1:, 1:], restarts=1)
@@ -215,7 +202,6 @@ def test_one_start(monkeypatch):
     assert fast == separate_pentagons(Z[0, 1:], Z[1:, 1:], restarts=1)
 
 
-@needs_numba
 def test_exactly_five_indices(monkeypatch):
     u, U = _dyadic_point(5, 4)
     fast = separate_pentagons(u, U, restarts=30)
@@ -223,7 +209,6 @@ def test_exactly_five_indices(monkeypatch):
     assert fast == separate_pentagons(u, U, restarts=30)
 
 
-@needs_numba
 def test_ties_go_to_the_first_index(monkeypatch):
     """Y_ij = -1/4 off the diagonal: every candidate of a step ties with others."""
     Z = _many_pentagons()
@@ -233,7 +218,6 @@ def test_ties_go_to_the_first_index(monkeypatch):
         assert np.array_equal(x, y)
 
 
-@needs_numba
 def test_a_design_violates_no_pentagon_on_the_kernel():
     Z = np.asarray(_design(9, (0, 3, 4, 8)), dtype=float)
     assert separate_pentagons(Z[0, 1:], Z[1:, 1:]) == []
@@ -247,7 +231,6 @@ def test_fewer_than_three_controls_have_no_triangle(p):
 # ---------------------------------------------------------------- failures
 
 
-@needs_numba
 @pytest.mark.parametrize("bad", ["shape", "index", "repeat", "sign"])
 def test_the_kernel_refuses_starts_it_cannot_search(bad):
     u, U = _dyadic_point(6, 8)
@@ -265,7 +248,6 @@ def test_the_kernel_refuses_starts_it_cannot_search(bad):
         fastpent.search(Y, d, S0, B0)
 
 
-@needs_numba
 def test_the_kernel_refuses_a_sign_matrix_that_is_not_square():
     u, U = _dyadic_point(7, 8)
     Y, d = _sign_matrix(u, U)
@@ -277,7 +259,6 @@ def test_the_kernel_refuses_a_sign_matrix_that_is_not_square():
 # ---------------------------------------------------------------- properties
 
 
-@needs_numba
 @SETTINGS
 @given(st.integers(0, 10_000), st.integers(4, 14), st.sampled_from([2, 4, 16, 128]), st.integers(1, 40), st.integers(1, 30))
 def test_property_at_dyadic_points_the_kernel_reports_the_python_searchs_rows(seed, p, den, restarts, k):
@@ -289,7 +270,6 @@ def test_property_at_dyadic_points_the_kernel_reports_the_python_searchs_rows(se
     assert fast == slow
 
 
-@needs_numba
 @SETTINGS
 @given(st.integers(0, 10_000), st.integers(4, 12))
 def test_property_every_start_ends_at_a_local_minimum(seed, p):

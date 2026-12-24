@@ -45,20 +45,10 @@ from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
 import numpy as np
+from numba import njit
 import scipy.sparse as sp
 
 from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
-
-try:  # numba is the optional ``fast`` extra; without it the NumPy engine runs
-    from numba import njit
-    _NUMBA = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    _NUMBA = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
 
 #: Compiled code is cached on disk only under this module name.
 CANONICAL_NAME = "mlsynth.utils.solvers.dual_simplex"
@@ -82,8 +72,7 @@ PIVOT_CHECK_TOL = 1e-9
 #: Iterations without a rise in the dual objective before the costs are perturbed, and again (after they are
 #: restored) before Bland's rule takes over: Koberstein's maxcycle = 3 * phi (section 6.3.1).
 STALL_AFTER = 3 * REFACTOR_EVERY
-#: The engine when ``solve_boxed_lp`` is not told one: ``"auto"`` is the compiled kernel when numba is installed and
-#: the NumPy reference when it is not.
+#: The engine when ``solve_boxed_lp`` is not told one: ``"auto"`` is the compiled kernel.
 DEFAULT_ENGINE = "auto"
 #: A ray proves infeasibility only when its Lagrangian under zero costs exceeds this share of the sum of its terms'
 #: magnitudes, a margin for the rounding of that sum; a ray that falls short is not reported as infeasibility.
@@ -627,19 +616,17 @@ def solve_boxed_lp(c, A, rl, ru, l, u, *, basis: Optional[BoxedBasis] = None,
     incumbent is pruned without solving its LP to the end.
 
     ``engine`` (``DEFAULT_ENGINE`` when None) is ``"numba"``, the compiled kernel, ``"numpy"``, the reference, or
-    ``"auto"``, the kernel when numba is installed. The two run the same algorithm and are tested against each other
+    ``"auto"``, the kernel. The two run the same algorithm and are tested against each other
     and HiGHS; the kernel updates its vectors incrementally where the reference recomputes them, so their iteration
     counts can differ on ties. A ``basis`` carrying the inverse of its basis matrix for this LP's matrix (one from a
     solve of an LP with the same rows and columns and other bounds) starts without a factorization.
 
     Raises :class:`MlsynthConfigError` for a non-finite bound, a shape mismatch, a negative iteration limit, a cutoff
-    that is not a number, an unknown engine, ``engine="numba"`` without numba or a malformed basis, and
+    that is not a number, an unknown engine or a malformed basis, and
     :class:`MlsynthDataError` for non-finite costs or coefficients or crossed bounds."""
     engine = DEFAULT_ENGINE if engine is None else engine
     if engine not in ("auto", "numpy", "numba"):
         raise MlsynthConfigError(f"engine must be 'auto', 'numpy' or 'numba'; got {engine!r}.")
-    if engine == "numba" and not _NUMBA:
-        raise MlsynthConfigError("engine='numba' needs numba (the optional 'fast' extra), which is not installed.")
     if cutoff is not None and (isinstance(cutoff, bool) or not isinstance(cutoff, (int, float, np.floating, np.integer))
                                or math.isnan(float(cutoff))):
         raise MlsynthConfigError(f"cutoff must be a number or None; got {cutoff!r}.")
@@ -665,7 +652,7 @@ def solve_boxed_lp(c, A, rl, ru, l, u, *, basis: Optional[BoxedBasis] = None,
         if warm is None:
             basic, repaired = _repair(F, basic, n, m)
         at_upper = np.asarray(basis.at_upper, dtype=bool).copy()
-    if engine == "numba" or (engine == "auto" and _NUMBA):
+    if engine != "numpy":
         return _solve_compiled(c, A, rl, ru, l, u, lo, up, cost, np.asarray(basic, dtype=np.int64).copy(),
                                at_upper.astype(np.bool_), warm, cap, cutoff, repaired)
     is_basic = np.zeros(N, dtype=bool)

@@ -22,9 +22,6 @@ from mlsynth.utils.solvers import active_set, fastqp
 from mlsynth.utils.solvers import ridge_augment
 from mlsynth.utils.solvers.ridge_augment import SimplexFallbackWarning, simplex_qp
 
-pytestmark = pytest.mark.skipif(not fastqp.AVAILABLE,
-                                reason="the fast extra (numba) is not installed")
-
 SETTINGS = settings(max_examples=150, deadline=None,
                     suppress_health_check=[HealthCheck.too_slow])
 
@@ -97,7 +94,7 @@ def test_property_simplex_qp_is_unchanged_by_the_compiled_path(problem):
         mp.setattr(fastqp, "_library", _no_library)
         fast = simplex_qp(B, A, warm_start=ws)
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(fastqp, "AVAILABLE", False)
+        mp.setattr(fastqp, "KERNEL", False)
         slow = simplex_qp(B, A, warm_start=ws)
     assert fast.tobytes() == slow.tobytes()
 
@@ -110,14 +107,6 @@ def test_simplex_qp_reaches_the_compiled_kernel(monkeypatch):
     r = np.random.default_rng(1)
     simplex_qp(r.standard_normal((25, 6)), r.standard_normal(25))
     assert seen == [1]
-
-
-def test_without_numba_simplex_qp_takes_the_library(monkeypatch):
-    monkeypatch.setattr(fastqp, "AVAILABLE", False)
-    monkeypatch.setattr(fastqp, "_core", lambda *a: pytest.fail("compiled path taken"))
-    r = np.random.default_rng(2)
-    B, A = r.standard_normal((25, 6)), r.standard_normal(25)
-    assert simplex_qp(B, A).tobytes() == active_set.solve_simplex_qp(B, A).tobytes()
 
 
 # ---------------------------------------------------------------- the verdict
@@ -196,7 +185,7 @@ def test_a_nonfinite_design_is_refused_not_returned(compiled, monkeypatch):
     solver does with a NaN differs by version (cvxpy 1.9.4 raises ValueError
     while canonicalising; CI's Clarabel raised SolverError), so the contract
     cannot rest on either."""
-    monkeypatch.setattr(fastqp, "AVAILABLE", compiled)
+    monkeypatch.setattr(fastqp, "KERNEL", compiled)
     B = np.ones((6, 3))
     B[2, 1] = np.nan
     w, info = fastqp.solve(B, np.zeros(6), return_info=True)

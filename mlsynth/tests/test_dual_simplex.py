@@ -28,8 +28,6 @@ TOL = 1e-7
 @pytest.fixture(autouse=True, scope="module", params=["numpy", "numba"])
 def engine(request):
     """Every test in this module runs once per engine: the NumPy reference and the compiled kernel."""
-    if request.param == "numba" and not ds._NUMBA:  # pragma: no cover - the suite runs with numba installed
-        pytest.skip("numba is not installed")
     old = ds.DEFAULT_ENGINE
     ds.DEFAULT_ENGINE = request.param
     yield request.param
@@ -655,17 +653,9 @@ def test_property_the_engines_agree(seed, cover):
             assert r.bound == pytest.approx(ds.lagrangian_bound(*lp, r.y), abs=1e-12)
 
 
-def test_auto_takes_the_compiled_kernel_when_numba_is_installed_and_numpy_when_not():
+def test_auto_takes_the_compiled_kernel():
     lp = _set_partitioning(np.random.default_rng(2), 6, 20, 3, 2)
-    assert ds.solve_boxed_lp(*lp, engine="auto").engine == ("numba" if ds._NUMBA else "numpy")
-    saved = ds._NUMBA
-    ds._NUMBA = False
-    try:
-        assert ds.solve_boxed_lp(*lp, engine="auto").engine == "numpy"
-        with pytest.raises(MlsynthConfigError, match="numba"):
-            ds.solve_boxed_lp(*lp, engine="numba")
-    finally:
-        ds._NUMBA = saved
+    assert ds.solve_boxed_lp(*lp, engine="auto").engine == "numba"
 
 
 def test_an_unknown_engine_is_refused():
@@ -766,8 +756,6 @@ def test_the_compiled_kernel_types_the_basis_inverse_c_contiguous():
     """Unit: every specialization of the compiled kernel returns its inverse as a C-contiguous array, the type that
     keeps the products inside the kernel on BLAS. The type is decided where the warm copy and the factorization's
     result meet, so one cold and one warm solve compile both paths."""
-    if not ds._NUMBA:  # pragma: no cover - the suite runs with numba installed
-        pytest.skip("numba is not installed")
     rng = np.random.default_rng(5)
     lp = _set_partitioning(rng, 8, 30, 3, 2)
     cold = ds.solve_boxed_lp(*lp, engine="numba")

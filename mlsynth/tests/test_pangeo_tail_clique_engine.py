@@ -12,8 +12,7 @@ compute once). With ``verbose`` each LP logs one line an iteration while it runs
 Another solver stops at another optimal vertex, so the multipliers, and the cliques separated from the point, are
 not HiGHS's. What does not depend on the vertex is checked here: the LP value against ``scipy`` on the same program
 (``scipy`` is the oracle, not the solver), the tail's bound against every design by brute force in rationals, and
-each clique against the point it was separated from. Without numba the engine would run as plain Python, so there
-the ``scipy`` LPs stay.
+each clique against the point it was separated from.
 """
 from __future__ import annotations
 
@@ -394,48 +393,13 @@ def test_an_engine_error_in_the_tail_lp_propagates(monkeypatch):
 
 
 @pytest.mark.parametrize("bad", ["yes", 1, 0, None, 1.0])
-@pytest.mark.parametrize("numba", [True, False])
-def test_a_tail_verbose_that_is_not_a_bool_raises(monkeypatch, bad, numba):
-    """Failure: ``verbose`` is checked before any LP, with the engine or without it."""
-    monkeypatch.setattr(columns, "_NUMBA", numba)
+def test_a_tail_verbose_that_is_not_a_bool_raises(monkeypatch, bad):
+    """Failure: ``verbose`` is checked before any LP."""
     made = _counting(monkeypatch)
     pool, k = _arm(0, 8, 2)
     with pytest.raises(MlsynthConfigError, match="verbose must be True or False"):
         columns._tail_lp(pool, np.arange(len(pool)), k, Fraction(3), verbose=bad)
     assert made == []
-
-
-# --- the tail LP: without numba -------------------------------------------------------------------------------------
-
-def test_without_numba_the_scipy_tail_lp_runs(monkeypatch):
-    """Unit: without numba the engine is plain Python, so the tail keeps the scipy LP: no engine LP is made, and
-    the bound is the engine's to rounding."""
-    pool, k = _arm(*FREE)
-    cols = np.arange(len(pool))
-    cut = Fraction(float(pool.cost.sum()))
-    engine, _ = columns._tail_lp(pool, cols, k, cut)
-    monkeypatch.setattr(columns, "_NUMBA", False)
-    made = _counting(monkeypatch)
-    calls, real = [], columns._linprog
-
-    def spy(*a, **kw):
-        calls.append(kw)
-        return real(*a, **kw)
-
-    monkeypatch.setattr(columns, "_linprog", spy)
-    bound, rc = columns._tail_lp(pool, cols, k, cut, verbose=True)
-    assert made == [] and len(calls) == 1
-    assert float(bound) == pytest.approx(float(engine), rel=1e-9)
-    assert np.asarray(rc[cols]).shape == cols.shape
-
-
-def test_without_numba_a_scipy_tail_lp_with_no_optimum_gives_no_bound(monkeypatch):
-    """Failure: a scipy result that is not optimal returns None."""
-    monkeypatch.setattr(columns, "_NUMBA", False)
-    pool, k = _arm(*FREE)
-    fail = type("R", (), {"status": 2})()
-    monkeypatch.setattr(columns, "_linprog", lambda *a, **kw: fail)
-    assert columns._tail_lp(pool, np.arange(len(pool)), k, Fraction(1)) is None
 
 
 # --- the tail LP: properties ----------------------------------------------------------------------------------------
@@ -716,10 +680,8 @@ def test_an_engine_error_in_the_clique_rounds_propagates(monkeypatch):
 
 
 @pytest.mark.parametrize("bad", ["yes", 1, 0, None, 1.0])
-@pytest.mark.parametrize("numba", [True, False])
-def test_a_clique_verbose_that_is_not_a_bool_raises(monkeypatch, bad, numba):
-    """Failure: ``verbose`` is checked before any LP, with the engine or without it, and with no round to run."""
-    monkeypatch.setattr(columns, "_NUMBA", numba)
+def test_a_clique_verbose_that_is_not_a_bool_raises(monkeypatch, bad):
+    """Failure: ``verbose`` is checked before any LP, and with no round to run."""
     made = _counting(monkeypatch)
     pool, k = _arm(0, 8, 2)
     for rounds in (None, 0):
@@ -728,48 +690,15 @@ def test_a_clique_verbose_that_is_not_a_bool_raises(monkeypatch, bad, numba):
     assert made == []
 
 
-# --- the clique rounds: without numba -------------------------------------------------------------------------------
-
-def test_without_numba_the_scipy_clique_lp_runs(caplog, monkeypatch):
-    """Unit: without numba the rounds keep the scipy LP, rebuilt each round: no engine LP is made, the cliques are
-    cliques of the kept groups, and ``verbose`` still logs a line a round."""
-    monkeypatch.setattr(columns, "_NUMBA", False)
-    made = _counting(monkeypatch)
-    calls, real = [], columns._lp
-
-    def spy(pool_, cols, units, kk, cliques):
-        calls.append(len(cliques))
-        return real(pool_, cols, units, kk, cliques)
-
-    monkeypatch.setattr(columns, "_lp", spy)
-    caplog.set_level(logging.INFO)
-    pool, k, keep, n = _cliqued()
-    cliques = columns._separate_cliques(pool, keep, k, verbose=True)
-    assert made == [] and len(calls) >= 2 and calls[0] == 0 and calls == sorted(calls)
-    assert len(cliques) >= calls[-1] > 0
-    for K in cliques:
-        sets = [set(int(u) for u in pool.members[j] if u >= 0) for j in K]
-        assert all(a & b for i, a in enumerate(sets) for b in sets[i + 1:])
-    assert len(_round_lines(caplog)) == len(calls) and _iteration_lines(caplog, "clique LP") == []
-
-
-def test_without_numba_a_scipy_clique_lp_with_no_optimum_ends_the_rounds(monkeypatch):
-    """Failure: a scipy LP with no optimum ends the rounds with no clique."""
-    monkeypatch.setattr(columns, "_NUMBA", False)
-    monkeypatch.setattr(columns, "_lp", lambda *a, **kw: (None, [], 1.0))
-    pool, k, keep, n = _cliqued()
-    assert columns._separate_cliques(pool, keep, k) == ()
-
-
 # --- the clique rounds: properties ----------------------------------------------------------------------------------
 
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10**6), n=st.integers(4, 12), Q=st.integers(1, 3), share=st.floats(0.5, 1.0),
-       rounds=st.integers(0, 4), levels=st.sampled_from([0.0, 5.0, 1e6]), numba=st.booleans())
-@example(seed=45, n=4, Q=1, share=0.5, rounds=0, levels=0.0, numba=False)       # none of the six groups is kept
-@example(seed=45, n=4, Q=1, share=0.5, rounds=3, levels=0.0, numba=True)
-def test_property_the_cliques_are_valid_and_tighten_the_lp(seed, n, Q, share, rounds, levels, numba):
-    """Property: over arms, subsets of the groups, round limits and panel levels, with the engine and without it,
+       rounds=st.integers(0, 4), levels=st.sampled_from([0.0, 5.0, 1e6]))
+@example(seed=45, n=4, Q=1, share=0.5, rounds=0, levels=0.0)                    # none of the six groups is kept
+@example(seed=45, n=4, Q=1, share=0.5, rounds=3, levels=0.0)
+def test_property_the_cliques_are_valid_and_tighten_the_lp(seed, n, Q, share, rounds, levels):
+    """Property: over arms, subsets of the groups, round limits and panel levels,
     every clique returned is a set of two or more kept groups that meet pairwise, no clique is returned twice,
     and the LP with the cliques (scipy, from nothing) is at least the LP without them and at most the cost of
     every design by the kept groups; where the cliques leave that LP no point, the kept groups hold no design.
@@ -778,12 +707,7 @@ def test_property_the_cliques_are_valid_and_tighten_the_lp(seed, n, Q, share, ro
     assume(columns.feasible(n, Q, 1))
     pool, k = _arm(seed, n, Q, levels=levels)
     keep = np.flatnonzero(np.random.default_rng(seed).random(len(pool)) < share)
-    saved = columns._NUMBA
-    columns._NUMBA = numba
-    try:
-        cliques = columns._separate_cliques(pool, keep, k, rounds=rounds)
-    finally:
-        columns._NUMBA = saved
+    cliques = columns._separate_cliques(pool, keep, k, rounds=rounds)
     if rounds == 0 or keep.size == 0:
         assert cliques == ()
     if keep.size == 0:

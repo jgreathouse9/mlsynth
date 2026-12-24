@@ -1,5 +1,4 @@
-"""The pentagonal separation's local search in one compiled loop, when numba is
-installed (#965).
+"""The pentagonal separation's local search in one compiled loop (#965).
 
 slopefree.separate_pentagons looks for five-sets S and signs b with b'Y_SS b small,
 Y the point's sign matrix: from each of its starts it replaces one member at a time
@@ -24,19 +23,9 @@ row a start reports is a row the point violates by what is reported.
 from __future__ import annotations
 
 import numpy as np
+from numba import njit
 
 from mlsynth.exceptions import MlsynthConfigError
-
-try:  # numba is the optional ``fast`` extra
-    from numba import njit
-    AVAILABLE = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    AVAILABLE = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
 
 #: Compiled code is cached on disk only under this module name (fastfloor.CANONICAL_NAME
 #: gives the reason). Under any other name the kernel compiles in memory.

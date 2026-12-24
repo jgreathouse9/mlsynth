@@ -135,7 +135,7 @@ def test_the_streamed_floors_over_a_pool_are_the_listed_floors(k, n_jobs):
 def test_without_the_kernel_the_streamed_floors_are_the_listed_floors(monkeypatch):
     R, M = _panel(5, p=7)
     cls = _class(R, 2)
-    monkeypatch.setattr(fastfloor, "AVAILABLE", False)
+    monkeypatch.setattr(treatment, "FLOOR_KERNEL", False)
     _same(treatment._streamed_floor_rows(M, 7, 2, gram_floor(M), None, 1, cls), _listed(M, 2, cls))
 
 

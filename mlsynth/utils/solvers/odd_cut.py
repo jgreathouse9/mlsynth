@@ -69,16 +69,9 @@ import logging
 import time
 
 import numpy as np
+from numba import njit
 
 from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
-
-try:  # numba is the optional ``fast`` extra; without it the same functions run as plain Python
-    from numba import njit
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
 
 logger = logging.getLogger(__name__)
 
