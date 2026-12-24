@@ -2861,3 +2861,41 @@ def test_property_the_factorization_inverts_what_is_nonsingular_and_refuses_what
     if cs._NUMBA:
         ok_py, inv_py = _inverted(B, cs._invert.py_func)
         assert ok_py and inv_py.tobytes() == inv.tobytes()
+
+
+# ---- a row's multiplier of the wrong sign in the dual iteration ----------------------------------------------------
+
+def _wrong_signed_row(lower=1.0):
+    """Two units, the pair {0, 1} at 1 and each unit alone, with ``x_1 + x_2 >= lower`` active at the first optimum
+    and a positive multiplier. The singles then get cheaper, so at the basis the solve ended at the row's multiplier
+    is negative: no bound change repairs a row bounded on one side, and the row has to leave its bound."""
+    lp = cs.CoverLP(2, 0.0, 2)
+    lp.add_columns(np.array([[0, 1], [0, -1], [1, -1]]), np.array([1.0, 1.0, 1.0]))
+    lp.add_rows(np.array([[0.0, 1.0, 1.0]]), np.array([lower]), np.array([np.inf]))
+    first = lp.solve()
+    assert first.objective == pytest.approx(1.0 + 0.5 * lower) and first.mu[0] == pytest.approx(0.5)
+    lp._cost[1:3] = 0.1
+    lp._primal_feasible, lp._dual_feasible = False, True
+    return lp
+
+
+def test_the_dual_iteration_hands_a_wrong_signed_row_to_the_primal():
+    """Unit: the basis kept is primal feasible, so only the multiplier's sign is at fault. The dual iteration neither
+    calls that basis optimal (its objective is 0.6) nor gives it up for the slack basis: the primal iteration
+    finishes from it."""
+    res = _wrong_signed_row().solve()
+    assert res.status == "optimal" and res.objective == pytest.approx(0.2)
+    assert not res.cold and res.primal_iterations >= 1
+    assert res.bound == pytest.approx(0.2) and res.mu[0] == 0.0
+
+
+@pytest.mark.parametrize("status, lower, upper, wrong", [(0, 1.0, np.inf, -1.0), (1, -np.inf, 1.0, 1.0)])
+def test_a_wrong_sign_is_one_no_bound_change_repairs(status, lower, upper, wrong):
+    """Unit: only a nonbasic row bounded on one side counts, on the side its bound calls for, past the tolerance."""
+    def ask(st, lo, up, y):
+        return bool(cs._wrong_sign(np.array([lo]), np.array([up]), np.array([st], dtype=np.int8), np.array([y]), 0.5))
+    assert ask(status, lower, upper, wrong)
+    assert not ask(status, lower, upper, -wrong)
+    assert not ask(status, lower, upper, 0.4 * wrong)
+    assert not ask(2, lower, upper, wrong)
+    assert not ask(status, 1.0, 2.0, wrong)
