@@ -4451,14 +4451,14 @@ timeout = 180.0
 
   [[target.mutant]]
   id = "the-install-is-read-through-the-map"
-  find = "    if not set(ENVIRONMENT).isdisjoint(changed):  # what every case runs on"
+  find = "    if not (set(ENVIRONMENT) - same).isdisjoint(changed):  # what every case runs on"
   replace = "    if False:  # what every case runs on"
   models = "the state since b50e1395: a change to the pins is settled by the inventory, which records the constraints as read by no case, so a pull request that changes them runs the 26 unmapped cases of 243 and the other 217 report nothing; and pyproject.toml, outside REACHABLE, reaches the same 26"
 
   [[target.mutant]]
   id = "a-created-pin-file-is-not-read"
-  find = "    if not set(ENVIRONMENT).isdisjoint(changed):  # what every case runs on"
-  replace = "    if not set(ENVIRONMENT).isdisjoint(set(changed) - created):  # what every case runs on"
+  find = "    if not (set(ENVIRONMENT) - same).isdisjoint(changed):  # what every case runs on"
+  replace = "    if not (set(ENVIRONMENT) - same).isdisjoint(set(changed) - created):  # what every case runs on"
   models = "the created-file rule applied to the install's inputs: a file the diff creates was read by no earlier run, but the install of this run reads it, so a diff that adds a constraints file reaches every case"
 
   [[target.mutant]]
@@ -4472,6 +4472,195 @@ timeout = 180.0
   find = 'ENVIRONMENT = ("benchmarks/constraints.txt", "pyproject.toml")'
   replace = 'ENVIRONMENT = ("benchmarks/constraints.txt",)'
   models = "pyproject.toml left outside REACHABLE, where a change to the project's dependencies or extras reaches no case"
+
+# What the install is asked for, and a diff no case can read (2026-12-24). #1408
+# moved numba>=0.60 from the `all` extra to the project's dependencies; the suite
+# installs .[all], pip was asked for the same requirements, and 250 of 250 cases
+# ran on each of two pushes, the slowest shard for 63 minutes. #1406 changed two
+# comment lines of pyproject.toml and ran 250 of 250. #1409 changed one study
+# test module and ran the 31 cases that had no entry. Each mutant either puts
+# one of those runs back or lets a real change to the install pass as none.
+[[target]]
+name = "case-deps-install"
+module-path = "benchmarks/case_deps.py"
+test-command = "python -m pytest benchmarks/tests/test_case_deps_install.py benchmarks/tests/test_case_deps.py -q -x -p no:cacheprovider"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "a-settled-file-still-runs-everything"
+  find = "    if not (set(ENVIRONMENT) - same).isdisjoint(changed):  # what every case runs on"
+  replace = "    if not set(ENVIRONMENT).isdisjoint(changed):  # what every case runs on"
+  models = "the state before this change: a pyproject.toml that asks pip for the same requirements runs the whole registry, as #1408 and #1406 did"
+
+  [[target.mutant]]
+  id = "a-settled-file-is-a-hole-in-the-map"
+  find = "        if c in same or not _is_hole(c, known, created):  # settled, claimed, created"
+  replace = "        if not _is_hole(c, known, created):  # settled, claimed, created"
+  models = "the settled constraints file read as a dependency the map missed: it sits under benchmarks/ where an unclaimed file is a hole, so a comment added to the pins runs the whole registry"
+
+  [[target.mutant]]
+  id = "a-settled-file-reaches-the-unmapped-cases"
+  find = "    live = any(reaches_a_case(c) for c in changed if c not in same)"
+  replace = "    live = any(reaches_a_case(c) for c in changed)"
+  models = "the settled constraints file counted as a file a case can read, so a comment added to the pins runs every case that has no entry"
+
+  [[target.mutant]]
+  id = "unmapped-cases-run-on-every-diff"
+  find = "            if live:                           # can read may reach it\n                out.append(name)"
+  replace = "            out.append(name)"
+  models = "the state before this change: a case with no entry runs on a diff of prose and test modules, the 31 cases of #1409"
+
+  [[target.mutant]]
+  id = "unmapped-cases-never-run"
+  find = "            if live:                           # can read may reach it\n                out.append(name)"
+  replace = "            pass"
+  models = "the dangerous direction: a case nobody measured is dropped from every selection, so a change that reaches it runs nothing and reports success"
+
+  [[target.mutant]]
+  id = "prose-reaches-a-case"
+  find = "            and not path.endswith(PROSE_SUFFIXES))"
+  replace = "            )"
+  models = "a roadmap or README under benchmarks/ counted as a file a case can read, so a documentation pull request runs every unmapped case and widens as a hole"
+
+  [[target.mutant]]
+  id = "a-path-outside-the-reachable-trees-reaches-a-case"
+  find = "    return (path.startswith(REACHABLE) and not never_reachable(path)\n"
+  replace = "    return (not never_reachable(path)\n"
+  models = "docs, tools and workflow files counted as files a case can read"
+
+  [[target.mutant]]
+  id = "the-core-requirements-are-not-compared"
+  find = "    asked = {r.strip() for r in core}\n"
+  replace = "    asked = set()\n"
+  models = "a requirement added to the project's dependencies read as the same install, so a new or tightened core dependency runs only what the map selects"
+
+  [[target.mutant]]
+  id = "the-installed-extra-is-not-compared"
+  find = "            else:\n                asked.add(req.strip())\n"
+  replace = "            else:\n                pass\n"
+  models = "a requirement added to the extra the suite installs read as the same install"
+
+  [[target.mutant]]
+  id = "an-extra-named-by-the-installed-one-is-not-followed"
+  find = "                todo.extend(_canonical(e.strip()) for e in named.group(2).split(\",\"))\n"
+  replace = "                pass\n"
+  models = "all = [\"mlsynth[design]\"] read as installing nothing from design, so a change inside design passes as the same install"
+
+  [[target.mutant]]
+  id = "every-extra-is-compared"
+  find = "    todo, read = [_canonical(e) for e in INSTALLED_EXTRAS], set()\n"
+  replace = "    todo, read = [_canonical(e) for e in INSTALLED_EXTRAS] + list(extras), set()\n"
+  models = "an extra the suite never installs counted in what pip is asked for, so a new docs extra runs the whole registry"
+
+  [[target.mutant]]
+  id = "another-projects-extras-are-followed"
+  find = "            if named and _canonical(named.group(1)) == me:\n"
+  replace = "            if named:\n"
+  models = "jax[cpu] read as a reference to this project's cpu extra, so the requirement itself is dropped from what pip is asked for and a change to it passes as the same install"
+
+  [[target.mutant]]
+  id = "the-rest-of-the-file-is-not-compared"
+  find = "    return frozenset(asked), rest\n"
+  replace = "    return frozenset(asked), None\n"
+  models = "only the requirement set compared, so a new build backend, a version bump or a change to package discovery passes as the same install"
+
+  [[target.mutant]]
+  id = "the-requirement-tables-are-compared-as-written"
+  find = "                       if k not in (\"dependencies\", \"optional-dependencies\")}\n"
+  replace = "                       if k not in ()}\n"
+  models = "the two tables compared as they stand, so moving a requirement between them is a different file and #1408 runs the whole registry again"
+
+  [[target.mutant]]
+  id = "requirements-from-the-build-backend-are-trusted"
+  find = "        if \"dependencies\" in dynamic or \"optional-dependencies\" in dynamic:\n            raise _Unreadable(\"the build backend supplies the requirements\")\n"
+  replace = ""
+  models = "a project whose requirements are dynamic compared by tables that do not hold them, so a change to the file the backend reads passes as the same install"
+
+  [[target.mutant]]
+  id = "a-missing-installed-extra-is-read-as-empty"
+  find = "        if extra not in extras:\n            raise _Unreadable(f\"no extra named {extra!r}\")\n"
+  replace = "        if extra not in extras:\n            continue\n"
+  models = "a file without the extra the suite installs, or with a reference to an extra that is gone, compared as if that extra were empty"
+
+  [[target.mutant]]
+  id = "an-unreadable-file-installs-the-same"
+  find = "    except _Unreadable:\n        return False\n"
+  replace = "    except _Unreadable:\n        return True\n"
+  models = "a pyproject.toml that does not parse settled as asking for the same thing, which is the failure this rule must never have: the install that follows is unknown"
+
+  [[target.mutant]]
+  id = "the-pins-are-never-compared"
+  find = "        return _pins(before) == _pins(after)\n"
+  replace = "        return True\n"
+  models = "every change to the constraints settled, so a moved pin runs only what the map selects, the incident of 2026-10-23 by another road"
+
+  [[target.mutant]]
+  id = "a-comment-is-a-pin"
+  find = "    lines = (re.sub(r\"(^|\\s)#.*$\", \"\", line).strip() for line in text.splitlines())\n"
+  replace = "    lines = (line.strip() for line in text.splitlines())\n"
+  models = "the constraints compared with their comments, so a comment added to the pins runs the whole registry"
+
+  [[target.mutant]]
+  id = "a-url-fragment-is-a-comment"
+  find = "    lines = (re.sub(r\"(^|\\s)#.*$\", \"\", line).strip() for line in text.splitlines())\n"
+  replace = "    lines = (re.sub(r\"#.*$\", \"\", line).strip() for line in text.splitlines())\n"
+  models = "a # inside a pinned URL read as a comment, so two pins that differ in the hash they name compare equal"
+
+  [[target.mutant]]
+  id = "a-file-git-cannot-show-is-read-as-empty"
+  find = "    return shown.stdout if shown.returncode == 0 else None\n"
+  replace = "    return shown.stdout\n"
+  models = "a base revision a shallow checkout does not hold read as an empty file, so an empty or comment-only constraints file at the head is settled against a base nobody read"
+
+  [[target.mutant]]
+  id = "a-file-the-head-deleted-is-settled"
+  find = "        if before is not None and here.is_file() \\\n                and installs_the_same(path, before, here.read_text()):\n            kept.add(path)\n"
+  replace = "        if before is not None and (not here.is_file() or installs_the_same(path, before, here.read_text())):\n            kept.add(path)\n"
+  models = "a deleted pyproject.toml or constraints file settled as installing the same thing"
+
+  [[target.mutant]]
+  id = "an-option-is-passed-to-git-as-a-revision"
+  find = "    if not rev or rev.startswith(\"-\") or re.search(r\"[:\\s]\", rev):\n"
+  replace = "    if not rev or re.search(r\"[:\\s]\", rev):\n"
+  models = "a revision that starts with a dash handed to git show, which reads it as an option"
+
+  [[target.mutant]]
+  id = "files-outside-the-diff-are-settled"
+  find = "    for path in set(changed).intersection(ENVIRONMENT):\n"
+  replace = "    for path in ENVIRONMENT:\n"
+  models = "every install file compared whether or not the diff names it, so the log reports a file as settled that the pull request did not touch"
+
+# The workflow's half of the same rule: the checkout has to hold the parent the
+# runner is told to read, and the runner has to be told.
+[[target]]
+name = "case-deps-install-workflow"
+module-path = ".github/workflows/benchmarks.yml"
+test-command = "python -m pytest benchmarks/tests/test_workflow_sharding.py -q -x -p no:cacheprovider"
+timeout = 120.0
+
+  [[target.mutant]]
+  id = "the-checkout-holds-no-parent"
+  find = "        with:\n          fetch-depth: 2\n"
+  replace = "        with:\n          fetch-depth: 1\n"
+  models = "the default shallow checkout: git cannot show HEAD^1, nothing is settled, and a change to pyproject.toml runs the whole registry with nothing in the log to say why"
+
+  [[target.mutant]]
+  id = "the-runner-is-not-told-the-base"
+  find = "            --base-rev 'HEAD^1' \\\n"
+  replace = ""
+  models = "the option dropped from the pull-request job, which leaves the comparison unused"
+
+  [[target.mutant]]
+  id = "the-runner-is-told-the-head"
+  find = "            --base-rev 'HEAD^1' \\\n"
+  replace = "            --base-rev 'HEAD' \\\n"
+  models = "the file compared with itself, so every change to pyproject.toml or the pins is settled and none runs the registry"
+
+  [[target.mutant]]
+  id = "the-suite-installs-other-extras-than-the-ones-compared"
+  find = "          pip install -e '.[all]' -c benchmarks/constraints.txt\n\n      # The benchmark shards are the slow half"
+  replace = "          pip install -e '.[design,bayes]' -c benchmarks/constraints.txt\n\n      # The benchmark shards are the slow half"
+  models = "the install line changed without INSTALLED_EXTRAS, so the comparison reads the requirements of an extra the suite no longer installs"
 
 # The map's nightly commit is [skip ci], so its tests run before it or not at
 # all. Each mutant removes or defangs that step.
@@ -17601,9 +17790,9 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "the-hole-test-forgets-the-studys-tests"
-  find = "    if never_reachable(path) or path in RE_EXPORT_ONLY:\n        return False"
-  replace = "    if path.startswith(NEVER_REACHABLE) or path in RE_EXPORT_ONLY:\n        return False"
-  models = "the hole test reading only the test trees' prefixes, the defect #1091 hit"
+  find = "    return (path.startswith(REACHABLE) and not never_reachable(path)\n"
+  replace = "    return (path.startswith(REACHABLE) and not path.startswith(NEVER_REACHABLE)\n"
+  models = "the hole test reading only the test trees' prefixes, the defect #1091 hit, in the predicate the hole test now shares with the rule for cases that have no entry"
 
 [[target]]
 name = "case-deps-study-tests-measured"

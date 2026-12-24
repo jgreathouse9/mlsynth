@@ -11,8 +11,8 @@ and ``mlsynth/__init__.py`` imports every estimator, so tracing imports gives al
 834 library files for a case that executes one. What the manifest records is
 which files a case's ``run()`` actually *executes*, measured with coverage.
 
-The selection rule is deliberately lopsided. A case with no manifest entry always
-runs, and a changed file no entry mentions selects every case. Both directions
+The selection rule is deliberately lopsided. A case with no manifest entry runs
+on any change a case can read, and a changed file no entry mentions selects every case. Both directions
 cost time and neither can silence a case, which is the failure mode that matters:
 a skipped check reports success, and a skipped success is indistinguishable from
 a real one.
@@ -81,11 +81,14 @@ def test_a_case_does_not_run_when_its_files_are_untouched():
     assert "b" not in case_deps.select(["mlsynth/x.py"], ["a", "b"], m)
 
 
-def test_an_unmapped_case_always_runs():
-    """No entry means no evidence, and no evidence means run it."""
-    m = {"a": ["mlsynth/x.py"]}
-    assert case_deps.select(["mlsynth/x.py"], ["a", "b"], m) == ["a", "b"]
-    assert case_deps.select(["docs/z.rst"], ["a", "b"], m) == ["b"]
+def test_an_unmapped_case_runs_on_any_file_a_case_can_read():
+    """No entry means no evidence, and no evidence means run it, on any change
+    a case could read. Prose reaches no case, so it does not reach this one:
+    until 2026-12 it did, and a diff of one test module ran every unmapped
+    case (``test_case_deps_install.py``)."""
+    m = {"a": ["mlsynth/x.py"], "c": ["mlsynth/y.py"]}
+    assert case_deps.select(["mlsynth/x.py"], ["a", "b", "c"], m) == ["a", "b"]
+    assert case_deps.select(["docs/z.rst"], ["a", "b", "c"], m) == []
 
 
 def test_a_changed_file_no_entry_mentions_selects_everything():

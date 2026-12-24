@@ -24,12 +24,25 @@ it and commits the result, so the map is at most a day behind the code.
 
 Why the selection rule is lopsided
 ----------------------------------
-A case with no entry always runs, and a changed file that no entry mentions
-selects every case unless one of the rules below settles it. Both directions
-spend time; neither can silence a case. That
+A case with no entry runs whenever the diff holds a file a case can read, and a
+changed file that no entry mentions selects every case unless one of the rules
+below settles it. Both directions spend time; neither can silence a case. That
 asymmetry is the point: a skipped check reports success, and a skipped success is
 indistinguishable from a real one, so the map is allowed to cost time and is not
 allowed to hide anything.
+
+A case with no entry and a diff no case can read
+------------------------------------------------
+A case has no entry when the nightly measurement could not run it to the end:
+its reference toolchain (R, Octave, a reference package) is absent on that
+runner, or it raised. Its reach is unknown, and until 2026-12 it ran on every
+diff. Its reach is still bounded by what any case can read: a file under
+:data:`REACHABLE` that is neither a test module nor prose
+(:func:`reaches_a_case`). #1409 changed one study test module,
+``benchmarks/studies/tbr_bnb/test_fastqp.py``, and its suite selected 31 of 250
+cases, the 31 without an entry; 30 of them skipped on the runner, which has no
+reference toolchain either. A diff that holds no file a case can read selects no
+case, with or without an entry.
 
 Three paths the map can never claim
 -----------------------------------
@@ -63,6 +76,18 @@ read by nothing, and ``pyproject.toml`` is outside :data:`REACHABLE`. Read
 through the map, a change to the pins ran the 26 unmapped cases of 243 once the
 first inventory reached ``main``. :data:`ENVIRONMENT` lists them, and a change to
 one selects every case before the map is consulted.
+
+That holds for a change to what the install is asked for, and a change to one of
+these files need not be one. #1408 moved ``numba>=0.60`` from the ``all`` extra
+to the project's dependencies. The suite installs ``.[all]``, so pip was asked
+for the same requirements before and after, and the suite ran 250 of 250 cases
+on each of two pushes, its slowest shard for 63 minutes; read without
+``pyproject.toml`` the same diff selects 100. :func:`installs_the_same` compares
+the two versions of a file by what pip is asked for, :func:`settled_environment`
+applies it to the diff's base revision, and a file settled that way does not
+select every case (``settled`` in :func:`select`). A file that cannot be read,
+a base revision git cannot give and any other difference in the file all leave
+it unsettled, and it selects every case as before.
 
 Modules that run only at import
 -------------------------------
@@ -110,10 +135,20 @@ from __future__ import annotations
 
 import ast
 import json
+import re
+import subprocess
 import warnings
 from functools import lru_cache
 from pathlib import Path
 from typing import AbstractSet, Dict, FrozenSet, Iterable, List, Mapping, Sequence, Tuple
+
+try:
+    import tomllib as _toml
+except ImportError:  # pragma: no cover - Python 3.10, where tomli is the reader
+    try:
+        import tomli as _toml
+    except ImportError:
+        _toml = None
 
 #: Prefixes a case can execute. A change outside all of them reaches no case, so
 #: it is neither a selection nor a hole in the map -- docs and prose land here.
@@ -164,6 +199,11 @@ PROSE_SUFFIXES = (".md", ".rst")
 #: step.
 ENVIRONMENT = ("benchmarks/constraints.txt", "pyproject.toml")
 
+#: The extras that install names, the ``all`` of ``.[all]``.
+#: ``benchmarks/tests/test_workflow_sharding.py`` holds the tuple to the install
+#: step, as it does :data:`ENVIRONMENT`.
+INSTALLED_EXTRAS = ("all",)
+
 #: Modules that re-export and do nothing else. These execute at import, before
 #: measurement starts, so coverage never attributes them to a case -- and a file
 #: of imports and an ``__all__`` can add or remove a name but cannot change what
@@ -194,6 +234,178 @@ PATH = Path(__file__).resolve().parent / "case_deps.json"
 #: raised contributes no entry, and its files would otherwise read as uncovered
 #: when they were merely unmeasured.
 SWEPT_PATH = Path(__file__).resolve().parent / "case_deps_swept.json"
+
+
+def reaches_a_case(path: str) -> bool:
+    """Whether a case could execute or read ``path`` at all.
+
+    True for a path under :data:`REACHABLE` that is neither a test module
+    (:func:`never_reachable`) nor prose (:data:`PROSE_SUFFIXES`). These are the
+    structural tests :func:`_is_hole` applies before it consults the map, so
+    they bound every case's reach, a case with no entry included. A file the
+    diff creates and a re-exporting ``__init__.py`` count: the first may be a
+    new case's own module, and the second can take a name away from a case
+    whose imports nobody measured.
+    """
+    return (path.startswith(REACHABLE) and not never_reachable(path)
+            and not path.endswith(PROSE_SUFFIXES))
+
+
+class _Unreadable(Exception):
+    """A ``pyproject.toml`` whose requirements this module cannot list."""
+
+
+def _canonical(name: str) -> str:
+    """A project or extra name as pip compares it: lower case, with each run of
+    ``-``, ``_`` and ``.`` read as one ``-`` (PEP 503 for projects, PEP 685 for
+    extras)."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+#: A requirement that is nothing but a project name and extras, ``mlsynth[a,b]``.
+_NAMED_EXTRAS = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*\[([^\]]*)\]\s*")
+
+
+def _asked_of_pip(text: str) -> tuple:
+    """What ``pip install '.[all]'`` is asked for by a ``pyproject.toml``.
+
+    Two parts. The first is the set of requirement strings pip receives: the
+    project's ``dependencies`` and those of each extra in
+    :data:`INSTALLED_EXTRAS`, following a requirement that names the project
+    itself with extras (``mlsynth[design]``) into those extras. The second is
+    the rest of the document, with the two requirement tables taken out: the
+    build backend, the project's other metadata and every tool's table.
+    """
+    try:
+        doc = _toml.loads(text)
+        project = doc["project"]
+        dynamic = project.get("dynamic", ())
+        if "dependencies" in dynamic or "optional-dependencies" in dynamic:
+            raise _Unreadable("the build backend supplies the requirements")
+        me = _canonical(project["name"])
+        core = project.get("dependencies", [])
+        extras = {_canonical(k): v
+                  for k, v in project.get("optional-dependencies", {}).items()}
+        tables = [core, *extras.values()]
+        if not all(isinstance(t, list) and all(isinstance(r, str) for r in t)
+                   for t in tables):
+            raise _Unreadable("a requirement table is not a list of strings")
+    except (_toml.TOMLDecodeError, KeyError, TypeError, AttributeError) as exc:
+        raise _Unreadable(str(exc)) from exc
+    asked = {r.strip() for r in core}
+    todo, read = [_canonical(e) for e in INSTALLED_EXTRAS], set()
+    while todo:
+        extra = todo.pop()
+        if extra in read:
+            continue
+        read.add(extra)
+        if extra not in extras:
+            raise _Unreadable(f"no extra named {extra!r}")
+        for req in extras[extra]:
+            named = _NAMED_EXTRAS.fullmatch(req)
+            if named and _canonical(named.group(1)) == me:
+                todo.extend(_canonical(e.strip()) for e in named.group(2).split(","))
+            else:
+                asked.add(req.strip())
+    rest = {k: v for k, v in doc.items() if k != "project"}
+    rest["project"] = {k: v for k, v in project.items()
+                       if k not in ("dependencies", "optional-dependencies")}
+    return frozenset(asked), rest
+
+
+def _pins(text: str) -> frozenset:
+    """The lines of a constraints file that say something to pip: each line
+    without its comment, blank lines dropped. pip starts a comment at a ``#``
+    that opens the line or follows whitespace (pip's requirements file format),
+    so a ``#`` inside a URL stays."""
+    lines = (re.sub(r"(^|\s)#.*$", "", line).strip() for line in text.splitlines())
+    return frozenset(line for line in lines if line)
+
+
+def installs_the_same(path: str, before: str, after: str) -> bool:
+    """Whether two versions of a file the install reads ask pip for the same thing.
+
+    For ``pyproject.toml``: the set of requirement strings ``pip install
+    '.[all]'`` receives is equal, and so is everything else in the file. The
+    file is otherwise free to divide that set between ``dependencies`` and the
+    extras, to change an extra the install does not reach, and to change its
+    comments and layout. For ``benchmarks/constraints.txt``: the set of lines,
+    comments and blank lines aside, is equal.
+
+    Conditions. pip takes the requirements from the built metadata, which
+    setuptools writes from these tables, and resolves the set as a whole, so
+    the claim is that an equal set under equal pins resolves to equal versions.
+    That holds where the set has a solution pip reaches without backtracking,
+    since each distribution then takes the newest version every requirement
+    and pin admits; under a conflict the order of the requirements can decide
+    which candidate pip tries first. Requirement strings are compared as
+    written, so two spellings of one requirement count as different and the
+    answer is ``False``. A file that does not parse, that lacks an extra the
+    install names, or whose requirements come from the build backend
+    (``dynamic``) answers ``False`` against everything, itself included.
+
+    Raises
+    ------
+    ValueError
+        ``path`` is not in :data:`ENVIRONMENT`.
+    """
+    if path not in ENVIRONMENT:
+        raise ValueError(
+            f"{path!r} is not a file the install reads; those are "
+            f"{', '.join(ENVIRONMENT)}. Only a change to one of them is settled "
+            f"by comparing what pip is asked for."
+        )
+    if path != "pyproject.toml":
+        return _pins(before) == _pins(after)
+    if _toml is None:  # pragma: no cover - Python 3.10 without tomli: no reader
+        return False
+    try:
+        return _asked_of_pip(before) == _asked_of_pip(after)
+    except _Unreadable:
+        return False
+
+
+def _at_revision(path: str, rev: str, root: Path) -> str | None:
+    """``path`` as ``rev`` holds it, or ``None`` when git cannot give it: no
+    repository, no such revision in this checkout's history, or no such file
+    there."""
+    try:
+        shown = subprocess.run(["git", "show", f"{rev}:{path}"], cwd=root,
+                               capture_output=True, text=True, check=False)
+    except OSError:  # pragma: no cover - git is not installed
+        return None
+    return shown.stdout if shown.returncode == 0 else None
+
+
+def settled_environment(changed: Sequence[str], rev: str,
+                        root: Path | None = None) -> frozenset:
+    """The changed files of :data:`ENVIRONMENT` that install what ``rev`` did.
+
+    Each such file in ``changed`` is read at ``rev``, the revision the diff is
+    measured from, and in the checked-out tree, and kept when
+    :func:`installs_the_same` holds for the pair. A file either side lacks is
+    not kept, so a shallow checkout that cannot show ``rev`` settles nothing.
+
+    Raises
+    ------
+    ValueError
+        ``rev`` is empty, starts with a dash, or holds a colon or whitespace.
+        It is passed to ``git show`` as ``REV:path``.
+    """
+    if not rev or rev.startswith("-") or re.search(r"[:\s]", rev):
+        raise ValueError(
+            f"{rev!r} is not a revision this can read a file at. Give a commit, "
+            f"a branch or an expression such as HEAD^1, with no leading dash, "
+            f"colon or space: it is passed to git as REV:path."
+        )
+    base = Path(root) if root is not None else PATH.parent.parent
+    kept = set()
+    for path in set(changed).intersection(ENVIRONMENT):
+        before, here = _at_revision(path, rev, base), base / path
+        if before is not None and here.is_file() \
+                and installs_the_same(path, before, here.read_text()):
+            kept.add(path)
+    return frozenset(kept)
 
 
 def load(path: Path | None = None) -> Dict[str, List[str]]:
@@ -609,11 +821,7 @@ def _is_hole(path: str, known: set, created: set,
     it -- the common case, since the manifest claims 673 files and the reachable
     tree holds far more.
     """
-    if not path.startswith(REACHABLE):
-        return False
-    if never_reachable(path) or path in RE_EXPORT_ONLY:
-        return False
-    if path.endswith(PROSE_SUFFIXES):
+    if not reaches_a_case(path) or path in RE_EXPORT_ONLY:
         return False
     if path in created:
         return False
@@ -630,6 +838,7 @@ def select(
     added: Sequence[str] = (),
     swept: frozenset | None = None,
     imports: Mapping[str, AbstractSet[str]] | None = None,
+    settled: AbstractSet[str] = frozenset(),
 ) -> List[str]:
     """The cases a diff can reach, in the order ``cases`` gives them.
 
@@ -656,13 +865,20 @@ def select(
         selects the cases that claim any of its importers, before the inventory
         is consulted. When the tree does not parse the graph is unknown, and such
         a module widens the selection.
+    settled : set of str, optional
+        The files of :data:`ENVIRONMENT` whose change asks pip for what the
+        base revision asked, from :func:`settled_environment`. One of these
+        does not select every case, is not a hole in the map and is not a file
+        a case can read; a case whose entry names it is still selected.
 
     Returns
     -------
     list of str
         Every case when a changed file is one the install reads
-        (:data:`ENVIRONMENT`). Otherwise a case is selected when it has no
-        manifest entry, when its entry names a changed file, when its own
+        (:data:`ENVIRONMENT`) and is not in ``settled``. Otherwise a case is
+        selected when it has no manifest entry and some changed file is one a
+        case can read (:func:`reaches_a_case`), when its entry names a changed
+        file, when its own
         module changed, when its entry or its module imports a changed module
         no entry claims, or when some changed file under :data:`REACHABLE` is
         unclaimed with nothing to settle it -- that last being a hole in the
@@ -686,20 +902,34 @@ def select(
             f"import_graph() returns, not {type(imports).__name__}. Omit it to "
             f"read the checked-out tree."
         )
+    if isinstance(settled, (str, bytes)) or not isinstance(settled, (AbstractSet, Sequence)):
+        raise TypeError(
+            f"settled must be a collection of repository-relative paths, as "
+            f"settled_environment() returns, not {type(settled).__name__}. A "
+            f"bare string would be read character by character."
+        )
+    same = frozenset(str(s) for s in settled)
+    if not same <= set(ENVIRONMENT):
+        raise ValueError(
+            f"settled names {sorted(same - set(ENVIRONMENT))}, and only a file "
+            f"the install reads ({', '.join(ENVIRONMENT)}) can be settled as "
+            f"asking pip for the same thing."
+        )
     m = load() if manifest is None else manifest
     seen = load_swept() if swept is None else frozenset(swept)
     changed = [str(c) for c in changed]
     created = {str(a) for a in added}
-    if not set(ENVIRONMENT).isdisjoint(changed):  # what every case runs on
+    if not (set(ENVIRONMENT) - same).isdisjoint(changed):  # what every case runs on
         return list(cases)
+    live = any(reaches_a_case(c) for c in changed if c not in same)
 
     known = {p for deps in m.values() for p in deps}
     known.update(_case_source(name) for name in m)
     graph = import_graph() if imports is None else imports
     via: set = set()
     for c in changed:
-        if not _is_hole(c, known, created):    # claimed, created or structural
-            continue
+        if c in same or not _is_hole(c, known, created):  # settled, claimed, created
+            continue                                      # or structural
         if c.endswith(".py"):
             if graph is None:                  # nothing can vouch for its reach
                 return list(cases)
@@ -714,8 +944,9 @@ def select(
     out = []
     for name in cases:
         deps = m.get(name)
-        if deps is None:                       # never measured -> always run
-            out.append(name)
+        if deps is None:                       # never measured: any file a case
+            if live:                           # can read may reach it
+                out.append(name)
         elif _case_source(name) in touched or touched.intersection(deps):
             out.append(name)
     return out
