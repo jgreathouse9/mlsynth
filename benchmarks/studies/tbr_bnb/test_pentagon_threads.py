@@ -60,7 +60,7 @@ def _reference(u, U, k=400, restarts=None, tol=1e-6, seed=0):
         return []
     Y, d = _sign_matrix(u, U)
     S0, B0 = _reference_starts(n, restarts, seed)
-    run = fastpent.search if (slopefree.PENTAGON_KERNEL and fastpent.AVAILABLE) else _pentagon_search
+    run = fastpent.search if slopefree.PENTAGON_KERNEL else _pentagon_search
     S, B, val = run(Y, d, S0, B0)
     found = {}
     for i in range(len(val)):
@@ -212,9 +212,8 @@ def test_both_searches_take_the_read_only_starts_and_leave_them():
     S0, B0 = _pentagon_starts(10, 60, 0)
     before = (S0.copy(), B0.copy())
     py = _pentagon_search(Y, d, S0, B0)
-    if fastpent.AVAILABLE:
-        fast = fastpent.search(Y, d, S0, B0)
-        assert np.array_equal(fast[0], py[0]) and np.array_equal(fast[1], py[1])
+    fast = fastpent.search(Y, d, S0, B0)
+    assert np.array_equal(fast[0], py[0]) and np.array_equal(fast[1], py[1])
     assert np.array_equal(S0, before[0]) and np.array_equal(B0, before[1])
 
 
@@ -229,7 +228,6 @@ def test_bad_settings_are_refused_before_the_cache(kw):
 # ---------------------------------------------------------------- the symptom
 
 
-@pytest.mark.skipif(not fastpent.AVAILABLE, reason="the compiled search is what runs on threads")
 def test_two_threads_separating_at_once_cost_about_what_one_does():
     """Two threads, five calls each, against one thread's five calls: before the fix 4.3x to
     4.6x (the starts' draws handed the lock back and forth), after it about 1x. The bound,

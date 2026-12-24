@@ -27,9 +27,8 @@ from mlsynth.utils.solvers import cover_simplex
 from mlsynth.utils.solvers.cover_simplex import CoverLP
 
 ENGINE = cover_simplex.__name__
-needs_numba = pytest.mark.skipif(not columns._NUMBA, reason="numba not installed")
-# "cover" is the library's simplex, the cut LP's master with numba; "linprog" is scipy's, the master without it.
-MASTERS = ["linprog", pytest.param("cover", marks=needs_numba)]
+# "cover" is the library's simplex, the cut LP's master; "linprog" is scipy's, the reference (oddset.MASTER).
+MASTERS = ["linprog", "cover"]
 
 
 def _panel(seed, n, T=12, levels=5.0):
@@ -687,7 +686,6 @@ def _recording(monkeypatch):
     return made
 
 
-@needs_numba
 def test_the_cover_masters_cut_rows_are_the_parities_of_every_column(monkeypatch):
     """Unit: columns added before a cut, the cut, and columns added after it: the LP's cut row holds exactly the
     columns that meet the cut's set oddly, in the order the columns were added, and each row is at least 1 with no
@@ -709,7 +707,6 @@ def test_the_cover_masters_cut_rows_are_the_parities_of_every_column(monkeypatch
     assert (made[0].n_columns, made[0].n_rows) == (cols.size, n + 1 + sets.shape[0])
 
 
-@needs_numba
 def test_the_cover_masters_columns_carry_the_scaled_costs_and_the_groups_markets(monkeypatch):
     """Unit: each column of the LP is its group's markets and its cost times the scale."""
     pool, k, root = _setup(*CUT)
@@ -738,7 +735,6 @@ def _value(pool, cols, n, k):
     return M.solve()[3]
 
 
-@needs_numba
 def test_the_cover_master_forms_each_columns_words_once_and_only_when_a_cut_needs_them(monkeypatch):
     """Unit: columns added before any cut form no group words; the first cut forms them once for every column; a
     column added after a cut forms its own once, and a later cut forms none."""
@@ -763,7 +759,6 @@ def test_the_cover_master_forms_each_columns_words_once_and_only_when_a_cut_need
     assert np.array_equal(made[0].rows, oddset.parities(real(pool.members[cols], n), sets).astype(float))
 
 
-@needs_numba
 @settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10**6), n=st.integers(3, 9), Q=st.integers(1, 3),
        ops=st.lists(st.tuples(st.booleans(), st.integers(1, 6)), max_size=8))
@@ -1069,7 +1064,6 @@ def _refuse_scipy(monkeypatch):
     monkeypatch.setattr(columns, "_linprog", refuse)
 
 
-@needs_numba
 @pytest.mark.parametrize("panel", [CUT, CUT3])
 def test_the_cut_root_is_one_lp_on_the_engine_and_calls_no_other_solver(monkeypatch, panel):
     """Unit: by default the whole cut phase is one LP on the library's simplex, its cuts and columns added to the LP
@@ -1087,12 +1081,12 @@ def test_the_cut_root_is_one_lp_on_the_engine_and_calls_no_other_solver(monkeypa
     assert all(r.status == "optimal" for r in lp.results)
 
 
-def test_without_numba_the_scipy_master_solves_the_cut_lp(monkeypatch):
-    """Edge: without numba the engine would run as plain Python, so the cut LP stays on scipy's master: no engine LP
-    is made, and the bound is a valid one above the root's."""
+def test_the_scipy_master_solves_the_cut_lp_when_asked_for(monkeypatch):
+    """Edge: with ``oddset.MASTER`` set to ``"linprog"`` the cut LP runs on scipy's master, the reference: no engine
+    LP is made, and the bound is a valid one above the root's."""
     pool, k, root = _setup(*CUT)
     made = _recording(monkeypatch)
-    monkeypatch.setattr(columns, "_NUMBA", False)
+    monkeypatch.setattr(oddset, "MASTER", "linprog")
     c = oddset.cut_root(pool, k, root)
     assert not made
     assert c is not None and root.bound < c.bound <= _opt(pool, CUT[1], k)
@@ -1121,7 +1115,6 @@ def _same_program(panel):
     return pool, k, n, cols, sets, masters
 
 
-@needs_numba
 @pytest.mark.parametrize("panel", [CUT, CUT3])
 def test_the_cover_master_solves_the_program_scipy_solves(panel):
     """Unit: on one program the engine's value is scipy's (scipy the oracle); its point covers each market once
@@ -1144,7 +1137,6 @@ def test_the_cover_master_solves_the_program_scipy_solves(panel):
     assert dual == pytest.approx(value, rel=1e-9, abs=1e-9)
 
 
-@needs_numba
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10**6), n=st.integers(4, 9), Q=st.integers(1, 3),
        ops=st.lists(st.tuples(st.booleans(), st.integers(1, 6)), min_size=1, max_size=6))
@@ -1532,7 +1524,6 @@ def _cut_lp_lines(caplog):
             and (" primal it " in r.getMessage() or " dual it " in r.getMessage())]
 
 
-@needs_numba
 def test_the_cut_lp_logs_one_line_an_iteration_with_verbose_and_nothing_without(monkeypatch, caplog):
     """Off, the cut root emits nothing through any of the library's loggers; on, the cut LP logs one INFO line an
     iteration through the engine's logger while it runs, as many lines as the iterations its solves report
@@ -1553,7 +1544,6 @@ def test_the_cut_lp_logs_one_line_an_iteration_with_verbose_and_nothing_without(
     assert (loud.bound, loud.cuts, loud.rounds, loud.lp_value) == (quiet.bound, quiet.cuts, quiet.rounds, quiet.lp_value)
 
 
-@needs_numba
 def test_the_exact_solve_passes_verbose_to_the_cut_lp(caplog):
     """With ``verbose`` the exact solve's log holds the cut LP's iteration lines; without it, nothing."""
     n, Q = CUT[1], CUT[2]
@@ -1567,7 +1557,6 @@ def test_the_exact_solve_passes_verbose_to_the_cut_lp(caplog):
     assert not [r for r in caplog.records if r.name.startswith("mlsynth")]
 
 
-@needs_numba
 def test_the_holder_passes_verbose_to_the_cut_lp(monkeypatch):
     pool, k, root = _setup(*CUT)
     made = _recording(monkeypatch)
@@ -1625,7 +1614,6 @@ def _cover_master():
     return M
 
 
-@needs_numba
 @pytest.mark.parametrize("status", ["infeasible", "iteration_limit", "cutoff"])
 def test_the_cover_master_returns_none_when_the_lp_reaches_no_optimum(monkeypatch, status):
     """Failure: an LP that stops anywhere but at an optimum is reported as no solution, and its multipliers are not
@@ -1637,7 +1625,6 @@ def test_the_cover_master_returns_none_when_the_lp_reaches_no_optimum(monkeypatc
     assert M.solve() is None
 
 
-@needs_numba
 def test_the_cover_master_returns_none_on_a_cut_no_column_meets():
     """Failure: over one design's groups, the row of a set that is one whole group of even size holds no column
     (that group meets the set evenly and every other group not at all), so the LP is infeasible: the engine says
@@ -1655,7 +1642,6 @@ def test_the_cover_master_returns_none_on_a_cut_no_column_meets():
     assert M.lp.solve().status == "infeasible"
 
 
-@needs_numba
 def test_a_cut_lp_the_engine_cannot_solve_gives_no_cut_root(monkeypatch):
     """Failure: an engine LP that is infeasible at its first solve leaves the cut root with no duals, and the
     holder reports ``lp_failed``, not a bound."""

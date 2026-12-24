@@ -313,10 +313,10 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
     One LP serves every round, as in :func:`.columns.root_lp`
     (:class:`~mlsynth.utils.solvers.cover_simplex.CoverLP`): a round scores its entering groups, each group once,
     and adds them to the LP as it stands, and the primal iteration continues from the basis the last round ended
-    at. Without numba each round's master is the ``scipy`` one over every group listed so far, as before.
+    at.
 
-    ``verbose`` logs one line a round through this module's logger and, with the engine, one line an iteration of
-    the LP through the engine's. An LP that does not reach an optimum raises
+    ``verbose`` logs one line a round through this module's logger and one line an iteration of the LP through
+    the engine's. An LP that does not reach an optimum raises
     :class:`~mlsynth.exceptions.MlsynthEstimationError` naming its status."""
     n = scorer.n
     t0 = time.perf_counter()
@@ -326,26 +326,18 @@ def stream_root(scorer: Scorer, k: int, *, verbose: bool = False) -> RootLP:
     tol = columns._RTOL * max(1.0, cmax * scale)
     rows = {tuple(int(x) for x in rr if x >= 0) for rr in seed_m}
     rows |= {tuple(int(x) for x in g) for g in columns.seed_partition(n)}
-    lp = (CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name="streamed root LP")
-          if columns._NUMBA else None)
+    lp = CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name="streamed root LP")
     listed, new = [], rows                              # the LP's groups in the order they entered it
     rounds = 0
     while True:
-        if lp is None:
-            listed = _in_pool_order(rows)
-            cost, lo, up = scorer.score(listed)
-            master = ColumnPool(scorer.unit_indices, _padded(listed, scorer.width), cost,
-                                np.zeros(len(listed), np.int32), True, lo, up)
-            pi, sigma, value, x = columns._master(master, np.arange(len(listed)), cost * scale, n, k)
-        else:
-            batch = _in_pool_order(new)
-            cost, _, _ = scorer.score(batch)
-            lp.add_columns(_padded(batch, scorer.width), cost * scale)
-            listed += batch
-            res = lp.solve()
-            if res.status != "optimal":
-                raise MlsynthEstimationError(f"PANGEO: the root LP did not solve ({res.status}).")
-            pi, sigma, value, x = res.pi, res.sigma, res.objective, res.x
+        batch = _in_pool_order(new)
+        cost, _, _ = scorer.score(batch)
+        lp.add_columns(_padded(batch, scorer.width), cost * scale)
+        listed += batch
+        res = lp.solve()
+        if res.status != "optimal":
+            raise MlsynthEstimationError(f"PANGEO: the root LP did not solve ({res.status}).")
+        pi, sigma, value, x = res.pi, res.sigma, res.objective, res.x
         rounds += 1
         ent_m, _, by = _priced(scorer, 1, pi, max(sigma, 0.0), scale=scale, keep=columns.BATCH_PER_UNIT * n, tol=tol)
         new = {tuple(int(x) for x in rr if x >= 0) for rr in ent_m} - rows

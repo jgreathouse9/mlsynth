@@ -941,6 +941,4 @@ def test_each_compiled_piece_has_one_signature():
     _tree(np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64), np.zeros(0), 4, breaks=(2,))
     _edges(_mem(groups), np.array(values), 7)
     for piece in (oc._edges, oc._cut_tree, oc._odd_sides, oc._separate):
-        signatures = getattr(piece, "signatures", None)
-        if signatures is not None:                                      # absent when numba is not installed
-            assert len(signatures) == 1, piece
+        assert len(piece.signatures) == 1, piece

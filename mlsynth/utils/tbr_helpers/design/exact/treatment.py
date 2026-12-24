@@ -512,11 +512,17 @@ def _floor_row(M, lam, T):
     return rss_floor(M, T, lam, yy=yy, sign=1), rss_floor(M, T, lam, yy=yy, sign=-1), T
 
 
+#: Whether _floor_chunk and _floor_chunk_screened take their floors from the compiled
+#: loop (fastfloor.floors), read at the call. Off, every group takes rss_floor, the
+#: form the tests hold the kernel's rows to.
+FLOOR_KERNEL = True
+
+
 def _floor_chunk(M, lam, groups):
-    """(floor on y, floor on -y, T) for each group. With numba installed, fastfloor
-    computes the chunk in one compiled loop per sign, and a group it leaves (a nan
-    floor) takes rss_floor for that sign."""
-    if lam is None or not fastfloor.AVAILABLE or len(groups) == 0:
+    """(floor on y, floor on -y, T) for each group. fastfloor computes the chunk in one
+    compiled loop per sign (FLOOR_KERNEL), and a group it leaves (a nan floor) takes
+    rss_floor for that sign."""
+    if lam is None or not FLOOR_KERNEL or len(groups) == 0:
         return [_floor_row(M, lam, _group(T)) for T in groups]
     fp, fm = _kernel_floors(M, lam, groups)
     out = []
@@ -533,7 +539,7 @@ def _floor_chunk_screened(M, lam, groups, scr):
     if scr is None:
         return _floor_chunk(M, lam, groups), 0
     b, ell, margin = scr
-    if lam is None or not fastfloor.AVAILABLE or len(groups) == 0:
+    if lam is None or not FLOOR_KERNEL or len(groups) == 0:
         rows = _floor_chunk(M, lam, groups)
         keep = []
         for row in rows:

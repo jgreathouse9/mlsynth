@@ -131,20 +131,10 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 import numpy as np
+from numba import njit
 
 from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
 from mlsynth.utils.solvers.cover_simplex import CoverLP
-
-try:  # numba is the optional ``fast`` extra; without it the same functions run as plain Python
-    from numba import njit
-    _NUMBA = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    _NUMBA = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
 
 logger = logging.getLogger(__name__)
 

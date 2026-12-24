@@ -1845,10 +1845,10 @@ square root, rounded up to a double, or to inf, a cap whose bound clears nothing
 ## The floors in one compiled loop
 
 With the floor's per-call costs gone, a floor still cost about 0.16 ms, almost all of
-it the Python and NumPy around a few thousand floating-point operations. With numba
-installed (the optional extra `fast`), `fastfloor.floors` computes a chunk of groups
-in one compiled loop, and `treatment._floor_chunk` uses it; without numba the old
-path computes every group. For each group the kernel computes what `rss_floor`
+it the Python and NumPy around a few thousand floating-point operations.
+`fastfloor.floors` computes a chunk of groups
+in one compiled loop, and `treatment._floor_chunk` uses it; with
+`treatment.FLOOR_KERNEL` off the old path computes every group. For each group the kernel computes what `rss_floor`
 computes:
 
 - the series, summed left to right in ascending column order as numpy sums fewer

@@ -132,6 +132,19 @@ now returns and the back-compat guarantee.
   reached is a property of the run a caller may need to act on.
 
 ### Changed
+- `numba` is a core dependency (`numba>=0.60`), installed with the package. The
+  `fast` extra is gone, and `all` no longer lists numba. The library's solvers
+  and kernels (the cover simplex and branch and bound, PANGEO's searches and
+  scoring, FDID's selection kernel, the TBR exact kernels, GEOX's time warping)
+  import it directly, so `import mlsynth` raises `ModuleNotFoundError` on an
+  environment without it. The numba-less paths are removed: PANGEO's root, tail
+  and clique LPs always run on the library's simplex, its exact search always
+  runs (`search` is never `"unavailable"`), and `mip_backend="auto"` is always
+  the library's branch and bound. The numpy forms the compiled code is checked
+  against stay as test references, selected by explicit switches
+  (`dual_simplex.solve_boxed_lp(engine="numpy")`, `fastqp.KERNEL`,
+  `treatment.FLOOR_KERNEL`, `slopefree.PENTAGON_KERNEL` and `PRICE_KERNEL`,
+  `oddset.MASTER`). No result changes on an install that already had numba.
 - GEOX's augsynth engine defaults to plain SCM: `augment=None`, GeoLift's
   default `model = "none"` (augsynth's `progfunc = "none"`). It was
   ridge-augmented SCM, which is GeoLift's `model = "Ridge"` and stays

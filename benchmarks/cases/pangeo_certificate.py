@@ -64,7 +64,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from benchmarks.compare import BenchmarkSkipped
 
 _ROOT = Path(__file__).resolve().parents[2]
 _DATA = _ROOT / "basedata" / "geolift_market_data.csv"
@@ -234,9 +233,6 @@ def _checks() -> dict:
     """Every comparison the case makes, keyed by arm: PANGEO's cost and proof against the reference's optimum."""
     if "checks" in _cache:
         return _cache["checks"]
-    from mlsynth.utils.pangeo_helpers import cover
-    if not cover._NUMBA:
-        raise BenchmarkSkipped("PANGEO's exact search needs numba (pip install mlsynth[fast])")
     rows = {}
 
     def record(name, n, Q, early, optimum, ref_design, ref_out, reference, status=0):

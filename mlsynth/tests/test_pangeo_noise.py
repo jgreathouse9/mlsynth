@@ -23,7 +23,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
 
 from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
-from mlsynth.utils.pangeo_helpers import columns, cover, noise
+from mlsynth.utils.pangeo_helpers import columns, noise
 from mlsynth.utils.pangeo_helpers.parallelism import split_cost
 from mlsynth.utils.pangeo_helpers.structures import MipSolveReport
 
@@ -251,18 +251,11 @@ def test_a_design_proved_before_the_proof_still_reports_its_noise():
     assert np.isfinite(d["noise_se"]) and d["noise_gap"] == 1e9
 
 
-def test_a_design_the_first_mip_proved_still_reports_its_noise(monkeypatch):
-    """Without numba no search runs, and the first MIP, holding every group, proves the design: the noise is estimated
-    on the MIP's design."""
+def test_with_the_search_off_no_noise_is_reported():
+    """The noise stops a search: a design the MIP alone solved, with no search, carries none."""
     Y, idx = _panel(3, 10), np.arange(10)
-    monkeypatch.setattr(cover, "_NUMBA", False)
-    monkeypatch.setattr(columns, "FIRST_MIN", 10**9)
-    chosen, d = columns.solve_exact(idx, Y, 2, noise_block=4)
-    assert d["mip_solves"] == 1 and "second_search" not in d
-    pool = columns.score_columns(idx, Y, 2)
-    assert d["noise_se"] == noise.design_noise(pool, _rows(chosen, idx), Y, 4).se
     _, off = columns.solve_exact(idx, Y, 2, noise_block=4, search_node_limit=0)
-    assert "noise_se" not in off
+    assert off["search"] == "off" and off["mip_solves"] >= 1 and "noise_se" not in off
 
 
 def test_the_proof_from_the_first_mips_design_stops_at_its_noise(monkeypatch):

@@ -56,7 +56,7 @@ import cvxpy as cp
 import numpy as np
 
 from ...exceptions import MlsynthConfigError, MlsynthEstimationError
-from ..solvers.cover_bnb import _NUMBA as _COMPILED, solve_cover
+from ..solvers.cover_bnb import solve_cover
 from ..solvers.odd_cut import odd_cut_sets
 from .oddset import odd_sets
 
@@ -296,9 +296,7 @@ def solve_partition(
     :class:`MipInfeasibleError`.
 
     ``backend="auto"`` and ``"mlsynth"`` solve it with the library's branch and
-    bound (:func:`_solve_partition_mlsynth`), except that ``"auto"`` without
-    numba, where that solver would run as plain Python, takes ``highspy`` when
-    it is installed and cvxpy otherwise; ``"highspy"`` and ``"cvxpy"`` ask
+    bound (:func:`_solve_partition_mlsynth`); ``"highspy"`` and ``"cvxpy"`` ask
     for a reference solver (:func:`_solve_partition_highspy`,
     :func:`_solve_partition_cvxpy`). All state the identical exact-cover program
     and return the same optimum within the solver's tolerances. The diagnostics
@@ -317,9 +315,7 @@ def solve_partition(
         raise MlsynthConfigError(
             "mip_backend='highspy' needs the highspy package, which is not "
             "installed; use 'auto', 'mlsynth' or 'cvxpy'.")
-    use = backend
-    if backend == "auto":
-        use = "mlsynth" if _COMPILED else "highspy" if _highspy_available() else "cvxpy"
+    use = "mlsynth" if backend == "auto" else backend
     solve = {"mlsynth": _solve_partition_mlsynth, "highspy": _solve_partition_highspy,
              "cvxpy": _solve_partition_cvxpy}[use]
     out = solve(candidate_pairs, unit_indices, min_pairs, return_diagnostics,

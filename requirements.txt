@@ -1,6 +1,7 @@
 pandas>=2.0.0
 numpy>=1.24.0
 matplotlib>=3.7.0
+numba>=0.60  # compiles the library's solvers and kernels (mirrors pyproject)
 scipy>=1.10.0
 scikit-learn>=1.3.0
 threadpoolctl>=3.0.0  # one BLAS thread inside SYNDES's lift (#857)

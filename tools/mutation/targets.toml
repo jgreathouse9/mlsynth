@@ -13276,8 +13276,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-kernel-runs-without-a-gram-floor"
-  find = "    if lam is None or not fastfloor.AVAILABLE or len(groups) == 0:\n        return [_floor_row(M, lam, _group(T)) for T in groups]\n"
-  replace = "    if not fastfloor.AVAILABLE or len(groups) == 0:\n        return [_floor_row(M, lam, _group(T)) for T in groups]\n"
+  find = "    if lam is None or not FLOOR_KERNEL or len(groups) == 0:\n        return [_floor_row(M, lam, _group(T)) for T in groups]\n"
+  replace = "    if not FLOOR_KERNEL or len(groups) == 0:\n        return [_floor_row(M, lam, _group(T)) for T in groups]\n"
   models = "the kernel called on a panel with no Gram floor, where every floor is 0"
 
   [[target.mutant]]
@@ -14721,8 +14721,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-screened-kernel-runs-without-a-gram-floor"
-  find = "    if lam is None or not fastfloor.AVAILABLE or len(groups) == 0:\n        rows = _floor_chunk(M, lam, groups)\n"
-  replace = "    if not fastfloor.AVAILABLE or len(groups) == 0:\n        rows = _floor_chunk(M, lam, groups)\n"
+  find = "    if lam is None or not FLOOR_KERNEL or len(groups) == 0:\n        rows = _floor_chunk(M, lam, groups)\n"
+  replace = "    if not FLOOR_KERNEL or len(groups) == 0:\n        rows = _floor_chunk(M, lam, groups)\n"
   models = "the screened floors calling the kernel on a panel with no Gram floor, where every floor is 0"
 
   [[target.mutant]]
@@ -16748,7 +16748,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "dgelsy-is-linked-at-import"
   find = "_linked = []\n"
-  replace = "_linked = []\n_llvm.add_symbol(_DGELSY, get_cython_function_address(\"scipy.linalg.cython_lapack\", \"dgelsy\")) if AVAILABLE else None\n"
+  replace = "_linked = []\n_llvm.add_symbol(_DGELSY, get_cython_function_address(\"scipy.linalg.cython_lapack\", \"dgelsy\"))\n"
   models = "the LLVM symbol registered when the module is imported, process-wide state changed by an import, which the benchmark selector's importer rule assumes a library module never does"
 
   [[target.mutant]]
@@ -16795,15 +16795,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-linear-term-reaches-the-kernel"
-  find = "    if (not AVAILABLE or linear is not None or "
-  replace = "    if (not AVAILABLE or "
+  find = "    if (not KERNEL or linear is not None or "
+  replace = "    if (not KERNEL or "
   models = "a call with a linear term solved by the kernel, which has none, so the penalized program is solved as the plain one"
 
   [[target.mutant]]
-  id = "without-numba-the-kernel-is-called"
-  find = "    if (not AVAILABLE or linear is not None or "
+  id = "the-switch-off-still-runs-the-kernel"
+  find = "    if (not KERNEL or linear is not None or "
   replace = "    if (linear is not None or "
-  models = "the kernel called where numba is missing, where it is the interpreted loop and dgelsy is not bound"
+  models = "KERNEL off still running the compiled loop, so the library form the tests hold the kernel's bits to is the kernel compared with itself"
 
   [[target.mutant]]
   id = "a-cold-large-pool-is-not-seeded"
@@ -17157,15 +17157,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-kernel-is-never-run"
-  find = "    run = fastpent.search if (PENTAGON_KERNEL and fastpent.AVAILABLE) else _pentagon_search\n"
+  find = "    run = fastpent.search if PENTAGON_KERNEL else _pentagon_search\n"
   replace = "    run = _pentagon_search\n"
-  models = "PENTAGON_KERNEL accepted and ignored: the separation stays in Python with numba installed"
+  models = "PENTAGON_KERNEL accepted and ignored: the separation stays in Python"
 
   [[target.mutant]]
-  id = "the-kernel-is-run-without-numba"
-  find = "    run = fastpent.search if (PENTAGON_KERNEL and fastpent.AVAILABLE) else _pentagon_search\n"
+  id = "the-kernel-is-run-with-the-switch-off"
+  find = "    run = fastpent.search if PENTAGON_KERNEL else _pentagon_search\n"
   replace = "    run = fastpent.search\n"
-  models = "the kernel is called with the switch off or numba missing, where it is the uncompiled stub"
+  models = "the kernel is called with the switch off, so the Python search the tests hold it to never runs"
 
   [[target.mutant]]
   id = "the-starts-come-from-another-seed"
@@ -17253,15 +17253,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-pricing-kernel-is-never-run"
-  find = "    if PRICE_KERNEL and fastprice.AVAILABLE:\n"
+  find = "    if PRICE_KERNEL:\n"
   replace = "    if False:\n"
-  models = "PRICE_KERNEL accepted and ignored: pricing stays in Python with numba installed"
+  models = "PRICE_KERNEL accepted and ignored: pricing stays in Python"
 
   [[target.mutant]]
-  id = "the-pricing-kernel-is-run-without-numba"
-  find = "    if PRICE_KERNEL and fastprice.AVAILABLE:\n"
+  id = "the-pricing-kernel-is-run-with-the-switch-off"
+  find = "    if PRICE_KERNEL:\n"
   replace = "    if True:\n"
-  models = "the kernel is called with the switch off or numba missing, where it is the uncompiled stub"
+  models = "the kernel is called with the switch off, so the Python pass the tests hold it to never runs"
 
   [[target.mutant]]
   id = "the-kernel-designs-are-not-counted"
@@ -18991,8 +18991,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-backend-asked-for-ignored"
-  find = "    use = backend\n    if backend == \"auto\":\n"
-  replace = "    use = backend\n    if backend:\n"
+  find = "    use = \"mlsynth\" if backend == \"auto\" else backend\n"
+  replace = "    use = \"mlsynth\"\n"
   models = "a named backend still solved by the library's own solver, so a comparison against a reference compares it with itself"
 
   [[target.mutant]]
@@ -20653,9 +20653,9 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "auto-keeps-the-reference-solver"
-  find = "        use = \"mlsynth\" if _COMPILED else"
-  replace = "        use = \"mlsynth\" if not _COMPILED else"
-  models = "the default left on HiGHS where the compiled solver is available, and moved to plain Python where it is not"
+  find = "    use = \"mlsynth\" if backend == \"auto\" else backend\n"
+  replace = "    use = (\"highspy\" if _highspy_available() else \"cvxpy\") if backend == \"auto\" else backend\n"
+  models = "the default left on the reference solvers, HiGHS where installed and cvxpy otherwise"
 
   [[target.mutant]]
   id = "the-units-are-read-as-positions"
@@ -21025,15 +21025,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-cut-row-empty"
-  find = "A_ub=-np.ones((1, cols.size)), b_ub=[-float(k)],"
-  replace = "A_ub=-np.ones((1, cols.size)), b_ub=[0.0],"
-  models = "the cardinality row stated with right-hand side 0, so the LP has no cut"
-
-  [[target.mutant]]
-  id = "cut-dual-sign"
-  find = "    return (np.asarray(res.eqlin.marginals, dtype=float), -float(res.ineqlin.marginals[0]), float(res.fun),\n"
-  replace = "    return (np.asarray(res.eqlin.marginals, dtype=float), float(res.ineqlin.marginals[0]), float(res.fun),\n"
-  models = "scipy's marginal of the <= row taken as the dual of the >= row without its sign"
+  find = "    lp = CoverLP(n, float(k), pool.members.shape[1], verbose=bool(verbose), name=\"root LP\")\n"
+  replace = "    lp = CoverLP(n, 0.0, pool.members.shape[1], verbose=bool(verbose), name=\"root LP\")\n"
+  models = "the count row stated with right-hand side 0, so the LP has no cut"
 
 [[target]]
 name = "pangeo-columns-solve"
@@ -24624,9 +24618,9 @@ timeout = 1500.0
 
   [[target.mutant]]
   id = "auto-never-takes-the-kernel"
-  find = "    if engine == \"numba\" or (engine == \"auto\" and _NUMBA):"
-  replace = "    if engine == \"numba\":"
-  models = "engine='auto' running the NumPy reference even with numba installed"
+  find = "    if engine != \"numpy\":\n        return _solve_compiled("
+  replace = "    if engine == \"numba\":\n        return _solve_compiled("
+  models = "engine='auto' running the NumPy reference"
 
   [[target.mutant]]
   id = "kernel-the-basis-inverse-stays-in-fortran-order"
@@ -27984,12 +27978,6 @@ timeout = 900.0
   models = "the root LP over the seed groups only, its duals far from optimal and its bound weak"
 
   [[target.mutant]]
-  id = "the-master-lists-its-groups-in-tuple-order"
-  find = "        listed = _in_pool_order(rows)"
-  replace = "        listed = sorted(rows)"
-  models = "the streamed master LP given its groups in tuple order, not the stored pool's: on a master whose duals are not unique the solver returns other duals, and column generation takes other rounds than the stored root"
-
-  [[target.mutant]]
   id = "the-pool-order-is-tuple-order"
   find = "    return sorted(rows, key=lambda g: (len(g), g))"
   replace = "    return sorted(rows)"
@@ -28003,14 +27991,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "past-the-limit-the-strata-are-the-design"
-  find = "streaming = too_many and certify_past_column_limit and _cover._NUMBA"
-  replace = "streaming = False"
+  find = "streaming = too_many and certify_past_column_limit\n"
+  replace = "streaming = False\n"
   models = "certify_past_column_limit accepted and documented but the streamed search never run"
 
   [[target.mutant]]
   id = "the-switch-is-ignored"
-  find = "streaming = too_many and certify_past_column_limit and _cover._NUMBA"
-  replace = "streaming = too_many and _cover._NUMBA"
+  find = "streaming = too_many and certify_past_column_limit\n"
+  replace = "streaming = too_many\n"
   models = "certify_past_column_limit=False still running the streamed search"
 
 [[target]]
@@ -29902,18 +29890,6 @@ timeout = 900.0
   find = "        if noise_block is not None and \"noise_se\" not in info:\n            stop("
   replace = "        if False:\n            stop("
   models = "a design the quick search proved reported without its noise"
-
-  [[target.mutant]]
-  id = "the-first-mips-design-reports-no-noise"
-  find = "    if noise_block is not None and info[\"search\"] != \"off\" and \"noise_se\" not in info:"
-  replace = "    if False:"
-  models = "a design the first MIP proved reported without its noise"
-
-  [[target.mutant]]
-  id = "a-named-backend-reports-noise"
-  find = "    if noise_block is not None and info[\"search\"] != \"off\" and \"noise_se\" not in info:"
-  replace = "    if noise_block is not None and \"noise_se\" not in info:"
-  models = "a MIP backend with no search reporting a noise gap no search closed"
 
   [[target.mutant]]
   id = "a-short-window-is-scored-first"
@@ -34730,16 +34706,10 @@ timeout = 900.0
   models = "the loop finding a unit with no bit and the masks returned without it"
 
   [[target.mutant]]
-  id = "the-numpy-form-runs-with-numba"
-  find = "    if not _NUMBA:\n        return _group_masks_numpy(members, words)\n"
-  replace = "    if True:\n        return _group_masks_numpy(members, words)\n"
+  id = "the-numpy-form-builds-the-masks"
+  find = "    out, bad = _group_masks_kernel(np.ascontiguousarray(members, dtype=np.int64), words)\n"
+  replace = "    out, bad = _group_masks_numpy(members, words), -1\n"
   models = "the compiled loop defined and never used, every search paying the numpy build"
-
-  [[target.mutant]]
-  id = "the-loop-runs-as-python"
-  find = "    if not _NUMBA:\n        return _group_masks_numpy(members, words)\n"
-  replace = "    if False:\n        return _group_masks_numpy(members, words)\n"
-  models = "without numba the stubbed loop run as Python, about 40 times slower than the numpy form"
 
   [[target.mutant]]
   id = "the-numpy-form-accepts-a-unit-past-the-words"
@@ -35853,20 +35823,6 @@ timeout = 300.0
   find = "    if tie == 0.0 and c == n:"
   replace = "    if tie == 0.0:"
   models = "a sample holding a zero sent to the exact law of the nonzero differences, where scipy enumerates the sign flips up to 13 and uses the normal approximation past them"
-
-  [[target.mutant]]
-  id = "numba-imported-unguarded"
-  find = '''try:
-    from numba import njit
-except ImportError:  # pragma: no cover - the suite runs with numba installed; its absence is tested in a subprocess
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
-'''
-  replace = '''from numba import njit
-'''
-  models = "numba imported without a fallback, so an install without the optional fast extra, and the docs build, cannot import Trimmed Match"
 
 [[target]]
 name = "pangeo-pair-exclusion"
@@ -37041,22 +36997,10 @@ timeout = 300.0
   models = "every LP solved a second time with presolve off, doubling the column generation's LP time"
 
   [[target.mutant]]
-  id = "master-bypasses-the-retry"
-  find = "    res = _linprog(cost[cols], A_eq=A"
-  replace = "    res = linprog(cost[cols], A_eq=A"
-  models = "the root master left on plain linprog, the call the study's node 21 died in"
-
-  [[target.mutant]]
   id = "clique-lp-bypasses-the-retry"
   find = "    res = _linprog(pool.cost[cols] * scale, A_eq=A"
   replace = "    res = linprog(pool.cost[cols] * scale, A_eq=A"
   models = "the clique LP left on plain linprog, so a presolve failure drops its bound"
-
-  [[target.mutant]]
-  id = "failed-master-returns-garbage"
-  find = "    if res.status != 0:  # the seed design is in every master"
-  replace = "    if False:  # the seed design is in every master"
-  models = "a master that failed twice returned as if solved"
 
 [[target]]
 name = "supergeo-covariate-paths-start"
@@ -38083,12 +38027,6 @@ timeout = 900.0
   models = "the numpy pass's sort made unstable, so it no longer breaks ties by row as the loop it replaced did"
 
   [[target.mutant]]
-  id = "the-batch-takes-every-entering-group"
-  find = "in_pool, -tol, BATCH_PER_UNIT * n)\n"
-  replace = "in_pool, -tol, len(pool))\n"
-  models = "every entering group added in one round, which changes the masters, the duals and the rounds"
-
-  [[target.mutant]]
   id = "the-magnitude-misses-sigma"
   find = "        mg = abs(lo[j]) + sigma\n"
   replace = "        mg = abs(lo[j])\n"
@@ -38878,7 +38816,7 @@ timeout = 600.0
   id = "the-numpy-diagonal-step-is-unweighted"
   find = "        new_on = np.minimum(np.minimum(on + 2.0 * d, above + d), new_below + d)\n"
   replace = "        new_on = np.minimum(np.minimum(on + d, above + d), new_below + d)\n"
-  models = "the symmetric1 step pattern in the numpy fallback, which runs wherever numba is absent"
+  models = "the symmetric1 step pattern in the numpy form, the reference the tests hold the compiled kernel to"
 
 [[target]]
 name = "geox-dtw-blend"
@@ -39064,8 +39002,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "return-info-to-the-library"
-  find = "    if (not AVAILABLE or linear is not None or max_iter is not None or not accelerate\n"
-  replace = "    if (not AVAILABLE or return_info or linear is not None or max_iter is not None or not accelerate\n"
+  find = "    if (not KERNEL or linear is not None or max_iter is not None or not accelerate\n"
+  replace = "    if (not KERNEL or return_info or linear is not None or max_iter is not None or not accelerate\n"
   models = "calls that ask for the verdict handed to the library, so ridge_augment's simplex_qp never reaches the compiled loop"
 
 [[target]]
@@ -39219,22 +39157,10 @@ timeout = 900.0
   models = "the gate's k_side decision reported while the proof runs over every survivor, so the arms the root duals close get no smaller tree"
 
   [[target.mutant]]
-  id = "the-tail-lp-asks-for-k-groups"
-  find = "                   b_ub=[-(k + 1.0)], bounds=[(0.0, 1.0)] * cols.size + [(0.0, k + 1.0)], method=\"highs\")\n"
-  replace = "                   b_ub=[-float(k)], bounds=[(0.0, 1.0)] * cols.size + [(0.0, k + 1.0)], method=\"highs\")\n"
-  models = "the k + 1 side's LP solved with the k side's count row, so its bound is at most the root's and it closes nothing"
-
-  [[target.mutant]]
   id = "the-tail-bound-counts-k-groups"
   find = "    duals, L = _bound_from(pool, cols, units, k + 1, [], pi, sigma, np.zeros(0), restrict=True)\n    return L, duals.reduced_costs\n"
   replace = "    duals, L = _bound_from(pool, cols, units, k, [], pi, sigma, np.zeros(0), restrict=True)\n    return L, duals.reduced_costs\n"
   models = "the k + 1 side's Lagrangian bound taken with the count k, one sigma short, so the elastic LP's certificate (sigma = M) falls under the cutoff it should pass"
-
-  [[target.mutant]]
-  id = "the-slack-is-fixed-at-zero"
-  find = "bounds=[(0.0, 1.0)] * cols.size + [(0.0, k + 1.0)], method=\"highs\")\n"
-  replace = "bounds=[(0.0, 1.0)] * cols.size + [(0.0, 0.0)], method=\"highs\")\n"
-  models = "the plain LP back in place of the elastic one: where no fractional cover has k + 1 groups it has no point, and the side goes to its tree at the root's duals (113 nodes on GeoLift window 6)"
 
   [[target.mutant]]
   id = "the-slack-is-free"
@@ -39253,12 +39179,6 @@ timeout = 900.0
   find = "    if not 0 < a < _PRICE_TOP:\n        return 1.0\n"
   replace = "    if not 0 < a < _PRICE_TOP:\n        return 0.0\n"
   models = "a zero or out-of-range cutoff pricing the slack at zero, a free slack that leaves the count row inert"
-
-  [[target.mutant]]
-  id = "the-tail-sigma-takes-the-wrong-sign"
-  find = "    sigma = max(-float(res.ineqlin.marginals[0]) / scale, 0.0)\n    duals, L = _bound_from(pool, cols, units, k + 1,"
-  replace = "    sigma = max(float(res.ineqlin.marginals[0]) / scale, 0.0)\n    duals, L = _bound_from(pool, cols, units, k + 1,"
-  models = "the count row's dual read with HiGHS's sign for a <= row, so sigma is clipped to zero and the k + 1 side's bound loses the count"
 
   [[target.mutant]]
   id = "the-gate-reads-every-survivor"
@@ -40480,8 +40400,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-lowest-set-bit-is-the-highest"
-  find = "            return builder.cttz(args[0], _ir.Constant(_ir.IntType(1), 1))\n"
-  replace = "            return builder.ctlz(args[0], _ir.Constant(_ir.IntType(1), 1))\n"
+  find = "        return builder.cttz(args[0], _ir.Constant(_ir.IntType(1), 1))\n"
+  replace = "        return builder.ctlz(args[0], _ir.Constant(_ir.IntType(1), 1))\n"
   models = "the count of leading zeros in place of trailing zeros, so the walk over a parity word reads the cut 63 - c for cut c and subtracts the wrong duals"
 
   [[target.mutant]]
@@ -40576,15 +40496,15 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-engine-master-is-never-chosen"
-  find = "    if MASTER == \"cover\" and columns._NUMBA:\n"
-  replace = "    if MASTER == \"cover\" and not columns._NUMBA:\n"
-  models = "the cut LP left on scipy's master with numba installed, each solve from nothing, and the engine run as plain Python without it"
+  find = "    if MASTER == \"cover\":\n"
+  replace = "    if MASTER != \"cover\":\n"
+  models = "the cut LP left on scipy's master by default, each solve from nothing"
 
   [[target.mutant]]
-  id = "the-engine-master-runs-without-numba"
-  find = "    if MASTER == \"cover\" and columns._NUMBA:\n"
-  replace = "    if MASTER == \"cover\":\n"
-  models = "the engine chosen where it is not compiled, so without numba the cut LP's simplex runs as plain Python"
+  id = "the-reference-master-cannot-be-chosen"
+  find = "    if MASTER == \"cover\":\n"
+  replace = "    if True:\n"
+  models = "MASTER = 'linprog' accepted and ignored: the reference master the tests hold the engine's to is the engine itself"
 
   [[target.mutant]]
   id = "the-master-is-not-told-of-verbose"
@@ -40822,50 +40742,50 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-root-lp-is-rebuilt-every-round"
-  find = "            lp.add_columns(pool.members[entering], cost[entering])\n"
-  replace = "            lp = CoverLP(n, float(k), pool.members.shape[1], verbose=bool(verbose), name=\"root LP\")\n            lp.add_columns(pool.members[order], cost[order])\n"
+  find = "        lp.add_columns(pool.members[entering], cost[entering])\n"
+  replace = "        lp = CoverLP(n, float(k), pool.members.shape[1], verbose=bool(verbose), name=\"root LP\")\n        lp.add_columns(pool.members[order], cost[order])\n"
   models = "a new LP every round, solved from the slack basis over every column so far: the reference's cost, which the one LP removes (invariant 12)"
 
   [[target.mutant]]
   id = "every-round-adds-the-columns-the-lp-holds"
-  find = "            lp.add_columns(pool.members[entering], cost[entering])\n"
-  replace = "            lp.add_columns(pool.members[order], cost[order])\n"
+  find = "        lp.add_columns(pool.members[entering], cost[entering])\n"
+  replace = "        lp.add_columns(pool.members[order], cost[order])\n"
   models = "a round that adds every column so far, not its entering batch: the LP holds each early column once a round, and its point no longer lines up with the pool rows"
 
   [[target.mutant]]
   id = "the-lp-is-solved-at-unscaled-costs"
-  find = "            lp.add_columns(pool.members[entering], cost[entering])\n"
-  replace = "            lp.add_columns(pool.members[entering], pool.cost[entering])\n"
+  find = "        lp.add_columns(pool.members[entering], cost[entering])\n"
+  replace = "        lp.add_columns(pool.members[entering], pool.cost[entering])\n"
   models = "the LP solved at the pool's costs while the pricing and the returned value run at the scaled ones"
 
   [[target.mutant]]
   id = "a-root-lp-that-stops-short-is-returned"
-  find = "            if res.status != \"optimal\":\n                raise MlsynthEstimationError(f\"PANGEO: the root LP did not solve ({res.status}).\")\n"
-  replace = "            if False:\n                raise MlsynthEstimationError(f\"PANGEO: the root LP did not solve ({res.status}).\")\n"
+  find = "        if res.status != \"optimal\":\n            raise MlsynthEstimationError(f\"PANGEO: the root LP did not solve ({res.status}).\")\n"
+  replace = "        if False:\n            raise MlsynthEstimationError(f\"PANGEO: the root LP did not solve ({res.status}).\")\n"
   models = "an infeasible or unfinished LP's multipliers passed on as the root's, the bound of a problem that was never solved"
 
   [[target.mutant]]
   id = "the-error-does-not-name-the-status"
-  find = "raise MlsynthEstimationError(f\"PANGEO: the root LP did not solve ({res.status}).\")\n            pi, sigma, value, x = res.pi, res.sigma, res.objective, res.x\n        rounds += 1\n        entering, _ = _price("
-  replace = "raise MlsynthEstimationError(\"PANGEO: the root LP did not solve.\")\n            pi, sigma, value, x = res.pi, res.sigma, res.objective, res.x\n        rounds += 1\n        entering, _ = _price("
+  find = "raise MlsynthEstimationError(f\"PANGEO: the root LP did not solve ({res.status}).\")\n        pi, sigma, value, x = res.pi, res.sigma, res.objective, res.x\n        rounds += 1\n        entering, _ = _price("
+  replace = "raise MlsynthEstimationError(\"PANGEO: the root LP did not solve.\")\n        pi, sigma, value, x = res.pi, res.sigma, res.objective, res.x\n        rounds += 1\n        entering, _ = _price("
   models = "a failure that does not say whether the LP had no point or ran out of iterations"
 
   [[target.mutant]]
   id = "the-weights-are-left-in-entering-order"
-  find = "        cols, x = order[by_row], x[by_row]\n"
-  replace = "        cols, x = order[by_row], x\n"
+  find = "    cols, x = order[by_row], x[by_row]\n"
+  replace = "    cols, x = order[by_row], x\n"
   models = "the LP's weights, in the order the columns entered, paired with the pool rows in ascending order: each weight on another group"
 
   [[target.mutant]]
   id = "the-columns-are-left-in-entering-order"
-  find = "        cols, x = order[by_row], x[by_row]\n"
-  replace = "        cols, x = order, x\n"
+  find = "    cols, x = order[by_row], x[by_row]\n"
+  replace = "    cols, x = order, x\n"
   models = "master_columns in the order the groups entered, where the cut root and the stored master list them by pool row"
 
   [[target.mutant]]
   id = "verbose-does-not-reach-the-lp"
-  find = "verbose=bool(verbose), name=\"root LP\") if _NUMBA else None\n"
-  replace = "verbose=False, name=\"root LP\") if _NUMBA else None\n"
+  find = "verbose=bool(verbose), name=\"root LP\")\n"
+  replace = "verbose=False, name=\"root LP\")\n"
   models = "a verbose root that logs its rounds and none of the LP's iterations (invariant 10)"
 
   [[target.mutant]]
@@ -40893,12 +40813,6 @@ timeout = 900.0
   models = "solve_exact(verbose=True) that logs every stage but the root LP's iterations"
 
   [[target.mutant]]
-  id = "the-engine-runs-without-numba"
-  find = "verbose=bool(verbose), name=\"root LP\") if _NUMBA else None\n"
-  replace = "verbose=bool(verbose), name=\"root LP\")\n"
-  models = "the root solved by the engine as plain Python where numba is missing, minutes where the scipy master takes seconds"
-
-  [[target.mutant]]
   id = "the-count-row-asks-for-one-group-fewer"
   find = "    lp = CoverLP(n, float(k), pool.members.shape[1]"
   replace = "    lp = CoverLP(n, float(k - 1), pool.members.shape[1]"
@@ -40908,7 +40822,13 @@ timeout = 900.0
   id = "a-batch-is-not-marked-as-in-the-lp"
   find = "        entering = np.sort(entering)\n        in_pool[entering] = True\n"
   replace = "        entering = np.sort(entering)\n        in_pool[entering[:-1]] = True\n"
-  models = "a group added to the LP and left out of the list of its columns: the round's line reports one group fewer than the LP holds, and without numba the master never holds the group, so it prices again every round and the generation does not end"
+  models = "a group added to the LP and left out of the list of its columns: the round's line reports one group fewer than the LP holds, and the group prices again and is added twice"
+
+  [[target.mutant]]
+  id = "the-batch-takes-every-entering-group"
+  find = "in_pool, -tol, BATCH_PER_UNIT * n)\n"
+  replace = "in_pool, -tol, len(pool))\n"
+  models = "every entering group added in one round, which changes the LP's columns, the duals and the rounds. The test that held it in pangeo-root-pricing solved its masters with scipy, the root LP's form without numba; the batch is now checked at the engine's multipliers, in test_pangeo_root_engine"
 
 [[target]]
 name = "pangeo-streamed-root-own-lp"
@@ -40918,44 +40838,38 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-streamed-lp-is-rebuilt-every-round"
-  find = "            lp.add_columns(_padded(batch, scorer.width), cost * scale)\n            listed += batch\n"
-  replace = "            listed += batch\n            lp = CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n            lp.add_columns(_padded(listed, scorer.width), scorer.score(listed)[0] * scale)\n"
+  find = "        lp.add_columns(_padded(batch, scorer.width), cost * scale)\n        listed += batch\n"
+  replace = "        listed += batch\n        lp = CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n        lp.add_columns(_padded(listed, scorer.width), scorer.score(listed)[0] * scale)\n"
   models = "a new LP every round over every group listed so far, each scored again: the reference's cost (invariant 12)"
 
   [[target.mutant]]
   id = "the-listed-groups-are-scored-again"
-  find = "            batch = _in_pool_order(new)\n            cost, _, _ = scorer.score(batch)\n"
-  replace = "            batch = _in_pool_order(new)\n            scorer.score(listed)\n            cost, _, _ = scorer.score(batch)\n"
+  find = "        batch = _in_pool_order(new)\n        cost, _, _ = scorer.score(batch)\n"
+  replace = "        batch = _in_pool_order(new)\n        scorer.score(listed)\n        cost, _, _ = scorer.score(batch)\n"
   models = "every group of the LP scored again each round, the cost the streamed path exists to avoid (invariant 12)"
 
   [[target.mutant]]
   id = "the-streamed-lp-is-solved-at-unscaled-costs"
-  find = "            lp.add_columns(_padded(batch, scorer.width), cost * scale)\n"
-  replace = "            lp.add_columns(_padded(batch, scorer.width), cost)\n"
+  find = "        lp.add_columns(_padded(batch, scorer.width), cost * scale)\n"
+  replace = "        lp.add_columns(_padded(batch, scorer.width), cost)\n"
   models = "the streamed LP solved at the scorer's costs while the pricing and the returned value run at the scaled ones"
 
   [[target.mutant]]
   id = "a-streamed-lp-that-stops-short-is-returned"
-  find = "            if res.status != \"optimal\":\n"
-  replace = "            if False:\n"
+  find = "        if res.status != \"optimal\":\n"
+  replace = "        if False:\n"
   models = "an infeasible or unfinished streamed LP's multipliers passed on as the root's"
 
   [[target.mutant]]
   id = "streamed-verbose-does-not-reach-the-lp"
-  find = "    lp = (CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n          if columns._NUMBA else None)\n"
-  replace = "    lp = (CoverLP(n, float(k), scorer.width, verbose=False, name=\"streamed root LP\")\n          if columns._NUMBA else None)\n"
+  find = "    lp = CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n"
+  replace = "    lp = CoverLP(n, float(k), scorer.width, verbose=False, name=\"streamed root LP\")\n"
   models = "a verbose streamed root that logs its rounds and none of the LP's iterations (invariant 10)"
 
   [[target.mutant]]
-  id = "the-streamed-engine-runs-without-numba"
-  find = "    lp = (CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n          if columns._NUMBA else None)\n"
-  replace = "    lp = (CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n          if True else None)\n"
-  models = "the streamed root solved by the engine as plain Python where numba is missing"
-
-  [[target.mutant]]
   id = "the-streamed-count-row-asks-for-one-group-fewer"
-  find = "    lp = (CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n"
-  replace = "    lp = (CoverLP(n, float(k - 1), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n"
+  find = "    lp = CoverLP(n, float(k), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n"
+  replace = "    lp = CoverLP(n, float(k - 1), scorer.width, verbose=bool(verbose), name=\"streamed root LP\")\n"
   models = "the streamed LP of k - 1 groups, a bound for another problem wherever the count row binds"
 
   [[target.mutant]]
@@ -41092,80 +41006,80 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-tail-count-row-asks-for-k-groups"
-  find = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
-  replace = "        lp = CoverLP(n, k + 0.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  find = "    lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  replace = "    lp = CoverLP(n, k + 0.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
   models = "the tail LP with the count row at k, the LP of the other side of the split: its bound is no bound on designs of k + 1 groups priced with the slack"
 
   [[target.mutant]]
   id = "the-tail-slack-cannot-move"
-  find = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
-  replace = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[0.0])\n"
+  find = "    lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
+  replace = "    lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[0.0])\n"
   models = "the elastic slack bounded at zero: the LP is the hard count row again, infeasible where no fractional cover has k + 1 groups, and the side falls back to the tree"
 
   [[target.mutant]]
   id = "the-tail-slack-is-bounded-like-a-group"
-  find = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
-  replace = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[1.0])\n"
+  find = "    lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
+  replace = "    lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[1.0])\n"
   models = "the slack bounded at one like a group, where the program lets it stand in for all k + 1 groups"
 
   [[target.mutant]]
   id = "the-tail-slack-is-free-of-charge"
-  find = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
-  replace = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * 0.0, upper=[k + 1.0])\n"
+  find = "    lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
+  replace = "    lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * 0.0, upper=[k + 1.0])\n"
   models = "the slack at no cost: the count row is met for nothing and the LP is the LP without it"
 
   [[target.mutant]]
   id = "the-tail-slack-price-is-left-unscaled"
-  find = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
-  replace = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:], upper=[k + 1.0])\n"
+  find = "    lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
+  replace = "    lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:], upper=[k + 1.0])\n"
   models = "the slack priced in the costs' own units beside groups priced in scaled units: another LP wherever the scale is not one"
 
   [[target.mutant]]
   id = "the-tail-slack-covers-market-zero"
-  find = "        lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
-  replace = "        lp.add_columns(np.full((1, rows.shape[1]), 0, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
+  find = "    lp.add_columns(np.full((1, rows.shape[1]), -1, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
+  replace = "    lp.add_columns(np.full((1, rows.shape[1]), 0, dtype=np.int64), cost[-1:] * scale, upper=[k + 1.0])\n"
   models = "the slack entered as a column of market 0 instead of a column of no market"
 
   [[target.mutant]]
   id = "the-tail-group-costs-are-left-unscaled"
-  find = "        lp.add_columns(rows, cost[:-1] * scale)\n"
-  replace = "        lp.add_columns(rows, cost[:-1])\n"
+  find = "    lp.add_columns(rows, cost[:-1] * scale)\n"
+  replace = "    lp.add_columns(rows, cost[:-1])\n"
   models = "the tail's groups priced unscaled while its multipliers are divided by the scale: multipliers of another LP"
 
   [[target.mutant]]
   id = "a-tail-lp-without-an-optimum-is-used"
-  find = "        if got.status != \"optimal\":\n            return None\n        pi, sigma = got.pi / scale"
-  replace = "        if False:\n            return None\n        pi, sigma = got.pi / scale"
+  find = "    if got.status != \"optimal\":\n        return None\n    pi, sigma = got.pi / scale"
+  replace = "    if False:\n        return None\n    pi, sigma = got.pi / scale"
   models = "an infeasible or unfinished tail LP read as solved: its multipliers are no optimum's"
 
   [[target.mutant]]
   id = "the-tail-cover-multipliers-are-left-scaled"
-  find = "        pi, sigma = got.pi / scale, float(got.sigma) / scale\n"
-  replace = "        pi, sigma = got.pi, float(got.sigma) / scale\n"
+  find = "    pi, sigma = got.pi / scale, float(got.sigma) / scale\n"
+  replace = "    pi, sigma = got.pi, float(got.sigma) / scale\n"
   models = "the tail's cover multipliers left in the scaled LP's units"
 
   [[target.mutant]]
   id = "the-tail-count-multiplier-is-left-scaled"
-  find = "        pi, sigma = got.pi / scale, float(got.sigma) / scale\n"
-  replace = "        pi, sigma = got.pi / scale, float(got.sigma)\n"
+  find = "    pi, sigma = got.pi / scale, float(got.sigma) / scale\n"
+  replace = "    pi, sigma = got.pi / scale, float(got.sigma)\n"
   models = "the tail's count multiplier left in the scaled LP's units"
 
   [[target.mutant]]
   id = "the-tail-lp-is-never-logged"
-  find = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
-  replace = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=False, name=\"tail LP\")\n"
+  find = "    lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  replace = "    lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=False, name=\"tail LP\")\n"
   models = "a verbose solve whose tail LP writes no iteration line"
 
   [[target.mutant]]
   id = "the-tail-lp-is-always-logged"
-  find = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
-  replace = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=True, name=\"tail LP\")\n"
+  find = "    lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  replace = "    lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=True, name=\"tail LP\")\n"
   models = "a silent solve whose tail LP writes its iteration lines"
 
   [[target.mutant]]
   id = "the-tail-lp-logs-under-another-name"
-  find = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
-  replace = "        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"cover LP\")\n"
+  find = "    lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
+  replace = "    lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"cover LP\")\n"
   models = "the tail LP's lines under the engine's default name, which no reader of the log can tell from another LP's"
 
   [[target.mutant]]
@@ -41173,18 +41087,6 @@ timeout = 900.0
   find = "    if not isinstance(verbose, (bool, np.bool_)):\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    n = int(pool.unit_indices.size)\n    units = np.arange(n)\n"
   replace = "    if False:\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    n = int(pool.unit_indices.size)\n    units = np.arange(n)\n"
   models = "a verbose that is no bool accepted by the tail LP and read by its truth value"
-
-  [[target.mutant]]
-  id = "the-tail-rebuilds-with-scipy"
-  find = "    if _NUMBA:\n        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
-  replace = "    if False:\n        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
-  models = "the tail LP sent to scipy with numba present, the cold solve the engine replaced"
-
-  [[target.mutant]]
-  id = "the-tail-runs-the-engine-without-numba"
-  find = "    if _NUMBA:\n        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
-  replace = "    if True:\n        lp = CoverLP(n, k + 1.0, int(rows.shape[1]), verbose=bool(verbose), name=\"tail LP\")\n"
-  models = "the engine run as plain Python where numba is absent"
 
   [[target.mutant]]
   id = "the-split-gives-the-tail-lp-no-verbose"
@@ -41206,68 +41108,68 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-clique-row-allows-two-groups"
-  find = "            lp.add_rows(coef, np.full(len(new), -np.inf), np.ones(len(new)))\n"
-  replace = "            lp.add_rows(coef, np.full(len(new), -np.inf), np.full(len(new), 2.0))\n"
+  find = "        lp.add_rows(coef, np.full(len(new), -np.inf), np.ones(len(new)))\n"
+  replace = "        lp.add_rows(coef, np.full(len(new), -np.inf), np.full(len(new), 2.0))\n"
   models = "a clique row with bound two: no clique cuts off the point it was separated from"
 
   [[target.mutant]]
   id = "a-clique-row-is-an-equation"
-  find = "            lp.add_rows(coef, np.full(len(new), -np.inf), np.ones(len(new)))\n"
-  replace = "            lp.add_rows(coef, np.full(len(new), 1.0), np.ones(len(new)))\n"
+  find = "        lp.add_rows(coef, np.full(len(new), -np.inf), np.ones(len(new)))\n"
+  replace = "        lp.add_rows(coef, np.full(len(new), 1.0), np.ones(len(new)))\n"
   models = "a clique row as an equation: exactly one of the clique's groups, which cuts off designs that take none"
 
   [[target.mutant]]
   id = "the-round-cliques-are-not-added"
-  find = "            lp.add_rows(coef, np.full(len(new), -np.inf), np.ones(len(new)))\n"
-  replace = "            coef.sum()\n"
+  find = "        lp.add_rows(coef, np.full(len(new), -np.inf), np.ones(len(new)))\n"
+  replace = "        coef.sum()\n"
   models = "a round's cliques found and left out of the LP: the next round solves the same LP"
 
   [[target.mutant]]
   id = "a-clique-row-is-indexed-by-pool-row"
-  find = "                coef[i, K] = 1.0\n"
-  replace = "                coef[i, keep[K]] = 1.0\n"
+  find = "            coef[i, K] = 1.0\n"
+  replace = "            coef[i, keep[K]] = 1.0\n"
   models = "a clique's row written at the groups' pool rows where the LP's columns are the kept groups in order"
 
   [[target.mutant]]
   id = "a-clique-row-holds-one-group"
-  find = "                coef[i, K] = 1.0\n"
-  replace = "                coef[i, K[:1]] = 1.0\n"
+  find = "            coef[i, K] = 1.0\n"
+  replace = "            coef[i, K[:1]] = 1.0\n"
   models = "a clique row holding the clique's first group alone, the bound x <= 1 the LP already has"
 
   [[target.mutant]]
   id = "the-clique-lp-has-no-count-row"
-  find = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
-  replace = "        lp = CoverLP(n, 0.0, int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  find = "    lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  replace = "    lp = CoverLP(n, 0.0, int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
   models = "the clique rounds' LP without the count row, another LP wherever that row binds"
 
   [[target.mutant]]
   id = "the-clique-costs-are-left-unscaled"
-  find = "        lp.add_columns(mem, pool.cost[keep] * scale)\n"
-  replace = "        lp.add_columns(mem, pool.cost[keep])\n"
+  find = "    lp.add_columns(mem, pool.cost[keep] * scale)\n"
+  replace = "    lp.add_columns(mem, pool.cost[keep])\n"
   models = "the clique LP at unscaled costs while its value is divided by the scale"
 
   [[target.mutant]]
   id = "a-clique-round-without-an-optimum-is-used"
-  find = "            x, value = (got.x, got.objective) if got.status == \"optimal\" else (None, None)\n"
-  replace = "            x, value = (got.x, got.objective) if True else (None, None)\n"
+  find = "        if got.status != \"optimal\":\n            break\n        x, value = got.x, got.objective\n"
+  replace = "        if False:\n            break\n        x, value = got.x, got.objective\n"
   models = "an infeasible or unfinished round read as solved, and cliques separated from a point that is no optimum"
 
   [[target.mutant]]
   id = "the-clique-lp-is-never-logged"
-  find = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
-  replace = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=False, name=\"clique LP\")\n"
+  find = "    lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  replace = "    lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=False, name=\"clique LP\")\n"
   models = "a verbose solve whose clique LP writes no iteration line"
 
   [[target.mutant]]
   id = "the-clique-lp-is-always-logged"
-  find = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
-  replace = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=True, name=\"clique LP\")\n"
+  find = "    lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  replace = "    lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=True, name=\"clique LP\")\n"
   models = "a silent solve whose clique LP writes its iteration lines"
 
   [[target.mutant]]
   id = "the-clique-lp-logs-under-another-name"
-  find = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
-  replace = "        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"cover LP\")\n"
+  find = "    lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
+  replace = "    lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"cover LP\")\n"
   models = "the clique LP's lines under the engine's default name"
 
   [[target.mutant]]
@@ -41305,18 +41207,6 @@ timeout = 900.0
   find = "    if not isinstance(verbose, (bool, np.bool_)):\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    rounds = CLIQUE_ROUNDS if rounds is None else int(rounds)\n"
   replace = "    if False:\n        raise MlsynthConfigError(f\"verbose must be True or False; got {verbose!r}.\")\n    rounds = CLIQUE_ROUNDS if rounds is None else int(rounds)\n"
   models = "a verbose that is no bool accepted by the clique rounds and read by its truth value"
-
-  [[target.mutant]]
-  id = "the-clique-rounds-rebuild-with-scipy"
-  find = "    if _NUMBA:\n        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
-  replace = "    if False:\n        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
-  models = "the clique rounds' LP rebuilt and solved from nothing by scipy every round with numba present"
-
-  [[target.mutant]]
-  id = "the-clique-rounds-run-the-engine-without-numba"
-  find = "    if _NUMBA:\n        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
-  replace = "    if True:\n        lp = CoverLP(n, float(k), int(mem.shape[1]), verbose=bool(verbose), name=\"clique LP\")\n"
-  models = "the engine run as plain Python in the clique rounds where numba is absent"
 
   [[target.mutant]]
   id = "the-reoptimised-search-gives-the-rounds-no-verbose"
@@ -42554,3 +42444,117 @@ timeout = 900.0
   find = "                n + 1, ne, n, int(paths.sum())"
   replace = "                n + 1, k, n, int(paths.sum())"
   models = "the call's line giving the number of columns passed where it says edges: columns of no unit and columns at zero are counted as edges of the graph"
+
+[[target]]
+name = "numba-required-packaging"
+module-path = "pyproject.toml"
+test-command = "python -m pytest mlsynth/tests/test_numba_required.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "numba-dropped-from-the-core-dependencies"
+  find = "    \"numba>=0.60\",\n    \"scipy>=1.10.0\",\n"
+  replace = "    \"scipy>=1.10.0\",\n"
+  models = "numba left out of the core dependencies: pip install mlsynth gives a package that raises at import"
+
+  [[target.mutant]]
+  id = "numba-offered-again-as-an-extra"
+  find = "bayes = [\"numpyro\"]\n"
+  replace = "bayes = [\"numpyro\"]\nfast = [\"numba>=0.60\"]\n"
+  models = "the fast extra back, the option that said the library runs without numba"
+
+[[target]]
+name = "numba-required-requirements"
+module-path = "requirements.txt"
+test-command = "python -m pytest mlsynth/tests/test_numba_required.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "numba-dropped-from-the-ci-requirements"
+  find = "numba>=0.60  # compiles the library's solvers and kernels (mirrors pyproject)\n"
+  replace = "# numba>=0.60  compiles the library's solvers and kernels (mirrors pyproject)\n"
+  models = "the file CI installs from without numba: the suite's interpreter cannot import the package, or a workflow step installs it apart from the package's own list"
+
+[[target]]
+name = "numba-required-imports"
+module-path = "mlsynth/utils/pangeo_helpers/trimmed_sweep.py"
+test-command = "python -m pytest mlsynth/tests/test_numba_required.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-import-guard-is-back"
+  find = "from numba import njit\n"
+  replace = "try:\n    from numba import njit\nexcept ImportError:\n    def njit(*args, **kwargs):\n        if args and callable(args[0]):\n            return args[0]\n        return lambda f: f\n"
+  models = "the guard that made the second code path: a module that imports without numba and runs its compiled loops as plain Python"
+
+  [[target.mutant]]
+  id = "an-availability-flag-is-back"
+  find = "from numba import njit\n"
+  replace = "from numba import njit\n\n_NUMBA = True\n"
+  models = "a flag for whether numba is installed, for code to branch on"
+
+  [[target.mutant]]
+  id = "a-local-njit-is-back"
+  find = "from numba import njit\n"
+  replace = "from numba import njit as _njit\n\n\ndef njit(*args, **kwargs):\n    return _njit(*args, **kwargs)\n"
+  models = "a module defining its own njit, the stand-in under which every kernel once ran as Python"
+
+[[target]]
+name = "numba-required-sweep"
+module-path = "mlsynth/tests/test_numba_required.py"
+test-command = "python -m pytest mlsynth/tests/test_numba_required.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "a-from-import-is-not-seen"
+  find = "    return isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or \"\").split(\".\")[0] in COMPILED\n"
+  replace = "    return False\n"
+  models = "the sweep reading import numba and missing from numba import njit, the form every module uses"
+
+  [[target.mutant]]
+  id = "a-relative-import-is-read-as-numba"
+  find = "isinstance(node, ast.ImportFrom) and node.level == 0 and "
+  replace = "isinstance(node, ast.ImportFrom) and "
+  models = "a package's own module named numba read as the dependency"
+
+  [[target.mutant]]
+  id = "a-bare-except-is-not-a-guard"
+  find = "    if handler.type is None:\n        return True\n"
+  replace = "    if handler.type is None:\n        return False\n"
+  models = "an import under a bare except passed as unguarded"
+
+  [[target.mutant]]
+  id = "a-tuple-of-exceptions-is-not-a-guard"
+  find = "    kinds = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]\n"
+  replace = "    kinds = [handler.type]\n"
+  models = "except (ValueError, ImportError) passed as unguarded"
+
+  [[target.mutant]]
+  id = "except-exception-is-not-a-guard"
+  find = "CATCHES_IMPORT = (\"ImportError\", \"ModuleNotFoundError\", \"Exception\", \"BaseException\")\n"
+  replace = "CATCHES_IMPORT = (\"ImportError\", \"ModuleNotFoundError\")\n"
+  models = "an import under except Exception passed as unguarded"
+
+  [[target.mutant]]
+  id = "any-try-is-a-guard"
+  find = "        if isinstance(node, ast.Try) and any(_catches_import(h) for h in node.handlers):\n"
+  replace = "        if isinstance(node, ast.Try):\n"
+  models = "an import in a try with only a finally, or with handlers for other errors, reported as guarded"
+
+  [[target.mutant]]
+  id = "llvmlite-is-not-watched"
+  find = "COMPILED = (\"numba\", \"llvmlite\")\n"
+  replace = "COMPILED = (\"numba\",)\n"
+  models = "a guarded llvmlite import passed, the route by which oddset's intrinsic had a Python stand-in"
+
+  [[target.mutant]]
+  id = "a-nested-import-is-not-seen"
+  find = "                lines.update(sub.lineno for sub in ast.walk(stmt) if _is_compiled_import(sub))\n"
+  replace = "                lines.update(sub.lineno for sub in [stmt] if _is_compiled_import(sub))\n"
+  models = "an import inside an if or a with in the try's body missed"
+
+  [[target.mutant]]
+  id = "the-handlers-imports-are-reported"
+  find = "            for stmt in node.body:\n"
+  replace = "            for stmt in node.body + [s for h in node.handlers for s in h.body]:\n"
+  models = "an import in the handler reported as guarded, though no handler catches its failure"

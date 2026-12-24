@@ -29,7 +29,6 @@ from .parallelism import (
 )
 from .power import compute_pangeo_power
 from .setup import PangeoInputs
-from . import cover as _cover
 from . import strata as _strata
 from . import side_means as _side_means
 from . import streamed as _streamed
@@ -640,7 +639,7 @@ def run_pangeo(
         design and search the groups the root bound cannot exclude at its
         cost without storing the rest (:func:`.streamed.solve_streamed`):
         a design never worse than the strata's, with a certified gap (True,
-        default, with numba); False returns the strata's design uncertified.
+        default); False returns the strata's design uncertified.
     verbose : bool
         Log the exact path's progress (:func:`.columns.solve_exact`, each
         stratum's solve included) and the streamed solver's (:mod:`.streamed`).
@@ -879,7 +878,7 @@ def run_pangeo(
                     **work_limits)[0]
 
             X, halves = cost_rows()
-            streaming = too_many and certify_past_column_limit and _cover._NUMBA
+            streaming = too_many and certify_past_column_limit
             prepared, A = None, None
             if streaming:
                 _automatic_sizes(idx, max_supergeo_size, max_stratum_size, cell_min_pairs, where)

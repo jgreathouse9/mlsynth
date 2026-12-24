@@ -42,14 +42,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-
-try:
-    from numba import njit
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
+from numba import njit
 
 #: Compiled code is cached on disk only under this module name (see :mod:`.columns`).
 CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.trimmed_sweep"

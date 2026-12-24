@@ -19,7 +19,7 @@ from hypothesis import strategies as st
 
 from mlsynth.exceptions import MlsynthDataError
 
-from mlsynth.utils.tbr_helpers.design.exact import fastfloor, treatment
+from mlsynth.utils.tbr_helpers.design.exact import treatment
 from .brute import geo_panel
 from .brute import raw_panel
 from mlsynth.utils.tbr_helpers.design.exact.treatment import _drop_side, _screen_terms, _split, certify_treatment, group_level, level_doubles, relative_bar, relative_ceiling, square_sum, yy_bracket
@@ -187,7 +187,7 @@ def test_rows_with_no_bracket_certify_the_same_design(monkeypatch):
     """With no group bracketed, every floor's cap reads the exact y'y: the search is
     the same."""
     M = raw_panel(5)
-    monkeypatch.setattr(fastfloor, "AVAILABLE", False)
+    monkeypatch.setattr(treatment, "FLOOR_KERNEL", False)
     want = certify_treatment(M, 2, n_test=N_TEST, restarts=3, blank_periods=0)
     monkeypatch.setattr(treatment, "yy_bracket", lambda y: None)
     got = certify_treatment(M, 2, n_test=N_TEST, restarts=3, blank_periods=0)

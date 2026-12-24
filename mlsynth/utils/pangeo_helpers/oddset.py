@@ -54,8 +54,8 @@ summing it a group would overcount. The proof and the certificate budget their p
 The master. One LP on the library's simplex (:class:`~mlsynth.utils.solvers.cover_simplex.CoverLP`), kept through the
 phase: a cut is a side row added to the LP as it stands, which leaves its basis dual feasible, and the dual iteration
 continues from it; priced groups are columns added to it, which leave its point primal feasible, and the primal
-iteration continues from it (CLAUDE.md invariant 12). Without numba the engine would run as plain Python, and the
-restricted master is solved afresh by ``scipy.optimize.linprog`` each time (``MASTER``). Both return a basic
+iteration continues from it (CLAUDE.md invariant 12). The reference master (``MASTER = "linprog"``) is solved
+afresh by ``scipy.optimize.linprog`` each time. Both return a basic
 optimum; any of their duals give a valid bound, so a master that fails to solve ends the phase at the last duals
 it returned.
 """
@@ -70,32 +70,23 @@ from typing import Callable, Optional, Sequence
 
 import numpy as np
 import scipy.sparse as sp
+from llvmlite import ir as _ir
+from numba import njit, types as _types
+from numba.extending import intrinsic as _intrinsic
 
 from ...exceptions import MlsynthConfigError
 from ..solvers.cover_simplex import CoverLP
 from . import columns, mip
 
-try:  # numba is the optional ``fast`` extra; without it the same code runs as Python
-    from llvmlite import ir as _ir
-    from numba import njit, types as _types
-    from numba.extending import intrinsic as _intrinsic
 
-    @_intrinsic
-    def _cttz(typingctx, x):
-        """The count of trailing zeros of a nonzero uint64, the index of its lowest set bit: one instruction (LLVM's
-        ``cttz``, flagged as never given zero, since the passes call it only on a nonzero word)."""
-        def codegen(context, builder, signature, args):  # pragma: no cover - runs at compile time, cached after
-            return builder.cttz(args[0], _ir.Constant(_ir.IntType(1), 1))
-        return _types.uint64(_types.uint64), codegen
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
+@_intrinsic
+def _cttz(typingctx, x):
+    """The count of trailing zeros of a nonzero uint64, the index of its lowest set bit: one instruction (LLVM's
+    ``cttz``, flagged as never given zero, since the passes call it only on a nonzero word)."""
+    def codegen(context, builder, signature, args):  # pragma: no cover - runs at compile time, cached after
+        return builder.cttz(args[0], _ir.Constant(_ir.IntType(1), 1))
+    return _types.uint64(_types.uint64), codegen
 
-    def _cttz(x):
-        x = int(x)
-        return (x & -x).bit_length() - 1
 
 #: Compiled code is cached on disk only under this module name (as in :mod:`.columns`).
 CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.oddset"
@@ -107,8 +98,8 @@ PER_ROUND = 32
 #: They bound the phase's LPs; on the 40 OSD draws at 28 markets and the 12 trajectory arms none was reached.
 ROUNDS = 20
 OUTER = 20
-#: The restricted master: "cover" (one LP on the library's simplex, kept through the phase; scipy's without numba,
-#: where the engine is not compiled) or "linprog" (scipy's, solved afresh at every solve).
+#: The restricted master: "cover" (one LP on the library's simplex, kept through the phase) or "linprog" (scipy's,
+#: solved afresh at every solve, the reference the tests hold the first to).
 MASTER = "cover"
 #: What :meth:`LazyCuts.report` can say of the cuts on the stored path: never asked for (``"not_run"``), no odd set
 #: separates the root's LP point (``"none"``), the cut bound does not beat the root's (``"no_gain"``), the master
@@ -590,8 +581,8 @@ class _CoverMaster:
 
 
 def _new_master(pool, scale: float, n: int, k: int, verbose: bool = False):
-    """The restricted master ``MASTER`` names: the engine's where it is compiled, scipy's otherwise."""
-    if MASTER == "cover" and columns._NUMBA:
+    """The restricted master ``MASTER`` names: the engine's (``"cover"``), or scipy's."""
+    if MASTER == "cover":
         return _CoverMaster(pool, scale, n, k, verbose)
     return _LinprogMaster(pool, scale, n, k)
 

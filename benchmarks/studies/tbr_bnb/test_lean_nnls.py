@@ -16,120 +16,118 @@ import numpy as np
 import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
+from numba import njit
 
 from mlsynth.utils.tbr_helpers.design.exact import fastfloor
 from .brute import geo_panel
 from mlsynth.utils.tbr_helpers.design.exact.treatment import gram_floor, rss_floor
 
-needs_numba = pytest.mark.skipif(not fastfloor.AVAILABLE, reason="numba is not installed")
 SETTINGS = settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 
-if fastfloor.AVAILABLE:
-    from numba import njit
 
-    @njit(cache=False)
-    def _ref_chol_solve(A, b, idx, k, L, z, x):
-        for i in range(k):
-            for j in range(i + 1):
-                s = A[idx[i], idx[j]]
-                for q in range(j):
-                    s -= L[i, q] * L[j, q]
-                if i == j:
-                    if s <= 0.0:
-                        return False
-                    L[i, i] = math.sqrt(s)
-                else:
-                    L[i, j] = s / L[j, j]
-        for i in range(k):
-            s = b[idx[i]]
-            for q in range(i):
-                s -= L[i, q] * z[q]
-            z[i] = s / L[i, i]
-        for i in range(k - 1, -1, -1):
-            s = z[i]
-            for q in range(i + 1, k):
-                s -= L[q, i] * x[q]
-            x[i] = s / L[i, i]
-        return True
+@njit(cache=False)
+def _ref_chol_solve(A, b, idx, k, L, z, x):
+    for i in range(k):
+        for j in range(i + 1):
+            s = A[idx[i], idx[j]]
+            for q in range(j):
+                s -= L[i, q] * L[j, q]
+            if i == j:
+                if s <= 0.0:
+                    return False
+                L[i, i] = math.sqrt(s)
+            else:
+                L[i, j] = s / L[j, j]
+    for i in range(k):
+        s = b[idx[i]]
+        for q in range(i):
+            s -= L[i, q] * z[q]
+        z[i] = s / L[i, i]
+    for i in range(k - 1, -1, -1):
+        s = z[i]
+        for q in range(i + 1, k):
+            s -= L[q, i] * x[q]
+        x[i] = s / L[i, i]
+    return True
 
-    @njit(cache=False)
-    def _ref_nnls(G, c, passive, w, maxit):
-        """The kernel's active set before this change: full gradient, a fresh Cholesky
-        for every solve, on a copied Gram."""
-        m = c.shape[0]
-        idx = np.empty(m, np.int64); L = np.empty((m, m)); z = np.empty(m); x = np.empty(m)
-        cmax = 1.0
+@njit(cache=False)
+def _ref_nnls(G, c, passive, w, maxit):
+    """The kernel's active set before this change: full gradient, a fresh Cholesky
+    for every solve, on a copied Gram."""
+    m = c.shape[0]
+    idx = np.empty(m, np.int64); L = np.empty((m, m)); z = np.empty(m); x = np.empty(m)
+    cmax = 1.0
+    for j in range(m):
+        if abs(c[j]) > cmax:
+            cmax = abs(c[j])
+    tol = 1e-12 * cmax
+    for j in range(m):
+        w[j] = 0.0
+    while True:
+        k = 0
         for j in range(m):
-            if abs(c[j]) > cmax:
-                cmax = abs(c[j])
-        tol = 1e-12 * cmax
+            if passive[j]:
+                idx[k] = j
+                k += 1
+        if k == 0:
+            break
+        ok = _ref_chol_solve(G, c, idx, k, L, z, x)
+        bad = False
+        for q in range(k):
+            if (not ok) or not (x[q] > 0.0):
+                passive[idx[q]] = False
+                bad = True
+        if not bad:
+            for q in range(k):
+                w[idx[q]] = x[q]
+            break
+    for _ in range(maxit):
+        best = tol
+        jbest = -1
         for j in range(m):
-            w[j] = 0.0
+            if not passive[j]:
+                g = c[j]
+                for q in range(m):
+                    g -= G[j, q] * w[q]
+                if g > best:
+                    best = g
+                    jbest = j
+        if jbest < 0:
+            return
+        passive[jbest] = True
         while True:
             k = 0
             for j in range(m):
                 if passive[j]:
                     idx[k] = j
                     k += 1
-            if k == 0:
-                break
             ok = _ref_chol_solve(G, c, idx, k, L, z, x)
-            bad = False
+            if not ok:
+                passive[jbest] = False
+                return
+            allpos = True
             for q in range(k):
-                if (not ok) or not (x[q] > 0.0):
-                    passive[idx[q]] = False
-                    bad = True
-            if not bad:
+                if not (x[q] > 0.0):
+                    allpos = False
+            if allpos:
+                for j in range(m):
+                    w[j] = 0.0
                 for q in range(k):
                     w[idx[q]] = x[q]
                 break
-        for _ in range(maxit):
-            best = tol
-            jbest = -1
-            for j in range(m):
-                if not passive[j]:
-                    g = c[j]
-                    for q in range(m):
-                        g -= G[j, q] * w[q]
-                    if g > best:
-                        best = g
-                        jbest = j
-            if jbest < 0:
-                return
-            passive[jbest] = True
-            while True:
-                k = 0
-                for j in range(m):
-                    if passive[j]:
-                        idx[k] = j
-                        k += 1
-                ok = _ref_chol_solve(G, c, idx, k, L, z, x)
-                if not ok:
-                    passive[jbest] = False
-                    return
-                allpos = True
-                for q in range(k):
-                    if not (x[q] > 0.0):
-                        allpos = False
-                if allpos:
-                    for j in range(m):
-                        w[j] = 0.0
-                    for q in range(k):
-                        w[idx[q]] = x[q]
-                    break
-                alpha = 1.0
-                for q in range(k):
-                    if not (x[q] > 0.0):
-                        wq = w[idx[q]]
-                        a = wq / (wq - x[q]) if wq - x[q] != 0.0 else 0.0
-                        if a < alpha:
-                            alpha = a
-                for q in range(k):
-                    j = idx[q]
-                    w[j] = w[j] + alpha * (x[q] - w[j])
-                    if w[j] <= 1e-15 * max(1.0, abs(x[q])):
-                        w[j] = 0.0
-                        passive[j] = False
+            alpha = 1.0
+            for q in range(k):
+                if not (x[q] > 0.0):
+                    wq = w[idx[q]]
+                    a = wq / (wq - x[q]) if wq - x[q] != 0.0 else 0.0
+                    if a < alpha:
+                        alpha = a
+            for q in range(k):
+                j = idx[q]
+                w[j] = w[j] + alpha * (x[q] - w[j])
+                if w[j] <= 1e-15 * max(1.0, abs(x[q])):
+                    w[j] = 0.0
+                    passive[j] = False
 
 
 def _problem(seed, n=40, p=12, k=2, scale=1.0):
@@ -171,7 +169,6 @@ def _scale(Gf, rest, c):
 # ---------------------------------------------------------------- smoke
 
 
-@needs_numba
 def test_smoke_a_feasible_point_at_the_references_objective():
     Gf, rest, c = _problem(0)
     w = _lean(Gf, rest, c, np.zeros(rest.shape[0], np.bool_))
@@ -183,7 +180,6 @@ def test_smoke_a_feasible_point_at_the_references_objective():
 # ---------------------------------------------------------------- unit
 
 
-@needs_numba
 @pytest.mark.parametrize("seed", range(8))
 @pytest.mark.parametrize("k", [1, 2, 4])
 def test_the_point_is_the_references_point(seed, k):
@@ -194,7 +190,6 @@ def test_the_point_is_the_references_point(seed, k):
     np.testing.assert_allclose(w, ref, rtol=1e-7, atol=1e-9 * max(1.0, float(np.abs(ref).max())))
 
 
-@needs_numba
 @pytest.mark.parametrize("seed", range(6))
 def test_the_kkt_conditions_hold(seed):
     """w >= 0; the gradient c - Gw is at most the tolerance off the support and zero on
@@ -209,7 +204,6 @@ def test_the_kkt_conditions_hold(seed):
     assert np.all(np.abs(g[w > 0]) <= 1e-7 * scale)
 
 
-@needs_numba
 def test_the_support_is_left_in_passive():
     """The next group's warm start reads ``passive``: it is the support of the point."""
     Gf, rest, c = _problem(3, p=16, k=2)
@@ -218,7 +212,6 @@ def test_the_support_is_left_in_passive():
     assert np.array_equal(passive, w > 0)
 
 
-@needs_numba
 def test_a_warm_start_ends_where_a_cold_start_does():
     Gf, rest, c = _problem(4, p=16, k=2)
     m = rest.shape[0]
@@ -228,7 +221,6 @@ def test_a_warm_start_ends_where_a_cold_start_does():
         assert _objective(Gf, rest, c, warm) == pytest.approx(_objective(Gf, rest, c, cold), rel=1e-10, abs=1e-9)
 
 
-@needs_numba
 def test_the_kernels_floors_are_rss_floors_on_a_wider_panel():
     """Through the whole kernel, on a panel wider than the existing suite's: 3 of 18 geos."""
     M = geo_panel(7, n=60, p=18)
@@ -244,21 +236,18 @@ def test_the_kernels_floors_are_rss_floors_on_a_wider_panel():
 # ---------------------------------------------------------------- edge
 
 
-@needs_numba
 def test_a_single_control():
     Gf, rest, c = _problem(5, p=3, k=2)
     w = _lean(Gf, rest, c, np.zeros(1, np.bool_))
     assert w[0] == pytest.approx(max(0.0, c[0] / Gf[rest[0], rest[0]]), rel=1e-12)
 
 
-@needs_numba
 def test_no_positive_gradient_leaves_zero():
     Gf, rest, c = _problem(6)
     w = _lean(Gf, rest, -np.abs(c), np.zeros(rest.shape[0], np.bool_))
     assert np.all(w == 0)
 
 
-@needs_numba
 def test_a_duplicated_column_stops_at_a_feasible_point_as_the_reference_does():
     """A column in the span of the support fails its Cholesky row: the solve stops at
     the last feasible point, as before."""
@@ -286,7 +275,6 @@ print(repr((w.tolist(), passive.tolist())))
 """
 
 
-@needs_numba
 def test_a_column_in_the_sets_span_is_refused_and_the_solve_stops():
     """Columns u, v and u - v: the solve adds u, then v, and column 3 still has a
     positive gradient (0.25) but a pivot of 2 - 1 - 1 = 0 exactly. _extend refuses
@@ -305,7 +293,6 @@ def test_a_column_in_the_sets_span_is_refused_and_the_solve_stops():
     assert v.tolist() == w and p.tolist() == passive
 
 
-@needs_numba
 def test_a_warm_start_with_columns_that_must_leave():
     """Every column passive at the start: those the solve drops are refactored out."""
     Gf, rest, c = _problem(9, p=20, k=4)
@@ -316,7 +303,6 @@ def test_a_warm_start_with_columns_that_must_leave():
     assert _objective(Gf, rest, c, w) == pytest.approx(_objective(Gf, rest, c, ref), rel=1e-10, abs=1e-9)
 
 
-@needs_numba
 def test_the_iteration_cap_is_kept():
     Gf, rest, c = _problem(10, p=20, k=2)
     m = rest.shape[0]
@@ -324,7 +310,6 @@ def test_the_iteration_cap_is_kept():
     assert np.count_nonzero(w) <= 2 and np.all(w >= 0)
 
 
-@needs_numba
 def test_a_canonical_solve_that_is_not_positive_leaves_the_point():
     """The re-solve on a support whose unconstrained point has a coordinate at or below
     zero (reachable only by rounding at the edge of the support) keeps the point the
@@ -344,7 +329,6 @@ def test_a_canonical_solve_that_is_not_positive_leaves_the_point():
 # ---------------------------------------------------------------- property
 
 
-@needs_numba
 @SETTINGS
 @given(seed=st.integers(0, 10_000), before=st.lists(st.integers(0, 10 ** 6), min_size=1, max_size=4))
 def test_property_a_floor_does_not_depend_on_the_groups_before_it(seed, before):
@@ -362,7 +346,6 @@ def test_property_a_floor_does_not_depend_on_the_groups_before_it(seed, before):
     assert alone == after or (np.isnan(alone) and np.isnan(after))
 
 
-@needs_numba
 @SETTINGS
 @given(seed=st.integers(0, 10_000), p=st.integers(4, 18), k=st.integers(1, 3),
        scale_e=st.integers(-6, 6), warm=st.integers(0, 2 ** 20))

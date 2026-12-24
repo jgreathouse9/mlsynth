@@ -175,8 +175,7 @@ Reproducing
 
    python benchmarks/run_benchmarks.py --case pangeo_certificate
 
-PANGEO's search needs numba (``pip install mlsynth[fast]``), and the case
-skips without it. From the repository's root, the following prints every arm's
+From the repository's root, the following prints every arm's
 numbers as JSON and solves the pinned 40-city arm again, in about two minutes:
 
 .. code-block:: bash

@@ -139,19 +139,9 @@ from dataclasses import dataclass, replace
 from typing import Callable, Optional
 
 import numpy as np
+from numba import njit
 
 from ...exceptions import MlsynthConfigError
-
-try:  # numba is the optional ``fast`` extra; without it the search is skipped and the MIP loop runs
-    from numba import njit
-    _NUMBA = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    _NUMBA = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
 
 #: Compiled code is cached on disk only under this module name (see :mod:`.columns`).
 CANONICAL_NAME = "mlsynth.utils.pangeo_helpers.cover"

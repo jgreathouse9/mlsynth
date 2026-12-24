@@ -246,7 +246,7 @@ The case needs the reference environment, which it runs through
 ``benchmarks/reference/trimmed_match/run.sh holdout.py`` (about ten minutes);
 without the environment it skips. PANGEO's pairs are designed live, and the
 supergeo designs are read from the pinned file. To design those again (about
-an hour a window on one core, with numba installed):
+an hour a window on one core):
 
 .. code-block:: bash
 

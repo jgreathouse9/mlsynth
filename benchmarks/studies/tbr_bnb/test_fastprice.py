@@ -28,7 +28,6 @@ from mlsynth.utils.tbr_helpers.design.exact.certificate import ExactData
 from mlsynth.utils.tbr_helpers.design.exact.slopefree import _floats, _fixed, _ratio, _upper_batch
 from .test_pricing import _best, _run
 
-needs_numba = pytest.mark.skipif(not fastprice.AVAILABLE, reason="numba is not installed")
 
 SETTINGS = settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 
@@ -67,7 +66,6 @@ def _dyadic(seed, p, n=12):
 # ---------------------------------------------------------------- smoke
 
 
-@needs_numba
 def test_smoke_the_kernel_keeps_the_python_pass_designs():
     c, G = _dyadic(1, 12)
     fixed, cfF, GfF, _, F = _parts(c, G, [])
@@ -80,7 +78,6 @@ def test_smoke_the_kernel_keeps_the_python_pass_designs():
 # ---------------------------------------------------------------- unit
 
 
-@needs_numba
 @pytest.mark.parametrize("fixes", [[], [(0, 1)], [(2, 0), (5, 1)]])
 def test_the_kernel_counts_and_orders_every_design(fixes):
     c, G = _dyadic(2, 10)
@@ -93,7 +90,6 @@ def test_the_kernel_counts_and_orders_every_design(fixes):
     assert set(keys) == set(_python_pass(fixed, cfF, GfF, k, -np.inf))   # every design but those of bound -inf
 
 
-@needs_numba
 def test_every_design_above_the_floor_by_its_exact_ratio_is_kept():
     y, X = panel(3, p=11)
     D = ExactData(y, X)
@@ -107,7 +103,6 @@ def test_every_design_above_the_floor_by_its_exact_ratio_is_kept():
             assert S in got and Q(got[S]) >= r
 
 
-@needs_numba
 def test_price_subtree_runs_the_kernel_when_numba_is_installed(monkeypatch):
     calls, real = [], fastprice.bound_pass
 
@@ -121,12 +116,8 @@ def test_price_subtree_runs_the_kernel_when_numba_is_installed(monkeypatch):
     assert calls == [1]
 
 
-@pytest.mark.parametrize("switch", ["kernel-off", "numba-missing"])
-def test_price_subtree_runs_the_python_pass_otherwise(monkeypatch, switch):
-    if switch == "kernel-off":
-        monkeypatch.setattr(slopefree, "PRICE_KERNEL", False)
-    else:
-        monkeypatch.setattr(fastprice, "AVAILABLE", False)
+def test_price_subtree_runs_the_python_pass_with_the_kernel_off(monkeypatch):
+    monkeypatch.setattr(slopefree, "PRICE_KERNEL", False)
 
     def boom(*a):
         raise AssertionError("the kernel ran")
@@ -138,7 +129,6 @@ def test_price_subtree_runs_the_python_pass_otherwise(monkeypatch, switch):
     assert inc["lam"] == best[0] and out.priced == comb(9, 3)
 
 
-@needs_numba
 @pytest.mark.parametrize("seed,m,fixes", [(1, 2, []), (2, 3, [(0, 1)]), (3, 3, [(1, 0), (4, 1)]), (4, 4, [(2, 1), (3, 1)])])
 def test_pricing_on_the_kernel_finds_the_python_pass_answer(monkeypatch, seed, m, fixes):
     y, X = panel(seed, p=9)
@@ -150,7 +140,6 @@ def test_pricing_on_the_kernel_finds_the_python_pass_answer(monkeypatch, seed, m
     assert out_k.priced == out_p.priced and out_k.exact == out_p.exact
 
 
-@needs_numba
 def test_the_kernel_releases_the_interpreter_lock():
     assert fastprice._bound_pass.targetoptions.get("nogil") is True
 
@@ -158,7 +147,6 @@ def test_the_kernel_releases_the_interpreter_lock():
 # ---------------------------------------------------------------- edges
 
 
-@needs_numba
 def test_no_free_control_to_choose_is_one_design():
     """k = 0: the subtree is the one design of the controls fixed in."""
     c, G = _dyadic(5, 8)
@@ -168,7 +156,6 @@ def test_no_free_control_to_choose_is_one_design():
     assert got == _python_pass(fixed, cfF, GfF, 0, -np.inf)
 
 
-@needs_numba
 def test_every_free_control_chosen_is_one_design():
     c, G = _dyadic(6, 7)
     fixed, cfF, GfF, ins, F = _parts(c, G, [(1, 0)])
@@ -176,7 +163,6 @@ def test_every_free_control_chosen_is_one_design():
     assert total == 1 and got == _python_pass(fixed, cfF, GfF, len(F), -np.inf)
 
 
-@needs_numba
 def test_a_floor_above_every_bound_keeps_nothing():
     c, G = _dyadic(7, 9)
     fixed, cfF, GfF, _, _ = _parts(c, G, [])
@@ -184,7 +170,6 @@ def test_a_floor_above_every_bound_keeps_nothing():
     assert got == {} and total == comb(9, 3)
 
 
-@needs_numba
 def test_a_design_whose_sum_cannot_be_positive_is_never_kept():
     """c'u <= 0 for every design: no bound is finite and positive, nothing passes a floor of 0."""
     c, G = _dyadic(8, 8)
@@ -194,7 +179,6 @@ def test_a_design_whose_sum_cannot_be_positive_is_never_kept():
     assert got == {}
 
 
-@needs_numba
 def test_many_kept_designs_grow_the_output():
     """More designs pass than the kernel's first allocation (1024)."""
     c, G = _dyadic(9, 16)
@@ -207,7 +191,6 @@ def test_many_kept_designs_grow_the_output():
 # ---------------------------------------------------------------- failures
 
 
-@needs_numba
 @pytest.mark.parametrize("bad", ["k-negative", "k-too-large", "shape"])
 def test_the_kernel_refuses_what_it_cannot_price(bad):
     c, G = _dyadic(10, 6)
@@ -222,7 +205,6 @@ def test_the_kernel_refuses_what_it_cannot_price(bad):
 # ---------------------------------------------------------------- properties
 
 
-@needs_numba
 @SETTINGS
 @given(st.integers(0, 10_000), st.integers(4, 11), st.integers(0, 4), st.integers(0, 2), st.floats(0.0, 1.0))
 def test_property_at_dyadic_data_the_kernel_keeps_the_python_designs_at_the_same_bounds(seed, p, k, nfix, q):
@@ -238,7 +220,6 @@ def test_property_at_dyadic_data_the_kernel_keeps_the_python_designs_at_the_same
     assert got == _python_pass(fixed, cfF, GfF, k, floor)
 
 
-@needs_numba
 @SETTINGS
 @given(st.integers(0, 10_000), st.integers(5, 10), st.integers(1, 4))
 def test_property_pricing_on_the_kernel_matches_enumeration(seed, p, m):

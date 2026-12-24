@@ -1,4 +1,4 @@
-"""The floors of many treatment groups in one compiled loop, when numba is installed.
+"""The floors of many treatment groups in one compiled loop.
 
 For each group the kernel computes what treatment.rss_floor computes, without a
 Python call per group:
@@ -38,17 +38,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-
-try:  # numba is the optional ``fast`` extra
-    from numba import njit
-    AVAILABLE = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    AVAILABLE = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
+from numba import njit
 
 #: Compiled code is cached on disk only under this module name. numba keys its cache
 #: files on the source file but records the module's name in them, so a cache written

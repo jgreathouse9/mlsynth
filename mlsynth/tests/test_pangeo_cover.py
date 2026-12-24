@@ -167,13 +167,6 @@ def test_the_default_node_limit_is_read_at_call_time(monkeypatch):
     assert d["search"] == "off"
 
 
-def test_without_numba_the_search_is_skipped(monkeypatch):
-    """Unit: the search is compiled code; without numba (the optional ``fast`` extra) the MIP path runs."""
-    monkeypatch.setattr(cover, "_NUMBA", False)
-    _, d = columns.solve_exact(np.arange(10), _panel(10, 10), 2)
-    assert d["search"] == "unavailable" and d["mip_solves"] >= 1
-
-
 
 # --- unit: the proof from the first MIP's design --------------------------------------------------------------------
 

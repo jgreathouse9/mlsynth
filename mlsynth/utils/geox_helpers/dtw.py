@@ -21,11 +21,12 @@ the periods. Two forms compute it, and both build each cell from the same
 operands in the same order as the full table, so they agree with it and with
 each other to the last bit (``tests/test_geox_dtw.py``).
 
-* Compiled (numba, the ``fast`` extra): one pass per unordered pair. The
-  recurrence is symmetric in the two markets, so the pair below the diagonal is
-  a copy.
-* Array (NumPy, used when numba is absent): the three cells are carried as
-  ``N x N`` arrays and every ordered pair advances one period per step.
+* Compiled (numba): one pass per unordered pair. The recurrence is symmetric in
+  the two markets, so the pair below the diagonal is a copy. This is the form
+  :func:`banded_dtw_distances` runs.
+* Array (NumPy): the three cells are carried as ``N x N`` arrays and every
+  ordered pair advances one period per step. The tests hold the compiled form
+  to it.
 
 Timing, one thread, the distance matrix alone:
 
@@ -43,17 +44,7 @@ The reference's ``best_matches`` takes 7.8 s on the 40 x 90 panel, one thread
 from __future__ import annotations
 
 import numpy as np
-
-try:
-    from numba import njit
-    HAVE_NUMBA = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    HAVE_NUMBA = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
+from numba import njit
 
 #: Compiled code is cached on disk only under this module name.
 CANONICAL_NAME = "mlsynth.utils.geox_helpers.dtw"
@@ -138,8 +129,6 @@ def banded_dtw_distances(Y: np.ndarray) -> np.ndarray:
         the cost of the unwarped path, ``d(0, 0) + 2 sum_{i > 0} d(i, i)``.
     """
     Y = np.asarray(Y, dtype=float)
-    if not HAVE_NUMBA:  # pragma: no cover - the suite runs with numba installed
-        return _distances_numpy(Y)
     if Y.shape[0] == 0:
         return np.zeros((Y.shape[1], Y.shape[1]))
     return _distances_compiled(np.ascontiguousarray(Y.T))

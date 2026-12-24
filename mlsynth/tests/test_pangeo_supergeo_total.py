@@ -422,24 +422,6 @@ class TestBackend:
         _, diag = pmip.solve_partition(cands, idx, return_diagnostics=True, backend="auto")
         assert diag["backend"] == "mlsynth" and diag["solver_name"] == "mlsynth"
 
-    def test_auto_is_highspy_where_installed_without_numba(self, monkeypatch):
-        """Without numba the library's solver runs as plain Python, so ``auto`` keeps the reference solvers."""
-        monkeypatch.setattr(pmip, "_COMPILED", False)
-        Y = np.random.default_rng(1).normal(100, 10, (6, 8))
-        idx = np.arange(6)
-        cands = enumerate_candidate_pairs(idx, Y, 1, objective="supergeo_total")
-        _, diag = pmip.solve_partition(cands, idx, return_diagnostics=True, backend="auto")
-        assert diag["backend"] == ("highspy" if HAS_HIGHSPY else "cvxpy")
-
-    def test_auto_falls_back_to_cvxpy_without_numba_and_highspy(self, monkeypatch):
-        monkeypatch.setattr(pmip, "_COMPILED", False)
-        monkeypatch.setattr(pmip, "_highspy_available", lambda: False)
-        Y = np.random.default_rng(2).normal(100, 10, (4, 6))
-        idx = np.arange(4)
-        cands = enumerate_candidate_pairs(idx, Y, 1, objective="supergeo_total")
-        _, diag = pmip.solve_partition(cands, idx, return_diagnostics=True, backend="auto")
-        assert diag["backend"] == "cvxpy"
-
     def test_highspy_asked_for_but_missing_is_reported(self, monkeypatch):
         monkeypatch.setattr(pmip, "_highspy_available", lambda: False)
         with pytest.raises(MlsynthConfigError):

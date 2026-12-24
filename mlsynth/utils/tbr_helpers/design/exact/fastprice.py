@@ -1,4 +1,4 @@
-"""Pricing's bound pass in one compiled loop, when numba is installed (#965).
+"""Pricing's bound pass in one compiled loop (#965).
 
 slopefree.price_subtree prices a subtree design by design: an upper bound in doubles
 on each design's ratio (c'u)^2 / u'Gu (slopefree._upper_batch), the designs whose
@@ -23,21 +23,11 @@ d - e_d <= 0 gets an infinite bound and is kept.
 from __future__ import annotations
 
 import numpy as np
+from numba import njit
 
 from mlsynth.exceptions import MlsynthConfigError
 
 from .certificate import ETA, U
-
-try:  # numba is the optional ``fast`` extra
-    from numba import njit
-    AVAILABLE = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    AVAILABLE = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
 
 #: Compiled code is cached on disk only under this module name (fastfloor.CANONICAL_NAME
 #: gives the reason). Under any other name the kernel compiles in memory.

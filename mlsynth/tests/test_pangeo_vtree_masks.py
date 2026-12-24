@@ -1,9 +1,9 @@
-"""The groups' bit masks (:func:`vtree._group_masks`): a compiled loop, and numpy's ``bitwise_or.at`` without numba.
+"""The groups' bit masks (:func:`vtree._group_masks`): a compiled loop, held to numpy's ``bitwise_or.at``.
 
 Every :func:`vtree.search` builds the masks of the groups it is handed, so POPMUSIC builds them once per subproblem.
-With numba the build is one compiled pass over the members (:func:`vtree._group_masks_kernel`); without it, the
-compiled loop would run as Python, so the numpy form (:func:`vtree._group_masks_numpy`) is kept for that case. The
-two are held to each other and to masks built with Python integers.
+The build is one compiled pass over the members (:func:`vtree._group_masks_kernel`). The numpy form
+(:func:`vtree._group_masks_numpy`) is the reference: the two are held to each other and to masks built with Python
+integers.
 """
 from __future__ import annotations
 
@@ -81,21 +81,13 @@ def test_spare_words_stay_zero(build):
     assert out.shape == (1, 3) and out[0, 0] == 0b110 and not out[0, 1:].any()
 
 
-def test_with_numba_the_compiled_loop_builds_the_masks(monkeypatch):
+def test_the_compiled_loop_builds_the_masks(monkeypatch):
     calls = []
     real = vtree._group_masks_kernel
     monkeypatch.setattr(vtree, "_group_masks_kernel", lambda m, w: calls.append(m.shape) or real(m, w))
     monkeypatch.setattr(vtree, "_group_masks_numpy", lambda m, w: pytest.fail("the numpy builder ran"))
-    assert vtree._NUMBA
     vtree._group_masks(_table([[0, 1]]), 1)
     assert calls == [(1, 2)]
-
-
-def test_without_numba_the_numpy_form_builds_the_masks(monkeypatch):
-    monkeypatch.setattr(vtree, "_NUMBA", False)
-    monkeypatch.setattr(vtree, "_group_masks_kernel", lambda m, w: pytest.fail("the loop ran as Python"))
-    mem = _table([[0, 63], [64, 100]])
-    assert _same(vtree._group_masks(mem, 2), _reference(mem, 2))
 
 
 def test_the_compiled_loop_is_not_slower_than_the_numpy_form():

@@ -27,8 +27,6 @@ from .brute import geo_panel
 SETTINGS = settings(max_examples=120, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 LIB = active_set.solve_simplex_qp
 
-pytestmark = pytest.mark.skipif(not fastqp.AVAILABLE, reason="the fast extra (numba) is not installed")
-
 
 def _both(B, A, **kw):
     """(library weights or error, its warnings), (fastqp's, its warnings)."""
@@ -166,7 +164,7 @@ def test_property_the_hull_bounds_are_the_librarys(seed, p):
     out = {}
     for fast in (True, False):
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(fastqp, "AVAILABLE", fast)
+            mp.setattr(fastqp, "KERNEL", fast)
             cb, band = hull.ControlBound(y, X), hull.Band(y, X)
             vals = [cb.piece(0.1, 2.0, m), cb.point, cb.piece(0.5, 0.9, m), cb.point]
             vals += list(band._at(0.7 * m)) + list(band._at(1.3 * m))
@@ -180,7 +178,7 @@ def test_property_the_hull_bounds_are_the_librarys(seed, p):
 def test_bed_groups_are_the_same_with_and_without_the_kernel(monkeypatch):
     fields = ("certified", "controls", "nodes", "full", "shor", "open", "rounded")
     fast = [beds.run_group("s15_k3", i) for i in range(4)]
-    monkeypatch.setattr(fastqp, "AVAILABLE", False)
+    monkeypatch.setattr(fastqp, "KERNEL", False)
     slow = [beds.run_group("s15_k3", i) for i in range(4)]
     for a, b in zip(fast, slow):
         assert all(getattr(a, f) == getattr(b, f) for f in fields)
@@ -360,8 +358,8 @@ def test_other_storage_goes_to_the_library(monkeypatch, make):
     assert fastqp.solve(B, A).tobytes() == LIB(B, A).tobytes() and lib
 
 
-def test_without_numba_every_call_goes_to_the_library(monkeypatch):
-    monkeypatch.setattr(fastqp, "AVAILABLE", False)
+def test_with_the_kernel_off_every_call_goes_to_the_library(monkeypatch):
+    monkeypatch.setattr(fastqp, "KERNEL", False)
     lib = _spy_library(monkeypatch)
     rng = np.random.default_rng(4)
     B, A = rng.standard_normal((5, 4)), rng.standard_normal(5)

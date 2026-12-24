@@ -781,8 +781,6 @@ def test_a_dual_optimum_is_declared_on_numbers_that_satisfy_the_program(monkeypa
     """The dual iteration carries its multipliers by a recurrence. Here one is disturbed in the middle of a
     solve, as a wrong update would: the optimum is then checked against the program's own equations, the check
     fails, the basis is refactored, and the multipliers returned are the basis's."""
-    if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
-        pytest.skip("numba is not installed")
     _uncompiled(monkeypatch)
     rng = np.random.default_rng(103)
     m, seed, more, _ = random_model(rng, 8, 3, 30)
@@ -810,8 +808,6 @@ def test_a_primal_optimum_is_declared_on_numbers_that_satisfy_the_program(monkey
     is refactored, and the point returned is the basis's. (A disturbed multiplier would not do for this test:
     the update ``y' = y + (d_q / alpha_rq) rho_r`` zeroes the entering column's reduced cost whatever ``y``
     was, so each pivot removes the part of the error that column sees.)"""
-    if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
-        pytest.skip("numba is not installed")
     _uncompiled(monkeypatch)
     rng = np.random.default_rng(109)
     m, seed, more, _ = random_model(rng, 8, 3, 30)
@@ -839,8 +835,6 @@ def test_a_dual_optimum_is_declared_on_reduced_costs_of_the_right_sign(monkeypat
     optimum uses is pushed far up in the middle of a solve, so the ratio test never lets it in and the solve
     ends at a worse point that satisfies every row. The check recomputes the reduced costs from the
     multipliers, finds that column's negative, and the solve goes on to the optimum."""
-    if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
-        pytest.skip("numba is not installed")
     rng = np.random.default_rng(113)
     _, seed, more, k = random_model(rng, 8, 3, 30)
     cost = np.concatenate([rng.uniform(5, 9, len(seed)), rng.uniform(0.5, 6, len(more))])
@@ -906,8 +900,6 @@ def _uncompiled(monkeypatch):
 
 
 def test_a_failed_refactorization_restarts_once_from_the_slack_basis(monkeypatch):
-    if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
-        pytest.skip("numba is not installed")
     _uncompiled(monkeypatch)
     real, calls = cs._refactor, []
 
@@ -924,8 +916,6 @@ def test_a_failed_refactorization_restarts_once_from_the_slack_basis(monkeypatch
 
 
 def test_a_basis_that_cannot_be_factored_from_the_slack_basis_either_is_reported(monkeypatch):
-    if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
-        pytest.skip("numba is not installed")
     _uncompiled(monkeypatch)
     monkeypatch.setattr(cs, "_refactor", lambda *args: False)
     monkeypatch.setattr(cs, "REFACTOR_EVERY", 2)
@@ -1973,8 +1963,6 @@ def test_the_kernels_run_uncompiled_to_the_same_numbers(monkeypatch):
     """Each compiled kernel is one Python function (numba's ``py_func``): run uncompiled, the engine returns the
     compiled engine's statuses, iteration counts, column visits and points bit for bit, through a row deletion and
     a solve with columns fixed at zero."""
-    if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
-        pytest.skip("numba is not installed")
     rng = np.random.default_rng(43)
     seed = partition_of(rng, 8, 3)
     more = [g for g in groups_of(rng, 8, 3, 30) if g not in set(seed)]
@@ -2033,8 +2021,7 @@ def test_the_driver_is_a_python_loop():
     a machine for nothing at run time (one call a solve either way)."""
     assert "_iterate" not in cs.KERNELS
     assert not hasattr(cs._iterate, "py_func")
-    if cs._NUMBA:  # pragma: no branch - the suite runs with numba installed
-        assert all(hasattr(getattr(cs, name), "py_func") for name in cs.KERNELS)
+    assert all(hasattr(getattr(cs, name), "py_func") for name in cs.KERNELS)
 
 
 @pytest.mark.parametrize("mode,name", [(0, "primal"), (1, "dual")])
@@ -2752,8 +2739,6 @@ def test_the_engine_ends_at_the_same_bits_under_every_blas_kernel():
     count, point, multiplier, objective and bound is the same bit for bit. A LAPACK inverse and a BLAS product
     computed beside them are the control: they differ between the kernels, or the comparison says nothing and
     the test skips."""
-    if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
-        pytest.skip("numba is not installed")
     kernels = _openblas_kernels()
     runs = dict(zip(kernels, _together([dict(OPENBLAS_CORETYPE=name) for name in kernels])))
     if len({r["control"] for r in runs.values()}) < 2:     # pragma: no cover - one kernel, or no OpenBLAS
@@ -2767,8 +2752,6 @@ def fresh_runs(tmp_path_factory):
     """The sequence in two fresh processes side by side: compiled for the host, and compiled for the generic
     x86-64 target (no AVX, no FMA) into an empty cache directory, so that process compiles every kernel it
     reaches itself."""
-    if not cs._NUMBA:  # pragma: no cover - the suite runs with numba installed
-        pytest.skip("numba is not installed")
     cache = tmp_path_factory.mktemp("numba_cache")
     return _together([{}, dict(NUMBA_CPU_NAME="generic", NUMBA_CPU_FEATURES="", NUMBA_CACHE_DIR=str(cache))])
 
@@ -2858,9 +2841,8 @@ def test_property_the_factorization_inverts_what_is_nonsingular_and_refuses_what
         return
     err, cond = _inverse_error(B, inv, exact)
     assert ok and err <= 8 * len(B) * np.finfo(float).eps * cond
-    if cs._NUMBA:
-        ok_py, inv_py = _inverted(B, cs._invert.py_func)
-        assert ok_py and inv_py.tobytes() == inv.tobytes()
+    ok_py, inv_py = _inverted(B, cs._invert.py_func)
+    assert ok_py and inv_py.tobytes() == inv.tobytes()
 
 
 # ---- a row's multiplier of the wrong sign in the dual iteration ----------------------------------------------------

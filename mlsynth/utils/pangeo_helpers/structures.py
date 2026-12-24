@@ -235,7 +235,7 @@ class MipSolveReport:
         cap stopped it and the MIP took over, ``"certified"`` when the proof's
         cap and then the certify budget stopped it and the design is returned
         with its certified gap (``proven_gap``, ``dual_bound``; no MIP ran),
-        ``"off"`` or ``"unavailable"`` (no numba); None when the design did not
+        or ``"off"``; None when the design did not
         come from :mod:`.columns`.
     search_nodes : int or None
         Groups the search placed.

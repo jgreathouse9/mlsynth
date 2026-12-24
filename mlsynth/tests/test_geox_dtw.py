@@ -100,9 +100,13 @@ class TestKernel:
         assert out.shape == (2, 2)
         assert np.isfinite(out).all()
 
-    def test_the_compiled_kernel_is_the_one_dispatched_when_numba_is_present(self):
-        pytest.importorskip("numba")
-        assert kernel.HAVE_NUMBA
+    def test_the_compiled_kernel_is_the_one_dispatched(self, monkeypatch):
+        calls = []
+        real = kernel._distances_compiled
+        monkeypatch.setattr(kernel, "_distances_compiled", lambda paths: calls.append(paths.shape) or real(paths))
+        monkeypatch.setattr(kernel, "_distances_numpy", lambda Y: pytest.fail("the numpy form ran"))
+        kernel.banded_dtw_distances(np.array([[1.0, 2.0], [2.0, 2.0], [3.0, 5.0], [4.0, 1.0]]))
+        assert calls == [(2, 4)]
 
     @KERNELS
     @settings(max_examples=60, deadline=None)

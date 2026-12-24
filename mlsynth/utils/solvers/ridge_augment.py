@@ -71,8 +71,8 @@ def simplex_qp(B: np.ndarray, A: np.ndarray, warm_start=None) -> np.ndarray:
     ``sum w = 1``.
 
     Solved by the active-set method
-    (:func:`mlsynth.utils.solvers.active_set.solve_simplex_qp`), compiled where
-    numba is installed (:func:`mlsynth.utils.solvers.fastqp.solve`, the same
+    (:func:`mlsynth.utils.solvers.active_set.solve_simplex_qp`), compiled
+    (:func:`mlsynth.utils.solvers.fastqp.solve`, the same
     weights and verdict bit for bit, about five times faster at 36 donors), which avoids
     cvxpy's per-call canonicalisation overhead in the hot conformal /
     market-selection loops and is warm-startable. Augmented SCM augments an
@@ -106,9 +106,8 @@ def simplex_qp(B: np.ndarray, A: np.ndarray, warm_start=None) -> np.ndarray:
 
     B = np.asarray(B, dtype=float)
     A = np.asarray(A, dtype=float).ravel()
-    # The active set compiled where numba is installed, the library's weights and
-    # verdict bit for bit (fastqp; tests/test_simplex_qp_compiled.py), and the
-    # library's solver where it is not.
+    # The active set compiled, the library's weights and verdict bit for bit
+    # (fastqp; tests/test_simplex_qp_compiled.py).
     w, info = fastqp.solve(B, A, warm_start=warm_start, return_info=True)
     if info["converged"]:
         return w

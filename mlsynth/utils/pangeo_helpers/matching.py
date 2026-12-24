@@ -23,17 +23,7 @@ certificate; other costs give one exact to rounding, with the tolerance stated o
 from fractions import Fraction
 
 import numpy as np
-
-try:  # numba is the optional ``fast`` extra; without it the same code runs as Python
-    from numba import njit
-    AVAILABLE = True
-except ImportError:  # pragma: no cover - the suite runs with numba installed
-    AVAILABLE = False
-
-    def njit(*args, **kwargs):
-        if args and callable(args[0]):
-            return args[0]
-        return lambda f: f
+from numba import njit
 
 #: Compiled code is cached on disk only under this module name: a cache written under one
 #: import name fails to load under another (see tbr_helpers.design.exact.fastfloor).
