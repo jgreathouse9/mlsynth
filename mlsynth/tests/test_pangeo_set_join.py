@@ -712,6 +712,19 @@ def test_a_first_draw_settles_a_start_design_whose_groups_fit(monkeypatch):
     assert shares[1:] == [full]
 
 
+def test_two_fits_of_one_arm_draw_the_same_groups():
+    """The draws come from one seeded stream, so two fits of an arm walk at the same threshold: scorers made apart
+    draw the same reduced costs, in the first share and in the whole."""
+    sc, _, root, rc, z = _cutoff_case(n=14)
+    twin = _cutoff_case(n=14)[0]
+    cap, limit = rc.size // 2, rc.size // 2 + rc.size // 20
+    one, two = (streamed.draws_for(s, root, cap, limit) for s in (sc, twin))
+    assert one is not two
+    for a, b in ((one.first(), two.first()), (one.full(), two.full())):
+        assert a[0].size and np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1])
+    assert streamed._walk_at(sc, root, z, cap, limit) == streamed._walk_at(twin, root, z, cap, limit)
+
+
 @pytest.mark.parametrize("groups, cap, limit", [(625_173_736, 20_000_000, 21_000_000), (56_048_997, 20_000_000,
                                                  21_000_000), (10_000, 100, 101), (500, 3, 400)])
 def test_the_draws_hold_the_count_inside_the_room(groups, cap, limit):
