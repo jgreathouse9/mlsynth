@@ -155,8 +155,8 @@ def _read_changed(path) -> list:
     """Repository-relative paths, one per line, as ``git diff --name-only`` gives.
 
     Blank lines are dropped. An empty file is an empty diff, which is not the
-    same as omitting the flag: an empty diff reaches no mapped case, while no
-    flag runs everything.
+    same as omitting the flag: an empty diff reaches no case, while no flag runs
+    everything.
     """
     from pathlib import Path as _Path
 
@@ -184,6 +184,13 @@ def build_parser() -> argparse.ArgumentParser:
                          "one per line; a subset of --changed-from. A file that "
                          "did not exist cannot have been executed by an existing "
                          "case, so its absence from the map is not a hole")
+    ap.add_argument("--base-rev", default=None, metavar="REV",
+                    help="the git revision --changed-from is measured from. A "
+                         "changed file the install reads (pyproject.toml, the "
+                         "constraints) is compared with its copy there, and one "
+                         "that asks pip for the same requirements does not "
+                         "select every case. Without it any change to such a "
+                         "file does")
     ap.add_argument("--shard", type=int, default=0,
                     help="0-based index of the shard to run (with --num-shards)")
     return ap
@@ -197,6 +204,9 @@ def _check_args(ap: argparse.ArgumentParser, args) -> None:
         ap.error("--shard must be in [0, num_shards)")
     if args.added_from is not None and args.changed_from is None:
         ap.error("--added-from names a subset of --changed-from; give both")
+    if args.base_rev is not None and args.changed_from is None:
+        ap.error("--base-rev is the revision --changed-from is measured from; "
+                 "give both")
 
 
 def main() -> int:
@@ -208,16 +218,23 @@ def main() -> int:
     if args.changed_from is not None:
         # Narrow to the cases the diff can reach before sharding, so the shards
         # split the work that is actually going to run. case_deps widens on any
-        # doubt: a change to what the install reads runs everything, an
-        # unmapped case runs, a changed module no entry claims runs
-        # the cases claiming its importers, and any other unclaimed change runs
-        # everything unless the sweep inventory records it as covered by nothing.
+        # doubt: a change to what the install is asked for runs everything, an
+        # unmapped case runs when the diff holds a file a case can read, a
+        # changed module no entry claims runs the cases claiming its importers,
+        # and any other unclaimed change runs everything unless the sweep
+        # inventory records it as covered by nothing.
         from benchmarks import case_deps
 
         changed = _read_changed(args.changed_from)
         added = _read_changed(args.added_from) if args.added_from else []
-        picked = case_deps.select(changed, base, added=added)
-        print(f"changed files: {len(changed)} ({len(added)} added); "
+        try:
+            settled = (case_deps.settled_environment(changed, args.base_rev)
+                       if args.base_rev is not None else frozenset())
+        except ValueError as exc:
+            ap.error(str(exc))
+        picked = case_deps.select(changed, base, added=added, settled=settled)
+        same = f"; install unchanged by: {', '.join(sorted(settled))}" if settled else ""
+        print(f"changed files: {len(changed)} ({len(added)} added){same}; "
               f"cases selected: {len(picked)}/{len(base)}")
         base = picked
     names = select_cases(
