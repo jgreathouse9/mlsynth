@@ -47,7 +47,9 @@ invariant 12). A walk holds at most the join's limit for the cap (:func:`.stream
 cutoff's own walk). Where the groups up to the target's threshold fit that limit, one walk collects them. Where they
 do not, a walk goes as high as the limit allows, its cases are searched, and the next walk starts from its
 threshold: the bound rises a walk at a time, and the number of groups between the cutoff and the target does not
-stop the stage.
+stop the stage. The join's bit array (78 MB on an 89-market arm in halves of three) goes back after each walk
+(:meth:`.set_join.Geometry.release`), so no case's tree runs with it held; a later walk allocates a new one, 15 ms
+there (:func:`.set_join._borrow`).
 
 A walk's threshold is aimed by the sample that aims the cutoff's walk (:func:`thresholds`,
 :class:`.streamed.Draws`): the reduced costs of groups drawn at random, each standing for its size's groups over
@@ -351,15 +353,15 @@ def prove(scorer, root: RootLP, pool: ColumnPool, sroot: RootLP, k: int, upper: 
                     "cap %d, a walk holds at most %d", target, "" if own else f" of the design's {float(upper):.10g}",
                     w0, top, len(pool), cap, limit)
     store, rcs, reached, status = None, np.zeros(0), w0, "proved"
-    try:
-        while a < top:
-            if a >= reached:                                    # every group collected is at or below a: walk on
-                if nodes_left < 1 or (work_left is not None and work_left < 1):
-                    status = "node_limit"
-                    break
-                if store is not None:
-                    held = np.concatenate([held, store[5]])
-                store, t1, tried = None, time.perf_counter(), []
+    while a < top:
+        if a >= reached:                                    # every group collected is at or below a: walk on
+            if nodes_left < 1 or (work_left is not None and work_left < 1):
+                status = "node_limit"
+                break
+            if store is not None:
+                held = np.concatenate([held, store[5]])
+            store, t1, tried = None, time.perf_counter(), []
+            try:
                 for t in thresholds(draws, a, top, cap, limit, draws.groups - int(held.size)):
                     store = set_join.collect(geo, scorer, root.pi, root.sigma, t, limit=limit, verbose=verbose,
                                              seen=held)
@@ -369,67 +371,67 @@ def prove(scorer, root: RootLP, pool: ColumnPool, sroot: RootLP, k: int, upper: 
                     if verbose:
                         logger.info("band walk %d: stopped past %d groups above %.10g and at or below %.10g",
                                     walks + 1, limit, a, t)
-                if store is None:
-                    status = "not_collected"
-                    if verbose:
-                        logger.info("bands: the groups above %.10g are not collected: more than %d of them at or "
-                                    "below each of the %d thresholds tried, the lowest %.10g", a, limit, len(tried),
-                                    tried[-1])
-                    break
-                order = np.argsort(store[6], kind="stable")
-                store = tuple(x[order] for x in store)
-                rcs, reached = store[6], t                      # every group above a and at or below t
-                walks += 1
-                groups += int(rcs.size)
+            finally:
+                geo.release()                               # no case is searched with the walks' bit array held
+            if store is None:
+                status = "not_collected"
                 if verbose:
-                    logger.info("band walk %d: reduced costs (%.10g, %.10g], %d groups, %d held, target's threshold "
-                                "%.10g, %.2f s", walks, a, t, rcs.size, held.size, top, time.perf_counter() - t1)
-            high = min(top, reached)
-            i0 = int(np.searchsorted(rcs, a, "right"))
-            i1 = int(np.searchsorted(rcs, high, "right"))
-            if i1 == i0:                                        # no group between a and what was walked to
-                a = high
-                continue
-            base_thr = _up(Fraction(target) - L - Fraction(a))
-            room = cap - int(np.searchsorted(pool_rc, base_thr, "right"))
-            b = next_edge(rcs[:i1], a, high, room)
-            if b is None:
-                status = "no_room"
+                    logger.info("bands: the groups above %.10g are not collected: more than %d of them at or "
+                                "below each of the %d thresholds tried, the lowest %.10g", a, limit, len(tried),
+                                tried[-1])
                 break
-            i1 = int(np.searchsorted(rcs, b, "right"))
-            size = cap - room + (i1 - i0)
-            if nodes_left < 1 or (work_left is not None and work_left <= size):
-                status = "node_limit"
-                break
-            t1 = time.perf_counter()
-            cpool, croot, budget, base = case(pool, sroot, store, root, a, base_thr, i0, i1)
-            if work_left is not None:
-                work_left -= size
-            work += size
-            res = vtree.search(cpool, croot, np.arange(size), k, target, nodes_left, progress=progress,
-                               work_limit=work_left, threads=threads, budget=budget)
-            nodes_left -= int(res.nodes)
-            nodes += int(res.nodes)
-            work += int(res.work)
-            if work_left is not None:
-                work_left -= int(res.work)
-            if res.rows.size:
-                found = _design(pool, store, scorer, base, i0, np.asarray(res.rows, dtype=np.int64))
-                target, own = float(res.upper), True
-                top = min(top, _up(Fraction(target) - L))
+            order = np.argsort(store[6], kind="stable")
+            store = tuple(x[order] for x in store)
+            rcs, reached = store[6], t                      # every group above a and at or below t
+            walks += 1
+            groups += int(rcs.size)
             if verbose:
-                logger.info("band case %d: reduced costs (%.10g, %.10g], %d groups (%d at or below %.10g and %d in "
-                            "the band), root gap %.6g: %s, %d nodes, %d group visits, %s, %.2f s", cases + 1, a, b,
-                            size, size - (i1 - i0), base_thr, i1 - i0, float(Fraction(target) - L - Fraction(a)),
-                            res.status, res.nodes, res.work, f"design found at {res.upper:.10g}" if res.rows.size
-                            else f"no design below {target:.10g}", time.perf_counter() - t1)
-            del cpool, croot, budget, base
-            if res.status != "proved":
-                status = "node_limit"
-                break
-            lower = min(lower, float(res.lower))
-            cases += 1
-            a = b
-    finally:
-        geo.release()
+                logger.info("band walk %d: reduced costs (%.10g, %.10g], %d groups, %d held, target's threshold "
+                            "%.10g, %.2f s", walks, a, t, rcs.size, held.size, top, time.perf_counter() - t1)
+        high = min(top, reached)
+        i0 = int(np.searchsorted(rcs, a, "right"))
+        i1 = int(np.searchsorted(rcs, high, "right"))
+        if i1 == i0:                                        # no group between a and what was walked to
+            a = high
+            continue
+        base_thr = _up(Fraction(target) - L - Fraction(a))
+        room = cap - int(np.searchsorted(pool_rc, base_thr, "right"))
+        b = next_edge(rcs[:i1], a, high, room)
+        if b is None:
+            status = "no_room"
+            break
+        i1 = int(np.searchsorted(rcs, b, "right"))
+        size = cap - room + (i1 - i0)
+        if nodes_left < 1 or (work_left is not None and work_left <= size):
+            status = "node_limit"
+            break
+        t1 = time.perf_counter()
+        cpool, croot, budget, base = case(pool, sroot, store, root, a, base_thr, i0, i1)
+        if work_left is not None:
+            work_left -= size
+        work += size
+        res = vtree.search(cpool, croot, np.arange(size), k, target, nodes_left, progress=progress,
+                           work_limit=work_left, threads=threads, budget=budget)
+        nodes_left -= int(res.nodes)
+        nodes += int(res.nodes)
+        work += int(res.work)
+        if work_left is not None:
+            work_left -= int(res.work)
+        if res.rows.size:
+            found = _design(pool, store, scorer, base, i0, np.asarray(res.rows, dtype=np.int64))
+            target, own = float(res.upper), True
+            top = min(top, _up(Fraction(target) - L))
+        if verbose:
+            logger.info("band case %d: reduced costs (%.10g, %.10g], %d groups (%d at or below %.10g and %d in "
+                        "the band), root gap %.6g: %s, %d nodes, %d group visits, %s, %.2f s", cases + 1, a, b,
+                        size, size - (i1 - i0), base_thr, i1 - i0, float(Fraction(target) - L - Fraction(a)),
+                        res.status, res.nodes, res.work, f"design found at {res.upper:.10g}" if res.rows.size
+                        else f"no design below {target:.10g}", time.perf_counter() - t1)
+        del cpool, croot, budget, base
+        if res.status != "proved":
+            status = "node_limit"
+            break
+        lower = min(lower, float(res.lower))
+        cases += 1
+        a = b
     return done(status, status == "proved" and own, target)

@@ -525,6 +525,22 @@ def test_a_stage_that_collects_nothing_says_why_when_verbose(caplog, monkeypatch
     assert end.startswith("bands: not_collected, 0 cases, 0 walks, ")
 
 
+@pytest.mark.parametrize("wide, frac, cap", [(False, 0.8, 10 ** 6), (True, 0.6, 100)])
+def test_no_case_is_searched_while_the_join_holds_its_bit_array(monkeypatch, wide, frac, cap):
+    """A walk's bit array (78 MB on an 89-market arm in halves of three) goes back to the join before the walk's
+    cases are searched, in a stage of one walk and in one of several: every walk borrows one, and none is held
+    while a tree runs."""
+    arm = _wide() if wide else _arm(3, 10, 2)
+    if wide:
+        _tight(monkeypatch)
+    geo, held, lent, search, seed = arm.scorer.join(), [], [], vtree.search, set_join._seed
+    monkeypatch.setattr(set_join, "_seed", lambda bits, seen: lent.append(geo._bits is bits) or seed(bits, seen))
+    monkeypatch.setattr(vtree, "search", lambda *a, **k: held.append(geo._bits is not None) or search(*a, **k))
+    proof = arm.prove(arm.threshold(frac), cap, arm.best)[0]
+    assert proof.status == "proved" and proof.cases == len(held) >= 1 and not any(held)
+    assert len(lent) >= proof.walks >= (2 if wide else 1) and all(lent)
+
+
 def test_the_stage_hands_the_join_back_its_bit_array():
     arm = _arm(3, 10, 2)
     w0 = arm.threshold(0.8)

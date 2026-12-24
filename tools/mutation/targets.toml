@@ -42840,20 +42840,20 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-cases-run-on-past-a-found-designs-threshold"
-  find = "                target, own = float(res.upper), True\n                top = min(top, _up(Fraction(target) - L))\n"
-  replace = "                target, own = float(res.upper), True\n"
+  find = "            target, own = float(res.upper), True\n            top = min(top, _up(Fraction(target) - L))\n"
+  replace = "            target, own = float(res.upper), True\n"
   models = "cases searched above the threshold of a design already found, where no design can beat it: work with nothing to prove"
 
   [[target.mutant]]
   id = "a-stopped-case-counts-as-searched"
-  find = "            del cpool, croot, budget, base\n            if res.status != \"proved\":\n                status = \"node_limit\"\n                break\n"
-  replace = "            del cpool, croot, budget, base\n"
+  find = "        del cpool, croot, budget, base\n        if res.status != \"proved\":\n            status = \"node_limit\"\n            break\n"
+  replace = "        del cpool, croot, budget, base\n"
   models = "a case the node limit stopped counted as searched to its end, so the reach and the bound pass designs nobody looked at"
 
   [[target.mutant]]
   id = "the-cases-bound-is-thrown-away"
-  find = "                break\n            lower = min(lower, float(res.lower))\n"
-  replace = "                break\n"
+  find = "            break\n        lower = min(lower, float(res.lower))\n"
+  replace = "            break\n"
   models = "the searched cases' lower bound not kept, so the arm's bound is read from the reach alone and can pass a design in a case"
 
   [[target.mutant]]
@@ -42870,32 +42870,32 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-join-keeps-its-bit-array"
-  find = "    finally:\n        geo.release()\n"
-  replace = "    finally:\n        pass\n"
-  models = "the join's bit array held after the stage's one walk, through the cases' trees"
+  find = "            finally:\n                geo.release()"
+  replace = "            finally:\n                pass"
+  models = "the join's bit array held through the trees of a walk's cases"
 
   [[target.mutant]]
   id = "each-case-gets-every-node"
-  find = "                               work_limit=work_left, threads=threads, budget=budget)\n            nodes_left -= int(res.nodes)\n"
-  replace = "                               work_limit=work_left, threads=threads, budget=budget)\n"
+  find = "                           work_limit=work_left, threads=threads, budget=budget)\n        nodes_left -= int(res.nodes)\n"
+  replace = "                           work_limit=work_left, threads=threads, budget=budget)\n"
   models = "the node limit given whole to each case instead of shared, so the stage spends a multiple of the proof's limit"
 
   [[target.mutant]]
   id = "a-cases-own-groups-are-not-work"
-  find = "            cpool, croot, budget, base = case(pool, sroot, store, root, a, base_thr, i0, i1)\n            if work_left is not None:\n                work_left -= size\n"
-  replace = "            cpool, croot, budget, base = case(pool, sroot, store, root, a, base_thr, i0, i1)\n"
+  find = "        cpool, croot, budget, base = case(pool, sroot, store, root, a, base_thr, i0, i1)\n        if work_left is not None:\n            work_left -= size\n"
+  replace = "        cpool, croot, budget, base = case(pool, sroot, store, root, a, base_thr, i0, i1)\n"
   models = "building a case not counted as group visits, so a work limit does not bound the cases built"
 
   [[target.mutant]]
   id = "the-searches-work-is-not-shared"
-  find = "            work += int(res.work)\n            if work_left is not None:\n                work_left -= int(res.work)\n"
-  replace = "            work += int(res.work)\n"
+  find = "        work += int(res.work)\n        if work_left is not None:\n            work_left -= int(res.work)\n"
+  replace = "        work += int(res.work)\n"
   models = "the work limit given whole to each case instead of what the earlier ones left"
 
   [[target.mutant]]
   id = "a-spent-work-limit-builds-a-case"
-  find = "            if nodes_left < 1 or (work_left is not None and work_left <= size):\n"
-  replace = "            if nodes_left < 1:\n"
+  find = "        if nodes_left < 1 or (work_left is not None and work_left <= size):\n"
+  replace = "        if nodes_left < 1:\n"
   models = "a case built with no group visit left for its own groups"
 
   [[target.mutant]]
@@ -42912,14 +42912,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stage-logs-unasked"
-  find = "            if verbose:\n                logger.info(\"band case %d:"
-  replace = "            if True:\n                logger.info(\"band case %d:"
+  find = "        if verbose:\n            logger.info(\"band case %d:"
+  replace = "        if True:\n            logger.info(\"band case %d:"
   models = "a line a case logged with verbose off"
 
   [[target.mutant]]
   id = "the-case-line-is-not-logged"
-  find = "            if verbose:\n                logger.info(\"band case %d:"
-  replace = "            if False:\n                logger.info(\"band case %d:"
+  find = "        if verbose:\n            logger.info(\"band case %d:"
+  replace = "        if False:\n            logger.info(\"band case %d:"
   models = "no line a case with verbose on"
 
   [[target.mutant]]
@@ -42948,26 +42948,26 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-spent-work-limit-still-walks"
-  find = "                if nodes_left < 1 or (work_left is not None and work_left < 1):\n"
-  replace = "                if nodes_left < 1:\n"
+  find = "            if nodes_left < 1 or (work_left is not None and work_left < 1):\n"
+  replace = "            if nodes_left < 1:\n"
   models = "the groups past the cutoff collected though no group visit is left to search a case with"
 
   [[target.mutant]]
   id = "a-spent-node-limit-still-walks"
-  find = "                if nodes_left < 1 or (work_left is not None and work_left < 1):\n"
-  replace = "                if work_left is not None and work_left < 1:\n"
+  find = "            if nodes_left < 1 or (work_left is not None and work_left < 1):\n"
+  replace = "            if work_left is not None and work_left < 1:\n"
   models = "the groups past the stage's reach collected though no node is left to search a case with"
 
   [[target.mutant]]
   id = "a-walks-places-are-not-carried-to-the-next"
-  find = "                    held = np.concatenate([held, store[5]])\n"
-  replace = "                    held = np.concatenate([held, store[5][:0]])\n"
+  find = "                held = np.concatenate([held, store[5]])\n"
+  replace = "                held = np.concatenate([held, store[5][:0]])\n"
   models = "the next walk seeded with the pool's places alone, so the groups of the walks before it are collected and scored again and counted against its limit"
 
   [[target.mutant]]
   id = "a-walk-is-made-before-the-last-ones-groups-are-searched"
-  find = "            if a >= reached:"
-  replace = "            if True:"
+  find = "        if a >= reached:"
+  replace = "        if True:"
   models = "a walk made after every case, so the groups the cases had not reached are held, left out of every later walk and never searched"
 
   [[target.mutant]]
@@ -42984,44 +42984,44 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "groups-not-collected-are-called-proved"
-  find = "                    status = \"not_collected\"\n"
-  replace = "                    status = \"proved\"\n"
+  find = "                status = \"not_collected\"\n"
+  replace = "                status = \"proved\"\n"
   models = "a stage that could not collect the groups past its reach reports the bands proved"
 
   [[target.mutant]]
   id = "a-walk-short-of-the-top-is-read-as-reaching-it"
-  find = "                rcs, reached = store[6], t  "
-  replace = "                rcs, reached = store[6], top"
+  find = "            rcs, reached = store[6], t  "
+  replace = "            rcs, reached = store[6], top"
   models = "a walk made below the target's threshold read as reaching it, so the groups above the walk are never collected and the bands are called proved"
 
   [[target.mutant]]
   id = "the-cases-pass-what-the-walk-reached"
-  find = "            high = min(top, reached)\n"
-  replace = "            high = top\n"
+  find = "        high = min(top, reached)\n"
+  replace = "        high = top\n"
   models = "cases whose bands end past the walk's threshold, searched without the groups between it and their edges"
 
   [[target.mutant]]
   id = "the-walks-are-not-counted"
-  find = "                walks += 1\n"
-  replace = "                walks += 0\n"
+  find = "            walks += 1\n"
+  replace = "            walks += 0\n"
   models = "the result and the log say no walk was made"
 
   [[target.mutant]]
   id = "a-walks-groups-are-not-counted"
-  find = "                groups += int(rcs.size)\n"
-  replace = "                groups += 0\n"
+  find = "            groups += int(rcs.size)\n"
+  replace = "            groups += 0\n"
   models = "the groups collected past the cutoff reported as none"
 
   [[target.mutant]]
   id = "the-walk-line-is-not-logged"
-  find = "                if verbose:\n                    logger.info(\"band walk %d: reduced costs"
-  replace = "                if False:\n                    logger.info(\"band walk %d: reduced costs"
+  find = "            if verbose:\n                logger.info(\"band walk %d: reduced costs"
+  replace = "            if False:\n                logger.info(\"band walk %d: reduced costs"
   models = "a verbose stage that says nothing of the walks it makes"
 
   [[target.mutant]]
   id = "the-walk-line-is-logged-unasked"
-  find = "                if verbose:\n                    logger.info(\"band walk %d: reduced costs"
-  replace = "                if True:\n                    logger.info(\"band walk %d: reduced costs"
+  find = "            if verbose:\n                logger.info(\"band walk %d: reduced costs"
+  replace = "            if True:\n                logger.info(\"band walk %d: reduced costs"
   models = "a line a walk from a stage that was not asked for a log"
 
   [[target.mutant]]
@@ -43038,14 +43038,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-uncollected-groups-are-not-logged"
-  find = "                    if verbose:\n                        logger.info(\"bands: the groups above"
-  replace = "                    if False:\n                        logger.info(\"bands: the groups above"
+  find = "                if verbose:\n                    logger.info(\"bands: the groups above"
+  replace = "                if False:\n                    logger.info(\"bands: the groups above"
   models = "a verbose stage that ends not collected without saying how many thresholds were tried or the lowest"
 
   [[target.mutant]]
   id = "the-uncollected-groups-are-logged-unasked"
-  find = "                    if verbose:\n                        logger.info(\"bands: the groups above"
-  replace = "                    if True:\n                        logger.info(\"bands: the groups above"
+  find = "                if verbose:\n                    logger.info(\"bands: the groups above"
+  replace = "                if True:\n                    logger.info(\"bands: the groups above"
   models = "the not-collected line from a stage that was not asked for a log"
 
   [[target.mutant]]
