@@ -568,6 +568,18 @@ def test_a_pool_that_is_not_the_survivors_at_the_threshold_is_refused():
         bands.prove(arm.scorer, arm.root, stored, columns.root_lp(stored, arm.k), arm.k, arm.best, w0, 100, 10 ** 6)
 
 
+def test_a_pool_without_its_places_is_refused_though_every_group_is_at_or_below_the_threshold():
+    """A stored pool holds no places to seed the join with. At a threshold no reduced cost passes, its size and
+    its costs are those of the survivors' pool, and the missing places alone refuse it."""
+    arm = _arm(0, 10, 3)
+    stored = columns.score_columns(arm.idx, arm.Y, arm.Q)
+    sroot = columns.root_lp(stored, arm.k)
+    w0 = float(np.max(sroot.reduced_costs))
+    assert stored.full_rows is None and len(stored) == np.asarray(sroot.reduced_costs).size and math.isfinite(w0)
+    with pytest.raises(MlsynthConfigError, match="a pool with its places"):
+        bands.prove(arm.scorer, arm.root, stored, sroot, arm.k, arm.best, w0, 100, 10 ** 6)
+
+
 # ---------------------------------------------------------------- the log
 
 def test_the_stage_is_silent_by_default_and_logs_each_case_when_verbose(caplog):
