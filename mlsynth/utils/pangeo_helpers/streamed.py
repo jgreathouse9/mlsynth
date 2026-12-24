@@ -24,7 +24,10 @@ is the limit (PANGEO_ROADMAP.md, phase 4c). This module never stores the whole e
    such design at all: every design costs more than U, and the bound is U.
 
 U is the start design's rigorous upper bound. When more than ``max_columns`` groups survive it, U is lowered until
-they fit (:func:`cutoff_for`); the bound then reads U where the survivors' search cannot reach.
+they fit (:func:`cutoff_for`). A search of those survivors to its end then settles the designs made of them alone,
+and the designs with a group above the lowered cutoff are searched in cases that each fit ``max_columns``
+(:mod:`.bands`, ``band_proof`` in :func:`solve_streamed`): the bound passes U, and reaches the design where the
+cases reach its threshold.
 
 Where a group's cost is the least distance between its halves' plain mean rows (:func:`.set_join.applies`), the
 passes of steps 1 and 2 are answered by the set join (:mod:`.set_join`): a range join over the sets of 1 to Q
@@ -51,7 +54,7 @@ import numpy as np
 
 from ...exceptions import MlsynthConfigError, MlsynthEstimationError
 from ..solvers.cover_simplex import CoverLP
-from . import columns, cover, mip, popmusic, set_join, vtree
+from . import bands, columns, cover, mip, popmusic, set_join, vtree
 from .columns import ColumnPool, RootLP, _down, _gamma, _up
 from .structures import PangeoCertifiedGapWarning
 
@@ -623,6 +626,7 @@ def solve_streamed(
     spend_gap: Optional[Tuple[np.ndarray, float]] = None, search_work_limit: Optional[int] = None,
     popmusic_work_limit: Optional[int] = None, certify_work_limit: Optional[int] = None,
     search_threads: Optional[int] = None, count_split: bool = True, start_searched: bool = False,
+    band_proof: bool = True,
 ):
     """The design of one arm too large to score whole, from the design ``start`` (groups as
     :meth:`.columns.ColumnPool.candidates` returns them, covering every market once), with a certified lower bound:
@@ -663,11 +667,28 @@ def solve_streamed(
     strata's design, a caller's), a start the cutoff cuts, and a quick budget above 0 keep the start search. A value
     that is not a bool raises :class:`~mlsynth.exceptions.MlsynthConfigError`.
 
+    ``band_proof`` (True by default) runs the proof past the cap (:func:`.bands.prove`) where the cap stopped the
+    proof: the cutoff was lowered, a search of the survivors ended (the proof, the certificate, or a quick search
+    that found no design), and the result is not optimal yet, which is when its bound is the cutoff. The designs
+    with a group above the cutoff are then searched in cases of at most ``max_columns`` groups each, from the
+    design in hand, with the proof's own limits over again (``search_node_limit``, at most
+    ``cover.VOLUME_NODE_LIMIT``, and ``search_work_limit``) and its ``search_threads``. A design a case finds
+    replaces the one in hand. With B the bound over the survivors (none when they hold no design), :math:`B'`
+    the least bound of the cases searched to their end and r the reduced cost they reached, ``dual_bound`` is
+    :math:`\\min(B, B', L + r)`, never below the value above; ``status`` is ``"optimal"`` when the cases reached
+    the threshold of the design returned. The stage does not run on a solve whose survivors were not searched to
+    the end, since a design below the cutoff may then remain, or with a ``search_node_limit`` of 0. The
+    diagnostics carry ``band_proof`` (the stage's status, :class:`.bands.BandProof`; ``"off"`` when it did not
+    run), ``band_cases``, ``band_groups``, ``band_nodes`` and ``band_work``, the last two also counted in
+    ``search_nodes`` and ``search_work``. False leaves the solve as it is without the stage. A value that is not
+    a bool raises :class:`~mlsynth.exceptions.MlsynthConfigError`.
+
     ``verbose`` (False by default, when nothing is emitted and no thread starts) logs, through this module's logger,
     each column-generation round, each stage as it ends and the result; and while a search runs, a line of its
     counters every ``columns.LOG_INTERVAL`` seconds from the exact path's watch thread (:class:`.columns._Watch`,
     through :mod:`.columns`' logger), naming its stage: the quick search, the proof search, POPMUSIC (whose counters
-    are a subproblem tree's) and the certificate. The counters are read from ``progress``, or from an array of the
+    are a subproblem tree's), the certificate and the band proof (whose counters are a case's tree's; the stage logs
+    its collection and one line a case through :mod:`.bands`' logger). The counters are read from ``progress``, or from an array of the
     solve's own. The proof's count split logs one line an iteration of its LP through the engine's logger, each
     beginning ``tail LP``. Where a searched start goes to the proof with no second start search, one line says
     so. A ``verbose`` that is not a bool raises
@@ -679,10 +700,13 @@ def solve_streamed(
         raise MlsynthConfigError(f"count_split must be True or False; got {count_split!r}.")
     if not isinstance(start_searched, (bool, np.bool_)):
         raise MlsynthConfigError(f"start_searched must be True or False; got {start_searched!r}.")
+    if not isinstance(band_proof, (bool, np.bool_)):
+        raise MlsynthConfigError(f"band_proof must be True or False; got {band_proof!r}.")
     args = (unit_indices, Ypre, max_size, start, min_pairs, objective, weights, cov, cov_scales, cov_weights,
             unit_weights, search_node_limit, popmusic_node_limit, certify_node_limit, max_columns, prepared, borders,
             spend_gap, (search_work_limit, popmusic_work_limit, certify_work_limit),
-            vtree.check_threads("search_threads", search_threads), count_split, bool(start_searched))
+            vtree.check_threads("search_threads", search_threads), count_split, bool(start_searched),
+            bool(band_proof))
     if not verbose:
         return _streamed(*args, progress, None)
     cover._check_progress(progress)
@@ -699,7 +723,7 @@ def solve_streamed(
 
 def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights, cov, cov_scales, cov_weights,
               unit_weights, search_node_limit, popmusic_node_limit, certify_node_limit, max_columns, prepared, borders,
-              spend_gap, works, threads, count_split, start_searched, progress,
+              spend_gap, works, threads, count_split, start_searched, band_proof, progress,
               watch: Optional[columns._Watch]):
     """:func:`solve_streamed` past its ``verbose`` check, ``works`` the proof's, POPMUSIC's and the certificate's
     work limits, ``threads`` the proof's and the certificate's thread count (None, the serial tree). ``watch`` (a :class:`.columns._Watch`, None when silent)
@@ -741,7 +765,7 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
         logger.info("survivors: %d of %d groups at cutoff %.10g (start design %.10g), %.1f s", len(pool),
                     scorer.groups, float(cut), float(z_start), time.perf_counter() - t2)
     info = dict(search="off", search_nodes=0, search_start=None, start_upper=float(_up(z_start)), search_work=0,
-                count_split="off")
+                count_split="off", band_proof="off", band_cases=0, band_groups=0, band_nodes=0, band_work=0)
     hit = np.searchsorted(pool.full_rows, start_full) if len(pool) else np.zeros(0, np.int64)
     start_in = bool(len(pool)) and bool(np.all(hit < len(pool))) and bool(
         np.all(pool.full_rows[np.minimum(hit, max(len(pool) - 1, 0))] == start_full))
@@ -839,6 +863,28 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
         lower = max(L, min(lower_surv, cut)) if lower_surv is not None else L
     lower = min(lower, upper)
     optimal = proved and lower_surv is not None and lower_surv <= cut
+    # The survivors searched to the end and the bound still at the cutoff: the cap stopped the proof, not the tree.
+    # No design made of the survivors alone is below ``upper`` (none exists, or the search ended on the best), so
+    # what is left is the designs with a group above the cutoff, searched one band of reduced costs at a time.
+    settled = holds_none if best_rows is None else (proved and lower_surv is not None)
+    if band_proof and settled and not optimal and count and search_node_limit > 0:
+        begin("band proof")
+        band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), int(cap),
+                           min(search_node_limit, cover.VOLUME_NODE_LIMIT), work_limit=search_work, threads=threads,
+                           progress=progress, verbose=verbose)
+        info.update(band_proof=band.status, band_cases=band.cases, band_groups=band.groups, band_nodes=band.nodes,
+                    band_work=band.work)
+        info["search_nodes"] += band.nodes
+        info["search_work"] += band.work
+        if band.chosen is not None:
+            chosen, upper, z = band.chosen, band.upper, band.cost
+        # Every design is made of the survivors alone (at least lower_surv, when any exists), or has its largest
+        # reduced cost in a searched case (at least the cases' bound), or above the cases' reach (more than L + reach).
+        parts = [L + Fraction(band.reach)]
+        parts += [Fraction(band.lower)] if band.lower != math.inf else []
+        parts += [lower_surv] if lower_surv is not None else []
+        lower = min(max(lower, min(parts)), upper)
+        optimal = band.closed
     gap = float((upper - lower) / abs(Fraction(z))) if z != 0 else float(upper - lower)
     d = dict(path="streamed", backend="search", solver_name="exact-cover search on streamed survivors",
              status="optimal" if optimal else "certified_gap", presolve_retry=False, mip_rel_gap_requested=0.0,

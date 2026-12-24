@@ -254,6 +254,16 @@ class MipSolveReport:
         the proof searched designs of exactly k groups and of at least k + 1 apart, ``"k_side"`` when only the
         first could beat the cutoff, ``"no_effect"`` or ``"no_gain"`` when the gate left the proof unsplit, and
         ``"off"`` when the option was off or no proof ran; None when the design did not come from :mod:`.columns`.
+    band_proof : str or None
+        The proof past the streamed path's column cap (:mod:`.bands`): ``"proved"`` when the designs with a group
+        above the cutoff were searched to the target's threshold, ``"node_limit"`` when the nodes or group visits
+        ran out first, ``"no_room"`` when the stored groups a case needs fill the cap, ``"not_collected"`` when the
+        groups past the cutoff were not collected, and ``"off"`` when the stage did not run (the cap did not bind,
+        or the survivors were not searched to the end); None when the design did not come from the streamed path.
+    band_cases : int or None
+        The cases that proof searched to their end; None as for ``band_proof``.
+    band_groups : int or None
+        The groups it collected past the cutoff; None as for ``band_proof``.
     odd_set_status : str or None
         The odd-set cuts on the root bound (``odd_set_cuts``, :mod:`.oddset`): ``"off"`` when the option was off,
         ``"not_run"`` when no stage asked for them, ``"none"`` when no odd set separates the root LP's optimum,
@@ -287,6 +297,9 @@ class MipSolveReport:
     noise_se: Optional[float] = None
     noise_gap: Optional[float] = None
     count_split: Optional[str] = None
+    band_proof: Optional[str] = None
+    band_cases: Optional[int] = None
+    band_groups: Optional[int] = None
     odd_set_status: Optional[str] = None
     odd_set_cuts: Optional[int] = None
     odd_set_bound: Optional[float] = None
@@ -313,6 +326,9 @@ class MipSolveReport:
             noise_se=d.get("noise_se"),
             noise_gap=d.get("noise_gap"),
             count_split=d.get("count_split"),
+            band_proof=d.get("band_proof"),
+            band_cases=d.get("band_cases"),
+            band_groups=d.get("band_groups"),
             odd_set_status=d.get("odd_set_status"),
             odd_set_cuts=d.get("odd_set_cuts"),
             odd_set_bound=d.get("odd_set_bound"),
