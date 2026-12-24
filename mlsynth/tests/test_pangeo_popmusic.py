@@ -680,6 +680,22 @@ def test_popmusics_trees_count_in_the_search_nodes_and_the_progress_total(monkey
     assert d["search_nodes"] == int(prog[cover.P_TOTAL])
 
 
+def test_popmusics_trees_before_the_proof_count_in_the_search_nodes_and_the_progress_total(monkeypatch):
+    """POPMUSIC on a start no search held runs before the proof, and its nodes too are part of ``search_nodes``,
+    which ends equal to the progress array's total."""
+    n, Q = 14, 3
+    Y, idx, pool, *_ = _arm(2, n, Q)
+    _no_design(monkeypatch)
+    monkeypatch.setattr(popmusic, "ALPHA", 4)
+    monkeypatch.setattr(popmusic, "DELTA", 2)
+    prog = cover.new_progress()
+    _, d = columns.solve_exact(idx, Y, Q, progress=prog)
+    assert d["start_popmusic_nodes"] > 0
+    assert d["search_nodes"] == int(prog[cover.P_TOTAL])
+    proof_and_rounds = d["search_nodes"] - d["start_popmusic_nodes"] - d.get("popmusic_nodes", 0)
+    assert proof_and_rounds >= 0
+
+
 def test_a_better_popmusic_design_is_the_one_returned_with_its_certified_gap(monkeypatch):
     """When the certify budget runs out, the design returned is POPMUSIC's and the gap is measured from it."""
     n, Q = 14, 3
