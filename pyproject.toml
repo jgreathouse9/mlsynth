@@ -35,7 +35,7 @@ classifiers = [
 # Core runtime dependencies. The heavy, estimator-specific dependencies are
 # optional extras (below): `pyscipopt` (the SCIP MIP solver, needed by the
 # SYNDES / MAREX experimental designs and by HCW's best-subset certification),
-# `highspy` (needed only by PANGEO's exact-cover partition MIP), and `numpyro`
+# `highspy` (a reference solver for PANGEO's exact-cover partition MIP), and `numpyro`
 # (JAX-based, needed only by SPOTSYNTH's Bayesian mode). All are imported
 # lazily, so the base install imports and runs every other estimator without
 # them.
@@ -57,7 +57,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # SYNDES / MAREX mixed-integer experimental designs (SCIP solver), and the
-# PANGEO exact-cover partition MIP solved directly via HiGHS (``highspy``).
+# HiGHS reference solver for PANGEO's exact-cover partition MIP (``highspy``).
 design = ["pyscipopt>=4.4.0", "highspy>=1.7.0"]
 # HCW best-subset exact certification via the SCIP mixed-integer backend.
 scip = ["pyscipopt>=4.4.0"]

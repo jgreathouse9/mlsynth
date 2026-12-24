@@ -566,7 +566,7 @@ def run_pangeo(
         :func:`mlsynth.utils.pangeo_helpers.parallelism.supergeo_total` for
         the paper's objective: pairs in closed form, sorted by their totals,
         and groups, each half at most Q markets, on the exact path).
-    mip_backend : {"auto", "highspy", "cvxpy"}
+    mip_backend : {"auto", "mlsynth", "highspy", "cvxpy"}
         Backend of the exact-cover MIP (see
         :func:`mlsynth.utils.pangeo_helpers.mip.solve_partition`).
     mip_rel_gap, mip_abs_gap : float

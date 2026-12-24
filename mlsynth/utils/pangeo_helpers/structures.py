@@ -189,9 +189,9 @@ class MipSolveReport:
     Attributes
     ----------
     backend : str
-        ``"highspy"`` or ``"cvxpy"``.
+        ``"mlsynth"``, ``"highspy"`` or ``"cvxpy"``.
     solver_name : str or None
-        The MIP solver that ran (HiGHS, SCIP, ...).
+        The MIP solver that ran (mlsynth, HiGHS, SCIP, ...).
     status : str
         The final status: ``"optimal"`` or ``"optimal_inaccurate"`` from a
         MIP or a finished search, or ``"certified_gap"`` when the exact

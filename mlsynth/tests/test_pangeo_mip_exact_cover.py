@@ -8,9 +8,11 @@ and reports the program infeasible.
 
 The MIP now checks the candidates before any solve (each unit in at least one group) and the design after it (each
 unit in exactly one chosen group, and no unit outside the arm), so the answer does not depend on how a solver treats
-a row it was given. Each test runs under every MILP path installed: ``highspy``, and cvxpy with HiGHS and with SCIP.
+a row it was given. Each test runs under every MILP path installed: the library's, ``highspy``, and cvxpy with HiGHS and with SCIP.
 """
 from __future__ import annotations
+
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -28,13 +30,15 @@ def _group(members, score=1.0):
     return {"members": members, "score": float(score), "side_a": members[:half], "side_b": members[half:]}
 
 
-PATHS = ["highspy", "cvxpy:HIGHS", "cvxpy:SCIP"]
+PATHS = ["mlsynth", "highspy", "cvxpy:HIGHS", "cvxpy:SCIP"]
 
 
 @pytest.fixture(params=PATHS)
 def path(request, monkeypatch):
     """One MILP path: the highspy backend, or the cvxpy backend held to one solver."""
     name = request.param
+    if name == "mlsynth":
+        return "mlsynth"
     if name == "highspy":
         if not mip._highspy_available():
             pytest.skip("highspy is not installed")
@@ -98,14 +102,15 @@ def test_a_design_that_is_not_an_exact_cover_is_refused_after_the_solve(monkeypa
         mip.solve_partition([_group([0, 1, 3], 3.0)], np.arange(4), backend="cvxpy")
 
 
-@pytest.mark.parametrize("backend", ["highspy", "cvxpy"])
+@pytest.mark.parametrize("backend", ["mlsynth", "highspy", "cvxpy"])
 def test_a_solver_that_reports_success_without_a_cover_is_refused(backend, monkeypatch):
     """Failure: the design check on each backend. A solver that says it solved a feasible arm but hands back no
-    groups (HiGHS stubbed to report Optimal without running; cvxpy's solve stubbed to leave x unset) gets its
+    groups (HiGHS stubbed to report Optimal without running; cvxpy's solve stubbed to leave x unset; the library's stubbed to choose no column) gets its
     design refused, not returned as an empty design."""
     if backend == "highspy" and not mip._highspy_available():
         pytest.skip("highspy is not installed")
     monkeypatch.setattr(mip, "_run_highs", lambda h: ("Optimal", False))
+    monkeypatch.setattr(mip, "solve_cover", lambda *a, **kw: SimpleNamespace(status="optimal", columns=np.array([], int)))
     monkeypatch.setattr(cp.Problem, "solve", lambda self, *a, **kw: None)
     monkeypatch.setattr(cp.Problem, "status", property(lambda self: "optimal"))
     cands = [_group([0, 1]), _group([2, 3])]

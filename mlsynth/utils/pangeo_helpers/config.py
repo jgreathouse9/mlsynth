@@ -422,13 +422,17 @@ class PANGEOConfig(BaseModel):
                     "u = 4 groups, a group of four split two against two, "
                     "not one against three. Reach for it to compare designs "
                     "on the paper's objective.")
-    mip_backend: Literal["auto", "highspy", "cvxpy"] = Field(
+    mip_backend: Literal["auto", "mlsynth", "highspy", "cvxpy"] = Field(
         default="auto",
         description="Backend for the exact-cover MIP: 'auto' "
-                    "uses highspy when it is installed and cvxpy otherwise; "
-                    "'highspy' requires it; 'cvxpy' solves through cvxpy with "
-                    "its first installed MILP solver (HiGHS by preference). "
-                    "Both state the same program.")
+                    "solves it with the library's own branch and bound "
+                    "(without numba, with highspy when it is installed and "
+                    "cvxpy otherwise). Naming a backend asks for that MIP in "
+                    "place of the exact path's search: 'mlsynth' is the "
+                    "library's; 'highspy' (which must be installed) and "
+                    "'cvxpy' (its first installed MILP solver, HiGHS by "
+                    "preference) are reference solvers. All state the same "
+                    "program.")
     mip_rel_gap: float = Field(
         default=0.0, ge=0.0, lt=1.0, allow_inf_nan=False,
         description="Relative gap the exact path must close (groups "

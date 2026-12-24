@@ -15,14 +15,19 @@ per-pair score is the difference-in-differences parallelism of
    M^\\top x = \\mathbf 1 \\ (\\text{exact cover}),\\;
    \\mathbf 1^\\top x \\ge \\kappa\\ (\\text{min pairs}).
 
-Solved by HiGHS through ``highspy``, or through cvxpy with its first installed
-mixed-integer backend (HiGHS by preference, else SCIP / GLPK_MI / CBC).
+Solved by the library's cover branch and bound
+(:func:`~mlsynth.utils.solvers.cover_bnb.solve_cover`), with the odd-set cuts of
+:mod:`~mlsynth.utils.solvers.odd_cut` on pairs, where they are separated exactly,
+and of :mod:`.oddset` on larger groups. Two reference backends state the same
+program: HiGHS through ``highspy``, and cvxpy with its first installed
+mixed-integer solver (HiGHS by preference, else SCIP / GLPK_MI / CBC).
 
 The MIP is solved to relative and absolute gaps of zero unless stated
-otherwise. HiGHS's default relative gap of 1e-4 stops at any design within
+otherwise. The library's solver returns a dual bound that no design undercuts,
+its rounding included. HiGHS's default relative gap of 1e-4 stops at any design within
 0.01% of its dual bound and calls it optimal: on a 20-market panel with one
 outlying market both backends returned a design costing 281,977,490 against the
-optimum 281,971,264. A solve that does not end optimal is repeated once with
+optimum 281,971,264. A HiGHS solve that does not end optimal is repeated once with
 presolve off, since HiGHS's presolve has returned "Solve error" on a feasible
 model the simplex solved without it (the supergeo study's fixture,
 ``presolve_failure_master.json``; Achterberg, Bixby, Gu, Rothberg and Weninger,
@@ -35,9 +40,9 @@ group holds has an exact-cover row with no variables, ``0 = 1``; cvxpy's SCIP
 interface drops every row without variables whatever its right-hand side
 (``scip_conif.add_model_lin_constr`` in cvxpy 1.7), and SCIP then reports the
 rest of the program optimal, so the returned design leaves that unit out
-(jgreathouse9/mlsynth#1169). Both backends therefore check the candidates
+(jgreathouse9/mlsynth#1169). Every backend therefore checks the candidates
 before any solve, raising when a unit is in no group (:func:`_require_coverable`),
-and check the design after it, raising unless every unit of the arm is in
+and checks the design after it, raising unless every unit of the arm is in
 exactly one chosen group (:func:`_check_exact_cover`).
 """
 
@@ -51,6 +56,9 @@ import cvxpy as cp
 import numpy as np
 
 from ...exceptions import MlsynthConfigError, MlsynthEstimationError
+from ..solvers.cover_bnb import _NUMBA as _COMPILED, solve_cover
+from ..solvers.odd_cut import odd_cut_sets
+from .oddset import odd_sets
 
 
 # MILP-capable cvxpy solvers, in preference order. The partition is a boolean
@@ -287,12 +295,14 @@ def solve_partition(
     go-dark budget limits of :mod:`.budget`. A program the solver proves infeasible with them raises
     :class:`MipInfeasibleError`.
 
-    ``backend="auto"`` dispatches to the standalone ``highspy`` HiGHS backend
-    when available (dropping the cvxpy middleman for the MIP), otherwise to the
-    cvxpy MIP; ``"highspy"`` and ``"cvxpy"`` ask for one. Both solve the
-    identical exact-cover program and return the same optimum within the
-    solver's tolerances; see :func:`_solve_partition_highspy` /
-    :func:`_solve_partition_cvxpy`. The diagnostics record the backend used.
+    ``backend="auto"`` and ``"mlsynth"`` solve it with the library's branch and
+    bound (:func:`_solve_partition_mlsynth`), except that ``"auto"`` without
+    numba, where that solver would run as plain Python, takes ``highspy`` when
+    it is installed and cvxpy otherwise; ``"highspy"`` and ``"cvxpy"`` ask
+    for a reference solver (:func:`_solve_partition_highspy`,
+    :func:`_solve_partition_cvxpy`). All state the identical exact-cover program
+    and return the same optimum within the solver's tolerances. The diagnostics
+    record the backend used.
 
     ``mip_rel_gap`` and ``mip_abs_gap`` are the gaps the solver must close, 0
     by default (the optimum). The diagnostics add ``status``,
@@ -300,16 +310,18 @@ def solve_partition(
     and ``gap_enforced`` to the solver's own ``mip_gap`` and ``dual_bound``.
     """
     _check_gaps(mip_rel_gap, mip_abs_gap)
-    if backend not in ("auto", "highspy", "cvxpy"):
+    if backend not in ("auto", "mlsynth", "highspy", "cvxpy"):
         raise MlsynthConfigError(
-            f"mip_backend must be 'auto', 'highspy' or 'cvxpy', not {backend!r}.")
+            f"mip_backend must be 'auto', 'mlsynth', 'highspy' or 'cvxpy', not {backend!r}.")
     if backend == "highspy" and not _highspy_available():
         raise MlsynthConfigError(
             "mip_backend='highspy' needs the highspy package, which is not "
-            "installed; use 'cvxpy' or 'auto'.")
-    use = "highspy" if backend == "highspy" or (
-        backend == "auto" and _highspy_available()) else "cvxpy"
-    solve = _solve_partition_highspy if use == "highspy" else _solve_partition_cvxpy
+            "installed; use 'auto', 'mlsynth' or 'cvxpy'.")
+    use = backend
+    if backend == "auto":
+        use = "mlsynth" if _COMPILED else "highspy" if _highspy_available() else "cvxpy"
+    solve = {"mlsynth": _solve_partition_mlsynth, "highspy": _solve_partition_highspy,
+             "cvxpy": _solve_partition_cvxpy}[use]
     out = solve(candidate_pairs, unit_indices, min_pairs, return_diagnostics,
                 mip_rel_gap=float(mip_rel_gap), mip_abs_gap=float(mip_abs_gap),
                 rows=_check_rows(rows, len(candidate_pairs)))
@@ -317,6 +329,89 @@ def solve_partition(
         chosen, diagnostics = out
         return chosen, {**diagnostics, "backend": use}
     return out
+
+
+def _members_matrix(candidate_pairs: List[dict], unit_indices: np.ndarray) -> np.ndarray:
+    """Each candidate's members as positions in ``unit_indices``, one row a candidate, padded with -1."""
+    pos = {int(u): j for j, u in enumerate(unit_indices)}
+    members = [[pos[int(u)] for u in pair["members"]] for pair in candidate_pairs]
+    out = np.full((len(members), max(map(len, members))), -1, dtype=np.int64)
+    for row, at in zip(out, members):
+        row[:len(at)] = at
+    return out
+
+
+def _separator(n_units: int, width: int):
+    """The odd-set cuts for :func:`solve_cover`: exact when no group holds more than two units
+    (:func:`~mlsynth.utils.solvers.odd_cut.odd_cut_sets`), from the support's null space otherwise
+    (:func:`.oddset.odd_sets`, whose sets are bits of 64-bit words)."""
+    if width <= 2:
+        return lambda members, values: odd_cut_sets(members, values, n_units)
+    unit = np.arange(n_units)
+    word, shift = unit >> 6, (unit & 63).astype(np.uint64)
+    return lambda members, values: ((odd_sets(members, n_units)[:, word] >> shift) & np.uint64(1)).astype(bool)
+
+
+def _solve_partition_mlsynth(
+    candidate_pairs: List[dict],
+    unit_indices: np.ndarray,
+    min_pairs: int = 1,
+    return_diagnostics: bool = False,
+    mip_rel_gap: float = 0.0,
+    mip_abs_gap: float = 0.0,
+    rows=(),
+):
+    """Exact-cover partition MIP solved by the library's branch and bound
+    (:func:`~mlsynth.utils.solvers.cover_bnb.solve_cover`).
+
+    The program is :func:`_solve_partition_cvxpy`'s, and so is the contract: the chosen pairs, or
+    ``(chosen, diagnostics)``. ``dual_bound`` holds against rounding, ``mip_gap`` is measured against it, and there
+    is no presolve to retry without."""
+    n_units, n_cand = len(unit_indices), len(candidate_pairs)
+    if n_cand == 0:
+        raise MlsynthEstimationError(
+            "PANGEO: no admissible supergeo pairs (need >= 2 units per arm)."
+        )
+    _require_coverable(candidate_pairs, unit_indices)
+    members = _members_matrix(candidate_pairs, unit_indices)
+    cost = np.array([float(p["score"]) for p in candidate_pairs])
+    side = None
+    if rows:
+        side = (np.vstack([a for a, _ in rows]), np.full(len(rows), -np.inf), np.array([b for _, b in rows]))
+    t0 = time.perf_counter()
+    res = solve_cover(members, cost, n_units, min_columns=int(min_pairs), rows=side, row_tol=_ROW_TOL,
+                      rel_gap=float(mip_rel_gap), abs_gap=float(mip_abs_gap),
+                      separator=_separator(n_units, members.shape[1]), name="partition MIP")
+    solve_seconds = time.perf_counter() - t0
+    if res.status == "infeasible":
+        if rows:
+            raise MipInfeasibleError("PANGEO partition MIP with added rows is infeasible.")
+        raise MlsynthEstimationError(
+            f"PANGEO partition MIP did not solve (status=infeasible); "
+            f"{_infeasibility_reason(candidate_pairs, unit_indices)}.")
+    chosen = [candidate_pairs[int(c)] for c in res.columns]
+    _check_exact_cover(chosen, unit_indices)
+    if not return_diagnostics:
+        return chosen
+    value = float(sum(p["score"] for p in chosen))
+    short = max(value - res.dual_bound, 0.0)
+    return chosen, {
+        "path": "exact_mip",
+        "n_candidate_pairs": int(n_cand),
+        "objective_value": value,
+        "status": "optimal",
+        "solve_seconds": float(solve_seconds),
+        "n_selected_pairs": len(chosen),
+        "presolve_retry": False,
+        "mip_rel_gap_requested": float(mip_rel_gap),
+        "mip_abs_gap_requested": float(mip_abs_gap),
+        "gap_enforced": True,
+        "solver_name": "mlsynth",
+        "mip_gap": short / abs(value) if value else short,
+        "dual_bound": float(res.dual_bound),
+        "node_count": float(res.nodes),
+        "simplex_iterations": float(res.lp_iterations),
+    }
 
 
 def _solve_partition_highspy(
