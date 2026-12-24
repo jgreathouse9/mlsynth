@@ -41320,7 +41320,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "no-cutoff-is-given-to-the-relaxation"
-  find = "        res = self.lp.solve(cutoff=self._threshold()) if cutoff and self.best is not None else self.lp.solve()\n"
+  find = "        res = self.lp.solve(cutoff=threshold) if cutoff and threshold < math.inf else self.lp.solve()\n"
   replace = "        res = self.lp.solve()\n"
   models = "every node's relaxation solved to its optimum when the incumbent already rules the node out part-way"
 
@@ -41446,9 +41446,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-smallest-fractional-pair-is-branched-on"
-  find = "            if v > best or (v == best and (a < br or (a == br and b < bs))):\n"
-  replace = "            if best < 0.0 or v < best or (v == best and (a < br or (a == br and b < bs))):\n"
-  models = "the pair of least fractional total branched on in place of the greatest"
+  find = "            if c < fewest or (c == fewest and (v > best or (v == best and (a < br or (a == br and b < bs))))):\n"
+  replace = "            if c < fewest or (c == fewest and (v < best or (v == best and (a < br or (a == br and b < bs))))):\n"
+  models = "the pair of least fractional total taken among the pairs whose units have equally few free columns"
 
   [[target.mutant]]
   id = "a-pair-of-total-one-is-branched-on"
@@ -41482,20 +41482,20 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-cut-the-point-meets-is-added"
-  find = "            par = par[act < 1.0 - CUT_VIOLATION]\n"
-  replace = "            par = par[act < 2.0 - CUT_VIOLATION]\n"
+  find = "            missed = act < 1.0 - CUT_VIOLATION\n"
+  replace = "            missed = act < 2.0 - CUT_VIOLATION\n"
   models = "rows the point already meets added to the program, each one more row for every later iteration to carry"
 
   [[target.mutant]]
   id = "slack-cuts-are-kept"
-  find = "        keep[self.nuser:] = np.abs(res.mu[self.nuser:]) > CUT_KEEP\n"
-  replace = "        keep[self.nuser:] = np.abs(res.mu[self.nuser:]) >= 0.0\n"
-  models = "every cut row kept after the root's rounds, the ones with no multiplier included"
+  find = "        if slack.size == 0:\n            return False\n"
+  replace = "        if slack.size >= 0:\n            return False\n"
+  models = "every cut row kept through the root's rounds, the slack ones included, and carried by every later iteration"
 
   [[target.mutant]]
   id = "a-callers-row-is-dropped-with-the-cuts"
-  find = "        keep[self.nuser:] = np.abs(res.mu[self.nuser:]) > CUT_KEEP\n"
-  replace = "        keep[:] = np.abs(res.mu) > CUT_KEEP\n"
+  find = "        slack = slack[slack >= u]\n"
+  replace = "        slack = slack[slack >= 0]\n"
   models = "a caller's side row dropped from the program because it is slack at the root: a cover that breaks it below the root is then returned"
 
   [[target.mutant]]
@@ -41506,9 +41506,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-cuts-are-separated-at-every-node"
-  find = "        if node == 0 and res.status == \"optimal\" and self.separator is not None and self.rounds:\n"
-  replace = "        if res.status == \"optimal\" and self.separator is not None and self.rounds:\n"
-  models = "cut rounds run at every node, where the rows dropped and rebuilt belong to the root's program"
+  find = "        if node == 0 and res.status == \"optimal\" and self.separator is not None and self.rounds != 0:\n"
+  replace = "        if res.status == \"optimal\" and self.separator is not None and self.rounds != 0:\n"
+  models = "cut rounds run at every node, where a row's logical is judged slack at a point the root does not have"
 
   [[target.mutant]]
   id = "the-objective-is-left-in-scaled-units"
@@ -41524,8 +41524,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "open-nodes-are-left-out-of-the-bound"
-  find = "        for entry in self.heap:\n            dual = min(dual, entry[3])\n"
-  replace = "        for entry in self.heap:\n            dual = min(dual, math.inf)\n"
+  find = "        return min([self.dual, self.inc] + [entry[3] for entry in self.heap])\n"
+  replace = "        return min([self.dual, self.inc])\n"
   models = "a search stopped at its node limit reporting the bound of what it closed, as if the open nodes held nothing cheaper"
 
   [[target.mutant]]
@@ -41593,6 +41593,162 @@ timeout = 900.0
   find = "    gr = _gamma(nc + n + nside + 1.0)"
   replace = "    gr = _gamma(nc + 1.0)"
   models = "the value's allowance sized for the columns' terms and not the rows': the safe value can sit above the exact Lagrangian by the rows' share of the rounding"
+
+  [[target.mutant]]
+  id = "the-branching-ignores-the-free-columns"
+  find = "            if c < fewest or (c == fewest and (v > best or (v == best and (a < br or (a == br and b < bs))))):\n"
+  replace = "            if v > best or (v == best and (a < br or (a == br and b < bs))):\n"
+  models = "the pair of greatest total branched on wherever its units are: the slow trees of the wide programs"
+
+  [[target.mutant]]
+  id = "the-free-count-takes-in-the-held-columns"
+  find = "        if lo[j] < up[j]:\n            for s in range(width):\n"
+  replace = "        if lo[j] <= up[j]:\n            for s in range(width):\n"
+  models = "a unit's options counted with the columns already fixed, so the count no longer falls down the tree"
+
+  [[target.mutant]]
+  id = "the-deletion-waits-for-the-end"
+  find = "            if res.bound > purged:\n                self._purge()\n"
+  replace = "            if res.bound > math.inf:\n                self._purge()\n"
+  models = "slack cut rows carried through every round and deleted only after the last"
+
+  [[target.mutant]]
+  id = "the-sets-of-deleted-rows-stay"
+  find = "        self.sets = self.sets[keep[u:]]\n"
+  replace = "        self.sets = self.sets\n"
+  models = "the list of odd sets out of step with the rows: the columns that join later get another set's parities"
+
+  [[target.mutant]]
+  id = "the-rounds-go-on-at-a-point-that-does-not-move"
+  find = "            if res.status != \"optimal\" or res.iterations == 0:\n"
+  replace = "            if res.status != \"optimal\":\n"
+  models = "a separator naming a set the point violates by a hair is asked again for ever"
+
+  [[target.mutant]]
+  id = "the-rounds-of-cuts-are-not-counted"
+  find = "                self.rounds -= 1\n"
+  replace = "                self.rounds -= 0\n"
+  models = "cut_rounds accepted and not applied"
+
+  [[target.mutant]]
+  id = "a-cover-at-the-cap-is-taken"
+  find = "        if z >= min(self.inc, self.cap):\n"
+  replace = "        if z >= self.inc:\n"
+  models = "a round keeping a cover that costs its cap or more, which a column it left out may beat"
+
+  [[target.mutant]]
+  id = "the-cap-closes-no-node"
+  find = "            return self.cap\n"
+  replace = "            return math.inf\n"
+  models = "a round run with no cap: the nodes above it are searched until a cover is found"
+
+  [[target.mutant]]
+  id = "no-left-out-column-joins"
+  find = "                new = np.flatnonzero(~inside & (dhi < 0.0))\n"
+  replace = "                new = np.flatnonzero(~inside & (dhi < -math.inf))\n"
+  models = "the cuts' bound taken from the few columns with a column outside priced below zero: a loose root bound"
+
+  [[target.mutant]]
+  id = "few-columns-with-no-point-end-the-cuts"
+  find = "                new = np.flatnonzero(~inside)\n"
+  replace = "                new = np.flatnonzero(inside & ~inside)\n"
+  models = "no point on the few columns read as no point on the program"
+
+  [[target.mutant]]
+  id = "the-joining-columns-carry-no-cut-rows"
+  find = "side=self.srows[:, new])"
+  replace = "side=0.0 * self.srows[:, new])"
+  models = "a column joining the cut program with zero in every cut row"
+
+  [[target.mutant]]
+  id = "the-root-keeps-its-uncut-reduced-costs"
+  find = "        self.root = (safe, plain + (plain - safe), dlo, dhi)\n        x = res.x\n"
+  replace = "        x = res.x\n"
+  models = "the rounds choosing columns by the reduced costs from before the cuts"
+
+  [[target.mutant]]
+  id = "the-cuts-point-is-not-tried"
+  find = "            if self._is_cover(sel):\n                self._take(sel, self.nodes)\n        return True\n"
+  replace = "        return True\n"
+  models = "a cover found by the cuts on few columns thrown away and searched for again"
+
+  [[target.mutant]]
+  id = "a-cover-at-the-roots-value-is-searched-on"
+  find = "            if hi >= threshold:  "
+  replace = "            if hi >= math.inf:  "
+  models = "a round run when the incumbent already sits at the root's value"
+
+  [[target.mutant]]
+  id = "a-round-starts-at-the-node-limit"
+  find = "            if self.limit is not None and self.nodes >= self.limit:\n                return \"node_limit\", 1\n"
+  replace = "            if self.limit is not None and self.nodes > self.limit:\n                return \"node_limit\", 1\n"
+  models = "a round started with no node left to spend"
+
+  [[target.mutant]]
+  id = "each-round-gets-the-whole-node-limit"
+  find = "self.limit - self.nodes\n"
+  replace = "self.limit\n"
+  models = "the node limit applied to each round and not to the program"
+
+  [[target.mutant]]
+  id = "a-cap-at-the-roots-value-is-tried"
+  find = "            while 2 * m < self.nc and ranked[m] == 0.0:"
+  replace = "            while 2 * m < self.nc and ranked[m] < 0.0:"
+  models = "rounds that can hold no cover run on a program whose cheapest columns tie"
+
+  [[target.mutant]]
+  id = "the-last-round-ignores-the-incumbent"
+  find = "            if last:\n                reach = threshold - hi\n"
+  replace = "            if last:\n                reach = math.inf\n"
+  models = "the round after a known cover run on every column"
+
+  [[target.mutant]]
+  id = "the-left-out-columns-are-not-in-the-bound"
+  find = "                bound = min(bound, v - (4.0 * _U * abs(v) + _TINY))\n"
+  replace = "                bound = min(bound, math.inf)\n"
+  models = "a round's bound reported for the program with the columns it left out not accounted for"
+
+  [[target.mutant]]
+  id = "a-round-is-priced-from-a-raised-bound"
+  find = "            self.dual = max(self.dual, bound)\n            if part.best"
+  replace = "            self.dual = safe = max(self.dual, bound)\n            if part.best"
+  models = "the bound a round proved used as the root value the next prices columns from: the dual bound then passes the optimum (seed 9, four units, node limit 7)"
+
+  [[target.mutant]]
+  id = "the-rounds-columns-do-not-grow"
+  find = "            m *= 2\n\n    # ----"
+  replace = "            m += 1\n\n    # ----"
+  models = "each round a column larger than the last: the same search repeated up to the number of columns"
+
+  [[target.mutant]]
+  id = "the-incumbents-node-is-the-rounds"
+  find = "self.nodes + part.inc_node\n"
+  replace = "part.inc_node\n"
+  models = "the incumbent's node numbered within its round"
+
+  [[target.mutant]]
+  id = "a-rounds-nodes-are-not-counted"
+  find = "            self.nodes += part.nodes\n"
+  replace = "            self.nodes += 0 * part.nodes\n"
+  models = "the nodes of the rounds left out of the program's count and its limit"
+
+  [[target.mutant]]
+  id = "a-rounds-depth-is-not-kept"
+  find = "            self.tree.deepest = max(self.tree.deepest, part.tree.deepest)\n"
+  replace = "            self.tree.deepest = max(self.tree.deepest, 0)\n"
+  models = "the deepest node of a large program reported as the root"
+
+  [[target.mutant]]
+  id = "the-columns-a-round-leaves-out-are-not-counted"
+  find = "            self.fixed = self.nc - keep.size + part.fixed\n"
+  replace = "            self.fixed = part.fixed\n"
+  models = "columns_fixed counting only the fixing inside the last round"
+
+  [[target.mutant]]
+  id = "a-large-program-is-searched-whole"
+  find = "        if self.nc <= 2 * START_COLUMNS * self.n:\n"
+  replace = "        if self.nc <= math.inf:\n"
+  models = "the rounds never entered: the slow case this change is for"
 
 [[target]]
 name = "pangeo-streamed-empty-bound"
