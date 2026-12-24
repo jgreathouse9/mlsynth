@@ -38027,12 +38027,6 @@ timeout = 900.0
   models = "the numpy pass's sort made unstable, so it no longer breaks ties by row as the loop it replaced did"
 
   [[target.mutant]]
-  id = "the-batch-takes-every-entering-group"
-  find = "in_pool, -tol, BATCH_PER_UNIT * n)\n"
-  replace = "in_pool, -tol, len(pool))\n"
-  models = "every entering group added in one round, which changes the masters, the duals and the rounds"
-
-  [[target.mutant]]
   id = "the-magnitude-misses-sigma"
   find = "        mg = abs(lo[j]) + sigma\n"
   replace = "        mg = abs(lo[j])\n"
@@ -40829,6 +40823,12 @@ timeout = 900.0
   find = "        entering = np.sort(entering)\n        in_pool[entering] = True\n"
   replace = "        entering = np.sort(entering)\n        in_pool[entering[:-1]] = True\n"
   models = "a group added to the LP and left out of the list of its columns: the round's line reports one group fewer than the LP holds, and the group prices again and is added twice"
+
+  [[target.mutant]]
+  id = "the-batch-takes-every-entering-group"
+  find = "in_pool, -tol, BATCH_PER_UNIT * n)\n"
+  replace = "in_pool, -tol, len(pool))\n"
+  models = "every entering group added in one round, which changes the LP's columns, the duals and the rounds. The test that held it in pangeo-root-pricing solved its masters with scipy, the root LP's form without numba; the batch is now checked at the engine's multipliers, in test_pangeo_root_engine"
 
 [[target]]
 name = "pangeo-streamed-root-own-lp"
