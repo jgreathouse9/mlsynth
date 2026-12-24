@@ -178,17 +178,25 @@ def _arm_with_a_dominant_group(n=8, Q=2):
     raise AssertionError("no such arm in 200 seeds")                         # pragma: no cover
 
 
-def test_the_stage_proves_past_a_cutoff_that_held_the_optimum_out():
-    """An arm whose optimum has a group above the cutoff's threshold: from a worse design, with a target lowered
-    to twice the threshold above the root's bound, the stage finds the optimum and closes on it."""
+@pytest.mark.parametrize("share, lowered", [(1.0, False), (0.7, True), (0.55, True)])
+def test_the_stage_proves_past_a_cutoff_that_held_the_optimum_out(share, lowered):
+    """An arm whose optimum has a group above the cutoff's threshold, searched from a worse design. With the
+    threshold just under that group the design in hand is within twice the threshold of the root's bound and is the
+    target. With a lower threshold and the worst design in hand, the target is lowered to twice the threshold
+    above the bound: the optimum lies below it, a case finds it, and from then on the target is that design's own,
+    so the stage closes on it."""
     arm, r1 = _arm_with_a_dominant_group()
-    w0 = float(np.nextafter(r1, -np.inf))                            # the optimum's largest group is just out
+    w0 = float(np.nextafter(r1, -np.inf)) if share == 1.0 else share * r1
     pool, _, inside = arm.pool_at(w0)
     assert inside is None or inside > arm.best                       # the survivors do not hold the optimum
-    proof, _, _, start = arm.prove(w0, cap=10 ** 6)
+    proof, _, _, start = arm.prove(w0, cap=10 ** 6, upper=max(arm.d_up) if lowered else None)
     assert start > arm.best
+    target, own = bands.first_target(float(arm.root.bound), w0, start)
+    assert own is not lowered and arm.best < target
     assert proof.status == "proved" and proof.closed
-    assert proof.upper == arm.best and proof.cases >= 1 and proof.groups >= 1
+    assert proof.upper == arm.best and proof.target < target       # the found design's bound is the target now
+    assert proof.target == pytest.approx(float(arm.best), rel=1e-12)
+    assert proof.cases >= 1 and proof.groups >= 1
     _check(arm, proof, w0, start)
 
 
@@ -289,20 +297,38 @@ def test_the_first_target_is_the_designs_bound_or_twice_the_threshold_above_the_
     assert 2 * Fraction(w0) >= Fraction(tgt) - Fraction(L)
 
 
+@pytest.mark.parametrize("store, a, room, edge", [
+    ([1.0, 2.0, 3.0], 0.0, 3, 9.0),            # all three fit: the top
+    ([1.0, 2.0, 3.0], 0.0, 2, 2.0),            # two fit: the second value, not the first
+    ([1.0, 2.0, 3.0], 0.0, 1, 1.0),
+    ([1.0, 2.0, 2.0, 3.0], 0.0, 2, 1.0),       # the tied pair would make three
+    ([1.0, 2.0, 2.0, 3.0], 0.0, 3, 2.0),       # and with room for it, both of the pair come
+    ([1.0, 1.0, 2.0], 0.0, 1, None),           # the lowest value alone is two groups
+    ([1.0, 2.0, 3.0], 0.0, 0, None),
+    ([1.0, 2.0, 3.0], 0.0, -4, None),
+    ([1.0, 2.0, 3.0, 4.0, 5.0], 2.0, 2, 4.0),  # counted from the lower edge, itself left out
+    ([1.0, 2.0, 3.0], 3.0, 0, 9.0),            # nothing above the lower edge fits any room
+    ([], 0.0, 5, 9.0),
+])
+def test_an_edge_on_stores_small_enough_to_read(store, a, room, edge):
+    assert bands.next_edge(np.array(store), a, 9.0, room) == edge
+
+
 @settings(max_examples=300, deadline=None)
 @given(data=st.data())
 def test_an_edge_is_the_highest_whose_case_fits_the_cap(data):
-    """Over sorted reduced costs with ties: the edge is the top when the band to the top fits, else the largest
-    reduced cost b in the store with at most ``room`` groups in (a, b], so one more distinct value would not fit;
-    None when not even the lowest value above a fits."""
-    values = st.integers(0, 40).map(lambda v: v / 8.0)
+    """Over sorted reduced costs with ties, and room drawn around the number of groups above the lower edge: the
+    edge is the top when the band to the top fits, else the largest reduced cost b in the store with at most
+    ``room`` groups in (a, b], so one more distinct value would not fit; None when not even the lowest value above
+    a fits."""
+    values = st.integers(0, 12).map(lambda v: v / 8.0)
     store = np.sort(np.array(data.draw(st.lists(values, min_size=0, max_size=40)), float))
     a = data.draw(values)
     top = max(a, data.draw(values)) + 1.0
-    room = data.draw(st.integers(-2, 45))
     store = store[store <= top]
-    b = bands.next_edge(store, a, top, room)
     above = store[store > a]
+    room = data.draw(st.integers(-2, above.size + 2))
+    b = bands.next_edge(store, a, top, room)
     if above.size <= room:
         assert b == top
     elif b is None:
@@ -413,6 +439,30 @@ def test_more_groups_past_the_cutoff_than_the_cap_are_not_collected(monkeypatch)
     assert limits == [whole.groups - 1]
     assert (proof.status, proof.reach, proof.groups, proof.closed) == ("not_collected", w0, 0, False)
     assert arm.prove(w0, whole.groups, upper=arm.best)[0].groups == whole.groups
+
+
+def test_a_stage_that_collects_nothing_says_why_when_verbose(caplog):
+    """Each of the two reasons is one line under verbose, and no line by default."""
+    arm = _arm(0, 10, 3)
+    w0 = arm.threshold(0.6)
+    pool, sroot, _ = arm.pool_at(w0)
+    plain = streamed.Scorer(arm.idx, arm.Y, arm.Q, join=False)
+
+    def said(scorer, cap, **kw):
+        caplog.clear()
+        with caplog.at_level(logging.DEBUG):
+            proof = bands.prove(scorer, arm.root, pool, sroot, arm.k, arm.best, w0, cap, 10 ** 6, **kw)
+        assert proof.status == "not_collected"
+        return [r.getMessage() for r in _own_records(caplog) if r.name.endswith(".bands")]
+
+    assert said(plain, 10 ** 6) == [] and said(arm.scorer, 1) == []
+    why, end = said(plain, 10 ** 6, verbose=True)
+    assert why == "bands: the groups past the cutoff are not collected: the set join does not apply to this arm"
+    assert end.startswith("bands: not_collected, 0 cases, ")
+    why, end = said(arm.scorer, 1, verbose=True)
+    assert why.startswith("bands: the groups past the cutoff are not collected: more than 1 of them at or below "
+                          "the target's threshold ")
+    assert end.startswith("bands: not_collected, 0 cases, ")
 
 
 def test_the_stage_hands_the_join_back_its_bit_array():
@@ -713,6 +763,18 @@ def test_the_solve_logs_the_stage_when_verbose_and_nothing_by_default(caplog):
     assert any(x.startswith("bands: proved, ") for x in lines)
     assert lines.index(next(x for x in lines if x.startswith("bands: target "))) < \
         lines.index(next(x for x in lines if x.startswith("result: ")))
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_watch_is_told_the_stage_it_is_reading(monkeypatch, on):
+    """The lines the watch logs while the cases' trees run are named for the stage, the last one of the solve."""
+    arm = _arm(0, 10, 3)
+    stages, real = [], columns._Watch.begin
+    monkeypatch.setattr(columns._Watch, "begin",
+                        lambda self, stage, subproblems=False: stages.append(stage) or real(self, stage, subproblems))
+    _, d, _ = arm.solve(0.0, 39, verbose=True, band_proof=on)
+    assert (d["band_proof"] == "proved") is on
+    assert stages and (stages[-1] == "band proof") is on and stages.count("band proof") == int(on)
 
 
 def test_the_solve_report_carries_the_stages_outcome():

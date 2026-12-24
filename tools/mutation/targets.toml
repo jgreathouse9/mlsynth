@@ -35448,8 +35448,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-streamed-path-does-not-check-the-count"
-  find = "            vtree.check_threads(\"search_threads\", search_threads), count_split, bool(start_searched))"
-  replace = "            search_threads, count_split, bool(start_searched))"
+  find = "            vtree.check_threads(\"search_threads\", search_threads), count_split, bool(start_searched),"
+  replace = "            search_threads, count_split, bool(start_searched),"
   models = "a bad count accepted at the streamed entry point"
 
 [[target]]
@@ -39728,14 +39728,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-join-answers-one-group-past-its-limit"
-  find = "            if nout > limit:\n"
-  replace = "            if nout > limit + 1:\n"
+  find = "            if nout > room:\n"
+  replace = "            if nout > room + 1:\n"
   models = "a join holding one group more than its limit answering, where it hands the work to the pass"
 
   [[target.mutant]]
   id = "collect-drops-its-limit"
-  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit, report)\n"
-  replace = "    got = _join_all(geo, W, Wn, od, th, marg, JOIN_LIMIT, report)\n"
+  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit, report, held)\n"
+  replace = "    got = _join_all(geo, W, Wn, od, th, marg, JOIN_LIMIT, report, held)\n"
   models = "the collection's limit not passed on to the join, which then holds up to the module's limit whatever the caller asked"
 
   [[target.mutant]]
@@ -39836,26 +39836,26 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-tree-pairs-new-groups-reported-as-all-it-holds"
-  find = "held - int(before), held, bool(nout > limit),\n"
-  replace = "held, held, bool(nout > limit),\n"
+  find = "held - int(before), held, bool(nout > room),\n"
+  replace = "held, held, bool(nout > room),\n"
   models = "a tree pair's new groups reported as every group held so far"
 
   [[target.mutant]]
   id = "a-stopped-walk-reports-a-group-it-does-not-hold"
-  find = "                held = min(int(nout), limit)\n"
+  find = "                held = min(int(nout), room)\n"
   replace = "                held = int(nout)\n"
   models = "the walk that stops reporting limit + 1 groups held, the kernel's stop signal, where it holds limit"
 
   [[target.mutant]]
   id = "a-stopped-walk-is-not-marked"
-  find = "held - int(before), held, bool(nout > limit),\n"
+  find = "held - int(before), held, bool(nout > room),\n"
   replace = "held - int(before), held, False,\n"
   models = "the tree pair in which the walk stopped reported as one that ran to its end"
 
   [[target.mutant]]
   id = "a-stopped-walk-is-not-reported"
-  find = "            if report is not None:\n                held = min(int(nout), limit)\n"
-  replace = "            if report is not None and nout <= limit:\n                held = min(int(nout), limit)\n"
+  find = "            if report is not None:\n                held = min(int(nout), room)\n"
+  replace = "            if report is not None and nout <= room:\n                held = min(int(nout), room)\n"
   models = "the tree pair in which the walk stopped left out of the report: the log ends before the walk that mattered"
 
   [[target.mutant]]
@@ -39884,8 +39884,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-tree-pairs-lines-are-not-logged"
-  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit, report)\n"
-  replace = "    got = _join_all(geo, W, Wn, od, th, marg, limit, None)\n"
+  find = "    got = _join_all(geo, W, Wn, od, th, marg, limit, report, held)\n"
+  replace = "    got = _join_all(geo, W, Wn, od, th, marg, limit, None, held)\n"
   models = "a verbose collection that logs its answer and none of the walks behind it"
 
   [[target.mutant]]
@@ -42558,3 +42558,351 @@ timeout = 300.0
   find = "            for stmt in node.body:\n"
   replace = "            for stmt in node.body + [s for h in node.handlers for s in h.body]:\n"
   models = "an import in the handler reported as guarded, though no handler catches its failure"
+
+[[target]]
+name = "pangeo-bands"
+module-path = "mlsynth/utils/pangeo_helpers/bands.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_bands.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-target-is-never-lowered"
+  find = "    return (own, True) if own <= most else (most, False)\n"
+  replace = "    return (own, True)\n"
+  models = "a target above twice the cutoff's threshold over the root, so a band can hold two groups of one design and a case that takes one misses it"
+
+  [[target.mutant]]
+  id = "a-lowered-target-is-called-the-designs-own"
+  find = "    return (own, True) if own <= most else (most, False)\n"
+  replace = "    return (own, True) if own <= most else (most, True)\n"
+  models = "a lowered target reported as the design's own, so a stage that proved a weaker bound reports the design optimal"
+
+  [[target.mutant]]
+  id = "ties-at-the-edge-pass-the-cap"
+  find = "    j = int(np.searchsorted(store_rc, store_rc[i0 + room], \"left\"))"
+  replace = "    j = int(np.searchsorted(store_rc, store_rc[i0 + room], \"right\"))"
+  models = "the groups tied at the first value that does not fit carried into the case, which then holds more groups than the cap"
+
+  [[target.mutant]]
+  id = "an-edge-one-value-short"
+  find = "    return float(store_rc[j - 1]) if j > i0 else None\n"
+  replace = "    return float(store_rc[max(j - 2, i0)]) if j > i0 else None\n"
+  models = "an upper edge below the highest that fits, so the cases are more than the cap needs, or an edge at the lower edge's own group"
+
+  [[target.mutant]]
+  id = "band-groups-without-the-extra-unit"
+  find = "    members[nb:, :w] = band\n    members[nb + np.arange(nband), (band >= 0).sum(axis=1)] = n\n"
+  replace = "    members[nb:, :w] = band\n"
+  models = "band groups that do not hold the extra unit, so a cover is not held to exactly one of them"
+
+  [[target.mutant]]
+  id = "the-extra-unit-in-the-first-column"
+  find = "    members[nb + np.arange(nband), (band >= 0).sum(axis=1)] = n\n"
+  replace = "    members[nb + np.arange(nband), 0] = n\n"
+  models = "the extra unit written over a band group's first market, so the group covers another set of units"
+
+  [[target.mutant]]
+  id = "a-band-groups-reduced-cost-is-not-shifted"
+  find = "    r[nb:] = np.nextafter(store[6][i0:i1] - float(a), -np.inf)\n"
+  replace = "    r[nb:] = store[6][i0:i1]\n"
+  models = "a band group's reduced cost counted in full on top of a base that already holds the lower edge, so the path budget prunes designs below the target"
+
+  [[target.mutant]]
+  id = "the-shifted-reduced-cost-is-rounded-up"
+  find = "    r[nb:] = np.nextafter(store[6][i0:i1] - float(a), -np.inf)\n"
+  replace = "    r[nb:] = np.nextafter(store[6][i0:i1] - float(a), np.inf)\n"
+  models = "the shifted reduced cost rounded up, so the budget the tree trusts as a lower bound is not one"
+
+  [[target.mutant]]
+  id = "the-cases-base-is-rounded-up"
+  find = "    bound = _down(Fraction(float(root.bound)) + Fraction(float(a)))\n"
+  replace = "    bound = _up(Fraction(float(root.bound)) + Fraction(float(a)))\n"
+  models = "the case's base bound L + a rounded up, above the exact sum"
+
+  [[target.mutant]]
+  id = "the-cases-base-leaves-out-the-edge"
+  find = "    bound = _down(Fraction(float(root.bound)) + Fraction(float(a)))\n"
+  replace = "    bound = _down(Fraction(float(root.bound)))\n"
+  models = "a case that starts from the root's bound, without the lower edge its one band group is known to pay"
+
+  [[target.mutant]]
+  id = "a-case-takes-every-stored-group"
+  find = "    base = np.flatnonzero(sroot.reduced_costs <= base_thr)\n"
+  replace = "    base = np.arange(len(pool))\n"
+  models = "a case built on every stored group instead of those at or below T - a, past the cap"
+
+  [[target.mutant]]
+  id = "the-extra-units-multiplier-is-dropped"
+  find = "    croot = RootLP(np.append(np.asarray(root.pi, dtype=float), float(a)), root.sigma, r, bound, bound, 0,\n"
+  replace = "    croot = RootLP(np.append(np.asarray(root.pi, dtype=float), 0.0), root.sigma, r, bound, bound, 0,\n"
+  models = "the extra unit priced at zero, so the case's tree starts from the root's duals without the lower edge"
+
+  [[target.mutant]]
+  id = "a-found-design-does-not-become-the-targets-own"
+  find = "            target, own = float(res.upper), True\n"
+  replace = "            target = float(res.upper)\n"
+  models = "a design found below a lowered target not taken as the target's own, so the stage never closes on the design it found"
+
+  [[target.mutant]]
+  id = "a-found-design-does-not-lower-the-target"
+  find = "            target, own = float(res.upper), True\n"
+  replace = "            own = True\n"
+  models = "later cases searched below the old target after a design was found, so a worse design can replace the better one"
+
+  [[target.mutant]]
+  id = "the-cases-run-on-past-a-found-designs-threshold"
+  find = "            target, own = float(res.upper), True\n            top = min(top, _up(Fraction(target) - L))\n"
+  replace = "            target, own = float(res.upper), True\n"
+  models = "cases searched above the threshold of a design already found, where no design can beat it: work with nothing to prove"
+
+  [[target.mutant]]
+  id = "a-stopped-case-counts-as-searched"
+  find = "        del cpool, croot, budget, base\n        if res.status != \"proved\":\n            status = \"node_limit\"\n            break\n"
+  replace = "        del cpool, croot, budget, base\n"
+  models = "a case the node limit stopped counted as searched to its end, so the reach and the bound pass designs nobody looked at"
+
+  [[target.mutant]]
+  id = "the-cases-bound-is-thrown-away"
+  find = "            break\n        lower = min(lower, float(res.lower))\n"
+  replace = "            break\n"
+  models = "the searched cases' lower bound not kept, so the arm's bound is read from the reach alone and can pass a design in a case"
+
+  [[target.mutant]]
+  id = "the-walk-is-not-seeded"
+  find = "                                     seen=pool.full_rows)\n"
+  replace = "                                     seen=None)\n"
+  models = "the groups the pool already holds collected and scored a second time, and counted against the cap"
+
+  [[target.mutant]]
+  id = "the-collection-has-no-limit"
+  find = "            store = set_join.collect(geo, scorer, root.pi, root.sigma, top, limit=cap, verbose=verbose,\n"
+  replace = "            store = set_join.collect(geo, scorer, root.pi, root.sigma, top, limit=None, verbose=verbose,\n"
+  models = "the groups past the cutoff collected without the cap, at the join's own limit"
+
+  [[target.mutant]]
+  id = "the-join-keeps-its-bit-array"
+  find = "        finally:\n            geo.release()\n"
+  replace = "        finally:\n            pass\n"
+  models = "the join's bit array held after the stage's one walk, through the cases' trees"
+
+  [[target.mutant]]
+  id = "each-case-gets-every-node"
+  find = "                           work_limit=work_left, threads=threads, budget=budget)\n        nodes_left -= int(res.nodes)\n"
+  replace = "                           work_limit=work_left, threads=threads, budget=budget)\n"
+  models = "the node limit given whole to each case instead of shared, so the stage spends a multiple of the proof's limit"
+
+  [[target.mutant]]
+  id = "a-cases-own-groups-are-not-work"
+  find = "        cpool, croot, budget, base = case(pool, sroot, store, root, a, base_thr, i0, i1)\n        if work_left is not None:\n            work_left -= size\n"
+  replace = "        cpool, croot, budget, base = case(pool, sroot, store, root, a, base_thr, i0, i1)\n"
+  models = "building a case not counted as group visits, so a work limit does not bound the cases built"
+
+  [[target.mutant]]
+  id = "the-searches-work-is-not-shared"
+  find = "        work += int(res.work)\n        if work_left is not None:\n            work_left -= int(res.work)\n"
+  replace = "        work += int(res.work)\n"
+  models = "the work limit given whole to each case instead of what the earlier ones left"
+
+  [[target.mutant]]
+  id = "a-spent-work-limit-builds-a-case"
+  find = "        if nodes_left < 1 or (work_left is not None and work_left <= size):\n"
+  replace = "        if nodes_left < 1:\n"
+  models = "a case built with no group visit left for its own groups"
+
+  [[target.mutant]]
+  id = "a-pool-past-the-threshold-is-taken"
+  find = "            len(pool) and float(np.max(sroot.reduced_costs)) > w0):\n"
+  replace = "            False):\n"
+  models = "a pool with groups above the cutoff's threshold accepted, so a base may hold groups the argument puts in a band"
+
+  [[target.mutant]]
+  id = "a-stored-pool-is-taken"
+  find = "    if pool.full_rows is None or len(pool) != np.asarray(sroot.reduced_costs).size or (\n"
+  replace = "    if len(pool) != np.asarray(sroot.reduced_costs).size or (\n"
+  models = "a pool without its places accepted, which the walk cannot be seeded with"
+
+  [[target.mutant]]
+  id = "the-stage-logs-unasked"
+  find = "        if verbose:\n            logger.info(\"band case %d:"
+  replace = "        if True:\n            logger.info(\"band case %d:"
+  models = "a line a case logged with verbose off"
+
+  [[target.mutant]]
+  id = "the-case-line-is-not-logged"
+  find = "        if verbose:\n            logger.info(\"band case %d:"
+  replace = "        if False:\n            logger.info(\"band case %d:"
+  models = "no line a case with verbose on"
+
+  [[target.mutant]]
+  id = "the-found-design-reads-the-wrong-band-rows"
+  find = "    high = i0 + (rows[rows >= nb] - nb)\n"
+  replace = "    high = rows[rows >= nb] - nb\n"
+  models = "the design's band group read from the store without the band's offset, so another group is returned in its place"
+
+  [[target.mutant]]
+  id = "the-found-designs-bound-leaves-out-the-band-group"
+  find = "    upper = sum((Fraction(float(x)) for x in np.concatenate([pool.cost_up[low], store[3][high]])), Fraction(0))\n"
+  replace = "    upper = sum((Fraction(float(x)) for x in pool.cost_up[low]), Fraction(0))\n"
+  models = "the found design's upper bound summed without its band group, below the design's cost"
+
+  [[target.mutant]]
+  id = "a-threshold-at-the-target-still-runs"
+  find = "    if top <= w0:\n"
+  replace = "    if False:\n"
+  models = "the stage run though the cutoff's threshold already reaches the target's"
+
+  [[target.mutant]]
+  id = "a-cap-of-zero-is-taken"
+  find = "    cap = _count(\"cap\", cap, 1)\n"
+  replace = "    cap = _count(\"cap\", cap, 0)\n"
+  models = "a cap of 0 accepted, which no case fits"
+
+[[target]]
+name = "pangeo-bands-streamed"
+module-path = "mlsynth/utils/pangeo_helpers/streamed.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_bands.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-stage-runs-on-survivors-not-searched-to-the-end"
+  find = "    settled = holds_none if best_rows is None else (proved and lower_surv is not None)\n"
+  replace = "    settled = True\n"
+  models = "the cases run though a design below the cutoff may remain among the survivors, and their proof reported as the arm's"
+
+  [[target.mutant]]
+  id = "the-stage-runs-on-an-optimal-solve"
+  find = "    if band_proof and settled and not optimal and count and search_node_limit > 0:\n"
+  replace = "    if band_proof and settled and count and search_node_limit > 0:\n"
+  models = "the cases run on a solve the survivors' proof already closed"
+
+  [[target.mutant]]
+  id = "the-stage-runs-with-no-node-of-its-own"
+  find = "    if band_proof and settled and not optimal and count and search_node_limit > 0:\n"
+  replace = "    if band_proof and settled and not optimal and count:\n"
+  models = "the stage entered with a node limit of 0, reported as stopped instead of off"
+
+  [[target.mutant]]
+  id = "the-switch-is-ignored"
+  find = "    if band_proof and settled and not optimal and count and search_node_limit > 0:\n"
+  replace = "    if settled and not optimal and count and search_node_limit > 0:\n"
+  models = "band_proof=False not honoured"
+
+  [[target.mutant]]
+  id = "a-proof-of-a-lowered-target-is-called-optimal"
+  find = "        optimal = band.closed\n"
+  replace = "        optimal = band.status == \"proved\"\n"
+  models = "a stage that proved a bound short of the design reported as a proof of the design"
+
+  [[target.mutant]]
+  id = "the-found-design-is-dropped"
+  find = "        info[\"search_work\"] += band.work\n        if band.chosen is not None:\n            chosen, upper, z = band.chosen, band.upper, band.cost\n"
+  replace = "        info[\"search_work\"] += band.work\n"
+  models = "a better design found by a case not returned"
+
+  [[target.mutant]]
+  id = "the-survivors-bound-is-left-out"
+  find = "        parts += [Fraction(band.lower)] if band.lower != math.inf else []\n        parts += [lower_surv] if lower_surv is not None else []\n"
+  replace = "        parts += [Fraction(band.lower)] if band.lower != math.inf else []\n"
+  models = "the bound over the survivors left out of the arm's, so it can pass a design made of survivors alone"
+
+  [[target.mutant]]
+  id = "the-cases-bound-is-left-out"
+  find = "        parts = [L + Fraction(band.reach)]\n        parts += [Fraction(band.lower)] if band.lower != math.inf else []\n"
+  replace = "        parts = [L + Fraction(band.reach)]\n"
+  models = "the searched cases' bound left out of the arm's, so it can pass a design in a case"
+
+  [[target.mutant]]
+  id = "the-reach-is-left-out"
+  find = "        parts = [L + Fraction(band.reach)]\n"
+  replace = "        parts = [upper]\n"
+  models = "the designs above the cases' reach left out of the arm's bound, so a stage that stopped short reports the design's own cost as the bound"
+
+  [[target.mutant]]
+  id = "the-stage-has-the-whole-node-limit"
+  find = "                           min(search_node_limit, cover.VOLUME_NODE_LIMIT), work_limit=search_work, threads=threads,\n"
+  replace = "                           search_node_limit, work_limit=search_work, threads=threads,\n"
+  models = "the cases given the cover search's node limit, 40 times the volume tree's"
+
+  [[target.mutant]]
+  id = "the-stage-has-another-cap"
+  find = "        band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), int(cap),\n"
+  replace = "        band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), columns.MAX_COLUMNS,\n"
+  models = "the cases sized by the default cap instead of the solve's max_columns"
+
+  [[target.mutant]]
+  id = "the-stages-nodes-are-not-counted"
+  find = "                    band_work=band.work)\n        info[\"search_nodes\"] += band.nodes\n"
+  replace = "                    band_work=band.work)\n"
+  models = "the cases' nodes missing from the solve's search_nodes"
+
+  [[target.mutant]]
+  id = "the-stages-work-is-not-counted"
+  find = "        info[\"search_nodes\"] += band.nodes\n        info[\"search_work\"] += band.work\n"
+  replace = "        info[\"search_nodes\"] += band.nodes\n"
+  models = "the cases' group visits missing from the solve's search_work"
+
+  [[target.mutant]]
+  id = "a-switch-that-is-not-a-bool-is-taken"
+  find = "        raise MlsynthConfigError(f\"start_searched must be True or False; got {start_searched!r}.\")\n    if not isinstance(band_proof, (bool, np.bool_)):\n        raise MlsynthConfigError(f\"band_proof must be True or False; got {band_proof!r}.\")\n"
+  replace = "        raise MlsynthConfigError(f\"start_searched must be True or False; got {start_searched!r}.\")\n"
+  models = "band_proof='no' read as True"
+
+  [[target.mutant]]
+  id = "the-stage-is-not-named-to-the-watch"
+  find = "        begin(\"band proof\")\n"
+  replace = "        begin(\"certificate\")\n"
+  models = "the watch's counter lines during the cases named for another stage"
+
+[[target]]
+name = "pangeo-set-join-seeded"
+module-path = "mlsynth/utils/pangeo_helpers/set_join.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_set_join.py -q -p no:cacheprovider -x -W ignore -k \"seeded or seeding\""
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-bit-array-is-not-seeded"
+  find = "        if bits is not None:\n            _seed(bits, seen)\n"
+  replace = "        if bits is not None:\n            pass\n"
+  models = "the held places not set in the bit array, so the walk holds and returns groups the caller has"
+
+  [[target.mutant]]
+  id = "the-seeded-bits-are-left-set"
+  find = "        _clear(bits, places)\n        if seen is not None:\n            _clear(bits, seen)\n"
+  replace = "        _clear(bits, places)\n"
+  models = "the held places' bits left set in the array the geometry lends again, so the next walk loses those groups"
+
+  [[target.mutant]]
+  id = "a-hash-walk-has-no-room-for-the-held"
+  find = "            room = limit + int(seen.size)\n"
+  replace = "            room = limit\n"
+  models = "a hash-set walk that counts the held places against the limit and gives up though the new groups fit"
+
+  [[target.mutant]]
+  id = "a-hash-walk-returns-the-held"
+  find = "        new = ~np.isin(places, seen)\n"
+  replace = "        new = np.ones(places.size, dtype=np.bool_)\n"
+  models = "a hash-set walk that returns the held places with the new ones"
+
+  [[target.mutant]]
+  id = "a-hash-walk-past-its-limit-returns"
+  find = "        places, p, q = places[new], p[new], q[new]\n        if places.size > limit:\n            return None\n"
+  replace = "        places, p, q = places[new], p[new], q[new]\n"
+  models = "a hash-set walk that returns more new groups than its limit"
+
+  [[target.mutant]]
+  id = "places-outside-the-arm-are-taken"
+  find = "    if held.size and (int(held.min()) < 0 or int(held.max()) >= places):\n"
+  replace = "    if False:\n"
+  models = "a place outside the arm's groups accepted, whose bit is outside the array"
+
+  [[target.mutant]]
+  id = "bool-places-are-taken"
+  find = "    if held.dtype == np.bool_ or not np.issubdtype(held.dtype, np.integer):\n"
+  replace = "    if not np.issubdtype(held.dtype, np.integer) and held.dtype != np.bool_:\n"
+  models = "a boolean mask accepted as places, read as the places 0 and 1"
+
+  [[target.mutant]]
+  id = "seed-sets-the-wrong-bit"
+  find = "        bits[places[i] >> 6] |= np.uint64(1) << np.uint64(places[i] & 63)\n"
+  replace = "        bits[places[i] >> 6] |= np.uint64(1) << np.uint64(places[i] & 31)\n"
+  models = "the seed set on another place's bit, so a held group is returned and one not held is lost"

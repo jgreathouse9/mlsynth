@@ -2011,6 +2011,45 @@ def test_a_seeded_join_holds_only_the_groups_it_returns(monkeypatch, hashed):
     assert set_join.collect(sc.join(), sc, pi, sigma, high, limit=line - held.size - 1, seen=held) is None
 
 
+@pytest.mark.parametrize("seed_bits", [set_join._seed, set_join._seed.py_func])
+def test_seeding_sets_the_bit_of_each_place_and_no_other(seed_bits):
+    """One bit a place, at the place's own position in its word: the first and last bit of a word, two places of one
+    word, and a place already set; every other bit stays as it was."""
+    places = np.array([0, 63, 64, 130, 131, 449, 575], np.int64)
+    bits = np.zeros(9, np.uint64)
+    bits[2] = np.uint64(1) << np.uint64(2)                  # place 130, set before
+    bits[8] = np.uint64(1)                                  # place 512, not among them
+    seed_bits(bits, places)
+    held = sorted(64 * w + b for w in range(9) for b in range(64) if (int(bits[w]) >> b) & 1)
+    assert held == [0, 63, 64, 130, 131, 449, 512, 575]
+    seed_bits(bits, np.empty(0, np.int64))
+    assert sorted(64 * w + b for w in range(9) for b in range(64) if (int(bits[w]) >> b) & 1) == held
+
+
+def test_a_seeded_hash_walk_counts_its_limit_after_the_held_places_are_dropped(monkeypatch):
+    """Held places that lie outside the line leave the hash set's room unused, so the walk can end within its room
+    holding more new groups than the limit: it returns None exactly then, as the walk with one bit a place does."""
+    sc, pi, sigma, rc = _seeded_case(7, 10, 2)
+    high, far = (float(np.quantile(rc, q)) for q in (0.5, 0.95))
+    held = np.flatnonzero((rc <= float(np.quantile(rc, 0.2))) | (rc > far))    # low ones, and ones above the line
+    for mode in (_hash_set, _one_bit):
+        with pytest.MonkeyPatch.context() as m:
+            mode(m)
+            geo = sc.join()
+            walked, real = [], set_join._join_all
+            m.setattr(set_join, "_join_all", lambda *a, **k: walked.append(real(*a, **k)) or walked[-1])
+            whole = set_join.collect(geo, sc, pi, sigma, high, limit=10 ** 9)
+            line = walked[0][0]
+            fresh = int(np.sum(~np.isin(line, held)))
+            outside = int(np.sum(~np.isin(held, line)))
+            assert fresh > 1 and outside >= 1                # one held place outside the line is room for one new group
+            assert set_join.collect(geo, sc, pi, sigma, high, limit=fresh - 1, seen=held) is None
+            got = set_join.collect(geo, sc, pi, sigma, high, limit=fresh, seen=held)
+            new = ~np.isin(whole[5], held)
+            for a, b in zip(whole, got):
+                assert np.array_equal(a[new], b)
+
+
 def test_a_seeded_join_past_its_limit_leaves_the_bit_array_clear(monkeypatch):
     """A walk that stops past its limit has set the held groups' bits and its own: the array goes back clear."""
     _one_bit(monkeypatch)
