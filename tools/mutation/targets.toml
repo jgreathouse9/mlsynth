@@ -43325,6 +43325,12 @@ timeout = 900.0
   models = "a sample sized as if the walk had no room past the cap"
 
   [[target.mutant]]
+  id = "the-draws-kept-are-the-samplers-arrays"
+  find = "        return rc.copy(), below.copy()                      # made with the sample's scratch freed: see the class\n"
+  replace = "        return rc, below\n"
+  models = "the kept draws hold the sampler's freed scratch beneath them: 47 MB resident for 14 MB of draws"
+
+  [[target.mutant]]
   id = "a-scorer-keeps-no-draws"
   find = "    if scorer._drawn is None or scorer._drawn[0] != key:\n"
   replace = "    if True:\n"

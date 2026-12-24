@@ -459,7 +459,13 @@ class Draws:
     ``CUTOFF_FIRST`` of the draws and then all of them (:func:`_draws` draws for the cap and the join's limit, each
     draw standing for its size's groups over its draws, :func:`_sampled`). Each is drawn when first asked for and
     kept (CLAUDE.md invariant 12); a walk that needs neither draws nothing. ``groups`` is the arm's number of
-    groups."""
+    groups.
+
+    What is kept is a copy of each array the sampler returns. The sampler allocates its two arrays while its scratch
+    (the drawn rows and their scores) is live, and an array kept from then holds the freed scratch in the process
+    beneath it: on an 89-market arm in halves of three, the 14 MB of draws for a limit of 20 million groups were
+    47 MB resident kept that way, and the 56 MB for 5 million were 187 MB. The copies are made once the scratch is
+    freed, and the resident growth is the size of the draws (14 MB and 55 MB there)."""
 
     def __init__(self, scorer: Scorer, root: RootLP, cap: int, limit: int):
         self.groups = int(scorer.groups)
@@ -470,7 +476,8 @@ class Draws:
     def _draw(self, part: float) -> Tuple[np.ndarray, np.ndarray]:
         if self._rng is None:
             self._rng = np.random.default_rng(0)
-        return _sampled(self._scorer, self._root, self._rng, part * self._share)
+        rc, below = _sampled(self._scorer, self._root, self._rng, part * self._share)
+        return rc.copy(), below.copy()                      # made with the sample's scratch freed: see the class
 
     def first(self) -> Tuple[np.ndarray, np.ndarray]:
         """The first share's reduced costs, ascending, and the groups of the arm estimated at or below each."""
@@ -732,8 +739,9 @@ def solve_streamed(
     visit (a ``certify_node_limit`` of 0 switches both off). The
     diagnostics carry ``band_proof`` (the stage's status, :class:`.bands.BandProof`; ``"off"`` when it did not
     run), ``band_cases``, ``band_groups``, ``band_walks`` (the walks of the set join that collected those groups),
-    ``band_nodes`` and ``band_work``, the last two also counted in ``search_nodes`` and ``search_work``. False leaves the solve as it is without the stage. A value that is not
-    a bool raises :class:`~mlsynth.exceptions.MlsynthConfigError`.
+    ``band_nodes`` and ``band_work``, the last two also counted in ``search_nodes`` and ``search_work``. False
+    leaves the solve as it is without the stage. A value that is not a bool raises
+    :class:`~mlsynth.exceptions.MlsynthConfigError`.
 
     ``verbose`` (False by default, when nothing is emitted and no thread starts) logs, through this module's logger,
     each column-generation round, each stage as it ends and the result; and while a search runs, a line of its
