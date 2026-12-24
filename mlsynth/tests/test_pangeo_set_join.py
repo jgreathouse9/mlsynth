@@ -1922,3 +1922,171 @@ def test_the_join_refuses_a_scorer_of_another_arm():
     Y = _panel(16, 7)
     with pytest.raises(MlsynthConfigError, match="markets"):
         set_join.geometry(Y, 2, streamed.Scorer(np.arange(6), _panel(16, 6), 2, join=False))
+
+
+# ---------------------------------------------------------------- a walk seeded with the groups already held
+
+def _seeded_case(seed, n, Q):
+    """An arm's two scorers, random duals, and every group's rigorous reduced cost with its place."""
+    Y = _panel(seed, n)
+    sc, off = _scorers(Y, Q)
+    rng = np.random.default_rng(seed)
+    pi = rng.normal(size=n)
+    sigma = float(abs(rng.normal()))
+    rc, _ = _rc_all(off, pi, sigma)
+    return sc, pi, sigma, rc
+
+
+def test_a_seeded_join_returns_the_groups_past_the_ones_held():
+    """End to end on one arm: the groups at or below a threshold, less the places handed in as held."""
+    sc, pi, sigma, rc = _seeded_case(3, 10, 2)
+    low, high = (float(np.quantile(rc, q)) for q in (0.3, 0.8))
+    held = set_join.collect(sc.join(), sc, pi, sigma, low)[5]
+    got = set_join.collect(sc.join(), sc, pi, sigma, high, seen=held)
+    want = np.flatnonzero((rc > low) & (rc <= high))
+    assert want.size and np.array_equal(got[5], want)
+    assert np.array_equal(got[6], rc[want])
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(seed=st.integers(0, 10_000), n=st.integers(4, 11), Q=st.integers(1, 3), lowf=st.floats(0.0, 1.0),
+       highf=st.floats(0.0, 1.0), off=st.integers(-3, 3), hashed=st.booleans(), shuffled=st.booleans())
+def test_a_seeded_join_is_the_collection_less_the_places_held_under_a_limit_on_what_it_returns(
+        seed, n, Q, lowf, highf, off, hashed, shuffled):
+    """At any duals, any two thresholds in either order and either way of keeping the places met: a walk seeded with
+    the places at or below one threshold returns the unseeded collection's groups that are not among them, each
+    array in the same order with the same values. Its limit counts the groups within the line that are not held
+    (the kept ones and any the margin let in), in whatever order the held places are given: None exactly when
+    those number more than the limit."""
+    sc, pi, sigma, rc = _seeded_case(seed, n, Q)
+    low, high = float(np.quantile(rc, lowf)), float(np.quantile(rc, highf))
+    with pytest.MonkeyPatch.context() as m:
+        (_hash_set if hashed else _one_bit)(m)
+        geo = sc.join()
+        walked, real = [], set_join._join_all
+        m.setattr(set_join, "_join_all", lambda *a, **k: walked.append(real(*a, **k)) or walked[-1])
+        whole = set_join.collect(geo, sc, pi, sigma, high, limit=10 ** 9)
+        line = walked[0][0]                                 # the places within the line at the higher threshold
+        held = np.flatnonzero(rc <= low)
+        if shuffled:
+            held = np.random.default_rng(seed).permutation(held)
+        fresh = int(np.sum(~np.isin(line, held)))
+        new = ~np.isin(whole[5], held)
+        limit = max(fresh + off, 0)
+        got = set_join.collect(geo, sc, pi, sigma, high, limit=limit, seen=held)
+        if limit < fresh:
+            assert got is None
+        else:
+            for a, b in zip(whole, got):
+                assert a.dtype == b.dtype and np.array_equal(a[new], b)
+        # the walk after a seeded one starts from a clear array: the unseeded collection again, whole
+        again = set_join.collect(geo, sc, pi, sigma, high, limit=10 ** 9)
+        for a, b in zip(whole, again):
+            assert np.array_equal(a, b)
+
+
+@pytest.mark.parametrize("hashed", [False, True])
+def test_a_seeded_join_holds_only_the_groups_it_returns(monkeypatch, hashed):
+    """With one bit a place the held groups are met as repeats: the walk's buffers never hold them, so a limit of
+    the new groups alone is enough, and the kernel is never asked to hold more. A hash set cannot be seeded (it is
+    rebuilt from the walk's own buffers when they grow), so that walk holds the held groups too and drops them
+    before any row is built or scored."""
+    (_hash_set if hashed else _one_bit)(monkeypatch)
+    sc, pi, sigma, rc = _seeded_case(11, 10, 3)
+    low, high = (float(np.quantile(rc, q)) for q in (0.5, 0.9))
+    held = np.flatnonzero(rc <= low)
+    new = int(np.sum((rc > low) & (rc <= high)))
+    limits, scored = [], []
+    sc.join()                                               # built before the counting: the geometry scores the pairs
+    real_join, real_score = set_join._join, sc.score_rows
+    monkeypatch.setattr(set_join, "_join", lambda *a: limits.append(a[25]) or real_join(*a))
+    monkeypatch.setattr(sc, "score_rows", lambda R: scored.append(R.shape[0]) or real_score(R))
+    set_join.collect(sc.join(), sc, pi, sigma, high, limit=10 ** 9)
+    line = scored.pop()                                     # the groups within the line: the kept and any the margin let in
+    del limits[:]
+    got = set_join.collect(sc.join(), sc, pi, sigma, high, limit=line - held.size, seen=held)
+    assert got[0].shape[0] == new
+    assert set(limits) == ({line} if hashed else {line - held.size})
+    assert scored == [line - held.size]
+    assert set_join.collect(sc.join(), sc, pi, sigma, high, limit=line - held.size - 1, seen=held) is None
+
+
+@pytest.mark.parametrize("seed_bits", [set_join._seed, set_join._seed.py_func])
+def test_seeding_sets_the_bit_of_each_place_and_no_other(seed_bits):
+    """One bit a place, at the place's own position in its word: the first and last bit of a word, two places of one
+    word, and a place already set; every other bit stays as it was."""
+    places = np.array([0, 63, 64, 130, 131, 449, 575], np.int64)
+    bits = np.zeros(9, np.uint64)
+    bits[2] = np.uint64(1) << np.uint64(2)                  # place 130, set before
+    bits[8] = np.uint64(1)                                  # place 512, not among them
+    seed_bits(bits, places)
+    held = sorted(64 * w + b for w in range(9) for b in range(64) if (int(bits[w]) >> b) & 1)
+    assert held == [0, 63, 64, 130, 131, 449, 512, 575]
+    seed_bits(bits, np.empty(0, np.int64))
+    assert sorted(64 * w + b for w in range(9) for b in range(64) if (int(bits[w]) >> b) & 1) == held
+
+
+def test_a_seeded_hash_walk_counts_its_limit_after_the_held_places_are_dropped(monkeypatch):
+    """Held places that lie outside the line leave the hash set's room unused, so the walk can end within its room
+    holding more new groups than the limit: it returns None exactly then, as the walk with one bit a place does."""
+    sc, pi, sigma, rc = _seeded_case(7, 10, 2)
+    high, far = (float(np.quantile(rc, q)) for q in (0.5, 0.95))
+    held = np.flatnonzero((rc <= float(np.quantile(rc, 0.2))) | (rc > far))    # low ones, and ones above the line
+    for mode in (_hash_set, _one_bit):
+        with pytest.MonkeyPatch.context() as m:
+            mode(m)
+            geo = sc.join()
+            walked, real = [], set_join._join_all
+            m.setattr(set_join, "_join_all", lambda *a, **k: walked.append(real(*a, **k)) or walked[-1])
+            whole = set_join.collect(geo, sc, pi, sigma, high, limit=10 ** 9)
+            line = walked[0][0]
+            fresh = int(np.sum(~np.isin(line, held)))
+            outside = int(np.sum(~np.isin(held, line)))
+            assert fresh > 1 and outside >= 1                # one held place outside the line is room for one new group
+            assert set_join.collect(geo, sc, pi, sigma, high, limit=fresh - 1, seen=held) is None
+            got = set_join.collect(geo, sc, pi, sigma, high, limit=fresh, seen=held)
+            new = ~np.isin(whole[5], held)
+            for a, b in zip(whole, got):
+                assert np.array_equal(a[new], b)
+
+
+def test_a_seeded_join_past_its_limit_leaves_the_bit_array_clear(monkeypatch):
+    """A walk that stops past its limit has set the held groups' bits and its own: the array goes back clear."""
+    _one_bit(monkeypatch)
+    sc, pi, sigma, rc = _seeded_case(7, 10, 2)
+    low, high = (float(np.quantile(rc, q)) for q in (0.4, 0.9))
+    geo = sc.join()
+    assert set_join.collect(geo, sc, pi, sigma, high, limit=1, seen=np.flatnonzero(rc <= low)) is None
+    assert geo._bits is not None and not geo._bits.any() and not geo._lent
+
+
+def test_a_seeded_join_with_nothing_held_or_everything_held(monkeypatch):
+    """No place held is the plain collection; every place held leaves no group, under a limit of none."""
+    sc, pi, sigma, rc = _seeded_case(5, 9, 2)
+    high = float(np.quantile(rc, 0.7))
+    geo = sc.join()
+    whole = set_join.collect(geo, sc, pi, sigma, high)
+    none = set_join.collect(geo, sc, pi, sigma, high, seen=np.zeros(0, np.int64))
+    for a, b in zip(whole, none):
+        assert a.dtype == b.dtype and np.array_equal(a, b)
+    for hashed in (False, True):
+        with pytest.MonkeyPatch.context() as m:
+            (_hash_set if hashed else _one_bit)(m)
+            every = set_join.collect(geo, sc, pi, sigma, high, limit=0, seen=np.arange(rc.size))
+            assert all(a.shape[0] == 0 for a in every)
+            assert [a.dtype for a in every] == [a.dtype for a in whole]
+            assert every[0].shape[1] == whole[0].shape[1]
+
+
+@pytest.mark.parametrize("seen, message", [
+    (np.array([-1]), "from 0 to"),
+    (np.array([10 ** 12]), "from 0 to"),
+    (np.array([[0, 1]]), "one-dimensional"),
+    (np.array([0.5]), "integers"),
+    (np.array([True, False]), "integers"),
+])
+def test_a_seeded_join_refuses_places_that_are_not_the_arms(seen, message):
+    sc, pi, sigma, rc = _seeded_case(5, 8, 2)
+    with pytest.raises(MlsynthConfigError, match=message):
+        set_join.collect(sc.join(), sc, pi, sigma, 0.0, seen=seen)
+    assert not sc.join()._lent                              # refused before any array is lent

@@ -265,8 +265,9 @@ def _check_design(chosen, n, k):
 
 
 @settings(max_examples=10, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(seed=st.integers(0, 10_000), n=st.integers(6, 12), cap=st.integers(30, 800))
-def test_streamed_bounds_hold_the_optimum(seed, n, cap):
+@given(seed=st.integers(0, 10_000), n=st.integers(6, 12), cap=st.integers(30, 800), bands=st.booleans())
+@example(seed=0, n=11, cap=30, bands=True)        # the cases past the cutoff raise the bound above it
+def test_streamed_bounds_hold_the_optimum(seed, n, cap, bands):
     Y = _panel(seed, n)
     k = columns.min_groups(n, Q, 1)
     pool, root = _stored(Y, n, k)
@@ -274,14 +275,17 @@ def test_streamed_bounds_hold_the_optimum(seed, n, cap):
     start = _seed_start(Y, n)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
-        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, max_columns=cap)
+        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, max_columns=cap, band_proof=bands)
     _check_design(chosen, n, k)
     assert d["path"] == "streamed"
     assert Fraction(d["dual_bound"]) <= opt_lo                  # a lower bound on the arm, not on the survivors
     assert opt_lo <= Fraction(d["objective_upper"])
     assert d["objective_value"] <= _cost(start) + 1e-9 * max(1.0, abs(_cost(start)))
     assert d["columns_kept"] <= cap and d["columns_scored"] == columns.count_columns(n, Q)
-    assert Fraction(d["dual_bound"]) <= Fraction(d["cutoff"])
+    if d["band_proof"] == "off":                                # the survivors alone: the bound stops at the cutoff
+        assert Fraction(d["dual_bound"]) <= Fraction(d["cutoff"])
+    else:                                                       # the cases past it (:mod:`.bands`) start from there
+        assert bands and d["dual_bound"] >= d["cutoff"]
     assert d["status"] in ("optimal", "certified_gap")
 
 
@@ -340,7 +344,8 @@ def test_survivors_proved_to_hold_no_design_put_the_bound_at_the_cutoff(monkeypa
     """A cap below the count at the start's threshold lowers the cutoff under every design, and the quick search
     proves that the survivors hold none. Every design then has a group above the cutoff, so it costs more than the
     cutoff: that is the arm's bound, not the root's L, which is what a search that proved less already gives
-    (``test_a_proof_over_the_survivors_above_the_cutoff_is_not_an_optimum``)."""
+    (``test_a_proof_over_the_survivors_above_the_cutoff_is_not_an_optimum``). The proof past the cutoff
+    (``band_proof``, tested in ``test_pangeo_bands.py``) is off here: this is the bound the survivors give."""
     n = 12
     Y = _panel(0, n)
     k = columns.min_groups(n, Q, 1)
@@ -349,7 +354,7 @@ def test_survivors_proved_to_hold_no_design_put_the_bound_at_the_cutoff(monkeypa
     start = _seed_start(Y, n)
     seen = _quick_spy(monkeypatch)
     with pytest.warns(PangeoCertifiedGapWarning):
-        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, max_columns=40)
+        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, max_columns=40, band_proof=False)
     assert d["search"] == "no_survivor_design" and d["columns_kept"] > 0
     assert seen[0][:2] == ("proved", 0)                          # the search of the survivors ended, with no design
     assert d["lagrangian_bound"] < d["cutoff"] < d["start_upper"]
@@ -394,9 +399,9 @@ def test_a_quick_search_cut_short_by_the_cut_start_switch_leaves_the_bound_at_th
 @example(seed=0, n=12, cap=40, limit=1)           # stopped at its first node: the root's bound
 @example(seed=5, n=10, cap=1, limit=None)         # no survivor at all: the cutoff is the root's bound
 def test_with_no_survivor_design_the_bound_is_the_cutoff_exactly_when_the_search_proved_it(seed, n, cap, limit):
-    """Over arms, caps and quick-search budgets: the bound never passes the arm's optimum; and where the survivors
-    give no design, it is the cutoff when the quick search ended having found none, and the root's bound when the
-    search was off or stopped at its limit."""
+    """Over arms, caps and quick-search budgets, with the proof past the cutoff off (``band_proof``): the bound
+    never passes the arm's optimum; and where the survivors give no design, it is the cutoff when the quick search
+    ended having found none, and the root's bound when the search was off or stopped at its limit."""
     Y = _panel(seed, n)
     k = columns.min_groups(n, Q, 1)
     pool, root = _stored(Y, n, k)
@@ -406,7 +411,7 @@ def test_with_no_survivor_design_the_bound_is_the_cutoff_exactly_when_the_search
     with pytest.MonkeyPatch.context() as mp, warnings.catch_warnings():
         warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
         seen = _quick_spy(mp)
-        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, max_columns=cap, **kw)
+        chosen, d = streamed.solve_streamed(np.arange(n), Y, Q, start=start, max_columns=cap, band_proof=False, **kw)
     assert Fraction(d["dual_bound"]) <= opt_lo
     assert d["lagrangian_bound"] <= d["dual_bound"] <= d["cutoff"]
     if d["search"] == "no_survivor_design":
@@ -658,14 +663,22 @@ def test_verbose_sets_the_logger_to_info_when_it_has_no_level():
 
 def test_a_proof_over_the_survivors_above_the_cutoff_is_not_an_optimum():
     """With the cutoff below every design (the optimum's own bound, cut by a small cap), the survivors' optimum
-    lies above it: the arm's bound is the cutoff and the design is reported with a gap, not as optimal."""
+    lies above it: from the survivors alone the arm's bound is the cutoff and the design is reported with a gap,
+    not as optimal. The cases past the cutoff (``band_proof``, on by default) are what can go further: the bound
+    they give is at least the cutoff, and the design is reported optimal only when they proved it."""
     n = 12
     Y = _panel(0, n)
     k = columns.min_groups(n, Q, 1)
     pool, root = _stored(Y, n, k)
     best = pool.candidates(cover.search(pool, root, np.arange(len(pool)), k, Q, np.inf, 10 ** 9).rows)
     with pytest.warns(PangeoCertifiedGapWarning):
-        _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=best, max_columns=60)
+        _, d = streamed.solve_streamed(np.arange(n), Y, Q, start=best, max_columns=60, band_proof=False)
     assert d["cutoff"] < d["start_upper"]
     assert d["status"] == "certified_gap"
     assert d["dual_bound"] == pytest.approx(d["cutoff"], rel=1e-12)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+        _, on = streamed.solve_streamed(np.arange(n), Y, Q, start=best, max_columns=60)
+    assert on["band_proof"] != "off" and on["dual_bound"] >= d["dual_bound"]
+    assert (on["status"] == "optimal") == (on["band_proof"] == "proved" and on["mip_gap"] < 1e-9)
+    assert on["objective_upper"] == d["objective_upper"]         # the start is the optimum either way

@@ -445,7 +445,47 @@ limit holds, :math:`U` is lowered until they fit and the bound reads the lower
 survive the lowered :math:`U` ends having found no design among them, every
 design has a group above it and costs more than :math:`U`, which is then the
 bound. The design returned is never worse
-than the automatic one. On a 160-geo :math:`Q=2` seasonal arm the automatic
+than the automatic one.
+
+The lowered :math:`U` is not where the bound has to stop. Once a search of the
+surviving groups has ended, the designs it has not seen are those with a group
+above :math:`U - L`, and they are searched in cases that each fit the limit
+(``pangeo_helpers/bands.py``). Let :math:`z` be the cost a design must beat and
+:math:`T = z - L`. The positive reduced costs of a design below :math:`z` sum to
+less than :math:`T`. When the largest of them lies in a band :math:`(a, b]`
+with :math:`2a \ge T`, the others sum to less than :math:`T - a \le a`, so the
+design has exactly one group in the band and its other groups are surviving
+groups with :math:`\bar c_g \le T - a`. A band is therefore one search over
+the groups at or below :math:`T - a` and the band's own, in which a design takes
+exactly one of the band's, and the bound it starts from is :math:`L + a`
+instead of :math:`L`. The bands run end to end from :math:`U - L` up to
+:math:`T`, each as wide as the limit allows, and the groups in them are
+collected by one more join that skips every group already held. The condition
+:math:`2a \ge T` holds for every band when :math:`z \le L + 2(U - L)`. When
+the design in hand costs more than that, the cases prove that no design costs
+less than :math:`L + 2(U - L)`, twice the distance from :math:`L` that the
+lowered cutoff proves by itself, and a design found below that value becomes
+the one to beat. The stage runs only when the limit lowered the cutoff and the
+search of the surviving groups ended, and it spends what the certify rounds
+left of ``certify_node_limit`` and ``certify_work_limit``. The solve
+report's ``band_proof`` names its outcome: ``"proved"``
+when the cases reached their target, ``"node_limit"`` when the limits ended
+them first, ``"no_room"`` when the surviving groups a case needs fill the
+limit, ``"not_collected"`` when more groups lie in the bands than the limit
+holds, and ``"off"`` when the stage did not run; ``band_cases`` and
+``band_groups`` count the cases searched and the groups collected.
+
+On two simulated 89-geo arms at :math:`Q=3` (625 million groups each) the
+limit of 20 million lowered the cutoff and the bound stopped there, 0.69% and
+3.6% below the design in hand. Run on the survivors of each, the stage collected
+the 4.8 million and 14.5 million groups between the cutoff and the design's
+cost in 21 s and 45 s, searched them in one case (10 nodes, 3 s) and in two
+(531 nodes, 346 s), and found no design below the one in hand: both designs
+are proved optimal, the stage taking 24 s and 391 s on one thread, and the
+process holding the survivors, the collected groups and a case's pool peaked
+at 3.9 GB and 8.8 GB.
+
+On a 160-geo :math:`Q=2` seasonal arm the automatic
 design cost 15.23; 4.16 million of the 27.0 million groups survived it, and the
 search found a design costing 11.86 with a certified gap of 14.4%, in about 31
 minutes on one thread against about 2.5 for the automatic design alone. On a

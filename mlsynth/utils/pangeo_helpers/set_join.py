@@ -546,6 +546,31 @@ def _clear(bits, places):
         bits[places[i] >> 6] = 0
 
 
+@njit(cache=_CACHE)
+def _seed(bits, places):
+    """Sets the bit of each of ``places``: the walk then meets those groups as met before and holds none of them."""
+    for i in range(places.size):
+        bits[places[i] >> 6] |= np.uint64(1) << np.uint64(places[i] & 63)
+
+
+def _places_held(seen, places: int) -> Optional[np.ndarray]:
+    """``seen`` as the places a walk is seeded with (int64), None for none. Refused unless a one-dimensional array of
+    integers from 0 to ``places`` - 1: a bit is set at each, so a place outside the arm would write outside the
+    array."""
+    if seen is None:
+        return None
+    held = np.asarray(seen)
+    if held.ndim != 1:
+        raise MlsynthConfigError(f"The places held must be a one-dimensional array; got {held.ndim} dimensions.")
+    if held.dtype == np.bool_ or not np.issubdtype(held.dtype, np.integer):
+        raise MlsynthConfigError(f"The places held must be integers; got {held.dtype}.")
+    held = np.ascontiguousarray(held, dtype=np.int64)
+    if held.size and (int(held.min()) < 0 or int(held.max()) >= places):
+        raise MlsynthConfigError(f"The places held must be from 0 to {places - 1}, the arm's groups; got "
+                                 f"{int(held.min())} to {int(held.max())}.")
+    return held if held.size else None
+
+
 @njit(cache=_CACHE, inline="always")
 def _tally(work, npairs, ncut, ncmp, nin, nrep, npr):
     """Adds a walk's counts to its work array, in :data:`WORK`'s order: both of :func:`_join`'s returns report
@@ -924,7 +949,7 @@ def _return(geo: Geometry, clear: bool) -> None:
 
 
 def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
-              report: Optional[Callable[[TreeWalk], None]] = None):
+              report: Optional[Callable[[TreeWalk], None]] = None, seen: Optional[np.ndarray] = None):
     """Every union of a disjoint set pair within the line, once, in enumeration order: (places, rows), or None when
     the unions number more than ``limit``. One walk of each tree pair: the buffers grow within it (:func:`_join`),
     and it stops at the first union past the limit. ``report`` is called with each tree pair's :class:`TreeWalk` as
@@ -934,12 +959,15 @@ def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
     ends (:func:`_return`): clear after a walk that returned, with groups or stopped past its limit; let go of
     after one that did not return, and the next walk then allocates one. An interruption between two of these
     steps can at worst leave the lock taken, after which every walk on the geometry keeps a hash set: on no path
-    is an array lent with a bit set."""
+    is an array lent with a bit set.
+
+    ``seen`` (:func:`_places_held`; None for none) are places the caller holds already: the unions returned are
+    those not among them, and the limit counts those alone (:func:`_walk`)."""
     limit = max(int(limit), 0)
     bits = _borrow(geo, limit)
     clear = False
     try:
-        got = _walk(geo, W, Wn, od, th, marg, limit, report, bits)
+        got = _walk(geo, W, Wn, od, th, marg, limit, report, bits, seen)
         clear = True
         return got
     finally:
@@ -948,14 +976,29 @@ def _join_all(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
 
 
 def _walk(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
-          report: Optional[Callable[[TreeWalk], None]], bits: Optional[np.ndarray]):
-    """:func:`_join_all`'s walks, with ``bits`` the borrowed bit array (returned clear) or None for a hash set."""
+          report: Optional[Callable[[TreeWalk], None]], bits: Optional[np.ndarray],
+          seen: Optional[np.ndarray] = None):
+    """:func:`_join_all`'s walks, with ``bits`` the borrowed bit array (returned clear) or None for a hash set.
+
+    ``seen`` are places held already. With a bit a place their bits are set before the first walk
+    (:func:`_seed`), so the kernel meets each as met before: its buffers hold none of them, and its limit is the
+    caller's. A hash set cannot be seeded, since it is rebuilt from the walk's own buffers each time they grow
+    (:func:`_rehash`); that walk is given room for the held places as well, holds them, and drops them here before
+    a row is built, returning None when the rest number more than the limit. Either way the answer is the unseeded
+    walk's unions that are not among ``seen``, in the same order, or None when those number more than ``limit``.
+    A :class:`TreeWalk` reported by a hash-set walk counts the held places among its new groups."""
     s = geo.sets
     cap = _first_cap()
     oi = np.empty(cap, np.int64)
     op = np.empty(cap, np.int64)
     oq = np.empty(cap, np.int64)
     tab = None if bits is not None else np.full(2 * cap, -1, np.int64)
+    room = limit
+    if seen is not None:
+        if bits is not None:
+            _seed(bits, seen)
+        else:
+            room = limit + int(seen.size)
     nout = 0
     for a in range(s.roots.size):
         for b in range(a, s.roots.size):
@@ -963,25 +1006,32 @@ def _walk(geo: Geometry, W, Wn, od, th: float, marg: float, limit: int,
             before, t0 = nout, time.perf_counter()
             nout, oi, op, oq, tab = _join(geo.P, W, Wn, od, geo.masks, geo.mem, geo.binom, geo.n, s.lo, s.hi, s.ns,
                                           s.ne, s.left, s.right, s.r, s.roots[a], s.roots[b], float(th), float(marg),
-                                          oi, op, oq, tab, bits, nout, limit, _stack(geo), work)
+                                          oi, op, oq, tab, bits, nout, room, _stack(geo), work)
             if report is not None:
-                held = min(int(nout), limit)
+                held = min(int(nout), room)
                 sizes = tuple(int(np.count_nonzero(geo.mem[s.ns[s.roots[t]]] >= 0)) for t in (a, b))
                 counts = [int(x) for x in work]
                 if bits is not None:
                     counts[WORK.index("probes")] = None
-                report(TreeWalk(sizes, *counts, held - int(before), held, bool(nout > limit),
+                report(TreeWalk(sizes, *counts, held - int(before), held, bool(nout > room),
                                 time.perf_counter() - t0))
-            if nout > limit:
+            if nout > room:
                 if bits is not None:
                     bits.fill(0)
                 return None
     o = np.argsort(oi[:nout], kind="stable")
-    places = oi[:nout][o]
+    places, p, q = oi[:nout][o], op[:nout][o], oq[:nout][o]
     if bits is not None:
         _clear(bits, places)
+        if seen is not None:
+            _clear(bits, seen)
+    elif seen is not None:
+        new = ~np.isin(places, seen)
+        places, p, q = places[new], p[new], q[new]
+        if places.size > limit:
+            return None
     width = max(min(2 * geo.Q, geo.n), 1)
-    return places, _rows(geo.mem, op[:nout][o], oq[:nout][o], width)
+    return places, _rows(geo.mem, p, q, width)
 
 
 def _rigorous_rc(R, lo, pi, sigma, gwidth):
@@ -996,10 +1046,16 @@ def _rigorous_rc(R, lo, pi, sigma, gwidth):
 
 
 def collect(geo: Geometry, scorer, pi, sigma: float, thr: float, limit: Optional[int] = None,
-            verbose: bool = False):
+            verbose: bool = False, seen=None):
     """The groups whose rigorous reduced cost at ``pi``, ``sigma`` is at most ``thr``, as the pass's collection
     returns them (:func:`.streamed.survivors`): ``(members int32, cost, lo, up, side, full rows, reduced costs)`` in
     enumeration order; None past ``limit`` (:data:`JOIN_LIMIT` when None) groups.
+
+    ``seen`` (None for none) are the places (full rows) of groups the caller holds already, in any order: the
+    collection is then the groups at or below ``thr`` that are not among them, ``limit`` counts those alone, and
+    none of the held groups is scored again (CLAUDE.md invariant 12). With the places of every group at or below a
+    lower threshold, as a collection at that threshold and these duals returns them, the answer is the groups
+    above it and at or below ``thr``. Places that are not the arm's are refused (:func:`_places_held`).
 
     ``verbose`` (off by default, when nothing is emitted) logs through this module's logger, at INFO, one line a
     tree pair as its walk ends (:func:`_walk_line`: the node pairs popped and cut, the set pairs compared and within
@@ -1007,6 +1063,7 @@ def collect(geo: Geometry, scorer, pi, sigma: float, thr: float, limit: Optional
     slots its lookups read past their first), the groups held, the seconds), then one line with the answer: the
     groups kept, or that the walk stopped past its limit and the pass answers."""
     limit = JOIN_LIMIT if limit is None else int(limit)
+    held = _places_held(seen, geo.places)
     pi = np.asarray(pi, dtype=float)
     W, Wn, od = geo.weights(pi)
     th = float(thr) + float(sigma)
@@ -1018,7 +1075,7 @@ def collect(geo: Geometry, scorer, pi, sigma: float, thr: float, limit: Optional
 
         def report(w: TreeWalk) -> None:
             logger.info(_walk_line(w))
-    got = _join_all(geo, W, Wn, od, th, marg, limit, report)
+    got = _join_all(geo, W, Wn, od, th, marg, limit, report, held)
     if got is None:
         if verbose:
             logger.info("set join: more than %d groups within the line at threshold %.10g: the pass answers, %.2f s",
