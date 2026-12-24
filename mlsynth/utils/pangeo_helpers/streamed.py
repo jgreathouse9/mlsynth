@@ -150,6 +150,7 @@ class Scorer:
         self._geometry = None
         self._built = False
         self._collected = None
+        self._drawn = None
         self.join_counts = {"join": 0, "pass": 0, "fallback": 0}
         k = columns._prepare(Y, objective, weights, None if cov is None else np.asarray(cov, float)[idx],
                              cov_scales, cov_weights, self.width)
@@ -402,6 +403,14 @@ def _counts_at(rcs: np.ndarray, edges: np.ndarray) -> np.ndarray:
     return np.searchsorted(np.sort(np.asarray(rcs, dtype=float)), np.asarray(edges, dtype=float), side="right")
 
 
+def join_limit(cap: int) -> int:
+    """The groups a join made for a pool of ``cap`` groups may hold: ``CUTOFF_ROOM`` more than the cap, and at least
+    ``CUTOFF_ROOM_LEAST`` more. The cutoff's walk (:func:`cutoff_for`) and the walks past the cutoff
+    (:func:`.bands.prove`) are both given this limit, and the draws that aim them are sized by it
+    (:func:`_draws`, :class:`Draws`)."""
+    return int(cap) + max(int(CUTOFF_ROOM * int(cap)), CUTOFF_ROOM_LEAST)
+
+
 def _draw_groups(rng, n: int, m: int, rows: int) -> np.ndarray:
     """``rows`` groups of ``m`` of ``n`` markets (ascending), independent and each uniform over the C(n, m) groups.
 
@@ -444,11 +453,60 @@ def _sampled(scorer: Scorer, root: RootLP, rng, share: float) -> Tuple[np.ndarra
     return rc[order], np.cumsum(np.concatenate(counts)[order])
 
 
+class Draws:
+    """The reduced costs at ``root``'s duals of groups drawn at random, which aim the set join's walks: the cutoff's
+    (:func:`_walk_at`) and those past the cutoff (:func:`.bands.thresholds`). One stream seeded 0 gives the first
+    ``CUTOFF_FIRST`` of the draws and then all of them (:func:`_draws` draws for the cap and the join's limit, each
+    draw standing for its size's groups over its draws, :func:`_sampled`). Each is drawn when first asked for and
+    kept (CLAUDE.md invariant 12); a walk that needs neither draws nothing. ``groups`` is the arm's number of
+    groups.
+
+    What is kept is a copy of each array the sampler returns. The sampler allocates its two arrays while its scratch
+    (the drawn rows and their scores) is live, and an array kept from then holds the freed scratch in the process
+    beneath it: on an 89-market arm in halves of three, the 14 MB of draws for a limit of 20 million groups were
+    47 MB resident kept that way, and the 56 MB for 5 million were 187 MB. The copies are made once the scratch is
+    freed, and the resident growth is the size of the draws (14 MB and 55 MB there)."""
+
+    def __init__(self, scorer: Scorer, root: RootLP, cap: int, limit: int):
+        self.groups = int(scorer.groups)
+        self._scorer, self._root = scorer, root
+        self._share = _draws(self.groups, int(cap), int(limit)) / self.groups
+        self._rng = self._first = self._full = None
+
+    def _draw(self, part: float) -> Tuple[np.ndarray, np.ndarray]:
+        if self._rng is None:
+            self._rng = np.random.default_rng(0)
+        rc, below = _sampled(self._scorer, self._root, self._rng, part * self._share)
+        return rc.copy(), below.copy()                      # made with the sample's scratch freed: see the class
+
+    def first(self) -> Tuple[np.ndarray, np.ndarray]:
+        """The first share's reduced costs, ascending, and the groups of the arm estimated at or below each."""
+        if self._first is None:
+            self._first = self._draw(CUTOFF_FIRST)
+        return self._first
+
+    def full(self) -> Tuple[np.ndarray, np.ndarray]:
+        """The same of all the draws, which follow the first share in the stream."""
+        if self._full is None:
+            self.first()
+            self._full = self._draw(1.0)
+        return self._full
+
+
+def draws_for(scorer: Scorer, root: RootLP, cap: int, limit: int) -> Draws:
+    """The scorer's draws at ``root``'s duals for a cap and its limit: the ones it has when all three are the same,
+    so the walks past the cutoff read what the cutoff's walk drew, else new ones, kept in their place."""
+    key = (np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma), int(cap), int(limit))
+    if scorer._drawn is None or scorer._drawn[0] != key:
+        scorer._drawn = (key, Draws(scorer, root, cap, limit))
+    return scorer._drawn[1]
+
+
 def _walk_at(scorer: Scorer, root: RootLP, z: Fraction, cap: int, limit: int, verbose: bool = False) -> float:
     """The threshold at which the cutoff's join walks: ``z``'s, or, where more groups than ``limit`` are likely to
     lie at or below it, one at which about (cap + limit) / 2 do. The second is the matching quantile of the reduced
-    costs of groups drawn at random from a fixed seed (:func:`_sampled`, :func:`_draws` groups). A first
-    ``CUTOFF_FIRST`` of the draws settles the easy case: h of them at or below ``z``'s threshold, with
+    costs of groups drawn at random from a fixed seed (:class:`Draws`, kept on the scorer by :func:`draws_for`). A
+    first ``CUTOFF_FIRST`` of the draws settles the easy case: h of them at or below ``z``'s threshold, with
     ``CUTOFF_DEVIATIONS`` d, put its count under h + d sqrt(h) + d^2 draws' worth of groups, and the join walks at
     ``z``'s when that is within the limit. The choice decides only what the join walks: :func:`cutoff_for` takes
     nothing else from it."""
@@ -456,13 +514,12 @@ def _walk_at(scorer: Scorer, root: RootLP, z: Fraction, cap: int, limit: int, ve
     if scorer.groups <= limit:
         return top
     t0 = time.perf_counter()
-    rng = np.random.default_rng(0)
-    share = _draws(scorer.groups, cap, limit) / scorer.groups
+    kept = draws_for(scorer, root, cap, limit)
     d = CUTOFF_DEVIATIONS
-    rc, below = _sampled(scorer, root, rng, CUTOFF_FIRST * share)
+    rc, below = kept.first()
     hits, drawn, thr = int(np.searchsorted(rc, top, "right")), rc.size, top
     if (hits + d * math.sqrt(hits) + d * d) * scorer.groups / drawn > limit:
-        rc, below = _sampled(scorer, root, rng, share)
+        rc, below = kept.full()
         hits, drawn = int(np.searchsorted(rc, top, "right")), rc.size
         at = int(np.searchsorted(below, 0.5 * (cap + limit)))
         thr = min(top, float(rc[at])) if at < rc.size else top
@@ -495,7 +552,7 @@ def _cutoff_joined(scorer: Scorer, root: RootLP, z: Fraction, cap: int, verbose:
     if geo is None:
         return None
     top = threshold(root, z)
-    limit = cap + max(int(CUTOFF_ROOM * cap), CUTOFF_ROOM_LEAST)
+    limit = join_limit(cap)
     thr = _walk_at(scorer, root, z, cap, limit, verbose)
     got = set_join.collect(geo, scorer, root.pi, root.sigma, thr, limit=limit, verbose=verbose)
     if got is None or (got[0].shape[0] <= cap and thr < top):
@@ -681,9 +738,10 @@ def solve_streamed(
     the end, since a design below the cutoff may then remain, or when the certificate left no node or no group
     visit (a ``certify_node_limit`` of 0 switches both off). The
     diagnostics carry ``band_proof`` (the stage's status, :class:`.bands.BandProof`; ``"off"`` when it did not
-    run), ``band_cases``, ``band_groups``, ``band_nodes`` and ``band_work``, the last two also counted in
-    ``search_nodes`` and ``search_work``. False leaves the solve as it is without the stage. A value that is not
-    a bool raises :class:`~mlsynth.exceptions.MlsynthConfigError`.
+    run), ``band_cases``, ``band_groups``, ``band_walks`` (the walks of the set join that collected those groups),
+    ``band_nodes`` and ``band_work``, the last two also counted in ``search_nodes`` and ``search_work``. False
+    leaves the solve as it is without the stage. A value that is not a bool raises
+    :class:`~mlsynth.exceptions.MlsynthConfigError`.
 
     ``verbose`` (False by default, when nothing is emitted and no thread starts) logs, through this module's logger,
     each column-generation round, each stage as it ends and the result; and while a search runs, a line of its
@@ -767,7 +825,8 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
         logger.info("survivors: %d of %d groups at cutoff %.10g (start design %.10g), %.1f s", len(pool),
                     scorer.groups, float(cut), float(z_start), time.perf_counter() - t2)
     info = dict(search="off", search_nodes=0, search_start=None, start_upper=float(_up(z_start)), search_work=0,
-                count_split="off", band_proof="off", band_cases=0, band_groups=0, band_nodes=0, band_work=0)
+                count_split="off", band_proof="off", band_cases=0, band_groups=0, band_walks=0, band_nodes=0,
+                band_work=0)
     hit = np.searchsorted(pool.full_rows, start_full) if len(pool) else np.zeros(0, np.int64)
     start_in = bool(len(pool)) and bool(np.all(hit < len(pool))) and bool(
         np.all(pool.full_rows[np.minimum(hit, max(len(pool) - 1, 0))] == start_full))
@@ -876,7 +935,8 @@ def _streamed(unit_indices, Ypre, max_size, start, min_pairs, objective, weights
         begin("band proof")
         band = bands.prove(scorer, root, pool, sroot, k, upper, threshold(root, cut), int(cap), nodes_left,
                            work_limit=work_left, threads=threads, progress=progress, verbose=verbose)
-        info.update(band_proof=band.status, band_cases=band.cases, band_groups=band.groups, band_nodes=band.nodes,
+        info.update(band_proof=band.status, band_cases=band.cases, band_groups=band.groups, band_walks=band.walks,
+                    band_nodes=band.nodes,
                     band_work=band.work)
         info["search_nodes"] += band.nodes
         info["search_work"] += band.work

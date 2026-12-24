@@ -38,15 +38,39 @@ fails. The stage therefore never targets more than :math:`L + 2 w_0` (:func:`fir
 hand costs more, the cases prove that no design costs less than :math:`L + 2 w_0`, which doubles the distance from
 L that the cutoff alone proves, and a design found below that target becomes the target.
 
-Edges and storage
------------------
-The groups between the cutoff's threshold and the target's are collected once, by the set join seeded with the
-places of the groups the pool already holds (:func:`.set_join.collect`, ``seen``), so no stored group is scored
-again (CLAUDE.md invariant 12); at most ``cap`` of them are held, and more than that ends the stage with nothing
-collected. Each case takes the highest upper edge whose pool, the stored groups at or below :math:`T - a` and the
-band's, holds at most ``cap`` groups (:func:`next_edge`). The base shrinks as a rises, so the bands widen. A design
-a case finds lowers the target for the cases after it, which need then reach no higher than the new target's
-threshold; the cases before it stand, since they were searched below a higher target.
+Walks, edges and storage
+------------------------
+The groups above the cutoff's threshold are collected by the set join, seeded with the places of every group at or
+below the stage's reach (:func:`.set_join.collect`, ``seen``): the pool's, then those of the walks before. A walk
+returns the groups above the reach and at or below its threshold, each once, and no group is scored again (CLAUDE.md
+invariant 12). A walk holds at most the join's limit for the cap (:func:`.streamed.join_limit`, the limit of the
+cutoff's own walk). Where the groups up to the target's threshold fit that limit, one walk collects them. Where they
+do not, a walk goes as high as the limit allows, its cases are searched, and the next walk starts from its
+threshold: the bound rises a walk at a time, and the number of groups between the cutoff and the target does not
+stop the stage. The join's bit array (78 MB on an 89-market arm in halves of three) goes back after each walk
+(:meth:`.set_join.Geometry.release`), so no case's tree runs with it held; a later walk allocates a new one, 15 ms
+there (:func:`.set_join._borrow`).
+
+A walk's threshold is aimed by the sample that aims the cutoff's walk (:func:`thresholds`,
+:class:`.streamed.Draws`): the reduced costs of groups drawn at random, each standing for its size's groups over
+its draws, estimate the groups in any range of reduced costs. The scorer keeps the draws the cutoff's walk made
+(:func:`.streamed.draws_for`), and the stage reads those. The walk goes to the target's threshold when every
+group not held fits the limit, or when a first share of the draws puts the groups up to it within the limit at
+``CUTOFF_DEVIATIONS`` standard deviations. Otherwise it goes to the sampled reduced cost at which the groups
+estimated above the reach number the middle of the room between the cap and the limit, where the draws are enough
+for the count to stay inside that room at the same deviations (:func:`.streamed._draws`). The sample only aims. A
+walk returns every group at or below its threshold or nothing, so the cases are exact whatever the draws say, and a
+walk the join stops past its limit is made again at half the draws above the reach, down to the lowest draw above
+it; when that walk is stopped too the stage ends with what the walks before proved.
+
+Each case takes the highest upper edge, among the groups its walk holds, whose pool (the stored groups at or below
+:math:`T - a` and the band's) holds at most ``cap`` groups (:func:`next_edge`). The base shrinks as a rises, so the
+bands widen. A design a case finds lowers the target for the cases after it, and the walks after it go no higher
+than the new target's threshold; the cases before it stand, since they were searched below a higher target.
+
+A walk at a threshold compares every set pair within that threshold, those of the groups held included, so the
+walks of a stage that takes several repeat the comparisons of the ones before (the groups themselves are met as
+held and not scored). One walk in order of reduced cost would not; the join walks to a threshold, not in order.
 
 Rounding
 --------
@@ -76,7 +100,7 @@ import math
 import time
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import List, NamedTuple, Optional, Tuple
+from typing import Iterator, List, NamedTuple, Optional, Tuple
 
 import numpy as np
 
@@ -103,9 +127,9 @@ class BandProof(NamedTuple):
 
     ``status`` is ``"proved"`` when every case to the target's threshold was searched to its end; ``"node_limit"``
     when the nodes or the group visits ran out first; ``"no_room"`` when the stored groups a case needs leave no
-    room under the cap for a band; ``"not_collected"`` when the groups past the cutoff were not collected (no set
-    join for the arm's objective, or more of them than the cap); ``"off"`` when the cutoff's threshold already
-    reaches the target's, or is not above zero.
+    room under the cap for a band; ``"not_collected"`` when groups above the reach were not collected (no set
+    join for the arm's objective, or more of them than a walk holds at every threshold tried); ``"off"`` when the
+    cutoff's threshold already reaches the target's, or is not above zero.
 
     ``reach`` is the reduced cost up to which the cases were searched to their end (the cutoff's threshold when
     none was), ``target`` the bound a design had to beat in the last case, and ``lower`` the least lower cost a
@@ -115,9 +139,9 @@ class BandProof(NamedTuple):
 
     ``chosen`` is the design found, as :meth:`.columns.ColumnPool.candidates` gives one, with ``upper`` its rigorous
     upper bound and ``cost`` its computed cost; all three are None when no case found a design below the target.
-    ``cases`` counts the cases searched to their end, ``groups`` the groups collected past the cutoff, ``nodes``
-    the groups the cases' trees placed and ``work`` their group visits, each case's own groups counted once as it
-    is built."""
+    ``cases`` counts the cases searched to their end, ``groups`` the groups collected past the cutoff and
+    ``walks`` the walks of the set join that collected them, ``nodes`` the groups the cases' trees placed and
+    ``work`` their group visits, each case's own groups counted once as it is built."""
 
     status: str
     closed: bool
@@ -129,6 +153,7 @@ class BandProof(NamedTuple):
     cost: Optional[float]
     cases: int
     groups: int
+    walks: int
     nodes: int
     work: int
 
@@ -169,6 +194,48 @@ def next_edge(store_rc: np.ndarray, a: float, top: float, room: int) -> Optional
         return None
     j = int(np.searchsorted(store_rc, store_rc[i0 + room], "left"))      # the rows below the first that does not fit
     return float(store_rc[j - 1]) if j > i0 else None
+
+
+def _streamed():
+    """:mod:`.streamed`, which imports this module: read when a stage runs, not when this module loads."""
+    from . import streamed
+    return streamed
+
+
+def thresholds(draws, a: float, top: float, cap: int, limit: int, left: int) -> Iterator[float]:
+    """The thresholds a walk for the groups above ``a`` tries, highest first, each above ``a`` and at most ``top``:
+    the caller walks at each in turn until the join returns its groups (module docstring, "Walks, edges and
+    storage").
+
+    ``left`` is the number of the arm's groups not held, ``draws`` the sampled reduced costs
+    (:class:`.streamed.Draws`), and ``cap`` and ``limit`` the room they were sized for. With ``left`` at most
+    ``limit`` the one threshold is ``top``, and nothing is drawn. Else ``top`` comes first when the first draws' h
+    hits in (a, top] put the count there within the limit: the groups that h + d sqrt(h) + d^2 draws stand for, d
+    ``CUTOFF_DEVIATIONS``, the binomial bound of :func:`.streamed._walk_at`. Then, from all the draws: the reduced
+    cost at which the groups estimated above ``a`` reach the middle of (cap, limit]; then the draw halfway, counted
+    in draws, between ``a`` and the one before; and so on down to the lowest draw above ``a``. A threshold that
+    does not fall below the one before it is left out."""
+    if left <= limit:
+        yield float(top)
+        return
+    d = _streamed().CUTOFF_DEVIATIONS
+    rc, _ = draws.first()
+    hits = int(np.searchsorted(rc, top, "right") - np.searchsorted(rc, a, "right"))
+    last = math.inf
+    if rc.size and (hits + d * math.sqrt(hits) + d * d) * draws.groups / rc.size <= limit:
+        last = float(top)
+        yield last
+    rc, below = draws.full()
+    lo = int(np.searchsorted(rc, a, "right"))
+    at = int(np.searchsorted(below, (below[lo - 1] if lo else 0.0) + 0.5 * (cap + limit)))
+    while True:
+        t = min(float(top), float(rc[at])) if at < rc.size else float(top)
+        if t < last:
+            last = t
+            yield t
+        if at <= lo:
+            return
+        at = lo + (at - lo) // 2
 
 
 def case(pool: ColumnPool, sroot: RootLP, store, root: RootLP, a: float, base_thr: float, i0: int, i1: int):
@@ -227,16 +294,17 @@ def prove(scorer, root: RootLP, pool: ColumnPool, sroot: RootLP, k: int, upper: 
     ``pool`` and ``sroot`` are the survivors at the threshold ``w0`` and the root restricted to them
     (:func:`.streamed.survivors` at ``root``'s duals on ``scorer``), and ``upper`` is a bound no design made of the
     pool's groups alone is below: the caller's search of the pool has ended. A pool that is not the survivors' (no
-    places, or a group above ``w0``) is refused, since the cases take the groups below a band from it; that no
-    design of it beats ``upper`` is the caller's to have proved.
+    places, or a group above ``w0``) is refused, since the cases take the groups below a band from it and the walks
+    are seeded with its places; that no design of it beats ``upper`` is the caller's to have proved.
 
-    ``cap`` bounds the groups collected past the cutoff and each case's pool. ``node_limit`` and ``work_limit``
-    (None for no work limit) are shared by the cases in turn: each is given what the ones before left, and a case's
-    own groups count as that many visits when it is built, so a work limit also bounds the cases built. With no
-    node or no group visit to spend, nothing is collected and the status is ``"node_limit"``. ``threads``
-    and ``progress`` go to each case's tree (:func:`.vtree.search`). ``verbose`` (off by default, when nothing is
-    emitted) logs the collection (the set join's walk, through its own logger), then one line a case as its search
-    ends, then the outcome."""
+    ``cap`` bounds each case's pool, and a walk holds at most the join's limit for it
+    (:func:`.streamed.join_limit`). ``node_limit`` and ``work_limit`` (None for no work limit) are shared by the
+    cases in turn: each is given what the ones before left, and a case's own groups count as that many visits when
+    it is built, so a work limit also bounds the cases built. With no node or no group visit to spend no walk is
+    made, the first included, and the status is ``"node_limit"``. ``threads`` and ``progress`` go to each case's
+    tree (:func:`.vtree.search`). ``verbose`` (off by default, when nothing is emitted) logs each walk (the set
+    join's own lines, through its logger, then one line here), one line a case as its search ends, then the
+    outcome."""
     cap = _count("cap", cap, 1)
     nodes_left = _count("node_limit", node_limit, 0)
     work_left = vtree.check_work_limit("work_limit", work_limit)
@@ -253,57 +321,82 @@ def prove(scorer, root: RootLP, pool: ColumnPool, sroot: RootLP, k: int, upper: 
     t0 = time.perf_counter()
     upper = Fraction(upper)
     L = Fraction(float(root.bound))
+    a, lower, found, cases, groups, walks, nodes, work = w0, math.inf, None, 0, 0, 0, 0, 0
 
-    def done(status, closed, target, reach, lower, found, cases, groups, nodes, work):
+    def done(status, closed, target):
         if verbose:
-            logger.info("bands: %s, %d cases, reach %.10g of %.10g, target %.10g, %d nodes, %d group visits, %.2f s",
-                        status, cases, reach, _up(Fraction(target) - L), target, nodes, work,
+            logger.info("bands: %s, %d cases, %d walks, reach %.10g of %.10g, target %.10g, %d nodes, %d group "
+                        "visits, %.2f s", status, cases, walks, a, _up(Fraction(target) - L), target, nodes, work,
                         time.perf_counter() - t0)
         chosen, up, cost = found if found is not None else (None, None, None)
-        return BandProof(status, closed, float(target), float(reach), float(lower), chosen, up, cost, int(cases),
-                         int(groups), int(nodes), int(work))
+        return BandProof(status, closed, float(target), float(a), float(lower), chosen, up, cost, int(cases),
+                         int(groups), int(walks), int(nodes), int(work))
 
     if w0 == -math.inf:
-        return done("off", False, _up(upper), w0, math.inf, None, 0, 0, 0, 0)
+        return done("off", False, _up(upper))
     target, own = first_target(float(root.bound), w0, upper)
     top = _up(Fraction(target) - L)
     if top <= w0:
-        return done("off", False, target, w0, math.inf, None, 0, 0, 0, 0)
-    if nodes_left < 1 or (work_left is not None and work_left < 1):
-        return done("node_limit", False, target, w0, math.inf, None, 0, 0, 0, 0)
+        return done("off", False, target)
     geo = scorer.join()
-    store = None
-    if geo is not None:
-        try:
-            store = set_join.collect(geo, scorer, root.pi, root.sigma, top, limit=cap, verbose=verbose,
-                                     seen=pool.full_rows)
-        finally:
-            geo.release()
-    if store is None:
+    if geo is None:
         if verbose:
-            logger.info("bands: the groups past the cutoff are not collected: %s",
-                        "the set join does not apply to this arm" if geo is None else
-                        f"more than {cap} of them at or below the target's threshold {top:.10g}")
-        return done("not_collected", False, target, w0, math.inf, None, 0, 0, 0, 0)
-    order = np.argsort(store[6], kind="stable")
-    store = tuple(x[order] for x in store)
-    rcs = store[6]
-    groups = int(rcs.size - np.searchsorted(rcs, w0, "right"))
+            logger.info("bands: the groups past the cutoff are not collected: the set join does not apply to this "
+                        "arm")
+        return done("not_collected", False, target)
+    limit = _streamed().join_limit(cap)
+    draws = _streamed().draws_for(scorer, root, cap, limit)
     pool_rc = np.sort(np.asarray(sroot.reduced_costs, dtype=float))
+    held = np.asarray(pool.full_rows, dtype=np.int64)
     if verbose:
-        logger.info("bands: target %.10g%s, reduced costs (%.10g, %.10g]; %d groups past the cutoff, %d stored at "
-                    "or below it, cap %d, %.2f s", target, "" if own else f" of the design's {float(upper):.10g}",
-                    w0, top, groups, len(pool), cap, time.perf_counter() - t0)
-    a, lower, found, cases, nodes, work, status = w0, math.inf, None, 0, 0, 0, "proved"
+        logger.info("bands: target %.10g%s, reduced costs (%.10g, %.10g]; %d groups stored at or below the cutoff, "
+                    "cap %d, a walk holds at most %d", target, "" if own else f" of the design's {float(upper):.10g}",
+                    w0, top, len(pool), cap, limit)
+    store, rcs, reached, status = None, np.zeros(0), w0, "proved"
     while a < top:
+        if a >= reached:                                    # every group collected is at or below a: walk on
+            if nodes_left < 1 or (work_left is not None and work_left < 1):
+                status = "node_limit"
+                break
+            if store is not None:
+                held = np.concatenate([held, store[5]])
+            store, t1, tried = None, time.perf_counter(), []
+            try:
+                for t in thresholds(draws, a, top, cap, limit, draws.groups - int(held.size)):
+                    store = set_join.collect(geo, scorer, root.pi, root.sigma, t, limit=limit, verbose=verbose,
+                                             seen=held)
+                    if store is not None:
+                        break
+                    tried.append(t)
+                    if verbose:
+                        logger.info("band walk %d: stopped past %d groups above %.10g and at or below %.10g",
+                                    walks + 1, limit, a, t)
+            finally:
+                geo.release()                               # no case is searched with the walks' bit array held
+            if store is None:
+                status = "not_collected"
+                if verbose:
+                    logger.info("bands: the groups above %.10g are not collected: more than %d of them at or "
+                                "below each of the %d thresholds tried, the lowest %.10g", a, limit, len(tried),
+                                tried[-1])
+                break
+            order = np.argsort(store[6], kind="stable")
+            store = tuple(x[order] for x in store)
+            rcs, reached = store[6], t                      # every group above a and at or below t
+            walks += 1
+            groups += int(rcs.size)
+            if verbose:
+                logger.info("band walk %d: reduced costs (%.10g, %.10g], %d groups, %d held, target's threshold "
+                            "%.10g, %.2f s", walks, a, t, rcs.size, held.size, top, time.perf_counter() - t1)
+        high = min(top, reached)
         i0 = int(np.searchsorted(rcs, a, "right"))
-        i1 = int(np.searchsorted(rcs, top, "right"))
-        if i1 == i0:                                        # no group between a and the target's threshold
-            a = top
-            break
+        i1 = int(np.searchsorted(rcs, high, "right"))
+        if i1 == i0:                                        # no group between a and what was walked to
+            a = high
+            continue
         base_thr = _up(Fraction(target) - L - Fraction(a))
         room = cap - int(np.searchsorted(pool_rc, base_thr, "right"))
-        b = next_edge(rcs[:i1], a, top, room)
+        b = next_edge(rcs[:i1], a, high, room)
         if b is None:
             status = "no_room"
             break
@@ -329,11 +422,11 @@ def prove(scorer, root: RootLP, pool: ColumnPool, sroot: RootLP, k: int, upper: 
             target, own = float(res.upper), True
             top = min(top, _up(Fraction(target) - L))
         if verbose:
-            logger.info("band case %d: reduced costs (%.10g, %.10g], %d groups (%d at or below %.10g and %d in the "
-                        "band), root gap %.6g: %s, %d nodes, %d group visits, %s, %.2f s", cases + 1, a, b, size,
-                        size - (i1 - i0), base_thr, i1 - i0, float(Fraction(target) - L - Fraction(a)), res.status,
-                        res.nodes, res.work, f"design found at {res.upper:.10g}" if res.rows.size else
-                        f"no design below {target:.10g}", time.perf_counter() - t1)
+            logger.info("band case %d: reduced costs (%.10g, %.10g], %d groups (%d at or below %.10g and %d in "
+                        "the band), root gap %.6g: %s, %d nodes, %d group visits, %s, %.2f s", cases + 1, a, b,
+                        size, size - (i1 - i0), base_thr, i1 - i0, float(Fraction(target) - L - Fraction(a)),
+                        res.status, res.nodes, res.work, f"design found at {res.upper:.10g}" if res.rows.size
+                        else f"no design below {target:.10g}", time.perf_counter() - t1)
         del cpool, croot, budget, base
         if res.status != "proved":
             status = "node_limit"
@@ -341,4 +434,4 @@ def prove(scorer, root: RootLP, pool: ColumnPool, sroot: RootLP, k: int, upper: 
         lower = min(lower, float(res.lower))
         cases += 1
         a = b
-    return done(status, status == "proved" and own, target, a, lower, found, cases, groups, nodes, work)
+    return done(status, status == "proved" and own, target)

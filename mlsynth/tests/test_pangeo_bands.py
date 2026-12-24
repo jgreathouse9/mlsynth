@@ -8,6 +8,7 @@ stage's reach, has an upper bound below the stage's target.
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import logging
 import math
@@ -110,6 +111,7 @@ class _Arm:
         """The band stage past the threshold w0, from the best design among the survivors (any design's bound
         ``upper`` when given), with the survivors' pool, its root and that bound."""
         pool, sroot, inside = self.pool_at(w0)
+        self.scorer._drawn = None                                    # as on a scorer no walk has been aimed on
         start = max(self.d_up) if inside is None else inside
         start = start if upper is None else upper
         kw.setdefault("node_limit", 10 ** 7)
@@ -165,6 +167,62 @@ def _check(arm, proof, w0, start):
         assert L + Fraction(proof.reach) >= Fraction(proof.target)
 
 
+def _tight(m, room=0.25, least=4):
+    """A join's room past the cap small enough that an arm of a few hundred groups overflows a walk. At the least it
+    has by default, 2^17 groups, one walk holds every group of the arms here."""
+    m.setattr(streamed, "CUTOFF_ROOM", room)
+    m.setattr(streamed, "CUTOFF_ROOM_LEAST", least)
+
+
+def _walks(m):
+    """The stage's walks as they are made: (threshold, limit, the places held, the collection or None)."""
+    made, real = [], set_join.collect
+
+    def spy(*a, **k):
+        got = real(*a, **k)
+        if "seen" in k:                                    # the stage's walks; the survivors' own pass no places
+            made.append((float(a[4]), k["limit"], np.array(k["seen"]), got))
+        return got
+
+    m.setattr(set_join, "collect", spy)
+    return made
+
+
+class _Wide:
+    """A 14-market arm in halves of at most three: 6461 groups, a few hundred of them between the thresholds the
+    tests use, so that walks of a hundred groups or two are several. Its designs are too many to enumerate: the
+    oracle is the stored exact solve's optimum, and the stage that collects every group in one walk."""
+
+    def __init__(self, seed=1, n=14, Q=3):
+        self.n, self.Q, self.idx, self.Y = n, Q, np.arange(n), _panel(seed, n)
+        self.k = columns.min_groups(n, Q, 1)
+        self.scorer = streamed.Scorer(self.idx, self.Y, Q)
+        self.root = streamed.stream_root(self.scorer, self.k)
+        every, eroot = streamed.survivors(streamed.Scorer(self.idx, self.Y, Q), self.root, math.inf)
+        self.rc = np.asarray(eroot.reduced_costs, float)             # by place
+        chosen, d = columns.solve_exact(self.idx, self.Y, Q)
+        assert d["status"] == "optimal"
+        rows = [columns.column_index(g, n) for g in _groups_of(chosen)]
+        self.optimum = every.candidates(np.array(sorted(rows)))
+        self.best = sum((Fraction(float(every.cost_up[j])) for j in rows), Fraction(0))
+        self.r1 = max(float(self.rc[j]) for j in rows)               # the optimum's largest reduced cost
+        self.far = self.best + 10 ** 6                               # a bound far above every target used
+
+    def threshold(self, frac):
+        return float(frac * float(self.best - Fraction(self.root.bound)))
+
+    def prove(self, w0, cap, upper, **kw):
+        pool, sroot = streamed.survivors(self.scorer, self.root, w0)
+        self.scorer._drawn = None                                    # as on a scorer no walk has been aimed on
+        kw.setdefault("node_limit", 10 ** 7)
+        return bands.prove(self.scorer, self.root, pool, sroot, self.k, upper, w0, cap, **kw), pool
+
+
+@functools.lru_cache(maxsize=None)
+def _wide():
+    return _Wide()
+
+
 # ---------------------------------------------------------------- the stage end to end
 
 def _arm_with_a_dominant_group(n=8, Q=2):
@@ -214,19 +272,24 @@ def test_the_stage_proves_a_design_optimal_when_no_band_design_beats_it():
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10_000), n=st.integers(4, 9), Q=st.integers(1, 3), frac=st.floats(0.05, 1.2),
        cap=st.integers(1, 400), from_best=st.booleans(),
-       limit=st.sampled_from([10 ** 7, 10 ** 7, 10 ** 7, 0, 1, 3, 20]), threads=st.sampled_from([None, None, 2]))
-@example(seed=3, n=10, Q=2, frac=0.8, cap=10 ** 6, from_best=False, limit=10 ** 7, threads=None)
-@example(seed=3, n=10, Q=2, frac=0.3, cap=10 ** 6, from_best=True, limit=10 ** 7, threads=None)   # a lowered target
-@example(seed=11, n=9, Q=3, frac=0.7, cap=60, from_best=False, limit=10 ** 7, threads=None)
-@example(seed=0, n=10, Q=3, frac=0.5, cap=39, from_best=False, limit=10 ** 7, threads=None)       # four cases
-@example(seed=0, n=10, Q=2, frac=0.6, cap=25, from_best=False, limit=10 ** 7, threads=None)       # cases after a find
-@example(seed=0, n=10, Q=3, frac=0.5, cap=39, from_best=False, limit=20, threads=None)            # stopped part way
-def test_no_design_in_reach_beats_the_target_unless_it_is_returned(seed, n, Q, frac, cap, from_best, limit, threads):
-    """Over arms, group sizes, cutoffs on either side of half the allowance, caps down to one group, node limits
-    and both trees: every design the stage did not return, whose largest reduced cost is above the cutoff's
-    threshold and at most the stage's reach, has an upper bound of at least the stage's target; a design it
-    returns is a design of the arm, below the bound it started from, with one group past the cutoff; and no case
-    holds more groups than the cap."""
+       limit=st.sampled_from([10 ** 7, 10 ** 7, 10 ** 7, 0, 1, 3, 20]), threads=st.sampled_from([None, None, 2]),
+       room=st.sampled_from([None, None, 0.25, 0.5, 2.0]))
+@example(seed=3, n=10, Q=2, frac=0.8, cap=10 ** 6, from_best=False, limit=10 ** 7, threads=None, room=None)
+@example(seed=3, n=10, Q=2, frac=0.3, cap=10 ** 6, from_best=True, limit=10 ** 7, threads=None, room=None)  # lowered
+@example(seed=11, n=9, Q=3, frac=0.7, cap=60, from_best=False, limit=10 ** 7, threads=None, room=None)
+@example(seed=0, n=10, Q=3, frac=0.5, cap=39, from_best=False, limit=10 ** 7, threads=None, room=None)  # four cases
+@example(seed=0, n=10, Q=2, frac=0.6, cap=25, from_best=False, limit=10 ** 7, threads=None, room=None)  # after a find
+@example(seed=0, n=10, Q=3, frac=0.5, cap=39, from_best=False, limit=20, threads=None, room=None)   # stopped part way
+@example(seed=0, n=10, Q=3, frac=0.6, cap=40, from_best=False, limit=10 ** 7, threads=None, room=0.25)  # an aimed walk
+@example(seed=0, n=10, Q=3, frac=0.6, cap=40, from_best=False, limit=20, threads=None, room=0.25)   # and stopped
+def test_no_design_in_reach_beats_the_target_unless_it_is_returned(seed, n, Q, frac, cap, from_best, limit, threads,
+                                                                   room):
+    """Over arms, group sizes, cutoffs on either side of half the allowance, caps down to one group, node limits,
+    both trees, and a join's room from the default (one walk holds the arm) down to a quarter of the cap (several
+    walks): every design the stage did not return, whose largest reduced cost is above the cutoff's threshold and at
+    most the stage's reach, has an upper bound of at least the stage's target; a design it returns is a design of
+    the arm, below the bound it started from, with one group past the cutoff; no case holds more groups than the
+    cap; and no walk holds more than the join's limit, or a group a walk before it held."""
     assume(columns.feasible(n, Q, 1))
     arm = _Arm(seed, n, Q)
     assume(arm.best > Fraction(arm.root.bound))
@@ -241,10 +304,19 @@ def test_no_design_in_reach_beats_the_target_unless_it_is_returned(seed, n, Q, f
 
     with pytest.MonkeyPatch.context() as m:
         m.setattr(vtree, "search", spy)
+        if room is not None:
+            _tight(m, room)
+        most, walks = streamed.join_limit(cap), _walks(m)
         proof, pool, _, start = arm.prove(w0, cap, upper=arm.best if from_best else None, node_limit=limit,
                                           threads=threads)
     _check(arm, proof, w0, start)
     assert all(s <= cap for s in sizes) and len(sizes) >= proof.cases
+    held, made = set(pool.full_rows.tolist()), [w for w in walks if w[3] is not None]
+    for thr, lim, seen, got in made:
+        places = set(got[5].tolist())
+        assert lim == most and got[5].size <= most and set(seen.tolist()) == held and not places & held
+        held |= places
+    assert (proof.walks, proof.groups) == (len(made), sum(w[3][5].size for w in made))
     # A case the limit stopped ends the stage, short of that case; and no case starts from a base bound at or
     # past its own target, which a design found by an earlier case lowers.
     assert [st for st, _, _ in ended[:-1]] == ["proved"] * (len(ended) - 1)
@@ -252,7 +324,6 @@ def test_no_design_in_reach_beats_the_target_unless_it_is_returned(seed, n, Q, f
     if ended and ended[-1][0] != "proved":
         assert proof.status == "node_limit"
     assert all(base < best for _, base, best in ended)
-    assert proof.groups <= cap
     assert proof.status in ("proved", "node_limit", "no_room", "not_collected", "off")
     if proof.status == "node_limit":
         assert limit < 10 ** 7
@@ -262,10 +333,12 @@ def test_no_design_in_reach_beats_the_target_unless_it_is_returned(seed, n, Q, f
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10_000), n=st.integers(6, 10), Q=st.integers(1, 3), frac=st.floats(0.5, 1.0),
-       caps=st.lists(st.integers(20, 3000), min_size=2, max_size=3))
-def test_the_answer_does_not_depend_on_where_the_cap_puts_the_edges(seed, n, Q, frac, caps):
-    """With room for every case, whatever the cap: the stage ends proved, and its design's bound (or that it found
-    none) and its target are the same for every cap, one that holds every group at once included."""
+       caps=st.lists(st.integers(20, 3000), min_size=2, max_size=3), room=st.sampled_from([None, 0.25, 1.0]))
+@example(seed=0, n=10, Q=3, frac=0.6, caps=[40, 55], room=0.25)             # walks aimed by the draws
+def test_the_answer_does_not_depend_on_where_the_cap_puts_the_edges(seed, n, Q, frac, caps, room):
+    """With room for every case, whatever the cap and however many walks collect the groups: the stage ends proved,
+    and its design's bound (or that it found none) and its target are the same for every cap, one that holds every
+    group at once included."""
     assume(columns.feasible(n, Q, 1))
     arm = _Arm(seed, n, Q)
     assume(arm.best > Fraction(arm.root.bound))
@@ -273,7 +346,10 @@ def test_the_answer_does_not_depend_on_where_the_cap_puts_the_edges(seed, n, Q, 
     whole = arm.prove(w0, 10 ** 7)[0]
     assert whole.status in ("proved", "off") and whole.cases <= 1
     for cap in caps:
-        proof = arm.prove(w0, cap)[0]
+        with pytest.MonkeyPatch.context() as m:
+            if room is not None:
+                _tight(m, room)
+            proof = arm.prove(w0, cap)[0]
         if proof.status == "proved":
             assert proof.upper == whole.upper and proof.closed == whole.closed
             assert (proof.target == whole.target) or proof.upper is not None
@@ -420,49 +496,49 @@ def test_without_a_join_the_stage_collects_nothing():
     assert (proof.status, proof.reach, proof.cases, proof.closed) == ("not_collected", w0, 0, False)
 
 
-def test_more_groups_past_the_cutoff_than_the_cap_are_not_collected(monkeypatch):
-    """The store may hold as many groups as the cap: one fewer than lie between the cutoff and the target, and the
-    join stops; the stage then leaves the bound where the cutoff put it."""
-    arm = _arm(0, 10, 3)
-    w0 = arm.threshold(0.6)
-    whole, *_ = arm.prove(w0, 10 ** 6, upper=arm.best)
-    assert whole.groups > 1
-    limits, real = [], set_join.collect
-
-    def spy(*a, **k):
-        if "seen" in k:                                    # the stage's walk; the survivors' own passes none
-            limits.append(k["limit"])
-        return real(*a, **k)
-
-    monkeypatch.setattr(set_join, "collect", spy)
-    proof, *_ = arm.prove(w0, whole.groups - 1, upper=arm.best)
-    assert limits == [whole.groups - 1]
-    assert (proof.status, proof.reach, proof.groups, proof.closed) == ("not_collected", w0, 0, False)
-    assert arm.prove(w0, whole.groups, upper=arm.best)[0].groups == whole.groups
-
-
-def test_a_stage_that_collects_nothing_says_why_when_verbose(caplog):
-    """Each of the two reasons is one line under verbose, and no line by default."""
+def test_a_stage_that_collects_nothing_says_why_when_verbose(caplog, monkeypatch):
+    """Each of the two reasons is one line under verbose, and no line by default: an arm with no set join, and
+    groups above the reach of which more than a walk's limit lie at or below every threshold tried."""
     arm = _arm(0, 10, 3)
     w0 = arm.threshold(0.6)
     pool, sroot, _ = arm.pool_at(w0)
     plain = streamed.Scorer(arm.idx, arm.Y, arm.Q, join=False)
 
-    def said(scorer, cap, **kw):
+    def said(scorer, **kw):
         caplog.clear()
         with caplog.at_level(logging.DEBUG):
-            proof = bands.prove(scorer, arm.root, pool, sroot, arm.k, arm.best, w0, cap, 10 ** 6, **kw)
-        assert proof.status == "not_collected"
+            proof = bands.prove(scorer, arm.root, pool, sroot, arm.k, arm.best, w0, 40, 10 ** 6, **kw)
+        assert (proof.status, proof.reach, proof.cases, proof.walks, proof.closed) == ("not_collected", w0, 0, 0, False)
         return [r.getMessage() for r in _own_records(caplog) if r.name.endswith(".bands")]
 
-    assert said(plain, 10 ** 6) == [] and said(arm.scorer, 1) == []
-    why, end = said(plain, 10 ** 6, verbose=True)
+    assert said(plain) == []
+    why, end = said(plain, verbose=True)
     assert why == "bands: the groups past the cutoff are not collected: the set join does not apply to this arm"
-    assert end.startswith("bands: not_collected, 0 cases, ")
-    why, end = said(arm.scorer, 1, verbose=True)
-    assert why.startswith("bands: the groups past the cutoff are not collected: more than 1 of them at or below "
-                          "the target's threshold ")
-    assert end.startswith("bands: not_collected, 0 cases, ")
+    assert end.startswith("bands: not_collected, 0 cases, 0 walks, ")
+    real = set_join.collect
+    monkeypatch.setattr(set_join, "collect", lambda *a, **k: None if "seen" in k else real(*a, **k))
+    assert said(arm.scorer) == []
+    head, stopped, why, end = said(arm.scorer, verbose=True)
+    assert head.startswith("bands: target ") and stopped.startswith("band walk 1: stopped past ")
+    assert why.startswith(f"bands: the groups above {w0:.10g} are not collected: more than "
+                          f"{streamed.join_limit(40)} of them at or below each of the 1 thresholds tried, the lowest ")
+    assert end.startswith("bands: not_collected, 0 cases, 0 walks, ")
+
+
+@pytest.mark.parametrize("wide, frac, cap", [(False, 0.8, 10 ** 6), (True, 0.6, 100)])
+def test_no_case_is_searched_while_the_join_holds_its_bit_array(monkeypatch, wide, frac, cap):
+    """A walk's bit array (78 MB on an 89-market arm in halves of three) goes back to the join before the walk's
+    cases are searched, in a stage of one walk and in one of several: every walk borrows one, and none is held
+    while a tree runs."""
+    arm = _wide() if wide else _arm(3, 10, 2)
+    if wide:
+        _tight(monkeypatch)
+    geo, held, lent, search, seed = arm.scorer.join(), [], [], vtree.search, set_join._seed
+    monkeypatch.setattr(set_join, "_seed", lambda bits, seen: lent.append(geo._bits is bits) or seed(bits, seen))
+    monkeypatch.setattr(vtree, "search", lambda *a, **k: held.append(geo._bits is not None) or search(*a, **k))
+    proof = arm.prove(arm.threshold(frac), cap, arm.best)[0]
+    assert proof.status == "proved" and proof.cases == len(held) >= 1 and not any(held)
+    assert len(lent) >= proof.walks >= (2 if wide else 1) and all(lent)
 
 
 def test_the_stage_hands_the_join_back_its_bit_array():
@@ -580,6 +656,411 @@ def test_a_pool_without_its_places_is_refused_though_every_group_is_at_or_below_
         bands.prove(arm.scorer, arm.root, stored, sroot, arm.k, arm.best, w0, 100, 10 ** 6)
 
 
+# ---------------------------------------------------------------- the walks past the cutoff
+
+@pytest.mark.parametrize("cap, room, least, want", [
+    (20_000_000, 0.05, 1 << 17, 21_000_000),               # the default: a twentieth more
+    (1000, 0.05, 1 << 17, 1000 + (1 << 17)),               # and never fewer than its least more
+    (40, 0.25, 4, 50),
+    (39, 0.25, 4, 48),                                     # the share is rounded down
+    (1, 0.25, 4, 5),
+])
+def test_a_join_may_hold_the_caps_room_more_than_the_cap(monkeypatch, cap, room, least, want):
+    _tight(monkeypatch, room, least)
+    assert streamed.join_limit(cap) == want
+
+
+def test_the_cutoffs_join_and_the_stages_walks_hold_the_same_room(monkeypatch):
+    """One rule says how many groups a join may hold for a cap: the cutoff's walk and the stage's walks are given
+    its limit, and the draws of both are sized by it."""
+    arm = _wide()
+    _tight(monkeypatch)
+    limits, sized, real, draws = [], [], set_join.collect, streamed._draws
+    monkeypatch.setattr(set_join, "collect", lambda *a, **k: limits.append(k.get("limit")) or real(*a, **k))
+    monkeypatch.setattr(streamed, "_draws", lambda g, c, lim: sized.append((c, lim)) or draws(g, c, lim))
+    sc = streamed.Scorer(arm.idx, arm.Y, arm.Q)
+    streamed.cutoff_for(sc, arm.root, arm.best, 100)
+    assert limits == [125] and sized == [(100, 125)]
+    del limits[:], sized[:]
+    arm.prove(arm.threshold(0.6), 100, arm.best)
+    seeded = limits[1:]                                    # after the survivors' own collection, which has no limit
+    assert limits[0] is None and len(seeded) >= 2 and set(seeded) == {125} and set(sized) == {(100, 125)}
+
+
+class _Kept:
+    """Draws as the stage keeps them, from arrays: each draw one group, and a record of what was asked for."""
+
+    def __init__(self, first, full, groups=None):
+        self._first, self._full = (np.sort(np.asarray(x, float)) for x in (first, full))
+        self.groups = self._full.size if groups is None else groups
+        self.asked = []
+
+    def first(self):
+        self.asked.append("first")
+        return self._first, np.arange(1.0, self._first.size + 1) * (self.groups / max(self._first.size, 1))
+
+    def full(self):
+        self.asked.append("full")
+        return self._full, np.arange(1.0, self._full.size + 1) * (self.groups / max(self._full.size, 1))
+
+
+def test_a_walk_goes_to_the_top_when_every_group_not_held_fits_it():
+    """With no more groups left in the arm than a walk holds, nothing is drawn and the one threshold is the top."""
+    kept = _Kept([], [])
+    assert list(bands.thresholds(kept, 1.0, 9.0, cap=20, limit=30, left=30)) == [9.0]
+    assert kept.asked == []
+    assert list(bands.thresholds(kept, 1.0, 9.0, cap=20, limit=30, left=31)) == [9.0]     # no draw above the edge
+    assert kept.asked == ["first", "full"]
+
+
+def test_a_walk_goes_to_the_top_first_when_the_first_draws_put_its_groups_within_the_limit():
+    """A hundred groups, each drawn once in the full draws and one in ten in the first. One of the first draws lies
+    above the edge: with four deviations that is at most (1 + 4 + 16) * 10 = 210 groups, within a limit of 210, and
+    the walk tries the top before the full draws are made. One group fewer of limit and it does not."""
+    full = np.arange(1.0, 101.0)
+    kept = _Kept(full[9::10], full)                        # 10, 20, ..., 100
+    got = bands.thresholds(kept, 90.5, 200.0, cap=150, limit=210, left=10 ** 6)
+    assert next(got) == 200.0 and kept.asked == ["first"]
+    rest = list(got)
+    assert kept.asked == ["first", "full"] and rest == sorted(rest, reverse=True)
+    assert all(90.5 < t < 200.0 for t in rest)
+    kept = _Kept(full[9::10], full)                        # all the draws are made first, and find ten groups there
+    assert next(bands.thresholds(kept, 90.5, 200.0, cap=150, limit=209, left=10 ** 6)) == 200.0
+    assert kept.asked == ["first", "full"]
+
+
+def test_a_walk_past_what_fits_aims_at_the_middle_of_the_room_and_then_halves_its_draws():
+    """A hundred groups at reduced costs 1 to 100, each drawn once; ten are held, at or below 10.5. A walk that may
+    hold 30 groups for a cap of 20 aims at 25 of them: the threshold 35. Each threshold after it has half the draws
+    of the one before between the edge and itself, down to the lowest draw above the edge."""
+    rc = np.arange(1.0, 101.0)
+    kept = _Kept(rc, rc)
+    assert list(bands.thresholds(kept, 10.5, 100.5, cap=20, limit=30, left=90)) == [35.0, 23.0, 17.0, 14.0, 12.0, 11.0]
+    assert list(bands.thresholds(kept, 10.5, 20.0, cap=20, limit=30, left=90)) == [20.0, 17.0, 14.0, 12.0, 11.0]
+    assert list(bands.thresholds(kept, 99.5, 100.5, cap=20, limit=30, left=90)) == [100.5, 100.0]
+    assert list(bands.thresholds(kept, 100.0, 100.5, cap=20, limit=30, left=90)) == [100.5]
+    twins = _Kept(np.repeat(rc, 3), np.repeat(rc, 3), groups=100)          # each group drawn three times
+    assert list(bands.thresholds(twins, 10.5, 100.5, cap=20, limit=30, left=90)) == [35.0, 23.0, 17.0, 14.0, 12.0, 11.0]
+
+
+@settings(max_examples=300, deadline=None)
+@given(data=st.data())
+def test_a_walks_thresholds_fall_from_at_most_the_top_to_the_lowest_draw_above_the_edge(data):
+    """Over draws with ties, edges, tops, caps, limits and counts of groups left: the thresholds are above the edge
+    and at most the top, each lower than the one before, each the top or a drawn reduced cost; the one threshold is
+    the top when the groups left fit the limit; and the last is the lowest draw above the edge, or the top where no
+    draw lies between the two."""
+    values = st.integers(0, 40).map(lambda v: v / 4.0)
+    full = np.sort(np.array(data.draw(st.lists(values, min_size=0, max_size=60)), float))
+    first = full[::data.draw(st.integers(1, 8))]
+    a = data.draw(values)
+    top = a + data.draw(st.integers(1, 40)) / 4.0
+    cap = data.draw(st.integers(1, 50))
+    limit = cap + data.draw(st.integers(1, 30))
+    left = data.draw(st.integers(0, 200))
+    kept = _Kept(first, full, groups=data.draw(st.integers(1, 500)))
+    got = list(bands.thresholds(kept, a, top, cap, limit, left))
+    assert got and all(a < t <= top for t in got) and all(x > y for x, y in zip(got, got[1:]))
+    assert all(t == top or t in full for t in got)
+    if left <= limit:
+        assert got == [top] and kept.asked == []
+    else:
+        between = full[(full > a) & (full < top)]
+        assert got[-1] == (float(between[0]) if between.size else top)
+        assert len(got) <= 3 + int(math.log2(full.size + 1))
+
+
+def test_the_draws_are_the_cutoffs_and_each_is_made_once(monkeypatch):
+    """The draws that aim a walk: the first share and then all of them, from one stream seeded 0, sized by the cap
+    and the join's limit. Each is drawn when first asked for and kept, and the interpreter's global stream is not
+    read."""
+    arm = _arm(0, 10, 3)
+    cap, limit = 40, 50
+    share = streamed._draws(arm.scorer.groups, cap, limit) / arm.scorer.groups
+    rng = np.random.default_rng(0)
+    want = [streamed._sampled(arm.scorer, arm.root, rng, streamed.CUTOFF_FIRST * share),
+            streamed._sampled(arm.scorer, arm.root, rng, share)]
+    assert want[0][0].size < want[1][0].size
+    shares, real = [], streamed._sampled
+    monkeypatch.setattr(streamed, "_sampled", lambda s, r, g, sh: shares.append(sh) or real(s, r, g, sh))
+    np.random.seed(7)
+    after = np.random.random()
+    np.random.seed(7)
+    kept = streamed.Draws(arm.scorer, arm.root, cap, limit)
+    assert kept.groups == arm.scorer.groups and shares == []
+    for _ in range(2):
+        for got, (rc, below) in zip((kept.first(), kept.full()), want):
+            assert np.array_equal(got[0], rc) and np.array_equal(got[1], below)
+    assert shares == [streamed.CUTOFF_FIRST * share, share] and np.random.random() == after
+    alone = streamed.Draws(arm.scorer, arm.root, cap, limit).full()        # asked for first, it follows the first share
+    assert np.array_equal(alone[0], want[1][0]) and np.array_equal(alone[1], want[1][1])
+
+
+def test_the_draws_kept_are_copies_made_once_the_sample_is_scored(monkeypatch):
+    """The arrays a scorer keeps are copies made after the sample is scored and sorted, not the arrays the sampler
+    sorted into: those are allocated while its scratch (the drawn rows and their scores) is live, and kept, they
+    hold the freed scratch in the process beneath them. On an 89-market arm in halves of three the draws for a
+    limit of 20 million groups are 14 MB and kept that way were 47 MB resident, and for 5 million, 56 MB and
+    187 MB."""
+    arm = _arm(0, 10, 3)
+    made, real = [], streamed._sampled
+    monkeypatch.setattr(streamed, "_sampled", lambda s, r, g, sh: made.append(real(s, r, g, sh)) or made[-1])
+    kept = streamed.Draws(arm.scorer, arm.root, 40, 50)
+    got = [kept.first(), kept.full()]
+    assert len(made) == 2 and made[0][0].size < made[1][0].size
+    for (rc, below), (drawn, under) in zip(got, made):
+        assert rc is not drawn and below is not under and rc.flags.owndata and below.flags.owndata
+        assert not np.shares_memory(rc, drawn) and not np.shares_memory(below, under)
+        assert np.array_equal(rc, drawn) and np.array_equal(below, under) and rc.dtype == drawn.dtype
+    assert kept.first() is got[0] and kept.full() is got[1]
+
+
+def test_a_scorer_keeps_its_draws_for_the_same_duals_cap_and_limit():
+    """The draws are the scorer's while the duals, the cap and the limit are the ones they were made for; any other
+    of the three gets draws of its own, which take their place."""
+    arm = _arm(0, 10, 3)
+    sc = streamed.Scorer(arm.idx, arm.Y, arm.Q)
+    kept = streamed.draws_for(sc, arm.root, 40, 50)
+    assert isinstance(kept, streamed.Draws) and streamed.draws_for(sc, arm.root, 40, 50) is kept
+    moved = columns.RootLP(np.asarray(arm.root.pi, float) + 1.0, arm.root.sigma, arm.root.reduced_costs,
+                           arm.root.bound, arm.root.bound, 0, 0)
+    lifted = columns.RootLP(arm.root.pi, float(arm.root.sigma) + 1.0, arm.root.reduced_costs, arm.root.bound,
+                            arm.root.bound, 0, 0)
+    for root, cap, limit in ((arm.root, 41, 50), (arm.root, 40, 51), (moved, 40, 50), (lifted, 40, 50)):
+        kept = streamed.draws_for(sc, arm.root, 40, 50)                    # each differs from these in one thing
+        other = streamed.draws_for(sc, root, cap, limit)
+        assert other is not kept and streamed.draws_for(sc, root, cap, limit) is other
+        assert streamed.draws_for(sc, arm.root, 40, 50) is not other
+    assert streamed.draws_for(streamed.Scorer(arm.idx, arm.Y, arm.Q), arm.root, 40, 50) is not kept
+
+
+def test_the_stage_reads_the_draws_the_cutoff_made(monkeypatch):
+    """The cutoff's walk and the walks past it are aimed by one sample (CLAUDE.md invariant 12): a stage on the
+    scorer the cutoff was found on draws nothing, though its walks are several and aimed by all the draws; on a
+    scorer with no draws kept it makes the same draws itself."""
+    arm = _wide()
+    _tight(monkeypatch)
+    shares, real = [], streamed._sampled
+    monkeypatch.setattr(streamed, "_sampled", lambda s, r, g, sh: shares.append(sh) or real(s, r, g, sh))
+    sc = streamed.Scorer(arm.idx, arm.Y, arm.Q)
+    cut, count = streamed.cutoff_for(sc, arm.root, arm.best, 170)
+    assert count <= 170 and len(shares) == 2 and shares[0] == streamed.CUTOFF_FIRST * shares[1]
+    w0 = streamed.threshold(arm.root, cut)
+    pool, sroot = streamed.survivors(sc, arm.root, w0)
+    proof = bands.prove(sc, arm.root, pool, sroot, arm.k, arm.best, w0, 170, 10 ** 7)
+    assert (proof.status, proof.closed) == ("proved", True) and proof.walks >= 2 and len(shares) == 2
+    alone, _ = arm.prove(w0, 170, arm.best)
+    assert alone == proof and shares[2:] == shares[:2]
+
+
+@pytest.mark.parametrize("cap, drawn", [(660, False), (600, True)])
+def test_the_stage_draws_only_when_the_groups_not_held_pass_a_walks_limit(monkeypatch, cap, drawn):
+    """An arm of 837 groups, 37 of them held at the cutoff. A walk that may hold the 800 others goes to the target's
+    threshold with nothing drawn, though the arm has more groups than the walk holds; one that may hold 750 draws
+    before it walks."""
+    arm = _arm(0, 10, 3)
+    w0 = arm.threshold(0.6)
+    _tight(monkeypatch)
+    limit = streamed.join_limit(cap)
+    shares, real = [], streamed._sampled
+    monkeypatch.setattr(streamed, "_sampled", lambda s, r, g, sh: shares.append(sh) or real(s, r, g, sh))
+    walks = _walks(monkeypatch)
+    proof, pool, _, start = arm.prove(w0, cap, upper=max(arm.d_up))
+    left = arm.scorer.groups - len(pool)
+    assert (left <= limit) == (not drawn) and limit < arm.scorer.groups
+    assert bool(shares) == drawn and proof.status == "proved" and proof.walks == len(walks) == 1
+    L = Fraction(arm.root.bound)
+    assert walks[0][0] == _up(Fraction(bands.first_target(float(arm.root.bound), w0, start)[0]) - L)
+
+
+@pytest.mark.parametrize("kept", ["one bit a place", "a hash set"])
+@pytest.mark.parametrize("cap, far", [(100, False), (170, True)])
+def test_groups_that_no_walk_holds_at_once_are_collected_a_walk_at_a_time(monkeypatch, kept, cap, far):
+    """More groups lie between the cutoff and the target than a walk may hold, with the optimum in hand (the cases
+    prove it) and with a bound far above it (the target is lowered, and a case past the first walk finds the
+    optimum). Each walk is seeded with every group at or below the stage's reach, meets none of them as new, holds
+    no more than the join's limit, and returns every group above the reach and at or below its threshold: no group
+    held is collected or scored again. The draws are made once. The stage ends as it does when one walk holds every
+    group, on the stored exact solve's optimum. So it is with the join's places kept one bit each or in a hash set,
+    which is seeded differently."""
+    arm = _wide()
+    w0, upper = arm.threshold(0.6), (arm.far if far else arm.best)
+    assert w0 < arm.r1
+    whole, pool = arm.prove(w0, 10 ** 6, upper)
+    assert (whole.status, whole.walks, whole.closed) == ("proved", 1, True)
+    assert whole.upper == arm.best or (whole.upper is None and not far)
+    _tight(monkeypatch)
+    if kept == "a hash set":
+        monkeypatch.setattr(set_join, "SET_BITS", 0)
+    limit = streamed.join_limit(cap)
+    assert limit < whole.groups
+    shares, real = [], streamed._sampled
+    monkeypatch.setattr(streamed, "_sampled", lambda s, r, g, sh: shares.append(sh) or real(s, r, g, sh))
+    met, join = [], set_join._join_all
+    monkeypatch.setattr(set_join, "_join_all", lambda *a, **k: met.append(join(*a, **k)) or met[-1])
+    walks = _walks(monkeypatch)
+    proof, _ = arm.prove(w0, cap, upper)
+    made = [w for w in walks if w[3] is not None]
+    assert proof.status == "proved" and proof.walks == len(made) >= 2 and len(made) == len(walks)
+    assert (proof.upper, proof.closed) == (whole.upper, whole.closed)
+    held, edge = set(pool.full_rows.tolist()), w0
+    for (thr, lim, seen, got), new in zip(made, met[1:]):                # met[0] is the survivors' own collection
+        places = set(got[5].tolist())
+        assert lim == limit and len(places) == got[5].size <= limit
+        assert seen.size == len(held) and set(seen.tolist()) == held
+        assert places <= set(new[0].tolist()) and not held & set(new[0].tolist())      # no group held is met as new
+        assert places == set(np.flatnonzero((arm.rc > edge) & (arm.rc <= thr)).tolist())
+        held, edge = held | places, thr
+    assert edge >= proof.reach and proof.groups == len(held) - len(pool)
+    assert len(shares) == 2 and shares[0] < shares[1]                    # the first share and the whole, once each
+    geo = arm.scorer.join()
+    assert geo._bits is None and not geo._lent
+
+
+def test_a_walk_that_meets_more_than_its_limit_is_made_again_lower(monkeypatch):
+    """The draws only aim a walk. One the join stops past its limit is made again at the next lower threshold, with
+    the same places held, and the stage ends as it does when every walk fits."""
+    arm = _wide()
+    w0 = arm.threshold(0.6)
+    _tight(monkeypatch)
+    plain, _ = arm.prove(w0, 170, arm.far)
+    tried, real = [], set_join.collect
+
+    def stopped_twice(*a, **k):
+        if "seen" not in k:
+            return real(*a, **k)
+        tried.append((float(a[4]), len(k["seen"])))
+        return None if len(tried) <= 2 else real(*a, **k)
+
+    monkeypatch.setattr(set_join, "collect", stopped_twice)
+    proof, _ = arm.prove(w0, 170, arm.far)
+    assert tried[0][0] > tried[1][0] > tried[2][0] > w0 and len({held for _, held in tried[:3]}) == 1
+    assert (proof.status, proof.upper, proof.closed) == ("proved", plain.upper, plain.closed)
+    assert proof.upper == arm.best and proof.walks == len(tried) - 2 >= plain.walks
+
+
+def test_groups_no_threshold_fits_are_not_collected_and_the_cases_before_them_stand(monkeypatch):
+    """After a first walk and its cases, every threshold of the next walk is stopped past the limit: the stage ends
+    there, not collected, with the reach, the cases and the bound of the first walk's groups."""
+    arm = _wide()
+    w0 = arm.threshold(0.6)
+    _tight(monkeypatch)
+    tried, real = [], set_join.collect
+
+    def one_walk(*a, **k):
+        if "seen" not in k:
+            return real(*a, **k)
+        tried.append(float(a[4]))
+        return real(*a, **k) if len(tried) == 1 else None
+
+    monkeypatch.setattr(set_join, "collect", one_walk)
+    proof, _ = arm.prove(w0, 170, arm.far)
+    assert len(tried) >= 4 and all(x > y for x, y in zip(tried[1:], tried[2:]))     # the second walk's, falling
+    assert (proof.status, proof.walks, proof.closed) == ("not_collected", 1, False)
+    assert proof.cases >= 1 and math.isfinite(proof.lower) and proof.reach == tried[0] < tried[-1]
+    assert proof.lower >= float(arm.root.bound) + w0
+    assert proof.groups == int(np.sum((arm.rc > w0) & (arm.rc <= tried[0])))
+
+
+@pytest.mark.parametrize("spent", ["nodes", "work"])
+def test_a_budget_spent_by_a_walks_cases_ends_the_stage_before_the_next_walk(monkeypatch, spent):
+    """The last case of the first walk's groups uses the last node, or the last group visit: no second walk is
+    made, and the stage reports the limit with the first walk's cases."""
+    arm = _wide()
+    w0 = arm.threshold(0.6)
+    _tight(monkeypatch)
+    order, search = [], vtree.search
+
+    def run(last=None):
+        del order[:]
+
+        def spy(pool, root, keep, k, best, node_limit, **kw):
+            res = search(pool, root, keep, k, best, node_limit, **kw)
+            order.append("case")
+            if order.count("case") == last:
+                res = dataclasses.replace(res, **({"nodes": node_limit} if spent == "nodes" else
+                                                  {"work": kw["work_limit"]}))
+            return res
+
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(vtree, "search", spy)
+            collect = set_join.collect
+            m.setattr(set_join, "collect",
+                      lambda *a, **k: (order.append("walk") if "seen" in k else None) or collect(*a, **k))
+            return arm.prove(w0, 170, arm.far, node_limit=10 ** 6, work_limit=10 ** 9)[0]
+
+    whole = run()
+    assert whole.status == "proved" and order.count("walk") >= 2
+    first = order[1:].index("walk")                                        # the cases before the second walk
+    assert first >= 1
+    proof = run(last=first)
+    assert order == ["walk"] + ["case"] * first
+    assert (proof.status, proof.walks, proof.cases, proof.closed) == ("node_limit", 1, first, False)
+    assert w0 < proof.reach < whole.reach
+
+
+def test_a_walk_after_a_design_is_found_goes_no_higher_than_that_designs_threshold(monkeypatch):
+    """A design found among an earlier walk's groups lowers the target: the walks after it stop at the new target's
+    threshold, below the one the stage began with."""
+    arm = _wide()
+    w0 = arm.threshold(0.6)
+    _tight(monkeypatch)
+    L, events, search = Fraction(arm.root.bound), [], vtree.search
+
+    def spy(pool, root, keep, k, best, node_limit, **kw):
+        res = search(pool, root, keep, k, best, node_limit, **kw)
+        if res.rows.size:
+            events.append(("found", _up(Fraction(float(res.upper)) - L)))
+        return res
+
+    monkeypatch.setattr(vtree, "search", spy)
+    collect = set_join.collect
+    monkeypatch.setattr(set_join, "collect", lambda *a, **k: (events.append(("walk", float(a[4]))) if "seen" in k
+                                                              else None) or collect(*a, **k))
+    proof, _ = arm.prove(w0, 170, arm.far)
+    top0 = _up(Fraction(bands.first_target(float(arm.root.bound), w0, arm.far)[0]) - L)
+    assert proof.status == "proved" and proof.upper == arm.best
+    finds = [i for i, e in enumerate(events) if e[0] == "found"]
+    assert finds and any(e[0] == "walk" for e in events[finds[0]:])        # a walk after the first find
+    top = top0
+    for kind, x in events:
+        if kind == "found":
+            top = min(top, x)
+        else:
+            assert x <= top
+    assert top < top0 and events[-1] == ("walk", top) or events[-1][0] == "found"
+
+
+def test_the_stage_logs_each_walk_when_verbose_and_nothing_by_default(caplog, monkeypatch):
+    arm = _wide()
+    w0 = arm.threshold(0.6)
+    _tight(monkeypatch)
+    with caplog.at_level(logging.DEBUG):
+        quiet, _ = arm.prove(w0, 170, arm.far)
+    assert not _own_records(caplog)
+    tried, real = [], set_join.collect
+
+    def stopped_once(*a, **k):
+        if "seen" not in k:
+            return real(*a, **k)
+        tried.append(float(a[4]))
+        return None if len(tried) == 1 else real(*a, **k)
+
+    monkeypatch.setattr(set_join, "collect", stopped_once)
+    with caplog.at_level(logging.INFO):
+        loud, _ = arm.prove(w0, 170, arm.far, verbose=True)
+    lines = [r.getMessage() for r in _own_records(caplog) if r.name.endswith(".bands")]
+    assert (quiet.status, quiet.upper) == (loud.status, loud.upper) == ("proved", arm.best) and loud.walks >= 2
+    assert lines[0].startswith("bands: target ") and "a walk holds at most 212" in lines[0]
+    assert lines[1] == f"band walk 1: stopped past 212 groups above {w0:.10g} and at or below {tried[0]:.10g}"
+    walks = [x for x in lines if x.startswith("band walk ") and " groups, " in x]
+    assert len(walks) == loud.walks == len(tried) - 1
+    for i, (line, thr) in enumerate(zip(walks, tried[1:]), 1):
+        assert line.startswith(f"band walk {i}: reduced costs (") and f", {thr:.10g}], " in line and " held, " in line
+    assert sum(x.startswith("band case ") for x in lines) == loud.cases
+    assert lines[-1].startswith(f"bands: proved, {loud.cases} cases, {loud.walks} walks, reach ")
+
+
 # ---------------------------------------------------------------- the log
 
 def test_the_stage_is_silent_by_default_and_logs_each_case_when_verbose(caplog):
@@ -592,12 +1073,15 @@ def test_the_stage_is_silent_by_default_and_logs_each_case_when_verbose(caplog):
         loud, *_ = arm.prove(w0, 39, verbose=True)
     lines = [r.getMessage() for r in _own_records(caplog) if r.name.endswith(".bands")]
     assert (quiet.status, quiet.cases, quiet.upper, quiet.reach) == (loud.status, loud.cases, loud.upper, loud.reach)
-    assert lines[0].startswith("bands: target ") and f"{loud.groups} groups past the cutoff" in lines[0]
+    assert lines[0].startswith("bands: target ") and f"{len(arm.pool_at(w0)[0])} groups stored at or below" in lines[0]
+    walks = [x for x in lines if x.startswith("band walk ")]
+    assert len(walks) == loud.walks == 1 and lines[1] == walks[0]
+    assert walks[0].startswith(f"band walk 1: reduced costs ({w0:.10g}, ") and f"], {loud.groups} groups, " in walks[0]
     cases = [x for x in lines if x.startswith("band case ")]
     assert len(cases) == loud.cases >= 2
     for i, line in enumerate(cases, 1):
         assert line.startswith(f"band case {i}: reduced costs (") and " nodes, " in line and " group visits, " in line
-    assert lines[-1].startswith(f"bands: {loud.status}, {loud.cases} cases") and "reach" in lines[-1]
+    assert lines[-1].startswith(f"bands: {loud.status}, {loud.cases} cases, 1 walks, reach ")
     assert any(r.name.endswith(".set_join") for r in _own_records(caplog))     # the join's walk is logged with it
 
 
@@ -616,13 +1100,35 @@ def test_a_solve_the_cap_stopped_short_of_a_proof_is_proved_by_the_bands():
     assert d0["cutoff"] < float(arm.best) < d0["objective_upper"]
     chosen, d, _ = arm.solve(0.0005, 30)
     assert d["status"] == "optimal" and d["band_proof"] == "proved" and d["band_cases"] >= 1
-    assert d["band_groups"] >= 1 and d["band_nodes"] >= 1 and d["band_work"] >= 1
+    assert d["band_groups"] >= 1 and d["band_nodes"] >= 1 and d["band_work"] >= 1 and d["band_walks"] == 1
     assert _upper_of(arm, chosen) == arm.best and d["objective_upper"] == _up(arm.best)
     assert d["objective_value"] == pytest.approx(float(arm.best), rel=1e-12)
     assert d["dual_bound"] > d["cutoff"] and d["dual_bound"] > d0["dual_bound"]
     assert d["mip_gap"] < 1e-9 < d0["mip_gap"]
     assert d["search_nodes"] == d0["search_nodes"] + d["band_nodes"]
     assert d["search_work"] == d0["search_work"] + d["band_work"]
+
+
+@pytest.mark.parametrize("tight", [True, False])
+def test_a_solve_whose_groups_past_the_cutoff_fit_no_walk_is_proved_a_walk_at_a_time(monkeypatch, tight):
+    """A 14-market arm from its optimum under a cap of 170 groups: the cutoff falls below the optimum, and some 390
+    groups lie between it and the optimum's threshold. With room for 212 groups a walk the stage collects them in
+    several walks, with the default room in one, and either way the cases prove the optimum."""
+    arm = _wide()
+    if tight:
+        _tight(monkeypatch)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
+        chosen0, d0 = streamed.solve_streamed(arm.idx, arm.Y, arm.Q, start=arm.optimum, max_columns=170,
+                                              band_proof=False)
+        chosen, d = streamed.solve_streamed(arm.idx, arm.Y, arm.Q, start=arm.optimum, max_columns=170)
+    assert (d0["status"], d0["band_proof"], d0["band_walks"]) == ("certified_gap", "off", 0)
+    assert (d["status"], d["band_proof"]) == ("optimal", "proved") and d["mip_gap"] < 1e-9 < d0["mip_gap"]
+    assert _groups_of(chosen) == _groups_of(chosen0) == _groups_of(arm.optimum)
+    w0 = streamed.threshold(arm.root, Fraction(d["cutoff"]))
+    between = int(np.sum((arm.rc > w0) & (arm.rc <= arm.threshold(1.0))))
+    assert d["band_groups"] == between > streamed.join_limit(170) * tight
+    assert (d["band_walks"] >= 2) == tight and d["band_walks"] >= 1 and d["band_cases"] >= d["band_walks"]
 
 
 def test_a_start_that_is_the_optimum_is_proved_in_several_cases():
@@ -666,7 +1172,7 @@ def test_the_bands_only_raise_the_bound_and_never_worsen_the_design(seed, n, Q, 
         if r["status"] == "optimal":
             assert Fraction(r["objective_upper"]) == Fraction(_up(arm.best))
     assert d["dual_bound"] >= d0["dual_bound"] and d["objective_upper"] <= d0["objective_upper"]
-    assert d0["band_proof"] == "off" and d0["band_cases"] == d0["band_groups"] == 0
+    assert d0["band_proof"] == "off" and d0["band_cases"] == d0["band_groups"] == d0["band_walks"] == 0
     if d0["status"] == "optimal" or d["band_proof"] == "off":
         assert d["band_proof"] == "off" and _groups_of(chosen) == _groups_of(chosen0)
         assert (d["status"], d["dual_bound"], d["search_nodes"]) == (d0["status"], d0["dual_bound"], d0["search_nodes"])
@@ -702,7 +1208,8 @@ def test_the_stage_gets_the_cap_the_cutoffs_threshold_and_the_certificates_limit
     assert w0 == pytest.approx(d["cutoff"] - d["lagrangian_bound"], rel=1e-9)
     assert "certify_nodes" not in d and nodes == 10 ** 5    # no certificate ran: its limits are the stage's, whole
     assert (k["work_limit"], k["threads"], k["verbose"]) == (10 ** 8, 2, False)
-    assert (d["band_proof"], d["band_cases"], d["band_groups"]) == (out.status, out.cases, out.groups)
+    assert (d["band_proof"], d["band_cases"], d["band_groups"], d["band_walks"]) == (out.status, out.cases,
+                                                                                     out.groups, out.walks)
 
 
 @pytest.mark.parametrize("work", [10 ** 8, None])
@@ -817,5 +1324,6 @@ def test_the_solve_report_carries_the_stages_outcome():
     _, d, _ = arm.solve(0.0, 39)
     report = MipSolveReport.from_diagnostics(d)
     assert (report.band_proof, report.band_cases, report.band_groups) == ("proved", d["band_cases"], d["band_groups"])
+    assert report.band_walks == d["band_walks"] == 1
     off = MipSolveReport.from_diagnostics({k: v for k, v in d.items() if not k.startswith("band_")})
-    assert (off.band_proof, off.band_cases, off.band_groups) == (None, None, None)
+    assert (off.band_proof, off.band_cases, off.band_groups, off.band_walks) == (None, None, None, None)

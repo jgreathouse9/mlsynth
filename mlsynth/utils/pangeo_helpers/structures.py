@@ -257,13 +257,17 @@ class MipSolveReport:
     band_proof : str or None
         The proof past the streamed path's column cap (:mod:`.bands`): ``"proved"`` when the designs with a group
         above the cutoff were searched to the target's threshold, ``"node_limit"`` when the nodes or group visits
-        ran out first, ``"no_room"`` when the stored groups a case needs fill the cap, ``"not_collected"`` when the
-        groups past the cutoff were not collected, and ``"off"`` when the stage did not run (the cap did not bind,
+        ran out first, ``"no_room"`` when the stored groups a case needs fill the cap, ``"not_collected"`` when
+        groups past the stage's reach were not collected (no set join for the arm, or more of them at every
+        threshold tried than a walk holds), and ``"off"`` when the stage did not run (the cap did not bind,
         or the survivors were not searched to the end); None when the design did not come from the streamed path.
     band_cases : int or None
         The cases that proof searched to their end; None as for ``band_proof``.
     band_groups : int or None
         The groups it collected past the cutoff; None as for ``band_proof``.
+    band_walks : int or None
+        The walks of the set join that collected them: one where the groups up to the target's threshold fit a
+        walk, more where they are collected a walk at a time; None as for ``band_proof``.
     odd_set_status : str or None
         The odd-set cuts on the root bound (``odd_set_cuts``, :mod:`.oddset`): ``"off"`` when the option was off,
         ``"not_run"`` when no stage asked for them, ``"none"`` when no odd set separates the root LP's optimum,
@@ -300,6 +304,7 @@ class MipSolveReport:
     band_proof: Optional[str] = None
     band_cases: Optional[int] = None
     band_groups: Optional[int] = None
+    band_walks: Optional[int] = None
     odd_set_status: Optional[str] = None
     odd_set_cuts: Optional[int] = None
     odd_set_bound: Optional[float] = None
@@ -329,6 +334,7 @@ class MipSolveReport:
             band_proof=d.get("band_proof"),
             band_cases=d.get("band_cases"),
             band_groups=d.get("band_groups"),
+            band_walks=d.get("band_walks"),
             odd_set_status=d.get("odd_set_status"),
             odd_set_cuts=d.get("odd_set_cuts"),
             odd_set_bound=d.get("odd_set_bound"),
