@@ -942,6 +942,110 @@ panel shape the twelve arms do not hold whose solve is dominated by a stage they
 never show. Past about 60 markets at Q = 2 the deliverable stays the design with
 a certified gap (phase 3b).
 
+#### The flag, measured on final main (added 2026-12-24)
+
+Final main is 3e2a404f4, after the band walks (#1414); the baseline is main at
+42631fe9f. Both run `solve_exact` with its default budgets, one thread for
+every library, each process pinned to one core. Every run of every arm, warm
+or cold, on either commit, ends at the same design and cost with status
+`optimal`.
+
+| arm | Q | 42631fe9f (s) | 3e2a404f4 (s) | ratio, median | ratio, slowest round | first solve, 42631fe9f (s) | first solve, 3e2a404f4 (s) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| seasonal 40, random walk | 2 | 0.40 | 0.28 | 0.69 | 0.88 | 21.8, 27.4, 27.7 | 48.3, 49.4, 40.9 |
+| GeoLift window 4 | 2 | 1.31 | 0.86 | 0.67 | 0.75 | 23.2, 22.1, 22.2 | 44.4, 38.4, 35.6 |
+| GeoLift window 6 | 2 | 2.77 | 0.79 | 0.29 | 0.46 | 31.3, 28.1, 30.4 | 40.6, 46.4, 47.5 |
+| GeoLift window 5 | 2 | 5.32 | 0.85 | 0.16 | 0.23 | 25.8, 30.1, 24.3 | 47.9, 42.7, 38.1 |
+| GeoLift window 15 | 2 | 6.37 | 0.65 | 0.10 | 0.14 | 28.5, 29.9, 26.0 | 44.5, 53.7, 41.4 |
+| seasonal 60, AR(1) | 2 | 5.29 | 3.74 | 0.57 | 0.75 | 27.0, 33.9, 28.7 | 47.5, 49.6, 40.8 |
+| seasonal 60, random walk | 2 | 10.59 | 6.35 | 0.56 | 0.83 | 28.4, 42.2, 32.2 | 40.3, 52.4, 44.6 |
+| seasonal 32, random walk | 3 | 1.70 | 1.23 | 0.67 | 0.80 | 26.3, 29.4, 23.6 | 48.1, 49.9, 42.6 |
+| seasonal 36, random walk | 3 | 2.99 | 2.24 | 0.66 | 0.91 | 36.1, 24.8, 32.9 | 52.2, 55.3, 38.1 |
+| GeoLift window 4 | 3 | 1.80 | 1.13 | 0.63 | 0.80 | 31.1, 27.0, 33.2 | 48.7, 51.2, 38.6 |
+| seasonal 40, random walk | 3 | 9.60 | 6.30 | 0.65 | 0.76 | 35.2, 34.8, 30.5 | 51.0, 47.8, 41.1 |
+| seasonal 40, AR(1) | 3 | 7.03 | 5.13 | 0.68 | 0.86 | 28.1, 31.2, 27.8 | 55.7, 52.2, 39.7 |
+
+The warm columns: the two commits in one process, each its own copy of the
+package with its compiled code loaded by two small solves before the clock,
+the calls alternating, six rounds a process and three processes an arm. The
+seconds are the median over processes of a process's median round, and the
+ratio is final main's time over the baseline's in the same round, over the 18
+rounds. The first-solve columns: the first solve of a process on an empty
+numba cache, a new cache directory a run, three runs a commit with the order
+alternating. For both, three arms ran at once on three of the machine's four
+cores, and the host's speed moved by up to 1.5 times between rounds, so the
+seconds compare within a row and a round only.
+
+Warm, final main is faster in all 18 rounds of every arm: at 0.10 to 0.69 of
+the baseline's time by the median, and at 0.91 in the slowest round of the
+twelve arms. What these arms run that the baseline did not: the batch scorer
+(#1348), the count split (#1355), the packed layout (#1360), the odd-set cuts
+at the root (#1373), and the library's LP engine in place of HiGHS for the
+root LP, the cut program, the tail LP and the partition program (#1377 to
+#1384, #1406).
+
+Cold, final main's first solve is slower in all 36 pairs, by a median of
+16.0 s (95% bootstrap interval of the median 13.4 to 19.8 s). Numba's compile
+events put the cost in the LP engine. On three arms run alone on a core
+(seasonal 40 random walk and GeoLift window 6 at Q = 2, seasonal 32 random
+walk at Q = 3) the first solve took 41.5, 35.1 and 39.6 s against 27.2, 20.1
+and 24.4 s, of which 40.5, 33.8 and 38.1 s against 26.2, 17.7 and 22.6 s
+compiling. `cover_simplex` accounts for 13.8, 11.7 and 11.7 s of the 14.3,
+14.9 and 15.2 s differences, over 24 or 25 compiled functions: `_dual` takes
+4.8 to 6.2 s and `_primal` 2.6 to 3.1 s. The odd-set passes add 1.2 and 1.6 s
+on the two Q = 2 arms and the tree 0.7 to 1.6 s. At the baseline these LPs
+went to HiGHS through scipy, which compiles nothing. The cost falls once an
+installation: numba keeps the compiled code on disk, and a later process
+loads it, as the warm columns do.
+
+Where the time goes on final main, the table at the head of this phase
+measured again: one process a run with the stages timed from outside, alone
+on the machine, the faster of two runs. A stage is charged its own time less
+the stages called inside it. "Cuts" is the odd-set cut program
+(`oddset.cut_root`). The first MIP ran on no arm.
+
+| arm | Q | solve (s) | scoring | root LP | cuts | start | POPMUSIC | proof | rest |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| seasonal 40, random walk | 2 | 0.28 | 15% | 5% | 7% | 39% | 13% | 21% | 0% |
+| GeoLift window 4 | 2 | 0.81 | 2% | 1% | 3% | 27% | 66% | 1% | 0% |
+| GeoLift window 6 | 2 | 0.65 | 3% | 1% | 3% | 78% | 12% | 3% | 0% |
+| GeoLift window 5 | 2 | 1.12 | 2% | 1% | 3% | 36% | 56% | 2% | 0% |
+| GeoLift window 15 | 2 | 0.51 | 4% | 2% | 4% | 59% | 28% | 3% | 0% |
+| seasonal 60, AR(1) | 2 | 2.35 | 10% | 2% | 1% | 7% | 54% | 26% | 0% |
+| seasonal 60, random walk | 2 | 4.92 | 5% | 1% | 0% | 5% | 63% | 27% | 0% |
+| seasonal 32, random walk | 3 | 0.91 | 61% | 14% | 0% | 17% | 1% | 7% | 1% |
+| seasonal 36, random walk | 3 | 1.65 | 68% | 15% | 0% | 11% | 1% | 3% | 1% |
+| GeoLift window 4 | 3 | 0.85 | 68% | 16% | 0% | 6% | 3% | 7% | 1% |
+| seasonal 40, random walk | 3 | 6.70 | 50% | 9% | 0% | 14% | 1% | 25% | 1% |
+| seasonal 40, AR(1) | 3 | 3.28 | 65% | 12% | 0% | 12% | 1% | 9% | 1% |
+
+The largest stage is the start design on three arms (seasonal 40 at Q = 2 and
+GeoLift windows 6 and 15: 39%, 78% and 59%), POPMUSIC on four (GeoLift windows
+4 and 5 and the two seasonal 60-market arms, 54 to 66%) and scoring on the
+five Q = 3 arms (50 to 68%). The proof is the largest on none: 1 to 3% on the
+four GeoLift windows at Q = 2, where the count split runs both sides, 21 to
+27% on the three seasonal Q = 2 arms and 3 to 25% at Q = 3.
+
+The flag's three conditions:
+
+1. Items 4, 5 and 6 are merged or gone: the first MIP runs on none of the
+   arms, and the count split and the packed layout are in (#1355, #1360).
+   Item 2's batch scorer is merged and its two other proposals are closed; no
+   proposal for it is open, and scoring is still the largest stage at Q = 3.
+   Item 1, exchange dominance, is closed by the stage table. It speeds the
+   proof alone, its flags fired on GeoLift windows 4, 5 and 15, and the proof
+   is now 1 to 3% of those solves, so it can save at most 3% of a solve where
+   the bar asks for 10%; on the other arms the tree made no flags. Its branch
+   was not run again on final main. Item 3, POPMUSIC's budgets, is open and
+   unmeasured, and POPMUSIC is the largest stage on four arms.
+2. Warm, the condition holds on all twelve arms. Cold, it fails on all
+   twelve, by the LP engine's first compile.
+3. Recorded above.
+
+The flag is not up. Two things remain: item 3, starting from where POPMUSIC's
+nodes go on its four arms; and the engine's first compile, where `_dual` and
+`_primal` are 7.5 to 9.3 s of the 14.3 to 15.2 s.
+
 #### Two regimes: what to make cheaper and what to make tighter (added 2026-12-19)
 
 A solve's time is its fixed costs, the root LP and the start design, plus the
@@ -3308,6 +3412,12 @@ one case of 5,415,382 groups, 10 nodes, 2.7 s. The fit on main at d2a38d5a8
 (the first table of this section) ended at `certified_gap`, 0.69%, in 853 s;
 that run was on another day and an earlier main, so the two times are not a
 paired comparison.
+
+The whole fit on seed 0 at the same settings: status `optimal`, gap 2.6e-13,
+3253 s, peak 8.92 GB. The stage took 391 s of it: one walk of 43 s for
+14,452,647 groups, then cases of 20,000,000 and 14,346,150 groups, 242 and
+284 nodes, 222 s and 119 s. The fit on main at d2a38d5a8 ended at
+`certified_gap`, 3.6%, in 2397 s, on another day as well.
 
 Walks past what one join holds (added 2026-12-24). The first version collected
 every group between the cutoff's threshold and the target's in one walk held
