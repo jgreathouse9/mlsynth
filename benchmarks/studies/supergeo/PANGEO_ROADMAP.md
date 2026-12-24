@@ -3309,13 +3309,60 @@ one case of 5,415,382 groups, 10 nodes, 2.7 s. The fit on main at d2a38d5a8
 that run was on another day and an earlier main, so the two times are not a
 paired comparison.
 
-Remainders. (1) The stage has no fallback when more groups lie between the
-cutoff and the target than the cap holds: it reports `not_collected` and the
-bound stays at the cutoff. Small test arms reach this when the start is far
-from the optimum; a walk per band, each with a lower edge on the join, would
-remove it. (2) An arm whose lowest admissible case, the groups with reduced
-cost at most T - a for the first band, exceeds the cap by itself reports
-`no_room`. (3) The stage is a keyword of `solve_streamed` and has no
+Walks past what one join holds (added 2026-12-24). The first version collected
+every group between the cutoff's threshold and the target's in one walk held
+to the cap, and reported `not_collected` when more groups lay there. The stage
+now walks as far as the join's limit allows, searches the cases of that walk's
+groups, and starts the next walk from its threshold, seeded with the places of
+every group at or below the reach (`bands.prove`, `bands.thresholds`).
+
+- One limit. `streamed.join_limit(cap)` is the cutoff's own room rule (5% more
+  than the cap, at least 2^17 more) and bounds every walk. Only a case's pool
+  is bounded by the cap.
+- One sample. The cutoff's draws (`streamed.Draws`, kept on the scorer by
+  `streamed.draws_for`) aim the walks: the target's threshold when the groups
+  not held fit the limit (nothing drawn) or the first share puts their count
+  within the limit at four deviations; else the sampled reduced cost at the
+  middle of the room; then half the draws above the reach each time the join
+  stops a walk. A first version drew the same sample again for the stage, 5.3 s
+  at a cap of 5 million; the stage now reads the cutoff's (invariant 12).
+- Exact whatever the sample says. A walk returns every group at or below its
+  threshold or nothing, so the draws decide only how far a walk goes.
+
+The stage alone on the two saved arms, from the cutoff each cap gives
+(`streamed.cutoff_for`) and the fit's incumbent, one thread. "Gap" is the
+bound's distance below the incumbent, before the stage (the cutoff's) and
+after it.
+
+| seed | cap | gap before | main (bcc3aec43) | walks | groups collected | cases | nodes | stage | gap after | peak |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 20,000,000 | 0.69% | proved, 24 s | 1 (20.9 s) | 4,777,911 | 1 | 10 | 24 s | 0, optimal | 3.89 GB |
+| 1 | 5,000,000 | 3.09% | `not_collected` | 3 (18.9, 14.2, 8.6 s) | 11,287,952 | 13 | 65 | 70 s | 1.24% | 2.86 GB |
+| 0 | 10,000,000 | 6.00% | `not_collected` | 2 (31.1, 15.1 s) | 11,686,800 | 10 | 569 | 380 s | 3.20% | 5.01 GB |
+
+The first row is the path one walk covers, unchanged: the same walk, case and
+time as before. The seed-0 row was timed while other jobs ran on the machine.
+
+At both lower caps 2 w_0 < T, so the target is L + 2 w_0 (`bands.first_target`)
+and the proof ends there: the bound's distance from L doubles and the design is
+not proved optimal. With T = 2 w_0 the first case's base is the whole pool, so
+its band has room for the cap less the pool only (11,268 groups of 5,000,000 on
+seed 1), and the bands widen by about a factor of two a case: 10 of seed 1's 13
+cases are in its first walk.
+
+Walking in pieces has a cost. A walk at a threshold compares every set pair
+within it, those of the groups held included (they are met as held and not
+scored), so seed 1's third walk takes 8.6 s for 969,196 groups where its first
+takes 18.9 s for 5,155,659. A join that delivers groups in ascending reduced
+cost would not repeat those comparisons. Not built.
+
+Remainders. (1) Where the design's allowance is more than twice the cutoff's
+threshold the stage proves L + 2 w_0 and no more: a band below half the
+allowance can hold two groups of one design, and the cases as built take one.
+At caps well under the groups below the incumbent this is what binds (the two
+lower rows above). (2) An arm whose lowest admissible case, the groups with
+reduced cost at most T - a for the first band, exceeds the cap by itself
+reports `no_room`. (3) The stage is a keyword of `solve_streamed` and has no
 `PANGEOConfig` field.
 
 ### Phase 5: power analysis

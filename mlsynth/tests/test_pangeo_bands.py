@@ -792,9 +792,10 @@ def test_a_scorer_keeps_its_draws_for_the_same_duals_cap_and_limit():
     lifted = columns.RootLP(arm.root.pi, float(arm.root.sigma) + 1.0, arm.root.reduced_costs, arm.root.bound,
                             arm.root.bound, 0, 0)
     for root, cap, limit in ((arm.root, 41, 50), (arm.root, 40, 51), (moved, 40, 50), (lifted, 40, 50)):
+        kept = streamed.draws_for(sc, arm.root, 40, 50)                    # each differs from these in one thing
         other = streamed.draws_for(sc, root, cap, limit)
         assert other is not kept and streamed.draws_for(sc, root, cap, limit) is other
-        kept = other
+        assert streamed.draws_for(sc, arm.root, 40, 50) is not other
     assert streamed.draws_for(streamed.Scorer(arm.idx, arm.Y, arm.Q), arm.root, 40, 50) is not kept
 
 

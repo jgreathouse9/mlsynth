@@ -459,8 +459,12 @@ groups with :math:`\bar c_g \le T - a`. A band is therefore one search over
 the groups at or below :math:`T - a` and the band's own, in which a design takes
 exactly one of the band's, and the bound it starts from is :math:`L + a`
 instead of :math:`L`. The bands run end to end from :math:`U - L` up to
-:math:`T`, each as wide as the limit allows, and the groups in them are
-collected by one more join that skips every group already held. The condition
+:math:`T`, each as wide as the limit allows. The groups in them are collected
+by further walks of the join, each skipping every group already held: one walk
+where the groups up to :math:`T` fit the room the cutoff's own walk has (a
+twentieth more than the limit), and otherwise a walk as far as that room
+allows, its bands searched before the next walk starts where it ended. The
+sample that aimed the cutoff's walk aims these walks. The condition
 :math:`2a \ge T` holds for every band when :math:`z \le L + 2(U - L)`. When
 the design in hand costs more than that, the cases prove that no design costs
 less than :math:`L + 2(U - L)`, twice the distance from :math:`L` that the
@@ -471,9 +475,11 @@ left of ``certify_node_limit`` and ``certify_work_limit``. The solve
 report's ``band_proof`` names its outcome: ``"proved"``
 when the cases reached their target, ``"node_limit"`` when the limits ended
 them first, ``"no_room"`` when the surviving groups a case needs fill the
-limit, ``"not_collected"`` when more groups lie in the bands than the limit
-holds, and ``"off"`` when the stage did not run; ``band_cases`` and
-``band_groups`` count the cases searched and the groups collected.
+limit, ``"not_collected"`` when the join could not collect the groups past
+some reduced cost (it does not apply to the arm, or no walk it tried fit its
+room), and ``"off"`` when the stage did not run; ``band_cases``,
+``band_groups`` and ``band_walks`` count the cases searched, the groups
+collected and the walks that collected them.
 
 On two simulated 89-geo arms at :math:`Q=3` (625 million groups each) the
 limit of 20 million lowered the cutoff and the bound stopped there, 0.69% and
@@ -484,6 +490,15 @@ cost in 21 s and 45 s, searched them in one case (10 nodes, 3 s) and in two
 are proved optimal, the stage taking 24 s and 391 s on one thread, and the
 process holding the survivors, the collected groups and a case's pool peaked
 at 3.9 GB and 8.8 GB.
+
+With the limit set to 5 million on the first of those arms the cutoff proves a
+bound 3.1% below the design, and 19.8 million groups lie between it and the
+design's cost, more than a walk holds. The design's cost is then more than
+:math:`L + 2(U - L)`, so that value is the target: the stage collected the
+11.3 million groups up to it in three walks, searched them in 13 cases and 65
+nodes, and raised the bound to 1.2% below the design in 70 s with a peak of
+2.9 GB. On the second arm at a limit of 10 million, two walks and 10 cases (569
+nodes, about six minutes) raised the bound from 6.0% to 3.2% below the design.
 
 On a 160-geo :math:`Q=2` seasonal arm the automatic
 design cost 15.23; 4.16 million of the 27.0 million groups survived it, and the

@@ -43349,10 +43349,16 @@ timeout = 900.0
   models = "draws sized for another limit read as this one's"
 
   [[target.mutant]]
-  id = "the-draws-key-leaves-out-the-duals"
+  id = "the-draws-key-leaves-out-the-prices"
   find = "    key = (np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma), int(cap), int(limit))\n    if scorer._drawn"
-  replace = "    key = (int(cap), int(limit))\n    if scorer._drawn"
-  models = "reduced costs priced at other duals read as this root's"
+  replace = "    key = (float(root.sigma), int(cap), int(limit))\n    if scorer._drawn"
+  models = "reduced costs priced at other units' duals read as this root's"
+
+  [[target.mutant]]
+  id = "the-draws-key-leaves-out-the-count-dual"
+  find = "    key = (np.asarray(root.pi, dtype=float).tobytes(), float(root.sigma), int(cap), int(limit))\n    if scorer._drawn"
+  replace = "    key = (np.asarray(root.pi, dtype=float).tobytes(), int(cap), int(limit))\n    if scorer._drawn"
+  models = "reduced costs priced at another dual of the group count read as this root's"
 
 [[target]]
 name = "pangeo-set-join-seeded"
