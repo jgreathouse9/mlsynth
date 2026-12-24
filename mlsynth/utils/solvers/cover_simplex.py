@@ -880,12 +880,25 @@ def _primal(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, 
 
 
 @njit(cache=_CACHE)
+def _wrong_sign(rlo, rup, rstat, y, dtol):  # pragma: no cover - compiled; checked through the engine tests
+    """Whether a nonbasic row bounded on one side only has a multiplier of the wrong sign past ``dtol``. No bound
+    change repairs it, as it does for a boxed variable: a step of the primal iteration does."""
+    for i in range(y.shape[0]):
+        st = rstat[i]
+        if st == 2 or (rlo[i] > -_INF and rup[i] < _INF):
+            continue
+        if (st == 0 and y[i] < -dtol) or (st == 1 and y[i] > dtol):
+            return True
+    return False
+
+
+@njit(cache=_CACHE)
 def _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic, Binv, xB, y,
                 dc, runs, ints, pars):  # pragma: no cover - compiled; checked through the engine tests
     """Everything the dual iteration carries, from the basis: the multipliers of the working costs, the reduced
     costs of the live columns, each boxed nonbasic variable at the bound its reduced cost calls for, and the basic
-    values. Returns whether a row bounded on one side only has a multiplier of the wrong sign, which no bound
-    change repairs."""
+    values. A row bounded on one side only can keep a multiplier of the wrong sign, which no bound change repairs
+    (:func:`_wrong_sign`)."""
     m = xB.shape[0]
     _multipliers(work, basic, Binv, y)
     dtol = _dual_tolerance(y, pars)
@@ -904,7 +917,6 @@ def _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, r
                 elif dj < -dtol:
                     cstat[ju] = 1
     ints[I_SCAN] += scan
-    bad = False
     for i in range(m):
         st = rstat[i]
         if st == 2 or rlo[i] == rup[i]:
@@ -914,10 +926,7 @@ def _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, r
                 rstat[i] = 0
             elif y[i] < -dtol:
                 rstat[i] = 1
-        elif (st == 0 and y[i] < -dtol) or (st == 1 and y[i] > dtol):
-            bad = True
     _basic_solution(mem, cnt, side, n, nside, width, ncols, clo, cup, cstat, rlo, rup, rstat, Binv, xB)
-    return bad
 
 
 @njit(cache=_CACHE)
@@ -999,9 +1008,8 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
         for j in range(ncols):
             work[j] = cost[j]
         _row_norms(Binv, beta)
-        if _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic, Binv,
-                       xB, y, dc, runs, ints, pars):
-            return _TROUBLE
+        _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic, Binv,
+                    xB, y, dc, runs, ints, pars)
     _basic_bounds(basic, clo, cup, rlo, rup, blo, bup)
     while True:
         infeas = 0.0
@@ -1025,14 +1033,17 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
                 ints[I_SINCE] = 0
                 ints[I_REFAC] += 1
                 _row_norms(Binv, beta)
-                if _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic,
-                               Binv, xB, y, dc, runs, ints, pars):
-                    return _TROUBLE
+                _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic,
+                            Binv, xB, y, dc, runs, ints, pars)
                 continue
             if ints[I_STAGE] == 1:
                 # The optimum of the perturbed program: the true costs come back and the primal iteration finishes.
                 ints[I_STAGE] = 0
                 _multipliers(cost, basic, Binv, y)
+                return _SWITCH
+            if _wrong_sign(rlo, rup, rstat, y, _dual_tolerance(y, pars)):
+                # The basis is primal feasible and one row's multiplier is past the tolerance on the wrong side: the
+                # Harris ratio test allows that much a step, and steps add up. The primal iteration moves that row.
                 return _SWITCH
             return _OPTIMAL
         if ints[I_PIT] + ints[I_DIT] >= limit:
@@ -1217,9 +1228,8 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
                 ints[I_SINCE] = 0
                 ints[I_REFAC] += 1
                 _row_norms(Binv, beta)
-                if _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic,
-                               Binv, xB, y, dc, runs, ints, pars):
-                    return _TROUBLE
+                _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic,
+                            Binv, xB, y, dc, runs, ints, pars)
                 continue
             return _UNPROVEN
         q = cidx[pick]
@@ -1318,9 +1328,8 @@ def _dual(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo, ru
             ints[I_SINCE] = 0
             ints[I_REFAC] += 1
             _row_norms(Binv, beta)
-            if _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic,
-                           Binv, xB, y, dc, runs, ints, pars):
-                return _TROUBLE
+            _dual_reset(n, nside, width, ncols, mem, cnt, side, work, clo, cup, cstat, rlo, rup, rstat, basic,
+                        Binv, xB, y, dc, runs, ints, pars)
             flags += 4.0
         if tcap > 0:
             k = ints[I_TN]
@@ -1368,7 +1377,7 @@ def _iterate(n, nside, width, ncols, mem, cnt, side, cost, clo, cup, cstat, rlo,
 KERNELS = ("_dot", "_axpy_col", "_ftran", "_invert", "_border", "_inner", "_refactor", "_multipliers",
            "_basic_solution", "_objective", "_basic_bounds", "_dual_tolerance", "_boxmin", "_live_runs",
            "_lagrangian", "_close_side", "_append", "_fill", "_consistent", "_pivot_inverse", "_primal",
-           "_dual_reset", "_row_norms", "_sift_down", "_dual")
+           "_wrong_sign", "_dual_reset", "_row_norms", "_sift_down", "_dual")
 
 
 # --- the engine -----------------------------------------------------------------------------------------------------

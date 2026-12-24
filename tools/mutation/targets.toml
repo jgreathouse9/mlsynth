@@ -24917,6 +24917,36 @@ timeout = 900.0
   models = "the ends of the runs signed once the columns have outgrown the first allocation, which is every program of any size"
 
 [[target]]
+name = "cover-simplex-dual-signs"
+module-path = "mlsynth/utils/solvers/cover_simplex.py"
+test-command = "python -m pytest mlsynth/tests/test_cover_simplex.py mlsynth/tests/test_cover_bnb.py -q -p no:cacheprovider -x -W ignore -k 'six_decades or wrong_sign'"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "a-wrong-signed-row-is-called-optimal"
+  find = "            if _wrong_sign(rlo, rup, rstat, y, _dual_tolerance(y, pars)):\n"
+  replace = "            if False:\n"
+  models = "the dual iteration reporting optimal at a basis a one-sided row prices out of"
+
+  [[target.mutant]]
+  id = "a-wrong-signed-row-gives-up-the-basis"
+  find = "                # Harris ratio test allows that much a step, and steps add up. The primal iteration moves that row.\n                return _SWITCH\n"
+  replace = "                # Harris ratio test allows that much a step, and steps add up. The primal iteration moves that row.\n                return _TROUBLE\n"
+  models = "a multiplier a hair past the tolerance refused as a singular basis: programs with costs over six decades raised"
+
+  [[target.mutant]]
+  id = "the-wrong-sign-of-an-upper-row-is-missed"
+  find = "            return True\n    return False\n\n\n@njit(cache=_CACHE)\ndef _dual_reset("
+  replace = "            return st == 0\n    return False\n\n\n@njit(cache=_CACHE)\ndef _dual_reset("
+  models = "only rows at their lower bound checked"
+
+  [[target.mutant]]
+  id = "a-boxed-row-counts-as-wrong-signed"
+  find = "        if st == 2 or (rlo[i] > -_INF and rup[i] < _INF):\n            continue\n        if (st == 0 and y"
+  replace = "        if st == 2:\n            continue\n        if (st == 0 and y"
+  models = "a row a bound change repairs handed to the primal iteration"
+
+[[target]]
 name = "cover-simplex-kernel"
 module-path = "mlsynth/utils/solvers/cover_simplex.py"
 test-command = "python -m pytest mlsynth/tests/test_cover_simplex.py -q -p no:cacheprovider -x -W ignore"
@@ -25152,8 +25182,8 @@ timeout = 1500.0
 
   [[target.mutant]]
   id = "kernel-the-reset-pass-is-not-counted"
-  find = "                    cstat[ju] = 1\n    ints[I_SCAN] += scan\n    bad = False\n"
-  replace = "                    cstat[ju] = 1\n    bad = False\n"
+  find = "                    cstat[ju] = 1\n    ints[I_SCAN] += scan\n"
+  replace = "                    cstat[ju] = 1\n"
   models = "the pass that rebuilds the reduced costs missing from the count of column visits"
 
   [[target.mutant]]

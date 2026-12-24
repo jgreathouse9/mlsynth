@@ -2085,3 +2085,36 @@ def test_a_cover_is_taken_only_below_the_cap(monkeypatch):
         part = search._part(every, cap, "part")
         part._take(free.best, 1)
         assert (part.best is not None) == taken
+
+
+# ---- costs spread over many decades --------------------------------------------------------------------------------
+
+def _spread(seed, n, spread):
+    """Every group of two to four of ``n`` markets at its cheapest split's squared gap of totals, about one market in
+    five ``spread`` times the others' size; the costs are scaled as PANGEO scales them, the largest near 2^30."""
+    rng = np.random.default_rng(seed)
+    z = rng.normal(100.0, 20.0, n) * rng.choice([1.0, spread], n, p=[0.8, 0.2])
+    groups = [g for k in (2, 3, 4) for g in itertools.combinations(range(n), k)]
+    cost = np.array([min((z[list(g)].sum() - 2.0 * z[list(a)].sum()) ** 2
+                         for k in range(1, len(g)) for a in itertools.combinations(g, k)) for g in groups])
+    return groups, cost * 2.0 ** (30 - np.frexp(cost.max())[1])
+
+
+def _odd_sets(n):
+    """The separator PANGEO uses on groups of more than two."""
+    from mlsynth.utils.pangeo_helpers.oddset import odd_sets
+    word, shift = np.arange(n) >> 6, (np.arange(n) & 63).astype(np.uint64)
+    return lambda members, values: ((odd_sets(members, n)[:, word] >> shift) & np.uint64(1)).astype(bool)
+
+
+@pytest.mark.parametrize("seed, n", [(85, 7), (131, 7), (124, 9), (221, 9), (261, 9), (350, 9), (400, 9), (458, 9)])
+def test_costs_over_six_decades_are_solved(seed, n):
+    """Regression: with the largest cost near 1e9 the relaxation's reduced-cost tolerance is near 1e-4, and a cut's
+    multiplier could end up past it on the wrong side of zero. The dual iteration gave the basis up as singular, and
+    did it again from the slack basis, so the program was refused."""
+    groups, cost = _spread(seed, n, 1e6)
+    res = solve_cover(_mem(groups), cost, n, separator=_odd_sets(n))
+    want = float(_cheapest(groups, cost, n))
+    assert res.status == "optimal"
+    assert res.dual_bound <= want <= res.objective * (1.0 + 1e-12)
+    assert res.objective - want <= 1e-13 * cost.max()
