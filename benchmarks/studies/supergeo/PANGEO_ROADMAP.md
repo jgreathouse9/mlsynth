@@ -86,6 +86,38 @@ against:
    (jgreathouse9/mlsynth#1115 moved only the exact path); they move with the
    shape in item 1.
 
+### Item 3's status: the library's own solvers (added 2026-12-24)
+
+Every linear and integer program on PANGEO's default exact path now runs on
+solvers in `mlsynth/utils/solvers/`, compiled with numba, each with a `verbose`
+log of one line per iteration or node (CLAUDE.md invariant 10).
+
+| Program | Solved by | Merged in |
+|---|---|---|
+| Cover LPs, primal and dual simplex on one basis kept between solves | `cover_simplex.CoverLP` | jgreathouse9/mlsynth#1377 |
+| Root LP of the column generation, stored and streamed | one `CoverLP` kept through the rounds | jgreathouse9/mlsynth#1379 |
+| Odd-set cut program | one LP kept through the cut phase | jgreathouse9/mlsynth#1382 |
+| Count split's tail LP and the clique rounds' LP | `CoverLP` | jgreathouse9/mlsynth#1383 |
+| Cover program by branch and bound | `cover_bnb.solve_cover` | jgreathouse9/mlsynth#1384 |
+| The partition program, `mip.solve_partition` | `solve_cover`, as `mip_backend="auto"` and `"mlsynth"` | jgreathouse9/mlsynth#1406 |
+
+`solve_cover` gained the deletion of slack side rows and dual passes over the
+live columns (jgreathouse9/mlsynth#1386), exact separation of parity rows for
+covers by pairs (jgreathouse9/mlsynth#1404), cut rounds that run until no set
+is violated with the search over few columns first
+(jgreathouse9/mlsynth#1405), and the repair of a cut's multiplier of the wrong
+sign in place of refusing the program (jgreathouse9/mlsynth#1407).
+
+`mip_backend="highspy"` and `"cvxpy"` remain as reference backends, named by
+the caller; the default path calls neither. Whether to remove the two options
+is open.
+
+numba is a core dependency since jgreathouse9/mlsynth#1408, and the forms that
+ran without it are removed: the scipy masters of the root LPs, the scipy
+branches of the tail LP and the clique rows, and the numpy dispatch of the
+volume tree's masks and of GEOX's time warping. The reference forms the tests
+compare the compiled kernels with stay behind explicit switches or names.
+
 ## Phases
 
 ### Phase 0: measure PANGEO as it is (no code change)
@@ -3121,6 +3153,115 @@ more than before and the bound is 0.24% higher; the round that found the cheaper
 design no longer runs. A prototype of the same rule on two arms outside the six
 took the gap from 3.87% to 3.52% (seed 7) and from 2.80% to 2.48% (seed 8), with
 the same designs, at 1.93e11 visits against 2.00e11 and 1.85e11 against 1.72e11.
+
+#### Two bounds that use the cost (added 2026-12-24; measured, not built)
+
+The column LP is the Dantzig-Wolfe relaxation over exact group costs, so no
+lower bound on single groups can raise it. A bound that looks at the costs of
+two groups together can. Two such bounds were derived and measured on one
+panel: the simulated seasonal sales panel with a random-walk factor, seed 0,
+24 markets, 42 design periods, single-threaded, on main at 1cdd5566f with the
+dual-sign repair of jgreathouse9/mlsynth#1407. Neither raises the bound.
+
+Regrouping conflicts. Two disjoint groups g and h cannot both be in an optimal
+design when their markets admit another split into two groups of lower total
+cost: replacing g and h by those two keeps every other group, the group count
+and the size limits, and lowers the cost. Every optimal design therefore
+satisfies x_g + x_h <= 1 for such a pair. With the pairs that overlap, these
+form a conflict graph on the LP's support, and each of its cliques C gives
+sum_{g in C} x_g <= 1. The loop solved the LP over the groups inside the gap,
+tested the disjoint pairs of its support, added the violated cliques and
+repeated. A regrouping counted when it was cheaper by more than 1e-9 of the
+largest group cost.
+
+| Q | disjoint pairs tested | regrouping conflicts | gap closed with them | without them |
+|---|---|---|---|---|
+| 2 | 1,064 | 12 | 12.1% | 12.1% |
+| 3 | 955 | 9 | 27.0% (round 8) | 27.2% |
+
+The regrouping test adds nothing to the cliques of overlapping groups.
+
+Prices on separated pairs of markets. Give every pair of markets {i, j} a price
+s_ij of either sign and every group H the surrogate cost
+c'_H = c_H + (1/2) sum_{i in H, j not in H} s_ij. If
+s(G : H) = sum_{i in G, j in H} s_ij <= 0 for every two disjoint groups whose
+reduced costs fit in the gap together, then every design D cheaper than z has
+sum_{H in D} c'_H <= cost(D), and the column LP under c' is a lower bound on
+every such design. The best prices solve one LP. It is the dual of the pair
+relaxation with its multipliers mu_{jH} restricted to
+(1/2) sum_{i in H} s_ij, so it has n(n-1)/2 prices where the relaxation has one
+for every market and group. At Q = 2 it closes 0.0% of the gap: all 276 prices
+are zero at the LP's optimum, where the pair relaxation closes 86.8%. The
+restriction makes a group's multipliers additive over its markets, and with
+that the relaxation's gain is gone.
+
+#### Proofs past the storage cap (added 2026-12-24; measured, jgreathouse9/mlsynth#1393)
+
+The exact proof holds every group that a design cheaper than z could use, the
+groups with reduced cost at most T = z - L. Where more than `MAX_COLUMNS` of
+them exist, the fit keeps the cheapest that fit and reports the gap to that
+cutoff. Two simulated arms stop there: 89-market random walk panels, the one
+the cutoff stage's single join was measured on (jgreathouse9/mlsynth#1392) and
+its seed 1 (each market scaled by exp(1.25 z) over the median, T = 60 periods,
+Q = 3, k = 15, 625,173,736 groups), each run single-threaded on main's code at
+d2a38d5a8.
+
+| seed | L | z | storage cutoff | groups with rc <= z - L | gap reported |
+|---|---|---|---|---|---|
+| 0 | 35.728682 | 39.175482 | 37.762 | 34,408,937 | 3.6% |
+| 1 | 20.055486 | 21.098754 | 20.953 | 24,767,818 | 0.69% |
+
+A quick discard test. Issue 1393's third step proposed discarding a left-out
+group H without storing it when some market outside H has no group that misses
+H within the allowance (test T1), or when the sum over blocks of those minima
+exceeds it (test T2). The test made no wrong discard on 15 configurations of
+small arms checked against brute force. At 89 markets it discards too little.
+
+| seed | groups left out | T1 discards | T2 discards | survive |
+|---|---|---|---|---|
+| 0 | 14,456,100 | 122,237 | 0 | 14,333,863 (99.15%) |
+| 1 | 4,780,026 | 50,053 | 0 | 4,729,973 (98.95%) |
+
+Nearly every market keeps a group of near-zero reduced cost that misses H.
+
+A banded proof. Every design cheaper than z has a largest reduced cost r_1
+among its groups, and r_1 lies in exactly one of a set of ranges that cover
+[0, T]. Case 0 holds the designs with r_1 <= w_0: its pool is the groups with
+reduced cost at most w_0, the proof the fit already makes over its kept
+groups. A case (a, b] with a >= T/2 holds the designs with a < r_1 <= b. Such
+a design has exactly one group in the band, since two would cost more than T,
+and its other groups have reduced cost at most T - a. Its pool is those two
+sets, and one more unit that only the band's groups hold, with multiplier a on
+it, makes every design of the case hold one band group and gives the case a
+root gap of T - a in place of T. The volume tree searches each case
+unchanged. The cases' pools are smaller than the single pool and their union
+covers every design cheaper than z.
+
+On five small arms, 60 configurations of band edges gave the same answer as
+the single proof, at 0.6 to 1.3 times its work; with seven bands the largest
+pool was about 26% of the single pool. On the two 89-market arms, with edges
+chosen so that each pool holds at most 20,000,000 groups:
+
+| seed | case | pool | root gap | nodes | tree seconds | result |
+|---|---|---|---|---|---|---|
+| 1 | (0.8975, 1.0433] | 5,418,323 | 0.1458 of 1.0433 | 10 | 4 | no design below z |
+| 0 | (2.0333, 2.6681] | 20,000,000 | 1.4135 of 3.4468 | 243 | 227 | no design below z |
+| 0 | (2.6681, 3.4468] | 14,360,594 | 0.7787 of 3.4468 | 288 | 113 | no design below z |
+
+With the fit's own proof below its cutoff as case 0, both arms are proved
+optimal at the 20 million setting. Peak memory was 7.25 GB on seed 0, of which
+the prototype's copy of all 34.4 million groups is about 1 GB, and 2.72 GB on
+seed 1.
+
+Collecting the groups. At z - L on seed 1 the set join gives up past its limit
+of 2^24 after 10.8 s, and the two passes that replace it take 276.6 s (count)
+and 251.4 s (collect) over all 625 million groups. With the join's limit raised
+to 40 million the same groups come back in 46.2 s (seed 1, peak 4.51 GB) and
+72.1 s (seed 0, 6.08 GB). A build collects one band at a time with a lower edge
+on the join, since the low part of every case is already held.
+
+Not built. The open point is an arm whose lowest admissible case, the groups
+with reduced cost at most T/2, exceeds the cap by itself.
 
 ### Phase 5: power analysis
 
