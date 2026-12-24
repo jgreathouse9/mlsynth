@@ -2072,3 +2072,16 @@ def test_a_known_cover_caps_the_round(monkeypatch, caplog):
     assert np.array_equal(search.best, known.columns)
     rounds = _round_lines(caplog)
     assert rounds and rounds[-1][0] < len(groups) and rounds[-1][2] == pytest.approx(known.objective)
+
+
+def test_a_cover_is_taken_only_below_the_cap(monkeypatch):
+    """A node's bound can sit under the cap by its rounding while the cover at its point costs the cap."""
+    groups, cost = _dense(9, 9, 90)
+    search = _search(monkeypatch, groups, cost, 9)
+    every = np.arange(len(groups))
+    free = search._part(every, INF, "free")
+    free._tree()
+    for cap, taken in ((free.inc, False), (np.nextafter(free.inc, INF), True)):
+        part = search._part(every, cap, "part")
+        part._take(free.best, 1)
+        assert (part.best is not None) == taken
