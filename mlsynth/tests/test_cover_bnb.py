@@ -1996,3 +1996,79 @@ def test_property_the_rounds_end_at_the_brute_force_optimum(seed, n, width, extr
         assert result.status == "optimal" and Fraction(result.dual_bound) <= best
         assert result.objective - float(best) <= gap * abs(result.objective) + 1e-9 * size
         assert result.objective - result.dual_bound <= gap * abs(result.objective) + 1e-9 * size
+
+
+def test_the_separator_is_asked_only_before_the_first_node_closes(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    branched = 0
+    for seed in range(37, 45):
+        groups, cost = _program(seed, 9, 3, 25)
+        caplog.clear()
+        closed = []
+
+        def separate(members, values):
+            closed.append(len(_node_lines(caplog)))
+            return _separator(9)(members, values)
+
+        result = solve_cover(_mem(groups), cost, 9, separator=separate, verbose=True)
+        assert set(closed) <= {0}
+        branched += bool(closed) and result.nodes > 1
+    assert branched >= 1
+
+
+def test_a_capped_search_keeps_no_cover_at_its_cap_and_closes_nodes_with_it(monkeypatch):
+    groups, cost = _dense(9, 9, 90)
+    search = _search(monkeypatch, groups, cost, 9)
+    every = np.arange(len(groups))
+    free = search._part(every, INF, "free")
+    assert free._tree() == ("optimal", 0) and free.nodes > 1
+    at = search._part(every, free.inc, "at")
+    assert at._tree() == ("infeasible", 0) and at.best is None and at._least() == pytest.approx(free.inc)
+    above = search._part(every, free.inc * (1 + 1e-6), "above")
+    assert above._tree() == ("optimal", 0) and above.inc == free.inc
+    low = search._part(every, 1e-3 * free.inc, "low")
+    assert low._tree() == ("infeasible", 0) and low.nodes == 1                 # the cap closes the root
+
+
+def test_the_columns_a_round_leaves_out_are_in_the_fixed_count(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    for seed in (3, 4, 9, 10, 11):
+        groups, cost = _dense(seed, 9, 90)
+        caplog.clear()
+        result = solve_cover(_mem(groups), cost, 9, verbose=True)
+        assert result.columns_fixed >= len(groups) - _round_lines(caplog)[-1][0] > len(groups) // 2
+
+
+def test_the_second_round_has_twice_the_columns(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    groups, cost = _dense(9, 9, 90)
+    solve_cover(_mem(groups), cost, 9, verbose=True)
+    assert [columns for columns, _, _ in _round_lines(caplog)] == [18, 36]
+
+
+def test_no_round_is_run_with_its_cap_at_the_roots_value(caplog):
+    """Two triangles with every edge six times at one cost: 36 columns of reduced cost zero, more than the first
+    round's 12, so the 13th least reduced cost is zero and would cap the round where no cover fits."""
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    base, first = _two_triangles()
+    inner = [g for g in base if (g[0] < 3) == (g[1] < 3)]
+    cross = [g for g in base if (g[0] < 3) != (g[1] < 3)]
+    groups = inner * 6 + cross
+    cost = np.array([1.0] * (6 * len(inner)) + [10.0] * len(cross))
+    result = solve_cover(_mem(groups), cost, 6, verbose=True)
+    _check(result, groups, cost, 6)
+    rounds = _round_lines(caplog)
+    assert len(rounds) == 1 and rounds[0][0] >= 36
+
+
+def test_a_known_cover_caps_the_round(monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    groups, cost = _dense(9, 9, 90)
+    known = solve_cover(_mem(groups), cost, 9)
+    search = _search(monkeypatch, groups, cost, 9)
+    search.verbose = True
+    search.inc, search.best = float(search.cs[known.columns].sum()), known.columns
+    assert search._rounds() == ("optimal", 0)
+    assert np.array_equal(search.best, known.columns)
+    rounds = _round_lines(caplog)
+    assert rounds and rounds[-1][0] < len(groups) and rounds[-1][2] == pytest.approx(known.objective)
