@@ -904,10 +904,15 @@ therefore reaches the optimum of :eq:`mip` in three steps
    error. It searches only the pairs the elimination keeps for the upper bound
    :math:`z` of a first design, found by a short search over the pairs of least
    reduced cost. By default that short search is the only one before the
-   proof, and POPMUSIC (below) improves its design first: on 59 arms of 24 to
+   proof, which starts from its design as it is: on 59 arms of 24 to
    64 geos a longer search over every pair kept (1.5 million pairs placed)
    and the window search below proved the same optima in 802 s, against
-   333 s for the short search alone. The short search is capped,
+   333 s for the short search alone, both measured with POPMUSIC (below)
+   improving the design before the proof. POPMUSIC now waits for a proof
+   stopped by its cap: on 38 simulated seasonal arms of 32 to 80 geos at
+   :math:`Q=2` the proof from the short search's design took 208 s in all,
+   against 299 s for POPMUSIC and the proof from its design, at the same
+   optima. The short search is capped,
    so it can end with no design on an arm that has one (two of 40 simulated
    seasonal panels of 80 geos at :math:`Q=2`, none of 120 panels of 24 to 60).
    The proof then starts from consecutive pairs of geos, a design of every
@@ -1128,8 +1133,9 @@ therefore reaches the optimum of :eq:`mip` in three steps
    window's own variation, and two designs closer than that are designs the
    window cannot tell apart. With ``noise_stop_block`` set to a block length
    :math:`L` (7 for daily data with a weekly cycle, 1 for weekly data), the
-   search measures this for the design the proof starts from, after POPMUSIC
-   has improved it. Its neighbours are the designs one two-market swap away:
+   search measures this for the design the proof starts from (POPMUSIC's
+   design, where POPMUSIC ran before the proof). Its neighbours are the
+   designs one two-market swap away:
    a market of one group traded for a market of another, each group keeping
    its size. Each group keeps the split into halves it has on the whole
    window, and the window's first :math:`B = \lfloor T/L \rfloor` blocks of
@@ -1357,21 +1363,41 @@ with no cover found is not searched again. The clusters grow after each pass, wh
 they stay smaller than the arm.
 ``popmusic_node_limit`` (12 million nodes by default) caps the work, counted in
 nodes so the result is the same on every machine; 0 skips it. It runs on the
-design the proof starts from, and again on the proof's design if the proof is
-stopped by its cap holding a different one. The start designs come out of capped
-searches; on 75-airport :math:`Q=2` arms of very different sizes the best of
-them was 18 to 92% above the optimum, and POPMUSIC took each of seven to the
-optimum. On a 120-geo :math:`Q=2` arm it took the start design from 10.033 to
-8.991 with its whole budget, and the arm was returned within a certified gap of
-3.9% after 81 minutes on one thread. Where it ends depends on where it starts: the
-best design known for that arm is 8.928.
+design of a proof stopped by its cap. It runs before the proof only when no
+search holds a design, so that the proof would start from consecutive pairs of
+geos, and then again after a capped proof that holds a different design.
+
+A design the short search holds starts the proof as it is. The search's design
+stood at most 36% above the optimum on 68 arms at :math:`Q=2` (median 7%):
+38 simulated seasonal arms of 32 to 80 geos, ten GeoLift windows, and 20 panels
+of markets of mixed sizes (Walmart stores, retail municipalities, and seasonal
+paths at lognormal levels). The proof from it visited fewer groups than POPMUSIC
+and the proof from POPMUSIC's design on 63 of them, at the same optimum on every
+one: 0.63 of the visits on the seasonal arms, 0.59 on the mixed sizes, and 0.03
+on the GeoLift windows. On the 22 seasonal arms where POPMUSIC ended on the
+optimum, the proof from the optimum still took 43% (the median) of the visits
+of the proof from the search's design, and POPMUSIC took 1.1 times those visits.
+At 90 seasonal geos the proof from the search's design ended in 172 s, where
+POPMUSIC first spent its whole budget, the proof from its design stopped at its
+cap, and the solve ended in 492 s. Five seasonal arms took more visits with the
+proof first, 1.03 to 1.41 times as many, and the slowest of them took 25.1 s
+against 13.1 s (70 geos).
+
+An earlier version ran POPMUSIC before every proof. Its start designs came out
+of capped searches; on 75-airport :math:`Q=2` arms of very different sizes the
+best of them was 18 to 92% above the optimum, and POPMUSIC took each of seven to
+the optimum. Run before the proof on a 120-geo :math:`Q=2` arm it took the start
+design from 10.033 to 8.991 with its whole budget, and the arm was returned
+within a certified gap of 3.9% after 81 minutes on one thread. Where it ends
+depends on where it starts: the best design known for that arm is 8.928.
 The per-arm diagnostics report it as ``popmusic_start`` (the
 bound it started from), ``popmusic_passes``, ``popmusic_subproblems``,
 ``popmusic_improved`` and ``popmusic_nodes``.
-The run on the proof's start is reported as ``start_popmusic_start``,
+A run before the proof is reported as ``start_popmusic_start``,
 ``start_popmusic_upper``, ``start_popmusic_passes``,
 ``start_popmusic_subproblems``, ``start_popmusic_improved`` and
-``start_popmusic_nodes``.
+``start_popmusic_nodes``; those keys are absent when the proof started from a
+search's design.
 
 ``results.mip_reports`` records the pairs scored (``columns_scored``), the
 pairs in the last MIP or the search (``columns_solved``), the bound :math:`L`

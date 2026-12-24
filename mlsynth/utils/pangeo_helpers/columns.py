@@ -179,7 +179,9 @@ better design (:func:`solve_exact`). When no search holds a design by its cap, t
 that cover it, each a group of the complete pool. Three seasonal arms at Q = 2 whose start search held no design (two
 of 80 markets, one of 120) started 900 to 1,500 times above the root bound, and POPMUSIC under the default budgets
 brought them to 13.3%, 8.2% and 14.3% above it; from the side-means design (:func:`.side_means.start`), 47% to 81%
-above it, it reached 11.7%, 8.6% and 15.1%. A proof stopped by its cap is followed by the iterative cutoff
+above it, it reached 11.7%, 8.6% and 15.1%. A design a search holds starts the proof as it is, and POPMUSIC waits
+for a proof stopped by its cap (:func:`solve_exact` gives the measurement). A proof stopped by its cap is followed by
+the iterative cutoff
 (:func:`_certify`), which proves the design or, when its node budget runs out, returns it with the gap it certified;
 only with that budget at 0 does a capped proof leave the work to the MIP loop below, which runs as it would without
 the search.
@@ -3362,7 +3364,8 @@ def solve_exact(
     the optimum, ``objective_upper`` one above the design's exact cost and ``mip_gap`` the gap between them relative
     to the design's cost, as the MIP path reports it (absolute when that cost is 0).
     By default the search is the start design's (:func:`.cover.start_design`), then the proof
-    (:func:`_search_from`) from that design (or ``start``, when lower), improved first by POPMUSIC (below): the quick search past the start and
+    (:func:`_search_from`) from that design (or ``start``, when lower) as it is (below): the quick search past the
+    start and
     the first window's search are off (``cover.SEARCH_QUICK_LIMIT`` and ``cover.WINDOW_NODE_LIMIT`` are 0; the
     measurement is :mod:`.cover`'s, Defaults). With those caps set, a quick search stopped by its cap is followed by
     the search of the first window (:func:`_search_window`: the groups the first MIP would hold, searched from the
@@ -3410,13 +3413,40 @@ def solve_exact(
     run out. ``popmusic_start`` (the upper bound it started from), ``popmusic_passes``, ``popmusic_subproblems``,
     ``popmusic_improved`` and ``popmusic_nodes`` report it, and its nodes count in ``search_nodes``.
 
-    POPMUSIC also improves the design every proof starts from, with the same budget and paths, and the proof starts
-    from its design and upper bound: ``start_popmusic_start``, ``start_popmusic_upper``, ``start_popmusic_passes``,
-    ``start_popmusic_subproblems``, ``start_popmusic_improved`` and ``start_popmusic_nodes`` report it, and its nodes
-    count in ``search_nodes``. The start designs come out of capped searches: on size-mixed panels (75 airports,
-    Q = 2) the best of them was 18 to 92% above the optimum, which POPMUSIC reached on each of seven within 16,000 to
-    246,000 nodes. When a capped proof keeps the design POPMUSIC returned, POPMUSIC does not run again after it: it is
-    deterministic and would return that design.
+    POPMUSIC runs before the proof only when no search of the solve holds a design. The proof's start is then the
+    seed partition, 900 to 1,500 times above the root bound on the arms measured (module docstring), or ``start``
+    with no design of the solve's own to bound it: POPMUSIC improves it with the same budget and paths, and the proof
+    starts from its design and upper bound. ``start_popmusic_start``, ``start_popmusic_upper``,
+    ``start_popmusic_passes``, ``start_popmusic_subproblems``, ``start_popmusic_improved`` and
+    ``start_popmusic_nodes`` report that run, and its nodes count in ``search_nodes``. When a capped proof keeps the
+    design POPMUSIC returned, POPMUSIC does not run again after it: it is deterministic and would return that design.
+
+    A design a search holds (the start search's, the quick search's or the window's; ``start`` when it costs no more
+    than theirs) starts the proof as it is, and no ``start_popmusic_*`` is reported. The measurement, on main at
+    3e2a404f4, Q = 2, one thread, work in group visits (the same count on every machine), every arm ending at the
+    same design under both orders, each proved optimal. On 38 simulated seasonal arms of 32 to 80 markets (random
+    walk and AR(1) paths, seeds 0 to 3) the proof from the start search's design took 2.23e10 visits against 3.52e10
+    for POPMUSIC and the proof from its design (0.63 of them; fewer on 33 arms; 208 s against 299 s). On ten GeoLift
+    windows (32 markets) it took 4.6e6 against 1.76e8, fewer on every window. On 20 panels of markets of mixed sizes
+    (seasonal paths times lognormal levels, Walmart stores, retail municipalities; 32 to 90 markets) it took 2.11e9
+    against 3.57e9, fewer on every panel. At 90 seasonal markets (random walk) the proof from the start search's
+    design ended inside its work limit, in 172 s; POPMUSIC first spent its whole work limit, the proof from its
+    design stopped at its own, and the certificate finished in 492 s. Where the proof stops at its limit under both
+    orders the solve was shorter with the proof first: 305 s against 340 s at 90 markets (AR(1)) and 440 s against
+    463 s at 100 (random walk). The five seasonal arms with more visits took 1.03 to 1.41 times as many; in seconds
+    three were slower, at 66 markets (AR(1), seed 0: 10.5 s against 8.9 s) and at 70 (AR(1), seed 2: 8.1 s against
+    7.6 s; seed 0: 25.1 s against 13.1 s).
+
+    The reason is in the two costs. The start search's design stood at most 36% above the optimum on those 69 arms
+    (median 7%), so the proof from it searches the tree every order has to search, a little larger. On the 22
+    seasonal arms where POPMUSIC ended on the optimum, the proof from the optimum still took 43% (the median) of the
+    visits of the proof from the start search's design, and POPMUSIC took 1.1 times those visits (the median; up to
+    5.6 times): each of its clusters is a tree of its own, searched with the arm's duals restricted to the cluster.
+    Three ways of spending less on it were measured and closed (``PANGEO_ROADMAP.md``, phase 3c, item 3): the
+    cluster's own LP duals in its tree, the proof's whole machinery in each cluster, and a proof resumed after a
+    first stage from the start design. POPMUSIC before every proof dates from start designs 18 to 92% above the
+    optimum on 75-airport arms at Q = 2 (PR 1229), before :func:`.cover.start_design`; those panels are not in the
+    repository and were not measured again.
 
     ``start`` is a design to start from (groups as ``candidates`` returns them, covering every market of the arm once,
     each of at most ``2 * max_size`` markets, at least the pairs ``min_pairs`` asks for): it joins the quick search's
@@ -3437,8 +3467,8 @@ def solve_exact(
     is the exact search. POPMUSIC is a local improvement and searches exactly.
 
     ``noise_block`` (None by default, the stop off) stops the proof and the certificate at the design cost's
-    resolution (:mod:`.noise`): once POPMUSIC has improved the design the proof starts from, the design's noise is
-    estimated by leaving out blocks of ``noise_block`` periods, and the absolute gap of both is raised to
+    resolution (:mod:`.noise`): the noise of the design the proof starts from (POPMUSIC's, where POPMUSIC ran before
+    the proof) is estimated by leaving out blocks of ``noise_block`` periods, and the absolute gap of both is raised to
     :data:`.noise.NOISE_SES` noises (a larger ``mip_abs_gap`` is kept). ``noise_se``, ``noise_gap`` (that absolute
     gap: the design returned is within it of the optimum), ``noise_block``, ``noise_blocks`` and ``noise_neighbours``
     report it; with no neighbours (one group) or no estimate, ``noise_se`` is NaN and the gap is the one asked for.
@@ -3639,8 +3669,9 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
     polished = {}                                    # the design POPMUSIC returned on the proof's start
 
     def improve_start(z_from: Fraction, rows_from: np.ndarray):
-        """POPMUSIC on the proof's start: the design and upper bound the proof starts from, reported as
-        ``start_popmusic_*``, its nodes counted in ``search_nodes``. A zero budget returns the start."""
+        """POPMUSIC on the proof's start, run when no search of the solve holds a design (``polish``): the design
+        and upper bound the proof starts from, reported as ``start_popmusic_*``, its nodes counted in
+        ``search_nodes``. A zero budget returns the start."""
         if popmusic_node_limit <= 0:
             return z_from, rows_from
         paths = np.asarray(Ypre, dtype=float)[idx]
@@ -3659,11 +3690,15 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         polished["rows"] = sorted(rows.tolist())
         return pm["upper"], rows
 
-    def polish(z_from: Fraction, rows_from: np.ndarray):
-        """The proof's start: improved by POPMUSIC (``improve_start``), and the gap the proof and the certificate
-        close from it (``stop``)."""
+    def polish(z_from: Fraction, rows_from: np.ndarray, searched: bool):
+        """The proof's start, and the gap the proof and the certificate close from it (``stop``). ``searched``
+        says a search of this solve holds a design, so the start costs no more than that design: the proof starts
+        from it as it is, and POPMUSIC waits for a proof stopped by its cap (``finish``). With no such design the
+        start is the seed partition or a design handed in, and POPMUSIC improves it first (``improve_start``);
+        :func:`solve_exact` gives the measurements behind the order."""
         nonlocal gap
-        z_from, rows_from = improve_start(z_from, rows_from)
+        if not searched:
+            z_from, rows_from = improve_start(z_from, rows_from)
         gap = stop(rows_from)
         return z_from, rows_from
 
@@ -3742,7 +3777,8 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
         # the first window, searched from the quick search's design instead of solved by a MIP, and the proof from
         # the better of the two designs: at Q = 2 the window can hold the optimum where the quick design is 8.7%
         # above it (a 50-geo arm), and at Q = 3 the quick design can be the optimum where the window's best is 920.
-        # Off by default (cover.WINDOW_NODE_LIMIT 0): POPMUSIC on the proof's start does what the window did there
+        # Off by default (cover.WINDOW_NODE_LIMIT 0): the proof from the start search's design finds what the window
+        # did there
         window_rows = np.zeros(0, dtype=np.int64)
         info["window_search"] = "off"
         if min(int(cover.WINDOW_NODE_LIMIT), int(search_node_limit)) > 0:
@@ -3763,7 +3799,7 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
             z_from, rows_from = _incumbent(pool, [seed])
         start = ("first_window" if rows_from is window_rows else "quick_design" if rows_from is quick_rows
                  else "seed_design" if rows_from is seed else "start_design")
-        z_from, rows_from = polish(z_from, rows_from)
+        z_from, rows_from = polish(z_from, rows_from, searched=bool(quick_rows.size or window_rows.size))
         begin("proof")
         found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,
                              progress=progress, gap=gap, work_limit=search_work, threads=threads,

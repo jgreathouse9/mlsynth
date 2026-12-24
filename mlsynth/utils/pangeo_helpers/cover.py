@@ -69,15 +69,17 @@ loop's fifth MIP passed 1,800 s. A search stopped by the cap does not hand its d
 on the 50-market arm, adding it to the first MIP's groups made HiGHS take 58 to 64 s over the same groups, against
 26 to 29 s without it, and at 40 markets it changed nothing.
 
-Defaults. Since POPMUSIC improves the design the proof starts from (:mod:`.popmusic`), the exact path runs the start
-search alone before it: the quick search past the start and the first window's search are off
-(``SEARCH_QUICK_LIMIT`` and ``WINDOW_NODE_LIMIT`` are 0). Measured with the exact path's log on 59 arms, one thread
+Defaults. The exact path runs the start search alone before the proof: the quick search past the start and the first
+window's search are off (``SEARCH_QUICK_LIMIT`` and ``WINDOW_NODE_LIMIT`` are 0). The measurement below was made with
+POPMUSIC improving the design the proof starts from (:mod:`.popmusic`); the proof now starts from the start search's
+design as it is, measured on these defaults (:func:`.columns.solve_exact`). Measured with the exact path's log on
+59 arms, one thread
 each: seasonal panels of 24 to 50 markets at Q = 2, 24 to 40 at Q = 3 and 24 at Q = 4, planted designs at 64
 markets, and arms of 32 to 48 markets of the Masini and Medeiros retail panel. Every arm was proved at the same
 optimum four ways; the start alone took 333 s in all, against 802 s with the quick search at 1.5 million nodes and
 the window at 20 million, 672 s without the window, and 443 s with caps of 200,000 and 1 million. On the five
 50-market Q = 2 seasonal arms the window was added for it took 2.1 to 6.2 s, against 2.8 to 16.3 s. Two arms took
-longer (1.2 to 3.4 s and 1.6 to 3.7 s): there the quick search proved the arm, and POPMUSIC now runs on a design
+longer (1.2 to 3.4 s and 1.6 to 3.7 s): there the quick search proved the arm, and POPMUSIC then ran on a design
 already optimal. One arm whose start held no design went to the MIP loop, in 5.4 s against 73 s. On seven
 75-airport Q = 2 arms the start alone took 767 s against 1,381 s.
 
@@ -198,10 +200,11 @@ CERTIFY_CLOSING = 0.1
 #: took 1.18e10 group visits at 50 steps, 5.3e9 at 100 and 4.7e9 at 200. In the searches for a design the order is
 #: the other way: at the same visits, 200 steps reach fewer nodes and found a worse design on two of four arms.
 CERTIFY_ITERATIONS = 200
-#: Before the proof, and after a proof stopped by its cap holding a different design, POPMUSIC (popmusic.improve)
-#: re-covers clusters of the design's groups exactly, placing at most this many nodes each time (``popmusic_node_limit``
-#: on the exact path; 0 skips it). At 120 geos and Q = 2 it took the start design from 10.033 to 8.991 with the whole
-#: budget, and the arm was returned within a certified gap of 3.87%.
+#: After a proof stopped by its cap, and before a proof no search of the solve holds a design for, POPMUSIC
+#: (popmusic.improve) re-covers clusters of the design's groups exactly, placing at most this many nodes each time
+#: (``popmusic_node_limit`` on the exact path; 0 skips it). A design a search holds starts the proof as it is
+#: (columns.solve_exact gives the measurement). At 120 geos and Q = 2, run before the proof, it took the start design
+#: from 10.033 to 8.991 with the whole budget, and the arm was returned within a certified gap of 3.87%.
 POPMUSIC_NODE_LIMIT = 12_000_000
 #: The search over the first window (columns._search_window) places at most this many nodes, and at most the search
 #: node limit; 0, the default, skips it (Defaults, in the module docstring). The window of a 50-geo Q = 2 seasonal

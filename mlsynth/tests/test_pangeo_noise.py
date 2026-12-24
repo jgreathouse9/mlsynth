@@ -294,12 +294,13 @@ def test_the_certificate_stops_at_the_noise_too(monkeypatch):
 
 def test_the_noise_is_the_improved_starts(monkeypatch):
     """The noise is estimated on the design POPMUSIC returned on the proof's start, the design the proof starts
-    from, not on the start itself. The quick search hands the proof the seed pairs, which POPMUSIC improves."""
+    from, not on the start itself. The quick search holds no design, so the start is the seed pairs, which
+    POPMUSIC improves."""
     from mlsynth.utils.pangeo_helpers import popmusic
     Y, idx = _panel(2, 20), np.arange(20)                 # POPMUSIC has no subproblem to solve on a smaller arm
     seed = np.array([columns.column_index(g, 20) for g in columns.seed_partition(20)], dtype=np.int64)
-    monkeypatch.setattr(columns, "_search", lambda *a, **k: dict(search="node_limit", rows=seed, lower=None,
-                                                               nodes=0, kept=0, seconds=0.0))
+    monkeypatch.setattr(columns, "_search", lambda *a, **k: dict(search="node_limit", rows=np.zeros(0, np.int64),
+                                                               lower=None, nodes=0, kept=0, seconds=0.0))
     out, rows_in = [], []
     real_pm, real_nz = popmusic.improve, noise.design_noise
     monkeypatch.setattr(popmusic, "improve", lambda *a, **k: out.append(real_pm(*a, **k)) or out[-1])
@@ -308,6 +309,26 @@ def test_the_noise_is_the_improved_starts(monkeypatch):
     columns.solve_exact(idx, Y, 2, noise_block=4)
     assert out[0]["improved"] and sorted(np.asarray(out[0]["rows"]).tolist()) != sorted(seed.tolist())
     assert rows_in[0] == sorted(np.asarray(out[0]["rows"]).tolist())
+
+
+def test_the_noise_is_the_searchs_design_when_the_proof_starts_from_it(monkeypatch):
+    """A search holds a design: the proof starts from it with no POPMUSIC before, and the noise is estimated on
+    that design, the one the proof starts from."""
+    from mlsynth.utils.pangeo_helpers import popmusic
+    Y, idx = _panel(2, 20), np.arange(20)
+    held, order, starts = [], [], []
+    real_q, real_pm, real_nz, real_proof = columns._search, popmusic.improve, noise.design_noise, columns._search_from
+    monkeypatch.setattr(columns, "_search", lambda *a, **k: held.append(real_q(*a, **k)) or held[-1])
+    monkeypatch.setattr(popmusic, "improve", lambda *a, **k: order.append("popmusic") or real_pm(*a, **k))
+    monkeypatch.setattr(noise, "design_noise", lambda pool, rows, *a, **k: order.append(
+        ("noise", sorted(np.asarray(rows).tolist()))) or real_nz(pool, rows, *a, **k))
+    monkeypatch.setattr(columns, "_search_from", lambda pl, rt, kk, q, limit, z_up, rows, **kw: starts.append(
+        sorted(np.asarray(rows).tolist())) or order.append("proof") or real_proof(pl, rt, kk, q, limit, z_up, rows,
+                                                                                    **kw))
+    _, d = columns.solve_exact(idx, Y, 2, noise_block=4)
+    quick = sorted(np.asarray(held[0]["rows"]).tolist())
+    assert quick and d["search_start"] == "quick_design"
+    assert order[0] == ("noise", quick) and order[1] == "proof" and starts[0] == quick
 
 
 def test_the_strata_designs_stop_at_their_noise_too(monkeypatch):
