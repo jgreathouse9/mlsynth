@@ -313,14 +313,26 @@ def test_a_warm_start_off_the_simplex_is_ignored():
     _same(B, rng.standard_normal(6), warm_start=np.full(5, 0.5))
 
 
-def test_a_scale_at_its_rounding_boundary_goes_to_the_library(monkeypatch):
+@pytest.mark.parametrize("B, A", [(np.array([[1.0, -1.0]]), np.array([0.0])), (np.eye(2), np.zeros(2))],
+                         ids=["one row", "two rows"])
+def test_a_scale_at_its_rounding_boundary_goes_to_the_library(monkeypatch, B, A):
     """The unit scale is a power of two picked from an einsum the kernel does not
     reproduce bit for bit; at the boundary (here sqrt of the mean energy exactly 1)
-    the call goes to the library."""
+    the call goes to the library. The kernel leaves the one-row problem to the library
+    for a second reason, so only the two-row problem, which it solves by itself away
+    from the boundary, tells whether the boundary sends the call there."""
     lib = _spy_library(monkeypatch)
-    B, A = np.array([[1.0, -1.0]]), np.array([0.0])
     _same(B, A)
     assert lib
+
+
+def test_the_two_row_boundary_problem_is_the_kernels_own_off_the_boundary(monkeypatch):
+    """The same two columns at a scale away from every rounding boundary: the kernel
+    answers without the library, so in the test above the boundary is the only reason
+    for the library's call."""
+    lib = _spy_library(monkeypatch)
+    _same(1.3 * np.eye(2), np.zeros(2))
+    assert not lib
 
 
 # ---------------------------------------------------------------- what the kernel does not take
