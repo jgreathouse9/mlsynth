@@ -4572,8 +4572,8 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "requirements-from-the-build-backend-are-trusted"
-  find = "        if \"dependencies\" in dynamic or \"optional-dependencies\" in dynamic:\n            raise _Unreadable(\"the build backend supplies the requirements\")\n"
-  replace = ""
+  find = "        if \"dependencies\" in dynamic or \"optional-dependencies\" in dynamic:\n"
+  replace = "        if False:\n"
   models = "a project whose requirements are dynamic compared by tables that do not hold them, so a change to the file the backend reads passes as the same install"
 
   [[target.mutant]]
@@ -4646,8 +4646,8 @@ timeout = 120.0
 
   [[target.mutant]]
   id = "the-runner-is-not-told-the-base"
-  find = "            --base-rev 'HEAD^1' \\\n"
-  replace = ""
+  find = "            --changed-from /tmp/changed.txt --added-from /tmp/added.txt \\\n            --base-rev 'HEAD^1' \\\n"
+  replace = "            --changed-from /tmp/changed.txt --added-from /tmp/added.txt \\\n"
   models = "the option dropped from the pull-request job, which leaves the comparison unused"
 
   [[target.mutant]]
