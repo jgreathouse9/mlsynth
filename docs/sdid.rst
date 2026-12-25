@@ -611,6 +611,10 @@ Helper Modules
    :members:
    :undoc-members:
 
+.. automodule:: mlsynth.utils.covariate_adjustment
+   :members:
+   :undoc-members:
+
 .. automodule:: mlsynth.utils.sdid_helpers.weights
    :members:
    :undoc-members:
