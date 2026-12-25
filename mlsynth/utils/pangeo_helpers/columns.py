@@ -3432,10 +3432,18 @@ def solve_exact(
     against 3.57e9, fewer on every panel. At 90 seasonal markets (random walk) the proof from the start search's
     design ended inside its work limit, in 172 s; POPMUSIC first spent its whole work limit, the proof from its
     design stopped at its own, and the certificate finished in 492 s. Where the proof stops at its limit under both
-    orders the solve was shorter with the proof first: 305 s against 340 s at 90 markets (AR(1)) and 440 s against
-    463 s at 100 (random walk). The five seasonal arms with more visits took 1.03 to 1.41 times as many; in seconds
+    orders and the certificate still proves the optimum, the solve was shorter with the proof first: 4.01e10 visits
+    against 4.40e10 at 90 markets (AR(1); 305 s against 340 s) and 6.09e10 against 6.44e10 at 100 (random walk; 440 s
+    against 463 s). The five seasonal arms with more visits took 1.03 to 1.41 times as many; in seconds
     three were slower, at 66 markets (AR(1), seed 0: 10.5 s against 8.9 s) and at 70 (AR(1), seed 2: 8.1 s against
     7.6 s; seed 0: 25.1 s against 13.1 s).
+
+    At 120 seasonal markets neither order ends with a proof (four panels: random walk and AR(1), seeds 0 and 1). Both
+    certify the same lower bound on each panel, and the proof first takes 2 to 3% fewer visits, those of POPMUSIC's
+    run before the proof. Its proof starts higher and stops at the same limit on a design 0.2 to 1.0% costlier, and
+    the design returned was costlier on three panels (certified gaps of 2.30, 5.57 and 5.10% against 2.09, 5.45 and
+    4.40%) and cheaper on one (4.74% against 5.30%): where the proof cannot finish, the order moves the returned
+    design by under 1% of its cost, in either direction, and leaves the bound where it was.
 
     The reason is in the two costs. The start search's design stood at most 36% above the optimum on those 69 arms
     (median 7%), so the proof from it searches the tree every order has to search, a little larger. On the 22
@@ -3444,7 +3452,10 @@ def solve_exact(
     5.6 times): each of its clusters is a tree of its own, searched with the arm's duals restricted to the cluster.
     Three ways of spending less on it were measured and closed (``PANGEO_ROADMAP.md``, phase 3c, item 3): the
     cluster's own LP duals in its tree, the proof's whole machinery in each cluster, and a proof resumed after a
-    first stage from the start design. POPMUSIC before every proof dates from start designs 18 to 92% above the
+    first stage from the start design. POPMUSIC on a capped proof's design given the limits of both of main's runs
+    was measured too and not built: at 120 markets it spent main's visits and returned gaps of 2.09, 4.70, 5.57 and
+    5.10% on the four panels, and on the 90- and 100-market arms above it took 4.48e10 and 6.59e10 visits, more than
+    either order, for the same design. POPMUSIC before every proof dates from start designs 18 to 92% above the
     optimum on 75-airport arms at Q = 2 (PR 1229), before :func:`.cover.start_design`; those panels are not in the
     repository and were not measured again.
 

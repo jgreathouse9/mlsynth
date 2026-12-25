@@ -1379,7 +1379,12 @@ optimum, the proof from the optimum still took 43% (the median) of the visits
 of the proof from the search's design, and POPMUSIC took 1.1 times those visits.
 At 90 seasonal geos the proof from the search's design ended in 172 s, where
 POPMUSIC first spent its whole budget, the proof from its design stopped at its
-cap, and the solve ended in 492 s. Five seasonal arms took more visits with the
+cap, and the solve ended in 492 s. At 120 geos neither order ends with a proof.
+On four seasonal panels both certified the same lower bound, the proof first in
+2 to 3% fewer visits, and the design returned was within 1% of the other
+order's cost: costlier on three panels (certified gaps of 2.30, 5.57 and 5.10%
+against 2.09, 5.45 and 4.40%) and cheaper on one (4.74% against 5.30%). Five
+seasonal arms took more visits with the
 proof first, 1.03 to 1.41 times as many, and the slowest of them took 25.1 s
 against 13.1 s (70 geos).
 
