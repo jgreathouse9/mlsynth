@@ -1,0 +1,32 @@
+tmax_c n markets 206 pairs 21115
+      0-  150 km  n   147  mean var of difference 0.130
+    150-  300 km  n   634  mean var of difference 0.203
+    300-  500 km  n  1308  mean var of difference 0.335
+    500-  750 km  n  2082  mean var of difference 0.530
+    750- 1000 km  n  2367  mean var of difference 0.746
+   1000- 1500 km  n  4717  mean var of difference 1.071
+   1500- 2000 km  n  3580  mean var of difference 1.484
+   2000- 3000 km  n  4242  mean var of difference 1.933
+   3000- 5000 km  n  2038  mean var of difference 1.798
+  log-log slope of the variance on distance below 500 km: 0.93
+  log-log slope of the variance on distance below 1000 km: 1.01
+  log-log slope of the variance on distance below 1500 km: 1.03
+  log-log slope of the variance on distance below 4000 km: 0.90
+  R2 of the variance on d^2 below 1500 km: 0.611
+  R2 of the variance on d below 1500 km: 0.635
+prcp_mm n markets 206 pairs 21115
+      0-  150 km  n   147  mean var of difference 0.894
+    150-  300 km  n   634  mean var of difference 1.177
+    300-  500 km  n  1308  mean var of difference 1.470
+    500-  750 km  n  2082  mean var of difference 1.795
+    750- 1000 km  n  2367  mean var of difference 2.010
+   1000- 1500 km  n  4717  mean var of difference 2.140
+   1500- 2000 km  n  3580  mean var of difference 2.045
+   2000- 3000 km  n  4242  mean var of difference 1.688
+   3000- 5000 km  n  2038  mean var of difference 1.568
+  log-log slope of the variance on distance below 500 km: 0.39
+  log-log slope of the variance on distance below 1000 km: 0.43
+  log-log slope of the variance on distance below 1500 km: 0.37
+  log-log slope of the variance on distance below 4000 km: 0.09
+  R2 of the variance on d^2 below 1500 km: 0.065
+  R2 of the variance on d below 1500 km: 0.081

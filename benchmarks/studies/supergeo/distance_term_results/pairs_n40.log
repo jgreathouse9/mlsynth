@@ -1,0 +1,232 @@
+# n=40 Q=1 reps=300
+  A none rep 10/300 3s
+  A none rep 20/300 7s
+  A none rep 30/300 11s
+  A none rep 40/300 15s
+  A none rep 50/300 19s
+  A none rep 60/300 23s
+  A none rep 70/300 28s
+  A none rep 80/300 32s
+  A none rep 90/300 36s
+  A none rep 100/300 40s
+  A none rep 110/300 44s
+  A none rep 120/300 48s
+  A none rep 130/300 52s
+  A none rep 140/300 57s
+  A none rep 150/300 61s
+  A none rep 160/300 65s
+  A none rep 170/300 69s
+  A none rep 180/300 73s
+  A none rep 190/300 77s
+  A none rep 200/300 81s
+  A none rep 210/300 85s
+  A none rep 220/300 89s
+  A none rep 230/300 93s
+  A none rep 240/300 97s
+  A none rep 250/300 101s
+  A none rep 260/300 105s
+  A none rep 270/300 109s
+  A none rep 280/300 113s
+  A none rep 290/300 117s
+  A none rep 300/300 121s
+{"world": "A none", "n": 40, "Q": 1, "alpha": "plain", "k": 0.0, "rel": 1.0, "rel_se": 0.0, "km": 1590.4340412846898, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.03, "rel": 0.9990650736197926, "rel_se": 0.0064455839930695836, "km": 1349.635214580235, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.1, "rel": 1.01179591975773, "rel_se": 0.008981733900420239, "km": 1015.7370847027764, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.3, "rel": 1.0317386935384016, "rel_se": 0.010652137851958164, "km": 745.7436962489105, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 2.0, "k": 1.0, "rel": 1.107948750715697, "rel_se": 0.01376821964040885, "km": 537.4475868345481, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 2.0, "k": 3.0, "rel": 1.2033136885139355, "rel_se": 0.01564300774004313, "km": 426.47756338732364, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.03, "rel": 0.9945265896667052, "rel_se": 0.004001195545138651, "km": 1503.9914340489809, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.1, "rel": 1.0002328666625027, "rel_se": 0.006708811284280795, "km": 1278.1996242543332, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.3, "rel": 1.0144390077913832, "rel_se": 0.00967176349046243, "km": 879.0527088209363, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 1.0, "k": 1.0, "rel": 1.097316094939992, "rel_se": 0.013993985492447517, "km": 544.272311351643, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 1.0, "k": 3.0, "rel": 1.2124703477033782, "rel_se": 0.01612969645121732, "km": 405.7373990983516, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.03, "rel": 0.9974089149784704, "rel_se": 0.002450493816278668, "km": 1557.034569258035, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.1, "rel": 0.9968162843067127, "rel_se": 0.0046273887456692265, "km": 1444.6783805648718, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.3, "rel": 1.0072617286691563, "rel_se": 0.0078038750838336675, "km": 1136.4466364590924, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 0.5, "k": 1.0, "rel": 1.0621363289902503, "rel_se": 0.011748895856904133, "km": 641.9395157837487, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "A none", "n": 40, "Q": 1, "alpha": 0.5, "k": 3.0, "rel": 1.1769212727702274, "rel_se": 0.015168396101655384, "km": 433.62116273192913, "min_eig_ratio": -5.68404762694859e-16}
+  B stationary rep 10/300 3s
+  B stationary rep 20/300 7s
+  B stationary rep 30/300 12s
+  B stationary rep 40/300 15s
+  B stationary rep 50/300 18s
+  B stationary rep 60/300 22s
+  B stationary rep 70/300 26s
+  B stationary rep 80/300 31s
+  B stationary rep 90/300 35s
+  B stationary rep 100/300 40s
+  B stationary rep 110/300 44s
+  B stationary rep 120/300 49s
+  B stationary rep 130/300 53s
+  B stationary rep 140/300 58s
+  B stationary rep 150/300 62s
+  B stationary rep 160/300 67s
+  B stationary rep 170/300 71s
+  B stationary rep 180/300 75s
+  B stationary rep 190/300 79s
+  B stationary rep 200/300 84s
+  B stationary rep 210/300 88s
+  B stationary rep 220/300 92s
+  B stationary rep 230/300 96s
+  B stationary rep 240/300 100s
+  B stationary rep 250/300 104s
+  B stationary rep 260/300 108s
+  B stationary rep 270/300 111s
+  B stationary rep 280/300 114s
+  B stationary rep 290/300 118s
+  B stationary rep 300/300 122s
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": "plain", "k": 0.0, "rel": 1.0, "rel_se": 0.0, "km": 926.057760960526, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.03, "rel": 0.9909287220898105, "rel_se": 0.005758999284862603, "km": 819.209688410433, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.1, "rel": 0.9900769395588224, "rel_se": 0.007220608338501324, "km": 697.3207771353545, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.3, "rel": 1.0080557283583333, "rel_se": 0.009746415993732499, "km": 583.9295110809455, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 2.0, "k": 1.0, "rel": 1.0381990789213553, "rel_se": 0.010364938345991186, "km": 471.5568771996035, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 2.0, "k": 3.0, "rel": 1.0991458560369358, "rel_se": 0.015526530885827089, "km": 396.75732607575173, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.03, "rel": 0.9917436574612248, "rel_se": 0.00374538518074684, "km": 876.78472299906, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.1, "rel": 0.9902391179740466, "rel_se": 0.006199126762280062, "km": 781.9261621983064, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.3, "rel": 1.0020463772195938, "rel_se": 0.008808211456285717, "km": 623.1684149480287, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 1.0, "k": 1.0, "rel": 1.0417331137211425, "rel_se": 0.010967091997149393, "km": 466.64685122299903, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 1.0, "k": 3.0, "rel": 1.119758426143486, "rel_se": 0.015347658672036442, "km": 379.53568324206583, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.03, "rel": 0.9930424003836368, "rel_se": 0.003273946983632668, "km": 900.7992799053225, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.1, "rel": 0.9887529587489869, "rel_se": 0.004765718162652509, "km": 839.0905937866418, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.3, "rel": 0.9896947176032538, "rel_se": 0.007599161353849356, "km": 713.0853418172442, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 0.5, "k": 1.0, "rel": 1.0268130629098216, "rel_se": 0.010559363429388933, "km": 511.6836264848157, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "B stationary", "n": 40, "Q": 1, "alpha": 0.5, "k": 3.0, "rel": 1.0918432810877925, "rel_se": 0.013646316226221342, "km": 396.75458971922916, "min_eig_ratio": -5.68404762694859e-16}
+  C new shock rep 10/300 4s
+  C new shock rep 20/300 8s
+  C new shock rep 30/300 12s
+  C new shock rep 40/300 16s
+  C new shock rep 50/300 20s
+  C new shock rep 60/300 24s
+  C new shock rep 70/300 28s
+  C new shock rep 80/300 32s
+  C new shock rep 90/300 36s
+  C new shock rep 100/300 40s
+  C new shock rep 110/300 44s
+  C new shock rep 120/300 47s
+  C new shock rep 130/300 50s
+  C new shock rep 140/300 54s
+  C new shock rep 150/300 57s
+  C new shock rep 160/300 61s
+  C new shock rep 170/300 65s
+  C new shock rep 180/300 69s
+  C new shock rep 190/300 73s
+  C new shock rep 200/300 77s
+  C new shock rep 210/300 81s
+  C new shock rep 220/300 85s
+  C new shock rep 230/300 89s
+  C new shock rep 240/300 93s
+  C new shock rep 250/300 97s
+  C new shock rep 260/300 100s
+  C new shock rep 270/300 104s
+  C new shock rep 280/300 108s
+  C new shock rep 290/300 112s
+  C new shock rep 300/300 115s
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": "plain", "k": 0.0, "rel": 1.0, "rel_se": 0.0, "km": 1590.4340412846898, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.03, "rel": 0.9822255881801718, "rel_se": 0.005552040207366981, "km": 1349.635214580235, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.1, "rel": 0.9629045851875756, "rel_se": 0.009254833249687393, "km": 1015.7370847027764, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.3, "rel": 0.9408349649345032, "rel_se": 0.011106424043977159, "km": 745.7436962489105, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 2.0, "k": 1.0, "rel": 0.9644755291507946, "rel_se": 0.014107325796779365, "km": 537.4475868345481, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 2.0, "k": 3.0, "rel": 1.0222248751467096, "rel_se": 0.01711100314625679, "km": 426.47756338732364, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.03, "rel": 0.9873193572376286, "rel_se": 0.003848630913554787, "km": 1503.9914340489809, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.1, "rel": 0.9709851756883701, "rel_se": 0.006029735605518557, "km": 1278.1996242543332, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.3, "rel": 0.938867342289561, "rel_se": 0.00973845586640826, "km": 879.0527088209363, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 1.0, "k": 1.0, "rel": 0.9558494517771835, "rel_se": 0.013967221953522022, "km": 544.272311351643, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 1.0, "k": 3.0, "rel": 1.027098259655754, "rel_se": 0.017238696190832504, "km": 405.7373990983516, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.03, "rel": 0.9939409858432912, "rel_se": 0.0027461555244228638, "km": 1557.034569258035, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.1, "rel": 0.9844347023347625, "rel_se": 0.004620908406013332, "km": 1444.6783805648718, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.3, "rel": 0.9644361720339515, "rel_se": 0.00742617742532518, "km": 1136.4466364590924, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 0.5, "k": 1.0, "rel": 0.948512429425626, "rel_se": 0.0122064162797492, "km": 641.9395157837487, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "C new shock", "n": 40, "Q": 1, "alpha": 0.5, "k": 3.0, "rel": 1.004381787776439, "rel_se": 0.016944989056679655, "km": 433.62116273192913, "min_eig_ratio": -5.68404762694859e-16}
+  D short pre rep 10/300 3s
+  D short pre rep 20/300 6s
+  D short pre rep 30/300 10s
+  D short pre rep 40/300 14s
+  D short pre rep 50/300 19s
+  D short pre rep 60/300 23s
+  D short pre rep 70/300 27s
+  D short pre rep 80/300 32s
+  D short pre rep 90/300 36s
+  D short pre rep 100/300 40s
+  D short pre rep 110/300 44s
+  D short pre rep 120/300 48s
+  D short pre rep 130/300 51s
+  D short pre rep 140/300 55s
+  D short pre rep 150/300 59s
+  D short pre rep 160/300 63s
+  D short pre rep 170/300 68s
+  D short pre rep 180/300 71s
+  D short pre rep 190/300 75s
+  D short pre rep 200/300 79s
+  D short pre rep 210/300 83s
+  D short pre rep 220/300 87s
+  D short pre rep 230/300 91s
+  D short pre rep 240/300 95s
+  D short pre rep 250/300 100s
+  D short pre rep 260/300 104s
+  D short pre rep 270/300 108s
+  D short pre rep 280/300 112s
+  D short pre rep 290/300 117s
+  D short pre rep 300/300 121s
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": "plain", "k": 0.0, "rel": 1.0, "rel_se": 0.0, "km": 1275.4675848865388, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.03, "rel": 0.9925467766554174, "rel_se": 0.0037003914716397437, "km": 1192.2791118888476, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.1, "rel": 0.9716190367128404, "rel_se": 0.00628386501641144, "km": 1040.0056459006466, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.3, "rel": 0.9650888463106564, "rel_se": 0.009136340346757388, "km": 838.5635044318651, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 2.0, "k": 1.0, "rel": 0.9566887701115745, "rel_se": 0.01100849925475499, "km": 616.3869478035251, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 2.0, "k": 3.0, "rel": 0.9536152265642779, "rel_se": 0.011412170912477489, "km": 474.21999034220994, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.03, "rel": 0.9915941454268496, "rel_se": 0.0027741547368582164, "km": 1243.8720261636838, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.1, "rel": 0.9881626012459703, "rel_se": 0.004145079315140394, "km": 1173.2575197452225, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.3, "rel": 0.9640457050394761, "rel_se": 0.007153764058620704, "km": 988.8553761356656, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 1.0, "k": 1.0, "rel": 0.9542803598002081, "rel_se": 0.010499105966247547, "km": 683.9225922155223, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 1.0, "k": 3.0, "rel": 0.9471387243161077, "rel_se": 0.011974823939176135, "km": 465.8729789752802, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.03, "rel": 0.9964263460196021, "rel_se": 0.0021311376774216686, "km": 1259.92627151494, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.1, "rel": 0.9899538156227068, "rel_se": 0.003255474706282751, "km": 1216.7352223367423, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.3, "rel": 0.9781073616269673, "rel_se": 0.006187805753321513, "km": 1120.2693844618598, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 0.5, "k": 1.0, "rel": 0.9559682246903031, "rel_se": 0.008876566168573552, "km": 843.4531037586715, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "D short pre", "n": 40, "Q": 1, "alpha": 0.5, "k": 3.0, "rel": 0.9547125423266254, "rel_se": 0.011552866626768328, "km": 531.826137581062, "min_eig_ratio": -5.68404762694859e-16}
+  E stronger rep 10/300 5s
+  E stronger rep 20/300 9s
+  E stronger rep 30/300 14s
+  E stronger rep 40/300 18s
+  E stronger rep 50/300 22s
+  E stronger rep 60/300 27s
+  E stronger rep 70/300 31s
+  E stronger rep 80/300 35s
+  E stronger rep 90/300 39s
+  E stronger rep 100/300 43s
+  E stronger rep 110/300 47s
+  E stronger rep 120/300 51s
+  E stronger rep 130/300 55s
+  E stronger rep 140/300 59s
+  E stronger rep 150/300 63s
+  E stronger rep 160/300 67s
+  E stronger rep 170/300 71s
+  E stronger rep 180/300 75s
+  E stronger rep 190/300 79s
+  E stronger rep 200/300 83s
+  E stronger rep 210/300 87s
+  E stronger rep 220/300 91s
+  E stronger rep 230/300 95s
+  E stronger rep 240/300 99s
+  E stronger rep 250/300 103s
+  E stronger rep 260/300 107s
+  E stronger rep 270/300 111s
+  E stronger rep 280/300 115s
+  E stronger rep 290/300 119s
+  E stronger rep 300/300 122s
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": "plain", "k": 0.0, "rel": 1.0, "rel_se": 0.0, "km": 926.057760960526, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.03, "rel": 0.9742334367023059, "rel_se": 0.006847089697181148, "km": 819.209688410433, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.1, "rel": 0.9576307308151474, "rel_se": 0.008567233372374559, "km": 697.3207771353545, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 2.0, "k": 0.3, "rel": 0.952784309948222, "rel_se": 0.010333931858182122, "km": 583.9295110809455, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 2.0, "k": 1.0, "rel": 0.9489033595116524, "rel_se": 0.010911634441158039, "km": 471.5568771996035, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 2.0, "k": 3.0, "rel": 0.9737330174594936, "rel_se": 0.01479190304904733, "km": 396.75732607575173, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.03, "rel": 0.9827373566753859, "rel_se": 0.00515274675890056, "km": 876.78472299906, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.1, "rel": 0.9683792279572354, "rel_se": 0.007209878596373262, "km": 781.9261621983064, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 1.0, "k": 0.3, "rel": 0.9544211064265894, "rel_se": 0.009726208969893273, "km": 623.1684149480287, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 1.0, "k": 1.0, "rel": 0.9521738046470484, "rel_se": 0.011363160610480347, "km": 466.64685122299903, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 1.0, "k": 3.0, "rel": 0.9837966054886477, "rel_se": 0.01477040140838536, "km": 379.53568324206583, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.03, "rel": 0.987959955754719, "rel_se": 0.004645162386300546, "km": 900.7992799053225, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.1, "rel": 0.9733607446249022, "rel_se": 0.00595688745853628, "km": 839.0905937866418, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 0.5, "k": 0.3, "rel": 0.9578498890542472, "rel_se": 0.008602944131154786, "km": 713.0853418172442, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 0.5, "k": 1.0, "rel": 0.94959940897536, "rel_se": 0.011158362820472764, "km": 511.6836264848157, "min_eig_ratio": -5.68404762694859e-16}
+{"world": "E stronger", "n": 40, "Q": 1, "alpha": 0.5, "k": 3.0, "rel": 0.9668007981729239, "rel_se": 0.013687364429958958, "km": 396.75458971922916, "min_eig_ratio": -5.68404762694859e-16}
+# done

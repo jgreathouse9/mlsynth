@@ -6486,9 +6486,11 @@ pairs to keep. Neither repairs a design after a market is lost.
 
 Chen, Doudchenko, Jiang, Stein and Ying list three extensions in their section 5,
 "Future work" (arXiv:2301.12044v1, 28 January 2023, pp. 18-19). Each is recorded
-here with what PANGEO has today and what it would take. None is built. Items 1
-and 3 were measured on 2026-12-21 (below each), and the two derivations below
-are this roadmap's, not the paper's.
+here with what PANGEO has today and what it would take. Status on 2026-12-25:
+item 1 is closed as measured; item 2's distance term is built and its
+aggregation rule is open; item 3's threshold on flows is built and its soft
+term is measured, not built. Items 1 and 3 were first measured on 2026-12-21
+(below each), and the derivations below are this roadmap's, not the paper's.
 
 1. A smaller treated share. In their words: "Running experiments on half of the
    entire population is expensive. If the treatment fraction could be reduced,
@@ -6571,6 +6573,12 @@ are this roadmap's, not the paper's.
    than pairs on the same markets (r = 3, post mean, the two panel families),
    for a third less treated spend.
 
+
+   Closed (2026-12-25): measured, not built. The case triplets serve is a
+   treated share of a third with the effect wanted on every market, and there
+   they cost 17% to 45% more variance than pairs. The build would change the
+   scorer, the test and the power analysis together for that one case.
+
 2. More matching variables. In their words: "The current MIP formulation can be
    extended to include additional matching variables such as: socio-demographic
    characteristics, distance between geos, etc. Geo aggregation will need to be
@@ -6587,6 +6595,84 @@ are this roadmap's, not the paper's.
      does not enter as a covariate. A term on the distance between a group's
      halves, or within each half, is a sum over groups and carries over as the
      border rule does; a cap on it restricts which splits are admitted.
+
+   Built (2026-12-25, jgreathouse9/mlsynth#1432): the distance between a
+   group's halves, as a term of its cost. The second bullet above is wrong in
+   one case: with a point per market, the squared distance between the halves'
+   mean points is a covariate penalty. `coordinates` names a latitude and a
+   longitude column (degrees), each market becomes the unit vector
+   u = (cos lat cos lon, cos lat sin lon, sin lat), and a group with halves A
+   and B pays
+
+       distance_weight * ||ubar_A - ubar_B||^2 / s_d^2
+
+   beside its trajectory cost, with ubar a half's (weighted) mean point and s_d
+   the root mean square distance of the panel's markets from their centroid.
+   That is the covariate term on three columns with one scale and one weight,
+   so the scorer, the exact path and its certificate are unchanged; with a
+   positive weight the scorer's skip and cap rules and the totals closed form
+   are off, as with any covariate, and at weight 0 nothing is appended. The
+   default is 0: the coordinates then only add `centroid_distance_km` to each
+   pair and `mean_centroid_distance_km` to the metadata.
+
+   Why the square. Let a shock be linear across the map in a period,
+   eta_t(u) = a_t + g_t'u, with the gradient g_t of mean zero and covariance
+   sigma_g^2 I. The gap of a group then carries g_t'(ubar_A - ubar_B), of
+   variance sigma_g^2 ||ubar_A - ubar_B||^2, and over T_E estimation periods
+   the cost rises by T_E sigma_g^2 ||ubar_A - ubar_B||^2 in expectation. The
+   weight that prices the shock is therefore T_E sigma_g^2 s_d^2. The
+   trajectory cost already holds the shock's in-window part, so the term adds
+   what the window does not show: a shock that starts or grows after it.
+
+   Measured on known truth before the default was set
+   (`distance_term.py`, `distance_term_results/`). Markets: the continental
+   DMAs of `basedata/markets/dma_metadata.csv`, a random subset a draw.
+   Outcome: y_it = 100 + N(0, 5^2)_i + lam_i f_t + gamma_t W_it + e_it, with f
+   an AR(1) factor (0.8), lam_i ~ N(1, 0.5^2), e standard normal, and W_it the
+   market's observed weekly temperature anomaly (week-of-year mean removed,
+   pooled sd 1) from `dma_weather_weekly.parquet`, a real spatial field.
+   gamma_t is gamma_pre in the design window and gamma_post in the 8 test
+   weeks. The figure is the root mean square, over draws, of the design's A/A
+   error (mean over groups of the change in the halves' gap from the window to
+   the test) over the plain design's; the weight is k times the plain design's
+   mean pair cost.
+
+   | world (window weeks, gamma_pre, gamma_post) | pairs, 40 markets, 300 draws: k = 0.03, 0.1, 0.3, 1, 3 | groups of two, 24 markets, 150 draws |
+   | --- | --- | --- |
+   | no regional shock (52, 0, 0) | 0.999 1.012 1.032 1.108 1.203 | 0.973 1.006 1.002 0.990 1.003 |
+   | the same shock before and after (52, 1, 1) | 0.991 0.990 1.008 1.038 1.099 | 0.994 0.986 0.957 0.944 0.926 |
+   | a shock that starts with the test (52, 0, 1) | 0.982 0.963 0.941 0.964 1.022 | 0.939 0.933 0.924 0.917 0.892 |
+   | a short window (12, 1, 1) | 0.993 0.972 0.965 0.957 0.954 | 1.011 1.012 1.027 0.996 0.980 |
+   | a shock that doubles (52, 1, 2) | 0.974 0.958 0.953 0.949 0.974 | 0.996 0.974 0.946 0.908 0.892 |
+
+   Mean distance between halves, pairs, third world: 1,590 km plain, then
+   1,350, 1,016, 746, 537 and 426 km. For pairs, a weight of 0.1 to 0.3 mean
+   pair costs costs 1 to 3% where there is no regional shock and gains 3 to 6%
+   where the shock is new, stronger or the window short; past one pair cost
+   the loss with no shock reaches 11 to 20%. For groups of two the same
+   weights gain 7 to 8% where the shock is new and 3 to 5% where it doubles,
+   and show no gain in the short window (1.012 and 1.027, standard errors
+   0.012 and 0.022). So the term is off by default and the docs give that
+   starting weight, read from a first fit as
+   `total_gap_variance / len(pairs)`.
+
+   The first and the square-root power of the distance were tried in the
+   same harness (the energy distance of the halves under
+   Gamma_ij = (d_ij / s_d)^alpha, entered as covariates by classical scaling).
+   At their best weights the pairs' third world gave 0.939 (alpha = 1) and
+   0.949 (alpha = 0.5) against 0.941 for the square. For groups of two in the
+   same world they gave 0.874 and 0.864 (alpha = 1, k = 1 and 3) and 0.913 and
+   0.860 (alpha = 0.5) against the square's 0.917 and 0.892, with standard
+   errors of 0.025, so within two standard errors. The square, which needs
+   three columns and no eigendecomposition, was kept. The observed field
+   supports a power near one at short range: the variance of the difference of
+   two markets' temperature anomalies grows with a log-log slope of 0.93 to
+   1.03 below 1,500 km, and rainfall's with 0.4, flat past 1,000 km
+   (`python distance_term.py variogram`, `distance_term_results/variogram.txt`).
+   A lower power on groups is the open measurement if the term is revisited.
+
+   Open: the aggregation rule of the first bullet, and a weight stated as a
+   multiple of the plain design's mean pair cost, which needs two fits.
 
 3. Proximity and travel. In their words: "The current design does not explicitly
    account for proximity of the regions, or travel patterns introducing
@@ -6695,10 +6781,83 @@ are this roadmap's, not the paper's.
    matrix would keep almost every pair apart; a threshold on flows would come
    before that use.
 
+   Built (2026-12-25, jgreathouse9/mlsynth#1430): the threshold on flows.
+   `separate_threshold` on `PANGEOConfig` (0 by default) makes
+   `separate_halves` keep apart the markets whose adjacency entry is above it,
+   so a commuting matrix can be the adjacency: `border.kept_apart(W, threshold)`
+   is the rule, and the metadata records `separate_threshold` and the number of
+   `separated_pairs`. At the default every positive entry separates, as before.
+
+   The soft term, measured on known truth (2026-12-25;
+   `contamination_term.py`, `contamination_term_results/`), not built. The sum
+   above has a non-negative form per group,
+
+       h_k = (1/4) sum_{u in k} deg(u) + (1/2) (B_k^opp - B_k^same) >= (1/2) B_k^opp,
+
+   deg(u) a market's total border, and sum_k h_k is the expected
+   treated-control border. For pairs B_k^same is zero and the degrees sum to
+   a constant, so the term is half the pair's own border: a design under it
+   lies between the plain design and `separate_halves`, and at a large weight
+   is the hard rule's. For larger groups the term also rewards neighbours in
+   one half, which the hard rule cannot.
+
+   Markets: a connected set grown along the borders of
+   `basedata/markets/dma_adjacency.csv` from a random DMA. Outcome as in the
+   distance study above (item 2), with gamma = 1 in the window and the test
+   ("regional shock") or 0 ("none"), a window of 52 weeks and a test of 8.
+   Treated markets gain tau, three times the plain design's A/A standard
+   deviation, and a control market gains rho tau times the treated share of
+   its bordering markets. Designs are exact (every group and split listed,
+   the library's own branch and bound on the cover). The weight is k times
+   the plain design's mean group cost per unit of border between halves. The
+   figure is the root mean square error of the estimate against tau over the
+   groups' coins (4,000 a design), over the plain design's; exposure is the
+   mean treated share of a control market's bordering markets.
+
+   | design | window cost | exposure | rho = 0 | 0.1 | 0.2 | 0.4 | 0.8 |
+   | --- | --- | --- | --- | --- | --- | --- | --- |
+   | pairs, 40 markets, regional shock, 200 draws: plain | 1 | 0.546 | 1 | 1 | 1 | 1 | 1 |
+   | hard rule | 1.044 | 0.500 | 1.030 | 1.027 | 1.019 | 0.996 | 0.958 |
+   | k = 0.03 | 1.000 | 0.540 | 0.995 | 0.995 | 0.994 | 0.993 | 0.991 |
+   | k = 0.3 | 1.024 | 0.508 | 1.023 | 1.021 | 1.015 | 0.997 | 0.966 |
+   | k = 1 and 3 | 1.044 | 0.500 | 1.031 | 1.028 | 1.020 | 0.996 | 0.958 |
+   | groups of two, 40 markets, regional shock, 60 draws: plain | 1 | 0.547 | 1 | 1 | 1 | 1 | 1 |
+   | hard rule | 1.058 | 0.495 | 1.029 | 1.025 | 1.017 | 0.992 | 0.951 |
+   | k = 0.1 | 1.025 | 0.500 | 1.016 | 1.014 | 1.007 | 0.988 | 0.955 |
+   | k = 0.3 | 1.164 | 0.437 | 1.078 | 1.072 | 1.055 | 1.004 | 0.916 |
+   | k = 1 | 1.688 | 0.327 | 1.252 | 1.239 | 1.204 | 1.097 | 0.897 |
+   | k = 3 | 1.961 | 0.299 | 1.293 | 1.279 | 1.241 | 1.122 | 0.899 |
+   | groups of two, 40 markets, none, 60 draws: plain | 1 | 0.516 | 1 | 1 | 1 | 1 | 1 |
+   | hard rule | 1.026 | 0.489 | 0.988 | 0.986 | 0.983 | 0.975 | 0.961 |
+   | k = 0.3 | 1.191 | 0.387 | 1.022 | 1.015 | 0.998 | 0.950 | 0.863 |
+   | k = 1 | 1.504 | 0.308 | 1.152 | 1.142 | 1.114 | 1.027 | 0.860 |
+
+   Standard errors of the ratios are 0.01 for pairs and 0.02 to 0.05 for
+   groups. Groups of two on 20 markets (200 draws) gave the same picture: at
+   k = 1, 1.207 with no spillover and 0.840 at rho = 0.8 under the regional
+   shock.
+
+   For pairs the term adds nothing to the hard rule. For groups it takes the
+   exposure from 0.55 to 0.30, which no rule on borders between halves does,
+   at 50 to 96% more window cost and 14 to 29% more error with no spillover.
+   It is ahead of the plain design only when rho tau reaches about 1.2 to 1.6
+   A/A standard deviations: a control market fully surrounded by treated ones
+   receiving 40% of an effect three standard deviations large is the
+   break-even, and 80% of it gains 10 to 15%. Among the 120 DMAs above, 4% of
+   workers work in another DMA, well under that. The weight that prices the
+   bias is proportional to (rho tau)^2, the spillover rate and the effect,
+   neither of which the pre-period shows, so the term would be a setting
+   with no rule to set it. The build is a pairwise term in the scorer (the
+   term is ||sum_A phi_u - sum_B phi_u||^2 for an embedding phi of the border
+   graph, a difference of sums where the covariate term is one of means). Not
+   built; the hard rule and its threshold stay the tools, for markets small
+   enough that spillover is that strong.
+
 Order: the three items are independent of each other and of phases 3c to 8.
-Item 1 is the largest: it changes the scorer, the test and the power analysis
-together, and needs phase 5f's inference first. Items 2 and 3 add terms to a
-group's cost, which the exact path accepts as it accepts covariates.
+Item 1 was the largest (it changes the scorer, the test and the power analysis
+together, and needs phase 5f's inference first) and is closed. Items 2 and 3
+added a term and a rule to a group's cost, which the exact path accepts as it
+accepts covariates. What stays open is item 2's aggregation rule.
 
 ### Later: weighting, covariates and size (planned near the end of the roadmap)
 

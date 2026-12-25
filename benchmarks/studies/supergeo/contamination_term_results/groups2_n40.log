@@ -1,0 +1,137 @@
+# n=40 Q=2 reps=60 markets=206 borders=384
+# splits=304590 groups=102050
+  B regional rep 1/60 10s
+  B regional rep 2/60 21s
+  B regional rep 3/60 30s
+  B regional rep 4/60 41s
+  B regional rep 5/60 53s
+  B regional rep 6/60 63s
+  B regional rep 7/60 75s
+  B regional rep 8/60 85s
+  B regional rep 9/60 93s
+  B regional rep 10/60 103s
+  B regional rep 11/60 113s
+  B regional rep 12/60 125s
+  B regional rep 13/60 135s
+  B regional rep 14/60 144s
+  B regional rep 15/60 155s
+  B regional rep 16/60 165s
+  B regional rep 17/60 179s
+  B regional rep 18/60 190s
+  B regional rep 19/60 200s
+  B regional rep 20/60 210s
+  B regional rep 21/60 220s
+  B regional rep 22/60 240s
+  B regional rep 23/60 250s
+  B regional rep 24/60 261s
+  B regional rep 25/60 270s
+  B regional rep 26/60 281s
+  B regional rep 27/60 293s
+  B regional rep 28/60 303s
+  B regional rep 29/60 312s
+  B regional rep 30/60 322s
+  B regional rep 31/60 332s
+  B regional rep 32/60 344s
+  B regional rep 33/60 355s
+  B regional rep 34/60 364s
+  B regional rep 35/60 373s
+  B regional rep 36/60 384s
+  B regional rep 37/60 394s
+  B regional rep 38/60 405s
+  B regional rep 39/60 417s
+  B regional rep 40/60 426s
+  B regional rep 41/60 442s
+  B regional rep 42/60 451s
+  B regional rep 43/60 461s
+  B regional rep 44/60 476s
+  B regional rep 45/60 486s
+  B regional rep 46/60 492s
+  B regional rep 47/60 500s
+  B regional rep 48/60 509s
+  B regional rep 49/60 515s
+  B regional rep 50/60 522s
+  B regional rep 51/60 530s
+  B regional rep 52/60 539s
+  B regional rep 53/60 550s
+  B regional rep 54/60 556s
+  B regional rep 55/60 563s
+  B regional rep 56/60 573s
+  B regional rep 57/60 582s
+  B regional rep 58/60 602s
+  B regional rep 59/60 613s
+  B regional rep 60/60 623s
+{"world": "B regional", "n": 40, "Q": 2, "design": "plain", "fits": 60, "infeasible": 0, "cost_rel": 1.0, "share": 0.5417591994058583, "groups": 10.0, "exposure": 0.5465749500661377, "aa_rel": 1.0, "rmse_rel_0.0": 1.0, "rmse_se_0.0": 0.0, "rmse_rel_0.1": 1.0, "rmse_se_0.1": 0.0, "rmse_rel_0.2": 1.0, "rmse_se_0.2": 0.0, "rmse_rel_0.4": 1.0, "rmse_se_0.4": 0.0, "rmse_rel_0.8": 1.0, "rmse_se_0.8": 0.0}
+{"world": "B regional", "n": 40, "Q": 2, "design": "hard", "fits": 60, "infeasible": 0, "cost_rel": 1.0584095821634076, "share": 0.49425262582552815, "groups": 10.0, "exposure": 0.4950316806382275, "aa_rel": 1.028826621960301, "rmse_rel_0.0": 1.028826621960301, "rmse_se_0.0": 0.03562805093754025, "rmse_rel_0.1": 1.0254787587959993, "rmse_se_0.1": 0.03477421667207357, "rmse_rel_0.2": 1.0168432422326725, "rmse_se_0.2": 0.03257563596484436, "rmse_rel_0.4": 0.9921445335223862, "rmse_se_0.4": 0.02628214711593798, "rmse_rel_0.8": 0.9514842156158022, "rmse_se_0.8": 0.016219990416204144}
+{"world": "B regional", "n": 40, "Q": 2, "design": "soft 0.03", "fits": 60, "infeasible": 0, "cost_rel": 1.0022371333625697, "share": 0.5283769930811465, "groups": 10.0, "exposure": 0.5313274069113756, "aa_rel": 0.998541410342784, "rmse_rel_0.0": 0.998541410342784, "rmse_se_0.0": 0.01733534845769708, "rmse_rel_0.1": 0.9978200198784399, "rmse_se_0.1": 0.01697194618163121, "rmse_rel_0.2": 0.9958753559031717, "rmse_se_0.2": 0.015892609252079484, "rmse_rel_0.4": 0.990308104536043, "rmse_se_0.4": 0.012772802840966728, "rmse_rel_0.8": 0.9812951918122313, "rmse_se_0.8": 0.008072291890365627}
+{"world": "B regional", "n": 40, "Q": 2, "design": "soft 0.1", "fits": 60, "infeasible": 0, "cost_rel": 1.025251638923333, "share": 0.4990772273027916, "groups": 10.0, "exposure": 0.4997759408895502, "aa_rel": 1.0163982719247153, "rmse_rel_0.0": 1.0163982719247153, "rmse_se_0.0": 0.031306693526533036, "rmse_rel_0.1": 1.0138826816880286, "rmse_se_0.1": 0.030683787983511575, "rmse_rel_0.2": 1.0070997380175146, "rmse_se_0.2": 0.02882135526279322, "rmse_rel_0.4": 0.9875147970454204, "rmse_se_0.4": 0.02330705074153851, "rmse_rel_0.8": 0.955217896843022, "rmse_se_0.8": 0.014372710302870078}
+{"world": "B regional", "n": 40, "Q": 2, "design": "soft 0.3", "fits": 60, "infeasible": 0, "cost_rel": 1.1636987098177891, "share": 0.44012177942949476, "groups": 10.0, "exposure": 0.4373034150958995, "aa_rel": 1.0779414549490964, "rmse_rel_0.0": 1.0779414549490964, "rmse_se_0.0": 0.032724947442811285, "rmse_rel_0.1": 1.0720541257869793, "rmse_se_0.1": 0.03209311969265554, "rmse_rel_0.2": 1.0550820283364601, "rmse_se_0.2": 0.03036192987345739, "rmse_rel_0.4": 1.0043226062120525, "rmse_se_0.4": 0.025303816830236945, "rmse_rel_0.8": 0.915987873294322, "rmse_se_0.8": 0.017497833895101508}
+{"world": "B regional", "n": 40, "Q": 2, "design": "soft 1.0", "fits": 60, "infeasible": 0, "cost_rel": 1.6880357790713472, "share": 0.3578439472022207, "groups": 10.0, "exposure": 0.326803464864418, "aa_rel": 1.2517655694573702, "rmse_rel_0.0": 1.2517655694573702, "rmse_se_0.0": 0.043559224252380666, "rmse_rel_0.1": 1.2391822424447079, "rmse_se_0.1": 0.042818506352610794, "rmse_rel_0.2": 1.2039568641678167, "rmse_se_0.2": 0.04070762230268375, "rmse_rel_0.4": 1.0967057795266508, "rmse_se_0.4": 0.03437790254448331, "rmse_rel_0.8": 0.8971467683644356, "rmse_se_0.8": 0.02469583493960618}
+{"world": "B regional", "n": 40, "Q": 2, "design": "soft 3.0", "fits": 60, "infeasible": 0, "cost_rel": 1.9605404478543675, "share": 0.34252174626504334, "groups": 10.0, "exposure": 0.2992593289517196, "aa_rel": 1.2926916775484318, "rmse_rel_0.0": 1.2926916775484318, "rmse_se_0.0": 0.0504620992604847, "rmse_rel_0.1": 1.2791186193819646, "rmse_se_0.1": 0.04961473333266162, "rmse_rel_0.2": 1.2405516381031891, "rmse_se_0.2": 0.047339591883295874, "rmse_rel_0.4": 1.1222018579869997, "rmse_se_0.4": 0.04059457584652672, "rmse_rel_0.8": 0.898536742770708, "rmse_se_0.8": 0.03007075800690417}
+  A none rep 1/60 10s
+  A none rep 2/60 19s
+  A none rep 3/60 29s
+  A none rep 4/60 41s
+  A none rep 5/60 52s
+  A none rep 6/60 63s
+  A none rep 7/60 73s
+  A none rep 8/60 85s
+  A none rep 9/60 95s
+  A none rep 10/60 105s
+  A none rep 11/60 120s
+  A none rep 12/60 130s
+  A none rep 13/60 140s
+  A none rep 14/60 150s
+  A none rep 15/60 161s
+  A none rep 16/60 171s
+  A none rep 17/60 181s
+  A none rep 18/60 194s
+  A none rep 19/60 205s
+  A none rep 20/60 217s
+  A none rep 21/60 228s
+  A none rep 22/60 238s
+  A none rep 23/60 248s
+  A none rep 24/60 257s
+  A none rep 25/60 264s
+  A none rep 26/60 274s
+  A none rep 27/60 282s
+  A none rep 28/60 293s
+  A none rep 29/60 303s
+  A none rep 30/60 314s
+  A none rep 31/60 327s
+  A none rep 32/60 336s
+  A none rep 33/60 347s
+  A none rep 34/60 358s
+  A none rep 35/60 369s
+  A none rep 36/60 382s
+  A none rep 37/60 392s
+  A none rep 38/60 402s
+  A none rep 39/60 417s
+  A none rep 40/60 427s
+  A none rep 41/60 436s
+  A none rep 42/60 448s
+  A none rep 43/60 457s
+  A none rep 44/60 467s
+  A none rep 45/60 479s
+  A none rep 46/60 489s
+  A none rep 47/60 502s
+  A none rep 48/60 514s
+  A none rep 49/60 524s
+  A none rep 50/60 538s
+  A none rep 51/60 550s
+  A none rep 52/60 560s
+  A none rep 53/60 570s
+  A none rep 54/60 577s
+  A none rep 55/60 585s
+  A none rep 56/60 596s
+  A none rep 57/60 607s
+  A none rep 58/60 620s
+  A none rep 59/60 628s
+  A none rep 60/60 639s
+{"world": "A none", "n": 40, "Q": 2, "design": "plain", "fits": 60, "infeasible": 0, "cost_rel": 1.0, "share": 0.5164173399623434, "groups": 10.0, "exposure": 0.5161712351190476, "aa_rel": 1.0, "rmse_rel_0.0": 1.0, "rmse_se_0.0": 0.0, "rmse_rel_0.1": 1.0, "rmse_se_0.1": 0.0, "rmse_rel_0.2": 1.0, "rmse_se_0.2": 0.0, "rmse_rel_0.4": 1.0, "rmse_se_0.4": 0.0, "rmse_rel_0.8": 1.0, "rmse_se_0.8": 0.0}
+{"world": "A none", "n": 40, "Q": 2, "design": "hard", "fits": 60, "infeasible": 0, "cost_rel": 1.0255266493737645, "share": 0.4881329829619991, "groups": 10.0, "exposure": 0.48925638244047615, "aa_rel": 0.9879164240680445, "rmse_rel_0.0": 0.9879164240680445, "rmse_se_0.0": 0.032794422142506614, "rmse_rel_0.1": 0.9863933401306978, "rmse_se_0.1": 0.0320519815421072, "rmse_rel_0.2": 0.9832850196229651, "rmse_se_0.2": 0.030120350431275398, "rmse_rel_0.4": 0.9749319078279675, "rmse_se_0.4": 0.02448253883672314, "rmse_rel_0.8": 0.9614648585910965, "rmse_se_0.8": 0.015014565739328169}
+{"world": "A none", "n": 40, "Q": 2, "design": "soft 0.03", "fits": 60, "infeasible": 0, "cost_rel": 1.0026810514855895, "share": 0.5002307457128765, "groups": 10.0, "exposure": 0.49892822569444445, "aa_rel": 0.9767257522184314, "rmse_rel_0.0": 0.9767257522184314, "rmse_se_0.0": 0.02400852855858218, "rmse_rel_0.1": 0.9770260781392928, "rmse_se_0.1": 0.023404871892502656, "rmse_rel_0.2": 0.9767616333097898, "rmse_se_0.2": 0.02209520052828052, "rmse_rel_0.4": 0.9751256460014266, "rmse_se_0.4": 0.018527663563400874, "rmse_rel_0.8": 0.9714001013203429, "rmse_se_0.8": 0.012915670091935746}
+{"world": "A none", "n": 40, "Q": 2, "design": "soft 0.1", "fits": 60, "infeasible": 0, "cost_rel": 1.0251754613962931, "share": 0.47204283816135073, "groups": 10.0, "exposure": 0.4702798207671957, "aa_rel": 0.987829042834519, "rmse_rel_0.0": 0.987829042834519, "rmse_se_0.0": 0.030703677516364034, "rmse_rel_0.1": 0.9860422432412995, "rmse_se_0.1": 0.029994853579307288, "rmse_rel_0.2": 0.981160106294252, "rmse_se_0.2": 0.028348934635978547, "rmse_rel_0.4": 0.9666688379159167, "rmse_se_0.4": 0.023721112323698085, "rmse_rel_0.8": 0.9414820051914299, "rmse_se_0.8": 0.016264264854794944}
+{"world": "A none", "n": 40, "Q": 2, "design": "soft 0.3", "fits": 60, "infeasible": 0, "cost_rel": 1.1914704124757536, "share": 0.39928404395147155, "groups": 10.0, "exposure": 0.38697480059523814, "aa_rel": 1.0215774388313223, "rmse_rel_0.0": 1.0215774388313223, "rmse_se_0.0": 0.029502766453085607, "rmse_rel_0.1": 1.014732004810349, "rmse_se_0.1": 0.02913197704604122, "rmse_rel_0.2": 0.9981395628166153, "rmse_se_0.2": 0.028030964803149497, "rmse_rel_0.4": 0.9495981377255027, "rmse_se_0.4": 0.024788838127680724, "rmse_rel_0.8": 0.8629428523376249, "rmse_se_0.8": 0.02020573114607337}
+{"world": "A none", "n": 40, "Q": 2, "design": "soft 1.0", "fits": 60, "infeasible": 0, "cost_rel": 1.5036075452817272, "share": 0.34726575421765166, "groups": 10.0, "exposure": 0.30760072627314816, "aa_rel": 1.1520064114189335, "rmse_rel_0.0": 1.1520064114189335, "rmse_se_0.0": 0.0502575861432269, "rmse_rel_0.1": 1.1420234258391946, "rmse_se_0.1": 0.04980431792954134, "rmse_rel_0.2": 1.114106666981046, "rmse_se_0.2": 0.048113389092933806, "rmse_rel_0.4": 1.0274398494186594, "rmse_se_0.4": 0.04262358342412764, "rmse_rel_0.8": 0.8596994563388248, "rmse_se_0.8": 0.03298670683241186}
+{"world": "A none", "n": 40, "Q": 2, "design": "soft 3.0", "fits": 60, "infeasible": 0, "cost_rel": 1.5858924062780884, "share": 0.34199582723938915, "groups": 10.0, "exposure": 0.2975744655257936, "aa_rel": 1.1417556122900563, "rmse_rel_0.0": 1.1417556122900563, "rmse_se_0.0": 0.050392165668697295, "rmse_rel_0.1": 1.1324115428635542, "rmse_se_0.1": 0.04991688684784163, "rmse_rel_0.2": 1.1048690050255516, "rmse_se_0.2": 0.048260651466907147, "rmse_rel_0.4": 1.0181650373675075, "rmse_se_0.4": 0.04296960182857045, "rmse_rel_0.8": 0.8485392791365526, "rmse_se_0.8": 0.03396338308706195}
+# done
