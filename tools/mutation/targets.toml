@@ -43617,3 +43617,183 @@ timeout = 900.0
   find = "        bits[places[i] >> 6] |= np.uint64(1) << np.uint64(places[i] & 63)\n"
   replace = "        bits[places[i] >> 6] |= np.uint64(1) << np.uint64(places[i] & 31)\n"
   models = "the seed set on another place's bit, so a held group is returned and one not held is lost"
+
+[[target]]
+name = "pangeo-auto-q-before-coins-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_auto_q_before_coins.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-sweep-scores-at-the-coins-drawn"
+  find = "        mde = _design_mde(cand, unit_weights)\n"
+  replace = "        mde = _mean_program_mde(cand)\n"
+  models = "the sweep scored by the MDE reported at the coins drawn, so the size chosen moves with assignment_seed"
+
+  [[target.mutant]]
+  id = "the-second-orientation-is-the-first"
+  find = "    return first, _holdout_resid(b, a, e_idx, b_idx, augment, trend)\n"
+  replace = "    return first, first\n"
+  models = "each pair's noise read from the half its coin treats alone"
+
+  [[target.mutant]]
+  id = "a-one-period-residual-is-kept"
+  find = "    first = _holdout_resid(a, b, e_idx, b_idx, augment, trend)\n    if first.size < 2:\n"
+  replace = "    first = _holdout_resid(a, b, e_idx, b_idx, augment, trend)\n    if first.size < 1:\n"
+  models = "a residual of one held-out period kept as a pair's noise, where the reported power falls back on the centred gap"
+
+  [[target.mutant]]
+  id = "the-pair-weight-is-summed-in-listed-order"
+  find = "                \"weight\": math.fsum(_power._pair_weight([u], unit_weights) for u in units),\n"
+  replace = "                \"weight\": sum(_power._pair_weight([u], unit_weights) for u in units),\n"
+  models = "a pair's weight summed treated half first, so its last bit, and a tie between two designs, moves with the coin"
+
+  [[target.mutant]]
+  id = "the-baseline-is-the-treated-halfs"
+  find = "                \"baseline\": (float(np.asarray(p.treatment_mean).mean()), float(np.asarray(p.control_mean).mean())),\n"
+  replace = "                \"baseline\": (float(np.asarray(p.treatment_mean).mean()), float(np.asarray(p.treatment_mean).mean())),\n"
+  models = "the percent taken on the level of the half the coin treats"
+
+  [[target.mutant]]
+  id = "the-windows-are-the-whole-pre-period"
+  find = "            e_idx, b_idx, _ = _windows(T0, md[\"frac_E\"])\n"
+  replace = "            e_idx, b_idx, _ = _windows(T0, 1.0)\n"
+  models = "the score's residuals fitted and read on the whole pre-period, not held out"
+
+  [[target.mutant]]
+  id = "the-model-is-always-augmented"
+  find = "                \"resid\": _both_resids(p, e_idx, b_idx, md[\"att_augment\"], md[\"att_trend\"]),\n"
+  replace = "                \"resid\": _both_resids(p, e_idx, b_idx, True, True),\n"
+  models = "the score's residuals from the augmented DiD with a trend whatever model the effect uses"
+
+  [[target.mutant]]
+  id = "no-finite-percent-scores-zero"
+  find = "    vals = [pct for _, pct in points if np.isfinite(pct)]\n    return float(np.mean(vals)) if vals else float(\"inf\")\n"
+  replace = "    vals = [pct for _, pct in points if np.isfinite(pct)]\n    return float(np.mean(vals)) if vals else 0.0\n"
+  models = "a design with no finite MDE scored 0, so the automatic choice returns it"
+
+  [[target.mutant]]
+  id = "a-design-without-power-is-scored"
+  find = "    if result.power is None:\n        return float(\"inf\")\n    points = _power.mde_before_coins(\n"
+  replace = "    if False:\n        return float(\"inf\")\n    points = _power.mde_before_coins(\n"
+  models = "a design with no power analysis read for its level and horizons"
+
+  [[target.mutant]]
+  id = "the-score-is-at-the-default-level"
+  find = "        alpha=result.power.alpha, power_target=result.power.power_target)\n"
+  replace = "        alpha=0.05, power_target=result.power.power_target)\n"
+  models = "the score computed at alpha 0.05 whatever level the fit asked for"
+
+  [[target.mutant]]
+  id = "the-score-is-at-the-default-power"
+  find = "        alpha=result.power.alpha, power_target=result.power.power_target)\n"
+  replace = "        alpha=result.power.alpha, power_target=0.8)\n"
+  models = "the score computed at power 0.80 whatever target the fit asked for"
+
+  [[target.mutant]]
+  id = "the-score-is-at-the-first-horizon"
+  find = "        _rows_before_coins(result, unit_weights), post_periods=result.power.post_periods,\n"
+  replace = "        _rows_before_coins(result, unit_weights), post_periods=result.power.post_periods[:1],\n"
+  models = "the score read at the first horizon alone"
+
+[[target]]
+name = "pangeo-auto-q-before-coins-power"
+module-path = "mlsynth/utils/pangeo_helpers/power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_auto_q_before_coins.py -q -p no:cacheprovider -x"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-variance-is-one-orientations"
+  find = "        sigma2[k] = (float(first @ first) / max(first.size - 1, 1)\n                     + float(second @ second) / max(second.size - 1, 1)) / 2.0\n"
+  replace = "        sigma2[k] = (float(first @ first) / max(first.size - 1, 1)\n                     + float(first @ first) / max(first.size - 1, 1)) / 2.0\n"
+  models = "a pair's noise variance read from one orientation"
+
+  [[target.mutant]]
+  id = "the-variance-is-the-sum"
+  find = "                     + float(second @ second) / max(second.size - 1, 1)) / 2.0\n"
+  replace = "                     + float(second @ second) / max(second.size - 1, 1)) / 1.0\n"
+  models = "the two orientations' variances summed, not averaged"
+
+  [[target.mutant]]
+  id = "the-serial-correlation-is-one-orientations"
+  find = "        num += n1 + n2\n        den += d1 + d2\n"
+  replace = "        num += n1 + n1\n        den += d1 + d1\n"
+  models = "the serial correlation pooled over the orientations listed first"
+
+  [[target.mutant]]
+  id = "the-orientations-are-added-in-turn"
+  find = "        num += n1 + n2\n"
+  replace = "        num += n1\n        num += n2\n"
+  models = "a pair's two cross products added to the running sum one at a time, so the sum's last bit depends on which is listed first"
+
+  [[target.mutant]]
+  id = "the-baseline-is-the-first-halfs"
+  find = "        baselines[k] = (float(p[\"baseline\"][0]) + float(p[\"baseline\"][1])) / 2.0\n"
+  replace = "        baselines[k] = float(p[\"baseline\"][0])\n"
+  models = "the baseline read from the half listed first"
+
+  [[target.mutant]]
+  id = "the-weights-are-not-shares"
+  find = "got {w.tolist()!r}.\")\n    w = w / w.sum()\n"
+  replace = "got {w.tolist()!r}.\")\n    w = w / 1.0\n"
+  models = "the pairs' weights used as given, not as shares of their total"
+
+  [[target.mutant]]
+  id = "a-bad-weight-is-taken"
+  find = "    if not np.all(np.isfinite(w) & (w > 0.0)):\n"
+  replace = "    if False:\n"
+  models = "a zero, negative or non-finite pair weight carried into the MDE"
+
+  [[target.mutant]]
+  id = "the-level-is-not-checked"
+  find = "    _check_level(alpha, power_target)\n    post_periods = [int(X) for X in post_periods]\n"
+  replace = "    post_periods = [int(X) for X in post_periods]\n"
+  models = "an alpha or power target outside (0, 1) carried into the multiplier"
+
+  [[target.mutant]]
+  id = "no-pairs-score-zero"
+  find = "        return [(float(\"nan\"), float(\"nan\")) for _ in post_periods]\n"
+  replace = "        return [(0.0, 0.0) for _ in post_periods]\n"
+  models = "a level with no pairs reported as detecting any effect"
+
+  [[target.mutant]]
+  id = "the-score-drops-the-pre-period"
+  find = "        mde_abs = _outcome_mde(w, sigma2, pre_factor, _variance_inflation(X, rho), alpha, power_target)[0]\n"
+  replace = "        mde_abs = _outcome_mde(w, sigma2, 0.0 * pre_factor, _variance_inflation(X, rho), alpha, power_target)[0]\n"
+  models = "the pre-period mean's noise left out of a pair's contrast"
+
+  [[target.mutant]]
+  id = "every-horizon-is-the-first"
+  find = "        mde_abs = _outcome_mde(w, sigma2, pre_factor, _variance_inflation(X, rho), alpha, power_target)[0]\n"
+  replace = "        mde_abs = _outcome_mde(w, sigma2, pre_factor, _variance_inflation(post_periods[0], rho), alpha, power_target)[0]\n"
+  models = "every horizon's MDE computed at the first horizon's length"
+
+  [[target.mutant]]
+  id = "the-multiplier-counts-one-pair-fewer"
+  find = "    mult = _flip_multiplier(int(w.size), alpha, power_target, pair_sd, se)\n"
+  replace = "    mult = _flip_multiplier(int(w.size) - 1, alpha, power_target, pair_sd, se)\n"
+  models = "the multiplier read at one pair fewer than the level holds"
+
+  [[target.mutant]]
+  id = "a-zero-baseline-divides"
+  find = "    return (mde_abs / baseline * 100.0) if abs(baseline) > 1e-12 else float(\"nan\")\n"
+  replace = "    return mde_abs / baseline * 100.0\n"
+  models = "a percent MDE taken on a zero baseline"
+
+  [[target.mutant]]
+  id = "a-one-period-series-is-pooled"
+  find = "    if r.size < 2:\n        return 0.0, 0.0\n    return float(r[:-1] @ r[1:]), float(r @ r)\n"
+  replace = "    if r.size < 1:\n        return 0.0, 0.0\n    return float(r[:-1] @ r[1:]), float(r @ r)\n"
+  models = "a one-period residual's square added to the autocorrelation's denominator with no lag product"
+
+  [[target.mutant]]
+  id = "the-serial-correlation-is-not-cut"
+  find = "    return float(np.clip(num / den, -0.99, 0.99))\n"
+  replace = "    return float(num / den)\n"
+  models = "a pooled autocorrelation past 0.99 in size carried into the variance inflation"
+
+  [[target.mutant]]
+  id = "no-variance-divides"
+  find = "    if den <= 1e-12:\n        return 0.0\n    return float(np.clip(num / den, -0.99, 0.99))\n"
+  replace = "    if False:\n        return 0.0\n    return float(np.clip(num / den, -0.99, 0.99))\n"
+  models = "residuals with no variance divided 0 by 0 for their autocorrelation"

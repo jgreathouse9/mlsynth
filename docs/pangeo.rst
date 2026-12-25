@@ -1612,6 +1612,36 @@ randomisation-inference p-value floor for :math:`P` pairs --- is recorded in
 ``results.metadata["q_selected"]``, so the decision is auditable and may be
 overridden with an explicit :math:`Q`.
 
+The MDE the sweep compares is each design's before its coins are drawn. The
+reported power (below) reads pair :math:`p`'s noise :math:`\widehat\sigma_p^2`
+from the residual of the half the coin treats, fitted on the other half, and
+its baseline from that half's level. Under the augmented DiD the residual of
+half :math:`A` fitted on half :math:`B` is not the residual of :math:`B` on
+:math:`A`, so the reported MDE is a function of the coins, and a choice made by
+it returned a different design under another ``assignment_seed``: across ten
+seeds the :math:`Q` chosen changed on 23 of 60 simulated and store-sales panels
+of 24 geos. The sweep's score is the same formula at each pair's noise averaged
+over its fair coin,
+
+.. math::
+
+   \bar\sigma_p^2 \coloneqq \tfrac12\big(\widehat\sigma_{p,A}^2
+       + \widehat\sigma_{p,B}^2\big),
+
+with :math:`\widehat\sigma_{p,A}^2` the held-out noise with half :math:`A`
+treated and :math:`\widehat\sigma_{p,B}^2` with half :math:`B`, the serial
+correlation :math:`\rho` pooled over both orientations of every pair, and the
+baseline the mean of each pair's two halves' levels. Given the coins the
+program's variance is linear in the :math:`\widehat\sigma_p^2`, the coins are
+independent, and the weights :math:`w_p` are fixed before them, so
+:math:`\sum_p w_p^2\,\bar\sigma_p^2\,[f(X,\rho)+f(T_0,\rho)]` is that
+variance's mean over the coins. The choice of :math:`Q` is then a function of
+the pre-period panel alone, and the design is fixed before its coins, which is
+the condition under which the sign-flip test below has its size. A design's
+reported MDE is at the coins drawn and can differ from its sweep row; under
+plain DiD (``att_augment=False``) the two orientations have one noise and the
+absolute MDEs agree.
+
 The default selection rule (``q_selection="mde_min"``) minimises the mean
 program MDE. That rule sees only one axis --- power --- and can pick a
 :math:`Q` whose MDE edge is within the sampling noise of a design with more

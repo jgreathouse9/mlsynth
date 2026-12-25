@@ -27,6 +27,7 @@ from .parallelism import (
     gap_variance,
     parallelism_r2,
 )
+from . import power as _power
 from .power import compute_pangeo_power
 from .setup import PangeoInputs
 from . import strata as _strata
@@ -1229,13 +1230,71 @@ def run_pangeo(
 
 
 def _mean_program_mde(result: PangeoResults) -> float:
-    """Mean program-level MDE (% of baseline) across horizons; ``inf`` if
-    unavailable. The selection score for automatic Q (lower is better).
+    """Mean program-level MDE (% of baseline) across horizons, as reported: at the coins drawn. ``inf`` if
+    unavailable. The automatic choice of Q scores a design before its coins (:func:`_design_mde`).
     """
     if result.power is None:
         return float("inf")
     vals = [pt.mde_pct for pt in result.power.program.points
             if np.isfinite(pt.mde_pct)]
+    return float(np.mean(vals)) if vals else float("inf")
+
+
+def _both_resids(pair, e_idx, b_idx, augment: bool, trend: bool):
+    """A pair's held-out residual in each of its two orientations: the half its coin treats fitted on the other
+    half, and the reverse (:func:`_holdout_resid`). The first is the pair's stored ``holdout_resid``. With fewer
+    than two held-out periods a residual carries no variance, and both fall back on the pair's gap over the whole
+    pre-period, centred, as the reported power does; the two gaps are each other's negation."""
+    a = np.asarray(pair.treatment_mean, dtype=float)
+    b = np.asarray(pair.control_mean, dtype=float)
+    first = _holdout_resid(a, b, e_idx, b_idx, augment, trend)
+    if first.size < 2:
+        gap = a - b
+        return gap - gap.mean(), -(gap - gap.mean())
+    return first, _holdout_resid(b, a, e_idx, b_idx, augment, trend)
+
+
+def _rows_before_coins(result: PangeoResults, unit_weights) -> List[dict]:
+    """The program's pairs as :func:`.power.mde_before_coins` reads them: each pair's two held-out residuals, its
+    weight, its two halves' pre-period levels and its pre-period count.
+
+    ``unit_weights`` maps each unit to its aggregation weight (``None``: every unit 1). A pair's weight is the
+    correctly rounded sum of its units' (``math.fsum``), which does not depend on the order the units are listed
+    in, so it is the same whichever half the coin treats.
+    """
+    md = result.metadata
+    rows = []
+    for design in result.arm_designs.values():
+        for p in design.pairs:
+            T0 = int(np.asarray(p.treatment_mean).size)
+            e_idx, b_idx, _ = _windows(T0, md["frac_E"])
+            units = list(p.treatment) + list(p.control)
+            rows.append({
+                "resid": _both_resids(p, e_idx, b_idx, md["att_augment"], md["att_trend"]),
+                "weight": math.fsum(_power._pair_weight([u], unit_weights) for u in units),
+                "baseline": (float(np.asarray(p.treatment_mean).mean()), float(np.asarray(p.control_mean).mean())),
+                "T0": T0,
+            })
+    return rows
+
+
+def _design_mde(result: PangeoResults, unit_weights) -> float:
+    """The automatic choice's score for a design (lower is better): its mean program MDE (% of baseline) across
+    horizons before its coins are drawn (:func:`.power.mde_before_coins`), ``inf`` when no horizon has a finite
+    one or the design carries no power analysis.
+
+    The score is a function of the design alone. The reported MDE (:func:`_mean_program_mde`) reads each pair's
+    noise and baseline from the half its coin treats, and choosing by it made the design returned depend on
+    ``assignment_seed``: of 60 simulated and store-sales panels of 24 markets, the size chosen changed across ten
+    seeds on 23. The sign-flip test's size is stated for a design fixed before the coins
+    (``effects._adid_flip_inference``).
+    """
+    if result.power is None:
+        return float("inf")
+    points = _power.mde_before_coins(
+        _rows_before_coins(result, unit_weights), post_periods=result.power.post_periods,
+        alpha=result.power.alpha, power_target=result.power.power_target)
+    vals = [pct for _, pct in points if np.isfinite(pct)]
     return float(np.mean(vals)) if vals else float("inf")
 
 
@@ -1317,6 +1376,9 @@ def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict, refu
     ``sweep`` is the list of per-Q diagnostic rows (feasibility, pair count,
     mean program MDE, its small-sample SE, and the randomization-inference
     p-value floor). ``results`` maps each feasible Q to its ``PangeoResults``.
+    A row's MDE is the design's before its coins are drawn (:func:`_design_mde`),
+    so the rows, and a choice made from them, do not depend on the seed; the
+    MDE a design reports is at the coins drawn and can differ from its row.
     Power is always computed here (the sweep needs the MDE); the inner designs
     never recurse into a sweep of their own. A Q with no design that keeps
     the halves apart (``borders``) or within ``max_pair_spend_gap``
@@ -1327,6 +1389,8 @@ def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict, refu
 
     sweep = []
     results = {}
+    unit_weights = (None if inputs.weights is None
+                    else dict(zip(inputs.unit_names, map(float, inputs.weights))))
     for q in range(1, q_upper + 1):
         try:
             # The sweep's designs are candidates; only the one returned names its
@@ -1345,7 +1409,7 @@ def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict, refu
                           "rand_floor": None})
             continue
         results[q] = cand
-        mde = _mean_program_mde(cand)
+        mde = _design_mde(cand, unit_weights)
         n_pairs = cand.power.program.n_pairs if cand.power else 0
         b = int(cand.metadata.get("n_holdout", 0) or 0)
         # SD-of-SD small-sample SE of the MDE: relative SE ~ 1/sqrt(2(B-1)).
