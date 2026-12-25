@@ -234,6 +234,27 @@ now returns and the back-compat guarantee.
   `mlsynth.utils.fscm_helpers.bilevel` is a different package and is unchanged.
 
 ### Fixed
+- SDID's two-step covariate adjustment (`covariates_method='two_step'`) raises
+  when a covariate has no slope to fit, and names it. A covariate that is
+  constant, or varies only by unit, only by period, or as a sum of the two, is
+  explained entirely by the unit and time effects; the fit returned a slope of
+  any size on it (3.0e11, 6.9e11, -8.6e10 and -2.3e11 on four seeds of a
+  12-unit, 20-period panel) and adjusted the outcome with it. The same holds
+  for a covariate the effects and the covariates listed before it explain
+  together. The rule is on the covariate regressed on those: `1 - R^2` at or
+  below the rounding unit, 2.2e-16. A fit whose rows leave fewer
+  degrees of freedom than covariates once the effects are fitted raises with
+  the count, and a row with no unit or no time label raises a data error.
+- The same adjustment removes the unit and time effects by one solve, not by
+  alternating sweeps of means: closed form on a balanced panel, one Cholesky
+  factorization of the period system otherwise. The sweeps stopped on an
+  absolute change of 1e-12, so they ran all 200 passes on a covariate measured
+  in units of 1e5 (4.8 ms where the solve takes 0.06 ms, at 50 units by 40
+  periods) and stopped early on one measured in units of 1e-6, leaving up to
+  2.6e-8 of an absorbed covariate behind. Slopes on covariates that have one
+  move by rounding only.
+- The helper lives in `mlsynth.utils.covariate_adjustment`, shared;
+  `mlsynth.utils.sdid_helpers.covariates` re-exports its names.
 - GEOX augsynth: the conformal test refits the fitted estimator. augsynth
   refits under the null with the fitted model's `progfunc` and penalty; the
   engine's three conformal calls (the power sweep, the readout p-value and

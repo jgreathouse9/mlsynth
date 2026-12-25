@@ -259,6 +259,14 @@ class TestEdges:
         frame["y"] = 2.0 * frame["x"] + 5.0 * frame["u"] - 1.0 * frame["t"]
         np.testing.assert_allclose(twfe_covariate_beta(frame, "y", ["x"], "u", "t"), [2.0], rtol=0, atol=1e-12)
 
+    def test_no_covariates_leave_the_outcome_as_it_is(self):
+        from mlsynth.utils.covariate_adjustment import adjust_outcome_for_covariates, twfe_covariate_beta
+        frame = _panel(noise=0.3)
+        assert twfe_covariate_beta(frame, "y", [], "u", "t").shape == (0,)
+        kw = _kw(frame)
+        kw["covariates"] = []
+        np.testing.assert_array_equal(adjust_outcome_for_covariates(frame, **kw), frame["y"].to_numpy())
+
     def test_units_and_periods_may_be_labelled_by_strings(self):
         from mlsynth.utils.covariate_adjustment import adjust_outcome_for_covariates
         frame = _panel()
@@ -300,6 +308,16 @@ class TestFailures:
         with pytest.raises(MlsynthDataError, match="NaN/inf"):
             adjust_outcome_for_covariates(frame, **_kw(frame))
 
+    @pytest.mark.parametrize("column,counted", [("u", "2 row(s) have no unit and 0 no time"),
+                                                ("t", "0 row(s) have no unit and 2 no time")])
+    def test_a_row_with_no_unit_or_no_time_label(self, column, counted):
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        frame = _panel().astype({"u": float, "t": float})
+        frame.loc[frame.index[[3, 40]], column] = np.nan
+        with pytest.raises(MlsynthDataError, match="label on every row") as caught:
+            twfe_covariate_beta(frame, "y", ["x0"], "u", "t")
+        assert counted in str(caught.value)
+
     def test_every_row_treated(self):
         from mlsynth.utils.covariate_adjustment import adjust_outcome_for_covariates
         frame = _panel().assign(treat=1)
@@ -316,6 +334,54 @@ class TestFailures:
         frame = _panel(beta=(1.0, 1.0))
         with pytest.raises(MlsynthEstimationError, match="not enough"):
             twfe_covariate_beta(frame.iloc[:2], "y", ["x0", "x1"], "u", "t")
+
+    def test_rows_the_effects_fit_exactly_leave_nothing_to_fit_a_slope_on(self):
+        """Three units and four periods, two units keeping one period: six rows, and effects of rank six."""
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        frame = _block_panel(0, n=3, T=4, n_treated=2, n_post=3)
+        assert len(frame) == 6
+        with pytest.raises(MlsynthEstimationError, match="0 degree") as caught:
+            twfe_covariate_beta(frame, "y", ["x0"], "u", "t")
+        assert "not enough" in str(caught.value) and "explained entirely" not in str(caught.value)
+
+    @pytest.mark.parametrize("k,enough", [(1, True), (2, True), (3, False)])
+    def test_as_many_degrees_of_freedom_as_covariates_is_enough(self, k, enough):
+        """Three units by two periods leave two degrees of freedom."""
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        rng = np.random.default_rng(8)
+        frame = pd.DataFrame({"u": np.repeat(np.arange(3), 2), "t": np.tile(np.arange(2), 3)})
+        for j in range(3):
+            frame[f"x{j}"] = rng.normal(size=6)
+        frame["y"] = 2.0 * frame["x0"] + frame["u"]
+        cols = [f"x{j}" for j in range(k)]
+        if enough:
+            assert twfe_covariate_beta(frame, "y", cols, "u", "t").shape == (k,)
+        else:
+            with pytest.raises(MlsynthEstimationError, match="2 degree"):
+                twfe_covariate_beta(frame, "y", cols, "u", "t")
+
+    def test_two_panels_that_share_nothing_keep_a_degree_of_freedom_each(self):
+        """The effects' rank is units plus periods less the number of separate panels, here 4 + 4 - 2."""
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        rng = np.random.default_rng(9)
+        one = pd.DataFrame({"u": np.repeat(np.arange(2), 2), "t": np.tile(np.arange(2), 2)})
+        frame = pd.concat([one, one + 2], ignore_index=True)
+        frame["x0"], frame["x1"], frame["x2"] = rng.normal(size=(3, 8))
+        frame["y"] = 2.0 * frame["x0"] - frame["x1"] + frame["u"]
+        np.testing.assert_allclose(twfe_covariate_beta(frame, "y", ["x0", "x1"], "u", "t"), [2.0, -1.0], atol=1e-9)
+        with pytest.raises(MlsynthEstimationError, match="2 degree"):
+            twfe_covariate_beta(frame, "y", ["x0", "x1", "x2"], "u", "t")
+
+    def test_a_category_seen_only_on_rows_outside_the_fit(self):
+        """Its indicator has no slope: the fit never saw it, and the adjustment needs one for every column."""
+        from mlsynth.utils.covariate_adjustment import adjust_outcome_for_covariates
+        frame = _panel(noise=0.3)
+        other = np.random.default_rng(21).choice(["none", "flyer"], size=len(frame))
+        frame["promo"] = np.where(frame["treat"] == 1, "launch", other)
+        kw = _kw(frame)
+        kw["covariates"] = ["x0", "promo"]
+        with pytest.raises(MlsynthEstimationError, match="categorical level"):
+            adjust_outcome_for_covariates(frame, **kw)
 
     def test_a_mask_of_the_wrong_length(self):
         from mlsynth.utils.covariate_adjustment import adjust_outcome_for_covariates
@@ -387,3 +453,479 @@ def test_the_within_transform_is_a_projection(seed, n, T, n_treated, n_post):
     np.testing.assert_allclose(_absorb(once, u, t, n, T), once, rtol=0, atol=1e-9)
     assert np.max(np.abs(np.bincount(u, weights=once, minlength=n))) < 1e-8
     assert np.max(np.abs(np.bincount(t, weights=once, minlength=T))) < 1e-8
+
+
+# --------------------------------------------------------------------------- a covariate with no slope to fit
+def _block_panel(seed=0, n=12, T=20, n_treated=3, n_post=5):
+    """Untreated rows of a panel whose treated units lose their last periods."""
+    rng = np.random.default_rng(seed)
+    u, t = np.repeat(np.arange(n), T), np.tile(np.arange(T), n)
+    keep = ~((u < n_treated) & (t >= T - n_post))
+    u, t = u[keep], t[keep]
+    a, g = rng.normal(size=n), rng.normal(size=T)
+    frame = pd.DataFrame({"u": u, "t": t})
+    frame["x0"] = 20.0 + 2.0 * a[u] + g[t] + rng.normal(size=len(u))
+    frame["y"] = 4.0 * a[u] - 2.0 * g[t] + 1.5 * frame["x0"] + 0.3 * rng.normal(size=len(u))
+    frame.attrs["a"], frame.attrs["g"] = a, g
+    return frame
+
+
+def _fe_part(frame, by, level=20.0, size=1.0):
+    a, g = frame.attrs["a"], frame.attrs["g"]
+    u, t = frame["u"].to_numpy(), frame["t"].to_numpy()
+    part = {"unit": 7.0 * a[u], "period": 4.0 * g[t], "both": 7.0 * a[u] + 4.0 * g[t],
+            "constant": np.zeros(len(u))}[by]
+    return level + size * part
+
+
+#: Levels and sizes of an absorbed covariate. The stored values round at one part in 4.5e15 of the
+#: level, and that rounding is variation the effects do not explain, so the pairs keep the level
+#: within about 1e6 times the size.
+_UNITS = [(0.0, 1e-6), (0.0, 1.0), (0.0, 1e6), (20.0, 1e-6), (20.0, 1.0), (1e6, 1.0), (1e6, 1e6),
+          (1e9, 1e3), (1e9, 1e6)]
+
+
+class TestACovariateWithNoSlopeToFit:
+    """A covariate the unit and period effects explain entirely has no slope.
+
+    Least squares on its within-transformed column, which is rounding error,
+    returned a finite number of any size: 3.0e11, 6.9e11, -8.6e10 and -2.3e11 on
+    four seeds of the 12-unit, 20-period panel below.
+    """
+
+    @pytest.mark.parametrize("by", ["unit", "period", "both", "constant"])
+    @pytest.mark.parametrize("seed", [0, 1, 2, 3])
+    def test_it_raises_and_names_the_covariate(self, by, seed):
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        frame = _block_panel(seed)
+        frame["weather"] = _fe_part(frame, by)
+        with pytest.raises(MlsynthEstimationError, match="weather") as caught:
+            twfe_covariate_beta(frame, "y", ["weather"], "u", "t")
+        assert "unit and time effects" in str(caught.value)
+        assert "collinear" not in str(caught.value)
+
+    @pytest.mark.parametrize("value", [0.1, 7.0, 1e9 + 0.3])
+    def test_a_constant_but_for_the_last_digit_of_one_entry_is_a_constant(self, value):
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        frame = _block_panel()
+        frame["flat"] = value
+        frame.loc[frame.index[17], "flat"] = np.nextafter(value, np.inf)
+        assert frame["flat"].nunique() == 2
+        with pytest.raises(MlsynthEstimationError, match="flat"):
+            twfe_covariate_beta(frame, "y", ["flat"], "u", "t")
+
+    def test_only_the_absorbed_covariate_is_named(self):
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        frame = _block_panel()
+        frame["latitude"] = _fe_part(frame, "unit")
+        with pytest.raises(MlsynthEstimationError) as caught:
+            twfe_covariate_beta(frame, "y", ["x0", "latitude"], "u", "t")
+        assert "'latitude'" in str(caught.value)
+        assert "'x0'" not in str(caught.value)
+
+    def test_the_real_covariate_is_fitted_once_the_absorbed_one_is_dropped(self):
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        frame = _block_panel()
+        got = twfe_covariate_beta(frame, "y", ["x0"], "u", "t")
+        assert abs(got[0] - 1.5) < 0.1
+
+    @pytest.mark.parametrize("level,size", _UNITS)
+    def test_the_rule_has_no_units(self, level, size):
+        """The same covariate in other units, or measured from another origin, is as absorbed."""
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        frame = _block_panel()
+        frame["weather"] = _fe_part(frame, "both", level=level, size=size)
+        with pytest.raises(MlsynthEstimationError, match="weather"):
+            twfe_covariate_beta(frame, "y", ["weather"], "u", "t")
+
+    @pytest.mark.parametrize("size", [1e-9, 1e-3, 1.0, 1e6])
+    def test_a_small_covariate_with_its_own_variation_is_fitted(self, size):
+        """Small in its units is not absorbed: the slope scales, the fitted part does not."""
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        frame = _block_panel()
+        base = twfe_covariate_beta(frame, "y", ["x0"], "u", "t")
+        scaled = twfe_covariate_beta(frame.assign(x0=size * frame["x0"]), "y", ["x0"], "u", "t")
+        np.testing.assert_allclose(scaled * size, base, rtol=1e-7)
+
+    @pytest.mark.parametrize("share", [1e-2, 1e-4, 1e-6])
+    def test_a_covariate_the_effects_nearly_explain_is_still_fitted(self, share):
+        """Variation of its own a millionth the size of the explained part still gives the slope."""
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        frame = _block_panel()
+        own = np.random.default_rng(11).normal(size=len(frame))
+        frame["x"] = _fe_part(frame, "both") + share * own
+        frame["y"] = frame.attrs["a"][frame["u"]] + 3.0 * own
+        got = twfe_covariate_beta(frame, "y", ["x"], "u", "t")
+        np.testing.assert_allclose(got, [3.0 / share], rtol=1e-6)
+
+    def test_a_copy_of_an_earlier_covariate_is_named_as_collinear(self):
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        frame = _block_panel()
+        frame["x1"] = 2.0 * frame["x0"] + _fe_part(frame, "both")
+        with pytest.raises(MlsynthEstimationError) as caught:
+            twfe_covariate_beta(frame, "y", ["x0", "x1"], "u", "t")
+        assert "'x1'" in str(caught.value) and "'x0'" not in str(caught.value)
+        assert "collinear" in str(caught.value) and "explained entirely" not in str(caught.value)
+
+    def test_a_combination_of_two_earlier_covariates_is_named(self):
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        frame = _block_panel()
+        frame["x1"] = np.random.default_rng(3).normal(size=len(frame))
+        frame["x2"] = frame["x0"] - 3.0 * frame["x1"] + _fe_part(frame, "unit")
+        with pytest.raises(MlsynthEstimationError, match="'x2'") as caught:
+            twfe_covariate_beta(frame, "y", ["x0", "x1", "x2"], "u", "t")
+        assert "collinear" in str(caught.value)
+
+    def test_a_level_of_a_category_only_one_unit_has_is_named_by_its_column(self):
+        from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+        frame = _block_panel()
+        frame["region"] = np.where(frame["u"] < 6, "north", "south")
+        with pytest.raises(MlsynthEstimationError, match="region_south"):
+            twfe_covariate_beta(frame, "y", ["x0", "region"], "u", "t")
+
+    def test_the_adjustment_reports_it_too(self):
+        from mlsynth.utils.covariate_adjustment import adjust_outcome_for_covariates
+        frame = _panel(noise=0.3)
+        frame["altitude"] = 100.0 + 3.0 * frame["u"]
+        kw = _kw(frame)
+        kw["covariates"] = ["x0", "altitude"]
+        with pytest.raises(MlsynthEstimationError, match="altitude"):
+            adjust_outcome_for_covariates(frame, **kw)
+
+    def test_a_full_rank_fit_is_the_least_squares_solution_of_the_within_columns(self):
+        """The check reads the fit and does not change it."""
+        from mlsynth.utils.covariate_adjustment import _absorb, _design_matrix, twfe_covariate_beta
+        frame = _block_panel()
+        frame["x1"] = np.random.default_rng(3).normal(size=len(frame))
+        u, t = frame["u"].to_numpy(), frame["t"].to_numpy()
+        Xw = _absorb(_design_matrix(frame, ["x0", "x1"]), u, t, 12, 20)
+        yw = _absorb(frame["y"].to_numpy(), u, t, 12, 20)
+        want = np.linalg.lstsq(Xw, yw, rcond=None)[0]
+        np.testing.assert_array_equal(twfe_covariate_beta(frame, "y", ["x0", "x1"], "u", "t"), want)
+
+
+class TestTheUnexplainedShare:
+    """``_unexplained_share`` is the number the rule reads: sqrt(1 - R^2) of each column."""
+
+    def _within(self, frame, cols):
+        from mlsynth.utils.covariate_adjustment import _absorb, _design_matrix
+        X = _design_matrix(frame, cols)
+        return X, _absorb(X, frame["u"].to_numpy(), frame["t"].to_numpy(), 12, 20)
+
+    def test_a_lone_covariate_keeps_its_within_share(self):
+        from mlsynth.utils.covariate_adjustment import _unexplained_share
+        frame = _block_panel()
+        X, Xw = self._within(frame, ["x0"])
+        got = _unexplained_share(X, Xw)
+        centred = X[:, 0] - X[:, 0].mean()
+        np.testing.assert_allclose(got, [np.linalg.norm(Xw[:, 0]) / np.linalg.norm(centred)], rtol=1e-12)
+        assert 0.0 < got[0] < 1.0
+
+    def test_a_later_covariate_is_measured_net_of_the_earlier_ones(self):
+        from mlsynth.utils.covariate_adjustment import _unexplained_share
+        frame = _block_panel()
+        frame["x1"] = 0.9 * frame["x0"] + 0.1 * np.random.default_rng(3).normal(size=len(frame))
+        X, Xw = self._within(frame, ["x0", "x1"])
+        both = _unexplained_share(X, Xw)
+        alone = _unexplained_share(X[:, 1:], Xw[:, 1:])
+        assert both[1] < 0.5 * alone[0]
+        np.testing.assert_allclose(both[0], _unexplained_share(X[:, :1], Xw[:, :1])[0], rtol=1e-12)
+
+    def test_a_constant_column_has_share_zero(self):
+        from mlsynth.utils.covariate_adjustment import _unexplained_share
+        X = np.full((30, 1), 7.0)
+        np.testing.assert_array_equal(_unexplained_share(X, np.zeros((30, 1))), [0.0])
+
+    def test_no_columns(self):
+        from mlsynth.utils.covariate_adjustment import _unexplained_share
+        assert _unexplained_share(np.zeros((5, 0)), np.zeros((5, 0))).shape == (0,)
+
+    @pytest.mark.parametrize("level", [0, 10 ** 6, 10 ** 9])
+    @pytest.mark.parametrize("seed", [0, 1, 2])
+    def test_it_agrees_with_exact_rational_arithmetic(self, level, seed):
+        """On integer panels with a large level, a large shared part and a small part of the covariate's own.
+
+        The exact share is found in rational arithmetic: the residual of the
+        covariate on the unit and period indicators, by Gaussian elimination
+        over fractions, with its squared norm over the centred squared norm.
+        """
+        from fractions import Fraction
+        from mlsynth.utils.covariate_adjustment import _absorb, _unexplained_share
+        rng = np.random.default_rng(seed)
+        n, T = 4, 5
+        u_all, t_all = np.repeat(np.arange(n), T), np.tile(np.arange(T), n)
+        keep = ~((u_all < 1) & (t_all >= T - 2))
+        u, t = u_all[keep], t_all[keep]
+        shared = 1000 * rng.integers(-9, 10, size=n)[u] + 1000 * rng.integers(-9, 10, size=T)[t]
+        own = rng.integers(-3, 4, size=len(u))
+        x = (level + shared + own).astype(object)
+        D = [[Fraction(int(u[r] == i)) for i in range(n)] + [Fraction(int(t[r] == j)) for j in range(1, T)]
+             for r in range(len(u))]
+        resid = _exact_residual(D, [Fraction(int(v)) for v in x])
+        mean = sum(Fraction(int(v)) for v in x) / len(x)
+        centred = sum((Fraction(int(v)) - mean) ** 2 for v in x)
+        exact = float(sum(r * r for r in resid) / centred) ** 0.5
+        xf = np.array([float(v) for v in x])[:, None]
+        got = _unexplained_share(xf, _absorb(xf, u, t, n, T))[0]
+        assert exact > 0.0
+        np.testing.assert_allclose(got, exact, rtol=1e-6)
+
+
+def _exact_residual(D, x):
+    """Residual of ``x`` on the columns of ``D`` in rational arithmetic (normal equations, exact)."""
+    k = len(D[0])
+    A = [[sum(row[i] * row[j] for row in D) for j in range(k)] + [sum(row[i] * v for row, v in zip(D, x))]
+         for i in range(k)]
+    for c in range(k):
+        pivot = next(r for r in range(c, k) if A[r][c] != 0)
+        A[c], A[pivot] = A[pivot], A[c]
+        A[c] = [v / A[c][c] for v in A[c]]
+        for r in range(k):
+            if r != c and A[r][c] != 0:
+                A[r] = [a - A[r][c] * b for a, b in zip(A[r], A[c])]
+    coef = [A[i][k] for i in range(k)]
+    return [v - sum(c * d for c, d in zip(coef, row)) for row, v in zip(D, x)]
+
+
+@settings(max_examples=60, deadline=None)
+@given(seed=_seeds, n=st.integers(3, 10), T=st.integers(4, 14), n_treated=st.integers(0, 2),
+       n_post=st.integers(1, 3), by=st.sampled_from(["unit", "period", "both", "constant"]),
+       units=st.sampled_from(_UNITS))
+def test_any_covariate_the_effects_explain_raises(seed, n, T, n_treated, n_post, by, units):
+    from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+    level, size = units
+    frame = _block_panel(seed, n=n, T=T, n_treated=n_treated, n_post=n_post)
+    frame["weather"] = _fe_part(frame, by, level=level, size=size)
+    spare = len(frame) - (frame["u"].nunique() + frame["t"].nunique() - 1)
+    with pytest.raises(MlsynthEstimationError, match="weather" if spare else "0 degree"):
+        twfe_covariate_beta(frame, "y", ["weather"], "u", "t")
+
+
+@settings(max_examples=60, deadline=None)
+@given(seed=_seeds, n=st.integers(3, 10), T=st.integers(4, 14), n_treated=st.integers(0, 2),
+       n_post=st.integers(1, 3), level=st.sampled_from([0.0, 3.0, 1e5]),
+       share=st.sampled_from([1.0, 1e-2, 1e-4]))
+def test_any_covariate_with_variation_of_its_own_is_fitted(seed, n, T, n_treated, n_post, level, share):
+    from mlsynth.utils.covariate_adjustment import twfe_covariate_beta
+    frame = _block_panel(seed, n=n, T=T, n_treated=n_treated, n_post=n_post)
+    own = np.random.default_rng(seed + 5).normal(size=len(frame))
+    frame["x"] = _fe_part(frame, "both", level=level) + share * own
+    frame["y"] = 2.0 * frame.attrs["a"][frame["u"]] + 3.0 * own
+    if len(frame) - (frame["u"].nunique() + frame["t"].nunique() - 1) < 1:
+        with pytest.raises(MlsynthEstimationError, match="0 degree"):
+            twfe_covariate_beta(frame, "y", ["x"], "u", "t")
+        return
+    got = twfe_covariate_beta(frame, "y", ["x"], "u", "t")
+    np.testing.assert_allclose(got, [3.0 / share], rtol=1e-4)
+
+
+# --------------------------------------------------------------------------- the within transform, solved
+def _codes(seed, n, T, pattern):
+    """Unit and period codes of the rows a panel keeps, under one of three patterns of missing rows."""
+    rng = np.random.default_rng(seed)
+    u, t = np.repeat(np.arange(n), T), np.tile(np.arange(T), n)
+    if pattern == "balanced":
+        keep = np.ones(n * T, bool)
+    elif pattern == "block":
+        keep = ~((u < max(1, n // 4)) & (t >= T - max(1, T // 4)))
+    elif pattern == "stair":
+        keep = ~((u < max(1, n // 3)) & (t >= T - 1 - (u % max(2, T // 4))))
+    else:
+        keep = rng.random(n * T) > 0.35
+        keep[np.arange(n) * T] = True
+        keep[np.arange(T)] = True
+    return u[keep], t[keep]
+
+
+def _sweeps(x, u, t, count):
+    """Alternating projections, run ``count`` times: the iteration the direct solve replaced."""
+    out = np.array(x, dtype=float)
+    cu, ct = np.bincount(u).astype(float), np.bincount(t).astype(float)
+    for _ in range(count):
+        out = out - (np.bincount(u, weights=out) / cu)[u]
+        out = out - (np.bincount(t, weights=out) / ct)[t]
+    return out
+
+
+_PATTERNS = ["balanced", "block", "stair", "holes"]
+
+
+class TestTheWithinTransformIsSolved:
+    """The residual on the unit and period indicators is a linear solve, so it is solved.
+
+    The iteration it replaced stopped when no entry moved by 1e-12, in the
+    data's own units: at a scale of 1e-6 it stopped with one part in a million
+    of an absorbed covariate left, and at 1e5 and above it never met the rule
+    and ran its 200 sweeps on a balanced panel.
+    """
+
+    @pytest.mark.parametrize("pattern", _PATTERNS)
+    @pytest.mark.parametrize("seed", [0, 1, 2])
+    def test_it_is_the_limit_of_the_alternating_projections(self, pattern, seed):
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u, t = _codes(seed, 9, 12, pattern)
+        x = np.random.default_rng(seed + 50).normal(size=len(u))
+        np.testing.assert_allclose(_absorb(x, u, t, 9, 12), _sweeps(x, u, t, 4000), rtol=0, atol=1e-12)
+
+    @pytest.mark.parametrize("pattern", _PATTERNS)
+    @pytest.mark.parametrize("scale", [1e-9, 1e-6, 1e5, 1e9])
+    def test_the_answer_does_not_depend_on_the_units(self, pattern, scale):
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u, t = _codes(4, 9, 12, pattern)
+        x = np.random.default_rng(54).normal(size=len(u))
+        np.testing.assert_allclose(_absorb(scale * x, u, t, 9, 12), scale * _absorb(x, u, t, 9, 12),
+                                   rtol=0, atol=1e-13 * scale)
+
+    @pytest.mark.parametrize("pattern", _PATTERNS)
+    @pytest.mark.parametrize("level", [10 ** 6, 10 ** 9, 10 ** 12])
+    def test_a_large_level_costs_no_digits(self, pattern, level):
+        """Integers, so that the level is added without rounding: the level is a constant the effects absorb."""
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u, t = _codes(5, 9, 12, pattern)
+        x = np.random.default_rng(55).integers(-50, 51, size=len(u)).astype(float)
+        np.testing.assert_allclose(_absorb(level + x, u, t, 9, 12), _absorb(x, u, t, 9, 12), rtol=0, atol=1e-11)
+
+    @pytest.mark.parametrize("pattern", _PATTERNS)
+    def test_what_the_effects_explain_leaves_nothing(self, pattern):
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u, t = _codes(6, 9, 12, pattern)
+        rng = np.random.default_rng(56)
+        x = 1e6 + 300.0 * rng.normal(size=9)[u] + 40.0 * rng.normal(size=12)[t]
+        assert np.max(np.abs(_absorb(x, u, t, 9, 12))) < 1e-9
+
+    @pytest.mark.parametrize("pattern", ["block", "stair", "holes"])
+    @pytest.mark.parametrize("level", [0, 10 ** 6, 10 ** 9])
+    def test_it_agrees_with_exact_rational_arithmetic(self, pattern, level):
+        from fractions import Fraction
+        from mlsynth.utils.covariate_adjustment import _absorb
+        n, T = 4, 5
+        u, t = _codes(7, n, T, pattern)
+        rng = np.random.default_rng(57)
+        x = level + 1000 * rng.integers(-9, 10, size=n)[u] + rng.integers(-30, 31, size=len(u))
+        present_u, present_t = sorted(set(u)), sorted(set(t))
+        D = [[Fraction(int(u[r] == i)) for i in present_u] + [Fraction(int(t[r] == j)) for j in present_t[1:]]
+             for r in range(len(u))]
+        exact = np.array([float(v) for v in _exact_residual(D, [Fraction(int(v)) for v in x])])
+        assert np.max(np.abs(exact)) > 1.0
+        np.testing.assert_allclose(_absorb(x.astype(float), u, t, n, T), exact, rtol=0, atol=1e-11)
+
+    @pytest.mark.parametrize("seed", [0, 1, 2])
+    def test_the_closed_form_of_a_balanced_panel_is_the_general_solve(self, seed):
+        """On a balanced panel the two projections commute, so two centrings solve it; the solve agrees."""
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u, t = _codes(seed, 9, 12, "balanced")
+        x = 1e4 + np.random.default_rng(seed + 60).normal(size=len(u))
+        closed = _absorb(x, u, t, 9, 12)
+        solved = _absorb(x, u, t, 9, 12, closed_form=False)
+        np.testing.assert_allclose(closed, solved, rtol=0, atol=1e-12)
+        grid = x.reshape(9, 12)
+        want = grid - grid.mean(1, keepdims=True) - grid.mean(0, keepdims=True) + grid.mean()
+        np.testing.assert_allclose(closed, want.ravel(), rtol=0, atol=1e-10)
+
+    def test_more_periods_than_units_and_the_reverse(self):
+        from mlsynth.utils.covariate_adjustment import _absorb
+        for n, T in ((4, 15), (15, 4)):
+            u, t = _codes(8, n, T, "holes")
+            x = np.random.default_rng(58).normal(size=len(u))
+            np.testing.assert_allclose(_absorb(x, u, t, n, T), _sweeps(x, u, t, 4000), rtol=0, atol=1e-12)
+
+    def test_two_panels_that_share_nothing_are_solved_apart(self):
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u1, t1 = _codes(9, 5, 6, "holes")
+        u2, t2 = _codes(10, 4, 7, "block")
+        rng = np.random.default_rng(59)
+        x1, x2 = rng.normal(size=len(u1)), 1e3 + rng.normal(size=len(u2))
+        u, t = np.concatenate([u1, u2 + 5]), np.concatenate([t1, t2 + 6])
+        got = _absorb(np.concatenate([x1, x2]), u, t, 9, 13)
+        np.testing.assert_allclose(got[:len(u1)], _absorb(x1, u1, t1, 5, 6), rtol=0, atol=1e-12)
+        np.testing.assert_allclose(got[len(u1):], _absorb(x2, u2, t2, 4, 7), rtol=0, atol=1e-12)
+
+    def test_a_cell_observed_twice(self):
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u, t = _codes(11, 6, 7, "block")
+        u, t = np.concatenate([u, u[:9]]), np.concatenate([t, t[:9]])
+        x = np.random.default_rng(61).normal(size=len(u))
+        np.testing.assert_allclose(_absorb(x, u, t, 6, 7), _sweeps(x, u, t, 4000), rtol=0, atol=1e-12)
+
+    def test_a_full_panel_with_a_few_cells_twice_is_not_taken_for_a_balanced_one(self):
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u, t = _codes(16, 6, 7, "balanced")
+        u, t = np.concatenate([u, u[[0, 9, 20, 33, 41]]]), np.concatenate([t, t[[0, 9, 20, 33, 41]]])
+        x = np.random.default_rng(66).normal(size=len(u))
+        np.testing.assert_allclose(_absorb(x, u, t, 6, 7), _sweeps(x, u, t, 4000), rtol=0, atol=1e-12)
+
+    def test_large_effects_cost_no_digits_on_a_chain_of_periods(self):
+        """Units ``2j`` and ``2j + 1`` are seen in periods ``j`` and ``j + 1`` only: the periods form a chain.
+
+        The system's condition number grows with the square of the chain's
+        length, in the hundreds here, and one solve leaves that many rounding
+        units of the effects in the residual. Integers, with two rows to a
+        unit, so that the first centring is exact and the second solve is the
+        only thing between the first one's rounding and the answer.
+        """
+        from mlsynth.utils.covariate_adjustment import _absorb
+        links = 30
+        u = np.repeat(np.arange(2 * links), 2)
+        t = u // 2 + np.tile([0, 1], 2 * links)
+        rng = np.random.default_rng(67)
+        small = rng.integers(-50, 51, size=len(u)).astype(float)
+        effects = (2.0 ** 40 * rng.integers(-9, 10, size=2 * links))[u] \
+            + (2.0 ** 40 * rng.integers(-9, 10, size=links + 1))[t]
+        want = _absorb(small, u, t, 2 * links, links + 1)
+        assert np.max(np.abs(want)) > 1.0
+        np.testing.assert_allclose(want, _sweeps(small, u, t, 20000), rtol=0, atol=1e-9)
+        np.testing.assert_allclose(_absorb(effects + small, u, t, 2 * links, links + 1), want, rtol=0, atol=1e-9)
+
+    def test_a_balanced_panel_with_every_cell_twice_is_not_taken_for_one_with_missing_cells(self):
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u, t = _codes(12, 4, 6, "balanced")
+        u, t = np.concatenate([u[:12], u[:12]]), np.concatenate([t[:12], t[:12]])
+        x = np.random.default_rng(62).normal(size=len(u))
+        np.testing.assert_allclose(_absorb(x, u, t, 4, 6), _sweeps(x, u, t, 4000), rtol=0, atol=1e-12)
+
+    def test_codes_with_gaps(self):
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u, t = _codes(13, 5, 6, "block")
+        x = np.random.default_rng(63).normal(size=len(u))
+        np.testing.assert_allclose(_absorb(x, 3 * u + 2, 5 * t + 1, 20, 40), _absorb(x, u, t, 5, 6), rtol=0, atol=1e-13)
+
+    @pytest.mark.parametrize("shape", [(1, 6), (6, 1), (1, 1)])
+    def test_one_unit_or_one_period_leaves_nothing(self, shape):
+        from mlsynth.utils.covariate_adjustment import _absorb
+        n, T = shape
+        u, t = _codes(14, n, T, "balanced")
+        x = 5.0 + np.random.default_rng(64).normal(size=len(u))
+        assert np.max(np.abs(_absorb(x, u, t, n, T))) < 1e-13
+
+    def test_no_rows(self):
+        from mlsynth.utils.covariate_adjustment import _absorb
+        empty = np.zeros(0, dtype=int)
+        assert _absorb(np.zeros(0), empty, empty, 0, 0).shape == (0,)
+        assert _absorb(np.zeros((0, 3)), empty, empty, 0, 0).shape == (0, 3)
+
+    def test_a_matrix_column_is_the_vector_answer_exactly(self):
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u, t = _codes(15, 7, 9, "holes")
+        X = np.random.default_rng(65).normal(size=(len(u), 3)) * np.array([1e-6, 1.0, 1e7])
+        got = _absorb(X, u, t, 7, 9)
+        for j in range(3):
+            np.testing.assert_array_equal(got[:, j], _absorb(X[:, j], u, t, 7, 9))
+
+
+@settings(max_examples=80, deadline=None)
+@given(seed=_seeds, n=st.integers(1, 9), T=st.integers(1, 11), pattern=st.sampled_from(_PATTERNS),
+       scale=st.sampled_from([1e-8, 1.0, 1e8]), level=st.sampled_from([0.0, 1e6]))
+def test_the_within_transform_is_the_residual_on_the_indicators(seed, n, T, pattern, scale, level):
+    """Three facts that define it: no unit sum, no period sum, and what it removed is a unit part plus a period part."""
+    from mlsynth.utils.covariate_adjustment import _absorb
+    u, t = _codes(seed, n, T, pattern)
+    x = scale * (level + np.random.default_rng(seed + 70).normal(size=len(u)))
+    out = _absorb(x, u, t, n, T)
+    assert out.shape == x.shape
+    if not len(u):
+        return
+    tol = 1e-9 * scale * max(1.0, level)
+    assert np.max(np.abs(np.bincount(u, weights=out))) <= tol * len(u)
+    assert np.max(np.abs(np.bincount(t, weights=out))) <= tol * len(u)
+    np.testing.assert_allclose(_absorb(out, u, t, n, T), out, rtol=0, atol=tol)
+    np.testing.assert_allclose(_absorb(x - out, u, t, n, T), 0.0, rtol=0, atol=tol)

@@ -14,8 +14,6 @@ import numpy as np
 
 from ...exceptions import MlsynthDataError
 from ..covariate_adjustment import (  # noqa: F401  (re-exported)
-    _DEMEAN_MAX_ITER,
-    _DEMEAN_TOL,
     _absorb,
     _design_matrix,
     adjust_outcome_for_covariates,
