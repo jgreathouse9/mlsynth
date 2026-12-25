@@ -286,6 +286,19 @@ now returns and the back-compat guarantee.
   `mlsynth.utils.fscm_helpers.bilevel` is a different package and is unchanged.
 
 ### Fixed
+- PANGEO's percents on an outcome whose level is negative (a net margin, a
+  change on the year before). The design-based percent MDE was
+  `mde / baseline * 100` with the baseline's sign kept, so it was negative
+  there, and the automatic group size, which takes the smallest percent, took
+  the design with the largest MDE: on a 20-market panel moved to a level near
+  -1990, at `power_alpha=0.10`, the scores of sizes 1 and 2 were -0.039 and
+  -0.040 and size 2 was chosen. Under `q_selection="pareto_1se"` the fit
+  raised `max() iterable argument is empty`, the score's standard error being
+  a negative share of a negative score. The percent is now of the size of
+  the level, `mde / |baseline| * 100`, the form the time-based MDE had.
+  `att_pct` and its interval take the same form: on a negative level the
+  percent had the sign opposite to `att` and the interval's ends were in the
+  wrong order. Nothing changes on an outcome whose level is positive.
 - PANGEO's pair-level sign-flip test (`effects.randomization`) counts the
   observed assignment among its patterns past 14 pairs, where the patterns
   are drawn. It drew 20,000 patterns without it, so an estimate no drawn

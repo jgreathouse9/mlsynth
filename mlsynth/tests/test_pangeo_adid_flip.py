@@ -210,7 +210,10 @@ def test_the_level_estimate_reports_the_flip_test_and_keeps_the_time_series_se()
     assert est.ci_is_interval == out.is_interval and est.exact and est.n_perm == 2 ** 9
     ts = effects._adid(w @ A, w @ B, N_PRE, N_POST, True, True, 0.1)
     assert est.se == pytest.approx(ts["se"])
-    assert est.ci_lower_pct == pytest.approx(est.ci_lower / est.baseline * 100.0)
+    # A percent of the size of the level: this panel's level is near zero and its baseline negative, where the
+    # signed form gave a lower end above the upper one (test_pangeo_negative_level.py).
+    assert est.ci_lower_pct == pytest.approx(est.ci_lower / abs(est.baseline) * 100.0)
+    assert est.ci_lower_pct <= est.att_pct <= est.ci_upper_pct
 
 
 def test_many_pairs_draw_the_patterns_and_still_hold_the_estimate():

@@ -2143,7 +2143,10 @@ under-powered (an arm of five pairs or fewer cannot reject at
 effective sample size equal to the total pair count and routinely detects
 effects several points smaller than any one arm. Per-arm curves are stored
 in ``results.power.arms``. The MDE is reported in outcome units and as a
-percent of the treated baseline, by default at :math:`1-\beta=0.80` power
+percent of the size of the treated baseline,
+:math:`100\,\mathrm{MDE}/|\text{baseline}|`, which is positive on an outcome
+whose level is negative (a net margin, a change on the year before) and is
+the score the automatic size ranks designs by, by default at :math:`1-\beta=0.80` power
 for horizons :math:`X=2,\dots,12`; ``power_target``, ``power_alpha`` and
 ``power_post_periods`` configure this and ``compute_power=False`` skips it.
 
@@ -3304,7 +3307,7 @@ pair entering as :math:`(w_k d_k,\, w_k c_k)` (``results.effects.trimmed_lift``,
 it is the only Trimmed Match fit. The lift is ``nan`` when
 :math:`\sum_k w_k c_k` is zero, and reads as a percent only against a positive
 counterfactual. It differs from the ATT's ``att_pct``, the augmented
-difference-in-differences effect as a percent of that model's counterfactual,
+difference-in-differences effect as a percent of the size of that model's counterfactual,
 which a model fitted on the pre-period predicts. No source read gives the lift's test; the argument is the one above
 (PANGEO_ROADMAP.md, phase 6b).
 

@@ -219,7 +219,8 @@ class MDEPoint:
         the level's test cannot reject (``PowerCurve.power_model`` is
         ``"undetectable"``).
     mde_pct : float
-        MDE as a percentage of the baseline outcome level.
+        MDE as a percentage of the size of the baseline outcome level, ``100 mde_absolute / |baseline|``: not
+        negative on an outcome whose level is.
     se : float
         Standard error of the ``X``-period ATT under the design.
     mde_iroas : float
@@ -298,7 +299,7 @@ class PowerCurve:
     level : str
         ``"program"`` or an arm label.
     baseline : float
-        Treated-group baseline outcome level used to express ``mde_pct``.
+        Treated-group baseline outcome level; ``mde_pct`` is a percent of its size.
     n_treated : int
         Number of treated geos contributing.
     n_pairs : int
@@ -462,7 +463,7 @@ class PangeoPower:
                   None)
         if pt is None or not pt.se > 0:
             return float("nan")
-        effect_abs = abs(effect_pct) / 100.0 * curve.baseline
+        effect_abs = abs(effect_pct) / 100.0 * abs(curve.baseline)     # a percent of the level's size (_percent)
         return _flip_power(effect_abs, curve.n_pairs, self.alpha, pt.pair_sd, pt.se)
 
 
@@ -647,8 +648,17 @@ def _outcome_mde(w: np.ndarray, sigma2: np.ndarray, pre_factor: np.ndarray, post
 
 
 def _percent(mde_abs: float, baseline: float) -> float:
-    """An absolute MDE as a percent of the baseline; ``nan`` at a zero baseline."""
-    return (mde_abs / baseline * 100.0) if abs(baseline) > 1e-12 else float("nan")
+    """An absolute MDE as a percent of the size of the baseline level, ``100 mde / |baseline|``; ``nan`` at a zero
+    baseline.
+
+    An MDE is a magnitude and so is its percent, whatever the sign of the outcome's level (a net margin or a change
+    on the year before sits below zero). Every rule that ranks designs by the percent reads a smaller one as a more
+    sensitive design (``pipeline._select_row``). Divided by the signed level, the percent was negative on such an
+    outcome and the ranking ran backwards: the automatic size took the design with the largest MDE, and the
+    one-standard-error rule, whose error is a share of the score, found no design within it of the best. The
+    time-based MDE takes the same form (``time_based.time_based_mde``).
+    """
+    return (mde_abs / abs(baseline) * 100.0) if abs(baseline) > 1e-12 else float("nan")
 
 
 def _check_level(alpha: float, power_target: float) -> None:
