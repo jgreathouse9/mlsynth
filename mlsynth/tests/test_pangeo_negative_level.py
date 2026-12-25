@@ -133,7 +133,11 @@ def test_negating_the_outcome_changes_no_choice_and_no_mde(rule):
     pos, neg = _fit(20, 1.0, 0.0, 0, **kw), _fit(20, -1.0, 0.0, 0, **kw)
     assert pos.metadata["max_supergeo_size"] == neg.metadata["max_supergeo_size"]
     assert _halves(pos) == _halves(neg)
-    assert _scores(pos) == pytest.approx(_scores(neg), rel=1e-9, nan_ok=True)
+    assert [(q, pairs) for q, pairs, _, _ in _scores(pos)] == [(q, pairs) for q, pairs, _, _ in _scores(neg)]
+    for column in (2, 3):     # the score and its standard error, a missing one read as nan
+        a, b = (np.array([np.nan if row[column] is None else row[column] for row in _scores(res)], dtype=float)
+                for res in (pos, neg))
+        np.testing.assert_allclose(a, b, rtol=1e-9, equal_nan=True)
     assert pos.power.program.baseline == pytest.approx(-neg.power.program.baseline, rel=1e-12)
     for a, b in zip(pos.power.program.points, neg.power.program.points):
         assert a.mde_absolute == pytest.approx(b.mde_absolute, rel=1e-9)
