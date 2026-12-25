@@ -1312,7 +1312,8 @@ whose cost doubles they would cost as much as it. The step is taken when it is
 predicted to fit what is left of the budgets. Otherwise the round
 searches below the cutoff predicted to use 0.8 of what is left, or takes the
 next 1% step when that fits and is higher, or when no cutoff fits that share;
-and when less is left than the last round used, the rounds end with budget left.
+and when less is left than the last round used, no round is sized, since a round
+that starts its search again cannot finish on less than the one below it used.
 A step that fits can also be the last round the budgets hold. When it would
 leave too little for the round after it (the next step, or the round at the
 best design's cost when that is nearer) and for any cutoff fitted above it, the
@@ -1380,6 +1381,42 @@ as ``certify_scout``, with the same four values. The rounds and the two searches
 differ in the bound each node gets: a round is run to finish and takes 200 steps
 of the volume method a node, which leaves fewer nodes to visit, while the scout and the
 closing search take 50 and reach more nodes on the same work.
+
+When nothing is kept back for those two searches (the proof before the rounds
+had already searched below the best design's cost), the rounds have both limits
+whole, and they can end with part of them unspent: less is left than the last
+round used, so no further round can finish. One more round, the tail, then
+runs with all that is left. It looks for a design. A higher cutoff holds the
+optimum more often, and the round then covers less of its tree before the
+limits stop it: with a step costing :math:`g` times the one before, a round
+:math:`x` steps above the last cutoff is stopped after a share of its tree that
+falls as :math:`g^{-x}`. The tail searches :math:`2 / \ln g` of a step above
+the last cutoff, where the two rounds before predict :math:`e^2` times the last
+round's use: 0.8 of a step at :math:`g = 12`. The limits are expected to stop
+it, since a round that holds the optimum costs at least the round below it,
+and stopped it proves nothing; a design it finds is kept, and lies within that
+distance of the bound. It is counted in ``certify_rounds``.
+
+The distance is measured, not derived. On 18 simulated arms of 60 to 80 geos at
+:math:`Q=2`, each run at 11 work limits with the rounds started from a design
+the stages before them had not improved (198 runs), the tail ran in 59, and at
+1, 1.5, 2, 2.5 and 3 over :math:`\ln g` it found a design in 22, 28, 35, 30 and
+19 of them. In the third of the runs whose optimum was nearest the last cutoff
+the count did not depend on the distance up to 2.5 (11, 11, 12 and 11 of 19);
+in the third whose optimum was farthest, the cutoff at 1 was below it in 17 of
+the 21 (1, 7, 11 and 8 designs). A step multiplied the cost by 1.8 to 3.9 on these arms; at the growth of
+120 geos, 9 to 15 a step, the distance is carried over from them and not
+measured. At :math:`2 / \ln g` the limits stopped the tail in all 59 runs, and
+in 35, on 9 of the arms, it had found a design by then: the gap went from
+14.7% on average to 0.96% (0.01% to 2.7%). In the other 24 it found none and
+the gap stood. The bound was the same in every run. The runs where it ran
+spent 1.27 times the group visits in the rounds (1.11 to 1.86 times): the part
+of the limit the rounds had left, 20% of it on average. With a share kept back
+the scout and the closing search look for the design, and the tail does not
+run: put in the scout's place on 17 of the arms, at :math:`1 / \ln g`, it
+bettered the gap in 2 runs of 28 and worsened it in 1. On the two 120-geo
+panels above, at the default limits, a share is kept back and the tail does
+not run.
 
 A certified gap has two parts: how far the design sits above the optimum, and how
 far the bound sits below it. Before the rounds, POPMUSIC (partial optimisation
