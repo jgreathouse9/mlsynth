@@ -860,6 +860,9 @@ therefore reaches the optimum of :eq:`mip` in three steps
    (``mlsynth.utils.solvers.cover_simplex``): a round's pairs are added to the
    LP as it stands, its point stays feasible with the new pairs at zero, and
    the primal iteration continues from the basis the round before ended at.
+   Numba compiles the simplex the first time it runs, 12 to 14 s on one core
+   for the first design on an empty numba cache, and keeps the compiled code
+   on disk; a later process loads it in under a tenth of a second.
    An LP has more than one optimal set of duals when it is degenerate, and
    another solver stops at another of them; the bound below holds at each.
    For every design :math:`\mathbf{x}` and every pair :math:`H` in it,
