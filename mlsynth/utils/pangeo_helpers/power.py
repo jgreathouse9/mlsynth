@@ -591,19 +591,126 @@ def _variance_inflation(n: int, rho: float) -> float:
     return (1.0 + 2.0 * s) / n
 
 
+def _ar1_sums(r: np.ndarray) -> Tuple[float, float]:
+    """One residual series' lag-1 cross product and sum of squares; ``(0, 0)`` for fewer than two periods."""
+    r = np.asarray(r, dtype=float)
+    if r.size < 2:
+        return 0.0, 0.0
+    return float(r[:-1] @ r[1:]), float(r @ r)
+
+
+def _ar1_rho(num: float, den: float) -> float:
+    """The pooled lag-1 autocorrelation from the summed cross products and squares, kept within +-0.99; 0 when the
+    series carry no variance."""
+    if den <= 1e-12:
+        return 0.0
+    return float(np.clip(num / den, -0.99, 0.99))
+
+
 def _pooled_ar1_rho(residual_series: Sequence[np.ndarray]) -> float:
     """Pooled lag-1 autocorrelation across the pairs' gap residuals."""
     num = 0.0
     den = 0.0
     for r in residual_series:
-        r = np.asarray(r, dtype=float)
-        if r.size < 2:
-            continue
-        num += float(r[:-1] @ r[1:])
-        den += float(r @ r)
-    if den <= 1e-12:
-        return 0.0
-    return float(np.clip(num / den, -0.99, 0.99))
+        a, b = _ar1_sums(r)
+        num += a
+        den += b
+    return _ar1_rho(num, den)
+
+
+def _outcome_mde(w: np.ndarray, sigma2: np.ndarray, pre_factor: np.ndarray, post_factor: float, alpha: float,
+                 power_target: float) -> Tuple[float, float, float, np.ndarray]:
+    """One horizon's absolute MDE, standard error, multiplier and pair standard deviations.
+
+    Pair ``k``'s contrast has variance ``sigma2_k (post_factor + pre_factor_k)``: its one-period noise over the
+    post-period mean and the pre-period mean (:func:`_variance_inflation`). The level's standard error is
+    ``sqrt(sum_k w_k^2 var_k)`` over the weight shares ``w``, and the MDE is :func:`_flip_multiplier` standard
+    errors. The reported curve (:func:`_build_curve`) and the score before the coins (:func:`mde_before_coins`)
+    both read it here.
+    """
+    var_p = sigma2 * (post_factor + pre_factor)
+    var = float(np.sum(w ** 2 * var_p))
+    se = float(np.sqrt(var))
+    pair_sd = np.sqrt(var_p)
+    mult = _flip_multiplier(int(w.size), alpha, power_target, pair_sd, se)
+    return _times(mult, se), se, mult, pair_sd
+
+
+def _percent(mde_abs: float, baseline: float) -> float:
+    """An absolute MDE as a percent of the baseline; ``nan`` at a zero baseline."""
+    return (mde_abs / baseline * 100.0) if abs(baseline) > 1e-12 else float("nan")
+
+
+def _check_level(alpha: float, power_target: float) -> None:
+    for name, value in (("alpha", alpha), ("power_target", power_target)):
+        if not 0.0 < float(value) < 1.0:
+            raise MlsynthConfigError(f"PANGEO power: {name} must lie strictly between 0 and 1, not {value!r}.")
+
+
+def mde_before_coins(pairs: Sequence[Mapping[str, Any]], *, post_periods: Sequence[int], alpha: float,
+                     power_target: float) -> List[Tuple[float, float]]:
+    """A level's MDE at each horizon for a design before its coins are drawn: ``(mde_absolute, mde_pct)`` per
+    horizon, in the order of ``post_periods``.
+
+    The reported curve (:func:`compute_pangeo_power`) reads pair ``k``'s noise from the held-out residual of the
+    half its coin treats, fitted on the other half, and its baseline from that half's level. Under the augmented
+    DiD (treated regressed on control) the residual of half A on half B is not the residual of B on A, so the
+    reported MDE is a function of the coins. A design is chosen before its coins: the sign-flip test's size is
+    stated for a design fixed before them (``effects._adid_flip_inference``), and a choice that read the coins
+    would return a different design under another seed. The score here is the same computation at each pair's
+    noise averaged over its coin.
+
+    Derivation. Pair ``k``'s coin is fair and independent of the others (``pipeline._coin_flips``). Write
+    ``s_kA^2`` and ``s_kB^2`` for its one-period noise variance with half A treated and with half B treated. Given
+    the coins the level's variance is ``sum_k w_k^2 s_k^2 f_k``, with ``f_k`` the horizon's inflation and ``w``
+    fixed before the coins (:func:`_pair_weight`); its mean over the coins is that sum at
+    ``s_k^2 = (s_kA^2 + s_kB^2) / 2``, by linearity. The serial correlation is pooled over both orientations of
+    every pair, and the baseline is the mean of each pair's two halves' levels, the mean over the coin of the
+    treated half's level. The multiplier is :func:`_flip_multiplier` at the square roots of the averaged pair
+    variances: with seven or more pairs at ``alpha = 0.05`` it depends on the pair count alone, and at six it is
+    the same-sign form at those standard deviations.
+
+    Each of ``pairs`` is a mapping with ``resid`` (the pair's two held-out residual series, one per orientation),
+    ``weight`` (finite and positive), ``baseline`` (the two halves' pre-period levels, in the order of ``resid``)
+    and ``T0`` (pre-periods). The two orientations enter through sums of two terms, and a pair's two terms are
+    added to each other before they are added to the other pairs', so the result is the same floats whichever
+    orientation is listed first: a choice between designs with equal scores cannot turn on the coins. No pairs:
+    ``nan`` at every horizon.
+
+    Raises
+    ------
+    MlsynthConfigError
+        If ``alpha`` or ``power_target`` is not strictly between 0 and 1.
+    MlsynthDataError
+        If a pair's weight is not finite and positive.
+    """
+    _check_level(alpha, power_target)
+    post_periods = [int(X) for X in post_periods]
+    if not pairs:
+        return [(float("nan"), float("nan")) for _ in post_periods]
+    w = np.array([float(p["weight"]) for p in pairs], dtype=float)
+    if not np.all(np.isfinite(w) & (w > 0.0)):
+        raise MlsynthDataError(f"PANGEO power: a pair's weight must be finite and positive; got {w.tolist()!r}.")
+    w = w / w.sum()
+    sigma2 = np.empty(w.size)
+    baselines = np.empty(w.size)
+    num = den = 0.0
+    for k, p in enumerate(pairs):
+        first, second = (np.asarray(r, dtype=float) for r in p["resid"])
+        (n1, d1), (n2, d2) = _ar1_sums(first), _ar1_sums(second)
+        num += n1 + n2
+        den += d1 + d2
+        sigma2[k] = (float(first @ first) / max(first.size - 1, 1)
+                     + float(second @ second) / max(second.size - 1, 1)) / 2.0
+        baselines[k] = (float(p["baseline"][0]) + float(p["baseline"][1])) / 2.0
+    rho = _ar1_rho(num, den)
+    baseline = float(w @ baselines)
+    pre_factor = np.array([_variance_inflation(int(p["T0"]), rho) for p in pairs])
+    out = []
+    for X in post_periods:
+        mde_abs = _outcome_mde(w, sigma2, pre_factor, _variance_inflation(X, rho), alpha, power_target)[0]
+        out.append((float(mde_abs), float(_percent(mde_abs, baseline))))
+    return out
 
 
 def _build_curve(
@@ -635,14 +742,8 @@ def _build_curve(
     points: List[MDEPoint] = []
     for X in post_periods:
         post_factor = _variance_inflation(int(X), rho)
-        var_p = sigma2 * (post_factor + pre_factor)
-        var = float(np.sum(w ** 2 * var_p))
-        se = float(np.sqrt(var))
-        pair_sd = np.sqrt(var_p)
-        mult = _flip_multiplier(K, alpha, power_target, pair_sd, se)
-        mde_abs = _times(mult, se)
-        mde_pct = (mde_abs / baseline * 100.0) if abs(baseline) > 1e-12 \
-            else float("nan")
+        mde_abs, se, mult, pair_sd = _outcome_mde(w, sigma2, pre_factor, post_factor, alpha, power_target)
+        mde_pct = _percent(mde_abs, baseline)
         ratio_var_p = ratio_sigma2 * (_variance_inflation(int(X), ratio_rho) + ratio_pre_factor)
         ratio_se = float(np.sqrt(np.sum(w ** 2 * ratio_var_p)))
         ratio_mult = _flip_multiplier(K, alpha, power_target, np.sqrt(ratio_var_p) / spend_rel, ratio_se)
@@ -763,9 +864,7 @@ def compute_pangeo_power(
         If ``alpha`` or ``power_target`` is not strictly between 0 and 1, or
         ``budget`` is given and is not finite and positive.
     """
-    for name, value in (("alpha", alpha), ("power_target", power_target)):
-        if not 0.0 < float(value) < 1.0:
-            raise MlsynthConfigError(f"PANGEO power: {name} must lie strictly between 0 and 1, not {value!r}.")
+    _check_level(alpha, power_target)
     if post_periods is None:
         post_periods = list(range(2, 13))
     post_periods = [int(X) for X in post_periods]

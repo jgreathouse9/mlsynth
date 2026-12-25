@@ -256,17 +256,19 @@ def test_the_estimator_passes_its_seed_to_the_design():
     assert _labels(got) == _labels(want) and got.assignment_seed == 17
 
 
-def test_the_q_sweep_designs_use_the_seed():
-    """Unit: the diagnostic Q sweep of a fixed-Q fit (compute_q_sweep) designs each Q with the fit's seed, so its
-    row for the fitted Q reports the fitted design's own mean program MDE (the MDE depends on the labels through
-    the augmented DiD fit of treated on control)."""
-    from mlsynth.utils.pangeo_helpers.pipeline import _mean_program_mde
+def test_the_q_sweep_scores_a_design_before_its_coins():
+    """Unit: the reported MDE depends on the labels through the augmented DiD fit of treated on control, so it
+    differs between two seeds. The diagnostic Q sweep of a fixed-Q fit (compute_q_sweep) scores each Q's design
+    before its coins (pipeline._design_mde): its row for the fitted Q is the same under both seeds, and is that
+    score of the fitted design."""
+    from mlsynth.utils.pangeo_helpers.pipeline import _design_mde, _mean_program_mde
     Y = _panel(10, 12, T=16)
     _, res = _design(Y, seed=29, compute_power=True, compute_q_sweep=True)
-    row = next(r for r in res.metadata["q_sweep"] if r["q"] == 1)
-    assert row["mean_program_mde_pct"] == pytest.approx(_mean_program_mde(res), rel=1e-12)
-    _, other = _design(Y, seed=0, compute_power=True)
+    _, other = _design(Y, seed=0, compute_power=True, compute_q_sweep=True)
     assert _mean_program_mde(other) != pytest.approx(_mean_program_mde(res), rel=1e-12)
+    row = next(r for r in res.metadata["q_sweep"] if r["q"] == 1)
+    assert row["mean_program_mde_pct"] == _design_mde(res, None) == _design_mde(other, None)
+    assert other.metadata["q_sweep"] == res.metadata["q_sweep"]
 
 
 @pytest.mark.parametrize("solver, kw", [("solve_partition", {"mip_backend": "cvxpy"}),
