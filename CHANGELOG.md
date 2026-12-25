@@ -9,6 +9,20 @@ now returns and the back-compat guarantee.
 ## [Unreleased]
 
 ### Added
+- `adjust_covariates` on `PANGEOConfig`: time-varying columns the treatment
+  cannot move (realized weather). With `post_col`, their slopes are fitted on
+  the pre-period rows with market and period effects
+  (`covariate_adjustment.twfe_covariate_beta`), and each market's outcome
+  loses the slopes times its covariates' distance from the all-market mean of
+  the period, measured from the market's pre-period level, before any effect
+  is estimated. `adjust_mean_regressor` (default on) adds each covariate's
+  all-market mean to the augmented DiD as a regressor; with it on, the
+  augmented DiD equals the same regression on the outcome less the whole
+  `x'beta`. `results.effects.covariate_adjustment` carries the slopes, the
+  regressors kept and dropped, the share of post-period values outside the
+  pre-period range and what the adjustment took off each estimate. The design
+  does not read the covariates, and without the option every number is
+  unchanged.
 - `q_pair_search` on `PANGEOConfig`: with the group size chosen automatically
   (`max_supergeo_size=None`), each size is also designed at rising floors on
   its pair count, and `q_selection` chooses among all of those designs instead

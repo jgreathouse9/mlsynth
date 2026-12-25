@@ -63,7 +63,7 @@ pair weighted by its markets' total weight (a weight fixed before its coin); the
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import itertools
 from typing import Any, Dict, List, Optional
 
@@ -73,7 +73,8 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm, t as _t
 
-from ...exceptions import MlsynthConfigError, MlsynthDataError
+from ...exceptions import MlsynthConfigError, MlsynthDataError, MlsynthEstimationError
+from .covariate_effects import AdjustedOutcome, CovariateAdjustment
 from .parallelism import _wavg
 from .strata_effects import (NationalLift, StrataEffects, StrataLift, combine_strata, stratum_df,
                              stratum_std_error)
@@ -400,6 +401,9 @@ class PangeoEffects:
         ``{"program"|arm_label: TimeBasedInference}``, the test of no effect against the pairs' own movement over
         held-out runs as long as the experiment (:mod:`.time_based`), on the same contrast as ``randomization``. It can
         reject at any number of pairs, and assumes the experiment's periods are no noisier than the held-out ones.
+    covariate_adjustment : CovariateAdjustment or None
+        The slopes fitted and what was taken off, when the fit was given ``adjust_covariates``: every number above
+        is then read on the adjusted outcome (:mod:`.covariate_effects`). ``None`` without.
     """
 
     program: AttEstimate
@@ -417,6 +421,7 @@ class PangeoEffects:
     trimmed_lift: Dict[str, TrimmedMatchFit] = field(default_factory=dict)
     strata_lift: Optional[StrataLift] = None
     time_based: Dict[str, TimeBasedInference] = field(default_factory=dict)
+    covariate_adjustment: Optional[CovariateAdjustment] = None
 
     def summary(self) -> pd.DataFrame:
         """Tidy table of the program and per-arm ATT estimates."""
@@ -550,13 +555,16 @@ def adid_counterfactual(
 def _adid(
     YT: np.ndarray, YC: np.ndarray, n_pre: int, n_post: int,
     augment: bool, trend: bool, alpha: float,
+    extra: Optional[np.ndarray] = None,
 ) -> Dict[str, float]:
     """Li & Van den Bulte augmented-DiD ATT + prediction-variance CI.
 
     Regress the treated aggregate on a constant, the (optionally augmented)
     control aggregate and a (optional) linear trend over the pre-period;
     project the counterfactual onto the post-period; return the ATT, SE, CI
-    and p-value.
+    and p-value. ``extra``, ``(n_pre + n_post, q)``, holds further regressors,
+    the same whichever half is treated (:mod:`.covariate_effects`); they are
+    the last columns, so the control aggregate's coefficient keeps its place.
     """
     t = np.arange(n_pre + n_post, dtype=float)
     if augment:
@@ -568,6 +576,8 @@ def _adid(
     if trend:
         cols.append(t)
     X = np.column_stack(cols)
+    if extra is not None:
+        X = np.column_stack([X, np.asarray(extra, dtype=float)])
     k = X.shape[1]
 
     Xpre, ypre = X[:n_pre], y[:n_pre]
@@ -604,8 +614,11 @@ def _adid(
             "baseline": baseline, "counterfactual": cf}
 
 
-def _pair_records(arm_design, pos, Y_post, weights):
+def _pair_records(arm_design, pos, Y_post, weights, Y_pre=None):
     """Per-pair full-pre treated/control aggregates, post values and weight.
+
+    The pre-period paths are the design's own (``treatment_mean``, ``control_mean``); with ``Y_pre``, an outcome
+    matrix ``(N, T_pre)`` adjusted for covariates, they are rebuilt from it the way the design built them.
 
     A pair's weight is the total ``weights`` value of all its markets, both
     halves (its market count when ``weights`` is None). It is fixed before the
@@ -617,8 +630,10 @@ def _pair_records(arm_design, pos, Y_post, weights):
         t_idx = [pos[u] for u in p.treatment]
         c_idx = [pos[u] for u in p.control]
         recs.append({
-            "YT_pre": np.asarray(p.treatment_mean, dtype=float),
-            "YC_pre": np.asarray(p.control_mean, dtype=float),
+            "YT_pre": (np.asarray(p.treatment_mean, dtype=float) if Y_pre is None
+                       else _wavg(Y_pre, t_idx, weights)),
+            "YC_pre": (np.asarray(p.control_mean, dtype=float) if Y_pre is None
+                       else _wavg(Y_pre, c_idx, weights)),
             "YT_post": _wavg(Y_post, t_idx, weights),
             "YC_post": _wavg(Y_post, c_idx, weights),
             "weight": (float(weights[t_idx + c_idx].sum()) if weights is not None
@@ -648,26 +663,29 @@ def _patterns_with_identity(k: int, *, rng):
     return signs, exact
 
 
-def _design_matrix(YC: np.ndarray, n_total: int, augment: bool, trend: bool):
-    """Stack the ADID regressors ``[1, (y^C), (t)]`` for one or many series.
+def _design_matrix(YC: np.ndarray, n_total: int, augment: bool, trend: bool, extra: Optional[np.ndarray] = None):
+    """Stack the ADID regressors ``[1, (y^C), (t), (extra)]`` for one or many series.
 
     ``YC`` is ``(n_total,)`` for a single series or ``(P, n_total)`` for a
     batch; returns ``X`` of shape ``(..., n_total, k)`` and the response
     transform (``y = y^T`` when augmenting, else the gap ``y^T - y^C``).
+    ``extra``, ``(n_total, q)``, is shared by every series of a batch.
     """
     t = np.arange(n_total, dtype=float)
+    more = [] if extra is None else list(np.asarray(extra, dtype=float).T)
     if YC.ndim == 1:
         cols = [np.ones(n_total)] + ([YC] if augment else []) \
-            + ([t] if trend else [])
+            + ([t] if trend else []) + more
         return np.column_stack(cols)
     P = YC.shape[0]
     ones = np.ones((P, n_total))
     tt = np.broadcast_to(t, (P, n_total))
-    cols = [ones] + ([YC] if augment else []) + ([tt] if trend else [])
+    cols = [ones] + ([YC] if augment else []) + ([tt] if trend else []) \
+        + [np.broadcast_to(z, (P, n_total)) for z in more]
     return np.stack(cols, axis=2)
 
 
-def _adid_att_batch(YT, YC, n_pre, augment, trend) -> np.ndarray:
+def _adid_att_batch(YT, YC, n_pre, augment, trend, extra=None) -> np.ndarray:
     """Vectorised ATT point estimate for a batch of ``(P, T)`` pairs.
 
     A single batched OLS -- no Python loop over pairs. ``np.linalg.qr`` stacks,
@@ -675,7 +693,7 @@ def _adid_att_batch(YT, YC, n_pre, augment, trend) -> np.ndarray:
     together, which matches :func:`_adid` term for term instead of only up to
     the difference between a QR fit and the normal equations.
     """
-    X = _design_matrix(YC, YT.shape[1], augment, trend)     # (P, T, k)
+    X = _design_matrix(YC, YT.shape[1], augment, trend, extra)     # (P, T, k)
     y = YT if augment else YT - YC                          # (P, T)
     Xpre, ypre = X[:, :n_pre, :], y[:, :n_pre]
     Xpost, ypost = X[:, n_pre:, :], y[:, n_pre:]
@@ -700,6 +718,11 @@ def _pair_did_contrasts(recs):
         d.append(dt - dc)
         w.append(float(r["weight"]))
     return np.asarray(d), np.asarray(w)
+
+
+def _weighted_contrast(recs) -> float:
+    """The level's weighted within-pair difference-in-differences, the estimate ``randomization`` reports."""
+    return float(_stack(recs)[0] @ _pair_did_contrasts(recs)[0])
 
 
 def _counterfactual_responses(recs):
@@ -838,7 +861,7 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
 
 
 def _adid_flip_inference(MT: np.ndarray, MC: np.ndarray, wn: np.ndarray, signs: np.ndarray, n_pre: int,
-                         augment: bool, trend: bool, alpha: float) -> AdidFlip:
+                         augment: bool, trend: bool, alpha: float, extra: Optional[np.ndarray] = None) -> AdidFlip:
     """The sign-flip test whose statistic is the ADID estimate, and the interval from inverting it.
 
     ``MT`` and ``MC`` are the pairs' treated and control half paths ``(K, T)``, ``wn`` their weights, fixed before
@@ -855,6 +878,9 @@ def _adid_flip_inference(MT: np.ndarray, MC: np.ndarray, wn: np.ndarray, signs: 
     counts: between them when ``|b_s| < 1``, outside them when ``|b_s| > 1``. At ``theta = att`` the inequality
     reads ``(a_s + b_s att)^2 >= 0``, so the estimate is always accepted; the accepted set ``{count > alpha B}``
     comes from sorting the roots, and need not be one interval when some ``|b_s| > 1``.
+
+    ``extra``, ``(T, q)``, holds further regressors of every refit. They must be the same whichever halves are
+    treated; the fit stays one that reads theta only through the post-period, so the closed form is unchanged.
     """
     MT = np.asarray(MT, dtype=float)
     MC = np.asarray(MC, dtype=float)
@@ -864,7 +890,7 @@ def _adid_flip_inference(MT: np.ndarray, MC: np.ndarray, wn: np.ndarray, signs: 
     keep = np.vstack([np.ones(signs.shape[1], dtype=bool), signs > 0])        # row 0: the observed assignment
     WT, WC = keep * wn, (~keep) * wn
     YT, YC = WT @ MT + WC @ MC, WT @ MC + WC @ MT                            # (B + 1, T)
-    X = _design_matrix(YC, T, augment, trend)
+    X = _design_matrix(YC, T, augment, trend, extra)
     y = YT if augment else YT - YC
     Q, R = np.linalg.qr(X[:, :n_pre, :])
     beta = np.linalg.solve(R, np.einsum("ptk,pt->pk", Q, y[:, :n_pre])[..., None])[..., 0]
@@ -1101,16 +1127,16 @@ def _spend_contrasts(arm_design, pos, S_pre, S_post, weights):
     return np.asarray(out)
 
 
-def _aggregate(level, recs, alpha, augment, trend, *, rng) -> AttEstimate:
+def _aggregate(level, recs, alpha, augment, trend, *, rng, extra=None) -> AttEstimate:
     w, MT, MC = _stack(recs)
     n_pre = recs[0]["YT_pre"].size
     n_post = recs[0]["YT_post"].size
     YT = w @ MT                              # pair-weighted aggregates (weights fixed before the coins)
     YC = w @ MC
 
-    r = _adid(YT, YC, n_pre, n_post, augment, trend, alpha)
+    r = _adid(YT, YC, n_pre, n_post, augment, trend, alpha, extra)
     signs, exact = _patterns_with_identity(w.size, rng=rng)
-    flip = _adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha)
+    flip = _adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha, extra)
     baseline = r["baseline"]                 # mean post-period counterfactual
     pct = (lambda x: x / baseline * 100.0) if abs(baseline) > 1e-12 \
         else (lambda x: float("nan"))
@@ -1169,6 +1195,7 @@ def compute_pangeo_effects(
     trim_rate: Optional[float] = None,
     max_trim_rate: float = 0.25,
     trim_rule: str = "paper",
+    adjusted: Optional[AdjustedOutcome] = None,
 ) -> PangeoEffects:
     """Augmented-DiD ATT (Li & Van den Bulte 2022) for a design scored on
     post outcomes, at the program and arm levels.
@@ -1199,12 +1226,32 @@ def compute_pangeo_effects(
     trim_rate, max_trim_rate, trim_rule
         Trimmed Match's fixed trim rate (None chooses it per level), the largest rate the choice considers, and
         ``"paper"`` or ``"reference"`` (:func:`.trimmed_match.fit_trimmed_match`).
+    adjusted : AdjustedOutcome, optional
+        The outcome adjusted for time-varying covariates (:func:`.covariate_effects.adjust_for_covariates`). Every
+        number is then read on it in the outcome's place, its regressors enter each augmented DiD, and what it did
+        is reported on ``PangeoEffects.covariate_adjustment``. Spend is read as it is.
+
+    Raises
+    ------
+    MlsynthEstimationError
+        With ``adjusted``: the pre-period has fewer periods than the augmented DiD has coefficients.
     """
     pos = {u: i for i, u in enumerate(inputs.unit_names)}
     weights = inputs.weights
     n_post = int(Y_post.shape[1])
 
-    by_arm = {arm: _pair_records(d, pos, Y_post, weights)
+    Y_pre, extra, plain = None, None, None
+    if adjusted is not None:
+        plain = {arm: _pair_records(d, pos, Y_post, weights) for arm, d in results.arm_designs.items()}
+        Y_post, Y_pre, extra = adjusted.Y_post, adjusted.Y_pre, adjusted.regressors
+        k = 1 + int(augment) + int(trend) + (0 if extra is None else extra.shape[1])
+        if Y_pre.shape[1] < k:
+            raise MlsynthEstimationError(
+                f"PANGEO: the pre-period has {Y_pre.shape[1]} periods and the augmented DiD {k} coefficients (a "
+                f"constant{', the control aggregate' if augment else ''}{', a trend' if trend else ''} and "
+                f"{k - 1 - int(augment) - int(trend)} covariate means). Set adjust_mean_regressor=False, adjust "
+                "for fewer covariates, or use a longer pre-period.")
+    by_arm = {arm: _pair_records(d, pos, Y_post, weights, Y_pre)
               for arm, d in results.arm_designs.items()}
     all_recs = [r for recs in by_arm.values() for r in recs]
 
@@ -1212,11 +1259,11 @@ def compute_pangeo_effects(
     for arm, recs in by_arm.items():
         _, MT, MC = _stack(recs)
         pair_att[arm] = _adid_att_batch(
-            MT, MC, recs[0]["YT_pre"].size, augment, trend).tolist()
+            MT, MC, recs[0]["YT_pre"].size, augment, trend, extra).tolist()
 
     flips = np.random.default_rng(1)        # the ADID test's drawn patterns past 14 pairs (seeded)
-    program = _aggregate("program", all_recs, alpha, augment, trend, rng=flips)
-    arms = {arm: _aggregate(str(arm), recs, alpha, augment, trend, rng=flips)
+    program = _aggregate("program", all_recs, alpha, augment, trend, rng=flips, extra=extra)
+    arms = {arm: _aggregate(str(arm), recs, alpha, augment, trend, rng=flips, extra=extra)
             for arm, recs in by_arm.items()}
 
     # Design-based (randomization) companion inference. Deterministic: exact
@@ -1234,6 +1281,8 @@ def compute_pangeo_effects(
             [("program", all_recs, [p for d in results.arm_designs.values() for p in d.pairs])]
             + [(str(arm), recs, results.arm_designs[arm].pairs) for arm, recs in by_arm.items()]):
         gaps, n_held_out = held_out_gaps(pairs)
+        if adjusted is not None:             # the adjusted pairs' own movement
+            gaps = np.vstack([r["YT_pre"] - r["YC_pre"] for r in recs])
         noise = window_noise(gaps, np.array([r["weight"] for r in recs]), n_held_out, n_post)
         time_based[level] = time_based_inference(level, randomization[level].att, noise, alpha=alpha)
 
@@ -1282,7 +1331,17 @@ def compute_pangeo_effects(
                                      pooled=trimmed.get("program"), trim_rate=trim_rate,
                                      max_trim_rate=max_trim_rate, rule=trim_rule)
 
+    report = None
+    metadata_adjust: Dict[str, Any] = {}
+    if adjusted is not None:
+        taken = {"program": [r for recs in plain.values() for r in recs], **{str(a): recs for a, recs in plain.items()}}
+        report = replace(adjusted.report, mean_adjustment={
+            level: float(_weighted_contrast(recs) - randomization[level].att) for level, recs in taken.items()})
+        metadata_adjust = {"adjust_covariates": list(report.covariates),
+                           "adjust_mean_regressors": list(report.mean_regressors)}
+
     return PangeoEffects(
+        covariate_adjustment=report,
         ratio=ratio,
         trimmed=trimmed,
         strata=strata,
@@ -1300,7 +1359,7 @@ def compute_pangeo_effects(
                          "prediction-variance SE reported beside it; plus the "
                          "within-pair contrasts' sign-flip p-value, inverted "
                          "interval and leave-one-out SE (see .randomization)",
-            "augment": augment, "trend": trend,
+            "augment": augment, "trend": trend, **metadata_adjust,
         },
         randomization=randomization,
         time_based=time_based,

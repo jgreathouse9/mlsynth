@@ -3114,6 +3114,130 @@ residuals at the pooled lift, and the national lift
 national return, conditional on the strata's counterfactual responses.
 ``summary()`` gives every lift in percent.
 
+Covariates the treatment cannot move
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A test that runs through a heat wave reads the heat as part of the effect
+whenever the treated and control halves had different weather.
+``adjust_covariates`` names time-varying columns the treatment cannot move
+(realized temperature, rainfall, a local holiday) and takes their effect off
+the outcome before any effect is estimated. It needs ``post_col``. The design
+does not read these columns: the supergeos are built on the outcome as given.
+The baseline covariates of *Balancing baseline covariates* above are a
+different input, one value per market, read by the design.
+
+Write :math:`\mathbf{x}_{it}\in\mathbb{R}^{q}` for market :math:`i`'s
+covariates in period :math:`t`. The slopes come from a regression on the
+pre-period rows of the design's markets, with market and period effects,
+
+.. math::
+   :label: covslopes
+
+   y_{it} = \alpha_i + \phi_t + \mathbf{x}_{it}^{\top}\boldsymbol{\beta}
+            + \varepsilon_{it},
+   \qquad t = 1,\dots,T_0,
+
+fitted by :func:`mlsynth.utils.covariate_adjustment.twfe_covariate_beta`, the
+first step of the two-step adjustment of Kranz (2022) that SDID's
+``covariates`` option uses. No post-period row enters the fit, so
+:math:`\widehat{\boldsymbol{\beta}}` depends neither on the effect nor on
+which half of a pair was treated. A covariate with no slope of its own (constant
+within every market, the same in every market each period, or a combination of
+the others) raises ``MlsynthEstimationError`` naming it.
+
+Let :math:`\bar{\mathbf{x}}_t` be the unweighted mean of the covariates over
+the design's markets in period :math:`t`, and :math:`\mathbf{m}_i` market
+:math:`i`'s pre-period mean of :math:`\mathbf{x}_{it}-\bar{\mathbf{x}}_t`. The
+adjusted outcome is
+
+.. math::
+   :label: covadjusted
+
+   \tilde y_{it} = y_{it}
+     - \big[(\mathbf{x}_{it}-\bar{\mathbf{x}}_t) - \mathbf{m}_i\big]^{\top}
+       \widehat{\boldsymbol{\beta}} .
+
+What is taken off is the part of the covariates' effect that differs between
+markets within a period, measured from each market's own pre-period level.
+The bracket averages to zero over a market's pre-period, so each market keeps
+its pre-period mean, and to zero over the markets of each period, so the
+unweighted all-market path is unchanged. Every
+number in ``results.effects`` is then computed on :math:`\tilde y`: the
+augmented DiD, the randomization and time-based tests, lift, the response
+ratio, Trimmed Match and the per-stratum outputs. Spend is not adjusted.
+
+The part every market shares, :math:`\bar{\mathbf{x}}_t^{\top}\boldsymbol{\beta}`,
+stays in both aggregates of :eq:`adid`. With ``adjust_mean_regressor=True``
+(the default) the all-market means join that regression,
+
+.. math::
+   :label: adidcov
+
+   \tilde y^{T}_t = \delta_1 + \delta_2\,\tilde y^{C}_t + \gamma\,t
+       + \bar{\mathbf{x}}_t^{\top}\boldsymbol{\theta} + e_t,
+   \qquad t = 1,\dots,T_0,
+
+so one control coefficient :math:`\delta_2` is not asked to scale the common
+factor and the shared weather by the same number. Li & Van den Bulte (2022,
+Web Appendix C.6, eq. C.14) put the treated unit's own covariates in the
+augmented DiD regression; here the difference between the halves'
+covariates is already off the outcome by :eq:`covadjusted`, and the regressor
+is the mean over every market, which the coins do not change. With the
+regressor on and none dropped, :eq:`adidcov` gives the same estimate, test and interval as the
+same regression run on the whole two-step outcome
+:math:`y_{it}-\mathbf{x}_{it}^{\top}\widehat{\boldsymbol{\beta}}`, because the
+two outcomes' aggregates differ by a constant and a multiple of
+:math:`\bar{\mathbf{x}}_t^{\top}\widehat{\boldsymbol{\beta}}`, both in the
+regressors' span. With it off they differ: the whole subtraction removes the
+shared weather from both aggregates, and :eq:`covadjusted` leaves it for
+:math:`\delta_2` to match.
+
+Each regressor costs one pre-period degree of freedom. A mean that the
+constant, the trend and the regressors before it reproduce over the pre-period
+(a covariate supplied as its distance from the all-market mean; a mean that is
+a straight line beside ``att_trend``) is left out and named in
+``dropped_regressors``, and the fit raises ``MlsynthEstimationError`` when the
+pre-period has fewer periods than the regression has coefficients. The outputs
+that difference the halves of each pair (the randomization test, lift, the
+response ratio, Trimmed Match, the time-based test) have no regressors: they
+are the same with the switch on or off, and equal the same outputs computed on
+:math:`y_{it}-\mathbf{x}_{it}^{\top}\widehat{\boldsymbol{\beta}}`.
+
+The tests keep their size. :math:`\widehat{\boldsymbol{\beta}}`,
+:math:`\bar{\mathbf{x}}_t` and :math:`\mathbf{m}_i` are functions of the
+pre-period outcomes and of covariates the treatment does not move, so under
+the hypothesis of no effect :math:`\tilde y` is the same whichever half of
+each pair the coin treats, and the sign-flip tests of *Inference* apply to it
+as they do to :math:`y` (Ritzwoller, Romano and Shaikh, Theorem 2.1). This
+fails for a covariate the treatment moves (price, store traffic, searches for
+the brand): adjusting for it removes the part of the effect that runs through
+it, and the estimate is biased toward zero by that part.
+
+The covariates are numeric columns. A response that is not a straight line in
+the raw reading is supplied as the feature that makes it one, cooling degree
+days above a base temperature for instance, built as a column before the fit.
+
+.. code-block:: python
+
+   res = PANGEO({
+       "df": df, "outcome": "sales", "unitid": "market", "time": "week",
+       "post_col": "post", "adjust_covariates": ["cdd", "rain"],
+   }).fit()
+
+   adj = res.effects.covariate_adjustment
+   adj.beta                 # slope per covariate, in outcome units per unit of it
+   adj.mean_regressors      # all-market means that joined the regression
+   adj.dropped_regressors   # means the constant, trend and earlier ones reproduce
+   adj.post_outside_range   # share of post market-periods outside the pre range
+   adj.mean_adjustment      # per level: unadjusted contrast minus adjusted
+
+``post_outside_range`` is, per covariate, the share of post-period
+market-periods whose value lies outside the covariate's pre-period range,
+where the slope is an extrapolation. ``mean_adjustment`` is, for the program
+and for each arm, the weighted within-pair difference in differences on
+:math:`y` minus the same on :math:`\tilde y`: what the adjustment took off the
+estimate, in outcome units.
+
 Why this estimator suits the supergeo gap
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -3160,6 +3284,9 @@ solver diagnostics are on ``results.arm_designs``, ``results.power`` and
 the same flat surface as any estimation-stage method
 (``.att``, ``.counterfactual``, ``.gap``, ``.att_ci``), while the richer
 per-pair, per-arm and design-based numbers remain on ``results.effects``.
+With ``adjust_covariates``, ``results.effects.covariate_adjustment`` carries
+the slopes and what the adjustment did (*Covariates the treatment cannot
+move* above).
 With ``adjacency``, ``results.border_share`` carries each arm's border share
 (*Border share* above). With ``spend_col``, ``results.spend_balance`` carries
 how the treated halves' spend varies with the coins (*Spend balance* above).
@@ -3486,6 +3613,10 @@ Difference-in-Differences." NBER Working Paper 32054.
 
 Li, K. T. (2023). "Frontiers: A Simple Forward Difference-in-Differences
 Method." *Marketing Science* 43(2):267-279.
+
+Kranz, S. (2022). "Synthetic Difference-in-Differences with Time-Varying
+Covariates." Working paper; implemented in the `xsynthdid
+<https://github.com/skranz/xsynthdid>`_ R package.
 
 Li, K. T., & Van den Bulte, C. (2022). "Augmented Difference-in-Differences."
 *Marketing Science* 42(4):746-767.

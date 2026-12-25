@@ -76,6 +76,18 @@ class PANGEOConfig(BaseModel):
         given, the design is built on the pre rows alone -- identical to the
         design-only result -- and the realized difference-in-differences ATT
         is additionally computed on the post rows (``results.effects``).
+    adjust_covariates : str or list of str, optional
+        Numeric time-varying columns the treatment cannot move, realized
+        weather above all. With ``post_col``, their slopes are fitted on the
+        pre-period rows with market and period effects, and each market's
+        outcome loses the slopes times its covariates' distance from the
+        all-market mean of the period before the effects are estimated
+        (``results.effects.covariate_adjustment``). The design does not read
+        them. Never name a column the treatment can move (price, traffic).
+    adjust_mean_regressor : bool
+        With ``adjust_covariates``, each covariate's all-market mean is also
+        a regressor of the augmented DiD (default). Costs one pre-period
+        degree of freedom per covariate.
     weight_col : str, optional
         Per-unit aggregation weight (e.g. population), constant within a
         unit. Makes both the supergeo design and the ATT population-weighted.
@@ -694,6 +706,23 @@ class PANGEOConfig(BaseModel):
         default=True,
         description="Include a linear time-trend regressor in the realized-"
                     "ATT counterfactual (stationarizes a drifting gap).")
+    adjust_covariates: Optional[List[str]] = Field(
+        default=None,
+        description="Numeric time-varying columns the treatment cannot "
+                    "move (realized weather). With post_col: slopes from "
+                    "outcome ~ covariates | market + period on the "
+                    "pre-period rows; each market's outcome loses the "
+                    "slopes times its covariates' distance from the "
+                    "all-market mean of the period, and every effect is "
+                    "read on what is left "
+                    "(results.effects.covariate_adjustment). One name or "
+                    "several distinct ones. Needs post_col.")
+    adjust_mean_regressor: bool = Field(
+        default=True,
+        description="With adjust_covariates: each covariate's all-market "
+                    "mean is also a regressor of the augmented DiD, at "
+                    "the cost of one pre-period degree of freedom each. "
+                    "Needs adjust_covariates.")
     display_graphs: bool = Field(
         default=True,
         description="Plot treatment vs control aggregate trajectories per arm.")
@@ -727,6 +756,35 @@ class PANGEOConfig(BaseModel):
         if not isinstance(v, (int, np.integer)) or int(v) < 2:
             raise ValueError(f"max_stratum_size must be an integer of at least 2 (a pair), not {v!r}")
         return int(v)
+
+    @field_validator("adjust_covariates", mode="before")
+    @classmethod
+    def _adjust_covariates_are_distinct_columns(cls, v):
+        """None, or one column name or several distinct ones, stored as a list."""
+        if v is None:
+            return None
+        cols = [v] if isinstance(v, str) else v
+        if (not isinstance(cols, (list, tuple)) or not cols or any(not isinstance(c, str) or not c for c in cols)
+                or len(set(cols)) != len(cols)):
+            raise ValueError(f"adjust_covariates must name one column or several distinct ones, not {v!r}")
+        return list(cols)
+
+    @model_validator(mode="after")
+    def _covariate_adjustment_settings(self) -> "PANGEOConfig":
+        """The adjustment is made on the post period, to columns that are not the panel's own."""
+        if self.adjust_covariates is None:
+            if "adjust_mean_regressor" in self.model_fields_set:
+                raise ValueError("adjust_mean_regressor needs adjust_covariates: the covariates whose all-market "
+                                 "means it adds to the augmented DiD.")
+            return self
+        if self.post_col is None:
+            raise ValueError("adjust_covariates needs post_col: the adjustment is made to the realized effect.")
+        own = {self.outcome, self.unitid, self.time, self.arm, self.post_col}
+        taken = [c for c in self.adjust_covariates if c in own]
+        if taken:
+            raise ValueError(f"adjust_covariates names {taken}, the panel's own outcome, market, period, arm or "
+                             "post_col column.")
+        return self
 
     @field_validator("strata", mode="after")
     @classmethod

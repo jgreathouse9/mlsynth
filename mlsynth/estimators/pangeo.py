@@ -40,6 +40,7 @@ from ..exceptions import (
     MlsynthEstimationError,
 )
 from ..utils.pangeo_helpers.border import border_weights, compute_border_share
+from ..utils.pangeo_helpers.covariate_effects import adjust_for_covariates
 from ..utils.pangeo_helpers.effects import (
     build_effect_report,
     compute_pangeo_effects,
@@ -227,9 +228,15 @@ class PANGEO:
                     spend = tuple(build_post_matrix(
                         frame, inputs, self.config.spend_col, self.unitid, self.time)[0]
                         for frame in (pre_df, post_df))
+                adjusted = None
+                if self.config.adjust_covariates is not None:
+                    adjusted = adjust_for_covariates(
+                        pre_df, post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,
+                        unitid=self.unitid, time=self.time, mean_regressor=self.config.adjust_mean_regressor,
+                        trend=self.att_trend)
                 effects = compute_pangeo_effects(
                     results, inputs, Y_post, alpha=self.power_alpha,
-                    augment=self.att_augment, trend=self.att_trend, spend=spend,
+                    augment=self.att_augment, trend=self.att_trend, spend=spend, adjusted=adjusted,
                     trimmed_match=self.config.trimmed_match, trim_rate=self.config.trim_rate,
                     max_trim_rate=self.config.max_trim_rate, trim_rule=self.config.trim_rule)
                 results = results.model_copy(update={
