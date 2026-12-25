@@ -1008,10 +1008,10 @@ def test_property_on_a_tree_of_constant_growth_a_larger_budget_proves_less_by_a_
 
 
 @pytest.mark.parametrize("ratio, budget", [(2, 9), (3, 19), (6, 67), (15, 365)])
-def test_a_larger_budget_that_holds_a_round_after_the_step_ends_under_the_one_sized_to_it(ratio, budget):
-    """The drop the property above bounds, at four growths: after rounds of 1 and ``ratio`` nodes, ``budget`` holds
-    the third step and no round after it, so its round is sized and ends above the step; a budget of three more
-    steps' worth runs the whole steps and, where the two are compared at the same step, ends at it."""
+def test_a_budget_that_holds_the_third_step_and_no_round_after_it_ends_above_the_step_within_the_reach(ratio, budget):
+    """The round the property above takes its reach from, at four growths: after rounds of 1 and ``ratio`` nodes,
+    ``budget`` holds the third step and no round after it, so the third round is sized to the budget. It ends above
+    the third step, by at most ln(1 + share) / ln(ratio) of a step."""
     small = _grown(1, ratio, budget, 1, None)
     L, step = _GROWN["L"], 1 + Fraction(cover.CERTIFY_STEP)
     assert small["fitted"] == 1 and small["lower"] > columns._down(L * step ** 3)
