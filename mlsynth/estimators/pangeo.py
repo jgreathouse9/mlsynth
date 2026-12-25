@@ -134,6 +134,8 @@ class PANGEO:
                 weight_col=self.weight_col,
                 strata=self.config.strata,
                 small_strata=self.config.small_strata,
+                coordinates=self.config.coordinates,
+                distance_weight=self.config.distance_weight,
             )
             design_spend = None
             if self.config.spend_col is not None:     # read and checked before the solve

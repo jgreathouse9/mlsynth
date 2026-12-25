@@ -9,6 +9,7 @@ are named, within each stratum of each arm.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -17,6 +18,7 @@ import pandas as pd
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
 from ..datautils import geoex_dataprep
+from .distance import chord_coordinates
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,16 @@ class PangeoInputs:
         Length-``N`` per-unit aggregation weights (e.g. population) aligned
         with ``unit_names`` (``None`` = equal weights). Used for both the
         supergeo mean trajectory in the design and the downstream ATT.
+    coordinates : np.ndarray or None
+        Each unit's point on the unit sphere, shape ``(N, 3)`` aligned with
+        ``unit_names`` (:func:`.distance.chord_coordinates` of its latitude
+        and longitude). ``None`` when no coordinates were given.
+    coordinate_names : list
+        The latitude column and the longitude column (empty if none).
+    distance_weight : float
+        The weight of the distance term in a pair's cost (:mod:`.distance`).
+        At 0, the default and the value without coordinates, the distances
+        are reported and the cost is unchanged.
     weight_name : str or None
         Name of the weight column (``None`` if equal weights).
     strata_names : list
@@ -81,6 +93,9 @@ class PangeoInputs:
     covariate_scales: Optional[np.ndarray] = None
     weights: Optional[np.ndarray] = None
     weight_name: Optional[str] = None
+    coordinates: Optional[np.ndarray] = None
+    coordinate_names: List[str] = field(default_factory=list)
+    distance_weight: float = 0.0
     strata_names: List[str] = field(default_factory=list)
     stratum_of: Dict[Any, Any] = field(default_factory=dict)
     cells: Dict[Any, Dict[Any, np.ndarray]] = field(default_factory=dict)
@@ -125,6 +140,35 @@ def _cut_into_cells(df, unitid, strata, unit_names, arm_units, min_units, refuse
     return stratum_of, cells
 
 
+def _read_coordinates(df: pd.DataFrame, unitid: str, coordinates: Sequence[str], unit_names) -> np.ndarray:
+    """Each unit's point on the unit sphere, rows in ``unit_names`` order, from the latitude and longitude columns
+    ``coordinates`` (degrees). Refused: a column that is absent or not numeric, a missing or non-finite value, a
+    position that changes within a unit, a latitude outside -90 to 90 and a longitude outside -180 to 180."""
+    names = list(coordinates)
+    if len(names) != 2 or names[0] == names[1]:
+        raise MlsynthConfigError(f"coordinates names two columns, the latitude then the longitude, not {names!r}.")
+    for col in names:
+        if col not in df.columns:
+            raise MlsynthDataError(f"Coordinate column {col!r} missing.")
+        if not pd.api.types.is_numeric_dtype(df[col]) or pd.api.types.is_bool_dtype(df[col]):
+            raise MlsynthDataError(f"Coordinate column {col!r} must be numeric: degrees of latitude or longitude.")
+    values = df[names].to_numpy(dtype=float)
+    if not np.isfinite(values).all():
+        raise MlsynthDataError(f"Coordinate column(s) {names} hold missing or non-finite values.")
+    per_unit = df.groupby(unitid, observed=True)
+    moved = [col for col in names if per_unit[col].nunique().max() > 1]
+    if moved:
+        raise MlsynthDataError(f"Coordinate column(s) {moved} varies within a unit over time; a market has one "
+                               "position.")
+    where = per_unit[names].first().loc[unit_names].to_numpy(dtype=float)
+    lat, lon = where[:, 0], where[:, 1]
+    if (np.abs(lat) > 90.0).any() or (np.abs(lon) > 180.0).any():
+        raise MlsynthDataError(
+            f"coordinates are read as degrees: {names[0]!r} a latitude from -90 to 90 and {names[1]!r} a longitude "
+            "from -180 (west) to 180 (east).")
+    return chord_coordinates(lat, lon)
+
+
 def prepare_pangeo_inputs(
     df: pd.DataFrame,
     outcome: str,
@@ -137,6 +181,8 @@ def prepare_pangeo_inputs(
     weight_col: Optional[str] = None,
     strata: Optional[Sequence[str]] = None,
     small_strata: str = "raise",
+    coordinates: Optional[Sequence[str]] = None,
+    distance_weight: float = 0.0,
 ) -> PangeoInputs:
     """Pivot a historical panel into :class:`PangeoInputs`.
 
@@ -175,9 +221,23 @@ def prepare_pangeo_inputs(
         ``min_units_per_arm`` units; ``"merge"`` keeps it for ``run_pangeo``,
         which merges it into a sibling on the estimation window
         (:func:`.strata.merge_small_cells`).
+    coordinates : sequence of str, optional
+        The latitude column and the longitude column, in degrees, constant
+        within a unit. With them each pair reports the distance between its
+        halves, and with a positive ``distance_weight`` each pair's cost
+        gains the distance term of :mod:`.distance`.
+    distance_weight : float
+        The term's weight, 0 or more. At 0 (default) the distances are
+        reported and no cost changes. Read only with ``coordinates``.
     """
     if small_strata not in ("raise", "merge"):
         raise ValueError(f"small_strata must be 'raise' or 'merge', not {small_strata!r}.")
+    if not (isinstance(distance_weight, (int, float)) and not isinstance(distance_weight, bool)
+            and math.isfinite(distance_weight) and distance_weight >= 0.0):
+        raise MlsynthConfigError(f"distance_weight must be a finite number, 0 or more, not {distance_weight!r}.")
+    if coordinates is None and distance_weight != 0.0:
+        raise MlsynthConfigError("distance_weight needs the markets' coordinates: pass coordinates=[latitude column, "
+                                 "longitude column].")
     for col in (outcome, arm, unitid, time):
         if col not in df.columns:
             raise MlsynthDataError(f"Required column {col!r} missing.")
@@ -239,6 +299,8 @@ def prepare_pangeo_inputs(
         else:
             cov_scales = np.ones(cov.shape[1])
 
+    points = None if coordinates is None else _read_coordinates(df, unitid, coordinates, unit_names)
+
     weights = None
     if weight_col is not None:
         if df[weight_col].isna().any():
@@ -253,6 +315,8 @@ def prepare_pangeo_inputs(
         arm_of=arm_of, arm_units=arm_units,
         covariates=cov, covariate_names=cov_names, covariate_scales=cov_scales,
         weights=weights, weight_name=weight_col,
+        coordinates=points, coordinate_names=[] if coordinates is None else list(coordinates),
+        distance_weight=0.0 if coordinates is None else float(distance_weight),
         strata_names=strata, stratum_of=stratum_of, cells=cells,
         small_strata=small_strata,
     )

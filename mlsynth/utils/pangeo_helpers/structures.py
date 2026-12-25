@@ -74,6 +74,12 @@ class SupergeoPair:
     covariate_smd : dict
         ``{covariate_name: standardized mean difference}`` between the
         treatment and control halves (empty if no covariates were used).
+    centroid_distance_km : float or None
+        The straight-line distance in kilometres between the centres of the
+        two halves, each centre the mean of its markets' points on the globe
+        weighted as the half's outcome is (:mod:`.distance`). Between two
+        markets it is the chord of the great circle, 0.4% short of the arc at
+        2,000 km. ``None`` when the design was not given ``coordinates``.
     gap_level : float
         The pair's gap level :math:`\\delta`: its mean gap over the held-out
         blank window B, the pretest periods nearest the test (the whole
@@ -112,6 +118,7 @@ class SupergeoPair:
     treatment_mean: np.ndarray
     control_mean: np.ndarray
     covariate_smd: Dict[str, float] = field(default_factory=dict)
+    centroid_distance_km: Optional[float] = None
     gap_level: float = 0.0
     holdout_resid: np.ndarray = field(default_factory=lambda: np.empty(0))
     ratio_resid: np.ndarray = field(default_factory=lambda: np.empty(0))

@@ -18,6 +18,7 @@ import numpy as np
 
 from ...exceptions import MlsynthDataError
 from . import budget as _budget
+from . import distance as _distance
 from . import columns as _columns
 from . import effects as _effects
 from .columns import score_columns, solve_exact
@@ -80,6 +81,20 @@ def _covariate_weights(inputs: PangeoInputs, covariate_weights):
     return np.array([float(cw.get(name, 1.0)) for name in inputs.covariate_names])
 
 
+def _cost_covariates(inputs: PangeoInputs, covariate_weights):
+    """The covariate columns, scales and weights a pair's cost reads, ``(cov, scales, weights)``: the baseline
+    covariates, and after them the three columns of the distance term when the inputs carry coordinates and a
+    positive ``distance_weight`` (:func:`.distance.cost_columns`). All ``None`` with neither. The baseline
+    covariates' own names, scales and reported differences stay ``inputs.covariate_*``."""
+    cov, scales, w = inputs.covariates, inputs.covariate_scales, _covariate_weights(inputs, covariate_weights)
+    if inputs.coordinates is None or not inputs.distance_weight > 0.0:
+        return cov, scales, w
+    points, s_d, w_d = _distance.cost_columns(inputs.coordinates, inputs.distance_weight)
+    if cov is None:
+        return points, s_d, w_d
+    return np.hstack([cov, points]), np.concatenate([scales, s_d]), np.concatenate([w, w_d])
+
+
 def _merge_small_strata(inputs: PangeoInputs, *, objective: str, frac_E: float, recency_decay: float,
                         covariate_weights) -> PangeoInputs:
     """The inputs with every cell too small to hold a pair merged into its least costly relative, on the rows the
@@ -88,10 +103,10 @@ def _merge_small_strata(inputs: PangeoInputs, *, objective: str, frac_E: float, 
     if not any(rows.size < 2 for cells in inputs.cells.values() for rows in cells.values()):
         return inputs
     e_idx, _, _ = _windows(inputs.Y.shape[1], frac_E)
+    cov, cov_scales, cov_w = _cost_covariates(inputs, covariate_weights)
     X = _strata.cost_rows(
         inputs.Y[:, e_idx], objective, weights=_period_weights(objective, e_idx.size, recency_decay),
-        cov=inputs.covariates, cov_scales=inputs.covariate_scales,
-        cov_weights=_covariate_weights(inputs, covariate_weights))
+        cov=cov, cov_scales=cov_scales, cov_weights=cov_w)
     cells, merged = {}, {}
     for arm, arm_cells in inputs.cells.items():
         cells[arm], record = _strata.merge_small_cells(arm_cells, X, depth=len(inputs.strata_names))
@@ -452,6 +467,7 @@ def _build_pair(
     e_idx: Optional[np.ndarray] = None, b_idx: Optional[np.ndarray] = None,
     att_augment: bool = True, att_trend: bool = True,
     first_half_treated: bool = True,
+    points: Optional[np.ndarray] = None,
 ) -> SupergeoPair:
     side_a, side_b = pair["side_a"], pair["side_b"]
     mean_a = _wavg(Y[:, :T0], side_a, unit_weights)   # full pre (for plotting)
@@ -479,6 +495,10 @@ def _build_pair(
         smd = (_wavg(cov, side_a, unit_weights)
                - _wavg(cov, side_b, unit_weights)) / cov_scales
         covariate_smd = {name: float(v) for name, v in zip(cov_names, smd)}
+    centroid_distance_km = None
+    if points is not None:
+        centroid_distance_km = _distance.EARTH_RADIUS_KM * _distance.centroid_distance(
+            points, side_a, side_b, unit_weights)
     return SupergeoPair(
         treatment=[unit_names[i] for i in side_a],
         control=[unit_names[i] for i in side_b],
@@ -487,6 +507,7 @@ def _build_pair(
         treatment_mean=mean_a,
         control_mean=mean_b,
         covariate_smd=covariate_smd,
+        centroid_distance_km=centroid_distance_km,
         gap_level=gap_level,
         holdout_resid=holdout_resid,
         ratio_resid=ratio_resid,
@@ -821,11 +842,10 @@ def run_pangeo(
     e_idx, b_idx, holdout = _windows(T0, frac_E)
     weights = _period_weights(objective, e_idx.size, recency_decay)
 
-    cov = inputs.covariates
-    cov_scales = inputs.covariate_scales
     cov_names = inputs.covariate_names
     uw = inputs.weights
-    cov_w = _covariate_weights(inputs, covariate_weights)
+    # What the cost reads: the baseline covariates and, with coordinates, the distance term's three columns.
+    cov, cov_scales, cov_w = _cost_covariates(inputs, covariate_weights)
 
     # Pairs on the exact path are a minimum-weight perfect matching: solved in
     # closed form (sorted totals) for the paper's objective without covariates,
@@ -1111,11 +1131,11 @@ def run_pangeo(
     coins = dict(zip(chosen_by_arm, _coin_flips(
         [len(c) for c in chosen_by_arm.values()], assignment_seed)))
     for arm, idx in inputs.arm_units.items():
-        pairs = [_build_pair(_orient(p, coin), Y, unit_names, T0, cov,
-                             cov_scales, cov_names,
+        pairs = [_build_pair(_orient(p, coin), Y, unit_names, T0, inputs.covariates,
+                             inputs.covariate_scales, cov_names,
                              e_idx=e_idx, b_idx=b_idx, unit_weights=uw,
                              att_augment=att_augment, att_trend=att_trend,
-                             first_half_treated=bool(coin))
+                             first_half_treated=bool(coin), points=inputs.coordinates)
                  for p, coin in zip(chosen_by_arm[arm], coins[arm])]
         # Sort pairs by quality (most parallel first) for readability.
         pairs.sort(key=lambda p: p.gap_variance)
@@ -1154,6 +1174,7 @@ def run_pangeo(
             estimand=estimand,
         )
 
+    located = inputs.coordinates is not None
     metadata = {
         "n_arms": len(inputs.arm_units),
         "arm_sizes": {a: int(idx.size) for a, idx in inputs.arm_units.items()},
@@ -1185,7 +1206,13 @@ def run_pangeo(
         "objective": objective,
         "mip_backend": mip_backend,
         "recency_decay": recency_decay if objective == "weighted" else None,
-        "covariates": list(cov_names) if cov is not None else None,
+        "covariates": list(cov_names) if inputs.covariates is not None else None,
+        "coordinates": list(inputs.coordinate_names) if located else None,
+        "distance_weight": float(inputs.distance_weight) if located else None,
+        "distance_scale_km": (_distance.EARTH_RADIUS_KM * _distance.distance_scale(inputs.coordinates)
+                              if located else None),
+        "mean_centroid_distance_km": (float(np.mean([p.centroid_distance_km for d in arm_designs.values()
+                                                     for p in d.pairs])) if located else None),
         "frac_E": frac_E,
         "n_estimation": int(e_idx.size),
         "n_holdout": int(b_idx.size) if holdout else 0,
