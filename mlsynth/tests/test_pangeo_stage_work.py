@@ -217,10 +217,9 @@ def test_solve_exact_hands_each_stage_its_work_limit(monkeypatch):
 
 
 def test_popmusic_on_a_capped_proofs_design_gets_the_work_limit(monkeypatch):
-    """When the capped proof returns a design other than the one POPMUSIC polished, POPMUSIC runs again on it, with
-    the same work limit as the first time. The proof is held to report the seed design, so the second run happens.
-    At 14 units POPMUSIC's default cluster holds the whole arm, so its trees may make no visits; the limit it is
-    handed is what this pins."""
+    """POPMUSIC on a capped proof's design is handed the work limit. The start search held the proof's start, so
+    this is POPMUSIC's one run. At 14 units POPMUSIC's default cluster holds the whole arm, so its trees may make
+    no visits; the limit it is handed is what this pins."""
     n, Q = 14, 3
     Y, pool, _, _ = _arm(2, n, Q)
     seed_rows, _ = _seed_design(pool, n)
@@ -235,7 +234,34 @@ def test_popmusic_on_a_capped_proofs_design_gets_the_work_limit(monkeypatch):
     monkeypatch.setattr(columns, "_search_from", capped)
     monkeypatch.setattr(popmusic, "improve", improve)
     _, d = columns.solve_exact(np.arange(n), Y, Q, search_node_limit=1, popmusic_work_limit=10**14)
-    assert limits == [10**14, 10**14]
+    assert limits == [10**14]
+    assert "start_popmusic_work" not in d and d["search_work"] >= d["popmusic_work"]
+
+
+def test_popmusic_on_a_start_no_search_held_gets_the_work_limit_both_times(monkeypatch):
+    """With no search holding a design, POPMUSIC improves the proof's start (the seed partition) first, and when
+    the capped proof returns a design other than POPMUSIC's it runs again on that one, with the same work limit
+    as the first time. The proof is held to report the seed design, so the second run happens."""
+    n, Q = 14, 3
+    Y, pool, _, _ = _arm(2, n, Q)
+    seed_rows, _ = _seed_design(pool, n)
+    monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
+    monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)
+    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
+    monkeypatch.setattr(popmusic, "ALPHA", 4)
+    monkeypatch.setattr(popmusic, "DELTA", 2)
+    real_search, real_improve, limits = columns._search_from, popmusic.improve, []
+
+    def capped(*a, **kw):
+        return {**real_search(*a, **kw), "search": "node_limit", "rows": seed_rows}
+
+    def improve(*a, **kw):
+        limits.append(kw.get("work_limit"))
+        return real_improve(*a, **kw)
+    monkeypatch.setattr(columns, "_search_from", capped)
+    monkeypatch.setattr(popmusic, "improve", improve)
+    _, d = columns.solve_exact(np.arange(n), Y, Q, popmusic_work_limit=10**14)
+    assert d["search_start"] == "seed_design" and limits == [10**14, 10**14]
     assert "popmusic_work" in d and d["search_work"] >= d["popmusic_work"] + d["start_popmusic_work"]
 
 

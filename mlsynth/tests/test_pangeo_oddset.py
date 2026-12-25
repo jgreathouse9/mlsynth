@@ -1414,6 +1414,9 @@ def test_property_solve_exact_with_cuts_returns_the_optimum(seed, n, Q):
 
 
 def test_popmusic_reads_the_filter_and_the_plain_bound(monkeypatch):
+    """POPMUSIC runs on a capped proof's design (the proof is held to one node here), and reads the cut root's
+    filter the proof formed, beside the root LP's own bound and duals."""
+    monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 1)
     seen = []
     real = popmusic.improve
 

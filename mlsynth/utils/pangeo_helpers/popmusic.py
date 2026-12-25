@@ -1,8 +1,9 @@
 """POPMUSIC over a PANGEO design: the incumbent improved by exact re-covers of clusters of its groups.
 
 The exact path's start design (:func:`.columns.solve_exact`) can sit far above the optimum: at 120 geos and Q = 2 it was
-11.6% above the best design known. :func:`improve` lowers it before the proof, and lowers the proof's design again
-before the certify rounds when the proof stops at its cap with a different one. In each pass every group of the design
+11.6% above the best design known. :func:`improve` lowers the design of a proof stopped by its cap, before the certify
+rounds; where no search holds a design, it lowers the proof's start (the seed partition) before the proof as well
+(:func:`.columns.solve_exact` gives the measurement behind the order). In each pass every group of the design
 seeds one cluster (:func:`cluster`): the seed and the groups nearest it by the centroid of their markets' centred paths,
 while the cluster holds at most ``dim`` markets. The seeds are drawn at random from the groups that have not seeded a
 cluster at this size. Each cluster's markets are re-covered exactly: the volume-bound tree (:func:`.vtree.search`) over

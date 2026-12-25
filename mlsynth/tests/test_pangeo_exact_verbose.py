@@ -56,6 +56,15 @@ def _capped(monkeypatch):
     monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 1)
 
 
+def _no_design(monkeypatch):
+    """No search holds a design (the start search has no nodes, the quick search one, the window search is off) and
+    the proof stops at its cap: the proof's start is the seed partition, which POPMUSIC improves first."""
+    monkeypatch.setattr(cover, "START_NODE_LIMIT", 0)
+    monkeypatch.setattr(cover, "WINDOW_NODE_LIMIT", 0)
+    monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 1)
+    monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 1)
+
+
 # --- smoke --------------------------------------------------------------------------------------------------------
 
 def test_smoke_verbose_logs_and_returns_the_design_it_returns_silent(caplog):
@@ -101,9 +110,10 @@ def test_each_stage_logs_its_result_when_verbose(monkeypatch, caplog):
     lines = _lines(caplog)
     text = "\n".join(lines)
     assert d["search"] == "proved" and d["certify_rounds"] >= 1
-    for stage in ("scored", "root LP", "quick search", "window search", "POPMUSIC on the proof's start",
-                  "proof from", "certificate"):
+    for stage in ("scored", "root LP", "quick search", "window search", "proof from",
+                  "POPMUSIC on the capped proof's design", "certificate"):
         assert stage in text, stage
+    assert "POPMUSIC on the proof's start" not in text           # a search held the proof's start
     assert f"{d['certify_rounds']} rounds" in text
     assert lines[-1].startswith("result") and f"{d['objective_value']:.10g}" in lines[-1]
     assert f"{d['dual_bound']:.10g}" in lines[-1]
@@ -115,10 +125,25 @@ def test_the_stages_log_in_the_order_they_run(monkeypatch, caplog):
     with caplog.at_level(logging.INFO, logger=NAME):
         columns.solve_exact(np.arange(n), _panel(2, n), Q, verbose=True)
     lines = [m for m in _lines(caplog) if "nodes/s" not in m]
-    order = ["scored", "root LP", "quick search", "window search", "POPMUSIC on the proof's start", "proof from",
-             "certificate", "result"]
+    order = ["scored", "root LP", "quick search", "window search", "proof from",
+             "POPMUSIC on the capped proof's design", "certificate", "result"]
     at = [next(i for i, m in enumerate(lines) if m.startswith(s)) for s in order]
     assert at == sorted(at)
+
+
+def test_popmusic_on_a_start_no_search_held_logs_before_the_proof(monkeypatch, caplog):
+    """With no search holding a design the proof's start is the seed partition: POPMUSIC on it logs its result,
+    before the proof's line."""
+    _no_design(monkeypatch)
+    n, Q = 14, 3
+    with caplog.at_level(logging.INFO, logger=NAME):
+        _, d = columns.solve_exact(np.arange(n), _panel(2, n), Q, verbose=True)
+    lines = [m for m in _lines(caplog) if "nodes/s" not in m]
+    assert d["search_start"] == "seed_design"
+    at = [next(i for i, m in enumerate(lines) if m.startswith(s))
+          for s in ("POPMUSIC on the proof's start: ", "proof from the seed_design design")]
+    assert at == sorted(at)
+    assert f"{d['start_popmusic_start']:.10g} -> {d['start_popmusic_upper']:.10g}" in lines[at[0]]
 
 
 def test_each_mip_logs_its_groups_and_value_when_verbose(caplog):
@@ -239,8 +264,13 @@ def test_a_subproblem_stage_with_no_design_yet_says_whose(caplog):
 
 
 def test_only_the_popmusic_stages_are_begun_as_subproblem_stages(monkeypatch):
-    """The solve marks the two POPMUSIC stages as running subproblem trees and no other stage."""
-    _capped(monkeypatch)
+    """The solve marks the two POPMUSIC stages as running subproblem trees and no other stage. Both run when no
+    search holds a design (POPMUSIC improves the seed partition first) and the capped proof returns a design other
+    than POPMUSIC's (here the seed partition again)."""
+    from mlsynth.utils.pangeo_helpers import popmusic
+    _no_design(monkeypatch)
+    monkeypatch.setattr(popmusic, "ALPHA", 4)
+    monkeypatch.setattr(popmusic, "DELTA", 2)
     n, Q = 14, 3
     pool = columns.score_columns(np.arange(n), _panel(2, n), Q)
     seed_rows = np.array([columns.column_index(g, n) for g in columns.seed_partition(n)], dtype=np.int64)
@@ -253,7 +283,7 @@ def test_only_the_popmusic_stages_are_begun_as_subproblem_stages(monkeypatch):
         seen.append((stage, subproblems))
         return real(self, stage, subproblems=subproblems)
     monkeypatch.setattr(columns._Watch, "begin", begin)
-    columns.solve_exact(np.arange(n), _panel(2, n), Q, popmusic_node_limit=777, verbose=True)
+    columns.solve_exact(np.arange(n), _panel(2, n), Q, verbose=True)
     marked = {s for s, sub in seen if sub}
     assert marked == {"POPMUSIC on the proof's start", "POPMUSIC on the capped proof's design"}
     assert all(not sub for s, sub in seen if not s.startswith("POPMUSIC"))

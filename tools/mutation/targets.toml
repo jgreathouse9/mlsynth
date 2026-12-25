@@ -26990,6 +26990,48 @@ timeout = 900.0
   replace = "        pass\n"
   models = "the skip rule blind, so POPMUSIC reruns on the design it returned"
 
+  [[target.mutant]]
+  id = "popmusic-runs-before-every-proof"
+  find = "        if not searched:\n            z_from, rows_from = improve_start(z_from, rows_from)\n"
+  replace = "        if True:\n            z_from, rows_from = improve_start(z_from, rows_from)\n"
+  models = "the order before this rule: POPMUSIC on a design a search held, 1.6 times the work over 28 seasonal arms"
+
+  [[target.mutant]]
+  id = "popmusic-never-runs-before-a-proof"
+  find = "        if not searched:\n            z_from, rows_from = improve_start(z_from, rows_from)\n"
+  replace = "        if False:\n            z_from, rows_from = improve_start(z_from, rows_from)\n"
+  models = "the proof started from the seed partition as it is, 900 to 1,500 times above the root bound"
+
+  [[target.mutant]]
+  id = "popmusic-runs-first-on-a-searchs-design-only"
+  find = "        if not searched:\n            z_from, rows_from = improve_start(z_from, rows_from)\n"
+  replace = "        if searched:\n            z_from, rows_from = improve_start(z_from, rows_from)\n"
+  models = "the rule inverted: the seed partition unimproved, a search's design improved before every proof"
+
+  [[target.mutant]]
+  id = "a-windows-design-is-not-a-searchs"
+  find = "searched=bool(quick_rows.size or window_rows.size))"
+  replace = "searched=bool(quick_rows.size))"
+  models = "a design the window search held, with none from the start search, improved before the proof"
+
+  [[target.mutant]]
+  id = "the-start-searchs-design-is-not-a-searchs"
+  find = "searched=bool(quick_rows.size or window_rows.size))"
+  replace = "searched=bool(window_rows.size))"
+  models = "the default path (window search off) back on the old order: POPMUSIC before every proof"
+
+  [[target.mutant]]
+  id = "a-design-handed-in-counts-as-a-searchs"
+  find = "searched=bool(quick_rows.size or window_rows.size))"
+  replace = "searched=bool(quick_rows.size or window_rows.size or start_rows.size))"
+  models = "a strata design handed in, with no search's design to bound it, starting the proof unimproved"
+
+  [[target.mutant]]
+  id = "a-cheaper-design-handed-in-is-improved-first"
+  find = "searched=bool(quick_rows.size or window_rows.size))"
+  replace = "searched=start in (\"quick_design\", \"first_window\"))"
+  models = "a handed-in design at or below the search's, so nearer the optimum, sent to POPMUSIC before the proof"
+
 
 [[target]]
 name = "pangeo-power-weights"
@@ -30058,14 +30100,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-stop-stays-local"
-  find = "        nonlocal gap\n        z_from, rows_from = improve_start(z_from, rows_from)"
-  replace = "        z_from, rows_from = improve_start(z_from, rows_from)"
+  find = "        nonlocal gap\n        if not searched:\n"
+  replace = "        if not searched:\n"
   models = "the stop gap bound to polish's own name, so neither the proof nor the certificate sees it"
 
   [[target.mutant]]
   id = "the-noise-is-the-unimproved-starts"
-  find = "        z_from, rows_from = improve_start(z_from, rows_from)\n        gap = stop(rows_from)"
-  replace = "        gap = stop(rows_from)\n        z_from, rows_from = improve_start(z_from, rows_from)"
+  find = "        if not searched:\n            z_from, rows_from = improve_start(z_from, rows_from)\n        gap = stop(rows_from)\n"
+  replace = "        gap = stop(rows_from)\n        if not searched:\n            z_from, rows_from = improve_start(z_from, rows_from)\n"
   models = "the noise estimated on the start before POPMUSIC, not on the design the proof starts from"
 
   [[target.mutant]]
@@ -35601,8 +35643,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-the-proof-no-threads"
-  find = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
-  replace = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  find = "        z_from, rows_from = polish(z_from, rows_from, searched=bool(quick_rows.size or window_rows.size))\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  replace = "        z_from, rows_from = polish(z_from, rows_from, searched=bool(quick_rows.size or window_rows.size))\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
   models = "the option validated by the entry point and not handed to the proof"
 
   [[target.mutant]]
@@ -35703,8 +35745,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "solve-exact-gives-the-proof-no-limit"
-  find = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
-  replace = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  find = "        z_from, rows_from = polish(z_from, rows_from, searched=bool(quick_rows.size or window_rows.size))\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
+  replace = "        z_from, rows_from = polish(z_from, rows_from, searched=bool(quick_rows.size or window_rows.size))\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n        count_work(\"proof_work\", found[\"work\"])\n        say(\"proof from the %s design (%.10g): %s, %s nodes over %s groups, %.2f s\", start, float(z_from),\n"
   models = "solve_exact accepting search_work_limit and running the proof without it"
 
   [[target.mutant]]
@@ -40763,8 +40805,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-first-proof-is-not-given-the-cuts"
-  find = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n"
-  replace = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split,\n                             verbose=watch is not None)\n"
+  find = "        z_from, rows_from = polish(z_from, rows_from, searched=bool(quick_rows.size or window_rows.size))\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n"
+  replace = "        z_from, rows_from = polish(z_from, rows_from, searched=bool(quick_rows.size or window_rows.size))\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split,\n                             verbose=watch is not None)\n"
   models = "the proof searched on the root LP alone while POPMUSIC read the cuts, so the cut phase's cost buys the proof nothing"
 
   [[target.mutant]]
@@ -41291,8 +41333,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-proof-from-the-start-is-given-no-verbose"
-  find = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n"
-  replace = "        z_from, rows_from = polish(z_from, rows_from)\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from))\n"
+  find = "        z_from, rows_from = polish(z_from, rows_from, searched=bool(quick_rows.size or window_rows.size))\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from),\n                             verbose=watch is not None)\n"
+  replace = "        z_from, rows_from = polish(z_from, rows_from, searched=bool(quick_rows.size or window_rows.size))\n        begin(\"proof\")\n        found = _search_from(pool, root, k, max_size, int(search_node_limit), z_from, rows_from,\n                             progress=progress, gap=gap, work_limit=search_work, threads=threads,\n                             count_split=count_split, cut=cut_at(z_from, rows_from))\n"
   models = "the exact solve's first proof run without the solve's verbose"
 
   [[target.mutant]]
