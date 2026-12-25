@@ -5693,6 +5693,70 @@ the one coin per group that PANGEO's design rests on; switchback designs
 off-topic: Tiwari and Basu (network interference), Lin et al. (differentially
 private survey proportions).
 
+#### The drawn test, and what a second reading left unbuilt (added 2026-12-25; built, jgreathouse9/mlsynth#1427)
+
+Read: Ritzwoller, Romano and Shaikh's Remark 2.1, and de Chaisemartin and
+Ramirez-Cuellar (2024) with its online appendix (`SOURCES.md`,
+`ritzwoller2024randomization (addition, drawn patterns)` and
+`dechaisemartin2024clustering`).
+
+Built, two things.
+
+- Past 14 pairs the pair-level test drew 20,000 patterns and left the observed
+  assignment out, so an estimate no draw reached had a p-value of exactly zero
+  (40 pairs, every contrast +1). A test on drawn patterns keeps its level with
+  the observed assignment as one of them (Remark 2.1). Without it the count
+  over B draws is uniform on 0 to B under the null, absent ties, and the test
+  at level alpha rejects with probability (floor(alpha B) + 1) / (B + 1),
+  above alpha by at most 1 / (B + 1). `_randomization_inference` now takes its
+  patterns from `_patterns_with_identity`, as the program-level, stratum, lift
+  and ratio tests did. The power step follows: past 14 pairs the regime is
+  `"undetectable"` at a level below 1/20,000.
+- The docs tell a reader who re-analyses the experiment by regression with
+  group fixed effects to cluster at the group. With the same number of rows in
+  every half, the estimator clustered at the half is half of the one clustered
+  at the group (Lemma 1(ii), p. 199), and a nominal 5% test on it rejects a
+  true hypothesis 16.5% of the time as the groups grow, with the same effect
+  in every group (p. 200; Online Appendix, Theorem B.1). The group-clustered
+  estimator times P/(P-1) is `se_pair` squared at equal weights (Online
+  Appendix, equation (A4)).
+
+Measured and not built. Each simulation has true effect zero and contrasts
+d_k = sd_k z_k, with sd_k = exp(N(0, 0.5^2)), weights w_k proportional to
+exp(N(0, s^2)) and fixed before the noise. The scripts are not in the
+repository; the configurations are complete here.
+
+- A t interval with fewer degrees of freedom. The reported interval is
+  att +- t_{K-1} sqrt(V_loo), with V_loo = d'Ad a quadratic form in the
+  contrasts. The variant reads the quantile at tr(A)^2 / tr(A^2) degrees of
+  freedom. K = 4, 6, 8, 12, 20, 40; 40 weight vectors of 500 draws each a
+  cell; numpy `default_rng(7)`. At a nominal 0.95 with normal z and s = 1 the
+  reported interval covered 0.937 to 0.948 and the variant 0.978 to 0.994, at
+  1.31 to 2.59 times the width; with z a fair coin's sign, 0.877 to 0.927 and
+  0.966 to 0.977, at 1.37 to 2.62 times the width. At s = 0.5 and normal z the
+  reported interval covered 0.955 to 0.968.
+- A t test on the pairs' own terms, x_k = K w_k (d_k - theta), inverted for
+  theta. Same cells: it covered 0.960 to 0.986 at s = 1 with normal z, and the
+  set it inverts to was bounded in 38% of weight vectors at the fewest pairs
+  and in all of them at the most.
+- The interval PANGEO already reports from inverting the sign-flip test,
+  beside both. K = 5, 6, 8, 10, 12; s = 0 and 1; 30 weight vectors of 50 draws
+  a cell; normal z; `default_rng(11)`. At a nominal 0.95 it covered 0.943 to
+  0.965 from 6 pairs (it is the whole line at 5), and from 8 pairs its median
+  half-width was 5.2 to 8.5% below the reported t interval's.
+- The size of the time-based interval (`_adid`'s prediction variance) with
+  the covariate adjustment on and off. The synthetic panels of the covariate
+  item under "Later", shared-variance share 0.5, 40 markets in 20 pairs, 4
+  post-periods, 13 to 104 pre-periods, noise AR(1) coefficient 0 and 0.5,
+  3,000 draws a cell. Rejections of a true null at a nominal 10%: 11.5 to
+  27.1% with no adjustment, 12.4 to 27.8% with the mean as a regressor and
+  12.0 to 28.2% for the local form, falling with the pre-period's length in
+  every arm. The adjustment does not change that interval's size.
+
+So no interval was added: the inverted interval holds its level from 6 pairs
+and is shorter than the reported t interval from 8, and the variant buys its
+coverage with 1.3 to 2.6 times the width.
+
 ### Phase 5g: stopping the design search at the data's resolution (added 2026-12-03)
 
 The design-time RCA above found the slow A/A solves spend their nodes proving
@@ -6649,6 +6713,29 @@ Recorded from discussion, not designed or measured.
   halves differ in size or population has a treated weight that depends on its
   coin, so the weight in the objective needs its expectation over the coin,
   and the total treated weight is random too. The default stays unweighted.
+- The pair count searched in the automatic choice (2026-12-25; built,
+  jgreathouse9/mlsynth#1423, step 1 of jgreathouse9/mlsynth#1394).
+  `q_pair_search` on `PANGEOConfig`, off by default. With the group size chosen
+  automatically, each size Q is also designed at rising floors on its pair
+  count, every design is a row of `metadata["q_sweep"]`, and `q_selection`
+  chooses among the rows by the rule it had. Two closed forms bound the floors.
+  With one arm, the first floor of a size past pairs is the least pair count at
+  which the sign-flip test can reject (6 at 5%). The last is
+  min(n_min // 2, (n_max + 1 - Q) // 2), past which the cap Q cannot bind.
+  Measured on 584 panels in twelve cells (five simulated families at 16 and
+  at 24 markets, and store sales in logs and in levels at 16; the panels, the
+  futures and the definition of a design's true MDE are in the pull request). The figure is the root mean square of the
+  chosen design's true MDE over the plain sweep's under the same rule: under
+  `mde_min` 0.685 to 1.055, below one in nine cells and above it in three
+  (mostly noise at both sizes, twins at 16); under `pareto_1se` 0.743 to
+  1.004, below one in nine and within 0.4% of one in three. Time against the
+  plain sweep to Q = 6, one thread: 0.69 at 16 markets, 1.13 at 20 and 1.17 at
+  24, so the option is off by default. Open, the issue's steps 2 to 4: the
+  squared-weight cost above at 40 or more markets and with unequal market
+  weights (at 16 and 24 markets it moved the cost by 0.970 to 1.012 under the
+  same search, mixed in sign); the reported MDE once the held-out window has
+  chosen the design, which is then the least of several scores; and a rule
+  that keeps the plain sweep's design where the search's gain is within noise.
 - The ATT's weighting, documented (2026-12-09). PANGEO's program ATT applies
   each pair's weight to both the treated and the control means, the equal
   weighting of treated and control trends per sub-experiment that Wing,
@@ -6664,6 +6751,54 @@ Recorded from discussion, not designed or measured.
   differs from the default when supergeo halves differ in size; the weight
   would then depend on the coin, so it needs the same treatment as the open
   question on weighted designs above.
+- Covariates taken off the effect step (2026-12-25; built,
+  jgreathouse9/mlsynth#1424 and jgreathouse9/mlsynth#1425, for
+  jgreathouse9/mlsynth#1334). The analysis-time counterpart of the design-time
+  paths in the next item. `adjust_covariates` on `PANGEOConfig` names
+  time-varying columns the treatment cannot move, such as weather. Their
+  slopes b are fitted on pre-period rows with market and period effects, and
+  every effect is computed on y_it - [(x_it - xbar_t) - m_i]' b, with xbar_t
+  the all-market mean of the covariates in period t and m_i market i's
+  pre-period mean of x_it - xbar_t. With `adjust_mean_regressor` (on by
+  default) xbar_t joins the augmented DiD's regression. The first pull request
+  moved SDID's two-step helper to `mlsynth/utils/covariate_adjustment.py` and
+  fixed two defects in it: a covariate the market and period effects absorb
+  was given a slope (3.0e11 on one seed), and the within transform stopped on
+  an absolute tolerance, so its result moved with the covariate's units.
+
+  Which route recovers a planted effect was measured before the build, with
+  PANGEO's own effect step. The routes, the panels and the tables are in the
+  comment on jgreathouse9/mlsynth#1334 dated 2026-12-25; the scripts are not
+  in the repository. Routes: the slopes' whole product x'b taken off ("plain");
+  the plain route with xbar_t as a regressor ("with the mean"); and the local
+  form above with no regressor ("local"). RMSE of the estimate as a ratio to
+  no adjustment:
+
+  | panels | plain | with the mean | local |
+  | --- | --- | --- | --- |
+  | synthetic, 12 cells of 2,000 draws, geometric mean | 0.84 | 0.79 | 0.81 |
+  | synthetic, worst cell | 1.19 | 1.03 | 0.98 |
+  | real weather, 60 designs of 120 markets, market-specific slopes | 1.26 | 0.91 | 0.84 |
+  | real weather, one slope for every market | 1.79 | 0.85 | 0.81 |
+
+  The synthetic panels are y_it = a_i + b_i f_t + beta_i z_it + u_it on 40
+  markets with 26 or 52 pre-periods and 4 post-periods, over the share of the
+  covariate's variance every market shares (0, 0.5, 0.95) and the spread of
+  the slopes beta_i (0, 0.5). The real-weather panels are 120 South and
+  Midwest DMAs with their weekly weather, sales simulated as a log response
+  to it, 12 test summers and five exact designs a summer, and the covariate
+  is the feature the sales were generated with, in levels. The plain route was
+  worse than no adjustment in 10 of the 12 summers: taking x'b off whole
+  removes the weather every market shares from both aggregates, and the
+  augmented DiD's control coefficient then has less shared movement to fit
+  on. The other two leave or return that part. The build is the local form,
+  with the regressor on by default; with it on the estimate is the
+  with-the-mean route's, since the two outcomes' aggregates differ by a
+  constant and by xbar_t'b, which the regressor spans. Every route rejected a
+  true null 9.6 to 10.4% of the time at 10% on the real-weather panels.
+  Not built: slopes fitted on the log of the outcome, which gave 0.74 on the
+  real-weather panels with the mean as a regressor; and the comparison as a
+  benchmark case.
 - Time-varying covariate paths, measured (2026-12-10; `covariate_paths.py`,
   `covariate_paths_results/`), not built. Each market's sales, temperature
   and rainfall paths are centred per market, scaled to sales' pooled sd,
