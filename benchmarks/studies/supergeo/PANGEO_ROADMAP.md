@@ -4042,7 +4042,7 @@ the bound is 0.05% under it at the default limits, so the work with a return
 there is on meeting the optimum sooner: the cutoff a round searches under, and
 the design the rounds start from.
 
-#### A round with all that is left (added 2026-12-25; built, branch `claude/pangeo-certify-tail`)
+#### A round with all that is left (added 2026-12-25; built, jgreathouse9/mlsynth#1420)
 
 The case. The certify rounds restart the tree, so a round costs at least the
 round below it. Once less is left of a budget than the last round used, no
