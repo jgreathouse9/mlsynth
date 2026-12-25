@@ -18,6 +18,7 @@ design returned depended on ``assignment_seed``: on the 14-market panel below, s
 from __future__ import annotations
 
 import math
+import types
 
 import numpy as np
 import pandas as pd
@@ -224,6 +225,51 @@ def test_the_sweep_row_is_the_score_and_the_reported_mde_moves_with_the_seed():
     assert row["mean_program_mde_pct"] == pipeline._design_mde(a, None) == pipeline._design_mde(b, None)
     assert row["mde_se"] == pytest.approx(row["mean_program_mde_pct"] / math.sqrt(2.0 * (a.metadata["n_holdout"] - 1)))
     assert pipeline._mean_program_mde(a) != pytest.approx(pipeline._mean_program_mde(b), rel=1e-9)
+
+
+@pytest.mark.parametrize("lead, first, second", [
+    (np.ones(20), np.array([2.0 ** -49, 1.0]), np.array([2.0 ** -48, 1.0])),
+    (np.ones(40), np.array([2.0 ** -24, 0.0]), np.array([2.0 ** -24, 2.0 ** -24])),
+], ids=["cross products", "squares"])
+def test_a_pairs_two_orientations_are_summed_before_they_join_the_other_pairs(lead, first, second):
+    """Unit: the serial correlation's two sums take a pair's two terms as one sum. Added to the running sum one at a
+    time, the result would turn on which is listed first. First case, the lag cross products: the running sum is
+    19, whose spacing is 2^-48, and the pair's two terms are 2^-49 and 2^-48; (19 + 2^-49) + 2^-48 is 19 + 2^-48
+    and (19 + 2^-48) + 2^-49 is 19 + 2^-47, while 19 + (2^-49 + 2^-48) is 19 + 2^-47 in either order. Second case,
+    the sums of squares: 40, with terms 2^-48 and 2^-47."""
+    quiet = np.zeros(2)
+    rows = [dict(resid=(lead, np.zeros(lead.size)), weight=1.0, baseline=(100.0, 100.0), T0=60),
+            dict(resid=(first, second), weight=1.0, baseline=(100.0, 100.0), T0=60)]
+    rows += [dict(resid=(quiet, quiet), weight=1.0, baseline=(100.0, 100.0), T0=60) for _ in range(6)]
+    kw = dict(post_periods=[50], alpha=0.05, power_target=0.8)
+    a = power.mde_before_coins(rows, **kw)
+    b = power.mde_before_coins([rows[0], _swapped(rows[1])] + rows[2:], **kw)
+    assert repr(a) == repr(b) and math.isfinite(a[0][0]) and a[0][0] > 0
+
+
+def test_a_pairs_weight_does_not_depend_on_which_half_is_listed_first():
+    """Unit: a pair's weight is the correctly rounded sum of its units' weights. Summed in the order listed, the
+    treated half first, the weights 2^-53, 2^-53, 1 and 0.5 give 1.5 + 2^-52 with the small pair listed first and
+    1.5 with it listed second; the exact sum is 1.5 + 2^-52. The rows of the two orientations are each other's,
+    with the residuals and the levels exchanged."""
+    t = np.arange(24.0)
+    hi, lo = 100 + np.sin(t), 90 + np.cos(t)
+    md = {"frac_E": 0.7, "att_augment": True, "att_trend": True}
+
+    def result(treated, control):
+        pair = types.SimpleNamespace(treatment=treated[0], control=control[0], treatment_mean=treated[1],
+                                     control_mean=control[1])
+        return types.SimpleNamespace(metadata=md, arm_designs={"A": types.SimpleNamespace(pairs=[pair])})
+
+    uw = {"a": 2.0 ** -53, "b": 2.0 ** -53, "c": 1.0, "d": 0.5}
+    small, large = (("a", "b"), hi), (("c", "d"), lo)
+    (one,), (other,) = (pipeline._rows_before_coins(result(small, large), uw),
+                        pipeline._rows_before_coins(result(large, small), uw))
+    assert one["weight"] == other["weight"] == 1.5 + 2.0 ** -52
+    assert one["baseline"] == other["baseline"][::-1] and one["T0"] == other["T0"] == 24
+    assert all(np.array_equal(x, y) for x, y in zip(one["resid"], other["resid"][::-1]))
+    kw = dict(post_periods=[4], alpha=0.05, power_target=0.8)
+    assert repr(power.mde_before_coins([one] * 8, **kw)) == repr(power.mde_before_coins([other] * 8, **kw))
 
 
 def test_the_score_reads_the_fits_level_power_and_horizons():

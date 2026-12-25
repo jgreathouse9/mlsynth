@@ -19926,7 +19926,9 @@ timeout = 900.0
   id = "the-seed-not-given-to-the-diagnostic-sweep"
   find = "            att_augment=att_augment, att_trend=att_trend,\n            mip_backend=mip_backend, mip_rel_gap=mip_rel_gap,\n            mip_abs_gap=mip_abs_gap, assignment_seed=assignment_seed,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n"
   replace = "            att_augment=att_augment, att_trend=att_trend,\n            mip_backend=mip_backend, mip_rel_gap=mip_rel_gap,\n            mip_abs_gap=mip_abs_gap,\n            certify_node_limit=certify_node_limit,\n            popmusic_node_limit=popmusic_node_limit,\n"
-  models = "the fixed-Q fit's diagnostic sweep designed with seed 0, so its row for the fitted Q disagrees with the fit"
+  models = "the fixed-Q fit's diagnostic sweep designed with seed 0"
+  expected = "survived"
+  accepted-because = "EQUIVALENT since the sweep scores a design before its coins (pipeline._design_mde). The diagnostic sweep of a fixed-Q fit keeps its rows and discards its designs, and a row (Q, feasibility, pair count, the score, its standard error, the randomization floor) is the same under every seed: test_the_q_sweep_scores_a_design_before_its_coins asserts the sweeps of seeds 0 and 29 equal, and test_pangeo_auto_q_before_coins.py asserts it over panels, weights and models. Before that change the row was the MDE reported at the coins drawn, and this mutant made the row for the fitted Q disagree with the fit. The seed is still passed, so that the diagnostic sweep and the automatic choice build their designs with one call."
 
 [[target]]
 name = "pangeo-assignment-config"
@@ -43725,6 +43727,12 @@ timeout = 900.0
   find = "        num += n1 + n2\n"
   replace = "        num += n1\n        num += n2\n"
   models = "a pair's two cross products added to the running sum one at a time, so the sum's last bit depends on which is listed first"
+
+  [[target.mutant]]
+  id = "the-squares-are-added-in-turn"
+  find = "        den += d1 + d2\n"
+  replace = "        den += d1\n        den += d2\n"
+  models = "a pair's two sums of squares added to the running sum one at a time, so the sum's last bit depends on which is listed first"
 
   [[target.mutant]]
   id = "the-baseline-is-the-first-halfs"
