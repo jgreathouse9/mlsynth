@@ -84,6 +84,7 @@ class PANGEO:
         self.min_pairs: int = config.min_pairs
         self.q_selection: str = config.q_selection
         self.q_min_pairs: int = config.q_min_pairs
+        self.q_pair_search: bool = config.q_pair_search
         self.compute_q_sweep: bool = config.compute_q_sweep
         self.fast: bool = config.fast
         self.fast_candidates: int = config.fast_candidates
@@ -172,6 +173,7 @@ class PANGEO:
                 att_trend=self.att_trend,
                 q_selection=self.q_selection,
                 q_min_pairs=self.q_min_pairs,
+                q_pair_search=self.q_pair_search,
                 compute_q_sweep=self.compute_q_sweep,
                 mip_backend=self.mip_backend,
                 mip_rel_gap=self.mip_rel_gap,

@@ -281,6 +281,27 @@ class PANGEOConfig(BaseModel):
                     "with at least this many supergeo pairs when the 1-SE band "
                     "admits one (more pairs => more credible permutation / "
                     "t-based inference). Ignored for 'mde_min'.")
+    q_pair_search: bool = Field(
+        default=False, strict=True,
+        description="With automatic Q (max_supergeo_size None), also search "
+                    "the pair count. Each size's cheapest design tends to "
+                    "hold few, large groups, and the MDE falls as pairs are "
+                    "added, so designs between the sizes' cheapest ones can "
+                    "have a lower MDE. With True each size is designed at "
+                    "rising floors on its pair count (each floor one past "
+                    "the count the last design held), every design is a row "
+                    "of metadata['q_sweep'], and q_selection chooses among "
+                    "them; metadata['q_pair_floor'] is the floor of the "
+                    "design returned, so max_supergeo_size=q_selected with "
+                    "min_pairs=q_pair_floor reproduces it. It designs more: "
+                    "timed against the plain sweep it took 0.7 times as long "
+                    "at 16 markets, 1.1 at 20 and 1.2 at 24 swept to size 6, "
+                    "and 2.1 to 2.7 times at 24 swept to size 4. The row "
+                    "chosen is the least of more scores, so its score sits "
+                    "lower against its design's MDE than the plain sweep's "
+                    "(docs/pangeo.rst gives the measured sizes). False "
+                    "(default) designs each size once. Not built with a "
+                    "size given, strata or max_stratum_size.")
     compute_q_sweep: bool = Field(
         default=False,
         description="When max_supergeo_size is fixed, also run the full Q sweep "
@@ -790,6 +811,23 @@ class PANGEOConfig(BaseModel):
         """Which markets share a border is read from ``adjacency``."""
         if self.separate_halves and self.adjacency is None:
             raise ValueError("separate_halves needs adjacency: the border lengths between markets.")
+        return self
+
+    @model_validator(mode="after")
+    def _pair_search_scope(self) -> "PANGEOConfig":
+        """The pair-count search acts on the automatic size's sweep, with a floor on each whole arm."""
+        if not self.q_pair_search:
+            return self
+        if self.max_supergeo_size is not None:
+            raise ValueError(
+                f"q_pair_search searches the pair count while the group size is chosen automatically; "
+                f"max_supergeo_size={self.max_supergeo_size} names the size. Leave max_supergeo_size unset, or set "
+                f"min_pairs for a floor at that size.")
+        for name, on in (("strata", self.strata is not None),
+                         ("max_stratum_size", self.max_stratum_size is not None)):
+            if on:
+                raise ValueError(f"q_pair_search raises a floor on each arm's pair count and is not built with "
+                                 f"{name}, where a floor is met stratum by stratum.")
         return self
 
     @model_validator(mode="after")

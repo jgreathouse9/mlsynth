@@ -513,6 +513,7 @@ def run_pangeo(
     att_trend: bool = True,
     q_selection: str = "mde_min",
     q_min_pairs: int = 1,
+    q_pair_search: bool = False,
     compute_q_sweep: bool = False,
     mip_backend: str = "auto",
     mip_rel_gap: float = 0.0,
@@ -541,6 +542,7 @@ def run_pangeo(
     exclusion_spend: Optional[np.ndarray] = None,
     budget: Optional[Tuple[np.ndarray, "_budget.BudgetLimits"]] = None,
     budget_checked: bool = False,
+    pools: Optional[dict] = None,
 ) -> PangeoResults:
     """Design parallel supergeo pairs within each arm.
 
@@ -615,6 +617,20 @@ def run_pangeo(
         LP alone, and the streamed path reads the root LP alone. Each arm's
         ``mip_reports`` entry carries ``odd_set_status``, ``odd_set_cuts``
         and ``odd_set_bound``.
+    q_pair_search : bool
+        With the size chosen automatically (``max_supergeo_size=None``), design
+        each size at rising floors on the pair count as well, and choose
+        among all of those designs (:func:`_sweep_designs`). False, the
+        default, designs each size once. Refused with a size given, with
+        strata and with ``max_stratum_size``
+        (:class:`~mlsynth.exceptions.MlsynthConfigError`).
+    pools : dict, optional
+        A dict the stored exact path keeps each arm's scored groups in
+        (``columns.solve_exact(pools=...)``): an arm with no entry is scored
+        into it, and one with an entry is solved on it. The caller passes one
+        dict to every call that differs only in ``min_pairs`` (CLAUDE.md
+        invariant 12) and a new one when the size, the panel or a scoring
+        argument changes. None, the default, scores at every call.
     noise_stop_block : int, optional
         With an integer, the exact path's proof and certify rounds stop at
         the design cost's resolution, estimated by leaving out blocks of this
@@ -762,10 +778,12 @@ def run_pangeo(
     if exclude_pairs != 0:
         _check_exclusion_scope(inputs, max_supergeo_size, mip_backend, borders, spend_gap, exclusion_spend,
                                exclude_pairs)
+    _check_pair_search(q_pair_search, inputs, max_supergeo_size, max_stratum_size)
     if max_supergeo_size is None:
         return _auto_select_q(
             inputs, min_pairs=min_pairs, fast=fast,
             noise_stop_block=noise_stop_block,
+            pair_search=bool(q_pair_search),
             fast_candidates=fast_candidates, objective=objective,
             recency_decay=recency_decay, frac_E=frac_E,
             covariate_weights=covariate_weights,
@@ -928,6 +946,7 @@ def run_pangeo(
         chosen, diag = solve_exact(
             idx, Y[:, e_idx], max_supergeo_size,
             noise_block=noise_stop_block,
+            pools=pools,
             objective=objective, weights=weights,
             cov=cov, cov_scales=cov_scales, cov_weights=cov_w,
             unit_weights=uw, min_pairs=cell_min_pairs, backend=mip_backend,
@@ -1299,12 +1318,21 @@ def _design_mde(result: PangeoResults, unit_weights) -> float:
 
 
 def _select_q(sweep, *, method: str = "mde_min", q_min_pairs: int = 1):
-    """Choose Q from a completed sweep of ``{q, feasible, n_program_pairs,
-    mean_program_mde_pct, mde_se}`` rows. Returns the chosen ``q`` (int) or
-    ``None`` if no feasible Q exists.
+    """The size ``q`` of the row :func:`_select_row` chooses, or ``None`` when no row is feasible."""
+    row = _select_row(sweep, method=method, q_min_pairs=q_min_pairs)
+    return None if row is None else row["q"]
 
-    * ``"mde_min"`` -- the feasible Q of smallest program MDE (historical).
-    * ``"pareto_1se"`` -- treat Q as a two-objective choice (minimise MDE,
+
+def _select_row(sweep, *, method: str = "mde_min", q_min_pairs: int = 1):
+    """Choose a design from a completed sweep of ``{q, feasible, n_program_pairs,
+    mean_program_mde_pct, mde_se}`` rows, one a design. Returns the chosen row
+    or ``None`` if none is feasible. A sweep has one row a size, or with the
+    pair-count search (:func:`_sweep_designs`) one a size and floor; the rules
+    read a row's score and pair count and are the same for both.
+
+    * ``"mde_min"`` -- the feasible row of smallest program MDE (historical),
+      the first of those that tie: the smallest size, then the lowest floor.
+    * ``"pareto_1se"`` -- treat the choice as a two-objective one (minimise MDE,
       maximise pair count ``K``). Keep the Pareto-efficient rows on
       ``(MDE down, K up)``, then a 1-SE tie-break: among the frontier (subject
       to ``K >= q_min_pairs`` when any such row qualifies) take the *largest K*
@@ -1316,7 +1344,7 @@ def _select_q(sweep, *, method: str = "mde_min", q_min_pairs: int = 1):
     if not feas:
         return None
     if method == "mde_min":
-        return min(feas, key=lambda r: r["mean_program_mde_pct"])["q"]
+        return min(feas, key=lambda r: r["mean_program_mde_pct"])
     if method != "pareto_1se":
         from ...exceptions import MlsynthConfigError
         raise MlsynthConfigError(
@@ -1343,7 +1371,7 @@ def _select_q(sweep, *, method: str = "mde_min", q_min_pairs: int = 1):
     within = [r for r in frontier if r["mean_program_mde_pct"] <= threshold]
     floored = [r for r in within if r["n_program_pairs"] >= q_min_pairs]
     eligible = floored or within
-    return max(eligible, key=lambda r: r["n_program_pairs"])["q"]
+    return max(eligible, key=lambda r: r["n_program_pairs"])
 
 
 def _fewest_pairs(n: int, max_supergeo_size: int, pairs_path: bool) -> int:
@@ -1370,12 +1398,77 @@ def _q_upper(inputs: PangeoInputs) -> int:
     return q
 
 
-def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict, refused: Optional[list] = None):
+def _detectable_pairs(alpha: float) -> int:
+    """The fewest pairs at which the reported sign-flip test can reject at level ``alpha``: the least K with
+    ``floor(alpha 2^K) >= 2`` (:func:`.power._flip_regime`; 6 at 5%, 5 at 10%, 8 at 1%). A program of fewer pairs
+    has an infinite MDE, whatever its design."""
+    k = 1
+    while _power._flip_regime(k, alpha) == "undetectable":
+        k += 1
+    return k
+
+
+def _last_floor(sizes: Sequence[int], q: int) -> int:
+    """The last floor on the pair count the pair-count search designs size ``q`` at, over arms of ``sizes`` markets:
+    ``min(n_min // 2, (n_max + 1 - q) // 2)``.
+
+    No arm holds more than ``n // 2`` pairs, which gives the first term. For the second, count markets: in a design
+    of ``n`` markets with at least ``f`` groups, the other ``f - 1`` groups take two markets or more each, so a
+    group holds at most ``n - 2 (f - 1)``, and a half of it, which leaves the other half a market, at most
+    ``n - 2 f + 1``. Past ``f = (n + 1 - q) / 2`` that is below ``q`` in every arm: the cap ``q`` on a half excludes
+    no design, the designs are those of the smaller size ``n_max - 2 f + 1``, and that size's own floors reach them.
+    The count holds for any cost; ``tests/test_pangeo_pair_count_search.py`` checks it against a listing of every
+    multiset of group sizes and against the exact solve."""
+    return min(min(sizes) // 2, (max(sizes) + 1 - q) // 2)
+
+
+def _first_floor(min_pairs: int, q: int, n_arms: int, detect: int) -> int:
+    """The first floor on the pair count the pair-count search designs size ``q`` at: ``max(min_pairs, detect)``
+    for one arm past pairs, with ``detect`` the fewest detectable pairs (:func:`_detectable_pairs`), else
+    ``min_pairs``.
+
+    With one arm the program's pairs are the arm's. The cheapest design at a floor below ``detect`` either holds
+    fewer than ``detect`` pairs, and has an infinite MDE, or holds that many, and is then the cheapest design at
+    floor ``detect`` too, since it is feasible there and no design there is cheaper. Starting at ``detect`` loses
+    neither. Pairs alone (``q = 1``) hold every pair the arm can at any floor. With several arms the floor holds in
+    each and the program's count is their sum, which a common floor does not pin, so they start where asked."""
+    return min_pairs if (q == 1 or n_arms > 1) else max(min_pairs, detect)
+
+
+def _check_pair_search(pair_search, inputs: PangeoInputs, max_supergeo_size, max_stratum_size) -> None:
+    """Refuse the pair-count search where its floors cannot act: with a size given (there is no sweep), with strata
+    (a floor is met stratum by stratum, so it cannot bind) and with ``max_stratum_size`` (automatic strata hold
+    only the pairs they are sure to)."""
+    from ...exceptions import MlsynthConfigError
+
+    if not isinstance(pair_search, (bool, np.bool_)):
+        raise MlsynthConfigError(f"q_pair_search must be True or False; got {pair_search!r}.")
+    if not pair_search:
+        return
+    if max_supergeo_size is not None:
+        raise MlsynthConfigError(
+            f"q_pair_search searches the pair count while the group size is chosen automatically; "
+            f"max_supergeo_size={max_supergeo_size} names the size. Leave max_supergeo_size unset, or set "
+            f"min_pairs for a floor at that size.")
+    if inputs.cells:
+        raise MlsynthConfigError(
+            "q_pair_search raises a floor on each arm's pair count, and with strata a floor is met stratum by "
+            "stratum; drop the strata or the search.")
+    if max_stratum_size is not None:
+        raise MlsynthConfigError(
+            f"q_pair_search raises a floor on each arm's pair count, and max_stratum_size={max_stratum_size} designs "
+            f"an arm on automatic strata, which hold only the pairs they are sure to; drop one of the two.")
+
+
+def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict, refused: Optional[list] = None,
+                   pair_search: bool = False):
     """Design every feasible Q in ``1..q_upper``; return ``(sweep, results)``.
 
-    ``sweep`` is the list of per-Q diagnostic rows (feasibility, pair count,
-    mean program MDE, its small-sample SE, and the randomization-inference
-    p-value floor). ``results`` maps each feasible Q to its ``PangeoResults``.
+    ``sweep`` is the list of diagnostic rows, one a design (its size ``q``,
+    the floor ``min_pairs`` it was designed at, feasibility, pair count, mean
+    program MDE, its small-sample SE, and the randomization-inference p-value
+    floor). ``results`` maps each feasible ``(q, min_pairs)`` to its
+    ``PangeoResults``.
     A row's MDE is the design's before its coins are drawn (:func:`_design_mde`),
     so the rows, and a choice made from them, do not depend on the seed; the
     MDE a design reports is at the coins drawn and can differ from its row.
@@ -1384,6 +1477,28 @@ def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict, refu
     the halves apart (``borders``) or within ``max_pair_spend_gap``
     (:class:`.structures.PangeoNoDesignError`) is infeasible, and its error is
     appended to ``refused`` when given.
+
+    Without ``pair_search`` each size is designed once, at the floor asked
+    for (``run_kwargs["min_pairs"]``). That design is the size's cheapest,
+    which tends to hold few and large groups, while the MDE's multiplier
+    falls as the pair count rises: at 24 markets and sizes up to 6 the
+    cheapest designs of sizes 3 to 6 held 2 to 4 pairs, whose MDE is infinite
+    at 5%. With ``pair_search`` each size is designed at rising floors
+    instead: from :func:`_first_floor`, each next floor one past the fewest
+    pairs an arm of the last design held, up to :func:`_last_floor`. With one
+    arm these are all the designs that can win when a design with no more
+    pairs and no lower cost than another is never preferred: the design at a
+    floor is the cheapest of those with at least that many pairs, so a design
+    left out has a cheaper one with at least as many pairs among the rows.
+    The score is held-out, so that ordering is the search's premise, not a
+    theorem about the score. A floor with no design ends its size's path and
+    is a row marked infeasible. A size whose first floor is past its last
+    contributes no row: every design it could add is a smaller size's. A
+    size's groups are scored once for all its floors (``pools``, CLAUDE.md
+    invariant 12). Where the program's arms together cannot hold a detectable
+    count of pairs (:func:`_detectable_pairs`; an arm of ``n`` markets holds at
+    most ``n // 2``) every design's MDE is infinite, no floor can help, and
+    the sweep is the one without the search.
     """
     from ...exceptions import MlsynthEstimationError
 
@@ -1391,42 +1506,54 @@ def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict, refu
     results = {}
     unit_weights = (None if inputs.weights is None
                     else dict(zip(inputs.unit_names, map(float, inputs.weights))))
+    asked = int(run_kwargs.get("min_pairs", 1))
+    sizes = [int(idx.size) for idx in inputs.arm_units.values()]
+    detect = _detectable_pairs(run_kwargs["power_alpha"]) if pair_search else 0
+    search = bool(pair_search) and detect <= sum(n // 2 for n in sizes)
     for q in range(1, q_upper + 1):
-        try:
-            # The sweep's designs are candidates; only the one returned names its
-            # excluded markets (_auto_select_q re-warns for it).
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", PangeoExcludedUnitWarning)
-                cand = run_pangeo(
-                    inputs, max_supergeo_size=q, compute_power=True,
-                    compute_q_sweep=False, **run_kwargs,
-                )
-        except (MlsynthEstimationError, PangeoNoDesignError) as err:
-            if isinstance(err, PangeoNoDesignError) and refused is not None:
-                refused.append(err)
-            sweep.append({"q": q, "feasible": False, "n_program_pairs": 0,
-                          "mean_program_mde_pct": None, "mde_se": None,
-                          "rand_floor": None})
-            continue
-        results[q] = cand
-        mde = _design_mde(cand, unit_weights)
-        n_pairs = cand.power.program.n_pairs if cand.power else 0
-        b = int(cand.metadata.get("n_holdout", 0) or 0)
-        # SD-of-SD small-sample SE of the MDE: relative SE ~ 1/sqrt(2(B-1)).
-        mde_se = (mde / np.sqrt(2.0 * (b - 1))
-                  if (b > 1 and np.isfinite(mde)) else None)
-        sweep.append({
-            "q": q, "feasible": True, "n_program_pairs": n_pairs,
-            "mean_program_mde_pct": mde,
-            "mde_se": float(mde_se) if mde_se is not None else None,
-            "rand_floor": 2.0 / 2 ** n_pairs if n_pairs else None,
-        })
+        floor = _first_floor(asked, q, len(sizes), detect) if search else asked
+        last = _last_floor(sizes, q) if search else asked
+        pools = {} if search else None
+        while floor <= last:
+            try:
+                # The sweep's designs are candidates; only the one returned names its
+                # excluded markets (_auto_select_q re-warns for it).
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", PangeoExcludedUnitWarning)
+                    cand = run_pangeo(
+                        inputs, max_supergeo_size=q, compute_power=True,
+                        compute_q_sweep=False, pools=pools, **{**run_kwargs, "min_pairs": floor},
+                    )
+            except (MlsynthEstimationError, PangeoNoDesignError) as err:
+                if isinstance(err, PangeoNoDesignError) and refused is not None:
+                    refused.append(err)
+                sweep.append({"q": q, "min_pairs": floor, "feasible": False, "n_program_pairs": 0,
+                              "mean_program_mde_pct": None, "mde_se": None,
+                              "rand_floor": None})
+                break
+            results[(q, floor)] = cand
+            mde = _design_mde(cand, unit_weights)
+            n_pairs = cand.power.program.n_pairs if cand.power else 0
+            b = int(cand.metadata.get("n_holdout", 0) or 0)
+            # SD-of-SD small-sample SE of the MDE: relative SE ~ 1/sqrt(2(B-1)).
+            mde_se = (mde / np.sqrt(2.0 * (b - 1))
+                      if (b > 1 and np.isfinite(mde)) else None)
+            sweep.append({
+                "q": q, "min_pairs": floor, "feasible": True, "n_program_pairs": n_pairs,
+                "mean_program_mde_pct": mde,
+                "mde_se": float(mde_se) if mde_se is not None else None,
+                "rand_floor": 2.0 / 2 ** n_pairs if n_pairs else None,
+            })
+            # One past the fewest pairs an arm holds, and past this floor at the least: the floors rise strictly,
+            # so the path ends. Without the search that is past the one floor asked for.
+            floor = max(floor, min(len(design.pairs) for design in cand.arm_designs.values())) + 1
     return sweep, results
 
 
 def _auto_select_q(
     inputs: PangeoInputs,
     *,
+    pair_search: bool = False,
     min_pairs: int,
     fast: Optional[bool] = None,
     fast_candidates: int = 5,
@@ -1469,11 +1596,19 @@ def _auto_select_q(
     Designs every feasible ``Q`` in ``1..min(ceil(smallest_arm/2), 6)`` --
     the range over which Q meaningfully trades off matching granularity (and
     hence absolute residual variance) against pair count -- and picks one via
-    :func:`_select_q` (``q_selection``: ``"mde_min"`` or ``"pareto_1se"``).
+    :func:`_select_row` (``q_selection``: ``"mde_min"`` or ``"pareto_1se"``).
     Infeasible Q (no exact cover, e.g. ``Q=1`` for an odd-sized arm) are
     skipped. The full sweep -- each Q's pair count, mean program MDE and its
     SE, and the ``2/2**pairs`` randomization p-value floor -- is stored in
     ``metadata["q_sweep"]`` so the choice is auditable.
+
+    With ``pair_search`` the sweep holds each size's designs at rising floors
+    on the pair count (:func:`_sweep_designs`) and the same rule chooses among
+    them. ``metadata["q_pair_floor"]`` is the floor the design returned was
+    designed at: the fit at ``max_supergeo_size=q_selected`` and
+    ``min_pairs=q_pair_floor`` is that design. The score is read on the
+    held-out window, and the lowest of several scores is an optimistic
+    estimate of its own design's, more so the more rows are compared.
     """
     from ...exceptions import MlsynthEstimationError
 
@@ -1503,10 +1638,10 @@ def _auto_select_q(
     )
     refused = []
     sweep, results = _sweep_designs(
-        inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs, refused=refused)
+        inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs, refused=refused, pair_search=pair_search)
 
-    q_selected = _select_q(sweep, method=q_selection, q_min_pairs=q_min_pairs)
-    if q_selected is None:
+    row = _select_row(sweep, method=q_selection, q_min_pairs=q_min_pairs)
+    if row is None:
         if refused and not results:
             # No Q has a design at all, and some for want of one that keeps the halves apart or the spend within
             # max_pair_spend_gap: that is the reason.
@@ -1515,11 +1650,13 @@ def _auto_select_q(
             "PANGEO: no feasible Q found for automatic selection; pass "
             "max_supergeo_size explicitly."
         )
-    best = results[q_selected]
+    q_selected = row["q"]
+    best = results[(q_selected, row["min_pairs"])]
     for arm, design in best.arm_designs.items():
         _warn_excluded(arm, design.n_units, design.excluded_units)
     metadata = {**best.metadata, "q_auto_selected": True,
                 "q_selected": q_selected, "q_selection": q_selection,
+                "q_pair_search": bool(pair_search), "q_pair_floor": row["min_pairs"],
                 "q_sweep": sweep}
     power = best.power if compute_power else None
     return best.model_copy(update={"metadata": metadata, "power": power})

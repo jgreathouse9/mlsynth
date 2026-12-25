@@ -9,6 +9,18 @@ now returns and the back-compat guarantee.
 ## [Unreleased]
 
 ### Added
+- `q_pair_search` on `PANGEOConfig`: with the group size chosen automatically
+  (`max_supergeo_size=None`), each size is also designed at rising floors on
+  its pair count, and `q_selection` chooses among all of those designs instead
+  of among each size's cheapest one. Every design is a row of
+  `metadata["q_sweep"]`, with its floor under `"min_pairs"`, and
+  `metadata["q_pair_floor"]` is the floor of the design returned, so
+  `max_supergeo_size=q_selected` with `min_pairs=q_pair_floor` reproduces it.
+  Off by default, and with it off every design and number is unchanged; the
+  sweep's rows gain the `"min_pairs"` key and the metadata `"q_pair_search"`
+  and `"q_pair_floor"`. Refused with a size given, with `strata` and with
+  `max_stratum_size`. `columns.solve_exact` and `run_pangeo` take `pools`, a
+  dict that keeps an arm's scored groups for later calls on the same arm.
 - PANGEO reports a time-based MDE beside the sign-flip one
   (`MDEPoint.time_based`, and `*_time_based_mde_*` columns in
   `power.summary()`), and the matching test after the experiment

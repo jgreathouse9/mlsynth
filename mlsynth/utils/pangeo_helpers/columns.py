@@ -3465,6 +3465,35 @@ class _Watch:
         self._thread.join()
 
 
+def _pool_key(unit_indices) -> tuple:
+    """The key :func:`solve_exact` keeps an arm's scored groups under in ``pools``: its units, in the order given."""
+    return tuple(np.asarray(unit_indices, dtype=int).ravel().tolist())
+
+
+def _check_pools(pools, unit_indices, max_size) -> None:
+    """Refuse a ``pools`` that is not a dict, and an entry for these units that :func:`solve_exact` cannot have
+    scored at this ``max_size``: a value that is not a :class:`ColumnPool`, a pool over other units, or one whose
+    groups are not of up to ``min(2 max_size, n)`` units."""
+    if not isinstance(pools, dict):
+        raise MlsynthConfigError(f"pools must be a dict or None; got {pools!r}.")
+    pool = pools.get(_pool_key(unit_indices))
+    if pool is None:
+        return
+    if not isinstance(pool, ColumnPool):
+        raise MlsynthConfigError(f"pools holds {pool!r} for these units, not the ColumnPool score_columns returns; "
+                                 f"pass a dict that only solve_exact has written to.")
+    units = np.asarray(unit_indices, dtype=int)
+    if not np.array_equal(np.asarray(pool.unit_indices), units):
+        raise MlsynthConfigError(
+            f"pools holds, for these {units.size} units, groups scored over {np.asarray(pool.unit_indices).size} "
+            f"other units; pass a dict that only solve_exact has written to.")
+    width = max(min(2 * int(max_size), int(units.size)), 1)
+    if pool.members.shape[1] != width:
+        raise MlsynthConfigError(
+            f"pools holds groups of up to {pool.members.shape[1]} units, and max_size={max_size} over {units.size} "
+            f"units asks for groups of up to {width}; pass one dict for each max_size.")
+
+
 def solve_exact(
     unit_indices, Ypre: np.ndarray, max_size: int, *, objective: str = "ss_res",
     weights: Optional[np.ndarray] = None, cov: Optional[np.ndarray] = None,
@@ -3477,7 +3506,7 @@ def solve_exact(
     noise_block: Optional[int] = None, spend_gap: Optional[Tuple[np.ndarray, float]] = None,
     search_work_limit: Optional[int] = None, certify_work_limit: Optional[int] = None,
     popmusic_work_limit: Optional[int] = None, search_threads: Optional[int] = None, count_split: bool = True,
-    odd_set_cuts: bool = True,
+    odd_set_cuts: bool = True, pools: Optional[dict] = None,
 ):
     """The exact-cover design of one arm: every group scored (:func:`score_columns`), the root bound
     (:func:`root_lp`), and the MIP (``solve``, :func:`.mip.solve_partition` by default) over the groups the bound
@@ -3638,6 +3667,16 @@ def solve_exact(
     ``odd_set_start``; ``lagrangian_bound`` stays the root LP's. A value that is not a bool raises
     :class:`~mlsynth.exceptions.MlsynthConfigError`.
 
+    ``pools`` (None by default, when the groups are scored at every call) is a dict this function keeps the arm's
+    scored groups in, under its units (:func:`_pool_key`): a call that finds no entry scores the groups and stores
+    them, and a call that finds one solves on it and reports a ``score_seconds`` of 0. A caller that solves one arm
+    at several ``min_pairs`` passes the same dict to each solve, and the groups are scored once (CLAUDE.md invariant
+    12): the floor enters the root LP and the search, never a group's cost, and no solve writes to a stored pool.
+    The dict is for one panel, one ``max_size`` and one set of scoring arguments, which a pool does not record; the
+    caller passes a new dict when any of them changes. A value that is not a dict, and an entry that is not a
+    :class:`ColumnPool` over these units at this group width, raise
+    :class:`~mlsynth.exceptions.MlsynthConfigError`.
+
     ``progress`` (:func:`.cover.new_progress`) receives every search's counts while it runs; its total ends equal to
     ``search_nodes``. A caller that wants to watch reads the array from another thread.
 
@@ -3681,9 +3720,11 @@ def solve_exact(
         raise MlsynthConfigError(f"count_split must be True or False; got {count_split!r}.")
     if not isinstance(odd_set_cuts, (bool, np.bool_)):
         raise MlsynthConfigError(f"odd_set_cuts must be True or False; got {odd_set_cuts!r}.")
+    if pools is not None:
+        _check_pools(pools, unit_indices, max_size)
     args = (unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
             backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-            start, borders, noise_block, spend_gap, works, threads, bool(count_split), bool(odd_set_cuts))
+            start, borders, noise_block, spend_gap, works, threads, bool(count_split), bool(odd_set_cuts), pools)
     if not verbose:
         return _exact(*args, progress, None)
     t = time.perf_counter()
@@ -3704,10 +3745,11 @@ def solve_exact(
 
 def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, cov_weights, unit_weights, min_pairs,
            backend, mip_rel_gap, mip_abs_gap, solve, search_node_limit, certify_node_limit, popmusic_node_limit,
-           start, borders, noise_block, spend_gap, works, threads, count_split, odd_set_cuts, progress,
+           start, borders, noise_block, spend_gap, works, threads, count_split, odd_set_cuts, pools, progress,
            watch: Optional[_Watch]):
     """:func:`solve_exact` on its checked arguments, its budgets resolved (``works`` the proof's, the certificate's
-    and POPMUSIC's work limits, ``threads`` the proof's and the certificate's thread count); ``watch`` (a :class:`_Watch`, None when
+    and POPMUSIC's work limits, ``threads`` the proof's and the certificate's thread count); ``pools`` the dict the
+    scored groups are kept in, or None to score them here and keep nothing; ``watch`` (a :class:`_Watch`, None when
     silent) names each stage for the counters' lines and logs each stage's result."""
     from . import oddset
     say = logger.info if watch is not None else (lambda *a: None)
@@ -3715,14 +3757,21 @@ def _exact(unit_indices, Ypre, max_size, objective, weights, cov, cov_scales, co
     solve = mip.solve_partition if solve is None else solve
     kw = dict(return_diagnostics=True, backend=backend, mip_rel_gap=mip_rel_gap, mip_abs_gap=mip_abs_gap)
     t0 = time.perf_counter()
-    pool = score_columns(unit_indices, Ypre, max_size, objective=objective, weights=weights, cov=cov,
-                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders,
-                         spend_gap=spend_gap)
+    key = _pool_key(unit_indices)
+    pool = None if pools is None else pools.get(key)
+    given = pool is not None
+    if not given:
+        pool = score_columns(unit_indices, Ypre, max_size, objective=objective, weights=weights, cov=cov,
+                             cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights,
+                             borders=borders, spend_gap=spend_gap)
+        if pools is not None:
+            pools[key] = pool
     idx = pool.unit_indices
     n = idx.size
-    extra = dict(n_candidate_pairs=len(pool), columns_scored=len(pool), score_seconds=time.perf_counter() - t0)
-    say("scored %s groups of up to %d markets over %d markets, %.2f s", f"{len(pool):,}", 2 * max_size, n,
-        extra["score_seconds"])
+    extra = dict(n_candidate_pairs=len(pool), columns_scored=len(pool),
+                 score_seconds=0.0 if given else time.perf_counter() - t0)
+    say("%s %s groups of up to %d markets over %d markets, %.2f s", "kept" if given else "scored", f"{len(pool):,}",
+        2 * max_size, n, extra["score_seconds"])
     if not (pool.complete and feasible(n, max_size, min_pairs)):
         chosen, d = solve(pool.candidates(), idx, min_pairs=min_pairs, **kw)
         # Not covered: a non-finite group holds a unit with a NaN path, which no design covers, so the

@@ -1658,6 +1658,75 @@ optional ``q_min_pairs`` sets a hard inference floor. Setting
 ``compute_q_sweep=True`` records the full sweep even when :math:`Q` is fixed,
 so a chosen :math:`Q` can be audited against the alternatives.
 
+Searching the pair count. The sweep designs each :math:`Q` once, at the floor
+asked for (``min_pairs``), and that design is the cheapest of its size. The
+cheapest design of a large :math:`Q` tends to hold few, large groups, while
+the multiplier in the MDE falls as pairs are added: on a simulated panel of
+16 geos the cheapest designs at :math:`Q = 2, \dots, 6` held 4, 3, 2, 2 and
+2 pairs, each with an infinite MDE at :math:`\alpha = 0.05`, so the sweep
+could only return the pairs. The designs between the sizes' cheapest ones
+are never scored. With ``q_pair_search=True`` each :math:`Q` is also designed
+at rising floors on the pair count: the next floor is one more than the
+fewest pairs an arm of the last design held, so each design is the cheapest
+with more pairs than the one before. Every design is a row of ``q_sweep``
+(its floor under ``"min_pairs"``), ``q_selection`` chooses among the rows by
+the rule above, and ``metadata["q_pair_floor"]`` is the floor of the design
+returned: a fit at ``max_supergeo_size=q_selected`` and
+``min_pairs=q_pair_floor`` reproduces it. With one arm, no design of a size
+beats that size's rows on both counts: for any design, the row at the floor
+equal to its pair count has at least as many pairs and no higher cost. The
+score is read on the held-out window and is not a function of those two
+numbers, so the search covers that frontier and not every design.
+
+Two counting arguments bound the floors. The reported test cannot reject
+below the first pair count :math:`P` with
+:math:`\lfloor \alpha 2^{P} \rfloor \ge 2` (six pairs at
+:math:`\alpha = 0.05`; see the power section), so with one arm each
+:math:`Q \ge 2` starts at that count: a design with fewer pairs has an
+infinite MDE, and the cheapest design with at least that many is the optimum
+at that floor. And a design of :math:`n` geos in at least :math:`f` groups
+has no half above :math:`n - 2f + 1` geos, since its other :math:`f - 1`
+groups hold two geos or more each and its own group one more than the half;
+past :math:`f = \lfloor (n + 1 - Q)/2 \rfloor` the cap :math:`Q` cannot
+bind, the designs are those of a smaller :math:`Q`, and a :math:`Q` whose
+first floor is past that one adds no row. Each :math:`Q`'s groups are scored
+once for all its floors. Where the arms together cannot hold a detectable
+count, every design's MDE is infinite and the sweep is the one without the
+search. The search is off by default, and it is refused with :math:`Q` given,
+with ``strata`` and with ``max_stratum_size``, where a floor is met stratum
+by stratum.
+
+The search was compared with the plain sweep on 584 panels in twelve cells:
+five simulated families at 16 geos and at 24 (the 24-geo sweeps stopped at
+:math:`Q = 4`), and draws of 16 stores from
+``basedata/walmart_weekly_sales.csv`` in logs and in levels. A design's true
+MDE is taken as the multiplier at its pair count times the root mean square,
+over periods no design saw and with nothing treated, of the augmented-DiD
+estimate it returns, and a cell's figure is the root mean square over its
+panels of the search's choice divided by the plain sweep's under the same
+rule. Under ``mde_min`` the search returned a different design on 28% to
+100% of a cell's panels and the ratio ran from 0.69 to 1.06. It was below
+one in nine cells and above one in three, on panels that are mostly noise
+(1.02 at 16 geos, 1.06 at 24) and on near-twin geos at 16 (1.03): the cells
+where the best design in the whole sweep gains least on the plain choice,
+2% to 6%. Under ``pareto_1se`` the ratio ran from 0.74 to 1.004, below one
+in nine cells and within half a percent of one in the other three. Measured
+by the plain-DiD estimate in place of the augmented one, the two ranges are
+0.69 to 1.06 and 0.74 to 1.02.
+
+The row chosen is the least of more scores, and the least of several noisy
+scores sits below its own design's MDE more often than one score does. Under
+``mde_min`` the chosen design's score over its true MDE, in root mean
+square, was 1.26 to 1.48 for the plain sweep and 1.18 to 1.29 with the
+search at 16 geos, and 1.00 to 1.26 against 0.94 to 1.13 at 24: the score
+stayed above the truth in eleven cells and fell 6% below it in one. Timed on
+one thread against the plain sweep swept to :math:`Q = 6`, the search took
+0.69 times as long at 16 geos (0.28 s a panel against the plain sweep's
+0.40 s; a :math:`Q` whose first floor is past its last is not scored at
+all), 1.13 times at 20 (8.4 s against 7.4 s) and 1.17 times at 24 (101 s
+against 86 s). With the 24-geo sweep stopped at :math:`Q = 4` it took 2.1 to
+2.7 times as long (3.3 to 4.8 s a panel against 1.5 to 2.1 s).
+
 Solver diagnostics. Every design records how the partition solver ran in
 ``results.metadata["solver_diagnostics"]`` (per arm). An arm on automatic
 strata reports the strata's final sizes and the unions too large to re-solve;
