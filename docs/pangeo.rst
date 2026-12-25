@@ -2927,38 +2927,40 @@ over designs, nominal 0.95) with 8 to 16 effective pairs and 0.942 or more
 from 21 up (``benchmarks/studies/supergeo/inference_se.py``), so below 20
 effective pairs the fit raises a ``PangeoFewPairsWarning`` that points to the
 inverted interval below. The permutation p-value
-cannot fall below :math:`2/2^{P}` (1/20,000 with drawn patterns), so a design with few pairs honestly reports
+cannot fall below :math:`2/2^{P}` (1/20,000 with drawn patterns), so a
+design with few pairs honestly reports
 weak design-based evidence even when the model-based SE is tight --- the same
 :math:`P`-versus-power tension the ``q_sweep`` p-value floor surfaces at the
 planning stage.
 
 Re-analysis by regression. The same experiment can be analysed by regressing
-each market's change, its post-period mean less its pre-period mean, on a
-treatment indicator, and the level at which that regression's standard errors
-are clustered decides whether it agrees with the numbers above.
-de Chaisemartin and Ramirez-Cuellar (2024) study the regression with and
-without a fixed effect for each pair, in an experiment where a fair coin
-treats one of the two units of each pair; here the pair is a group and the
-unit is one of its halves. When the two halves of every group hold the same
-number of observations (their Assumption 2), both regressions return the
-unweighted mean of the groups' contrasts, and their Lemma 1 (p. 199) gives
-two identities:
+each half's change, its post-period mean less its pre-period mean, on a
+treatment indicator, with or without a fixed effect for each group. With one
+row per half both regressions return the unweighted mean of the contrasts
+:math:`d_k`, PANGEO's estimate at equal weights, and the level at which their
+standard errors are clustered decides whether they agree with the numbers
+above. de Chaisemartin and Ramirez-Cuellar (2024) study these two regressions
+in an experiment where a fair coin treats one of the two units of each pair;
+here the pair is a group and the unit is one of its halves. Their Lemma 1
+(p. 199) holds when every unit has the same number of rows (their Assumption
+2: one row per half here, or the same number of market or market-period rows
+in every half), and gives two identities:
 
 - the variance estimator clustered at the group, times :math:`P/(P-1)`, is
   ``se_pair`` squared at equal weights (their Online Appendix, equation
-  (A4)). Averaged over the coins it equals
-  the variance of the estimate plus
-  :math:`\sum_p(\tau_p-\bar\tau)^2/\big(P(P-1)\big)`, with :math:`\tau_p`
-  group :math:`p`'s effect and :math:`\bar\tau` their mean: the variance
-  itself when every group has the same effect, and more than it otherwise;
+  (A4), p. 3). Averaged over the coins it equals the variance of the estimate
+  plus :math:`\sum_p(\tau_p-\bar\tau)^2/\big(P(P-1)\big)`, with
+  :math:`\tau_p` group :math:`p`'s effect and :math:`\bar\tau` their mean:
+  the variance itself when every group has the same effect, and more than it
+  otherwise;
 - with group fixed effects, the estimator clustered at the half is half of
   the one clustered at the group, so its t-statistic is :math:`\sqrt2` times
   as large. With the same effect in every group, a test at a nominal 5% then
   rejects a true hypothesis 16.5% of the time as the number of groups grows
-  (p. 200; their Online Appendix, Theorem B.1, point 2). In their
-  simulations on an 81-pair experiment the rate was 17.1 to 18.4% at 81, 40,
-  30 and 20 pairs, against 5.0 to 5.7% for the group-clustered tests
-  (Table 1, panel A, p. 207).
+  (p. 200; their Online Appendix, Theorem B.1, point 2, p. 7). In their
+  simulations on the data of an 81-pair experiment the rate was 17.1 to
+  18.4% at 81, 40, 30 and 20 pairs, against 5.0 to 5.7% for the
+  group-clustered tests (Table 1, panel A, p. 207).
 
 A regression of a PANGEO experiment on treatment and group fixed effects is
 therefore clustered at the group, never at the half or, where each half is
