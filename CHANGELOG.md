@@ -260,6 +260,18 @@ now returns and the back-compat guarantee.
   `mlsynth.utils.fscm_helpers.bilevel` is a different package and is unchanged.
 
 ### Fixed
+- PANGEO's pair-level sign-flip test (`effects.randomization`) counts the
+  observed assignment among its patterns past 14 pairs, where the patterns
+  are drawn. It drew 20,000 patterns without it, so an estimate no drawn
+  pattern reached had a p-value of exactly zero (40 pairs with every contrast
+  of one sign), which rejects at every level; a test on drawn patterns keeps
+  its level with the observed assignment among them (Ritzwoller, Romano and
+  Shaikh, arXiv 2406.09521v2, Remark 2.1). The p-value is now at least
+  1/20,000 there and changes by at most that; up to 14 pairs, where every
+  pattern is enumerated, nothing changes. The program-level test already
+  counted it. `PowerCurve.power_model` is `"undetectable"` past 14 pairs when
+  `power_alpha` is below 1/20,000, where that test cannot reject; it read
+  `"t"`.
 - SDID's two-step covariate adjustment (`covariates_method='two_step'`) raises
   when a covariate has no slope to fit, and names it. A covariate that is
   constant, or varies only by unit, only by period, or as a sum of the two, is

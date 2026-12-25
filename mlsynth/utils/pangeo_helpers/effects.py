@@ -309,14 +309,17 @@ class RandomizationInference:
         ``att +/- t_{K-1} * se_loo`` interval.
     p_permutation : float
         Two-sided randomization p-value: fraction of within-pair sign flips
-        whose ``|statistic| >= |observed|``.
+        whose ``|statistic| >= |observed|``. The observed assignment is one of
+        the patterns, so it is at least ``2 / 2**K`` with every pattern
+        enumerated and ``1 / n_perm`` with drawn ones.
     n_pairs : int
         Number of supergeo pairs (K) -- the randomization units.
     df : int
         Degrees of freedom ``K-1`` for the matched-pair t interval.
     exact : bool
-        ``True`` if all ``2**K`` sign flips were enumerated; ``False`` if the
-        null distribution was Monte-Carlo sampled (large K).
+        ``True`` if all ``2**K`` sign flips were enumerated; ``False`` past
+        ``EXACT_SIGN_PATTERNS`` pairs, where the patterns are the observed
+        assignment and drawn ones.
     n_perm : int
         Number of sign patterns evaluated.
     ci_lower_inverted, ci_upper_inverted : float
@@ -733,10 +736,15 @@ def _counterfactual_responses(recs):
 
 
 EXACT_SIGN_PATTERNS = 14
-"""Pairs up to which the sign-flip tests enumerate all ``2^K`` coin patterns; past it they draw ``n_mc``."""
+"""Pairs up to which the sign-flip tests enumerate all ``2^K`` coin patterns; past it they use
+``DRAWN_SIGN_PATTERNS``."""
+
+DRAWN_SIGN_PATTERNS = 20000
+"""Patterns a sign-flip test uses past ``EXACT_SIGN_PATTERNS`` pairs. The first is the observed assignment and the
+others are drawn (:func:`_patterns_with_identity`), so no p-value there is below ``1 / DRAWN_SIGN_PATTERNS``."""
 
 
-def _sign_patterns(k: int, *, rng, exact_max_k: int = EXACT_SIGN_PATTERNS, n_mc: int = 20000):
+def _sign_patterns(k: int, *, rng, exact_max_k: int = EXACT_SIGN_PATTERNS, n_mc: int = DRAWN_SIGN_PATTERNS):
     """The sign patterns ``s in {+-1}^K`` of the randomization test: ``(signs, exact)``.
 
     Enumerated exactly for ``K <= exact_max_k`` (``2**K`` patterns), else
@@ -820,7 +828,14 @@ def _loo_variance(d: np.ndarray, wn: np.ndarray) -> float:
 
 
 def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInference:
-    """Permutation p-value + matched-pair (pair-clustered) SE for one level."""
+    """Permutation p-value + matched-pair (pair-clustered) SE for one level.
+
+    The patterns are every one of the ``2^K`` up to ``EXACT_SIGN_PATTERNS`` pairs, and past it the observed
+    assignment with ``DRAWN_SIGN_PATTERNS - 1`` drawn ones (:func:`_patterns_with_identity`). A randomization test
+    on patterns drawn uniformly keeps its level when the observed assignment is one of them (Ritzwoller, Romano
+    and Shaikh, "Randomization Inference: Theory and Applications", arXiv 2406.09521v2, Remark 2.1, with the
+    p-value of their equation (5)); drawn without it, the count can be zero and the test then rejects at every
+    level. The p-value is therefore at least ``1 / n_perm``."""
     d, w = _pair_did_contrasts(recs)
     k = d.size
     wsum = w.sum()
@@ -829,7 +844,7 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
 
     coef = wn * d
     obs = abs(float(coef.sum()))
-    signs, exact = _sign_patterns(k, rng=rng)
+    signs, exact = _patterns_with_identity(k, rng=rng)
     null_abs = np.abs(signs @ coef)
     n_perm = int(null_abs.size)
     p_perm = float((null_abs >= obs - 1e-12).sum() / n_perm)

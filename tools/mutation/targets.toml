@@ -32779,6 +32779,18 @@ timeout = 600.0
   replace = "    return float(multiplier * se)"
   models = "an infinite multiplier times a zero standard error, which is nan, reported for a level that cannot reject"
 
+  [[target.mutant]]
+  id = "a-drawn-test-is-read-as-detectable-at-every-level"
+  find = "        return \"t\" if int(np.floor(alpha * DRAWN_SIGN_PATTERNS)) >= 1 else \"undetectable\""
+  replace = "        return \"t\""
+  models = "the power step giving a finite MDE at a level below 1/20,000 past 14 pairs, where the reported test counts the observed assignment and cannot reject"
+
+  [[target.mutant]]
+  id = "the-drawn-floor-is-taken-as-two-counts"
+  find = "        return \"t\" if int(np.floor(alpha * DRAWN_SIGN_PATTERNS)) >= 1 else \"undetectable\""
+  replace = "        return \"t\" if int(np.floor(alpha * DRAWN_SIGN_PATTERNS)) >= 2 else \"undetectable\""
+  models = "the enumerated test's floor of two counts, the assignment and its mirror, applied to drawn patterns, whose floor is one"
+
 [[target]]
 name = "pangeo-sign-pattern-limit"
 module-path = "mlsynth/utils/pangeo_helpers/effects.py"
@@ -44970,3 +44982,27 @@ timeout = 600.0
   find = "                        pre_df, post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,"
   replace = "                        self.df[self.df[self.unitid].notna()], post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,"
   models = "the post-period rows handed over as pre-period ones"
+
+[[target]]
+name = "pangeo-pair-test-draws"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_randomization.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-pair-level-test-draws-without-the-observed-assignment"
+  find = "    signs, exact = _patterns_with_identity(k, rng=rng)"
+  replace = "    signs, exact = _sign_patterns(k, rng=rng)"
+  models = "the pair-level test past 14 pairs on drawn patterns alone, as shipped before: an estimate no draw reaches gets a p-value of zero and is rejected at every level"
+
+  [[target.mutant]]
+  id = "the-observed-assignment-overwrites-an-enumerated-pattern"
+  find = "    if not exact:\n        signs[0] = 1.0"
+  replace = "    if exact:\n        signs[0] = 1.0"
+  models = "the observed assignment written into the enumerated patterns, which hold it already, and left out of the drawn ones"
+
+  [[target.mutant]]
+  id = "half-as-many-patterns-are-drawn"
+  find = "DRAWN_SIGN_PATTERNS = 20000"
+  replace = "DRAWN_SIGN_PATTERNS = 10000"
+  models = "a drawn test on 10,000 patterns where the docs and the power step state 20,000, which doubles the p-value's floor"

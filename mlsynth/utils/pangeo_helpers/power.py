@@ -63,6 +63,11 @@ takes one of three forms (:func:`_flip_regime`):
 - ``"t"`` otherwise: :math:`t_{K-1,1-\\alpha/2} + t_{K-1,\\text{power}}` standard
   errors.
 
+Past that many pairs the test's patterns are the observed assignment and
+``effects.DRAWN_SIGN_PATTERNS - 1`` drawn ones, so its p-value is at least one
+over their number: the form is ``"undetectable"`` when :math:`\\alpha` times
+that number is below 1 (a level under 0.00005) and ``"t"`` otherwise.
+
 The two closed forms are exact under the Gaussian model of the pairs' noise.
 The third is an approximation, measured against the test itself
 (benchmarks/studies/supergeo/power_flip.py; PANGEO_ROADMAP.md, phase 5): on
@@ -144,7 +149,7 @@ from scipy.optimize import brentq
 from scipy.stats import norm, t as tdist
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
-from .effects import EXACT_SIGN_PATTERNS
+from .effects import DRAWN_SIGN_PATTERNS, EXACT_SIGN_PATTERNS
 from .time_based import TimeBasedMDE, held_out_gaps, time_based_mde, window_noise
 
 
@@ -502,11 +507,16 @@ def _flip_regime(n_pairs: int, alpha: float) -> str:
     ``floor(alpha 2^K) = 2`` the test never rejects (``"undetectable"``). Below 4 it rejects exactly when the count
     is 2, which is when every contrast ``d_k`` has one sign (``"same_sign"``): then any other pattern flips some but
     not all of the terms ``w_k d_k``, which share a sign, and lowers the absolute sum; and with both signs present,
-    the pattern that makes every term positive and its mirror reach past the observed sum. Otherwise, or past the
-    enumeration limit, where the patterns are drawn and the count has no floor, the form is ``"t"``.
+    the pattern that makes every term positive and its mirror reach past the observed sum. Otherwise the form is
+    ``"t"``.
+
+    Past the enumeration limit the patterns are the observed assignment and ``DRAWN_SIGN_PATTERNS - 1`` drawn ones
+    (``effects._patterns_with_identity``), so the count is at least 1 and the test rejects when it is at most
+    ``floor(alpha DRAWN_SIGN_PATTERNS)``: below 1 it never rejects (``"undetectable"``), and otherwise the form is
+    ``"t"``.
     """
     if n_pairs > EXACT_SIGN_PATTERNS:
-        return "t"
+        return "t" if int(np.floor(alpha * DRAWN_SIGN_PATTERNS)) >= 1 else "undetectable"
     m = int(np.floor(alpha * 2 ** n_pairs))
     if m < 2:
         return "undetectable"
