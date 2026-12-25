@@ -547,6 +547,66 @@ are not used.
   (2010) and Bakirov and Szekely (2006); not checked at its origin, and not
   relied on.
 
+## ritzwoller2024randomization (addition, drawn patterns)
+- Read: section 2 through Remark 2.1, pp. 5-6 of the PDF of arXiv:2406.09521v2
+  (dated February 5, 2025; printed page numbers, the PDF's page is the printed
+  one plus 1), on 2026-12-25.
+- Used for:
+  - Equation (5) (p. 5): the p-value (1/M) sum over g in G of
+    I{T(gX) >= T(X)}, which satisfies P{p <= alpha} <= alpha under the
+    randomization hypothesis.
+  - Remark 2.1 (pp. 5-6): with g_1 the identity and g_2, ..., g_B drawn
+    independently and uniformly from G, the values T(g_j X) are exchangeable,
+    the construction applies with G replaced by {g_1, ..., g_B}, and "a valid
+    p-value may be constructed as in (5) with M replaced by B and the sum is
+    just over g_1, ..., g_B".
+- What is this study's and not the source's: the level of the test on B draws
+  that leave the identity out, (floor(alpha B) + 1) / (B + 1). It is a count
+  from the same exchangeability: absent ties the observed statistic's rank
+  among the B + 1 values is uniform.
+- Checks: the remark names Hemerik and Goeman (2018) and Ramdas et al. (2023)
+  for alternatives; neither was read and neither is relied on.
+
+## dechaisemartin2024clustering
+- Reference: de Chaisemartin, C., & Ramirez-Cuellar, J. (2024). "At What Level
+  Should One Cluster Standard Errors in Paired and Small-Strata Experiments?"
+  American Economic Journal: Applied Economics 16(1), pp. 193-212, with its
+  Online Appendix.
+- Read: pp. 197-200 and 206-207 of the article (printed page numbers), and
+  pp. 1-3 and 6-8 of the Online Appendix, a scanned PDF read as page images,
+  on 2026-12-25.
+- Used for:
+  - The setup (pp. 197-198): 2P units in P pairs; a fair coin treats one unit
+    of each pair, independently across pairs (Assumption 1); unit g of pair p
+    holds n_gp observations; the regressions of the outcome on treatment
+    without and with pair fixed effects (equations (1) and (2), p. 198).
+  - Assumption 2 (p. 199): n_1p = n_2p = N for every p. Under it both
+    regressions return the mean of the pairs' differences in means.
+  - Lemma 1 (p. 199). (i) Under Assumptions 1 and 2 the pair-clustered
+    variance estimators of the two regressions coincide, and P/(P-1) times
+    them has expectation the estimator's variance plus
+    sum_p (tau_p - tau)^2 / (P (P-1)). (ii) Under Assumption 2 the
+    pair-clustered estimator is twice the unit-clustered estimator of the
+    regression with pair fixed effects.
+  - Online Appendix, equation (A4) (p. 3): under Assumption 2 the
+    pair-clustered estimator is (1/P^2) sum_p (tauhat_p - tauhat)^2.
+  - p. 200, and Online Appendix Theorem B.1, point 2 (p. 7; under Assumptions
+    1 to 3): with a zero effect in every pair, comparing the t-statistic on
+    the unit-clustered estimator with pair fixed effects to 1.96 rejects 16.5
+    percent of the time as P grows.
+  - Table 1, panel A (p. 207): error rates of nominal 5% t-tests at 81, 40, 30
+    and 20 pairs, 0.1709 to 0.1840 unit-clustered with pair fixed effects and
+    0.0500 to 0.0572 pair-clustered; and "With fewer than 20 pairs, the PCVE
+    becomes downward biased. One may then have to use randomization inference
+    tests." (pp. 206-207).
+- What is this study's and not the source's: the reading of a PANGEO group as
+  the pair and of its half as the unit, and the identity of P/(P-1) times
+  (A4) with `se_pair` squared at equal weights.
+- Checks: the proof of Lemma 1, point 1, was read (Online Appendix pp. 1-3);
+  Theorem B.1's proof (Online Appendix H) was not. Footnote 5 (p. 200)
+  compares Lemma 1(i) with Proposition 1 of Imai, King and Nall (2009), which
+  was not read and is not relied on. The replication package was not run.
+
 ## abadie2022clustering
 - Reference: Abadie, A., Athey, S., Imbens, G. W., & Wooldridge, J. M. "When
   Should You Adjust Standard Errors for Clustering?" Version of September 20,
