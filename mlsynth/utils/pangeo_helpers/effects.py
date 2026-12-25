@@ -94,7 +94,8 @@ class AttEstimate:
     att : float
         Augmented-DiD ATT on the (population-weighted) outcome scale.
     att_pct : float
-        ATT as a percentage of the post-period counterfactual level.
+        ATT as a percentage of the size of the post-period counterfactual level, ``100 att / |baseline|``: it has
+        the sign of ``att`` on an outcome whose level is negative.
     baseline : float
         Mean post-period counterfactual outcome used for ``att_pct``
         (the predicted treated series absent treatment).
@@ -111,7 +112,7 @@ class AttEstimate:
         exact over the coins, whatever the design. Infinite on a side the
         test cannot reject.
     ci_lower_pct, ci_upper_pct : float
-        The same interval as a percentage of baseline.
+        The same interval as a percentage of the size of ``baseline``, in the same order.
     p_value : float
         Sign-flip p-value of no effect in any pair: the share of coin flips,
         the ADID refitted under each, whose estimate is at least as far from
@@ -1138,7 +1139,9 @@ def _aggregate(level, recs, alpha, augment, trend, *, rng, extra=None) -> AttEst
     signs, exact = _patterns_with_identity(w.size, rng=rng)
     flip = _adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha, extra)
     baseline = r["baseline"]                 # mean post-period counterfactual
-    pct = (lambda x: x / baseline * 100.0) if abs(baseline) > 1e-12 \
+    # A percent of the size of the level: an effect keeps its sign and the interval its order on an outcome whose
+    # level is negative (power._percent takes the same form for the MDE).
+    pct = (lambda x: x / abs(baseline) * 100.0) if abs(baseline) > 1e-12 \
         else (lambda x: float("nan"))
     return AttEstimate(
         level=level, att=r["att"], att_pct=pct(r["att"]), baseline=baseline,

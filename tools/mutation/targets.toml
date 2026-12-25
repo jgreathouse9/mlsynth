@@ -43935,8 +43935,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "a-zero-baseline-divides"
-  find = "    return (mde_abs / baseline * 100.0) if abs(baseline) > 1e-12 else float(\"nan\")\n"
-  replace = "    return mde_abs / baseline * 100.0\n"
+  find = "    return (mde_abs / abs(baseline) * 100.0) if abs(baseline) > 1e-12 else float(\"nan\")\n"
+  replace = "    return mde_abs / abs(baseline) * 100.0\n"
   models = "a percent MDE taken on a zero baseline"
 
   [[target.mutant]]
@@ -44970,3 +44970,34 @@ timeout = 600.0
   find = "                        pre_df, post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,"
   replace = "                        self.df[self.df[self.unitid].notna()], post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,"
   models = "the post-period rows handed over as pre-period ones"
+
+[[target]]
+name = "pangeo-negative-level-power"
+module-path = "mlsynth/utils/pangeo_helpers/power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_negative_level.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-percent-keeps-the-levels-sign"
+  find = "    return (mde_abs / abs(baseline) * 100.0) if abs(baseline) > 1e-12 else float(\"nan\")"
+  replace = "    return (mde_abs / baseline * 100.0) if abs(baseline) > 1e-12 else float(\"nan\")"
+  models = "a negative percent MDE on a negative level: the automatic size takes the design with the largest MDE, and pareto_1se finds no design within one error of the best"
+
+  [[target.mutant]]
+  id = "a-negative-level-has-no-percent"
+  find = "    return (mde_abs / abs(baseline) * 100.0) if abs(baseline) > 1e-12 else float(\"nan\")"
+  replace = "    return (mde_abs / abs(baseline) * 100.0) if baseline > 1e-12 else float(\"nan\")"
+  models = "a negative level reported as having no percent MDE, which leaves the automatic size nothing to rank"
+
+[[target]]
+name = "pangeo-negative-level-effects"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_negative_level.py -q -p no:cacheprovider -x -W ignore -k effect"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-effects-percent-keeps-the-levels-sign"
+  find = "    pct = (lambda x: x / abs(baseline) * 100.0) if abs(baseline) > 1e-12 \\"
+  replace = "    pct = (lambda x: x / baseline * 100.0) if abs(baseline) > 1e-12 \\"
+  models = "on a negative level, att_pct with the sign opposite to att and its interval's ends in the wrong order"
+
