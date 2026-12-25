@@ -44526,3 +44526,447 @@ timeout = 300.0
   find = "            self.factor = linalg.cho_factor(system[1:, 1:], lower=True, overwrite_a=True, check_finite=False)\n"
   replace = "            self.factor = linalg.cho_factor(system[:-1, :-1], lower=True, overwrite_a=True, check_finite=False)\n"
   models = "the factored block and the levels it is solved for out of step"
+
+[[target]]
+name = "pangeo-covariate-adjustment"
+module-path = "mlsynth/utils/pangeo_helpers/covariate_effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_covariate_adjustment.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-slopes-read-the-post-rows"
+  find = "    beta = twfe_covariate_beta(pre_df, outcome,"
+  replace = "    beta = twfe_covariate_beta(pd.concat([pre_df, post_df]), outcome,"
+  models = "the slopes fitted on every row, so the effect and the coins enter what is taken off"
+
+  [[target.mutant]]
+  id = "the-whole-covariate-effect-is-subtracted"
+  find = "    D_pre, D_post = X_pre - shared_pre, X_post - shared_post\n"
+  replace = "    D_pre, D_post = X_pre - 0.0 * shared_pre, X_post - 0.0 * shared_post\n"
+  models = "x'beta taken off whole: the shared weather leaves both aggregates and the control coefficient no longer matches it"
+
+  [[target.mutant]]
+  id = "the-market-s-own-level-is-not-kept"
+  find = "    level = D_pre.mean(axis=1, keepdims=True)"
+  replace = "    level = 0.0 * D_pre.mean(axis=1, keepdims=True)"
+  models = "each market's pre-period level moved by its covariates' average distance from the all-market mean"
+
+  [[target.mutant]]
+  id = "the-post-period-is-measured-from-its-own-level"
+  find = "    Y_post_adj = Y_post - (D_post - level) @ beta\n"
+  replace = "    Y_post_adj = Y_post - (D_post - D_post.mean(axis=1, keepdims=True)) @ beta\n"
+  models = "a market hotter through the whole test keeps the heat in its effect"
+
+  [[target.mutant]]
+  id = "only-the-pre-period-is-adjusted"
+  find = "    Y_post_adj = Y_post - (D_post - level) @ beta\n"
+  replace = "    Y_post_adj = Y_post - 0.0 * ((D_post - level) @ beta)\n"
+  models = "the post-period outcome left as it was while the pre-period is adjusted"
+
+  [[target.mutant]]
+  id = "only-the-post-period-is-adjusted"
+  find = "    Y_pre_adj = np.asarray(inputs.Y, dtype=float) - (D_pre - level) @ beta\n"
+  replace = "    Y_pre_adj = np.asarray(inputs.Y, dtype=float) - 0.0 * ((D_pre - level) @ beta)\n"
+  models = "the pre-period outcome left as it was while the post-period is adjusted"
+
+  [[target.mutant]]
+  id = "the-first-regressors-stand-for-the-kept-ones"
+  find = "            regressors = np.vstack([shared_pre, shared_post])[:, kept]\n"
+  replace = "            regressors = np.vstack([shared_pre, shared_post])[:, :len(kept)]\n"
+  models = "a dropped covariate's mean entering the regression in a kept one's place"
+
+  [[target.mutant]]
+  id = "the-regressors-are-the-pre-period-s-alone"
+  find = "            regressors = np.vstack([shared_pre, shared_post])[:, kept]\n"
+  replace = "            regressors = np.vstack([shared_pre, 0.0 * shared_post])[:, kept]\n"
+  models = "the post-period's shared weather missing from the counterfactual"
+
+  [[target.mutant]]
+  id = "no-regressor-is-dropped"
+  find = "        kept = kept_regressors(shared_pre, spread, trend=trend)\n"
+  replace = "        kept = list(range(len(covariates)))\n"
+  models = "a mean the constant and the trend reproduce entering the regression as a column of rounding error"
+
+  [[target.mutant]]
+  id = "the-trend-setting-is-not-passed-on"
+  find = "        kept = kept_regressors(shared_pre, spread, trend=trend)\n"
+  replace = "        kept = kept_regressors(shared_pre, spread, trend=True)\n"
+  models = "a straight-line mean dropped from a regression that has no trend to stand for it"
+
+  [[target.mutant]]
+  id = "the-spread-is-the-means-own"
+  find = "        spread = np.sqrt(np.mean((X_pre - X_pre.mean(axis=(0, 1))) ** 2, axis=(0, 1)))\n"
+  replace = "        spread = np.sqrt(np.mean((shared_pre - shared_pre.mean(axis=0)) ** 2, axis=0))\n"
+  models = "the rule's scale taken from the mean it judges, so a mean of rounding error is kept at any size"
+
+  [[target.mutant]]
+  id = "the-rule-is-in-the-covariate-s-units"
+  find = "NO_SHARED_MOVEMENT * float(spread[j]) * np.sqrt(n):"
+  replace = "NO_SHARED_MOVEMENT * 1.0 * np.sqrt(n):"
+  models = "a threshold in absolute units, so rescaling a covariate changes which regressors are kept"
+
+  [[target.mutant]]
+  id = "the-columns-are-not-centred"
+  find = "        z = Z_pre[:, j] - Z_pre[:, j].mean()\n"
+  replace = "        z = Z_pre[:, j] - 0.0\n"
+  models = "the constant left in: a covariate with a level and no shared movement kept as a regressor"
+
+  [[target.mutant]]
+  id = "a-kept-column-does-not-join-the-basis"
+  find = "            kept.append(j)\n            basis.append(z)\n"
+  replace = "            kept.append(j)\n"
+  models = "a mean another kept mean reproduces entering the regression beside it"
+
+  [[target.mutant]]
+  id = "the-trend-is-not-in-the-basis"
+  find = "    basis = [t - t.mean()] if trend else []\n"
+  replace = "    basis = []\n"
+  models = "a straight-line mean kept beside the trend it duplicates"
+
+  [[target.mutant]]
+  id = "the-edge-of-the-range-counts-as-outside"
+  find = "(X_post < lo) | (X_post > hi)"
+  replace = "(X_post <= lo) | (X_post >= hi)"
+  models = "a post-period value equal to the pre-period extreme reported as an extrapolation"
+
+  [[target.mutant]]
+  id = "values-below-the-range-are-not-counted"
+  find = "(X_post < lo) | (X_post > hi)"
+  replace = "(X_post > hi) | (X_post > hi)"
+  models = "a cold snap below anything seen before the test not reported"
+
+  [[target.mutant]]
+  id = "the-range-is-the-post-period-s-own"
+  find = "    lo, hi = X_pre.min(axis=(0, 1)), X_pre.max(axis=(0, 1))\n"
+  replace = "    lo, hi = X_post.min(axis=(0, 1)), X_post.max(axis=(0, 1))\n"
+  models = "the share outside the range always zero"
+
+  [[target.mutant]]
+  id = "dropped-regressors-are-named-with-the-regressor-off"
+  find = "if mean_regressor and j not in kept)"
+  replace = "if j not in kept)"
+  models = "every covariate reported as a dropped regressor when none was asked for"
+
+  [[target.mutant]]
+  id = "the-pre-period-labels-are-not-checked"
+  find = "        if labels is not None and (len(got) != len(labels) or np.any(got != labels)):\n"
+  replace = "        if labels is not None and False:\n"
+  models = "covariates of other periods subtracted from the design's pre-period outcome"
+
+  [[target.mutant]]
+  id = "a-text-column-reaches-the-fit"
+  find = "    if text:\n"
+  replace = "    if text and False:\n"
+  models = "a non-numeric covariate reported by whatever fails downstream instead of by name"
+
+  [[target.mutant]]
+  id = "a-missing-column-reaches-the-fit"
+  find = "    if missing:\n"
+  replace = "    if missing and False:\n"
+  models = "an absent covariate column reported as a KeyError instead of by name"
+
+  [[target.mutant]]
+  id = "the-post-outcome-s-shape-is-not-checked"
+  find = "    if Y_post.shape != X_post.shape[:2]:\n"
+  replace = "    if False:\n"
+  models = "an outcome matrix of other markets or periods adjusted by broadcasting"
+
+[[target]]
+name = "pangeo-covariate-effects"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_covariate_adjustment.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-reported-fit-drops-the-regressors"
+  find = "    if extra is not None:\n        X = np.column_stack([X, np.asarray(extra, dtype=float)])\n"
+  replace = "    if False:\n        X = np.column_stack([X, np.asarray(extra, dtype=float)])\n"
+  models = "an estimate from a regression without the regressors, tested by refits that have them"
+
+  [[target.mutant]]
+  id = "the-batch-fit-drops-the-regressors"
+  find = "    X = _design_matrix(YC, YT.shape[1], augment, trend, extra)     # (P, T, k)"
+  replace = "    X = _design_matrix(YC, YT.shape[1], augment, trend, None)     # (P, T, k)"
+  models = "the per-pair estimates from a regression without the regressors"
+
+  [[target.mutant]]
+  id = "the-flip-test-drops-the-regressors"
+  find = "    X = _design_matrix(YC, T, augment, trend, extra)\n"
+  replace = "    X = _design_matrix(YC, T, augment, trend, None)\n"
+  models = "the sign-flip refits without the regressors the reported estimate has"
+
+  [[target.mutant]]
+  id = "the-aggregate-s-estimate-drops-the-regressors"
+  find = "    r = _adid(YT, YC, n_pre, n_post, augment, trend, alpha, extra)"
+  replace = "    r = _adid(YT, YC, n_pre, n_post, augment, trend, alpha, None)"
+  models = "a level's estimate from a regression without the regressors"
+
+  [[target.mutant]]
+  id = "the-aggregate-s-test-drops-the-regressors"
+  find = "    flip = _adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha, extra)"
+  replace = "    flip = _adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha, None)"
+  models = "a level's p-value and interval from refits without the regressors"
+
+  [[target.mutant]]
+  id = "the-program-drops-the-regressors"
+  find = "    program = _aggregate(\"program\", all_recs, alpha, augment, trend, rng=flips, extra=extra)"
+  replace = "    program = _aggregate(\"program\", all_recs, alpha, augment, trend, rng=flips, extra=None)"
+  models = "the program's regression without the regressors while the arms' have them"
+
+  [[target.mutant]]
+  id = "the-arms-drop-the-regressors"
+  find = "    arms = {arm: _aggregate(str(arm), recs, alpha, augment, trend, rng=flips, extra=extra)"
+  replace = "    arms = {arm: _aggregate(str(arm), recs, alpha, augment, trend, rng=flips, extra=None)"
+  models = "the arms' regressions without the regressors while the program's has them"
+
+  [[target.mutant]]
+  id = "the-pair-fits-drop-the-regressors"
+  find = "            MT, MC, recs[0][\"YT_pre\"].size, augment, trend, extra).tolist()"
+  replace = "            MT, MC, recs[0][\"YT_pre\"].size, augment, trend, None).tolist()"
+  models = "pair_att from regressions without the regressors"
+
+  [[target.mutant]]
+  id = "the-batch-repeats-its-first-regressor"
+  find = "        + [np.broadcast_to(z, (P, n_total)) for z in more]"
+  replace = "        + [np.broadcast_to(more[0], (P, n_total)) for z in more]"
+  models = "every regressor column of the batch equal to the first covariate's mean"
+
+  [[target.mutant]]
+  id = "one-series-takes-only-the-first-regressor"
+  find = "            + ([t] if trend else []) + more\n"
+  replace = "            + ([t] if trend else []) + more[:1]\n"
+  models = "the second covariate's mean missing from a single series' regression"
+
+  [[target.mutant]]
+  id = "the-records-keep-the-unadjusted-pre-period"
+  find = "    by_arm = {arm: _pair_records(d, pos, Y_post, weights, Y_pre)"
+  replace = "    by_arm = {arm: _pair_records(d, pos, Y_post, weights, None)"
+  models = "the adjusted post-period compared with the unadjusted pre-period"
+
+  [[target.mutant]]
+  id = "the-treated-pre-path-is-the-design-s"
+  find = "\"YT_pre\": (np.asarray(p.treatment_mean, dtype=float) if Y_pre is None\n"
+  replace = "\"YT_pre\": (np.asarray(p.treatment_mean, dtype=float) if True\n"
+  models = "the treated half's pre-period left unadjusted while the control half's is adjusted"
+
+  [[target.mutant]]
+  id = "the-control-pre-path-is-the-design-s"
+  find = "\"YC_pre\": (np.asarray(p.control_mean, dtype=float) if Y_pre is None\n"
+  replace = "\"YC_pre\": (np.asarray(p.control_mean, dtype=float) if True\n"
+  models = "the control half's pre-period left unadjusted while the treated half's is adjusted"
+
+  [[target.mutant]]
+  id = "the-control-pre-path-is-the-treated-half-s"
+  find = "                       else _wavg(Y_pre, c_idx, weights)),"
+  replace = "                       else _wavg(Y_pre, t_idx, weights)),"
+  models = "a pair's two pre-period paths both read from its treated half"
+
+  [[target.mutant]]
+  id = "the-adjusted-pre-paths-are-unweighted"
+  find = "                       else _wavg(Y_pre, t_idx, weights)),"
+  replace = "                       else _wavg(Y_pre, t_idx, None)),"
+  models = "the adjusted pre-period aggregated without the market weights the design used"
+
+  [[target.mutant]]
+  id = "the-post-period-stays-unadjusted"
+  find = "        Y_post, Y_pre, extra = adjusted.Y_post, adjusted.Y_pre, adjusted.regressors\n"
+  replace = "        Y_post, Y_pre, extra = Y_post, adjusted.Y_pre, adjusted.regressors\n"
+  models = "every effect read on the unadjusted post-period against the adjusted pre-period"
+
+  [[target.mutant]]
+  id = "the-regressors-are-left-out-of-every-fit"
+  find = "        Y_post, Y_pre, extra = adjusted.Y_post, adjusted.Y_pre, adjusted.regressors\n"
+  replace = "        Y_post, Y_pre, extra = adjusted.Y_post, adjusted.Y_pre, None\n"
+  models = "adjust_mean_regressor accepted, reported and ignored"
+
+  [[target.mutant]]
+  id = "the-time-based-noise-reads-the-unadjusted-gaps"
+  find = "        if adjusted is not None:             # the adjusted pairs' own movement\n"
+  replace = "        if False:             # the adjusted pairs' own movement\n"
+  models = "the time-based test's noise taken from the unadjusted outcome while its estimate is adjusted"
+
+  [[target.mutant]]
+  id = "as-many-periods-as-coefficients-is-refused"
+  find = "        if Y_pre.shape[1] < k:\n"
+  replace = "        if Y_pre.shape[1] <= k:\n"
+  models = "a regression that has exactly enough pre-periods refused"
+
+  [[target.mutant]]
+  id = "one-period-short-goes-to-least-squares"
+  find = "        if Y_pre.shape[1] < k:\n"
+  replace = "        if Y_pre.shape[1] < k - 1:\n"
+  models = "an underdetermined regression solved by minimum norm and reported as an estimate"
+
+  [[target.mutant]]
+  id = "the-shortfall-forgets-the-regressors"
+  find = "(0 if extra is None else extra.shape[1])\n"
+  replace = "(0 if extra is None else 0)\n"
+  models = "the coefficient count without the covariate means, so a short pre-period is not refused"
+
+  [[target.mutant]]
+  id = "what-was-taken-off-has-its-sign-reversed"
+  find = "float(_weighted_contrast(recs) - randomization[level].att)"
+  replace = "float(randomization[level].att - _weighted_contrast(recs))"
+  models = "mean_adjustment reported as the adjusted estimate minus the unadjusted one"
+
+  [[target.mutant]]
+  id = "the-program-s-amount-is-its-first-arm-s"
+  find = "\"program\": [r for recs in plain.values() for r in recs],"
+  replace = "\"program\": list(plain.values())[0],"
+  models = "the program's mean_adjustment computed on one arm's pairs"
+
+  [[target.mutant]]
+  id = "the-amount-is-an-unweighted-mean"
+  find = "    return float(_stack(recs)[0] @ _pair_did_contrasts(recs)[0])\n"
+  replace = "    return float(np.mean(_pair_did_contrasts(recs)[0]))\n"
+  models = "mean_adjustment averaged over pairs without their weights"
+
+  [[target.mutant]]
+  id = "the-metadata-does-not-name-the-covariates"
+  find = "        metadata_adjust = {\"adjust_covariates\": list(report.covariates),"
+  replace = "        metadata_adjust = {\"adjust_covariate\": list(report.covariates),"
+  models = "the effect's metadata without the record that it was adjusted"
+
+  [[target.mutant]]
+  id = "the-metadata-names-every-covariate-as-a-regressor"
+  find = "\"adjust_mean_regressors\": list(report.mean_regressors)}"
+  replace = "\"adjust_mean_regressors\": list(report.covariates)}"
+  models = "a dropped regressor recorded as one the regression used"
+
+  [[target.mutant]]
+  id = "the-report-is-not-returned"
+  find = "        covariate_adjustment=report,\n"
+  replace = "        covariate_adjustment=None,\n"
+  models = "an adjusted effect with no record of the slopes or of what was taken off"
+
+[[target]]
+name = "pangeo-covariate-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_covariate_adjustment.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "covariates-are-accepted-without-a-post-period"
+  find = "        if self.post_col is None:\n            raise ValueError(\"adjust_covariates needs post_col"
+  replace = "        if False:\n            raise ValueError(\"adjust_covariates needs post_col"
+  models = "adjust_covariates given to a design-only fit, accepted and ignored"
+
+  [[target.mutant]]
+  id = "the-switch-alone-is-accepted"
+  find = "            if \"adjust_mean_regressor\" in self.model_fields_set:\n"
+  replace = "            if False:\n"
+  models = "adjust_mean_regressor set with no covariates, accepted and ignored"
+
+  [[target.mutant]]
+  id = "the-panel-s-own-columns-are-accepted"
+  find = "        if taken:\n            raise ValueError(f\"adjust_covariates names"
+  replace = "        if False:\n            raise ValueError(f\"adjust_covariates names"
+  models = "the outcome or an index column adjusted for, reported by whatever fails in the fit"
+
+  [[target.mutant]]
+  id = "outcome-may-be-named-as-a-covariate"
+  find = "        own = {self.outcome, self.unitid, self.time, self.arm, self.post_col}\n"
+  replace = "        own = {self.unitid, self.time, self.arm, self.post_col}\n"
+  models = "the outcome regressed on itself"
+
+  [[target.mutant]]
+  id = "unitid-may-be-named-as-a-covariate"
+  find = "        own = {self.outcome, self.unitid, self.time, self.arm, self.post_col}\n"
+  replace = "        own = {self.outcome, self.time, self.arm, self.post_col}\n"
+  models = "the market column as a covariate"
+
+  [[target.mutant]]
+  id = "time-may-be-named-as-a-covariate"
+  find = "        own = {self.outcome, self.unitid, self.time, self.arm, self.post_col}\n"
+  replace = "        own = {self.outcome, self.unitid, self.arm, self.post_col}\n"
+  models = "the period column as a covariate"
+
+  [[target.mutant]]
+  id = "arm-may-be-named-as-a-covariate"
+  find = "        own = {self.outcome, self.unitid, self.time, self.arm, self.post_col}\n"
+  replace = "        own = {self.outcome, self.unitid, self.time, self.post_col}\n"
+  models = "the arm label as a covariate"
+
+  [[target.mutant]]
+  id = "post-col-may-be-named-as-a-covariate"
+  find = "        own = {self.outcome, self.unitid, self.time, self.arm, self.post_col}\n"
+  replace = "        own = {self.outcome, self.unitid, self.time, self.arm}\n"
+  models = "the post-period indicator as a covariate"
+
+  [[target.mutant]]
+  id = "a-repeated-covariate-is-accepted"
+  find = "                or len(set(cols)) != len(cols)):\n"
+  replace = "                or False):\n"
+  models = "the same column twice, refused later as collinear instead of at the config"
+
+  [[target.mutant]]
+  id = "an-empty-list-is-accepted"
+  find = "or not cols or any("
+  replace = "or any("
+  models = "an empty covariate list accepted as an adjustment"
+
+  [[target.mutant]]
+  id = "an-empty-name-is-accepted"
+  find = "any(not isinstance(c, str) or not c for c in cols)"
+  replace = "any(not isinstance(c, str) for c in cols)"
+  models = "an empty column name accepted and reported missing only at the fit"
+
+  [[target.mutant]]
+  id = "a-non-string-name-is-accepted"
+  find = "any(not isinstance(c, str) or not c for c in cols)"
+  replace = "any(not c for c in cols)"
+  models = "a number accepted as a column name"
+
+  [[target.mutant]]
+  id = "a-non-list-is-accepted"
+  find = "        if (not isinstance(cols, (list, tuple)) or not cols"
+  replace = "        if (False or not cols"
+  models = "a scalar that is not a name reaching the model as covariates"
+
+  [[target.mutant]]
+  id = "a-single-name-is-split-into-characters"
+  find = "        cols = [v] if isinstance(v, str) else v\n"
+  replace = "        cols = list(v) if isinstance(v, str) else v\n"
+  models = "one column name read as a list of its letters"
+
+  [[target.mutant]]
+  id = "the-regressor-is-off-by-default"
+  find = "    adjust_mean_regressor: bool = Field(\n        default=True,"
+  replace = "    adjust_mean_regressor: bool = Field(\n        default=False,"
+  models = "the default changed to the local form without the regressor"
+
+[[target]]
+name = "pangeo-covariate-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_covariate_adjustment.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-estimator-ignores-the-covariates"
+  find = "                if self.config.adjust_covariates is not None:\n"
+  replace = "                if False:\n"
+  models = "adjust_covariates validated, accepted and never applied"
+
+  [[target.mutant]]
+  id = "the-estimator-ignores-the-switch"
+  find = "mean_regressor=self.config.adjust_mean_regressor,"
+  replace = "mean_regressor=True,"
+  models = "adjust_mean_regressor=False accepted and the regressors used all the same"
+
+  [[target.mutant]]
+  id = "the-estimator-ignores-the-trend-setting"
+  find = "                        trend=self.att_trend)\n"
+  replace = "                        trend=True)\n"
+  models = "the regressors chosen as if the regression had a trend when att_trend is off"
+
+  [[target.mutant]]
+  id = "the-adjusted-outcome-is-not-passed-on"
+  find = "spend=spend, adjusted=adjusted,"
+  replace = "spend=spend, adjusted=None,"
+  models = "the adjustment computed and the effects read on the unadjusted outcome"
+
+  [[target.mutant]]
+  id = "the-slopes-are-fitted-on-the-whole-panel"
+  find = "                        pre_df, post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,"
+  replace = "                        self.df[self.df[self.unitid].notna()], post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,"
+  models = "the post-period rows handed over as pre-period ones"
