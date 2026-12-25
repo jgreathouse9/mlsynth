@@ -15,7 +15,7 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
-from hypothesis import HealthCheck, given, settings, strategies as st
+from hypothesis import HealthCheck, example, given, settings, strategies as st
 
 from mlsynth.exceptions import MlsynthConfigError
 from mlsynth.utils.pangeo_helpers import columns, cover, popmusic, streamed, vtree
@@ -334,12 +334,19 @@ def rounds_alone():
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(0, 10**6), n=st.integers(8, 13), Q=st.integers(2, 3), frac=st.floats(0.0, 1.2))
+@example(seed=432, n=11, Q=2, frac=1.125)
 def test_property_certify_stopped_by_work_is_certify_stopped_by_nodes(rounds_alone, seed, n, Q, frac):
-    """Property: over panels, sizes and limits, the certificate under a work limit proves at most what the finished
-    proof does; and where the rounds took whole steps only (no round fitted to a budget and none
-    declined, :func:`columns._fit_exponent`), it equals the certificate given the node count it reached, and a
-    larger work limit never proves less. A fitted round is sized from the budget it is fitted to, so the two
-    limits then place different rounds."""
+    """Property: over panels, sizes and limits, no certificate proves more than the optimum costs, and one a limit
+    stopped proves at most what the finished proof does; and where the rounds took whole steps only (no round
+    fitted to a budget and none declined, :func:`columns._fit_exponent`), it equals the certificate given the node
+    count it reached, and a larger work limit never proves less. A fitted round is sized from the budget it is
+    fitted to, so the two limits then place different rounds.
+
+    Two certificates that both finish are compared with the optimum's exact upper cost, not with each other. A
+    finished tree's bound is the rounded-down sum of its optimal leaf's lower costs in the order its path chose them
+    (:func:`.vtree._low`), and rounds at other cutoffs reach that leaf by another path: on the pinned example the
+    work-limited certificate fits two rounds and reports 12.76824415444972 where the unlimited one reports
+    12.768244154449718, one unit in the last place apart, each below the design's exact lower cost."""
     if not columns.feasible(n, Q, 1):
         return
     _, pool, k, root = _arm(seed, n, Q)
@@ -351,8 +358,11 @@ def test_property_certify_stopped_by_work_is_certify_stopped_by_nodes(rounds_alo
     b = columns._certify(pool, root, k, Q, z_up, rows, 10**7, work_limit=W + 1 + W // 3)
     whole = lambda c: c["fitted"] == 0 and c["unfit"] is None                              # noqa: E731
     assert full["search"] == "proved"
+    z = sum((Fraction(float(pool.cost_up[j])) for j in full["rows"]), Fraction(0))
     for c in (a, by_nodes, b):
-        assert c["lower"] <= full["lower"]
+        assert Fraction(c["lower"]) <= z, "a certificate's bound is above the optimum's exact upper cost"
+        if c["search"] != "proved":
+            assert c["lower"] <= full["lower"], "a certificate a limit stopped proves more than the finished proof"
     if whole(a) and whole(by_nodes):
         _same_certify(a, by_nodes)
     if whole(a) and whole(b):
