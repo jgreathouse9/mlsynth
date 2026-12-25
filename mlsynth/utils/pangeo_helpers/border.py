@@ -20,7 +20,7 @@ from typing import Any, Dict, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-from ...exceptions import MlsynthDataError
+from ...exceptions import MlsynthConfigError, MlsynthDataError
 from .structures import BorderShareReport, PangeoResults
 
 
@@ -77,6 +77,27 @@ def border_weights(labels: Sequence[Any], adjacency: pd.DataFrame) -> np.ndarray
             f"{', '.join(map(repr, missing[:5]))}{' ...' if len(missing) > 5 else ''}. Give every market a row and a "
             f"column (all zeros for a market with no border), keyed by the panel's unit identifiers.")
     return adjacency.loc[list(labels), list(labels)].to_numpy(dtype=float)
+
+
+def kept_apart(W: np.ndarray, threshold: float = 0.0) -> np.ndarray:
+    """The markets ``separate_halves`` keeps out of opposite halves of one pair: ``W > threshold``, entry by entry.
+
+    ``W`` is :func:`border_weights`'s matrix. At ``threshold`` 0 the rule is "a positive entry", which reads a table
+    of border lengths: zero means no border. A table of commuting or shopping flows has a positive entry for almost
+    every two markets, so 0 would keep almost every two markets apart and leave no design; a threshold in the
+    table's own units names the flows that count. The comparison is strict, so an entry equal to the threshold is
+    not kept apart and 0 gives the rule the setting had before the threshold existed. The result is symmetric where
+    ``W`` is, and a higher threshold keeps no new pair apart.
+
+    Raises
+    ------
+    MlsynthConfigError
+        If ``threshold`` is not finite and non-negative.
+    """
+    t = float(threshold)
+    if not (np.isfinite(t) and t >= 0.0):
+        raise MlsynthConfigError(f"separate_threshold must be finite and non-negative; got {threshold!r}.")
+    return np.asarray(W, dtype=float) > t
 
 
 def border_share(groups: Sequence[Tuple[np.ndarray, np.ndarray]], W: np.ndarray) -> BorderShareReport:
