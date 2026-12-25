@@ -72,7 +72,7 @@ class SDID:
     coefficients from ``outcome ~ covariates | unit + time``, fit on the
     untreated rows, are subtracted from the outcome across the whole panel
     before the estimator runs. See
-    :mod:`mlsynth.utils.sdid_helpers.covariates`.
+    :mod:`mlsynth.utils.covariate_adjustment`.
 
     Setting ``zeta`` replaces the data-driven unit-weight ridge
     ``(N_tr * T_post)^(1/4) * sigma_hat`` with a fixed value, for reproducing a

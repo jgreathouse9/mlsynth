@@ -44322,3 +44322,207 @@ timeout = 600.0
   find = "                q_pair_search=self.q_pair_search,\n"
   replace = "                q_pair_search=False,\n"
   models = "PANGEOConfig.q_pair_search not reaching the pipeline"
+
+[[target]]
+name = "covariate-adjustment"
+module-path = "mlsynth/utils/covariate_adjustment.py"
+test-command = "python -m pytest mlsynth/tests/test_covariate_adjustment.py -q -p no:cacheprovider -x"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-slope-check-is-skipped"
+  find = "    _require_a_slope_for_each(X, Xw, names)\n    beta, *_ = np.linalg.lstsq(Xw, yw, rcond=None)\n"
+  replace = "    beta, *_ = np.linalg.lstsq(Xw, yw, rcond=None)\n"
+  models = "an absorbed covariate given a slope by least squares on a column of rounding error"
+
+  [[target.mutant]]
+  id = "the-share-is-in-the-covariates-units"
+  find = "    R = np.linalg.qr(Xw / np.where(varies, scale, 1.0), mode=\"r\")\n"
+  replace = "    R = np.linalg.qr(Xw / np.where(varies, 1.0, 1.0), mode=\"r\")\n"
+  models = "the rule read on the residual's norm in the covariate's own units, so that it moves with them"
+
+  [[target.mutant]]
+  id = "a-constant-covariate-is-given-a-share"
+  find = "    return np.where(varies, np.abs(np.diag(R)), 0.0)\n"
+  replace = "    return np.where(varies, np.abs(np.diag(R)), 1.0)\n"
+  models = "a constant covariate passed as one with variation of its own"
+
+  [[target.mutant]]
+  id = "variation-of-one-rounding-unit-counts"
+  find = "    varies = scale > np.finfo(float).eps * np.linalg.norm(X, axis=0)\n"
+  replace = "    varies = scale > 0.0 * np.linalg.norm(X, axis=0)\n"
+  models = "a constant that differs in the last digit of one entry fitted as a covariate"
+
+  [[target.mutant]]
+  id = "the-mean-is-centred-once"
+  find = "    centred = X - X.mean(axis=0)\n    centred = centred - centred.mean(axis=0)\n"
+  replace = "    centred = X - X.mean(axis=0)\n"
+  models = "the rounding of the mean counted as variation of a constant covariate"
+
+  [[target.mutant]]
+  id = "each-covariate-is-checked-alone"
+  find = "    net = _unexplained_share(X, Xw)\n"
+  replace = "    net = np.array([_unexplained_share(X[:, [j]], Xw[:, [j]])[0] for j in range(X.shape[1])])\n"
+  models = "collinear covariates fitted, each having variation of its own"
+
+  [[target.mutant]]
+  id = "every-covariate-is-named"
+  find = "    absorbed = [names[j] for j in range(len(names)) if alone[j] <= _NO_SLOPE]\n"
+  replace = "    absorbed = [names[j] for j in range(len(names))]\n"
+  models = "the error naming covariates that have a slope along with the one that has none"
+
+  [[target.mutant]]
+  id = "an-absorbed-covariate-is-also-called-collinear"
+  find = "    collinear = [names[j] for j in range(len(names)) if alone[j] > _NO_SLOPE >= net[j]]\n"
+  replace = "    collinear = [names[j] for j in range(len(names)) if _NO_SLOPE >= net[j]]\n"
+  models = "the two causes not told apart in the error"
+
+  [[target.mutant]]
+  id = "the-rule-is-at-the-rounding-unit"
+  find = "_NO_SLOPE = float(np.sqrt(np.finfo(float).eps))\n"
+  replace = "_NO_SLOPE = float(np.finfo(float).eps)\n"
+  models = "a rule below what the rounding of an absorbed covariate's stored values leaves"
+
+  [[target.mutant]]
+  id = "the-rule-is-at-a-thousandth"
+  find = "_NO_SLOPE = float(np.sqrt(np.finfo(float).eps))\n"
+  replace = "_NO_SLOPE = 1e-3\n"
+  models = "a covariate refused that keeps a ten-thousandth of its variation and a slope known to six digits"
+
+  [[target.mutant]]
+  id = "rows-are-counted-without-the-effects"
+  find = "    if free < X.shape[1]:\n"
+  replace = "    if X.shape[0] <= X.shape[1]:\n"
+  models = "the old row count: rows the effects fit exactly reported as an absorbed covariate"
+
+  [[target.mutant]]
+  id = "as-many-degrees-of-freedom-as-covariates-is-refused"
+  find = "    if free < X.shape[1]:\n"
+  replace = "    if free <= X.shape[1]:\n"
+  models = "an identified fit refused: k slopes on k degrees of freedom"
+
+  [[target.mutant]]
+  id = "the-rank-forgets-separate-panels"
+  find = "        self.rank = na + nb - components\n"
+  replace = "        self.rank = na + nb - 1\n"
+  models = "a degree of freedom taken from a panel made of parts that share no unit and no period"
+
+  [[target.mutant]]
+  id = "a-missing-time-label-is-not-checked"
+  find = "    if u_codes.min() < 0 or t_codes.min() < 0:\n"
+  replace = "    if u_codes.min() < 0:\n"
+  models = "a row with no time label reaching the solve and failing there with an untranslated error"
+
+  [[target.mutant]]
+  id = "one-solve"
+  find = "        return self._once(self._once(x))\n"
+  replace = "        return self._once(x)\n"
+  models = "the first solve's rounding, at the size of the effects times the condition number, left in the residual"
+
+  [[target.mutant]]
+  id = "missing-cells-taken-for-a-balanced-panel"
+  find = "        if closed_form and cells.min() == 1 and cells.max() == 1:\n"
+  replace = "        if closed_form and cells.max() == 1:\n"
+  models = "the closed form of a balanced panel, one sweep of means, used on a panel with missing cells"
+
+  [[target.mutant]]
+  id = "repeated-cells-taken-for-a-balanced-panel"
+  find = "        if closed_form and cells.min() == 1 and cells.max() == 1:\n"
+  replace = "        if closed_form and cells.min() == 1:\n"
+  models = "the closed form used on a full panel some of whose cells hold two rows"
+
+  [[target.mutant]]
+  id = "one-effect-fixed-for-every-component"
+  find = "        fixed = np.unique(labels, return_index=True)[1]\n"
+  replace = "        fixed = np.unique(labels, return_index=True)[1][:1]\n"
+  models = "a singular system on a panel made of parts that share nothing"
+
+  [[target.mutant]]
+  id = "the-system-keeps-its-diagonal"
+  find = "        system = np.negative(shared, out=shared)\n"
+  replace = "        system = np.multiply(shared, 0.0, out=shared)\n"
+  models = "one sweep of means taken for the solve on an unbalanced panel"
+
+  [[target.mutant]]
+  id = "codes-with-gaps-are-not-relabelled"
+  find = "    return codes if seen.all() else (np.cumsum(seen) - 1)[codes]\n"
+  replace = "    return codes if seen.any() else (np.cumsum(seen) - 1)[codes]\n"
+  models = "levels with no rows left in the counts, dividing by zero"
+
+  [[target.mutant]]
+  id = "the-first-effect-is-not-refitted"
+  find = "        x = x - tau[self.b]\n        return x - (np.bincount(self.a, weights=x) / self.count_a)[self.a]\n"
+  replace = "        x = x - tau[self.b]\n        return x - 0.0 * (np.bincount(self.a, weights=x) / self.count_a)[self.a]\n"
+  models = "the eliminated effect left at its first estimate after the other is solved for"
+
+  [[target.mutant]]
+  id = "the-fit-uses-treated-rows"
+  find = "        mask = np.asarray(panel[treat].to_numpy(), dtype=float) == 0.0\n"
+  replace = "        mask = np.asarray(panel[treat].to_numpy(), dtype=float) >= 0.0\n"
+  models = "the slopes fitted on every row, the treated ones included (issue 1334)"
+
+  [[target.mutant]]
+  id = "only-the-fitting-rows-are-adjusted"
+  find = "    adjusted = y - x_effect\n"
+  replace = "    adjusted = y - np.where(mask, x_effect, 0.0)\n"
+  models = "the covariate part subtracted on the estimation rows only, leaving the treated rows unadjusted (issue 1334)"
+
+  [[target.mutant]]
+  id = "an-effect-is-removed-with-the-covariates"
+  find = "    adjusted = y - x_effect\n"
+  replace = "    adjusted = y - x_effect - float(np.mean(y - x_effect))\n"
+  models = "a fixed effect, here the grand mean, subtracted along with the covariate part (issue 1334)"
+
+  [[target.mutant]]
+  id = "the-mean-is-subtracted-not-added"
+  find = "        adjusted = adjusted + float(np.mean(x_effect))\n"
+  replace = "        adjusted = adjusted - float(np.mean(x_effect))\n"
+  models = "add_mean moving the adjusted outcome away from the original mean"
+
+  [[target.mutant]]
+  id = "a-category-outside-the-fit-is-not-reported"
+  find = "    if X_full.shape[1] != beta.shape[0]:\n"
+  replace = "    if X_full.shape[1] < beta.shape[0]:\n"
+  models = "a category seen only outside the fit reaching the product and failing there with an untranslated error"
+
+  [[target.mutant]]
+  id = "no-covariates-reach-pandas"
+  find = "    if not len(covariates):\n        return np.zeros((len(frame), 0)), []\n    sub = frame.loc[:, list(covariates)]\n"
+  replace = "    sub = frame.loc[:, list(covariates)]\n"
+  models = "an empty covariate list failing inside pandas with an untranslated error"
+
+  [[target.mutant]]
+  id = "a-matrix-is-solved-as-one-column"
+  find = "    for j in range(columns.shape[1]):\n        columns[:, j] = solve.residual(columns[:, j])\n    return out\n"
+  replace = "    for j in range(columns.shape[1]):\n        columns[:, j] = solve.residual(columns[:, 0])\n    return out\n"
+  models = "every column of a matrix given the first column's answer"
+
+  [[target.mutant]]
+  id = "the-inspection-is-not-made"
+  find = "        if closed_form and joined.all(axis=1).any():\n"
+  replace = "        if closed_form and joined.all(axis=1).all() and not joined.any():\n"
+  models = "a graph search on every unbalanced panel, where a full row of the system answers the question"
+
+  [[target.mutant]]
+  id = "any-period-with-a-neighbour-joins-the-panel"
+  find = "        if closed_form and joined.all(axis=1).any():\n"
+  replace = "        if closed_form and joined.any(axis=1).any():\n"
+  models = "a panel in several parts taken for one component, leaving a singular system"
+
+  [[target.mutant]]
+  id = "the-inspection-ignores-the-switch"
+  find = "        if closed_form and joined.all(axis=1).any():\n"
+  replace = "        if joined.all(axis=1).any():\n"
+  models = "closed_form=False no longer reaching the general solve, so the comparison tests compare a path with itself"
+
+  [[target.mutant]]
+  id = "the-counts-are-left-off-the-diagonal"
+  find = "        system.flat[:: nb + 1] += self.count_b\n"
+  replace = "        system.flat[:: nb + 1] += 0.0 * self.count_b\n"
+  models = "the Laplacian's diagonal dropped when the system is formed in place"
+
+  [[target.mutant]]
+  id = "the-last-level-is-fixed-and-the-first-solved-for"
+  find = "            self.factor = linalg.cho_factor(system[1:, 1:], lower=True, overwrite_a=True, check_finite=False)\n"
+  replace = "            self.factor = linalg.cho_factor(system[:-1, :-1], lower=True, overwrite_a=True, check_finite=False)\n"
+  models = "the factored block and the levels it is solved for out of step"

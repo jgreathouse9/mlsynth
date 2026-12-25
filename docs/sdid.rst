@@ -611,6 +611,10 @@ Helper Modules
    :members:
    :undoc-members:
 
+.. automodule:: mlsynth.utils.covariate_adjustment
+   :members:
+   :undoc-members:
+
 .. automodule:: mlsynth.utils.sdid_helpers.weights
    :members:
    :undoc-members:
@@ -776,9 +780,12 @@ them itself; subtracting them here would give a different estimator, not a
 cleaner one.
 
 The covariates must vary within a unit over time. A covariate constant within
-units is absorbed by :math:`\alpha_i`, and one constant across units at each
-date is absorbed by :math:`\gamma_t`; either way it contributes nothing and
-leaves the design rank deficient.
+units is absorbed by :math:`\alpha_i`, one constant across units at each date
+is absorbed by :math:`\gamma_t`, and a sum of the two is absorbed by both.
+Such a covariate has no slope to fit, and the fit raises and names it. So does
+a covariate that the fixed effects and the covariates listed before it explain
+together. The test is on :math:`1 - R^2` of the covariate regressed on those:
+it has no slope when that is zero in double precision.
 
 Optimising jointly with the weights (Arkhangelsky et al. 2021)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
