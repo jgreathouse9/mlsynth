@@ -112,6 +112,14 @@ class PANGEOConfig(BaseModel):
         No pair puts two markets that share a border (a positive entry of
         ``adjacency``) in opposite halves, so no border separates the halves
         of one pair whatever its coin. Needs ``adjacency``. Off by default.
+    separate_threshold : float
+        The ``adjacency`` entry above which ``separate_halves`` keeps two
+        markets apart. 0 (default): every positive entry, the rule for a
+        table of border lengths. For a table of commuting or shopping flows,
+        where almost every two markets have a positive entry, the flow (in
+        the table's units) past which two markets are kept apart. An entry
+        equal to the threshold is not kept apart. Read only with
+        ``separate_halves``.
     exclude_pairs : int or 'cv'
         Pairs of each arm left out at design time, or 'cv' to choose the
         count on the held-out window. 0 by default. The estimate then refers
@@ -349,6 +357,15 @@ class PANGEOConfig(BaseModel):
                     "them apart is skipped by the automatic choice of Q; a "
                     "design with no such split for some group raises. Needs "
                     "adjacency.")
+    separate_threshold: float = Field(
+        default=0.0, ge=0.0, strict=True, allow_inf_nan=False,
+        description="The adjacency entry above which separate_halves keeps two "
+                    "markets apart. 0 (default): every positive entry, the rule "
+                    "for a table of border lengths. For a table of commuting or "
+                    "shopping flows, where almost every two markets have a "
+                    "positive entry, the flow (in the table's units) past which "
+                    "two markets are kept apart. An entry equal to the threshold "
+                    "is not kept apart. Read only with separate_halves.")
     max_pair_spend_gap: Optional[float] = Field(
         default=None, ge=0.0, lt=1.0, strict=True, allow_inf_nan=False,
         description="Keep each pair's halves near equal in spend: a share tau "
@@ -869,6 +886,14 @@ class PANGEOConfig(BaseModel):
         """Which markets share a border is read from ``adjacency``."""
         if self.separate_halves and self.adjacency is None:
             raise ValueError("separate_halves needs adjacency: the border lengths between markets.")
+        return self
+
+    @model_validator(mode="after")
+    def _separate_threshold_needs_the_setting(self) -> "PANGEOConfig":
+        """The threshold names which entries ``separate_halves`` reads; without the setting nothing reads it."""
+        if self.separate_threshold != 0.0 and not self.separate_halves:
+            raise ValueError("separate_threshold is read only with separate_halves; set separate_halves=True or "
+                             "leave the threshold at 0.")
         return self
 
     @model_validator(mode="after")
