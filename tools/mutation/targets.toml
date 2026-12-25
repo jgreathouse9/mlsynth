@@ -29647,14 +29647,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-setting-never-reaches-the-design"
-  find = "                    borders = W > 0"
+  find = "                    borders = kept_apart(W, self.config.separate_threshold)"
   replace = "                    borders = None"
   models = "separate_halves accepted and never applied"
 
   [[target.mutant]]
   id = "a-short-border-is-no-border"
-  find = "                    borders = W > 0"
-  replace = "                    borders = W > 1"
+  find = "                    borders = kept_apart(W, self.config.separate_threshold)"
+  replace = "                    borders = kept_apart(W, self.config.separate_threshold + 1.0)"
   models = "a border shorter than one unit of length read as no border"
 
 [[target]]
@@ -44970,3 +44970,112 @@ timeout = 600.0
   find = "                        pre_df, post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,"
   replace = "                        self.df[self.df[self.unitid].notna()], post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,"
   models = "the post-period rows handed over as pre-period ones"
+
+
+[[target]]
+name = "pangeo-separate-threshold-rule"
+module-path = "mlsynth/utils/pangeo_helpers/border.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_separate_threshold.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "an-entry-at-the-threshold-is-kept-apart"
+  find = "    return np.asarray(W, dtype=float) > t\n"
+  replace = "    return np.asarray(W, dtype=float) >= t\n"
+  models = "an entry equal to the threshold kept apart, so at 0 every two markets are, border or not"
+
+  [[target.mutant]]
+  id = "the-rule-does-not-read-the-threshold"
+  find = "    return np.asarray(W, dtype=float) > t\n"
+  replace = "    return np.asarray(W, dtype=float) > 0.0\n"
+  models = "separate_threshold accepted and every positive entry kept apart all the same"
+
+  [[target.mutant]]
+  id = "the-rule-takes-a-negative-threshold"
+  find = "    if not (np.isfinite(t) and t >= 0.0):\n"
+  replace = "    if not np.isfinite(t):\n"
+  models = "a negative threshold read as a rule, keeping apart markets with no border at all"
+
+  [[target.mutant]]
+  id = "the-rule-takes-an-infinite-threshold"
+  find = "    if not (np.isfinite(t) and t >= 0.0):\n"
+  replace = "    if not (t >= 0.0):\n"
+  models = "an infinite threshold read as a rule that keeps nothing apart"
+
+[[target]]
+name = "pangeo-separate-threshold-wiring"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_separate_threshold.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-threshold-never-reaches-the-rule"
+  find = "                    borders = kept_apart(W, self.config.separate_threshold)"
+  replace = "                    borders = kept_apart(W)"
+  models = "separate_threshold validated, recorded on the result and never applied to the design"
+
+  [[target.mutant]]
+  id = "the-result-names-another-threshold"
+  find = "**results.metadata, \"separate_threshold\": float(self.config.separate_threshold)}})"
+  replace = "**results.metadata, \"separate_threshold\": 0.0}})"
+  models = "metadata reporting threshold 0 for a design built at another one"
+
+[[target]]
+name = "pangeo-separate-threshold-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_separate_threshold.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-config-takes-a-negative-threshold"
+  find = "        default=0.0, ge=0.0, strict=True, allow_inf_nan=False,\n        description=\"The adjacency entry above which"
+  replace = "        default=0.0, strict=True, allow_inf_nan=False,\n        description=\"The adjacency entry above which"
+  models = "a negative threshold accepted at construction and refused only at fit"
+
+  [[target.mutant]]
+  id = "the-config-coerces-a-threshold"
+  find = "        default=0.0, ge=0.0, strict=True, allow_inf_nan=False,\n        description=\"The adjacency entry above which"
+  replace = "        default=0.0, ge=0.0, allow_inf_nan=False,\n        description=\"The adjacency entry above which"
+  models = "separate_threshold='0.5' or True coerced to a number"
+
+  [[target.mutant]]
+  id = "the-config-takes-an-infinite-threshold"
+  find = "        default=0.0, ge=0.0, strict=True, allow_inf_nan=False,\n        description=\"The adjacency entry above which"
+  replace = "        default=0.0, ge=0.0, strict=True,\n        description=\"The adjacency entry above which"
+  models = "an infinite threshold accepted at construction"
+
+  [[target.mutant]]
+  id = "the-threshold-defaults-above-zero"
+  find = "        default=0.0, ge=0.0, strict=True, allow_inf_nan=False,\n        description=\"The adjacency entry above which"
+  replace = "        default=1.0, ge=0.0, strict=True, allow_inf_nan=False,\n        description=\"The adjacency entry above which"
+  models = "a border shorter than one unit of length read as no border, by default"
+
+  [[target.mutant]]
+  id = "a-threshold-without-the-setting-is-accepted"
+  find = "        if self.separate_threshold != 0.0 and not self.separate_halves:"
+  replace = "        if False:"
+  models = "separate_threshold given without separate_halves, accepted and never read"
+
+[[target]]
+name = "pangeo-separate-threshold-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_separate_threshold.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-count-takes-both-triangles"
+  find = "int(np.triu(borders, 1).sum())"
+  replace = "int(borders.sum())"
+  models = "separated_pairs counting each market pair twice"
+
+  [[target.mutant]]
+  id = "the-count-takes-the-diagonal"
+  find = "int(np.triu(borders, 1).sum())"
+  replace = "int(np.triu(borders).sum())"
+  models = "a market's flow to itself counted as a pair kept apart"
+
+  [[target.mutant]]
+  id = "the-count-is-given-without-the-setting"
+  find = "None if borders is None else int(np.triu(borders, 1).sum())"
+  replace = "0 if borders is None else int(np.triu(borders, 1).sum())"
+  models = "separated_pairs 0 on a design built without separate_halves, reading as a threshold that kept nothing apart"
