@@ -3130,34 +3130,52 @@ def _tail_exponent(hist: Sequence[Tuple[float, Tuple[int, int]]],
     It is read from the first budget (the nodes, then the visits) that has a limit, grew over the last two rounds,
     from :math:`a` at :math:`e_0` to :math:`b` at :math:`e_1`, and has less than :math:`b` left:
 
-    .. math:: e_1 + \\frac{e_1 - e_0}{\\ln(b / a)},
+    .. math:: e_1 + \\tau\\,\\frac{e_1 - e_0}{\\ln(b / a)},
 
-    the exponent at which that budget's predicted use is :math:`e` times its last, :math:`1 / \\ln g` of a step
-    above the last round at a growth of :math:`g` a step. That budget is the one :func:`_fit_exponent` names when
-    it ends the rounds. The result is None with fewer than two rounds, and when no budget is short in this way.
+    with :math:`\\tau` the reach, ``cover.CERTIFY_TAIL``: the exponent at which that budget's predicted use is
+    :math:`e^\\tau` times its last, :math:`\\tau / \\ln g` of a step above the last round at a growth of :math:`g`
+    a step. That budget is the one :func:`_fit_exponent` names when it ends the rounds. The result is None with
+    fewer than two rounds, and when no budget is short in this way. A reach that is not a finite number above 0
+    raises :class:`~mlsynth.exceptions.MlsynthConfigError`.
 
-    The cutoff is the maximiser of a model, under two suppositions, neither of them a theorem. Write
-    :math:`R < b` for what is left and :math:`x` for the round's distance above the last cutoff, in steps, so
-    that :math:`b\\,g^x` is the use predicted there when no design is found. Suppose (i) the optimum is equally
-    likely at every distance above the last cutoff, over the few steps in question, and (ii) a round whose cutoff
-    is above the optimum meets it after a share of that predicted use that is uniform on (0, 1). The round then
-    holds the optimum with chance proportional to :math:`x` and, holding it, meets it within :math:`R` with
-    chance :math:`R / (b\\,g^x)`, which is below one since :math:`R < b`. It finds the optimum with chance
-    proportional to :math:`x\\,g^{-x}`, whose derivative :math:`(1 - x \\ln g)\\,g^{-x}` is positive below
-    :math:`x = 1 / \\ln g` and negative above it. The whole step, :math:`x = 1`, is the maximiser only at
-    :math:`g = e`; at the growths measured, 9 to 15 a step at 120 markets, the maximiser is 0.37 to 0.46 of a step.
+    The distance is counted in units of :math:`1 / \\ln g` of a step because what is left is counted against the
+    tree. Write :math:`R < b` for what is left and :math:`x` for the round's distance above the last cutoff, in
+    steps, so that :math:`b\\,g^x` is the use predicted there when no design is found: the round is stopped after
+    the share :math:`R / (b\\,g^x)` of that, which depends on :math:`x` through :math:`x \\ln g` alone.
 
-    A design the round returns is under its cutoff, so it lies within :math:`1 / \\ln g` of a step of the cutoff
-    last proved (0.40% of the bound at :math:`g = 12` and a step of 1%). The round is not expected to finish,
-    whatever it finds: a tree that holds the optimum excludes every design below the optimum, so it places at
-    least the nodes of the round under it, and that is more than is left. The tree's counts are not exactly
-    monotone in the cutoff, so :func:`_certify` treats a tail that does finish as any other round."""
+    The reach is measured, not derived. A model gives 1: suppose (i) the optimum is equally likely at every
+    distance above the last cutoff, over the few steps in question, and (ii) a round whose cutoff is above the
+    optimum returns a design only by meeting the optimum, after a share of its predicted use that is uniform on
+    (0, 1). The round then holds the optimum with chance proportional to :math:`x` and meets it within :math:`R`
+    with chance :math:`R / (b\\,g^x)`, a product proportional to :math:`x\\,g^{-x}`, largest at
+    :math:`x = 1 / \\ln g`. On 18 simulated arms of 60, 70 and 80 markets at Q = 2, each at 11 work limits, with
+    the stages before the rounds cut to nothing so that nothing is kept back, the round ran in 59 runs and
+    returned a design in 22, 28, 35, 30 and 19 of them at reaches of 1, 1.5, 2, 2.5 and 3; the limits stopped it
+    in every run at every reach. Up to a reach of 2 the design was the same in each of the 26 runs where two
+    reaches returned one; the reaches of 2.5 and 3 returned a dearer design than the reach of 2 in 2 of 25 and 3
+    of 14 runs where both returned one. Supposition (ii) is what fails. Among the rounds whose cutoff was above
+    the optimum (42, 53 and 59 of the 59 at reaches of 1, 1.5 and 2) the share that returned a design did not
+    fall as the cutoff rose (22 of 42, 28 of 53, 35 of 59): a higher cutoff admits designs other than the
+    optimum, which 13 of the 35 returned at a reach of 2 were. Past 2 the share falls (30 and 19 of 59 at 2.5
+    and 3). A step multiplied the use by 1.8 to 3.9 on these arms; at a larger growth (9 to 15 a step at 120
+    markets) the reach is carried over from them, not measured.
+
+    A design the round returns is under its cutoff, so it lies within :math:`\\tau / \\ln g` of a step of the
+    cutoff last proved (0.8% above it at :math:`g = 12`, a reach of 2 and a step of 1%; on the arms above the gap
+    certified with a design from the round was 0.01% to 2.7%).
+    The round is not expected to finish, whatever it finds: a tree that holds the optimum excludes every design
+    below the optimum, so it places at least the nodes of the round under it, and that is more than is left. The
+    tree's counts are not exactly monotone in the cutoff, so :func:`_certify` treats a tail that does finish as
+    any other round."""
+    reach = cover.CERTIFY_TAIL
+    if isinstance(reach, bool) or not isinstance(reach, (int, float)) or not 0.0 < reach < math.inf:
+        raise MlsynthConfigError(f"cover.CERTIFY_TAIL must be finite and above 0; got {reach!r}.")
     if len(hist) < 2:
         return None
     (e0, used0), (e1, used1) = hist[-2:]
     for a, b, left in zip(used0, used1, lefts):
         if left is not None and b > a > 0 and left < b:
-            return e1 + (e1 - e0) / math.log(b / a)
+            return e1 + reach * (e1 - e0) / math.log(b / a)
     return None
 
 
@@ -3193,15 +3211,16 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     round is sized: a round restarts the tree, so none can finish.
 
     One more round then runs with all that is left of both limits, the tail, when nothing is kept back (below). It
-    is there for a design: it searches below the cutoff at which the two rounds before predict :math:`e` times the
-    last round's use, :math:`1 / \\ln g` of a step above it at a growth of :math:`g` a step
-    (:func:`_tail_exponent`, which gives the model that cutoff maximises). It is counted with the rounds and not
-    with the fitted ones, and ``unfit`` names the budget. Stopped, as it is expected to be, it keeps any design it
-    found and leaves the bound; a tail that finishes is a round like the others. It does not run when its cutoff
-    reaches the incumbent's target, and with a share kept back the scout and the closing search look for the
-    design in its place: the rounds then end with what is left of their budget unspent. Measured on 17 arms of 60,
-    70 and 80 markets at 11 work limits each (187 runs): with a share kept back, a tail in place of the scout bettered
-    the gap in 2 runs of 28 and worsened it in 1, so the scout stays.
+    is there for a design: it searches below the cutoff :math:`\\tau / \\ln g` of a step above the last round's at
+    a growth of :math:`g` a step, where the two rounds before predict :math:`e^\\tau` times the last round's use,
+    with :math:`\\tau` the reach ``cover.CERTIFY_TAIL`` (:func:`_tail_exponent`, which gives the measurement the
+    reach is chosen by). It is counted with the rounds and not with the fitted ones, and ``unfit`` names the
+    budget. Stopped, as it is expected to be, it keeps any design it found and leaves the bound; a tail that
+    finishes is a round like the others. It does not run when its cutoff reaches the incumbent's target, and with
+    a share kept back the scout and the closing search look for the design in its place: the rounds then end with
+    what is left of their budget unspent. Measured at a reach of 1 on 17 arms of 60, 70 and 80 markets at 11 work
+    limits each (187 runs): with a share kept back, a tail in place of the scout bettered the gap in 2 runs of 28
+    and worsened it in 1, so the scout stays.
 
     A whole step that fits is not run when no round is predicted to follow it (:func:`_last_exponent`): neither the
     next whole step or the incumbent's round, which the step would leave too little for, nor a fitted cutoff above

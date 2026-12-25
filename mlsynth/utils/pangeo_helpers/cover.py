@@ -197,6 +197,12 @@ CERTIFY_GROWTH = 16.0
 #: search together: with the share kept, the certified gaps went from 4.92% to 4.00% (seed 2), 7.19% to 5.92% (4),
 #: 5.17% to 3.91% (5) and 2.87% to 1.27% (6). 0 runs the rounds alone, with the whole limits, and no scout.
 CERTIFY_CLOSING = 0.1
+#: The reach of the round run with all that is left when no certify round can finish (columns._tail_exponent): its
+#: cutoff is this many times 1 / ln g of a step above the last round's, g the growth a step of the budget that is
+#: short, which is where that budget's predicted use is e to this power times its last. Measured, not derived: on 18
+#: simulated arms of 60, 70 and 80 markets at Q = 2, 11 work limits each, the round ran in 59 runs and returned a
+#: design in 22, 28, 35, 30 and 19 of them at 1, 1.5, 2, 2.5 and 3.
+CERTIFY_TAIL = 2.0
 #: Volume steps a node in the certify rounds (columns._certify); the scout and the closing search, which look for a
 #: design, take vtree.ITERATIONS (50). A round is run to finish, and on one 120-market arm at Q = 2 proving 4% above L
 #: took 1.18e10 group visits at 50 steps, 5.3e9 at 100 and 4.7e9 at 200. In the searches for a design the order is

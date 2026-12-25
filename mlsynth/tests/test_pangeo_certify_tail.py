@@ -3,12 +3,14 @@
 
 A round restarts the tree, so it costs at least the round below it, and when less is left of a budget than the last
 round used no round can finish. The rounds then ended with that budget unspent. With nothing kept back for a scout or
-a closing search, one more round now runs with all that is left: below the cutoff at which the two rounds before
-predict e times the last round's use, :math:`e_1 + (e_1 - e_0) / \\ln(b / a)`. It is there for a design. Stopped, it
-keeps any design it found and leaves the bound; finished, it is a round like the others. It does not run when a share
-is kept back (the scout and the closing search look for the design then), nor when its cutoff reaches the
-incumbent's. The scripted trees are ``test_pangeo_certify.py``'s: rounds of 10 then 40 nodes grow by 4 a whole step,
-so the tail is at step 2 + 1 / ln 4 = 2.721.
+a closing search, one more round now runs with all that is left: below the cutoff
+:math:`e_1 + \\tau (e_1 - e_0) / \\ln(b / a)`, :math:`\\tau` (``cover.CERTIFY_TAIL``) over :math:`\\ln g` of a step above
+the last round at a growth of g a step, where the two rounds before predict :math:`e^\\tau` times the last round's
+use. It is there for a design. Stopped, it keeps any design it found and leaves the bound; finished, it is a round
+like the others. It does not run when a share is kept back (the scout and the closing search look for the design
+then), nor when its cutoff reaches the incumbent's. The scripted trees are ``test_pangeo_certify.py``'s: rounds of 10
+then 40 nodes grow by 4 a whole step, and the scenarios are written for :math:`\\tau = 2`, which the fixture sets, so
+the tail is at step 2 + 2 / ln 4 = 3.443.
 """
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ import numpy as np
 import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
 
-from mlsynth.exceptions import MlsynthEstimationError
+from mlsynth.exceptions import MlsynthConfigError, MlsynthEstimationError
 from mlsynth.tests.test_pangeo_certify import (_DONE, _GROWN, _Trees, _at, _grown, _optimum, _panel, _scripted,
                                                _seed_design)
 from mlsynth.utils.pangeo_helpers import columns, cover, vtree
@@ -31,14 +33,16 @@ _H = [(1.0, (10, 0)), (2.0, (40, 0))]
 _HW = [(1.0, (10, 100)), (2.0, (40, 900))]              # nodes times 4 a step, visits times 9
 _STOP = ("none", "node_limit", 0.0)
 _FOUND = ("found", "node_limit", 0.0)
-_TAIL = 2.0 + 1.0 / math.log(4)
+_TAIL = 2.0 + 2.0 / math.log(4)
 _NAME = columns.__name__
 
 
 @pytest.fixture(autouse=True)
 def _rounds_alone(monkeypatch):
-    """No share is kept for the closing search unless a test sets one."""
+    """No share is kept for the closing search unless a test sets one, and the tail's reach is the 2 the scenarios
+    are written for, so they do not move with ``cover.CERTIFY_TAIL``."""
     monkeypatch.setattr(cover, "CERTIFY_CLOSING", 0.0)
+    monkeypatch.setattr(cover, "CERTIFY_TAIL", 2.0)
 
 
 def _logged():
@@ -51,7 +55,7 @@ def _logged():
 
 def test_smoke_with_less_left_than_the_last_round_used_one_more_round_runs_with_all_of_it(monkeypatch):
     """39 nodes left after rounds of 10 and 40: no round can finish. One more runs with the 39, below the cutoff at
-    step 2.721, finds a design before the 39 stop it, and the design is returned with the bound of the second
+    step 3.443, finds a design before the 39 stop it, and the design is returned with the bound of the second
     round."""
     pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), _FOUND + (39,)])
@@ -65,26 +69,26 @@ def test_smoke_with_less_left_than_the_last_round_used_one_more_round_runs_with_
 
 
 def test_smoke_the_exact_path_runs_the_tail_and_logs_it_when_verbose_and_nothing_when_silent(monkeypatch, caplog):
-    """Through :func:`columns.solve_exact` at the default kept share, with the proof stopped at its cap and 30
+    """Through :func:`columns.solve_exact` at the default kept share, with the proof stopped at its cap and 20
     certify nodes: the stopped proof already searched below the design, so nothing is kept back, the rounds end
-    on the node budget after three, and the fourth is the tail, with the 2 nodes left."""
+    on the node budget after three, and the fourth is the tail, with the 5 nodes left."""
     monkeypatch.setattr(cover, "CERTIFY_CLOSING", 0.1)
     monkeypatch.setattr(cover, "SEARCH_QUICK_LIMIT", 30)
     monkeypatch.setattr(cover, "VOLUME_NODE_LIMIT", 1)
-    n, Q = 14, 2
-    Y = np.random.default_rng(5).normal(size=(n, 20)).cumsum(axis=1)
+    n, Q = 16, 2
+    Y = np.random.default_rng(7).normal(size=(n, 20)).cumsum(axis=1)
     with caplog.at_level(logging.INFO, logger=_NAME), pytest.warns(PangeoCertifiedGapWarning,
                                                                    match="certify_node_limit"):
-        _, d = columns.solve_exact(np.arange(n), Y, Q, certify_node_limit=30, verbose=True)
+        _, d = columns.solve_exact(np.arange(n), Y, Q, certify_node_limit=20, verbose=True)
     lines = [r.getMessage() for r in caplog.records if r.name == _NAME]
     tail = [line for line in lines if "all that is left" in line]
     assert d["status"] == "certified_gap" and d["certify_rounds"] == 4
-    assert len(tail) == 1 and tail[0].startswith("certify round 4: below ") and "at most 2 nodes" in tail[0]
-    assert d["certify_nodes"] == 30 and np.isfinite(d["mip_gap"]) and d["mip_gap"] >= 0
+    assert len(tail) == 1 and tail[0].startswith("certify round 4: below ") and "at most 5 nodes" in tail[0]
+    assert d["certify_nodes"] == 20 and np.isfinite(d["mip_gap"]) and d["mip_gap"] >= 0
     caplog.clear()
     with caplog.at_level(logging.DEBUG, logger=_NAME), warnings.catch_warnings():
         warnings.simplefilter("ignore", PangeoCertifiedGapWarning)
-        _, quiet = columns.solve_exact(np.arange(n), Y, Q, certify_node_limit=30)
+        _, quiet = columns.solve_exact(np.arange(n), Y, Q, certify_node_limit=20)
     assert [r for r in caplog.records if r.name == _NAME] == [] and quiet["certify_rounds"] == 4
 
 
@@ -95,11 +99,23 @@ def test_fewer_than_two_finished_rounds_give_no_tail():
     assert columns._tail_exponent([(1.0, (50, 500))], (10, 100)) is None
 
 
-def test_the_tail_is_one_over_the_log_of_the_growth_above_the_last_round():
-    """Times 4 a step: e times the last round's use is predicted 1 / ln 4 of a step above it."""
+def test_the_tail_is_the_reach_over_the_log_of_the_growth_above_the_last_round():
+    """Times 4 a step and a reach of 2: e squared times the last round's use is predicted 2 / ln 4 of a step above
+    it."""
     e = columns._tail_exponent(_H, (39, None))
-    assert e == 2.0 + 1.0 / math.log(4)
-    assert 40 * 4 ** (e - 2.0) == pytest.approx(math.e * 40, rel=1e-12)
+    assert e == 2.0 + 2.0 / math.log(4)
+    assert 40 * 4 ** (e - 2.0) == pytest.approx(math.e ** 2 * 40, rel=1e-12)
+
+
+@pytest.mark.parametrize("reach", [0.5, 1, 1.0, 2.5, 3])
+def test_the_tails_distance_is_in_proportion_to_the_reach(monkeypatch, reach):
+    """At a reach of 1 the tail is where the short budget's predicted use is e times its last; at any other, that
+    many times as far above the last round."""
+    monkeypatch.setattr(cover, "CERTIFY_TAIL", reach)
+    e = columns._tail_exponent(_H, (39, None))
+    assert e == 2.0 + reach * 1.0 / math.log(4)
+    assert 40 * 4 ** (e - 2.0) == pytest.approx(math.exp(reach) * 40, rel=1e-12)
+    assert columns._tail_exponent(_HW, (10**6, 899)) == 2.0 + reach * 1.0 / math.log(9)
 
 
 def test_a_budget_with_as_much_left_as_the_last_round_used_gives_no_tail():
@@ -113,10 +129,10 @@ def test_a_budget_with_as_much_left_as_the_last_round_used_gives_no_tail():
 def test_the_growth_is_read_over_the_exponents_of_the_last_two_rounds():
     """Half a step apart, 100 then 200 nodes is a ratio of 4 a whole step; and only the last two rounds are read."""
     hist = [(4.0, (100, 0)), (4.5, (200, 0))]
-    assert columns._tail_exponent(hist, (199, None)) == pytest.approx(4.5 + 1.0 / math.log(4), rel=1e-12)
+    assert columns._tail_exponent(hist, (199, None)) == pytest.approx(4.5 + 2.0 / math.log(4), rel=1e-12)
     assert columns._tail_exponent([(0.5, (1, 0))] + hist, (199, None)) == columns._tail_exponent(hist, (199, None))
     assert columns._tail_exponent([(1.0, (10, 0)), (3.0, (160, 0))], (159, None)) == pytest.approx(
-        3.0 + 1.0 / math.log(4), rel=1e-12)
+        3.0 + 2.0 / math.log(4), rel=1e-12)
 
 
 def test_a_short_budget_without_growth_or_without_a_limit_gives_no_tail():
@@ -127,7 +143,7 @@ def test_a_short_budget_without_growth_or_without_a_limit_gives_no_tail():
 
 
 def test_the_short_budgets_growth_places_the_tail_and_the_nodes_come_first():
-    by_nodes, by_work = 2.0 + 1.0 / math.log(4), 2.0 + 1.0 / math.log(9)
+    by_nodes, by_work = 2.0 + 2.0 / math.log(4), 2.0 + 2.0 / math.log(9)
     assert columns._tail_exponent(_HW, (39, 10**9)) == by_nodes
     assert columns._tail_exponent(_HW, (39, None)) == by_nodes
     assert columns._tail_exponent(_HW, (10**6, 899)) == by_work
@@ -140,17 +156,20 @@ def test_the_short_budgets_growth_places_the_tail_and_the_nodes_come_first():
 @settings(max_examples=400, deadline=None)
 @given(a=st.integers(0, 10**6), b=st.integers(0, 10**9), wa=st.integers(0, 10**8), wb=st.integers(0, 10**11),
        d0=st.floats(0.01, 2.0), d1=st.floats(0.01, 2.0), left=st.integers(0, 10**10),
-       wleft=st.one_of(st.none(), st.integers(0, 10**12)),
+       wleft=st.one_of(st.none(), st.integers(0, 10**12)), reach=st.floats(0.05, 8.0),
        earlier=st.lists(st.tuples(st.integers(0, 10**6), st.integers(0, 10**6)), max_size=2))
-def test_property_the_tail_is_where_the_first_short_budget_is_predicted_at_e_times_its_last_use(
-        a, b, wa, wb, d0, d1, left, wleft, earlier):
-    """Property: over histories and budgets. The tail is read from the first budget (the nodes, then the visits)
-    that has a limit, grew over the last two rounds and has less left than the last round used; it is above the
-    last round's exponent, where that budget's predicted use is e times its last; with no such budget there is
-    none. And every budget :func:`columns._fit_exponent` ends the rounds on is that one."""
+def test_property_the_tail_is_where_the_first_short_budget_is_predicted_at_e_to_the_reach_times_its_last_use(
+        a, b, wa, wb, d0, d1, left, wleft, reach, earlier):
+    """Property: over histories, budgets and reaches. The tail is read from the first budget (the nodes, then the
+    visits) that has a limit, grew over the last two rounds and has less left than the last round used; it is above
+    the last round's exponent, where that budget's predicted use is e to the reach times its last; with no such
+    budget there is none, whatever the reach. And every budget :func:`columns._fit_exponent` ends the rounds on is
+    that one."""
     e0, e1 = 1.0, 1.0 + d0
     hist = [(0.1 * (i + 1), used) for i, used in enumerate(earlier)] + [(e0, (a, wa)), (e1, (b, wb))]
-    e = columns._tail_exponent(hist, (left, wleft))
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(cover, "CERTIFY_TAIL", reach)
+        e = columns._tail_exponent(hist, (left, wleft))
     short = [(name, u0, u1) for name, u0, u1, lim in (("nodes", a, b, left), ("work", wa, wb, wleft))
              if lim is not None and u1 > u0 > 0 and lim < u1]
     fit, binding = columns._fit_exponent(hist, (left, wleft), e1 + d1)
@@ -158,8 +177,8 @@ def test_property_the_tail_is_where_the_first_short_budget_is_predicted_at_e_tim
         assert e is None and fit is not None
         return
     name, u0, u1 = short[0]
-    assert e > e1 and math.log(u1 / u0) * (e - e1) / (e1 - e0) == pytest.approx(1.0, rel=1e-9)
-    assert e == e1 + (e1 - e0) / math.log(u1 / u0)
+    assert e > e1 and math.log(u1 / u0) * (e - e1) / (e1 - e0) == pytest.approx(reach, rel=1e-9)
+    assert e == e1 + reach * (e1 - e0) / math.log(u1 / u0)
     assert fit is None and binding == name
 
 
@@ -188,7 +207,7 @@ def test_the_tail_takes_all_that_is_left_of_both_limits_at_the_rounds_step_count
     pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10, 100), _DONE + (40, 900), _STOP + (30, 899)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 10**6, work_limit=1899)
-    U = _at(L, 2.0 + 1.0 / math.log(9))
+    U = _at(L, 2.0 + 2.0 / math.log(9))
     assert trees.calls[2]["best_up"] == columns._up(U)
     assert (trees.calls[2]["limit"], trees.calls[2]["work_limit"]) == (10**6 - 50, 899)
     assert np.array_equal(trees.calls[2]["keep"], np.flatnonzero(root.reduced_costs <= columns._up(U - L)))
@@ -207,13 +226,13 @@ def test_a_tail_that_finishes_with_a_design_proves_it(monkeypatch):
 
 
 def test_a_tail_that_finishes_with_no_design_proves_its_cutoff_and_the_rounds_go_on(monkeypatch):
-    """The tail finishes with 20 of the 39 and no design: its cutoff is proved, and the next whole step, the
-    third, is tried with the 19 left. Stopped, it leaves the tail's bound, and no budget is named: a round ran
-    out."""
+    """The tail, at step 3.443, finishes with 20 of the 39 and no design: its cutoff is proved, and the first
+    whole step above it, the fourth, is tried with the 19 left. Stopped, it leaves the tail's bound, and no budget
+    is named: a round ran out."""
     pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), _DONE + (20,), _STOP + (19,)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 89)
-    assert len(trees.calls) == 4 and trees.calls[3]["best_up"] == columns._up(L * step ** 3)
+    assert len(trees.calls) == 4 and trees.calls[3]["best_up"] == columns._up(L * step ** 4)
     assert trees.calls[3]["limit"] == 19
     assert out["lower"] == out["cutoff"] == columns._down(_at(L, columns._tail_exponent(_H, (39, None))))
     assert out["rounds"] == 4 and out["fitted"] == 0 and out["unfit"] is None and out["search"] == "node_limit"
@@ -243,15 +262,18 @@ def test_with_a_share_kept_back_no_tail_runs_and_the_scout_and_the_closing_searc
 
 
 def test_with_a_share_kept_back_and_the_incumbents_round_out_of_reach_no_tail_runs_either(monkeypatch):
-    """88 nodes with a tenth kept back and an incumbent at step 2.9: after two rounds 38 are left, 30 of them the
-    rounds', and the incumbent's round is predicted at 139. The tail's cutoff, at step 2.721, is under the
-    incumbent's, and the tail still does not run: the closing search looks for the design with the 8 kept back."""
+    """Rounds of 10 then 160 nodes, 320 nodes with a tenth kept back, and an incumbent at step 2.9: after two
+    rounds 150 are left, 118 of them the rounds', and the incumbent's round is predicted at 1940. The tail's
+    cutoff, at step 2 + 2 / ln 16 = 2.721, is under the incumbent's, and the tail still does not run: the closing
+    search looks for the design with the 32 kept back."""
     pool, k, root, rows, _, Q, L, step = _scripted(monkeypatch.setattr)
     monkeypatch.setattr(cover, "CERTIFY_CLOSING", 0.1)
     z_up = _at(L, 2.9)
-    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), _STOP + (8,)])
-    out = columns._certify(pool, root, k, Q, z_up, rows, 88)
-    assert len(trees.calls) == 3 and trees.calls[2]["best_up"] == columns._up(z_up) and trees.calls[2]["limit"] == 8
+    tail = columns._tail_exponent([(1.0, (10, 0)), (2.0, (160, 0))], (118, None))
+    assert tail == pytest.approx(2.721, abs=5e-4) and _at(L, tail) < z_up
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (160,), _STOP + (32,)])
+    out = columns._certify(pool, root, k, Q, z_up, rows, 320)
+    assert len(trees.calls) == 3 and trees.calls[2]["best_up"] == columns._up(z_up) and trees.calls[2]["limit"] == 32
     assert out["rounds"] == 2 and out["closing"] == "none" and out["scout"] == "off" and out["unfit"] == "nodes"
 
 
@@ -268,12 +290,15 @@ def test_with_a_share_kept_back_and_no_closing_search_to_repeat_the_tail_runs(mo
 
 def test_no_tail_runs_when_its_cutoff_reaches_the_incumbents(monkeypatch):
     """An incumbent at step 2.5: the round below it is predicted at 80 with 39 left, and the tail's cutoff, at step
-    2.721, is above it. The rounds end with the 39 unspent."""
+    3.443, is above it. The rounds end with the 39 unspent. The same with the incumbent at step 3.2, between the
+    third whole step and the tail."""
     pool, k, root, rows, _, Q, L, step = _scripted(monkeypatch.setattr)
-    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,)])
-    out = columns._certify(pool, root, k, Q, _at(L, 2.5), rows, 89)
-    assert len(trees.calls) == 2 and out["rounds"] == 2 and out["nodes"] == 50
-    assert out["unfit"] == "nodes" and out["search"] == "node_limit" and out["lower"] == columns._down(L * step ** 2)
+    for at in (2.5, 3.2):
+        trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,)])
+        out = columns._certify(pool, root, k, Q, _at(L, at), rows, 89)
+        assert len(trees.calls) == 2 and out["rounds"] == 2 and out["nodes"] == 50
+        assert out["unfit"] == "nodes" and out["search"] == "node_limit"
+        assert out["lower"] == columns._down(L * step ** 2)
 
 
 def test_edge_a_tail_whose_cutoff_is_the_incumbents_does_not_run_and_one_a_hair_below_it_does(monkeypatch):
@@ -316,8 +341,8 @@ def test_the_tail_logs_its_cutoff_how_it_was_chosen_its_limits_and_its_predictio
     lines, log = _logged()
     out = columns._certify(pool, root, k, Q, z_up, rows, 89, log=log)
     assert len(lines) == 2 * out["rounds"] == 6
-    assert lines[4] == (f"certify round 3: below {float(_at(L, _TAIL)):.10g} (all that is left, step 2.721), "
-                        "at most 39 nodes and any number of visits, predicted 108.7 nodes")
+    assert lines[4] == (f"certify round 3: below {float(_at(L, _TAIL)):.10g} (all that is left, step 3.443), "
+                        "at most 39 nodes and any number of visits, predicted 295.6 nodes")
     assert lines[5].startswith("certify round 3: node_limit, 39 nodes, 0 visits, ")
     found = float(sum(Fraction(float(pool.cost_up[j])) for j in trees.calls[2]["out"].rows))
     assert lines[5].endswith(f" groups, design {found:.10g}")
@@ -328,9 +353,9 @@ def test_the_tails_log_gives_the_work_limit_and_both_predictions(monkeypatch):
     _Trees(monkeypatch.setattr, script=[_DONE + (10, 100), _DONE + (40, 900), _STOP + (30, 899)])
     lines, log = _logged()
     columns._certify(pool, root, k, Q, z_up, rows, 10**6, work_limit=1899, log=log)
-    e = 2.0 + 1.0 / math.log(9)
+    e = 2.0 + 2.0 / math.log(9)
     assert f"(all that is left, step {e:.3f}), at most 999,950 nodes and 899 visits, " in lines[4]
-    assert lines[4].endswith("predicted %.4g nodes and %.4g visits" % (40 * 4 ** (e - 2.0), math.e * 900))
+    assert lines[4].endswith("predicted %.4g nodes and %.4g visits" % (40 * 4 ** (e - 2.0), math.e ** 2 * 900))
 
 
 # --- edge -----------------------------------------------------------------------------------------------------------
@@ -379,6 +404,20 @@ def test_failure_an_error_in_the_tails_tree_is_raised(monkeypatch):
     with pytest.raises(MlsynthEstimationError, match="the tail's tree failed"):
         columns._certify(pool, root, k, Q, z_up, rows, 89)
     assert len(calls) == 3 and calls[2] == columns._up(_at(L, _TAIL))
+
+
+@pytest.mark.parametrize("reach", [0, 0.0, -1.0, math.inf, math.nan, True, "2", None])
+def test_failure_a_reach_that_is_not_a_finite_number_above_zero_raises(monkeypatch, reach):
+    """A reach of 0 would run the last round again and an infinite one has no cutoff: both are refused where the
+    reach is read, before any history is, and the rounds report it."""
+    monkeypatch.setattr(cover, "CERTIFY_TAIL", reach)
+    for hist, lefts in ((_H, (39, None)), ([], (0, None)), (_H, (10**6, None))):
+        with pytest.raises(MlsynthConfigError, match="cover.CERTIFY_TAIL must be finite and above 0"):
+            columns._tail_exponent(hist, lefts)
+    pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
+    _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), _STOP + (39,)])
+    with pytest.raises(MlsynthConfigError, match="cover.CERTIFY_TAIL must be finite and above 0"):
+        columns._certify(pool, root, k, Q, z_up, rows, 89)
 
 
 # --- properties -----------------------------------------------------------------------------------------------------

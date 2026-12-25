@@ -4024,7 +4024,9 @@ use is e times the last round's. A stopped round keeps its design. Over 187
 cells of the grid the mean gap was 5.41% under main's rule, 5.32% with the
 sized round and 3.79% with this round added, with the same proofs as the sized
 round alone. It changes what the scout does, and the scout was set on the
-120-market panels, so it waits for the find-side measurement there.
+120-market panels, so it waits for the find-side measurement there. The entry
+after this one builds it for the runs with nothing kept back, which have no
+scout.
 
 The inventory behind this entry. Every bound and proof idea in the pull
 requests and issues of this repository was listed with its measurement: 16
@@ -4039,6 +4041,184 @@ that price at this size. And on the one 120-market arm whose optimum is known
 the bound is 0.05% under it at the default limits, so the work with a return
 there is on meeting the optimum sooner: the cutoff a round searches under, and
 the design the rounds start from.
+
+#### A round with all that is left (added 2026-12-25; built, branch `claude/pangeo-certify-tail`)
+
+The case. The certify rounds restart the tree, so a round costs at least the
+round below it. Once less is left of a budget than the last round used, no
+round can finish, and the rounds ended there. With a share kept back, the scout
+and the closing search then look for a design with that share. With nothing
+kept back (the stopped proof had already searched below the best design's
+cost, so no closing search is owed) the rounds ended with the rest of both
+limits unspent: 20% of the work limit on average in the grid cells below, and
+up to 46%.
+
+The round. In that second case one more round, the tail, now runs with all that
+is left, at the rounds' step count. It cannot be expected to finish, so its
+cutoff is chosen for the design it may meet. Write b for the last round's use
+of the short budget, R < b for what is left, g for the growth of a step, and x
+for the cutoff's distance above the last one, in steps. A round at x is
+predicted to use b g^x when it finds no design, so the tail is stopped after
+the share R / (b g^x) of that, which depends on x through x ln g alone: the
+distance is counted in units of 1 / ln g of a step. The tail's is 2 of them
+(`cover.CERTIFY_TAIL`, the reach): the exponent e_1 + 2 (e_1 - e_0) / ln(b / a)
+for rounds at e_0 and e_1 that used a and b, the cutoff at which the fitted
+exponential predicts e^2 times the last round's use
+(`columns._tail_exponent`). That is 0.91 of a step at g = 9, 0.80 at g = 12
+and 0.74 at g = 15. The round counts in `certify_rounds` and not in
+`certify_fitted`; stopped, it keeps a design it found, leaves the bound, and
+the result names the short budget. It does not run when its cutoff reaches the
+best design's gap target. A tail that finishes is handled as any round, though
+a tree that holds the optimum places at least the nodes of the round under it,
+more than is left: none of the tails below finished, at any reach.
+
+The reach. It is measured, and the first build had it at 1, from a model.
+Suppose (i) the optimum is equally likely at every distance above the last
+cutoff and (ii) a round that holds the optimum returns a design only by meeting
+the optimum, at a uniformly drawn share of its predicted use. The round then
+holds the optimum with chance proportional to x and meets it within R with
+chance R / (b g^x); the product is proportional to x g^(-x), largest at
+x = 1 / ln g. No source is cited for this: it is the construction above. The
+grid of the entry above with an eighteenth panel (six panels each of 60, 70
+and 80 markets, eleven work limits each, the proof stage and POPMUSIC cut to
+nothing, 198 cells) has 59 cells where the tail runs, and each was run at five
+reaches:
+
+| reach | 1 | 1.5 | 2 | 2.5 | 3 |
+|---|---|---|---|---|---|
+| cutoff in steps above the last (median) | 0.73 to 1.66 (1.12) | 1.10 to 2.50 (1.68) | 1.46 to 3.33 (2.25) | 1.83 to 4.16 (2.81) | 2.20 to 4.99 (3.37) |
+| cutoff above the optimum, of 59 | 42 | 53 | 59 | 59 | 59 |
+| design returned | 22 | 28 | 35 | 30 | 19 |
+| of those, the optimum | 18 | 21 | 22 | 12 | 5 |
+| panels with a design, of 12 | 6 | 7 | 9 | 8 | 6 |
+| mean gap over the 59 | 8.54% | 7.13% | 6.00% | 7.85% | 10.59% |
+
+Main's mean gap over the 59 is 14.14%. Every tail at every reach was stopped.
+Up to a reach of 2 the design returned was the same in each of the 26 cells
+where two reaches returned one; reaches of 2.5 and 3 returned a dearer design
+than the reach of 2 in 2 of 25 and 3 of 14 cells where both returned one.
+Against the reach of 1, the reach of 2 returned a design in 16 cells where 1
+did not and missed one in 3 where 1 did (on 9 panels and 2).
+
+Supposition (ii) is what fails. By the optimum's distance above the last
+cutoff, in units of 1 / ln g:
+
+| optimum above the last cutoff | cells | reach 1 | 1.5 | 2 | 2.5 | 3 |
+|---|---|---|---|---|---|---|
+| 0.00 to 0.34 | 19 | 11 | 11 | 12 | 11 | 9 |
+| 0.35 to 0.79 | 19 | 10 | 10 | 12 | 11 | 6 |
+| 0.80 to 1.86 | 21 | 1 | 7 | 11 | 8 | 4 |
+
+Where the optimum is near, the count does not fall as the cutoff rises to 2.5
+units, where the model has it falling by e for each unit; where it is far, the
+cutoff at a reach of 1 is below the optimum in 17 of the 21 cells. The reach
+of 2 loses nothing in the first two rows and returns the most in the third.
+Past 2.5 the count falls in every row. By the growth the tail read (1.8 to 3.9
+a step on these cells), the thirds of the cells returned 2, 2, 4, 6, 5 designs
+at the five reaches (growth 1.82 to 2.33), 12, 14, 14, 13, 9 (2.34 to 2.54)
+and 8, 12, 17, 11, 5 (2.55 to 3.92): the reach that returns the most is 2.5 in
+the lowest third and 2 in the highest, and 2 is within two designs of the most
+in each. A whole step above the last cutoff, at any growth, returned a design
+in 22 cells, the count of the reach of 1.
+
+The find side (the fourth item of the plan this entry closes): when, inside a
+round whose cutoff is above the optimum, a design appears. A round was run
+from the solve's own state below a cutoff set 0.1% to 2% above a proved
+optimum (a step is 1%), and the node at which each design was met recorded,
+to the batch of 1,024 nodes. On five 60-market panels (a sixth gave too few
+finished rounds), as multiples of the nodes of the round at the optimum's own
+cutoff, which finds nothing:
+
+| panel | growth a step below the optimum | round at +1 step | at +2 steps | first design at +0.1 step | at +1 step | at +2 steps | optimum at +2 steps |
+|---|---|---|---|---|---|---|---|
+| AR(1), seed 0 | 1.84 | 1.41 | 1.76 | 0.69 | 0.54 | 0.46 | 1.46 |
+| AR(1), seed 1 | 1.70 | 1.49 | 2.03 | 0.89 | 0.89 | 1.33 | 1.78 to 2.03 |
+| AR(1), seed 2 | 1.90 | 1.27 | 1.82 | 0.40 | 0.62 | 1.19 | 1.23 |
+| random walk, seed 0 | 2.50 | 1.19 | 1.51 | 0.16 | 0.36 | 0.55 | 0.65 |
+| random walk, seed 1 | 2.23 | 1.18 | 1.54 | 0.32 | 0.48 | 0.64 | 0.80 |
+
+The round at the optimum's cutoff has 13,307, 2,304, 23,292, 31,403 and 6,385
+nodes on the five, so the batch is coarse on the second (0.44 of that round)
+and the fifth (0.16). At 0.1 of a step the first design is the optimum on all
+five; at one step it is a dearer design on two (AR(1), seeds 0 and 1), and
+at two steps on all five. A round one step above the optimum cost
+1.18 to 1.49 times the round at the optimum and two steps above 1.51 to 2.03
+times, where a step below the optimum multiplied the cost by 1.7 to 2.5: once
+a round holds the optimum, its cost rises slowly with its cutoff. From 0.1 of
+a step to two steps above, the node of the first design changed by 0.81, 1.24,
+1.78, 1.90 and 1.44 times a step, less than the tree's growth on every panel.
+As a share of the tree predicted at the cutoff with no design, the first
+design therefore came sooner at two steps than at 0.1 of a step on each: 65%
+to 14% at the most (AR(1), seed 0), 37% to 33% at the least (AR(1), seed 2).
+That is the mechanism of the tables above: a higher cutoff admits more
+designs, and the first is met after a smaller share of the tree.
+
+At 120 markets (random walk, seed 0, optimum 8.734493; a step multiplies the
+cost by 9 to 15 at this size) the same measurement reads differently. The round at the optimum's
+cutoff took 5,829,490 nodes and 9.68e10 visits. A quarter of a step above, the
+round took 1.28 times the visits and met the optimum, its first design, at
+node 3,298,304, 0.57 of that count. One step above, the round was stopped at
+its cap of 4e11 visits (4.1 times) after 24,875,811 nodes; it met its first
+design, 0.88% above the optimum, at node 22,329,344 (3.83 of that count) and
+the optimum at node 23,931,904 (4.11). From a quarter of a step to a whole
+step the first design moved back by 6.8, what a growth of 13 gives over three
+quarters of a step: on this panel the first design is met in proportion to the
+tree, which is supposition (ii). The reach of 2 is therefore measured at
+growths of 1.8 to 3.9 a step and carried over to 120 markets, where one panel
+does not show the mechanism that favours it and no tail was run. At the default limits the tail does not run on the 120-market
+panels (below).
+
+Why only with nothing kept back. The prototype of the entry above also ran the
+round in the scout's place, at a reach of 1. In the 31 grid cells with a kept
+share it replaced the scout in 28, bettered the gap in 2 and worsened it in 1
+(60 markets, random walk, seed 1, at a work limit of 66,410,218: 0.25% under
+the scout and closing search, 4.4% with the round). The scout stays. The
+comparison was not repeated at a reach of 2.
+
+Measured, built code at a reach of 2, on the 198 cells, against main at
+3de5bdfa6:
+
+| | cells | tail ran | design returned | gap better | gap worse | bound changed |
+|---|---|---|---|---|---|---|
+| nothing kept back | 167 | 59 | 35 | 35 | 0 | 0 |
+| share kept back | 31 | 0 | 0 | 0 | 0 | 0 |
+
+The 59 runs of the built code match the records of the reach of 2 above in
+status, design, bound, rounds and nodes; in 4 of them the tail's cutoff
+differs in the last place (the measurement doubled the first build's distance,
+the built code multiplies before it divides), and in one of the 4 the visits
+differ by 88 in 57 million. Main proves 102 of the 198 cells and leaves 65 of
+the 167 unproved; the tail runs in 59 of those. All 59 tails were stopped. In the 35 cells where one
+returned a design, on 9 of the 18 panels, the gap went from 14.7% on average
+(6.4% to 20.1%) to 0.96% (0.01% to 2.70%); in the other 24 it returned none
+and the gap stood. Over the 59 the mean gap is 14.14% on main and 6.00% with
+the tail; over all 198 cells, 5.51% and 3.08%. By size the tail ran in 8, 20
+and 31 cells at 60, 70 and 80 markets and returned a design in 1, 12 and 22.
+
+What it costs. The tail spends what the rounds left: where it ran, the certify
+stage used 1.27 times main's visits on average (1.11 to 1.86 times), and in 24
+of the 59 cells that work bought nothing. It never lowers a bound and never
+loses a design, since a stopped round changes neither.
+
+Where it does not run. At the default limits the four 120-market panels of the
+entry above keep a share back (the stopped proof or POPMUSIC had improved the
+start design on each), so the scout and the closing search run there and the
+tail does not; the AR(1) panels, rerun on the merged code, end at main's
+figures (7.213941 under 7.572776 and 5.530414 under 5.827584), and the second
+random-walk panel, rerun on this branch's first build, ends at main's
+(4.483938 under 4.739515, 195,770,703,273 certify visits). The grid's cells have nothing kept
+back because their proof stage and POPMUSIC were cut to nothing, which leaves
+the start design unimproved; a default run is in that case when both stages
+run and neither improves the design.
+
+POPMUSIC's budget (decided 2026-12-25: unchanged). The last item of the plan
+this entry closes was a time trade. On main at 686ebb52b, ten times POPMUSIC's
+limits lowered the design on the four 120-market panels by 0.45%, 0%, 2.59%
+and 0.05% (gaps of 2.30%, 5.57%, 4.74% and 5.10% to 1.86%, 5.57%, 2.21% and
+5.05%), with 370 s more on the panel where it paid most. The author's call is
+to leave the limits where they are. The first of those panels has since been
+proved by the sized round.
+
 
 ### Phase 5: power analysis
 

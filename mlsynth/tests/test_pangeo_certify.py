@@ -490,12 +490,15 @@ def test_the_round_after_a_fitted_round_is_fitted_from_it(monkeypatch):
 def test_no_round_is_sized_when_less_is_left_than_the_last_round_used(monkeypatch):
     """39 nodes left after rounds of 10 and 40: no round can finish, so none is sized to, and the result names the
     node budget. The third search is the one with all that is left (:func:`columns._tail_exponent`,
-    ``test_pangeo_certify_tail.py``), below a cutoff under the third whole step; stopped, it leaves the bound."""
+    ``test_pangeo_certify_tail.py``), below the cutoff that function gives, above the second whole step and on no
+    whole step; stopped, it leaves the bound."""
     pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (40,), _STOPPED + (39,)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 89)
     assert len(trees.calls) == 3 and out["rounds"] == 3 and out["nodes"] == 89 and out["search"] == "node_limit"
-    assert L * step ** 2 < Fraction(trees.calls[2]["best_up"]) < L * step ** 3 and trees.calls[2]["limit"] == 39
+    e = columns._tail_exponent([(1.0, (10, 0)), (2.0, (40, 0))], (39, None))
+    assert e > 2.0 and e != round(e) and trees.calls[2]["best_up"] == columns._up(_at(L, e))
+    assert trees.calls[2]["limit"] == 39
     assert out["unfit"] == "nodes" and out["fitted"] == 0 and out["lower"] == columns._down(L * step ** 2)
 
 

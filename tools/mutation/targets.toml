@@ -26701,7 +26701,7 @@ timeout = 900.0
   replace = "    if False:\n"
   models = "a growth below 1, infinite or not a number taken as a size for a round"
 
-# PANGEO certify rounds with a root bound at or below zero (issue 1357): the last round runs alone
+# PANGEO certify rounds: one round with all that is left when no round can finish (columns._tail_exponent)
 [[target]]
 name = "pangeo-certify-tail"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
@@ -26710,38 +26710,38 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "no-round-runs-with-what-is-left"
-  find = "        if left is not None and b > a > 0 and left < b:\n            return e1 + (e1 - e0) / math.log(b / a)\n    return None"
+  find = "        if left is not None and b > a > 0 and left < b:\n            return e1 + reach * (e1 - e0) / math.log(b / a)\n    return None"
   replace = "        if left is not None and b > a > 0 and left < b:\n            return None\n    return None"
   models = "the rounds ending with budget unspent and the start design returned: a 70-market arm at 16% where the optimum was one search away"
 
   [[target.mutant]]
   id = "the-tail-is-the-whole-step"
-  find = "            return e1 + (e1 - e0) / math.log(b / a)\n    return None"
+  find = "            return e1 + reach * (e1 - e0) / math.log(b / a)\n    return None"
   replace = "            return e1 + 1.0\n    return None"
   models = "the leftover spent a whole step up, where at a growth of 12 a step the search covers a twelfth of its tree"
 
   [[target.mutant]]
   id = "the-tail-rises-with-the-growth"
-  find = "            return e1 + (e1 - e0) / math.log(b / a)\n    return None"
-  replace = "            return e1 + (e1 - e0) * math.log(b / a)\n    return None"
+  find = "            return e1 + reach * (e1 - e0) / math.log(b / a)\n    return None"
+  replace = "            return e1 + reach * (e1 - e0) * math.log(b / a)\n    return None"
   models = "a tail placed further up the faster the tree grows, the reverse of where the leftover reaches"
 
   [[target.mutant]]
   id = "the-tail-ignores-the-span-between-the-rounds"
-  find = "            return e1 + (e1 - e0) / math.log(b / a)\n    return None"
-  replace = "            return e1 + 1.0 / math.log(b / a)\n    return None"
+  find = "            return e1 + reach * (e1 - e0) / math.log(b / a)\n    return None"
+  replace = "            return e1 + reach * 1.0 / math.log(b / a)\n    return None"
   models = "the growth of two rounds half a step apart read as the growth of a whole step"
 
   [[target.mutant]]
   id = "a-budget-with-as-much-left-as-the-last-round-is-short"
-  find = "        if left is not None and b > a > 0 and left < b:\n            return e1 + (e1 - e0) / math.log(b / a)"
-  replace = "        if left is not None and b > a > 0 and left <= b:\n            return e1 + (e1 - e0) / math.log(b / a)"
+  find = "        if left is not None and b > a > 0 and left < b:\n            return e1 + reach * (e1 - e0) / math.log(b / a)"
+  replace = "        if left is not None and b > a > 0 and left <= b:\n            return e1 + reach * (e1 - e0) / math.log(b / a)"
   models = "a tail read from a budget the rounds did not end on"
 
   [[target.mutant]]
   id = "a-budget-that-did-not-grow-places-the-tail"
-  find = "        if left is not None and b > a > 0 and left < b:\n            return e1 + (e1 - e0) / math.log(b / a)"
-  replace = "        if left is not None and b > 0 and a > 0 and b != a and left < b:\n            return e1 + (e1 - e0) / math.log(b / a)"
+  find = "        if left is not None and b > a > 0 and left < b:\n            return e1 + reach * (e1 - e0) / math.log(b / a)"
+  replace = "        if left is not None and b > 0 and a > 0 and b != a and left < b:\n            return e1 + reach * (e1 - e0) / math.log(b / a)"
   models = "a round that used less than the one before read as growth: the tail placed below the cutoff already proved"
 
   [[target.mutant]]
@@ -26816,6 +26816,43 @@ timeout = 900.0
   replace = "            if e is None:\n                unfit = None\n                tail = None if aside else _tail_exponent(hist, lefts)"
   models = "the rounds ended for want of a budget and the result does not say which"
 
+  [[target.mutant]]
+  id = "the-tail-sits-one-over-the-log-of-the-growth-above"
+  find = "            return e1 + reach * (e1 - e0) / math.log(b / a)\n    return None"
+  replace = "            return e1 + (e1 - e0) / math.log(b / a)\n    return None"
+  models = "the reach dropped: the cutoff of the model the measurement refuted, a design in 22 runs of 59 where a reach of 2 returned one in 35"
+
+  [[target.mutant]]
+  id = "the-reach-is-not-checked"
+  find = "    if isinstance(reach, bool) or not isinstance(reach, (int, float)) or not 0.0 < reach < math.inf:\n"
+  replace = "    if False:\n"
+  models = "a reach of 0 or of infinity taken as given: the last round run again, or a cutoff that is not a number"
+
+  [[target.mutant]]
+  id = "a-reach-of-zero-is-accepted"
+  find = "    if isinstance(reach, bool) or not isinstance(reach, (int, float)) or not 0.0 < reach < math.inf:\n"
+  replace = "    if isinstance(reach, bool) or not isinstance(reach, (int, float)) or not 0.0 <= reach < math.inf:\n"
+  models = "a tail at the cutoff the last round already proved: all that is left spent on a tree that finds nothing"
+
+  [[target.mutant]]
+  id = "an-infinite-reach-is-accepted"
+  find = "    if isinstance(reach, bool) or not isinstance(reach, (int, float)) or not 0.0 < reach < math.inf:\n"
+  replace = "    if isinstance(reach, bool) or not isinstance(reach, (int, float)) or not 0.0 < reach <= math.inf:\n"
+  models = "an infinite exponent passed on to the cutoff, which fails as an overflow far from the constant that caused it"
+
+  [[target.mutant]]
+  id = "a-boolean-reach-is-accepted"
+  find = "    if isinstance(reach, bool) or not isinstance(reach, (int, float)) or not 0.0 < reach < math.inf:\n"
+  replace = "    if not isinstance(reach, (int, float)) or not 0.0 < reach < math.inf:\n"
+  models = "True read as a reach of 1: a switch mistaken for a distance, and the refuted cutoff run without a word"
+
+  [[target.mutant]]
+  id = "the-reach-is-read-after-the-history"
+  find = "    reach = cover.CERTIFY_TAIL\n    if isinstance(reach, bool) or not isinstance(reach, (int, float)) or not 0.0 < reach < math.inf:\n        raise MlsynthConfigError(f\"cover.CERTIFY_TAIL must be finite and above 0; got {reach!r}.\")\n    if len(hist) < 2:\n        return None\n"
+  replace = "    if len(hist) < 2:\n        return None\n    reach = cover.CERTIFY_TAIL\n    if isinstance(reach, bool) or not isinstance(reach, (int, float)) or not 0.0 < reach < math.inf:\n        raise MlsynthConfigError(f\"cover.CERTIFY_TAIL must be finite and above 0; got {reach!r}.\")\n"
+  models = "a bad reach reported only by the runs that have two finished rounds, and passed over by every other"
+
+# PANGEO certify rounds with a root bound at or below zero (issue 1357): the last round runs alone
 [[target]]
 name = "pangeo-certify-last-round"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"
