@@ -9,6 +9,23 @@ now returns and the back-compat guarantee.
 ## [Unreleased]
 
 ### Added
+- `coordinates` and `distance_weight` on `PANGEOConfig`. `coordinates` names
+  each market's latitude and longitude columns (degrees); every pair then
+  reports `centroid_distance_km`, the straight-line distance between its
+  halves' centres, and `results.metadata` carries `distance_scale_km` and
+  `mean_centroid_distance_km`. A positive `distance_weight` adds to each
+  pair's cost that weight times the squared distance between the centres, in
+  units of the root mean square distance of the panel's markets from their
+  own centre: the variance a shock linear across the map adds to the gap
+  between the halves, up to a constant. The term is the covariate penalty on
+  the three coordinates of each market's point on the unit sphere
+  (`pangeo_helpers.distance`), so every solver takes it unchanged. At the
+  default weight of 0 the distances are reported and no design changes. In a
+  simulation on real market positions and real weekly temperature anomalies,
+  a weight of 0.1 to 0.3 times the plain design's mean pair cost lowered the
+  design's error by 3% to 6% where a regional shock was new or stronger in
+  the test or the pretest period was short, and cost up to 3% where there was
+  none (`docs/pangeo.rst`, "Distance between the halves").
 - `adjust_covariates` on `PANGEOConfig`: time-varying columns the treatment
   cannot move (realized weather). With `post_col`, their slopes are fitted on
   the pre-period rows with market and period effects

@@ -19870,14 +19870,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-coin-not-applied"
-  find = "        pairs = [_build_pair(_orient(p, coin), Y, unit_names, T0, cov,"
-  replace = "        pairs = [_build_pair(p, Y, unit_names, T0, cov,"
+  find = "        pairs = [_build_pair(_orient(p, coin), Y, unit_names, T0, inputs.covariates,"
+  replace = "        pairs = [_build_pair(p, Y, unit_names, T0, inputs.covariates,"
   models = "the coin recorded on the pair but the solver's orientation kept, so the flag and the labels disagree"
 
   [[target.mutant]]
   id = "the-coin-not-recorded"
-  find = "                             first_half_treated=bool(coin))"
-  replace = "                             first_half_treated=True)"
+  find = "                             first_half_treated=bool(coin), points=inputs.coordinates)"
+  replace = "                             first_half_treated=True, points=inputs.coordinates)"
   models = "the labels drawn but the pair's flag left at its default"
 
   [[target.mutant]]
@@ -27793,8 +27793,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-merge-ignores-covariate-weights"
-  find = "        cov_weights=_covariate_weights(inputs, covariate_weights))\n"
-  replace = "        cov_weights=None)\n"
+  find = "        cov=cov, cov_scales=cov_scales, cov_weights=cov_w)\n    cells, merged = {}, {}\n"
+  replace = "        cov=cov, cov_scales=cov_scales, cov_weights=None)\n    cells, merged = {}, {}\n"
   models = "the merge weighting every covariate 1 while the design uses covariate_weights"
 
   [[target.mutant]]
@@ -44970,3 +44970,224 @@ timeout = 600.0
   find = "                        pre_df, post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,"
   replace = "                        self.df[self.df[self.unitid].notna()], post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,"
   models = "the post-period rows handed over as pre-period ones"
+
+
+[[target]]
+name = "pangeo-distance-geometry"
+module-path = "mlsynth/utils/pangeo_helpers/distance.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_distance.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "degrees-are-read-as-radians"
+  find = "    lat = np.radians(np.asarray(latitude, dtype=float))"
+  replace = "    lat = np.asarray(latitude, dtype=float)"
+  models = "a latitude in degrees used as an angle in radians, which scatters the markets over the globe"
+
+  [[target.mutant]]
+  id = "latitude-and-longitude-trade-places"
+  find = "    c = np.cos(lat)\n    return np.column_stack([c * np.cos(lon), c * np.sin(lon), np.sin(lat)])"
+  replace = "    c = np.cos(lon)\n    return np.column_stack([c * np.cos(lat), c * np.sin(lat), np.sin(lon)])"
+  models = "the longitude read as the height above the equator, so east-west distance is measured as north-south"
+
+  [[target.mutant]]
+  id = "the-scale-is-measured-from-the-globes-centre"
+  find = "    s = float(np.sqrt(np.mean(np.sum((xyz - xyz.mean(axis=0)) ** 2, axis=1))))"
+  replace = "    s = float(np.sqrt(np.mean(np.sum(xyz ** 2, axis=1))))"
+  models = "the term's unit taken as the points' distance from the Earth's centre, which is 1 for every panel, in place of the panel's own spread"
+
+  [[target.mutant]]
+  id = "coincident-markets-divide-by-zero"
+  find = "    return s if s > 1e-12 else 1.0"
+  replace = "    return s"
+  models = "a panel whose markets share one position given a scale of 0, which divides the term by zero"
+
+  [[target.mutant]]
+  id = "the-term-is-weighed-at-one"
+  find = "    return xyz, np.full(3, distance_scale(xyz)), np.full(3, float(weight))"
+  replace = "    return xyz, np.full(3, distance_scale(xyz)), np.full(3, 1.0)"
+  models = "the distance term at weight 1 whatever weight was asked for"
+
+  [[target.mutant]]
+  id = "distance-in-units-of-the-earths-radius"
+  find = "    return xyz, np.full(3, distance_scale(xyz)), np.full(3, float(weight))"
+  replace = "    return xyz, np.ones(3), np.full(3, float(weight))"
+  models = "the term in units of the Earth's radius, so a weight means something different on a regional panel than on a national one"
+
+  [[target.mutant]]
+  id = "a-halfs-centre-ignores-its-weights"
+  find = "    return float(np.linalg.norm(_wavg(xyz, side_a, unit_weights) - _wavg(xyz, side_b, unit_weights)))"
+  replace = "    return float(np.linalg.norm(_wavg(xyz, side_a, None) - _wavg(xyz, side_b, None)))"
+  models = "a half's centre as the plain mean of its markets' points where the half's outcome is a weighted mean"
+
+
+[[target]]
+name = "pangeo-distance-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_distance.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-positive-weight-adds-no-term"
+  find = "    if inputs.coordinates is None or not inputs.distance_weight > 0.0:"
+  replace = "    if inputs.coordinates is None or inputs.distance_weight > 0.0:"
+  models = "the distance term left out at a positive weight, so the setting is accepted and reported and no design reads it"
+
+  [[target.mutant]]
+  id = "the-term-replaces-the-users-covariates"
+  find = "    return np.hstack([cov, points]), np.concatenate([scales, s_d]), np.concatenate([w, w_d])"
+  replace = "    return points, s_d, w_d"
+  models = "the cost reading the distance term alone when the user also balances covariates"
+
+  [[target.mutant]]
+  id = "small-strata-merge-without-the-term"
+  find = "    e_idx, _, _ = _windows(inputs.Y.shape[1], frac_E)\n    cov, cov_scales, cov_w = _cost_covariates(inputs, covariate_weights)"
+  replace = "    e_idx, _, _ = _windows(inputs.Y.shape[1], frac_E)\n    cov, cov_scales, cov_w = inputs.covariates, inputs.covariate_scales, _covariate_weights(inputs, covariate_weights)"
+  models = "a small stratum merged into its nearest by trajectory alone while the design that follows is priced with distance"
+
+  [[target.mutant]]
+  id = "the-design-is-priced-without-the-term"
+  find = "    # What the cost reads: the baseline covariates and, with coordinates, the distance term's three columns.\n    cov, cov_scales, cov_w = _cost_covariates(inputs, covariate_weights)"
+  replace = "    # What the cost reads: the baseline covariates and, with coordinates, the distance term's three columns.\n    cov, cov_scales, cov_w = inputs.covariates, inputs.covariate_scales, _covariate_weights(inputs, covariate_weights)"
+  models = "the main solve priced on trajectories and covariates only, with the weight stored and reported"
+
+  [[target.mutant]]
+  id = "the-pairs-distance-is-on-the-unit-sphere"
+  find = "        centroid_distance_km = _distance.EARTH_RADIUS_KM * _distance.centroid_distance("
+  replace = "        centroid_distance_km = 1.0 * _distance.centroid_distance("
+  models = "a distance on the unit sphere reported under a name in kilometres"
+
+  [[target.mutant]]
+  id = "the-pairs-distance-is-between-unweighted-centres"
+  find = "            points, side_a, side_b, unit_weights)"
+  replace = "            points, side_a, side_b, None)"
+  models = "a pair's reported distance between plain centres while the design priced weighted ones"
+
+  [[target.mutant]]
+  id = "the-coordinates-are-reported-as-covariates"
+  find = "        pairs = [_build_pair(_orient(p, coin), Y, unit_names, T0, inputs.covariates,\n                             inputs.covariate_scales, cov_names,"
+  replace = "        pairs = [_build_pair(_orient(p, coin), Y, unit_names, T0, cov,\n                             cov_scales, cov_names,"
+  models = "the term's three columns handed to the pair report, so the standardized differences are read off the wrong columns"
+
+  [[target.mutant]]
+  id = "a-panel-without-covariates-lists-some"
+  find = "        \"covariates\": list(cov_names) if inputs.covariates is not None else None,"
+  replace = "        \"covariates\": list(cov_names) if cov is not None else None,"
+  models = "metadata naming an empty covariate list for a panel that has coordinates and no covariates"
+
+  [[target.mutant]]
+  id = "the-scale-is-reported-on-the-unit-sphere"
+  find = "        \"distance_scale_km\": (_distance.EARTH_RADIUS_KM * _distance.distance_scale(inputs.coordinates)"
+  replace = "        \"distance_scale_km\": (1.0 * _distance.distance_scale(inputs.coordinates)"
+  models = "the term's unit reported in radii of the Earth under a name in kilometres"
+
+  [[target.mutant]]
+  id = "the-largest-distance-is-reported-as-the-mean"
+  find = "        \"mean_centroid_distance_km\": (float(np.mean([p.centroid_distance_km for d in arm_designs.values()"
+  replace = "        \"mean_centroid_distance_km\": (float(np.max([p.centroid_distance_km for d in arm_designs.values()"
+  models = "the design's farthest pair reported as its mean distance"
+
+  [[target.mutant]]
+  id = "the-weight-is-reported-without-coordinates"
+  find = "        \"distance_weight\": float(inputs.distance_weight) if located else None,"
+  replace = "        \"distance_weight\": float(inputs.distance_weight),"
+  models = "a weight of 0 reported for a panel with no positions, which reads as a term that was asked for and switched off"
+
+
+[[target]]
+name = "pangeo-distance-setup"
+module-path = "mlsynth/utils/pangeo_helpers/setup.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_distance.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-latitude-past-the-pole-is-accepted"
+  find = "    if (np.abs(lat) > 90.0).any() or (np.abs(lon) > 180.0).any():"
+  replace = "    if (np.abs(lon) > 180.0).any():"
+  models = "a latitude of 91 degrees read as a point, the sign of columns given in the wrong order or in the wrong unit"
+
+  [[target.mutant]]
+  id = "a-longitude-past-the-date-line-is-accepted"
+  find = "    if (np.abs(lat) > 90.0).any() or (np.abs(lon) > 180.0).any():"
+  replace = "    if (np.abs(lat) > 90.0).any():"
+  models = "a longitude of 181 degrees wrapped around the globe without a word"
+
+  [[target.mutant]]
+  id = "a-market-that-moves-is-read-at-its-first-row"
+  find = "    moved = [col for col in names if per_unit[col].nunique().max() > 1]"
+  replace = "    moved = [col for col in names if per_unit[col].nunique().max() > 10 ** 9]"
+  models = "a position that changes within a market over time taken at its first row"
+
+  [[target.mutant]]
+  id = "the-first-column-is-read-as-the-longitude"
+  find = "    lat, lon = where[:, 0], where[:, 1]"
+  replace = "    lon, lat = where[:, 0], where[:, 1]"
+  models = "the two columns read in the opposite order to the one the setting states"
+
+  [[target.mutant]]
+  id = "one-finite-position-excuses-the-rest"
+  find = "    if not np.isfinite(values).all():"
+  replace = "    if not np.isfinite(values).any():"
+  models = "a missing latitude passed on as a point at nan"
+
+  [[target.mutant]]
+  id = "a-weight-without-positions-is-ignored"
+  find = "    if coordinates is None and distance_weight != 0.0:"
+  replace = "    if coordinates is None and distance_weight < 0.0:"
+  models = "a distance weight given with no coordinates accepted and dropped, so the caller believes a term is priced"
+
+  [[target.mutant]]
+  id = "the-positions-are-not-kept"
+  find = "        coordinates=points, coordinate_names=[] if coordinates is None else list(coordinates),"
+  replace = "        coordinates=None, coordinate_names=[] if coordinates is None else list(coordinates),"
+  models = "the positions read and checked and then left off the inputs, so no distance is priced or reported"
+
+  [[target.mutant]]
+  id = "a-non-numeric-position-is-coerced"
+  find = "        if not pd.api.types.is_numeric_dtype(df[col]) or pd.api.types.is_bool_dtype(df[col]):"
+  replace = "        if pd.api.types.is_bool_dtype(df[col]):"
+  models = "a text column of positions reaching the float conversion, which raises a bare numpy error in place of the named refusal"
+
+
+[[target]]
+name = "pangeo-distance-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_distance.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "one-column-named-twice-is-accepted"
+  find = "        if self.coordinates is not None and self.coordinates[0] == self.coordinates[1]:"
+  replace = "        if self.coordinates is not None and self.coordinates[0] != self.coordinates[0]:"
+  models = "the latitude column given as the longitude too, accepted at construction"
+
+  [[target.mutant]]
+  id = "a-weight-without-coordinates-passes-the-config"
+  find = "        if self.distance_weight != 0.0 and self.coordinates is None:"
+  replace = "        if self.distance_weight < 0.0 and self.coordinates is None:"
+  models = "distance_weight set on a config with no coordinates, accepted at construction and refused or ignored later"
+
+  [[target.mutant]]
+  id = "the-term-is-on-by-default"
+  find = "        default=0.0, ge=0.0, strict=True, allow_inf_nan=False,"
+  replace = "        default=1.0, ge=0.0, strict=True, allow_inf_nan=False,"
+  models = "a default weight of 1, which changes every design given coordinates and refuses every config without them"
+
+
+[[target]]
+name = "pangeo-distance-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_distance.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-weight-stops-at-the-config"
+  find = "                distance_weight=self.config.distance_weight,"
+  replace = "                distance_weight=0.0,"
+  models = "distance_weight validated by the config and never handed to the design"
+
+  [[target.mutant]]
+  id = "the-coordinates-stop-at-the-config"
+  find = "                coordinates=self.config.coordinates,"
+  replace = "                coordinates=None,"
+  models = "coordinates validated by the config and never read, so no distance is reported"

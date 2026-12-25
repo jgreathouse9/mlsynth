@@ -1829,6 +1829,195 @@ validity (below).
        for p in design.pairs:
            print(p.treatment, p.control, p.parallelism_r2, p.covariate_smd)
 
+Distance between the halves
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A shock that varies over the map (a week of bad weather, a regional price
+change) moves markets that are near each other together. A pair whose halves
+sit in different regions carries the difference between the regions into its
+gap, and the pretest period may not show it: the shock can arrive during the
+test. The supergeo design lists "distance between geos" among the matching
+variables its program can take (Chen et al. 2023, section 5, p. 19). Given
+each market's position, PANGEO reports the distance between the halves of
+every pair and, when asked, charges for it.
+
+``coordinates=[latitude column, longitude column]`` names two columns in
+degrees, each constant within a market. Write :math:`\mathbf u_i` for the
+point of the unit sphere at latitude :math:`\phi_i` and longitude
+:math:`\lambda_i`,
+
+.. math::
+
+   \mathbf u_i = (\cos\phi_i\cos\lambda_i,\; \cos\phi_i\sin\lambda_i,\;
+     \sin\phi_i),
+
+and :math:`\bar{\mathbf u}_{A_p}` for the mean of the points of half
+:math:`A_p`, weighted as the half's outcome is. A positive
+``distance_weight`` :math:`\omega^{\mathrm{d}}` appends to :eq:`score`
+
+.. math::
+   :label: distpen
+
+   c(p) \;\longmapsto\; c(p) \;+\; \omega^{\mathrm{d}}\,
+     \frac{\lVert \bar{\mathbf u}_{A_p}-\bar{\mathbf u}_{B_p}\rVert^2}
+          {s_{\mathrm{d}}^2},
+   \qquad
+   s_{\mathrm{d}}^2 = \frac1N\sum_i \lVert \mathbf u_i-\bar{\mathbf u}\rVert^2,
+
+the squared straight-line distance between the halves' centres, in units of
+:math:`s_{\mathrm{d}}`, the root mean square distance of the panel's markets
+from their own centre. Between two markets the straight line is the chord
+:math:`2\sin(\theta/2)` of the great-circle angle :math:`\theta`: 0.4% short
+of the arc at 2,000 km and 1.6% short at 4,000 km.
+
+The term is a variance. Suppose each period's outcomes carry a shock that is
+linear across the region, :math:`\eta_t(\mathbf u) = a_t + \mathbf g_t^\top
+\mathbf u`, with a random gradient :math:`\mathbf g_t` of mean zero and
+covariance :math:`\sigma_g^2\mathbf I`. A weighted mean of a linear function
+is the function at the weighted centre, so the shock moves the gap between
+the halves by :math:`\mathbf g_t^\top(\bar{\mathbf u}_{A_p}-\bar{\mathbf
+u}_{B_p})`, with variance :math:`\sigma_g^2\lVert\bar{\mathbf u}_{A_p}-
+\bar{\mathbf u}_{B_p}\rVert^2`; the level :math:`a_t` cancels. Summed over the
+:math:`|\mathcal E|` periods of :eq:`score`, that is :eq:`distpen` with
+:math:`\omega^{\mathrm{d}} = |\mathcal E|\,\sigma_g^2 s_{\mathrm{d}}^2`. A
+linear shock is the leading term of any shock that is smooth at the scale of
+the distances between halves. A shock whose correlation dies out within that
+distance adds a variance that stops growing, and the square then charges far
+halves more than they cost.
+
+:eq:`distpen` is :eq:`covpen` on the three coordinates of :math:`\mathbf u`
+with one scale :math:`s_{\mathrm{d}}` and one weight, so
+``distance_weight`` is on the scale of ``covariate_weights``, every solver
+that takes covariates takes the term unchanged, and a design with it is
+scored as a design with covariates is (pairs under
+``objective="supergeo_total"`` then go to the matcher, not the sorted closed
+form). The coordinates are not covariates of the result:
+``SupergeoPair.covariate_smd`` lists the user's covariates only. A distance
+that is not between points (driving time, a table of costs between markets)
+is not a squared difference of means and does not enter this way.
+
+At ``distance_weight=0``, the default, the design is unchanged and the
+distances are reported: ``SupergeoPair.centroid_distance_km`` for each pair
+(the chord between the halves' centres times the Earth's mean radius,
+6,371.0088 km), and ``distance_scale_km`` and ``mean_centroid_distance_km``
+in ``results.metadata``. ``distance_weight`` is read only with
+``coordinates``.
+
+The term pulls a pair's halves together. ``separate_halves`` (below) keeps
+bordering markets out of opposite halves, because near markets also share
+customers and a treated market's spend reaches its neighbour. The two hold
+together: the border rule decides which splits are admitted and the term
+prices the ones that are.
+
+The weight is a prior on shocks the pretest period does not show, and no
+value is best on every panel. In a simulation with a known answer, 40
+markets were drawn from the 206 media markets of the contiguous United States at
+their real positions, with outcomes :math:`y_{it} = 100 + \alpha_i +
+\lambda_i f_t + \gamma_t W_{it} + \varepsilon_{it}`: a common factor
+:math:`f_t` (AR(1), coefficient 0.8) with loadings :math:`\lambda_i \sim
+N(1, 0.5^2)` drawn without regard to position, unit noise, and
+:math:`W_{it}` the market's real weekly temperature anomaly (scaled to unit
+variance) from a random week of 2000 to 2026, entering with coefficient
+:math:`\gamma_t` (1 where the shock is present, 0 where it is absent).
+Nothing is treated. Each design is scored by the root mean square, over
+panels and coin flips, of its statistic: the mean over pairs of the
+treated-minus-control gap's change from the pretest period to the 8 weeks
+after it, whose expectation is 0. The weight is :math:`k` times the mean cost
+of a pair in the design without the term, and the table gives the root mean
+square relative to that design (300 panels a row, standard errors at most
+0.017; below 1 is better):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 10 10 10 10 10
+
+   * - Regional shock
+     - k = 0.03
+     - 0.1
+     - 0.3
+     - 1
+     - 3
+   * - none (52 pretest weeks)
+     - 1.00
+     - 1.01
+     - 1.03
+     - 1.11
+     - 1.20
+   * - the same before and during the test
+     - 0.99
+     - 0.99
+     - 1.01
+     - 1.04
+     - 1.10
+   * - only during the test
+     - 0.98
+     - 0.96
+     - 0.94
+     - 0.96
+     - 1.02
+   * - the same, 12 pretest weeks
+     - 0.99
+     - 0.97
+     - 0.97
+     - 0.96
+     - 0.95
+   * - twice as strong during the test
+     - 0.97
+     - 0.96
+     - 0.95
+     - 0.95
+     - 0.97
+
+With no regional shock the term costs precision (1% at :math:`k = 0.1`, 11%
+at :math:`k = 1`): it gives up trajectory fit for nothing. Where the pretest
+period already shows the shock, the trajectory cost has matched on it; the
+term adds nothing at a light weight and costs at a heavy one. Where the
+shock is new or stronger in the test, or the pretest period is short, it
+lowers the error by 3% to 6% at :math:`k` between 0.1 and 1. With halves of
+up to two markets (24 markets, 150 panels, standard errors near 0.03) the
+same rows read 1.00, 0.96, 0.92, 1.03 and 0.95 at :math:`k = 0.3`, and 1.00,
+0.93, 0.89, 0.98 and 0.89 at :math:`k = 3`. At :math:`k` between 0.1 and 0.3
+the largest loss in these runs was 3%, for pairs with no regional shock.
+Charging the distance to the first power or its square root in place of the
+square gave the same best error over these weights, to within the standard
+errors.
+
+.. code-block:: python
+
+   import numpy as np
+   from mlsynth import PANGEO
+   from mlsynth.utils.pangeo_helpers import make_seasonal_sales_panel
+
+   df = make_seasonal_sales_panel(units_per_arm=16, arms=("A",), T=60, seed=0)
+   rng = np.random.default_rng(0)
+   place = {u: (rng.uniform(30, 47), rng.uniform(-120, -75))
+            for u in sorted(df["unit"].unique())}
+   df["lat"] = df["unit"].map(lambda u: place[u][0])
+   df["lon"] = df["unit"].map(lambda u: place[u][1])
+
+   base = {"df": df, "outcome": "sales", "arm": "arm", "unitid": "unit",
+           "time": "time", "max_supergeo_size": 1,
+           "coordinates": ["lat", "lon"], "compute_power": False,
+           "display_graphs": False}
+
+   plain = PANGEO(base).fit()          # distances reported, design unchanged
+   design = plain.arm_designs["A"]
+   per_pair = design.total_gap_variance / len(design.pairs)
+
+   for k in (0.0, 0.3, 1.0, 3.0):
+       res = PANGEO({**base, "distance_weight": k * per_pair}).fit()
+       pairs = res.arm_designs["A"].pairs
+       print(f"k={k:<4} trajectory cost {sum(p.gap_variance for p in pairs):8.1f}   "
+             f"mean distance between halves "
+             f"{res.metadata['mean_centroid_distance_km']:6.0f} km")
+
+.. code-block:: text
+
+   k=0.0  trajectory cost    368.2   mean distance between halves   1730 km
+   k=0.3  trajectory cost    381.0   mean distance between halves   1577 km
+   k=1.0  trajectory cost    713.2   mean distance between halves    956 km
+   k=3.0  trajectory cost    925.0   mean distance between halves    688 km
+
 Power and the minimum detectable effect
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

@@ -655,6 +655,26 @@ class PANGEOConfig(BaseModel):
         default=True,
         description="Standardize each covariate by its cross-unit std before "
                     "the SMD^2 imbalance (puts covariates on a common scale).")
+    coordinates: Optional[List[str]] = Field(
+        default=None, min_length=2, max_length=2,
+        description="The latitude column and the longitude column, in that order and in degrees, each constant "
+                    "within a unit. Each pair then reports centroid_distance_km, the straight-line distance "
+                    "between its halves' centres (each the mean of its markets' points on the globe, weighted as "
+                    "the half's outcome is), and metadata carries distance_scale_km and "
+                    "mean_centroid_distance_km. The design is unchanged unless distance_weight is positive.")
+    distance_weight: float = Field(
+        default=0.0, ge=0.0, strict=True, allow_inf_nan=False,
+        description="The weight of the distance term: a pair's cost gains distance_weight * (d / s_d)^2, d its "
+                    "centroid_distance_km and s_d the root mean square distance of the panel's markets from their "
+                    "own centre (distance_scale_km). That is the variance a shock linear across the map adds to "
+                    "the gap between the halves, up to a constant, so the term prefers halves that share "
+                    "regional shocks. It is on the scale of covariate_weights, in the cost's own units; a "
+                    "starting point measured on simulated panels is 0.1 to 0.3 times the mean cost of a pair in "
+                    "the design without the term (docs, 'Distance between the halves'). At 0 (default) the "
+                    "distances are reported and the design is unchanged. "
+                    "Near halves also share customers; separate_halves keeps bordering markets out of opposite "
+                    "halves and holds beside the term. The term is the covariate penalty on three columns, so "
+                    "designs with it are scored as designs with covariates are. Read only with coordinates.")
     compute_power: bool = Field(
         default=True,
         description="Attach a program- and arm-level MDE / power analysis to "
@@ -832,6 +852,21 @@ class PANGEOConfig(BaseModel):
         if self.power_budget is not None and not self.compute_power:
             raise ValueError("power_budget needs compute_power=True: it states the power analysis's MDEs as returns "
                              "on spend.")
+        return self
+
+    @model_validator(mode="after")
+    def _coordinates_are_two_columns(self) -> "PANGEOConfig":
+        """A latitude and a longitude are two columns; the same one twice is a slip."""
+        if self.coordinates is not None and self.coordinates[0] == self.coordinates[1]:
+            raise ValueError("coordinates names two different columns, the latitude then the longitude.")
+        return self
+
+    @model_validator(mode="after")
+    def _distance_weight_needs_coordinates(self) -> "PANGEOConfig":
+        """The term is a function of the markets' positions; a weight set without them would be read by nothing."""
+        if self.distance_weight != 0.0 and self.coordinates is None:
+            raise ValueError("distance_weight is read only with coordinates; pass coordinates=[latitude column, "
+                             "longitude column] or leave distance_weight at 0.")
         return self
 
     @model_validator(mode="after")
