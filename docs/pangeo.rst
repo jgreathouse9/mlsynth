@@ -2462,6 +2462,30 @@ pairs, where each pair's coin separates them half the time; the setting
 removes the borders that the pairing itself puts between treatment and
 control.
 
+``separate_threshold`` sets which entries of ``adjacency`` count. The rule
+above is its default, 0: every positive entry is a border. With a threshold
+:math:`\tau \ge 0` the design satisfies
+
+.. math::
+
+   \ell_{ij} \le \tau \quad \text{for every } i \in A_g,\ j \in B_g
+   \text{ and every group } g,
+
+so two markets are kept apart when their entry is above :math:`\tau`, and an
+entry equal to it is not. The use is a table of commuting or shopping flows
+in place of border lengths: for each two markets, the workers who live in one
+and work in the other, summed over both directions so that the table is
+symmetric. Such a table has a positive entry for almost every two markets,
+and at 0 no design keeps them all apart. The threshold, in the table's
+units, names the flows large enough to carry a campaign across.
+``border_share`` reads every entry whatever the threshold, so with
+:math:`\tau > 0` ``across_halves`` is the share of the flow, each entry at
+most :math:`\tau`, left between the halves of a pair.
+``results.metadata["separate_threshold"]`` records the threshold and
+``results.metadata["separated_pairs"]`` the number of market pairs it keeps
+apart; a count of 0 means the threshold is at or above every entry between
+the panel's markets, and the design is the one without the setting.
+
 The design is the cheapest one under the constraint. Each group is split only
 where no border crosses between its halves, and its cost is the cheapest such
 split's. A group whose every split crosses a border (two neighbours as a pair,
