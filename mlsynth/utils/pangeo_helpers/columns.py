@@ -3119,6 +3119,48 @@ def _last_exponent(hist: Sequence[Tuple[float, Tuple[int, int]]], lefts: Tuple[i
     return fit if ends and fit > target + 1e-9 else None
 
 
+def _tail_exponent(hist: Sequence[Tuple[float, Tuple[int, int]]],
+                   lefts: Tuple[int, Optional[int]]) -> Optional[float]:
+    """The exponent of the one round run with all that is left when no round can finish, or None when one can.
+
+    ``hist`` and ``lefts`` are :func:`_fit_exponent`'s (the finished rounds, and what is left of the node and work
+    budgets). A round restarts the tree, so it costs at least the round below it: once less is left of a budget
+    than the last round used of it, no round finishes, and :func:`_fit_exponent` ends the rounds with that budget
+    unspent. What is left still pays for a search that looks for a design, and the result is the cutoff it takes.
+    It is read from the first budget (the nodes, then the visits) that has a limit, grew over the last two rounds,
+    from :math:`a` at :math:`e_0` to :math:`b` at :math:`e_1`, and has less than :math:`b` left:
+
+    .. math:: e_1 + \\frac{e_1 - e_0}{\\ln(b / a)},
+
+    the exponent at which that budget's predicted use is :math:`e` times its last, :math:`1 / \\ln g` of a step
+    above the last round at a growth of :math:`g` a step. That budget is the one :func:`_fit_exponent` names when
+    it ends the rounds. The result is None with fewer than two rounds, and when no budget is short in this way.
+
+    The cutoff is the maximiser of a model, under two suppositions, neither of them a theorem. Write
+    :math:`R < b` for what is left and :math:`x` for the round's distance above the last cutoff, in steps, so
+    that :math:`b\\,g^x` is the use predicted there when no design is found. Suppose (i) the optimum is equally
+    likely at every distance above the last cutoff, over the few steps in question, and (ii) a round whose cutoff
+    is above the optimum meets it after a share of that predicted use that is uniform on (0, 1). The round then
+    holds the optimum with chance proportional to :math:`x` and, holding it, meets it within :math:`R` with
+    chance :math:`R / (b\\,g^x)`, which is below one since :math:`R < b`. It finds the optimum with chance
+    proportional to :math:`x\\,g^{-x}`, whose derivative :math:`(1 - x \\ln g)\\,g^{-x}` is positive below
+    :math:`x = 1 / \\ln g` and negative above it. The whole step, :math:`x = 1`, is the maximiser only at
+    :math:`g = e`; at the growths measured, 9 to 15 a step at 120 markets, the maximiser is 0.37 to 0.46 of a step.
+
+    A design the round returns is under its cutoff, so it lies within :math:`1 / \\ln g` of a step of the cutoff
+    last proved (0.40% of the bound at :math:`g = 12` and a step of 1%). The round is not expected to finish,
+    whatever it finds: a tree that holds the optimum excludes every design below the optimum, so it places at
+    least the nodes of the round under it, and that is more than is left. The tree's counts are not exactly
+    monotone in the cutoff, so :func:`_certify` treats a tail that does finish as any other round."""
+    if len(hist) < 2:
+        return None
+    (e0, used0), (e1, used1) = hist[-2:]
+    for a, b, left in zip(used0, used1, lefts):
+        if left is not None and b > a > 0 and left < b:
+            return e1 + (e1 - e0) / math.log(b / a)
+    return None
+
+
 def _predicted(hist: Sequence[Tuple[float, Tuple[int, int]]], e: float) -> str:
     """The nodes and visits a round at the exponent ``e`` is predicted to use, as the end of a log line: each count
     that grew over the last two rounds, by :func:`_fit_exponent`'s exponential through them (capped at
@@ -3147,8 +3189,19 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     budgets; otherwise the round searches below the fitted cutoff between the last one proved and that step
     (:func:`_fit_exponent`), or, when the fitted cutoff lies below the first whole step above the last one proved,
     takes that step if it fits; and, when no cutoff fits the share of what is left, tries that step all the same.
-    The whole steps go on from the cutoff proved, and when less is left of a budget than the last round used, the
-    rounds end with budget left.
+    The whole steps go on from the cutoff proved, and when less is left of a budget than the last round used, no
+    round is sized: a round restarts the tree, so none can finish.
+
+    One more round then runs with all that is left of both limits, the tail, when nothing is kept back (below). It
+    is there for a design: it searches below the cutoff at which the two rounds before predict :math:`e` times the
+    last round's use, :math:`1 / \\ln g` of a step above it at a growth of :math:`g` a step
+    (:func:`_tail_exponent`, which gives the model that cutoff maximises). It is counted with the rounds and not
+    with the fitted ones, and ``unfit`` names the budget. Stopped, as it is expected to be, it keeps any design it
+    found and leaves the bound; a tail that finishes is a round like the others. It does not run when its cutoff
+    reaches the incumbent's target, and with a share kept back the scout and the closing search look for the
+    design in its place: the rounds then end with what is left of their budget unspent. Measured on 17 arms of 60,
+    70 and 80 markets at 11 work limits each (187 runs): with a share kept back, a tail in place of the scout bettered
+    the gap in 2 runs of 28 and worsened it in 1, so the scout stays.
 
     A whole step that fits is not run when no round is predicted to follow it (:func:`_last_exponent`): neither the
     next whole step or the incumbent's round, which the step would leave too little for, nor a fitted cutoff above
@@ -3209,17 +3262,17 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
     bound on every design, rounded down; the root bound when no round finished), ``cutoff`` (the highest cutoff a
     finished round proved, or the root bound), ``rounds``, ``fitted`` (the rounds run below a fitted cutoff),
     ``unfit`` (``"nodes"`` or ``"work"`` when the rounds ended because no further one was predicted to fit what was
-    left of that budget, else None), ``scout`` (``"off"`` when none ran, else ``"none"``, ``"better"`` or
-    ``"proved"``, which it is when the scout finished, whether or not that proves the design), ``closing`` (the
-    closing search: ``"off"`` when none ran, else ``"none"``, ``"better"`` or ``"proved"``), ``nodes`` and ``work``
-    (the group visits), the scout's and the closing search's included, ``kept`` (the last search's groups),
-    ``stage="certify"`` and ``seconds``.
+    left of that budget, a stopped tail included, else None), ``scout`` (``"off"`` when none ran, else ``"none"``,
+    ``"better"`` or ``"proved"``, which it is when the scout finished, whether or not that proves the design),
+    ``closing`` (the closing search: ``"off"`` when none ran, else ``"none"``, ``"better"`` or ``"proved"``),
+    ``nodes`` and ``work`` (the group visits), the scout's and the closing search's included, ``kept`` (the last
+    search's groups), ``stage="certify"`` and ``seconds``.
 
     ``log`` (None for silence, CLAUDE.md invariant 10) is a callable in ``logger.info``'s form. Given one, every
     search writes a line when it starts (the round, the scout or the closing search; its cutoff and how it was
-    chosen: a whole step, a cutoff fitted or sized to the budgets, the incumbent's; its limits; and the nodes and
-    visits the two rounds before predict, :func:`_predicted`) and a line when it ends (status, nodes, visits,
-    seconds, the groups its cutoff kept and the design it found).
+    chosen: a whole step, a cutoff fitted or sized to the budgets, all that is left, the incumbent's; its limits;
+    and the nodes and visits the two rounds before predict, :func:`_predicted`) and a line when it ends (status,
+    nodes, visits, seconds, the groups its cutoff kept and the design it found).
 
     With ``cut`` (a :class:`.oddset.CutRoot` whose scope holds every design below ``z_up``), L is the cut bound: the
     rounds' cutoffs, the closed form T <= L and the bound a round starts from are the cut LP's, each round keeps the
@@ -3285,6 +3338,7 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
         status = "proved"                   # the closed form: the root bound closes the gap, and no round runs
     while status == "node_limit" and left > aside and (wleft is None or wleft > waside):
         e = target = float(i)
+        tail = None
         lefts = (left - aside, None if wleft is None else wleft - waside)     # what the rounds below T may use
         if L <= 0:
             U = T                           # the closed form: with L <= 0 the last round runs alone
@@ -3330,7 +3384,11 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
                     break
             if e is None:
                 unfit = binding
-                break
+                tail = None if aside else _tail_exponent(hist, lefts)
+                if tail is None or L * Fraction(float(step) ** tail) >= T:
+                    break                   # a share is kept back for the design, or the tail would be the last round
+                e = target = tail           # no round can finish: one more looks for a design with all that is left
+                U = L * Fraction(float(step) ** tail)
             if e < target and i <= round(e) and abs(e - round(e)) < 1e-9:
                 e = target = float(round(e))    # a fitted cutoff on a whole step is that step, formed exactly
                 U = L * step ** round(e)
@@ -3340,7 +3398,8 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
         last = U >= T
         if last:
             U = best_up
-        how = ("the incumbent's cutoff" if last else "whole step %d" % round(e) if e == target
+        how = ("the incumbent's cutoff" if last else "all that is left, step %.3f" % e if tail is not None
+               else "whole step %d" % round(e) if e == target
                else "%s to the budgets, step %.3f" % ("sized" if target == math.inf else "fitted", e))
         room = (left, wleft) if last else lefts
         since = begun("round %d" % (rounds + 1), min(U, T), how, *room, _predicted(hist, e))
@@ -3356,6 +3415,7 @@ def _certify(pool: ColumnPool, root: RootLP, k: int, Q: int, z_up: Fraction, row
         best_rows, best_up = design(res)
         if res.status != "proved":
             break
+        unfit = None                        # a tail that finished is a round like the others
         if res.rows.size or last:
             status = "proved"
             lower = min(Fraction(float(res.lower)), best_up)

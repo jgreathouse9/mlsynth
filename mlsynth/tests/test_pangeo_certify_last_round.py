@@ -455,15 +455,15 @@ def test_a_sized_cutoff_on_a_whole_step_is_that_step_exactly(monkeypatch):
     """Rounds of 256 and 320 nodes grow by 1.25 a step. With a share of 0.8 and 625 left the third step (400) is
     within the share (500), the fourth (500) is past the 225 it leaves, and the share of that (180) holds no
     round. The share is predicted at the fourth step exactly, which is formed as the exact power and not counted
-    as fitted."""
+    as fitted. The search with the 125 left (:func:`columns._tail_exponent`) is stopped."""
     pool, k, root, rows, z_up, Q, L, step = _scripted(monkeypatch.setattr)
     monkeypatch.setattr(cover, "CERTIFY_FIT", 0.8)
     hist = [(1.0, (256, 0)), (2.0, (320, 0))]
     e = columns._last_exponent(hist, (625, None), 3.0)
     assert abs(e - 4.0) < 1e-9
-    trees = _Trees(monkeypatch.setattr, script=[_DONE + (256,), _DONE + (320,), _DONE + (500,)])
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (256,), _DONE + (320,), _DONE + (500,), _STOP + (125,)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 1201)
-    assert len(trees.calls) == 3
+    assert len(trees.calls) == 4 and trees.calls[3]["limit"] == 125
     assert trees.calls[2]["best_up"] == columns._up(L * step ** 4) and trees.calls[2]["limit"] == 625
     assert out["fitted"] == 0 and out["lower"] == columns._down(L * step ** 4) and out["unfit"] == "nodes"
 
@@ -716,8 +716,12 @@ def test_property_on_a_tree_of_constant_growth_a_sized_round_finishes_above_the_
     each round exactly. A round sized to the budget (a cutoff off the whole steps whose own whole step did not run
     before it) finishes; it is above that step by at most ln(1 + share) / ln(ratio) of a step; no round finishes
     after it; the rounds prove at least the whole steps the fixed schedule finishes and less than one more; and
-    they stay in the budget."""
+    they stay in the budget. The search with all that is left (:func:`columns._tail_exponent`), the last call
+    when the rounds ended on a budget, is sized to nothing and stopped, and is left out."""
     out, calls = _grown(n1, ratio, budget, growth=1.0)
+    if out["unfit"] is not None:
+        assert calls[-1][1] == "node_limit"
+        calls = calls[:-1]
     m = _fixed_steps(n1, ratio, budget)
     assert out["nodes"] <= budget and m - 1e-9 <= _reached(out) < m + 1
     ran = set()
