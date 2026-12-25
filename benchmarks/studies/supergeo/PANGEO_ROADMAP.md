@@ -3870,7 +3870,7 @@ target's threshold, so a draw above the threshold of the design the cutoff was
 made for is not read again; those at or below it are about 4% of the draws on
 these arms.
 
-#### The last certify round, sized to the budgets (added 2026-12-25; built)
+#### The last certify round, sized to the budgets (added 2026-12-25; built, jgreathouse9/mlsynth#1419)
 
 Where the gap sits at 120 markets. Four simulated seasonal sales panels of 120
 markets at Q = 2 (42 design periods; random-walk and AR(1) factors, seeds 0 and
