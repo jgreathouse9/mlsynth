@@ -1046,6 +1046,64 @@ The flag is not up. Two things remain: item 3, starting from where POPMUSIC's
 nodes go on its four arms; and the engine's first compile, where `_dual` and
 `_primal` are 7.5 to 9.3 s of the 14.3 to 15.2 s.
 
+#### The flag's cold condition: the first compile is accepted (added 2026-12-25)
+
+The author's decision on the cold half of condition 2: the first solve's added
+compile on an empty numba cache is accepted, unless it can be brought under a
+second. Measured on main at 3e2a404f4 (numba 0.68.1, llvmlite 0.50.0, Python
+3.13), one thread, each process pinned to one core with the machine's other
+three cores busy, so the seconds run above those of the entry above, taken
+alone on a core. Each dispatcher's `compile` call is timed less the calls it
+starts: a compile on a cache miss, a load from the on-disk cache on a hit.
+
+| arm | cache | first solve (s) | later solves (s) | functions compiled | compiling or loading (s) | of which `cover_simplex` (s) |
+| --- | --- | --- | --- | --- | --- | --- |
+| GeoLift window 6, Q = 2 | empty | 49.5 | 0.72 | 156 | 48.6 | 17.4 |
+| GeoLift window 6, Q = 2 | left by that run, three new processes | 1.48, 1.65, 1.64 | 1.04, 1.03, 1.03 | 0 | 0.49, 0.59, 0.56 | 0.04, 0.07, 0.06 |
+| seasonal 32, random walk, Q = 3 | empty | 53.0 | 1.41 | 151 | 51.8 | 18.4 |
+| seasonal 32, random walk, Q = 3 | left by that run, three new processes | 1.95, 1.87, 2.01 | 1.38, 1.35, 1.44 | 0 | 0.54, 0.54, 0.54 | 0.06, 0.05, 0.05 |
+| GeoLift window 6, Q = 2, `NUMBA_OPT=0` | empty | 53.4 | 14.2 | 156 | 38.7 | 13.1 |
+
+- Under a second is not reachable on an empty cache. `cover_simplex` compiles
+  24 or 25 functions, `_dual` in 7.4 s and `_primal` in 4.0 s of the 17.4 s.
+  With `NUMBA_OPT=0`, which sets LLVM's optimisation level to 0, the same
+  functions still take 13.1 s (`_dual` 5.7 s, `_primal` 3.1 s): three quarters
+  of the engine's compile is outside LLVM's optimisation passes, in numba's
+  typing and lowering and in code generation, which no optimisation setting
+  removes. A second is a fifteenth of the cost.
+- A process that finds the cache populated compiles nothing. It loads
+  `cover_simplex` in 0.04 to 0.07 s and all of PANGEO's compiled code in 0.49
+  to 0.59 s, 0.37 to 0.43 s of that the scorer's kernels in `columns`. Its
+  first solve runs 0.44 to 0.62 s over its later ones.
+- Loaded code runs as fast as code compiled in the process. Across separate
+  processes on the busy machine the later solves of GeoLift window 6 read 0.62
+  to 1.01 s compiled and 0.69 to 1.04 s loaded, five and seven processes, so
+  the two were paired in one process: the same
+  source imported from the cached path and from a symlink to it, which misses
+  the cache and compiles, the calls alternating over 12 rounds, three
+  processes. Loaded over compiled by the paired median: 1.000, 1.000 and 1.058,
+  the fastest rounds 0.636 against 0.641 s and 0.621 against 0.623 s in the
+  second and third. The cached path imported twice read 1.005, 0.977 and 0.995,
+  and identical work has read up to 7% apart on these arms.
+
+So the compile is paid once an installation, and again when what the cache is
+keyed on changes: the source file's time and size, numba's version, Python's
+version and the processor (`numba/core/caching.py`). Every other process pays
+the engine 0.04 to 0.07 s. Code compiled before installation would take wheels
+built per platform, and the library ships one wheel of Python source.
+
+The decision was put as a first compile of about 14 s, the whole difference of
+the entry above, 14.3 to 15.2 s on a core alone: `cover_simplex` 11.7 to
+13.8 s of it, the odd-set passes 1.2 to 1.6 s on the Q = 2 arms and the tree
+0.7 to 1.6 s. Condition 2 now reads: each
+of the twelve arms at least as fast as main at 42631fe9f warm, and on an empty
+cache apart from that compile. Warm it holds on all twelve. On the three arms
+whose first solve was broken down, what is left of the first solve after
+compiling takes 1.0, 1.3 and 1.5 s against 1.0, 2.4 and 1.8 s at the baseline;
+the other nine arms' first solves were not broken down.
+
+The flag is not up. One thing remains: item 3, POPMUSIC.
+
 #### Two regimes: what to make cheaper and what to make tighter (added 2026-12-19)
 
 A solve's time is its fixed costs, the root LP and the start design, plus the
