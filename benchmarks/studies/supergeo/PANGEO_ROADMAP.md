@@ -6872,6 +6872,8 @@ Recorded from discussion, not designed or measured.
   halves differ in size or population has a treated weight that depends on its
   coin, so the weight in the objective needs its expectation over the coin,
   and the total treated weight is random too. The default stays unweighted.
+  Measured on 2026-12-25 with the weight of both halves, which no coin moves
+  (the entry on steps 2 to 4 below): not built.
 - The pair count searched in the automatic choice (2026-12-25; built,
   jgreathouse9/mlsynth#1423, step 1 of jgreathouse9/mlsynth#1394).
   `q_pair_search` on `PANGEOConfig`, off by default. With the group size chosen
@@ -6889,12 +6891,125 @@ Recorded from discussion, not designed or measured.
   (mostly noise at both sizes, twins at 16); under `pareto_1se` 0.743 to
   1.004, below one in nine and within 0.4% of one in three. Time against the
   plain sweep to Q = 6, one thread: 0.69 at 16 markets, 1.13 at 20 and 1.17 at
-  24, so the option is off by default. Open, the issue's steps 2 to 4: the
-  squared-weight cost above at 40 or more markets and with unequal market
+  24, so the option is off by default. The issue's steps 2 to 4 are the next
+  entry: the squared-weight cost above at 40 markets and with unequal market
   weights (at 16 and 24 markets it moved the cost by 0.970 to 1.012 under the
   same search, mixed in sign); the reported MDE once the held-out window has
   chosen the design, which is then the least of several scores; and a rule
   that keeps the plain sweep's design where the search's gain is within noise.
+- Steps 2 to 4 of jgreathouse9/mlsynth#1394, measured at 40 markets
+  (2026-12-25; `mde_weights.py`, `mde_weights_results/`). Nothing is built
+  from them.
+
+  Panels: 40 markets, halves of at most two, 36 design weeks, a held-out
+  window of 16 and an experiment of 4. Five simulated structures and store
+  sales (`basedata/walmart_weekly_sales.csv`, 100 times the log), 40 panels
+  each, under three market weightings: equal; log-normal weights (sd of the
+  log 0.8) independent of the noise; and the same weights with a market's
+  noise sd falling as weight^(-1/2) ("tied to size"; on the store panel the
+  weight is the store's mean sales). Today's cost and the squared-weight
+  cost (a group's cost times the square of its share of the market weight)
+  are each solved exactly at rising floors on the number of groups: 15,464
+  solves, all proved optimal. The path equals a dynamic program over market
+  sets on 14-market panels under both costs, and at 40 markets each path's
+  design costs no more under its own cost than the other path's design at
+  the same floor (15,464 comparisons, no violation). A design's true MDE is
+  the effect at which the sign-flip test (5%) rejects in 80% of futures no
+  design saw: 400 simulated experiments, or every later four-week window of
+  the store panel. Figures are geometric means over the 240 panels of a
+  weighting, with the standard error of the mean log ratio.
+
+  Step 2, the squared-weight cost. True MDE of its design over today's,
+  each chosen from its own path by the held-out score:
+
+  | weights | squared over today's | lowest and highest structure | both paths, one choice | best count known |
+  | --- | --- | --- | --- | --- |
+  | equal | 0.982 (0.007) | 0.948 unequal noise, 0.993 store sales | 0.986 (0.005) | 0.987 (0.004) |
+  | independent of the noise | 0.974 (0.008) | 0.952 mostly noise, 1.007 small groups help | 0.975 (0.005) | 0.987 (0.005) |
+  | tied to size | 1.027 (0.006) | 0.977 unequal noise, 1.153 store sales | 1.001 (0.004) | 1.024 (0.005) |
+
+  "Both paths" lets the held-out score choose among the rows of the two
+  paths together. At the same number of groups the squared-weight design
+  has the lower true standard error under every weighting (0.972, 0.928 and
+  0.921 of today's) and the lower in-sample one (0.975, 0.885, 0.862). Less
+  of that reaches the MDE (0.979, 0.958, 0.981), because the design
+  concentrates the weight: the largest group carries 1.35, 2.91 and 2.97
+  times the mean share against 1.30, 2.77 and 2.39, and the test's MDE in
+  standard errors rises with it (3.03, 2.93 and 3.17 against 3.01, 2.84 and
+  2.98). The library's multiplier for six pairs or more is
+  t_{K-1}(1 - alpha/2) + t_{K-1}(power), a function of the count alone, so
+  the held-out score does not see the concentration. Under weights tied to
+  size the squared-weight path's best design then sits at more groups (14.3
+  against 12.6) and 2.4% above today's best, and on the store panel 15%
+  above.
+
+  Not built. At a given number of groups the cost lowers the standard error
+  by 3% to 8%, and the MDE the test delivers moves by -2.6% to +2.7% with the
+  sign set by how the weights relate to the noise. Choosing among both paths never loses more
+  than 3% on a structure (1.029 on the store panel under weights tied to
+  size) and gains 1% to 2.5% under the other two weightings, at twice the
+  solves: the squared-weight path took 1,014 s against 1,074 s for 240
+  panels under equal weights and 3,073 to 3,167 s against 1,121 to 1,376 s
+  under unequal ones (one thread a solve, timed beside other jobs, so the
+  ratio is the figure). Open with it: a multiplier that
+  reads the concentration of the groups' weighted variances, without which
+  the score that chooses cannot rank a concentrated design.
+
+  Step 3, the score after it has chosen. The held-out window was split in
+  halves of 8 weeks, each half chose a row of today's path (11 rows a
+  panel), and the chosen row was scored on both halves.
+
+  | weights | chosen row, its half over the other | a row fixed in advance | true MDE, choice on 8 weeks over 16 | chosen score over true MDE, 16 weeks | pairs-only score over true MDE |
+  | --- | --- | --- | --- | --- | --- |
+  | equal | 0.924 (0.004) | 1.000 | 1.008 (0.003) | 1.229 (0.011) | 1.312 (0.011) |
+  | independent of the noise | 0.893 (0.006) | 1.000 | 1.017 (0.004) | 1.259 (0.015) | 1.366 (0.012) |
+  | tied to size | 0.911 (0.005) | 1.000 | 1.007 (0.003) | 1.250 (0.008) | 1.322 (0.009) |
+
+  The least of 11 scores on 8 weeks reads 8% to 11% below the same row's
+  score on weeks that did not choose it. On the simulated panels the score
+  stays above the truth all the same, since it prices one week's noise and
+  the experiment averages four. On the store panel a row fixed in advance
+  is scored near the truth (0.970, 1.044 and 1.069 for pairs only) and the
+  chosen row below it under two weightings: 0.945 (0.035) equal, 0.906
+  (0.051) independent, 1.075 (0.019) tied to size. No third window is taken
+  from the design weeks: choosing on half the window already costs 0.7% to
+  1.7% in true MDE. The docs state the sizes. Open: a reported MDE for the
+  chosen row that is corrected for the choice.
+
+  Step 4, a rule that keeps the plain sweep's design within noise. At one
+  size the plain sweep has two rows, the pairs-only design and the cheapest
+  design of halves of two, and takes the lower score. True MDE over the
+  pairs-only design's, rows of today's path, by the rule that reads the
+  held-out scores:
+
+  | rule | equal | independent of the noise | tied to size |
+  | --- | --- | --- | --- |
+  | the plain sweep's choice | 0.917 (0.010) | 0.921 (0.010) | 0.828 (0.012) |
+  | least score on the path (`mde_min` with the search) | 0.893 (0.012) | 0.889 (0.012) | 0.793 (0.012) |
+  | the plain sweep's choice unless the least score is one standard error below it | 0.901 (0.011) | 0.907 (0.011) | 0.814 (0.013) |
+  | pairs unless the least score is one standard error below theirs | 0.909 (0.011) | 0.905 (0.011) | 0.812 (0.013) |
+  | most groups within one standard error of the least (`pareto_1se` on these rows) | 0.933 (0.009) | 0.921 (0.010) | 0.861 (0.011) |
+  | best row known | 0.835 (0.011) | 0.834 (0.011) | 0.755 (0.012) |
+
+  Over the structures the search under `mde_min` is 2.7% to 4.3% ahead of
+  the plain sweep's choice. It is behind on two of the eighteen cells, both
+  under equal weights and both structures where larger groups cannot help:
+  mostly noise 1.027 (0.005) against 1.010 (0.004) and twins 1.018 (0.007)
+  against 1.004 (0.004). Keeping the plain sweep's choice within one
+  standard error removes both (1.010 and 1.005) and gives back a third to
+  three fifths of the gain; it moves off the plain choice on 0% to 40% of a
+  cell's panels. Keeping pairs does as well over the structures and also
+  removes the plain sweep's own 1% loss to pairs on the mostly-noise panels
+  (1.000 and 1.002 against 1.010 and 1.011). `pareto_1se` on the searched
+  rows is behind the plain sweep's `mde_min` choice under two weightings.
+  No rule is added: the loss removed is under 2% on two cells, and either
+  rule costs more than that over the rest. The rule that keeps pairs is the
+  candidate if a cautious choice is wanted with the search; it has not been
+  run on step 1's cells of 16 and 24 markets.
+
+  The rows under weights tied to size and independent of the noise are from
+  the script the module was made from; the module reproduces two of those
+  panels' rows to 4e-16 and ran the equal-weights rows itself.
 - The ATT's weighting, documented (2026-12-09). PANGEO's program ATT applies
   each pair's weight to both the treated and the control means, the equal
   weighting of treated and control trends per sub-experiment that Wing,
