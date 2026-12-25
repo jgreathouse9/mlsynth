@@ -26564,8 +26564,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-last-round-is-denied-the-kept-share"
-  find = "*((left, wleft) if last else lefts),"
-  replace = "*lefts,"
+  find = "        room = (left, wleft) if last else lefts"
+  replace = "        room = lefts"
   models = "a proof at the best design stopped with a tenth of the limits unspent"
 
   [[target.mutant]]
@@ -26702,6 +26702,162 @@ timeout = 900.0
   models = "a growth below 1, infinite or not a number taken as a size for a round"
 
 # PANGEO certify rounds with a root bound at or below zero (issue 1357): the last round runs alone
+[[target]]
+name = "pangeo-certify-last-round"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_certify_last_round.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-last-round-is-never-sized"
+  find = "    return fit if ends and fit > target + 1e-9 else None"
+  replace = "    return None"
+  models = "the rounds ended at a whole step with half the budget unspent: the 120-market arm unproved at 2.30%, 0.05 of a step under its optimum"
+
+  [[target.mutant]]
+  id = "sized-whenever-the-step-fits-the-share"
+  find = "                and need + math.log1p(phi) >= math.log(room)):"
+  replace = "                and True):"
+  models = "a whole step a fitted round would follow replaced by one round: the fitted round above it is never reached"
+
+  [[target.mutant]]
+  id = "a-round-that-fits-after-the-step-is-preempted"
+  find = "        if (need + z + math.log1p(math.exp(-z)) > math.log(whole)\n"
+  replace = "        if (True\n"
+  models = "the incumbent's round, which fits after the whole step, replaced by a round that stops under it"
+
+  [[target.mutant]]
+  id = "sized-to-all-that-is-left"
+  find = "        room = phi * left\n        if room <= b:\n            return None                              # no cutoff"
+  replace = "        room = float(left)\n        if room <= b:\n            return None                              # no cutoff"
+  models = "the last round sized to the whole budget: a cost a hair above the prediction stops it, and it proves nothing"
+
+  [[target.mutant]]
+  id = "the-budget-with-more-room-sizes-the-round"
+  find = "        fit = e if fit is None else min(fit, e)"
+  replace = "        fit = e if fit is None else max(fit, e)"
+  models = "a round sized to the node budget and stopped by the work budget"
+
+  [[target.mutant]]
+  id = "the-sized-round-reads-the-first-two-rounds"
+  find = "    (e0, used0), (e1, used1) = hist[-2:]\n    fit, ends = None, False"
+  replace = "    (e0, used0), (e1, used1) = hist[:2]\n    fit, ends = None, False"
+  models = "the last round sized from the two smallest rounds, whose growth says least about it"
+
+  [[target.mutant]]
+  id = "an-exponent-a-rounding-above-the-step-is-sized"
+  find = "    return fit if ends and fit > target + 1e-9 else None"
+  replace = "    return fit if ends and fit > target else None"
+  models = "a whole step reported as a round sized to the budgets, at a cutoff one rounding above it"
+
+  [[target.mutant]]
+  id = "a-distance-under-zero-is-not-read-as-zero"
+  find = "        z = rate * max(after, 0.0)"
+  replace = "        z = rate * after"
+  models = "an incumbent a rounding under the step's cutoff read as a round that costs nothing, so the step is kept and ends the rounds"
+
+  [[target.mutant]]
+  id = "a-share-of-one-is-accepted"
+  find = "    if not isinstance(phi, (int, float)) or not 0.0 < phi < 1.0:\n        raise MlsynthConfigError(f\"cover.CERTIFY_FIT"
+  replace = "    if not isinstance(phi, (int, float)) or not 0.0 < phi <= 1.0:\n        raise MlsynthConfigError(f\"cover.CERTIFY_FIT"
+  models = "a share that leaves the prediction no margin accepted without a word"
+
+  [[target.mutant]]
+  id = "a-share-of-zero-is-accepted"
+  find = "    if not isinstance(phi, (int, float)) or not 0.0 < phi < 1.0:\n        raise MlsynthConfigError(f\"cover.CERTIFY_FIT"
+  replace = "    if not isinstance(phi, (int, float)) or not 0.0 <= phi < 1.0:\n        raise MlsynthConfigError(f\"cover.CERTIFY_FIT"
+  models = "a share of zero reaching the logarithm of zero"
+
+  [[target.mutant]]
+  id = "the-incumbents-round-is-denied-the-kept-share-in-the-forecast"
+  find = "                both = (left, wleft) if top - target <= 1.0 else lefts      # the incumbent's round takes the kept share"
+  replace = "                both = lefts      # the incumbent's round takes the kept share"
+  models = "the incumbent's round, which fits with the share kept for the closing search, pre-empted by a round that stops under it"
+
+  [[target.mutant]]
+  id = "a-whole-step-is-forecast-with-the-kept-share"
+  find = "                both = (left, wleft) if top - target <= 1.0 else lefts      # the incumbent's round takes the kept share"
+  replace = "                both = (left, wleft)      # the incumbent's round takes the kept share"
+  models = "a whole step kept for a round that only the closing search's share could pay for, and the rounds end at it"
+
+  [[target.mutant]]
+  id = "the-distance-to-the-incumbent-is-a-whole-step"
+  find = "                ahead = _last_exponent(hist, lefts, target, both, min(1.0, top - target))"
+  replace = "                ahead = _last_exponent(hist, lefts, target, both, 1.0)"
+  models = "the incumbent's round a quarter of a step on forecast at a whole step's cost, and pre-empted though it fits"
+
+  [[target.mutant]]
+  id = "a-sized-round-at-the-incumbent-is-counted-as-fitted"
+  find = "                if ahead is not None and L * Fraction(float(step) ** ahead) >= T:"
+  replace = "                if False:"
+  models = "the round that proves the incumbent reported as a cutoff fitted under it"
+
+  [[target.mutant]]
+  id = "the-whole-step-is-searched-under-the-sized-exponent"
+  find = "                    e, target = ahead, math.inf     # sized to the budgets"
+  replace = "                    e, target = ahead, target     # sized to the budgets"
+  models = "the whole step searched while the sized exponent is recorded: the next round predicted from a cutoff never run"
+
+  [[target.mutant]]
+  id = "the-rounds-log-when-given-no-log"
+  find = "    say = (lambda *a: None) if log is None else log"
+  replace = "    say = logger.info if log is None else log"
+  models = "a solver that writes to the log with verbose off (invariant 10)"
+
+  [[target.mutant]]
+  id = "the-exact-path-hands-the-rounds-no-log"
+  find = "                        log=say if watch is not None else None,\n"
+  replace = "                        log=None,\n"
+  models = "a verbose solve whose certify rounds, twenty minutes each at 120 markets, write nothing until the stage ends"
+
+  [[target.mutant]]
+  id = "a-round-logs-only-when-it-ends"
+  find = "        since = begun(\"round %d\" % (rounds + 1), min(U, T), how, *room, _predicted(hist, e))"
+  replace = "        since = time.perf_counter()"
+  models = "a round reported after it returns and not while it runs (invariant 10)"
+
+  [[target.mutant]]
+  id = "a-round-does-not-log-its-result"
+  find = "        ended(\"round %d\" % (rounds + 1), res, since)\n"
+  replace = "        pass\n"
+  models = "a round whose status, counts and design are never written"
+
+  [[target.mutant]]
+  id = "the-scout-does-not-log-its-result"
+  find = "                    ended(\"scout\", res, since)\n"
+  replace = "                    pass\n"
+  models = "a scout whose outcome is read only from the stage's summary"
+
+  [[target.mutant]]
+  id = "the-closing-search-logs-nothing-when-it-starts"
+  find = "        since = begun(\"closing search\", T, \"the incumbent's cutoff\", aside, waside, \"\")"
+  replace = "        since = time.perf_counter()"
+  models = "the closing search, a tenth of the budget, running with no line that says so"
+
+  [[target.mutant]]
+  id = "a-sized-round-is-logged-as-fitted"
+  find = "(\"sized\" if target == math.inf else \"fitted\", e))"
+  replace = "(\"fitted\", e))"
+  models = "a log that cannot tell the round sized because nothing would follow from the one fitted because the step did not fit"
+
+  [[target.mutant]]
+  id = "the-logged-prediction-is-not-scaled-by-the-rounds-spacing"
+  find = "(e - e1) / (e1 - e0), 700.0)), name)"
+  replace = "(e - e1), 700.0)), name)"
+  models = "a prediction off by the square of the growth after a fitted round half a step from the last"
+
+  [[target.mutant]]
+  id = "the-logged-prediction-overflows"
+  find = "math.exp(min(math.log(b) + math.log(b / a) * (e - e1) / (e1 - e0), 700.0))"
+  replace = "math.exp(math.log(b) + math.log(b / a) * (e - e1) / (e1 - e0))"
+  models = "a log line raising OverflowError in the middle of a solve"
+
+  [[target.mutant]]
+  id = "the-logged-prediction-reads-the-first-two-rounds"
+  find = "    (e0, used0), (e1, used1) = hist[-2:]\n    parts = ["
+  replace = "    (e0, used0), (e1, used1) = hist[:2]\n    parts = ["
+  models = "a prediction from the two smallest rounds printed beside a round sized from the last two"
+
 [[target]]
 name = "pangeo-certify-root-sign"
 module-path = "mlsynth/utils/pangeo_helpers/columns.py"

@@ -178,7 +178,9 @@ CERTIFY_STEP = 0.01
 #: finish, ln(1 / CERTIFY_FIT) / ln(ratio) whole steps apart, which a larger share narrows. On seasonal
 #: Q = 2 arms of 40 to 120 geos the log of the cost ratio of consecutive whole steps moved by at most 0.16 from one
 #: step to the next once a step placed 300 nodes (a factor of 1.17), and at a share of 0.5 four fitted rounds cost
-#: between 0.92 and 1.02 times their prediction.
+#: between 0.92 and 1.02 times their prediction. The same share sizes the round run in place of a whole step that
+#: fits when no round is predicted to follow the step (columns._last_exponent): with a share phi and a cost that
+#: grows g times a step, that round is above the step by at most ln(1 + phi) / ln(g) of a step.
 CERTIFY_FIT = 0.8
 #: Each round restarts the tree, so from the third on a round takes as many whole steps as its predicted cost allows
 #: within this many times the last round's (columns._stretched). With every round at least this many times as dear as
