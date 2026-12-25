@@ -249,7 +249,7 @@ now returns and the back-compat guarantee.
   alternating sweeps of means: closed form on a balanced panel, one Cholesky
   factorization of the period system otherwise. The sweeps stopped on an
   absolute change of 1e-12, so they ran all 200 passes on a covariate measured
-  in units of 1e5 (4.8 ms where the solve takes 0.06 ms, at 50 units by 40
+  in units of 1e5 (4.8 ms where the solve takes 0.05 ms, at 50 units by 40
   periods) and stopped early on one measured in units of 1e-6, leaving up to
   2.6e-8 of an absorbed covariate behind. Slopes on covariates that have one
   move by rounding only.

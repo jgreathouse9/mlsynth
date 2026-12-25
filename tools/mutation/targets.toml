@@ -44073,8 +44073,8 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "the-system-keeps-its-diagonal"
-  find = "        system = np.diag(self.count_b) - shared\n"
-  replace = "        system = np.diag(self.count_b) - 0.0 * shared\n"
+  find = "        system = np.negative(shared, out=shared)\n"
+  replace = "        system = np.multiply(shared, 0.0, out=shared)\n"
   models = "one sweep of means taken for the solve on an unbalanced panel"
 
   [[target.mutant]]
@@ -44130,3 +44130,33 @@ timeout = 300.0
   find = "    for j in range(columns.shape[1]):\n        columns[:, j] = solve.residual(columns[:, j])\n    return out\n"
   replace = "    for j in range(columns.shape[1]):\n        columns[:, j] = solve.residual(columns[:, 0])\n    return out\n"
   models = "every column of a matrix given the first column's answer"
+
+  [[target.mutant]]
+  id = "the-inspection-is-not-made"
+  find = "        if closed_form and joined.all(axis=1).any():\n"
+  replace = "        if closed_form and joined.all(axis=1).all() and not joined.any():\n"
+  models = "a graph search on every unbalanced panel, where a full row of the system answers the question"
+
+  [[target.mutant]]
+  id = "any-period-with-a-neighbour-joins-the-panel"
+  find = "        if closed_form and joined.all(axis=1).any():\n"
+  replace = "        if closed_form and joined.any(axis=1).any():\n"
+  models = "a panel in several parts taken for one component, leaving a singular system"
+
+  [[target.mutant]]
+  id = "the-inspection-ignores-the-switch"
+  find = "        if closed_form and joined.all(axis=1).any():\n"
+  replace = "        if joined.all(axis=1).any():\n"
+  models = "closed_form=False no longer reaching the general solve, so the comparison tests compare a path with itself"
+
+  [[target.mutant]]
+  id = "the-counts-are-left-off-the-diagonal"
+  find = "        system.flat[:: nb + 1] += self.count_b\n"
+  replace = "        system.flat[:: nb + 1] += 0.0 * self.count_b\n"
+  models = "the Laplacian's diagonal dropped when the system is formed in place"
+
+  [[target.mutant]]
+  id = "the-last-level-is-fixed-and-the-first-solved-for"
+  find = "            self.factor = linalg.cho_factor(system[1:, 1:], lower=True, overwrite_a=True, check_finite=False)\n"
+  replace = "            self.factor = linalg.cho_factor(system[:-1, :-1], lower=True, overwrite_a=True, check_finite=False)\n"
+  models = "the factored block and the levels it is solved for out of step"

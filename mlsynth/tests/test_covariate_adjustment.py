@@ -822,6 +822,61 @@ class TestTheWithinTransformIsSolved:
         want = grid - grid.mean(1, keepdims=True) - grid.mean(0, keepdims=True) + grid.mean()
         np.testing.assert_allclose(closed, want.ravel(), rtol=0, atol=1e-10)
 
+    @staticmethod
+    def _counting(monkeypatch):
+        """Count the graph searches the solve makes."""
+        from mlsynth.utils import covariate_adjustment as module
+        calls = []
+        search = module.csgraph.connected_components
+
+        def counted(*args, **kwargs):
+            calls.append(1)
+            return search(*args, **kwargs)
+
+        monkeypatch.setattr(module.csgraph, "connected_components", counted)
+        return calls
+
+    @pytest.mark.parametrize("pattern", ["block", "stair", "holes"])
+    def test_a_period_that_shares_a_unit_with_every_other_joins_them_without_a_search(self, pattern, monkeypatch):
+        """Such a period is found by inspection of the system's zero pattern, and the panel is one component."""
+        from mlsynth.utils.covariate_adjustment import _WithinSolve
+        u, t = _codes(71, 9, 12, pattern)
+        calls = self._counting(monkeypatch)
+        solve = _WithinSolve(u, t)
+        assert calls == []
+        assert solve.rank == len(np.unique(u)) + len(np.unique(t)) - 1
+        assert _WithinSolve(u, t, closed_form=False).rank == solve.rank
+        assert calls == [1]
+
+    def test_a_chain_and_a_panel_in_two_parts_are_searched(self, monkeypatch):
+        """No period shares a unit with every other, so the components are found by the search."""
+        from mlsynth.utils.covariate_adjustment import _WithinSolve
+        calls = self._counting(monkeypatch)
+        u = np.repeat(np.arange(12), 2)
+        t = u // 2 + np.tile([0, 1], 12)
+        assert _WithinSolve(u, t).rank == 12 + 7 - 1
+        u2, t2 = np.concatenate([u, u + 12]), np.concatenate([t, t + 7])
+        assert _WithinSolve(u2, t2).rank == 24 + 14 - 2
+        assert calls == [1, 1]
+
+    @pytest.mark.parametrize("pattern", ["block", "stair", "holes"])
+    @pytest.mark.parametrize("seed", [0, 1, 2])
+    def test_the_inspection_and_the_search_give_the_same_residual(self, pattern, seed):
+        """One component either way, with the same effect held at zero: the same arithmetic, digit for digit."""
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u, t = _codes(seed, 9, 12, pattern)
+        x = 1e4 + np.random.default_rng(seed + 80).normal(size=len(u))
+        assert np.array_equal(_absorb(x, u, t, 9, 12), _absorb(x, u, t, 9, 12, closed_form=False))
+
+    @pytest.mark.parametrize("pattern", ["balanced", "block", "holes"])
+    def test_a_missing_value_comes_back_as_one(self, pattern):
+        """The entry that rejects missing values is the fit's; the transform passes them through."""
+        from mlsynth.utils.covariate_adjustment import _absorb
+        u, t = _codes(72, 6, 7, pattern)
+        x = np.random.default_rng(72).normal(size=len(u))
+        x[4] = np.nan
+        assert not np.isfinite(_absorb(x, u, t, 6, 7)).all()
+
     def test_more_periods_than_units_and_the_reverse(self):
         from mlsynth.utils.covariate_adjustment import _absorb
         for n, T in ((4, 15), (15, 4)):
@@ -929,3 +984,24 @@ def test_the_within_transform_is_the_residual_on_the_indicators(seed, n, T, patt
     assert np.max(np.abs(np.bincount(t, weights=out))) <= tol * len(u)
     np.testing.assert_allclose(_absorb(out, u, t, n, T), out, rtol=0, atol=tol)
     np.testing.assert_allclose(_absorb(x - out, u, t, n, T), 0.0, rtol=0, atol=tol)
+
+
+@settings(max_examples=120, deadline=None)
+@given(seed=_seeds, n=st.integers(1, 8), T=st.integers(1, 8), kept=st.sampled_from([0.15, 0.3, 0.6, 0.9]))
+def test_the_shortcuts_and_the_general_solve_agree_on_any_panel(seed, n, T, kept):
+    """Sparse panels included: several components, chains, a lone cell.
+
+    The closed form of a balanced panel and the inspection for one component
+    are cases of the general solve, so they give its rank and its residual. The
+    rank is checked against the indicator matrix's own.
+    """
+    from mlsynth.utils.covariate_adjustment import _WithinSolve
+    rng = np.random.default_rng(seed)
+    keep = rng.random(n * T) < kept
+    keep[rng.integers(n * T)] = True
+    u, t = np.repeat(np.arange(n), T)[keep], np.tile(np.arange(T), n)[keep]
+    x = 1e3 + rng.normal(size=len(u))
+    short, general = _WithinSolve(u, t), _WithinSolve(u, t, closed_form=False)
+    indicators = np.column_stack([u[:, None] == np.unique(u), t[:, None] == np.unique(t)]).astype(float)
+    assert short.rank == general.rank == np.linalg.matrix_rank(indicators)
+    np.testing.assert_allclose(short.residual(x), general.residual(x), rtol=0, atol=1e-10)

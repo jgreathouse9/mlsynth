@@ -136,9 +136,17 @@ class _WithinSolve:
     when some level of ``a`` has rows in both. It is singular by one constant
     vector for each connected component, since a constant can move between
     ``alpha`` and ``tau`` within a component, and positive definite once one
-    ``tau`` in each component is fixed at zero. The components are found by a
-    graph search and the reduced system is factored by Cholesky, so no
-    tolerance decides its rank.
+    ``tau`` in each component is fixed at zero. The reduced system is factored
+    by Cholesky, so no tolerance decides its rank.
+
+    The components are read off the matrix where that is possible. A level of
+    ``b`` that shares a level of ``a`` with every other level of ``b`` is
+    joined to all of them, so the graph is one component: a row of the matrix
+    with no zero in it. A unit observed in every period gives every row that
+    form, and so does a period in which every unit is observed. Where no row
+    is full, a graph search finds the components. Both fix the first level of
+    each component, so on a panel of one component they factor the same
+    system and return the same digits.
 
     The cell counts are held as a dense table, one entry for each unit and
     period, and the system is formed from it by one matrix product,
@@ -167,7 +175,9 @@ class _WithinSolve:
     On a balanced panel, every cell holding one row, ``N' diag(1 / c_a) N`` is
     a constant matrix and the solution is the ``b``-means of the ``a``-centred
     column: ``x_ab - mean_a - mean_b + mean``. That case is solved by the two
-    centrings, without forming the system (``closed_form``).
+    centrings, without forming the system. ``closed_form`` set to False sends
+    every panel through the system and the graph search; the tests compare
+    the two on the panels they share.
 
     Each column is solved twice, the second time on the first residual. The
     first solve's rounding is at the size of the column's effects times the
@@ -200,21 +210,26 @@ class _WithinSolve:
         if closed_form and cells.min() == 1 and cells.max() == 1:
             return
         shared = (cells.T / self.count_a) @ cells
-        components, labels = csgraph.connected_components(shared > 0.0, directed=False)
+        joined = shared > 0.0
+        system = np.negative(shared, out=shared)
+        system.flat[:: nb + 1] += self.count_b
+        if closed_form and joined.all(axis=1).any():
+            self.free = slice(1, nb)
+            self.factor = linalg.cho_factor(system[1:, 1:], lower=True, overwrite_a=True, check_finite=False)
+            return
+        components, labels = csgraph.connected_components(joined, directed=False)
         self.rank = na + nb - components
         fixed = np.unique(labels, return_index=True)[1]
         self.free = np.setdiff1d(np.arange(nb), fixed)
-        system = np.diag(self.count_b) - shared
-        self.factor = linalg.cho_factor(system[np.ix_(self.free, self.free)], lower=True)
+        self.factor = linalg.cho_factor(system[np.ix_(self.free, self.free)], lower=True, check_finite=False)
 
     def _once(self, x: np.ndarray) -> np.ndarray:
         x = x - (np.bincount(self.a, weights=x) / self.count_a)[self.a]
         sums = np.bincount(self.b, weights=x)
         if self.factor is None:
-            tau = sums / self.count_b
-        else:
-            tau = np.zeros(len(sums))
-            tau[self.free] = linalg.cho_solve(self.factor, sums[self.free])
+            return x - (sums / self.count_b)[self.b]
+        tau = np.zeros(len(sums))
+        tau[self.free] = linalg.cho_solve(self.factor, sums[self.free], check_finite=False)
         x = x - tau[self.b]
         return x - (np.bincount(self.a, weights=x) / self.count_a)[self.a]
 
@@ -237,8 +252,8 @@ def _absorb(values: np.ndarray, unit_codes: np.ndarray, time_codes: np.ndarray,
     own and the answer does not depend on the others. ``n_units`` and
     ``n_times`` are accepted for callers that pass them and are not used: the
     levels are read from the codes, which need not be dense. ``closed_form``
-    set to False sends a balanced panel through the general solve, for the
-    test that compares the two.
+    set to False sends every panel through the general solve, for the tests
+    that compare the two.
     """
     out = np.array(values, dtype=float, copy=True)
     if out.shape[0] == 0:
