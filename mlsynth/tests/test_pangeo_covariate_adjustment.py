@@ -162,6 +162,9 @@ def test_no_adjustment_is_reported_when_none_is_asked_for(noisy):
     d, res, _ = noisy
     assert res.effects.covariate_adjustment is None
     assert "adjust_covariates" not in res.effects.metadata
+    bare = _fit(_cfg(d.drop(columns=["x1", "x2"]))).effects        # covariate columns in the frame change nothing
+    assert np.array_equal(_numbers(res.effects), _numbers(bare), equal_nan=True)
+    assert res.effects.metadata == bare.metadata
 
 
 # --- unit: a planted covariate effect is removed -------------------------------------------------------------------
@@ -400,6 +403,9 @@ def test_a_covariate_with_no_shared_movement_is_left_out_of_the_regressors_and_n
     eff, adjusted, _, _ = _step(d, res)
     assert adjusted.report.mean_regressors == ("x2",) and adjusted.report.dropped_regressors == ("x1",)
     assert adjusted.regressors.shape == (T_PRE + T_POST, 1)
+    assert adjusted.regressors[:, 0] == pytest.approx(d.groupby("time")["x2"].mean().to_numpy(), abs=1e-12)
+    assert eff.metadata["adjust_covariates"] == ["x1", "x2"] and eff.metadata["adjust_mean_regressors"] == ["x2"]
+    assert _step(d, res, mean_regressor=False)[0].metadata["adjust_mean_regressors"] == []
     assert np.all(np.isfinite(_numbers(eff)[np.isfinite(_numbers(_step(d, res, covariates=())[0]))]))
 
 
