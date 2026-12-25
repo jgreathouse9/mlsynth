@@ -3870,6 +3870,176 @@ target's threshold, so a draw above the threshold of the design the cutoff was
 made for is not read again; those at or below it are about 4% of the draws on
 these arms.
 
+#### The last certify round, sized to the budgets (added 2026-12-25; built, jgreathouse9/mlsynth#1419)
+
+Where the gap sits at 120 markets. Four simulated seasonal sales panels of 120
+markets at Q = 2 (42 design periods; random-walk and AR(1) factors, seeds 0 and
+1), on main at 686ebb52b with the default limits, one thread:
+
+| panel | bound | design | gap | certify visits |
+|---|---|---|---|---|
+| random walk, seed 0 | 8.730032 | 8.935767 | 2.30% | 1.298e11 |
+| random walk, seed 1 | 4.475341 | 4.739515 | 5.57% | 1.455e11 |
+| AR(1), seed 0 | 7.213941 | 7.572776 | 4.74% | 1.929e11 |
+| AR(1), seed 1 | 5.530414 | 5.827584 | 5.10% | 2.000e11 |
+
+The first panel's optimum is known: 8.734493, proved by the prototype of
+jgreathouse9/mlsynth#1360 and again below. Its bound is 0.05% under the optimum
+and its design 2.30% above it: the gap that arm reports is the design's. Phase
+3b's sentences on this arm (the proof "does not finish", a 1% certificate at
+8.952 "is out of reach") describe the state before the optimum was known; 8.952
+is above it.
+
+Three times the budget. The same four solves with the certify rounds' work limit
+at 6e11 group visits and every other limit at its default:
+
+| panel | bound | design | gap | certify visits | seconds |
+|---|---|---|---|---|---|
+| random walk, seed 0 | 8.734493 | 8.734493 | proved | 2.489e11 | 2,398 |
+| random walk, seed 1 | 4.501713 | 4.739515 | 5.02% | 5.78e11 | 5,741 |
+| AR(1), seed 0 | 7.244211 | 7.572776 | 4.34% | 4.0e11 | 4,005 |
+| AR(1), seed 1 | 5.583180 | 5.721556 | 2.42% | 6.0e11 | 5,988 |
+
+Three times the visits raise the bound by 0.59%, 0.42% and 0.95% on the three
+arms left unproved. A tree that grows 9 to 15 times a step turns three times
+the work into 0.4 to 0.5 of a step (ln 3 / ln 15 and ln 3 / ln 9); the last arm
+gains more because its eighth step, 4.5e11 visits, was out of the default
+limits' reach by itself. Two arms gain on the design side: the first is proved
+in a round that finds its optimum, and the last gets a better design from the
+closing search.
+
+The step that ends the rounds. On the first panel at the default limits, four
+whole steps use 5.9e9 of the rounds' 1.8e11 visits. The fifth is predicted at
+8.3e10 and fits. It proves 8.730032 with 8.38e10 visits, the optimum lies 0.05
+of a step above its cutoff, and what is left (9.0e10) holds neither the sixth
+step, predicted at 1.3e12, nor any cutoff fitted above the fifth, since 0.8 of
+what is left is under the fifth's own use. The rounds end there. The scout and
+the closing search then stop at their limits (2e10 each), and the solve returns
+2.30% from its bound with 7e10 of its 2e11 visits unspent. All of this is in
+the prediction before the fifth step runs: the two rounds before it give its
+use, and the use of any round above it.
+
+The rule. Before a whole step that is predicted to fit, the rounds ask whether
+it would be the last round the budgets hold. With N the step's predicted use
+of a budget, g the growth of that use over one step, R what is left of the
+budget and phi the share a fitted round aims at (`cover.CERTIFY_FIT`, 0.8), the
+step is replaced when N < phi R for every budget (the step is within the share)
+and, for one budget, both N (1 + g^d) > R' (the step and the round after it are
+together past what the two may use, where d is one step, or the distance to
+the best design's cost when that is nearer, and R' counts the share kept for
+the closing search when the round after is the one at the best design's cost)
+and phi (R - N) <= N (no cutoff fitted to the share after the step lies above
+it). The round that replaces it searches below the cutoff predicted to use
+phi R, the same cutoff a fitted round would take. It lies above the step by at
+most ln(1 + phi) / ln g of a step (0.22 at g = 15, 0.85 at g = 2), and when it
+reaches the best design's cost the round is the one at that cost, with the kept
+share and the caller's gap. `columns._last_exponent` is the function; a sized
+round is counted in `certify_fitted`. The second condition keeps main's order
+wherever main's order is predicted to complete, so the rule acts only where the
+rounds were predicted to end.
+
+At 120 markets, default limits, the built code:
+
+| panel | bound, main | bound, sized | design, main | design, sized | gap, main | gap, sized | certify visits, main | sized |
+|---|---|---|---|---|---|---|---|---|
+| random walk, seed 0 | 8.730032 | 8.734493 | 8.935767 | 8.734493 | 2.30% | proved | 1.298e11 | 1.146e11 |
+| random walk, seed 1 | 4.475341 | 4.483938 | 4.739515 | 4.739515 | 5.57% | 5.39% | 1.455e11 | 1.958e11 |
+
+On the first panel the fifth round is sized to 5.192 steps (cutoff 8.746684,
+predicted at 1.39e11 visits). It meets the optimum at node 2,386,944 of
+6,567,474 and proves it with 1.086e11 visits; the solve ends optimal, with no
+scout and no closing search. On the second the sixth round is sized to 6.193
+steps (predicted at 1.35e11 visits, used 1.44e11) and proves 4.483938 where the
+whole sixth step proved 4.475341. The scout and the closing search then run as
+on main and end with main's design, so the gap falls by 0.18 points and the
+certify visits rise to 1.958e11 of the 2e11 allowed. On the two AR(1) panels
+the rule does not act: after the seventh step the eighth does not fit, which is
+the case main's fitted round already covers (checked by running the function
+on the rounds logged for those two panels: it returns no cutoff before any
+whole step).
+
+On 60- to 80-market panels. For each panel a reference run gives the rounds'
+visits W to a proof from the root bound alone (the proof stage and POPMUSIC cut
+to nothing), and both versions are then run at eleven work limits from 0.25 W
+to 3 W. Over 187 cells (17 panels: six of 60 markets, six of 70, five of 80)
+the two schedules are the same in 152.
+In the other 35 the rule sized one round each, and every one finished within
+its limits, using 0.38 to 1.10 of the predicted visits (median 0.79; a round is
+stopped past 1.25). Proofs: 93 on main and 98 with the rule, none lost. In the
+16 cells unproved under both, the bound is higher in 15, by 0.10 to 0.70 of a
+step, and lower in one, by 0.008 of a step, where main's step used less than
+predicted and left room for a fitted round above it. The mean gap over all
+cells is 5.41% on main and 5.32% with the rule, and the visits summed over all
+cells differ by 0.1%.
+
+What the rule costs.
+
+1. An arm that proves in its last whole step. When the optimum lies under the
+   step the rule replaces, either round proves the arm, and the sized one
+   searches under a looser cutoff until it meets the optimum. In the 14 cells
+   of the grid where both versions prove with different rounds, the rule used
+   0.0% to 30.3% more visits in 13 and 44.9% fewer in one, where the optimum
+   lay above the step and the sized round reached it; the mean is +7.7%. At the
+   default limits this needs a proving step predicted at 0.44 or more of what
+   the rounds have left (8e10 visits), and no arm on record has one: the twelve
+   benchmark arms prove in the proof stage, before the rounds.
+2. The bound against the budget. On a tree of constant growth a larger budget
+   could not lower the bound under main's rule. Now a budget that holds a round
+   after the step runs the step, and a smaller budget whose round was sized can
+   end higher. On trees of constant growth 2, 3, 6 and 15 the largest drops
+   found were 0.8475, 0.5344, 0.3275 and 0.2169 of a step, against the bound
+   ln 1.8 / ln g = 0.848, 0.535, 0.328 and 0.217; the bound never fell under
+   that of the fixed schedule of whole steps the same budget affords.
+3. A stopped step's design. No share is kept back when the stopped proof
+   already searched below the best design's cost (POPMUSIC found nothing
+   under it). Main then follows its last finished step with the next whole
+   step, tried with all that is left, and a stopped step can hand back a
+   design. The sized round finishes in that step's place, the rounds end, and
+   about 0.2 of what was left goes unspent. The grid runs are of this kind,
+   and one of its cells lost a design this way (70 markets, random walk,
+   seed 1, at 0.7 W: a gap of 16.27% against 0.71%). With a share kept back,
+   the scout and the closing search follow the sized round as they follow any
+   other.
+4. Visits main left unspent. Where the sized round does not prove the arm it
+   uses visits the whole step would have left: 5.0e10 more on the second
+   120-market panel, for a bound 0.19% higher. Over the grid the two versions'
+   visits differ by 0.1% in sum.
+
+The find side. A round that holds the optimum pays for the distance between
+its cutoff and the optimum. On the 60-market panels, a cutoff one step above the
+optimum cost 1.16 to 1.72 times the proof with the cutoff at the optimum (mean
+1.36), a quarter of a step 1.03 to 1.15 times, and two steps 1.45 to 2.40 times;
+the optimum was met between 16% and 86% of the way through the round. On the
+first 120-market panel the sized round's cutoff is 0.14 of a step above the
+optimum and it used 1.086e11 visits, meeting the optimum at node 2,386,944 of
+6,567,474; the round of the 6e11 run, 0.49 of a step above, used 1.591e11. So
+a cutoff above the optimum by less than a step costs a small multiple, where a
+cutoff under it by any margin costs the proof.
+
+Measured, not built: a round with all that is left. Where no round is predicted
+to finish (the whole step does not fit and no cutoff fits the share), a
+prototype ran one more round in place of the scout, at the rounds' step count,
+with all that is left of the rounds' limits, below the cutoff whose predicted
+use is e times the last round's. A stopped round keeps its design. Over 187
+cells of the grid the mean gap was 5.41% under main's rule, 5.32% with the
+sized round and 3.79% with this round added, with the same proofs as the sized
+round alone. It changes what the scout does, and the scout was set on the
+120-market panels, so it waits for the find-side measurement there.
+
+The inventory behind this entry. Every bound and proof idea in the pull
+requests and issues of this repository was listed with its measurement: 16
+built and on main, 54 measured and closed, 9 prototyped or measured and open,
+8 proposed and never run (the open ones are on jgreathouse9/mlsynth#1294 and
+jgreathouse9/mlsynth#1322). Two readings from it bear on what to try next. The
+tree at 120 markets grows g = 9 to 15 times for each percent of cutoff, so a
+node bound stronger by x percent of L shrinks the tree by g^x and pays only
+when a node under it costs less than g^x nodes under the volume bound; the
+pair relaxation, the one relaxation that closes most of the root gap, is past
+that price at this size. And on the one 120-market arm whose optimum is known
+the bound is 0.05% under it at the default limits, so the work with a return
+there is on meeting the optimum sooner: the cutoff a round searches under, and
+the design the rounds start from.
+
 ### Phase 5: power analysis
 
 The variance of the design's iROAS estimate has a closed form, and the window it

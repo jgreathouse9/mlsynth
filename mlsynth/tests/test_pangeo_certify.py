@@ -969,8 +969,9 @@ _growth = dict(n1=st.integers(1, 40), ratio=st.integers(2, 20), budget=st.intege
 def test_property_on_a_tree_of_constant_growth_the_rounds_prove_at_least_the_fixed_schedule(
         n1, ratio, budget, per, work):
     """Property: where every whole step costs a fixed multiple of the one before, the fit predicts each step
-    exactly, so the rounds finish every whole step the fixed schedule finishes on the same budgets and prove at
-    least its bound; they stay within both budgets."""
+    exactly, so the rounds prove at least the bound of every whole step the fixed schedule finishes on the same
+    budgets; they stay within both budgets. One whole step a round, each of those steps is run, or the last of
+    them gives way to the round sized to the budgets (:func:`columns._last_exponent`), which proves more."""
     out = _grown(n1, ratio, budget, per, work)
     L, step = _GROWN["L"], 1 + Fraction(cover.CERTIFY_STEP)
     m = _fixed_steps(n1, ratio, budget, per, work)
@@ -978,23 +979,44 @@ def test_property_on_a_tree_of_constant_growth_the_rounds_prove_at_least_the_fix
     assert out["nodes"] <= budget and (work is None or out["work"] <= work)
     mp = pytest.MonkeyPatch()
     try:
-        mp.setattr(cover, "CERTIFY_GROWTH", 1.0)                       # one whole step a round: each of the m is run
+        mp.setattr(cover, "CERTIFY_GROWTH", 1.0)                       # one whole step a round
         plain = _grown(n1, ratio, budget, per, work)
     finally:
         mp.undo()
-    assert plain["rounds"] - plain["fitted"] >= m and plain["lower"] >= columns._down(L * step ** m)
+    whole = plain["rounds"] - plain["fitted"]
+    assert plain["lower"] >= columns._down(L * step ** m)
+    assert whole >= m or (whole == m - 1 and plain["lower"] > columns._down(L * step ** m))
 
 
 @settings(max_examples=300, deadline=None)
 @given(more=st.integers(0, 10**7), more_work=st.integers(0, 10**8), **_growth)
-def test_property_on_a_tree_of_constant_growth_a_larger_budget_never_proves_less(
+def test_property_on_a_tree_of_constant_growth_a_larger_budget_proves_less_by_a_bounded_reach_at_most(
         n1, ratio, budget, per, work, more, more_work):
-    """Property: where every whole step costs a fixed multiple of the one before, more nodes and more visits never
-    lower the bound proved. Through a real tree the fit can miss, and a larger budget that tries a higher cutoff
-    and is stopped proves less than a smaller one that finished a lower cutoff."""
+    """Property: where every whole step costs a fixed multiple of the one before, more nodes and more visits lower
+    the bound proved by at most ln(1 + share) / ln(ratio) of a step, and by nothing when the smaller budgets
+    fitted no round. The drop is the reach of the round sized to the budgets (:func:`columns._last_exponent`):
+    budgets that hold a round after a whole step run the step, and smaller ones that hold none run the sized
+    round, which ends higher. Through a real tree the fit can also miss, and a larger budget that tries a higher
+    cutoff and is stopped proves less than a smaller one that finished a lower cutoff."""
     a = _grown(n1, ratio, budget, per, work)
     b = _grown(n1, ratio, budget + more, per, None if work is None else work + more_work)
-    assert a["lower"] <= b["lower"]
+    L, reach = float(_GROWN["L"]), math.log1p(cover.CERTIFY_FIT) / math.log(ratio)
+    steps = [math.log(out["lower"] / L) / math.log(1 + cover.CERTIFY_STEP) for out in (a, b)]
+    assert steps[0] <= steps[1] + reach + 1e-9
+    if a["fitted"] == 0:
+        assert a["lower"] <= b["lower"]
+
+
+@pytest.mark.parametrize("ratio, budget", [(2, 9), (3, 19), (6, 67), (15, 365)])
+def test_a_budget_that_holds_the_third_step_and_no_round_after_it_ends_above_the_step_within_the_reach(ratio, budget):
+    """The round the property above takes its reach from, at four growths: after rounds of 1 and ``ratio`` nodes,
+    ``budget`` holds the third step and no round after it, so the third round is sized to the budget. It ends above
+    the third step, by at most ln(1 + share) / ln(ratio) of a step."""
+    small = _grown(1, ratio, budget, 1, None)
+    L, step = _GROWN["L"], 1 + Fraction(cover.CERTIFY_STEP)
+    assert small["fitted"] == 1 and small["lower"] > columns._down(L * step ** 3)
+    assert small["lower"] <= columns._down(L * step ** 3) * (1 + cover.CERTIFY_STEP) ** (
+        math.log1p(cover.CERTIFY_FIT) / math.log(ratio))
 
 
 # --- the root bound closes the gap: no round (the closed form) ----------------------------------------------------

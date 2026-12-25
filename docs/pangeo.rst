@@ -354,7 +354,12 @@ serial tree's, and where two designs tie they can return the other.
 ``verbose=True`` logs the search as it runs: a line as each stage ends (the
 scoring, the root LP, the quick and window searches, POPMUSIC, the proof, the
 certify rounds, each MIP) and, every two seconds while a search runs, its
-nodes, its rate, its incumbent and its depth. The root LP also logs a line
+nodes, its rate, its incumbent and its depth. Each certify round also logs a
+line when it starts (its cutoff, how the cutoff was chosen, its limits, and the
+nodes and group visits the two rounds before predict for it) and a line when it
+ends (whether it finished, its nodes, group visits and seconds, the groups its
+cutoff kept, and the design it found); the scout and the closing search
+described below log the same two lines. The root LP also logs a line
 for each round of its column generation and a line for each iteration of its
 simplex (the iteration, the objective or the dual bound, the step, the
 entering and leaving variables and the pivot). The odd-set cut program logs
@@ -1308,6 +1313,29 @@ predicted to fit what is left of the budgets. Otherwise the round
 searches below the cutoff predicted to use 0.8 of what is left, or takes the
 next 1% step when that fits and is higher, or when no cutoff fits that share;
 and when less is left than the last round used, the rounds end with budget left.
+A step that fits can also be the last round the budgets hold. When it would
+leave too little for the round after it (the next step, or the round at the
+best design's cost when that is nearer) and for any cutoff fitted above it, the
+rest of the budgets would go to no round, and the same prediction says so
+before the step is run. The round then searches below the cutoff predicted to
+use 0.8 of what is left. That cutoff lies above the step, by at most
+:math:`\ln 1.8 / \ln g` of a step when a step costs :math:`g` times the one
+before (0.22 of a step at :math:`g = 15`), and when it reaches the best
+design's cost the round is the one at that cost. On a simulated 120-geo arm at
+:math:`Q=2` with the default limits, four whole steps left 174 billion of the
+rounds' 180 billion group visits and the fifth was predicted at 83 billion: it
+fits, and nothing fits after it. Run as a whole step it proved every design at
+least 8.7300, and the arm was returned 2.30% above that bound; the optimum,
+8.7345, lay 0.05 of a step higher. Sized to the budgets, the fifth round
+searches below 8.7467, finds the optimum and proves it, with 115 billion
+group visits in the rounds where the whole steps and the searches after them
+used 130 billion. The sized round has a cost of its own: an arm whose
+optimum lies under the whole step is proved by either round, and the sized
+one searches under a looser cutoff until it meets the optimum: up to 30% more
+group visits, 8% on average, on 60- to 80-geo arms whose limits were cut near
+their need. An arm the sized round does not prove spends group visits the whole
+step would have left: on a second 120-geo panel, 196 billion against 146
+billion, for a bound 0.19% higher and a gap of 5.39% against 5.57%.
 When :math:`L` is zero or
 negative, every cutoff :math:`L(1.01)^e` lies at or below :math:`L` and proves
 nothing the LP bound does not, so one round searches below the best design with
@@ -1325,7 +1353,10 @@ at 1.06 million with 417,000 left, and the round fitted in its place proved
 prediction is exact where each step costs a fixed multiple of the one before.
 Elsewhere it can miss, so a larger budget is not guaranteed a higher bound: it
 may try a higher cutoff and be stopped where a smaller budget finished a lower
-one. The per-arm diagnostics report the rounds as ``certify_rounds`` and
+one. The round sized to the budgets adds a bounded case of the same kind: a
+budget that holds a round after a step runs the step, and can end up to
+:math:`\ln 1.8 / \ln g` of a step under a smaller budget whose round was sized.
+The per-arm diagnostics report the rounds as ``certify_rounds`` and
 ``certify_nodes``, and the rounds below a fitted cutoff as ``certify_fitted``.
 ``certify_node_limit=0`` leaves a capped proof to the MIP loop instead.
 
