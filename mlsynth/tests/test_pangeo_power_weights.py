@@ -191,5 +191,25 @@ def test_a_non_positive_or_non_finite_weight_is_refused(bad, half):
     u0 = getattr(_pairs(res)[0], half)[0]
     w = dict(pop)
     w[u0] = bad
-    with pytest.raises(MlsynthDataError, match="weight"):
+    with pytest.raises(MlsynthDataError, match="weight") as err:
         compute_pangeo_power(res.arm_designs, unit_weights=w)
+    # The refusal is the market's own: a later check on the pair's total also says "weight", and names no market.
+    assert f"unit {u0!r} has aggregation weight" in str(err.value)
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(data=st.data(),
+       bad=st.one_of(st.just(0.0), st.just(float("nan")), st.just(float("inf")), st.just(float("-inf")),
+                     st.floats(max_value=0.0, allow_nan=False, allow_infinity=False)))
+def test_a_bad_weight_on_any_market_is_refused_by_that_markets_name(data, bad):
+    # Over every market of every pair, in either half, and every weight that is not finite and positive: the
+    # error names that market. An infinite weight passes a bare ``v > 0`` test, and the pair's total is then
+    # refused further on without saying which market it came from.
+    res, pop = _fit()
+    pair = data.draw(st.sampled_from(_pairs(res)))
+    unit = data.draw(st.sampled_from(list(pair.treatment) + list(pair.control)))
+    w = dict(pop)
+    w[unit] = bad
+    with pytest.raises(MlsynthDataError) as err:
+        compute_pangeo_power(res.arm_designs, unit_weights=w)
+    assert f"unit {unit!r} has aggregation weight" in str(err.value)

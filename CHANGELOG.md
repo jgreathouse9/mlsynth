@@ -26,6 +26,15 @@ now returns and the back-compat guarantee.
   design's error by 3% to 6% where a regional shock was new or stronger in
   the test or the pretest period was short, and cost up to 3% where there was
   none (`docs/pangeo.rst`, "Distance between the halves").
+- `separate_threshold` on `PANGEOConfig`: the `adjacency` entry above which
+  `separate_halves` keeps two markets out of opposite halves of one pair. At
+  the default, 0, the rule is the one the setting had, every positive entry,
+  which reads a table of border lengths. A table of commuting or shopping
+  flows has a positive entry for almost every two markets, and a threshold in
+  its units names the flows that count; an entry equal to the threshold is
+  not kept apart. `metadata["separate_threshold"]` records it and
+  `metadata["separated_pairs"]` the number of market pairs kept apart. A
+  threshold without `separate_halves` raises.
 - `adjust_covariates` on `PANGEOConfig`: time-varying columns the treatment
   cannot move (realized weather). With `post_col`, their slopes are fitted on
   the pre-period rows with market and period effects

@@ -1191,6 +1191,8 @@ def run_pangeo(
                    else "cvxpy/HiGHS set-partitioning MIP"),
         "fast_candidates": None,
         "separate_halves": borders is not None,
+        "separate_threshold": None,                # the estimator's: the pipeline is given the pairs, not the rule
+        "separated_pairs": None if borders is None else int(np.triu(borders, 1).sum()),
         "max_pair_spend_gap": None if spend_gap is None else float(spend_gap[1]),
         "automatic_strata": {key: dataclasses.asdict(rep) for key, rep in automatic.items()},
         "start_designs": {key: dataclasses.asdict(rep) for key, rep in start_designs.items()},
