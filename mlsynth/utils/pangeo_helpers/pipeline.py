@@ -19,6 +19,7 @@ import numpy as np
 from ...exceptions import MlsynthDataError
 from . import budget as _budget
 from . import columns as _columns
+from . import effects as _effects
 from .columns import score_columns, solve_exact
 from .mip import solve_partition
 from .pairs import choose_drop, exclusion_cap, holdout_criterion, pair_family, solve_pairs
@@ -1398,14 +1399,19 @@ def _q_upper(inputs: PangeoInputs) -> int:
     return q
 
 
-def _detectable_pairs(alpha: float) -> int:
+def _detectable_pairs(alpha: float) -> Optional[int]:
     """The fewest pairs at which the reported sign-flip test can reject at level ``alpha``: the least K with
     ``floor(alpha 2^K) >= 2`` (:func:`.power._flip_regime`; 6 at 5%, 5 at 10%, 8 at 1%). A program of fewer pairs
-    has an infinite MDE, whatever its design."""
-    k = 1
-    while _power._flip_regime(k, alpha) == "undetectable":
-        k += 1
-    return k
+    has an infinite MDE, whatever its design.
+
+    ``None`` when the test rejects at no count. Past ``effects.EXACT_SIGN_PATTERNS`` pairs the test's form is the same at every
+    count (its patterns are the observed assignment and drawn ones, a fixed number of them), so the first count
+    past the limit answers for all the larger ones: a level below one over that number is rejected at no count,
+    and every design's MDE is infinite."""
+    for k in range(1, _effects.EXACT_SIGN_PATTERNS + 2):
+        if _power._flip_regime(k, alpha) != "undetectable":
+            return k
+    return None
 
 
 def _last_floor(sizes: Sequence[int], q: int) -> int:
@@ -1497,8 +1503,9 @@ def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict, refu
     size's groups are scored once for all its floors (``pools``, CLAUDE.md
     invariant 12). Where the program's arms together cannot hold a detectable
     count of pairs (:func:`_detectable_pairs`; an arm of ``n`` markets holds at
-    most ``n // 2``) every design's MDE is infinite, no floor can help, and
-    the sweep is the one without the search.
+    most ``n // 2``), or no count is detectable at the level, every design's
+    MDE is infinite, no floor can help, and the sweep is the one without the
+    search.
     """
     from ...exceptions import MlsynthEstimationError
 
@@ -1509,7 +1516,7 @@ def _sweep_designs(inputs: PangeoInputs, *, q_upper: int, run_kwargs: dict, refu
     asked = int(run_kwargs.get("min_pairs", 1))
     sizes = [int(idx.size) for idx in inputs.arm_units.values()]
     detect = _detectable_pairs(run_kwargs["power_alpha"]) if pair_search else 0
-    search = bool(pair_search) and detect <= sum(n // 2 for n in sizes)
+    search = bool(pair_search) and detect is not None and detect <= sum(n // 2 for n in sizes)
     for q in range(1, q_upper + 1):
         floor = _first_floor(asked, q, len(sizes), detect) if search else asked
         last = _last_floor(sizes, q) if search else asked

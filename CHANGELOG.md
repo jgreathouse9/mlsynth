@@ -271,7 +271,9 @@ now returns and the back-compat guarantee.
   pattern is enumerated, nothing changes. The program-level test already
   counted it. `PowerCurve.power_model` is `"undetectable"` past 14 pairs when
   `power_alpha` is below 1/20,000, where that test cannot reject; it read
-  `"t"`.
+  `"t"`. The pair-count search (`q_pair_search`) at such a level finds no
+  count of pairs the test can reject at and returns the sweep without the
+  search.
 - SDID's two-step covariate adjustment (`covariates_method='two_step'`) raises
   when a covariate has no slope to fit, and names it. A covariate that is
   constant, or varies only by unit, only by period, or as a sum of the two, is
