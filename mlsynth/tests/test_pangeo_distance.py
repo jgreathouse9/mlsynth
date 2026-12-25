@@ -238,15 +238,31 @@ def test_a_weighted_design_reports_the_weighted_centroids():
         assert p.centroid_distance_km == pytest.approx(R * float(np.linalg.norm(ca - cb)), rel=1e-12)
 
 
-def test_the_coordinates_are_not_listed_among_the_covariates():
+@pytest.mark.parametrize("weight", [0.0, 2.0])
+def test_the_coordinates_are_not_listed_among_the_covariates(weight):
+    # At a positive weight the cost reads three more columns; the report names the user's covariates and no others.
     df = _panel(8, covariates=True)
-    res = _fit(df, coordinates=["lat", "lon"], covariates=["population", "income"])
+    kw = dict(coordinates=["lat", "lon"], distance_weight=weight)
+    res = _fit(df, covariates=["population", "income"], **kw)
     assert res.metadata["covariates"] == ["population", "income"]
     for p in _pairs(res):
         assert sorted(p.covariate_smd) == ["income", "population"]
-    alone = _fit(df, coordinates=["lat", "lon"])
+    alone = _fit(df, **kw)
     assert alone.metadata["covariates"] is None
     assert all(p.covariate_smd == {} for p in _pairs(alone))
+
+
+def test_a_priced_designs_balance_is_read_on_the_users_columns_and_scales():
+    # With the term priced, each reported difference is still the halves' covariate gap over the covariate's own
+    # scale: the distance columns and their one scale stay out of it.
+    df = _panel(8, covariates=True)
+    res = _fit(df, coordinates=["lat", "lon"], distance_weight=2.0, covariates=["population", "income"])
+    one = df.groupby("unit")[["population", "income"]].first()
+    scale = one.std(ddof=0)
+    for p in _pairs(res):
+        gap = one.loc[p.treatment].mean() - one.loc[p.control].mean()
+        for name in ("population", "income"):
+            assert abs(p.covariate_smd[name]) == pytest.approx(abs(gap[name]) / scale[name], rel=1e-9)
 
 
 def test_the_covariates_balance_is_the_one_reported_without_coordinates():

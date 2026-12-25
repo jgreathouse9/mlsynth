@@ -45176,7 +45176,9 @@ timeout = 600.0
   id = "the-coordinates-are-reported-as-covariates"
   find = "        pairs = [_build_pair(_orient(p, coin), Y, unit_names, T0, inputs.covariates,\n                             inputs.covariate_scales, cov_names,"
   replace = "        pairs = [_build_pair(_orient(p, coin), Y, unit_names, T0, cov,\n                             cov_scales, cov_names,"
-  models = "the term's three columns handed to the pair report, so the standardized differences are read off the wrong columns"
+  models = "the term's three columns handed to the pair report beside the user's covariates"
+  expected = "survived"
+  accepted-because = "EQUIVALENT in output. The pair report pairs each column's difference with a name by zip over the user's covariate names, and the term's three columns come after the user's, so they are computed and dropped: every covariate_smd is the same number. What the mutant costs is three column means per pair. A leak needs a second change, the coordinate names appended to the covariate names, and test_the_coordinates_are_not_listed_among_the_covariates and test_a_priced_designs_balance_is_read_on_the_users_columns_and_scales pin the report against that pair of changes at a positive weight."
 
   [[target.mutant]]
   id = "a-panel-without-covariates-lists-some"
