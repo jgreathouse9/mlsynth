@@ -29497,8 +29497,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-exact-design-ignores-the-borders"
-  find = "                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights, borders=borders,\n                         spend_gap=spend_gap)"
-  replace = "                         cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights,\n                         spend_gap=spend_gap)"
+  find = "                             cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights,\n                             borders=borders, spend_gap=spend_gap)"
+  replace = "                             cov_scales=cov_scales, cov_weights=cov_weights, unit_weights=unit_weights,\n                             spend_gap=spend_gap)"
   models = "solve_exact given borders and scoring every split"
 
 [[target]]
@@ -33717,8 +33717,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-exact-search-drops-the-gap"
-  find = "                         spend_gap=spend_gap)\n    idx = pool.unit_indices"
-  replace = "                         spend_gap=None)\n    idx = pool.unit_indices"
+  find = "                             borders=borders, spend_gap=spend_gap)\n        if pools is not None:"
+  replace = "                             borders=borders, spend_gap=None)\n        if pools is not None:"
   models = "the exact search scores its pool without the gap"
 
 [[target]]
@@ -43956,3 +43956,369 @@ timeout = 900.0
   find = "    if den <= 1e-12:\n        return 0.0\n    return float(np.clip(num / den, -0.99, 0.99))\n"
   replace = "    if False:\n        return 0.0\n    return float(np.clip(num / den, -0.99, 0.99))\n"
   models = "residuals with no variance divided 0 by 0 for their autocorrelation"
+
+[[target]]
+name = "pangeo-pair-count-search-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_pair_count_search.py -q -x -p no:cacheprovider"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-first-floor-ignores-the-detectable-count"
+  find = "    return min_pairs if (q == 1 or n_arms > 1) else max(min_pairs, detect)\n"
+  replace = "    return min_pairs\n"
+  models = "one arm's sizes designed from the floor asked for, through floors whose designs cannot be detected"
+
+  [[target.mutant]]
+  id = "several-arms-jump-to-the-detectable-count"
+  find = "    return min_pairs if (q == 1 or n_arms > 1) else max(min_pairs, detect)\n"
+  replace = "    return min_pairs if q == 1 else max(min_pairs, detect)\n"
+  models = "the detectable count, which is the program's, imposed on each of several arms"
+
+  [[target.mutant]]
+  id = "pairs-jump-to-the-detectable-count"
+  find = "    return min_pairs if (q == 1 or n_arms > 1) else max(min_pairs, detect)\n"
+  replace = "    return min_pairs if n_arms > 1 else max(min_pairs, detect)\n"
+  models = "the pairs' one design reported at the detectable floor instead of the floor asked for"
+
+  [[target.mutant]]
+  id = "a-floor-asked-for-above-the-detectable-count-is-lowered"
+  find = "    return min_pairs if (q == 1 or n_arms > 1) else max(min_pairs, detect)\n"
+  replace = "    return min_pairs if (q == 1 or n_arms > 1) else detect\n"
+  models = "the search starting below the floor the caller asked for"
+
+  [[target.mutant]]
+  id = "the-detectable-count-is-one-short"
+  find = "    while _power._flip_regime(k, alpha) == \"undetectable\":\n        k += 1\n    return k\n"
+  replace = "    while _power._flip_regime(k, alpha) == \"undetectable\":\n        k += 1\n    return k - 1\n"
+  models = "the first floor one pair below the count the test can reject at"
+
+  [[target.mutant]]
+  id = "the-last-floor-forgets-the-size"
+  find = "    return min(min(sizes) // 2, (max(sizes) + 1 - q) // 2)\n"
+  replace = "    return min(sizes) // 2\n"
+  models = "a size designed at floors where its cap cannot bind, repeating a smaller size's designs"
+
+  [[target.mutant]]
+  id = "the-last-floor-reads-the-smallest-arm-for-the-cap"
+  find = "    return min(min(sizes) // 2, (max(sizes) + 1 - q) // 2)\n"
+  replace = "    return min(min(sizes) // 2, (min(sizes) + 1 - q) // 2)\n"
+  models = "the path ended while the cap still binds in a larger arm"
+
+  [[target.mutant]]
+  id = "the-last-floor-reads-the-largest-arm-for-the-pairs"
+  find = "    return min(min(sizes) // 2, (max(sizes) + 1 - q) // 2)\n"
+  replace = "    return min(max(sizes) // 2, (max(sizes) + 1 - q) // 2)\n"
+  models = "floors the smallest arm cannot hold"
+
+  [[target.mutant]]
+  id = "the-cap-is-off-by-one-market"
+  find = "    return min(min(sizes) // 2, (max(sizes) + 1 - q) // 2)\n"
+  replace = "    return min(min(sizes) // 2, (max(sizes) - q) // 2)\n"
+  models = "the last floor at which a half of q markets fits, dropped"
+
+  [[target.mutant]]
+  id = "the-search-runs-with-nothing-detectable"
+  find = "    search = bool(pair_search) and detect <= sum(n // 2 for n in sizes)\n"
+  replace = "    search = bool(pair_search)\n"
+  models = "a search over floors where every design's MDE is infinite"
+
+  [[target.mutant]]
+  id = "the-detectable-count-is-read-arm-by-arm"
+  find = "    search = bool(pair_search) and detect <= sum(n // 2 for n in sizes)\n"
+  replace = "    search = bool(pair_search) and detect <= min(sizes) // 2\n"
+  models = "the search switched off for arms that together hold a detectable count"
+
+  [[target.mutant]]
+  id = "the-search-is-on-whatever-was-asked"
+  find = "    search = bool(pair_search) and detect <= sum(n // 2 for n in sizes)\n"
+  replace = "    search = detect <= sum(n // 2 for n in sizes)\n"
+  models = "the plain sweep searched"
+
+  [[target.mutant]]
+  id = "the-search-keeps-no-groups"
+  find = "        pools = {} if search else None\n"
+  replace = "        pools = None\n"
+  models = "a size's groups scored again at every floor (CLAUDE.md invariant 12)"
+
+  [[target.mutant]]
+  id = "one-dict-for-every-size"
+  find = "    for q in range(1, q_upper + 1):\n        floor = _first_floor(asked, q, len(sizes), detect) if search else asked\n        last = _last_floor(sizes, q) if search else asked\n        pools = {} if search else None\n"
+  replace = "    pools = {} if search else None\n    for q in range(1, q_upper + 1):\n        floor = _first_floor(asked, q, len(sizes), detect) if search else asked\n        last = _last_floor(sizes, q) if search else asked\n"
+  models = "one size's scored groups handed to the next size's solve"
+
+  [[target.mutant]]
+  id = "the-next-floor-repeats-the-count-found"
+  find = "            floor = max(floor, min(len(design.pairs) for design in cand.arm_designs.values())) + 1\n"
+  replace = "            floor = max(floor + 1, min(len(design.pairs) for design in cand.arm_designs.values()))\n"
+  models = "a design solved again at the count it already holds"
+
+  [[target.mutant]]
+  id = "the-floors-step-by-one"
+  find = "            floor = max(floor, min(len(design.pairs) for design in cand.arm_designs.values())) + 1\n"
+  replace = "            floor = floor + 1\n"
+  models = "floors a design already meets designed again"
+
+  [[target.mutant]]
+  id = "the-next-floor-passes-the-largest-arm"
+  find = "            floor = max(floor, min(len(design.pairs) for design in cand.arm_designs.values())) + 1\n"
+  replace = "            floor = max(floor, max(len(design.pairs) for design in cand.arm_designs.values())) + 1\n"
+  models = "designs between the arms' counts skipped"
+
+  [[target.mutant]]
+  id = "a-design-short-of-its-floor-stalls-the-path"
+  find = "            floor = max(floor, min(len(design.pairs) for design in cand.arm_designs.values())) + 1\n"
+  replace = "            floor = min(len(design.pairs) for design in cand.arm_designs.values()) + 1\n"
+  models = "a path that can return to a floor it has designed"
+
+  [[target.mutant]]
+  id = "the-plain-sweep-is-designed-at-the-first-floor"
+  find = "        floor = _first_floor(asked, q, len(sizes), detect) if search else asked\n"
+  replace = "        floor = _first_floor(asked, q, len(sizes), detect) if pair_search else asked\n"
+  models = "the fallback sweep started at a floor no arm can hold"
+
+  [[target.mutant]]
+  id = "the-design-is-solved-at-the-floor-asked-for"
+  find = "compute_q_sweep=False, pools=pools, **{**run_kwargs, \"min_pairs\": floor},\n"
+  replace = "compute_q_sweep=False, pools=pools, **run_kwargs,\n"
+  models = "every row of a size the same design, whatever its floor"
+
+  [[target.mutant]]
+  id = "the-sweeps-solves-keep-no-groups"
+  find = "compute_q_sweep=False, pools=pools, **{**run_kwargs, \"min_pairs\": floor},\n"
+  replace = "compute_q_sweep=False, **{**run_kwargs, \"min_pairs\": floor},\n"
+  models = "the sweep's dict never reaching the solve"
+
+  [[target.mutant]]
+  id = "an-infeasible-floor-is-dropped"
+  find = "                              \"rand_floor\": None})\n                break\n"
+  replace = "                              \"rand_floor\": None})\n                sweep.pop()\n                break\n"
+  models = "a floor with no design left out of the sweep's rows"
+
+  [[target.mutant]]
+  id = "an-infeasible-floor-does-not-end-the-path"
+  find = "                              \"rand_floor\": None})\n                break\n"
+  replace = "                              \"rand_floor\": None})\n                floor += 1\n                continue\n"
+  models = "higher floors tried after one has no design"
+
+  [[target.mutant]]
+  id = "an-infeasible-row-forgets-its-floor"
+  find = "                sweep.append({\"q\": q, \"min_pairs\": floor, \"feasible\": False, \"n_program_pairs\": 0,\n"
+  replace = "                sweep.append({\"q\": q, \"min_pairs\": asked, \"feasible\": False, \"n_program_pairs\": 0,\n"
+  models = "the infeasible row reported at the floor asked for"
+
+  [[target.mutant]]
+  id = "a-row-forgets-its-floor"
+  find = "                \"q\": q, \"min_pairs\": floor, \"feasible\": True, \"n_program_pairs\": n_pairs,\n"
+  replace = "                \"q\": q, \"min_pairs\": asked, \"feasible\": True, \"n_program_pairs\": n_pairs,\n"
+  models = "every row reported at the floor asked for"
+
+  [[target.mutant]]
+  id = "a-design-is-kept-under-the-floor-asked-for"
+  find = "            results[(q, floor)] = cand\n"
+  replace = "            results[(q, asked)] = cand\n"
+  models = "a size's designs overwriting one another"
+
+  [[target.mutant]]
+  id = "the-design-returned-is-the-sizes-first"
+  find = "    best = results[(q_selected, row[\"min_pairs\"])]\n"
+  replace = "    best = next(res for (q, _), res in results.items() if q == q_selected)\n"
+  models = "the size chosen returned at its first floor, not the row's"
+
+  [[target.mutant]]
+  id = "the-floor-returned-is-the-one-asked-for"
+  find = "\"q_pair_search\": bool(pair_search), \"q_pair_floor\": row[\"min_pairs\"],\n"
+  replace = "\"q_pair_search\": bool(pair_search), \"q_pair_floor\": min_pairs,\n"
+  models = "metadata that cannot reproduce the design returned"
+
+  [[target.mutant]]
+  id = "the-search-is-reported-on"
+  find = "\"q_pair_search\": bool(pair_search), \"q_pair_floor\": row[\"min_pairs\"],\n"
+  replace = "\"q_pair_search\": True, \"q_pair_floor\": row[\"min_pairs\"],\n"
+  models = "a plain sweep reported as searched"
+
+  [[target.mutant]]
+  id = "the-flag-does-not-reach-the-sweep"
+  find = "            pair_search=bool(q_pair_search),\n"
+  replace = "            pair_search=False,\n"
+  models = "q_pair_search accepted and ignored"
+
+  [[target.mutant]]
+  id = "the-choice-is-searched-whatever-was-asked"
+  find = "        inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs, refused=refused, pair_search=pair_search)\n"
+  replace = "        inputs, q_upper=_q_upper(inputs), run_kwargs=run_kwargs, refused=refused, pair_search=True)\n"
+  models = "the default automatic choice searched"
+
+  [[target.mutant]]
+  id = "the-exact-path-is-given-no-dict"
+  find = "            noise_block=noise_stop_block,\n            pools=pools,\n"
+  replace = "            noise_block=noise_stop_block,\n            pools=None,\n"
+  models = "run_pangeo's pools never reaching the exact solve"
+
+  [[target.mutant]]
+  id = "a-flag-that-is-not-a-bool-is-read-as-one"
+  find = "    if not isinstance(pair_search, (bool, np.bool_)):\n        raise MlsynthConfigError(f\"q_pair_search must be True or False; got {pair_search!r}.\")\n"
+  replace = "    if False:\n        raise MlsynthConfigError(f\"q_pair_search must be True or False; got {pair_search!r}.\")\n"
+  models = "a truthy string or number switching the search on"
+
+  [[target.mutant]]
+  id = "the-pipeline-searches-with-a-size-given"
+  find = "    if max_supergeo_size is not None:\n        raise MlsynthConfigError(\n            f\"q_pair_search searches"
+  replace = "    if False:\n        raise MlsynthConfigError(\n            f\"q_pair_search searches"
+  models = "the flag accepted where there is no sweep to search"
+
+  [[target.mutant]]
+  id = "the-pipeline-searches-with-strata"
+  find = "    if inputs.cells:\n        raise MlsynthConfigError(\n            \"q_pair_search raises a floor"
+  replace = "    if False:\n        raise MlsynthConfigError(\n            \"q_pair_search raises a floor"
+  models = "floors raised on strata, where they are met stratum by stratum"
+
+  [[target.mutant]]
+  id = "the-pipeline-searches-on-automatic-strata"
+  find = "    if max_stratum_size is not None:\n        raise MlsynthConfigError(\n            f\"q_pair_search raises a floor"
+  replace = "    if False:\n        raise MlsynthConfigError(\n            f\"q_pair_search raises a floor"
+  models = "floors raised on automatic strata"
+
+  [[target.mutant]]
+  id = "the-scope-is-checked-with-the-search-off"
+  find = "    if not pair_search:\n        return\n    if max_supergeo_size is not None:\n"
+  replace = "    if False:\n        return\n    if max_supergeo_size is not None:\n"
+  models = "every fit with a size given refused"
+
+  [[target.mutant]]
+  id = "equal-scores-go-to-the-last-row"
+  find = "        return min(feas, key=lambda r: r[\"mean_program_mde_pct\"])\n"
+  replace = "        return min(reversed(feas), key=lambda r: r[\"mean_program_mde_pct\"])\n"
+  models = "a tie in the score given to the larger size or the higher floor"
+
+[[target]]
+name = "pangeo-pair-count-search-columns"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_pair_count_search.py -q -x -p no:cacheprovider"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-groups-are-not-kept"
+  find = "        if pools is not None:\n            pools[key] = pool\n"
+  replace = "        if False:\n            pools[key] = pool\n"
+  models = "a dict that stays empty, so every solve scores again"
+
+  [[target.mutant]]
+  id = "kept-groups-are-scored-again"
+  find = "    pool = None if pools is None else pools.get(key)\n"
+  replace = "    pool = None\n"
+  models = "the dict written and never read"
+
+  [[target.mutant]]
+  id = "a-solve-on-kept-groups-reports-a-scoring-time"
+  find = "                 score_seconds=0.0 if given else time.perf_counter() - t0)\n"
+  replace = "                 score_seconds=time.perf_counter() - t0)\n"
+  models = "scoring time reported by a solve that scored nothing"
+
+  [[target.mutant]]
+  id = "a-solve-that-scores-reports-no-time"
+  find = "                 score_seconds=0.0 if given else time.perf_counter() - t0)\n"
+  replace = "                 score_seconds=0.0)\n"
+  models = "the scoring time lost from the diagnostics"
+
+  [[target.mutant]]
+  id = "the-key-forgets-the-order-of-the-units"
+  find = "    return tuple(np.asarray(unit_indices, dtype=int).ravel().tolist())\n"
+  replace = "    return tuple(sorted(np.asarray(unit_indices, dtype=int).ravel().tolist()))\n"
+  models = "two orders of one arm sharing an entry whose groups index one of them"
+
+  [[target.mutant]]
+  id = "pools-of-any-type-is-accepted"
+  find = "    if not isinstance(pools, dict):\n        raise MlsynthConfigError(f\"pools must be a dict or None; got {pools!r}.\")\n"
+  replace = "    if False:\n        raise MlsynthConfigError(f\"pools must be a dict or None; got {pools!r}.\")\n"
+  models = "a value that is not a dict failing later with an untranslated error"
+
+  [[target.mutant]]
+  id = "an-entry-that-is-not-a-pool-is-solved-on"
+  find = "    if not isinstance(pool, ColumnPool):\n        raise MlsynthConfigError(f\"pools holds {pool!r}"
+  replace = "    if False:\n        raise MlsynthConfigError(f\"pools holds {pool!r}"
+  models = "a foreign value under the key failing later with an untranslated error"
+
+  [[target.mutant]]
+  id = "groups-of-other-units-are-solved-on"
+  find = "    if not np.array_equal(np.asarray(pool.unit_indices), units):\n"
+  replace = "    if False:\n"
+  models = "a design of other markets returned for this arm"
+
+  [[target.mutant]]
+  id = "groups-of-another-width-are-solved-on"
+  find = "    if pool.members.shape[1] != width:\n        raise MlsynthConfigError(\n            f\"pools holds groups of up to"
+  replace = "    if False:\n        raise MlsynthConfigError(\n            f\"pools holds groups of up to"
+  models = "one size's design returned as another's when a dict is reused across sizes"
+
+  [[target.mutant]]
+  id = "the-width-ignores-a-small-arm"
+  find = "    width = max(min(2 * int(max_size), int(units.size)), 1)\n    if pool.members.shape[1] != width:\n"
+  replace = "    width = max(2 * int(max_size), 1)\n    if pool.members.shape[1] != width:\n"
+  models = "an arm smaller than a full group refused its own kept groups"
+
+  [[target.mutant]]
+  id = "the-dict-is-not-checked"
+  find = "    if pools is not None:\n        _check_pools(pools, unit_indices, max_size)\n"
+  replace = "    if False:\n        _check_pools(pools, unit_indices, max_size)\n"
+  models = "the checks on a caller's dict skipped"
+
+  [[target.mutant]]
+  id = "the-dict-does-not-reach-the-solve"
+  find = "start, borders, noise_block, spend_gap, works, threads, bool(count_split), bool(odd_set_cuts), pools)\n"
+  replace = "start, borders, noise_block, spend_gap, works, threads, bool(count_split), bool(odd_set_cuts), None)\n"
+  models = "solve_exact accepting a dict and keeping nothing in it"
+
+[[target]]
+name = "pangeo-pair-count-search-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_pair_count_search.py -q -x -p no:cacheprovider"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-flag-takes-any-truthy-value"
+  find = "    q_pair_search: bool = Field(\n        default=False, strict=True,\n"
+  replace = "    q_pair_search: bool = Field(\n        default=False,\n"
+  models = "'yes' and 1 coerced to True"
+
+  [[target.mutant]]
+  id = "the-search-is-on-by-default"
+  find = "    q_pair_search: bool = Field(\n        default=False, strict=True,\n"
+  replace = "    q_pair_search: bool = Field(\n        default=True, strict=True,\n"
+  models = "every automatic choice searched, and every fit with a size given refused"
+
+  [[target.mutant]]
+  id = "a-size-given-is-accepted"
+  find = "        if self.max_supergeo_size is not None:\n            raise ValueError(\n                f\"q_pair_search searches"
+  replace = "        if False:\n            raise ValueError(\n                f\"q_pair_search searches"
+  models = "the flag accepted at construction where there is no sweep to search"
+
+  [[target.mutant]]
+  id = "strata-are-accepted"
+  find = "        for name, on in ((\"strata\", self.strata is not None),\n"
+  replace = "        for name, on in ((\"strata\", False),\n"
+  models = "the flag accepted at construction with strata"
+
+  [[target.mutant]]
+  id = "automatic-strata-are-accepted"
+  find = "                         (\"max_stratum_size\", self.max_stratum_size is not None)):\n"
+  replace = "                         (\"max_stratum_size\", False)):\n"
+  models = "the flag accepted at construction with max_stratum_size"
+
+  [[target.mutant]]
+  id = "the-scope-is-checked-with-the-search-off"
+  find = "        if not self.q_pair_search:\n            return self\n"
+  replace = "        if False:\n            return self\n"
+  models = "a config with a size given refused whatever the flag"
+
+[[target]]
+name = "pangeo-pair-count-search-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_pair_count_search.py -q -x -p no:cacheprovider"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-estimator-drops-the-flag"
+  find = "                q_pair_search=self.q_pair_search,\n"
+  replace = "                q_pair_search=False,\n"
+  models = "PANGEOConfig.q_pair_search not reaching the pipeline"
