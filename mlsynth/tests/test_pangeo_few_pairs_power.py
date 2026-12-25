@@ -40,7 +40,7 @@ def _t(K, alpha=0.05, power=0.8):
 
 def _rejects(d, wn, alpha, rng):
     """The library's test of no effect on contrasts d: 0 outside the interval from inverting the sign-flip test."""
-    signs, _ = ef._sign_patterns(d.size, rng=rng)
+    signs, _ = ef._patterns_with_identity(d.size, rng=rng)
     lo, hi = ef._inverted_interval(np.asarray(d, float), np.asarray(wn, float), signs, alpha)
     return not (lo <= 0.0 <= hi)
 
@@ -50,7 +50,7 @@ def _simulated_power(tau, sd, alpha, *, draws, seed, weights=None):
     rng = np.random.default_rng(seed)
     sd = np.asarray(sd, float)
     wn = np.full(sd.size, 1.0 / sd.size) if weights is None else np.asarray(weights, float) / np.sum(weights)
-    signs, _ = ef._sign_patterns(sd.size, rng=rng)
+    signs, _ = ef._patterns_with_identity(sd.size, rng=rng)
     hits = 0
     for _ in range(draws):
         d = tau + rng.normal(size=sd.size) * sd
@@ -86,8 +86,9 @@ def _design(sds, *, ratio_scale=None, arms=1, T0=20, B=12, seed=0, sizes=None):
     (6, 0.0625, "t"),                  # alpha 2^K = 4
     (4, 0.1, "undetectable"), (5, 0.1, "same_sign"), (7, 0.01, "undetectable"), (8, 0.01, "same_sign"),
     (14, 1.2e-4, "undetectable"), (14, 1.5e-4, "same_sign"), (14, 2.5e-4, "t"),   # the last K enumerated
-    (15, 1e-6, "t"),                   # past it the library draws its patterns, and the closed forms count all 2^K
-    (40, 0.05, "t"),
+    # past it the library tests on the observed assignment and 19,999 drawn patterns, so its p-value is at least
+    # 1 / 20000: below that alpha it never rejects
+    (15, 1e-6, "undetectable"), (40, 4.9e-5, "undetectable"), (15, 5.1e-5, "t"), (15, 1e-4, "t"), (40, 0.05, "t"),
 ])
 def test_the_regime_follows_the_p_value_floor(K, alpha, regime):
     assert pw._flip_regime(K, alpha) == regime
@@ -111,6 +112,24 @@ def test_the_regime_says_when_the_librarys_test_can_reject(K, alpha, seed, signs
         assert rejects == one_sign
     else:
         assert _rejects(np.abs(d), np.full(K, 1.0 / K), alpha, rng)
+
+
+@settings(max_examples=25, deadline=None)
+@given(K=st.integers(40, 48), alpha=st.floats(1e-6, 2e-4), seed=st.integers(0, 10_000))
+def test_past_the_enumeration_limit_the_regime_says_when_the_librarys_test_can_reject(K, alpha, seed):
+    """With drawn patterns the count is at least 1 of ``effects.DRAWN_SIGN_PATTERNS``. At 40 pairs or more, contrasts
+    of one sign and equal size are reached by no drawn pattern but the observed assignment (a draw reaches them
+    with probability 2^-(K-1), under 4e-8 over the 19,999 draws), so the library's test rejects them exactly when
+    the regime is not undetectable."""
+    rng = np.random.default_rng(seed)
+    rejects = _rejects(np.ones(K), np.full(K, 1.0 / K), alpha, rng)
+    assert rejects == (pw._flip_regime(K, alpha) != "undetectable")
+    assert (pw._flip_regime(K, alpha) == "undetectable") == (np.floor(alpha * ef.DRAWN_SIGN_PATTERNS) < 1)
+
+
+def test_an_undetectable_drawn_level_has_no_power_and_no_mde():
+    assert pw._flip_multiplier(20, 1e-6, 0.8, np.ones(20), 1.0 / np.sqrt(20)) == math.inf
+    assert pw._flip_power(1e6, 20, 1e-6, np.ones(20), 1.0 / np.sqrt(20)) == 0.0
 
 
 # --- the multiplier --------------------------------------------------------------------------------------------------

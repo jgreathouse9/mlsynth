@@ -32,7 +32,7 @@ from hypothesis import strategies as st
 
 from mlsynth import PANGEO
 from mlsynth.exceptions import MlsynthConfigError, MlsynthEstimationError
-from mlsynth.utils.pangeo_helpers import columns, pipeline, power
+from mlsynth.utils.pangeo_helpers import columns, effects, pipeline, power
 
 
 def _panel(seed: int, n: int, T: int = 24) -> np.ndarray:
@@ -92,11 +92,39 @@ def test_the_fewest_detectable_pairs_at_the_usual_levels(alpha, pairs):
 @given(alpha=st.floats(min_value=1e-9, max_value=1 - 1e-9))
 @settings(max_examples=200, deadline=None)
 def test_the_fewest_detectable_pairs_is_the_first_count_the_test_can_reject_at(alpha):
-    """At the count returned the reported test's power has a form; one pair fewer, it never rejects."""
+    """At the count returned the reported test's power has a form; one pair fewer, it never rejects. With no count
+    returned, it rejects at none: past the enumeration limit the test's form is one for every count."""
     K = pipeline._detectable_pairs(alpha)
+    if K is None:
+        assert all(power._flip_regime(k, alpha) == "undetectable"
+                   for k in (*range(1, effects.EXACT_SIGN_PATTERNS + 3), 100, 10_000))
+        return
     assert K >= 1
     assert power._flip_regime(K, alpha) != "undetectable"
     assert K == 1 or power._flip_regime(K - 1, alpha) == "undetectable"
+
+
+def test_a_level_below_one_drawn_pattern_has_no_detectable_count():
+    """Past the enumeration limit the pair-level test's p-value is at least one over its patterns, so a level below
+    that is rejected at no count of pairs, and the count asked for is None, not a search that never ends."""
+    below, above = 0.9 / effects.DRAWN_SIGN_PATTERNS, 1.2 / effects.DRAWN_SIGN_PATTERNS
+    assert pipeline._detectable_pairs(below) is None
+    assert pipeline._detectable_pairs(1e-9) is None
+    assert pipeline._detectable_pairs(above) == effects.EXACT_SIGN_PATTERNS + 1     # the first drawn count
+    assert pipeline._detectable_pairs(2.0 / 2 ** effects.EXACT_SIGN_PATTERNS) == effects.EXACT_SIGN_PATTERNS
+
+
+def test_the_search_at_an_undetectable_level_is_the_sweep_without_it():
+    """With no detectable count every design's MDE is infinite and no floor can help: the fit returns, and its
+    sweep is the one without the search."""
+    Y = _panel(PANEL, 12)
+    on = _fit(Y, q_pair_search=True, power_alpha=1e-6)
+    off = _fit(Y, power_alpha=1e-6)
+    rows = lambda res: [(r["q"], r["min_pairs"], r["feasible"], r["n_program_pairs"]) for r in res.metadata["q_sweep"]]
+    assert rows(on) == rows(off)
+    assert _groups(on) == _groups(off)
+    assert all(r["mean_program_mde_pct"] is None or not np.isfinite(r["mean_program_mde_pct"])
+               for r in on.metadata["q_sweep"])
 
 
 def _largest_half(n: int, q: int, floor: int):

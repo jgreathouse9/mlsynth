@@ -32779,6 +32779,18 @@ timeout = 600.0
   replace = "    return float(multiplier * se)"
   models = "an infinite multiplier times a zero standard error, which is nan, reported for a level that cannot reject"
 
+  [[target.mutant]]
+  id = "a-drawn-test-is-read-as-detectable-at-every-level"
+  find = "        return \"t\" if int(np.floor(alpha * DRAWN_SIGN_PATTERNS)) >= 1 else \"undetectable\""
+  replace = "        return \"t\""
+  models = "the power step giving a finite MDE at a level below 1/20,000 past 14 pairs, where the reported test counts the observed assignment and cannot reject"
+
+  [[target.mutant]]
+  id = "the-drawn-floor-is-taken-as-two-counts"
+  find = "        return \"t\" if int(np.floor(alpha * DRAWN_SIGN_PATTERNS)) >= 1 else \"undetectable\""
+  replace = "        return \"t\" if int(np.floor(alpha * DRAWN_SIGN_PATTERNS)) >= 2 else \"undetectable\""
+  models = "the enumerated test's floor of two counts, the assignment and its mirror, applied to drawn patterns, whose floor is one"
+
 [[target]]
 name = "pangeo-sign-pattern-limit"
 module-path = "mlsynth/utils/pangeo_helpers/effects.py"
@@ -43989,8 +44001,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-detectable-count-is-one-short"
-  find = "    while _power._flip_regime(k, alpha) == \"undetectable\":\n        k += 1\n    return k\n"
-  replace = "    while _power._flip_regime(k, alpha) == \"undetectable\":\n        k += 1\n    return k - 1\n"
+  find = "        if _power._flip_regime(k, alpha) != \"undetectable\":\n            return k\n"
+  replace = "        if _power._flip_regime(k, alpha) != \"undetectable\":\n            return k - 1\n"
   models = "the first floor one pair below the count the test can reject at"
 
   [[target.mutant]]
@@ -44019,20 +44031,20 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-search-runs-with-nothing-detectable"
-  find = "    search = bool(pair_search) and detect <= sum(n // 2 for n in sizes)\n"
+  find = "    search = bool(pair_search) and detect is not None and detect <= sum(n // 2 for n in sizes)\n"
   replace = "    search = bool(pair_search)\n"
   models = "a search over floors where every design's MDE is infinite"
 
   [[target.mutant]]
   id = "the-detectable-count-is-read-arm-by-arm"
-  find = "    search = bool(pair_search) and detect <= sum(n // 2 for n in sizes)\n"
-  replace = "    search = bool(pair_search) and detect <= min(sizes) // 2\n"
+  find = "    search = bool(pair_search) and detect is not None and detect <= sum(n // 2 for n in sizes)\n"
+  replace = "    search = bool(pair_search) and detect is not None and detect <= min(sizes) // 2\n"
   models = "the search switched off for arms that together hold a detectable count"
 
   [[target.mutant]]
   id = "the-search-is-on-whatever-was-asked"
-  find = "    search = bool(pair_search) and detect <= sum(n // 2 for n in sizes)\n"
-  replace = "    search = detect <= sum(n // 2 for n in sizes)\n"
+  find = "    search = bool(pair_search) and detect is not None and detect <= sum(n // 2 for n in sizes)\n"
+  replace = "    search = detect is not None and detect <= sum(n // 2 for n in sizes)\n"
   models = "the plain sweep searched"
 
   [[target.mutant]]
@@ -44970,6 +44982,55 @@ timeout = 600.0
   find = "                        pre_df, post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,"
   replace = "                        self.df[self.df[self.unitid].notna()], post_df, inputs, Y_post, self.config.adjust_covariates, outcome=self.outcome,"
   models = "the post-period rows handed over as pre-period ones"
+
+[[target]]
+name = "pangeo-pair-test-draws"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_randomization.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-pair-level-test-draws-without-the-observed-assignment"
+  find = "    signs, exact = _patterns_with_identity(k, rng=rng)"
+  replace = "    signs, exact = _sign_patterns(k, rng=rng)"
+  models = "the pair-level test past 14 pairs on drawn patterns alone, as shipped before: an estimate no draw reaches gets a p-value of zero and is rejected at every level"
+
+  [[target.mutant]]
+  id = "the-observed-assignment-overwrites-an-enumerated-pattern"
+  find = "    if not exact:\n        signs[0] = 1.0"
+  replace = "    if exact:\n        signs[0] = 1.0"
+  models = "the observed assignment written into the enumerated patterns, which hold it already, and left out of the drawn ones"
+
+  [[target.mutant]]
+  id = "half-as-many-patterns-are-drawn"
+  find = "DRAWN_SIGN_PATTERNS = 20000"
+  replace = "DRAWN_SIGN_PATTERNS = 10000"
+  models = "a drawn test on 10,000 patterns where the docs and the power step state 20,000, which doubles the p-value's floor"
+
+
+[[target]]
+name = "pangeo-detectable-pairs-end"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_pair_count_search.py -q -p no:cacheprovider -x -W ignore -k \"detectable or undetectable or drawn_pattern\""
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "a-count-is-returned-where-none-detects"
+  find = "        if _power._flip_regime(k, alpha) != \"undetectable\":\n            return k\n    return None"
+  replace = "        if _power._flip_regime(k, alpha) != \"undetectable\":\n            return k\n    return _effects.EXACT_SIGN_PATTERNS + 1"
+  models = "the fewest detectable pair count given as the first drawn count at a level below one over the drawn patterns, where the test rejects at no count"
+
+  [[target.mutant]]
+  id = "the-first-drawn-count-is-never-asked"
+  find = "    for k in range(1, _effects.EXACT_SIGN_PATTERNS + 2):"
+  replace = "    for k in range(1, _effects.EXACT_SIGN_PATTERNS + 1):"
+  models = "the count's scan stopping at the enumeration limit, so a level the drawn test can reject at and the enumerated one cannot reports no detectable count"
+
+  [[target.mutant]]
+  id = "the-search-compares-a-missing-count"
+  find = "    search = bool(pair_search) and detect is not None and detect <= sum(n // 2 for n in sizes)"
+  replace = "    search = bool(pair_search) and detect <= sum(n // 2 for n in sizes)"
+  models = "the pair-count search reading a level with no detectable count as a count to compare, which raises inside the automatic choice"
 
 
 [[target]]
