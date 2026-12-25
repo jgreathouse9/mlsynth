@@ -164,9 +164,10 @@ def test_a_scout_that_finishes_proves_what_its_round_would(monkeypatch, kind):
 
 def test_no_share_kept_back_runs_no_scout(monkeypatch):
     pool, k, root, rows, z_up, Q = _start(monkeypatch.setattr, share=0.0)
-    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (600,)])
+    trees = _Trees(monkeypatch.setattr, script=[_DONE + (10,), _DONE + (600,), ("none", "node_limit", 0.0, 390)])
     out = columns._certify(pool, root, k, Q, z_up, rows, 1000)
-    assert len(trees.calls) == 2 and out["scout"] == "off" and out["unfit"] == "nodes"
+    assert len(trees.calls) == 3 and out["scout"] == "off" and out["unfit"] == "nodes"
+    assert trees.calls[2]["limit"] == 390 and trees.calls[2]["iterations"] == cover.CERTIFY_ITERATIONS
 
 
 @settings(max_examples=300, deadline=None)
