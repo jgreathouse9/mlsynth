@@ -247,11 +247,16 @@ def test_a_pairs_two_orientations_are_summed_before_they_join_the_other_pairs(le
     assert repr(a) == repr(b) and math.isfinite(a[0][0]) and a[0][0] > 0
 
 
-def test_a_pairs_weight_does_not_depend_on_which_half_is_listed_first():
-    """Unit: a pair's weight is the correctly rounded sum of its units' weights. Summed in the order listed, the
-    treated half first, the weights 2^-53, 2^-53, 1 and 0.5 give 1.5 + 2^-52 with the small pair listed first and
-    1.5 with it listed second; the exact sum is 1.5 + 2^-52. The rows of the two orientations are each other's,
-    with the residuals and the levels exchanged."""
+@pytest.mark.parametrize("heavy, total", [((1.0, 0.5), 1.5 + 2.0 ** -52), ((2.0 ** 53, 1.0), 2.0 ** 53 + 2.0)],
+                         ids=["plain addition", "compensated addition"])
+def test_a_pairs_weight_does_not_depend_on_which_half_is_listed_first(heavy, total):
+    """Unit: a pair's weight is the correctly rounded sum of its units' weights (``math.fsum``), so it is the same
+    whichever half is listed first. One half's units weigh 2^-53 each. With the other half's at 1 and 0.5, adding
+    in the order listed gives 1.5 + 2^-52 with the light half first and 1.5 with it second; the exact sum is
+    1.5 + 2^-52. With the other half's at 2^53 and 1, the built-in ``sum`` (compensated from Python 3.12) gives
+    2^53 + 2 with the light half first and 2^53 with it second, and plain addition gives 2^53 in both; the exact
+    sum, 2^53 + 1 + 2^-52, rounds to 2^53 + 2. The rows of the two orientations are each other's, with the
+    residuals and the levels exchanged."""
     t = np.arange(24.0)
     hi, lo = 100 + np.sin(t), 90 + np.cos(t)
     md = {"frac_E": 0.7, "att_augment": True, "att_trend": True}
@@ -261,11 +266,11 @@ def test_a_pairs_weight_does_not_depend_on_which_half_is_listed_first():
                                      control_mean=control[1])
         return types.SimpleNamespace(metadata=md, arm_designs={"A": types.SimpleNamespace(pairs=[pair])})
 
-    uw = {"a": 2.0 ** -53, "b": 2.0 ** -53, "c": 1.0, "d": 0.5}
+    uw = {"a": 2.0 ** -53, "b": 2.0 ** -53, "c": heavy[0], "d": heavy[1]}
     small, large = (("a", "b"), hi), (("c", "d"), lo)
     (one,), (other,) = (pipeline._rows_before_coins(result(small, large), uw),
                         pipeline._rows_before_coins(result(large, small), uw))
-    assert one["weight"] == other["weight"] == 1.5 + 2.0 ** -52
+    assert one["weight"] == other["weight"] == total
     assert one["baseline"] == other["baseline"][::-1] and one["T0"] == other["T0"] == 24
     assert all(np.array_equal(x, y) for x, y in zip(one["resid"], other["resid"][::-1]))
     kw = dict(post_periods=[4], alpha=0.05, power_target=0.8)
