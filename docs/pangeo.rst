@@ -1764,6 +1764,31 @@ all), 1.13 times at 20 (8.4 s against 7.4 s) and 1.17 times at 24 (101 s
 against 86 s). With the 24-geo sweep stopped at :math:`Q = 4` it took 2.1 to
 2.7 times as long (3.3 to 4.8 s a panel against 1.5 to 2.1 s).
 
+At 40 geos the rows of one size were measured against their true MDE
+(``benchmarks/studies/supergeo/mde_weights.py``): halves of at most two geos,
+every design of the path solved exactly, the five simulated families and draws
+of 40 stores, 240 panels under each of three geo weightings (equal,
+independent of the noise, and larger geos less noisy), and the true MDE read
+from the sign-flip test on experiments no design saw. Under ``mde_min`` the
+chosen row had 0.79 to 0.89 of the pairs-only design's true MDE, against 0.83
+to 0.92 for the plain sweep's choice between its two rows of that size. It
+lost to pairs only on the two families where larger groups cannot help, panels
+that are mostly noise and near-twin geos, by 1% to 3%, and only when the
+weights were equal or independent of the noise; the plain sweep's choice lost
+1% on the first of them. ``pareto_1se`` on the same rows had 0.86 to 0.93 and
+lost on no family (1.003 at most). The window split in halves gives the size
+of the optimism above: the row one half chose scored 8% to 11% lower on that
+half than on the other, where a row fixed in advance scored the same on both.
+On the simulated panels the chosen row's score was still 1.23 to 1.26 times
+its true MDE, since the score prices one period's noise and the experiment
+averaged four. On the store panel a fixed row's score was within 7% of the
+truth and the chosen row's was 5% and 9% below it under two of the three
+weightings (standard errors 3.5 and 5.1 points). A cost that weights each
+group by the square of its share of the geo weight, the variance the estimate
+has, was solved on the same panels: its designs had 0.98 and 0.97 of the true
+MDE under the first two weightings and 1.03 under the third (1.15 on the store
+panel), and it is not offered.
+
 Solver diagnostics. Every design records how the partition solver ran in
 ``results.metadata["solver_diagnostics"]`` (per arm). An arm on automatic
 strata reports the strata's final sizes and the unions too large to re-solve;
