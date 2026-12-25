@@ -812,7 +812,9 @@ The open items, in order:
      nearly all of them.
 3. POPMUSIC, 56 to 66% of the solve on the two seasonal 60-market arms and
    GeoLift window 4: its subproblems' budgets, measured first by where its
-   nodes go.
+   nodes go. Measured: the budgets are closed, and the proof now starts from
+   a search's design with POPMUSIC kept for a proof stopped by its limit
+   ("Item 3, POPMUSIC: the proof starts from a search's design").
 4. The first MIP. On GeoLift window 6 the quick search ends without a design,
    HiGHS solves the partitioning MIP over the kept groups for a start (`mip.py`,
    `_run_highs`: 58% of the solve's stack samples, about 1.1 of 1.7 s), and the
@@ -1103,6 +1105,323 @@ compiling takes 1.0, 1.3 and 1.5 s against 1.0, 2.4 and 1.8 s at the baseline;
 the other nine arms' first solves were not broken down.
 
 The flag is not up. One thing remains: item 3, POPMUSIC.
+
+#### Item 3, POPMUSIC: the proof starts from a search's design (added 2026-12-25, branch `claude/pangeo-proof-first`)
+
+Main at 3e2a404f4, `solve_exact` with its default budgets, one thread for every
+library, each process pinned to one core, Q = 2 unless a row says otherwise.
+Work is counted in group visits (`search_work`), which a machine's speed does
+not move; seconds were taken with other lanes on the machine and compare within
+a row. Every arm below ends at the same design, cost and status under every
+order and variant compared, unless said.
+
+Where POPMUSIC's nodes go. POPMUSIC walks clusters of 16, 24, 32, ... markets
+(`popmusic.improve`), each cluster an exact search for a cheaper cover of its
+own markets. Its nodes fall in the largest one or two sizes the walk reaches.
+The seven Q = 2 arms, medians of five rounds:
+
+| arm | POPMUSIC (s) | solve (s) | clusters, improved | POPMUSIC's nodes | of them in the largest size (markets) | start / optimum | after POPMUSIC / optimum | proof's nodes after POPMUSIC | proof's nodes from the start design |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| GeoLift window 4 | 0.540 | 0.814 | 11, 1 | 154,290 | 153,408 (24) | 1.058 | 1.000 | 28 | 534 |
+| GeoLift window 5 | 0.368 | 0.660 | 18, 4 | 58,202 | 56,783 (24) | 1.066 | 1.016 | 307 | 924 |
+| GeoLift window 6 | 0.067 | 0.624 | 16, 1 | 10,887 | 8,541 (24) | 1.037 | 1.021 | 357 | 603 |
+| GeoLift window 15 | 0.141 | 0.490 | 19, 4 | 17,191 | 16,585 (24) | 1.059 | 1.000 | 295 | 1,168 |
+| seasonal 40, random walk | 0.031 | 0.264 | 20, 2 | 1,993 | 1,878 (32) | 1.127 | 1.021 | 4,707 | 7,729 |
+| seasonal 60, AR(1) | 1.179 | 2.234 | 60, 6 | 59,581 | 43,499 (56) | 1.133 | 1.008 | 29,598 | 76,254 |
+| seasonal 60, random walk | 2.725 | 4.532 | 65, 9 | 139,190 | 82,810 (56) | 1.152 | 1.007 | 62,356 | 134,491 |
+
+On the five Q = 3 arms POPMUSIC takes 0.005 to 0.043 s, improves no cluster,
+and the proof's nodes are the same with it and without. At Q = 2 POPMUSIC
+roughly halves the proof's nodes and costs more than the proof saves: in
+visits, POPMUSIC and the proof from its design against the proof from the start
+search's design, 8.74e7 against 4.79e5 (GeoLift 4), 5.78e7 against 1.19e6
+(GeoLift 5), 9.32e6 against 1.08e6 (GeoLift 6), 2.08e7 against 1.32e6 (GeoLift
+15), 2.49e8 against 1.93e8 and 5.92e8 against 3.92e8 (seasonal 60, AR(1) and
+random walk). Seasonal 40 is the exception among the seven, 1.05e7 against
+1.25e7.
+
+The same comparison on 68 arms proved inside the proof's limits under both
+orders, POPMUSIC first against `popmusic_node_limit = 0` (the proof from the
+start search's design), one run an arm:
+
+| panels | arms | markets | visits, POPMUSIC first | visits, proof from the start design | ratio | arms with fewer visits | seconds, POPMUSIC first | seconds, proof from the start design |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| seasonal (`make_seasonal_sales_panel`, T = 60, 42 pretest periods, random walk and AR(1) factors, seeds 0 to 3) | 38 | 32 to 80 | 3.52e10 | 2.23e10 | 0.63 | 33 | 299.3 | 208.3 |
+| GeoLift windows 3, 4, 5, 6, 7, 8, 10, 12, 15, 20 | 10 | 32 | 1.76e8 | 4.59e6 | 0.03 | 10 | 3.3 | 1.8 |
+| mixed sizes: 14 seasonal panels at lognormal levels (sigma 0.5, 1.0, 1.5), Walmart at 32 and 45 stores, retail municipalities at 40, 60, 75 and 90 | 20 | 32 to 90 | 3.57e9 | 2.11e9 | 0.59 | 20 | 34.3 | 23.6 |
+
+Five seasonal arms take more visits from the start design: 40 markets, random
+walk, seeds 0 and 2 (1.19 and 1.26 times; 0.27 against 0.28 s and 0.28 against
+0.30 s, faster in seconds on both); 48 markets, AR(1), seed 0 (1.03 times; 0.32
+against 0.35 s); 66 markets, AR(1), seed 0 (1.04 times; 10.5 against 8.9 s);
+and 70 markets, AR(1), seed 0 (1.41 times; 25.1 against 13.1 s). A sixth is
+slower in seconds on fewer visits: 70 markets, AR(1), seed 2 (0.96 of the
+visits; 8.1 against 7.6 s). Two of the other 30 arms differ by 0.01 s or less
+in the slower direction (GeoLift window 20 and a mixed panel of 50 markets).
+
+A 39th seasonal arm, 90 markets on the random walk, is proved by the proof from
+the start design in 172 s (1.99e10 of the proof's 2e10 visits), where POPMUSIC
+first stops at its work limit, leaves the proof to stop at its own and ends in
+the iterative cutoff after 492 s. Two arms stop the proof at its limit under
+both orders and end optimal under both. There the new order runs POPMUSIC once,
+on the capped proof's design; main runs it before the proof and again on the
+capped proof's design, where it improved no cluster on either arm:
+
+| arm | order | POPMUSIC (s) | proof (s) | iterative cutoff (s) | solve (s) | visits |
+| --- | --- | --- | --- | --- | --- | --- |
+| seasonal 90, AR(1) | POPMUSIC first | 58.9 | 142.0 | 137.3 | 339.9 | 4.40e10 |
+| seasonal 90, AR(1) | proof first | 30.2 | 150.0 | 123.4 | 305.3 | 4.01e10 |
+| seasonal 100, random walk | POPMUSIC first | 64.2 | 122.3 | 273.6 | 462.8 | 6.44e10 |
+| seasonal 100, random walk | proof first | 39.9 | 123.6 | 273.8 | 440.3 | 6.09e10 |
+
+Both orders return the same design at status `optimal` on each, in six cutoff
+rounds on the 90-market arm and seven on the 100-market one. Main's POPMUSIC
+column is its two runs together, before the proof and on the capped proof's
+design.
+
+Why the proof gains so little from POPMUSIC. Over the 69 arms the start
+search's design costs 1.000 to 1.358 times the optimum, median 1.069 (seasonal:
+median 1.133; GeoLift: at most 1.066; mixed sizes: median 1.001, at most
+1.081). POPMUSIC reached the optimum on 49 of them (22 of 39 seasonal, 8 of 10
+GeoLift, 19 of 20 mixed). On the 22 seasonal ones, the proof from the optimum
+takes 0.021 to 1.000 of the visits of the proof from the start design, median
+0.43, and POPMUSIC itself takes 0.044 to 5.6 times the visits of the proof from
+the start design, median 1.1: an incumbent at the optimum saves the proof a
+little over half its work at the median, and finding it by POPMUSIC costs more
+than the whole proof.
+
+The change. `columns._exact` runs POPMUSIC before the proof only when no search
+of the solve holds a design: the proof's start is then the seed partition, or a
+design handed in with nothing of the solve's own to bound it. A design the
+start search or the window search holds, or a handed-in design that costs no
+more than theirs, starts the proof as it is. POPMUSIC still runs on the design
+of a proof stopped by its limit, before the iterative cutoff. Where the proof
+ends, the solve is the `popmusic_node_limit = 0` solve visit for visit (478,757
+on GeoLift window 4 and 12,533,659 on seasonal 40, random walk).
+
+The twelve benchmark arms, the branch (main at 3e2a404f4 with this change)
+against main. Visits from one run of each. Seconds from both in one process,
+each its own copy of the package with its compiled code loaded before the
+clock, the calls alternating, six rounds a process and two processes an arm
+with main loaded first; the six arms that read within 4% of main were run for
+two more processes with the branch loaded first. The seconds are each copy's
+fastest round and the ratio is the median over every paired round:
+
+| arm | Q | visits, main | visits, branch | ratio | main (s) | branch (s) | branch / main, median of paired rounds | rounds the branch is at least as fast |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| seasonal 40, random walk | 2 | 10,506,601 | 12,533,659 | 1.19 | 0.260 | 0.265 | 1.012 | 10 of 24 |
+| GeoLift window 4 | 2 | 87,345,457 | 478,757 | 0.005 | 0.773 | 0.261 | 0.325 | 12 of 12 |
+| GeoLift window 6 | 2 | 9,317,862 | 1,078,411 | 0.12 | 0.626 | 0.559 | 0.882 | 12 of 12 |
+| GeoLift window 5 | 2 | 57,787,027 | 1,186,254 | 0.02 | 0.652 | 0.291 | 0.433 | 12 of 12 |
+| GeoLift window 15 | 2 | 20,804,161 | 1,320,309 | 0.06 | 0.447 | 0.311 | 0.691 | 12 of 12 |
+| seasonal 60, AR(1) | 2 | 249,364,450 | 192,808,732 | 0.77 | 2.216 | 1.936 | 0.902 | 11 of 12 |
+| seasonal 60, random walk | 2 | 592,146,786 | 391,730,400 | 0.66 | 4.534 | 3.231 | 0.723 | 12 of 12 |
+| seasonal 32, random walk | 3 | 10,400,918 | 10,268,996 | 0.99 | 0.868 | 0.867 | 0.996 | 14 of 24 |
+| seasonal 36, random walk | 3 | 10,742,050 | 8,945,188 | 0.83 | 1.637 | 1.624 | 0.989 | 14 of 24 |
+| GeoLift window 4 | 3 | 11,566,305 | 10,073,204 | 0.87 | 0.833 | 0.812 | 0.976 | 20 of 24 |
+| seasonal 40, random walk | 3 | 294,769,897 | 291,512,603 | 0.99 | 4.899 | 4.952 | 1.018 | 10 of 24 |
+| seasonal 40, AR(1) | 3 | 46,450,432 | 45,910,204 | 0.99 | 3.363 | 3.421 | 1.012 | 10 of 24 |
+
+Every round of every arm ends at the same design and cost with status
+`optimal`, and the branch's visits equal main's with `popmusic_node_limit = 0`
+on all twelve. The four arms where POPMUSIC was the largest stage save 67 and
+57% of the solve (GeoLift windows 4 and 5), 28% (seasonal 60, random walk) and
+9.8% (seasonal 60, AR(1): 0.902 in this pairing, 0.837 in the pairing of main
+against main with POPMUSIC switched off); GeoLift windows 6 and 15 save 12 and
+31%. The bar asks for 10% on each of the four, and the AR(1) arm sits at it:
+above in one pairing and a fifth of a point below in the other.
+
+Three arms read 1 to 2% slower, by the median and by the fastest round. Two
+long solves held the machine's other cores, and a copy's rounds of the same
+solve ran from 4.9 to 8.4 s on seasonal 40 at Q = 3. Two copies of the branch's
+own code under the same protocol (12 rounds an arm) read 0.998, 0.995 and 1.010
+by the median on seasonal 36, seasonal 40 random walk and seasonal 40 AR(1) at
+Q = 3, with single rounds from 0.84 to 1.31, and seasonal 36 at Q = 3 read
+1.031 with main loaded first and 0.969 with the branch first: a 2% reading is
+inside what identical code shows here. On the two Q = 3 arms the branch runs
+the same proof (64,336 and 12,600 nodes) and omits POPMUSIC's visits, so it
+does less work on both; in one copy of main with POPMUSIC switched off they
+read 0.995 and 0.989. On seasonal 40 at Q = 2 the cost is real: the proof from
+the start design takes 19% more visits than POPMUSIC and the proof from its
+design, and main's stage times put the trade at 34 ms more in the proof for 31
+ms less in POPMUSIC, about 3 ms on a 0.28 s solve. The bar's "no arm slower"
+does not allow that 1%, and a difference that size is under the 7% the bar
+itself gives as its noise.
+
+Closed by measurement. The item proposed budgets for POPMUSIC's subproblems.
+Each row below was measured on main with a prototype and is not built.
+
+- A cap on the cluster size. POPMUSIC ended at clusters of d markets, for every
+  d the walk reaches, total visits of POPMUSIC and the proof:
+
+| arm | no POPMUSIC | d = 16 | 24 | 32 | 40 | 48 | 56 | 64 | 72 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| GeoLift window 4 | 4.79e5 | 9.52e5 | 8.73e7 | | | | | | |
+| GeoLift window 5 | 1.19e6 | 1.57e6 | 5.78e7 | | | | | | |
+| GeoLift window 6 | 1.08e6 | 1.78e6 | 9.32e6 | | | | | | |
+| GeoLift window 15 | 1.32e6 | 1.82e6 | 2.08e7 | | | | | | |
+| seasonal 40, random walk | 1.25e7 | 1.25e7 | 1.27e7 | 1.05e7 | | | | | |
+| seasonal 60, AR(1) | 1.93e8 | 1.93e8 | 1.93e8 | 1.93e8 | 1.95e8 | 1.87e8 | 2.49e8 | | |
+| seasonal 60, random walk | 3.92e8 | 3.92e8 | 3.92e8 | 3.93e8 | 3.80e8 | 4.28e8 | 5.92e8 | | |
+| seasonal 70, random walk | 1.38e9 | 1.38e9 | 1.35e9 | 1.35e9 | 1.20e9 | 1.26e9 | 1.36e9 | 2.60e9 | |
+| seasonal 70, AR(1) | 2.33e9 | 2.33e9 | 2.33e9 | 2.33e9 | 2.34e9 | 2.49e9 | 2.81e9 | 1.66e9 | |
+| seasonal 80, random walk | 2.35e9 | 2.35e9 | 2.35e9 | 2.35e9 | 2.35e9 | 2.68e9 | 2.69e9 | 1.20e9 | 3.24e9 |
+| seasonal 80, AR(1) | 3.67e9 | 3.67e9 | 3.67e9 | 3.67e9 | 1.73e9 | 1.76e9 | 2.45e9 | 3.25e9 | 4.31e9 |
+
+  The last filled column of a row is main's full walk. The cheapest cap is none
+  on the four GeoLift windows and 32, 48, 40, 40, 64, 64 and 40 markets on the
+  seasonal arms in the table's order. A cap of 40 halves the 80-market AR(1)
+  arm and changes nothing on the 80-market random walk, which a cap of 64
+  halves. On seasonal 70, AR(1), seed 0, the arm the new order slows most,
+  every cap short of the full walk costs as much as no POPMUSIC or more. No cap
+  or budget read from the arm's size separates the arms where POPMUSIC pays.
+- Each cluster's tree bounded by the cluster's own LP multipliers and the path
+  budget they give, in place of the bare tree. POPMUSIC's visits fell to 0.60
+  (GeoLift 15: 1.23e7 against 2.04e7), 0.65 (GeoLift 5: 3.74e7 against 5.72e7),
+  0.91 (seasonal 60, AR(1): 1.53e8 against 1.68e8) and 0.98 (seasonal 60,
+  random walk: 3.95e8 against 4.03e8) of main's: on each arm still more than
+  the whole proof from the start design.
+- Each cluster solved as an arm is: its own root LP, odd-set cuts, count split
+  and path budget. POPMUSIC's visits fell from 8.73e7 to 2.76e5 (GeoLift 4),
+  5.72e7 to 5.19e5 (GeoLift 5), 8.55e6 to 1.16e5 (GeoLift 6), 2.04e7 to 4.10e5
+  (GeoLift 15), 2.62e6 to 1.62e6 (seasonal 40), 1.68e8 to 1.30e8 and 4.03e8 to
+  2.07e8 (seasonal 60, AR(1) and random walk), 1.27e9 to 1.59e8 (seasonal 70,
+  AR(1)) and 1.55e9 to 1.41e9 (seasonal 70, random walk), and rose from 2.38e9
+  to 2.44e9 on seasonal 80, random walk. Setting up a cluster's LP takes 4 to
+  35 ms, 0.05 to 4.6 s an arm, and the solve is slower than the proof from the
+  start design on nine of the ten arms: 0.33 against 0.27 s (GeoLift 4), 0.39
+  against 0.30 s (GeoLift 5), 0.70 against 0.58 s (GeoLift 6), 0.44 against
+  0.36 s (GeoLift 15), 0.45 against 0.36 s (seasonal 40), 3.4 against 2.2 s and
+  8.0 against 5.6 s (seasonal 60), 29.7 against 16.5 s (seasonal 70, random
+  walk), 37.6 against 27.4 s (seasonal 80, random walk). On seasonal 70, AR(1),
+  seed 0 it is the fastest of the three, 9.0 s against 15.3 s for main and 23.7
+  s for the proof from the start design.
+- A cluster's bare tree first, and the armed search of the item above where the
+  bare tree has not ended within a limit, at two settings of the limit. Total
+  visits at the two settings against the proof from the start design: 1.03e6
+  and 2.68e6 against 4.79e5 (GeoLift 4), 3.51e6 and 8.09e6 against 1.19e6
+  (GeoLift 5), 2.97e6 and 7.50e6 against 1.32e6 (GeoLift 15), 1.66e6 and 2.97e6
+  against 1.08e6 (GeoLift 6), 2.48e8 and 2.59e8 against 1.93e8 (seasonal 60,
+  AR(1)), 4.49e8 and 4.85e8 against 3.92e8 (seasonal 60, random walk), 2.80e9
+  and 2.49e9 against 1.38e9 (seasonal 70, random walk). Seasonal 40 takes
+  1.05e7 and 1.09e7 against 1.25e7. Seasonal 70, AR(1), seed 0 takes 7.18e8 at
+  the first setting and 2.61e9 at the second, against 2.34e9: the one arm it
+  helps turns on the setting.
+- The proof first under a small limit, then POPMUSIC and the proof again where
+  the first leg did not end. A first leg of 16 million visits ends the proof on
+  GeoLift window 4 (4.79e5 visits in all, the proof from the start design) and
+  on seasonal 40 takes 1.72e7 visits against 1.05e7 for main: the second proof
+  repeats the first leg's work.
+- POPMUSIC on a capped proof's design given the budget of the run the new order
+  skips as well as its own (both of POPMUSIC's limits doubled), so that a
+  capped arm spends on POPMUSIC what main spends. On the two capped arms both
+  orders prove it takes more visits than either order: 4.48e10 against 4.01e10
+  (proof first) and 4.40e10 (main) at 90 markets, AR(1), and 6.59e10 against
+  6.09e10 and 6.44e10 at 100 markets, random walk. The cutoff rounds take the
+  visits they take with the proof first (1.562e10 and 3.585e10), so the second
+  budget buys those two arms nothing. At 120 markets (below) it returns
+  certified gaps of 2.09, 4.70, 5.57 and 5.10% against the proof first's 2.30,
+  4.74, 5.57 and 5.10% and main's 2.09, 5.30, 5.45 and 4.40%, for main's
+  visits. Under this phase's bar it is closed: it saves time on no arm and adds
+  POPMUSIC's 5e9 visits to every capped one.
+- A gate on the count split's plan. Over the 64 arms above run with the plan
+  recorded, the proof from the start design takes fewer visits on 15 of the 16
+  arms planned `both`, 20 of 22 `no_gain`, 23 of 24 `no_effect` and both
+  `k_side`: no plan marks the arms where POPMUSIC pays.
+
+Not measured. The order was changed to POPMUSIC first in #1229 because on
+75-airport Q = 2 panels the start design of that date sat 18 to 92% above the
+optimum and the proof stopped at its limit; those panels are not in the
+repository and were not run again. On the 69 arms above the start design of
+today's start search sits at most 36% above the optimum. The Q = 3 arms beyond
+the five benchmark arms were not run: POPMUSIC is 1% of the solve on those
+five.
+
+At 120 markets neither order ends with a proof. The proof stops at its limit,
+POPMUSIC runs on its design, and the cutoff rounds run until their budget
+leaves too little for another, after the same visits under every order
+(1.298e11, 1.929e11, 1.455e11 and 2.000e11 on the four panels below). Four
+seasonal panels at Q = 2, main at 3e2a404f4, status `certified_gap` on every
+run; the third order is the doubled budget of the list above:
+
+| arm | order | the proof starts from | the capped proof's design | clusters POPMUSIC improved after the proof | design returned | lower bound | gap | visits |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| random walk, seed 0 | POPMUSIC first (main) | 9.3262 | 9.0292 | 0 | 8.9166 | 8.7300 | 2.09% | 1.598e+11 |
+| random walk, seed 0 | proof first | 10.0328 | 9.1175 | 2 | 8.9358 | 8.7300 | 2.30% | 1.548e+11 |
+| random walk, seed 0 | proof first, POPMUSIC's limits doubled | 10.0328 | 9.1175 | 3 | 8.9166 | 8.7300 | 2.09% | 1.598e+11 |
+| AR(1), seed 0 | POPMUSIC first (main) | 8.1250 | 7.6374 | 0 | 7.6176 | 7.2139 | 5.30% | 2.216e+11 |
+| AR(1), seed 0 | proof first | 8.3580 | 7.6627 | 1 | 7.5728 | 7.2139 | 4.74% | 2.176e+11 |
+| AR(1), seed 0 | proof first, POPMUSIC's limits doubled | 8.3580 | 7.6627 | 2 | 7.5696 | 7.2139 | 4.70% | 2.224e+11 |
+| random walk, seed 1 | POPMUSIC first (main) | 5.0278 | 4.7618 | 2 | 4.7334 | 4.4753 | 5.45% | 1.755e+11 |
+| random walk, seed 1 | proof first | 5.1022 | 4.7977 | 0 | 4.7395 | 4.4753 | 5.57% | 1.705e+11 |
+| random walk, seed 1 | proof first, POPMUSIC's limits doubled | 5.1022 | 4.7977 | 0 | 4.7395 | 4.4753 | 5.57% | 1.755e+11 |
+| AR(1), seed 1 | POPMUSIC first (main) | 5.9224 | 5.8159 | 0 | 5.7851 | 5.5304 | 4.40% | 2.300e+11 |
+| AR(1), seed 1 | proof first | 6.3142 | 5.8276 | 0 | 5.8276 | 5.5304 | 5.10% | 2.250e+11 |
+| AR(1), seed 1 | proof first, POPMUSIC's limits doubled | 6.3142 | 5.8276 | 0 | 5.8276 | 5.5304 | 5.10% | 2.299e+11 |
+
+- Every order certifies the same lower bound on a panel: the bound does not
+  turn on the design the proof starts from.
+- With the proof first the capped proof's design is 0.98, 0.33, 0.75 and 0.20%
+  costlier than main's: the proof starts higher and stops at the same limit.
+- The design returned is 0.21, 0.13 and 0.73% costlier than main's on three
+  panels and 0.59% cheaper on one, in 0.969, 0.982, 0.972 and 0.978 of main's
+  visits: the difference is POPMUSIC's run before the proof, to within 4e8
+  visits.
+- The doubled budget spends main's visits (1.000, 1.004, 1.000 and 1.000 of
+  them). It returns main's design on the first panel and a design 0.63% cheaper
+  than main's on the second, and on the two seed-1 panels POPMUSIC improves no
+  cluster with either budget, so it returns the proof-first design.
+- Which stage of the cutoff rounds found each returned design was not recorded,
+  and no mechanism is claimed for the panel where the costlier incumbent ended
+  at the cheaper design.
+
+Where the proof cannot finish, then, the order moves the returned design by
+under 1% of its cost, in either direction, and leaves the bound where it was.
+What an arm of this size gets from POPMUSIC's budget after a capped proof is a
+question for the tightness work at 120 markets, with these twelve runs as its
+starting measurement.
+
+The stage table on the branch's code (main's at 3e2a404f4 plus this change),
+measured as the table of the flag's entry: one process a run with the stages
+timed from outside, alone on the machine, the faster of two runs.
+
+| arm | Q | solve (s) | scoring | root LP | cuts | start | POPMUSIC | proof | rest |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| seasonal 40, random walk | 2 | 0.28 | 15% | 5% | 7% | 39% | 0% | 34% | 0% |
+| GeoLift window 4 | 2 | 0.27 | 7% | 3% | 8% | 79% | 0% | 3% | 0% |
+| GeoLift window 6 | 2 | 0.57 | 3% | 1% | 4% | 89% | 0% | 3% | 0% |
+| GeoLift window 5 | 2 | 0.30 | 7% | 2% | 6% | 79% | 0% | 5% | 0% |
+| GeoLift window 15 | 2 | 0.33 | 6% | 2% | 7% | 79% | 0% | 5% | 0% |
+| seasonal 60, AR(1) | 2 | 1.89 | 12% | 3% | 1% | 8% | 0% | 75% | 0% |
+| seasonal 60, random walk | 2 | 3.33 | 7% | 2% | 0% | 7% | 0% | 84% | 0% |
+| seasonal 32, random walk | 3 | 0.91 | 64% | 13% | 0% | 16% | 0% | 6% | 1% |
+| seasonal 36, random walk | 3 | 1.61 | 69% | 16% | 0% | 11% | 0% | 3% | 1% |
+| GeoLift window 4 | 3 | 0.83 | 69% | 17% | 0% | 6% | 0% | 7% | 1% |
+| seasonal 40, random walk | 3 | 4.87 | 45% | 9% | 0% | 11% | 0% | 34% | 1% |
+| seasonal 40, AR(1) | 3 | 3.28 | 66% | 13% | 0% | 12% | 0% | 9% | 1% |
+
+POPMUSIC runs on none of the twelve. The largest stage is the start design on
+five arms (seasonal 40 at Q = 2 and the four GeoLift windows, 39 to 89%), the
+proof on the two seasonal 60-market arms (75 and 84%) and scoring on the five Q
+= 3 arms (45 to 69%). Against that entry's table the solve goes from 0.81 to
+0.27 s (GeoLift window 4), 1.12 to 0.30 s (window 5), 0.51 to 0.33 s (window
+15), 0.65 to 0.57 s (window 6), 2.35 to 1.89 s and 4.92 to 3.33 s (seasonal 60,
+AR(1) and random walk). Five arms read 0.28, 0.91, 1.65, 0.85 and 3.28 s on
+main and 0.28, 0.91, 1.61, 0.83 and 3.28 s here. The twelfth, seasonal 40 on
+the random walk at Q = 3, reads 6.70 s in that entry and 4.87 s here, and the
+change does not account for it: scoring, which the change does not touch, took
+3.3 s in that entry's runs and 2.2 s in these. Main timed again beside these
+runs reads 5.12 and 5.38 s on that arm (scoring 2.25 and 2.51 s), and the
+paired rounds above read 4.90 s on main and 4.95 s on the branch.
+
+The flag. With the branch merged, condition 1 holds for every item: item 3's
+budgets are closed by the measurements above and the order of its stages is
+built. Condition 2 holds warm, the branch at or under final main on every arm
+of the table and final main at 0.10 to 0.69 of the baseline, and cold as the
+entry above amends it. The first solve on an empty cache was not timed on the
+branch: the change adds no compiled function, and on these twelve arms
+POPMUSIC's are no longer compiled. Condition 3 is the table above. The flag
+goes up with the merge.
 
 #### Two regimes: what to make cheaper and what to make tighter (added 2026-12-19)
 
