@@ -1049,9 +1049,9 @@ markets is a minimum-weight perfect matching on the complete graph of markets
 (Edmonds 1965). `mlsynth/utils/pangeo_helpers/matching.py` (written here,
 now PANGEO's pairs path) is the primal-dual blossom algorithm in its
 O(n^3) form, in Numba, written from Lawler (1976, chapter 6) and Galil (1986,
-section 3). It is a clean-room implementation: Blossom VI (Kolmogorov 2009) and
-networkx served only as reference solvers to compare answers against, and no
-code was taken from either.
+section 3). It is a clean-room implementation: Blossom VI (Arkhipov and
+Kolmogorov 2026) and networkx served only as reference solvers to compare
+answers against, and no code was taken from either.
 
 With an odd count, a dummy market joined to every market at cost 0 makes the
 count even, and the market matched to it is the one left out. The rest is the
@@ -1106,16 +1106,18 @@ certificate included, takes 9 to 11 ms against 0.72 to 0.83 s for PANGEO's
 cvxpy MIP and 2.0 to 2.2 s for the staged certificate (after the stop rules).
 
 The Numba solver is 5 to 26 times slower than Blossom VI's. Blossom VI starts
-from a greedy fractional matching and keeps each blossom's edges in priority
-queues (Kolmogorov 2009), while this solver is the dense O(n^3) form, which
-scans every slack in each dual step. It is 200 to 300 times faster than
-networkx, the pure-Python form of the same algorithm.
+from an approximate fractional matching (Arkhipov and Kolmogorov 2026, appendix,
+"Implementation remarks") and keeps the edges at its alternating trees in
+priority queues, as Blossom V does (section 4), while this solver is the dense
+O(n^3) form, which scans every slack in each dual step. It is 200 to 300 times
+faster than networkx, the pure-Python form of the same algorithm.
 
 References: Edmonds, "Paths, trees, and flowers", Canad. J. Math. 17 (1965)
 449-467; Lawler, "Combinatorial Optimization: Networks and Matroids", 1976;
-Galil, ACM Computing Surveys 18 (1986) 23-38; Kolmogorov, "Blossom V", Math.
-Prog. Comp. 1 (2009) 43-67; Kaibel and Walter, arXiv:1703.09505 (2017); Korte
-and Vygen, "Combinatorial Optimization", 6th ed., 2018; Higham, "Accuracy and
+Galil, ACM Computing Surveys 18 (1986) 23-38; Arkhipov and Kolmogorov, "Blossom
+VI: A practical minimum weight perfect matching algorithm", arXiv:2604.20351v2
+(2026), code at github.com/Paul566/blossom-vi; Kaibel and Walter,
+arXiv:1703.09505 (2017); Korte and Vygen, "Combinatorial Optimization", 6th ed., 2018; Higham, "Accuracy and
 Stability of Numerical Algorithms", 2nd ed., 2002; Shewchuk, Discrete Comput.
 Geom. 18 (1997) 305-363.
 

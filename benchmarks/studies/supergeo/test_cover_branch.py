@@ -397,7 +397,10 @@ def test_nothing_is_emitted_without_a_trace(capsys, caplog):
     zK, cap = _cap(t, 0.02)
     with caplog.at_level(logging.DEBUG):
         cb.branch_and_bound(lambda cons, trace: cb.rows_node(S, W, cap, cons, trace=trace), cap, node_limit=2)
-    assert capsys.readouterr() == ("", "") and not caplog.records
+    # Only this repository's loggers count: at DEBUG, numba logs while it compiles a kernel and matplotlib while it is
+    # first imported, and both happen inside the call when no earlier test in the process has used the search.
+    ours = [r for r in caplog.records if r.name.split(".")[0] in ("mlsynth", "benchmarks", "root")]
+    assert capsys.readouterr() == ("", "") and ours == []
 
 
 def test_an_infeasible_node_is_in_the_trace():
