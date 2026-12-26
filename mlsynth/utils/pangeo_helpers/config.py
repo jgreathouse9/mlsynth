@@ -221,16 +221,16 @@ class PANGEOConfig(BaseModel):
     max_stratum_size: Optional[int] = Field(
         default=None,
         description="Largest number of geos the exact path designs as one "
-                    "arm or stratum. A larger one, or one with more candidate "
-                    "groups than the exact path scores (columns.MAX_COLUMNS), "
-                    "is split into automatic strata of near-equal size by "
-                    "balanced k-means on the rows the cost uses, each designed "
-                    "exactly, then repaired by exact re-solves of pairs of "
-                    "strata (results.automatic_strata). It is also the size of "
-                    "the automatic strata, which hold at most 16 geos when it "
-                    "is None (default), and an arm is then split only past "
-                    "MAX_COLUMNS. At least 2. Pairs (max_supergeo_size=1) are "
-                    "never split.")
+                    "arm or stratum. A larger one is split into automatic "
+                    "strata of near-equal size by balanced k-means on the "
+                    "rows the cost uses, each designed exactly, then repaired "
+                    "by exact re-solves of pairs of strata "
+                    "(results.automatic_strata). It is also the size of the "
+                    "automatic strata, which hold at most 16 geos when it is "
+                    "None (default). An arm is then split only past "
+                    "MAX_COLUMNS, and there only in the cases "
+                    "certify_past_column_limit names. At least 2. Pairs "
+                    "(max_supergeo_size=1) are never split.")
     seed_exact_search: bool = Field(
         default=True,
         description="When max_stratum_size splits an arm or stratum the exact "
@@ -241,21 +241,21 @@ class PANGEOConfig(BaseModel):
                     "certify_past_column_limit.")
     certify_past_column_limit: bool = Field(
         default=True,
-        description="Past MAX_COLUMNS, start from the automatic strata's "
-                    "design and search every group the root LP's bound cannot "
-                    "exclude at that design's cost, without storing the rest "
-                    "(the root LP by streamed column generation, then the "
-                    "exact path's search, POPMUSIC and certify rounds on the "
-                    "survivors): the design returned is never worse than the "
-                    "strata's and carries a certified gap (mip_reports, path "
-                    "'streamed'). It takes much longer than the strata alone: "
-                    "a 160-market Q = 2 seasonal arm took about 31 minutes on "
-                    "one thread at the default budgets, against about 2.5 for "
-                    "the strata, and found a design 22% cheaper with a "
-                    "certified gap of 14.4%; a 211-market arm took 97 minutes "
-                    "and found one 28% cheaper, within 17.1%. False returns "
-                    "the strata's design "
-                    "uncertified.")
+        description="Past MAX_COLUMNS, search every group a cheaper design "
+                    "could use, without storing the rest (True): the root LP "
+                    "by streamed column generation, then the exact path's "
+                    "search, POPMUSIC and certify rounds on the groups the "
+                    "root LP's bound cannot exclude at a first design's cost. "
+                    "The design returned is never worse than the first and "
+                    "carries a certified gap (mip_reports, path 'streamed'). "
+                    "Under objective 'ss_res' or 'weighted', with "
+                    "separate_halves off, no max_pair_spend_gap and no "
+                    "max_stratum_size, the first design is the side-means "
+                    "start's, which forms no strata (results.start_designs). "
+                    "In every other case, and where that start finds no "
+                    "design, it is the automatic strata's "
+                    "(results.automatic_strata). False returns the automatic "
+                    "strata's design alone, uncertified.")
     verbose: bool = Field(
         default=False,
         description="Log the exact solver's progress through the logging "
@@ -443,15 +443,16 @@ class PANGEOConfig(BaseModel):
                     "returns a proved optimum or a certified gap. The "
                     "clustering heuristic it used to select measured 6.4 to "
                     "26.8 times the optimum's cost on seasonal arms of 20 to 80 "
-                    "markets and no longer runs: an arm with more candidate "
-                    "groups than the exact path scores is designed on automatic "
-                    "strata (max_stratum_size). Passing True or False "
+                    "markets and no longer runs (max_stratum_size and "
+                    "certify_past_column_limit say how an arm too large for "
+                    "the exact path is designed). Passing True or False "
                     "raises a DeprecationWarning.")
     fast_candidates: int = Field(
         default=5, ge=1,
         description="Accepted and unused: the clustering heuristic it tuned "
-                    "no longer runs (an arm too large for the exact path is "
-                    "designed on automatic strata, max_stratum_size).")
+                    "no longer runs (max_stratum_size and "
+                    "certify_past_column_limit say how an arm too large for "
+                    "the exact path is designed).")
     objective: Literal["ss_res", "r2", "weighted", "supergeo_total"] = Field(
         default="ss_res",
         description="Per-pair parallelism cost: 'ss_res' (absolute DiD "

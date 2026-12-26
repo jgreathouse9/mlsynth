@@ -43,8 +43,8 @@ class PangeoStrataWarning(UserWarning):
 
 class PangeoHeuristicFallbackWarning(UserWarning):
     """No longer raised: an arm with more candidate groups than the exact path scores (``columns.MAX_COLUMNS``) is
-    started from automatic strata (``PangeoResults.automatic_strata``) and searched from there
-    (:mod:`.streamed`). Kept so that filters naming it still import."""
+    searched without storing them (:mod:`.streamed`), from the side-means start (``PangeoResults.start_designs``) or
+    from automatic strata (``PangeoResults.automatic_strata``). Kept so that filters naming it still import."""
 
 
 class PangeoCertifiedGapWarning(UserWarning):
@@ -830,7 +830,7 @@ class PangeoResults(DesignResult):
         ``weighted``, with no ``adjacency`` and no spend gap). When it found
         a design, the search started from it and the arm has no
         ``automatic_strata`` report; when it found none, the arm started
-        from the automatic strata as before.
+        from the automatic strata.
     strata_price : dict
         ``{arm_label: StrataPriceReport}`` under ``compare_unstratified=True``:
         the stratified design beside the same arm designed across all its
