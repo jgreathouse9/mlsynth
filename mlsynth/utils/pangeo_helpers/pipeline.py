@@ -665,7 +665,8 @@ def run_pangeo(
     max_stratum_size : int, optional
         The most markets the exact path designs as one arm or stratum (None:
         no limit but ``columns.MAX_COLUMNS``). A larger one is designed on
-        automatic strata (:func:`_design_on_automatic_strata`). Pairs are
+        automatic strata (:func:`_design_on_automatic_strata`); past
+        ``columns.MAX_COLUMNS`` see ``certify_past_column_limit``. Pairs are
         never split.
     seed_exact_search : bool
         When ``max_stratum_size`` splits an arm or stratum the exact path can
@@ -674,11 +675,14 @@ def run_pangeo(
         default); False returns the split's design alone, with none. Past
         ``columns.MAX_COLUMNS`` see ``certify_past_column_limit``.
     certify_past_column_limit : bool
-        Past ``columns.MAX_COLUMNS``, start from the automatic strata's
-        design and search the groups the root bound cannot exclude at its
-        cost without storing the rest (:func:`.streamed.solve_streamed`):
-        a design never worse than the strata's, with a certified gap (True,
-        default); False returns the strata's design uncertified.
+        Past ``columns.MAX_COLUMNS``, search the groups the root bound cannot
+        exclude at a first design's cost without storing the rest
+        (:func:`.streamed.solve_streamed`): a design never worse than the
+        first, with a certified gap (True, default). The first design is the
+        side-means start's, with no strata, where :func:`.side_means.applies`
+        holds and ``max_stratum_size`` is None; otherwise, and where that
+        start finds no design, it is the automatic strata's. False returns
+        the automatic strata's design uncertified.
     verbose : bool
         Log the exact path's progress (:func:`.columns.solve_exact`, each
         stratum's solve included) and the streamed solver's (:mod:`.streamed`).
@@ -740,12 +744,12 @@ def run_pangeo(
     fast : bool, optional
         Deprecated: passing it raises a DeprecationWarning and changes
         nothing. Every arm is designed by the exact path, except an arm or
-        stratum past ``max_stratum_size`` or with more candidate groups than
-        ``columns.MAX_COLUMNS``, which is designed on automatic strata
-        (reported in ``results.automatic_strata``). Past ``MAX_COLUMNS`` that
-        design starts the streamed search (``certify_past_column_limit``);
-        an arm left with the strata's design alone has no certificate and is
-        listed in ``metadata["heuristic_arms"]``.
+        stratum past ``max_stratum_size``, which is designed on automatic
+        strata (reported in ``results.automatic_strata``), or with more
+        candidate groups than ``columns.MAX_COLUMNS``, which the streamed
+        search designs (``certify_past_column_limit``). An arm left with the
+        automatic strata's design alone has no certificate and is listed in
+        ``metadata["heuristic_arms"]``.
     assignment_seed : int
         Seed of the fair coin drawn in each pair, after the pairs are chosen,
         to decide which half is treated (:func:`_coin_flips`). The pairs do
@@ -901,9 +905,11 @@ def run_pangeo(
         start, auto = None, None
         if (too_many
                 or (max_stratum_size is not None and idx.size > max_stratum_size)):
-            # More groups than the exact path scores, or more markets than the caller allows: automatic strata,
-            # each designed exactly, repaired by exact re-solves (roadmap, phase 4b). Past the limit it is the
-            # design, with no certificate; within it, it seeds the exact search below.
+            # More groups than the exact path scores, or more markets than the caller allows. Past the limit the
+            # streamed search runs, from the side-means start where it applies and from automatic strata elsewhere;
+            # without that search the strata's design is returned, with no certificate. Within the limit the strata's
+            # design seeds the exact search below. Each stratum is designed exactly by ``exact`` and the strata are
+            # repaired by exact re-solves (roadmap, phase 4b).
             def exact(units):
                 return solve_exact(
                     np.asarray(sorted(units), dtype=int), Y[:, e_idx], max_supergeo_size,
@@ -945,9 +951,9 @@ def run_pangeo(
                     idx, exact, X, halves, max_supergeo_size, max_stratum_size, cell_min_pairs, where, affinity=A)
                 diag = dict(diag, start_method="automatic_strata")
             if streaming:
-                # The strata's design starts a search over every group the root bound cannot exclude at its cost,
-                # scored as it is enumerated and kept only when it survives (streamed.py): never worse than the
-                # strata's design, and certified.
+                # The first design, the side-means start's or the strata's, starts a search over every group the root
+                # bound cannot exclude at its cost, scored as it is enumerated and kept only when it survives
+                # (streamed.py): never worse than the first design, and certified.
                 chosen, sdiag = _streamed.solve_streamed(
                     idx, Y[:, e_idx], max_supergeo_size, start=start, min_pairs=cell_min_pairs,
                     objective=objective, weights=weights, cov=cov, cov_scales=cov_scales, cov_weights=cov_w,

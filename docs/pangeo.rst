@@ -239,17 +239,19 @@ The concrete failure / stall modes:
   feasible design, but the parallelism :math:`R^2` stays low and the MDE
   blows up — a signal that a geo experiment here is underpowered and the
   read will be noisy regardless of split.
-- The exact search cannot finish. Set partitioning is NP-hard, so past
-  about 80 geos at :math:`Q=2` the search stops at its node budget and
-  returns its best design with a certified gap (about 9% at 120 geos with
-  the default budgets); raising ``search_node_limit``,
-  ``popmusic_node_limit`` and ``certify_node_limit`` narrows it. Past 148
-  geos at :math:`Q=2` (50 at :math:`Q=3`, 33 at :math:`Q=4`) the search
-  cannot hold every candidate group: the arm starts from a first design
-  found without scoring every group (the side-means start, or automatic
-  strata) and the search runs over the groups a cheaper design could use, with a
-  certified gap that is wider than within the limit (14.4% at 160 geos,
-  17.1% at 211).
+- The exact search cannot finish. Set partitioning is NP-hard, so on a large
+  arm the search can stop at its limits and return its best design with a
+  certified gap; raising ``search_node_limit``, ``popmusic_node_limit`` and
+  ``certify_node_limit``, and the work limits beside them, narrows it. On
+  simulated seasonal panels (``make_seasonal_sales_panel``) at :math:`Q=2` with
+  every option at its default, six at each size, the optimum was proved on all
+  six at each size from 20 to 100 geos and on one of six at 120, where the
+  other five ended with certified gaps of 2.9% to 6.7%. Past 148 geos at :math:`Q=2` (50
+  at :math:`Q=3`, 33 at :math:`Q=4`) the search cannot hold every candidate
+  group: the arm starts from a first design found without scoring every group
+  (the side-means start, or automatic strata) and the search runs over the
+  groups a cheaper design could use, with a certified gap where it does not
+  finish.
   A smaller :math:`Q` keeps a larger arm on the full exact search.
 - Too few geos / arms. A pool that cannot form a balanced pair (e.g.
   two wildly different markets) has no good design to find.
@@ -372,8 +374,13 @@ program's value, the cliques the round found and the count so far.
 The search scores every admissible pair before it starts, so an arm with more
 admissible pairs than it can hold (``columns.MAX_COLUMNS``, 20 million: past
 148 geos at :math:`Q=2`, 50 at :math:`Q=3` and 33 at :math:`Q=4`) cannot be
-designed this way. Such an arm, or an arm with more geos than
-``max_stratum_size``, is designed on automatic strata. Its geos are split into
+designed this way. By default it is searched without storing every pair,
+from a first design that needs no strata under ``objective="ss_res"`` and
+``"weighted"`` (the side-means start; both are described below). An arm with
+more geos than ``max_stratum_size`` is designed on automatic strata, and so
+are an arm past the limit under ``certify_past_column_limit=False`` and the
+first design of an arm past it where the side-means start does not apply or
+finds none. The arm's geos are split into
 the fewest strata of near-equal size, at most 16 geos each (``max_stratum_size``
 sets another size), and never so large that the union of two cannot be
 designed by the search, by balanced k-means on
@@ -402,8 +409,8 @@ the same sizes, repaired the same way, ended within 1 to 3 points of it, at
 about 35 times the time (benchmarks/studies/supergeo/PANGEO_ROADMAP.md, phase
 4b). A smaller :math:`Q` keeps a larger arm on the exact search.
 
-When the search past the column limit runs (below), the strata follow the root
-LP instead of the paths alone. The root LP is the relaxation of the design in
+When the search past the column limit (below) starts from strata, they follow
+the root LP instead of the paths alone. The root LP is the relaxation of the design in
 which each candidate group may be taken fractionally, and its optimum puts
 weight on the groups a cheap design is made of. Two geos that share LP weight,
 the affinity :math:`A_{ij} = \sum_{g \ni i, j} x_g`, belong in one stratum, and
@@ -422,7 +429,8 @@ planted groups, and across the other panels their design after the re-solves
 was the cheapest or within 0.02 of the cheapest of k-means, random and
 anticlustered strata (benchmarks/studies/supergeo/PANGEO_ROADMAP.md, phase 4b).
 
-Past the column limit the automatic design is a start, not the answer
+Past the column limit the first design, the side-means start's or the
+automatic strata's, is a start and not the answer
 (``certify_past_column_limit=True``, the default). The root LP is solved by
 column generation with every pricing round one pass over the groups,
 enumerated and never stored. A pricing round keeps the groups of least
@@ -439,7 +447,7 @@ Lagrangian bound :math:`L` and
 reduced costs :math:`\bar c_g` decide which groups can matter: a design with
 at least :math:`k` pairs costs at least :math:`L + \bar c_g` for each of its
 groups :math:`g` with :math:`\bar c_g > 0`, so every design that costs at most
-:math:`U`, the automatic design's cost, uses only groups with
+:math:`U`, the first design's cost, uses only groups with
 :math:`\bar c_g \le U - L`. One more pass keeps those groups, and the search,
 POPMUSIC and the certify rounds run on them as on an arm within the limit. A
 lower bound :math:`B` they prove holds for every design that costs at most
@@ -450,7 +458,7 @@ limit holds, :math:`U` is lowered until they fit and the bound reads the lower
 survive the lowered :math:`U` ends having found no design among them, every
 design has a group above it and costs more than :math:`U`, which is then the
 bound. The design returned is never worse
-than the automatic one.
+than the first one.
 
 The lowered :math:`U` is not where the bound has to stop. Once a search of the
 surviving groups has ended, the designs it has not seen are those with a group
@@ -505,19 +513,17 @@ nodes, and raised the bound to 1.2% below the design in 67 s with a peak of
 2.8 GB. On the second arm at a limit of 10 million, two walks and 10 cases (569
 nodes, about six minutes) raised the bound from 6.0% to 3.2% below the design.
 
-On a 160-geo :math:`Q=2` seasonal arm the automatic
-design cost 15.23; 4.16 million of the 27.0 million groups survived it, and the
-search found a design costing 11.86 with a certified gap of 14.4%, in about 31
-minutes on one thread against about 2.5 for the automatic design alone. On a
-211-geo arm (81.8 million groups) the automatic design cost 20.75; more groups
-survived it than the limit holds, so the cutoff fell to 20.32, keeping 20.0
-million, and the search found a design costing 14.89 with a certified gap of
-17.1%, in 97 minutes. The
-time is the price of the certificate: ``certify_past_column_limit=False``
-returns the automatic design alone, with no certificate, and ``verbose=True``
-logs each column-generation round, each stage of the search as it ends and,
-every two seconds while a search runs, its nodes, its rate, its incumbent and
-its depth.
+The search takes longer than the strata alone, and its design is cheaper. Both
+were timed when the search was first built, before the side-means start and the
+set join, so the times are those of that version. On a 160-geo :math:`Q=2`
+seasonal arm the automatic design cost 15.23 and took about 2.5 minutes on one
+thread. The search from it took about 31 and found a design costing 11.86 with
+a certified gap of 14.4%. On a 211-geo arm (81.8 million groups) the automatic
+design cost 20.75, and the search found one costing 14.89 with a certified gap
+of 17.1%, in 97 minutes. ``certify_past_column_limit=False`` returns the
+automatic design alone, with no certificate, and ``verbose=True`` logs each
+column-generation round, each stage of the search as it ends and, every two
+seconds while a search runs, its nodes, its rate, its incumbent and its depth.
 
 Under ``objective="ss_res"`` and ``"weighted"``, with ``separate_halves`` off
 and no ``max_pair_spend_gap``, the search past the column limit starts from a
@@ -539,9 +545,9 @@ are the candidate groups, each scored by the arm's own scorer with the bounds
 the search uses. From the root LP's reduced costs over these groups, the
 search's start step picks a first design. When it finds none, a search over
 every candidate group, capped at 200,000 nodes, finds one, and POPMUSIC lowers
-it with the arm's POPMUSIC budgets. That design's cost is :math:`U` above, in
-place of the automatic design's, and the design returned is never worse than
-it. The strata are formed only when neither step finds a design.
+it with the arm's POPMUSIC budgets. That design's cost is :math:`U` above, and
+the design returned is never worse than it. The strata are formed only when
+neither step finds a design.
 
 A start from the strata has not been through the start step, so the search
 over the groups that survive :math:`U` begins with it. The side-means start is
