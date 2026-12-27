@@ -45447,7 +45447,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "a-cut-list-passes-for-a-complete-one"
   find = "            if not complete:\n                return best, proved, \"limit\"\n"
-  replace = ""
+  replace = "            if False:\n                return best, proved, \"limit\"\n"
   models = "a window whose list of groups was cut at the storage limit, searched and proved as if complete"
 
   [[target.mutant]]
@@ -45489,7 +45489,7 @@ timeout = 900.0
   [[target.mutant]]
   id = "a-pass-that-does-not-move-forward"
   find = "            if lim <= last:\n                lim = top\n"
-  replace = ""
+  replace = "            if False:\n                lim = top\n"
   models = "a window whose width is lost to rounding, searched again without end"
 
   [[target.mutant]]
@@ -45527,7 +45527,7 @@ timeout = 300.0
   [[target.mutant]]
   id = "the-assignment-that-was-run-is-not-among-the-drawn"
   find = "    J[0] = 0\n"
-  replace = ""
+  replace = "    J[0] = J[0]\n"
   models = "a p-value of zero, from drawn assignments that leave out the one that was run"
 
   [[target.mutant]]
