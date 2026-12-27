@@ -109,6 +109,19 @@ class SupergeoPair:
         The stratum the pair's markets share, when the design was given
         ``strata``: the label of the one column, or the tuple of labels from
         broad to fine of several. ``None`` for an unstratified design.
+    controls : list of list or None
+        For a group of three (``supergeos_per_group=3``), the markets of each
+        of the two untreated supergeos, in the order of their first markets;
+        ``control`` lists the same markets together. ``control_mean`` is then
+        the mean of the two supergeos' mean paths, each supergeo counted once
+        whatever its number of markets, and ``gap_variance`` the group's cost:
+        its supergeos' three squared distances, summed and divided by four.
+        ``None`` for a pair.
+    treated_part : int or None
+        For a group of three, which of its supergeos the draw treats, from 0
+        to 2 in the order of their first markets, each with probability 1/3
+        (:mod:`.one_of_three`). ``first_half_treated`` is then True when it is
+        0. ``None`` for a pair.
     """
 
     treatment: List[Any]
@@ -124,6 +137,13 @@ class SupergeoPair:
     ratio_resid: np.ndarray = field(default_factory=lambda: np.empty(0))
     first_half_treated: bool = True
     stratum: Any = None
+    controls: Optional[List[List[Any]]] = None
+    treated_part: Optional[int] = None
+
+    @property
+    def n_supergeos(self) -> int:
+        """How many supergeos the draw chooses between: 2 in a pair, 3 in a group of three."""
+        return 2 if self.controls is None else 1 + len(self.controls)
 
 
 @dataclass(frozen=True)
@@ -203,8 +223,11 @@ class MipSolveReport:
         The final status: ``"optimal"`` or ``"optimal_inaccurate"`` from a
         MIP or a finished search, or ``"certified_gap"`` when the exact
         path's certify budget ended its rounds first and the design comes
-        with the gap it certified (``search`` is then ``"certified"``). Other statuses
-        raise.
+        with the gap it certified (``search`` is then ``"certified"``). A
+        design of groups of three (:mod:`.triplets`) also reads
+        ``"certified_gap"`` when its work limit ended its search, and
+        ``"no_bound"`` when no positive bound was reached, so nothing is
+        known of its distance from the cheapest. Other statuses raise.
     presolve_retry : bool
         True when the first solve was not optimal and was repeated once with
         presolve off.
@@ -550,6 +573,11 @@ class SpendBalanceReport:
     raises every treated market's spend by one proportion ``r`` spends a fixed budget ``B`` at ``r = B / treated``, so
     its ``r`` moves with the coins the same way.
 
+    A design of groups of three (``supergeos_per_group=3``) treats one supergeo in three: the mean is a third of
+    ``total``, ``least`` and ``most`` take each group's lightest and heaviest supergeo, ``sd`` is
+    ``sqrt(sum over groups of the three squared differences) / 3``, and ``largest_gap`` is the largest group's
+    heaviest less lightest supergeo over the group's spend.
+
     Attributes
     ----------
     total : float
@@ -782,6 +810,10 @@ class PangeoResults(DesignResult):
         ``{arm_label: ArmDesign}`` -- the supergeo-pair design per arm.
     max_supergeo_size : int
         The Q used (max size of either supergeo within a pair).
+    supergeos_per_group : int
+        2 when each group is a pair with one half treated, 3 when it holds
+        three supergeos with one treated (``supergeos_per_group`` of the
+        configuration).
     time_labels : np.ndarray
         Pre-period time labels the design was built on.
     effects : PangeoEffects or None
@@ -852,6 +884,7 @@ class PangeoResults(DesignResult):
 
     arm_designs: Dict[Any, ArmDesign] = Field(default_factory=dict)
     max_supergeo_size: Optional[int] = None
+    supergeos_per_group: int = 2
     time_labels: Optional[np.ndarray] = None
     effects: Optional[Any] = None  # PangeoEffects when post-period data given
     assignment_seed: Optional[int] = None

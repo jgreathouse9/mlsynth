@@ -46,6 +46,20 @@ _FAST_DEPRECATED = ("PANGEO: 'fast' is deprecated and no longer changes the desi
                     "certified gap.")
 
 
+_WITH_THREE = frozenset({
+    "df", "outcome", "arm", "unitid", "time", "post_col", "spend_col", "weight_col", "supergeos_per_group",
+    "max_supergeo_size", "min_pairs", "assignment_seed", "objective", "recency_decay", "frac_E", "compute_power",
+    "power_target", "power_alpha", "power_post_periods", "power_budget", "att_augment", "att_trend",
+    "display_graphs", "save", "verbose"})
+"""The options a design of groups of three reads (``supergeos_per_group=3``)."""
+
+
+def _is_default(field, value) -> bool:
+    """Whether an option holds its default: None where that is the default, or an equal plain value. A table or a list
+    is a choice made."""
+    return value is field.default or (isinstance(value, (int, float, str)) and value == field.default)
+
+
 class PANGEOConfig(BaseModel):
     """Configuration for the PANGEO experimental-design estimator.
 
@@ -203,6 +217,22 @@ class PANGEOConfig(BaseModel):
                     "(default), Q is selected automatically by minimising the "
                     "program-level MDE over feasible Q (see metadata "
                     "'q_sweep').")
+    supergeos_per_group: Literal[2, 3] = Field(
+        default=2,
+        description="How many supergeos a group holds, one of them treated. 2 "
+                    "(default) is a pair: half the supergeos are treated. 3 "
+                    "treats one supergeo in three, each with probability 1/3, "
+                    "so a go-dark or a heavy-up touches a third of the markets "
+                    "(Chen et al. 2023, arXiv:2301.12044, section 5). The "
+                    "groups are chosen by an exact search on the same "
+                    "trajectories; max_supergeo_size is then the most markets "
+                    "a supergeo holds and must be 1 (the arm's number of "
+                    "markets a multiple of 3) or 2 (any number from 3 up), and "
+                    "min_pairs the fewest groups. Without a floor the search "
+                    "merges markets into few groups, and two groups cannot "
+                    "reject at 5%, so set min_pairs. Takes the objectives "
+                    "'ss_res' and 'weighted', weight_col, spend_col and "
+                    "several arms; the other design options are refused.")
     min_pairs: int = Field(
         default=1, ge=1,
         description="Minimum number of supergeo pairs per arm.")
@@ -808,6 +838,25 @@ class PANGEOConfig(BaseModel):
         return list(cols)
 
     @model_validator(mode="after")
+    def _three_supergeos_scope(self) -> "PANGEOConfig":
+        """Groups of three take the options in :data:`_WITH_THREE`. Any other
+        one set away from its default is refused by name, so an option added
+        later is refused until it is built for them."""
+        if self.supergeos_per_group == 2:
+            return self
+        if self.max_supergeo_size not in (1, 2):
+            raise ValueError("supergeos_per_group=3 needs max_supergeo_size to be 1 or 2, the most markets a "
+                             f"supergeo holds; got {self.max_supergeo_size!r}. The automatic choice is not built.")
+        if self.objective not in ("ss_res", "weighted"):
+            raise ValueError(f"supergeos_per_group=3 is not built with objective={self.objective!r}; it takes "
+                             "'ss_res' and 'weighted'.")
+        given = [n for n in type(self).model_fields if n in self.model_fields_set - _WITH_THREE
+                 and not _is_default(type(self).model_fields[n], getattr(self, n))]
+        if given:
+            raise ValueError(f"supergeos_per_group=3 is not built with {', '.join(given)}.")
+        return self
+
+    @model_validator(mode="after")
     def _covariate_adjustment_settings(self) -> "PANGEOConfig":
         """The adjustment is made on the post period, to columns that are not the panel's own."""
         if self.adjust_covariates is None:
@@ -1000,6 +1049,14 @@ class PANGEOConfig(BaseModel):
         if self.fast is not None:
             warnings.warn(_FAST_DEPRECATED, DeprecationWarning, stacklevel=2)
         return self
+
+    @field_validator("supergeos_per_group", mode="before")
+    @classmethod
+    def _supergeos_are_a_count(cls, v):
+        """True equals 1 and 2.0 equals 2, so the literal alone would read them."""
+        if isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, np.integer)) or int(v) not in (2, 3):
+            raise ValueError(f"supergeos_per_group must be 2 or 3, not {v!r}")
+        return int(v)
 
     @model_validator(mode="after")
     def _supergeo_total_scope(self) -> "PANGEOConfig":

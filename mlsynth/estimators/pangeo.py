@@ -53,6 +53,7 @@ from ..utils.pangeo_helpers.budget import BudgetLimits
 from ..utils.pangeo_helpers.spend import compute_spend_balance, market_spend
 from ..utils.pangeo_helpers.structures import PangeoResults
 from ..utils.pangeo_helpers.trimmed_power import simulate_trimmed_power
+from ..utils.pangeo_helpers.triplet_design import run_triplets
 
 
 class PANGEO:
@@ -159,52 +160,61 @@ class PANGEO:
                 W = border_weights(inputs.unit_names, self.config.adjacency)
                 if self.config.separate_halves:
                     borders = kept_apart(W, self.config.separate_threshold)
-            results = run_pangeo(
-                inputs=inputs,
-                max_supergeo_size=self.max_supergeo_size,
-                min_pairs=self.min_pairs,
-                fast_candidates=self.fast_candidates,
-                objective=self.objective,
-                recency_decay=self.recency_decay,
-                frac_E=self.frac_E,
-                covariate_weights=self.covariate_weights,
-                compute_power=self.compute_power,
-                power_target=self.power_target,
-                power_alpha=self.power_alpha,
-                power_post_periods=self.power_post_periods,
-                att_augment=self.att_augment,
-                att_trend=self.att_trend,
-                q_selection=self.q_selection,
-                q_min_pairs=self.q_min_pairs,
-                q_pair_search=self.q_pair_search,
-                compute_q_sweep=self.compute_q_sweep,
-                mip_backend=self.mip_backend,
-                mip_rel_gap=self.mip_rel_gap,
-                mip_abs_gap=self.mip_abs_gap,
-                assignment_seed=self.config.assignment_seed,
-                certify_node_limit=self.config.certify_node_limit,
-                popmusic_node_limit=self.config.popmusic_node_limit,
-                noise_stop_block=self.config.noise_stop_block,
-                search_node_limit=self.config.search_node_limit,
-                search_work_limit=self.config.search_work_limit,
-                certify_work_limit=self.config.certify_work_limit,
-                popmusic_work_limit=self.config.popmusic_work_limit,
-                search_threads=self.config.search_threads,
-                count_split=self.config.count_split,
-                odd_set_cuts=self.config.odd_set_cuts,
-                max_stratum_size=self.config.max_stratum_size,
-                seed_exact_search=self.config.seed_exact_search,
-                compare_unstratified=self.config.compare_unstratified,
-                certify_past_column_limit=self.config.certify_past_column_limit,
-                verbose=self.config.verbose,
-                borders=borders,
-                spend_gap=spend_gap,
-                budget=budget,
-                exclude_pairs=self.config.exclude_pairs,
-                exclusion_method=self.config.exclusion_method,
-                max_excluded_share=self.config.max_excluded_share,
-                exclusion_spend=exclusion_spend,
-            )
+            if self.config.supergeos_per_group == 3:       # the config refuses every option this path does not read
+                results = run_triplets(
+                    inputs, max_supergeo_size=self.max_supergeo_size, min_pairs=self.min_pairs,
+                    objective=self.objective, recency_decay=self.recency_decay, frac_E=self.frac_E,
+                    compute_power=self.compute_power, power_target=self.power_target, power_alpha=self.power_alpha,
+                    power_post_periods=self.power_post_periods, att_augment=self.att_augment,
+                    att_trend=self.att_trend, assignment_seed=self.config.assignment_seed,
+                    verbose=self.config.verbose)
+            else:
+                results = run_pangeo(
+                    inputs=inputs,
+                    max_supergeo_size=self.max_supergeo_size,
+                    min_pairs=self.min_pairs,
+                    fast_candidates=self.fast_candidates,
+                    objective=self.objective,
+                    recency_decay=self.recency_decay,
+                    frac_E=self.frac_E,
+                    covariate_weights=self.covariate_weights,
+                    compute_power=self.compute_power,
+                    power_target=self.power_target,
+                    power_alpha=self.power_alpha,
+                    power_post_periods=self.power_post_periods,
+                    att_augment=self.att_augment,
+                    att_trend=self.att_trend,
+                    q_selection=self.q_selection,
+                    q_min_pairs=self.q_min_pairs,
+                    q_pair_search=self.q_pair_search,
+                    compute_q_sweep=self.compute_q_sweep,
+                    mip_backend=self.mip_backend,
+                    mip_rel_gap=self.mip_rel_gap,
+                    mip_abs_gap=self.mip_abs_gap,
+                    assignment_seed=self.config.assignment_seed,
+                    certify_node_limit=self.config.certify_node_limit,
+                    popmusic_node_limit=self.config.popmusic_node_limit,
+                    noise_stop_block=self.config.noise_stop_block,
+                    search_node_limit=self.config.search_node_limit,
+                    search_work_limit=self.config.search_work_limit,
+                    certify_work_limit=self.config.certify_work_limit,
+                    popmusic_work_limit=self.config.popmusic_work_limit,
+                    search_threads=self.config.search_threads,
+                    count_split=self.config.count_split,
+                    odd_set_cuts=self.config.odd_set_cuts,
+                    max_stratum_size=self.config.max_stratum_size,
+                    seed_exact_search=self.config.seed_exact_search,
+                    compare_unstratified=self.config.compare_unstratified,
+                    certify_past_column_limit=self.config.certify_past_column_limit,
+                    verbose=self.config.verbose,
+                    borders=borders,
+                    spend_gap=spend_gap,
+                    budget=budget,
+                    exclude_pairs=self.config.exclude_pairs,
+                    exclusion_method=self.config.exclusion_method,
+                    max_excluded_share=self.config.max_excluded_share,
+                    exclusion_spend=exclusion_spend,
+                )
             if self.config.adjacency is not None:
                 results = results.model_copy(update={
                     "border_share": compute_border_share(results, inputs.unit_names, self.config.adjacency)})

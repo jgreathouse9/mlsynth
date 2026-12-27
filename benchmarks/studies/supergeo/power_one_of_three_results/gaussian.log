@@ -1,0 +1,29 @@
+ratio of the test's own multiplier to t(1 - alpha/2) + t(power) at 2K - 2 df, 3000 draws
+alpha 0.05 power 0.8 groups  3: form 3.72, even 1.083, uneven 0.906 to 1.097
+alpha 0.05 power 0.8 groups  4: form 3.35, even 0.993, uneven 0.878 to 1.048
+alpha 0.05 power 0.8 groups  5: form 3.19, even 0.999, uneven 0.904 to 1.023
+alpha 0.05 power 0.8 groups  6: form 3.11, even 0.993, uneven 0.909 to 1.025
+alpha 0.05 power 0.8 groups  8: form 3.01, even 1.002, uneven 0.925 to 1.000
+alpha 0.05 power 0.8 groups 12: form 2.93, even 1.009, uneven 0.983 to 1.005
+alpha 0.05 power 0.8 groups 20: form 2.88, even 1.002, uneven 0.984 to 1.010
+alpha 0.05 power 0.9 groups  3: form 4.31, even 1.072, uneven 0.922 to 1.135
+alpha 0.05 power 0.9 groups  4: form 3.89, even 0.993, uneven 0.906 to 1.050
+alpha 0.05 power 0.9 groups  5: form 3.70, even 0.991, uneven 0.912 to 1.030
+alpha 0.05 power 0.9 groups  6: form 3.60, even 1.011, uneven 0.953 to 1.018
+alpha 0.05 power 0.9 groups  8: form 3.49, even 0.992, uneven 0.962 to 1.052
+alpha 0.05 power 0.9 groups 12: form 3.40, even 1.007, uneven 0.980 to 1.015
+alpha 0.05 power 0.9 groups 20: form 3.33, even 1.023, uneven 0.946 to 0.998
+alpha 0.1 power 0.8 groups  3: form 3.07, even 1.084, uneven 0.962 to 1.144
+alpha 0.1 power 0.8 groups  4: form 2.85, even 0.983, uneven 0.921 to 0.999
+alpha 0.1 power 0.8 groups  5: form 2.75, even 0.995, uneven 0.896 to 1.024
+alpha 0.1 power 0.8 groups  6: form 2.69, even 0.978, uneven 0.845 to 1.044
+alpha 0.1 power 0.8 groups  8: form 2.63, even 0.997, uneven 0.965 to 0.986
+alpha 0.1 power 0.8 groups 12: form 2.58, even 1.002, uneven 0.927 to 0.989
+alpha 0.1 power 0.8 groups 20: form 2.54, even 0.996, uneven 0.957 to 1.019
+alpha 0.02 power 0.8 groups  3: cannot reject
+alpha 0.02 power 0.8 groups  4: form 4.05, even 1.126, uneven 0.975 to 1.182
+alpha 0.02 power 0.8 groups  5: form 3.79, even 1.045, uneven 1.037 to 1.120
+alpha 0.02 power 0.8 groups  6: form 3.64, even 1.001, uneven 0.890 to 1.038
+alpha 0.02 power 0.8 groups  8: form 3.49, even 1.007, uneven 0.898 to 1.002
+alpha 0.02 power 0.8 groups 12: form 3.37, even 1.005, uneven 0.994 to 1.029
+alpha 0.02 power 0.8 groups 20: form 3.28, even 0.989, uneven 0.977 to 1.010
