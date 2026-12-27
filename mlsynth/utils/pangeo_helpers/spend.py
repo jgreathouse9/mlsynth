@@ -19,10 +19,16 @@ sums, never as a difference of totals. The standard deviation is :func:`math.hyp
 so that no square leaves the float range (squared, a gap past 1.3e154 is inf and one below 1.5e-154 is 0). Every
 other sum is of nonnegative spends within the total, so a total within the largest float keeps them all finite,
 and a total past it is refused.
+
+A group of three supergeos treats one of them, each with probability 1/3 (:mod:`.one_of_three`). With supergeo j of
+group k spending ``S_kj``, the treated spend has mean ``sum_kj S_kj / 3``, a third of the designed markets' spend,
+ranges over ``[sum_k min_j S_kj, sum_k max_j S_kj]``, and has variance ``sum_k sum_{i<j} (S_ki - S_kj)^2 / 9``, the
+variance of one draw from three written in its differences.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 import sys
 from typing import Any, Mapping, Sequence, Tuple
@@ -69,34 +75,38 @@ def _total(values, what: str) -> float:
                          "whose balance is read in shares of the total.") from None
 
 
-def _check_halves(halves: Sequence[Tuple[float, float]], periods: int) -> None:
+def _check_halves(halves: Sequence[Tuple[float, ...]], periods: int) -> None:
     if int(periods) < 1:
         raise ValueError(f"periods must be at least 1, not {periods!r}.")
-    for k, (a, b) in enumerate(halves):
-        for v in (a, b):
+    if len({len(h) for h in halves}) > 1:
+        raise ValueError("every group must have the same number of supergeos.")
+    for k, sides in enumerate(halves):
+        for v in sides:
             if not (math.isfinite(v) and v >= 0.0):
-                raise ValueError(f"pair {k}'s halves must spend a finite, non-negative amount; got {(a, b)!r}.")
+                raise ValueError(f"pair {k}'s halves must spend a finite, non-negative amount; got {tuple(sides)!r}.")
     _total((v for h in halves for v in h), "The halves' spend")
 
 
-def spend_balance(halves: Sequence[Tuple[float, float]], periods: int) -> SpendBalanceReport:
+def spend_balance(halves: Sequence[Tuple[float, ...]], periods: int) -> SpendBalanceReport:
     """The :class:`.SpendBalanceReport` of pairs whose halves spend ``halves``: one ``(treated, control)`` per pair,
-    the treated half first as the coins drew it, each summed over ``periods`` design-window periods.
+    the treated half first as the coins drew it, each summed over ``periods`` design-window periods. Groups of three
+    give three spends each, the treated supergeo's first.
 
     Raises ``ValueError`` for a negative or non-finite spend, for halves whose spend sums past the largest float, and
     for ``periods`` below 1.
     """
     _check_halves(halves, periods)
-    lo = [min(t, c) for t, c in halves]
-    hi = [max(t, c) for t, c in halves]
-    gaps = [t - c for t, c in halves]
+    lo = [min(h) for h in halves]
+    hi = [max(h) for h in halves]
+    gaps = [a - b for h in halves for a, b in itertools.combinations(h, 2)]     # one a pair, three a group of three
+    sides = len(halves[0]) if halves else 2                                     # the sd: hypot / 2 or / 3
     return SpendBalanceReport(
         total=math.fsum(v for h in halves for v in h),
-        treated=math.fsum(t for t, _ in halves),
+        treated=math.fsum(h[0] for h in halves),
         least=math.fsum(lo),
         most=math.fsum(hi),
-        sd=math.hypot(*gaps) / 2.0,
-        largest_gap=max((abs(g) / (t + c) if t + c > 0.0 else 0.0 for g, (t, c) in zip(gaps, halves)),
+        sd=math.hypot(*gaps) / float(sides),
+        largest_gap=max((abs(b - a) / sum(h) if sum(h) > 0.0 else 0.0 for a, b, h in zip(lo, hi, halves)),
                         default=0.0),
         n_pairs=len(halves),
         periods=int(periods),
@@ -126,7 +136,7 @@ def compute_spend_balance(results: PangeoResults, labels: Sequence[Any], spend: 
     by_market = dict(zip(labels, map(float, spend)))
     arms = {}
     for arm, design in results.arm_designs.items():
-        halves = [(math.fsum(by_market[u] for u in p.treatment), math.fsum(by_market[u] for u in p.control))
+        halves = [tuple(math.fsum(by_market[u] for u in side) for side in (p.treatment, *(p.controls or [p.control])))
                   for p in design.pairs]
         arms[arm] = spend_balance(halves, periods)
     return SpendBalance(program=combine(arms, periods), arms=arms)

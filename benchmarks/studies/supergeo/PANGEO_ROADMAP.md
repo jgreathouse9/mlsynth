@@ -6486,8 +6486,8 @@ pairs to keep. Neither repairs a design after a market is lost.
 
 Chen, Doudchenko, Jiang, Stein and Ying list three extensions in their section 5,
 "Future work" (arXiv:2301.12044v1, 28 January 2023, pp. 18-19). Each is recorded
-here with what PANGEO has today and what it would take. Status on 2026-12-25:
-item 1 is closed as measured; item 2's distance term is built and its
+here with what PANGEO has today and what it would take. Status on 2026-12-27:
+item 1 is built for groups of three; item 2's distance term is built and its
 aggregation rule is open; item 3's threshold on flows is built and its soft
 term is measured, not built. Items 1 and 3 were first measured on 2026-12-21
 (below each), and the derivations below are this roadmap's, not the paper's.
@@ -6499,7 +6499,7 @@ term is measured, not built. Items 1 and 3 were first measured on 2026-12-21
    quadruplets, etc. and assigning only one supergeo in each group to treatment."
    (pp. 18-19)
 
-   Today every PANGEO group has two halves and one fair coin, so every market is
+   Before the build every PANGEO group had two halves and one fair coin, so every market is
    treated with probability 1/2. `budget_cap` and `budget_floor` bound the spend
    the treated halves cut, and a cap below half an arm's spend raises;
    `max_pair_spend_gap` keeps a group's halves near equal in spend. Nothing lowers
@@ -6573,11 +6573,40 @@ term is measured, not built. Items 1 and 3 were first measured on 2026-12-21
    than pairs on the same markets (r = 3, post mean, the two panel families),
    for a third less treated spend.
 
+   Built for r = 3 (2026-12-27, `supergeos_per_group=3`). The measurements above
+   hold one market in each part, and on them the item was closed as measured on
+   2026-12-25. It was reopened for parts of up to two markets, where a treated
+   supergeo of two can be compared with four other markets. `triplets.py` holds
+   the search, `one_of_three.py` the lottery, `triplet_design.py` the designs of
+   the arms; `effects.py` and `power.py` hold the test and the detectable effect.
+   Parts of three or more, groups of four, and the options written for pairs
+   (strata, covariates, borders, budgets, excluded pairs) are not built.
 
-   Closed (2026-12-25): measured, not built. The case triplets serve is a
-   treated share of a third with the effect wanted on every market, and there
-   they cost 17% to 45% more variance than pairs. The build would change the
-   scorer, the test and the power analysis together for that one case.
+   Measured with the library (`one_of_three.py`, `one_of_three_results/`): 60
+   markets, 42 design weeks, 18 test weeks, seeds 0 to 9 of each factor, a floor
+   of one group for every five markets at Q = 2, the standard error of the
+   average effect exact over the lottery. Medians, in percent of the mean level:
+
+   | groups | Q | treated spend | random walk | AR(1) | proved |
+   | --- | --- | --- | --- | --- | --- |
+   | pairs | 1 | 0.50 | 1.56 | 0.98 | 20 of 20 |
+   | pairs | 2 | 0.50 | 0.94 | 0.85 | 20 of 20 |
+   | three | 1 | 0.33 | 2.09 | 1.18 | 20 of 20 |
+   | three | 2 | 0.33 | 1.10 | 1.07 | 6 of 20 |
+
+   Panel by panel at Q = 2 the ratio of three to two has median 1.10 (random
+   walk) and 1.25 (AR(1)), and three had the lower error on 2 of the 20 panels.
+   Against pairs of single markets three at Q = 2 has median 0.67 and 1.09, and
+   the lower error on 13 of 20. The gaps of the 14 designs that were not proved
+   optimal are 2.1% to 11.6% of the cost.
+
+   The search. At Q = 1 every arm of 30 to 120 markets was proved in at most 2.7
+   s. At Q = 2 with that floor, 52 weeks and one core (three runs at a time on four
+   cores), the six arms of 30 were proved in 0.2 s and three of six arms of 60 in
+   15 to 20 s; the other three stopped at the work limit with gaps of 4.5, 6.5 and
+   17.0%. The four arms of 90 took 27 to 35 s and end with gaps of 25 to 31%, and
+   the four of 120 took 33 to 43 s with gaps of 30 to 37%. How much of a gap is
+   the bound and how much the design is not measured.
 
 2. More matching variables. In their words: "The current MIP formulation can be
    extended to include additional matching variables such as: socio-demographic

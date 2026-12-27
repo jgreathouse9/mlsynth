@@ -59,6 +59,10 @@ the extrapolation uncertainty. The validity condition is that the
 augmentation + trend deliver. The arm and **program** ATTs apply this
 single-treated-unit estimator to the supergeo aggregate at each level, each
 pair weighted by its markets' total weight (a weight fixed before its coin); the program number is the headline.
+
+A design of groups of three (``supergeos_per_group=3``) is read the same way, with each group's control path the mean
+of its two untreated supergeos' paths. Its tests recompute the same statistics under the assignments of its own
+lottery, one supergeo treated in three (:mod:`.one_of_three`), in the place of the coin's sign flips.
 """
 
 from __future__ import annotations
@@ -74,6 +78,7 @@ import pandas as pd
 from scipy.stats import norm, t as _t
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError, MlsynthEstimationError
+from . import one_of_three as _three
 from .covariate_effects import AdjustedOutcome, CovariateAdjustment
 from .parallelism import _wavg
 from .strata_effects import (NationalLift, StrataEffects, StrataLift, combine_strata, stratum_df,
@@ -628,9 +633,21 @@ def _pair_records(arm_design, pos, Y_post, weights, Y_pre=None):
     halves (its market count when ``weights`` is None). It is fixed before the
     pair's coin decides which half is treated, so neither the weights nor the
     estimand move with the coins; the design-based variance results of
-    PANGEO_ROADMAP.md, phase 5f, all assume weights fixed this way."""
+    PANGEO_ROADMAP.md, phase 5f, all assume weights fixed this way.
+
+    A group of three (``SupergeoPair.controls``) needs ``Y_pre``. Its record also holds the paths of its three
+    supergeos, the treated one first (``parts_pre``, ``parts_post``), and its control path is the mean of the two
+    untreated supergeos' paths, each supergeo counted once whatever its number of markets."""
     recs = []
     for p in arm_design.pairs:
+        if p.controls is not None:
+            parts = [[pos[u] for u in side] for side in (p.treatment, *p.controls)]
+            pre, post = (np.vstack([_wavg(Y, i, weights) for i in parts]) for Y in (Y_pre, Y_post))
+            members = sum(parts, [])
+            recs.append({"YT_pre": pre[0], "YC_pre": pre[1:].mean(axis=0), "YT_post": post[0],
+                         "YC_post": post[1:].mean(axis=0), "parts_pre": pre, "parts_post": post,
+                         "weight": float(len(members) if weights is None else weights[members].sum())})
+            continue
         t_idx = [pos[u] for u in p.treatment]
         c_idx = [pos[u] for u in p.control]
         recs.append({
@@ -665,6 +682,23 @@ def _patterns_with_identity(k: int, *, rng):
     if not exact:
         signs[0] = 1.0
     return signs, exact
+
+
+def _of_three(recs) -> bool:
+    """Whether the level's groups hold three supergeos, one of them treated (:mod:`.one_of_three`)."""
+    return "parts_pre" in recs[0]
+
+
+def _part_levels(recs):
+    """Per group of three, each supergeo's pre-period mean and its change to the post-period mean, ``(K, 3)`` each, the
+    treated supergeo first."""
+    pre = np.array([r["parts_pre"].mean(axis=1) for r in recs])
+    return pre, np.array([r["parts_post"].mean(axis=1) for r in recs]) - pre
+
+
+def _shares(w: np.ndarray) -> np.ndarray:
+    """Weights that sum to one; equal ones when none has weight."""
+    return w / w.sum() if w.sum() > 0 else np.full(w.size, 1.0 / w.size)
 
 
 def _design_matrix(YC: np.ndarray, n_total: int, augment: bool, trend: bool, extra: Optional[np.ndarray] = None):
@@ -779,9 +813,14 @@ def _inverted_interval(d: np.ndarray, wn: np.ndarray, signs: np.ndarray, alpha: 
     """
     d = np.asarray(d, dtype=float)
     wn = np.asarray(wn, dtype=float)
-    A = signs @ (wn * d)
-    B = signs @ wn
-    att = float(wn @ d)
+    return _interval_from(signs @ (wn * d), signs @ wn, float(wn @ d), alpha)
+
+
+def _interval_from(A: np.ndarray, B: np.ndarray, att: float, alpha: float):
+    """:func:`_inverted_interval` from the assignments' two sums: the statistic is ``A_s - theta B_s`` under
+    assignment s, and ``att - theta`` under the one that was run. The argument there uses only ``|B_s| <= 1`` and
+    ``A_s = B_s att`` where ``|B_s| = 1``, and both hold for groups of three (:mod:`.one_of_three`), whose ``B_s`` lies
+    between ``-1/2`` and 1 and is 1 only when every group with weight keeps its treated supergeo."""
     n = A.size
     qa = B * B - 1.0
     qb = -2.0 * (A * B - att)
@@ -836,7 +875,12 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
     on patterns drawn uniformly keeps its level when the observed assignment is one of them (Ritzwoller, Romano
     and Shaikh, "Randomization Inference: Theory and Applications", arXiv 2406.09521v2, Remark 2.1, with the
     p-value of their equation (5)); drawn without it, the count can be zero and the test then rejects at every
-    level. The p-value is therefore at least ``1 / n_perm``."""
+    level. The p-value is therefore at least ``1 / n_perm``.
+
+    Groups of three take their own lottery's assignments in the patterns' place (:mod:`.one_of_three`): every one of
+    the ``3^K`` up to ``one_of_three.EXACT_GROUPS`` groups. The two standard errors carry over. They read only the
+    groups' contrasts and weights, and the leave-one-out variance is at least the estimate's in expectation for any
+    contrasts drawn independently across groups."""
     d, w = _pair_did_contrasts(recs)
     k = d.size
     wsum = w.sum()
@@ -845,11 +889,17 @@ def _randomization_inference(level, recs, alpha, *, rng) -> RandomizationInferen
 
     coef = wn * d
     obs = abs(float(coef.sum()))
-    signs, exact = _patterns_with_identity(k, rng=rng)
-    null_abs = np.abs(signs @ coef)
+    if _of_three(recs):
+        J, exact = _three.assignments(k, rng=rng, draws=DRAWN_SIGN_PATTERNS)
+        A = _three.sums(_part_levels(recs)[1], wn, J)
+        null_abs, slack = np.abs(A), 1e-9 * float(np.abs(coef).sum())      # relative: the draw run counts itself
+        inv_lo, inv_hi = _interval_from(A, _three.kept(wn, J), att, alpha)
+    else:
+        signs, exact = _patterns_with_identity(k, rng=rng)
+        null_abs, slack = np.abs(signs @ coef), 1e-12
+        inv_lo, inv_hi = _inverted_interval(d, wn, signs, alpha)
     n_perm = int(null_abs.size)
-    p_perm = float((null_abs >= obs - 1e-12).sum() / n_perm)
-    inv_lo, inv_hi = _inverted_interval(d, wn, signs, alpha)
+    p_perm = float((null_abs >= obs - slack).sum() / n_perm)
 
     n_eff = float(1.0 / np.sum(wn ** 2))
     if k > 1:
@@ -902,10 +952,37 @@ def _adid_flip_inference(MT: np.ndarray, MC: np.ndarray, wn: np.ndarray, signs: 
     MC = np.asarray(MC, dtype=float)
     wn = np.asarray(wn, dtype=float)
     signs = np.asarray(signs, dtype=float)
-    T = MT.shape[1]
     keep = np.vstack([np.ones(signs.shape[1], dtype=bool), signs > 0])        # row 0: the observed assignment
     WT, WC = keep * wn, (~keep) * wn
     YT, YC = WT @ MT + WC @ MC, WT @ MC + WC @ MT                            # (B + 1, T)
+    return _refit_inference(YT, YC, WT[1:].sum(axis=1), 1.0, n_pre, augment, trend, alpha, extra)
+
+
+def _adid_three_inference(parts: np.ndarray, wn: np.ndarray, J: np.ndarray, n_pre: int, augment: bool, trend: bool,
+                          alpha: float) -> AdidFlip:
+    """:func:`_adid_flip_inference` for groups of three: the ADID refitted under every assignment in ``J``
+    (:func:`.one_of_three.assignments`). ``parts``, ``(K, 3, T)``, holds each group's supergeo paths, the treated one
+    first. Under an assignment the treated path averages the supergeos it treats and the control path each group's
+    other two. An effect theta on a supergeo that was treated then reaches the control path through half of its group's
+    weight, so ``b_s = -u_s + (1 - u_s) c_s / 2``."""
+    parts = np.asarray(parts, dtype=float)
+    wn = np.asarray(wn, dtype=float)
+    T = parts.shape[2]
+    J = np.vstack([np.zeros((1, J.shape[1]), dtype=J.dtype), J])              # row 0: the assignment that was run
+    hot = np.stack([J == j for j in range(3)], axis=2) * wn[:, None]          # (B + 1, K, 3)
+    flat = parts.reshape(-1, T)
+    YT = hot.reshape(len(J), -1) @ flat
+    YC = (wn[:, None] - hot).reshape(len(J), -1) @ flat / 2.0
+    return _refit_inference(YT, YC, _three.treated_share(wn, J[1:]), 0.5, n_pre, augment, trend, alpha, None)
+
+
+def _refit_inference(YT: np.ndarray, YC: np.ndarray, u: np.ndarray, spill: float, n_pre: int, augment: bool,
+                     trend: bool, alpha: float, extra: Optional[np.ndarray]) -> AdidFlip:
+    """The refits and their inversion for :func:`_adid_flip_inference`: ``YT`` and ``YC`` hold the treated and control
+    paths under the assignment that was run (row 0) and under each assignment tested, ``u`` the weight share of groups
+    each of those keeps, and ``spill`` the share of a group's weight its treated half or supergeo has on the control
+    path once another takes its place (1 in a pair, 1/2 in a group of three): ``b_s = -u_s + (1 - u_s) spill c_s``."""
+    T = YT.shape[1]
     X = _design_matrix(YC, T, augment, trend, extra)
     y = YT if augment else YT - YC
     Q, R = np.linalg.qr(X[:, :n_pre, :])
@@ -913,8 +990,7 @@ def _adid_flip_inference(MT: np.ndarray, MC: np.ndarray, wn: np.ndarray, signs: 
     a_all = (y[:, n_pre:] - np.einsum("ptk,pk->pt", X[:, n_pre:, :], beta)).mean(axis=1)
     att, a = float(a_all[0]), a_all[1:]
     c = beta[1:, 1] if augment else np.ones(a.size)
-    u = WT[1:].sum(axis=1)
-    b = -u + (1.0 - u) * c
+    b = -u + (1.0 - u) * spill * c
     n = a.size
     p_value = float(np.mean(np.abs(a) >= abs(att) - 1e-9 * (1.0 + abs(att))))
 
@@ -1007,18 +1083,44 @@ def _ratio_inference(level, dY: np.ndarray, dS: np.ndarray, wn: np.ndarray, sign
     dS = np.asarray(dS, dtype=float)
     wn = np.asarray(wn, dtype=float)
     signs = np.asarray(signs, dtype=float)
-    A, C = float(wn @ dY), float(wn @ dS)
-    As, Cs = signs @ (wn * dY), signs @ (wn * dS)
-    scale_c = float(np.abs(wn * dS).sum())
+    return _ratio_from(level, wn * dY, wn * dS, float(wn @ dY), float(wn @ dS), signs @ (wn * dY), signs @ (wn * dS),
+                       alpha, exact=exact)
+
+
+def _ratio_from(level, wY: np.ndarray, wS: np.ndarray, A: float, C: float, As: np.ndarray, Cs: np.ndarray,
+                alpha: float, *, exact: bool) -> RatioInference:
+    """:func:`_ratio_inference` from the assignments' sums: ``A`` and ``C`` under the one that was run, ``As`` and
+    ``Cs`` under each one tested. ``wY`` and ``wS`` are the terms ``A`` and ``C`` add up."""
+    scale_c = float(np.abs(wS).sum())
     iroas = A / C if abs(C) > 1e-12 * max(scale_c, 1e-300) else float("nan")
-    p_value = float(np.mean(np.abs(As) >= abs(A) - 1e-9 * (1.0 + float(np.abs(wn * dY).sum()))))
+    p_value = float(np.mean(np.abs(As) >= abs(A) - 1e-9 * (1.0 + float(np.abs(wY).sum()))))
     qa, qb, qc = Cs * Cs - C * C, -2.0 * (As * Cs - A * C), As * As - A * A
     lo, hi, is_interval, pts = _accepted_set(qa, qb, qc, alpha, Cs * Cs + C * C, 2.0 * (np.abs(As * Cs) + abs(A * C)),
                                              As * As + A * A)
     return RatioInference(level=str(level), iroas=float(iroas), incremental_response=A, incremental_spend=C,
                           ci_lower=lo, ci_upper=hi, bounded=bool(np.isfinite(lo) and np.isfinite(hi)),
-                          is_interval=bool(is_interval), p_value=p_value, n_perm=int(signs.shape[0]),
+                          is_interval=bool(is_interval), p_value=p_value, n_perm=int(As.size),
                           exact=bool(exact), breakpoints=pts)
+
+
+def _three_ratio(level, dY: np.ndarray, dS: np.ndarray, wn: np.ndarray, alpha: float, *, rng) -> RatioInference:
+    """:func:`_ratio_inference` for groups of three: ``dY`` and ``dS``, ``(K, 3)``, hold the change of every supergeo's
+    response and spend, the treated one first. At the true return theta, ``dY - theta dS`` is the change each supergeo
+    would have shown whoever was treated, so its contrast under every assignment is as likely as the one observed."""
+    J, exact = _three.assignments(wn.size, rng=rng, draws=DRAWN_SIGN_PATTERNS)
+    wY, wS = wn * _three.contrasts(dY)[:, 0], wn * _three.contrasts(dS)[:, 0]
+    return _ratio_from(level, wY, wS, float(wY.sum()), float(wS.sum()), _three.sums(dY, wn, J), _three.sums(dS, wn, J),
+                       alpha, exact=exact)
+
+
+def _level_ratio(level, recs, dS: np.ndarray, alpha: float, *, rng) -> RatioInference:
+    """One level's return on ad spend with its test, from the pairs' spend contrasts ``dS``, or from the changes of a
+    group of three's supergeos (:func:`_spend_contrasts`)."""
+    dY, w = _pair_did_contrasts(recs)
+    if _of_three(recs):
+        return _three_ratio(level, _part_levels(recs)[1], dS, _shares(w), alpha, rng=rng)
+    signs, exact = _patterns_with_identity(w.size, rng=rng)
+    return _ratio_inference(level, dY, dS, _shares(w), signs, alpha, exact=exact)
 
 
 def _as_lift(r: RatioInference) -> LiftInference:
@@ -1039,6 +1141,24 @@ def _lift_inference(level, d: np.ndarray, c: np.ndarray, wn: np.ndarray, signs: 
     ratio's at zero, which depends on ``d`` alone.
     """
     return _as_lift(_ratio_inference(level, d, c, wn, signs, alpha, exact=exact))
+
+
+def _level_lift(level, recs, alpha: float, *, rng) -> LiftInference:
+    """One level's lift with its test.
+
+    For groups of three the lift is a return too, on a spend made of the response. Let supergeo j of a group have
+    pre-period mean ``q_j`` and change ``x_j``, supergeo 0 the treated one, and let a lift theta multiply the treated
+    supergeo's post-period mean ``m`` by ``1 + theta``, so ``x_0 = (1 + theta) m - q_0``. Put ``S_0 = q_0`` and
+    ``S_j = -x_j`` for the other two. At the true lift ``x_j - theta S_j`` is then ``1 + theta`` times the change
+    supergeo j shows when nobody is treated, for all three supergeos, so its contrasts are equally likely under every
+    assignment; and the contrast of ``S`` is ``q_0 + (x_1 + x_2) / 2``, the treated supergeo's counterfactual."""
+    d, w = _pair_did_contrasts(recs)
+    if _of_three(recs):
+        pre, change = _part_levels(recs)
+        spend = np.column_stack([pre[:, 0], -change[:, 1:]])
+        return _as_lift(_three_ratio(level, change, spend, _shares(w), alpha, rng=rng))
+    signs, exact = _patterns_with_identity(w.size, rng=rng)
+    return _lift_inference(level, d, _counterfactual_responses(recs), _shares(w), signs, alpha, exact=exact)
 
 
 def _trimmed_inference(level, dY: np.ndarray, dS: np.ndarray, wn: np.ndarray, alpha: float, *,
@@ -1132,9 +1252,14 @@ def _strata_lift(labels, d: np.ndarray, c: np.ndarray, w: np.ndarray, alpha: flo
 
 def _spend_contrasts(arm_design, pos, S_pre, S_post, weights):
     """Per pair: the within-pair difference-in-differences of spend, treated half minus control half, post mean
-    minus pre mean, each half aggregated as the outcome is (``_pair_records``)."""
+    minus pre mean, each half aggregated as the outcome is (``_pair_records``). Per group of three, the change of each
+    supergeo's spend, the treated one first: a row of three."""
     out = []
     for p in arm_design.pairs:
+        if p.controls is not None:
+            out.append([float(_wavg(S_post, i, weights).mean() - _wavg(S_pre, i, weights).mean())
+                        for i in ([pos[u] for u in side] for side in (p.treatment, *p.controls))])
+            continue
         t_idx = [pos[u] for u in p.treatment]
         c_idx = [pos[u] for u in p.control]
         dt = float(_wavg(S_post, t_idx, weights).mean() - _wavg(S_pre, t_idx, weights).mean())
@@ -1151,8 +1276,13 @@ def _aggregate(level, recs, alpha, augment, trend, *, rng, extra=None) -> AttEst
     YC = w @ MC
 
     r = _adid(YT, YC, n_pre, n_post, augment, trend, alpha, extra)
-    signs, exact = _patterns_with_identity(w.size, rng=rng)
-    flip = _adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha, extra)
+    if _of_three(recs):
+        J, exact = _three.assignments(w.size, rng=rng, draws=DRAWN_SIGN_PATTERNS)
+        parts = np.stack([np.hstack([r["parts_pre"], r["parts_post"]]) for r in recs])
+        flip, n_perm = _adid_three_inference(parts, w, J, n_pre, augment, trend, alpha), len(J)
+    else:
+        signs, exact = _patterns_with_identity(w.size, rng=rng)
+        flip, n_perm = _adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha, extra), len(signs)
     baseline = r["baseline"]                 # mean post-period counterfactual
     # A percent of the size of the level: an effect keeps its sign and the interval its order on an outcome whose
     # level is negative (power._percent takes the same form for the MDE).
@@ -1164,7 +1294,7 @@ def _aggregate(level, recs, alpha, augment, trend, *, rng, extra=None) -> AttEst
         ci_lower_pct=pct(flip.ci_lower), ci_upper_pct=pct(flip.ci_upper),
         p_value=flip.p_value, n_post=int(n_post), scale=r["scale"],
         observed=YT, counterfactual=r["counterfactual"],
-        n_perm=int(signs.shape[0]), exact=bool(exact), ci_is_interval=bool(flip.is_interval),
+        n_perm=int(n_perm), exact=bool(exact), ci_is_interval=bool(flip.is_interval),
     )
 
 
@@ -1269,6 +1399,9 @@ def compute_pangeo_effects(
                 f"constant{', the control aggregate' if augment else ''}{', a trend' if trend else ''} and "
                 f"{k - 1 - int(augment) - int(trend)} covariate means). Set adjust_mean_regressor=False, adjust "
                 "for fewer covariates, or use a longer pre-period.")
+    of_three = any(p.controls is not None for d in results.arm_designs.values() for p in d.pairs)
+    if of_three:
+        Y_pre = np.asarray(inputs.Y, dtype=float)
     by_arm = {arm: _pair_records(d, pos, Y_post, weights, Y_pre)
               for arm, d in results.arm_designs.items()}
     all_recs = [r for recs in by_arm.values() for r in recs]
@@ -1311,9 +1444,8 @@ def compute_pangeo_effects(
     for level, recs in [("program", all_recs)] + [(str(arm), recs) for arm, recs in by_arm.items()]:
         d, w = _pair_did_contrasts(recs)
         c = _counterfactual_responses(recs)
-        wn = w / w.sum() if w.sum() > 0 else np.full(w.size, 1.0 / w.size)
-        signs, exact = _patterns_with_identity(w.size, rng=lift_rng)
-        lift[level] = _lift_inference(level, d, c, wn, signs, alpha, exact=exact)
+        wn = _shares(w)
+        lift[level] = _level_lift(level, recs, alpha, rng=lift_rng)
         if trimmed_match:
             trimmed_lift[level] = _trimmed_inference(level, d, c, wn, alpha, trim_rate=trim_rate,
                                                      max_trim_rate=max_trim_rate, rule=trim_rule, lift=True)
@@ -1337,9 +1469,8 @@ def compute_pangeo_effects(
         ratio_rng = np.random.default_rng(2)  # the ratio's drawn patterns past 14 pairs (seeded)
         for level, recs, dS in levels:
             dY, w = _pair_did_contrasts(recs)
-            wn = w / w.sum() if w.sum() > 0 else np.full(w.size, 1.0 / w.size)
-            signs, exact = _patterns_with_identity(w.size, rng=ratio_rng)
-            ratio[level] = _ratio_inference(level, dY, dS, wn, signs, alpha, exact=exact)
+            wn = _shares(w)
+            ratio[level] = _level_ratio(level, recs, dS, alpha, rng=ratio_rng)
             if trimmed_match:
                 trimmed[level] = _trimmed_inference(level, dY, dS, wn, alpha, trim_rate=trim_rate,
                                                     max_trim_rate=max_trim_rate, rule=trim_rule)
@@ -1372,11 +1503,17 @@ def compute_pangeo_effects(
             "estimator": "Augmented DiD (Li & Van den Bulte 2022); "
                          "supergeo aggregate per level, each pair weighted by its markets' "
                          "total weight (fixed before the coins)",
-            "inference": "sign-flip test on the ADID estimate (refitted per "
-                         "coin flip) for the p-value and interval; the time-series "
-                         "prediction-variance SE reported beside it; plus the "
-                         "within-pair contrasts' sign-flip p-value, inverted "
-                         "interval and leave-one-out SE (see .randomization)",
+            "inference": ("permutation test on the ADID estimate (refitted for every "
+                          "assignment of one supergeo in three) for the p-value and "
+                          "interval; the time-series prediction-variance SE reported "
+                          "beside it; plus the within-group contrasts' permutation "
+                          "p-value, inverted interval and leave-one-out SE (see "
+                          ".randomization)" if of_three else
+                          "sign-flip test on the ADID estimate (refitted per "
+                          "coin flip) for the p-value and interval; the time-series "
+                          "prediction-variance SE reported beside it; plus the "
+                          "within-pair contrasts' sign-flip p-value, inverted "
+                          "interval and leave-one-out SE (see .randomization)"),
             "augment": augment, "trend": trend, **metadata_adjust,
         },
         randomization=randomization,

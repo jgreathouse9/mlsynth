@@ -83,6 +83,13 @@ normal multiplier when every pair had the same noise, and rose to about the
 :math:`t_{n_{\\text{eff}}-1}` quantiles when each pair's noise variance was
 inversely proportional to its weight.
 
+A design of groups of three (``supergeos_per_group=3``) treats one supergeo of
+each group, and its test lists :math:`3^K` assignments that have no mirror
+images (:mod:`.one_of_three`). Its p-value is at least :math:`1/3^K`, so the
+form is ``"undetectable"`` below :math:`\\alpha 3^K = 1` and ``"t"`` from there,
+with :math:`2K - 2` degrees of freedom in place of :math:`K - 1`
+(:func:`_t_df`).
+
 Given a budget, each MDE is also stated as a minimum detectable incremental
 return on ad spend (iROAS; PANGEO_ROADMAP.md, phase 5). The reported return
 is :math:`\\sum_k w_k d^{Y}_k / \\sum_k w_k d^{S}_k` (``effects._ratio_inference``),
@@ -149,6 +156,7 @@ from scipy.optimize import brentq
 from scipy.stats import norm, t as tdist
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
+from . import one_of_three as _three
 from .effects import DRAWN_SIGN_PATTERNS, EXACT_SIGN_PATTERNS
 from .time_based import TimeBasedMDE, held_out_gaps, time_based_mde, window_noise
 
@@ -316,7 +324,10 @@ class PowerCurve:
         the analysis's ``alpha`` (module docstring, :func:`_flip_regime`):
         ``"undetectable"`` (the test cannot reject, and every MDE is
         infinite), ``"same_sign"`` (the closed form over the pairs' noise) or
-        ``"t"`` (t quantiles with ``n_pairs - 1`` degrees of freedom).
+        ``"t"`` (t quantiles with ``n_pairs - 1`` degrees of freedom, or
+        ``2 n_pairs - 2`` in a design of groups of three: :func:`_t_df`).
+    supergeos_per_group : int
+        2 for pairs, 3 for groups of three.
     """
 
     level: str
@@ -326,6 +337,7 @@ class PowerCurve:
     points: List[MDEPoint]
     spend_per_budget: float = float("nan")
     power_model: str = "t"
+    supergeos_per_group: int = 2
 
     def mde_pct_by_horizon(self) -> Dict[int, float]:
         """``{post_periods: mde_pct}`` for quick lookup."""
@@ -455,7 +467,7 @@ class PangeoPower:
         The power of the reported sign-flip test in the level's
         ``power_model`` (:func:`_flip_power`): 0 when the test cannot reject,
         the same-sign closed form over the point's ``pair_sd``, or the
-        shifted t with ``n_pairs - 1`` degrees of freedom. ``nan`` for a
+        shifted t with :func:`_t_df` degrees of freedom. ``nan`` for a
         horizon not evaluated or a point without noise.
         """
         curve = self.program if level == "program" else self.arms[level]
@@ -464,7 +476,7 @@ class PangeoPower:
         if pt is None or not pt.se > 0:
             return float("nan")
         effect_abs = abs(effect_pct) / 100.0 * abs(curve.baseline)     # a percent of the level's size (_percent)
-        return _flip_power(effect_abs, curve.n_pairs, self.alpha, pt.pair_sd, pt.se)
+        return _flip_power(effect_abs, curve.n_pairs, self.alpha, pt.pair_sd, pt.se, curve.supergeos_per_group)
 
 
 def _time_based_pct(pt: MDEPoint) -> float:
@@ -498,7 +510,7 @@ def _contributing_pairs(w: np.ndarray, sd: np.ndarray) -> float:
     return float(v2.sum() ** 2 / np.sum(v2 ** 2))
 
 
-def _flip_regime(n_pairs: int, alpha: float) -> str:
+def _flip_regime(n_pairs: int, alpha: float, supergeos: int = 2) -> str:
     """The form of the reported sign-flip test's power at ``n_pairs`` pairs and level ``alpha``.
 
     With every pattern enumerated (``n_pairs <= EXACT_SIGN_PATTERNS``) the test rejects when at most
@@ -515,13 +527,30 @@ def _flip_regime(n_pairs: int, alpha: float) -> str:
     (``effects._patterns_with_identity``), so the count is at least 1 and the test rejects when it is at most
     ``floor(alpha DRAWN_SIGN_PATTERNS)``: below 1 it never rejects (``"undetectable"``), and otherwise the form is
     ``"t"``.
+
+    With ``supergeos=3``, one supergeo of each group is treated and the assignments number ``3^K``
+    (:mod:`.one_of_three`). They have no mirror images, so the observed one is the only one sure to reach its own
+    statistic: the test can reject as soon as ``floor(alpha 3^K) = 1``, from three groups up at 5%, and the form is
+    ``"t"`` from there.
     """
+    if supergeos == 3:
+        draws = 3 ** n_pairs if n_pairs <= _three.EXACT_GROUPS else DRAWN_SIGN_PATTERNS
+        return "t" if int(np.floor(alpha * draws)) >= 1 else "undetectable"
     if n_pairs > EXACT_SIGN_PATTERNS:
         return "t" if int(np.floor(alpha * DRAWN_SIGN_PATTERNS)) >= 1 else "undetectable"
     m = int(np.floor(alpha * 2 ** n_pairs))
     if m < 2:
         return "undetectable"
     return "same_sign" if m < 4 else "t"
+
+
+def _t_df(n_pairs: int, supergeos: int) -> int:
+    """Degrees of freedom of the ``"t"`` form: ``K - 1`` for pairs, ``2K - 2`` for groups of three, whose test reads
+    two contrasts a group. The second is a fit to the test's own power, not a theorem. At a level of 5% and a power
+    of 80%, over 3 to 20 groups of equal weight, the test needs 0.99 to 1.08 times the effect this form gives, and
+    0.88 to 1.10 times with uneven weights and supergeos of one and two markets
+    (benchmarks/studies/supergeo/power_one_of_three.py, whose log has other levels and powers)."""
+    return 2 * n_pairs - 2 if supergeos == 3 else n_pairs - 1
 
 
 def _same_sign_power(tau: float, sd: Sequence[float]) -> float:
@@ -541,7 +570,8 @@ def _same_sign_power(tau: float, sd: Sequence[float]) -> float:
     return float(np.prod(up) + np.prod(down))
 
 
-def _flip_multiplier(n_pairs: int, alpha: float, power: float, sd: Sequence[float], se: float) -> float:
+def _flip_multiplier(n_pairs: int, alpha: float, power: float, sd: Sequence[float], se: float,
+                     supergeos: int = 2) -> float:
     """Standard errors in the MDE of the reported sign-flip test: the effect at which its power is ``power``, over
     ``se``, in the form :func:`_flip_regime` gives.
 
@@ -551,12 +581,14 @@ def _flip_multiplier(n_pairs: int, alpha: float, power: float, sd: Sequence[floa
     ``sum_k phi(tau/sd_k)/sd_k (prod_{j != k} Phi(tau/sd_j) - prod_{j != k} Phi(-tau/sd_j)) >= 0`` for ``tau >= 0``.
     So the root is unique, and ``2 max_k sd_k Phi^{-1}(power^(1/K))`` brackets it, where the first product alone
     exceeds ``power``. Zero when the test's size ``2 / 2^K`` already reaches ``power``, or no pair has noise.
+    Groups of three (``supergeos=3``) take ``2K - 2`` degrees of freedom in the ``"t"`` form (:func:`_t_df`).
     """
-    model = _flip_regime(n_pairs, alpha)
+    model = _flip_regime(n_pairs, alpha, supergeos)
     if model == "undetectable":
         return float("inf")
     if model == "t":
-        return float(tdist.ppf(1.0 - alpha / 2.0, n_pairs - 1) + tdist.ppf(power, n_pairs - 1))
+        df = _t_df(n_pairs, supergeos)
+        return float(tdist.ppf(1.0 - alpha / 2.0, df) + tdist.ppf(power, df))
     if not se > 0:
         return 0.0
     rel = np.asarray(sd, dtype=float) / se
@@ -566,19 +598,21 @@ def _flip_multiplier(n_pairs: int, alpha: float, power: float, sd: Sequence[floa
     return float(brentq(lambda m: _same_sign_power(m, rel) - power, 0.0, hi, xtol=1e-13))
 
 
-def _flip_power(tau: float, n_pairs: int, alpha: float, sd: Sequence[float], se: float) -> float:
+def _flip_power(tau: float, n_pairs: int, alpha: float, sd: Sequence[float], se: float,
+                supergeos: int = 2) -> float:
     """The reported sign-flip test's power at an effect ``tau``, in the form :func:`_flip_regime` gives: 0 when it
     cannot reject, :func:`_same_sign_power` over the pairs' ``sd``, or ``F(tau/se - q) + F(-tau/se - q)`` with
-    ``F`` the t distribution with ``K - 1`` degrees of freedom and ``q`` its ``1 - alpha/2`` quantile. ``se`` is
+    ``F`` the t distribution with :func:`_t_df` degrees of freedom and ``q`` its ``1 - alpha/2`` quantile. ``se`` is
     positive."""
-    model = _flip_regime(n_pairs, alpha)
+    model = _flip_regime(n_pairs, alpha, supergeos)
     if model == "undetectable":
         return 0.0
     if model == "same_sign":
         return _same_sign_power(tau, sd)
-    q = float(tdist.ppf(1.0 - alpha / 2.0, n_pairs - 1))
+    df = _t_df(n_pairs, supergeos)
+    q = float(tdist.ppf(1.0 - alpha / 2.0, df))
     z = float(tau) / se
-    return float(tdist.cdf(z - q, n_pairs - 1) + tdist.cdf(-z - q, n_pairs - 1))
+    return float(tdist.cdf(z - q, df) + tdist.cdf(-z - q, df))
 
 
 def _times(multiplier: float, se: float) -> float:
@@ -630,7 +664,7 @@ def _pooled_ar1_rho(residual_series: Sequence[np.ndarray]) -> float:
 
 
 def _outcome_mde(w: np.ndarray, sigma2: np.ndarray, pre_factor: np.ndarray, post_factor: float, alpha: float,
-                 power_target: float) -> Tuple[float, float, float, np.ndarray]:
+                 power_target: float, supergeos: int = 2) -> Tuple[float, float, float, np.ndarray]:
     """One horizon's absolute MDE, standard error, multiplier and pair standard deviations.
 
     Pair ``k``'s contrast has variance ``sigma2_k (post_factor + pre_factor_k)``: its one-period noise over the
@@ -643,7 +677,7 @@ def _outcome_mde(w: np.ndarray, sigma2: np.ndarray, pre_factor: np.ndarray, post
     var = float(np.sum(w ** 2 * var_p))
     se = float(np.sqrt(var))
     pair_sd = np.sqrt(var_p)
-    mult = _flip_multiplier(int(w.size), alpha, power_target, pair_sd, se)
+    mult = _flip_multiplier(int(w.size), alpha, power_target, pair_sd, se, supergeos)
     return _times(mult, se), se, mult, pair_sd
 
 
@@ -744,6 +778,7 @@ def _build_curve(
                                     float("nan")) for X in post_periods],
                           power_model=_flip_regime(0, alpha))
     K = len(pairs)
+    supergeos = getattr(pairs[0]["pair"], "n_supergeos", 2)      # a record without the count is a pair
     w = np.array([p["weight"] for p in pairs], dtype=float)
     w = w / w.sum()
     spend_share = np.array([p["spend_share"] for p in pairs], dtype=float)
@@ -762,18 +797,20 @@ def _build_curve(
     points: List[MDEPoint] = []
     for X in post_periods:
         post_factor = _variance_inflation(int(X), rho)
-        mde_abs, se, mult, pair_sd = _outcome_mde(w, sigma2, pre_factor, post_factor, alpha, power_target)
+        mde_abs, se, mult, pair_sd = _outcome_mde(w, sigma2, pre_factor, post_factor, alpha, power_target, supergeos)
         mde_pct = _percent(mde_abs, baseline)
         ratio_var_p = ratio_sigma2 * (_variance_inflation(int(X), ratio_rho) + ratio_pre_factor)
         ratio_se = float(np.sqrt(np.sum(w ** 2 * ratio_var_p)))
-        ratio_mult = _flip_multiplier(K, alpha, power_target, np.sqrt(ratio_var_p) / spend_rel, ratio_se)
+        ratio_mult = _flip_multiplier(K, alpha, power_target, np.sqrt(ratio_var_p) / spend_rel, ratio_se,
+                                      supergeos)
         points.append(MDEPoint(int(X), mde_abs, mde_pct, se, ratio_se=ratio_se,
                                ratio_mde_absolute=_times(ratio_mult, ratio_se), multiplier=mult,
                                ratio_multiplier=ratio_mult, pair_sd=tuple(float(v) for v in pair_sd),
                                contributing_pairs=_contributing_pairs(w, pair_sd),
                                time_based=time_based_mde(window_noise(gaps, w, n_held_out, int(X)), alpha=alpha,
                                                          power_target=power_target, baseline=baseline)))
-    return PowerCurve(level, baseline, n_treated, K, points, spend_per_budget, power_model=_flip_regime(K, alpha))
+    return PowerCurve(level, baseline, n_treated, K, points, spend_per_budget,
+                      power_model=_flip_regime(K, alpha, supergeos), supergeos_per_group=supergeos)
 
 
 def _spend_share(treated: Sequence[Any], unit_weights: Optional[Mapping[Any, float]]) -> float:

@@ -487,6 +487,15 @@ are not used.
     (supergeos) for the empirical estimator.
 - Checks: none second-hand.
 
+## chen2023supergeo (addition, groups of three)
+- Read: section 5, "Future work", first item (pp. 18-19 of arXiv 2301.12044v1).
+- Used for (`supergeos_per_group`, `one_of_three.py`, `power_one_of_three.py`): "Running experiments on half of the
+  entire population is expensive. If the treatment fraction could be reduced, the cost savings would often surpass
+  the potential loss in statistical power. This can be achieved, for example, by constructing supergeo triplets,
+  quadruplets, etc. and assigning only one supergeo in each group to treatment." The paper gives no objective, solver,
+  test or experiment for them; those of `triplets.py`, `one_of_three.py` and `triplet_design.py` are derived there.
+- Checks: none second-hand.
+
 ## athey2017econometrics
 - Reference: Athey, S., & Imbens, G. W. "The Econometrics of Randomized
   Experiments." arXiv:1607.00698v1 (2016).

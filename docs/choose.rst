@@ -1119,7 +1119,8 @@ left over -- as in a geo roll-out?
 
 * Yes -- :doc:`pangeo` groups geos into balanced *supergeos*, trims no unit, and
   matches on the full pre-period *trajectory* for a downstream
-  difference-in-differences read.
+  difference-in-differences read. Half the geos are treated, or a third with
+  ``supergeos_per_group=3``.
 
 * Scoring by simulated power on your own history -- :doc:`geox` slides a
   pretend treatment window backwards through the panel, injects a lift of known

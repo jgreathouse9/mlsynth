@@ -21090,8 +21090,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-estimator-drops-the-relative-gap"
-  find = "                mip_rel_gap=self.mip_rel_gap,\n                mip_abs_gap=self.mip_abs_gap,\n"
-  replace = "                mip_abs_gap=self.mip_abs_gap,\n"
+  find = "                    mip_rel_gap=self.mip_rel_gap,\n                    mip_abs_gap=self.mip_abs_gap,\n"
+  replace = "                    mip_abs_gap=self.mip_abs_gap,\n"
   models = "the config's relative gap never reaching the design"
 
 [[target]]
@@ -28987,8 +28987,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-slope-of-a-flip-ignores-the-control-coefficient"
-  find = "    b = -u + (1.0 - u) * c"
-  replace = "    b = -u + (1.0 - u)"
+  find = "    b = -u + (1.0 - u) * spill * c"
+  replace = "    b = -u + (1.0 - u) * spill"
   models = "a flipped estimate's dependence on theta taken as plain DiD's, though theta enters the control series that the fitted coefficient multiplies"
 
   [[target.mutant]]
@@ -29047,8 +29047,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-p-value-tests-spend"
-  find = "    p_value = float(np.mean(np.abs(As) >= abs(A) - 1e-9 * (1.0 + float(np.abs(wn * dY).sum()))))"
-  replace = "    p_value = float(np.mean(np.abs(Cs) >= abs(C) - 1e-9 * (1.0 + float(np.abs(wn * dY).sum()))))"
+  find = "    p_value = float(np.mean(np.abs(As) >= abs(A) - 1e-9 * (1.0 + float(np.abs(wY).sum()))))"
+  replace = "    p_value = float(np.mean(np.abs(Cs) >= abs(C) - 1e-9 * (1.0 + float(np.abs(wY).sum()))))"
   models = "the p-value of a zero ratio computed on the spend contrasts instead of the response"
 
   [[target.mutant]]
@@ -30511,7 +30511,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-estimator-drops-the-block"
-  find = "popmusic_node_limit=self.config.popmusic_node_limit,\n                noise_stop_block=self.config.noise_stop_block,\n"
+  find = "popmusic_node_limit=self.config.popmusic_node_limit,\n                    noise_stop_block=self.config.noise_stop_block,\n"
   replace = "popmusic_node_limit=self.config.popmusic_node_limit,\n"
   models = "PANGEOConfig.noise_stop_block accepted and never passed to the pipeline"
 
@@ -32637,14 +32637,14 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-t-form-takes-the-normal-quantiles"
-  find = "        return float(tdist.ppf(1.0 - alpha / 2.0, n_pairs - 1) + tdist.ppf(power, n_pairs - 1))"
+  find = "        df = _t_df(n_pairs, supergeos)\n        return float(tdist.ppf(1.0 - alpha / 2.0, df) + tdist.ppf(power, df))"
   replace = "        return float(norm.ppf(1.0 - alpha / 2.0) + norm.ppf(power))"
   models = "the t form's multiplier at the normal quantiles, the MDE the power analysis stated before the few-pairs study"
 
   [[target.mutant]]
   id = "the-t-form-has-k-degrees-of-freedom"
-  find = "        return float(tdist.ppf(1.0 - alpha / 2.0, n_pairs - 1) + tdist.ppf(power, n_pairs - 1))"
-  replace = "        return float(tdist.ppf(1.0 - alpha / 2.0, n_pairs) + tdist.ppf(power, n_pairs))"
+  find = "        df = _t_df(n_pairs, supergeos)\n        return float(tdist.ppf(1.0 - alpha / 2.0, df) + tdist.ppf(power, df))"
+  replace = "        df = _t_df(n_pairs, supergeos) + 1\n        return float(tdist.ppf(1.0 - alpha / 2.0, df) + tdist.ppf(power, df))"
   models = "the t form with K degrees of freedom, one more than the K - 1 the pairs' contrasts leave"
 
   [[target.mutant]]
@@ -32721,8 +32721,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-ratio-noise-without-the-spend-shares"
-  find = "np.sqrt(ratio_var_p) / spend_rel, ratio_se)"
-  replace = "np.sqrt(ratio_var_p), ratio_se)"
+  find = "np.sqrt(ratio_var_p) / spend_rel, ratio_se,"
+  replace = "np.sqrt(ratio_var_p), ratio_se,"
   models = "the ratio's same-sign multiplier over the pairs' outcome noise alone, as if every pair's spend contrast were the level's mean"
 
   [[target.mutant]]
@@ -32733,14 +32733,14 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-power-t-form-takes-the-normal"
-  find = "    q = float(tdist.ppf(1.0 - alpha / 2.0, n_pairs - 1))\n    z = float(tau) / se\n    return float(tdist.cdf(z - q, n_pairs - 1) + tdist.cdf(-z - q, n_pairs - 1))"
+  find = "    df = _t_df(n_pairs, supergeos)\n    q = float(tdist.ppf(1.0 - alpha / 2.0, df))\n    z = float(tau) / se\n    return float(tdist.cdf(z - q, df) + tdist.cdf(-z - q, df))"
   replace = "    q = float(norm.ppf(1.0 - alpha / 2.0))\n    z = float(tau) / se\n    return float(norm.cdf(z - q) + norm.cdf(-z - q))"
   models = "power_for_effect at the normal, which overstates the power of the test the MDE describes"
 
   [[target.mutant]]
   id = "the-power-t-form-has-k-degrees-of-freedom"
-  find = "    q = float(tdist.ppf(1.0 - alpha / 2.0, n_pairs - 1))\n    z = float(tau) / se\n    return float(tdist.cdf(z - q, n_pairs - 1) + tdist.cdf(-z - q, n_pairs - 1))"
-  replace = "    q = float(tdist.ppf(1.0 - alpha / 2.0, n_pairs))\n    z = float(tau) / se\n    return float(tdist.cdf(z - q, n_pairs) + tdist.cdf(-z - q, n_pairs))"
+  find = "    df = _t_df(n_pairs, supergeos)\n    q = float(tdist.ppf(1.0 - alpha / 2.0, df))\n    z = float(tau) / se\n    return float(tdist.cdf(z - q, df) + tdist.cdf(-z - q, df))"
+  replace = "    df = _t_df(n_pairs, supergeos) + 1\n    q = float(tdist.ppf(1.0 - alpha / 2.0, df))\n    z = float(tau) / se\n    return float(tdist.cdf(z - q, df) + tdist.cdf(-z - q, df))"
   models = "power_for_effect's shifted t with K degrees of freedom, not K - 1"
 
   [[target.mutant]]
@@ -32769,8 +32769,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "every-level-labelled-the-t-form"
-  find = "    return PowerCurve(level, baseline, n_treated, K, points, spend_per_budget, power_model=_flip_regime(K, alpha))"
-  replace = "    return PowerCurve(level, baseline, n_treated, K, points, spend_per_budget)"
+  find = "                      power_model=_flip_regime(K, alpha, supergeos), supergeos_per_group=supergeos)"
+  replace = "                      supergeos_per_group=supergeos)"
   models = "every level's power_model left at \"t\", so an infinite MDE carries no reason"
 
   [[target.mutant]]
@@ -33417,38 +33417,38 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-least-takes-the-larger-half"
-  find = "    lo = [min(t, c) for t, c in halves]"
-  replace = "    lo = [max(t, c) for t, c in halves]"
+  find = "    lo = [min(h) for h in halves]"
+  replace = "    lo = [max(h) for h in halves]"
   models = "the least treated spend over the coins taking each pair's larger half"
 
   [[target.mutant]]
   id = "the-most-is-the-drawn-half"
-  find = "    hi = [max(t, c) for t, c in halves]"
-  replace = "    hi = [t for t, c in halves]"
+  find = "    hi = [max(h) for h in halves]"
+  replace = "    hi = [h[0] for h in halves]"
   models = "the most treated spend over the coins read from the coins drawn"
 
   [[target.mutant]]
   id = "the-sd-without-its-half"
-  find = "        sd=math.hypot(*gaps) / 2.0,"
+  find = "        sd=math.hypot(*gaps) / float(sides),"
   replace = "        sd=math.hypot(*gaps),"
   models = "the treated spend's standard deviation as the root sum of squared gaps, missing the 1/2 each coin's term carries"
 
   [[target.mutant]]
   id = "the-sd-sums-the-gaps"
-  find = "        sd=math.hypot(*gaps) / 2.0,"
-  replace = "        sd=math.fsum(abs(g) for g in gaps) / 2.0,"
+  find = "        sd=math.hypot(*gaps) / float(sides),"
+  replace = "        sd=math.fsum(abs(g) for g in gaps) / float(sides),"
   models = "the standard deviation as half the summed gaps (the range's half-width), not the root of their summed squares"
 
   [[target.mutant]]
   id = "the-gap-over-the-larger-half"
-  find = "abs(g) / (t + c) if t + c > 0.0"
-  replace = "abs(g) / max(t, c) if t + c > 0.0"
+  find = "abs(b - a) / sum(h) if sum(h) > 0.0"
+  replace = "abs(b - a) / max(h) if sum(h) > 0.0"
   models = "a pair's gap as a share of its larger half, not of the pair's spend"
 
   [[target.mutant]]
   id = "a-pair-with-no-spend-divides-by-zero"
-  find = "if t + c > 0.0 else 0.0"
-  replace = "if t + c >= 0.0 else 0.0"
+  find = "if sum(h) > 0.0 else 0.0"
+  replace = "if sum(h) >= 0.0 else 0.0"
   models = "a pair whose halves spend nothing divided by its zero spend"
 
   [[target.mutant]]
@@ -33465,8 +33465,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-treated-spend-is-the-control-halves"
-  find = "        treated=math.fsum(t for t, _ in halves),"
-  replace = "        treated=math.fsum(c for _, c in halves),"
+  find = "        treated=math.fsum(h[0] for h in halves),"
+  replace = "        treated=math.fsum(h[1] for h in halves),"
   models = "the drawn treated spend read from the control halves"
 
   [[target.mutant]]
@@ -33477,8 +33477,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-sd-squares-the-gaps"
-  find = "        sd=math.hypot(*gaps) / 2.0,"
-  replace = "        sd=math.sqrt(math.fsum(g * g for g in gaps)) / 2.0,"
+  find = "        sd=math.hypot(*gaps) / float(sides),"
+  replace = "        sd=math.sqrt(math.fsum(g * g for g in gaps)) / float(sides),"
   models = "the standard deviation from the gaps' squares, which are inf past 1.3e154 and 0 below 1.5e-154"
 
   [[target.mutant]]
@@ -33537,14 +33537,14 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-halves-are-swapped"
-  find = "        halves = [(math.fsum(by_market[u] for u in p.treatment), math.fsum(by_market[u] for u in p.control))"
-  replace = "        halves = [(math.fsum(by_market[u] for u in p.control), math.fsum(by_market[u] for u in p.treatment))"
+  find = "        halves = [tuple(math.fsum(by_market[u] for u in side) for side in (p.treatment, *(p.controls or [p.control])))"
+  replace = "        halves = [tuple(math.fsum(by_market[u] for u in side) for side in (p.control, p.treatment))"
   models = "each pair's control half read as the half the coin treated"
 
   [[target.mutant]]
   id = "a-supergeo-half-is-its-first-market"
-  find = "(math.fsum(by_market[u] for u in p.treatment), "
-  replace = "(by_market[p.treatment[0]], "
+  find = "by_market[u] for u in side) for side"
+  replace = "by_market[u] for u in side[:1]) for side"
   models = "a treated supergeo's spend read from its first market only"
 
   [[target.mutant]]
@@ -33921,8 +33921,8 @@ timeout = 1200.0
 
   [[target.mutant]]
   id = "the-gap-is-not-passed"
-  find = "                spend_gap=spend_gap,\n                budget=budget,\n                exclude_pairs="
-  replace = "                spend_gap=None,\n                exclude_pairs="
+  find = "                    spend_gap=spend_gap,\n                    budget=budget,\n                    exclude_pairs="
+  replace = "                    spend_gap=None,\n                    exclude_pairs="
   models = "max_pair_spend_gap accepted by the config and never passed to the design"
 
   [[target.mutant]]
@@ -41282,8 +41282,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-estimator-drops-the-option"
-  find = "                count_split=self.config.count_split,\n                odd_set_cuts=self.config.odd_set_cuts,\n"
-  replace = "                count_split=self.config.count_split,\n"
+  find = "                    count_split=self.config.count_split,\n                    odd_set_cuts=self.config.odd_set_cuts,\n"
+  replace = "                    count_split=self.config.count_split,\n"
   models = "the estimator's odd_set_cuts not passed to the design, so the config's switch does nothing"
 
 [[target]]
@@ -43941,8 +43941,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-multiplier-counts-one-pair-fewer"
-  find = "    mult = _flip_multiplier(int(w.size), alpha, power_target, pair_sd, se)\n"
-  replace = "    mult = _flip_multiplier(int(w.size) - 1, alpha, power_target, pair_sd, se)\n"
+  find = "    mult = _flip_multiplier(int(w.size), alpha, power_target, pair_sd, se, supergeos)\n"
+  replace = "    mult = _flip_multiplier(int(w.size) - 1, alpha, power_target, pair_sd, se, supergeos)\n"
   models = "the multiplier read at one pair fewer than the level holds"
 
   [[target.mutant]]
@@ -44746,8 +44746,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-aggregate-s-test-drops-the-regressors"
-  find = "    flip = _adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha, extra)"
-  replace = "    flip = _adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha, None)"
+  find = "_adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha, extra), len(signs)"
+  replace = "_adid_flip_inference(MT, MC, w, signs, n_pre, augment, trend, alpha, None), len(signs)"
   models = "a level's p-value and interval from refits without the regressors"
 
   [[target.mutant]]
@@ -45394,3 +45394,338 @@ timeout = 600.0
   find = "                coordinates=self.config.coordinates,"
   replace = "                coordinates=None,"
   models = "coordinates validated by the config and never read, so no distance is reported"
+
+
+[[target]]
+name = "pangeo-triplets"
+module-path = "mlsynth/utils/pangeo_helpers/triplets.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_triplets.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "a-long-list-is-not-walked-again"
+  find = "    if len(g) < m <= cap:"
+  replace = "    if False:"
+  models = "a window with more groups than the first list has room for, reported as past the storage limit"
+
+  [[target.mutant]]
+  id = "a-market-left-over-joins-the-first-group"
+  find = "        groups[i][s] = groups[i][s] + [u]"
+  replace = "        i, s = next((i, s) for i, g in enumerate(groups) for s in range(3) if len(g[s]) == 1)\n        groups[i][s] = groups[i][s] + [u]"
+  models = "a first design whose left-over markets are placed without looking at their cost"
+
+  [[target.mutant]]
+  id = "a-given-value-is-taken-for-a-design"
+  find = "    best = None if given else np.asarray(start, dtype=np.int64)"
+  replace = "    best = np.asarray(start, dtype=np.int64)"
+  models = "a neighbourhood that hands back its old groups as a better design"
+
+  [[target.mutant]]
+  id = "an-unlisted-negative-group-is-ignored-at-the-root"
+  find = "                if not complete:\n                    raise MlsynthEstimationError("
+  replace = "                if False:\n                    raise MlsynthEstimationError("
+  models = "a bound that leaves out the negative groups its list had no room for"
+
+  [[target.mutant]]
+  id = "a-set-enters-at-the-split-it-was-found-with"
+  find = "    return sets_of(E, parts, _split(E, at, sets_of(E, parts, g)[0]))"
+  replace = "    return sets_of(E, parts, g)"
+  models = "a set of markets priced into the root at the cost of the split that priced it, which keeps its cheaper split out"
+
+  [[target.mutant]]
+  id = "the-window-is-a-multiple-of-the-bound"
+  find = "    w, proved, last, left = max(0.0025 * low, (top - low) / 1024.0), low, -math.inf, int(work_limit)"
+  replace = "    w, proved, last, left = 0.0025 * low, low, -math.inf, int(work_limit)"
+  models = "a search window that never opens when the root's bound is zero or negative"
+
+  [[target.mutant]]
+  id = "negative-reduced-costs-are-taken-off-twice"
+  find = "math.fsum([*pi, k * sigma, *(_reduced("
+  replace = "math.fsum([res.objective / scale, *(_reduced("
+  models = "the program's value in place of the prices' sum, so each negative reduced cost leaves the bound twice"
+
+  [[target.mutant]]
+  id = "a-cut-list-passes-for-a-complete-one"
+  find = "            if not complete:\n                return best, proved, \"limit\"\n"
+  replace = ""
+  models = "a window whose list of groups was cut at the storage limit, searched and proved as if complete"
+
+  [[target.mutant]]
+  id = "a-stalled-program-is-not-solved-from-scratch"
+  find = "        if res.status == \"iteration_limit\":\n            lp = CoverLP("
+  replace = "        if False:\n            lp = CoverLP("
+  models = "a root whose program begins at its own optimum, crawls through 268,100 steps that move nothing and fails the fit"
+
+  [[target.mutant]]
+  id = "distances-from-cross-products"
+  find = "                d = a[p, t] - a[q, t]\n                v += d * d\n            E[p, q] = E[q, p] = v"
+  replace = "                v += a[p, t] * a[p, t] + a[q, t] * a[q, t] - 2.0 * a[p, t] * a[q, t]\n            E[p, q] = E[q, p] = v"
+  models = "distances expanded into cross products, which lose every digit when the markets share a large movement"
+
+  [[target.mutant]]
+  id = "the-root-rests-on-the-fast-pricing-alone"
+  find = "            mem, cost, g, complete = below(E, parts, pi, sigma, -tol)\n"
+  replace = "            complete = True\n"
+  models = "a root that ends when the one group kept at each part prices out, with another still hidden behind it"
+
+  [[target.mutant]]
+  id = "the-two-lightest-edges-are-held-to-half-the-limit"
+  find = "    lim = 2.0 * (w + sigma) / 3.0 + slack"
+  replace = "    lim = 1.0 * (w + sigma) / 3.0 + slack"
+  models = "the walk's edge limit too tight, so groups below the window are never listed"
+
+  [[target.mutant]]
+  id = "the-rows-are-not-checked"
+  find = "    if x.ndim != 2 or len(x) != n or not np.isfinite(x).all():"
+  replace = "    if x.ndim != 2 or len(x) != n:"
+  models = "a missing or infinite row that reaches the search"
+
+  [[target.mutant]]
+  id = "the-last-window-is-not-proved"
+  find = "            if lim >= top:\n                return best, proved, \"optimal\"\n            last, w"
+  replace = "            if lim >= top or len(cost) == 0:\n                return best, proved, \"optimal\"\n            last, w"
+  models = "a window with no group in it read as the end of the search"
+
+  [[target.mutant]]
+  id = "a-pass-that-does-not-move-forward"
+  find = "            if lim <= last:\n                lim = top\n"
+  replace = ""
+  models = "a window whose width is lost to rounding, searched again without end"
+
+  [[target.mutant]]
+  id = "the-gap-of-a-stopped-search-is-the-optimum-s"
+  find = "    status = {\"limit\": \"certified_gap\"}.get(status, status)"
+  replace = "    status = {\"limit\": \"optimal\"}.get(status, status)"
+  models = "a search that its work limit ended, reported as proved"
+
+  [[target.mutant]]
+  id = "the-floor-on-groups-is-dropped-in-a-neighbourhood"
+  find = "            floor = max(int(k) - (len(groups) - len(take)), 1)"
+  replace = "            floor = 1"
+  models = "a neighbourhood merged into so few groups that the whole design falls under min_pairs"
+
+  [[target.mutant]]
+  id = "the-markets-weights-do-not-reach-a-supergeo-s-mean"
+  find = "        s = weights[i] / (weights[i] + weights[j])"
+  replace = "        s = np.full(len(i), 0.5)"
+  models = "weight_col ignored inside a supergeo's mean path"
+
+
+
+[[target]]
+name = "pangeo-three-lottery"
+module-path = "mlsynth/utils/pangeo_helpers/one_of_three.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_one_of_three.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-lottery-never-treats-the-third-supergeo"
+  find = "itertools.product(range(3), repeat=k)"
+  replace = "itertools.product(range(2), repeat=k)"
+  models = "a test over two outcomes a group where the draw has three"
+
+  [[target.mutant]]
+  id = "the-assignment-that-was-run-is-not-among-the-drawn"
+  find = "    J[0] = 0\n"
+  replace = ""
+  models = "a p-value of zero, from drawn assignments that leave out the one that was run"
+
+  [[target.mutant]]
+  id = "an-effect-moves-as-under-a-coin"
+  find = "    return np.where(J == 0, 1.0, -0.5) @"
+  replace = "    return np.where(J == 0, 1.0, -1.0) @"
+  models = "the pairs' sign for a group whose treated supergeo becomes one of two controls"
+
+  [[target.mutant]]
+  id = "the-contrast-is-against-one-supergeo"
+  find = "np.stack([(a - b) + (a - c),"
+  replace = "np.stack([2.0 * (a - b),"
+  models = "a treated supergeo compared with one of its two controls"
+
+  [[target.mutant]]
+  id = "ten-groups-are-listed-out"
+  find = "EXACT_GROUPS = 9\n"
+  replace = "EXACT_GROUPS = 10\n"
+  models = "59,049 assignments listed where 20,000 are drawn, and a test of another size than documented"
+
+
+
+[[target]]
+name = "pangeo-three-design"
+module-path = "mlsynth/utils/pangeo_helpers/triplet_design.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_one_of_three_fit.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-first-supergeo-is-always-treated"
+  find = "    return [rng.integers(0, 3, size=int(k)) for k in sizes]"
+  replace = "    return [np.zeros(int(k), dtype=int) for k in sizes]"
+  models = "a design with no lottery behind its tests"
+
+  [[target.mutant]]
+  id = "every-arm-gets-the-same-draw"
+  find = "    return [rng.integers(0, 3, size=int(k)) for k in sizes]"
+  replace = "    return [np.random.default_rng(seed).integers(0, 3, size=int(k)) for k in sizes]"
+  models = "arms whose draws are copies of one another, tested as if independent"
+
+  [[target.mutant]]
+  id = "the-controls-are-pooled-by-market"
+  find = "    a, b = means[0], means[1:].mean(axis=0)"
+  replace = "    a, b = means[0], _wavg(Y, np.concatenate(sides[1:]), weights)"
+  models = "a control path that leans to the supergeo with more markets, whose difference in differences is biased over the draw"
+
+  [[target.mutant]]
+  id = "the-draw-is-not-recorded"
+  find = "treated_part=int(treated),"
+  replace = "treated_part=0,"
+  models = "a result that says the first supergeo was treated whatever the draw"
+
+  [[target.mutant]]
+  id = "a-search-that-stopped-is-not-reported"
+  find = "    unproved = [arm for arm, d in diagnostics.items() if d[\"status\"] != \"optimal\"]"
+  replace = "    unproved = []"
+  models = "an arm whose design was not proved the cheapest, left out of the metadata"
+
+  [[target.mutant]]
+  id = "the-weights-do-not-reach-the-search"
+  find = "                unit_weights=None if weights is None else weights[idx], verbose=verbose)"
+  replace = "                unit_weights=None, verbose=verbose)"
+  models = "weight_col read by the estimate and not by the design"
+
+  [[target.mutant]]
+  id = "the-floor-does-not-reach-the-search"
+  find = "max_supergeo_size, min_groups=min_pairs,"
+  replace = "max_supergeo_size, min_groups=1,"
+  models = "min_pairs accepted and ignored"
+
+
+
+[[target]]
+name = "pangeo-three-effects"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_one_of_three.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "a-refit-moves-the-control-by-the-whole-effect"
+  find = "_three.treated_share(wn, J[1:]), 0.5, n_pre"
+  replace = "_three.treated_share(wn, J[1:]), 1.0, n_pre"
+  models = "an interval for the ADID estimate inverted with the pairs' slope"
+
+  [[target.mutant]]
+  id = "the-control-path-keeps-both-shares"
+  find = "    YC = (wn[:, None] - hot).reshape(len(J), -1) @ flat / 2.0"
+  replace = "    YC = (wn[:, None] - hot).reshape(len(J), -1) @ flat"
+  models = "a control path at twice its level in every refit"
+
+  [[target.mutant]]
+  id = "the-draw-run-is-counted-at-a-fixed-tolerance"
+  find = "        null_abs, slack = np.abs(A), 1e-9 * float(np.abs(coef).sum())"
+  replace = "        null_abs, slack = np.abs(A), 1e-12"
+  models = "a p-value below its least possible value when sales are in the millions"
+
+  [[target.mutant]]
+  id = "the-lift-s-controls-are-not-its-spend"
+  find = "        spend = np.column_stack([pre[:, 0], -change[:, 1:]])"
+  replace = "        spend = np.column_stack([pre[:, 0], np.zeros_like(change[:, 1:])])"
+  models = "a lift over the pre-period level in place of the counterfactual"
+
+
+
+[[target]]
+name = "pangeo-three-effects-records"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_one_of_three_fit.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-weight-of-a-group-is-its-treated-supergeo-s"
+  find = "                         \"weight\": float(len(members) if weights is None else weights[members].sum())})"
+  replace = "                         \"weight\": float(len(parts[0]) if weights is None else weights[parts[0]].sum())})"
+  models = "group weights that depend on the draw, under which the test loses its size"
+
+  [[target.mutant]]
+  id = "the-group-s-control-is-its-first"
+  find = "                         \"YC_post\": post[1:].mean(axis=0),"
+  replace = "                         \"YC_post\": post[1],"
+  models = "one of the two controls left out of the post-period path"
+
+
+
+[[target]]
+name = "pangeo-three-power"
+module-path = "mlsynth/utils/pangeo_helpers/power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_one_of_three.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-degrees-of-freedom-are-the-pairs"
+  find = "    return 2 * n_pairs - 2 if supergeos == 3 else n_pairs - 1"
+  replace = "    return n_pairs - 1"
+  models = "an overstated detectable effect for groups of three, 1.4 times too large at three groups"
+
+  [[target.mutant]]
+  id = "three-groups-are-held-to-the-pairs-least-p-value"
+  find = "    if supergeos == 3:"
+  replace = "    if supergeos == 4:"
+  models = "two and three groups given the coin's 2^K patterns, so three groups read as unable to reject"
+
+
+
+[[target]]
+name = "pangeo-three-spend"
+module-path = "mlsynth/utils/pangeo_helpers/spend.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_one_of_three.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-sd-of-a-third-is-a-half-s"
+  find = "        sd=math.hypot(*gaps) / float(sides),"
+  replace = "        sd=math.hypot(*gaps) / 2.0,"
+  models = "the coin's standard deviation for a draw of one in three"
+
+  [[target.mutant]]
+  id = "groups-of-different-sizes-are-mixed"
+  find = "    if len({len(h) for h in halves}) > 1:"
+  replace = "    if False:"
+  models = "pairs and groups of three in one balance, read with one divisor"
+
+
+
+[[target]]
+name = "pangeo-three-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_one_of_three_fit.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "an-option-that-is-not-built-is-accepted"
+  find = "        if given:\n            raise ValueError(f\"supergeos_per_group=3 is not built"
+  replace = "        if False:\n            raise ValueError(f\"supergeos_per_group=3 is not built"
+  models = "an option read by the pairs' path alone, accepted and ignored"
+
+  [[target.mutant]]
+  id = "true-counts-as-a-number-of-supergeos"
+  find = "        if isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, np.integer)) or int(v) not in (2, 3):"
+  replace = "        if int(v) not in (2, 3):"
+  models = "2.0 or a string read as a count"
+
+  [[target.mutant]]
+  id = "the-automatic-size-is-accepted"
+  find = "        if self.max_supergeo_size not in (1, 2):"
+  replace = "        if self.max_supergeo_size not in (None, 1, 2):"
+  models = "max_supergeo_size left at its default, whose choice of Q is not built for groups of three"
+
+
+
+[[target]]
+name = "pangeo-three-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_one_of_three_fit.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-count-stops-at-the-config"
+  find = "            if self.config.supergeos_per_group == 3:"
+  replace = "            if False:"
+  models = "supergeos_per_group=3 accepted and pairs designed"

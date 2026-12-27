@@ -1810,6 +1810,167 @@ raised error names the structural obstruction (units that appear in no
 admissible pair, or an odd-arm/even-pair parity clash) and whether the solve
 was repeated, not a generic failure.
 
+Groups of three: treating a third of the supergeos
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A pair treats one of its two halves, so about half the markets are treated.
+That is the expensive part of a test that switches ads off or buys more of
+them. Chen et al. (2023, section 5, pp. 18--19) name the way to treat fewer:
+"constructing supergeo triplets, quadruplets, etc. and assigning only one
+supergeo in each group to treatment". ``supergeos_per_group=3`` builds the
+first of these. Each group holds three supergeos, one of them is treated, drawn
+with equal chance, and the other two are its controls. Every market keeps a
+place in the design, and about a third are treated.
+
+The objective is the pairs' objective with one more supergeo in each group.
+Stack the pre-period outcomes in :math:`\mathbf{Y}\in\mathbb{R}^{T_0\times N}`,
+one column a market, and let
+:math:`\mathbf{P}=\mathbf{I}-T_0^{-1}\mathbf{1}\mathbf{1}^{\top}` remove each
+column's mean. Group :math:`g` is cut into :math:`\ell` supergeos
+:math:`\mathcal{A}_{g1},\dots,\mathcal{A}_{g\ell}`, and
+:math:`\boldsymbol{\omega}_{gj}\in\mathbb{R}^{N}` holds the shares of supergeo
+:math:`j`'s markets, which sum to one, and zeros elsewhere. With
+:math:`\bar{\boldsymbol{\omega}}_g` the mean of the group's :math:`\ell` share
+vectors, treating supergeo :math:`j` sets it against the mean of the others,
+
+.. math::
+
+   \boldsymbol{\omega}_{gj}-\frac{1}{\ell-1}\sum_{i\ne j}\boldsymbol{\omega}_{gi}
+   =\frac{\ell}{\ell-1}\big(\boldsymbol{\omega}_{gj}-\bar{\boldsymbol{\omega}}_g\big).
+
+Averaged over which supergeo is drawn, the squared pre-period gap is the
+group's cost, and the design minimises the sum over groups. Collect the columns
+:math:`\frac{\sqrt{\ell}}{\ell-1}(\boldsymbol{\omega}_{gj}-\bar{\boldsymbol{\omega}}_g)`
+of every group and supergeo in :math:`\boldsymbol{\Omega}_D`. Then
+
+.. math::
+   :label: groupsofthree
+
+   D^{\star}\in\operatorname*{arg\,min}_{D}\;
+   \big\lVert\mathbf{P}\mathbf{Y}\boldsymbol{\Omega}_D\big\rVert_F^2
+   \quad\text{subject to}\quad
+   |\mathcal{A}_{gj}|\le Q,\qquad |D|\ge\kappa,
+
+where :math:`D` ranges over the partitions of the arm's markets into groups of
+:math:`\ell` supergeos, :math:`Q` is ``max_supergeo_size`` and :math:`\kappa` is
+``min_pairs``, the fewest groups. At :math:`\ell=2` a group's cost is
+:math:`\lVert\mathbf{P}\mathbf{Y}(\boldsymbol{\omega}_{g1}-\boldsymbol{\omega}_{g2})\rVert^2`,
+the pair cost :eq:`score`. At :math:`\ell=3` it is a quarter of the sum of the
+three squared distances between the supergeos' paths. With
+``objective="weighted"`` the periods carry the recency weights.
+
+Two settings need a choice:
+
+- ``max_supergeo_size`` is 1 or 2. At 1 every group is three single markets, so
+  each arm needs a number of markets divisible by three. At 2 any arm of three
+  markets or more has a design.
+- ``min_pairs`` needs a value when ``max_supergeo_size=2``. Averaging more
+  markets usually lowers a group's cost, so without a floor the cheapest design
+  merges the markets into a few large groups, and a test on one or two groups
+  can never reject at 5%. Three groups can, and five or six make the detectable
+  effect much smaller.
+
+The search. At :math:`Q=2` and 120 markets there are 7,260 supergeos and tens of
+billions of groups, so no list of them is made. A group's reduced cost is a sum
+over the three edges between its supergeos, and the two lightest edges of a
+group below a threshold are light themselves, so the cheap groups are found by
+walking short lists of edges. The root linear program, the bound and the branch
+and bound then work as they do for pairs, and ``results.mip_reports`` holds the
+status and the certified gap. An arm of more than 36 markets starts from a
+design improved by exact re-solves of groups drawn at random. On simulated sales
+panels of 52 weeks (random-walk and AR(1) factors, one core) every arm of 30 to
+120 markets was proved optimal at :math:`Q=1` in under 3 seconds. At :math:`Q=2`
+with a floor of one group for every five markets, all six arms of 30 markets
+were proved within 0.2 seconds, and three of six arms of 60 within 21. The other
+arms of 60 stopped at the work limit with a certified gap of 4.5 to 17 percent.
+Arms of 90 and 120 markets stop there too, after 27 to 43 seconds, with gaps of
+25 to 37 percent. The gap bounds how far the design can be from the best one; it
+is not an estimate of that distance.
+
+The effect and its test. A group's control path is the mean of its two untreated
+supergeos' paths, each counted once whatever its number of markets, and the
+estimates are those of Stage 2 on the treated and control paths. The randomness
+is the draw, one supergeo in three for each group, so the tests recompute the
+estimate under the assignments that draw could have made: all :math:`3^K` up to
+nine groups, and past that the observed assignment and 19,999 drawn ones
+(Ritzwoller, Romano and Shaikh, Theorem 2.1 and Remark 2.1). Under the
+hypothesis that every group has effect :math:`\theta` each assignment is equally
+likely, so the interval, the effects the test does not reject, misses the truth
+at most a share :math:`\alpha` of the time in any sample. The incremental return
+on ad spend and the percent lift are tested the same way.
+
+No assignment is the mirror image of another, as it is with a coin, so the least
+p-value is :math:`1/3^K` and three groups can reject at 5%, where pairs need six.
+The minimum detectable effect is the estimate's standard error times
+:math:`t_{2K-2,1-\alpha/2}+t_{2K-2,1-\beta}`, because each group gives two
+contrasts. This is an approximation, measured against the test itself
+(``benchmarks/studies/supergeo/power_one_of_three.py``): at 5% and 80% power,
+with equal weights, the test needs between 0.99 and 1.08 times that effect from
+3 to 20 groups, and between 0.88 and 1.10 times with uneven weights.
+
+What the smaller share costs. With one market in each supergeo and nothing but
+independent noise, the standard error is
+:math:`\ell/(2\sqrt{\ell-1})` times the pairs': 1.06 at three. Real designs lose
+more, because three supergeos match less closely than two. On twenty simulated
+panels of 60 markets (``benchmarks/studies/supergeo/one_of_three.py``), designed
+on 42 weeks and read on the next 18, groups of three with supergeos of at most
+two markets had 1.10 times (random-walk factor) and 1.25 times (AR(1) factor)
+the standard error of pairs of the same size at the median, for a third less
+treated spend. Against pairs of single markets the same groups had 0.67 and 1.09
+times the standard error: larger supergeos can pay for the smaller treated
+share.
+
+The draw treats one supergeo in three whatever its spend, so the share of spend
+a test moves is a third on average and varies with the draw;
+``results.spend_balance`` gives its range. ``trimmed_match``, ``strata``,
+covariates, borders, distance, budget limits, excluded pairs, Time-Based
+Regression and the automatic choice of :math:`Q` are built for pairs, and the
+configuration refuses them by name with ``supergeos_per_group=3``.
+
+.. code-block:: python
+
+   import numpy as np
+   from mlsynth import PANGEO
+   from mlsynth.utils.pangeo_helpers.simulation import make_seasonal_sales_panel
+
+   df = make_seasonal_sales_panel(units_per_arm=36, arms=("A",), T=60, seed=4)
+   weeks = np.sort(df["time"].unique())
+   df["post"] = df["time"].isin(weeks[52:]).astype(int)
+   df["spend"] = 0.05 * df["sales"]
+
+   for count in (2, 3):
+       cfg = {"df": df, "outcome": "sales", "arm": "arm", "unitid": "unit",
+              "time": "time", "post_col": "post", "spend_col": "spend",
+              "max_supergeo_size": 2, "min_pairs": 6,
+              "supergeos_per_group": count, "power_post_periods": [8],
+              "display_graphs": False}
+       res = PANGEO(cfg).fit()
+       arm, point = res.arm_designs["A"], res.power.program.points[0]
+       print(f"{count} supergeos a group: {len(arm.pairs)} groups, "
+             f"{len(res.selected_units)} of 36 markets treated")
+       print(f"  spend moved {res.spend_balance.program.share:.2f}, "
+             f"detectable effect {point.mde_pct:.2f}%")
+       est = res.effects.program
+       print(f"  effect {est.att:.2f}, 95% interval "
+             f"({est.ci_lower:.2f}, {est.ci_upper:.2f})")
+
+   g = arm.pairs[0]
+   print("first group: treated", g.treatment, "controls", g.controls)
+
+.. code-block:: text
+
+   2 supergeos a group: 9 groups, 18 of 36 markets treated
+     spend moved 0.52, detectable effect 2.85%
+     effect -0.15, 95% interval (-0.40, 0.11)
+   3 supergeos a group: 6 groups, 12 of 36 markets treated
+     spend moved 0.33, detectable effect 5.50%
+     effect 0.09, 95% interval (-0.16, 0.33)
+   first group: treated ['A18', 'A7'] controls [['A19', 'A33'], ['A34', 'A4']]
+
+No effect is planted, and both intervals hold zero. On this panel the groups of
+three move a third of the spend in place of a half, and the smallest effect they
+detect is 1.9 times the pairs'.
+
 Balancing baseline covariates
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -3727,6 +3888,18 @@ Helper Modules
    :undoc-members:
 
 .. automodule:: mlsynth.utils.pangeo_helpers.effects
+   :members:
+   :undoc-members:
+
+.. automodule:: mlsynth.utils.pangeo_helpers.triplets
+   :members:
+   :undoc-members:
+
+.. automodule:: mlsynth.utils.pangeo_helpers.one_of_three
+   :members:
+   :undoc-members:
+
+.. automodule:: mlsynth.utils.pangeo_helpers.triplet_design
    :members:
    :undoc-members:
 
