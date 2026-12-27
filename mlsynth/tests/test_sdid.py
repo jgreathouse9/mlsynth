@@ -70,16 +70,15 @@ from mlsynth.utils.sdid_helpers.weights import (
 # Fixtures
 # ---------------------------------------------------------------------------
 
-SMOKING_DATA_URL = (
-    "https://raw.githubusercontent.com/jgreathouse9/mlsynth/refs/heads/main/"
-    "basedata/smoking_data.csv"
+_LOCAL_SMOKING = (
+    Path(__file__).resolve().parents[2] / "basedata" / "smoking_data.csv"
 )
 
 
 @pytest.fixture(scope="module")
 def smoking_panel() -> pd.DataFrame:
     """Load the canonical Prop 99 panel used as the SDID benchmark."""
-    df = pd.read_csv(SMOKING_DATA_URL)
+    df = pd.read_csv(_LOCAL_SMOKING)
     df["Proposition 99"] = df["Proposition 99"].astype(int)
     return df
 
@@ -111,11 +110,6 @@ def _make_staggered_panel(seed: int = 0) -> pd.DataFrame:
             records.append({"state": s, "year": 2000 + t, "y": float(outcome),
                             "treated": treated})
     return pd.DataFrame(records)
-
-
-_LOCAL_SMOKING = (
-    Path(__file__).resolve().parents[2] / "basedata" / "smoking_data.csv"
-)
 
 
 @pytest.fixture(scope="module")
