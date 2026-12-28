@@ -45514,7 +45514,7 @@ timeout = 900.0
   id = "no-neighbourhood-holds-more-than-36-markets"
   find = "NEIGHBOURHOODS = (24, 36, 48)"
   replace = "NEIGHBOURHOODS = (24, 36)"
-  models = "the defect itself: a design that no 36 markets can improve, 4.6% above what 48 at once find at 60 to 120 markets"
+  models = "the defect itself: a design that no 36 markets can improve; the passes up to 48 lower the cost by 3.7% on average at 60 to 120 markets"
 
   [[target.mutant]]
   id = "a-neighbourhood-holds-the-whole-arm"

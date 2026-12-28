@@ -1948,9 +1948,9 @@ independent noise, the standard error is
 more, because three supergeos match less closely than two. On twenty simulated
 panels of 60 markets (``benchmarks/studies/supergeo/one_of_three.py``), designed
 on 42 weeks and read on the next 18, groups of three with supergeos of at most
-two markets had 1.10 times (random-walk factor) and 1.25 times (AR(1) factor)
+two markets had 1.10 times (random-walk factor) and 1.23 times (AR(1) factor)
 the standard error of pairs of the same size at the median, for a third less
-treated spend. Against pairs of single markets the same groups had 0.67 and 1.09
+treated spend. Against pairs of single markets the same groups had 0.67 and 1.07
 times the standard error: larger supergeos can pay for the smaller treated
 share.
 

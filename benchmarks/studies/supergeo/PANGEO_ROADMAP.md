@@ -6592,13 +6592,15 @@ term is measured, not built. Items 1 and 3 were first measured on 2026-12-21
    | pairs | 1 | 0.50 | 1.56 | 0.98 | 20 of 20 |
    | pairs | 2 | 0.50 | 0.94 | 0.85 | 20 of 20 |
    | three | 1 | 0.33 | 2.09 | 1.18 | 20 of 20 |
-   | three | 2 | 0.33 | 1.10 | 1.07 | 6 of 20 |
+   | three | 2 | 0.33 | 1.04 | 1.07 | 6 of 20 |
 
    Panel by panel at Q = 2 the ratio of three to two has median 1.10 (random
-   walk) and 1.25 (AR(1)), and three had the lower error on 2 of the 20 panels.
-   Against pairs of single markets three at Q = 2 has median 0.67 and 1.09, and
+   walk) and 1.23 (AR(1)), and three had the lower error on 3 of the 20 panels.
+   Against pairs of single markets three at Q = 2 has median 0.67 and 1.07, and
    the lower error on 13 of 20. The gaps of the 14 designs that were not proved
-   optimal are 2.1% to 11.6% of the cost.
+   optimal are 2.1% to 12.2% of the cost. The last row was run again on
+   2026-12-28 with neighbourhoods of up to 48 markets: 17 designs kept their
+   error and three lowered it by 6, 10 and 15%.
 
    The search. At Q = 1 every arm of 30 to 120 markets was proved in at most 2.7
    s. At Q = 2 with that floor, 52 weeks and one core, six arms of each size
