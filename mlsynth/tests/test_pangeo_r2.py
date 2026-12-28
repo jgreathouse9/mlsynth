@@ -241,7 +241,7 @@ def test_a_group_of_three_divides_its_gap_variance_by_its_three_supergeos_moveme
     d = panel(12, 40)
     r = fit(d, max_supergeo_size=2, supergeos_per_group=3)
     Y = d.pivot(index="unit", columns="time", values="sales")
-    E = int(r.metadata["n_design"]) if "n_design" in r.metadata else int(np.floor(0.7 * Y.shape[1]))
+    E = r.metadata["n_estimation"]                            # the weeks the design read
     for p in r.arm_designs["A"].pairs:
         parts = [Y.loc[list(s)].mean().to_numpy()[:E] for s in (p.treatment, *p.controls)]
         moved = sum(((x - x.mean()) ** 2).sum() for x in parts) / 3
