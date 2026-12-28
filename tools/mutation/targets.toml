@@ -45809,10 +45809,10 @@ timeout = 1200.0
   models = "the sum of the halves' paths never formed, so every group costs 2"
 
   [[target.mutant]]
-  id = "the-sum-keeps-its-level"
-  find = "        e = z[t] - nu\n"
-  replace = "        e = z[t]\n"
-  models = "the sum of the halves' paths scored about zero, so the markets' level counts as movement and every cost is near 0"
+  id = "the-sums-rounding-left-out"
+  find = "            q, _lo_at(q, e_r, e_mu, e_s, g_s), _up_at(q, e_r, e_s, g_s))"
+  replace = "            q, q, q)"
+  models = "the sum of the halves' paths taken as exact, so on halves that move against each other the exact cost can fall outside its bounds"
 
   [[target.mutant]]
   id = "the-average-movement-is-half-the-sum"

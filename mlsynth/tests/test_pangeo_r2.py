@@ -126,13 +126,18 @@ def test_property_listing_the_markets_in_another_order_leaves_every_group_its_co
         assert streamed[i] == one.cost[i]
 
 
-@pytest.mark.parametrize("level, common, own", [(1e7, 1e6, 1e-2), (1e10, 1e6, 1.0), (0.0, 1e-7, 1e-9), (0.0, 1e-6, 1e-6)])
-def test_the_bounds_hold_the_exact_cost_on_badly_conditioned_panels(level, common, own):
-    """Large levels, a large shared factor with nearly parallel markets, and movements on both sides of the size
-    below which the cost is the gap variance itself (1e-12)."""
+@pytest.mark.parametrize("level, common, own, opposed", [
+    (1e7, 1e6, 1e-2, False), (1e10, 1e6, 1.0, False), (0.0, 1e-7, 1e-9, False), (0.0, 1e-6, 1e-6, False),
+    (1e7, 1.0, 1e-3, True), (1e7, 1.0, 0.7, True)])
+def test_the_bounds_hold_the_exact_cost_on_badly_conditioned_panels(level, common, own, opposed):
+    """Large levels, a large shared factor with nearly parallel markets, movements on both sides of the size below
+    which the cost is the gap variance itself (1e-12), and ``opposed`` markets that take the shared factor with
+    alternating signs. When two halves move against each other the sum of their paths is the small quantity, so its
+    rounding, and not the gap's, decides the bounds."""
     rng = np.random.default_rng(3)
     n, T = 6, 10
-    Y = level * (1 + rng.uniform(size=(n, 1))) + common * np.sin(np.arange(T)) + own * rng.normal(size=(n, T))
+    sign = (-1.0) ** np.arange(n) if opposed else np.ones(n)
+    Y = level * (1 + rng.uniform(size=(n, 1))) + common * np.outer(sign, np.sin(np.arange(T))) + own * rng.normal(size=(n, T))
     pool = columns.score_columns(np.arange(n), Y, 1, objective="r2")
     for (i, j), lo, up in zip(_groups(pool), pool.cost_lo, pool.cost_up):
         a, b = [[Fr(float(v)) for v in Y[k]] for k in (i, j)]
@@ -140,6 +145,31 @@ def test_the_bounds_hold_the_exact_cost_on_badly_conditioned_panels(level, commo
         gap, tot = ss([x - y for x, y in zip(a, b)]), (ss(a) + ss(b)) / 2
         exact = gap / tot if tot > Fr(1e-12) else gap
         assert Fr(float(lo)) <= exact <= Fr(float(up))
+
+
+@given(st.integers(0, 10 ** 6), st.integers(1, 3), st.integers(1, 3), st.booleans(), st.sampled_from([0.0, 1e4, 1e7]))
+@settings(max_examples=60, deadline=None, suppress_health_check=SLOW)
+def test_property_both_sums_lie_in_their_intervals_and_the_bounds_cover_every_quotient(seed, na, nb, opposed, level):
+    """The scorer reads the gap's sum of squares s and the summed paths' q, each with an interval that holds the exact
+    value. The cost's bounds cover 4s / (s + q) for every s and q in the two intervals, so they take q's upper end
+    below and its lower end above. On one panel the computed sums can be too close to the exact ones to tell."""
+    rng, m, T = np.random.default_rng(seed), na + nb, 12
+    sign = np.array([1.0] * na + [-1.0 if opposed else 1.0] * nb)
+    Y = level * (1 + rng.uniform(size=(m, 1))) + np.outer(sign, np.sin(np.arange(T))) + rng.uniform(0.1, 1) * rng.normal(size=(m, T))
+    k = columns._prepare(Y, "r2", None, None, None, None, m)
+    c = np.array([1.0 / na] * na + [-1.0 / nb] * nb)
+    s, s_lo, s_up, q, q_lo, q_up = columns._traj_both(
+        np.arange(m), m, c, k["A"], k["Nu"], k["k1t"][m], k["g_s"], k["g_mu"], np.empty(T), np.empty(T))
+    X = [[Fr(float(v)) for v in y] for y in Y]
+    a = [sum(y[t] for y in X[:na]) / na for t in range(T)]
+    b = [sum(y[t] for y in X[na:]) / nb for t in range(T)]
+    ss = lambda x: sum((v - sum(x) / T) ** 2 for v in x)
+    assert Fr(s_lo) <= ss([x - y for x, y in zip(a, b)]) <= Fr(s_up) and s_lo <= s <= s_up
+    assert Fr(q_lo) <= ss([x + y for x, y in zip(a, b)]) <= Fr(q_up) and q_lo <= q <= q_up
+    if m == 2:
+        pool = columns.score_columns(np.arange(2), Y, 1, objective="r2")
+        assert Fr(float(pool.cost_lo[0])) <= 4 * Fr(s_lo) / (Fr(s_lo) + Fr(q_up))
+        assert Fr(float(pool.cost_up[0])) >= 4 * Fr(s_up) / (Fr(s_up) + Fr(q_lo))
 
 
 def test_the_bounds_hold_whichever_side_of_the_threshold_a_movement_falls():
