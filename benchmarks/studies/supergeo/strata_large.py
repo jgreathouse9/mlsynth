@@ -51,7 +51,8 @@ strata.resolve_neighbourhoods = spy
 log.info(f"# n {n}, seed {seed}, mask {mask}, Q 2, frac_E 0.5 (design 52, held out 52)")
 t0 = time.perf_counter()
 res = PANGEO(dict(df=df, outcome="sales", arm="arm", unitid="unit", time="time", max_supergeo_size=2, frac_E=0.5,
-                  compute_power=False, display_graphs=False, **({"max_stratum_size": CAP} if CAP else {}))).fit()
+                  compute_power=False, display_graphs=False, refit_design=False,
+                  **({"max_stratum_size": CAP} if CAP else {}))).fit()
 total = time.perf_counter() - t0
 rep = res.automatic_strata["A"]
 

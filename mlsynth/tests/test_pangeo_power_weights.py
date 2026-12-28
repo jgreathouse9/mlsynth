@@ -34,7 +34,8 @@ def _fit(weighted: bool = True, Q: int = 2, units_per_arm: int = 6):
 
 
 def _pairs(res):
-    return [p for d in res.arm_designs.values() for p in d.pairs]
+    """The pairs the power analysis reads: those of the design that was judged on the held-out periods."""
+    return [p for d in res.held_out_designs.values() for p in d.pairs]
 
 
 def _expected_se(pairs, pop, rho, X):
@@ -73,7 +74,7 @@ def test_the_program_se_is_the_documented_population_weighted_variance():
 def test_each_arm_se_is_its_own_population_weighted_variance():
     res, pop = _fit()
     rho = res.power.serial_correlation
-    for arm, design in res.arm_designs.items():
+    for arm, design in res.held_out_designs.items():
         for pt in res.power.arms[arm].points:
             assert pt.se == pytest.approx(_expected_se(design.pairs, pop, rho, pt.post_periods), rel=1e-12)
 
@@ -90,7 +91,7 @@ def test_the_fixture_has_power_to_tell_the_two_weightings_apart():
 
 def test_the_pipeline_passes_the_weight_column():
     res, pop = _fit()
-    direct = compute_pangeo_power(res.arm_designs, unit_weights=pop)
+    direct = compute_pangeo_power(res.held_out_designs, unit_weights=pop)
     for a, b in zip(direct.program.points, res.power.program.points):
         assert a.se == pytest.approx(b.se, rel=1e-12)
 
@@ -113,7 +114,7 @@ def test_a_dominant_pair_carries_the_program_se():
     pairs = _pairs(res)
     big = pairs[0]
     heavy = {u: (v * 1e12 if u in big.treatment + big.control else v) for u, v in pop.items()}
-    out = compute_pangeo_power(res.arm_designs, unit_weights=heavy)
+    out = compute_pangeo_power(res.held_out_designs, unit_weights=heavy)
     rho = out.serial_correlation
     for pt in out.program.points:
         assert pt.se == pytest.approx(_expected_se([big], heavy, rho, pt.post_periods), rel=1e-6)
@@ -127,8 +128,8 @@ def test_property_power_is_invariant_to_rescaling_the_weights(scale, seed):
     res, pop = _fit()
     rng = np.random.default_rng(seed)
     w = {u: float(rng.uniform(0.1, 10.0)) for u in pop}
-    a = compute_pangeo_power(res.arm_designs, unit_weights=w)
-    b = compute_pangeo_power(res.arm_designs, unit_weights={u: v * scale for u, v in w.items()})
+    a = compute_pangeo_power(res.held_out_designs, unit_weights=w)
+    b = compute_pangeo_power(res.held_out_designs, unit_weights={u: v * scale for u, v in w.items()})
     for pa, pb in zip(a.program.points, b.program.points):
         assert pb.se == pytest.approx(pa.se, rel=1e-9)
 
@@ -137,8 +138,8 @@ def test_property_power_is_invariant_to_rescaling_the_weights(scale, seed):
 @given(c=st.floats(min_value=1e-6, max_value=1e6))
 def test_property_constant_weights_are_the_unweighted_power(c):
     res, pop = _fit()
-    a = compute_pangeo_power(res.arm_designs)
-    b = compute_pangeo_power(res.arm_designs, unit_weights={u: c for u in pop})
+    a = compute_pangeo_power(res.held_out_designs)
+    b = compute_pangeo_power(res.held_out_designs, unit_weights={u: c for u in pop})
     for pa, pb in zip(a.program.points, b.program.points):
         assert pb.se == pytest.approx(pa.se, rel=1e-9)
 
@@ -149,7 +150,7 @@ def test_property_the_se_is_the_documented_variance_for_any_positive_weights(see
     res, pop = _fit()
     rng = np.random.default_rng(seed)
     w = {u: float(rng.lognormal(0.0, 2.0)) for u in pop}
-    out = compute_pangeo_power(res.arm_designs, unit_weights=w)
+    out = compute_pangeo_power(res.held_out_designs, unit_weights=w)
     for pt in out.program.points:
         assert pt.se == pytest.approx(_expected_se(_pairs(res), w, out.serial_correlation, pt.post_periods),
                                       rel=1e-9)
@@ -166,7 +167,7 @@ def test_pairs_q1_with_weights():
 
 def test_an_arm_of_one_pair_has_that_pairs_se():
     res, pop = _fit(Q=1, units_per_arm=2)
-    for arm, design in res.arm_designs.items():
+    for arm, design in res.held_out_designs.items():
         assert len(design.pairs) == 1
         for pt in res.power.arms[arm].points:
             assert pt.se == pytest.approx(
@@ -181,7 +182,7 @@ def test_a_unit_without_a_weight_is_refused_by_name(half):
     missing = getattr(_pairs(res)[0], half)[0]
     w = {u: v for u, v in pop.items() if u != missing}
     with pytest.raises(MlsynthDataError, match=str(missing)):
-        compute_pangeo_power(res.arm_designs, unit_weights=w)
+        compute_pangeo_power(res.held_out_designs, unit_weights=w)
 
 
 @pytest.mark.parametrize("half", ["treatment", "control"])
@@ -192,7 +193,7 @@ def test_a_non_positive_or_non_finite_weight_is_refused(bad, half):
     w = dict(pop)
     w[u0] = bad
     with pytest.raises(MlsynthDataError, match="weight") as err:
-        compute_pangeo_power(res.arm_designs, unit_weights=w)
+        compute_pangeo_power(res.held_out_designs, unit_weights=w)
     # The refusal is the market's own: a later check on the pair's total also says "weight", and names no market.
     assert f"unit {u0!r} has aggregation weight" in str(err.value)
 
@@ -211,5 +212,5 @@ def test_a_bad_weight_on_any_market_is_refused_by_that_markets_name(data, bad):
     w = dict(pop)
     w[unit] = bad
     with pytest.raises(MlsynthDataError) as err:
-        compute_pangeo_power(res.arm_designs, unit_weights=w)
+        compute_pangeo_power(res.held_out_designs, unit_weights=w)
     assert f"unit {unit!r} has aggregation weight" in str(err.value)

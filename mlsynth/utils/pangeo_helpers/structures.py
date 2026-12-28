@@ -637,6 +637,35 @@ class SpendBalance:
 
 
 @dataclass(frozen=True)
+class ValidationDesign:
+    """The design the held-out weeks judged, kept when the returned design was made again on every pre-period week
+    (:mod:`.refit`).
+
+    It is not the design to run: the markets to treat are ``PangeoResults.assignment``. It is here because its noise was
+    measured on weeks it did not read, which the returned design has none of. ``PangeoResults.power`` is its power
+    analysis, and the time-based test after the experiment takes its standard error from it.
+
+    Attributes
+    ----------
+    arm_designs : dict
+        ``{arm_label: ArmDesign}``, made on the first ``n_estimation`` weeks. Each pair's ``holdout_resid`` and
+        ``ratio_resid`` are its residuals on the ``n_holdout`` weeks after them.
+    max_supergeo_size : int
+        Its Q, which is the returned design's.
+    n_estimation, n_holdout : int
+        The weeks it was made on and the weeks it was judged on.
+    mip_reports : dict
+        ``{arm_label: MipSolveReport}`` of its solves, as ``PangeoResults.mip_reports`` holds the returned design's.
+    """
+
+    arm_designs: Dict[Any, ArmDesign]
+    max_supergeo_size: int
+    n_estimation: int
+    n_holdout: int
+    mip_reports: Dict[Any, MipSolveReport] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class BudgetLimitsReport:
     """One arm's go-dark budget limits and how its design meets them (``budget_cap``, ``budget_floor``,
     ``max_cut_sd``; :mod:`.budget`).
@@ -800,7 +829,8 @@ class PangeoResults(DesignResult):
     selected_units : list
         Units assigned to treatment (the design's chosen treated set).
     power : PangeoPower or None
-        Program- and arm-level MDE / power analysis.
+        Program- and arm-level MDE / power analysis, of ``validation`` when
+        there is one.
     metadata : dict
         Free-form design diagnostics (solver, q_sweep, solver_diagnostics, ...).
 
@@ -875,11 +905,18 @@ class PangeoResults(DesignResult):
     spend_balance : SpendBalance or None
         With ``spend_col``: how the treated halves' spend over the design
         window varies with the coins, for the program and for each arm
-        (:class:`SpendBalanceReport`). None without ``spend_col``.    budget_limits : dict
+        (:class:`SpendBalanceReport`). None without ``spend_col``.
+    budget_limits : dict
         ``{arm_label: BudgetLimitsReport}`` when the config sets
         ``budget_cap``, ``budget_floor`` or ``max_cut_sd``: each arm's
         limits on its go-dark cut, which of them changed its design, and
         the design cost they added. Empty without them.
+    validation : ValidationDesign or None
+        With ``refit_design`` (the default), the design made on the
+        estimation window and judged on the held-out weeks, whose noise is
+        behind ``power`` and the time-based test. ``None`` when the design
+        returned is that design (``refit_design=False``), when the panel is
+        too short to hold weeks out, or when nothing asked for reads them.
     """
 
     arm_designs: Dict[Any, ArmDesign] = Field(default_factory=dict)
@@ -898,6 +935,13 @@ class PangeoResults(DesignResult):
     border_share: Dict[Any, BorderShareReport] = Field(default_factory=dict)
     spend_balance: Optional[SpendBalance] = None
     budget_limits: Dict[Any, BudgetLimitsReport] = Field(default_factory=dict)
+    validation: Optional[ValidationDesign] = None
+
+    @property
+    def held_out_designs(self) -> Dict[Any, ArmDesign]:
+        """The arms' designs whose held-out residuals are honest noise: ``validation``'s when there is one, else the
+        returned designs."""
+        return self.arm_designs if self.validation is None else self.validation.arm_designs
 
     class Config:
         arbitrary_types_allowed = True

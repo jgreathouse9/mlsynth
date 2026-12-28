@@ -605,7 +605,8 @@ def test_the_summary_reports_trimmed_match():
 
 
 def test_the_fit_simulates_its_own_design():
-    """The estimator hands the simulation its frozen design and weights: the same numbers as a direct call."""
+    """The estimator hands the simulation the design judged on the held-out weeks, and the weights: the same numbers as
+    a direct call."""
     for weighted in (False, True):
         res = _fit(weighted=weighted, budget=None)
         df = make_seasonal_sales_panel(units_per_arm=6, arms=("A", "B"), T=60, seed=0, covariates=True)
@@ -615,7 +616,7 @@ def test_the_fit_simulates_its_own_design():
                 dataclasses.replace(p, trimmed=None) for p in res.power.program.points]),
             arms={a: dataclasses.replace(c, points=[dataclasses.replace(p, trimmed=None) for p in c.points])
                   for a, c in res.power.arms.items()})
-        again = simulate_trimmed_power(stripped, res.arm_designs, draws=20, unit_weights=weights)
+        again = simulate_trimmed_power(stripped, res.held_out_designs, draws=20, unit_weights=weights)
         for (_, ca), (_, cb) in zip(_curves(res.power), _curves(again)):
             for pa, pb in zip(ca.points, cb.points):
                 assert _same(pa.trimmed, pb.trimmed)

@@ -84,7 +84,7 @@ def _pangeo():
         res = PANGEO(dict(df=df, outcome="response", arm="arm", unitid="geo", time="date",
                           objective="supergeo_total", max_supergeo_size=1, fast=False,
                           mip_backend="cvxpy", frac_E=n_train / len(dates),
-                          compute_power=False, display_graphs=False)).fit()
+                          compute_power=False, display_graphs=False, refit_design=False)).fit()
         if res.metadata["n_estimation"] != n_train:  # pragma: no cover - defensive
             raise RuntimeError("PANGEO's estimation window is not the reference's training window")
         pairs = sorted(tuple(sorted((int(p.treatment[0]), int(p.control[0]))))

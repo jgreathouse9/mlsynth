@@ -185,7 +185,7 @@ def _covariate_cube(frame: pd.DataFrame, inputs: Any, covariates: Sequence[str],
 
 def adjust_for_covariates(pre_df: pd.DataFrame, post_df: pd.DataFrame, inputs: Any, Y_post: np.ndarray,
                           covariates: Sequence[str], *, outcome: str, unitid: str, time: str,
-                          mean_regressor: bool = True, trend: bool = True) -> AdjustedOutcome:
+                          mean_regressor: bool = True, trend: bool = False) -> AdjustedOutcome:
     """Take the covariates' effect off the outcome, pre- and post-period (see the module docstring).
 
     Parameters

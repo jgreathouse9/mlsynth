@@ -2,10 +2,11 @@
 
 ``frac_E`` splits the pretest's ``T0`` periods in two (``pipeline._windows``): the estimation window E, the first
 ``round(frac_E * T0)`` periods, on which the design is chosen, and the blank window B, the rest, which the design never
-reads. A panel too short to leave two periods on each side uses every period for both. Each pair's ``gap_level`` is
-its mean gap on B, the pretest periods nearest the test. Its ``holdout_resid`` is the residual on B of the ATT's
-counterfactual model fitted on E: plain or augmented difference-in-differences, with or without a trend
-(``att_augment``, ``att_trend``). B feeds the minimum detectable effect and the choices made out of sample; the
+reads. The design returned is made again on all T0 periods; the pairs that were judged on B stay on the result
+(``PangeoResults.held_out_designs``), and those are the pairs read here. A panel too short to leave two periods on each
+side uses every period for both. Each pair's ``gap_level`` is its mean gap on B, the pretest periods nearest the test.
+Its ``holdout_resid`` is the residual on B of the ATT's counterfactual model fitted on E: plain or augmented
+difference-in-differences, with or without a trend (``att_augment``, ``att_trend``). B feeds the minimum detectable effect and the choices made out of sample; the
 sign-flip test's level does not rest on it, since its reference distribution comes from the coins.
 """
 from __future__ import annotations
@@ -29,14 +30,14 @@ _MODELS = [(True, True), (True, False), (False, True), (False, False)]
 def _fit(augment: bool = True, trend: bool = True, frac_E: float = 0.7):
     df = make_seasonal_sales_panel(units_per_arm=8, arms=("A",), T=40, seed=3)
     cfg = dict(df=df, outcome="sales", arm="arm", unitid="unit", time="time", max_supergeo_size=1,
-               display_graphs=False, compute_power=False, att_augment=augment, att_trend=trend, frac_E=frac_E)
+               display_graphs=False, power_post_periods=[4], att_augment=augment, att_trend=trend, frac_E=frac_E)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return PANGEO(cfg).fit()
 
 
 def _pairs(res):
-    return [p for d in res.arm_designs.values() for p in d.pairs]
+    return [p for d in res.held_out_designs.values() for p in d.pairs]
 
 
 def _expected_resid(yT, yC, e_idx, b_idx, augment, trend):

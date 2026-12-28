@@ -33381,8 +33381,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "draws-fixed"
-  find = "                    results.power, results.arm_designs, draws=self.config.power_simulations,"
-  replace = "                    results.power, results.arm_designs, draws=200,"
+  find = "                    results.power, results.held_out_designs, draws=self.config.power_simulations,"
+  replace = "                    results.power, results.held_out_designs, draws=200,"
   models = "the configured number of draws ignored"
 
 [[target]]
@@ -36474,14 +36474,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "count-past-the-cap-accepted"
-  find = "        if exclude_pairs != \"cv\" and exclude_pairs > cap:"
+  find = "        if asked != \"cv\" and asked > cap:"
   replace = "        if False:"
   models = "a fixed count past max_excluded_share accepted"
 
   [[target.mutant]]
   id = "cv-picks-none"
-  find = "            k = choose_drop(curve) if exclude_pairs == \"cv\" else int(exclude_pairs)"
-  replace = "            k = 0 if exclude_pairs == \"cv\" else int(exclude_pairs)"
+  find = "            k = choose_drop(curve) if asked == \"cv\" else int(asked)"
+  replace = "            k = 0 if asked == \"cv\" else int(asked)"
   models = "the cross-validated count ignores its criterion and drops nothing"
 
   [[target.mutant]]
@@ -36498,8 +36498,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "fixed-count-reports-no-curve"
-  find = "        if exclude_pairs == \"cv\" or (exclusion_spend is not None and holdout):"
-  replace = "        if exclude_pairs == \"cv\":"
+  find = "        if asked == \"cv\" or (exclusion_spend is not None and holdout):"
+  replace = "        if asked == \"cv\":"
   models = "a fixed count with spend given reports no held-out curve"
 
   [[target.mutant]]
@@ -45771,3 +45771,210 @@ timeout = 600.0
   find = "            if self.config.supergeos_per_group == 3:"
   replace = "            if False:"
   models = "supergeos_per_group=3 accepted and pairs designed"
+
+
+[[target]]
+name = "pangeo-refit"
+module-path = "mlsynth/utils/pangeo_helpers/refit.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_refit.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-second-design-keeps-the-first-window"
+  find = "        \"frac_E\": _EVERY_WEEK,\n"
+  replace = "        \"frac_E\": options[\"frac_E\"],\n"
+  models = "the solve run twice on the first 70% of the weeks, so the design returned never reads the rest"
+
+  [[target.mutant]]
+  id = "the-size-chosen-is-not-carried-over"
+  find = "        \"max_supergeo_size\": judged.max_supergeo_size,\n"
+  replace = "        \"max_supergeo_size\": options[\"max_supergeo_size\"],\n"
+  models = "the size searched for again on every week, where nothing is held out to judge it"
+
+  [[target.mutant]]
+  id = "the-pair-floor-chosen-is-not-carried-over"
+  find = "judged.metadata.get(\"q_pair_floor\", options[\"min_pairs\"])"
+  replace = "options[\"min_pairs\"]"
+  models = "the pair-count search's floor dropped, so the design returned can hold fewer pairs than the one that won"
+
+  [[target.mutant]]
+  id = "the-count-left-out-is-chosen-again"
+  find = "    if options.get(\"exclude_pairs\") == \"cv\":\n        chosen"
+  replace = "    if False:\n        chosen"
+  models = "exclude_pairs='cv' passed to a solve with no held-out weeks"
+
+  [[target.mutant]]
+  id = "the-post-rows-are-not-judged-for"
+  find = "    return bool(for_the_test or options.get(\"max_supergeo_size\")"
+  replace = "    return bool(options.get(\"max_supergeo_size\")"
+  models = "an analysis run with a fixed size and no power analysis makes one design on every week, and the time-based test takes its noise from weeks that design read"
+
+  [[target.mutant]]
+  id = "the-fixed-count-with-spend-is-not-judged"
+  find = "                or (exclusion != 0 and options.get(\"exclusion_spend\") is not None))"
+  replace = "                )"
+  models = "a fixed number of pairs left out with spend given reports no held-out curve"
+
+  [[target.mutant]]
+  id = "the-automatic-size-is-not-judged"
+  find = "    return bool(for_the_test or options.get(\"max_supergeo_size\") is None or options"
+  replace = "    return bool(for_the_test or options"
+  models = "the size left to the held-out weeks with compute_power off, sent to a solve that holds none out"
+
+  [[target.mutant]]
+  id = "the-switch-is-ignored"
+  find = "    if not (refit and holdout):"
+  replace = "    if not holdout:"
+  models = "refit_design=False makes a second design all the same, so an experiment designed by an earlier version cannot be analysed"
+
+  [[target.mutant]]
+  id = "a-short-panel-is-solved-twice"
+  find = "    if not (refit and holdout):"
+  replace = "    if not refit:"
+  models = "a panel too short to hold weeks out designed twice on the same weeks"
+
+  [[target.mutant]]
+  id = "strata-merged-on-every-week"
+  find = "objective=options[\"objective\"], frac_E=options[\"frac_E\"],\n                                 recency"
+  replace = "objective=options[\"objective\"], frac_E=_EVERY_WEEK,\n                                 recency"
+  models = "small strata joined by the costs of every week, which can join them otherwise than the judged design does"
+
+  [[target.mutant]]
+  id = "the-first-designs-warning-is-raised"
+  find = "        warnings.simplefilter(\"ignore\", PangeoExcludedUnitWarning)"
+  replace = "        pass"
+  models = "the market the first design left out named as if it sat out the experiment"
+
+  [[target.mutant]]
+  id = "the-power-of-the-returned-design"
+  find = "        \"power\": judged.power,"
+  replace = "        \"power\": final.power,"
+  models = "no power analysis on the result, since the second solve is told not to compute one"
+
+  [[target.mutant]]
+  id = "the-strata-price-is-dropped"
+  find = "        \"strata_price\": judged.strata_price,"
+  replace = "        \"strata_price\": final.strata_price,"
+  models = "compare_unstratified accepted and nothing reported"
+
+  [[target.mutant]]
+  id = "the-sweep-is-dropped"
+  find = "            if k.startswith(\"q_\") or k in ("
+  replace = "            if k in ("
+  models = "the record of the sizes tried left off the result"
+
+  [[target.mutant]]
+  id = "the-exclusion-curve-is-dropped"
+  find = "exclusion_criterion=judged.arm_designs[arm].exclusion_criterion)"
+  replace = "exclusion_criterion=d.exclusion_criterion)"
+  models = "the held-out score of each count left off the result"
+
+  [[target.mutant]]
+  id = "the-returned-design-is-the-first"
+  find = "    return final.model_copy(update={\n        \"arm_designs\": arms,"
+  replace = "    return judged.model_copy(update={\n        \"arm_designs\": arms,"
+  models = "the pairs of the second design beside the first design's assignment"
+
+  [[target.mutant]]
+  id = "the-validation-holds-the-returned-pairs"
+  find = "            arm_designs=judged.arm_designs, max_supergeo_size"
+  replace = "            arm_designs=final.arm_designs, max_supergeo_size"
+  models = "the time-based noise read from pairs chosen on the weeks it is measured over"
+
+  [[target.mutant]]
+  id = "the-log-names-one-design"
+  find = "    _announce(options, 1, 2, first)"
+  replace = "    pass"
+  models = "a log of two solves with no sign of which is which"
+
+  [[target.mutant]]
+  id = "the-log-is-always-on"
+  find = "    if options.get(\"verbose\"):\n        _ensure_handler()"
+  replace = "    if True:\n        _ensure_handler()"
+  models = "output nobody asked for"
+
+  [[target.mutant]]
+  id = "a-handler-per-line"
+  find = "    if not logger.hasHandlers():"
+  replace = "    if True:"
+  models = "a new stderr handler at each line, so every later line is printed once more"
+
+
+
+[[target]]
+name = "pangeo-refit-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_refit.py mlsynth/tests/test_pangeo_trimmed_power.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-switch-stops-at-the-config"
+  find = "refit=self.refit_design,"
+  replace = "refit=True,"
+  models = "refit_design accepted and ignored"
+
+  [[target.mutant]]
+  id = "the-test-is-not-announced"
+  find = "for_the_test=post_df is not None and not post_df.empty)"
+  replace = "for_the_test=False)"
+  models = "the time-based test's noise taken from weeks its design read"
+
+  [[target.mutant]]
+  id = "trimmed-power-from-the-returned-design"
+  find = "results.power, results.held_out_designs, draws="
+  replace = "results.power, results.arm_designs, draws="
+  models = "Trimmed Match's simulated error read from residuals on weeks the design was made on"
+
+
+
+[[target]]
+name = "pangeo-refit-effects"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_refit.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-returned-designs-own-noise"
+  find = "    judged = results.held_out_designs\n"
+  replace = "    judged = results.arm_designs\n"
+  models = "the time-based test takes its standard error from pairs chosen to move together over the very weeks it is measured on, and rejects a true null too often"
+
+
+
+[[target]]
+name = "pangeo-refit-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_refit.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "one-count-for-every-arm"
+  find = "left_out_of = {f\"arm {arm!r}\": exclude_pairs[arm] if isinstance"
+  replace = "left_out_of = {f\"arm {arm!r}\": max(exclude_pairs.values()) if isinstance"
+  models = "every arm leaves out as many pairs as the arm that leaves out most"
+
+  [[target.mutant]]
+  id = "a-count-for-an-arm-that-is-not-there"
+  find = "    if isinstance(exclude_pairs, dict) and set(exclude_pairs) != set(inputs.arm_units):"
+  replace = "    if False:"
+  models = "a dict of counts whose arms are not the panel's, failing later with a KeyError"
+
+
+
+[[target]]
+name = "pangeo-trend-default"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_refit.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-trend-is-on-again"
+  find = "    att_trend: bool = Field(\n        default=False,"
+  replace = "    att_trend: bool = Field(\n        default=True,"
+  models = "a time trend added to the published estimator unless it is switched off"
+
+  [[target.mutant]]
+  id = "the-refit-is-off"
+  find = "    refit_design: bool = Field(\n        default=True,"
+  replace = "    refit_design: bool = Field(\n        default=False,"
+  models = "the design returned made on the first 70% of the weeks unless asked otherwise"

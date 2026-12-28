@@ -371,7 +371,7 @@ def test_the_split_reads_only_the_estimation_window(monkeypatch):
 
     monkeypatch.setattr(pstrata, "cost_rows", spy)
     monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
-    _fit(_panel(12, T=30), frac_E=0.5)
+    _fit(_panel(12, T=30), frac_E=0.5, refit_design=False)
     assert seen and max(seen) == 15, "the split read periods past the estimation window"
     assert sorted(set(seen)) == [7, 8, 15], "the two halves for the stability figure are the window's halves"
 
@@ -459,7 +459,7 @@ def test_automatic_q_passes_max_stratum_size_to_every_design():
 def test_the_stability_is_the_agreement_of_the_strata_fitted_on_the_two_halves(monkeypatch):
     monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
     df = _panel(16, T=30, seed=5)
-    res = _fit(df, frac_E=0.6, certify_past_column_limit=False)   # k-means strata carry the stability
+    res = _fit(df, frac_E=0.6, refit_design=False, certify_past_column_limit=False)   # k-means strata: the stability
     from mlsynth.utils.pangeo_helpers import prepare_pangeo_inputs
     inp = prepare_pangeo_inputs(df, "sales", "arm", "unit", "time")
     e = np.arange(18)

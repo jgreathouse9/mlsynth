@@ -245,9 +245,9 @@ def test_the_config_default_is_zero():
 
 def test_the_estimator_passes_its_seed_to_the_design():
     """Unit: PANGEO with assignment_seed s labels the pairs as run_pangeo with s, for a seed whose labels differ
-    from the default's."""
+    from the default's. ``refit_design=False`` keeps the estimator on ``run_pangeo``'s window."""
     Y = _panel(9, 12)
-    base = {"df": _long(Y), "outcome": "sales", "arm": "arm", "unitid": "unit", "time": "time",
+    base = {"df": _long(Y), "outcome": "sales", "arm": "arm", "unitid": "unit", "time": "time", "refit_design": False,
             "max_supergeo_size": 1, "fast": False, "display_graphs": False, "compute_power": False}
     _, want = _design(Y, seed=17)
     _, default = _design(Y, seed=0)

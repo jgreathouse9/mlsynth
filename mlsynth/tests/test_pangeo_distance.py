@@ -325,13 +325,11 @@ def test_the_design_is_the_cheapest_under_trajectory_cost_plus_the_term(weight):
     df = _panel(8)
     inputs = prepare_pangeo_inputs(df, "sales", "arm", "unit", "time")
     from mlsynth.utils.pangeo_helpers.parallelism import score_split
-    from mlsynth.utils.pangeo_helpers.pipeline import _windows
-    e_idx, _, _ = _windows(inputs.Y.shape[1], 0.7)
     at, s = _places(df), _scale(df)
     pos = {u: i for i, u in enumerate(inputs.unit_names)}
 
     def cost(a, b):
-        return (score_split(inputs.Y[:, e_idx], [pos[a]], [pos[b]])
+        return (score_split(inputs.Y, [pos[a]], [pos[b]])
                 + weight * float(np.sum((at[a] - at[b]) ** 2)) / s ** 2)
 
     best = min(_matchings(sorted(at)), key=lambda m: sum(cost(a, b) for a, b in m))

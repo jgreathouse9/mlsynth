@@ -50,8 +50,10 @@ def _long(Y: np.ndarray, first_arm=None) -> pd.DataFrame:
 
 
 def _cfg(Y, first_arm=None, **kw):
+    """The judged design is returned (``refit_design=False``): these tests read the search's own designs, one a row.
+    The design made again on every week at the chosen size and floor is ``test_pangeo_refit.py``'s."""
     return {"df": _long(Y, first_arm), "outcome": "sales", "arm": "arm", "unitid": "unit", "time": "time",
-            "display_graphs": False, **kw}
+            "display_graphs": False, "refit_design": False, **kw}
 
 
 def _fit(Y, first_arm=None, **kw):

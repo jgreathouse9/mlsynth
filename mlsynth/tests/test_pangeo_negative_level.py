@@ -113,8 +113,9 @@ def test_the_design_score_does_not_read_the_levels_sign(seed, k):
 
 def test_the_incident_mde_min_took_the_design_with_the_larger_mde():
     # 20 markets at a 10% level: sizes 1 and 2 both have a finite MDE, and size 1's is the smaller. Shifted to a
-    # level near -1990, the scores were -0.039 and -0.040 and the rule took size 2.
-    kw = (("max_supergeo_size", None), ("power_alpha", 0.10))
+    # level near -1990, the scores were -0.039 and -0.040 and the rule took size 2. The fit had a time trend, then the
+    # default; without one size 2 has the smaller MDE and the panel cannot tell the two rules apart.
+    kw = (("max_supergeo_size", None), ("power_alpha", 0.10), ("att_trend", True))
     res = _fit(20, 1.0, 2000.0, 0, **dict(kw))
     finite = [(q, s) for q, _, s, _ in _scores(res) if s is not None and np.isfinite(s)]
     assert len(finite) >= 2 and all(s > 0 for _, s in finite)

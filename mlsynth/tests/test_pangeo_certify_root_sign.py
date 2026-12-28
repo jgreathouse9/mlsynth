@@ -116,12 +116,14 @@ def _whole_steps(L, T):
 
 def test_smoke_the_estimator_returns_with_a_capped_proof_on_twin_markets(monkeypatch):
     """PANGEO with the proof capped (``search_node_limit``) on eight markets with two distinct sales paths: the
-    root bound rounds to -1e-323 and the certify rounds ran without end on the default budget."""
+    root bound rounds to -1e-323 and the certify rounds ran without end on the default budget. One solve, so that the
+    count of rounds is that solve's."""
     Y = _twin_paths(level=100.0)
     df = pd.DataFrame([dict(unit=f"A{i}", time=t, sales=float(Y[i, t]), arm="A") for i in range(8) for t in range(12)])
     calls = _guard(monkeypatch.setattr, 200)
     res = PANGEO({"df": df, "outcome": "sales", "arm": "arm", "unitid": "unit", "time": "time",
-                  "max_supergeo_size": 2, "display_graphs": False, "search_node_limit": 12}).fit()
+                  "max_supergeo_size": 2, "display_graphs": False, "search_node_limit": 12,
+                  "refit_design": False}).fit()
     covered = sorted(u for p in res.arm_designs["A"].pairs for u in p.treatment + p.control)
     assert covered == sorted(f"A{i}" for i in range(8))
     assert len(calls) <= 3

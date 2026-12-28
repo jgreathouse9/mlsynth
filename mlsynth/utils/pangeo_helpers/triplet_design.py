@@ -56,7 +56,7 @@ def _build_group(group: dict, treated: int, Y: np.ndarray, names, weights: Optio
 def run_triplets(inputs: PangeoInputs, *, max_supergeo_size: int, min_pairs: int = 1, objective: str = "ss_res",
                  recency_decay: float = 0.97, frac_E: float = 0.7, compute_power: bool = True,
                  power_target: float = 0.80, power_alpha: float = 0.05,
-                 power_post_periods: Optional[Sequence[int]] = None, att_augment: bool = True, att_trend: bool = True,
+                 power_post_periods: Optional[Sequence[int]] = None, att_augment: bool = True, att_trend: bool = False,
                  assignment_seed: int = 0, verbose: bool = False) -> PangeoResults:
     """Design every arm of ``inputs`` in groups of three supergeos and draw the treated one of each.
 

@@ -59,9 +59,10 @@ Data
 
 The panel is GeoLift's example pre-test data (``GeoLift_PreTest``, bundled as
 ``basedata/geolift_market_data.csv``): 40 US cities over the 90 days from
-2021-01-01, outcome ``Y``. PANGEO runs at its defaults, so the estimation
-window is the first 70% of the days (``frac_E = 0.7``), the 63 days from
-2021-01-01 to 2021-03-04. An arm of :math:`n` markets is the first :math:`n`
+2021-01-01, outcome ``Y``. PANGEO runs at its defaults but for
+``refit_design=False``, which returns the design made on the estimation window,
+the first 70% of the days (``frac_E = 0.7``): the 63 days from 2021-01-01 to
+2021-03-04, the window the reference solves on. An arm of :math:`n` markets is the first :math:`n`
 cities in alphabetical order.
 
 The references
@@ -95,7 +96,7 @@ least.
 What is checked
 ---------------
 
-At its defaults PANGEO must prove every arm optimal: its search reports
+At its default search limits PANGEO must prove every arm optimal: its search reports
 ``search == "proved"`` with status ``"optimal"`` for groups, and its blossom
 matching reports ``proved_optimal`` for pairs. Its design must cost what the
 reference's optimum costs, to 1e-9 relative, and must be the reference's
@@ -148,7 +149,7 @@ Both gaps are distances from the design, divided by the design's cost: the
 certified gap to the bound and the actual gap to the optimum. On 30 cities the
 early stop holds the optimum and can certify it within 0.43%. On 40 it returns
 a design 5.5% above the optimum, and its bound is 1.05% below the optimum. At
-the defaults, the bounds of the proofs lie 2.6e-14 to 3.9e-14 below the
+the default limits, the bounds of the proofs lie 2.6e-14 to 3.9e-14 below the
 optimum.
 
 The checks have power. Had a default run returned the early-stopped 40-city

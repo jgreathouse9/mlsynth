@@ -16,12 +16,12 @@ aggregate :math:`y^{C}_t`, the counterfactual is the regression projection
 
 .. math::
 
-   y^{T}_t = \\delta_1 + \\delta_2\\, y^{C}_t + \\gamma\\, t + e_t ,
+   y^{T}_t = \\delta_1 + \\delta_2\\, y^{C}_t + e_t ,
    \\qquad t = 1,\\dots,T_1 ,
 
-fit by least squares on the **pre-period** (the *augmented* DiD: the scale
-:math:`\\delta_2` is free rather than forced to 1, and a linear time trend
-:math:`\\gamma t` is included). Writing :math:`x_t = (1, y^{C}_t, t)'` and
+fit by least squares on the **pre-period** (their eq. 2.4, the *augmented*
+DiD: the scale :math:`\\delta_2` is free, not fixed at 1). Writing
+:math:`x_t = (1, y^{C}_t)'` and
 :math:`\\hat\\delta` for the OLS estimate, the per-period treatment effect is
 :math:`\\hat u_t = y^{T}_t - x_t'\\hat\\delta` and the ATT is
 :math:`\\hat\\Delta = T_2^{-1}\\sum_{t=T_1+1}^{T}\\hat u_t`.
@@ -51,18 +51,33 @@ Why this estimator suits the supergeo gap
 The theory explicitly admits **trend and unit-root (integrated) common
 factors** (Li & Van den Bulte Assumptions C2/C3, Prop 3.3). The
 augmentation :math:`\\delta_2` makes treated-on-control a *cointegrating*
-regression, scaling out a shared integrated factor; the trend term absorbs
-deterministic drift; and the prediction-variance term automatically inflates
+regression, scaling out a shared integrated or trending factor; and the
+prediction-variance term automatically inflates
 when the post-period control drifts outside its pre-period range, pricing
 the extrapolation uncertainty. The validity condition is that the
-**residual** :math:`e_t` be (weakly dependent) stationary -- which the
-augmentation + trend deliver. The arm and **program** ATTs apply this
-single-treated-unit estimator to the supergeo aggregate at each level, each
+**residual** :math:`e_t` be (weakly dependent) stationary. The arm and
+**program** ATTs apply this single-treated-unit estimator to the supergeo aggregate at each level, each
 pair weighted by its markets' total weight (a weight fixed before its coin); the program number is the headline.
 
 A design of groups of three (``supergeos_per_group=3``) is read the same way, with each group's control path the mean
 of its two untreated supergeos' paths. Its tests recompute the same statistics under the assignments of its own
 lottery, one supergeo treated in three (:mod:`.one_of_three`), in the place of the coin's sign flips.
+
+The optional time trend
+-----------------------
+
+``trend=True`` (``att_trend``, off by default) adds :math:`\\gamma\\, t` to the
+regression. It is not part of the published method: with a trend common to
+both series, "one does not need to know or estimate the specific nonlinear
+trend in the outcome variable" (Li & Van den Bulte 2022, after Proposition
+3.2), because the control average carries it. What the option removes is a
+steady drift of the treated aggregate away from its fitted control aggregate,
+which the design works to leave small. Its price is one more coefficient,
+extrapolated past the pre-period: with independent errors, over a pre-period
+of :math:`T` weeks and a test of :math:`P`, it adds
+:math:`3(T+P)^2/(T(T^2-1))` to the :math:`1/T+1/P` of the plain
+contrast's variance, a standard error 24% larger at :math:`T=52`,
+:math:`P=8`.
 """
 
 from __future__ import annotations
@@ -535,7 +550,7 @@ def _lr_variance(resid: np.ndarray, k: int) -> float:
 
 def adid_counterfactual(
     YT: np.ndarray, YC: np.ndarray, n_pre: int,
-    augment: bool = True, trend: bool = True,
+    augment: bool = True, trend: bool = False,
 ) -> np.ndarray:
     """Treated-series counterfactual from the (augmented) DiD fit.
 
@@ -1337,7 +1352,7 @@ def build_effect_report(effects: "PangeoEffects"):
 
 def compute_pangeo_effects(
     results, inputs, Y_post: np.ndarray, *, alpha: float = 0.05,
-    augment: bool = True, trend: bool = True,
+    augment: bool = True, trend: bool = False,
     spend: Optional["tuple[np.ndarray, np.ndarray]"] = None,
     trimmed_match: bool = False,
     trim_rate: Optional[float] = None,
@@ -1351,7 +1366,8 @@ def compute_pangeo_effects(
     Parameters
     ----------
     results : PangeoResults
-        The frozen design (pairs + assignment) built on the pre-period.
+        The frozen design (pairs + assignment) built on the pre-period. The time-based test reads its noise from
+        ``results.held_out_designs``.
     inputs : PangeoInputs
         Pre-period inputs (supplies unit order and population weights).
     Y_post : np.ndarray
@@ -1363,7 +1379,7 @@ def compute_pangeo_effects(
         Free augmentation coefficient ``delta_2`` on the control aggregate
         (the *augmented* DiD). ``False`` forces ``delta_2 = 1`` (plain DiD).
     trend : bool
-        Include a linear time-trend regressor.
+        Add a linear time trend to the regression (module docstring). Off by default, as published.
     spend : (np.ndarray, np.ndarray), optional
         Pre- and post-period spend, shapes ``(N, T_pre)`` and ``(N, T_post)``,
         rows aligned with ``inputs.unit_names``. When given, the incremental
@@ -1428,10 +1444,13 @@ def compute_pangeo_effects(
 
     # The same contrasts against the pairs' own movement over held-out runs as long as the experiment.
     time_based: Dict[str, TimeBasedInference] = {}
-    for level, recs, pairs in (
-            [("program", all_recs, [p for d in results.arm_designs.values() for p in d.pairs])]
-            + [(str(arm), recs, results.arm_designs[arm].pairs) for arm, recs in by_arm.items()]):
-        gaps, n_held_out = held_out_gaps(pairs)
+    # The pairs are those the held-out weeks judged, which did not read them: the returned design's own gaps over weeks
+    # it was made on understate the noise (:mod:`.refit`).
+    judged = results.held_out_designs
+    judged_recs = {arm: _pair_records(d, pos, Y_post, weights, Y_pre) for arm, d in judged.items()}
+    for level, arms_in in [("program", list(judged)), *((str(arm), [arm]) for arm in judged)]:
+        gaps, n_held_out = held_out_gaps([p for arm in arms_in for p in judged[arm].pairs])
+        recs = [r for arm in arms_in for r in judged_recs[arm]]
         if adjusted is not None:             # the adjusted pairs' own movement
             gaps = np.vstack([r["YT_pre"] - r["YC_pre"] for r in recs])
         noise = window_noise(gaps, np.array([r["weight"] for r in recs]), n_held_out, n_post)
