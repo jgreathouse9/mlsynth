@@ -12,9 +12,23 @@ the variance of the *level-removed* pre-period gap
    \\text{score}(A, B) = \\sum_{t} \\big[(\\bar Y_{A,t} - \\bar Y_{B,t}) - \\delta\\big]^2 .
 
 This is exactly the pre-period residual sum of squares of a DiD fit (cf.
-:func:`mlsynth.utils.selector_helpers._did_from_mean`): minimising it makes
+:func:`mlsynth.utils.fdid_helpers.estimation.did_from_mean`): minimising it makes
 the two halves run parallel, so the within-pair DiD comparison is clean
 regardless of their *levels* (the level is absorbed by :math:`\\delta`).
+
+The scale-free form of the score is :math:`1 - R^2`, the score over the average movement of the halves,
+
+.. math::
+
+   R^2(A, B) = 1 - \\frac{\\text{score}(A, B)}{\\tfrac12 \\big(M(A) + M(B)\\big)}, \\qquad
+   M(A) = \\sum_t (\\bar Y_{A,t} - \\overline{\\bar Y_A})^2 .
+
+Both the ``r2`` objective (:func:`split_cost`) and the reported ``parallelism_r2`` are this number. It is the same
+whichever half is treated and whichever market is listed first. Dividing by one half's movement, as Forward DiD's
+:math:`R^2` divides by the treated unit's (:func:`mlsynth.utils.fdid_helpers.estimation.did_from_mean`), has no such
+symmetry, and a design's treated halves are drawn by a coin. The value is 1 for parallel halves, -1 when one half
+does not move at all or when two halves with equal movements are uncorrelated, and at least -3 (halves that mirror
+each other), since the score is at most :math:`2(M(A) + M(B))`.
 """
 
 from __future__ import annotations
@@ -46,17 +60,23 @@ def gap_variance(mean_a: np.ndarray, mean_b: np.ndarray) -> float:
     return float(resid @ resid)
 
 
+def movement(*means: np.ndarray) -> float:
+    """The average, over the mean paths given, of a path's movement: its sum of squares about its own mean."""
+    centred = [m - m.mean() for m in means]
+    return sum(float(c @ c) for c in centred) / len(centred)
+
+
+def relative_gap(gap_var: float, *means: np.ndarray) -> float:
+    """``1 - R^2`` of a group with gap variance ``gap_var`` whose supergeos have the mean paths ``means``: the gap
+    variance over their average movement. NaN where they do not move (an average of at most 1e-12)."""
+    moved = movement(*means)
+    return gap_var / moved if moved > _EPS else np.nan
+
+
 def parallelism_r2(mean_a: np.ndarray, mean_b: np.ndarray) -> float:
-    """R^2 of the DiD parallel-trends fit (1 = perfectly parallel)."""
-    gap = mean_a - mean_b
-    resid = gap - gap.mean()
-    ss_res = float(resid @ resid)
-    # Total variation in A around its level (the scale R^2 is relative to).
-    a_c = mean_a - mean_a.mean()
-    ss_tot = float(a_c @ a_c)
-    if ss_tot <= _EPS:
-        return np.nan
-    return 1.0 - ss_res / ss_tot
+    """R^2 of the DiD parallel-trends fit (1 = perfectly parallel), relative to the average movement of the two
+    halves, so it is the same whichever half comes first (module docstring). NaN where neither half moves."""
+    return 1.0 - relative_gap(gap_variance(mean_a, mean_b), mean_a, mean_b)
 
 
 def split_cost(
@@ -73,8 +93,9 @@ def split_cost(
     * ``"ss_res"`` -- absolute DiD residual sum of squares
       :math:`\\sum_t (g_t - \\bar g)^2` (scale-dependent; big-amplitude
       pairs weigh more).
-    * ``"r2"`` -- ``1 - R^2`` = ``ss_res / ss_tot`` (scale-free; every pair
-      counts equally, FDID's R^2 criterion but optimised exactly).
+    * ``"r2"`` -- ``1 - R^2``, the residual sum of squares over the average
+      movement of the two halves (scale-free; every pair counts equally).
+      Where neither half moves it is the residual sum of squares.
     * ``"weighted"`` -- weighted residual SS
       :math:`\\sum_t w_t (g_t - \\bar g_w)^2` with the level removed at the
       *weighted* mean :math:`\\bar g_w = \\sum_t w_t g_t / \\sum_t w_t`
@@ -91,11 +112,8 @@ def split_cost(
     resid = gap - gap.mean()
     ss_res = float(resid @ resid)
     if objective == "r2":
-        a_c = mean_a - mean_a.mean()
-        ss_tot = float(a_c @ a_c)
-        if ss_tot <= _EPS:
-            return ss_res
-        return ss_res / ss_tot          # = 1 - R^2 (lower is better)
+        share = relative_gap(ss_res, mean_a, mean_b)     # = 1 - R^2 (lower is better)
+        return ss_res if np.isnan(share) else share
     return ss_res                        # "ss_res"
 
 

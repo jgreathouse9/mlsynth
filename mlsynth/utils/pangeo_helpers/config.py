@@ -487,7 +487,8 @@ class PANGEOConfig(BaseModel):
     objective: Literal["ss_res", "r2", "weighted", "supergeo_total"] = Field(
         default="ss_res",
         description="Per-pair parallelism cost: 'ss_res' (absolute DiD "
-                    "residual SS; scale-dependent), 'r2' (1-R^2; scale-free), "
+                    "residual SS; scale-dependent), 'r2' (1-R^2, the residual SS over the "
+                    "average movement of the two halves; scale-free), "
                     "'weighted' (recency-weighted residual SS), or "
                     "'supergeo_total', the design objective of Chen et al. "
                     "(2023, arXiv:2301.12044v1, section 2, p. 8): the squared "

@@ -71,7 +71,10 @@ class SupergeoPair:
         Pre-period level-removed gap variance between the two halves
         (lower = more parallel; the DiD pre-period residual SS).
     parallelism_r2 : float
-        R^2 of the within-pair parallel-trends fit (1 = perfectly parallel).
+        R^2 of the within-pair parallel-trends fit (1 = perfectly parallel):
+        1 less ``gap_variance`` over the average movement of the group's
+        supergeos, a movement being the sum of squares of a mean path about
+        its own mean. The coin that picks the treated one does not change it.
     treatment_mean : np.ndarray
         Pre-period mean trajectory of the treatment half.
     control_mean : np.ndarray
@@ -168,7 +171,7 @@ class ArmDesign:
     total_gap_variance : float
         Sum of the pairs' gap variances -- the design objective value.
     mean_parallelism_r2 : float
-        Mean within-pair parallel-trends R^2 across pairs.
+        Mean of the pairs' ``parallelism_r2``.
     treatment_units : list
         All units assigned to treatment in the arm.
     control_units : list

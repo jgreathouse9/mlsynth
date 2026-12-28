@@ -1508,9 +1508,24 @@ of a candidate split and :math:`\bar g` for its estimation-window mean,
   :math:`\sum_t (g_t-\bar g)^2`. Scale-dependent, so high-amplitude pairs
   weigh more and the design prioritises making large markets parallel.
 * ``"r2"`` --- the scale-free criterion
-  :math:`1-R^2 = \sum_t(g_t-\bar g)^2 / \sum_t(\bar Y_{A,t}-\overline{\bar Y_A})^2`,
-  so every pair counts equally (FDID's :math:`R^2` criterion, optimised
-  *exactly* by the program, not greedily).
+
+  .. math::
+
+     1-R^2 = \frac{\sum_t(g_t-\bar g)^2}{\tfrac12\big(M_A+M_B\big)},
+     \qquad M_A = \sum_t(\bar Y_{A,t}-\overline{\bar Y_A})^2,
+
+  the pair's score over the average movement of its two halves, where a
+  half's movement :math:`M` is the sum of squares of its mean path about
+  its own mean. Every pair counts equally, whatever its size. The average
+  is over both halves because a coin decides which one is treated:
+  dividing by one half's movement alone, as Forward DiD's :math:`R^2`
+  divides by its one treated unit's, would give the same pair two values.
+  :math:`R^2` is 1 when the halves run parallel, :math:`-1` when one half
+  moves and the other stays flat, and never below :math:`-3`, the value for
+  two halves that mirror each other. With pairs of single geos
+  (:math:`Q=1`), an even number of geos and no covariate or distance term,
+  the design this objective returns has the highest mean reported
+  ``parallelism_r2`` of every pairing.
 * ``"weighted"`` --- a recency-weighted residual SS
   :math:`\sum_t w_t (g_t-\bar g_w)^2`, the level removed at the weighted mean
   :math:`\bar g_w`, with weights :math:`w_t=\rho_{\mathrm{dec}}^{\,T_0-1-t}`
@@ -1540,8 +1555,13 @@ of a candidate split and :math:`\bar g` for its estimation-window mean,
   totals is not a sum over periods.
 
 The per-pair ``gap_variance`` and ``parallelism_r2`` reported on the result
-are always the unweighted quantities of :eq:`score`, so designs from
-different objectives are comparable on a common yardstick.
+are always the unweighted quantities of :eq:`score` and of the ``"r2"``
+criterion above, so designs from different objectives are comparable on a
+common yardstick. Neither depends on the coin: the same design reports the
+same numbers under every ``assignment_seed``. In a design of groups of
+three supergeos (``supergeos_per_group=3``), ``parallelism_r2`` is 1 less
+the group's ``gap_variance`` over the average movement of its three
+supergeos.
 
 Pairs: a closed form and a matching
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
