@@ -585,7 +585,7 @@ def test_an_arm_of_up_to_48_markets_goes_to_the_search_first(monkeypatch, n, fir
 @pytest.mark.parametrize("n,q", [(30, 1), (31, 2), (36, 2), (42, 2)])
 def test_a_stopped_search_leaves_no_arm_in_file_order(n, q):
     """The search gives nothing when it stops before its first design. The neighbourhoods design the arm then: file order
-    costs 10 to 250 times the optimum on these panels, and neighbourhoods of 24 and 36 markets at most half as much again."""
+    costs 10 to 164 times the optimum on these panels, and neighbourhoods of 24 and 36 markets at most half as much again."""
     x = seasons(n)
     file_order = sum(cost_of(x, g) for g in U.design_parts(U.parts_of(n, q), start_of(n, q)))
     chosen, d = U.solve_triplets(np.arange(n), rows(x), q, work_limit=1)
