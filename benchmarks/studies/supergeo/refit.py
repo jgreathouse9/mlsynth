@@ -44,8 +44,9 @@ import warnings
 from multiprocessing import Pool
 from pathlib import Path
 
-for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
-    os.environ.setdefault(_v, "1")
+if __name__ == "__main__":                                # one thread per process in a run; an import changes nothing
+    for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
+        os.environ.setdefault(_v, "1")
 
 import numpy as np
 import pandas as pd

@@ -90,3 +90,16 @@ def test_the_tables_print_from_the_file_the_run_writes(tmp_path, capsys, row):
 def test_the_recorded_run_holds_every_panel_once():
     rows = [json.loads(line) for line in open(study.RESULTS)]
     assert sorted((r["cell"], r["seed"]) for r in rows) == sorted((c, s) for c in study.CELLS for s in range(400))
+
+
+def test_importing_the_study_leaves_the_thread_variables_alone():
+    """One thread per runtime is for a run of the study. The suite imports this file into every pytest worker, and there a
+    NUMBA_NUM_THREADS that differs from the count numba's threads started with makes each later compile raise."""
+    import os
+    import subprocess
+    import sys
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_NUM_THREADS")}
+    code = ("import os, sys; sys.path.insert(0, sys.argv[1]); from benchmarks.studies.supergeo import refit; "
+            "print(sorted(k for k in os.environ if k.endswith('_NUM_THREADS')))")
+    out = subprocess.run([sys.executable, "-I", "-c", code, str(study.ROOT)], env=env, capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"
