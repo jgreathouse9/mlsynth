@@ -6,8 +6,9 @@ reads. The design returned is made again on all T0 periods; the pairs that were 
 (``PangeoResults.held_out_designs``), and those are the pairs read here. A panel too short to leave two periods on each
 side uses every period for both. Each pair's ``gap_level`` is its mean gap on B, the pretest periods nearest the test.
 Its ``holdout_resid`` is the residual on B of the ATT's counterfactual model fitted on E: plain or augmented
-difference-in-differences, with or without a trend (``att_augment``, ``att_trend``). B feeds the minimum detectable effect and the choices made out of sample; the
-sign-flip test's level does not rest on it, since its reference distribution comes from the coins.
+difference-in-differences, with or without a trend (``att_augment``, ``att_trend``). B feeds the minimum detectable
+effect and the choices made out of sample; the sign-flip test's level does not rest on it, since its reference
+distribution comes from the coins.
 """
 from __future__ import annotations
 
@@ -53,7 +54,7 @@ def _expected_resid(yT, yC, e_idx, b_idx, augment, trend):
 
 def test_smoke_a_default_fit_holds_out_the_last_30_percent():
     res = _fit()
-    assert res.metadata["n_estimation"] == 28 and res.metadata["n_holdout"] == 12
+    assert res.validation.n_estimation == 28 and res.validation.n_holdout == 12
     for p in _pairs(res):
         assert np.isfinite(p.gap_level)
         assert p.holdout_resid.shape == (12,) and np.all(np.isfinite(p.holdout_resid))

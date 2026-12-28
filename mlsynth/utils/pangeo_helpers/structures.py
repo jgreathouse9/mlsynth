@@ -189,7 +189,8 @@ class ArmDesign:
         hold out, the cost-adjusted RMSE of the ratio estimator on the
         held-out window (``pairs.holdout_criterion``) by the number of
         pairs dropped, from 0 to the cap; ``exclude_pairs='cv'`` takes its
-        least. Empty otherwise.
+        least. Empty otherwise. A design made again on every week carries the
+        curve of the design that was judged (``PangeoResults.validation``).
     estimand : str, optional
         With pairs excluded, what the estimate refers to: the included
         markets' return or effect, not the full arm's. None when no pair is

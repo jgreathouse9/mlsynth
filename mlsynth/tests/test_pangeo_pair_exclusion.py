@@ -445,15 +445,15 @@ def test_the_curve_is_scored_on_the_held_out_window_and_its_spend():
     S = rng.uniform(0.5, 3.0, Y.shape)
     res, _ = _fit(_long(Y, S), objective="supergeo_total", spend_col="spend", exclude_pairs=1,
                   max_excluded_share=0.5, exclusion_method="optimal")
-    d = res.arm_designs["A"]
+    d, judged = res.arm_designs["A"], res.held_out_designs["A"]      # the curve is the judged design's
     assert res.metadata["solver_diagnostics"]["A"]["exclusion_method"] == "optimal"
-    b = np.arange(res.metadata["n_estimation"], Y.shape[1])
-    assert res.metadata["n_holdout"] == b.size > 0
+    b = np.arange(res.validation.n_estimation, Y.shape[1])
+    assert res.validation.n_holdout == b.size > 0
     row = {f"u{i:02d}": i for i in range(Y.shape[0])}
     y, s = Y[:, b].sum(axis=1), S[:, b].sum(axis=1)
     chosen = [{"members": np.array([row[u] for u in p.treatment + p.control]),
                "side_a": np.array([row[u] for u in p.treatment]),
-               "side_b": np.array([row[u] for u in p.control])} for p in d.pairs]
+               "side_b": np.array([row[u] for u in p.control])} for p in judged.pairs]
     assert d.exclusion_criterion[1] == pytest.approx(ppairs.holdout_criterion(chosen, y, s), rel=1e-12)
 
 
