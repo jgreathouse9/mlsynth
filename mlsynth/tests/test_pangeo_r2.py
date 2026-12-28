@@ -142,6 +142,24 @@ def test_the_bounds_hold_the_exact_cost_on_badly_conditioned_panels(level, commo
         assert Fr(float(lo)) <= exact <= Fr(float(up))
 
 
+def test_the_bounds_hold_whichever_side_of_the_threshold_a_movement_falls():
+    """Pairs scaled so that their average movement is 1e-12 to within rounding: the exact movement is above it for
+    some and not for others, and the cost is the ratio above it and the gap variance at or below it."""
+    A = np.random.default_rng(0).normal(size=(2, 10))
+    ss = lambda x: sum((v - sum(x) / len(x)) ** 2 for v in x)
+    scale, sides = np.sqrt(1e-12 / movement(*A)), set()
+    for k in range(-12, 13):
+        Y = scale * (1 + k * np.finfo(float).eps) * A
+        pool = columns.score_columns(np.arange(2), Y, 1, objective="r2")
+        a, b = [[Fr(float(v)) for v in y] for y in Y]
+        gap, tot = ss([x - y for x, y in zip(a, b)]), (ss(a) + ss(b)) / 2
+        exact = gap / tot if tot > Fr(1e-12) else gap
+        assert Fr(float(pool.cost_lo[0])) <= exact <= Fr(float(pool.cost_up[0]))
+        assert pool.cost_lo[0] <= pool.cost[0] <= pool.cost_up[0]
+        sides.add(tot > Fr(1e-12))
+    assert sides == {True, False}
+
+
 def test_flat_markets_are_paired_at_no_cost():
     Y = np.vstack([np.full(9, 2.0), np.full(9, 5.0), np.arange(9.0)])
     pool = columns.score_columns(np.arange(3), Y, 1, objective="r2")
