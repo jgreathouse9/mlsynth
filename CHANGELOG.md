@@ -197,6 +197,9 @@ now returns and the back-compat guarantee.
   designs made with `objective="r2"` can change; the default objective's
   designs, the effects, the intervals, the p-values and the power calculation
   do not read it and stay as they were.
+  The analysis run rebuilds the design from the pre-period, so a test that was
+  designed with `objective="r2"` by an earlier version has to be analysed with
+  that version.
 - `numba` is a core dependency (`numba>=0.60`), installed with the package. The
   `fast` extra is gone, and `all` no longer lists numba. The library's solvers
   and kernels (the cover simplex and branch and bound, PANGEO's searches and
