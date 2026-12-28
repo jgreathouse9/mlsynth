@@ -45899,7 +45899,29 @@ timeout = 600.0
   replace = "    if True:"
   models = "a new stderr handler at each line, so every later line is printed once more"
 
+  [[target.mutant]]
+  id = "the-returned-pairs-keep-in-sample-residuals"
+  find = "for arm, d in _without_held_out_residuals(final.arm_designs).items()}"
+  replace = "for arm, d in final.arm_designs.items()}"
+  models = "the returned design's residuals on weeks it read, stored as held-out ones, which put its minimum detectable effect at a quarter of the honest one"
 
+  [[target.mutant]]
+  id = "the-unjudged-design-keeps-in-sample-residuals"
+  find = "\"arm_designs\": _without_held_out_residuals(only.arm_designs),"
+  replace = "\"arm_designs\": only.arm_designs,"
+  models = "the same residuals on a design made once on every week, with nothing to judge"
+
+  [[target.mutant]]
+  id = "only-the-atts-residual-is-emptied"
+  find = "none = dict(holdout_resid=np.empty(0), ratio_resid=np.empty(0))"
+  replace = "none = dict(holdout_resid=np.empty(0))"
+  models = "the in-sample residual behind the minimum detectable return and the simulated power left in place"
+
+  [[target.mutant]]
+  id = "the-metadata-carry-the-judged-designs-windows"
+  find = "k in (\"strata_price\", \"frac_E\")}"
+  replace = "k in (\"strata_price\", \"frac_E\", \"n_estimation\", \"n_holdout\")}"
+  models = "the windows of the judged design given beside the returned one, whose cost is over every week"
 
 [[target]]
 name = "pangeo-refit-estimator"
@@ -45978,3 +46000,51 @@ timeout = 600.0
   find = "    refit_design: bool = Field(\n        default=True,"
   replace = "    refit_design: bool = Field(\n        default=False,"
   models = "the design returned made on the first 70% of the weeks unless asked otherwise"
+
+[[target]]
+name = "pangeo-in-sample-noise"
+module-path = "mlsynth/utils/pangeo_helpers/power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_refit.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-closed-form-power-says-nothing"
+  find = "    warn_if_in_sample([p for d in arm_designs.values() for p in d.pairs], (\"holdout_resid\", \"ratio_resid\"))\n"
+  replace = "    warn_if_in_sample([], (\"holdout_resid\", \"ratio_resid\"))\n"
+  models = "a minimum detectable effect measured on weeks the design read, returned without a word"
+
+  [[target.mutant]]
+  id = "a-residual-for-every-week-counts-as-held-out"
+  find = "< np.size(p.treatment_mean)"
+  replace = "<= np.size(p.treatment_mean)"
+  models = "the in-sample residuals of a design that held no week out taken for held-out ones"
+
+  [[target.mutant]]
+  id = "one-week-counts-as-held-out"
+  find = "not 2 <= np.size"
+  replace = "not 1 <= np.size"
+  models = "a residual too short to be used, replaced by the in-sample gap, without the warning"
+
+  [[target.mutant]]
+  id = "the-returns-residual-is-not-looked-at"
+  find = "    warn_if_in_sample([p for d in arm_designs.values() for p in d.pairs], (\"holdout_resid\", \"ratio_resid\"))\n"
+  replace = "    warn_if_in_sample([p for d in arm_designs.values() for p in d.pairs], (\"holdout_resid\",))\n"
+  models = "in-sample noise behind the minimum detectable return on spend, without the warning"
+
+  [[target.mutant]]
+  id = "the-atts-residual-is-not-looked-at"
+  find = "    warn_if_in_sample([p for d in arm_designs.values() for p in d.pairs], (\"holdout_resid\", \"ratio_resid\"))\n"
+  replace = "    warn_if_in_sample([p for d in arm_designs.values() for p in d.pairs], (\"ratio_resid\",))\n"
+  models = "in-sample noise behind the minimum detectable effect, without the warning"
+
+[[target]]
+name = "pangeo-in-sample-noise-simulated"
+module-path = "mlsynth/utils/pangeo_helpers/trimmed_power.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_refit.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-simulated-power-says-nothing"
+  find = "    warn_if_in_sample([p for d in arm_designs.values() for p in d.pairs], (\"ratio_resid\",))\n"
+  replace = "    warn_if_in_sample([], (\"ratio_resid\",))\n"
+  models = "Trimmed Match's error simulated on weeks the design read, returned without a word"

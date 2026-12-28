@@ -147,6 +147,7 @@ automatic choice of Q does not read it.
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -158,6 +159,7 @@ from scipy.stats import norm, t as tdist
 from ...exceptions import MlsynthConfigError, MlsynthDataError
 from . import one_of_three as _three
 from .effects import DRAWN_SIGN_PATTERNS, EXACT_SIGN_PATTERNS
+from .structures import PangeoInSampleNoiseWarning
 from .time_based import TimeBasedMDE, held_out_gaps, time_based_mde, window_noise
 
 
@@ -877,6 +879,18 @@ def _pair_weight(units: Sequence[Any], unit_weights: Optional[Mapping[Any, float
     return total
 
 
+def warn_if_in_sample(pairs: Sequence[Any], fields: Sequence[str]) -> None:
+    """Warn (:class:`.structures.PangeoInSampleNoiseWarning`) when a pair's ``fields`` hold no residuals from weeks its
+    design did not read. A field with one residual for every pre-period is such a case: a design that held no week out
+    leaves its in-sample residuals there."""
+    if any(not 2 <= np.size(getattr(p, name)) < np.size(p.treatment_mean) for p in pairs for name in fields):
+        warnings.warn(
+            "PANGEO power: some pairs carry no residuals from weeks their design did not read, so their noise is "
+            "measured on weeks it was matched on, and the minimum detectable effect comes out too small. A result's "
+            "held_out_designs are the ones judged on held-out weeks, when any were held out.",
+            PangeoInSampleNoiseWarning, stacklevel=3)
+
+
 def compute_pangeo_power(
     arm_designs: Dict[Any, Any],
     *,
@@ -897,7 +911,10 @@ def compute_pangeo_power(
     Parameters
     ----------
     arm_designs : dict
-        ``{arm_label: ArmDesign}`` from a completed design.
+        ``{arm_label: ArmDesign}`` whose pairs carry residuals from held-out
+        weeks: a result's ``held_out_designs``. ``arm_designs`` of a result
+        made on every week have none, and the noise is then measured on weeks
+        the design was matched on, with a ``PangeoInSampleNoiseWarning``.
     post_periods : sequence of int, optional
         Horizons to evaluate (default ``range(2, 13)`` = 2..12).
     alpha : float
@@ -922,6 +939,7 @@ def compute_pangeo_power(
         ``budget`` is given and is not finite and positive.
     """
     _check_level(alpha, power_target)
+    warn_if_in_sample([p for d in arm_designs.values() for p in d.pairs], ("holdout_resid", "ratio_resid"))
     if post_periods is None:
         post_periods = list(range(2, 13))
     post_periods = [int(X) for X in post_periods]
@@ -935,7 +953,8 @@ def compute_pangeo_power(
         for p in d.pairs:
             T0 = int(np.asarray(p.treatment_mean).size)
             # Held-out blank-window residuals (honest, out-of-sample). Fall
-            # back to the full-pre residuals only if no blank was reserved.
+            # back to the full-pre residuals, with the warning above, only if
+            # no blank was reserved.
             # Each residual falls back on its own: the ratio's is plain DiD, which on the full pre-period is the
             # centred gap.
             gap = np.asarray(p.treatment_mean) - np.asarray(p.control_mean)

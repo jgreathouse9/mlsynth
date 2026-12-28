@@ -1842,8 +1842,18 @@ The first design stays on the result as ``results.validation``
 (:class:`~mlsynth.utils.pangeo_helpers.structures.ValidationDesign`): its pairs
 per arm, its size, its two windows and its solver reports. The power analysis,
 the price of the strata and the time-based noise describe that design, not the
-one returned. ``results.held_out_designs`` gives those pairs whichever way the
+one returned. With ``power_budget`` this includes the treated geos the money is
+spread over. ``results.held_out_designs`` gives those pairs whichever way the
 fit was run.
+
+The returned design held no week out, so its ``metadata["n_holdout"]`` is 0 and
+its pairs carry no held-out residuals. A power analysis computed from
+``results.arm_designs`` by hand has only weeks the design was matched on to
+measure the noise over, and its minimum detectable effect comes out too small:
+0.24 to 0.39 of the reported one on twelve simulated panels of 52 geos and 60
+weeks (:math:`Q=2`, a four-week test). ``compute_pangeo_power`` and
+``simulate_trimmed_power`` warn then (``PangeoInSampleNoiseWarning``). The
+design to give them is ``results.held_out_designs``.
 
 One solve serves when there is nothing to judge: a fixed
 ``max_supergeo_size``, ``compute_power=False``, no ``"cv"`` count, no price of

@@ -47,6 +47,11 @@ class PangeoHeuristicFallbackWarning(UserWarning):
     from automatic strata (``PangeoResults.automatic_strata``). Kept so that filters naming it still import."""
 
 
+class PangeoInSampleNoiseWarning(UserWarning):
+    """The noise behind a power analysis was measured on weeks the design read, so its minimum detectable effect is too
+    small: the pairs carry no held-out residuals (``PangeoResults.held_out_designs`` are the ones that do)."""
+
+
 class PangeoCertifiedGapWarning(UserWarning):
     """An arm's design returned without a proof of optimality, with the gap its node budget certified (the exact
     path's ``certify_node_limit``; the arm's ``mip_reports`` entry has the design's bound and the gap)."""
@@ -83,7 +88,7 @@ class SupergeoPair:
     gap_level : float
         The pair's gap level :math:`\\delta`: its mean gap over the held-out
         blank window B, the pretest periods nearest the test (the whole
-        pretest when the panel is too short to hold one out). The ATT does not
+        pretest when the design held none out). The ATT does not
         read it; its regression fits its own level on every pretest period.
     holdout_resid : np.ndarray
         The residuals on the blank window B of the ATT's counterfactual model
@@ -91,7 +96,9 @@ class SupergeoPair:
         trend: ``att_augment``, ``att_trend``) fitted on the estimation
         window E. B is excluded from the optimisation, so these residuals are
         an honest out-of-sample estimate of the parallel-trends noise: the
-        variance behind the MDE.
+        variance behind the MDE. Empty on a design made on every week
+        (``PangeoResults.arm_designs`` under ``refit_design``), which left no
+        week out; ``PangeoResults.held_out_designs`` carry them.
     ratio_resid : np.ndarray
         The same window's residuals of plain difference-in-differences,
         ``gap[B] - mean(gap[E])``, whatever the ATT's model. The reported
@@ -99,7 +106,7 @@ class SupergeoPair:
         (``effects._pair_did_contrasts``), so these are the noise behind the
         minimum detectable return (``MDEPoint.mde_iroas``). Equal to
         ``holdout_resid`` when the ATT is plain difference-in-differences
-        without a trend.
+        without a trend. Empty where ``holdout_resid`` is.
     first_half_treated : bool
         The pair's coin: True when the half holding the pair's first unit (the
         lowest index in the panel) is the treated half. Drawn with probability

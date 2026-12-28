@@ -12,6 +12,7 @@ week and its gaps over any of them understate the noise to come.
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import itertools
 import math
@@ -28,8 +29,11 @@ from mlsynth import PANGEO
 from mlsynth.config_models import PANGEOConfig
 from mlsynth.exceptions import MlsynthConfigError, MlsynthEstimationError
 from mlsynth.utils.pangeo_helpers import make_seasonal_sales_panel, pipeline, refit as refit_module, triplet_design
-from mlsynth.utils.pangeo_helpers.structures import PangeoExcludedUnitWarning, ValidationDesign
+from mlsynth.utils.pangeo_helpers.power import compute_pangeo_power
+from mlsynth.utils.pangeo_helpers.structures import (
+    PangeoExcludedUnitWarning, PangeoInSampleNoiseWarning, ValidationDesign)
 from mlsynth.utils.pangeo_helpers.time_based import time_based_inference, window_noise
+from mlsynth.utils.pangeo_helpers.trimmed_power import simulate_trimmed_power
 
 T0 = 40
 SEEN = 28                                                 # round(0.7 * 40)
@@ -125,8 +129,8 @@ def test_smoke_a_default_fit_returns_a_design_on_every_week_and_keeps_the_judged
     assert isinstance(v, ValidationDesign)
     assert (v.n_estimation, v.n_holdout) == (SEEN, T0 - SEEN)
     assert v.max_supergeo_size == res.max_supergeo_size == res.metadata["q_selected"]
-    assert res.metadata["n_design"] == T0 and res.metadata["refit_design"] is True
-    assert (res.metadata["n_estimation"], res.metadata["n_holdout"]) == (SEEN, T0 - SEEN)
+    assert res.metadata["refit_design"] is True
+    assert (res.metadata["n_estimation"], res.metadata["n_holdout"]) == (T0, 0)
     assert res.metadata["frac_E"] == 0.7
     for designs in (res.arm_designs, v.arm_designs):
         members = sorted(u for p in _pairs(designs) for u in [*p.treatment, *p.control])
@@ -150,7 +154,8 @@ def test_the_switch_returns_the_judged_design_itself():
     d = _panel(14)
     new, old = _fit(d), _fit(d, refit_design=False)
     assert old.validation is None
-    assert old.metadata["refit_design"] is False and old.metadata["n_design"] == SEEN
+    assert old.metadata["refit_design"] is False
+    assert (old.metadata["n_estimation"], old.metadata["n_holdout"]) == (SEEN, T0 - SEEN)
     assert _groups(old) == _groups(new.validation.arm_designs)
     assert old.held_out_designs is old.arm_designs
     assert new.held_out_designs is new.validation.arm_designs
@@ -176,7 +181,6 @@ def test_the_returned_pairs_diagnostics_read_every_week():
         gap = wide.loc[p.treatment].mean().to_numpy() - wide.loc[p.control].mean().to_numpy()
         assert p.gap_variance == pytest.approx(float(((gap - gap.mean()) ** 2).sum()), rel=1e-9)
         assert p.gap_level == pytest.approx(gap.mean(), rel=1e-9)
-        np.testing.assert_allclose(p.ratio_resid, gap - gap.mean(), atol=1e-9)
         assert p.treatment_mean.size == T0
     assert res.arm_designs["A"].total_gap_variance == pytest.approx(_cost(_groups(res), wide), rel=1e-9)
 
@@ -253,8 +257,82 @@ def test_a_post_column_with_no_post_rows_judges_nothing(solves):
 def test_a_design_with_nothing_to_judge_carries_no_judged_design():
     res = _fit(_panel(8), max_supergeo_size=2, compute_power=False)
     assert res.validation is None and res.power is None
-    assert (res.metadata["n_estimation"], res.metadata["n_holdout"], res.metadata["n_design"]) == (T0, 0, T0)
+    assert (res.metadata["n_estimation"], res.metadata["n_holdout"]) == (T0, 0)
     assert res.metadata["frac_E"] == 0.7 and res.metadata["refit_design"] is True
+
+
+# --- unit: each design describes itself ------------------------------------------------------------------------------
+#
+# The returned design read every week. Its pairs carried residuals on those weeks under the names of the held-out ones
+# (``holdout_resid``, ``ratio_resid``), and its metadata the judged design's windows. ``compute_pangeo_power`` on
+# ``results.arm_designs``, which had reproduced ``results.power`` until the second solve, then gave a minimum detectable
+# effect of 0.23 to 0.33 times the reported one on twelve panels of 52 markets, with nothing said.
+
+def _in_sample(record):
+    return [w for w in record if issubclass(w.category, PangeoInSampleNoiseWarning)]
+
+
+@pytest.mark.parametrize("kw", [{}, {"supergeos_per_group": 3}])
+@pytest.mark.parametrize("judged", [True, False])
+def test_the_returned_pairs_carry_no_held_out_residual(kw, judged):
+    res = _fit(_panel(9), max_supergeo_size=2, compute_power=judged, **kw)
+    assert (res.validation is not None) is judged
+    assert all(p.holdout_resid.size == p.ratio_resid.size == 0 for p in _pairs(res))
+    if judged:
+        assert all(p.holdout_resid.size == p.ratio_resid.size == T0 - SEEN for p in _pairs(res.validation.arm_designs))
+
+
+def test_power_read_from_the_judged_design_is_the_reported_one_and_says_nothing():
+    res = _fit(_panel(14), max_supergeo_size=1)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        again = compute_pangeo_power(res.held_out_designs)
+    assert not _in_sample(record)
+    assert [p.mde_absolute for p in again.program.points] == [p.mde_absolute for p in res.power.program.points]
+
+
+def test_power_read_from_the_returned_design_says_its_noise_is_in_sample():
+    res = _fit(_panel(14), max_supergeo_size=1)
+    with pytest.warns(PangeoInSampleNoiseWarning, match="held_out_designs"):
+        naive = compute_pangeo_power(res.arm_designs)
+    # What the warning is about: the number is under the honest one.
+    assert naive.program.points[0].se < res.power.program.points[0].se
+
+
+@pytest.mark.parametrize("name", ["holdout_resid", "ratio_resid"])
+@pytest.mark.parametrize("size, in_sample", [(0, True), (1, True), (2, False), (T0 - 1, False), (T0, True)])
+def test_either_residual_missing_or_as_long_as_the_pre_period_is_in_sample(name, size, in_sample):
+    """A residual series of fewer than two weeks is not used, and one as long as the pre-period was read on it all."""
+    res = _fit(_panel(14), max_supergeo_size=1)
+    arm = res.held_out_designs["A"]
+    pairs = [dataclasses.replace(arm.pairs[0], **{name: np.linspace(-1.0, 1.0, size)}), *arm.pairs[1:]]
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        compute_pangeo_power({"A": dataclasses.replace(arm, pairs=pairs)})
+    assert bool(_in_sample(record)) is in_sample
+
+
+def test_the_simulated_power_of_the_returned_design_says_so_too():
+    res = _fit(_panel(14), max_supergeo_size=1)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        simulate_trimmed_power(res.power, res.held_out_designs, draws=8)
+    assert not _in_sample(record)
+    with pytest.warns(PangeoInSampleNoiseWarning, match="held_out_designs"):
+        simulate_trimmed_power(res.power, res.arm_designs, draws=8)
+
+
+def test_a_fit_that_holds_weeks_out_never_warns_of_in_sample_noise():
+    d = _panel(8, post=4, ads=lambda d: d["sales"] * 0.01 + 1.0)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        _fit(d, loud=True, post_col="post", compute_q_sweep=True, spend_col="ads", power_simulations=8)
+    assert not _in_sample(record)
+
+
+def test_a_fit_with_no_week_held_out_warns_that_its_mde_is_in_sample():
+    with pytest.warns(PangeoInSampleNoiseWarning):
+        _fit(_panel(8, T=5), loud=True, max_supergeo_size=1)
 
 
 # --- unit: the noise of the tests ------------------------------------------------------------------------------------
@@ -531,7 +609,7 @@ def test_a_panel_too_short_to_hold_out_is_designed_once_on_every_week(solves, T,
     res = _fit(_panel(8, T=T), max_supergeo_size=2, frac_E=frac_E)
     assert [f for _, f, _ in solves] == [frac_E]
     assert res.validation is None
-    assert (res.metadata["n_estimation"], res.metadata["n_holdout"], res.metadata["n_design"]) == (T, 0, T)
+    assert (res.metadata["n_estimation"], res.metadata["n_holdout"]) == (T, 0)
 
 
 def test_two_markets_leave_one_design():
@@ -619,3 +697,32 @@ def test_property_at_a_size_given_the_returned_groups_do_not_depend_on_the_split
     d = _panel(n, seed=seed, T=20)
     x, y = (_fit(d, max_supergeo_size=q, frac_E=f, compute_power=False) for f in (a, b))
     assert _groups(x) == _groups(y) and x.assignment == y.assignment
+
+
+@_quick
+@given(seed=st.integers(0, 10_000), n=st.integers(3, 10), T=st.integers(6, 40), frac=st.floats(0.2, 0.9),
+       three=st.booleans(), refit=st.booleans(), power=st.booleans())
+def test_property_every_design_describes_its_own_weeks(seed, n, T, frac, three, refit, power):
+    """Whichever way the fit was run, the windows given with a design are that design's: its cost is the cost over its
+    ``n_estimation`` weeks, and its pairs carry one held-out residual for each of its ``n_holdout`` weeks, taken on
+    weeks it did not read."""
+    d = _panel(n, seed=seed, T=T)
+    kw = dict(supergeos_per_group=3) if three else {}
+    res = _fit(d, max_supergeo_size=2, frac_E=frac, refit_design=refit, compute_power=power, **kw)
+    described = [(res.arm_designs, res.metadata["n_estimation"], res.metadata["n_holdout"])]
+    if res.validation is not None:
+        described.append((res.validation.arm_designs, res.validation.n_estimation, res.validation.n_holdout))
+    wide = _wide(d)
+    short = min(int(round(frac * T)), T - int(round(frac * T))) < 2     # no split is possible: pipeline._windows
+    for designs, n_E, n_B in described:
+        assert n_E + n_B == T
+        cost = _cost(_groups(designs), wide.iloc[:, :n_E])
+        assert designs["A"].total_gap_variance == pytest.approx(cost, rel=1e-8, abs=1e-9)
+        for p in [] if short else _pairs(designs):
+            assert p.holdout_resid.size == p.ratio_resid.size == n_B
+            if n_B:
+                gap = p.treatment_mean - p.control_mean
+                np.testing.assert_allclose(p.ratio_resid, gap[n_E:] - gap[:n_E].mean(), atol=1e-8)
+    if res.power is not None and not short:
+        assert ([p.se for p in compute_pangeo_power(res.held_out_designs).program.points]
+                == [p.se for p in res.power.program.points])

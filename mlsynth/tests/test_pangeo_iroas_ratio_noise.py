@@ -50,7 +50,8 @@ def _fit(augment: bool = True, trend: bool = True, budget: float | None = _BUDGE
 
 
 def _pairs(res):
-    return [p for d in res.arm_designs.values() for p in d.pairs]
+    """The pairs of the design ``res.power`` describes, the one judged on held-out weeks."""
+    return [p for d in res.held_out_designs.values() for p in d.pairs]
 
 
 def _curves(power):
@@ -150,11 +151,11 @@ def test_the_ratios_standard_error_is_the_documented_formula():
     res = _fit()
     pairs = _pairs(res)
     for X in (1, 4, 12):
-        out = compute_pangeo_power(res.arm_designs, post_periods=[X])
+        out = compute_pangeo_power(res.held_out_designs, post_periods=[X])
         expected, rho = _expected_ratio_se(pairs, X)
         assert out.ratio_serial_correlation == pytest.approx(rho, rel=1e-12)
         assert out.program.points[0].ratio_se == pytest.approx(expected, rel=1e-10)
-        for arm, d in res.arm_designs.items():         # each arm at the program's pooled correlation
+        for arm, d in res.held_out_designs.items():         # each arm at the program's pooled correlation
             assert out.arms[arm].points[0].ratio_se == pytest.approx(_arm_se(d.pairs, X, rho), rel=1e-10)
 
 
@@ -206,9 +207,9 @@ def test_the_budget_for_a_return_uses_the_ratios_mde():
 def test_the_att_power_is_unchanged_by_the_ratios_noise():
     """The ATT's MDE still comes from the ATT model's residuals."""
     res = _fit()
-    out = compute_pangeo_power(res.arm_designs)
+    out = compute_pangeo_power(res.held_out_designs)
     swapped = {a: dataclasses.replace(d, pairs=[dataclasses.replace(p, ratio_resid=p.ratio_resid * 3.0)
-                                                for p in d.pairs]) for a, d in res.arm_designs.items()}
+                                                for p in d.pairs]) for a, d in res.held_out_designs.items()}
     other = compute_pangeo_power(swapped)
     assert other.serial_correlation == out.serial_correlation
     for (_, ca), (_, cb) in zip(_curves(out), _curves(other)):
@@ -223,9 +224,9 @@ def test_the_att_power_is_unchanged_by_the_ratios_noise():
 def test_a_pair_without_a_ratio_residual_falls_back_to_its_full_pre_gap():
     res = _fit()
     designs = {a: dataclasses.replace(d, pairs=[dataclasses.replace(p, ratio_resid=np.empty(0)) for p in d.pairs])
-               for a, d in res.arm_designs.items()}
+               for a, d in res.held_out_designs.items()}
     out = compute_pangeo_power(designs, post_periods=[4])
-    expected, rho = _expected_ratio_se(_pairs(types.SimpleNamespace(arm_designs=designs)), 4)
+    expected, rho = _expected_ratio_se(_pairs(types.SimpleNamespace(held_out_designs=designs)), 4)
     assert out.ratio_serial_correlation == pytest.approx(rho, rel=1e-12)
     assert out.program.points[0].ratio_se == pytest.approx(expected, rel=1e-10)
 
@@ -233,11 +234,11 @@ def test_a_pair_without_a_ratio_residual_falls_back_to_its_full_pre_gap():
 def test_each_residual_falls_back_on_its_own():
     """A missing ATT residual does not take the ratio's with it, and a missing ratio residual leaves the ATT's."""
     res = _fit()
-    base = compute_pangeo_power(res.arm_designs, post_periods=[4])
+    base = compute_pangeo_power(res.held_out_designs, post_periods=[4])
     no_att = {a: dataclasses.replace(d, pairs=[dataclasses.replace(p, holdout_resid=np.empty(0)) for p in d.pairs])
-              for a, d in res.arm_designs.items()}
+              for a, d in res.held_out_designs.items()}
     no_ratio = {a: dataclasses.replace(d, pairs=[dataclasses.replace(p, ratio_resid=np.empty(0)) for p in d.pairs])
-                for a, d in res.arm_designs.items()}
+                for a, d in res.held_out_designs.items()}
     a = compute_pangeo_power(no_att, post_periods=[4])
     b = compute_pangeo_power(no_ratio, post_periods=[4])
     assert a.program.points[0].ratio_se == base.program.points[0].ratio_se
@@ -249,16 +250,16 @@ def test_each_residual_falls_back_on_its_own():
 def test_a_single_period_ratio_residual_falls_back():
     res = _fit()
     designs = {a: dataclasses.replace(d, pairs=[dataclasses.replace(p, ratio_resid=p.ratio_resid[:1])
-                                                for p in d.pairs]) for a, d in res.arm_designs.items()}
+                                                for p in d.pairs]) for a, d in res.held_out_designs.items()}
     out = compute_pangeo_power(designs, post_periods=[4])
-    expected, _ = _expected_ratio_se(_pairs(types.SimpleNamespace(arm_designs=designs)), 4)
+    expected, _ = _expected_ratio_se(_pairs(types.SimpleNamespace(held_out_designs=designs)), 4)
     assert out.program.points[0].ratio_se == pytest.approx(expected, rel=1e-10)
 
 
 def test_zero_ratio_residuals_give_a_zero_minimum_detectable_return():
     res = _fit()
     designs = {a: dataclasses.replace(d, pairs=[dataclasses.replace(p, ratio_resid=np.zeros(p.ratio_resid.size))
-                                                for p in d.pairs]) for a, d in res.arm_designs.items()}
+                                                for p in d.pairs]) for a, d in res.held_out_designs.items()}
     out = compute_pangeo_power(designs, budget=_BUDGET)
     assert out.ratio_serial_correlation == 0.0
     for _, curve in _curves(out):
@@ -269,7 +270,7 @@ def test_zero_ratio_residuals_give_a_zero_minimum_detectable_return():
 
 def test_an_arm_with_no_pairs_has_no_ratio_noise():
     res = _fit()
-    designs = dict(res.arm_designs)
+    designs = dict(res.held_out_designs)
     designs["empty"] = types.SimpleNamespace(pairs=[])
     out = compute_pangeo_power(designs, budget=_BUDGET)
     assert all(math.isnan(pt.ratio_se) and math.isnan(pt.ratio_mde_absolute) for pt in out.arms["empty"].points)

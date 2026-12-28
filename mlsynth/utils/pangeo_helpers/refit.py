@@ -16,6 +16,10 @@ The judged design is not thrown away. The returned design read every week, so it
 the noise to come, and two numbers need noise measured on weeks a design did not read: the minimum detectable effect and
 the time-based test after the experiment (:mod:`.time_based`). Both are taken from the judged design, which is kept on
 ``PangeoResults.validation``. They describe a design made the same way on fewer weeks, not the returned one.
+
+Each of the two designs describes itself. The returned one held no week out, so its pairs carry no held-out residuals
+(:func:`_without_held_out_residuals`) and its metadata say so (``n_holdout`` is 0); the judged one's residuals and
+windows are on ``validation``.
 """
 
 from __future__ import annotations
@@ -25,9 +29,11 @@ import logging
 import warnings
 from typing import Any, Callable, Dict
 
+import numpy as np
+
 from .pipeline import _merge_small_strata, _windows
 from .setup import PangeoInputs
-from .structures import PangeoExcludedUnitWarning, PangeoResults, ValidationDesign
+from .structures import ArmDesign, PangeoExcludedUnitWarning, PangeoResults, ValidationDesign
 
 logger = logging.getLogger(__name__)
 
@@ -111,7 +117,7 @@ def design(solve: Callable[..., PangeoResults], inputs: PangeoInputs, options: D
         _announce(options, 1, 1, first)
         only = solve(inputs, **options)
         return only.model_copy(update={"metadata": {
-            **only.metadata, "refit_design": bool(refit), "n_design": int(e_idx.size)}})
+            **only.metadata, "refit_design": bool(refit)}})
     # Strata too small to design are merged here, on the first part of the weeks, whatever is judged. Merged on every
     # week they could come out otherwise: a size or a floor chosen for the first might not fit the second, and a design
     # run with nothing to judge would group the markets differently from the analysis run that reads its experiment.
@@ -121,29 +127,40 @@ def design(solve: Callable[..., PangeoResults], inputs: PangeoInputs, options: D
     if not _is_judged(options, for_the_test):
         _announce(options, 1, 1, every)
         only = solve(inputs, **{**options, "frac_E": _EVERY_WEEK})
-        return only.model_copy(update={"metadata": {
-            **only.metadata, "frac_E": options["frac_E"], "refit_design": True, "n_design": T0}})
+        return only.model_copy(update={
+            "arm_designs": _without_held_out_residuals(only.arm_designs),
+            "metadata": {**only.metadata, "frac_E": options["frac_E"], "refit_design": True}})
     _announce(options, 1, 2, first)
     with warnings.catch_warnings():               # the markets left out are the returned design's to name
         warnings.simplefilter("ignore", PangeoExcludedUnitWarning)
         judged = solve(inputs, **options)
     _announce(options, 2, 2, f"{every}, max_supergeo_size={judged.max_supergeo_size}; this one is returned")
     final = solve(inputs, **_second_options(options, judged))
-    return _joined(judged, final, T0)
+    return _joined(judged, final)
 
 
-def _joined(judged: PangeoResults, final: PangeoResults, T0: int) -> PangeoResults:
+def _without_held_out_residuals(arm_designs: Dict[Any, ArmDesign]) -> Dict[Any, ArmDesign]:
+    """``arm_designs``, made on every week, with no residuals under the names of the held-out ones. A solve that holds
+    nothing out fills ``holdout_resid`` and ``ratio_resid`` with residuals on the weeks it read. Read as held-out ones
+    they put the minimum detectable effect at 0.23 to 0.33 times the judged design's, on twelve simulated panels of 52
+    markets: a factor of 0.28 to 0.57 because the groups were matched on those weeks, and one of 0.54 to 0.80 because
+    each pair's regression was fitted on them."""
+    none = dict(holdout_resid=np.empty(0), ratio_resid=np.empty(0))
+    return {arm: dataclasses.replace(d, pairs=[dataclasses.replace(p, **none) for p in d.pairs])
+            for arm, d in arm_designs.items()}
+
+
+def _joined(judged: PangeoResults, final: PangeoResults) -> PangeoResults:
     """The design on every week, carrying what the held-out weeks said: the judged design, its power analysis, the
     sweep and the choice made from it, the strata's price and each arm's exclusion criterion."""
-    told = {k: v for k, v in judged.metadata.items()
-            if k.startswith("q_") or k in ("strata_price", "frac_E", "n_estimation", "n_holdout")}
+    told = {k: v for k, v in judged.metadata.items() if k.startswith("q_") or k in ("strata_price", "frac_E")}
     arms = {arm: dataclasses.replace(d, exclusion_criterion=judged.arm_designs[arm].exclusion_criterion)
-            for arm, d in final.arm_designs.items()}
+            for arm, d in _without_held_out_residuals(final.arm_designs).items()}
     return final.model_copy(update={
         "arm_designs": arms,
         "power": judged.power,
         "strata_price": judged.strata_price,
-        "metadata": {**final.metadata, **told, "refit_design": True, "n_design": T0},
+        "metadata": {**final.metadata, **told, "refit_design": True},
         "validation": ValidationDesign(
             arm_designs=judged.arm_designs, max_supergeo_size=int(judged.max_supergeo_size),
             n_estimation=int(judged.metadata["n_estimation"]), n_holdout=int(judged.metadata["n_holdout"]),

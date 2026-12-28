@@ -199,11 +199,18 @@ now returns and the back-compat guarantee.
     choices, on every pre-period week, now makes the design returned. The first
     is kept on `results.validation` (`ValidationDesign`), and the time-based
     test takes its standard error from it, since the design returned has read
-    the weeks that noise is measured over. The sign-flip test and its interval
+    the weeks that noise is measured over. For the same reason the returned
+    pairs' `holdout_resid` and `ratio_resid` are empty and
+    `metadata["n_holdout"]` is 0; both are on `results.validation`. The
+    sign-flip test and its interval
     come from the coins and are exact for either design. With nothing to judge
     (a fixed size, `compute_power=False`, no `"cv"` count, no price of the
     strata, no post period) one solve on every week is made. With `verbose` on,
     a line opens each solve.
+  - `compute_pangeo_power` and `simulate_trimmed_power` warn
+    (`PangeoInSampleNoiseWarning`) when a design's pairs carry no residuals
+    from held-out weeks, since the minimum detectable effect is then too small.
+    Pass `results.held_out_designs` to them, not `results.arm_designs`.
   - `att_trend` defaults to `False`. The estimator of Li and Van den Bulte
     (2022), eq. (2.4), regresses the treated average on a constant and the
     control average; the linear trend was PANGEO's addition. It stays as an

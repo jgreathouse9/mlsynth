@@ -61,7 +61,8 @@ def _fit(weighted: bool = True, budget: float | None = None, Q: int = 2, units_p
 
 
 def _pairs(res):
-    return [p for d in res.arm_designs.values() for p in d.pairs]
+    """The pairs of the design ``res.power`` describes, the one judged on held-out weeks."""
+    return [p for d in res.held_out_designs.values() for p in d.pairs]
 
 
 def _expected_g(all_pairs, level_pairs, w):
@@ -88,7 +89,7 @@ def _reported_denominator(res, w, budget, X, weighted=True):
     for u in treated:
         S_post[pos[u]] = budget / X * w[u] / omega_t
     out, all_dS, all_w = {}, [], []
-    for arm, design in res.arm_designs.items():
+    for arm, design in res.held_out_designs.items():
         dS = effects._spend_contrasts(design, pos, S_pre, S_post, weights)
         recs = effects._pair_records(design, pos, np.zeros((len(names), X)), weights)
         pw = np.array([r["weight"] for r in recs])
@@ -127,7 +128,7 @@ def test_weighted_spend_per_budget_is_the_documented_formula():
     res, pop = _fit()
     all_pairs = _pairs(res)
     assert res.power.program.spend_per_budget == pytest.approx(_expected_g(all_pairs, all_pairs, pop), rel=1e-12)
-    for arm, design in res.arm_designs.items():
+    for arm, design in res.held_out_designs.items():
         assert res.power.arms[arm].spend_per_budget == pytest.approx(
             _expected_g(all_pairs, design.pairs, pop), rel=1e-12)
 
@@ -139,14 +140,14 @@ def test_the_denominator_is_the_effects_spend_contrast(weighted):
     for X in (2, 7):
         C = _reported_denominator(res, w, _BUDGET, X, weighted=weighted)
         assert res.power.program.spend_per_budget * _BUDGET / X == pytest.approx(C["program"], rel=1e-10)
-        for arm in res.arm_designs:
+        for arm in res.held_out_designs:
             assert res.power.arms[arm].spend_per_budget * _BUDGET / X == pytest.approx(C[arm], rel=1e-10)
 
 
 def test_the_fixture_tells_the_program_total_from_an_arms_total():
     """Each arm's spend per unit of budget is over the program's treated weight, not its own: here they differ."""
     res, pop = _fit()
-    for arm, design in res.arm_designs.items():
+    for arm, design in res.held_out_designs.items():
         own = sum(pop[u] for p in design.pairs for u in p.treatment)
         prog = sum(pop[u] for p in _pairs(res) for u in p.treatment)
         assert abs(own - prog) > 1e-6 * prog
@@ -176,7 +177,7 @@ def test_the_budget_for_a_return_inverts_the_minimum_detectable_return():
 
 def test_the_estimator_passes_the_budget_and_the_weights():
     res, pop = _fit(budget=_BUDGET)
-    direct = compute_pangeo_power(res.arm_designs, unit_weights=pop, budget=_BUDGET)
+    direct = compute_pangeo_power(res.held_out_designs, unit_weights=pop, budget=_BUDGET)
     for (_, a), (_, b) in zip(_curves(direct), _curves(res.power)):
         assert a.spend_per_budget == pytest.approx(b.spend_per_budget, rel=1e-12)
         for pa, pb in zip(a.points, b.points):
@@ -186,7 +187,7 @@ def test_the_estimator_passes_the_budget_and_the_weights():
 def test_power_with_budget_matches_compute_with_budget():
     res, pop = _fit()
     a = power_with_budget(res.power, _BUDGET)
-    b = compute_pangeo_power(res.arm_designs, unit_weights=pop, budget=_BUDGET)
+    b = compute_pangeo_power(res.held_out_designs, unit_weights=pop, budget=_BUDGET)
     assert a.budget == b.budget == _BUDGET
     for (_, ca), (_, cb) in zip(_curves(a), _curves(b)):
         for pa, pb in zip(ca.points, cb.points):
@@ -233,7 +234,7 @@ def test_a_horizon_not_evaluated_has_no_budget():
 
 def test_an_arm_with_no_pairs_has_no_spend_per_budget():
     res, pop = _fit()
-    designs = dict(res.arm_designs)
+    designs = dict(res.held_out_designs)
     designs["empty"] = types.SimpleNamespace(pairs=[])
     out = compute_pangeo_power(designs, unit_weights=pop, budget=_BUDGET)
     assert math.isnan(out.arms["empty"].spend_per_budget)
@@ -244,7 +245,7 @@ def test_an_arm_with_no_pairs_has_no_spend_per_budget():
 
 def test_one_pair_per_arm():
     res, pop = _fit(Q=1, units_per_arm=2)
-    for arm, design in res.arm_designs.items():
+    for arm, design in res.held_out_designs.items():
         assert len(design.pairs) == 1
         assert res.power.arms[arm].spend_per_budget == pytest.approx(
             _expected_g(_pairs(res), design.pairs, pop), rel=1e-12)
@@ -256,7 +257,7 @@ def test_one_pair_per_arm():
 def test_a_budget_that_is_not_positive_and_finite_is_refused(budget):
     res, pop = _fit()
     with pytest.raises(MlsynthConfigError, match="budget must be finite and positive"):
-        compute_pangeo_power(res.arm_designs, unit_weights=pop, budget=budget)
+        compute_pangeo_power(res.held_out_designs, unit_weights=pop, budget=budget)
     with pytest.raises(MlsynthConfigError, match="budget must be finite and positive"):
         power_with_budget(res.power, budget)
 
@@ -302,7 +303,7 @@ def test_property_the_denominator_is_the_effects_spend_contrast_for_any_weights(
     res, pop = _fit()
     rng = np.random.default_rng(seed)
     w = {u: float(rng.lognormal(0.0, 1.5)) for u in pop}
-    out = compute_pangeo_power(res.arm_designs, unit_weights=w)
+    out = compute_pangeo_power(res.held_out_designs, unit_weights=w)
     C = _reported_denominator(res, w, budget, X)
     for level, curve in _curves(out):
         assert curve.spend_per_budget * budget / X == pytest.approx(C[level], rel=1e-9)
@@ -314,8 +315,8 @@ def test_property_spend_per_budget_is_invariant_to_rescaling_the_weights(scale, 
     res, pop = _fit()
     rng = np.random.default_rng(seed)
     w = {u: float(rng.uniform(0.1, 10.0)) for u in pop}
-    a = compute_pangeo_power(res.arm_designs, unit_weights=w)
-    b = compute_pangeo_power(res.arm_designs, unit_weights={u: v * scale for u, v in w.items()})
+    a = compute_pangeo_power(res.held_out_designs, unit_weights=w)
+    b = compute_pangeo_power(res.held_out_designs, unit_weights={u: v * scale for u, v in w.items()})
     for (_, ca), (_, cb) in zip(_curves(a), _curves(b)):
         assert cb.spend_per_budget == pytest.approx(ca.spend_per_budget, rel=1e-9)
 
@@ -325,6 +326,6 @@ def test_property_spend_per_budget_is_invariant_to_rescaling_the_weights(scale, 
 def test_property_constant_weights_are_equal_allocation(c):
     res, pop = _fit()
     n_t = sum(len(p.treatment) for p in _pairs(res))
-    out = compute_pangeo_power(res.arm_designs, unit_weights={u: c for u in pop})
+    out = compute_pangeo_power(res.held_out_designs, unit_weights={u: c for u in pop})
     for _, curve in _curves(out):
         assert curve.spend_per_budget == pytest.approx(1.0 / n_t, rel=1e-9)
