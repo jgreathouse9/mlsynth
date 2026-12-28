@@ -79,6 +79,19 @@ def parallelism_r2(mean_a: np.ndarray, mean_b: np.ndarray) -> float:
     return 1.0 - relative_gap(gap_variance(mean_a, mean_b), mean_a, mean_b)
 
 
+def cost_name(objective: str) -> str:
+    """The search's own label for ``PANGEOConfig.objective``. The two differ for the default alone: a user asks for
+    ``"trajectory"``, naming what is matched, and the search calls its cost ``"ss_res"``, the residual sum of squares
+    :func:`split_cost` returns. ``"ss_res"``, the option's earlier name, and every other one come back as they are."""
+    return "ss_res" if objective == "trajectory" else objective
+
+
+def option_name(objective: str) -> str:
+    """The name a config stores and a result reports for an objective given by either of its names: the reverse of
+    :func:`cost_name`."""
+    return "trajectory" if objective == "ss_res" else objective
+
+
 def split_cost(
     mean_a: np.ndarray,
     mean_b: np.ndarray,
@@ -90,7 +103,7 @@ def split_cost(
     All three objectives are precomputed scalars, so the outer selection
     problem stays a linear MILP.
 
-    * ``"ss_res"`` -- absolute DiD residual sum of squares
+    * ``"ss_res"`` (the option ``"trajectory"``, :func:`cost_name`) -- the DiD residual sum of squares
       :math:`\\sum_t (g_t - \\bar g)^2` (scale-dependent; big-amplitude
       pairs weigh more).
     * ``"r2"`` -- ``1 - R^2``, the residual sum of squares over the average

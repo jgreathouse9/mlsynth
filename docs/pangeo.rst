@@ -378,7 +378,7 @@ The search scores every admissible pair before it starts, so an arm with more
 admissible pairs than it can hold (``columns.MAX_COLUMNS``, 20 million: past
 148 geos at :math:`Q=2`, 50 at :math:`Q=3` and 33 at :math:`Q=4`) cannot be
 designed this way. By default it is searched without storing every pair,
-from a first design that needs no strata under ``objective="ss_res"`` and
+from a first design that needs no strata under ``objective="trajectory"`` and
 ``"weighted"`` (the side-means start; both are described below). An arm with
 more geos than ``max_stratum_size`` is designed on automatic strata, and so
 are an arm past the limit under ``certify_past_column_limit=False`` and the
@@ -528,7 +528,7 @@ automatic design alone, with no certificate, and ``verbose=True`` logs each
 column-generation round, each stage of the search as it ends and, every two
 seconds while a search runs, its nodes, its rate, its incumbent and its depth.
 
-Under ``objective="ss_res"`` and ``"weighted"``, with ``separate_halves`` off
+Under ``objective="trajectory"`` and ``"weighted"``, with ``separate_halves`` off
 and no ``max_pair_spend_gap``, the search past the column limit starts from a
 design found without strata, the side-means start. Write :math:`x_i` for geo :math:`i`'s row of the
 cost (its estimation-window path with its level removed, each period carrying
@@ -579,7 +579,7 @@ survive the start's cost. It returned a design 0.21% below the start, which
 saved the proof about 15 s. With the start step run once the fit takes 77 to
 87 s and proves the same optimum.
 
-Under ``objective="ss_res"`` with no covariates, no ``unit_weights`` other
+Under ``objective="trajectory"`` with no covariates, no ``unit_weights`` other
 than one, ``separate_halves`` off and no ``max_pair_spend_gap``, the same sets
 answer the root LP's passes. At duals :math:`\pi` and :math:`\sigma`, a group
 split into :math:`A` and :math:`B` has reduced cost at most :math:`\theta`
@@ -1504,9 +1504,13 @@ The ``objective`` argument selects the per-pair cost :math:`c_G`; every
 choice leaves :eq:`mip` a linear program. Writing :math:`g_t` for the gap
 of a candidate split and :math:`\bar g` for its estimation-window mean,
 
-* ``"ss_res"`` (default) --- the absolute residual sum of squares
-  :math:`\sum_t (g_t-\bar g)^2`. Scale-dependent, so high-amplitude pairs
-  weigh more and the design prioritises making large markets parallel.
+* ``"trajectory"`` (default) --- the sum of squares
+  :math:`\sum_t (g_t-\bar g)^2` of the gap between the halves' paths, once
+  its mean is removed. It is in the outcome's squared units, so pairs that
+  move more weigh more and the design prioritises making large markets
+  parallel. ``"ss_res"`` (for the residual sum of squares) is its earlier
+  name: it is still accepted, and is stored and reported as
+  ``"trajectory"``. The next two objectives are variants of this one.
 * ``"r2"`` --- the scale-free criterion
 
   .. math::
@@ -1537,7 +1541,7 @@ of a candidate split and :math:`\bar g` for its estimation-window mean,
   :math:`\big(\sum_{i\in A}\sum_{t\in\mathcal E} Y_{it} - \sum_{i\in B}\sum_{t\in\mathcal E} Y_{it}\big)^2`.
   Sums over markets, no level shift and no trajectory: the level is what
   it balances, and two markets with equal totals score as a perfect match
-  whatever their shapes. It is the baseline PANGEO's trajectory objectives
+  whatever their shapes. It is the baseline the three objectives above
   are compared against. With pairs (``max_supergeo_size=1``) the optimal
   design pairs the markets in sorted order of their totals, neighbour with
   neighbour, and PANGEO designs it that way (see Pairs, below). Groups

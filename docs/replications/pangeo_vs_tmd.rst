@@ -93,7 +93,7 @@ Four designs are scored on each window.
    the cut-off, with ``max_supergeo_size=1`` and ``refit_design=False``, which
    returns the design made on the estimation window: 87 pairs. The estimation
    window is the first 70% of those weeks, and its objective
-   (``ss_res``, the default) scores a pair by the sum of squares of the
+   (``trajectory``, the default) scores a pair by the sum of squares of the
    difference between the two geos' paths over that window, each geo's mean
    removed first.
 4. PANGEO supergeos. The same with ``max_supergeo_size=2``: 44 groups
@@ -186,7 +186,7 @@ What accounts for the table
    computed by the case from the windows' contrasts without the reference,
    account for it.
 
-   a. Levels. ``ss_res`` removes each geo's mean, so it does not see a
+   a. Levels. ``trajectory`` removes each geo's mean, so it does not see a
       difference in level between a group's halves, and a half summed from two
       geos can sit well above or below the other. On the test window that gap
       is most of the contrast: across the supergeo groups the levels contrast

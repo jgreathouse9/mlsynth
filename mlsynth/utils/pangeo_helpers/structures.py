@@ -899,7 +899,7 @@ class PangeoResults(DesignResult):
     start_designs : dict
         ``{arm_label or (arm_label, stratum_label): SideMeansStartReport}``
         for every arm or imposed stratum past ``MAX_COLUMNS`` whose streamed
-        search the side-means start was tried for (objectives ``ss_res`` and
+        search the side-means start was tried for (objectives ``trajectory`` and
         ``weighted``, with no ``adjacency`` and no spend gap). When it found
         a design, the search started from it and the arm has no
         ``automatic_strata`` report; when it found none, the arm started

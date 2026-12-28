@@ -26,7 +26,9 @@ from .mip import solve_partition
 from .pairs import choose_drop, exclusion_cap, holdout_criterion, pair_family, solve_pairs
 from .parallelism import (
     _wavg,
+    cost_name,
     gap_variance,
+    option_name,
     parallelism_r2,
 )
 from . import power as _power
@@ -102,6 +104,7 @@ def _merge_small_strata(inputs: PangeoInputs, *, objective: str, frac_E: float, 
     themselves when no cell is too small. ``stratum_of`` keeps the labels the strata columns give."""
     if not any(rows.size < 2 for cells in inputs.cells.values() for rows in cells.values()):
         return inputs
+    objective = cost_name(objective)
     e_idx, _, _ = _windows(inputs.Y.shape[1], frac_E)
     cov, cov_scales, cov_w = _cost_covariates(inputs, covariate_weights)
     X = _strata.cost_rows(
@@ -526,7 +529,7 @@ def run_pangeo(
     min_pairs: int = 1,
     fast: Optional[bool] = None,
     fast_candidates: int = 5,
-    objective: str = "ss_res",
+    objective: str = "trajectory",
     recency_decay: float = 0.97,
     frac_E: float = 0.7,
     covariate_weights: Optional[Dict[str, float]] = None,
@@ -587,8 +590,9 @@ def run_pangeo(
         (``inputs.cells``) each stratum of an arm is designed on its own, and
         a ``min_pairs`` above the fewest pairs the strata are sure to hold
         between them is refused.
-    objective : {"ss_res", "r2", "weighted", "supergeo_total"}
-        Per-pair cost minimised by the MIP (see
+    objective : {"trajectory", "r2", "weighted", "supergeo_total"}
+        Per-pair cost minimised by the MIP; ``"ss_res"`` is the earlier name
+        of ``"trajectory"`` and means the same (see
         :func:`mlsynth.utils.pangeo_helpers.parallelism.split_cost`, and
         :func:`mlsynth.utils.pangeo_helpers.parallelism.supergeo_total` for
         the paper's objective: pairs in closed form, sorted by their totals,
@@ -790,6 +794,7 @@ def run_pangeo(
         Post-period horizons to evaluate (default ``range(2, 13)`` = 2..12).
     """
     call = dict(locals())
+    objective = cost_name(objective)
     assignment_seed = _check_seed(assignment_seed)
     if compare_unstratified:
         return _with_strata_price(call)
@@ -1216,7 +1221,7 @@ def run_pangeo(
         "heuristic_strata": list(heuristic_strata),
         "merged_strata": {arm: dict(record) for arm, record in inputs.merged_strata.items()},
         "solver_diagnostics": solver_diagnostics,
-        "objective": objective,
+        "objective": option_name(objective),
         "mip_backend": mip_backend,
         "recency_decay": recency_decay if objective == "weighted" else None,
         "covariates": list(cov_names) if inputs.covariates is not None else None,

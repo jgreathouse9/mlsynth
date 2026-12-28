@@ -18,7 +18,7 @@ import numpy as np
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
 from . import strata as _strata
-from .parallelism import _wavg, relative_gap
+from .parallelism import _wavg, cost_name, option_name, relative_gap
 from .pipeline import _check_seed, _holdout_resid, _period_weights, _windows
 from .power import compute_pangeo_power
 from .setup import PangeoInputs
@@ -54,7 +54,7 @@ def _build_group(group: dict, treated: int, Y: np.ndarray, names, weights: Optio
     )
 
 
-def run_triplets(inputs: PangeoInputs, *, max_supergeo_size: int, min_pairs: int = 1, objective: str = "ss_res",
+def run_triplets(inputs: PangeoInputs, *, max_supergeo_size: int, min_pairs: int = 1, objective: str = "trajectory",
                  recency_decay: float = 0.97, frac_E: float = 0.7, compute_power: bool = True,
                  power_target: float = 0.80, power_alpha: float = 0.05,
                  power_post_periods: Optional[Sequence[int]] = None, att_augment: bool = True, att_trend: bool = False,
@@ -67,6 +67,7 @@ def run_triplets(inputs: PangeoInputs, *, max_supergeo_size: int, min_pairs: int
 
     Raises :class:`MlsynthConfigError` or :class:`MlsynthDataError`, naming the arm, when no design fits it."""
     seed = _check_seed(assignment_seed)
+    objective = cost_name(objective)
     Y, names, weights = inputs.Y, inputs.unit_names, inputs.weights
     e_idx, b_idx, holdout = _windows(Y.shape[1], frac_E)
     rows = _strata.cost_rows(Y[:, e_idx], objective, weights=_period_weights(objective, e_idx.size, recency_decay))
@@ -105,7 +106,7 @@ def run_triplets(inputs: PangeoInputs, *, max_supergeo_size: int, min_pairs: int
             f"; not proved the cheapest in {len(unproved)} of {len(diagnostics)} arms" if unproved else ""),
         "heuristic_arms": unproved,
         "solver_diagnostics": diagnostics,
-        "objective": objective,
+        "objective": option_name(objective),
         "recency_decay": recency_decay if objective == "weighted" else None,
         "frac_E": frac_E,
         "n_estimation": int(e_idx.size),

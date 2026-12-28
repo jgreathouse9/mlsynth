@@ -453,7 +453,7 @@ def _cfg(df, **kw):
 class TestConfig:
     def test_defaults_are_unchanged(self):
         f = PANGEOConfig.model_fields
-        assert f["objective"].default == "ss_res"
+        assert f["objective"].default == "trajectory"
         assert f["mip_backend"].default == "auto"
         assert f["fast"].default is None
 
