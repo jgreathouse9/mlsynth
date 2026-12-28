@@ -6592,21 +6592,38 @@ term is measured, not built. Items 1 and 3 were first measured on 2026-12-21
    | pairs | 1 | 0.50 | 1.56 | 0.98 | 20 of 20 |
    | pairs | 2 | 0.50 | 0.94 | 0.85 | 20 of 20 |
    | three | 1 | 0.33 | 2.09 | 1.18 | 20 of 20 |
-   | three | 2 | 0.33 | 1.10 | 1.07 | 6 of 20 |
+   | three | 2 | 0.33 | 1.04 | 1.07 | 6 of 20 |
 
    Panel by panel at Q = 2 the ratio of three to two has median 1.10 (random
-   walk) and 1.25 (AR(1)), and three had the lower error on 2 of the 20 panels.
-   Against pairs of single markets three at Q = 2 has median 0.67 and 1.09, and
+   walk) and 1.23 (AR(1)), and three had the lower error on 3 of the 20 panels.
+   Against pairs of single markets three at Q = 2 has median 0.67 and 1.07, and
    the lower error on 13 of 20. The gaps of the 14 designs that were not proved
-   optimal are 2.1% to 11.6% of the cost.
+   optimal are 2.1% to 12.2% of the cost. The last row was run again on
+   2026-12-28 with neighbourhoods of up to 48 markets: 17 designs kept their
+   error and three lowered it by 6, 10 and 15%.
 
    The search. At Q = 1 every arm of 30 to 120 markets was proved in at most 2.7
-   s. At Q = 2 with that floor, 52 weeks and one core (three runs at a time on four
-   cores), the six arms of 30 were proved in 0.2 s and three of six arms of 60 in
-   15 to 20 s; the other three stopped at the work limit with gaps of 4.5, 6.5 and
-   17.0%. The four arms of 90 took 27 to 35 s and end with gaps of 25 to 31%, and
-   the four of 120 took 33 to 43 s with gaps of 30 to 37%. How much of a gap is
-   the bound and how much the design is not measured.
+   s. At Q = 2 with that floor, 52 weeks and one core, six arms of each size
+   (2026-12-28, one process alone on the machine): every arm of 30, 36, 42 and 48
+   markets is proved, in at most 0.2, 0.4, 2.7 and 9.8 s; three of six arms of 60
+   are proved in 9 to 15 s and the others end with gaps of 4.5 to 17.3%; arms of
+   90 end in 25 to 36 s with gaps of 19 to 28%, and arms of 120 in 26 to 49 s
+   with gaps of 26 to 38%.
+
+   The gap, split (2026-12-28). On 21 arms of 36 to 54 markets whose optimum is
+   proved, the root's bound is 9 to 20% below the optimum with no trend by size.
+   The neighbourhood stage's design was the optimum at 36 markets, 0 to 7% above
+   it at 42, 2 to 12% at 48 and 7 to 17% at 54: it started to miss where the arm
+   outgrew the largest neighbourhood, 36 markets. On finished designs of 60, 90
+   and 120 markets every neighbourhood of 24 or 36 markets was at its optimum, so
+   600 idle draws in place of 150, other starts and neighbourhoods of 42 found
+   nothing, and neighbourhoods of 48 did. The stage now designs 24, 36 and 48 at
+   once and ends a pass when every group has led a draw in vain. On 54 panels of
+   60 to 120 markets its designs are 3.7% cheaper on average (standard error 0.6;
+   cheaper on 42, dearer on 7, at worst 10.9%) in the same time. Passes of 36, 48
+   and 60 gave 9.5% on 18 panels for 2.8 times the stage's time and are not built.
+   What is left is mostly the bound, which the final search raises by 2 to 8%
+   before its work limit.
 
 2. More matching variables. In their words: "The current MIP formulation can be
    extended to include additional matching variables such as: socio-demographic

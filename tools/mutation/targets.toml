@@ -45505,6 +45505,48 @@ timeout = 900.0
   models = "a neighbourhood merged into so few groups that the whole design falls under min_pairs"
 
   [[target.mutant]]
+  id = "a-pass-goes-on-after-every-group-has-led"
+  find = "        while todo:\n            i = int(todo.pop())"
+  replace = "        idle = 0\n        while todo or idle < 150:\n            idle += 1\n            i = int(todo.pop()) if todo else int(rng.integers(len(groups)))"
+  models = "150 idle draws a pass, the time that neighbourhoods of 48 markets need, spent on sizes whose neighbourhoods are all at their optimum"
+
+  [[target.mutant]]
+  id = "no-neighbourhood-holds-more-than-36-markets"
+  find = "NEIGHBOURHOODS = (24, 36, 48)"
+  replace = "NEIGHBOURHOODS = (24, 36)"
+  models = "the defect itself: a design that no 36 markets can improve; the passes up to 48 lower the cost by 3.7% on average at 60 to 120 markets"
+
+  [[target.mutant]]
+  id = "a-neighbourhood-holds-the-whole-arm"
+  find = "if z < len(rows)):"
+  replace = "):"
+  models = "the whole arm designed again as its own neighbourhood, a search that has just stopped"
+
+  [[target.mutant]]
+  id = "the-pass-does-not-start-over-after-a-better-design"
+  find = "                todo = list(rng.permutation(len(groups)))\n            if verbose"
+  replace = "                todo = [j for j in todo if j < len(groups)]\n            if verbose"
+  models = "groups that led before a change never lead after it, so a pass ends with trades left"
+
+  [[target.mutant]]
+  id = "an-arm-of-48-goes-through-both-stages"
+  find = "    search_first = q == 1 or n <= NEIGHBOURHOODS[-1]"
+  replace = "    search_first = q == 1 or n <= NEIGHBOURHOODS[0]"
+  models = "arms the search alone proves held up by the neighbourhoods first, up to five times the time at 40 to 48 markets"
+
+  [[target.mutant]]
+  id = "a-stopped-search-keeps-the-file-order"
+  find = "        if search_first and status == \"limit\":"
+  replace = "        if False:"
+  models = "an arm whose search stopped before its first design, returned with its markets grouped in file order at up to 250 times the optimum"
+
+  [[target.mutant]]
+  id = "a-stopped-search-keeps-the-dearer-design"
+  find = "            found = min(found, key="
+  replace = "            found = max(found, key="
+  models = "the design the search did find thrown away for the groups of single markets, or those for the file order"
+
+  [[target.mutant]]
   id = "the-markets-weights-do-not-reach-a-supergeo-s-mean"
   find = "        s = weights[i] / (weights[i] + weights[j])"
   replace = "        s = np.full(len(i), 0.5)"

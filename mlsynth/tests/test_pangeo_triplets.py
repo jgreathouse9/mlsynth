@@ -517,6 +517,114 @@ def test_a_large_arm_is_improved_and_its_bound_is_below_its_cost(monkeypatch):
     assert d["objective_value"] == pytest.approx(solve(x, 2)[1], rel=1e-7)
 
 
+def seasons(n, seed=0, T=26):
+    """Every market with a season of its own on a common walk: no two paths are close, and file order is a poor design."""
+    rng, t = np.random.default_rng([n, seed]), np.arange(T)
+    x = np.outer(rng.uniform(0.5, 1.5, n), np.cumsum(rng.normal(size=T)))
+    x += np.sin(2 * np.pi * t / 13 + rng.uniform(0, 2 * np.pi, (n, 1))) + 0.1 * rng.normal(size=(n, T))
+    return x
+
+
+def led(monkeypatch, x, groups, sizes=None, q=2):
+    """The markets of every neighbourhood :func:`improve` designs, when none of them gives a better design."""
+    seen, r = [], rows(x)
+    real = U.part_rows
+    monkeypatch.setattr(U, "part_rows", lambda a, parts, w: seen.append(
+        {int(np.flatnonzero((r == row).all(1))[0]) for row in a}) or real(a, parts, w))
+    monkeypatch.setattr(U, "prove", lambda *a, **k: (None, 0.0, "optimal"))
+    out = U.improve(r, None, q, groups, 1, sizes=sizes)
+    assert sorted(sorted(sum(g, [])) for g in out) == sorted(sorted(sum(g, [])) for g in groups)
+    return seen
+
+
+@pytest.mark.parametrize("n,q", [(30, 1), (30, 2), (31, 2)])
+def test_a_pass_ends_once_every_group_has_led_a_draw(monkeypatch, n, q):
+    """A pass that finds nothing makes one draw a group, and no market is left out of all of them."""
+    groups = U.design_parts(U.parts_of(n, q), start_of(n, q))
+    for sizes in [(9,), (9, 12)]:
+        with monkeypatch.context() as m:
+            seen = led(m, draw(n, n, "ordinary"), groups, sizes, q)
+        assert len(seen) <= len(groups) * len(sizes)
+        assert set().union(*seen) == set(range(n)) and max(map(len, seen)) <= sizes[-1]
+
+
+def test_every_group_leads_again_after_a_better_design(monkeypatch):
+    """A better design on the last draw of a pass starts the pass over: a group that led before may now trade. Twenty
+    groups, four at a time, so two draws are almost never the same four."""
+    n, calls = 60, []
+    groups = U.design_parts(U.parts_of(n, 2), start_of(n, 2))
+
+    def stub(E, parts, start, *a, **k):
+        calls.append(1)
+        return (start if len(calls) == len(groups) else None), 0.0, "optimal"
+
+    monkeypatch.setattr(U, "prove", stub)
+    U.improve(rows(draw(1, n, "ordinary")), None, 2, groups, 1, sizes=(12,))
+    assert 1.5 * len(groups) < len(calls) <= 2 * len(groups)
+
+
+@pytest.mark.parametrize("n,largest", [(24, 0), (25, 24), (36, 24), (48, 36), (49, 48), (60, 48)])
+def test_the_neighbourhoods_go_up_to_48_markets_and_never_hold_the_whole_arm(monkeypatch, n, largest):
+    """Designs that no 36 markets could improve were 4.8% above what 48 at once found, at 60 to 120 markets."""
+    seen = led(monkeypatch, draw(n, n, "ordinary"), U.design_parts(U.parts_of(n, 2), start_of(n, 2)))
+    assert max(map(len, seen), default=0) in ({0} if largest == 0 else {largest, largest - 1, largest - 2})
+
+
+@pytest.mark.parametrize("n,first", [(47, "search"), (48, "search"), (49, "neighbourhoods")])
+def test_an_arm_of_up_to_48_markets_goes_to_the_search_first(monkeypatch, n, first):
+    """The search alone proves such an arm sooner than the neighbourhoods and the search together."""
+    order = []
+    monkeypatch.setattr(U, "improve", lambda r, w, q, g, k, **kw: order.append("neighbourhoods") or g)
+    monkeypatch.setattr(U, "prove", lambda E, parts, start, k=1, **kw: (
+        order.append("search") if parts.shape[0] > n else None) or (start, 0.0, "optimal"))
+    U.solve_triplets(np.arange(n), rows(draw(n, n, "ordinary")), 2)
+    assert order[0] == first and order.count("search") == 1
+    assert (order.count("neighbourhoods") == 1) == (first == "neighbourhoods")
+
+
+@pytest.mark.parametrize("n,q", [(30, 1), (31, 2), (36, 2), (42, 2)])
+def test_a_stopped_search_leaves_no_arm_in_file_order(n, q):
+    """The search gives nothing when it stops before its first design. The neighbourhoods design the arm then: file order
+    costs 10 to 164 times the optimum on these panels, and neighbourhoods of 24 and 36 markets at most half as much again."""
+    x = seasons(n)
+    file_order = sum(cost_of(x, g) for g in U.design_parts(U.parts_of(n, q), start_of(n, q)))
+    chosen, d = U.solve_triplets(np.arange(n), rows(x), q, work_limit=1)
+    best = U.solve_triplets(np.arange(n), rows(x), q)[1]
+    assert d["status"] == "certified_gap" and best["status"] == "optimal"
+    assert best["objective_value"] <= d["objective_value"] * (1 + 1e-9)
+    assert d["objective_value"] < 1.5 * best["objective_value"] < 0.25 * file_order
+    assert d["dual_bound"] <= best["objective_value"] * (1 + 1e-9)
+    assert sum(cost_of(x, [p.tolist() for p in g["parts"]]) for g in chosen) == pytest.approx(d["objective_value"])
+
+
+@settings(max_examples=30, deadline=None)
+@given(panels, st.integers(1, 2000), st.integers(1, 2), st.booleans())
+def test_a_stopped_search_costs_no_more_than_the_best_groups_of_single_markets(p, limit, k, weighted):
+    """At any work limit, weights and floor: every market placed once, the floor kept, and a cost no higher than the first
+    design a large arm starts from."""
+    seed, _, extra, kind = p
+    n = size(2, extra)
+    x = draw(seed, n, kind)
+    w = np.random.default_rng(seed).uniform(0.5, 4.0, n) if weighted else None
+    chosen, d = U.solve_triplets(np.arange(n), rows(x), 2, min_groups=k, unit_weights=w, work_limit=limit)
+    first = math.fsum(cost_of(x, g, w) for g in U._single_start(rows(x), w, k, False))
+    assert sorted(u for g in chosen for u in g["members"]) == list(range(n)) and len(chosen) >= k
+    assert d["objective_value"] <= first * (1 + 1e-9) + 1e-9
+    assert d["dual_bound"] <= d["objective_value"]
+
+
+def test_a_design_the_stopped_search_did_find_is_kept_when_it_is_the_cheaper_one(monkeypatch):
+    """The optimum handed back with ``"limit"``: the neighbourhoods start from it, and not from the single markets."""
+    n = 14
+    x = seasons(n)
+    parts, E = problem(x, 2)
+    best, _, _ = U.prove(E, parts, start_of(n, 2), 1)
+    real = U.prove
+    monkeypatch.setattr(U, "prove", lambda e, p, *a, **k: (best, 0.0, "limit") if len(p) == len(parts) else real(e, p, *a, **k))
+    d = U.solve_triplets(np.arange(n), rows(x), 2)[1]
+    assert d["objective_value"] == pytest.approx(total(E, parts, best), rel=1e-9) and d["status"] == "certified_gap"
+
+
 def test_the_same_panel_gives_the_same_design_twice():
     x = draw(4, 30, "ordinary")
     a, b = (U.solve_triplets(np.arange(30), rows(x), 2, work_limit=10 ** 6)[0] for _ in range(2))
