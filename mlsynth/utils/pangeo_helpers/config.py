@@ -13,6 +13,7 @@ import pandas as pd
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .border import check_adjacency
+from .parallelism import option_name
 
 #: The exact path's default node budgets for a design run by the estimator: the capped search (the start design's
 #: search and the proof), POPMUSIC, and the iterative cutoff. Measured on the seasonal simulated arms (seed 0, 42 design
@@ -232,7 +233,7 @@ class PANGEOConfig(BaseModel):
                     "min_pairs the fewest groups. Without a floor the search "
                     "merges markets into few groups, and two groups cannot "
                     "reject at 5%, so set min_pairs. Takes the objectives "
-                    "'ss_res' and 'weighted', weight_col, spend_col and "
+                    "'trajectory' and 'weighted', weight_col, spend_col and "
                     "several arms; the other design options are refused.")
     min_pairs: int = Field(
         default=1, ge=1,
@@ -279,7 +280,7 @@ class PANGEOConfig(BaseModel):
                     "root LP's bound cannot exclude at a first design's cost. "
                     "The design returned is never worse than the first and "
                     "carries a certified gap (mip_reports, path 'streamed'). "
-                    "Under objective 'ss_res' or 'weighted', with "
+                    "Under objective 'trajectory' or 'weighted', with "
                     "separate_halves off, no max_pair_spend_gap and no "
                     "max_stratum_size, the first design is the side-means "
                     "start's, which forms no strata (results.start_designs). "
@@ -484,13 +485,19 @@ class PANGEOConfig(BaseModel):
                     "no longer runs (max_stratum_size and "
                     "certify_past_column_limit say how an arm too large for "
                     "the exact path is designed).")
-    objective: Literal["ss_res", "r2", "weighted", "supergeo_total"] = Field(
-        default="ss_res",
-        description="Per-pair parallelism cost: 'ss_res' (absolute DiD "
-                    "residual SS; scale-dependent), 'r2' (1-R^2, the residual SS over the "
-                    "average movement of the two halves; scale-free), "
-                    "'weighted' (recency-weighted residual SS), or "
-                    "'supergeo_total', the design objective of Chen et al. "
+    objective: Literal["trajectory", "r2", "weighted", "supergeo_total", "ss_res"] = Field(
+        default="trajectory",
+        description="What the design makes small, summed over pairs. "
+                    "'trajectory': the squared gap between the two halves' "
+                    "average paths in each period, after removing the gap's "
+                    "own average, added up over the periods (in the outcome's "
+                    "squared units, so pairs that move more count more). "
+                    "'ss_res' is its earlier name and is stored as "
+                    "'trajectory'. 'r2': the same sum over the average "
+                    "movement of the two halves (1-R^2; every pair counts "
+                    "equally). 'weighted': the same sum with recent periods "
+                    "counting more. "
+                    "'supergeo_total': the design objective of Chen et al. "
                     "(2023, arXiv:2301.12044v1, section 2, p. 8): the squared "
                     "difference of the halves' totals over the estimation "
                     "window, with no level shift and no trajectory. "
@@ -869,9 +876,9 @@ class PANGEOConfig(BaseModel):
         if self.max_supergeo_size not in (1, 2):
             raise ValueError("supergeos_per_group=3 needs max_supergeo_size to be 1 or 2, the most markets a "
                              f"supergeo holds; got {self.max_supergeo_size!r}. The automatic choice is not built.")
-        if self.objective not in ("ss_res", "weighted"):
+        if self.objective not in ("trajectory", "weighted"):
             raise ValueError(f"supergeos_per_group=3 is not built with objective={self.objective!r}; it takes "
-                             "'ss_res' and 'weighted'.")
+                             "'trajectory' and 'weighted'.")
         given = [n for n in type(self).model_fields if n in self.model_fields_set - _WITH_THREE
                  and not _is_default(type(self).model_fields[n], getattr(self, n))]
         if given:
@@ -1071,6 +1078,12 @@ class PANGEOConfig(BaseModel):
         if self.fast is not None:
             warnings.warn(_FAST_DEPRECATED, DeprecationWarning, stacklevel=2)
         return self
+
+    @field_validator("objective", mode="before")
+    @classmethod
+    def _one_name_per_objective(cls, v):
+        """``"ss_res"`` is stored as ``"trajectory"``, its name since."""
+        return option_name(v)
 
     @field_validator("supergeos_per_group", mode="before")
     @classmethod

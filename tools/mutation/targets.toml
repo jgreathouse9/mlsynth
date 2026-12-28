@@ -46143,3 +46143,87 @@ timeout = 600.0
   find = "relative_gap(gap_var, *means[:, e_idx])"
   replace = "relative_gap(gap_var, means[0, e_idx])"
   models = "a group of three whose reported R^2 depends on the supergeo the coin treats"
+
+[[target]]
+name = "pangeo-objective-name"
+module-path = "mlsynth/utils/pangeo_helpers/parallelism.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_objective_name.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-search-given-the-public-name"
+  find = "    return \"ss_res\" if objective == \"trajectory\" else objective"
+  replace = "    return objective"
+  models = "the default objective reaching the search under a name it does not know"
+
+  [[target.mutant]]
+  id = "the-old-name-kept-beside-the-new-one"
+  find = "    return \"trajectory\" if objective == \"ss_res\" else objective"
+  replace = "    return objective"
+  models = "one objective stored and reported under two names, by whichever the user typed"
+
+[[target]]
+name = "pangeo-objective-name-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_objective_name.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-config-stores-what-was-typed"
+  find = "        return option_name(v)"
+  replace = "        return v"
+  models = "a config that holds the old name, which the check for groups of three then refuses"
+
+  [[target.mutant]]
+  id = "the-default-is-another-objective"
+  find = "        default=\"trajectory\",\n"
+  replace = "        default=\"weighted\",\n"
+  models = "a renaming that changes the design a user gets without asking"
+
+  [[target.mutant]]
+  id = "the-old-name-refused"
+  find = "Literal[\"trajectory\", \"r2\", \"weighted\", \"supergeo_total\", \"ss_res\"]"
+  replace = "Literal[\"trajectory\", \"r2\", \"weighted\", \"supergeo_total\"]"
+  models = "the option's listed values leaving out one it still accepts"
+
+[[target]]
+name = "pangeo-objective-name-pipeline"
+module-path = "mlsynth/utils/pangeo_helpers/pipeline.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_objective_name.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-result-reports-the-searchs-label"
+  find = "        \"objective\": option_name(objective),"
+  replace = "        \"objective\": objective,"
+  models = "results.metadata naming an objective the user did not ask for"
+
+  [[target.mutant]]
+  id = "the-pairs-solver-takes-only-its-own-label"
+  find = "    objective = cost_name(objective)\n    assignment_seed = _check_seed(assignment_seed)\n"
+  replace = "    assignment_seed = _check_seed(assignment_seed)\n"
+  models = "run_pangeo refusing its own default"
+
+  [[target.mutant]]
+  id = "small-strata-merged-under-an-unknown-name"
+  find = "    objective = cost_name(objective)\n    e_idx, _, _ = _windows(inputs.Y.shape[1], frac_E)\n"
+  replace = "    e_idx, _, _ = _windows(inputs.Y.shape[1], frac_E)\n"
+  models = "the merge of small strata, which runs before the solver, left out of the renaming"
+
+[[target]]
+name = "pangeo-objective-name-three"
+module-path = "mlsynth/utils/pangeo_helpers/triplet_design.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_objective_name.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "groups-of-three-report-the-searchs-label"
+  find = "        \"objective\": option_name(objective),"
+  replace = "        \"objective\": objective,"
+  models = "the same objective named one way for pairs and another for groups of three"
+
+  [[target.mutant]]
+  id = "groups-of-three-take-only-their-own-label"
+  find = "    objective = cost_name(objective)\n"
+  replace = "    objective = str(objective)\n"
+  models = "run_triplets refusing its own default"

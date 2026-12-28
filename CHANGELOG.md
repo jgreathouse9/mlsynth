@@ -9,6 +9,13 @@ now returns and the back-compat guarantee.
 ## [Unreleased]
 
 ### Added
+- `objective="trajectory"` on `PANGEOConfig`, the new name of the default
+  objective, `"ss_res"`: the squared gap between the two halves' paths, less
+  the gap's own mean, summed over periods and pairs. The name says what is
+  matched, as `"supergeo_total"` does for the halves' totals. `"ss_res"` is
+  still accepted and gives the same design. The config stores it as
+  `"trajectory"`, and `results.metadata["objective"]` reports `"trajectory"`
+  for both, where it used to report `"ss_res"`.
 - `coordinates` and `distance_weight` on `PANGEOConfig`. `coordinates` names
   each market's latitude and longitude columns (degrees); every pair then
   reports `centroid_distance_km`, the straight-line distance between its

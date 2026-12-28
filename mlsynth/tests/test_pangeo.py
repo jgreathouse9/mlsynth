@@ -711,7 +711,7 @@ class TestADIDInference:
         assert 0.6 <= ratio <= 1.5                 # 1.11 measured at 14 markets per arm
 
 
-@pytest.mark.parametrize("objective", ["ss_res", "r2", "weighted"])
+@pytest.mark.parametrize("objective", ["trajectory", "r2", "weighted"])
 def test_objective_options_run_and_cover(panel, objective):
     """Every score objective yields a valid exact-cover design."""
     res = PANGEO({"df": panel, "outcome": "sales", "arm": "arm",
