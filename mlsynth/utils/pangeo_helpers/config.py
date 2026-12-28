@@ -13,7 +13,7 @@ import pandas as pd
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .border import check_adjacency
-from .launched import read_table, supergeos_of, table_of
+from .launched import supergeos_of, table_of
 from .parallelism import option_name
 
 #: The exact path's default node budgets for a design run by the estimator: the capped search (the start design's
@@ -868,20 +868,20 @@ class PANGEOConfig(BaseModel):
 
     @field_validator("launched_design", mode="before")
     @classmethod
-    def _launched_design_is_a_design(cls, v):
-        """None, or a table that places every market it names once, in groups of one treated supergeo each."""
+    def _launched_design_is_a_table(cls, v):
+        """None, or a table: the one given, or that of the results given."""
         if v is None:
             return None
         table = table_of(v)
         if table is None:
             raise ValueError("launched_design takes the design run's results or their design_table (a DataFrame), not "
                              f"{type(v).__name__}.")
-        read_table(table)
         return table
 
     @model_validator(mode="after")
     def _launched_design_scope(self) -> "PANGEOConfig":
-        """The launched design is read by the analysis, and its groups are of the size the options describe."""
+        """The launched design is read by the analysis, is a design (:func:`.launched.read_table`, which
+        :func:`.launched.supergeos_of` reads it with), and its groups are of the size the options describe."""
         if self.launched_design is None:
             return self
         if self.post_col is None:

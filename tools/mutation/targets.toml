@@ -46474,12 +46474,6 @@ timeout = 600.0
   replace = "        if False:\n            raise ValueError(f\"launched_design"
   models = "a table of threes analysed as pairs"
 
-  [[target.mutant]]
-  id = "the-table-is-not-checked-at-the-door"
-  find = "        read_table(table)\n        return table"
-  replace = "        return table"
-  models = "a malformed table found after the solve and not before"
-
 [[target]]
 name = "pangeo-launched-structures"
 module-path = "mlsynth/utils/pangeo_helpers/structures.py"
