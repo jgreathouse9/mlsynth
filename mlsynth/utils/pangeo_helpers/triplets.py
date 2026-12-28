@@ -25,17 +25,21 @@ group, or every group up to w.
 
 Three stages.
 
-1. Neighbourhoods (:func:`improve`), when the arm has more than 36 markets: the markets of a few groups drawn at random
-   are designed again to their optimum, until ``PATIENCE`` draws in a row give nothing better. This is the scheme of
-   :mod:`.popmusic` with this module's solver inside and one difference, the draw. Groups that lie close together, which
-   is what that module takes, ended 33 to 71% above it at 60 and 90 markets: two unlike markets can make one supergeo
-   that offsets a third, so the groups to trade markets with are not the near ones.
+1. Neighbourhoods (:func:`improve`), when the arm has more than 48 markets: the markets of a few groups drawn at random
+   are designed again to their optimum, first 24 markets at once, then 36, then 48, each until every group has led a draw
+   and none gave a better design. This is the scheme of :mod:`.popmusic` with this module's solver inside and one
+   difference, the draw. Groups that lie close together, which is what that module takes, ended 33 to 71% above it at 60
+   and 90 markets: two unlike markets can make one supergeo that offsets a third, so the groups to trade markets with are
+   not the near ones. The sizes are what limits the design. At 60 to 120 markets every neighbourhood of 24 to 36 markets
+   of a finished design was at its optimum, so no further draw of that size helps, and only more markets at once do.
 2. The root (:func:`root`): column generation on the exact-cover linear program. A set of markets is one column and
    carries the cost of its cheapest split. The bound is weak duality: the prices, plus min_groups sigma, plus every
    negative reduced cost, less what the unlisted sets can add.
 3. The search (:func:`prove`): a design that costs at most L + w, with L the root's bound, holds only groups whose reduced
    cost is at most w (the reduced-cost argument of :mod:`.columns`). The volume tree (:mod:`.vtree`) searches those for
    growing w, and the first design it finds is the best one. A work limit ends it, with the last window's end as the bound.
+   An arm of up to 48 markets comes here first, because this stage alone proves it sooner than the two together, and
+   goes through the neighbourhoods only when the limit ends the search.
 
 Rounding. Distances are formed from the differences of the parts' rows, never from cross products: ``|a|^2 + |b|^2 - 2 a'b``
 loses every digit when the markets share a large movement (CLAUDE.md invariant 9). :func:`cost_error` bounds what the
@@ -60,10 +64,10 @@ logger = logging.getLogger(__name__)
 
 #: The most markets one supergeo of a group can hold.
 MAX_PART = 2
-#: Markets designed again at once in :func:`improve`, one pass a size; an arm no larger than the last skips the stage.
-NEIGHBOURHOODS = (24, 36)
-#: Draws in a row without a better design that end a pass.
-PATIENCE = 150
+#: Markets designed again at once in :func:`improve`, one pass a size. An arm no larger than the last is searched first.
+#: On 36 panels of 60, 90 and 120 markets that chose no earlier setting, (24, 36, 48) gave designs 4.6% cheaper than
+#: (24, 36) with 150 idle draws a pass, in the same time; adding 60 gave 9.4% for 2.8 times the time.
+NEIGHBOURHOODS = (24, 36, 48)
 #: The volume tree's work for one neighbourhood and for the whole arm, in group visits (:func:`.vtree.search`).
 NEIGHBOURHOOD_WORK = 200_000_000
 WORK_LIMIT = 3_000_000_000
@@ -453,18 +457,18 @@ def improve(rows: np.ndarray, weights: Optional[np.ndarray], q: int, groups, k: 
             sizes: Optional[Sequence[int]] = None, verbose: bool = False) -> list:
     """A design no worse than ``groups``, by designing neighbourhoods of it again to their optimum.
 
-    One pass a size: a group and others drawn at random, up to ``size`` markets, are designed again from the design they
-    have, and a cheaper one replaces it. Every group leads a draw, then groups at random, and the pass ends after
-    ``PATIENCE`` draws in a row without a better design. A neighbourhood keeps enough groups for the whole design to have
-    at least ``k``. The draws come from a generator of fixed seed, so a panel gives one design."""
+    One pass a size below the arm's: a group and others drawn at random, up to ``size`` markets, are designed again from
+    the design they have, and a cheaper one replaces it. Every group leads a draw, all of them again after a better
+    design, and the pass ends once each has led one and none was better. A neighbourhood keeps enough groups for the
+    whole design to have at least ``k``. The draws come from a generator of fixed seed, so a panel gives one design."""
     rng, t0, solved = np.random.default_rng(0), time.perf_counter(), 0
     groups = [[list(p) for p in g] for g in groups]
     cost = [_group_cost(rows, weights, g) for g in groups]
     tried = set()
-    for size in NEIGHBOURHOODS if sizes is None else sizes:
-        todo, idle = list(rng.permutation(len(groups))), 0
-        while todo or idle < PATIENCE:
-            i = int(todo.pop()) if todo else int(rng.integers(len(groups)))
+    for size in (z for z in (NEIGHBOURHOODS if sizes is None else sizes) if z < len(rows)):
+        todo = list(rng.permutation(len(groups)))
+        while todo:
+            i = int(todo.pop())
             take, units = [i], sum(map(len, groups[i]))
             for j in rng.permutation(len(groups)):
                 m = sum(map(len, groups[j]))
@@ -473,7 +477,6 @@ def improve(rows: np.ndarray, weights: Optional[np.ndarray], q: int, groups, k: 
                     units += m
             floor = max(int(k) - (len(groups) - len(take)), 1)
             key = (floor, tuple(sorted(tuple(sorted(sum(groups[j], []))) for j in take)))
-            idle += 1
             if len(take) < 2 or key in tried:
                 continue
             tried.add(key)
@@ -488,7 +491,7 @@ def improve(rows: np.ndarray, weights: Optional[np.ndarray], q: int, groups, k: 
                 new = [[[int(U[u]) for u in p] for p in g] for g in design_parts(parts, found)]
                 groups = [g for j, g in enumerate(groups) if j not in take] + new
                 cost = [c for j, c in enumerate(cost) if j not in take] + [_group_cost(rows, weights, g) for g in new]
-                todo, idle = list(rng.permutation(len(groups))), 0
+                todo = list(rng.permutation(len(groups)))
             if verbose:
                 logger.info("triplet neighbourhood %d: %d markets, %s, cost %.10g, %d groups, %.1f s", solved, len(U),
                             "better" if found is not None else "kept", math.fsum(cost), len(groups),
@@ -565,7 +568,8 @@ def solve_triplets(unit_indices: Sequence[int], rows: np.ndarray, max_size: int,
 
     q, k = int(max_size), max(int(min_groups), 1)
     parts, reach, T = parts_of(n, q), float(np.sqrt((x * x).sum(axis=1).max())), x.shape[1]
-    if q == 1 or n <= NEIGHBOURHOODS[-1]:
+    search_first = q == 1 or n <= NEIGHBOURHOODS[-1]
+    if search_first:
         start = any_start(n, q)
     else:
         start = as_parts(improve(x, w, q, _single_start(x, w, k, verbose), k, verbose=verbose), n)
@@ -578,6 +582,10 @@ def solve_triplets(unit_indices: Sequence[int], rows: np.ndarray, max_size: int,
         E = distances(part_rows(x, parts, w))
         best, low, status = prove(E, parts, start, k, work_limit=limit, error=lambda c: cost_error(c, reach, T),
                                   verbose=verbose, stats=stats)
+        if search_first and status == "limit":               # it may have stopped at the start, the markets in file order
+            found = [design_parts(parts, best)] + ([_single_start(x, w, k, verbose)] if q > 1 else [])
+            found = min(found, key=lambda design: math.fsum(_group_cost(x, w, g) for g in design))
+            best = as_parts(improve(x, w, q, found, k, verbose=verbose), n)
         groups = design_parts(parts, best)
         costs = [float(E[a, b] + E[a, c] + E[b, c]) / 4.0 for a, b, c in best]
     chosen = []
