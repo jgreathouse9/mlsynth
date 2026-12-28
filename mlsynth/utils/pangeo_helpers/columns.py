@@ -22,9 +22,9 @@ the design relative errors near 0.4, some negative, and a design above the exact
 Removing the levels is exact for the cost: a constant added to a
 unit's path moves the gap by a constant, which the fitted level absorbs, and a constant added to a covariate for every
 unit leaves each difference of half means unchanged, since the weights c sum to zero. The covariate term is the
-weighted squared difference of the halves' arm-centred covariate means, formed directly; the R^2 denominator is half
-A's level-removed residual, formed the same way; the supergeo_total cost is the square of a difference of totals (Chen,
-Doudchenko, Jiang, Stein and Ying, arXiv:2301.12044, eq. 3).
+weighted squared difference of the halves' arm-centred covariate means, formed directly; the R^2 cost divides by the
+average of the halves' level-removed sums of squares ("The R^2 cost" below); the supergeo_total cost is the square of
+a difference of totals (Chen, Doudchenko, Jiang, Stein and Ying, arXiv:2301.12044, eq. 3).
 
 Every split's exact cost (in exact arithmetic on the panel's doubles) is also bounded from below and above. The gap's
 error is at most :math:`k_1(m) \\sum_p |c_p| \\|A_p\\|_2`, from the error of a dot product, of the weights and of the
@@ -56,6 +56,24 @@ lower bound is the least over its splits, its upper bound that of
 the split chosen. Groups come out in the enumeration's order, by size and then lexicographically, and splits are tried
 in :func:`.parallelism.best_split`'s order with the first minimum kept; splits that tie in exact arithmetic are
 separated by rounding.
+
+The R^2 cost. With :math:`a` and :math:`b` the halves' mean paths less their levels, the cost under ``r2`` is
+:math:`1 - R^2 = s / D`, :math:`s = \\|a - b\\|^2` and :math:`D = (\\|a\\|^2 + \\|b\\|^2) / 2`, the average movement of
+the halves. Swapping the halves changes neither, so a group's cost does not depend on which of its markets is listed
+first. Expanding both squares gives :math:`\\|a - b\\|^2 + \\|a + b\\|^2 = 2\\|a\\|^2 + 2\\|b\\|^2`, so with
+:math:`q = \\|a + b\\|^2`
+
+.. math::
+
+   D = \\frac{s + q}{4}, \\qquad \\frac{s}{D} = \\frac{4 s}{s + q} \\in [0, 4].
+
+:func:`_traj_both` forms q as it does s, from the weights' absolute values in place of the weights and in the same pass
+over the group's paths, and D is a sum of two nonnegative numbers, so nothing cancels in it. The ratio is increasing in s and
+decreasing in q, so bounds :math:`s_l \\le s \\le s_u` and :math:`q_l \\le q \\le q_u` give
+:math:`4 s_l / (s_l + q_u) \\le s / D \\le 4 s_u / (s_u + q_l)`. Each side is one sum, one quotient, an exact
+multiplication by 4 and the product by :math:`1 \\mp 4u`, which covers those three roundings, with :math:`\\eta` for a
+quotient or product below the normal range. Where D is at most 1e-12 the cost is s itself, as in
+:func:`.parallelism.split_cost`; where D's bounds lie on both sides of 1e-12 the bounds cover both cases.
 
 Skipping splits. A group of m markets has up to :math:`\\binom{2Q-1}{Q-1}` splits, and scoring one costs O(mT). The
 group needs only its cheapest split and the least of its splits' lower bounds. For the objective ss_res without
@@ -513,6 +531,49 @@ def _traj(pos, m, c, A, Nu, w, use_w, W, sw, k1, g_s, g_mu, r):
 
 
 @njit(cache=_CACHE, inline="always")
+def _traj_both(pos, m, c, A, Nu, k1, g_s, g_mu, r, z):
+    """:func:`_traj` without period weights, for the gap r = sum_p c_p A_p and for the sum of the halves' paths
+    z = sum_p |c_p| A_p, from one pass over the group's paths: each one's residual sum of squares, lower bound and
+    upper bound. The two share their weights' absolute values, so they share the bounds' error terms.
+
+    One pass, because each of its rows is read once for both. Two calls of :func:`_traj` in its place made the
+    objective ``r2`` 1.7 to 2 times as slow to score."""
+    T = A.shape[1]
+    for t in range(T):
+        r[t] = 0.0
+        z[t] = 0.0
+    abs_cn = 0.0
+    for p in range(m):
+        cp = c[p]
+        ap = abs(cp)
+        row = A[pos[p]]
+        for t in range(T):
+            r[t] += cp * row[t]
+            z[t] += ap * row[t]
+        abs_cn += ap * Nu[pos[p]]
+    S = 0.0
+    Z = 0.0
+    for t in range(T):
+        S += r[t]
+        Z += z[t]
+    mu = S / T
+    nu = Z / T
+    s = 0.0
+    q = 0.0
+    for t in range(T):
+        d = r[t] - mu
+        e = z[t] - nu
+        s += d * d
+        q += e * e
+    e_r = k1 * abs_cn
+    rbar = abs_cn * (1.0 + 2.0 * k1)
+    e_mu = g_mu * g_mu * rbar * rbar
+    e_s = (T * _ETA) * 2.0
+    return (s, _lo_at(s, e_r, e_mu, e_s, g_s), _up_at(s, e_r, e_s, g_s),
+            q, _lo_at(q, e_r, e_mu, e_s, g_s), _up_at(q, e_r, e_s, g_s))
+
+
+@njit(cache=_CACHE, inline="always")
 def _covterm(pos, m, c, Cc, sc, om, k1, g_c):
     """The weighted squared standardized difference of the halves' covariate means, computed as a combination of
     the arm-centred covariates, and rigorous bounds on its exact value.
@@ -899,7 +960,7 @@ def _rc_cap(S, C, th, g, gw):
 def _batch_scratch(B, width, T, sk):
     """The buffers of :func:`_score_batch` for batches of ``B`` groups of up to ``width`` markets over ``T`` periods:
     ``(batch, scratch, rule's scratch)``. The batch is (rb, ms, caps, res, mks), the caps infinite; the scratch is
-    (c, posA, cA, r, sel, gs, stats) and the rule's (c, r, v, QV, qa, qb, qx, done, want, gs, stats), or ``None``
+    (c, z, r, sel, gs, stats) and the rule's (c, r, v, QV, qa, qb, qx, done, want, gs, stats), or ``None``
     where ``sk`` is None, where the scorer reads none of it. ``stats`` counts the splits admitted and scored in the
     groups the rule scores, and the groups the caps rule out.
 
@@ -919,7 +980,7 @@ def _batch_scratch(B, width, T, sk):
     r = np.empty(T)
     gs = np.empty(width, np.int64)
     stats = np.zeros(3, np.int64)
-    scr = (c, np.empty(width, np.int64), np.empty(width), r, np.empty(width, np.int64), gs, stats)
+    scr = (c, np.empty(T), r, np.empty(width, np.int64), gs, stats)
     if sk is None:
         return (rb, ms, caps, res, mks), scr, None
     kmax = sk[1][1].shape[1]
@@ -941,9 +1002,9 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
     binds each array it is given with an atomic reference count, inlined or not, and the scorer reads about thirty:
     called once a group, the binding took about 300 ns of each group's 650 ns in a pricing pass over the 4,598,438
     groups of 40 seasonal markets at Q = 3. A batch binds them once. Where ``sk`` is ``None`` (:func:`_skip_data`),
-    every admitted split is scored, in :func:`_split_masks`'s order, the objective r2's second :func:`_traj` (half
-    A's total sum of squares) a second pass through the one call. Otherwise the split-skipping rule's scorer runs
-    (module docstring, "Skipping splits"), for the objective ss_res without covariates: the batch's estimates first
+    every admitted split is scored, in :func:`_split_masks`'s order, by :func:`_traj`, or by :func:`_traj_both` for
+    the objective r2 (module docstring, "The R^2 cost"). Otherwise the split-skipping rule's scorer runs (module
+    docstring, "Skipping splits"), for the objective ss_res without covariates: the batch's estimates first
     (:func:`_estimates`), then each group's terms (:func:`_group_terms`) and its splits in increasing estimate, each
     split's cost by :func:`_traj`'s operations written in the loop (without period weights, which ss_res does not
     take), and the first split the rule rules out ends the group. A group of fewer than :data:`SKIP_MIN_SPLITS`
@@ -1118,7 +1179,7 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
                 mks[b] = best_mask
     else:
         Cc, sc, om, has_cov, g_c = cov
-        c, posA, cA, r, sel, gs, stats = scr
+        c, z, r, sel, gs, stats = scr
         for b in range(nb):
             m = ms[b]
             for j in range(m):
@@ -1194,33 +1255,18 @@ def _score_batch(bat, nb, Q, obj, A, Nu, w, use_w, W, sw, cov, u, tot, tot_err, 
                         lo = max(((ad - e) * (ad - e) - _ETA) * (1.0 - 4.0 * _U) - _ETA, 0.0) if ad > e else 0.0
                         up = ((ad + e) * (ad + e) + _ETA) * (1.0 + 4.0 * _U) + _ETA
                     else:
-                        s = lo = up = 0.0
-                        st = st_lo = st_up = 0.0
-                        for rep in range(2 if obj == 1 else 1):  # obj 1: half A's ss_tot, a second pass of the call
-                            if rep == 0:
-                                pos, mm, cc, uw, sww, k1 = gs, m, c, use_w, sw, k1t[m]
-                            else:
-                                na = 0
-                                for p in range(m):
-                                    if (mask >> p) & 1:
-                                        posA[na] = gs[p]
-                                        cA[na] = c[p]
-                                        na += 1
-                                pos, mm, cc, uw, sww, k1 = posA, na, cA, False, 1.0, k1t[na]
-                            v, v_lo, v_up = _traj(pos, mm, cc, A, Nu, w, uw, W, sww, k1, g_s, g_mu, r)
-                            if rep == 0:
-                                s, lo, up = v, v_lo, v_up
-                            else:
-                                st, st_lo, st_up = v, v_lo, v_up
-                        if obj == 1:
-                            if st > 1e-12:
-                                s = s / st              # = 1 - R^2, as split_cost scores it
-                            if st_lo > 1e-12:
-                                lo = lo / st_up * (1.0 - 4.0 * _U)
-                                up = up / st_lo * (1.0 + 4.0 * _U)
-                            elif st_up > 1e-12:        # the exact ss_tot may lie on either side of the threshold
-                                lo = min(lo / st_up * (1.0 - 4.0 * _U), lo)
-                                up = max(up / 1e-12 * (1.0 + 4.0 * _U), up)
+                        if obj != 1:
+                            s, lo, up = _traj(gs, m, c, A, Nu, w, use_w, W, sw, k1t[m], g_s, g_mu, r)
+                        else:                          # = 1 - R^2 (module docstring, "The R^2 cost")
+                            s, lo, up, q, q_lo, q_up = _traj_both(gs, m, c, A, Nu, k1t[m], g_s, g_mu, r, z)
+                            if 0.25 * (s + q) > 1e-12:
+                                s = 4.0 * (s / (s + q))
+                            if 0.25 * (up + q_up) * (1.0 + 4.0 * _U) > 1e-12:        # else the exact D is at most 1e-12
+                                r_lo = max(4.0 * (lo / (lo + q_up)) * (1.0 - 4.0 * _U) - _ETA, 0.0)
+                                if 0.25 * (lo + q_lo) * (1.0 - 4.0 * _U) > 1e-12:    # the exact D is above it
+                                    lo, up = r_lo, 4.0 * (up / (up + q_lo)) * (1.0 + 4.0 * _U) + _ETA
+                                else:                                              # on either side
+                                    lo, up = min(r_lo, lo), max(4.0, up)
                     if has_cov:
                         cs, clo, cup = _covterm(gs, m, c, Cc, sc, om, k1t[m], g_c)
                         s += cs
@@ -1333,7 +1379,7 @@ def _score_stored(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot
     """Every group of 2 to min(2Q, n) markets, one a row of ``members``, in :func:`column_index` order, scored into
     the arrays of the pool :func:`_score_all` lays out: ``members`` (-1 beforehand), ``cost``, ``cost_lo``,
     ``cost_up`` and ``side_a``. ``g`` holds the enumeration's next group, and the batch buffers are
-    :func:`_batch_scratch`'s, ``bat[0]`` a row for each group of a batch; ``scr[6]`` gains the splits admitted and the
+    :func:`_batch_scratch`'s, ``bat[0]`` a row for each group of a batch; ``scr[5]`` gains the splits admitted and the
     splits scored in the groups the rule scores (the pool has no caps, so it rules none out).
 
     The stored pool's own loop: the groups enumerated a size at a time, a batch of them handed to :func:`_score_batch`
@@ -1421,7 +1467,7 @@ def _score_pass(mode, rows, n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_c
     width = max(hi, rows.shape[1], 1)
     rb, ms, caps, res, mks = bat
     B = rb.shape[0]
-    stats = scr[6]
+    stats = scr[5]
     cov = (Cc, sc, om, has_cov, g_c)
     g = np.empty(width, np.int64)            # the group the mode reads
     ge = np.empty(width, np.int64)           # the enumeration's next group
@@ -1621,7 +1667,7 @@ def _score_all(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, t
     _score_stored(n, Q, obj, A, Nu, w, use_w, W, sw, Cc, sc, om, has_cov, u, tot, tot_err, k1t, g_s, g_mu, g_c, gam,
                   apart, sep, spend, tau, blocked, sk, bat, scr, sscr, members, cost, cost_lo, cost_up, side_a,
                   np.empty(width, np.int64))
-    return members, cost, cost_lo, cost_up, side_a, scr[6]
+    return members, cost, cost_lo, cost_up, side_a, scr[5]
 
 
 def _prepare(Y, objective, weights, cov, cov_scales, cov_weights, width):

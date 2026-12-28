@@ -100,20 +100,20 @@ def check_block(block, T: int, objective: str = "ss_res") -> int:
 
 
 def _gaps(pool: columns.ColumnPool, rows, A: np.ndarray, u: np.ndarray):
-    """Each group's gap on its split, formed from the centred paths ``A`` (one row per pool position), and half A's
-    mean path, both ``(len(rows), T)``."""
+    """Each group's gap on its split, formed from the centred paths ``A`` (one row per pool position), and the sum of
+    its halves' mean paths, both ``(len(rows), T)``."""
     rows = np.asarray(rows, dtype=np.int64)
     G = np.zeros((rows.size, A.shape[1]))
-    H = np.zeros((rows.size, A.shape[1]))
+    P = np.zeros((rows.size, A.shape[1]))
     for i, r in enumerate(rows):
         pos = pool.members[r][pool.members[r] >= 0]
         mask = int(pool.side_a[r])
         ina = np.array([(mask >> p) & 1 for p in range(pos.size)], dtype=bool)
         uu = u[pos]
-        ca = uu[ina] / uu[ina].sum()
-        H[i] = ca @ A[pos[ina]]
-        G[i] = H[i] - (uu[~ina] / uu[~ina].sum()) @ A[pos[~ina]]
-    return G, H
+        a = (uu[ina] / uu[ina].sum()) @ A[pos[ina]]
+        b = (uu[~ina] / uu[~ina].sum()) @ A[pos[~ina]]
+        G[i], P[i] = a - b, a + b
+    return G, P
 
 
 def _ssr(X: np.ndarray, w: Optional[np.ndarray]) -> np.ndarray:
@@ -141,15 +141,16 @@ def refit_costs(pool: columns.ColumnPool, rows: Sequence[int], Ypre: np.ndarray,
     else:
         A = Y - (Y @ w / float(w.sum()))[:, None]
     u = np.ones(Y.shape[0]) if unit_weights is None else np.asarray(unit_weights, dtype=float)[pool.unit_indices]
-    G, H = _gaps(pool, rows, A, u)
+    G, P = _gaps(pool, rows, A, u)
     B = T // block
     out = np.empty((G.shape[0], B))
     for b in range(B):
         keep = np.ones(T, dtype=bool)
         keep[b * block:(b + 1) * block] = False
         if objective == "r2":                      # a ratio, as split_cost scores it on the periods left
-            s, st = _ssr(G[:, keep], None), _ssr(H[:, keep], None)
-            out[:, b] = np.where(st > _EPS, s / np.where(st > _EPS, st, 1.0), s)
+            s = _ssr(G[:, keep], None)
+            moved = 0.25 * (s + _ssr(P[:, keep], None))    # the halves' average movement (columns, "The R^2 cost")
+            out[:, b] = np.where(moved > _EPS, s / np.where(moved > _EPS, moved, 1.0), s)
         elif w is None:
             out[:, b] = _ssr(G[:, keep], None) * (T / keep.sum())
         else:

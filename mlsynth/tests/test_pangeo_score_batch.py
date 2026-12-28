@@ -463,11 +463,11 @@ def test_the_rule_s_scratch_is_built_only_where_the_rule_runs(Q):
     rb, ms, caps, res, mks = bat
     assert rb.shape == (5, sc.width) and rb.dtype == np.int32
     assert caps.shape == (5, 2) and np.isposinf(caps).all()
-    assert len(scr) == 7 and scr[6].tolist() == [0, 0, 0]
+    assert len(scr) == 6 and scr[5].tolist() == [0, 0, 0]
     if sk is None:
         assert sscr is None
     else:
-        assert len(sscr) == 11 and sscr[3].shape == (5, sk[1][1].shape[1]) and np.shares_memory(sscr[10], scr[6])
+        assert len(sscr) == 11 and sscr[3].shape == (5, sk[1][1].shape[1]) and np.shares_memory(sscr[10], scr[5])
 
 
 def test_both_kernels_take_their_batch_buffers_from_the_one_builder(monkeypatch):

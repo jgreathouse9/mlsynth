@@ -53,8 +53,7 @@ def _exact_split(Y, A, B, objective, w=None, cov=None, scales=None, cw=None, uw=
             d = sum(g) / T
             s = sum((gi - d) ** 2 for gi in g)
             if objective == "r2":
-                abar = sum(ma) / T
-                tot = sum((a - abar) ** 2 for a in ma)
+                tot = sum(sum((x - sum(m) / T) ** 2 for x in m) for m in (ma, mb)) / 2
                 if tot > _EPS:
                     s = s / tot
     if cov is not None:

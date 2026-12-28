@@ -184,6 +184,22 @@ now returns and the back-compat guarantee.
   reached is a property of the run a caller may need to act on.
 
 ### Changed
+- PANGEO's parallelism R^2 divides by the average movement of a pair's two
+  halves. The reported `parallelism_r2` (and `mean_parallelism_r2`) divided by
+  the treated half's movement, so the same design reported a different number
+  under another `assignment_seed`; `objective="r2"` divided by the movement of
+  the half holding the market listed first, so its design could change with the
+  order of the markets, and the number it optimised was not the number
+  reported. Both are now one symmetric quantity: with pairs of single markets,
+  `objective="r2"` returns the pairing with the highest mean reported R^2. For
+  groups of three supergeos the R^2 is 1 less the group's `gap_variance` over
+  the average movement of its three supergeos. Reported R^2 values move, and
+  designs made with `objective="r2"` can change; the default objective's
+  designs, the effects, the intervals, the p-values and the power calculation
+  do not read it and stay as they were.
+  The analysis run rebuilds the design from the pre-period, so a test that was
+  designed with `objective="r2"` by an earlier version has to be analysed with
+  that version.
 - `numba` is a core dependency (`numba>=0.60`), installed with the package. The
   `fast` extra is gone, and `all` no longer lists numba. The library's solvers
   and kernels (the cover simplex and branch and bound, PANGEO's searches and
