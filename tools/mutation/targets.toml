@@ -21108,9 +21108,9 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "r2-not-divided"
-  find = "                                s = s / st              # = 1 - R^2, as split_cost scores it\n"
+  find = "                                s = 4.0 * (s / (s + q))\n"
   replace = "                                pass\n"
-  models = "the r2 objective scored as the residual SS, without the scale of half A"
+  models = "the r2 objective scored as the residual SS, without the scale of the halves' movement"
 
   [[target.mutant]]
   id = "covariates-ignored"
@@ -30253,26 +30253,26 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "an-r2-cost-is-refit-as-a-residual"
-  find = "            out[:, b] = np.where(st > _EPS, s / np.where(st > _EPS, st, 1.0), s)"
+  find = "            out[:, b] = np.where(moved > _EPS, s / np.where(moved > _EPS, moved, 1.0), s)"
   replace = "            out[:, b] = s"
-  models = "an r2 cost's refit without its denominator, the half A's variation"
+  models = "an r2 cost's refit without its denominator, the halves' average movement"
 
   [[target.mutant]]
   id = "an-r2-cost-is-scaled-like-a-sum"
-  find = "            out[:, b] = np.where(st > _EPS, s / np.where(st > _EPS, st, 1.0), s)"
-  replace = "            out[:, b] = np.where(st > _EPS, s / np.where(st > _EPS, st, 1.0), s) * (T / keep.sum())"
+  find = "            out[:, b] = np.where(moved > _EPS, s / np.where(moved > _EPS, moved, 1.0), s)"
+  replace = "            out[:, b] = np.where(moved > _EPS, s / np.where(moved > _EPS, moved, 1.0), s) * (T / keep.sum())"
   models = "a ratio scaled to the whole window as if it were a sum over periods"
 
   [[target.mutant]]
   id = "an-r2-denominator-is-the-gap"
-  find = "s, st = _ssr(G[:, keep], None), _ssr(H[:, keep], None)"
-  replace = "s, st = _ssr(G[:, keep], None), _ssr(G[:, keep], None)"
-  models = "an r2 refit divided by the gap's own variation, so every refit is 1 and the noise 0"
+  find = "            moved = 0.25 * (s + _ssr(P[:, keep], None))"
+  replace = "            moved = 0.25 * (s + s)"
+  models = "an r2 refit scaled by the gap, not by the halves' movement, so every group refits to the same cost"
 
   [[target.mutant]]
   id = "the-gap-adds-the-halves"
-  find = "        G[i] = H[i] - (uu[~ina] / uu[~ina].sum()) @ A[pos[~ina]]"
-  replace = "        G[i] = H[i] + (uu[~ina] / uu[~ina].sum()) @ A[pos[~ina]]"
+  find = "        G[i], P[i] = a - b, a + b"
+  replace = "        G[i], P[i] = a + b, a + b"
   models = "the refit scoring the sum of the halves' paths, not their difference"
 
   [[target.mutant]]
@@ -38975,12 +38975,6 @@ timeout = 900.0
   models = "the rule's threshold applied to a group scored whole, from bounds never computed (zeros), so splits it needs go unscored"
 
   [[target.mutant]]
-  id = "r2-total-of-the-whole-group"
-  find = "                        pos, mm, cc, uw, sww, k1 = posA, na, cA, False, 1.0, k1t[na]\n"
-  replace = "                        pos, mm, cc, uw, sww, k1 = g, m, c, False, 1.0, k1t[m]\n"
-  models = "the objective r2's total sum of squares taken over the whole group's gap, not half A's"
-
-  [[target.mutant]]
   id = "search-finds-the-first-edge-above"
   find = "        if edges[mid] < v:\n"
   replace = "        if edges[mid] <= v:\n"
@@ -45771,3 +45765,105 @@ timeout = 600.0
   find = "            if self.config.supergeos_per_group == 3:"
   replace = "            if False:"
   models = "supergeos_per_group=3 accepted and pairs designed"
+
+[[target]]
+name = "pangeo-r2"
+module-path = "mlsynth/utils/pangeo_helpers/parallelism.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_r2.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-first-half-alone-sets-the-scale"
+  find = "    moved = movement(*means)\n"
+  replace = "    moved = movement(means[0])\n"
+  models = "the R^2 as it was: relative to the treated half's movement, so the coin changes the number a design reports"
+
+  [[target.mutant]]
+  id = "the-movements-are-summed-not-averaged"
+  find = "    return sum(float(c @ c) for c in centred) / len(centred)"
+  replace = "    return sum(float(c @ c) for c in centred)"
+  models = "halves of equal movement whose 1 - R^2 is half what one half's movement gives"
+
+  [[target.mutant]]
+  id = "movement-about-zero"
+  find = "    centred = [m - m.mean() for m in means]"
+  replace = "    centred = [m - 0.0 for m in means]"
+  models = "a market's level counted as movement, so every large market's R^2 is near 1"
+
+  [[target.mutant]]
+  id = "two-flat-halves-cost-nan"
+  find = "        return ss_res if np.isnan(share) else share"
+  replace = "        return share"
+  models = "two halves that never move, which run parallel, given no cost the solver can compare"
+
+[[target]]
+name = "pangeo-r2-scorer"
+module-path = "mlsynth/utils/pangeo_helpers/columns.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_r2.py mlsynth/tests/test_pangeo_columns_accuracy.py -q -p no:cacheprovider -x -W ignore"
+timeout = 1200.0
+
+  [[target.mutant]]
+  id = "the-sum-of-the-halves-paths-is-the-gap"
+  find = "            z[t] += ap * row[t]\n"
+  replace = "            z[t] += cp * row[t]\n"
+  models = "the sum of the halves' paths never formed, so every group costs 2"
+
+  [[target.mutant]]
+  id = "the-sum-keeps-its-level"
+  find = "        e = z[t] - nu\n"
+  replace = "        e = z[t]\n"
+  models = "the sum of the halves' paths scored about zero, so the markets' level counts as movement and every cost is near 0"
+
+  [[target.mutant]]
+  id = "the-average-movement-is-half-the-sum"
+  find = "                                s = 4.0 * (s / (s + q))"
+  replace = "                                s = 2.0 * (s / (s + q))"
+  models = "the parallelogram identity applied with the wrong constant, so costs fall outside their own bounds"
+
+  [[target.mutant]]
+  id = "the-lower-bound-takes-the-sums-lower-bound"
+  find = "                                r_lo = max(4.0 * (lo / (lo + q_up)) * (1.0 - 4.0 * _U) - _ETA, 0.0)"
+  replace = "                                r_lo = max(4.0 * (lo / (lo + q_lo)) * (1.0 - 4.0 * _U) - _ETA, 0.0)"
+  models = "a lower bound that decreases in q evaluated at q's lower bound, so it can pass the exact cost"
+
+  [[target.mutant]]
+  id = "the-upper-bound-takes-the-sums-upper-bound"
+  find = "4.0 * (up / (up + q_lo)) * (1.0 + 4.0 * _U) + _ETA"
+  replace = "4.0 * (up / (up + q_up)) * (1.0 + 4.0 * _U) + _ETA"
+  models = "an upper bound that decreases in q evaluated at q's upper bound, so the exact cost can pass it"
+
+  [[target.mutant]]
+  id = "a-movement-near-the-threshold-bounded-as-above-it"
+  find = "                                    lo, up = min(r_lo, lo), max(4.0, up)"
+  replace = "                                    lo, up = r_lo, up"
+  models = "bounds that hold one of the two costs a movement near 1e-12 may have, and not the other"
+
+[[target]]
+name = "pangeo-r2-noise"
+module-path = "mlsynth/utils/pangeo_helpers/noise.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_r2.py mlsynth/tests/test_pangeo_noise.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-refit-divides-by-the-first-halfs-movement"
+  find = "        G[i], P[i] = a - b, a + b"
+  replace = "        G[i], P[i] = a - b, 2.0 * a"
+  models = "the noise stop refitting a cost other than the one the solver minimises"
+
+  [[target.mutant]]
+  id = "the-refit-leaves-the-gap-out-of-the-movement"
+  find = "            moved = 0.25 * (s + _ssr(P[:, keep], None))"
+  replace = "            moved = 0.25 * _ssr(P[:, keep], None)"
+  models = "the halves' movement read from their sum alone, which is zero for halves that mirror each other"
+
+[[target]]
+name = "pangeo-r2-three"
+module-path = "mlsynth/utils/pangeo_helpers/triplet_design.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_r2.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-group-of-three-scaled-by-its-treated-supergeo"
+  find = "relative_gap(gap_var, *means[:, e_idx])"
+  replace = "relative_gap(gap_var, means[0, e_idx])"
+  models = "a group of three whose reported R^2 depends on the supergeo the coin treats"

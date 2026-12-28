@@ -239,8 +239,8 @@ def test_a_group_scored_whole_after_one_the_rule_scored_scores_every_split():
 def _exact_cost(Y, g, Q, objective):
     """The group's cost in exact rational arithmetic on the panel's doubles: the least over its splits (half A holds
     the group's first unit, and each half at most Q units) of the residual sum of squares of the gap between the
-    halves' mean paths about its own mean; for ``r2`` that divided by half A's total sum of squares about its mean
-    when the total is above 1e-12; for ``supergeo_total`` the squared difference of the halves' totals."""
+    halves' mean paths about its own mean; for ``r2`` that divided by the average of the halves' sums of squares
+    about their means when it is above 1e-12; for ``supergeo_total`` the squared difference of the halves' totals."""
     rows = {i: [Fraction(float(v)) for v in Y[i]] for i in g}
     T = Y.shape[1]
     best = None
@@ -260,8 +260,7 @@ def _exact_cost(Y, g, Q, objective):
                 mid = sum(gap) / T
                 s = sum((x - mid) ** 2 for x in gap)
                 if objective == "r2":
-                    abar = sum(ma) / T
-                    tot = sum((x - abar) ** 2 for x in ma)
+                    tot = sum(sum((x - sum(m) / T) ** 2 for x in m) for m in (ma, mb)) / 2
                     if tot > Fraction(1e-12):
                         s = s / tot
             best = s if best is None or s < best else best

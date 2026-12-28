@@ -733,10 +733,10 @@ class TestHelperEdgeCases:
         assert gap_variance(np.array([5.0]), np.array([2.0])) ==\
             pytest.approx(0.0)
 
-    def test_parallelism_r2_nan_for_constant_treatment(self):
+    def test_parallelism_r2_nan_for_two_constant_halves(self):
         # No variation to explain -> R^2 undefined (NaN), not a crash.
         const = np.full(10, 3.0)
-        assert np.isnan(parallelism_r2(const, np.arange(10.0)))
+        assert np.isnan(parallelism_r2(const, const + 1.0))
 
     def test_covariate_imbalance_known_value(self):
         # Standardised squared mean-difference: ((2-0)/1)^2 + ((4-1)/3)^2 = 5.

@@ -18,7 +18,7 @@ import numpy as np
 
 from ...exceptions import MlsynthConfigError, MlsynthDataError
 from . import strata as _strata
-from .parallelism import _wavg, parallelism_r2
+from .parallelism import _wavg, relative_gap
 from .pipeline import _check_seed, _holdout_resid, _period_weights, _windows
 from .power import compute_pangeo_power
 from .setup import PangeoInputs
@@ -41,10 +41,11 @@ def _build_group(group: dict, treated: int, Y: np.ndarray, names, weights: Optio
     a, b = means[0], means[1:].mean(axis=0)
     flat = means[:, e_idx] - means[:, e_idx].mean(axis=1, keepdims=True)
     named = [[names[i] for i in side] for side in sides]
+    gap_var = float(sum(((flat[i] - flat[j]) ** 2).sum() for i, j in ((0, 1), (0, 2), (1, 2))) / 4.0)
     return SupergeoPair(
         treatment=named[0], control=named[1] + named[2], controls=named[1:], treated_part=int(treated),
-        gap_variance=float(sum(((flat[i] - flat[j]) ** 2).sum() for i, j in ((0, 1), (0, 2), (1, 2))) / 4.0),
-        parallelism_r2=float(parallelism_r2(a[e_idx], b[e_idx])),
+        gap_variance=gap_var,
+        parallelism_r2=float(1.0 - relative_gap(gap_var, *means[:, e_idx])),
         treatment_mean=a, control_mean=b,
         gap_level=float((a - b)[b_idx].mean()),
         holdout_resid=_holdout_resid(a, b, e_idx, b_idx, augment, trend),
