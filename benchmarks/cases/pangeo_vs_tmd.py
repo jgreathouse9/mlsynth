@@ -97,12 +97,13 @@ def _start(cut: int) -> str:
 
 
 def _fit(cut: int, Q: int, **extra):
-    """PANGEO at its defaults on the weeks before ``cut``, supergeo halves of at most ``Q`` geos."""
+    """PANGEO on the weeks before ``cut``, supergeo halves of at most ``Q`` geos, at its defaults but for
+    ``refit_design=False``: the design is made on the first 70% of those weeks, the ones the case scores its cost on."""
     from mlsynth import PANGEO
 
     W = _weekly()
     cfg = dict(df=W[W.week < cut], outcome="response", unitid="geo", time="week", arm="arm",
-               max_supergeo_size=Q, compute_power=False, display_graphs=False)
+               max_supergeo_size=Q, compute_power=False, display_graphs=False, refit_design=False)
     cfg.update(extra)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

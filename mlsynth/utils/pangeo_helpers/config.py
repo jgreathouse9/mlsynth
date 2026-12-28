@@ -48,7 +48,8 @@ _FAST_DEPRECATED = ("PANGEO: 'fast' is deprecated and no longer changes the desi
 
 _WITH_THREE = frozenset({
     "df", "outcome", "arm", "unitid", "time", "post_col", "spend_col", "weight_col", "supergeos_per_group",
-    "max_supergeo_size", "min_pairs", "assignment_seed", "objective", "recency_decay", "frac_E", "compute_power",
+    "max_supergeo_size", "min_pairs", "assignment_seed", "objective", "recency_decay", "frac_E", "refit_design",
+    "compute_power",
     "power_target", "power_alpha", "power_post_periods", "power_budget", "att_augment", "att_trend",
     "display_graphs", "save", "verbose"})
 """The options a design of groups of three reads (``supergeos_per_group=3``)."""
@@ -674,18 +675,33 @@ class PANGEOConfig(BaseModel):
                     "(period t weight = recency_decay**(T0-1-t)).")
     frac_E: float = Field(
         default=0.7, gt=0.0, lt=1.0,
-        description="Fraction of the pre-period used as the estimation window "
-                    "the split is optimised over; the remaining tail is held "
-                    "out as a blank window the design never reads. Its "
-                    "residuals give honest, out-of-sample noise for the MDE "
-                    "(and so for the automatic choice of Q), and "
-                    "exclude_pairs='cv' and compare_unstratified judge on it. "
+        description="Fraction of the pre-period a design is made on before "
+                    "it is judged on the rest, the held-out weeks, which it "
+                    "never read. They choose Q, give the MDE and the "
+                    "time-based test their noise, and are what "
+                    "exclude_pairs='cv' and compare_unstratified judge on. "
+                    "The design returned is then made on every pre-period "
+                    "week (refit_design). "
                     "The sign-flip test needs no blank window, since its "
                     "reference distribution comes from the coins, and the "
                     "ATT regression reads every pre-period. The split is "
                     "LEXSCM's and SPCD's, whose conformal intervals rest on "
                     "it; PANGEO reports none. A panel too short to leave two "
                     "periods on each side uses every period for both.")
+    refit_design: bool = Field(
+        default=True,
+        description="Make the design returned on every pre-period week, at "
+                    "the Q (and the pair floor and exclusion counts) the "
+                    "held-out weeks chose. The design they judged is kept on "
+                    "results.validation; results.power and the time-based "
+                    "test read their noise from it, since the returned "
+                    "design read every week. Costs one more solve when "
+                    "anything is read from the held-out weeks (Q chosen "
+                    "automatically, compute_power, a post period, ...). "
+                    "False returns the judged design, made on the first "
+                    "frac_E of the pre-period: set it, with att_trend=True, "
+                    "to analyse an experiment designed by a version before "
+                    "this option.")
     covariates: Optional[List[str]] = Field(
         default=None,
         description="Optional baseline (time-invariant) covariate columns to "
@@ -772,9 +788,14 @@ class PANGEOConfig(BaseModel):
                     "delta_2, Li & Van den Bulte 2022) for the realized ATT; "
                     "False forces delta_2=1 (plain DiD).")
     att_trend: bool = Field(
-        default=True,
-        description="Include a linear time-trend regressor in the realized-"
-                    "ATT counterfactual (stationarizes a drifting gap).")
+        default=False,
+        description="Add a linear time trend to the realized ATT's "
+                    "counterfactual. Off by default: the augmented DiD of Li "
+                    "and Van den Bulte (2022), eq. (2.4), has a constant and "
+                    "the control average alone. A trend removes a steady "
+                    "drift apart that the design and the control average "
+                    "leave, and costs precision where there is none, more "
+                    "the shorter the pre-period.")
     adjust_covariates: Optional[List[str]] = Field(
         default=None,
         description="Numeric time-varying columns the treatment cannot "

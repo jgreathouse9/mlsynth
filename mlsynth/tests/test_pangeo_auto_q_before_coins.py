@@ -199,8 +199,9 @@ def test_plain_did_scores_a_design_at_its_reported_absolute_mde():
 
 def test_the_augmented_fit_gives_a_pair_two_different_noises():
     """Unit: the reason the score averages. Under the augmented DiD the residual of half A regressed on half B is
-    not the residual of B on A, so a pair's stored held-out residual is one of the two the score reads."""
-    res = _fit(_panel(2, 16), max_supergeo_size=1, power_post_periods=[4])
+    not the residual of B on A, so a pair's stored held-out residual is one of the two the score reads. The score is
+    taken on the design that was judged, which ``refit_design=False`` returns."""
+    res = _fit(_panel(2, 16), max_supergeo_size=1, power_post_periods=[4], refit_design=False)
     rows = pipeline._rows_before_coins(res, None)
     pairs = res.arm_designs["A"].pairs
     assert len(rows) == len(pairs) == 8
@@ -217,10 +218,11 @@ def test_the_augmented_fit_gives_a_pair_two_different_noises():
 
 def test_the_sweep_row_is_the_score_and_the_reported_mde_moves_with_the_seed():
     """Unit: the row of the fitted size is ``_design_mde`` of the fitted design under either seed, while the mean
-    program MDE reported at the coins drawn differs between the seeds."""
+    program MDE reported at the coins drawn differs between the seeds. ``refit_design=False`` returns the judged design,
+    the one scored."""
     Y = _panel(6, 14)
-    a = _fit(Y, max_supergeo_size=1, compute_q_sweep=True, assignment_seed=0)
-    b = _fit(Y, max_supergeo_size=1, compute_q_sweep=True, assignment_seed=29)
+    a = _fit(Y, max_supergeo_size=1, compute_q_sweep=True, assignment_seed=0, refit_design=False)
+    b = _fit(Y, max_supergeo_size=1, compute_q_sweep=True, assignment_seed=29, refit_design=False)
     row = next(r for r in a.metadata["q_sweep"] if r["q"] == 1)
     assert row["mean_program_mde_pct"] == pipeline._design_mde(a, None) == pipeline._design_mde(b, None)
     assert row["mde_se"] == pytest.approx(row["mean_program_mde_pct"] / math.sqrt(2.0 * (a.metadata["n_holdout"] - 1)))

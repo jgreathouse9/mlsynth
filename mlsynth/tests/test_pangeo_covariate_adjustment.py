@@ -91,7 +91,7 @@ def _plant(d, treated, tau):
     return d
 
 
-def _step(frame, res, covariates=("x1", "x2"), *, mean_regressor=True, augment=True, trend=True, weight_col=None,
+def _step(frame, res, covariates=("x1", "x2"), *, mean_regressor=True, augment=True, trend=False, weight_col=None,
           alpha=0.1):
     """The effect step as the estimator runs it, on a design solved once."""
     pre, post = frame[frame.post_col == 0], frame[frame.post_col == 1]
@@ -503,26 +503,26 @@ def test_too_few_pre_periods_for_the_regression_raises_and_says_what_to_change()
     d = _panel(seed=1, n=8, t_pre=4, t_post=3)
     res = _fit(_cfg(d))
     with pytest.raises(MlsynthEstimationError, match="adjust_mean_regressor"):
-        _step(d, res)
-    assert np.isfinite(_step(d, res, mean_regressor=False)[0].program.att)
+        _step(d, res, trend=True)
+    assert np.isfinite(_step(d, res, trend=True, mean_regressor=False)[0].program.att)
 
 
 def test_as_many_pre_periods_as_coefficients_is_enough():
     d = _panel(seed=1, n=8, t_pre=5, t_post=3)
     res = _fit(_cfg(d))
-    eff, adjusted, _, _ = _step(d, res)
+    eff, adjusted, _, _ = _step(d, res, trend=True)
     assert adjusted.regressors.shape == (8, 2) and np.isfinite(eff.program.att)
     with pytest.raises(MlsynthEstimationError, match="5 periods and the augmented DiD 6 coefficients"):
         d3 = d.assign(x3=np.random.default_rng(0).normal(size=len(d)))
-        _step(d3, res, covariates=("x1", "x2", "x3"))
-    assert np.isfinite(_step(d3, res, covariates=("x1", "x2", "x3"), trend=False)[0].program.att)
-    assert np.isfinite(_step(d3, res, covariates=("x1", "x2", "x3"), augment=False)[0].program.att)
+        _step(d3, res, covariates=("x1", "x2", "x3"), trend=True)
+    assert np.isfinite(_step(d3, res, covariates=("x1", "x2", "x3"))[0].program.att)
+    assert np.isfinite(_step(d3, res, covariates=("x1", "x2", "x3"), trend=True, augment=False)[0].program.att)
 
 
 def test_the_same_shortfall_raises_through_the_estimator():
     d = _panel(seed=1, n=8, t_pre=4, t_post=3)
     with pytest.raises(MlsynthEstimationError, match="adjust_mean_regressor"):
-        _fit(_cfg(d, adjust_covariates=["x1", "x2"]))
+        _fit(_cfg(d, adjust_covariates=["x1", "x2"], att_trend=True))
 
 
 # --- failure -------------------------------------------------------------------------------------------------------
@@ -650,8 +650,8 @@ class TestConfig:
         d, _, _ = noisy
         d = d.copy()
         d["x1"] = (d["x1"] - d.groupby("time")["x1"].transform("mean")) + 0.5 * d["time"]
-        on = _fit(_cfg(d, adjust_covariates=["x1"])).effects.covariate_adjustment
-        off = _fit(_cfg(d, adjust_covariates=["x1"], att_trend=False)).effects.covariate_adjustment
+        on = _fit(_cfg(d, adjust_covariates=["x1"], att_trend=True)).effects.covariate_adjustment
+        off = _fit(_cfg(d, adjust_covariates=["x1"])).effects.covariate_adjustment
         assert on.dropped_regressors == ("x1",) and off.mean_regressors == ("x1",)
 
     def test_the_design_does_not_read_the_covariates(self, noisy):

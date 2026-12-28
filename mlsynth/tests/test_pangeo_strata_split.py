@@ -371,7 +371,7 @@ def test_the_split_reads_only_the_estimation_window(monkeypatch):
 
     monkeypatch.setattr(pstrata, "cost_rows", spy)
     monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
-    _fit(_panel(12, T=30), frac_E=0.5)
+    _fit(_panel(12, T=30), frac_E=0.5, refit_design=False)
     assert seen and max(seen) == 15, "the split read periods past the estimation window"
     assert sorted(set(seen)) == [7, 8, 15], "the two halves for the stability figure are the window's halves"
 
@@ -459,7 +459,7 @@ def test_automatic_q_passes_max_stratum_size_to_every_design():
 def test_the_stability_is_the_agreement_of_the_strata_fitted_on_the_two_halves(monkeypatch):
     monkeypatch.setattr(columns, "MAX_COLUMNS", _limit(4))
     df = _panel(16, T=30, seed=5)
-    res = _fit(df, frac_E=0.6, certify_past_column_limit=False)   # k-means strata carry the stability
+    res = _fit(df, frac_E=0.6, refit_design=False, certify_past_column_limit=False)   # k-means strata: the stability
     from mlsynth.utils.pangeo_helpers import prepare_pangeo_inputs
     inp = prepare_pangeo_inputs(df, "sales", "arm", "unit", "time")
     e = np.arange(18)
@@ -532,19 +532,21 @@ def test_a_split_of_an_arm_that_fits_seeds_the_exact_search_and_is_certified():
 
 
 def test_the_split_design_is_kept_when_the_exact_search_returns_more(monkeypatch):
-    real = ppipe.solve_exact
+    real, found = ppipe.solve_exact, []
 
     def worse(units, *a, start=None, **kw):
         if start is None:
             return real(units, *a, **kw)
         chosen, d = real(units, *a, **kw)
+        found.append(d["objective_value"])
         # a deliberately poor design: the seed partition's groups of consecutive markets
         return [{"members": np.asarray(units[i:i + 2]), "side_a": np.asarray(units[i:i + 1]),
                  "side_b": np.asarray(units[i + 1:i + 2]), "score": 1e9} for i in range(0, len(units), 2)], d
 
     monkeypatch.setattr(ppipe, "solve_exact", worse)
-    res = _fit(_panel(16), max_stratum_size=4)
+    res = _fit(_panel(16, seed=1), max_stratum_size=4)
     rep = res.automatic_strata["A"]
+    assert found and found[-1] < 0.9 * rep.cost, "where the search finds the split itself, the two costs are one number"
     assert _cost(res) == pytest.approx(rep.cost, rel=1e-9)
     d = res.metadata["solver_diagnostics"]["A"]
     assert d["start_kept"] is True and d["objective_value"] == pytest.approx(rep.cost, rel=1e-12)

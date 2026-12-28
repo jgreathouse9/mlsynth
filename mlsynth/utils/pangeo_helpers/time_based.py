@@ -3,8 +3,10 @@
 The sign-flip test's evidence is the pairs' coins, so at a 5% level it cannot reject with five pairs or fewer and its
 minimum detectable effect is infinite there (:func:`.power._flip_regime`). This module takes its evidence from time.
 Every run of ``X`` consecutive periods of the held-out window, which the design did not read, is a test in which
-nothing was treated. With ``g_k`` pair ``k``'s gap (treated half less control half), its error on the run starting at
-``s`` is
+nothing was treated. The pairs are those of ``PangeoResults.held_out_designs``: when the design returned was made again
+on every week (:mod:`.refit`), its own gaps were made small on the held-out weeks too and would understate the noise, so
+the design those weeks judged stands in for it. With ``g_k`` pair ``k``'s gap (treated half less control half), its
+error on the run starting at ``s`` is
 
     e_ks = mean(g_k[s : s + X]) - mean(g_k[: s]),
 

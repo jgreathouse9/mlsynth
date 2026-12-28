@@ -43,11 +43,12 @@ def _costs(res, arm, n_E, T):
 
 
 def test_the_price_report_holds_both_designs_costs():
+    """The two designs priced are those made on the first 70% of the periods, which ``refit_design=False`` returns."""
     df = _panel()
-    res = _fit(df, strata="region", compare_unstratified=True)
+    res = _fit(df, strata="region", compare_unstratified=True, refit_design=False)
     rep = res.strata_price["A"]
     assert isinstance(rep, StrataPriceReport) and rep.q == 2
-    plain = _fit(df)
+    plain = _fit(df, compute_power=True, refit_design=False)
     s_in, s_out = _costs(res, "A", 21, 30)
     u_in, u_out = _costs(plain, "A", 21, 30)
     assert rep.stratified_cost == pytest.approx(s_in, rel=1e-9)
@@ -91,7 +92,7 @@ def test_automatic_q_prices_the_q_it_selected():
     res = _fit(df, strata="region", compare_unstratified=True, max_supergeo_size=None)
     q = res.metadata["q_selected"]
     assert res.strata_price["A"].q == q
-    plain = _fit(df, max_supergeo_size=q)
+    plain = _fit(df, max_supergeo_size=q, compute_power=True, refit_design=False)
     assert res.strata_price["A"].unstratified_cost == pytest.approx(_costs(plain, "A", 21, 30)[0], rel=1e-9), \
         "the unstratified design was not made at the stratified design's Q"
 

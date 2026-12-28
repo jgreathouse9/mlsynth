@@ -221,12 +221,11 @@ def test_property_the_exact_default_costs_at_most_the_heuristic(seed, n, Q):
     df = pd.DataFrame([(names[i], t, float(Y[i, t]), "A") for i in range(n) for t in range(T)],
                       columns=["unit", "time", "sales", "arm"])
     res = _fit(df, max_supergeo_size=Q, compute_power=False)
-    n_E = int(round(0.7 * T))                       # the default estimation window (frac_E = 0.7)
-    Yw = Y[:, :n_E]
-    exact = _cost(Yw, names, [(list(map(str, p.treatment)), list(map(str, p.control)))
-                              for p in res.arm_designs["A"].pairs])
-    heur = fp_mod.fast_partition(np.arange(n), Yw, Q)
-    hcost = _cost(Yw, names, [([names[u] for u in g["side_a"]], [names[u] for u in g["side_b"]]) for g in heur])
+    # Nothing is judged, so the design reads every period.
+    exact = _cost(Y, names, [(list(map(str, p.treatment)), list(map(str, p.control)))
+                             for p in res.arm_designs["A"].pairs])
+    heur = fp_mod.fast_partition(np.arange(n), Y, Q)
+    hcost = _cost(Y, names, [([names[u] for u in g["side_a"]], [names[u] for u in g["side_b"]]) for g in heur])
     assert exact <= hcost * (1 + 1e-9) + 1e-9
 
 

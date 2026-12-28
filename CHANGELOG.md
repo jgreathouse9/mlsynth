@@ -184,6 +184,39 @@ now returns and the back-compat guarantee.
   reached is a property of the run a caller may need to act on.
 
 ### Changed
+- PANGEO returns a design made on the whole pre-period, and its augmented DiD
+  has no time trend by default. An experiment designed by an earlier version
+  must be analysed with `refit_design=False, att_trend=True`. The analysis run
+  (`post_col`) rebuilds the design from the pre-period rows, so under the new
+  defaults it would form other pairs than the ones that were treated, and
+  nothing in the data can reveal it. The two settings together restore every
+  number of the earlier version.
+  - `refit_design` (new, default `True`). The design was made on the first 70%
+    of the pre-period (`frac_E`) and judged on the rest, and that design was
+    the one returned. It is still made and judged so, and it still settles the
+    group size, the pair floor, the count left out under `exclude_pairs="cv"`,
+    `results.power` and the price of the strata. A second solve with those
+    choices, on every pre-period week, now makes the design returned. The first
+    is kept on `results.validation` (`ValidationDesign`), and the time-based
+    test takes its standard error from it, since the design returned has read
+    the weeks that noise is measured over. For the same reason the returned
+    pairs' `holdout_resid` and `ratio_resid` are empty and
+    `metadata["n_holdout"]` is 0; both are on `results.validation`. The
+    sign-flip test and its interval
+    come from the coins and are exact for either design. With nothing to judge
+    (a fixed size, `compute_power=False`, no `"cv"` count, no price of the
+    strata, no post period) one solve on every week is made. With `verbose` on,
+    a line opens each solve.
+  - `compute_pangeo_power` and `simulate_trimmed_power` warn
+    (`PangeoInSampleNoiseWarning`) when a design's pairs carry no residuals
+    from held-out weeks, since the minimum detectable effect is then too small.
+    Pass `results.held_out_designs` to them, not `results.arm_designs`.
+  - `att_trend` defaults to `False`. The estimator of Li and Van den Bulte
+    (2022), eq. (2.4), regresses the treated average on a constant and the
+    control average; the linear trend was PANGEO's addition. It stays as an
+    option for pairs that drift apart steadily. The default also moves
+    `results.power`, and through it the group size chosen with
+    `max_supergeo_size=None`.
 - PANGEO's parallelism R^2 divides by the average movement of a pair's two
   halves. The reported `parallelism_r2` (and `mean_parallelism_r2`) divided by
   the treated half's movement, so the same design reported a different number

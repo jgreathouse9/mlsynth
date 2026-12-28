@@ -12,7 +12,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import warnings
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -416,6 +416,9 @@ def _check_exclusion_scope(inputs, max_supergeo_size, mip_backend, borders, spen
                      ("max_pair_spend_gap", spend_gap is not None)):
         if on:
             raise MlsynthConfigError(f"exclude_pairs is not built with {name}.")
+    if isinstance(exclude_pairs, dict) and set(exclude_pairs) != set(inputs.arm_units):
+        raise MlsynthConfigError(f"exclude_pairs names the arms {sorted(map(str, exclude_pairs))}, not the panel's "
+                                 f"{sorted(map(str, inputs.arm_units))}.")
     if exclude_pairs == "cv" and exclusion_spend is None:
         raise MlsynthConfigError("exclude_pairs='cv' needs the spend (exclusion_spend, from spend_col).")
     if exclusion_spend is not None and np.shape(exclusion_spend) != inputs.Y.shape:
@@ -465,7 +468,7 @@ def _build_pair(
     cov: Optional[np.ndarray] = None, cov_scales: Optional[np.ndarray] = None,
     cov_names=None, unit_weights: Optional[np.ndarray] = None,
     e_idx: Optional[np.ndarray] = None, b_idx: Optional[np.ndarray] = None,
-    att_augment: bool = True, att_trend: bool = True,
+    att_augment: bool = True, att_trend: bool = False,
     first_half_treated: bool = True,
     points: Optional[np.ndarray] = None,
 ) -> SupergeoPair:
@@ -532,7 +535,7 @@ def run_pangeo(
     power_alpha: float = 0.05,
     power_post_periods: Optional[Sequence[int]] = None,
     att_augment: bool = True,
-    att_trend: bool = True,
+    att_trend: bool = False,
     q_selection: str = "mde_min",
     q_min_pairs: int = 1,
     q_pair_search: bool = False,
@@ -558,7 +561,7 @@ def run_pangeo(
     verbose: bool = False,
     borders: Optional[np.ndarray] = None,
     spend_gap: Optional[Tuple[np.ndarray, float]] = None,
-    exclude_pairs: Union[int, str] = 0,
+    exclude_pairs: Union[int, str, Dict[Any, int]] = 0,
     exclusion_method: str = "nested",
     max_excluded_share: float = 0.25,
     exclusion_spend: Optional[np.ndarray] = None,
@@ -696,11 +699,12 @@ def run_pangeo(
         gap (no design avoids it) and ``MlsynthEstimationError`` otherwise (the
         search did not find one that does); the automatic choice of Q skips a
         Q with no such design.
-    exclude_pairs : int or "cv"
+    exclude_pairs : int, "cv" or dict
         Pairs of each arm left out at design time (:func:`.pairs.solve_pairs`), or ``"cv"`` for the count of least
         held-out criterion (:func:`.pairs.holdout_criterion`, :func:`.pairs.choose_drop`) among the designs that
         drop 0 to :func:`.pairs.exclusion_cap` pairs. Pairs only (``max_supergeo_size=1``, ``mip_backend="auto"``),
-        on whole arms (no strata, ``borders`` or ``spend_gap``). 0 excludes none.
+        on whole arms (no strata, ``borders`` or ``spend_gap``). 0 excludes none. ``{arm: count}`` gives each arm its
+        own count, which is how the design on every week drops the counts the held-out weeks chose (:mod:`.refit`).
     exclusion_method : str
         ``"nested"`` or ``"optimal"`` (:mod:`.pairs`).
     max_excluded_share : float
@@ -804,6 +808,9 @@ def run_pangeo(
     if exclude_pairs != 0:
         _check_exclusion_scope(inputs, max_supergeo_size, mip_backend, borders, spend_gap, exclusion_spend,
                                exclude_pairs)
+    # The count by arm, under design_units' name for it (strata are refused, so an arm is designed whole).
+    left_out_of = {f"arm {arm!r}": exclude_pairs[arm] if isinstance(exclude_pairs, dict) else exclude_pairs
+                   for arm in inputs.arm_units}
     _check_pair_search(q_pair_search, inputs, max_supergeo_size, max_stratum_size)
     if max_supergeo_size is None:
         return _auto_select_q(
@@ -995,12 +1002,12 @@ def run_pangeo(
 
     def _excluding(idx, where):
         """The pairs of ``idx`` less the excluded ones: the count given, or the held-out criterion's choice."""
-        n = int(idx.size)
+        n, asked = int(idx.size), left_out_of[where]
         cap = exclusion_cap(n, cell_min_pairs, max_excluded_share)
-        if exclude_pairs != "cv" and exclude_pairs > cap:
+        if asked != "cv" and asked > cap:
             from ...exceptions import MlsynthConfigError
             raise MlsynthConfigError(
-                f"PANGEO: exclude_pairs={exclude_pairs} for {where}, past the cap of {cap} of its {n // 2} pairs "
+                f"PANGEO: exclude_pairs={asked} for {where}, past the cap of {cap} of its {n // 2} pairs "
                 f"(max_excluded_share={max_excluded_share}, min_pairs={cell_min_pairs}).")
         if closed_form:
             source = dict(candidates=None, totals=_closed_totals(idx))
@@ -1009,7 +1016,7 @@ def run_pangeo(
                 idx, Y[:, e_idx], max_supergeo_size, objective=objective, weights=weights, cov=cov,
                 cov_scales=cov_scales, cov_weights=cov_w, unit_weights=uw).candidates(), totals=None)
         curve = []
-        if exclude_pairs == "cv" or (exclusion_spend is not None and holdout):
+        if asked == "cv" or (exclusion_spend is not None and holdout):
             if not holdout:
                 raise MlsynthDataError(
                     f"PANGEO: exclude_pairs='cv' for {where} needs a held-out window, and the panel's {T0} periods "
@@ -1019,11 +1026,11 @@ def run_pangeo(
             y = Y[:, b_idx].sum(axis=1)
             sp = exclusion_spend[:, b_idx].sum(axis=1)
             curve = [holdout_criterion(chosen, y, sp) for chosen, _ in family]
-            k = choose_drop(curve) if exclude_pairs == "cv" else int(exclude_pairs)
+            k = choose_drop(curve) if asked == "cv" else int(asked)
             chosen, diag = family[k]
         else:
             chosen, diag = solve_pairs(source["candidates"], idx, totals=source["totals"],
-                                       min_pairs=cell_min_pairs, drop_pairs=int(exclude_pairs),
+                                       min_pairs=cell_min_pairs, drop_pairs=int(asked),
                                        method=exclusion_method)
         return chosen, dict(diag, exclusion_criterion=[float(c) for c in curve])
 
@@ -1608,7 +1615,7 @@ def _auto_select_q(
     power_alpha: float,
     power_post_periods: Optional[Sequence[int]],
     att_augment: bool = True,
-    att_trend: bool = True,
+    att_trend: bool = False,
     q_selection: str = "mde_min",
     q_min_pairs: int = 1,
     mip_backend: str = "auto",

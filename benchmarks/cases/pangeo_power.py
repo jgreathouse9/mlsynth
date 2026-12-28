@@ -92,11 +92,13 @@ def _weekly() -> pd.DataFrame:
 
 
 def _fit(df: pd.DataFrame, **extra):
-    """PANGEO pairs on ``df`` with the power analysis at the test window's length and the budget."""
+    """PANGEO pairs on ``df`` with the power analysis at the test window's length and the budget. ``refit_design=False``
+    returns the pairs the power analysis read: the case sets a prediction against those same pairs' spread."""
     from mlsynth import PANGEO
 
     cfg = dict(df=df, outcome="response", unitid="geo", time="week", arm="arm", max_supergeo_size=1,
-               compute_power=True, power_post_periods=[X], power_budget=BUDGET, display_graphs=False)
+               compute_power=True, power_post_periods=[X], power_budget=BUDGET, display_graphs=False,
+               refit_design=False)
     cfg.update(extra)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

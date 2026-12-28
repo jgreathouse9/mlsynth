@@ -412,7 +412,7 @@ def _tm_residuals(path: Optional[str]) -> np.ndarray:  # pragma: no cover - the 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         res = PANGEO(dict(df=w, outcome="response", unitid="geo", time="week", arm="arm", max_supergeo_size=1,
-                          compute_power=True, display_graphs=False)).fit()
+                          compute_power=True, display_graphs=False, refit_design=False)).fit()
     pairs = [p for design in res.arm_designs.values() for p in design.pairs]
     return np.vstack([np.asarray(p.ratio_resid, dtype=float) for p in pairs])
 

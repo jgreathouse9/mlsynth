@@ -134,7 +134,7 @@ def panel_start(job):
             warnings.simplefilter("ignore")
             res = PANGEO({"df": df, "outcome": "y", "unitid": "unit", "time": "time", "arm": "arm",
                           "max_supergeo_size": 1, "display_graphs": False, "power_post_periods": [X],
-                          "frac_E": FRAC_E}).fit()
+                          "frac_E": FRAC_E, "refit_design": False}).fit()
         pairs = [p for d in res.arm_designs.values() for p in d.pairs]
         row = {u: i for i, u in enumerate(sorted(df["unit"].unique()))}
         gap = np.array([Z[row[p.treatment[0]]] - Z[row[p.control[0]]] for p in pairs])

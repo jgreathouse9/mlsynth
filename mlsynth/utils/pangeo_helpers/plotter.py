@@ -34,7 +34,7 @@ def plot_pangeo(
     if n == 0:
         return
     augment = bool(results.metadata.get("att_augment", True))
-    trend = bool(results.metadata.get("att_trend", True))
+    trend = bool(results.metadata.get("att_trend", False))
     effects = results.effects
 
     fig, axes = plt.subplots(1, n, figsize=(min(5 * n, 15), 4), squeeze=False)

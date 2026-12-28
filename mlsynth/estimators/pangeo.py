@@ -39,6 +39,7 @@ from ..exceptions import (
     MlsynthDataError,
     MlsynthEstimationError,
 )
+from ..utils.pangeo_helpers import refit
 from ..utils.pangeo_helpers.border import border_weights, compute_border_share, kept_apart
 from ..utils.pangeo_helpers.covariate_effects import adjust_for_covariates
 from ..utils.pangeo_helpers.effects import (
@@ -96,6 +97,7 @@ class PANGEO:
         self.mip_abs_gap: float = config.mip_abs_gap
         self.recency_decay: float = config.recency_decay
         self.frac_E: float = config.frac_E
+        self.refit_design: bool = config.refit_design
         self.covariates = config.covariates
         self.covariate_weights = config.covariate_weights
         self.standardize_covariates: bool = config.standardize_covariates
@@ -110,6 +112,10 @@ class PANGEO:
 
     def fit(self) -> PangeoResults:
         """Design the parallel supergeo pairs and return :class:`PangeoResults`.
+
+        The held-out weeks choose the group size and give the minimum
+        detectable effect; the design returned is then made on every
+        pre-period week, unless ``refit_design`` is off.
 
         With a ``post_col``, the design is built on the pre rows only (so it
         is identical to the design-only result) and the realized DiD ATT on
@@ -161,16 +167,15 @@ class PANGEO:
                 if self.config.separate_halves:
                     borders = kept_apart(W, self.config.separate_threshold)
             if self.config.supergeos_per_group == 3:       # the config refuses every option this path does not read
-                results = run_triplets(
-                    inputs, max_supergeo_size=self.max_supergeo_size, min_pairs=self.min_pairs,
+                solve, options = run_triplets, dict(
+                    max_supergeo_size=self.max_supergeo_size, min_pairs=self.min_pairs,
                     objective=self.objective, recency_decay=self.recency_decay, frac_E=self.frac_E,
                     compute_power=self.compute_power, power_target=self.power_target, power_alpha=self.power_alpha,
                     power_post_periods=self.power_post_periods, att_augment=self.att_augment,
                     att_trend=self.att_trend, assignment_seed=self.config.assignment_seed,
                     verbose=self.config.verbose)
             else:
-                results = run_pangeo(
-                    inputs=inputs,
+                solve, options = run_pangeo, dict(
                     max_supergeo_size=self.max_supergeo_size,
                     min_pairs=self.min_pairs,
                     fast_candidates=self.fast_candidates,
@@ -215,6 +220,10 @@ class PANGEO:
                     max_excluded_share=self.config.max_excluded_share,
                     exclusion_spend=exclusion_spend,
                 )
+            # The held-out weeks make the choices and measure the noise; the design returned is then made on every
+            # pre-period week (utils/pangeo_helpers/refit.py).
+            results = refit.design(solve, inputs, options, refit=self.refit_design,
+                                   for_the_test=post_df is not None and not post_df.empty)
             if self.config.adjacency is not None:
                 results = results.model_copy(update={
                     "border_share": compute_border_share(results, inputs.unit_names, self.config.adjacency)})
@@ -224,7 +233,7 @@ class PANGEO:
             if self.config.power_simulations:
                 uw = inputs.weights
                 results = results.model_copy(update={"power": simulate_trimmed_power(
-                    results.power, results.arm_designs, draws=self.config.power_simulations,
+                    results.power, results.held_out_designs, draws=self.config.power_simulations,
                     unit_weights=None if uw is None else dict(zip(inputs.unit_names, map(float, uw))),
                     trim_rate=self.config.trim_rate, max_trim_rate=self.config.max_trim_rate,
                     rule=self.config.trim_rule)})

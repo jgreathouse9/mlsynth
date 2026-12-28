@@ -107,7 +107,7 @@ for seed in range(SEEDS):
     ref = None
     for name, kw in DESIGNS:
         cfg = dict(df=df, outcome="sales", arm="arm", unitid="store", time="week", max_supergeo_size=Q,
-                   compute_power=False, display_graphs=False, **kw)
+                   compute_power=False, display_graphs=False, refit_design=False, **kw)
         t0 = time.perf_counter()
         res = PANGEO(cfg).fit()
         sec = time.perf_counter() - t0

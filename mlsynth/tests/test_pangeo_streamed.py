@@ -519,7 +519,7 @@ def _arm_window(n):
     from mlsynth.utils.pangeo_helpers import prepare_pangeo_inputs
     df = make_seasonal_sales_panel(units_per_arm=n, arms=("A",), T=24, seed=0)
     inp = prepare_pangeo_inputs(df=df, **BASE)
-    e = pipeline._windows(inp.Y.shape[1], 0.7)[0]
+    e = pipeline._windows(inp.Y.shape[1], 1.0)[0]             # nothing is judged, so the design reads every week
     return (inp.Y[:, e][np.asarray(inp.arm_units["A"])],)
 
 

@@ -16,6 +16,8 @@ Module layout:
   LP bound, and the groups it cannot exclude handed to the MIP.
 * :mod:`.setup` -- historical-panel ingestion + per-arm pools.
 * :mod:`.pipeline` -- :func:`run_pangeo` dispatcher.
+* :mod:`.refit` -- the design judged on held-out weeks, then the one returned,
+  made on every pre-period week.
 * :mod:`.time_based` -- the MDE and test read from held-out weeks, not coins.
 * :mod:`.simulation` -- seasonal factor-model sales generator.
 * :mod:`.structures` -- :class:`PangeoResults`, :class:`ArmDesign`,
@@ -46,7 +48,7 @@ from .power import (
 )
 from .setup import PangeoInputs, build_post_matrix, prepare_pangeo_inputs
 from .simulation import make_seasonal_sales_panel
-from .structures import ArmDesign, PangeoResults, SupergeoPair
+from .structures import ArmDesign, PangeoResults, SupergeoPair, ValidationDesign
 from .time_based import TimeBasedInference, TimeBasedMDE
 from .trimmed_power import simulate_trimmed_power
 
@@ -63,6 +65,7 @@ __all__ = [
     "TimeBasedInference",
     "TimeBasedMDE",
     "TrimmedMatchPower",
+    "ValidationDesign",
     "build_post_matrix",
     "adid_counterfactual",
     "compute_pangeo_effects",

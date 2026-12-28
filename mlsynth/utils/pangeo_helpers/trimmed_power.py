@@ -82,6 +82,7 @@ from .power import (
     _pair_weight,
     _spend_share,
     _trimmed_with_budget,
+    warn_if_in_sample,
 )
 from .trimmed_match import fit_trimmed_match, fit_trimmed_match_batch
 
@@ -254,7 +255,7 @@ def simulate_trimmed_power(
     power : PangeoPower
         The closed-form analysis of ``arm_designs`` (:func:`.power.compute_pangeo_power`).
     arm_designs : mapping
-        ``{arm_label: ArmDesign}``, the design ``power`` was computed from.
+        ``{arm_label: ArmDesign}``, the design ``power`` was computed from: a result's ``held_out_designs``.
     draws : int
         Coin patterns per window, at most; every pattern once when there are no more.
     unit_weights : mapping, optional
@@ -277,6 +278,7 @@ def simulate_trimmed_power(
     _check_settings(draws, seed, trim_rate, max_trim_rate, rule)
     if set(arm_designs) != set(power.arms):
         raise MlsynthDataError("PANGEO power: the design's arms are not the power analysis's.")
+    warn_if_in_sample([p for d in arm_designs.values() for p in d.pairs], ("ratio_resid",))
     fit = dict(level=1.0 - power.alpha, trim_rate=trim_rate, max_trim_rate=max_trim_rate, rule=rule)
     kw = dict(draws=int(draws), seed=int(seed), power=power.power_target, unit_weights=unit_weights, fit=fit)
     horizons = [pt.post_periods for pt in power.program.points]

@@ -271,9 +271,12 @@ The parallelism objective
 The pre-treatment window is split into an estimation window
 :math:`\mathcal E` (the first :math:`\lfloor \kappa T_0\rfloor` periods,
 :math:`\kappa=` ``frac_E``, default :math:`0.7`) and a held-out blank
-window :math:`\mathcal B=\{1,\dots,T_0\}\setminus\mathcal E`. A pair is
-scored by the variance of its *level-removed* gap over the estimation
-window,
+window :math:`\mathcal B=\{1,\dots,T_0\}\setminus\mathcal E`. The design is
+made twice: first on :math:`\mathcal E`, to be judged on :math:`\mathcal B`,
+and then, with the choices that judgement settles, on the whole pre-period;
+the second is the design returned (*The design returned*, below). A pair is
+scored by the variance of its *level-removed* gap over the window
+:math:`\mathcal E` the design reads,
 
 .. math::
    :label: score
@@ -724,7 +727,8 @@ optimal design costs no more. The merged stratum is then designed like any
 other, so the design equals the one obtained by naming the merged strata
 directly. Its label is the tuple of the strata it took in, and
 ``results.merged_strata`` lists every merge. The merge reads only the
-estimation window, so the blank window's residuals stay out of sample.
+estimation window, so the blank window's residuals stay out of sample, and
+the design returned is made inside the same merged strata.
 
 Automatic selection of :math:`Q` ranges over the values the smallest stratum
 supports, after any merge. Each pair reports its stratum (``pair.stratum``) and
@@ -736,8 +740,9 @@ each arm is also designed across all its geos, at the same :math:`Q` and with
 every other setting the same, and ``results.strata_price`` reports both
 designs' cost on the estimation window and on the held-out window, their pair
 counts, their mean program minimum detectable effects when power is computed,
-and the gap the unstratified design's search certified. The design returned
-is the stratified one. When both searches prove their optima, the
+and the gap the unstratified design's search certified. Both are designs made
+on the estimation window, so that the held-out window is out of sample for
+each. The design returned is the stratified one. When both searches prove their optima, the
 unstratified design never costs more in sample, since it solves the same
 problem with more admissible pairs; a search stopped at a certified gap can
 return more. On the held-out window either design can be the lower, and the
@@ -1633,7 +1638,8 @@ refuses the other combinations.
   ``spend_col``. The in-sample cost falls with every pair dropped, so it
   cannot choose the count. ``ArmDesign.exclusion_criterion`` holds the score
   of every count from none to the cap, and is filled for a fixed count too
-  when spend is given.
+  when spend is given. The design returned leaves out that many pairs of its
+  own, formed on the whole pre-period.
 * The count is capped at ``max_excluded_share`` of the arm's pairs (0.25 by
   default, rounded down) and at the number that leaves ``min_pairs``; a fixed
   count past the cap raises.
@@ -1662,8 +1668,8 @@ tracked by the parallelism :math:`R^2` (which is scale-free and rises with
 Consequently, if ``max_supergeo_size`` is left unset, PANGEO selects
 :math:`Q` automatically: it solves :eq:`mip` for every feasible
 :math:`Q\in\{1,\dots,\min(\lceil N/2\rceil, 6)\}`, with :math:`N` the
-smallest arm's size, and returns the design with the smallest mean program
-MDE. A :math:`Q` that leaves the program too few pairs for the reported test to
+smallest arm's size, and chooses the :math:`Q` whose design has the smallest
+mean program MDE. A :math:`Q` that leaves the program too few pairs for the reported test to
 reject (five or fewer at :math:`\alpha = 0.05`; see the power section) has an
 infinite MDE, and is chosen only when every :math:`Q` does. The sweep stops below the first :math:`Q` at which the largest arm has
 more admissible pairs than the exact search can score (``columns.MAX_COLUMNS``),
@@ -1829,6 +1835,99 @@ cannot), and the proven gap and dual bound. When no exact cover exists the
 raised error names the structural obstruction (units that appear in no
 admissible pair, or an odd-arm/even-pair parity clash) and whether the solve
 was repeated, not a generic failure.
+
+The design returned
+^^^^^^^^^^^^^^^^^^^
+
+The held-out window :math:`\mathcal B` settles three things: the size
+:math:`Q`, the number of pairs left out under ``exclude_pairs="cv"``, and the
+noise behind the power analysis and the time-based test. Each needs weeks that
+the design being judged never read, which is why the first design is made on
+the first 70% of the pre-period alone. The design an experiment runs on has no
+such need. Weeks kept from it are weeks of evidence on which geos move
+together, left unused.
+
+So :meth:`mlsynth.PANGEO.fit` makes the design twice. The first is made on
+:math:`\mathcal E` and judged on :math:`\mathcal B`. The second is made on all
+:math:`T_0` pre-period weeks, at the size, the least number of pairs and the
+number of pairs left out that the first settled. The second is returned: its
+pairs are in ``results.arm_designs`` and its coins in ``results.assignment``.
+This is the order in which any model is chosen on held-out data and then
+fitted on all of it. What carries over is the size, not the groups: 44 geos can
+be paired in about :math:`6\times10^{26}` ways, many of them close to the best,
+and more weeks can move the choice among them. Both designs are fixed before
+the coins are tossed, so the sign-flip test keeps its size.
+
+The first design stays on the result as ``results.validation``
+(:class:`~mlsynth.utils.pangeo_helpers.structures.ValidationDesign`): its pairs
+per arm, its size, its two windows and its solver reports. The power analysis,
+the price of the strata and the time-based noise describe that design, not the
+one returned. With ``power_budget`` this includes the treated geos the money is
+spread over. ``results.held_out_designs`` gives those pairs whichever way the
+fit was run.
+
+The returned design held no week out, so its ``metadata["n_holdout"]`` is 0 and
+its pairs carry no held-out residuals. A power analysis computed from
+``results.arm_designs`` by hand has only weeks the design was matched on to
+measure the noise over, and its minimum detectable effect comes out too small:
+0.24 to 0.39 of the reported one on twelve simulated panels of 52 geos and 60
+weeks (:math:`Q=2`, a four-week test). ``compute_pangeo_power`` and
+``simulate_trimmed_power`` warn then (``PangeoInSampleNoiseWarning``). The
+design to give them is ``results.held_out_designs``.
+
+One solve serves when there is nothing to judge: a fixed
+``max_supergeo_size``, ``compute_power=False``, no ``"cv"`` count, no price of
+the strata and no post periods. The design is then made once, on every
+pre-period week, and is the same design with the same coins as the fit that
+judges one first. One solve serves too when the pre-period is too short to hold
+two weeks out.
+
+The gain, in the study described under *The optional time trend* below: root
+mean square error with the design made on every week over that with the design
+made on the first 70%.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 25 25
+
+   * - Panels
+     - No trend (the default)
+     - With ``att_trend``
+   * - Shared factors, independent from week to week
+     - 1.02 (0.95 to 1.10)
+     - 0.99 (0.92 to 1.05)
+   * - ... and a yearly season
+     - 1.05 (0.97 to 1.14)
+     - 0.99 (0.92 to 1.07)
+   * - Shared factors that wander
+     - 0.87 (0.73 to 1.02)
+     - 1.01 (0.92 to 1.11)
+   * - ... and seasons, and a straight-line trend of each geo's own
+     - 0.59 (0.52 to 0.66)
+     - 0.89 (0.80 to 0.99)
+   * - Walmart stores
+     - 0.84 (0.76 to 0.92)
+     - 1.01 (0.93 to 1.11)
+
+In parentheses, a 95% interval over 400 panels. The stores' panels share stores
+and weeks, so their intervals are too narrow. More weeks pay where the
+evidence on which geos move together keeps accumulating: with wandering factors
+and trends, and on the stores. Where the weeks are independent draws around
+fixed loadings, the first 70% had settled the pairs already. With the trend
+fitted the gain is smaller, since the line removes after the fact part of what
+the better pairs would have avoided.
+
+The reported MDE is the first design's. In the same study the standard error
+behind it was between 0.93 and 1.52 times the error the returned design's
+estimate then had: 7% too small on the stores, 8% too large on the first row
+and on the third, 35% on the fourth and 52% on the second, where the season
+fills the residuals.
+
+``refit_design=False`` returns the first design, as PANGEO did before this
+option. An experiment designed by an earlier version of mlsynth must be
+analysed with ``refit_design=False`` and ``att_trend=True``: the analysis run
+rebuilds the design from the pre-period rows, and under the present defaults it
+would form other pairs than the ones that were treated.
 
 Groups of three: treating a third of the supergeos
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2269,7 +2368,11 @@ Power and the minimum detectable effect
 
 Because power and the design objective are governed by the same supergeo
 gap residual, :meth:`mlsynth.PANGEO.fit` returns a power analysis
-(``results.power``). For pair :math:`p` the per-period noise is estimated
+(``results.power``). It reads the pairs of the design made on
+:math:`\mathcal E` and judged on :math:`\mathcal B`
+(``results.validation``), since the design returned has read every
+pre-period week and has none left to be judged on (*The design returned*,
+above). For pair :math:`p` the per-period noise is estimated
 honestly on the held-out blank window :math:`\mathcal B` (out of sample
 with respect to the optimisation) as the residual of the *same counterfactual
 model used at evaluation* (:eq:`adid`) --- fit on the estimation window
@@ -2577,7 +2680,13 @@ pairs that carry the variance (the Welch-Satterthwaite approximation).
 After the experiment, ``results.effects.time_based`` compares the pairs'
 weighted contrast, the same one ``results.effects.randomization`` reports, with
 the same standard error on the same degrees of freedom, and gives a p-value and
-an interval per level.
+an interval per level. The contrast is that of the pairs in the experiment, and
+the standard error that of the pairs in ``results.validation``, whose design
+never read the held-out weeks. The pairs in the experiment were chosen to move
+together over those weeks too, so their own gaps there understate how far they
+will drift. On simulated panels with wandering factors, a test that took its
+noise from them rejected a true hypothesis of no effect 16.3% of the time at a
+nominal 5%, against 7.5% for the test as built (``refit.py``, below).
 
 *Assumption (time-based results only).* Without the treatment, the gaps during
 the experiment would have moved about as much as they did over the held-out
@@ -2632,7 +2741,7 @@ Reading it:
 - The automatic choice of :math:`Q` and ``exclude_pairs="cv"`` read the
   held-out window to choose among designs, so the noise measured there is the
   chosen design's and can be flattered. A fixed ``max_supergeo_size`` without
-  ``"cv"`` keeps the window unread.
+  ``"cv"`` keeps the window unread by the design that is judged on it.
 
 .. code-block:: python
 
@@ -3234,7 +3343,8 @@ The estimator
 
 Once the experiment has run, pass a ``post_col`` (a :math:`0/1` indicator of
 post-treatment periods, as in LEXSCM). The design is rebuilt on the pre rows
-alone --- so it is identical to the design-only result --- and
+alone --- so it is identical to the design-only result under the same settings
+and version (*The design returned*, above) --- and
 ``results.effects`` carries the realised ATT at the arm and program
 levels using the Augmented Difference-in-Differences estimator of Li &
 Van den Bulte (2022). Both the pre and the post rows are read through
@@ -3251,14 +3361,13 @@ counterfactual is the pre-period least-squares projection
 .. math::
    :label: adid
 
-   y^{T}_t = \delta_1 + \delta_2\,y^{C}_t + \gamma\,t + e_t,
+   y^{T}_t = \delta_1 + \delta_2\,y^{C}_t + e_t,
    \qquad t = 1,\dots,T_0 .
 
-This *augments* plain DiD in two ways: the control scale :math:`\delta_2` is
-estimated, not fixed at :math:`1`, and a linear time trend
-:math:`\gamma t` is included (``att_augment`` and ``att_trend``, both default
-``True``). With regressor :math:`\mathbf{x}_t=(1,\,y^{C}_t,\,t)^{\top}` and OLS
-estimate :math:`\widehat{\boldsymbol{\delta}}`, the per-period effect and the ATT are
+This is their equation (2.4), p. 3. It *augments* plain DiD in one way: the
+control scale :math:`\delta_2` is estimated, not fixed at :math:`1`
+(``att_augment``, default ``True``). With regressor
+:math:`\mathbf{x}_t=(1,\,y^{C}_t)^{\top}` and OLS estimate :math:`\widehat{\boldsymbol{\delta}}`, the per-period effect and the ATT are
 
 .. math::
 
@@ -3278,6 +3387,85 @@ pre-treatment baseline:
    \bar y^{0}_{\mathrm{post}}
      \coloneqq \frac{1}{T_{\mathrm{post}}}\sum_{t=T_0+1}^{T} \mathbf{x}_t^{\top}\widehat{\boldsymbol{\delta}}
      = \frac{1}{T_{\mathrm{post}}}\sum_{t=T_0+1}^{T}\big(y^{T}_t-\widehat u_t\big).
+
+The optional time trend
+^^^^^^^^^^^^^^^^^^^^^^^
+
+``att_trend=True`` adds a straight line in time to :eq:`adid`,
+
+.. math::
+
+   y^{T}_t = \delta_1 + \delta_2\,y^{C}_t + \gamma\,t + e_t .
+
+The line is PANGEO's own addition and was its default until this version. Li &
+Van den Bulte's estimator has none, and their argument is that it needs none:
+the trends the two supergeos share, straight or curved, already move
+:math:`y^{C}_t`, so regressing on it removes them. What a line can remove
+besides is a steady drift of one supergeo away from the other. What it costs is
+precision, since the line is fitted before the experiment and extended past it.
+With independent errors of variance :math:`\sigma^2`, plain DiD's estimate has
+variance :math:`\sigma^2(1/T_0+1/T_{\mathrm{post}})`, and fitting a line adds
+
+.. math::
+
+   \sigma^2\,\frac{3\,(T_0+T_{\mathrm{post}})^2}{T_0\,(T_0^2-1)} ,
+
+the square of the distance between the middles of the two windows over the sum
+of squares of the pre-period weeks about theirs. With a year of weekly history
+and an eight-week test the standard error grows by 24%; with four years, by 6%.
+
+Which side wins is a property of the data, and the study
+``benchmarks/studies/supergeo/refit.py`` shows both
+(`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/studies/supergeo/refit.py>`__).
+Nothing is treated in it, so an estimate's distance from zero is its error. The
+panels are simulated, 24 geos over 52 weeks, and one thing is added at a time;
+the last row draws 24 of 44 stores from ``basedata/walmart_weekly_sales.csv``,
+with 104 weeks of log sales. The test lasts eight weeks, supergeos hold at most
+two geos, and each error is over that of the defaults (no trend, a design made
+on every week), so a number below 1 beats them. The last column is PANGEO as it
+was: the trend, and the design made on the first 70% of the weeks.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 20 20 20
+
+   * - Panels
+     - ``att_trend=True``
+     - Smaller MDE's choice
+     - The earlier defaults
+   * - Shared factors, independent from week to week
+     - 1.22 (1.15 to 1.28)
+     - 1.02 (1.00 to 1.05)
+     - 1.23
+   * - ... and a yearly season
+     - 1.90 (1.79 to 2.02)
+     - 1.07 (1.03 to 1.12)
+     - 1.91
+   * - Shared factors that wander
+     - 0.90 (0.83 to 0.99)
+     - 0.92 (0.85 to 0.99)
+     - 0.89
+   * - ... and seasons, and a straight-line trend of each geo's own
+     - 0.83 (0.78 to 0.89)
+     - 0.95 (0.92 to 0.98)
+     - 0.94
+   * - Walmart stores
+     - 0.86 (0.82 to 0.90)
+     - 0.88 (0.85 to 0.91)
+     - 0.85
+
+Fitting the line raises the error by 22% where nothing drifts, and nearly
+doubles it where the pre-period holds a season, part of which the line mistakes
+for drift. It lowers the error by 10% to 17% where supergeos drift apart, the
+stores among them, and there the earlier defaults had the smaller error too: on
+the stores the present ones raise it by 18%. So the choice should be made on
+the panel at hand, before the experiment: fit the design under both settings
+and keep the one with the smaller MDE in ``results.power``. Its noise is the held-out
+residual of the same regression, so the smaller MDE is the setting that
+predicted this panel's held-out weeks better. That rule is the table's third
+column. It came within 7% of the better setting in four rows and within 14% in
+the other. The choice reads no post period, so the sign-flip test stays exact
+under it.
 
 Inference
 ^^^^^^^^^
@@ -3701,8 +3889,8 @@ shared weather from both aggregates, and :eq:`covadjusted` leaves it for
 :math:`\delta_2` to match.
 
 Each regressor costs one pre-period degree of freedom. A mean that the
-constant, the trend and the regressors before it reproduce over the pre-period
-(a covariate supplied as its distance from the all-market mean; a mean that is
+constant, the regressors before it and, with ``att_trend``, the trend reproduce
+over the pre-period (a covariate supplied as its distance from the all-market mean; a mean that is
 a straight line beside ``att_trend``) is left out and named in
 ``dropped_regressors``, and the fit raises ``MlsynthEstimationError`` when the
 pre-period has fewer periods than the regression has coefficients. The outputs
@@ -3735,7 +3923,7 @@ days above a base temperature for instance, built as a column before the fit.
    adj = res.effects.covariate_adjustment
    adj.beta                 # slope per covariate, in outcome units per unit of it
    adj.mean_regressors      # all-market means that joined the regression
-   adj.dropped_regressors   # means the constant, trend and earlier ones reproduce
+   adj.dropped_regressors   # means the other regressors already reproduce
    adj.post_outside_range   # share of post market-periods outside the pre range
    adj.mean_adjustment      # per level: unadjusted contrast minus adjusted
 
@@ -3754,25 +3942,26 @@ admit trend and unit-root (integrated) common factors :math:`\boldsymbol{\lambda
 --- the regimes under which naive i.i.d. standard errors collapse. The
 mechanism is the augmentation: regressing the treated aggregate on a
 *scaled* control is a cointegrating regression, and a single
-:math:`\delta_2` cancels a shared integrated factor in :eq:`gapdecomp`,
-while :math:`\gamma t` absorbs deterministic drift. The validity condition
+:math:`\delta_2` cancels a shared integrated factor in :eq:`gapdecomp`. A
+drift of one supergeo's own is not shared, and only ``att_trend`` takes out its
+straight-line part. The validity condition
 reduces to a single requirement --- that the regression residual
-:math:`e_t` be (weakly dependent) stationary --- which the augmentation and
-trend deliver. The design's parallelism is retained throughout; it minimises
+:math:`e_t` be (weakly dependent) stationary. The design's parallelism is retained throughout; it minimises
 the residual variance, which by :eq:`adidvar` directly tightens the standard
 error --- and, because the power analysis reads the *same* held-out residual,
 the planning MDE as well.
 
-Plain DiD as an option. Setting ``att_augment=False`` (and optionally
-``att_trend=False``) recovers Li & Van den Bulte's ordinary
-difference-in-differences --- ``y^{T}_t - y^{C}_t = \delta_1 [+ \gamma t] +
-e_t`` with the control coefficient fixed at one --- and the power analysis
+Plain DiD as an option. Setting ``att_augment=False`` recovers Li & Van den
+Bulte's ordinary difference-in-differences ---
+:math:`y^{T}_t - y^{C}_t = \delta_1 + e_t`, with the control coefficient fixed
+at one --- and the power analysis
 follows suit, so the two stages stay coherent. A head-to-head Monte-Carlo
-comparison (R\ :sup:`2` design + plain DiD versus the augmented defaults)
+comparison (R\ :sup:`2` design + plain DiD versus augmented DiD with a time
+trend, the defaults at the time)
 found augmented DiD both more precise (lower realised MDE) and
 better-covering across the stationary, trend-plus-seasonal and
 integrated-factor regimes, because plain DiD has no mechanism to absorb a
-control-scale mismatch or a trend and leaves that structure in its residual.
+control-scale mismatch and leaves that structure in its residual.
 The augmented estimator is therefore the default; plain DiD remains available
 for settings where its textbook simplicity is preferred.
 
@@ -3802,8 +3991,10 @@ how the treated halves' spend varies with the coins (*Spend balance* above).
 Validity envelope (smoke tests)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-A Monte-Carlo study over the bundled simulator confirms that validity hinges
-on residual stationarity, not on the interval recipe. The simulator can
+A Monte-Carlo study over the bundled simulator, run with ``att_trend=True`` and
+``refit_design=False``, shows that the validity of the prediction-variance
+interval hinges on residual stationarity, not on the interval recipe. The
+simulator can
 place the unobserved factor on an i.i.d., AR(1) or random-walk process
 (``factor``) and toggle the seasonal amplitude (``season_amp``) and per-geo
 trend (``trend_sd``):
@@ -3832,7 +4023,10 @@ regressor recover most of the coverage lost to a deterministic trend and
 seasonality; and the adversarial random-walk-plus-seasonality gap, where two
 integrated factors and amplitude-heterogeneous seasonality exceed what a
 single :math:`\delta_2` can cointegrate, marks the honest assumption
-boundary. In practice the fitted :math:`\widehat\delta_2` (reported as
+boundary. The interval PANGEO reports (``AttEstimate.ci_lower``,
+``ci_upper``) comes from the coins and has its size in every row: the sign-flip
+test rejected 4.5% to 5.8% of the time in the five rows of the study in *The
+optional time trend*. In practice the fitted :math:`\widehat\delta_2` (reported as
 ``AttEstimate.scale``) and the residual diagnose whether the assumption
 holds; if a single scale cannot flatten the gap, add covariate or seasonal
 regressors before trusting the interval.
@@ -3853,7 +4047,7 @@ live in ``mlsynth/tests/test_pangeo.py`` (``TestADIDInference``).
        "df": df, "outcome": "sales", "arm": "arm",
        "unitid": "unit", "time": "time", "post_col": "post_col",
        "max_supergeo_size": 3,
-       "att_augment": True, "att_trend": True,   # Augmented DiD (defaults)
+       "att_augment": True, "att_trend": False,  # Augmented DiD (defaults)
    }).fit()
 
    print(res.effects.summary())           # program + per-arm ATT, SE, CI, p

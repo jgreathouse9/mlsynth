@@ -20,13 +20,13 @@ from mlsynth.utils.pangeo_helpers.power import compute_pangeo_power
 
 
 @functools.lru_cache(maxsize=None)
-def _fit(weighted: bool = True, Q: int = 2):
+def _fit(weighted: bool = True, Q: int = 2, refit: bool = True):
     df = make_seasonal_sales_panel(units_per_arm=9, arms=("A",), T=60, seed=0)
     units = sorted(df["unit"].unique())
     w = dict(zip(units, np.random.default_rng(3).lognormal(0.0, 1.5, len(units))))   # spread over ~2 decades
     df = df.assign(w=df["unit"].map(w))
     cfg = dict(df=df, outcome="sales", arm="arm", unitid="unit", time="time", max_supergeo_size=Q,
-               display_graphs=False, compute_power=False)
+               display_graphs=False, compute_power=False, refit_design=refit)
     if weighted:
         cfg["weight_col"] = "w"
     return PANGEO(cfg).fit(), df
@@ -102,7 +102,7 @@ def test_the_power_does_not_depend_on_the_coins(flips):
 
 
 def test_the_power_and_the_effects_weight_alike():
-    res, df = _fit()
+    res, df = _fit(refit=False)               # the weights of one design, which the effects read and power judges
     recs, inp, pos = _records(res, df, [False] * 99)
     pop = df.groupby("unit")["w"].mean().to_dict()
     pw = compute_pangeo_power(res.arm_designs, unit_weights=pop)

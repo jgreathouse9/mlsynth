@@ -89,9 +89,10 @@ Four designs are scored on each window.
    colab's choice, the candidate of least cost-adjusted RMSE, keeps 41 to 84 of
    the 87 pairs and 31% to 97% of the spend.
 2. TMD, full. The same run's full pairing, 87 pairs.
-3. PANGEO pairs. :class:`mlsynth.PANGEO` at its defaults on the weekly sums of
-   the weeks before the cut-off, with ``max_supergeo_size=1``: 87 pairs. Its
-   estimation window is the first 70% of those weeks, and its objective
+3. PANGEO pairs. :class:`mlsynth.PANGEO` on the weekly sums of the weeks before
+   the cut-off, with ``max_supergeo_size=1`` and ``refit_design=False``, which
+   returns the design made on the estimation window: 87 pairs. The estimation
+   window is the first 70% of those weeks, and its objective
    (``ss_res``, the default) scores a pair by the sum of squares of the
    difference between the two geos' paths over that window, each geo's mean
    removed first.

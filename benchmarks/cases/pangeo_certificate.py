@@ -97,7 +97,8 @@ def _paths(n: int) -> np.ndarray:
 
 
 def _fit(n: int, Q: int, early: bool = False):
-    """PANGEO on the first n cities at Q, at its defaults or stopped early (``_EARLY``)."""
+    """PANGEO on the first n cities at Q, at its defaults or stopped early (``_EARLY``). ``refit_design=False`` returns
+    the design made on the case's 63 days."""
     key = ("fit", n, Q, early)
     if key not in _cache:
         from mlsynth import PANGEO
@@ -106,7 +107,7 @@ def _fit(n: int, Q: int, early: bool = False):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")   # the early stop warns that its gap is certified, not proved
             res = PANGEO(dict(df=d, outcome="Y", arm="arm", unitid="location", time="date",
-                              max_supergeo_size=Q, compute_power=False, display_graphs=False,
+                              max_supergeo_size=Q, compute_power=False, display_graphs=False, refit_design=False,
                               **(_EARLY if early else {}))).fit()
         if res.metadata["n_estimation"] != _N_ESTIMATION:  # pragma: no cover - defensive
             raise RuntimeError("PANGEO's estimation window is not the case's")
