@@ -45859,8 +45859,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "the-sweep-is-dropped"
-  find = "            if k.startswith(\"q_\") or k in ("
-  replace = "            if k in ("
+  find = "if k.startswith(\"q_\") or k in ("
+  replace = "if k in ("
   models = "the record of the sizes tried left off the result"
 
   [[target.mutant]]
