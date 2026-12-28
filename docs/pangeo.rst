@@ -805,8 +805,9 @@ the score-minimising split, and a fair coin, drawn independently in each pair
 after the pairs are chosen, decides which half is treated, as in the
 supergeo design of Chen et al. (2023, section 2, p. 7). The coins come from ``assignment_seed`` (default 0): the pairs do
 not depend on it, and the same seed on the same pre-period panel labels the
-pairs the same way, so a run with ``post_col`` after the experiment reads the
-assignment the experiment ran. Each pair's coin is on
+pairs the same way. A panel with more weeks is another panel, so the analysis
+of an experiment reads the design that was launched and does not make it again
+(*The launched design*, below). Each pair's coin is on
 ``SupergeoPair.first_half_treated`` (whether the half holding the pair's first
 unit is treated) and the seed on ``results.assignment_seed``. These coins are
 the randomization the permutation test below inverts.
@@ -1928,10 +1929,11 @@ and on the third, 35% on the fourth and 52% on the second, where the season
 fills the residuals.
 
 ``refit_design=False`` returns the first design, as PANGEO did before this
-option. An experiment designed by an earlier version of mlsynth must be
-analysed with ``refit_design=False`` and ``att_trend=True``: the analysis run
-rebuilds the design from the pre-period rows, and under the present defaults it
-would form other pairs than the ones that were treated.
+option. An experiment designed by an earlier version of mlsynth is analysed by
+passing its design as ``launched_design`` (*The launched design*, below): a
+table of its markets, their pairs and which half was treated is enough. Made
+again under the present defaults it would hold other pairs than the ones that
+were treated.
 
 Groups of three: treating a third of the supergeos
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -3342,13 +3344,85 @@ spend nearly alike.
 Stage 2 --- evaluation by Augmented DiD
 ---------------------------------------
 
+The launched design
+^^^^^^^^^^^^^^^^^^^
+
+The effect is the difference between the markets that were treated and the
+markets that were not, so the analysis has to know which were. The design run
+reports it, one row a market, on ``results.design_table``: the market, its arm,
+its group, which of the group's supergeos holds it, and whether that supergeo
+was treated. Save the table when the experiment is launched and give it back
+when it is analysed.
+
+.. code-block:: python
+
+   import pandas as pd
+   from mlsynth import PANGEO
+
+   options = {"outcome": "sales", "arm": "arm", "unitid": "unit",
+              "time": "time", "max_supergeo_size": 2}
+   design = PANGEO({"df": history, **options}).fit()
+   design.design_table.to_csv("launched.csv", index=False)
+
+   # after the experiment
+   res = PANGEO({"df": panel, "post_col": "post",
+                 "launched_design": pd.read_csv("launched.csv"),
+                 **options}).fit()
+   print(res.effects.summary())
+
+``launched_design`` also takes the design run's results themselves. The names
+of the groups and the order of the rows carry no meaning, and ``part`` may be
+left out of a table of pairs, so a design kept in a spreadsheet can be given as
+it is. A table that is not a design is refused, and so is one that does not fit
+the panel, with the market, the group or the arm named.
+
+Without ``launched_design`` the fit makes a design again from the pre-period
+rows and warns with ``PangeoRemadeDesignWarning``. The search gives the same
+design on the same rows every time, and those are the design run's rows only if
+nothing has changed since. The weeks between the design and the launch are
+pre-period rows too. Two things then change which markets count as treated.
+First, many designs cost nearly the same, so a few more weeks make another one
+the cheapest, and its new groups are tossed afresh. Second, the coins are dealt
+to the groups in the order of their first markets, so a group that did not
+change can be dealt another coin when a group before it has.
+
+``benchmarks/studies/supergeo/launched.py``
+(`source <https://github.com/jgreathouse9/mlsynth/blob/main/benchmarks/studies/supergeo/launched.py>`__)
+designs 24 simulated panels of 48 markets on 48 weeks, launches each design some
+weeks later and plants an effect of 10% of the average market's sales. The last
+two columns are the median estimate over the true effect.
+
+======================  ===============  =================  ==============  ================
+weeks before launch     groups found     markets that       design made     launched design
+                        again, of 288    changed sides,     again           read
+                                         median of 48
+======================  ===============  =================  ==============  ================
+0                       288              0                  1.01            1.01
+1                       224              0                  1.00            1.01
+2                       144              13                 0.44            1.01
+4                       48               18                 0.25            1.02
+======================  ===============  =================  ==============  ================
+
+With one week between, most designs come out the same and the others do not: the
+worst estimate was 0.19 of the effect. With four, the launched groups cost a
+median of 4.6% more on the 52 weeks than the cheapest groups there, and 2 of
+the 48 found again had the other half treated.
+
+The effects, the parallelism and the balance on the result are the launched
+design's, measured on every pre-period week of the panel. One design is still
+solved for, on the first weeks of the pre-period, because the power analysis
+and the time-based test need the noise of weeks a design did not read, and
+which weeks the launched design read is not on the table. It is made under the
+same options, with the launched design's size when ``max_supergeo_size`` is not
+given, and is on ``results.validation``. ``results.design_source`` is
+``"launched"`` for a design read back and ``"solved"`` otherwise.
+
 The estimator
 ^^^^^^^^^^^^^
 
 Once the experiment has run, pass a ``post_col`` (a :math:`0/1` indicator of
-post-treatment periods, as in LEXSCM). The design is rebuilt on the pre rows
-alone --- so it is identical to the design-only result under the same settings
-and version (*The design returned*, above) --- and
+post-treatment periods, as in LEXSCM) and the design it ran,
+``launched_design`` (*The launched design*, below).
 ``results.effects`` carries the realised ATT at the arm and program
 levels using the Augmented Difference-in-Differences estimator of Li &
 Van den Bulte (2022). Both the pre and the post rows are read through
@@ -3975,8 +4049,8 @@ The result object
 ``fit()`` returns a :class:`~mlsynth.config_models.DesignResult` --- the
 experimental-design half of mlsynth's two-family result contract --- because
 PANGEO chooses an assignment *before* any intervention. The chosen treated
-markets are on ``results.selected_units`` and the full map on
-``results.assignment``; the supergeo pairs, achieved parallelism, power/MDE and
+markets are on ``results.selected_units``, the full map on
+``results.assignment`` and the design as a table on ``results.design_table``; the supergeo pairs, achieved parallelism, power/MDE and
 solver diagnostics are on ``results.arm_designs``, ``results.power`` and
 ``results.metadata``. A design with ``strata`` reports each stratum's solve on
 ``results.stratum_reports`` and each pair's stratum on the pair. When the panel carries a ``post_col``, the design
@@ -4128,6 +4202,14 @@ Helper Modules
    :undoc-members:
 
 .. automodule:: mlsynth.utils.pangeo_helpers.pipeline
+   :members:
+   :undoc-members:
+
+.. automodule:: mlsynth.utils.pangeo_helpers.launched
+   :members:
+   :undoc-members:
+
+.. automodule:: mlsynth.utils.pangeo_helpers.launched_design
    :members:
    :undoc-members:
 

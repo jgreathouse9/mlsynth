@@ -11,10 +11,12 @@ not a treatment effect.
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import numpy as np
+import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...config_models import DesignResult
@@ -50,6 +52,12 @@ class PangeoHeuristicFallbackWarning(UserWarning):
 class PangeoInSampleNoiseWarning(UserWarning):
     """The noise behind a power analysis was measured on weeks the design read, so its minimum detectable effect is too
     small: the pairs carry no held-out residuals (``PangeoResults.held_out_designs`` are the ones that do)."""
+
+
+class PangeoRemadeDesignWarning(UserWarning):
+    """An analysis run (``post_col``) made the design again from the panel's pre-period rows and read the effect off it.
+    That is the design the experiment ran only if nothing it reads has changed since the design run; ``launched_design``
+    reads the launched one (:mod:`.launched`)."""
 
 
 class PangeoCertifiedGapWarning(UserWarning):
@@ -860,11 +868,13 @@ class PangeoResults(DesignResult):
     effects : PangeoEffects or None
         The rich realized-ATT object (per-pair, per-arm, program, plus the
         design-based randomization inference) when post-period data is given.
-    assignment_seed : int
+    assignment_seed : int or None
         The seed of the coins that labelled each pair's halves treatment and
-        control. A run with the same seed on the same pre-period panel labels
-        the pairs the same way, which is how an analysis run (``post_col``)
-        reads the assignment the experiment ran.
+        control. ``None`` for a design read from ``launched_design``, whose
+        coins had been tossed.
+    design_source : str
+        ``"solved"`` when the fit made the design from the pre-period rows,
+        ``"launched"`` when it read the one passed as ``launched_design``.
     excluded_units : list
         Every arm's ``ArmDesign.excluded_units``, in arm order: the markets in
         no pair, absent from ``assignment``.
@@ -936,6 +946,7 @@ class PangeoResults(DesignResult):
     time_labels: Optional[np.ndarray] = None
     effects: Optional[Any] = None  # PangeoEffects when post-period data given
     assignment_seed: Optional[int] = None
+    design_source: Literal["solved", "launched"] = "solved"
     excluded_units: List[Any] = Field(default_factory=list)
     mip_reports: Dict[Any, MipSolveReport] = Field(default_factory=dict)
     stratum_reports: Dict[Any, Dict[Any, MipSolveReport]] = Field(default_factory=dict)
@@ -953,6 +964,26 @@ class PangeoResults(DesignResult):
         """The arms' designs whose held-out residuals are honest noise: ``validation``'s when there is one, else the
         returned designs."""
         return self.arm_designs if self.validation is None else self.validation.arm_designs
+
+    @property
+    def design_table(self) -> pd.DataFrame:
+        """The design as a table, one row a market: save it when the experiment is launched and pass it back as
+        ``launched_design`` when the experiment is analysed.
+
+        Columns: ``unit``, the market; ``arm``; ``group``, its pair or group of three, numbered from 1 across the arms;
+        ``part``, which of the group's supergeos holds it, numbered from 0 in the order of their first markets;
+        ``status``, ``"treatment"``, ``"control"`` or ``"excluded"``. A market left out has no group and no part."""
+        rows, groups = [], itertools.count(1)
+        for arm, design in self.arm_designs.items():
+            for p, g in zip(design.pairs, groups):
+                treated = int(not p.first_half_treated) if p.treated_part is None else int(p.treated_part)
+                sides = list(p.controls if p.controls is not None else [p.control])
+                sides.insert(treated, p.treatment)
+                rows += [(u, arm, g, k, "treatment" if k == treated else "control")
+                         for k, side in enumerate(sides) for u in side]
+            rows += [(u, arm, None, None, "excluded") for u in design.excluded_units]
+        table = pd.DataFrame(rows, columns=["unit", "arm", "group", "part", "status"])
+        return table.astype({"group": "Int64", "part": "Int64"})
 
     class Config:
         arbitrary_types_allowed = True

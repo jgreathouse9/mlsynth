@@ -13,6 +13,7 @@ import pandas as pd
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .border import check_adjacency
+from .launched import read_table, supergeos_of, table_of
 from .parallelism import option_name
 
 #: The exact path's default node budgets for a design run by the estimator: the capped search (the start design's
@@ -48,7 +49,8 @@ _FAST_DEPRECATED = ("PANGEO: 'fast' is deprecated and no longer changes the desi
 
 
 _WITH_THREE = frozenset({
-    "df", "outcome", "arm", "unitid", "time", "post_col", "spend_col", "weight_col", "supergeos_per_group",
+    "df", "outcome", "arm", "unitid", "time", "post_col", "launched_design", "spend_col", "weight_col",
+    "supergeos_per_group",
     "max_supergeo_size", "min_pairs", "assignment_seed", "objective", "recency_decay", "frac_E", "refit_design",
     "compute_power",
     "power_target", "power_alpha", "power_post_periods", "power_budget", "att_augment", "att_trend",
@@ -92,6 +94,12 @@ class PANGEOConfig(BaseModel):
         given, the design is built on the pre rows alone -- identical to the
         design-only result -- and the realized difference-in-differences ATT
         is additionally computed on the post rows (``results.effects``).
+    launched_design : pd.DataFrame or PangeoResults, optional
+        With ``post_col``, the design the experiment ran: the design run's
+        results, or its ``design_table`` as saved. The effects are read off
+        its groups and its treated halves. Without it the design is made
+        again from the pre rows, which is the launched one only if nothing
+        it reads has changed since; a ``PangeoRemadeDesignWarning`` says so.
     adjust_covariates : str or list of str, optional
         Numeric time-varying columns the treatment cannot move, realized
         weather above all. With ``post_col``, their slopes are fitted on the
@@ -171,6 +179,21 @@ class PANGEOConfig(BaseModel):
         description="0/1 indicator of post-treatment periods. If given, the "
                     "design uses pre rows only and a realized DiD ATT is "
                     "computed on the post rows (results.effects).")
+    launched_design: Optional[pd.DataFrame] = Field(
+        default=None,
+        description="The design the experiment ran, for the analysis run "
+                    "(needs post_col): the design run's results, or its "
+                    "results.design_table as saved, one row a market with the "
+                    "columns unit, arm, group, part and status (treatment, "
+                    "control or excluded). The effects are read off its groups "
+                    "and its treated halves (results.design_source is "
+                    "'launched'). Only the design judged on held-out weeks is "
+                    "still solved for, whose noise the power analysis and the "
+                    "time-based test read. Without this option an analysis run "
+                    "makes the design again from its pre rows. Weeks that "
+                    "arrived between the design and the launch then change the "
+                    "groups and which half counts as treated, so the fit warns "
+                    "(PangeoRemadeDesignWarning).")
     spend_col: Optional[str] = Field(
         default=None,
         description="Per-unit, per-period ad spend column. The design reads "
@@ -367,9 +390,10 @@ class PANGEOConfig(BaseModel):
         description="Seed of the fair coin drawn in each supergeo pair to "
                     "decide which half is treated (Chen et al. 2023, "
                     "arXiv:2301.12044v1, section 2, p. 7): an integer from 0 to "
-                    "2^63 - 1. Fixed by default, so an analysis run with "
-                    "post_col labels the pairs as the design run did; set a "
-                    "different seed for a different draw.")
+                    "2^63 - 1. Set a different seed for a different draw. The "
+                    "same seed gives the same draw on the same pre-period rows "
+                    "alone; an analysis run reads the launched draw from "
+                    "launched_design.")
     adjacency: Optional[pd.DataFrame] = Field(
         default=None,
         description="Border lengths between markets: a square DataFrame indexed "
@@ -841,6 +865,32 @@ class PANGEOConfig(BaseModel):
         if v is not None:
             check_adjacency(v)
         return v
+
+    @field_validator("launched_design", mode="before")
+    @classmethod
+    def _launched_design_is_a_design(cls, v):
+        """None, or a table that places every market it names once, in groups of one treated supergeo each."""
+        if v is None:
+            return None
+        table = table_of(v)
+        if table is None:
+            raise ValueError("launched_design takes the design run's results or their design_table (a DataFrame), not "
+                             f"{type(v).__name__}.")
+        read_table(table)
+        return table
+
+    @model_validator(mode="after")
+    def _launched_design_scope(self) -> "PANGEOConfig":
+        """The launched design is read by the analysis, and its groups are of the size the options describe."""
+        if self.launched_design is None:
+            return self
+        if self.post_col is None:
+            raise ValueError("launched_design is read when the experiment is analysed: it needs post_col.")
+        k = supergeos_of(self.launched_design)
+        if k != self.supergeos_per_group:
+            raise ValueError(f"launched_design's groups have {k} supergeos; pass supergeos_per_group={k}, as the "
+                             "design run did.")
+        return self
 
     @field_validator("max_stratum_size", mode="before")
     @classmethod
