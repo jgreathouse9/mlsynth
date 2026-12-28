@@ -1876,16 +1876,50 @@ over the three edges between its supergeos, and the two lightest edges of a
 group below a threshold are light themselves, so the cheap groups are found by
 walking short lists of edges. The root linear program, the bound and the branch
 and bound then work as they do for pairs, and ``results.mip_reports`` holds the
-status and the certified gap. An arm of more than 36 markets starts from a
-design improved by exact re-solves of groups drawn at random. On simulated sales
-panels of 52 weeks (random-walk and AR(1) factors, one core) every arm of 30 to
-120 markets was proved optimal at :math:`Q=1` in under 3 seconds. At :math:`Q=2`
-with a floor of one group for every five markets, all six arms of 30 markets
-were proved within 0.2 seconds, and three of six arms of 60 within 21. The other
-arms of 60 stopped at the work limit with a certified gap of 4.5 to 17 percent.
-Arms of 90 and 120 markets stop there too, after 27 to 43 seconds, with gaps of
-25 to 37 percent. The gap bounds how far the design can be from the best one; it
-is not an estimate of that distance.
+status and the certified gap. An arm of up to 48 markets goes straight to that
+search. A larger one first gets a design improved by exact re-solves of groups
+drawn at random, 24, then 36, then 48 markets at once.
+
+On simulated sales panels of 52 weeks (random-walk and AR(1) factors, one core)
+every arm of 30 to 120 markets was proved optimal at :math:`Q=1` in under 3
+seconds. At :math:`Q=2` with a floor of one group for every five markets, six
+arms of each size gave:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Markets
+     - Proved optimal
+     - Certified gap of the others
+     - Seconds
+   * - 30
+     - 6 of 6
+     -
+     - 0.1 to 0.2
+   * - 42
+     - 6 of 6
+     -
+     - 0.5 to 2.7
+   * - 48
+     - 6 of 6
+     -
+     - 0.9 to 9.8
+   * - 60
+     - 3 of 6
+     - 4.5 to 17 percent
+     - 9 to 23
+   * - 90
+     - none
+     - 19 to 28 percent
+     - 25 to 36
+   * - 120
+     - none
+     - 26 to 38 percent
+     - 26 to 49
+
+The gap bounds how far the design can be from the best one; it is not an
+estimate of that distance. On 21 arms of 36 to 54 markets whose optimum is
+known, the bound that the search starts from is 9 to 20 percent below it.
 
 The effect and its test. A group's control path is the mean of its two untreated
 supergeos' paths, each counted once whatever its number of markets, and the

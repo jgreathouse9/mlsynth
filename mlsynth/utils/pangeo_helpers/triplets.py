@@ -65,8 +65,9 @@ logger = logging.getLogger(__name__)
 #: The most markets one supergeo of a group can hold.
 MAX_PART = 2
 #: Markets designed again at once in :func:`improve`, one pass a size. An arm no larger than the last is searched first.
-#: On 36 panels of 60, 90 and 120 markets that chose no earlier setting, (24, 36, 48) gave designs 4.6% cheaper than
-#: (24, 36) with 150 idle draws a pass, in the same time; adding 60 gave 9.4% for 2.8 times the time.
+#: On 54 simulated panels of 60, 90 and 120 markets these passes gave designs 3.7% cheaper on average (cheaper on 42,
+#: dearer on 7) than passes of 24 and 36 that went on for 150 idle draws, in the same time. On 18 of them passes of 36, 48
+#: and 60 gave 9.5%, in 2.8 times the time.
 NEIGHBOURHOODS = (24, 36, 48)
 #: The volume tree's work for one neighbourhood and for the whole arm, in group visits (:func:`.vtree.search`).
 NEIGHBOURHOOD_WORK = 200_000_000
