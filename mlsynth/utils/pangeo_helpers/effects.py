@@ -99,6 +99,7 @@ from .parallelism import _wavg
 from .strata_effects import (NationalLift, StrataEffects, StrataLift, combine_strata, stratum_df,
                              stratum_std_error)
 from .structures import PangeoFewPairsWarning, PangeoStrataWarning, TrimmedMatchFit
+from .sensitivity import DriftSensitivity, drift_sensitivity
 from .time_based import TimeBasedInference, held_out_gaps, time_based_inference, window_noise
 from .trimmed_match import _wilcoxon, fit_trimmed_match
 
@@ -425,6 +426,9 @@ class PangeoEffects:
         ``{"program"|arm_label: TimeBasedInference}``, the test of no effect against the pairs' own movement over
         held-out runs as long as the experiment (:mod:`.time_based`), on the same contrast as ``randomization``. It can
         reject at any number of pairs, and assumes the experiment's periods are no noisier than the held-out ones.
+    sensitivity : dict
+        ``{"program"|arm_label: DriftSensitivity}``, the same contrast beside the largest gap the sides opened over a
+        held-out run as long as the experiment, when nothing was treated (:mod:`.sensitivity`).
     covariate_adjustment : CovariateAdjustment or None
         The slopes fitted and what was taken off, when the fit was given ``adjust_covariates``: every number above
         is then read on the adjusted outcome (:mod:`.covariate_effects`). ``None`` without.
@@ -446,6 +450,7 @@ class PangeoEffects:
     strata_lift: Optional[StrataLift] = None
     time_based: Dict[str, TimeBasedInference] = field(default_factory=dict)
     covariate_adjustment: Optional[CovariateAdjustment] = None
+    sensitivity: Dict[str, DriftSensitivity] = field(default_factory=dict)
 
     def summary(self) -> pd.DataFrame:
         """Tidy table of the program and per-arm ATT estimates."""
@@ -494,6 +499,13 @@ class PangeoEffects:
         """Tidy table of the time-based test per level, under the assumption :mod:`.time_based` states."""
         rows = [asdict(r) for key in ["program"] + [str(a) for a in self.arms]
                 if (r := self.time_based.get(key)) is not None]
+        return pd.DataFrame(rows).set_index("level") if rows else pd.DataFrame()
+
+    def sensitivity_summary(self) -> pd.DataFrame:
+        """Tidy table of each level's estimate beside the largest gap seen when nothing was treated
+        (:mod:`.sensitivity`)."""
+        rows = [asdict(s) for key in ["program"] + [str(a) for a in self.arms]
+                if (s := self.sensitivity.get(key)) is not None]
         return pd.DataFrame(rows).set_index("level") if rows else pd.DataFrame()
 
     def randomization_summary(self) -> pd.DataFrame:
@@ -1444,6 +1456,7 @@ def compute_pangeo_effects(
 
     # The same contrasts against the pairs' own movement over held-out runs as long as the experiment.
     time_based: Dict[str, TimeBasedInference] = {}
+    sensitivity: Dict[str, DriftSensitivity] = {}
     # The pairs are those the held-out weeks judged, which did not read them: the returned design's own gaps over weeks
     # it was made on understate the noise (:mod:`.refit`).
     judged = results.held_out_designs
@@ -1453,8 +1466,9 @@ def compute_pangeo_effects(
         recs = [r for arm in arms_in for r in judged_recs[arm]]
         if adjusted is not None:             # the adjusted pairs' own movement
             gaps = np.vstack([r["YT_pre"] - r["YC_pre"] for r in recs])
-        noise = window_noise(gaps, np.array([r["weight"] for r in recs]), n_held_out, n_post)
-        time_based[level] = time_based_inference(level, randomization[level].att, noise, alpha=alpha)
+        shares, att = np.array([r["weight"] for r in recs]), randomization[level].att
+        time_based[level] = time_based_inference(level, att, window_noise(gaps, shares, n_held_out, n_post), alpha=alpha)
+        sensitivity[level] = drift_sensitivity(level, att, gaps, shares, n_held_out, n_post)
 
     # The lift: the treated halves' response over their counterfactual, on the same pairs as everything above.
     lift: Dict[str, LiftInference] = {}
@@ -1536,5 +1550,5 @@ def compute_pangeo_effects(
             "augment": augment, "trend": trend, **metadata_adjust,
         },
         randomization=randomization,
-        time_based=time_based,
+        time_based=time_based, sensitivity=sensitivity,
     )

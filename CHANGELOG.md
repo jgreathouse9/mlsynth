@@ -30,6 +30,15 @@ now returns and the back-compat guarantee.
   `benchmarks/studies/supergeo/held_out_parallelism.py` the gap left on weeks
   after the design was close to the held-out number and two to three times the
   one on the weeks read. Nothing else in the results changes.
+- `effects.sensitivity` on a PANGEO analysis: for the program and every arm,
+  the estimate beside the largest gap the two sides opened over a held-out run
+  as long as the experiment, when nothing was treated (`largest_gap`,
+  `times_largest_gap`), and `bounds(times)`, the range the effect lies in if the
+  drift during the experiment was at most that many times the largest one seen.
+  It follows the reasoning of Rambachan and Roth (2023) and is a description,
+  not a test; the documentation gives how large it is when there is no effect.
+  `effects.sensitivity_summary()` tabulates it. Nothing else in the results
+  changes.
 - `objective="trajectory"` on `PANGEOConfig`, the new name of the default
   objective, `"ss_res"`: the squared gap between the two halves' paths, less
   the gap's own mean, summed over periods and pairs. The name says what is

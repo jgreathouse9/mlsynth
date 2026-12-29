@@ -1550,3 +1550,19 @@ which has no page numbers.
   Research 41(5), from p. 935.
 - Read: pp. 935-936 only.
 - Used for: the origin of the cyclic transfer. No result is taken from it.
+
+## rambachan2023
+- Reference: Rambachan, A., & Roth, J. (2023). "A More Credible Approach to
+  Parallel Trends." The Review of Economic Studies 90(5), 2555-2591.
+- Version read: the published article (upload, sha256
+  cc1fda3fe1f0235c17a61c9dced19c37437fa04c4a31a89197610efe1ca5e70b); pp.
+  2555-2567 and 2582-2583. The online appendix was not read.
+- Used for: the multiple in `mlsynth/utils/pangeo_helpers/sensitivity.py`.
+  Section 2.4.1, p. 2563: the change in the violation of parallel trends
+  between consecutive periods after the treatment is at most a multiple of the
+  largest such change before it, and a multiple of 1 is a natural benchmark
+  when the two spans are of similar length. Section 6.1.3, p. 2583: report how
+  the conclusion changes with the multiple, and the value at which it does.
+- Difference: PANGEO's multiple is on the average gap over a run as long as the
+  experiment, not on the change from one period to the next, and no interval of
+  theirs is computed.
