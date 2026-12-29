@@ -49,6 +49,7 @@ from ..utils.pangeo_helpers.effects import (
     compute_pangeo_effects,
 )
 from ..utils.pangeo_helpers.launched_design import read_launched
+from ..utils.pangeo_helpers.held_out_parallelism import of_design as held_out_parallelism_of
 from ..utils.pangeo_helpers.pipeline import run_pangeo
 from ..utils.pangeo_helpers.plotter import plot_pangeo
 from ..utils.pangeo_helpers.power import power_with_budget
@@ -241,6 +242,7 @@ class PANGEO:
             # pre-period week (utils/pangeo_helpers/refit.py).
             results = refit.design(solve, inputs, options, launched=launched, refit=self.refit_design,
                                    for_the_test=post_df is not None and not post_df.empty)
+            results = results.model_copy(update={"held_out_parallelism": held_out_parallelism_of(results, inputs)})
             if self.config.adjacency is not None:
                 results = results.model_copy(update={
                     "border_share": compute_border_share(results, inputs.unit_names, self.config.adjacency)})

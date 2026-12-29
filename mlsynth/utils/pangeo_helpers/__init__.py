@@ -20,6 +20,8 @@ Module layout:
   made on every pre-period week.
 * :mod:`.launched` -- the design an experiment ran, read from its table.
 * :mod:`.launched_design` -- that design on the analysis run's panel.
+* :mod:`.held_out_parallelism` -- how parallel the groups are on weeks the
+  design did not read.
 * :mod:`.time_based` -- the MDE and test read from held-out weeks, not coins.
 * :mod:`.simulation` -- seasonal factor-model sales generator.
 * :mod:`.structures` -- :class:`PangeoResults`, :class:`ArmDesign`,
@@ -50,13 +52,14 @@ from .power import (
 )
 from .setup import PangeoInputs, build_post_matrix, prepare_pangeo_inputs
 from .simulation import make_seasonal_sales_panel
-from .structures import ArmDesign, PangeoResults, SupergeoPair, ValidationDesign
+from .structures import ArmDesign, HeldOutParallelism, PangeoResults, SupergeoPair, ValidationDesign
 from .time_based import TimeBasedInference, TimeBasedMDE
 from .trimmed_power import simulate_trimmed_power
 
 __all__ = [
     "ArmDesign",
     "AttEstimate",
+    "HeldOutParallelism",
     "MDEPoint",
     "PangeoEffects",
     "PangeoInputs",

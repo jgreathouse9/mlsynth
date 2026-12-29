@@ -22,6 +22,14 @@ now returns and the back-compat guarantee.
   (`benchmarks/studies/supergeo/launched.py`). An analysis run without
   `launched_design` still makes the design again, and now warns
   (`PangeoRemadeDesignWarning`).
+- `held_out_parallelism` on PANGEO's results: for every arm, how parallel the
+  groups are on the weeks the design did not read (`r2_held_out`), beside the
+  weeks it read (`r2_read`) and beside groups drawn at random (`r2_random`),
+  and the share of the random groups' gap that is left (`gap_left`). A pair's
+  own `parallelism_r2` is measured on the weeks it was picked to match on. In
+  `benchmarks/studies/supergeo/held_out_parallelism.py` the gap left on weeks
+  after the design was close to the held-out number and two to three times the
+  one on the weeks read. Nothing else in the results changes.
 - `objective="trajectory"` on `PANGEOConfig`, the new name of the default
   objective, `"ss_res"`: the squared gap between the two halves' paths, less
   the gap's own mean, summed over periods and pairs. The name says what is

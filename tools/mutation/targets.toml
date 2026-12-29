@@ -663,6 +663,7 @@ timeout = 900.0
   find = "    check_work_limit(work_limit)\n"
   replace = "    pass\n"
   models = "the per-unit search's limit handed to it unchecked, so a limit that admits no work stops the search at once instead of refusing the configuration"
+
 [[target]]
 name = "syndes-one-way-exact-wiring"
 module-path = "mlsynth/estimators/syndes.py"
@@ -1643,6 +1644,7 @@ timeout = 2400.0
   find = "    if nu is not None and not np.isfinite(nu):"
   replace = "    if nu is not None and not np.isfinite(nu) and False:"
   models = "the finiteness guard removed, so NaN multiplies the pooled term and CVXPY reports a non-DCP objective instead of the library naming the input. The solver's message does not mention nu, which is why the original failure was read as a solver problem"
+
 [[target]]
 name = "cs-influence-function"
 module-path = "mlsynth/utils/ppscm_helpers/cs_inference.py"
@@ -3315,6 +3317,7 @@ timeout = 180.0
   find = "                    n != base and kind == \"Variable\" and _mentions(obj_src, n)"
   replace = "                    n != base and _mentions(obj_src, n)"
   models = "a cp.Parameter counted as a second variable. mlSC's penalty grid is one, and reading it as an intercept puts a centring step on a site that has no intercept"
+
 [[target]]
 name = "fscm-scan-certified"
 module-path = "mlsynth/utils/fscm_helpers/estimation.py"
@@ -3374,6 +3377,7 @@ timeout = 400.0
   find = '        "n_post_periods_undefined": int(inputs.n_post - n_post_defined),'
   replace = '        "n_post_periods_undefined": 0,'
   models = "an ATT taken over a short post window with nothing on the result saying so. This contract was already enforced when the ladder reached it -- the count is on DTWSC own metadata, not on effects or fit_diagnostics -- and the mutant is here because reading only the standard sub-models made it look unenforced"
+
 [[target]]
 name = "scmo-reference-ridge"
 module-path = "mlsynth/utils/scmo_helpers/solvers.py"
@@ -9186,6 +9190,7 @@ timeout = 900.0
   find = "    check_work_limit(work_limit)\n"
   replace = "    pass\n"
   models = "MAREX's limit handed to its search unchecked, so a limit that admits no work raises for want of a design instead of refusing the configuration"
+
 [[target]]
 name = "marex-work-limit-report"
 module-path = "mlsynth/utils/marex_helpers/exact.py"
@@ -18794,6 +18799,7 @@ timeout = 1500.0
   find = "    mg = min(0.0, mf)\n"
   replace = "    mg = 0.0\n"
   models = "the window threshold guessed with m = 0: below the first stage's whenever m < 0, so the window is built twice"
+
 [[target]]
 name = "supergeo-verify-rows"
 module-path = "benchmarks/studies/supergeo/verify_nb.py"
@@ -46042,6 +46048,7 @@ timeout = 600.0
   find = "    warn_if_in_sample([p for d in arm_designs.values() for p in d.pairs], (\"ratio_resid\",))\n"
   replace = "    warn_if_in_sample([], (\"ratio_resid\",))\n"
   models = "Trimmed Match's error simulated on weeks the design read, returned without a word"
+
 [[target]]
 name = "pangeo-r2"
 module-path = "mlsynth/utils/pangeo_helpers/parallelism.py"
@@ -46515,3 +46522,147 @@ timeout = 600.0
   find = "rows += [(u, arm, None, None, \"excluded\") for u in design.excluded_units]"
   replace = "rows += []"
   models = "a table that does not place every market"
+
+[[target]]
+name = "pangeo-held-out-parallelism"
+module-path = "mlsynth/utils/pangeo_helpers/held_out_parallelism.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_held_out_parallelism.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-weeks-read-are-called-held-out"
+  find = "    held = Y[:, T - H:]\n"
+  replace = "    held = Y[:, :H]\n"
+  models = "the held-out number measured on the first weeks of the panel, which the design read"
+
+  [[target.mutant]]
+  id = "the-held-out-weeks-are-called-read"
+  find = "    read = _sums_over_runs(groups, Y[:, :T - H], weights, H)\n"
+  replace = "    read = _sums_over_runs(groups, Y, weights, H)\n"
+  models = "runs that reach into the held-out weeks counted as weeks the design read"
+
+  [[target.mutant]]
+  id = "windows-of-two-lengths"
+  find = "    read = _sums_over_runs(groups, Y[:, :T - H], weights, H)\n"
+  replace = "    read = sums(groups, Y[:, :T - H], weights)\n"
+  models = "the whole stretch read against a shorter held-out window, so a drifting gap looks worse on the longer one"
+
+  [[target.mutant]]
+  id = "no-run-is-an-error"
+  find = "    if Y.shape[1] < length:\n        return 0.0, 0.0\n"
+  replace = "    length = int(length)\n"
+  models = "a design that read fewer weeks than were held out fails instead of reporting nan"
+
+  [[target.mutant]]
+  id = "the-returned-designs-groups"
+  find = "    for arm, design in results.held_out_designs.items():"
+  replace = "    for arm, design in results.arm_designs.items():"
+  models = "the returned design, which read the held-out weeks, measured on them as if it had not"
+
+  [[target.mutant]]
+  id = "no-window-is-reported-as-the-whole-panel"
+  find = "    if n_held_out < 1:\n        return {}\n"
+  replace = "    n_held_out = n_held_out or inputs.Y.shape[1]\n"
+  models = "a panel with no week held out reporting the weeks read under the held-out name"
+
+  [[target.mutant]]
+  id = "the-judged-designs-own-window"
+  find = "    n_held_out = int(results.metadata.get(\"n_holdout\", 0) if judged is None else judged.n_holdout)"
+  replace = "    n_held_out = int(results.metadata.get(\"n_holdout\", 0))"
+  models = "the returned design's window, which is empty, read in place of the judged one's"
+
+  [[target.mutant]]
+  id = "a-group-of-three-is-a-pair"
+  find = "for side in [p.treatment, *(p.controls or [p.control])]]"
+  replace = "for side in [p.treatment, p.control]]"
+  models = "the two untreated supergeos of a group of three merged into one side"
+
+  [[target.mutant]]
+  id = "a-group-of-threes-gap-undivided"
+  find = "    return gap / (1.0 if len(sides) == 2 else 4.0),"
+  replace = "    return gap / 1.0,"
+  models = "three squared distances summed without the quarter the group's cost has"
+
+  [[target.mutant]]
+  id = "the-window-keeps-its-level"
+  find = "    return paths - paths.mean(axis=-1, keepdims=True)"
+  replace = "    return paths - paths[..., :1]"
+  models = "a gap measured from the window's first week and not from its mean"
+
+  [[target.mutant]]
+  id = "the-level-is-in-the-rounding"
+  find = "    Y = Y - Y[:, :1]        # changes no centred path, and a level far above the movement then costs no digits\n"
+  replace = "    Y = 1.0 * Y\n"
+  models = "a large level left to eat the digits of the movement"
+
+  [[target.mutant]]
+  id = "random-sides-without-the-population-correction"
+  find = "            moved += shared + spread * (inverse / k - 1.0 / n)"
+  replace = "            moved += shared + spread * (inverse / k)"
+  models = "random groups drawn as if with replacement"
+
+  [[target.mutant]]
+  id = "random-spread-over-n"
+  find = "np.sum((f - mean) ** 2)) / (n - 1)"
+  replace = "np.sum((f - mean) ** 2)) / n"
+  models = "the spread of the markets divided by n, so the average over every draw is not matched"
+
+  [[target.mutant]]
+  id = "random-groups-of-three-as-pairs"
+  find = "            gap += spread * inverse * (1.0 if k == 2 else 0.5)      # three sides: 2 x inverse over 4"
+  replace = "            gap += spread * inverse"
+  models = "a random group of three given twice its gap"
+
+  [[target.mutant]]
+  id = "the-weights-are-left-out-of-the-draws"
+  find = "sides.append(np.einsum(\"ij,ijt->it\", w[:, part], f[rows[:, part]]) / w[:, part].sum(axis=1, keepdims=True))"
+  replace = "sides.append(f[rows[:, part]].mean(axis=1))"
+  models = "weighted markets averaged equally in the random groups"
+
+  [[target.mutant]]
+  id = "the-draws-change-from-run-to-run"
+  find = "    rng = np.random.default_rng(0)\n"
+  replace = "    rng = np.random.default_rng()\n"
+  models = "a report that differs between two runs of one design"
+
+  [[target.mutant]]
+  id = "the-side-listed-first-matters"
+  find = "    sizes = [tuple(sorted(s)) for s in sizes]       # which side is listed first changes neither average\n"
+  replace = "    sizes = [tuple(s) for s in sizes]\n"
+  models = "the coin's order of the halves changing the random yardstick"
+
+  [[target.mutant]]
+  id = "the-gap-left-is-over-the-movement"
+  find = "gap_left=_ratio(ours[0], chance[0])"
+  replace = "gap_left=_ratio(ours[0], ours[1])"
+  models = "the gap left measured against the season and not against random groups"
+
+  [[target.mutant]]
+  id = "nothing-moves-is-an-error"
+  find = "    return gap / over if over > 0.0 else _NAN"
+  replace = "    return gap / over"
+  models = "markets that do not move stopping the fit"
+
+  [[target.mutant]]
+  id = "a-window-the-panel-lacks"
+  find = "    if not 1 <= H <= T:\n"
+  replace = "    if not 0 <= H <= T:\n"
+  models = "a window of no weeks accepted"
+
+  [[target.mutant]]
+  id = "the-arms-markets-by-position"
+  find = "        rows = np.asarray(inputs.arm_units[arm])\n"
+  replace = "        rows = np.arange(len(inputs.unit_names))\n"
+  models = "random groups drawn from every arm's markets"
+
+[[target]]
+name = "pangeo-held-out-parallelism-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_held_out_parallelism.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-report-is-never-made"
+  find = "            results = results.model_copy(update={\"held_out_parallelism\": held_out_parallelism_of(results, inputs)})\n"
+  replace = "            held_out_parallelism_of(results, inputs)\n"
+  models = "the numbers computed and thrown away"

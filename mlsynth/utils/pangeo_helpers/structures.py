@@ -656,6 +656,41 @@ class SpendBalance:
 
 
 @dataclass(frozen=True)
+class HeldOutParallelism:
+    """How parallel one arm's groups are on weeks they were chosen to match on and on weeks they were not
+    (:mod:`.held_out_parallelism`).
+
+    Each number is 1 less the groups' gap variance over their average movement, both summed over the groups, on
+    windows of ``weeks`` periods: 1 for groups whose sides run parallel, 0 when the gaps move as much as the sides do,
+    and negative when they move more.
+
+    Attributes
+    ----------
+    r2_read : float
+        Over every run of ``weeks`` consecutive periods among those the design read. ``nan`` when it read fewer.
+    r2_held_out : float
+        On the ``weeks`` periods it did not read. The drop from ``r2_read`` is how much of the match was the choice of
+        groups fitting those periods.
+    r2_random : float
+        On the same held-out periods, the average for groups of the same sizes with their markets drawn at random from
+        the arm. What ``r2_held_out`` has above it is what the matching achieved.
+    gap_left : float
+        On the same held-out periods, the groups' gap variance over the random groups': 0 for groups whose sides run
+        parallel, 1 for a design no better than chance.
+    weeks : int
+        The held-out periods.
+
+    Every number is ``nan`` for one held-out period or for markets that do not move.
+    """
+
+    r2_read: float
+    r2_held_out: float
+    r2_random: float
+    gap_left: float
+    weeks: int
+
+
+@dataclass(frozen=True)
 class ValidationDesign:
     """The design the held-out weeks judged, kept when the returned design was made again on every pre-period week
     (:mod:`.refit`).
@@ -938,6 +973,11 @@ class PangeoResults(DesignResult):
         behind ``power`` and the time-based test. ``None`` when the design
         returned is that design (``refit_design=False``), when the panel is
         too short to hold weeks out, or when nothing asked for reads them.
+    held_out_parallelism : dict
+        ``{arm_label: HeldOutParallelism}``: how parallel the groups are on
+        the weeks the design did not read, beside the weeks it read and
+        beside groups drawn at random. Measured on ``held_out_designs``;
+        empty when no week was held out.
     """
 
     arm_designs: Dict[Any, ArmDesign] = Field(default_factory=dict)
@@ -958,6 +998,7 @@ class PangeoResults(DesignResult):
     spend_balance: Optional[SpendBalance] = None
     budget_limits: Dict[Any, BudgetLimitsReport] = Field(default_factory=dict)
     validation: Optional[ValidationDesign] = None
+    held_out_parallelism: Dict[Any, HeldOutParallelism] = Field(default_factory=dict)
 
     @property
     def held_out_designs(self) -> Dict[Any, ArmDesign]:
