@@ -1566,7 +1566,9 @@ common yardstick. Neither depends on the coin: the same design reports the
 same numbers under every ``assignment_seed``. In a design of groups of
 three supergeos (``supergeos_per_group=3``), ``parallelism_r2`` is 1 less
 the group's ``gap_variance`` over the average movement of its three
-supergeos.
+supergeos. Both are measured on the weeks the design read;
+``results.held_out_parallelism`` has the weeks it did not (see *Parallel on weeks
+the design did not read*, below).
 
 Pairs: a closed form and a matching
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1934,6 +1936,93 @@ passing its design as ``launched_design`` (*The launched design*, below): a
 table of its markets, their pairs and which half was treated is enough. Made
 again under the present defaults it would hold other pairs than the ones that
 were treated.
+
+Parallel on weeks the design did not read
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A pair's ``parallelism_r2`` is high by selection. PANGEO looks at a very large
+number of possible groups and keeps those whose halves ran together over the
+weeks it read, and some of them ran together there by luck. What matters for the
+experiment is whether they go on doing so, and the held-out weeks are where that
+can be seen before the launch. ``results.held_out_parallelism`` reports it for
+every arm:
+
+.. code-block:: python
+
+   p = res.held_out_parallelism["A"]
+   print(p.weeks)        # the held-out weeks, the last 30% of the pre-period
+   print(p.r2_read)      # the groups' R^2 on weeks the design read
+   print(p.r2_held_out)  # the same groups on the held-out weeks
+   print(p.r2_random)    # groups drawn at random, on the held-out weeks
+   print(p.gap_left)     # 0: parallel; 1: no better than random groups
+
+Each :math:`R^2` pools the arm's groups: with :math:`v_p` the squared movement of
+group :math:`p`'s gap about its own mean, as in :eq:`score`, and :math:`u_p` the
+average movement of its halves, both over one window of weeks,
+
+.. math::
+
+   R^2 = 1 - \frac{\sum_p v_p}{\sum_p u_p} .
+
+A gap that drifts moves further over a longer window, so the windows have one
+length. ``r2_read`` sums :math:`v_p` and :math:`u_p` over every run of weeks among
+those read that is as long as the held-out window.
+
+The random groups have the same sizes, with their markets drawn from the arm. They
+are the yardstick because a window's :math:`R^2` depends on the weeks in it. In
+December every store's sales rise and fall together, and any two groups of stores
+look parallel next to so much movement. ``gap_left`` takes that out: it is the
+groups' :math:`\sum_p v_p` over what random groups have on average on the same
+weeks.
+
+In simulation and on the Walmart stores, the weeks after the design looked like
+the held-out weeks and not like the weeks read
+(``benchmarks/studies/supergeo/held_out_parallelism.py``; halves of up to two
+markets, nothing treated; medians over the designs):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 20 20 20
+
+   * - ``gap_left``
+     - Weeks read
+     - Held-out weeks
+     - Weeks after
+   * - Simulated sales, 40 designs
+     - 0.01
+     - 0.04
+     - 0.03
+   * - ... with four times the noise, 40 designs
+     - 0.06
+     - 0.13
+     - 0.10
+   * - Walmart stores, 8 designs
+     - 0.07
+     - 0.19
+     - 0.18
+
+The gap left on the weeks after was two to three times what the weeks read
+suggested. In the same order the :math:`R^2` was 0.98, 0.96 and 0.97 on the first
+row, 0.91, 0.82 and 0.84 on the second, and 0.96, 0.89 and 0.87 on the third. A
+single design is a rough guide: on the stores the held-out ``gap_left`` ran from
+0.07 to 0.38 and the later one from 0.08 to 0.49.
+
+Reading it:
+
+- A ``gap_left`` near 1 says the matching found nothing that lasts: random
+  groups would have done as well. More history, a covariate or another outcome may
+  help; a longer search will not.
+- The numbers describe a design made the same way on the first 70% of the weeks,
+  ``results.held_out_designs``. The design returned read every week and has none
+  left to be judged on. ``results.held_out_parallelism`` is empty when no week was
+  held out.
+- They are about movement within the held-out window. A gap that settled at
+  another level after the weeks read does not lower them. That step is in the
+  time-based minimum detectable effect (``MDEPoint.time_based``, below), which
+  compares each held-out run with every week before it.
+- Do not use them to accept or reject a toss of the coins, or to choose between
+  designs. They are for deciding whether to run the experiment at all, and how
+  much a minimum detectable effect to ask of it.
 
 Groups of three: treating a third of the supergeos
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -4214,6 +4303,10 @@ Helper Modules
    :undoc-members:
 
 .. automodule:: mlsynth.utils.pangeo_helpers.power
+   :members:
+   :undoc-members:
+
+.. automodule:: mlsynth.utils.pangeo_helpers.held_out_parallelism
    :members:
    :undoc-members:
 
