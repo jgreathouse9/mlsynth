@@ -496,6 +496,26 @@ are not used.
   test or experiment for them; those of `triplets.py`, `one_of_three.py` and `triplet_design.py` are derived there.
 - Checks: none second-hand.
 
+## roth2023
+- Reference: Roth, J., Sant'Anna, P. H. C., Bilinski, A., & Poe, J. (2023).
+  "What's Trending in Difference-in-Differences? A Synthesis of the Recent
+  Econometrics Literature." Journal of Econometrics 235(2), 2218-2244.
+- Version read: arXiv:2201.01194v3 (sha256
+  728e0ae4cc76078dd3db2a3c8848d1d8529cc7fdeff5c89102c9ac996c6673bb), pp. 6-7
+  and 29-34 of 58. The journal version was not seen.
+- Used for: the remark on pre-trend tests in `docs/pangeo.rst` ("Identifying
+  assumptions"). Pp. 30-31: such tests often have low power, and conditioning
+  the analysis on passing one adds a distortion of its own (pre-test bias).
+
+## morgan2012
+- Reference: Morgan, K. L., & Rubin, D. B. (2012). "Rerandomization to Improve
+  Covariate Balance in Experiments." The Annals of Statistics 40(2), 1263-1282.
+- Version read: arXiv:1207.5625v1, an electronic reprint of the journal
+  article, pp. 1-12 and 15-17; page numbers are the reprint's.
+- Used for: the same remark. Section 2.1, p. 4: the rule for refusing a draw is
+  fixed beforehand, and the randomization test compares the result only with
+  draws that pass it.
+
 ## athey2017econometrics
 - Reference: Athey, S., & Imbens, G. W. "The Econometrics of Randomized
   Experiments." arXiv:1607.00698v1 (2016).

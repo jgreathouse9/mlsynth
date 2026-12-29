@@ -221,6 +221,12 @@ now returns and the back-compat guarantee.
   reached is a property of the run a caller may need to act on.
 
 ### Changed
+- PANGEO's documentation no longer says that the effect estimate is valid only
+  under parallel trends. The coins make the estimate right on average and the
+  sign-flip test valid however the markets move; parallel trends decides how
+  far off one toss is likely to be, and the time-based test does rest on it
+  ("Identifying assumptions", with the numbers in
+  `benchmarks/studies/supergeo/parallel_trends.py`). No code changes.
 - PANGEO returns a design made on the whole pre-period, and its augmented DiD
   has no time trend by default. An experiment designed by an earlier version
   must be analysed with `refit_design=False, att_trend=True`. The analysis run
