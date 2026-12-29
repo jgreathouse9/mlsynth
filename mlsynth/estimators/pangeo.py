@@ -28,6 +28,8 @@ not a treatment effect.
 
 from __future__ import annotations
 
+import functools
+import warnings
 from typing import Union
 
 import pandas as pd
@@ -46,13 +48,14 @@ from ..utils.pangeo_helpers.effects import (
     build_effect_report,
     compute_pangeo_effects,
 )
+from ..utils.pangeo_helpers.launched_design import read_launched
 from ..utils.pangeo_helpers.pipeline import run_pangeo
 from ..utils.pangeo_helpers.plotter import plot_pangeo
 from ..utils.pangeo_helpers.power import power_with_budget
 from ..utils.pangeo_helpers.setup import build_post_matrix, prepare_pangeo_inputs
 from ..utils.pangeo_helpers.budget import BudgetLimits
 from ..utils.pangeo_helpers.spend import compute_spend_balance, market_spend
-from ..utils.pangeo_helpers.structures import PangeoResults
+from ..utils.pangeo_helpers.structures import PangeoRemadeDesignWarning, PangeoResults
 from ..utils.pangeo_helpers.trimmed_power import simulate_trimmed_power
 from ..utils.pangeo_helpers.triplet_design import run_triplets
 
@@ -117,9 +120,11 @@ class PANGEO:
         detectable effect; the design returned is then made on every
         pre-period week, unless ``refit_design`` is off.
 
-        With a ``post_col``, the design is built on the pre rows only (so it
-        is identical to the design-only result) and the realized DiD ATT on
-        the post rows is attached as ``results.effects``.
+        With a ``post_col``, the realized DiD ATT on the post rows is attached
+        as ``results.effects``. It is read off the design the experiment ran
+        when ``launched_design`` gives it. Without that the design is made
+        again from the pre rows, with a ``PangeoRemadeDesignWarning``: it is
+        the launched one only if those rows are the design run's.
         """
         try:
             if self.post_col is not None:
@@ -220,9 +225,21 @@ class PANGEO:
                     max_excluded_share=self.config.max_excluded_share,
                     exclusion_spend=exclusion_spend,
                 )
+            launched = None
+            if self.config.launched_design is not None:
+                launched = functools.partial(
+                    read_launched, table=self.config.launched_design, objective=self.objective, frac_E=self.frac_E,
+                    att_augment=self.att_augment, att_trend=self.att_trend)
+            elif post_df is not None and not post_df.empty:
+                warnings.warn(
+                    f"PANGEO made the design again from the panel's {inputs.Y.shape[1]} pre-periods and read the effect "
+                    "off it. That is the design you launched only if nothing it reads has changed since: a week, a "
+                    "market or a setting more or less can change which markets count as treated. Pass launched_design "
+                    "(the design run's results, or their design_table) to read the launched one.",
+                    PangeoRemadeDesignWarning, stacklevel=2)
             # The held-out weeks make the choices and measure the noise; the design returned is then made on every
             # pre-period week (utils/pangeo_helpers/refit.py).
-            results = refit.design(solve, inputs, options, refit=self.refit_design,
+            results = refit.design(solve, inputs, options, launched=launched, refit=self.refit_design,
                                    for_the_test=post_df is not None and not post_df.empty)
             if self.config.adjacency is not None:
                 results = results.model_copy(update={

@@ -9,6 +9,19 @@ now returns and the back-compat guarantee.
 ## [Unreleased]
 
 ### Added
+- `launched_design` on `PANGEOConfig` and `design_table` on `PangeoResults`:
+  the design an experiment ran, as a table with one row a market. An analysis
+  run (`post_col`) given the table, or the design run's results, reads the
+  effects off the launched groups and their treated halves;
+  `results.design_source` is then `"launched"`. Before, an analysis run always
+  made the design again from its pre-period rows. When weeks had arrived
+  between the design and the launch, that was often another design: on 24
+  simulated panels of 48 markets launched four weeks after the design, a median
+  of 18 markets changed sides and the median estimate was 0.25 of the true
+  effect, against 1.02 off the launched design
+  (`benchmarks/studies/supergeo/launched.py`). An analysis run without
+  `launched_design` still makes the design again, and now warns
+  (`PangeoRemadeDesignWarning`).
 - `objective="trajectory"` on `PANGEOConfig`, the new name of the default
   objective, `"ss_res"`: the squared gap between the two halves' paths, less
   the gap's own mean, summed over periods and pairs. The name says what is

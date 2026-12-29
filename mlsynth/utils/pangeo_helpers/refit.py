@@ -27,11 +27,12 @@ from __future__ import annotations
 import dataclasses
 import logging
 import warnings
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, Optional
 
 import numpy as np
 
 from .pipeline import _merge_small_strata, _windows
+from .power import compute_pangeo_power
 from .setup import PangeoInputs
 from .structures import ArmDesign, PangeoExcludedUnitWarning, PangeoResults, ValidationDesign
 
@@ -86,7 +87,8 @@ def _second_options(options: Dict[str, Any], judged: PangeoResults) -> Dict[str,
 
 
 def design(solve: Callable[..., PangeoResults], inputs: PangeoInputs, options: Dict[str, Any], *,
-           refit: bool = True, for_the_test: bool = False) -> PangeoResults:
+           refit: bool = True, for_the_test: bool = False,
+           launched: Optional[Callable[[PangeoInputs], PangeoResults]] = None) -> PangeoResults:
     """The design :meth:`mlsynth.PANGEO.fit` returns (module docstring).
 
     Parameters
@@ -101,6 +103,9 @@ def design(solve: Callable[..., PangeoResults], inputs: PangeoInputs, options: D
         Make the returned design on every week. ``False`` returns the judged design itself.
     for_the_test : bool
         A post-period follows, so the time-based test needs noise from held-out weeks.
+    launched : callable, optional
+        Reads the design the experiment ran off the panel (:func:`.launched_design.read_launched`). That design is
+        returned, whatever ``refit`` says, and at most the judged one is solved for (:func:`_as_launched`).
 
     Returns
     -------
@@ -108,6 +113,8 @@ def design(solve: Callable[..., PangeoResults], inputs: PangeoInputs, options: D
         One solve serves where the panel is too short to hold weeks out, where ``refit`` is off, and where nothing is
         read from held-out weeks; ``validation`` is then ``None``.
     """
+    if launched is not None:
+        return _as_launched(solve, inputs, options, launched(inputs), for_the_test=for_the_test)
     T0 = int(inputs.Y.shape[1])
     e_idx, b_idx, holdout = _windows(T0, options["frac_E"])
     every = f"made on all {T0} pre-periods"
@@ -137,6 +144,47 @@ def design(solve: Callable[..., PangeoResults], inputs: PangeoInputs, options: D
     _announce(options, 2, 2, f"{every}, max_supergeo_size={judged.max_supergeo_size}; this one is returned")
     final = solve(inputs, **_second_options(options, judged))
     return _joined(judged, final)
+
+
+def _as_launched(solve: Callable[..., PangeoResults], inputs: PangeoInputs, options: Dict[str, Any],
+                 final: PangeoResults, *, for_the_test: bool) -> PangeoResults:
+    """The launched design ``final``, with the noise of held-out weeks from a design made the way it was.
+
+    Which weeks the launched design read is not known, so its own gaps cannot stand for weeks it did not. The judged
+    design is solved for as ever, when something asked for reads it. What the held-out weeks would choose was settled at
+    the launch and is written in: the size when none is given, with the pair count as its floor under
+    ``q_pair_search``, and the pairs left out in place of ``"cv"``. On a panel too short to hold weeks out nothing is
+    solved, and the power analysis reads the launched groups' own gaps, with its warning that they are in-sample."""
+    arms, settled = final.arm_designs, {}
+    if options["max_supergeo_size"] is None:
+        settled = {"max_supergeo_size": final.max_supergeo_size, "compute_q_sweep": False}
+        if options.get("q_pair_search"):
+            settled.update(q_pair_search=False, min_pairs=min(len(d.pairs) for d in arms.values()))
+    if options.get("exclude_pairs") == "cv":
+        settled["exclude_pairs"] = {arm: d.excluded_pairs for arm, d in arms.items()}
+    options = {**options, **{k: v for k, v in settled.items() if k in options}}
+    e_idx, b_idx, holdout = _windows(int(inputs.Y.shape[1]), options["frac_E"])
+    judges = bool(holdout) and _is_judged(options, for_the_test)
+    groups = sum(len(d.pairs) for d in final.arm_designs.values())
+    _announce(options, 1, 1 + judges, f"the {groups} groups of launched_design are read; this one is returned")
+    if judges:
+        _announce(options, 2, 2, f"made on the first {e_idx.size} of {inputs.Y.shape[1]} pre-periods, judged on the "
+                                 f"last {b_idx.size} for the noise of weeks a design did not read")
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=PangeoExcludedUnitWarning)     # about a design nobody ran
+            judged = solve(inputs, **options)
+        final = _joined(judged, final)
+        # the judged design's cost at each number of pairs left out did not choose the launched one's
+        final.arm_designs.update({arm: dataclasses.replace(d, exclusion_criterion=[])
+                                  for arm, d in final.arm_designs.items()})
+    else:
+        final = final.model_copy(update={"arm_designs": _without_held_out_residuals(final.arm_designs)})
+        if options.get("compute_power"):
+            final = final.model_copy(update={"power": compute_pangeo_power(
+                final.arm_designs, post_periods=options["power_post_periods"], alpha=options["power_alpha"],
+                power_target=options["power_target"], unit_weights=None if inputs.weights is None else dict(
+                    zip(inputs.unit_names, map(float, inputs.weights))))})
+    return final.model_copy(update={"metadata": {**final.metadata, "refit_design": None}})
 
 
 def _without_held_out_residuals(arm_designs: Dict[Any, ArmDesign]) -> Dict[Any, ArmDesign]:

@@ -18,6 +18,8 @@ Module layout:
 * :mod:`.pipeline` -- :func:`run_pangeo` dispatcher.
 * :mod:`.refit` -- the design judged on held-out weeks, then the one returned,
   made on every pre-period week.
+* :mod:`.launched` -- the design an experiment ran, read from its table.
+* :mod:`.launched_design` -- that design on the analysis run's panel.
 * :mod:`.time_based` -- the MDE and test read from held-out weeks, not coins.
 * :mod:`.simulation` -- seasonal factor-model sales generator.
 * :mod:`.structures` -- :class:`PangeoResults`, :class:`ArmDesign`,

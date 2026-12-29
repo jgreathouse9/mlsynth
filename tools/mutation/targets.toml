@@ -46227,3 +46227,291 @@ timeout = 600.0
   find = "    objective = cost_name(objective)\n"
   replace = "    objective = str(objective)\n"
   models = "run_triplets refusing its own default"
+
+[[target]]
+name = "pangeo-launched-table"
+module-path = "mlsynth/utils/pangeo_helpers/launched.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_launched.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-market-on-two-rows-is-read-twice"
+  find = "    if len(twice):\n"
+  replace = "    if False:\n"
+  models = "a table naming one market in two groups accepted as a design"
+
+  [[target.mutant]]
+  id = "an-unknown-status-reads-as-untreated"
+  find = "    if len(odd):\n"
+  replace = "    if False:\n"
+  models = "a misspelled status counted as control"
+
+  [[target.mutant]]
+  id = "a-group-with-two-treated-supergeos"
+  find = "    if treated != 1:\n"
+  replace = "    if treated < 1:\n"
+  models = "a group of three with two treated supergeos read as if one were"
+
+  [[target.mutant]]
+  id = "a-supergeo-on-both-sides"
+  find = "    if (sides > 1).any():\n"
+  replace = "    if False:\n"
+  models = "a supergeo holding treated and control markets"
+
+  [[target.mutant]]
+  id = "groups-of-two-sizes-in-one-design"
+  find = "            if first is not None and k != first[1]:\n"
+  replace = "            if False:\n"
+  models = "a design mixing pairs and groups of three"
+
+  [[target.mutant]]
+  id = "the-treated-part-by-its-label"
+  find = "sides.pop(treated)"
+  replace = "sides.pop(min(sides, key=str))"
+  models = "part labels given a meaning"
+
+  [[target.mutant]]
+  id = "a-categorys-unused-parts-are-supergeos"
+  find = "rows.groupby(\"part\", sort=False, observed=True)[\"status\"]"
+  replace = "rows.groupby(\"part\", sort=False, observed=False)[\"status\"]"
+  models = "a table with categorical columns refused, each group counted as holding every group's supergeos"
+
+  [[target.mutant]]
+  id = "a-categorys-unused-group-is-a-group"
+  find = "placed.groupby(\"group\", sort=False, observed=True)"
+  replace = "placed.groupby(\"group\", sort=False, observed=False)"
+  models = "a group label no row uses read as a group with no market"
+
+  [[target.mutant]]
+  id = "a-categorys-unused-parts-are-empty-sides"
+  find = "in rows.groupby(\"part\", sort=False, observed=True)}"
+  replace = "in rows.groupby(\"part\", sort=False, observed=False)}"
+  models = "untreated supergeos with no market added to a group"
+
+  [[target.mutant]]
+  id = "a-market-with-no-place-is-dropped"
+  find = "    if unplaced:\n"
+  replace = "    if False:\n"
+  models = "a panel market the table does not name left out with nothing said"
+
+  [[target.mutant]]
+  id = "a-launched-market-that-left-the-panel"
+  find = "    if absent:\n"
+  replace = "    if False:\n"
+  models = "the refusal of a missing launched market gone"
+
+  [[target.mutant]]
+  id = "the-table-s-arm-is-not-checked"
+  find = "(g.arm is not None and own[0] != g.arm)"
+  replace = "False"
+  models = "a group read into another arm than the table's"
+
+  [[target.mutant]]
+  id = "an-arm-with-no-group"
+  find = "    if empty:\n"
+  replace = "    if False:\n"
+  models = "an arm with markets and no launched group"
+
+  [[target.mutant]]
+  id = "the-parts-in-the-table-s-order"
+  find = "key=lambda k: parts[k][0])"
+  replace = "key=lambda k: k)"
+  models = "the coin recorded against the rows' order and not the first market"
+
+  [[target.mutant]]
+  id = "a-group-across-strata-is-taken"
+  find = "        if len(labels) > 1 and not merge:\n"
+  replace = "        if False:\n"
+  models = "a design with groups across strata read under a stratified analysis"
+
+  [[target.mutant]]
+  id = "strata-joined-by-one-group-only"
+  find = "home = {s: first if h in joined else h for s, h in home.items()}"
+  replace = "home = {s: first if s in labels else h for s, h in home.items()}"
+  models = "three strata chained by two groups given two labels"
+
+  [[target.mutant]]
+  id = "excluded-with-a-group"
+  find = "            if col != \"arm\" and out[col].notna().any():\n"
+  replace = "            if False:\n"
+  models = "a market both excluded and in a group"
+
+[[target]]
+name = "pangeo-launched-design"
+module-path = "mlsynth/utils/pangeo_helpers/launched_design.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_launched.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-other-half-treated"
+  find = "{\"side_a\": parts[treated], \"side_b\": parts[1 - treated], \"stratum\": stratum}"
+  replace = "{\"side_a\": parts[1 - treated], \"side_b\": parts[treated], \"stratum\": stratum}"
+  models = "the launched groups kept and the treated halves swapped"
+
+  [[target.mutant]]
+  id = "the-coin-recorded-the-other-way"
+  find = "first_half_treated=treated == 0"
+  replace = "first_half_treated=treated == 1"
+  models = "a launched design whose own table reads back with the halves swapped"
+
+  [[target.mutant]]
+  id = "the-stratum-is-lost"
+  find = "\"stratum\": stratum}"
+  replace = "\"stratum\": None}"
+  models = "pooled strata effects over pairs with no stratum"
+
+  [[target.mutant]]
+  id = "the-weights-are-lost"
+  find = "unit_weights=weights"
+  replace = "unit_weights=None"
+  models = "the launched pairs weighted as if every market weighed 1"
+
+  [[target.mutant]]
+  id = "the-largest-treated-side"
+  find = "for side in (p.treatment, *(p.controls or [p.control])))"
+  replace = "for side in (p.treatment,))"
+  models = "the judged design solved for at a smaller size than the launched one's"
+
+  [[target.mutant]]
+  id = "the-odd-market-restates-the-estimand"
+  find = "(pairs and dropped == 0)"
+  replace = "False"
+  models = "an odd arm's estimand restated though no pair was left out"
+
+  [[target.mutant]]
+  id = "not-marked-as-launched"
+  find = "        design_source=\"launched\","
+  replace = "        design_source=\"solved\","
+  models = "a result that does not say where its design came from"
+
+[[target]]
+name = "pangeo-launched-refit"
+module-path = "mlsynth/utils/pangeo_helpers/refit.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_launched.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-design-made-again-anyway"
+  find = "    if launched is not None:\n"
+  replace = "    if False:\n"
+  models = "launched_design accepted and not read"
+
+  [[target.mutant]]
+  id = "the-judged-design-returned"
+  find = "        final = _joined(judged, final)\n        # the"
+  replace = "        final = _joined(judged, judged)\n        # the"
+  models = "the effects read off the judged design"
+
+  [[target.mutant]]
+  id = "the-size-swept-again"
+  find = "    if options[\"max_supergeo_size\"] is None:\n        settled"
+  replace = "    if False:\n        settled"
+  models = "the group size chosen again at the analysis"
+
+  [[target.mutant]]
+  id = "the-pair-count-free"
+  find = "settled.update(q_pair_search=False, min_pairs=min(len(d.pairs) for d in arms.values()))"
+  replace = "settled.update(q_pair_search=False)"
+  models = "the judged design with fewer groups than were launched"
+
+  [[target.mutant]]
+  id = "the-exclusion-chosen-again"
+  find = "    if options.get(\"exclude_pairs\") == \"cv\":\n        settled"
+  replace = "    if False:\n        settled"
+  models = "the noise of a design leaving out another number of pairs"
+
+  [[target.mutant]]
+  id = "the-judged-criterion-told-as-its-own"
+  find = "dataclasses.replace(d, exclusion_criterion=[])"
+  replace = "dataclasses.replace(d)"
+  models = "a cost curve that chose nothing on the launched design"
+
+  [[target.mutant]]
+  id = "in-sample-gaps-as-held-out-ones"
+  find = "        final = final.model_copy(update={\"arm_designs\": _without_held_out_residuals(final.arm_designs)})\n        if options"
+  replace = "        if options"
+  models = "a short panel's power read from gaps the design was made on, unmarked"
+
+  [[target.mutant]]
+  id = "no-power-on-a-short-panel"
+  find = "        if options.get(\"compute_power\"):\n            final"
+  replace = "        if False:\n            final"
+  models = "the power analysis dropped where no week is held out"
+
+  [[target.mutant]]
+  id = "judged-with-nothing-to-judge-on"
+  find = "judges = bool(holdout) and _is_judged(options, for_the_test)"
+  replace = "judges = _is_judged(options, for_the_test)"
+  models = "a design solved for on a panel that holds no week out"
+
+  [[target.mutant]]
+  id = "the-judged-designs-left-out-markets-are-announced"
+  find = "            warnings.filterwarnings(\"ignore\", category=PangeoExcludedUnitWarning)"
+  replace = "            pass"
+  models = "a warning naming markets of a design nobody ran as left out of the experiment"
+
+[[target]]
+name = "pangeo-launched-estimator"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_launched.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-option-is-not-passed"
+  find = "launched=launched, refit="
+  replace = "refit="
+  models = "launched_design accepted by the config and lost by the estimator"
+
+  [[target.mutant]]
+  id = "nothing-said-when-it-is-made-again"
+  find = "            elif post_df is not None and not post_df.empty:\n"
+  replace = "            elif False:\n"
+  models = "an analysis on a design made again, with no warning"
+
+  [[target.mutant]]
+  id = "warned-on-a-design-run"
+  find = "            elif post_df is not None and not post_df.empty:\n"
+  replace = "            else:\n"
+  models = "the warning on runs that analyse nothing"
+
+[[target]]
+name = "pangeo-launched-config"
+module-path = "mlsynth/utils/pangeo_helpers/config.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_launched.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "read-without-an-experiment"
+  find = "        if self.post_col is None:\n            raise ValueError(\"launched_design"
+  replace = "        if False:\n            raise ValueError(\"launched_design"
+  models = "launched_design on a design run"
+
+  [[target.mutant]]
+  id = "groups-of-another-size-taken"
+  find = "        if k != self.supergeos_per_group:\n            raise ValueError(f\"launched_design"
+  replace = "        if False:\n            raise ValueError(f\"launched_design"
+  models = "a table of threes analysed as pairs"
+
+[[target]]
+name = "pangeo-launched-structures"
+module-path = "mlsynth/utils/pangeo_helpers/structures.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_launched.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-number-lost-between-arms"
+  find = "for p, g in zip(design.pairs, groups):"
+  replace = "for g, p in zip(groups, design.pairs):"
+  models = "the second arm's groups numbered with a gap"
+
+  [[target.mutant]]
+  id = "the-first-part-always-treated"
+  find = "sides.insert(treated, p.treatment)"
+  replace = "sides.insert(0, p.treatment)"
+  models = "a table whose treated half is the control one"
+
+  [[target.mutant]]
+  id = "the-excluded-left-off"
+  find = "rows += [(u, arm, None, None, \"excluded\") for u in design.excluded_units]"
+  replace = "rows += []"
+  models = "a table that does not place every market"

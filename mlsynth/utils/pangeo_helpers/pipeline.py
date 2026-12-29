@@ -395,10 +395,15 @@ def _warn_excluded(arm, n_units: int, excluded) -> None:
             PangeoExcludedUnitWarning, stacklevel=3)
 
 
+def _estimand(arm, markets: int, left_out: str) -> str:
+    """What the estimate refers to when a design leaves markets out: the ``markets`` it kept."""
+    return (f"the return (or effect) of the {markets} included markets of arm {arm!r}, weighted as the estimator "
+            f"weights them; {left_out} are excluded at design time")
+
+
 def _warn_pairs_excluded(arm, n_units: int, kept: int, dropped: int, excluded) -> str:
     """Warn that an arm's pairs were excluded at design time, and return the estimand it restates."""
-    estimand = (f"the return (or effect) of the {2 * kept} included markets of arm {arm!r}, weighted as the "
-                f"estimator weights them; {dropped} pairs ({len(excluded)} markets) are excluded at design time")
+    estimand = _estimand(arm, 2 * kept, f"{dropped} pairs ({len(excluded)} markets)")
     warnings.warn(
         f"PANGEO: arm {arm!r} excludes {dropped} of {n_units // 2} pairs at design time "
         f"({len(excluded)} of {n_units} markets left out, results.excluded_units). The estimate is {estimand}, "
