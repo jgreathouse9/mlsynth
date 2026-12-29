@@ -46271,6 +46271,24 @@ timeout = 600.0
   models = "part labels given a meaning"
 
   [[target.mutant]]
+  id = "a-categorys-unused-parts-are-supergeos"
+  find = "rows.groupby(\"part\", sort=False, observed=True)[\"status\"]"
+  replace = "rows.groupby(\"part\", sort=False, observed=False)[\"status\"]"
+  models = "a table with categorical columns refused, each group counted as holding every group's supergeos"
+
+  [[target.mutant]]
+  id = "a-categorys-unused-group-is-a-group"
+  find = "placed.groupby(\"group\", sort=False, observed=True)"
+  replace = "placed.groupby(\"group\", sort=False, observed=False)"
+  models = "a group label no row uses read as a group with no market"
+
+  [[target.mutant]]
+  id = "a-categorys-unused-parts-are-empty-sides"
+  find = "in rows.groupby(\"part\", sort=False, observed=True)}"
+  replace = "in rows.groupby(\"part\", sort=False, observed=False)}"
+  models = "untreated supergeos with no market added to a group"
+
+  [[target.mutant]]
   id = "a-market-with-no-place-is-dropped"
   find = "    if unplaced:\n"
   replace = "    if False:\n"

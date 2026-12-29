@@ -27,7 +27,7 @@ from mlsynth import PANGEO
 from mlsynth.config_models import PANGEOConfig
 from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
 from mlsynth.utils.pangeo_helpers import make_seasonal_sales_panel, pipeline, triplet_design
-from mlsynth.utils.pangeo_helpers.launched import join_strata
+from mlsynth.utils.pangeo_helpers.launched import join_strata, read_table
 from mlsynth.utils.pangeo_helpers.structures import (
     PangeoExcludedUnitWarning,
     PangeoInSampleNoiseWarning,
@@ -300,6 +300,20 @@ def test_the_table_holds_one_row_a_market():
     assert sorted(kept["group"].unique()) == list(range(1, 9))
     assert (kept.groupby("group")["arm"].nunique() == 1).all()
     assert t.loc[t["status"] == "excluded", ["group", "part"]].isna().all().all()
+
+
+def test_categorical_columns_read_as_plain_ones():
+    """A table with categorical columns has the categories of every group in each group's rows, and may have ones no row
+    uses. None of them is a supergeo or a group."""
+    plain = pd.DataFrame({
+        "unit": ["a", "b", "c", "d", "e", "f", "g"], "arm": ["A"] * 7, "group": ["one"] * 3 + ["two"] * 3 + [None],
+        "part": ["one-left", "one-right", "one-right", "two-left", "two-right", "two-left", None],
+        "status": ["treatment", "control", "control", "control", "treatment", "control", "excluded"]})
+    t = plain.astype({c: "category" for c in ("arm", "group", "part", "status")})
+    t["group"] = t["group"].cat.add_categories("three")
+    groups, out = read_table(t)
+    assert (groups, out) == read_table(plain)
+    assert [(g.treated, g.untreated) for g in groups] == [(("a",), (("b", "c"),)), (("e",), (("d", "f"),))]
 
 
 def test_the_table_of_a_group_of_three_keeps_its_untreated_supergeos_apart():

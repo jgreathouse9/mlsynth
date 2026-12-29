@@ -76,7 +76,7 @@ def _label(g: Any) -> str:
 
 def _supergeos(rows: pd.DataFrame) -> int:
     """Raises unless the group's rows are one treated supergeo and one or two others; returns how many it has."""
-    sides = rows.groupby("part", sort=False)["status"].nunique()
+    sides = rows.groupby("part", sort=False, observed=True)["status"].nunique()
     if (sides > 1).any():
         raise ValueError(f"part {sides[sides > 1].index[0]!r} holds both treated and control markets")
     treated = rows.loc[rows["status"] == "treatment", "part"].nunique()
@@ -130,7 +130,7 @@ def read_table(table: pd.DataFrame) -> Tuple[List[LaunchedGroup], List[Any]]:
     if "part" not in t.columns:
         placed = placed.assign(part=placed["status"])
     groups, first = [], None
-    for label, rows in placed.groupby("group", sort=False):
+    for label, rows in placed.groupby("group", sort=False, observed=True):
         try:
             k = _supergeos(rows)
             if first is not None and k != first[1]:
@@ -141,7 +141,7 @@ def read_table(table: pd.DataFrame) -> Tuple[List[LaunchedGroup], List[Any]]:
         except ValueError as exc:
             raise ValueError(f"launched_design, group {_label(label)}: {exc}.") from None
         first = first or (_label(label), k)
-        sides = {part: tuple(side["unit"]) for part, side in rows.groupby("part", sort=False)}
+        sides = {part: tuple(side["unit"]) for part, side in rows.groupby("part", sort=False, observed=True)}
         treated = rows.loc[rows["status"] == "treatment", "part"].iloc[0]
         groups.append(LaunchedGroup(
             label=label, arm=rows["arm"].iloc[0] if "arm" in rows.columns else None, treated=sides.pop(treated),
