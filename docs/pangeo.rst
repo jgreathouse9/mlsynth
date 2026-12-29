@@ -53,9 +53,9 @@ PANGEO is two stages:
 
 The two stages share one quantity: both the design objective and the
 standard error of the realised effect are governed by the variance of the
-supergeo *gap* residual. Minimising non-parallelism simultaneously
-minimises the MDE and tightens the CI — optimising parallelism is
-optimising inferential precision.
+supergeo *gap* residual. Pairs that run more nearly parallel give a smaller
+MDE and a narrower interval, so looking for parallel pairs is looking for
+precision.
 
 This is a principled deviation from Google's Supergeo Design. Chen et
 al. (2023) match supergeos on a scalar summary —
@@ -66,8 +66,8 @@ difference-in-differences, which *differences trajectories over time*, so
 two markets with identical totals but different seasonal shapes are not
 interchangeable for it even though scalar matching scores them as a
 perfect match. In trending, seasonal data — which is essentially all
-geo-marketing data — matching on shape, not on a single number is
-what makes the post-period comparison valid. (The simulation at the end
+geo-marketing data — matching on shape, not on a single number, is
+what makes the post-period comparison precise. (The simulation at the end
 of this page quantifies the gap: when geos share a baseline mean but
 differ in shape, PANGEO recovers the effect ~30× more precisely than a
 scalar match.)
@@ -189,23 +189,101 @@ PANGEO can make a good experiment *likely*, but it cannot manufacture one
 that the data do not support. Three assumptions underpin it, and each
 points at a way the method can fail or stall.
 
-1. Parallel trends (the crux). The design maximises parallelism in the
-   pre-period; the validity of the Stage-2 effect estimate rests on that
-   parallelism persisting into the post-period absent treatment — i.e.
-   the treatment and control supergeos *would have continued to move
-   together* had the campaign never launched. This is exactly the
-   difference-in-differences parallel-trends assumption, and it is the
-   assumption PANGEO is organised around.
+1. Parallel trends, for precision. Without the treatment, the two halves of a
+   pair would have gone on moving together through the experiment.
 
-   *Remark.* PANGEO *optimises* pre-period parallelism (making the
-   assumption as plausible as the data allow) but cannot guarantee it holds
-   out-of-sample. If a shock hits the treated markets, a competitor reacts
-   only there, or the pre-period co-movement was coincidental, the
-   post-period gap diverges on its own and the ATT is biased — the same
-   Achilles' heel as any DiD. The achieved parallelism :math:`R^2` (low
-   values mean no balanced design exists), the reported MDE, and a placebo /
-   blank-window check on the held-out pre-period are the diagnostics that
-   flag the risk.
+   In a study where nobody chose the treated places by chance, this is what
+   makes a difference-in-differences estimate an estimate of the effect. The
+   treated places may have been picked because they were growing, and then the
+   gap that opens after the launch is partly growth. PANGEO's treated halves are
+   picked by a coin (in a group of three, the treated supergeo is drawn from the
+   three). Two results rest on the coin alone and hold however the markets move:
+
+   - The pairs' contrast (``results.effects.randomization``) is right on average
+     over the coins, for the average of the effects on a pair's two halves. A gap
+     that would have opened between them anyway is as likely to be added to the
+     effect as taken from it.
+   - The sign-flip test rejects a true hypothesis of no effect no more often than
+     its level says, and its interval covers an effect that is the same in every
+     pair as often as it says (*Inference*, under Stage 2). A pair whose halves
+     drift apart does so whichever half was treated, so the coin patterns the
+     test compares the estimate with contain the drift too.
+
+   An experiment has one toss, though, and *right on average* is about all the
+   tosses that might have been. How far off the one toss is likely to be is what
+   parallel trends decides. If the halves of a pair drift apart during the test,
+   the estimate carries that drift. So the design looks for halves that ran
+   together, and what it buys is a smaller error and a narrower interval.
+
+   The numbers read from held-out weeks need more than the coin: the minimum
+   detectable effect and the time-based test take the drift of the held-out weeks
+   as the drift to expect during the experiment (*Time-based MDE with few pairs*,
+   below).
+
+   *Remark.* What each failure costs, on simulated panels in which nothing was
+   treated, so that every estimate is error
+   (``benchmarks/studies/supergeo/parallel_trends.py``; 48 markets, halves of up
+   to two, 52 weeks and an 8-week test, 24 panels, 24 tosses of the coins on
+   each). In the last row sales fall by a fifth in a quarter of the markets,
+   picked at random, on the day the test starts:
+
+   .. list-table::
+      :header-rows: 1
+      :widths: 36 16 16 16 16
+
+      * - Without the treatment
+        - Average error
+        - Typical error
+        - Sign-flip test rejects
+        - Time-based test rejects
+      * - No market has a trend of its own
+        - -0.01
+        - 0.19
+        - 6.1%
+        - 0.5%
+      * - ... with four times the noise
+        - 0.01
+        - 0.46
+        - 5.0%
+        - 0.7%
+      * - Every market has a trend of its own
+        - 0.00
+        - 0.66
+        - 4.2%
+        - 0.9%
+      * - A shock at the launch
+        - -0.09
+        - 2.54
+        - 4.9%
+        - 80%
+
+   Errors are in percent of average sales, the typical one is the root mean
+   square, and both tests are at a nominal 5%. In every row the errors average out
+   to zero within simulation error, and the sign-flip test rejects about as often
+   as its level. The shock makes the typical error 13 times that of the first row,
+   and the time-based test takes it for an effect in four tests of five.
+
+   *Remark.* Three numbers say how parallel the pairs are likely to stay. A pair's
+   ``parallelism_r2`` is not one of them: it is measured on the weeks the pair was
+   picked to match on, and is high for that reason. Before the launch, read
+   ``results.held_out_parallelism`` (*Parallel on weeks the design did not read*)
+   and the minimum detectable effect. After the experiment,
+   ``results.effects.sensitivity`` puts the estimate beside the largest gap that
+   opened when nothing was treated (*The estimate beside the largest drift seen*).
+
+   *Remark.* A test for parallel trends before the launch, made after the toss, is
+   not needed for the results above, and passing it does not make them any truer.
+   In observational studies such tests often have low power, and going on only
+   when one passes distorts the estimate further (Roth et al., 2023, pp. 30-31).
+   How the two sides looked before the launch can still say something about the
+   size of the error. In the study above, the quarter of a panel's tosses whose
+   sides had run least parallel erred 1.6, 1.0, 1.9 and 1.1 times as much, in the
+   order of the table, as the quarter whose sides had run most parallel. But a
+   toss refused for how it looks changes the experiment: the sign-flip test counts
+   every pattern of the coins, and some of those would have been refused too.
+   Whoever means to refuse a toss has to fix the rule before the first one and
+   compare the estimate only with tosses that pass it (Morgan and Rubin, 2012,
+   section 2.1, p. 4). PANGEO tosses once and has no such rule.
 
 2. A linear factor structure for the no-treatment outcomes
    (Eq. :eq:`factor`). The gap decomposition that makes "match on trajectory"
@@ -232,8 +310,11 @@ When PANGEO Fails or Stalls
 
 The concrete failure / stall modes:
 
-- Parallel trends breaks post-launch — the dominant risk, above. No
-  design fixes it; only the diagnostics warn of it.
+- The halves of some pairs drift apart after the launch: a shock hits the
+  treated markets, a competitor reacts only there, or the movement together
+  before the launch was luck. The estimate carries the drift, and no design can
+  prevent it. The sign-flip interval widens to allow for it; the time-based test
+  does not, and rejects too often.
 - No matchable structure. If the geos are so heterogeneous that *no*
   partition achieves high parallelism, PANGEO still returns the best
   feasible design, but the parallelism :math:`R^2` stays low and the MDE
@@ -256,11 +337,10 @@ The concrete failure / stall modes:
 - Too few geos / arms. A pool that cannot form a balanced pair (e.g.
   two wildly different markets) has no good design to find.
 
-In short: PANGEO improves the *plausibility* of parallel trends by
-construction and *quantifies the residual risk* (parallelism
-:math:`R^2`, MDE), but it inherits DiD's identifying assumption instead of
-removing it. Treat a low parallelism :math:`R^2` or a large MDE as
-the design telling you the experiment is fragile.
+In short: the coins make the estimate right on average and the sign-flip test
+valid, and parallel halves make the one estimate you get a close one. A
+``gap_left`` near 1 or a large MDE says that the halves are not parallel enough
+for the effect you hope to find.
 
 Stage 1 --- the supergeo design
 -------------------------------
@@ -4603,6 +4683,15 @@ Covariates." Working paper; implemented in the `xsynthdid
 
 Li, K. T., & Van den Bulte, C. (2022). "Augmented Difference-in-Differences."
 *Marketing Science* 42(4):746-767.
+
+Morgan, K. L., & Rubin, D. B. (2012). "Rerandomization to Improve Covariate
+Balance in Experiments." *The Annals of Statistics* 40(2):1263-1282. Read as
+arXiv:1207.5625v1, whose pages are cited.
+
+Roth, J., Sant'Anna, P. H. C., Bilinski, A., & Poe, J. (2023). "What's Trending
+in Difference-in-Differences? A Synthesis of the Recent Econometrics
+Literature." *Journal of Econometrics* 235(2):2218-2244. Read as
+arXiv:2201.01194v3, whose pages are cited.
 
 Ritzwoller, D. M., Romano, J. P., & Shaikh, A. M. (2025). "Randomization
 Inference: Theory and Applications." arXiv:2406.09521v2.
