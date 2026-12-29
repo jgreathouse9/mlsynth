@@ -125,12 +125,14 @@ class TimeBasedInference:
     independent_windows: int
 
 
-def window_noise(gaps: np.ndarray, weights: np.ndarray, n_held_out: int, horizon: int) -> TimeBasedNoise:
-    """The noise of a ``horizon``-period estimate, from the last ``n_held_out`` periods of the pairs' ``gaps``.
+def run_errors(gaps: np.ndarray, weights: np.ndarray, n_held_out: int, horizon: int) -> np.ndarray:
+    """``e_ks`` of the module docstring: every pair's error on every run of ``horizon`` consecutive periods among the
+    last ``n_held_out``, pairs by runs. No runs when the held-out window is shorter than the horizon or nothing precedes
+    it. The weights are checked here and used by the callers.
 
     ``gaps`` is pairs by pre-periods and ``weights`` the pairs' weights, in any unit. Each gap is taken about its first
     value before anything is summed, which changes no error and keeps the level out of the rounding (CLAUDE.md
-    invariant 9); squares are taken after dividing by the largest root mean square.
+    invariant 9).
 
     Raises
     ------
@@ -152,18 +154,28 @@ def window_noise(gaps: np.ndarray, weights: np.ndarray, n_held_out: int, horizon
         raise MlsynthDataError(f"PANGEO time-based noise: {n_B} held-out periods of {T0}.")
     first = T0 - n_B
     if first < 1 or not 1 <= X <= n_B:       # nothing before the held-out periods to compare with, or no full run
-        return TimeBasedNoise(_NAN, _NAN, 0, 0)
+        return np.empty((G.shape[0], 0))
     D = G - G[:, :1]
     starts = np.arange(first, T0 - X + 1)
     before = np.cumsum(D, axis=1)[:, starts - 1] / starts
-    errors = sliding_window_view(D[:, first:], X, axis=1).mean(axis=2) - before
+    return sliding_window_view(D[:, first:], X, axis=1).mean(axis=2) - before
+
+
+def window_noise(gaps: np.ndarray, weights: np.ndarray, n_held_out: int, horizon: int) -> TimeBasedNoise:
+    """The noise of a ``horizon``-period estimate, from the last ``n_held_out`` periods of the pairs' ``gaps``
+    (:func:`run_errors`, which refuses malformed input). Squares are taken after dividing by the largest error."""
+    errors = run_errors(gaps, weights, n_held_out, horizon)
+    runs = errors.shape[1]
+    if not runs:
+        return TimeBasedNoise(_NAN, _NAN, 0, 0)
+    w, apart = np.asarray(weights, dtype=float), int(n_held_out) // int(horizon)
     size = np.abs(errors).max()
     if size == 0.0:
-        return TimeBasedNoise(0.0, _NAN, int(starts.size), n_B // X)
+        return TimeBasedNoise(0.0, _NAN, runs, apart)
     v = (w / w.sum()) ** 2 * np.mean((errors / size) ** 2, axis=1)
     total = float(v.sum())
-    df = float((n_B // X) * total ** 2 / np.sum(v ** 2))
-    return TimeBasedNoise(float(size * np.sqrt(total)), df, int(starts.size), n_B // X)
+    df = float(apart * total ** 2 / np.sum(v ** 2))
+    return TimeBasedNoise(float(size * np.sqrt(total)), df, runs, apart)
 
 
 def held_out_gaps(pairs: Sequence[Any]) -> Tuple[np.ndarray, int]:

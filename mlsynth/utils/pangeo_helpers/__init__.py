@@ -23,6 +23,8 @@ Module layout:
 * :mod:`.held_out_parallelism` -- how parallel the groups are on weeks the
   design did not read.
 * :mod:`.time_based` -- the MDE and test read from held-out weeks, not coins.
+* :mod:`.sensitivity` -- the estimate beside the largest gap seen over an
+  untreated run of the experiment's length.
 * :mod:`.simulation` -- seasonal factor-model sales generator.
 * :mod:`.structures` -- :class:`PangeoResults`, :class:`ArmDesign`,
   :class:`SupergeoPair`.
@@ -50,6 +52,7 @@ from .power import (
     TrimmedMatchPower,
     compute_pangeo_power,
 )
+from .sensitivity import DriftSensitivity
 from .setup import PangeoInputs, build_post_matrix, prepare_pangeo_inputs
 from .simulation import make_seasonal_sales_panel
 from .structures import ArmDesign, HeldOutParallelism, PangeoResults, SupergeoPair, ValidationDesign
@@ -60,6 +63,7 @@ __all__ = [
     "ArmDesign",
     "AttEstimate",
     "HeldOutParallelism",
+    "DriftSensitivity",
     "MDEPoint",
     "PangeoEffects",
     "PangeoInputs",

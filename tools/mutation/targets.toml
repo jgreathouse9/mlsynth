@@ -42459,8 +42459,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "time-based-df-counts-overlapping-runs"
-  find = "    df = float((n_B // X) *"
-  replace = "    df = float(starts.size *"
+  find = "    df = float(apart *"
+  replace = "    df = float(runs *"
   models = "overlapping runs counted as independent evidence, so the degrees of freedom are too many"
 
   [[target.mutant]]
@@ -42483,8 +42483,8 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "time-based-runs-read-the-design-window"
-  find = "    errors = sliding_window_view(D[:, first:], X, axis=1).mean(axis=2) - before"
-  replace = "    errors = sliding_window_view(D[:, 1:], X, axis=1).mean(axis=2)[:, :starts.size] - before"
+  find = "    return sliding_window_view(D[:, first:], X, axis=1).mean(axis=2) - before"
+  replace = "    return sliding_window_view(D[:, 1:], X, axis=1).mean(axis=2)[:, :starts.size] - before"
   models = "runs taken from the periods the design was fitted on"
 
   [[target.mutant]]
@@ -42603,20 +42603,20 @@ timeout = 600.0
 
   [[target.mutant]]
   id = "time-based-test-on-the-pre-period-horizon"
-  find = "n_held_out, n_post)"
-  replace = "n_held_out, 1)"
+  find = "window_noise(gaps, shares, n_held_out, n_post)"
+  replace = "window_noise(gaps, shares, n_held_out, 1)"
   models = "the estimate over the whole experiment judged by single periods' noise"
 
   [[target.mutant]]
   id = "time-based-test-not-attached"
-  find = "        time_based=time_based,\n"
-  replace = "        time_based={},\n"
+  find = "        time_based=time_based, sensitivity=sensitivity,\n"
+  replace = "        time_based={}, sensitivity=sensitivity,\n"
   models = "the time-based test computed and dropped"
 
   [[target.mutant]]
   id = "time-based-arm-reads-the-program"
-  find = "time_based_inference(level, randomization[level].att,"
-  replace = "time_based_inference(level, randomization[\"program\"].att,"
+  find = "time_based_inference(level, att, window_noise"
+  replace = "time_based_inference(level, randomization[\"program\"].att, window_noise"
   models = "every arm tested on the program's estimate"
 
 [[target]]
@@ -46665,4 +46665,94 @@ timeout = 600.0
   id = "the-report-is-never-made"
   find = "            results = results.model_copy(update={\"held_out_parallelism\": held_out_parallelism_of(results, inputs)})\n"
   replace = "            held_out_parallelism_of(results, inputs)\n"
+  models = "the numbers computed and thrown away"
+
+[[target]]
+name = "pangeo-sensitivity"
+module-path = "mlsynth/utils/pangeo_helpers/sensitivity.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_sensitivity.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-largest-pair-and-not-the-program"
+  find = "np.abs((w / w.sum()) @ errors).max()"
+  replace = "np.abs((w / w.sum())[:, None] * errors).max()"
+  models = "pairs that drift in opposite directions counted as drift of the program"
+
+  [[target.mutant]]
+  id = "a-gap-in-one-direction-only"
+  find = "np.abs((w / w.sum()) @ errors).max()"
+  replace = "((w / w.sum()) @ errors).max()"
+  models = "drift against the estimate's own side left out"
+
+  [[target.mutant]]
+  id = "the-typical-gap-called-the-largest"
+  find = "np.abs((w / w.sum()) @ errors).max()"
+  replace = "np.abs((w / w.sum()) @ errors).mean()"
+  models = "the average gap reported as the largest"
+
+  [[target.mutant]]
+  id = "the-weights-are-dropped"
+  find = "np.abs((w / w.sum()) @ errors).max()"
+  replace = "np.abs(np.ones(w.size) / w.size @ errors).max()"
+  models = "pairs weighted equally beside an estimate that weights them"
+
+  [[target.mutant]]
+  id = "a-negative-estimate-has-a-negative-multiple"
+  find = "    times = abs(att) / largest if"
+  replace = "    times = att / largest if"
+  models = "a fall in sales reported as less than no drift"
+
+  [[target.mutant]]
+  id = "no-gap-is-a-division-by-zero"
+  find = "    times = abs(att) / largest if largest > 0.0 else (math.inf if att != 0.0 else _NAN)"
+  replace = "    times = abs(att) / largest"
+  models = "sides that never moved apart stopping the analysis"
+
+  [[target.mutant]]
+  id = "no-run-is-a-gap-of-zero"
+  find = "        return DriftSensitivity(level, att, _NAN, _NAN, 0, 0)"
+  replace = "        return DriftSensitivity(level, att, 0.0, math.inf, 0, 0)"
+  models = "an experiment longer than the held-out window reported as larger than any drift"
+
+  [[target.mutant]]
+  id = "the-range-ignores-the-drift-allowed"
+  find = "        return self.att - times * self.largest_gap, self.att + times * self.largest_gap"
+  replace = "        return self.att - self.largest_gap, self.att + self.largest_gap"
+  models = "bounds(2) giving bounds(1)"
+
+  [[target.mutant]]
+  id = "a-negative-drift-is-accepted"
+  find = "        if not (math.isfinite(times) and times >= 0):"
+  replace = "        if not math.isfinite(times):"
+  models = "a range whose lower end is above its upper one"
+
+[[target]]
+name = "pangeo-sensitivity-runs"
+module-path = "mlsynth/utils/pangeo_helpers/time_based.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_sensitivity.py mlsynth/tests/test_pangeo_time_based.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "nothing-before-the-run-is-an-error"
+  find = "        return np.empty((G.shape[0], 0))\n"
+  replace = "        first = 1\n"
+  models = "a window with nothing before it, or shorter than the experiment, measured on whatever is there"
+
+[[target]]
+name = "pangeo-sensitivity-effects"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_sensitivity.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "the-returned-designs-drift"
+  find = "        sensitivity[level] = drift_sensitivity(level, att, gaps, shares, n_held_out, n_post)\n"
+  replace = "        returned = [p for arm in arms_in for p in results.arm_designs[arm].pairs]\n        own = np.vstack([np.asarray(p.treatment_mean) - np.asarray(p.control_mean) for p in returned])\n        sensitivity[level] = drift_sensitivity(level, att, own, np.ones(len(returned)), n_held_out, n_post)\n"
+  models = "the design that read the held-out weeks judged on them"
+
+  [[target.mutant]]
+  id = "the-sensitivity-is-not-returned"
+  find = "        time_based=time_based, sensitivity=sensitivity,\n"
+  replace = "        time_based=time_based,\n"
   models = "the numbers computed and thrown away"

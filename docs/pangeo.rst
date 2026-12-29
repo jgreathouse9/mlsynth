@@ -3977,6 +3977,89 @@ residuals at the pooled lift, and the national lift
 national return, conditional on the strata's counterfactual responses.
 ``summary()`` gives every lift in percent.
 
+The estimate beside the largest drift seen
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A reader who doubts parallel trends will ask how badly they would have to fail
+for the result to go away. The held-out weeks give a scale for the answer. Take
+every run of held-out weeks as long as the experiment. Nothing was treated in any
+of them, so whatever gap opened between the treated and the control markets over
+such a run is drift. Write :math:`E_s=\sum_p w_p e_{p,s}` for the
+difference-in-differences contrast on the run starting at period :math:`s`, with
+:math:`e_{p,s}` as in the time-based test above and the weights :math:`w_p`
+summing to one. ``results.effects.sensitivity`` compares the estimate with the
+largest of them:
+
+.. code-block:: python
+
+   s = results.effects.sensitivity["program"]   # or an arm's label
+   print(s.largest_gap)         # max over the runs of |E_s|, on the outcome's scale
+   print(s.times_largest_gap)   # the estimate over it
+   print(s.bounds())            # the effect if drift was at most the largest seen
+   print(s.bounds(2))           # ... or at most twice it
+   print(results.effects.sensitivity_summary())
+
+An estimate of 4 beside a largest gap of 1.6 is 2.5 times it. No effect is then
+inside ``bounds(m)`` only if :math:`m` is at least 2.5: the markets would have had
+to drift apart during the experiment by two and a half times as much as they ever
+did over the held-out weeks.
+
+The idea is Rambachan and Roth's (2023, section 2.4.1, p. 2563). They let the
+violation of parallel trends after the treatment be at most a multiple of the
+largest one before it, and advise reporting the multiple at which the conclusion
+changes (section 6.1.3, p. 2583). Their multiple is on the change from one period
+to the next and this one is on the average gap over a run as long as the
+experiment, so the two are not on one scale.
+
+This is a description and not a test. The largest of a few runs is partly luck,
+and an estimate can exceed it with no effect at all. How often, over tests in which
+nothing was treated (``benchmarks/studies/supergeo/sensitivity.py``; 52 weeks, an
+8-week test, 12 pairs of halves of up to two markets, 1,000 deals of the coins on
+each panel):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 15 15 15 15
+
+   * - ``times_largest_gap`` with no effect
+     - above 1
+     - above 2
+     - above 3
+     - 95th percentile
+   * - Simulated sales, 40 panels
+     - 27%
+     - 10%
+     - 5%
+     - 3.1
+   * - ... with four times the noise, 40 panels
+     - 27%
+     - 8%
+     - 3%
+     - 2.6
+   * - Walmart stores, 10 panels
+     - 25%
+     - 8%
+     - 3%
+     - 2.7
+
+An effect as large as the reported minimum detectable effect gave a median of 3.3,
+2.3 and 2.3 on the three rows, and one twice as large 6.6, 4.6 and 4.7.
+
+Reading it:
+
+- Take the decision on the sign-flip test. Its level comes from the coins, and it
+  holds however far the markets drift. The multiple answers the other question,
+  how large the drift would have to be.
+- A multiple near 1 or 2 is what luck gives. One of 5 or more says that nothing
+  like the estimate happened over the held-out weeks.
+- The scale is only as wide as the history behind it. A shock of a kind the
+  held-out weeks did not contain is outside it, whatever the multiple.
+- The runs overlap; ``independent_windows`` counts those that do not. With one or
+  two the largest gap is a rough number. It is ``nan`` when the experiment is
+  longer than the held-out window.
+- The runs are those of ``results.held_out_designs``, whose groups were made
+  without the held-out weeks, under that design's own coins.
+
 Covariates the treatment cannot move
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -4310,6 +4393,10 @@ Helper Modules
    :members:
    :undoc-members:
 
+.. automodule:: mlsynth.utils.pangeo_helpers.sensitivity
+   :members:
+   :undoc-members:
+
 .. automodule:: mlsynth.utils.pangeo_helpers.time_based
    :members:
    :undoc-members:
@@ -4500,6 +4587,9 @@ Mathematics* 17:449-467.
 
 Edmonds, J. (1965). "Maximum Matching and a Polyhedron with 0,1-Vertices."
 *Journal of Research of the National Bureau of Standards* 69B:125-130.
+
+Rambachan, A., & Roth, J. (2023). "A More Credible Approach to Parallel
+Trends." *The Review of Economic Studies* 90(5):2555-2591.
 
 Wing, C., Freedman, S. M., & Hollingsworth, A. (2024). "Stacked
 Difference-in-Differences." NBER Working Paper 32054.
