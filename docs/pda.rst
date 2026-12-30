@@ -228,7 +228,13 @@ fourth that hands the problem to a mixed-integer solver.
 ``leaps::regsubsets`` algorithm [FurnivalWilson]_: a depth-first search over
 subsets driven by the symmetric sweep operator on the augmented cross-product
 matrix :math:`[\mathbf{1},\mathbf{X},\mathbf{y}]'
-[\mathbf{1},\mathbf{X},\mathbf{y}]`. Sweeping a donor in leaves the running
+[\mathbf{1},\mathbf{X},\mathbf{y}]`. The treated series and every donor are
+first centred on their own pre-period means, so the matrix holds products of
+deviations. Every candidate model has an intercept, which makes its residuals
+the same at any level of the data; centring before the products are formed
+makes the arithmetic agree, so adding a constant to the treated series or to
+any donor returns the same subset, the same slopes and a counterfactual moved
+by that constant. Sweeping a donor in leaves the running
 :math:`\mathrm{RSS}` in the response diagonal in :math:`O(p^2)`, and the reverse
 sweep removes it on backtracking, so no OLS is ever re-solved from scratch. Each
 subtree is bounded below by the smallest :math:`\mathrm{RSS}` it can reach
