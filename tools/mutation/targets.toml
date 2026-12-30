@@ -2794,6 +2794,54 @@ timeout = 120.0
   models = "the same defect in the brute-force reference search that the branch-and-bound engine is validated against. Left here it would make the oracle agree with a faulty incumbent, so the backend-agreement test would pass while both were wrong -- the reason this mutant is listed separately from the Furnival-Wilson one"
 
 [[target]]
+name = "pda-hcw-level-invariance"
+module-path = "mlsynth/utils/pda_helpers/hcw/estimation.py"
+test-command = "python -m pytest mlsynth/tests/test_pda_hcw_level_invariance.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-cross-products-are-formed-at-the-data-s-level"
+  find = "    yc = y_pre - y_pre.mean()\n    Xc = X_pre - X_pre.mean(axis=0)\n"
+  replace = "    yc = y_pre\n    Xc = X_pre\n"
+  models = "the code before the fix (issue 1447): [1, X]'[1, X], [1, X]'y and y'y on the raw series, so the sweep of the constant, the subset scorer's y'y - b'G^+ b and the warm start's centred products each subtract numbers of size T0 * level**2 to reach one of size T0 * sd**2. At a level 500 times the standard deviation the scorer's rounding gave a warm-start incumbent a residual of 0.20 for 0.60 and another exactly zero, and the search reported a wrong subset certified; from a ratio near 5,000 the pseudo-inverse dropped the constant-against-level direction; from 500,000 the sweep itself returned wrong subsets. Every test that pinned these helpers used series at level zero and passed"
+
+  [[target.mutant]]
+  id = "only-the-response-is-centred"
+  find = "    Xc = X_pre - X_pre.mean(axis=0)\n"
+  replace = "    Xc = X_pre\n"
+  models = "half the fix: the response centred and the donors left at their level. The fit is the same regression in exact arithmetic, so nothing at level zero separates it, and the donors' block still cancels at the level"
+
+  [[target.mutant]]
+  id = "only-the-donors-are-centred"
+  find = "    yc = y_pre - y_pre.mean()\n"
+  replace = "    yc = y_pre\n"
+  models = "the other half: the donors centred and the response left at its level, so the total sum of squares is y'y - (1'y)**2 / n again and cancels at the treated series' level (a level on the treated series alone returned a wrong subset on 50 of 60 panels at 1e7)"
+
+  [[target.mutant]]
+  id = "the-donors-are-centred-on-one-grand-mean"
+  find = "    Xc = X_pre - X_pre.mean(axis=0)\n"
+  replace = "    Xc = X_pre - X_pre.mean()\n"
+  models = "one mean for the whole donor matrix in place of one per donor: a common level is removed and a level that differs by donor is not"
+
+  [[target.mutant]]
+  id = "the-refit-is-least-squares-on-the-raw-design"
+  find = "    X_sel = X[:T0, selected]\n    x_bar = X_sel.mean(axis=0)\n    y_bar = float(np.mean(y[:T0]))\n    coef, *_ = np.linalg.lstsq(X_sel - x_bar, y[:T0] - y_bar, rcond=None)\n    beta_full[selected] = coef\n    intercept_val = y_bar - float(x_bar @ coef)\n"
+  replace = "    Z = np.column_stack([np.ones(T0), X[:T0, selected]])\n    coef, *_ = np.linalg.lstsq(Z, y[:T0], rcond=None)\n    intercept_val = float(coef[0])\n    beta_full[selected] = coef[1:]\n"
+  models = "the refit before the fix: lstsq on [1, X_S] at the data's level, where the constant and a donor at a high level are nearly parallel and the default singular-value cut drops the direction between them. With the right subset in hand the counterfactual was off by up to 1.7 standard deviations of the treated series from a level of 6e6 (28 of 60 panels at 8e6). A fault of its own: the selection tests cannot see it, which is why the one-donor test exists"
+
+  [[target.mutant]]
+  id = "the-intercept-is-the-response-mean-alone"
+  find = "    intercept_val = y_bar - float(x_bar @ coef)\n"
+  replace = "    intercept_val = y_bar\n"
+  models = "the constant recovered from the centred fit without the donors' means, right only for donors that average zero"
+
+  [[target.mutant]]
+  id = "the-refit-centres-on-every-period"
+  find = "    x_bar = X_sel.mean(axis=0)\n"
+  replace = "    x_bar = X[:, selected].mean(axis=0)\n"
+  models = "the donors' means taken over the whole sample, so the post-period enters the fit: the centred donors no longer sum to zero over the pre-period and the regression is no longer the one with an intercept"
+
+[[target]]
 name = "rescm-tau-grid"
 module-path = "mlsynth/utils/laxscm_helpers/crossval.py"
 test-command = "python -m pytest mlsynth/tests/test_cv.py -q -p no:cacheprovider"

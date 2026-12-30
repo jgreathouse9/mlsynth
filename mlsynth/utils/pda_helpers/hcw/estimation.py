@@ -29,7 +29,7 @@ from ....exceptions import MlsynthEstimationError
 # Default cap on the number of branch-and-bound nodes explored. HCW's intended
 # small pools (a few dozen donors) certify the optimum in far fewer; a large
 # pool stops at the budget and returns the best incumbent with a valid
-# optimality gap rather than refusing. ~200k nodes is a few seconds at worst.
+# optimality gap instead of refusing. ~200k nodes is a few seconds at worst.
 _DEFAULT_NODE_BUDGET = 200_000
 
 # Past this many donors the discrete first-order warm start is skipped: seeding
@@ -88,24 +88,65 @@ def _rss(y: np.ndarray, Z: np.ndarray) -> float:
 
 
 def _gram(y_pre: np.ndarray, X_pre: np.ndarray):
-    """Pre-period sufficient statistics for OLS-by-subset.
+    """Pre-period cross-products of the centred series, for OLS-by-subset.
 
-    Returns ``(G, Zty, yty)`` for the augmented design ``Z = [1, X_pre]``:
-    ``G = Z'Z`` (``(N+1, N+1)``), ``Zty = Z'y`` (``(N+1,)``) and ``yty = y'y``.
-    Computed once; every subset's RSS then comes from a small submatrix solve,
-    so the best-subset search costs no SVD and is independent of ``T0`` per
-    subset.
+    The response and every donor are first centred on their own pre-period
+    means, in two passes: the means, then the differences. With ``yc`` and
+    ``Xc`` the centred series, returns ``(G, Zty, yty)`` for the design
+    ``Z = [1, Xc]``: ``G = Z'Z`` (``(N+1, N+1)``), ``Zty = Z'yc`` (``(N+1,)``)
+    and ``yty = yc'yc``. The constant keeps index 0 and donor ``j`` index
+    ``j + 1``, the layout every consumer reads. Computed once; every subset's
+    RSS then comes from a small submatrix solve, so the best-subset search
+    costs no SVD and is independent of ``T0`` per subset.
+
+    Every HCW model has an intercept, and a regression with an intercept has
+    the same residuals on the centred series as on the raw ones, so each
+    subset's RSS is the quantity it was. What changes is the arithmetic. On
+    the raw series the entries of ``[1, X]'[1, X]`` are of size ``T0 * m**2``
+    for a series at level ``m``, while the search compares sums of squares of
+    size ``T0 * s**2`` for a standard deviation ``s``, and it reached them by
+    subtraction: the sweep of the constant, ``y'y - b'G^+ b`` in
+    :func:`_subset_rss`, and ``X'X - (X'1)(1'X)/n`` in :func:`_centered_gram`
+    each cancel at the size of the level. Forming a cross-product squares the
+    range of the data, and once the condition number of the design reaches
+    ``u**-0.5`` (``u`` the unit roundoff) the computed product can be singular
+    or indefinite (Higham, Accuracy and Stability of Numerical Algorithms, 2nd
+    ed., 2002, section 20.4, pp. 386-387). For one donor, ``[1, x]`` has
+    condition number ``(m**2 + s**2 + 1) / s``, which reaches ``u**-0.5`` near
+    ``m = 14,000`` at ``s = 2``; more donors at a level reach it sooner.
+
+    Centring in two passes before the products are formed removes the level
+    from every one of them. Miller (Subset Selection in Regression, 2nd ed.,
+    2002, section 2.1, pp. 11-13) writes the two routes as the sides of one
+    identity, his equation (2.3). The left-hand side corrects the raw
+    cross-products, ``sum(x_j * x_l) - sum(x_j) * sum(x_l) / n``, which is
+    also the first stage of Gaussian elimination on the uncentred equations;
+    the right-hand side sums the products of deviations from the means and
+    "requires two passes through the data". In the single-precision
+    regression Miller takes from Longley, the left-hand side kept 3.1 to 7.2
+    accurate digits in the centred equations and the right-hand side 6.7 to
+    7.2 (Table 2.1), and the coefficients solved from the left-hand side had
+    no accurate digit in any of the seven. The gain holds only for
+    regressions that include an intercept.
+
+    The centred series sum to zero only up to the rounding of their means, so
+    ``G[0, 1:]`` and ``Zty[0]`` hold those small sums and the constant column
+    absorbs them: the fit is exact for any offset left in a centred series.
     """
-    Z = np.column_stack([np.ones(len(y_pre)), X_pre])
-    return Z.T @ Z, Z.T @ y_pre, float(y_pre @ y_pre)
+    yc = y_pre - y_pre.mean()
+    Xc = X_pre - X_pre.mean(axis=0)
+    Z = np.column_stack([np.ones(len(yc)), Xc])
+    return Z.T @ Z, Z.T @ yc, float(yc @ yc)
 
 
 def _subset_rss(G: np.ndarray, Zty: np.ndarray, yty: float, cols) -> float:
     """RSS of OLS on the intercept + donor columns ``cols`` from the Gram.
 
     ``RSS = y'y - (Z_S'y)' (Z_S'Z_S)^{+} (Z_S'y)`` over the submatrix indexed by
-    the intercept (column 0) and ``cols`` (shifted by +1). The solve goes through
-    a symmetric eigendecomposition, dropping the near-null spectrum a collinear
+    the intercept (column 0) and ``cols`` (shifted by +1), on the centred
+    series :func:`_gram` forms, so ``y'y`` is the response's centred sum of
+    squares and the difference does not cancel at the data's level. The solve
+    goes through a symmetric eigendecomposition, dropping the near-null spectrum a collinear
     donor subset produces: solving the singular normal equations with ``lstsq``
     instead keeps a ~machine-epsilon direction and can return a garbage, even
     negative, RSS (platform-dependent). The eigen solve matches the full-rank
@@ -131,7 +172,8 @@ def _sweep(M: np.ndarray, k: int) -> None:
 
     The sweep operator (Goodnight 1979) is the Furnival-Wilson regression
     engine. Sweeping the intercept and a set of donor columns into the augmented
-    cross-product matrix ``M = [1, X, y]'[1, X, y]`` leaves, in the (y, y)
+    cross-product matrix ``M = [1, X, y]'[1, X, y]`` (of the centred series; see
+    :func:`_gram`) leaves, in the (y, y)
     diagonal, the residual sum of squares of regressing ``y`` on those columns.
     A depth-first search can therefore add a donor on the way down (this forward
     sweep) and remove it on the way back up (:func:`_unsweep`, the reverse
@@ -170,6 +212,10 @@ def _unsweep(M: np.ndarray, k: int) -> None:
 
 def _augmented(G: np.ndarray, Zty: np.ndarray, yty: float, N: int) -> np.ndarray:
     """Assemble the augmented cross-product matrix ``[1, X, y]'[1, X, y]``.
+
+    ``X`` and ``y`` are the centred series of :func:`_gram`, so the sweep of
+    the intercept changes the donor and response blocks only by the rounding
+    of the means.
 
     Intercept at index 0, donors at 1..N, the response at N+1, so a donor with
     column index ``j`` lives at sweep index ``j + 1`` and the response diagonal
@@ -239,15 +285,21 @@ def best_subset_select(
     ``1..nvmax``, so an intercept-only counterfactual -- the treated unit's own
     pre-period mean, extrapolated across the post window -- is not a candidate. The default ``backend="fw"`` is the exact
     Furnival-Wilson search; for a large pool it stops at ``node_budget`` and
-    returns the best incumbent found with an optimality gap rather than refusing.
+    returns the best incumbent found with an optimality gap instead of refusing.
     ``backend="scip"`` selects the optional SCIP mixed-integer solver (requires
     ``pyscipopt``), which certifies the optimum at larger pool sizes. Pass a
     ``stats`` dict to receive the search diagnostics (node count / gap /
     certification).
 
+    The answer does not depend on the level of the data: adding a constant to
+    the response, to every donor, or a different one to each donor leaves
+    every subset's residuals unchanged, and :func:`_gram` centres each series
+    before a cross-product is formed, so the search sees the same numbers.
+
     Returns the selected donor column indices. The list is empty only when no
-    model of size one is feasible at all, i.e. ``nvmax`` resolves to zero
-    because ``T0 <= 2`` leaves no residual degrees of freedom.
+    size has a finite criterion: ``nvmax`` resolves to zero because
+    ``T0 <= 2`` leaves no residual degrees of freedom, or the criterion is
+    AICc and its correction is undefined at every size (``T0 <= 4``).
     """
     if criterion not in _CRITERIA:
         raise MlsynthEstimationError(
@@ -258,9 +310,9 @@ def best_subset_select(
     N = X_pre.shape[1]
     r_max = _resolve_nvmax(nvmax, N, T0)
 
-    # Precompute the Gram sufficient statistics once; the Furnival-Wilson engine
-    # then reads each subset's RSS off a sweep of the augmented cross-products,
-    # never re-solving an OLS from scratch.
+    # Precompute the Gram sufficient statistics once, on the centred series;
+    # the Furnival-Wilson engine then reads each subset's RSS off a sweep of the
+    # augmented cross-products, never re-solving an OLS from scratch.
     G, Zty, yty = _gram(y_pre, X_pre)
 
     if backend == "scip":
@@ -344,13 +396,15 @@ def _best_subset_bnb(G, Zty, yty, N, n, r_max, criterion) -> List[int]:
 
 
 def _centered_gram(G: np.ndarray, Zty: np.ndarray, yty: float, n: int):
-    """Mean-centred donor cross-products ``(Sxx, Sxy, syy)`` from the raw Gram.
+    """Mean-centred donor cross-products ``(Sxx, Sxy, syy)`` from the Gram.
 
     Regressing ``y`` on ``[1, X_S]`` is equivalent to regressing the centred
     response on the centred donors, so the discrete first-order warm start works
     on ``Sxx = X'X - (X'1)(1'X)/n``, ``Sxy = X'y - (X'1)(1'y)/n`` and
-    ``syy = y'y - (1'y)^2/n`` -- all recovered from the augmented Gram without
-    touching the raw data.
+    ``syy = y'y - (1'y)^2/n``. :func:`_gram` hands over the products of series
+    that are already centred, so the sums ``X'1`` and ``1'y`` are the rounding
+    of the means and each correction is far below the term it is taken from:
+    nothing cancels here.
     """
     sx = G[0, 1:]                                # column sums of X (= 1'X)
     sy = float(Zty[0])                           # 1'y
@@ -456,7 +510,7 @@ def _best_subset_fw(
     The canonical ``leaps::regsubsets`` algorithm: a depth-first search over
     donor subsets driven by the sweep operator, so a donor's residual sum of
     squares is read off the swept augmented matrix in ``O(1)`` (after the
-    ``O(p^2)`` descent sweep) rather than re-solved. Donors are ordered
+    ``O(p^2)`` descent sweep), not re-solved. Donors are ordered
     strongest-first so the incumbent tightens early. Each subtree is lower
     bounded by ``n log(rss_all_in / n) + penalty(k+1)`` -- the smallest RSS the
     subtree can reach (include every remaining donor) paired with the smallest
@@ -597,6 +651,17 @@ def fit_hcw(
     all periods. ``backend`` selects the search engine ('fw' or 'scip'); pass a
     ``select_stats`` dict to receive the best-subset search diagnostics (node
     count, optimality gap, certification).
+
+    The refit is least squares of the centred response on the centred selected
+    donors, with the intercept recovered as ``mean(y) - mean(X_S) @ beta`` (the
+    pre-period means). That is the regression on ``[1, X_S]`` in closed form
+    for its constant, and it is the same fit at every level of the data. On
+    the raw design the constant and a donor at level ``m`` with standard
+    deviation ``s`` are nearly parallel: for one donor the ratio of the
+    design's smallest to largest singular value is ``s / (m**2 + s**2 + 1)``,
+    and it is smaller with several donors at a level. Below the cut ``lstsq``
+    applies to that ratio (machine epsilon times the larger dimension) the
+    direction is dropped and the fit returned is a different one.
     """
     X = np.asarray(X, dtype=float)
     y = np.asarray(y, dtype=float)
@@ -610,9 +675,11 @@ def fit_hcw(
         intercept_val = float(np.mean(y[:T0]))
         return [], beta_full, intercept_val, np.full(X.shape[0], intercept_val)
 
-    Z = np.column_stack([np.ones(T0), X[:T0, selected]])
-    coef, *_ = np.linalg.lstsq(Z, y[:T0], rcond=None)
-    intercept_val = float(coef[0])
-    beta_full[selected] = coef[1:]
+    X_sel = X[:T0, selected]
+    x_bar = X_sel.mean(axis=0)
+    y_bar = float(np.mean(y[:T0]))
+    coef, *_ = np.linalg.lstsq(X_sel - x_bar, y[:T0] - y_bar, rcond=None)
+    beta_full[selected] = coef
+    intercept_val = y_bar - float(x_bar @ coef)
     counterfactual = X @ beta_full + intercept_val
     return selected, beta_full, intercept_val, counterfactual
