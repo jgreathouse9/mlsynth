@@ -432,6 +432,10 @@ def _prediction_variance(
        The second pass is a refinement and not what removes the level: with
        the first row 1e9 from every other, the worst error against exact
        arithmetic over six panels was 4.1e-8 with it and 1.4e-7 without.
+       With neither subtraction the factorization of step 2 loses digits in
+       proportion to the level: on the panel above, errors of 5.3e-10 at a
+       level of 1e6 and 2.1e-8 at 1e8, against 1.0e-15 at every level with
+       them.
     2. *Factor, do not invert.* :math:`\mathbf{S}^{-1}` is never formed. The
        regressors are factored :math:`\mathbf{Z} = \mathbf{Q}\mathbf{R}` by
        Householder reflections and each post-period row is carried to

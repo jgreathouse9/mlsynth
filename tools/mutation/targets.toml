@@ -2518,8 +2518,8 @@ timeout = 300.0
   [[target.mutant]]
   id = "the-post-rows-go-through-the-inverted-cross-product"
   find = "    A, _ = _dtrtrs(R, Zt_post, lower=0, trans=1, overwrite_b=1)\n"
-  replace = "    A = R @ np.linalg.inv(R.T @ R) @ Zt_post\n"
-  models = "the method of normal equations back inside the stable form: R^-T z computed as R (R'R)^-1 z, the same vector in exact arithmetic through a matrix with the square of the regressors' condition number"
+  replace = "    U = np.triu(R)\n    A = U @ np.linalg.inv(U.T @ U) @ Zt_post\n"
+  models = "the method of normal equations back inside the stable form: R^-T z computed as U (U'U)^-1 z with U the triangle of R, the same vector in exact arithmetic through a matrix with the square of the regressors' condition number. The triangle is taken explicitly because R is stored with the reflectors below its diagonal; a first version of this mutant multiplied by that whole array, was wrong by 12% on every panel, and was killed without testing what this line describes"
 
   [[target.mutant]]
   id = "the-constant-does-not-count-against-the-pre-periods"
