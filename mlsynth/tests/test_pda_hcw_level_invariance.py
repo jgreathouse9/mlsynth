@@ -209,16 +209,22 @@ class TestTheFitAtALevel:
         # Prediction intervals re-run the selection and the refit on every
         # bootstrap draw. ``error_paths`` holds each draw's post-period
         # prediction error before it is studentized, so it moves only if a
-        # draw's donors or coefficients do. The interval endpoints are not
-        # compared: their studentizing variance is formed from the donor
-        # columns at their level in ``inferutils._prediction_variance``, a
-        # shared helper outside this file's subject.
+        # draw's donors or coefficients do. The interval endpoints follow: the
+        # studentizing variance counts the fit's constant among its regressors
+        # (``inferutils._prediction_variance``), so it is level-free too.
         y, X = _panel(24, T0=self.T0, n_post=self.N_POST)
         kw = dict(prediction_intervals=True, pi_n_boot=49, pi_seed=0)
-        base = _fit(y, X, self.T0, **kw).prediction_intervals["error_paths"]
-        fit = _fit(y + 1e3, X + 1e3, self.T0, **kw).prediction_intervals["error_paths"]
-        assert fit.shape == base.shape == (49, self.N_POST)
-        np.testing.assert_allclose(fit, base, atol=1e-8 * np.std(y[:self.T0]))
+        base = _fit(y, X, self.T0, **kw).prediction_intervals
+        fit = _fit(y + 1e3, X + 1e3, self.T0, **kw).prediction_intervals
+        sd = np.std(y[:self.T0])
+        assert fit["error_paths"].shape == base["error_paths"].shape == (49, self.N_POST)
+        np.testing.assert_allclose(fit["error_paths"], base["error_paths"],
+                                   atol=1e-8 * sd)
+        assert fit["intercept"] is True and fit["studentization"] == "sandwich"
+        np.testing.assert_allclose(fit["se"], base["se"], rtol=1e-8)
+        for key in ("eq_lower", "eq_upper", "sy_lower", "sy_upper"):
+            np.testing.assert_allclose(fit["effect"][key], base["effect"][key],
+                                       atol=1e-7 * sd)
 
 
 # =========================================================================

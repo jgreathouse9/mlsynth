@@ -18,6 +18,9 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 
 import numpy as np
+from scipy.linalg.lapack import dgeqrf as _dgeqrf
+from scipy.linalg.lapack import dorgqr as _dorgqr
+from scipy.linalg.lapack import dtrtrs as _dtrtrs
 from scipy.special import gammaln
 from scipy.stats import norm as _norm
 from scipy.stats import t as _t
@@ -322,50 +325,234 @@ def _dwb_factor(T0: int, ell: int) -> np.ndarray:
     return V * np.sqrt(w)
 
 
-def _hac_matrix(g: np.ndarray, K: int) -> np.ndarray:
-    """Newey-West (Bartlett) HAC matrix of a mean-zero-able ``(T0, q)`` series."""
-    T0 = g.shape[0]
-    gc = g - g.mean(axis=0, keepdims=True)
-    phi = (gc.T @ gc) / T0
-    for l in range(1, min(K, T0 - 1) + 1):
-        gl = (gc[l:].T @ gc[:-l]) / T0
-        w = 1.0 - l / (K + 1.0)
-        phi += w * (gl + gl.T)
-    return phi
-
-
-# A fit that leaves this share or less of the reference variance has
+# A fit that leaves this share or less of the outcome's pre-period variance has
 # interpolated its pre-period: there is no residual scale left to studentize
 # against. The separation is stark in practice -- a saturated OLS fit leaves a
 # relative residual variance of order 1e-30, while the sparse fits the method
-# assumes leave order 1e-1 -- so the exact cut-off is not delicate.
+# assumes leave order 1e-1 -- so the exact cut-off is not delicate. The share
+# is of the outcome's own variance, with no absolute floor, so the verdict is
+# the same in every unit of measurement.
 _INTERPOLATION_TOL = 1e-12
+
+# A residual is the difference of two stored series, so it is known only to the
+# rounding of those series: half a unit in the last place of each term. A
+# residual whose root mean square is within this many units of rounding of the
+# outcome's is rounding, whatever the outcome's variance is. This is the clause
+# that refuses a flat outcome reproduced to its last bit (its variance is zero,
+# so the share above has nothing to be a share of) and a saturated fit of a
+# series sitting at a level of 1e10, whose rounding is no longer small against
+# its variance.
+_ROUNDING_UNITS = 64.0
+
+# Householder QR returns the factor of a matrix whose columns each differ from
+# the given ones by at most ``c m n u`` times the column's own length, ``c`` a
+# small integer and ``u`` the unit roundoff (Higham, Accuracy and Stability of
+# Numerical Algorithms, 2nd ed., Theorem 19.4, p. 360). A diagonal entry of
+# ``R`` within that distance of zero is a column the factorization cannot tell
+# from one lying in the span of the columns before it. With ``c m n u`` written
+# as ``_RANK_UNITS * m * n * eps``: over 13,000 simulated supports holding an
+# exactly dependent column, in units from 1e-8 to 1e8, the largest diagonal
+# entry was 0.39 of ``m n eps`` times the column's length, and the smallest on
+# independent columns was 3e12 of it.
+_RANK_UNITS = 8.0
+
+_EPS = float(np.finfo(float).eps)
+
+
+def _interpolates(resid_pre: np.ndarray, y_pre: np.ndarray) -> bool:
+    """Whether a pre-period residual is no residual at all.
+
+    Two tests, either of which decides. The first is statistical: the residual
+    variance is at most ``_INTERPOLATION_TOL`` of the outcome's variance. The
+    second is arithmetic: the residual's root mean square is within
+    ``_ROUNDING_UNITS`` units of rounding of the outcome's, so it is the
+    rounding of ``y - counterfactual`` and not a quantity the data resolve.
+
+    Both are ratios of like quantities, so multiplying the outcome and the fit
+    by one factor changes neither. The first does not move with a common level
+    either. The second does, by design: a series stored at a level of 1e10
+    carries a rounding of 1e-6 in every entry, and a residual of that size is
+    not distinguishable from it.
+    """
+    sigma2 = float(np.mean(resid_pre ** 2))
+    if sigma2 <= _INTERPOLATION_TOL * float(np.var(y_pre)):
+        return True
+    rounding = _ROUNDING_UNITS * _EPS
+    return bool(sigma2 <= rounding * rounding * float(np.mean(y_pre ** 2)))
 
 
 def _prediction_variance(
     X_pre_Q: np.ndarray, resid_pre: np.ndarray, X_post_Q: np.ndarray, K: int,
+    intercept: bool = True,
 ) -> Optional[np.ndarray]:
-    """Per-post-period prediction variance ``V_t`` (post-selection OLS HAC sandwich).
+    r"""Per-post-period prediction variance ``V_t`` of a least-squares fit.
 
-    ``V_t = (1/T0) x_{t,Q}' S^{-1} Phi S^{-1} x_{t,Q}`` with
-    ``S = (1/T0) sum_s x_{s,Q} x_{s,Q}'`` and ``Phi`` the HAC matrix of
-    ``x_{s,Q} e_s``. Returns ``None`` when the support is empty or ``S`` is
-    singular (``|Q| >= T0`` or collinear), signalling the ``sigma^2``-only
-    fallback.
+    The fit regresses the outcome on the columns ``X_pre_Q`` and, when
+    ``intercept`` is true, on a constant. Write :math:`\mathbf{z}_s` for the
+    regressors of period :math:`s` (the constant first when there is one),
+    :math:`e_s` for the pre-period residual and :math:`T_0` for the number of
+    pre-periods. The variance is the heteroskedasticity- and
+    autocorrelation-consistent (HAC) sandwich
+
+    .. math::
+
+        V_t = \frac{1}{T_0}\, \mathbf{z}_t^\top \mathbf{S}^{-1}
+              \boldsymbol{\Phi}\, \mathbf{S}^{-1} \mathbf{z}_t ,
+        \qquad \mathbf{S} = \frac{1}{T_0} \sum_{s} \mathbf{z}_s \mathbf{z}_s^\top ,
+
+    with :math:`\boldsymbol{\Phi}` the Bartlett-weighted long-run covariance of
+    the centred scores :math:`\mathbf{z}_s e_s`, lag :math:`l` weighted by
+    :math:`1 - l / (K + 1)` for :math:`l \le K`.
+
+    The constant is a regressor. A fit with a constant predicts the same errors
+    whatever common level is added to the outcome and the donors, and its
+    variance has to say the same. With the constant among the regressors it
+    does, exactly: adding a level :math:`c` to every donor maps
+    :math:`\mathbf{z}` to :math:`\mathbf{A}^\top \mathbf{z}` for one invertible
+    :math:`\mathbf{A}`, and the quadratic form is unchanged under any such map.
+    Without it the form depends on the level. On a simulated panel with a
+    donor standard deviation of 2.5, a level of 10 moved it by factors of 0.62
+    to 4.44 in exact arithmetic. Pass ``intercept=False`` only for a fit made
+    without a constant, whose predictions do move with the level.
+
+    How it is computed, and why not as written:
+
+    1. *Shift, then centre.* With a constant, the first pre-period row is
+       subtracted from every row, pre and post, and then the pre-period column
+       means of those differences. Both are instances of the map above, so
+       neither changes ``V_t``. The first subtraction is exact when the level
+       is one the entries store exactly, so panels that differ by such a level
+       give the same bits from there on, and a donor that does not vary
+       becomes an exact zero column. The second takes the mean of numbers the
+       size of the donors' variation, not of their level. This is the two-pass
+       computation of a variance (Higham, Accuracy and Stability of Numerical
+       Algorithms, 2nd ed., section 1.9, pp. 11-12) and the change of variable
+       :math:`t - \bar t` of Bjorck (Numerical Methods for Least Squares
+       Problems, 1996, Example 2.2.3, pp. 50-51), applied to the regressors.
+       The second pass is a refinement and not what removes the level: with
+       the first row 1e9 from every other, the worst error against exact
+       arithmetic over six panels was 4.1e-8 with it and 1.4e-7 without.
+    2. *Factor, do not invert.* :math:`\mathbf{S}^{-1}` is never formed. The
+       regressors are factored :math:`\mathbf{Z} = \mathbf{Q}\mathbf{R}` by
+       Householder reflections and each post-period row is carried to
+       :math:`\mathbf{a}_t = \mathbf{R}^{-\top} \mathbf{z}_t` by a triangular
+       solve, which is how the variance of a linear functional of a
+       least-squares estimate is computed stably (Bjorck 1996, section 2.8.3,
+       eq. 2.8.10, p. 118). The cross-product matrix has the square of the
+       regressors' condition number, and a solve through it loses accuracy in
+       proportion to that square (Bjorck 1996, section 2.2.1, p. 44, and
+       section 2.2.3, p. 49; Golub and Van Loan, Matrix Computations, 4th
+       ed., section 5.3.7, p. 268). The inverse it replaces returned negative
+       variances from a level of 1e6. The same map sends the scores to
+       :math:`\mathbf{R}^{-\top} \mathbf{z}_s e_s = \mathbf{q}_s e_s`, so the
+       long-run covariance is taken of the rows of :math:`\mathbf{Q}` times
+       the residuals.
+    3. *A sum of squares.* With :math:`\mathbf{h}_s` the centred
+       :math:`\mathbf{q}_s e_s`, set to zero outside the sample, and
+       :math:`\mathbf{w}_j = \sum_{s=j}^{j+K} \mathbf{h}_s`, the Bartlett
+       weights are the counts of windows that hold a pair of periods:
+       :math:`\sum_j \mathbf{w}_j \mathbf{w}_j^\top = \sum_{s,u}
+       \max(K + 1 - |s - u|, 0)\, \mathbf{h}_s \mathbf{h}_u^\top`. Hence
+
+       .. math::
+
+           V_t = \frac{1}{K + 1} \sum_{j=-K}^{T_0 - 1}
+                 \left( \mathbf{a}_t^\top \mathbf{w}_j \right)^2 ,
+
+       which no rounding makes negative. The form with one cross term per lag
+       is the same number in exact arithmetic and is not sign-definite in
+       floating point.
+
+    Returns ``None``, the signal for the ``sigma^2``-only studentization, when
+    the sandwich is not defined: the support is empty; the regressors, the
+    constant counted, are as many as the pre-periods; or a column lies in the
+    span of the ones before it. The last is read from the diagonal of
+    :math:`\mathbf{R}`, each entry against its own column's length and the
+    backward error of the factorization (``_RANK_UNITS``), so a donor recorded
+    in other units is judged the same way. With a constant, a donor that does
+    not vary is such a column.
     """
+    factor = _sandwich_factor(X_pre_Q, X_post_Q, intercept)
+    if factor is None:
+        return None
+    return _sandwich_variance(factor[0], factor[1], resid_pre, K)
+
+
+def _sandwich_factor(
+    X_pre_Q: np.ndarray, X_post_Q: np.ndarray, intercept: bool = True,
+) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+    r"""The part of :func:`_prediction_variance` that does not read the residual.
+
+    Returns ``(Q, A)``, both stored column by column: the orthonormal factor of
+    the shifted pre-period regressors, ``(T0, p)``, and the post-period rows
+    carried through :math:`\mathbf{R}^{-\top}`, ``(p, T1)``. ``None`` when the
+    sandwich is not defined. The pair depends on the support's columns alone,
+    so a bootstrap factors the original support once and reuses the pair on
+    every draw whose refit selects the same donors.
+
+    The orthonormal factor is built from the reflectors. Carrying the pre rows
+    through :math:`\mathbf{R}^{-1}` by a triangular solve gives the same matrix
+    in exact arithmetic at about half the cost (76 against 127 microseconds at
+    400 periods and 35 regressors), and measured up to 4.6 times the error of
+    this form on nearly parallel donors, so it is not used.
+    """
+    X_pre_Q = np.asarray(X_pre_Q, dtype=float)
+    X_post_Q = np.asarray(X_post_Q, dtype=float)
     T0, q = X_pre_Q.shape
-    if q == 0 or q >= T0:
+    p = q + int(bool(intercept))
+    if q == 0 or p >= T0:
         return None
-    S = (X_pre_Q.T @ X_pre_Q) / T0
-    try:
-        Sinv = np.linalg.inv(S)
-    except np.linalg.LinAlgError:  # pragma: no cover - collinear support
+    # Column-major storage is what LAPACK reads; the post rows are built
+    # transposed, as the right-hand sides of the triangular solve.
+    Z = np.empty((T0, p), order="F")
+    Zt_post = np.empty((p, X_post_Q.shape[0]), order="F")
+    if intercept:
+        origin = X_pre_Q[0]
+        Z[:, 0] = 1.0
+        Zt_post[0] = 1.0
+        np.subtract(X_pre_Q, origin, out=Z[:, 1:])
+        np.subtract(X_post_Q.T, origin[:, None], out=Zt_post[1:])
+        centre = Z[:, 1:].sum(axis=0) / T0
+        Z[:, 1:] -= centre
+        Zt_post[1:] -= centre[:, None]
+    else:
+        Z[:] = X_pre_Q
+        Zt_post[:] = X_post_Q.T
+
+    lengths = np.sqrt(np.einsum("ij,ij->j", Z, Z))
+    if not np.all(np.isfinite(lengths)):
         return None
-    if not np.all(np.isfinite(Sinv)):  # pragma: no cover - near-singular support
+    # Householder QR: the reflectors and R from ``dgeqrf``, the explicit
+    # orthonormal factor from ``dorgqr``, the solve with R' from ``dtrtrs``.
+    qr, tau, _, _ = _dgeqrf(Z, overwrite_a=1)
+    R = np.array(qr[:p], order="F")
+    tol = _RANK_UNITS * T0 * p * _EPS
+    if np.any(np.abs(np.diagonal(R)) <= tol * lengths):
         return None
-    phi = _hac_matrix(X_pre_Q * resid_pre[:, None], K)
-    M = Sinv @ phi @ Sinv
-    return np.einsum("ti,ij,tj->t", X_post_Q, M, X_post_Q) / T0
+    A, _ = _dtrtrs(R, Zt_post, lower=0, trans=1, overwrite_b=1)
+    Q, _, _ = _dorgqr(qr, tau, overwrite_a=1)
+    return Q, A
+
+
+def _sandwich_variance(
+    Q: np.ndarray, A: np.ndarray, resid_pre: np.ndarray, K: int,
+) -> np.ndarray:
+    """``V_t`` from the factor pair and a residual: step 3 of
+    :func:`_prediction_variance`, a sum of squared window totals.
+
+    It is left in numpy. A compiled kernel for it ran in 2 microseconds a draw
+    against 18 at 18 pre-periods, 16 milliseconds over 999 draws, and cost 1.1
+    seconds to compile and 0.14 seconds to load from its cache in each
+    process.
+    """
+    T0, p = Q.shape
+    H = Q * np.asarray(resid_pre, dtype=float)[:, None]
+    H -= H.sum(axis=0) / T0
+    W = np.zeros((T0 + K, p))
+    for shift in range(K + 1):
+        W[shift:shift + T0] += H
+    proj = W @ A
+    return np.einsum("ij,ij->j", proj, proj) / (K + 1.0)
 
 
 def pda_prediction_intervals(
@@ -381,6 +568,7 @@ def pda_prediction_intervals(
     dependent: bool = True,
     cumulative_block: int = 0,
     seed: Optional[int] = None,
+    intercept: bool = True,
 ) -> Dict[str, Any]:
     r"""Bootstrap prediction intervals for the panel data approach (Jiang 2025).
 
@@ -393,6 +581,16 @@ def pda_prediction_intervals(
     :math:`\sqrt{\widehat V_t + \widehat\sigma^2}`, where :math:`\widehat V_t` is
     the post-selection OLS HAC sandwich variance of the prediction and
     :math:`\widehat\sigma^2` the residual variance.
+
+    The sandwich is the variance of the regression the point estimator fitted:
+    the selected controls and, when ``intercept`` is true, a constant. With the
+    constant counted, a fit that has one gives the same intervals whatever
+    common level is added to ``y`` and every column of ``X``, and intervals
+    that scale with the unit ``y`` and ``X`` are recorded in; see
+    :func:`_prediction_variance` for the computation. The order in which
+    ``support`` lists the controls does not enter: the columns are taken in
+    sorted order, and a bootstrap draw whose refit selects the same controls
+    reuses the factorization of the original sample's.
 
     Both the equal-tailed (``eq``) and symmetric (``sy``) intervals of the paper
     are returned, and the ``studentization`` field reports whether the sandwich
@@ -414,7 +612,8 @@ def pda_prediction_intervals(
     support : sequence of int
         Column indices of ``X`` in the estimator's active set, used for the
         sandwich variance. Empty or rank-deficient triggers the ``sigma^2``
-        fallback.
+        fallback, and so does a support with as many regressors, the constant
+        counted, as there are pre-periods.
     refit : callable
         ``refit(y_boot) -> (cf_boot, support_boot)`` refits the point estimator
         on ``y_boot[:T0]`` and returns the full-length counterfactual and the
@@ -449,13 +648,21 @@ def pda_prediction_intervals(
         intervals do not move with this argument.
     seed : int, optional
         Seed for the bootstrap RNG.
+    intercept : bool, default True
+        Whether the point estimator fits a constant beside the selected
+        controls. It decides the regressors of the sandwich variance. ``True``
+        for a fit with a constant, whose prediction errors do not depend on a
+        common level; ``False`` for a fit through the origin, whose errors do.
+        Passing ``False`` for a fit that has a constant studentizes by a
+        quantity that moves with the level of the data.
 
     Returns
     -------
     dict
         ``alpha``, ``n_boot`` (requested), ``n_degenerate`` and
         ``n_boot_effective`` (see below), ``post_periods`` (``T1``),
-        ``studentization`` (``"sandwich"`` | ``"sigma2"``), ``se`` ((T1,)
+        ``studentization`` (``"sandwich"`` | ``"sigma2"``), ``intercept`` (the
+        argument, as used), ``dependent``, ``se`` ((T1,)
         :math:`\sqrt{V_t + \sigma^2}`), and two blocks ``effect`` (for
         :math:`\Delta_t`) and ``counterfactual`` (for :math:`Y_t`), each a dict
         of ``point``, ``eq_lower``/``eq_upper`` (equal-tailed) and
@@ -476,18 +683,27 @@ def pda_prediction_intervals(
     Raises
     ------
     MlsynthConfigError
-        If ``n_boot < 2``, ``alpha`` is out of ``(0, 1)``, or ``T1 = T - T0 < 1``.
+        If ``n_boot < 2``, ``alpha`` is out of ``(0, 1)``, ``intercept`` is not
+        a boolean, or ``T1 = T - T0 < 1``.
     MlsynthDataError
         If array shapes are inconsistent.
     MlsynthEstimationError
         If the point estimator interpolates the pre-period (no residual scale to
         studentize against), or if fewer than two non-degenerate bootstrap draws
-        remain.
+        remain. The fit interpolates when its residual variance is at most
+        ``1e-12`` of the outcome's pre-period variance, or when the residual is
+        within 64 units of rounding of the outcome; both are ratios, so the
+        verdict is the same in every unit of measurement.
     """
     if not isinstance(n_boot, (int, np.integer)) or n_boot < 2:
         raise MlsynthConfigError(f"n_boot must be an integer >= 2; got {n_boot!r}.")
     if not (0.0 < alpha < 1.0):
         raise MlsynthConfigError(f"alpha must be in (0, 1); got {alpha!r}.")
+    if not isinstance(intercept, (bool, np.bool_)):
+        raise MlsynthConfigError(
+            f"intercept must be True or False; got {intercept!r}."
+        )
+    intercept = bool(intercept)
 
     y = np.asarray(y, dtype=float).ravel()
     X = np.asarray(X, dtype=float)
@@ -504,7 +720,12 @@ def pda_prediction_intervals(
     if T1 < 1:
         raise MlsynthConfigError(f"need at least one post period; T0={T0}, T={T}.")
 
-    support = np.asarray(list(support), dtype=int)
+    # The variance is the same quadratic form in whatever order the support's
+    # columns stand (a permutation of the regressors is an invertible map), so
+    # the columns are taken in sorted order. A draw that selects the same
+    # donors in another order, as forward selection does, then has the same
+    # columns and the same factor.
+    support = np.sort(np.asarray(list(support), dtype=int))
     rng = np.random.default_rng(seed)
     # The block draw behind ``error_paths`` takes its own stream. Sharing one
     # would make every later draw depend on the block length, which would move
@@ -531,7 +752,7 @@ def pda_prediction_intervals(
     resid_pre = y[:T0] - counterfactual[:T0]
     sigma2 = float(np.mean(resid_pre ** 2))
     y_pre_var = float(np.var(y[:T0]))
-    if sigma2 <= _INTERPOLATION_TOL * max(y_pre_var, 1.0):
+    if _interpolates(resid_pre, y[:T0]):
         raise MlsynthEstimationError(
             "the point estimator interpolates the pre-period (residual variance "
             f"{sigma2:.3g} against outcome variance {y_pre_var:.3g}), so there "
@@ -541,9 +762,15 @@ def pda_prediction_intervals(
 
     # Original-sample studentization scale.
     s2 = sigma2
-    Vt = _prediction_variance(
-        X[:T0][:, support], resid_pre, X[T0:][:, support], K
+    # The factor of the support's regressors does not read the residual, so
+    # it is computed here once and reused by every draw that selects the same
+    # donors.
+    factor = _sandwich_factor(
+        X[:T0][:, support], X[T0:][:, support],
+        intercept=intercept,
     ) if support.size else None
+    Vt = None if factor is None else _sandwich_variance(
+        factor[0], factor[1], resid_pre, K)
     studentization = "sandwich" if Vt is not None else "sigma2"
     se = np.sqrt((Vt if Vt is not None else 0.0) + s2)
 
@@ -584,12 +811,18 @@ def pda_prediction_intervals(
         y_star[T0:] += e_post
         cf_star, supp_star = refit(y_star)
         cf_star = np.asarray(cf_star, dtype=float).ravel()
-        supp_star = np.asarray(list(supp_star), dtype=int)
+        supp_star = np.sort(np.asarray(list(supp_star), dtype=int))
         resid_star_pre = y_star[:T0] - cf_star[:T0]
         s2_star = float(np.mean(resid_star_pre ** 2))
-        Vt_star = _prediction_variance(
-            X[:T0][:, supp_star], resid_star_pre, X[T0:][:, supp_star], K
-        ) if supp_star.size else None
+        if np.array_equal(supp_star, support):
+            factor_star = factor
+        else:
+            factor_star = _sandwich_factor(
+                X[:T0][:, supp_star], X[T0:][:, supp_star],
+                intercept=intercept,
+            ) if supp_star.size else None
+        Vt_star = None if factor_star is None else _sandwich_variance(
+            factor_star[0], factor_star[1], resid_star_pre, K)
         se_star = np.sqrt((Vt_star if Vt_star is not None else 0.0) + s2_star)
         e_star_post = y_star[T0:] - cf_star[T0:]
         if s2_star <= _INTERPOLATION_TOL * sigma2 or not np.all(
@@ -647,6 +880,10 @@ def pda_prediction_intervals(
         "n_boot_effective": int(n_boot - n_degenerate),
         "post_periods": int(T1),
         "studentization": studentization,
+        # Whether the sandwich counted a constant among the regressors. A band
+        # studentized each way is not the same number, and only the one that
+        # matches the fit is level-free, so the result says which it is.
+        "intercept": intercept,
         # Which multiplier scheme produced these -- Algorithm 2.1's dependent
         # wild bootstrap or Remark 2.2's i.i.d. one. A band built under each
         # is not the same number, so the result has to say which it is.

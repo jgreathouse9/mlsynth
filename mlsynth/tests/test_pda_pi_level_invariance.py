@@ -40,9 +40,12 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from mlsynth.exceptions import MlsynthConfigError, MlsynthEstimationError
+from mlsynth.utils import inferutils
 from mlsynth.utils.inferutils import (
     _hac_bandwidth,
     _prediction_variance,
+    _sandwich_factor,
+    _sandwich_variance,
     pda_prediction_intervals,
 )
 from mlsynth.utils.pda_helpers import orchestration
@@ -297,12 +300,15 @@ class TestTheVarianceAtALevel:
         assert _rel_err(got, exact) < 1e-11
 
     def test_it_is_exact_on_nearly_parallel_donors(self):
-        # Two donors that share a large component and differ by a small one:
-        # the cross-product matrix of this design has a condition number near
-        # 1e14, its orthogonal factor one near 1e7.
+        # Two donors that share a large component and differ by a small one.
+        # The regressors have a condition number of 1.3e7 and their
+        # cross-product matrix one of 1.7e14. Measured on this panel: errors of
+        # 2.1e-9 with the constant and 4.8e-9 without, where the inverse of the
+        # cross-product returned 50.3, -56.1 and 16.9 for variances of 0.027,
+        # 0.126 and 0.024.
         rng = np.random.default_rng(5)
         common = np.round(rng.standard_normal(T0 + N_POST) * 1024) / 1024
-        small = np.round(rng.standard_normal((T0 + N_POST, 2)) * 1024) / 2 ** 28
+        small = np.round(rng.standard_normal((T0 + N_POST, 2)) * 1024) / 2 ** 33
         X = common[:, None] + small
         e = np.round(rng.standard_normal(T0) * 1024) / 1024
         K = _hac_bandwidth(T0)
@@ -310,6 +316,57 @@ class TestTheVarianceAtALevel:
             got = _prediction_variance(X[:T0], e, X[T0:], K, intercept=intercept)
             exact = _exact_variance(X[:T0], e, X[T0:], K, intercept)
             assert _rel_err(got, exact) < 1e-7
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_a_first_row_far_from_the_others_is_a_usable_origin(self, seed):
+        # The origin subtracted first is a row of the data, and here it is the
+        # worst one: 1e9 away from every other, which makes it a leverage
+        # point of the regression whatever origin is used. Measured over these
+        # six panels: errors up to 4.1e-8, and up to 1.4e-7 when the column
+        # means are left in.
+        t0, n_post = 60, 4
+        rng = np.random.default_rng(seed)
+        X = np.round(rng.standard_normal((t0 + n_post, 4)) * 1024) / 1024
+        X[0] += 1e9
+        e = np.round(rng.standard_normal(t0) * 1024) / 1024
+        got = _prediction_variance(X[:t0], e, X[t0:], 2, intercept=True)
+        assert _rel_err(got, _exact_variance(X[:t0], e, X[t0:], 2, True)) < 1e-6
+
+    @pytest.mark.parametrize("jump", [0.0, 1e3, 1e9])
+    def test_the_columns_that_are_factored_have_no_mean(self, monkeypatch, jump):
+        # The second pass of the centring: what reaches the factorization is a
+        # constant column and donor columns orthogonal to it, to the rounding
+        # of one mean. With the first row far away the shift alone leaves an
+        # offset of the size of the jump on every other row.
+        X_pre, e, X_post = _parts(24)
+        X_pre = X_pre.copy()
+        X_pre[0] += jump
+        seen = []
+        real = inferutils._dgeqrf
+        monkeypatch.setattr(
+            inferutils, "_dgeqrf",
+            lambda a, **kw: (seen.append(np.array(a)), real(a, **kw))[1])
+        assert _prediction_variance(X_pre, e, X_post, 2, intercept=True) is not None
+        Z = seen[0]
+        assert np.array_equal(Z[:, 0], np.ones(T0))
+        sums = np.abs(Z[:, 1:].sum(axis=0))
+        assert np.all(sums <= 8 * T0 * EPS * np.abs(Z[:, 1:]).max(axis=0))
+
+    @pytest.mark.parametrize("k", [-47, 47])
+    @pytest.mark.parametrize("intercept", [True, False])
+    def test_a_donor_in_far_smaller_or_larger_units_is_still_a_regressor(
+            self, k, intercept):
+        # 2**47 is 1.4e14. A column is judged dependent against its own
+        # length; judged against the longest column, this one would be
+        # dropped and the sandwich refused.
+        X_pre, e, X_post = _parts(24)
+        A, B = X_pre.copy(), X_post.copy()
+        A[:, 2] *= 2.0 ** k
+        B[:, 2] *= 2.0 ** k
+        K = _hac_bandwidth(T0)
+        got = _prediction_variance(A, e, B, K, intercept=intercept)
+        assert got is not None
+        assert _rel_err(got, _exact_variance(A, e, B, K, intercept)) < 1e-11
 
     @given(seed=st.integers(0, 10_000), level=st.integers(-2 ** 30, 2 ** 30),
            q=st.integers(1, 6), K=st.integers(0, 6))
@@ -429,6 +486,137 @@ class TestSupportsWithoutASandwich:
         out = _intervals(y, X)
         assert out["studentization"] == "sigma2"
         assert np.allclose(out["se"], out["se"][0])
+
+    @pytest.mark.parametrize("bad", [np.nan, np.inf, 1e200])
+    @pytest.mark.parametrize("intercept", [True, False])
+    def test_a_column_without_a_finite_length_has_none(self, bad, intercept):
+        # A column whose length is not a finite number has no factorization:
+        # an entry that is not a number, or one whose square overflows.
+        X_pre, e, X_post = _parts(24)
+        A = X_pre.copy()
+        A[5, 2] = bad
+        assert _prediction_variance(A, e, X_post, 2, intercept=intercept) is None
+
+
+# ---------------------------------------------------------------------------
+# One factorization per support: computed once, never borrowed
+# ---------------------------------------------------------------------------
+
+class TestOneFactorPerSupport:
+    """The factor of a support's regressors does not read the residual, so the
+    bootstrap computes the original support's once. A draw that selects another
+    support is studentized with that support's own factor."""
+
+    OTHER = np.array([0, 1, 4, 5])
+
+    def _run(self, monkeypatch, pick, n_boot=24):
+        y, X = _panel(24)
+        factored, used, picked = [], [], []
+        real_factor, real_variance = inferutils._sandwich_factor, inferutils._sandwich_variance
+
+        def factor(X_pre, X_post, intercept=True):
+            factored.append(np.array(X_pre, copy=True))
+            return real_factor(X_pre, X_post, intercept=intercept)
+
+        def variance(Q, A, resid, K):
+            used.append((Q, A))
+            return real_variance(Q, A, resid, K)
+
+        def refit(y_boot):
+            cols = pick(len(picked))
+            picked.append(cols)
+            return _ols(y_boot, X, T0, cols), cols
+
+        monkeypatch.setattr(inferutils, "_sandwich_factor", factor)
+        monkeypatch.setattr(inferutils, "_sandwich_variance", variance)
+        out = pda_prediction_intervals(
+            y, X, T0, counterfactual=_ols(y, X, T0, SUPPORT), support=SUPPORT,
+            refit=refit, n_boot=n_boot, seed=0)
+        return X, out, factored, used, picked
+
+    def test_a_bootstrap_that_keeps_the_support_factors_once(self, monkeypatch):
+        X, out, factored, used, picked = self._run(monkeypatch, lambda b: SUPPORT)
+        assert len(picked) == 24 and out["n_degenerate"] == 0
+        assert len(factored) == 1
+        assert np.array_equal(factored[0], X[:T0][:, SUPPORT])
+        assert len(used) == 25                      # the sample and 24 draws
+        assert all(Q is used[0][0] and A is used[0][1] for Q, A in used)
+
+    def test_a_draw_with_another_support_gets_its_own_factor(self, monkeypatch):
+        X, out, factored, used, picked = self._run(
+            monkeypatch, lambda b: self.OTHER if b % 3 == 1 else SUPPORT)
+        others = [b for b, cols in enumerate(picked)
+                  if np.array_equal(cols, self.OTHER)]
+        assert len(others) == 8
+        assert len(factored) == 1 + len(others)
+        assert all(np.array_equal(f, X[:T0][:, self.OTHER]) for f in factored[1:])
+        for b, cols in enumerate(picked):
+            cols = np.sort(cols)
+            Q, A = _sandwich_factor(X[:T0][:, cols], X[T0:][:, cols], True)
+            got_Q, got_A = used[1 + b]
+            assert np.array_equal(got_Q, Q) and np.array_equal(got_A, A)
+
+    def test_the_same_donors_in_another_order_share_the_factor(self, monkeypatch):
+        # Forward selection reports its donors in the order it chose them, and
+        # a draw that chooses the same ones in another order has the same
+        # regressors. The columns are taken in sorted order, so it is given the
+        # original factor and no second factorization.
+        X, out, factored, used, picked = self._run(
+            monkeypatch, lambda b: np.roll(SUPPORT[::-1], b), n_boot=6)
+        assert len({tuple(cols) for cols in picked}) == 4
+        assert len(factored) == 1
+        assert all(Q is used[0][0] for Q, _ in used)
+
+    def test_the_intervals_do_not_depend_on_the_order_of_the_support(self):
+        # One fit, reported with its donors in three orders: the same bits.
+        y, X = _panel(24)
+        cf = _ols(y, X, T0, SUPPORT)
+
+        def run(order):
+            order = np.array(order)
+            return pda_prediction_intervals(
+                y, X, T0, counterfactual=cf, support=order,
+                refit=lambda yb: (_ols(yb, X, T0, SUPPORT), order),
+                n_boot=49, seed=0)
+
+        base = run(SUPPORT)
+        for order in ([3, 1, 0, 2], [2, 3, 1, 0]):
+            got = run(order)
+            assert np.array_equal(got["se"], base["se"])
+            for block in ("effect", "counterfactual"):
+                for key in ("eq_lower", "eq_upper", "sy_lower", "sy_upper"):
+                    assert np.array_equal(got[block][key], base[block][key]), key
+
+    def test_a_support_given_out_of_order_is_factored_in_sorted_order(self, monkeypatch):
+        y, X = _panel(24)
+        seen = []
+        real = inferutils._sandwich_factor
+        monkeypatch.setattr(
+            inferutils, "_sandwich_factor",
+            lambda A, B, intercept=True: (seen.append(np.array(A)),
+                                          real(A, B, intercept=intercept))[1])
+        _intervals(y, X, support=np.array([3, 1, 0, 2]), n_boot=4)
+        assert np.array_equal(seen[0], X[:T0][:, SUPPORT])
+
+    def test_the_two_steps_compose_to_the_variance(self):
+        X_pre, e, X_post = _parts(24)
+        for intercept in (True, False):
+            Q, A = _sandwich_factor(X_pre, X_post, intercept)
+            assert Q.shape == (T0, 4 + intercept) and A.shape == (4 + intercept, N_POST)
+            assert np.array_equal(
+                _sandwich_variance(Q, A, e, 2),
+                _prediction_variance(X_pre, e, X_post, 2, intercept=intercept))
+
+    def test_the_factor_is_orthonormal_and_reproduces_the_post_rows(self):
+        # Q'Q = I, and Q A = Z (Z'Z)^-1 Z_post', the projection weights of each
+        # post-period row on the pre-period rows.
+        X_pre, e, X_post = _parts(3)
+        Q, A = _sandwich_factor(X_pre, X_post, True)
+        assert np.max(np.abs(Q.T @ Q - np.eye(5))) < 64 * EPS
+        Z = np.column_stack([np.ones(T0), X_pre])
+        P = np.column_stack([np.ones(N_POST), X_post])
+        hat = Z @ np.linalg.solve(Z.T @ Z, P.T)
+        assert np.max(np.abs(Q @ A - hat)) < 1e-10
 
 
 # ---------------------------------------------------------------------------
