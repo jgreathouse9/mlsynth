@@ -45,8 +45,9 @@ class FSCM:
         FSCM reads ``covariates`` (optional predictor columns),
         ``match_periods`` (specific pre-treatment periods whose outcome value
         is matched directly, as in Abadie's special predictors), ``cv_split``
-        (training fraction of the pre-period) and ``max_donors`` (cap on
-        forward-selection steps).
+        (training fraction of the pre-period), ``max_donors`` (cap on
+        forward-selection steps), and ``verbose`` and ``keep_log`` (watch and
+        keep the log of the search, coarse or full).
     """
 
     def __init__(self, config: Union[FSCMConfig, dict]) -> None:
@@ -68,6 +69,8 @@ class FSCM:
         self.match_periods: list = list(config.match_periods or [])
         self.cv_split: float = config.cv_split
         self.max_donors = config.max_donors
+        self.verbose = config.verbose
+        self.keep_log = config.keep_log
 
     def fit(self) -> FSCMResults:
         """Select donors, fit the synthetic control, and return results.
@@ -95,6 +98,8 @@ class FSCM:
             forward_selection=self.forward_selection,
             cv_split=self.cv_split,
             max_donors=self.max_donors,
+            verbose=self.verbose,
+            keep_log=self.keep_log,
         )
 
         if self.display_graphs:

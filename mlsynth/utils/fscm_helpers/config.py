@@ -6,9 +6,10 @@ Co-located with the helper package; re-exported from
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
-from pydantic import Field
+from typing import Any, Dict, List, Literal, Optional, Union
+from pydantic import Field, field_validator
 from ...config_models import BaseEstimatorConfig
+from .log import level_of
 
 
 class FSCMConfig(BaseEstimatorConfig):
@@ -88,3 +89,29 @@ class FSCMConfig(BaseEstimatorConfig):
             "full donor pool; lower it to bound runtime in high dimensions."
         ),
     )
+
+    verbose: Union[bool, Literal["coarse", "full"]] = Field(
+        default=False,
+        description=(
+            "Write a log while the fit runs, through the logging module, to "
+            "stderr when no handler is set up. True or 'coarse' writes a line "
+            "per donor count; 'full' adds one per fit and one per pivot. "
+            "Silent when False."
+        ),
+    )
+
+    keep_log: Union[bool, Literal["coarse", "full"]] = Field(
+        default=False,
+        description=(
+            "Keep the same rows on the result, as results.solve_log, whose "
+            "frame('sizes'), frame('fits') and frame('pivots') are tables. "
+            "Same levels as verbose, chosen separately: watch coarse and keep "
+            "full, for instance."
+        ),
+    )
+
+    @field_validator("verbose", "keep_log", mode="before")
+    @classmethod
+    def _known_level(cls, value: Any, info) -> Any:
+        level_of(value, info.field_name)
+        return value

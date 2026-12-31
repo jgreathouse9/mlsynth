@@ -220,6 +220,70 @@ validation score is the RMSPE of those one-step forecasts. Every late
 pre-period period serves as a test point, using the data more efficiently than
 a single cut.
 
+Watching and keeping the search
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+FSCM solves problems inside problems. The outer problem is the donor count
+:math:`k`, scored by the forecast error :math:`\mathrm{CV}(k)` and solved by
+trying each count along the greedy path. Each count needs one least-squares fit
+per candidate donor and one per forecast origin, and each fit takes several
+steps of the active-set solver, called pivots. The log has the same three
+layers:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 14 14 72
+
+   * - Layer
+     - Level
+     - One row per
+   * - ``sizes``
+     - coarse, full
+     - donor count: the donor added, the pre-period and forecast errors, the
+       best count so far, and the fits, pivots and seconds it took
+   * - ``fits``
+     - full
+     - least-squares fit: the candidate donor tried, or the period forecast,
+       with its error
+   * - ``pivots``
+     - full
+     - pivot: the donors entering and leaving, the objective, and the gap, a
+       bound on how far the objective is from its minimum
+
+Two switches turn it on, each ``False`` (the default), ``"coarse"`` (or
+``True``) or ``"full"``. ``verbose`` writes lines while the fit runs, through
+Python's ``logging`` module. ``keep_log`` puts the rows on the result, where
+``frame`` returns a layer as a table to save or plot. Neither changes an
+estimate.
+
+.. code-block:: python
+
+   res = FSCM({"df": df, "outcome": "cigsale", "treat": "treated",
+               "unitid": "state", "time": "year", "display_graphs": False,
+               "verbose": "coarse", "keep_log": "full"}).fit()
+
+   res.solve_log.frame("fits").to_csv("fits.csv", index=False)
+
+On Proposition 99 (the data of the illustration below) the coarse lines read,
+with the work columns cut::
+
+   size   1  scored    + Montana         pre-period 4.47543  forecast 3.97045  best 1 (3.97045)
+   size   2  scored    + Nevada          pre-period 3.98278  forecast 4.73028  best 1 (3.97045)
+   size   3  scored    + Utah            pre-period 1.97277  forecast 1.60502  best 3 (1.60502)
+   size   4  scored    + Connecticut     pre-period 1.69915  forecast 2.84526  best 3 (1.60502)
+   size   5  scored    + New Hampshire   pre-period 1.65706  forecast 2.87444  best 3 (1.60502)
+   size   6  scored    + Colorado        pre-period 1.6564   forecast 2.87444  best 3 (1.60502)
+   size   7  saturated + -               pre-period 1.6564   forecast -        best 3 (1.60502)
+
+``res.solve_summary`` is there with or without a log. It gives the reason the
+search stopped, the runner-up count and how much worse it scored: here four
+donors, behind by 1.24. The chosen count is the best of the counts tried along
+the greedy path, and not of every possible donor set.
+
+A kept or live log roughly doubles the time of a fit this small (300 fits, a
+tenth of a second). With predictors, the search for :math:`\mathbf{V}` is one
+row and one line; the fits inside it are not logged.
+
 Assumptions (forward convex hull + selection consistency)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -468,6 +532,12 @@ weight-fitting that dispatches to the bilevel solver (predictor mode) or the
 trajectory simplex solve.
 
 .. automodule:: mlsynth.utils.fscm_helpers.estimation
+   :members:
+   :undoc-members:
+
+The log of the search: its rows, its lines, and the summary.
+
+.. automodule:: mlsynth.utils.fscm_helpers.log
    :members:
    :undoc-members:
 

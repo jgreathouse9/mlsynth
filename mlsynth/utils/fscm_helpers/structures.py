@@ -26,6 +26,7 @@ import numpy as np
 from pydantic import ConfigDict, Field
 
 from ...config_models import BaseEstimatorResults
+from .log import FSCMLog, FSCMSolveSummary
 
 from ..fast_scm_helpers.structure import IndexSet
 
@@ -151,6 +152,10 @@ class FSCMResults(BaseEstimatorResults):
         numbers and keeps this dict in ``additional_metrics``.
     metadata : dict
         Free-form provenance.
+    solve_summary : FSCMSolveSummary
+        Why selection stopped, how close the runner-up was, and the work done.
+    solve_log : FSCMLog or None
+        The rows ``keep_log`` asked for (``None`` when it is off).
     """
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
@@ -161,6 +166,8 @@ class FSCMResults(BaseEstimatorResults):
     selection_path: Optional[FSCMSelectionPath] = None
     diagnostics: Dict[str, float] = Field(default_factory=dict)
     metadata: Dict[str, Any] = Field(default_factory=dict)
+    solve_summary: Optional[FSCMSolveSummary] = None
+    solve_log: Optional[FSCMLog] = None
 
     @property
     def n_selected(self) -> int:

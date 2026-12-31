@@ -19,7 +19,7 @@ not by ``Opt.SCopt``.
 
 from __future__ import annotations
 
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Optional, Tuple, Union
 
 import warnings
 
@@ -36,6 +36,7 @@ from ...config_models import (
 from ..bilevel import BilevelProblem, lower_level_weights, solve_bilevel
 from ..solvers.active_set import solve_simplex_qp
 from ..weights import solve_weights
+from .log import Recorder, speaking
 from .structures import FSCMInputs, FSCMResults, FSCMSelectionPath
 
 _EPS = 1e-12
@@ -82,6 +83,7 @@ def _fit_weights(
     Pt: Optional[np.ndarray],
     Pd: Optional[np.ndarray],
     v: Optional[np.ndarray],
+    trace=None,
 ) -> np.ndarray:
     """Solve donor weights for subset ``idx``.
 
@@ -97,9 +99,10 @@ def _fit_weights(
             Y0_pre=inputs.Y[: inputs.T0][:, idx],
             X1=Pt, X0=Pd[:, idx],
         )
-        return lower_level_weights(subprob, v, _LOWER_EPS)
+        return lower_level_weights(subprob, v, _LOWER_EPS, trace=trace)
     return np.asarray(
-        solve_weights(inputs.Y[fit_slice][:, idx], inputs.y[fit_slice]).weights,
+        solve_weights(inputs.Y[fit_slice][:, idx], inputs.y[fit_slice],
+                      trace=trace).weights,
         dtype=float,
     )
 
@@ -112,6 +115,7 @@ def scan_candidates(
     *,
     warm: Optional[np.ndarray] = None,
     certify: bool = False,
+    log: Optional[Recorder] = None,
 ):
     """Score every candidate donor and return the best.
 
@@ -147,6 +151,8 @@ def scan_candidates(
     nothing else, so paying that per candidate would add roughly 0.15 s to a
     0.57 s Proposition 99 fit for diagnostics nothing reads. Paying it for the
     winner is ``J`` calls against ``J^2/2``.
+
+    ``log`` takes one row per candidate and changes nothing.
     """
     if not candidates:
         raise MlsynthEstimationError("scan_candidates got no candidate donors.")
@@ -159,9 +165,12 @@ def scan_candidates(
     best_j, best_r, best_w = None, np.inf, None
     for j in candidates:
         idx = list(selected) + [j]
-        w = np.asarray(solve_simplex_qp(X_pre[:, idx], y_pre, warm_start=start),
-                       dtype=float)
+        trace = None if log is None else log.begin("scan", idx, donor=j)
+        w = np.asarray(solve_simplex_qp(X_pre[:, idx], y_pre, warm_start=start,
+                                        trace=trace), dtype=float)
         r = float(np.sqrt(np.mean((y_pre - X_pre[:, idx] @ w) ** 2)))
+        if log is not None:
+            log.end(rmspe=r)
         if r < best_r:
             best_j, best_r, best_w = j, r, w
     if certify:
@@ -171,7 +180,8 @@ def scan_candidates(
 
 
 def rolling_origin_rmspe_exact(
-    Y: np.ndarray, y: np.ndarray, idx: List[int], origins: np.ndarray
+    Y: np.ndarray, y: np.ndarray, idx: List[int], origins: np.ndarray,
+    log: Optional[Recorder] = None,
 ) -> float:
     """Expanding-window one-step-ahead RMSPE, solved exactly.
 
@@ -185,9 +195,13 @@ def rolling_origin_rmspe_exact(
         )
     errs, w = [], None
     for t in origins:
-        w = np.asarray(solve_simplex_qp(Y[:t][:, idx], y[:t], warm_start=w),
-                       dtype=float)
-        errs.append((y[t] - Y[t, idx] @ w) ** 2)
+        trace = None if log is None else log.begin("cv", idx, period=t)
+        w = np.asarray(solve_simplex_qp(Y[:t][:, idx], y[:t], warm_start=w,
+                                        trace=trace), dtype=float)
+        miss = y[t] - Y[t, idx] @ w
+        if log is not None:
+            log.end(error=float(miss))
+        errs.append(miss ** 2)
     return float(np.sqrt(np.mean(errs)))
 
 
@@ -207,6 +221,7 @@ def _rolling_origin_rmspe(
     Pt: Optional[np.ndarray],
     Pd: Optional[np.ndarray],
     v: Optional[np.ndarray],
+    log: Recorder,
 ) -> float:
     """Expanding-window, one-step-ahead forecast RMSPE over ``origins``.
 
@@ -215,10 +230,13 @@ def _rolling_origin_rmspe(
     refit on ``[0, t)`` at each origin ``t``.
     """
     if Pt is not None:
-        w = _fit_weights(inputs, idx, slice(0, inputs.T0), Pt=Pt, Pd=Pd, v=v)
+        w = _fit_weights(inputs, idx, slice(0, inputs.T0), Pt=Pt, Pd=Pd, v=v,
+                         trace=log.begin("cv", idx))
         errs = [(inputs.y[t] - inputs.Y[t, idx] @ w) ** 2 for t in origins]
-        return float(np.sqrt(np.mean(errs)))
-    return rolling_origin_rmspe_exact(inputs.Y, inputs.y, idx, origins)
+        score = float(np.sqrt(np.mean(errs)))
+        log.end(rmspe=score)
+        return score
+    return rolling_origin_rmspe_exact(inputs.Y, inputs.y, idx, origins, log)
 
 
 # --------------------------------------------------------------------------- #
@@ -230,8 +248,12 @@ def _forward_select(
     cap: int,
     *,
     Pt, Pd, v,
+    log: Optional[Recorder] = None,
 ) -> Tuple[List[int], FSCMSelectionPath]:
     """Greedy forward selection scored on in-sample fit, sized by rolling CV."""
+    if log is None:
+        log = Recorder(False, False, inputs.donor_labels, inputs.time_index.labels)
+    log.scanning()
     full_pre = slice(0, inputs.T0)
     remaining = list(range(inputs.n_donors))
     selected: List[int] = []
@@ -250,14 +272,16 @@ def _forward_select(
             # starts from the incumbent padded with a zero for the new donor,
             # which is feasible by construction.
             best_j, best_score, warm = scan_candidates(
-                Xp, yp, selected, remaining, warm=warm)
+                Xp, yp, selected, remaining, warm=warm, log=log)
             best_idx_list = selected + [best_j]
         else:
             best_j, best_score, best_idx_list = None, np.inf, None
             for j in remaining:
                 cand = selected + [j]
-                w = _fit_weights(inputs, cand, full_pre, Pt=Pt, Pd=Pd, v=v)
+                w = _fit_weights(inputs, cand, full_pre, Pt=Pt, Pd=Pd, v=v,
+                                 trace=log.begin("scan", cand, donor=j))
                 score = _outcome_rmspe(inputs, cand, w, full_pre)
+                log.end(rmspe=score)
                 if score < best_score:
                     best_j, best_score, best_idx_list = j, score, cand
         # Stop before recording a step that buys nothing in sample. Every
@@ -270,6 +294,7 @@ def _forward_select(
         # optimal_size is their argmin.
         if train_rmspe and train_rmspe[-1] - best_score <= 1e-12:
             saturated_at = len(train_rmspe)
+            log.size(saturated_at + 1, None, best_score, None)
             break
 
         selected.append(best_j)
@@ -277,8 +302,10 @@ def _forward_select(
         order.append(inputs.donor_labels[best_j])
         train_rmspe.append(best_score)
         test_rmspe.append(
-            _rolling_origin_rmspe(inputs, best_idx_list, origins, Pt=Pt, Pd=Pd, v=v)
+            _rolling_origin_rmspe(inputs, best_idx_list, origins, Pt=Pt, Pd=Pd, v=v,
+                                  log=log)
         )
+        log.size(len(selected), best_j, best_score, test_rmspe[-1])
 
     test_arr = np.asarray(test_rmspe)
     optimal_size = int(np.argmin(test_arr)) + 1
@@ -304,12 +331,22 @@ def _forward_select(
     return selected[:optimal_size], path
 
 
+def _stop_reason(path: Optional[FSCMSelectionPath], cap: int, N: int) -> str:
+    if path is None:
+        return "no_selection"
+    if path.saturated_at is not None:
+        return "saturated"
+    return "max_donors" if cap < N else "every_donor"
+
+
 def run_fscm(
     inputs: FSCMInputs,
     *,
     forward_selection: bool = True,
     cv_split: float = 0.5,
     max_donors: Optional[int] = None,
+    verbose: Union[bool, str] = False,
+    keep_log: Union[bool, str] = False,
 ) -> FSCMResults:
     """Synthetic control via the Malo et al. (2024) bilevel solver.
 
@@ -328,13 +365,33 @@ def run_fscm(
         end.
     max_donors : int, optional
         Cap on the number of forward-selection steps (default: all donors).
+    verbose, keep_log : bool, "coarse" or "full"
+        Write the log's lines while the fit runs, and put its rows on the
+        result (:mod:`.log`). True is ``"coarse"``. Neither moves a number.
     """
+    log = Recorder(verbose, keep_log, inputs.donor_labels, inputs.time_index.labels)
+    with speaking(log.live):
+        return _run(inputs, forward_selection, cv_split, max_donors, log)
+
+
+def _run(
+    inputs: FSCMInputs,
+    forward_selection: bool,
+    cv_split: float,
+    max_donors: Optional[int],
+    log: Recorder,
+) -> FSCMResults:
+    """:func:`run_fscm`, with its log open."""
     T0, N = inputs.T0, inputs.n_donors
     full_pre = slice(0, T0)
 
     start = int(round(T0 * cv_split))
     start = min(max(start, 2), T0 - 1)
     origins = np.arange(start, T0)
+
+    cap = N if max_donors is None else min(int(max_donors), N)
+    log.header("predictor" if inputs.has_predictors else "trajectory",
+               cap if forward_selection else 0)
 
     # Predictor mode: solve the bilevel problem once on the full pool for V.
     bilevel_sol = None
@@ -344,21 +401,22 @@ def run_fscm(
             y1_pre=inputs.y[:T0], Y0_pre=inputs.Y[:T0],
             X1=Pt, X0=Pd, predictor_names=_predictor_names(inputs),
         )
-        bilevel_sol = solve_bilevel(prob)
+        bilevel_sol = log.predictor_weights(lambda: solve_bilevel(prob))
         v = bilevel_sol.V
     else:
         Pt = Pd = v = None
 
     if forward_selection:
-        cap = N if max_donors is None else min(int(max_donors), N)
-        sel_idx, path = _forward_select(inputs, origins, cap, Pt=Pt, Pd=Pd, v=v)
-        w_sel = _fit_weights(inputs, sel_idx, full_pre, Pt=Pt, Pd=Pd, v=v)
+        sel_idx, path = _forward_select(inputs, origins, cap, Pt=Pt, Pd=Pd, v=v, log=log)
+        w_sel = _fit_weights(inputs, sel_idx, full_pre, Pt=Pt, Pd=Pd, v=v,
+                             trace=log.begin("final", sel_idx))
         active_idx, active_w = sel_idx, w_sel
     else:
         # Full bilevel solve over all donors; report the weight-bearing ones.
         path = None
         all_idx = list(range(N))
-        w_full = _fit_weights(inputs, all_idx, full_pre, Pt=Pt, Pd=Pd, v=v)
+        w_full = _fit_weights(inputs, all_idx, full_pre, Pt=Pt, Pd=Pd, v=v,
+                              trace=log.begin("final", all_idx))
         sel_idx, w_sel = all_idx, w_full
         nz = np.where(w_full > 1e-4)[0]
         active_idx = nz.tolist()
@@ -379,6 +437,8 @@ def run_fscm(
         "pre_r_squared": float(1.0 - np.sum(pre_resid ** 2) / (ss_tot + _EPS)),
         "n_donors_available": int(N),
     }
+    log.end(rmspe=diagnostics["pre_rmse"])
+    summary = log.finish(_stop_reason(path, cap, N), None if path is None else path.test_rmspe)
     if path is not None:
         diagnostics["cv_rmspe_at_optimum"] = float(path.test_rmspe[path.optimal_size - 1])
         diagnostics["cv_rmspe_full_pool"] = float(path.test_rmspe[-1])
@@ -408,6 +468,8 @@ def run_fscm(
         selected_donors=[inputs.donor_labels[i] for i in active_idx],
         weights_vector=np.asarray(active_w),
         selection_path=path,
+        solve_summary=summary,
+        solve_log=log.log(),
         diagnostics=diagnostics,
         metadata=metadata,
         effects=EffectsResults(att=att),
