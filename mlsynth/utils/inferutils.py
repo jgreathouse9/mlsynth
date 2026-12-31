@@ -576,8 +576,8 @@ def pda_prediction_intervals(
 ) -> Dict[str, Any]:
     r"""Bootstrap prediction intervals for the panel data approach (Jiang 2025).
 
-    A faithful, estimator-agnostic implementation of Algorithm 2.1 of Jiang, Li,
-    Shen & Zhou (2025): for each post-treatment period it constructs prediction
+    An estimator-agnostic implementation of Algorithm 2.1 of Jiang, Li, Shen &
+    Zhou (2025, pp. 659-660): for each post-treatment period it constructs prediction
     intervals for the untreated potential outcome :math:`Y_t` and the treatment
     effect :math:`\Delta_t = y_t - \widehat Y_t`, using a dependent wild
     bootstrap for the pre-period prediction error and a simple residual bootstrap
@@ -595,6 +595,20 @@ def pda_prediction_intervals(
     ``support`` lists the controls does not enter: the columns are taken in
     sorted order, and a bootstrap draw whose refit selects the same controls
     reuses the factorization of the original sample's.
+
+    The paper's regressor vector may hold a constant (model (2.1), p. 657) and
+    holds one in its panel-data example, where it is the constant followed by
+    the control units' outcomes (Example 2.1, p. 658); ``intercept=True`` is
+    that case. The block size, the bandwidth and the multipliers follow the
+    paper's section 2.3 (p. 660) and Remark 2.2. Three things here are not in
+    Algorithm 2.1: the scores are centred before the long-run covariance is
+    formed; a bootstrap draw whose studentizer is degenerate is left out and
+    counted; and the :math:`\widehat\sigma^2`-only studentization and the
+    circular-block ``error_paths`` are additions for the cases named below.
+    Theorem 3.1 (p. 662) is the paper's coverage result, for the estimator and
+    the stationary setting it states. This function applies the same
+    construction to whatever ``refit`` is passed, and no result in the paper
+    covers other selection rules.
 
     Both the equal-tailed (``eq``) and symmetric (``sy``) intervals of the paper
     are returned, and the ``studentization`` field reports whether the sandwich
