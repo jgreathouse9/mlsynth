@@ -312,7 +312,8 @@ def _subset_rss(G: np.ndarray, Zty: np.ndarray, yty: float, cols) -> float:
     """
     idx = [0]
     idx.extend(c + 1 for c in cols)
-    Gs = G[np.ix_(idx, idx)]
+    ii = np.asarray(idx)
+    Gs = G[ii[:, None], ii]                     # the block, as np.ix_ gives it
     bs = Zty[idx]
     w, V = np.linalg.eigh(Gs)                     # Gs is symmetric PSD
     # Relative to the largest eigenvalue, with no floor: the constant's entry
@@ -412,7 +413,8 @@ def _all_in_rss(M: np.ndarray, rem_idx: List[int], y_idx: int, cur_rss: float) -
     """
     if not rem_idx:
         return cur_rss
-    A = M[np.ix_(rem_idx, rem_idx)]
+    ii = np.asarray(rem_idx)
+    A = M[ii[:, None], ii]                       # the block, as np.ix_ gives it
     b = M[rem_idx, y_idx]
     w, V = np.linalg.eigh(A)
     tol = max(A.shape) * _EPS * max(float(w[-1]), 0.0)
@@ -640,7 +642,8 @@ def _ls_on_support(Sxx: np.ndarray, Sxy: np.ndarray, support, N: int):
     support = list(support)
     if not support:
         return beta, 0.0
-    A = Sxx[np.ix_(support, support)]
+    ii = np.asarray(support)
+    A = Sxx[ii[:, None], ii]                     # the block, as np.ix_ gives it
     b = Sxy[support]
     try:
         sol = np.linalg.solve(A, b)
