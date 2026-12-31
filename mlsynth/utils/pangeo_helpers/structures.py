@@ -691,6 +691,81 @@ class HeldOutParallelism:
 
 
 @dataclass(frozen=True)
+class LevelSeries:
+    """One level's series, the program's or an arm's (:mod:`.series`).
+
+    Attributes
+    ----------
+    level : str
+        ``"program"`` or the arm's label as text.
+    treated : np.ndarray
+        The treated aggregate: the pairs' treated paths averaged under ``pair_weights``.
+    control : np.ndarray
+        The control aggregate: the pairs' control paths averaged under the same weights.
+    counterfactual : np.ndarray
+        The augmented-DiD prediction of ``treated`` from ``control``, fitted on the pre-period
+        (:func:`.effects.adid_counterfactual`).
+    pair_weights : np.ndarray
+        Each pair's share of the level, summing to one, in the order of the level's pairs (an arm's
+        ``ArmDesign.pairs``; arm after arm for the program). A pair's share is its markets' total ``weight_col``
+        value, both halves, or its market count without ``weight_col``. It is fixed before the pair's coin.
+    """
+
+    level: str
+    treated: np.ndarray
+    control: np.ndarray
+    counterfactual: np.ndarray
+    pair_weights: np.ndarray
+
+    @property
+    def gap(self) -> np.ndarray:
+        """``treated`` less ``counterfactual``: the fit's residual before the experiment, the per-period effect
+        in it."""
+        return self.treated - self.counterfactual
+
+
+@dataclass(frozen=True)
+class PangeoSeries:
+    """The series a design is read on, at every level (:mod:`.series`).
+
+    A design-only fit covers the pre-period, where ``counterfactual`` is the in-sample fit. A fit with post rows
+    covers the pre-period and then the post-period, and its series are the ones the effects are computed on.
+
+    Attributes
+    ----------
+    program : LevelSeries
+        Every arm's pairs pooled.
+    arms : dict
+        ``{arm_label: LevelSeries}``, in the order of ``PangeoResults.arm_designs``.
+    time_labels : np.ndarray
+        The label of every period the series cover, in order.
+    n_pre : int
+        The pre-periods, which the series start with and the counterfactual is fitted on.
+    """
+
+    program: LevelSeries
+    arms: Dict[Any, LevelSeries]
+    time_labels: np.ndarray
+    n_pre: int
+
+    @property
+    def n_post(self) -> int:
+        """The post-periods the series end with: 0 for a design-only fit."""
+        return int(self.program.treated.size - self.n_pre)
+
+    def to_frame(self) -> pd.DataFrame:
+        """The series as a table, one row a level and period, the program first.
+
+        Columns: ``level``; ``time``, the period's label; ``period``, its position from 0; ``post``, 1 in the
+        post-period; ``treated``, ``control``, ``counterfactual`` and ``gap``."""
+        periods = np.arange(self.program.treated.size)
+        return pd.concat([pd.DataFrame({
+            "level": s.level, "time": self.time_labels, "period": periods, "post": (periods >= self.n_pre).astype(int),
+            "treated": s.treated, "control": s.control, "counterfactual": s.counterfactual, "gap": s.gap,
+        }) for s in (self.program, *self.arms.values())], ignore_index=True)
+
+
+@dataclass(frozen=True)
 class ValidationDesign:
     """The design the held-out weeks judged, kept when the returned design was made again on every pre-period week
     (:mod:`.refit`).
@@ -978,6 +1053,13 @@ class PangeoResults(DesignResult):
         the weeks the design did not read, beside the weeks it read and
         beside groups drawn at random. Measured on ``held_out_designs``;
         empty when no week was held out.
+    series : PangeoSeries or None
+        The treated aggregate, the control aggregate and the treated
+        aggregate's augmented-DiD counterfactual, for the program and for
+        each arm: the lines :func:`.plotter.plot_pangeo` draws. Over the
+        pre-period for a design-only fit, and over the pre-period and the
+        post-period once post rows are given. ``fit`` fills it; ``None`` on
+        a result assembled without it.
     """
 
     arm_designs: Dict[Any, ArmDesign] = Field(default_factory=dict)
@@ -999,6 +1081,7 @@ class PangeoResults(DesignResult):
     budget_limits: Dict[Any, BudgetLimitsReport] = Field(default_factory=dict)
     validation: Optional[ValidationDesign] = None
     held_out_parallelism: Dict[Any, HeldOutParallelism] = Field(default_factory=dict)
+    series: Optional[PangeoSeries] = None
 
     @property
     def held_out_designs(self) -> Dict[Any, ArmDesign]:

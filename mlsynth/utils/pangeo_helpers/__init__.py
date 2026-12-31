@@ -53,9 +53,18 @@ from .power import (
     compute_pangeo_power,
 )
 from .sensitivity import DriftSensitivity
+from .series import design_series, realized_series
 from .setup import PangeoInputs, build_post_matrix, prepare_pangeo_inputs
 from .simulation import make_seasonal_sales_panel
-from .structures import ArmDesign, HeldOutParallelism, PangeoResults, SupergeoPair, ValidationDesign
+from .structures import (
+    ArmDesign,
+    HeldOutParallelism,
+    LevelSeries,
+    PangeoResults,
+    PangeoSeries,
+    SupergeoPair,
+    ValidationDesign,
+)
 from .time_based import TimeBasedInference, TimeBasedMDE
 from .trimmed_power import simulate_trimmed_power
 
@@ -64,11 +73,13 @@ __all__ = [
     "AttEstimate",
     "HeldOutParallelism",
     "DriftSensitivity",
+    "LevelSeries",
     "MDEPoint",
     "PangeoEffects",
     "PangeoInputs",
     "PangeoPower",
     "PangeoResults",
+    "PangeoSeries",
     "PowerCurve",
     "SupergeoPair",
     "TimeBasedInference",
@@ -80,11 +91,13 @@ __all__ = [
     "compute_pangeo_effects",
     "compute_pangeo_power",
     "covariate_imbalance",
+    "design_series",
     "enumerate_candidate_pairs",
     "gap_variance",
     "make_seasonal_sales_panel",
     "parallelism_r2",
     "prepare_pangeo_inputs",
+    "realized_series",
     "run_pangeo",
     "simulate_trimmed_power",
 ]

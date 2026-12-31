@@ -29383,17 +29383,177 @@ timeout = 600.0
   replace = "                       else float(len(t_idx))),"
   models = "without weight_col, each pair weighted by its treated count, which the coin decides"
 
+# The design-only plot no longer aggregates anything: it draws PangeoResults.series, which a design-only fit builds
+# from the effects' pair records. The defect the retired mutant the-design-plot-weights-by-the-treated-half stood
+# for (pairs weighted by treated count) can now be made only in effects._pair_records, where
+# effects-count-the-treated-half makes it and test_the_design_only_plot_weights_pairs_by_their_market_count kills it.
 [[target]]
-name = "pangeo-fixed-weights-plotter"
+name = "pangeo-series-plotter"
 module-path = "mlsynth/utils/pangeo_helpers/plotter.py"
-test-command = "python -m pytest mlsynth/tests/test_pangeo_fixed_weights.py -q -p no:cacheprovider -x -W ignore -k plot"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_series.py -q -p no:cacheprovider -x -W ignore"
 timeout = 300.0
 
   [[target.mutant]]
-  id = "the-design-plot-weights-by-the-treated-half"
-  find = "            w = np.array([len(p.treatment) + len(p.control) for p in d.pairs], dtype=float)"
-  replace = "            w = np.array([len(p.treatment) for p in d.pairs], dtype=float)"
-  models = "the design-only plot aggregating pairs by treated count while the effects use the pair's market count"
+  id = "the-plot-draws-the-control-aggregate-as-the-counterfactual"
+  find = "        ax.plot(x, level.counterfactual, color=counterfactual_color, lw=1.6,"
+  replace = "        ax.plot(x, level.control, color=counterfactual_color, lw=1.6,"
+  models = "the dashed line drawn from the control aggregate, so the figure shows a raw comparison under the counterfactual's label"
+
+  [[target.mutant]]
+  id = "every-panel-draws-the-program"
+  find = "        level = series.arms[arm]"
+  replace = "        level = series.program"
+  models = "each arm's panel drawing the pooled series, so the panels agree with each other and with no arm"
+
+  [[target.mutant]]
+  id = "the-figure-is-not-returned"
+  find = "        plt.show()\n    return fig"
+  replace = "        plt.show()\n    return None"
+  models = "a plot that displays and hands back nothing, which is the seam the design-only series were lost through"
+
+  [[target.mutant]]
+  id = "a-result-without-series-is-not-refused"
+  find = "    if series is None:\n        raise MlsynthDataError("
+  replace = "    if series is None and results.effects is not None:\n        raise MlsynthDataError("
+  models = "a design-only result with no series reaching the drawing code, where it fails on an attribute of None instead of naming what is missing"
+
+  [[target.mutant]]
+  id = "a-design-only-plot-marks-a-post-period"
+  find = "        if series.n_post:"
+  replace = "        if series.n_post >= 0:"
+  models = "the post-period marker drawn on a design with no post period, at the end of the pre-period"
+
+  [[target.mutant]]
+  id = "the-plot-opens-a-window-whatever-the-caller-asked"
+  find = "    elif show:"
+  replace = "    else:"
+  models = "show=False ignored, so a caller who wants the figure gets a window with it"
+
+  [[target.mutant]]
+  id = "the-saved-path-goes-to-stdout"
+  find = "        logger.info(\"Plot saved to: %s\", os.path.abspath(fname))"
+  replace = "        print(f\"Plot saved to: {os.path.abspath(fname)}\")"
+  models = "the saved path printed by library code instead of logged"
+
+[[target]]
+name = "pangeo-series"
+module-path = "mlsynth/utils/pangeo_helpers/series.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_series.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-design-series-drop-the-unit-weights"
+  find = "        by_arm[arm] = _pair_records(design, pos, no_post, inputs.weights, panel if of_three else None)"
+  replace = "        by_arm[arm] = _pair_records(design, pos, no_post, None, panel if of_three else None)"
+  models = "the design-only series weighting pairs by market count under weight_col, as the plot did, so the line is not the aggregate the effects are read on"
+
+  [[target.mutant]]
+  id = "groups-of-three-read-from-the-pairs-fields"
+  find = "        by_arm[arm] = _pair_records(design, pos, no_post, inputs.weights, panel if of_three else None)"
+  replace = "        by_arm[arm] = _pair_records(design, pos, no_post, inputs.weights, None)"
+  models = "a design of groups of three read without the panel its control path is rebuilt from"
+
+  [[target.mutant]]
+  id = "the-series-ignore-att-augment"
+  find = "                       counterfactual=adid_counterfactual(treated, control, n_pre, augment, trend))"
+  replace = "                       counterfactual=adid_counterfactual(treated, control, n_pre, True, trend))"
+  models = "the design-only counterfactual fitted with a slope when att_augment is off, so it is not the fit the effects will use"
+
+  [[target.mutant]]
+  id = "the-series-ignore-att-trend"
+  find = "                       counterfactual=adid_counterfactual(treated, control, n_pre, augment, trend))"
+  replace = "                       counterfactual=adid_counterfactual(treated, control, n_pre, augment, False))"
+  models = "the design-only counterfactual fitted without the trend att_trend asked for"
+
+  [[target.mutant]]
+  id = "the-treated-and-control-aggregates-swap"
+  find = "    treated, control = w @ paths_t, w @ paths_c"
+  replace = "    treated, control = w @ paths_c, w @ paths_t"
+  models = "the two aggregates under each other's names, which a figure of two near-parallel lines does not show"
+
+  [[target.mutant]]
+  id = "the-program-reads-its-first-arm"
+  find = "        program=_level(\"program\", [r for recs in by_arm.values() for r in recs], n_pre, augment, trend),"
+  replace = "        program=_level(\"program\", [r for recs in list(by_arm.values())[:1] for r in recs], n_pre, augment, trend),"
+  models = "the program's series built from one arm's pairs"
+
+  [[target.mutant]]
+  id = "an-arm-with-no-pair-is-not-refused"
+  find = "        if not design.pairs:"
+  replace = "        if not design.pairs and not inputs.unit_names:"
+  models = "an arm with no pair reaching the aggregation, where it fails on an empty stack instead of naming the arm"
+
+  [[target.mutant]]
+  id = "the-realized-control-is-the-treated-aggregate"
+  find = "        return LevelSeries(level=e.level, treated=e.observed, control=e.control,"
+  replace = "        return LevelSeries(level=e.level, treated=e.observed, control=e.observed,"
+  models = "the control series of a fit with post rows filled from the treated aggregate"
+
+  [[target.mutant]]
+  id = "the-realized-shares-are-dropped"
+  find = "                           counterfactual=e.counterfactual, pair_weights=e.pair_weights)"
+  replace = "                           counterfactual=e.counterfactual, pair_weights=np.empty(0))"
+  models = "a fit with post rows returning its series without the shares they were averaged under"
+
+[[target]]
+name = "pangeo-series-effects"
+module-path = "mlsynth/utils/pangeo_helpers/effects.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_series.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-estimate-keeps-the-treated-aggregate-as-its-control"
+  find = "        control=YC, pair_weights=w,"
+  replace = "        control=YT, pair_weights=w,"
+  models = "the effect estimate recording the wrong aggregate as the series its counterfactual was fitted on"
+
+  [[target.mutant]]
+  id = "the-estimate-keeps-equal-shares"
+  find = "        control=YC, pair_weights=w,"
+  replace = "        control=YC, pair_weights=np.full(w.size, 1.0 / w.size),"
+  models = "the effect estimate recording equal shares when its aggregates were averaged under the pairs' weights"
+
+[[target]]
+name = "pangeo-series-fit"
+module-path = "mlsynth/estimators/pangeo.py"
+test-command = "python -m pytest mlsynth/tests/test_pangeo_series.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "a-design-only-fit-computes-its-series-and-drops-them"
+  find = "                results = results.model_copy(update={\"series\": design_series("
+  replace = "                results = results.model_copy(update={\"series_unkept\": design_series("
+  models = "the incident: a design-only fit whose series are computed and never put where a caller can read them"
+
+  [[target.mutant]]
+  id = "a-fit-with-post-rows-drops-its-series"
+  find = "                    \"series\": realized_series(effects, np.concatenate([inputs.time_labels, post_labels]),"
+  replace = "                    \"series_unkept\": realized_series(effects, np.concatenate([inputs.time_labels, post_labels]),"
+  models = "the two fits returning different containers, so code written against a design-only result breaks once post rows arrive"
+
+  [[target.mutant]]
+  id = "the-fit-passes-no-att-augment"
+  find = "                    results, inputs, augment=self.att_augment, trend=self.att_trend)})"
+  replace = "                    results, inputs, augment=True, trend=self.att_trend)})"
+  models = "the configured att_augment not reaching the design-only series"
+
+  [[target.mutant]]
+  id = "the-fit-passes-no-att-trend"
+  find = "                    results, inputs, augment=self.att_augment, trend=self.att_trend)})"
+  replace = "                    results, inputs, augment=self.att_augment, trend=False)})"
+  models = "the configured att_trend not reaching the design-only series"
+
+  [[target.mutant]]
+  id = "the-post-labels-are-thrown-away"
+  find = "                    \"series\": realized_series(effects, np.concatenate([inputs.time_labels, post_labels]),"
+  replace = "                    \"series\": realized_series(effects, np.asarray(inputs.time_labels),"
+  models = "the post-period labels discarded again, leaving series longer than their time axis"
+
+  [[target.mutant]]
+  id = "the-pre-period-count-includes-the-post-period"
+  find = "                                              inputs.Y.shape[1]),"
+  replace = "                                              inputs.Y.shape[1] + len(post_labels)),"
+  models = "n_pre set to the whole record, so a reader splits the series at its end and sees no post period"
 
 [[target]]
 name = "pangeo-inverted-interval"

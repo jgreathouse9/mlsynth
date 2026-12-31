@@ -148,6 +148,12 @@ class AttEstimate:
     counterfactual : np.ndarray
         Augmented-DiD counterfactual prediction of the treated aggregate over
         the same periods; the gap in the post window is the per-period effect.
+    control : np.ndarray
+        The control supergeo aggregate over the same periods: the series the
+        counterfactual is fitted on.
+    pair_weights : np.ndarray
+        Each pair's share of the level, summing to one, in the order of the
+        level's pairs: the weights of ``observed`` and ``control``.
     n_perm : int
         Number of sign patterns the test used.
     exact : bool
@@ -174,6 +180,8 @@ class AttEstimate:
     n_perm: int = 0
     exact: bool = True
     ci_is_interval: bool = True
+    control: np.ndarray = field(default_factory=lambda: np.empty(0))
+    pair_weights: np.ndarray = field(default_factory=lambda: np.empty(0))
 
 
 @dataclass(frozen=True)
@@ -1322,6 +1330,7 @@ def _aggregate(level, recs, alpha, augment, trend, *, rng, extra=None) -> AttEst
         p_value=flip.p_value, n_post=int(n_post), scale=r["scale"],
         observed=YT, counterfactual=r["counterfactual"],
         n_perm=int(n_perm), exact=bool(exact), ci_is_interval=bool(flip.is_interval),
+        control=YC, pair_weights=w,
     )
 
 
