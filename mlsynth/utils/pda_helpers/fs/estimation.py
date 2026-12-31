@@ -53,6 +53,67 @@ compares a ratio of rounding artefacts against ``exp(-B)``, so the step count
 there follows the BLAS, for the scan as much as for this search.
 Below ``_SHORTLIST_MAX`` equivalent donors the exact comparison settles the tie
 the same way the scan settles it.
+
+Fitting at a level, and in any units
+------------------------------------
+The search reads three things off a least-squares fit: the residual variance
+the criterion compares at each step, the residual the next step's scores start
+from, and the coefficients of the final fit. A regression with a constant has
+the same slopes whatever level is added to the outcome and to each donor, and
+any regression has the same fitted values whatever unit each donor is recorded
+in. The design those fits are computed on has neither property unless it is
+built to.
+
+With a constant, the design ``[1, x_1 + L, ..., x_r + L]`` has one column of
+length ``sqrt(T1)`` and ``r`` of length about ``L sqrt(T1)``. For one donor its
+condition number is ``L**2 / sd(x)`` to leading order, the square of the
+level: on panels of 10 donors and 18 pre-periods it is 2.5e12 at ``L = 1e6``
+and 2.5e14 at ``L = 1e7``, where the least-squares routine's rank cutoff
+(``eps * T1`` times the largest singular value) discards a direction the data
+has. The residual variance then comes back wrong by factors up to 153 and the
+search selects different donors on 60 of 60 panels. So the fit is not computed
+there. When a constant is fitted,
+
+1. the first pre-period row is subtracted from every row. A regression with a
+   constant is unchanged by subtracting any fixed row from all of them, and for
+   a level that was stored exactly these differences are the same
+   floating-point numbers at every level, so the search that follows is the
+   same computation bit for bit;
+2. the pre-period mean of those differences is subtracted, which is the
+   projection that removes the constant from the regression. The fits then
+   have no constant column, and the constant is recovered in closed form as
+   ``ybar - xbar' beta`` (the normal equation of the constant);
+3. the counterfactual is formed as ``ybar + (x_t - xbar)' beta``, from the
+   same differences, so the level enters once, in the final addition.
+
+In either mode each donor's working column is divided, once, by the smallest
+power of two above its length; every fit and every score of the search is
+computed on those columns, and the coefficients of the final fit are scaled
+back. A power of two changes no mantissa, so this is exact, and a donor
+recorded in a unit that is a power of two times another gives the same search
+bit for bit. Columns of equal length give a
+condition number within a factor ``sqrt(r)`` of the best any column scaling can
+give (Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed., Theorem
+7.5 and the remark after it, pp. 125-126; Higham credits the result to van der
+Sluis); lengths that agree to a factor of two, which is what powers of two
+leave, give it within ``2 sqrt(r)``. Unscaled, what a change of one donor's
+unit costs depends on the shape of the design: with 4 to 10 columns over 18
+periods nothing, with one of 30 columns multiplied by 1e8 over 40 periods the
+fitted values are off by 5.7e-8 of their norm, and with two columns 1e16 apart
+the rank cutoff drops a direction on 40 of 40 draws. Scaled, the error is at
+most 1.7e-14 over the same shapes.
+
+A fit without a constant is a regression through the origin. It is not
+invariant to a level, by definition, and its donors are used at the level
+they were given.
+
+Solves per step
+---------------
+An accepted step costs one solve per shortlisted candidate (one, away from
+ties) and one for the accepted design, whose residual starts the next step's
+scores and whose coefficients are the refit's when the search stops there. No
+solve is repeated after the last step: the returned coefficients are those of
+the last accepted design.
 """
 
 from __future__ import annotations
@@ -80,11 +141,65 @@ _SHORTLIST_MAX = 32
 _RANK_TOL = 1e-12
 
 
-def _ols_sigma2(y: np.ndarray, Z: np.ndarray) -> float:
-    """OLS (pinv) residual variance ``mean(e^2)`` for design ``Z`` (incl. intercept)."""
+def _column_scale(Z: np.ndarray) -> np.ndarray:
+    """For each column of ``Z``, the smallest power of two above its length.
+
+    Dividing a column by a power of two is exact, so the scaled columns carry
+    the same digits as the given ones and have lengths in ``[1/2, 1)``. A
+    column of zeros gets a scale of one.
+    """
+    Z = np.asarray(Z, dtype=float)
+    length = np.sqrt(np.einsum("ij,ij->j", Z, Z))
+    return np.ldexp(1.0, np.frexp(length)[1])
+
+
+def _fit(y: np.ndarray, Z: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Least squares of ``y`` on the columns of ``Z``: coefficients and residual.
+
+    ``Z`` holds every regressor of the fit, already divided by
+    :func:`_column_scale`, so the rank is decided on columns whose lengths
+    agree to a factor of two (see the module docstring). When a constant is
+    fitted the caller has removed it by centring ``y`` and ``Z``, so ``Z`` has
+    no column of ones.
+    """
     coef, *_ = np.linalg.lstsq(Z, y, rcond=None)
-    resid = y - Z @ coef
-    return float(np.mean(resid ** 2))
+    return coef, y - Z @ coef
+
+
+def _ols_sigma2(y: np.ndarray, Z: np.ndarray) -> float:
+    """Residual variance ``mean(e^2)`` of the fit :func:`_fit` computes."""
+    return float(np.mean(_fit(y, Z)[1] ** 2))
+
+
+def _working_series(
+    y_pre: np.ndarray, X_pre: np.ndarray, intercept: bool,
+) -> Tuple[np.ndarray, np.ndarray, float, float, np.ndarray, np.ndarray]:
+    """The outcome and donors every fit of the search is computed on.
+
+    Returns ``(yw, Xw, y_origin, y_centre, x_origin, x_centre)`` with
+    ``yw = (y_pre - y_origin) - y_centre`` and
+    ``Xw = (X_pre - x_origin) - x_centre``.
+
+    With a constant, the origin is the first pre-period row and the centre is
+    the pre-period mean of the differences from it, so ``yw`` and ``Xw`` are
+    the same floating-point numbers whatever stored level the series sit at, a
+    donor that never varies is a column of exact zeros, and a regression of
+    ``yw`` on columns of ``Xw`` needs no constant column. Without a constant
+    the series are returned as given and every shift is zero.
+    """
+    N = X_pre.shape[1]
+    if not intercept:
+        return y_pre, X_pre, 0.0, 0.0, np.zeros(N), np.zeros(N)
+    T0 = X_pre.shape[0]
+    x_origin = np.array(X_pre[0], dtype=float) if T0 else np.zeros(N)
+    y_origin = float(y_pre[0]) if T0 else 0.0
+    Xw = X_pre - x_origin
+    yw = y_pre - y_origin
+    x_centre = Xw.mean(axis=0)
+    y_centre = float(yw.mean())
+    Xw -= x_centre
+    yw -= y_centre
+    return yw, Xw, y_origin, y_centre, x_origin, x_centre
 
 
 def _shortlist(gain: np.ndarray, alive: np.ndarray, scale: float) -> List[int]:
@@ -133,19 +248,23 @@ def forward_select(
     y_pre, X_pre = y[:T0], X[:T0]
     N = X.shape[1]
     B = np.log(np.log(max(N, 3))) * np.log(T0) / T0
-    IC = float(np.log(np.var(y_pre, ddof=1))) if intercept else float(np.log(np.mean(y_pre ** 2)))
 
-    def _design(cols):
-        return np.column_stack([np.ones(T0), X_pre[:, cols]]) if intercept else X_pre[:, cols]
+    # The series every fit below is computed on: with a constant, differences
+    # from the first pre-period row less their pre-period means, and a
+    # regression on them has no constant column.
+    yw, Xw, y_origin, y_centre, x_origin, x_centre = _working_series(
+        y_pre, X_pre, intercept)
+    IC = float(np.log(np.var(yw, ddof=1))) if intercept else float(np.log(np.mean(yw ** 2)))
 
     # Candidate donors orthogonalised against the selected span, and the current
     # residual. Fitting a constant means projecting out the vector of ones, which
-    # is centring; the span grows by one direction per accepted donor.
-    Z = np.array(X_pre, dtype=float, copy=True)
-    resid = np.array(y_pre, dtype=float, copy=True)
-    if intercept:
-        Z -= Z.mean(axis=0)
-        resid -= resid.mean()
+    # is the centring already in the working series; the span grows by one
+    # direction per accepted donor.
+    scale = _column_scale(Xw)
+    Xs = Xw / scale                       # every fit below is on these columns
+    Z = Xs.copy()
+    resid = np.array(yw, dtype=float, copy=True)
+    coef = np.zeros(0)                    # of the accepted fit, in scaled units
     norm0 = np.einsum("ij,ij->j", Z, Z)
     norm = norm0.copy()
     rss0 = float(resid @ resid)
@@ -173,7 +292,7 @@ def forward_select(
 
         best_j, best_s2 = None, np.inf
         for j in _shortlist(gain, alive, rss0):
-            s2 = _ols_sigma2(y_pre, _design(selected + [j]))
+            s2 = _ols_sigma2(yw, Xs[:, selected + [j]])
             if s2 < best_s2:
                 best_s2, best_j = s2, j
         IC_new = np.log(best_s2) + B * (len(selected) + 1)
@@ -185,26 +304,29 @@ def forward_select(
         alive[best_j] = False
         # Carry the exact residual forward, so the next step's scores start from
         # the fit the IC was computed on and no error accumulates along the path.
-        design = _design(selected)
-        coef, *_ = np.linalg.lstsq(design, y_pre, rcond=None)
-        resid = y_pre - design @ coef
+        # The coefficients of this solve are the refit's once selection stops.
+        coef, resid = _fit(yw, Xs[:, selected])
         if norm[best_j] > 0.0:            # extend the span by the accepted donor
             q = Z[:, best_j] / np.sqrt(norm[best_j])
             Z -= np.outer(q, q @ Z)
             norm = np.einsum("ij,ij->j", Z, Z)
 
     if not selected:                          # degenerate: intercept-only / zero
-        intercept_val = float(np.mean(y_pre)) if intercept else 0.0
+        intercept_val = float(y_origin + y_centre) if intercept else 0.0
         beta_full = np.zeros(N)
         return [], beta_full, intercept_val, np.full(X.shape[0], intercept_val)
 
-    coef, *_ = np.linalg.lstsq(_design(selected), y_pre, rcond=None)
+    coef = coef / scale[selected]             # back to the donors' own units
     beta_full = np.zeros(N)
+    beta_full[selected] = coef
     if intercept:
-        intercept_val = float(coef[0])
-        beta_full[selected] = coef[1:]
+        # The constant in closed form, ybar - xbar' beta, and the counterfactual
+        # as ybar + (x_t - xbar)' beta from the same differences the fit used.
+        y_level = y_origin + y_centre
+        intercept_val = float(y_level - (x_origin[selected] + x_centre[selected]) @ coef)
+        moved = (X[:, selected] - x_origin[selected]) - x_centre[selected]
+        counterfactual = moved @ coef + y_level
     else:
         intercept_val = 0.0
-        beta_full[selected] = coef
-    counterfactual = X @ beta_full + intercept_val
+        counterfactual = X @ beta_full + intercept_val
     return selected, beta_full, intercept_val, counterfactual

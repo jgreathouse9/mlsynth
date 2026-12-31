@@ -620,8 +620,10 @@ def test_forward_select_runs_to_the_saturation_cap(monkeypatch):
     residual degree of freedom however hard the IC pushes.
     """
     import mlsynth.utils.pda_helpers.fs.estimation as fs_est
-    # sigma^2 strictly shrinks as more columns are added, so IC always improves
-    monkeypatch.setattr(fs_est, "_ols_sigma2", lambda y, Z: 1.0 / Z.shape[1])
+    # sigma^2 strictly shrinks as more columns are added, so IC always improves.
+    # The design holds the donors only (the constant is centred out), so the
+    # count of fitted parameters is its width plus one.
+    monkeypatch.setattr(fs_est, "_ols_sigma2", lambda y, Z: 1.0 / (Z.shape[1] + 1))
     rng = np.random.default_rng(14)
     X = rng.normal(0, 1, (4, 6))                       # N=6 > T0=4
     y = rng.normal(0, 1, 4)

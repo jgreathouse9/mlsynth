@@ -49,11 +49,20 @@ def _scan_select(
     A frozen copy of the scan the fast search replaces: at each step refit OLS
     for every remaining donor, keep the one with the smallest ``mean(e**2)``,
     stop at the first step whose modified IC fails to improve.
+
+    The step's fits are computed on the series the search computes them on
+    (``_working_series``: with a constant, the centred series and no constant
+    column), because where donors fit identically the scan's winner is a
+    comparison of rounding, and it matches the search's only on the same
+    arithmetic. That arithmetic is checked against exact rational arithmetic
+    in ``test_pda_fs_level_invariance.py``. The final fit below stays on the
+    design ``[1, X]`` as stored.
     """
     y_pre, X_pre = y[:T0], X[:T0]
     N = X.shape[1]
     B = np.log(np.log(max(N, 3))) * np.log(T0) / T0
-    IC = float(np.log(np.var(y_pre, ddof=1))) if intercept else float(np.log(np.mean(y_pre ** 2)))
+    yw, Xw = fs_est._working_series(y_pre, X_pre, intercept)[:2]
+    IC = float(np.log(np.var(yw, ddof=1))) if intercept else float(np.log(np.mean(yw ** 2)))
 
     def _design(cols):
         return np.column_stack([np.ones(T0), X_pre[:, cols]]) if intercept else X_pre[:, cols]
@@ -65,7 +74,7 @@ def _scan_select(
             break
         best_j, best_s2 = None, np.inf
         for j in remaining:
-            s2 = fs_est._ols_sigma2(y_pre, _design(selected + [j]))
+            s2 = fs_est._ols_sigma2(yw, Xw[:, selected + [j]])
             if s2 < best_s2:
                 best_s2, best_j = s2, j
         IC_new = np.log(best_s2) + B * (len(selected) + 1)

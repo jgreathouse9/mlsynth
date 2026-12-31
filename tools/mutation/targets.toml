@@ -39775,6 +39775,84 @@ timeout = 900.0
   models = "calls that ask for the verdict handed to the library, so ridge_augment's simplex_qp never reaches the compiled loop"
 
 [[target]]
+name = "active-set-log"
+module-path = "mlsynth/utils/solvers/active_set.py"
+test-command = "python -m pytest mlsynth/tests/test_active_set_log.py -q -p no:cacheprovider -x"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "log-gap-ignores-the-caps"
+  models = "the gap under caps is taken at one donor, which the caps forbid, so a certified capped fit logs a gap that never closes"
+  find = "        if self.upper is None:\n            low = float(g.min())"
+  replace = "        if True:\n            low = float(g.min())"
+
+  [[target.mutant]]
+  id = "log-objective-without-the-price"
+  models = "the linear term is left out of the logged objective and gradient"
+  find = "        if self.linear is not None:\n            f, g ="
+  replace = "        if False:\n            f, g ="
+
+  [[target.mutant]]
+  id = "last-pivot-before-the-cap-not-logged"
+  models = "a run stopped by its pivot cap loses its last change from the log"
+  find = "    if log is not None and not converged:"
+  replace = "    if False:"
+
+  [[target.mutant]]
+  id = "log-calls-a-capped-run-finished"
+  models = "a run stopped by its pivot cap ends in a stop row, as an optimum does"
+  find = "            log.row(\"stop\" if converged else \"cap_reached\","
+  replace = "            log.row(\"stop\","
+
+  [[target.mutant]]
+  id = "log-state-not-carried"
+  models = "each row is compared with the start, not with the row before, so the rows do not replay"
+  find = "        self.w, self.state = w.copy(), state"
+  replace = "        self.w = w.copy()"
+
+  [[target.mutant]]
+  id = "verbose-handler-left-on"
+  models = "one verbose solve leaves its stderr handler on the logger"
+  find = "            logger.removeHandler(handler)"
+  replace = "            pass"
+
+[[target]]
+name = "active-set-log-compiled"
+module-path = "mlsynth/utils/solvers/fastqp.py"
+test-command = "python -m pytest mlsynth/tests/test_active_set_log.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "compiled-log-loses-rows-when-it-grows"
+  models = "the row buffer doubles without its contents, so a long solve logs zeros for its first pivots"
+  find = "        more[:n] = states"
+  replace = "        pass"
+
+  [[target.mutant]]
+  id = "compiled-gap-fills-past-the-budget"
+  models = "every donor is filled to its cap, so the logged gap under caps is measured from an infeasible point"
+  find = "            take = min(up[j], room)"
+  replace = "            take = up[j]"
+
+  [[target.mutant]]
+  id = "compiled-log-drops-the-last-pivot"
+  models = "a run stopped by its pivot cap loses its last change from the log"
+  find = "    if log and not converged:"
+  replace = "    if False:"
+
+  [[target.mutant]]
+  id = "compiled-moved-from-a-stale-point"
+  models = "the weight moved is measured from the start, not from the row before"
+  find = "                                    up, has_up)\n            last = w.copy()"
+  replace = "                                    up, has_up)"
+
+  [[target.mutant]]
+  id = "compiled-lines-held-to-the-end"
+  models = "verbose lines are not written as the pivots happen"
+  find = "    if log == _LIVE:"
+  replace = "    if False:"
+
+[[target]]
 name = "simplex-qp-fallback-refusals"
 module-path = "mlsynth/utils/solvers/ridge_augment.py"
 test-command = "python -m pytest mlsynth/tests/test_simplex_qp_compiled.py -q -p no:cacheprovider -x -W ignore"
@@ -46974,82 +47052,64 @@ timeout = 600.0
   models = "the numbers computed and thrown away"
 
 [[target]]
-name = "active-set-log"
-module-path = "mlsynth/utils/solvers/active_set.py"
-test-command = "python -m pytest mlsynth/tests/test_active_set_log.py -q -p no:cacheprovider -x"
+name = "pda-fs-level-invariance"
+module-path = "mlsynth/utils/pda_helpers/fs/estimation.py"
+test-command = "python -m pytest mlsynth/tests/test_pda_fs_level_invariance.py -q -p no:cacheprovider -x -W ignore"
 timeout = 300.0
 
   [[target.mutant]]
-  id = "log-gap-ignores-the-caps"
-  models = "the gap under caps is taken at one donor, which the caps forbid, so a certified capped fit logs a gap that never closes"
-  find = "        if self.upper is None:\n            low = float(g.min())"
-  replace = "        if True:\n            low = float(g.min())"
+  id = "the-mean-is-removed-at-the-data-s-level"
+  find = "    x_origin = np.array(X_pre[0], dtype=float) if T0 else np.zeros(N)\n    y_origin = float(y_pre[0]) if T0 else 0.0\n"
+  replace = "    x_origin = np.zeros(N)\n    y_origin = 0.0\n"
+  models = "the first-row shift dropped: the pre-period mean is computed and subtracted on the series as stored, so each working entry carries the rounding of the level and the search is a different computation at every level. In exact arithmetic the fit is the same regression, so only a comparison across stored levels, or against exact arithmetic at a large level, separates it"
 
   [[target.mutant]]
-  id = "log-objective-without-the-price"
-  models = "the linear term is left out of the logged objective and gradient"
-  find = "        if self.linear is not None:\n            f, g ="
-  replace = "        if False:\n            f, g ="
+  id = "the-donors-keep-their-mean"
+  find = "    Xw -= x_centre\n    yw -= y_centre\n"
+  replace = "    yw -= y_centre\n"
+  models = "half the centring: the outcome's differences are centred and the donors' are not, so the step fits a regression with no constant on donors that still carry one. The slopes are those of a different regression"
 
   [[target.mutant]]
-  id = "last-pivot-before-the-cap-not-logged"
-  models = "a run stopped by its pivot cap loses its last change from the log"
-  find = "    if log is not None and not converged:"
-  replace = "    if False:"
+  id = "the-outcome-keeps-its-mean"
+  find = "    Xw -= x_centre\n    yw -= y_centre\n"
+  replace = "    Xw -= x_centre\n"
+  models = "the other half: the donors centred and the outcome not. Centred donors are orthogonal to a constant, so the slopes survive, and what moves is the residual variance the criterion compares, which now holds the square of the outcome's mean difference from its first row"
 
   [[target.mutant]]
-  id = "log-calls-a-capped-run-finished"
-  models = "a run stopped by its pivot cap ends in a stop row, as an optimum does"
-  find = "            log.row(\"stop\" if converged else \"cap_reached\","
-  replace = "            log.row(\"stop\","
+  id = "the-columns-are-not-scaled"
+  find = "    return np.ldexp(1.0, np.frexp(length)[1])\n"
+  replace = "    return np.ones_like(length)\n"
+  models = "the second cause: every fit on the columns in the units they were recorded in, so a donor many orders smaller than another falls under the least-squares routine's rank cutoff and the step's residual variance is that of fewer regressors than were given"
 
   [[target.mutant]]
-  id = "log-state-not-carried"
-  models = "each row is compared with the start, not with the row before, so the rows do not replay"
-  find = "        self.w, self.state = w.copy(), state"
-  replace = "        self.w = w.copy()"
+  id = "the-columns-are-scaled-to-unit-length"
+  find = "    return np.ldexp(1.0, np.frexp(length)[1])\n"
+  replace = "    return np.where(length > 0.0, length, 1.0)\n"
+  models = "the textbook scaling in place of the power of two: dividing by the length itself rounds every entry, so a donor recorded in another unit no longer gives the same search bit for bit, and the conditioning is no better"
 
   [[target.mutant]]
-  id = "verbose-handler-left-on"
-  models = "one verbose solve leaves its stderr handler on the logger"
-  find = "            logger.removeHandler(handler)"
-  replace = "            pass"
-
-[[target]]
-name = "active-set-log-compiled"
-module-path = "mlsynth/utils/solvers/fastqp.py"
-test-command = "python -m pytest mlsynth/tests/test_active_set_log.py -q -p no:cacheprovider -x -W ignore"
-timeout = 600.0
+  id = "the-coefficients-stay-in-scaled-units"
+  find = "    coef = coef / scale[selected]             # back to the donors' own units\n"
+  replace = "    coef = coef * 1.0\n"
+  models = "the scaling not undone: the returned slopes, the constant and the counterfactual are those of the scaled columns applied to the unscaled donors"
 
   [[target.mutant]]
-  id = "compiled-log-loses-rows-when-it-grows"
-  models = "the row buffer doubles without its contents, so a long solve logs zeros for its first pivots"
-  find = "        more[:n] = states"
-  replace = "        pass"
+  id = "the-counterfactual-is-formed-at-the-level"
+  find = "        moved = (X[:, selected] - x_origin[selected]) - x_centre[selected]\n        counterfactual = moved @ coef + y_level\n"
+  replace = "        counterfactual = X[:, selected] @ coef + intercept_val\n"
+  models = "the fitted path as constant + x' beta on the stored donors: the product is of the size of the level times the slopes and the constant cancels it, so the counterfactual loses the digits the level takes"
 
   [[target.mutant]]
-  id = "compiled-gap-fills-past-the-budget"
-  models = "every donor is filled to its cap, so the logged gap under caps is measured from an infeasible point"
-  find = "            take = min(up[j], room)"
-  replace = "            take = up[j]"
+  id = "the-baseline-criterion-reads-the-stored-outcome"
+  find = "    IC = float(np.log(np.var(yw, ddof=1))) if intercept else float(np.log(np.mean(yw ** 2)))\n"
+  replace = "    IC = float(np.log(np.var(y_pre, ddof=1))) if intercept else float(np.log(np.mean(y_pre ** 2)))\n"
+  models = "the criterion the first donor has to beat computed from the outcome as stored: its variance carries the rounding of the level, so whether any donor is selected can turn on the level when the first donor's gain is marginal"
 
   [[target.mutant]]
-  id = "compiled-log-drops-the-last-pivot"
-  models = "a run stopped by its pivot cap loses its last change from the log"
-  find = "    if log and not converged:"
-  replace = "    if False:"
-
-  [[target.mutant]]
-  id = "compiled-moved-from-a-stale-point"
-  models = "the weight moved is measured from the start, not from the row before"
-  find = "                                    up, has_up)\n            last = w.copy()"
-  replace = "                                    up, has_up)"
-
-  [[target.mutant]]
-  id = "compiled-lines-held-to-the-end"
-  models = "verbose lines are not written as the pivots happen"
-  find = "    if log == _LIVE:"
-  replace = "    if False:"
+  id = "the-step-s-variance-is-fitted-on-unscaled-columns"
+  find = "            s2 = _ols_sigma2(yw, Xs[:, selected + [j]])\n"
+  replace = "            s2 = _ols_sigma2(yw, Xw[:, selected + [j]])\n"
+  models = "the scaling applied to the refit and not to the fits the criterion reads: the residual variance that accepts or stops a step comes from columns in their recorded units, so the selection changes with a donor's unit while the returned slopes are those of a correct fit of the wrong donors"
 
 [[target]]
 name = "ridge-augment-layout"
