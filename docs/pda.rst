@@ -651,7 +651,7 @@ Idea. Instead of penalize, *grow* the control set greedily. Start empty;
 at each step add the control whose inclusion maximizes the pre-treatment OLS
 :math:`R^2` (equivalently minimizes the residual sum of squares). The number of
 selected controls :math:`R` is a tuning parameter chosen by a modified BIC
-(Wang, Li & Tsai),
+(credited by Shi & Huang, p. 520, to Wang, Li & Leng 2009),
 
 .. math::
 
@@ -812,24 +812,26 @@ donors well-conditioned, so the greedy step can identify the next informative
 control, not chase a near-singular direction; that it follows from the
 factor model means it is not an extra demand on the data.
 
-*Assumption 2 (second moments).* Sample second moments converge at the
-high-dimensional rate :math:`O_p(\sqrt{\log N / T_0})` with bounded fourth
-moments.
+*Assumption 2 (second moments).* Sample second moments converge to their
+population values at the high-dimensional rate
+:math:`O_p(\sqrt{\log N / T_0})`, uniformly over pairs of units, and the
+population second moments are bounded.
 
 *Remark.* The high-dimensional rate is the pre-period price of admitting many
-donors: with bounded fourth moments the sample Gram matrix tracks its
+donors: at that rate the sample Gram matrix tracks its
 population counterpart even when :math:`N` is large relative to :math:`T_0`.
 
-*Assumption 3 (post-period).* Analogous convergence and long-run-variance
-bounds on the post-treatment data.
+*Assumption 3 (post-period).* Analogous convergence on the post-treatment
+data, bounded fourth moments there, and bounds on the long-run variance.
 
 *Remark.* The matching post-period bounds are what let the average effect over
 :math:`\mathcal{T}_2` obey a central limit theorem with a consistently
 estimable long-run variance, the basis for the post-selection test below.
 
-*Assumption 4 (weak dependence).* The series are strong (:math:`\alpha`-)
-mixing with geometric decay, so a Berry-Esseen bound for heterogeneous time
-series applies.
+*Assumption 4 (weak dependence).* The series are uniform (:math:`\phi`-)
+mixing with geometric decay (their equation (6), p. 518). Strong
+(:math:`\alpha`-) mixing at the same rate follows (p. 530), so a Berry-Esseen
+bound for heterogeneous time series applies.
 
 *Remark.* The validity is uniform over a class of DGPs (Theorem 1) -- it
 holds whether the true coefficients are dense or sparse, which separates
@@ -1087,8 +1089,9 @@ variant):
 * Li-Bell A6: :math:`w_t = (\widetilde y_t', \epsilon_{1t})` is a
   weakly stationary :math:`\rho`-mixing process with
   :math:`\rho(s) = O(\lambda^s)`.
-* Shi-Huang A4: strong (:math:`\alpha`-) mixing with geometric
-  decay, so a Berry-Esseen bound for heterogeneous time series
+* Shi-Huang A4: uniform (:math:`\phi`-) mixing with geometric
+  decay, which implies strong (:math:`\alpha`-) mixing at the same
+  rate, so a Berry-Esseen bound for heterogeneous time series
   applies.
 * Shi-Wang A3-A4: time-series weak dependence at the
   :math:`O_p(T_0^{-1/2})` and :math:`O_p(\sqrt{\log N / (N \wedge

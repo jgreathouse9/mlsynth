@@ -964,7 +964,7 @@ timeout = 300.0
   find = """        return rng.standard_normal((T, _N_FACTORS)) * np.arange(
             1.0, _N_FACTORS + 1.0)"""
   replace = "        return rng.standard_normal((T, _N_FACTORS))"
-  models = "the shipped port's reading of Section 4.1's `N(0, I^2)` as four standard normals, where their `rnorm(Tn, sd = k * sigma.u)` gives factor k a standard deviation of k. It is a fault of omission with no visible symptom: the panel keeps its shape, its labels and its seed reproducibility, the estimators still run, and the only thing that moves is which donors carry signal -- which is the entire object of a variable-selection study"
+  models = "the shipped port's reading of Section 4.1's `N(0, l^2)`, with l the factor's index, as four standard normals, where their `rnorm(Tn, sd = k * sigma.u)` gives factor k a standard deviation of k. It is a fault of omission with no visible symptom: the panel keeps its shape, its labels and its seed reproducibility, the estimators still run, and the only thing that moves is which donors carry signal -- which is the entire object of a variable-selection study"
 
   [[target.mutant]]
   id = "idiosyncratic-noise-variance-read-as-a-standard-deviation"
