@@ -99,6 +99,34 @@ def test_property_simplex_qp_is_unchanged_by_the_compiled_path(problem):
     assert fast.tobytes() == slow.tobytes()
 
 
+#: Views numpy stores with gaps: what slicing a panel hands the solver.
+_VIEWS = {
+    "years of a column-ordered panel": lambda B, A: (np.asfortranarray(np.vstack([B, B]))[:len(B)], A),
+    "some donors of a row-ordered panel": lambda B, A: (np.repeat(B, 2, axis=1)[:, ::2], A),
+    "rows in reverse": lambda B, A: (B[::-1].copy()[::-1], A),
+    "a target read off a table": lambda B, A: (B, np.column_stack([A, A])[:, 0]),
+}
+
+
+@SETTINGS
+@given(_problems(), st.sampled_from(sorted(_VIEWS)))
+def test_property_a_sliced_panel_stays_compiled_with_the_same_bits(problem, view):
+    B, A, ws = problem
+    if A.size < 2:                                # one period is the library's
+        return
+    Bv, Av = _VIEWS[view](B, A)
+    np.testing.assert_array_equal(Bv, B)
+    kept = Bv.copy()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(fastqp, "_library", _no_library)
+        fast = simplex_qp(Bv, Av, warm_start=ws)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(fastqp, "KERNEL", False)
+        slow = simplex_qp(Bv, Av, warm_start=ws)
+    assert fast.tobytes() == slow.tobytes()
+    np.testing.assert_array_equal(Bv, kept)
+
+
 # ---------------------------------------------------------------- routing
 
 def test_simplex_qp_reaches_the_compiled_kernel(monkeypatch):

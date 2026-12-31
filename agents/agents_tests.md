@@ -1264,6 +1264,395 @@ recur silently. For cause 2 the honest answer is that it is not corrected, only
 bounded and written down, which is why `outer_restarts` defaults to 4 and not to
 the largest number the budget allows.
 
+## Worked example: eight causes behind a certified wrong subset
+
+The examples above end at one cause or two. The next two end at eight and at
+seven, and in neither does any single correction remove more than part of the
+symptom. Both were found by the blast-radius step of an earlier ladder. The HCW
+level defect (issue 1447, pull request 1448) was a failure of one invariant, the
+answer does not depend on how the data are stored, and asserting that invariant
+on the neighbouring code failed in four more places. The whole ladders are in
+the bodies of pull requests 1454 and 1452.
+
+The subject of the first is the HCW method of PDA, `best_subset_select` and
+`fit_hcw` in `mlsynth/utils/pda_helpers/hcw/estimation.py`: a branch and bound
+over donor subsets, each subset a least-squares fit with a constant, ranked by
+AICc. The oracle is one sentence. A least-squares fit with a constant has the
+same residuals in any unit, so the ranking of subsets is the same whether a
+series is recorded in single units or in billions.
+
+Rung 0 fails, and the failure carries a certificate. On 60 simulated panels (10
+donors, 18 pre-periods, three common factors, four donors carrying the signal)
+the search matches the brute-force optimum on 60 of 60 as stored. A power of two
+is an exact change of unit, and under one:
+
+| change | wrong of 60 |
+| --- | --- |
+| every series times `2**-24`, `2**-10`, `2**10` or `2**100` | 0 |
+| every series times `2**-25` | 16 |
+| every series times `2**-26`, and every smaller unit tried, to `2**-600` | 60 |
+| every series times `2**400` | raises `LinAlgError` on 60 |
+| one donor times `2**-24` | 14 |
+| one donor times `2**24` | 40 |
+| each donor in its own unit between `2**-20` and `2**20` | 25 |
+
+Every wrong subset came back with `certified = True` and an optimality gap of
+zero, and the counterfactual moved by up to 2.8 standard deviations of the
+treated series. The certificate is computed from the incumbent and the bounds,
+and those are computed from the same cross-products as the subset, so it sits
+downstream of the fault and repeats it. A result's claim about itself is
+evidence only when it is computed from something the fault does not reach.
+
+The chain:
+
+```
+effect, interval, held-out error  <-  gap  <-  refit on the selected donors
+        <-  selected subset  <-  incumbent, and pruning against it
+        <-  residual at a node;  subtree bound;  visiting order
+        <-  cross-products of the centred series  <-  the stored series
+certified, optimality gap  <-  incumbent and the smallest bound never reached
+```
+
+The ladder's list ends at twelve candidates. Four of them are absolute floors,
+and switching those off on main, alone and together, with the 60 panels rerun
+each time, gives the first five rows of the table below. The last row brings
+the columns to a common size instead. Cells are wrong subsets of 60.
+
+| variant, on main | all `2**-26` | all `2**-40` | all `2**-600` | one donor `2**24` | mixed units |
+| --- | --- | --- | --- | --- | --- |
+| main | 60 | 60 | 60 | 40 | 26 |
+| pivot floor off | 18 | 60 | 60 | 40 | 26 |
+| bound floor off | 60 | 60 | 60 | 40 | 26 |
+| pivot and bound floors off | 0 | 0 | 60 | 40 | 26 |
+| all four floors off | 0 | 0 | 60 | 40 | 26 |
+| columns scaled to a common size | 0 | 0 | 0 | 0 | 0 |
+
+(The mixed-unit draw of this script gives 26 where the incident's gives 25.)
+
+The table has three readings that a single descent does not reach.
+
+The obvious cause explains part of the symptom. The first things a reader sees
+in the code are absolute floors: `1e-14` on a pivot, `1e-14` on the order key,
+and 1 on an eigenvalue. With every floor off, a common unit is right down to
+`2**-40`. A common unit of `2**-600` is still wrong on 60 of 60, `2**400` still
+raises, one donor in a large unit is still wrong on 40 to 59, and mixed units on
+26. A ladder that stopped at the floors would have shipped a fix that passes
+every test written at a common small unit.
+
+A masked cause reads as inert. Switching off the bound's floor alone changes no
+cell, because the pivot floor has already removed the donors. Switched off with
+the pivot floor, `2**-26` goes from 18 to 0 and
+`2**-40` from 60 to 0. Switching candidates off one at a time is the cheapest
+design, and it has no power against a cause that another one masks. Candidates
+are switched off alone and then in sets.
+
+The cause at the level of the arithmetic is the last row. Every tolerance in the
+search compares a quantity with the largest eigenvalue or the largest column of
+a block, and the block's columns were in whatever units the data came in. With
+the columns brought to a common size before the cross-products are formed, every
+cell is 0, floors kept or not.
+
+Eight causes, each measured:
+
+1. The pivot floor: a donor whose remaining sum of squares is at most `1e-14` is
+   taken as collinear and never fitted.
+2. The bound's floor: the rank tolerance of the subtree bound is relative to the
+   larger of the largest eigenvalue and 1.
+3. The order floor: a donor's own gain is set to zero below `1e-14`, so the
+   visiting order depends on the unit.
+4. Rank tolerances relative to the largest eigenvalue of a block whose columns
+   are in different units.
+5. Cross-products of the stored values overflow and underflow.
+6. The refit: `lstsq` on the stored columns cuts singular values relative to the
+   largest column. Given the right subset, with one selected donor times
+   `2**48` the counterfactual moves on 60 of 60 panels.
+7. A donor that moves only in its last place is a regressor or a constant
+   according to its level. Every donor constant at 0.1 returns a coefficient of
+   39.1, fitted to the rounding of the centring.
+8. The criterion returns minus infinity for a residual at or below zero, and the
+   sign of a rounding residue decides whether a subset that fits exactly is at
+   or below zero.
+
+Causes 1 to 5 and 8 act on the subset, 6 on the coefficients given the subset,
+and 7 on both. Of the other four candidates, three were cleared, each with its
+reason. The certificate's absolute `1e-9` compares a difference of two criteria,
+and a unit adds the same amount to both. The relative pivot rule compares a
+donor's remaining sum of squares with its own. The warm start reads units only
+through cause 4. The fourth, the scorer's floor of 1, is inert, for the reason
+given at rung 5.
+
+Cause 8 was on no list when the fix was first written. An existing test of the
+held-out error on an exact fit failed on the first version of the fix, and the
+failure was a report about main: on panels where three donors reproduce the
+treated series exactly, main keeps all three on 33 of 40 as stored and on 451 of
+680 across decimal units. The first version had changed which panels the
+rounding residue decided, and the test's panel was now one of them. A test that
+fails on the fix gets its own incident report before it is read as a
+regression.
+
+The first version of the fix was wrong where its own incident table could not
+show it. It divided each centred series by the power of two above its length,
+which is exact, and every incident cell went to 0. A factor of 100 then changed
+the node count on 24 of 60 panels, and the subset a search stopped at 8 nodes
+returns on 17, against 2 and 0 on main: the factor moves each column to a
+different place between 1/2 and 1, and the order key ties differently. Dividing
+by the length itself gives 3 and 0. The incident was built on powers of two
+because they are exact changes of unit, and that choice hid the defect of a fix
+that was exact only for powers of two. The power-of-two version is kept as a
+mutant.
+
+The ablation, the finished fix with one part removed, separates causes from
+guards.
+
+| variant, on the fix | all `2**-26` | all `2**-600` | one donor `2**24` | mixed units | refit moved at `2**48`, of 60 | exact fit kept, of 680 | times 100: node counts differ | last-place donor selected, of 60 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| the fix | 0 | 0 | 0 | 0 | 0 | 680 | 3 | 0 |
+| three floors back | 0 | 0 | 0 | 0 | 0 | 680 | 3 | 0 |
+| series in stored units | 0 | 60 | 38 | 26 | 60 | 680 | 3 | 0 |
+| lengths formed before the range scaling | 0 | 60 | 0 | 0 | 0 | 680 | 3 | 0 |
+| power-of-two lengths | 0 | 0 | 0 | 0 | 0 | 680 | 24 | 0 |
+| no constant rule | 0 | 0 | 0 | 0 | 0 | 680 | 3 | 8 |
+| refit on stored columns | 0 | 0 | 0 | 0 | 60 | 680 | 3 | 0 |
+| no computed-zero rule | 0 | 0 | 0 | 0 | 0 | 508 | 3 | 0 |
+
+With the working series in, restoring the three floors changes no cell. Each of
+causes 5, 6, 7 and 8, restored alone, brings back its own symptom and no other.
+Restoring the stored units brings back 4, 5 and 6 together, since the working
+series is the one correction the three share. The two confirmation questions are
+answered by two different tables: whether the failure would have occurred with
+the cause absent, by switching the rule off on main; whether it recurs when the
+rule alone is restored, by the ablation. The floors answer the first as causes
+and the second as guards, and each table alone misleads. The first says the
+floors are the defect. The second says they do nothing.
+
+Rung 5 took two runs. The catalogue holds 31 mutants for this ladder: at least
+one per cause, the first version of the fix, and each way the working series,
+the constant rule and the return to the data's units could be built wrong. The
+first run killed 27. One survivor is equivalent and is recorded with its reason:
+the scorer's block always holds the constant, whose entry is the number of
+periods, so a floor of 1 on its largest eigenvalue never binds. The other three
+had each changed something no test read. Two of them put the rounding residue
+back into the tree's own reads of a residual. The warm start scores the exact
+subset through the scorer before the tree starts, so the tree's reads were
+never exercised. Run with the warm start off, the fix keeps the exact subset on
+680 of 680 runs and the two mutants on 386 and 358. Those counts were measured
+before the test was written, and they are what shows the two survivors were
+defects the suite could not see and not equivalent mutants.
+
+The blast radius went sideways into a second backend. The SCIP formulation
+receives the same cross-products. On main it is wrong on 2 of 6 panels at a unit
+of `2**-10`, both reported certified, and in 8 of 10 unit cells it does not
+return within 120 seconds. On the fix it is right on 6 of 6 in all 11 cells, in
+about 2.4 seconds each.
+
+The corrective action is at the level of cause 4, not at the floors. The search
+and the refit run on working series, each centred and divided by its length, so
+the cross-product matrix holds correlations and every tolerance compares columns
+of one size (with `n` columns of equal length the condition number is within a
+factor `sqrt(n)` of the least any column scaling reaches, and that of their
+cross-product matrix within a factor `n`: van der Sluis, Numer. Math. 14 (1969)
+14-23, Theorems 3.5(b) and 4.1, p. 19). A residual within `64 eps` of the
+centred total is an exact fit, a donor constant to stored precision is reported
+as one, and a value that is not finite raises. The property that pins it draws
+units from `10**-12` to `10**12`.
+
+What generalises: count causes by measurement, and expect the first count to be
+wrong in both directions. Here one listed candidate was inert, one cause was
+masked, and one was on no list. Switch candidates off alone and then in sets.
+Ablate the finished fix to say which corrections are causes and which are
+guards. And distrust an incident table built only from inputs that are
+convenient for the oracle: exact changes of unit made the oracle exact and made
+the first fix look complete.
+
+## Worked example: seven causes, three in a dependency, and a fix that passed every test
+
+The second case has the same invariant and a different shape. Three of its
+causes are inside scikit-learn. The first fix passed 87 tests and killed 17
+mutants while being wrong for every unit that is not a power of two. And the two
+things wrong with that fix were found by instruments outside the ladder's own
+tests: a benchmark whose values moved, and a timing.
+
+The subject is `rf_select` and `rf_ate_inference`, the random-forest variant of
+PDA. Forests from scikit-learn rank the controls, a prefix of the ranking is
+selected by held-out error, the selected controls are refitted by least squares
+with a constant, and the standard error comes from a moving-average fit to the
+gap. The oracle: a regression tree splits on the order of a control's values and
+predicts a leaf's mean, and the refit has a constant, so in exact arithmetic
+nothing the variant reports, measured from the outcome's level, depends on the
+level or the unit a series is stored in.
+
+Rung 0 starts with the instrument. A forest is random, so before any level is
+added the same call is made twice: it returns the same selection and a bit-equal
+counterfactual on 12 of 12 simulated panels (8 controls, 20 pre-periods, every
+value a multiple of `2**-10`, so that adding a level stores exactly up to 1e12).
+A difference is then the storage and not the seed. Then:
+
+| change | selection differs, of 12 |
+| --- | --- |
+| level 1e3 | 0 |
+| level 1e6 | 8 |
+| level 1e8, 1e10 | 12 |
+| level 1e12 | raises on 12: no control with pre-treatment variation |
+| every series times `2**-10`, `2**10` or `2**40` | 0 |
+| every series times `2**-20` | 6 |
+| every series times `2**-24` or `2**-30` | 11 |
+| every series times `2**-40` | raises on 12, the same error |
+| every series times `2**130` | raises on 12: scikit-learn's own `ValueError`, untranslated |
+
+The controls refused at 1e12 as having no variation have a standard deviation
+of about 1.
+
+The chain:
+
+```
+reported effect, standard error  <-  gap  <-  OLS refit on the selected controls
+        <-  selected prefix (held-out error of one forest per prefix, strict <)
+        <-  importance ranking  <-  tuned forest (grid search, strict <)
+        <-  the pool after constant controls are dropped  <-  the stored series
+standard error  <-  long-run variance  <-  moving-average fit to the gap
+```
+
+Ten candidates. Each was measured alone by moving one input and holding the
+others at level zero and unit one: the controls' level with the outcome as
+given, the outcome's level with the controls as given, the controls' unit, the
+outcome's unit. Moving one input at a time is what separates causes that produce
+the same symptom.
+
+Three causes are in the dependency, read in its source at version 1.10.0:
+
+1. The forest stores the controls in single precision. At a level of 1e6 a
+   control keeps 10.9 distinct values over 12 training rows, and at 1e8, 1.2.
+2. The split criterion is the one-pass variance, the mean of squares minus the
+   squared mean, which cancels at the size of the level (Higham, Accuracy and
+   Stability of Numerical Algorithms, 2nd ed., 2002, section 1.9, pp. 11-12).
+   With the outcome at a level of 1e8 a tree has 2.8 nodes, against 14.6 at
+   level zero.
+3. Two stopping tests are absolute: a node is a leaf when its variance is at
+   most `2.2e-16`, and two values of a control within `1e-7` are one value. In
+   a unit of `2**-30` a tree has one node.
+
+Three are in this library:
+
+4. The constant-control filter compared a control's standard deviation with
+   `1e-10` times the larger of the outcome's size and 1.
+5. The refit is `lstsq` on the stored `[1, X]`, which reports rank 4 of 4 at a
+   level of 1e6 and rank 3 at 1e8.
+6. The moving-average fit behind the standard error stops on absolute rules,
+   and its test for a constant series carries an absolute `1e-8`. The standard
+   error divided by the unit moves by a median of 14% at a unit of `2**-10`.
+
+Strict-inequality ties in the tuning grid and the prefix search were measured as
+not a cause alone: they turn a rounding-size change in a prediction into a
+different selection, and with identical inputs they resolve identically. The
+split into blocks was cleared by reading, and thread order by fitting and
+predicting one forest 300 times and getting one vector.
+
+Reading the executed path means reading through the library boundary. Three of
+the causes are lines in a dependency's source. The fix does not change the
+dependency. It changes what the dependency is given.
+
+The first fix measured each series from its first value and divided it by the
+power of two above its largest difference. For a stored level and a
+power-of-two unit the forests then receive the same numbers bit for bit. It
+passed 87 tests and killed 17 mutants, and no test could see what was wrong with
+it: every test panel sat on the `2**-10` grid chosen at rung 0 so that levels
+store exactly, and on that grid sums are exact on main too. The design choice
+that gave the oracle its exactness removed the rounding the remaining cause
+lives on. Rule 2 of the descent, clearing requires power, applies to the tests
+of a fix as it applies to a candidate being cleared.
+
+The benchmark found it. `rfpda_watches` runs the variant on a public panel of 87
+controls and 35 pre-treatment periods. It passed on the first fix with its seed
+averages moved: the mean effect went from -0.0271 to -0.0172, inside a tolerance
+of 0.015 around the reference's -0.0235. A benchmark that passes with moved
+values is a measurement to explain. The first explanation was that the fix
+redraws tied splits once, on the stored panel, and that nothing could be done
+about it. Measured, main redraws them under every change of unit. On that panel,
+times 100, times 0.01, times 7, plus 100 and plus 1e6 each change main's
+selection on 5 of 5 seeds and move the counterfactual by more than 40 standard
+deviations. That is a second incident, with its own report, on public data, at
+ordinary units.
+
+The seventh cause is splits that cut the rows the same way. Two controls that
+order the training rows identically give a split the same score in exact
+arithmetic. A tree adds the outcome on each side of a candidate split in the
+order of the control it is splitting on, so the two sums differ in the last
+digit, and a strict comparison keeps whichever rounds higher. It needs no large
+level and no extreme unit, only a pool wider than the pre-treatment window and
+values that use all their digits. The dial that confirmed it was the number of
+binary places kept in the working outcome. At 22 places and at 46, no selection
+changes under any of six changes on five seeds. At 51, every selection changes
+under five of the six. A sum of up to 35 values with 46 binary places fits in
+the 53 bits of a double, and with 51 it does not, so the threshold sits where
+the arithmetic puts it. Dividing by the exact largest difference with no
+rounding was tried as the whole remedy and moves the selection as often as
+before: the working values then agree across units to a last digit, and a last
+digit is all a tie needs.
+
+The remedy is a grid. The working series are differences from the first value,
+divided by the largest difference and rounded to `2**-22`, the coarsest step
+that does three things. Every multiple of it is a single-precision number
+(cause 1). Two different values are further apart than the `1e-7` threshold
+(cause 3). And sums are exact in double precision, so tied splits score the same
+and the tree keeps the first it tries (the seventh cause).
+
+The same mistake was made a second time, in the standard error, and a timing
+found it. The first remedy divided the error series by a power of two, and every
+test of it used power-of-two units. One inference call then ran 31% longer than
+main's. The trace: on one of eight fits the optimizer took 99 likelihood
+evaluations where main took 54, on two series that were the same numbers a
+factor of two apart. In a unit that is not a power of two the fitted series
+differ by a factor between a half and two, and the fit's absolute stopping rules
+answer that factor. The 23 tests for such units were committed failing before
+the remedy changed. A timing that moves on unchanged logic is evidence about the
+values, and it is traced like any other symptom.
+
+The ablation, on 4 panels: the final code with one piece removed. Each cell is
+the number of panels whose selection differs from the same variant's on the
+stored panel, and `r` marks panels that raised. The last two columns are panels
+of 60 controls on 20 periods.
+
+| variant | level 1e8 | level 1e12 | unit `2**-30` | unit `2**130` | outcome `2**40` | controls `2**-30` | wide, times 0.001 | wide, plus 0.1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| final code | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| forests on the stored series | 4 | 3 | 4 | 4 r | 0 | 4 | 4 | 4 |
+| controls keep their stored level | 4 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| outcome keeps its stored level | 4 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| controls keep their stored units | 0 | 0 | 4 r | 4 r | 0 | 4 r | 0 | 0 |
+| outcome keeps its stored units | 0 | 0 | 4 | 0 | 0 | 0 | 0 | 0 |
+| constant rule relative to the outcome | 0 | 4 r | 0 | 0 | 4 r | 0 | 0 | 0 |
+| working outcome left off the grid | 0 | 0 | 0 | 0 | 0 | 0 | 4 | 2 |
+
+Each cause of the selection comes back alone and brings only its own symptom.
+Twelve more variants change no selection on these panels. They are guards here,
+and each is killed by a test of its own invariant, the refit against least
+squares in exact rational arithmetic among them.
+
+A fix for dependence on storage changes the answer on stored data wherever
+storage was deciding. On the 8-control panels the final code selects what main
+selects on 12 of 12. On the watch panel it selects differently on 10 of 10
+seeds, because main's selection there was the one a last digit picked. The
+benchmark passes with no expected value edited: the mean effect is -0.0211
+against the reference's -0.0235, where main gives -0.0271. The one check pinned
+to main's own earlier output passes with 0.0012 of its 0.015 tolerance to spare.
+The pinned value was not re-fitted to the new output, and re-pinning it belongs
+to a benchmark change of its own.
+
+Rung 5: 25 mutants in two targets, all killed. Two of them are the wrong fixes
+themselves, the working series divided by a power of two and the error series
+divided by a power of two. A fix that passed every test and was wrong goes into
+the catalogue, so that the suite that once passed it is shown to fail it.
+
+What the two cases share. The invariant was cheap to state and true in exact
+arithmetic, and it failed in eight places on one path and seven on another, so
+the unit of work was the list of candidates and not the first explanation. No
+cause was established by reading alone: each was a dial turned with the others
+held still. Both first fixes cleared their incident tables and were wrong, and
+the instruments that said so were outside the ladder's own tests: an older test,
+a decimal factor, a benchmark's moved value, a timing. And in both, the last
+step, removing each correction from the finished fix, is what turned a list of
+changes into a statement of which were causes.
+
 # Four Instruments, Four Questions
 
 Testing `mlsynth` uses four instruments, and they are not interchangeable. Each

@@ -127,6 +127,20 @@ and the first plausible story is the one that hides the rest.
    multiply, and the product is the check: decompose the total error into one
    factor per link and confirm the factors reproduce it.
 
+   Some failures are not a number wrong by a factor. They are an invariant that
+   fails in many places at once, and no product checks the count. Two worked
+   examples in `agents/agents_tests.md` end at eight causes and at seven (the
+   HCW units ladder and the random-forest ladder), and in neither does one
+   correction remove more than part of the symptom. For a failure of that kind
+   the count is checked three ways. Switch each candidate off alone and then in
+   sets, because a cause that another one masks changes nothing when it is
+   switched off alone. Restore each correction alone on the finished fix (the
+   ablation below), which says which corrections are causes and which are
+   guards. And give anything that moves outside the ladder's own tests its own
+   incident report: an older test that fails on the fix, a benchmark that
+   passes with moved values, a timing that changes on unchanged logic. In those
+   two ladders each of the three found a cause or a wrong fix.
+
 6. **Confirm the bottom.** Both must answer *no*, per cause:
    - Would the failure still have occurred if this cause were absent?
    - Will it recur if this cause is corrected and nothing else changes?
@@ -284,4 +298,11 @@ candidate could not be tested, say so instead of dropping it from the list.
   to each library's default.
 - Clearing a link with a port of the reference that has no test of its own.
 - Reporting a guard as a cause because it was the first change that helped.
+- Switching candidates off one at a time only, and reading "no cell changed" as
+  "not a cause". A cause that another one masks is inert alone.
+- Building the incident and the tests of the fix only from inputs that make the
+  oracle exact (powers of two, values on a coarse grid). The same choice can
+  make the old code exact too, and then the tests cannot fail.
+- Reading a benchmark that passes with moved values, or a timing that moved on
+  unchanged logic, as nothing to explain.
 - Leaving the only copy of a reproduction in a scratch directory.

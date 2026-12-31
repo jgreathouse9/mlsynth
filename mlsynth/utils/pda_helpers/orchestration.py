@@ -88,6 +88,25 @@ def _lasso_conventions(lasso_criterion: str) -> tuple:
     return True, False
 
 
+def _fits_a_constant(method: str, *, fs_intercept: bool,
+                     lasso_criterion: str) -> bool:
+    """Whether a variant's point estimator fits a constant.
+
+    The prediction intervals studentize by the sandwich variance of the fitted
+    regression, and the constant is one of its regressors when the fit has one
+    (:func:`mlsynth.utils.inferutils._prediction_variance`). L2 relaxation,
+    HCW and the random-forest variant always fit one. Forward selection fits
+    one when ``fs_intercept`` is set. The LASSO fits one under
+    cross-validation and none under the modified BIC
+    (:func:`_lasso_conventions`).
+    """
+    if method == FS:
+        return bool(fs_intercept)
+    if method == LASSO:
+        return bool(_lasso_conventions(lasso_criterion)[0])
+    return True
+
+
 def resolve_methods(method: str, methods: Optional[List[str]]) -> List[str]:
     """Internal method keys to run (explicit ``methods`` win over ``method``)."""
     chosen = methods if methods else [method]
@@ -200,6 +219,9 @@ def run_pda(
             pis = pda_prediction_intervals(
                 y, X, T0, counterfactual=cf, support=support_idx,
                 refit=_build_refit(m, X, T0, **refit_kw),
+                intercept=_fits_a_constant(
+                    m, fs_intercept=fs_intercept,
+                    lasso_criterion=lasso_criterion),
                 alpha=alpha, n_boot=pi_n_boot, seed=pi_seed,
                 dependent=pi_dependent, cumulative_block=cumulative_block)
 

@@ -336,12 +336,19 @@ class TestDegenerateBootstrapDraws:
     def test_clean_path_unchanged(self):
         # Pinned from the implementation before the guard existed: on data where
         # no draw degenerates the intervals must be identical, to the bit.
+        #
+        # That implementation left the constant out of the sandwich's
+        # regressors, so the pins are the values of ``intercept=False``. They
+        # also pin the computation: the sandwich is now formed from an
+        # orthogonal factor and a sum of squares, and on this well-conditioned
+        # panel it returns the numbers the inverted cross-product did.
         y, X = _dgp(7)
         support = [0, 1, 2, 3]
         cf = _fit(y, X, 40, support)
         out = pda_prediction_intervals(
             y, X, 40, counterfactual=cf, support=support,
-            refit=_make_refit(X, 40, support), n_boot=199, seed=42)
+            refit=_make_refit(X, 40, support), n_boot=199, seed=42,
+            intercept=False)
         assert out["n_degenerate"] == 0
         assert out["n_boot_effective"] == 199
         np.testing.assert_allclose(

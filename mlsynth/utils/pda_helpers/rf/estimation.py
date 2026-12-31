@@ -42,6 +42,70 @@ across twenty Brexit seeds every one of the 167 controls is selected by some
 seed. ``n_seeds`` re-runs the selection on consecutive seeds and reports the
 spread as a diagnostic. The estimate stays the fit at ``seed``, so the estimator
 remains a function of its arguments.
+
+Levels and units. A regression tree splits on the order of a control's values
+and predicts the mean outcome of a leaf, so in exact arithmetic a forest's
+predictions, measured from the outcome's level, do not depend on the level a
+series is stored at or on the unit it is measured in; the refit has a constant,
+so its slopes do not either. scikit-learn's trees depend on both. The controls
+are stored in single precision. The split criterion is the one-pass variance
+``sum(y**2)/n - mean(y)**2``, which subtracts two numbers of the size of the
+squared level to reach one of the size of the variance (the formula Higham,
+Accuracy and Stability of Numerical Algorithms, 2nd ed., section 1.9,
+pp. 11-12, shows cancelling). Two stopping tests are absolute: a node is a leaf
+once its variance is at most ``2.2e-16``, and two values of a control within
+``1e-7`` of each other are one value (scikit-learn 1.10, ``tree/_tree.pyx`` and
+``tree/_partitioner.pxd``). On twelve panels of eight controls and twenty
+pre-treatment periods the selection differed from its own at level zero on 8 at
+a level of 1e6 and on all 12 at 1e8, and on 11 when every series was multiplied
+by ``2**-30``.
+
+So the forests are grown on working series (:func:`_working_series`): each
+series is measured from its own first pre-treatment value, divided by the
+largest such difference, and rounded to ``2**-22``. No level and no unit enters
+a working series. For a level that was stored exactly and a unit that is a
+power of two times another, the differences and their ratios are the same
+floating-point numbers, so every forest, ranking and held-out error is the same
+bit for bit. For any other level or unit the stored series are themselves
+rounded differently, and the working series are the same unless that rounding
+carries a value across a grid step.
+
+The grid does three things. Every multiple of ``2**-22`` up to one is a
+single-precision number, so scikit-learn's copy of a control is exact. Two
+values of a control are equal or at least ``2**-22`` apart, which is above the
+``1e-7`` threshold after its single-precision rounding, so the threshold
+decides nothing. And a sum of the working outcome is exact in double precision
+in any order, for up to ``2**31`` rows. The third decides the selection when
+the pool is wide. With more controls than periods many candidate splits cut the
+rows the same way; their scores are equal in exact arithmetic, and scikit-learn
+keeps the first it tries. A tree adds the outcome on each side of a split in
+the order of the control it splits on, so a sum that rounds differs by control
+in its last digit, and that digit chose the split: the forest depended on the
+digits the unit had left in the stored outcome. On the luxury-watch panel (87
+controls, 35 pre-treatment periods) multiplying every series by 100 changed
+the selected set on 5 of 5 seeds; on the working series it changes on none.
+
+A control that takes one value over the pre-period is a column of exact zeros
+and leaves the pool; no other control does, whatever its unit or level. (The
+rule this replaces compared a control's standard deviation with ``1e-10`` times
+the larger of the outcome's largest value and one, so a level of 1e12 or an
+outcome in units ``2**34`` times the controls' emptied the pool.)
+
+The refit (:func:`_ols`) removes the constant before it fits: the first
+pre-treatment row is subtracted from the outcome and the selected controls,
+then their pre-period means, and each centred column is divided by the smallest
+power of two above its length. ``r`` columns of equal length give a condition
+number within ``sqrt(r)`` of the least any column scaling reaches (van der
+Sluis, Numer. Math. 14 (1969) 14-23, Theorem 3.5(b), p. 19; for any Holder norm
+in Higham, Theorem 7.5, p. 125), and scaling them again by factors that agree
+to a factor of two, which is what the powers of two leave, moves it by at most
+two (van der Sluis, Th. 1.9 with Th. 1.14, pp. 15-16, applied to the largest
+and to the smallest singular value), so these columns are within
+``2 sqrt(r)``. The design ``[1, X]`` as stored has a condition number that
+grows with the square of the level, and from a level of 1e7 the least-squares
+routine's rank cutoff dropped a direction the data has. The counterfactual is
+formed from the same differences, ``ybar + (x_t - xbar)' beta``, and the
+outcome's level is added last, in one rounded addition.
 """
 
 from __future__ import annotations
@@ -51,15 +115,76 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ....exceptions import MlsynthConfigError
+from ....exceptions import MlsynthConfigError, MlsynthDataError
 
 # Smallest pre-treatment window a three-block split can be formed from: one
 # period in each block, plus the two the OLS fit needs.
 _MIN_T0 = 6
+# Binary places the working series keep. The step, 2**-22, is the coarsest
+# power of two that does three things at once: every multiple of it up to one
+# is a single-precision number, so scikit-learn's copy of a control is exact;
+# it is above the 1e-7 within which scikit-learn takes two values of a control
+# for one, after that sum is rounded to single precision (at most 1.3e-7); and
+# sums of up to 2**31 working values are exact in double precision.
+_GRID_BITS = 22
 
-# A control whose pre-period standard deviation falls below this times the panel
-# scale carries no information to rank and would make the OLS design singular.
-_CONST_TOL = 1e-10
+
+
+def _power_of_two_above(size: np.ndarray) -> np.ndarray:
+    """The smallest power of two above each entry of ``size``; one for a zero.
+
+    Dividing by a power of two is exact, so a series divided by this scale
+    carries the same digits as the given one and its largest entry in size
+    lies in ``[1/2, 1)``.
+    """
+    return np.ldexp(1.0, np.frexp(np.asarray(size, dtype=float))[1])
+
+
+def _column_scale(Z: np.ndarray) -> np.ndarray:
+    """For each column of ``Z``, the smallest power of two above its length.
+
+    The length is taken after the column is divided by the power of two above
+    its largest entry, so the squares stay in range whatever the unit. A column
+    of zeros gets a scale of one.
+    """
+    top = _power_of_two_above(np.abs(Z).max(axis=0))
+    U = Z / top
+    return top * _power_of_two_above(np.sqrt(np.einsum("ij,ij->j", U, U)))
+
+
+def _working_series(y_pre: np.ndarray, X_pre: np.ndarray
+                    ) -> Tuple[np.ndarray, np.ndarray]:
+    """The pre-period outcome and controls in the units the forests are grown in.
+
+    Each series is measured from its own first pre-treatment value, divided by
+    the largest such difference, and rounded to ``2**-_GRID_BITS``. No level
+    and no unit enters the result: for a level that was stored exactly and a
+    unit that is a power of two times another the returned arrays are the same
+    floating-point numbers, and for any other level or unit they are the same
+    unless the rounding of the stored series carries a value across a grid
+    step (see the module docstring). A control that takes one value over the
+    pre-period is a column of exact zeros; every other series has a largest
+    working value of exactly one.
+
+    Raises
+    ------
+    MlsynthDataError
+        If a series holds a value that is not finite, or two of its
+        pre-treatment values lie so far apart that their difference is not a
+        finite floating-point number.
+    """
+    Xd = X_pre - X_pre[0]
+    yd = y_pre - y_pre[0]
+    if not (np.isfinite(Xd).all() and np.isfinite(yd).all()):
+        raise MlsynthDataError(
+            "rfPDA needs finite pre-treatment series whose differences from "
+            "the first period are finite")
+    y_top = np.abs(yd).max()
+    x_top = np.abs(Xd).max(axis=0)
+    grid = 2.0 ** _GRID_BITS
+    yw = yd / (y_top if y_top > 0.0 else 1.0)
+    Xw = Xd / np.where(x_top > 0.0, x_top, 1.0)
+    return np.round(yw * grid) / grid, np.round(Xw * grid) / grid
 
 
 def _blocks(T0: int, split: str, train_fraction: float,
@@ -151,17 +276,43 @@ def _importance(rf, X, y, kind: str, seed: int) -> np.ndarray:
 
 def _ols(y_pre: np.ndarray, X_pre: np.ndarray, cols: Sequence[int],
          X_all: np.ndarray) -> Tuple[np.ndarray, float, np.ndarray]:
-    """OLS on ``[1, selected]`` over the pre-period, extrapolated to all rows."""
-    design = np.column_stack([np.ones(X_pre.shape[0]), X_pre[:, list(cols)]])
-    coef, *_ = np.linalg.lstsq(design, y_pre, rcond=None)
+    """OLS on ``[1, selected]`` over the pre-period, extrapolated to all rows.
+
+    The constant is removed before the fit instead of being fitted as a column
+    of ones: the first pre-treatment row is subtracted from the outcome and the
+    selected controls, then their pre-period means, and each centred column is
+    divided by :func:`_column_scale`. The slopes are the least-squares solution
+    on those columns, scaled back. The counterfactual is built from the same
+    differences, with the outcome's level added last, and the reported constant
+    is ``ybar - xbar' beta`` (see the module docstring).
+    """
+    cols = list(cols)
+    x_origin = np.array(X_pre[0, cols], dtype=float)
+    y_origin = float(y_pre[0])
+    Z = X_pre[:, cols] - x_origin
+    r = y_pre - y_origin
+    x_centre = Z.mean(axis=0)
+    y_centre = float(r.mean())
+    Z = Z - x_centre
+    r = r - y_centre
+    x_scale = _column_scale(Z)
+    y_scale = float(_power_of_two_above(np.abs(r).max()))
+    coef, *_ = np.linalg.lstsq(Z / x_scale, r / y_scale, rcond=None)
+    slopes = coef * (y_scale / x_scale)
     beta = np.zeros(X_all.shape[1])
-    beta[list(cols)] = coef[1:]
-    return beta, float(coef[0]), X_all @ beta + float(coef[0])
+    beta[cols] = slopes
+    fitted = ((X_all[:, cols] - x_origin) - x_centre) @ slopes + y_centre
+    intercept = (y_origin + y_centre) - (x_origin + x_centre) @ slopes
+    return beta, float(intercept), fitted + y_origin
 
 
 def _one_fit(y, X, T0, *, split, train_fraction, validation_fraction,
              n_estimators, max_depth, mtry, k_max, importance, seed, live):
-    """Selection and OLS refit for a single seed. Returns (selected, meta-bits)."""
+    """Selection for a single seed. Returns (selected, meta-bits).
+
+    ``y`` and ``X`` are the working series of :func:`_working_series`; nothing
+    here reads the stored ones.
+    """
     rng = np.random.default_rng(seed)
     train, validation, test = _blocks(T0, split, train_fraction,
                                       validation_fraction, rng)
@@ -215,10 +366,11 @@ def rf_select(
             f"rfPDA needs at least {_MIN_T0} pre-treatment periods to split "
             f"into training, validation and testing blocks; got {T0}")
 
-    # A control that never moves before treatment cannot be ranked and makes the
-    # OLS design singular, so it leaves the pool before anything is fitted.
-    sd = X[:T0].std(axis=0)
-    live = np.flatnonzero(sd > _CONST_TOL * max(float(np.abs(y[:T0]).max()), 1.0))
+    # The forests see each series from its own first pre-treatment value, in
+    # its own units; a control that takes one value before treatment is then a
+    # column of exact zeros, cannot be ranked, and leaves the pool.
+    yw, Xw = _working_series(y[:T0], X[:T0])
+    live = np.flatnonzero(np.abs(Xw).max(axis=0) > 0.0)
     dropped = [int(j) for j in np.flatnonzero(~np.isin(np.arange(X.shape[1]), live))]
     if live.size == 0:
         raise MlsynthConfigError("rfPDA has no control with pre-treatment variation")
@@ -231,14 +383,14 @@ def rf_select(
                   n_estimators=n_estimators, max_depth=max_depth, mtry=mtry,
                   k_max=cap, importance=importance, live=live)
     selected, order, train, validation, test, mtry_used, depth_used = _one_fit(
-        y, X, T0, seed=seed, **fit_kw)
+        yw, Xw, T0, seed=seed, **fit_kw)
     beta, const, cf = _ols(y[:T0], X[:T0], selected, X)
 
     spread = None
     if n_seeds > 1:
         atts, sets = [], []
         for s in range(seed, seed + int(n_seeds)):
-            sel_s, *_ = _one_fit(y, X, T0, seed=s, **fit_kw)
+            sel_s, *_ = _one_fit(yw, Xw, T0, seed=s, **fit_kw)
             _, _, cf_s = _ols(y[:T0], X[:T0], sel_s, X)
             atts.append(float(np.mean((y - cf_s)[T0:])))
             sets.append(set(sel_s))
