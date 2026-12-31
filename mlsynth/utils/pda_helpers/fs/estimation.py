@@ -93,10 +93,14 @@ back. A power of two changes no mantissa, so this is exact, and a donor
 recorded in a unit that is a power of two times another gives the same search
 bit for bit. Columns of equal length give a
 condition number within a factor ``sqrt(r)`` of the best any column scaling can
-give (Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed., Theorem
-7.5 and the remark after it, pp. 125-126; Higham credits the result to van der
-Sluis); lengths that agree to a factor of two, which is what powers of two
-leave, give it within ``2 sqrt(r)``. Unscaled, what a change of one donor's
+give (van der Sluis, Numer. Math. 14 (1969) 14-23, Theorem 3.5(b), p. 19; for
+any Holder norm in Higham, Accuracy and Stability of Numerical Algorithms, 2nd
+ed., Theorem 7.5 and the remark after it, pp. 125-126); lengths that agree to
+a factor of two, which is what powers of two leave, give it within
+``2 sqrt(r)`` (van der Sluis, Th. 1.9 with Th. 1.14, pp. 15-16: a further
+column scaling multiplies the largest singular value by at most its largest
+factor and the smallest by at least its smallest factor). Unscaled, what a
+change of one donor's
 unit costs depends on the shape of the design: with 4 to 10 columns over 18
 periods nothing, with one of 30 columns multiplied by 1e8 over 40 periods the
 fitted values are off by 5.7e-8 of their norm, and with two columns 1e16 apart

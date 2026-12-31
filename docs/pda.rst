@@ -234,7 +234,17 @@ deviations. Every candidate model has an intercept, which makes its residuals
 the same at any level of the data; centring before the products are formed
 makes the arithmetic agree, so adding a constant to the treated series or to
 any donor returns the same subset, the same slopes and a counterfactual moved
-by that constant. Sweeping a donor in leaves the running
+by that constant. Each centred series is then divided by its length, the
+square root of its sum of squared deviations, so the matrix holds correlations
+and every tolerance in the search compares columns of one size. Recording a
+series in another unit (thousands instead of single units, dollars instead of
+cents) changes the answer only through the units: if the treated series is
+multiplied by :math:`a` and donor :math:`j` by :math:`b_j`, the search returns
+the same subset and slope :math:`j` is multiplied by :math:`a/b_j`. When :math:`a` and
+the :math:`b_j` are powers of two the search visits the same nodes, and the
+slopes and the counterfactual are exact rescalings; for other factors two
+subsets whose criteria agree to rounding can exchange places. Sweeping a donor
+in leaves the running
 :math:`\mathrm{RSS}` in the response diagonal in :math:`O(p^2)`, and the reverse
 sweep removes it on backtracking, so no OLS is ever re-solved from scratch. Each
 subtree is bounded below by the smallest :math:`\mathrm{RSS}` it can reach
@@ -244,6 +254,18 @@ descendant can carry; when that lower bound cannot beat the incumbent, the
 whole subtree is pruned. The bound is a true lower bound, so the returned subset
 is the exact global optimum -- identical to exhaustive enumeration, at a small
 fraction of the cost.
+
+*Constant donors, exact fits and missing values.* A donor whose pre-period
+values agree to the precision they are stored in is a constant: it says
+nothing the intercept does not, it enters no fit with a coefficient other than
+zero, and it is listed in ``fits["hcw"].metadata["constant_donors"]``. A subset
+that reproduces the treated series to rounding, meaning a residual sum of
+squares of at most :math:`64\varepsilon` times the centred total sum of squares
+with :math:`\varepsilon` the machine precision, is scored as an exact fit,
+whose criterion is :math:`-\infty`. Subsets that are exact by this rule are not
+ranked against each other, and the search returns the first one it finds. A
+``NaN`` or infinite pre-period value in the treated series or in a donor raises
+``MlsynthEstimationError``, and the message names the series.
 
 *Discrete first-order warm start.* The incumbent is seeded, at every model
 size, with the Bertsimas-King-Mazumder projected-gradient hard-thresholding
@@ -263,7 +285,8 @@ The reported :math:`\text{optimality gap} = \text{incumbent} - \text{lower
 bound}` is then a genuine suboptimality certificate (zero means provably
 optimal), the Bertsimas-King-Mazumder gap obtained from the branch-and-bound's
 own bounds with no solver. This replaces an outright refusal of large pools:
-``fits["hcw"].metadata`` reports ``certified_optimal`` and ``optimality_gap``.
+``fits["hcw"].metadata`` reports ``certified_optimal``, ``optimality_gap`` and
+``constant_donors``.
 
 *Optional exact mixed-integer backend.* Setting ``hcw_backend="scip"`` certifies
 the optimum at pool sizes beyond the branch-and-bound's exact reach via the SCIP
