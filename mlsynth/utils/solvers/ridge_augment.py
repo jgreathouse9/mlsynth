@@ -66,7 +66,8 @@ class SimplexFallbackWarning(RuntimeWarning):
 RESIDUALIZE_COND_MAX = 4.0e2
 
 
-def simplex_qp(B: np.ndarray, A: np.ndarray, warm_start=None) -> np.ndarray:
+def simplex_qp(B: np.ndarray, A: np.ndarray, warm_start=None, *,
+               trace=None) -> np.ndarray:
     """Exact simplex SCM weights: ``min ||A - B @ w||^2`` s.t. ``w >= 0``,
     ``sum w = 1``.
 
@@ -97,6 +98,10 @@ def simplex_qp(B: np.ndarray, A: np.ndarray, warm_start=None) -> np.ndarray:
         Donor matching matrix (``m`` matching rows, ``J`` donors).
     A : numpy.ndarray, shape (m,)
         Treated unit's matching vector.
+    trace : callable, optional
+        Called with each row of the active set's log
+        (:data:`mlsynth.utils.solvers.active_set.TRACE_COLUMNS`). The cvxpy
+        fallback, when taken, adds no rows. The weights do not depend on it.
 
     Returns
     -------
@@ -113,7 +118,7 @@ def simplex_qp(B: np.ndarray, A: np.ndarray, warm_start=None) -> np.ndarray:
         B = B.copy(order="K")
     # The active set compiled, the library's weights and verdict bit for bit
     # (fastqp; tests/test_simplex_qp_compiled.py).
-    w, info = fastqp.solve(B, A, warm_start=warm_start, return_info=True)
+    w, info = fastqp.solve(B, A, warm_start=warm_start, return_info=True, trace=trace)
     if info["converged"]:
         return w
     return _simplex_qp_cvxpy(B, A, reason=info.get("kkt_error"))
