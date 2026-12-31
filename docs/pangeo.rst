@@ -4318,6 +4318,50 @@ With ``adjacency``, ``results.border_share`` carries each arm's border share
 (*Border share* above). With ``spend_col``, ``results.spend_balance`` carries
 how the treated halves' spend varies with the coins (*Spend balance* above).
 
+The series behind the plot
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``results.series`` holds the series a design is read on
+(:class:`~mlsynth.utils.pangeo_helpers.structures.PangeoSeries`), at two
+levels: the program, which pools every arm's pairs, and each arm. A level
+(:class:`~mlsynth.utils.pangeo_helpers.structures.LevelSeries`) has three
+series, one value a period. ``treated`` averages the pairs' treated halves and
+``control`` their control halves, each pair counted by its share
+``pair_weights``: the pair's total ``weight_col`` value over both halves, or
+its number of markets without ``weight_col``. ``counterfactual`` is the
+augmented-DiD prediction of ``treated`` from ``control``, fitted on the
+pre-period under ``att_augment`` and ``att_trend``. ``gap`` is ``treated`` less
+``counterfactual``.
+
+A design-only fit has the series over the :math:`T_0` pre-period weeks. There
+the counterfactual is an in-sample fit and the gap is its residual: how far
+the arm's halves were from parallel before the experiment. A fit with a
+``post_col`` has them over the pre-period and then the post-period, where the
+gap is the per-period effect, and they are the series ``results.effects`` is
+computed on (of the adjusted outcome under ``adjust_covariates``). A fit with
+post rows that reads the same design through ``launched_design`` returns, over
+the pre-period, the numbers the design-only fit returned.
+``results.series.n_pre`` is the number of pre-period weeks and
+``results.series.time_labels`` labels every period.
+
+.. code-block:: python
+
+   series = res.series
+   arm = series.arms["A"]
+   arm.treated            # the treated aggregate, one value a period
+   arm.counterfactual     # its augmented-DiD prediction
+   arm.control            # the control aggregate
+   arm.pair_weights       # each pair's share, in the order of res.arm_designs["A"].pairs
+   series.program.gap     # treated less counterfactual, every arm pooled
+
+   table = series.to_frame()
+   # one row a level and period, with the columns
+   # level, time, period, post, treated, control, counterfactual, gap
+
+:func:`~mlsynth.utils.pangeo_helpers.plotter.plot_pangeo` draws each arm's
+``treated`` and ``counterfactual`` and returns its figure; ``show=False``
+returns it without opening a window.
+
 Validity envelope (smoke tests)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -4481,6 +4525,10 @@ Helper Modules
    :members:
    :undoc-members:
 
+.. automodule:: mlsynth.utils.pangeo_helpers.series
+   :members:
+   :undoc-members:
+
 .. automodule:: mlsynth.utils.pangeo_helpers.effects
    :members:
    :undoc-members:
@@ -4526,7 +4574,8 @@ the observed treated supergeo aggregate against the augmented-DiD
 counterfactual prediction (:func:`mlsynth.utils.pangeo_helpers.effects.adid_counterfactual`):
 the in-sample pre-period fit when designing, and -- once ``post_col`` data
 are supplied -- the counterfactual extended past the treatment date, so the
-post-window gap is the estimated effect.
+post-window gap is the estimated effect. The plotted arrays are on
+``res.series`` in both cases (*The series behind the plot* above).
 
 .. code-block:: python
 
@@ -4553,6 +4602,12 @@ post-window gap is the estimated effect.
            print(f"   T={p.treatment}  C={p.control}  R^2={p.parallelism_r2:.3f}")
 
    # res.assignment maps every geo -> 'treatment' / 'control'.
+
+   # The plotted lines, as arrays: each arm's treated aggregate and its
+   # counterfactual over the pre-period, and the same in one table.
+   treated = res.series.arms["A"].treated
+   counterfactual = res.series.arms["A"].counterfactual
+   table = res.series.to_frame()
 
 On the simulated data this returns designs with parallel-trends :math:`R^2`
 around 0.90--0.98 --- roughly 10--35x more parallel than a random
