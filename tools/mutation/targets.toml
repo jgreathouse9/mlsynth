@@ -2620,8 +2620,8 @@ timeout = 300.0
   [[target.mutant]]
   id = "the-result-does-not-say-which-sandwich"
   find = "        \"intercept\": intercept,\n"
-  replace = ""
-  models = "the outcome left implicit: two bands studentized with and without the constant are different numbers, and a result that does not carry the flag cannot be told apart from the other"
+  replace = "        \"intercept\": True,\n"
+  models = "the flag written as a constant whatever was passed: two bands studentized with and without the constant are different numbers, and a result that labels both the same way cannot tell one from the other"
 
 [[target]]
 name = "pda-pi-variant-constant"
@@ -2644,7 +2644,7 @@ timeout = 300.0
   [[target.mutant]]
   id = "the-variants-convention-is-not-passed"
   find = "                intercept=_fits_a_constant(\n                    m, fs_intercept=fs_intercept,\n                    lasso_criterion=lasso_criterion),\n"
-  replace = ""
+  replace = "                intercept=True,\n"
   models = "the helper written and never called: every variant falls on the default, which is right for the fits with a constant and wrong for the two without"
 
 [[target]]
