@@ -46831,14 +46831,14 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-controls-keep-their-stored-units-in-the-forest"
-  find = "            Xd / _power_of_two_above(np.abs(Xd).max(axis=0)))"
-  replace = "            Xd / 1.0)"
+  find = "    Xw = Xd / np.where(x_top > 0.0, x_top, 1.0)\n"
+  replace = "    Xw = Xd / 1.0\n"
   models = "the controls shifted and left in their units: two values within 1e-7 are one value to scikit-learn, so a unit of 2**-24 leaves 5.4 nodes per tree and 2**-30 leaves one, and above 2**128 the single-precision copy overflows"
 
   [[target.mutant]]
   id = "the-outcome-keeps-its-stored-units-in-the-forest"
-  find = "    return (yd / _power_of_two_above(np.abs(yd).max()),"
-  replace = "    return (yd / 1.0,"
+  find = "    yw = yd / (y_top if y_top > 0.0 else 1.0)\n"
+  replace = "    yw = yd / 1.0\n"
   models = "the outcome shifted and left in its units: a node whose variance is at most 2.2e-16 is a leaf, so an outcome multiplied by 2**-26 leaves 1.7 nodes per tree"
 
   [[target.mutant]]
@@ -46888,6 +46888,42 @@ timeout = 900.0
   find = "    if not (np.isfinite(Xd).all() and np.isfinite(yd).all()):\n"
   replace = "    if False:\n"
   models = "a missing or infinite value passed on: before the fix a control holding one was dropped as constant with no report, and an outcome holding one raised that the pool had no variation"
+
+  [[target.mutant]]
+  id = "the-working-outcome-is-left-off-the-grid"
+  find = "    return np.round(yw * grid) / grid, np.round(Xw * grid) / grid\n"
+  replace = "    return yw, np.round(Xw * grid) / grid\n"
+  models = "the outcome divided by its largest difference and not rounded: a sum of it rounds, in the order of the control being split on, and that last digit chooses among splits that cut the rows the same way. Sixty controls on twenty periods, every series multiplied by 0.001: the selection moved on 3 of 4 panels."
+
+  [[target.mutant]]
+  id = "the-working-controls-are-left-off-the-grid"
+  find = "    return np.round(yw * grid) / grid, np.round(Xw * grid) / grid\n"
+  replace = "    return np.round(yw * grid) / grid, Xw\n"
+  models = "the controls divided by their largest difference and not rounded: scikit-learn's single-precision copy rounds them, and two values within 1e-7 of each other are told apart or not by that rounding."
+
+  [[target.mutant]]
+  id = "the-grid-is-finer-than-the-split-threshold"
+  find = "_GRID_BITS = 22\n"
+  replace = "_GRID_BITS = 24\n"
+  models = "a grid step of 2**-24, 6e-8: two working values one step apart are distinct numbers that scikit-learn takes for one value, since its threshold is 1e-7."
+
+  [[target.mutant]]
+  id = "the-working-series-are-divided-by-a-power-of-two"
+  find = "    yw = yd / (y_top if y_top > 0.0 else 1.0)\n    Xw = Xd / np.where(x_top > 0.0, x_top, 1.0)\n"
+  replace = "    yw = yd / _power_of_two_above(y_top)\n    Xw = Xd / _power_of_two_above(x_top)\n"
+  models = "the scale the first version of the fix used: exact, and a function of the unit. Multiplying a series by 3 moves its largest working value from 0.75 to 0.5625, so the working series land on other grid points."
+
+  [[target.mutant]]
+  id = "a-constant-outcome-is-divided-by-zero"
+  find = "    yw = yd / (y_top if y_top > 0.0 else 1.0)\n"
+  replace = "    yw = yd / y_top\n"
+  models = "an outcome that takes one value before treatment: zero over zero, a working series that is not a number."
+
+  [[target.mutant]]
+  id = "a-constant-control-is-divided-by-zero"
+  find = "    Xw = Xd / np.where(x_top > 0.0, x_top, 1.0)\n"
+  replace = "    Xw = Xd / x_top\n"
+  models = "a control that takes one value before treatment: zero over zero in place of the column of zeros the constant rule reads."
 
 
 [[target]]
