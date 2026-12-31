@@ -46804,3 +46804,118 @@ timeout = 600.0
   find = "        time_based=time_based, sensitivity=sensitivity,\n"
   replace = "        time_based=time_based,\n"
   models = "the numbers computed and thrown away"
+
+[[target]]
+name = "pda-rf-level-units"
+module-path = "mlsynth/utils/pda_helpers/rf/estimation.py"
+test-command = "python -m pytest mlsynth/tests/test_pda_rf_level_invariance.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-forests-are-grown-on-the-stored-series"
+  find = "        yw, Xw, T0, seed=seed, **fit_kw)\n"
+  replace = "        y, X, T0, seed=seed, **fit_kw)\n"
+  models = "the code before the fix: the forests read the series as stored, so single precision keeps 1.2 distinct values of a control at a level of 1e8, the one-pass split criterion cancels at the square of the outcome's level, and the trees' absolute stopping tests end them in small units. The selection differed from its own at level zero on 12 of 12 panels at 1e8 and on 11 of 12 at a unit of 2**-30"
+
+  [[target.mutant]]
+  id = "the-controls-keep-their-stored-level-in-the-forest"
+  find = "    Xd = X_pre - X_pre[0]\n"
+  replace = "    Xd = X_pre - 0.0 * X_pre[0]\n"
+  models = "half of the working series: the controls scaled and left at their level, so single precision still merges their values (cause 1 alone moved the held-out prediction on 12 of 12 panels at 1e6), and a control with one pre-treatment value is no longer a column of zeros"
+
+  [[target.mutant]]
+  id = "the-outcome-keeps-its-stored-level-in-the-forest"
+  find = "    yd = y_pre - y_pre[0]\n"
+  replace = "    yd = y_pre - 0.0 * y_pre[0]\n"
+  models = "the other half: the outcome scaled and left at its level, so the split criterion sum(y**2)/n - mean(y)**2 cancels (2.8 nodes per tree at 1e8 against 14.6 at level zero)"
+
+  [[target.mutant]]
+  id = "the-controls-keep-their-stored-units-in-the-forest"
+  find = "            Xd / _power_of_two_above(np.abs(Xd).max(axis=0)))"
+  replace = "            Xd / 1.0)"
+  models = "the controls shifted and left in their units: two values within 1e-7 are one value to scikit-learn, so a unit of 2**-24 leaves 5.4 nodes per tree and 2**-30 leaves one, and above 2**128 the single-precision copy overflows"
+
+  [[target.mutant]]
+  id = "the-outcome-keeps-its-stored-units-in-the-forest"
+  find = "    return (yd / _power_of_two_above(np.abs(yd).max()),"
+  replace = "    return (yd / 1.0,"
+  models = "the outcome shifted and left in its units: a node whose variance is at most 2.2e-16 is a leaf, so an outcome multiplied by 2**-26 leaves 1.7 nodes per tree"
+
+  [[target.mutant]]
+  id = "a-control-is-constant-relative-to-the-outcome"
+  find = "    live = np.flatnonzero(np.abs(Xw).max(axis=0) > 0.0)\n"
+  replace = "    live = np.flatnonzero(X[:T0].std(axis=0) > 1e-10 * max(float(np.abs(y[:T0]).max()), 1.0))\n"
+  models = "the rule before the fix: a threshold in the outcome's units, at the outcome's level, with a floor of one. No control survived a level of 1e11, a unit of 2**-40, or an outcome in units 2**40 times the controls', and the fit raised that the pool had no pre-treatment variation"
+
+  [[target.mutant]]
+  id = "the-pool-is-tested-on-every-period"
+  find = "    yw, Xw = _working_series(y[:T0], X[:T0])\n"
+  replace = "    yw, Xw = _working_series(y, X)\n"
+  models = "the working series formed over the whole panel: a control with one value before treatment that moves after it stays in the pool and reaches the refit as a column of zeros, and each series' unit is set by a range that includes the treated periods"
+
+  [[target.mutant]]
+  id = "the-seed-spread-is-computed-on-the-stored-series"
+  find = "            sel_s, *_ = _one_fit(yw, Xw, T0, seed=s, **fit_kw)\n"
+  replace = "            sel_s, *_ = _one_fit(y, X, T0, seed=s, **fit_kw)\n"
+  models = "the fix applied to the reported fit and not to the seed diagnostic beside it, which would then describe the spread of a different estimator from the one whose estimate it accompanies"
+
+  [[target.mutant]]
+  id = "the-refit-is-centred-at-the-stored-level"
+  find = "    x_origin = np.array(X_pre[0, cols], dtype=float)\n"
+  replace = "    x_origin = np.zeros(len(cols))\n"
+  models = "the refit without its first-row shift: the pre-period mean is then taken at the level and carries the level's rounding into every centred value, so the slopes are no longer the same floating-point numbers at every level"
+
+  [[target.mutant]]
+  id = "the-outcome-is-centred-at-its-stored-level"
+  find = "    y_origin = float(y_pre[0])\n"
+  replace = "    y_origin = 0.0\n"
+  models = "the same omission on the outcome's side of the refit"
+
+  [[target.mutant]]
+  id = "the-refit-s-columns-keep-their-units"
+  find = "    x_scale = _column_scale(Z)\n"
+  replace = "    x_scale = np.ones(len(cols))\n"
+  models = "the refit on centred columns as stored: with controls sixteen orders of magnitude apart the least-squares routine's rank cutoff drops the short column, the defect that made lstsq report rank 3 of 4 at a unit of 2**60 before the fix"
+
+  [[target.mutant]]
+  id = "the-column-length-is-squared-in-the-stored-units"
+  find = "    U = Z / top\n"
+  replace = "    U = Z / 1.0\n"
+  models = "the column length computed without first dividing by the largest entry: the squares overflow above 2**512 and underflow below 2**-512, and the scale returned is the wrong power of two"
+
+  [[target.mutant]]
+  id = "the-working-series-accept-values-that-are-not-finite"
+  find = "    if not (np.isfinite(Xd).all() and np.isfinite(yd).all()):\n"
+  replace = "    if False:\n"
+  models = "a missing or infinite value passed on: before the fix a control holding one was dropped as constant with no report, and an outcome holding one raised that the pool had no variation"
+
+
+[[target]]
+name = "pda-rf-inference-units"
+module-path = "mlsynth/utils/pda_helpers/rf/inference.py"
+test-command = "python -m pytest mlsynth/tests/test_pda_rf_level_invariance.py -q -p no:cacheprovider -x -W ignore"
+timeout = 900.0
+
+  [[target.mutant]]
+  id = "the-constant-error-test-is-absolute"
+  find = "            or np.allclose(e, e[0], atol=0.0):\n"
+  replace = "            or np.allclose(e, e[0]):\n"
+  models = "the test before the fix: an absolute tolerance of 1e-8, so every error series below about 1e-8 in size was taken for constant and the long-run variance fell back to the raw second moment (the standard error divided by the unit moved by a median of 26% from a unit of 2**-27 down)"
+
+  [[target.mutant]]
+  id = "a-nearly-constant-error-is-fitted"
+  find = "            or np.allclose(e, e[0], atol=0.0):\n"
+  replace = "            or np.allclose(e, e[0], rtol=0.0, atol=0.0):\n"
+  models = "the relative tolerance dropped with the absolute one: a series constant to seven digits would go to the likelihood fit, which the fallback exists to keep it from"
+
+  [[target.mutant]]
+  id = "the-moving-average-is-fitted-in-the-stored-units"
+  find = "    unit = float(np.ldexp(1.0, np.frexp(np.abs(e).max())[1]))\n"
+  replace = "    unit = 1.0\n"
+  models = "the fit before the fix: statsmodels' stopping rules are absolute, so the estimate depended on the unit (the standard error divided by the unit moved by a median of 14% at 2**-10 and by up to 14% at 2**20)"
+
+  [[target.mutant]]
+  id = "the-residuals-stay-in-the-fit-s-units"
+  find = "        resid = np.asarray(fit.resid, dtype=float) * unit\n"
+  replace = "        resid = np.asarray(fit.resid, dtype=float) * 1.0\n"
+  models = "the series rescaled for the fit and the residuals never carried back, so the long-run variance would be in the fit's units and the standard error would not scale with the data"

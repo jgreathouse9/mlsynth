@@ -182,6 +182,19 @@ def test_levels_that_differ_by_series_change_nothing():
     _assert_same_fit(fit, _base(2), level=1e6)
 
 
+@pytest.mark.parametrize("level,power", [(1e8, 0), (0.0, -30)])
+def test_the_seed_spread_is_the_same_at_any_level_and_unit(level, power):
+    """The seed diagnostic re-runs the selection; it reads the same working series."""
+    y, X = _panel(0)
+    s = 2.0 ** power
+    base = rf_select(y, X, T0, n_seeds=2, **FOREST)[4]["seed_sensitivity"]
+    got = rf_select((y + level) * s, (X + level) * s, T0, n_seeds=2, **FOREST)[4]["seed_sensitivity"]
+    for key in ("n_seeds", "selection_jaccard_mean", "n_selected_min", "n_selected_max"):
+        assert got[key] == base[key], key
+    for key in ("att_mean", "att_sd", "att_min", "att_max"):
+        assert got[key] == pytest.approx(base[key] * s, rel=1e-6, abs=1e-6 * s)
+
+
 # ----------------------------------------------------------------------
 # Rung 2: the working series the forests are grown on
 # ----------------------------------------------------------------------
