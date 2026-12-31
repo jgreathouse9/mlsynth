@@ -935,6 +935,48 @@ across twenty Brexit seeds every one of the 167 available controls is selected
 by some seed, with a mean pairwise selection overlap of 0.156. A single seed
 reports a point from that distribution.
 
+Levels and units. A regression tree splits on the order of a control's values
+and predicts the mean outcome of a leaf, and the final regression has an
+intercept, so in exact arithmetic neither the selected controls nor the
+estimated effect depends on the level a series sits at or on the unit it is
+recorded in. The tree code this variant calls depends on both. It keeps the
+controls in single precision, about seven significant digits, so a series near
+100 million that moves by a few units is one value to it. Its split criterion
+subtracts two numbers of the size of the squared outcome level to reach one of
+the size of the variance, and loses its digits when the level is large. Two of
+its stopping tests are thresholds in the data's own units, so a panel recorded
+in small enough units grows trees with a single node. And when the pool holds
+more controls than there are pre-treatment periods, many candidate splits divide
+the periods the same way and score the same; which one the tree keeps then
+turned on the last digit of a rounded sum, and so on the digits the unit left in
+the stored outcome. On the luxury-watch panel (87 controls, 35 pre-treatment
+periods) multiplying every series by 100 changed the selected controls on five
+of five seeds.
+
+The forests are therefore grown on working series. Each series is measured from
+its own first pre-treatment value, divided by its largest such difference, and
+rounded to 22 binary places, about seven decimal digits of its own range. On
+that grid the single-precision copy of a control is exact, two values of a
+control are either equal or far enough apart for the tree to split them, and
+sums of the outcome are exact, so tied splits stay tied and the tree keeps the
+first it tries. The final regression is computed on centred, rescaled columns
+of the stored data, and the moving-average model is fitted to the prediction
+error divided by its largest entry and rounded to the same grid, so the fit is
+handed the same numbers whatever unit the data are in.
+
+Adding a constant that the series store exactly, or recording any series in
+units a power of two times another, returns the same selected controls, the
+same ranking and the same coefficients bit for bit, with the counterfactual
+moved by that constant and the standard error multiplied by that unit. Any
+other level or unit (dollars to cents, a series moved by 0.1) stores different
+digits, and the fit is the same unless that difference carries a working value
+across a grid step; on the luxury-watch panel the selected controls were the
+same on five of five seeds under each of five such changes, and the
+counterfactual agreed to within ``1e-8`` of a pre-period standard deviation. A
+control leaves the pool only when it takes a single value over the
+pre-treatment window, and a pre-treatment value that is missing or infinite is
+refused with an error.
+
 When to use. A large candidate pool where the relation between the treated
 unit and the controls need not be linear for the ranking to find the right
 ones, and where the cost of ``hcw``'s enumeration is prohibitive. The
