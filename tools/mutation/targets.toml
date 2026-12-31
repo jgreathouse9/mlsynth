@@ -40303,6 +40303,78 @@ timeout = 600.0
   replace = 'return_info=True)'
 
 [[target]]
+name = "bilevel-log-rows"
+module-path = "mlsynth/utils/bilevel/log.py"
+test-command = "python -m pytest mlsynth/tests/test_bilevel_log.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "bilevel-log-lead-counts-probes"
+  models = "a slope probe or a rejected move is reported as the best V so far"
+  find = "        if event in _HELD and ("
+  replace = "        if event not in ('bound', 'base') and ("
+
+  [[target.mutant]]
+  id = "bilevel-log-lead-is-the-latest"
+  models = "the best loss so far is the latest one, not the lowest"
+  find = " and (self._best is None or loss < self._best):"
+  replace = ":"
+
+  [[target.mutant]]
+  id = "bilevel-log-gap-is-the-trials"
+  models = "the gap is this trial's distance above the bound, not the best one's"
+  find = "else self._best - self._bound"
+  replace = "else loss - self._bound"
+
+[[target]]
+name = "bilevel-log-stages"
+module-path = "mlsynth/utils/bilevel/stages.py"
+test-command = "python -m pytest mlsynth/tests/test_bilevel_log.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "bilevel-log-corner-pivots-dropped"
+  models = "a corner's fit reports no pivots"
+  find = "W_k = _lower_level_weights(prob, V_k, eps, trace=log.pivots)"
+  replace = "W_k = _lower_level_weights(prob, V_k, eps)"
+
+  [[target.mutant]]
+  id = "bilevel-log-bound-pivots-dropped"
+  models = "the fit behind the bound reports no pivots"
+  find = "simplex_qp(prob.Y0_pre, prob.y1_pre, trace=log.pivots)"
+  replace = "simplex_qp(prob.Y0_pre, prob.y1_pre)"
+
+  [[target.mutant]]
+  id = "bilevel-log-probe-logged-at-its-base"
+  models = "a probe's row carries the V it started from, not the V it tried"
+  find = "score(\"probe\", Vp, k)[1]"
+  replace = "score(\"probe\", V, k)[1]"
+
+  [[target.mutant]]
+  id = "bilevel-log-moves-always-accepted"
+  models = "a move that was thrown away is logged as taken"
+  find = "\"accepted\" if better else \"rejected\""
+  replace = "\"accepted\""
+
+[[target]]
+name = "bilevel-log-dispatch"
+module-path = "mlsynth/utils/bilevel/solver.py"
+test-command = "python -m pytest mlsynth/tests/test_bilevel_log.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "bilevel-log-ignored-by-other-backends"
+  models = "a backend with no log takes the request and logs nothing"
+  find = "    if method in (\"regression\", \"mscmt\", \"penalized\", \"exact\") and not ("
+  replace = "    if method in () and not ("
+
+  [[target.mutant]]
+  id = "bilevel-log-descent-not-passed"
+  models = "the descent runs outside the log"
+  find = "tykhonov_refine(prob, V_c, log=log)"
+  replace = "tykhonov_refine(prob, V_c)"
+
+[[target]]
 name = "lower-level-trace"
 module-path = "mlsynth/utils/bilevel/stages.py"
 test-command = "python -m pytest mlsynth/tests/test_weights_trace.py -q -p no:cacheprovider -x -W ignore"

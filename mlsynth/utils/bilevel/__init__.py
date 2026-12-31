@@ -27,6 +27,7 @@ Two interchangeable backends are available via ``solve_bilevel(..., method=)``:
 """
 
 from .structure import BilevelProblem, BilevelSolution
+from .log import WEIGHTING_COLUMNS
 from .solver import solve_bilevel, lower_level_weights
 from .mscmt import solve_mscmt
 from .regression_v import regression_v, solve_regression
@@ -50,6 +51,7 @@ __all__ = [
     "BilevelSCM",
     "BilevelSCMResult",
     "solve_bilevel",
+    "WEIGHTING_COLUMNS",
     "solve_mscmt",
     "solve_penalized",
     "solve_exact",
