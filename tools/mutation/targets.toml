@@ -46946,8 +46946,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-moving-average-is-fitted-in-the-stored-units"
-  find = "    unit = float(np.ldexp(1.0, np.frexp(np.abs(e).max())[1]))\n"
-  replace = "    unit = 1.0\n"
+  find = "    working, unit = _working_errors(e)\n"
+  replace = "    working, unit = e, 1.0\n"
   models = "the fit before the fix: statsmodels' stopping rules are absolute, so the estimate depended on the unit (the standard error divided by the unit moved by a median of 14% at 2**-10 and by up to 14% at 2**20)"
 
   [[target.mutant]]
@@ -46955,3 +46955,15 @@ timeout = 900.0
   find = "        resid = np.asarray(fit.resid, dtype=float) * unit\n"
   replace = "        resid = np.asarray(fit.resid, dtype=float) * 1.0\n"
   models = "the series rescaled for the fit and the residuals never carried back, so the long-run variance would be in the fit's units and the standard error would not scale with the data"
+
+  [[target.mutant]]
+  id = "the-error-series-is-divided-by-a-power-of-two"
+  find = "    top = float(np.abs(e).max())\n"
+  replace = "    top = float(np.ldexp(1.0, np.frexp(np.abs(e).max())[1]))\n"
+  models = "the first remedy: the series divided by the smallest power of two above its largest entry, which is unit-free only for units that are powers of two. In any other unit the two fitted series differ by a factor between a half and two, and the fit's scaling moved by a median of 2e-6 and on short series by more than itself (1,200 series of 8 to 40 values, units between 1e-6 and 1e6)"
+
+  [[target.mutant]]
+  id = "the-error-series-is-left-off-the-grid"
+  find = "    return np.round(e / top * grid) / grid, top\n"
+  replace = "    return e / top, top\n"
+  models = "the series divided by its largest entry and not rounded: the same real numbers in any unit, stored with different last digits, so the likelihood fit starts from inputs one rounding apart and a stopping test can fall on either side"
