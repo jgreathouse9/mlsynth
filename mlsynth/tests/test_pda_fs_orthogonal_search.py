@@ -99,10 +99,19 @@ def _scan_select(
     return selected, beta_full, intercept_val, X @ beta_full + intercept_val
 
 
-def _assert_same_fit(fast, scan):
+def _assert_same_fit(fast, scan, interpolated_by=None):
+    """The search and the scan select the same donors and fit the same line.
+
+    ``interpolated_by`` is the number of donors that already fit the outcome
+    exactly. The residual variance after them is rounding error (0.0 or 2e-31 on
+    the same panel, by processor), so whether either rule goes on to take a
+    further donor is not a property of the rule. The donors up to there have to
+    agree, and any later one has to carry a coefficient of zero to rounding,
+    which the comparisons of ``beta`` and the counterfactual require.
+    """
     sel_f, beta_f, icpt_f, cf_f = fast
     sel_s, beta_s, icpt_s, cf_s = scan
-    assert sel_f == sel_s
+    assert sel_f[:interpolated_by] == sel_s[:interpolated_by]
     np.testing.assert_allclose(beta_f, beta_s, rtol=0, atol=1e-12)
     assert icpt_f == pytest.approx(icpt_s, abs=1e-12)
     np.testing.assert_allclose(cf_f, cf_s, rtol=1e-10, atol=1e-10)
@@ -220,8 +229,12 @@ class TestDegenerateDonorPools:
     def test_ties_break_where_the_scan_breaks_them(self, name, intercept):
         y, X, T0 = self._case(name)
         with np.errstate(divide="ignore", invalid="ignore"):
-            _assert_same_fit(forward_select(y, X, T0, intercept=intercept),
-                             _scan_select(y, X, T0, intercept=intercept))
+            fast = forward_select(y, X, T0, intercept=intercept)
+            scan = _scan_select(y, X, T0, intercept=intercept)
+        if name == "exact_fit":                    # y is 3 times donor 0
+            assert fast[0][:1] == [0]
+            np.testing.assert_allclose(fast[1], [3.0, 0, 0, 0, 0], rtol=0, atol=1e-12)
+        _assert_same_fit(fast, scan, interpolated_by=1 if name == "exact_fit" else None)
 
     @pytest.mark.parametrize("intercept", [False, True])
     @pytest.mark.parametrize("name", ["zero_column", "collinear_block",
