@@ -35,7 +35,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from mlsynth import PDA
@@ -58,6 +58,32 @@ from mlsynth.utils.pda_helpers.hcw.estimation import (
 # An information criterion is n * log(rss / n) plus a penalty, so 1e-6 here is a
 # relative error of about 1e-6 / n in a residual sum of squares.
 _IC_TOL = 1e-6
+
+# The search reads a residual sum of squares off swept cross-products: the total
+# less a fitted part b'(X'X)b, with X the centred donors of the subset and b
+# their coefficients. Rounding of relative size eps in the cross-products is
+# not a small change to the data (Bjorck 1996, section 2.2.1, p. 44): it moves
+# the fitted part by up to eps * || |X| |b| ||^2, which is at most eps * r *
+# cond(X)^2 times the total sum of squares for r donors, the squared condition
+# number that the method of normal equations carries (Golub and Van Loan 2013,
+# section 5.3.7, p. 268). The comparisons allow 64 units in the last place
+# (agents/agents_solvers.md, rule 4) of that product.
+#
+# That term is the rounding of the returned subset's own cross-products. The
+# search also sweeps donors into its matrix and back out in place as it walks
+# its tree, and what each reversal leaves behind stays in the matrix; on a
+# well-conditioned subset reached after 44 nodes the reported residual was 700
+# units of eps times the total from the exact one, 4e-13 of the residual
+# (``TestTheReference.test_rounding_carried_along_the_search_s_path``). The
+# absolute tolerance ``_IC_TOL`` is what covers that part.
+#
+# Cross-products also cannot separate two donors whose relative difference e
+# has e^2 below eps, although the donors themselves differ at e: the worked
+# example of Lawson and Hanson (1995, chapter 19, section 1, pp. 126-129). The
+# search takes two such donors as one, in a subset and in the bound over a
+# subtree. ``_twin_spread`` measures that difference and ``_criterion_rounding``
+# allows what it can move.
+_TERM_ROUNDING = 64 * np.finfo(float).eps
 
 # Adding a level c to a series rounds each value to the nearest float at c, an
 # error of up to eps * |c| / 2 that is in the data before any code runs. A
@@ -123,31 +149,144 @@ def _exact_rss(y, X, cols) -> Fraction:
     return sum(v * v for v in yc) - sum(u * v for u, v in zip(b, beta))
 
 
-def _direct_rss(y, X, cols) -> float:
-    """Residual sum of squares from least squares on centred data."""
+def _centred(A):
+    """Columns centred in two passes: on their first row, then on the mean of
+    what is left, so the centring adds no rounding at the level."""
+    A = A - A[0]
+    return A - A.mean(axis=0)
+
+
+def _rank_tolerance(A) -> float:
+    """Length below which a combination of the columns of ``A`` is rounding.
+
+    Each stored value carries a rounding of up to half a unit in its last
+    place, so the stored matrix is within ``E`` of the one meant, with every
+    entry of ``E`` at most ``eps * max|a|`` and so ``||E|| <= eps * max|a| *
+    sqrt(m n)``. Singular values move by at most ``||E||`` (Lawson and Hanson
+    1995, Theorem (5.7), p. 25), so one at or below that length is zero for a
+    matrix the stored values cannot tell from the data. This is the numerical
+    rank of Bjorck (1996, section 2.7.1, Definition 2.7.1, pp. 99-100) at the
+    tolerance given there, and the pseudorank of Lawson and Hanson (1995,
+    chapter 14, pp. 77-78): the rank of the nearby matrix put in place of the
+    data when changes the size of the data's uncertainty could lower the rank.
+    """
+    return float(np.finfo(float).eps * np.abs(A).max() * np.sqrt(A.size))
+
+
+def _direct_fit(y, X, cols):
+    """Least squares of ``y`` on a constant and the donors ``cols``.
+
+    Returns the residual sum of squares, the squared condition number of the
+    centred donors and the length of the coefficient vector, through a singular
+    value decomposition of the centred donors with the rank taken at
+    ``_rank_tolerance``: a direction the stored values cannot tell from zero is
+    not fitted.
+    """
     cols = list(cols)
-    yc = y - y.mean()
+    yc = _centred(y)
     if not cols:
-        return float(yc @ yc)
-    Xc = X[:, cols] - X[:, cols].mean(axis=0)
-    coef, *_ = np.linalg.lstsq(Xc, yc, rcond=None)
-    e = yc - Xc @ coef
-    return float(e @ e)
+        return float(yc @ yc), 1.0, 0.0
+    A = X[:, cols]
+    U, sv, _ = np.linalg.svd(_centred(A), full_matrices=False)
+    keep = sv > _rank_tolerance(A)
+    z = U[:, keep].T @ yc
+    e = yc - U[:, keep] @ z
+    cond2 = float((sv[keep].max() / sv[keep].min()) ** 2) if keep.any() else 1.0
+    return float(e @ e), cond2, float(np.linalg.norm(z / sv[keep]))
+
+
+def _twin_spread(X) -> float:
+    """Largest centred difference between two donors that are one donor at the
+    precision of the stored values (their pair has rank one at
+    ``_rank_tolerance``). Zero when no two donors are that close."""
+    Xc = _centred(X)
+    worst = 0.0
+    for j, k in combinations(range(X.shape[1]), 2):
+        pair = [j, k]
+        if np.linalg.svd(Xc[:, pair], compute_uv=False)[-1] <= _rank_tolerance(X[:, pair]):
+            worst = max(worst, float(np.linalg.norm(Xc[:, j] - Xc[:, k])))
+    return worst
+
+
+def _direct_rss(y, X, cols) -> float:
+    """Residual sum of squares of ``y`` on a constant and the donors ``cols``."""
+    return _direct_fit(y, X, cols)[0]
 
 
 def _direct_ic(y, X, cols, criterion="AICc") -> float:
     return info_criterion(_direct_rss(y, X, cols), len(y), len(cols) + 1, criterion)
 
 
-def _oracle_ic(y, X, criterion="AICc", nvmax=None) -> float:
-    """Smallest criterion over every subset of size ``1..nvmax``, by brute force."""
+def _criterion_rounding(y, X, cols) -> float:
+    """How far rounding moves the criterion of the subset ``cols`` as the search
+    computes it.
+
+    The criterion is ``n * log(rss / n)`` plus a penalty, and two things move
+    the search's residual sum of squares. Its cross-products carry a rounding
+    of ``_TERM_ROUNDING`` times the total sum of squares times the subset's
+    squared condition number. And two donors that are one donor at the
+    precision of the stored values are one donor to the search: putting one in
+    place of the other changes the donors by a matrix ``E`` no longer than
+    their difference, which moves the residual norm by at most ``||E||`` times
+    the length of the coefficients (fit the changed donors with the unchanged
+    coefficients, and the reverse). The criterion is known to ``n`` times the
+    logarithm of one less the share of the residual the two can move, and not
+    known at all once the residual is inside them.
+    """
+    rss, cond2, coef = _direct_fit(y, X, cols)
+    moved = _twin_spread(X) * coef
+    slack = (_TERM_ROUNDING * cond2 * _direct_rss(y, X, [])
+             + 2.0 * np.sqrt(rss) * moved + moved ** 2)
+    share = slack / max(rss, 1e-300)
+    return float("inf") if share >= 1.0 else float(-len(y) * np.log1p(-share))
+
+
+def _oracle(y, X, criterion="AICc", nvmax=None):
+    """Smallest criterion over every subset of size ``1..nvmax``, and a subset
+    that attains it, by brute force."""
     n, N = X.shape
     r_max = _resolve_nvmax(nvmax, N, n)
     return min(
-        (_direct_ic(y, X, combo, criterion)
+        ((_direct_ic(y, X, combo, criterion), combo)
          for r in range(1, r_max + 1) for combo in combinations(range(N), r)),
-        default=np.inf,
+        default=(np.inf, ()),
     )
+
+
+def _oracle_ic(y, X, criterion="AICc", nvmax=None) -> float:
+    """Smallest criterion over every subset of size ``1..nvmax``, by brute force."""
+    return _oracle(y, X, criterion, nvmax)[0]
+
+
+def _assert_claims(y, X, T0, criterion="AICc", nvmax=None, node_budget=None):
+    """The search's three claims, against brute force, on one panel.
+
+    * the reported incumbent criterion is the returned subset's own;
+    * the reported lower bound is not above the optimum;
+    * a search reported as certified returned the optimum.
+
+    Each comparison allows ``_IC_TOL`` and the rounding of the residuals it
+    rests on: the returned subset's for the first, the optimum's for the second,
+    both for the third.
+    """
+    stats: dict = {}
+    sel = best_subset_select(y, X, T0, criterion=criterion, nvmax=nvmax,
+                             node_budget=node_budget, stats=stats)
+    best, best_cols = _oracle(y, X, criterion, nvmax)
+    if best == np.inf:
+        # No size has a finite criterion: no residual degree of freedom, or the
+        # small-sample correction is undefined at every size.
+        assert sel == []
+        return sel, stats
+    assert len(sel) >= 1 and len(set(sel)) == len(sel)
+    own = _IC_TOL + _criterion_rounding(y, X, sel)
+    optimum = _IC_TOL + _criterion_rounding(y, X, best_cols)
+    assert stats["incumbent_ic"] == pytest.approx(
+        _direct_ic(y, X, sel, criterion), abs=own)
+    assert stats["lower_bound"] <= best + optimum
+    if stats["certified"]:
+        assert _direct_ic(y, X, sel, criterion) <= best + own + optimum
+    return sel, stats
 
 
 def _shifted(y, X, level, shape="common", seed=0):
@@ -447,40 +586,39 @@ _DOMAIN = dict(
 
 @_SETTINGS
 @given(**_DOMAIN)
+# A donor stored twice, at two levels: the two copies differ by the rounding of
+# their levels, and on four periods least squares on that difference scores
+# 0.290 against 3.781 for either copy alone.
+@example(seed=660, n_donors=1, T0=4, noise=1.0, criterion="AIC", nvmax_draw=None,
+         node_budget=None, exponent=8.0, sign=-1.0, shape="per-donor", duplicate=True)
+# The same, with a search stopped at three nodes, which returns both copies.
+@example(seed=0, n_donors=4, T0=10, noise=0.5, criterion="BIC", nvmax_draw=None,
+         node_budget=3, exponent=4.0, sign=-1.0, shape="per-donor", duplicate=True)
+# A search stopped at three nodes whose bound takes the two copies as one
+# donor: it reports -32.4971129, the criterion of a fit on their mean, and the
+# subset holding the first copy scores -32.4971192.
+@example(seed=5361, n_donors=3, T0=4, noise=0.05, criterion="BIC", nvmax_draw=6,
+         node_budget=3, exponent=8.686174542068633, sign=1.0, shape="per-donor",
+         duplicate=True)
+# A subset that leaves 5.1e-12 of a total sum of squares of 11.7.
+@example(seed=362, n_donors=6, T0=6, noise=0.05, criterion="BIC", nvmax_draw=None,
+         node_budget=None, exponent=0.0, sign=1.0, shape="common", duplicate=False)
 def test_property_the_search_s_claims_hold_at_every_level(
         seed, n_donors, T0, noise, criterion, nvmax_draw, node_budget,
         exponent, sign, shape, duplicate):
     """At every level the search's three claims hold against brute force.
 
-    * the reported incumbent criterion is the returned subset's own;
-    * the reported lower bound is not above the optimum;
-    * a search reported as certified returned the optimum.
-
     Every argument of ``best_subset_select`` is drawn, with a duplicated donor
     as the collinear case and a node budget of three as the case where the
-    search stops before it finishes.
+    search stops before it finishes. The claims and what each comparison allows
+    are in ``_assert_claims``.
     """
     y0, X0 = _panel(seed, n_donors=n_donors, T0=T0, noise=noise)
     if duplicate:
         X0 = np.column_stack([X0, X0[:, 0]])
     y, X = _shifted(y0, X0, sign * 10.0 ** exponent, shape, seed)
-    N = X.shape[1]
-    nvmax = None if nvmax_draw is None else min(nvmax_draw, N)
-    stats: dict = {}
-    sel = best_subset_select(y, X, T0, criterion=criterion, nvmax=nvmax,
-                             node_budget=node_budget, stats=stats)
-    best = _oracle_ic(y, X, criterion, nvmax)
-    if not np.isfinite(best):
-        # No size has a finite criterion: no residual degree of freedom, or the
-        # small-sample correction is undefined at every size.
-        assert sel == []
-        return
-    assert len(sel) >= 1 and len(set(sel)) == len(sel)
-    assert stats["incumbent_ic"] == pytest.approx(
-        _direct_ic(y, X, sel, criterion), abs=_IC_TOL)
-    assert stats["lower_bound"] <= best + _IC_TOL
-    if stats["certified"]:
-        assert _direct_ic(y, X, sel, criterion) <= best + _IC_TOL
+    nvmax = None if nvmax_draw is None else min(nvmax_draw, X.shape[1])
+    _assert_claims(y, X, T0, criterion, nvmax, node_budget)
 
 
 @_SETTINGS
@@ -531,6 +669,271 @@ def test_property_invalid_arguments_raise_at_every_level(exponent, criterion, nv
         best_subset_select(y, X, 10, nvmax=nvmax)
     with pytest.raises(MlsynthEstimationError, match="backend"):
         best_subset_select(y, X, 10, backend=backend)
+
+
+# =========================================================================
+# THE REFERENCE, AND THE TWO PLACES WHERE IT DECIDES THE COMPARISON
+# =========================================================================
+
+def _stored_twice(seed, exponent, *, n_donors=3, T0=8, noise=0.5, sign=-1.0):
+    """A panel whose first donor is recorded a second time, at another level."""
+    y0, X0 = _panel(seed, n_donors=n_donors, T0=T0, noise=noise)
+    X0 = np.column_stack([X0, X0[:, 0]])
+    return _shifted(y0, X0, sign * 10.0 ** exponent, "per-donor", seed)
+
+
+def _reported_rss(stats, n, k, criterion):
+    """The residual sum of squares a reported criterion was computed from."""
+    penalty = info_criterion(float(n), n, k, criterion)
+    return n * float(np.exp((stats["incumbent_ic"] - penalty) / n))
+
+
+class TestTheReference:
+    """The brute-force reference, checked before it checks the search."""
+
+    @pytest.mark.parametrize("exponent", [0, 3, 6, 9])
+    def test_it_is_the_exact_residual_on_independent_donors(self, exponent):
+        for seed in range(6):
+            y0, X0 = _panel(seed, n_donors=6, T0=12)
+            y, X = _shifted(y0, X0, 10.0 ** exponent, "per-donor", seed)
+            for cols in ((), (0,), (1, 4), (0, 2, 3, 5)):
+                exact = float(_exact_rss(y, X, cols))
+                assert _direct_rss(y, X, cols) == pytest.approx(exact, rel=1e-9), (seed, cols)
+
+    def test_the_two_copies_differ_by_the_rounding_of_their_levels(self):
+        # In exact arithmetic on the stored values the copy is the original
+        # plus a constant, up to one rounding of each: the spread of their
+        # difference is at most a unit in the last place of the two together.
+        eps = np.finfo(float).eps
+        for exponent in range(10):
+            rounded = 0
+            for seed in range(10):
+                _, X = _stored_twice(seed, exponent)
+                a, b = X[:, 0], X[:, -1]
+                gap = [Fraction(float(v)) - Fraction(float(w)) for v, w in zip(b, a)]
+                assert max(gap) - min(gap) <= eps * (np.abs(a).max() + np.abs(b).max())
+                rounded += max(gap) != min(gap)
+            assert rounded, f"no panel at 1e{exponent} has copies that round differently"
+
+    @pytest.mark.parametrize("exponent", range(10))
+    def test_a_donor_stored_twice_adds_nothing(self, exponent):
+        for seed in range(20):
+            y, X = _stored_twice(seed, exponent)
+            last = X.shape[1] - 1
+            for cols in ((0,), (0, 1), (0, 1, 2)):
+                without = _direct_rss(y, X, cols)
+                assert _direct_rss(y, X, cols + (last,)) == pytest.approx(
+                    without, rel=1e-6), (seed, cols)
+
+    def test_a_donor_that_differs_by_more_than_rounding_is_fitted(self):
+        # The rank is taken at the rounding of the stored values and no wider:
+        # a copy moved by a thousand units in the last place of its level is a
+        # donor of its own, and the reference fits it.
+        for seed in range(10):
+            y, X = _stored_twice(seed, 6)
+            rng = np.random.default_rng([seed, 3])
+            X = X.copy()
+            X[:, -1] += 1e3 * np.spacing(1e6) * rng.standard_normal(len(y))
+            cols = (0, X.shape[1] - 1)
+            assert _direct_rss(y, X, cols) == pytest.approx(
+                float(_exact_rss(y, X, cols)), rel=1e-6), seed
+
+    def test_twins_are_donors_the_stored_values_cannot_tell_apart(self):
+        rounded = 0
+        for seed in range(10):
+            y0, X0 = _panel(seed, n_donors=4, T0=10)
+            assert _twin_spread(X0) == 0.0                       # independent donors
+            both = np.column_stack([X0, X0[:, 0]])
+            assert _twin_spread(both + 1e6) == 0.0               # one level: equal columns
+            _, X = _stored_twice(seed, 6, n_donors=4, T0=10)
+            a, b = _centred(X[:, [0]])[:, 0], _centred(X[:, [-1]])[:, 0]
+            assert _twin_spread(X) == pytest.approx(float(np.linalg.norm(a - b)), rel=1e-12)
+            assert _twin_spread(X) <= 2.0 * _rank_tolerance(X[:, [0, -1]])
+            # Two levels in one binade round a value the same way, and then the
+            # copies agree exactly; the panels below are the others.
+            rounded += _twin_spread(X) > 0.0
+            # A copy moved by a thousand units in the last place is another donor.
+            moved = X.copy()
+            moved[:, -1] += 1e3 * np.spacing(1e6) * np.random.default_rng(seed).standard_normal(10)
+            assert _twin_spread(moved) == 0.0
+        assert rounded >= 3, "too few panels whose copies round differently"
+
+    def test_a_twin_moves_the_residual_by_no_more_than_its_allowance(self):
+        # One copy in place of the other, in exact arithmetic on the stored
+        # values: the two residuals differ by less than the allowance's term.
+        for exponent in (4, 6, 8):
+            for seed in range(20):
+                y, X = _stored_twice(seed, exponent, n_donors=3, T0=6)
+                last = X.shape[1] - 1
+                first = float(_exact_rss(y, X, (0, 1)))
+                other = float(_exact_rss(y, X, (1, last)))
+                moved = _twin_spread(X) * _direct_fit(y, X, (0, 1))[2]
+                assert abs(other - first) <= 2.0 * np.sqrt(first) * moved + moved ** 2
+
+    def test_rounding_carried_along_the_search_s_path(self):
+        # Six donors and an exact copy of the first, five periods. The search
+        # returns the copy alone after sweeping other donors in and out, and
+        # its residual differs from the exact one by more than the subset's
+        # own cross-products round (the subset is one donor, condition number
+        # one), and by far less than the criterion's tolerance resolves.
+        y0, X0 = _panel(39020, n_donors=6, T0=5, noise=0.722036613432855)
+        X = np.column_stack([X0, X0[:, 0]])
+        stats: dict = {}
+        sel = best_subset_select(y0, X, 5, stats=stats)
+        assert len(sel) == 1 and stats["certified"]
+        exact = float(_exact_rss(y0, X, tuple(sel)))
+        reported = _reported_rss(stats, 5, 2, "AICc")
+        assert _direct_fit(y0, X, sel)[1] == pytest.approx(1.0)
+        assert abs(_direct_rss(y0, X, sel) - exact) <= _TERM_ROUNDING * _direct_rss(y0, X, [])
+        assert abs(reported - exact) <= 1e-10 * exact
+        assert 5 * abs(reported - exact) / exact <= 1e-3 * _IC_TOL
+
+    def test_the_rounding_of_a_criterion(self):
+        y, X = _panel(0, n_donors=4, T0=12)
+        n = len(y)
+        rss, cond2, coef = _direct_fit(y, X, (0, 1))
+        Xc = X[:, [0, 1]] - X[:, [0, 1]].mean(axis=0)
+        assert cond2 == pytest.approx(np.linalg.cond(Xc) ** 2, rel=1e-9)
+        share = _TERM_ROUNDING * cond2 * _direct_rss(y, X, []) / rss
+        assert _criterion_rounding(y, X, (0, 1)) == pytest.approx(n * share, rel=1e-6)
+        assert _direct_fit(y, X, ()) == (pytest.approx(float(np.var(y) * n)), 1.0, 0.0)
+        slopes = np.linalg.lstsq(Xc, y - y.mean(), rcond=None)[0]
+        assert coef == pytest.approx(float(np.linalg.norm(slopes)), rel=1e-9)
+        # A residual inside the rounding of the total leaves the criterion open.
+        exact = np.column_stack([X, y])
+        assert _criterion_rounding(y, exact, (4,)) == float("inf")
+
+
+class TestADonorStoredTwice:
+    """A donor recorded twice, the second time at another level.
+
+    Stored at two levels the copies round differently, so their difference is a
+    column of rounding. With few periods, least squares on that column can cut
+    the residual by more than a criterion's penalty: at 1e8 on four periods
+    (seed 660) the pair scores 0.290 under AIC against 3.781 for either copy
+    alone. The search does not fit that column, and the reference it is
+    compared with does not either.
+
+    The copies are one donor to the search and two to exact arithmetic on the
+    stored values, so a claim that sets one copy against the other holds to
+    what their difference can move the criterion, and no closer.
+    """
+
+    def test_the_reproduction(self):
+        y0, X0 = _panel(660, n_donors=1, T0=4, noise=1.0)
+        X0 = np.column_stack([X0, X0[:, 0]])
+        y, X = _shifted(y0, X0, -1e8, "per-donor", 660)
+        stats: dict = {}
+        sel = best_subset_select(y, X, 4, criterion="AIC", stats=stats)
+        assert len(sel) == 1 and stats["certified"]
+        assert stats["lower_bound"] <= _oracle_ic(y, X, "AIC") + _IC_TOL
+        assert _direct_ic(y, X, sel, "AIC") <= _oracle_ic(y, X, "AIC") + _IC_TOL
+
+    @pytest.mark.parametrize("criterion", ["AICc", "AIC", "BIC"])
+    @pytest.mark.parametrize("exponent", range(10))
+    def test_the_claims_hold(self, criterion, exponent):
+        for seed in range(12):
+            for T0, n_donors in ((4, 1), (5, 2), (8, 3)):
+                y, X = _stored_twice(seed, exponent, n_donors=n_donors, T0=T0)
+                _assert_claims(y, X, T0, criterion)
+
+    @pytest.mark.parametrize("exponent", [0, 4, 8])
+    def test_a_finished_search_never_returns_both_copies(self, exponent):
+        for seed in range(20):
+            y, X = _stored_twice(seed, exponent, n_donors=4, T0=10)
+            sel, stats = _assert_claims(y, X, 10, "BIC")
+            assert stats["certified"]
+            assert not (0 in sel and X.shape[1] - 1 in sel), seed
+
+    def test_a_stopped_search_s_bound_takes_the_two_copies_as_one(self):
+        # Three donors and a copy of the first at another level, four periods,
+        # BIC, three nodes. In exact arithmetic on the stored values the subset
+        # holding the first copy and the one holding the second differ: the
+        # copies round differently at their levels. The search's bound over the
+        # unvisited subtrees is the criterion of a fit on the mean of the two,
+        # which lies between them and so above the smaller.
+        y0, X0 = _panel(5361, n_donors=3, T0=4, noise=0.05)
+        X0 = np.column_stack([X0, X0[:, 0]])
+        y, X = _shifted(y0, X0, 10.0 ** 8.686174542068633, "per-donor", 5361)
+        first = info_criterion(float(_exact_rss(y, X, (0, 2))), 4, 3, "BIC")
+        second = info_criterion(float(_exact_rss(y, X, (2, 3))), 4, 3, "BIC")
+        assert second - first > 1e-5
+        mean = np.column_stack([X[:, 2], 0.5 * (_centred(X[:, [0]])[:, 0] + _centred(X[:, [3]])[:, 0])])
+        merged = info_criterion(float(_exact_rss(y, mean, (0, 1))), 4, 3, "BIC")
+        stats: dict = {}
+        sel = best_subset_select(y, X, 4, criterion="BIC", nvmax=4, node_budget=3, stats=stats)
+        assert sorted(sel) == [2, 3] and not stats["certified"]
+        assert stats["lower_bound"] == pytest.approx(merged, abs=1e-7)
+        assert first + _IC_TOL < stats["lower_bound"] < second - _IC_TOL
+        # The same search run to the end returns the smaller of the two.
+        _assert_claims(y, X, 4, "BIC", nvmax=4, node_budget=3)
+        full, done = _assert_claims(y, X, 4, "BIC", nvmax=4)
+        assert sorted(full) == [0, 2] and done["certified"]
+
+    @pytest.mark.parametrize("exponent", [0, 4, 8])
+    def test_a_stopped_search_reports_its_incumbent_s_own_criterion(self, exponent):
+        # Three nodes: the search stops on the warm start's incumbent, which
+        # can hold both copies. At 1e4 (seed 0) least squares on the rounding
+        # between them scores that subset -5.792 against the reported -2.372.
+        both = 0
+        for seed in range(20):
+            y, X = _stored_twice(seed, exponent, n_donors=4, T0=10)
+            sel, stats = _assert_claims(y, X, 10, "BIC", node_budget=3)
+            both += 0 in sel and X.shape[1] - 1 in sel
+        assert both, "no stopped search returned both copies: the case is not exercised"
+
+
+class TestNearInterpolation:
+    """A subset that leaves almost nothing, at any level.
+
+    The search's residual sum of squares is a total less a fitted part, known
+    to the rounding of the total times the squared condition number of the
+    subset. On six periods with six donors (seed 362, noise 0.05) the selected
+    four leave 5.1e-12 of a total of 11.7, so that rounding is a share of about
+    5e-4 of the residual, and the reported criterion is 8.5e-3 from the
+    subset's own. The subset is the optimum; the digits of its criterion past
+    the third are not determined by a residual computed this way.
+    """
+
+    def _case(self, level=0.0):
+        y0, X0 = _panel(362, n_donors=6, T0=6, noise=0.05)
+        return y0 + level, X0 + level
+
+    @pytest.mark.parametrize("level", [0.0, 1e3, 1e6, 1e9])
+    def test_the_claims_hold_within_the_rounding_of_the_total(self, level):
+        y, X = self._case(level)
+        sel, stats = _assert_claims(y, X, 6, "BIC")
+        assert sel == [1, 2, 3, 4] and stats["certified"]
+
+    @pytest.mark.parametrize("level", [0.0, 1e3, 1e6, 1e9])
+    def test_the_reported_residual_is_within_the_rounding_of_the_total(self, level):
+        y, X = self._case(level)
+        stats: dict = {}
+        sel = best_subset_select(y, X, 6, criterion="BIC", stats=stats)
+        reported = _reported_rss(stats, 6, len(sel) + 1, "BIC")
+        exact = float(_exact_rss(y, X, sel))
+        total = float(_exact_rss(y, X, ()))
+        assert exact < 1e-11 * total
+        assert abs(reported - exact) <= _TERM_ROUNDING * _direct_fit(y, X, sel)[1] * total
+
+    def test_the_bound_on_the_residual_over_many_panels(self):
+        # Small panels, where a subset nearly interpolating is common: the
+        # reported residual of the returned subset against the exact one, in
+        # units of the term the comparisons allow for the subset's own
+        # cross-products. On these 600 panels that term accounts for all of
+        # the difference; rounding carried along the search's path is the
+        # absolute tolerance's part (``TestTheReference``).
+        worst = 0.0
+        for T0, n_donors in ((5, 4), (6, 5), (6, 6), (8, 6)):
+            for seed in range(150):
+                y, X = _panel(seed, n_donors=n_donors, T0=T0, noise=0.05)
+                stats: dict = {}
+                sel = best_subset_select(y, X, T0, criterion="BIC", stats=stats)
+                reported = _reported_rss(stats, T0, len(sel) + 1, "BIC")
+                exact = float(_exact_rss(y, X, sel))
+                bound = _TERM_ROUNDING * _direct_fit(y, X, sel)[1] * float(_exact_rss(y, X, ()))
+                worst = max(worst, abs(reported - exact) / bound)
+        assert worst <= 1.0
 
 
 # =========================================================================
