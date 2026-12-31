@@ -755,6 +755,24 @@ floating-point library. In either regime the donors named can differ within a
 set that fits the pre-period equally well, the extras carry coefficients at the
 :math:`10^{-16}` level, and the counterfactual agrees to machine precision.
 
+The level and the units of the data. With ``fs_intercept=True`` every candidate
+model has a constant, so its residuals are the same whatever level is added to
+the treated series and to each donor, and in either mode the fitted values are
+the same whatever unit a donor is recorded in. The search computes on series
+built to keep both properties in floating point. With a constant, each series
+is taken as differences from its first pre-period value and those differences
+are centred on their pre-period mean, so no fit has a constant column; the
+constant is recovered afterwards from the pre-period means and the slopes.
+With or without a constant, each donor's column is divided by the smallest
+power of two above its length before any fit, a scaling that changes no digit
+of the data. Adding a level to the panel returns the same donors, the same
+slopes and a counterfactual moved by that level, and recording a donor in
+another unit returns the same donors with that donor's slope in the new unit.
+Fitted with the constant as a column of the design, a one-donor step has a
+condition number that grows with the square of the level: on panels of 10
+donors and 18 pre-periods the selection changed on 60 of 60 panels at a level
+of :math:`10^7`.
+
 Assumptions (Shi & Huang). Asymptotics are *multi-index*: :math:`N\to\infty`
 with :math:`T_0 = T_0(N)` deterministic, :math:`\log N / T_0 \to 0`, and
 :math:`T_2 = T_2(N) \to \infty` with :math:`\log N / T_2 \to 0` (:math:`N`
@@ -1394,6 +1412,31 @@ et al.'s Remark 2.1, with best subset as the selector re-run on each bootstrap
 draw), or the ``sigma2`` fallback when that sandwich is undefined -- as for the
 dense L2-relaxation when the controls outnumber the pre-periods.
 
+The sandwich is the variance of the regression the variant ran. Its regressors
+are the selected controls and, where the variant fits a constant, the constant:
+``hcw``, ``l2``, ``rf`` and the cross-validated ``lasso`` fit one, ``fs`` fits
+one under ``fs_intercept=True``, and the modified-BIC ``lasso`` fits none. The
+result records which form was used as ``prediction_intervals["intercept"]``.
+With the constant among the regressors, :math:`\widehat V_t` is the same number
+when a common level is added to every control, and so is the interval for the
+effect; with the constant left out of a fit that has one, the same quadratic
+form changes with the level of the controls in exact arithmetic (on a simulated
+panel of ten controls and eighteen pre-periods, by factors of 0.62 to 4.44 at a
+level of ten). The variance is computed from an orthogonal factorization of the
+pre-period regressors measured from their first row, as a sum of squares, so a
+level in the data costs no digits and the estimate is never negative. Two
+supports have no sandwich and take the ``sigma2`` form: one with as many
+regressors, the constant counted, as pre-periods, and one whose columns are
+linearly dependent -- a control that does not vary before treatment, beside a
+constant, is such a column.
+
+A point estimator that reproduces the pre-period outcome leaves nothing to
+resample, and the intervals are refused with an error. The test is in the
+outcome's own units: the residual variance is compared with the outcome's
+pre-period variance, and the residual's size with the rounding of the outcome's
+own magnitude. A series recorded in millionths of a unit and the same series
+recorded in millions are therefore treated alike.
+
 .. code-block:: python
 
    res = PDA({"df": df, "outcome": "GDP", "treat": "Integration",
@@ -1413,8 +1456,8 @@ The pointwise 95% effect intervals for the first three post-quarters (decimal
 GDP growth)::
 
    method  studentization   t+1                          t+2                          t+3
-   l2      sandwich         +0.0203 (-0.0128, +0.0411)   +0.0427 (+0.0076, +0.0658)   +0.0023 (-0.0347, +0.0272)
-   lasso   sandwich         +0.0312 (-0.0066, +0.0499)   +0.0519 (+0.0165, +0.0706)   +0.0152 (-0.0198, +0.0397)
+   l2      sandwich         +0.0203 (-0.0161, +0.0415)   +0.0427 (+0.0104, +0.0663)   +0.0023 (-0.0322, +0.0241)
+   lasso   sandwich         +0.0312 (-0.0093, +0.0512)   +0.0519 (+0.0140, +0.0721)   +0.0152 (-0.0202, +0.0399)
    fs      sandwich         +0.0249 (-0.0079, +0.0521)   +0.0467 (+0.0158, +0.0719)   +0.0103 (-0.0237, +0.0351)
 
 Each band is wider than the ATE confidence interval, because it carries the
@@ -1652,7 +1695,7 @@ study) the search is tiny and the intervals come straight back:
    eff = hk.fits["hcw"].prediction_intervals["effect"]
    lo, hi = eff["eq_lower"][0], eff["eq_upper"][0]
    print(f"t+1: effect {eff['point'][0]:+.4f}  95% PI ({lo:+.4f}, {hi:+.4f})")
-   # t+1: effect +0.0304  95% PI (-0.0227, +0.0703)
+   # t+1: effect +0.0304  95% PI (-0.0228, +0.0699)
 
 Verification
 ------------
