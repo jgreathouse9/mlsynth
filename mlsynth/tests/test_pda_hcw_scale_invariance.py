@@ -608,6 +608,23 @@ class TestTheWorkingSeries:
         with pytest.raises(MlsynthEstimationError, match="finite"):
             fit_hcw(y, X, 9)
 
+    def test_the_error_names_the_series_that_holds_the_value(self):
+        y, X = _panel(0, n_donors=4, T0=9)
+        bad_y = y.copy()
+        bad_y[2] = np.nan
+        with pytest.raises(MlsynthEstimationError, match=r"in the treated series\.$"):
+            _working(bad_y, X)
+        bad_X = X.copy()
+        bad_X[3, 2] = np.inf
+        with pytest.raises(MlsynthEstimationError, match=r"in donor 2\.$"):
+            _working(y, bad_X)
+        bad_X[5, 0] = np.nan
+        with pytest.raises(MlsynthEstimationError, match=r"in donor 0, donor 2\.$"):
+            _working(y, bad_X)
+        with pytest.raises(
+                MlsynthEstimationError, match=r"in the treated series, donor 0, donor 2\.$"):
+            _working(bad_y, bad_X)
+
 
 class TestConstantDonors:
     """Cause 7 at the level of the search and the fit."""
@@ -762,6 +779,23 @@ class TestAnExactFit:
             assert sel == [0, 1, 2], a
             assert stats["incumbent_ic"] == -np.inf
             assert stats["certified"] is True
+
+    @pytest.mark.parametrize("seed", range(40))
+    def test_the_tree_alone_keeps_an_exact_fit_in_every_unit(self, seed):
+        # With the warm start on, the exact subset is scored by the subset
+        # scorer before the tree starts, and the tree never has to recognise
+        # it. With it off the tree's own two reads decide: the residual at a
+        # node, and the all-in residual a subtree's bound is made of. A
+        # positive rounding residue at the second gives a finite bound with an
+        # infinite AICc penalty at five pre-periods, and the subtree that
+        # holds the exact fit is pruned.
+        y, X = _exact_panel(seed)
+        r_max = _resolve_nvmax(None, 3, 5)
+        for k in range(-8, 9):
+            w = _working(y[:5] * 10.0 ** k, X[:5] * 10.0 ** k)
+            G, Zty, yty = _gram(w.y, w.X)
+            sel = _best_subset_fw(G, Zty, yty, 3, 5, r_max, "AICc", warm_start=False)
+            assert sel == [0, 1, 2], k
 
     @pytest.mark.parametrize("seed", range(12))
     def test_the_scorer_returns_zero_for_an_exact_fit(self, seed):

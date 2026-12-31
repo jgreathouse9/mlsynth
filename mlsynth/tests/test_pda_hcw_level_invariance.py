@@ -559,6 +559,23 @@ class TestTheRefit:
         sel, beta, intercept, cf = fit_hcw(y, X, 18)
         np.testing.assert_allclose(cf, X @ beta + intercept, atol=1e-6)
 
+    @pytest.mark.parametrize("seed", range(4))
+    def test_the_line_passes_through_the_pre_period_means(self, seed):
+        # Least squares with a constant puts the fitted line through the means
+        # of the periods it was fitted on. A post-period that sits at another
+        # level is not one of them and must not move the constant.
+        y, X = _panel(seed, n_post=6)
+        T0 = 18
+        X[T0:] += 5.0
+        y[T0:] -= 3.0
+        sel, beta, intercept, cf = fit_hcw(y, X, T0)
+        x_bar, y_bar = X[:T0].mean(axis=0), float(y[:T0].mean())
+        assert sel and float(np.abs(beta).sum()) > 0.1
+        # Each mean and each product is rounded at its own size.
+        rounding = 16 * np.finfo(float).eps * (
+            abs(y_bar) + float(np.abs(x_bar) @ np.abs(beta)) + float(np.abs(y[:T0]).max()))
+        assert intercept + float(x_bar @ beta) == pytest.approx(y_bar, abs=rounding, rel=0.0)
+
 
 # =========================================================================
 # RUNG 3: THE INVARIANT OVER THE DOMAIN
