@@ -106,6 +106,12 @@ def simplex_qp(B: np.ndarray, A: np.ndarray, warm_start=None) -> np.ndarray:
 
     B = np.asarray(B, dtype=float)
     A = np.asarray(A, dtype=float).ravel()
+    # The compiled loop takes contiguous arrays and hands others to the Python
+    # solver, about three times slower on Prop 99. A slice of a panel can be
+    # stored with gaps; a copy in its own order keeps the bits (ravel has already
+    # copied a target with gaps).
+    if not (B.flags.c_contiguous or B.flags.f_contiguous):
+        B = B.copy(order="K")
     # The active set compiled, the library's weights and verdict bit for bit
     # (fastqp; tests/test_simplex_qp_compiled.py).
     w, info = fastqp.solve(B, A, warm_start=warm_start, return_info=True)

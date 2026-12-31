@@ -46804,3 +46804,21 @@ timeout = 600.0
   find = "        time_based=time_based, sensitivity=sensitivity,\n"
   replace = "        time_based=time_based,\n"
   models = "the numbers computed and thrown away"
+
+[[target]]
+name = "ridge-augment-layout"
+module-path = "mlsynth/utils/solvers/ridge_augment.py"
+test-command = "python -m pytest mlsynth/tests/test_simplex_qp_compiled.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-sliced-panel-goes-to-the-python-solver"
+  models = "a design stored with gaps is passed on as it is, so the compiled loop hands it to the Python solver"
+  find = "        B = B.copy(order=\"K\")"
+  replace = "        pass"
+
+  [[target.mutant]]
+  id = "a-sliced-panel-is-copied-in-row-order"
+  models = "the copy ignores the slice's own order, so the products run in another order and the weights differ in their last bits"
+  find = "        B = B.copy(order=\"K\")"
+  replace = "        B = B.copy(order=\"C\")"
