@@ -37,18 +37,29 @@ def _ma_fit(e: np.ndarray, q: int) -> Tuple[float, np.ndarray]:
     """``(1 + sum(theta), residuals)`` from a zero-mean MA(q) fit.
 
     Falls back to the raw series with unit scaling when the fit cannot be formed
-    -- too few observations, or a degenerate (constant, near-zero) error -- which
-    leaves the long-run variance at the series' own second moment.
+    -- too few observations, or an error that is constant to five digits of its
+    first value -- which leaves the long-run variance at the series' own second
+    moment.
+
+    The series is fitted in units of its own size: it is divided by the smallest
+    power of two above its largest entry, and the residuals are multiplied back.
+    The likelihood fit's stopping rules are absolute, so on the stored series
+    the estimate depended on the unit (the standard error divided by the unit
+    moved by a median of 14% when a panel was multiplied by ``2**-10``).
+    Dividing by a power of two is exact, so the scaling ``1 + sum(theta)`` is
+    the same in any unit that is a power of two times another and the residuals
+    carry the unit exactly.
     """
     e = np.asarray(e, dtype=float).ravel()
     if q <= 0 or e.size < max(_MIN_RESID, 2 * q + 2) or not np.isfinite(e).all() \
-            or np.allclose(e, e[0]):
+            or np.allclose(e, e[0], atol=0.0):
         return 1.0, e
+    unit = float(np.ldexp(1.0, np.frexp(np.abs(e).max())[1]))
     try:
         from statsmodels.tsa.arima.model import ARIMA
-        fit = ARIMA(e, order=(0, 0, q), trend="n").fit()
+        fit = ARIMA(e / unit, order=(0, 0, q), trend="n").fit()
         theta = np.asarray(fit.maparams, dtype=float)
-        resid = np.asarray(fit.resid, dtype=float)
+        resid = np.asarray(fit.resid, dtype=float) * unit
         # A converged fit carrying a non-finite parameter: statsmodels raises
         # instead of returning one, so the except below is what fires in
         # practice and this is the belt to its braces.

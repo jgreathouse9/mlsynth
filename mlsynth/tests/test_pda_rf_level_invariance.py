@@ -205,6 +205,22 @@ def test_a_series_that_never_moves_gets_a_unit_scale():
     assert not yw.any() and not Xw.any()
 
 
+@pytest.mark.parametrize("power", [0, -600, 600])
+def test_each_refit_column_is_scaled_to_a_length_between_a_half_and_one(power):
+    _, X = _panel(3)
+    Z = X[:T0] - X[:T0].mean(axis=0)
+    Z[:, 4] = 0.0
+    s = 2.0 ** power
+    scale = rf_est._column_scale(Z * s)
+    assert (np.frexp(scale)[0] == 0.5).all(), "powers of two"
+    assert scale[4] == 1.0, "a column of zeros keeps a unit scale"
+    live = np.arange(N) != 4
+    U = (Z * s) / scale
+    length = np.sqrt((U[:, live] ** 2).sum(axis=0))
+    assert ((length >= 0.5) & (length < 1.0)).all()
+    assert np.array_equal(scale[live], rf_est._column_scale(Z)[live] * s)
+
+
 @settings(max_examples=200, deadline=None)
 @given(st.floats(min_value=1e-300, max_value=1e300, allow_nan=False))
 def test_the_scale_is_the_power_of_two_just_above(size):
