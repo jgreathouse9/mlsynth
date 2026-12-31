@@ -755,6 +755,24 @@ floating-point library. In either regime the donors named can differ within a
 set that fits the pre-period equally well, the extras carry coefficients at the
 :math:`10^{-16}` level, and the counterfactual agrees to machine precision.
 
+The level and the units of the data. With ``fs_intercept=True`` every candidate
+model has a constant, so its residuals are the same whatever level is added to
+the treated series and to each donor, and in either mode the fitted values are
+the same whatever unit a donor is recorded in. The search computes on series
+built to keep both properties in floating point. With a constant, each series
+is taken as differences from its first pre-period value and those differences
+are centred on their pre-period mean, so no fit has a constant column; the
+constant is recovered afterwards from the pre-period means and the slopes.
+With or without a constant, each donor's column is divided by the smallest
+power of two above its length before any fit, a scaling that changes no digit
+of the data. Adding a level to the panel returns the same donors, the same
+slopes and a counterfactual moved by that level, and recording a donor in
+another unit returns the same donors with that donor's slope in the new unit.
+Fitted with the constant as a column of the design, a one-donor step has a
+condition number that grows with the square of the level: on panels of 10
+donors and 18 pre-periods the selection changed on 60 of 60 panels at a level
+of :math:`10^7`.
+
 Assumptions (Shi & Huang). Asymptotics are *multi-index*: :math:`N\to\infty`
 with :math:`T_0 = T_0(N)` deterministic, :math:`\log N / T_0 \to 0`, and
 :math:`T_2 = T_2(N) \to \infty` with :math:`\log N / T_2 \to 0` (:math:`N`
