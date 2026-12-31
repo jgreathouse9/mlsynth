@@ -15,7 +15,7 @@ of 60 panels with every series multiplied by ``2**-25``, on all 60 at
 on 25 of 60 with each donor in a unit of its own between ``2**-20`` and
 ``2**20``. At ``2**400`` it raised ``LinAlgError``.
 
-Seven places read the data's units, and each has its own test here:
+Eight places read the data's units, and each has its own test here:
 
 * the search took a donor whose residual sum of squares was at most ``1e-14``
   as collinear with the donors already in the model, and never fitted it;
@@ -30,7 +30,9 @@ Seven places read the data's units, and each has its own test here:
 * the refit handed least squares columns in the data's units, and its rank
   cut dropped a donor ``2**48`` times smaller than another;
 * a donor whose values differ only in their last place was a donor or a
-  constant according to its level.
+  constant according to its level;
+* a subset that reproduces the treated series exactly was an exact fit or not
+  according to the sign of a rounding residue, which a change of unit flips.
 
 The oracles do not use the code under test: exact rational arithmetic on the
 floats as given, and a brute-force search over every subset scored by least
@@ -73,6 +75,19 @@ from mlsynth.utils.pda_helpers.hcw.estimation import (
 _IC_TOL = 1e-6
 
 _EPS = float(np.finfo(float).eps)
+
+# A length recomputed by another order of summation differs in its last places.
+_LENGTH_ROUNDING = 8 * _EPS
+
+
+def _assert_length_one(col):
+    assert abs(float(np.linalg.norm(col)) - 1.0) <= _LENGTH_ROUNDING
+
+
+def _mean_rounding(a) -> float:
+    """Bound on the difference of two means of ``a`` taken in different orders
+    of summation: a few units in the last place of the largest value."""
+    return 8 * _EPS * float(np.max(np.abs(a)))
 
 
 # =========================================================================
@@ -257,15 +272,24 @@ class TestTheFitInAnotherUnit:
         # Prediction intervals re-run the selection and the refit on every
         # bootstrap draw. ``error_paths`` holds each draw's post-period
         # prediction error before it is studentized, so it moves only if a
-        # draw's donors or coefficients do.
+        # draw's donors or coefficients do. The treated series keeps its unit
+        # here, so every draw's counterfactual is the stored one bit for bit.
         y, X = _panel(7, T0=self.T0, n_post=self.N_POST)
         kw = dict(prediction_intervals=True, pi_n_boot=29, pi_seed=0)
         base = _fit(y, X, self.T0, **kw).prediction_intervals["error_paths"]
-        fit = _fit(*_in_units(y, X, -26, -26), self.T0,
+        fit = _fit(*_in_units(y, X, 0, _own_units(7, 10)), self.T0,
                    **kw).prediction_intervals["error_paths"]
         assert fit.shape == base.shape == (29, self.N_POST)
-        np.testing.assert_allclose(fit, base * 2.0 ** -26,
-                                   atol=1e-9 * 2.0 ** -26 * np.std(y[:self.T0]))
+        np.testing.assert_array_equal(fit, base)
+
+    def test_the_constant_donors_are_named_on_the_result(self):
+        y, X = _panel(7, T0=self.T0, n_post=self.N_POST)
+        assert _fit(y, X, self.T0).metadata["constant_donors"] == []
+        X[:self.T0, 2] = 0.1
+        X[:self.T0, 8] = 1e12
+        fit = _fit(y, X, self.T0)
+        assert fit.metadata["constant_donors"] == ["d02", "d08"]
+        assert not {"d02", "d08"} & set(fit.selected_donors)
 
 
 # =========================================================================
@@ -465,7 +489,7 @@ class TestTheReportedCriterion:
 
 
 class TestTheWorkingSeries:
-    """The series the search is handed: centred, each of length near one."""
+    """The series the search is handed: centred, each of length one."""
 
     def test_smoke(self):
         y, X = _panel(0)
@@ -475,11 +499,11 @@ class TestTheWorkingSeries:
         assert not w.constant.any()
 
     @pytest.mark.parametrize("seed", range(6))
-    def test_each_series_is_centred_and_of_length_near_one(self, seed):
+    def test_each_series_is_centred_and_of_length_one(self, seed):
         y, X = _panel(seed)
         w = _working(y + 1e6, X - 3e4)
         for col in [w.y] + [w.X[:, j] for j in range(10)]:
-            assert 0.5 <= np.linalg.norm(col) < 1.0
+            _assert_length_one(col)
             assert abs(col.sum()) <= 64 * _EPS * np.abs(col).sum()
 
     @pytest.mark.parametrize("seed", range(6))
@@ -487,12 +511,14 @@ class TestTheWorkingSeries:
         y, X = _panel(seed)
         y, X = _in_units(y + 50.0, X - 7.0, 13, _own_units(seed, 10))
         w = _working(y, X)
-        np.testing.assert_allclose(w.y_mean + np.ldexp(w.y, w.y_exp), y, rtol=1e-13)
-        np.testing.assert_allclose(w.x_mean + np.ldexp(w.X, w.x_exp), X, rtol=1e-13)
-        assert w.y_mean == pytest.approx(y.mean(), rel=1e-14, abs=0.0)
-        np.testing.assert_allclose(w.x_mean, X.mean(axis=0), rtol=1e-14)
+        np.testing.assert_allclose(
+            w.y_mean + np.ldexp(w.y * w.y_len, w.y_exp), y, rtol=1e-13)
+        np.testing.assert_allclose(
+            w.x_mean + np.ldexp(w.X * w.x_len, w.x_exp), X, rtol=1e-13)
+        assert abs(w.y_mean - y.mean()) <= _mean_rounding(y)
+        assert np.all(np.abs(w.x_mean - X.mean(axis=0)) <= 8 * _EPS * np.abs(X).max(axis=0))
 
-    @pytest.mark.parametrize("y_exp, x_exp", [(-26, -26), (400, -400), (-1040, 900), (3, None)])
+    @pytest.mark.parametrize("y_exp, x_exp", [(-26, -26), (400, -400), (-1000, 900), (3, None)])
     def test_the_same_numbers_in_any_binary_unit(self, y_exp, x_exp):
         y, X = _panel(8)
         y, X = y + 4.0, X + 9.0
@@ -502,8 +528,9 @@ class TestTheWorkingSeries:
         w = _working(*_in_units(y, X, y_exp, x_exp))
         np.testing.assert_array_equal(w.y, base.y)
         np.testing.assert_array_equal(w.X, base.X)
-        assert w.y_exp == base.y_exp + y_exp
+        assert w.y_exp == base.y_exp + y_exp and w.y_len == base.y_len
         np.testing.assert_array_equal(w.x_exp, base.x_exp + x_exp)
+        np.testing.assert_array_equal(w.x_len, base.x_len)
         assert w.y_mean == np.ldexp(base.y_mean, y_exp)
         np.testing.assert_array_equal(w.x_mean, np.ldexp(base.x_mean, x_exp))
         np.testing.assert_array_equal(w.constant, base.constant)
@@ -536,7 +563,7 @@ class TestTheWorkingSeries:
         X[:, 1] = level * (1.0 + 1e-12 * X[:, 1])
         w = _working(y, X)
         assert not w.constant.any()
-        assert 0.5 <= np.linalg.norm(w.X[:, 1]) < 1.0
+        _assert_length_one(w.X[:, 1])
 
     def test_the_boundary_of_the_constant_rule(self):
         # A donor is a constant when its centred length is at most
@@ -550,6 +577,15 @@ class TestTheWorkingSeries:
         for h, constant in [(1.0, True), (2.0, False)]:
             X[:, 1] = 1024.0 * (1.0 + (4.0 + h * side) * _EPS)
             assert bool(_working(np.arange(n, dtype=float), X).constant[1]) is constant
+
+    def test_no_pre_periods(self):
+        w = _working(np.empty(0), np.empty((0, 3)))
+        assert w.y.shape == (0,) and w.X.shape == (0, 3)
+        assert w.constant.tolist() == [True, True, True]
+        assert w.y_mean == 0.0 and w.x_mean.tolist() == [0.0, 0.0, 0.0]
+        stats: dict = {}
+        assert best_subset_select(np.arange(4.0), np.ones((4, 3)), 0, stats=stats) == []
+        assert stats["incumbent_ic"] == np.inf and stats["constant_donors"] == [0, 1, 2]
 
     def test_a_constant_treated_series_is_zeros(self):
         _, X = _panel(0, n_donors=3, T0=9)
@@ -609,8 +645,8 @@ class TestConstantDonors:
         sel, beta, intercept, cf = fit_hcw(y, X, 14)
         assert sel == [0]
         np.testing.assert_array_equal(beta, np.zeros(4))
-        assert intercept == pytest.approx(y.mean(), rel=1e-14, abs=0.0)
-        np.testing.assert_allclose(cf, np.full(14, y.mean()), rtol=1e-14)
+        assert abs(intercept - y.mean()) <= _mean_rounding(y)
+        np.testing.assert_array_equal(cf, np.full(14, intercept))
 
     def test_a_constant_treated_series_is_fitted_by_its_value(self):
         _, X = _panel(0, n_donors=4, T0=14)
@@ -670,6 +706,104 @@ class TestTheRefit:
         y, X = _panel(0)
         with pytest.raises(MlsynthEstimationError, match="floating-point range"):
             fit_hcw(*_in_units(y, X, 600, -600), 18)
+
+    def test_a_coefficient_that_underflows_raises(self):
+        # The other way round the coefficient is the stored one times
+        # 2**-1200, which is zero as a double: a fit that would return the
+        # treated mean with every coefficient zero and say nothing.
+        y, X = _panel(0)
+        with pytest.raises(MlsynthEstimationError, match="floating-point range"):
+            fit_hcw(*_in_units(y, X, -600, 600), 18)
+
+    def test_a_coefficient_of_exactly_zero_is_not_an_underflow(self):
+        # A selected donor that is a constant has a working coefficient of
+        # exactly zero, in any unit.
+        y, _ = _panel(0, n_donors=4, T0=14)
+        X = np.full((14, 4), 3.0)
+        sel, beta, _, _ = fit_hcw(*_in_units(y, X, -600, 600), 14)
+        assert sel == [0]
+        np.testing.assert_array_equal(beta, np.zeros(4))
+
+    def test_an_unknown_criterion_raises_before_the_search(self):
+        y, X = _panel(0)
+        with pytest.raises(MlsynthEstimationError, match="criterion"):
+            fit_hcw(y, X, 18, criterion="Cp")
+
+
+def _exact_panel(seed, n_donors=3, T=12, level=5.0):
+    """A treated series that is a constant plus an exact combination of every
+    donor, up to the rounding of the sum."""
+    rng = np.random.default_rng(seed)
+    X = rng.normal(level, 1.0, size=(T, n_donors))
+    beta = np.array([0.5, 0.3, 0.2, 0.7, 0.4])[:n_donors]
+    return 1.0 + X @ beta, X
+
+
+class TestAnExactFit:
+    """Cause 8: a residual that is the rounding of its terms.
+
+    A residual sum of squares is read off as the centred total minus what the
+    subset explains. For a subset that reproduces the treated series the two
+    are equal and the difference is rounding, positive or negative. The
+    criterion is minus infinity for a residual of zero or less, so the sign of
+    that rounding decided whether the fit was exact. At five pre-periods AICc
+    is undefined above one donor, an exact three-donor fit was kept only when
+    the sign fell the right way, and a change of unit flipped it: across units
+    of 1e-8 to 1e8 the three donors were kept on 451 of 680 fits.
+    """
+
+    _UNITS = [1.0, 1e-8, 1e-3, 0.01, 100.0, 1e5, 1e8, 2.0 ** -30, 2.0 ** 30]
+
+    @pytest.mark.parametrize("seed", range(12))
+    def test_an_exact_fit_is_kept_in_every_unit(self, seed):
+        y, X = _exact_panel(seed)
+        for a in self._UNITS:
+            sel, stats = _search(y * a, X * a, 5)
+            assert sel == [0, 1, 2], a
+            assert stats["incumbent_ic"] == -np.inf
+            assert stats["certified"] is True
+
+    @pytest.mark.parametrize("seed", range(12))
+    def test_the_scorer_returns_zero_for_an_exact_fit(self, seed):
+        y, X = _exact_panel(seed)
+        for T0 in (5, 8, 12):
+            w = _working(y[:T0], X[:T0])
+            assert _subset_rss(*_gram(w.y, w.X), [0, 1, 2]) == 0.0
+
+    @pytest.mark.parametrize("size", [1e-6, 1e-5, 1e-3])
+    @pytest.mark.parametrize("seed", range(4))
+    def test_a_small_residual_is_a_residual(self, seed, size):
+        # A residual a millionth of the series' spread is 1e-12 of the centred
+        # total as a sum of squares, a hundred times the rounding of the
+        # difference it is read from: it is kept, to two digits or better.
+        y, X = _exact_panel(seed)
+        y = y + size * np.random.default_rng([seed, 9]).standard_normal(12)
+        w = _working(y, X)
+        rss = _subset_rss(*_gram(w.y, w.X), [0, 1, 2])
+        exact = float(_exact_rss(y, X, [0, 1, 2])
+                      / (Fraction(4) ** int(w.y_exp) * Fraction(w.y_len) ** 2))
+        assert rss == pytest.approx(exact, rel=0.02, abs=0.0)
+        sel, stats = _search(y, X, 12)
+        assert sel == [0, 1, 2]
+        assert np.isfinite(stats["incumbent_ic"])
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_the_fit_reproduces_the_treated_series(self, seed):
+        y, X = _exact_panel(seed, T=16)
+        for a in (1.0, 1e-8, 1e8):
+            sel, beta, intercept, cf = fit_hcw(y * a, X * a, 5)
+            assert sel == [0, 1, 2]
+            np.testing.assert_allclose(cf, y * a, rtol=0, atol=1e-9 * a * np.std(y))
+
+    def test_an_exact_single_donor_is_returned_alone(self):
+        # Every subset holding the donor reproduces the series; the smallest
+        # is found first and nothing replaces it.
+        _, X = _exact_panel(3, n_donors=4)
+        y = 2.0 - 3.0 * X[:, 2]
+        for a in (1.0, 1e-8, 1e8):
+            sel, stats = _search(y * a, X * a, 12)
+            assert sel == [2]
+            assert stats["incumbent_ic"] == -np.inf
 
 
 # =========================================================================
@@ -767,6 +901,29 @@ def test_property_the_optimum_is_found_in_every_decimal_unit(
 
 
 @_SETTINGS
+@given(seed=st.integers(0, 2**16), n_donors=st.integers(1, 4),
+       spare=st.integers(0, 8), exponent=st.floats(-8.0, 8.0),
+       level=st.floats(-50.0, 50.0), criterion=st.sampled_from(["AICc", "AIC", "BIC"]))
+def test_property_an_exact_fit_is_exact_in_every_unit(
+        seed, n_donors, spare, exponent, level, criterion):
+    """A treated series that is an exact combination of the donors, at any
+    level, in any decimal unit, under any criterion, from the shortest
+    pre-period that admits a subset of that size (where AICc is undefined for
+    it) upward: the search reports a criterion of minus infinity and the fit
+    reproduces the series."""
+    T0 = n_donors + 2 + spare
+    y, X = _exact_panel(seed, n_donors=n_donors, T=T0 + 2, level=level)
+    a = 10.0 ** exponent
+    stats: dict = {}
+    sel, beta, intercept, cf = fit_hcw(y * a, X * a, T0, criterion=criterion,
+                                       select_stats=stats)
+    assert stats["incumbent_ic"] == -np.inf
+    assert stats["certified"] is True
+    spread = float(np.std(y[:T0]))
+    np.testing.assert_allclose(cf[:T0], (y * a)[:T0], rtol=0, atol=1e-8 * a * spread)
+
+
+@_SETTINGS
 @given(seed=st.integers(0, 2**16), n_donors=st.integers(1, 5),
        T0=st.integers(3, 14), y_exp=st.integers(-400, 400),
        exps=st.lists(st.integers(-400, 400), min_size=5, max_size=5))
@@ -789,8 +946,8 @@ def test_property_the_fit_scales_with_the_units_and_nothing_else(
 @given(rows=st.integers(1, 9), cols=st.integers(0, 5), data=st.data())
 def test_property_the_working_series_over_every_finite_panel(rows, cols, data):
     """Any finite values, zeros, subnormal and very large ones included: the
-    working series are finite, each is a column of zeros or of length in
-    [1/2, 1), and they are the same numbers when a series is moved to another
+    working series are finite, each is a column of zeros or of length one,
+    and they are the same numbers when a series is moved to another
     binary unit that keeps its values in the normal range."""
     finite = st.floats(allow_nan=False, allow_infinity=False, width=64)
     y = np.array(data.draw(st.lists(finite, min_size=rows, max_size=rows)))
@@ -805,7 +962,7 @@ def test_property_the_working_series_over_every_finite_panel(rows, cols, data):
         if dead:
             np.testing.assert_array_equal(col, np.zeros(rows))
         else:
-            assert 0.5 <= np.linalg.norm(col) < 1.0
+            _assert_length_one(col)
     # Move every series whose values are normal numbers to another unit.
     shift = data.draw(st.integers(-40, 40))
     stacked = np.column_stack([y, X])
@@ -900,8 +1057,9 @@ class TestDegeneratePanelsInAnotherUnit:
         y, X = _in_units(y0, X0, -40, [-40, 20, -70, 0])
         w = _working(y, X)
         G, Zty, yty = _gram(w.y, w.X)
-        # The working treated series is the stored one times 2**-(40 + y_exp).
-        unit = Fraction(4) ** (-40 - int(w.y_exp))
+        # The working treated series is the centred one of the panel as first
+        # drawn, times 2**-40 and divided by y_len * 2**y_exp.
+        unit = Fraction(4) ** (-40 - int(w.y_exp)) / Fraction(w.y_len) ** 2
         for r in range(0, 5):
             for cols in combinations(range(4), r):
                 exact = float(_exact_rss(y0, X0, cols) * unit)

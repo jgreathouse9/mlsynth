@@ -164,6 +164,8 @@ def run_pda(
             meta["criterion"] = hcw_criterion
             meta["certified_optimal"] = select_stats.get("certified")
             meta["optimality_gap"] = select_stats.get("optimality_gap")
+            meta["constant_donors"] = [
+                labels[i] for i in select_stats.get("constant_donors", [])]
         elif m == RF:
             sel_idx, beta, intercept, cf, rf_meta = rf_select(
                 y, X, T0, **dict(rf_kwargs or {}))
