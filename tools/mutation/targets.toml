@@ -3601,6 +3601,96 @@ timeout = 180.0
   models = "an identification failure recorded on the result and never surfaced, so a caller reading only the ATT sees a number that a different minimiser of the same program would have contradicted"
 
 [[target]]
+name = "fscm-log"
+module-path = "mlsynth/utils/fscm_helpers/log.py"
+test-command = "python -m pytest mlsynth/tests/test_fscm_log.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "fscm-log-lead-taken-from-the-last-size"
+  models = "the best size so far is the latest one scored, not the lowest"
+  find = "if cv is not None and (self.best[1] is None or cv < self.best[1]):"
+  replace = "if cv is not None:"
+
+  [[target.mutant]]
+  id = "fscm-log-work-not-reset-between-sizes"
+  models = "each donor count reports the work since the start, not its own"
+  find = "        self._size_from = (self.n_fits, self.n_pivots, now)"
+  replace = "        pass"
+
+  [[target.mutant]]
+  id = "fscm-log-v-solve-charged-to-the-first-size"
+  models = "the predictor-weight solve is counted in the first donor count's work"
+  find = "        self._size_from = (self.n_fits, self.n_pivots, time.perf_counter())"
+  replace = "        pass"
+
+  [[target.mutant]]
+  id = "fscm-log-pivots-by-column-number"
+  models = "pivot rows name donors by their column in the fit, not by label"
+  find = "tuple(labels[i] for i in row[name])"
+  replace = "tuple(row[name])"
+
+  [[target.mutant]]
+  id = "fscm-log-watching-also-keeps"
+  models = "verbose puts rows on the result"
+  find = "        if self.keep is None:\n            return None\n"
+  replace = "        if not self.on:\n            return None\n"
+
+  [[target.mutant]]
+  id = "fscm-log-coarse-writes-everything"
+  models = "a coarse log writes a line per fit and per pivot"
+  find = "if self.live == \"full\" or (coarse and self.live):"
+  replace = "if self.live:"
+
+  [[target.mutant]]
+  id = "fscm-log-margin-from-the-largest"
+  models = "the runner-up is the worst size, not the second best"
+  find = "second, margin = int(order[1]) + 1, float(cv[order[1]]"
+  replace = "second, margin = int(order[-1]) + 1, float(cv[order[-1]]"
+
+  [[target.mutant]]
+  id = "fscm-log-handler-left-on"
+  models = "one verbose fit leaves its stderr handler on the logger"
+  find = "            logger.removeHandler(handler)"
+  replace = "            pass"
+
+  [[target.mutant]]
+  id = "fscm-log-level-left-on"
+  models = "one verbose fit leaves the logger's level lowered"
+  find = "        logger.setLevel(level)\n"
+  replace = "        pass\n"
+
+[[target]]
+name = "fscm-log-wiring"
+module-path = "mlsynth/utils/fscm_helpers/estimation.py"
+test-command = "python -m pytest mlsynth/tests/test_fscm_log.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "fscm-log-scan-not-traced"
+  models = "a candidate's fit reports no pivots"
+  find = "w = np.asarray(solve_simplex_qp(X_pre[:, idx], y_pre, warm_start=start,\n                                        trace=trace)"
+  replace = "w = np.asarray(solve_simplex_qp(X_pre[:, idx], y_pre, warm_start=start,\n                                        )"
+
+  [[target.mutant]]
+  id = "fscm-log-saturated-scan-not-logged"
+  models = "the last scan, which stopped the search, leaves no row"
+  find = "            log.size(saturated_at + 1, None, best_score, None)\n"
+  replace = "            pass\n"
+
+  [[target.mutant]]
+  id = "fscm-log-cap-reported-as-every-donor"
+  models = "a search stopped by max_donors says it tried every donor count"
+  find = "return \"max_donors\" if cap < N else \"every_donor\""
+  replace = "return \"every_donor\""
+
+  [[target.mutant]]
+  id = "fscm-log-forecast-dated-one-early"
+  models = "a forecast fit is dated by its last training period"
+  find = "log.begin(\"cv\", idx, period=t)"
+  replace = "log.begin(\"cv\", idx, period=t - 1)"
+
+[[target]]
 name = "fscm-trajectory-weights"
 module-path = "mlsynth/utils/fscm_helpers/estimation.py"
 test-command = "python -m pytest mlsynth/tests/test_fscm_weight_solver.py -q -p no:cacheprovider"

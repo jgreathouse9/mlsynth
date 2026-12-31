@@ -5,11 +5,14 @@ two-interval-time out-of-sample cross-validation to choose the donor count.
 """
 
 from .structures import FSCMInputs, FSCMResults, FSCMSelectionPath
+from .log import FSCMLog, FSCMSolveSummary
 from .setup import derive_treatment, prepare_fscm_inputs
 from .estimation import run_fscm
 from .plotter import plot_fscm
 
 __all__ = [
+    "FSCMLog",
+    "FSCMSolveSummary",
     "FSCMInputs",
     "FSCMResults",
     "FSCMSelectionPath",
