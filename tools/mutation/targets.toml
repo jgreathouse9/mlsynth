@@ -46974,6 +46974,66 @@ timeout = 600.0
   models = "the numbers computed and thrown away"
 
 [[target]]
+name = "pda-fs-level-invariance"
+module-path = "mlsynth/utils/pda_helpers/fs/estimation.py"
+test-command = "python -m pytest mlsynth/tests/test_pda_fs_level_invariance.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-mean-is-removed-at-the-data-s-level"
+  find = "    x_origin = np.array(X_pre[0], dtype=float) if T0 else np.zeros(N)\n    y_origin = float(y_pre[0]) if T0 else 0.0\n"
+  replace = "    x_origin = np.zeros(N)\n    y_origin = 0.0\n"
+  models = "the first-row shift dropped: the pre-period mean is computed and subtracted on the series as stored, so each working entry carries the rounding of the level and the search is a different computation at every level. In exact arithmetic the fit is the same regression, so only a comparison across stored levels, or against exact arithmetic at a large level, separates it"
+
+  [[target.mutant]]
+  id = "the-donors-keep-their-mean"
+  find = "    Xw -= x_centre\n    yw -= y_centre\n"
+  replace = "    yw -= y_centre\n"
+  models = "half the centring: the outcome's differences are centred and the donors' are not, so the step fits a regression with no constant on donors that still carry one. The slopes are those of a different regression"
+
+  [[target.mutant]]
+  id = "the-outcome-keeps-its-mean"
+  find = "    Xw -= x_centre\n    yw -= y_centre\n"
+  replace = "    Xw -= x_centre\n"
+  models = "the other half: the donors centred and the outcome not. Centred donors are orthogonal to a constant, so the slopes survive, and what moves is the residual variance the criterion compares, which now holds the square of the outcome's mean difference from its first row"
+
+  [[target.mutant]]
+  id = "the-columns-are-not-scaled"
+  find = "    return np.ldexp(1.0, np.frexp(length)[1])\n"
+  replace = "    return np.ones_like(length)\n"
+  models = "the second cause: every fit on the columns in the units they were recorded in, so a donor many orders smaller than another falls under the least-squares routine's rank cutoff and the step's residual variance is that of fewer regressors than were given"
+
+  [[target.mutant]]
+  id = "the-columns-are-scaled-to-unit-length"
+  find = "    return np.ldexp(1.0, np.frexp(length)[1])\n"
+  replace = "    return np.where(length > 0.0, length, 1.0)\n"
+  models = "the textbook scaling in place of the power of two: dividing by the length itself rounds every entry, so a donor recorded in another unit no longer gives the same search bit for bit, and the conditioning is no better"
+
+  [[target.mutant]]
+  id = "the-coefficients-stay-in-scaled-units"
+  find = "    coef = coef / scale[selected]             # back to the donors' own units\n"
+  replace = "    coef = coef * 1.0\n"
+  models = "the scaling not undone: the returned slopes, the constant and the counterfactual are those of the scaled columns applied to the unscaled donors"
+
+  [[target.mutant]]
+  id = "the-counterfactual-is-formed-at-the-level"
+  find = "        moved = (X[:, selected] - x_origin[selected]) - x_centre[selected]\n        counterfactual = moved @ coef + y_level\n"
+  replace = "        counterfactual = X[:, selected] @ coef + intercept_val\n"
+  models = "the fitted path as constant + x' beta on the stored donors: the product is of the size of the level times the slopes and the constant cancels it, so the counterfactual loses the digits the level takes"
+
+  [[target.mutant]]
+  id = "the-baseline-criterion-reads-the-stored-outcome"
+  find = "    IC = float(np.log(np.var(yw, ddof=1))) if intercept else float(np.log(np.mean(yw ** 2)))\n"
+  replace = "    IC = float(np.log(np.var(y_pre, ddof=1))) if intercept else float(np.log(np.mean(y_pre ** 2)))\n"
+  models = "the criterion the first donor has to beat computed from the outcome as stored: its variance carries the rounding of the level, so whether any donor is selected can turn on the level when the first donor's gain is marginal"
+
+  [[target.mutant]]
+  id = "the-step-s-variance-is-fitted-on-unscaled-columns"
+  find = "            s2 = _ols_sigma2(yw, Xs[:, selected + [j]])\n"
+  replace = "            s2 = _ols_sigma2(yw, Xw[:, selected + [j]])\n"
+  models = "the scaling applied to the refit and not to the fits the criterion reads: the residual variance that accepts or stops a step comes from columns in their recorded units, so the selection changes with a donor's unit while the returned slopes are those of a correct fit of the wrong donors"
+
+[[target]]
 name = "ridge-augment-layout"
 module-path = "mlsynth/utils/solvers/ridge_augment.py"
 test-command = "python -m pytest mlsynth/tests/test_simplex_qp_compiled.py -q -p no:cacheprovider -x -W ignore"
