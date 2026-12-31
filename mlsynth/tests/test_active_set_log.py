@@ -123,7 +123,9 @@ def test_verbose_reaches_stderr_with_no_logging_set_up_and_only_while_on():
         "from mlsynth.utils.solvers.active_set import solve_simplex_qp as s\n"
         "r = np.random.default_rng(0); B = r.normal(size=(8, 5)); A = r.normal(size=8)\n"
         "s(B, A, verbose=True); import sys; print('END', file=sys.stderr)\n"
-        "s(B, A)\n")
+        "s(B, A)\n"
+        "from mlsynth.utils.solvers.active_set import logger\n"
+        "assert not logger.handlers and logger.level == 0\n")
     out = subprocess.run([sys.executable, "-W", "ignore", "-c", code],
                          capture_output=True, text=True, check=True)
     before, after = out.stderr.split("END")
