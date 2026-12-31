@@ -22,17 +22,18 @@ table as printed (Shi & Huang 2023, J. Econometrics 234(2), p. 521) and the same
 table as their own ``FS.R`` and ``lasso.BIC.R`` produce it, recorded in the
 bundle at 2000 replications.
 
-Where the prose and the code disagree
---------------------------------------
-Three parameters of the DGP read differently in Section 4.1 and in the code the
-table was run on. The code is what produced Table 1, so the code is what is
-followed, and the differences are recorded because a reader working from the
-paper alone would land somewhere else:
+Section 4.1 against the code
+----------------------------
+Three parameters of the DGP were checked in Section 4.1 against the code the
+table was run on. The first two agree once the notation is settled, and the
+third differs. The code is what produced Table 1, so the code is what is
+followed:
 
-* Section 4.1 prints the i.i.d. factors as ``N(0, I^2)``. The code draws
-  ``rnorm(Tn, sd = k * sigma.u)``, so factor ``k`` has standard deviation ``k``
-  and the fourth carries sixteen times the variance of the first. The ``I`` is
-  the index ``l`` in an upright font.
+* Section 4.1 gives the i.i.d. factors as ``N(0, l^2)`` for ``l = 1, ..., 4``
+  (p. 520). The ``l`` is the factor's index, not the digit one or an identity
+  matrix: the code draws ``rnorm(Tn, sd = k * sigma.u)``, so factor ``k`` has
+  standard deviation ``k`` and the fourth carries sixteen times the variance of
+  the first.
 * The idiosyncratic shocks are ``N(0, 0.5^2)``: ``sigma.eta = 0.5`` is a
   standard deviation.
 * Section 4.1 gives the irrelevant loadings as ``U(-0.1, 0.1)``. The committed
@@ -140,7 +141,7 @@ PAPER = {
     ("lasso", "iid", 200): (14, 0.739, (.056, .055, .078, 1.000, 1.000, .993, 1.000)),
     ("lasso", "nnd", 50): (6, 1.046, (.244, .191, .180, .618, .940, .513, .899)),
     ("lasso", "nnd", 100): (8, 0.902, (.184, .146, .126, .870, .998, .775, .994)),
-    ("lasso", "nnd", 200): (13, 0.746, (.116, .095, .089, 1.000, 1.000, .978, 1.000)),
+    ("lasso", "nnd", 200): (13, 0.746, (.116, .095, .089, .996, 1.000, .978, 1.000)),
 }
 
 _NULL_COLS = (0, 1, 2)       # D1-D3: the null holds, so these are size

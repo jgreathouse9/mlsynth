@@ -33,8 +33,8 @@ The paper studies two factor structures. Under the **i.i.d.** structure
 (``dynamic_factors=False``) factor :math:`\ell` is drawn ``N(0, \ell^2)`` for
 :math:`\ell = 1, \dots, 4` -- their ``rnorm(Tn, sd = k * sigma.u)``, so the
 fourth factor carries sixteen times the variance of the first. The paper's
-Section 4.1 prints this as ``N(0, I^2)``, which is the index :math:`\ell` set in
-an upright font. Under the **dynamic** structure the factors carry distinct
+Section 4.1 gives it as ``N(0, l^2)`` for ``l = 1, ..., 4`` (p. 520), with
+``l`` the factor's index. Under the **dynamic** structure the factors carry distinct
 serial dependence with unit innovations: ``f1`` i.i.d. ``N(0,1)``; ``f2`` AR(1)
 0.9; ``f3`` MA(2) (0.8, 0.4); ``f4`` ARMA(1,1) (0.5, 0.5), giving unconditional
 variances ``(1, 5.26, 1.8, 2.33)``.

@@ -40,8 +40,8 @@ The data-generating process is not taken from the paper's prose. It is traced to
 loadings are the ``loading.RData`` their driver loads, carried in the bundle, so
 the design matrix is theirs and not a redrawing of it.
 
-That distinction decides the answer, because Section 4.1 and the released code
-disagree in three places:
+That distinction decides the answer. Three parameters of Section 4.1 were
+checked against the released code:
 
 .. list-table::
    :header-rows: 1
@@ -51,7 +51,7 @@ disagree in three places:
      - Section 4.1
      - The code Table 1 was run on
    * - i.i.d. factors
-     - ``N(0, I^2)``
+     - ``N(0, l^2)`` for :math:`l = 1, \dots, 4` (p. 520)
      - ``rnorm(Tn, sd = k * sigma.u)``: factor :math:`\ell` has standard
        deviation :math:`\ell`
    * - idiosyncratic shocks
@@ -61,8 +61,10 @@ disagree in three places:
      - ``U(-0.1, 0.1)``
      - ``U(-0.5, 0.5)``
 
-The first is typography: the ``I`` is the running index :math:`\ell` set in an
-upright font, and the code confirms it. The third is the one that changes the
+The first two agree. The :math:`l` in the variance is the factor's index, not
+the digit one or an identity matrix, and the code gives factor :math:`\ell`
+standard deviation :math:`\ell`; 0.5 is a standard deviation on both sides.
+The third is the one that changes the
 study. With the irrelevant loadings five times wider, the 96 irrelevant donors
 carry real signal, the regression is dense, and no method can select its way to
 a sparse truth — which is the paper's subject. Reading ``U(-0.1, 0.1)`` off the

@@ -7,8 +7,9 @@ modified information criterion
 
     IC(r) = log( sigma^2(U_r) ) + B * r,   B = log(log N) * log(T1) / T1
 
-stops decreasing (the stopping rule of Wang, Li & Tsai used in the authors'
-``fsPDA`` R package), starting from the intercept-only ``IC = log(var(y1))``.
+stops decreasing (the modified BIC that Shi & Huang, p. 520, take from Wang, Li
+& Leng 2009, as the authors' ``fsPDA`` R package applies it), starting from the
+intercept-only ``IC = log(var(y1))``.
 The counterfactual is the OLS extrapolation on the selected set. This is a
 direct port of ``est.fsPDA.R``.
 
