@@ -2825,21 +2825,227 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "the-refit-is-least-squares-on-the-raw-design"
-  find = "    X_sel = X[:T0, selected]\n    x_bar = X_sel.mean(axis=0)\n    y_bar = float(np.mean(y[:T0]))\n    coef, *_ = np.linalg.lstsq(X_sel - x_bar, y[:T0] - y_bar, rcond=None)\n    beta_full[selected] = coef\n    intercept_val = y_bar - float(x_bar @ coef)\n"
-  replace = "    Z = np.column_stack([np.ones(T0), X[:T0, selected]])\n    coef, *_ = np.linalg.lstsq(Z, y[:T0], rcond=None)\n    intercept_val = float(coef[0])\n    beta_full[selected] = coef[1:]\n"
-  models = "the refit before the fix: lstsq on [1, X_S] at the data's level, where the constant and a donor at a high level are nearly parallel and the default singular-value cut drops the direction between them. With the right subset in hand the counterfactual was off by up to 1.7 standard deviations of the treated series from a level of 6e6 (28 of 60 panels at 8e6). A fault of its own: the selection tests cannot see it, which is why the one-donor test exists"
+  find = "    beta_full[selected] = coef\n    intercept_val = work.y_mean - float(work.x_mean[selected] @ coef)\n"
+  replace = "    Z = np.column_stack([np.ones(T0), X[:T0, selected]])\n    raw, *_ = np.linalg.lstsq(Z, y[:T0], rcond=None)\n    intercept_val = float(raw[0])\n    beta_full[selected] = raw[1:]\n"
+  models = "the refit before the level fix (issue 1447): lstsq on [1, X_S] at the data's level, where the constant and a donor at a high level are nearly parallel and the default singular-value cut drops a direction the fit needs"
 
   [[target.mutant]]
   id = "the-intercept-is-the-response-mean-alone"
-  find = "    intercept_val = y_bar - float(x_bar @ coef)\n"
-  replace = "    intercept_val = y_bar\n"
+  find = "    intercept_val = work.y_mean - float(work.x_mean[selected] @ coef)\n"
+  replace = "    intercept_val = work.y_mean\n"
   models = "the constant recovered from the centred fit without the donors' means, right only for donors that average zero"
 
   [[target.mutant]]
   id = "the-refit-centres-on-every-period"
-  find = "    x_bar = X_sel.mean(axis=0)\n"
-  replace = "    x_bar = X[:, selected].mean(axis=0)\n"
-  models = "the donors' means taken over the whole sample, so the post-period enters the fit: the centred donors no longer sum to zero over the pre-period and the regression is no longer the one with an intercept"
+  find = "    intercept_val = work.y_mean - float(work.x_mean[selected] @ coef)\n"
+  replace = "    intercept_val = work.y_mean - float(X[:, selected].mean(axis=0) @ coef)\n"
+  models = "the donors' means taken over the whole sample, so the post-period enters the fit: the constant no longer puts the fitted line through the pre-period means"
+
+[[target]]
+name = "pda-hcw-scale-invariance"
+module-path = "mlsynth/utils/pda_helpers/hcw/estimation.py"
+test-command = "python -m pytest mlsynth/tests/test_pda_hcw_scale_invariance.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "a-small-pivot-is-a-collinear-donor"
+  find = "            collinear = M[idx, idx] <= 1e-9 * d0[d]\n"
+  replace = "            collinear = M[idx, idx] <= 1e-9 * d0[d] or M[idx, idx] <= 1e-14\n"
+  models = "cause 1, the code before the fix: a donor whose residual sum of squares is at most 1e-14 is taken as collinear and never fitted, which is every donor once the series are recorded in a unit near 1e-7 or smaller"
+
+  [[target.mutant]]
+  id = "the-bound-keeps-no-direction-in-a-small-unit"
+  find = "    tol = max(A.shape) * _EPS * max(float(w[-1]), 0.0)\n"
+  replace = "    tol = max(A.shape) * _EPS * max(float(w[-1]), 1.0)\n"
+  models = "cause 2, the code before the fix: the bound's rank tolerance floored at an eigenvalue of 1, so in a small unit no direction is kept, the all-in residual equals the node's own, and the subtree holding the optimum is pruned and the answer reported as certified"
+
+  [[target.mutant]]
+  id = "the-order-key-is-zero-below-an-absolute-floor"
+  find = "d0[j] > 0.0 else 0.0"
+  replace = "d0[j] > 1e-14 else 0.0"
+  models = "cause 3, the code before the fix: a donor's gain set to zero when its sum of squares is at most 1e-14, so in a small unit every donor ties and the visiting order, the node count and what a stopped search returns follow the unit"
+
+  [[target.mutant]]
+  id = "the-donors-stay-in-their-stored-units"
+  find = "    S /= length\n"
+  replace = "    S[:, 1:] = np.ldexp(S[:, 1:], raw_exp[1:])\n    length[1:] = 1.0\n    raw_exp[1:] = 0\n    S /= length\n"
+  models = "cause 4: the donors centred and left in the units they are stored in, so every rank tolerance is relative to the largest of columns of different sizes and a donor in a smaller unit is dropped as a zero direction"
+
+  [[target.mutant]]
+  id = "the-columns-are-scaled-by-a-power-of-two-only"
+  find = "    S /= length\n"
+  replace = "    length = np.where(constant, 1.0, np.ldexp(1.0, np.frexp(length)[1]))\n    S /= length\n"
+  models = "the first version of the fix, measured and replaced: each column divided by the power of two above its length, exact, and leaving the columns up to a factor of two apart by amounts that depend on the unit, so a change from dollars to cents changed the node count on 24 of 60 simulated panels"
+
+  [[target.mutant]]
+  id = "the-donors-are-squared-before-they-are-brought-into-range"
+  find = "    raw_exp = np.frexp(top)[1]                   # top = f * 2**raw_exp, 1/2 <= f < 1\n"
+  replace = "    raw_exp = np.frexp(top)[1]\n    raw_exp[1:] = 0\n"
+  models = "cause 5 for the donors: their lengths formed from the stored values, whose squares overflow near 2**512 and underflow near 2**-512"
+
+  [[target.mutant]]
+  id = "the-treated-series-is-squared-before-it-is-brought-into-range"
+  find = "    raw_exp = np.frexp(top)[1]                   # top = f * 2**raw_exp, 1/2 <= f < 1\n"
+  replace = "    raw_exp = np.frexp(top)[1]\n    raw_exp[:1] = 0\n"
+  models = "cause 5 for the treated series: its length formed from the stored values, so a treated series recorded near 2**700 has an infinite sum of squares"
+
+  [[target.mutant]]
+  id = "the-first-value-is-not-the-origin"
+  find = "    S -= first\n"
+  replace = "    first = first * 0.0\n"
+  models = "the series centred on their computed mean alone: at a high level the mean is rounded at the level's last place and every centred value carries that error, where the differences from the first value are exact for a series that stays within a factor of two"
+
+  [[target.mutant]]
+  id = "the-stored-mean-leaves-out-the-origin"
+  find = "    mean = np.ldexp(first + mean_d, raw_exp)\n"
+  replace = "    mean = np.ldexp(mean_d, raw_exp)\n"
+  models = "the mean reported for a series is the mean of its differences from the first value, so the constant of the fit is off by the first values of the treated series and the selected donors"
+
+  [[target.mutant]]
+  id = "no-series-is-a-constant-unless-its-values-are-equal"
+  find = "    constant = length <= np.sqrt(n) * _EPS * top\n"
+  replace = "    constant = length <= 0.0\n"
+  models = "cause 7: a donor whose values differ in the last place only is a live column of rounding, selected or not according to its level"
+
+  [[target.mutant]]
+  id = "the-constant-rule-is-n-times-too-wide"
+  find = "    constant = length <= np.sqrt(n) * _EPS * top\n"
+  replace = "    constant = length <= n * _EPS * top\n"
+  models = "the rule's bound taken as n eps max|x| in place of sqrt(n) eps max|x|: a donor that moves by two units in the last place over sixteen periods is thrown away as a constant"
+
+  [[target.mutant]]
+  id = "the-constant-rule-forgets-the-number-of-periods"
+  find = "    constant = length <= np.sqrt(n) * _EPS * top\n"
+  replace = "    constant = length <= _EPS * top\n"
+  models = "the rule's bound taken as eps max|x|: the rounding of n stored values has a length up to sqrt(n) times that, so a donor constant at stored precision is kept as a live column"
+
+  [[target.mutant]]
+  id = "the-constant-rule-compares-a-scaled-length-with-a-stored-magnitude"
+  find = "    top = np.ldexp(top, -raw_exp)\n"
+  replace = "    top = top * 1.0\n"
+  models = "the largest value left in the data's units while the length is in the scaled ones: in a large unit every donor is a constant and in a small unit none is"
+
+  [[target.mutant]]
+  id = "a-constant-donor-keeps-its-rounding"
+  find = "    S[:, constant] = 0.0\n"
+  replace = "    pass\n"
+  models = "a donor found constant at stored precision flagged and left as it is: its column of rounding, divided by a length of one, stays in the cross-products and is fitted"
+
+  [[target.mutant]]
+  id = "a-constant-series-is-divided-by-its-own-length"
+  find = "    length[constant] = 1.0\n"
+  replace = "    pass\n"
+  models = "a column of zeros divided by a length of zero: NaN in the working series and in every cross-product"
+
+  [[target.mutant]]
+  id = "non-finite-values-reach-the-search"
+  find = "    if not np.isfinite(S).all():\n"
+  replace = "    if False:\n"
+  models = "the check removed: a NaN in the treated series returned an empty selection reported as certified, and a NaN in a donor raised LinAlgError from the eigenvalue routine"
+
+  [[target.mutant]]
+  id = "the-error-names-the-wrong-donor"
+  find = "f\"donor {j - 1}\""
+  replace = "f\"donor {j}\""
+  models = "the message counts the treated series as a donor, so the donor it names is the one after the donor holding the value"
+
+  [[target.mutant]]
+  id = "the-criterion-is-reported-in-working-units"
+  find = "            own[key] = own[key] + shift\n"
+  replace = "            own[key] = own[key] + 0.0 * shift\n"
+  models = "incumbent_ic and lower_bound left as the search computed them, on a treated series of length one: the same number for every panel's scale, and not the criterion of the data passed in"
+
+  [[target.mutant]]
+  id = "the-criterion-shift-leaves-out-the-length"
+  find = "    shift = 2.0 * T0 * (float(np.log(work.y_len)) + work.y_exp * _LOG2)\n"
+  replace = "    shift = 2.0 * T0 * (work.y_exp * _LOG2)\n"
+  models = "the unit of the treated series taken as its power of two alone, so the reported criterion is off by n log of the squared length"
+
+  [[target.mutant]]
+  id = "the-constant-donors-are-not-listed"
+  find = "    own[\"constant_donors\"] = np.flatnonzero(work.constant).tolist()\n"
+  replace = "    own[\"constant_donors\"] = []\n"
+  models = "the donors treated as constants computed and not reported, so a caller cannot see which columns the search set aside"
+
+  [[target.mutant]]
+  id = "the-refit-reads-the-stored-columns"
+  find = "    beta_full[selected] = coef\n"
+  replace = "    X_sel = X[:T0, selected]\n    coef, *_ = np.linalg.lstsq(X_sel - X_sel.mean(axis=0), y[:T0] - np.mean(y[:T0]), rcond=None)\n    beta_full[selected] = coef\n"
+  models = "cause 6, the refit before the fix: least squares on the centred stored columns, whose default singular-value cut is relative to the largest column, so a selected donor 2**48 times smaller than another is dropped and its coefficient returned as zero"
+
+  [[target.mutant]]
+  id = "the-coefficient-leaves-out-the-ratio-of-lengths"
+  find = "    coef = np.ldexp(coef_w * (work.y_len / work.x_len[selected]),\n"
+  replace = "    coef = np.ldexp(coef_w,\n"
+  models = "the working coefficient carried back by the powers of two alone, off by the ratio of the two series' lengths"
+
+  [[target.mutant]]
+  id = "the-units-are-applied-the-wrong-way-round"
+  find = "                    work.y_exp - work.x_exp[selected])\n"
+  replace = "                    work.x_exp[selected] - work.y_exp)\n"
+  models = "the coefficient multiplied by the donor's unit over the treated series' in place of the reverse"
+
+  [[target.mutant]]
+  id = "a-coefficient-outside-the-range-is-returned"
+  find = "    if lost.any():\n"
+  replace = "    if False:\n"
+  models = "an infinite or flushed-to-zero coefficient handed back as the fit, with a counterfactual of inf or NaN, when the two units are too far apart for their ratio to be a double"
+
+  [[target.mutant]]
+  id = "an-underflowed-coefficient-is-returned-as-zero"
+  find = "    lost = ~np.isfinite(coef) | ((coef_w != 0.0) & (np.abs(coef) < _TINY))\n"
+  replace = "    lost = ~np.isfinite(coef)\n"
+  models = "half the range check: overflow reported and underflow not, so a selected donor in a unit 2**1100 times the treated series' gets a coefficient of zero or a subnormal one with no report"
+
+  [[target.mutant]]
+  id = "a-coefficient-of-exactly-zero-is-an-error"
+  find = "    lost = ~np.isfinite(coef) | ((coef_w != 0.0) & (np.abs(coef) < _TINY))\n"
+  replace = "    lost = ~np.isfinite(coef) | (np.abs(coef) < _TINY)\n"
+  models = "the underflow test applied to a coefficient that is zero on the working series too: a selected donor orthogonal to the treated series raises"
+
+  [[target.mutant]]
+  id = "the-scorer-returns-a-rounding-residue"
+  find = "    return _clean_rss(yty - float(bs @ sol), yty)\n"
+  replace = "    return yty - float(bs @ sol)\n"
+  models = "cause 8 in the scorer: the residual sum of squares of an interpolating subset returned as whatever the subtraction left, positive or negative, so the criterion is minus infinity or a finite number according to the unit"
+
+  [[target.mutant]]
+  id = "the-tree-reads-a-rounding-residue"
+  find = "            rss = _clean_rss(M[y_idx, y_idx], tss)\n"
+  replace = "            rss = M[y_idx, y_idx]\n"
+  models = "cause 8 in the tree: a swept residual of rounding size scored as it stands, so with five pre-periods and a treated series built from three donors the three were kept on 451 of 680 fits across decimal units"
+
+  [[target.mutant]]
+  id = "the-bound-reads-a-rounding-residue"
+  find = "        rss_all = _clean_rss(_all_in_rss(M, rem_idx, y_idx, cur_rss), tss)\n"
+  replace = "        rss_all = _all_in_rss(M, rem_idx, y_idx, cur_rss)\n"
+  models = "cause 8 in the bound: the all-in residual of a subtree holding an exact fit left as a positive rounding residue, so the bound is finite where the subtree's best criterion is minus infinity"
+
+  [[target.mutant]]
+  id = "a-residual-of-one-part-in-a-million-is-an-exact-fit"
+  find = "_ZERO_RSS = 64.0 * _EPS\n"
+  replace = "_ZERO_RSS = 1e-6\n"
+  models = "the zero rule set by taste in place of the rounding of the two terms: a subset that misses the treated series by a thousandth of its spread scores as exact and is preferred to every subset with a larger residual"
+
+  [[target.mutant]]
+  id = "the-scorer-s-rank-tolerance-has-a-floor-of-one"
+  find = "    tol = max(Gs.shape) * _EPS * float(w[-1])\n"
+  replace = "    tol = max(Gs.shape) * _EPS * max(float(w[-1]), 1.0)\n"
+  models = "the floor the scorer carried before the fix"
+  expected = "survived"
+  accepted-because = "EQUIVALENT on every input the scorer is given. Its matrix always holds the constant's row, whose diagonal entry is the number of periods n >= 1, and the largest eigenvalue of a symmetric matrix is at least its largest diagonal entry, so max(w[-1], 1) = w[-1]. The floor was removed so that the tolerance reads as relative; no test can separate the two."
+
+[[target]]
+name = "pda-hcw-constant-donors-reported"
+module-path = "mlsynth/utils/pda_helpers/orchestration.py"
+test-command = "python -m pytest mlsynth/tests/test_pda_hcw_scale_invariance.py -q -p no:cacheprovider -x -W ignore -k TestTheFitInAnotherUnit"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-result-does-not-name-the-constant-donors"
+  find = "                labels[i] for i in select_stats.get(\"constant_donors\", [])]\n"
+  replace = "                labels[i] for i in []]\n"
+  models = "the search's list of constant donors dropped between the helper and the result, so the fit's metadata says no donor was set aside"
 
 [[target]]
 name = "rescm-tau-grid"
